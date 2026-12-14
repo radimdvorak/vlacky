@@ -16,6 +16,7 @@ signal playlist_requested(id: String)
 ## Konec gesta (posuvník, přepnutí): nastavení se teprve tehdy uloží.
 signal gesture_ended
 signal closed
+signal shown
 
 var opened := false
 var _view := MAIN
@@ -61,6 +62,7 @@ func open(model: Node, sfx_volume: float, ui_scale := 1.0) -> void:
 	opened = true
 	_surface.show()
 	_relayout()
+	shown.emit()
 
 
 func close() -> void:
@@ -68,6 +70,7 @@ func close() -> void:
 	opened = false
 	_pressed = ""
 	_pointer = -2
+	_moved = false
 	_surface.hide()
 	closed.emit()
 
@@ -105,6 +108,9 @@ func credit_text() -> String:
 
 
 func _input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
@@ -127,13 +133,25 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT: return
 	var pointer: int = event.index if event is InputEventScreenTouch else -1
 	if event.pressed:
-		if _pointer != -2: return
+		if _pointer == pointer:
+			_pressed = ""
+			_moved = false
+			_pointer = -2
+		elif _pointer != -2: return
 		_pointer = pointer
 		_begin(event.position)
 	elif pointer == _pointer:
 		var canceled: bool = event is InputEventScreenTouch and event.canceled
 		_pointer = -2
 		_end(event.position, not canceled)
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_pointer = -2
+		_pressed = ""
+		_moved = false
+		if _surface != null: _surface.queue_redraw()
 
 
 ## A press on a slider sets it; a press that starts inside the body scrolls it once the finger has moved,

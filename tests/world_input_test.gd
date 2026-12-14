@@ -540,6 +540,175 @@ func _season_auto_cycle() -> void:
 	_world.set_calendar_month(0)
 
 
+## Regression: a lost release (stolen by a GUI control, a chord, focus loss)
+## must not stick the pointer state forever. A fresh press of the same
+## pointer heals it, focus loss discards the pending press in the modal
+## panels, and `input_state_snapshot()` reports the whole state on demand.
+func _input_self_heal_checks() -> void:
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_check(_world.has_method("input_state_snapshot"), "Main exposes input_state_snapshot")
+	var snap: Dictionary = _snapshot()
+	for key in ["active_index", "touches", "touch_panning", "mouse_pan_buttons", "resume_pointers", "modal_open", "modals", "toolbar_picker_open", "reset_pending", "in_3d"]:
+		_check(snap.has(key), "Snapshot carries " + key)
+	_check(snap.get("active_index", -99) == -1 and (snap.get("touches", {1: 1}) as Dictionary).is_empty() and not snap.get("touch_panning", true) and int(snap.get("mouse_pan_buttons", -1)) == 0 and (snap.get("resume_pointers", [1]) as Array).is_empty() and not snap.get("in_3d", true), "Fresh world snapshot is clean in 2D")
+	_world._open_audio_settings()
+	await process_frame
+	snap = _snapshot()
+	_check(snap.get("modal_open", false) and (snap.get("modals", {}) as Dictionary).get("audio", false), "Snapshot reports the open audio modal")
+	_world._audio_panel.close()
+	snap = _snapshot()
+	_check(not snap.get("modal_open", true), "Snapshot reports no modal after close")
+	# Lost mouse release: a second LEFT press starts a new interaction.
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(200, 350))
+	_motion(Vector2(600, 350), Vector2(400, 0))
+	_check(_world._drawing != null and _world._active_index == Main.MOUSE_POINTER, "Mouse stroke begins")
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(300, 500))
+	_check(_world._active_index == Main.MOUSE_POINTER and _world._press_origin == Vector2(300, 500), "Second LEFT press heals a lost mouse release")
+	_motion(Vector2(700, 500), Vector2(400, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(700, 500))
+	_check(_world._tracks.size() == 1 and _world._active_index == -1, "Healed mouse stroke commits once and clears")
+	# Lost touch release: a second press of the same finger restarts cleanly.
+	_touch(0, true, Vector2(200, 600))
+	_drag(0, Vector2(600, 600))
+	_touch(0, true, Vector2(300, 450))
+	_check(_world._active_index == 0 and _world._press_origin == Vector2(300, 450), "Second touch press heals a lost touch release")
+	_drag(0, Vector2(700, 450))
+	_touch(0, false, Vector2(700, 450))
+	_check(_world._tracks.size() == 2 and _world._active_index == -1 and _world._touches.is_empty(), "Healed touch stroke commits once and clears")
+	# A resume pointer whose release was lost must not swallow every later
+	# press while the game runs again.
+	_world.set_simulation_paused(true)
+	_touch(3, true, Vector2(200, 350))
+	_check(not _world.simulation_paused and _world._resume_pointers.has(3), "First paused touch resumes and waits for its release")
+	_touch(3, true, Vector2(300, 350))
+	_check(_world._resume_pointers.is_empty() and _world._active_index == 3, "Repeated press heals a stuck resume pointer")
+	_drag(3, Vector2(700, 350))
+	_touch(3, false, Vector2(700, 350))
+	_check(_world._tracks.size() == 3 and _world._touches.is_empty(), "Stroke after the resume heal commits")
+	# Audio panel: focus loss discards the pending press; a repeated press
+	# of the same pointer restarts it instead of sticking.
+	_world = await preload("res://tests/test_support.gd").fresh_world(self, _world, true, true)
+	_world._open_audio_settings()
+	await process_frame
+	var audio = _world._audio_panel
+	var toggle_c: Vector2 = audio.target_rect("music_toggle").get_center()
+	var music_on: bool = audio._music_on()
+	_mouse(MOUSE_BUTTON_LEFT, true, toggle_c)
+	audio.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_mouse(MOUSE_BUTTON_LEFT, false, toggle_c)
+	_check(audio._music_on() == music_on and audio._pointer == -2, "Audio release after focus loss does not toggle")
+	music_on = audio._music_on()
+	_mouse(MOUSE_BUTTON_LEFT, true, toggle_c)
+	_motion(toggle_c + Vector2(180, 0), Vector2(180, 0))
+	_mouse(MOUSE_BUTTON_LEFT, true, toggle_c)
+	_check(audio._pointer == -1 and not audio._moved, "Audio repeated press restarts the stuck press")
+	_mouse(MOUSE_BUTTON_LEFT, false, toggle_c)
+	_check(audio._music_on() != music_on, "Audio press after the heal toggles once")
+	_mouse(MOUSE_BUTTON_LEFT, true, toggle_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, toggle_c)
+	audio.close()
+	# Sky panel: same contract on pause, also for touch.
+	_world._open_sky_settings()
+	await process_frame
+	var sky = _world._sky_panel
+	var twinkle_c: Vector2 = sky.target_rect("twinkle").get_center()
+	var twinkle_before: bool = _world.sky_state.twinkle_enabled
+	_touch(0, true, twinkle_c)
+	sky.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_touch(0, false, twinkle_c)
+	_check(_world.sky_state.twinkle_enabled == twinkle_before and sky._pointer == -2, "Sky release after pause does not toggle")
+	twinkle_before = _world.sky_state.twinkle_enabled
+	_touch(0, true, twinkle_c)
+	_drag(0, twinkle_c + Vector2(200, 0))
+	_touch(0, true, twinkle_c)
+	_check(sky._pointer == 0 and not sky._moved, "Sky repeated press restarts the stuck press")
+	_touch(0, false, twinkle_c)
+	_check(_world.sky_state.twinkle_enabled != twinkle_before, "Sky press after the heal toggles once")
+	sky.press("close")
+	# Update panel: pause discards the press; a repeated press heals it.
+	var panel = _world._updater.panel
+	panel.show_status("Test")
+	await process_frame
+	var close_c: Vector2 = panel._close.get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, close_c)
+	panel.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
+	_mouse(MOUSE_BUTTON_LEFT, false, close_c)
+	_check(panel.opened, "Update panel release after pause does not dismiss")
+	panel.show_status("Test")
+	await process_frame
+	_mouse(MOUSE_BUTTON_LEFT, true, close_c)
+	_mouse(MOUSE_BUTTON_LEFT, true, close_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, close_c)
+	_check(not panel.opened, "Update panel press after the heal dismisses once")
+	# Review 3: a panel opened programmatically (async update offer, direct
+	# open) must reset pointer state without going through a Main wrapper.
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 350))
+	_drag(0, Vector2(500, 350))
+	_check(_world._touches.has(0) and _world._active_index == 0, "Stroke running before the programmatic panel open")
+	panel.show_status("Test")
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Programmatic update panel open resets the running touch")
+	_touch(0, false, Vector2(500, 350))
+	panel.show_status("Test")
+	await process_frame
+	_mouse(MOUSE_BUTTON_LEFT, true, panel._close.get_global_rect().get_center())
+	_mouse(MOUSE_BUTTON_LEFT, false, panel._close.get_global_rect().get_center())
+	_check(not panel.opened, "Update panel closes again after the programmatic open")
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 500))
+	_drag(0, Vector2(500, 500))
+	_world._sky_panel.open(_world, _world._toolbar.ui_scale())
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Direct sky open resets the running touch")
+	_touch(0, false, Vector2(500, 500))
+	_world._sky_panel.press("close")
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 600))
+	_drag(0, Vector2(500, 600))
+	_world._crash_reports.show_settings()
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Crash panel open resets the running touch")
+	_touch(0, false, Vector2(500, 600))
+	var crash_panel = _world._crash_reports.panel
+	_mouse(MOUSE_BUTTON_LEFT, true, crash_panel._close.get_global_rect().get_center())
+	_mouse(MOUSE_BUTTON_LEFT, false, crash_panel._close.get_global_rect().get_center())
+	_check(not crash_panel.opened, "Crash panel closes after the programmatic open")
+	# Review 6: emulated mouse events are consumed by the panels (so they
+	# cannot fall through to the world) but never act.
+	_world._open_audio_settings()
+	await process_frame
+	var emulated := InputEventMouseButton.new()
+	emulated.device = InputEvent.DEVICE_ID_EMULATION
+	emulated.button_index = MOUSE_BUTTON_LEFT
+	emulated.pressed = true
+	emulated.position = toggle_c
+	root.push_input(emulated, true)
+	_check(root.is_input_handled() and audio._music_on() == music_on and audio._pointer == -2 and _world._active_index == -1, "Emulated press is consumed by the audio panel without acting")
+	emulated.pressed = false
+	root.push_input(emulated, true)
+	_check(root.is_input_handled() and _world._active_index == -1, "Emulated release is consumed by the audio panel")
+	audio.close()
+	panel.show_status("Test")
+	await process_frame
+	var emulated2 := InputEventMouseButton.new()
+	emulated2.device = InputEvent.DEVICE_ID_EMULATION
+	emulated2.button_index = MOUSE_BUTTON_LEFT
+	emulated2.pressed = true
+	emulated2.position = close_c
+	root.push_input(emulated2, true)
+	_check(root.is_input_handled() and panel.opened and panel._pointer == -2, "Emulated press is consumed by the update panel without acting")
+	emulated2.pressed = false
+	root.push_input(emulated2, true)
+	_check(panel.opened, "Emulated release does not dismiss the update panel")
+	panel.hide_panel()
+
+
+func _snapshot() -> Dictionary:
+	return _world.call("input_state_snapshot") if _world.has_method("input_state_snapshot") else {}
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -687,6 +856,7 @@ func _run() -> void:
 	await _grid_road_preview()
 	await _grid_diagonals()
 	await _tap_crossing_input()
+	await _input_self_heal_checks()
 	await _season_auto_cycle()
 	await _public_contracts_checks()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false):

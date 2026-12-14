@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Ve 3D už nastavení Obloha, Zvuk, Aktualizace a Hlášení chyb spolehlivě reagují na myš i dotyk, kamera pod nimi nejezdí a po zavření hned zase funguje lišta.
+- Tlačítka ve 3D — prostředí, pohled z ptačí perspektivy i z kabiny, otáčení a rychlost vozidla — reagují na dotyk stejně jako na myš a nepřepínají omylem skrytou mapu.
+- Když se prst nebo myš ztratí cestou (přepnutí aplikace, dvě tlačítka najednou), ovládání se samo spraví dalším stisknutím místo trvalého zamrznutí.
+
 ## [0.39.0] – 2026-12-14
 
 Na obloze jsou skutečné Slunce a Měsíc s fázemi, přibylo Ráno a volitelný automatický den a noc se světlem Měsíce.

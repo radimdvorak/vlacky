@@ -2,6 +2,9 @@ extends CanvasLayer
 ## Modal input is handled here because touch-to-mouse emulation is disabled.
 signal accepted
 signal dismissed
+## Emitted on the closed-to-open transition only, so owners can reset any
+## pointer state the opening gesture may have left behind.
+signal shown
 var opened := false
 var _root: Control
 var _panel: Panel
@@ -49,6 +52,7 @@ func _ready() -> void:
 
 
 func show_status(message: String, primary := "", close := "Zavřít", title := "Aktualizace Vláčků") -> void:
+	var was_open := opened
 	opened = true
 	_root.show()
 	_title.text = title
@@ -58,6 +62,7 @@ func show_status(message: String, primary := "", close := "Zavřít", title := "
 	_primary.visible = not primary.is_empty()
 	_close.text = close
 	_layout()
+	if not was_open: shown.emit()
 
 
 func hide_panel() -> void:
@@ -103,6 +108,9 @@ func _layout() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
@@ -116,7 +124,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT: return
 	var pointer: int = event.index if event is InputEventScreenTouch else -1
 	if event.pressed:
-		if _pointer != -2:
+		if _pointer == pointer:
+			_pressed = -1
+			_pointer = -2
+		elif _pointer != -2:
 			_pressed = -1
 			return
 		_pointer = pointer
@@ -138,6 +149,6 @@ func _at(point: Vector2) -> int:
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		_pressed = -1
 		_pointer = -2

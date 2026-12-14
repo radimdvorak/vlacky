@@ -66,6 +66,7 @@ func open(world: Node, ui_scale := 1.0) -> void:
 	_surface.show()
 	_relayout()
 	_surface.queue_redraw()
+	if world != null and world.has_method("_reset_pointer_state"): world.call("_reset_pointer_state", true)
 
 
 func close() -> void:
@@ -73,6 +74,7 @@ func close() -> void:
 	opened = false
 	_pressed = ""
 	_pointer = -2
+	_moved = false
 	_surface.hide()
 	closed.emit()
 
@@ -112,6 +114,9 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
 	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
@@ -132,7 +137,11 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT: return
 	var pointer: int = event.index if event is InputEventScreenTouch else -1
 	if event.pressed:
-		if _pointer != -2: return
+		if _pointer == pointer:
+			_pressed = ""
+			_moved = false
+			_pointer = -2
+		elif _pointer != -2: return
 		_pointer = pointer
 		_pressed = _hit(event.position)
 		_press_point = event.position
@@ -148,6 +157,14 @@ func _input(event: InputEvent) -> void:
 		if not pressed.is_empty() and not _moved and not canceled and _hit(event.position) == pressed:
 			_activate(pressed)
 		_surface.queue_redraw()
+
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
+		_pointer = -2
+		_pressed = ""
+		_moved = false
+		if _surface != null: _surface.queue_redraw()
 
 
 func _move(point: Vector2) -> void:

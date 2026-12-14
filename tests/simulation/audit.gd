@@ -186,4 +186,12 @@ static func _leftover_issues(world) -> Array:
 		leftovers.append({"code": "unfinished_lamp", "detail": "Lamp row left its stroke behind"})
 	if not world._aid_entrance_walkway.is_empty():
 		leftovers.append({"code": "unfinished_entrance", "detail": "Entrance footpath preview survived its gesture"})
+	if world is Object and world.has_method("input_state_snapshot"):
+		var snap: Dictionary = world.call("input_state_snapshot")
+		var vm: Dictionary = snap.get("view_mode", {})
+		var stuck: bool = snap.get("active_index", -1) != -1 or not (snap.get("touches", {}) as Dictionary).is_empty() or bool(snap.get("touch_panning", false)) or int(snap.get("mouse_pan_buttons", 0)) != 0 or not (snap.get("resume_pointers", []) as Array).is_empty()
+		if not vm.is_empty():
+			stuck = stuck or not (vm.get("touches", {}) as Dictionary).is_empty() or int(vm.get("drag_mouse", 0)) != 0 or int(vm.get("cab_pointer", -2)) != -2 or int(vm.get("hud_pointer", -2)) != -2
+		if stuck:
+			leftovers.append({"code": "stuck_input", "detail": "Input snapshot shows a stuck pointer: %s" % str(snap)})
 	return leftovers
