@@ -35,8 +35,14 @@ var _glint_last_renderer := ""
 var _night_windows: MultiMeshInstance3D
 var _windows_night_cached := false
 var _window_day_mat: StandardMaterial3D
-var _window_night_mat: StandardMaterial3D
-var _window_blend_mat: StandardMaterial3D
+## Polish pass: ONE warm window material for every warmth above the
+## day threshold (full Night included) — shaded day glass albedo plus
+## a warm emission scaled by the intensity, with a mullion/gradient
+## texture. No unshaded swap at full Night, so the auto transition
+## stays continuous end to end.
+var _window_warm_mat: StandardMaterial3D
+var _window_warm_tex: ImageTexture
+var _window_warm_albedo_tex: ImageTexture
 var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -2988,14 +2994,71 @@ func _window_day_material() -> StandardMaterial3D:
 	return _window_day_mat
 
 
-## Night window amber: unshaded and HDR so lit windows read against the
-## cold dark while the walls stay with the (II-C owned) ambient.
+## Warm window emission colour (polish pass): a softer, less
+## saturated amber than the legacy unshaded 1.30/0.92/0.44 — still
+## dominant at distance against the cold night, but a glowing pane
+## up close instead of a flat HDR sticker. With the MULTIPLY
+## emission operator below (color x texture x energy; the default
+## ADD operator sums color + texture and blows a bright pane
+## texture to white — measured in the polish probe), at energy 1
+## with the pane texture (~0.9) this renders near (240, 201, 133)
+## versus the legacy clip (255, 235, 112): lower brightness and
+## saturation, still clearly lit. Static so tests can pin it
+## without a view.
+static func window_warm_color() -> Color:
+	return Color(0.98, 0.82, 0.54)
+
+
+## The one warm window material (polish pass): shaded day-glass albedo
+## (so warmth 0 and the first lit steps keep the exact day look) plus
+## warm emission with the mullion/gradient texture below. The shared
+## instance's emission energy is the warmth itself.
 func _window_night_material() -> StandardMaterial3D:
-	if _window_night_mat == null:
-		_window_night_mat = StandardMaterial3D.new()
-		_window_night_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_window_night_mat.albedo_color = scenery.window_night_color()
-	return _window_night_mat
+	if _window_warm_mat == null:
+		_window_warm_tex = _make_window_warm_texture(1.0)
+		# The shaded day-glass albedo stays the property value (the
+		# day endpoint is untouched), but its texture is very dark so
+		# the diffuse term stays a faint glass tint even inside a
+		# street-lamp light pool (the unshaded amber ignored those
+		# lights; a plain shaded glass blows out to white there);
+		# the emission texture keeps full strength with the same bars.
+		_window_warm_albedo_tex = _make_window_warm_texture(0.14)
+		_window_warm_mat = StandardMaterial3D.new()
+		_window_warm_mat.albedo_color = _window_day_material().albedo_color
+		_window_warm_mat.albedo_texture = _window_warm_albedo_tex
+		_window_warm_mat.emission_enabled = true
+		_window_warm_mat.emission = window_warm_color()
+		_window_warm_mat.emission_texture = _window_warm_tex
+		_window_warm_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		_window_warm_mat.emission_energy_multiplier = 1.0
+	return _window_warm_mat
+
+
+## Window pane texture for the warm material: a gentle vertical
+## gradient (lit pane brighter at the top, dimmer at the sill) with a
+## mullion cross. BoxMesh UVs are a six-face atlas (front face u
+## 0..1/3, v 0..0.5), so the bars sit at u = 1/6, 1/2, 5/6 and
+## v = 1/4, 3/4 — every face centre gets its cross. One texture on the
+## existing single MultiMesh batch: no extra draw calls, no lights.
+func _make_window_warm_texture(brightness: float) -> ImageTexture:
+	var size := 96
+	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	for y in size:
+		var v := (float(y) + 0.5) / float(size)
+		var grad := lerpf(1.0, 0.76, v)
+		for x in size:
+			var u := (float(x) + 0.5) / float(size)
+			var m := 1.0
+			for bu in [1.0 / 6.0, 0.5, 5.0 / 6.0]:
+				if absf(u - bu) < 0.016:
+					m = 0.52
+			for bv in [0.25, 0.75]:
+				if absf(v - bv) < 0.020:
+					m = minf(m, 0.62)
+			var s := clampf(grad * m * brightness, 0.0, 1.0)
+			image.set_pixel(x, y, Color(s, s, s, 1.0))
+	image.generate_mipmaps()
+	return ImageTexture.create_from_image(image)
 
 
 ## One MultiMesh of every house window from the finished build (II-D3D).
@@ -3050,24 +3113,18 @@ func _windows_intensity() -> float:
 	return warm_weight if lights else 0.0
 
 
-## Window material for a warm intensity: exact legacy materials at both
-## ends. In between (auto transitions only) one shaded glass with the
-## day albedo and a warm emission growing with the intensity, so the
-## shown brightness moves continuously from the shaded day glass
-## (emission 0) toward the unshaded night amber instead of jumping
-## from shaded to unshaded at the first nonzero step.
+## Window material for a warm intensity (polish pass): the exact
+## legacy day glass at zero (manual Day/Evening stay pixel-identical),
+## and above that the ONE warm material with emission energy equal to
+## the intensity — full Night included, so the auto transition never
+## swaps shading modes and the 0.95 -> 1.0 step is just one more
+## 1/20 emission quantum on the same glass.
 func _window_material_for(intensity: float) -> Material:
 	if intensity <= 0.02:
 		return _window_day_material()
-	if intensity >= 0.98:
-		return _window_night_material()
-	if _window_blend_mat == null:
-		_window_blend_mat = StandardMaterial3D.new()
-		_window_blend_mat.albedo_color = _window_day_material().albedo_color
-		_window_blend_mat.emission_enabled = true
-		_window_blend_mat.emission = _window_night_material().albedo_color
-	_window_blend_mat.emission_energy_multiplier = intensity
-	return _window_blend_mat
+	var warm := _window_night_material()
+	warm.emission_energy_multiplier = clampf(intensity, 0.0, 1.0)
+	return warm
 
 
 ## Warm-window swap: fires when the quantized intensity moves.

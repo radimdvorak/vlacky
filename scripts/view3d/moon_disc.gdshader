@@ -11,17 +11,29 @@ shader_type spatial;
 // q, so the maria stay fixed to the sky while the disc tilts with it.
 // Depth is written (opaque inside the disc) and the quad sits just inside
 // the star sphere, so terrain occludes the Moon and no star shines through
-// even the earthshine-dark limb. Works in gl_compatibility.
+// even the dark limb. Works in gl_compatibility.
+//
+// Dark limb (polish pass): the unlit part is NOT near-black any more.
+// It takes the current sky colour at the Moon's altitude (`sky_color`,
+// fed from the DayLight sample's sky_top/sky_horizon by
+// astronomical_sky.gd) at 0.94x by night rising to 1.0x by day, plus a
+// faint earthshine ghost of the surface that dies out toward the
+// terminator and by day, and a very weak rim darkening at the edge so
+// the disc still separates from the sky. The lit part is the original
+// II-B shading untouched (the mix factor is exactly 1 there). The CPU
+// fallback bake (astronomical_sky.gd moon_dark_color) mirrors the
+// dark-part constants below; keep them in sync.
 render_mode unshaded, cull_disabled, depth_draw_opaque, blend_mix;
 
 uniform sampler2D surface_texture : source_color, repeat_disable, filter_linear_mipmap;
 uniform vec3 sun_dir_local = vec3(0.0, 0.0, 1.0);
+uniform vec3 sky_color = vec3(0.047, 0.094, 0.188);
 uniform float north_roll = 0.0;
 uniform float alpha_factor = 1.0;
 uniform float day_mix = 0.0;
 uniform float horizon_warm = 0.0;
 uniform float contrast = 1.0;
-uniform float earthshine = 0.055;
+uniform float earthshine = 0.007;
 
 varying vec2 quad;
 
@@ -61,15 +73,20 @@ void fragment() {
 	float diffuse = pow(clamp(nd, 0.0, 1.0), 0.55) * 1.3;
 	// The LROC albedo is dark in linear space; the gain keeps a full disc
 	// bright silver against the star field without clipping the maria.
-	vec3 col = surf * diffuse * vec3(1.02, 1.0, 0.96) * 1.9;
-	// Gentle earthshine on the dark limb: the surface ghosts through in
-	// blue-grey, just lighter than the night sky, and the disc is opaque.
-	col += (surf * vec3(0.32, 0.40, 0.55) + vec3(0.020, 0.025, 0.040)) * (1.0 - lit) * earthshine * 10.0;
+	vec3 lit_col = surf * diffuse * vec3(1.02, 1.0, 0.96) * 1.9;
 	// Gentle limb shading so the disc reads as a ball, not a sticker.
-	col *= 0.82 + 0.18 * n.z;
-	col = mix(col, col * vec3(1.18, 0.82, 0.58), horizon_warm * 0.65);
+	lit_col *= 0.82 + 0.18 * n.z;
+	lit_col = mix(lit_col, lit_col * vec3(1.18, 0.82, 0.58), horizon_warm * 0.65);
 	vec3 day_col = vec3(0.58, 0.64, 0.72) * (0.35 + 0.65 * lum) + surf * 0.25;
-	col = mix(col, day_col, day_mix * 0.75);
+	lit_col = mix(lit_col, day_col, day_mix * 0.75);
+	// Dark limb: sky colour at the Moon (never a black dot), a whisper
+	// of earthshine ghosting the maria through (strongest at crescent,
+	// fading by day), and a very weak rim so the edge just separates.
+	float rim = smoothstep(0.86, 1.0, sqrt(r2));
+	vec3 dark_col = sky_color * (0.94 + 0.06 * day_mix);
+	dark_col += (surf * vec3(0.30, 0.36, 0.50) + vec3(0.010, 0.013, 0.020)) * (earthshine * 10.0) * (1.0 - lit) * (1.0 - 0.85 * day_mix);
+	dark_col *= 1.0 - 0.10 * rim * (1.0 - 0.7 * day_mix);
+	vec3 col = mix(dark_col, lit_col, lit);
 	ALBEDO = col;
 	ALPHA = alpha_factor;
 }

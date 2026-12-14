@@ -84,7 +84,11 @@ static func sky_defaults() -> Dictionary:
 		"sky_mode": "astronomical",
 		"sky_time_mode": "game",
 		"style_preset": "storybook",
-		"moon_style": "B",
+		# Polish pass: C is the fresh-install default — B's crescent is
+		# a 3-4px core on phone/tablet (invisible), C at 4.375x reads
+		# clearly; A/B stay one tap away in the sky panel and existing
+		# saved preferences keep their chosen style.
+		"moon_style": "C",
 		"twinkle_enabled": true,
 		"latitude_deg": 49.0,
 		"longitude_deg": 16.0,

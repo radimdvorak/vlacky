@@ -59,11 +59,13 @@ static func run(check: Callable) -> void:
 	_time_checks(check)
 	_renderer_checks(check, catalog)
 	_body_checks(check)
+	_moon_dark_checks(check)
 	_glint_checks(check)
 	_night_lights_checks(check)
 	_preference_checks(check)
 	_palette_checks(check)
 	_daylight_checks(check)
+	_night_floor_checks(check)
 	_review_checks(check)
 	_dst_offset_checks(check)
 	_jump_delivery_checks(check)
@@ -544,14 +546,14 @@ static func _body_checks(check: Callable) -> void:
 	check.call(AstronomicalSky.sky_brightness_for_phase("day") == 1.0 and AstronomicalSky.sky_brightness_for_phase("evening") == 0.5 and AstronomicalSky.sky_brightness_for_phase("night") == 0.0 and AstronomicalSky.sky_brightness_for_phase("morning") == 0.75, "Fallback body sky brightness maps the phases to 1.0/0.75/0.5/0.0")
 	# Moon style preference: default B (~2x), CLI and dict round-trip.
 	var style_state = SkyState.new()
-	check.call(style_state.moon_style == "B" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 3.5, "Moon style defaults to B with A/B/C scales 1/2/3.5")
+	check.call(style_state.moon_style == "B" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 4.375, "Bare SkyState defaults to B with A/B/C scales 1/2/4.375 (C raised 1.25x in the polish pass)")
 	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=C"]))
 	check.call(style_state.moon_style == "C", "CLI --moon-style=C applies")
 	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=x"]))
 	check.call(style_state.moon_style == "C", "An unknown --moon-style value is ignored")
 	var style_copy = SkyState.new()
 	style_copy.from_dict(style_state.to_dict())
-	check.call(style_copy.moon_style == "C" and GraphicsSettings.sky_defaults().get("moon_style") == "B", "Moon style round-trips through the preference dict; the file default is B")
+	check.call(style_copy.moon_style == "C" and GraphicsSettings.sky_defaults().get("moon_style") == "C", "Moon style round-trips through the preference dict; the fresh-install file default is C (polish pass)")
 	# Exact style scales keep position/phase and change only size.
 	var style_sky = AstronomicalSky.new()
 	style_sky.state = SkyState.new()
@@ -559,7 +561,7 @@ static func _body_checks(check: Callable) -> void:
 	for style in ["A", "B", "C"]:
 		style_sky.state.moon_style = style
 		diameters[style] = rad_to_deg(style_sky.moon_angular_radius_rad() * 2.0)
-	check.call(absf(diameters["A"] - 0.52) < 0.02 and absf(diameters["B"] - 1.04) < 0.04 and absf(diameters["C"] - 1.82) < 0.07, "Moon styles give apparent diameters about 0.52/1.04/1.82 degrees (got %s)" % diameters)
+	check.call(absf(diameters["A"] - 0.52) < 0.02 and absf(diameters["B"] - 1.04) < 0.04 and absf(diameters["C"] - 2.27) < 0.09, "Moon styles give apparent diameters about 0.52/1.04/2.27 degrees (got %s)" % diameters)
 	style_sky.free()
 	# Six phase instants (JD UTC, from the SunMoon probe scan): the live
 	# state must equal a direct SunMoon evaluation, the lit fraction
@@ -1346,3 +1348,116 @@ static func _jump_delivery_checks(check: Callable) -> void:
 		sky.refresh(source, 0.0, false)
 	check.call(sky.body_updates == 2, "Second jump also delivers exactly once (updates %d)" % sky.body_updates)
 	sky.free()
+
+
+## Polish pass, Moon dark limb: the unlit part must not read as a black
+## dot. The CPU fallback bake takes the sky colour at the Moon's
+## altitude (plus a day factor): lit pixels must be identical for two
+## very different skies, dark pixels must track the sky luminance
+## within a small tolerance in both, alpha stays 1 inside the disc
+## (star occlusion), and the shader keeps its opaque depth contract
+## with the same sky uniform. A new-Moon bake (no lit part at all)
+## must never drop near black against a night sky.
+static func _moon_dark_checks(check: Callable) -> void:
+	# Reverse-verification guard: on the pre-polish code the sky-colour
+	# dark-limb API does not exist; fail this check cleanly there
+	# instead of aborting the whole run on a missing-method error.
+	var probe = AstronomicalSky.new()
+	var api_ok: bool = probe.has_method("sky_color_at_alt") and probe.has_method("moon_dark_color")
+	probe.free()
+	if not api_ok:
+		check.call(false, "Moon dark limb follows the sky colour (sky_color_at_alt/moon_dark_color exist)")
+		return
+	var top := Color("0c1830")
+	var horizon := Color("1e3150")
+	# Dynamic calls below: static-typed calls to the new API would
+	# fail compilation of the whole test file on pre-polish code.
+	var sky_probe = AstronomicalSky.new()
+	var at_horizon: Color = sky_probe.call("sky_color_at_alt", top, horizon, -5.0)
+	check.call(absf(at_horizon.r - horizon.r) < 0.001 and absf(at_horizon.g - horizon.g) < 0.001 and absf(at_horizon.b - horizon.b) < 0.001, "Sky colour at/below the horizon is the horizon colour")
+	var at_top: Color = sky_probe.call("sky_color_at_alt", top, horizon, 40.0)
+	check.call(absf(at_top.r - top.r) < 0.001 and absf(at_top.g - top.g) < 0.001 and absf(at_top.b - top.b) < 0.001, "Sky colour high up is the top colour")
+	var mid: Color = sky_probe.call("sky_color_at_alt", top, horizon, 9.0)
+	sky_probe.free()
+	check.call(mid.get_luminance() < horizon.get_luminance() - 0.02 and mid.get_luminance() > top.get_luminance() + 0.02, "Sky colour at mid altitude blends horizon toward top (lum %.3f)" % mid.get_luminance())
+	var sky = AstronomicalSky.new()
+	sky.state = SkyState.new()
+	sky.update_bodies(2461062.90625, 49.0, 16.0, 0.0, "clear", true)
+	var sun_local: Vector3 = sky.moon_sun_local
+	var night_sky := Color("1e3150")
+	var day_sky := Color("86b6e4")
+	var img_night: Image = sky.call("build_fallback_moon_image", sun_local, sky.moon_q_deg, 1.0, night_sky, 0.0)
+	var img_day: Image = sky.call("build_fallback_moon_image", sun_local, sky.moon_q_deg, 1.0, day_sky, 0.85)
+	var size := img_night.get_width()
+	var lit_same := true
+	var lit_seen := 0
+	var dark_seen := 0
+	var night_close := true
+	var day_close := true
+	var alpha_ok := true
+	for yy in size:
+		for xx in size:
+			var p := Vector2((float(xx) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(yy) + 0.5) / float(size) * 2.0)
+			var r2 := p.dot(p)
+			if r2 > 1.0:
+				continue
+			var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
+			var nd := n.dot(sun_local)
+			var pn := img_night.get_pixel(xx, yy)
+			var pd := img_day.get_pixel(xx, yy)
+			alpha_ok = alpha_ok and pn.a > 0.99 and pd.a > 0.99
+			if nd > 0.25:
+				lit_seen += 1
+				lit_same = lit_same and pn == pd
+			elif nd < -0.25:
+				dark_seen += 1
+				night_close = night_close and absf(pn.get_luminance() - night_sky.get_luminance()) <= 0.045
+				day_close = day_close and absf(pd.get_luminance() - day_sky.get_luminance()) <= 0.040
+	check.call(lit_seen > 50 and dark_seen > 50, "Crescent bake has both lit and dark areas (%d/%d px)" % [lit_seen, dark_seen])
+	check.call(lit_same, "Fallback lit part is identical under a night sky and a day sky (sky colour only feeds the dark part)")
+	check.call(night_close, "Fallback dark part luminance tracks the night sky at the Moon within 0.045")
+	check.call(day_close, "Fallback dark part luminance tracks the day sky at the Moon within 0.040 (no black dot by day)")
+	check.call(alpha_ok, "Fallback Moon stays fully opaque inside the disc for both skies (stars occluded)")
+	# New Moon: sun_local behind the disc, the whole face is the dark
+	# part; against the night horizon sky it must stay sky-close.
+	var img_new: Image = sky.call("build_fallback_moon_image", Vector3(0, 0, -1), 0.0, 1.0, night_sky, 0.0)
+	var new_min := 1.0
+	var new_max := 0.0
+	var new_alpha := true
+	for yy in size:
+		for xx in size:
+			var p := Vector2((float(xx) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(yy) + 0.5) / float(size) * 2.0)
+			if p.dot(p) > 1.0:
+				continue
+			var px := img_new.get_pixel(xx, yy)
+			new_min = minf(new_min, px.get_luminance())
+			new_max = maxf(new_max, px.get_luminance())
+			new_alpha = new_alpha and px.a > 0.99
+	var sky_lum := night_sky.get_luminance()
+	check.call(new_alpha and new_min >= sky_lum * 0.72 and new_max <= sky_lum + 0.05, "New-Moon dark face stays within [0.72, 1.0+]x the sky luminance (min %.3f max %.3f sky %.3f), never a black dot" % [new_min, new_max, sky_lum])
+	# Shader contract (the headless checks cannot rasterize it): opaque
+	# depth, the sky uniform, and no additive earthshine-only dark part.
+	var shader_file := FileAccess.open("res://scripts/view3d/moon_disc.gdshader", FileAccess.READ)
+	var shader_text := shader_file.get_as_text() if shader_file != null else ""
+	check.call(shader_text.contains("depth_draw_opaque") and shader_text.contains("sky_color"), "Moon shader stays depth-writing opaque and shades the dark limb from the sky colour uniform")
+	sky.free()
+
+
+## Polish pass, night floor: a new Moon (clear, up: eff 0.25) lifts the
+## landscape ambient by ~15-25 % over the pre-polish law
+## k = 0.45 + 0.88*eff, the full Moon keyframe is unchanged, a
+## Moon-down night stays within +25 % of the old floor, and the
+## new-vs-full difference remains clearly visible.
+static func _night_floor_checks(check: Callable) -> void:
+	var old_k := func(eff: float) -> float:
+		return 0.45 + 0.88 * eff
+	var new_night: Dictionary = DayLight.sample(-30.0, false, 40.0, 0.0, false, "night", "clear", true)
+	var full_night: Dictionary = DayLight.sample(-30.0, false, 40.0, 1.0, false, "night", "clear", true)
+	var moon_down: Dictionary = DayLight.sample(-30.0, false, -10.0, 1.0, false, "night", "clear", true)
+	var new_ratio: float = float(new_night["ambient_energy"]) / (0.21 * float(old_k.call(0.25)))
+	check.call(new_ratio >= 1.15 and new_ratio <= 1.25, "New-Moon night ambient is +15..25%% over the old law (ratio %.3f, energy %.4f)" % [new_ratio, float(new_night["ambient_energy"])])
+	check.call(is_equal_approx(float(full_night["ambient_energy"]), 0.21 * float(old_k.call(1.0))), "Full-Moon night ambient is unchanged (%.4f)" % float(full_night["ambient_energy"]))
+	var down_ratio: float = float(moon_down["ambient_energy"]) / (0.21 * float(old_k.call(0.0)))
+	check.call(down_ratio >= 1.10 and down_ratio <= 1.25, "Moon-down night floor rises by at most 25%% (ratio %.3f)" % down_ratio)
+	check.call(float(full_night["ambient_energy"]) > float(new_night["ambient_energy"]) + 0.05, "Full Moon still clearly brighter than new Moon (%.3f vs %.3f)" % [float(full_night["ambient_energy"]), float(new_night["ambient_energy"])])
+	check.call(new_night["ambient_color"] == Color("7b95c4") and (new_night["sky_top"] as Color).b > (new_night["sky_top"] as Color).r, "New-Moon night keeps the cold blue ambient and sky")
