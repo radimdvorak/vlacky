@@ -93,6 +93,7 @@ static func sky_defaults() -> Dictionary:
 		"latitude_deg": 49.0,
 		"longitude_deg": 16.0,
 		"utc_offset_minutes": 60,
+		"custom_offset_explicit": false,
 		"night_hour": 22.0,
 		"custom_year": 2026,
 		"custom_month": 7,
@@ -112,6 +113,12 @@ static func load_sky(path: String) -> Dictionary:
 		var value = config.get_value("sky", key, values[key])
 		if typeof(value) == typeof(values[key]):
 			values[key] = value
+	# Whether the offset really was in the file must survive the
+	# merged default: without an explicit flag key, a present
+	# utc_offset_minutes counts as explicit, a merely defaulted
+	# one does not (fresh installs stay non-explicit).
+	if not config.has_section_key("sky", "custom_offset_explicit"):
+		values["custom_offset_explicit"] = config.has_section_key("sky", "utc_offset_minutes")
 	return values
 
 

@@ -635,6 +635,21 @@ func clock_use_eu_dst() -> bool:
 	return _panel_dst_uses_eu_rule()
 
 
+## Tag of the civil-window rule in force for the current source,
+## part of every events cache key: the same date+offset can mean
+## a 23/25 h EU window or a fixed 24 h window (explicit custom
+## +02:00 vs central-European real on 2026-03-29 both key +120),
+## and the cache/prefetch must never serve one for the other.
+## "eu" = EU DST rule windows, "sys" = system-zone offset now
+## (real source without the EU rule), "fix" = configured offset.
+func window_rule_tag() -> String:
+	if clock_use_eu_dst():
+		return "eu"
+	if time_mode == "real":
+		return "sys"
+	return "fix"
+
+
 ## Civil offset (minutes) of the day-clock date, for SunMoon events.
 func clock_offset_minutes(season := "summer", season_auto := false, season_progress := 0.0) -> int:
 	if clock_use_eu_dst():
@@ -652,10 +667,11 @@ func _offset_for_date(date: Array) -> int:
 	return utc_offset_minutes
 
 
-## Cache key for one civil date's Sun events at the current place/zone.
+## Cache key for one civil date's Sun events at the current
+## place/zone, including the window rule tag (see `window_rule_tag`).
 func clock_date_key(season := "summer", season_auto := false, season_progress := 0.0) -> String:
 	var date := clock_civil_date(season, season_auto, season_progress)
-	return "%d-%02d-%02d|%d" % [int(date[0]), int(date[1]), int(date[2]), clock_offset_minutes(season, season_auto, season_progress)]
+	return "%d-%02d-%02d|%d|%s" % [int(date[0]), int(date[1]), int(date[2]), clock_offset_minutes(season, season_auto, season_progress), window_rule_tag()]
 
 
 func _civil_window_jd_at(year: int, month: int, day: int, offset_minutes: int, use_eu_dst: bool) -> Dictionary:

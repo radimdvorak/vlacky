@@ -4102,18 +4102,21 @@ func _auto_off_window_edge_checks() -> void:
 		time.set_clock_progress(progress)
 		_world._refresh_day_light(true)
 		return _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	# [season, phase, offset seconds] — offset >= 0 lands that far
-	# past the manual window end, < 0 that far before the anchor.
+	# [season, phase, offset seconds, expected derived phase] —
+	# offset >= 0 lands that far past the manual window end,
+	# < 0 that far before the anchor. The placement asserts below
+	# prove the helper really reached the target JD in the
+	# expected derived phase before each landing is measured.
 	for edge in [
-		["winter", "night", 5400.0],
-		["winter", "night", 12600.0],
-		["winter", "night", -1800.0],
-		["summer", "morning", 900.0],
-		["summer", "morning", -900.0],
-		["summer", "day", 900.0],
-		["winter", "day", -900.0],
-		["summer", "evening", 900.0],
-		["winter", "evening", -900.0],
+		["winter", "night", 5400.0, "night"],
+		["winter", "night", 12600.0, "night"],
+		["winter", "night", -1800.0, "night"],
+		["summer", "morning", 120.0, "morning"],
+		["summer", "morning", -900.0, "morning"],
+		["summer", "day", 900.0, "evening"],
+		["winter", "day", -900.0, "day"],
+		["summer", "evening", 900.0, "evening"],
+		["winter", "evening", -900.0, "evening"],
 	]:
 		_world._set_season_auto(false)
 		_world._set_season(String(edge[0]))
@@ -4129,36 +4132,98 @@ func _auto_off_window_edge_checks() -> void:
 		# Normalize the cycle-date state to the anchor's own date
 		# (enabling from the Night anchor leaves it shifted into
 		# the previous cycle): placement and landing then share
-		# the cycle containing the target.
-		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
-		_world._day_events_key = ""
-		_world._refresh_day_light(true)
+		# the cycle containing the target. The one exception is
+		# the Night before-anchor target, which lives in that
+		# shifted previous cycle by construction.
+		if not (String(edge[1]) == "night" and offset_seconds < 0.0):
+			time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+			_world._day_events_key = ""
+			_world._refresh_day_light(true)
 		var placed_jd: float = place_auto_at.call(target_jd)
+		_check(absf((placed_jd - target_jd) * 86400.0) < 2.0 and _world._day_phase == String(edge[3]),
+			"Edge helper reached %s %s target (placed %.1f s off, derived %s, expect %s)" % [String(edge[0]), String(edge[1]), (placed_jd - target_jd) * 86400.0, _world._day_phase, String(edge[3])])
 		_world.set_day_auto(false)
 		var off_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 		_check(absf((off_jd - placed_jd) * 86400.0) < 1.0,
 			"Auto off at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (off_jd - placed_jd) * 86400.0])
 		_world.set_day_auto(true, 10)
-		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
-		_world._day_events_key = ""
-		_world._refresh_day_light(true)
+		if not (String(edge[1]) == "night" and offset_seconds < 0.0):
+			time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+			_world._day_events_key = ""
+			_world._refresh_day_light(true)
 		placed_jd = place_auto_at.call(target_jd)
+		_check(absf((placed_jd - target_jd) * 86400.0) < 2.0 and _world._day_phase == String(edge[3]),
+			"Edge helper reached %s %s target again (placed %.1f s off, derived %s, expect %s)" % [String(edge[0]), String(edge[1]), (placed_jd - target_jd) * 86400.0, _world._day_phase, String(edge[3])])
 		_world._set_day_phase(_world._day_phase)
 		var pick_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 		_check(not _world._day_auto and absf((pick_jd - placed_jd) * 86400.0) < 1.0,
 			"Derived-phase pick at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (pick_jd - placed_jd) * 86400.0])
+	# P1 (review round 2): picking the derived phase keeps the
+	# automatic progress too — undo returns to automatic mode at
+	# the same day_progress and instant (not the phase anchor),
+	# redo lands back in manual at the same instant.
+	_world.sky_state.time_mode = "game"
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._set_day_phase("evening")
+	_world._set_day_phase("day")
+	var day_anchor: float = time.manual_anchor_jd()
+	_world.record_object_history = true
+	_world.set_day_auto(true, 10)
+	time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	var progress_jd: float = place_auto_at.call(day_anchor + 14400.0 / 86400.0)
+	var progress0: float = _world._day_progress
+	_check(_world._day_phase == "day" and absf((progress_jd - day_anchor) * 86400.0 - 14400.0) < 2.0,
+		"Progress helper reached late Day (derived %s)" % _world._day_phase)
+	_world._set_day_phase(_world._day_phase)
+	var picked_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._day_auto and absf((_world._day_progress - progress0)) < 0.000001 and absf((picked_jd - progress_jd) * 86400.0) < 1.0,
+		"Derived-phase pick keeps day_progress %.6f and the instant (progress %f, step %.2f s)" % [progress0, _world._day_progress, (picked_jd - progress_jd) * 86400.0])
+	_world._undo_last_track()
+	var undo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_auto and absf((_world._day_progress - progress0)) < 0.000001 and absf((undo_jd - progress_jd) * 86400.0) < 1.0,
+		"Undo of the derived-phase pick restores automatic progress and instant (progress %f, step %.2f s)" % [_world._day_progress, (undo_jd - progress_jd) * 86400.0])
+	_world._redo_last_action()
+	var redo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._day_auto and absf((redo_jd - progress_jd) * 86400.0) < 1.0,
+		"Redo of the derived-phase pick lands manual at the same instant (step %.2f s)" % ((redo_jd - progress_jd) * 86400.0))
+	_world.record_object_history = false
 	# EU civil windows for real and hybrid on both transition days.
+	# The same _events_for_date cache serves explicit fixed-offset
+	# custom and EU-rule sources back and forth: the window-rule
+	# tag in the key must keep 24 h fixed windows apart from the
+	# 23/25 h EU ones in BOTH directions.
 	time.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "Central Europe Standard Time"}
 	var window_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 12, 0, 0.0, 0)}
 	time.real_now_provider = func() -> float: return float(window_holder["unix"])
-	for window_mode in ["real", "real_date_game_time"]:
-		_world.sky_state.time_mode = window_mode
-		for day_case in [[2026, 3, 29, 23.0], [2026, 10, 25, 25.0]]:
-			window_holder["unix"] = SkyMath.unix_from_calendar(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, 0)
-			var day_events: Dictionary = _world._events_for_date([int(day_case[0]), int(day_case[1]), int(day_case[2])])
+	for day_case in [[2026, 3, 29, 120, 23.0], [2026, 10, 25, 60, 25.0]]:
+		var case_date := [int(day_case[0]), int(day_case[1]), int(day_case[2])]
+		window_holder["unix"] = SkyMath.unix_from_calendar(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, 0)
+		# Fixed explicit custom first: seeds the shared cache with
+		# a 24 h window at the same date+offset the EU sources key.
+		_world.sky_state.set_custom_datetime(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, int(day_case[3]))
+		var fixed_key: String = _world._day_key_for_date(case_date)
+		var fixed_events: Dictionary = _world._events_for_date(case_date)
+		var fixed_span := (float(fixed_events["day_end_jd_utc"]) - float(fixed_events["day_start_jd_utc"])) * 24.0
+		_check(absf(fixed_span - 24.0) < 0.05,
+			"Explicit custom civil day %d-%02d-%02d spans %.1f h (expect 24)" % [int(day_case[0]), int(day_case[1]), int(day_case[2]), fixed_span])
+		for window_mode in ["real_date_game_time", "real"]:
+			_world.sky_state.time_mode = window_mode
+			var eu_key: String = _world._day_key_for_date(case_date)
+			var day_events: Dictionary = _world._events_for_date(case_date)
 			var span_hours := (float(day_events["day_end_jd_utc"]) - float(day_events["day_start_jd_utc"])) * 24.0
-			_check(absf(span_hours - float(day_case[3])) < 0.05,
-				"%s civil day %d-%02d-%02d spans %.1f h (expect %.0f)" % [window_mode, int(day_case[0]), int(day_case[1]), int(day_case[2]), span_hours, float(day_case[3])])
+			_check(eu_key != fixed_key and absf(span_hours - float(day_case[4])) < 0.05,
+				"%s civil day %d-%02d-%02d spans %.1f h (expect %.0f, key %s vs fixed %s)" % [window_mode, int(day_case[0]), int(day_case[1]), int(day_case[2]), span_hours, float(day_case[4]), eu_key, fixed_key])
+		# Back to the fixed source: the EU entry must not shadow it.
+		_world.sky_state.set_custom_datetime(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, int(day_case[3]))
+		var back_events: Dictionary = _world._events_for_date(case_date)
+		var back_span := (float(back_events["day_end_jd_utc"]) - float(back_events["day_start_jd_utc"])) * 24.0
+		_check(absf(back_span - 24.0) < 0.05 and _world._day_key_for_date(case_date) == fixed_key,
+			"Back to explicit custom civil day %d-%02d-%02d spans %.1f h (expect 24)" % [int(day_case[0]), int(day_case[1]), int(day_case[2]), back_span])
 	time.real_now_provider = Callable()
 	time.system_zone_provider = Callable()
 	_world.sky_state.time_mode = "game"
