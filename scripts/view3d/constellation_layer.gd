@@ -147,9 +147,14 @@ var _std_lines_radius := 0.0
 var _std_lines_key := ""
 var _std_last_rebuild_msec := -1000000
 var _std_art_meshes := {}
+## Basis each standard art mesh was baked at: a mesh built between
+## rebuild stamps rotates by its OWN basis delta, never the stamp's.
+var _std_art_mesh_basis := {}
 var _std_art_basis := Basis.IDENTITY
 var _std_art_built := false
-var _std_art_key := ""
+## Ids of the artwork set at the last standard rebuild, compared
+## elementwise per frame (no key string is built in steady state).
+var _std_art_ids: Array = []
 var _fade_animating := false
 ## Shader-lines rebuild dirty flag (review P3 #14): set by every config
 ## setter that actually changes a value; consumed by _refresh_shader.
@@ -159,6 +164,11 @@ var _lines_dirty := true
 ## per JD minute bucket or on any config change -- steady frames reuse
 ## the very same arrays/dicts without allocating new ones.
 var _art_set_key := ""
+## Observer position the cached artwork set was computed for:
+## panel lat/lon changes move the altitude gates, so they must
+## invalidate the cache too (compared as floats, never formatted).
+var _art_set_lat := INF
+var _art_set_lon := INF
 var _cached_art_entries: Array = []
 var _tracked_cache := {}
 var _tracked_lines_ref: Array = []
@@ -444,8 +454,9 @@ func set_renderer_kind(kind: String) -> void:
 	_lines_dirty = true
 	_std_lines_built = false
 	_std_art_built = false
-	_std_art_key = ""
+	_std_art_ids = []
 	_std_art_meshes.clear()
+	_std_art_mesh_basis.clear()
 	if renderer_kind == "off":
 		hide_layer()
 
@@ -884,6 +895,8 @@ func _art_material(instance: MeshInstance3D) -> Material:
 	if renderer_kind == "shader":
 		if existing is ShaderMaterial and (existing as ShaderMaterial).shader == _load_shader(ART_SHADER_PATH):
 			return existing
+		if existing != null:
+			_uniform_cache.erase(existing.get_instance_id())
 		var mat := ShaderMaterial.new()
 		mat.shader = _load_shader(ART_SHADER_PATH)
 		mat.render_priority = 0
@@ -891,6 +904,8 @@ func _art_material(instance: MeshInstance3D) -> Material:
 		return mat
 	if existing is StandardMaterial3D:
 		return existing
+	if existing != null:
+		_uniform_cache.erase(existing.get_instance_id())
 	var std := StandardMaterial3D.new()
 	std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -899,22 +914,31 @@ func _art_material(instance: MeshInstance3D) -> Material:
 	std.cull_mode = BaseMaterial3D.CULL_DISABLED
 	std.vertex_color_use_as_albedo = true
 	std.vertex_color_is_srgb = false
+	# render_priority 0 on purpose (review P3 round 2): in the
+	# standard path the Moon (priority 2, AstronomicalSky) always
+	# draws OVER constellation artwork, whatever the distances --
+	# the baked meshes sit at one fixed radius, so distance cannot
+	# order them; priority alone decides. Lines sit at 1.
 	std.render_priority = 0
 	instance.material_override = std
 	return std
 
 
 ## Cached artwork shown set (review P3 #14): recomputed only when the
-## config key changes or the JD minute bucket rolls over (altitude-gate
-## crossings are minute-scale events); steady frames reuse the array.
-func _art_entries(basis: Basis, jd_utc: float) -> Array:
+## config key changes, the JD minute bucket rolls over (altitude-gate
+## crossings are minute-scale events) or the observer position moved
+## (review P2 #2 -- lat/lon compared as floats, nothing formatted per
+## frame); steady frames reuse the array.
+func _art_entries(basis: Basis, jd_utc: float, lat_deg: float, lon_deg: float) -> Array:
 	var bucket := int(floor(jd_utc * 1440.0))
 	var key := "%s|%s|%s|%d" % [art_mode, scope, selected_id, bucket]
-	if key == _art_set_key:
+	if key == _art_set_key and lat_deg == _art_set_lat and lon_deg == _art_set_lon:
 		return _cached_art_entries
 	var computed := _compute_art_entries(basis)
 	_cached_art_entries = computed
 	_art_set_key = key
+	_art_set_lat = lat_deg
+	_art_set_lon = lon_deg
 	return computed
 
 
@@ -1006,6 +1030,7 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 			if std_mesh == null:
 				std_mesh = _build_standard_art_mesh(entry, basis, minf(STANDARD_MAX_RADIUS, radius) * SPHERE_RADIUS_FACTOR_ART)
 				_std_art_meshes[id] = std_mesh
+				_std_art_mesh_basis[id] = basis
 				art_rebuilds += 1
 			instance2.mesh = std_mesh if std_mesh.get_surface_count() > 0 else null
 			var std_mat := _art_material(instance2) as StandardMaterial3D
@@ -1014,8 +1039,12 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 				tint_edge.r * intensity * fade * env_factor,
 				tint_edge.g * intensity * fade * env_factor,
 				tint_edge.b * intensity * fade * env_factor, 1.0))
-			if _std_art_built and _rotation_angle(basis * _std_art_basis.inverse()) <= MAX_DELTA_RAD:
-				instance2.transform = Transform3D(basis * _std_art_basis.inverse(), center)
+			# Rotate by THIS mesh's own bake basis (review P3): a mesh
+			# built between rebuild stamps must not inherit the
+			# stamp basis delta on top of its baked positions.
+			var mesh_basis: Basis = _std_art_mesh_basis.get(id, _std_art_basis)
+			if _std_art_built and _rotation_angle(basis * mesh_basis.inverse()) <= MAX_DELTA_RAD:
+				instance2.transform = Transform3D(basis * mesh_basis.inverse(), center)
 			else:
 				instance2.transform = Transform3D(Basis.IDENTITY, center)
 		instance2.visible = instance2.mesh != null and fade > 0.003
@@ -1056,7 +1085,7 @@ func update_constellations(jd_utc: float, lat_deg: float, lon_deg: float,
 			center = cam.global_position
 			radius = cam.far * 0.9
 	var lines_entries := _lines_entries()
-	var art_entries := _art_entries(basis, jd_utc)
+	var art_entries := _art_entries(basis, jd_utc, lat_deg, lon_deg)
 	# Track fades only for entries drawn by at least one mode; drop the
 	# rest so a re-appearance fades in again. The tracked dict is
 	# reused while both entry sets are unchanged (review P3 #14).
@@ -1179,29 +1208,31 @@ func _std_maybe_rebuild(lines_entries: Array, art_entries: Array, basis: Basis, 
 	# --- artwork stamp (independent of the lines) ---
 	if not art_entries.is_empty():
 		var art_due := snap_flag or not _std_art_built
-		var art_key := ""
-		if art_due or throttle_ok:
-			# The key string exists only when a precondition fired or
-			# the throttle window opened (review P3 #14).
-			key_builds += 1
-			var art_ids: Array = []
-			for entry in art_entries:
-				art_ids.append(str(entry["id"]))
-			art_key = ",".join(art_ids)
+		if not art_due and throttle_ok:
+			# Elementwise id comparison against the last rebuild:
+			# no key string is formatted in steady state (review
+			# P3 round 2 -- the throttle window stays open forever
+			# at a frozen instant, and the old code joined a key
+			# every frame there).
+			if art_entries.size() != _std_art_ids.size():
+				art_due = true
+			else:
+				for i in art_entries.size():
+					if str((art_entries[i] as Dictionary).get("id", "")) != str(_std_art_ids[i]):
+						art_due = true
+						break
 			if not art_due:
-				art_due = art_key != _std_art_key \
-					or _rotation_angle(basis * _std_art_basis.inverse()) >= 0.0043633233
+				art_due = _rotation_angle(basis * _std_art_basis.inverse()) >= 0.0043633233
 		if art_due:
-			if art_key == "":
-				key_builds += 1
-				var art_ids2: Array = []
-				for entry in art_entries:
-					art_ids2.append(str(entry["id"]))
-				art_key = ",".join(art_ids2)
+			key_builds += 1
+			var art_ids_now: Array = []
+			for entry in art_entries:
+				art_ids_now.append(str(entry["id"]))
+			_std_art_ids = art_ids_now
 			_std_art_meshes.clear()
+			_std_art_mesh_basis.clear()
 			_std_art_basis = basis
 			_std_art_built = true
-			_std_art_key = art_key
 			_std_last_rebuild_msec = now
 
 

@@ -75,6 +75,6 @@ Ilustrace data/astronomy/constellations/*.png: Johan Meuris, Free Art
 License 1.3 (plné znění bez úprav: data/astronomy/LICENSE-FAL-1.3.txt).
 Upraveno pro hru Vláčky (Radim Dvorak): extrahována luminance ze
 zdrojových WebP, případné zmenšení Lanczosem na strop (dětský výběr
-1024 px, zbytek 512 px delší strany, nikdy bez upscalu) a překódování
+1024 px, zbytek 512 px delší strany, vždy bez upscalu) a překódování
 do PNG; kresba nebyla měněna. Podrobnosti a atribuce:
 data/astronomy/CONSTELLATIONS_ATTRIBUTION.txt.
