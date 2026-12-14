@@ -19,6 +19,7 @@ const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
 const WorldState := preload("res://scripts/world_state.gd")
+const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const WorldStore := preload("res://scripts/world_store.gd")
 
 const LAT := 49.0
@@ -30,6 +31,7 @@ static func run(check: Callable) -> void:
 	var catalog = StarCatalog.new()
 	check.call(catalog.load_catalog(), "Deep-sky integration: HYG catalog loads")
 	_preference_checks(check)
+	_picker_checks(check)
 	_curve_checks(check)
 	_layer_checks(check)
 	_integration_checks(check, catalog)
@@ -201,6 +203,123 @@ static func _preference_checks(check: Callable) -> void:
 	check.call(WorldStore.VERSION == 43, "WorldStore.VERSION stays 43 (device preferences only)")
 	var saved_world: Dictionary = {"version": WorldStore.VERSION}
 	check.call(not saved_world.has("milky_way_enabled") and not saved_world.has("sky_state"), "No sky preference leaks into the saved-world shape")
+
+
+## Etapa IV-C picker: pure ranking over synthetic descriptors on a
+## fixed tap ray - tolerance math, the Czech name table, group order
+## (Moon/planet > bright star/Sun > constellation), the brightness
+## bonus, the magnitude and horizon cutoffs, disc radii, tap cycling
+## and the compass/names preferences (GraphicsSettings [sky] only).
+static func _picker_checks(check: Callable) -> void:
+	check.call(is_equal_approx(SkyPicker.tolerance_deg(60.0, 1200.0), 2.4), "Picker tolerance: 48px finger at FOV 60 over 1200px is 2.4 degrees")
+	check.call(is_equal_approx(SkyPicker.tolerance_deg(75.0, 1200.0), 3.0), "Picker tolerance scales with the field of view")
+	check.call(is_equal_approx(SkyPicker.tolerance_deg(60.0, 600.0), 4.8), "Picker tolerance scales with the screen height")
+	# The named sixteen stars plus Sun, Moon and the planets.
+	var named := {
+		"hr424": "Polárka", "hr2491": "Sirius", "hr7001": "Vega", "hr5340": "Arktur",
+		"hr1708": "Kapela", "hr1713": "Rigel", "hr2061": "Betelgeuze", "hr2943": "Prokyon",
+		"hr1457": "Aldebaran", "hr7557": "Altair", "hr7924": "Deneb", "hr3982": "Regulus",
+		"hr5056": "Spika", "hr6134": "Antares", "hr2891": "Kastor", "hr2990": "Pollux",
+		"sun": "Slunce", "moon": "Měsíc", "mercury": "Merkur", "venus": "Venuše",
+		"mars": "Mars", "jupiter": "Jupiter", "saturn": "Saturn",
+	}
+	for key in named:
+		check.call(SkyPicker.display_name(key) == named[key], "Czech name table holds %s" % key)
+	check.call(SkyPicker.display_name("hr9999") == "", "An unnamed star has no display name")
+	var tap := _picker_dir(100.0, 40.0)
+	var tol := SkyPicker.tolerance_deg(60.0, 1200.0)
+	# Group order: the Moon at the tap point beats a planet 1 degree
+	# away and a star exactly under the finger.
+	var crowd := [
+		_picker_desc("star", "star:hr1", 100.0, 40.0, 0.0),
+		_picker_desc("planet", "jupiter", 101.0, 40.0, -2.0),
+		_picker_desc("moon", "moon", 100.0, 40.0, -11.0),
+	]
+	check.call(str(SkyPicker.pick(tap, crowd, 60.0, 1200.0).get("id", "")) == "moon", "Moon beats planet and star under the same tap")
+	# A planet 2 degrees away still beats a bright star at the point.
+	var duel := [
+		_picker_desc("star", "star:hr2", 100.0, 40.0, -1.5),
+		_picker_desc("planet", "mars", 102.0, 40.0, -1.0),
+	]
+	check.call(str(SkyPicker.pick(tap, duel, 60.0, 1200.0).get("id", "")) == "mars", "Planet group outranks a nearer bright star")
+	# Inside a group the brightness bonus decides near-equal distances:
+	# the mag -1.5 star 0.8 degrees away beats the mag 2.5 star 0.5 away.
+	var stars := [
+		_picker_desc("star", "star:faint", 100.5, 40.0, 2.5),
+		_picker_desc("star", "star:bright", 99.2, 40.0, -1.5),
+	]
+	check.call(str(SkyPicker.pick(tap, stars, 60.0, 1200.0).get("id", "")) == "star:bright", "Brighter star wins a near-tie by the magnitude bonus")
+	# Magnitude limit and horizon: neither is ever a candidate.
+	check.call(SkyPicker.pick(tap, [_picker_desc("star", "star:dim", 100.0, 40.0, 3.5)], 60.0, 1200.0).is_empty(), "A star fainter than mag 3.0 cannot be picked")
+	var below := _picker_desc("moon", "moon", 100.0, 40.0, -11.0)
+	below["alt_deg"] = -2.0
+	check.call(SkyPicker.pick(tap, [below], 60.0, 1200.0).is_empty(), "An object below the horizon cannot be picked")
+	var sun := _picker_desc("sun", "sun", 100.0, 40.0, -26.7)
+	check.call(str(SkyPicker.pick(tap, [sun], 60.0, 1200.0).get("kind", "")) == "sun", "The Sun above the horizon is pickable (future telescope target)")
+	# Cycling walks the ranking and wraps.
+	var pair := [
+		_picker_desc("star", "star:a", 100.0, 40.0, 0.5),
+		_picker_desc("star", "star:b", 101.0, 40.0, 0.5),
+	]
+	check.call(str(SkyPicker.pick(tap, pair, 60.0, 1200.0, 0).get("id", "")) == "star:a", "First tap picks the best candidate")
+	check.call(str(SkyPicker.pick(tap, pair, 60.0, 1200.0, 1).get("id", "")) == "star:b", "Repeated tap cycles to the next candidate")
+	check.call(str(SkyPicker.pick(tap, pair, 60.0, 1200.0, 2).get("id", "")) == "star:a", "Cycling wraps around the ranking")
+	check.call(SkyPicker.ranked_candidates(tap, pair, tol).size() == 2, "Ranking reports both candidates")
+	# A wide Moon disc reaches past its centre distance.
+	var fat_moon := _picker_desc("moon", "moon", 103.0, 40.0, -11.0)
+	fat_moon["angular_radius_deg"] = 1.2
+	check.call(str(SkyPicker.pick(tap, [fat_moon], 60.0, 1200.0).get("id", "")) == "moon", "The Moon's disc radius counts toward the tap")
+	check.call(not fat_moon.has("score"), "Picking never mutates the input descriptors")
+	# Constellations rank below points and need a radius to be reachable.
+	var area := _picker_desc("constellation", "ori", 104.0, 40.0, 0.0)
+	area["angular_radius_deg"] = 6.0
+	var mixed := [_picker_desc("star", "star:c", 100.2, 40.0, 1.0), area]
+	var ranked := SkyPicker.ranked_candidates(tap, mixed, tol)
+	check.call(ranked.size() == 2 and str((ranked[0]["descriptor"] as Dictionary).get("id", "")) == "star:c" and str((ranked[1]["descriptor"] as Dictionary).get("id", "")) == "ori", "Constellation ranks below the point under the tap")
+	check.call(str(SkyPicker.pick(tap, mixed, 60.0, 1200.0, 1).get("id", "")) == "ori", "Cycling reaches the constellation after the star")
+	check.call(SkyPicker.pick(tap, [_picker_desc("constellation", "lyr", 100.0, 40.0, 0.0)], 60.0, 1200.0).is_empty(), "A constellation without a radius is never picked")
+	check.call(SkyPicker.pick(tap, [], 60.0, 1200.0).is_empty(), "Empty sky picks nothing")
+	# Compass/names preferences: defaults, dict round-trip, CLI, file.
+	var fresh = SkyState.new()
+	check.call(fresh.compass and not fresh.names_enabled, "Compass defaults on, object names default off")
+	fresh.compass = false
+	fresh.names_enabled = true
+	var copy = SkyState.new()
+	copy.from_dict(fresh.to_dict())
+	check.call(not copy.compass and copy.names_enabled, "Compass/names round-trip through to_dict/from_dict")
+	var cli = SkyState.new()
+	cli.apply_cli_arguments(PackedStringArray(["--sky-compass=off", "--sky-names=on"]))
+	check.call(not cli.compass and cli.names_enabled, "CLI spells the compass and names toggles")
+	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks")
+	DirAccess.make_dir_recursive_absolute(directory)
+	var prefs = SkyState.new()
+	prefs.compass = false
+	prefs.names_enabled = true
+	check.call(GraphicsSettings.save_sky(directory.path_join("graphics.cfg"), prefs.to_dict()) == OK, "Compass/names save through GraphicsSettings (temp dir)")
+	var stored := GraphicsSettings.load_sky(directory.path_join("graphics.cfg"))
+	check.call(stored.get("compass") == false and stored.get("names_enabled") == true, "GraphicsSettings [sky] holds compass and names")
+	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
+	check.call(defaults.get("compass") == true and defaults.get("names_enabled") == false, "A missing preferences file defaults compass on and names off")
+
+
+static func _picker_dir(az_deg: float, el_deg: float) -> Vector3:
+	var az := deg_to_rad(az_deg)
+	var el := deg_to_rad(el_deg)
+	return Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))
+
+
+static func _picker_desc(kind: String, id: String, az_deg: float, el_deg: float, vmag: float) -> Dictionary:
+	return {
+		"id": id,
+		"kind": kind,
+		"body_key": id,
+		"name_key": id,
+		"alt_deg": el_deg,
+		"az_deg": az_deg,
+		"dir": _picker_dir(az_deg, el_deg),
+		"vmag": vmag,
+		"visible": true,
+	}
 
 
 static func _curve_checks(check: Callable) -> void:

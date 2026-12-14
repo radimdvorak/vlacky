@@ -93,6 +93,10 @@ static func sky_defaults() -> Dictionary:
 		# milky_way_style "" follows the star style preset.
 		"milky_way_enabled": true,
 		"planets_enabled": true,
+		# Etapa IV-C: the observation-mode compass HUD and the optional
+		# object names after a tap (default off: picture-only play).
+		"compass": true,
+		"names_enabled": false,
 		"milky_way_style": "",
 		"twinkle_enabled": true,
 		"latitude_deg": 49.0,
