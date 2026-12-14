@@ -214,6 +214,14 @@ func run() -> void:
 				quit(1)
 				return
 			comparison.sky_bench_planets = planets_value
+		if arg.begins_with("--sky-explorer-scenario="):
+			var explorer_scenario_value: String = arg.trim_prefix("--sky-explorer-scenario=").to_lower()
+			if explorer_scenario_value not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail"]:
+				push_error("Unknown --sky-explorer-scenario: " + explorer_scenario_value)
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_explorer_scenario = explorer_scenario_value
 		if arg.begins_with("--steady-from="): comparison.steady_from = clampf(float(arg.trim_prefix("--steady-from=")), 0.0, 600.0)
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
@@ -260,8 +268,8 @@ func run() -> void:
 		comparison.free()
 		quit(1)
 		return
-	elif not comparison.sky_bench_phase.is_empty() or not comparison.sky_bench_mode.is_empty() or not comparison.sky_bench_renderer.is_empty() or not comparison.sky_bench_milky_way.is_empty() or not comparison.sky_bench_planets.is_empty():
-		push_error("--sky-bench-phase/--sky-bench-mode/--sky-bench-renderer/--sky-bench-milky-way/--sky-bench-planets require --hitch-gameplay")
+	elif not comparison.sky_bench_phase.is_empty() or not comparison.sky_bench_mode.is_empty() or not comparison.sky_bench_renderer.is_empty() or not comparison.sky_bench_milky_way.is_empty() or not comparison.sky_bench_planets.is_empty() or not comparison.sky_explorer_scenario.is_empty():
+		push_error("--sky-bench-phase/--sky-bench-mode/--sky-bench-renderer/--sky-bench-milky-way/--sky-bench-planets/--sky-explorer-scenario require --hitch-gameplay")
 		comparison.free()
 		quit(1)
 		return

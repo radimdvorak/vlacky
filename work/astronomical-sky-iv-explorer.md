@@ -385,6 +385,45 @@ Rendery iv-c3/tablet doplněny o `selection_star_in_constellation`
 (nyní se zvýrazněnými spojnicemi, art jen vybrané) a
 `selection_leo_named` (název bez kroužku).
 
+## Výkon
+
+Měření Galaxy Tab A7, 0.40.0 (A) proti Etapě IV (B), 30 s na pohled
+(respektive 75 s u automatického cyklu); plná čísla a metoda:
+[benchmarks/astronomical-sky-iv-a7-2026-12-15.json](benchmarks/astronomical-sky-iv-a7-2026-12-15.json).
+
+| Scéna (A7) | A: mean/P95 | B: mean/P95 | Rozdíl |
+|---|---|---|---|
+| Noc za novu, near | 23.6/25.9 ms | 23.7/25.5 ms | nulový (drift) |
+| Noc za novu, cab | 26.3/32.5 ms | 26.3/33.3 ms | nulový (drift) |
+| Planetárium jen spojnice | – | 21.7/24.0 ms | baseline exploreru |
+| Planetárium 1 ilustrace (Lev) | – | 21.7/24.9 ms | +0.01 ms mean vs. spojnice |
+| Planetárium všechny ilustrace | – | 22.2/24.4 ms | +0.53 ms mean vs. spojnice |
+| Rychlé rozhlížení 36°/s | – | 21.5/24.8 ms | bez ceny |
+| Opakovaný výběr po 0,5 s | – | 25.8/36.6 ms | +4.1 ms mean; 8 snímků >45 ms |
+| Dalekohled Měsíc / Jupiter / detail Saturnu | – | 20.4–20.9/23.6–24.2 ms | plynulé, draws 37–42 |
+| Standard fallback: Lev / Jupiter | – | 23.9/33.5 ms, 21.0/24.3 ms | Lev pomalejší v chvostu |
+| Auto den + sezóny (75 s) | 24.3/27.6 ms | 24.3/27.7 ms | nulový |
+
+- Nulová režie Etapy IV v běžné hře: mean shodný na ≤0,1 ms; draw calls
+  B trvale +6 (vrstva souhvězdí) bez časového dopadu. Limit A7
+  P95 ≤ 40 ms splněn všude.
+- První otevření planetária na A7: synchronní `enter()` 2.0–2.2 ms,
+  bez jednorázového záseku >45 ms. První otevření dalekohledu:
+  91–106 ms (jednorázové sestavení textur/katalogu, jen první otevření).
+- Jediný nález nad odhadem: opakovaný výběr objektů každých 0,5 s je
+  občasný zásek (nejdelší 199 ms při odhalení ilustrace/hlasu);
+  protočení a statické režimy jsou levné. Neopraveno v rámci
+  benchmarku – měřeno a hlášeno.
+- Velikosti: APK A 105 246 284 B, B 111 066 573 B (+5 820 289 B).
+  Skupiny v B: ilustrace souhvězdí 8 044 636 B, hlas 1 472 632 B,
+  textury dalekohledu 2 971 628 B, `hyg_faint_stars.bin` 582 656 B,
+  data souhvězdí 216 495 B (nekomprimovaně v APK); žádné volné
+  zdrojové duplikáty.
+- Mezery: Moto G73 nepřipojen (žádná čísla); PC protějšek se pro
+  Etapu IV neměřil (jen ověření harnessu před tabletem); Saturn
+  měřen k opozičnímu datu 2017-06-15 (fázový anchor harnessu
+  posouvá capture pin 2017-09-20 pod práh viditelnosti).
+
 ## Rizika a neověřené body
 
 - **Skutečný dotyk na tabletu neověřen.** Gesta jsou testována

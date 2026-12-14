@@ -75,7 +75,10 @@ param(
     [string]$SkyBenchDatetime = '',
     # Astronomical Sky III deep-sky toggles (empty keeps production).
     [ValidateSet('','on','off')][string]$SkyBenchMilkyWay = '',
-    [ValidateSet('','on','off')][string]$SkyBenchPlanets = ''
+    [ValidateSet('','on','off')][string]$SkyBenchPlanets = '',
+    # Etapa IV Sky Explorer harness scenario (hitch_gameplay, near view):
+    # scripted planetarium/telescope run through the public game APIs.
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail')][string]$SkyExplorerScenario = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -120,6 +123,8 @@ if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen 
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchShadows -or $HitchWalkLimit -ne '' -or $HitchTrafficOff -or $HitchViewportScale -lt 1.0)) { throw 'Hitch přepínače platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime -or $SkyBenchMilkyWay -or $SkyBenchPlanets)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime/-SkyBenchMilkyWay/-SkyBenchPlanets platí jen s -HitchGameplay.' }
+if ($SkyExplorerScenario -and -not $HitchGameplay) { throw '-SkyExplorerScenario platí jen s -HitchGameplay.' }
+$SkyExplorerScenario = $SkyExplorerScenario.ToLowerInvariant()
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
 $SkyBenchMilkyWay = $SkyBenchMilkyWay.ToLowerInvariant()
@@ -182,6 +187,7 @@ if ($HitchGameplay) {
     if ($SkyBenchDatetime) { $userArguments += ('"--sky-bench-datetime={0}"' -f $SkyBenchDatetime) }
     if ($SkyBenchMilkyWay) { $userArguments += ('"--sky-bench-milky-way={0}"' -f $SkyBenchMilkyWay) }
     if ($SkyBenchPlanets) { $userArguments += ('"--sky-bench-planets={0}"' -f $SkyBenchPlanets) }
+    if ($SkyExplorerScenario) { $userArguments += ('"--sky-explorer-scenario={0}"' -f $SkyExplorerScenario) }
     if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
     if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
     if ($HitchTrafficOff) { $userArguments += '--hitch-traffic-off' }
@@ -236,6 +242,11 @@ if ($Test -or $Benchmark -or $Wait) {
             if ([Math]::Abs([double]$report.hitch.viewport_scale - $HitchViewportScale) -gt 0.001) { throw "Hitch neběžel s viewport scale $HitchViewportScale`: $directory" }
             if ($HitchWalkLimit -ne '' -and $report.hitch.walk_limit -ne [int]$HitchWalkLimit) { throw "Hitch neběžel s walk limitem $HitchWalkLimit`: $directory" }
             if ($HitchShadows -eq 'off' -and @($report.results | Where-Object { $_.shadows -ne $false }).Count) { throw "Hitch stíny nebyly vypnuté: $directory" }
+            if ($SkyExplorerScenario) {
+                if ($null -eq $report.hitch.PSObject.Properties['sky_explorer_scenario']) { throw "Build nepodporuje -SkyExplorerScenario (chybí sky_explorer_scenario v metadatech): $directory" }
+                if ($report.hitch.sky_explorer_scenario -ne $SkyExplorerScenario) { throw "Scénář planetária neodpovídá ($($report.hitch.sky_explorer_scenario)): $directory" }
+                if (-not $report.sky_explorer.ok) { throw "Scénář planetária $SkyExplorerScenario neběžel: $directory" }
+            }
         }
     }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
