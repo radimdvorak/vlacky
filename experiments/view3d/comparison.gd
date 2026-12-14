@@ -187,6 +187,9 @@ var sky_bench_renderer := ""
 var sky_bench_day_auto := -1
 var sky_bench_day_auto_minutes := 0
 var sky_bench_day_progress := -1.0
+## Benchmark-only: >0 turns automatic seasons on next to the day cycle
+## with this shortened interval (Main.season_cycle_override_seconds).
+var sky_bench_season_auto_seconds := 0
 ## Fixed civil datetime for the sky clock (`YYYY-MM-DDTHH:MM:SS`, empty
 ## keeps the fixture date): applied through the game's own
 ## SkyState.apply_cli_arguments (`--sky-datetime=`) before the phase
@@ -1251,6 +1254,12 @@ func _run_inner() -> Dictionary:
 					world.sky_state.time.set_clock_progress(sky_bench_day_progress)
 					world._refresh_day_light()
 					world._apply_environment()
+			# Benchmark-only: automatic seasons next to the day cycle, with a
+			# shortened interval so a season change lands inside the window.
+			if sky_bench_season_auto_seconds > 0 and world.has_method("_set_season_auto"):
+				world.season_cycle_override_seconds = float(sky_bench_season_auto_seconds)
+				world._set_season_auto(true)
+				world._season_auto_remaining = float(sky_bench_season_auto_seconds)
 		if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 			# Real engine render times for the recorder rows; a renderer that
 			# cannot measure GPU time reports -1, which is recorded as-is.
@@ -1386,6 +1395,7 @@ func _run_inner() -> Dictionary:
 		var lod_changes_case: int = experiment.view.model_lod.changes
 		var recorder: HitchRecorder = null
 		var bench_phase_last := ""
+		var bench_season_last := ""
 		var drive_params := {}
 		if hitch_world_cases or hitch_gameplay_cases:
 			if not config.get("recorder_off", false):
@@ -1512,6 +1522,10 @@ func _run_inner() -> Dictionary:
 					if phase_now != bench_phase_last:
 						bench_phase_last = phase_now
 						print("BENCH_DAY_PHASE ", JSON.stringify({"mode": case[0], "t": snappedf((now - measured_from) / 1000000.0, 0.01), "phase": phase_now, "progress": world._day_progress if world.has_method("set_day_auto") else -1.0}))
+					var season_now: String = str(world._season)
+					if season_now != bench_season_last:
+						bench_season_last = season_now
+						print("BENCH_SEASON ", JSON.stringify({"mode": case[0], "t": snappedf((now - measured_from) / 1000000.0, 0.01), "season": season_now}))
 				if hitch_cases:
 					var sample: Dictionary = samples[-1]
 					sample.lod_changes = experiment.view.model_lod.changes - previous_lod_changes
@@ -2136,7 +2150,7 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "season_auto_seconds": sky_bench_season_auto_seconds, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather}
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out

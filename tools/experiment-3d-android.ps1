@@ -74,6 +74,9 @@ param(
     [ValidateSet('','0','1')][string]$DayAuto = '',
     [ValidateRange(0,60)][int]$DayAutoMinutes = 0,
     [ValidateRange(-1.0,1.0)][double]$DayProgress = -1.0,
+    # Automatic seasons alongside the day cycle (hitch_gameplay only): >0 turns
+    # season_auto on with this shortened interval in seconds (benchmark only).
+    [ValidateRange(0,3600)][int]$SeasonAutoSeconds = 0,
     # Skip the automatic MODEL_CAPTURE screencap pull (the in-app wait stays).
     [switch]$NoScreenshots,
     [ValidateRange(30,900)][int]$TimeoutSeconds = 300,
@@ -107,7 +110,7 @@ if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
 if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime -or $SkyBenchWeather) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime/-SkyBenchWeather apply only to -Profile hitch_gameplay.' }
-if (($DayAuto -ne '' -or $DayAutoMinutes -gt 0 -or $DayProgress -ge 0.0) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-DayAuto/-DayAutoMinutes/-DayProgress apply only to -Profile hitch_gameplay.' }
+if (($DayAuto -ne '' -or $DayAutoMinutes -gt 0 -or $DayProgress -ge 0.0 -or $SeasonAutoSeconds -gt 0) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-DayAuto/-DayAutoMinutes/-DayProgress apply only to -Profile hitch_gameplay.' }
 if ($DayAutoMinutes -gt 0 -and $DayAutoMinutes -notin @(10, 20, 40, 60)) { throw '-DayAutoMinutes must be one of 10, 20, 40, 60.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
@@ -266,6 +269,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($DayAuto -ne '') { $request.day_auto = ($DayAuto -eq '1') }
     if ($DayAutoMinutes -gt 0) { $request.day_auto_minutes = $DayAutoMinutes }
     if ($DayProgress -ge 0.0) { $request.day_progress = $DayProgress }
+    if ($SeasonAutoSeconds -gt 0) { $request.season_auto_seconds = $SeasonAutoSeconds }
     if ($HitchNoProbes) { $request.hitch_no_probes = $true }
     if ($HitchShadows) { $request.hitch_shadows = if ($HitchShadows -eq 'off') { 0 } else { 1 } }
     if ($HitchWalkLimit -ne '') { $request.hitch_walk_limit = [int]$HitchWalkLimit }

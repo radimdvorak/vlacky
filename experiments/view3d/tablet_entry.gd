@@ -48,6 +48,8 @@ var request_sky_renderer := ""
 var request_day_auto := -1
 var request_day_auto_minutes := 0
 var request_day_progress := -1.0
+## Benchmark-only automatic seasons with a shortened interval (0 = unset).
+var request_season_auto_seconds := 0
 ## Fixed sky datetime from the request JSON (hitch_gameplay only; empty
 ## keeps the fixture date). Format-checked here, parsed by the game.
 var request_sky_datetime := ""
@@ -545,6 +547,10 @@ func _maybe_run_request() -> void:
 	if request_day_progress != -1.0 and not (request_day_progress >= 0.0 and request_day_progress < 1.0):
 		print("VIEW3D_FAILED ", fixture, " (neznámá pozice v denním cyklu: ", parsed.get("day_progress"), ")")
 		return
+	request_season_auto_seconds = int(parsed.get("season_auto_seconds", 0))
+	if request_season_auto_seconds < 0 or request_season_auto_seconds > 3600:
+		print("VIEW3D_FAILED ", fixture, " (neznámý interval období: ", parsed.get("season_auto_seconds"), ")")
+		return
 	request_sky_datetime = str(parsed.get("sky_datetime", ""))
 	if request_sky_datetime != "":
 		var datetime_re := RegEx.new()
@@ -729,6 +735,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_day_auto = request_day_auto
 		comparison.sky_bench_day_auto_minutes = request_day_auto_minutes
 		comparison.sky_bench_day_progress = request_day_progress
+		comparison.sky_bench_season_auto_seconds = request_season_auto_seconds
 		comparison.sky_bench_datetime = request_sky_datetime
 		comparison.sky_bench_weather = request_sky_weather
 	if action == "breakdown":
