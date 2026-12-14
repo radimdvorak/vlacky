@@ -9,7 +9,7 @@ extends CanvasLayer
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const BODY_TOP := 64.0
 const BODY_FOOT := 76.0
-const CONTENT_HEIGHT := 1224.0
+const CONTENT_HEIGHT := 1296.0
 const TAP_DISTANCE := 16.0
 ## Zeměpisné předvolby: výchozí střední Evropa a tři srovnávací šířky na
 ## stejném poledníku 16° v. d., aby se měnila jen šířka.
@@ -242,6 +242,10 @@ func _relayout() -> void:
 	for index in 4:
 		var season_cell := (bw - 20.0) / 4.0
 		_targets["season_%s" % ["spring", "summer", "autumn", "winter"][index]] = _row(index * (season_cell + 6.0), 1164, season_cell, 44)
+	# Etapa IV-C: the observation-mode compass and the optional
+	# object names after a tap (default off).
+	_targets["compass"] = _row(0, 1244, bw * 0.5 - 3.0, 44)
+	_targets["names"] = _row(bw * 0.5 + 3.0, 1244, bw * 0.5 - 3.0, 44)
 	_targets["close"] = _at(width / s - 204, height / s - 64, 180, 48)
 	if _surface != null: _surface.queue_redraw()
 
@@ -288,6 +292,12 @@ func _activate(target: String) -> void:
 		_changed()
 	elif target == "planets":
 		state.planets_enabled = not state.planets_enabled
+		_changed()
+	elif target == "compass":
+		state.compass = not state.compass
+		_changed()
+	elif target == "names":
+		state.names_enabled = not state.names_enabled
 		_changed()
 	elif target == "day_auto_toggle":
 		if _world.has_method("set_day_auto"): _world.set_day_auto(not _world._day_auto)
@@ -484,6 +494,9 @@ func _paint() -> void:
 	for index in 4:
 		var season: String = ["spring", "summer", "autumn", "winter"][index]
 		_button("season_%s" % season, button_color, ink, surface_color, ["Jaro", "Léto", "Podzim", "Zima"][index], season_now == season, 16)
+	_label_in_body("Pozorování oblohy", _row(0, 1216, bw, 24), section_color, 16)
+	_button("compass", button_color, ink, surface_color, "Kompas", state != null and state.compass, 17)
+	_button("names", button_color, ink, surface_color, "Názvy objektů", state != null and state.names_enabled, 17)
 	_button("close", button_color, ink, surface_color, "Zavřít", false, 18)
 
 

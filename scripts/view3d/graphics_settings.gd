@@ -93,6 +93,10 @@ static func sky_defaults() -> Dictionary:
 		# milky_way_style "" follows the star style preset.
 		"milky_way_enabled": true,
 		"planets_enabled": true,
+		# Etapa IV-C: the observation-mode compass HUD and the optional
+		# object names after a tap (default off: picture-only play).
+		"compass": true,
+		"names_enabled": false,
 		"milky_way_style": "",
 		# Etapa IV: constellation lines/artwork default off (the
 		# planetarium layer and catalog load only once enabled).

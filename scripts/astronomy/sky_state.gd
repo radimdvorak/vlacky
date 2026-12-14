@@ -37,11 +37,17 @@ var moon_style := "C"
 var milky_way_enabled := true
 var planets_enabled := true
 var milky_way_style := ""
+## Observation-mode HUD (Etapa IV-C): the compass on by default, the
+## small Czech name after a selection off by default (picture-only).
+var compass := true
+var names_enabled := false
 ## Constellation lines/artwork (Etapa IV-A/B): device preferences, both
-## OFF by default (the layer and its catalog stay unloaded until the
-## player -- or a CLI override -- switches a mode on). `constellation_
-## selected` is runtime-only session state (the explorer stage owns
-## the selection); it is deliberately not persisted in to_dict.
+## OFF by default outside the observation mode (the layer and its
+## catalog stay unloaded until the player -- or a CLI override --
+## switches a mode on; the Sky Explorer stages its own defaults
+## while active, see sky_explorer.gd). `constellation_selected` is
+## runtime-only session state (the explorer stage owns the
+## selection); it is deliberately not persisted in to_dict.
 const CONSTELLATION_LINE_MODES := ["off", "all", "selected"]
 const CONSTELLATION_ART_MODES := ["off", "selected", "all"]
 const CONSTELLATION_SCOPES := ["kids", "full"]
@@ -163,6 +169,8 @@ func to_dict() -> Dictionary:
 		"moon_style": moon_style,
 		"milky_way_enabled": milky_way_enabled,
 		"planets_enabled": planets_enabled,
+		"compass": compass,
+		"names_enabled": names_enabled,
 		"milky_way_style": milky_way_style,
 		"constellation_lines_mode": constellation_lines_mode,
 		"constellation_art_mode": constellation_art_mode,
@@ -199,6 +207,10 @@ func from_dict(values: Dictionary) -> void:
 		milky_way_enabled = values["milky_way_enabled"]
 	if values.get("planets_enabled") is bool:
 		planets_enabled = values["planets_enabled"]
+	if values.get("compass") is bool:
+		compass = values["compass"]
+	if values.get("names_enabled") is bool:
+		names_enabled = values["names_enabled"]
 	# "" clears the override back to the style-preset mapping.
 	if values.get("milky_way_style") is String:
 		var milky_style_value := String(values["milky_way_style"]).to_upper()
@@ -287,7 +299,7 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=,
 ## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
 ## --sky-milky-way=on|off|1|0|true|false, --sky-planets=on|off|1|0|true|false,
-## --milky-way-style=A|B|C|auto,
+## --milky-way-style=A|B|C|auto, --sky-compass=on|off, --sky-names=on|off,
 ## --sky-constellation-lines=off|all|selected,
 ## --sky-constellation-art=off|selected|all, --sky-constellation-style=A|B|C,
 ## --sky-constellation-scope=kids|full, --sky-constellation-select=<IAU id|none>,
@@ -358,6 +370,22 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 				applied = true
 			elif value in ["off", "0", "false"]:
 				planets_enabled = false
+				applied = true
+		elif argument.begins_with("--sky-compass="):
+			var value := argument.trim_prefix("--sky-compass=").to_lower()
+			if value in ["on", "1", "true"]:
+				compass = true
+				applied = true
+			elif value in ["off", "0", "false"]:
+				compass = false
+				applied = true
+		elif argument.begins_with("--sky-names="):
+			var value := argument.trim_prefix("--sky-names=").to_lower()
+			if value in ["on", "1", "true"]:
+				names_enabled = true
+				applied = true
+			elif value in ["off", "0", "false"]:
+				names_enabled = false
 				applied = true
 		elif argument.begins_with("--milky-way-style="):
 			var value := argument.trim_prefix("--milky-way-style=").to_upper()
