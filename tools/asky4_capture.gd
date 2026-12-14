@@ -212,6 +212,9 @@ func run() -> void:
 		if not inside_star.is_empty():
 			break
 	if not inside_star.is_empty():
+		# Selected-only artwork for this shot: "all" would flood the
+		# frame with every faint figure and hide the line highlight.
+		world.view_mode.view.astronomical_sky.set_constellation_art_mode("selected")
 		_aim_dir(inside_star, 45.0)
 		explorer.tap_at(root.get_visible_rect().size * 0.5)
 		if str((explorer.selected as Dictionary).get("kind", "")) == "star":

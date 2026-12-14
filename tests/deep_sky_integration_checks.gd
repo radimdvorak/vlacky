@@ -279,27 +279,37 @@ static func _picker_checks(check: Callable) -> void:
 	check.call(str(SkyPicker.pick(tap, mixed, 60.0, 1200.0, 1).get("id", "")) == "ori", "Cycling reaches the constellation after the star")
 	check.call(SkyPicker.pick(tap, [_picker_desc("constellation", "lyr", 100.0, 40.0, 0.0)], 60.0, 1200.0).is_empty(), "A constellation without a radius is never picked")
 	check.call(SkyPicker.pick(tap, [], 60.0, 1200.0).is_empty(), "Empty sky picks nothing")
+	check.call(SkyPicker.group_of("asterism") == -1, "Asterisms never pick (Velký vůz belongs to UMa)")
+	var dpr := _picker_desc("asterism", "bdr", 100.0, 40.0, 0.0)
+	dpr["angular_radius_deg"] = 8.0
+	check.call(SkyPicker.pick(tap, [dpr], 60.0, 1200.0).is_empty(), "An asterism alone never picks even with a radius")
 	# Compass/names preferences: defaults, dict round-trip, CLI, file.
 	var fresh = SkyState.new()
-	check.call(fresh.compass and not fresh.names_enabled, "Compass defaults on, object names default off")
+	check.call(fresh.compass and not fresh.names_enabled and not fresh.voice_enabled, "Compass defaults on, names and voice default off")
 	fresh.compass = false
 	fresh.names_enabled = true
+	fresh.voice_enabled = true
 	var copy = SkyState.new()
 	copy.from_dict(fresh.to_dict())
-	check.call(not copy.compass and copy.names_enabled, "Compass/names round-trip through to_dict/from_dict")
+	check.call(not copy.compass and copy.names_enabled and copy.voice_enabled, "Compass/names/voice round-trip through to_dict/from_dict")
 	var cli = SkyState.new()
-	cli.apply_cli_arguments(PackedStringArray(["--sky-compass=off", "--sky-names=on"]))
-	check.call(not cli.compass and cli.names_enabled, "CLI spells the compass and names toggles")
+	cli.apply_cli_arguments(PackedStringArray(["--sky-compass=off", "--sky-names=on", "--sky-voice=on"]))
+	check.call(not cli.compass and cli.names_enabled and cli.voice_enabled, "CLI spells the compass, names and voice toggles")
+	var cli_off = SkyState.new()
+	cli_off.voice_enabled = true
+	cli_off.apply_cli_arguments(PackedStringArray(["--sky-voice=off"]))
+	check.call(not cli_off.voice_enabled, "CLI --sky-voice=off clears spoken names")
 	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks")
 	DirAccess.make_dir_recursive_absolute(directory)
 	var prefs = SkyState.new()
 	prefs.compass = false
 	prefs.names_enabled = true
-	check.call(GraphicsSettings.save_sky(directory.path_join("graphics.cfg"), prefs.to_dict()) == OK, "Compass/names save through GraphicsSettings (temp dir)")
+	prefs.voice_enabled = true
+	check.call(GraphicsSettings.save_sky(directory.path_join("graphics.cfg"), prefs.to_dict()) == OK, "Compass/names/voice save through GraphicsSettings (temp dir)")
 	var stored := GraphicsSettings.load_sky(directory.path_join("graphics.cfg"))
-	check.call(stored.get("compass") == false and stored.get("names_enabled") == true, "GraphicsSettings [sky] holds compass and names")
+	check.call(stored.get("compass") == false and stored.get("names_enabled") == true and stored.get("voice_enabled") == true, "GraphicsSettings [sky] holds compass, names and voice")
 	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
-	check.call(defaults.get("compass") == true and defaults.get("names_enabled") == false, "A missing preferences file defaults compass on and names off")
+	check.call(defaults.get("compass") == true and defaults.get("names_enabled") == false and defaults.get("voice_enabled") == false, "A missing preferences file defaults compass on, names and voice off")
 
 
 static func _picker_dir(az_deg: float, el_deg: float) -> Vector3:

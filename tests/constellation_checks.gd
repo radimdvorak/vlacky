@@ -398,6 +398,16 @@ static func _layer_checks(check: Callable, stars) -> void:
 	var std_rebuilds0: int = layer.lines_rebuilds
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
 	check.call(layer.lines_rebuilds == std_rebuilds0, "Steady standard frames rebuild nothing")
+	var std_key_builds0: int = layer.key_builds
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+	check.call(layer.key_builds == std_key_builds0, "Steady standard frames build no art key string")
+	# P2 #2: moving the observer (same JD bucket, same config) must
+	# invalidate the cached artwork set -- the altitude gate moves.
+	layer.update_constellations(JD_LEO, LAT, LON + 180.0, 1.0, 1.0, true, 0.0)
+	check.call(layer.visible_art_count() == 0, "Observer move recomputes the artwork gate (Leo set at lon+180)")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	check.call(layer.visible_art_count() == 1, "Observer return recomputes the artwork gate (Leo back)")
 	# Descriptors at the Leo instant (shader layer semantics shared).
 	layer.set_renderer_kind("shader")
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
@@ -601,6 +611,11 @@ static func _review_checks(check: Callable, stars) -> void:
 		if m is StandardMaterial3D and (m as StandardMaterial3D).albedo_texture != null:
 			std_stale += 1
 	check.call(std_stale == 0, "hide_layer nulls standard albedo textures too")
+	# Moon-vs-constellation order in the standard path is decided by
+	# render_priority, never distance: artwork 0, lines 1, Moon 2
+	# (the baked meshes share one fixed radius).
+	check.call(std_mat.render_priority == 0 and layer.lines_standard_material.render_priority == 1,
+		"Standard priorities: constellation art 0 under lines 1, both under the Moon (2)")
 	_free_layer(layer)
 
 
@@ -678,4 +693,6 @@ static func _integration_checks(check: Callable, stars) -> void:
 	check.call(std_sky.constellation_layer != null and std_sky.constellation_layer.lines_material == null
 		and std_sky.constellation_layer.is_layer_visible(),
 		"Integrated forced standard creates no constellation ShaderMaterial and still draws")
+	check.call(std_sky._moon_std_material != null and std_sky._moon_std_material.render_priority == 2,
+		"Moon renders at priority 2, over standard constellation art (0) regardless of distance")
 	_free_sky(std_sky)

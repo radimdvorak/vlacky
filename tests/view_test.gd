@@ -990,6 +990,11 @@ func _sky_explorer_checks() -> void:
 	var motion_probe := InputEventMouseMotion.new()
 	motion_probe.position = Vector2(640, 360)
 	_check(explorer.handle_input(motion_probe), "Explorer consumes pointer motion while active")
+	var emu_probe := InputEventMouseButton.new()
+	emu_probe.device = InputEvent.DEVICE_ID_EMULATION
+	emu_probe.button_index = MOUSE_BUTTON_LEFT
+	emu_probe.position = Vector2(640, 360)
+	_check(explorer.handle_input(emu_probe) and explorer._touches.is_empty() and not explorer._mouse_drag, "Emulated events are consumed while active without touching gestures")
 	_check(not _world._toolbar.visible and not view._env_button.visible and not view._bird_button.visible and not view._cab_button.visible, "Building toolbar and 3D HUD hide while observing")
 	explorer.fov_deg = 30.0
 	explorer.update_camera(0.0)
@@ -1125,6 +1130,7 @@ func _sky_explorer_checks() -> void:
 		_check(state.constellation_style == "C", "Constellation pick reveals style C artwork")
 		_check(state.constellation_art_mode != "off", "Artwork is on for the selected constellation")
 		_check(explorer.selection_ring().is_empty(), "No selection ring around a picked constellation (artwork is the feedback)")
+		_check(not explorer.selection_label_geometry().is_empty(), "Constellation keeps its name-label anchor without the ring")
 		# Back to all-available artwork: the gentle saved style, not
 		# the style-C reveal the pick just forced.
 		_touch_tap(54, (explorer._rects["pictures"] as Rect2).get_center())
@@ -1180,9 +1186,10 @@ func _sky_explorer_checks() -> void:
 		_check(str(inside_pick.get("id", "")) == str(inside_star["id"]) and str(inside_pick.get("kind", "")) == "star", "Star inside a constellation wins the tap over the area")
 		_check(explorer._highlighted == inside_constellation, "Star inside a constellation highlights its lines only")
 		_check(state.constellation_selected == "", "Star pick shows no constellation artwork")
-		var layer_now = sky.constellation_layer
-		if layer_now != null and layer_now.has_method("set_highlighted"):
-			_check(str(layer_now.get("_highlighted")) == inside_constellation, "Layer received set_highlighted for the containing constellation")
+		_check(sky.constellation_highlighted == inside_constellation, "Sky stores the line highlight for the star pick")
+		await process_frame
+		await process_frame
+		_check(sky.constellation_layer != null and sky.constellation_layer.highlighted_id == inside_constellation, "Layer keeps the highlight across frames (highlighted_id)")
 	# Centre-tap picking on the deterministic night (2025-01-16:
 	# Mars/Jupiter high, Moon low in the east).
 	var objects: Array = sky.visible_sky_objects(true, 3.0)
@@ -1341,13 +1348,21 @@ func _sky_explorer_checks() -> void:
 	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE, "Escape returns from observing to the saved view")
 	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and state.constellation_selected == "", "Leaving restores the constellation modes from before entry")
 	# P2 #5: Android Back leaves observation instead of quitting.
+	# Production setup (Main): auto_accept_quit stays false forever;
+	# only quit_on_go_back flips for the explorer session.
+	_world.get_tree().auto_accept_quit = false
+	var go_back_before: bool = _world.get_tree().quit_on_go_back
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active, "Re-entry for the Back-button check")
+	_check(not _world.get_tree().quit_on_go_back, "quit_on_go_back is off while observing")
+	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false at entry (Main owns it)")
 	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
+	await process_frame
 	_check(not explorer.active, "Android Back leaves observation instead of quitting")
-	_check(_world.get_tree().auto_accept_quit, "Quit acceptance is restored after Back")
+	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
+	_check(_world.get_tree().quit_on_go_back == go_back_before, "quit_on_go_back is restored after Back")
 	# P2 #13: classic sky or manual Day end the mode by themselves.
 	for i in 60:
 		await process_frame
