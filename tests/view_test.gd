@@ -4430,23 +4430,27 @@ func _day_events_prefetch_checks() -> void:
 	var sync_after_warmup: int = _world._day_events_sync_count
 	var date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(date0 == _world._shift_date(date0, 0), "Warm-up landed on a civil date")
-	# Deferred publish: hold the finished lookahead back, step the
-	# season date by one day — no synchronous computation, the
-	# previous events set and JD stay untouched; releasing the
-	# hold publishes the new date at the next sample, JD forward.
+	# Not-ready neighbour (deterministic via the hold): step the
+	# season date by one day while the lookahead result is held
+	# back — exactly one synchronous computation, the correct new
+	# date publishes immediately, JD moves forward (never deferred,
+	# so no date can be skipped by a following step).
 	_world._day_prefetch_hold = true
-	var deferred_key0: String = _world._day_events_key
-	var deferred_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var sync_key0: String = _world._day_events_key
+	var sync_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_world._season_auto_remaining -= interval_seconds / 92.0
 	_world._refresh_day_light(true)
-	var deferred_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(_world._day_events_sync_count == sync_after_warmup and _world._day_events_key == deferred_key0 and absf((deferred_jd1 - deferred_jd0) * 86400.0) < 1.0,
-		"Held prefetch defers the one-day publish (no sync compute, key and JD unchanged, step %.2f s)" % ((deferred_jd1 - deferred_jd0) * 86400.0))
+	var sync_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var sync_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_sync_count == sync_after_warmup + 1 and _world._day_events_key == _world._day_key_for_date(sync_date) and _world._day_events_key != sync_key0 and sync_jd1 > sync_jd0,
+		"Held prefetch at a one-day step: one synchronous computation, correct new date, JD forward (count %d, step %.1f s)" % [_world._day_events_sync_count, (sync_jd1 - sync_jd0) * 86400.0])
 	_world._day_prefetch_hold = false
 	_world._refresh_day_light(true)
-	var deferred_jd2: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(_world._day_events_key != deferred_key0 and _world._day_events_sync_count == sync_after_warmup and deferred_jd2 > deferred_jd1,
-		"Released prefetch publishes the new date with JD forward (%.1f s)" % ((deferred_jd2 - deferred_jd1) * 86400.0))
+	wait_frames = 0
+	while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+		await process_frame
+		wait_frames += 1
+	sync_after_warmup = _world._day_events_sync_count
 	date0 = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	for step in 10:
 		_world._season_auto_remaining -= interval_seconds / 92.0
@@ -4487,6 +4491,35 @@ func _day_events_prefetch_checks() -> void:
 			"Desired prefetch starts right after the old task completes (%d frames)" % pump_frames)
 		_world._day_events_key = ""
 		_world._refresh_day_light(true)
+	# Manual phase pick and day rollover while the lookahead is
+	# held back: both publish the correct date in the same step
+	# (synchronous neighbour), JD monotonic, no skipped date.
+	_world._day_prefetch_hold = true
+	_world._season_auto_remaining -= interval_seconds / 92.0
+	var pick_sync0: int = _world._day_events_sync_count
+	_world._set_day_phase("night")
+	var pick_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var pick_events: Dictionary = _world._events_for_date(pick_date)
+	var pick_bounds: Array = time.cycle_boundaries(_world._events_for_date(_world._shift_date(pick_date, -1)), pick_events, _world._events_for_date(_world._shift_date(pick_date, 1)))
+	var pick_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_key == _world._day_key_for_date(pick_date) and _world._day_events_sync_count == pick_sync0 + 1
+		and not pick_bounds.is_empty() and absf((pick_jd - (float(pick_bounds[0]) - 5400.0 / 86400.0)) * 86400.0) < 1.0,
+		"Manual Night pick with held prefetch publishes the new date at its anchor (sync +%d, key %s vs %s)" % [_world._day_events_sync_count - pick_sync0, _world._day_events_key, _world._day_key_for_date(pick_date)])
+	_world.set_day_auto(true, 10)
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	var roll_date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_sync0: int = _world._day_events_sync_count
+	_world.advance_day_clock(6.0)
+	var roll_date1: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(roll_date1 == _world._shift_date(roll_date0, 1) and _world._day_events_key == _world._day_key_for_date(roll_date1)
+		and _world._day_events_sync_count == roll_sync0 + 1 and roll_jd1 > roll_jd0 and (roll_jd1 - roll_jd0) * 86400.0 < 7200.0,
+		"Day rollover with held prefetch publishes the next date atomically (sync +%d, step %.1f s)" % [_world._day_events_sync_count - roll_sync0, (roll_jd1 - roll_jd0) * 86400.0])
+	_world._day_prefetch_hold = false
+	_world.set_day_auto(false)
 	_world.season_cycle_override_seconds = previous_override
 	_world._set_season_auto(false)
 	_world._set_season("summer")
