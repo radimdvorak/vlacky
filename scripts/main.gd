@@ -5274,6 +5274,21 @@ func _finish_feature() -> void:
 		_finish_feature_placement()
 
 
+## A finished placement keeps its placement-preview node, which lives
+## on the preview CanvasLayer (18) — above the Atmosphere veil (15) —
+## so placed houses drew at full day colours through Evening and
+## Night while the ground stayed veiled (2D Evening regression vs
+## 0.38.0, whose previews were world children below the veil). Move
+## the finished node into the world canvas the moment placement is
+## confirmed, before the history commit; its local transform already
+## is in world coordinates under the follow-viewport preview layer,
+## and a moved object (already adopted) is a no-op here.
+func _adopt_finished(node: Node) -> void:
+	if node != null and node.get_parent() == _preview_layer:
+		_preview_layer.remove_child(node)
+		add_child(node)
+
+
 func _finish_feature_placement() -> void:
 	var entrance := _aid_entrance_walkway
 	var was_new := _feature_original == null
@@ -5304,6 +5319,7 @@ func _finish_feature_placement() -> void:
 		_feature_preview = null
 		_feature_original.preview = false
 		_features.append(_feature_original)
+		_adopt_finished(_feature_original)
 		if _feature_original.kind in FeatureKinds.BUS_STOPS:
 			for point in _feature_original.SEATS:
 				var person := Cargo.new()
@@ -5798,6 +5814,7 @@ func _finish_station_placement() -> void:
 		_station = _station_preview
 		_station_preview = null
 		_stations.append(_station)
+		_adopt_finished(_station)
 		for spot in _station.cargo_spots():
 			var item := Cargo.new()
 			_station.add_child(item)

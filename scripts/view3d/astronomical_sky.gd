@@ -157,6 +157,10 @@ var _fb_sky_current := Color(0.047, 0.094, 0.188)
 var _fb_day_mix_current := 0.0
 var _fb_last_sky := Color(9, 9, 9, 9)
 var _fb_last_day_mix := -1.0
+## Day/twilight/weather attenuation of the placement in flight,
+## baked into the fallback texture colour (never its alpha).
+var _fb_attenuation_current := 1.0
+var _fb_last_attenuation := -1.0
 ## -1 = automatic (from phase + illuminated fraction); set_moon_light sets
 ## an explicit 0..1 multiplier (the II-C DayLight hook, fed locally until
 ## then). Read by the moon-disc brightness and the water glint (II-E).
@@ -1124,16 +1128,21 @@ func _place_bodies() -> void:
 			# make the disc read dark against the sky instead.
 			_write_uniform(moon_material, "sky_color", Vector3(sky_at_moon.r, sky_at_moon.g, sky_at_moon.b))
 			_write_uniform(moon_material, "north_roll", deg_to_rad(moon_q_deg))
-			_write_uniform(moon_material, "alpha_factor", moon_alpha)
+			_write_uniform(moon_material, "fade_factor", moon_alpha)
 			_write_uniform(moon_material, "day_mix", _body_sky_brightness * 0.85)
 			_write_uniform(moon_material, "horizon_warm", moon_warm)
 			_write_uniform(moon_material, "contrast", moon_style_contrast(_current_moon_style()))
 		elif renderer_kind == "standard" and _moon_std_material != null:
 			_fb_sky_current = sky_at_moon
 			_fb_day_mix_current = _body_sky_brightness * 0.85
+			_fb_attenuation_current = moon_alpha
 			_refresh_fallback_moon()
 			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
-			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, moon_alpha))
+			# Coverage stays 1 (review P2): the day/weather attenuation
+			# is baked into the texture colour by
+			# _refresh_fallback_moon, never into this alpha, so no
+			# star shows through the dark limb.
+			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, 1.0))
 	else:
 		# Below the horizon (or by day) nothing bakes: drop the pending
 		# flag so refresh does not force a body pass per frame until
@@ -1160,7 +1169,9 @@ func _place_bodies() -> void:
 
 ## Shader-free Moon material: unshaded, alpha-blended over a CPU phase
 ## texture, render priority above the stars so the (nearer) disc always
-## paints over them; its texture alpha is 1 across the whole disc.
+## paints over them; its texture alpha is 1 across the whole disc
+## (antialiased rim only) and the material alpha stays 1 — fading is
+## baked into the texture colour (see build_fallback_moon_image).
 func _make_moon_std_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -1214,6 +1225,8 @@ func _fallback_moon_needs_regen() -> bool:
 	var sky_delta := Vector3(_fb_sky_current.r - _fb_last_sky.r, _fb_sky_current.g - _fb_last_sky.g, _fb_sky_current.b - _fb_last_sky.b).length()
 	if _fb_last_day_mix < 0.0 or sky_delta > 0.04 or absf(_fb_day_mix_current - _fb_last_day_mix) > 0.05:
 		return true
+	if _fb_last_attenuation < 0.0 or absf(_fb_attenuation_current - _fb_last_attenuation) > 0.05:
+		return true
 	if absf(_wrap180_deg(moon_q_deg - _fb_last_q)) > 1.0:
 		return true
 	if absf(moon_k - _fb_last_k) > 0.005:
@@ -1242,7 +1255,7 @@ func _refresh_fallback_moon() -> void:
 		return
 	_fb_pending = false
 	_fb_last_msec = now
-	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()), _fb_sky_current, _fb_day_mix_current)
+	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()), _fb_sky_current, _fb_day_mix_current, _fb_attenuation_current)
 	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
 	fallback_moon_regens += 1
 	_fb_last_k = moon_k
@@ -1252,6 +1265,7 @@ func _refresh_fallback_moon() -> void:
 	_fb_last_q = moon_q_deg
 	_fb_last_sky = _fb_sky_current
 	_fb_last_day_mix = _fb_day_mix_current
+	_fb_last_attenuation = _fb_attenuation_current
 
 
 ## Half-size copy of the surface map for fast nearest sampling while
@@ -1279,12 +1293,15 @@ func _sample_surface_small(uv: Vector2) -> Color:
 ## shader (moon_illumination_at for the lit part, moon_dark_color for
 ## the dark limb — sky colour at the Moon plus earthshine ghost), the
 ## surface sampled in the celestial-north-aligned frame (north_roll q;
-## stylized map axis, see moon_disc.gdshader), disc alpha 1 everywhere
-## inside the limb so no star shows through the dark side. The quad node
+## stylized map axis, see moon_disc.gdshader). Coverage separate from
+## fading (review P2): texture alpha is 1 everywhere inside the disc
+## (antialiased rim only) and the day/twilight/weather `attenuation`
+## melts the COLOUR toward the sky colour, so no star shows through
+## the dark limb at any attenuation. The quad node
 ## orients itself to the zenith-projected frame, so camera moves never
-## rebake — only phase geometry or a materially changed sky colour do
-## (see _fallback_moon_needs_regen).
-func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0, sky_color_value := Color(0.047, 0.094, 0.188), day_mix := 0.0) -> Image:
+## rebake — only phase geometry, a materially changed sky colour or
+## attenuation do (see _fallback_moon_needs_regen).
+func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0, sky_color_value := Color(0.047, 0.094, 0.188), day_mix := 0.0, attenuation := 1.0) -> Image:
 	var size := FALLBACK_MOON_SIZE
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var q := deg_to_rad(q_deg)
@@ -1318,7 +1335,9 @@ func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0
 			var rim := smoothstep(0.86, 1.0, sqrt(r2))
 			var dark := moon_dark_color(sky_color_value, surf, lit, day_mix, rim)
 			var col := dark.lerp(lit_col, lit)
-			image.set_pixel(x, y, Color(col.r, col.g, col.b, 1.0))
+			col = sky_color_value.lerp(col, clampf(attenuation, 0.0, 1.0))
+			var coverage := 1.0 - smoothstep(0.97, 1.0, sqrt(r2))
+			image.set_pixel(x, y, Color(col.r, col.g, col.b, coverage))
 	return image
 
 

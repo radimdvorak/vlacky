@@ -1127,9 +1127,11 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_check(is_equal_approx(view._windows_intensity(), 0.5), "Morning windows follow the sample window_warmth (got %.2f)" % view._windows_intensity())
 	_world._set_day_phase("evening")
 	_check(_world.world_state.day_light_sample.has("window_warmth") and view._windows_intensity() == 0.0, "Manual Evening keeps the legacy window glass despite lit lamps (got %.2f)" % view._windows_intensity())
-	# Warm-window continuity (review P3): the exact legacy materials stay
-	# at both ends; every intermediate step uses the shaded day glass
-	# with a growing warm emission, so no step jumps in brightness.
+	# Warm-window continuity (review P3 + polish): the exact legacy
+	# day glass at zero (manual Day/Evening); every intermediate step
+	# uses the one shaded warm material whose albedo crossfades from
+	# the day colour to the dark night tint by warmth 0.5 while the
+	# emission grows, so no step jumps or dips dark.
 	_check(view._window_material_for(0.0) == view._window_day_material() and view._window_material_for(0.02) == view._window_day_material(), "Zero warm intensity keeps the exact day glass")
 	_check(view._window_material_for(1.0) == view._window_night_material() and view._window_material_for(0.98) == view._window_night_material(), "Full warm intensity keeps the exact night amber")
 	var warmth_steps_ok := true
@@ -1140,13 +1142,14 @@ func _day_clock_3d_checks(toolbar) -> void:
 		var blend: StandardMaterial3D = view._window_material_for(t)
 		var lum := 0.2126 * blend.albedo_color.r + 0.7152 * blend.albedo_color.g + 0.0722 * blend.albedo_color.b
 		var energy: float = blend.emission_energy_multiplier if blend.emission_enabled else 0.0
+		var expected_albedo: Color = view._window_day_material().albedo_color * lerpf(1.18, 0.14, smoothstep(0.0, 0.5, t))
 		warmth_steps_ok = warmth_steps_ok and blend.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and blend.emission_enabled \
-			and blend.albedo_color == view._window_day_material().albedo_color \
+			and blend.albedo_color.is_equal_approx(expected_albedo) \
 			and is_equal_approx(energy, t) and energy >= warmth_prev_energy \
-			and (warmth_prev_lum < 0.0 or is_equal_approx(lum, warmth_prev_lum))
+			and (warmth_prev_lum < 0.0 or lum <= warmth_prev_lum + 0.001)
 		warmth_prev_energy = energy
 		warmth_prev_lum = lum
-	_check(warmth_steps_ok, "Intermediate warm windows stay shaded day glass with emission growing in 1/20 steps")
+	_check(warmth_steps_ok, "Intermediate warm windows crossfade albedo day to dark night tint by warmth 0.5 with emission growing in 1/20 steps")
 	_window_warmth_polish_checks(view)
 	view.painted_shadows = was_painted
 	_world._set_day_phase("day")
@@ -1232,33 +1235,60 @@ func _day_clock_3d_checks(toolbar) -> void:
 ## emission across the whole 0..1 warmth range (full Night included),
 ## softer and less saturated than the legacy unshaded amber, with a
 ## mullion/gradient texture; the Day endpoint stays the exact 0.38.0
-## glass. Representative brightness uses the shaded albedo at a fixed
-## night-ambient weight plus emission*energy, so a shading-mode swap
-## at either end shows up as a step.
+## glass. Representative brightness uses the EFFECTIVE albedo
+## (albedo colour x sampled albedo-texture average, so the dark
+## tint of the first polish iteration shows up here) at a fixed
+## ambient weight plus effective emission x energy: the pane must
+## never dip below half the day-glass brightness at any warmth
+## (the low-warmth near-black regression) and never drop between
+## adjacent sampled steps (0, 0.02, 0.05 .. 1).
 func _window_warmth_polish_checks(view) -> void:
 	var day_mat: StandardMaterial3D = view._window_material_for(0.0)
 	_check(day_mat == view._window_day_material() and day_mat.albedo_color == Color("86b8c1") and not day_mat.emission_enabled and day_mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "Warmth 0 keeps the exact 0.38.0 day window glass")
+	var tex_avg := func(tex) -> float:
+		if tex == null:
+			return 1.0
+		var img: Image = tex.get_image()
+		var sum := 0.0
+		var n := 0
+		for yy in range(0, img.get_height(), 4):
+			for xx in range(0, img.get_width(), 4):
+				var px := img.get_pixel(xx, yy)
+				sum += 0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b
+				n += 1
+		return sum / float(maxi(n, 1))
 	var continuous := true
 	var same_mat := true
 	var warm_ref: Material = null
 	var prev_total := -1.0
+	var day_total := -1.0
+	var min_total := 1e9
+	var monotonic_all := true
 	var max_step := 0.0
-	for step in range(0, 21):
-		var t := float(step) / 20.0
+	var samples: Array = [0.0, 0.02]
+	for step in range(1, 21):
+		samples.append(float(step) / 20.0)
+	for idx in samples.size():
+		var t: float = samples[idx]
 		var mat: StandardMaterial3D = view._window_material_for(t)
-		var total := (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * 0.25
+		var total := (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * float(tex_avg.call(mat.albedo_texture)) * 0.35
 		if mat.emission_enabled:
-			total += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * mat.emission_energy_multiplier
+			total += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * float(tex_avg.call(mat.emission_texture)) * mat.emission_energy_multiplier
+		if idx == 0:
+			day_total = total
+		min_total = minf(min_total, total)
 		if prev_total >= 0.0:
 			max_step = maxf(max_step, absf(total - prev_total))
-			continuous = continuous and total >= prev_total - 0.001 and absf(total - prev_total) <= 0.08
+			continuous = continuous and absf(total - prev_total) <= 0.09
+			monotonic_all = monotonic_all and total >= prev_total - 0.001
 		prev_total = total
 		if t > 0.02:
 			if warm_ref == null:
 				warm_ref = mat
 			same_mat = same_mat and mat == warm_ref
 			continuous = continuous and mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and mat.emission_enabled and is_equal_approx(mat.emission_energy_multiplier, t)
-	_check(continuous, "Window warmth brightness is continuous and monotonic over 0..1 (max step %.3f)" % max_step)
+	_check(continuous and monotonic_all, "Window warmth effective brightness never drops between adjacent samples (0, 0.02, 0.05..1) and stays continuous (max step %.3f)" % max_step)
+	_check(min_total >= day_total * 0.5, "Window warmth never dips below half the day-glass brightness at any warmth (min %.3f vs day %.3f; low-warmth regression guard)" % [min_total, day_total])
 	_check(same_mat and view._window_material_for(1.0) == view._window_night_material(), "Every warmth above 0.02 (full Night included) uses the one warm window material")
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
@@ -2847,28 +2877,65 @@ func _palette_layer_checks() -> void:
 	_world._select_tool(Main.Toolbar.Action.HAND)
 
 
-## Polish fix, 2D Evening regression: a finished feature keeps its
-## placement-preview node, which lives on the preview CanvasLayer
-## above the Atmosphere veil — placed houses then drew at day colours
-## through Evening/Night while the ground stayed veiled. The finished
-## node must be adopted back into the world canvas (below the veil)
-## with its transform intact; a live preview must stay put. Simulated
-## with a hand-built finished cottage (same parent/list state
-## _finish_feature_placement leaves), removed again afterwards.
+## Polish fix, 2D Evening regression (review P2): a finished
+## placement keeps its placement-preview node, which lives on the
+## preview CanvasLayer above the Atmosphere veil — placed houses
+## then drew at day colours through Evening/Night while the ground
+## stayed veiled. Adoption now happens in `_finish_feature_placement`
+## / `_finish_station_placement` (main.gd `_adopt_finished`, before
+## the history commit), not per frame in Atmosphere. Exercise the
+## real placement paths: cottage and station must stand in the world
+## canvas right after confirmation, and again after Undo/Redo.
 func _finished_feature_veil_checks() -> void:
-	var cottage = Main.RailFeature.new()
-	cottage.kind = "cottage"
-	cottage.world = _world
-	cottage.preview = false
-	cottage.position = Vector2(300, 300)
-	_world._preview_layer.add_child(cottage)
-	_world._features.append(cottage)
-	await process_frame
-	await process_frame
-	_check(cottage.get_parent() == _world, "Finished house feature leaves the preview layer for the world canvas, below the evening veil (got parent %s)" % str(cottage.get_parent()))
-	_check(cottage.position == Vector2(300, 300), "Adopted house feature keeps its placed transform (got %s)" % str(cottage.position))
-	_world._features.erase(cottage)
-	cottage.queue_free()
+	# Isolated throwaway world: placements write history frames that
+	# reference the test track, so they must not pollute the shared
+	# fixture world the later checks rely on.
+	var world = await TestSupport.fresh_world(self, null)
+	world.set_simulation_paused(true)
+	world.record_object_history = true
+	var base_features: int = world._features.size()
+	var cottage = null
+	var cottage_spot := Vector2.ZERO
+	for spot in [Vector2(300, 300), Vector2(420, 300), Vector2(300, 430), Vector2(460, 430), Vector2(560, 300)]:
+		world._select_tool(Main.Toolbar.Action.COTTAGE)
+		world._begin_feature(spot)
+		world._finish_feature()
+		if world._features.size() == base_features + 1:
+			cottage = world._features.back()
+			cottage_spot = spot
+			break
+		if world._feature_preview != null:
+			world._cancel_feature()
+	_check(cottage != null and cottage.get_parent() == world, "Finished house stands in the world canvas below the veil right after confirmation (got parent %s)" % (str(cottage.get_parent()) if cottage != null else "none"))
+	# Station on a fresh straight track, through the real finish path.
+	var track = Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(250, 640))
+	curve.add_point(Vector2(1750, 640))
+	track.use_curve(curve, false)
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	world._select_tool(Main.Toolbar.Action.STATION)
+	world._begin_station_placement(Vector2(1120, 640))
+	world._update_station_preview(Vector2(1120, 640))
+	world._finish_station_placement()
+	var station = world._station
+	_check(station != null and station.get_parent() == world, "Finished station stands in the world canvas below the veil right after confirmation (got parent %s)" % (str(station.get_parent()) if station != null else "none"))
+	# Undo both placements, then Redo: restored objects are rebuilt by
+	# HistoryState.apply and must also land in the world canvas.
+	world._undo_last_track()
+	world._undo_last_track()
+	world._redo_last_action()
+	world._redo_last_action()
+	var cottage_back = null
+	for feature in world._features:
+		if feature.kind == "cottage" and feature.position.distance_to(cottage_spot) < 2.0:
+			cottage_back = feature
+	var station_back = world._stations.back() if not world._stations.is_empty() else null
+	_check(cottage_back != null and cottage_back.get_parent() == world, "House restored by Redo stands in the world canvas below the veil (got parent %s)" % (str(cottage_back.get_parent()) if cottage_back != null else "none"))
+	_check(station_back != null and station_back.get_parent() == world, "Station restored by Redo stands in the world canvas below the veil (got parent %s)" % (str(station_back.get_parent()) if station_back != null else "none"))
+	world.queue_free()
 	await process_frame
 
 

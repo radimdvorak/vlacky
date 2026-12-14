@@ -115,36 +115,7 @@ static func _make_halo_texture() -> Texture2D:
 	return ImageTexture.create_from_image(image)
 
 
-## Polish fix (2D Evening regression vs 0.38.0): a finished feature or
-## station keeps its placement-preview node, and that node stays a
-## child of the preview CanvasLayer (18) — above this veil (15) — so
-## placed houses drew at full day colours through Evening and Night
-## (walls ~1.6x too bright, 1.88 % of mode_evening_2d pixels > 8/255).
-## In 0.38.0 previews were world children below the veil. Adopt every
-## finished feature/station back into the world canvas (its local
-## transform already is in world coordinates under the follow-viewport
-## preview layer); live previews are not in _features/_stations yet,
-## so they stay above the veil as intended.
-func _adopt_finished_previews() -> void:
-	if world == null or not "_preview_layer" in world:
-		return
-	var layer = world.get("_preview_layer")
-	if layer == null:
-		return
-	var lists: Array = []
-	if "_features" in world:
-		lists.append(world._features)
-	if "_stations" in world:
-		lists.append(world._stations)
-	for list in lists:
-		for node in list:
-			if is_instance_valid(node) and node.get_parent() == layer:
-				layer.remove_child(node)
-				world.add_child(node)
-
-
 func _process(_delta: float) -> void:
-	_adopt_finished_previews()
 	# 3D supplies its own light. Culling a canvas stops its rendering, but
 	# queue_redraw would still run all the hidden lamp/occlusion work on CPU.
 	# While 3D is up the 2D palette is not even sampled (review P2): the

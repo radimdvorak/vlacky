@@ -322,6 +322,11 @@ func _moon_group() -> void:
 	await _moon_shot("moon_full_night", FULL_MOON, -7.0)
 	await _moon_shot("moon_day", DAY_MOON, -6.0)
 	await _moon_shot("moon_first_quarter_night", [2026, 3, 25, 18, 30, 60], -12.0)
+	# Crescent at twilight (review P2 evidence: coverage at low fade).
+	await _moon_shot("moon_crescent_twilight", [2026, 2, 19, 18, 20, 60], -6.0)
+	world._set_weather("fog")
+	await _moon_shot("moon_crescent_fog", CRESCENT, -6.0)
+	world._set_weather("clear")
 	world.view_mode.set_mode(0)
 
 
@@ -367,6 +372,9 @@ func _scene_group() -> void:
 	await _overview_shot("night_full_overview3d", FULL_MOON)
 	await _draw_calls_probe("night_full_overview")
 	await _overview_shot("day_overview3d", [2026, 7, 15, 10, 30, 120])
+	# Automatic twilight at low window warmth (sun just set): the
+	# Day -> warm-window crossfade zone the polish regression hid in.
+	await _overview_shot("auto_evening_low_warmth", NEW_TWILIGHT)
 	# Cab at the west end looking east along the track into the village.
 	await _enter_cab()
 	_pin_auto_instant(FULL_MOON)
@@ -427,5 +435,8 @@ func _fallback_group() -> void:
 	await _moon_shot("fallback_crescent_night", CRESCENT, -6.0)
 	await _moon_shot("fallback_full_night", FULL_MOON, -7.0)
 	await _moon_shot("fallback_new_twilight", NEW_TWILIGHT, -1.0)
+	world._set_weather("fog")
+	await _moon_shot("fallback_crescent_fog", CRESCENT, -6.0)
+	world._set_weather("clear")
 	world.view_mode.set_mode(0)
 	sky_state.sky_renderer_request = prev_request

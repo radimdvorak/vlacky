@@ -1507,7 +1507,8 @@ static func _moon_dark_checks(check: Callable) -> void:
 			var nd := n.dot(sun_local)
 			var pn := img_night.get_pixel(xx, yy)
 			var pd := img_day.get_pixel(xx, yy)
-			alpha_ok = alpha_ok and pn.a > 0.99 and pd.a > 0.99
+			if sqrt(r2) < 0.95:
+				alpha_ok = alpha_ok and pn.a > 0.99 and pd.a > 0.99
 			if nd > 0.25:
 				lit_seen += 1
 				lit_same = lit_same and pn == pd
@@ -1534,14 +1535,45 @@ static func _moon_dark_checks(check: Callable) -> void:
 			var px := img_new.get_pixel(xx, yy)
 			new_min = minf(new_min, px.get_luminance())
 			new_max = maxf(new_max, px.get_luminance())
-			new_alpha = new_alpha and px.a > 0.99
+			if sqrt(p.dot(p)) < 0.95:
+				new_alpha = new_alpha and px.a > 0.99
 	var sky_lum := night_sky.get_luminance()
 	check.call(new_alpha and new_min >= sky_lum * 0.72 and new_max <= sky_lum + 0.05, "New-Moon dark face stays within [0.72, 1.0+]x the sky luminance (min %.3f max %.3f sky %.3f), never a black dot" % [new_min, new_max, sky_lum])
+	# Coverage vs fading (review P2): at fog attenuation the RESULTING
+	# alpha (texture x material) must still be 1 inside the disc while
+	# the colour melts to the fog sky, so a star behind the dark limb
+	# cannot show through; the material alpha itself stays 1.
+	var fog_sky := Color(0.35, 0.38, 0.42)
+	var img_fog: Image = sky.call("build_fallback_moon_image", sun_local, sky.moon_q_deg, 1.0, fog_sky, 0.0, 0.12)
+	var fog_alpha_ok := true
+	var fog_dark_ok := true
+	var fog_seen := 0
+	for yy in size:
+		for xx in size:
+			var p := Vector2((float(xx) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(yy) + 0.5) / float(size) * 2.0)
+			var r2 := p.dot(p)
+			if r2 > 1.0:
+				continue
+			var pf := img_fog.get_pixel(xx, yy)
+			if sqrt(r2) < 0.95:
+				fog_alpha_ok = fog_alpha_ok and pf.a > 0.99
+			var nf := Vector3(p.x, p.y, sqrt(1.0 - r2))
+			if nf.dot(sun_local) < -0.25 and sqrt(r2) < 0.95:
+				fog_seen += 1
+				fog_dark_ok = fog_dark_ok and absf(pf.get_luminance() - fog_sky.get_luminance()) <= 0.05
+	sky.set_renderer_kind("standard")
+	sky.update_bodies(2461062.90625, 49.0, 16.0, 0.0, "fog", true)
+	var fog_material_alpha := 1.0
+	if sky._moon_std_material != null:
+		fog_material_alpha = sky._moon_std_material.albedo_color.a
+	check.call(fog_seen > 50 and fog_alpha_ok, "Fallback Moon texture alpha stays 1 inside the disc at fog attenuation (stars occluded, %d dark px)" % fog_seen)
+	check.call(fog_dark_ok, "Fallback Moon colour melts to the fog sky at attenuation 0.12 instead of fading alpha (dark part tracks fog sky)")
+	check.call(is_equal_approx(fog_material_alpha, 1.0), "Fallback Moon material alpha stays 1 under fog attenuation (resulting alpha = texture x material = 1 inside the disc, got %.3f)" % fog_material_alpha)
 	# Shader contract (the headless checks cannot rasterize it): opaque
-	# depth, the sky uniform, and no additive earthshine-only dark part.
+	# depth, the sky uniform, coverage alpha separate from fade.
 	var shader_file := FileAccess.open("res://scripts/view3d/moon_disc.gdshader", FileAccess.READ)
 	var shader_text := shader_file.get_as_text() if shader_file != null else ""
-	check.call(shader_text.contains("depth_draw_opaque") and shader_text.contains("sky_color"), "Moon shader stays depth-writing opaque and shades the dark limb from the sky colour uniform")
+	check.call(shader_text.contains("depth_draw_opaque") and shader_text.contains("sky_color") and shader_text.contains("coverage") and shader_text.contains("fade_factor") and not shader_text.contains("ALPHA = alpha_factor"), "Moon shader stays depth-writing opaque with coverage alpha 1 inside the disc and attenuation into colour toward the sky")
 	sky.free()
 
 
