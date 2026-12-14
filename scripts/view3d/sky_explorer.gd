@@ -549,7 +549,7 @@ func handle_input(event: InputEvent) -> bool:
 	# P2 #12): every pointer, touch and key event is consumed here
 	# so nothing leaks into Main, the toolbar or the builders.
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
-		exit()
+		handle_go_back()
 		return true
 	if event is InputEventKey or event is InputEventMouseButton \
 			or event is InputEventMouseMotion or event is InputEventScreenTouch \
@@ -631,7 +631,7 @@ func _target_at(point: Vector2) -> String:
 func _activate(target: String) -> void:
 	match target:
 		"back":
-			exit()
+			handle_go_back()
 		"compass":
 			_goto_north = true
 			_vel_az = 0.0
@@ -649,6 +649,18 @@ func _activate(target: String) -> void:
 			_toggle_pictures()
 		"telescope":
 			open_telescope()
+
+
+## One Back step (Android Back, Esc, every back arrow): telescope
+## detail -> telescope real view -> observing -> the landscape the
+## child came from. Never more than one level per press.
+func handle_go_back() -> void:
+	if not active:
+		return
+	if _telescope_on():
+		_telescope.go_back()
+	else:
+		exit()
 
 
 ## --- Telescope sub-mode (IV-E2) ---
@@ -872,6 +884,8 @@ func _apply_drag(relative: Vector2) -> void:
 ## Drops tracked pointers (focus loss, modal takeover): the mode
 ## stays, the gesture just ends.
 func cancel_pointer() -> void:
+	if _telescope != null:
+		_telescope.cancel_pointer()
 	_touches.clear()
 	_drag_pointer = -2
 	_mouse_drag = false
@@ -1110,6 +1124,16 @@ func refresh_selection_dir() -> void:
 	if sky == null:
 		return
 	var selected_id := str(selected.get("id", ""))
+	if selected_id.begins_with("star:faint:"):
+		# Telescope-only stars are not in visible_sky_objects():
+		# re-point from the stored J2000 vector, clear when set.
+		if selected.get("j2000_dir") is Vector3 and sky._has_basis:
+			var fresh_dir: Vector3 = (sky._last_basis * (selected["j2000_dir"] as Vector3)).normalized()
+			if fresh_dir.y > 0.0 and sky.explorer_available():
+				selected["dir"] = fresh_dir
+				return
+		_clear_selection()
+		return
 	for entry in sky.visible_sky_objects(true, SkyPicker.DEFAULT_STAR_MAG_LIMIT):
 		var fresh: Dictionary = entry
 		if str(fresh.get("id", "")) != selected_id:

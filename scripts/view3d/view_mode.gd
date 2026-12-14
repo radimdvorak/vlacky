@@ -1365,13 +1365,14 @@ func _notification(what: int) -> void:
 		cancel_input(true)
 	# Android Back (review P2 #5/#1 round 2): while observing,
 	# quit_on_go_back is false (saved at entry), so Back reaches us
-	# as a notification instead of a quit and leaves the mode via
-	# exit(). auto_accept_quit is NEVER touched: Main owns it
-	# (false, so every close runs _close_and_save). Outside the
-	# explorer nothing changes: Back still quits through Main.
+	# as a notification instead of a quit and steps back ONE level
+	# (telescope detail -> real view -> observing -> landscape).
+	# auto_accept_quit is NEVER touched: Main owns it (false, so
+	# every close runs _close_and_save). Outside the explorer
+	# nothing changes: Back still quits through Main.
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
 		get_viewport().set_input_as_handled()
-		_explorer.exit()
+		_explorer.handle_go_back()
 
 
 ## Deferred restore of the quit_on_go_back value saved at entry;

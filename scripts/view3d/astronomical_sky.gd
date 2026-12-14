@@ -163,6 +163,11 @@ var constellation_lines_suppressed := false
 ## hard-edged bar across a 0.4-3 degree field, so the telescope
 ## hides the whole layer while open (it returns on close).
 var milkyway_suppressed := false
+## Telescope real view (IV-E2): the eyepiece's own star cone draws
+## every star inside the circle (bright and faint, telescope curve)
+## and the mask hides the rest, so the starfield itself is hidden
+## instead of drawing the bright catalog a second time.
+var stars_suppressed := false
 var star_pixel_mode := false
 var _star_px_viewport_h := 1200.0
 var _star_px_vfov_deg := 60.0
@@ -279,6 +284,7 @@ var _last_body_style := ""
 ## nothing for the discs.
 var _last_body_revision := -999
 var _last_body_multiplier := 1.0
+var _last_body_sun_suppressed := false
 var _last_body_center := Vector3(1e9, 0, 0)
 var _last_body_weather := ""
 
@@ -504,6 +510,28 @@ func set_star_pixel_size(on: bool, viewport_h: float, vfov_deg: float) -> void:
 		# 1/tan(vfov/2): the shader focal for constant pixel sizes
 		# (PROJECTION_MATRIX proved unreliable in the SubViewport).
 		_write_uniform(material, "pixel_focal", 1.0 / tan(deg_to_rad(_star_px_vfov_deg) * 0.5))
+
+
+## Telescope real view: hide the starfield at once (the next refresh
+## keeps it hidden); off lets the next refresh show it again.
+func set_stars_suppressed(on: bool) -> void:
+	stars_suppressed = on
+	if on:
+		visible = false
+
+
+## Telescope Sun safety: on hides the Sun disc at once (the gated
+## body pass may skip frames with a still camera, e.g. Moon style A
+## where the size multiplier does not change); off re-places it from
+## the current state. The flag also wakes the next body pass.
+func set_sun_suppressed(on: bool) -> void:
+	sun_suppressed = on
+	if sun_instance == null:
+		return
+	if on:
+		sun_instance.visible = false
+	else:
+		_place_bodies()
 
 
 ## Telescope Moon texture: on swaps the disc shader to the lazy 2K
@@ -768,6 +796,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			or source.weather != _last_body_weather \
 			or _current_moon_style() != _last_body_style \
 			or not is_equal_approx(moon_size_multiplier, _last_body_multiplier) \
+			or sun_suppressed != _last_body_sun_suppressed \
 			or (_fb_pending and renderer_kind == "standard") \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
 		if need_bodies:
@@ -776,6 +805,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			_last_body_weather = source.weather
 			_last_body_style = _current_moon_style()
 			_last_body_multiplier = moon_size_multiplier
+			_last_body_sun_suppressed = sun_suppressed
 			_bodies_center = center
 			_bodies_radius = radius
 			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
@@ -823,7 +853,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		_refresh_standard(source, jd, basis, center, radius, style, snap or jump_now)
 		return
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius), center)
-	visible = _built and _visibility > 0.002
+	visible = _built and _visibility > 0.002 and not stars_suppressed
 	if not _built:
 		return
 	# Material handling separated from camera movement: the transform
@@ -1246,7 +1276,11 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	var target_visible := _visibility > 0.002
 	var now := Time.get_ticks_msec()
 	var since_rebuild := now - _std_last_rebuild_msec
-	var hard := snap or not _std_built or state.style_preset != _std_built_style or weather != _std_built_weather or absf(radius - _std_built_radius) > 0.5 or target_visible != _std_was_visible
+	# Entering/leaving the telescope's constant-pixel mode is a hard
+	# trigger: the first telescope frame must not wait out the 250 ms
+	# throttle with angular-size quads (a white blowout at ~1 deg FOV).
+	var hard := snap or not _std_built or state.style_preset != _std_built_style or weather != _std_built_weather or absf(radius - _std_built_radius) > 0.5 or target_visible != _std_was_visible \
+		or star_pixel_mode != _std_px_mode_built
 	# Pure time throttle for movement rebuilds: no per-frame jump trigger
 	# (a 5-minute season_auto moves 2.77 degrees per 25 ms frame and must
 	# not rebuild every frame — the basis delta below carries the motion).
@@ -1280,7 +1314,6 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		or (_std_built_mag_limit >= 0.0 and mag_limit > _std_built_mag_limit + 0.05))
 	var movement_due := _std_built and since_rebuild >= 250 \
 		and (drift_deg >= 0.25 or vis_grew or limit_changed or empty_rebuild \
-			or star_pixel_mode != _std_px_mode_built \
 			or (star_pixel_mode and absf(_star_px_vfov_deg - _std_px_vfov_built) > 0.75))
 	if hard or movement_due:
 		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]), star_pixel_mode, _star_px_viewport_h, _star_px_vfov_deg)
@@ -1313,7 +1346,7 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	if standard_material != null:
 		var fade := clampf(_visibility / maxf(_std_built_vis, 0.001), 0.0, 1.0) if _std_built else 1.0
 		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, fade)
-	visible = target_visible and _std_has_surface
+	visible = target_visible and _std_has_surface and not stars_suppressed
 
 
 ## Whether the built fallback mesh is stale enough to want a rebuild,

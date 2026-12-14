@@ -263,6 +263,17 @@ func run() -> void:
 	elif _section_wanted:
 		push_error("ASKY-TEL no twilight minute with Sun up and explorer available")
 		_rejected += 1
+	# Standard (shader-free) fallback, as on PowerVR phones: Jupiter
+	# and Saturn details drawn as textured spheres.
+	var kind_before := str(sky.renderer_kind)
+	sky.set_renderer_kind("standard")
+	_pin(2026, 4, 8, 22, 0)
+	await _frames(30)
+	await _planet_detail_shot(sky, explorer, "jupiter", "standard_jupiter_detail", "Standard fallback: Jupiter detail jako texturovana koule")
+	_pin(2017, 9, 20, 21, 0)
+	await _frames(30)
+	await _planet_detail_shot(sky, explorer, "saturn", "standard_saturn_detail", "Standard fallback: Saturn detail jako koule s prstenci")
+	sky.set_renderer_kind(kind_before)
 	_finish()
 
 
@@ -285,6 +296,7 @@ func _planet_detail_shot(sky: Node, explorer: Node, body: String, shot_name: Str
 	tel.enter_detail(body)
 	explorer.update_camera(0.0)
 	await _frames(60)
+	_meta["measurements"]["draw_calls_" + shot_name] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	await _shot(shot_name, label)
 	tel.close()
 
@@ -447,6 +459,19 @@ func _record_meta(name: String, label: String) -> void:
 
 
 func _save_metadata() -> void:
+	if _revision.is_empty():
+		_revision = _git_revision()
+	_meta["capture"] = {
+		"tool": "tools/asky_telescope_capture.gd",
+		"git_revision": _revision,
+		"viewport_size": [root.size.x, root.size.y],
+		"latitude_deg": float(sky_state.latitude_deg) if sky_state != null else 0.0,
+		"longitude_deg": float(sky_state.longitude_deg) if sky_state != null else 0.0,
+		"model_lod_enabled": true,
+		"godot": Engine.get_version_info().get("string", ""),
+		"captured_utc": Time.get_datetime_string_from_system(true),
+		"rejected": _rejected,
+	}
 	var final_path := destination.path_join("metadata.json")
 	var tmp_path := destination.path_join("metadata.json.tmp")
 	var file := FileAccess.open(tmp_path, FileAccess.WRITE)
