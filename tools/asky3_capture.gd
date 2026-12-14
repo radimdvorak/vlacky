@@ -31,7 +31,9 @@ extends SceneTree
 ##
 ## Every frame is gated on the effective JD (rejected when over one
 ## minute off the desired instant) and recorded into metadata.json in
-## the output folder: real date/local time, locality, camera, variant,
+## the output folder: real date/local time, locality, camera text plus
+## the numeric camera_pos / camera_forward / camera_pitch_deg /
+## camera_yaw_deg read from the live Camera3D, variant,
 ## renderer, Sun/Moon state and, per shot, all five naked-eye planets
 ## with id, vmag, alt/az, elongation and the 2D pixel position the
 ## gallery annotates (Camera3D.unproject_position on the sky sphere).
@@ -50,7 +52,15 @@ extends SceneTree
 ## Every shot records its own git_revision in metadata.json (for the
 ## 0.39.0-vs-Etapa-III pairing); a later --only run merges back only
 ## previous shots of the same revision, never stale shots of another
-## revision under the new top-level one. Before every non-automatic shot
+## revision under the new top-level one. Publication is atomic: shots
+## land in <name>.<run_id>.tmp.png files first, and only at the end of
+## a completed run are they renamed onto their final names followed by
+## metadata.json (via metadata.json.<run_id>.tmp) — an interrupted run
+## of another revision never overwrites a live PNG under the still
+## published metadata (a stale other-revision metadata.json is removed
+## before the first write instead). Every write target is checked
+## segment by segment under %TEMP% (DirAccess.is_link: symlinks and
+## junctions are refused). Before every non-automatic shot
 ## DayLight is deterministically resampled (day_auto off + forced
 ## sample + view sync) so the previous shot can never leak its
 ## landscape lighting into the next one.
@@ -94,6 +104,15 @@ var _meta := {"shots": {}}
 ## Git revision of this capture run, stamped on every shot record;
 ## previous runs merge back only when their per-shot revision matches.
 var _current_revision := ""
+## Normalized %TEMP% root (set by _validate_destination); every write
+## target must stay segment-wise under it with no link segment.
+var _temp_root := ""
+## Per-run suffix for temporary shot/metadata files (<name>.<run_id>...)
+## so an interrupted run never publishes half-renamed output.
+var _run_id := ""
+## Temporary PNGs saved during this run, awaiting the atomic publish
+## at the end: {"name", "temp", "final"} entries.
+var _pending_shots: Array = []
 
 
 func _initialize() -> void:
@@ -120,6 +139,7 @@ func run() -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(destination)
 	_current_revision = _git_revision()
+	_ensure_run_id()
 	_load_metadata()
 	AudioServer.set_bus_mute(0, true)
 	world = await Support.fresh_world(self, null)
@@ -152,6 +172,9 @@ func run() -> void:
 		player.stop()
 	world.queue_free()
 	await process_frame
+	# Atomic publication (review 4): final PNG names and metadata.json
+	# are replaced only now, after every shot of this run completed.
+	_publish_pending()
 	_save_metadata()
 	print("ASKY3 renders written to ", destination, " rejected=", _rejected)
 	quit(1 if _rejected > 0 else 0)
@@ -192,7 +215,76 @@ func _validate_destination() -> bool:
 	if dest_cmp != temp_cmp and not dest_cmp.begins_with(temp_cmp + "/"):
 		push_error("ASKY3 refused --output outside %%TEMP%%: %s" % destination)
 		return false
+	_temp_root = temp_dir
+	# A lexical %TEMP% prefix is not enough: an existing segment below
+	# %TEMP% may be a symlink/junction escaping elsewhere (review 4).
+	var bad_segment := _link_segment_of(dest_abs, true)
+	if not bad_segment.is_empty():
+		push_error("ASKY3 refused --output through a symlink/junction under %%TEMP%%: %s (segment %s)" % [destination, bad_segment])
+		return false
 	destination = dest_abs
+	return true
+
+
+## Unique suffix for this run's temporary files (unix time + tick +
+## pid never repeats within a capture session, so two runs in the
+## same second still publish disjoint temporary names).
+func _ensure_run_id() -> String:
+	if _run_id.is_empty():
+		_run_id = "%d_%d_%d" % [int(Time.get_unix_time_from_system()), Time.get_ticks_msec(), OS.get_process_id()]
+	return _run_id
+
+
+func _norm_abs(path: String) -> String:
+	return path.replace("\\", "/").simplify_path().trim_suffix("/")
+
+
+## Godot 4.7 API verified against the editor binary: DirAccess.is_link
+## is an instance method (DirAccess.open(parent).is_link(path)); it
+## detects junctions as reparse points but reports false for a file
+## merely reached THROUGH a linked directory — hence the segment walk.
+func _is_link_at(path_abs: String) -> bool:
+	var parent := DirAccess.open(path_abs.get_base_dir())
+	if parent == null:
+		return false
+	return parent.is_link(path_abs)
+
+
+## First link segment of `path_abs` at or below %TEMP% (the offending
+## prefix), or the path itself when it lies outside %TEMP%, or "" when
+## every existing segment is a plain entry. With include_final=false
+## the last segment is skipped (used before unlinking that entry).
+## Non-existent segments are plain by definition and pass.
+func _link_segment_of(path_abs: String, include_final := true) -> String:
+	var norm := _norm_abs(path_abs)
+	if _temp_root.is_empty():
+		return norm
+	var norm_cmp := norm.to_lower()
+	var root_cmp := _temp_root.to_lower()
+	if norm_cmp != root_cmp and not norm_cmp.begins_with(root_cmp + "/"):
+		return norm
+	var rel := norm.substr(_temp_root.length())
+	var parts := rel.split("/", false)
+	var probe := _temp_root
+	for i in parts.size():
+		if i == parts.size() - 1 and not include_final:
+			break
+		probe = probe + "/" + parts[i]
+		if _is_link_at(probe):
+			return probe
+	return ""
+
+
+## Gate for EVERY write of this tool (PNG temp files, the publish
+## renames and metadata.json): refuses any target outside %TEMP% and
+## any target whose existing path below %TEMP% contains a symlink or
+## junction segment, including the final file segment itself.
+func _check_write_target(path_abs: String) -> bool:
+	var bad := _link_segment_of(path_abs, true)
+	if not bad.is_empty():
+		push_error("ASKY3 refused write through a symlink/junction or outside %%TEMP%%: %s (segment %s)" % [path_abs, bad])
+		print("REFUSED WRITE ", path_abs, " segment=", bad)
+		return false
 	return true
 
 
@@ -326,6 +418,30 @@ func _load_metadata() -> void:
 		_meta = parsed
 		_meta["shots"] = kept
 		print("ASKY3 merged ", kept.size(), " previous shots of revision ", _current_revision.substr(0, 7), " (dropped ", dropped, " stale)")
+		# Review 4: metadata of another revision is removed BEFORE the
+		# first write of this run, so no later interrupted publish can
+		# leave stale records pointing at the live PNG names.
+		var top_meta = parsed.get("meta")
+		var top_revision := str(top_meta.get("git_revision", "")) if top_meta is Dictionary else ""
+		var stale := dropped > 0 or (not top_revision.is_empty() and not _current_revision.is_empty() and top_revision != _current_revision)
+		if stale:
+			_discard_stale_metadata(path)
+
+
+## Removes the previous run's metadata.json itself (never through a
+## linked parent: the parent chain is link-checked, remove_absolute
+## then unlinks the entry — a linked metadata file is removed, not
+## followed to its target).
+func _discard_stale_metadata(path: String) -> void:
+	var bad := _link_segment_of(path, false)
+	if not bad.is_empty():
+		push_error("ASKY3 refused removing stale metadata through a link or outside %%TEMP%%: %s (segment %s)" % [path, bad])
+		return
+	var err := DirAccess.remove_absolute(path)
+	if err == OK:
+		print("ASKY3 removed stale metadata.json of another revision before the first write")
+	else:
+		push_error("ASKY3 could not remove stale metadata.json (%s): error %d" % [path, err])
 
 
 func _save_metadata() -> void:
@@ -340,9 +456,26 @@ func _save_metadata() -> void:
 		"lon_deg": LON,
 		"image_size": [IMAGE_W, IMAGE_H],
 	}
-	var file := FileAccess.open(destination.path_join("metadata.json"), FileAccess.WRITE)
-	if file != null:
-		file.store_string(JSON.stringify(_meta, "\t"))
+	# Atomic metadata publication (review 4): write the run-scoped
+	# temporary file, then rename it over metadata.json in one step —
+	# readers only ever see the previous complete file or the new one.
+	var final_path := destination.path_join("metadata.json")
+	var tmp_path := destination.path_join("metadata.json.%s.tmp" % _ensure_run_id())
+	if not _check_write_target(tmp_path) or not _check_write_target(final_path):
+		_rejected += 1
+		push_error("ASKY3 metadata.json NOT published: unsafe write target")
+		return
+	var file := FileAccess.open(tmp_path, FileAccess.WRITE)
+	if file == null:
+		_rejected += 1
+		push_error("ASKY3 metadata.json NOT published: cannot open %s" % tmp_path)
+		return
+	file.store_string(JSON.stringify(_meta, "\t"))
+	file.close()
+	var err := DirAccess.rename_absolute(tmp_path, final_path)
+	if err != OK:
+		_rejected += 1
+		push_error("ASKY3 metadata.json NOT published: rename to %s failed with error %d" % [final_path, err])
 
 
 ## The paused simulation freezes SkyTime at the pause instant, so the
@@ -485,18 +618,59 @@ func _shot(name: String, group: String, label: String, camera_desc: String, subd
 	var image := root.get_texture().get_image()
 	var rel := (subdir + "/" if not subdir.is_empty() else "") + name + ".png"
 	var path := destination.path_join(rel)
+	# Atomic publication (review 4): the frame is saved under a
+	# run-scoped temporary name first; the final name (and the
+	# metadata naming it) is published only at the end of the run.
+	var temp_rel := (subdir + "/" if not subdir.is_empty() else "") + name + "." + _ensure_run_id() + ".tmp.png"
+	var temp_path := destination.path_join(temp_rel)
+	if not _check_write_target(path) or not _check_write_target(temp_path):
+		_rejected += 1
+		(_meta["shots"] as Dictionary).erase(name)
+		push_error("REFUSED WRITE %s: unsafe target under %%TEMP%%" % name)
+		print("REFUSED %s unsafe write target" % name)
+		return
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var error := image.save_png(path)
+	var error := image.save_png(temp_path)
 	if error != OK:
 		# A failed write counts into the exit code and publishes no
 		# metadata (and drops any stale merged entry for this shot).
 		_rejected += 1
 		(_meta["shots"] as Dictionary).erase(name)
-		push_error("SAVE FAILED %s: save_png error %d -> %s" % [name, error, path])
+		push_error("SAVE FAILED %s: save_png error %d -> %s" % [name, error, temp_path])
 		print("%s %s ERROR %d" % [name, image.get_size(), error])
 		return
 	print("%s %s OK" % [name, image.get_size()])
 	_record_meta(name, rel, group, label, camera_desc)
+	_pending_shots.append({"name": name, "temp": temp_path, "final": path})
+
+
+## End-of-run atomic publish (review 4): rename every temporary PNG
+## of this run onto its final name. A shot that cannot be published
+## (missing temp file, unsafe target, failed rename) is dropped from
+## the metadata instead of ever pointing at a stale final file, and
+## counts into the exit code. Runs only after ALL shots completed, so
+## an interrupted run leaves the previously published PNGs and
+## metadata.json untouched.
+func _publish_pending() -> void:
+	var published := 0
+	for entry in _pending_shots:
+		var temp_path := str(entry.get("temp", ""))
+		var final_path := str(entry.get("final", ""))
+		var shot_name := str(entry.get("name", ""))
+		if not FileAccess.file_exists(temp_path) or not _check_write_target(temp_path) or not _check_write_target(final_path):
+			_rejected += 1
+			(_meta["shots"] as Dictionary).erase(shot_name)
+			push_error("PUBLISH REFUSED %s: temp=%s final=%s" % [shot_name, temp_path, final_path])
+			continue
+		var err := DirAccess.rename_absolute(temp_path, final_path)
+		if err != OK:
+			_rejected += 1
+			(_meta["shots"] as Dictionary).erase(shot_name)
+			push_error("PUBLISH FAILED %s: rename error %d -> %s" % [shot_name, err, final_path])
+			continue
+		published += 1
+	_pending_shots.clear()
+	print("ASKY3 published %d shots atomically (run %s)" % [published, _run_id])
 
 
 func _record_meta(name: String, rel: String, group: String, label: String, camera_desc: String) -> void:
@@ -544,6 +718,15 @@ func _record_meta(name: String, rel: String, group: String, label: String, camer
 		"scene": "husta vesnice 49N 16E (tools/asky3_capture.gd)",
 		"label": label,
 		"camera": camera_desc,
+		# Real numeric camera pose from the live Camera3D (review 4):
+		# the gallery pairs baselines by these values (forward angle
+		# <= 0.5 deg), never by the description text alone. Yaw is the
+		# compass azimuth of the forward vector (0 = -Z/north,
+		# 90 = +X/east); pitch is its elevation above the horizon.
+		"camera_pos": [cam_pos.x, cam_pos.y, cam_pos.z],
+		"camera_forward": [fwd.x, fwd.y, fwd.z],
+		"camera_pitch_deg": rad_to_deg(asin(clampf(fwd.y, -1.0, 1.0))),
+		"camera_yaw_deg": fposmod(rad_to_deg(atan2(fwd.x, -fwd.z)), 360.0),
 		"local_time": _shot_local,
 		"utc_offset_minutes": _shot_offset,
 		"desired_jd": _desired_jd,
@@ -563,7 +746,8 @@ func _record_meta(name: String, rel: String, group: String, label: String, camer
 		"viewport_size": [vp.x, vp.y],
 		"planets": planets_meta,
 	}
-	_save_metadata()
+	# No metadata write here (review 4): metadata.json is published
+	# atomically at the end of the run, after _publish_pending().
 	_debug_sky(name)
 	print("META %s jd=%.5f sun_alt=%.1f moon_k=%.3f planets_in_frame=%s" % [
 		name, jd, float(sun_state.get("alt_deg", 0.0)), float(moon_state.get("k", 0.0)),

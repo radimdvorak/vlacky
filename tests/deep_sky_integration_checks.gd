@@ -812,3 +812,45 @@ static func _twilight_ramp_checks(check: Callable, catalog) -> void:
 	check.call(low_sky.visible and low_sky.standard_rebuilds > low_rebuilds_start + 1,
 		"Empty first build is rebuilt past the discard level at fixed JD (rebuilds %d)" % low_sky.standard_rebuilds)
 	_free_sky(low_sky)
+	# Review 4 P3 regression: rain at a FIXED JD with the Sun at
+	# apparent -4 deg settles at star visibility ~0.013, where rain
+	# attenuation keeps even the brightest star under the 0.004
+	# per-star alpha discard, so the standard mesh legitimately stays
+	# empty. The empty-mesh trigger must fire at most once for the
+	# settled inputs (the catch-up build at the settled visibility),
+	# never every 250 ms forever; the low clear-twilight checks above
+	# prove the same trigger still rebuilds when the sky can show.
+	var rain_hour := 20
+	var rain_minute := 0
+	var rain_found := false
+	for minute_of_day in range(18 * 60, 23 * 60):
+		var jd_probe := SkyMath.julian_date(2026, 4, 15, minute_of_day / 60, minute_of_day % 60, 0.0, 120)
+		if float(SunMoon.sun_state(jd_probe, LAT, LON)["alt_apparent_deg"]) <= -4.0:
+			rain_hour = minute_of_day / 60
+			rain_minute = minute_of_day % 60
+			rain_found = true
+			break
+	check.call(rain_found, "Rain twilight instant found (Sun apparent -4 deg, 2026-04-15 %02d:%02d)" % [rain_hour, rain_minute])
+	if rain_found:
+		var rain_sky = _make_sky("standard", catalog)
+		rain_sky.state.set_custom_datetime(2026, 4, 15, rain_hour, rain_minute, 0.0, 120)
+		var rain_source := _source("evening", "rain")
+		rain_source.day_auto = true
+		for step in 90:
+			rain_sky.refresh(rain_source, 0.01, false)
+		var rain_target: float = float(rain_sky._sky_vis.get("star_visibility", 0.0))
+		check.call(rain_target > 0.005 and rain_target < 0.02 and absf(rain_sky._visibility - rain_target) < 0.001,
+			"Rain ramp settles at the frozen JD (target %.4f, visibility %.4f)" % [rain_target, rain_sky._visibility])
+		check.call(not rain_sky._std_has_surface,
+			"Rain-attenuated mesh at Sun -4 deg stays legitimately empty (max star alpha under the 0.004 discard)")
+		# One catch-up rebuild at the settled visibility is expected;
+		# after that, identical settled inputs must rebuild nothing.
+		rain_sky._std_last_rebuild_msec = Time.get_ticks_msec() - 1000
+		rain_sky.refresh(rain_source, 0.0, false)
+		var rain_rebuilds_settled: int = rain_sky.standard_rebuilds
+		for step in 6:
+			rain_sky._std_last_rebuild_msec = Time.get_ticks_msec() - 1000
+			rain_sky.refresh(rain_source, 0.0, false)
+		check.call(rain_sky.standard_rebuilds == rain_rebuilds_settled and absf(rain_sky._std_built_vis - rain_sky._visibility) < 0.001,
+			"Settled rain inputs rebuild nothing at fixed JD (rebuilds %d, built %.4f vs live %.4f)" % [rain_sky.standard_rebuilds, rain_sky._std_built_vis, rain_sky._visibility])
+		_free_sky(rain_sky)

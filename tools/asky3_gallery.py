@@ -16,6 +16,7 @@ is 1 when any check FAILs. Re-running overwrites the annotated
 copies, the GIF, checks.json and gallery.html in place.
 """
 import argparse
+import hashlib
 import html
 import json
 import math
@@ -92,6 +93,62 @@ def _temp_root_raw() -> str:
     return os.environ.get("TEMP") or os.environ.get("TMP") or ""
 
 
+def _temp_root_path() -> Path:
+    """The %TEMP% root every gallery write must stay under."""
+    raw = _temp_root_raw()
+    if not raw.strip():
+        raise ValueError("proměnná TEMP ani TMP není nastavena; výstup galerie patří do %TEMP%")
+    return Path(raw)
+
+
+def _same_path(a: Path, b: Path) -> bool:
+    left, right = str(a), str(b)
+    if os.name == "nt":
+        left, right = left.casefold(), right.casefold()
+    return left == right
+
+
+def _assert_safe_write_target(path: Path, temp_root: Path) -> Path:
+    """The one gate before EVERY gallery write (review 4): checks.json,
+    gallery.html, the GIF, annotated PNGs and baseline copies.
+
+    Verifies with os.path.realpath that both the target and its parent
+    resolve inside the real %TEMP% root, and refuses any symlink or
+    junction segment at or below %TEMP%: the final path itself, every
+    parent segment (os.path.islink / Path.is_symlink), and every
+    segment whose realpath deviates from the expected real location
+    (which also catches junctions, whose islink reporting varies).
+    Returns the real target path to write to; raises ValueError on
+    refusal (fail closed, nothing is written)."""
+    path = Path(path)
+    if os.path.islink(str(path)) or path.is_symlink():
+        raise ValueError(f"cílový soubor je symlink/junction, zápis odmítnut: {path}")
+    real_root = Path(os.path.realpath(str(temp_root)))
+    real_path = Path(os.path.realpath(str(path)))
+    real_parent = Path(os.path.realpath(str(path.parent)))
+    for label, candidate in (("cílová cesta", real_path), ("rodičovská cesta", real_parent)):
+        if candidate != real_root and real_root not in candidate.parents:
+            raise ValueError(f"{label} mimo %TEMP% ({real_root}): {candidate}")
+    lexical = Path(os.path.normpath(os.path.abspath(str(path))))
+    lexical_root = Path(os.path.normpath(os.path.abspath(str(temp_root))))
+    try:
+        rel = lexical.relative_to(lexical_root)
+    except ValueError:
+        rel = None
+    if rel is not None:
+        probe = lexical_root
+        for part in rel.parts:
+            probe = probe / part
+            if os.path.islink(str(probe)) or probe.is_symlink():
+                raise ValueError(f"segment cesty je symlink/junction, zápis odmítnut: {probe}")
+            expected = real_root / probe.relative_to(lexical_root)
+            actual = Path(os.path.realpath(str(probe)))
+            if not _same_path(actual, expected):
+                raise ValueError(
+                    f"segment cesty je přesměrován (symlink/junction), zápis odmítnut: {probe} -> {actual}")
+    return real_path
+
+
 def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
     """Refuse output folders outside %TEMP% (review 3): renders and
     galleries belong to %TEMP%, and the check runs on the real
@@ -124,17 +181,43 @@ def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
     return None
 
 
-def display_rel(renders: Path, path: Path, copy_to: Path | None = None) -> str:
+def _baseline_copy_name(path: Path, source_root: Path | None) -> str:
+    """Unambiguous copy name for an external baseline shot (review 4):
+    derived from the shot's path RELATIVE to the baseline folder plus
+    a short hash of that relative path, so two subfolders holding a
+    file with the same name never collide in renders/baseline039
+    (the old plain path.name copy silently overwrote one twin with
+    the other, while the pixel check read the verified original)."""
+    rel_text = None
+    if source_root is not None:
+        try:
+            rel_text = path.resolve().relative_to(source_root.resolve()).as_posix()
+        except ValueError:
+            rel_text = None
+    if rel_text is None:
+        rel_text = path.resolve().as_posix()
+    digest = hashlib.sha1(rel_text.encode("utf-8")).hexdigest()[:8]
+    return f"{path.stem}__{digest}{path.suffix}"
+
+
+def display_rel(renders: Path, path: Path, copy_to: Path | None = None,
+                source_root: Path | None = None,
+                temp_root: Path | None = None) -> str:
     """Path usable from gallery.html: relative inside the renders
     folder, or — for an external baseline folder — a copy placed
-    under renders/baseline039 (never a relative_to crash)."""
+    under renders/baseline039 (never a relative_to crash). The copy
+    target passes _assert_safe_write_target before every write and
+    carries the unambiguous _baseline_copy_name (review 4)."""
     try:
         return path.resolve().relative_to(renders.resolve()).as_posix()
     except ValueError:
         pass
     if copy_to is not None and path.exists():
+        dest = copy_to / _baseline_copy_name(path, source_root)
+        root = temp_root if temp_root is not None else _temp_root_path()
+        _assert_safe_write_target(dest, root)
         copy_to.mkdir(parents=True, exist_ok=True)
-        dest = copy_to / path.name
+        dest = _assert_safe_write_target(dest, root)
         if path.resolve() != dest.resolve():
             shutil.copy2(path, dest)
         return dest.resolve().relative_to(renders.resolve()).as_posix()
@@ -174,37 +257,85 @@ def _pitch_of(text: str) -> float | None:
     return None
 
 
+def _forward_of(entry: dict) -> tuple[float, float, float] | None:
+    """Normalized recorded camera_forward [x, y, z], or None when the
+    entry carries no usable numeric forward (missing, wrong shape,
+    non-finite or zero vector — legacy 0.39.0 baseline records)."""
+    fwd = entry.get("camera_forward") if isinstance(entry, dict) else None
+    if not isinstance(fwd, (list, tuple)) or len(fwd) != 3:
+        return None
+    if any(isinstance(v, bool) or not isinstance(v, (int, float))
+           or not math.isfinite(float(v)) for v in fwd):
+        return None
+    x, y, z = (float(v) for v in fwd)
+    norm = math.sqrt(x * x + y * y + z * z)
+    if norm <= 0.0:
+        return None
+    return (x / norm, y / norm, z / norm)
+
+
+def _numeric_pitch_of(entry: dict) -> float | None:
+    """Recorded numeric camera_pitch_deg, or None when absent/unusable."""
+    value = entry.get("camera_pitch_deg") if isinstance(entry, dict) else None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    pitch = float(value)
+    return pitch if math.isfinite(pitch) else None
+
+
+def _forward_angle_deg(a: tuple[float, float, float],
+                       b: tuple[float, float, float]) -> float:
+    dot = max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))
+    return math.degrees(math.acos(dot))
+
+
 def camera_match(old: dict, new: dict) -> bool:
-    """Baseline pairing by the FULL camera orientation (review 3),
-    not the azimuth alone: identical descriptions match outright;
-    cab poses in different wordings (0.39.0 Venus vs Etapa III Venus)
-    must agree on azimuth AND pitch; the shared overview camera must
-    be named as such on both sides. Anything unverifiable from the
-    recorded text fails closed."""
+    """Baseline pairing by the FULL camera orientation (reviews 3-4).
+
+    Real numeric pose wins: when BOTH records carry camera_forward,
+    the angle between the recorded forward vectors must be <= 0.5 deg
+    (and camera_pitch_deg, when present on both, within 0.5 deg).
+    Otherwise the textual route applies and fails closed without a
+    pitch on both sides: cab poses must agree on azimuth AND pitch
+    (a numeric pitch on one side counts, cross-checked against the
+    other side's textual pitch within the 1.0 deg text tolerance);
+    identical cab wording without any pitch no longer matches. The
+    one documented exception is the named shared overview camera
+    ('sdílená kamera'): the 0.39.0 baseline tool records no numbers
+    for that fixed pose at all, so the shared name IS its recorded
+    orientation — any numbers present on either side must still agree."""
     a = str(old.get("camera", "") or "")
     b = str(new.get("camera", "") or "")
+    fwd_a, fwd_b = _forward_of(old), _forward_of(new)
+    pitch_num_a, pitch_num_b = _numeric_pitch_of(old), _numeric_pitch_of(new)
+    if fwd_a is not None and fwd_b is not None:
+        if _forward_angle_deg(fwd_a, fwd_b) > 0.5:
+            return False
+        if (pitch_num_a is not None and pitch_num_b is not None
+                and abs(pitch_num_a - pitch_num_b) > 0.5):
+            return False
+        return True
     if not a.strip() or not b.strip():
         return False
-    if " ".join(a.split()) == " ".join(b.split()):
-        return True
+    pitch_a = pitch_num_a if pitch_num_a is not None else _pitch_of(a)
+    pitch_b = pitch_num_b if pitch_num_b is not None else _pitch_of(b)
     if ("kabina" in a and "kabina" in b):
         az_a, az_b = _azimuth_of(a), _azimuth_of(b)
-        pitch_a, pitch_b = _pitch_of(a), _pitch_of(b)
+        if pitch_a is None or pitch_b is None:
+            return False
+        tolerance = 0.5 if (pitch_num_a is not None and pitch_num_b is not None) else 1.0
         return (az_a is not None and az_a == az_b
-                and pitch_a is not None and pitch_b is not None
-                and abs(pitch_a - pitch_b) <= 1.0)
+                and abs(pitch_a - pitch_b) <= tolerance)
     if "přehled" in a and "přehled" in b:
-        # Overview: no azimuth/pitch numbers are recorded; the named
-        # shared overview camera IS the recorded orientation. Both
-        # sides must claim it, and any numbers present must agree.
         if "sdílená kamera" not in a or "sdílená kamera" not in b:
             return False
         az_a, az_b = _azimuth_of(a), _azimuth_of(b)
-        pitch_a, pitch_b = _pitch_of(a), _pitch_of(b)
         if az_a is not None and az_b is not None and az_a != az_b:
             return False
-        if pitch_a is not None and pitch_b is not None and abs(pitch_a - pitch_b) > 1.0:
-            return False
+        if pitch_a is not None and pitch_b is not None:
+            tolerance = 0.5 if (pitch_num_a is not None and pitch_num_b is not None) else 1.0
+            if abs(pitch_a - pitch_b) > tolerance:
+                return False
         return True
     return False
 
@@ -270,6 +401,17 @@ def shot_path(renders: Path, shots: dict, name: str) -> Path | None:
     return metadata_shot_path(renders, shots, name)
 
 
+def baseline_pair_paths(renders: Path, shots: dict, baseline_dir: Path,
+                        baseline_shots: dict, name: str) -> tuple[Path | None, Path | None]:
+    """The ONE verified (old, new) path pair of a baseline shot, taken
+    exclusively from both sides' metadata.json records (review 4):
+    the pixel parity check and the HTML pair both consume exactly
+    these paths — the HTML copy is derived from the same verified
+    old path, never from a filename guessed in the baseline folder."""
+    return (metadata_shot_path(baseline_dir, baseline_shots, name),
+            shot_path(renders, shots, name))
+
+
 def sky_mean(path: Path) -> float:
     """Mean luminance of the central upper sky band (band region)."""
     im = Image.open(path).convert("L")
@@ -319,8 +461,10 @@ def annotatable(entry: dict) -> list[dict]:
     return out
 
 
-def annotate(src: Path, entry: dict) -> Path | None:
-    """Diagnostic copy with a ring + label per annotatable planet."""
+def annotate(src: Path, entry: dict, temp_root: Path | None = None) -> Path | None:
+    """Diagnostic copy with a ring + label per annotatable planet.
+    The source is a verified metadata path (main only passes those);
+    the annotated copy passes _assert_safe_write_target (review 4)."""
     if not planet_checkable(entry):
         return None
     planets = annotatable(entry)
@@ -365,6 +509,8 @@ def annotate(src: Path, entry: dict) -> Path | None:
             draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0), font=fnt)
             draw.text((tx, ty), text, fill=(255, 255, 255), font=fnt)
     out = src.with_name(src.stem + "_annotated.png")
+    root = temp_root if temp_root is not None else _temp_root_path()
+    out = _assert_safe_write_target(out, root)
     im.save(out)
     return out
 
@@ -391,7 +537,7 @@ def timelapse_names(shots: dict) -> list[str]:
     return sorted(n for n in shots if n.startswith("tl_"))
 
 
-def make_gif(renders: Path, shots: dict) -> Path | None:
+def make_gif(renders: Path, shots: dict, temp_root: Path | None = None) -> Path | None:
     # Frames come exclusively from valid metadata records (verified
     # paths), never from globbing timelapse/*.png — orphan frames of
     # an older run must not enter the animation (review 3).
@@ -402,6 +548,8 @@ def make_gif(renders: Path, shots: dict) -> Path | None:
     resized = [Image.open(f).convert("RGB").resize((960, 540), Image.LANCZOS)
                for f in frames]
     out = renders / "timelapse_evening_to_night.gif"
+    root = temp_root if temp_root is not None else _temp_root_path()
+    out = _assert_safe_write_target(out, root)
     resized[0].save(out, save_all=True, append_images=resized[1:],
                     duration=200, loop=0, optimize=True)
     return out
@@ -590,9 +738,11 @@ def run_checks(renders: Path, shots: dict, annotated: dict,
             problems.append(f"{name}: zaznamenaná scéna nesouhlasí ('{old.get('scene', '')}' vs '{new.get('scene', '')}')")
         if not camera_match(old, new):
             problems.append(f"{name}: kamera (azimut a náklon) nesouhlasí ('{old.get('camera', '')}' vs '{new.get('camera', '')}')")
-        if metadata_shot_path(baseline_dir, baseline_shots, name) is None:
+        pair_old, pair_new = baseline_pair_paths(
+            renders, shots, baseline_dir, baseline_shots, name)
+        if pair_old is None:
             problems.append(f"{name}: chybí ověřený soubor baseline z metadat")
-        if shot_path(renders, shots, name) is None:
+        if pair_new is None:
             problems.append(f"{name}: chybí ověřený soubor Etapa III z metadat")
     add("baseline039_metadata", not problems,
         "JD, scéna, kamera i revize 7f42449 souhlasí pro všechny páry"
@@ -600,11 +750,12 @@ def run_checks(renders: Path, shots: dict, annotated: dict,
     # Landscape light parity: the Etapa III twin must render the same
     # ground brightness as its 0.39.0 baseline (DayLight determinism
     # in the capture tool; the sky above may only gain stars/band).
-    # Both sides read the same verified metadata path used everywhere
-    # else — never a filename guessed from the shot name.
+    # Both sides read the one verified pair (baseline_pair_paths) —
+    # the same paths the HTML pair below displays, never a filename
+    # guessed from the shot name.
     for name in BASELINE_ORDER:
-        new_path = shot_path(renders, shots, name)
-        old_path = metadata_shot_path(baseline_dir, baseline_shots, name)
+        old_path, new_path = baseline_pair_paths(
+            renders, shots, baseline_dir, baseline_shots, name)
         if new_path is not None and old_path is not None:
             new_m = lower_mean(new_path)
             old_m = lower_mean(old_path)
@@ -668,6 +819,8 @@ def planet_table(entry: dict) -> str:
 
 
 def figure(renders: Path, path: Path, entry: dict | None, fallback_label: str) -> str:
+    if not path.is_file():
+        return f'<div class="missing">{html.escape(fallback_label)}<br>chybí snímek</div>'
     rel = display_rel(renders, path)
     label = str((entry or {}).get("label") or fallback_label)
     caption = html.escape(label)
@@ -683,12 +836,17 @@ def figure(renders: Path, path: Path, entry: dict | None, fallback_label: str) -
 def pair(renders: Path, left: Path | None, right: Path | None,
          entry: dict | None, label: str,
          left_tag: str = "0.39.0 (main)", right_tag: str = "Etapa III",
-         copy_left: bool = False) -> str:
+         copy_left: bool = False, source_root: Path | None = None,
+         temp_root: Path | None = None) -> str:
     def cell(path: Path | None, tag: str, copy_external: bool = False) -> str:
-        if path is None:
+        # Displayed files come only from verified metadata records
+        # and must still exist (review 4) — never a guessed filename.
+        if path is None or not path.is_file():
             return f'<div class="missing">{tag}<br>chybí snímek</div>'
         rel = display_rel(renders, path,
-                          copy_to=(renders / "baseline039") if copy_external else None)
+                          copy_to=(renders / "baseline039") if copy_external else None,
+                          source_root=(source_root if copy_external else None),
+                          temp_root=temp_root)
         return (f'<figure><a href="{html.escape(str(rel))}">'
                 f'<img loading="lazy" src="{html.escape(str(rel))}" '
                 f'alt="{html.escape(tag)}"></a>'
@@ -704,7 +862,8 @@ def pair(renders: Path, left: Path | None, right: Path | None,
 
 def write_gallery(renders: Path, shots: dict, annotated: dict,
                   gif: Path | None, checks: list[dict],
-                  baseline_dir: Path, baseline_shots: dict) -> Path:
+                  baseline_dir: Path, baseline_shots: dict,
+                  temp_root: Path | None = None) -> Path:
     parts = [
         "<!DOCTYPE html><html lang=\"cs\"><head><meta charset=\"utf-8\">",
         "<title>Astronomical Sky III — vizuální výstupy</title><style>",
@@ -757,7 +916,7 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
                       shot_path(renders, shots, "mw_summer_standard"),
                       left_entry,
                       f"{left_tag} (vlevo) vs. {right_tag} (vpravo) — stejný okamžik a kamera",
-                      left_tag=left_tag, right_tag=right_tag))
+                      left_tag=left_tag, right_tag=right_tag, temp_root=temp_root))
     parts.append("<h2>Planety — čistý vs. diagnostický snímek</h2>")
     for name in PLANET_ORDER:
         path = shot_path(renders, shots, name)
@@ -777,12 +936,14 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
     parts.append("<h2>Srovnání 0.39.0 vs. Etapa III (stejný svět a kamera)</h2>")
     for name in BASELINE_ORDER:
         entry = shots.get(name)
-        right = shot_path(renders, shots, name)
-        # Same verified metadata path as the brightness parity check
-        # above — never '<name>.png' guessed in the baseline folder.
-        old = metadata_shot_path(baseline_dir, baseline_shots, name)
+        # Exactly the one verified pair the pixel parity check reads
+        # (baseline_pair_paths) — never '<name>.png' guessed in the
+        # baseline folder; the HTML copy derives from this same path.
+        old, right = baseline_pair_paths(
+            renders, shots, baseline_dir, baseline_shots, name)
         parts.append(pair(renders, old, right,
-                          entry, name, copy_left=True))
+                          entry, name, copy_left=True,
+                          source_root=baseline_dir, temp_root=temp_root))
     parts.append("<h2>Zrychlený přechod večer → noc (13. 7. 2026)</h2>")
     if gif is not None and gif.exists():
         parts.append(f'<p><img src="{html.escape(gif.name)}" '
@@ -812,7 +973,8 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
                      f'<td>{html.escape(check["detail"])}</td></tr>')
     parts.append("</table>")
     parts.append("</body></html>")
-    out = renders / "gallery.html"
+    root = temp_root if temp_root is not None else _temp_root_path()
+    out = _assert_safe_write_target(renders / "gallery.html", root)
     out.write_text("\n".join(parts), encoding="utf-8")
     return out
 
@@ -840,21 +1002,29 @@ def main() -> int:
     if not shots:
         print(f"no shots in {renders / 'metadata.json'}", file=sys.stderr)
         return 2
+    temp_root = _temp_root_path()
     annotated: dict[str, Path] = {}
-    for name, entry in shots.items():
-        path = shot_path(renders, shots, name)
-        if path is None:
-            continue
-        ann = annotate(path, entry)
-        if ann is not None:
-            annotated[name] = ann
-    gif = make_gif(renders, shots)
-    checks = run_checks(renders, shots, annotated, baseline_dir,
-                         baseline_meta, baseline_shots)
-    (renders / "checks.json").write_text(
-        json.dumps({"checks": checks}, ensure_ascii=False, indent=1), encoding="utf-8")
-    gallery = write_gallery(renders, shots, annotated, gif, checks,
-                            baseline_dir, baseline_shots)
+    try:
+        for name, entry in shots.items():
+            # Only verified metadata paths are ever displayed/written
+            # (shot_path checks the record and file existence).
+            path = shot_path(renders, shots, name)
+            if path is None:
+                continue
+            ann = annotate(path, entry, temp_root=temp_root)
+            if ann is not None:
+                annotated[name] = ann
+        gif = make_gif(renders, shots, temp_root=temp_root)
+        checks = run_checks(renders, shots, annotated, baseline_dir,
+                             baseline_meta, baseline_shots)
+        checks_out = _assert_safe_write_target(renders / "checks.json", temp_root)
+        checks_out.write_text(
+            json.dumps({"checks": checks}, ensure_ascii=False, indent=1), encoding="utf-8")
+        gallery = write_gallery(renders, shots, annotated, gif, checks,
+                                baseline_dir, baseline_shots, temp_root=temp_root)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
     failed = [c for c in checks if not c["pass"]]
     for check in checks:
         print(f'{"PASS" if check["pass"] else "FAIL"} {check["check"]}: {check["detail"]}')

@@ -449,9 +449,9 @@ Integrační větev `experiment/astronomical-sky-iii` nad `7f42449` (0.39.0). Et
 - **III-D – Sdílená viditelnost (`scripts/astronomy/sky_visibility.gd`):** jediný `SkyVisibility.evaluate` pro hvězdy, planety i Mléčnou dráhu — automatický soumrak podle skutečné výšky Slunce přes civilní −6°, nautický −12° a astronomický −18° (východ soumraku 0°), dál Měsíc (výška a fáze), počasí a stylizace. Manuální fáze zachovávají původní kotvy Etap I–II (večer/ráno −3,5°, noc plná tma), takže ruční hra se chová stejně jako ve 0.39.0.
 - **III-E – Zapojení a nastavení:** vrstvy visí na `AstronomicalSky` jako top-level uzly (nikdy pod škálovanou hvězdnou sférou), sdílejí okamžik, kameru a poloměr a mají shader i `standard` fallback bez vlastních shaderů; přepínače **Mléčná dráha** a **Planety** v `GraphicsSettings [sky]` (výchozí zapnuto) a v panelu Obloha, bez změny `WorldStore.VERSION := 43`. **Kontrakt klasické oblohy je explicitní:** klasický režim skryje hvězdy, Mléčnou dráhu, planety, Slunce i Měsíc a planety ani nevzorkuje. `AstronomicalSky.visible_sky_objects()` vrací jednotné deskriptory viditelných objektů (i prázdné pole v klasické obloze a ve Dni), připravené pro Etapu IV – Planetarium.
 
-### 13.2 Benchmarky (PC a Galaxy Tab A7 A/B/B/A, plné surové údaje v JSONu)
+### 13.2 Benchmarky (Galaxy Tab A7 A/B/B/A, PC protějšek A/B + standard; plné surové údaje v JSONu)
 
-Zdroj: [benchmarks/astronomical-sky-iii-a7-2026-12-14.json](benchmarks/astronomical-sky-iii-a7-2026-12-14.json). A = `7f42449` (0.39.0), B = Etapa III (`3064b6c` + benchmarkové přepínače `sky_milky_way`/`sky_planets`, herní kód beze změny). Skutečný provoz ve všech bězích (auta i vlaky ujela nenulovou vzdálenost). A7 = Galaxy Tab A7 (SM-T500, Adreno 610), 30 s na pohled, HitchViews both u klíčové scény; PC = RTX 4060 Laptop, OpenGL Compatibility, 1280×720. Hodnoty jsou mean / P95 celého snímku v ms, pokud není uvedeno jinak.
+Zdroj: [benchmarks/astronomical-sky-iii-a7-2026-12-14.json](benchmarks/astronomical-sky-iii-a7-2026-12-14.json). A = `7f42449` (0.39.0), B = Etapa III (`3064b6c` + benchmarkové přepínače `sky_milky_way`/`sky_planets`, herní kód beze změny). Skutečný provoz ve všech bězích (auta i vlaky ujela nenulovou vzdálenost). A7 = Galaxy Tab A7 (SM-T500, Adreno 610), 30 s na pohled, HitchViews both u klíčové scény; PC = RTX 4060 Laptop, OpenGL Compatibility, 1280×720. Hodnoty jsou mean / P95 celého snímku v ms, pokud není uvedeno jinak. Pořadí běhů: **A/B/B/A platí pro Galaxy Tab A7** (klíčová scéna A1–B1–B2–A2); **PC protějšek je A/B + standard, tedy 1 běh na konfiguraci** bez opakovaného ramene.
 
 Galaxy Tab A7, klíčová scéna noc za novu (2026-07-13 23:30, pořadí A1, B1, B2, A2 včetně přeinstalování APK mezi rameny):
 
@@ -500,7 +500,7 @@ Mléčná dráha = +1 draw call a +1 537 primitiv, cca 0,0–0,2 ms; planety mě
 
 ### 13.3 Příběh nezávislého review (Sol 6.2 Medium)
 
-Etapu III reviewovalo nezávislé vlákno GPT-6.2 Sol Medium (jen čtení) ve třech kolech; opravy prováděl pracovní agent, vedoucí nálezy posuzoval. První dvě kola řešila především architekturu vrstev (top-level uzly mimo hvězdnou sféru, jeden společný `SkyVisibility`, deterministický DayLight v capture nástrojích, throttle a snapy fallbacku). Závěrečné třetí kolo našlo čtyři závažné a jednu drobnou vadu:
+Etapu III reviewovalo nezávislé vlákno GPT-6.2 Sol Medium (jen čtení) ve čtyřech kolech; opravy prováděl pracovní agent, vedoucí nálezy posuzoval. První dvě kola řešila především architekturu vrstev (top-level uzly mimo hvězdnou sféru, jeden společný `SkyVisibility`, deterministický DayLight v capture nástrojích, throttle a snapy fallbacku). Třetí kolo našlo čtyři závažné a jednu drobnou vadu:
 
 1. První hvězdy ve standardním fallbacku při velmi slabém soumraku (Slunce −1,1°, cíl cca 0,037) zůstaly prázdné, protože první krok rampy zapekl prázdný mesh a růst viditelnosti nikdy nedosáhl spouštěcího +0,04 ani hranice 0,05.
 2. Výstup capture/galerie neověřoval skutečnou normalizovanou cestu pod `%TEMP%` (chybějící `TEMP`, `..` a symlinky).
@@ -509,6 +509,16 @@ Etapu III reviewovalo nezávislé vlákno GPT-6.2 Sol Medium (jen čtení) ve t�
 5. Levý popisek páru shader/standard byl v galerii natvrdo „Shader“ místo odvození ze zaznamenaného `renderer`.
 
 Všech pět nálezů je opraveno včetně regresního testu nízkého soumraku v `tests/deep_sky_integration_checks.gd`; galerie nad čerstvými rendery v `%TEMP%\vlacky-asky3-renders\` po opravách prochází beze selhání.
+
+Čtvrté kolo po opravách třetího kola nenašlo v produkčním kódu žádný P1 ani P2 (produkční kód má 0 P1 / 0 P2); uzavřely ho tři P2 nálezy v nástrojích galerie a dva P3 nálezy:
+
+1. **[P3 produkce] Fallback při dešti na fixním JD:** při Slunci −4° v dešti (cíl viditelnosti ~0,013, maximální alfa hvězdy po útlumu 0,00392 < 0,004) přestavoval prázdný standardní mesh každých 250 ms donekonečna, protože podmínka prázdné přestavby nezohledňovala změnu vstupů. Spouštěč nyní vyžaduje i nárůst viditelnosti nad zapečenou úroveň (+0,002) nebo magnitudového limitu (+0,05); regresní test v `tests/deep_sky_integration_checks.gd` dokazuje doběhnutí bez opakovaných přestaveb v dešti při −4° a dál procházející nízký jasný soumrak −1,1°.
+2. **[P2 nástroje] Skutečná kontrola symlinků/junctions u každého zápisu:** capture (`tools/asky3_capture.gd`) prochází před každým zápisem všechny segmenty cesty pod `%TEMP%` přes `DirAccess.is_link()` (instancní metoda Godotu 4.7, junction pozná jako reparse point; soubor dosažený přes linkovaný adresář už ne, proto kontrola po segmentech) a galerie (`tools/asky3_gallery.py`) sjednocuje všechny zápisy (`checks.json`, `gallery.html`, GIF, anotovaná PNG i kopie baseline) do jediné funkce `_assert_safe_write_target` nad `os.path.realpath` cesty i rodiče.
+3. **[P2 nástroje] Skutečná kamera a jednoznačný ověřený pár baseline:** capture zapisuje ke každému snímku numerickou pozici a směr živé `Camera3D` (`camera_pos`, `camera_forward`, `camera_pitch_deg`, `camera_yaw_deg`); galerie při párování baseline vyžaduje úhel skutečných směrů ≤ 0,5° (jinak textová kontrola kabiny povinně s náklonem na obou stranách — popis bez náklonu už neprojde), shodu scény a nenulové JD obou stran, kopie externí baseline dostávají jednoznačná jména odvozená z relativní cesty včetně krátkého hashe (dvě podsložky se stejným jménem souboru nekolidují) a pixelová kontrola i HTML používají tutéž jedinou ověřenou cestu páru z metadat.
+4. **[P2 nástroje] Atomické zveřejnění snímků a metadat:** každý PNG vzniká nejprve jako `<název>.<run_id>.tmp.png` a teprve po dokončení všech snímků se přejmenuje na cílové jméno; `metadata.json` se zapisuje přes `metadata.json.<run_id>.tmp` a atomické přejmenování; metadata jiné revize se maže ještě před prvním zápisem, takže přerušený běh jiné revize nikdy nepřepíše živý PNG pod dosud platnými metadaty. Galerie zobrazuje jen snímky z platných záznamů `metadata.json` s ověřenou existencí souboru.
+5. **[P3 dokumentace] Přesné označení PC vs. Tab A7:** A/B/B/A platí pro Galaxy Tab A7 (§13.2, rejstřík i titul benchmarkového JSONu), PC protějšek je A/B + standard s 1 během na konfiguraci.
+
+Závěrečné `Full`: **14 827 kontrol, 0 selhání, `-Jobs 1`**.
 
 ### 13.4 Otevřené body
 
