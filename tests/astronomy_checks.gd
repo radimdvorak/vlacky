@@ -527,13 +527,20 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		fast_sky.mesh_instance = MeshInstance3D.new()
 		fast_sky.set_renderer_kind("standard")
 		var held_identity := false
+		var wall_start := Time.get_ticks_msec()
 		for step in 40:
 			fast_sky._std_last_rebuild_msec -= frame_ms
 			fast_source.season_auto_remaining = 300.0 - float(step * frame_ms) / 1000.0
 			fast_sky.refresh(fast_source, float(frame_ms) / 1000.0, false)
 			if step == 1:
 				held_identity = fast_sky.mesh_instance.transform.basis == Basis.IDENTITY
-		check.call(fast_sky.standard_rebuilds <= 6 and fast_sky.standard_rebuilds < 40, "5-minute season_auto at %d ms frames rebuilds %d times in 40 steps (never per frame)" % [frame_ms, fast_sky.standard_rebuilds])
+		# Real loop wall time adds to the 39 simulated frame_ms steps against
+		# the 250 ms throttle, so derive the exact ceiling from both (avoids
+		# false failures on slower CI runners while still catching broken
+		# throttling).
+		var wall_ms := maxi(0, Time.get_ticks_msec() - wall_start)
+		var max_rebuilds := 1 + int(floor(float(39 * frame_ms + wall_ms) / 250.0))
+		check.call(fast_sky.standard_rebuilds <= max_rebuilds and fast_sky.standard_rebuilds < 40, "5-minute season_auto at %d ms frames rebuilds %d times in 40 steps (limit %d, wall %d ms; never per frame)" % [frame_ms, fast_sky.standard_rebuilds, max_rebuilds, wall_ms])
 		check.call(held_identity, "Standard fallback holds identity basis beyond 0.30 degrees of drift (%d ms frames)" % frame_ms)
 		fast_sky.mesh_instance.mesh = null
 		fast_sky.mesh_instance.free()
