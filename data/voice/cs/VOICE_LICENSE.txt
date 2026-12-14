@@ -1,0 +1,27 @@
+Czech spoken sky names for Vlacecky (data/voice/cs/*.ogg)
+==========================================================
+
+Short Czech sentences ("To je Lev." and similar) synthesised offline with
+the Piper TTS engine (piper1-gpl, GPL-3.0-or-later; the engine itself is
+NOT part of this distribution) from the voice cs_CZ-jirka-medium.
+
+Voice model provenance (see VOICE_MANIFEST.json for URLs and hashes):
+- Own recordings: OHF-Voice voice-datasets, CC0 1.0 (no conditions).
+- Base model en_US-hifi_tts_92-medium, trained from scratch on reader 92
+  (Cori Samuel) of the Hi-Fi Multi-Speaker English TTS Dataset by NVIDIA
+  Corporation, CC BY 4.0 (https://www.openslr.org/109/). This attribution
+  is required by that licence: the base voice in the training chain of
+  cs_CZ-jirka-medium is the voice of Cori Samuel from Hi-Fi TTS.
+
+The retrained jirka-medium has no lessac ancestry; the older lessac-based
+copies of the same file name and cs_CZ-jirka-low were deliberately not
+used (documented in work/astronomical-sky-iv-voice.md).
+
+The generated sentence recordings in this folder are prepared for the
+game under the same terms as the synthesis chain above: CC0 recordings
+data fine-tuned from a CC BY 4.0 base, with the CC BY credit given here.
+Piper itself grants no licence over voice models or their output and
+takes no position on whether a trained model is a derivative work of its
+recordings; both datasets in the chain explicitly permit commercial use
+and redistribution, and the project makes no further claim on these
+short factual name announcements beyond the credits above.
