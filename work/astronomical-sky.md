@@ -591,13 +591,13 @@ IV-A až IV-D tvoří základ planetária. Doporučené rozdělení vydání: **
 ### 14.5 Ovládání
 
 - V režimu pozorování nejvýš cca 5 velkých ikon: spojnice, obrázky, dalekohled (od IV-E), kompas, návrat; ikona hlasu jen pokud existují nahrávky. Názvy jsou doplněk, výchozí vypnuté.
-- Rozšířené volby v **☰ → Pro rodiče → Obloha**: dětský / úplný katalog, názvy, intenzita ilustrací, kompas, namluvené názvy (jen pokud jsou nahrávky), krátké texty pro rodiče. **Zvuky zvířat se nepřidávají ani jako volba.** Hlavní menu Prostředí se nepřeplňuje.
+- Rozšířené volby v **☰ → Pro rodiče → Obloha**: dětský / úplný katalog, názvy, intenzita ilustrací, kompas, namluvené názvy (jen pokud jsou nahrávky; **ve výchozím stavu vypnuté**), krátké texty pro rodiče. **Zvuky zvířat se nepřidávají ani jako volba.** Hlavní menu Prostředí se nepřeplňuje.
 - Nastavení jsou preference zařízení v `GraphicsSettings [sky]`, bez změny `WorldStore.VERSION` (dnes 43), pokud k ní nevznikne konkrétní důvod (nejdřív u hvězdárny v IV-F).
 
 ### 14.6 IV-D – objevování bez čtení a hlas (upřesnění uživatele 2026-12-14)
 
 - **Základ (povinný):** výběr dotykem → jemné zvýraznění hvězd a spojnic → plynulé objevení ilustrace (varianta C) → možnost přiblížit. Funguje bez textu i bez zvuku.
-- **Volitelný namluvený název:** při výběru souhvězdí, hvězdy, planety nebo Měsíce krátká česká věta typu „To je Lev.“, „To je Jupiter.“. Jen pokud se najde kvalitní, přirozeně znějící a licenčně vhodný český hlas (předem připravené OGG nahrávky distribuované se hrou, offline syntéza jen při přípravě assetů, žádné runtime API).
+- **Volitelný namluvený název (výchozí vypnuto, upřesnění uživatele 2026-12-14):** není stěžejní, zapíná se jen v nastavení Pro rodiče. Při výběru souhvězdí, hvězdy, planety nebo Měsíce krátká česká věta typu „To je Lev.“, „To je Jupiter.“. Jen pokud se najde kvalitní, přirozeně znějící a licenčně vhodný český hlas (předem připravené OGG nahrávky distribuované se hrou, offline syntéza jen při přípravě assetů, žádné runtime API).
 - **Absence hlasu není blokátor** dokončení etapy. Připraví se jen lehká infrastruktura: `voice_key` v datech, přehrání nahrávky, pokud existuje, jediná aktivní stopa (rychlé přepínání ruší předchozí), respekt k vypnutí zvuku a hlasitosti, tiché chování při chybějící nahrávce, jazyk jako součást cesty.
 - **Vynecháno:** zvuky zvířat (včetně nastavení v UI) a delší namluvené vzdělávací informace. Krátké textové zajímavosti pro rodiče jsou volitelné, nezbytné pro ovládání nejsou.
 - **Slunce v dalekohledu:** zablokování vizuálně (zavřená clona okuláru, výrazný jednoduchý symbol); věta „Na Slunce se obyčejným dalekohledem nikdy nedíváme.“ jen pokud vznikne hlasová sada.

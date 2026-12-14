@@ -24,7 +24,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
      - **IV-A Constellations:** 88 souhvězdí ze Stellaria (`western`), spojnice, mapování HIP → HR, doplňkový katalog kotevních hvězd, datově konfigurovaný dětský výběr cca 20 souhvězdí.
      - **IV-B Constellation Art:** licenčně ověřené ilustrace Johana Meurise na kotevních hvězdách, varianty jemná / malebná / výrazná po výběru.
      - **IV-C Sky Explorer:** režim pozorování ve 3D (rozhlížení, zenit, zoom, návrat), dotykový výběr souhvězdí, hvězd, planet a Měsíce, kompas, bez nechtěného stavění.
-     - **IV-D Objevování bez čtení:** dotyk → zvýraznění → jemné objevení obrázku; volitelně namluvený český název („To je Lev.“), jen s kvalitním a licenčně vhodným hlasem — jeho absence etapu neblokuje. Zvuky zvířat a delší namluvené informace se nedělají.
+     - **IV-D Objevování bez čtení:** dotyk → zvýraznění → jemné objevení obrázku; volitelně namluvený český název („To je Lev.“, ve výchozím stavu vypnutý), jen s kvalitním a licenčně vhodným hlasem — jeho absence etapu neblokuje. Zvuky zvířat a delší namluvené informace se nedělají.
      - **IV-E Telescope:** okulár, zaměření, Měsíc s fází, planety (Venuše s fází, Jupiter s pásy a případně Galileovými měsíci, Saturn se skutečným sklonem prstenců), Plejády, blokace Slunce.
      - **IV-F Observatory:** malá hvězdárna v Místech jako poslední část, případně samostatně.
      - Navržené vydání po částech: IV-A–D, pak IV-E, pak IV-F, vždy po vizuální akceptaci.
