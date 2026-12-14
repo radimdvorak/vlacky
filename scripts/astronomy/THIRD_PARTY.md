@@ -98,6 +98,30 @@ odvozený PNG:
 Podrobnosti zpracování: `data/astronomy/MILKY_WAY_MANIFEST.json`,
 reprodukovatelný import: `tools/astronomy/build_milky_way.py`.
 
+## Solar System Scope – textury planet a prstenců (`data/astronomy/telescope/`)
+
+Mapy planet a radiální pás Saturnových prstenců v `data/astronomy/telescope/`
+jsou odvozeniny textur **Solar System Scope (INOVE)** ze stránky
+[Solar Textures](https://www.solarsystemscope.com/textures/) (soubory
+`2k_mercury.jpg`, `2k_venus_atmosphere.jpg`, `2k_mars.jpg`, `2k_jupiter.jpg`,
+`2k_saturn.jpg`, `2k_saturn_ring_alpha.png`). Stránka textur uvádí
+„Distributed under Attribution 4.0 International license: You may use,
+adapt, and share these textures for any purpose, even commercially“ s odkazem
+na [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (ověřeno
+2026-12-14 na primární stránce). Úpravy pro hru Vláčky jsou pouze technické:
+zmenšení Lanczosovým filtrem a překódování do PNG (podrobnosti a SHA-256
+vstupů i výstupů: `data/astronomy/telescope/TELESCOPE_MANIFEST.json`,
+reprodukovatelný build `tools/astronomy/build_telescope_assets.py`).
+
+## NASA SVS CGI Moon Kit – mapa Měsíce pro dalekohled (`data/astronomy/telescope/moon.png`)
+
+Odvozenina (2048×1024 PNG, překódování bez změny rozměrů) mapy
+`lroc_color_poles_2k.tif` ze sady [CGI Moon Kit](https://svs.gsfc.nasa.gov/4720)
+(NASA Scientific Visualization Studio, Ernie Wright) – sesterský soubor
+k výše uvedené `lroc_color_poles_1k.jpg`. Práce vlády USA – **public domain**;
+kredit „NASA/GSFC Scientific Visualization Studio“. SHA-256 vstupu i výstupu
+a licence: `data/astronomy/telescope/TELESCOPE_MANIFEST.json`.
+
 ## Vědecké formulace (bez přejímaného kódu)
 
 - Slunce a střední šikmost ekliptiky: Jean Meeus, *Astronomical Algorithms*,

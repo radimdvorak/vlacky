@@ -37,7 +37,9 @@ Port zkrácené řady VSOP87 (heliocentrické polohy Merkur–Neptun) a vzorců
 vizuální magnitudy (Mallama & Hilton 2018, včetně členu prstenců Saturnu)
 z knihovny Astronomy Engine od Dona Crosse. Licence MIT – plný text
 i copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com> jsou uvedeny
-v předchozí položce tohoto souboru.
+v předchozí položce tohoto souboru. Součástí je i port funkce JupiterMoons
+(Galileovy měsíce Io–Callisto, analytická teorie IMCCE L1) pro dalekohled;
+stejná licence MIT a copyright jako výše.
 
 NASA Scientific Visualization Studio (Mléčná dráha)
 data/astronomy/milky_way.png je stylizovaná odvozenina galaktické vrstvy
@@ -78,3 +80,27 @@ zdrojových WebP, případné zmenšení Lanczosem na strop (dětský výběr
 1024 px, zbytek 512 px delší strany, nikdy bez upscalu) a překódování
 do PNG; kresba nebyla měněna. Podrobnosti a atribuce:
 data/astronomy/CONSTELLATIONS_ATTRIBUTION.txt.
+
+Solar System Scope (textury planet a Saturnových prstenců pro dalekohled)
+data/astronomy/telescope/mercury.png, venus.png, mars.png, jupiter.png,
+saturn.png a saturn_ring.png jsou odvozeniny map Solar System Scope (INOVE)
+ze stránky textur https://www.solarsystemscope.com/textures/ (soubory
+2k_mercury.jpg, 2k_venus_atmosphere.jpg, 2k_mars.jpg, 2k_jupiter.jpg,
+2k_saturn.jpg a 2k_saturn_ring_alpha.png).
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ – stránka textur uvádí:
+„Distributed under Attribution 4.0 International license: You may use,
+adapt, and share these textures for any purpose, even commercially.“
+Úpravy pro hru Vláčky: pouze technické – zmenšení Lanczosovým filtrem
+(Merkur 512×256, ostatní planety 1024×512, radiální pás prstenců 1024×64)
+a překódování do PNG; kresba nebyla měněna ani dokreslována. Podrobnosti
+a kontrolní součty: data/astronomy/telescope/TELESCOPE_MANIFEST.json.
+
+NASA Scientific Visualization Studio (povrchová mapa Měsíce pro dalekohled)
+data/astronomy/telescope/moon.png je odvozenina mapy lroc_color_poles_2k.tif
+ze sady CGI Moon Kit (NASA SVS 4720, Ernie Wright; data Lunar
+Reconnaissance Orbiter Camera / LOLA, NASA/GSFC) – sesterský soubor
+k mapě lroc_color_poles_1k.jpg, z níž vychází moon_surface_512.png.
+Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
+Visualization Studio. Úprava pro hru Vláčky: překódování 2048×1024 do PNG
+beze změny rozměrů. Podrobnosti: data/astronomy/telescope/TELESCOPE_MANIFEST.json.
