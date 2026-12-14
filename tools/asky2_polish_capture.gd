@@ -414,6 +414,11 @@ func _scene_group() -> void:
 	await _frames(6)
 	var win_batch = world.view_mode.view._night_windows
 	print("WINSEQ batch=", win_batch != null)
+	if win_batch == null or not is_instance_valid(win_batch):
+		# Review P3 round 4: never silently emit a win_step series
+		# that shows no windows at all.
+		_rejected += 1
+		push_error("WINSEQ window batch missing: win_step series would show no windows")
 	for spec in [[0.0, "00"], [0.02, "02"], [0.05, "05"], [0.1, "10"], [0.2, "20"]]:
 		if win_batch != null and is_instance_valid(win_batch):
 			win_batch.material_override = world.view_mode.view._window_material_for(float(spec[0]))
