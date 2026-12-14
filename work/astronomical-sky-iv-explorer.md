@@ -174,9 +174,12 @@ vrstva vzniká lazy při prvním zapnutém módu):
   spojnice `all`, obrázky `selected` (jen vybrané souhvězdí), výběr
   vyčistí. **Návrat** obnoví módy/styl/rozsah/výběr uložené při vstupu
   (mimo režim tedy platí preference z panelu; výchozí `off`/`off`).
-- **[spojnice]** cykluje `all → selected → off → all`, **[obrázky]**
-  `selected → all → off → selected`. Jas ikony odráží mód (plný/all,
-  tlumený/selected, bledý/off).
+- **[spojnice]** je prostý zap/vyp přepínač (`all` ↔ `off`; zvýraznění
+  vybraného souhvězdí dělá vrstva sama svým boostem). **[obrázky]**
+  přepíná „obrázky všech dostupných" (`all`, v jemném uloženém stylu —
+  po výběru vrací styl ze stavu C na uložený A/B) ↔ „jen vybrané"
+  (`selected`). Jas ikony odráží mód (plný/all, tlumený/selected,
+  bledý/off).
 - **Výběr**: ťuk do `radius_deg` souhvězdí vybírá pod bodovými objekty
   (picker skupina 2); explorer pak nastaví styl `C`, u zapnutých
   obrázků jen pro vybrané, a `set_selected(body_key)` — vrstva fade
@@ -187,6 +190,12 @@ vrstva vzniká lazy při prvním zapnutém módu):
   zakrytý.
 - Volitelný název kreslí přednostně `name_cs` deskriptoru, jinak
   tabulku `display_name`.
+- **Hvězda uvnitř souhvězdí**: bodový objekt má přednost (kroužek na
+  něm), ale souhvězdí, jehož `radius_deg` obsahuje jeho směr, se
+  v vrstvě jemně zvýrazní (`set_selected` bez vnuceného stylu C) —
+  dítě vidí, kam hvězda patří. Další výběr mimo souhvěstí nebo zrušení
+  zvýraznění zase skryje. Deskriptory souhvězdí explorer před pickerem
+  sjednocuje na `angular_radius_deg` (vrstva nese `radius_deg`).
 
 ## Testy
 
@@ -206,17 +215,20 @@ Nové kontroly v existujících sadách (`tests/run.ps1`):
   obloha ruší výběr, žádné stavění (entiti/historie beze změny po
   sérii gest), kompas geometrie + severní tap + toggle, návrat
   tlačítkem i Esc s obnovou kamery/vozidla/nástroje/pauzy,
-  souhvězdí: defaulty při vstupu, lazy vznik vrstvy, cykly ikon
-  spojnic/obrázků včetně wrapu přes `off`, výběr souhvězdí pod
-  bodovými objekty se stylem C, skrytí po výběru bodového objektu
-  i po návratu) a `_sky_explorer_cab_checks` (vstup z kabiny, oko
+  souhvězdí: defaulty při vstupu, lazy vznik vrstvy, dvoustavové
+  přepínače ikon (spojnice zap/vyp, obrázky všichni ↔ jen vybrané,
+  včetně návratu jemného stylu z C po výběru), výběr souhvězdí
+  (preferovaný Lev/Orion) pod bodovými objekty se stylem C, hvězda
+  uvnitř souhvězdí vyhrává ťuk a souhvězdí zůstává jemně zvýrazněné,
+  skrytí po prázdném ťuku i po návratu) a
+  `_sky_explorer_cab_checks` (vstup z kabiny, oko
   lokomotivy, drag, defaulty souhvězdí, návrat s obnovou subjektu,
   pohledu, FOV a módů souhvězdí).
 
-Běhy: po mergi IV-A/B view **10148 kontrol PASS** (zahrnuje i
-`constellation_checks` IV-A/B), profil Full **15711 kontrol PASS,
-0 failed suites**
-(`%TEMP%\vlacky-tests-d896af84e9464a01979bd51ad2968473\results.json`).
+Běhy: po mergi IV-A/B a přepínačích view **10152 kontrol PASS**
+(zahrnuje i `constellation_checks` IV-A/B), profil Full **15715
+kontrol PASS, 0 failed suites**
+(`%TEMP%\vlacky-tests-3b199fa4946d438c9d4d2ab43f77d1c5\results.json`).
 Před mergí bylo view 9874 a Full 15437 (stejné zprávy).
 Astronomical Sky I–III beze změny potvrzeno regresí view/Full
 (deep-sky kontroly uvnitř view sady). Test kompasu „pohled na −Z ⇒
@@ -227,14 +239,17 @@ sever nahoře; na +X ⇒ východ" je statická geometrie
 
 `tools/asky4_capture.gd` (bez `--headless`, `view.model_lod_enabled = true`,
 pauza pro determinismus; vstup/namíření přes API exploreru, ne tapy):
-`%TEMP%\vlacky-asky4-renders\iv-c\tablet\` (2000×1200) a `...\phone\`
-(2400×1080), každý: `entry_landscape`, `entry_cab`, `explore_south`,
-`explore_north` (Polárka), `explore_zenith`, `explore_zoom`,
-`selection_planet`, `selection_moon` (s názvem — volba zapnuta jen pro
-tento snímek), `selection_constellation` (Rak ve stylu C se spojnicemi
-ostatních kids souhvězdí), `parents_sky` + `metadata.json` (JD, lokální
-čas, poloha 49/16, póza kamery, az/el/fov exploreru, výběr,
-stav souhvězdí, revize gitu `05ddfb1`).
+sada iv-c `%TEMP%\vlacky-asky4-renders\iv-c\tablet\` (2000×1200) a
+`...\phone\` (2400×1080) a sada iv-c2
+`%TEMP%\vlacky-asky4-renders\iv-c2\tablet\` (2000×1200): `entry_landscape`,
+`entry_cab`, `explore_south`, `explore_north` (Polárka),
+`explore_zenith`, `explore_zoom`, `selection_planet`, `selection_moon`
+(s názvem — volba zapnuta jen pro tento snímek), výběry souhvězdí
+(iv-c: Rak; iv-c2: `selection_leo`, `selection_orion`,
+`selection_uma`, každý ve stylu C), iv-c2 navíc `explore_all_art`
+(obrázky všech dostupných v jemném stylu), `parents_sky` +
+`metadata.json` (JD, lokální čas, poloha 49/16, póza kamery, az/el/fov
+exploreru, výběr, stav souhvězdí, revize gitu).
 
 ## Rizika a neověřené body
 
