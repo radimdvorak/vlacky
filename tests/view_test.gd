@@ -4390,6 +4390,24 @@ func _day_events_prefetch_checks() -> void:
 	var sync_after_warmup: int = _world._day_events_sync_count
 	var date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(date0 == _world._shift_date(date0, 0), "Warm-up landed on a civil date")
+	# Deferred publish: hold the finished lookahead back, step the
+	# season date by one day — no synchronous computation, the
+	# previous events set and JD stay untouched; releasing the
+	# hold publishes the new date at the next sample, JD forward.
+	_world._day_prefetch_hold = true
+	var deferred_key0: String = _world._day_events_key
+	var deferred_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._season_auto_remaining -= interval_seconds / 92.0
+	_world._refresh_day_light(true)
+	var deferred_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_sync_count == sync_after_warmup and _world._day_events_key == deferred_key0 and absf((deferred_jd1 - deferred_jd0) * 86400.0) < 1.0,
+		"Held prefetch defers the one-day publish (no sync compute, key and JD unchanged, step %.2f s)" % ((deferred_jd1 - deferred_jd0) * 86400.0))
+	_world._day_prefetch_hold = false
+	_world._refresh_day_light(true)
+	var deferred_jd2: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_key != deferred_key0 and _world._day_events_sync_count == sync_after_warmup and deferred_jd2 > deferred_jd1,
+		"Released prefetch publishes the new date with JD forward (%.1f s)" % ((deferred_jd2 - deferred_jd1) * 86400.0))
+	date0 = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	for step in 10:
 		_world._season_auto_remaining -= interval_seconds / 92.0
 		_world._refresh_day_light(true)
@@ -4400,7 +4418,35 @@ func _day_events_prefetch_checks() -> void:
 		while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
 			await process_frame
 			wait_frames += 1
+		# Second sample after completion (the production cadence):
+		# publishes a date deferred in this step and starts the
+		# following lookahead, which the next step then finds ready.
+		_world._refresh_day_light(true)
+		wait_frames = 0
+		while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+			await process_frame
+			wait_frames += 1
 	_check(wait_frames < 600, "Steady-state lookahead prefetch completes each step")
+	# Fast key change (position) while a worker task still runs:
+	# the last desired prefetch starts right after the old task
+	# completes (desired key remembered, probed non-blockingly).
+	_world.sky_state.latitude_deg = 48.25
+	_world._refresh_day_light(true)
+	var old_task: int = _world._day_prefetch_task
+	_check(old_task != 0 and not WorkerThreadPool.is_task_completed(old_task), "Lookahead task is running at the new place for the position-change case")
+	if old_task != 0 and not WorkerThreadPool.is_task_completed(old_task):
+		_world.sky_state.latitude_deg = 49.0
+		_world._refresh_day_light(true)
+		var desired_key: String = _world._day_key_for_date(_world._shift_date(time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()), 2))
+		var pump_frames := 0
+		while _world._day_prefetch_key != desired_key and pump_frames < 600:
+			_world._refresh_day_light(true)
+			await process_frame
+			pump_frames += 1
+		_check(_world._day_prefetch_key == desired_key and _world._day_prefetch_task != 0 and _world._day_prefetch_task != old_task,
+			"Desired prefetch starts right after the old task completes (%d frames)" % pump_frames)
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
 	_world.season_cycle_override_seconds = previous_override
 	_world._set_season_auto(false)
 	_world._set_season("summer")
