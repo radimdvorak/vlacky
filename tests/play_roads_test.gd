@@ -1198,15 +1198,14 @@ func _junction_queue_regressions() -> void:
 		if near_line.turn.is_empty(): break
 	_check(near_started and near_continuous and near_line.turn.is_empty() and near_line.position.distance_to(near_start) > 5.0, "A near-line recovery starts after one second and completes continuously")
 
-	# A reservation holder stopped well before its line — held by spacing to a
-	# waiting car across the corner, unable to close the distance — must still
-	# plan recovery from its actual pose. Town seed 202612143: a bus stood
-	# 19.6 px before its line, the junction owner, and every car deadlocked.
+	# Town seed 202612143 proportions: a bus owns the junction but stands
+	# 20 px before its line, held by spacing to the car waiting across the
+	# corner; neither car can move. Normal ageing must trigger the recovery.
 	await _fresh()
 	_world._traffic.set_process(false)
-	_world._roads.replace(_sign_layout("T"))
-	var far_owner := _junction_car(1, 250.0, -1, "bus")
-	var corner_car := _junction_car(0, 410.0, 1)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var far_owner := _junction_car(1, 46.0, -1, "bus")
+	var corner_car := _junction_car(0, 25.0, 1)
 	_world._traffic.adopt_network()
 	_aim(far_owner, Vector2.RIGHT)
 	_to_line(far_owner)
@@ -1214,24 +1213,114 @@ func _junction_queue_regressions() -> void:
 	far_owner.progress -= 20.0
 	far_owner.pose()
 	far_owner.waiting = true
-	far_owner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	far_owner.wait_seconds = 0.5
 	far_owner.plan = {}
 	corner_car.waiting = true
-	corner_car.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
-	var far_node := _node_ahead(far_owner)
-	_world._traffic._owners[far_node] = far_owner
-	_world._traffic._free_exit(far_owner)
-	_check(far_owner.plan.has("start_progress") and absf(float(far_owner.plan.get("start_progress", -100.0)) - far_owner.progress) < 0.001 and far_owner.plan.points[0].distance_to(far_owner.position) < 0.01, "A holder stopped 20 px before its line plans recovery from its current pose")
+	corner_car.wait_seconds = 0.5
+	_world._traffic._owners[_node_ahead(far_owner)] = far_owner
+	var jam_progress: float = far_owner.progress
+	for i in 30:
+		_world._traffic.step(1.0 / 60.0)
+	_check(absf(far_owner.progress - jam_progress) < 0.01 and far_owner.turn.is_empty(), "Spacing to the car waiting across the corner holds the owner 20 px before its line")
+	far_owner.wait_seconds = _world._traffic.YIELD_AFTER + 0.9
 	var far_start: Vector2 = far_owner.position
-	_world._traffic._advance(far_owner, 1.0 / 60.0)
-	var far_started: bool = not far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) < 0.1
+	var far_started := false
 	var far_safe := true
-	for i in 600:
-		var previous_far: Vector2 = far_owner.position
+	var previous_far: Vector2 = far_owner.position
+	for i in 900:
+		previous_far = far_owner.position
 		_world._traffic.step(1.0 / 60.0)
 		far_safe = far_safe and far_owner.position.distance_to(previous_far) < 3.0
-		if far_owner.turn.is_empty(): break
-	_check(far_started and far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "The far-before-line recovery starts and completes continuously")
+		far_started = far_started or not far_owner.turn.is_empty()
+		if far_started and far_owner.turn.is_empty(): break
+	_check(far_started and far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "Normal ageing triggers recovery from 20 px before the line and the turn completes continuously")
+
+	# A pedestrian reaching the zebra after the recovery plan was made blocks
+	# starting it: the whole remaining approach to the line is rechecked.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var zebra_bus := _junction_car(1, 46.0, -1, "bus")
+	var zebra_corner := _junction_car(0, 25.0, 1)
+	_world._traffic.adopt_network()
+	_aim(zebra_bus, Vector2.RIGHT)
+	_to_line(zebra_bus)
+	_to_line(zebra_corner)
+	zebra_bus.progress -= 20.0
+	zebra_bus.pose()
+	zebra_bus.waiting = true
+	zebra_bus.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	zebra_bus.plan = {}
+	zebra_corner.waiting = true
+	zebra_corner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	_world._traffic._owners[_node_ahead(zebra_bus)] = zebra_bus
+	_world._traffic._free_exit(zebra_bus)
+	var zebra_adopted: bool = zebra_bus.plan.has("start_progress")
+	var zebra_bus_offset: float = zebra_bus.offset + zebra_bus.direction * (8.0 + zebra_bus.body_half_length() + 2.0)
+	_world._traffic._pedestrian_by_road[zebra_bus.road] = [{"offset": zebra_bus_offset, "half": 0.0, "road": zebra_bus.road, "closed": false}]
+	_world._traffic._advance(zebra_bus, 1.0 / 60.0)
+	_check(zebra_adopted and zebra_bus.turn.is_empty(), "A pedestrian on the zebra ahead blocks starting the recovery turn before the line")
+	_world._traffic._pedestrian_by_road.clear()
+
+	# A bus stop ahead on the remaining approach blocks adopting and starting
+	# the recovery turn: the bus must serve the stop first.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var stop_bus := _junction_car(1, 46.0, -1, "bus")
+	var stop_corner := _junction_car(0, 25.0, 1)
+	_world._traffic.adopt_network()
+	_aim(stop_bus, Vector2.RIGHT)
+	_to_line(stop_bus)
+	_to_line(stop_corner)
+	stop_bus.progress -= 20.0
+	stop_bus.pose()
+	stop_bus.waiting = true
+	stop_bus.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	stop_bus.plan = {}
+	stop_corner.waiting = true
+	stop_corner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	_world._traffic._owners[_node_ahead(stop_bus)] = stop_bus
+	var stop_node := Main.BusStop.new()
+	stop_node.world = _world
+	stop_node.road = stop_bus.road
+	stop_node.direction = stop_bus.direction
+	stop_node.dock_offset = stop_bus.offset + stop_bus.direction * 8.0
+	_world.add_child(stop_node)
+	_world._features.append(stop_node)
+	_world._traffic._stops = [stop_node]
+	_world._traffic._free_exit(stop_bus)
+	var stop_not_adopted: bool = stop_bus.plan.is_empty()
+	_world._traffic._stops = []
+	_world._traffic._free_exit(stop_bus)
+	var stop_adopted: bool = stop_bus.plan.has("start_progress")
+	_world._traffic._stops = [stop_node]
+	_world._traffic._advance(stop_bus, 1.0 / 60.0)
+	_check(stop_not_adopted and stop_adopted and stop_bus.turn.is_empty(), "A bus stop ahead on the approach blocks adopting and starting the recovery turn")
+
+	# The adopted recovery curve stays on the asphalt of the incoming and
+	# outgoing arms; a curve leaving both arms is refused.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var road_bus := _junction_car(1, 46.0, -1, "bus")
+	var road_corner := _junction_car(0, 25.0, 1)
+	_world._traffic.adopt_network()
+	_aim(road_bus, Vector2.RIGHT)
+	_to_line(road_bus)
+	_to_line(road_corner)
+	road_bus.progress -= 20.0
+	road_bus.pose()
+	road_bus.waiting = true
+	road_bus.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	road_bus.plan = {}
+	road_corner.waiting = true
+	road_corner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	_world._traffic._owners[_node_ahead(road_bus)] = road_bus
+	_world._traffic._free_exit(road_bus)
+	var adopted_plan: Dictionary = road_bus.plan.duplicate(true)
+	var off_road_plan := {"road": 0, "points": PackedVector2Array([road_bus.position, road_bus.position + Vector2(-80.0, 60.0), Vector2(300.0, 700.0), Vector2(621.0, 660.0)])}
+	_check(not adopted_plan.is_empty() and _world._traffic._curve_on_road(road_bus, adopted_plan) and not _world._traffic._curve_on_road(road_bus, off_road_plan), "The recovery curve stays within the asphalt of the incoming and outgoing arms")
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace(_sign_layout("T"))

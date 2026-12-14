@@ -8,6 +8,7 @@ const ForestRoad := preload("res://scripts/forest_road.gd")
 const MAX_CARS := 32
 const GAP := 21.0
 const TURN_GAP := 19.0  # Two nine-unit bodies, plus clearance in tight turns.
+const ROAD_REACH := 26.0  # Half the asphalt width: a recovery curve's centre must stay within it of an arm centreline.
 const APPROACH := 26.0
 const JUNCTION_APPROACH := 40.0  # Keep waiting noses outside turning traffic.
 ## Two arms of one junction whose directions have a cosine of at least this run
@@ -386,7 +387,9 @@ func _advance(car: Node2D, delta: float) -> void:
 			else:
 				stop = car.plan.start_progress
 		if car.progress + distance >= stop and not car.plan.is_empty():
-			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, stop - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
+			# An early recovery starts before the line (`stop` rewritten above): judge a pedestrian
+			# and a bus stop by the whole remaining approach to the original line, not by the pose.
+			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (bus_stop.is_empty() or float(bus_stop.distance) > maxf(0.0, edge.length - trim - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
 				car.progress = stop
 				car.pose()
 				car.turn = car.plan.duplicate(true)
@@ -1195,6 +1198,25 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 	return true
 
 
+## Whether every sample of `plan` stays on the asphalt: within ROAD_REACH of the incoming or outgoing arm centreline.
+func _curve_on_road(car: Node2D, plan: Dictionary) -> bool:
+	if plan.is_empty() or not plan.has("points"): return false
+	var network = world._roads.network
+	var arms: Array = []
+	for road_id in [car.road, int(plan.get("road", -1))]:
+		if road_id >= 0 and road_id < network.curves.size() and not arms.has(network.curves[road_id]): arms.append(network.curves[road_id])
+	if arms.is_empty(): return false
+	var curve := Car.curve_from(plan.points)
+	var length: float = curve.get_baked_length()
+	for i in 9:
+		var point: Vector2 = curve.sample_baked(length * i / 8.0)
+		var nearest := INF
+		for arm in arms:
+			nearest = minf(nearest, arm.sample_baked(_closest(arm, point)).distance_to(point))
+		if nearest > ROAD_REACH: return false
+	return true
+
+
 func _free_exit(car: Node2D) -> void:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
@@ -1216,6 +1238,9 @@ func _free_exit(car: Node2D) -> void:
 	if before_line:
 		if not _leader(car).is_empty(): return
 		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
+		if car.kind == "bus":
+			var next_stop := _next_bus_stop(car)
+			if not next_stop.is_empty() and float(next_stop.distance) <= stop - car.progress: return
 		trim = edge.length - car.progress
 	var owner = _owners.get(node)
 	var yielding: bool = owner != car
@@ -1239,7 +1264,7 @@ func _free_exit(car: Node2D) -> void:
 			# test the entire curve before transferring the reservation.
 			if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
 			var plan := _plan(car, node, trim, i, bend_scale)
-			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan) or not _maneuver_clear(car, plan): continue
+			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan) or not _maneuver_clear(car, plan) or (before_line and not _curve_on_road(car, plan)): continue
 			# Turning left instead would cut across oncoming traffic it has to give
 			# way to: leave that exit until the oncoming car has gone (it may take
 			# the junction over itself), unless the car has stood very long.
