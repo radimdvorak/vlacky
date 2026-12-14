@@ -5,10 +5,11 @@ const Stats := preload("res://scripts/simulation_stats.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const ForestRoad := preload("res://scripts/forest_road.gd")
+const RoadArt := preload("res://scripts/road_art.gd")
 const MAX_CARS := 32
 const GAP := 21.0
 const TURN_GAP := 19.0  # Two nine-unit bodies, plus clearance in tight turns.
-const ROAD_REACH := 26.0  # Half the asphalt width: a recovery curve's centre must stay within it of an arm centreline.
+const ROAD_REACH := RoadArt.WIDTH * 0.5  # Half the asphalt width: a recovery curve's outline must stay within it of an arm centreline.
 const APPROACH := 26.0
 const JUNCTION_APPROACH := 40.0  # Keep waiting noses outside turning traffic.
 ## Two arms of one junction whose directions have a cosine of at least this run
@@ -95,6 +96,9 @@ var world
 var dirty := false
 var _paths: Array = []
 var _owners: Dictionary = {}
+# Baked arm points near a junction for `_curve_on_road`, keyed by [road, node], per network serial.
+var _road_slices: Dictionary = {}
+var _road_slice_serial := -1
 var _blocks: Array = []
 var _stops: Array = []
 var _body_half := Car.HALF_LENGTH
@@ -722,7 +726,15 @@ func _arms_bend(node: int) -> bool:
 func _junction_trim(edge_id: int, node: int) -> float:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[edge_id]
-	var base := minf(JUNCTION_APPROACH, edge.length * 0.3)
+	var far: int = edge.from if node == edge.to else edge.to
+	var far_ports: int = network.nodes[far].ports.size()
+	var far_bent: bool = far_ports > 2 or (far_ports == 2 and _arms_bend(far))
+	# The usual trim, unless the edge is too short for it: keep the usual share of
+	# the edge, but never let the 30% share shrink the trim so far that a waiting
+	# vehicle's nose reaches into the next lane and holds the junction owner off
+	# its line (Town seed 202612143). The far end keeps its own trim reserved.
+	var far_trim: float = JUNCTION_APPROACH if far_bent else minf(APPROACH, edge.length * 0.3)
+	var base := minf(JUNCTION_APPROACH, maxf(edge.length * 0.3, edge.length - far_trim - 4.0))
 	var ports: Array = network.nodes[node].ports
 	var arms := _arms(node)
 	var least_dot := ACUTE_DOT if ports.size() > 2 else -1.0
@@ -734,9 +746,6 @@ func _junction_trim(edge_id: int, node: int) -> float:
 			var overlap := _arm_overlap(ports[p], ports[q])
 			if overlap > 0.0: needed = maxf(needed, overlap + ACUTE_RESERVE)
 	if needed <= JUNCTION_APPROACH: return base
-	var far: int = edge.from if node == edge.to else edge.to
-	var far_ports: int = network.nodes[far].ports.size()
-	var far_bent: bool = far_ports > 2 or (far_ports == 2 and _arms_bend(far))
 	var cap: float
 	if not far_bent:
 		cap = minf(MAX_ACUTE_TRIM, edge.length - minf(APPROACH, edge.length * 0.3) - 4.0)
@@ -808,17 +817,20 @@ func _exit_ports(car: Node2D, node: int) -> Array:
 
 
 ## Whether entering through `port` of `node` leads anywhere but a dead end where
-## the vehicle's tail would still reach past the junction trim while it turns round.
+## the vehicle's tail would still reach past this end's share of the edge while it
+## turns round. The share is the usual 30% of the edge, not the raised junction
+## trim (which only moves waiting lines): a larger trim must not shrink the stub
+## a short vehicle can still turn round in clear of the junction.
 func _stub_holds(car: Node2D, port: Dictionary, node: int) -> bool:
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[port.edge]
 	var far: int = edge.to if port.direction > 0 else edge.from
 	if far == node or network.nodes[far].ports.size() != 1: return true
-	if edge.length - _trim(port.edge, far) - car.body_half_length() >= _trim(port.edge, node): return true
+	if edge.length - _trim(port.edge, far) - car.body_half_length() >= minf(_trim(port.edge, node), edge.length * 0.3): return true
 	return terminal_for(edge.road, port.direction) != null
 
 
-func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 1.0) -> Dictionary:
+func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 1.0, forced_port: Dictionary = {}) -> Dictionary:
 	var network = world._roads.network
 	var terminal = terminal_for(car.road, car.direction)
 	if terminal != null and network.nodes[node].ports.size() == 1 and terminal.position.distance_to(network.nodes[node].position) < 2:
@@ -833,7 +845,7 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 	# seed keeps undo/reload reproducible; each new car starts independently.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = car.choice
-	var port: Dictionary = ports[rng.randi_range(0, ports.size() - 1) if exit_index < 0 else exit_index]
+	var port: Dictionary = forced_port if not forced_port.is_empty() else ports[rng.randi_range(0, ports.size() - 1) if exit_index < 0 else exit_index]
 	var target: Dictionary = network.edges[port.edge]
 	var outgoing := _trim(port.edge, node)
 	var start: Dictionary = network.sample_lane(car.edge, car.direction, network.edges[car.edge].length - trim)
@@ -1198,38 +1210,91 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 	return true
 
 
-## Whether the vehicle's outline stays on the asphalt along `plan`: every corner, at the
-## sampled heading, within ROAD_REACH of the incoming or outgoing arm centreline. Samples
-## step by length (at most 4 px) and subdivide where the heading turns fast, so a short
-## excursion outside the arms cannot fall between samples. Lane driving itself puts the
-## outer corners exactly at ROAD_REACH, hence the small tolerance.
+## Whether the vehicle's outline stays on the asphalt along `plan`: points along every
+## edge of the body (at most 4 px apart), at each sampled heading, within ROAD_REACH of
+## the incoming or outgoing arm centreline. Poses step like `_maneuver_clear` (2 px on a
+## short curve, 4 px on a longer one, subdivided where the heading turns fast), so a
+## short excursion outside the arms cannot fall between samples. Lane driving itself
+## puts the outer edge exactly at ROAD_REACH, hence the small tolerance.
 func _curve_on_road(car: Node2D, plan: Dictionary) -> bool:
 	if plan.is_empty() or not plan.has("points"): return false
 	var network = world._roads.network
-	var arms: Array = []
+	# Only the arms at this junction matter, and only near it: slice each arm's
+	# baked points around the node (the recovery curve stays within a few
+	# hundred units of it), so a long road costs a bounded search per point.
+	var node_ahead := -1
+	var node_pos := car.position
+	if car.edge >= 0 and car.edge < network.edges.size():
+		var car_edge: Dictionary = network.edges[car.edge]
+		node_ahead = car_edge.to if car.direction > 0 else car_edge.from
+		node_pos = network.nodes[node_ahead].position
+	if network.serial != _road_slice_serial:
+		_road_slice_serial = network.serial
+		_road_slices.clear()
+	var reach_sq: float = pow(ROAD_REACH + 0.25, 2.0)
+	var slices: Array = []
+	var seen_roads: Array = []
 	for road_id in [car.road, int(plan.get("road", -1))]:
-		if road_id >= 0 and road_id < network.curves.size() and not arms.has(network.curves[road_id]): arms.append(network.curves[road_id])
-	if arms.is_empty(): return false
+		if road_id < 0 or road_id >= network.curves.size() or road_id in seen_roads: continue
+		seen_roads.append(road_id)
+		var slice_key := [road_id, node_ahead]
+		if not _road_slices.has(slice_key):
+			var baked: PackedVector2Array = network.curves[road_id].get_baked_points()
+			if baked.is_empty(): continue
+			var best_i := 0
+			var best_d := INF
+			for i in baked.size():
+				var d: float = baked[i].distance_squared_to(node_pos)
+				if d < best_d:
+					best_d = d
+					best_i = i
+			var built := PackedVector2Array()
+			var i: int = maxi(0, best_i - 240)
+			var hi: int = mini(baked.size() - 1, best_i + 240)
+			while i < hi:
+				built.append(baked[i])
+				i += 4
+			built.append(baked[hi])
+			_road_slices[slice_key] = built
+		slices.append(_road_slices[slice_key])
+	if slices.is_empty(): return false
 	var half_length: float = car.body_half_length()
 	var half_width: float = 13.0 if car.kind == "bus" else 10.0
 	var outline_clear := func(point: Vector2, angle: float) -> bool:
 		var forward := Vector2.from_angle(angle)
 		var side := Vector2(-forward.y, forward.x)
-		for corner in [point + forward * half_length + side * half_width, point + forward * half_length - side * half_width, point - forward * half_length + side * half_width, point - forward * half_length - side * half_width]:
-			var nearest := INF
-			for arm in arms:
-				nearest = minf(nearest, arm.sample_baked(_closest(arm, corner)).distance_to(corner))
-			if nearest > ROAD_REACH + 0.25: return false
+		var outline: Array = []
+		var along_steps := maxi(2, ceili(half_length * 2.0 / 4.0))
+		for i in along_steps + 1:
+			var along: float = -half_length + i * (2.0 * half_length / along_steps)
+			outline.append(point + forward * along + side * half_width)
+			outline.append(point + forward * along - side * half_width)
+		var across_steps := maxi(2, ceili(half_width * 2.0 / 4.0))
+		for i in across_steps + 1:
+			var across: float = -half_width + i * (2.0 * half_width / across_steps)
+			outline.append(point + forward * half_length + side * across)
+			outline.append(point - forward * half_length + side * across)
+		for edge_point in outline:
+			if edge_point.distance_squared_to(node_pos) <= reach_sq: continue
+			var within := false
+			for slice in slices:
+				for arm_point in slice:
+					if edge_point.distance_squared_to(arm_point) <= reach_sq:
+						within = true
+						break
+				if within: break
+			if not within: return false
 		return true
 	var curve := Car.curve_from(plan.points)
 	var length: float = curve.get_baked_length()
-	var steps := maxi(8, ceili(length / 4.0))
+	var stride := 2.0 if length < 40.0 else 4.0
+	var steps := maxi(1, ceili(length / stride))
 	var previous_angle := INF
 	var previous_at := 0.0
 	for i in steps + 1:
 		var at: float = length * i / steps
 		var sampled := curve.sample_baked_with_rotation(at)
-		if previous_angle != INF and absf(angle_difference(previous_angle, sampled.get_rotation())) > 0.2:
+		if previous_angle != INF and absf(angle_difference(previous_angle, sampled.get_rotation())) > 0.25:
 			var middle := curve.sample_baked_with_rotation((previous_at + at) * 0.5)
 			if not outline_clear.call(middle.origin, middle.get_rotation()): return false
 		if not outline_clear.call(sampled.origin, sampled.get_rotation()): return false
@@ -1280,25 +1345,35 @@ func _free_exit(car: Node2D) -> void:
 		var sign = _sign_at(node)
 		if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
 			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
-	var ports: Array = _exit_ports(car, node)
-	for i in ports.size():
-		for bend_scale in [1.0, 0.5]:
-			# A driver already deep inside a restored junction may need a tighter
-			# turn to clear another waiting car. Keep the same body clearance and
-			# test the entire curve before transferring the reservation.
-			if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
-			var plan := _plan(car, node, trim, i, bend_scale)
-			if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan) or not _maneuver_clear(car, plan) or (before_line and not _curve_on_road(car, plan)): continue
-			# Turning left instead would cut across oncoming traffic it has to give
-			# way to: leave that exit until the oncoming car has gone (it may take
-			# the junction over itself), unless the car has stood very long.
-			if car.wait_seconds < PRIORITY_GIVE_UP and _left_cuts_in(car, node, plan): continue
-			if yielding:
-				_owners[node] = car
-				car.held_node = node
-			if before_line: plan["start_progress"] = car.progress
-			car.plan = plan
-			return
+	var try_ports := func(ports: Array, indexed: bool) -> bool:
+		for i in ports.size():
+			for bend_scale in [1.0, 0.5]:
+				# A driver already deep inside a restored junction may need a tighter
+				# turn to clear another waiting car. Keep the same body clearance and
+				# test the entire curve before transferring the reservation.
+				if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
+				var plan := _plan(car, node, trim, i, bend_scale, {} if indexed else ports[i])
+				if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan) or not _maneuver_clear(car, plan) or (before_line and not _curve_on_road(car, plan)): continue
+				# Turning left instead would cut across oncoming traffic it has to give
+				# way to: leave that exit until the oncoming car has gone (it may take
+				# the junction over itself), unless the car has stood very long.
+				if car.wait_seconds < PRIORITY_GIVE_UP and _left_cuts_in(car, node, plan): continue
+				if yielding:
+					_owners[node] = car
+					car.held_node = node
+				if before_line: plan["start_progress"] = car.progress
+				car.plan = plan
+				return true
+		return false
+	if try_ports.call(_exit_ports(car, node), true): return
+	# No roomy exit clears: a waiting car (never a bus, whose tail would swing
+	# through the junction while turning round in a short stub, see `_stub_holds`)
+	# may still clear the junction into such a stub and turn round there once
+	# the junction is empty (Town seed 202612143 with the larger junction trim).
+	if car.kind != "bus":
+		var ports: Array = _exit_ports(car, node)
+		var stub_ports: Array = network.nodes[node].ports.filter(func(port): return (port.edge != car.edge or port.direction != -car.direction) and not (port in ports))
+		try_ports.call(stub_ports, false)
 
 
 ## Whether following `plan` the car would turn left across an oncoming vehicle it

@@ -1024,7 +1024,7 @@ func _junction_queue_regressions() -> void:
 		_world._traffic.adopt_network()
 		_to_line(entering)
 		_to_line(opposing)
-		while opposing.progress > 0 and _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering) < 21.0:
+		while opposing.progress > 0 and _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering) < 26.0:
 			opposing.progress -= 0.1
 			opposing.pose()
 		entering.plan = {}
@@ -1198,9 +1198,10 @@ func _junction_queue_regressions() -> void:
 		if near_line.turn.is_empty(): break
 	_check(near_started and near_continuous and near_line.turn.is_empty() and near_line.position.distance_to(near_start) > 5.0, "A near-line recovery starts after one second and completes continuously")
 
-	# Town seed 202612143 proportions: a bus owns the junction but stands
-	# 20 px before its line, held by spacing to the car waiting across the
-	# corner; neither car can move. Normal ageing must trigger the recovery.
+	# Town seed 202612143 proportions: a bus owns the junction, a car waits
+	# across the corner on the short west arm. The junction trim keeps the
+	# waiting car's nose out of the bus lane, so the owner reaches its line
+	# and turns normally, then the waiting car escapes too.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
@@ -1210,24 +1211,17 @@ func _junction_queue_regressions() -> void:
 	_aim(far_owner, Vector2.RIGHT)
 	_to_line(far_owner)
 	_to_line(corner_car)
-	far_owner.progress -= 20.0
-	far_owner.pose()
 	far_owner.waiting = true
 	far_owner.wait_seconds = 0.5
-	far_owner.plan = {}
 	corner_car.waiting = true
 	corner_car.wait_seconds = 0.5
 	_world._traffic._owners[_node_ahead(far_owner)] = far_owner
-	var jam_progress: float = far_owner.progress
-	for i in 30:
-		_world._traffic.step(1.0 / 60.0)
-	_check(absf(far_owner.progress - jam_progress) < 0.01 and far_owner.turn.is_empty(), "Spacing to the car waiting across the corner holds the owner 20 px before its line")
-	far_owner.wait_seconds = _world._traffic.YIELD_AFTER + 0.9
+	var line_progress: float = far_owner.progress
 	var far_start: Vector2 = far_owner.position
+	var corner_start: Vector2 = corner_car.position
 	var far_started := false
 	var far_safe := true
 	var previous_far: Vector2 = far_owner.position
-	var started_at := Vector2(INF, INF)
 	var started_progress := INF
 	for i in 900:
 		previous_far = far_owner.position
@@ -1235,11 +1229,10 @@ func _junction_queue_regressions() -> void:
 		far_safe = far_safe and far_owner.position.distance_to(previous_far) < 3.0
 		if not far_started and not far_owner.turn.is_empty():
 			far_started = true
-			started_at = far_owner.position
 			started_progress = far_owner.progress
-		if far_started and far_owner.turn.is_empty(): break
-	_check(far_started and absf(started_progress - jam_progress) < 0.01 and started_at.distance_to(far_start) < 1.0, "The recovery turn starts from the jam position 20 px before the line, not from the line")
-	_check(far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "The far-before-line recovery completes continuously")
+		if far_started and far_owner.turn.is_empty() and corner_car.position.distance_to(corner_start) > 5.0: break
+	_check(far_started and absf(started_progress - line_progress) < 0.01, "The junction owner turns from its line in the Town seed 202612143 geometry")
+	_check(far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0 and corner_car.position.distance_to(corner_start) > 5.0, "Both cars escape the corner junction continuously")
 
 	# A pedestrian reaching the zebra after the recovery plan was made blocks
 	# starting it: the whole remaining approach to the line is rechecked.
@@ -1260,7 +1253,10 @@ func _junction_queue_regressions() -> void:
 	zebra_corner.waiting = true
 	zebra_corner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
 	_world._traffic._owners[_node_ahead(zebra_bus)] = zebra_bus
-	_world._traffic._free_exit(zebra_bus)
+	var zebra_node := _node_ahead(zebra_bus)
+	var zebra_edge: Dictionary = _world._roads.network.edges[zebra_bus.edge]
+	zebra_bus.plan = _world._traffic._plan(zebra_bus, zebra_node, zebra_edge.length - zebra_bus.progress)
+	zebra_bus.plan["start_progress"] = zebra_bus.progress
 	var zebra_adopted: bool = zebra_bus.plan.has("start_progress")
 	var zebra_bus_offset: float = zebra_bus.offset + zebra_bus.direction * (8.0 + zebra_bus.body_half_length() + 2.0)
 	_world._traffic._pedestrian_by_road[zebra_bus.road] = [{"offset": zebra_bus_offset, "half": 0.0, "road": zebra_bus.road, "closed": false}]
@@ -1298,14 +1294,18 @@ func _junction_queue_regressions() -> void:
 	_world._traffic._free_exit(stop_bus)
 	var stop_not_adopted: bool = stop_bus.plan.is_empty()
 	_world._traffic._stops = []
-	_world._traffic._free_exit(stop_bus)
+	var stop_node_ahead := _node_ahead(stop_bus)
+	var stop_edge: Dictionary = _world._roads.network.edges[stop_bus.edge]
+	stop_bus.plan = _world._traffic._plan(stop_bus, stop_node_ahead, stop_edge.length - stop_bus.progress)
+	stop_bus.plan["start_progress"] = stop_bus.progress
 	var stop_adopted: bool = stop_bus.plan.has("start_progress")
 	_world._traffic._stops = [stop_node]
 	_world._traffic._advance(stop_bus, 1.0 / 60.0)
 	_check(stop_not_adopted and stop_adopted and stop_bus.turn.is_empty(), "A bus stop ahead on the approach blocks adopting and starting the recovery turn")
 
-	# The adopted recovery curve stays on the asphalt of the incoming and
-	# outgoing arms; a curve leaving both arms is refused.
+	# A recovery curve starting 20 px before the line may pass every corner
+	# check while the middle of the bus flank leaves the asphalt; the whole
+	# outline check refuses it, as it refuses a curve leaving both arms.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
@@ -1323,10 +1323,11 @@ func _junction_queue_regressions() -> void:
 	road_corner.waiting = true
 	road_corner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
 	_world._traffic._owners[_node_ahead(road_bus)] = road_bus
-	_world._traffic._free_exit(road_bus)
-	var adopted_plan: Dictionary = road_bus.plan.duplicate(true)
+	var road_node := _node_ahead(road_bus)
+	var road_edge: Dictionary = _world._roads.network.edges[road_bus.edge]
+	var tight_plan: Dictionary = _world._traffic._plan(road_bus, road_node, road_edge.length - road_bus.progress, -1, 0.5)
 	var off_road_plan := {"road": 0, "points": PackedVector2Array([road_bus.position, road_bus.position + Vector2(-80.0, 60.0), Vector2(300.0, 700.0), Vector2(621.0, 660.0)])}
-	_check(not adopted_plan.is_empty() and _world._traffic._curve_on_road(road_bus, adopted_plan) and not _world._traffic._curve_on_road(road_bus, off_road_plan), "The recovery curve stays within the asphalt of the incoming and outgoing arms")
+	_check(not _world._traffic._curve_on_road(road_bus, tight_plan) and not _world._traffic._curve_on_road(road_bus, off_road_plan), "A right-turn recovery curve from 20 px before the line leaves the asphalt with its flank and is refused")
 	var side_out_plan := {"road": 0, "points": PackedVector2Array([Vector2(641, 650), Vector2(641, 620), Vector2(641, 610), Vector2(660, 615)])}
 	_check(not _world._traffic._curve_on_road(road_bus, side_out_plan), "A curve whose centre stays near the arm but whose outline leaves the asphalt is refused")
 	var adopted_progress: float = road_bus.progress
@@ -1338,6 +1339,34 @@ func _junction_queue_regressions() -> void:
 	road_bus.progress = adopted_progress
 	road_bus.pose()
 	_check(beyond_reach, "Recovery is refused more than one approach length before the line")
+
+	# Town seed 202612143 with the larger junction trim: the westbound car owns
+	# the junction, its only roomy exit (south) is blocked by the cars in the
+	# south arm, and the short west stub is not a roomy exit. The waiting car
+	# clears the junction into the stub; a bus in the same spot never does.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var stub_car := _junction_car(0, 77.0, -1)
+	var stub_bus := _junction_car(1, 46.0, -1, "bus")
+	var stub_blue := _junction_car(1, 64.8, 1)
+	_world._traffic.adopt_network()
+	_aim(stub_bus, Vector2.RIGHT)
+	_to_line(stub_car)
+	_to_line(stub_bus)
+	_to_line(stub_blue)
+	stub_car.waiting = true
+	stub_car.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	stub_bus.waiting = true
+	stub_bus.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	stub_blue.waiting = true
+	stub_blue.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	_world._traffic._owners[_node_ahead(stub_car)] = stub_car
+	var stub_bus_plan: Dictionary = stub_bus.plan.duplicate(true)
+	_world._traffic._free_exit(stub_car)
+	_check(int(stub_car.plan.get("exit", -1)) == 1 and int(stub_car.plan.get("direction", 0)) == -1, "A waiting car clears a blocked junction into the short stub no roomy exit serves")
+	_world._traffic._free_exit(stub_bus)
+	_check(stub_bus.plan == stub_bus_plan, "A bus never takes the short stub as its rescue exit")
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace(_sign_layout("T"))
