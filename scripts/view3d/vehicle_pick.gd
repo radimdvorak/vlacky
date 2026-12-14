@@ -111,6 +111,18 @@ static func pick_play(view, screen: Vector2) -> Dictionary:
 	return result
 
 
+## Sky Explorer occlusion probe (Etapa IV-C): does the static scenery
+## (terrain plate, buildings, trees - everything under view.static_root)
+## cross this ray before `limit` metres? One tap costs a handful of
+## rays over the same AABB-culled triangle tests the vehicle tap uses,
+## never a per-frame cost. Moving vehicles do not count: a train
+## crossing the Moon hides it in the picture, but the tap still means
+## the Moon behind the train - the same convention pick_play uses for
+## scenery in front of a figure.
+static func occludes(view, origin: Vector3, direction: Vector3, limit: float) -> bool:
+	return _hit(view.static_root, origin, direction, limit) < limit
+
+
 static func _hit(node: Node3D, origin: Vector3, direction: Vector3, limit: float, shift := Transform3D.IDENTITY, skip: Node3D = null) -> float:
 	if node == skip: return limit
 	if node.get_meta("ignore_pick", false): return limit

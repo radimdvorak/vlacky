@@ -7,6 +7,7 @@ const Icons := preload("res://scripts/ui/icons.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
+const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
@@ -145,6 +146,9 @@ const BOAT_EYE_UNDER := 0.2
 const LANDSCAPE_NEAR := 0.5
 const CAB_NEAR := 0.05
 var _cab_picker: CabPicker
+## Sky Explorer observation mode (Etapa IV-C); built in _ready, inert
+## while inactive.
+var _explorer
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -291,6 +295,9 @@ func _ready() -> void:
 	_auto_button.hide()
 	_bird_button.hide()
 	_cab_button.hide()
+	_explorer = SkyExplorer.new(self)
+	add_child(_explorer)
+	_explorer.build(_controls)
 	_mark_overlay(_layer)
 	_mark_overlay(_controls)
 	get_viewport().size_changed.connect(_resize)
@@ -312,6 +319,7 @@ func cancel_input(close_popovers := true) -> void:
 	_hud_pointer = -2
 	_hud_button = null
 	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
+	if _explorer != null: _explorer.cancel_pointer()
 	if close_popovers:
 		if is_instance_valid(_cab_picker): _cab_picker.close()
 		_close_env_panel()
@@ -326,6 +334,7 @@ func input_state_snapshot() -> Dictionary:
 		"cab_picker_open": _cab_picker.opened if is_instance_valid(_cab_picker) else false,
 		"cab_pointer": _cab_picker._pointer if is_instance_valid(_cab_picker) else -2,
 		"hud_pointer": _hud_pointer,
+		"sky_explorer": _explorer.snapshot() if _explorer != null else {},
 		"drag_mouse": _drag_mouse,
 		"touches": _touches.duplicate(),
 	}
@@ -350,6 +359,9 @@ func apply_shadows() -> void:
 
 func set_mode(value: int, vehicle_id := 0) -> void:
 	if world._crash_reports != null: world._crash_reports.record("view_request", {"mode": value})
+	# A real mode change always ends the observation mode first
+	# (without restoring its snapshot: this call rebuilds the camera).
+	if _explorer_on(): _explorer.exit(false)
 	if figure_move != null: figure_move.clear()
 	if preparing:
 		_pending = value
@@ -540,7 +552,7 @@ func _refresh_cab_picker() -> void:
 	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
 	elif _subject_is_figure(): _chase_button.tooltip_text = "Pohled postavičky" if world.chase_camera else "Pohled za postavičkou"
 	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
-	_cab_picker.visible = active() and _cab_picker.has_choices()
+	_cab_picker.visible = active() and _cab_picker.has_choices() and not _explorer_on()
 	_sync_drive_button()
 	if not _cab_picker.visible: _cab_picker.close()
 	_resize()
@@ -678,6 +690,30 @@ func _env_action(action: int) -> void:
 	_update_env_panel(0.0)
 
 
+func _explorer_on() -> bool:
+	return _explorer != null and _explorer.active
+
+
+## While observing, the game toolbar (building UI) and every 3D HUD
+## button hide; the simulation below is untouched.
+func _explorer_started() -> void:
+	_close_env_panel()
+	_cab_picker.close()
+	world._toolbar.visible = false
+	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _env_button]:
+		if button != null: button.hide()
+	_cab_picker.visible = false
+	if _env_panel != null: _env_panel.visible = false
+
+
+## The explorer already restored the toolbar visibility and the
+## saved camera parameters; the regular refresh brings the HUD row
+## back exactly as this mode had it.
+func _explorer_ended() -> void:
+	_refresh_cab_picker()
+	_resize()
+
+
 ## Main calls this after the Obloha switch flips: snap the sphere now.
 func apply_sky_mode() -> void:
 	if view == null or view.astronomical_sky == null or view.source == null: return
@@ -685,7 +721,7 @@ func apply_sky_mode() -> void:
 
 
 func _update_env_panel(delta: float) -> void:
-	var show: bool = active() and not preparing
+	var show: bool = active() and not preparing and not _explorer_on()
 	_env_button.visible = show
 	if not show:
 		_env_panel.visible = false
@@ -791,6 +827,7 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 func _process(delta: float) -> void:
 	_update_env_panel(delta)
+	if _explorer != null: _explorer.refresh_entry()
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
@@ -825,6 +862,12 @@ func _process(delta: float) -> void:
 
 func _update_camera(delta: float, vehicle = null) -> void:
 	if mode == MAP: return
+	# Sky Explorer owns the camera while active; the shared finish
+	# (model LOD, spatial snow) still runs around its pose.
+	if _explorer_on():
+		_explorer.update_camera(delta)
+		_finish_camera(delta)
+		return
 	if mode == CAB:
 		if vehicle == null: vehicle = current_vehicle()
 		if vehicle == null:
@@ -924,6 +967,13 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), landscape_lift, cos(_yaw)) * _distance
 		_place_camera(desired_position, _focus, Vector3.UP, LANDSCAPE_NEAR, maxf(250.0, _distance * 3.0))
 		view.set_detail_zoom(_distance)
+	_finish_camera(delta)
+
+
+## Shared tail of every camera step: LOD follows the written pose
+## and the spatial snow follows the camera (also under the Sky
+## Explorer's own pose).
+func _finish_camera(delta: float) -> void:
 	if view.model_lod_enabled and not view.build_running:
 		Probe.begin("controller.model_lod")
 		view.model_lod.update(get_viewport().get_visible_rect().size.y, _snap)
@@ -1020,6 +1070,13 @@ func _input(event: InputEvent) -> void:
 	# Pausing and resuming, the toolbar and its menus stay with the game.
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
 		cancel_input(true)
+		return
+	# Sky Explorer (IV-C): its entry star, and in the mode every
+	# gesture - the toolbar is hidden then, so nothing else may claim
+	# the sky. Behind the modal/pause locks above, ahead of the
+	# toolbar check below, so the star (next to the toolbar) wins.
+	if _explorer != null and _explorer.handle_input(event):
+		get_viewport().set_input_as_handled()
 		return
 	# A press that belongs to the game toolbar (or to the Environment button
 	# area underneath its open menu) stays with Main's toolbar routing.
@@ -1459,7 +1516,7 @@ func _resize() -> void:
 	for button in [_bird_button, _cab_button]:
 		button.custom_minimum_size = wide
 		button.size = wide
-		button.visible = active()
+		button.visible = active() and not _explorer_on()
 	_bird_button.position = Vector2(mode_left, mode_bottom)
 	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
@@ -1479,6 +1536,14 @@ func _resize() -> void:
 			_env_panel.position = Vector2(
 				clampf(size.x - panel_size.x - 12.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.x - panel_size.x - 8.0 * scale)),
 				clampf(env_top + env_unit + 8.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.y - panel_size.y - 8.0 * scale)))
+	# Sky Explorer HUD shares the right column: the entry star sits
+	# under the Environment button (same spacing), the in-mode
+	# compass column starts at the top edge.
+	if _explorer != null:
+		var explorer_top := 12.0 * scale
+		if show_game_toolbar and _env_button != null:
+			explorer_top = world._toolbar.home_rect().end.y + (12.0 + 52.0 + 12.0) * scale
+		_explorer.layout(size, scale, explorer_top)
 
 
 func _mark_overlay(node: Node) -> void:
