@@ -241,7 +241,10 @@ func hit_test(point: Vector2) -> bool:
 
 
 func handle(event: InputEvent) -> bool:
-	if not is_visible_in_tree() or event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	if not is_visible_in_tree():
+		_cancel_pointer()
+		return false
+	if event.device == InputEvent.DEVICE_ID_EMULATION: return false
 	if event is InputEventKey: return false
 	if event is InputEventMouseButton and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if not opened: return false
@@ -253,7 +256,10 @@ func handle(event: InputEvent) -> bool:
 			if _pointer == pointer:
 				_cancel_pointer()  # Lost release: a fresh press of the same pointer restarts cleanly.
 			elif _pointer != -2:
-				if _pressed == _drive: _scrolling = true  # A second finger cancels a held drive action.
+				if _pressed == _drive:
+					_scrolling = true  # A second finger cancels a held drive action.
+					return true
+				if not hit_test(event.position): return false
 				return true
 			if not hit_test(event.position): return false
 			_pointer = pointer

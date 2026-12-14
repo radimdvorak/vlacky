@@ -50,11 +50,18 @@ func _ready() -> void:
 	add_child(panel)
 	panel.accepted.connect(_accept)
 	panel.dismissed.connect(_dismiss)
+	panel.shown.connect(_on_panel_shown)
 	_automatic_timer = Timer.new()
 	_automatic_timer.one_shot = true
 	_automatic_timer.timeout.connect(_automatic_check)
 	add_child(_automatic_timer)
 	if _supported() and world.persistence_enabled and world.automatic_updates_enabled: _automatic_timer.start(3)
+
+
+## Any opening of the panel (toolbar, async ready/permission, accept)
+## drops every tracked pointer in the world, wherever it was opened from.
+func _on_panel_shown() -> void:
+	if world is Node and world.has_method("_reset_pointer_state"): world.call("_reset_pointer_state", true)
 
 
 func _supported() -> bool:

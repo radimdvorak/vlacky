@@ -1143,6 +1143,7 @@ func _hud_touch_checks(view: ViewMode) -> void:
 	_touch_tap(41, view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open and view.mode == ViewMode.CAB, "Touch on the 3D Environment button opens its popover")
+	_check(view._hud_buttons()[0] == view._env_phase_buttons[Action.MORNING], "Popover buttons route before the HUD row they cover")
 	_check_input_clean(view, "env touch open")
 	_touch_tap(42, view._env_phase_buttons[Action.NIGHT].get_global_rect().get_center())
 	await process_frame
@@ -1234,14 +1235,14 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	var tb = _world._toolbar
 	var pause_c: Vector2 = tb._pause.get_global_rect().get_center()
 	var selector_c: Vector2 = view._cab_picker._selector.get_global_rect().get_center()
-	_touch_tap(51, selector_c)
+	_touch_tap(0, selector_c)
 	await process_frame
 	_check(view._cab_picker.opened, "Picker opens for the multitouch stick check")
-	_touch(52, true, pause_c)
-	_touch(51, true, selector_c)
-	_touch(51, false, selector_c)
+	_touch(1, true, pause_c)
+	_touch(0, true, selector_c)
+	_touch(0, false, selector_c)
 	var paused_before: bool = _world.simulation_paused
-	_touch(52, false, pause_c)
+	_touch(1, false, pause_c)
 	await process_frame
 	_check(_world._touches.is_empty() and _world._active_index == -1, "Foreign picker release does not stick the toolbar finger in Main")
 	_check(_world.simulation_paused != paused_before, "Toolbar finger still toggles pause after its release reaches Main")
@@ -1251,6 +1252,66 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	if view._cab_picker.opened:
 		view._cab_picker.close()
 	_check_input_clean(view, "multitouch picker stick")
+	# Review 1: finger 0 turns, finger 1 presses look-reset, finger 0 opens
+	# the cab picker; finger 1's release lands under the open picker and
+	# must still finish its HUD claim, or the HUD is dead for finger 0.
+	var look_c: Vector2 = view._look_reset.get_global_rect().get_center()
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(700, 380), Vector2(60, 0))
+	view._look_yaw = 0.5
+	_touch(1, true, look_c)
+	_check(view._hud_pointer == 1, "Second finger claims the look-reset button")
+	_touch(0, false, Vector2(700, 380))
+	_touch(0, true, selector_c)
+	_touch(0, false, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "First finger opens the picker over the held HUD finger")
+	_touch(1, false, look_c)
+	_check(view._hud_pointer == -2, "HUD release completes even while the picker is open")
+	_touch_tap(0, Vector2(8, 220))
+	await process_frame
+	_check(not view._cab_picker.opened, "Outside tap closes the picker after the HUD claim")
+	_touch_tap(0, look_c)
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Recycled finger 0 activates the HUD button after the picker opened under finger 1")
+	# Review 2: a stale toolbar touch in 3D (release lost) must be cleaned
+	# when the same finger presses again on the canvas, guard path included.
+	_touch(1, true, pause_c)
+	_check(_world._touches.has(1) and _world._active_index == 1, "Toolbar finger tracked in 3D")
+	_touch(1, true, Vector2(640, 360))
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Canvas re-press cleans the stale 3D toolbar touch")
+	_touch(1, false, Vector2(640, 360))
+	_check_toolbar_pulse(view, "after stale touch cleanup")
+	# Review 4: while finger 0 holds the selector, finger 1 must still pan
+	# in landscape, and a picker hidden mid-hold must drop its pointer.
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE, "Landscape for the picker foreign-press check")
+	selector_c = view._cab_picker._selector.get_global_rect().get_center()
+	var focus_before: Vector3 = view._focus
+	_touch(0, true, selector_c)
+	_touch(1, true, Vector2(640, 360))
+	_drag(1, Vector2(760, 420), Vector2(120, 60))
+	_touch(1, false, Vector2(760, 420))
+	_check(view._focus != focus_before, "Second finger pans while the first holds the selector")
+	_touch(0, false, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Held selector finger opens the picker on release")
+	_touch_tap(0, Vector2(8, 220))
+	await process_frame
+	_touch(0, true, selector_c)
+	view._cab_picker.visible = false
+	_touch(0, false, selector_c)
+	_check(view._cab_picker._pointer == -2, "Picker hidden mid-hold drops its pointer")
+	view._cab_picker.visible = true
+	_touch_tap(1, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Picker tap works after the hidden hold")
+	_touch_tap(1, Vector2(8, 220))
+	await process_frame
+	_touch_tap(0, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB, "Back in the cab after the picker checks")
 	# Mouse chord: left on the toolbar pause, right and releases over the
 	# Environment button. No pointer may be left behind.
 	var env_c: Vector2 = view._env_button.get_global_rect().get_center()
@@ -1296,6 +1357,19 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	for i in 600:
 		await process_frame
 		if not view.preparing and not view.view.needs_build(_world.world_state): break
+	# Review 7: a rebuild must not close the Environment popover early;
+	# pointers are dropped, the popover closes when the new mode lands.
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Environment popover open for the rebuild check")
+	view._prepare(ViewMode.CAB, view.subject_id)
+	_check(view.preparing and view._env_open, "Rebuild drops pointers but keeps the popover during the rebuild")
+	await process_frame
+	_check(view.preparing and view._env_open, "Popover flag survives the rebuild frames")
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check(not view._env_open, "Popover closes when the rebuilt mode lands")
 	# Press on a toolbar button, release over a 3D control: the press is
 	# cancelled there and nothing may stick anywhere.
 	var world_c: Vector2 = tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
@@ -1473,23 +1547,23 @@ func _input_stress_checks(view: ViewMode) -> void:
 					_motion(a + Vector2(60, 30), Vector2(60, 30))
 					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(60, 30))
 				else:
-					var idx: int = rng.randi_range(60, 63)
+					var idx: int = rng.randi_range(0, 1)
 					_touch(idx, true, a)
 					_drag(idx, a + Vector2(50, 20), Vector2(50, 20))
 					_touch(idx, false, a + Vector2(50, 20))
 			1:
-				_touch(64, true, Vector2(400, 350))
-				_touch(65, true, Vector2(620, 350))
+				_touch(0, true, Vector2(400, 350))
+				_touch(1, true, Vector2(620, 350))
 				_drag(64, Vector2(450, 390), Vector2(50, 40))
-				_touch(65, false, Vector2(620, 350))
-				_touch(64, false, Vector2(450, 390))
+				_touch(1, false, Vector2(620, 350))
+				_touch(0, false, Vector2(450, 390))
 			2:
 				var spots: Array = [tb._pause.get_global_rect().get_center(), tb._view_map.get_global_rect().get_center(), tb._view_3d.get_global_rect().get_center(), tb._home.get_global_rect().get_center(), tb._music.get_global_rect().get_center()]
 				var spot: Vector2 = spots[rng.randi_range(0, spots.size() - 1)]
 				if rng.randi_range(0, 1) == 0:
 					_tap(spot)
 				else:
-					_touch_tap(rng.randi_range(66, 68), spot)
+					_touch_tap(rng.randi_range(0, 1), spot)
 				await process_frame
 			3:
 				_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
@@ -1500,7 +1574,10 @@ func _input_stress_checks(view: ViewMode) -> void:
 				elif tb.group_menu_open(Action.WORLD):
 					_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
 					await process_frame
-				if tb.picker_open(): tb.close_menus()
+				if tb.picker_open():
+					_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+					await process_frame
+					_check(not tb.picker_open(), "stress step %d: world menu closes by a real tap" % step)
 			4:
 				await _ensure_3d(view)
 				if view._env_button.is_visible_in_tree():
@@ -1527,24 +1604,26 @@ func _input_stress_checks(view: ViewMode) -> void:
 					_world._open_audio_settings()
 				await process_frame
 				var panel = _world._sky_panel if _world._sky_panel.opened else _world._audio_panel
-				_touch(69, true, Vector2(60, 360))
+				_touch(0, true, Vector2(60, 360))
 				_drag(69, Vector2(180, 420), Vector2(120, 60))
-				_touch(69, false, Vector2(180, 420))
+				_touch(0, false, Vector2(180, 420))
 				_escape_key()
 				await process_frame
 				if panel.opened:
-					if panel == _world._sky_panel: panel.close()
-					else: panel.close()
+					_check(false, "stress step %d: Escape did not close the modal" % step)
+					_tap(panel.target_rect("close").get_center())
+					await process_frame
+					_check(not panel.opened, "stress step %d: modal closes by its real close tap" % step)
 			6:
 				await _ensure_3d(view)
 				if view.mode != ViewMode.CAB:
 					_tap(view._cab_button.get_global_rect().get_center())
 					await process_frame
-				_touch_tap(70, view._cab_picker._selector.get_global_rect().get_center())
+				_touch_tap(0, view._cab_picker._selector.get_global_rect().get_center())
 				await process_frame
 				if view._cab_picker.opened:
 					if rng.randi_range(0, 1) == 0:
-						_touch_tap(70, Vector2(8, 220))
+						_touch_tap(0, Vector2(8, 220))
 					else:
 						_escape_key()
 					await process_frame
@@ -1556,25 +1635,25 @@ func _input_stress_checks(view: ViewMode) -> void:
 					_motion(a + Vector2(160, 60), Vector2(80, 20))
 					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(160, 60))
 				else:
-					_touch(71, true, a)
-					_touch(71, true, a + Vector2(80, 40))
+					_touch(1, true, a)
+					_touch(1, true, a + Vector2(80, 40))
 					_drag(71, a + Vector2(160, 60), Vector2(80, 20))
-					_touch(71, false, a + Vector2(160, 60))
+					_touch(1, false, a + Vector2(160, 60))
 			8:
 				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
-				_touch(72, true, a)
+				_touch(0, true, a)
 				_drag(72, a + Vector2(90, 30), Vector2(90, 30))
-				_touch(72, false, a + Vector2(90, 30), true)
+				_touch(0, false, a + Vector2(90, 30), true)
 			9:
 				var a := Vector2(rng.randi_range(250, 750), rng.randi_range(250, 450))
-				_touch(73, true, a)
+				_touch(1, true, a)
 				_drag(73, a + Vector2(70, 20), Vector2(70, 20))
 				view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-				_touch(73, false, a + Vector2(70, 20))
+				_touch(1, false, a + Vector2(70, 20))
 			10:
 				_world.set_simulation_paused(true)
-				_touch_tap(74, Vector2(640, 380))
+				_touch_tap(0, Vector2(640, 380))
 				await process_frame
 				_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 380))
 				_motion(Vector2(700, 400), Vector2(60, 20))
@@ -1592,19 +1671,18 @@ func _input_stress_checks(view: ViewMode) -> void:
 			for i in 900:
 				await process_frame
 				if not view.preparing: break
-		if step % 10 == 9:
-			_check_input_clean(view, "stress step %d" % step)
+		_check_input_clean(view, "stress step %d" % step)
 	_check_input_clean(view, "after stress loop")
 	# Final proof with real taps: view switch by mouse and by touch.
 	_tap(tb._view_map.get_global_rect().get_center())
 	await process_frame
 	_check(not _world.in_3d(), "Stress final: mouse tap returns to the map")
-	_touch_tap(80, tb._view_3d.get_global_rect().get_center())
+	_touch_tap(0, tb._view_3d.get_global_rect().get_center())
 	for i in 600:
 		await process_frame
 		if _world.in_3d() and not view.preparing: break
 	_check(_world.in_3d(), "Stress final: touch tap enters 3D")
-	_touch_tap(81, tb._view_map.get_global_rect().get_center())
+	_touch_tap(1, tb._view_map.get_global_rect().get_center())
 	await process_frame
 	_check(not _world.in_3d(), "Stress final: touch tap returns to the map")
 	_tap(tb._view_3d.get_global_rect().get_center())
@@ -1612,21 +1690,33 @@ func _input_stress_checks(view: ViewMode) -> void:
 		await process_frame
 		if _world.in_3d() and not view.preparing: break
 	_check(_world.in_3d(), "Stress final: mouse tap re-enters 3D")
-	if _world.simulation_paused: _world.set_simulation_paused(false)
-	if view._cab_picker.opened: view._cab_picker.close()
-	if view._env_open: view._close_env_panel()
+	if _world.simulation_paused:
+		_touch_tap(0, Vector2(640, 380))
+		await process_frame
+		_check(not _world.simulation_paused, "Stress final setup: canvas tap resumes")
+	if view._cab_picker.opened:
+		_touch_tap(0, Vector2(8, 220))
+		await process_frame
+		_check(not view._cab_picker.opened, "Stress final setup: picker closes by a real outside tap")
+	if view._env_open:
+		_tap(view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open, "Stress final setup: popover closes by a real tap")
 	if _world._cars.is_empty() and _world._trains.is_empty():
 		_stress_place_car()
 		for i in 900:
 			await process_frame
 			if not view.preparing: break
 	if view.mode != ViewMode.CAB:
-		_touch_tap(82, view._cab_button.get_global_rect().get_center())
+		_touch_tap(0, view._cab_button.get_global_rect().get_center())
 		await process_frame
 	_check(view.mode == ViewMode.CAB, "Stress final: touch tap on the cab button follows in the cab (mode %d, choices %s)" % [view.mode, view._cab_picker.has_choices()])
 	view.reset_look()
-	if view._env_open: view._close_env_panel()
-	_touch_tap(83, view._env_button.get_global_rect().get_center())
+	if view._env_open:
+		_tap(view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open, "Stress final setup: popover closes by a real tap before the env taps")
+	_touch_tap(1, view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open, "Stress final: touch tap opens the Environment popover")
 	_tap(view._env_button.get_global_rect().get_center())
@@ -1638,13 +1728,16 @@ func _input_stress_checks(view: ViewMode) -> void:
 	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
 	await process_frame
 	_check(not tb.group_menu_open(Action.WORLD), "Stress final: mouse tap closes the world menu")
-	_touch_tap(84, view._cab_picker._selector.get_global_rect().get_center())
+	_touch_tap(0, view._cab_picker._selector.get_global_rect().get_center())
 	await process_frame
 	_check(view._cab_picker.opened, "Stress final: touch tap opens the cab picker")
-	_touch_tap(84, Vector2(8, 220))
+	_touch_tap(0, Vector2(8, 220))
 	await process_frame
 	_check(not view._cab_picker.opened, "Stress final: outside touch closes the cab picker")
-	if _world.simulation_paused: _world.set_simulation_paused(false)
+	if _world.simulation_paused:
+		_touch_tap(0, Vector2(640, 380))
+		await process_frame
+		_check(not _world.simulation_paused, "Stress final: canvas tap resumes")
 	_world._set_day_phase("day")
 	_world._set_season("summer")
 	for i in 600:

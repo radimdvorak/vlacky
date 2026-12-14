@@ -22,6 +22,7 @@ func _ready() -> void:
 	add_child(panel)
 	panel.accepted.connect(_toggle)
 	panel.dismissed.connect(panel.hide_panel)
+	panel.shown.connect(_on_panel_shown)
 	if not world.persistence_enabled and not world.diagnostic_experiment: return
 	var config = JSON.parse_string(FileAccess.get_file_as_string(CONFIG))
 	if config is Dictionary: dsn = str(config.get("dsn", ""))
@@ -37,6 +38,10 @@ func _ready() -> void:
 	world._toolbar.view_requested.connect(func(mode): record("view", {"mode": mode}))
 	world._toolbar.undo_requested.connect(func(): record("undo"))
 	world._toolbar.redo_requested.connect(func(): record("redo"))
+
+
+func _on_panel_shown() -> void:
+	if world != null and world.is_node_ready() and world.has_method("_reset_pointer_state"): world.call("_reset_pointer_state", true)
 
 
 static func valid_dsn(value: String) -> bool:

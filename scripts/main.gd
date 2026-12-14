@@ -689,6 +689,7 @@ func _ready() -> void:
 	_audio_panel = AudioSettingsPanel.new()
 	add_child(_audio_panel)
 	_audio_panel.enabled_requested.connect(_set_music)
+	_audio_panel.shown.connect(func(): _reset_pointer_state(true))
 	_audio_panel.music_volume_requested.connect(_set_music_volume)
 	_audio_panel.sfx_volume_requested.connect(_set_sfx_volume)
 	_audio_panel.playlist_requested.connect(_set_audio_playlist)
@@ -717,12 +718,12 @@ func _ready() -> void:
 	_crash_reports = CrashReports.new()
 	_crash_reports.world = self
 	add_child(_crash_reports)
-	_toolbar.diagnostics_requested.connect(_show_crash_settings)
+	_toolbar.diagnostics_requested.connect(_crash_reports.show_settings)
 	_start_persistence()
 	_updater = Updater.new()
 	_updater.world = self
 	add_child(_updater)
-	_toolbar.update_requested.connect(_show_updates)
+	_toolbar.update_requested.connect(_updater.show_updates)
 	_updater.available_changed.connect(_toolbar.set_update_available)
 	season_cycle_override_seconds = parse_season_cycle_override(OS.get_cmdline_user_args())
 	if season_cycle_override_seconds > 0.0:
@@ -1055,6 +1056,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toolbar.cancel_reset()
 		return
 	if in_3d() and _blocks_3d_pointer(event):
+		if event is InputEventScreenTouch:
+			if event.pressed: _drop_stale_touch(event.index)
+			elif _active_index == event.index: _end_interaction(event.index, event.position, true)
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenTouch:
@@ -1073,6 +1077,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			if _active_index == -1 and _tool == Toolbar.Action.TRACK:
 				_hover_endpoint = _endpoint_at(_screen_to_world(event.position)) if not _toolbar.contains(event.position) else {}
 				queue_redraw()
+
+
+## Ends and forgets a touch this handler still tracks, for a same-finger
+## re-press whose release was lost (stolen, chorded or swallowed in 3D).
+func _drop_stale_touch(index: int) -> void:
+	if not _touches.has(index): return
+	if _active_index == index: _end_interaction(index, _touches[index], true)
+	_touches.erase(index)
+	if _touches.size() < 2: _toolbar.zoom_control().set_gesture_active(false)
+	if _touches.is_empty(): _touch_panning = false
 
 
 ## In 3D only the toolbar may reach the 2D handlers below (its buttons,
@@ -4078,7 +4092,6 @@ func _set_evening(value: bool) -> void:
 
 
 func _open_sky_settings() -> void:
-	_reset_pointer_state(true)
 	_sky_panel.open(self, _toolbar.ui_scale())
 
 
@@ -5010,18 +5023,7 @@ func _set_audio_playlist(id: String) -> void:
 
 
 func _open_audio_settings() -> void:
-	_reset_pointer_state(true)
 	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale())
-
-
-func _show_updates() -> void:
-	_reset_pointer_state(true)
-	_updater.show_updates()
-
-
-func _show_crash_settings() -> void:
-	_reset_pointer_state(true)
-	_crash_reports.show_settings()
 
 
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).

@@ -16,6 +16,7 @@ signal playlist_requested(id: String)
 ## Konec gesta (posuvník, přepnutí): nastavení se teprve tehdy uloží.
 signal gesture_ended
 signal closed
+signal shown
 
 var opened := false
 var _view := MAIN
@@ -61,6 +62,7 @@ func open(model: Node, sfx_volume: float, ui_scale := 1.0) -> void:
 	opened = true
 	_surface.show()
 	_relayout()
+	shown.emit()
 
 
 func close() -> void:
@@ -106,7 +108,10 @@ func credit_text() -> String:
 
 
 func _input(event: InputEvent) -> void:
-	if not opened or event.device == InputEvent.DEVICE_ID_EMULATION: return
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
+	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		if event.pressed and event.keycode == KEY_ESCAPE:

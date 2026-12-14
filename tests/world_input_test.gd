@@ -641,6 +641,68 @@ func _input_self_heal_checks() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, true, close_c)
 	_mouse(MOUSE_BUTTON_LEFT, false, close_c)
 	_check(not panel.opened, "Update panel press after the heal dismisses once")
+	# Review 3: a panel opened programmatically (async update offer, direct
+	# open) must reset pointer state without going through a Main wrapper.
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 350))
+	_drag(0, Vector2(500, 350))
+	_check(_world._touches.has(0) and _world._active_index == 0, "Stroke running before the programmatic panel open")
+	panel.show_status("Test")
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Programmatic update panel open resets the running touch")
+	_touch(0, false, Vector2(500, 350))
+	panel.show_status("Test")
+	await process_frame
+	_mouse(MOUSE_BUTTON_LEFT, true, panel._close.get_global_rect().get_center())
+	_mouse(MOUSE_BUTTON_LEFT, false, panel._close.get_global_rect().get_center())
+	_check(not panel.opened, "Update panel closes again after the programmatic open")
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 500))
+	_drag(0, Vector2(500, 500))
+	_world._sky_panel.open(_world, _world._toolbar.ui_scale())
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Direct sky open resets the running touch")
+	_touch(0, false, Vector2(500, 500))
+	_world._sky_panel.press("close")
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_touch(0, true, Vector2(200, 600))
+	_drag(0, Vector2(500, 600))
+	_world._crash_reports.show_settings()
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Crash panel open resets the running touch")
+	_touch(0, false, Vector2(500, 600))
+	var crash_panel = _world._crash_reports.panel
+	_mouse(MOUSE_BUTTON_LEFT, true, crash_panel._close.get_global_rect().get_center())
+	_mouse(MOUSE_BUTTON_LEFT, false, crash_panel._close.get_global_rect().get_center())
+	_check(not crash_panel.opened, "Crash panel closes after the programmatic open")
+	# Review 6: emulated mouse events are consumed by the panels (so they
+	# cannot fall through to the world) but never act.
+	_world._open_audio_settings()
+	await process_frame
+	var emulated := InputEventMouseButton.new()
+	emulated.device = InputEvent.DEVICE_ID_EMULATION
+	emulated.button_index = MOUSE_BUTTON_LEFT
+	emulated.pressed = true
+	emulated.position = toggle_c
+	root.push_input(emulated, true)
+	_check(root.is_input_handled() and audio._music_on() == music_on and audio._pointer == -2 and _world._active_index == -1, "Emulated press is consumed by the audio panel without acting")
+	emulated.pressed = false
+	root.push_input(emulated, true)
+	_check(root.is_input_handled() and _world._active_index == -1, "Emulated release is consumed by the audio panel")
+	audio.close()
+	panel.show_status("Test")
+	await process_frame
+	var emulated2 := InputEventMouseButton.new()
+	emulated2.device = InputEvent.DEVICE_ID_EMULATION
+	emulated2.button_index = MOUSE_BUTTON_LEFT
+	emulated2.pressed = true
+	emulated2.position = close_c
+	root.push_input(emulated2, true)
+	_check(root.is_input_handled() and panel.opened and panel._pointer == -2, "Emulated press is consumed by the update panel without acting")
+	emulated2.pressed = false
+	root.push_input(emulated2, true)
+	_check(panel.opened, "Emulated release does not dismiss the update panel")
+	panel.hide_panel()
 
 
 func _snapshot() -> Dictionary:

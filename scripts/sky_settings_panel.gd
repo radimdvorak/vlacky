@@ -66,6 +66,7 @@ func open(world: Node, ui_scale := 1.0) -> void:
 	_surface.show()
 	_relayout()
 	_surface.queue_redraw()
+	if world != null and world.has_method("_reset_pointer_state"): world.call("_reset_pointer_state", true)
 
 
 func close() -> void:
@@ -113,7 +114,10 @@ func _process(delta: float) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not opened or event.device == InputEvent.DEVICE_ID_EMULATION: return
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
+	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		if event.pressed and event.keycode == KEY_ESCAPE: close()

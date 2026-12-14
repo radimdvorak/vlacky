@@ -2,6 +2,9 @@ extends CanvasLayer
 ## Modal input is handled here because touch-to-mouse emulation is disabled.
 signal accepted
 signal dismissed
+## Emitted on the closed-to-open transition only, so owners can reset any
+## pointer state the opening gesture may have left behind.
+signal shown
 var opened := false
 var _root: Control
 var _panel: Panel
@@ -49,6 +52,7 @@ func _ready() -> void:
 
 
 func show_status(message: String, primary := "", close := "Zavřít", title := "Aktualizace Vláčků") -> void:
+	var was_open := opened
 	opened = true
 	_root.show()
 	_title.text = title
@@ -58,6 +62,7 @@ func show_status(message: String, primary := "", close := "Zavřít", title := "
 	_primary.visible = not primary.is_empty()
 	_close.text = close
 	_layout()
+	if not was_open: shown.emit()
 
 
 func hide_panel() -> void:
@@ -103,7 +108,10 @@ func _layout() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not opened or event.device == InputEvent.DEVICE_ID_EMULATION: return
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		if opened: get_viewport().set_input_as_handled()
+		return
+	if not opened: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		if event.pressed and event.keycode == KEY_ESCAPE: dismissed.emit()

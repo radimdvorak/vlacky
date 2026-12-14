@@ -244,7 +244,9 @@ func _ready() -> void:
 		_touches.clear()
 		_drag_mouse = MOUSE_BUTTON_NONE
 		_tap_possible = false
-		_tap_snapshot.clear())
+		_tap_snapshot.clear()
+		_hud_pointer = -2
+		_hud_button = null)
 	_controls.add_child(_cab_picker)
 	_notice = PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -414,7 +416,9 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	preparing = true
 	_pending = value
 	_pending_subject = vehicle_id
-	cancel_input(true)
+	# Pointers die with the rebuild; the Environment popover stays drawn
+	# (input is blocked while preparing) and closes when set_mode lands.
+	cancel_input(false)
 	var already_active := active()
 	if already_active: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	world._cancel_interaction()
@@ -680,8 +684,8 @@ func _update_env_panel(delta: float) -> void:
 	var show: bool = active() and not preparing
 	_env_button.visible = show
 	if not show:
-		_env_open = false
 		_env_panel.visible = false
+		if not preparing: _env_open = false
 		return
 	if _env_button.chosen != _env_open:
 		_env_button.chosen = _env_open
@@ -1023,6 +1027,11 @@ func _input(event: InputEvent) -> void:
 			_close_env_panel()
 			cancel_input(false)
 			return
+	# A same-finger press the 3D view claims (picker, HUD, camera) whose
+	# earlier toolbar-owned press in Main lost its release: drop the stale
+	# Main record first, or it would pinch every later toolbar tap.
+	if event is InputEventScreenTouch and event.pressed and world.has_method("_drop_stale_touch"):
+		world.call("_drop_stale_touch", event.index)
 	if _cab_picker.handle(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1030,6 +1039,10 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
 			_cab_picker.close()
 			get_viewport().set_input_as_handled()
+		# A HUD release under the open picker still finishes its claim.
+		if (event is InputEventScreenTouch and not event.pressed and _hud_pointer == event.index) or (event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _hud_pointer == -1):
+			_hud_pointer = -2
+			_hud_button = null
 		return
 	# Environment popover: Escape or a press outside it closes it whole, so
 	# the tap never reaches the camera; presses inside fall through to its
@@ -1087,7 +1100,7 @@ func _handle_hud_button(event: InputEvent) -> bool:
 				_hud_pointer = -2
 				_hud_button = null
 			return false
-		if _hud_pointer != -2 and _hud_pointer != pointer: return true
+		# A fresh press steals the claim from a stuck earlier pointer.
 		_hud_pointer = pointer
 		_hud_button = button
 		return true
@@ -1101,10 +1114,12 @@ func _handle_hud_button(event: InputEvent) -> bool:
 
 
 func _hud_buttons() -> Array:
-	var buttons: Array = [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button]
+	# The Environment popover draws above the HUD row, so it routes first.
+	var buttons: Array = []
 	if _env_open:
 		buttons.append_array(_env_phase_buttons.values())
 		buttons.append_array(_env_season_buttons.values())
+	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button])
 	return buttons
 
 
