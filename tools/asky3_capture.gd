@@ -44,7 +44,14 @@ extends SceneTree
 ##     --script res://tools/asky3_capture.gd -- \
 ##     --output=<folder> [--only=mw|planets|atmosphere|baseline039|timelapse]
 ## Default output: %TEMP%\vlacky-asky3-renders. Renders, timelapse and
-## the gallery belong to %TEMP% only, never to the repository.
+## the gallery belong to %TEMP% only, never to the repository: --output
+## is validated before the first write (a path inside the project,
+## inside user:// or outside %TEMP% is refused with exit code 2).
+## Every shot records the git revision in metadata.json (for the
+## 0.39.0-vs-Etapa-III pairing), and before every non-automatic shot
+## DayLight is deterministically resampled (day_auto off + forced
+## sample + view sync) so the previous shot can never leak its
+## landscape lighting into the next one.
 
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
@@ -74,6 +81,12 @@ var _shot_offset := 60
 var _cur_season := "summer"
 var _cur_weather := "clear"
 var _rejected := 0
+## Whether the pinned instant is an explicit automatic pin (set by
+## _pin_auto_instant/_pin_auto_jd, cleared by _pin_manual_instant).
+## Automatic and timelapse shots keep the live automatic DayLight;
+## every other shot deterministically resamples manual DayLight in
+## _shot so no previous shot leaks landscape lighting into it.
+var _shot_auto := false
 ## Accumulated metadata.json content (merged with any previous run).
 var _meta := {"shots": {}}
 
@@ -94,6 +107,9 @@ func run() -> void:
 			only = arg.trim_prefix("--only=")
 	if destination.is_empty():
 		destination = OS.get_environment("TEMP").path_join("vlacky-asky3-renders")
+	if not _validate_destination():
+		quit(2)
+		return
 	DirAccess.make_dir_recursive_absolute(destination)
 	_load_metadata()
 	AudioServer.set_bus_mute(0, true)
@@ -130,6 +146,41 @@ func run() -> void:
 	_save_metadata()
 	print("ASKY3 renders written to ", destination, " rejected=", _rejected)
 	quit(1 if _rejected > 0 else 0)
+
+
+## Refuses any --output that is not a %TEMP% folder: user:// paths,
+## paths inside the project checkout and paths outside %TEMP% are
+## rejected before the first write (review 2). Relative paths resolve
+## against the project directory, so they are refused too unless they
+## land in %TEMP%.
+func _validate_destination() -> bool:
+	if destination.is_empty() or destination.begins_with("user://"):
+		push_error("ASKY3 refused --output (empty or user://): %s" % destination)
+		return false
+	var dest_abs := destination
+	if not dest_abs.is_absolute_path():
+		dest_abs = ProjectSettings.globalize_path("res://").path_join(dest_abs)
+	dest_abs = dest_abs.replace("\\", "/").trim_suffix("/")
+	var project_dir := ProjectSettings.globalize_path("res://").replace("\\", "/").trim_suffix("/")
+	var temp_dir := OS.get_environment("TEMP").replace("\\", "/").trim_suffix("/")
+	if dest_abs == project_dir or dest_abs.begins_with(project_dir + "/"):
+		push_error("ASKY3 refused --output inside the project checkout: %s (use %%TEMP%%)" % destination)
+		return false
+	if not temp_dir.is_empty() and dest_abs != temp_dir and not dest_abs.begins_with(temp_dir + "/"):
+		push_error("ASKY3 refused --output outside %%TEMP%%: %s" % destination)
+		return false
+	destination = dest_abs
+	return true
+
+
+## Full git revision of the project this capture runs against (the
+## metadata pairing checks pin the 0.39.0 baseline to main 7f42449).
+func _git_revision() -> String:
+	var out: Array = []
+	var code := OS.execute("git", ["-C", ProjectSettings.globalize_path("res://"), "rev-parse", "HEAD"], out, true)
+	if code == 0 and not out.is_empty():
+		return str(out[0]).strip_edges()
+	return ""
 
 
 ## The one dense village shared by every group (verbatim proven scene
@@ -240,8 +291,11 @@ func _load_metadata() -> void:
 
 
 func _save_metadata() -> void:
+	var revision := _git_revision()
 	_meta["meta"] = {
 		"tool": "tools/asky3_capture.gd",
+		"git_revision": revision,
+		"git_short": revision.substr(0, 7) if revision.length() >= 7 else revision,
 		"lat_deg": LAT,
 		"lon_deg": LON,
 		"image_size": [IMAGE_W, IMAGE_H],
@@ -273,6 +327,7 @@ func _jd_delta_min() -> float:
 
 
 func _pin_manual_instant(phase: String, year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	_shot_auto = false
 	world._set_day_phase(phase)
 	world.world_state.day_light_sample = {}
 	sky_state.sky_mode = "astronomical"
@@ -284,6 +339,7 @@ func _pin_manual_instant(phase: String, year: int, month: int, day: int, hour: i
 
 
 func _pin_auto_instant(year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	_shot_auto = true
 	sky_state.sky_mode = "astronomical"
 	sky_state.set_custom_datetime(year, month, day, hour, minute, 0.0, offset)
 	_desired_for(year, month, day, hour, minute, offset)
@@ -340,17 +396,49 @@ func _planet_at(jd: float, key: String) -> Dictionary:
 	return {}
 
 
+## Forces a manual-mode DayLight sample at the pinned instant.
+## _snap_sky cleared the clock events and the manual anchor (so the
+## pin resolves through the custom datetime); a bare
+## _refresh_day_light(true) would rebuild the anchor from the events
+## but keep the stale manual elapsed, resolving anchor+stale ≠ the
+## pinned JD (measured: ~1 day off, every manual shot rejected).
+## Rebuilding the events for the pinned date and re-anchoring the
+## elapsed onto the desired JD first (SkyTime's own
+## set_manual_elapsed_for_jd) makes the forced sample — and every
+## later resolve this shot — land exactly on the pin.
+func _resample_manual_day_light() -> void:
+	world.set_day_auto(false)
+	world._ensure_day_events()
+	var target_jd := _desired_jd if _desired_jd > 0.0 else float(sky_state.resolve_jd_utc())
+	sky_state.time.set_manual_elapsed_for_jd(target_jd)
+	world._refresh_day_light(true)
+	print("DAYLIGHT %s desired_jd=%.5f effective_jd=%.5f delta_min=%.3f" % [
+		"manual", _desired_jd, float(sky_state.resolve_jd_utc()), _jd_delta_min()])
+	if world.view_mode != null and world.view_mode.view != null:
+		world.view_mode.view.sync(0.0)
+
+
 ## Saves the frame (after the JD gate) and records its metadata,
 ## including per-planet pixel positions projected through the live
 ## camera onto the sky sphere (the gallery annotates from these,
 ## without any production planetarium).
 func _shot(name: String, group: String, label: String, camera_desc: String, subdir := "") -> void:
+	# Deterministic landscape lighting (review 2): except for explicit
+	# automatic/timelapse pins, force manual DayLight off-auto and
+	# resample it now, then sync the view once — the previous shot
+	# (often an automatic pin) must never tint this shot's landscape,
+	# so 0.39.0-vs-Etapa-III twins share identical ground light.
+	if not _shot_auto and world != null:
+		_resample_manual_day_light()
 	# Settle: the shader Milky Way visibility fades toward its target
 	# (0.55/s) and planet sampling is throttled in real time, so a
 	# handful of frames can still show the previous instant's sky.
 	await _frames(150)
 	if _desired_jd > 0.0 and _jd_delta_min() > 1.0:
 		_rejected += 1
+		# Never publish stale metadata from an earlier run for a
+		# rejected shot (merged _meta would otherwise keep it).
+		(_meta["shots"] as Dictionary).erase(name)
 		push_error("REJECT %s: effective JD %.5f differs from desired %.5f by %.1f min" % [name, float(sky_state.resolve_jd_utc()), _desired_jd, _jd_delta_min()])
 		print("REJECT %s delta_min=%.1f" % [name, _jd_delta_min()])
 		return
@@ -359,7 +447,15 @@ func _shot(name: String, group: String, label: String, camera_desc: String, subd
 	var path := destination.path_join(rel)
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var error := image.save_png(path)
-	print("%s %s %s" % [name, image.get_size(), "OK" if error == OK else "ERROR %d" % error])
+	if error != OK:
+		# A failed write counts into the exit code and publishes no
+		# metadata (and drops any stale merged entry for this shot).
+		_rejected += 1
+		(_meta["shots"] as Dictionary).erase(name)
+		push_error("SAVE FAILED %s: save_png error %d -> %s" % [name, error, path])
+		print("%s %s ERROR %d" % [name, image.get_size(), error])
+		return
+	print("%s %s OK" % [name, image.get_size()])
 	_record_meta(name, rel, group, label, camera_desc)
 
 
@@ -402,6 +498,7 @@ func _record_meta(name: String, rel: String, group: String, label: String, camer
 	(_meta["shots"] as Dictionary)[name] = {
 		"file": rel,
 		"group": group,
+		"scene": "husta vesnice 49N 16E (tools/asky3_capture.gd)",
 		"label": label,
 		"camera": camera_desc,
 		"local_time": _shot_local,

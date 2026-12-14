@@ -33,6 +33,7 @@ static func run(check: Callable) -> void:
 	_curve_checks(check)
 	_layer_checks(check)
 	_integration_checks(check, catalog)
+	_twilight_ramp_checks(check, catalog)
 
 
 ## In-tree regression (review P1): the Milky Way and planet layers
@@ -701,3 +702,72 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	check.call(auto_sky._sky_vis.has("star_visibility") and auto_sky._sky_vis.has("planet_visibility") and auto_sky._sky_vis.has("milky_way_visibility"),
 		"One evaluation carries stars, planets and Milky Way")
 	_free_sky(auto_sky)
+
+
+## Review 2 P2 regression: an unsnapped twilight ramp at a FIXED JD in
+## the standard renderer must not leave the first near-empty build in
+## place. The ramp starts from _visibility 0 in automatic mode at the
+## civil-twilight-end instant (Sun -6 deg on 2026-04-15): the first
+## visible frame builds the fallback mesh at a tiny baked visibility
+## (per-star alpha under the 0.004 discard), and as _visibility then
+## grows toward the SkyVisibility target the standard mesh must
+## rebuild past the built level (throttled movement rebuild on
+## visibility growth / magnitude-limit step, drift being exactly 0)
+## so the finished ramp shows a real star mesh, not an empty one.
+## The 250 ms throttle window is simulated by rewinding the rebuild
+## clock, exactly as the real-time throttle would expire between
+## frames of a live ramp.
+static func _twilight_ramp_checks(check: Callable, catalog) -> void:
+	# First 5-minute step on 2026-04-15 (CEST) where the Sun reaches
+	# -6 deg at the test locality.
+	var ramp_hour := 20
+	var ramp_minute := 0
+	var found := false
+	for minute_of_day in range(18 * 60, 23 * 60, 5):
+		var jd_probe := SkyMath.julian_date(2026, 4, 15, minute_of_day / 60, minute_of_day % 60, 0.0, 120)
+		if float(SunMoon.sun_state(jd_probe, LAT, LON)["alt_deg"]) <= -6.0:
+			ramp_hour = minute_of_day / 60
+			ramp_minute = minute_of_day % 60
+			found = true
+			break
+	check.call(found, "Twilight ramp instant found (Sun -6 deg, 2026-04-15 %02d:%02d)" % [ramp_hour, ramp_minute])
+	if not found:
+		return
+	var sky = _make_sky("standard", catalog)
+	sky.state.set_custom_datetime(2026, 4, 15, ramp_hour, ramp_minute, 0.0, 120)
+	var source := _source("evening")
+	source.day_auto = true
+	# Unsnapped ramp: small real-time deltas walk _visibility from 0
+	# toward the automatic target at the frozen JD (no snap, no jump).
+	# The first visible build lands at visibility ~0.006, as in the
+	# reported bug (stars baked near/below the 0.004 alpha discard).
+	for step in 90:
+		sky.refresh(source, 0.01, false)
+	var target_vis: float = float(sky._sky_vis.get("star_visibility", 0.0))
+	check.call(target_vis > 0.25 and target_vis < 0.65 and absf(sky._visibility - target_vis) < 0.01,
+		"Twilight ramp completes at the frozen JD (target %.2f, visibility %.2f)" % [target_vis, sky._visibility])
+	var built_vis_first: float = sky._std_built_vis
+	var rebuilds_before: int = sky.standard_rebuilds
+	# Let the 250 ms throttle expire, then one more unsnapped frame at
+	# the same JD (drift exactly 0): growth past the built level must
+	# rebuild the mesh.
+	sky._std_last_rebuild_msec = Time.get_ticks_msec() - 1000
+	sky.refresh(source, 0.0, false)
+	check.call(sky.standard_rebuilds > rebuilds_before or absf(sky._std_built_vis - sky._visibility) <= 0.04,
+		"Twilight growth past the built visibility rebuilds the standard mesh at fixed JD (built %.3f -> %.3f, rebuilds %d)" % [built_vis_first, sky._std_built_vis, sky.standard_rebuilds])
+	check.call(sky._std_has_surface and sky.mesh_instance.mesh != null and sky.mesh_instance.mesh.get_surface_count() == 1,
+		"Finished twilight ramp leaves a non-empty standard star mesh")
+	check.call(sky.visible and absf(sky._std_built_vis - sky._visibility) <= 0.04,
+		"Standard twilight sky is visible at the ramped visibility (built %.3f vs live %.3f)" % [sky._std_built_vis, sky._visibility])
+	# A magnitude-limit step alone (visibility and JD unchanged) must
+	# also rebuild through the throttled movement path.
+	var limit_rebuilds0: int = sky.standard_rebuilds
+	var jd_now: float = sky.state.resolve_jd_utc()
+	var basis_now := SkyMath.j2000_to_world_basis(jd_now, LAT, LON, true)
+	var style_now: Dictionary = AstronomicalSky.STYLE_PARAMS["storybook"]
+	sky._star_mag_limit = sky._std_built_mag_limit + 0.5
+	sky._std_last_rebuild_msec = Time.get_ticks_msec() - 1000
+	sky._refresh_standard(source, jd_now, basis_now, Vector3.ZERO, 225.0, style_now, false)
+	check.call(sky.standard_rebuilds > limit_rebuilds0 and absf(sky._std_built_mag_limit - (sky._star_mag_limit)) < 1e-9,
+		"Magnitude-limit step >= 0.35 rebuilds the standard mesh at fixed JD (limit %.2f)" % sky._std_built_mag_limit)
+	_free_sky(sky)

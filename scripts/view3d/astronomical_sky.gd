@@ -985,7 +985,11 @@ func _body_descriptor(key: String, dir: Vector3, vmag: float, tint: Color) -> Di
 ## even a 5-minute season_auto at 25-40 ms frames rebuilds ~4x/s, never
 ## per frame; at normal speed that is at most once a minute), and
 ## immediately on snap, style/weather change, radius change or the
-## hidden <-> visible crossing. The twilight fade itself rides on the
+## hidden <-> visible crossing; throttled movement rebuilds also fire
+## when the twilight visibility grows past the built level or the
+## magnitude limit steps >= 0.35 mag (even at a frozen JD, where the
+## drift trigger alone would leave a near-empty first build in place).
+## The twilight fade itself rides on the
 ## material albedo alpha every frame. The between-rebuild basis delta is
 ## applied only while the drift from the build basis stays <= 0.30
 ## degrees; combined with the 0.025 build horizon band (and the largest
@@ -1011,13 +1015,23 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	# (a 5-minute season_auto moves 2.77 degrees per 25 ms frame and must
 	# not rebuild every frame — the basis delta below carries the motion).
 	var drift_deg := absf(jd - _std_built_jd) * 360.9856 if _std_built else 0.0
-	# Movement rebuilds ride on the sidereal drift alone: at fast
-	# clocks the JD leaps degrees per frame and the SkyVisibility
-	# star limit swings with the moving Moon, which must not punch
-	# extra rebuilds through the 250 ms throttle (the drift rebuild
-	# every ~250 ms picks the fresh limit up anyway; phase/weather/
-	# style changes are hard triggers above).
-	var movement_due := _std_built and since_rebuild >= 250 and drift_deg >= 0.25
+	# Movement rebuilds ride on the sidereal drift, on twilight growth
+	# past the built visibility and on magnitude-limit steps — all
+	# three still throttled to one rebuild per 250 ms, so at fast
+	# clocks the JD leaping degrees per frame (and the SkyVisibility
+	# limit swinging with the moving Moon) cannot punch a rebuild
+	# every frame. The growth trigger matters at a frozen JD (a
+	# paused-clock twilight ramp): the first visible build can bake
+	# an almost-empty mesh at visibility ~0.003 (per-star alpha under
+	# the 0.004 discard), and only the fade multiplier on the material
+	# is capped at the built level — without a rebuild trigger the
+	# sky would stay empty while _visibility completes its ramp.
+	# Phase/weather/style changes are hard triggers above.
+	var vis_grew := _std_built and (_visibility > _std_built_vis + 0.04 \
+		or (_std_built_vis < 0.05 and _visibility >= 0.05))
+	var limit_changed := _std_built and absf(mag_limit - _std_built_mag_limit) >= 0.35
+	var movement_due := _std_built and since_rebuild >= 250 \
+		and (drift_deg >= 0.25 or vis_grew or limit_changed)
 	if hard or movement_due:
 		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]))
 		standard_rebuilds += 1
@@ -1061,6 +1075,8 @@ func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	if absf(radius - _std_built_radius) > 0.5:
 		return true
 	if absf(_visibility - _std_built_vis) > 0.02:
+		return true
+	if absf(_star_mag_limit - _std_built_mag_limit) >= 0.35:
 		return true
 	# Only the sidereal turn of the sphere itself counts (0.25 degrees);
 	# camera orientation is irrelevant thanks to the tangent quads.

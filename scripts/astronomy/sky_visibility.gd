@@ -29,17 +29,42 @@ extends RefCounted
 ## brightest stars visible, Milky Way absent), "day" hides everything.
 ## Automatic mode follows the real Sun altitude. Unknown weather reads
 ## as clear, unknown phase as day, unknown style as storybook.
+##
+## Etapa III deliberate shift (review 2): automatic mode does NOT reuse
+## the Etapa II two-point linear curve (first stars at the manual
+## evening's -3.5 deg / ~2.0 mag / ~0.28 straight to full night). It
+## follows the real astronomical twilight stages instead: at sunset
+## (0 deg) Venus is already emerging (planet visibility ~0.16, stars
+## still 0), through civil twilight (-6 deg) the first bright stars
+## appear (limit ~2.8 mag, star visibility ~0.39), by the end of
+## nautical twilight (-12 deg) the constellations read clearly (limit
+## ~5.5 mag, star visibility ~0.82, Milky Way just starting), and by
+## astronomical nightfall (-18 deg) the sky is fully dark (limit
+## ~6.6 mag, star visibility 1.0, Milky Way ~0.97). The manual phases
+## keep the Etapa I/II contract above exactly (they pin the Sun at
+## -3.5 deg / -25 deg / hidden, where the shallow curve points still
+## reproduce evening ~0.28 at ~2.0 mag, night 1.0 and day 0.0); only
+## the automatic curve between -6 deg and -18 deg sits deeper than
+## the Etapa II linear interpolation would. STAR_LIMIT_POINTS below
+## encodes exactly that: shallow points unchanged out to -6 deg, deep
+## points pulled up so -12 deg lands at ~5.5 mag / ~0.82.
 
 ## Star limiting magnitude vs Sun altitude: Vector2(sun_alt_deg, limit).
 ## The shallow points are tuned to the Etapa I/II visual contract the
 ## star sphere shipped with: at the manual-twilight altitude (-3.5 deg)
 ## the storybook limit lands at ~2.0 mag, and the star-visibility
-## exponent below maps that to ~0.28 (the first-bright-stars evening),
-## while the deep points keep the full 6.6-6.8 night-sky limit.
+## exponent below maps that to ~0.28 (the first-bright-stars evening).
+## The deep points were pulled up for Etapa III automatic mode (see
+## the header): -9 deg -> 4.2, -12 deg -> 5.5 (star visibility ~0.82,
+## constellations already clear at the end of nautical twilight),
+## -15 deg -> 6.1, keeping the full 6.6-6.8 night-sky limit at and
+## past astronomical nightfall (-18 deg). Manual phases never sample
+## the deep points (they pin -3.5 deg / -25 deg), so their contract is
+## untouched.
 const STAR_LIMIT_POINTS: Array[Vector2] = [
 	Vector2(2.0, -3.0), Vector2(0.0, -1.5), Vector2(-2.0, 0.6),
-	Vector2(-4.0, 2.3), Vector2(-6.0, 2.8), Vector2(-9.0, 3.9),
-	Vector2(-12.0, 4.9), Vector2(-15.0, 5.9), Vector2(-18.0, 6.6),
+	Vector2(-4.0, 2.3), Vector2(-6.0, 2.8), Vector2(-9.0, 4.2),
+	Vector2(-12.0, 5.5), Vector2(-15.0, 6.1), Vector2(-18.0, 6.6),
 	Vector2(-30.0, 6.8),
 ]
 ## Star visibility-from-limit exponent (the planet curve keeps 1.6):

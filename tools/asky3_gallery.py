@@ -19,10 +19,13 @@ import argparse
 import html
 import json
 import os
+import re
+import shutil
 import sys
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont, ImageStat
+import numpy as np
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 IMAGE_W, IMAGE_H = 1600, 900
 FONT_PATHS = [r"C:\Windows\Fonts\arial.ttf",
@@ -68,6 +71,67 @@ def get_font(size: int) -> ImageFont.ImageFont:
         if Path(path).exists():
             return ImageFont.truetype(path, size)
     return ImageFont.load_default()
+
+
+def _is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except ValueError:
+        return False
+
+
+def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
+    """Refuse output folders inside the project checkout or the Godot
+    user:// area (review 2): renders and galleries belong to %TEMP%."""
+    repo_root = Path(__file__).resolve().parent.parent
+    appdata = os.environ.get("APPDATA", "")
+    user_root = (Path(appdata) / "Godot" / "app_userdata") if appdata else None
+    for label, folder in (("--renders", renders), ("--baseline", baseline)):
+        if folder is None:
+            continue
+        if str(folder).replace("\\", "/").startswith("user://"):
+            return f"{label} nesmí ukazovat do user://: {folder}"
+        if _is_within(folder, repo_root):
+            return f"{label} nesmí ukazovat do checkoutu projektu: {folder}"
+        if user_root is not None and _is_within(folder, user_root):
+            return f"{label} nesmí ukazovat do user:// (Godot app_userdata): {folder}"
+    return None
+
+
+def display_rel(renders: Path, path: Path, copy_to: Path | None = None) -> str:
+    """Path usable from gallery.html: relative inside the renders
+    folder, or — for an external baseline folder — a copy placed
+    under renders/baseline039 (never a relative_to crash)."""
+    try:
+        return path.resolve().relative_to(renders.resolve()).as_posix()
+    except ValueError:
+        pass
+    if copy_to is not None and path.exists():
+        copy_to.mkdir(parents=True, exist_ok=True)
+        dest = copy_to / path.name
+        if path.resolve() != dest.resolve():
+            shutil.copy2(path, dest)
+        return dest.resolve().relative_to(renders.resolve()).as_posix()
+    return Path(os.path.relpath(path, renders)).as_posix()
+
+
+def _azimuth_of(text: str) -> int | None:
+    match = re.search(r"az(?:imut)?[^\d\-]*(-?\d+)", text or "")
+    return int(match.group(1)) if match else None
+
+
+def camera_match(old: dict, new: dict) -> bool:
+    """Baseline pairing by camera: identical description, or the same
+    cab azimuth in both wordings (the 0.39.0 and Etapa III venus shots
+    describe the same pose differently)."""
+    a = str(old.get("camera", ""))
+    b = str(new.get("camera", ""))
+    if a and a == b:
+        return True
+    az_a, az_b = _azimuth_of(a), _azimuth_of(b)
+    return (az_a is not None and az_a == az_b
+            and "kabina" in a and "kabina" in b)
 
 
 def load_json(path: Path) -> dict:
@@ -215,7 +279,82 @@ def make_gif(renders: Path) -> Path | None:
     return out
 
 
-def run_checks(renders: Path, shots: dict, annotated: dict) -> list[dict]:
+def sky_percentiles(path: Path) -> tuple[float, float, float, float]:
+    """(median, p99, p99.9, max) luminance of the central upper sky band."""
+    im = Image.open(path).convert("L")
+    w, h = im.size
+    crop = np.asarray(im.crop((w // 4, int(h * 0.02), 3 * w // 4, int(h * 0.45))),
+                     dtype=np.float64)
+    return (float(np.percentile(crop, 50)), float(np.percentile(crop, 99)),
+            float(np.percentile(crop, 99.9)), float(crop.max()))
+
+
+def lower_mean(path: Path) -> float:
+    """Mean luminance of the landscape band (lower half, above the very
+    bottom edge) — the 0.39.0-vs-Etapa-III ground-light parity region."""
+    im = Image.open(path).convert("L")
+    w, h = im.size
+    crop = im.crop((0, int(h * 0.55), w, int(h * 0.98)))
+    return ImageStat.Stat(crop).mean[0]
+
+
+def _dilate(mask: np.ndarray, radius: int) -> np.ndarray:
+    h, w = mask.shape
+    padded = np.pad(mask, radius, mode="constant", constant_values=False)
+    out = np.zeros_like(mask)
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx * dx + dy * dy <= radius * radius:
+                out |= padded[radius + dy:radius + dy + h,
+                              radius + dx:radius + dx + w]
+    return out
+
+
+def tl23_edge_max(path: Path, entry: dict | None) -> tuple[float, int, int]:
+    """Largest remaining 1px luminance jump on the tl_23 sky after
+    excluding bright compact sources (stars/planets/Moon rim, dilated)
+    and the projected planet discs from the metadata — the review-2
+    metric (max local 1px jump outside stars/planets). The primary
+    edge guarantee sits in the texture itself (strict RGB 0 past
+    |b| = 48 deg, see build_milky_way.py / the manifest); this check
+    guards the rendered frame against any gross step that survives
+    (the >15 count in the detail line tracks residual contour grain)."""
+    im = Image.open(path).convert("L")
+    arr = np.asarray(im).astype(np.float64)
+    h, w = arr.shape
+    blurred = np.asarray(im.filter(ImageFilter.BoxBlur(3))).astype(np.float64)
+    peak = arr > blurred + 40.0
+    excluded = _dilate(peak, 6)
+    if entry:
+        for planet in entry.get("planets", []):
+            if not planet.get("in_frame"):
+                continue
+            scaled = scaled_pixel(entry, planet)
+            if scaled is None:
+                continue
+            px, py = int(scaled[0]), int(scaled[1])
+            y0, y1 = max(py - 24, 0), min(py + 25, h)
+            x0, x1 = max(px - 24, 0), min(px + 25, w)
+            excluded[y0:y1, x0:x1] = True
+    y0, y1 = int(h * 0.02), int(h * 0.55)
+    x0, x1 = int(w * 0.03), int(w * 0.97)
+    sky = arr[y0:y1, x0:x1]
+    excl = excluded[y0:y1, x0:x1]
+    dx = np.abs(np.diff(sky, axis=1))
+    dy = np.abs(np.diff(sky, axis=0))
+    dx_ok = dx[~excl[:, :-1] & ~excl[:, 1:]]
+    dy_ok = dy[~excl[:-1, :] & ~excl[1:, :]]
+    remaining = np.concatenate([dx_ok, dy_ok]) if dx_ok.size and dy_ok.size \
+        else np.zeros(0)
+    if remaining.size == 0:
+        return 0.0, 0, 0
+    return (float(remaining.max()), int((remaining > 35).sum()),
+            int((remaining > 15).sum()))
+
+
+def run_checks(renders: Path, shots: dict, annotated: dict,
+               baseline_dir: Path, baseline_meta: dict,
+               baseline_shots: dict) -> list[dict]:
     checks: list[dict] = []
 
     def add(name: str, ok: bool, detail: str) -> None:
@@ -245,12 +384,24 @@ def run_checks(renders: Path, shots: dict, annotated: dict) -> list[dict]:
     if all(s is not None for s in styles):
         add("varianty_a_b_c", styles[0] < styles[1] < styles[2],
             "A %.2f < B %.2f < C %.2f" % tuple(styles))
-    clear_m = mean_of("atmosphere_summer_mw")
+    # Weather attenuation of the star/band SIGNAL above the sky
+    # background (99th percentile minus median of the sky band): fog
+    # and precipitation keep a lit sky background but erase the bright
+    # structures, so the plain band mean no longer separates them from
+    # a calm clear night whose band is deliberately faint.
+    def sky_signal(name: str) -> float | None:
+        path = shot_path(renders, shots, name)
+        if path is None:
+            return None
+        p50, p99, _p999, _pmax = sky_percentiles(path)
+        return p99 - p50
+
+    clear_s = sky_signal("atmosphere_summer_mw")
     for wname in ("atmosphere_fog", "atmosphere_rain", "atmosphere_snow"):
-        wm = mean_of(wname)
-        if wm is not None and clear_m is not None:
-            add(f"utlum_{wname.removeprefix('atmosphere_')}", wm < 0.6 * clear_m,
-                f"{wname} {wm:.2f} vs jasná noc {clear_m:.2f}")
+        ws = sky_signal(wname)
+        if ws is not None and clear_s is not None:
+            add(f"utlum_{wname.removeprefix('atmosphere_')}", ws < 0.6 * clear_s,
+                f"{wname} signál {ws:.1f} vs jasná noc {clear_s:.1f} (p99-median pásu oblohy)")
     shader_m, std_m = mean_of("mw_summer_new"), mean_of("mw_summer_standard")
     if shader_m is not None and std_m is not None and std_m > 0:
         ratio = shader_m / std_m
@@ -271,6 +422,58 @@ def run_checks(renders: Path, shots: dict, annotated: dict) -> list[dict]:
             key = str(planet.get("body_key", "?"))
             add(f"jas_{name}_{key}", res["pass"],
                 f"peak {res['peak']} vs okolí {res['ring_median']}")
+    # Calm default core (review 2): variant B on mw_summer_new must sit
+    # clearly above the dark sky but never burn to white.
+    core_path = shot_path(renders, shots, "mw_summer_new")
+    if core_path is not None:
+        p50, p99, p999, pmax = sky_percentiles(core_path)
+        add("jadro_b_neprepalene", p99 < 215 and p99 > p50 + 15,
+            f"varianta B: medián {p50:.1f}, 99. perc. {p99:.1f} (< 215), "
+            f"99,9. perc. {p999:.1f}, max {pmax:.0f}")
+    # No hard Milky Way band edge on the last timelapse frame.
+    tl_path = renders / "timelapse" / "tl_23.png"
+    if tl_path.exists():
+        edge_max, edge_count, edge_count15 = tl23_edge_max(tl_path, shots.get("tl_23"))
+        add("okraj_mlecne_drahy_tl23", edge_max <= 35,
+            f"max. 1px skok na obloze mimo hvězdy/planety {edge_max:.1f} "
+            f"(/255, práh 35; skoků > 35: {edge_count}, > 15: {edge_count15})")
+    # 0.39.0 baseline pairing by BOTH metadata sides (review 2): git
+    # revision of the baseline capture, JD within one minute, same
+    # scene group and matching camera per shot.
+    problems = []
+    revision = str((baseline_meta.get("meta") or {}).get("git_revision", ""))
+    if not revision.startswith("7f42449"):
+        problems.append(f"revize baseline '{revision[:12] or 'chybí'}' != 0.39.0 (7f42449)")
+    for name in BASELINE_ORDER:
+        old = baseline_shots.get(name)
+        new = shots.get(name)
+        if old is None or new is None:
+            problems.append(f"{name}: chybí metadata na některé straně")
+            continue
+        jd_gap_min = abs(float(old.get("effective_jd", 0.0))
+                         - float(new.get("effective_jd", 0.0))) * 1440.0
+        if jd_gap_min > 1.0:
+            problems.append(f"{name}: JD se liší o {jd_gap_min:.1f} min")
+        if old.get("group") != "baseline039" or new.get("group") != "baseline039":
+            problems.append(f"{name}: scéna není baseline039 na obou stranách")
+        if not camera_match(old, new):
+            problems.append(f"{name}: kamera nesouhlasí ('{old.get('camera', '')}' vs '{new.get('camera', '')}')")
+    add("baseline039_metadata", not problems,
+        "JD, scéna, kamera i revize 7f42449 souhlasí pro všechny páry"
+        if not problems else "; ".join(problems))
+    # Landscape light parity: the Etapa III twin must render the same
+    # ground brightness as its 0.39.0 baseline (DayLight determinism
+    # in the capture tool; the sky above may only gain stars/band).
+    for name in BASELINE_ORDER:
+        new_path = shot_path(renders, shots, name)
+        old_entry = baseline_shots.get(name) or {}
+        old_path = baseline_dir / str(old_entry.get("file") or f"{name}.png")
+        if new_path is not None and old_path.exists():
+            new_m = lower_mean(new_path)
+            old_m = lower_mean(old_path)
+            ratio = new_m / old_m if old_m > 0 else 0.0
+            add(f"krajina_parita_{name}", 0.82 <= ratio <= 1.22,
+                f"{name}: Etapa III {new_m:.2f} vs 0.39.0 {old_m:.2f} (poměr {ratio:.2f}, pás krajiny)")
     return checks
 
 
@@ -320,7 +523,7 @@ def planet_table(entry: dict) -> str:
 
 
 def figure(renders: Path, path: Path, entry: dict | None, fallback_label: str) -> str:
-    rel = path.relative_to(renders)
+    rel = display_rel(renders, path)
     label = str((entry or {}).get("label") or fallback_label)
     caption = html.escape(label)
     if entry:
@@ -333,11 +536,14 @@ def figure(renders: Path, path: Path, entry: dict | None, fallback_label: str) -
 
 
 def pair(renders: Path, left: Path | None, right: Path | None,
-         entry: dict | None, label: str) -> str:
-    def cell(path: Path | None, tag: str) -> str:
+         entry: dict | None, label: str,
+         left_tag: str = "0.39.0 (main)", right_tag: str = "Etapa III",
+         copy_left: bool = False) -> str:
+    def cell(path: Path | None, tag: str, copy_external: bool = False) -> str:
         if path is None:
             return f'<div class="missing">{tag}<br>chybí snímek</div>'
-        rel = path.relative_to(renders)
+        rel = display_rel(renders, path,
+                          copy_to=(renders / "baseline039") if copy_external else None)
         return (f'<figure><a href="{html.escape(str(rel))}">'
                 f'<img loading="lazy" src="{html.escape(str(rel))}" '
                 f'alt="{html.escape(tag)}"></a>'
@@ -346,8 +552,8 @@ def pair(renders: Path, left: Path | None, right: Path | None,
     caption = html.escape(label)
     if entry:
         caption += "<br>" + html.escape(meta_line(entry)) + planet_table(entry)
-    return (f'<div class="pair">{cell(left, "0.39.0 (main)")} '
-            f'{cell(right, "Etapa III")}</div>'
+    return (f'<div class="pair">{cell(left, left_tag, copy_left)} '
+            f'{cell(right, right_tag)}</div>'
             f'<p class="paircap">{caption}</p>')
 
 
@@ -401,7 +607,8 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
     parts.append(pair(renders, shot_path(renders, shots, "mw_summer_new"),
                       shot_path(renders, shots, "mw_summer_standard"),
                       shots.get("mw_summer_new"),
-                      "Shader (vlevo) vs. standard (vpravo) — stejný okamžik a kamera"))
+                      "Shader (vlevo) vs. standard (vpravo) — stejný okamžik a kamera",
+                      left_tag="Shader", right_tag="Standard"))
     parts.append("<h2>Planety — čistý vs. diagnostický snímek</h2>")
     for name in PLANET_ORDER:
         path = shot_path(renders, shots, name)
@@ -424,7 +631,7 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
         right = shot_path(renders, shots, name)
         old = baseline_dir / f"{name}.png"
         parts.append(pair(renders, old if old.exists() else None, right,
-                          entry, name))
+                          entry, name, copy_left=True))
     parts.append("<h2>Zrychlený přechod večer → noc (13. 7. 2026)</h2>")
     if gif is not None and gif.exists():
         parts.append(f'<p><img src="{html.escape(gif.name)}" '
@@ -461,6 +668,13 @@ def main() -> int:
     args = ap.parse_args()
     renders = Path(args.renders)
     baseline_dir = Path(args.baseline) if args.baseline else renders / "baseline039"
+    refusal = validate_output_paths(renders, Path(args.baseline) if args.baseline else None)
+    if refusal:
+        print(refusal, file=sys.stderr)
+        return 2
+    baseline_meta = load_json(baseline_dir / "metadata.json")
+    baseline_shots = baseline_meta.get("shots", {}) \
+        if isinstance(baseline_meta, dict) else {}
     meta = load_json(renders / "metadata.json")
     shots: dict = meta.get("shots", {}) if isinstance(meta, dict) else {}
     if not shots:
@@ -475,7 +689,8 @@ def main() -> int:
         if ann is not None:
             annotated[name] = ann
     gif = make_gif(renders)
-    checks = run_checks(renders, shots, annotated)
+    checks = run_checks(renders, shots, annotated, baseline_dir,
+                         baseline_meta, baseline_shots)
     (renders / "checks.json").write_text(
         json.dumps({"checks": checks}, ensure_ascii=False, indent=1), encoding="utf-8")
     gallery = write_gallery(renders, shots, annotated, gif, checks, baseline_dir)

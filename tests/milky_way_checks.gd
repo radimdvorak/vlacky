@@ -384,6 +384,21 @@ static func _layer_checks(check: Callable) -> void:
 	check.call(float(MilkyWayLayer.VARIANTS["A"]["intensity"]) < float(MilkyWayLayer.VARIANTS["B"]["intensity"])
 			and float(MilkyWayLayer.VARIANTS["B"]["intensity"]) < float(MilkyWayLayer.VARIANTS["C"]["intensity"]),
 		"Variant intensities strictly increase A < B < C")
+	# Band-width safeguard taper (review 2): full inside |b| <= 46 deg,
+	# smoothstep to exactly 0 at 54 deg, so the 55 deg mesh edge can
+	# never step; symmetric in latitude. Variants stay calm: A ~0.55x B,
+	# C ~1.45x B with no burnt-white default core (B well below 1.0).
+	check.call(absf(MilkyWayLayer.latitude_width_taper(0.0) - 1.0) < 1e-9
+			and absf(MilkyWayLayer.latitude_width_taper(46.0) - 1.0) < 1e-9
+			and absf(MilkyWayLayer.latitude_width_taper(50.0) - 0.5) < 1e-9
+			and absf(MilkyWayLayer.latitude_width_taper(-50.0) - 0.5) < 1e-9
+			and absf(MilkyWayLayer.latitude_width_taper(54.0)) < 1e-9
+			and absf(MilkyWayLayer.latitude_width_taper(55.0)) < 1e-9,
+		"Latitude width taper is 1 to 46 deg and exactly 0 at the 54-55 deg mesh edge")
+	check.call(absf(float(MilkyWayLayer.VARIANTS["A"]["intensity"]) / float(MilkyWayLayer.VARIANTS["B"]["intensity"]) - 0.55) < 0.03
+			and absf(float(MilkyWayLayer.VARIANTS["C"]["intensity"]) / float(MilkyWayLayer.VARIANTS["B"]["intensity"]) - 1.45) < 0.03
+			and float(MilkyWayLayer.VARIANTS["B"]["intensity"]) < 0.75,
+		"Variant ratios stay A ~0.55x B and C ~1.45x B with a calm default core")
 	# Shader path lifecycle (off-tree: update_layer lazily builds nodes).
 	var jd := SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)
 	var layer = MilkyWayLayer.new()
@@ -411,7 +426,8 @@ static func _layer_checks(check: Callable) -> void:
 	layer.select_variant("C")
 	layer.update_layer(jd, 49.0, 16.0, 1.0, true)
 	var int_c := float(layer.material.get_shader_parameter("intensity"))
-	check.call(int_a < int_b and int_b < int_c and int_b == 1.0,
+	check.call(int_a < int_b and int_b < int_c
+			and absf(int_b - float(MilkyWayLayer.VARIANTS["B"]["intensity"])) < 1e-9,
 		"Shader variant intensities increase A < B < C (got %.2f/%.2f/%.2f)" % [int_a, int_b, int_c])
 	var writes_before_moon: int = layer.uniform_writes
 	layer.set_moon_context(Vector3(0.3, 0.8, 0.2).normalized(), 0.8)
@@ -424,10 +440,10 @@ static func _layer_checks(check: Callable) -> void:
 	var lazy = MilkyWayLayer.new()
 	lazy.set_renderer_kind("off")
 	lazy.update_layer(jd, 49.0, 16.0, 1.0, true)
-	check.call(lazy._texture == null and lazy.material == null, "Off Milky Way layer never loads the texture or the shader material")
+	check.call(lazy._texture == null and lazy.material == null and lazy._shader == null, "Off Milky Way layer never loads the texture or the shader material")
 	lazy.set_renderer_kind("standard")
 	lazy.update_layer(jd, 49.0, 16.0, 1.0, true)
-	check.call(lazy._texture != null and lazy.material == null, "Standard Milky Way loads the texture lazily without the shader")
+	check.call(lazy._texture != null and lazy.material == null and lazy._shader == null, "Standard Milky Way loads the texture lazily without the shader")
 	lazy.free()
 	# Standard path lifecycle: throttle, live variant via albedo, epsilon.
 	var std = MilkyWayLayer.new()

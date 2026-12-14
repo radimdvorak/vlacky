@@ -54,7 +54,9 @@ const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const Planets := preload("res://scripts/astronomy/planets.gd")
 const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
-const PlanetsShader := preload("res://scripts/view3d/planets.gdshader")
+## Shader path only (loaded lazily in _load_shader): the "standard" and
+## "off" renderers must never touch the .gdshader resource (review P3).
+const PLANETS_SHADER_PATH := "res://scripts/view3d/planets.gdshader"
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 
 ## Ephemeris sample spacing in game time (JD) and the real-time throttle
@@ -97,6 +99,9 @@ var planet_samples := 0
 var mesh_instance: MeshInstance3D
 var material: ShaderMaterial
 var standard_material: StandardMaterial3D
+## Lazily loaded planet shader (null until the shader renderer is
+## used: the "standard"/"off" paths never load the .gdshader).
+var _shader: Shader
 ## Star style inputs written by the owning sky before each update
 ## (STYLE_PARAMS brightness/size of the active preset).
 var style_brightness := 2.7
@@ -236,7 +241,17 @@ func _ready() -> void:
 	# before add_child: a forced "standard"/"off" must never create
 	# the ShaderMaterial on the way into the tree (review P3).
 	if not renderer_resolved:
-		renderer_kind = pick_renderer("auto", ShadowCompatibility.detect(), PlanetsShader != null)
+		# Auto resolution without a preload: on a shader-unsafe device
+		# this resolves to "standard" without ever loading the
+		# .gdshader resource (review P3); only the safe-auto path that
+		# can actually pick the shader loads it (cached in _shader).
+		# A kind preset by the owning sky (resolved standard/off) never
+		# reaches this probe at all.
+		var shader_unsafe := ShadowCompatibility.detect()
+		var shader_available := false
+		if not shader_unsafe:
+			shader_available = _load_shader() != null
+		renderer_kind = pick_renderer("auto", shader_unsafe, shader_available)
 		renderer_resolved = true
 	_ensure_nodes()
 	if renderer_kind == "shader":
@@ -260,12 +275,20 @@ func _ensure_nodes() -> void:
 	add_child(mesh_instance)
 
 
+## The planet shader, loaded lazily on first shader use (never for
+## the "standard"/"off" renderers — review P3).
+func _load_shader() -> Shader:
+	if _shader == null:
+		_shader = load(PLANETS_SHADER_PATH) as Shader
+	return _shader
+
+
 ## Creates the shader material on first use (the mesh itself is built
 ## per ephemeris sample, see _build_shader_mesh).
 func _ensure_shader() -> void:
 	if material == null:
 		material = ShaderMaterial.new()
-		material.shader = PlanetsShader
+		material.shader = _load_shader()
 		material.render_priority = 1
 
 
@@ -336,9 +359,14 @@ func set_renderer_kind(kind: String) -> void:
 
 ## Hides the layer completely (0 draw calls) without sampling and
 ## clears the live state, so live_planets()/visible_sky_objects()
-## can never report stale planets after a hide (review P2).
+## can never report stale planets after a hide (review P2). The clear
+## is guarded: assigning a fresh [] every hidden frame would allocate
+## a new array per frame for zero benefit (review 2 P3) — clear()
+## mutates the existing array in place, and an already-empty one
+## needs not even that.
 func hide_layer() -> void:
-	_live = []
+	if not _live.is_empty():
+		_live.clear()
 	_visible_count = 0
 	visible = false
 	if mesh_instance != null:
@@ -496,8 +524,8 @@ func update_planets(jd_utc: float, lat_deg: float, lon_deg: float, env_vis: floa
 		sun_radius_rad: float, moon_radius_rad: float, snap := false) -> void:
 	_ensure_nodes()
 	if renderer_kind == "off" or env_vis <= 0.0 or mag_limit <= -20.0:
-		_live = []
-		_visible_count = 0
+		# hide_layer clears the live state in place (guarded clear, no
+		# fresh array per hidden frame — review 2 P3).
 		hide_layer()
 		return
 	var lat := clampf(lat_deg, -90.0, 90.0)

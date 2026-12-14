@@ -21,10 +21,14 @@ uniform float moon_glare : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 v_dir_world;
 varying float v_moon;
+varying float v_b_deg;
 
 void vertex() {
 	vec3 dir_world = normalize((MODEL_MATRIX * vec4(VERTEX, 0.0)).xyz);
 	v_dir_world = dir_world;
+	// Galactic latitude of the object-space band direction (sin(b) is
+	// the z component) for the width safeguard taper in fragment().
+	v_b_deg = degrees(asin(clamp(normalize(VERTEX).z, -1.0, 1.0)));
 	// Cheap per-vertex moon glare attenuation: the band dims near a bright
 	// Moon (pow^3 falloff, at most 85% down at the Moon direction itself).
 	// Mirrored by MilkyWayLayer.moon_attenuation() in the standard fallback.
@@ -36,11 +40,16 @@ void fragment() {
 	// Horizon extinction: strictly 0 at and below the horizon, smoothly
 	// faded over the lowest ~9 degrees (dir.y = sin(altitude)).
 	float extinction = smoothstep(0.0, 0.16, v_dir_world.y);
+	// Band-width safeguard: fade smoothly to 0 between |b| = 46 and
+	// 54 deg so the mesh edge at 55 deg can never draw a step (the
+	// shipped texture is already strict black past 48 deg). Mirrored
+	// by MilkyWayLayer.latitude_width_taper in the standard fallback.
+	float width_taper = 1.0 - smoothstep(46.0, 54.0, abs(v_b_deg));
 	vec3 col = texture(mw_texture, UV).rgb * tint;
 	// Luminance contrast that preserves black: contrast > 1 boosts the
 	// bright band over a still-zero background (additive-safe).
 	float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
 	col *= pow(clamp(lum, 0.0001, 4.0), contrast - 1.0);
-	ALBEDO = col * intensity;
-	ALPHA = clamp(visibility * extinction * v_moon, 0.0, 1.0);
+	ALBEDO = col * intensity * width_taper;
+	ALPHA = clamp(visibility * extinction * v_moon * width_taper, 0.0, 1.0);
 }

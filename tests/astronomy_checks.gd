@@ -444,6 +444,8 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 	sky._std_built_style = sky.state.style_preset
 	sky._std_built_weather = "clear"
 	sky._std_built_radius = radius
+	sky._std_built_mag_limit = 6.5
+	sky._star_mag_limit = 6.5
 	sky._visibility = 1.0
 	check.call(not sky._standard_needs_rebuild(jd, "clear", radius), "Standard fallback needs no rebuild at the built instant (camera turn changes nothing)")
 	check.call(not sky._standard_needs_rebuild(jd + 0.1 / 360.9856, "clear", radius), "Standard fallback tolerates a small sidereal turn without rebuild")

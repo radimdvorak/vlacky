@@ -1043,6 +1043,58 @@ func _day_clock_3d_checks(toolbar) -> void:
 	# the assertion is deepening past civil twilight, not a hard 0.9.)
 	_check(live_ok and live_last > live_first + 0.3 and live_last > 0.65,
 		"Live Main automatic twilight deepens star visibility (%.2f -> %.2f)" % [live_first, live_last])
+	# Etapa III automatic stages through Main (review 2): pin Main's
+	# automatic clock to the scanned sunset instants (Sun 0 / -6 / -12 /
+	# -18 deg on 2026-07-13) and read the star sphere's single
+	# SkyVisibility evaluation: Venus-first at sunset, first bright
+	# stars at civil end, clear constellations at nautical end
+	# (~5.5 mag, ~0.82), full night at astronomical nightfall. Main's
+	# time state is restored afterwards for the checks below.
+	var StageSunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var StageSkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var saved_mode := str(_world.sky_state.time_mode)
+	var saved_progress: float = _world._day_progress
+	var saved_auto := bool(_world.world_state.day_auto)
+	var saved_custom := [_world.sky_state.custom_year, _world.sky_state.custom_month,
+		_world.sky_state.custom_day, _world.sky_state.custom_hour,
+		_world.sky_state.custom_minute, _world.sky_state.custom_second,
+		_world.sky_state.utc_offset_minutes]
+	var stage_vis: Array = []
+	var stage_lim: Array = []
+	var stage_mw: Array = []
+	for target_alt in [0.0, -6.0, -12.0, -18.0]:
+		var scan_jd := StageSkyMath.julian_date(2026, 7, 13, 15, 0, 0.0, 120)
+		var found_jd := 0.0
+		for scan_step in 400:
+			if float(StageSunMoon.sun_state(scan_jd, 49.0, 16.0)["alt_deg"]) <= target_alt:
+				found_jd = scan_jd
+				break
+			scan_jd += 3.0 / 1440.0
+		if found_jd > 0.0 and live_sky != null:
+			var cal: Dictionary = StageSkyMath.calendar_from_julian_date(found_jd + 120.0 / 1440.0)
+			_world.sky_state.set_custom_datetime(int(cal["year"]), int(cal["month"]), int(cal["day"]), int(cal["hour"]), int(cal["minute"]), 0.0, 120)
+			_world.set_day_auto(true)
+			_world._refresh_day_light(true)
+			live_sky.refresh(_world.world_state, 0.0, true)
+			stage_vis.append(float(live_sky._sky_vis.get("star_visibility", -1.0)))
+			stage_lim.append(float(live_sky._sky_vis.get("star_mag_limit", -99.0)))
+			stage_mw.append(float(live_sky._sky_vis.get("milky_way_visibility", -1.0)))
+		else:
+			stage_vis.append(-1.0)
+			stage_lim.append(-99.0)
+			stage_mw.append(-1.0)
+	_check(stage_vis.size() == 4 and stage_vis[0] < 0.10 and stage_vis[1] > 0.25 and stage_vis[1] < 0.50
+		and stage_vis[2] > 0.65 and stage_vis[2] < 0.92 and stage_vis[3] > 0.85
+		and stage_lim[1] > 2.2 and stage_lim[1] < 3.3 and stage_lim[2] > 4.8 and stage_lim[2] < 6.0 and stage_lim[3] > 6.2
+		and stage_mw[3] > 0.85,
+		"Live Main automatic stages 0/-6/-12/-18 deg deepen stars and Milky Way (vis %s, limit %s, MW %s)" % [str(stage_vis), str(stage_lim), str(stage_mw)])
+	_world.sky_state.set_custom_datetime(int(saved_custom[0]), int(saved_custom[1]), int(saved_custom[2]), int(saved_custom[3]), int(saved_custom[4]), float(saved_custom[5]), int(saved_custom[6]))
+	_world.sky_state.time_mode = saved_mode
+	_world._day_progress = saved_progress
+	_world.set_day_auto(saved_auto)
+	_world._refresh_day_light(true)
+	if live_sky != null:
+		live_sky.refresh(_world.world_state, 0.0, true)
 	# A manual player choice still takes the full apply (and clears the deferral).
 	_world._set_day_phase("evening")
 	_check(_world.full_environment_applies == full_before + 1 and not _world._light_dirty_2d, "Manual phase choice in 3D runs one full apply")

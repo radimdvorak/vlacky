@@ -11,6 +11,7 @@ const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 
 static func run(check: Callable) -> void:
 	_manual_mode_checks(check)
+	_automatic_stage_checks(check)
 	_automatic_emergence_checks(check)
 	_moon_checks(check)
 	_weather_checks(check)
@@ -61,6 +62,44 @@ static func _manual_mode_checks(check: Callable) -> void:
 	check.call(bright_star > 0.02, "Bright stars visible in manual evening (%.2f)" % bright_star)
 	var faint_star := SkyVisibility.object_visibility(5.5, 25.0, 45.0, 90.0, float(evening["star_visibility"]), false, -10.0, 0.0)
 	check.call(faint_star < bright_star * 0.5, "Faint stars stay hidden in manual evening (%.3f vs %.3f)" % [faint_star, bright_star])
+
+
+## Etapa III automatic twilight stages (review 2): the automatic curve
+## deliberately follows the astronomical stages past the Etapa II
+## linear points — Venus at sunset (0 deg), first bright stars through
+## civil twilight (-6 deg), clear constellations by the end of nautical
+## twilight (-12 deg: limit ~5.5 mag, star visibility ~0.82) and full
+## night plus the Milky Way at astronomical nightfall (-18 deg). The
+## manual phases keep the Etapa I/II contract in _manual_mode_checks.
+static func _automatic_stage_checks(check: Callable) -> void:
+	var at0: Dictionary = _ev(0.0, -10.0, 0.0, "clear", "day", true)
+	check.call(float(at0["star_visibility"]) == 0.0 and float(at0["star_mag_limit"]) < -1.0,
+		"Automatic sunset (0 deg): no stars yet (vis %.2f, limit %.1f)" % [float(at0["star_visibility"]), float(at0["star_mag_limit"])])
+	check.call(float(at0["planet_visibility"]) > 0.10 and float(at0["milky_way_visibility"]) == 0.0,
+		"Automatic sunset (0 deg): Venus emerging, no Milky Way (planet %.2f)" % float(at0["planet_visibility"]))
+	var venus0 := _chain(0.0, -4.2, true)
+	check.call(venus0 > 0.10, "Venus already visible at sunset (%.2f)" % venus0)
+	var at6: Dictionary = _ev(-6.0, -10.0, 0.0, "clear", "day", true)
+	check.call(float(at6["star_mag_limit"]) > 2.6 and float(at6["star_mag_limit"]) < 3.0
+		and float(at6["star_visibility"]) > 0.34 and float(at6["star_visibility"]) < 0.44,
+		"Automatic civil twilight end (-6 deg): first bright stars (limit %.2f, vis %.2f)" % [float(at6["star_mag_limit"]), float(at6["star_visibility"])])
+	check.call(float(at6["milky_way_visibility"]) == 0.0, "No Milky Way yet at -6 deg")
+	var bright6 := _chain(-6.0, 1.0, false)
+	check.call(bright6 > 0.20, "Mag-1 stars read through civil twilight (%.2f)" % bright6)
+	var at12: Dictionary = _ev(-12.0, -10.0, 0.0, "clear", "day", true)
+	check.call(float(at12["star_mag_limit"]) > 5.2 and float(at12["star_mag_limit"]) < 5.8
+		and float(at12["star_visibility"]) > 0.76 and float(at12["star_visibility"]) < 0.88,
+		"Automatic nautical twilight end (-12 deg): constellations clear (limit %.2f, vis %.2f)" % [float(at12["star_mag_limit"]), float(at12["star_visibility"])])
+	check.call(float(at12["milky_way_visibility"]) > 0.05 and float(at12["milky_way_visibility"]) < 0.25,
+		"Milky Way just starting at -12 deg (%.2f)" % float(at12["milky_way_visibility"]))
+	var at18: Dictionary = _ev(-18.0, -10.0, 0.0, "clear", "day", true)
+	check.call(float(at18["star_visibility"]) > 0.95 and float(at18["star_mag_limit"]) > 6.3
+		and float(at18["milky_way_visibility"]) > 0.90,
+		"Automatic astronomical nightfall (-18 deg): full night and Milky Way (vis %.2f, limit %.1f, MW %.2f)" % [float(at18["star_visibility"]), float(at18["star_mag_limit"]), float(at18["milky_way_visibility"])])
+	check.call(float(at0["star_visibility"]) < float(at6["star_visibility"])
+		and float(at6["star_visibility"]) < float(at12["star_visibility"])
+		and float(at12["star_visibility"]) < float(at18["star_visibility"]),
+		"Automatic stages deepen monotonically 0 -> -6 -> -12 -> -18 deg")
 
 
 static func _automatic_emergence_checks(check: Callable) -> void:

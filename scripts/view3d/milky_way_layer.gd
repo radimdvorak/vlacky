@@ -12,7 +12,11 @@ extends Node3D
 ## seam column at l = +/-180 deg, so no triangle interpolates UV across
 ## the u=0/u=1 wrap. The band covers the whole Milky Way and both
 ## Magellanic Clouds (LMC b = -33 deg, SMC b = -45 deg) while skipping the
-## empty polar caps (fill-rate saving on the Galaxy Tab A7).
+## empty polar caps (fill-rate saving on the Galaxy Tab A7). The shipped
+## texture is already exactly black past |b| = 48 deg; as a second
+## safeguard both renderers fade the band width with a smooth
+## 1 - smoothstep(46 deg, 54 deg, |b|) taper (latitude_width_taper),
+## so the mesh edge at |b| = 55 deg can never draw a step.
 ##
 ## Renderer choice mirrors AstronomicalSky.pick_renderer (the requested
 ## "auto"/"shader"/"standard"/"off" mapped through device capability):
@@ -25,7 +29,9 @@ extends Node3D
 ## completely (0 draw calls) at visibility <= 0.003.
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
-const MilkyWayShader := preload("res://scripts/view3d/milky_way.gdshader")
+## Shader path only (loaded lazily in _load_shader): the "standard" and
+## "off" renderers must never touch the .gdshader resource (review P3).
+const MILKY_WAY_SHADER_PATH := "res://scripts/view3d/milky_way.gdshader"
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 ## Derived SVS 4851 map, 2048x1024 (see tools/astronomy/build_milky_way.py
 ## and data/astronomy/MILKY_WAY_MANIFEST.json). VRAM-compressed import.
@@ -42,13 +48,16 @@ const MILKY_WAY_TEXTURE_PATH := "res://data/astronomy/milky_way.png"
 const HORIZON_GUARD_Y := 0.015
 
 ## Stylization variants, applied purely through shader uniforms /
-## StandardMaterial albedo tint (no texture regeneration). A is the faint
-## natural band, B the picturesque default candidate, C the stronger
-## sky-watching band; intensities strictly increase A < B < C.
+## StandardMaterial albedo tint (no texture regeneration). A is the very
+## gentle band (~0.55x B), B the calm picturesque default (1.0x: a
+## silver-cream glow that adds only a few dozen /255 over the dark sky,
+## never a burnt-white core), C the stronger sky-watching band
+## (~1.45x B, still without a hard highlight; its contrast stays below
+## the old 1.12). Intensities strictly increase A < B < C.
 const VARIANTS := {
-	"A": {"intensity": 0.60, "contrast": 0.92, "tint": Color(0.90, 0.95, 1.06)},
-	"B": {"intensity": 1.00, "contrast": 1.00, "tint": Color(1.00, 0.98, 0.94)},
-	"C": {"intensity": 1.45, "contrast": 1.12, "tint": Color(1.06, 1.00, 0.90)},
+	"A": {"intensity": 0.33, "contrast": 0.92, "tint": Color(0.90, 0.95, 1.06)},
+	"B": {"intensity": 0.60, "contrast": 1.00, "tint": Color(1.00, 0.98, 0.94)},
+	"C": {"intensity": 0.87, "contrast": 1.08, "tint": Color(1.06, 1.00, 0.90)},
 }
 const DEFAULT_VARIANT := "B"
 ## At or below this visibility the layer hides itself (0 draw calls).
@@ -110,6 +119,9 @@ var _std_was_visible := false
 var _std_last_rebuild_msec := -1000000
 ## Lazily loaded Milky Way texture (null until first active use).
 var _texture: Texture2D
+## Lazily loaded band shader (null until the shader renderer is used:
+## the "standard"/"off" paths never load the .gdshader resource).
+var _shader: Shader
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -175,6 +187,22 @@ static func horizon_factor(dir_world: Vector3) -> float:
 static func moon_attenuation(dir_world: Vector3, moon_dir_value: Vector3, glare: float) -> float:
 	var m := clampf(dir_world.normalized().dot(moon_dir_value.normalized()), 0.0, 1.0)
 	return 1.0 - clampf(glare, 0.0, 1.0) * pow(m, 3.0) * 0.85
+
+
+## Galactic latitude (degrees) of an object-space band direction: the
+## band grid stores sin(b) in the direction z component.
+static func galactic_latitude_deg(dir_object: Vector3) -> float:
+	return rad_to_deg(asin(clampf(dir_object.normalized().z, -1.0, 1.0)))
+
+
+## Band-width safeguard taper: 1 up to |b| = 46 deg, smoothstep down to
+## exactly 0 at |b| = 54 deg (the mesh edge sits at 55 deg). Mirrored by
+## milky_way.gdshader and baked into the standard fallback vertex
+## colours, so neither renderer can draw a step at the band edge even
+## if a future texture revision were brighter off-plane. The shipped
+## texture is already strict black past 48 deg (build_milky_way.py).
+static func latitude_width_taper(b_deg: float) -> float:
+	return 1.0 - smoothstep(46.0, 54.0, absf(b_deg))
 
 
 ## The galactic band grid in object space: (SEGMENTS_L + 1) x
@@ -258,7 +286,7 @@ func build_standard_mesh(world_basis: Basis, radius: float, moon_dir_value: Vect
 	baked.resize(dirs.size())
 	for i in dirs.size():
 		var dir_world: Vector3 = world_basis * dirs[i]
-		var f: float = horizon_factor(dir_world.normalized()) * moon_attenuation(dir_world, moon_dir_value, moon_glare_value)
+		var f: float = horizon_factor(dir_world.normalized()) * moon_attenuation(dir_world, moon_dir_value, moon_glare_value) * latitude_width_taper(galactic_latitude_deg(dirs[i]))
 		positions[i] = dir_world * radius
 		var fc := pow(clampf(f, 0.0, 1.0), exponent)
 		baked[i] = Color(fc, fc, fc, 1.0)
@@ -329,7 +357,19 @@ func _ready() -> void:
 	# before add_child: a forced "standard"/"off" must never create
 	# the ShaderMaterial on the way into the tree (review P3).
 	if not renderer_resolved:
-		renderer_kind = pick_renderer(_requested_renderer(), ShadowCompatibility.detect(), MilkyWayShader != null)
+		# Availability probe without a preload: an explicit "standard"/
+		# "off" request (and auto on a shader-unsafe device) resolves
+		# without ever loading the .gdshader resource (review P3);
+		# only a path that can actually pick the shader loads it here
+		# (cached in _shader for _ensure_shader).
+		var requested := _requested_renderer()
+		var shader_unsafe := ShadowCompatibility.detect()
+		var shader_available := true
+		if requested == "auto" and shader_unsafe:
+			shader_available = false
+		elif requested != "standard" and requested != "off":
+			shader_available = _load_shader() != null
+		renderer_kind = pick_renderer(requested, shader_unsafe, shader_available)
 		renderer_resolved = true
 	_ensure_nodes()
 	if renderer_kind == "shader":
@@ -374,11 +414,19 @@ func _mw_texture() -> Texture2D:
 	return _texture
 
 
+## The band shader, loaded lazily on first shader use (never for the
+## "standard"/"off" renderers — review P3).
+func _load_shader() -> Shader:
+	if _shader == null:
+		_shader = load(MILKY_WAY_SHADER_PATH) as Shader
+	return _shader
+
+
 ## Creates the shader material and mesh on first use.
 func _ensure_shader() -> void:
 	if material == null:
 		material = ShaderMaterial.new()
-		material.shader = MilkyWayShader
+		material.shader = _load_shader()
 		material.render_priority = -1
 		material.set_shader_parameter("mw_texture", _mw_texture())
 	if _shader_mesh == null:

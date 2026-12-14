@@ -21,15 +21,15 @@
     "file": "milky_way.png",
     "width": 2048,
     "height": 1024,
-    "bytes": 2841068,
-    "sha256": "ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe"
+    "bytes": 869239,
+    "sha256": "2838c2bf13f0415ee9ce9ea743b916367d5f0f95cf7e67975d861e4b2df92301"
   },
   "resolution_candidates": [
     {
       "width": 1024,
       "height": 512,
-      "png_bytes": 690324,
-      "png_sha256": "d9e008c7359099e032935402be8e695c13d711b5019b8a579b846026e74a376c",
+      "png_bytes": 246482,
+      "png_sha256": "d4671064bdb45c5399f5a783d9a163561ac0a91e11c97cadcfe941ba788702ee",
       "etc2_mipmapped_bytes_theoretical": 349526,
       "bptc_mipmapped_bytes_theoretical": 699051,
       "candidate_file": "milky_way_1024x512.png"
@@ -37,8 +37,8 @@
     {
       "width": 2048,
       "height": 1024,
-      "png_bytes": 2841068,
-      "png_sha256": "ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe",
+      "png_bytes": 869239,
+      "png_sha256": "2838c2bf13f0415ee9ce9ea743b916367d5f0f95cf7e67975d861e4b2df92301",
       "etc2_mipmapped_bytes_theoretical": 1398102,
       "bptc_mipmapped_bytes_theoretical": 2796203,
       "candidate_file": "milky_way_2048x1024.png"
@@ -46,8 +46,8 @@
     {
       "width": 4096,
       "height": 2048,
-      "png_bytes": 9579103,
-      "png_sha256": "3c6ef875673b300a0d8fba4c6cb53ccb6c00d81af366491b46d553fd73a65e67",
+      "png_bytes": 2750501,
+      "png_sha256": "7497114e4b8eca6edc5d936412b687ad6c15dd550201549c3b0404ca998ad348",
       "etc2_mipmapped_bytes_theoretical": 5592406,
       "bptc_mipmapped_bytes_theoretical": 11184811,
       "candidate_file": "milky_way_4096x2048.png"
@@ -55,24 +55,24 @@
   ],
   "candidates_dir": "%TEMP%\\vlacky-asky3-mw-res (scratch only, not shipped)",
   "processing": {
-    "spike_suppression": "cap at 2.2 x Gaussian(sigma=1.5px) + 0.01, then Gaussian(sigma=0.8px); all filters wrap cyclically in x",
-    "background": "subtract pedestal 0.0045, then smoothstep latitude taper 55.0..90.0 deg to exactly 0 at the poles",
-    "tone": "hue-preserving filmic exposure 1-exp(-2.4*L), partial desaturation SATURATION=0.5 toward luminance, sRGB encode",
-    "resize": "cyclic wrap-padded INTER_AREA downscale (seamless u=0/u=1)"
+    "spike_suppression": "cap at 1.7 x Gaussian(sigma=2.0px) + 0.005, blend 0.65 toward Gaussian(sigma=2.4px), then Gaussian(sigma=0.9px); all filters wrap cyclically in x (multiscale silky smoothing, kills sandy Gaia grain, keeps degree-scale dust lanes)",
+    "background": "subtract background floor 0.012, then smooth latitude envelope: full to 24.0 deg, smoothstep to exactly 0 at 48.0 deg, with soft circular windows [(280.5, -32.9, 4.5, 9.0), (302.8, -44.3, 1.2, 3.5)] (l, b, full radius, zero radius in degrees; LMC then SMC); rows at |b| >= 48.0 deg forced to strict RGB 0 after quantization",
+    "tone": "calm hue-preserving filmic exposure 1-exp(-1.3*L), partial desaturation SATURATION=0.5 toward luminance, sRGB encode (no burnt-white core)",
+    "resize": "cyclic wrap-padded INTER_AREA downscale (seamless u=0/u=1), envelope zero rows re-applied after quantization"
   },
   "region_mean_luminance_srgb255": {
-    "galactic_center_l0_b0": 141.06,
-    "cygnus_deneb_l84_b2": 115.54,
-    "cassiopeia_schedar_l121_b-6": 96.85,
-    "carina_l285_b0": 114.15,
-    "lmc_l280_b-33": 65.41,
-    "anticenter_l180_b0": 82.66,
-    "north_galactic_pole_b85": 0.44,
-    "south_galactic_pole_b-85": 0.69
+    "galactic_center_l0_b0": 107.92,
+    "cygnus_deneb_l84_b2": 84.42,
+    "cassiopeia_schedar_l121_b-6": 67.73,
+    "carina_l285_b0": 83.1,
+    "lmc_l280_b-33": 36.4,
+    "anticenter_l180_b0": 54.86,
+    "north_galactic_pole_b85": 0.0,
+    "south_galactic_pole_b-85": 0.0
   },
   "seam": {
-    "seam_mean_abs_jump_255": 4.7993783203125,
-    "interior_mean_abs_jump_255": 4.659896940549434
+    "seam_mean_abs_jump_255": 0.590444921875,
+    "interior_mean_abs_jump_255": 0.7011193927088423
   },
   "build_command": "python tools/astronomy/build_milky_way.py --input <milkyway_2020_4k_gal.exr> (offline replay) or without --input to download SVS 4851"
 }

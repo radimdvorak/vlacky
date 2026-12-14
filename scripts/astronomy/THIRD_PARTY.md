@@ -81,7 +81,7 @@ transformací ICRS→Galactic). Práce vlády USA – **public domain**; kredit
 Původní SHA-256 EXR:
 `fad63b36aa632c691d521cd9d8b828de9d29b4c2784276eec44e54c6cb159a49`;
 odvozený PNG:
-`ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe`.
+`2838c2bf13f0415ee9ce9ea743b916367d5f0f95cf7e67975d861e4b2df92301`.
 Podrobnosti zpracování: `data/astronomy/MILKY_WAY_MANIFEST.json`,
 reprodukovatelný import: `tools/astronomy/build_milky_way.py`.
 

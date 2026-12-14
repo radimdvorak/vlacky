@@ -47,3 +47,5 @@ aktualizováno 4. 1. 2021 přesnou transformací ICRS→Galactic).
 Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
 Visualization Studio; Gaia DR2: ESA/Gaia/DPAC. Podrobnosti zpracování:
 data/astronomy/MILKY_WAY_MANIFEST.json.
+Odvozený PNG SHA-256:
+2838c2bf13f0415ee9ce9ea743b916367d5f0f95cf7e67975d861e4b2df92301

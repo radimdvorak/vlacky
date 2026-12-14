@@ -26,19 +26,27 @@ Processing (all horizontal filters are cyclic, so the u=0/u=1 seam is
 seamless; see ``cyclic_gaussian_blur`` / ``cyclic_resize``):
 
 1. Isolated point-star spikes are capped at a multiple of a Gaussian
-   blurred copy of the map, then softly blurred. Extended structure
-   (the irregular star band, the dark Great Rift dust lanes in Cygnus /
-   Aquila, dark nebulae toward Sagittarius and Cassiopeia) is untouched
-   because the blur follows it; only lone spikes, which would alias and
-   would duplicate the HYG catalog stars, are pulled down.
-2. A small black pedestal is subtracted and a latitude taper fades the
-   map smoothly to exactly 0 beyond |b| = 55 deg, so the background
-   outside the Milky Way is true black for additive blending (the
-   Magellanic Clouds at b = -33 deg and b = -45 deg sit inside the band).
-3. A hue-preserving filmic rolloff (1 - exp(-gain * L)) / L exposure
-   curve and a partial desaturation toward luminance give the muted
-   silver-cream band: no exaggerated purple/blue nebulae.
-4. sRGB encoding; candidates are downscaled with cyclic wrap padding.
+   blurred copy of the map, then blended toward a wider Gaussian blur
+   (multiscale silky smoothing) so faint Gaia point sources no longer
+   read as sandy grain on the dark sky. Extended structure (the
+   irregular star band, the dark Great Rift dust lanes in Cygnus /
+   Aquila, dark nebulae toward Sagittarius and Cassiopeia) survives:
+   the blurs are a few source pixels (a few tenths of a degree), far
+   below the degree-scale dust lanes, and follow the diffuse band.
+2. A low background floor is subtracted (off-plane noise and the
+   faintest point sources fall to black), then a smooth latitude
+   envelope keeps |b| <= 24 deg at full strength and falls to exactly
+   0 by |b| = 48 deg, with soft circular windows around the LMC
+   (l = 280.5 deg, b = -32.9 deg) and the SMC (l = 302.8 deg,
+   b = -44.3 deg) so both Clouds stay inside the band. Pixels at
+   |b| >= 48 deg are forced to strict RGB 0 in the shipped PNG, so the
+   band mesh edge at |b| = 55 deg can never draw a hard step.
+3. A calm hue-preserving filmic rolloff (1 - exp(-gain * L)) / L
+   exposure curve and a partial desaturation toward luminance give
+   the muted silver-cream band: no exaggerated purple/blue nebulae
+   and no burnt-white galactic core.
+4. sRGB encoding; candidates are downscaled with cyclic wrap padding
+   and re-zeroed beyond |b| = 48 deg after quantization.
 
 Usage:
     python tools/astronomy/build_milky_way.py [--input <milkyway_2020_4k_gal.exr>]
@@ -67,14 +75,25 @@ CANDIDATE_WIDTHS = [1024, 2048, 4096]
 DEFAULT_WIDTH = 2048
 
 # --- Stylization parameters (linear source units, source is 0..~1) ---
-SPIKE_SIGMA = 1.5        # px at source resolution for the diffuse reference
-SPIKE_CAP_FACTOR = 2.2   # spike ceiling = factor * blurred + epsilon
-SPIKE_CAP_EPSILON = 0.01
-SOFT_SIGMA = 0.8         # gentle final smoothing of the capped spikes
-BLACK_PEDESTAL = 0.0045  # subtracted so the background reaches true 0
-TAPER_START_DEG = 55.0   # |b| where the fade to pole black begins
-TAPER_END_DEG = 90.0     # |b| = 90 (the poles) is exactly 0
-FILMIC_GAIN = 2.4        # exposure of the 1-exp(-gain*L) rolloff
+SPIKE_SIGMA = 2.0        # px at source resolution for the diffuse reference
+SPIKE_CAP_FACTOR = 1.7   # spike ceiling = factor * blurred + epsilon
+SPIKE_CAP_EPSILON = 0.005
+SMOOTH_SIGMA = 2.4       # px at source resolution for the silky diffuse blend
+SMOOTH_BLEND = 0.65      # weight of the wide blur in the multiscale smoothing
+SOFT_SIGMA = 0.9         # gentle final smoothing of the capped spikes
+BACKGROUND_FLOOR = 0.012  # subtracted off-plane noise floor (true black below)
+ENVELOPE_FULL_DEG = 24.0  # |b| up to here keeps the full natural structure
+ENVELOPE_ZERO_DEG = 48.0  # |b| from here on is exactly 0 (strict RGB black)
+# Soft circular windows keeping the Magellanic Clouds alive inside the
+# latitude envelope: (l_deg, b_deg, full_radius_deg, zero_radius_deg).
+CLOUD_WINDOWS = [
+    (280.5, -32.9, 4.5, 9.0),   # LMC
+    # The SMC window reaches exactly 0 before |b| = 48 deg on its
+    # meridian (centre -44.3 deg + 3.5 deg), so the strict zero rows
+    # beyond the envelope can never clip a still-lit window edge.
+    (302.8, -44.3, 1.2, 3.5),   # SMC
+]
+FILMIC_GAIN = 1.3        # calm exposure of the 1-exp(-gain*L) rolloff
 SATURATION = 0.50        # fraction of chroma kept (rest -> luminance grey)
 
 
@@ -131,26 +150,73 @@ def cyclic_gaussian_blur(image: np.ndarray, sigma: float, pad: int = 32) -> np.n
 
 
 def suppress_spikes(image: np.ndarray) -> np.ndarray:
-    """Cap isolated bright point spikes at the local diffuse level.
+    """Cap isolated bright point spikes, then smooth multiscale.
 
     The ceiling follows a blurred copy of the map, so extended bright
-    structure (galactic core, star clouds) passes through unchanged
-    while a lone hot pixel, whose blurred neighbourhood stays dark, is
-    pulled down to a faint diffuse glow instead of a hard clipping dot.
+    structure (galactic core, star clouds) passes through largely
+    unchanged while a lone hot pixel, whose blurred neighbourhood
+    stays dark, is pulled down to a faint diffuse glow instead of a
+    hard clipping dot. The capped map is then blended toward a wider
+    Gaussian blur (silky painterly glow): single faint Gaia sources
+    lose their sandy grain on the dark sky, while degree-scale band
+    structure and the dark dust lanes (whose edges are also degrees
+    wide) survive the few-pixel blur essentially untouched.
     """
     blur = cyclic_gaussian_blur(image, SPIKE_SIGMA)
     capped = np.minimum(image, blur * SPIKE_CAP_FACTOR + SPIKE_CAP_EPSILON)
-    return cyclic_gaussian_blur(capped, SOFT_SIGMA)
+    silky = cyclic_gaussian_blur(capped, SMOOTH_SIGMA)
+    work = capped * (1.0 - SMOOTH_BLEND) + silky * SMOOTH_BLEND
+    return cyclic_gaussian_blur(work, SOFT_SIGMA)
 
 
-def latitude_taper(height: int) -> np.ndarray:
-    """Per-row multiplier: 1 up to TAPER_START_DEG, smoothstep to 0 at
-    the poles. Row 0 is b=+90 (v=0 at the top of the SVS map)."""
+def _smoothstep01(t: np.ndarray) -> np.ndarray:
+    t = np.clip(t, 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def latitude_envelope(shape) -> np.ndarray:
+    """Per-pixel multiplier: 1 at |b| <= ENVELOPE_FULL_DEG, smoothstep
+    down to exactly 0 at |b| >= ENVELOPE_ZERO_DEG, raised near the
+    Magellanic Clouds by soft circular windows (angular distance to
+    each Cloud centre: 1 inside the full radius, 0 outside the zero
+    radius). Row 0 is b=+90 (v=0 at the top of the SVS map) and the
+    longitude follows u = 0.5 - l/360 (l increasing leftward). The
+    Clouds combine with the latitude falloff by the smooth screen
+    blend 1 - (1 - base) * (1 - window), so the result is continuous
+    everywhere and exactly 0 away from the Clouds at |b| >= 48 deg."""
+    height, width = shape
     rows = np.arange(height, dtype=np.float64)
     lat = 90.0 - (rows + 0.5) / float(height) * 180.0
-    t = np.clip((np.abs(lat) - TAPER_START_DEG) / (TAPER_END_DEG - TAPER_START_DEG), 0.0, 1.0)
-    smooth = t * t * (3.0 - 2.0 * t)
-    return (1.0 - smooth).astype(np.float32)
+    base = 1.0 - _smoothstep01(
+        (np.abs(lat) - ENVELOPE_FULL_DEG) / (ENVELOPE_ZERO_DEG - ENVELOPE_FULL_DEG))
+    envelope = np.repeat(base[:, None], width, axis=1)
+    cols = np.arange(width, dtype=np.float64)
+    lon = (0.5 - (cols + 0.5) / float(width)) * 360.0
+    lat_rad = np.deg2rad(lat)[:, None]
+    lon_rad = np.deg2rad(lon)[None, :]
+    window = np.zeros((height, width), dtype=np.float64)
+    for cloud_l, cloud_b, full_r, zero_r in CLOUD_WINDOWS:
+        cos_ang = (np.sin(lat_rad) * np.sin(np.deg2rad(cloud_b))
+                   + np.cos(lat_rad) * np.cos(np.deg2rad(cloud_b))
+                   * np.cos(lon_rad - np.deg2rad(cloud_l)))
+        ang = np.rad2deg(np.arccos(np.clip(cos_ang, -1.0, 1.0)))
+        cloud = 1.0 - _smoothstep01((ang - full_r) / (zero_r - full_r))
+        window = np.maximum(window, cloud)
+    envelope = 1.0 - (1.0 - envelope) * (1.0 - window)
+    return envelope.astype(np.float32)
+
+
+def zero_beyond_envelope(pixels: np.ndarray) -> np.ndarray:
+    """Force strict RGB 0 on every row at |b| >= ENVELOPE_ZERO_DEG in
+    a quantized pixel array (row 0 is b=+90). The downscale to the
+    shipped size can blend a partially-zero boundary row; this pass
+    makes the |b| >= 48 deg guarantee exact in the final PNG."""
+    height = pixels.shape[0]
+    rows = np.arange(height, dtype=np.float64)
+    lat = np.abs(90.0 - (rows + 0.5) / float(height) * 180.0)
+    out = np.array(pixels, copy=True)
+    out[lat >= ENVELOPE_ZERO_DEG] = 0
+    return out
 
 
 def srgb_encode(linear: np.ndarray) -> np.ndarray:
@@ -162,8 +228,8 @@ def srgb_encode(linear: np.ndarray) -> np.ndarray:
 def stylize(image: np.ndarray) -> np.ndarray:
     """Source-linear RGB -> display sRGB float in [0, 1]."""
     work = suppress_spikes(image)
-    work = np.maximum(work - BLACK_PEDESTAL, 0.0)
-    work = (work * latitude_taper(work.shape[0])[:, None, None]).astype(np.float32)
+    work = np.maximum(work - BACKGROUND_FLOOR, 0.0)
+    work = (work * latitude_envelope(work.shape[:2])[:, :, None]).astype(np.float32)
     luminance = np.dot(work, np.array([0.2126, 0.7152, 0.0722], dtype=np.float32))
     # Partial desaturation toward luminance (silver-cream, muted).
     work = luminance[:, :, None] + SATURATION * (work - luminance[:, :, None])
@@ -278,7 +344,8 @@ def main(argv=None) -> int:
     for cand_w in CANDIDATE_WIDTHS:
         cand_h = cand_w // 2
         resized = cyclic_resize(srgb, cand_w, cand_h)
-        pixels = np.clip(np.round(resized * 255.0), 0, 255).astype(np.uint8)
+        pixels = zero_beyond_envelope(
+            np.clip(np.round(resized * 255.0), 0, 255).astype(np.uint8))
         path = candidates_dir / f"milky_way_{cand_w}x{cand_h}.png"
         Image.fromarray(pixels, mode="RGB").save(path)
         data = path.read_bytes()
@@ -302,8 +369,8 @@ def main(argv=None) -> int:
 
     out_path = output_dir / "milky_way.png"
     out_path.write_bytes(chosen_bytes)
-    chosen_pixels = np.asarray(Image.fromarray(
-        np.clip(np.round(cyclic_resize(srgb, width, height) * 255.0), 0, 255).astype(np.uint8)))
+    chosen_pixels = zero_beyond_envelope(np.asarray(Image.fromarray(
+        np.clip(np.round(cyclic_resize(srgb, width, height) * 255.0), 0, 255).astype(np.uint8))))
     regions = {name: round(region_mean_luminance(chosen_pixels, *box), 2)
                for name, box in REGIONS.items()}
     seam = seam_stats(chosen_pixels)
@@ -330,10 +397,10 @@ def main(argv=None) -> int:
         "resolution_candidates": candidates,
         "candidates_dir": "%TEMP%\\vlacky-asky3-mw-res (scratch only, not shipped)",
         "processing": {
-            "spike_suppression": f"cap at {SPIKE_CAP_FACTOR} x Gaussian(sigma={SPIKE_SIGMA}px) + {SPIKE_CAP_EPSILON}, then Gaussian(sigma={SOFT_SIGMA}px); all filters wrap cyclically in x",
-            "background": f"subtract pedestal {BLACK_PEDESTAL}, then smoothstep latitude taper {TAPER_START_DEG}..{TAPER_END_DEG} deg to exactly 0 at the poles",
-            "tone": f"hue-preserving filmic exposure 1-exp(-{FILMIC_GAIN}*L), partial desaturation SATURATION={SATURATION} toward luminance, sRGB encode",
-            "resize": "cyclic wrap-padded INTER_AREA downscale (seamless u=0/u=1)",
+            "spike_suppression": f"cap at {SPIKE_CAP_FACTOR} x Gaussian(sigma={SPIKE_SIGMA}px) + {SPIKE_CAP_EPSILON}, blend {SMOOTH_BLEND} toward Gaussian(sigma={SMOOTH_SIGMA}px), then Gaussian(sigma={SOFT_SIGMA}px); all filters wrap cyclically in x (multiscale silky smoothing, kills sandy Gaia grain, keeps degree-scale dust lanes)",
+            "background": f"subtract background floor {BACKGROUND_FLOOR}, then smooth latitude envelope: full to {ENVELOPE_FULL_DEG} deg, smoothstep to exactly 0 at {ENVELOPE_ZERO_DEG} deg, with soft circular windows {CLOUD_WINDOWS} (l, b, full radius, zero radius in degrees; LMC then SMC); rows at |b| >= {ENVELOPE_ZERO_DEG} deg forced to strict RGB 0 after quantization",
+            "tone": f"calm hue-preserving filmic exposure 1-exp(-{FILMIC_GAIN}*L), partial desaturation SATURATION={SATURATION} toward luminance, sRGB encode (no burnt-white core)",
+            "resize": "cyclic wrap-padded INTER_AREA downscale (seamless u=0/u=1), envelope zero rows re-applied after quantization",
         },
         "region_mean_luminance_srgb255": regions,
         "seam": seam,
