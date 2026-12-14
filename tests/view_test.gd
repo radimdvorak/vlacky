@@ -1290,6 +1290,46 @@ func _window_warmth_polish_checks(view) -> void:
 	_check(continuous and monotonic_all, "Window warmth effective brightness never drops between adjacent samples (0, 0.02, 0.05..1) and stays continuous (max step %.3f)" % max_step)
 	_check(min_total >= day_total * 0.5, "Window warmth never dips below half the day-glass brightness at any warmth (min %.3f vs day %.3f; low-warmth regression guard)" % [min_total, day_total])
 	_check(same_mat and view._window_material_for(1.0) == view._window_night_material(), "Every warmth above 0.02 (full Night included) uses the one warm window material")
+	# Per-texel first-step continuity (review P2 round 3): glass and
+	# mullion brightness separately (not the texture average) must not
+	# jump between warmth 0, 0.02, 0.05, 0.1, 0.2, and neither may dip
+	# below half the day glass. The full-pattern texture previously
+	# dropped the mullion to ~half day brightness in the first step.
+	var texel_lum := func(mat, px, py) -> float:
+		if mat.albedo_texture == null:
+			return 1.0
+		var img: Image = mat.albedo_texture.get_image()
+		var p := img.get_pixel(px, py)
+		return 0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b
+	var eff_of := func(mat, texel) -> float:
+		var tot: float = (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * texel * 0.35
+		if mat.emission_enabled:
+			tot += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * texel * mat.emission_energy_multiplier
+		return tot
+	var glass_px := Vector2i(int(0.25 * 96), int(0.125 * 96))
+	var mull_px := Vector2i(int((1.0 / 6.0) * 96), int(0.125 * 96))
+	var prev_glass := -1.0
+	var prev_mull := -1.0
+	var day_glass := -1.0
+	var jump_glass := 0.0
+	var jump_mull := 0.0
+	var min_glass := 1e9
+	var min_mull := 1e9
+	for t in [0.0, 0.02, 0.05, 0.1, 0.2]:
+		var m: StandardMaterial3D = view._window_material_for(t)
+		var eg := float(eff_of.call(m, float(texel_lum.call(m, glass_px.x, glass_px.y))))
+		var em := float(eff_of.call(m, float(texel_lum.call(m, mull_px.x, mull_px.y))))
+		if day_glass < 0.0:
+			day_glass = eg
+		if prev_glass >= 0.0:
+			jump_glass = maxf(jump_glass, absf(eg - prev_glass))
+			jump_mull = maxf(jump_mull, absf(em - prev_mull))
+		prev_glass = eg
+		prev_mull = em
+		min_glass = minf(min_glass, eg)
+		min_mull = minf(min_mull, em)
+	_check(jump_glass <= 0.05 and jump_mull <= 0.05, "Window glass and mullion texels separately show no step over 0.05 between warmth 0, 0.02, 0.05, 0.1, 0.2 (glass %.3f mullion %.3f)" % [jump_glass, jump_mull])
+	_check(min_glass >= day_glass * 0.5 and min_mull >= day_glass * 0.5, "Window glass and mullion texels never dip below half the day glass in the first warmth steps (min glass %.3f mullion %.3f vs day %.3f)" % [min_glass, min_mull, day_glass])
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
 	var sat_of := func(c: Color) -> float:

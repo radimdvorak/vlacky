@@ -3047,15 +3047,32 @@ static func window_albedo_factor(intensity: float) -> float:
 	return lerpf(1.18, 0.14, smoothstep(0.0, 0.5, intensity))
 
 
+## Pattern contrast of the warm pane texture at a warmth (review P2
+## round 3): 0 at warmth 0 (a flat texel, so the pane is exactly the
+## smooth day glass — flat 1/1.18 cancels the albedo factor's 1.18
+## start), rising smoothly to the full mullion/gradient pattern by
+## warmth 1. Baking the full pattern in from the first lit step made
+## the mullion brightness jump to ~half in one 1/20 step while the
+## emission was still at 5 %.
+static func window_texture_contrast(intensity: float) -> float:
+	return smoothstep(0.0, 1.0, clampf(intensity, 0.0, 1.0))
+
+
+## Flat pane texel at zero pattern contrast: 1/1.18, so flat texture
+## times the warmth-0 albedo factor (1.18) is exactly the day glass.
+const WINDOW_FLAT_TEXEL := 0.8475
+
+
 ## Window pane texture for the warm material: a gentle vertical
 ## gradient (lit pane brighter at the top, dimmer at the sill) with a
 ## mullion cross. BoxMesh UVs are a six-face atlas (front face u
 ## 0..1/3, v 0..0.5), so the bars sit at u = 1/6, 1/2, 5/6 and
 ## v = 1/4, 3/4 — every face centre gets its cross. One texture on the
 ## existing single MultiMesh batch: no extra draw calls, no lights.
-func _make_window_warm_texture(brightness: float) -> ImageTexture:
+func _make_window_warm_texture(brightness: float, contrast := 1.0) -> ImageTexture:
 	var size := 96
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var c := clampf(contrast, 0.0, 1.0)
 	for y in size:
 		var v := (float(y) + 0.5) / float(size)
 		var grad := lerpf(1.0, 0.76, v)
@@ -3068,7 +3085,12 @@ func _make_window_warm_texture(brightness: float) -> ImageTexture:
 			for bv in [0.25, 0.75]:
 				if absf(v - bv) < 0.020:
 					m = minf(m, 0.62)
-			var s := clampf(grad * m * brightness, 0.0, 1.0)
+			var pattern := clampf(grad * m * brightness, 0.0, 1.0)
+			# Contrast ramp (review P2 round 3): mix the pattern toward
+			# the flat texel, so at warmth 0 the pane is uniform smooth
+			# glass and mullion/gradient fade in gradually with warmth.
+			# At contrast 1 this is the original full pattern.
+			var s := lerpf(WINDOW_FLAT_TEXEL * brightness, pattern, c)
 			image.set_pixel(x, y, Color(s, s, s, 1.0))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
@@ -3145,6 +3167,13 @@ func _window_material_for(intensity: float) -> Material:
 	var clamped := clampf(intensity, 0.0, 1.0)
 	warm.emission_energy_multiplier = clamped
 	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
+	# Pattern contrast ramp (review P2 round 3): rebake the pane
+	# texture mixed from flat to full pattern by warmth. Game callers
+	# pass the 1/20-quantized intensity, so this runs only on a step
+	# change, never per frame; still the one shared material/batch.
+	_window_warm_tex = _make_window_warm_texture(1.0, window_texture_contrast(clamped))
+	warm.albedo_texture = _window_warm_tex
+	warm.emission_texture = _window_warm_tex
 	return warm
 
 

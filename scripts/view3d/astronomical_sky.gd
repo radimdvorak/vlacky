@@ -161,6 +161,8 @@ var _fb_last_day_mix := -1.0
 ## baked into the fallback texture colour (never its alpha).
 var _fb_attenuation_current := 1.0
 var _fb_last_attenuation := -1.0
+var _fb_warm_current := 0.0
+var _fb_last_warm := -1.0
 ## -1 = automatic (from phase + illuminated fraction); set_moon_light sets
 ## an explicit 0..1 multiplier (the II-C DayLight hook, fed locally until
 ## then). Read by the moon-disc brightness and the water glint (II-E).
@@ -1136,13 +1138,18 @@ func _place_bodies() -> void:
 			_fb_sky_current = sky_at_moon
 			_fb_day_mix_current = _body_sky_brightness * 0.85
 			_fb_attenuation_current = moon_alpha
+			_fb_warm_current = moon_warm
 			_refresh_fallback_moon()
-			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
 			# Coverage stays 1 (review P2): the day/weather attenuation
 			# is baked into the texture colour by
 			# _refresh_fallback_moon, never into this alpha, so no
-			# star shows through the dark limb.
-			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, 1.0))
+			# star shows through the dark limb. The material stays
+			# WHITE (review P2 round 3): the horizon warmth is baked
+			# into the lit part only, before the sky melt — tinting
+			# here would also tint the sky-coloured dark limb, which
+			# must blend into the sky untouched (blue channel was
+			# pulled to ~0.80 at 5 deg altitude).
+			_write_uniform(_moon_std_material, "albedo_color", Color(1, 1, 1, 1))
 	else:
 		# Below the horizon (or by day) nothing bakes: drop the pending
 		# flag so refresh does not force a body pass per frame until
@@ -1180,6 +1187,7 @@ func _make_moon_std_material() -> StandardMaterial3D:
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_ALWAYS
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.render_priority = 2
+	mat.albedo_color = Color(1, 1, 1, 1)
 	return mat
 
 
@@ -1227,6 +1235,8 @@ func _fallback_moon_needs_regen() -> bool:
 		return true
 	if _fb_last_attenuation < 0.0 or absf(_fb_attenuation_current - _fb_last_attenuation) > 0.05:
 		return true
+	if _fb_last_warm < 0.0 or absf(_fb_warm_current - _fb_last_warm) > 0.05:
+		return true
 	if absf(_wrap180_deg(moon_q_deg - _fb_last_q)) > 1.0:
 		return true
 	if absf(moon_k - _fb_last_k) > 0.005:
@@ -1255,8 +1265,16 @@ func _refresh_fallback_moon() -> void:
 		return
 	_fb_pending = false
 	_fb_last_msec = now
-	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()), _fb_sky_current, _fb_day_mix_current, _fb_attenuation_current)
-	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
+	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()), _fb_sky_current, _fb_day_mix_current, _fb_attenuation_current, _fb_warm_current)
+	# Same size/format every bake (FALLBACK_MOON_SIZE RGBA8): reuse the
+	# texture via update() instead of allocating a new ImageTexture
+	# per attenuation/phase change (review P3); the 250 ms throttle
+	# above still bounds how often this runs.
+	var existing := _moon_std_material.albedo_texture as ImageTexture
+	if existing != null and existing.get_width() == image.get_width() and existing.get_height() == image.get_height() and existing.get_format() == image.get_format():
+		existing.update(image)
+	else:
+		_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
 	fallback_moon_regens += 1
 	_fb_last_k = moon_k
 	_fb_last_elong = moon_elong_deg
@@ -1266,6 +1284,7 @@ func _refresh_fallback_moon() -> void:
 	_fb_last_sky = _fb_sky_current
 	_fb_last_day_mix = _fb_day_mix_current
 	_fb_last_attenuation = _fb_attenuation_current
+	_fb_last_warm = _fb_warm_current
 
 
 ## Half-size copy of the surface map for fast nearest sampling while
@@ -1301,7 +1320,7 @@ func _sample_surface_small(uv: Vector2) -> Color:
 ## orients itself to the zenith-projected frame, so camera moves never
 ## rebake — only phase geometry, a materially changed sky colour or
 ## attenuation do (see _fallback_moon_needs_regen).
-func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0, sky_color_value := Color(0.047, 0.094, 0.188), day_mix := 0.0, attenuation := 1.0) -> Image:
+func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0, sky_color_value := Color(0.047, 0.094, 0.188), day_mix := 0.0, attenuation := 1.0, warm := 0.0) -> Image:
 	var size := FALLBACK_MOON_SIZE
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var q := deg_to_rad(q_deg)
@@ -1332,6 +1351,11 @@ func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0
 				surf.r * diffuse * 1.02 * 1.9 * limb,
 				surf.g * diffuse * 1.9 * limb,
 				surf.b * diffuse * 0.96 * 1.9 * limb)
+			# Horizon warmth on the LIT part only, before the sky melt
+			# (review P2 round 3; mirrors moon_disc.gdshader): the
+			# material stays white, so the sky-coloured dark limb
+			# blends into the sky untouched.
+			lit_col = lit_col.lerp(Color(lit_col.r * 1.18, lit_col.g * 0.82, lit_col.b * 0.58), clampf(warm, 0.0, 1.0) * 0.65)
 			var rim := smoothstep(0.86, 1.0, sqrt(r2))
 			var dark := moon_dark_color(sky_color_value, surf, lit, day_mix, rim)
 			var col := dark.lerp(lit_col, lit)
