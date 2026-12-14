@@ -198,6 +198,22 @@ func run() -> void:
 			comparison.sky_bench_renderer = sky_renderer_value
 		if arg.begins_with("--sky-bench-datetime="):
 			comparison.sky_bench_datetime = arg.trim_prefix("--sky-bench-datetime=")
+		if arg.begins_with("--sky-bench-milky-way="):
+			var milky_way_value: String = arg.trim_prefix("--sky-bench-milky-way=").to_lower()
+			if milky_way_value not in ["on", "off"]:
+				push_error("Unknown --sky-bench-milky-way; use on or off")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_milky_way = milky_way_value
+		if arg.begins_with("--sky-bench-planets="):
+			var planets_value: String = arg.trim_prefix("--sky-bench-planets=").to_lower()
+			if planets_value not in ["on", "off"]:
+				push_error("Unknown --sky-bench-planets; use on or off")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_planets = planets_value
 		if arg.begins_with("--steady-from="): comparison.steady_from = clampf(float(arg.trim_prefix("--steady-from=")), 0.0, 600.0)
 		if arg.begins_with("--perf-fixes=") and not PerfFixes.apply(arg.trim_prefix("--perf-fixes=")):
 			push_error("Unknown --perf-fixes: " + arg)
@@ -244,8 +260,8 @@ func run() -> void:
 		comparison.free()
 		quit(1)
 		return
-	elif not comparison.sky_bench_phase.is_empty() or not comparison.sky_bench_mode.is_empty() or not comparison.sky_bench_renderer.is_empty():
-		push_error("--sky-bench-phase/--sky-bench-mode/--sky-bench-renderer require --hitch-gameplay")
+	elif not comparison.sky_bench_phase.is_empty() or not comparison.sky_bench_mode.is_empty() or not comparison.sky_bench_renderer.is_empty() or not comparison.sky_bench_milky_way.is_empty() or not comparison.sky_bench_planets.is_empty():
+		push_error("--sky-bench-phase/--sky-bench-mode/--sky-bench-renderer/--sky-bench-milky-way/--sky-bench-planets require --hitch-gameplay")
 		comparison.free()
 		quit(1)
 		return

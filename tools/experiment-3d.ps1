@@ -72,7 +72,10 @@ param(
     [ValidateSet('','auto','shader','standard')][string]$SkyBenchRenderer = '',
     # Optional fixed sky instant (YYYY-MM-DDTHH:MM[:SS]) for the A/B, e.g.
     # placing the Moon above or below the horizon at night.
-    [string]$SkyBenchDatetime = ''
+    [string]$SkyBenchDatetime = '',
+    # Astronomical Sky III deep-sky toggles (empty keeps production).
+    [ValidateSet('','on','off')][string]$SkyBenchMilkyWay = '',
+    [ValidateSet('','on','off')][string]$SkyBenchPlanets = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -116,9 +119,11 @@ if ($HitchGameplay -and $Fixture -eq 'demo') { throw 'hitch_gameplay vyžaduje -
 if ($HitchNoProbes -and -not $HitchGameplay) { throw '-HitchNoProbes platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchThreshold -gt 0 -or $HitchMinorThreshold -gt 0 -or $HitchSeconds -gt 0 -or $HitchViews -ne 'both')) { throw 'Hitch parametry platí jen s -HitchGameplay.' }
 if (-not $HitchGameplay -and ($HitchShadows -or $HitchWalkLimit -ne '' -or $HitchTrafficOff -or $HitchViewportScale -lt 1.0)) { throw 'Hitch přepínače platí jen s -HitchGameplay.' }
-if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime platí jen s -HitchGameplay.' }
+if (-not $HitchGameplay -and ($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime -or $SkyBenchMilkyWay -or $SkyBenchPlanets)) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime/-SkyBenchMilkyWay/-SkyBenchPlanets platí jen s -HitchGameplay.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
+$SkyBenchMilkyWay = $SkyBenchMilkyWay.ToLowerInvariant()
+$SkyBenchPlanets = $SkyBenchPlanets.ToLowerInvariant()
 $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_gameplay nepoužívejte; použijte -HitchViewportScale (fyzický rozměr viewportu).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
@@ -175,6 +180,8 @@ if ($HitchGameplay) {
     if ($SkyBenchMode) { $userArguments += ('"--sky-bench-mode={0}"' -f $SkyBenchMode) }
     if ($SkyBenchRenderer) { $userArguments += ('"--sky-bench-renderer={0}"' -f $SkyBenchRenderer) }
     if ($SkyBenchDatetime) { $userArguments += ('"--sky-bench-datetime={0}"' -f $SkyBenchDatetime) }
+    if ($SkyBenchMilkyWay) { $userArguments += ('"--sky-bench-milky-way={0}"' -f $SkyBenchMilkyWay) }
+    if ($SkyBenchPlanets) { $userArguments += ('"--sky-bench-planets={0}"' -f $SkyBenchPlanets) }
     if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
     if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
     if ($HitchTrafficOff) { $userArguments += '--hitch-traffic-off' }

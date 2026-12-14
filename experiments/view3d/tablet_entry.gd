@@ -56,6 +56,10 @@ var request_sky_datetime := ""
 ## Fixed sky weather from the request JSON (hitch_gameplay only; empty
 ## keeps the fixture weather). Applied through Main._set_weather.
 var request_sky_weather := ""
+## Astronomical Sky III deep-sky toggles from the request JSON (''|on|off;
+## III+ APKs only, empty keeps production).
+var request_sky_milky_way := ""
+var request_sky_planets := ""
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -562,6 +566,14 @@ func _maybe_run_request() -> void:
 	if request_sky_weather != "" and request_sky_weather not in ["clear", "rain", "snow", "fog"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámé počasí oblohy: ", parsed.get("sky_weather"), ")")
 		return
+	request_sky_milky_way = str(parsed.get("sky_milky_way", "")).to_lower()
+	if request_sky_milky_way != "" and request_sky_milky_way not in ["on", "off"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámá Mléčná dráha: ", parsed.get("sky_milky_way"), ")")
+		return
+	request_sky_planets = str(parsed.get("sky_planets", "")).to_lower()
+	if request_sky_planets != "" and request_sky_planets not in ["on", "off"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámé planety: ", parsed.get("sky_planets"), ")")
+		return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -738,6 +750,8 @@ func start(action: String) -> void:
 		comparison.sky_bench_season_auto_seconds = request_season_auto_seconds
 		comparison.sky_bench_datetime = request_sky_datetime
 		comparison.sky_bench_weather = request_sky_weather
+		comparison.sky_bench_milky_way = request_sky_milky_way
+		comparison.sky_bench_planets = request_sky_planets
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"
