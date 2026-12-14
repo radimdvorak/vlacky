@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Opraveno zaseknutí aut u křižovatky: vozidla dál před ní teď sama rozjedou, místo aby stála navždy.
+- Auta a autobusy se už nezaseknou u křižovatky s krátkou odbočkou.
 
 ## [0.40.0] – 2026-12-14
 

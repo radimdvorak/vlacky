@@ -146,8 +146,9 @@ var _pedestrian_by_road: Dictionary = {}
 ## Per junction node: incoming lane keys (as in the leader index) and outward
 ## directions of its roads. Cleared with every road network change.
 var _arm_cache: Dictionary = {}
-## Junction trims (see _trim) for the network serial in _trim_serial.
+## Junction trims (see _trim) for the network serial in _trim_serial, raised and unraised.
 var _trim_cache: Dictionary = {}
+var _trim_cache_unraised: Dictionary = {}
 var _trim_serial := -1
 ## Road time driven so far (never saved). A vehicle giving way remembers when it
 ## started, so all drivers compare the same waits within a step.
@@ -698,14 +699,15 @@ func _trim(edge_id: int, node: int, raised := true) -> float:
 	var edge: Dictionary = network.edges[edge_id]
 	if network.nodes[node].ports.size() < 2: return minf(APPROACH, edge.length * 0.3)
 	var junction: bool = network.nodes[node].ports.size() > 2 or _arms_bend(node)
-	if not raised: return _junction_trim(edge_id, node, false) if junction else minf(APPROACH, edge.length * 0.3)
 	if network.serial != _trim_serial:
 		_trim_serial = network.serial
 		_trim_cache.clear()
+		_trim_cache_unraised.clear()
 	var key := Vector2i(edge_id, node)
-	if not _trim_cache.has(key):
-		_trim_cache[key] = _junction_trim(edge_id, node) if junction else minf(APPROACH, edge.length * 0.3)
-	return _trim_cache[key]
+	var cache: Dictionary = _trim_cache if raised else _trim_cache_unraised
+	if not cache.has(key):
+		cache[key] = _junction_trim(edge_id, node, raised) if junction else minf(APPROACH, edge.length * 0.3)
+	return cache[key]
 
 
 ## Whether the two arms of a two-port node bend into a corner rather than run on straight.
@@ -1241,7 +1243,7 @@ func _free_exit(car: Node2D) -> void:
 		var sign = _sign_at(node)
 		if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
 			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
-	# 0 = no plan adopted, 1 = adopted, 2 = a roomy plan was blocked by a vehicle only.
+	# 0 = no plan adopted, 1 = adopted, 2 = the car's own drawn exit is blocked by a vehicle.
 	var try_ports := func(ports: Array, indexed: bool) -> int:
 		var result := 0
 		for i in ports.size():
@@ -1251,9 +1253,12 @@ func _free_exit(car: Node2D) -> void:
 				# test the entire curve before transferring the reservation.
 				if bend_scale != 1.0 and car.wait_seconds < YIELD_AFTER: continue
 				var plan := _plan(car, node, trim, i, bend_scale, {} if indexed else ports[i])
-				if (not yielding and plan == car.plan) or _turn_blocked(car, plan) or _entry_reserved(plan): continue
+				if not yielding and plan == car.plan:
+					if not _maneuver_clear(car, plan): result = 2
+					continue
+				if _turn_blocked(car, plan) or _entry_reserved(plan): continue
 				if not _maneuver_clear(car, plan):
-					result = 2
+					if plan == car.plan: result = 2
 					continue
 				# Turning left instead would cut across oncoming traffic it has to give
 				# way to: leave that exit until the oncoming car has gone (it may take
@@ -1268,12 +1273,13 @@ func _free_exit(car: Node2D) -> void:
 		return result
 	var roomy_result: int = try_ports.call(_exit_ports(car, node), true)
 	if roomy_result == 1: return
-	# No roomy exit clears, and a vehicle (not a crossing or a pedestrian) is what
-	# blocks them: after a long wait a car (never a bus, whose tail would swing
+	# No roomy exit clears, and the car's own drawn exit is the blocked one (its
+	# curve fails body clearance; crossing-blocked exits were already skipped
+	# above): after a long wait a car (never a bus, whose tail would swing
 	# through the junction while turning round in a short stub, see `_stub_holds`)
 	# may clear the junction into such a stub and turn round there once the
 	# junction is empty (Town seed 202612143).
-	if roomy_result == 2 and car.kind != "bus" and car.wait_seconds >= PRIORITY_GIVE_UP and not _turn_blocked(car):
+	if roomy_result == 2 and car.kind != "bus" and car.wait_seconds >= PRIORITY_GIVE_UP:
 		var ports: Array = _exit_ports(car, node)
 		var stub_ports: Array = network.nodes[node].ports.filter(func(port): return (port.edge != car.edge or port.direction != -car.direction) and not (port in ports))
 		try_ports.call(stub_ports, false)
