@@ -318,6 +318,9 @@ func _run() -> void:
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
 	await _env_panel_3d_checks()
+	await _modal_input_lock_checks(view)
+	await _hud_touch_checks(view)
+	await _pointer_stick_checks(view)
 	toolbar.activate(Action.VIEW_MAP)
 	toolbar.activate(Action.VIEW_3D)
 	_check(view.mode == ViewMode.CAB and toolbar._view_3d.selected, "The 3D button reopens the last used 3D view")
@@ -406,6 +409,7 @@ func _run() -> void:
 	await _dst_panel_modes_checks()
 	await _auto_off_window_edge_checks()
 	await _day_events_prefetch_checks()
+	await _input_stress_checks(_world.view_mode)
 	await _finish()
 
 
@@ -857,6 +861,139 @@ func _sky_panel_3d_checks() -> void:
 	_world._apply_sky_preference()
 
 
+## Regression: modal panels opened over 3D must own their input. ViewMode used
+## to run its `_input` before the panels, so a click inside a panel started a
+## camera gesture and the panel never saw the release; Escape left 3D instead
+## of closing the panel, and a panel overlapping the cab picker opened it
+## behind the panel.
+func _modal_input_lock_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	var real_fetcher = _world._updater.fetcher
+	_world._updater.fetcher = func(_url): return OK
+	var yaw0: float = view._look_yaw
+	var focus0: Vector3 = view._focus
+	# Zvuk: mouse inside, drag over the dimmed background, Escape, reopen, Zavřít.
+	await _open_world_action(Action.AUDIO)
+	_check(_world._audio_panel.opened and view.mode == ViewMode.CAB, "Audio panel opens over 3D from the world menu")
+	var music_on: bool = _world._audio_panel._music_on()
+	_tap(_world._audio_panel.target_rect("music_toggle").get_center())
+	await process_frame
+	_check(_world._audio_panel.opened and _world._audio_panel._music_on() != music_on and not view._cab_picker.opened, "Mouse click inside the Audio panel works in 3D and changes its switch")
+	_check_input_clean(view, "Audio panel mouse click")
+	_drag_dimmed_bg(view, "Audio")
+	_escape_key()
+	await process_frame
+	_check(not _world._audio_panel.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the Audio panel and stays in 3D")
+	await _open_world_action(Action.AUDIO)
+	_tap(_world._audio_panel.target_rect("close").get_center())
+	await process_frame
+	_check(not _world._audio_panel.opened, "Audio Zavřít button closes the panel in 3D")
+	_check_toolbar_pulse(view, "after Audio panel")
+	# Obloha: mouse and touch inside, overlap with the cab picker selector.
+	await _open_world_action(Action.SKY_SETTINGS)
+	var sky = _world._sky_panel
+	var state = _world.sky_state
+	_check(sky.opened and view.mode == ViewMode.CAB, "Sky panel opens over 3D from the world menu")
+	var selector_rect: Rect2 = view._cab_picker._selector.get_global_rect()
+	var overlap: Rect2 = sky._panel.intersection(selector_rect)
+	_check(overlap.has_area(), "Sky panel overlaps the cab picker selector at 1280x720")
+	var twinkle_before: bool = state.twinkle_enabled
+	_tap(sky.target_rect("twinkle").get_center())
+	await process_frame
+	_check(sky.opened and state.twinkle_enabled != twinkle_before and not view._cab_picker.opened, "Mouse click inside the Sky panel works in 3D")
+	_touch_tap(31, overlap.get_center())
+	await process_frame
+	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the selector overlap stays with the Sky panel, picker stays closed")
+	_check_input_clean(view, "Sky panel overlap tap")
+	_drag_dimmed_bg(view, "Sky")
+	_escape_key()
+	await process_frame
+	_check(not sky.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the Sky panel and stays in the cab")
+	await _open_world_action(Action.SKY_SETTINGS)
+	_touch_tap(32, sky.target_rect("close").get_center())
+	await process_frame
+	_check(not sky.opened, "Touch on Sky Zavřít closes the panel in 3D")
+	_check_toolbar_pulse(view, "after Sky panel")
+	# Aktualizace and Hlášení chyb share the update panel.
+	for spec in [[Action.UPDATE, _world._updater.panel, "Update"], [Action.DIAGNOSTICS, _world._crash_reports.panel, "Crash reports"]]:
+		var panel = spec[1]
+		await _open_world_action(spec[0])
+		await process_frame
+		_check(panel.opened and view.mode == ViewMode.CAB, "%s panel opens over 3D from the world menu" % spec[2])
+		_tap(panel._panel.get_global_rect().get_center())
+		await process_frame
+		_check(panel.opened and not view._cab_picker.opened, "Click inside the %s panel keeps it open in 3D" % spec[2])
+		_check_input_clean(view, spec[2] + " panel click")
+		_drag_dimmed_bg(view, spec[2])
+		_escape_key()
+		await process_frame
+		_check(not panel.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the %s panel and stays in 3D" % spec[2])
+		await _open_world_action(spec[0])
+		await process_frame
+		_tap(panel._close.get_global_rect().get_center())
+		await process_frame
+		_check(not panel.opened, "%s Zavřít closes the panel in 3D" % spec[2])
+		_check_toolbar_pulse(view, "after " + spec[2] + " panel")
+	_world._updater.fetcher = real_fetcher
+	_check(is_equal_approx(view._look_yaw, yaw0) and view._focus == focus0, "Modal checks never move the 3D camera")
+
+
+func _open_world_action(action: int) -> void:
+	var tb = _world._toolbar
+	if not tb.group_menu_open(Main.Toolbar.Action.WORLD):
+		_tap(tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center())
+		await process_frame
+		await process_frame
+	var button: Control = tb._buttons[action]
+	if button != null and not Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(button.get_global_rect()):
+		tb.scroll_menu_by(400.0)
+		await process_frame
+	_tap(button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+
+
+func _drag_dimmed_bg(view: ViewMode, label: String) -> void:
+	var yaw: float = view._look_yaw
+	var focus: Vector3 = view._focus
+	_touch(33, true, Vector2(60, 360))
+	_drag(33, Vector2(220, 440), Vector2(160, 80))
+	_touch(33, false, Vector2(220, 440))
+	_check(is_equal_approx(view._look_yaw, yaw) and view._focus == focus, "Drag over the dimmed background does not move the camera (%s open)" % label)
+
+
+func _escape_key() -> void:
+	var event := InputEventKey.new()
+	event.keycode = KEY_ESCAPE
+	event.physical_keycode = KEY_ESCAPE
+	event.pressed = true
+	root.push_input(event, true)
+
+
+func _touch_tap(index: int, pos: Vector2) -> void:
+	_touch(index, true, pos)
+	_touch(index, false, pos)
+
+
+func _check_toolbar_pulse(view: ViewMode, label: String) -> void:
+	var pause_c: Vector2 = _world._toolbar._pause.get_global_rect().get_center()
+	_tap(pause_c)
+	_check(_world.simulation_paused, "Toolbar pause reacts at once %s" % label)
+	_tap(pause_c)
+	_check(not _world.simulation_paused, "Toolbar resume reacts at once %s" % label)
+	_check_input_clean(view, "toolbar pulse " + label)
+
+
+func _check_input_clean(view: ViewMode, label: String) -> void:
+	if _world.has_method("input_state_snapshot"):
+		var snap: Dictionary = _world.call("input_state_snapshot")
+		var vm: Dictionary = snap.get("view_mode", {})
+		_check(snap.get("active_index", -99) == -1 and (snap.get("touches", {1: 1}) as Dictionary).is_empty() and not snap.get("touch_panning", true) and int(snap.get("mouse_pan_buttons", -1)) == 0 and (snap.get("resume_pointers", [1]) as Array).is_empty() and not vm.is_empty() and (vm.get("touches", {1: 1}) as Dictionary).is_empty() and int(vm.get("drag_mouse", -1)) == MOUSE_BUTTON_NONE and int(vm.get("cab_pointer", -1)) == -2 and int(vm.get("hud_pointer", -1)) == -2, "No stuck input %s (snapshot %s)" % [label, str(snap)])
+		return
+	_check(_world._active_index == -1 and _world._touches.is_empty() and not _world._touch_panning and _world._mouse_pan_buttons == 0 and _world._resume_pointers.is_empty() and view._touches.is_empty() and view._drag_mouse == MOUSE_BUTTON_NONE and view._cab_picker._pointer == -2, "No stuck input %s" % label)
+
+
 ## II-F follow-up: the always-visible 3D Environment button and its
 ## popover (day phases + seasons, the toolbar's own ToolButtons). Taps go
 ## through the same Main API as 2D (history steps included), a tap outside
@@ -965,6 +1102,366 @@ func _env_panel_3d_checks() -> void:
 	await _settle()
 	_check(view.mode == ViewMode.CAB, "Back in the cab for the following checks")
 	_world.record_object_history = recording
+
+
+## Regression: the 3D HUD buttons are STOP Controls; with touch-to-mouse
+## emulation off they never fired on a real touch and the touch leaked into
+## the hidden 2D map. The Environment button also sat under the open world
+## menu and swallowed its taps.
+func _hud_touch_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	var tracks_before: int = _world._tracks.size()
+	_check(view.mode == ViewMode.CAB, "HUD touch checks start in the cab")
+	_touch_tap(41, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open and view.mode == ViewMode.CAB, "Touch on the 3D Environment button opens its popover")
+	_check_input_clean(view, "env touch open")
+	_touch_tap(42, view._env_phase_buttons[Action.NIGHT].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "night" and view._env_open, "Touch on a popover phase button sets the phase")
+	_touch_tap(43, view._env_phase_buttons[Action.DAY].get_global_rect().get_center())
+	await process_frame
+	_touch_tap(44, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "day" and not view._env_open, "Touch toggles the Environment popover closed again")
+	_touch_tap(45, view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE, "Touch on the bird's-eye button leaves the cab")
+	_touch_tap(46, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB, "Touch on the cab button returns to the cab")
+	var chase_before: bool = _world.chase_camera
+	_touch_tap(47, view._chase_button.get_global_rect().get_center())
+	await process_frame
+	view._process(0.0)
+	_check(_world.chase_camera != chase_before, "Touch on the chase button toggles the camera")
+	_touch_tap(48, view._chase_button.get_global_rect().get_center())
+	await process_frame
+	view._process(0.0)
+	_check(_world.chase_camera == chase_before, "Touch on the chase button toggles back")
+	view._look_yaw = 0.5
+	_touch_tap(49, view._look_reset.get_global_rect().get_center())
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Touch on the look-reset button looks ahead again")
+	_check(_world._tracks.size() == tracks_before and _world._drawing == null, "HUD touches never leak into the hidden 2D map")
+	_check_input_clean(view, "HUD touch taps")
+	# The top-right corner of the open world menu owns its taps, not the
+	# Environment button underneath it.
+	tb.activate(Action.WORLD)
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD) and view._env_button.is_visible_in_tree(), "World menu opens over the Environment button")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open and view.mode == ViewMode.CAB, "Mouse on the open menu corner hits the menu, not the Environment popover")
+	if not tb.group_menu_open(Action.WORLD):
+		tb.activate(Action.WORLD)
+		await process_frame
+	if tb.group_menu_open(Action.WORLD):
+		_touch_tap(50, view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open and view.mode == ViewMode.CAB, "Touch on the open menu corner hits the menu, not the Environment popover")
+	tb.close_menus()
+	_check_input_clean(view, "menu corner taps")
+
+
+## Regression: interrupted gestures must not stick. A foreign touch release
+## used to be consumed by the cab picker while a toolbar finger was down, a
+## mouse chord over a STOP HUD button ate the toolbar release, and focus
+## loss / a season rebuild mid-press left pointers behind.
+func _pointer_stick_checks(view: ViewMode) -> void:
+	var tb = _world._toolbar
+	var pause_c: Vector2 = tb._pause.get_global_rect().get_center()
+	var selector_c: Vector2 = view._cab_picker._selector.get_global_rect().get_center()
+	_touch_tap(51, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Picker opens for the multitouch stick check")
+	_touch(52, true, pause_c)
+	_touch(51, true, selector_c)
+	_touch(51, false, selector_c)
+	var paused_before: bool = _world.simulation_paused
+	_touch(52, false, pause_c)
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Foreign picker release does not stick the toolbar finger in Main")
+	_check(_world.simulation_paused != paused_before, "Toolbar finger still toggles pause after its release reaches Main")
+	if _world.simulation_paused:
+		_tap(pause_c)
+		await process_frame
+	if view._cab_picker.opened:
+		view._cab_picker.close()
+	_check_input_clean(view, "multitouch picker stick")
+	# Mouse chord: left on the toolbar pause, right and releases over the
+	# Environment button. No pointer may be left behind.
+	var env_c: Vector2 = view._env_button.get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, pause_c)
+	_mouse(MOUSE_BUTTON_RIGHT, true, env_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, env_c)
+	_mouse(MOUSE_BUTTON_RIGHT, false, env_c)
+	await process_frame
+	_check(_world._active_index == -1 and _world._mouse_pan_buttons == 0, "Mouse chord over a HUD button leaves no stuck pointer")
+	_check_input_clean(view, "mouse chord")
+	_check_toolbar_pulse(view, "after mouse chord")
+	# Focus loss in the middle of a cab gesture and a picker press.
+	_touch(53, true, Vector2(640, 380))
+	_drag(53, Vector2(700, 380), Vector2(60, 0))
+	view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(view._touches.is_empty() and view._drag_mouse == MOUSE_BUTTON_NONE and view._cab_picker._pointer == -2, "Focus loss clears the 3D gesture and picker pointer")
+	_touch(53, false, Vector2(700, 380))
+	_touch(53, true, view._cab_picker._selector.get_global_rect().get_center())
+	view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_touch(53, false, view._cab_picker._selector.get_global_rect().get_center())
+	_check_input_clean(view, "focus loss mid-press")
+	_touch_tap(53, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	_check(view._cab_picker.opened, "Picker accepts a fresh touch after focus loss")
+	if view._cab_picker.opened:
+		view._cab_picker.close()
+	# A season rebuild (`_prepare`) in the middle of a touch: the release
+	# after it is foreign everywhere and must stick nowhere.
+	_touch(54, true, Vector2(640, 380))
+	_world._set_season("winter")
+	for i in 600:
+		await process_frame
+		if not view.preparing and view.view.season == "winter": break
+	_touch(54, false, Vector2(640, 380))
+	await process_frame
+	_check_input_clean(view, "season rebuild mid-press")
+	var yaw_before: float = view._look_yaw
+	_touch(54, true, Vector2(640, 380))
+	_drag(54, Vector2(740, 380), Vector2(100, 0))
+	_touch(54, false, Vector2(740, 380))
+	_check(not is_equal_approx(view._look_yaw, yaw_before), "Fresh drag works right after the mid-press rebuild")
+	_world._set_season("summer")
+	for i in 600:
+		await process_frame
+		if not view.preparing and not view.view.needs_build(_world.world_state): break
+	if view.mode != ViewMode.CAB:
+		view.set_mode(ViewMode.CAB)
+	_check_input_clean(view, "pointer stick checks")
+
+
+## Deterministic stress: 260 mixed real-input actions (seed 314159) across
+## 2D and 3D, menus, modals, picker, pause and interrupted gestures. Every
+## tenth action the whole input state must be clean, and at the end real
+## mouse and touch taps on the view switch, world menu, Environment button
+## and cab picker must still change the UI.
+func _input_stress_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	if _world._cars.is_empty() and _world._trains.is_empty():
+		_stress_place_car()
+		for i in 900:
+			await process_frame
+			if _world.view_mode == null or not _world.view_mode.preparing: break
+	if view == null or not _world.in_3d():
+		_tap(tb._view_3d.get_global_rect().get_center())
+		for i in 900:
+			await process_frame
+			if _world.in_3d() and not _world.view_mode.preparing: break
+		view = _world.view_mode
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 314159
+	for step in 260:
+		var roll: int = rng.randi_range(0, 11)
+		match roll:
+			0:
+				var a := Vector2(rng.randi_range(180, 950), rng.randi_range(180, 520))
+				if rng.randi_range(0, 1) == 0:
+					_mouse(MOUSE_BUTTON_LEFT, true, a)
+					_motion(a + Vector2(60, 30), Vector2(60, 30))
+					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(60, 30))
+				else:
+					var idx: int = rng.randi_range(60, 63)
+					_touch(idx, true, a)
+					_drag(idx, a + Vector2(50, 20), Vector2(50, 20))
+					_touch(idx, false, a + Vector2(50, 20))
+			1:
+				_touch(64, true, Vector2(400, 350))
+				_touch(65, true, Vector2(620, 350))
+				_drag(64, Vector2(450, 390), Vector2(50, 40))
+				_touch(65, false, Vector2(620, 350))
+				_touch(64, false, Vector2(450, 390))
+			2:
+				var spots: Array = [tb._pause.get_global_rect().get_center(), tb._view_map.get_global_rect().get_center(), tb._view_3d.get_global_rect().get_center(), tb._home.get_global_rect().get_center()]
+				var spot: Vector2 = spots[rng.randi_range(0, spots.size() - 1)]
+				if rng.randi_range(0, 1) == 0:
+					_tap(spot)
+				else:
+					_touch_tap(rng.randi_range(66, 68), spot)
+				await process_frame
+			3:
+				_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+				await process_frame
+				if _world.in_3d() and rng.randi_range(0, 1) == 0:
+					_tap(view._env_button.get_global_rect().get_center())
+					await process_frame
+				elif tb.group_menu_open(Action.WORLD):
+					_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+					await process_frame
+				if tb.picker_open(): tb.close_menus()
+			4:
+				await _ensure_3d(view)
+				if view._env_button.is_visible_in_tree():
+					_tap(view._env_button.get_global_rect().get_center())
+					await process_frame
+					if view._env_open:
+						var phase_button: Control = view._env_phase_buttons[[Action.DAY, Action.NIGHT, Action.MORNING][rng.randi_range(0, 2)]]
+						_tap(phase_button.get_global_rect().get_center())
+						await process_frame
+						var season_button: Control = view._env_season_buttons[[Action.SPRING, Action.SUMMER][rng.randi_range(0, 1)]]
+						if season_button.is_visible_in_tree():
+							_tap(season_button.get_global_rect().get_center())
+							await process_frame
+							for i in 900:
+								await process_frame
+								if not view.preparing: break
+						if view._env_open:
+							_tap(view._env_button.get_global_rect().get_center())
+							await process_frame
+			5:
+				if rng.randi_range(0, 1) == 0:
+					_world._open_sky_settings()
+				else:
+					_world._open_audio_settings()
+				await process_frame
+				var panel = _world._sky_panel if _world._sky_panel.opened else _world._audio_panel
+				_touch(69, true, Vector2(60, 360))
+				_drag(69, Vector2(180, 420), Vector2(120, 60))
+				_touch(69, false, Vector2(180, 420))
+				_escape_key()
+				await process_frame
+				if panel.opened:
+					if panel == _world._sky_panel: panel.close()
+					else: panel.close()
+			6:
+				await _ensure_3d(view)
+				if view.mode != ViewMode.CAB:
+					_tap(view._cab_button.get_global_rect().get_center())
+					await process_frame
+				_touch_tap(70, view._cab_picker._selector.get_global_rect().get_center())
+				await process_frame
+				if view._cab_picker.opened:
+					if rng.randi_range(0, 1) == 0:
+						_touch_tap(70, Vector2(8, 220))
+					else:
+						_escape_key()
+					await process_frame
+			7:
+				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
+				if rng.randi_range(0, 1) == 0:
+					_mouse(MOUSE_BUTTON_LEFT, true, a)
+					_mouse(MOUSE_BUTTON_LEFT, true, a + Vector2(80, 40))
+					_motion(a + Vector2(160, 60), Vector2(80, 20))
+					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(160, 60))
+				else:
+					_touch(71, true, a)
+					_touch(71, true, a + Vector2(80, 40))
+					_drag(71, a + Vector2(160, 60), Vector2(80, 20))
+					_touch(71, false, a + Vector2(160, 60))
+			8:
+				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
+				_touch(72, true, a)
+				_drag(72, a + Vector2(90, 30), Vector2(90, 30))
+				_touch(72, false, a + Vector2(90, 30), true)
+			9:
+				var a := Vector2(rng.randi_range(250, 750), rng.randi_range(250, 450))
+				_touch(73, true, a)
+				_drag(73, a + Vector2(70, 20), Vector2(70, 20))
+				view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				_touch(73, false, a + Vector2(70, 20))
+			10:
+				_world.set_simulation_paused(true)
+				_touch_tap(74, Vector2(640, 380))
+				await process_frame
+				_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 380))
+				_motion(Vector2(700, 400), Vector2(60, 20))
+				_mouse(MOUSE_BUTTON_LEFT, false, Vector2(700, 400))
+			11:
+				_world._undo_last_track()
+				_world._redo_last_action()
+				_world._set_day_phase(["day", "evening", "morning"][rng.randi_range(0, 2)])
+		if tb.reset_pending:
+			_tap(tb._buttons[Action.CANCEL_RESET].get_global_rect().get_center())
+			await process_frame
+		if view.preparing:
+			for i in 900:
+				await process_frame
+				if not view.preparing: break
+		if step % 10 == 9:
+			_check_input_clean(view, "stress step %d" % step)
+	_check_input_clean(view, "after stress loop")
+	# Final proof with real taps: view switch by mouse and by touch.
+	_tap(tb._view_map.get_global_rect().get_center())
+	await process_frame
+	_check(not _world.in_3d(), "Stress final: mouse tap returns to the map")
+	_touch_tap(80, tb._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+	_check(_world.in_3d(), "Stress final: touch tap enters 3D")
+	_touch_tap(81, tb._view_map.get_global_rect().get_center())
+	await process_frame
+	_check(not _world.in_3d(), "Stress final: touch tap returns to the map")
+	_tap(tb._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+	_check(_world.in_3d(), "Stress final: mouse tap re-enters 3D")
+	if _world.simulation_paused: _world.set_simulation_paused(false)
+	if view._cab_picker.opened: view._cab_picker.close()
+	if view._env_open: view._close_env_panel()
+	if _world._cars.is_empty() and _world._trains.is_empty():
+		_stress_place_car()
+		for i in 900:
+			await process_frame
+			if not view.preparing: break
+	if view.mode != ViewMode.CAB:
+		_touch_tap(82, view._cab_button.get_global_rect().get_center())
+		await process_frame
+	_check(view.mode == ViewMode.CAB, "Stress final: touch tap on the cab button follows in the cab (mode %d, choices %s)" % [view.mode, view._cab_picker.has_choices()])
+	view.reset_look()
+	if view._env_open: view._close_env_panel()
+	_touch_tap(83, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Stress final: touch tap opens the Environment popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open, "Stress final: mouse tap closes the Environment popover")
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD), "Stress final: mouse tap opens the world menu")
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(not tb.group_menu_open(Action.WORLD), "Stress final: mouse tap closes the world menu")
+	_touch_tap(84, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	_check(view._cab_picker.opened, "Stress final: touch tap opens the cab picker")
+	_touch_tap(84, Vector2(8, 220))
+	await process_frame
+	_check(not view._cab_picker.opened, "Stress final: outside touch closes the cab picker")
+	if _world.simulation_paused: _world.set_simulation_paused(false)
+	_world._set_day_phase("day")
+	_world._set_season("summer")
+	for i in 600:
+		await process_frame
+		if not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check_input_clean(view, "stress final")
+
+
+func _stress_place_car() -> void:
+	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
+	_world._select_tool(Main.Toolbar.Action.CAR)
+	_world._place_car(Vector2(400, 633))
+	_world._vehicle_controls.clear()
+
+
+func _ensure_3d(view: ViewMode) -> void:
+	if _world.in_3d() and not view.preparing: return
+	_tap(_world._toolbar._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
 
 
 ## II-C: the automatic clock keeps flowing while the 3D view shows (it
@@ -3370,11 +3867,12 @@ func _motion(pos: Vector2, relative: Vector2) -> void:
 	root.push_input(event, true)
 
 
-func _touch(index: int, pressed: bool, pos: Vector2) -> void:
+func _touch(index: int, pressed: bool, pos: Vector2, canceled := false) -> void:
 	var event := InputEventScreenTouch.new()
 	event.index = index
 	event.pressed = pressed
 	event.position = pos
+	event.canceled = canceled
 	root.push_input(event, true)
 
 

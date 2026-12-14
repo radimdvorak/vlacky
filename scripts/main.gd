@@ -717,12 +717,12 @@ func _ready() -> void:
 	_crash_reports = CrashReports.new()
 	_crash_reports.world = self
 	add_child(_crash_reports)
-	_toolbar.diagnostics_requested.connect(_crash_reports.show_settings)
+	_toolbar.diagnostics_requested.connect(_show_crash_settings)
 	_start_persistence()
 	_updater = Updater.new()
 	_updater.world = self
 	add_child(_updater)
-	_toolbar.update_requested.connect(_updater.show_updates)
+	_toolbar.update_requested.connect(_show_updates)
 	_updater.available_changed.connect(_toolbar.set_update_available)
 	season_cycle_override_seconds = parse_season_cycle_override(OS.get_cmdline_user_args())
 	if season_cycle_override_seconds > 0.0:
@@ -1020,15 +1020,20 @@ func _unhandled_input(event: InputEvent) -> void:
 	var pointer_press: bool = event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)
 	if pointer_press and (simulation_paused or not _resume_pointers.is_empty()):
 		var pointer: int = event.index if event is InputEventScreenTouch else MOUSE_POINTER
-		if event.pressed:
-			_resume_pointers[pointer] = true
-			if simulation_paused:
-				_cancel_interaction()
-				set_simulation_paused(false)
-				_soundscape.unlock()
-		else: _resume_pointers.erase(pointer)
-		get_viewport().set_input_as_handled()
-		return
+		if event.pressed and not simulation_paused and _resume_pointers.has(pointer):
+			# Lost release: the repeated press heals the stuck resume pointer
+			# and falls through as a fresh press instead of being swallowed.
+			_resume_pointers.erase(pointer)
+		else:
+			if event.pressed:
+				_resume_pointers[pointer] = true
+				if simulation_paused:
+					_cancel_interaction()
+					set_simulation_paused(false)
+					_soundscape.unlock()
+			else: _resume_pointers.erase(pointer)
+			get_viewport().set_input_as_handled()
+			return
 	if not _resume_pointers.is_empty() and (event is InputEventMouseMotion or event is InputEventScreenDrag):
 		get_viewport().set_input_as_handled()
 		return
@@ -1049,6 +1054,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_cancel_interaction()
 		_toolbar.cancel_reset()
 		return
+	if in_3d() and _blocks_3d_pointer(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventScreenTouch:
 		_touch(event)
 	elif event is InputEventScreenDrag:
@@ -1067,6 +1075,28 @@ func _unhandled_input(event: InputEvent) -> void:
 				queue_redraw()
 
 
+## In 3D only the toolbar may reach the 2D handlers below (its buttons,
+## menus, pause, music and zoom). Everything else the 3D view did not claim
+## (a HUD touch, a foreign release, wheel over a panel) is swallowed here
+## instead of building or panning in the hidden map.
+func _blocks_3d_pointer(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		return _active_index == -1
+	if event is InputEventScreenDrag:
+		return not _touches.has(event.index) and event.index != _aid_second_touch_index
+	if event is InputEventScreenTouch:
+		if event.pressed: return not _toolbar.contains(event.position) and not _toolbar.picker_open()
+		return not _touches.has(event.index) and event.index != _aid_second_touch_index
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed: return not _toolbar.contains(event.position) and not _toolbar.picker_open()
+			return _active_index != MOUSE_POINTER and not _toolbar.contains(event.position)
+		if event.button_index in [MOUSE_BUTTON_RIGHT, MOUSE_BUTTON_MIDDLE]:
+			return event.pressed and not _toolbar.contains(event.position) and not _toolbar.picker_open()
+		return true
+	return false
+
+
 ## A carried house, garden, playground or lamp that has really moved shows the Magnet button.
 func _is_hand_magnet_drag() -> bool:
 	return _tool == Toolbar.Action.HAND and _feature_preview != null and _aid_hand_carry and _aid_hand_moved
@@ -1078,6 +1108,12 @@ func _can_aid_second_touch(index: int, screen_pos: Vector2) -> bool:
 
 func _touch(event: InputEventScreenTouch) -> void:
 	if event.pressed:
+		if _touches.has(event.index):
+			# Lost release: end the stuck press cleanly, then start fresh.
+			if not _touch_panning: _end_interaction(event.index, _touches[event.index], true)
+			_touches.erase(event.index)
+			if _touches.size() < 2: _toolbar.zoom_control().set_gesture_active(false)
+			if _touches.is_empty(): _touch_panning = false
 		if _can_aid_second_touch(event.index, event.position):
 			_aid_second_touch_index = event.index
 			_aid_second_touch_origin = event.position
@@ -1191,6 +1227,7 @@ func _mouse_button(event: InputEventMouseButton) -> void:
 			_mouse_pan_buttons &= ~mask
 	elif event.button_index == MOUSE_BUTTON_LEFT:
 		if event.pressed:
+			if _active_index == MOUSE_POINTER: _cancel_interaction(false)
 			if _mouse_pan_buttons == 0:
 				_begin_interaction(MOUSE_POINTER, event.position)
 		else:
@@ -4041,6 +4078,7 @@ func _set_evening(value: bool) -> void:
 
 
 func _open_sky_settings() -> void:
+	_reset_pointer_state(true)
 	_sky_panel.open(self, _toolbar.ui_scale())
 
 
@@ -4856,10 +4894,60 @@ func set_view_mode(value: int) -> void:
 		if value == ViewMode.MAP: return
 		view_mode = ViewMode.new(self)
 		add_child(view_mode)
-		# II-F: the modal sky panel owns its touches in 3D as well.
-		view_mode.input_blocker = func(point: Vector2) -> bool:
-			return _sky_panel != null and _sky_panel.opened and _sky_panel.contains_point(point)
+		# `_input` runs in reverse tree order: right behind the toolbar the
+		# view sees every modal panel (added later) before its own gesture.
+		move_child(view_mode, _toolbar.get_index() + 1)
+		view_mode.input_blocker = func(_point: Vector2) -> bool:
+			return has_modal_open()
 	view_mode.set_mode(value)
+
+
+## Any modal panel is open (Obloha, Zvuk, Aktualizace, Hlášení chyb). While
+## one is open it owns all input; the 3D camera must not see any event.
+func has_modal_open() -> bool:
+	if _sky_panel != null and _sky_panel.opened: return true
+	if _audio_panel != null and _audio_panel.opened: return true
+	if _updater != null and is_instance_valid(_updater.panel) and _updater.panel.opened: return true
+	if _crash_reports != null and is_instance_valid(_crash_reports.panel) and _crash_reports.panel.opened: return true
+	return false
+
+
+## Drops every tracked pointer in Main and in the 3D view, so a lost release
+## can never wedge the controls. `close_menus` also closes the toolbar menus.
+func _reset_pointer_state(close_menus := true) -> void:
+	_cancel_interaction(close_menus)
+	_touches.clear()
+	_aid_second_touch_index = -1
+	_aid_second_touch_valid = false
+	_touch_panning = false
+	_mouse_pan_buttons = 0
+	_resume_pointers.clear()
+	if _toolbar != null: _toolbar.zoom_control().set_gesture_active(false)
+	if view_mode != null: view_mode.cancel_input(close_menus)
+
+
+## Read-only snapshot of the whole input state, on demand only (tests,
+## audit, diagnostics). No per-frame cost.
+func input_state_snapshot() -> Dictionary:
+	var snap := {
+		"active_index": _active_index,
+		"touches": _touches.duplicate(),
+		"touch_panning": _touch_panning,
+		"mouse_pan_buttons": _mouse_pan_buttons,
+		"resume_pointers": _resume_pointers.keys(),
+		"modal_open": has_modal_open(),
+		"modals": {
+			"sky": _sky_panel != null and _sky_panel.opened,
+			"audio": _audio_panel != null and _audio_panel.opened,
+			"update": _updater != null and is_instance_valid(_updater.panel) and _updater.panel.opened,
+			"crash_reports": _crash_reports != null and is_instance_valid(_crash_reports.panel) and _crash_reports.panel.opened,
+		},
+		"toolbar_picker_open": _toolbar.picker_open() if _toolbar != null else false,
+		"reset_pending": _toolbar.reset_pending if _toolbar != null else false,
+		"in_3d": in_3d(),
+	}
+	if view_mode != null: snap["view_mode"] = view_mode.input_state_snapshot()
+	return snap
 
 
 func in_3d() -> bool:
@@ -4922,7 +5010,18 @@ func _set_audio_playlist(id: String) -> void:
 
 
 func _open_audio_settings() -> void:
+	_reset_pointer_state(true)
 	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale())
+
+
+func _show_updates() -> void:
+	_reset_pointer_state(true)
+	_updater.show_updates()
+
+
+func _show_crash_settings() -> void:
+	_reset_pointer_state(true)
+	_crash_reports.show_settings()
 
 
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
@@ -6133,16 +6232,9 @@ func _notification(what: int) -> void:
 		if suspend: set_simulation_paused(true)
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
-		_cancel_interaction()
-		_resume_pointers.clear()
+		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
-		_touches.clear()
-		_aid_second_touch_index = -1
-		_aid_second_touch_valid = false
-		_touch_panning = false
-		_toolbar.zoom_control().set_gesture_active(false)
-		_mouse_pan_buttons = 0
 		_save_world()
 		_flush_audio()
 

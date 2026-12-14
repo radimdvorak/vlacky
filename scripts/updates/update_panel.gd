@@ -103,7 +103,7 @@ func _layout() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not opened: return
+	if not opened or event.device == InputEvent.DEVICE_ID_EMULATION: return
 	if event is InputEventKey:
 		get_viewport().set_input_as_handled()
 		if event.pressed and event.keycode == KEY_ESCAPE: dismissed.emit()
@@ -116,7 +116,10 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index != MOUSE_BUTTON_LEFT: return
 	var pointer: int = event.index if event is InputEventScreenTouch else -1
 	if event.pressed:
-		if _pointer != -2:
+		if _pointer == pointer:
+			_pressed = -1
+			_pointer = -2
+		elif _pointer != -2:
 			_pressed = -1
 			return
 		_pointer = pointer
@@ -138,6 +141,6 @@ func _at(point: Vector2) -> int:
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		_pressed = -1
 		_pointer = -2

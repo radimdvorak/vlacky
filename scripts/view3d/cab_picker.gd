@@ -250,11 +250,12 @@ func handle(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT):
 		var pointer: int = event.index if event is InputEventScreenTouch else -1
 		if event.pressed:
-			if _pointer != -2 and _pressed == _drive:
-				_scrolling = true  # A second finger cancels a held drive action.
+			if _pointer == pointer:
+				_cancel_pointer()  # Lost release: a fresh press of the same pointer restarts cleanly.
+			elif _pointer != -2:
+				if _pressed == _drive: _scrolling = true  # A second finger cancels a held drive action.
 				return true
 			if not hit_test(event.position): return false
-			if _pointer != -2: return true
 			_pointer = pointer
 			_start = event.position
 			_scroll_start = _scroll.scroll_vertical
@@ -264,7 +265,7 @@ func handle(event: InputEvent) -> bool:
 			if _pressed == _drive: _drive_press = {"id":_drive_id,"action":_drive_action}
 			if _bar_drag: _move_scrollbar(_start)
 			return true
-		if _pointer != pointer: return opened
+		if _pointer != pointer: return false  # A foreign release belongs to its own pointer owner.
 		var clicked := _pressed
 		var drive_press := _drive_press.duplicate()
 		var activate: bool = not _scrolling and not _bar_drag and _start.distance_to(event.position) <= 8 * _scale
@@ -302,6 +303,11 @@ func _button_at(point: Vector2) -> Button:
 		for button in _buttons.values():
 			if button.get_global_rect().has_point(point): return button
 	return null
+
+
+## Drops the tracked press without activating it (focus loss, modal opened).
+func cancel_pointer() -> void:
+	_cancel_pointer()
 
 
 func _cancel_pointer() -> void:

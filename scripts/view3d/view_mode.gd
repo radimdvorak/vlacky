@@ -181,6 +181,9 @@ var _drag_mouse := MOUSE_BUTTON_NONE
 var _tap_start := Vector2.ZERO
 var _tap_possible := false
 var _tap_snapshot: Dictionary = {}
+## Press tracked by the manual HUD routing (touch and mouse alike); -2 = none.
+var _hud_pointer := -2
+var _hud_button: Button
 
 
 func _init(owner_world: Node2D) -> void:
@@ -223,7 +226,9 @@ func _ready() -> void:
 	_look_reset.custom_minimum_size = Vector2(48, 48)
 	_look_reset.pressed.connect(reset_look)
 	_controls.add_child(_look_reset)
-	_look_reset.mouse_filter = Control.MOUSE_FILTER_STOP
+	# HUD buttons are routed manually in `_input`: a STOP Button never fires
+	# on touch while touch-to-mouse emulation is off, and it eats chords.
+	_look_reset.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_chase_button = _toy_button(Icons.VIEW_CHASE, "Pohled zpoza vozidla", toggle_chase)
 	_turn_button = _toy_button(Icons.TURN_AROUND, "Otočit vozidlo", _turn_vehicle)
 	_slower_button = _toy_button(Icons.SLOWER, "Pomaleji", _change_speed.bind(-1))
@@ -294,6 +299,36 @@ func active() -> bool:
 	return mode != MAP
 
 
+## Drops every tracked 3D pointer; with `close_popovers` the cab picker and
+## the Environment popover close too. Called on focus loss, mode changes,
+## rebuilds and whenever a modal panel takes over the input.
+func cancel_input(close_popovers := true) -> void:
+	_touches.clear()
+	_drag_mouse = MOUSE_BUTTON_NONE
+	_tap_possible = false
+	_tap_snapshot.clear()
+	_hud_pointer = -2
+	_hud_button = null
+	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
+	if close_popovers:
+		if is_instance_valid(_cab_picker): _cab_picker.close()
+		_close_env_panel()
+
+
+## Read-only input state for `Main.input_state_snapshot()` and diagnostics.
+func input_state_snapshot() -> Dictionary:
+	return {
+		"mode": mode,
+		"preparing": preparing,
+		"env_open": _env_open,
+		"cab_picker_open": _cab_picker.opened if is_instance_valid(_cab_picker) else false,
+		"cab_pointer": _cab_picker._pointer if is_instance_valid(_cab_picker) else -2,
+		"hud_pointer": _hud_pointer,
+		"drag_mouse": _drag_mouse,
+		"touches": _touches.duplicate(),
+	}
+
+
 func set_shadows_enabled(enabled: bool) -> void:
 	view.shadows_enabled = enabled and render_options.allows_shadows()
 	apply_shadows()
@@ -335,10 +370,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		_distance = clampf(maxf(view.bounds.size.x, view.bounds.size.y) * View.SCALE * 0.75, 12, 100)
 		_distance_limit = 150.0
 	mode = value
-	_cab_picker.close()
-	_close_env_panel()
-	_touches.clear()
-	_tap_possible = false
+	cancel_input(true)
 	reset_look()
 	var shown := mode != MAP
 	world._weather_effects.set_spatial_view(shown, _layer.layer + 1)
@@ -382,6 +414,7 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	preparing = true
 	_pending = value
 	_pending_subject = vehicle_id
+	cancel_input(true)
 	var already_active := active()
 	if already_active: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	world._cancel_interaction()
@@ -524,7 +557,7 @@ func _toy_button(icon: String, tip: String, action: Callable) -> Button:
 	button.custom_minimum_size = Vector2(48, 48)
 	button.pressed.connect(action)
 	_controls.add_child(button)
-	button.mouse_filter = Control.MOUSE_FILTER_STOP
+	button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	button.hide()
 	return button
 
@@ -546,8 +579,8 @@ func _build_env_panel() -> void:
 	_env_button.pressed.connect(_toggle_env_panel)
 	_env_button.mouse_force_pass_scroll_events = false
 	_controls.add_child(_env_button)
-	# ToyButton._ready sets IGNORE; the toggle must take real GUI presses.
-	_env_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	# Routed manually in `_input` like every HUD button (touch included).
+	_env_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_env_button.hide()
 	_env_panel = PanelContainer.new()
 	_env_panel.mouse_force_pass_scroll_events = false
@@ -578,6 +611,7 @@ func _env_row(parent: Container, caption: String, actions: Array) -> Dictionary:
 	for action in actions:
 		var button := ToolbarScript.ToolButton.new()
 		button.action = action
+		button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_NONE
 		button.custom_minimum_size = Vector2(62, 58)
 		button.pressed.connect(_env_action.bind(action))
@@ -926,6 +960,8 @@ func reset_look() -> void:
 	_tap_possible = false
 	_tap_snapshot.clear()
 	_drag_mouse = MOUSE_BUTTON_NONE
+	_hud_pointer = -2
+	_hud_button = null
 	if mode == CAB: _update_camera(0)
 
 
@@ -968,15 +1004,25 @@ func focus_railway() -> void:
 
 func _input(event: InputEvent) -> void:
 	if mode == MAP or preparing: return
+	# A modal panel (Obloha, Zvuk, Aktualizace, Hlášení chyb) owns every
+	# event: the camera, the picker and the HUD must not see them at all.
+	if world.has_method("has_modal_open") and world.has_modal_open():
+		cancel_input(false)
+		return
 	# Pausing and resuming, the toolbar and its menus stay with the game.
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
-		_cab_picker.close()
-		_close_env_panel()
+		cancel_input(true)
 		return
-	# The always-available game controls keep their ordinary pointer owner.
-	if _cab_picker.opened and (event is InputEventScreenTouch or event is InputEventMouseButton) and event.pressed and world._toolbar.contains(event.position):
-		_cab_picker.close()
-		return
+	# A press that belongs to the game toolbar (or to the Environment button
+	# area underneath its open menu) stays with Main's toolbar routing.
+	if (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed and not (event is InputEventScreenTouch and event.canceled):
+		var toolbar_point: Vector2 = event.position
+		var under_menu: bool = world._toolbar.picker_open() and _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(toolbar_point)
+		if world._toolbar.contains(toolbar_point) or under_menu:
+			if _cab_picker.opened: _cab_picker.close()
+			_close_env_panel()
+			cancel_input(false)
+			return
 	if _cab_picker.handle(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1001,11 +1047,71 @@ func _input(event: InputEvent) -> void:
 				get_viewport().set_input_as_handled()
 				return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		if world._toolbar.picker_open(): return  # Main closes the menu instead.
 		set_mode(MAP)
+		get_viewport().set_input_as_handled()
+		return
+	if _handle_hud_button(event):
 		get_viewport().set_input_as_handled()
 		return
 	if event is InputEventScreenDrag or event is InputEventScreenTouch or event is InputEventMouseButton or event is InputEventKey or (event is InputEventMouseMotion and event.button_mask != 0): note_motion()
 	if _gesture(event): get_viewport().set_input_as_handled()
+
+
+## The 3D HUD buttons (look, chase, turn, speed, auto, bird/cab, Environment
+## and the popover rows) are routed here for touch and mouse alike: with
+## touch-to-mouse emulation off a GUI Button never fires on a touch. A press
+## claims the pointer; the release over the same button emits `pressed`.
+func _handle_hud_button(event: InputEvent) -> bool:
+	if event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	var pointer := -2
+	var pressed := false
+	var canceled := false
+	var point := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		pointer = event.index
+		pressed = event.pressed
+		canceled = event.canceled
+		point = event.position
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
+		pressed = event.pressed
+		point = event.position
+	else:
+		return false
+	if pressed:
+		if canceled: return false
+		var button := _hud_button_at(point)
+		if button == null:
+			if _hud_pointer == pointer:
+				_hud_pointer = -2
+				_hud_button = null
+			return false
+		if _hud_pointer != -2 and _hud_pointer != pointer: return true
+		_hud_pointer = pointer
+		_hud_button = button
+		return true
+	if _hud_pointer != pointer: return false
+	var button := _hud_button
+	_hud_pointer = -2
+	_hud_button = null
+	if not canceled and is_instance_valid(button) and button.is_visible_in_tree() and button.get_global_rect().has_point(point):
+		button.pressed.emit()
+	return true
+
+
+func _hud_buttons() -> Array:
+	var buttons: Array = [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button]
+	if _env_open:
+		buttons.append_array(_env_phase_buttons.values())
+		buttons.append_array(_env_season_buttons.values())
+	return buttons
+
+
+func _hud_button_at(point: Vector2) -> Button:
+	for button in _hud_buttons():
+		if button != null and button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
+	return null
 
 
 func _gesture(event: InputEvent) -> bool:
@@ -1014,6 +1120,10 @@ func _gesture(event: InputEvent) -> bool:
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			if _blocked(event.position): return false
+			if _touches.has(event.index):
+				_touches.erase(event.index)
+				_tap_possible = false
+				_tap_snapshot.clear()
 			if mode == CAB and not _touches.is_empty(): return true
 			_touches[event.index] = event.position
 			if _touches.size() == 1:
@@ -1073,6 +1183,10 @@ func _gesture(event: InputEvent) -> bool:
 			if select and not _blocked(event.position): _pick_cab(event.position)
 			_tap_snapshot.clear()
 			return true
+		if _drag_mouse == event.button_index:
+			_drag_mouse = MOUSE_BUTTON_NONE
+			_tap_possible = false
+			_tap_snapshot.clear()
 		if _blocked(event.position): return false
 		if _drag_mouse == MOUSE_BUTTON_NONE:
 			_drag_mouse = event.button_index
@@ -1151,11 +1265,7 @@ func _turn(movement: Vector2) -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
-		_touches.clear()
-		_drag_mouse = MOUSE_BUTTON_NONE
-		_tap_possible = false
-		_tap_snapshot.clear()
-		if is_instance_valid(_cab_picker): _cab_picker.close()
+		cancel_input(true)
 
 
 ## Physical window pixels per logical canvas pixel.

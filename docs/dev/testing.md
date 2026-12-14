@@ -45,6 +45,8 @@ Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (300 s), `play_r
 - Ovládání pro testy: `select_station`, `select_tool`, `tap_button`, `button_center`, `group_of_action`.
 - Skutečné časovače vstupu, ukládání a nutné uvolnění audia musí zůstat ověřené; `settle_animations` je nenahrazuje.
 - Testy ukládání používají vlastní dočasný adresář. Běžné sady mají `persistence_enabled = false`.
+- Stav vstupu na vyžádání vrací `Main.input_state_snapshot()` (aktivní ukazatel, dotyky, panování, čekající obnovení po pauze, otevřené modály a ve 3D i stav `ViewMode`); bez vyžádání nic neběží. Regrese zamrzání menu ve 3D kryjí `view_test` (`_modal_input_lock_checks`, `_hud_touch_checks`, `_pointer_stick_checks` a deterministický stres `_input_stress_checks` se seedem 314159 přes reálné `root.push_input()`) a `world_input` (`_input_self_heal_checks`).
+- Noční audit `tests/simulation/audit.gd::_leftover_issues()` hlásí i zaseknutý vstup (`stuck_input`) ze snapshotu; kontrola jen čte stav, takže nemění RNG simulace ani formát replaye (1/2).
 
 ## Simulace (průzkum)
 
