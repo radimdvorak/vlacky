@@ -1,0 +1,78 @@
+{
+  "format": "Derived PNG texture (sRGB) built from the NASA SVS 4851 HDR EXR; see processing below",
+  "source": "NASA Deep Star Maps 2020 (SVS 4851), purely galactic layer milkyway_2020_4k_gal.exr (no bright Hipparcos/Tycho star layer)",
+  "source_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_4k_gal.exr",
+  "input_origin": "local file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky3-mw-res\\milkyway_2020_4k_gal.exr",
+  "version": "Deep Star Maps 2020, updated 2021-01-04 (exact Hipparcos/Gaia ICRS -> Galactic transformation)",
+  "source_updated": "2021-01-04",
+  "license": "Public Domain (U.S. Government Work)",
+  "attribution": "Ernie Wright, Laurence Schuler, Ian Jones (NASA/GSFC Scientific Visualization Studio); Gaia DR2 star data: ESA/Gaia/DPAC",
+  "coordinate_system": "Galactic, equirectangular, centred on l=0 deg; l increases leftward (east in the sky), b=+90 deg at the top; u = fposmod(0.5 - l/TAU, 1), v = 0.5 - b/PI",
+  "projection": "Galactic equirectangular (plate carree in l/b)",
+  "input": {
+    "file": "milkyway_2020_4k_gal.exr",
+    "bytes": 34771211,
+    "sha256": "fad63b36aa632c691d521cd9d8b828de9d29b4c2784276eec44e54c6cb159a49",
+    "width": 4096,
+    "height": 2048,
+    "note": "source EXR is build input only; it is never shipped in the repository or the game distribution"
+  },
+  "output": {
+    "file": "milky_way.png",
+    "width": 2048,
+    "height": 1024,
+    "bytes": 2841068,
+    "sha256": "ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe"
+  },
+  "resolution_candidates": [
+    {
+      "width": 1024,
+      "height": 512,
+      "png_bytes": 690324,
+      "png_sha256": "d9e008c7359099e032935402be8e695c13d711b5019b8a579b846026e74a376c",
+      "etc2_mipmapped_bytes_theoretical": 349526,
+      "bptc_mipmapped_bytes_theoretical": 699051,
+      "candidate_file": "milky_way_1024x512.png"
+    },
+    {
+      "width": 2048,
+      "height": 1024,
+      "png_bytes": 2841068,
+      "png_sha256": "ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe",
+      "etc2_mipmapped_bytes_theoretical": 1398102,
+      "bptc_mipmapped_bytes_theoretical": 2796203,
+      "candidate_file": "milky_way_2048x1024.png"
+    },
+    {
+      "width": 4096,
+      "height": 2048,
+      "png_bytes": 9579103,
+      "png_sha256": "3c6ef875673b300a0d8fba4c6cb53ccb6c00d81af366491b46d553fd73a65e67",
+      "etc2_mipmapped_bytes_theoretical": 5592406,
+      "bptc_mipmapped_bytes_theoretical": 11184811,
+      "candidate_file": "milky_way_4096x2048.png"
+    }
+  ],
+  "candidates_dir": "%TEMP%\\vlacky-asky3-mw-res (scratch only, not shipped)",
+  "processing": {
+    "spike_suppression": "cap at 2.2 x Gaussian(sigma=1.5px) + 0.01, then Gaussian(sigma=0.8px); all filters wrap cyclically in x",
+    "background": "subtract pedestal 0.0045, then smoothstep latitude taper 55.0..90.0 deg to exactly 0 at the poles",
+    "tone": "hue-preserving filmic exposure 1-exp(-2.4*L), partial desaturation SATURATION=0.5 toward luminance, sRGB encode",
+    "resize": "cyclic wrap-padded INTER_AREA downscale (seamless u=0/u=1)"
+  },
+  "region_mean_luminance_srgb255": {
+    "galactic_center_l0_b0": 141.06,
+    "cygnus_deneb_l84_b2": 115.54,
+    "cassiopeia_schedar_l121_b-6": 96.85,
+    "carina_l285_b0": 114.15,
+    "lmc_l280_b-33": 65.41,
+    "anticenter_l180_b0": 82.66,
+    "north_galactic_pole_b85": 0.44,
+    "south_galactic_pole_b-85": 0.69
+  },
+  "seam": {
+    "seam_mean_abs_jump_255": 4.7993783203125,
+    "interior_mean_abs_jump_255": 4.659896940549434
+  },
+  "build_command": "python tools/astronomy/build_milky_way.py --input <milkyway_2020_4k_gal.exr> (offline replay) or without --input to download SVS 4851"
+}

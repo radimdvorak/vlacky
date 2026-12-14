@@ -11,3 +11,16 @@ the scope note (the game code itself remains MIT-licensed).
 
 Suggested citation: Nash, D. (Astronomy Nexus), HYG Database v4.1,
 https://github.com/astronexus/HYG-Database (CC BY-SA 4.0).
+
+NASA Scientific Visualization Studio (SVS 4851) -- derived Milky Way texture
+data/astronomy/milky_way.png is a stylized derivative of
+milkyway_2020_4k_gal.exr from NASA Deep Star Maps 2020 (SVS 4851,
+https://svs.gsfc.nasa.gov/4851): a purely galactic layer without the
+bright Hipparcos/Tycho star layer, updated 2021-01-04 with the exact
+Hipparcos/Gaia ICRS -> Galactic transformation. Credits: Ernie Wright,
+Laurence Schuler and Ian Jones (NASA/GSFC Scientific Visualization
+Studio); Gaia DR2 star data: ESA/Gaia/DPAC. U.S. Government Work --
+public domain. Provenance, hashes and processing parameters:
+data/astronomy/MILKY_WAY_MANIFEST.json (built by
+tools/astronomy/build_milky_way.py). The source EXR is not shipped; only
+the derived PNG is part of the game distribution.
