@@ -292,6 +292,17 @@ var _was_3d := false
 var _day_prefetch_task := 0
 var _day_prefetch_key := ""
 var _day_prefetch_holder: Dictionary = {}
+## Last requested prefetch key+date: a changed request made while
+## a worker task still runs is remembered here and started by
+## `_pump_day_prefetch` as soon as the slot frees — completion is
+## only ever probed non-blockingly, the main thread never waits
+## for a running task just to queue the next one.
+var _day_prefetch_desired_key := ""
+var _day_prefetch_desired_date: Array = []
+## Test seam: blocks taking a finished prefetch result (the task
+## keeps its result), simulating a worker that has not delivered
+## the needed day yet.
+var _day_prefetch_hold := false
 ## Synchronous SunMoon.sun_events computations on the main thread
 ## (cache miss without a ready prefetch): date jumps only — a
 ## one-day step after warm-up must never increment this.
@@ -4307,7 +4318,10 @@ func _advance_day_clock(seconds: float, force_sample: bool) -> void:
 					# 3D sky would resolve the new ~0 progress
 					# against the old boundaries and jump back
 					# almost a day for up to a quarter second.
-					_ensure_day_events()
+					# The rollover stays on the synchronous path
+					# by design (atomic publish above); only the
+					# flowing season-date steps may defer.
+					_ensure_day_events(true)
 	else:
 		sky_state.time.clock_mode = "manual"
 		if sky_state.time.manual_anchor_jd() <= 0.0:
@@ -4340,7 +4354,13 @@ func _season_progress_for_sky() -> float:
 ## `season_auto` the season transition is continuous (the next
 ## window starts where the previous ended) and the floor simply
 ## carries, so nothing accumulates across the transition.
-func _ensure_day_events() -> String:
+## `force_sync` is the day-clock rollover path: the new date's
+## events publish in the same step as the wrap (atomic), so a
+## not-yet-ready neighbour is computed synchronously there as
+## before. Everywhere else a one-day step whose needed prefetch
+## is still running defers the publication to a later sample
+## (previous events set and JD stay untouched meanwhile).
+func _ensure_day_events(force_sync := false) -> String:
 	var time := sky_state.time
 	var progress := _season_progress_for_sky()
 	if _season != _day_last_season:
@@ -4352,9 +4372,25 @@ func _ensure_day_events() -> String:
 	if key != _day_events_key:
 		var prev_date := _shift_date(date, -1)
 		var next_date := _shift_date(date, 1)
-		var events_prev := _events_for_date(prev_date)
-		var events := _events_for_date(date)
-		var events_next := _events_for_date(next_date)
+		var events_prev := _events_for_date_or_null(prev_date)
+		var events := _events_for_date_or_null(date)
+		var events_next := _events_for_date_or_null(next_date)
+		if events_next.is_empty() and not force_sync and not events.is_empty() and _can_defer_day_events(date, next_date):
+			# One-day step whose needed neighbour is still being
+			# computed on the worker: keep the previous events set
+			# (windows and JD stay exactly as they were) and publish
+			# the new date at a later sample once the result lands.
+			# The running/held task for exactly that neighbour must
+			# NOT be superseded here — the desired key stays as it
+			# is until the publish below consumes the result.
+			_pump_day_prefetch()
+			return _day_events_key
+		if events_prev.is_empty():
+			events_prev = _events_for_date(prev_date)
+		if events.is_empty():
+			events = _events_for_date(date)
+		if events_next.is_empty():
+			events_next = _events_for_date(next_date)
 		var keep := [_day_key_for_date(prev_date), key, _day_key_for_date(next_date)]
 		for cached_key in _day_events_cache.keys():
 			if cached_key not in keep:
@@ -4365,7 +4401,25 @@ func _ensure_day_events() -> String:
 		_start_day_prefetch(_shift_date(date, 2))
 	else:
 		_start_day_prefetch(_shift_date(date, 2))
-	return key
+	_pump_day_prefetch()
+	return _day_events_key
+
+
+## Whether a one-day forward step may defer publishing its events
+## set: a previous set is published, `date` is exactly its next
+## day, and the worker task for the needed neighbour (`date + 1`)
+## is the running/held prefetch — its result is on the way, so
+## the main thread must not compute the same day synchronously.
+func _can_defer_day_events(date: Array, next_date: Array) -> bool:
+	if _day_events_key == "":
+		return false
+	var published_parts := _day_events_key.split("|")[0].split("-")
+	if published_parts.size() != 3:
+		return false
+	var published_date := [int(published_parts[0]), int(published_parts[1]), int(published_parts[2])]
+	if _shift_date(published_date, 1) != date:
+		return false
+	return _day_prefetch_key == _day_key_for_date(next_date)
 
 
 static func _shift_date(date: Array, days: int) -> Array:
@@ -4389,16 +4443,26 @@ func _day_key_for_date(date: Array) -> String:
 	return "%d-%02d-%02d|%d|%s|%.4f|%.4f" % [int(date[0]), int(date[1]), int(date[2]), _day_offset_for_date(date), sky_state.time.window_rule_tag(), sky_state.latitude_deg, sky_state.longitude_deg]
 
 
-func _events_for_date(date: Array) -> Dictionary:
+## Cache or finished-prefetch events for a date, {} when neither
+## is ready — never computes on the main thread.
+func _events_for_date_or_null(date: Array) -> Dictionary:
 	var key := _day_key_for_date(date)
 	if _day_events_cache.has(key):
 		return _day_events_cache[key]
 	var events := _take_day_prefetch(key)
+	if not events.is_empty():
+		_day_events_cache[key] = events
+	return events
+
+
+func _events_for_date(date: Array) -> Dictionary:
+	var key := _day_key_for_date(date)
+	var events := _events_for_date_or_null(date)
 	if events.is_empty():
 		_day_events_sync_count += 1
 		events = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
 			_day_offset_for_date(date), sky_state.time.clock_use_eu_dst())
-	_day_events_cache[key] = events
+		_day_events_cache[key] = events
 	return events
 
 
@@ -4415,6 +4479,8 @@ func _retire_day_prefetch() -> void:
 
 ## Consumes a finished prefetch for exactly this cache key, if ready.
 func _take_day_prefetch(key: String) -> Dictionary:
+	if _day_prefetch_hold:
+		return {}
 	if key != _day_prefetch_key or _day_prefetch_task == 0:
 		return {}
 	if not WorkerThreadPool.is_task_completed(_day_prefetch_task):
@@ -4427,20 +4493,33 @@ func _take_day_prefetch(key: String) -> Dictionary:
 	return raw if raw is Dictionary else {}
 
 
-## Starts the worker computation of the given civil date's events
-## (one at a time; SunMoon events are pure static math) — the
-## day-after-next lookahead that keeps one-day rollovers off the
-## main thread. A previous unfinished task is waited out first
-## (only on date jumps).
+## Records the latest requested prefetch (the day-after-next
+## lookahead that keeps one-day rollovers off the main thread)
+## and pumps it into the single worker slot when free.
 func _start_day_prefetch(target_date: Array) -> void:
+	_day_prefetch_desired_key = _day_key_for_date(target_date)
+	_day_prefetch_desired_date = target_date.duplicate()
+	_pump_day_prefetch()
+
+
+## Starts the worker computation for the last desired key as soon
+## as the slot is free. A still-running task is only probed with
+## the non-blocking `is_task_completed` query (called from every
+## periodic sample via `_ensure_day_events`); `_retire_day_prefetch`
+## is reached solely with a completed (or absent) task, so it
+## never waits on a running computation.
+func _pump_day_prefetch() -> void:
+	if _day_prefetch_desired_key == "" or _day_prefetch_desired_key == _day_prefetch_key:
+		return
 	if _day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_day_prefetch_task):
 		return
-	if _day_prefetch_task != 0 and _day_prefetch_key == _day_key_for_date(target_date):
-		return
 	_retire_day_prefetch()
+	var target_date: Array = _day_prefetch_desired_date
+	if target_date.size() != 3:
+		return
 	var holder: Dictionary = {"events": null}
 	_day_prefetch_holder = holder
-	_day_prefetch_key = _day_key_for_date(target_date)
+	_day_prefetch_key = _day_prefetch_desired_key
 	# Static bound callable, never a lambda: a lambda created here binds
 	# this Main instance, and executing it on the worker after the
 	# instance is freed crashed the process at quit (0xC0000005).
