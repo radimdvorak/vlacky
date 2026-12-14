@@ -44,6 +44,13 @@ var _window_day_mat: StandardMaterial3D
 ## dips through near-black at low warmth.
 var _window_warm_mat: StandardMaterial3D
 var _window_warm_tex: ImageTexture
+## Prebuilt pane textures for every 1/20 warmth step (review P2
+## round 4), built once on first warm use; step changes only swap
+## texture references. `_window_texture_bakes` counts bakes (one
+## ImageTexture + mipmap generation each) so tests can prove the
+## automatic transition allocates nothing at runtime.
+var _window_step_tex_cache: Array = []
+var _window_texture_bakes := 0
 var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -3020,7 +3027,7 @@ static func window_warm_color() -> Color:
 ## when the quantized intensity changes (see `_sync_night_windows`).
 func _window_night_material() -> StandardMaterial3D:
 	if _window_warm_mat == null:
-		_window_warm_tex = _make_window_warm_texture(1.0)
+		_window_warm_tex = _window_step_textures()[20]
 		_window_warm_mat = StandardMaterial3D.new()
 		_window_warm_mat.albedo_color = _window_day_material().albedo_color * window_albedo_factor(1.0)
 		_window_warm_mat.albedo_texture = _window_warm_tex
@@ -3070,6 +3077,7 @@ const WINDOW_FLAT_TEXEL := 0.8475
 ## v = 1/4, 3/4 — every face centre gets its cross. One texture on the
 ## existing single MultiMesh batch: no extra draw calls, no lights.
 func _make_window_warm_texture(brightness: float, contrast := 1.0) -> ImageTexture:
+	_window_texture_bakes += 1
 	var size := 96
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var c := clampf(contrast, 0.0, 1.0)
@@ -3094,6 +3102,19 @@ func _make_window_warm_texture(brightness: float, contrast := 1.0) -> ImageTextu
 			image.set_pixel(x, y, Color(s, s, s, 1.0))
 	image.generate_mipmaps()
 	return ImageTexture.create_from_image(image)
+
+
+## Prebuilt pane textures for all 21 warmth steps (0..20 in 1/20),
+## built once on first warm use — outside `sync()`, so the automatic
+## Day<->Night transition never processes texels, generates mipmaps
+## or allocates a texture at runtime (review P2 round 4); a step
+## change only swaps the reference. Same textures the per-step bake
+## produced before, so the transitions look identical.
+func _window_step_textures() -> Array:
+	if _window_step_tex_cache.is_empty():
+		for step in 21:
+			_window_step_tex_cache.append(_make_window_warm_texture(1.0, window_texture_contrast(float(step) / 20.0)))
+	return _window_step_tex_cache
 
 
 ## One MultiMesh of every house window from the finished build (II-D3D).
@@ -3167,11 +3188,12 @@ func _window_material_for(intensity: float) -> Material:
 	var clamped := clampf(intensity, 0.0, 1.0)
 	warm.emission_energy_multiplier = clamped
 	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
-	# Pattern contrast ramp (review P2 round 3): rebake the pane
-	# texture mixed from flat to full pattern by warmth. Game callers
-	# pass the 1/20-quantized intensity, so this runs only on a step
-	# change, never per frame; still the one shared material/batch.
-	_window_warm_tex = _make_window_warm_texture(1.0, window_texture_contrast(clamped))
+	# Pattern contrast ramp (review P2 round 3) from the prebuilt
+	# per-step cache (review P2 round 4): at runtime this only swaps
+	# texture references on the one shared material — no texel work,
+	# no mipmaps, no allocation during the automatic transition.
+	var step := clampi(roundi(clamped * 20.0), 0, 20)
+	_window_warm_tex = _window_step_textures()[step]
 	warm.albedo_texture = _window_warm_tex
 	warm.emission_texture = _window_warm_tex
 	return warm

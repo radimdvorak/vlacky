@@ -1330,6 +1330,26 @@ func _window_warmth_polish_checks(view) -> void:
 		min_mull = minf(min_mull, em)
 	_check(jump_glass <= 0.05 and jump_mull <= 0.05, "Window glass and mullion texels separately show no step over 0.05 between warmth 0, 0.02, 0.05, 0.1, 0.2 (glass %.3f mullion %.3f)" % [jump_glass, jump_mull])
 	_check(min_glass >= day_glass * 0.5 and min_mull >= day_glass * 0.5, "Window glass and mullion texels never dip below half the day glass in the first warmth steps (min glass %.3f mullion %.3f vs day %.3f)" % [min_glass, min_mull, day_glass])
+	# Runtime allocation-free sweep (review P2 round 4): after warmup
+	# (cache prebuilt on first warm use), the automatic transition
+	# through every 1/20 step there and back must create zero new
+	# ImageTextures and run zero texel generations — only reference
+	# swaps on the shared material.
+	view._window_material_for(1.0)
+	var bakes_warm_now = view.get("_window_texture_bakes")
+	var bakes_after_warm: int = int(bakes_warm_now) if bakes_warm_now != null else -1
+	var refs_ok := true
+	for step in range(0, 21):
+		var mm: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
+		if step >= 1:
+			refs_ok = refs_ok and mm.albedo_texture != null and mm.albedo_texture == mm.emission_texture
+	for step in range(20, -1, -1):
+		var mm2: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
+		if step >= 1:
+			refs_ok = refs_ok and mm2.albedo_texture != null and mm2.albedo_texture == mm2.emission_texture
+	_check(refs_ok, "Every warm step shares one pane texture for albedo and emission (prebuilt step cache)")
+	var bakes_end_now = view.get("_window_texture_bakes")
+	_check(bakes_after_warm >= 0 and bakes_end_now != null and int(bakes_end_now) == bakes_after_warm, "Automatic warmth sweep there and back creates no new window ImageTexture and runs no generation after warmup (bakes %s -> %s)" % [str(bakes_after_warm), str(bakes_end_now)])
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
 	var sat_of := func(c: Color) -> float:
