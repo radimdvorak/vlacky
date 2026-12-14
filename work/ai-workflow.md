@@ -143,6 +143,11 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
   - Po třech neúspěšných pokusech o tutéž opravu musí pracovník změnit postup nebo eskalovat vedoucímu.
   - Timeouty ve `Full` s více workery nejsou důkaz regrese. Rozhoduje sekvenční A/B (`-Jobs 1`).
   - Sol Medium zůstává primárním nezávislým reviewerem. Opakovaná cílená kola na diff od poslední revize zachytila i chybu v pravidle navrženém vedoucím.
+  - Pracovník Muse často končí tah slibem („Full doběhne, pak commitnu“) a práci dokončí až v dalším tahu. Vedoucí proto vyžaduje blokující čekání uvnitř tahu a stav ověřuje sám (čas commitu proti času `results.json`, počet kontrol sady `view` odpovídající reportu).
+  - Capture s renderem nesmí běžet s `--headless`: v headless režimu se nic nevykreslí a proces visí.
+  - Výkonové regrese, které testy nezachytí (pravidelná špička při posunu data, výroba textur za běhu), odhalilo až měření na A7 rozložené v čase a doplněné A/B proti předchozí verzi. Měření proto rozkládej po časových úsecích a srovnávej se snímky nad limitem, ne jen s P95.
+  - Když cílené review opakovaně nachází okrajové případy téže opravy (odložené zveřejnění data, dočasný stav oken), je levnější zjednodušit přístup a stav odstranit, než ho dál záplatovat.
+  - Při pádu vlákna (chyby poskytovatele) vedoucí převezme necommitnutý diff jen po vlastní kontrole a s ověřenými sadami. Commit označí jako dokončený vedoucím a Full pustí na integraci.
 
 ### 3.9 Úsporná koordinace a čekání
 
