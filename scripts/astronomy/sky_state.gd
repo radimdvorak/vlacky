@@ -29,6 +29,14 @@ var twinkle_enabled := true
 ## Moon size variant "A"/"B"/"C" (see MOON_STYLES); "C" is the default
 ## (matches GraphicsSettings.sky_defaults since the 0.39.0 polish).
 var moon_style := "C"
+## Milky Way band and planet points (Etapa III): independent on/off
+## device preferences, both on by default. `milky_way_style` is an
+## explicit band variant override ("A"/"B"/"C") for comparison renders
+## and CLI runs; "" means the band follows `style_preset` (see
+## effective_milky_way_variant).
+var milky_way_enabled := true
+var planets_enabled := true
+var milky_way_style := ""
 ## Renderer request for the star sphere ("auto" default): forced by
 ## --sky-renderer= for tests and fallback verification; RenderOptions and
 ## the device capability decide the outcome of "auto".
@@ -87,6 +95,22 @@ func is_astronomical() -> bool:
 	return sky_mode == "astronomical"
 
 
+## Milky Way stylization variant in effect: the explicit `milky_way_style`
+## override ("A"/"B"/"C", for comparison renders and CLI runs) wins;
+## otherwise the star style preset drives the band (subtle -> A faint,
+## storybook -> B, vivid -> C stronger).
+func effective_milky_way_variant() -> String:
+	if milky_way_style in MOON_STYLES:
+		return milky_way_style
+	match style_preset:
+		"subtle":
+			return "A"
+		"vivid":
+			return "C"
+		_:
+			return "B"
+
+
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
 	return time.resolve_jd_utc(season, season_auto, season_progress)
 
@@ -124,6 +148,9 @@ func to_dict() -> Dictionary:
 		"sky_time_mode": time_mode,
 		"style_preset": style_preset,
 		"moon_style": moon_style,
+		"milky_way_enabled": milky_way_enabled,
+		"planets_enabled": planets_enabled,
+		"milky_way_style": milky_way_style,
 		"twinkle_enabled": twinkle_enabled,
 		"latitude_deg": latitude_deg,
 		"longitude_deg": longitude_deg,
@@ -151,6 +178,17 @@ func from_dict(values: Dictionary) -> void:
 		moon_style = values["moon_style"]
 	if values.get("twinkle_enabled") is bool:
 		twinkle_enabled = values["twinkle_enabled"]
+	if values.get("milky_way_enabled") is bool:
+		milky_way_enabled = values["milky_way_enabled"]
+	if values.get("planets_enabled") is bool:
+		planets_enabled = values["planets_enabled"]
+	# "" clears the override back to the style-preset mapping.
+	if values.get("milky_way_style") is String:
+		var milky_style_value := String(values["milky_way_style"]).to_upper()
+		if milky_style_value in MOON_STYLES:
+			milky_way_style = milky_style_value
+		elif milky_style_value == "":
+			milky_way_style = ""
 	if values.get("latitude_deg") is float or values.get("latitude_deg") is int:
 		latitude_deg = clampf(float(values["latitude_deg"]), -90.0, 90.0)
 	if values.get("longitude_deg") is float or values.get("longitude_deg") is int:
@@ -223,6 +261,8 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## Supported: --sky-mode=, --sky-time-mode=, --sky-datetime=, --sky-tz=,
 ## --sky-lat=, --sky-lon=, --sky-style=, --sky-twinkle=, --sky-time-scale=,
 ## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
+## --sky-milky-way=on|off|1|0|true|false, --sky-planets=on|off|1|0|true|false,
+## --milky-way-style=A|B|C|auto,
 ## --seasonal-day-length=, --sky-seasonal-day-length=.
 func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 	var applied := false
@@ -274,6 +314,30 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 			var value := argument.trim_prefix("--moon-style=").to_upper()
 			if value in MOON_STYLES:
 				moon_style = value
+				applied = true
+		elif argument.begins_with("--sky-milky-way="):
+			var value := argument.trim_prefix("--sky-milky-way=").to_lower()
+			if value in ["on", "1", "true"]:
+				milky_way_enabled = true
+				applied = true
+			elif value in ["off", "0", "false"]:
+				milky_way_enabled = false
+				applied = true
+		elif argument.begins_with("--sky-planets="):
+			var value := argument.trim_prefix("--sky-planets=").to_lower()
+			if value in ["on", "1", "true"]:
+				planets_enabled = true
+				applied = true
+			elif value in ["off", "0", "false"]:
+				planets_enabled = false
+				applied = true
+		elif argument.begins_with("--milky-way-style="):
+			var value := argument.trim_prefix("--milky-way-style=").to_upper()
+			if value in MOON_STYLES:
+				milky_way_style = value
+				applied = true
+			elif value == "AUTO":
+				milky_way_style = ""
 				applied = true
 		elif argument.begins_with("--sky-renderer="):
 			var value := argument.trim_prefix("--sky-renderer=")

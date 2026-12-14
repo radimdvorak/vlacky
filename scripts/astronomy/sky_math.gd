@@ -139,6 +139,49 @@ static func j2000_to_world_basis(jd_utc: float, latitude_deg: float, longitude_d
 	return celestial * precession_matrix_j2000_to_date(jd_tt)
 
 
+## --- Galactic coordinates (Astronomical Sky III-A) ---
+## The exact Hipparcos/Gaia ICRS -> Galactic rotation (ESA Hipparcos
+## Vol. 1, section 1.5.3; the same transformation NASA SVS 4851 adopted
+## in its 2021-01-04 update). Columns are the J2000 directions of the
+## galactic axes: X toward the galactic centre (l=0 deg, b=0 deg, in
+## Sagittarius), Y toward l=90 deg (Cygnus), Z toward the north galactic
+## pole. The Basis is orthonormal and right-handed (det = +1).
+static func galactic_to_j2000_basis() -> Basis:
+	return Basis(
+		Vector3(-0.0548755604, -0.8734370902, -0.4838350155),
+		Vector3(0.4941094279, -0.4448296300, 0.7469822445),
+		Vector3(-0.8676661490, -0.1980763734, 0.4559837762))
+
+
+## Unit vector of a galactic direction (l, b in radians) in the J2000
+## equatorial frame (X: RA 0, Y: RA 90 deg, Z: north celestial pole).
+static func galactic_unit_vector(l_rad: float, b_rad: float) -> Vector3:
+	var cos_b := cos(b_rad)
+	return galactic_to_j2000_basis() * Vector3(cos_b * cos(l_rad), cos_b * sin(l_rad), sin(b_rad))
+
+
+## Galactic coordinates of a J2000 equatorial direction: returns
+## Vector2(l_rad in [0, TAU), b_rad in [-PI/2, PI/2]).
+static func j2000_to_galactic_lb(dir_j2000: Vector3) -> Vector2:
+	var g := galactic_to_j2000_basis().transposed() * dir_j2000.normalized()
+	return Vector2(fposmod(atan2(g.y, g.x), TAU), asin(clampf(g.z, -1.0, 1.0)))
+
+
+## Full galactic-to-world Basis for an instant and place: the identical
+## precession and sidereal rotation as `j2000_to_world_basis`, so the
+## Milky Way band co-rotates with the catalog stars exactly. Multiply a
+## galactic-frame unit vector by the result.
+static func galactic_to_world_basis(jd_utc: float, latitude_deg: float, longitude_deg: float, apply_precession := true) -> Basis:
+	return j2000_to_world_basis(jd_utc, latitude_deg, longitude_deg, apply_precession) * galactic_to_j2000_basis()
+
+
+## Texture UV of a galactic direction on the NASA SVS 4851 map (and on
+## the derived data/astronomy/milky_way.png): the equirectangular map is
+## centred on l=0 deg with l growing leftward, b=+90 deg at the top.
+static func galactic_lb_to_svs_uv(l_rad: float, b_rad: float) -> Vector2:
+	return Vector2(fposmod(0.5 - l_rad / TAU, 1.0), 0.5 - b_rad / PI)
+
+
 ## Equatorial direction (equinox of date) to horizontal coordinates:
 ## returns Vector2(altitude_rad, azimuth_rad) with azimuth in [0, TAU),
 ## 0 = North, PI/2 = East, PI = South, 3*PI/2 = West.

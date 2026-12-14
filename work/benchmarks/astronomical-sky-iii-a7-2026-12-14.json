@@ -1,0 +1,1173 @@
+{
+ "title": "Astronomical Sky III – reprodukovatelné výkonnostní benchmarky (0.39.0 vs Etapa III): A/B/B/A na Galaxy Tab A7, PC protějšek A/B + standard (1 běh na konfiguraci)",
+ "date": "2026-12-14",
+ "revisions": {
+  "A": "7f42449 (0.39.0, main) – čisté baseline APK sestavené z dočasného worktree v %TEMP% (vlacky-asky3-baseline-wt), hlavni checkout C:\\Users\\drad\\git\\vlacky nebyl upraven",
+  "B": "3064b6c (Astronomická obloha III) + minimální benchmarkové přepínače sky_milky_way/sky_planets commitované spolu s tímto JSONem; herní kód = 3064b6c"
+ },
+ "devices": {
+  "tab_a7": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Adreno 610, přes SDK adb.exe; připojena a měřena",
+  "moto_g73": "NENÍ připojen v adb devices (ověřeno před měřením) – otevřená mezera, žádná čísla pro Moto G73 v tomto reportu nejsou",
+  "pc": "PC, NVIDIA GeForce RTX 4060 Laptop GPU, OpenGL Compatibility, viewport 1280x720"
+ },
+ "method": "tools/experiment-3d-android.ps1 (-Profile hitch_gameplay, -KeepInstalled, -Device R9TR30LB53J, -FrameGuard off, -HitchNoProbes, -HitchWalkLimit 0, -HitchThreshold 45, -NoScreenshots) a tools/experiment-3d.ps1 (PC protějšek, -HitchGameplay, stejné přepínače). Skutečný provoz: vozidla jela ve všech bězích (car/train distance v každém case > 0). A/B/B/A klíčová scéna noc za novu: pořadí A1, B1, B2, A2 včetně přeinstalování APK mezi rameny. A/B scény: A pak B. Rozsah pořadí běhů: A/B/B/A platí pro Galaxy Tab A7; PC protějšek je A/B + standard, tedy 1 běh na konfiguraci (žádné opakované rameno). Izolace Etapy III: pouze B přes -ReuseInstalled. Klíče request JSON společné oběma revizím (sky_phase/sky_mode/sky_renderer/sky_datetime/sky_weather/day_auto/season_auto); nové klíče sky_milky_way/sky_planets jen na B pro izolaci. APK sestavena 1x A a 1x B do %TEMP%\\vlacky-asky3-bench (A-7f42449.apk, B-3064b6c.apk); benchmark balíček cz.vlacky.hra.benchmark zůstal nainstalovaný (-KeepInstalled všude), hra cz.vlacky.hra ani uživatelské světy nebyly dotčeny.",
+ "harness_switches_added": "Minimální zpětně kompatibilní přepínače -SkyBenchMilkyWay/-SkyBenchPlanets (výchozí prázdné = produkce, chování bez přepínače beze změny): tools/experiment-3d-android.ps1, tools/experiment-3d.ps1, experiments/view3d/tablet_entry.gd, experiments/view3d/comparison.gd, experiments/view3d/benchmark.gd. Aplikace přes SkyState.apply_cli_arguments (--sky-milky-way=/--sky-planets=), ověření v hitch metadata (ps1 odmítne běh, když APK klíč nepodporuje).",
+ "tab_a7_new_moon_abba": {
+  "scene": "regular, noc 2026-07-13T23:30:00 (nov, Mléčná dráha vysoko, planety), sky_phase=night, sky_mode=astronomical, renderer auto (shader), 30 s na pohled, HitchViews both",
+  "A1": {
+   "near": {
+    "mean_ms": 23.45,
+    "p50_ms": 23.25,
+    "p95_ms": 25.9,
+    "p99_ms": 28.54,
+    "max_ms": 64.96,
+    "frames": 1280,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 2,
+    "draw_calls": 232.0,
+    "primitives": 165554,
+    "car_distance_world": 15179,
+    "train_distance_world": 5102,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 154302490,
+    "video_memory_end": 154610946
+   },
+   "cab": {
+    "mean_ms": 25.07,
+    "p50_ms": 24.28,
+    "p95_ms": 31.53,
+    "p99_ms": 39.17,
+    "max_ms": 60.23,
+    "frames": 1197,
+    "measured_seconds": 30.0,
+    "frames_over_45ms": 4,
+    "draw_calls": 187.5,
+    "primitives": 147470,
+    "car_distance_world": 13775,
+    "train_distance_world": 5083,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 161660226,
+    "video_memory_end": 161968610
+   }
+  },
+  "B1": {
+   "near": {
+    "mean_ms": 23.56,
+    "p50_ms": 23.34,
+    "p95_ms": 25.63,
+    "p99_ms": 28.91,
+    "max_ms": 62.71,
+    "frames": 1274,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 1,
+    "draw_calls": 233.0,
+    "primitives": 167090,
+    "car_distance_world": 13782,
+    "train_distance_world": 5110,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 18.58,
+    "video_memory_start": 132294374,
+    "video_memory_end": 151774486
+   },
+   "cab": {
+    "mean_ms": 26.16,
+    "p50_ms": 25.45,
+    "p95_ms": 32.82,
+    "p99_ms": 40.2,
+    "max_ms": 71.74,
+    "frames": 1147,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 2,
+    "draw_calls": 187.7,
+    "primitives": 148756,
+    "car_distance_world": 13785,
+    "train_distance_world": 5088,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 158823838,
+    "video_memory_end": 159132222
+   }
+  },
+  "B2": {
+   "near": {
+    "mean_ms": 23.39,
+    "p50_ms": 23.26,
+    "p95_ms": 25.35,
+    "p99_ms": 27.05,
+    "max_ms": 58.65,
+    "frames": 1283,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 233.0,
+    "primitives": 167089,
+    "car_distance_world": 13768,
+    "train_distance_world": 5091,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 151466102,
+    "video_memory_end": 151774486
+   },
+   "cab": {
+    "mean_ms": 26.09,
+    "p50_ms": 25.27,
+    "p95_ms": 33.04,
+    "p99_ms": 38.63,
+    "max_ms": 58.7,
+    "frames": 1150,
+    "measured_seconds": 30.0,
+    "frames_over_45ms": 2,
+    "draw_calls": 187.6,
+    "primitives": 148711,
+    "car_distance_world": 13782,
+    "train_distance_world": 5086,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 158823838,
+    "video_memory_end": 159132222
+   }
+  },
+  "A2": {
+   "near": {
+    "mean_ms": 23.41,
+    "p50_ms": 23.29,
+    "p95_ms": 25.42,
+    "p99_ms": 27.45,
+    "max_ms": 56.55,
+    "frames": 1282,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 232.0,
+    "primitives": 165552,
+    "car_distance_world": 13774,
+    "train_distance_world": 5087,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 150042106,
+    "video_memory_end": 150350490
+   },
+   "cab": {
+    "mean_ms": 25.07,
+    "p50_ms": 24.46,
+    "p95_ms": 31.2,
+    "p99_ms": 37.98,
+    "max_ms": 64.36,
+    "frames": 1197,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 2,
+    "draw_calls": 187.4,
+    "primitives": 147442,
+    "car_distance_world": 13777,
+    "train_distance_world": 5083,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 157399842,
+    "video_memory_end": 157708226
+   }
+  },
+  "reading": "near: A P95 25.90/25.42 vs B 25.63/25.35 ms – bez regrese (rozptyl A1..A2 = drift). cab: A P95 31.53/31.20 vs B 32.82/33.04 ms, mean A 25.07/25.07 vs B 26.16/26.09 ms – konzistentní malá režie B v kabině cca +1.0 ms mean (+1.3 az +1.8 ms P95), stale pod limitem A7 40 ms. Draw calls shodné (near 232 vs 233, cab 187.5 vs 187.7); primitives B vyssi o cca 1.5k (near)."
+ },
+ "tab_a7_full_moon": {
+  "scene": "regular, noc 2026-12-24T23:30:00 (úplněk, jako měření 0.39.0 v Etapě II), 30 s, HitchViews both",
+  "A": {
+   "near": {
+    "mean_ms": 23.99,
+    "p50_ms": 23.9,
+    "p95_ms": 26.12,
+    "p99_ms": 28.07,
+    "max_ms": 55.87,
+    "frames": 1251,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 267.1,
+    "primitives": 165682,
+    "car_distance_world": 13781,
+    "train_distance_world": 5095,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 145781722,
+    "video_memory_end": 146090106
+   },
+   "cab": {
+    "mean_ms": 25.8,
+    "p50_ms": 25.05,
+    "p95_ms": 32.92,
+    "p99_ms": 39.23,
+    "max_ms": 55.35,
+    "frames": 1163,
+    "measured_seconds": 30.0,
+    "frames_over_45ms": 3,
+    "draw_calls": 202.9,
+    "primitives": 147311,
+    "car_distance_world": 13784,
+    "train_distance_world": 5089,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 153139458,
+    "video_memory_end": 153447842
+   }
+  },
+  "B": {
+   "near": {
+    "mean_ms": 24.21,
+    "p50_ms": 24.04,
+    "p95_ms": 26.25,
+    "p99_ms": 28.36,
+    "max_ms": 59.69,
+    "frames": 1239,
+    "measured_seconds": 30.0,
+    "frames_over_45ms": 2,
+    "draw_calls": 269.1,
+    "primitives": 167225,
+    "car_distance_world": 13794,
+    "train_distance_world": 5095,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 12.48,
+    "video_memory_start": 132294698,
+    "video_memory_end": 145384234
+   },
+   "cab": {
+    "mean_ms": 26.64,
+    "p50_ms": 26.0,
+    "p95_ms": 33.27,
+    "p99_ms": 39.52,
+    "max_ms": 68.45,
+    "frames": 1127,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 4,
+    "draw_calls": 205.4,
+    "primitives": 148974,
+    "car_distance_world": 13786,
+    "train_distance_world": 5097,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 152433586,
+    "video_memory_end": 152741970
+   }
+  },
+  "reading": "near P95 A 26.12 vs B 26.25 ms; cab P95 A 32.92 vs B 33.27 ms, mean cab +0.84 ms u B. Draw calls B +2 (near 269.1 vs 267.1, cab 205.4 vs 202.9)."
+ },
+ "tab_a7_twilight_planets": {
+  "scene": "regular, večer 2026-06-08T21:45:00 (soumrak, Venuse + Jupiter), sky_phase=evening, 30 s, near",
+  "A": {
+   "near": {
+    "mean_ms": 24.0,
+    "p50_ms": 23.89,
+    "p95_ms": 26.19,
+    "p99_ms": 28.07,
+    "max_ms": 57.91,
+    "frames": 1251,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 1,
+    "draw_calls": 266.1,
+    "primitives": 165621,
+    "car_distance_world": 13790,
+    "train_distance_world": 5098,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 149992962,
+    "video_memory_end": 150301346
+   }
+  },
+  "B": {
+   "near": {
+    "mean_ms": 23.98,
+    "p50_ms": 23.83,
+    "p95_ms": 26.0,
+    "p99_ms": 27.59,
+    "max_ms": 59.02,
+    "frames": 1251,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 2,
+    "draw_calls": 267.1,
+    "primitives": 165627,
+    "car_distance_world": 13790,
+    "train_distance_world": 5086,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 145732902,
+    "video_memory_end": 146041286
+   }
+  },
+  "reading": "P95 A 26.19 vs B 26.00 ms, mean shodny (24.00 vs 23.98). Draw calls B 267.1 vs A 266.1 (+1 planeta vrstva), primitives shodne."
+ },
+ "tab_a7_stress_cab": {
+  "scene": "stress fixture, noc za novu 2026-07-13T23:30:00, 30 s, cab; A vs B kontrola regrese",
+  "A": {
+   "cab": {
+    "mean_ms": 37.65,
+    "p50_ms": 36.25,
+    "p95_ms": 49.21,
+    "p99_ms": 59.51,
+    "max_ms": 87.34,
+    "frames": 797,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 52,
+    "draw_calls": 224.4,
+    "primitives": 157142,
+    "car_distance_world": 49899,
+    "train_distance_world": 9671,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.47,
+    "video_memory_start": 154888788,
+    "video_memory_end": 155379820
+   }
+  },
+  "B": {
+   "cab": {
+    "mean_ms": 38.08,
+    "p50_ms": 37.09,
+    "p95_ms": 44.94,
+    "p99_ms": 56.55,
+    "max_ms": 70.64,
+    "frames": 788,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 39,
+    "draw_calls": 226.5,
+    "primitives": 159159,
+    "car_distance_world": 51044,
+    "train_distance_world": 9691,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.4,
+    "video_memory_start": 147792016,
+    "video_memory_end": 148209392
+   }
+  },
+  "reading": "P95 A 49.21 vs B 44.94 ms (B lepsi o 4.3 ms), mean A 37.65 vs B 38.08 ms, snimky >45 ms A 52 vs B 39. Stress scéna překračuje rozpočet A7 (40 ms) v obou revizích (předexistující stav); Etapa III regresi nezavádí."
+ },
+ "tab_a7_auto_day": {
+  "scene": "B=3064b6c, regular near, 75 s, DayAuto 1 / 10 min den / DayProgress 0.76 (večer→noc, stejné nastavení jako Etapa II)",
+  "case": {
+   "mean_ms": 23.79,
+   "p50_ms": 23.65,
+   "p95_ms": 26.79,
+   "p99_ms": 30.8,
+   "max_ms": 57.72,
+   "frames": 3153,
+   "measured_seconds": 75.01,
+   "frames_over_45ms": 2,
+   "draw_calls": 256.0,
+   "primitives": 166338,
+   "car_distance_world": 37386,
+   "train_distance_world": 11759,
+   "weather": "clear",
+   "season": "summer",
+   "video_memory_delta_mb": 2.27,
+   "video_memory_start": 150091358,
+   "video_memory_end": 152468030
+  },
+  "phase_change": [
+   {
+    "t": 0.04,
+    "phase": "evening",
+    "progress": 0.760040128333333
+   },
+   {
+    "t": 51.18,
+    "phase": "night",
+    "progress": 0.845287197222276
+   }
+  ],
+  "buckets_5s": [
+   {
+    "from_s": 0.0,
+    "to_s": 5.0,
+    "n": 202,
+    "mean_ms": 24.73,
+    "p95_ms": 28.55,
+    "max_ms": 57.72,
+    "over_45": 1
+   },
+   {
+    "from_s": 5.0,
+    "to_s": 10.0,
+    "n": 208,
+    "mean_ms": 24.02,
+    "p95_ms": 27.42,
+    "max_ms": 32.89,
+    "over_45": 0
+   },
+   {
+    "from_s": 10.0,
+    "to_s": 15.0,
+    "n": 208,
+    "mean_ms": 23.97,
+    "p95_ms": 27.94,
+    "max_ms": 33.6,
+    "over_45": 0
+   },
+   {
+    "from_s": 15.0,
+    "to_s": 20.0,
+    "n": 208,
+    "mean_ms": 24.04,
+    "p95_ms": 29.79,
+    "max_ms": 38.08,
+    "over_45": 0
+   },
+   {
+    "from_s": 20.0,
+    "to_s": 25.0,
+    "n": 209,
+    "mean_ms": 23.95,
+    "p95_ms": 29.78,
+    "max_ms": 32.6,
+    "over_45": 0
+   },
+   {
+    "from_s": 25.0,
+    "to_s": 30.0,
+    "n": 209,
+    "mean_ms": 23.97,
+    "p95_ms": 28.5,
+    "max_ms": 32.47,
+    "over_45": 0
+   },
+   {
+    "from_s": 30.0,
+    "to_s": 35.0,
+    "n": 209,
+    "mean_ms": 23.89,
+    "p95_ms": 27.71,
+    "max_ms": 31.64,
+    "over_45": 0
+   },
+   {
+    "from_s": 35.0,
+    "to_s": 40.0,
+    "n": 209,
+    "mean_ms": 23.88,
+    "p95_ms": 27.94,
+    "max_ms": 31.88,
+    "over_45": 0
+   },
+   {
+    "from_s": 40.0,
+    "to_s": 45.0,
+    "n": 208,
+    "mean_ms": 24.04,
+    "p95_ms": 26.84,
+    "max_ms": 55.34,
+    "over_45": 1
+   },
+   {
+    "from_s": 45.0,
+    "to_s": 50.0,
+    "n": 209,
+    "mean_ms": 24.03,
+    "p95_ms": 26.68,
+    "max_ms": 39.53,
+    "over_45": 0
+   },
+   {
+    "from_s": 50.0,
+    "to_s": 55.0,
+    "n": 214,
+    "mean_ms": 23.34,
+    "p95_ms": 25.18,
+    "max_ms": 30.94,
+    "over_45": 0
+   },
+   {
+    "from_s": 55.0,
+    "to_s": 60.0,
+    "n": 215,
+    "mean_ms": 23.22,
+    "p95_ms": 25.04,
+    "max_ms": 26.67,
+    "over_45": 0
+   },
+   {
+    "from_s": 60.0,
+    "to_s": 65.0,
+    "n": 215,
+    "mean_ms": 23.23,
+    "p95_ms": 25.04,
+    "max_ms": 26.45,
+    "over_45": 0
+   },
+   {
+    "from_s": 65.0,
+    "to_s": 70.0,
+    "n": 215,
+    "mean_ms": 23.24,
+    "p95_ms": 25.17,
+    "max_ms": 26.46,
+    "over_45": 0
+   },
+   {
+    "from_s": 70.0,
+    "to_s": 75.0,
+    "n": 214,
+    "mean_ms": 23.4,
+    "p95_ms": 25.27,
+    "max_ms": 26.96,
+    "over_45": 0
+   },
+   {
+    "from_s": 75.0,
+    "to_s": 80.0,
+    "n": 1,
+    "mean_ms": 22.01,
+    "p95_ms": 22.01,
+    "max_ms": 22.01,
+    "over_45": 0
+   }
+  ],
+  "reading": "P95 26.79 ms, pouze 2 snímky >45 ms (oba mimo přechod fáze). Přechod večer→noc v t=51.18 s bez špičky (bucket 50–55 s mean 23.34 ms, max 30.94 ms)."
+ },
+ "tab_a7_auto_day_plus_seasons": {
+  "scene": "B=3064b6c, regular near, 75 s, DayAuto 1 / 10 min / 0.76 + SeasonAutoSeconds 300 (roční období automaticky, zkrácené tempo)",
+  "case": {
+   "mean_ms": 23.95,
+   "p50_ms": 23.75,
+   "p95_ms": 27.16,
+   "p99_ms": 31.17,
+   "max_ms": 56.31,
+   "frames": 3132,
+   "measured_seconds": 75.01,
+   "frames_over_45ms": 4,
+   "draw_calls": 267.4,
+   "primitives": 166226,
+   "car_distance_world": 37417,
+   "train_distance_world": 11766,
+   "weather": "clear",
+   "season": "summer",
+   "video_memory_delta_mb": 2.27,
+   "video_memory_start": 145831190,
+   "video_memory_end": 148207646
+  },
+  "phase_change": [
+   {
+    "t": 0.04,
+    "phase": "evening",
+    "progress": 0.76004012345679
+   },
+   {
+    "t": 58.44,
+    "phase": "night",
+    "progress": 0.857376933367059
+   }
+  ],
+  "buckets_5s": [
+   {
+    "from_s": 0.0,
+    "to_s": 5.0,
+    "n": 203,
+    "mean_ms": 24.52,
+    "p95_ms": 28.69,
+    "max_ms": 56.31,
+    "over_45": 1
+   },
+   {
+    "from_s": 5.0,
+    "to_s": 10.0,
+    "n": 210,
+    "mean_ms": 23.91,
+    "p95_ms": 27.88,
+    "max_ms": 30.68,
+    "over_45": 0
+   },
+   {
+    "from_s": 10.0,
+    "to_s": 15.0,
+    "n": 209,
+    "mean_ms": 23.86,
+    "p95_ms": 27.41,
+    "max_ms": 32.02,
+    "over_45": 0
+   },
+   {
+    "from_s": 15.0,
+    "to_s": 20.0,
+    "n": 209,
+    "mean_ms": 23.89,
+    "p95_ms": 28.36,
+    "max_ms": 40.93,
+    "over_45": 0
+   },
+   {
+    "from_s": 20.0,
+    "to_s": 25.0,
+    "n": 210,
+    "mean_ms": 23.83,
+    "p95_ms": 26.96,
+    "max_ms": 33.19,
+    "over_45": 0
+   },
+   {
+    "from_s": 25.0,
+    "to_s": 30.0,
+    "n": 210,
+    "mean_ms": 23.85,
+    "p95_ms": 27.57,
+    "max_ms": 31.64,
+    "over_45": 0
+   },
+   {
+    "from_s": 30.0,
+    "to_s": 35.0,
+    "n": 210,
+    "mean_ms": 23.8,
+    "p95_ms": 28.97,
+    "max_ms": 34.2,
+    "over_45": 0
+   },
+   {
+    "from_s": 35.0,
+    "to_s": 40.0,
+    "n": 211,
+    "mean_ms": 23.73,
+    "p95_ms": 28.24,
+    "max_ms": 31.54,
+    "over_45": 0
+   },
+   {
+    "from_s": 40.0,
+    "to_s": 45.0,
+    "n": 209,
+    "mean_ms": 23.87,
+    "p95_ms": 27.25,
+    "max_ms": 32.51,
+    "over_45": 0
+   },
+   {
+    "from_s": 45.0,
+    "to_s": 50.0,
+    "n": 209,
+    "mean_ms": 23.95,
+    "p95_ms": 27.47,
+    "max_ms": 47.38,
+    "over_45": 1
+   },
+   {
+    "from_s": 50.0,
+    "to_s": 55.0,
+    "n": 207,
+    "mean_ms": 24.15,
+    "p95_ms": 26.81,
+    "max_ms": 56.03,
+    "over_45": 2
+   },
+   {
+    "from_s": 55.0,
+    "to_s": 60.0,
+    "n": 209,
+    "mean_ms": 23.92,
+    "p95_ms": 26.25,
+    "max_ms": 33.7,
+    "over_45": 0
+   },
+   {
+    "from_s": 60.0,
+    "to_s": 65.0,
+    "n": 209,
+    "mean_ms": 23.92,
+    "p95_ms": 25.64,
+    "max_ms": 31.95,
+    "over_45": 0
+   },
+   {
+    "from_s": 65.0,
+    "to_s": 70.0,
+    "n": 208,
+    "mean_ms": 24.0,
+    "p95_ms": 26.55,
+    "max_ms": 33.29,
+    "over_45": 0
+   },
+   {
+    "from_s": 70.0,
+    "to_s": 75.0,
+    "n": 208,
+    "mean_ms": 24.09,
+    "p95_ms": 26.11,
+    "max_ms": 30.77,
+    "over_45": 0
+   },
+   {
+    "from_s": 75.0,
+    "to_s": 80.0,
+    "n": 1,
+    "mean_ms": 22.05,
+    "p95_ms": 22.05,
+    "max_ms": 22.05,
+    "over_45": 0
+   }
+  ],
+  "reading": "P95 27.16 ms, 4 snímky >45 ms (t=0–5 s: 1 při startu, 45–50 s: 1, 50–55 s: 2). Žádný periodický vzor každých ~3,2 s (posun sezónního data) – záseky opravené v 0.39.0 prefetch se nevrátily. Přechod v t=58.44 s bez špičky."
+ },
+ "tab_a7_fog_night": {
+  "scene": "regular near, noc za novu + počasí fog (sky_weather=fog v metadata obou běhů), 30 s, A vs B",
+  "A": {
+   "near": {
+    "mean_ms": 25.72,
+    "p50_ms": 25.61,
+    "p95_ms": 29.84,
+    "p99_ms": 32.41,
+    "max_ms": 166.08,
+    "frames": 1167,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 3,
+    "draw_calls": 231.9,
+    "primitives": 165541,
+    "car_distance_world": 13732,
+    "train_distance_world": 5091,
+    "weather": "fog",
+    "season": "summer",
+    "video_memory_delta_mb": 6.34,
+    "video_memory_start": 137994378,
+    "video_memory_end": 144638738
+   }
+  },
+  "B": {
+   "near": {
+    "mean_ms": 25.37,
+    "p50_ms": 25.29,
+    "p95_ms": 29.86,
+    "p99_ms": 32.62,
+    "max_ms": 58.79,
+    "frames": 1183,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 2,
+    "draw_calls": 231.1,
+    "primitives": 159827,
+    "car_distance_world": 13792,
+    "train_distance_world": 5081,
+    "weather": "fog",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 146515146,
+    "video_memory_end": 146823530
+   }
+  },
+  "reading": "P95 shodny (A 29.84 vs B 29.86 ms), mean A 25.72 vs B 25.37 ms. Primitivy B nizsi (159 827 vs 165 541, −5 714) při stejnych draw calls – mlha omezuje vzdálenou geometrii vč. Mléčné dráhy (skrytí v mlze konzistentní s čísly; vizuální potvrzení není součástí hitch běhu). A má jeden max snímek 166.08 ms, B max 58.79 ms."
+ },
+ "tab_a7_standard_fallback": {
+  "scene": "B=3064b6c, regular near, noc za novu, renderer standard (shader-free fallback, resolved=standard), 30 s",
+  "B": {
+   "near": {
+    "mean_ms": 23.4,
+    "p50_ms": 23.14,
+    "p95_ms": 25.32,
+    "p99_ms": 27.2,
+    "max_ms": 60.64,
+    "frames": 1283,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 2,
+    "draw_calls": 233.0,
+    "primitives": 163257,
+    "car_distance_world": 13751,
+    "train_distance_world": 5104,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 12.48,
+    "video_memory_start": 132564538,
+    "video_memory_end": 145654074
+   }
+  },
+  "reading": "P95 25.32 ms, mean 23.40 ms – srovnatelné s plnou shader B (B1 near 25.63/23.56). Primitivy 163 257 (méně než shader 167 090; standard bez MW texturované vrstvy)."
+ },
+ "tab_a7_isolation_stage3": {
+  "scene": "B=3064b6c přes -ReuseInstalled, regular near, noc za novu 2026-07-13T23:30:00, 30 s každý; plná Etapa III z B1/B2",
+  "full_stage3_shader": {
+   "near": {
+    "mean_ms": 23.56,
+    "p50_ms": 23.34,
+    "p95_ms": 25.63,
+    "p99_ms": 28.91,
+    "max_ms": 62.71,
+    "frames": 1274,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 1,
+    "draw_calls": 233.0,
+    "primitives": 167090,
+    "car_distance_world": 13782,
+    "train_distance_world": 5110,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 18.58,
+    "video_memory_start": 132294374,
+    "video_memory_end": 151774486
+   },
+   "repeat_B2_near": {
+    "mean_ms": 23.39,
+    "p50_ms": 23.26,
+    "p95_ms": 25.35,
+    "p99_ms": 27.05,
+    "max_ms": 58.65,
+    "frames": 1283,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 233.0,
+    "primitives": 167089,
+    "car_distance_world": 13768,
+    "train_distance_world": 5091,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 151466102,
+    "video_memory_end": 151774486
+   }
+  },
+  "no_milky_way": {
+   "near": {
+    "mean_ms": 23.43,
+    "p50_ms": 23.3,
+    "p95_ms": 25.43,
+    "p99_ms": 27.57,
+    "max_ms": 60.14,
+    "frames": 1281,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 232.0,
+    "primitives": 165553,
+    "car_distance_world": 13776,
+    "train_distance_world": 5088,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 150042106,
+    "video_memory_end": 150350490
+   }
+  },
+  "no_planets": {
+   "near": {
+    "mean_ms": 23.43,
+    "p50_ms": 23.31,
+    "p95_ms": 25.81,
+    "p99_ms": 27.86,
+    "max_ms": 59.59,
+    "frames": 1281,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 233.0,
+    "primitives": 167087,
+    "car_distance_world": 13766,
+    "train_distance_world": 5085,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 151466102,
+    "video_memory_end": 151774486
+   }
+  },
+  "no_milky_way_no_planets": {
+   "near": {
+    "mean_ms": 23.44,
+    "p50_ms": 23.36,
+    "p95_ms": 25.29,
+    "p99_ms": 27.31,
+    "max_ms": 58.09,
+    "frames": 1280,
+    "measured_seconds": 30.0,
+    "frames_over_45ms": 1,
+    "draw_calls": 232.0,
+    "primitives": 165551,
+    "car_distance_world": 13761,
+    "train_distance_world": 5090,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 150042106,
+    "video_memory_end": 150350490
+   }
+  },
+  "standard_fallback": {
+   "near": {
+    "mean_ms": 23.4,
+    "p50_ms": 23.14,
+    "p95_ms": 25.32,
+    "p99_ms": 27.2,
+    "max_ms": 60.64,
+    "frames": 1283,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 2,
+    "draw_calls": 233.0,
+    "primitives": 163257,
+    "car_distance_world": 13751,
+    "train_distance_world": 5104,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 12.48,
+    "video_memory_start": 132564538,
+    "video_memory_end": 145654074
+   }
+  },
+  "baseline_A_near": {
+   "near": {
+    "mean_ms": 23.45,
+    "p50_ms": 23.25,
+    "p95_ms": 25.9,
+    "p99_ms": 28.54,
+    "max_ms": 64.96,
+    "frames": 1280,
+    "measured_seconds": 30.02,
+    "frames_over_45ms": 2,
+    "draw_calls": 232.0,
+    "primitives": 165554,
+    "car_distance_world": 15179,
+    "train_distance_world": 5102,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 154302490,
+    "video_memory_end": 154610946
+   },
+   "repeat_A2_near": {
+    "mean_ms": 23.41,
+    "p50_ms": 23.29,
+    "p95_ms": 25.42,
+    "p99_ms": 27.45,
+    "max_ms": 56.55,
+    "frames": 1282,
+    "measured_seconds": 30.01,
+    "frames_over_45ms": 1,
+    "draw_calls": 232.0,
+    "primitives": 165552,
+    "car_distance_world": 13774,
+    "train_distance_world": 5087,
+    "weather": "clear",
+    "season": "summer",
+    "video_memory_delta_mb": 0.29,
+    "video_memory_start": 150042106,
+    "video_memory_end": 150350490
+   }
+  },
+  "reading": "Rozpad near (mean/P95/draws/primitiv): plná III 23.56/25.63/233/167090; bez MW 23.43/25.43/232/165553 (= A primitivy 165 552) → MW = +1 draw, +1537 primitiv, ~0.0–0.2 ms. Bez planet 23.43/25.81/233/167087 → planety měřitelně 0 (stejné primitivy i draws, cena uvnitř téhož draw/objemu). Bez MW i planet 23.44/25.29/232/165551 (= A) → samotný společný model viditelnosti nemá měřitelnou režii (mean shodný s A na 0.03 ms). Standard 23.40/25.32."
+ },
+ "pc_new_moon": {
+  "scene": "tools/experiment-3d.ps1, -HitchGameplay, regular, noc za novu 2026-07-13T23:30:00, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, 30 s/pohled (A: both, B: both, standard: near)",
+  "A": {
+   "near": {
+    "mean_ms": 9.41,
+    "p50_ms": 8.33,
+    "p95_ms": 8.41,
+    "p99_ms": 9.0,
+    "max_ms": 527.16,
+    "frames": 3190,
+    "frames_over_45ms": 7,
+    "draw_calls": 578.6,
+    "primitives": 438830,
+    "car_distance_world": 12257,
+    "train_distance_world": 4335,
+    "weather": "clear",
+    "season": "summer"
+   },
+   "cab": {
+    "mean_ms": 9.4,
+    "p50_ms": 8.33,
+    "p95_ms": 8.4,
+    "p99_ms": 8.79,
+    "max_ms": 526.97,
+    "frames": 3193,
+    "frames_over_45ms": 7,
+    "draw_calls": 413.2,
+    "primitives": 384980,
+    "car_distance_world": 12284,
+    "train_distance_world": 4333,
+    "weather": "clear",
+    "season": "summer"
+   }
+  },
+  "B": {
+   "near": {
+    "mean_ms": 8.47,
+    "p50_ms": 8.33,
+    "p95_ms": 8.39,
+    "p99_ms": 8.54,
+    "max_ms": 518.51,
+    "frames": 3543,
+    "frames_over_45ms": 1,
+    "draw_calls": 579.9,
+    "primitives": 440469,
+    "car_distance_world": 13545,
+    "train_distance_world": 4983,
+    "weather": "clear",
+    "season": "summer"
+   },
+   "cab": {
+    "mean_ms": 9.06,
+    "p50_ms": 8.33,
+    "p95_ms": 8.4,
+    "p99_ms": 8.97,
+    "max_ms": 522.38,
+    "frames": 3311,
+    "frames_over_45ms": 5,
+    "draw_calls": 408.0,
+    "primitives": 382317,
+    "car_distance_world": 12629,
+    "train_distance_world": 4504,
+    "weather": "clear",
+    "season": "summer"
+   }
+  },
+  "B_standard": {
+   "near": {
+    "mean_ms": 9.06,
+    "p50_ms": 8.33,
+    "p95_ms": 8.56,
+    "p99_ms": 11.42,
+    "max_ms": 523.91,
+    "frames": 3311,
+    "frames_over_45ms": 5,
+    "draw_calls": 579.9,
+    "primitives": 436610,
+    "car_distance_world": 12668,
+    "train_distance_world": 4555,
+    "weather": "clear",
+    "season": "summer"
+   }
+  },
+  "renderer_resolved": {
+   "A": "shader",
+   "B": "shader",
+   "B_standard": "standard"
+  },
+  "reading": "P95 je na PC saturací obnovovací frekvence (všechny shluky 8.33/8.40 ms) – nerozlišuje. Podle mean a počtu snímků >45 ms: near A mean 9.41 (7 snimku >45) vs B 8.47 (1) vs B standard 9.06/8.56 P95 (5); cab A 9.40 (7) vs B 9.06 (5). Žádná regrese B na PC; limity 33.3 ms splněny s rezervou. Maxima ~520 ms ve všech bězích = startovní okno (prvnich 5 s), ne obloha."
+ },
+ "apk": {
+  "A_bytes": 104856770,
+  "B_bytes": 105244472,
+  "diff_bytes": 387702,
+  "A_entries": 776,
+  "B_entries": 789,
+  "A_assets_bytes": 27406437,
+  "B_assets_bytes": 28888672,
+  "astronomy_A": {
+   "assets/data/astronomy/ATTRIBUTION.txt": 706,
+   "assets/data/astronomy/LICENSE": 20875,
+   "assets/data/astronomy/MANIFEST.json": 3520,
+   "assets/data/astronomy/THIRD_PARTY_NOTICES.txt": 1661,
+   "assets/data/astronomy/hyg_stars.bin": 81136,
+   "assets/data/astronomy/moon_surface_512.png.import": 261
+  },
+  "astronomy_A_total": 108159,
+  "astronomy_B": {
+   "assets/data/astronomy/ATTRIBUTION.txt": 1484,
+   "assets/data/astronomy/LICENSE": 20875,
+   "assets/data/astronomy/MANIFEST.json": 3520,
+   "assets/data/astronomy/MILKY_WAY_MANIFEST.json": 4113,
+   "assets/data/astronomy/THIRD_PARTY_NOTICES.txt": 2699,
+   "assets/data/astronomy/hyg_stars.bin": 81136,
+   "assets/data/astronomy/milky_way.png.import": 254,
+   "assets/data/astronomy/moon_surface_512.png.import": 261
+  },
+  "astronomy_B_total": 114342,
+  "new_in_B": {
+   "assets/.godot/imported/milky_way.png-c8f5f4ace3fb9c17440b89b9265b77f9.etc2.ctex": 1398172,
+   "assets/data/astronomy/MILKY_WAY_MANIFEST.json": 4113,
+   "assets/data/astronomy/milky_way.png.import": 254,
+   "assets/scripts/astronomy/planets.gd.remap": 52,
+   "assets/scripts/astronomy/planets.gdc": 24832,
+   "assets/scripts/astronomy/sky_visibility.gd.remap": 59,
+   "assets/scripts/astronomy/sky_visibility.gdc": 4316,
+   "assets/scripts/view3d/milky_way.gdshader": 2833,
+   "assets/scripts/view3d/milky_way_layer.gd.remap": 57,
+   "assets/scripts/view3d/milky_way_layer.gdc": 13374,
+   "assets/scripts/view3d/planet_layer.gd.remap": 54,
+   "assets/scripts/view3d/planet_layer.gdc": 15628,
+   "assets/scripts/view3d/planets.gdshader": 4430
+  },
+  "changed_sizes_A_to_B": {
+   "assets/.godot/uid_cache.bin": [
+    14209,
+    14553
+   ],
+   "assets/assets.sparsepck": [
+    51180,
+    52208
+   ],
+   "assets/data/astronomy/ATTRIBUTION.txt": [
+    706,
+    1484
+   ],
+   "assets/data/astronomy/THIRD_PARTY_NOTICES.txt": [
+    1661,
+    2699
+   ],
+   "assets/experiments/view3d/benchmark.gdc": [
+    8929,
+    9409
+   ],
+   "assets/experiments/view3d/comparison.gdc": [
+    124901,
+    125435
+   ],
+   "assets/experiments/view3d/tablet_entry.gdc": [
+    30480,
+    30922
+   ],
+   "assets/scripts/astronomy/sky_math.gdc": [
+    5322,
+    6021
+   ],
+   "assets/scripts/astronomy/sky_state.gdc": [
+    7832,
+    8971
+   ],
+   "assets/scripts/sky_settings_panel.gdc": [
+    15612,
+    16094
+   ],
+   "assets/scripts/view3d/astronomical_sky.gdc": [
+    32102,
+    39116
+   ],
+   "assets/scripts/view3d/graphics_settings.gdc": [
+    3185,
+    3268
+   ]
+  },
+  "raw_milky_way_png_duplicated": false,
+  "content_reading": "V B APK ověřeno přes zipfile: MILKY_WAY_MANIFEST.json (4113 B), ATTRIBUTION.txt (1484 B), THIRD_PARTY_NOTICES.txt (2699 B) a hyg_stars.bin (81136 B) přibaleny v assets/data/astronomy/. Mléčná dráha: pouze importovaný assets/.godot/imported/milky_way.png-*.etc2.ctex (1 398 172 B) + sidecar milky_way.png.import (254 B); raw milky_way.png se vedle .ctex NEdublikuje. Nové skripty/shadery v B: planets.gdc, sky_visibility.gdc, milky_way_layer.gdc, planet_layer.gdc, milky_way.gdshader, planets.gdshader. Godot Android export nenosí samostatný monolitický .pck – aktiva jsou volně pod assets/ (importované .ctex/.gdc/.gdshader + assets.assets.sparsepck dle seznamu changed_sizes). Narůst APK +387 702 B z toho dominantní etc2 textura Mléčné dráhy."
+ },
+ "logcat": {
+  "milky_way_shader_error_lines": 0,
+  "planets_shader_error_lines": 0,
+  "godot_script_error_lines": 0,
+  "reading": "Plný logcat (>= clear před B1, dump po posledním běhu, 17.9 MB): 0 řádků s chybou shaderu milky_way.gdshader/planets.gdshader a 0 SCRIPT ERROR. Navíc experiment skript odmítá běh při jakémkoli godot ERROR během měření – všech 18 běhů prošlo."
+ },
+ "conclusion": "Etapa III (3064b6c) vs 0.39.0 (7f42449): Tab A7 near bez měřitelné regrese (P95 i mean v driftu A/B/B/A ±0.5 ms; izolace: MW +1 draw/+1537 primitiv/~0 ms, planety ~0, společná viditelnost ~0). Cab v noci nese konzistentně +~1.0 ms mean / +1.3–1.8 ms P95 u B (max 33.0 ms, stále pod limitem 40 ms). Úplněk a soumrak bez regrese. Stress bez regrese (B P95 lepší, obě revize nad 40 ms – předexistující). Automatický den i s automatickými obdobími (300 s) bez návratu periodických ~3,2s záseků; přechody fází bez špiček. Mlha v noci shodná s A (P95 identický). Standard fallback srovnatelný se shaderem. PC bez regrese (P95 saturace 8.4 ms; mean/snímky >45 ms u B stejné nebo lepší). APK +387 702 B (dominuje etc2 textura MW 1.40 MB nekomprimovaně v assets; raw PNG se nedublikuje). Logcat 0 chyb shaderů/skriptů. Otevřené mezery: Moto G73 neměřen (nepřipojen); cab noční režie +~1 ms je jediný soustavný příznak B na A7, hluboko pod limitem.",
+ "raw_data_dirs": [
+  "%TEMP%\\vlacky-asky3-bench",
+  "%TEMP%\\vlacky-tablet-3d-8523da02909145ffa8e5546064964f51",
+  "%TEMP%\\vlacky-tablet-3d-7be6281726aa4c75b13c59ebc67b3946",
+  "%TEMP%\\vlacky-tablet-3d-89a49f19438f425fb9db271a93365f8c",
+  "%TEMP%\\vlacky-tablet-3d-8c0dc42b82e14af1bddab26e4f02f885",
+  "%TEMP%\\vlacky-tablet-3d-fdde0cbf06824df0a5287f90b43e7096",
+  "%TEMP%\\vlacky-tablet-3d-e78c659afb154458a9175937e274bc4e",
+  "%TEMP%\\vlacky-tablet-3d-95b4dcd7499c4599af94b96ce61290c3",
+  "%TEMP%\\vlacky-tablet-3d-58bfdaa0efa14a88b1a8c3ec3bad8849",
+  "%TEMP%\\vlacky-tablet-3d-443e34de7c32484ca59fc958480537e0",
+  "%TEMP%\\vlacky-tablet-3d-93abec236c3848a4a1243cb36ca11554",
+  "%TEMP%\\vlacky-tablet-3d-c8e2d1b3534f4218b11c648e94ff7743",
+  "%TEMP%\\vlacky-tablet-3d-18911cd5d549456a881316be83e96163",
+  "%TEMP%\\vlacky-tablet-3d-7de9ee0c5d6a4e6b85108aa4de504180",
+  "%TEMP%\\vlacky-tablet-3d-15a7f6e9ac5742348b6969059209be91",
+  "%TEMP%\\vlacky-tablet-3d-6ca5943d3cf245b9b720a83fe2dd9759",
+  "%TEMP%\\vlacky-tablet-3d-b880ebfe49eb4d72b8f4b64d4b38254d",
+  "%TEMP%\\vlacky-tablet-3d-c6bc056eda11486da4db10579bddef68",
+  "%TEMP%\\vlacky-tablet-3d-2c544ba976a2428ea96c56e6c42f2d89",
+  "%TEMP%\\vlacky-3d-pc-c529f4d86d0d42b5824b046e085cf12d",
+  "%TEMP%\\vlacky-3d-pc-458b4d87ef4647babc15b3dee766553c",
+  "%TEMP%\\vlacky-3d-pc-a990bdfa79a34e5ea4d91acbc9e22afe"
+ ]
+}

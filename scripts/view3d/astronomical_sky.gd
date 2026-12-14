@@ -37,6 +37,9 @@ const State := preload("res://scripts/world_state.gd")
 const StarfieldShader := preload("res://scripts/view3d/starfield.gdshader")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
+const MilkyWayLayer := preload("res://scripts/view3d/milky_way_layer.gd")
+const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
 const MoonDiscShader := preload("res://scripts/view3d/moon_disc.gdshader")
 const SunDiscShader := preload("res://scripts/view3d/sun_disc.gdshader")
 ## NASA SVS CGI Moon Kit colour map, downscaled to 512x256 (public domain;
@@ -108,6 +111,31 @@ var _std_last_rebuild_msec := 0
 ## and the benchmark report read this; smooth flow must keep it near 1/s).
 var standard_rebuilds := 0
 
+## --- Deep-sky layers (Etapa III-A/C/D) ---
+## Milky Way band and planet points, created lazily on the first active
+## astronomical frame only; in classic mode or with the "off" renderer
+## they never exist and nothing is sampled for them.
+var milky_way_layer: MilkyWayLayer
+var planet_layer: PlanetLayer
+## Last shared SkyVisibility.evaluate() result ({} while classic/off).
+## This single evaluation feeds the stars, the planets and the Milky
+## Way every frame (review finding: SkyVisibility is the only
+## visibility source of truth; DayLight keeps the landscape light).
+var _sky_vis: Dictionary = {}
+## Star outputs of that evaluation (visibility is smoothed into
+## _visibility by the Etapa I/II fade; limit/attenuation pass through).
+var _star_mag_limit := -30.0
+var _star_weather_att := 0.0
+## Smoothed Milky Way visibility actually fed to the layer (fades with
+## the star fade; snap/jump land it at once).
+var _mw_vis := 0.0
+## Moon wash of the last evaluation (drives the Milky Way glare).
+var _moon_wash := 0.0
+var _mat_star_limit := NAN
+## Last refresh instant/basis for visible_sky_objects() descriptors.
+var _last_jd := NAN
+var _last_basis := Basis.IDENTITY
+var _has_basis := false
 ## --- Sun and Moon discs (II-B) ---
 ## Mean apparent semidiameters in radians (Moon diameter ~0.52 deg).
 const MOON_REAL_RADIUS_RAD := 0.00454
@@ -306,6 +334,12 @@ func set_renderer_kind(kind: String) -> void:
 	_std_has_surface = false
 	_std_was_visible = false
 	_std_last_frame_jd = 0.0
+	# Etapa III layers (created lazily, when they exist) follow the same
+	# renderer switch; "off" hides them at once.
+	if milky_way_layer != null:
+		milky_way_layer.set_renderer_kind(renderer_kind)
+	if planet_layer != null:
+		planet_layer.set_renderer_kind(renderer_kind)
 	if mesh_instance == null:
 		if _bodies_built:
 			_apply_body_renderer()
@@ -346,8 +380,13 @@ func _make_standard_material() -> StandardMaterial3D:
 	return mat
 
 
-## Star visibility target for a light phase: none by day, the first bright
-## stars (mag <= ~2) through the Evening twilight, the full sky at Night.
+## Etapa I/II reference star-visibility target for a light phase: none
+## by day, the first bright stars (mag <= ~2) through the Evening
+## twilight, the full sky at Night. Retained as the documented visual
+## contract (and for tests); the live refresh no longer reads it —
+## SkyVisibility.evaluate reproduces these values (manual evening
+## ~0.28 at a ~2.0 limit, manual night full, manual day 0) and is the
+## single source for stars, planets and the Milky Way alike.
 func target_visibility(phase: String) -> float:
 	if state == null or not state.is_astronomical():
 		return 0.0
@@ -358,8 +397,12 @@ func target_visibility(phase: String) -> float:
 	return 0.0
 
 
-## Magnitude limit that follows the twilight: 2.0 at first stars, opening
-## to the whole catalog (6.5) at full night.
+## Etapa I/II reference magnitude limit following the twilight fade:
+## 2.0 at first stars, opening to the whole catalog (6.5) at full
+## night. Retained as the documented contract (and for tests); the
+## live star limit now comes straight from SkyVisibility.evaluate
+## (star_mag_limit), which is tuned to reproduce this curve at the
+## manual phases and stays smooth through automatic twilight.
 static func mag_limit_for(visibility: float) -> float:
 	return lerpf(2.0, 6.5, smoothstep(0.28, 1.0, visibility))
 
@@ -545,28 +588,29 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			center = cam.global_position
 			radius = cam.far * 0.9
 	var basis := SkyMath.j2000_to_world_basis(jd, state.latitude_deg, state.longitude_deg, true)
-	var target := target_visibility(source.day_phase)
-	# II-C: the DayLight sample (continuous twilight / moon dimming) wins
-	# over the discrete phase target when Main has sampled it. A sample
-	# time jump (review P2.6) snaps the fade, like an explicit snap —
-	# but exactly once per jump id: the flag idles in the stored sample
-	# until the next sample overwrites it, and re-delivering it every
-	# frame forced a body pass per frame (review P2).
+	_last_jd = jd
+	_last_basis = basis
+	_has_basis = true
+	# II-C DayLight sample: only the one-time time-jump delivery is
+	# consumed here now (snap semantics for the bodies, the star fade
+	# and the deep-sky layers). The sample's star_visibility no longer
+	# drives the stars — SkyVisibility.evaluate (below, after the
+	# bodies fed the live Sun/Moon altitudes) is the single visibility
+	# source for the stars, the planets and the Milky Way alike;
+	# DayLight keeps governing landscape light, sky colours, windows,
+	# shadows and lamps. The jump snaps exactly once per jump id: the
+	# flag idles in the stored sample until the next sample overwrites
+	# it, and re-delivering it every frame forced a body pass per
+	# frame (review P2).
 	var sample_jump := false
 	var jump_now := false
 	if state.is_astronomical() and "day_light_sample" in source:
 		var live_sample = source.get("day_light_sample")
-		if live_sample is Dictionary and live_sample.has("star_visibility"):
-			target = clampf(float(live_sample["star_visibility"]), 0.0, 1.0)
+		if live_sample is Dictionary and live_sample.has("time_jump"):
 			sample_jump = bool(live_sample.get("time_jump", false))
 			if sample_jump and int(live_sample.get("time_jump_id", 0)) != _consumed_jump_id:
 				jump_now = true
 				_consumed_jump_id = int(live_sample.get("time_jump_id", 0))
-	if snap or not smooth or jump_now:
-		_visibility = target
-	elif delta > 0.0:
-		_visibility = move_toward(_visibility, target, delta * FADE_PER_SECOND)
-	state.night_factor = _visibility
 	var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
 	# Sun/Moon discs (II-B) ride on the same JD and camera sphere as the
 	# stars. Brightness and moonlight come from the II-C DayLight sample
@@ -635,6 +679,36 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
 	else:
 		_hide_bodies()
+	# The single SkyVisibility evaluation of this frame (after
+	# update_bodies fed the live Sun/Moon altitudes): the star target,
+	# the star magnitude limit and weather attenuation, and through
+	# _update_deep_sky the planet and Milky Way visibilities all read
+	# this one result. Classic/off clear it and hide every layer.
+	_sky_vis = {}
+	_star_mag_limit = -30.0
+	_star_weather_att = 0.0
+	_moon_wash = 0.0
+	var star_target := 0.0
+	if state.is_astronomical() and renderer_kind != "off":
+		var automatic := false
+		if "day_auto" in source:
+			automatic = bool(source.get("day_auto"))
+		_sky_vis = SkyVisibility.evaluate(sun_alt_deg, moon_alt_deg, moon_k, source.weather,
+			source.day_phase, automatic, state.style_preset)
+		_moon_wash = float(_sky_vis.get("moon_wash", 0.0))
+		_star_mag_limit = float(_sky_vis.get("star_mag_limit", -30.0))
+		_star_weather_att = float(_sky_vis.get("weather_attenuation", 0.0))
+		star_target = float(_sky_vis.get("star_visibility", 0.0))
+	if snap or not smooth or jump_now:
+		_visibility = star_target
+	elif delta > 0.0:
+		_visibility = move_toward(_visibility, star_target, delta * FADE_PER_SECOND)
+	state.night_factor = _visibility
+	# Etapa III deep sky (Milky Way + planets) rides on the same JD,
+	# camera sphere and Sun/Moon state and on the evaluation above;
+	# the layers are created lazily on the first active astronomical
+	# frame, and classic/off/day never sample them at all.
+	_update_deep_sky(source, jd, center, radius, snap or jump_now, delta)
 	if renderer_kind == "off":
 		visible = false
 		return
@@ -654,10 +728,11 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	# when one of their inputs actually changed (the per-material cache
 	# in `_write_uniform` then still guards the real writes).
 	if not _mat_valid or _mat_vis != _visibility or _mat_weather != source.weather \
-			or _mat_style != state.style_preset or _mat_twinkle != state.twinkle_enabled:
+			or _mat_style != state.style_preset or _mat_twinkle != state.twinkle_enabled \
+			or _mat_star_limit != _star_mag_limit:
 		_write_uniform(material, "visibility", _visibility)
-		_write_uniform(material, "cloud_attenuation", weather_attenuation(source.weather))
-		_write_uniform(material, "mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
+		_write_uniform(material, "cloud_attenuation", _star_weather_att)
+		_write_uniform(material, "mag_limit", _star_mag_limit)
 		_write_uniform(material, "twinkle", state.twinkle_enabled)
 		_write_uniform(material, "brightness_scale", float(style["brightness"]))
 		_write_uniform(material, "size_scale", float(style["size"]))
@@ -666,7 +741,238 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		_mat_weather = source.weather
 		_mat_style = state.style_preset
 		_mat_twinkle = state.twinkle_enabled
+		_mat_star_limit = _star_mag_limit
 		_mat_valid = true
+
+
+## Host node for the top_level sky attachments (Sun/Moon discs and the
+## Etapa III layers): this node's parent when there is one, else this
+## node itself. Parenting under the star sphere would multiply the
+## sphere's scaled/rotated transform into the layers' transforms and
+## would hide them whenever the star sphere hides (review P1).
+func _sky_host() -> Node:
+	return get_parent() if get_parent() != null else self
+
+
+## Creates the Milky Way layer on first active use (never in classic
+## mode or with the "off" renderer). Like the Sun/Moon discs it is
+## parented to _sky_host() with top_level = true, so its transform is
+## the camera-centred sphere placement itself (parent transform never
+## multiplied in, star-sphere visibility never hides it). The renderer
+## kind is preset and marked resolved BEFORE add_child, so a forced
+## "standard"/"off" never even creates the layer's ShaderMaterial in
+## _ready (review P3).
+func _ensure_milky_way_layer() -> void:
+	if milky_way_layer != null:
+		return
+	milky_way_layer = MilkyWayLayer.new()
+	milky_way_layer.renderer_kind = renderer_kind
+	milky_way_layer.renderer_resolved = true
+	milky_way_layer.top_level = true
+	_sky_host().add_child(milky_way_layer)
+	milky_way_layer.visible = false
+
+
+## Creates the planet layer on first active use (see _sky_host()).
+func _ensure_planet_layer() -> void:
+	if planet_layer != null:
+		return
+	planet_layer = PlanetLayer.new()
+	planet_layer.renderer_kind = renderer_kind
+	planet_layer.renderer_resolved = true
+	planet_layer.top_level = true
+	_sky_host().add_child(planet_layer)
+	planet_layer.visible = false
+
+
+## Queues the top_level attachments this sky added under its host
+## (Sun/Moon discs, Milky Way and planet layers) for deletion when
+## the star sphere leaves the tree, so siblings never leak into the
+## host. queue_free (not remove_child/free) because the host is
+## busy removing this node when _exit_tree runs; the deferred free
+## also settles cleanly if the host itself is being freed. Attachments
+## parented under this node itself (no host parent) are left to the
+## normal child-freeing cascade.
+func _exit_tree() -> void:
+	if get_parent() == null:
+		return
+	for attachment in [moon_instance, sun_instance, milky_way_layer, planet_layer]:
+		if attachment == null or not is_instance_valid(attachment):
+			continue
+		var host: Node = attachment.get_parent()
+		if host != null and host != self:
+			attachment.queue_free()
+	moon_instance = null
+	sun_instance = null
+	milky_way_layer = null
+	planet_layer = null
+	_bodies_built = false
+
+
+## Hides both deep layers without sampling anything (classic, "off",
+## or a layer whose environment visibility reached zero).
+func _hide_deep_layers() -> void:
+	if milky_way_layer != null:
+		milky_way_layer.visible = false
+		if milky_way_layer.mesh_instance != null:
+			milky_way_layer.mesh_instance.visible = false
+	if planet_layer != null:
+		planet_layer.hide_layer()
+
+
+## One Etapa III deep-sky frame: smooth the Milky Way visibility
+## toward the shared SkyVisibility result refresh() already evaluated
+## this frame (snap/jump land at once) and drive whichever layers
+## exist or become active. In classic mode or with the "off" renderer
+## nothing is created or sampled.
+func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, snap_flag: bool, delta: float) -> void:
+	if state == null or not state.is_astronomical() or renderer_kind == "off":
+		_sky_vis = {}
+		_moon_wash = 0.0
+		_mw_vis = 0.0
+		_hide_deep_layers()
+		return
+	# _sky_vis / _moon_wash were evaluated once by refresh() above.
+	var mw_target := float(_sky_vis.get("milky_way_visibility", 0.0)) if state.milky_way_enabled else 0.0
+	if snap_flag or not smooth:
+		_mw_vis = mw_target
+	elif delta > 0.0:
+		_mw_vis = move_toward(_mw_vis, mw_target, delta * FADE_PER_SECOND)
+	if state.milky_way_enabled and (mw_target > 0.003 or _mw_vis > 0.003):
+		_ensure_milky_way_layer()
+	if milky_way_layer != null:
+		if state.milky_way_enabled and _mw_vis > 0.003:
+			milky_way_layer.set_sphere(center, radius)
+			milky_way_layer.select_variant(state.effective_milky_way_variant())
+			var moon_glare := 0.0 if moon_alt_deg <= 0.0 else clampf(_moon_wash, 0.0, 1.0)
+			milky_way_layer.set_moon_context(moon_dir, moon_glare)
+			milky_way_layer.update_layer(jd, state.latitude_deg, state.longitude_deg, _mw_vis, snap_flag)
+		else:
+			milky_way_layer.visible = false
+			if milky_way_layer.mesh_instance != null:
+				milky_way_layer.mesh_instance.visible = false
+	var planet_env := float(_sky_vis.get("planet_visibility", 0.0)) if state.planets_enabled else 0.0
+	if state.planets_enabled and planet_env > 0.003:
+		_ensure_planet_layer()
+	if planet_layer != null:
+		if state.planets_enabled and planet_env > 0.003:
+			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
+			planet_layer.style_brightness = float(style["brightness"])
+			planet_layer.style_size = float(style["size"])
+			planet_layer.set_sphere(center, radius)
+			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
+				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
+				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+		else:
+			planet_layer.hide_layer()
+
+
+## Uniform sky-object descriptors for the planetarium stage (IV) and
+## diagnostics: {id, kind, body_key, name_key, ra_deg, dec_deg, alt_deg,
+## az_deg, dir, vmag, visible, color_rgb, epoch, ra_j2000_deg,
+## dec_j2000_deg}. `ra_deg`/`dec_deg` are ALWAYS the equinox of date
+## ("epoch": "date") for planets, stars, Sun and Moon alike; the
+## J2000 pair rides along where it exists. Planets come from the live
+## planet layer (visible ones only, of-date RA/Dec from the
+## ephemeris, and only while the layer itself is shown); with
+## include_stars the bright catalog stars (of-date RA/Dec via
+## SkyMath.precession_matrix_j2000_to_date, capped by max_star_mag
+## and the live SkyVisibility star limit) and the Sun/Moon above the
+## horizon join them. Read-only: calling this never samples
+## ephemerides or writes uniforms. Classic mode and the "off"
+## renderer return nothing, and a hidden planet layer never reports
+## planets (hide_layer() also clears its live state).
+func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
+	var out: Array = []
+	if state == null or not state.is_astronomical() or renderer_kind == "off":
+		return out
+	if planet_layer != null and planet_layer.visible:
+		for entry in planet_layer.live_planets():
+			var planet: Dictionary = entry
+			out.append({
+				"id": str(planet.get("id", "")),
+				"kind": "planet",
+				"body_key": str(planet.get("body_key", "")),
+				"name_key": str(planet.get("body_key", "")),
+				"ra_deg": float(planet.get("ra_deg", 0.0)),
+				"dec_deg": float(planet.get("dec_deg", 0.0)),
+				"epoch": "date",
+				"ra_j2000_deg": float(planet.get("ra_j2000_deg", planet.get("ra_deg", 0.0))),
+				"dec_j2000_deg": float(planet.get("dec_j2000_deg", planet.get("dec_deg", 0.0))),
+				"alt_deg": float(planet.get("alt_deg", 0.0)),
+				"az_deg": float(planet.get("az_deg", 0.0)),
+				"dir": planet.get("dir", Vector3.ZERO),
+				"vmag": float(planet.get("vmag", 0.0)),
+				"visible": true,
+				"color_rgb": planet.get("color_rgb", Color.WHITE),
+			})
+	if include_stars and _has_basis:
+		if sun_alt_deg > 0.0:
+			out.append(_body_descriptor("sun", sun_dir, -26.74, Color(1.0, 0.95, 0.85)))
+		if moon_alt_deg > 0.0:
+			var moon_vmag := -12.6 + 2.5 * log(1.0 / maxf(moon_k, 0.015)) / log(10.0)
+			out.append(_body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97)))
+		if catalog != null and catalog.star_count() > 0 and _visibility > 0.002:
+			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
+			var threshold := minf(max_star_mag, _star_mag_limit)
+			var prec := SkyMath.precession_matrix_j2000_to_date(_last_jd + SkyMath.TT_MINUS_UTC_SECONDS / 86400.0)
+			var count: int = catalog.count_below(threshold)
+			for i in count:
+				var vec: Vector3 = catalog.vectors[i]
+				var dir: Vector3 = _last_basis * vec
+				var altaz := SkyMath.world_dir_to_alt_az(dir)
+				if altaz.x <= 0.0:
+					continue
+				var vec_date: Vector3 = (prec * vec).normalized()
+				var hr_id := int(catalog.hr_ids[i])
+				out.append({
+					"id": "star:hr%d" % hr_id,
+					"kind": "star",
+					"body_key": "hr%d" % hr_id,
+					"name_key": "hr%d" % hr_id,
+					"ra_deg": fposmod(rad_to_deg(atan2(vec_date.y, vec_date.x)), 360.0),
+					"dec_deg": rad_to_deg(asin(clampf(vec_date.z, -1.0, 1.0))),
+					"epoch": "date",
+					"ra_j2000_deg": fposmod(rad_to_deg(atan2(vec.y, vec.x)), 360.0),
+					"dec_j2000_deg": rad_to_deg(asin(clampf(vec.z, -1.0, 1.0))),
+					"alt_deg": rad_to_deg(altaz.x),
+					"az_deg": rad_to_deg(altaz.y),
+					"dir": dir.normalized(),
+					"vmag": float(catalog.magnitudes[i]),
+					"visible": true,
+					"color_rgb": SkyMath.bv_to_color(float(catalog.bv_values[i]), float(style["saturation"])),
+				})
+	return out
+
+
+## Sun/Moon descriptor in the uniform shape: ra_deg/dec_deg are the
+## equinox of date (the celestial Basis without precession inverted),
+## the J2000 pair comes from inverting the full refresh Basis
+## (which carries precession).
+func _body_descriptor(key: String, dir: Vector3, vmag: float, tint: Color) -> Dictionary:
+	var altaz := SkyMath.world_dir_to_alt_az(dir)
+	var unit := dir.normalized()
+	var eq_j2000: Vector3 = _last_basis.inverse() * unit
+	var celestial := SkyMath.celestial_to_world_basis(
+		SkyMath.lst_rad(_last_jd, state.longitude_deg), deg_to_rad(state.latitude_deg))
+	var eq_date: Vector3 = celestial.inverse() * unit
+	return {
+		"id": key,
+		"kind": key,
+		"body_key": key,
+		"name_key": key,
+		"ra_deg": fposmod(rad_to_deg(atan2(eq_date.y, eq_date.x)), 360.0),
+		"dec_deg": rad_to_deg(asin(clampf(eq_date.z, -1.0, 1.0))),
+		"epoch": "date",
+		"ra_j2000_deg": fposmod(rad_to_deg(atan2(eq_j2000.y, eq_j2000.x)), 360.0),
+		"dec_j2000_deg": rad_to_deg(asin(clampf(eq_j2000.z, -1.0, 1.0))),
+		"alt_deg": rad_to_deg(altaz.x),
+		"az_deg": rad_to_deg(altaz.y),
+		"dir": unit,
+		"vmag": vmag,
+		"visible": true,
+		"color_rgb": tint,
+	}
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
@@ -679,7 +985,11 @@ func refresh(source: State, delta: float, snap := false) -> void:
 ## even a 5-minute season_auto at 25-40 ms frames rebuilds ~4x/s, never
 ## per frame; at normal speed that is at most once a minute), and
 ## immediately on snap, style/weather change, radius change or the
-## hidden <-> visible crossing. The twilight fade itself rides on the
+## hidden <-> visible crossing; throttled movement rebuilds also fire
+## when the twilight visibility grows past the built level or the
+## magnitude limit steps >= 0.35 mag (even at a frozen JD, where the
+## drift trigger alone would leave a near-empty first build in place).
+## The twilight fade itself rides on the
 ## material albedo alpha every frame. The between-rebuild basis delta is
 ## applied only while the drift from the build basis stays <= 0.30
 ## degrees; combined with the 0.025 build horizon band (and the largest
@@ -696,7 +1006,7 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	transform = Transform3D.IDENTITY
 	var radius: float = minf(180.0, far_radius)
 	var weather := source.weather
-	var mag_limit: float = mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0))
+	var mag_limit: float = _star_mag_limit
 	var target_visible := _visibility > 0.002
 	var now := Time.get_ticks_msec()
 	var since_rebuild := now - _std_last_rebuild_msec
@@ -705,9 +1015,37 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	# (a 5-minute season_auto moves 2.77 degrees per 25 ms frame and must
 	# not rebuild every frame — the basis delta below carries the motion).
 	var drift_deg := absf(jd - _std_built_jd) * 360.9856 if _std_built else 0.0
-	var movement_due := _std_built and since_rebuild >= 250 and (drift_deg >= 0.25 or (_std_built_mag_limit >= 0.0 and absf(mag_limit - _std_built_mag_limit) >= 0.5))
+	# Movement rebuilds ride on the sidereal drift, on twilight growth
+	# past the built visibility and on magnitude-limit steps — all
+	# three still throttled to one rebuild per 250 ms, so at fast
+	# clocks the JD leaping degrees per frame (and the SkyVisibility
+	# limit swinging with the moving Moon) cannot punch a rebuild
+	# every frame. The growth trigger matters at a frozen JD (a
+	# paused-clock twilight ramp): the first visible build can bake
+	# an almost-empty mesh at visibility ~0.003 (per-star alpha under
+	# the 0.004 discard), and only the fade multiplier on the material
+	# is capped at the built level — without a rebuild trigger the
+	# sky would stay empty while _visibility completes its ramp.
+	# Phase/weather/style changes are hard triggers above.
+	var vis_grew := _std_built and (_visibility > _std_built_vis + 0.04 \
+		or (_std_built_vis < 0.05 and _visibility >= 0.05))
+	var limit_changed := _std_built and absf(mag_limit - _std_built_mag_limit) >= 0.35
+	# Low twilight targets never satisfy vis_grew (e.g. a ~0.037 target
+	# from a first build at ~0.003 stays under both the +0.04 growth and
+	# the 0.05 crossing), so an empty first build would stay empty for
+	# the whole ramp. Rebuild an empty mesh once visibility reaches a
+	# level where bright stars pass the per-star alpha discard — but
+	# only when an input actually changed since that empty build: at a
+	# fixed JD in rain the target can stay below the discard level for
+	# good (max per-star alpha still under 0.004), and re-testing the
+	# same empty build every 250 ms would spin forever (review 4 P3).
+	var empty_rebuild := not _std_has_surface and _visibility >= 0.005 \
+		and (_visibility > _std_built_vis + 0.002 \
+		or (_std_built_mag_limit >= 0.0 and mag_limit > _std_built_mag_limit + 0.05))
+	var movement_due := _std_built and since_rebuild >= 250 \
+		and (drift_deg >= 0.25 or vis_grew or limit_changed or empty_rebuild)
 	if hard or movement_due:
-		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, weather_attenuation(weather), float(style["size"]), float(style["saturation"]))
+		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]))
 		standard_rebuilds += 1
 		_std_last_rebuild_msec = now
 		_std_built = true
@@ -749,6 +1087,8 @@ func _standard_needs_rebuild(jd: float, weather: String, radius: float) -> bool:
 	if absf(radius - _std_built_radius) > 0.5:
 		return true
 	if absf(_visibility - _std_built_vis) > 0.02:
+		return true
+	if absf(_star_mag_limit - _std_built_mag_limit) >= 0.35:
 		return true
 	# Only the sidereal turn of the sphere itself counts (0.25 degrees);
 	# camera orientation is irrelevant thanks to the tangent quads.
@@ -1023,7 +1363,7 @@ func _ensure_bodies() -> void:
 	if _body_quad == null:
 		_body_quad = QuadMesh.new()
 		_body_quad.size = Vector2(2, 2)
-	var host: Node = get_parent() if get_parent() != null else self
+	var host: Node = _sky_host()
 	moon_instance = MeshInstance3D.new()
 	moon_instance.mesh = _body_quad
 	moon_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
