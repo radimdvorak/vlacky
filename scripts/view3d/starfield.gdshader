@@ -19,6 +19,18 @@ uniform float brightness_scale : hint_range(0.1, 3.0) = 1.0;
 uniform float size_scale : hint_range(0.2, 3.0) = 1.0;
 uniform float saturation : hint_range(0.0, 1.5) = 0.52;
 uniform float cloud_attenuation : hint_range(0.0, 1.0) = 1.0;
+// Telescope stage (IV-E2): 1.0 = constant pixel size at any FOV.
+// The angular curve converts at the reference view (1200 px height,
+// 60 deg vertical FOV): half-extent px = size_rad * 2078.461, and
+// world units follow through the projection focal each frame, so
+// zooming never grows the stars.
+uniform float pixel_mode : hint_range(0.0, 1.0) = 0.0;
+uniform float viewport_height_px = 1200.0;
+// Focal length 1/tan(vfov/2) of the rendering camera, written by
+// the sky every frame in pixel mode. (PROJECTION_MATRIX[1][1]
+// proved unreliable for this in the SubViewport telescope view,
+// so the focal travels as a plain uniform instead.)
+uniform float pixel_focal = 0.0;
 
 varying vec3 star_color;
 varying float star_alpha;
@@ -50,6 +62,11 @@ void vertex() {
 	// sub-pixel noise at tablet render scales.
 	float size_rad = clamp(0.0078 * pow(10.0, -0.135 * (vmag - 1.0)), 0.0028, 0.0095) * size_scale;
 	float size_world = size_rad * dist;
+	if (pixel_mode > 0.5) {
+		float focal = pixel_focal > 0.5 ? pixel_focal : PROJECTION_MATRIX[1][1];
+		size_world = size_rad * 2078.461 * dist
+			/ max(1.0, focal * viewport_height_px);
+	}
 	vec3 mv_pos = mv.xyz + (vec3(1.0, 0.0, 0.0) * UV.x + vec3(0.0, 1.0, 0.0) * UV.y) * size_world;
 	POSITION = PROJECTION_MATRIX * vec4(mv_pos, 1.0);
 	// No depth rewrite: the mesh sphere is scaled to the camera far plane

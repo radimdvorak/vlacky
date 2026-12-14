@@ -37,6 +37,7 @@ uniform float fade_factor = 1.0;
 uniform float day_mix = 0.0;
 uniform float horizon_warm = 0.0;
 uniform float contrast = 1.0;
+uniform float texture_gain = 1.0;
 uniform float earthshine = 0.007;
 
 varying vec2 quad;
@@ -77,7 +78,7 @@ void fragment() {
 	float diffuse = pow(clamp(nd, 0.0, 1.0), 0.55) * 1.3;
 	// The LROC albedo is dark in linear space; the gain keeps a full disc
 	// bright silver against the star field without clipping the maria.
-	vec3 lit_col = surf * diffuse * vec3(1.02, 1.0, 0.96) * 1.9;
+	vec3 lit_col = surf * diffuse * vec3(1.02, 1.0, 0.96) * 1.9 * texture_gain;
 	// Gentle limb shading so the disc reads as a ball, not a sticker.
 	lit_col *= 0.82 + 0.18 * n.z;
 	lit_col = mix(lit_col, lit_col * vec3(1.18, 0.82, 0.58), horizon_warm * 0.65);

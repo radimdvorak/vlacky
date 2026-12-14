@@ -41,6 +41,7 @@ extends Node
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const SkyVoiceScript := preload("res://scripts/sky_voice.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 
 signal sky_object_selected(descriptor: Dictionary)
 signal sky_selection_cleared
@@ -116,6 +117,9 @@ var _selected_refresh_msec := 0
 ## Etapa IV-D voice node, created lazily at the first actual play;
 ## null while the preference is off (nothing loaded then).
 var _voice: Node = null
+## Telescope sub-mode (IV-E2), created lazily at the first open;
+## null until then (no nodes/textures/catalogs before that).
+var _telescope: Node = null
 var _last_tap_point := Vector2(-10000, -10000)
 var _last_tap_msec := 0
 var _cycle := 0
@@ -155,7 +159,7 @@ func layout(size: Vector2, scale: float, top_y: float) -> void:
 	var slot := 56.0 * s
 	var slot_x := compass_rect.end.x - slot
 	var slot_y := compass_rect.end.y + 10.0 * s
-	for name in ["compass_toggle", "lines", "pictures"]:
+	for name in ["compass_toggle", "lines", "pictures", "telescope"]:
 		_rects[name] = Rect2(slot_x, slot_y, slot, slot)
 		slot_y += slot + 10.0 * s
 	var back := 76.0 * s
@@ -322,6 +326,7 @@ func snapshot() -> Dictionary:
 		"fov_deg": fov_deg,
 		"selected_id": str(selected.get("id", "")),
 		"from_mode": _from_mode,
+		"telescope": _telescope.snapshot() if _telescope != null else {},
 		"constellation": _constellation_modes(),
 	}
 
@@ -404,6 +409,8 @@ func enter() -> bool:
 func exit(restore := true) -> void:
 	if not active:
 		return
+	if _telescope_on():
+		_telescope.close()
 	active = false
 	_touches.clear()
 	_drag_pointer = -2
@@ -487,7 +494,11 @@ func _current_eye() -> Vector3:
 func update_camera(delta: float) -> void:
 	if not active:
 		return
-	if _drag_pointer == -2 and not _mouse_drag:
+	if _telescope_on():
+		# Telescope owns the aim/fov this frame (tracking + true
+		# field); the shared pose application below still runs.
+		_telescope.prepare_aim(delta)
+	elif _drag_pointer == -2 and not _mouse_drag:
 		if _goto_north:
 			var diff := rad_to_deg(angle_difference(deg_to_rad(az_deg), 0.0))
 			az_deg = wrapf(az_deg + diff * (1.0 - exp(-3.5 * delta)), 0.0, 360.0)
@@ -532,6 +543,8 @@ func handle_input(event: InputEvent) -> bool:
 		return active
 	if not active:
 		return _handle_entry(event)
+	if _telescope_on():
+		return _telescope.handle_input(event)
 	# While active the explorer owns the input stream (review
 	# P2 #12): every pointer, touch and key event is consumed here
 	# so nothing leaks into Main, the toolbar or the builders.
@@ -598,7 +611,7 @@ func _handle_entry(event: InputEvent) -> bool:
 ## compass disc's north zone (the whole disc tolerates a child's
 ## tap near its top).
 func _target_at(point: Vector2) -> String:
-	for name in ["back", "compass_toggle", "lines", "pictures"]:
+	for name in ["back", "compass_toggle", "lines", "pictures", "telescope"]:
 		var rect: Rect2 = _rects.get(name, Rect2())
 		if rect.has_point(point):
 			return name
@@ -634,6 +647,35 @@ func _activate(target: String) -> void:
 			_toggle_lines()
 		"pictures":
 			_toggle_pictures()
+		"telescope":
+			open_telescope()
+
+
+## --- Telescope sub-mode (IV-E2) ---
+
+func _telescope_on() -> bool:
+	return _telescope != null and _telescope.active
+
+
+## Opens the telescope (creating its node lazily on first use);
+## aims at the live selection when there is one.
+func open_telescope() -> bool:
+	if not active:
+		return false
+	if _telescope == null:
+		_telescope = SkyTelescope.new(self)
+		# The telescope's discs/moons/faint stars are 3D instances:
+		# they must live inside the SubViewport world (under
+		# _vm.view), not under the explorer in the main tree,
+		# otherwise the main camera draws them and the
+		# telescope SubViewport camera never sees them.
+		_vm.view.add_child(_telescope)
+	return _telescope.open()
+
+
+## The telescope node when built (tests/diagnostics), else null.
+func telescope() -> Node:
+	return _telescope
 
 
 ## [lines] is a plain on/off toggle over the layer modes (the
@@ -1182,6 +1224,9 @@ func _paint() -> void:
 		if _entry_visible:
 			_draw_entry()
 		return
+	if _telescope_on():
+		_telescope.paint(_overlay)
+		return
 	_draw_selection_ring()
 	var state = _vm.world.sky_state
 	if state != null and state.compass:
@@ -1189,6 +1234,7 @@ func _paint() -> void:
 	_draw_slot("compass_toggle", 1.0 if state != null and state.compass else 0.38)
 	_draw_slot("lines", _mode_alpha("lines"))
 	_draw_slot("pictures", _mode_alpha("art"))
+	_draw_slot("telescope", 1.0)
 	_draw_back()
 
 
@@ -1278,6 +1324,19 @@ func _draw_slot(name: String, alpha: float) -> void:
 			_overlay.draw_line(a, c, ink, w, true)
 			for point in [a, b, c]:
 				_overlay.draw_circle(point, r * 0.09, ink)
+		"telescope":
+			# Angled tube on a tripod: trapezoid body, small
+			# eyepiece nub, two splayed legs.
+			var tube := PackedVector2Array([
+				center + Vector2(-r * 0.48, -r * 0.30),
+				center + Vector2(r * 0.28, -r * 0.46),
+				center + Vector2(r * 0.44, -r * 0.18),
+				center + Vector2(-r * 0.32, -r * 0.02),
+			])
+			_overlay.draw_colored_polygon(tube, ink)
+			_overlay.draw_line(center + Vector2(-r * 0.34, -r * 0.04), center + Vector2(-r * 0.52, r * 0.08), ink, w, true)
+			_overlay.draw_line(center + Vector2(-r * 0.10, r * 0.02), center + Vector2(-r * 0.06, r * 0.44), ink, w, true)
+			_overlay.draw_line(center + Vector2(-r * 0.10, r * 0.02), center + Vector2(r * 0.20, r * 0.40), ink, w, true)
 		"pictures":
 			var frame := Rect2(center - Vector2(r * 0.44, r * 0.36), Vector2(r * 0.88, r * 0.72))
 			_overlay.draw_rect(frame, ink, false, w)

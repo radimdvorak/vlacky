@@ -143,6 +143,33 @@ var _moon_wash := 0.0
 var _mat_star_limit := NAN
 ## Last refresh instant/basis for visible_sky_objects() descriptors.
 var _last_jd := NAN
+## Telescope stage (IV-E2): while on, the Sun disc is never drawn,
+## star quads keep a constant pixel size at any zoom (the shader
+## converts through the projection), and the Moon disc can swap to
+## the lazy 2K telescope texture. All inert while off.
+var sun_suppressed := false
+## Telescope stage (IV-E2): while on, the stylized planet points
+## and constellation illustrations stay hidden (their oversized
+## glow quads would fill a 0.4-3 degree field); ephemerides keep
+## updating so descriptors stay live for the telescope discs.
+var planets_suppressed := false
+var constellation_art_suppressed := false
+## Telescope stage (IV-E2): constellation lines keep an angular
+## width, so inside a 0.4-3 degree field a single segment fills
+## the eyepiece as a solid bar. Hidden while the telescope is
+## open (descriptors keep flowing for picking/tracking).
+var constellation_lines_suppressed := false
+## Telescope stage (IV-E2): the Milky Way band quads render as a
+## hard-edged bar across a 0.4-3 degree field, so the telescope
+## hides the whole layer while open (it returns on close).
+var milkyway_suppressed := false
+var star_pixel_mode := false
+var _star_px_viewport_h := 1200.0
+var _star_px_vfov_deg := 60.0
+var _std_px_mode_built := false
+var _std_px_vfov_built := 0.0
+var _moon_hires_on := false
+var _moon_hires_texture: Texture2D = null
 var _last_basis := Basis.IDENTITY
 var _has_basis := false
 ## --- Sun and Moon discs (II-B) ---
@@ -447,6 +474,63 @@ static func star_size_rad(vmag: float, size_scale: float) -> float:
 	return clampf(0.0078 * pow(10.0, -0.135 * (vmag - 1.0)), 0.0028, 0.0095) * size_scale
 
 
+## Pixel diameter of a star quad at the reference view (1200 px
+## viewport height, 60 degree vertical FOV) -- the telescope's
+## constant-pixel-size curve: 2 * size_rad * 1200 / (2 * tan(30 deg)).
+const STAR_PX_REF := 2078.461
+
+
+static func star_px_diameter(vmag: float, size_scale: float) -> float:
+	return 2.0 * star_size_rad(vmag, size_scale) * STAR_PX_REF * 0.5
+
+
+## Last refreshed instant (UTC JD) for the telescope stage's own
+## ephemeris calls; NAN before the first refresh.
+func telescope_jd() -> float:
+	return _last_jd
+
+
+## Telescope star sizing: on = constant pixel size at any FOV (the
+## shader path converts through the projection matrix each frame;
+## the standard mesh rebuilds with pixel-sized quads), off = the
+## classic angular sizes. Called by the explorer's telescope only.
+func set_star_pixel_size(on: bool, viewport_h: float, vfov_deg: float) -> void:
+	star_pixel_mode = on
+	_star_px_viewport_h = maxf(1.0, viewport_h)
+	_star_px_vfov_deg = clampf(vfov_deg, 0.5, 170.0)
+	if material != null:
+		_write_uniform(material, "pixel_mode", 1.0 if on else 0.0)
+		_write_uniform(material, "viewport_height_px", _star_px_viewport_h)
+		# 1/tan(vfov/2): the shader focal for constant pixel sizes
+		# (PROJECTION_MATRIX proved unreliable in the SubViewport).
+		_write_uniform(material, "pixel_focal", 1.0 / tan(deg_to_rad(_star_px_vfov_deg) * 0.5))
+
+
+## Telescope Moon texture: on swaps the disc shader to the lazy 2K
+## telescope surface (loaded on first use, released on off); off
+## restores the everyday texture. The standard fallback keeps its
+## baked phase texture either way.
+func set_moon_telescope_texture(on: bool) -> void:
+	_moon_hires_on = on
+	if moon_material == null:
+		return
+	if on:
+		if _moon_hires_texture == null:
+			_moon_hires_texture = ResourceLoader.load(
+				"res://data/astronomy/telescope/moon.png", "Texture2D",
+				ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+		if _moon_hires_texture != null:
+			moon_material.set_shader_parameter("surface_texture", _moon_hires_texture)
+			# The SSS 2K surface is brighter than the everyday disc
+			# texture; pull the gain down so the telescope Moon does
+			# not blow out under the same shader pillar.
+			moon_material.set_shader_parameter("texture_gain", 0.72)
+	else:
+		moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
+		moon_material.set_shader_parameter("texture_gain", 1.0)
+		_moon_hires_texture = null
+
+
 func _build_mesh(max_mag: float) -> ArrayMesh:
 	var count: int = catalog.count_below(max_mag)
 	var vertices := PackedVector3Array()
@@ -500,7 +584,7 @@ func _build_mesh(max_mag: float) -> ArrayMesh:
 ## curve; the preset brightness scale goes to the material albedo and the
 ## preset saturation into bv_to_color, exactly like the shader path.
 ## One merged ArrayMesh: one draw call, no node per star.
-func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_limit: float, attenuation: float, size_scale: float, saturation := 0.52) -> ArrayMesh:
+func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_limit: float, attenuation: float, size_scale: float, saturation := 0.52, pixel_mode := false, px_viewport_h := 1200.0, px_vfov_deg := 60.0) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
@@ -526,6 +610,13 @@ func build_standard_mesh(basis: Basis, radius: float, visibility: float, mag_lim
 		var color := SkyMath.bv_to_color(float(catalog.bv_values[i]), saturation) * _baked_brightness(vmag)
 		color.a = alpha
 		var size_world: float = star_size_rad(vmag, size_scale) * radius
+		if pixel_mode:
+			# Constant pixel size at this FOV (telescope stage):
+			# half-extent px = size_rad * STAR_PX_REF; world units at
+			# the sphere radius follow from the projection focal.
+			var focal := 1.0 / maxf(0.001, tan(deg_to_rad(px_vfov_deg * 0.5)))
+			size_world = star_size_rad(vmag, size_scale) * STAR_PX_REF * radius \
+				/ maxf(1.0, focal * px_viewport_h)
 		var center: Vector3 = dir * radius
 		var ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
 		var tangent := dir.cross(ref).normalized()
@@ -826,13 +917,14 @@ func _update_constellations(source: State, jd: float, center: Vector3, radius: f
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		_hide_constellation_layer()
 		return
-	var enabled := state.constellation_lines_mode != "off" or state.constellation_art_mode != "off"
-	if not enabled:
+	var lines_on := state.constellation_lines_mode != "off" and not constellation_lines_suppressed
+	var art_on := state.constellation_art_mode != "off" and not constellation_art_suppressed
+	if not lines_on and not art_on:
 		_hide_constellation_layer()
 		return
 	_ensure_constellation_layer()
-	constellation_layer.set_lines_mode(state.constellation_lines_mode)
-	constellation_layer.set_art_mode(state.constellation_art_mode)
+	constellation_layer.set_lines_mode("off" if constellation_lines_suppressed else state.constellation_lines_mode)
+	constellation_layer.set_art_mode("off" if constellation_art_suppressed else state.constellation_art_mode)
 	constellation_layer.set_style(state.constellation_style)
 	constellation_layer.set_catalog_scope(state.constellation_scope)
 	constellation_layer.set_selected(state.constellation_selected)
@@ -956,6 +1048,10 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			var moon_glare := 0.0 if moon_alt_deg <= 0.0 else clampf(_moon_wash, 0.0, 1.0)
 			milky_way_layer.set_moon_context(moon_dir, moon_glare)
 			milky_way_layer.update_layer(jd, state.latitude_deg, state.longitude_deg, _mw_vis, snap_flag)
+			if milkyway_suppressed:
+				milky_way_layer.visible = false
+				if milky_way_layer.mesh_instance != null:
+					milky_way_layer.mesh_instance.visible = false
 		else:
 			milky_way_layer.visible = false
 			if milky_way_layer.mesh_instance != null:
@@ -972,6 +1068,14 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
 				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
 				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+			if planets_suppressed:
+				# Ephemeris stays live (descriptors for the
+				# telescope discs); only the stylized glow quads
+				# hide, every frame so nothing flickers back.
+				planet_layer.visible = false
+				if planet_layer.mesh_instance != null:
+					planet_layer.mesh_instance.visible = false
+
 		else:
 			planet_layer.hide_layer()
 
@@ -995,7 +1099,10 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 	var out: Array = []
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		return out
-	if planet_layer != null and planet_layer.visible:
+	# Gated on the layer existing, not its node visibility: the
+	# telescope suppresses the glow quads (planets_suppressed)
+	# while still consuming the live ephemeris descriptors.
+	if planet_layer != null:
 		for entry in planet_layer.live_planets():
 			var planet: Dictionary = entry
 			out.append({
@@ -1172,9 +1279,11 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		and (_visibility > _std_built_vis + 0.002 \
 		or (_std_built_mag_limit >= 0.0 and mag_limit > _std_built_mag_limit + 0.05))
 	var movement_due := _std_built and since_rebuild >= 250 \
-		and (drift_deg >= 0.25 or vis_grew or limit_changed or empty_rebuild)
+		and (drift_deg >= 0.25 or vis_grew or limit_changed or empty_rebuild \
+			or star_pixel_mode != _std_px_mode_built \
+			or (star_pixel_mode and absf(_star_px_vfov_deg - _std_px_vfov_built) > 0.75))
 	if hard or movement_due:
-		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]))
+		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]), star_pixel_mode, _star_px_viewport_h, _star_px_vfov_deg)
 		standard_rebuilds += 1
 		_std_last_rebuild_msec = now
 		_std_built = true
@@ -1185,6 +1294,8 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		_std_built_radius = radius
 		_std_built_basis = basis
 		_std_built_mag_limit = mag_limit
+		_std_px_mode_built = star_pixel_mode
+		_std_px_vfov_built = _star_px_vfov_deg
 		_std_has_surface = built_mesh != null and built_mesh.get_surface_count() > 0
 		mesh_instance.mesh = built_mesh if _std_has_surface else null
 	_std_last_frame_jd = jd
@@ -1518,6 +1629,8 @@ func _apply_body_renderer() -> void:
 			moon_material.shader = MoonDiscShader
 			moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
 			moon_material.render_priority = 2
+			if _moon_hires_on:
+				set_moon_telescope_texture(true)
 		if sun_material == null:
 			sun_material = ShaderMaterial.new()
 			sun_material.shader = SunDiscShader
@@ -1629,7 +1742,7 @@ func _place_bodies() -> void:
 	var sun_fade := smoothstep(-2.0, -0.2, sun_alt_deg)
 	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
 	var sun_strength := sun_fade * weather_factor * clampf(1.05 - _body_sky_brightness * 0.35, 0.6, 1.0)
-	sun_instance.visible = astronomical and sun_strength > 0.015
+	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed
 	if sun_instance.visible:
 		var sdist := radius * 0.985
 		var shalf := tan(sun_angular_radius_rad() * SUN_GLOW_EXTENT) * sdist

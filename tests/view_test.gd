@@ -5,6 +5,10 @@ const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const PlanetDisc := preload("res://scripts/astronomy/planet_disc.gd")
+const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const State := preload("res://scripts/world_state.gd")
 const Scenery := preload("res://scripts/view3d/scenery.gd")
@@ -165,6 +169,7 @@ func _run() -> void:
 	await _day_clock_3d_checks(toolbar)
 	await _sky_panel_3d_checks()
 	await _sky_explorer_checks()
+	await _telescope_checks()
 	await _standard_renderer_tree_checks(toolbar)
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
@@ -1457,6 +1462,270 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_world._set_day_phase(phase_before)
 	if auto_before:
 		_world.set_day_auto(true, auto_minutes_before)
+
+
+## Telescope (IV-E2): lazy build, slot open, tracking by id, zoom
+## limits into the stylized detail, parallactic orientation,
+## Galilean moon sides, Saturn ring orientation, constant-pixel
+## stars, the Sun iris block, horizon stop, classic-sky exit and
+## texture release on close.
+func _telescope_checks() -> void:
+	var view = _world.view_mode
+	var explorer = view._explorer
+	var sky = view.view.astronomical_sky
+	var state = _world.sky_state
+	var phase_before: String = str(_world._day_phase)
+	var time_before: String = state.time_mode
+	var auto_before: bool = _world._day_auto
+	var auto_minutes_before: int = _world._day_auto_minutes
+	var mode_before: int = view.mode
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.LANDSCAPE)
+		await _settle()
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if sky.explorer_available() and _world._day_phase == "night":
+			break
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.telescope() == null, "Telescope node does not exist before first open (lazy)")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Observing active for the telescope checks")
+	var jupiter: Dictionary = {}
+	var bright_star: Dictionary = {}
+	var moon_desc: Dictionary = {}
+	for entry in sky.visible_sky_objects(true, 3.0):
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) == "planet" and str(found.get("body_key", "")) == "jupiter":
+			jupiter = found
+		elif str(found.get("kind", "")) == "star" and bright_star.is_empty() \
+				and float(found.get("alt_deg", -90.0)) > 25.0 and float(found.get("alt_deg", -90.0)) < 55.0 \
+				and float(found.get("az_deg", 0.0)) > 180.0 and float(found.get("az_deg", 0.0)) < 330.0:
+			bright_star = found  # a western star that sets within hours
+		elif str(found.get("kind", "")) == "moon" and moon_desc.is_empty():
+			moon_desc = found
+	_check(not jupiter.is_empty() and not bright_star.is_empty(), "Deterministic night offers Jupiter and a bright star (telescope stage)")
+	if jupiter.is_empty():
+		return
+	var jdir: Vector3 = jupiter["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(jdir.x, -jdir.z)), 360.0)
+	explorer.el_deg = float(jupiter["alt_deg"])
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	_check(str(explorer.selected.get("id", "")) == "planet:jupiter", "Centre tap picks Jupiter before the telescope")
+	var fov_before: float = explorer.fov_deg
+	_touch_tap(71, (explorer._rects["telescope"] as Rect2).get_center())
+	await process_frame
+	var tel = explorer.telescope()
+	_check(tel != null and tel.active, "Telescope slot opens the telescope")
+	_check(tel != null and tel.first_open_msec >= 0, "First (cold) telescope open is measured")
+	_check(tel != null and tel.target_id == "planet:jupiter", "Telescope locks onto the picked planet")
+	_check(sky.sun_suppressed, "Sun disc suppressed while the telescope is up")
+	_check(sky.planets_suppressed and sky.constellation_art_suppressed, "Stylized planet points and constellation art suppressed in the telescope")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.planet_layer != null and not sky.planet_layer.visible and not sky.planet_layer.mesh_instance.visible, "Planet glow quads hidden in the telescope (no white blowout at tiny FOV)")
+	var _tel_jupiter_seen := false
+	for _entry in sky.visible_sky_objects(true, 3.0):
+		var _ed: Dictionary = _entry
+		if str(_ed.get("body_key")) == "jupiter":
+			_tel_jupiter_seen = true
+	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
+	if sky.moon_material != null:
+		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
+	else:
+		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
+	_check(absf(sky.moon_angular_radius_rad() - AstronomicalSky.MOON_REAL_RADIUS_RAD) < 0.00001, "Telescope Moon shows its TRUE angular size (storybook style scale cancelled)")
+	_check(absf(sky.moon_size_multiplier * AstronomicalSky.moon_style_scale(str(sky.state.moon_style)) - 1.0) < 0.00001, "Moon size multiplier cancels the style scale exactly")
+	explorer.update_camera(0.0)
+	_check(absf(explorer.el_deg - float(jupiter["alt_deg"])) < 0.6, "Telescope aims at the followed planet")
+	_check(absf(explorer.fov_deg - tel.vfov_for_field(tel.field_deg)) < 0.01, "Camera FOV follows the true eyepiece field")
+	# Real view must actually DRAW Jupiter + Galilean moons in the
+	# SubViewport (regression: discs parented in the main tree
+	# rendered for the wrong camera and the eyepiece stayed empty).
+	_check(tel.get_viewport() == explorer._vm.viewport, "Telescope 3D nodes live inside the SubViewport world")
+	var _jup_disc: MeshInstance3D = tel._discs["jupiter"]
+	_check(_jup_disc.visible and _jup_disc.is_inside_tree(), "Jupiter true-size disc is shown in the real view")
+	var _moons_shown := 0
+	for _dot in tel._moon_dots:
+		if (_dot as MeshInstance3D).visible:
+			_moons_shown += 1
+	_check(_moons_shown >= 3, "At least 3 Galilean moon points shown in the real view (%d)" % _moons_shown)
+	# Constellation lines carry angular width: inside the eyepiece
+	# one segment fills the field as a bar, so the telescope turns
+	# them off (the preference itself is untouched). Dance: close,
+	# turn lines on (layer materializes), reopen, refresh.
+	var _lines_before := str(sky.state.constellation_lines_mode)
+	tel.close()
+	sky.set_constellation_lines_mode("all")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.constellation_layer != null and sky.constellation_layer.lines_mode == "all", "Stage check: constellation layer exists with lines on before the telescope")
+	explorer.open_telescope()
+	sky.refresh(_world.world_state, 0.0, true)
+	# Both modes suppressed => _update_constellations hides the
+	# whole layer instead of re-moding it (lines_mode stays stale),
+	# so the observable contract is: layer + line mesh not drawn.
+	_check(sky.constellation_lines_suppressed and sky.constellation_layer != null and not sky.constellation_layer.visible, "Constellation lines forced off inside the telescope")
+	_check(sky.constellation_layer.lines_instance == null or not sky.constellation_layer.lines_instance.visible, "Constellation line mesh hidden inside the telescope")
+	sky.set_constellation_lines_mode(_lines_before)
+	sky.refresh(_world.world_state, 0.0, true)
+	# Zoom to the real-view limit, then one more pinch into detail.
+	tel.field_deg = tel.FIELD_MIN_DEG
+	tel._zoom_by(0.9)
+	_check(tel.detail_active and tel.detail_body == "jupiter", "Zoom past the real limit flows into the Jupiter detail")
+	explorer.update_camera(0.0)
+	var jd_now: float = sky.telescope_jd()
+	var ds_jup: Dictionary = PlanetDisc.disc_state("jupiter", jd_now, float(state.latitude_deg), float(state.longitude_deg))
+	var basis_now := SkyMath.j2000_to_world_basis(jd_now, float(state.latitude_deg), float(state.longitude_deg), true)
+	var pole_world: Vector3 = (basis_now * (ds_jup["pole_dir_j2000"] as Vector3)).normalized()
+	var expected_roll: float = tel.north_screen_angle_deg(jdir, pole_world)
+	var got_roll: float = tel.detail_screen_angle_deg()
+	_check(absf(wrapf(got_roll - expected_roll + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Detail orientation follows celestial north (parallactic, +-2 deg)")
+	var moons_now: Array = JupiterMoons.jupiter_moons(jd_now, float(state.latitude_deg), float(state.longitude_deg)).get("moons", [])
+	var moon_side_ok := true
+	for i in moons_now.size():
+		var east := float((moons_now[i] as Dictionary).get("offset_east_arcsec", 0.0))
+		if absf(east) < 30.0:
+			continue
+		var local_x: float = (tel._detail_moons[i] as Node3D).position.x
+		if (east > 0.0) != (local_x > 0.0):
+			moon_side_ok = false
+	_check(moon_side_ok, "Galilean moons sit on the correct side of Jupiter in detail")
+	# Tap off the disc returns to the real view.
+	var geo: Dictionary = tel.eyepiece_geometry()
+	tel._tap((geo["center"] as Vector2) + Vector2(float(geo["radius"]) * 0.92, 0.0))
+	_check(not tel.detail_active, "Tap off the detail disc returns to the real view")
+	# Saturn detail: rings aligned with the pole.
+	_check(tel.enter_detail("saturn"), "Saturn detail opens")
+	explorer.update_camera(0.0)
+	var ds_sat: Dictionary = PlanetDisc.disc_state("saturn", jd_now, float(state.latitude_deg), float(state.longitude_deg))
+	var pole_sat: Vector3 = (basis_now * (ds_sat["pole_dir_j2000"] as Vector3)).normalized()
+	var ring_z: Vector3 = (tel._detail_ring_far as Node3D).global_transform.basis.z.normalized()
+	var ring_err := rad_to_deg(ring_z.angle_to(pole_sat))
+	ring_err = minf(ring_err, rad_to_deg(ring_z.angle_to(-pole_sat)))
+	var ring_local_z: Vector3 = (tel._detail_ring_far as Node3D).transform.basis.z.normalized()
+	var cam_basis_now: Basis = explorer.basis_of(explorer.az_deg, explorer.el_deg)
+	var local_expected: Vector3 = (cam_basis_now.inverse() * pole_sat).normalized()
+	_check(ring_err < 3.0, "Saturn detail rings lie in the equatorial plane (normal along the pole; err %.2f deg ring_z=%s pole=%s local_z=%s local_exp=%s)" % [ring_err, str(ring_z), str(pole_sat), str(ring_local_z), str(local_expected)])
+	_check((tel._detail_ring_far as MeshInstance3D).visible, "Saturn detail shows its rings")
+	tel.exit_detail()
+	# Tracking follows the planet as JD flows.
+	var az_before: float = explorer.az_deg
+	state.set_custom_datetime(2025, 1, 16, 21, 40, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer._selected_refresh_msec = 0
+	explorer.update_camera(0.0)
+	_check(absf(wrapf(explorer.az_deg - az_before + 180.0, 0.0, 360.0) - 180.0) > 0.3, "Telescope tracking follows Jupiter as time flows")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	# Constant-pixel stars: standard mesh quads at two FOVs project
+	# to the same pixel size; the shader uniform follows the mode.
+	var mesh_wide: ArrayMesh = sky.build_standard_mesh(basis_now, 180.0, 1.0, 6.5, 1.0, 1.0, 0.52, true, 1200.0, 60.0)
+	var mesh_narrow: ArrayMesh = sky.build_standard_mesh(basis_now, 180.0, 1.0, 6.5, 1.0, 1.0, 0.52, true, 1200.0, 3.0)
+	_check(mesh_wide != null and mesh_narrow != null and mesh_wide.get_surface_count() > 0, "Pixel-standard star meshes build at both FOVs")
+	if mesh_wide != null and mesh_narrow != null and mesh_wide.get_surface_count() > 0:
+		var vw: PackedVector3Array = mesh_wide.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var vn: PackedVector3Array = mesh_narrow.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var px_wide := (vw[1] - vw[0]).length() / 180.0 * (1.0 / tan(deg_to_rad(30.0))) * 600.0
+		var px_narrow := (vn[1] - vn[0]).length() / 180.0 * (1.0 / tan(deg_to_rad(1.5))) * 600.0
+		_check(absf(px_wide - px_narrow) / maxf(px_wide, 0.001) < 0.02, "Standard star quads keep constant pixel size across FOV (%.2f vs %.2f px)" % [px_wide, px_narrow])
+	if sky.material != null:
+		_check(is_equal_approx(float(sky.material.get_shader_parameter("pixel_mode")), 1.0), "Starfield shader runs in constant-pixel mode during the telescope")
+	# Back arrow returns to observing, textures released.
+	_touch_tap(72, tel.back_rect().get_center())
+	await process_frame
+	_check(not tel.active and explorer.active, "Back arrow returns to observing in the same direction")
+	_check(not sky.sun_suppressed, "Sun suppression lifts on telescope close")
+	_check(not sky.planets_suppressed and not sky.constellation_art_suppressed and not sky.constellation_lines_suppressed and not sky.milkyway_suppressed, "Planet/art/lines/Milky Way suppression lifts on telescope close")
+	# Pleiades cone (J2000 RA 56.75, Dec +24.12): the bright catalog
+	# alone must offer the cluster's bright members, and the lazy
+	# faint catalog adds the mag 6.5-8 background (telescope cone).
+	var _pleiades_dir := Vector3(cos(deg_to_rad(24.12)) * cos(deg_to_rad(56.75)), cos(deg_to_rad(24.12)) * sin(deg_to_rad(56.75)), sin(deg_to_rad(24.12))).normalized()
+	var _pleiades_bright: int = sky.catalog.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if sky.catalog != null else 0
+	_check(_pleiades_bright >= 6, "Pleiades cone holds at least 6 bright members (%d)" % _pleiades_bright)
+	var _faint_cat = tel._faint_catalog
+	_check(_faint_cat != null and _faint_cat.loaded, "Telescope faint catalog (hyg_faint_stars.bin) loaded lazily")
+	var _pleiades_faint: int = _faint_cat.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if _faint_cat != null else 0
+	_check(_pleiades_faint >= 10, "Pleiades cone holds at least 10 faint (mag 6.5-8) stars (%d)" % _pleiades_faint)
+	_check(is_equal_approx(explorer.fov_deg, fov_before), "Pre-telescope FOV restored on close")
+	if sky.moon_material != null:
+		var moon_back = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(moon_back != null and str((moon_back as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon texture restored after the telescope")
+	if sky.renderer_kind == "shader":
+		_check((tel._disc_mats["jupiter"] as ShaderMaterial).get_shader_parameter("albedo_texture") == null, "Planet textures released on telescope close")
+	# Sun block on a summer evening: scan for the twilight minute
+	# where the Sun is still up AND the explorer stays available
+	# (synchronous, so no frame runs the auto-exit meanwhile).
+	var sun_stage_ok := false
+	for minute in range(15 * 60 + 50, 17 * 60 + 10, 5):
+		state.set_custom_datetime(2025, 1, 31, minute / 60, float(minute % 60), 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		if sky.sun_dir.y > 0.0 and sky.explorer_available() and str(_world._day_phase) != "day":
+			sun_stage_ok = true
+			break
+	_check(sun_stage_ok, "Stage check: a twilight minute with the Sun up and the explorer available")
+	explorer._clear_selection()
+	explorer.az_deg = fposmod(rad_to_deg(atan2(sky.sun_dir.x, -sky.sun_dir.z)), 360.0)
+	explorer.el_deg = rad_to_deg(asin(clampf(sky.sun_dir.y, -1.0, 1.0)))
+	_check(explorer.open_telescope(), "Telescope reopens aimed at the Sun")
+	tel._refresh(true)
+	_check(tel._sun_blocked, "Eyepiece centre on the Sun closes the iris")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(not sky.sun_instance.visible, "The Sun disc itself is never drawn in the telescope")
+	tel.close()
+	# Horizon stop: follow a bright star down to the horizon.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.selected = bright_star.duplicate()
+	explorer.open_telescope()
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	var el_start: float = explorer.el_deg
+	state.set_custom_datetime(2025, 1, 17, 3, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer._selected_refresh_msec = 0
+	for i in 8:
+		tel.prepare_aim(0.5)
+	_check(tel.active and explorer.el_deg >= 0.0 and explorer.el_deg < el_start, "Tracking stops at the horizon when the star sets (no error, landscape shows)")
+	tel.close()
+	# Classic sky ends telescope and observing together.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.open_telescope()
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	explorer.refresh_entry()
+	_check(not explorer.active and not tel.active, "Classic sky ends the telescope and observing together")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	sky.refresh(_world.world_state, 0.0, true)
+	_check_input_clean(view, "after telescope checks")
+	state.time_mode = time_before
+	_world._apply_sky_preference()
+	_world._set_day_phase(phase_before)
+	if auto_before:
+		_world.set_day_auto(true, auto_minutes_before)
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.MAP)
+		await _settle()
 
 
 ## Regression: modal panels opened over 3D must own their input. ViewMode used

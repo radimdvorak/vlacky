@@ -239,3 +239,98 @@ adresáře by podadresář nepokryl).
    je rozhodnutí rendereru podle měření na A7. Měsíc 2048 je nativní
    rozlišení zdroje 2k.
 
+## 8. IV-E2 renderer a ovládání dalekohledu (hotovo)
+
+Nový `scripts/view3d/sky_telescope.gd` (vlastní ho `SkyExplorer`,
+vzniká lazy při prvním otevření – žádný uzel/textura/katalog předtím)
++ shadery `telescope_planet.gdshader`/`telescope_ring.gdshader` +
+rozšíření `AstronomicalSky` (konstantní pixelové hvězdy, lazy 2K
+Měsíc, suprese Slunce) a `starfield.gdshader` (pixel_mode).
+
+Ovládání: ikona dalekohledu je pátý slot sloupce vpravo. S výběrem
+dalekohled míří a živě sleduje objekt podle `id` (i pod horizont –
+sledování se zastaví na horizontu, azimut dál); bez výběru míří do
+středu pohledu. Tah = jemné rozhlížení (pouze bez zámku), pinch/
+kolečko = skutečné pole 3,0°→0,4° přes průměr okuláru (kamera má
+min FOV 1°, takže se okulár při hlubokém zoomu zmenšuje, aby pole
+0,4° zůstalo přesné). Ťuk v okuláru vybírá a zámkuije objekt
+(vč. slabých hvězd z kužele); ťuk na planetu otevírá detail.
+Šipka zpět v levém horním rohu, Esc i Android Zpět vracejí do
+pozorování ve stejném směru (předchozí FOV exploreru se obnoví).
+
+Skutečný pohled: Měsíc se stávajícím shaderem/fází, jen s lazy 2K
+texturou (po zavření se uvolní a vrátí 512); planety jako kotouče
+se skutečným úhlovým průměrem, texturou, fází a orientací pólů
+(`planet_disc` + shader dle §7.2 – subpozorovatelský střed, Sys III
+absolutní W se záměrně nedoplňuje); prstence s kalibrací §7.1
+(u=0 ↔ 1,239 R_eq, u=1 ↔ 2,269 R_eq) jako dvě poloviny se správným
+pořadím kreslení kolem kotouče; Galileovy měsíce jako body na
+skutečných offsetech (velikost min. ~6 px, jinak by zmizely);
+hvězdy do mag 8 lazy kuželem (přestavba jen při posunu >0,4°,
+změně zoomu >25 % nebo vynuceně, throttle 200 ms). Hvězdy mají
+ve všech pohledech konstantní velikost v pixelech: hlavní pole
+přepíná `pixel_mode` (shader přes uniform `pixel_focal`
+počítaný z VFOV v GDScriptu – `PROJECTION_MATRIX[1][1]` se
+v SubViewportu ukázala nespolehlivá a hvězdy při FOV ~1° zaplavily
+pole bílou; standard přestavuje mřížku s px velikostmi, throttle
+stejný jako rebuildy), slabé hvězdy kužele se kreslí rovnou
+v px velikostech měkkou tečkovou texturou (bez ní šly vidět jako
+tvrdé čtverce) s dalekohledovou strmější jasnostní/velikostní
+křivkou podle magnitudy (mag 2,9 ~1,7× jasu a ~2,6× velikosti
+oproti mag 8) a minimální velikostí ~3 px; jasní členové Plejád
+tak čtou jako kulaté modrobílé body znatelně nad slabým
+pozadím. Maska vně okuláru je plně neprůhledná. Po dobu otevřeného dalekohledu
+jsou potlačeny stylizované planetní body (jejich záře by při
+malém poli zaplavila obraz), čáry souhvězdí (úhlová šířka →
+plný pruh přes okulár), ilustrace souhvězdí a pás Mléčné dráhy;
+efemeridy/deskriptory běží dál živě. 3D uzly dalekohledu žijí
+v SubViewport světě (`_vm.view`) – v hlavním stromě je kreslí
+hlavní kamera a v okuláru nejsou vidět (nalezeno bisectem).
+
+Detail (jen planety, viditelně stylizovaný): vstup pinch za limit
+skutečného pohledu (nejbližší jasná planeta středu) nebo ťukem na
+planetu v okuláru; kotouč přes ~55 % okuláru (pinch 30–80 %),
+textura/fáze/prstence, u Jupiteru měsíce ve stejném měřítku
+(pokud se vejdou), orientace přes paralaktický úhel (test ±2°
+proti nezávislému přepočtu). Odlišení: teplý jantarový rámeček +
+symbol lupy – nikdy nemůže splést se skutečnou optikou. Malý
+oranžový kroužek uvnitř rámečku vpravo nahoře je právě ta lupa
+(záměrný marker stylizovaného detailu, kreslený celý uvnitř
+okuláru). Ťuk mimo
+kotouč, šipka zpět nebo Esc se vrací do skutečného pohledu.
+
+Slunce: střed okuláru do 8° od viditelného Slunce zavře clonu
+(velký jednoduchý symbol bez textu) a s hlasem přehraje jednou
+`safety.sun`; kotouč Slunce se v dalekohledu nikdy nekreslí
+(`sun_suppressed`, testováno vizuálně i stavem uzlu).
+
+Okulár (Control `_draw`, bez vlastního shaderu – funguje i ve
+fallbacku): A tenký světlý prstenec + měkká vinětace (výchozí),
+B kovový rámeček, C hvězdicová záměrná osa. Varianty se liší
+proměnnou `eyepiece_variant`; srovnání v renderech.
+
+Výkon/fallback: `standard` kreslí texturované sféry bez měkkého
+terminátoru (fáze jen u Měsíce stávajícím baked postupem), jinak
+funkčně stejné (prstence, měsíce body, slabé hvězdy, blokace).
+Měření na PC (capture `tools/asky_telescope_capture.gd`, tablet
+2000×1200): první (studené) otevření ~50 ms, draw cally skutečný
+pohled 116 a detail 117 (`metadata.json` v iv-e). Měsíc má
+v dalekohledu skutečnou úhlovou velikost (multiplikátor ruší
+stylový škálovací faktor A/B/C až 4,375×) a 2K povrch se
+ztlumeným ziskem (`texture_gain` 0,72), aby se nepřepálil.
+Běžná hra/pozorování bez dalekohledu dalekohledem neplatí
+(nulové uzly do prvního otevření; po zavření se velké textury
+uvolňují, katalog slabých hvězd zůstává načtený ~0,6 MB).
+
+Testy (`view`, nová sekce `_telescope_checks`): lazy vznik,
+vstup slotem, zámek a sledování posunem JD, zoom limit → detail,
+orientace detailu ±2°, strany Galileových měsíců, rovina
+Saturnových prstenců, identita planety v detailu, 2K textura
+Měsíce a její vrácení, konstantní px hvězd (standard mřížka +
+shader uniform), blokace Slunce, zastavení na horizontu,
+uvolnění textur po zavření, klasická obloha = konec obojího.
+Výsledek: view PASS (10505 kontrol), Full PASS (16464
+kontrol, 14 suit). Rendery iv-e/tablet
+(16 snímků vč. variant okuláru, srovnání pohledů a sekvence
+přiblížení) v `%TEMP%\vlacky-asky4-renders\iv-e\tablet\`.
+
