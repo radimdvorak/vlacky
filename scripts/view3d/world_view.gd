@@ -63,6 +63,10 @@ var _window_worker_bakes := 0
 var _window_main_bakes := 0
 var _window_step_tex_applied := true
 var _window_tex_exact := true
+## Test hook (review P3 round 6): steps whose worker images `_poll`
+## must not adopt yet, so tests can drive the pre-delivery fallback
+## deterministically. Empty in production.
+var _window_hold_steps: Array = []
 var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -3164,7 +3168,7 @@ func _poll_window_bake() -> void:
 	if not _window_bake_started:
 		return
 	for step in 21:
-		if _window_adopted[step]:
+		if _window_adopted[step] or step in _window_hold_steps:
 			continue
 		var tid: int = int(_window_task_ids[step])
 		if tid >= 0 and WorkerThreadPool.is_task_completed(tid):
@@ -3201,6 +3205,7 @@ func _discard_window_bake_tasks() -> void:
 	_window_worker_bakes = 0
 	_window_main_bakes = 0
 	_window_step_tex_applied = true
+	_window_hold_steps = []
 
 
 func _exit_tree() -> void:
@@ -3209,25 +3214,23 @@ func _exit_tree() -> void:
 
 ## ImageTexture for a warmth step: uploads the adopted worker image
 ## once per step, then swaps references only. Until the worker
-## finishes a step, the nearest finished step's texture is used
-## (`_window_tex_exact` false); with none finished yet, null — the
-## caller falls back to textureless day glass. No pixel work and no
-## blocking wait on the main thread, ever.
+## finishes the step, the nearest finished step AT OR BELOW it is
+## used (`_window_tex_exact` false — less pattern contrast, never
+## more); with none finished yet, null — the caller falls back to
+## smooth textureless warm glass. No pixel work and no blocking
+## wait on the main thread, ever.
 func _window_texture_for_step(step: int) -> ImageTexture:
 	_start_window_bake()
 	_poll_window_bake()
 	_window_tex_exact = _window_images[step] != null
 	var use_step := step
 	if not _window_tex_exact:
-		var best := -1
-		var best_d := 99
-		for i in 21:
-			if _window_images[i] != null and absi(i - step) < best_d:
-				best = i
-				best_d = absi(i - step)
-		if best < 0:
+		for i in range(step, -1, -1):
+			if _window_images[i] != null:
+				use_step = i
+				break
+		if _window_images[use_step] == null:
 			return null
-		use_step = best
 	if _window_tex_cache[use_step] == null:
 		_window_main_bakes += 1
 		_window_tex_cache[use_step] = ImageTexture.create_from_image(_window_images[use_step])
@@ -3306,20 +3309,21 @@ func _window_material_for(intensity: float) -> Material:
 		return _window_day_material()
 	var warm := _window_night_material()
 	var clamped := clampf(intensity, 0.0, 1.0)
-	# Pattern contrast ramp (reviews P2 rounds 3-5): the step's pane
+	# Pattern contrast ramp (reviews P2 rounds 3-6): the step's pane
 	# texture comes from worker-baked images (started at the 3D
 	# build); on the main thread this only uploads once per step or
 	# swaps references — no texel work, no mipmaps, never a blocking
 	# wait. While the worker has not finished the step, the nearest
-	# finished step's texture stands in; with none finished yet the
-	# textureless day glass is returned (no crash, no main bake) and
-	# `_sync_night_windows` retries once the image lands.
+	# finished step AT OR BELOW it stands in (never a higher step's
+	# stronger pattern); with none finished yet, smooth textureless
+	# warm glass with the requested intensity's own albedo factor
+	# and emission — windows glow correctly from the first frame
+	# (review P2 round 6, was: day glass until delivery, then a
+	# brightness jump). `_sync_night_windows` retries once the exact
+	# step image lands; the swap then changes only the pattern.
 	var step := clampi(roundi(clamped * 20.0), 0, 20)
 	var tex := _window_texture_for_step(step)
-	if tex == null:
-		_window_step_tex_applied = false
-		return _window_day_material()
-	_window_step_tex_applied = _window_tex_exact
+	_window_step_tex_applied = tex != null and _window_tex_exact
 	warm.emission_energy_multiplier = clamped
 	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
 	_window_warm_tex = tex
