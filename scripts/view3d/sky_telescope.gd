@@ -739,11 +739,24 @@ func prepare_aim(delta: float) -> void:
 	if sky0 != null:
 		sky0.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), _explorer.fov_deg)
 	_update_sun_block()
+	if not detail_active and faint_cone_outrun(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)):
+		# A fast drag outran the cone's margin: rebuild in THIS frame,
+		# never leave a starless crescent at the eyepiece's leading edge.
+		_maybe_rebuild_faint(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg), true)
 	var now := Time.get_ticks_msec()
 	if now - _refresh_msec >= REFRESH_MSEC:
 		_refresh(false)
 	else:
 		_place_frame()
+
+
+## Whether the aim left the faint cone's safety margin (cone radius
+## 0.85 field + 0.75 deg vs the eyepiece's 0.5 field): past
+## 0.30 field + 0.60 deg the leading edge would run out of stars.
+func faint_cone_outrun(aim: Vector3) -> bool:
+	if _faint_built_aim.length_squared() <= 0.0:
+		return false
+	return rad_to_deg(_faint_built_aim.angle_to(aim)) > field_deg * 0.30 + 0.60
 
 
 ## Sun block for the current aim, every frame (a drag must never
@@ -1181,7 +1194,10 @@ func _maybe_rebuild_faint(aim: Vector3, force := false) -> void:
 	faint_rebuilds += 1
 	_faint_descriptors = []
 	faint_main_stars = 0
-	if float(sky._visibility) <= 0.002 or limit <= SkyPicker.DEFAULT_STAR_MAG_LIMIT:
+	# Only darkness/fade gates the whole cone: a low live limit
+	# (twilight, rain, fog: limit + 2 may be <= 3) still keeps the
+	# bright stars the naked eye sees (Sirius, Vega).
+	if float(sky._visibility) <= 0.002:
 		_faint_instance.mesh = null
 		return
 	var basis := _j2000_basis
@@ -1271,6 +1287,7 @@ func enter_detail(body: String) -> bool:
 	target_id = "planet:" + body
 	_frame_bases()
 	_track_target(0.0)
+	_update_sun_block()
 	_detail_disc.material_override = _disc_mats[body]
 	_refresh(true)
 	_explorer._overlay.queue_redraw()

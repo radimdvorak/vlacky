@@ -397,3 +397,27 @@ s revizí, polohou, kamerou a měřeními).
   výběru (mimo dalekohled, předexistující); přestavba kužele slabých hvězd
   (~1× za 60 s a při posunu 0,4°) na A7 nezměřena.
 - Kalibrace prstenců zůstává vizuální odhad (Cassini ~1,94 R_eq).
+
+### 9.1 Kolo 2 (review Neon High: schváleno po 2× P2 + 1× P3)
+
+Nad `310e836`. Všechny tři nálezy ověřeny jako platné (vznikly skrytím
+hvězdného pole v reálném pohledu, kdy kužel dalekohledu nese i jasné hvězdy):
+
+- **P2-a nízký limit:** `_maybe_rebuild_faint` zahazoval celý kužel při
+  `_star_mag_limit + 2 ≤ 3` (soumrak, déšť, mlha), takže zmizel i Sirius.
+  Kužel teď ruší jen `_visibility ≤ 0,002`; limit dál ořezává jednotlivé
+  hvězdy. Test: při limitu 0,5 mag je nejjasnější hvězda z exploreru
+  i v dalekohledu.
+- **P2-b rychlý tah:** `prepare_aim()` (mimo detail) přestaví kužel ve
+  stejném snímku, když míření uteče z rezervy
+  `0,30 · pole + 0,60°` (`faint_cone_outrun()`), bez čekání na 200ms
+  throttle. Test: posun 0,5° v throttle čeká, posun za rezervu se
+  přestaví v témže snímku.
+- **P3:** `enter_detail()` volá `_update_sun_block()` hned po
+  `_track_target(0.0)`.
+
+Ověření: `view` PASS 10 552 kontrol
+(`%TEMP%\vlacky-tests-497cdc58e5014eb2a3b04dc947fb87d8\results.json`);
+`Full` nespuštěn (změny jen v `sky_telescope.gd` a testech). Kontrolní
+render `%TEMP%\vlacky-asky4-renders\iv-e-round2\pleiades_real.png` shodný
+s kolem 1. Otevřená rizika beze změny (§9).

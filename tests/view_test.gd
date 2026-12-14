@@ -1862,7 +1862,39 @@ func _telescope_checks() -> void:
 		explorer.refresh_selection_dir()
 		_check(str(explorer.selected.get("id", "")) == str(_faint0["id"]), "A selected faint star survives the explorer's selection refresh")
 		explorer._clear_selection()
+	# A fast drag past the cone margin rebuilds in the same frame,
+	# even inside the refresh throttle; a small move waits for it.
+	var _rb0: int = tel.faint_rebuilds
+	tel._refresh_msec = Time.get_ticks_msec()
+	explorer.el_deg -= 0.5
+	explorer.update_camera(0.0)
+	_check(tel.faint_rebuilds == _rb0, "A small drag inside the cone margin waits for the refresh tick")
+	var _margin: float = tel.field_deg * 0.30 + 0.60
+	tel._refresh_msec = Time.get_ticks_msec()
+	explorer.el_deg -= _margin + 0.3
+	explorer.update_camera(0.0)
+	var _aim_now := SkyExplorer.basis_of(explorer.az_deg, explorer.el_deg) * Vector3.FORWARD
+	_check(tel.faint_rebuilds == _rb0 + 1 and rad_to_deg(tel._faint_built_aim.angle_to(_aim_now)) < 0.01, "A drag past the cone margin rebuilds the star cone in the same frame")
 	tel.close()
+	# Low live limit (twilight, rain, fog): the brightest star the
+	# explorer still shows must stay in the telescope.
+	sky.refresh(_world.world_state, 0.0, true)
+	sky._star_mag_limit = 0.5
+	var _brightest: Dictionary = {}
+	for _entry in sky.visible_sky_objects(true, 3.0):
+		var _bd: Dictionary = _entry
+		if str(_bd.get("kind", "")) == "star" and (_brightest.is_empty() or float(_bd["vmag"]) < float(_brightest["vmag"])):
+			_brightest = _bd
+	_check(not _brightest.is_empty(), "Stage: a bright star stays visible to the explorer at a 0.5 mag limit")
+	if not _brightest.is_empty():
+		var _bdir: Vector3 = _brightest["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(_bdir.x, -_bdir.z)), 360.0)
+		explorer.el_deg = rad_to_deg(asin(clampf(_bdir.y, -1.0, 1.0)))
+		explorer.update_camera(0.0)
+		explorer.open_telescope()
+		_check(tel._faint_instance.mesh != null and tel.faint_main_stars >= 1 and tel._faint_instance.visible, "At a low limit the telescope still shows the bright star the explorer shows (%s, %.2f mag)" % [str(_brightest.get("id", "")), float(_brightest["vmag"])])
+		tel.close()
+	sky.refresh(_world.world_state, 0.0, true)
 	sky.refresh(_world.world_state, 0.0, true)
 	_check(not sky.stars_suppressed and sky.visible, "The starfield shows again after the telescope closes")
 	_check(is_equal_approx(explorer.fov_deg, fov_before), "Pre-telescope FOV restored on close")
