@@ -17,13 +17,24 @@ V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru
 
 - Hráčem viditelné změny zapisuj do `CHANGELOG.md` do části `## [Nevydáno]`: krátce, česky, z pohledu hráče. Interní nástroje a testy tam nepatří.
 - Každá verze začíná shrnutím do **140 znaků** (hra ho ukáže v nabídce aktualizace). Celá část verze má nejvýše **2000 znaků** (poznámky vydání na GitHubu).
+- Vydání a publikaci spouštěj jen na výslovný pokyn uživatele. Pokyn „vydej“ určuje i režim: `publish` (rovnou zveřejnit), nebo `draft` (nejdřív vyzkoušet). Není-li řečeno, navrhni a nech potvrdit.
+- **Primární cesta je GitHub Actions** (workflow [Vydání](../../.github/workflows/release.yml)). Sestavuje na čistém runneru a podpisové klíče dostane až po schválení uživatelem. Neblokuje lokální PC ani probíhající měření. Podrobnosti, secrets a obnova po selhání: [work/release-actions.md](../../work/release-actions.md).
 - Postup vydání verze `x.y.z`:
-  1. Přesuň obsah `Nevydáno` pod `## [x.y.z] – RRRR-MM-DD` a část `Nevydáno` ponech prázdnou. Bez toho skript `tools/release.ps1` publikování odmítne (`Assert-ReleaseChangelog`).
-  2. Pročisti `README.md`: ověř, že stručně odpovídá vydané hře; slouč rozrostlé části a odstraň zastaralé informace.
+  1. Přesuň obsah `Nevydáno` pod `## [x.y.z] – RRRR-MM-DD` (s krátkým shrnutím) a část `Nevydáno` ponech prázdnou. Bez toho workflow i `release.ps1` vydání odmítnou.
+  2. Pročisti `README.md`: ověř, že stručně odpovídá vydané hře; slouč rozrostlé části a odstraň zastaralé informace. U opravné verze (patch) obvykle není co měnit.
   3. Pročisti `PLAN.md`: odstraň hotové a neplatné body, ponech jen připravované věci.
-  4. Commitni úklid dokumentace a teprve pak spusť `tools/release.ps1 -Version x.y.z -Publish`. Publikuje se jen čistý commit (skript kontroluje `git status`).
-- Společné vydání obsahuje Android APK s podepsaným manifestem, Windows x64 MSI a ZIP a kontrolní součty. Starší `tools/release-android.ps1` slouží jen pro vydání pouze Androidu.
-- Vydání a publikaci spouštěj jen na výslovný pokyn uživatele.
+  4. Commitni a pushni do `main`. Workflow běží jen z `main` a vezme commit, na kterém `main` právě je.
+  5. Spusť workflow:
+     ```powershell
+     gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish -f version=x.y.z
+     # nebo -f action=draft; po vyzkoušení a pokynu „zveřejni“ -f action=publish-draft
+     gh run list --workflow=release.yml -L 1    # ID běhu
+     ```
+  6. **Řekni uživateli, že běh čeká na jeho schválení:** v běhu **Review deployments** → `release` → **Approve and deploy** (jde i z aplikace GitHub na telefonu). Schválení agent nikdy neprovádí sám. Uveď ID běhu a commit, ať může zkontrolovat, co schvaluje.
+  7. Hlídej běh na pozadí (`gh run watch <id> --exit-status`). Po doběhnutí ověř `gh release view vX.Y.Z --repo radimdvorak/vlacky-releases`: tag, ne draft (u `publish`), 7 souborů a vydání je *latest*.
+- **Jeden vydavatel najednou.** Actions, místní `release.ps1` a web GitHubu nikdy nespouštěj souběžně pro stejnou verzi. Když místní běh přerušíš, ověř, že nevznikl tag ani draft, a teprve pak spusť workflow.
+- **Záložní cesta – místní `tools/release.ps1 -Version x.y.z -Publish`:** jen když Actions nejsou k dispozici, nebo když to uživatel výslovně chce. Vyžaduje čistý checkout (kontroluje `git status`), `gh`, `openssl`, Android SDK a klíče na tomto PC. Spouští Full a obě sestavení lokálně (desítky minut zátěže). Starší `tools/release-android.ps1` slouží jen pro vydání pouze Androidu.
+- Společné vydání obsahuje Android APK s podepsaným manifestem, Windows x64 MSI a ZIP a kontrolní součty. Publikuje se do veřejného repozitáře `radimdvorak/vlacky-releases`.
 
 ## C. Úklid dočasných souborů a worktree
 

@@ -69,4 +69,4 @@ U každé nové stavby, rostliny nebo vozidla uveď stav čtyř období (zima, j
 ## Novinky a vydání
 
 - Změnu, kterou hráč pozná, zapiš do `CHANGELOG.md`, části `## [Nevydáno]`: krátce, česky, z pohledu hráče.
-- Vydání `x.y.z` zahajuj jen na výslovný pokyn uživatele. Postup a limity (140 / 2000 znaků): [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
+- Vydání `x.y.z` zahajuj jen na výslovný pokyn uživatele, **primárně přes GitHub Actions** (workflow `release.yml`; schválení nasazení provádí uživatel). Místní `tools/release.ps1` je jen záloha. Postup a limity (140 / 2000 znaků): [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).

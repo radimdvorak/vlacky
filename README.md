@@ -146,18 +146,25 @@ Workflow [Sestavení desktopu](.github/workflows/build.yml) lze spustit ručně 
 
 Android APK, Windows MSI a ZIP, podepsané informace o aktualizaci obou platforem a kontrolní součty se publikují společně do veřejného [vlacky-releases](https://github.com/radimdvorak/vlacky-releases); zdrojový kód je ve veřejném repozitáři `radimdvorak/vlacky`.
 
-Vydat lze z GitHubu (workflow [Vydání](.github/workflows/release.yml), spouští se ručně z `main`, klíče použije až po schválení; nastavení a postup v [work/release-actions.md](work/release-actions.md)) nebo místně:
+Vydává se primárně z GitHubu workflow [Vydání](.github/workflows/release.yml). Spouští se ručně z `main` a podpisové klíče použije až po schválení nasazení. Nastavení a postup popisuje [work/release-actions.md](work/release-actions.md).
 
 1. V [CHANGELOG.md](CHANGELOG.md) přesuň novinky z **Nevydáno** pod `## [x.y.z] – datum`.
-2. Pročisti `README.md` a `PLAN.md` podle [AGENTS.md](AGENTS.md) a commitni.
-3. Spusť vydání:
+2. Pročisti `README.md` a `PLAN.md` podle [AGENTS.md](AGENTS.md), commitni a pushni do `main`.
+3. Spusť vydání a v běhu schval **Review deployments** → `release`:
 
 ```powershell
-.\tools\release.ps1 -Version 0.11.2            # místní sestavení obou platforem
-.\tools\release.ps1 -Version 0.11.2 -Publish   # publikace, volitelně -Install pro tablet
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish -f version=x.y.z
+# nebo action=draft (vyzkoušet), po zkoušce action=publish-draft
 ```
 
-Skript vyžaduje `gh`, `openssl` a předpoklady obou sestavení. Spustí Full, ověří Windows export, sestaví a podepíše APK a `latest.json`. Nejdřív vytvoří draft; zveřejní jej až po stažení a porovnání všech nahraných souborů pomocí SHA-256. Odmítne nečistý checkout, změnu commitu během běhu, nižší nebo existující verzi i chybějící novinky v changelogu. Poznámky bere z changelogu. Starší `tools/release-android.ps1` zůstává pro vydání pouze Androidu.
+Záložní místní vydání (bez Actions, nikdy souběžně s během v Actions):
+
+```powershell
+.\tools\release.ps1 -Version x.y.z            # místní sestavení obou platforem
+.\tools\release.ps1 -Version x.y.z -Publish   # publikace, volitelně -Install pro tablet
+```
+
+Místní skript vyžaduje `gh`, `openssl` a předpoklady obou sestavení. Spustí Full, ověří Windows export, sestaví a podepíše APK a `latest.json`. Nejdřív vytvoří draft; zveřejní jej až po stažení a porovnání všech nahraných souborů pomocí SHA-256. Odmítne nečistý checkout, změnu commitu během běhu, nižší nebo existující verzi i chybějící novinky v changelogu. Poznámky bere z changelogu. Starší `tools/release-android.ps1` zůstává pro vydání pouze Androidu.
 
 Výpis vydání obsahuje čas začátku, délku a výsledek jednotlivých kroků i celého běhu. U importů a exportů Godotu ukazuje také PID, limit čekání a čísla opakovaných pokusů; argumenty příkazů se do časování nevypisují.
 
