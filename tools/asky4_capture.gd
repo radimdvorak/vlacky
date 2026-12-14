@@ -156,7 +156,7 @@ func run() -> void:
 	var sky_objects: Array = world.view_mode.view.astronomical_sky.visible_sky_objects(true, 3.0)
 	var constellation_shots := [
 		["Leo", "selection_leo", "Výběr souhvězdí Lev (styl C)"],
-		["Orion", "selection_orion", "Výběr souhvězdí Orion (styl C)"],
+		["Ori", "selection_orion", "Výběr souhvězdí Orion (styl C)"],
 		["UMa", "selection_uma", "Výběr souhvězdí Velká medvědice (styl C)"],
 	]
 	for spec in constellation_shots:
