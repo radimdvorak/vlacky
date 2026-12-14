@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.39.1] – 2026-12-14
+
+Opravené zamrzání tlačítek ve 3D: menu, nastavení i tlačítka pohledu zase spolehlivě reagují na dotyk i myš.
+
 - Ve 3D už nastavení Obloha, Zvuk, Aktualizace a Hlášení chyb spolehlivě reagují na myš i dotyk, kamera pod nimi nejezdí a po zavření hned zase funguje lišta.
 - Tlačítka ve 3D — prostředí, pohled z ptačí perspektivy i z kabiny, otáčení a rychlost vozidla — reagují na dotyk stejně jako na myš a nepřepínají omylem skrytou mapu.
 - Když se prst nebo myš ztratí cestou (přepnutí aplikace, dvě tlačítka najednou), ovládání se samo spraví dalším stisknutím místo trvalého zamrznutí.
