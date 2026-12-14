@@ -231,6 +231,27 @@ func run() -> void:
 	_aim(195.0, 38.0, 55.0)
 	await _frames(60)
 	await _shot("icons_lines_off", "Stav ikon: spojnice vypnuty (bledá ikona), obrázky všech")
+	# Constellation name label (review P2 #1 round 2): the ring is
+	# gone for constellations, the optional name must still show.
+	var leo_named: Dictionary = {}
+	for entry in sky_objects:
+		var found_named: Dictionary = entry
+		if str(found_named.get("kind", "")) == "constellation" and str(found_named.get("body_key", "")) == "Leo":
+			leo_named = found_named
+			break
+	if not leo_named.is_empty():
+		world.view_mode.view.astronomical_sky.set_constellation_art_mode("selected")
+		world.view_mode.view.astronomical_sky.set_constellation_lines_mode("all")
+		sky_state.names_enabled = true
+		_aim_dir(leo_named, 45.0)
+		explorer.tap_at(root.get_visible_rect().size * 0.5)
+		if str((explorer.selected as Dictionary).get("body_key", "")) == "Leo":
+			await _frames(120)
+			await _shot("selection_leo_named", "Výběr Lva s českým názvem (volba názvy zapnuta, bez kroužku)")
+		else:
+			push_error("ASKY4 named-Leo tap missed Leo")
+			_rejected += 1
+		sky_state.names_enabled = false
 	explorer.exit()
 	await _frames(10)
 	world.set_view_mode(0)

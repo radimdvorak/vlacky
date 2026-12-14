@@ -319,6 +319,72 @@ s řádkem hlasu. Zvýraznění spojnic hvězdou bude viditelné až po
 sloučení paralelní větve s `set_highlighted` (v této větvi API
 zatím chybí — volání je defenzivní a testované jen když existuje).
 
+## Kolo 4: druhé kolo oprav po ověřovacím review
+
+Báze po FF na sloučenou `bd471b0`; toto vlákno je nyní jediný pisatel
+včetně `constellation_layer.gd`.
+
+- **P1 #1** Highlight jde přes `AstronomicalSky.set_constellation_highlighted`
+  (ukládá `constellation_highlighted`, `_update_constellations` ho
+  každé rámečky znovu aplikuje); přímé volání vrstvy další snímek
+  mizelo. Test: `sky.constellation_highlighted == id`, po 2 snímcích
+  `layer.highlighted_id == id`.
+- **P1 #2 (vážné)** `auto_accept_quit` se už nemění vůbec (Main ho
+  drží `false` kvůli `_close_and_save()`). Android Zpět nově přes
+  `get_tree().quit_on_go_back`: při vstupu se uloží a nastaví
+  `false`, při opuštění se obnoví odloženě s pojistkou session
+  (`_explorer_session` — zastaralé obnovení po opětovném vstupu se
+  ignoruje). Mimo explorer se Zpět chová jako dosud (quit přes Main).
+  Test běží s produkčním `auto_accept_quit = false` a ověřuje, že
+  zůstane false po vstupu, exit() i po notifikaci Zpět.
+- **P2 #1** Název souhvězdí při `names_enabled` přežil odstranění
+  kroužku: kotva popisku (`selection_label_geometry()`) je oddělená
+  od geometrie kroužku; snímek `selection_leo_named`.
+- **P2 #2** Cache `_art_entries` invaliduje i změna `lat`/`lon`
+  (porovnání floatů `_art_set_lat/_lon`, bez formátování řetězců).
+  Test: zmrazený čas, přepnutí lon o 180° shodí Lva pod bránu.
+- **P3** `entry_shown()` bere i `not _popovers_open()`; volání
+  neexistujícího `world._close_environment()` odstraněno (zavření
+  prostředí jde přes `ViewMode._close_env_panel()`); emulované
+  eventy se při aktivním exploreru spotřebují bez `_consume`;
+  standard art throttle nestaví žádný `art_key` v ustáleném snímku
+  (elementwise porovnání id, test na `key_builds`) a každá nová
+  `std_mesh` rotuje podle své vlastní bake basis
+  (`_std_art_mesh_basis`); `_uniform_cache.erase` při výměně
+  materiálu za běhu v `_art_material`; pořadí Měsíc vs. souhvězdí
+  ve standard cestě je přes `render_priority` (Měsíc 2 > linky 1 >
+  obrázky 0), ne vzdálenost — komentář u materiálu + testy;
+  capture před snímkem hvězdy vypíná art `all`; překlep
+  „nikdy bez upscalu" → „vždy bez upscalu" v THIRD_PARTY_NOTICES;
+  testy `SkyPicker.group_of("asterism") == -1` a persistence
+  `voice_enabled` (round-trip, GraphicsSettings soubor, CLI
+  `--sky-voice=on|off`, výchozí false i při chybějícím souboru).
+
+### Selhání (b) LOD postaviček — nález
+
+Kontrola `A fresh challenger cannot evict young holders…`
+(`tests/character_lod_checks.gd:5673`) selhala 1× ve Full vedoucího
+na `bd471b0` (halda Jobs 3). Reprodukovat se nepodařilo:
+
+- tato větev: `-Suite view -Jobs 1` 2× PASS (10220 kontrol) a Full
+  PASS (16179 kontrol, view v něm PASS);
+- čistý `origin/main` (`9cd057d`) v dočasném worktree: `-Suite view`
+  PASS (9780 kontrol);
+- Etapa IV se LOD postaviček nedotýká (`git log origin/main..bd471b0`
+  nad `character_lod_checks.gd`/`character*` je prázdný) a hlava main
+  sama nese commit o reálném čase smyčky v throttle testu — jde o
+  časově citlivou throttle oblast.
+
+Klasifikace: nestabilní (flaky) časově citlivý test, ne regrese
+Etapy IV. Dle zadání neopravováno; četnost 1 selhání z 5 běhů
+(včetně vedoucího Full), 0/4 v tomto kole.
+
+Testy kola: view 10220 PASS ×3, Full 16179 PASS
+(`%TEMP%\vlacky-tests-be565f0af0d146deb6a3eb00c0081bc9\results.json`).
+Rendery iv-c3/tablet doplněny o `selection_star_in_constellation`
+(nyní se zvýrazněnými spojnicemi, art jen vybrané) a
+`selection_leo_named` (název bez kroužku).
+
 ## Rizika a neověřené body
 
 - **Skutečný dotyk na tabletu neověřen.** Gesta jsou testována
