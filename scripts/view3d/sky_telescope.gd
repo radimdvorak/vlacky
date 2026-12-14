@@ -117,6 +117,20 @@ func _init(explorer: Node) -> void:
 	_explorer = explorer
 
 
+func snapshot() -> Dictionary:
+	return {
+		"active": active,
+		"built": _built,
+		"field_deg": field_deg,
+		"detail": detail_active,
+		"detail_body": detail_body,
+		"target_id": target_id,
+		"sun_blocked": _sun_blocked,
+		"faint_stars": _faint_descriptors.size(),
+		"first_open_msec": first_open_msec,
+	}
+
+
 func _sky():
 	return _explorer._vm.view.astronomical_sky if _explorer != null and _explorer._vm != null and _explorer._vm.view != null else null
 
@@ -127,10 +141,16 @@ func _state():
 
 
 ## Eyepiece circle in logical overlay pixels: centred, diameter
-## 80% of the smaller screen side (readable on phone and tablet).
+## 80% of the smaller screen side -- but never so large that the
+## camera FOV for the current true field would drop below the
+## engine's 1 degree floor: at the deepest zoom the porthole
+## shrinks (a natural telescope feel) so 0.4 degrees stays exact.
 func eyepiece_geometry() -> Dictionary:
 	var size: Vector2 = _explorer._size
 	var diameter := minf(size.x, size.y) * 0.8
+	if active:
+		var needed := maxf(1.0, size.y) * tan(deg_to_rad(field_deg * 0.5)) / tan(deg_to_rad(0.5))
+		diameter = minf(diameter, needed)
 	return {"center": size * 0.5, "radius": diameter * 0.5, "diameter": diameter}
 
 
@@ -140,7 +160,7 @@ func vfov_for_field(field: float) -> float:
 	var geo := eyepiece_geometry()
 	var diameter: float = geo.get("diameter", 1.0)
 	var ratio := maxf(1.0, _explorer._size.y) / maxf(1.0, diameter)
-	return clampf(rad_to_deg(2.0 * atan(tan(deg_to_rad(field * 0.5)) * ratio)), 0.5, 170.0)
+	return clampf(rad_to_deg(2.0 * atan(tan(deg_to_rad(field * 0.5)) * ratio)), 1.0, 170.0)
 
 
 ## True field (degrees across the eyepiece) for a camera vfov.
@@ -218,6 +238,9 @@ func _set_shown(shown: bool) -> void:
 		_faint_instance.visible = shown and not detail_active
 	if _detail_root != null:
 		_detail_root.visible = shown and detail_active
+	if _detail_ring_far != null:
+		_detail_ring_far.visible = shown and detail_active and detail_body == "saturn"
+		_detail_ring_near.visible = shown and detail_active and detail_body == "saturn"
 
 
 func _release_textures() -> void:
@@ -316,12 +339,14 @@ func _ensure_built() -> void:
 	_detail_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_detail_disc.position = Vector3(0, 0, -DETAIL_DIST)
 	_detail_root.add_child(_detail_disc)
+	# Detail rings hang directly on the camera (not under the
+	# rolled/squashed disc root, which would distort their plane).
 	_detail_ring_far = _make_ring_instance(true, 0)
 	_detail_ring_far.top_level = false
-	_detail_root.add_child(_detail_ring_far)
+	_detail_ring_far.reparent(camera)
 	_detail_ring_near = _make_ring_instance(false, 2)
 	_detail_ring_near.top_level = false
-	_detail_root.add_child(_detail_ring_near)
+	_detail_ring_near.reparent(camera)
 	for i in 4:
 		var dm := MeshInstance3D.new()
 		dm.mesh = quad
@@ -481,14 +506,14 @@ func _faint_star_material() -> StandardMaterial3D:
 ## the aim on it (live by id), stopping at the horizon; the camera
 ## FOV follows the eyepiece field. Returns void; the explorer then
 ## applies its usual camera pose from az/el/fov.
-func prepare_aim(_delta: float) -> void:
+func prepare_aim(delta: float) -> void:
 	if not active:
 		return
 	if detail_active:
 		target_id = "planet:" + detail_body
-		_track_target()
+		_track_target(delta)
 	elif not target_id.is_empty():
-		_track_target()
+		_track_target(delta)
 	_explorer.fov_deg = vfov_for_field(field_deg)
 	var sky0 = _sky()
 	if sky0 != null:
@@ -502,9 +527,13 @@ func prepare_aim(_delta: float) -> void:
 ## faint stars included). Below the horizon the aim stops AT the
 ## horizon (el = 0, azimuth still tracked) so the landscape shows
 ## and nothing errors; the target is kept.
-func _track_target() -> void:
+func _track_target(delta: float) -> void:
 	var descriptor := _descriptor_by_id(target_id)
 	if descriptor.is_empty():
+		# The followed object set (or vanished): the aim settles
+		# onto the horizon and stops there -- landscape in view,
+		# no error, telescope stays usable.
+		_explorer.el_deg = move_toward(_explorer.el_deg, 0.0, 10.0 * maxf(delta, 0.0))
 		return
 	var dir_value = descriptor.get("dir", Vector3.ZERO)
 	if not dir_value is Vector3:
@@ -559,8 +588,10 @@ func _refresh(force: bool) -> void:
 	var lat := float(state.latitude_deg)
 	var lon := float(state.longitude_deg)
 	var basis := SkyMath.j2000_to_world_basis(jd, lat, lon, true)
-	var camera: Camera3D = _explorer._vm.view.camera
-	var cam_basis := camera.global_transform.basis
+	# Placement uses the basis the explorer is about to apply this
+	# frame (az/el), not last frame's camera pose -- detail rings
+	# and rolls stay exact while tracking.
+	var cam_basis: Basis = _explorer.basis_of(_explorer.az_deg, _explorer.el_deg)
 	var eye: Vector3 = _explorer._eye
 	var sun_dir: Vector3 = sky.sun_dir
 	# Sun block: aim centre within SUN_BLOCK_DEG of a risen Sun.
@@ -808,6 +839,7 @@ func enter_detail(body: String) -> bool:
 	detail_active = true
 	detail_body = body
 	target_id = "planet:" + body
+	_track_target(0.0)
 	_detail_disc.material_override = _disc_mats[body]
 	_discs[body].visible = false
 	_set_shown(true)
@@ -821,6 +853,7 @@ func exit_detail() -> void:
 		return
 	detail_active = false
 	detail_body = ""
+	target_id = str(_explorer.selected.get("id", ""))
 	_set_shown(true)
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
@@ -865,17 +898,19 @@ func _place_detail(ds: Dictionary, basis: Basis, cam_basis: Basis, sun_dir: Vect
 	_detail_ring_far.visible = saturn
 	_detail_ring_near.visible = saturn
 	if saturn:
-		var pole_local: Vector3 = (roll_basis.inverse() * ((cam_basis.inverse() * pole_world).normalized())).normalized()
-		var lx := pole_local.cross(Vector3(0, 0, 1))
-		if lx.length_squared() < 0.000001:
-			lx = Vector3.RIGHT
+		# World ring basis (Z along the pole), converted into
+		# camera-local space: exact orientation, no squash leak.
+		var lx_w := pole_world.cross(toward)
+		if lx_w.length_squared() < 0.000001:
+			lx_w = cam_basis.x.normalized()
 		else:
-			lx = lx.normalized()
-		var ly := pole_local.cross(lx).normalized()
-		var ring_basis_local := Basis(lx * disc_half_world, ly * disc_half_world, pole_local * disc_half_world)
+			lx_w = lx_w.normalized()
+		var ly_w := pole_world.cross(lx_w).normalized()
+		var ring_world := Basis(lx_w * disc_half_world, ly_w * disc_half_world, pole_world * disc_half_world)
+		var ring_local := cam_basis.inverse() * ring_world
 		for ring_inst in [_detail_ring_far, _detail_ring_near]:
-			(ring_inst as MeshInstance3D).transform = Transform3D(ring_basis_local, Vector3(0, 0, -DETAIL_DIST))
-		var near_is_plus_y := ly.dot(Vector3(0, 0, 1)) >= 0.0
+			(ring_inst as MeshInstance3D).transform = Transform3D(ring_local, Vector3(0, 0, -DETAIL_DIST))
+		var near_is_plus_y := ly_w.dot(toward) >= 0.0
 		(_detail_ring_far.material_override as Material).render_priority = 2 if near_is_plus_y else 0
 		(_detail_ring_near.material_override as Material).render_priority = 0 if near_is_plus_y else 2
 	# Galilean moons at the same scale (offsets in Jupiter radii).
@@ -1170,23 +1205,18 @@ func paint(overlay: Control) -> void:
 	var s: float = _explorer._scale
 	# Outside mask: triangle-fan quads from the circle to beyond
 	# the corners (one draw_primitives batch, no shader needed).
-	var verts := PackedVector3Array()
-	var cols := PackedColorArray()
-	var indices := PackedInt32Array()
 	var far := size.length()
-	var steps := 72
+	var steps := 64
 	var dark := Color(0.02, 0.03, 0.05, 0.97)
 	for i in steps:
 		var a0 := TAU * float(i) / float(steps)
 		var a1 := TAU * float(i + 1) / float(steps)
 		var u0 := Vector2(cos(a0), sin(a0))
 		var u1 := Vector2(cos(a1), sin(a1))
-		var base := verts.size()
-		for p in [center + u0 * radius, center + u1 * radius, center + u1 * far, center + u0 * far]:
-			verts.append(p)
-			cols.append(dark)
-		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
-	overlay.draw_primitives(verts, cols, PackedVector2Array(), indices)
+		overlay.draw_colored_polygon(PackedVector2Array([
+			center + u0 * radius, center + u1 * radius,
+			center + u1 * far, center + u0 * far,
+		]), dark)
 	if _sun_blocked:
 		_paint_sun_block(overlay, center, radius)
 	else:
