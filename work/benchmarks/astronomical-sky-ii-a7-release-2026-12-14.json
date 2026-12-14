@@ -1,0 +1,109 @@
+{
+ "title": "Astronomical Sky II – potvrzovací měření na Galaxy Tab A7 před vydáním 0.39.0",
+ "date": "2026-12-14",
+ "device": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Adreno 610",
+ "revisions": {
+  "C": "ef161ac (integrace po opravách review kola 7, bez posledních oprav oken a času)",
+  "A": "a514c18 (0.38.0) + jen benchmarková úprava -SeasonAutoSeconds (dočasné APK)"
+ },
+ "method": "tools/experiment-3d-android.ps1, -Profile hitch_gameplay, -Fixture regular (běžný provoz), -FrameGuard off, -HitchNoProbes, -KeepInstalled, renderer auto (shader). Vozidla jela (car/train distance v results.json).",
+ "night_fixed": {
+  "full_moon_2026-12-24T23:30": {
+   "near": {
+    "mean_ms": 24.28,
+    "p95_ms": 26.64,
+    "p99_ms": 32.22,
+    "max_ms": 64.04,
+    "draw_calls": 267.2
+   },
+   "cab": {
+    "mean_ms": 26.35,
+    "p95_ms": 33.36,
+    "p99_ms": 39.65,
+    "max_ms": 57.23,
+    "draw_calls": 225.3
+   }
+  },
+  "new_moon_2026-12-09T23:30": {
+   "near": {
+    "mean_ms": 23.49,
+    "p95_ms": 25.4,
+    "p99_ms": 28.61,
+    "max_ms": 59.23,
+    "draw_calls": 232.1
+   },
+   "cab": {
+    "mean_ms": 25.52,
+    "p95_ms": 31.94,
+    "p99_ms": 41.02,
+    "max_ms": 59.61,
+    "draw_calls": 206.0
+   }
+  }
+ },
+ "auto_day_evening_to_night_75s_near": {
+  "no_seasons": {
+   "mean_ms": 23.71,
+   "p95_ms": 26.86,
+   "max_ms": 56.84,
+   "frames_over_45": 1,
+   "phase_change_t_s": 51.18
+  },
+  "seasons_auto_300s": {
+   "mean_ms": 24.01,
+   "p95_ms": 26.9,
+   "max_ms": 61.68,
+   "frames_over_45": 9,
+   "phase_change_t_s": 58.58,
+   "note": "snímek 40–62 ms zhruba každé 3,2 s = posun sezónního data o 1 den (synchronní SunMoon.sun_events); předáno k opravě prefetchem"
+  },
+  "seasons_auto_30s_stress": {
+   "mean_ms": 26.58,
+   "p95_ms": 43.97,
+   "max_ms": 1893.14,
+   "note": "umělé tempo (3 dny data za sekundu); špičky 1350/1893 ms = změna období"
+  }
+ },
+ "season_change_ab_night_near_75s_30s_seasons": {
+  "A1": {
+   "p95_ms": 26.85,
+   "season_change_ms": [
+    1344,
+    1726
+   ]
+  },
+  "C1": {
+   "p95_ms": 41.98,
+   "season_change_ms": [
+    1367,
+    1898
+   ],
+   "p95_excl_season_windows": 40.92
+  },
+  "C2": {
+   "p95_ms": 42.26,
+   "season_change_ms": [
+    1355,
+    1896
+   ],
+   "p95_excl_season_windows": 40.91
+  },
+  "A2": {
+   "p95_ms": 26.59,
+   "season_change_ms": [
+    1346,
+    1715
+   ]
+  },
+  "note": "Zásek při změně období (podzim ~1,35 s, zima ~1,7–1,9 s) existuje už v 0.38.0; C je v zimě o ~170 ms delší. Vyšší P95 C při 30s obdobích je způsoben posunem data oblohy (viz výše), v produkčním tempu ≥ 5 min P95 26,9 ms."
+ },
+ "conclusion": "Noc zblízka i v kabině za úplňku i novu splňuje rozpočet A7 (P95 ≤ 40 ms) s rezervou. Automatický den i souběh s obdobími v produkčním tempu drží P95 ≈ 26,9 ms. Zbývající nová drobná špička při posunu sezónního data se opravuje prefetchem; zásek při změně období je předexistující.",
+ "raw_data_dirs": [
+  "%TEMP%\\vlacky-asky2-bench-a7-confirm",
+  "%TEMP%\\vlacky-tablet-3d-1c04c31db538499bb2ec9385c0274644",
+  "%TEMP%\\vlacky-tablet-3d-333548150ff0400cb657e1d73dfd9189",
+  "%TEMP%\\vlacky-tablet-3d-569612470fb74a61b3b2297ebad56e7e",
+  "%TEMP%\\vlacky-tablet-3d-ec7378ba1f5d4085a99e1353e56355b7",
+  "%TEMP%\\vlacky-tablet-3d-abfbfc04b4b444ba94295a1db10bec1f"
+ ]
+}

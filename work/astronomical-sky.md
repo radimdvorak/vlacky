@@ -404,3 +404,27 @@ Integrační větev `experiment/astronomical-sky-ii` nad `a514c18` (0.38.0). Slo
   - Rozpočet: +1 draw call a 0 ms CPU za snímek.
   - Měřit na A7 v Noci za novu, která má nejvíc hvězd.
   - Před zahájením nejdřív rozhodnout o vzhledu Etapy II.
+
+## 12. Finální stabilizace a vydání 0.39.0 (vedoucí, 2026-12-14)
+
+Výchozí revize `318e79a` (přijatý rozsah). Pracovník Muse Ember 1.1 Max ve dvou vláknech (čas, výtvarné doladění), nezávislé review Sol 6.2 Medium (Codex, jen čtení), vedoucí Claude Opus 5.5.
+
+- **Výtvarné doladění:**
+  - **Měsíc:** poloha, fáze a natočení beze změny. Tmavá část kotouče bere barvu oblohy v daném místě (v noci ×0,94, ve dne 1,0) se slabým popelavým svitem a jemným okrajem; zmizel vzhled „černé tečky“ při novu a úzkém srpku. Krytí kotouče je oddělené od útlumu barvy, takže hvězdy za Měsícem neprosvítají ani za soumraku či v mlze (shader i fallback). Fallback bez shaderu tónuje jen osvětlenou část, materiál je bílý.
+  - **Styl Měsíce:** A realistický (1×), B stylizovaný (2×), C výrazný (4,375×, dřív 3,5×). **Výchozí je C:** srpek je i na telefonu čitelný (jasné jádro srpku na telefonu ~27 px, na tabletu ~35 px proti 3–4 px u B); A a B zůstávají v ☰ → Obloha.
+  - **Noční krajina:** minimum ambientu `k = 0,54 + 1,12·e − 0,33·e²` (dřív `0,45 + 0,88·e`) zlepšuje čitelnost vzdálených kolejí a silnic za novu; studená modrá noc, kontrast teplých světel a rozdíl nov/úplněk zůstávají; Den a Večer beze změny (3D Den 0 px rozdílu, Večer 1 px).
+  - **Okna:** jeden stínovaný materiál s emisí a tmavou texturou s příčkou a gradientem místo velkých plochých žlutých ploch; přechod Den → teplá okna je spojitý (útlum difuze, emise i kontrast příčky v jedné křivce, žádné černé okno za soumraku). Textury 21 stupňů se počítají na `WorkerThreadPool` při stavbě 3D, za běhu se jen přepíná reference. Ruční Den a Večer mají přesně sklo 0.38.0.
+  - **2D Večer:** dokončené stavby a stanice se při potvrzení přesunou z náhledové vrstvy pod noční závoj (oprava nezamýšlené regrese, 2D Večer je teď bitově shodný s 0.38.0).
+  - Loďky na zamrzlém jezeře beze změny (podle zadání).
+  - Before/after archy: `%TEMP%\vlacky-asky2-polish\sheets\`, `pair-phone\`, `pair-tablet\`, `pair-modes\`, `after2\`, `after3\` (stejná kamera).
+- **Čas a DST:**
+  - Časy událostí v panelu Obloha používají offset platný v okamžiku události (EU pravidlo pro středoevropské pásmo u zdrojů Herní, Skutečný i Vlastní; 23h/25h civilní okna i pro Skutečný a hybrid). Vlastní čas s explicitním offsetem zůstává pevný; bez něj se zadaný místní čas převádí stejným pravidlem, jakým se zobrazuje.
+  - Vypnutí automatu nebo ťuknutí na fázi zachová okamžik (JD) i mimo ruční okno a Zpět vrací přesný průběh i datum (i se sezónní délkou dne).
+  - Události sousedních dní se předpočítávají na workeru o dva dny dopředu, takže plynoucí sezónní datum s automatickými obdobími nezpůsobuje pravidelné záseky na hlavním vlákně.
+- **Review Sol (kola 7–13, cílená):** nálezy postupně opraveny. Mimo jiné: P1 skok z hluboké noci do večera při vypnutí automatu, P1 posun data při Zpět, P2 DST u vlastního offsetu a cache oken, P2 prosvítání hvězd, P2 skok jasu oken, P2 adopce 2D v každém snímku, P2 výroba textur oken za běhu, P2 synchronní výpočet událostí. Jeden pokus (odložené zveřejnění data) zavedl nové chyby a byl nahrazen jednodušší variantou.
+- **Známá omezení (nevadí vydání):**
+  - Mimo středoevropské pásmo zdroj Skutečný používá aktuální systémový offset i pro události za přechodem DST (Godot nezná historický offset jiných pásem).
+  - Změna ročního období ve 3D zasekne obraz na 1,3–1,9 s na A7 (přestavba světa). Existuje už v 0.38.0, zima je v 0.39.0 delší o ~170 ms.
+  - Srpek ve stylu A a B je na telefonu jen pár pixelů.
+  - Ruční okamžik po uložení a načtení se obnovuje z `day_progress` (kotva fáze), ne z přesného JD.
+  - `Main._begin_feature` se Stanicí přes přímé API (viz PLAN, Známé chyby).
