@@ -284,12 +284,18 @@ var _day_jump_id := 0
 var full_environment_applies := 0
 var _light_dirty_2d := false
 var _was_3d := false
-## Background prefetch of the next civil date's Sun events (pure static
-## math, safe on a worker): the midnight rollover then never pays the
-## ~5 ms computation inside a frame.
+## Background prefetch of the day-after-next civil date's Sun events
+## (pure static math, safe on a worker): at a one-day rollover both
+## the new current date and its next neighbour are already computed,
+## so the main thread never pays the ~30 ms computation inside a
+## frame (measured 40-62 ms hitches on A7 at fast season tempo).
 var _day_prefetch_task := 0
 var _day_prefetch_key := ""
 var _day_prefetch_holder: Dictionary = {}
+## Synchronous SunMoon.sun_events computations on the main thread
+## (cache miss without a ready prefetch): date jumps only — a
+## one-day step after warm-up must never increment this.
+var _day_events_sync_count := 0
 ## Review follow-up: last sampled JD (time-jump detection and local Sun
 ## direction), today's culmination altitude from the events (DayLight
 ## branch cross-fade), and the per-date Sun-events cache (prev/cur/next).
@@ -4180,13 +4186,22 @@ func _set_day_phase(phase: String) -> void:
 ## cycle boundaries, never by the window end: an instant before
 ## this cycle's starting midnight belongs to the coming night
 ## (its anchor is that midnight minus 90 min), an instant at or
-## past the ending midnight to the next cycle — rolling the
+## past the cycle's own end to the next cycle — rolling the
 ## clock date forward when needed instead of anchoring a day off.
+## With `seasonal_day_length` the automatic cycle spans exactly
+## [midnight, midnight + 1 day), which can run past the next
+## solar midnight when that span is shorter than a day: such an
+## instant still belongs to THIS cycle (rolling would move the
+## cycle date and undo would resume a day later), so the upper
+## boundary is the mapping's own end, not the solar midnight.
 func _land_manual_on_jd(jd_before: float) -> void:
 	var sky_time := sky_state.time
 	var bounds := sky_time._current_boundaries()
+	var upper := float(bounds[bounds.size() - 1]) if not bounds.is_empty() else NAN
+	if sky_time.seasonal_day_length and not bounds.is_empty():
+		upper = float(bounds[0]) + 1.0
 	if not bounds.is_empty() and is_finite(jd_before) \
-			and (jd_before < float(bounds[0]) or jd_before >= float(bounds[bounds.size() - 1])):
+			and (jd_before < float(bounds[0]) or jd_before >= upper):
 		sky_time.roll_cycle_date_forward(_season, _season_auto, _season_progress_for_sky())
 		_day_events_key = ""
 		_ensure_day_events()
@@ -4313,9 +4328,12 @@ func _season_progress_for_sky() -> float:
 ## Sun events of the current civil date plus both neighbours, cached
 ## by date + place + zone (SkyTime builds its ascending cycle
 ## boundaries around today's noon from the neighbours' event lists).
-## The next date's events are prefetched on a worker thread right
-## after a date lands, so the midnight rollover never pays the
-## computation inside a frame. A manual season change (auto off)
+## The day-after-next's events are prefetched on a worker thread
+## right after a date lands (neighbour +1 just landed synchronously
+## or from the previous prefetch), so a one-day rollover finds both
+## the new current date and its next neighbour ready and never
+## pays the computation inside a frame; synchronous computation
+## remains only for multi-day jumps. A manual season change (auto off)
 ## resets the day-clock cycle floor to the new season's date; the
 ## setters and the load/undo paths reset it too, this branch is the
 ## safety net for season changes that bypass them. Under
@@ -4344,9 +4362,9 @@ func _ensure_day_events() -> String:
 		_day_events_key = key
 		time.set_clock_events(key, events, events_prev, events_next)
 		_day_transit_alt = float(events.get("transit_alt_deg", NAN)) if events.get("transit_alt_deg") is float or events.get("transit_alt_deg") is int else NAN
-		_start_next_day_prefetch(next_date)
+		_start_day_prefetch(_shift_date(date, 2))
 	else:
-		_start_next_day_prefetch(_shift_date(date, 1))
+		_start_day_prefetch(_shift_date(date, 2))
 	return key
 
 
@@ -4377,6 +4395,7 @@ func _events_for_date(date: Array) -> Dictionary:
 		return _day_events_cache[key]
 	var events := _take_day_prefetch(key)
 	if events.is_empty():
+		_day_events_sync_count += 1
 		events = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), sky_state.latitude_deg, sky_state.longitude_deg,
 			_day_offset_for_date(date), sky_state.time.clock_use_eu_dst())
 	_day_events_cache[key] = events
@@ -4408,22 +4427,24 @@ func _take_day_prefetch(key: String) -> Dictionary:
 	return raw if raw is Dictionary else {}
 
 
-## Starts the worker computation of the given following civil date's
-## events (one at a time; SunMoon events are pure static math). A
-## previous unfinished task is waited out first (only on date jumps).
-func _start_next_day_prefetch(next_date: Array) -> void:
+## Starts the worker computation of the given civil date's events
+## (one at a time; SunMoon events are pure static math) — the
+## day-after-next lookahead that keeps one-day rollovers off the
+## main thread. A previous unfinished task is waited out first
+## (only on date jumps).
+func _start_day_prefetch(target_date: Array) -> void:
 	if _day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_day_prefetch_task):
 		return
-	if _day_prefetch_task != 0 and _day_prefetch_key == _day_key_for_date(next_date):
+	if _day_prefetch_task != 0 and _day_prefetch_key == _day_key_for_date(target_date):
 		return
 	_retire_day_prefetch()
 	var holder: Dictionary = {"events": null}
 	_day_prefetch_holder = holder
-	_day_prefetch_key = _day_key_for_date(next_date)
+	_day_prefetch_key = _day_key_for_date(target_date)
 	# Static bound callable, never a lambda: a lambda created here binds
 	# this Main instance, and executing it on the worker after the
 	# instance is freed crashed the process at quit (0xC0000005).
-	_day_prefetch_task = WorkerThreadPool.add_task(Callable(SunMoon, "prefetch_events_into").bind(holder, int(next_date[0]), int(next_date[1]), int(next_date[2]), sky_state.latitude_deg, sky_state.longitude_deg, _day_offset_for_date(next_date), sky_state.time.clock_use_eu_dst()))
+	_day_prefetch_task = WorkerThreadPool.add_task(Callable(SunMoon, "prefetch_events_into").bind(holder, int(target_date[0]), int(target_date[1]), int(target_date[2]), sky_state.latitude_deg, sky_state.longitude_deg, _day_offset_for_date(target_date), sky_state.time.clock_use_eu_dst()))
 
 
 ## Samples Sun/Moon and DayLight at the current clock instant. In manual

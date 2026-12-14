@@ -44,7 +44,12 @@ static func unix_from_calendar(year: int, month: int, day: int, hour := 0, minut
 
 ## Inverse of `julian_date` at zero offset: UTC civil fields of a JD.
 ## Returns {year, month, day, hour, minute, second} with float seconds.
+## A sub-millisecond epsilon (1e-8 d, a few double ulps at JD
+## magnitude) absorbs representation noise so exact civil inputs
+## (entered custom times converted to JD and back) decompose on
+## the entered minute instead of a hair below it (23:29:59.9999).
 static func calendar_from_julian_date(jd_ut1: float) -> Dictionary:
+	jd_ut1 += 1.0e-8
 	# Richards' generic conversion (valid for the proleptic Gregorian
 	# calendar): integer steps on the Julian day number, then the
 	# fractional day becomes the UTC time of day.

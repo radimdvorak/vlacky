@@ -1430,6 +1430,31 @@ static func _dst_offset_checks(check: Callable) -> void:
 	west_window.time_mode = "real"
 	west_window.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "West Africa Standard Time"}
 	check.call(not west_window.clock_use_eu_dst(), "Non-EU zone keeps configured-offset windows in the real source")
+	# Review P2 (round 2): implicit custom (entered fields only, no
+	# explicit offset) converts the entered civil time with the
+	# same EU rule the panel formats with — summer entered 22:30
+	# at the CET/CEST pair resolves as CEST and reads back 22:30,
+	# never fixed +01:00 in and +02:00 out. Explicit stays verbatim.
+	var implicit_state := SkyState.new()
+	implicit_state.time_mode = "custom"
+	implicit_state.custom_year = 2026
+	implicit_state.custom_month = 7
+	implicit_state.custom_day = 15
+	implicit_state.custom_hour = 22
+	implicit_state.custom_minute = 30
+	implicit_state.utc_offset_minutes = 60
+	implicit_state.time.system_zone_provider = eu_zone
+	var implicit_jd: float = implicit_state.resolve_jd_utc()
+	var implicit_fields := SkyMath.calendar_from_julian_date(implicit_jd + float(implicit_state.time.offset_at_jd(implicit_jd)) / 1440.0)
+	check.call(absf(implicit_jd - SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)) < 1e-9 and int(implicit_fields["hour"]) == 22 and int(implicit_fields["minute"]) == 30,
+		"Implicit custom summer entered 22:30 resolves CEST and reads back 22:30")
+	implicit_state.custom_month = 1
+	var implicit_winter_jd: float = implicit_state.resolve_jd_utc()
+	check.call(absf(implicit_winter_jd - SkyMath.julian_date(2026, 1, 15, 22, 30, 0.0, 60)) < 1e-9,
+		"Implicit custom winter entered 22:30 resolves CET")
+	implicit_state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
+	check.call(absf(implicit_state.resolve_jd_utc() - SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 60)) < 1e-9,
+		"Explicit custom summer resolves at the entered fixed +01:00")
 
 
 ## Review P2 (jump delivery): a DayLight time jump is consumed by the
