@@ -1169,5 +1169,141 @@
   "%TEMP%\\vlacky-3d-pc-c529f4d86d0d42b5824b046e085cf12d",
   "%TEMP%\\vlacky-3d-pc-458b4d87ef4647babc15b3dee766553c",
   "%TEMP%\\vlacky-3d-pc-a990bdfa79a34e5ea4d91acbc9e22afe"
- ]
+ ],
+ "tab_a7_release_confirmation_48d99de": {
+  "revision": "48d99de (sloučený main 4688c01 + experiment/astronomical-sky-iii 6c304a8)",
+  "device": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), -KeepInstalled, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45",
+  "moto_g73": "NENÍ připojen v adb devices — otevřený bod",
+  "logcat_godot_errors": 0,
+  "runs": {
+   "new_moon_both": {
+    "near": {
+     "mean_ms": 23.87,
+     "p50_ms": 23.41,
+     "p95_ms": 26.62,
+     "p99_ms": 31.45,
+     "max_ms": 68.7,
+     "frames": 1257,
+     "measured_seconds": 30.0,
+     "frames_over_45ms": 2,
+     "draw_calls": 233.1,
+     "primitives": 167097,
+     "car_distance_world": 15168,
+     "train_distance_world": 5081,
+     "weather": "clear",
+     "season": "summer"
+    },
+    "cab": {
+     "mean_ms": 26.21,
+     "p50_ms": 25.5,
+     "p95_ms": 32.68,
+     "p99_ms": 38.76,
+     "max_ms": 67.04,
+     "frames": 1145,
+     "measured_seconds": 30.01,
+     "frames_over_45ms": 3,
+     "draw_calls": 187.7,
+     "primitives": 148817,
+     "car_distance_world": 13787,
+     "train_distance_world": 5087,
+     "weather": "clear",
+     "season": "summer"
+    }
+   },
+   "full_moon_both": {
+    "near": {
+     "mean_ms": 24.1,
+     "p50_ms": 23.97,
+     "p95_ms": 26.07,
+     "p99_ms": 27.96,
+     "max_ms": 61.11,
+     "frames": 1245,
+     "measured_seconds": 30.0,
+     "frames_over_45ms": 1,
+     "draw_calls": 269.1,
+     "primitives": 167225,
+     "car_distance_world": 13777,
+     "train_distance_world": 5085,
+     "weather": "clear",
+     "season": "summer"
+    },
+    "cab": {
+     "mean_ms": 26.6,
+     "p50_ms": 26.21,
+     "p95_ms": 33.2,
+     "p99_ms": 39.77,
+     "max_ms": 58.81,
+     "frames": 1128,
+     "measured_seconds": 30.0,
+     "frames_over_45ms": 2,
+     "draw_calls": 205.3,
+     "primitives": 149006,
+     "car_distance_world": 13779,
+     "train_distance_world": 5088,
+     "weather": "clear",
+     "season": "summer"
+    }
+   },
+   "auto_day_seasons": {
+    "near": {
+     "mean_ms": 23.98,
+     "p50_ms": 23.82,
+     "p95_ms": 27.24,
+     "p99_ms": 30.62,
+     "max_ms": 58.65,
+     "frames": 3128,
+     "measured_seconds": 75.02,
+     "frames_over_45ms": 4,
+     "draw_calls": 267.4,
+     "primitives": 166225,
+     "car_distance_world": 37409,
+     "train_distance_world": 11779,
+     "weather": "clear",
+     "season": "summer",
+     "slow_timestamps_s": [
+      1.158,
+      49.024,
+      50.226,
+      52.448
+     ]
+    }
+   },
+   "fog_new_moon": {
+    "near": {
+     "mean_ms": 25.32,
+     "p50_ms": 25.45,
+     "p95_ms": 29.88,
+     "p99_ms": 32.35,
+     "max_ms": 62.02,
+     "frames": 1185,
+     "measured_seconds": 30.01,
+     "frames_over_45ms": 1,
+     "draw_calls": 231.1,
+     "primitives": 159827,
+     "car_distance_world": 13782,
+     "train_distance_world": 5091,
+     "weather": "fog",
+     "season": "summer"
+    }
+   },
+   "standard_fallback": {
+    "near": {
+     "mean_ms": 23.38,
+     "p50_ms": 23.24,
+     "p95_ms": 25.18,
+     "p99_ms": 26.96,
+     "max_ms": 57.28,
+     "frames": 1284,
+     "measured_seconds": 30.02,
+     "frames_over_45ms": 1,
+     "draw_calls": 233.0,
+     "primitives": 163256,
+     "car_distance_world": 15183,
+     "train_distance_world": 5103,
+     "weather": "clear",
+     "season": "summer"
+    }
+   }
+  }
+ }
 }

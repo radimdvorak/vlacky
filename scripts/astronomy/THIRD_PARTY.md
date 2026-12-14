@@ -6,8 +6,8 @@ Algoritmus geocentrické polohy Měsíce v `sun_moon.gd` (trigonometrická řada
 s fundamentálními argumenty L, L′, F, D) je port části knihovny
 [Astronomy Engine](https://github.com/cosinekitty/astronomy) od Dona Crosse
 (MIT License, níže). Převzata je pouze malá část pro polohu Měsíce
-(koeficienty a postup řady `CalcMoon`); zbytek knihovny (planety, zatmění,
-hvězdy) není součástí projektu.
+(koeficienty a postup řady `CalcMoon`); zatmění a hvězdy nejsou součástí
+projektu (planety viz sekce níže).
 
 MIT License
 

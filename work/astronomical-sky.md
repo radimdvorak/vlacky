@@ -437,9 +437,9 @@ Výchozí revize `318e79a` (přijatý rozsah). Pracovník Muse Ember 1.1 Max ve 
   - Ruční okamžik po uložení a načtení se obnovuje z `day_progress` (kotva fáze), ne z přesného JD.
   - `Main._begin_feature` se Stanicí přes přímé API (viz PLAN, Známé chyby).
 
-## 13. Etapa III – Deep Sky (experiment/astronomical-sky-iii)
+## 13. Etapa III – Deep Sky (vydáno ve verzi 0.40.0)
 
-Integrační větev `experiment/astronomical-sky-iii` nad `7f42449` (0.39.0). Etapa III není sloučená do `main` a verze se nemění, dokud uživatel vizuálně neschválí galerii (§13.4). Měřená revize B je `3064b6c` plus minimální benchmarkové přepínače v JSONu z §13.2; herní kód je `3064b6c`. `WorldStore.VERSION := 43` zůstává beze změny — veškeré nové nastavení je jen preference zařízení.
+Akceptovaná experimentální větev `experiment/astronomical-sky-iii` (`6c304a8`, nad `7f42449`) byla čistě sloučena do `main` (`48d99de` nad `4688c01`, `0.39.1`; jediný konflikt v `CHANGELOG.md`, nulový zásah do produkčního kódu) a připravena k vydání ve verzi **`0.40.0`**. `WorldStore.VERSION := 43` zůstává beze změny — veškeré nové nastavení je jen preference zařízení.
 
 ### 13.1 Souhrn III-A až III-E
 
@@ -498,6 +498,20 @@ Mléčná dráha = +1 draw call a +1 537 primitiv, cca 0,0–0,2 ms; planety mě
 - **APK:** A 104 856 770 B → B 105 244 472 B, tedy **+387 702 B (cca +388 KB)**; dominantní položkou je importovaná ETC2 textura Mléčné dráhy (1 398 172 B v assets). Raw `milky_way.png` se vedle `.ctex` **nedublikuje** (v APK je jen textura a 254 B sidecar `.import`). Počet záznamů v APK 776 → 789.
 - **Logcat na A7:** plný logcat po bězích B má **0 chybových řádků shaderů** `milky_way.gdshader`/`planets.gdshader` a **0 `SCRIPT ERROR`**; experimentátor navíc odmítá běh při jakékoli chybě Godotu během měření — všech 18 běhů prošlo.
 
+Potvrzovací měření finální sloučené revize **`48d99de`** na Galaxy Tab A7 (stejná metodika, `-KeepInstalled`, skutečný provoz, `FrameGuard off`, `HitchNoProbes`, data v témže JSONu pod `tab_a7_release_confirmation_48d99de`):
+
+| Scéna (`48d99de`, Tab A7) | mean / P95 / P99 (ms) | max (ms) | > 45 ms | Draw cally / primitivy |
+|---|---|---|---|---|
+| Noc za novu, zblízka | 23,87 / 26,62 / 31,45 | 68,70 | 2 | 233,1 / 167 097 |
+| Noc za novu, kabina | 26,21 / 32,68 / 38,76 | 67,04 | 3 | 187,7 / 148 817 |
+| Noc za úplňku, zblízka | 24,10 / 26,07 / 27,96 | 61,11 | 1 | 269,1 / 167 225 |
+| Noc za úplňku, kabina | 26,60 / 33,20 / 39,77 | 58,81 | 2 | 205,3 / 149 006 |
+| Automatický den + období, 75 s | 23,98 / 27,24 / 30,62 | 58,65 | 4 | 267,4 / 166 225 |
+| Noc za novu, mlha | 25,32 / 29,88 / 32,35 | 62,02 | 1 | 231,1 / 159 827 |
+| Shader-free `standard`, nov | 23,38 / 25,18 / 26,96 | 57,28 | 1 | 233,0 / 163 256 |
+
+- Žádná nová regrese proti `3064b6c`, všechny běžné scény s rezervou pod 40 ms, v 75s běhu s automatickými obdobími bez periodického vzoru ~3,2 s (jen 4 snímky > 45 ms), v logcatu **0 chyb shaderů a 0 chyb skriptů**. Exportované balíčky APK (`789` položek) i Windows PCK (`557` položek) ověřeny: obsahují `hyg_stars.bin`, `data/astronomy/LICENSE` (CC BY-SA 4.0), `ATTRIBUTION.txt`, `MANIFEST.json`, `MILKY_WAY_MANIFEST.json`, `THIRD_PARTY_NOTICES.txt` a komprimované `.ctex` textury bez surových duplicitních PNG/EXR.
+
 ### 13.3 Příběh nezávislého review (Sol 6.2 Medium)
 
 Etapu III reviewovalo nezávislé vlákno GPT-6.2 Sol Medium (jen čtení) ve čtyřech kolech; opravy prováděl pracovní agent, vedoucí nálezy posuzoval. První dvě kola řešila především architekturu vrstev (top-level uzly mimo hvězdnou sféru, jeden společný `SkyVisibility`, deterministický DayLight v capture nástrojích, throttle a snapy fallbacku). Třetí kolo našlo čtyři závažné a jednu drobnou vadu:
@@ -518,10 +532,11 @@ Všech pět nálezů je opraveno včetně regresního testu nízkého soumraku v
 4. **[P2 nástroje] Atomické zveřejnění snímků a metadat:** každý PNG vzniká nejprve jako `<název>.<run_id>.tmp.png` a teprve po dokončení všech snímků se přejmenuje na cílové jméno; `metadata.json` se zapisuje přes `metadata.json.<run_id>.tmp` a atomické přejmenování; metadata jiné revize se maže ještě před prvním zápisem, takže přerušený běh jiné revize nikdy nepřepíše živý PNG pod dosud platnými metadaty. Galerie zobrazuje jen snímky z platných záznamů `metadata.json` s ověřenou existencí souboru.
 5. **[P3 dokumentace] Přesné označení PC vs. Tab A7:** A/B/B/A platí pro Galaxy Tab A7 (§13.2, rejstřík i titul benchmarkového JSONu), PC protějšek je A/B + standard s 1 během na konfiguraci.
 
-Závěrečné `Full`: **14 827 kontrol, 0 selhání, `-Jobs 1`**.
+Páté až sedmé cílené kolo Sol 6.2 Medium uzavřelo poslední hraniční body nástrojů galerie (`cc2ec3a`, `6c304a8`: striktní kontrola junction před prvním zápisem, sjednocený ověřený baseline pár s numerickým úhlem kamery ≤ 0,5°, čisté atomické `os.replace`) s finálním verdiktem **`Schválit` (0 otevřených P1, P2 i P3)**.
 
-### 13.4 Otevřené body
+Závěrečné `Full` nad sloučenou revizí `48d99de` (`-Jobs 1`, včetně oprav `0.39.1`): **15 343 kontrol, 0 selhání**.
 
-- **Fyzické ověření PowerVR fallbacku na Moto G73 chybí:** zařízení nebylo při měření Etapy III připojeno (ověřeno v `adb devices` před měřením), takže pro Moto G73 nejsou žádná čísla. Standardní cesta je ověřená vynuceně na PC a výkonnostně na A7 (Adreno), ale skutečný PowerVR BXM — včetně vzhledu pásu a planet bez shaderů — zůstává otevřený, stejně jako byl v Etapě II před svým fyzickým ověřením.
-- **Vizuální schválení galerie uživatelem:** rendery a galerie v `%TEMP%\vlacky-asky3-renders\` čekají na posouzení vzhledu; teprve po něm dává smysl případný merge větve `experiment/astronomical-sky-iii` do `main` a vydání. Zelené testy a benchmarky nejsou souhlas s mergem.
-- Navazují Etapy IV (Planetarium nad hotovým `visible_sky_objects()`) a V (Sky Events).
+### 13.4 Otevřené body a další etapa
+
+- **Fyzické ověření PowerVR fallbacku na Moto G73 chybí:** zařízení nebylo během vývoje ani při vydání `0.40.0` připojeno (ověřeno v `adb devices`), takže pro Moto G73 nejsou žádná čísla Etapy III ani finální stabilizace `0.39.0`. Standardní cesta je ověřená na Galaxy Tab A7 (`25,18 ms` P95) i PC, ale fyzický PowerVR BXM zůstává otevřeným bodem v `PLAN.md`.
+- **Další etapa:** navazuje **Etapa IV – Planetarium** (viz `PLAN.md`: spojnice a lokalizované názvy souhvězdí, popisky hvězd a planet, interaktivní výběr a informační karty nad připraveným `visible_sky_objects()`, režim pozorování oblohy nezávislý na jízdě vláčku a volitelný experiment dalekohledu) a poté **Etapa V – Sky Events**.

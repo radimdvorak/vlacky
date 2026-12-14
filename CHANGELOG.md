@@ -4,11 +4,15 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Ve 3D astronomické obloze teď svítí i Mléčná dráha a skutečné planety.
+## [0.40.0] – 2026-12-14
 
-- Za jasné noci se přes oblohu táhne Mléčná dráha; za úplňku je jemnější a za mlhy zmizí.
-- Planety svítí na skutečných místech a svou skutečnou jasností: Venuše jako Večernice nebo Jitřenka už za soumraku, Jupiter, Mars, Saturn i Merkur.
-- V rodičovském nastavení oblohy (☰ → Pro rodiče → Obloha) jdou Mléčná dráha a Planety vypnout a zapnout zvlášť.
+Na 3D noční obloze přibyla skutečná Mléčná dráha a planety s přirozenou viditelností podle soumraku, Měsíce a počasí.
+
+- Přes jasnou noční oblohu se táhne skutečná Mléčná dráha, která se mění podle data, času, ročního období i polohy a dělá noční jízdy vláčkem ještě malebnější.
+- Na skutečných místech oblohy svítí planety Merkur, Venuše, Mars, Jupiter a Saturn s přirozenými rozdíly jasnosti a odstínů; Venuše září jako Jitřenka před svítáním a Večernice po západu Slunce.
+- Hvězdy, planety i Mléčná dráha se plynule objevují během soumraku a mizí za rozbřesku, za úplňku jsou jemnější a při mlze, dešti či hustém sněžení ustoupí.
+- V nastavení pro rodiče (☰ → Pro rodiče → Obloha) lze Mléčnou dráhu i Planety kdykoli samostatně zapnout nebo vypnout; klasická obloha zůstává beze změny.
+- Celá astronomická obloha funguje zcela offline a zachovává plynulý chod na slabších tabletech i zařízeních bez vlastních shaderů.
 
 ## [0.39.1] – 2026-12-14
 

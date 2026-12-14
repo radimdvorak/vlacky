@@ -18,11 +18,19 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (souhrn v §11–§12), **Etapa III – Deep Sky** je implementovaná a ověřená na větvi `experiment/astronomical-sky-iii` (souhrn v §13) a čeká na vizuální schválení galerie uživatelem a případný merge. Zbývá:
-  1. **Ověření Etapy II při hraní:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu.
-  2. **Etapa III – Deep Sky po vizuálním schválení:** fyzické ověření PowerVR fallbacku na Moto G73 (při měření zařízení nebylo připojené; na A7 a PC je standardní cesta ověřená) a případný merge do `main`.
-  3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
-  4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (§11–§12), **Etapa III – Deep Sky** (Mléčná dráha, skutečné planety a sdílený model viditelnosti) ve `0.40.0` (§13). Zbývá:
+  1. **Ověření Etapy II a III na zařízeních:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu; fyzické ověření shader-free PowerVR fallbacku na Moto G73 (zařízení nebylo při stabilizaci 0.39.0 ani při vydání 0.40.0 připojeno; na Galaxy Tab A7 a PC je `standard` cesta ověřená).
+  2. **Etapa IV – Planetarium (plán, neimplementováno):**
+     - spojnice skutečných souhvězdí,
+     - české a další lokalizované názvy souhvězdí,
+     - názvy významných hvězd a planet,
+     - volitelné zobrazení popisků,
+     - interaktivní výběr astronomického objektu a jednoduché vzdělávací informační karty,
+     - režim pozorování oblohy s možností pohodlného rozhlížení po obloze nezávisle na jízdě vláčku,
+     - využití připraveného rozhraní `visible_sky_objects()`,
+     - minimální výkonnostní dopad na slabší Android zařízení,
+     - volitelný experiment: jednoduchý dalekohled nebo zvětšené zobrazení vybraného astronomického objektu.
+  3. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 
 ## Známé chyby
