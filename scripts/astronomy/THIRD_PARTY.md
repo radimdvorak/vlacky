@@ -31,6 +31,25 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+## Astronomy Engine – planety (`planets.gd`: VSOP87 + magnitudy)
+
+Heliocentrické polohy planet v `planets.gd` jsou portem zkrácené
+trigonometrické řady VSOP87 z knihovny
+[Astronomy Engine](https://github.com/cosinekitty/astronomy) od Dona Crosse
+(MIT License – plný text je uveden v předchozí sekci pro Měsíc; zde platí
+stejný text a copyright `Copyright (c) 2019-2025 Don Cross
+<cosinekitty@gmail.com>`). Přejaty jsou tabulky koeficientů řad
+(heliocentrické délky/šířky/radius pro Merkur až Neptun včetně Země jako
+počátku), postup vyhodnocení řady (`VsopCoords`) včetně pevné rotace
+ekliptika VSOP87A/FK5 do rovníkové soustavy J2000 (`VsopRotate`) a vzorce
+zdánlivé vizuální magnitudy (`VisualMagnitude`, Mallama & Hilton 2018,
+včetně větve pro Venuši nad 163,6° fázového úhlu a členu prstenců Saturnu
+`SaturnMagnitude` podle Schlytera). Iterativní korekce světelného času
+dolní větve je v `planets.gd` provedena tříprůchodovou aproximací
+stejného principu jako `Astronomy_CorrectLightTravel` v originálu.
+Zbytek knihovny (Měsíc, zatmění, hvězdy, vyhledávání událostí) není
+součástí tohoto portu u planet (Měsíc má vlastní sekci výše).
+
 ## NASA SVS CGI Moon Kit – povrchová mapa Měsíce (`data/astronomy/moon_surface_512.png`)
 
 Zmenšená odvozenina (512×256 px, Lanczos z 1024×512) barevné mapy
@@ -46,6 +65,22 @@ povrchové albedo kotouče Měsíce (Etapa II-B) ve shaderu i v CPU fallback
 textuře. Licenční podstata je zachycena i v přiloženém
 `data/astronomy/` – soubor je Godot zdroj (importovaná textura) a je
 výslovně v `include_filter` exportních presetů.
+
+## NASA SVS Deep Star Maps 2020 – Mléčná dráha (`data/astronomy/milky_way.png`)
+
+Stylizovaná odvozenina (2048×1024 px, potlačené bodové hvězdné špičky,
+cyklické vyhlazení švu) galaktické vrstvy Mléčné dráhy bez jasných hvězd
+`milkyway_2020_4k_gal.exr` ze sady [Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/)
+(NASA Scientific Visualization Studio, Ernie Wright, Laurence Schuler, Ian Jones;
+data Gaia DR2: ESA/Gaia/DPAC; verze aktualizovaná 4. 1. 2021 s přesnou
+transformací ICRS→Galactic). Práce vlády USA – **public domain**; kredit
+„NASA/GSFC Scientific Visualization Studio“ a „ESA/Gaia/DPAC“.
+Původní SHA-256 EXR:
+`fad63b36aa632c691d521cd9d8b828de9d29b4c2784276eec44e54c6cb159a49`;
+odvozený PNG:
+`ff206e8562baf528ea76b804a06e59b2550ea51fa5f236b7d057b61568ac5dbe`.
+Podrobnosti zpracování: `data/astronomy/MILKY_WAY_MANIFEST.json`,
+reprodukovatelný import: `tools/astronomy/build_milky_way.py`.
 
 ## Vědecké formulace (bez přejímaného kódu)
 
@@ -64,3 +99,9 @@ výslovně v `include_filter` exportních presetů.
   `tools/astronomy/fetch_sun_moon_references.py`; výsledek
   `tools/astronomy/sun_moon_references.json` slouží jen jako nezávislé
   zkušební hodnoty pro `tests/sun_moon_checks.gd`. Hra síť nikdy nepoužívá.
+- NASA JPL Horizons API (DE441) přes
+  `tools/astronomy/fetch_planet_references.py`; výsledek
+  `tools/astronomy/planet_references.json` (topocentické tabulky
+  Merkur–Neptun a Slunce, efemerida DE441, veřejná doména USA) slouží jen
+  jako nezávislé zkušební hodnoty pro `tests/planet_checks.gd`. Hra síť
+  nikdy nepoužívá.

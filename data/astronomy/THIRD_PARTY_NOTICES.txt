@@ -31,3 +31,19 @@ lroc_color_poles_1k.jpg ze sady CGI Moon Kit (NASA SVS 4720, Ernie Wright;
 data Lunar Reconnaissance Orbiter Camera / LOLA, NASA/GSFC).
 Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
 Visualization Studio.
+
+Astronomy Engine (polohový model planet a magnitudy v astronomickém režimu oblohy)
+Port zkrácené řady VSOP87 (heliocentrické polohy Merkur–Neptun) a vzorců
+vizuální magnitudy (Mallama & Hilton 2018, včetně členu prstenců Saturnu)
+z knihovny Astronomy Engine od Dona Crosse. Licence MIT – plný text
+i copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com> jsou uvedeny
+v předchozí položce tohoto souboru.
+
+NASA Scientific Visualization Studio (Mléčná dráha)
+data/astronomy/milky_way.png je stylizovaná odvozenina galaktické vrstvy
+milkyway_2020_4k_gal.exr ze sady Deep Star Maps 2020 (NASA SVS 4851,
+Ernie Wright, Laurence Schuler, Ian Jones; data Gaia DR2: ESA/Gaia/DPAC;
+aktualizováno 4. 1. 2021 přesnou transformací ICRS→Galactic).
+Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
+Visualization Studio; Gaia DR2: ESA/Gaia/DPAC. Podrobnosti zpracování:
+data/astronomy/MILKY_WAY_MANIFEST.json.

@@ -1,0 +1,3720 @@
+{
+  "generated_by": "tools/astronomy/fetch_planet_references.py",
+  "source": "NASA JPL Horizons API (DE441), observer table, CENTER coord@399, SITE_COORD virtual places",
+  "horizons_url": "https://ssd.jpl.nasa.gov/api/horizons.api",
+  "quantities": "1,2,4,9,20,31 (astrometric RA/Dec ICRF, apparent RA/Dec, az/el apparent airless, APmag, delta, ObsEcLon/Lat)",
+  "discovery_notes": {
+    "venus_evening_star": "greatest eastern elongation 2026 (45.9 deg)",
+    "venus_morning_star": "greatest western elongation 2025 (-45.8 deg)",
+    "venus_conjunction": "smallest angular elongation 2025-2026 (0.7 deg, daily vectors)",
+    "mercury_evening": "greatest eastern elongation 2026 (25.0 deg)",
+    "mercury_morning": "greatest western elongation 2026 (-27.8 deg)",
+    "mercury_conjunction": "smallest angular elongation 2026 (0.5 deg, daily vectors)",
+    "mars_opposition": "elongation nearest 180 deg, 2026-2027",
+    "mars_retrograde_1..4": "decreasing-longitude run of 82 days around Mars opposition, 10-day samples",
+    "jupiter_opposition": "elongation nearest 180 deg, 2026",
+    "saturn_opposition": "elongation nearest 180 deg, 2026"
+  },
+  "positions": [
+    {
+      "label": "year_1900",
+      "dt_utc": "1900-07-15 20:00",
+      "jd_utc": 2415216.3333333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 116.10658333333333,
+        "dec_ast_deg": 21.281388888888888,
+        "ra_app_deg": 114.63541666666667,
+        "dec_app_deg": 21.51797222222222,
+        "az_deg": 317.900332,
+        "el_deg": -8.716122,
+        "delta_au": 1.01641163083583,
+        "ecl_lon_deg": 112.8170576,
+        "ecl_lat_deg": -0.0020944
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 138.00616666666667,
+          "dec_ast_deg": 13.467944444444445,
+          "ra_app_deg": 136.64025,
+          "dec_app_deg": 13.874500000000001,
+          "az_deg": 296.067435,
+          "el_deg": -3.639945,
+          "apmag": 1.265,
+          "delta_au": 0.67779994309672,
+          "ecl_lon_deg": 134.9564169,
+          "ecl_lat_deg": -2.5949651
+        },
+        "venus": {
+          "ra_ast_deg": 103.369125,
+          "dec_ast_deg": 17.337527777777776,
+          "ra_app_deg": 101.92495833333334,
+          "dec_app_deg": 17.458,
+          "az_deg": 327.284154,
+          "el_deg": -17.466559,
+          "apmag": -3.989,
+          "delta_au": 0.29844372431116,
+          "ecl_lon_deg": 101.4218623,
+          "ecl_lat_deg": -5.521428
+        },
+        "mars": {
+          "ra_ast_deg": 72.99541666666667,
+          "dec_ast_deg": 22.48047222222222,
+          "ra_app_deg": 71.50466666666667,
+          "dec_app_deg": 22.31072222222222,
+          "az_deg": 357.760201,
+          "el_deg": -18.659858,
+          "apmag": 1.321,
+          "delta_au": 2.09624471921655,
+          "ecl_lon_deg": 72.9336096,
+          "ecl_lat_deg": -0.0508629
+        },
+        "jupiter": {
+          "ra_ast_deg": 240.753625,
+          "dec_ast_deg": -19.976444444444443,
+          "ra_app_deg": 239.315375,
+          "dec_app_deg": -19.700527777777776,
+          "az_deg": 189.962189,
+          "el_deg": 20.735469,
+          "apmag": -2.387,
+          "delta_au": 4.6382121808627,
+          "ecl_lon_deg": 241.2830782,
+          "ecl_lat_deg": 0.742411
+        },
+        "saturn": {
+          "ra_ast_deg": 271.69216666666665,
+          "dec_ast_deg": -22.484333333333336,
+          "ra_app_deg": 270.19975,
+          "dec_app_deg": -22.492361111111112,
+          "az_deg": 159.852435,
+          "el_deg": 16.093917,
+          "apmag": 0.149,
+          "delta_au": 9.12431206654243,
+          "ecl_lon_deg": 270.1845905,
+          "ecl_lat_deg": 0.9587385
+        },
+        "uranus": {
+          "ra_ast_deg": 248.65575,
+          "dec_ast_deg": -21.966083333333334,
+          "ra_app_deg": 247.18541666666667,
+          "dec_app_deg": -21.758277777777778,
+          "az_deg": 181.992132,
+          "el_deg": 19.218625,
+          "apmag": 5.53,
+          "delta_au": 18.2836303397633,
+          "ecl_lon_deg": 248.8921127,
+          "ecl_lat_deg": 0.0358863
+        },
+        "neptune": {
+          "ra_ast_deg": 89.03,
+          "dec_ast_deg": 22.253916666666665,
+          "ra_app_deg": 87.52925,
+          "dec_app_deg": 22.236333333333334,
+          "az_deg": 342.297609,
+          "el_deg": -16.911338,
+          "apmag": 7.929,
+          "delta_au": 30.7912315036687,
+          "ecl_lon_deg": 87.7126159,
+          "ecl_lat_deg": -1.1952624
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 22.2831,
+          "elongation_east": true,
+          "phase_angle_deg": 124.2799,
+          "illuminated_fraction": 0.218382
+        },
+        "venus": {
+          "elongation_deg": 12.6456,
+          "elongation_east": false,
+          "phase_angle_deg": 162.2065,
+          "illuminated_fraction": 0.023918
+        },
+        "mars": {
+          "elongation_deg": 39.8835,
+          "elongation_east": false,
+          "phase_angle_deg": 26.3418,
+          "illuminated_fraction": 0.948081
+        },
+        "jupiter": {
+          "elongation_deg": 128.4622,
+          "elongation_east": true,
+          "phase_angle_deg": 8.5872,
+          "illuminated_fraction": 0.994395
+        },
+        "saturn": {
+          "elongation_deg": 157.3484,
+          "elongation_east": true,
+          "phase_angle_deg": 2.2278,
+          "illuminated_fraction": 0.999622
+        },
+        "uranus": {
+          "elongation_deg": 136.075,
+          "elongation_east": true,
+          "phase_angle_deg": 2.1236,
+          "illuminated_fraction": 0.999657
+        },
+        "neptune": {
+          "elongation_deg": 25.1309,
+          "elongation_east": false,
+          "phase_angle_deg": 0.8279,
+          "illuminated_fraction": 0.999948
+        }
+      }
+    },
+    {
+      "label": "year_1950",
+      "dt_utc": "1950-07-15 20:00",
+      "jd_utc": 2433478.3333333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 115.29120833333333,
+        "dec_ast_deg": 21.408694444444443,
+        "ra_app_deg": 114.55391666666667,
+        "dec_app_deg": 21.52788888888889,
+        "az_deg": 317.879526,
+        "el_deg": -8.693831,
+        "delta_au": 1.01646664101483,
+        "ecl_lon_deg": 112.7406346,
+        "ecl_lat_deg": -0.0020166
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 121.39716666666666,
+          "dec_ast_deg": 22.10666666666667,
+          "ra_app_deg": 120.66208333333333,
+          "dec_app_deg": 22.25186111111111,
+          "az_deg": 313.278502,
+          "el_deg": -5.259805,
+          "apmag": -1.609,
+          "delta_au": 1.33040354783487,
+          "ecl_lon_deg": 118.1782562,
+          "ecl_lat_deg": 1.754239
+        },
+        "venus": {
+          "ra_ast_deg": 81.84625,
+          "dec_ast_deg": 22.058111111111113,
+          "ra_app_deg": 81.09716666666667,
+          "dec_app_deg": 22.019416666666665,
+          "az_deg": 348.296479,
+          "el_deg": -18.177382,
+          "apmag": -3.896,
+          "delta_au": 1.37072531548322,
+          "ecl_lon_deg": 81.7495313,
+          "ecl_lat_deg": -1.1739985
+        },
+        "mars": {
+          "ra_ast_deg": 194.70583333333335,
+          "dec_ast_deg": -6.592055555555556,
+          "ra_app_deg": 194.06366666666668,
+          "dec_app_deg": -6.325666666666667,
+          "az_deg": 238.34556,
+          "el_deg": 16.889705,
+          "apmag": 0.607,
+          "delta_au": 1.28346677095234,
+          "ecl_lon_deg": 195.3920001,
+          "ecl_lat_deg": -0.2850785
+        },
+        "jupiter": {
+          "ra_ast_deg": 339.7001666666667,
+          "dec_ast_deg": -9.811472222222223,
+          "ra_app_deg": 339.053875,
+          "dec_app_deg": -10.068472222222223,
+          "az_deg": 96.677663,
+          "el_deg": -7.552722,
+          "apmag": -2.72,
+          "delta_au": 4.23692427380008,
+          "ecl_lon_deg": 336.8857927,
+          "ecl_lat_deg": -1.1647127
+        },
+        "saturn": {
+          "ra_ast_deg": 168.16566666666668,
+          "dec_ast_deg": 7.225027777777778,
+          "ra_app_deg": 167.521875,
+          "dec_app_deg": 7.496194444444445,
+          "az_deg": 268.597017,
+          "el_deg": 11.17124,
+          "apmag": 1.021,
+          "delta_au": 9.9886120150325,
+          "ecl_lon_deg": 165.6059171,
+          "ecl_lat_deg": 1.9739269
+        },
+        "uranus": {
+          "ra_ast_deg": 97.621125,
+          "dec_ast_deg": 23.53186111111111,
+          "ra_app_deg": 96.86279166666667,
+          "dec_app_deg": 23.56925,
+          "az_deg": 333.974547,
+          "el_deg": -13.316094,
+          "apmag": 5.707,
+          "delta_au": 19.8835388036401,
+          "ecl_lon_deg": 96.287932,
+          "ecl_lat_deg": 0.2708349
+        },
+        "neptune": {
+          "ra_ast_deg": 194.77470833333334,
+          "dec_ast_deg": -4.571722222222222,
+          "ra_app_deg": 194.13508333333334,
+          "dec_app_deg": -4.305222222222222,
+          "az_deg": 239.48102,
+          "el_deg": 18.597869,
+          "apmag": 7.933,
+          "delta_au": 30.4227449603145,
+          "ecl_lon_deg": 194.6776715,
+          "ecl_lat_deg": 1.6062381
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 5.7134,
+          "elongation_east": true,
+          "phase_angle_deg": 17.6006,
+          "illuminated_fraction": 0.976594
+        },
+        "venus": {
+          "elongation_deg": 31.011,
+          "elongation_east": false,
+          "phase_angle_deg": 46.3516,
+          "illuminated_fraction": 0.845115
+        },
+        "mars": {
+          "elongation_deg": 82.6515,
+          "elongation_east": true,
+          "phase_angle_deg": 41.1534,
+          "illuminated_fraction": 0.876475
+        },
+        "jupiter": {
+          "elongation_deg": 135.8426,
+          "elongation_east": false,
+          "phase_angle_deg": 8.1148,
+          "illuminated_fraction": 0.994994
+        },
+        "saturn": {
+          "elongation_deg": 52.8911,
+          "elongation_east": true,
+          "phase_angle_deg": 4.9417,
+          "illuminated_fraction": 0.998141
+        },
+        "uranus": {
+          "elongation_deg": 16.4549,
+          "elongation_east": false,
+          "phase_angle_deg": 0.8724,
+          "illuminated_fraction": 0.999942
+        },
+        "neptune": {
+          "elongation_deg": 81.9403,
+          "elongation_east": true,
+          "phase_angle_deg": 1.9036,
+          "illuminated_fraction": 0.999724
+        }
+      }
+    },
+    {
+      "label": "venus_morning_star",
+      "dt_utc": "2025-06-01 03:00",
+      "jd_utc": 2460827.625,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 68.94108333333334,
+        "dec_ast_deg": 22.022666666666666,
+        "ra_app_deg": 69.31433333333334,
+        "dec_app_deg": 22.074555555555555,
+        "az_deg": 54.561033,
+        "el_deg": -0.348188,
+        "delta_au": 1.01398617989061,
+        "ecl_lon_deg": 70.8921756,
+        "ecl_lat_deg": -0.0021616
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 71.4085,
+          "dec_ast_deg": 23.227777777777778,
+          "ra_app_deg": 71.78583333333333,
+          "dec_app_deg": 23.274055555555556,
+          "az_deg": 52.003504,
+          "el_deg": -0.662181,
+          "apmag": -2.136,
+          "delta_au": 1.31716329359737,
+          "ecl_lon_deg": 73.3114676,
+          "ecl_lat_deg": 0.8846911
+        },
+        "venus": {
+          "ra_ast_deg": 23.675333333333334,
+          "dec_ast_deg": 7.555666666666666,
+          "ra_app_deg": 24.004958333333335,
+          "dec_app_deg": 7.684916666666667,
+          "az_deg": 97.75021,
+          "el_deg": 16.821947,
+          "apmag": -4.41,
+          "delta_au": 0.69968258526344,
+          "ecl_lon_deg": 25.0486567,
+          "ecl_lat_deg": -2.158928
+        },
+        "mars": {
+          "ra_ast_deg": 143.64433333333332,
+          "dec_ast_deg": 15.941166666666668,
+          "ra_app_deg": 143.99283333333332,
+          "dec_app_deg": 15.828972222222221,
+          "az_deg": 346.137559,
+          "el_deg": -24.129726,
+          "apmag": 1.196,
+          "delta_au": 1.69624795470984,
+          "ecl_lon_deg": 141.1250394,
+          "ecl_lat_deg": 1.4490745
+        },
+        "jupiter": {
+          "ra_ast_deg": 87.47233333333334,
+          "dec_ast_deg": 23.23663888888889,
+          "ra_app_deg": 87.85320833333333,
+          "dec_app_deg": 23.244694444444445,
+          "az_deg": 39.285118,
+          "el_deg": -8.220895,
+          "apmag": -1.912,
+          "delta_au": 6.09466592604869,
+          "ecl_lon_deg": 88.0275416,
+          "ecl_lat_deg": -0.1789761
+        },
+        "saturn": {
+          "ra_ast_deg": 0.9677916666666667,
+          "dec_ast_deg": -1.878111111111111,
+          "ra_app_deg": 1.2919583333333333,
+          "dec_app_deg": -1.7370277777777778,
+          "az_deg": 122.998253,
+          "el_deg": 23.253679,
+          "apmag": 1.081,
+          "delta_au": 9.87659096804401,
+          "ecl_lon_deg": 0.4942309,
+          "ecl_lat_deg": -2.107548
+        },
+        "uranus": {
+          "ra_ast_deg": 55.55191666666666,
+          "dec_ast_deg": 19.453388888888888,
+          "ra_app_deg": 55.91316666666667,
+          "dec_app_deg": 19.53386111111111,
+          "az_deg": 66.055744,
+          "el_deg": 5.262912,
+          "apmag": 5.845,
+          "delta_au": 20.5150695224474,
+          "ecl_lon_deg": 58.1164151,
+          "ecl_lat_deg": -0.2112629
+        },
+        "neptune": {
+          "ra_ast_deg": 1.906,
+          "dec_ast_deg": -0.5895,
+          "ra_app_deg": 2.2300833333333334,
+          "dec_app_deg": -0.4485555555555556,
+          "az_deg": 121.367065,
+          "el_deg": 23.804307,
+          "apmag": 7.78,
+          "delta_au": 30.2381605904526,
+          "ecl_lon_deg": 1.8678848,
+          "ecl_lat_deg": -1.2984508
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 2.5766,
+          "elongation_east": true,
+          "phase_angle_deg": 8.5223,
+          "illuminated_fraction": 0.994479
+        },
+        "venus": {
+          "elongation_deg": 45.8829,
+          "elongation_east": false,
+          "phase_angle_deg": 90.4865,
+          "illuminated_fraction": 0.495755
+        },
+        "mars": {
+          "elongation_deg": 70.2395,
+          "elongation_east": true,
+          "phase_angle_deg": 35.1869,
+          "illuminated_fraction": 0.908638
+        },
+        "jupiter": {
+          "elongation_deg": 17.1362,
+          "elongation_east": true,
+          "phase_angle_deg": 3.3359,
+          "illuminated_fraction": 0.999153
+        },
+        "saturn": {
+          "elongation_deg": 70.4117,
+          "elongation_east": false,
+          "phase_angle_deg": 5.7203,
+          "illuminated_fraction": 0.99751
+        },
+        "uranus": {
+          "elongation_deg": 12.7775,
+          "elongation_east": false,
+          "phase_angle_deg": 0.658,
+          "illuminated_fraction": 0.999967
+        },
+        "neptune": {
+          "elongation_deg": 69.0299,
+          "elongation_east": false,
+          "phase_angle_deg": 1.8152,
+          "illuminated_fraction": 0.999749
+        }
+      }
+    },
+    {
+      "label": "venus_conjunction",
+      "dt_utc": "2026-01-06 12:00",
+      "jd_utc": 2461047.0,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 287.153875,
+        "dec_ast_deg": -22.50161111111111,
+        "ra_app_deg": 287.54041666666666,
+        "dec_app_deg": -22.461111111111112,
+        "az_deg": 194.072663,
+        "el_deg": 17.368802,
+        "delta_au": 0.98331457895796,
+        "ecl_lon_deg": 286.1716246,
+        "ecl_lat_deg": -0.0021995
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 277.4375,
+          "dec_ast_deg": -24.394416666666665,
+          "ra_app_deg": 277.83175,
+          "dec_app_deg": -24.377666666666666,
+          "az_deg": 202.628358,
+          "el_deg": 13.492886,
+          "apmag": -0.703,
+          "delta_au": 1.41087494214255,
+          "ecl_lon_deg": 277.1310892,
+          "ecl_lat_deg": -1.1331104
+        },
+        "venus": {
+          "ra_ast_deg": 287.19441666666665,
+          "dec_ast_deg": -23.205222222222222,
+          "ra_app_deg": 287.5829166666667,
+          "dec_app_deg": -23.164694444444443,
+          "az_deg": 193.9057,
+          "el_deg": 16.682457,
+          "apmag": -3.909,
+          "delta_au": 1.71088641636821,
+          "ecl_lon_deg": 286.1260728,
+          "ecl_lat_deg": -0.7053935
+        },
+        "mars": {
+          "ra_ast_deg": 288.07329166666665,
+          "dec_ast_deg": -23.32875,
+          "ra_app_deg": 288.461875,
+          "dec_app_deg": -23.286083333333334,
+          "az_deg": 193.053092,
+          "el_deg": 16.697164,
+          "apmag": 1.094,
+          "delta_au": 2.40610234194005,
+          "ecl_lon_deg": 286.9128213,
+          "ecl_lat_deg": -0.9252859
+        },
+        "jupiter": {
+          "ra_ast_deg": 111.952875,
+          "dec_ast_deg": 22.157416666666666,
+          "ra_app_deg": 112.34904166666666,
+          "dec_app_deg": 22.103805555555557,
+          "az_deg": 9.501362,
+          "el_deg": -18.366981,
+          "apmag": -2.676,
+          "delta_au": 4.23297679917495,
+          "ecl_lon_deg": 110.6283247,
+          "ecl_lat_deg": 0.2517872
+        },
+        "saturn": {
+          "ra_ast_deg": 357.35604166666667,
+          "dec_ast_deg": -3.5881944444444445,
+          "ra_app_deg": 357.68983333333335,
+          "dec_app_deg": -3.4438611111111115,
+          "az_deg": 119.44438,
+          "el_deg": 18.940775,
+          "apmag": 1.016,
+          "delta_au": 9.80234295333289,
+          "ecl_lon_deg": 356.511012,
+          "ecl_lat_deg": -2.2413993
+        },
+        "uranus": {
+          "ra_ast_deg": 55.210708333333336,
+          "dec_ast_deg": 19.394194444444445,
+          "ra_app_deg": 55.59141666666667,
+          "dec_app_deg": 19.479527777777776,
+          "az_deg": 59.82905,
+          "el_deg": 0.284761,
+          "apmag": 5.653,
+          "delta_au": 18.8221177037098,
+          "ecl_lon_deg": 57.8086458,
+          "ecl_lat_deg": -0.1961748
+        },
+        "neptune": {
+          "ra_ast_deg": 359.8131666666667,
+          "dec_ast_deg": -1.52975,
+          "ra_app_deg": 0.14670833333333333,
+          "dec_app_deg": -1.385,
+          "az_deg": 116.064972,
+          "el_deg": 19.190209,
+          "apmag": 7.774,
+          "delta_au": 30.1505253417527,
+          "ecl_lon_deg": 359.583589,
+          "ecl_lat_deg": -1.3290596
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 9.1104,
+          "elongation_east": false,
+          "phase_angle_deg": 19.4879,
+          "illuminated_fraction": 0.971356
+        },
+        "venus": {
+          "elongation_deg": 0.7047,
+          "elongation_east": false,
+          "phase_angle_deg": 0.9522,
+          "illuminated_fraction": 0.999931
+        },
+        "mars": {
+          "elongation_deg": 1.1838,
+          "elongation_east": true,
+          "phase_angle_deg": 0.8179,
+          "illuminated_fraction": 0.999949
+        },
+        "jupiter": {
+          "elongation_deg": 175.5363,
+          "elongation_east": false,
+          "phase_angle_deg": 0.841,
+          "illuminated_fraction": 0.999946
+        },
+        "saturn": {
+          "elongation_deg": 70.355,
+          "elongation_east": true,
+          "phase_angle_deg": 5.5842,
+          "illuminated_fraction": 0.997627
+        },
+        "uranus": {
+          "elongation_deg": 131.6367,
+          "elongation_east": true,
+          "phase_angle_deg": 2.161,
+          "illuminated_fraction": 0.999644
+        },
+        "neptune": {
+          "elongation_deg": 73.4165,
+          "elongation_east": true,
+          "phase_angle_deg": 1.8071,
+          "illuminated_fraction": 0.999751
+        }
+      }
+    },
+    {
+      "label": "jupiter_opposition",
+      "dt_utc": "2026-01-10 21:00",
+      "jd_utc": 2461051.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 291.92541666666665,
+        "dec_ast_deg": -21.907777777777778,
+        "ra_app_deg": 292.30875,
+        "dec_app_deg": -21.855972222222224,
+        "az_deg": 306.802523,
+        "el_deg": -53.452999,
+        "delta_au": 0.98349590140674,
+        "ecl_lon_deg": 290.628837,
+        "ecl_lat_deg": -0.0011512
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 284.997625,
+          "dec_ast_deg": -24.233083333333333,
+          "ra_app_deg": 285.38975,
+          "dec_app_deg": -24.19775,
+          "az_deg": 314.14531,
+          "el_deg": -58.876169,
+          "apmag": -0.847,
+          "delta_au": 1.42582818207042,
+          "ecl_lon_deg": 284.0134336,
+          "ecl_lat_deg": -1.5050739
+        },
+        "venus": {
+          "ra_ast_deg": 293.13366666666667,
+          "dec_ast_deg": -22.595972222222223,
+          "ra_app_deg": 293.51841666666667,
+          "dec_app_deg": -22.54138888888889,
+          "az_deg": 304.604022,
+          "el_deg": -53.369123,
+          "apmag": -3.908,
+          "delta_au": 1.71086273546032,
+          "ecl_lon_deg": 291.6292304,
+          "ecl_lat_deg": -0.8517337
+        },
+        "mars": {
+          "ra_ast_deg": 291.7114583333333,
+          "dec_ast_deg": -22.896055555555556,
+          "ra_app_deg": 292.09754166666664,
+          "dec_app_deg": -22.844833333333334,
+          "az_deg": 306.117,
+          "el_deg": -54.376577,
+          "apmag": 1.066,
+          "delta_au": 2.40214597131727,
+          "ecl_lon_deg": 290.2870668,
+          "ecl_lat_deg": -0.9494142
+        },
+        "jupiter": {
+          "ra_ast_deg": 111.32454166666666,
+          "dec_ast_deg": 22.254166666666666,
+          "ra_app_deg": 111.72145833333333,
+          "dec_app_deg": 22.202027777777776,
+          "az_deg": 127.231387,
+          "el_deg": 54.046141,
+          "apmag": -2.676,
+          "delta_au": 4.23202666289432,
+          "ecl_lon_deg": 110.0389256,
+          "ecl_lat_deg": 0.2621696
+        },
+        "saturn": {
+          "ra_ast_deg": 357.6308333333333,
+          "dec_ast_deg": -3.4546944444444447,
+          "ra_app_deg": 357.96429166666667,
+          "dec_app_deg": -3.3104166666666663,
+          "az_deg": 262.869494,
+          "el_deg": 1.795803,
+          "apmag": 1.021,
+          "delta_au": 9.86971444743904,
+          "ecl_lon_deg": 356.8156834,
+          "ecl_lat_deg": -2.2279459
+        },
+        "uranus": {
+          "ra_ast_deg": 55.110791666666664,
+          "dec_ast_deg": 19.373555555555555,
+          "ra_app_deg": 55.49120833333333,
+          "dec_app_deg": 19.45911111111111,
+          "az_deg": 224.338684,
+          "el_deg": 53.886314,
+          "apmag": 5.66,
+          "delta_au": 18.8797119269154,
+          "ecl_lon_deg": 57.7120098,
+          "ecl_lat_deg": -0.1948326
+        },
+        "neptune": {
+          "ra_ast_deg": 359.87875,
+          "dec_ast_deg": -1.4984166666666667,
+          "ra_app_deg": 0.21195833333333333,
+          "dec_app_deg": -1.353777777777778,
+          "az_deg": 262.438789,
+          "el_deg": 4.74316,
+          "apmag": 7.779,
+          "delta_au": 30.2224310051903,
+          "ecl_lon_deg": 359.6559067,
+          "ecl_lat_deg": -1.3263746
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 6.7835,
+          "elongation_east": false,
+          "phase_angle_deg": 14.4991,
+          "illuminated_fraction": 0.984076
+        },
+        "venus": {
+          "elongation_deg": 1.3131,
+          "elongation_east": true,
+          "phase_angle_deg": 1.7741,
+          "illuminated_fraction": 0.99976
+        },
+        "mars": {
+          "elongation_deg": 1.008,
+          "elongation_east": false,
+          "phase_angle_deg": 0.6986,
+          "illuminated_fraction": 0.999963
+        },
+        "jupiter": {
+          "elongation_deg": 179.3549,
+          "elongation_east": true,
+          "phase_angle_deg": 0.1216,
+          "illuminated_fraction": 0.999999
+        },
+        "saturn": {
+          "elongation_deg": 66.2059,
+          "elongation_east": true,
+          "phase_angle_deg": 5.4266,
+          "illuminated_fraction": 0.997759
+        },
+        "uranus": {
+          "elongation_deg": 127.0829,
+          "elongation_east": true,
+          "phase_angle_deg": 2.3073,
+          "illuminated_fraction": 0.999595
+        },
+        "neptune": {
+          "elongation_deg": 69.0329,
+          "elongation_east": true,
+          "phase_angle_deg": 1.761,
+          "illuminated_fraction": 0.999764
+        }
+      }
+    },
+    {
+      "label": "midday_below_horizon",
+      "dt_utc": "2026-01-15 12:00",
+      "jd_utc": 2461056.0,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 296.9225,
+        "dec_ast_deg": -21.13411111111111,
+        "ra_app_deg": 297.302125,
+        "dec_app_deg": -21.070805555555555,
+        "az_deg": 193.460441,
+        "el_deg": 18.878405,
+        "delta_au": 0.98369389708008,
+        "ecl_lon_deg": 295.3415699,
+        "ecl_lat_deg": -0.0023517
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 293.0948333333333,
+          "dec_ast_deg": -23.57547222222222,
+          "ra_app_deg": 293.482625,
+          "dec_app_deg": -23.520888888888887,
+          "az_deg": 196.626593,
+          "el_deg": 15.819308,
+          "apmag": -1.071,
+          "delta_au": 1.43031177076626,
+          "ecl_lon_deg": 291.4412372,
+          "ecl_lat_deg": -1.8136307
+        },
+        "venus": {
+          "ra_ast_deg": 299.3435,
+          "dec_ast_deg": -21.714166666666667,
+          "ra_app_deg": 299.7235416666667,
+          "dec_app_deg": -21.6455,
+          "az_deg": 191.014864,
+          "el_deg": 18.646838,
+          "apmag": -3.908,
+          "delta_au": 1.70992613691569,
+          "ecl_lon_deg": 297.4466186,
+          "ecl_lat_deg": -0.9947377
+        },
+        "mars": {
+          "ra_ast_deg": 295.544375,
+          "dec_ast_deg": -22.34975,
+          "ra_app_deg": 295.92775,
+          "dec_app_deg": -22.289583333333336,
+          "az_deg": 194.565498,
+          "el_deg": 17.459214,
+          "apmag": 1.079,
+          "delta_au": 2.39753063905588,
+          "ecl_lon_deg": 293.8676258,
+          "ecl_lat_deg": -0.9740214
+        },
+        "jupiter": {
+          "ra_ast_deg": 110.6605,
+          "dec_ast_deg": 22.352694444444445,
+          "ra_app_deg": 111.05808333333333,
+          "dec_app_deg": 22.302111111111113,
+          "az_deg": 19.173126,
+          "el_deg": -16.519756,
+          "apmag": -2.672,
+          "delta_au": 4.23774534998884,
+          "ecl_lon_deg": 109.4169256,
+          "ecl_lat_deg": 0.2721537
+        },
+        "saturn": {
+          "ra_ast_deg": 357.94891666666666,
+          "dec_ast_deg": -3.3025555555555552,
+          "ra_app_deg": 358.2821666666667,
+          "dec_app_deg": -3.1583055555555553,
+          "az_deg": 126.685863,
+          "el_deg": 23.729916,
+          "apmag": 1.026,
+          "delta_au": 9.93861919009636,
+          "ecl_lon_deg": 357.1676765,
+          "ecl_lat_deg": -2.2146542
+        },
+        "uranus": {
+          "ra_ast_deg": 55.02191666666667,
+          "dec_ast_deg": 19.355305555555557,
+          "ra_app_deg": 55.40204166666667,
+          "dec_app_deg": 19.440944444444444,
+          "az_deg": 66.560163,
+          "el_deg": 5.557598,
+          "apmag": 5.667,
+          "delta_au": 18.9445500005975,
+          "ecl_lon_deg": 57.6260014,
+          "ecl_lat_deg": -0.1935221
+        },
+        "neptune": {
+          "ra_ast_deg": 359.95829166666664,
+          "dec_ast_deg": -1.4610555555555556,
+          "ra_app_deg": 0.291375,
+          "dec_app_deg": -1.3164722222222223,
+          "az_deg": 123.750411,
+          "el_deg": 24.20764,
+          "apmag": 7.784,
+          "delta_au": 30.2962158754654,
+          "ecl_lon_deg": 359.7436147,
+          "ecl_lat_deg": -1.3237381
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 4.2998,
+          "elongation_east": false,
+          "phase_angle_deg": 9.3202,
+          "illuminated_fraction": 0.993399
+        },
+        "venus": {
+          "elongation_deg": 2.3272,
+          "elongation_east": true,
+          "phase_angle_deg": 3.1446,
+          "illuminated_fraction": 0.999247
+        },
+        "mars": {
+          "elongation_deg": 1.7653,
+          "elongation_east": false,
+          "phase_angle_deg": 1.2275,
+          "illuminated_fraction": 0.999885
+        },
+        "jupiter": {
+          "elongation_deg": 174.0692,
+          "elongation_east": true,
+          "phase_angle_deg": 1.1163,
+          "illuminated_fraction": 0.999905
+        },
+        "saturn": {
+          "elongation_deg": 61.8489,
+          "elongation_east": true,
+          "phase_angle_deg": 5.2305,
+          "illuminated_fraction": 0.997918
+        },
+        "uranus": {
+          "elongation_deg": 122.2842,
+          "elongation_east": true,
+          "phase_angle_deg": 2.4458,
+          "illuminated_fraction": 0.999545
+        },
+        "neptune": {
+          "elongation_deg": 64.4093,
+          "elongation_east": true,
+          "phase_angle_deg": 1.7012,
+          "illuminated_fraction": 0.99978
+        }
+      }
+    },
+    {
+      "label": "southern_latitude",
+      "dt_utc": "2026-01-15 20:00",
+      "jd_utc": 2461056.3333333335,
+      "lat_deg": -35.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 297.27929166666667,
+        "dec_ast_deg": -21.068444444444445,
+        "ra_app_deg": 297.6585416666667,
+        "dec_app_deg": -21.004361111111113,
+        "az_deg": 225.544664,
+        "el_deg": -18.7847,
+        "delta_au": 0.98374288217318,
+        "ecl_lon_deg": 295.6807492,
+        "ecl_lat_deg": 0.0019246
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 293.68079166666666,
+          "dec_ast_deg": -23.505083333333335,
+          "ra_app_deg": 294.068,
+          "dec_app_deg": -23.44913888888889,
+          "az_deg": 221.186538,
+          "el_deg": -18.861852,
+          "apmag": -1.09,
+          "delta_au": 1.43020633135699,
+          "ecl_lon_deg": 291.9829692,
+          "ecl_lat_deg": -1.8289651
+        },
+        "venus": {
+          "ra_ast_deg": 299.78704166666665,
+          "dec_ast_deg": -21.639027777777777,
+          "ra_app_deg": 300.16658333333334,
+          "dec_app_deg": -21.569388888888888,
+          "az_deg": 227.062443,
+          "el_deg": -16.86302,
+          "apmag": -3.908,
+          "delta_au": 1.70985539152156,
+          "ecl_lon_deg": 297.865503,
+          "ecl_lat_deg": -1.0019383
+        },
+        "mars": {
+          "ra_ast_deg": 295.81945833333333,
+          "dec_ast_deg": -22.305111111111113,
+          "ra_app_deg": 296.20254166666666,
+          "dec_app_deg": -22.244333333333334,
+          "az_deg": 223.61199,
+          "el_deg": -18.647377,
+          "apmag": 1.103,
+          "delta_au": 2.39721494405123,
+          "ecl_lon_deg": 294.1259411,
+          "ecl_lat_deg": -0.9739162
+        },
+        "jupiter": {
+          "ra_ast_deg": 110.61316666666667,
+          "dec_ast_deg": 22.360611111111112,
+          "ra_app_deg": 111.01091666666666,
+          "dec_app_deg": 22.310166666666667,
+          "az_deg": 39.430452,
+          "el_deg": 21.413734,
+          "apmag": -2.671,
+          "delta_au": 4.23838889000238,
+          "ecl_lon_deg": 109.3725727,
+          "ecl_lat_deg": 0.2738744
+        },
+        "saturn": {
+          "ra_ast_deg": 357.97254166666664,
+          "dec_ast_deg": -3.290833333333333,
+          "ra_app_deg": 358.30579166666666,
+          "dec_app_deg": -3.1465833333333335,
+          "az_deg": 277.323108,
+          "el_deg": 15.719566,
+          "apmag": 1.026,
+          "delta_au": 9.94349087113944,
+          "ecl_lon_deg": 357.1939738,
+          "ecl_lat_deg": -2.2132896
+        },
+        "uranus": {
+          "ra_ast_deg": 55.016083333333334,
+          "dec_ast_deg": 19.354333333333336,
+          "ra_app_deg": 55.39625,
+          "dec_app_deg": 19.44002777777778,
+          "az_deg": 341.965951,
+          "el_deg": 33.507788,
+          "apmag": 5.668,
+          "delta_au": 18.9493437552787,
+          "ecl_lon_deg": 57.62049,
+          "ecl_lat_deg": -0.1931939
+        },
+        "neptune": {
+          "ra_ast_deg": 359.96429166666667,
+          "dec_ast_deg": -1.4580833333333334,
+          "ra_app_deg": 0.297375,
+          "dec_app_deg": -1.3135277777777778,
+          "az_deg": 280.081356,
+          "el_deg": 16.257856,
+          "apmag": 7.785,
+          "delta_au": 30.3014400536684,
+          "ecl_lon_deg": 359.7502915,
+          "ecl_lat_deg": -1.3234069
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 4.1257,
+          "elongation_east": false,
+          "phase_angle_deg": 8.9574,
+          "illuminated_fraction": 0.993902
+        },
+        "venus": {
+          "elongation_deg": 2.4042,
+          "elongation_east": true,
+          "phase_angle_deg": 3.2489,
+          "illuminated_fraction": 0.999196
+        },
+        "mars": {
+          "elongation_deg": 1.8356,
+          "elongation_east": false,
+          "phase_angle_deg": 1.2767,
+          "illuminated_fraction": 0.999876
+        },
+        "jupiter": {
+          "elongation_deg": 173.6858,
+          "elongation_east": true,
+          "phase_angle_deg": 1.1882,
+          "illuminated_fraction": 0.999892
+        },
+        "saturn": {
+          "elongation_deg": 61.5365,
+          "elongation_east": true,
+          "phase_angle_deg": 5.2154,
+          "illuminated_fraction": 0.99793
+        },
+        "uranus": {
+          "elongation_deg": 121.9395,
+          "elongation_east": true,
+          "phase_angle_deg": 2.4552,
+          "illuminated_fraction": 0.999541
+        },
+        "neptune": {
+          "elongation_deg": 64.077,
+          "elongation_east": true,
+          "phase_angle_deg": 1.6965,
+          "illuminated_fraction": 0.999781
+        }
+      }
+    },
+    {
+      "label": "mercury_morning",
+      "dt_utc": "2026-04-04 04:00",
+      "jd_utc": 2461134.6666666665,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 12.919791666666667,
+        "dec_ast_deg": 5.532861111111111,
+        "ra_app_deg": 13.255375,
+        "dec_app_deg": 5.674194444444445,
+        "az_deg": 75.088434,
+        "el_deg": -5.263846,
+        "delta_au": 1.00000167332317,
+        "ecl_lon_deg": 14.398783,
+        "ecl_lat_deg": -0.0024805
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 348.04929166666665,
+          "dec_ast_deg": -7.034638888888889,
+          "ra_app_deg": 348.386375,
+          "dec_app_deg": -6.893333333333333,
+          "az_deg": 102.138084,
+          "el_deg": 1.358184,
+          "apmag": 0.331,
+          "delta_au": 0.88778866101918,
+          "ecl_lon_deg": 346.6314639,
+          "ecl_lat_deg": -1.754844
+        },
+        "venus": {
+          "ra_ast_deg": 32.994166666666665,
+          "dec_ast_deg": 12.950416666666666,
+          "ra_app_deg": 33.345,
+          "dec_app_deg": 13.072888888888889,
+          "az_deg": 54.579069,
+          "el_deg": -11.215158,
+          "apmag": -3.9,
+          "delta_au": 1.55740338482185,
+          "ecl_lon_deg": 35.5372676,
+          "ecl_lat_deg": -0.3121432
+        },
+        "mars": {
+          "ra_ast_deg": 356.03266666666667,
+          "dec_ast_deg": -2.8438611111111114,
+          "ra_app_deg": 356.3661666666667,
+          "dec_app_deg": -2.699666666666667,
+          "az_deg": 93.375,
+          "el_deg": -0.643833,
+          "apmag": 1.218,
+          "delta_au": 2.29005678169515,
+          "ecl_lon_deg": 355.593432,
+          "ecl_lat_deg": -1.0332263
+        },
+        "jupiter": {
+          "ra_ast_deg": 107.00754166666667,
+          "dec_ast_deg": 22.890666666666664,
+          "ra_app_deg": 107.40508333333334,
+          "dec_app_deg": 22.849638888888887,
+          "az_deg": 341.878363,
+          "el_deg": -16.192902,
+          "apmag": -2.179,
+          "delta_au": 5.12144626387989,
+          "ecl_lon_deg": 106.0012494,
+          "ecl_lat_deg": 0.3728689
+        },
+        "saturn": {
+          "ra_ast_deg": 5.964875,
+          "dec_ast_deg": 0.2583888888888889,
+          "ra_app_deg": 6.297625,
+          "dec_app_deg": 0.4023888888888889,
+          "az_deg": 83.829911,
+          "el_deg": -4.80685,
+          "apmag": 0.925,
+          "delta_au": 10.4770470262367,
+          "ecl_lon_deg": 5.9410111,
+          "ecl_lat_deg": -2.1311498
+        },
+        "uranus": {
+          "ra_ast_deg": 56.339083333333335,
+          "dec_ast_deg": 19.664861111111108,
+          "ra_app_deg": 56.716125,
+          "dec_app_deg": 19.747,
+          "az_deg": 30.980093,
+          "el_deg": -15.660409,
+          "apmag": 5.801,
+          "delta_au": 20.1742388170521,
+          "ecl_lon_deg": 58.9010565,
+          "ecl_lat_deg": -0.1702137
+        },
+        "neptune": {
+          "ra_ast_deg": 2.3184583333333335,
+          "dec_ast_deg": -0.42175,
+          "ra_app_deg": 2.6511666666666667,
+          "dec_app_deg": -0.2771666666666667,
+          "az_deg": 87.040572,
+          "el_deg": -2.936615,
+          "apmag": 7.824,
+          "delta_au": 30.859332327889,
+          "ecl_lon_deg": 2.3225088,
+          "ecl_lat_deg": -1.3085616
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 27.8181,
+          "elongation_east": false,
+          "phase_angle_deg": 89.5882,
+          "illuminated_fraction": 0.503593
+        },
+        "venus": {
+          "elongation_deg": 21.1407,
+          "elongation_east": true,
+          "phase_angle_deg": 29.9991,
+          "illuminated_fraction": 0.933017
+        },
+        "mars": {
+          "elongation_deg": 18.8325,
+          "elongation_east": false,
+          "phase_angle_deg": 13.5095,
+          "illuminated_fraction": 0.986166
+        },
+        "jupiter": {
+          "elongation_deg": 91.6024,
+          "elongation_east": true,
+          "phase_angle_deg": 10.9857,
+          "illuminated_fraction": 0.990837
+        },
+        "saturn": {
+          "elongation_deg": 8.7196,
+          "elongation_east": false,
+          "phase_angle_deg": 0.9153,
+          "illuminated_fraction": 0.999936
+        },
+        "uranus": {
+          "elongation_deg": 44.5025,
+          "elongation_east": true,
+          "phase_angle_deg": 2.0628,
+          "illuminated_fraction": 0.999676
+        },
+        "neptune": {
+          "elongation_deg": 12.1456,
+          "elongation_east": false,
+          "phase_angle_deg": 0.4034,
+          "illuminated_fraction": 0.999988
+        }
+      }
+    },
+    {
+      "label": "mercury_conjunction",
+      "dt_utc": "2026-05-15 12:00",
+      "jd_utc": 2461176.0,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 51.94275,
+        "dec_ast_deg": 18.844694444444443,
+        "ra_app_deg": 52.315625,
+        "dec_app_deg": 18.93561111111111,
+        "az_deg": 210.348618,
+        "el_deg": 56.993792,
+        "delta_au": 1.01083373008405,
+        "ecl_lon_deg": 54.6739111,
+        "ecl_lat_deg": -0.0009713
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 52.98945833333333,
+          "dec_ast_deg": 19.408583333333333,
+          "ra_app_deg": 53.36420833333333,
+          "dec_app_deg": 19.497416666666666,
+          "az_deg": 208.980334,
+          "el_deg": 57.861839,
+          "apmag": -2.338,
+          "delta_au": 1.32019834772525,
+          "ecl_lon_deg": 55.7700448,
+          "ecl_lat_deg": 0.3064848
+        },
+        "venus": {
+          "ra_ast_deg": 84.92216666666667,
+          "dec_ast_deg": 24.833416666666665,
+          "ra_app_deg": 85.324125,
+          "dec_app_deg": 24.84811111111111,
+          "az_deg": 146.660036,
+          "el_deg": 62.765099,
+          "apmag": -3.927,
+          "delta_au": 1.35867346274767,
+          "ecl_lon_deg": 85.7564296,
+          "ecl_lat_deg": 1.4788415
+        },
+        "mars": {
+          "ra_ast_deg": 25.38104166666667,
+          "dec_ast_deg": 9.693833333333334,
+          "ra_app_deg": 25.726166666666668,
+          "dec_app_deg": 9.826027777777778,
+          "az_deg": 237.785835,
+          "el_deg": 36.702346,
+          "apmag": 1.218,
+          "delta_au": 2.21849639670788,
+          "ecl_lon_deg": 27.4087746,
+          "ecl_lat_deg": -0.7761489
+        },
+        "jupiter": {
+          "ra_ast_deg": 112.52016666666667,
+          "dec_ast_deg": 22.22711111111111,
+          "ra_app_deg": 112.91208333333333,
+          "dec_app_deg": 22.17275,
+          "az_deg": 111.957969,
+          "el_deg": 46.403043,
+          "apmag": -1.943,
+          "delta_au": 5.75066616624231,
+          "ecl_lon_deg": 111.133166,
+          "ecl_lat_deg": 0.3998292
+        },
+        "saturn": {
+          "ra_ast_deg": 10.368541666666667,
+          "dec_ast_deg": 2.0610277777777775,
+          "ra_app_deg": 10.704958333333334,
+          "dec_app_deg": 2.204888888888889,
+          "az_deg": 246.617377,
+          "el_deg": 21.796266,
+          "apmag": 0.911,
+          "delta_au": 10.1779695620269,
+          "ecl_lon_deg": 10.7042723,
+          "ecl_lat_deg": -2.2081938
+        },
+        "uranus": {
+          "ra_ast_deg": 58.62375,
+          "dec_ast_deg": 20.143694444444446,
+          "ra_app_deg": 59.00320833333333,
+          "dec_app_deg": 20.22083333333333,
+          "az_deg": 199.514849,
+          "el_deg": 60.077056,
+          "apmag": 5.831,
+          "delta_au": 20.4703758956103,
+          "ecl_lon_deg": 61.1019824,
+          "ecl_lat_deg": -0.161703
+        },
+        "neptune": {
+          "ra_ast_deg": 3.57025,
+          "dec_ast_deg": 0.09849999999999999,
+          "ra_app_deg": 3.9062083333333333,
+          "dec_app_deg": 0.24441666666666667,
+          "az_deg": 251.035497,
+          "el_deg": 16.086799,
+          "apmag": 7.799,
+          "delta_au": 30.5071448475147,
+          "ecl_lon_deg": 3.6818451,
+          "ecl_lat_deg": -1.3283764
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 1.1384,
+          "elongation_east": true,
+          "phase_angle_deg": 3.7119,
+          "illuminated_fraction": 0.998951
+        },
+        "venus": {
+          "elongation_deg": 31.1142,
+          "elongation_east": true,
+          "phase_angle_deg": 46.6404,
+          "illuminated_fraction": 0.843288
+        },
+        "mars": {
+          "elongation_deg": 27.2753,
+          "elongation_east": false,
+          "phase_angle_deg": 19.3369,
+          "illuminated_fraction": 0.971794
+        },
+        "jupiter": {
+          "elongation_deg": 56.4602,
+          "elongation_east": true,
+          "phase_angle_deg": 9.217,
+          "illuminated_fraction": 0.993544
+        },
+        "saturn": {
+          "elongation_deg": 44.0136,
+          "elongation_east": false,
+          "phase_angle_deg": 4.2502,
+          "illuminated_fraction": 0.998625
+        },
+        "uranus": {
+          "elongation_deg": 6.4301,
+          "elongation_east": true,
+          "phase_angle_deg": 0.3332,
+          "illuminated_fraction": 0.999992
+        },
+        "neptune": {
+          "elongation_deg": 51.0045,
+          "elongation_east": false,
+          "phase_angle_deg": 1.5065,
+          "illuminated_fraction": 0.999827
+        }
+      }
+    },
+    {
+      "label": "season_june_solstice",
+      "dt_utc": "2026-06-21 20:00",
+      "jd_utc": 2461213.3333333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 90.10191666666667,
+        "dec_ast_deg": 23.43363888888889,
+        "ra_app_deg": 90.501125,
+        "dec_app_deg": 23.43502777777778,
+        "az_deg": 319.593136,
+        "el_deg": -7.434555,
+        "delta_au": 1.01622775033821,
+        "ecl_lon_deg": 90.4597874,
+        "ecl_lat_deg": -0.002161
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 115.35595833333333,
+          "dec_ast_deg": 21.205388888888887,
+          "ra_app_deg": 115.74379166666667,
+          "dec_app_deg": 21.144305555555555,
+          "az_deg": 298.788122,
+          "el_deg": 3.444878,
+          "apmag": 0.953,
+          "delta_au": 0.72563140222456,
+          "ecl_lon_deg": 113.8978348,
+          "ecl_lat_deg": -0.18338
+        },
+        "venus": {
+          "ra_ast_deg": 132.33879166666668,
+          "dec_ast_deg": 19.817722222222223,
+          "ra_app_deg": 132.71529166666667,
+          "dec_app_deg": 19.720416666666665,
+          "az_deg": 285.603574,
+          "el_deg": 12.647526,
+          "apmag": -4.026,
+          "delta_au": 1.11133955234235,
+          "ecl_lon_deg": 129.713618,
+          "ecl_lat_deg": 1.9762191
+        },
+        "mars": {
+          "ra_ast_deg": 52.37325,
+          "dec_ast_deg": 18.528444444444442,
+          "ra_app_deg": 52.74875,
+          "dec_app_deg": 18.61916666666667,
+          "az_deg": 353.126531,
+          "el_deg": -22.116512,
+          "apmag": 1.338,
+          "delta_au": 2.13268765456113,
+          "ecl_lon_deg": 54.9952177,
+          "ecl_lat_deg": -0.4071077
+        },
+        "jupiter": {
+          "ra_ast_deg": 120.03333333333333,
+          "dec_ast_deg": 21.0085,
+          "ra_app_deg": 120.41875,
+          "dec_app_deg": 20.936777777777777,
+          "az_deg": 295.243927,
+          "el_deg": 6.015109,
+          "apmag": -1.826,
+          "delta_au": 6.15094758279044,
+          "ecl_lon_deg": 118.2226998,
+          "ecl_lat_deg": 0.429516
+        },
+        "saturn": {
+          "ra_ast_deg": 13.202333333333334,
+          "dec_ast_deg": 3.1124444444444443,
+          "ra_app_deg": 13.543916666666666,
+          "dec_app_deg": 3.2568333333333332,
+          "az_deg": 38.552817,
+          "el_deg": -30.639162,
+          "apmag": 0.81,
+          "delta_au": 9.64675491281115,
+          "ecl_lon_deg": 13.7282004,
+          "ecl_lat_deg": -2.3426788
+        },
+        "uranus": {
+          "ra_ast_deg": 60.846666666666664,
+          "dec_ast_deg": 20.574666666666666,
+          "ra_app_deg": 61.230916666666666,
+          "dec_app_deg": 20.64736111111111,
+          "az_deg": 344.955433,
+          "el_deg": -19.045438,
+          "apmag": 5.818,
+          "delta_au": 20.3576000732417,
+          "ecl_lon_deg": 63.2326186,
+          "ecl_lat_deg": -0.1571903
+        },
+        "neptune": {
+          "ra_ast_deg": 4.191791666666667,
+          "dec_ast_deg": 0.3346111111111111,
+          "ra_app_deg": 4.5325,
+          "dec_app_deg": 0.4825277777777778,
+          "az_deg": 49.25653,
+          "el_deg": -29.012754,
+          "apmag": 7.773,
+          "delta_au": 29.9321578690541,
+          "ecl_lon_deg": 4.3513921,
+          "ecl_lat_deg": -1.3582986
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 23.4387,
+          "elongation_east": true,
+          "phase_angle_deg": 117.0879,
+          "illuminated_fraction": 0.272322
+        },
+        "venus": {
+          "elongation_deg": 39.2956,
+          "elongation_east": true,
+          "phase_angle_deg": 63.2151,
+          "illuminated_fraction": 0.725321
+        },
+        "mars": {
+          "elongation_deg": 35.4666,
+          "elongation_east": false,
+          "phase_angle_deg": 24.3148,
+          "illuminated_fraction": 0.955648
+        },
+        "jupiter": {
+          "elongation_deg": 27.766,
+          "elongation_east": true,
+          "phase_angle_deg": 5.1511,
+          "illuminated_fraction": 0.997981
+        },
+        "saturn": {
+          "elongation_deg": 76.7428,
+          "elongation_east": false,
+          "phase_angle_deg": 5.9983,
+          "illuminated_fraction": 0.997262
+        },
+        "uranus": {
+          "elongation_deg": 27.2276,
+          "elongation_east": false,
+          "phase_angle_deg": 1.3691,
+          "illuminated_fraction": 0.999857
+        },
+        "neptune": {
+          "elongation_deg": 86.1095,
+          "elongation_east": false,
+          "phase_angle_deg": 1.9445,
+          "illuminated_fraction": 0.999712
+        }
+      }
+    },
+    {
+      "label": "arctic_midnight_sun",
+      "dt_utc": "2026-06-21 22:00",
+      "jd_utc": 2461213.4166666665,
+      "lat_deg": 69.6,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 90.18954166666667,
+        "dec_ast_deg": 23.43327777777778,
+        "ra_app_deg": 90.58879166666667,
+        "dec_app_deg": 23.434416666666667,
+        "az_deg": 346.713545,
+        "el_deg": 3.6172,
+        "delta_au": 1.01622431530882,
+        "ecl_lon_deg": 90.5402241,
+        "ecl_lat_deg": -0.0024519
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 115.405125,
+          "dec_ast_deg": 21.177861111111113,
+          "ra_app_deg": 115.792875,
+          "dec_app_deg": 21.11663888888889,
+          "az_deg": 323.279029,
+          "el_deg": 5.015181,
+          "apmag": 0.96,
+          "delta_au": 0.72440005172113,
+          "ecl_lon_deg": 113.9477235,
+          "ecl_lat_deg": -0.202711
+        },
+        "venus": {
+          "ra_ast_deg": 132.43754166666668,
+          "dec_ast_deg": 19.790361111111114,
+          "ra_app_deg": 132.81391666666667,
+          "dec_app_deg": 19.69286111111111,
+          "az_deg": 307.412644,
+          "el_deg": 7.797338,
+          "apmag": -4.027,
+          "delta_au": 1.11073362887198,
+          "ecl_lon_deg": 129.8104856,
+          "ecl_lat_deg": 1.9747825
+        },
+        "mars": {
+          "ra_ast_deg": 52.43475,
+          "dec_ast_deg": 18.543861111111113,
+          "ra_app_deg": 52.81033333333333,
+          "dec_app_deg": 18.634444444444444,
+          "az_deg": 22.014656,
+          "el_deg": -0.221617,
+          "apmag": 1.357,
+          "delta_au": 2.13244414703396,
+          "ecl_lon_deg": 55.0555262,
+          "ecl_lat_deg": -0.4063164
+        },
+        "jupiter": {
+          "ra_ast_deg": 120.05175,
+          "dec_ast_deg": 21.005055555555554,
+          "ra_app_deg": 120.43716666666667,
+          "dec_app_deg": 20.93325,
+          "az_deg": 319.002502,
+          "el_deg": 5.852384,
+          "apmag": -1.825,
+          "delta_au": 6.15158121063419,
+          "ecl_lon_deg": 118.2402415,
+          "ecl_lat_deg": 0.4295359
+        },
+        "saturn": {
+          "ra_ast_deg": 13.206833333333334,
+          "dec_ast_deg": 3.113888888888889,
+          "ra_app_deg": 13.548458333333333,
+          "dec_app_deg": 3.258277777777778,
+          "az_deg": 63.026263,
+          "el_deg": -6.146752,
+          "apmag": 0.81,
+          "delta_au": 9.64539021856391,
+          "ecl_lon_deg": 13.7329399,
+          "ecl_lat_deg": -2.3430802
+        },
+        "uranus": {
+          "ra_ast_deg": 60.851375,
+          "dec_ast_deg": 20.57552777777778,
+          "ra_app_deg": 61.235625,
+          "dec_app_deg": 20.648194444444442,
+          "az_deg": 13.902866,
+          "el_deg": 0.874672,
+          "apmag": 5.817,
+          "delta_au": 20.3569363265088,
+          "ecl_lon_deg": 63.2371221,
+          "ecl_lat_deg": -0.1572103
+        },
+        "neptune": {
+          "ra_ast_deg": 4.192458333333334,
+          "dec_ast_deg": 0.3348055555555555,
+          "ra_app_deg": 4.5332083333333335,
+          "dec_app_deg": 0.48275,
+          "az_deg": 72.501696,
+          "el_deg": -5.868516,
+          "apmag": 7.773,
+          "delta_au": 29.9307417885794,
+          "ecl_lon_deg": 4.352113,
+          "ecl_lat_deg": -1.3583955
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 23.4083,
+          "elongation_east": true,
+          "phase_angle_deg": 117.2784,
+          "illuminated_fraction": 0.270843
+        },
+        "venus": {
+          "elongation_deg": 39.312,
+          "elongation_east": true,
+          "phase_angle_deg": 63.2528,
+          "illuminated_fraction": 0.725027
+        },
+        "mars": {
+          "elongation_deg": 35.4867,
+          "elongation_east": false,
+          "phase_angle_deg": 24.3259,
+          "illuminated_fraction": 0.955609
+        },
+        "jupiter": {
+          "elongation_deg": 27.7031,
+          "elongation_east": true,
+          "phase_angle_deg": 5.1402,
+          "illuminated_fraction": 0.997989
+        },
+        "saturn": {
+          "elongation_deg": 76.8184,
+          "elongation_east": false,
+          "phase_angle_deg": 6.0002,
+          "illuminated_fraction": 0.997261
+        },
+        "uranus": {
+          "elongation_deg": 27.3035,
+          "elongation_east": false,
+          "phase_angle_deg": 1.3726,
+          "illuminated_fraction": 0.999857
+        },
+        "neptune": {
+          "elongation_deg": 86.1891,
+          "elongation_east": false,
+          "phase_angle_deg": 1.9447,
+          "illuminated_fraction": 0.999712
+        }
+      }
+    },
+    {
+      "label": "venus_evening_star",
+      "dt_utc": "2026-08-15 19:00",
+      "jd_utc": 2461268.2916666665,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 144.95120833333334,
+        "dec_ast_deg": 13.976694444444444,
+        "ra_app_deg": 145.31083333333333,
+        "dec_app_deg": 13.857388888888888,
+        "az_deg": 301.817838,
+        "el_deg": -7.854485,
+        "delta_au": 1.01275205299948,
+        "ecl_lon_deg": 142.969959,
+        "ecl_lat_deg": -0.0023427
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 133.1475,
+          "dec_ast_deg": 18.68947222222222,
+          "ra_app_deg": 133.52254166666665,
+          "dec_app_deg": 18.590166666666665,
+          "az_deg": 314.048595,
+          "el_deg": -9.955164,
+          "apmag": -1.287,
+          "delta_au": 1.21024741957193,
+          "ecl_lon_deg": 130.7551702,
+          "ecl_lat_deg": 1.0958916
+        },
+        "venus": {
+          "ra_ast_deg": 187.203125,
+          "dec_ast_deg": -4.705444444444445,
+          "ra_app_deg": 187.544375,
+          "dec_app_deg": -4.852277777777777,
+          "az_deg": 257.47366,
+          "el_deg": 4.353802,
+          "apmag": -4.437,
+          "delta_au": 0.6818714351619,
+          "ecl_lon_deg": 188.8428448,
+          "ecl_lat_deg": -1.4653157
+        },
+        "mars": {
+          "ra_ast_deg": 92.79295833333333,
+          "dec_ast_deg": 23.707361111111112,
+          "ra_app_deg": 93.198,
+          "dec_app_deg": 23.701888888888888,
+          "az_deg": 352.346275,
+          "el_deg": -16.947797,
+          "apmag": 1.275,
+          "delta_au": 1.93241937839413,
+          "ecl_lon_deg": 92.9280466,
+          "ecl_lat_deg": 0.2962764
+        },
+        "jupiter": {
+          "ra_ast_deg": 132.4345,
+          "dec_ast_deg": 18.259722222222223,
+          "ra_app_deg": 132.80904166666667,
+          "dec_app_deg": 18.161805555555553,
+          "az_deg": 314.430834,
+          "el_deg": -10.662646,
+          "apmag": -1.786,
+          "delta_au": 6.27471283872137,
+          "ecl_lon_deg": 130.2201406,
+          "ecl_lat_deg": 0.4994372
+        },
+        "saturn": {
+          "ra_ast_deg": 13.924166666666666,
+          "dec_ast_deg": 3.1455,
+          "ra_app_deg": 14.27275,
+          "dec_app_deg": 3.292361111111111,
+          "az_deg": 73.254944,
+          "el_deg": -9.827457,
+          "apmag": 0.556,
+          "delta_au": 8.78477422707063,
+          "ecl_lon_deg": 14.4136889,
+          "ecl_lat_deg": -2.5911442
+        },
+        "uranus": {
+          "ra_ast_deg": 63.12954166666667,
+          "dec_ast_deg": 20.983083333333333,
+          "ra_app_deg": 63.522625,
+          "dec_app_deg": 21.051916666666667,
+          "az_deg": 21.168906,
+          "el_deg": -17.329566,
+          "apmag": 5.738,
+          "delta_au": 19.6426055137895,
+          "ecl_lon_deg": 65.4121327,
+          "ecl_lat_deg": -0.1546183
+        },
+        "neptune": {
+          "ra_ast_deg": 3.9007916666666667,
+          "dec_ast_deg": 0.15966666666666665,
+          "ra_app_deg": 4.24825,
+          "dec_app_deg": 0.3105,
+          "az_deg": 82.94353,
+          "el_deg": -5.686422,
+          "apmag": 7.697,
+          "delta_au": 29.1081463029813,
+          "ecl_lon_deg": 4.0220917,
+          "ecl_lat_deg": -1.4034672
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 12.2633,
+          "elongation_east": false,
+          "phase_angle_deg": 44.278,
+          "illuminated_fraction": 0.857981
+        },
+        "venus": {
+          "elongation_deg": 45.891,
+          "elongation_east": true,
+          "phase_angle_deg": 91.814,
+          "illuminated_fraction": 0.484172
+        },
+        "mars": {
+          "elongation_deg": 50.0426,
+          "elongation_east": false,
+          "phase_angle_deg": 31.1962,
+          "illuminated_fraction": 0.927699
+        },
+        "jupiter": {
+          "elongation_deg": 12.7595,
+          "elongation_east": false,
+          "phase_angle_deg": 2.4226,
+          "illuminated_fraction": 0.999553
+        },
+        "saturn": {
+          "elongation_deg": 128.5095,
+          "elongation_east": false,
+          "phase_angle_deg": 4.8112,
+          "illuminated_fraction": 0.998238
+        },
+        "uranus": {
+          "elongation_deg": 77.5579,
+          "elongation_east": false,
+          "phase_angle_deg": 2.9146,
+          "illuminated_fraction": 0.999353
+        },
+        "neptune": {
+          "elongation_deg": 138.928,
+          "elongation_east": false,
+          "phase_angle_deg": 1.276,
+          "illuminated_fraction": 0.999876
+        }
+      }
+    },
+    {
+      "label": "outer_planets_control",
+      "dt_utc": "2026-09-15 01:00",
+      "jd_utc": 2461298.5416666665,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 172.5215,
+        "dec_ast_deg": 3.2278333333333333,
+        "ra_app_deg": 172.86179166666668,
+        "dec_app_deg": 3.081944444444445,
+        "az_deg": 38.283327,
+        "el_deg": -30.934275,
+        "delta_au": 1.00581886871019,
+        "ecl_lon_deg": 172.2280396,
+        "ecl_lat_deg": -0.0015494
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 186.3655,
+          "dec_ast_deg": -2.494361111111111,
+          "ra_app_deg": 186.70541666666668,
+          "dec_app_deg": -2.641111111111111,
+          "az_deg": 24.598484,
+          "el_deg": -41.068272,
+          "apmag": -0.5,
+          "delta_au": 1.33383568843325,
+          "ecl_lon_deg": 187.2007615,
+          "ecl_lat_deg": 0.2358921
+        },
+        "venus": {
+          "ra_ast_deg": 208.43491666666668,
+          "dec_ast_deg": -17.233333333333334,
+          "ra_app_deg": 208.79654166666666,
+          "dec_app_deg": -17.364583333333336,
+          "az_deg": 353.137443,
+          "el_deg": -58.216028,
+          "apmag": -4.762,
+          "delta_au": 0.45020034200976,
+          "ecl_lon_deg": 212.8727286,
+          "ecl_lat_deg": -5.2186876
+        },
+        "mars": {
+          "ra_ast_deg": 113.65916666666666,
+          "dec_ast_deg": 22.415999999999997,
+          "ra_app_deg": 114.05733333333333,
+          "dec_app_deg": 22.357944444444446,
+          "az_deg": 75.572971,
+          "el_deg": 17.291446,
+          "apmag": 1.185,
+          "delta_au": 1.76884937619963,
+          "ecl_lon_deg": 112.1503427,
+          "ecl_lat_deg": 0.7506625
+        },
+        "jupiter": {
+          "ra_ast_deg": 138.83266666666665,
+          "dec_ast_deg": 16.511083333333332,
+          "ra_app_deg": 139.202,
+          "dec_app_deg": 16.400972222222222,
+          "az_deg": 61.160739,
+          "el_deg": -2.565193,
+          "apmag": -1.829,
+          "delta_au": 6.08642083868339,
+          "ecl_lon_deg": 136.5728094,
+          "ecl_lat_deg": 0.558208
+        },
+        "saturn": {
+          "ra_ast_deg": 12.455,
+          "dec_ast_deg": 2.4215,
+          "ra_app_deg": 12.805625,
+          "dec_app_deg": 2.5701666666666663,
+          "az_deg": 196.627846,
+          "el_deg": 42.408872,
+          "apmag": 0.415,
+          "delta_au": 8.49200186230109,
+          "ecl_lon_deg": 12.7814197,
+          "ecl_lat_deg": -2.6898408
+        },
+        "uranus": {
+          "ra_ast_deg": 63.41741666666667,
+          "dec_ast_deg": 21.03258333333333,
+          "ra_app_deg": 63.81483333333333,
+          "dec_app_deg": 21.101444444444446,
+          "az_deg": 118.131216,
+          "el_deg": 48.47985,
+          "apmag": 5.68,
+          "delta_au": 19.1338141993325,
+          "ecl_lon_deg": 65.6892802,
+          "ecl_lat_deg": -0.1540071
+        },
+        "neptune": {
+          "ra_ast_deg": 3.24375,
+          "dec_ast_deg": -0.14005555555555554,
+          "ra_app_deg": 3.5932916666666666,
+          "dec_app_deg": 0.011694444444444445,
+          "az_deg": 207.47269,
+          "el_deg": 37.653755,
+          "apmag": 7.681,
+          "delta_au": 28.8909800322748,
+          "ecl_lon_deg": 3.3021259,
+          "ecl_lat_deg": -1.4177445
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 14.9745,
+          "elongation_east": true,
+          "phase_angle_deg": 35.663,
+          "illuminated_fraction": 0.90623
+        },
+        "venus": {
+          "elongation_deg": 40.9204,
+          "elongation_east": true,
+          "phase_angle_deg": 115.1857,
+          "illuminated_fraction": 0.287223
+        },
+        "mars": {
+          "elongation_deg": 60.0806,
+          "elongation_east": false,
+          "phase_angle_deg": 34.5268,
+          "illuminated_fraction": 0.911931
+        },
+        "jupiter": {
+          "elongation_deg": 35.659,
+          "elongation_east": false,
+          "phase_angle_deg": 6.3497,
+          "illuminated_fraction": 0.996933
+        },
+        "saturn": {
+          "elongation_deg": 159.2787,
+          "elongation_east": false,
+          "phase_angle_deg": 2.1606,
+          "illuminated_fraction": 0.999645
+        },
+        "uranus": {
+          "elongation_deg": 106.5387,
+          "elongation_east": false,
+          "phase_angle_deg": 2.8424,
+          "illuminated_fraction": 0.999385
+        },
+        "neptune": {
+          "elongation_deg": 168.8365,
+          "elongation_east": false,
+          "phase_angle_deg": 0.3734,
+          "illuminated_fraction": 0.999989
+        }
+      }
+    },
+    {
+      "label": "equator_equinox",
+      "dt_utc": "2026-09-22 01:00",
+      "jd_utc": 2461305.5416666665,
+      "lat_deg": 0.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 178.79866666666666,
+        "dec_ast_deg": 0.5215555555555557,
+        "ra_app_deg": 179.13808333333333,
+        "dec_app_deg": 0.37413888888888885,
+        "az_deg": 89.308953,
+        "el_deg": -57.221149,
+        "delta_au": 1.00388463430368,
+        "ecl_lon_deg": 179.0603963,
+        "ecl_lat_deg": 0.0004403
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 196.05983333333333,
+          "dec_ast_deg": -7.521055555555556,
+          "ra_app_deg": 196.40466666666666,
+          "dec_app_deg": -7.663444444444445,
+          "az_deg": 116.710454,
+          "el_deg": -72.741455,
+          "apmag": -0.271,
+          "delta_au": 1.27675393224905,
+          "ecl_lon_deg": 198.0510464,
+          "ecl_lat_deg": -0.6313972
+        },
+        "venus": {
+          "ra_ast_deg": 211.39879166666665,
+          "dec_ast_deg": -19.21022222222222,
+          "ra_app_deg": 211.76541666666665,
+          "dec_app_deg": -19.337777777777777,
+          "az_deg": 179.573647,
+          "el_deg": -70.661655,
+          "apmag": -4.801,
+          "delta_au": 0.40230600422877,
+          "ecl_lon_deg": 216.214631,
+          "ecl_lat_deg": -6.0981126
+        },
+        "mars": {
+          "ra_ast_deg": 118.18833333333333,
+          "dec_ast_deg": 21.791333333333334,
+          "ra_app_deg": 118.58333333333333,
+          "dec_app_deg": 21.722527777777778,
+          "az_deg": 68.244124,
+          "el_deg": 3.094876,
+          "apmag": 1.105,
+          "delta_au": 1.72492050865462,
+          "ecl_lon_deg": 116.3921141,
+          "ecl_lat_deg": 0.8650326
+        },
+        "jupiter": {
+          "ra_ast_deg": 140.18966666666665,
+          "dec_ast_deg": 16.115166666666667,
+          "ra_app_deg": 140.558125,
+          "dec_app_deg": 16.00252777777778,
+          "az_deg": 73.160259,
+          "el_deg": -17.89566,
+          "apmag": -1.846,
+          "delta_au": 6.01889692090763,
+          "ecl_lon_deg": 137.9346441,
+          "ecl_lat_deg": 0.5747618
+        },
+        "saturn": {
+          "ra_ast_deg": 11.987666666666666,
+          "dec_ast_deg": 2.210638888888889,
+          "ra_app_deg": 12.338666666666667,
+          "dec_app_deg": 2.3597222222222225,
+          "az_deg": 277.011383,
+          "el_deg": 70.287457,
+          "apmag": 0.387,
+          "delta_au": 8.45821806501949,
+          "ecl_lon_deg": 12.2692061,
+          "ecl_lat_deg": -2.7024281
+        },
+        "uranus": {
+          "ra_ast_deg": 63.36808333333333,
+          "dec_ast_deg": 21.024555555555555,
+          "ra_app_deg": 63.76654166666667,
+          "dec_app_deg": 21.093694444444445,
+          "az_deg": 53.834719,
+          "el_deg": 52.419944,
+          "apmag": 5.667,
+          "delta_au": 19.0219880195562,
+          "ecl_lon_deg": 65.6435288,
+          "ecl_lat_deg": -0.1537202
+        },
+        "neptune": {
+          "ra_ast_deg": 3.068,
+          "dec_ast_deg": -0.21772222222222223,
+          "ra_app_deg": 3.4179166666666667,
+          "dec_app_deg": -0.06583333333333334,
+          "az_deg": 269.862045,
+          "el_deg": 61.502802,
+          "apmag": 7.68,
+          "delta_au": 28.8770924500615,
+          "ecl_lon_deg": 3.1103388,
+          "ecl_lat_deg": -1.4192307
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 19.0008,
+          "elongation_east": true,
+          "phase_angle_deg": 44.9369,
+          "illuminated_fraction": 0.853943
+        },
+        "venus": {
+          "elongation_deg": 37.5801,
+          "elongation_east": true,
+          "phase_angle_deg": 122.7148,
+          "illuminated_fraction": 0.229771
+        },
+        "mars": {
+          "elongation_deg": 62.6716,
+          "elongation_east": false,
+          "phase_angle_deg": 35.2046,
+          "illuminated_fraction": 0.908549
+        },
+        "jupiter": {
+          "elongation_deg": 41.129,
+          "elongation_east": false,
+          "phase_angle_deg": 7.1515,
+          "illuminated_fraction": 0.99611
+        },
+        "saturn": {
+          "elongation_deg": 166.5225,
+          "elongation_east": false,
+          "phase_angle_deg": 1.4206,
+          "illuminated_fraction": 0.999846
+        },
+        "uranus": {
+          "elongation_deg": 113.4168,
+          "elongation_east": false,
+          "phase_angle_deg": 2.7157,
+          "illuminated_fraction": 0.999438
+        },
+        "neptune": {
+          "elongation_deg": 175.7091,
+          "elongation_east": false,
+          "phase_angle_deg": 0.144,
+          "illuminated_fraction": 0.999998
+        }
+      }
+    },
+    {
+      "label": "saturn_opposition",
+      "dt_utc": "2026-10-05 21:00",
+      "jd_utc": 2461319.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 191.281,
+        "dec_ast_deg": -4.8485555555555555,
+        "ra_app_deg": 191.623125,
+        "dec_app_deg": -4.993722222222222,
+        "az_deg": 324.69224,
+        "el_deg": -40.749391,
+        "delta_au": 0.9999916583643,
+        "ecl_lon_deg": 192.6368848,
+        "ecl_lat_deg": -0.0017904
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 213.38429166666666,
+          "dec_ast_deg": -15.856,
+          "ra_app_deg": 213.74725,
+          "dec_app_deg": -15.980555555555556,
+          "az_deg": 292.919154,
+          "el_deg": -38.916473,
+          "apmag": -0.043,
+          "delta_au": 1.10804439414574,
+          "ecl_lon_deg": 216.8690447,
+          "ecl_lat_deg": -2.3020718
+        },
+        "venus": {
+          "ra_ast_deg": 213.05675,
+          "dec_ast_deg": -21.17638888888889,
+          "ra_app_deg": 213.427625,
+          "dec_app_deg": -21.30163888888889,
+          "az_deg": 288.653468,
+          "el_deg": -43.167589,
+          "apmag": -4.68,
+          "delta_au": 0.32249199335315,
+          "ecl_lon_deg": 218.3595254,
+          "ecl_lat_deg": -7.4207943
+        },
+        "mars": {
+          "ra_ast_deg": 126.73483333333333,
+          "dec_ast_deg": 20.288833333333336,
+          "ra_app_deg": 127.12241666666667,
+          "dec_app_deg": 20.200972222222223,
+          "az_deg": 36.739677,
+          "el_deg": -12.810539,
+          "apmag": 1.082,
+          "delta_au": 1.63152340287628,
+          "ecl_lon_deg": 124.5065231,
+          "ecl_lat_deg": 1.0989785
+        },
+        "jupiter": {
+          "ra_ast_deg": 142.681,
+          "dec_ast_deg": 15.367444444444445,
+          "ra_app_deg": 143.04791666666668,
+          "dec_app_deg": 15.250333333333334,
+          "az_deg": 23.597135,
+          "el_deg": -22.721438,
+          "apmag": -1.888,
+          "delta_au": 5.86237956045747,
+          "ecl_lon_deg": 140.4474661,
+          "ecl_lat_deg": 0.6097889
+        },
+        "saturn": {
+          "ra_ast_deg": 11.003666666666666,
+          "dec_ast_deg": 1.7811388888888888,
+          "ra_app_deg": 11.354875,
+          "dec_app_deg": 1.930861111111111,
+          "az_deg": 146.485934,
+          "el_deg": 38.005022,
+          "apmag": 0.334,
+          "delta_au": 8.4344833038383,
+          "ecl_lon_deg": 11.1955204,
+          "ecl_lat_deg": -2.7142348
+        },
+        "uranus": {
+          "ra_ast_deg": 63.14720833333333,
+          "dec_ast_deg": 20.987444444444446,
+          "ra_app_deg": 63.547125,
+          "dec_app_deg": 21.057361111111113,
+          "az_deg": 84.415275,
+          "el_deg": 23.483862,
+          "apmag": 5.644,
+          "delta_au": 18.819349327934,
+          "ecl_lon_deg": 65.4356003,
+          "ecl_lat_deg": -0.1532993
+        },
+        "neptune": {
+          "ra_ast_deg": 2.7176666666666667,
+          "dec_ast_deg": -0.3704722222222222,
+          "ra_app_deg": 3.067875,
+          "dec_app_deg": -0.21841666666666668,
+          "az_deg": 157.374283,
+          "el_deg": 38.517278,
+          "apmag": 7.681,
+          "delta_au": 28.8926950826861,
+          "ecl_lon_deg": 2.7283827,
+          "ecl_lat_deg": -1.4202359
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 24.3345,
+          "elongation_east": true,
+          "phase_angle_deg": 64.4599,
+          "illuminated_fraction": 0.715572
+        },
+        "venus": {
+          "elongation_deg": 26.7009,
+          "elongation_east": true,
+          "phase_angle_deg": 141.7936,
+          "illuminated_fraction": 0.107106
+        },
+        "mars": {
+          "elongation_deg": 68.1346,
+          "elongation_east": false,
+          "phase_angle_deg": 36.3931,
+          "illuminated_fraction": 0.902483
+        },
+        "jupiter": {
+          "elongation_deg": 52.192,
+          "elongation_east": false,
+          "phase_angle_deg": 8.5591,
+          "illuminated_fraction": 0.994431
+        },
+        "saturn": {
+          "elongation_deg": 176.9255,
+          "elongation_east": true,
+          "phase_angle_deg": 0.3258,
+          "illuminated_fraction": 0.999992
+        },
+        "uranus": {
+          "elongation_deg": 127.2011,
+          "elongation_east": false,
+          "phase_angle_deg": 2.3482,
+          "illuminated_fraction": 0.99958
+        },
+        "neptune": {
+          "elongation_deg": 169.991,
+          "elongation_east": true,
+          "phase_angle_deg": 0.3333,
+          "illuminated_fraction": 0.999992
+        }
+      }
+    },
+    {
+      "label": "autumn_evening",
+      "dt_utc": "2026-10-10 18:30",
+      "jd_utc": 2461324.2708333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 195.760875,
+        "dec_ast_deg": -6.717388888888889,
+        "ra_app_deg": 196.10529166666666,
+        "dec_app_deg": -6.860027777777778,
+        "az_deg": 286.295317,
+        "el_deg": -22.552201,
+        "delta_au": 0.99859458249979,
+        "ecl_lon_deg": 197.4697722,
+        "ecl_lat_deg": -0.0022624
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 218.72329166666665,
+          "dec_ast_deg": -18.08811111111111,
+          "ra_app_deg": 219.09341666666666,
+          "dec_app_deg": -18.20475,
+          "az_deg": 260.555562,
+          "el_deg": -16.074496,
+          "apmag": 0.006,
+          "delta_au": 1.03077640471886,
+          "ecl_lon_deg": 222.4272181,
+          "ecl_lat_deg": -2.7724846
+        },
+        "venus": {
+          "ra_ast_deg": 212.02675,
+          "dec_ast_deg": -21.002555555555556,
+          "ra_app_deg": 212.39633333333333,
+          "dec_app_deg": -21.129055555555556,
+          "az_deg": 263.256341,
+          "el_deg": -22.541202,
+          "apmag": -4.514,
+          "delta_au": 0.30142642845916,
+          "ecl_lon_deg": 217.3878681,
+          "ecl_lat_deg": -7.5821112
+        },
+        "mars": {
+          "ra_ast_deg": 129.621125,
+          "dec_ast_deg": 19.69088888888889,
+          "ra_app_deg": 130.005875,
+          "dec_app_deg": 19.59697222222222,
+          "az_deg": 2.902418,
+          "el_deg": -21.355339,
+          "apmag": 1.038,
+          "delta_au": 1.5963598998977,
+          "ecl_lon_deg": 127.283415,
+          "ecl_lat_deg": 1.1862338
+        },
+        "jupiter": {
+          "ra_ast_deg": 143.493125,
+          "dec_ast_deg": 15.118916666666667,
+          "ra_app_deg": 143.8595,
+          "dec_app_deg": 15.000416666666666,
+          "az_deg": 348.257736,
+          "el_deg": -25.26179,
+          "apmag": -1.906,
+          "delta_au": 5.80029970355387,
+          "ecl_lon_deg": 141.2697886,
+          "ecl_lat_deg": 0.6233585
+        },
+        "saturn": {
+          "ra_ast_deg": 10.650666666666666,
+          "dec_ast_deg": 1.6316666666666666,
+          "ra_app_deg": 11.001791666666668,
+          "dec_app_deg": 1.7815555555555556,
+          "az_deg": 114.001042,
+          "el_deg": 21.698595,
+          "apmag": 0.363,
+          "delta_au": 8.44014047413028,
+          "ecl_lon_deg": 10.81188,
+          "ecl_lat_deg": -2.7138243
+        },
+        "uranus": {
+          "ra_ast_deg": 63.031958333333336,
+          "dec_ast_deg": 20.968,
+          "ra_app_deg": 63.432125,
+          "dec_app_deg": 21.03825,
+          "az_deg": 61.078009,
+          "el_deg": 3.205818,
+          "apmag": 5.636,
+          "delta_au": 18.7552550320548,
+          "ecl_lon_deg": 65.3266029,
+          "ecl_lat_deg": -0.1530656
+        },
+        "neptune": {
+          "ra_ast_deg": 2.5964583333333335,
+          "dec_ast_deg": -0.4226111111111111,
+          "ra_app_deg": 2.946625,
+          "dec_app_deg": -0.27058333333333334,
+          "az_deg": 122.444744,
+          "el_deg": 24.677555,
+          "apmag": 7.682,
+          "delta_au": 28.9119232312405,
+          "ecl_lon_deg": 2.5963344,
+          "ecl_lat_deg": -1.4199022
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 25.1009,
+          "elongation_east": true,
+          "phase_angle_deg": 73.375,
+          "illuminated_fraction": 0.643053
+        },
+        "venus": {
+          "elongation_deg": 21.2567,
+          "elongation_east": true,
+          "phase_angle_deg": 150.0854,
+          "illuminated_fraction": 0.066615
+        },
+        "mars": {
+          "elongation_deg": 70.1908,
+          "elongation_east": false,
+          "phase_angle_deg": 36.7544,
+          "illuminated_fraction": 0.900604
+        },
+        "jupiter": {
+          "elongation_deg": 56.2023,
+          "elongation_east": false,
+          "phase_angle_deg": 8.9908,
+          "illuminated_fraction": 0.993857
+        },
+        "saturn": {
+          "elongation_deg": 172.8117,
+          "elongation_east": true,
+          "phase_angle_deg": 0.7591,
+          "illuminated_fraction": 0.999956
+        },
+        "uranus": {
+          "elongation_deg": 132.143,
+          "elongation_east": false,
+          "phase_angle_deg": 2.1829,
+          "illuminated_fraction": 0.999637
+        },
+        "neptune": {
+          "elongation_deg": 165.0602,
+          "elongation_east": true,
+          "phase_angle_deg": 0.4937,
+          "illuminated_fraction": 0.999981
+        }
+      }
+    },
+    {
+      "label": "mercury_evening",
+      "dt_utc": "2026-10-12 18:00",
+      "jd_utc": 2461326.25,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 197.585,
+        "dec_ast_deg": -7.463361111111111,
+        "ra_app_deg": 197.93054166666667,
+        "dec_app_deg": -7.604722222222222,
+        "az_deg": 279.80638,
+        "el_deg": -18.410797,
+        "delta_au": 0.9980244303084,
+        "ecl_lon_deg": 199.427652,
+        "ecl_lat_deg": -0.0023366
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 220.67716666666666,
+          "dec_ast_deg": -18.846194444444443,
+          "ra_app_deg": 221.05004166666666,
+          "dec_app_deg": -18.959666666666667,
+          "az_deg": 254.624631,
+          "el_deg": -11.824007,
+          "apmag": 0.029,
+          "delta_au": 0.99707549882177,
+          "ecl_lon_deg": 224.4260912,
+          "ecl_lat_deg": -2.9263314
+        },
+        "venus": {
+          "ra_ast_deg": 211.37454166666666,
+          "dec_ast_deg": -20.77358333333333,
+          "ra_app_deg": 211.74320833333334,
+          "dec_app_deg": -20.900888888888886,
+          "az_deg": 259.909252,
+          "el_deg": -19.200088,
+          "apmag": -4.419,
+          "delta_au": 0.29433217912314,
+          "ecl_lon_deg": 216.7311867,
+          "ecl_lat_deg": -7.574875
+        },
+        "mars": {
+          "ra_ast_deg": 130.76595833333334,
+          "dec_ast_deg": 19.441666666666666,
+          "ra_app_deg": 131.14958333333334,
+          "dec_app_deg": 19.345416666666665,
+          "az_deg": 356.120466,
+          "el_deg": -21.569675,
+          "apmag": 1.001,
+          "delta_au": 1.5818412222576,
+          "ecl_lon_deg": 128.3903163,
+          "ecl_lat_deg": 1.2222986
+        },
+        "jupiter": {
+          "ra_ast_deg": 143.809875,
+          "dec_ast_deg": 15.021472222222224,
+          "ra_app_deg": 144.17608333333334,
+          "dec_app_deg": 14.902416666666667,
+          "az_deg": 342.089643,
+          "el_deg": -24.373405,
+          "apmag": -1.913,
+          "delta_au": 5.77431038016539,
+          "ecl_lon_deg": 141.5909277,
+          "ecl_lat_deg": 0.6290355
+        },
+        "saturn": {
+          "ra_ast_deg": 10.509083333333333,
+          "dec_ast_deg": 1.5724166666666666,
+          "ra_app_deg": 10.860208333333333,
+          "dec_app_deg": 1.7223611111111112,
+          "az_deg": 109.477846,
+          "el_deg": 18.356741,
+          "apmag": 0.373,
+          "delta_au": 8.44452352560103,
+          "ecl_lon_deg": 10.6583167,
+          "ecl_lat_deg": -2.7129612
+        },
+        "uranus": {
+          "ra_ast_deg": 62.98020833333333,
+          "dec_ast_deg": 20.95922222222222,
+          "ra_app_deg": 63.380541666666666,
+          "dec_app_deg": 21.02961111111111,
+          "az_deg": 56.98635,
+          "el_deg": 0.106648,
+          "apmag": 5.633,
+          "delta_au": 18.730690266882,
+          "ecl_lon_deg": 65.2776812,
+          "ecl_lat_deg": -0.1529541
+        },
+        "neptune": {
+          "ra_ast_deg": 2.5483333333333333,
+          "dec_ast_deg": -0.4431666666666667,
+          "ra_app_deg": 2.8985,
+          "dec_app_deg": -0.2911666666666667,
+          "az_deg": 117.53452,
+          "el_deg": 21.535082,
+          "apmag": 7.683,
+          "delta_au": 28.9217027947293,
+          "ecl_lon_deg": 2.5439746,
+          "ecl_lat_deg": -1.4196648
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 25.1579,
+          "elongation_east": true,
+          "phase_angle_deg": 77.5432,
+          "illuminated_fraction": 0.607852
+        },
+        "venus": {
+          "elongation_deg": 18.8414,
+          "elongation_east": true,
+          "phase_angle_deg": 153.6324,
+          "illuminated_fraction": 0.052019
+        },
+        "mars": {
+          "elongation_deg": 71.0419,
+          "elongation_east": false,
+          "phase_angle_deg": 36.8898,
+          "illuminated_fraction": 0.899896
+        },
+        "jupiter": {
+          "elongation_deg": 57.8389,
+          "elongation_east": false,
+          "phase_angle_deg": 9.1541,
+          "illuminated_fraction": 0.993632
+        },
+        "saturn": {
+          "elongation_deg": 170.8231,
+          "elongation_east": true,
+          "phase_angle_deg": 0.967,
+          "illuminated_fraction": 0.999929
+        },
+        "uranus": {
+          "elongation_deg": 134.1498,
+          "elongation_east": false,
+          "phase_angle_deg": 2.1112,
+          "illuminated_fraction": 0.999661
+        },
+        "neptune": {
+          "elongation_deg": 163.0583,
+          "elongation_east": true,
+          "phase_angle_deg": 0.5577,
+          "illuminated_fraction": 0.999976
+        }
+      }
+    },
+    {
+      "label": "season_december_solstice",
+      "dt_utc": "2026-12-21 17:00",
+      "jd_utc": 2461396.2083333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 269.4135416666667,
+        "dec_ast_deg": -23.436138888888888,
+        "ra_app_deg": 269.82079166666665,
+        "dec_app_deg": -23.439027777777778,
+        "az_deg": 255.141896,
+        "el_deg": -18.393059,
+        "delta_au": 0.98375606834091,
+        "ecl_lon_deg": 269.835592,
+        "ecl_lat_deg": -0.0014876
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 262.61929166666664,
+          "dec_ast_deg": -24.11438888888889,
+          "ra_app_deg": 263.0280833333333,
+          "dec_app_deg": -24.13486111111111,
+          "az_deg": 259.376637,
+          "el_deg": -23.236242,
+          "apmag": -0.872,
+          "delta_au": 1.43113301074036,
+          "ecl_lon_deg": 263.6394732,
+          "ecl_lat_deg": -0.8510142
+        },
+        "venus": {
+          "ra_ast_deg": 221.79866666666666,
+          "dec_ast_deg": -12.806500000000002,
+          "ra_app_deg": 222.16545833333333,
+          "dec_app_deg": -12.919194444444443,
+          "az_deg": 302.692425,
+          "el_deg": -40.705826,
+          "apmag": -4.678,
+          "delta_au": 0.57556039750119,
+          "ecl_lon_deg": 223.6519675,
+          "ecl_lat_deg": 3.1592248
+        },
+        "mars": {
+          "ra_ast_deg": 160.54941666666667,
+          "dec_ast_deg": 11.37175,
+          "ra_app_deg": 160.909625,
+          "dec_app_deg": 11.228527777777778,
+          "az_deg": 22.563196,
+          "el_deg": -27.148445,
+          "apmag": 0.091,
+          "delta_au": 0.99823774177799,
+          "ecl_lon_deg": 158.1444861,
+          "ecl_lat_deg": 2.9267446
+        },
+        "jupiter": {
+          "ra_ast_deg": 149.05945833333334,
+          "dec_ast_deg": 13.509277777777777,
+          "ra_app_deg": 149.42933333333335,
+          "dec_app_deg": 13.379111111111111,
+          "az_deg": 33.50577,
+          "el_deg": -21.562332,
+          "apmag": -2.339,
+          "delta_au": 4.73345141625613,
+          "ecl_lon_deg": 146.9017776,
+          "ecl_lat_deg": 0.8878661
+        },
+        "saturn": {
+          "ra_ast_deg": 8.0175,
+          "dec_ast_deg": 0.7400277777777777,
+          "ra_app_deg": 8.366708333333333,
+          "dec_app_deg": 0.8900555555555555,
+          "az_deg": 170.519482,
+          "el_deg": 41.505528,
+          "apmag": 0.697,
+          "delta_au": 9.21929204551488,
+          "ecl_lon_deg": 8.0361795,
+          "ecl_lat_deg": -2.4998693
+        },
+        "uranus": {
+          "ra_ast_deg": 60.21,
+          "dec_ast_deg": 20.469944444444444,
+          "ra_app_deg": 60.612291666666664,
+          "dec_app_deg": 20.547222222222224,
+          "az_deg": 99.182506,
+          "el_deg": 35.326174,
+          "apmag": 5.611,
+          "delta_au": 18.5462842610026,
+          "ecl_lon_deg": 62.6451098,
+          "ecl_lat_deg": -0.1431993
+        },
+        "neptune": {
+          "ra_ast_deg": 1.702625,
+          "dec_ast_deg": -0.7713333333333334,
+          "ra_app_deg": 2.050875,
+          "dec_app_deg": -0.6201944444444445,
+          "az_deg": 178.988495,
+          "el_deg": 40.375343,
+          "apmag": 7.75,
+          "delta_au": 29.8291531144637,
+          "ecl_lon_deg": 1.6351898,
+          "ecl_lat_deg": -1.3846704
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 6.2539,
+          "elongation_east": false,
+          "phase_angle_deg": 13.303,
+          "illuminated_fraction": 0.986583
+        },
+        "venus": {
+          "elongation_deg": 46.2672,
+          "elongation_east": false,
+          "phase_angle_deg": 98.3636,
+          "illuminated_fraction": 0.427272
+        },
+        "mars": {
+          "elongation_deg": 111.6615,
+          "elongation_east": false,
+          "phase_angle_deg": 33.8851,
+          "illuminated_fraction": 0.915079
+        },
+        "jupiter": {
+          "elongation_deg": 122.9294,
+          "elongation_east": false,
+          "phase_angle_deg": 8.9077,
+          "illuminated_fraction": 0.99397
+        },
+        "saturn": {
+          "elongation_deg": 98.1927,
+          "elongation_east": true,
+          "phase_angle_deg": 5.9394,
+          "illuminated_fraction": 0.997316
+        },
+        "uranus": {
+          "elongation_deg": 152.8092,
+          "elongation_east": true,
+          "phase_angle_deg": 1.326,
+          "illuminated_fraction": 0.999866
+        },
+        "neptune": {
+          "elongation_deg": 91.799,
+          "elongation_east": true,
+          "phase_angle_deg": 1.886,
+          "illuminated_fraction": 0.999729
+        }
+      }
+    },
+    {
+      "label": "mars_retrograde_1",
+      "dt_utc": "2027-01-13 21:00",
+      "jd_utc": 2461419.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 294.9005833333333,
+        "dec_ast_deg": -21.464972222222222,
+        "ra_app_deg": 295.29791666666665,
+        "dec_app_deg": -21.403333333333332,
+        "az_deg": 306.882951,
+        "el_deg": -52.937471,
+        "delta_au": 0.98360091936934,
+        "ecl_lon_deg": 293.4440983,
+        "ecl_lat_deg": -0.0008892
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 303.363625,
+          "dec_ast_deg": -22.062416666666667,
+          "ra_app_deg": 303.758375,
+          "dec_app_deg": -21.981444444444442,
+          "az_deg": 296.372499,
+          "el_deg": -48.67292,
+          "apmag": -1.067,
+          "delta_au": 1.3622175808457,
+          "ecl_lon_deg": 301.0405501,
+          "ecl_lat_deg": -2.1076133
+        },
+        "venus": {
+          "ra_ast_deg": 245.240625,
+          "dec_ast_deg": -18.199555555555555,
+          "ra_app_deg": 245.63079166666665,
+          "dec_app_deg": -18.263944444444444,
+          "az_deg": 32.416137,
+          "el_deg": -55.831702,
+          "apmag": -4.431,
+          "delta_au": 0.75112336730163,
+          "ecl_lon_deg": 246.8926089,
+          "ecl_lat_deg": 3.2403213
+        },
+        "mars": {
+          "ra_ast_deg": 162.94166666666666,
+          "dec_ast_deg": 11.272805555555557,
+          "ra_app_deg": 163.30358333333334,
+          "dec_app_deg": 11.12638888888889,
+          "az_deg": 90.731172,
+          "el_deg": 15.449267,
+          "apmag": -0.503,
+          "delta_au": 0.81840497592661,
+          "ecl_lon_deg": 160.3601709,
+          "ecl_lat_deg": 3.7225951
+        },
+        "jupiter": {
+          "ra_ast_deg": 147.65558333333334,
+          "dec_ast_deg": 14.096166666666667,
+          "ra_app_deg": 148.03016666666667,
+          "dec_app_deg": 13.967027777777778,
+          "az_deg": 100.636216,
+          "el_deg": 27.522588,
+          "apmag": -2.484,
+          "delta_au": 4.47984079462852,
+          "ecl_lon_deg": 145.4231985,
+          "ecl_lat_deg": 0.9784886
+        },
+        "saturn": {
+          "ra_ast_deg": 8.827833333333333,
+          "dec_ast_deg": 1.191,
+          "ra_app_deg": 9.176333333333334,
+          "dec_app_deg": 1.3404166666666666,
+          "az_deg": 259.397174,
+          "el_deg": 10.841288,
+          "apmag": 0.766,
+          "delta_au": 9.60044235238504,
+          "ecl_lon_deg": 8.9583832,
+          "ecl_lat_deg": -2.4043219
+        },
+        "uranus": {
+          "ra_ast_deg": 59.4985,
+          "dec_ast_deg": 20.33972222222222,
+          "ra_app_deg": 59.89991666666667,
+          "dec_app_deg": 20.418666666666667,
+          "az_deg": 222.726352,
+          "el_deg": 55.491446,
+          "apmag": 5.639,
+          "delta_au": 18.7944976717598,
+          "ecl_lon_deg": 61.9655215,
+          "ecl_lat_deg": -0.1375791
+        },
+        "neptune": {
+          "ra_ast_deg": 1.9455416666666667,
+          "dec_ast_deg": -0.6492777777777777,
+          "ra_app_deg": 2.2928333333333333,
+          "dec_app_deg": -0.4985277777777778,
+          "az_deg": 263.483477,
+          "el_deg": 4.976911,
+          "apmag": 7.778,
+          "delta_au": 30.2226279176027,
+          "ecl_lon_deg": 1.9056323,
+          "ecl_lat_deg": -1.3692317
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 7.8815,
+          "elongation_east": true,
+          "phase_angle_deg": 19.1726,
+          "illuminated_fraction": 0.972267
+        },
+        "venus": {
+          "elongation_deg": 46.6383,
+          "elongation_east": false,
+          "phase_angle_deg": 83.9509,
+          "illuminated_fraction": 0.552691
+        },
+        "mars": {
+          "elongation_deg": 132.9711,
+          "elongation_east": false,
+          "phase_angle_deg": 25.7987,
+          "illuminated_fraction": 0.950164
+        },
+        "jupiter": {
+          "elongation_deg": 148.0076,
+          "elongation_east": false,
+          "phase_angle_deg": 5.6008,
+          "illuminated_fraction": 0.997613
+        },
+        "saturn": {
+          "elongation_deg": 75.5273,
+          "elongation_east": true,
+          "phase_angle_deg": 5.8132,
+          "illuminated_fraction": 0.997429
+        },
+        "uranus": {
+          "elongation_deg": 128.5213,
+          "elongation_east": true,
+          "phase_angle_deg": 2.2708,
+          "illuminated_fraction": 0.999607
+        },
+        "neptune": {
+          "elongation_deg": 68.4679,
+          "elongation_east": true,
+          "phase_angle_deg": 1.755,
+          "illuminated_fraction": 0.999765
+        }
+      }
+    },
+    {
+      "label": "mars_retrograde_2",
+      "dt_utc": "2027-01-23 21:00",
+      "jd_utc": 2461429.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 305.5459583333333,
+        "dec_ast_deg": -19.429000000000002,
+        "ra_app_deg": 305.93358333333333,
+        "dec_app_deg": -19.343166666666665,
+        "az_deg": 307.757931,
+        "el_deg": -50.819445,
+        "delta_au": 0.98430480407722,
+        "ecl_lon_deg": 303.6226268,
+        "ecl_lat_deg": -0.0010035
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 320.37420833333334,
+          "dec_ast_deg": -17.047861111111114,
+          "ra_app_deg": 320.748375,
+          "dec_app_deg": -16.9335,
+          "az_deg": 293.517581,
+          "el_deg": -40.513991,
+          "apmag": -1.008,
+          "delta_au": 1.21220563119099,
+          "ecl_lon_deg": 317.8218031,
+          "ecl_lat_deg": -1.5169865
+        },
+        "venus": {
+          "ra_ast_deg": 256.68245833333333,
+          "dec_ast_deg": -19.968,
+          "ra_app_deg": 257.0815416666667,
+          "dec_app_deg": -20.00422222222222,
+          "az_deg": 31.011192,
+          "el_deg": -58.001695,
+          "apmag": -4.338,
+          "delta_au": 0.82644698905179,
+          "ecl_lon_deg": 257.8575304,
+          "ecl_lat_deg": 2.8906358
+        },
+        "mars": {
+          "ra_ast_deg": 162.041625,
+          "dec_ast_deg": 11.992111111111111,
+          "ra_app_deg": 162.40595833333333,
+          "dec_app_deg": 11.845972222222223,
+          "az_deg": 98.548662,
+          "el_deg": 23.012746,
+          "apmag": -0.682,
+          "delta_au": 0.7568226347133,
+          "ecl_lon_deg": 159.2702154,
+          "ecl_lat_deg": 4.052816
+        },
+        "jupiter": {
+          "ra_ast_deg": 146.62383333333332,
+          "dec_ast_deg": 14.485222222222221,
+          "ra_app_deg": 147.00070833333334,
+          "dec_app_deg": 14.35725,
+          "az_deg": 109.693569,
+          "el_deg": 34.706913,
+          "apmag": -2.526,
+          "delta_au": 4.41068529503124,
+          "ecl_lon_deg": 144.3517987,
+          "ecl_lat_deg": 1.0111225
+        },
+        "saturn": {
+          "ra_ast_deg": 9.426958333333333,
+          "dec_ast_deg": 1.4873333333333334,
+          "ra_app_deg": 9.775375,
+          "dec_app_deg": 1.6364166666666666,
+          "az_deg": 266.687764,
+          "el_deg": 5.041013,
+          "apmag": 0.784,
+          "delta_au": 9.75678587149403,
+          "ecl_lon_deg": 9.6259355,
+          "ecl_lat_deg": -2.367246
+        },
+        "uranus": {
+          "ra_ast_deg": 59.314625,
+          "dec_ast_deg": 20.306722222222223,
+          "ra_app_deg": 59.71554166666667,
+          "dec_app_deg": 20.386055555555554,
+          "az_deg": 235.978096,
+          "el_deg": 50.460808,
+          "apmag": 5.656,
+          "delta_au": 18.9364881815998,
+          "ecl_lon_deg": 61.7897122,
+          "ecl_lat_deg": -0.134972
+        },
+        "neptune": {
+          "ra_ast_deg": 2.132083333333333,
+          "dec_ast_deg": -0.5620555555555556,
+          "ra_app_deg": 2.4791666666666665,
+          "dec_app_deg": -0.4114166666666667,
+          "az_deg": 270.856411,
+          "el_deg": -1.289477,
+          "apmag": 7.789,
+          "delta_au": 30.3779185169858,
+          "ecl_lon_deg": 2.111288,
+          "ecl_lat_deg": -1.3633508
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 14.2782,
+          "elongation_east": true,
+          "phase_angle_deg": 43.2228,
+          "illuminated_fraction": 0.864348
+        },
+        "venus": {
+          "elongation_deg": 45.8361,
+          "elongation_east": false,
+          "phase_angle_deg": 78.7329,
+          "illuminated_fraction": 0.597691
+        },
+        "mars": {
+          "elongation_deg": 144.1533,
+          "elongation_east": false,
+          "phase_angle_deg": 20.3432,
+          "illuminated_fraction": 0.968814
+        },
+        "jupiter": {
+          "elongation_deg": 159.2473,
+          "elongation_east": false,
+          "phase_angle_deg": 3.7431,
+          "illuminated_fraction": 0.998933
+        },
+        "saturn": {
+          "elongation_deg": 66.025,
+          "elongation_east": true,
+          "phase_angle_deg": 5.4904,
+          "illuminated_fraction": 0.997706
+        },
+        "uranus": {
+          "elongation_deg": 118.167,
+          "elongation_east": true,
+          "phase_angle_deg": 2.5609,
+          "illuminated_fraction": 0.999501
+        },
+        "neptune": {
+          "elongation_deg": 58.4986,
+          "elongation_east": true,
+          "phase_angle_deg": 1.6097,
+          "illuminated_fraction": 0.999803
+        }
+      }
+    },
+    {
+      "label": "mars_retrograde_3",
+      "dt_utc": "2027-02-02 21:00",
+      "jd_utc": 2461439.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 315.8720833333333,
+        "dec_ast_deg": -16.796083333333335,
+        "ra_app_deg": 316.24858333333333,
+        "dec_app_deg": -16.689555555555557,
+        "az_deg": 309.399737,
+        "el_deg": -48.349696,
+        "delta_au": 0.98557953610282,
+        "ecl_lon_deg": 313.7821058,
+        "ecl_lat_deg": -0.0011508
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 333.6132083333333,
+          "dec_ast_deg": -10.592638888888889,
+          "ra_app_deg": 333.97095833333333,
+          "dec_app_deg": -10.458944444444445,
+          "az_deg": 295.281733,
+          "el_deg": -33.399106,
+          "apmag": -0.548,
+          "delta_au": 0.96826372348963,
+          "ecl_lon_deg": 332.0862745,
+          "ecl_lat_deg": 0.2916954
+        },
+        "venus": {
+          "ra_ast_deg": 268.701875,
+          "dec_ast_deg": -21.036694444444446,
+          "ra_app_deg": 269.10604166666667,
+          "dec_app_deg": -21.041666666666668,
+          "az_deg": 28.019627,
+          "el_deg": -59.67634,
+          "apmag": -4.253,
+          "delta_au": 0.90069321812915,
+          "ecl_lon_deg": 269.1649113,
+          "ecl_lat_deg": 2.3934534
+        },
+        "mars": {
+          "ra_ast_deg": 159.88179166666666,
+          "dec_ast_deg": 13.136083333333334,
+          "ra_app_deg": 160.24941666666666,
+          "dec_app_deg": 12.991555555555555,
+          "az_deg": 107.710393,
+          "el_deg": 31.549073,
+          "apmag": -0.924,
+          "delta_au": 0.71053039601373,
+          "ecl_lon_deg": 156.8810735,
+          "ecl_lat_deg": 4.3178358
+        },
+        "jupiter": {
+          "ra_ast_deg": 145.423125,
+          "dec_ast_deg": 14.919083333333333,
+          "ra_app_deg": 145.80208333333334,
+          "dec_app_deg": 14.792722222222222,
+          "az_deg": 120.109553,
+          "el_deg": 41.626588,
+          "apmag": -2.551,
+          "delta_au": 4.37068535240774,
+          "ecl_lon_deg": 143.1127866,
+          "ecl_lat_deg": 1.0376223
+        },
+        "saturn": {
+          "ra_ast_deg": 10.156791666666667,
+          "dec_ast_deg": 1.8346944444444446,
+          "ra_app_deg": 10.505,
+          "dec_app_deg": 1.9833055555555557,
+          "az_deg": 273.808875,
+          "el_deg": -0.680972,
+          "apmag": 0.794,
+          "delta_au": 9.90212512240763,
+          "ecl_lon_deg": 10.4334878,
+          "ecl_lat_deg": -2.3338652
+        },
+        "uranus": {
+          "ra_ast_deg": 59.217416666666665,
+          "dec_ast_deg": 20.29052777777778,
+          "ra_app_deg": 59.617666666666665,
+          "dec_app_deg": 20.369972222222223,
+          "az_deg": 246.903453,
+          "el_deg": 44.712248,
+          "apmag": 5.673,
+          "delta_au": 19.0928674917687,
+          "ecl_lon_deg": 61.6965983,
+          "ecl_lat_deg": -0.1323049
+        },
+        "neptune": {
+          "ra_ast_deg": 2.36175,
+          "dec_ast_deg": -0.4569722222222222,
+          "ra_app_deg": 2.708458333333333,
+          "dec_app_deg": -0.3065,
+          "az_deg": 278.236761,
+          "el_deg": -7.501927,
+          "apmag": 7.799,
+          "delta_au": 30.5178292567983,
+          "ecl_lon_deg": 2.3634372,
+          "ecl_lat_deg": -1.3582099
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 18.3064,
+          "elongation_east": true,
+          "phase_angle_deg": 83.995,
+          "illuminated_fraction": 0.552307
+        },
+        "venus": {
+          "elongation_deg": 44.6679,
+          "elongation_east": false,
+          "phase_angle_deg": 73.9174,
+          "illuminated_fraction": 0.638511
+        },
+        "mars": {
+          "elongation_deg": 156.5229,
+          "elongation_east": false,
+          "phase_angle_deg": 13.6685,
+          "illuminated_fraction": 0.98584
+        },
+        "jupiter": {
+          "elongation_deg": 170.6125,
+          "elongation_east": false,
+          "phase_angle_deg": 1.7234,
+          "illuminated_fraction": 0.999774
+        },
+        "saturn": {
+          "elongation_deg": 56.6826,
+          "elongation_east": true,
+          "phase_angle_deg": 5.0281,
+          "illuminated_fraction": 0.998076
+        },
+        "uranus": {
+          "elongation_deg": 107.9144,
+          "elongation_east": true,
+          "phase_angle_deg": 2.7681,
+          "illuminated_fraction": 0.999417
+        },
+        "neptune": {
+          "elongation_deg": 48.5955,
+          "elongation_east": true,
+          "phase_angle_deg": 1.4179,
+          "illuminated_fraction": 0.999847
+        }
+      }
+    },
+    {
+      "label": "mars_retrograde_4",
+      "dt_utc": "2027-02-12 21:00",
+      "jd_utc": 2461449.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 325.86508333333336,
+        "dec_ast_deg": -13.672611111111111,
+        "ra_app_deg": 326.230875,
+        "dec_app_deg": -13.549333333333333,
+        "az_deg": 311.625919,
+        "el_deg": -45.598244,
+        "delta_au": 0.98722527774963,
+        "ecl_lon_deg": 323.9153979,
+        "ecl_lat_deg": -0.0009
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 335.4939166666667,
+          "dec_ast_deg": -7.042527777777778,
+          "ra_app_deg": 335.846875,
+          "dec_app_deg": -6.90663888888889,
+          "az_deg": 305.565851,
+          "el_deg": -34.996402,
+          "apmag": 1.902,
+          "delta_au": 0.71496322130211,
+          "ecl_lon_deg": 335.0974591,
+          "ecl_lat_deg": 2.9371418
+        },
+        "venus": {
+          "ra_ast_deg": 281.092125,
+          "dec_ast_deg": -21.236666666666668,
+          "ra_app_deg": 281.49608333333333,
+          "dec_app_deg": -21.209305555555556,
+          "az_deg": 23.605756,
+          "el_deg": -60.559953,
+          "apmag": -4.178,
+          "delta_au": 0.9733455995493,
+          "ecl_lon_deg": 280.713234,
+          "ecl_lat_deg": 1.8019992
+        },
+        "mars": {
+          "ra_ast_deg": 156.64620833333333,
+          "dec_ast_deg": 14.542222222222222,
+          "ra_app_deg": 157.01804166666668,
+          "dec_app_deg": 14.40088888888889,
+          "az_deg": 119.006377,
+          "el_deg": 40.53423,
+          "apmag": -1.238,
+          "delta_au": 0.68363668223226,
+          "ecl_lon_deg": 153.432712,
+          "ecl_lat_deg": 4.4601236
+        },
+        "jupiter": {
+          "ra_ast_deg": 144.13754166666666,
+          "dec_ast_deg": 15.365805555555555,
+          "ra_app_deg": 144.51841666666667,
+          "dec_app_deg": 15.241444444444443,
+          "az_deg": 132.476113,
+          "el_deg": 47.894966,
+          "apmag": -2.556,
+          "delta_au": 4.36187807328189,
+          "ecl_lon_deg": 141.7941895,
+          "ecl_lat_deg": 1.0568873
+        },
+        "saturn": {
+          "ra_ast_deg": 11.002208333333334,
+          "dec_ast_deg": 2.2255555555555557,
+          "ra_app_deg": 11.350208333333333,
+          "dec_app_deg": 2.373666666666667,
+          "az_deg": 280.916041,
+          "el_deg": -6.244028,
+          "apmag": 0.797,
+          "delta_au": 10.0327578817769,
+          "ecl_lon_deg": 11.3642498,
+          "ecl_lat_deg": -2.3046914
+        },
+        "uranus": {
+          "ra_ast_deg": 59.21175,
+          "dec_ast_deg": 20.292166666666667,
+          "ra_app_deg": 59.611291666666666,
+          "dec_app_deg": 20.371583333333334,
+          "az_deg": 256.178887,
+          "el_deg": 38.578687,
+          "apmag": 5.692,
+          "delta_au": 19.2586271853058,
+          "ecl_lon_deg": 61.6910382,
+          "ecl_lat_deg": -0.1295964
+        },
+        "neptune": {
+          "ra_ast_deg": 2.6290833333333334,
+          "dec_ast_deg": -0.3365833333333333,
+          "ra_app_deg": 2.975416666666667,
+          "dec_app_deg": -0.18625,
+          "az_deg": 285.803299,
+          "el_deg": -13.559033,
+          "apmag": 7.808,
+          "delta_au": 30.6383120602529,
+          "ecl_lon_deg": 2.6562763,
+          "ecl_lat_deg": -1.3539581
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 11.5568,
+          "elongation_east": true,
+          "phase_angle_deg": 141.9009,
+          "illuminated_fraction": 0.106527
+        },
+        "venus": {
+          "elongation_deg": 43.2324,
+          "elongation_east": false,
+          "phase_angle_deg": 69.4073,
+          "illuminated_fraction": 0.675861
+        },
+        "mars": {
+          "elongation_deg": 169.4986,
+          "elongation_east": false,
+          "phase_angle_deg": 6.2073,
+          "illuminated_fraction": 0.997069
+        },
+        "jupiter": {
+          "elongation_deg": 177.6306,
+          "elongation_east": true,
+          "phase_angle_deg": 0.4372,
+          "illuminated_fraction": 0.999985
+        },
+        "saturn": {
+          "elongation_deg": 47.4913,
+          "elongation_east": true,
+          "phase_angle_deg": 4.4432,
+          "illuminated_fraction": 0.998497
+        },
+        "uranus": {
+          "elongation_deg": 97.7756,
+          "elongation_east": true,
+          "phase_angle_deg": 2.8876,
+          "illuminated_fraction": 0.999365
+        },
+        "neptune": {
+          "elongation_deg": 38.7608,
+          "elongation_east": true,
+          "phase_angle_deg": 1.1855,
+          "illuminated_fraction": 0.999893
+        }
+      }
+    },
+    {
+      "label": "mars_opposition",
+      "dt_utc": "2027-02-20 21:00",
+      "jd_utc": 2461457.375,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 333.62854166666665,
+        "dec_ast_deg": -10.900277777777777,
+        "ra_app_deg": 333.9870833333333,
+        "dec_app_deg": -10.766472222222223,
+        "az_deg": 313.702904,
+        "el_deg": -43.240067,
+        "delta_au": 0.98879528793831,
+        "ecl_lon_deg": 331.9911669,
+        "ecl_lat_deg": -0.001134
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 327.89954166666666,
+          "dec_ast_deg": -9.063361111111112,
+          "ra_app_deg": 328.2579166666667,
+          "dec_app_deg": -8.937055555555556,
+          "az_deg": 321.818592,
+          "el_deg": -44.130209,
+          "apmag": 4.494,
+          "delta_au": 0.63754841757295,
+          "ecl_lon_deg": 327.3345359,
+          "ecl_lat_deg": 3.6800415
+        },
+        "venus": {
+          "ra_ast_deg": 291.11633333333333,
+          "dec_ast_deg": -20.710916666666666,
+          "ra_app_deg": 291.51645833333333,
+          "dec_app_deg": -20.65811111111111,
+          "az_deg": 19.397255,
+          "el_deg": -60.540724,
+          "apmag": -4.125,
+          "delta_au": 1.03021579122482,
+          "ecl_lon_deg": 290.0764399,
+          "ecl_lat_deg": 1.2926816
+        },
+        "mars": {
+          "ra_ast_deg": 153.614875,
+          "dec_ast_deg": 15.671083333333332,
+          "ra_app_deg": 153.99066666666667,
+          "dec_app_deg": 15.533138888888889,
+          "az_deg": 130.302772,
+          "el_deg": 47.364713,
+          "apmag": -1.343,
+          "delta_au": 0.67797281794648,
+          "ecl_lon_deg": 150.2870745,
+          "ecl_lat_deg": 4.453456
+        },
+        "jupiter": {
+          "ra_ast_deg": 143.11316666666667,
+          "dec_ast_deg": 15.709638888888888,
+          "ra_app_deg": 143.495625,
+          "dec_app_deg": 15.586861111111112,
+          "az_deg": 144.166367,
+          "el_deg": 52.093245,
+          "apmag": -2.545,
+          "delta_au": 4.37757801980158,
+          "ecl_lon_deg": 140.7492727,
+          "ecl_lat_deg": 1.0665369
+        },
+        "saturn": {
+          "ra_ast_deg": 11.749791666666667,
+          "dec_ast_deg": 2.5637499999999998,
+          "ra_app_deg": 12.098,
+          "dec_app_deg": 2.7115,
+          "az_deg": 286.688217,
+          "el_deg": -10.529497,
+          "apmag": 0.794,
+          "delta_au": 10.1244703736369,
+          "ecl_lon_deg": 12.1845477,
+          "ecl_lat_deg": -2.2847577
+        },
+        "uranus": {
+          "ra_ast_deg": 59.27395833333333,
+          "dec_ast_deg": 20.306472222222222,
+          "ra_app_deg": 59.673208333333335,
+          "dec_app_deg": 20.385694444444443,
+          "az_deg": 262.781746,
+          "el_deg": 33.544658,
+          "apmag": 5.707,
+          "delta_au": 19.3943241763842,
+          "ecl_lon_deg": 61.7507472,
+          "ecl_lat_deg": -0.1274652
+        },
+        "neptune": {
+          "ra_ast_deg": 2.8655,
+          "dec_ast_deg": -0.23133333333333334,
+          "ra_app_deg": 3.2118333333333333,
+          "dec_app_deg": -0.08102777777777778,
+          "az_deg": 292.1117,
+          "el_deg": -18.220708,
+          "apmag": 7.814,
+          "delta_au": 30.7183855642431,
+          "ecl_lon_deg": 2.9151248,
+          "ecl_lat_deg": -1.3513083
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 5.9334,
+          "elongation_east": false,
+          "phase_angle_deg": 163.5397,
+          "illuminated_fraction": 0.020492
+        },
+        "venus": {
+          "elongation_deg": 41.931,
+          "elongation_east": false,
+          "phase_angle_deg": 65.9698,
+          "illuminated_fraction": 0.703609
+        },
+        "mars": {
+          "elongation_deg": 175.2333,
+          "elongation_east": true,
+          "phase_angle_deg": 2.828,
+          "illuminated_fraction": 0.999391
+        },
+        "jupiter": {
+          "elongation_deg": 168.7084,
+          "elongation_east": true,
+          "phase_angle_deg": 2.0736,
+          "illuminated_fraction": 0.999673
+        },
+        "saturn": {
+          "elongation_deg": 40.2472,
+          "elongation_east": true,
+          "phase_angle_deg": 3.9005,
+          "illuminated_fraction": 0.998842
+        },
+        "uranus": {
+          "elongation_deg": 89.7596,
+          "elongation_east": true,
+          "phase_angle_deg": 2.9192,
+          "illuminated_fraction": 0.999351
+        },
+        "neptune": {
+          "elongation_deg": 30.9505,
+          "elongation_east": true,
+          "phase_angle_deg": 0.9753,
+          "illuminated_fraction": 0.999928
+        }
+      }
+    },
+    {
+      "label": "year_2050",
+      "dt_utc": "2050-07-15 20:00",
+      "jd_utc": 2470003.3333333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 114.65316666666666,
+        "dec_ast_deg": 21.497944444444446,
+        "ra_app_deg": 115.39858333333333,
+        "dec_app_deg": 21.377583333333334,
+        "az_deg": 317.74785,
+        "el_deg": -8.794521,
+        "delta_au": 1.01644065867133,
+        "ecl_lon_deg": 113.5408679,
+        "ecl_lat_deg": -0.0022618
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 139.3935,
+          "dec_ast_deg": 16.71225,
+          "ra_app_deg": 140.09358333333333,
+          "dec_app_deg": 16.496805555555557,
+          "az_deg": 295.540944,
+          "el_deg": 0.083391,
+          "apmag": -0.018,
+          "delta_au": 1.05618090792754,
+          "ecl_lon_deg": 137.3587648,
+          "ecl_lat_deg": 0.9136796
+        },
+        "venus": {
+          "ra_ast_deg": 159.18666666666667,
+          "dec_ast_deg": 9.839861111111112,
+          "ra_app_deg": 159.850625,
+          "dec_app_deg": 9.575833333333334,
+          "az_deg": 276.331119,
+          "el_deg": 7.198958,
+          "apmag": -4.211,
+          "delta_au": 0.87468087722278,
+          "ecl_lon_deg": 157.7983634,
+          "ecl_lat_deg": 1.0066553
+        },
+        "mars": {
+          "ra_ast_deg": 330.265625,
+          "dec_ast_deg": -18.20711111111111,
+          "ra_app_deg": 330.966,
+          "dec_app_deg": -17.957805555555556,
+          "az_deg": 108.442608,
+          "el_deg": -7.821005,
+          "apmag": -2.205,
+          "delta_au": 0.43665049545043,
+          "ecl_lon_deg": 326.7065111,
+          "ecl_lat_deg": -5.6993009
+        },
+        "jupiter": {
+          "ra_ast_deg": 132.36120833333334,
+          "dec_ast_deg": 18.37463888888889,
+          "ra_app_deg": 133.07504166666666,
+          "dec_app_deg": 18.18288888888889,
+          "az_deg": 301.9054,
+          "el_deg": -2.607086,
+          "apmag": -1.778,
+          "delta_au": 6.27229614721996,
+          "ecl_lon_deg": 130.457762,
+          "ecl_lat_deg": 0.5937172
+        },
+        "saturn": {
+          "ra_ast_deg": 308.30620833333336,
+          "dec_ast_deg": -19.333666666666666,
+          "ra_app_deg": 309.039625,
+          "dec_app_deg": -19.154083333333332,
+          "az_deg": 125.596629,
+          "el_deg": 4.013942,
+          "apmag": 0.252,
+          "delta_au": 8.9628305892865,
+          "ecl_lon_deg": 306.5136434,
+          "ecl_lat_deg": -0.5328249
+        },
+        "uranus": {
+          "ra_ast_deg": 168.40208333333334,
+          "dec_ast_deg": 5.7892777777777775,
+          "ra_app_deg": 169.05545833333332,
+          "dec_app_deg": 5.512888888888889,
+          "az_deg": 266.687392,
+          "el_deg": 10.179549,
+          "apmag": 5.577,
+          "delta_au": 18.8584268374049,
+          "ecl_lon_deg": 167.7828967,
+          "ecl_lat_deg": 0.7449322
+        },
+        "neptune": {
+          "ra_ast_deg": 55.209041666666664,
+          "dec_ast_deg": 17.864555555555558,
+          "ra_app_deg": 55.93270833333333,
+          "dec_app_deg": 18.02236111111111,
+          "az_deg": 14.286615,
+          "el_deg": -21.839124,
+          "apmag": 7.785,
+          "delta_au": 30.3767723268919,
+          "ecl_lon_deg": 57.7975898,
+          "ecl_lat_deg": -1.6825049
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 23.8345,
+          "elongation_east": true,
+          "phase_angle_deg": 72.8916,
+          "illuminated_fraction": 0.64709
+        },
+        "venus": {
+          "elongation_deg": 44.2666,
+          "elongation_east": true,
+          "phase_angle_deg": 78.309,
+          "illuminated_fraction": 0.601316
+        },
+        "mars": {
+          "elongation_deg": 146.4031,
+          "elongation_east": false,
+          "phase_angle_deg": 23.6669,
+          "illuminated_fraction": 0.957947
+        },
+        "jupiter": {
+          "elongation_deg": 16.9271,
+          "elongation_east": true,
+          "phase_angle_deg": 3.196,
+          "illuminated_fraction": 0.999222
+        },
+        "saturn": {
+          "elongation_deg": 167.0164,
+          "elongation_east": false,
+          "phase_angle_deg": 1.3144,
+          "illuminated_fraction": 0.999868
+        },
+        "uranus": {
+          "elongation_deg": 54.2456,
+          "elongation_east": true,
+          "phase_angle_deg": 2.5859,
+          "illuminated_fraction": 0.999491
+        },
+        "neptune": {
+          "elongation_deg": 55.76,
+          "elongation_east": false,
+          "phase_angle_deg": 1.6149,
+          "illuminated_fraction": 0.999801
+        }
+      }
+    },
+    {
+      "label": "year_2100",
+      "dt_utc": "2100-07-15 20:00",
+      "jd_utc": 2488265.3333333335,
+      "lat_deg": 49.0,
+      "lon_deg": 16.0,
+      "sun": {
+        "ra_ast_deg": 113.83116666666666,
+        "dec_ast_deg": 21.61838888888889,
+        "ra_app_deg": 115.31633333333333,
+        "dec_app_deg": 21.388388888888887,
+        "az_deg": 317.730475,
+        "el_deg": -8.772995,
+        "delta_au": 1.01646154035449,
+        "ecl_lon_deg": 113.4635573,
+        "ecl_lat_deg": -0.0024776
+      },
+      "planets": {
+        "mercury": {
+          "ra_ast_deg": 95.29658333333333,
+          "dec_ast_deg": 22.62163888888889,
+          "ra_app_deg": 96.81275,
+          "dec_app_deg": 22.565083333333334,
+          "az_deg": 334.295273,
+          "el_deg": -14.474594,
+          "apmag": -0.714,
+          "delta_au": 1.10052675936098,
+          "ecl_lon_deg": 96.289475,
+          "ecl_lat_deg": -0.7148718
+        },
+        "venus": {
+          "ra_ast_deg": 65.37675,
+          "dec_ast_deg": 17.813194444444445,
+          "ra_app_deg": 66.82804166666666,
+          "dec_app_deg": 18.04188888888889,
+          "az_deg": 3.028428,
+          "el_deg": -22.90725,
+          "apmag": -4.453,
+          "delta_au": 0.66152142352832,
+          "ecl_lon_deg": 67.9819959,
+          "ecl_lat_deg": -3.6336904
+        },
+        "mars": {
+          "ra_ast_deg": 143.56858333333332,
+          "dec_ast_deg": 15.668027777777777,
+          "ra_app_deg": 144.94475,
+          "dec_app_deg": 15.216249999999999,
+          "az_deg": 291.018204,
+          "el_deg": 2.07392,
+          "apmag": 1.842,
+          "delta_au": 2.48398461628204,
+          "ecl_lon_deg": 142.1916248,
+          "ecl_lat_deg": 1.1723776
+        },
+        "jupiter": {
+          "ra_ast_deg": 193.15241666666665,
+          "dec_ast_deg": -4.277777777777778,
+          "ra_app_deg": 194.45225,
+          "dec_app_deg": -4.822,
+          "az_deg": 239.471769,
+          "el_deg": 17.976561,
+          "apmag": -1.945,
+          "delta_au": 5.50185866854669,
+          "ecl_lon_deg": 195.1692677,
+          "ecl_lat_deg": 1.2462555
+        },
+        "saturn": {
+          "ra_ast_deg": 198.428,
+          "dec_ast_deg": -5.119666666666666,
+          "ra_app_deg": 199.73491666666666,
+          "dec_app_deg": -5.649583333333333,
+          "az_deg": 234.345785,
+          "el_deg": 20.189541,
+          "apmag": 0.732,
+          "delta_au": 9.72444309668842,
+          "ecl_lon_deg": 200.3524133,
+          "ecl_lat_deg": 2.4804497
+        },
+        "uranus": {
+          "ra_ast_deg": 22.614416666666667,
+          "dec_ast_deg": 8.805055555555557,
+          "ra_app_deg": 23.939166666666665,
+          "dec_app_deg": 9.320638888888888,
+          "az_deg": 48.540015,
+          "el_deg": -19.203681,
+          "apmag": 5.861,
+          "delta_au": 19.9644191956389,
+          "ecl_lon_deg": 25.5830254,
+          "ecl_lat_deg": -0.607214
+        },
+        "neptune": {
+          "ra_ast_deg": 165.46958333333333,
+          "dec_ast_deg": 7.246833333333333,
+          "ra_app_deg": 166.77316666666667,
+          "dec_app_deg": 6.704861111111112,
+          "az_deg": 269.134228,
+          "el_deg": 9.651269,
+          "apmag": 7.846,
+          "delta_au": 30.8299891133142,
+          "ecl_lon_deg": 165.2284423,
+          "ecl_lat_deg": 0.9612929
+        }
+      },
+      "derived": {
+        "mercury": {
+          "elongation_deg": 17.1884,
+          "elongation_east": false,
+          "phase_angle_deg": 66.6842,
+          "illuminated_fraction": 0.6979
+        },
+        "venus": {
+          "elongation_deg": 45.5945,
+          "elongation_east": false,
+          "phase_angle_deg": 93.9176,
+          "illuminated_fraction": 0.465839
+        },
+        "mars": {
+          "elongation_deg": 28.7501,
+          "elongation_east": true,
+          "phase_angle_deg": 17.0635,
+          "illuminated_fraction": 0.97799
+        },
+        "jupiter": {
+          "elongation_deg": 81.7078,
+          "elongation_east": true,
+          "phase_angle_deg": 10.6375,
+          "illuminated_fraction": 0.991407
+        },
+        "saturn": {
+          "elongation_deg": 86.8919,
+          "elongation_east": true,
+          "phase_angle_deg": 5.9923,
+          "illuminated_fraction": 0.997268
+        },
+        "uranus": {
+          "elongation_deg": 87.8806,
+          "elongation_east": false,
+          "phase_angle_deg": 2.9181,
+          "illuminated_fraction": 0.999352
+        },
+        "neptune": {
+          "elongation_deg": 51.7713,
+          "elongation_east": true,
+          "phase_angle_deg": 1.5145,
+          "illuminated_fraction": 0.999825
+        }
+      }
+    }
+  ]
+}
