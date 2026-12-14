@@ -8,7 +8,7 @@ Ve 3D astronomické obloze teď svítí i Mléčná dráha a skutečné planety.
 
 - Za jasné noci se přes oblohu táhne Mléčná dráha; za úplňku je jemnější a za mlhy zmizí.
 - Planety svítí na skutečných místech a svou skutečnou jasností: Venuše jako Večernice nebo Jitřenka už za soumraku, Jupiter, Mars, Saturn i Merkur.
-- V rodičovském nastavení oblohy (☰ → Obloha) jdou Mléčná dráha a Planety vypnout a zapnout zvlášť.
+- V rodičovském nastavení oblohy (☰ → Pro rodiče → Obloha) jdou Mléčná dráha a Planety vypnout a zapnout zvlášť.
 
 ## [0.39.0] – 2026-12-14
 

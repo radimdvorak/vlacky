@@ -18,9 +18,9 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (souhrn v §11–§12). Zbývá:
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (souhrn v §11–§12), **Etapa III – Deep Sky** je implementovaná a ověřená na větvi `experiment/astronomical-sky-iii` (souhrn v §13) a čeká na vizuální schválení galerie uživatelem a případný merge. Zbývá:
   1. **Ověření Etapy II při hraní:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu.
-  2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné astronomické orientaci (NASA SVS 4851) jako levná samostatná vrstva s nejvýše jedním dalším draw callem a variantou bez shaderu; viditelné planety, Venuše jako Jitřenka a Večernice; vliv měsíčního světla a jasu oblohy na viditelnost hvězd a Mléčné dráhy; vliv počasí. Výkon měřit na Galaxy Tab A7, zejména při novu.
+  2. **Etapa III – Deep Sky po vizuálním schválení:** fyzické ověření PowerVR fallbacku na Moto G73 (při měření zařízení nebylo připojené; na A7 a PC je standardní cesta ověřená) a případný merge do `main`.
   3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
   4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.

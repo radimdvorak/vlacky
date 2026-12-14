@@ -436,3 +436,82 @@ Výchozí revize `318e79a` (přijatý rozsah). Pracovník Muse Ember 1.1 Max ve 
   - Srpek ve stylu A a B je na telefonu jen pár pixelů.
   - Ruční okamžik po uložení a načtení se obnovuje z `day_progress` (kotva fáze), ne z přesného JD.
   - `Main._begin_feature` se Stanicí přes přímé API (viz PLAN, Známé chyby).
+
+## 13. Etapa III – Deep Sky (experiment/astronomical-sky-iii)
+
+Integrační větev `experiment/astronomical-sky-iii` nad `7f42449` (0.39.0). Etapa III není sloučená do `main` a verze se nemění, dokud uživatel vizuálně neschválí galerii (§13.4). Měřená revize B je `3064b6c` plus minimální benchmarkové přepínače v JSONu z §13.2; herní kód je `3064b6c`. `WorldStore.VERSION := 43` zůstává beze změny — veškeré nové nastavení je jen preference zařízení.
+
+### 13.1 Souhrn III-A až III-E
+
+- **III-A – Mléčná dráha (`milky_way_layer.gd`, `milky_way.gdshader`, `data/astronomy/milky_way.png` + `MILKY_WAY_MANIFEST.json`):** pás ve skutečné galaktické orientaci z NASA SVS 4851 Deep Star Maps 2020, čistě galaktická vrstva `milkyway_2020_4k_gal.exr` (4096×2048, jen vstupní EXR, nešíří se). Odvozená textura 2048×1024 (sRGB PNG 869 239 B) vznikla cyklicky zabaleným downscalem; srovnání kandidátů: 1024×512 (PNG 246 482 B, ETC2 teoreticky 349 526 B), **2048×1024 (PNG 869 239 B, ETC2 teoreticky 1 398 102 B — zvoleno)**, 4096×2048 (PNG 2 750 501 B, ETC2 teoreticky 5 592 406 B). Výtvarné doladění v `tools/astronomy/build_milky_way.py`: potlačení špiček a zrnitosti (Gaussovy filtry se zachováním prachových pruhů v řádu stupňů), odečtení pozadí a zeměpisná obálka k přesné nule na |b| ≥ 48° (s okny pro LMC/SMC), klidná filmová expozice `1−exp(−1,3·L)` s částečnou desaturací proti přepalu jádra; mesh pásu končí na |b| = 55° a shader i fallback hrany stírají taperem 46–54°, takže hrana nikdy nekreslí krok. Tři varianty A/B/C (slabší/střední/silnější) sledují preset hvězd (`subtle`/`storybook`/`vivid`), explicitní `milky_way_style` je přebíjí jen pro rendery a CLI.
+- **III-B – Planety, model (`scripts/astronomy/planets.gd`):** heliocentrické polohy Mercury–Neptune z ořezané trigonometrické řady VSOP87 převzaté z Astronomy Engine (MIT) s korekcí světelného času a vizuální magnitudy portem `VisualMagnitude` (Mallama & Hilton 2018, u Saturnu včetně náklonu prstence). Pět jasných planet (Merkur, Venuše, Mars, Jupiter, Saturn) se počítá pro každý okamžik; Uran a Neptun jen na vyžádání. Naměřené maximum chyby proti JPL Horizons DE441 je ≤ 0,0091° v poloze a ≤ 0,182 mag v jasnosti (akceptační tolerance v kódu ≤ 0,10° a ≤ 0,20 mag, Saturn ≤ 0,30 mag); reference drží `tests/planet_checks.gd` proti `tools/astronomy/planet_references.json`.
+- **III-C – Planety, vykreslení (`planet_layer.gd`, `planets.gdshader`):** jedna sloučená vrstva bodů v **1 draw callu** bez blikání mezi snímky; okluze Měsícem, Sluncem a horizontem řeší hloubka a extinkce stejně ve shaderu i ve shader-free fallbacku. Venuše tak svítí jako Jitřenka ráno a Večernice večer ještě za soumraku, ostatní planety podle skutečné magnitudy a výšky.
+- **III-D – Sdílená viditelnost (`scripts/astronomy/sky_visibility.gd`):** jediný `SkyVisibility.evaluate` pro hvězdy, planety i Mléčnou dráhu — automatický soumrak podle skutečné výšky Slunce přes civilní −6°, nautický −12° a astronomický −18° (východ soumraku 0°), dál Měsíc (výška a fáze), počasí a stylizace. Manuální fáze zachovávají původní kotvy Etap I–II (večer/ráno −3,5°, noc plná tma), takže ruční hra se chová stejně jako ve 0.39.0.
+- **III-E – Zapojení a nastavení:** vrstvy visí na `AstronomicalSky` jako top-level uzly (nikdy pod škálovanou hvězdnou sférou), sdílejí okamžik, kameru a poloměr a mají shader i `standard` fallback bez vlastních shaderů; přepínače **Mléčná dráha** a **Planety** v `GraphicsSettings [sky]` (výchozí zapnuto) a v panelu Obloha, bez změny `WorldStore.VERSION := 43`. **Kontrakt klasické oblohy je explicitní:** klasický režim skryje hvězdy, Mléčnou dráhu, planety, Slunce i Měsíc a planety ani nevzorkuje. `AstronomicalSky.visible_sky_objects()` vrací jednotné deskriptory viditelných objektů (i prázdné pole v klasické obloze a ve Dni), připravené pro Etapu IV – Planetarium.
+
+### 13.2 Benchmarky (PC a Galaxy Tab A7 A/B/B/A, plné surové údaje v JSONu)
+
+Zdroj: [benchmarks/astronomical-sky-iii-a7-2026-12-14.json](benchmarks/astronomical-sky-iii-a7-2026-12-14.json). A = `7f42449` (0.39.0), B = Etapa III (`3064b6c` + benchmarkové přepínače `sky_milky_way`/`sky_planets`, herní kód beze změny). Skutečný provoz ve všech bězích (auta i vlaky ujela nenulovou vzdálenost). A7 = Galaxy Tab A7 (SM-T500, Adreno 610), 30 s na pohled, HitchViews both u klíčové scény; PC = RTX 4060 Laptop, OpenGL Compatibility, 1280×720. Hodnoty jsou mean / P95 celého snímku v ms, pokud není uvedeno jinak.
+
+Galaxy Tab A7, klíčová scéna noc za novu (2026-07-13 23:30, pořadí A1, B1, B2, A2 včetně přeinstalování APK mezi rameny):
+
+| Pohled | A1 | B1 | B2 | A2 |
+|---|---|---|---|---|
+| zblízka | 23,45 / 25,90 | 23,56 / 25,63 | 23,39 / 25,35 | 23,41 / 25,42 |
+| kabina | 25,07 / 31,53 | 26,16 / 32,82 | 26,09 / 33,04 | 25,07 / 31,20 |
+
+- Zblízka bez regrese (rozptyl A1–A2 je drift). Kabina nese konzistentně malou režii B cca +1,0 ms mean a +1,3 až +1,8 ms P95 (max 33,04 ms, stále pod rozpočtem A7 40 ms). Draw cally shodné (zblízka 232 vs 233, kabina 187,5 vs 187,7); primitivy B vyšší o cca 1,5 tisíce (zblízka).
+
+Galaxy Tab A7, další A/B scény (zblízka, pokud není uvedeno kabina):
+
+| Scéna | A | B | Poznámka |
+|---|---|---|---|
+| Noc za úplňku, zblízka | 23,99 / 26,12 | 24,21 / 26,25 | draw cally B +2 |
+| Noc za úplňku, kabina | 25,80 / 32,92 | 26,64 / 33,27 | mean B +0,84 ms |
+| Soumrak, Venuše + Jupiter | 24,00 / 26,19 | 23,98 / 26,00 | shodné; planetová vrstva +1 draw |
+| Stress kabina, nov (fixture) | 37,65 / 49,21 | 38,08 / 44,94 | B P95 lepší; obě revize nad 40 ms (stav před Etapou III) |
+| Noc za novu, mlha | 25,72 / 29,84 | 25,37 / 29,86 | P95 shodné; primitivy B nižší (mlha omezuje i pás) |
+| Standard fallback B, nov | — | 23,40 / 25,32 | srovnatelné s plnou shader B (23,56 / 25,63) |
+| Automatický den B, 75 s | — | 23,79 / 26,79 | 2 snímky > 45 ms, oba mimo přechod; přechod večer→noc v t = 51,18 s bez špičky |
+| Automatický den + období B, 75 s | — | 23,95 / 27,16 | 4 snímky > 45 ms; žádný periodický vzor každých cca 3,2 s |
+
+PC, noc za novu (P95 je saturace obnovovací frekvence 120 Hz, tj. 8,33/8,40 ms; proto rozhoduje mean a počet snímků > 45 ms; maxima cca 520 ms ve všech bězích jsou startovní okno, ne obloha):
+
+| Pohled | A | B | B standard |
+|---|---|---|---|
+| zblízka | 9,41 / 8,41 (7 snímků > 45 ms) | 8,47 / 8,39 (1) | 9,06 / 8,56 (5) |
+| kabina | 9,40 / 8,40 (7) | 9,06 / 8,40 (5) | — |
+
+Izolovaný rozpad režie Etapy III (A7, zblízka, nov, jen B přes `-ReuseInstalled`; mean / P95 / draw cally / primitivy):
+
+| Varianta | mean / P95 | Draw cally | Primitivy |
+|---|---|---|---|
+| Plná Etapa III (shader) | 23,56 / 25,63 | 233 | 167 090 |
+| Bez Mléčné dráhy | 23,43 / 25,43 | 232 | 165 553 |
+| Bez planet | 23,43 / 25,81 | 233 | 167 087 |
+| Bez Mléčné dráhy i planet | 23,44 / 25,29 | 232 | 165 551 |
+| Standard fallback | 23,40 / 25,32 | 233 | 163 257 |
+| Baseline A (0.39.0) | 23,45 / 25,90 | 232 | 165 554 |
+
+Mléčná dráha = +1 draw call a +1 537 primitiv, cca 0,0–0,2 ms; planety měřitelně 0 (stejné primitivy i draw cally, cena uvnitř téhož draw/objemu); bez obojího je B na primitivách i meanu shodná s A, takže samotný společný model viditelnosti nemá měřitelnou režii.
+
+- **APK:** A 104 856 770 B → B 105 244 472 B, tedy **+387 702 B (cca +388 KB)**; dominantní položkou je importovaná ETC2 textura Mléčné dráhy (1 398 172 B v assets). Raw `milky_way.png` se vedle `.ctex` **nedublikuje** (v APK je jen textura a 254 B sidecar `.import`). Počet záznamů v APK 776 → 789.
+- **Logcat na A7:** plný logcat po bězích B má **0 chybových řádků shaderů** `milky_way.gdshader`/`planets.gdshader` a **0 `SCRIPT ERROR`**; experimentátor navíc odmítá běh při jakékoli chybě Godotu během měření — všech 18 běhů prošlo.
+
+### 13.3 Příběh nezávislého review (Sol 6.2 Medium)
+
+Etapu III reviewovalo nezávislé vlákno GPT-6.2 Sol Medium (jen čtení) ve třech kolech; opravy prováděl pracovní agent, vedoucí nálezy posuzoval. První dvě kola řešila především architekturu vrstev (top-level uzly mimo hvězdnou sféru, jeden společný `SkyVisibility`, deterministický DayLight v capture nástrojích, throttle a snapy fallbacku). Závěrečné třetí kolo našlo čtyři závažné a jednu drobnou vadu:
+
+1. První hvězdy ve standardním fallbacku při velmi slabém soumraku (Slunce −1,1°, cíl cca 0,037) zůstaly prázdné, protože první krok rampy zapekl prázdný mesh a růst viditelnosti nikdy nedosáhl spouštěcího +0,04 ani hranice 0,05.
+2. Výstup capture/galerie neověřoval skutečnou normalizovanou cestu pod `%TEMP%` (chybějící `TEMP`, `..` a symlinky).
+3. Párování baseline 0.39.0 věřilo jen azimutu, volitelné skupině místo zaznamenané scény a výchozí nule u chybějícího JD; jas a HTML četly soubor odvozený z názvu, ne ověřenou cestu z metadat.
+4. Capture slučoval snímky napříč revizemi pod jednu novou top-level revizi a galerie mohla načíst osiřelá PNG podle názvu souboru místo platných záznamů v `metadata.json`.
+5. Levý popisek páru shader/standard byl v galerii natvrdo „Shader“ místo odvození ze zaznamenaného `renderer`.
+
+Všech pět nálezů je opraveno včetně regresního testu nízkého soumraku v `tests/deep_sky_integration_checks.gd`; galerie nad čerstvými rendery v `%TEMP%\vlacky-asky3-renders\` po opravách prochází beze selhání.
+
+### 13.4 Otevřené body
+
+- **Fyzické ověření PowerVR fallbacku na Moto G73 chybí:** zařízení nebylo při měření Etapy III připojeno (ověřeno v `adb devices` před měřením), takže pro Moto G73 nejsou žádná čísla. Standardní cesta je ověřená vynuceně na PC a výkonnostně na A7 (Adreno), ale skutečný PowerVR BXM — včetně vzhledu pásu a planet bez shaderů — zůstává otevřený, stejně jako byl v Etapě II před svým fyzickým ověřením.
+- **Vizuální schválení galerie uživatelem:** rendery a galerie v `%TEMP%\vlacky-asky3-renders\` čekají na posouzení vzhledu; teprve po něm dává smysl případný merge větve `experiment/astronomical-sky-iii` do `main` a vydání. Zelené testy a benchmarky nejsou souhlas s mergem.
+- Navazují Etapy IV (Planetarium nad hotovým `visible_sky_objects()`) a V (Sky Events).
