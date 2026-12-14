@@ -1395,7 +1395,7 @@ func _window_warmth_polish_checks(view) -> void:
 		var btex = bmat.albedo_texture if bmat != null else null
 		var bg := float(eff_of.call(bmat, float(texel_lum.call(bmat, glass_px.x, glass_px.y)))) if bmat != null else -1.0
 		var bm := float(eff_of.call(bmat, float(texel_lum.call(bmat, mull_px.x, mull_px.y)))) if bmat != null else -1.0
-		_check(view._window_build_bakes == 1, "3D build synchronously bakes only the current step (build bakes %d at warmth %.2f)" % [view._window_build_bakes, inten])
+		_check(view._window_build_bakes == (1 if step_i == 1 else 2), "3D build synchronously bakes step 1 plus the current step only (build bakes %d at warmth %.2f)" % [view._window_build_bakes, inten])
 		_check(bmat != null and btex != null and btex == view._window_texture_for_step(step_i), "Right after build at warmth %.2f the batch carries the exact step texture with the worker held back" % inten)
 		view._window_hold_steps = []
 		for i in 900:
@@ -1439,6 +1439,30 @@ func _window_warmth_polish_checks(view) -> void:
 	var ex_g := float(eff_of.call(exact2, float(texel_lum.call(exact2, glass_px.x, glass_px.y))))
 	var ex_m := float(eff_of.call(exact2, float(texel_lum.call(exact2, mull_px.x, mull_px.y))))
 	_check(absf(up_g - ex_g) <= 0.05 and absf(up_m - ex_m) <= 0.05, "Step-up glass and mullion brightness jump vs the exact step is at most 0.05 (glass %.3f mullion %.3f)" % [absf(up_g - ex_g), absf(up_m - ex_m)])
+	# Day build -> first warm step (review P3 round 8): with steps
+	# >= 2 held back, a build at intensity 0 still sync-bakes step 1,
+	# so jumping straight to 0.05 glows immediately on step 1's
+	# texture at the requested emission — no day-glass wait.
+	view._discard_window_bake_tasks()
+	view._window_hold_steps = []
+	for hs in range(2, 21):
+		view._window_hold_steps.append(hs)
+	_world.world_state.day_light_sample = {"phase": "day", "lights_on": true}
+	view._build_window_batch()
+	_world.world_state.day_light_sample = saved_sample
+	_check(view._window_build_bakes == 1, "Day build synchronously bakes only step 1 (got %d)" % view._window_build_bakes)
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.05}
+	view._sync_night_windows()
+	_world.world_state.day_light_sample = saved_sample
+	var jump_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	_check(jump_mat != null and jump_mat == view._window_night_material() and jump_mat.emission_enabled and jump_mat.emission_energy_multiplier > 0.0, "Day->0.05 jump with steps >=2 held glows immediately (warm material, no day-glass wait)")
+	_check(jump_mat != null and jump_mat.albedo_texture != null and jump_mat.albedo_texture == view._window_texture_for_step(1), "Day->0.05 jump uses the always-ready step 1 texture")
+	view._window_hold_steps = []
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
 	var sat_of := func(c: Color) -> float:
