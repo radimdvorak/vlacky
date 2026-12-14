@@ -17,9 +17,11 @@ extends RefCounted
 ## Algorithms: heliocentric J2000 positions from the VSOP87 truncated
 ## trigonometric series of Astronomy Engine (cosinekitty/astronomy), with
 ## the same ecliptic-to-equatorial rotation (VSOP87A/FK5 matrix), an
-## iterative down-leg light-time correction, and the Mallama & Hilton
-## (2018) visual magnitudes as implemented by Astronomy Engine
-## (including the Saturn ring-tilt term after Schlyter). See
+## iterative down-leg light-time correction, and the visual magnitudes:
+## a port of Astronomy Engine's `VisualMagnitude` — the Mallama &
+## Hilton (2018) phase curves (polynomial in phase angle plus
+## 5*log10(heliocentric * geocentric distance)) including Schlyter's
+## approximation of Saturn's ring tilt (`SaturnMagnitude`). See
 ## scripts/astronomy/THIRD_PARTY.md.
 ##
 ## Dictionary contract of planet_state (stable for the future planetarium

@@ -13,12 +13,20 @@ extends Node3D
 ## SkyMath.celestial_to_world_basis(lst, lat) -- the exact sidereal
 ## rotation the stars use, for ~0.001 ms of work.
 ##
-## Occlusion, in order: below the apparent horizon (`alt_apparent_deg`
-## <= 0) a planet is hidden, with the smooth extinction of
-## SkyVisibility.object_visibility above it; behind the Moon disc
-## (separation under the styled moon_angular_radius) or inside the Sun
-## glare gate (separation under max(1.5 sun radii, 3 deg)) it is
-## suppressed explicitly; terrain, buildings and the cab occlude it by
+## Occlusion, in order: one geometric altitude convention everywhere
+## (the direction the geometry is built from; the refracted apparent
+## altitude is only reported) — a planet whose centre does not clear
+## the horizon by its whole quad corner radius plus the maximal
+## 0.30 deg between-rebuild rotation is hidden, with the smooth
+## extinction of SkyVisibility.object_visibility above the gate;
+## behind the Moon disc (separation under the styled
+## moon_angular_radius) or inside the Sun glare gate (separation under
+## max(1.5 sun radii, 3 deg)) it is suppressed explicitly — in BOTH
+## renderers the suppressed planet gets no quad at all, so it cannot
+## even halo across the occluding disc while a sibling planet stays
+## drawn (the shader mesh rebuilds on the visible-planet bitmask,
+## the standard mesh on the quantized visibility key); terrain,
+## buildings and the cab occlude it by
 ## natural depth -- the sphere sits at radius * 0.992 with render
 ## priority 1, behind the Sun/Moon discs (2) and ahead of the stars (0)
 ## and the Milky Way (-1). At zero visible planets the layer hides
@@ -115,6 +123,15 @@ var _sample_lat := NAN
 var _sample_lon := NAN
 var _sample_generation := 0
 var _built_generation := -1
+## Sample generation the preallocated _live entries were built for;
+## steady frames update those dictionaries in place (0 allocations).
+var _live_generation := -1
+## Visible-planet bitmasks/quantized keys of the built meshes: an
+## individual planet appearing/disappearing (Moon/Sun occlusion)
+## rebuilds even while another planet stays visible (review P2/P3).
+var _shader_built_mask := -1
+var _std_built_mask := -1
+var _std_built_vis_key := 0
 var _last_sample_msec := -1000000
 ## Live evaluated planets of the last update (duplicated state dicts with
 ## current dir/alt/az, `visibility` alpha and `visible` flag).
@@ -191,10 +208,10 @@ static func mag_limit_fade(vmag: float, mag_limit: float) -> float:
 ## magnitude factor, horizon extinction, solar glare, lunar proximity)
 ## times the smooth planet magnitude-limit fade. The shader mirrors
 ## this term for term.
-static func object_alpha(vmag: float, alt_apparent_deg_value: float, sun_sep_deg: float,
+static func object_alpha(vmag: float, alt_deg_value: float, sun_sep_deg: float,
 		moon_sep_deg: float, env_vis: float, mag_limit: float,
 		moon_alt_deg_value: float, moon_k_value: float) -> float:
-	var base := SkyVisibility.object_visibility(vmag, alt_apparent_deg_value, sun_sep_deg,
+	var base := SkyVisibility.object_visibility(vmag, alt_deg_value, sun_sep_deg,
 		moon_sep_deg, env_vis, true, moon_alt_deg_value, moon_k_value)
 	return clampf(base * mag_limit_fade(vmag, mag_limit), 0.0, 1.0)
 
@@ -215,8 +232,12 @@ func set_sphere(center: Vector3, radius: float) -> void:
 
 
 func _ready() -> void:
-	renderer_kind = pick_renderer("auto", ShadowCompatibility.detect(), PlanetsShader != null)
-	renderer_resolved = true
+	# Respect a kind preset (and marked resolved) by the owning sky
+	# before add_child: a forced "standard"/"off" must never create
+	# the ShaderMaterial on the way into the tree (review P3).
+	if not renderer_resolved:
+		renderer_kind = pick_renderer("auto", ShadowCompatibility.detect(), PlanetsShader != null)
+		renderer_resolved = true
 	_ensure_nodes()
 	if renderer_kind == "shader":
 		_ensure_shader()
@@ -313,8 +334,12 @@ func set_renderer_kind(kind: String) -> void:
 			mesh_instance.visible = false
 
 
-## Hides the layer completely (0 draw calls) without sampling.
+## Hides the layer completely (0 draw calls) without sampling and
+## clears the live state, so live_planets()/visible_sky_objects()
+## can never report stale planets after a hide (review P2).
 func hide_layer() -> void:
+	_live = []
+	_visible_count = 0
 	visible = false
 	if mesh_instance != null:
 		mesh_instance.visible = false
@@ -337,16 +362,47 @@ func live_planets() -> Array:
 	return out
 
 
+## Bitmask of the currently visible planets over _live order.
+static func _visible_mask(live: Array) -> int:
+	var mask := 0
+	for i in live.size():
+		if bool((live[i] as Dictionary).get("visible", false)):
+			mask |= 1 << i
+	return mask
+
+
+## Quantized visibility key over every live planet: the visible
+## bitmask plus each per-planet alpha quantized to 1/16 steps. Any
+## individual planet appearing, disappearing (occlusion) or crossing
+## an alpha step changes the key, so mesh rebuilds never miss a
+## single-planet change while another planet stays visible.
+static func _visibility_key(live: Array) -> int:
+	var key := _visible_mask(live)
+	for i in live.size():
+		var alpha := clampf(float((live[i] as Dictionary).get("visibility", 0.0)), 0.0, 1.0)
+		var q := clampi(int(round(alpha * 16.0)), 0, 16)
+		key |= q << (8 + i * 5)
+	return key
+
+
 ## Shader-path mesh for the current sample: equatorial directions of
 ## date on the unit sphere, quad corners in UV, tint * baked brightness
-## in COLOR.rgb and the encoded vmag in COLOR.a. One surface, one draw.
+## in COLOR.rgb and the encoded vmag in COLOR.a. Only planets the CPU
+## evaluation marked visible get a quad — the per-planet occlusion
+## mask is enforced by geometry, so a planet behind the Moon disc or
+## in the Sun glare contributes strictly nothing (not even halo) even
+## though another planet keeps the layer drawn (review P2). One
+## surface, one draw.
 func _build_shader_mesh() -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var uvs := PackedVector2Array()
 	var indices := PackedInt32Array()
 	const CORNERS := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
+	var quad := 0
 	for i in _sampled.size():
+		if i < _live.size() and not bool((_live[i] as Dictionary).get("visible", false)):
+			continue
 		var planet: Dictionary = _sampled[i]
 		var tint: Color = planet["color_rgb"]
 		var vmag := float(planet["vmag"])
@@ -354,12 +410,14 @@ func _build_shader_mesh() -> ArrayMesh:
 		color.a = clampf((vmag + 5.0) / 8.0, 0.0, 1.0)
 		var dir: Vector3 = planet["eq_dir_date"]
 		for corner_index in 4:
-			var at := i * 4 + corner_index
 			vertices.append(dir)
 			colors.append(color)
 			uvs.append(CORNERS[corner_index])
-		var base := i * 4
+		var base := quad * 4
 		indices.append_array(PackedInt32Array([base, base + 1, base + 2, base, base + 2, base + 3]))
+		quad += 1
+	if quad == 0:
+		return ArrayMesh.new()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -395,6 +453,18 @@ func _build_standard_mesh(radius: float) -> ArrayMesh:
 		var ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
 		var tangent := dir.cross(ref).normalized()
 		var bitangent := dir.cross(tangent).normalized()
+		# Horizon belt check (the update_planets gate already clears
+		# the whole quad + the 0.30 deg rotation): never emit a quad
+		# with a corner at/below y = 0 in build space.
+		var corners_ok := true
+		for corner_index in 4:
+			var corner: Vector2 = CORNERS[corner_index]
+			var corner_pos: Vector3 = center + (tangent * corner.x + bitangent * corner.y) * size_world
+			if corner_pos.y <= 0.0:
+				corners_ok = false
+				break
+		if not corners_ok:
+			continue
 		for corner_index in 4:
 			var corner: Vector2 = CORNERS[corner_index]
 			vertices.append(center + (tangent * corner.x + bitangent * corner.y) * size_world)
@@ -447,26 +517,41 @@ func update_planets(jd_utc: float, lat_deg: float, lon_deg: float, env_vis: floa
 		_sample_generation += 1
 	# Rotate the stored directions of date by the exact sidereal basis
 	# of this instant and evaluate occlusion/visibility per planet.
+	# The preallocated _live dictionaries are updated in place (they
+	# are rebuilt once per ephemeris sample only), so steady frames
+	# allocate nothing; copies are made only by live_planets().
 	var cur_basis := SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd_utc, lon_deg), deg_to_rad(lat))
 	var sun_unit := sun_dir.normalized() if sun_dir.length_squared() > 0.0 else Vector3.ZERO
 	var moon_unit := moon_dir.normalized() if moon_dir.length_squared() > 0.0 else Vector3.ZERO
 	var moon_gate_deg := rad_to_deg(moon_radius_rad)
 	var sun_gate_deg := maxf(rad_to_deg(sun_radius_rad * 1.5), 3.0)
-	_live = []
+	if _live.size() != _sampled.size() or _live_generation != _sample_generation:
+		_live = []
+		for sampled_state in _sampled:
+			_live.append((sampled_state as Dictionary).duplicate())
+		_live_generation = _sample_generation
 	_visible_count = 0
-	for planet_state in _sampled:
-		var state: Dictionary = planet_state
+	for i in _sampled.size():
+		var state: Dictionary = _sampled[i]
+		var entry: Dictionary = _live[i]
 		var dir_now: Vector3 = (cur_basis * (state["eq_dir_date"] as Vector3)).normalized()
 		var altaz := SkyMath.world_dir_to_alt_az(dir_now)
 		var alt_geometric := rad_to_deg(altaz.x)
 		var alt_apparent := SunMoon.apparent_altitude_deg(alt_geometric)
 		var sun_sep := rad_to_deg(dir_now.angle_to(sun_unit)) if sun_unit != Vector3.ZERO else 180.0
 		var moon_sep := rad_to_deg(dir_now.angle_to(moon_unit)) if moon_unit != Vector3.ZERO else 180.0
+		# One altitude convention everywhere (geometric, the direction
+		# the geometry is built from — the shader's horizon term uses
+		# the same): the planet centre must clear the horizon by its
+		# whole quad corner radius (sqrt(2) * size_rad worst corner)
+		# plus the maximal 0.30 deg between-rebuild rotation, so no
+		# drawn corner can dip to/below y = 0 (review P2). The
+		# refracted apparent altitude is still reported on the entry.
+		var gate_rad := asin(clampf(sqrt(2.0) * planet_size_rad(float(state["vmag"]), style_size), 0.0, 1.0)) + MAX_DELTA_RAD
 		var alpha := 0.0
-		if alt_apparent > 0.0 and moon_sep >= moon_gate_deg and sun_sep >= sun_gate_deg:
-			alpha = object_alpha(float(state["vmag"]), alt_apparent, sun_sep, moon_sep,
+		if alt_geometric > rad_to_deg(gate_rad) and moon_sep >= moon_gate_deg and sun_sep >= sun_gate_deg:
+			alpha = object_alpha(float(state["vmag"]), alt_geometric, sun_sep, moon_sep,
 				env_vis, mag_limit, moon_alt_deg_value, moon_k_value)
-		var entry: Dictionary = state.duplicate()
 		entry["dir"] = dir_now
 		entry["alt_deg"] = alt_geometric
 		entry["alt_apparent_deg"] = alt_apparent
@@ -475,7 +560,6 @@ func update_planets(jd_utc: float, lat_deg: float, lon_deg: float, env_vis: floa
 		entry["visible"] = alpha > ALPHA_EPSILON
 		if bool(entry["visible"]):
 			_visible_count += 1
-		_live.append(entry)
 	var center := _sphere_center
 	var radius := _sphere_radius
 	if is_inside_tree():
@@ -487,12 +571,14 @@ func update_planets(jd_utc: float, lat_deg: float, lon_deg: float, env_vis: floa
 		_refresh_standard(cur_basis, center, radius, snap or jump, env_vis, mag_limit)
 		return
 	_ensure_shader()
-	if _built_generation != _sample_generation:
+	var current_mask := _visible_mask(_live)
+	if _built_generation != _sample_generation or _shader_built_mask != current_mask:
 		_shader_mesh = _build_shader_mesh()
 		_built_generation = _sample_generation
+		_shader_built_mask = current_mask
 	_apply_renderer_to_instance()
 	transform = Transform3D(cur_basis.scaled(Vector3.ONE * radius * SPHERE_RADIUS_FACTOR), center)
-	var shown := _visible_count > 0 and _shader_mesh != null
+	var shown := _visible_count > 0 and _shader_mesh != null and _shader_mesh.get_surface_count() > 0
 	visible = shown
 	mesh_instance.visible = shown
 	if not shown:
@@ -536,12 +622,21 @@ func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, hard: b
 	var target_visible := _visible_count > 0
 	var now := Time.get_ticks_msec()
 	var env_changed := _std_built and (absf(env_vis - _std_built_env) >= 0.05 or absf(mag_limit - _std_built_limit) >= 0.5)
+	# Individual visibility/occlusion changes (quantized key over all
+	# planets) always rebuild: a planet appearing behind the Moon
+	# while another stays visible must not leave its quad drawn. The
+	# bitmask change is hard (immediate, the mesh is 5 quads); pure
+	# alpha-step changes ride the throttled movement rebuild.
+	var current_mask := _visible_mask(_live)
+	var current_key := _visibility_key(_live)
+	var mask_changed := _std_built and current_mask != _std_built_mask
+	var key_changed := _std_built and current_key != _std_built_vis_key
 	var hard_now := hard or not _std_built or absf(radius - _std_built_radius) > 0.5 \
 		or not is_equal_approx(style_brightness, _std_built_brightness) \
 		or not is_equal_approx(style_size, _std_built_size) \
-		or target_visible != _std_was_visible
+		or target_visible != _std_was_visible or mask_changed
 	var movement_due := _std_built and target_visible and now - _std_last_rebuild_msec >= REBUILD_MIN_INTERVAL_MSEC \
-		and (env_changed or _sample_generation != _std_built_generation)
+		and (env_changed or _sample_generation != _std_built_generation or key_changed)
 	if target_visible and (hard_now or movement_due):
 		var built_mesh := _build_standard_mesh(radius)
 		standard_rebuilds += 1
@@ -554,6 +649,8 @@ func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, hard: b
 		_std_built_brightness = style_brightness
 		_std_built_size = style_size
 		_std_built_generation = _sample_generation
+		_std_built_mask = current_mask
+		_std_built_vis_key = current_key
 		mesh_instance.mesh = built_mesh if built_mesh.get_surface_count() > 0 else null
 	_std_was_visible = target_visible
 	if _std_built and _rotation_angle(basis * _std_built_basis.inverse()) <= MAX_DELTA_RAD:

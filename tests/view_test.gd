@@ -121,6 +121,7 @@ func _run() -> void:
 	preload("res://tests/milky_way_checks.gd").run(_check)
 	preload("res://tests/planet_checks.gd").run(_check)
 	preload("res://tests/deep_sky_integration_checks.gd").run(_check)
+	await preload("res://tests/deep_sky_integration_checks.gd").run_in_tree(self, _check)
 	preload("res://tests/visibility_checks.gd").run(_check)
 	_day_clock_checks(toolbar)
 	_palette_layer_checks()
@@ -1014,6 +1015,34 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_check(view.horizon_builds - builds_before <= 2, "Horizon ring geometry builds at most twice per automatic day (%d)" % (view.horizon_builds - builds_before))
 	_check(_world.full_environment_applies == full_before, "Automatic day in 3D never runs the full environment apply (%d extra)" % (_world.full_environment_applies - full_before))
 	_check(_world._light_dirty_2d, "Automatic transitions in 3D defer the 2D redraws behind the dirty flag")
+	# Live Main twilight (review P2): stepping Main's automatic clock
+	# through the evening drives the star sphere's SkyVisibility
+	# outputs (single source for stars/planets/Milky Way) smoothly
+	# from day to full night.
+	var live_sky = view.astronomical_sky
+	var live_ok := live_sky != null
+	var live_prev := -1.0
+	var live_first := -1.0
+	var live_last := -1.0
+	if live_ok:
+		for progress_step in 16:
+			var progress_value := 0.70 + float(progress_step) * 0.02
+			_world.sky_state.time.set_clock_progress(progress_value)
+			_world._day_progress = progress_value
+			_world._refresh_day_light()
+			live_sky.refresh(_world.world_state, 0.0, true)
+			var star_value := float(live_sky._sky_vis.get("star_visibility", -1.0))
+			if live_first < 0.0:
+				live_first = star_value
+			live_last = star_value
+			if star_value < live_prev - 1e-9:
+				live_ok = false
+			live_prev = star_value
+	# (The midnight ceiling here is the summer solstice minimum Sun
+	# altitude modulated by whatever moon the game date carries, so
+	# the assertion is deepening past civil twilight, not a hard 0.9.)
+	_check(live_ok and live_last > live_first + 0.3 and live_last > 0.65,
+		"Live Main automatic twilight deepens star visibility (%.2f -> %.2f)" % [live_first, live_last])
 	# A manual player choice still takes the full apply (and clears the deferral).
 	_world._set_day_phase("evening")
 	_check(_world.full_environment_applies == full_before + 1 and not _world._light_dirty_2d, "Manual phase choice in 3D runs one full apply")

@@ -23,7 +23,7 @@ const WorldStore := preload("res://scripts/world_store.gd")
 
 const LAT := 49.0
 const LON := 16.0
-const DESCRIPTOR_KEYS := ["id", "kind", "body_key", "name_key", "ra_deg", "dec_deg", "alt_deg", "az_deg", "dir", "vmag", "visible", "color_rgb"]
+const DESCRIPTOR_KEYS := ["id", "kind", "body_key", "name_key", "ra_deg", "dec_deg", "alt_deg", "az_deg", "dir", "vmag", "visible", "color_rgb", "epoch", "ra_j2000_deg", "dec_j2000_deg"]
 
 
 static func run(check: Callable) -> void:
@@ -33,6 +33,82 @@ static func run(check: Callable) -> void:
 	_curve_checks(check)
 	_layer_checks(check)
 	_integration_checks(check, catalog)
+
+
+## In-tree regression (review P1): the Milky Way and planet layers
+## must hang off the sky host with top_level = true — never under the
+## scaled/rotated star sphere — or Godot multiplies the sphere
+## transform into theirs (radius^2, broken orientation) and hiding
+## the star sphere hides twilight planets. Runs inside the real
+## SceneTree with the camera away from the origin (called from
+## view_test.gd, which owns the tree).
+static func run_in_tree(tree: SceneTree, check: Callable) -> void:
+	var host := Node3D.new()
+	tree.root.add_child(host)
+	var cam := Camera3D.new()
+	cam.far = 250.0
+	host.add_child(cam)
+	cam.global_position = Vector3(40, 18, -25)
+	cam.current = true
+	var sky = AstronomicalSky.new()
+	sky.state = SkyState.new()
+	sky.state.sky_renderer_request = "shader"
+	sky.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+	host.add_child(sky)
+	sky.refresh(_source("night"), 0.0, true)
+	check.call(sky.milky_way_layer != null and sky.planet_layer != null, "In-tree night sky creates both deep layers")
+	if sky.milky_way_layer != null and sky.planet_layer != null:
+		check.call(sky.milky_way_layer.get_parent() == host and sky.planet_layer.get_parent() == host, "Deep layers parent to the sky host, not the star sphere")
+		check.call(sky.milky_way_layer.top_level and sky.planet_layer.top_level, "Deep layers are top_level (parent transform never multiplied in)")
+		check.call(sky.milky_way_layer.global_position.distance_to(cam.global_position) < 0.01
+			and sky.planet_layer.global_position.distance_to(cam.global_position) < 0.01,
+			"Deep layers centre on the off-origin camera (40, 18, -25)")
+		var mw_scale: float = sky.milky_way_layer.global_transform.basis.get_scale().x
+		var pl_scale: float = sky.planet_layer.global_transform.basis.get_scale().x
+		check.call(absf(mw_scale - 225.0) < 1.0 and absf(pl_scale - 225.0 * 0.992) < 1.0 and mw_scale < 1000.0,
+			"Layer scale is the radius once, not radius squared (MW %.1f, planets %.1f)" % [mw_scale, pl_scale])
+		var jd: float = sky.state.resolve_jd_utc()
+		var gal_basis := SkyMath.galactic_to_world_basis(jd, LAT, LON, true)
+		var mw_on: Basis = sky.milky_way_layer.global_transform.basis.orthonormalized()
+		check.call(rad_to_deg((mw_on * Vector3.RIGHT).angle_to(gal_basis * Vector3.RIGHT)) < 0.05,
+			"Galactic centre orientation matches SkyMath in the real tree")
+		var live_now: Array = sky.planet_layer.live_planets()
+		var planet_orient_ok := not live_now.is_empty()
+		if planet_orient_ok:
+			var pl_on: Basis = sky.planet_layer.global_transform.basis.orthonormalized()
+			var first_live: Dictionary = live_now[0]
+			planet_orient_ok = rad_to_deg((pl_on * (first_live["eq_dir_date"] as Vector3)).angle_to(first_live["dir"])) < 0.05
+		check.call(planet_orient_ok, "Live planet orientation matches SkyMath/Planets in the real tree")
+	# Twilight independence: Venus is up while the star sphere can be
+	# hidden — hiding the sphere must never hide the planet layer.
+	sky.state.set_custom_datetime(2026, 4, 15, 20, 0, 0.0, 120)
+	sky.refresh(_source("evening"), 0.0, true)
+	var venus_up := sky.planet_layer != null and not _live_by_key(sky.planet_layer.live_planets(), "venus").is_empty()
+	sky.visible = false
+	check.call(venus_up and sky.planet_layer != null and sky.planet_layer.is_visible_in_tree(),
+		"Hidden star sphere does not hide twilight Venus (top_level host)")
+	# Leaving the tree cleans the host attachments up (review P1):
+	# _exit_tree queue-frees them, so they are gone a frame later.
+	host.remove_child(sky)
+	sky.free()
+	await tree.process_frame
+	check.call(host.get_child_count() == 1, "_exit_tree removes the top_level attachments from the host (only the camera remains)")
+	# Forced standard in the real tree: _ready must not create the
+	# layers' ShaderMaterials on the way in (review P3).
+	var sky_std = AstronomicalSky.new()
+	sky_std.state = SkyState.new()
+	sky_std.state.sky_renderer_request = "standard"
+	sky_std.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+	host.add_child(sky_std)
+	sky_std.refresh(_source("night"), 0.0, true)
+	check.call(sky_std.milky_way_layer != null and sky_std.planet_layer != null
+		and sky_std.milky_way_layer.material == null and sky_std.planet_layer.material == null
+		and sky_std.milky_way_layer.is_layer_visible(),
+		"In-tree forced standard creates no layer ShaderMaterial and still draws")
+	host.remove_child(sky_std)
+	sky_std.free()
+	await tree.process_frame
+	host.free()
 
 
 static func _make_sky(kind: String, catalog) -> AstronomicalSky:
@@ -183,20 +259,29 @@ static func _layer_checks(check: Callable) -> void:
 	check.call(layer.visible_planet_count() >= 2, "Venus and Jupiter are visible at evening twilight (got %d)" % layer.visible_planet_count())
 	var venus_live := _live_by_key(layer.live_planets(), "venus")
 	check.call(not venus_live.is_empty() and float(venus_live["alt_deg"]) > 10.0, "Evening Venus is live above 10 degrees")
-	# One merged mesh for the five naked-eye planets (20 verts, 10 tris);
+	# One merged mesh carrying exactly the CPU-visible planets (the
+	# per-planet occlusion mask is enforced by geometry: a suppressed
+	# planet gets no quad and cannot halo across the occluder);
 	# Uranus/Neptune join only with include_outer.
 	var mesh: ArrayMesh = layer.mesh_instance.mesh
 	check.call(mesh != null and mesh.get_surface_count() == 1, "Planet shader mesh is a single surface (one draw call)")
 	var arrays: Array = mesh.surface_get_arrays(0)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
-	check.call(verts.size() == 20 and indices.size() == 30, "Five planet quads baked (20 verts, 10 triangles, got %d/%d)" % [verts.size(), indices.size()])
-	# Steady frames: no resample, no uniform writes.
+	check.call(verts.size() == layer.visible_planet_count() * 4 and indices.size() == verts.size() / 4 * 6,
+		"Shader mesh carries exactly the visible planet quads (%d verts, %d triangles, %d planets)" % [verts.size(), indices.size() / 3, layer.visible_planet_count()])
+	# Steady frames: no resample, no uniform writes, and the
+	# preallocated live-state dictionaries are updated in place
+	# (same instances — copies happen only in live_planets()).
 	var samples0: int = layer.planet_samples
 	var writes0: int = layer.uniform_writes
+	var live_entry_before: Dictionary = layer._live[0]
+	live_entry_before["__inplace_probe__"] = 1
 	for repeat in 3:
 		layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, false)
 	check.call(layer.planet_samples == samples0 and layer.uniform_writes == writes0, "Steady planet frames add no samples and no uniform writes")
+	check.call((layer._live[0] as Dictionary).has("__inplace_probe__"), "Steady planet frames reuse the preallocated live entries (0 allocations)")
+	(layer._live[0] as Dictionary).erase("__inplace_probe__")
 	# Between samples the stored directions rotate exactly with the
 	# sidereal basis: 30 s later the live direction matches a fresh
 	# ephemeris to a twentieth of a degree.
@@ -215,11 +300,89 @@ static func _layer_checks(check: Callable) -> void:
 	check.call(_live_by_key(layer.live_planets(), "venus").is_empty(), "Venus behind the Moon disc is suppressed")
 	layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, true)
 	check.call(not _live_by_key(layer.live_planets(), "venus").is_empty(), "Venus returns with the true Sun/Moon directions")
+	# Regression (review P2): with Venus behind the Moon disc while
+	# Jupiter stays visible, neither renderer may draw Venus — the
+	# shader mesh carries no Venus quad (mask enforced by geometry,
+	# no halo across the disc) and the standard mesh likewise, while
+	# Jupiter keeps a lit quad with alpha > 0 in both.
+	var venus_state: Dictionary = Planets.planet_state("venus", jd, LAT, LON)
+	var jupiter_state: Dictionary = Planets.planet_state("jupiter", jd, LAT, LON)
+	var venus_eq: Vector3 = venus_state["eq_dir_date"]
+	var jupiter_eq: Vector3 = jupiter_state["eq_dir_date"]
+	layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], venus_state["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, deg_to_rad(2.0), true)
+	var shader_occl_mesh: ArrayMesh = layer.mesh_instance.mesh
+	var shader_occl_verts: PackedVector3Array = shader_occl_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if shader_occl_mesh != null and shader_occl_mesh.get_surface_count() > 0 else PackedVector3Array()
+	var venus_quad_found := false
+	var jupiter_quad_found := false
+	for q in shader_occl_verts.size() / 4:
+		var quad_dir: Vector3 = shader_occl_verts[q * 4]
+		if rad_to_deg(quad_dir.angle_to(venus_eq)) < 0.05:
+			venus_quad_found = true
+		if rad_to_deg(quad_dir.angle_to(jupiter_eq)) < 0.05:
+			jupiter_quad_found = true
+	check.call(_live_by_key(layer.live_planets(), "venus").is_empty() and not _live_by_key(layer.live_planets(), "jupiter").is_empty()
+		and not venus_quad_found and jupiter_quad_found,
+		"Shader path: Moon-occluded Venus has no quad while Jupiter draws")
+	var std_occl = PlanetLayer.new()
+	std_occl.set_renderer_kind("standard")
+	std_occl.set_sphere(Vector3.ZERO, 225.0)
+	std_occl.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], venus_state["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, deg_to_rad(2.0), true)
+	var std_occl_mesh: ArrayMesh = std_occl.mesh_instance.mesh
+	var std_occl_ok := std_occl_mesh != null and std_occl_mesh.get_surface_count() > 0
+	var std_venus_found := false
+	var std_jupiter_lit := false
+	if std_occl_ok:
+		var occl_arrays: Array = std_occl_mesh.surface_get_arrays(0)
+		var occl_verts: PackedVector3Array = occl_arrays[Mesh.ARRAY_VERTEX]
+		var occl_colors: PackedColorArray = occl_arrays[Mesh.ARRAY_COLOR]
+		for q in occl_verts.size() / 4:
+			var centroid: Vector3 = (occl_verts[q * 4] + occl_verts[q * 4 + 1] + occl_verts[q * 4 + 2] + occl_verts[q * 4 + 3]) * 0.25
+			if rad_to_deg(centroid.normalized().angle_to(venus_state["dir"])) < 0.5:
+				std_venus_found = true
+			if rad_to_deg(centroid.normalized().angle_to(jupiter_state["dir"])) < 0.1 and occl_colors[q * 4].a > 0.0:
+				std_jupiter_lit = true
+	check.call(std_occl_ok and not std_venus_found and std_jupiter_lit,
+		"Standard path: Moon-occluded Venus has no quad (alpha 0) while Jupiter draws lit")
+	# The same occlusion change WITHOUT a snap (no resample) must
+	# still rebuild the standard mesh via the quantized visibility
+	# key — Jupiter staying visible must not mask Venus's exit.
+	var key_rebuilds0: int = std_occl.standard_rebuilds
+	std_occl.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, false)
+	check.call(std_occl.standard_rebuilds > key_rebuilds0 and not _live_by_key(std_occl.live_planets(), "venus").is_empty(),
+		"Visibility-key change rebuilds the standard mesh without a snap")
+	std_occl.free()
+	# Geometric horizon gate: Jupiter at alt ~1.1 deg (2026-02-19
+	# evening rise, opposition) sits inside its quad-corner + 0.30 deg
+	# gate, so it stays hidden and no drawn standard vertex touches
+	# the horizon band.
+	var jd_low := 2461042.16667
+	var sun_low: Dictionary = SunMoon.sun_state(jd_low, LAT, LON)
+	var moon_low: Dictionary = SunMoon.moon_state(jd_low, LAT, LON)
+	var vis_low: Dictionary = SkyVisibility.evaluate(float(sun_low["alt_apparent_deg"]), float(moon_low["alt_apparent_deg"]), float(moon_low["k"]), "clear", "night", false, "storybook")
+	var low_state: Dictionary = Planets.planet_state("jupiter", jd_low, LAT, LON)
+	check.call(float(low_state["alt_deg"]) > 0.5 and float(low_state["alt_deg"]) < 2.0,
+		"Low-Jupiter probe instant has Jupiter just above the horizon (alt %.2f)" % float(low_state["alt_deg"]))
+	var low_layer = PlanetLayer.new()
+	low_layer.set_renderer_kind("standard")
+	low_layer.set_sphere(Vector3.ZERO, 225.0)
+	low_layer.update_planets(jd_low, LAT, LON, float(vis_low["planet_visibility"]), float(vis_low["planet_mag_limit"]), sun_low["dir"], moon_low["dir"], float(moon_low["alt_apparent_deg"]), float(moon_low["k"]), deg_to_rad(float(sun_low["angular_diameter_deg"])) * 0.5, deg_to_rad(0.27), true)
+	var low_ok := _live_by_key(low_layer.live_planets(), "jupiter").is_empty()
+	if low_layer.mesh_instance.mesh != null and low_layer.mesh_instance.mesh.get_surface_count() > 0:
+		var low_verts: PackedVector3Array = low_layer.mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for vpos in low_verts:
+			if vpos.normalized().y <= sin(deg_to_rad(0.30)):
+				low_ok = false
+	check.call(low_ok, "Geometric horizon gate hides the low Jupiter and keeps every standard vertex above the 0.30 deg band")
+	low_layer.free()
+	# hide_layer clears the live state completely.
+	layer.hide_layer()
+	check.call(layer.live_planets().is_empty() and layer.visible_planet_count() == 0 and not layer.visible, "hide_layer clears the live planet state")
+	layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, true)
 	# include_outer adds Uranus and Neptune quads on the next sample.
 	layer.include_outer = true
 	layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, true)
 	var outer_verts: PackedVector3Array = layer.mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	check.call(outer_verts.size() == 28, "include_outer bakes all seven planets (28 verts, got %d)" % outer_verts.size())
+	check.call(outer_verts.size() == layer.visible_planet_count() * 4, "include_outer samples all seven planets and bakes the visible quads (%d verts, %d planets)" % [outer_verts.size(), layer.visible_planet_count()])
 	layer.include_outer = false
 	layer.update_planets(jd, LAT, LON, env_vis, mag_limit, sun["dir"], moon["dir"], float(moon["alt_apparent_deg"]), float(moon["k"]), sun_radius, moon_radius, true)
 	# The "off" renderer hides everything and samples nothing.
@@ -305,6 +468,16 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	# symmetric, so the bright planets show there too (Jitřenka side).
 	evening_sky.refresh(_source("morning"), 0.0, true)
 	check.call(not _live_by_key(evening_sky.planet_layer.live_planets(), "venus").is_empty(), "Venus also shines at manual morning twilight")
+	# Hidden layers never report planets: disabled planets (and the
+	# hide_layer() clearing behind it) empty the planet descriptors
+	# even though the ephemeris was live a moment ago (review P2).
+	evening_sky.state.planets_enabled = false
+	evening_sky.refresh(_source("morning"), 0.0, true)
+	var disabled_planets_ok := true
+	for entry in evening_sky.visible_sky_objects(true):
+		if str((entry as Dictionary).get("kind", "")) == "planet":
+			disabled_planets_ok = false
+	check.call(disabled_planets_ok and evening_sky.planet_layer.live_planets().is_empty(), "Disabled planets report no descriptors (hidden layer stays hidden)")
 	_free_sky(evening_sky)
 	# Conjunction evening (2026-01-15 18:00 CET): Venus is gone.
 	var conj_sky = _make_sky("shader", catalog)
@@ -321,7 +494,8 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	check.call(absf(night_sky._mw_vis - 1.0) < 0.01, "Moonless night Milky Way visibility is full (got %.3f)" % night_sky._mw_vis)
 	check.call(night_sky.milky_way_layer.variant == "B", "Storybook preset drives Milky Way variant B")
 	var new_limit := float(night_sky.material.get_shader_parameter("mag_limit"))
-	check.call(absf(new_limit - AstronomicalSky.star_mag_limit_with_moon(1.0, -0.3, 0.0)) < 1e-6, "Moon-down star magnitude limit is the Etapa I/II value (got %.3f)" % new_limit)
+	check.call(absf(new_limit - night_sky._star_mag_limit) < 1e-6 and new_limit > 6.0, "Moon-down star magnitude limit is the SkyVisibility night value written verbatim (got %.3f)" % new_limit)
+	check.call(absf(float(night_sky.material.get_shader_parameter("cloud_attenuation")) - float(night_sky._sky_vis["weather_attenuation"])) < 1e-6, "Star weather attenuation is the SkyVisibility value (single source)")
 	var night_objects: Array = night_sky.visible_sky_objects(true, 2.5)
 	var star_count := 0
 	var kinds := {}
@@ -338,6 +512,28 @@ static func _integration_checks(check: Callable, catalog) -> void:
 				shape_ok = false
 	check.call(shape_ok and star_count > 0, "Star descriptors are capped, above the horizon and complete (%d stars)" % star_count)
 	check.call(not kinds.has("sun") and not kinds.has("moon"), "No Sun/Moon descriptors while both are below the horizon")
+	# Epoch unification (review P2): every descriptor's ra_deg/dec_deg
+	# is the equinox of date — reconstructing the world direction
+	# through the celestial (no-precession) basis must reproduce the
+	# descriptor dir, and the J2000 pair must precess onto the same
+	# of-date direction, for stars and planets alike.
+	var epoch_ok := true
+	var epoch_checked := 0
+	var jd_night_epoch: float = night_sky._last_jd
+	var celestial_epoch := SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd_night_epoch, LON), deg_to_rad(LAT))
+	var prec_epoch := SkyMath.precession_matrix_j2000_to_date(jd_night_epoch + SkyMath.TT_MINUS_UTC_SECONDS / 86400.0)
+	for entry in night_objects:
+		var obj: Dictionary = entry
+		if str(obj.get("epoch", "")) != "date":
+			epoch_ok = false
+		var date_vec := SkyMath.j2000_unit_vector(deg_to_rad(float(obj["ra_deg"])), deg_to_rad(float(obj["dec_deg"])))
+		if rad_to_deg((celestial_epoch * date_vec).normalized().angle_to((obj["dir"] as Vector3).normalized())) > 0.05:
+			epoch_ok = false
+		var j2000_vec := SkyMath.j2000_unit_vector(deg_to_rad(float(obj["ra_j2000_deg"])), deg_to_rad(float(obj["dec_j2000_deg"])))
+		if rad_to_deg((prec_epoch * j2000_vec).normalized().angle_to(date_vec)) > 0.05:
+			epoch_ok = false
+		epoch_checked += 1
+	check.call(epoch_ok and epoch_checked > 0, "All descriptors use equinox-of-date RA/Dec with a consistent J2000 pair (%d checked)" % epoch_checked)
 	# Steady frames at night: nothing sampled, nothing written, in
 	# either renderer (shader here; standard below).
 	var sky_writes0: int = night_sky.uniform_writes
@@ -364,7 +560,7 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	check.call(full_sky._mw_vis > 0.2 and full_sky._mw_vis < 0.55, "Full Moon thins but does not erase the Milky Way (got %.3f)" % full_sky._mw_vis)
 	check.call(full_sky.milky_way_layer.is_layer_visible() and full_sky._visibility > 0.5, "Stars and band survive the full Moon")
 	var full_limit := float(full_sky.material.get_shader_parameter("mag_limit"))
-	check.call(full_limit < new_limit - 0.5 and full_limit > new_limit - 0.9, "Full Moon lowers the star limit by ~0.7 mag (%.2f -> %.2f)" % [new_limit, full_limit])
+	check.call(full_limit < new_limit - 1.5 and full_limit > new_limit - 2.7, "Full Moon lowers the star limit by the SkyVisibility wash (~2.2 mag at full wash, %.2f -> %.2f)" % [new_limit, full_limit])
 	var full_objects: Array = full_sky.visible_sky_objects(true, 0.5)
 	var has_moon := false
 	for entry in full_objects:
@@ -418,14 +614,17 @@ static func _integration_checks(check: Callable, catalog) -> void:
 		if std_entry.is_empty() or rad_to_deg((shader_entry["dir"] as Vector3).angle_to(std_entry["dir"])) > 0.1:
 			agree = false
 	check.call(agree and std_evening.planet_layer.visible_planet_count() == shader_evening.planet_layer.visible_planet_count(), "Shader and standard planet directions agree")
+	check.call(std_evening.milky_way_layer == null or std_evening.milky_way_layer.material == null, "Forced standard never creates the Milky Way ShaderMaterial")
+	check.call(std_evening.planet_layer.material == null, "Forced standard never creates the planet ShaderMaterial")
 	var std_rebuilds0: int = std_evening.planet_layer.standard_rebuilds
 	var std_samples0: int = std_evening.planet_layer.planet_samples
 	for repeat in 3:
 		std_evening.refresh(_source("evening"), 0.0, false)
 	check.call(std_evening.planet_layer.standard_rebuilds == std_rebuilds0 and std_evening.planet_layer.planet_samples == std_samples0, "Steady standard evening frames rebuild and sample nothing")
 	_free_sky(shader_evening)
-	# Band orientation: a standard-mesh vertex direction equals the
-	# galactic basis applied to the shader mesh's object direction.
+	# Band orientation: the standard mesh is the clipped band, so for
+	# every probed shader object direction above the horizon guard a
+	# standard vertex with the galactic-basis image direction exists.
 	var shader_night = _make_sky("shader", catalog)
 	shader_night.state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
 	shader_night.refresh(_source("night"), 0.0, true)
@@ -436,13 +635,20 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	var gal_basis := SkyMath.galactic_to_world_basis(jd_night, LAT, LON, true)
 	var shader_verts: PackedVector3Array = shader_night.milky_way_layer.mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	var std_verts_mw: PackedVector3Array = std_night.milky_way_layer.mesh_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var band_ok := shader_verts.size() == std_verts_mw.size() and shader_verts.size() > 0
+	var band_ok := not std_verts_mw.is_empty()
+	var band_probes := 0
 	if band_ok:
-		for probe_index in [0, 100, 400, 800, shader_verts.size() - 1]:
+		for probe_index in range(0, shader_verts.size(), 97):
 			var expected: Vector3 = (gal_basis * shader_verts[probe_index]).normalized()
-			if rad_to_deg(expected.angle_to(std_verts_mw[probe_index].normalized())) > 0.1:
+			if expected.y <= 0.16:
+				continue
+			band_probes += 1
+			var best_angle := 999.0
+			for sv in std_verts_mw:
+				best_angle = minf(best_angle, rad_to_deg(sv.normalized().angle_to(expected)))
+			if best_angle > 0.1:
 				band_ok = false
-	check.call(band_ok, "Standard Milky Way vertices match the shader galactic orientation")
+	check.call(band_ok and band_probes >= 2, "Standard Milky Way vertices match the shader galactic orientation (%d probes)" % band_probes)
 	# Regression: steady standard frames must keep the built band mesh
 	# (the renderer apply step must not null it between rebuilds).
 	var mw_rebuilds0: int = std_night.milky_way_layer.standard_rebuilds
@@ -451,3 +657,47 @@ static func _integration_checks(check: Callable, catalog) -> void:
 	_free_sky(std_evening)
 	_free_sky(shader_night)
 	_free_sky(std_night)
+	# Automatic twilight through the single SkyVisibility source
+	# (review P2): stepping a real evening (2026-04-15, CEST) with
+	# day_auto on must deepen stars, planets and the Milky Way
+	# together and smoothly — the star uniforms are the evaluated
+	# SkyVisibility outputs verbatim, and Venus emerges while the
+	# stars are still faint.
+	var auto_sky = _make_sky("shader", catalog)
+	var auto_source = _source("evening")
+	auto_source.day_auto = true
+	var prev_star := -1.0
+	var prev_planet := -1.0
+	var prev_mw := -1.0
+	var monotonic := true
+	var first_star := -1.0
+	var last_star := -1.0
+	var last_mw := -1.0
+	var venus_early := false
+	for step in 13:
+		var minute_of_day := 19 * 60 + 30 + step * 15
+		auto_sky.state.set_custom_datetime(2026, 4, 15, minute_of_day / 60, minute_of_day % 60, 0.0, 120)
+		auto_sky.refresh(auto_source, 0.0, true)
+		var star_now: float = auto_sky._visibility
+		var planet_now := float(auto_sky._sky_vis.get("planet_visibility", 0.0))
+		var mw_now: float = auto_sky._mw_vis
+		if first_star < 0.0:
+			first_star = star_now
+		last_star = star_now
+		last_mw = mw_now
+		if star_now < prev_star - 1e-9 or planet_now < prev_planet - 1e-9 or mw_now < prev_mw - 1e-9:
+			monotonic = false
+		prev_star = star_now
+		prev_planet = planet_now
+		prev_mw = mw_now
+		if auto_sky.planet_layer != null and not _live_by_key(auto_sky.planet_layer.live_planets(), "venus").is_empty() and star_now < 0.35:
+			venus_early = true
+	check.call(monotonic and last_star > first_star + 0.2 and last_mw > 0.0,
+		"Automatic twilight deepens stars and Milky Way together (stars %.2f -> %.2f, MW %.3f)" % [first_star, last_star, last_mw])
+	check.call(venus_early, "Venus emerges in automatic twilight while stars are still faint (<0.35)")
+	check.call(absf(float(auto_sky.material.get_shader_parameter("mag_limit")) - auto_sky._star_mag_limit) < 1e-6
+		and absf(float(auto_sky.material.get_shader_parameter("cloud_attenuation")) - auto_sky._star_weather_att) < 1e-6,
+		"Star uniforms come verbatim from the single SkyVisibility evaluation")
+	check.call(auto_sky._sky_vis.has("star_visibility") and auto_sky._sky_vis.has("planet_visibility") and auto_sky._sky_vis.has("milky_way_visibility"),
+		"One evaluation carries stars, planets and Milky Way")
+	_free_sky(auto_sky)

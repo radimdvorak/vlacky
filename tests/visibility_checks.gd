@@ -47,6 +47,10 @@ static func _manual_mode_checks(check: Callable) -> void:
 	check.call(float(evening["milky_way_visibility"]) < 0.05, "Manual evening has no Milky Way (%.3f)" % float(evening["milky_way_visibility"]))
 	check.call(float(evening["star_mag_limit"]) > 0.5 and float(evening["star_mag_limit"]) < 2.5,
 		"Manual evening star limit fits bright stars only (%.1f)" % float(evening["star_mag_limit"]))
+	# Etapa I/II visual contract (the star sphere's shipped look): the
+	# manual evening is ~0.28 star visibility at a ~2.0 mag limit.
+	check.call(absf(float(evening["star_visibility"]) - 0.28) < 0.04 and absf(float(evening["star_mag_limit"]) - 2.0) < 0.3,
+		"Manual evening reproduces the Etapa I/II contract (vis %.2f, limit %.2f)" % [float(evening["star_visibility"]), float(evening["star_mag_limit"])])
 	check.call(absf(float(evening["star_mag_limit"]) - float(morning["star_mag_limit"])) < 1e-9,
 		"Manual morning twilight mirrors evening")
 	var venus := SkyVisibility.object_visibility(-4.2, 25.0, 45.0, 90.0, float(evening["planet_visibility"]), true, -10.0, 0.0)
