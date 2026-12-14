@@ -37,6 +37,9 @@ const State := preload("res://scripts/world_state.gd")
 const StarfieldShader := preload("res://scripts/view3d/starfield.gdshader")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
+const MilkyWayLayer := preload("res://scripts/view3d/milky_way_layer.gd")
+const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
 const MoonDiscShader := preload("res://scripts/view3d/moon_disc.gdshader")
 const SunDiscShader := preload("res://scripts/view3d/sun_disc.gdshader")
 ## NASA SVS CGI Moon Kit colour map, downscaled to 512x256 (public domain;
@@ -107,6 +110,31 @@ var _std_last_rebuild_msec := 0
 ## How many times the standard fallback mesh was actually rebuilt (tests
 ## and the benchmark report read this; smooth flow must keep it near 1/s).
 var standard_rebuilds := 0
+
+## --- Deep-sky layers (Etapa III-A/C/D) ---
+## Milky Way band and planet points, created lazily on the first active
+## astronomical frame only; in classic mode or with the "off" renderer
+## they never exist and nothing is sampled for them.
+var milky_way_layer: MilkyWayLayer
+var planet_layer: PlanetLayer
+## Last shared SkyVisibility.evaluate() result ({} while classic/off).
+var _sky_vis: Dictionary = {}
+## Smoothed Milky Way visibility actually fed to the layer (fades with
+## the star fade; snap/jump land it at once).
+var _mw_vis := 0.0
+## Moon wash of the last evaluation: gently lowers the star magnitude
+## limit (MOON_STAR_MAG_PENALTY at full wash), never the star layer's
+## Etapa I/II visibility law itself.
+var _moon_wash := 0.0
+var _mat_moon_wash := NAN
+## Last refresh instant/basis for visible_sky_objects() descriptors.
+var _last_jd := NAN
+var _last_basis := Basis.IDENTITY
+var _has_basis := false
+## Full-Moon wash removes about this many magnitudes from the star
+## limit (SkyVisibility's harsher stellar penalty stays internal to
+## the III-D model; the Etapa I/II star look keeps its own law).
+const MOON_STAR_MAG_PENALTY := 0.7
 
 ## --- Sun and Moon discs (II-B) ---
 ## Mean apparent semidiameters in radians (Moon diameter ~0.52 deg).
@@ -306,6 +334,12 @@ func set_renderer_kind(kind: String) -> void:
 	_std_has_surface = false
 	_std_was_visible = false
 	_std_last_frame_jd = 0.0
+	# Etapa III layers (created lazily, when they exist) follow the same
+	# renderer switch; "off" hides them at once.
+	if milky_way_layer != null:
+		milky_way_layer.set_renderer_kind(renderer_kind)
+	if planet_layer != null:
+		planet_layer.set_renderer_kind(renderer_kind)
 	if mesh_instance == null:
 		if _bodies_built:
 			_apply_body_renderer()
@@ -362,6 +396,14 @@ func target_visibility(phase: String) -> float:
 ## to the whole catalog (6.5) at full night.
 static func mag_limit_for(visibility: float) -> float:
 	return lerpf(2.0, 6.5, smoothstep(0.28, 1.0, visibility))
+
+
+## Star magnitude limit actually written: the Etapa I/II twilight limit
+## plus the style bias, gently pulled down by the III-D Moon wash
+## (about 0.7 mag at a full Moon overhead, exactly 0 with the Moon
+## below the horizon). Bright stars always survive it.
+static func star_mag_limit_with_moon(visibility: float, mag_bias: float, moon_wash_value: float) -> float:
+	return mag_limit_for(visibility) + mag_bias - MOON_STAR_MAG_PENALTY * clampf(moon_wash_value, 0.0, 1.0)
 
 
 static func weather_attenuation(weather: String) -> float:
@@ -545,6 +587,9 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			center = cam.global_position
 			radius = cam.far * 0.9
 	var basis := SkyMath.j2000_to_world_basis(jd, state.latitude_deg, state.longitude_deg, true)
+	_last_jd = jd
+	_last_basis = basis
+	_has_basis = true
 	var target := target_visibility(source.day_phase)
 	# II-C: the DayLight sample (continuous twilight / moon dimming) wins
 	# over the discrete phase target when Main has sampled it. A sample
@@ -635,6 +680,12 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
 	else:
 		_hide_bodies()
+	# Etapa III deep sky (Milky Way + planets) rides on the same JD,
+	# camera sphere and Sun/Moon state: the shared SkyVisibility model
+	# is evaluated here (after update_bodies fed the live altitudes),
+	# the layers are created lazily on the first active astronomical
+	# frame, and classic/off/day never sample them at all.
+	_update_deep_sky(source, jd, center, radius, snap or jump_now, delta)
 	if renderer_kind == "off":
 		visible = false
 		return
@@ -654,10 +705,11 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	# when one of their inputs actually changed (the per-material cache
 	# in `_write_uniform` then still guards the real writes).
 	if not _mat_valid or _mat_vis != _visibility or _mat_weather != source.weather \
-			or _mat_style != state.style_preset or _mat_twinkle != state.twinkle_enabled:
+			or _mat_style != state.style_preset or _mat_twinkle != state.twinkle_enabled \
+			or _mat_moon_wash != _moon_wash:
 		_write_uniform(material, "visibility", _visibility)
 		_write_uniform(material, "cloud_attenuation", weather_attenuation(source.weather))
-		_write_uniform(material, "mag_limit", mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0)))
+		_write_uniform(material, "mag_limit", star_mag_limit_with_moon(_visibility, float(style.get("mag_bias", 0.0)), _moon_wash))
 		_write_uniform(material, "twinkle", state.twinkle_enabled)
 		_write_uniform(material, "brightness_scale", float(style["brightness"]))
 		_write_uniform(material, "size_scale", float(style["size"]))
@@ -666,7 +718,177 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		_mat_weather = source.weather
 		_mat_style = state.style_preset
 		_mat_twinkle = state.twinkle_enabled
+		_mat_moon_wash = _moon_wash
 		_mat_valid = true
+
+
+## Creates the Milky Way layer on first active use (never in classic
+## mode or with the "off" renderer) and syncs its renderer kind.
+func _ensure_milky_way_layer() -> void:
+	if milky_way_layer != null:
+		return
+	milky_way_layer = MilkyWayLayer.new()
+	add_child(milky_way_layer)
+	milky_way_layer.set_renderer_kind(renderer_kind)
+	milky_way_layer.visible = false
+
+
+## Creates the planet layer on first active use (see above).
+func _ensure_planet_layer() -> void:
+	if planet_layer != null:
+		return
+	planet_layer = PlanetLayer.new()
+	add_child(planet_layer)
+	planet_layer.set_renderer_kind(renderer_kind)
+	planet_layer.visible = false
+
+
+## Hides both deep layers without sampling anything (classic, "off",
+## or a layer whose environment visibility reached zero).
+func _hide_deep_layers() -> void:
+	if milky_way_layer != null:
+		milky_way_layer.visible = false
+		if milky_way_layer.mesh_instance != null:
+			milky_way_layer.mesh_instance.visible = false
+	if planet_layer != null:
+		planet_layer.hide_layer()
+
+
+## One Etapa III deep-sky frame: evaluate the shared SkyVisibility
+## model from the live Sun/Moon state just resolved by update_bodies,
+## smooth the Milky Way visibility toward it (snap/jump land at once),
+## and drive whichever layers exist or become active. In classic mode
+## or with the "off" renderer nothing is evaluated, created or sampled.
+func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, snap_flag: bool, delta: float) -> void:
+	_sky_vis = {}
+	_moon_wash = 0.0
+	if state == null or not state.is_astronomical() or renderer_kind == "off":
+		_mw_vis = 0.0
+		_hide_deep_layers()
+		return
+	var automatic := false
+	if "day_auto" in source:
+		automatic = bool(source.get("day_auto"))
+	_sky_vis = SkyVisibility.evaluate(sun_alt_deg, moon_alt_deg, moon_k, source.weather,
+		source.day_phase, automatic, state.style_preset)
+	_moon_wash = float(_sky_vis.get("moon_wash", 0.0))
+	var mw_target := float(_sky_vis.get("milky_way_visibility", 0.0)) if state.milky_way_enabled else 0.0
+	if snap_flag or not smooth:
+		_mw_vis = mw_target
+	elif delta > 0.0:
+		_mw_vis = move_toward(_mw_vis, mw_target, delta * FADE_PER_SECOND)
+	if state.milky_way_enabled and (mw_target > 0.003 or _mw_vis > 0.003):
+		_ensure_milky_way_layer()
+	if milky_way_layer != null:
+		if state.milky_way_enabled and _mw_vis > 0.003:
+			milky_way_layer.set_sphere(center, radius)
+			milky_way_layer.select_variant(state.effective_milky_way_variant())
+			var moon_glare := 0.0 if moon_alt_deg <= 0.0 else clampf(_moon_wash, 0.0, 1.0)
+			milky_way_layer.set_moon_context(moon_dir, moon_glare)
+			milky_way_layer.update_layer(jd, state.latitude_deg, state.longitude_deg, _mw_vis, snap_flag)
+		else:
+			milky_way_layer.visible = false
+			if milky_way_layer.mesh_instance != null:
+				milky_way_layer.mesh_instance.visible = false
+	var planet_env := float(_sky_vis.get("planet_visibility", 0.0)) if state.planets_enabled else 0.0
+	if state.planets_enabled and planet_env > 0.003:
+		_ensure_planet_layer()
+	if planet_layer != null:
+		if state.planets_enabled and planet_env > 0.003:
+			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
+			planet_layer.style_brightness = float(style["brightness"])
+			planet_layer.style_size = float(style["size"])
+			planet_layer.set_sphere(center, radius)
+			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
+				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
+				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+		else:
+			planet_layer.hide_layer()
+
+
+## Uniform sky-object descriptors for the planetarium stage (IV) and
+## diagnostics: {id, kind, body_key, name_key, ra_deg, dec_deg, alt_deg,
+## az_deg, dir, vmag, visible, color_rgb}. Planets come from the live
+## planet layer (visible ones only, of-date RA/Dec from the ephemeris);
+## with include_stars the bright catalog stars (J2000 RA/Dec derived
+## from their catalog vectors, capped by max_star_mag and the live
+## star magnitude limit) and the Sun/Moon above the horizon join them.
+## Read-only: calling this never samples ephemerides or writes
+## uniforms. Classic mode and the "off" renderer return nothing.
+func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
+	var out: Array = []
+	if state == null or not state.is_astronomical() or renderer_kind == "off":
+		return out
+	if planet_layer != null:
+		for entry in planet_layer.live_planets():
+			var planet: Dictionary = entry
+			out.append({
+				"id": str(planet.get("id", "")),
+				"kind": "planet",
+				"body_key": str(planet.get("body_key", "")),
+				"name_key": str(planet.get("body_key", "")),
+				"ra_deg": float(planet.get("ra_deg", 0.0)),
+				"dec_deg": float(planet.get("dec_deg", 0.0)),
+				"alt_deg": float(planet.get("alt_deg", 0.0)),
+				"az_deg": float(planet.get("az_deg", 0.0)),
+				"dir": planet.get("dir", Vector3.ZERO),
+				"vmag": float(planet.get("vmag", 0.0)),
+				"visible": true,
+				"color_rgb": planet.get("color_rgb", Color.WHITE),
+			})
+	if include_stars and _has_basis:
+		if sun_alt_deg > 0.0:
+			out.append(_body_descriptor("sun", sun_dir, -26.74, Color(1.0, 0.95, 0.85)))
+		if moon_alt_deg > 0.0:
+			var moon_vmag := -12.6 + 2.5 * log(1.0 / maxf(moon_k, 0.015)) / log(10.0)
+			out.append(_body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97)))
+		if catalog != null and catalog.star_count() > 0 and _visibility > 0.002:
+			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
+			var threshold := minf(max_star_mag, star_mag_limit_with_moon(_visibility, float(style.get("mag_bias", 0.0)), _moon_wash))
+			var count: int = catalog.count_below(threshold)
+			for i in count:
+				var vec: Vector3 = catalog.vectors[i]
+				var dir: Vector3 = _last_basis * vec
+				var altaz := SkyMath.world_dir_to_alt_az(dir)
+				if altaz.x <= 0.0:
+					continue
+				var hr_id := int(catalog.hr_ids[i])
+				out.append({
+					"id": "star:hr%d" % hr_id,
+					"kind": "star",
+					"body_key": "hr%d" % hr_id,
+					"name_key": "hr%d" % hr_id,
+					"ra_deg": fposmod(rad_to_deg(atan2(vec.y, vec.x)), 360.0),
+					"dec_deg": rad_to_deg(asin(clampf(vec.z, -1.0, 1.0))),
+					"alt_deg": rad_to_deg(altaz.x),
+					"az_deg": rad_to_deg(altaz.y),
+					"dir": dir.normalized(),
+					"vmag": float(catalog.magnitudes[i]),
+					"visible": true,
+					"color_rgb": SkyMath.bv_to_color(float(catalog.bv_values[i]), float(style["saturation"])),
+				})
+	return out
+
+
+## Sun/Moon descriptor in the uniform shape (J2000 RA/Dec recovered by
+## inverting the refresh Basis, which carries precession).
+func _body_descriptor(key: String, dir: Vector3, vmag: float, tint: Color) -> Dictionary:
+	var altaz := SkyMath.world_dir_to_alt_az(dir)
+	var eq_j2000: Vector3 = _last_basis.inverse() * dir.normalized()
+	return {
+		"id": key,
+		"kind": key,
+		"body_key": key,
+		"name_key": key,
+		"ra_deg": fposmod(rad_to_deg(atan2(eq_j2000.y, eq_j2000.x)), 360.0),
+		"dec_deg": rad_to_deg(asin(clampf(eq_j2000.z, -1.0, 1.0))),
+		"alt_deg": rad_to_deg(altaz.x),
+		"az_deg": rad_to_deg(altaz.y),
+		"dir": dir.normalized(),
+		"vmag": vmag,
+		"visible": true,
+		"color_rgb": tint,
+	}
 
 
 ## The standard-material fallback frame: the merged mesh sits on the
@@ -696,7 +918,7 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	transform = Transform3D.IDENTITY
 	var radius: float = minf(180.0, far_radius)
 	var weather := source.weather
-	var mag_limit: float = mag_limit_for(_visibility) + float(style.get("mag_bias", 0.0))
+	var mag_limit: float = star_mag_limit_with_moon(_visibility, float(style.get("mag_bias", 0.0)), _moon_wash)
 	var target_visible := _visibility > 0.002
 	var now := Time.get_ticks_msec()
 	var since_rebuild := now - _std_last_rebuild_msec

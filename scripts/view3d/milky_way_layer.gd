@@ -328,7 +328,10 @@ func _apply_renderer_to_instance() -> void:
 	elif renderer_kind == "standard":
 		_ensure_standard()
 		mesh_instance.material_override = standard_material
-		mesh_instance.mesh = null
+		# The standard mesh is owned by _refresh_standard (built once,
+		# kept between throttled rebuilds): never null it here, or the
+		# band would vanish on every steady frame after the build.
+		# set_renderer_kind clears it on an explicit switch instead.
 
 
 ## Runtime switch (capture comparisons, tests): swaps material and mesh
@@ -341,6 +344,10 @@ func set_renderer_kind(kind: String) -> void:
 	_std_built = false
 	_std_was_visible = false
 	_apply_renderer_to_instance()
+	if renderer_kind == "standard" and mesh_instance != null:
+		# Clean slate for the fallback rebuild on the next update (the
+		# old shader mesh must not show through with the new material).
+		mesh_instance.mesh = null
 
 
 ## Whether the band is actually drawn right now: active renderer, built

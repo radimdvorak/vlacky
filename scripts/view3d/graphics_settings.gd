@@ -89,6 +89,11 @@ static func sky_defaults() -> Dictionary:
 		# clearly; A/B stay one tap away in the sky panel and existing
 		# saved preferences keep their chosen style.
 		"moon_style": "C",
+		# Etapa III: Milky Way band and planet points default on;
+		# milky_way_style "" follows the star style preset.
+		"milky_way_enabled": true,
+		"planets_enabled": true,
+		"milky_way_style": "",
 		"twinkle_enabled": true,
 		"latitude_deg": 49.0,
 		"longitude_deg": 16.0,

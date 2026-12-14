@@ -355,7 +355,7 @@ func _sky_panel_checks() -> void:
 	await process_frame
 	_check(panel.opened and not toolbar.picker_open(), "Obloha button opens the advanced sky panel")
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the viewport")
-	_check(panel.target_names().has("sky_mode") and panel.target_names().has("preset_norway") and panel.target_names().has("custom_day_plus") and panel.target_names().has("moon_style"), "Sky panel exposes sky, place, custom-time and Moon targets")
+	_check(panel.target_names().has("sky_mode") and panel.target_names().has("preset_norway") and panel.target_names().has("custom_day_plus") and panel.target_names().has("moon_style") and panel.target_names().has("milky_way") and panel.target_names().has("planets"), "Sky panel exposes sky, place, custom-time, Moon, Milky Way and planet targets")
 	_check(not panel.target_names().has("phase_morning") and not panel.target_names().has("night_hour_21") and not panel.target_names().has("night_plus"), "Sky panel has no phase or night-hour controls")
 	var status: Dictionary = _world.sky_panel_status()
 	_check(str(status["date"]).contains(".") and str(status["time"]).contains(":") and str(status["sunrise"]).contains(":") and int(status["moon_percent"]) >= 0 and int(status["moon_percent"]) <= 100, "Sky status reports date, sunrise and Moon percent (%s)" % str(status))
@@ -410,6 +410,31 @@ func _sky_panel_checks() -> void:
 	_world.advance_day_clock(600.0)
 	_check(is_equal_approx(_world._day_progress, progress_before), "Paused sky time freezes the day clock")
 	panel.press("sky_pause")
+	# Etapa III toggles: real tap on the shared Milky Way/Planets row,
+	# then press() both ways; the targets stay inside the scrolling
+	# body at phone and tablet viewport sizes.
+	state.milky_way_enabled = true
+	state.planets_enabled = true
+	_check(panel._body_rect.encloses(panel.target_rect("milky_way")) and panel._body_rect.encloses(panel.target_rect("planets")), "Milky Way and Planets targets sit enclosed in the panel body")
+	var milky_point: Vector2 = panel.target_rect("milky_way").get_center()
+	_mouse(true, milky_point)
+	_mouse(false, milky_point)
+	_check(panel.opened and not state.milky_way_enabled, "Real tap on Mléčná dráha switches the band off")
+	panel.press("milky_way")
+	_check(state.milky_way_enabled, "Milky Way toggle switches the band back on")
+	panel.press("planets")
+	_check(not state.planets_enabled, "Planets toggle switches planets off")
+	panel.press("planets")
+	_check(state.planets_enabled, "Planets toggle switches planets back on")
+	var panel_viewport_size := root.size
+	for panel_size in [Vector2i(2400, 1080), Vector2i(2000, 1200), Vector2i(1280, 720)]:
+		root.size = panel_size
+		await process_frame
+		panel._relayout()
+		_check(panel._body_rect.encloses(panel.target_rect("milky_way")) and panel._body_rect.encloses(panel.target_rect("planets")) and panel._body_rect.encloses(panel.target_rect("moon_style")), "Sky panel targets are reachable at %dx%d" % [panel_size.x, panel_size.y])
+	root.size = panel_viewport_size
+	await process_frame
+	panel._relayout()
 	var moon_before := str(state.moon_style)
 	panel.press("moon_style")
 	_check(panel.opened and str(state.moon_style) != moon_before and str(state.moon_style) in ["A", "B", "C"], "Moon style button cycles the II-B moon_style field (%s -> %s)" % [moon_before, str(state.moon_style)])
@@ -421,15 +446,22 @@ func _sky_panel_checks() -> void:
 	_world.graphics_settings_path = path
 	_world.save_path = directory.path_join("world.json")
 	_world.persistence_enabled = true
+	state.milky_way_enabled = false
+	state.planets_enabled = true
 	panel.press("style_vivid")
 	panel.press("preset_south")
 	panel.press("moon_style")
+	panel.press("milky_way")
+	panel.press("planets")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = old_path
 	_world.save_path = old_save
 	var stored := Main.GraphicsSettings.load_sky(path)
 	_check(stored.get("style_preset") == "vivid" and is_equal_approx(float(stored.get("latitude_deg", 0.0)), -35.0), "Panel preferences persist to a temp GraphicsSettings file")
 	_check(str(stored.get("moon_style", "")) == str(state.moon_style) and str(state.moon_style) in ["A", "B", "C"], "Moon style choice survives the GraphicsSettings round-trip (%s)" % str(stored.get("moon_style", "?")))
+	_check(stored.get("milky_way_enabled") == true and stored.get("planets_enabled") == false and state.milky_way_enabled and not state.planets_enabled, "Milky Way and Planets toggles survive the GraphicsSettings round-trip")
+	state.milky_way_enabled = true
+	state.planets_enabled = true
 	DirAccess.remove_absolute(path)
 	panel.press("close")
 	_check(not panel.opened, "Close button closes the sky panel")
