@@ -31,6 +31,12 @@ extends Node
 ## in a constellation's radius (SkyPicker ranks it below every point
 ## object) selects it and reveals its style-C artwork with the
 ## layer's own fade; picking anything else, or empty sky, deselects.
+## [lines] is a plain on/off toggle; [pictures] toggles between
+## artwork for all available constellations (gentle saved style)
+## and only the selected one. A picked point object inside a
+## constellation keeps the point selection (ring on the star) but
+## also marks that constellation in the layer, so its lines are
+## gently boosted - the child sees where the star belongs.
 
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
@@ -95,6 +101,9 @@ var _pinch_span := 0.0
 var _last_drag_msec := 0
 var _press_target := ""
 var _rects: Dictionary = {}
+## Constellation id highlighted only because the picked point
+## object lies inside it (cleared with the next selection change).
+var _highlighted := ""
 var _last_tap_point := Vector2(-10000, -10000)
 var _last_tap_msec := 0
 var _cycle := 0
@@ -344,6 +353,7 @@ func exit(restore := true) -> void:
 	_press_target = ""
 	_vel_az = 0.0
 	_vel_el = 0.0
+	_highlighted = ""
 	_goto_north = false
 	_clear_selection()
 	_restore_constellation(_saved.get("constellation", {}))
@@ -543,27 +553,41 @@ func _activate(target: String) -> void:
 			if _overlay != null:
 				_overlay.queue_redraw()
 		"lines":
-			_cycle_constellation_mode("constellation_lines_mode", {"all": "selected", "selected": "off", "off": "all"})
+			_toggle_lines()
 		"pictures":
-			_cycle_constellation_mode("constellation_art_mode", {"selected": "all", "all": "off", "off": "selected"})
+			_toggle_pictures()
 
 
-## [lines]/[pictures] taps cycle the layer mode through the sky API
-## (all -> selected -> off for lines, selected -> all -> off for
-## pictures, wrapping back to the start). SkyState is the single
-## source refresh() syncs from, so the icon state follows it.
-func _cycle_constellation_mode(field: String, next_of: Dictionary) -> void:
+## [lines] is a plain on/off toggle over the layer modes (the
+## selected constellation's lines stay boosted by the layer itself
+## while lines are on). SkyState is the single source refresh()
+## syncs from, so the icon state follows it.
+func _toggle_lines() -> void:
 	var sky = _constellation_sky()
 	if sky == null or sky.state == null:
 		return
-	var current := str(sky.state.get(field))
-	var next := str(next_of.get(current, ""))
-	if next.is_empty():
+	var current := str(sky.state.constellation_lines_mode)
+	sky.set_constellation_lines_mode("all" if current == "off" else "off")
+	if _overlay != null:
+		_overlay.queue_redraw()
+
+
+## [pictures] toggles between artwork for all available
+## constellations and only the selected one. The all-available
+## view shows in the gentle style saved at entry, not in the
+## style-C reveal a constellation pick forces.
+func _toggle_pictures() -> void:
+	var sky = _constellation_sky()
+	if sky == null or sky.state == null:
 		return
-	if field == "constellation_lines_mode":
-		sky.set_constellation_lines_mode(next)
+	if str(sky.state.constellation_art_mode) == "all":
+		sky.set_constellation_art_mode("selected")
 	else:
-		sky.set_constellation_art_mode(next)
+		sky.set_constellation_art_mode("all")
+		if str(sky.state.constellation_style) == "C":
+			var saved: Dictionary = _saved.get("constellation", {})
+			var style := str(saved.get("style", "B"))
+			sky.set_constellation_style(style if style in ["A", "B", "C"] else "B")
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -756,6 +780,12 @@ func tap_at(point: Vector2) -> Dictionary:
 			descriptor["angular_radius_deg"] = rad_to_deg(sky.moon_angular_radius_rad())
 		elif kind == "sun":
 			descriptor["angular_radius_deg"] = rad_to_deg(sky.sun_angular_radius_rad())
+		elif kind == "constellation":
+			# Unify on angular_radius_deg (the picker's input name);
+			# the layer descriptor carries radius_deg.
+			var radius := float(descriptor.get("radius_deg", descriptor.get("angular_radius_deg", 0.0)))
+			if radius > 0.0:
+				descriptor["angular_radius_deg"] = radius
 	var tolerance := SkyPicker.tolerance_deg(fov_deg, maxf(1.0, _size.y))
 	var ranked := SkyPicker.ranked_candidates(dir, objects, tolerance, SkyPicker.DEFAULT_STAR_MAG_LIMIT)
 	var now := Time.get_ticks_msec()
@@ -781,7 +811,10 @@ func tap_at(point: Vector2) -> Dictionary:
 			continue
 		var previous_kind := str(selected.get("kind", ""))
 		selected = descriptor.duplicate()
-		_sync_constellation_selection(previous_kind)
+		var containing := ""
+		if str(selected.get("kind", "")) != "constellation":
+			containing = _containing_constellation(target, ranked)
+		_sync_constellation_selection(previous_kind, containing)
 		sky_object_selected.emit(selected.duplicate())
 		if _overlay != null:
 			_overlay.queue_redraw()
@@ -795,19 +828,50 @@ func select_at_center() -> Dictionary:
 	return tap_at(_size * 0.5)
 
 
+## The constellation (from the ranked candidates) whose radius
+## contains the picked point object's direction, "" when none.
+## The point object wins the tap; this only drives the gentle
+## layer highlight that follows.
+func _containing_constellation(obj_dir: Vector3, ranked: Array) -> String:
+	var best := ""
+	var best_eff := INF
+	for candidate in ranked:
+		var descriptor: Dictionary = candidate["descriptor"]
+		if str(descriptor.get("kind", "")) != "constellation":
+			continue
+		var radius := SkyPicker.angular_radius_of(descriptor)
+		if radius <= 0.0:
+			continue
+		var center_value = descriptor.get("dir", Vector3.ZERO)
+		if not center_value is Vector3:
+			continue
+		var effective := SkyPicker.angular_distance_deg(obj_dir, center_value) - radius
+		if effective <= 0.0 and effective < best_eff:
+			best_eff = effective
+			best = str(descriptor.get("body_key", ""))
+	return best
+
+
 ## Drives the constellation layer selection from the tap outcome:
 ## a constellation pick reveals its style-C artwork (the layer
-## fades it in itself), any other pick or a clear hides it again.
-func _sync_constellation_selection(previous_kind: String) -> void:
+## fades it in itself); a point pick inside a constellation marks
+## it gently (lines boost, no style force); any other pick or a
+## clear hides the highlight again.
+func _sync_constellation_selection(previous_kind: String, containing_id := "") -> void:
 	var sky = _constellation_sky()
 	if sky == null:
 		return
 	if str(selected.get("kind", "")) == "constellation":
+		_highlighted = ""
 		sky.set_constellation_style("C")
 		if sky.state != null and str(sky.state.constellation_art_mode) == "off":
 			sky.set_constellation_art_mode("selected")
 		sky.set_constellation_selected(str(selected.get("body_key", "")))
-	elif previous_kind == "constellation":
+	elif not containing_id.is_empty():
+		_highlighted = containing_id
+		sky.set_constellation_selected(containing_id)
+	elif previous_kind == "constellation" or not _highlighted.is_empty():
+		_highlighted = ""
 		sky.set_constellation_selected("")
 
 

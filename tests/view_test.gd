@@ -995,17 +995,13 @@ func _sky_explorer_checks() -> void:
 			break
 	_check(sky.constellation_layer != null, "Constellation layer materializes on the first enabled frame")
 	_touch_tap(48, (explorer._rects["lines"] as Rect2).get_center())
-	_check(state.constellation_lines_mode == "selected", "Lines icon cycles all -> selected")
+	_check(state.constellation_lines_mode == "off", "Lines icon toggles all -> off")
 	_touch_tap(49, (explorer._rects["lines"] as Rect2).get_center())
-	_check(state.constellation_lines_mode == "off", "Lines icon cycles selected -> off")
-	_touch_tap(50, (explorer._rects["lines"] as Rect2).get_center())
-	_check(state.constellation_lines_mode == "all", "Lines icon wraps off -> all")
+	_check(state.constellation_lines_mode == "all", "Lines icon toggles off -> all")
 	_touch_tap(51, (explorer._rects["pictures"] as Rect2).get_center())
-	_check(state.constellation_art_mode == "all", "Pictures icon cycles selected -> all")
+	_check(state.constellation_art_mode == "all", "Pictures icon shows all artwork")
 	_touch_tap(52, (explorer._rects["pictures"] as Rect2).get_center())
-	_check(state.constellation_art_mode == "off", "Pictures icon cycles all -> off")
-	_touch_tap(53, (explorer._rects["pictures"] as Rect2).get_center())
-	_check(state.constellation_art_mode == "selected", "Pictures icon wraps off -> selected")
+	_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only")
 	var sky_objects: Array = sky.visible_sky_objects(true, 3.0)
 	var constellation: Dictionary = {}
 	var point_objects: Array = []
@@ -1018,18 +1014,39 @@ func _sky_explorer_checks() -> void:
 		elif found_kind in ["moon", "planet", "star"]:
 			point_objects.append(found)
 	if not constellation.is_empty():
-		for entry in sky_objects:
-			var found: Dictionary = entry
-			if str(found.get("kind", "")) != "constellation" or float(found.get("radius_deg", 0.0)) <= 0.0:
-				continue
-			var far_from_points := true
-			for point in point_objects:
-				if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(7.0):
-					far_from_points = false
+		# Prefer Leo or Orion (children's favourites, both up on this
+		# January night) when one sits clear of point objects beyond
+		# the tap tolerance; otherwise any far kids constellation.
+		var chosen_preferred := false
+		for wanted in ["Leo", "Orion"]:
+			for entry in sky_objects:
+				var found: Dictionary = entry
+				if str(found.get("kind", "")) != "constellation" or str(found.get("body_key", "")) != wanted or float(found.get("radius_deg", 0.0)) <= 0.0:
+					continue
+				var far_from_points := true
+				for point in point_objects:
+					if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(5.0):
+						far_from_points = false
+						break
+				if far_from_points:
+					constellation = found
+					chosen_preferred = true
 					break
-			if far_from_points:
-				constellation = found
+			if chosen_preferred:
 				break
+		if not chosen_preferred:
+			for entry in sky_objects:
+				var found: Dictionary = entry
+				if str(found.get("kind", "")) != "constellation" or float(found.get("radius_deg", 0.0)) <= 0.0:
+					continue
+				var far_from_points := true
+				for point in point_objects:
+					if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(7.0):
+						far_from_points = false
+						break
+				if far_from_points:
+					constellation = found
+					break
 	_check(not constellation.is_empty(), "Kids constellations are offered to the picker at night")
 	if not constellation.is_empty():
 		var constellation_dir: Vector3 = constellation["dir"]
@@ -1042,6 +1059,48 @@ func _sky_explorer_checks() -> void:
 		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation selection reaches the layer state")
 		_check(state.constellation_style == "C", "Constellation pick reveals style C artwork")
 		_check(state.constellation_art_mode != "off", "Artwork is on for the selected constellation")
+		# Back to all-available artwork: the gentle saved style, not
+		# the style-C reveal the pick just forced.
+		_touch_tap(54, (explorer._rects["pictures"] as Rect2).get_center())
+		_check(state.constellation_art_mode == "all" and state.constellation_style == "B", "Pictures icon shows all artwork in the gentle saved style")
+		_touch_tap(55, (explorer._rects["pictures"] as Rect2).get_center())
+		_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only after a pick")
+	# A bright star inside a constellation wins the tap, and its
+	# constellation is gently marked in the layer behind it.
+	var inside_star: Dictionary = {}
+	var inside_constellation := ""
+	for entry in sky_objects:
+		var star_found: Dictionary = entry
+		if str(star_found.get("kind", "")) != "star":
+			continue
+		for centry in sky_objects:
+			var c_found: Dictionary = centry
+			if str(c_found.get("kind", "")) != "constellation" or float(c_found.get("radius_deg", 0.0)) <= 0.0:
+				continue
+			if rad_to_deg((star_found["dir"] as Vector3).angle_to(c_found["dir"] as Vector3)) > float(c_found["radius_deg"]):
+				continue
+			var clear_of_bodies := true
+			for bentry in sky_objects:
+				var b_found: Dictionary = bentry
+				if str(b_found.get("kind", "")) in ["moon", "planet"] and (star_found["dir"] as Vector3).angle_to(b_found["dir"] as Vector3) < deg_to_rad(6.0):
+					clear_of_bodies = false
+					break
+			if clear_of_bodies:
+				inside_star = star_found
+				inside_constellation = str(c_found.get("body_key", ""))
+				break
+		if not inside_star.is_empty():
+			break
+	_check(not inside_star.is_empty(), "A bright star sits inside a kids constellation at night")
+	if not inside_star.is_empty():
+		var inside_dir: Vector3 = inside_star["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(inside_dir.x, -inside_dir.z)), 360.0)
+		explorer.el_deg = float(inside_star["alt_deg"])
+		explorer.fov_deg = 45.0
+		explorer.update_camera(0.0)
+		var inside_pick: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
+		_check(str(inside_pick.get("id", "")) == str(inside_star["id"]) and str(inside_pick.get("kind", "")) == "star", "Star inside a constellation wins the tap over the area")
+		_check(state.constellation_selected == inside_constellation, "Containing constellation is gently marked behind the star")
 	# Centre-tap picking on the deterministic night (2025-01-16:
 	# Mars/Jupiter high, Moon low in the east).
 	var objects: Array = sky.visible_sky_objects(true, 3.0)
@@ -1085,7 +1144,13 @@ func _sky_explorer_checks() -> void:
 		var picked: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
 		_check(str(picked.get("id", "")) == str(target["id"]), "Centre tap picks the %s under the finger" % str(target["kind"]))
 	_check(seen.size() >= 3 and str(seen[0]) == str(moon["id"]), "Selection signal reports each picked object")
-	_check(state.constellation_selected == "", "Picking a point object hides the constellation artwork again")
+	var star_containing := ""
+	for entry in sky_objects:
+		var c_found: Dictionary = entry
+		if str(c_found.get("kind", "")) == "constellation" and float(c_found.get("radius_deg", 0.0)) > 0.0 and rad_to_deg((star["dir"] as Vector3).angle_to(c_found["dir"] as Vector3)) <= float(c_found["radius_deg"]):
+			star_containing = str(c_found.get("body_key", ""))
+			break
+	_check(state.constellation_selected == star_containing, "Point picks hide the constellation unless the object sits inside it (then it stays gently marked)")
 	var empty_found := false
 	for az_step in 12:
 		if empty_found:
@@ -1100,6 +1165,7 @@ func _sky_explorer_checks() -> void:
 				break
 	_check(empty_found and explorer.selected.is_empty(), "Tap on empty sky clears the selection")
 	_check(bool(cleared[0]), "Cleared signal fires when the selection empties")
+	_check(state.constellation_selected == "", "Empty-sky tap also hides the constellation highlight")
 	_check(_world._history.size() == history0 and _world._trains.size() == trains0, "Observing taps and drags build nothing (undo history and entities unchanged)")
 	# Compass: the disc geometry, the north tap, the toggle icon.
 	_check(SkyExplorer.compass_point(0.0, 0.0, Vector2(100, 100), 50.0).y < 100.0, "Compass: north is up when looking north (-Z)")
