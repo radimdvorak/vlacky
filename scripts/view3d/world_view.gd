@@ -44,13 +44,25 @@ var _window_day_mat: StandardMaterial3D
 ## dips through near-black at low warmth.
 var _window_warm_mat: StandardMaterial3D
 var _window_warm_tex: ImageTexture
-## Prebuilt pane textures for every 1/20 warmth step (review P2
-## round 4), built once on first warm use; step changes only swap
-## texture references. `_window_texture_bakes` counts bakes (one
-## ImageTexture + mipmap generation each) so tests can prove the
-## automatic transition allocates nothing at runtime.
-var _window_step_tex_cache: Array = []
-var _window_texture_bakes := 0
+## Pane images for every 1/20 warmth step (review P2 rounds 4-5):
+## pixels + mipmaps are computed on WorkerThreadPool tasks started
+## at the 3D build (pure per-step Images, no shared mutable state),
+## adopted on the main thread as tasks complete; step changes only
+## upload (once per step) or swap ImageTexture references, never
+## bake or block. `_window_worker_bakes` counts adopted worker
+## images and `_window_main_bakes` counts main-thread ImageTexture
+## uploads, so tests can prove the automatic transition does no
+## pixel work on the main thread.
+var _window_images: Array = []
+var _window_task_ids: Array = []
+var _window_holders: Array = []
+var _window_adopted: Array = []
+var _window_tex_cache: Array = []
+var _window_bake_started := false
+var _window_worker_bakes := 0
+var _window_main_bakes := 0
+var _window_step_tex_applied := true
+var _window_tex_exact := true
 var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -3027,7 +3039,8 @@ static func window_warm_color() -> Color:
 ## when the quantized intensity changes (see `_sync_night_windows`).
 func _window_night_material() -> StandardMaterial3D:
 	if _window_warm_mat == null:
-		_window_warm_tex = _window_step_textures()[20]
+		_start_window_bake()
+		_window_warm_tex = _window_texture_for_step(20)
 		_window_warm_mat = StandardMaterial3D.new()
 		_window_warm_mat.albedo_color = _window_day_material().albedo_color * window_albedo_factor(1.0)
 		_window_warm_mat.albedo_texture = _window_warm_tex
@@ -3076,8 +3089,7 @@ const WINDOW_FLAT_TEXEL := 0.8475
 ## 0..1/3, v 0..0.5), so the bars sit at u = 1/6, 1/2, 5/6 and
 ## v = 1/4, 3/4 — every face centre gets its cross. One texture on the
 ## existing single MultiMesh batch: no extra draw calls, no lights.
-func _make_window_warm_texture(brightness: float, contrast := 1.0) -> ImageTexture:
-	_window_texture_bakes += 1
+static func _window_pane_image(brightness: float, contrast: float) -> Image:
 	var size := 96
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var c := clampf(contrast, 0.0, 1.0)
@@ -3101,26 +3113,134 @@ func _make_window_warm_texture(brightness: float, contrast := 1.0) -> ImageTextu
 			var s := lerpf(WINDOW_FLAT_TEXEL * brightness, pattern, c)
 			image.set_pixel(x, y, Color(s, s, s, 1.0))
 	image.generate_mipmaps()
-	return ImageTexture.create_from_image(image)
+	return image
 
 
-## Prebuilt pane textures for all 21 warmth steps (0..20 in 1/20),
-## built once on first warm use — outside `sync()`, so the automatic
-## Day<->Night transition never processes texels, generates mipmaps
-## or allocates a texture at runtime (review P2 round 4); a step
-## change only swaps the reference. Same textures the per-step bake
-## produced before, so the transitions look identical.
-func _window_step_textures() -> Array:
-	if _window_step_tex_cache.is_empty():
-		for step in 21:
-			_window_step_tex_cache.append(_make_window_warm_texture(1.0, window_texture_contrast(float(step) / 20.0)))
-	return _window_step_tex_cache
+## Per-task result holder: the worker writes `image`, the main
+## thread reads it only after `is_task_completed` (WorkerThreadPool
+## has no result getter in Godot 4.7; this is the safe hand-off).
+class _WindowImageResult extends RefCounted:
+	var image: Image
+
+
+## One worker task's worth of pane pixels (pure, thread-safe: reads
+## only constants and its argument, touches no instance state).
+static func _bake_window_step_image(step: int) -> Image:
+	return _window_pane_image(1.0, window_texture_contrast(float(step) / 20.0))
+
+
+## Worker entry point: bake into the task's own holder. Bound as a
+## static callable (no lambda captures — measured to crash at engine
+## shutdown in this Godot build).
+static func _bake_window_step_into(step: int, holder: _WindowImageResult) -> void:
+	holder.image = _bake_window_step_image(step)
+
+
+## Start the per-step worker bakes (review P2 round 5): one pool task
+## per 1/20 step, launched at the 3D build / first entry — never on
+## first warm use mid-transition. Idempotent; results are adopted on
+## the main thread by `_poll_window_bake`.
+func _start_window_bake() -> void:
+	if _window_bake_started:
+		return
+	_window_bake_started = true
+	_window_images = []
+	_window_images.resize(21)
+	_window_tex_cache = []
+	_window_tex_cache.resize(21)
+	_window_task_ids = []
+	_window_holders = []
+	_window_adopted = []
+	for step in 21:
+		var holder := _WindowImageResult.new()
+		_window_holders.append(holder)
+		_window_adopted.append(false)
+		var job: Callable = _bake_window_step_into
+		_window_task_ids.append(WorkerThreadPool.add_task(job.bind(step, holder)))
+
+
+## Adopt every finished worker image (main thread only; never blocks).
+func _poll_window_bake() -> void:
+	if not _window_bake_started:
+		return
+	for step in 21:
+		if _window_adopted[step]:
+			continue
+		var tid: int = int(_window_task_ids[step])
+		if tid >= 0 and WorkerThreadPool.is_task_completed(tid):
+			_window_images[step] = _window_holders[step].image
+			_window_adopted[step] = true
+			_window_worker_bakes += 1
+
+
+func _window_pending_tasks() -> int:
+	var n := 0
+	for step in _window_task_ids.size():
+		if int(_window_task_ids[step]) >= 0 and not _window_adopted[step]:
+			n += 1
+	return n
+
+
+## Drop pending bake tasks (3D close): the one place a blocking wait
+## is allowed — teardown, never the game loop. Resets the cycle so a
+## later 3D entry rebakes from scratch.
+func _discard_window_bake_tasks() -> void:
+	# Wait for EVERY task (adopted ones included): only then does the
+	# pool release the bound callables, so their holders can be freed
+	# on this thread. Skipping completed tasks left the pool holding
+	# them until shutdown, where dropping them crashed (measured).
+	for tid in _window_task_ids:
+		if int(tid) >= 0:
+			WorkerThreadPool.wait_for_task_completion(int(tid))
+	_window_task_ids = []
+	_window_holders = []
+	_window_adopted = []
+	_window_images = []
+	_window_tex_cache = []
+	_window_bake_started = false
+	_window_worker_bakes = 0
+	_window_main_bakes = 0
+	_window_step_tex_applied = true
+
+
+func _exit_tree() -> void:
+	_discard_window_bake_tasks()
+
+
+## ImageTexture for a warmth step: uploads the adopted worker image
+## once per step, then swaps references only. Until the worker
+## finishes a step, the nearest finished step's texture is used
+## (`_window_tex_exact` false); with none finished yet, null — the
+## caller falls back to textureless day glass. No pixel work and no
+## blocking wait on the main thread, ever.
+func _window_texture_for_step(step: int) -> ImageTexture:
+	_start_window_bake()
+	_poll_window_bake()
+	_window_tex_exact = _window_images[step] != null
+	var use_step := step
+	if not _window_tex_exact:
+		var best := -1
+		var best_d := 99
+		for i in 21:
+			if _window_images[i] != null and absi(i - step) < best_d:
+				best = i
+				best_d = absi(i - step)
+		if best < 0:
+			return null
+		use_step = best
+	if _window_tex_cache[use_step] == null:
+		_window_main_bakes += 1
+		_window_tex_cache[use_step] = ImageTexture.create_from_image(_window_images[use_step])
+	return _window_tex_cache[use_step]
 
 
 ## One MultiMesh of every house window from the finished build (II-D3D).
 ## Rebuilt with the static world; the lamp bake only re-layers it.
 func _build_window_batch() -> void:
 	_night_windows = null
+	# Start the pane bakes at the 3D build (review P2 round 5), so the
+	# worker pool finishes them during entry, not mid-transition.
+	_start_window_bake()
 	if scenery == null or scenery._window_transforms.is_empty():
 		return
 	var window_mesh := BoxMesh.new()
@@ -3186,16 +3306,25 @@ func _window_material_for(intensity: float) -> Material:
 		return _window_day_material()
 	var warm := _window_night_material()
 	var clamped := clampf(intensity, 0.0, 1.0)
+	# Pattern contrast ramp (reviews P2 rounds 3-5): the step's pane
+	# texture comes from worker-baked images (started at the 3D
+	# build); on the main thread this only uploads once per step or
+	# swaps references — no texel work, no mipmaps, never a blocking
+	# wait. While the worker has not finished the step, the nearest
+	# finished step's texture stands in; with none finished yet the
+	# textureless day glass is returned (no crash, no main bake) and
+	# `_sync_night_windows` retries once the image lands.
+	var step := clampi(roundi(clamped * 20.0), 0, 20)
+	var tex := _window_texture_for_step(step)
+	if tex == null:
+		_window_step_tex_applied = false
+		return _window_day_material()
+	_window_step_tex_applied = _window_tex_exact
 	warm.emission_energy_multiplier = clamped
 	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
-	# Pattern contrast ramp (review P2 round 3) from the prebuilt
-	# per-step cache (review P2 round 4): at runtime this only swaps
-	# texture references on the one shared material — no texel work,
-	# no mipmaps, no allocation during the automatic transition.
-	var step := clampi(roundi(clamped * 20.0), 0, 20)
-	_window_warm_tex = _window_step_textures()[step]
-	warm.albedo_texture = _window_warm_tex
-	warm.emission_texture = _window_warm_tex
+	_window_warm_tex = tex
+	warm.albedo_texture = tex
+	warm.emission_texture = tex
 	return warm
 
 
@@ -3205,6 +3334,13 @@ func _sync_night_windows() -> void:
 		return
 	var intensity := roundi(_windows_intensity() * 20.0) / 20.0
 	if is_equal_approx(intensity, _windows_intensity_cached):
+		# Worker images may have landed since the fallback was shown:
+		# upgrade to the exact step texture once, without waiting.
+		if _windows_intensity_cached > 0.02 and not _window_step_tex_applied:
+			_poll_window_bake()
+			var want := clampi(roundi(_windows_intensity_cached * 20.0), 0, 20)
+			if _window_images.size() == 21 and _window_images[want] != null:
+				_night_windows.material_override = _window_material_for(_windows_intensity_cached)
 		return
 	_windows_intensity_cached = intensity
 	_windows_night_cached = intensity >= 0.98

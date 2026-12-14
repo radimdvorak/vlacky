@@ -976,6 +976,16 @@ func _day_clock_3d_checks(toolbar) -> void:
 		await process_frame
 	_check(_world.in_3d() and _world._day_progress != before, "Automatic clock advances while 3D is showing")
 	var view = _world.view_mode.view
+	# Window pane images bake on worker threads from the 3D build:
+	# wait (test-side only) for adoption so every window material
+	# check below is deterministic; production never blocks on it.
+	view._start_window_bake()
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	_check(view._window_worker_bakes == 21, "Window pane images finish on worker threads (got %d/21)" % view._window_worker_bakes)
 	# Revision fast path: re-syncing without a new sample applies nothing.
 	view._sync_environment()
 	var applies_before: int = view.env_applies
@@ -1150,7 +1160,7 @@ func _day_clock_3d_checks(toolbar) -> void:
 		warmth_prev_energy = energy
 		warmth_prev_lum = lum
 	_check(warmth_steps_ok, "Intermediate warm windows crossfade albedo day to dark night tint by warmth 0.5 with emission growing in 1/20 steps")
-	_window_warmth_polish_checks(view)
+	await _window_warmth_polish_checks(view)
 	view.painted_shadows = was_painted
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)
@@ -1330,26 +1340,36 @@ func _window_warmth_polish_checks(view) -> void:
 		min_mull = minf(min_mull, em)
 	_check(jump_glass <= 0.05 and jump_mull <= 0.05, "Window glass and mullion texels separately show no step over 0.05 between warmth 0, 0.02, 0.05, 0.1, 0.2 (glass %.3f mullion %.3f)" % [jump_glass, jump_mull])
 	_check(min_glass >= day_glass * 0.5 and min_mull >= day_glass * 0.5, "Window glass and mullion texels never dip below half the day glass in the first warmth steps (min glass %.3f mullion %.3f vs day %.3f)" % [min_glass, min_mull, day_glass])
-	# Runtime allocation-free sweep (review P2 round 4): after warmup
-	# (cache prebuilt on first warm use), the automatic transition
-	# through every 1/20 step there and back must create zero new
-	# ImageTextures and run zero texel generations — only reference
-	# swaps on the shared material.
-	view._window_material_for(1.0)
-	var bakes_warm_now = view.get("_window_texture_bakes")
-	var bakes_after_warm: int = int(bakes_warm_now) if bakes_warm_now != null else -1
+	# Worker-bake lifecycle (review P2 round 5): discarding the tasks
+	# (3D close path) leaves none pending; a sweep BEFORE the worker
+	# finishes falls back without crash and without main-thread pixel
+	# baking (uploads only ever happen for adopted worker images, so
+	# main uploads never exceed adopted images); after completion the
+	# sweep there and back creates nothing new on either thread.
+	view._discard_window_bake_tasks()
+	_check(view._window_pending_tasks() == 0, "Discarding window bake tasks on 3D close leaves none pending (got %d)" % view._window_pending_tasks())
+	view._start_window_bake()
+	var pre_ok := true
+	for step in range(0, 21):
+		var pm: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
+		pre_ok = pre_ok and pm != null
+	_check(pre_ok and view._window_main_bakes <= view._window_worker_bakes, "Pre-completion sweep falls back without crash and without main-thread pixel baking (main uploads %d, worker images %d)" % [view._window_main_bakes, view._window_worker_bakes])
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	_check(view._window_worker_bakes == 21, "Window pane images all finish on worker threads after restart (got %d/21)" % view._window_worker_bakes)
 	var refs_ok := true
 	for step in range(0, 21):
 		var mm: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
 		if step >= 1:
 			refs_ok = refs_ok and mm.albedo_texture != null and mm.albedo_texture == mm.emission_texture
+	_check(refs_ok, "Every warm step shares one pane texture for albedo and emission (worker-baked step images)")
+	var main_after_first_sweep: int = view._window_main_bakes
 	for step in range(20, -1, -1):
-		var mm2: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
-		if step >= 1:
-			refs_ok = refs_ok and mm2.albedo_texture != null and mm2.albedo_texture == mm2.emission_texture
-	_check(refs_ok, "Every warm step shares one pane texture for albedo and emission (prebuilt step cache)")
-	var bakes_end_now = view.get("_window_texture_bakes")
-	_check(bakes_after_warm >= 0 and bakes_end_now != null and int(bakes_end_now) == bakes_after_warm, "Automatic warmth sweep there and back creates no new window ImageTexture and runs no generation after warmup (bakes %s -> %s)" % [str(bakes_after_warm), str(bakes_end_now)])
+		view._window_material_for(float(step) / 20.0)
+	_check(view._window_main_bakes == main_after_first_sweep and view._window_worker_bakes == 21, "Post-completion sweep there and back creates nothing new on either thread (main uploads %d, worker images %d)" % [view._window_main_bakes, view._window_worker_bakes])
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
 	var sat_of := func(c: Color) -> float:
