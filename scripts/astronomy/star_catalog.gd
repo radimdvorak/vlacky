@@ -4,12 +4,28 @@ extends RefCounted
 ## J2000 unit vectors plus magnitudes, B-V colours and HR ids, sorted by
 ## Vmag ascending so any magnitude limit is a simple prefix. No Node and
 ## no renderer dependencies.
+##
+## Telescope faint supplement (IV-E1): instantiate a second StarCatalog
+## and load_catalog(FAINT_PATH) lazily when the telescope first opens --
+## data/astronomy/hyg_faint_stars.bin holds only 6.0 < mag <= 8.0 stars
+## in the same AST1 format, sorted by magnitude, so the two catalogs
+## together cover mag <= 8.0 with no overlap. stars_in_cone() answers
+## "which stars lie in this sky cone" for telescope fields.
 
 const MAGIC := "AST1"
 const HEADER_BYTES := 16
 const RECORD_BYTES := 16
 const DEFAULT_PATH := "res://data/astronomy/hyg_stars.bin"
+## Telescope-only supplement: 6.0 < mag <= 8.0, loaded lazily by the
+## telescope renderer (never by the plain star field).
+const FAINT_PATH := "res://data/astronomy/hyg_faint_stars.bin"
 const FALLBACK_BV := 0.45
+## Cone-query grid cell size in degrees (RA cells are uniform 5 deg
+## columns; polar cones simply gather more cells and stay exact via
+## the final dot-product test).
+const CONE_CELL_DEG := 5.0
+const CONE_RA_CELLS := 72
+const CONE_DEC_CELLS := 36
 
 var vectors := PackedVector3Array()
 var magnitudes := PackedFloat32Array()
@@ -17,6 +33,8 @@ var bv_values := PackedFloat32Array()
 var bv_valid := PackedByteArray()
 var hr_ids := PackedInt32Array()
 var _index_by_hr := {}
+var _cone_cells := {}
+var _cone_index_built := false
 var loaded := false
 var load_error := OK
 
@@ -30,6 +48,8 @@ func load_catalog(path := DEFAULT_PATH) -> bool:
 	bv_valid.clear()
 	hr_ids.clear()
 	_index_by_hr.clear()
+	_cone_cells.clear()
+	_cone_index_built = false
 	loaded = false
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -94,3 +114,66 @@ func count_below(max_mag: float) -> int:
 ## Index of an HR id, or -1 when the star is not in the catalog.
 func find_by_hr(hr_id: int) -> int:
 	return int(_index_by_hr.get(hr_id, -1))
+
+
+## Builds the RA/Dec cone-query grid on first use (5 deg cells). Star
+## i is keyed by (dec_cell * 72 + ra_cell) from its J2000 direction.
+func _ensure_cone_index() -> void:
+	if _cone_index_built or not loaded:
+		return
+	for i in vectors.size():
+		var dir: Vector3 = vectors[i]
+		var dec_deg := rad_to_deg(asin(clampf(dir.z, -1.0, 1.0)))
+		var ra_deg := fposmod(rad_to_deg(atan2(dir.y, dir.x)), 360.0)
+		var dc := clampi(int(floor((dec_deg + 90.0) / CONE_CELL_DEG)), 0, CONE_DEC_CELLS - 1)
+		var rc := clampi(int(floor(ra_deg / CONE_CELL_DEG)), 0, CONE_RA_CELLS - 1)
+		var key := dc * CONE_RA_CELLS + rc
+		var cell: PackedInt32Array = _cone_cells.get(key, PackedInt32Array())
+		cell.append(i)
+		_cone_cells[key] = cell
+	_cone_index_built = true
+
+
+## Indices (catalog order = magnitude ascending) of the stars within
+## `radius_deg` of the J2000 unit direction `center_dir_j2000` and at
+## least as bright as `max_mag`. For the telescope faint supplement,
+## call this on both catalogs (bright hyg_stars.bin and FAINT_PATH)
+## and merge. Returns an empty array when not loaded or the radius is
+## not positive. The grid only prunes candidates; membership itself is
+## the exact dot-product test against cos(radius).
+func stars_in_cone(center_dir_j2000: Vector3, radius_deg: float, max_mag: float) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	if not loaded or radius_deg <= 0.0 or center_dir_j2000.length() < 1.0e-12:
+		return out
+	_ensure_cone_index()
+	var limit := count_below(max_mag)
+	if limit == 0:
+		return out
+	var center := center_dir_j2000.normalized()
+	var center_dec := rad_to_deg(asin(clampf(center.z, -1.0, 1.0)))
+	var center_ra := fposmod(rad_to_deg(atan2(center.y, center.x)), 360.0)
+	var rad := deg_to_rad(radius_deg)
+	var cos_radius := cos(rad)
+	var dec_lo := clampi(int(floor((center_dec - radius_deg + 90.0) / CONE_CELL_DEG)), 0, CONE_DEC_CELLS - 1)
+	var dec_hi := clampi(int(floor((center_dec + radius_deg + 90.0) / CONE_CELL_DEG)), 0, CONE_DEC_CELLS - 1)
+	# Exact RA half-width of a small circle; all RA when the cone
+	# reaches a celestial pole.
+	var ra_half_deg := 180.0
+	if absf(center_dec) + radius_deg < 90.0:
+		ra_half_deg = rad_to_deg(asin(clampf(sin(rad) / cos(deg_to_rad(center_dec)), -1.0, 1.0)))
+	var ra_first := int(floor((center_ra - ra_half_deg) / CONE_CELL_DEG))
+	var ra_last := int(floor((center_ra + ra_half_deg) / CONE_CELL_DEG))
+	for dc in range(dec_lo, dec_hi + 1):
+		var seen := {}
+		for rc_raw in range(ra_first, ra_last + 1):
+			var rc := ((rc_raw % CONE_RA_CELLS) + CONE_RA_CELLS) % CONE_RA_CELLS
+			var cell_key := dc * CONE_RA_CELLS + rc
+			if seen.has(cell_key):
+				continue
+			seen[cell_key] = true
+			var cell: PackedInt32Array = _cone_cells.get(cell_key, PackedInt32Array())
+			for idx in cell:
+				if idx < limit and vectors[idx].dot(center) >= cos_radius - 1.0e-9:
+					out.append(idx)
+	out.sort()
+	return out

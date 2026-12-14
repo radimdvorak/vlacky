@@ -31,6 +31,12 @@ Usage:
     python tools/astronomy/build_star_catalog.py [--input <hygdata_v41.csv>]
         [--url <csv URL>] [--max-mag 6.0] [--output-dir data/astronomy]
 
+Telescope faint supplement (IV-E1) -- same AST1 format, stars with
+6.0 < mag <= 8.0 only, loaded lazily by the telescope renderer:
+    python tools/astronomy/build_star_catalog.py --min-mag 6.0 --max-mag 8.0
+        --binary-name hyg_faint_stars.bin
+        --manifest-name HYG_FAINT_MANIFEST.json
+
 --input replays the build offline from a local copy. Multiple download
 URLs are tried in order; the URL that supplied the input is recorded.
 """
@@ -107,8 +113,12 @@ def parse_int(text):
         return None
 
 
-def parse_catalog(text, max_mag):
-    """Parse HYG CSV; keep valid stars with mag <= max_mag (Sun excluded)."""
+def parse_catalog(text, max_mag, min_mag_exclusive=None):
+    """Parse HYG CSV; keep valid stars with mag <= max_mag (Sun excluded).
+
+    With min_mag_exclusive set (telescope faint supplement, IV-E1), only
+    stars with min_mag_exclusive < mag <= max_mag are kept; the default
+    (None) keeps the plain mag <= max_mag prefix used for hyg_stars.bin."""
     reader = csv.DictReader(io.StringIO(text))
     missing = [name for name in REQUIRED_COLUMNS if name not in (reader.fieldnames or [])]
     if missing:
@@ -128,6 +138,9 @@ def parse_catalog(text, max_mag):
             continue
         if mag > max_mag:
             skipped["too_faint"] += 1
+            continue
+        if min_mag_exclusive is not None and mag <= min_mag_exclusive:
+            skipped["below_range"] = skipped.get("below_range", 0) + 1
             continue
         ra_hours = parse_float(row.get("ra"))
         dec_degrees = parse_float(row.get("dec"))
@@ -178,6 +191,12 @@ def main(argv=None):
     parser.add_argument("--input", help="local hygdata_v41.csv copy for offline replay")
     parser.add_argument("--url", action="append", help="CSV URL (repeatable, tried in order)")
     parser.add_argument("--max-mag", type=float, default=6.0)
+    parser.add_argument("--min-mag", type=float, default=None,
+                        help="exclusive lower magnitude bound (telescope faint supplement: 6.0)")
+    parser.add_argument("--binary-name", default="hyg_stars.bin",
+                        help="output binary file name (default: hyg_stars.bin)")
+    parser.add_argument("--manifest-name", default="MANIFEST.json",
+                        help="output manifest file name (default: MANIFEST.json)")
     parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parents[2] / "data" / "astronomy")
     args = parser.parse_args(argv)
 
@@ -189,13 +208,13 @@ def main(argv=None):
     input_sha256 = hashlib.sha256(raw).hexdigest()
     text = raw.decode("utf-8", errors="replace")
 
-    stars, skipped = parse_catalog(text, args.max_mag)
+    stars, skipped = parse_catalog(text, args.max_mag, args.min_mag)
     if not stars:
         raise RuntimeError("no valid stars parsed from the input catalog")
 
     output_dir = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
-    binary_path = output_dir / "hyg_stars.bin"
+    binary_path = output_dir / args.binary_name
     output_sha256 = write_binary(binary_path, stars)
 
     by_hr = {star["hr_id"]: star for star in stars if star["hr_id"] > 0}
@@ -203,7 +222,9 @@ def main(argv=None):
     for hr_id in CONTROL_HR_IDS:
         star = by_hr.get(hr_id)
         if star is None:
-            raise RuntimeError(f"control star HR {hr_id} missing from the filtered catalog")
+            if args.min_mag is None:
+                raise RuntimeError(f"control star HR {hr_id} missing from the filtered catalog")
+            continue  # range supplement (e.g. 6 < mag <= 8) excludes the bright controls
         control_stars.append({
             "hr_id": hr_id,
             "name": star["name"],
@@ -230,8 +251,25 @@ def main(argv=None):
         "control_stars": control_stars,
         "build_command": "python tools/astronomy/build_star_catalog.py --input <hygdata_v41.csv> (offline replay) or without --input to download v4.1",
     }
-    (output_dir / "MANIFEST.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (output_dir / "ATTRIBUTION.txt").write_text(ATTRIBUTION_TEXT, encoding="utf-8")
+    if args.min_mag is not None:
+        # Telescope faint supplement (IV-E1): stars strictly between the
+        # bright catalog limit and --max-mag, in the same AST1 format.
+        manifest["min_mag_exclusive"] = args.min_mag
+        manifest["binary_file"] = args.binary_name
+        manifest["license"] = ("CC BY-SA 4.0 (data file " + args.binary_name
+                               + " only; game code remains MIT)")
+        manifest["role"] = "faint supplement for the telescope only (loaded lazily); bright stars up to mag 6.0 live in hyg_stars.bin"
+        manifest["build_command"] = (
+            "python tools/astronomy/build_star_catalog.py --min-mag 6.0 --max-mag 8.0 "
+            "--binary-name hyg_faint_stars.bin --manifest-name HYG_FAINT_MANIFEST.json "
+            "(offline replay: add --input <hygdata_v41.csv>)")
+    (output_dir / args.manifest_name).write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    if args.binary_name == "hyg_stars.bin":
+        # Only the main catalog owns ATTRIBUTION.txt. (Pre-existing note:
+        # later stages appended their own sections to that file by hand --
+        # the Milky Way SVS 4851 block included -- so a main rebuild
+        # still rewrites it; the faint telescope build must not.)
+        (output_dir / "ATTRIBUTION.txt").write_text(ATTRIBUTION_TEXT, encoding="utf-8")
 
     print(f"stars: {len(stars)} (mag {stars[0]['vmag']} .. {stars[-1]['vmag']}), skipped: {skipped}")
     print(f"wrote {binary_path} sha256={output_sha256}")
