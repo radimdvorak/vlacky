@@ -449,13 +449,11 @@ func _discard_stale_metadata(path: String) -> bool:
 ## Atomically replaces `final_path` with `tmp_path` without first deleting
 ## `final_path` (Godot's DirAccess.rename_absolute deletes the target first
 ## on Windows). Uses OS-atomic MoveFileExW / POSIX rename via Python's
-## os.replace when available, falling back to DirAccess.rename_absolute.
+## os.replace; failure leaves the previous metadata.json untouched (review 6).
 static func _atomic_replace(tmp_path: String, final_path: String) -> bool:
 	var out: Array = []
 	var code := OS.execute("python", ["-c", "import os, sys; os.replace(sys.argv[1], sys.argv[2])", tmp_path, final_path], out, true)
-	if code == 0:
-		return true
-	return DirAccess.rename_absolute(tmp_path, final_path) == OK
+	return code == 0
 
 
 func _save_metadata() -> void:

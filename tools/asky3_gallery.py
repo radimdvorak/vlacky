@@ -600,6 +600,45 @@ def tl23_edge_max(path: Path, entry: dict | None) -> tuple[float, int, int]:
             int((remaining > 15).sum()))
 
 
+def validated_baseline_pair(renders: Path, shots: dict, baseline_dir: Path,
+                            baseline_meta: dict, baseline_shots: dict,
+                            name: str) -> tuple[Path | None, Path | None, list[str]]:
+    """Single source of truth for baseline pairing (review 6): verifies
+    0.39.0 revision, JD <= 1 min, matching scene, strict numeric
+    camera_match (<= 0.5 deg) and existing metadata-backed files. Returns
+    (old_path, new_path, []) only when ALL checks pass; otherwise
+    (None, None, issues) so rejected pairs never enter parity checks or HTML."""
+    issues: list[str] = []
+    meta_block = baseline_meta.get("meta", {}) if isinstance(baseline_meta, dict) else {}
+    revision = str(meta_block.get("git_revision", "")) if isinstance(meta_block, dict) else ""
+    if not revision.startswith("7f42449"):
+        issues.append(f"revize baseline '{revision[:12] or 'chybí'}' != 0.39.0 (7f42449)")
+    old = baseline_shots.get(name)
+    new = shots.get(name)
+    if not isinstance(old, dict) or not isinstance(new, dict):
+        issues.append(f"{name}: chybí metadata na některé straně")
+        return None, None, issues
+    old_jd = _valid_jd(old.get("effective_jd"))
+    new_jd = _valid_jd(new.get("effective_jd"))
+    if old_jd is None or new_jd is None:
+        issues.append(f"{name}: chybí platné nenulové effective_jd na některé straně")
+    elif abs(old_jd - new_jd) * 1440.0 > 1.0:
+        issues.append(f"{name}: JD se liší o {abs(old_jd - new_jd) * 1440.0:.1f} min")
+    if not _scene_core(old.get("scene")) or _scene_core(old.get("scene")) != _scene_core(new.get("scene")):
+        issues.append(f"{name}: zaznamenaná scéna nesouhlasí ('{old.get('scene', '')}' vs '{new.get('scene', '')}')")
+    if not camera_match(old, new):
+        issues.append(f"{name}: kamera (numerický směr/náklon) nesouhlasí ('{old.get('camera', '')}' vs '{new.get('camera', '')}')")
+    pair_old, pair_new = baseline_pair_paths(
+        renders, shots, baseline_dir, baseline_shots, name)
+    if pair_old is None:
+        issues.append(f"{name}: chybí ověřený soubor baseline z metadat")
+    if pair_new is None:
+        issues.append(f"{name}: chybí ověřený soubor Etapa III z metadat")
+    if issues:
+        return None, None, issues
+    return pair_old, pair_new, []
+
+
 def run_checks(renders: Path, shots: dict, annotated: dict,
                baseline_dir: Path, baseline_meta: dict,
                baseline_shots: dict) -> list[dict]:
@@ -685,55 +724,33 @@ def run_checks(renders: Path, shots: dict, annotated: dict,
         add("okraj_mlecne_drahy_tl23", edge_max <= 35,
             f"max. 1px skok na obloze mimo hvězdy/planety {edge_max:.1f} "
             f"(/255, práh 35; skoků > 35: {edge_count}, > 15: {edge_count15})")
-    # 0.39.0 baseline pairing by BOTH metadata sides (reviews 2-3):
-    # git revision of the baseline capture, a valid non-zero JD on
-    # both sides within one minute, the same recorded scene, the
-    # full camera orientation (azimuth AND pitch), and a verified
-    # metadata file path on both sides.
-    problems = []
-    revision = str((baseline_meta.get("meta") or {}).get("git_revision", ""))
-    if not revision.startswith("7f42449"):
-        problems.append(f"revize baseline '{revision[:12] or 'chybí'}' != 0.39.0 (7f42449)")
+    # Baseline 0.39.0 metadata & parity (reviews 2-6): both checks and HTML
+    # consume validated_baseline_pair so rejected pairs (missing numeric
+    # camera, wrong JD/scene/revision) never enter brightness parity or HTML.
+    problems: list[str] = []
+    verified_pairs: dict[str, tuple[Path, Path]] = {}
     for name in BASELINE_ORDER:
-        old = baseline_shots.get(name)
-        new = shots.get(name)
-        if not isinstance(old, dict) or not isinstance(new, dict):
-            problems.append(f"{name}: chybí metadata na některé straně")
-            continue
-        old_jd = _valid_jd(old.get("effective_jd"))
-        new_jd = _valid_jd(new.get("effective_jd"))
-        if old_jd is None or new_jd is None:
-            problems.append(f"{name}: chybí platné nenulové effective_jd na některé straně")
-        elif abs(old_jd - new_jd) * 1440.0 > 1.0:
-            problems.append(f"{name}: JD se liší o {abs(old_jd - new_jd) * 1440.0:.1f} min")
-        if not _scene_core(old.get("scene")) or _scene_core(old.get("scene")) != _scene_core(new.get("scene")):
-            problems.append(f"{name}: zaznamenaná scéna nesouhlasí ('{old.get('scene', '')}' vs '{new.get('scene', '')}')")
-        if not camera_match(old, new):
-            problems.append(f"{name}: kamera (azimut a náklon) nesouhlasí ('{old.get('camera', '')}' vs '{new.get('camera', '')}')")
-        pair_old, pair_new = baseline_pair_paths(
-            renders, shots, baseline_dir, baseline_shots, name)
-        if pair_old is None:
-            problems.append(f"{name}: chybí ověřený soubor baseline z metadat")
-        if pair_new is None:
-            problems.append(f"{name}: chybí ověřený soubor Etapa III z metadat")
+        old_path, new_path, pair_issues = validated_baseline_pair(
+            renders, shots, baseline_dir, baseline_meta, baseline_shots, name)
+        if pair_issues:
+            for item in pair_issues:
+                if item not in problems:
+                    problems.append(item)
+        elif old_path is not None and new_path is not None:
+            verified_pairs[name] = (old_path, new_path)
     add("baseline039_metadata", not problems,
-        "JD, scéna, kamera i revize 7f42449 souhlasí pro všechny páry"
+        "JD, scéna, numerická kamera i revize 7f42449 souhlasí pro všechny páry"
         if not problems else "; ".join(problems))
-    # Landscape light parity: the Etapa III twin must render the same
-    # ground brightness as its 0.39.0 baseline (DayLight determinism
-    # in the capture tool; the sky above may only gain stars/band).
-    # Both sides read the one verified pair (baseline_pair_paths) —
-    # the same paths the HTML pair below displays, never a filename
-    # guessed from the shot name.
     for name in BASELINE_ORDER:
-        old_path, new_path = baseline_pair_paths(
-            renders, shots, baseline_dir, baseline_shots, name)
-        if new_path is not None and old_path is not None:
-            new_m = lower_mean(new_path)
-            old_m = lower_mean(old_path)
-            ratio = new_m / old_m if old_m > 0 else 0.0
-            add(f"krajina_parita_{name}", 0.82 <= ratio <= 1.22,
-                f"{name}: Etapa III {new_m:.2f} vs 0.39.0 {old_m:.2f} (poměr {ratio:.2f}, pás krajiny)")
+        verified = verified_pairs.get(name)
+        if verified is None:
+            continue
+        old_path, new_path = verified
+        new_m = lower_mean(new_path)
+        old_m = lower_mean(old_path)
+        ratio = new_m / old_m if old_m > 0 else 0.0
+        add(f"krajina_parita_{name}", 0.82 <= ratio <= 1.22,
+            f"{name}: Etapa III {new_m:.2f} vs 0.39.0 {old_m:.2f} (poměr {ratio:.2f}, pás krajiny)")
     return checks
 
 
@@ -834,7 +851,8 @@ def pair(renders: Path, left: Path | None, right: Path | None,
 
 def write_gallery(renders: Path, shots: dict, annotated: dict,
                   gif: Path | None, checks: list[dict],
-                  baseline_dir: Path, baseline_shots: dict,
+                  baseline_dir: Path, baseline_meta: dict,
+                  baseline_shots: dict,
                   temp_root: Path | None = None) -> Path:
     parts = [
         "<!DOCTYPE html><html lang=\"cs\"><head><meta charset=\"utf-8\">",
@@ -908,11 +926,15 @@ def write_gallery(renders: Path, shots: dict, annotated: dict,
     parts.append("<h2>Srovnání 0.39.0 vs. Etapa III (stejný svět a kamera)</h2>")
     for name in BASELINE_ORDER:
         entry = shots.get(name)
-        # Exactly the one verified pair the pixel parity check reads
-        # (baseline_pair_paths) — never '<name>.png' guessed in the
-        # baseline folder; the HTML copy derives from this same path.
-        old, right = baseline_pair_paths(
-            renders, shots, baseline_dir, baseline_shots, name)
+        # Only pairs that passed full metadata + numeric camera validation
+        # are displayed under "stejný svět a kamera" (review 6).
+        old, right, pair_issues = validated_baseline_pair(
+            renders, shots, baseline_dir, baseline_meta, baseline_shots, name)
+        if pair_issues:
+            parts.append(
+                f'<div class="missing">{html.escape(name)}: neověřený pár baseline '
+                f'({html.escape("; ".join(pair_issues))})</div>')
+            continue
         parts.append(pair(renders, old, right,
                           entry, name, copy_left=True,
                           source_root=baseline_dir, temp_root=temp_root))
@@ -995,7 +1017,8 @@ def main() -> int:
         checks_out.write_text(
             json.dumps({"checks": checks}, ensure_ascii=False, indent=1), encoding="utf-8")
         gallery = write_gallery(renders, shots, annotated, gif, checks,
-                                baseline_dir, baseline_shots, temp_root=temp_root)
+                                baseline_dir, baseline_meta, baseline_shots,
+                                temp_root=temp_root)
     except ValueError as exc:
         print(str(exc), file=sys.stderr)
         return 2
