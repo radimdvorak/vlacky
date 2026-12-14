@@ -49,3 +49,13 @@ Visualization Studio; Gaia DR2: ESA/Gaia/DPAC. Podrobnosti zpracování:
 data/astronomy/MILKY_WAY_MANIFEST.json.
 Odvozený PNG SHA-256:
 2838c2bf13f0415ee9ce9ea743b916367d5f0f95cf7e67975d861e4b2df92301
+
+Piper hlas cs_CZ-jirka-medium (volitelné namluvené názvy oblohy)
+data/voice/cs/*.ogg jsou krátké české věty vytvořené offline enginem
+Piper (piper1-gpl, GPL-3.0-or-later; engine není součástí distribuce).
+Vlastní nahrávky hlasu: OHF-Voice voice-datasets, CC0 1.0. Bázový model
+en_US-hifi_tts_92-medium byl trénován od základu na čtenářce 92 (Cori
+Samuel) datasetu Hi-Fi Multi-Speaker English TTS (NVIDIA Corporation),
+CC BY 4.0 (https://www.openslr.org/109/) – tato atribuce je povinná.
+Podrobnosti, licence a kontrolní součty: data/voice/cs/VOICE_LICENSE.txt
+a data/voice/cs/VOICE_MANIFEST.json.

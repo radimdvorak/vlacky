@@ -57,7 +57,7 @@ func _run() -> void:
 	# Quick runs only the smoke route; Full and Play also run the play_*_test.gd suites.
 	var scenarios := [
 		_shared_world_state, _directional_driving, _multiple_stations, _station_departure_modes, _station_sizes, _consists_and_people,
-		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music,
+		_characters_and_menu, _world_upload, _upload_probe, _upload_probe_profile, _hand_mode, _selection_timeout, _hand_carry_camera, _sound_and_music, _sky_voice,
 		_music_catalog, _seasonal_music, _music_playlists, _music_transitions, _music_loader, _music_widget, _audio_settings_panel, _audio_panel_narrow,
 		_menu_touch_scroll, _train_in_hand, _train_transfer_safety, _train_capacity, _switch_motion_refresh, _short_network_approach, _pause_play,
 		_switch_join_undo, _switch_end_reversal, _branch_network, _living_world, _traffic_regressions, _world_reset, _day_controls, _sky_panel_checks
@@ -1660,6 +1660,11 @@ func _sound_and_music() -> void:
 	_world.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_mouse(false, _screen(car.position))
 	_check(not car._horn.playing, "Cancelled car tap does not sound horn")
+
+
+## Volitelný hlas oblohy (IV-D): výchozí vypnutí bez načtení, jedna stopa, tiché chybějící nahrávky.
+func _sky_voice() -> void:
+	await preload("res://tests/sky_voice_checks.gd").sky_voice(self, _check)
 
 
 func _seasonal_music() -> void:

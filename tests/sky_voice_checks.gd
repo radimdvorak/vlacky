@@ -1,0 +1,179 @@
+extends RefCounted
+## Kontroly volitelného hlasu oblohy (Etapa IV-D): scripts/sky_voice.gd.
+## Hlas je ve výchozím stavu vypnutý, takže bez explicitního zapnutí nesmí
+## vzniknout přehrávač ani se načíst stream; zapnutí jde property
+## voice_enabled nebo čtením [sky] voice_enabled z graphics.cfg. Nahrávky
+## v data/voice/cs/ musí pokrýt dětský výběr, planety, Měsíc a 16 hvězd
+## a manifest musí sedět se skutečnými soubory (SHA-256).
+
+const SkyVoice := preload("res://scripts/sky_voice.gd")
+
+const PLANETS := [
+	"planet.mercury", "planet.venus", "planet.mars", "planet.jupiter",
+	"planet.saturn",
+]
+const STARS := [
+	"star.polaris", "star.sirius", "star.vega", "star.arcturus",
+	"star.capella", "star.rigel", "star.betelgeuse", "star.procyon",
+	"star.aldebaran", "star.altair", "star.deneb", "star.regulus",
+	"star.spica", "star.antares", "star.castor", "star.pollux",
+]
+const SETTINGS_TEST_PATH := "user://sky_voice_checks.cfg"
+
+
+static func _read_json(path: String) -> Dictionary:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return {}
+	var parsed = JSON.parse_string(file.get_as_text())
+	return parsed if parsed is Dictionary else {}
+
+
+static func _sha256(path: String) -> String:
+	var ctx := HashingContext.new()
+	if ctx.start(HashingContext.HASH_SHA256) != OK:
+		return ""
+	ctx.update(FileAccess.get_file_as_bytes(path))
+	return ctx.finish().hex_encode()
+
+
+static func sky_voice(tree, check: Callable) -> void:
+	_coverage(check)
+	var voice = SkyVoice.new()
+	tree.root.add_child(voice)
+	# Výchozí stav: vypnuto, žádné přehrání ani načtení streamu.
+	check.call(voice.voice_enabled == false, "Sky voice is disabled by default")
+	check.call(not voice.play("planet.jupiter"), "Default-disabled voice plays nothing")
+	check.call(voice.player == null, "Default-disabled voice creates no player")
+	check.call(voice._cache.is_empty() and voice._started == 0,
+		"Default-disabled voice loads no stream")
+	check.call(not voice.is_playing() and voice.playing_key() == "",
+		"Default-disabled voice reports silence")
+	# Chybějící nahrávka a neplatné klíče: tiché nic, bez přehrávače.
+	check.call(voice.has_voice("planet.jupiter"), "Recorded voice key exists on disk")
+	check.call(not voice.has_voice("planet.pluto"), "Missing voice key reports no recording")
+	check.call(not voice.play("planet.pluto") and voice.player == null \
+			and voice._cache.is_empty(),
+		"Missing recording plays silently without loading")
+	for bad in ["", "../moon", "Planet.Jupiter", "planet/jupiter"]:
+		check.call(not voice.has_voice(bad) and not voice.play(bad),
+			"Invalid voice key is refused: '%s'" % bad)
+	_enabled_paths(tree, voice, check)
+	_playback(tree, voice, check)
+	_cleanup(tree, voice, check)
+
+
+static func _enabled_paths(tree, voice, check: Callable) -> void:
+	# Zapnutí čtením [sky] z graphics.cfg má přednost před property.
+	var config := ConfigFile.new()
+	config.set_value("sky", "voice_enabled", true)
+	check.call(config.save(SETTINGS_TEST_PATH) == OK, "Test sky settings saved")
+	voice.settings_path = SETTINGS_TEST_PATH
+	check.call(voice.voice_enabled == false, "Property stays off under settings file")
+	check.call(voice.play("planet.jupiter"), "Settings-enabled voice plays from graphics.cfg")
+	check.call(voice.player != null and voice.player.stream is AudioStreamOggVorbis,
+		"Settings-enabled voice loads an Ogg stream")
+	check.call(voice._cache.size() == 1, "First play loads exactly one stream")
+	voice.stop()
+	check.call(not voice.is_playing(), "Stop silences the voice")
+	config.set_value("sky", "voice_enabled", false)
+	check.call(config.save(SETTINGS_TEST_PATH) == OK, "Test sky settings updated")
+	var started: int = voice._started
+	check.call(not voice.play("planet.jupiter") and voice._started == started,
+		"Settings-disabled voice plays nothing again")
+	voice.settings_path = ""
+	DirAccess.remove_absolute(SETTINGS_TEST_PATH)
+
+
+static func _playback(tree, voice, check: Callable) -> void:
+	voice.voice_enabled = true
+	# Rychlé opakování téhož klíče: debounce, nejvýš jedna hrající stopa.
+	var results: Array = []
+	for i in 5:
+		results.append(voice.play("planet.jupiter"))
+	check.call(results == [true, false, false, false, false],
+		"Rapid repeats of one key start only one playback")
+	check.call(voice.get_child_count() == 1 and voice._started == 2,
+		"One lazy player serves every sentence")
+	check.call(voice.is_playing() and voice.playing_key() == "planet.jupiter",
+		"Voice reports the playing key")
+	var jupiter_stream = voice.player.stream
+	# Jiný klíč hned zastaví předchozí větu na témže přehrávači.
+	check.call(voice.play("moon") and voice.player.stream != jupiter_stream,
+		"New sentence immediately replaces the previous one")
+	check.call(voice.get_child_count() == 1 and voice.playing_key() == "moon",
+		"Replacement keeps a single player and updates the key")
+	voice.stop()
+	check.call(voice.play("moon"), "Stop clears debounce so replay works at once")
+	# Ztlumená sběrnice SFX (vypnuté efekty v audio.cfg): nic nehraje ani nenačítá.
+	var sfx_index := AudioServer.get_bus_index(&"SFX")
+	var saved_db := AudioServer.get_bus_volume_db(sfx_index)
+	AudioServer.set_bus_volume_db(sfx_index, -80.0)
+	var loaded_before: int = voice._cache.size()
+	check.call(not voice.play("planet.mars") and not voice.is_playing(),
+		"Muted SFX bus plays nothing")
+	check.call(voice._cache.size() == loaded_before,
+		"Muted SFX bus loads no stream")
+	AudioServer.set_bus_volume_db(sfx_index, saved_db)
+	check.call(voice.play("planet.mars"), "Restored SFX bus plays again")
+	# LRU cache má strop 8 streamů.
+	for key in ["planet.mercury", "planet.venus", "planet.jupiter",
+			"planet.saturn", "moon", "star.vega", "star.rigel", "star.deneb"]:
+		voice.stop()
+		voice.play(key)
+	check.call(voice._cache.size() == 8, "Voice cache is capped at eight streams")
+	voice.voice_enabled = false
+	check.call(not voice.play("planet.venus") and not voice.is_playing(),
+		"Switching the voice preference off silences playback")
+
+
+static func _coverage(check: Callable) -> void:
+	var catalog := _read_json("res://data/astronomy/constellations.json")
+	var kids := _read_json("res://data/astronomy/constellations_kids.json")
+	var expected: Array = []
+	var by_id := {}
+	for entry in catalog.get("constellations", []) + catalog.get("asterisms", []):
+		by_id[str(entry.get("id", ""))] = entry
+		expected.append(str(entry.get("voice_key", "")))
+	check.call(expected.size() == 89 and not expected.has(""),
+		"Catalog provides 88 constellations plus the Big Dipper voice key")
+	for kid in kids.get("kids", []):
+		var entry: Dictionary = by_id.get(str(kid), {})
+		check.call(expected.has(str(entry.get("voice_key", ""))),
+			"Kids sky voices cover %s" % str(kid))
+	expected.append_array(PLANETS)
+	expected.append("moon")
+	expected.append_array(STARS)
+	expected.append("safety.sun")
+	var probe = SkyVoice.new()
+	for key in expected:
+		check.call(probe.has_voice(key), "Voice recording exists for %s" % key)
+	probe.free()
+	var manifest := _read_json("res://data/voice/cs/VOICE_MANIFEST.json")
+	var records: Array = manifest.get("sentences", [])
+	check.call(records.size() == expected.size(),
+		"Voice manifest lists every expected recording")
+	var model: Dictionary = manifest.get("model", {})
+	check.call(str(model.get("dataset_license", "")).begins_with("CC0")
+			and str(model.get("base_model", "")).contains("hifi_tts_92"),
+		"Voice manifest documents the clean training chain")
+	for record in records:
+		var path := "res://data/voice/cs/" + str(record.get("file", ""))
+		check.call(FileAccess.file_exists(path)
+				and FileAccess.get_file_as_bytes(path).size() == int(record.get("bytes", -1))
+				and _sha256(path) == str(record.get("sha256", "")),
+			"Voice file matches manifest: %s" % str(record.get("file", "")))
+		check.call(int(record.get("sample_rate", 0)) == 22050
+				and int(record.get("channels", 0)) == 1
+				and float(record.get("duration_s", 0.0)) > 0.3,
+			"Voice file is mono 22.05 kHz speech: %s" % str(record.get("file", "")))
+
+
+static func _cleanup(tree, voice, check: Callable) -> void:
+	voice.stop()
+	if voice.player != null:
+		voice.player.stream = null
+	await tree.create_timer(0.15).timeout
+	tree.root.remove_child(voice)
+	voice.free()
+	check.call(true, "Sky voice checks cleaned up")
