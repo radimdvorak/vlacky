@@ -148,6 +148,35 @@ func run() -> void:
 	await _frames(10)
 	await _shot("selection_moon", "Výběr Měsíce s volitelným českým názvem (volba názvy zapnuta)")
 	sky_state.names_enabled = false
+	# Constellation pick (IV-A/B merged): a tap inside the radius of
+	# a kids constellation with artwork reveals it in style C.
+	var sky_objects: Array = world.view_mode.view.astronomical_sky.visible_sky_objects(true, 3.0)
+	var chosen: Dictionary = {}
+	var point_dirs: Array = []
+	for entry in sky_objects:
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) in ["moon", "planet", "star"]:
+			point_dirs.append(found["dir"])
+	for entry in sky_objects:
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) != "constellation" or not bool(found.get("has_art", false)):
+			continue
+		var far_from_points := true
+		for point_dir in point_dirs:
+			if (found["dir"] as Vector3).angle_to(point_dir as Vector3) < deg_to_rad(5.0):
+				far_from_points = false
+				break
+		if far_from_points and (chosen.is_empty() or str(found.get("body_key", "")) == "UMa"):
+			chosen = found
+	if chosen.is_empty():
+		push_error("ASKY4 missing a pickable kids constellation with artwork")
+		_rejected += 1
+		_finish()
+		return
+	_aim_dir(chosen, 45.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	await _frames(120)
+	await _shot("selection_constellation", "Výběr souhvězdí (spojnice všech dostupných, obrázek vybraného ve stylu C)")
 	explorer.exit()
 	await _frames(10)
 	world.set_view_mode(0)
@@ -269,6 +298,11 @@ func _record_meta(name: String, label: String) -> void:
 			"el_deg": explorer.el_deg,
 			"fov_deg": explorer.fov_deg,
 			"selected_id": str(explorer.selected.get("id", "")),
+			"constellation_selected": str(sky_state.constellation_selected),
+			"constellation_lines_mode": str(sky_state.constellation_lines_mode),
+			"constellation_art_mode": str(sky_state.constellation_art_mode),
+			"constellation_style": str(sky_state.constellation_style),
+			"constellation_scope": str(sky_state.constellation_scope),
 			"compass": sky_state.compass,
 			"names_enabled": sky_state.names_enabled,
 		},

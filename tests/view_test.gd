@@ -985,6 +985,63 @@ func _sky_explorer_checks() -> void:
 	_touch(42, false, Vector2(800, 360))
 	_touch(41, false, Vector2(540, 360))
 	_check(absf(explorer.fov_deg - 60.0 * 200.0 / 260.0) < 1.5, "Two-finger pinch zooms the field of view")
+	# Constellations (IV-A/B merged): entering stages the observation
+	# defaults, the slots cycle the layer modes, and a tap inside a
+	# candidate's radius selects it below every point object.
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected" and state.constellation_scope == "kids" and state.constellation_selected == "", "Entering stages kids lines-all and art-selected")
+	for i in 90:
+		await process_frame
+		if sky.constellation_layer != null:
+			break
+	_check(sky.constellation_layer != null, "Constellation layer materializes on the first enabled frame")
+	_touch_tap(48, (explorer._rects["lines"] as Rect2).get_center())
+	_check(state.constellation_lines_mode == "selected", "Lines icon cycles all -> selected")
+	_touch_tap(49, (explorer._rects["lines"] as Rect2).get_center())
+	_check(state.constellation_lines_mode == "off", "Lines icon cycles selected -> off")
+	_touch_tap(50, (explorer._rects["lines"] as Rect2).get_center())
+	_check(state.constellation_lines_mode == "all", "Lines icon wraps off -> all")
+	_touch_tap(51, (explorer._rects["pictures"] as Rect2).get_center())
+	_check(state.constellation_art_mode == "all", "Pictures icon cycles selected -> all")
+	_touch_tap(52, (explorer._rects["pictures"] as Rect2).get_center())
+	_check(state.constellation_art_mode == "off", "Pictures icon cycles all -> off")
+	_touch_tap(53, (explorer._rects["pictures"] as Rect2).get_center())
+	_check(state.constellation_art_mode == "selected", "Pictures icon wraps off -> selected")
+	var sky_objects: Array = sky.visible_sky_objects(true, 3.0)
+	var constellation: Dictionary = {}
+	var point_objects: Array = []
+	for entry in sky_objects:
+		var found: Dictionary = entry
+		var found_kind := str(found.get("kind", ""))
+		if found_kind == "constellation" and float(found.get("radius_deg", 0.0)) > 0.0:
+			if constellation.is_empty():
+				constellation = found
+		elif found_kind in ["moon", "planet", "star"]:
+			point_objects.append(found)
+	if not constellation.is_empty():
+		for entry in sky_objects:
+			var found: Dictionary = entry
+			if str(found.get("kind", "")) != "constellation" or float(found.get("radius_deg", 0.0)) <= 0.0:
+				continue
+			var far_from_points := true
+			for point in point_objects:
+				if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(7.0):
+					far_from_points = false
+					break
+			if far_from_points:
+				constellation = found
+				break
+	_check(not constellation.is_empty(), "Kids constellations are offered to the picker at night")
+	if not constellation.is_empty():
+		var constellation_dir: Vector3 = constellation["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(constellation_dir.x, -constellation_dir.z)), 360.0)
+		explorer.el_deg = float(constellation["alt_deg"])
+		explorer.fov_deg = 45.0
+		explorer.update_camera(0.0)
+		var constellation_pick: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
+		_check(str(constellation_pick.get("id", "")) == str(constellation["id"]) and str(constellation_pick.get("kind", "")) == "constellation", "Tap inside the constellation radius picks it below point objects")
+		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation selection reaches the layer state")
+		_check(state.constellation_style == "C", "Constellation pick reveals style C artwork")
+		_check(state.constellation_art_mode != "off", "Artwork is on for the selected constellation")
 	# Centre-tap picking on the deterministic night (2025-01-16:
 	# Mars/Jupiter high, Moon low in the east).
 	var objects: Array = sky.visible_sky_objects(true, 3.0)
@@ -1028,6 +1085,7 @@ func _sky_explorer_checks() -> void:
 		var picked: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
 		_check(str(picked.get("id", "")) == str(target["id"]), "Centre tap picks the %s under the finger" % str(target["kind"]))
 	_check(seen.size() >= 3 and str(seen[0]) == str(moon["id"]), "Selection signal reports each picked object")
+	_check(state.constellation_selected == "", "Picking a point object hides the constellation artwork again")
 	var empty_found := false
 	for az_step in 12:
 		if empty_found:
@@ -1072,6 +1130,7 @@ func _sky_explorer_checks() -> void:
 	_escape_key()
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE, "Escape returns from observing to the saved view")
+	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and state.constellation_selected == "", "Leaving restores the constellation modes from before entry")
 	_check_input_clean(view, "after Sky Explorer checks")
 	state.time_mode = time_before
 	state.compass = compass_before
@@ -1116,6 +1175,7 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active and view.mode == ViewMode.CAB, "Entry star opens observing from the cab")
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected", "Cab entry stages the same constellation defaults")
 	explorer.update_camera(0.0)
 	var vehicle = view.current_vehicle()
 	var frame: Transform3D = view.view.pose_frame(vehicle)
@@ -1129,6 +1189,7 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_touch_tap(47, (explorer._rects["back"] as Rect2).get_center())
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and is_equal_approx(view._look_yaw, 0.0), "Cab return restores subject and look")
+	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off", "Cab return restores constellation modes")
 	_check(is_equal_approx(view.view.camera.fov, fov0), "Cab return restores the camera FOV")
 	_check_input_clean(view, "after cab Sky Explorer checks")
 	state.time_mode = time_before

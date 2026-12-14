@@ -21,12 +21,16 @@ extends Node
 ## `update_camera` only while active), one hidden overlay Control
 ## that redraws only when the entry visibility flips.
 ##
-## Constellation wiring (IV-A, by the lead): set
-## `constellation_layer_available` when the layer exists; the
-## "lines" and "pictures" slots then stop being inert placeholders.
-## Their press targets already resolve in `handle_input`. Picking
-## accepts kind "constellation" descriptors from SkyPicker as soon
-## as descriptors carry them.
+## Constellations (Etapa IV-A/B, merged): the [lines] and [pictures]
+## slots cycle the layer modes through AstronomicalSky's
+## set_constellation_* convenience (which writes SkyState, the
+## source refresh() syncs the lazily created layer from). Entering
+## stages the observation defaults - kids scope, lines on for every
+## available constellation, artwork only for the selected one - and
+## leaving restores whatever modes were set before. A tap that lands
+## in a constellation's radius (SkyPicker ranks it below every point
+## object) selects it and reveals its style-C artwork with the
+## layer's own fade; picking anything else, or empty sky, deselects.
 
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
@@ -57,8 +61,8 @@ const SKY_FAR := 250.0
 const _INERTIA_DECAY := 2.5
 
 var active := false
-## Set by the lead once the IV-A constellation layer exists: the
-## lines/pictures slots stop being placeholders (see header).
+## True when the IV-A/B constellation API is present (set in build());
+## the lines/pictures slots then cycle real layer modes (see header).
 var constellation_layer_available := false
 ## The picked descriptor ({} = none), for the ring and IV-D hooks.
 var selected: Dictionary = {}
@@ -108,6 +112,7 @@ func build(parent: Node) -> void:
 	_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_overlay.draw.connect(_paint)
 	parent.add_child(_overlay)
+	constellation_layer_available = _constellation_sky() != null
 
 
 ## Layout rectangles for the entry star and the in-mode HUD, in
@@ -144,6 +149,55 @@ func compass_rect() -> Rect2:
 
 func entry_rect() -> Rect2:
 	return _rects.get("entry", Rect2())
+
+
+## The IV-A/B constellation API lives on AstronomicalSky (set_* write
+## SkyState, refresh() syncs the lazy layer from it every frame).
+func _constellation_sky():
+	if _vm == null or _vm.view == null:
+		return null
+	var sky = _vm.view.astronomical_sky
+	if sky == null or not sky.has_method("set_constellation_lines_mode"):
+		return null
+	return sky
+
+
+func _constellation_modes() -> Dictionary:
+	var sky = _constellation_sky()
+	if sky == null or sky.state == null:
+		return {}
+	return {
+		"lines": str(sky.state.constellation_lines_mode),
+		"art": str(sky.state.constellation_art_mode),
+		"style": str(sky.state.constellation_style),
+		"scope": str(sky.state.constellation_scope),
+		"selected": str(sky.state.constellation_selected),
+	}
+
+
+## Observation defaults while the mode is on: every kids-scope
+## constellation gets gentle lines, artwork only for the selected
+## one (none selected at entry). The first enabled frame creates the
+## layer through the normal refresh path.
+func _apply_constellation_defaults() -> void:
+	var sky = _constellation_sky()
+	if sky == null:
+		return
+	sky.set_constellation_scope("kids")
+	sky.set_constellation_lines_mode("all")
+	sky.set_constellation_art_mode("selected")
+	sky.set_constellation_selected("")
+
+
+func _restore_constellation(saved: Dictionary) -> void:
+	var sky = _constellation_sky()
+	if sky == null or saved.is_empty():
+		return
+	sky.set_constellation_scope(str(saved.get("scope", "kids")))
+	sky.set_constellation_lines_mode(str(saved.get("lines", "off")))
+	sky.set_constellation_art_mode(str(saved.get("art", "off")))
+	sky.set_constellation_style(str(saved.get("style", "B")))
+	sky.set_constellation_selected(str(saved.get("selected", "")))
 
 
 ## --- Pure heading geometry (also the test surface) ---
@@ -216,6 +270,7 @@ func snapshot() -> Dictionary:
 		"fov_deg": fov_deg,
 		"selected_id": str(selected.get("id", "")),
 		"from_mode": _from_mode,
+		"constellation": _constellation_modes(),
 	}
 
 
@@ -246,6 +301,7 @@ func enter() -> bool:
 		"camera_fov": camera.fov,
 		"camera_near": camera.near,
 		"camera_far": camera.far,
+		"constellation": _constellation_modes(),
 	}
 	_from_mode = _vm.mode
 	var forward := -camera.global_transform.basis.z.normalized()
@@ -267,6 +323,7 @@ func enter() -> bool:
 	_drag_pointer = -2
 	_mouse_drag = false
 	_press_target = ""
+	_apply_constellation_defaults()
 	_vm._explorer_started()
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -289,6 +346,7 @@ func exit(restore := true) -> void:
 	_vel_el = 0.0
 	_goto_north = false
 	_clear_selection()
+	_restore_constellation(_saved.get("constellation", {}))
 	var world = _vm.world
 	world._toolbar.visible = bool(_saved.get("toolbar_visible", true))
 	if restore and not _saved.is_empty():
@@ -484,11 +542,30 @@ func _activate(target: String) -> void:
 				_vm.world._apply_sky_preference()
 			if _overlay != null:
 				_overlay.queue_redraw()
-		"lines", "pictures":
-			# IV-A slots: inert until the lead wires the constellation
-			# layer (constellation_layer_available). The targets are
-			# already consumed so a tap on a slot never picks through.
-			pass
+		"lines":
+			_cycle_constellation_mode("constellation_lines_mode", {"all": "selected", "selected": "off", "off": "all"})
+		"pictures":
+			_cycle_constellation_mode("constellation_art_mode", {"selected": "all", "all": "off", "off": "selected"})
+
+
+## [lines]/[pictures] taps cycle the layer mode through the sky API
+## (all -> selected -> off for lines, selected -> all -> off for
+## pictures, wrapping back to the start). SkyState is the single
+## source refresh() syncs from, so the icon state follows it.
+func _cycle_constellation_mode(field: String, next_of: Dictionary) -> void:
+	var sky = _constellation_sky()
+	if sky == null or sky.state == null:
+		return
+	var current := str(sky.state.get(field))
+	var next := str(next_of.get(current, ""))
+	if next.is_empty():
+		return
+	if field == "constellation_lines_mode":
+		sky.set_constellation_lines_mode(next)
+	else:
+		sky.set_constellation_art_mode(next)
+	if _overlay != null:
+		_overlay.queue_redraw()
 
 
 func _touch(event: InputEventScreenTouch) -> bool:
@@ -702,7 +779,9 @@ func tap_at(point: Vector2) -> Dictionary:
 			continue
 		if VehiclePick.occludes(_vm.view, _eye, target.normalized(), SKY_FAR * 0.98):
 			continue
+		var previous_kind := str(selected.get("kind", ""))
 		selected = descriptor.duplicate()
+		_sync_constellation_selection(previous_kind)
 		sky_object_selected.emit(selected.duplicate())
 		if _overlay != null:
 			_overlay.queue_redraw()
@@ -716,10 +795,28 @@ func select_at_center() -> Dictionary:
 	return tap_at(_size * 0.5)
 
 
+## Drives the constellation layer selection from the tap outcome:
+## a constellation pick reveals its style-C artwork (the layer
+## fades it in itself), any other pick or a clear hides it again.
+func _sync_constellation_selection(previous_kind: String) -> void:
+	var sky = _constellation_sky()
+	if sky == null:
+		return
+	if str(selected.get("kind", "")) == "constellation":
+		sky.set_constellation_style("C")
+		if sky.state != null and str(sky.state.constellation_art_mode) == "off":
+			sky.set_constellation_art_mode("selected")
+		sky.set_constellation_selected(str(selected.get("body_key", "")))
+	elif previous_kind == "constellation":
+		sky.set_constellation_selected("")
+
+
 func _clear_selection() -> void:
 	if selected.is_empty():
 		return
+	var previous_kind := str(selected.get("kind", ""))
 	selected = {}
+	_sync_constellation_selection(previous_kind)
 	sky_selection_cleared.emit()
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -752,9 +849,9 @@ func _paint() -> void:
 	var state = _vm.world.sky_state
 	if state != null and state.compass:
 		_draw_compass()
-	_draw_slot("compass_toggle", state != null and state.compass)
-	_draw_slot("lines", constellation_layer_available)
-	_draw_slot("pictures", constellation_layer_available)
+	_draw_slot("compass_toggle", 1.0 if state != null and state.compass else 0.38)
+	_draw_slot("lines", _mode_alpha("constellation_lines_mode"))
+	_draw_slot("pictures", _mode_alpha("constellation_art_mode"))
 	_draw_back()
 
 
@@ -800,12 +897,26 @@ func _draw_back() -> void:
 	_overlay.draw_line(center + Vector2(-r * 0.22, 0.0), center + Vector2(r * 0.38, 0.0), ink, maxf(2.0, 5.0 * _scale), true)
 
 
-func _draw_slot(name: String, lit: bool) -> void:
+## Layer-mode alpha for the slot icons: full for "all", dimmed for
+## "selected", faint for "off" (and whenever the API is absent).
+func _mode_alpha(field: String) -> float:
+	var modes := _constellation_modes()
+	if modes.is_empty():
+		return 0.38
+	match str(modes.get(field, "off")):
+		"all":
+			return 1.0
+		"selected":
+			return 0.65
+		_:
+			return 0.38
+
+
+func _draw_slot(name: String, alpha: float) -> void:
 	var rect: Rect2 = _rects.get(name, Rect2())
 	if rect.size.x <= 0.0:
 		return
 	_plate(rect)
-	var alpha := 1.0 if lit else 0.38
 	var ink := Color(_INK, alpha)
 	var center := rect.get_center()
 	var r := rect.size.x * 0.5
@@ -891,7 +1002,9 @@ func _draw_selection_ring() -> void:
 	_overlay.draw_arc(sp, r, 0.0, TAU, 48, Color(1.0, 0.97, 0.88, 0.95), maxf(1.5, 3.0 * _scale), true)
 	var state = _vm.world.sky_state
 	if state != null and state.names_enabled:
-		var text := SkyPicker.display_name(str(selected.get("name_key", "")))
+		var text := str(selected.get("name_cs", ""))
+		if text.is_empty():
+			text = SkyPicker.display_name(str(selected.get("name_key", "")))
 		if not text.is_empty():
 			var font := _overlay.get_theme_default_font()
 			var font_size := int(round(19.0 * _scale))
