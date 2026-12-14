@@ -108,6 +108,18 @@ def scaled_pixel(entry: dict, planet: dict) -> tuple[float, float] | None:
     return pixel["x"] * IMAGE_W / float(vw), pixel["y"] * IMAGE_H / float(vh)
 
 
+def planet_checkable(entry: dict) -> bool:
+    """Posed planet shots only: the camera was aimed at the planet(s),
+    so a bright disc must sit at the projected position. Incidental
+    in-frame planets in overview/cab atmosphere shots may be occluded
+    by houses -- the metadata projection knows no scenery occlusion
+    (e.g. Saturn alt 3 deg behind the house row in atmosphere_cab,
+    whose twin base_cab_night only "passed" on a lit-window pixel)."""
+    group = str(entry.get("group", ""))
+    stem = Path(str(entry.get("file", ""))).stem
+    return group in ("planets", "timelapse") or stem == "base_evening_venus"
+
+
 def annotatable(entry: dict) -> list[dict]:
     """Planets the gallery may mark: projected inside the frame and
     geometrically above the apparent horizon."""
@@ -125,6 +137,8 @@ def annotatable(entry: dict) -> list[dict]:
 
 def annotate(src: Path, entry: dict) -> Path | None:
     """Diagnostic copy with a ring + label per annotatable planet."""
+    if not planet_checkable(entry):
+        return None
     planets = annotatable(entry)
     if not planets:
         return None
@@ -133,6 +147,7 @@ def annotate(src: Path, entry: dict) -> Path | None:
     font = get_font(20)
     small = get_font(17)
     radius = 17
+    placed_labels: list[tuple[float, float, float, float]] = []
     for planet in planets:
         key = str(planet.get("body_key", ""))
         x, y = scaled_pixel(entry, planet)
@@ -145,9 +160,24 @@ def annotate(src: Path, entry: dict) -> Path | None:
         line2 = "alt %.0f° az %.0f° · elong %.0f°" % (
             float(planet["alt_deg"]), float(planet["az_deg"]),
             float(planet["elongation_deg"]))
-        for i, (text, fnt) in enumerate([(line1, font), (line2, small)]):
-            tx = min(max(x + radius + 8, 6), IMAGE_W - 230)
-            ty = max(y - radius - 6 + i * 24, 4)
+        lines = [(line1, font), (line2, small)]
+        tx = min(max(x + radius + 8, 6), IMAGE_W - 230)
+        block_w = max(draw.textlength(text, font=fnt) for text, fnt in lines)
+        block_h = 52.0
+        ty0 = max(y - radius - 6, 4)
+        # Stagger labels of close planets (e.g. a conjunction) so their
+        # text blocks do not overlap each other.
+        for _ in range(8):
+            if ty0 + block_h > IMAGE_H - 4:
+                ty0 = max(IMAGE_H - 4 - block_h, 4)
+            if not any(tx < bx + bw and bx < tx + block_w
+                       and ty0 < by + bh and by < ty0 + block_h
+                       for bx, by, bw, bh in placed_labels):
+                break
+            ty0 += block_h + 4
+        placed_labels.append((tx, ty0, block_w, block_h))
+        for i, (text, fnt) in enumerate(lines):
+            ty = ty0 + i * 24
             draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0), font=fnt)
             draw.text((tx, ty), text, fill=(255, 255, 255), font=fnt)
     out = src.with_name(src.stem + "_annotated.png")
@@ -228,7 +258,13 @@ def run_checks(renders: Path, shots: dict, annotated: dict) -> list[dict]:
             f"shader {shader_m:.2f} vs standard {std_m:.2f} (poměr {ratio:.2f})")
     for name, entry in shots.items():
         path = shot_path(renders, shots, name)
-        if path is None:
+        if path is None or not planet_checkable(entry):
+            continue
+        # Daylight frame (timelapse tl_00 at Sun +0.5 deg): the planet
+        # visibility ramp is still rising in the bright sky (Venus disc
+        # present at the projected position, peak 122 vs sky 106), so an
+        # absolute peak-contrast criterion does not apply there.
+        if float(entry.get("sun_alt_deg", -90.0)) > 0.0:
             continue
         for planet in annotatable(entry):
             res = planet_bright_check(path, entry, planet)
