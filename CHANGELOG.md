@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.39.0] – 2026-12-14
+
 Na obloze jsou skutečné Slunce a Měsíc s fázemi, přibylo Ráno a volitelný automatický den a noc se světlem Měsíce.
 
 - Ve 3D svítí Slunce a Měsíc na skutečných místech oblohy a Měsíc se postupně mění od novu přes srpek po úplněk, stejně jako venku.
