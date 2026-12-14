@@ -6,6 +6,7 @@ const TestSupport := preload("res://tests/test_support.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const PlanetDisc := preload("res://scripts/astronomy/planet_disc.gd")
 const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
@@ -1528,11 +1529,22 @@ func _telescope_checks() -> void:
 	_check(tel != null and tel.first_open_msec >= 0, "First (cold) telescope open is measured")
 	_check(tel != null and tel.target_id == "planet:jupiter", "Telescope locks onto the picked planet")
 	_check(sky.sun_suppressed, "Sun disc suppressed while the telescope is up")
+	_check(sky.planets_suppressed and sky.constellation_art_suppressed, "Stylized planet points and constellation art suppressed in the telescope")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.planet_layer != null and not sky.planet_layer.visible and not sky.planet_layer.mesh_instance.visible, "Planet glow quads hidden in the telescope (no white blowout at tiny FOV)")
+	var _tel_jupiter_seen := false
+	for _entry in sky.visible_sky_objects(true, 3.0):
+		var _ed: Dictionary = _entry
+		if str(_ed.get("body_key")) == "jupiter":
+			_tel_jupiter_seen = true
+	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
 	if sky.moon_material != null:
 		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
-		_check(moon_param != null and str((moon_param as Texture2D).resource_path).ends_with("telescope/moon.png"), "Moon disc uses the lazy 2K telescope texture")
+		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
 	else:
 		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
+	_check(absf(sky.moon_angular_radius_rad() - AstronomicalSky.MOON_REAL_RADIUS_RAD) < 0.00001, "Telescope Moon shows its TRUE angular size (storybook style scale cancelled)")
+	_check(absf(sky.moon_size_multiplier * AstronomicalSky.moon_style_scale(str(sky.state.moon_style)) - 1.0) < 0.00001, "Moon size multiplier cancels the style scale exactly")
 	explorer.update_camera(0.0)
 	_check(absf(explorer.el_deg - float(jupiter["alt_deg"])) < 0.6, "Telescope aims at the followed planet")
 	_check(absf(explorer.fov_deg - tel.vfov_for_field(tel.field_deg)) < 0.01, "Camera FOV follows the true eyepiece field")
@@ -1608,6 +1620,7 @@ func _telescope_checks() -> void:
 	await process_frame
 	_check(not tel.active and explorer.active, "Back arrow returns to observing in the same direction")
 	_check(not sky.sun_suppressed, "Sun suppression lifts on telescope close")
+	_check(not sky.planets_suppressed and not sky.constellation_art_suppressed, "Planet/art suppression lifts on telescope close")
 	_check(is_equal_approx(explorer.fov_deg, fov_before), "Pre-telescope FOV restored on close")
 	if sky.moon_material != null:
 		var moon_back = sky.moon_material.get_shader_parameter("surface_texture")

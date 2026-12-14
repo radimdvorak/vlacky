@@ -148,6 +148,16 @@ var _last_jd := NAN
 ## converts through the projection), and the Moon disc can swap to
 ## the lazy 2K telescope texture. All inert while off.
 var sun_suppressed := false
+## Telescope stage (IV-E2): while on, the stylized planet points
+## and constellation illustrations stay hidden (their oversized
+## glow quads would fill a 0.4-3 degree field); ephemerides keep
+## updating so descriptors stay live for the telescope discs.
+var planets_suppressed := false
+var constellation_art_suppressed := false
+## Telescope stage (IV-E2): the Milky Way band quads render as a
+## hard-edged bar across a 0.4-3 degree field, so the telescope
+## hides the whole layer while open (it returns on close).
+var milkyway_suppressed := false
 var star_pixel_mode := false
 var _star_px_viewport_h := 1200.0
 var _star_px_vfov_deg := 60.0
@@ -486,6 +496,9 @@ func set_star_pixel_size(on: bool, viewport_h: float, vfov_deg: float) -> void:
 	if material != null:
 		_write_uniform(material, "pixel_mode", 1.0 if on else 0.0)
 		_write_uniform(material, "viewport_height_px", _star_px_viewport_h)
+		# 1/tan(vfov/2): the shader focal for constant pixel sizes
+		# (PROJECTION_MATRIX proved unreliable in the SubViewport).
+		_write_uniform(material, "pixel_focal", 1.0 / tan(deg_to_rad(_star_px_vfov_deg) * 0.5))
 
 
 ## Telescope Moon texture: on swaps the disc shader to the lazy 2K
@@ -503,8 +516,13 @@ func set_moon_telescope_texture(on: bool) -> void:
 				ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
 		if _moon_hires_texture != null:
 			moon_material.set_shader_parameter("surface_texture", _moon_hires_texture)
+			# The SSS 2K surface is brighter than the everyday disc
+			# texture; pull the gain down so the telescope Moon does
+			# not blow out under the same shader pillar.
+			moon_material.set_shader_parameter("texture_gain", 0.72)
 	else:
 		moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
+		moon_material.set_shader_parameter("texture_gain", 1.0)
 		_moon_hires_texture = null
 
 
@@ -894,13 +912,13 @@ func _update_constellations(source: State, jd: float, center: Vector3, radius: f
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		_hide_constellation_layer()
 		return
-	var enabled := state.constellation_lines_mode != "off" or state.constellation_art_mode != "off"
+	var enabled := state.constellation_lines_mode != "off" or (state.constellation_art_mode != "off" and not constellation_art_suppressed)
 	if not enabled:
 		_hide_constellation_layer()
 		return
 	_ensure_constellation_layer()
 	constellation_layer.set_lines_mode(state.constellation_lines_mode)
-	constellation_layer.set_art_mode(state.constellation_art_mode)
+	constellation_layer.set_art_mode("off" if constellation_art_suppressed else state.constellation_art_mode)
 	constellation_layer.set_style(state.constellation_style)
 	constellation_layer.set_catalog_scope(state.constellation_scope)
 	constellation_layer.set_selected(state.constellation_selected)
@@ -1024,6 +1042,10 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			var moon_glare := 0.0 if moon_alt_deg <= 0.0 else clampf(_moon_wash, 0.0, 1.0)
 			milky_way_layer.set_moon_context(moon_dir, moon_glare)
 			milky_way_layer.update_layer(jd, state.latitude_deg, state.longitude_deg, _mw_vis, snap_flag)
+			if milkyway_suppressed:
+				milky_way_layer.visible = false
+				if milky_way_layer.mesh_instance != null:
+					milky_way_layer.mesh_instance.visible = false
 		else:
 			milky_way_layer.visible = false
 			if milky_way_layer.mesh_instance != null:
@@ -1040,6 +1062,14 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
 				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
 				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+			if planets_suppressed:
+				# Ephemeris stays live (descriptors for the
+				# telescope discs); only the stylized glow quads
+				# hide, every frame so nothing flickers back.
+				planet_layer.visible = false
+				if planet_layer.mesh_instance != null:
+					planet_layer.mesh_instance.visible = false
+
 		else:
 			planet_layer.hide_layer()
 
@@ -1063,7 +1093,10 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 	var out: Array = []
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		return out
-	if planet_layer != null and planet_layer.visible:
+	# Gated on the layer existing, not its node visibility: the
+	# telescope suppresses the glow quads (planets_suppressed)
+	# while still consuming the live ephemeris descriptors.
+	if planet_layer != null:
 		for entry in planet_layer.live_planets():
 			var planet: Dictionary = entry
 			out.append({

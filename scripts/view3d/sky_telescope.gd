@@ -84,6 +84,7 @@ var first_open_msec := -1
 
 var _explorer: Node
 var _prev_fov_deg := 60.0
+var _prev_moon_multiplier := 1.0
 var _built := false
 var _built_kind := ""
 var _discs: Dictionary = {}  # body -> MeshInstance3D (real view)
@@ -101,9 +102,15 @@ var _faint_catalog = null
 var _faint_descriptors: Array = []
 var _faint_built_aim := Vector3.ZERO
 var _faint_built_vfov := 0.0
+var _faint_built_eye := Vector3.ZERO
 var _refresh_msec := 0
 var _sun_blocked := false
 var _sun_blocked_prev := false
+## Ring placement flags for the current refresh: rings are only
+## shown when actually placed this tick (an unplaced instance at
+## the origin would fill the eyepiece).
+var _rings_placed := false
+var _detail_rings_placed := false
 var _touches: Dictionary = {}
 var _press_at_back := false
 var _tap_start := Vector2.ZERO
@@ -197,7 +204,15 @@ func open() -> bool:
 	var sky = _sky()
 	if sky != null:
 		sky.sun_suppressed = true
+		sky.planets_suppressed = true
+		sky.constellation_art_suppressed = true
+		sky.milkyway_suppressed = true
 		sky.set_moon_telescope_texture(true)
+		# Real view = true angular sizes: cancel the storybook
+		# Moon style scale (up to 4.375x) for the duration.
+		_prev_moon_multiplier = sky.moon_size_multiplier
+		var moon_style := str(sky.state.moon_style) if sky.state != null else "C"
+		sky.moon_size_multiplier = _prev_moon_multiplier / AstronomicalSky.moon_style_scale(moon_style)
 		sky.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), vfov_for_field(field_deg))
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
@@ -219,7 +234,11 @@ func close() -> void:
 	var sky = _sky()
 	if sky != null:
 		sky.sun_suppressed = false
+		sky.planets_suppressed = false
+		sky.constellation_art_suppressed = false
+		sky.milkyway_suppressed = false
 		sky.set_moon_telescope_texture(false)
+		sky.moon_size_multiplier = _prev_moon_multiplier
 		sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
 	_release_textures()
 	_set_shown(false)
@@ -227,20 +246,28 @@ func close() -> void:
 
 
 func _set_shown(shown: bool) -> void:
+	# Placement (_place_real_discs/_place_detail/_place_moons) owns
+	# the per-instance visible flags; this only ANDs the mode gates
+	# on top, so an unplaced instance (identity transform at the
+	# origin) can never be re-shown by a later refresh tick.
+	var real_on := shown and not detail_active
+	var detail_on := shown and detail_active
 	for body in _discs:
-		(_discs[body] as MeshInstance3D).visible = shown and not detail_active
+		var disc := _discs[body] as MeshInstance3D
+		disc.visible = disc.visible and real_on
 	if _ring_far != null:
-		_ring_far.visible = shown and not detail_active
-		_ring_near.visible = shown and not detail_active
+		_ring_far.visible = _ring_far.visible and real_on and _rings_placed
+		_ring_near.visible = _ring_near.visible and real_on and _rings_placed
 	for dot in _moon_dots:
-		(dot as MeshInstance3D).visible = shown and not detail_active
+		var moon_dot := dot as MeshInstance3D
+		moon_dot.visible = moon_dot.visible and real_on
 	if _faint_instance != null:
-		_faint_instance.visible = shown and not detail_active
+		_faint_instance.visible = _faint_instance.visible and real_on
 	if _detail_root != null:
-		_detail_root.visible = shown and detail_active
+		_detail_root.visible = detail_on and _detail_root.visible
 	if _detail_ring_far != null:
-		_detail_ring_far.visible = shown and detail_active and detail_body == "saturn"
-		_detail_ring_near.visible = shown and detail_active and detail_body == "saturn"
+		_detail_ring_far.visible = _detail_ring_far.visible and detail_on and detail_body == "saturn" and _detail_rings_placed
+		_detail_ring_near.visible = _detail_ring_near.visible and detail_on and detail_body == "saturn" and _detail_rings_placed
 
 
 func _release_textures() -> void:
@@ -578,6 +605,8 @@ func _descriptor_by_id(id: String) -> Dictionary:
 ## size, Galilean moons, faint-star cone, detail rig, sun block.
 func _refresh(force: bool) -> void:
 	_refresh_msec = Time.get_ticks_msec()
+	_rings_placed = false
+	_detail_rings_placed = false
 	var sky = _sky()
 	var state = _state()
 	if sky == null or state == null:
@@ -664,6 +693,17 @@ func detail_screen_angle_deg() -> float:
 	return rad_to_deg(atan2(up_world.dot(cam_basis.x.normalized()), up_world.dot(cam_basis.y.normalized())))
 
 
+## Direction from the planet to the Sun in world space (AU units:
+## the geocentric Sun sits ~1 AU along sun_dir, the planet at its
+## topocentric range along dir). The phase terminator needs THIS
+## vector, not the geocentric Sun direction -- at opposition the
+## two differ by the target's own direction, and using the wrong
+## one darkens half the disc.
+func _sun_from_planet(sun_dir: Vector3, dir: Vector3, range_au: float) -> Vector3:
+	var v := sun_dir - dir * range_au
+	return v.normalized() if v.length_squared() > 0.000001 else sun_dir
+
+
 func _write_disc_uniforms(mat: Material, cam_basis: Basis, pole_world: Vector3, sun_dir: Vector3, toward: Vector3, right_axis: Vector3, up_axis: Vector3) -> void:
 	if mat is ShaderMaterial:
 		var sm := mat as ShaderMaterial
@@ -695,7 +735,8 @@ func _place_real_discs(disc_states: Dictionary, by_body: Dictionary, basis: Basi
 		var disc_basis := _disc_basis(cam_basis, pole_world, toward, tan(r_eq) * DISC_RADIUS, tan(r_pol) * DISC_RADIUS)
 		inst.global_transform = Transform3D(disc_basis, eye + dir * DISC_RADIUS)
 		inst.visible = true
-		_write_disc_uniforms(_disc_mats[body], cam_basis, pole_world, sun_dir, toward,
+		_write_disc_uniforms(_disc_mats[body], cam_basis, pole_world,
+			_sun_from_planet(sun_dir, dir, float(ds.get("range_au", 5.0))), toward,
 			disc_basis.x.normalized(), disc_basis.y.normalized())
 		if body == "saturn":
 			_place_rings(_ring_far, _ring_near, eye + dir * DISC_RADIUS, pole_world, toward, tan(r_eq) * DISC_RADIUS, cam_basis)
@@ -704,6 +745,7 @@ func _place_real_discs(disc_states: Dictionary, by_body: Dictionary, basis: Basi
 ## Ring orientation: local Z along the pole; the two half meshes
 ## keep their priorities (near rings draw after the disc).
 func _place_rings(far_inst: MeshInstance3D, near_inst: MeshInstance3D, center: Vector3, pole_world: Vector3, toward: Vector3, req_world: float, cam_basis: Basis) -> void:
+	_rings_placed = true
 	var z_axis := pole_world
 	var x_axis := z_axis.cross(toward)
 	if x_axis.length_squared() < 0.000001:
@@ -761,10 +803,12 @@ func _maybe_rebuild_faint(basis: Basis, aim: Vector3, force := false) -> void:
 	var vfov: float = _explorer.fov_deg
 	var moved := rad_to_deg(_faint_built_aim.angle_to(aim)) > CONE_REBUILD_AIM_DEG if _faint_built_aim.length_squared() > 0.0 else true
 	var zoomed := _faint_built_vfov <= 0.0 or absf(vfov - _faint_built_vfov) / maxf(_faint_built_vfov, 0.001) > 0.25
-	if not (force or moved or zoomed):
+	var eye_moved := _faint_built_eye.distance_squared_to(_explorer._eye) > 1.0
+	if not (force or moved or zoomed or eye_moved):
 		return
 	_faint_built_aim = aim
 	_faint_built_vfov = vfov
+	_faint_built_eye = _explorer._eye
 	var center_j2000: Vector3 = (basis.inverse() * aim).normalized()
 	var radius_deg := field_deg * 0.85 + 0.75
 	var sky = _sky()
@@ -786,7 +830,10 @@ func _maybe_rebuild_faint(basis: Basis, aim: Vector3, force := false) -> void:
 		for star_idx in indices:
 			var vmag := float(cat.magnitudes[star_idx])
 			var dir: Vector3 = (basis * (cat.vectors[star_idx] as Vector3)).normalized()
-			var center := dir * DISC_RADIUS
+			# Vertices live around the observer eye (the instance
+			# itself sits at the origin identity), matching the
+			# planet discs exactly.
+			var center: Vector3 = _explorer._eye + dir * DISC_RADIUS
 			var half_world := AstronomicalSky.star_size_rad(vmag, 1.0) * AstronomicalSky.STAR_PX_REF * DISC_RADIUS \
 				/ maxf(1.0, focal * vp_h)
 			var ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
@@ -890,7 +937,8 @@ func _place_detail(ds: Dictionary, basis: Basis, cam_basis: Basis, sun_dir: Vect
 	# Shader axes from the disc's world basis (one-frame lag at
 	# worst; the camera pose settles right after prepare_aim).
 	var disc_global := _detail_disc.global_transform.basis
-	_write_disc_uniforms(_disc_mats[detail_body], cam_basis, pole_world, sun_dir, toward,
+	_write_disc_uniforms(_disc_mats[detail_body], cam_basis, pole_world,
+		_sun_from_planet(sun_dir, dir, float(ds.get("range_au", 5.0))), toward,
 		disc_global.x.normalized(), disc_global.y.normalized())
 	# Saturn rings at the same stylized scale, in the equatorial
 	# plane (mesh Z along the pole, in root-local coordinates).
@@ -898,6 +946,7 @@ func _place_detail(ds: Dictionary, basis: Basis, cam_basis: Basis, sun_dir: Vect
 	_detail_ring_far.visible = saturn
 	_detail_ring_near.visible = saturn
 	if saturn:
+		_detail_rings_placed = true
 		# World ring basis (Z along the pole), converted into
 		# camera-local space: exact orientation, no squash leak.
 		var lx_w := pole_world.cross(toward)

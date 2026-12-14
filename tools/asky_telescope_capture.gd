@@ -11,8 +11,8 @@ extends SceneTree
 const Support := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 
-var world: Node
-var sky_state: Node
+var world
+var sky_state
 var destination := ""
 var _rejected := 0
 var _meta := {"shots": {}, "measurements": {}}
@@ -29,7 +29,7 @@ func _validate_destination() -> bool:
 		push_error("ASKY-TEL needs --output=<dir>")
 		return false
 	var normalized := destination.replace("\\", "/")
-	if normalized.contains("Vláčky") or normalized.contains("vlacky"):
+	if normalized.contains("VlĂˇÄŤky") or normalized.contains("vlacky"):
 		var lower := normalized.to_lower()
 		if lower.contains("/appdata/local/temp/") or lower.contains("/temp/"):
 			return true
@@ -96,7 +96,8 @@ func run() -> void:
 	_meta["measurements"]["first_open_msec"] = tel.first_open_msec
 	_meta["measurements"]["draw_calls_real"] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	print("ASKY-TEL first_open_ms=", tel.first_open_msec, " draw_calls_real=", _meta["measurements"]["draw_calls_real"])
-	await _shot("jupiter_real", "Jupiter skutečný pohled 0,8 stupne s Galileovymi mesici (okular A)")
+
+	await _shot("jupiter_real", "Jupiter skuteÄŤnĂ˝ pohled 0,8 stupne s Galileovymi mesici (okular A)")
 	tel.eyepiece_variant = "B"
 	await _frames(20)
 	await _shot("eyepiece_b", "Jupiter realny pohled, varianta okularu B (kovovy ramecek)")
@@ -127,7 +128,11 @@ func run() -> void:
 	await _frames(30)
 	await _shot("seq_3_detail", "Sekvence: prechod do detailu")
 	tel.close()
-	# Saturn detail at the same pinned instant.
+	# Saturn detail at its opposition pin (2025-09-21 22:00:
+	# alt 31.4 deg, verified by probe; at the Jupiter pin
+	# 2026-04-08 Saturn is not visible at all).
+	_pin(2025, 9, 21, 22, 0)
+	await _frames(60)
 	explorer.update_camera(0.0)
 	var saturn := _find(sky, "planet", "saturn")
 	_aim_dir(saturn, 45.0)
@@ -192,11 +197,14 @@ func run() -> void:
 	else:
 		push_error("ASKY-TEL crescent Moon not found at the pinned instant")
 		_rejected += 1
-	# Mars detail (IRTF 2026-01-16) and Venus crescent detail.
-	_pin(2026, 1, 16, 21, 0)
+	# Mars detail (opposition 2025-01-16; the IV-E1 section 9 pin
+	# said 2026-01-16, when Mars sits next to the Sun -- probe
+	# verified alt 45.7 deg, vmag -1.38 at the corrected instant)
+	# and Venus crescent detail (19:00: alt 4.9 deg, still visible).
+	_pin(2025, 1, 16, 21, 0)
 	await _frames(60)
 	await _planet_detail_shot(sky, explorer, "mars", "mars_detail", "Mars detail (stylizace)")
-	_pin(2025, 3, 15, 19, 30)
+	_pin(2025, 3, 15, 19, 0)
 	await _frames(60)
 	await _planet_detail_shot(sky, explorer, "venus", "venus_detail", "Venuse jako srpek v detailu (stylizace)")
 	# Pleiades in the real 3-degree field (faint stars to mag 8).
@@ -216,10 +224,7 @@ func run() -> void:
 	# Sun up while the explorer stays available (crescent Moon).
 	var sun_ok := false
 	for minute in range(15 * 60 + 50, 17 * 60 + 10, 5):
-		sky_state.set_custom_datetime(2025, 1, 31, minute / 60, float(minute % 60), 0.0, 60)
-		_desired_jd = SkyMath.julian_date(2025, 1, 31, minute / 60, float(minute % 60), 0.0, 60)
-		world._refresh_day_light(true)
-		sky.refresh(world.world_state, 0.0, true)
+		_pin(2025, 1, 31, minute / 60, minute % 60)
 		if sky.sun_dir.y > 0.0 and sky.explorer_available():
 			sun_ok = true
 			break
@@ -275,6 +280,16 @@ func _pin(year: int, month: int, day: int, hour: int, minute: int) -> void:
 		vm.view.sync(0.0)
 		world._refresh_day_light(true)
 		vm.view.sync(0.0)
+		# Freeze the day clock at the pin (the automatic sample
+		# would otherwise drift the instant away between shots)
+		# and refresh the planet layer to the pinned instant.
+		sky_state.time.set_clock_events("", {})
+		sky_state.time._manual_anchor_jd = 0.0
+		world._day_sample_timer = -9999.0
+		sky_state.time.clock_paused = true
+		sky_state.time.time_paused = true
+		vm.view.astronomical_sky.refresh(world.world_state, 0.0, true)
+		vm.view.sync(0.0)
 	print("ASKY-TEL pin %04d-%02d-%02d %02d:%02d jd=%.5f delta_min=%.2f phase=%s" % [
 		year, month, day, hour, minute, _desired_jd, _jd_delta_min(),
 		str(world.world_state.day_light_sample.get("phase", "?"))])
@@ -321,6 +336,9 @@ func _aim(az_deg: float, el_deg: float, fov_deg: float) -> void:
 
 
 func _aim_dir(descriptor: Dictionary, fov_deg: float) -> void:
+	if descriptor.is_empty() or not descriptor.has("dir"):
+		push_warning("ASKY-TEL _aim_dir with empty descriptor")
+		return
 	var dir: Vector3 = descriptor["dir"]
 	_aim(fposmod(rad_to_deg(atan2(dir.x, -dir.z)), 360.0), float(descriptor["alt_deg"]), fov_deg)
 
