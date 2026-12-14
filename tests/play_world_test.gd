@@ -2925,6 +2925,21 @@ func _produce_takers() -> void:
 		_world._walks._step_aside(stranded)
 		Support.advance_animations(self, 1.0)
 		_check(not cottage.HouseArt.footprint(cottage.kind).has_point(cottage.to_local(stranded.global_position)), "A figure stepping aside at the door lands outside the house footprint")
+		# With a road parallel to the facade, straight steps hit the road and
+		# only a diagonal step out of the door footprint remains: the full
+		# check must let the figure walk out of the footprint it starts in.
+		stranded.visible = false
+		_tool(Action.ROAD)
+		_stroke([Vector2(50, 610), Vector2(450, 610)])
+		var door_side := Main.Cargo.new()
+		door_side.character_kind = "person"
+		_world._cargo_layer.add_child(door_side)
+		door_side.place(_world._cargo_layer, _world._cargo_layer.to_local(cottage.door_global()), false)
+		_world._cargo.append(door_side)
+		_world._walks._step_aside(door_side)
+		Support.advance_animations(self, 1.0)
+		var door_local: Vector2 = cottage.to_local(door_side.global_position)
+		_check(door_side.global_position.distance_to(cottage.door_global()) >= 18.0 and not cottage.HouseArt.footprint(cottage.kind).has_point(door_local) and absf(door_local.x - 0.5) > 5.0, "A figure at a door beside a parallel road steps aside diagonally out of the house footprint")
 	# The spot a walking figure stands on now counts as taken too, not only
 	# the target it is walking to (its walk may be cancelled there).
 	var leaver := Main.Cargo.new()

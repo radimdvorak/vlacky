@@ -413,6 +413,22 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 	var short_pier_link := over_pier and not full and distance <= _reach_start(item)
 	var steps := ceili(distance / 8.0)
 	var landscape = world._landscape
+	# A full check may leave the footprint the figure starts in (a figure at a
+	# house door stands inside its footprint): samples are allowed while it
+	# is still coming out of that one footprint, but re-entering it, and every
+	# other obstacle, still counts.
+	var start_bounds_feature = null
+	if full:
+		for feature in world._features:
+			if feature == parent or feature == start_yard or not is_instance_valid(feature): continue
+			var start_bounds := Rect2()
+			if feature.is_house(): start_bounds = feature.HouseArt.footprint(feature.kind)
+			elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: start_bounds = feature.BOUNDS
+			elif feature.kind == "rocks": start_bounds = feature.placement_footprint()
+			if start_bounds.has_area() and start_bounds.has_point(feature.to_local(from)):
+				start_bounds_feature = feature
+				break
+	var exited_start := false
 	for i in range(1, steps + 1):
 		var point := from.lerp(to, float(i) / steps)
 		if world._streams.near_water(point): return false
@@ -426,7 +442,10 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 			elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
 			elif feature.kind == "rocks": bounds = feature.placement_footprint()
 			if feature == destination and bounds.has_point(feature.to_local(to)): continue
-			if bounds.has_area() and bounds.has_point(feature.to_local(point)): return false
+			if bounds.has_area() and bounds.has_point(feature.to_local(point)):
+				if feature == start_bounds_feature and not exited_start: continue
+				return false
+			if feature == start_bounds_feature: exited_start = true
 		for station in world._all_stations():
 			if station == parent: continue
 			if station == destination and station.bounds_rect().has_point(station.to_local(to)): continue
@@ -868,9 +887,9 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 ## water, roads, rails, buildings). When every spot is taken the figure
 ## steps to the least crowded walkable one instead of waiting in a state;
 ## its next wish then carries it on. No pause or carried-figure guard here:
-## the step is an ordinary walk (walk_to) that respects the pause itself,
-## and lifting this figure cancels its walk before any arrival fires.
-## Returns whether the figure set off.
+## a walk already running may finish and fire this step even while paused
+## (pre-existing tween behaviour), and lifting this figure cancels its walk
+## before any arrival fires. Returns whether the figure set off.
 func _step_aside(item) -> bool:
 	if not is_instance_valid(item) or item.get_parent() == null: return false
 	var parent = item.get_parent()
