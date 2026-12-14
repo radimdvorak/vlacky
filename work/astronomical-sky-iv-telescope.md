@@ -334,3 +334,66 @@ kontrol, 14 suit). Rendery iv-e/tablet
 (16 snímků vč. variant okuláru, srovnání pohledů a sekvence
 přiblížení) v `%TEMP%\vlacky-asky4-renders\iv-e\tablet\`.
 
+
+## 9. Kolo oprav po review IV-E2 (Gemini 4 Neon High)
+
+Pracovní agent Claude Opus 5.5 (Claude Code), větev
+`relay/opravit-n-lezy-review-dalekohledu-etapy` nad
+`experiment/astronomical-sky-iv` `2fc2add`. Každý nález byl nejdřív
+ověřen (render „před“ v `%TEMP%\vlacky-asky4-renders\iv-e-before\tablet\`
+ukázal Velkou rudou skvrnu nahoře, oříznuté prstence a detail Saturnu
+v polovičním kruhu). Všechny nálezy platily, žádný nebyl zamítnut.
+
+| Nález | Stav | Oprava |
+|---|---|---|
+| P1.1 planety vzhůru nohama, NaN u pólu | opraveno | `disc_xy.y = 1 − 2·UV.y` jako `moon_disc`; východ z `cross(pól, k pozorovateli)` s náhradou před `normalize`, délka od poledníku v rovině rovníku |
+| P1.2 `standard` = čtverce | opraveno | `SphereMesh` (64×32) s osou Y na pól a −Z k subpozorovatelskému poledníku, neprůhledná, hloubka; shadery jen líně `load()` v shader cestě |
+| P1.3 Slunce | opraveno | `AstronomicalSky.set_sun_suppressed()` skryje disk okamžitě (i styl Měsíce A), příznak je i v `need_bodies`; blokace každý snímek v `prepare_aim`; práh −2° (`sun_fade`), `SkyTelescope.sun_blocks_aim()` |
+| P1.4 prstence, okulár v detailu | opraveno | rozměr detailu ze skutečné FOV a kruhu okuláru; Saturn: vnější okraj `min(1,5·detail_frac, 0,85)`; detail vždy plný kruh; `open()` vrací pole 1,5° a `detail_frac`; `vfov_for_field(field)` používá parametr |
+| P1.5 Galileovy měsíce v detailu | opraveno | gnómonická projekce `moon − Jupiter` do os kamery, měřítko poloměrem kotouče; `behind_disc` skryté v detailu i v reálném pohledu; test porovnává obrazovkový směr detailu se skutečnou projekcí (4 měsíce, odchylka 0,0°) |
+| P1.6 Zpět | opraveno | `SkyExplorer.handle_go_back()` (detail → skutečný pohled → pozorování → krajina) pro Android Zpět, Esc i obě šipky; `quit_on_go_back` beze změny logiky, `auto_accept_quit` nedotčen |
+| P2.7 dotyky | opraveno | `SkyTelescope.cancel_pointer()` volané z exploreru; zrušené uvolnění (`canceled`) bez akce; ťuk mimo kruh okuláru v reálném pohledu nic nevybere |
+| P2.8 slabé hvězdy | opraveno | mesh v J2000 na poloměru 0,99 R (Měsíc 0,98 R), sféra se otáčí každý snímek; jen nad horizontem s extinkcí, limit `_star_mag_limit + 2` (max. 8), jas `_visibility · _star_weather_att`. Zdvojení jasného katalogu platilo: v reálném pohledu se teď skrývá hvězdné pole oblohy (`stars_suppressed`) a kužel kreslí každou hvězdu jednou (deduplikace přes limit by zmenšila jasné členy Plejád, viz render) |
+| P2.9 výkon | opraveno | sdílená efemerida (`all_planets` + 1× Slunce + `disc_state` s daty + `JupiterMoons` s `jupiter_data`), znovupoužití do 30 s JD, směry otáčené každý snímek; sledování planet a slabých hvězd bez `visible_sky_objects`, ostatní cíle throttle 200 ms; výběr `star:faint:*` v exploreru přežije `refresh_selection_dir`; maska + viněta jako jeden cachovaný `canvas_item_add_triangle_array` s plynulým gradientem; jedna textura prstenců |
+| P2.10 zpoždění, pixel mode | opraveno | umístění každý snímek z `basis_of(az, el)` (detail v lokálu kamery, uniformy ze světové báze); přepnutí `star_pixel_mode` je v `standard` tvrdý rebuild |
+| P2.11 renderer, úklid | opraveno | `_check_renderer()` / `open()` přestaví uzly při změně `renderer_kind`; `_exit_tree()` uvolní rig pod kamerou |
+| P3 mipmapy | opraveno | `textureLod(…, 0)` + `filter_linear`, `standard` bez mipmap |
+| P3 C-prstenec | opraveno | `alpha_first_u` 0,0527 ↔ 1,239 R_eq, u=1 ↔ 2,2693 R_eq (vnitřní okraj meshe 1,182) |
+| P3 citlivost | opraveno | jemný posun = pole / průměr okuláru (stejný pocit při 3° i 0,4°) |
+| P3 symbol Slunce | opraveno | zavřená lamelová clona + tlumené sluníčko v červeném zákazovém kruhu, bez textu |
+
+Upřesnění k §8: Zpět už nevrací z detailu rovnou do pozorování; `standard`
+dřív kreslil čtverce (ne sféry); slabé hvězdy už nejsou před Měsícem.
+
+**Měření (PC, capture 2000×1200, `metadata.json`):** první (studené)
+otevření před 31 ms / po 40 ms (šum 29–40 ms mezi běhy, beze změny
+trendu); draw cally reálný pohled 116 → 22, detail Jupiteru 117 → 24,
+`standard` detail Jupiteru 24, Saturnu 23. Úspora je hlavně maska okuláru
+(64 polygonů + 10 oblouků vinětace → 1 volání).
+
+**Testy:** `view` PASS 10 548 kontrol (nové kontroly v `_telescope_checks`:
+Slunce i se stylem A bez snapu a pásmo −2..0°, strana měsíců proti
+skutečné projekci, Zpět po úrovních přes notifikaci/Esc/šipku, vešlé
+prstence při výchozím i max. pinch, reset pole, skutečná obnova
+`planet_layer`/`milky_way_layer`/`constellation_layer` a hvězdného pole,
+`standard` koule + přepnutí zpět, okamžitý pixel mode ve `standard`,
+sdílená efemerida, `cancel_pointer` a zrušená uvolnění, ťuk mimo okulár,
+Plejády s neprázdným kuželem, poloměr mezi Měsícem a sférou);
+`Full` PASS 16 507 kontrol / 14 sad.
+
+**Rendery:** `%TEMP%\vlacky-asky4-renders\iv-e\tablet\` (18 snímků vč.
+`standard_jupiter_detail` a `standard_saturn_detail`, `metadata.json`
+s revizí, polohou, kamerou a měřeními).
+
+**Otevřená rizika:**
+- Nic neověřeno na Galaxy Tab A7 ani Moto G73 (výkon P95, PowerVR
+  `standard` koule, dotyk); čísla jsou z PC.
+- `standard` dál nemá fázi (Venuše a Merkur jako plný kotouč).
+- Galileovy měsíce v detailu jsou ve skutečném měřítku vůči kotouči, takže
+  vzdálenější měsíce bývají mimo kruh (v reálném pohledu jsou vidět).
+- Planetní kotouče leží před Měsícem (zákryt planety Měsícem se nekreslí);
+  předexistující, mimo rozsah.
+- Explorer sám dál volá `visible_sky_objects(true, 3)` každých 200 ms při
+  výběru (mimo dalekohled, předexistující); přestavba kužele slabých hvězd
+  (~1× za 60 s a při posunu 0,4°) na A7 nezměřena.
+- Kalibrace prstenců zůstává vizuální odhad (Cassini ~1,94 R_eq).
