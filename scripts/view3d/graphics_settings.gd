@@ -94,6 +94,12 @@ static func sky_defaults() -> Dictionary:
 		"milky_way_enabled": true,
 		"planets_enabled": true,
 		"milky_way_style": "",
+		# Etapa IV: constellation lines/artwork default off (the
+		# planetarium layer and catalog load only once enabled).
+		"constellation_lines_mode": "off",
+		"constellation_art_mode": "off",
+		"constellation_style": "B",
+		"constellation_scope": "kids",
 		"twinkle_enabled": true,
 		"latitude_deg": 49.0,
 		"longitude_deg": 16.0,

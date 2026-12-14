@@ -40,6 +40,7 @@ const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 const MilkyWayLayer := preload("res://scripts/view3d/milky_way_layer.gd")
 const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
+const ConstellationLayer := preload("res://scripts/view3d/constellation_layer.gd")
 const MoonDiscShader := preload("res://scripts/view3d/moon_disc.gdshader")
 const SunDiscShader := preload("res://scripts/view3d/sun_disc.gdshader")
 ## NASA SVS CGI Moon Kit colour map, downscaled to 512x256 (public domain;
@@ -117,6 +118,9 @@ var standard_rebuilds := 0
 ## they never exist and nothing is sampled for them.
 var milky_way_layer: MilkyWayLayer
 var planet_layer: PlanetLayer
+## Constellation lines/artwork (Etapa IV-A/B), created lazily on the
+## first enabled frame only; with both modes off it never exists.
+var constellation_layer: ConstellationLayer
 ## Last shared SkyVisibility.evaluate() result ({} while classic/off).
 ## This single evaluation feeds the stars, the planets and the Milky
 ## Way every frame (review finding: SkyVisibility is the only
@@ -340,6 +344,8 @@ func set_renderer_kind(kind: String) -> void:
 		milky_way_layer.set_renderer_kind(renderer_kind)
 	if planet_layer != null:
 		planet_layer.set_renderer_kind(renderer_kind)
+	if constellation_layer != null:
+		constellation_layer.set_renderer_kind(renderer_kind)
 	if mesh_instance == null:
 		if _bodies_built:
 			_apply_body_renderer()
@@ -709,6 +715,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	# the layers are created lazily on the first active astronomical
 	# frame, and classic/off/day never sample them at all.
 	_update_deep_sky(source, jd, center, radius, snap or jump_now, delta)
+	_update_constellations(source, jd, center, radius, snap or jump_now, delta)
 	if renderer_kind == "off":
 		visible = false
 		return
@@ -785,6 +792,91 @@ func _ensure_planet_layer() -> void:
 	planet_layer.visible = false
 
 
+## Creates the constellation layer on first enabled use (see
+## _sky_host()); with both constellation modes off it never exists and
+## no catalog, mesh or texture is ever touched (Etapa IV zero-overhead
+## contract, covered by tests/constellation_checks.gd).
+func _ensure_constellation_layer() -> void:
+	if constellation_layer != null:
+		return
+	constellation_layer = ConstellationLayer.new()
+	constellation_layer.renderer_kind = renderer_kind
+	constellation_layer.renderer_resolved = true
+	constellation_layer.top_level = true
+	_sky_host().add_child(constellation_layer)
+	constellation_layer.visible = false
+
+
+func _hide_constellation_layer() -> void:
+	if constellation_layer != null:
+		constellation_layer.hide_layer()
+
+
+## One Etapa IV constellation frame: syncs the layer configuration
+## from SkyState (the single preference source) and drives it with
+## the smoothed star visibility and weather attenuation of the shared
+## SkyVisibility evaluation. Classic mode, the "off" renderer and
+## both-modes-off create nothing and sample nothing.
+func _update_constellations(source: State, jd: float, center: Vector3, radius: float, snap_flag: bool, delta: float) -> void:
+	if state == null or not state.is_astronomical() or renderer_kind == "off":
+		_hide_constellation_layer()
+		return
+	var enabled := state.constellation_lines_mode != "off" or state.constellation_art_mode != "off"
+	if not enabled:
+		_hide_constellation_layer()
+		return
+	_ensure_constellation_layer()
+	constellation_layer.set_lines_mode(state.constellation_lines_mode)
+	constellation_layer.set_art_mode(state.constellation_art_mode)
+	constellation_layer.set_style(state.constellation_style)
+	constellation_layer.set_catalog_scope(state.constellation_scope)
+	constellation_layer.set_selected(state.constellation_selected)
+	constellation_layer.set_sphere(center, radius)
+	constellation_layer.update_constellations(jd, state.latitude_deg, state.longitude_deg,
+		_visibility, _star_weather_att, snap_flag, delta)
+
+
+## Constellation API for the explorer stage (IV-C) and captures: writes
+## go to SkyState (the preference source refresh() syncs from) and to
+## the layer immediately when it exists. Selecting does not create the
+## layer by itself -- it materializes on the next enabled frame.
+func set_constellation_lines_mode(mode: String) -> void:
+	if state != null:
+		state.constellation_lines_mode = mode if mode in SkyState.CONSTELLATION_LINE_MODES else "off"
+	if constellation_layer != null:
+		constellation_layer.set_lines_mode(state.constellation_lines_mode if state != null else mode)
+
+
+func set_constellation_art_mode(mode: String) -> void:
+	if state != null:
+		state.constellation_art_mode = mode if mode in SkyState.CONSTELLATION_ART_MODES else "off"
+	if constellation_layer != null:
+		constellation_layer.set_art_mode(state.constellation_art_mode if state != null else mode)
+
+
+func set_constellation_style(value: String) -> void:
+	if state != null:
+		var key := value.to_upper()
+		state.constellation_style = key if key in SkyState.MOON_STYLES else "B"
+	if constellation_layer != null:
+		constellation_layer.set_style(state.constellation_style if state != null else value)
+
+
+func set_constellation_scope(value: String) -> void:
+	if state != null:
+		state.constellation_scope = value if value in SkyState.CONSTELLATION_SCOPES else "kids"
+	if constellation_layer != null:
+		constellation_layer.set_catalog_scope(state.constellation_scope if state != null else value)
+
+
+func set_constellation_selected(id: String) -> void:
+	if state != null:
+		var key := id.strip_edges()
+		state.constellation_selected = "" if key.to_lower() in ["none", "off", ""] else key
+	if constellation_layer != null:
+		constellation_layer.set_selected(state.constellation_selected if state != null else id)
+
+
 ## Queues the top_level attachments this sky added under its host
 ## (Sun/Moon discs, Milky Way and planet layers) for deletion when
 ## the star sphere leaves the tree, so siblings never leak into the
@@ -796,7 +888,7 @@ func _ensure_planet_layer() -> void:
 func _exit_tree() -> void:
 	if get_parent() == null:
 		return
-	for attachment in [moon_instance, sun_instance, milky_way_layer, planet_layer]:
+	for attachment in [moon_instance, sun_instance, milky_way_layer, planet_layer, constellation_layer]:
 		if attachment == null or not is_instance_valid(attachment):
 			continue
 		var host: Node = attachment.get_parent()
@@ -806,6 +898,7 @@ func _exit_tree() -> void:
 	sun_instance = null
 	milky_way_layer = null
 	planet_layer = null
+	constellation_layer = null
 	_bodies_built = false
 
 
@@ -906,6 +999,13 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 				"visible": true,
 				"color_rgb": planet.get("color_rgb", Color.WHITE),
 			})
+	# Etapa IV constellations (only while the layer exists, i.e. a mode
+	# is enabled): uniform descriptors from the layer, appended after
+	# the planets and before the stars (tap priority in IV-C sorts by
+	# kind/radius, not by list position).
+	if constellation_layer != null:
+		for descriptor in constellation_layer.constellation_descriptors():
+			out.append(descriptor)
 	if include_stars and _has_basis:
 		if sun_alt_deg > 0.0:
 			out.append(_body_descriptor("sun", sun_dir, -26.74, Color(1.0, 0.95, 0.85)))

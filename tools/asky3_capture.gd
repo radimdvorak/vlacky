@@ -70,6 +70,7 @@ const Support := preload("res://tests/test_support.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const Planets := preload("res://scripts/astronomy/planets.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const ConstellationCatalog := preload("res://scripts/astronomy/constellation_catalog.gd")
 
 const LAT := 49.0
 const LON := 16.0
@@ -166,6 +167,8 @@ func run() -> void:
 		await _g_baseline039()
 	if _wanted("timelapse"):
 		await _g_timelapse()
+	if _wanted("constellations"):
+		await _g_constellations()
 	if _wanted("mw") or _wanted("planets"):
 		await _standard_session()
 	for player in world.find_children("*", "AudioStreamPlayer", true, false):
@@ -718,6 +721,11 @@ func _record_meta(name: String, rel: String, group: String, label: String, camer
 		"milky_way_variant": str(sky_state.effective_milky_way_variant()),
 		"moon_style": str(sky_state.get("moon_style")),
 		"renderer": renderer,
+		"constellation_lines_mode": str(sky_state.get("constellation_lines_mode")),
+		"constellation_art_mode": str(sky_state.get("constellation_art_mode")),
+		"constellation_style": str(sky_state.get("constellation_style")),
+		"constellation_scope": str(sky_state.get("constellation_scope")),
+		"constellation_selected": str(sky_state.get("constellation_selected")),
 		"sun_alt_deg": float(sun_state.get("alt_deg", 0.0)),
 		"sun_az_deg": float(sun_state.get("az_deg", 0.0)),
 		"moon_alt_deg": float(moon_state.get("alt_deg", -90.0)),
@@ -839,6 +847,125 @@ func _pose_planet(p: Dictionary) -> void:
 ## stills pin the manual "night" phase at the true new/full instants
 ## (2026-01-18, 04-16, 07-13 new; 07-28 full; autumn 2026-10-10
 ## 02:30 so the Cygnus-Perseus band stands in the south-east).
+## Etapa IV-A/B evidence (2026-12-14): Leo and Orion as stage series
+## (stars only -> lines -> artwork styles A/B/C), one hero shot each for
+## Velká medvědice, Labuť, Pegas, Velký pes and Drak, one neighbouring-
+## constellations common view and one standard-fallback shot. All pins
+## sit within days of the 2026 new moons (Apr 17, Jan 18, Jul 14,
+## Oct 10) so the Moon does not wash the figures out.
+func _g_constellations() -> void:
+	await _enter_cab()
+	sky_state.milky_way_enabled = true
+	sky_state.milky_way_style = "auto"
+	await _constellation_series("leo", "Leo", 2026, 4, 15, 23, 0, 120)
+	await _constellation_series("orion", "Ori", 2026, 1, 15, 22, 0, 60)
+	await _constellation_hero("uma", "UMa", 2026, 4, 15, 23, 0, 120)
+	await _constellation_hero("cygnus", "Cyg", 2026, 7, 16, 23, 30, 120)
+	await _constellation_hero("pegasus", "Peg", 2026, 10, 11, 22, 0, 120)
+	await _constellation_hero("canis_major", "CMa", 2026, 1, 15, 21, 0, 60)
+	await _constellation_hero("draco", "Dra", 2026, 7, 16, 23, 30, 120)
+	# Neighbouring constellations in one frame: Pegas + Andromeda with
+	# kids lines everywhere and all kids artwork (style B).
+	await _pin_manual_instant("night", 2026, 10, 11, 22, 0, 120)
+	_pose_between(["Peg", "And"])
+	_set_constellation_modes("all", "all", "B", "kids", "Peg")
+	await _shot("peg_and_common", "constellations", "Pegas a Andromeda v jednom pohledu (dětský scope, spojnice+art B)", "cab společný pohled Pegas/Andromeda")
+	# One standard-fallback frame (Leo, style B) on the shader pin.
+	await _pin_manual_instant("night", 2026, 4, 15, 23, 0, 120)
+	_pose_constellation("Leo")
+	var sky_node = world.view_mode.view.astronomical_sky
+	sky_state.sky_renderer_request = "standard"
+	if sky_node != null:
+		sky_node.set_renderer_kind("standard")
+	_set_constellation_modes("selected", "selected", "B", "full", "Leo")
+	await _shot("leo_standard", "constellations", "Lev styl B, standardní fallback bez shaderu", "cab Lev standard")
+	sky_state.sky_renderer_request = "shader"
+	if sky_node != null:
+		sky_node.set_renderer_kind("shader")
+	_set_constellation_modes("off", "off", "B", "kids", "")
+
+
+## Five-stage series for one constellation at a pinned new-moon night:
+## stars only, selected lines, then artwork styles A, B, C (selected
+## lines stay on through the art stages).
+func _constellation_series(prefix: String, id: String, year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	await _pin_manual_instant("night", year, month, day, hour, minute, offset)
+	_pose_constellation(id)
+	var name_cs := str(_constellation_catalog().get_entry(id).get("name_cs", id))
+	_set_constellation_modes("off", "off", "B", "full", "")
+	await _shot(prefix + "_stars", "constellations", "%s jen hvězdy" % name_cs, "cab %s" % id)
+	_set_constellation_modes("selected", "off", "B", "full", id)
+	await _shot(prefix + "_lines", "constellations", "%s + spojnice" % name_cs, "cab %s" % id)
+	for style_v in ["A", "B", "C"]:
+		_set_constellation_modes("selected", "selected", style_v, "full", id)
+		await _shot(prefix + "_art_" + style_v.to_lower(), "constellations",
+			"%s + ilustrace styl %s" % [name_cs, style_v], "cab %s" % id)
+
+
+## Single hero frame: selected lines + style-B artwork at the pose.
+func _constellation_hero(prefix: String, id: String, year: int, month: int, day: int, hour: int, minute: int, offset: int) -> void:
+	await _pin_manual_instant("night", year, month, day, hour, minute, offset)
+	_pose_constellation(id)
+	var name_cs := str(_constellation_catalog().get_entry(id).get("name_cs", id))
+	_set_constellation_modes("selected", "selected", "B", "full", id)
+	await _shot(prefix + "_hero", "constellations", "%s spojnice + ilustrace B" % name_cs, "cab %s" % id)
+
+
+## The sky's own loaded constellation catalog (3D already entered).
+func _constellation_catalog():
+	var sky_node = world.view_mode.view.astronomical_sky
+	if sky_node != null and sky_node.constellation_layer != null and sky_node.constellation_layer.catalog != null:
+		return sky_node.constellation_layer.catalog
+	var catalog = ConstellationCatalog.new()
+	catalog.load_catalog()
+	return catalog
+
+
+## Applies a constellation configuration to SkyState (the preference
+## source the sky syncs from each frame) and to the live layer.
+func _set_constellation_modes(lines: String, art: String, style_v: String, scope_v: String, selected: String) -> void:
+	sky_state.constellation_lines_mode = lines
+	sky_state.constellation_art_mode = art
+	sky_state.constellation_style = style_v
+	sky_state.constellation_scope = scope_v
+	sky_state.constellation_selected = selected
+	var sky_node = world.view_mode.view.astronomical_sky
+	if sky_node != null:
+		sky_node.set_constellation_lines_mode(lines)
+		sky_node.set_constellation_art_mode(art)
+		sky_node.set_constellation_style(style_v)
+		sky_node.set_constellation_scope(scope_v)
+		sky_node.set_constellation_selected(selected)
+
+
+## Poses the cab camera so the constellation's reference direction
+## sits ~16 deg above frame centre (landscape strip stays at the
+## bottom edge for orientation).
+func _pose_constellation(id: String) -> void:
+	var jd: float = sky_state.resolve_jd_utc()
+	var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+	var entry: Dictionary = _constellation_catalog().get_entry(id)
+	var dir: Vector3 = (basis * (entry["ref_dir"] as Vector3)).normalized()
+	var altaz := SkyMath.world_dir_to_alt_az(dir)
+	var alt_deg := rad_to_deg(altaz.x)
+	_pose_cab(rad_to_deg(altaz.y), clampf(alt_deg - 16.0, -70.0, 75.0))
+	print("CONSTELLATION pose %s alt=%.1f az=%.1f jd=%.5f" % [id, alt_deg, rad_to_deg(altaz.y), jd])
+
+
+## Poses toward the midpoint direction of several constellations.
+func _pose_between(ids: Array) -> void:
+	var jd: float = sky_state.resolve_jd_utc()
+	var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+	var catalog = _constellation_catalog()
+	var sum := Vector3.ZERO
+	for id in ids:
+		sum += basis * (catalog.get_entry(str(id))["ref_dir"] as Vector3)
+	var dir := sum.normalized()
+	var altaz := SkyMath.world_dir_to_alt_az(dir)
+	_pose_cab(rad_to_deg(altaz.y), clampf(rad_to_deg(altaz.x) - 14.0, -70.0, 75.0))
+	print("CONSTELLATION pose between %s alt=%.1f az=%.1f" % [str(ids), rad_to_deg(altaz.x), rad_to_deg(altaz.y)])
+
+
 func _g_mw() -> void:
 	world.set_day_auto(false)
 	_apply_weather("clear")

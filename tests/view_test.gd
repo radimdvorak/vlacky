@@ -122,6 +122,8 @@ func _run() -> void:
 	preload("res://tests/planet_checks.gd").run(_check)
 	preload("res://tests/deep_sky_integration_checks.gd").run(_check)
 	await preload("res://tests/deep_sky_integration_checks.gd").run_in_tree(self, _check)
+	preload("res://tests/constellation_checks.gd").run(_check)
+	await preload("res://tests/constellation_checks.gd").run_in_tree(self, _check)
 	preload("res://tests/visibility_checks.gd").run(_check)
 	_day_clock_checks(toolbar)
 	_palette_layer_checks()
