@@ -1371,6 +1371,65 @@ func _window_warmth_polish_checks(view) -> void:
 	for step in range(20, -1, -1):
 		view._window_material_for(float(step) / 20.0)
 	_check(view._window_main_bakes == main_after_first_sweep and view._window_worker_bakes == 21, "Post-completion sweep there and back creates nothing new on either thread (main uploads %d, worker images %d)" % [view._window_main_bakes, view._window_worker_bakes])
+	# Pre-delivery appearance at full Night (review P3 round 6),
+	# deterministic via the hold switch: with the exact step held
+	# back, the real `_sync_night_windows` path must show glowing
+	# warm glass (emission > 0, glass brightness within tolerance of
+	# the textured variant, never a higher step's texture); with ALL
+	# steps held, smooth textureless warm glass at night intensity.
+	# After release + adoption, the exact step texture swaps in.
+	var ref_mat: StandardMaterial3D = view._window_material_for(1.0)
+	var ref_glass := float(eff_of.call(ref_mat, float(texel_lum.call(ref_mat, glass_px.x, glass_px.y))))
+	view._discard_window_bake_tasks()
+	view._window_hold_steps = [20]
+	view._start_window_bake()
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 20:
+			break
+		await process_frame
+	var saved_sample = _world.world_state.day_light_sample
+	_world.world_state.day_light_sample = {"phase": "night", "phase_blend": {"night": 1.0}, "lights_on": true, "window_warmth": 1.0}
+	view._windows_intensity_cached = 0.0
+	view._sync_night_windows()
+	# Restore immediately: frames must never process this hand-made
+	# sample (later checks rebuild the view from the real one).
+	_world.world_state.day_light_sample = saved_sample
+	var batch_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	var held_glass := -1.0
+	var held_tex_ok := false
+	if batch_mat != null:
+		held_glass = float(eff_of.call(batch_mat, float(texel_lum.call(batch_mat, glass_px.x, glass_px.y))))
+		held_tex_ok = batch_mat.albedo_texture == view._window_texture_for_step(19)
+	_check(batch_mat != null and batch_mat == view._window_night_material() and batch_mat.emission_enabled and batch_mat.emission_energy_multiplier > 0.0, "Held night step still glows via sync (warm material with emission, no day-glass flash)")
+	_check(held_tex_ok, "Held night step uses the nearest LOWER step's texture, never a higher step's")
+	_check(held_glass >= 0.0 and absf(held_glass - ref_glass) <= 0.05, "Held night glass brightness within 0.05 of the textured variant (held %.3f vs textured %.3f)" % [held_glass, ref_glass])
+	view._window_hold_steps = []
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	_world.world_state.day_light_sample = {"phase": "night", "phase_blend": {"night": 1.0}, "lights_on": true, "window_warmth": 1.0}
+	view._sync_night_windows()
+	_world.world_state.day_light_sample = saved_sample
+	var exact_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	_check(exact_mat != null and exact_mat.albedo_texture == view._window_texture_for_step(20), "After delivery sync swaps in the exact night step texture")
+	# Nothing adopted at all: textureless warm glass at night.
+	view._discard_window_bake_tasks()
+	view._window_hold_steps = []
+	for hold_step in 21:
+		view._window_hold_steps.append(hold_step)
+	view._start_window_bake()
+	var flat_mat: StandardMaterial3D = view._window_material_for(1.0)
+	var flat_glass := float(eff_of.call(flat_mat, float(texel_lum.call(flat_mat, glass_px.x, glass_px.y))))
+	_check(flat_mat == view._window_night_material() and flat_mat.albedo_texture == null and flat_mat.emission_energy_multiplier > 0.0 and absf(flat_glass - ref_glass) <= 0.05, "No step adopted yet: smooth textureless warm glass glows at night intensity within 0.05 of textured (flat %.3f vs textured %.3f)" % [flat_glass, ref_glass])
+	view._window_hold_steps = []
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
 	var warm: StandardMaterial3D = view._window_material_for(1.0)
 	var legacy := Scenery.window_night_color()
 	var sat_of := func(c: Color) -> float:
