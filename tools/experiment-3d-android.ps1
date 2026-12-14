@@ -73,6 +73,9 @@ param(
     # applied through SkyState.apply_cli_arguments. Empty keeps production.
     [ValidateSet('','on','off')][string]$SkyBenchMilkyWay = '',
     [ValidateSet('','on','off')][string]$SkyBenchPlanets = '',
+    # Etapa IV Sky Explorer harness scenario (hitch_gameplay, -HitchViews near):
+    # scripted planetarium/telescope run through the public game APIs.
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail')][string]$SkyExplorerScenario = '',
     # Astronomical Sky II-C automatic cycle (hitch_gameplay only; production
     # API II-C+): the request JSON carries day_auto/day_auto_minutes/
     # day_progress, so one APK serves fixed phases and the flowing cycle.
@@ -115,6 +118,9 @@ if ($HitchWalkLimit -ne '' -and -not ($RequestProfiles -contains 'hitch_gameplay
 if ($HitchTrafficOff -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchTrafficOff applies only to -Profile hitch_gameplay.' }
 if ($HitchViewportScale -lt 1.0 -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-HitchViewportScale applies only to -Profile hitch_gameplay.' }
 if (($SkyBenchPhase -or $SkyBenchMode -or $SkyBenchRenderer -or $SkyBenchDatetime -or $SkyBenchWeather -or $SkyBenchMilkyWay -or $SkyBenchPlanets) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyBenchPhase/-SkyBenchMode/-SkyBenchRenderer/-SkyBenchDatetime/-SkyBenchWeather/-SkyBenchMilkyWay/-SkyBenchPlanets apply only to -Profile hitch_gameplay.' }
+if ($SkyExplorerScenario -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-SkyExplorerScenario applies only to -Profile hitch_gameplay.' }
+if ($SkyExplorerScenario -and $HitchViews -ne 'near' -and -not $PSBoundParameters.ContainsKey('HitchViews')) { $HitchViews = 'near' }
+if ($SkyExplorerScenario -and $HitchViews -ne 'near') { throw '-SkyExplorerScenario requires -HitchViews near.' }
 if (($DayAuto -ne '' -or $DayAutoMinutes -gt 0 -or $DayProgress -ge 0.0 -or $SeasonAutoSeconds -gt 0) -and -not ($RequestProfiles -contains 'hitch_gameplay')) { throw '-DayAuto/-DayAutoMinutes/-DayProgress apply only to -Profile hitch_gameplay.' }
 if ($DayAutoMinutes -gt 0 -and $DayAutoMinutes -notin @(10, 20, 40, 60)) { throw '-DayAutoMinutes must be one of 10, 20, 40, 60.' }
 $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
@@ -123,6 +129,7 @@ $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 $SkyBenchWeather = $SkyBenchWeather.ToLowerInvariant()
 $SkyBenchMilkyWay = $SkyBenchMilkyWay.ToLowerInvariant()
 $SkyBenchPlanets = $SkyBenchPlanets.ToLowerInvariant()
+$SkyExplorerScenario = $SkyExplorerScenario.ToLowerInvariant()
 if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count -and $RenderScale -lt 1.0) { throw '-RenderScale does not resize the Compatibility viewport; use -HitchViewportScale for hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
 # The pattern ignores case; the request and the variant check use upper case.
@@ -275,6 +282,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($SkyBenchWeather) { $request.sky_weather = $SkyBenchWeather }
     if ($SkyBenchMilkyWay) { $request.sky_milky_way = $SkyBenchMilkyWay }
     if ($SkyBenchPlanets) { $request.sky_planets = $SkyBenchPlanets }
+    if ($SkyExplorerScenario) { $request.sky_explorer_scenario = $SkyExplorerScenario }
     if ($DayAuto -ne '') { $request.day_auto = ($DayAuto -eq '1') }
     if ($DayAutoMinutes -gt 0) { $request.day_auto_minutes = $DayAutoMinutes }
     if ($DayProgress -ge 0.0) { $request.day_progress = $DayProgress }
@@ -431,6 +439,13 @@ try {
                 $metadata | Add-Member -NotePropertyName $name -NotePropertyValue $metaText.$name -Force
             }
         }
+        # Etapa IV scenario evidence travels on its own line (logcat limit).
+        $metaExplorerMatches = @($lines | Where-Object { $_ -match 'VIEW3D_META_EXPLORER \{' })
+        $metaExplorerLine = ''
+        if ($metaExplorerMatches.Count) { $metaExplorerLine = ($metaExplorerMatches[-1] -replace '^.*?VIEW3D_META_EXPLORER ', '') }
+        if ($metaExplorerLine) {
+            $metadata | Add-Member -NotePropertyName sky_explorer -NotePropertyValue ($metaExplorerLine | ConvertFrom-Json) -Force
+        }
         # A profile may report its own lines instead of BENCH_3D (surface_flicker).
         $modes = @($results | ForEach-Object { $_.mode })
         if ($results.Count -ne $metadata.cases -or @($modes | Select-Object -Unique).Count -ne $metadata.cases -or @($results | Where-Object profile -NE $setting).Count -or $metadata.fixture -ne $Fixture) { throw 'Incomplete or mismatched 3D comparison.' }
@@ -461,6 +476,16 @@ try {
             if ($SkyBenchMilkyWay -and $metadata.hitch.sky_milky_way -ne $SkyBenchMilkyWay) { throw "hitch_gameplay sky_milky_way mismatch: $directory" }
             if ($SkyBenchPlanets -and $null -eq $metadata.hitch.PSObject.Properties['sky_planets']) { throw "Installed APK does not support -SkyBenchPlanets (no sky_planets in metadata); rebuild it: $directory" }
             if ($SkyBenchPlanets -and $metadata.hitch.sky_planets -ne $SkyBenchPlanets) { throw "hitch_gameplay sky_planets mismatch: $directory" }
+            if ($SkyExplorerScenario) {
+                if ($null -eq $metadata.hitch.PSObject.Properties['sky_explorer_scenario']) { throw "Installed APK does not support -SkyExplorerScenario (no sky_explorer_scenario in metadata); rebuild it: $directory" }
+                if ($metadata.hitch.sky_explorer_scenario -ne $SkyExplorerScenario) { throw "hitch_gameplay sky_explorer_scenario mismatch: $directory" }
+                $explorerInfo = $metadata.sky_explorer
+                if ($null -eq $explorerInfo -or -not $explorerInfo.ok) { throw "Sky Explorer scenario $SkyExplorerScenario did not run: $directory" }
+                if ($SkyExplorerScenario -eq 'leo' -and [int]$explorerInfo.visible_art -lt 1) { throw "Leo scenario shows no artwork: $directory" }
+                if ($SkyExplorerScenario -eq 'all_art' -and [int]$explorerInfo.visible_art -lt 2) { throw "All-art scenario shows fewer than 2 illustrations: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active)) { throw "Telescope scenario did not open the telescope: $directory" }
+                if ($SkyExplorerScenario -eq 'telescope_saturn_detail' -and (-not $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_body -ne 'saturn')) { throw "Saturn detail did not engage: $directory" }
+            }
         }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })

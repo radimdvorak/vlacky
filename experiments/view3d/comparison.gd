@@ -206,6 +206,19 @@ var sky_bench_weather := ""
 ## one APK serves the Stage III overhead breakdown.
 var sky_bench_milky_way := ""
 var sky_bench_planets := ""
+## Etapa IV A7 harness (hitch_gameplay only, near view): a scripted
+## Sky Explorer / Sky Telescope scenario driven through the public
+## game APIs (enter, tap selection, open_telescope, enter_detail).
+## Empty keeps production behaviour. Verified in the hitch metadata;
+## a scenario that does not actually run fails the case.
+var sky_explorer_scenario := ""
+var _sky_explorer_node: Node = null
+var _sky_explorer_info: Dictionary = {}
+var _sky_explorer_rotated_deg := 0.0
+var _sky_explorer_reselect_count := 0
+var _sky_explorer_reselect_ids: Array = []
+var _sky_explorer_next_tick := 0.0
+var _sky_explorer_last_t := 0.0
 ## The renderer "auto" actually resolved to on this device (shader or
 ## standard); recorded in the hitch metadata so A/B runs are attributable.
 var sky_renderer_resolved := ""
@@ -780,6 +793,9 @@ func _run_inner() -> Dictionary:
 			# the plan asks for, each over the requested window.
 			cases = cases.filter(func(entry): return entry[0] in hitch_gameplay_views)
 			for entry in cases: entry[4]["seconds"] = hitch_seconds
+			if not sky_explorer_scenario.is_empty():
+				# The explorer enters from the landscape overview; one case.
+				cases = cases.filter(func(entry): return entry[0] == "near")
 			if hitch_traffic_paused:
 				for entry in cases: entry[4]["paused"] = true
 	if scenario_cases:
@@ -1271,6 +1287,14 @@ func _run_inner() -> Dictionary:
 				world.season_cycle_override_seconds = float(sky_bench_season_auto_seconds)
 				world._set_season_auto(true)
 				world._season_auto_remaining = float(sky_bench_season_auto_seconds)
+			if not sky_explorer_scenario.is_empty():
+				# Etapa IV scenario setup (before the warmup window, so the
+				# first-open work lands in warmup_max_ms and the telescope's
+				# own first_open_msec, not in the measured frames).
+				if not await _sky_explorer_setup(experiment):
+					push_error("Sky Explorer scenario did not run: " + sky_explorer_scenario)
+					await dispose(experiment)
+					return {}
 		if hitch_gameplay_cases and not hitch_no_probes and experiment.viewport_3d != null:
 			# Real engine render times for the recorder rows; a renderer that
 			# cannot measure GPU time reports -1, which is recorded as-is.
@@ -1444,6 +1468,22 @@ func _run_inner() -> Dictionary:
 				lod_frozen = true
 			if fog_guard_cases and measuring and config.clear_after > 0 and (Time.get_ticks_usec() - measured_from) / 1000000.0 >= config.clear_after and world.world_state.weather != "clear":
 				world._set_weather("clear")
+			if measuring and not sky_explorer_scenario.is_empty() and _sky_explorer_node != null and _sky_explorer_node.active:
+				# Etapa IV live scenario motion: steady 36 deg/s look-around
+				# (360 deg in 10 s) or a fresh centre selection every 0.5 s.
+				var t_meas := (Time.get_ticks_usec() - measured_from) / 1000000.0
+				if sky_explorer_scenario == "lookaround":
+					# Delta on the measured-window clock (the frame-end
+					# timestamps would miss most of each frame here).
+					var step := 36.0 * clampf(t_meas - _sky_explorer_last_t, 0.0, 0.1)
+					_sky_explorer_node.az_deg = fposmod(_sky_explorer_node.az_deg + step, 360.0)
+					_sky_explorer_rotated_deg += step
+					_sky_explorer_last_t = t_meas
+				elif sky_explorer_scenario == "reselect":
+					var t_now := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_now >= _sky_explorer_next_tick:
+						_sky_explorer_next_tick = t_now + 0.5
+						_sky_explorer_reselect_tick(experiment)
 			if clock == "fixed" and measuring and measured_from == 0:
 				measured_from = previous
 				video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
@@ -1615,6 +1655,8 @@ func _run_inner() -> Dictionary:
 			i += 1
 		var video_memory_end := int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 		var memory_static_end := int(Performance.get_monitor(Performance.MEMORY_STATIC))
+		if not sky_explorer_scenario.is_empty():
+			_sky_explorer_finalize(experiment)
 		# Close the measured window before any failure return: the next profile
 		# in the same process must not inherit an enabled probe or its counters.
 		if not _draw_census_hooks.is_empty(): _finish_draw_census(case[0])
@@ -2161,10 +2203,224 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "season_auto_seconds": sky_bench_season_auto_seconds, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather, "sky_milky_way": sky_bench_milky_way, "sky_planets": sky_bench_planets}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "season_auto_seconds": sky_bench_season_auto_seconds, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather, "sky_milky_way": sky_bench_milky_way, "sky_planets": sky_bench_planets, "sky_explorer_scenario": sky_explorer_scenario}
+	# The full scenario evidence rides its own metadata line (the hitch
+	# block already fills one logcat entry on Android).
+	if not sky_explorer_scenario.is_empty(): out["sky_explorer"] = _sky_explorer_info
 	if steady_from > 0.0: out["steady_from_s"] = steady_from
 	if not extra_report.is_empty(): out.merge(extra_report)
 	return out
+
+
+## --- Etapa IV Sky Explorer harness scenarios (hitch_gameplay only) ---
+
+func _sky_explorer_frames(count: int) -> void:
+	for i in count:
+		await get_tree().process_frame
+
+
+func _sky_explorer_find(sky: Node, kind: String, body: String) -> Dictionary:
+	for entry in sky.visible_sky_objects(true, 3.0):
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) == kind and str(found.get("body_key", "")) == body:
+			return found
+	return {}
+
+
+func _sky_explorer_aim(explorer: Node, descriptor: Dictionary, fov_deg: float) -> void:
+	var dir: Vector3 = descriptor.get("dir", Vector3.ZERO)
+	if dir.length_squared() <= 0.0:
+		return
+	explorer.az_deg = fposmod(rad_to_deg(atan2(dir.x, -dir.z)), 360.0)
+	explorer.el_deg = float(descriptor.get("alt_deg", rad_to_deg(asin(clampf(dir.y, -1.0, 1.0)))))
+	explorer.fov_deg = fov_deg
+	explorer.update_camera(0.0)
+
+
+## Taps the screen centre until the wanted object is selected: a point
+## object near the aim outranks a constellation (and can outrank a
+## planet), and the explorer cycles ranked candidates on repeated taps
+## at the same point (SkyExplorer.tap_at), so cycling reaches the
+## constellation/planet behind the bright star.
+func _sky_explorer_tap_until(explorer: Node, kind: String, body: String) -> bool:
+	for tap_index in 10:
+		explorer.tap_at(get_tree().root.get_visible_rect().size * 0.5)
+		await _sky_explorer_frames(2)
+		var sel: Dictionary = explorer.selected
+		var matched := false
+		if kind == "constellation":
+			matched = str(sel.get("id", "")) == "constellation:" + body
+		elif kind == "moon":
+			matched = str(sel.get("id", "")) == "moon"
+		else:
+			matched = str(sel.get("kind", "")) == "planet" and str(sel.get("body_key", "")) == body
+		if matched:
+			return true
+	return false
+
+
+func _sky_explorer_art_count(sky: Node) -> int:
+	var layer = sky.constellation_layer if sky != null else null
+	return layer.visible_art_count() if layer != null and layer.has_method("visible_art_count") else -1
+
+
+func _sky_explorer_setup(experiment: Node) -> bool:
+	_sky_explorer_info = {"scenario": sky_explorer_scenario, "ok": false}
+	_sky_explorer_rotated_deg = 0.0
+	_sky_explorer_reselect_count = 0
+	_sky_explorer_reselect_ids = []
+	_sky_explorer_next_tick = 0.0
+	_sky_explorer_last_t = 0.0
+	var explorer = experiment.controller._explorer
+	var sky = experiment.view.astronomical_sky
+	_sky_explorer_node = explorer
+	if explorer == null or sky == null:
+		push_error("Sky Explorer scenario without explorer/sky")
+		return false
+	for i in 300:
+		await get_tree().process_frame
+		if explorer.entry_shown():
+			break
+	var enter_started := Time.get_ticks_usec()
+	if not explorer.enter():
+		push_error("Sky Explorer enter() refused")
+		return false
+	_sky_explorer_info["enter_call_msec"] = snappedf((Time.get_ticks_usec() - enter_started) / 1000.0, 0.01)
+	await _sky_explorer_frames(30)
+	_sky_explorer_info["explorer_active"] = explorer.active
+	if not explorer.active:
+		return false
+	match sky_explorer_scenario:
+		"lines":
+			sky.set_constellation_lines_mode("all")
+			sky.set_constellation_art_mode("selected")
+			await _sky_explorer_frames(20)
+			var modes: Dictionary = explorer.snapshot().get("constellation", {})
+			_sky_explorer_info["lines_mode"] = str(modes.get("lines", ""))
+			_sky_explorer_info["art_mode"] = str(modes.get("art", ""))
+			_sky_explorer_info["visible_art"] = _sky_explorer_art_count(sky)
+			_sky_explorer_info["ok"] = str(modes.get("lines", "")) == "all" and str(modes.get("art", "")) == "selected"
+		"leo":
+			var desc := {}
+			for i in 120:
+				desc = _sky_explorer_find(sky, "constellation", "Leo")
+				if not desc.is_empty():
+					break
+				await get_tree().process_frame
+			if desc.is_empty():
+				push_error("Leo descriptor not above the horizon")
+				return false
+			_sky_explorer_aim(explorer, desc, 45.0)
+			await _sky_explorer_frames(3)
+			if not await _sky_explorer_tap_until(explorer, "constellation", "Leo"):
+				push_error("Leo selection did not land on the constellation")
+				return false
+			await _sky_explorer_frames(45)
+			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			_sky_explorer_info["selected_kind"] = str(explorer.selected.get("kind", ""))
+			_sky_explorer_info["visible_art"] = _sky_explorer_art_count(sky)
+			_sky_explorer_info["ok"] = _sky_explorer_info["selected_id"] == "constellation:Leo" and _sky_explorer_info["visible_art"] >= 1
+		"all_art":
+			sky.set_constellation_art_mode("all")
+			await _sky_explorer_frames(90)
+			var modes2: Dictionary = explorer.snapshot().get("constellation", {})
+			_sky_explorer_info["art_mode"] = str(modes2.get("art", ""))
+			_sky_explorer_info["visible_art"] = _sky_explorer_art_count(sky)
+			_sky_explorer_info["ok"] = _sky_explorer_info["visible_art"] >= 2
+		"lookaround", "reselect":
+			_sky_explorer_info["ok"] = explorer.active
+		"telescope_moon", "telescope_jupiter", "telescope_saturn_detail":
+			var kind := "moon" if sky_explorer_scenario == "telescope_moon" else "planet"
+			var body := "moon" if sky_explorer_scenario == "telescope_moon" else ("jupiter" if sky_explorer_scenario == "telescope_jupiter" else "saturn")
+			var desc2 := {}
+			for i in 120:
+				desc2 = _sky_explorer_find(sky, kind, body)
+				if not desc2.is_empty():
+					break
+				await get_tree().process_frame
+			if desc2.is_empty():
+				var seen_bodies: Array = []
+				for entry in sky.visible_sky_objects(true, 3.0):
+					var seen: Dictionary = entry
+					if str(seen.get("kind", "")) in ["planet", "moon"]:
+						seen_bodies.append("%s:%s@%.1f" % [str(seen.get("kind", "")), str(seen.get("body_key", "")), float(seen.get("alt_deg", 0.0))])
+				var jd_now := float(sky.state.resolve_jd_utc()) if sky.state != null else 0.0
+				push_error("Telescope target %s not found (jd=%.5f bodies=%s)" % [body, jd_now, ",".join(seen_bodies)])
+				return false
+			_sky_explorer_aim(explorer, desc2, 45.0)
+			await _sky_explorer_frames(3)
+			if not await _sky_explorer_tap_until(explorer, kind, body):
+				push_error("Telescope target selection did not land on %s" % body)
+				return false
+			await _sky_explorer_frames(10)
+			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			if not explorer.open_telescope():
+				push_error("Telescope open refused")
+				return false
+			var tel = explorer.telescope()
+			if sky_explorer_scenario == "telescope_moon":
+				tel.field_deg = 1.2
+			elif sky_explorer_scenario == "telescope_jupiter":
+				tel.field_deg = 0.8
+			if tel.has_method("_refresh"):
+				tel._refresh(true)
+			if sky_explorer_scenario == "telescope_saturn_detail":
+				tel.enter_detail("saturn")
+			await _sky_explorer_frames(45)
+			explorer.update_camera(0.0)
+			await _sky_explorer_frames(10)
+			var snap: Dictionary = tel.snapshot()
+			_sky_explorer_info["telescope"] = snap
+			if sky_explorer_scenario == "telescope_saturn_detail":
+				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and bool(snap.get("detail", false)) and str(snap.get("detail_body", "")) == "saturn"
+			else:
+				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and str(snap.get("target_id", "")).contains(body)
+		_:
+			push_error("Unknown sky explorer scenario: " + sky_explorer_scenario)
+			return false
+	print("BENCH_SKY_EXPLORER ", JSON.stringify(_sky_explorer_info))
+	return bool(_sky_explorer_info.get("ok", false))
+
+
+func _sky_explorer_reselect_tick(experiment: Node) -> void:
+	var explorer = _sky_explorer_node
+	var sky = experiment.view.astronomical_sky
+	if explorer == null or sky == null or not explorer.active:
+		return
+	var pool: Array = []
+	for entry in sky.visible_sky_objects(true, 3.0):
+		var desc: Dictionary = entry
+		if float(desc.get("alt_deg", 0.0)) > 12.0:
+			pool.append(desc)
+	if pool.is_empty():
+		return
+	var picked_desc: Dictionary = pool[_sky_explorer_reselect_count % pool.size()]
+	_sky_explorer_aim(explorer, picked_desc, 45.0)
+	var picked: Dictionary = explorer.tap_at(explorer._size * 0.5)
+	var picked_id := str(picked.get("id", ""))
+	if not picked_id.is_empty():
+		_sky_explorer_reselect_count += 1
+		if picked_id not in _sky_explorer_reselect_ids:
+			_sky_explorer_reselect_ids.append(picked_id)
+
+
+func _sky_explorer_finalize(experiment: Node) -> void:
+	var explorer = _sky_explorer_node
+	_sky_explorer_info["explorer_active_end"] = explorer.active if explorer != null else false
+	var sky = experiment.view.astronomical_sky
+	_sky_explorer_info["visible_art_end"] = _sky_explorer_art_count(sky)
+	if sky_explorer_scenario == "lookaround":
+		_sky_explorer_info["rotated_deg"] = snappedf(_sky_explorer_rotated_deg, 0.1)
+		_sky_explorer_info["ok"] = _sky_explorer_rotated_deg >= 300.0 and explorer.active
+	elif sky_explorer_scenario == "reselect":
+		_sky_explorer_info["reselect_count"] = _sky_explorer_reselect_count
+		_sky_explorer_info["reselect_distinct_ids"] = _sky_explorer_reselect_ids.slice(0, 12)
+		_sky_explorer_info["ok"] = _sky_explorer_reselect_count >= 5 and _sky_explorer_reselect_ids.size() >= 3 and explorer.active
+	elif sky_explorer_scenario.begins_with("telescope_"):
+		var tel = explorer.telescope() if explorer != null else null
+		if tel != null:
+			_sky_explorer_info["telescope_end"] = tel.snapshot()
+	print("BENCH_SKY_EXPLORER_END ", JSON.stringify(_sky_explorer_info))
 
 
 static func _node_draw_key(item: Node) -> String:

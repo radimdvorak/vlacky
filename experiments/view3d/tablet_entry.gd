@@ -60,6 +60,9 @@ var request_sky_weather := ""
 ## III+ APKs only, empty keeps production).
 var request_sky_milky_way := ""
 var request_sky_planets := ""
+## Etapa IV Sky Explorer scenario from the request JSON (hitch_gameplay
+## only, near view; empty keeps production behaviour).
+var request_sky_explorer_scenario := ""
 const REQUEST_PATH := "/sdcard/Android/data/cz.vlacky.hra.benchmark/files/vlacky-benchmark-request.json"
 
 func _ready() -> void:
@@ -574,6 +577,10 @@ func _maybe_run_request() -> void:
 	if request_sky_planets != "" and request_sky_planets not in ["on", "off"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámé planety: ", parsed.get("sky_planets"), ")")
 		return
+	request_sky_explorer_scenario = str(parsed.get("sky_explorer_scenario", "")).to_lower()
+	if request_sky_explorer_scenario != "" and request_sky_explorer_scenario not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý scénář planetária: ", parsed.get("sky_explorer_scenario"), ")")
+		return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
 	request_vc_season = str(parsed.get("vc_season", ""))
 	request_vc_christmas = str(parsed.get("vc_christmas", ""))
@@ -752,6 +759,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_weather = request_sky_weather
 		comparison.sky_bench_milky_way = request_sky_milky_way
 		comparison.sky_bench_planets = request_sky_planets
+		comparison.sky_explorer_scenario = request_sky_explorer_scenario
 	if action == "breakdown":
 		comparison.profile = "tablet"
 		comparison.profile_label = "breakdown"
@@ -917,5 +925,10 @@ func _print_meta(metadata: Dictionary) -> void:
 		# logcat cuts one entry around 1 KB and the main line is already long.
 		text["hitch"] = metadata["hitch"]
 		main.erase("hitch")
+	if metadata.has("sky_explorer"):
+		# Etapa IV scenario evidence (telescope snapshots etc.) would push
+		# the text line past the ~1 KB logcat entry; own line.
+		main.erase("sky_explorer")
+		print("VIEW3D_META_EXPLORER ", JSON.stringify(metadata["sky_explorer"]))
 	print("VIEW3D_META ", JSON.stringify(main))
 	print("VIEW3D_META_TEXT ", JSON.stringify(text))

@@ -1,0 +1,1056 @@
+﻿{
+    "title":  "Astronomical Sky IV – reprodukovatelné výkonnostní benchmarky (0.40.0 vs Etapa IV): A/B/B/A nulová režie + planetárium/dalekohled na Galaxy Tab A7",
+    "date":  "2026-12-15",
+    "revisions":  {
+                      "A":  "6fcbda8 (vydání 0.40.0; v repu není žádný git tag – ověřeno `git tag -l` = prázdné) – čisté baseline APK sestavené z dočasného worktree v %TEMP%\\vlacky-asky4-bench\\baseline-wt, hlavní checkout C:\\Users\\drad\\git\\vlacky nebyl upraven",
+                      "B":  "310e836 (Etapa IV) + minimální benchmarkový přepínač -SkyExplorerScenario commitovaný spolu s tímto JSONem; herní kód = 310e836. APK B byla sestavena dvakrát: první sestavení odhalilo na A7 přetečení řádku VIEW3D_META_TEXT v logcatu (detail scénáře přesunut na vlastní řádek VIEW3D_META_EXPLORER); ramena B1/B2 byla po opravě přeměřena na finálním APK B"
+                  },
+    "devices":  {
+                    "tab_a7":  "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Adreno 610, přes SDK adb.exe; připojena a měřena",
+                    "moto_g73":  "NENÍ připojen (adb devices před měřením ukázalo jen R9TR30LB53J) – otevřená mezera, žádná čísla pro Moto G73 v tomto reportu nejsou",
+                    "pc":  "PC (RTX 4060 Laptop) jen pro ověření harnessu před tabletem: všech 8 scénářů + standard fallback prošlo (ok=true v metadatech); žádná PC výkonnostní čísla se zde neuvádějí"
+                },
+    "method":  "tools/experiment-3d-android.ps1 (-Profile hitch_gameplay, -KeepInstalled, -Device R9TR30LB53J, -FrameGuard off, -HitchNoProbes, -HitchWalkLimit 0, -HitchThreshold 45, -NoScreenshots). Skutečný provoz: vozidla jela ve všech bězích (car/train distance v každém case \u003e 0, ověřeno skriptem). A/B/B/A scéna noc za novu: pořadí A1, B1, B2, A2 včetně přeinstalování APK mezi rameny (A2/B1 instalují, B2 přes -ReuseInstalled). Scénáře 2–4 (jen B) přes -Apk B-310e836.apk -ReuseInstalled, 30 s, pohled near. Automatický denní+sezónní cyklus: jedno rameno A a jedno B, 75 s, near (DayAuto 1 / 10 min / DayProgress 0.76 + SeasonAutoSeconds 300, jako Etapa III). APK sestaveny do %TEMP%\\vlacky-asky4-bench (A-6fcbda8.apk, B-310e836.apk); benchmark balíček cz.vlacky.hra.benchmark zůstal nainstalovaný (-KeepInstalled všude), hra cz.vlacky.hra ani uživatelské světy nebyly dotčeny. Žádný běh nehlásil SCRIPT ERROR ani shader chybu v logcatu (skript by jinak selhal).",
+    "harness_switches_added":  "Minimální zpětně kompatibilní přepínač -SkyExplorerScenario (výchozí prázdný = produkce, chování bez přepínače beze změny): tools/experiment-3d-android.ps1, tools/experiment-3d.ps1, experiments/view3d/tablet_entry.gd, experiments/view3d/comparison.gd, experiments/view3d/benchmark.gd. Scénář řízený veřejnými herními API (SkyExplorer.enter/tap_at/open_telescope, SkyTelescope.open/enter_detail, AstronomicalSky.set_constellation_*); ověření v metadatech (hitch.sky_explorer_scenario + vlastní řádek VIEW3D_META_EXPLORER se sky_explorer evidencí); scénář, který skutečně neběžel (explorer neaktivní, málo ilustrací, dalekohled neotevřený, detail nezapnutý), skript odmítne. Scénáře: lines | leo | all_art | lookaround (36°/s) | reselect (nový výběr po 0,5 s) | telescope_moon | telescope_jupiter | telescope_saturn_detail.",
+    "tab_a7_new_moon_abba":  {
+                                 "scene":  "regular, noc 2026-07-13T23:30:00 (nov), sky_phase=night, sky_mode=astronomical, renderer auto (shader), 30 s na pohled, HitchViews both",
+                                 "A1":  {
+                                            "near":  {
+                                                         "mean_ms":  23.68,
+                                                         "p50_ms":  23.43,
+                                                         "p95_ms":  25.79,
+                                                         "p99_ms":  29.25,
+                                                         "max_ms":  62.42,
+                                                         "frames":  1268,
+                                                         "measured_seconds":  30.021753,
+                                                         "frames_over_45ms":  2,
+                                                         "draw_calls":  233.2,
+                                                         "primitives":  167111,
+                                                         "car_distance_world":  15188,
+                                                         "train_distance_world":  5102,
+                                                         "weather":  "clear",
+                                                         "season":  "summer",
+                                                         "warmup_max_ms":  1712.415,
+                                                         "video_memory_start":  153596294,
+                                                         "video_memory_end":  153959350,
+                                                         "video_memory_delta_mb":  0.35
+                                                     },
+                                            "cab":  {
+                                                        "mean_ms":  26.26,
+                                                        "p50_ms":  25.4,
+                                                        "p95_ms":  32.77,
+                                                        "p99_ms":  39.52,
+                                                        "max_ms":  59.94,
+                                                        "frames":  1143,
+                                                        "measured_seconds":  30.019739,
+                                                        "frames_over_45ms":  3,
+                                                        "draw_calls":  187.7,
+                                                        "primitives":  148778,
+                                                        "car_distance_world":  13794,
+                                                        "train_distance_world":  5098,
+                                                        "weather":  "clear",
+                                                        "season":  "summer",
+                                                        "warmup_max_ms":  1397.877,
+                                                        "video_memory_start":  160954030,
+                                                        "video_memory_end":  161262414,
+                                                        "video_memory_delta_mb":  0.29
+                                                    }
+                                        },
+                                 "B1":  {
+                                            "near":  {
+                                                         "mean_ms":  23.62,
+                                                         "p50_ms":  23.46,
+                                                         "p95_ms":  25.37,
+                                                         "p99_ms":  27.39,
+                                                         "max_ms":  61.28,
+                                                         "frames":  1271,
+                                                         "measured_seconds":  30.019369,
+                                                         "frames_over_45ms":  1,
+                                                         "draw_calls":  239,
+                                                         "primitives":  167456,
+                                                         "car_distance_world":  13798,
+                                                         "train_distance_world":  5098,
+                                                         "weather":  "clear",
+                                                         "season":  "summer",
+                                                         "warmup_max_ms":  1619.424,
+                                                         "video_memory_start":  151474590,
+                                                         "video_memory_end":  151782974,
+                                                         "video_memory_delta_mb":  0.29
+                                                     },
+                                            "cab":  {
+                                                        "mean_ms":  26.35,
+                                                        "p50_ms":  25.75,
+                                                        "p95_ms":  33.34,
+                                                        "p99_ms":  40.1,
+                                                        "max_ms":  65.85,
+                                                        "frames":  1139,
+                                                        "measured_seconds":  30.007772,
+                                                        "frames_over_45ms":  2,
+                                                        "draw_calls":  193.7,
+                                                        "primitives":  149096,
+                                                        "car_distance_world":  13781,
+                                                        "train_distance_world":  5095,
+                                                        "weather":  "clear",
+                                                        "season":  "summer",
+                                                        "warmup_max_ms":  1335.418,
+                                                        "video_memory_start":  158832326,
+                                                        "video_memory_end":  159140710,
+                                                        "video_memory_delta_mb":  0.29
+                                                    }
+                                        },
+                                 "B2":  {
+                                            "near":  {
+                                                         "mean_ms":  23.68,
+                                                         "p50_ms":  23.55,
+                                                         "p95_ms":  25.68,
+                                                         "p99_ms":  27.57,
+                                                         "max_ms":  58.4,
+                                                         "frames":  1268,
+                                                         "measured_seconds":  30.02281,
+                                                         "frames_over_45ms":  1,
+                                                         "draw_calls":  239,
+                                                         "primitives":  167458,
+                                                         "car_distance_world":  13788,
+                                                         "train_distance_world":  5099,
+                                                         "weather":  "clear",
+                                                         "season":  "summer",
+                                                         "warmup_max_ms":  1601.98,
+                                                         "video_memory_start":  147214206,
+                                                         "video_memory_end":  147522590,
+                                                         "video_memory_delta_mb":  0.29
+                                                     },
+                                            "cab":  {
+                                                        "mean_ms":  26.33,
+                                                        "p50_ms":  25.58,
+                                                        "p95_ms":  33.26,
+                                                        "p99_ms":  39.44,
+                                                        "max_ms":  63.88,
+                                                        "frames":  1140,
+                                                        "measured_seconds":  30.015002,
+                                                        "frames_over_45ms":  2,
+                                                        "draw_calls":  193.8,
+                                                        "primitives":  149123,
+                                                        "car_distance_world":  13782,
+                                                        "train_distance_world":  5093,
+                                                        "weather":  "clear",
+                                                        "season":  "summer",
+                                                        "warmup_max_ms":  1331.081,
+                                                        "video_memory_start":  154571942,
+                                                        "video_memory_end":  154880326,
+                                                        "video_memory_delta_mb":  0.29
+                                                    }
+                                        },
+                                 "A2":  {
+                                            "near":  {
+                                                         "mean_ms":  23.58,
+                                                         "p50_ms":  23.36,
+                                                         "p95_ms":  26.09,
+                                                         "p99_ms":  28.42,
+                                                         "max_ms":  58.12,
+                                                         "frames":  1273,
+                                                         "measured_seconds":  30.019518,
+                                                         "frames_over_45ms":  2,
+                                                         "draw_calls":  233,
+                                                         "primitives":  167088,
+                                                         "car_distance_world":  13778,
+                                                         "train_distance_world":  5100,
+                                                         "weather":  "clear",
+                                                         "season":  "summer",
+                                                         "warmup_max_ms":  1661.599,
+                                                         "video_memory_start":  157856678,
+                                                         "video_memory_end":  158165062,
+                                                         "video_memory_delta_mb":  0.29
+                                                     },
+                                            "cab":  {
+                                                        "mean_ms":  26.24,
+                                                        "p50_ms":  25.55,
+                                                        "p95_ms":  32.3,
+                                                        "p99_ms":  39.17,
+                                                        "max_ms":  61.96,
+                                                        "frames":  1144,
+                                                        "measured_seconds":  30.015073,
+                                                        "frames_over_45ms":  3,
+                                                        "draw_calls":  187.7,
+                                                        "primitives":  148779,
+                                                        "car_distance_world":  13782,
+                                                        "train_distance_world":  5102,
+                                                        "weather":  "clear",
+                                                        "season":  "summer",
+                                                        "warmup_max_ms":  1384.147,
+                                                        "video_memory_start":  165214414,
+                                                        "video_memory_end":  165522798,
+                                                        "video_memory_delta_mb":  0.29
+                                                    }
+                                        },
+                                 "reading":  "near: A P95 25.79/26.09 vs B 25.37/25.68 ms, mean A 23.68/23.58 vs B 23.62/23.68 ms – prakticky nulový rozdíl (uvnitř driftu A1..A2). cab: A P95 32.77/32.30 vs B 33.34/33.26 ms, mean A 26.26/26.24 vs B 26.35/26.33 ms – režii nelze odlišit od driftu (≤0,1 ms mean). Draw calls B +6 v obou pohledech (near 239.0 vs 233.1, cab 193.7 vs 187.7) a primitives +~350 (near) – konstantní vrstva souhvězdí Etapy IV věcně přítomná i mimo explorer; časově bez dopadu. Obě revize hluboko pod limitem A7 40 ms."
+                             },
+    "tab_a7_explorer":  {
+                            "scene":  "B=310e836 přes -ReuseInstalled, regular near, 30 s; lines = noc za novu 2026-07-13T23:30:00 (jen spojnice, art selected prázdné); leo = 2026-04-08T22:00:00 (Lev nad obzorem) vybraný tapnutím na střed po zamíření; all_art = tatáž noc jako lines s art=all; lookaround = noc, azimut +36°/s po celé okno; reselect = noc, nový výběr po 0,5 s (59 výběrů za 30 s)",
+                            "lines":  {
+                                          "near":  {
+                                                       "mean_ms":  21.67,
+                                                       "p50_ms":  21.56,
+                                                       "p95_ms":  23.98,
+                                                       "p99_ms":  25.57,
+                                                       "max_ms":  35.36,
+                                                       "frames":  1385,
+                                                       "measured_seconds":  30.010976,
+                                                       "frames_over_45ms":  0,
+                                                       "draw_calls":  77.1,
+                                                       "primitives":  75963,
+                                                       "car_distance_world":  15446,
+                                                       "train_distance_world":  5094,
+                                                       "weather":  "clear",
+                                                       "season":  "summer",
+                                                       "warmup_max_ms":  32.746,
+                                                       "video_memory_start":  130399342,
+                                                       "video_memory_end":  130650630,
+                                                       "video_memory_delta_mb":  0.24
+                                                   },
+                                          "sky_explorer":  {
+                                                               "art_mode":  "selected",
+                                                               "enter_call_msec":  2.11,
+                                                               "explorer_active":  true,
+                                                               "explorer_active_end":  true,
+                                                               "lines_mode":  "all",
+                                                               "ok":  true,
+                                                               "scenario":  "lines",
+                                                               "visible_art":  0,
+                                                               "visible_art_end":  0
+                                                           }
+                                      },
+                            "leo":  {
+                                        "near":  {
+                                                     "mean_ms":  21.68,
+                                                     "p50_ms":  21.35,
+                                                     "p95_ms":  24.92,
+                                                     "p99_ms":  27.07,
+                                                     "max_ms":  34.96,
+                                                     "frames":  1384,
+                                                     "measured_seconds":  30.001269,
+                                                     "frames_over_45ms":  0,
+                                                     "draw_calls":  84.4,
+                                                     "primitives":  78539,
+                                                     "car_distance_world":  13740,
+                                                     "train_distance_world":  4774,
+                                                     "weather":  "clear",
+                                                     "season":  "summer",
+                                                     "warmup_max_ms":  32.132,
+                                                     "video_memory_start":  132761406,
+                                                     "video_memory_end":  132947654,
+                                                     "video_memory_delta_mb":  0.18
+                                                 },
+                                        "sky_explorer":  {
+                                                             "enter_call_msec":  2.03,
+                                                             "explorer_active":  true,
+                                                             "explorer_active_end":  true,
+                                                             "ok":  true,
+                                                             "scenario":  "leo",
+                                                             "selected_id":  "constellation:Leo",
+                                                             "selected_kind":  "constellation",
+                                                             "visible_art":  1,
+                                                             "visible_art_end":  1
+                                                         }
+                                    },
+                            "all_art":  {
+                                            "near":  {
+                                                         "mean_ms":  22.2,
+                                                         "p50_ms":  22.05,
+                                                         "p95_ms":  24.44,
+                                                         "p99_ms":  26.09,
+                                                         "max_ms":  39.09,
+                                                         "frames":  1352,
+                                                         "measured_seconds":  30.010448,
+                                                         "frames_over_45ms":  0,
+                                                         "draw_calls":  91,
+                                                         "primitives":  77741,
+                                                         "car_distance_world":  15337,
+                                                         "train_distance_world":  4531,
+                                                         "weather":  "clear",
+                                                         "season":  "summer",
+                                                         "warmup_max_ms":  25.199,
+                                                         "video_memory_start":  137063550,
+                                                         "video_memory_end":  137249870,
+                                                         "video_memory_delta_mb":  0.18
+                                                     },
+                                            "sky_explorer":  {
+                                                                 "art_mode":  "all",
+                                                                 "enter_call_msec":  2.04,
+                                                                 "explorer_active":  true,
+                                                                 "explorer_active_end":  true,
+                                                                 "ok":  true,
+                                                                 "scenario":  "all_art",
+                                                                 "visible_art":  14,
+                                                                 "visible_art_end":  14
+                                                             }
+                                        },
+                            "lookaround":  {
+                                               "near":  {
+                                                            "mean_ms":  21.52,
+                                                            "p50_ms":  21.13,
+                                                            "p95_ms":  24.81,
+                                                            "p99_ms":  26.88,
+                                                            "max_ms":  36.3,
+                                                            "frames":  1395,
+                                                            "measured_seconds":  30.019241,
+                                                            "frames_over_45ms":  0,
+                                                            "draw_calls":  80,
+                                                            "primitives":  70309,
+                                                            "car_distance_world":  13934,
+                                                            "train_distance_world":  5226,
+                                                            "weather":  "clear",
+                                                            "season":  "summer",
+                                                            "warmup_max_ms":  31.846,
+                                                            "video_memory_start":  138844006,
+                                                            "video_memory_end":  139106358,
+                                                            "video_memory_delta_mb":  0.25
+                                                        },
+                                               "sky_explorer":  {
+                                                                    "enter_call_msec":  2.11,
+                                                                    "explorer_active":  true,
+                                                                    "explorer_active_end":  true,
+                                                                    "ok":  true,
+                                                                    "rotated_deg":  1079.9,
+                                                                    "scenario":  "lookaround",
+                                                                    "visible_art_end":  0
+                                                                }
+                                           },
+                            "reselect":  {
+                                             "near":  {
+                                                          "mean_ms":  25.78,
+                                                          "p50_ms":  24.81,
+                                                          "p95_ms":  36.58,
+                                                          "p99_ms":  42.84,
+                                                          "max_ms":  199.08,
+                                                          "frames":  1164,
+                                                          "measured_seconds":  30.009864,
+                                                          "frames_over_45ms":  8,
+                                                          "draw_calls":  92.5,
+                                                          "primitives":  86770,
+                                                          "car_distance_world":  13855,
+                                                          "train_distance_world":  5207,
+                                                          "weather":  "clear",
+                                                          "season":  "summer",
+                                                          "warmup_max_ms":  32.8,
+                                                          "video_memory_start":  132453430,
+                                                          "video_memory_end":  132743094,
+                                                          "video_memory_delta_mb":  0.28
+                                                      },
+                                             "sky_explorer":  {
+                                                                  "enter_call_msec":  2.1,
+                                                                  "explorer_active":  true,
+                                                                  "explorer_active_end":  true,
+                                                                  "ok":  true,
+                                                                  "reselect_count":  59,
+                                                                  "reselect_distinct_ids":  [
+                                                                                                "constellation:Aql",
+                                                                                                "constellation:And",
+                                                                                                "star:hr264",
+                                                                                                "star:hr7796",
+                                                                                                "constellation:Del",
+                                                                                                "constellation:Dra",
+                                                                                                "star:hr4295",
+                                                                                                "constellation:Lyr",
+                                                                                                "constellation:Peg",
+                                                                                                "constellation:UMi",
+                                                                                                "constellation:UMa",
+                                                                                                "star:hr5340"
+                                                                                            ],
+                                                                  "scenario":  "reselect",
+                                                                  "visible_art_end":  0
+                                                              }
+                                         },
+                            "reading":  "Vnitřní baseline planetária je lines (P95 23.98, mean 21.67, draws 77.1; explorer pohled z očí kreslí méně krajiny než near nadhled, proto nižší než A/B near). Leo: +7.3 draw calls, P95 +0.94 ms, mean +0.01 ms proti lines. Všechny viditelné ilustrace (14 instancí art): +13.9 draws, mean +0.53 ms, P95 +0.46 ms. Rychlé rozhlížení (1079.9° za 30 s = 36°/s): mean −0.15 ms, P95 +0.83 ms proti lines – plynulé. Opakovaný výběr: P95 36.58 (+12.6 proti lines), mean +4.11 ms, 8 snímků \u003e45 ms včetně jednoho 199 ms (t=10.7 s, render_phase 175 ms) – výběr každých 0,5 s sporadicky zasekne (nejspíše odhalení art / hlas na pozadí tapů); stále pod limitem 40 ms v P95, ale jediný scénář s viditelnou cenou za interakci. Žádné další chyby; vozidla jela ve všech bězích."
+                        },
+    "tab_a7_telescope":  {
+                             "scene":  "B=310e836 přes -ReuseInstalled, regular near, 30 s; moon = úplněk 2025-01-13T22:00:00, pole 1.2°; jupiter = 2026-04-08T22:00:00, pole 0.8°; saturn_detail = opozice 2017-06-15T22:00:00 (pin z asky_telescope_capture.gd 2017-09-20 se v harnessu přemapuje fázovým anchor em na 21:20 UTC, kdy je Saturn pod prahem viditelnosti – proto opoziční datum se stejným otevřením prstenců), detail přes enter_detail",
+                             "moon":  {
+                                          "near":  {
+                                                       "mean_ms":  20.35,
+                                                       "p50_ms":  19.98,
+                                                       "p95_ms":  23.55,
+                                                       "p99_ms":  25.41,
+                                                       "max_ms":  37.71,
+                                                       "frames":  1475,
+                                                       "measured_seconds":  30.008888,
+                                                       "frames_over_45ms":  0,
+                                                       "draw_calls":  37.4,
+                                                       "primitives":  84272,
+                                                       "car_distance_world":  13667,
+                                                       "train_distance_world":  4596,
+                                                       "weather":  "clear",
+                                                       "season":  "summer",
+                                                       "warmup_max_ms":  24.11,
+                                                       "video_memory_start":  135571342,
+                                                       "video_memory_end":  135757590,
+                                                       "video_memory_delta_mb":  0.18
+                                                   },
+                                          "sky_explorer":  {
+                                                               "enter_call_msec":  2.12,
+                                                               "explorer_active":  true,
+                                                               "explorer_active_end":  true,
+                                                               "ok":  true,
+                                                               "scenario":  "telescope_moon",
+                                                               "selected_id":  "moon",
+                                                               "telescope":  {
+                                                                                 "active":  true,
+                                                                                 "built":  true,
+                                                                                 "detail":  false,
+                                                                                 "detail_body":  "",
+                                                                                 "detail_extent_frac":  0.0,
+                                                                                 "eph_computations":  1,
+                                                                                 "faint_main_stars":  2,
+                                                                                 "faint_rebuilds":  2,
+                                                                                 "faint_stars":  4,
+                                                                                 "field_deg":  1.2,
+                                                                                 "first_open_msec":  91,
+                                                                                 "renderer":  "shader",
+                                                                                 "sun_blocked":  false,
+                                                                                 "target_id":  "moon"
+                                                                             },
+                                                               "telescope_end":  {
+                                                                                     "active":  true,
+                                                                                     "built":  true,
+                                                                                     "detail":  false,
+                                                                                     "detail_body":  "",
+                                                                                     "detail_extent_frac":  0.0,
+                                                                                     "eph_computations":  2,
+                                                                                     "faint_main_stars":  2,
+                                                                                     "faint_rebuilds":  2,
+                                                                                     "faint_stars":  4,
+                                                                                     "field_deg":  1.2,
+                                                                                     "first_open_msec":  91,
+                                                                                     "renderer":  "shader",
+                                                                                     "sun_blocked":  false,
+                                                                                     "target_id":  "moon"
+                                                                                 },
+                                                               "visible_art_end":  0
+                                                           }
+                                      },
+                             "jupiter":  {
+                                             "near":  {
+                                                          "mean_ms":  20.93,
+                                                          "p50_ms":  20.67,
+                                                          "p95_ms":  24.16,
+                                                          "p99_ms":  26.03,
+                                                          "max_ms":  33.37,
+                                                          "frames":  1434,
+                                                          "measured_seconds":  30.008581,
+                                                          "frames_over_45ms":  0,
+                                                          "draw_calls":  38.4,
+                                                          "primitives":  56053,
+                                                          "car_distance_world":  15329,
+                                                          "train_distance_world":  4632,
+                                                          "weather":  "clear",
+                                                          "season":  "summer",
+                                                          "warmup_max_ms":  22.961,
+                                                          "video_memory_start":  141962090,
+                                                          "video_memory_end":  142148410,
+                                                          "video_memory_delta_mb":  0.18
+                                                      },
+                                             "sky_explorer":  {
+                                                                  "enter_call_msec":  2.14,
+                                                                  "explorer_active":  true,
+                                                                  "explorer_active_end":  true,
+                                                                  "ok":  true,
+                                                                  "scenario":  "telescope_jupiter",
+                                                                  "selected_id":  "planet:jupiter",
+                                                                  "telescope":  {
+                                                                                    "active":  true,
+                                                                                    "built":  true,
+                                                                                    "detail":  false,
+                                                                                    "detail_body":  "",
+                                                                                    "detail_extent_frac":  0.0,
+                                                                                    "eph_computations":  1,
+                                                                                    "faint_main_stars":  1,
+                                                                                    "faint_rebuilds":  3,
+                                                                                    "faint_stars":  6,
+                                                                                    "field_deg":  0.8,
+                                                                                    "first_open_msec":  92,
+                                                                                    "renderer":  "shader",
+                                                                                    "sun_blocked":  false,
+                                                                                    "target_id":  "planet:jupiter"
+                                                                                },
+                                                                  "telescope_end":  {
+                                                                                        "active":  true,
+                                                                                        "built":  true,
+                                                                                        "detail":  false,
+                                                                                        "detail_body":  "",
+                                                                                        "detail_extent_frac":  0.0,
+                                                                                        "eph_computations":  2,
+                                                                                        "faint_main_stars":  1,
+                                                                                        "faint_rebuilds":  3,
+                                                                                        "faint_stars":  6,
+                                                                                        "field_deg":  0.8,
+                                                                                        "first_open_msec":  92,
+                                                                                        "renderer":  "shader",
+                                                                                        "sun_blocked":  false,
+                                                                                        "target_id":  "planet:jupiter"
+                                                                                    },
+                                                                  "visible_art_end":  0
+                                                              }
+                                         },
+                             "saturn_detail":  {
+                                                   "near":  {
+                                                                "mean_ms":  20.7,
+                                                                "p50_ms":  20.26,
+                                                                "p95_ms":  24.22,
+                                                                "p99_ms":  26.94,
+                                                                "max_ms":  74.95,
+                                                                "frames":  1450,
+                                                                "measured_seconds":  30.0109410000001,
+                                                                "frames_over_45ms":  1,
+                                                                "draw_calls":  41.8,
+                                                                "primitives":  92989,
+                                                                "car_distance_world":  13658,
+                                                                "train_distance_world":  4649,
+                                                                "weather":  "clear",
+                                                                "season":  "summer",
+                                                                "warmup_max_ms":  23.109,
+                                                                "video_memory_start":  135576230,
+                                                                "video_memory_end":  135762478,
+                                                                "video_memory_delta_mb":  0.18
+                                                            },
+                                                   "sky_explorer":  {
+                                                                        "enter_call_msec":  2.19,
+                                                                        "explorer_active":  true,
+                                                                        "explorer_active_end":  true,
+                                                                        "ok":  true,
+                                                                        "scenario":  "telescope_saturn_detail",
+                                                                        "selected_id":  "planet:saturn",
+                                                                        "telescope":  {
+                                                                                          "active":  true,
+                                                                                          "built":  true,
+                                                                                          "detail":  true,
+                                                                                          "detail_body":  "saturn",
+                                                                                          "detail_extent_frac":  0.825,
+                                                                                          "eph_computations":  1,
+                                                                                          "faint_main_stars":  1,
+                                                                                          "faint_rebuilds":  2,
+                                                                                          "faint_stars":  6,
+                                                                                          "field_deg":  1.5,
+                                                                                          "first_open_msec":  91,
+                                                                                          "renderer":  "shader",
+                                                                                          "sun_blocked":  false,
+                                                                                          "target_id":  "planet:saturn"
+                                                                                      },
+                                                                        "telescope_end":  {
+                                                                                              "active":  true,
+                                                                                              "built":  true,
+                                                                                              "detail":  true,
+                                                                                              "detail_body":  "saturn",
+                                                                                              "detail_extent_frac":  0.825,
+                                                                                              "eph_computations":  2,
+                                                                                              "faint_main_stars":  1,
+                                                                                              "faint_rebuilds":  2,
+                                                                                              "faint_stars":  6,
+                                                                                              "field_deg":  1.5,
+                                                                                              "first_open_msec":  91,
+                                                                                              "renderer":  "shader",
+                                                                                              "sun_blocked":  false,
+                                                                                              "target_id":  "planet:saturn"
+                                                                                          },
+                                                                        "visible_art_end":  0
+                                                                    }
+                                               },
+                             "reading":  "Dalekohled je lehčí než běžný pohled (draws 37–42, P95 23.55–24.22 ms, mean 20.35–20.93 ms): skutečný pohled na Měsíc i Jupiter i detail Saturnu plynulé pod limitem; Saturn jeden snímek \u003e45 ms (max 74.95). První otevření dalekohledu na A7: 91 ms (Měsíc i detail Saturnu), 92 ms (Jupiter) – jednorázový zásek při prvním sestavení (textury/katalog) v setupu před měřeným oknem; opakovaná otevření textury jen obnovují (first_open_msec je jen první). Efemeridy 1 výpočet na běh, slabé hvězdy rebuilt 2–3× jen při otevření."
+                         },
+    "tab_a7_standard_fallback":  {
+                                     "scene":  "B=310e836, renderer standard (sky_renderer=standard, resolved=standard), regular near, 30 s; planetárium s ilustrací (leo pin) a dalekohled na Jupiter",
+                                     "leo":  {
+                                                 "near":  {
+                                                              "mean_ms":  23.86,
+                                                              "p50_ms":  22.19,
+                                                              "p95_ms":  33.46,
+                                                              "p99_ms":  41.83,
+                                                              "max_ms":  65.14,
+                                                              "frames":  1258,
+                                                              "measured_seconds":  30.015214,
+                                                              "frames_over_45ms":  11,
+                                                              "draw_calls":  84.5,
+                                                              "primitives":  74503,
+                                                              "car_distance_world":  15330,
+                                                              "train_distance_world":  4787,
+                                                              "weather":  "clear",
+                                                              "season":  "summer",
+                                                              "warmup_max_ms":  27.823,
+                                                              "video_memory_start":  135154278,
+                                                              "video_memory_end":  135340598,
+                                                              "video_memory_delta_mb":  0.18
+                                                          },
+                                                 "sky_explorer":  {
+                                                                      "enter_call_msec":  2.16,
+                                                                      "explorer_active":  true,
+                                                                      "explorer_active_end":  true,
+                                                                      "ok":  true,
+                                                                      "scenario":  "leo",
+                                                                      "selected_id":  "constellation:Leo",
+                                                                      "selected_kind":  "constellation",
+                                                                      "visible_art":  1,
+                                                                      "visible_art_end":  1
+                                                                  }
+                                             },
+                                     "telescope_jupiter":  {
+                                                               "near":  {
+                                                                            "mean_ms":  21.0,
+                                                                            "p50_ms":  20.78,
+                                                                            "p95_ms":  24.26,
+                                                                            "p99_ms":  26.25,
+                                                                            "max_ms":  33.88,
+                                                                            "frames":  1429,
+                                                                            "measured_seconds":  30.008041,
+                                                                            "frames_over_45ms":  0,
+                                                                            "draw_calls":  38.4,
+                                                                            "primitives":  60275,
+                                                                            "car_distance_world":  15328,
+                                                                            "train_distance_world":  4623,
+                                                                            "weather":  "clear",
+                                                                            "season":  "summer",
+                                                                            "warmup_max_ms":  23.199,
+                                                                            "video_memory_start":  144431754,
+                                                                            "video_memory_end":  144618074,
+                                                                            "video_memory_delta_mb":  0.18
+                                                                        },
+                                                               "sky_explorer":  {
+                                                                                    "enter_call_msec":  2.12,
+                                                                                    "explorer_active":  true,
+                                                                                    "explorer_active_end":  true,
+                                                                                    "ok":  true,
+                                                                                    "scenario":  "telescope_jupiter",
+                                                                                    "selected_id":  "planet:jupiter",
+                                                                                    "telescope":  {
+                                                                                                      "active":  true,
+                                                                                                      "built":  true,
+                                                                                                      "detail":  false,
+                                                                                                      "detail_body":  "",
+                                                                                                      "detail_extent_frac":  0.0,
+                                                                                                      "eph_computations":  1,
+                                                                                                      "faint_main_stars":  1,
+                                                                                                      "faint_rebuilds":  3,
+                                                                                                      "faint_stars":  6,
+                                                                                                      "field_deg":  0.8,
+                                                                                                      "first_open_msec":  106,
+                                                                                                      "renderer":  "standard",
+                                                                                                      "sun_blocked":  false,
+                                                                                                      "target_id":  "planet:jupiter"
+                                                                                                  },
+                                                                                    "telescope_end":  {
+                                                                                                          "active":  true,
+                                                                                                          "built":  true,
+                                                                                                          "detail":  false,
+                                                                                                          "detail_body":  "",
+                                                                                                          "detail_extent_frac":  0.0,
+                                                                                                          "eph_computations":  2,
+                                                                                                          "faint_main_stars":  1,
+                                                                                                          "faint_rebuilds":  3,
+                                                                                                          "faint_stars":  6,
+                                                                                                          "field_deg":  0.8,
+                                                                                                          "first_open_msec":  106,
+                                                                                                          "renderer":  "standard",
+                                                                                                          "sun_blocked":  false,
+                                                                                                          "target_id":  "planet:jupiter"
+                                                                                                      },
+                                                                                    "visible_art_end":  0
+                                                                                }
+                                                           },
+                                     "reading":  "Dalekohled standard stejně plynulý jako shader (P95 24.26 vs 24.16 ms, draws 38.4 shodné; primitives +4.2k – koule místo quad disků). Planetárium standard (leo): P95 33.46 ms (+8.5 proti shader leo 24.92), mean +2.18 ms, 11 snímků \u003e45 ms – stále pod limitem 40 ms, ale standard cesta exploreru je na A7 citelně pomalejší v horním chvostu; primitives nižší (74.5k). První otevření dalekohledu standard 106 ms."
+                                 },
+    "tab_a7_auto_day_seasons":  {
+                                    "scene":  "regular near, 75 s, DayAuto 1 / 10 min den / DayProgress 0.76 + SeasonAutoSeconds 300; jedno rameno A (0.40.0) a jedno B (Etapa IV)",
+                                    "A":  {
+                                              "near":  {
+                                                           "mean_ms":  24.25,
+                                                           "p50_ms":  24.01,
+                                                           "p95_ms":  27.64,
+                                                           "p99_ms":  31.82,
+                                                           "max_ms":  117.87,
+                                                           "frames":  3094,
+                                                           "measured_seconds":  75.0185869999999,
+                                                           "frames_over_45ms":  4,
+                                                           "draw_calls":  267.4,
+                                                           "primitives":  166225,
+                                                           "car_distance_world":  37381,
+                                                           "train_distance_world":  11757,
+                                                           "weather":  "clear",
+                                                           "season":  "summer",
+                                                           "warmup_max_ms":  1799.792,
+                                                           "video_memory_start":  145831190,
+                                                           "video_memory_end":  148207646,
+                                                           "video_memory_delta_mb":  2.27
+                                                       },
+                                              "phase_change":  [
+                                                                   {
+                                                                       "t":  0.04,
+                                                                       "phase":  "evening",
+                                                                       "progress":  0.760040926111111
+                                                                   },
+                                                                   {
+                                                                       "t":  58.56,
+                                                                       "phase":  "night",
+                                                                       "progress":  0.857585191068684
+                                                                   }
+                                                               ],
+                                              "buckets_5s":  [
+                                                                 {
+                                                                     "from_s":  0,
+                                                                     "to_s":  5,
+                                                                     "n":  201,
+                                                                     "mean_ms":  24.85,
+                                                                     "p95_ms":  29.753,
+                                                                     "max_ms":  67.601,
+                                                                     "over_45":  1
+                                                                 },
+                                                                 {
+                                                                     "from_s":  5,
+                                                                     "to_s":  10,
+                                                                     "n":  205,
+                                                                     "mean_ms":  24.41,
+                                                                     "p95_ms":  28.328,
+                                                                     "max_ms":  36.187,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  10,
+                                                                     "to_s":  15,
+                                                                     "n":  208,
+                                                                     "mean_ms":  23.94,
+                                                                     "p95_ms":  26.807,
+                                                                     "max_ms":  32.207,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  15,
+                                                                     "to_s":  20,
+                                                                     "n":  209,
+                                                                     "mean_ms":  23.95,
+                                                                     "p95_ms":  27.691,
+                                                                     "max_ms":  38.462,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  20,
+                                                                     "to_s":  25,
+                                                                     "n":  209,
+                                                                     "mean_ms":  23.9,
+                                                                     "p95_ms":  28.317,
+                                                                     "max_ms":  32.422,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  25,
+                                                                     "to_s":  30,
+                                                                     "n":  209,
+                                                                     "mean_ms":  23.93,
+                                                                     "p95_ms":  28.666,
+                                                                     "max_ms":  31.919,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  30,
+                                                                     "to_s":  35,
+                                                                     "n":  207,
+                                                                     "mean_ms":  24.16,
+                                                                     "p95_ms":  29.183,
+                                                                     "max_ms":  33.69,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  35,
+                                                                     "to_s":  40,
+                                                                     "n":  206,
+                                                                     "mean_ms":  24.34,
+                                                                     "p95_ms":  29.573,
+                                                                     "max_ms":  32.239,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  40,
+                                                                     "to_s":  45,
+                                                                     "n":  208,
+                                                                     "mean_ms":  24.03,
+                                                                     "p95_ms":  27.642,
+                                                                     "max_ms":  30.495,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  45,
+                                                                     "to_s":  50,
+                                                                     "n":  208,
+                                                                     "mean_ms":  24.06,
+                                                                     "p95_ms":  26.961,
+                                                                     "max_ms":  39.14,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  50,
+                                                                     "to_s":  55,
+                                                                     "n":  198,
+                                                                     "mean_ms":  25.15,
+                                                                     "p95_ms":  27.701,
+                                                                     "max_ms":  117.866,
+                                                                     "over_45":  3
+                                                                 },
+                                                                 {
+                                                                     "from_s":  55,
+                                                                     "to_s":  60,
+                                                                     "n":  207,
+                                                                     "mean_ms":  24.19,
+                                                                     "p95_ms":  27.177,
+                                                                     "max_ms":  33.488,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  60,
+                                                                     "to_s":  65,
+                                                                     "n":  206,
+                                                                     "mean_ms":  24.22,
+                                                                     "p95_ms":  26.768,
+                                                                     "max_ms":  35.191,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  65,
+                                                                     "to_s":  70,
+                                                                     "n":  207,
+                                                                     "mean_ms":  24.23,
+                                                                     "p95_ms":  26.608,
+                                                                     "max_ms":  33.593,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  70,
+                                                                     "to_s":  75,
+                                                                     "n":  205,
+                                                                     "mean_ms":  24.4,
+                                                                     "p95_ms":  26.488,
+                                                                     "max_ms":  32.605,
+                                                                     "over_45":  0
+                                                                 }
+                                                             ]
+                                          },
+                                    "B":  {
+                                              "near":  {
+                                                           "mean_ms":  24.28,
+                                                           "p50_ms":  24.01,
+                                                           "p95_ms":  27.67,
+                                                           "p99_ms":  32.36,
+                                                           "max_ms":  116.08,
+                                                           "frames":  3090,
+                                                           "measured_seconds":  75.018677,
+                                                           "frames_over_45ms":  6,
+                                                           "draw_calls":  273.5,
+                                                           "primitives":  166599,
+                                                           "car_distance_world":  37107,
+                                                           "train_distance_world":  11757,
+                                                           "weather":  "clear",
+                                                           "season":  "summer",
+                                                           "warmup_max_ms":  1746.885,
+                                                           "video_memory_start":  150100062,
+                                                           "video_memory_end":  152518998,
+                                                           "video_memory_delta_mb":  2.31
+                                                       },
+                                              "phase_change":  [
+                                                                   {
+                                                                       "t":  0.04,
+                                                                       "phase":  "evening",
+                                                                       "progress":  0.760039682539683
+                                                                   },
+                                                                   {
+                                                                       "t":  58.61,
+                                                                       "phase":  "night",
+                                                                       "progress":  0.857689881688376
+                                                                   }
+                                                               ],
+                                              "buckets_5s":  [
+                                                                 {
+                                                                     "from_s":  0,
+                                                                     "to_s":  5,
+                                                                     "n":  200,
+                                                                     "mean_ms":  24.93,
+                                                                     "p95_ms":  29.145,
+                                                                     "max_ms":  67.027,
+                                                                     "over_45":  1
+                                                                 },
+                                                                 {
+                                                                     "from_s":  5,
+                                                                     "to_s":  10,
+                                                                     "n":  203,
+                                                                     "mean_ms":  24.57,
+                                                                     "p95_ms":  29.221,
+                                                                     "max_ms":  49.661,
+                                                                     "over_45":  1
+                                                                 },
+                                                                 {
+                                                                     "from_s":  10,
+                                                                     "to_s":  15,
+                                                                     "n":  209,
+                                                                     "mean_ms":  24,
+                                                                     "p95_ms":  27.227,
+                                                                     "max_ms":  32.13,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  15,
+                                                                     "to_s":  20,
+                                                                     "n":  208,
+                                                                     "mean_ms":  24.04,
+                                                                     "p95_ms":  29.319,
+                                                                     "max_ms":  37.966,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  20,
+                                                                     "to_s":  25,
+                                                                     "n":  208,
+                                                                     "mean_ms":  23.99,
+                                                                     "p95_ms":  28.22,
+                                                                     "max_ms":  33.494,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  25,
+                                                                     "to_s":  30,
+                                                                     "n":  208,
+                                                                     "mean_ms":  24.03,
+                                                                     "p95_ms":  27.673,
+                                                                     "max_ms":  32.952,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  30,
+                                                                     "to_s":  35,
+                                                                     "n":  209,
+                                                                     "mean_ms":  23.99,
+                                                                     "p95_ms":  29.047,
+                                                                     "max_ms":  31.03,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  35,
+                                                                     "to_s":  40,
+                                                                     "n":  209,
+                                                                     "mean_ms":  23.91,
+                                                                     "p95_ms":  27.944,
+                                                                     "max_ms":  31.473,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  40,
+                                                                     "to_s":  45,
+                                                                     "n":  208,
+                                                                     "mean_ms":  24.07,
+                                                                     "p95_ms":  27.226,
+                                                                     "max_ms":  32.812,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  45,
+                                                                     "to_s":  50,
+                                                                     "n":  207,
+                                                                     "mean_ms":  24.11,
+                                                                     "p95_ms":  27.551,
+                                                                     "max_ms":  40.843,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  50,
+                                                                     "to_s":  55,
+                                                                     "n":  199,
+                                                                     "mean_ms":  25.18,
+                                                                     "p95_ms":  27.238,
+                                                                     "max_ms":  116.077,
+                                                                     "over_45":  3
+                                                                 },
+                                                                 {
+                                                                     "from_s":  55,
+                                                                     "to_s":  60,
+                                                                     "n":  206,
+                                                                     "mean_ms":  24.22,
+                                                                     "p95_ms":  26.701,
+                                                                     "max_ms":  34.369,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  60,
+                                                                     "to_s":  65,
+                                                                     "n":  206,
+                                                                     "mean_ms":  24.25,
+                                                                     "p95_ms":  26.447,
+                                                                     "max_ms":  35.868,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  65,
+                                                                     "to_s":  70,
+                                                                     "n":  206,
+                                                                     "mean_ms":  24.25,
+                                                                     "p95_ms":  26.272,
+                                                                     "max_ms":  34.087,
+                                                                     "over_45":  0
+                                                                 },
+                                                                 {
+                                                                     "from_s":  70,
+                                                                     "to_s":  75,
+                                                                     "n":  203,
+                                                                     "mean_ms":  24.69,
+                                                                     "p95_ms":  27.73,
+                                                                     "max_ms":  46.838,
+                                                                     "over_45":  1
+                                                                 }
+                                                             ]
+                                          },
+                                    "reading":  "P95 A 27.64 vs B 27.67 ms, mean A 24.25 vs B 24.28 ms – bez rozdílu. Přechod večer→noc v t≈58.6 s v obou ramenech bez špičky (bucket 55–60 s max 34.4 ms u B). Max snímky 116–118 ms jsou v obou ramenech mimo přechod, stejně jako v Etapě III – žádný nový periodický vzor."
+                                },
+    "apk_sizes":  {
+                      "A_bytes":  105246284,
+                      "B_bytes":  111066573,
+                      "delta_bytes":  5820289,
+                      "A_note":  "benchmark APK (cz.vlacky.hra.benchmark) z baseline worktree 6fcbda8; 789 zip položek",
+                      "B_note":  "benchmark APK z 310e836 + harness; 1229 zip položek",
+                      "groups_in_B_apk":  {
+                                              "illustrations":  {
+                                                                    "sources":  85,
+                                                                    "apk_imported_entries":  85,
+                                                                    "apk_uncompressed_bytes":  8044636,
+                                                                    "apk_compressed_bytes":  1873307,
+                                                                    "note":  "data/astronomy/constellations/*.png (85 ilustrací), v APK jen importované .ctex, žádné volné zdroje"
+                                                                },
+                                              "voice_ogg":  {
+                                                                "sources":  112,
+                                                                "apk_imported_entries":  112,
+                                                                "apk_uncompressed_bytes":  1472632,
+                                                                "apk_compressed_bytes":  1318778,
+                                                                "note":  "data/voice/cs/*.ogg"
+                                                            },
+                                              "telescope_png":  {
+                                                                    "sources":  7,
+                                                                    "apk_imported_entries":  7,
+                                                                    "apk_uncompressed_bytes":  2971628,
+                                                                    "apk_compressed_bytes":  1879433,
+                                                                    "note":  "data/astronomy/telescope/*.png (vč. 2K moon.png)"
+                                                                },
+                                              "hyg_faint_stars_bin":  {
+                                                                          "apk_uncompressed_bytes":  582656,
+                                                                          "apk_compressed_bytes":  407603
+                                                                      },
+                                              "constellation_data":  {
+                                                                         "apk_uncompressed_bytes":  216495,
+                                                                         "note":  "constellations.json 165601 + constellations_kids.json 562 + CONSTELLATIONS_MANIFEST.json 50280 + constellation_stars.bin 52"
+                                                                     }
+                                          },
+                      "groups_in_A_apk":  "žádna ze skupin Etapy IV (0 položek ve všech skupinách)",
+                      "duplicates_check":  "V APK B není žádný volný zdrojový PNG/OGG duplikát (0 položek assets/data/astronomy/constellations/*.png, assets/data/astronomy/telescope/*.png, assets/data/voice/cs/*.ogg mimo .import soubory); všechny zdrojové soubory jdou do APK pouze jako importované zdroje pod assets/.godot/imported/."
+                  },
+    "limits":  {
+                   "a7_p95_40ms":  "splněno všude: ABBA near/cab ≤34 ms, explorer ≤25 ms (fallback leo 33.46, reselect 36.58), dalekohled ≤24.3 ms, auto ≤27.7 ms",
+                   "planetarium_overhead_1_2ms":  "splněno pro statické scénáře vůči lines (leo mean +0.01 ms, all_art +0.53 ms); rozhlížení bez ceny; opakovaný výběr +4.1 ms mean / +12.6 ms P95 vůči lines – nad orientačním odhadem, hlášeno jako nález, neopravováno v tomto úkolu",
+                   "telescope_smooth":  "splněno (P95 23.6–24.2 ms, vlastní rozpočet dalekohledu není překročen)"
+               },
+    "gaps":  [
+                 "Moto G73: NENÍ připojen – žádná čísla; standard fallback je na A7 změřený (leo P95 33.46 ms), chování na PowerVR zůstává neověřené",
+                 "PC protějšek A/B z Etapy III se v Etapě IV neměřil (zadání: jen A7); PC sloužil pouze k ověření harnessu scénářů před tabletem",
+                 "Scénář reselect je sled výběrů po 0,5 s včetně hlasového podkladu tapů (produkce); izolace samotného raycastu bez hlasu se neměřila",
+                 "První otevření planetária: enter_call_msec 2.0–2.2 ms na A7 (synchronní část); vytvoření vrstvy souhvězdí probíhá v prvních snímcích po vstupu ve warmupu (warmup_max scénářů 23–33 ms) – žádný jednorázový zásek \u003e45 ms při vstupu nebyl zaznamenán",
+                 "Dalekohled Saturn: použito opoziční datum 2017-06-15 místo capture pinu 2017-09-20 (harness fázový anchor posouvá okamžik; důvod v tab_a7_telescope.scene)"
+             ]
+}
