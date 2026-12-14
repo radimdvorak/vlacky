@@ -3242,6 +3242,12 @@ func _window_texture_for_step(step: int) -> ImageTexture:
 ## One MultiMesh of every house window from the finished build (II-D3D).
 ## Rebuilt with the static world; the lamp bake only re-layers it.
 func _build_window_batch() -> void:
+	# Remove the previous batch first (review P3 round 8): rebuilds
+	# must not leave orphaned MultiMeshes in static_root.
+	if is_instance_valid(_night_windows):
+		if _night_windows.get_parent() != null:
+			_night_windows.get_parent().remove_child(_night_windows)
+		_night_windows.queue_free()
 	_night_windows = null
 	# Start the pane bakes at the 3D build (review P2 round 5), so the
 	# worker pool finishes them during entry, not mid-transition.
@@ -3261,12 +3267,18 @@ func _build_window_batch() -> void:
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_windows_intensity_cached = roundi(_windows_intensity() * 20.0) / 20.0
 	_windows_night_cached = _windows_intensity_cached >= 0.98
-	# Synchronous bake of ONLY the current step (review P2 round 7):
-	# one 96x96 image (~5 ms on PC) so windows carry their exact
-	# texture from the first frame and no later worker delivery can
-	# change brightness at this intensity. All other steps stay on
-	# the worker pool. At intensity 0 (Day) the legacy glass needs
-	# no texture at all.
+	# Synchronous bakes at the build (review P2 rounds 7-8): the
+	# current step (exact texture from the first frame, so no worker
+	# delivery can change brightness at this intensity) and ALWAYS
+	# step 1 — the lowest nonzero, nearly flat stand-in covering a
+	# Day build (intensity 0 needs no texture) that jumps straight
+	# to a warm step before the worker delivers: nearest-lower then
+	# still finds step 1 with emission at the requested intensity.
+	# ~5 ms per 96x96 image on PC; all other steps stay on the
+	# worker pool.
+	if _window_images[1] == null:
+		_window_images[1] = _bake_window_step_image(1)
+		_window_build_bakes += 1
 	var build_step := clampi(roundi(_windows_intensity_cached * 20.0), 0, 20)
 	if build_step >= 1 and _window_images[build_step] == null:
 		_window_images[build_step] = _bake_window_step_image(build_step)
