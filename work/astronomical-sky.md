@@ -427,6 +427,7 @@ Výchozí revize `318e79a` (přijatý rozsah). Pracovník Muse Ember 1.1 Max ve 
   - Automatický den + automatická období (tempo 5 min), přechod Večer → Noc: P95 27,1 ms, 2 snímky nad 45 ms, max 58 ms.
   - Bez prefetche o dva dny vznikal každé ~3,2 s snímek 40–62 ms (posun sezónního data, synchronní `sun_events`); opraveno.
   - Změna ročního období: zásek 1,4–1,9 s v 0.38.0 i 0.39.0 (ABBA s dočasným APK `a514c18` + `-SeasonAutoSeconds`), zima v 0.39.0 delší o ~170 ms.
+  - Kontrola na revizi `f468810` (kód 0.39.0): úplněk zblízka P95 26,4 ms, kabina 32,9 ms; nov 25,9 / 31,9 ms; automatický den + období 27,0 ms; žádné chyby skriptů.
   - Moto G73 nebyl při stabilizaci připojený; PowerVR fallback je fyzicky ověřený na `aae78df` (§11), stabilizační změny fallbacku (barva tmavé části, krytí, `ImageTexture.update()`) ověřeny jen na PC.
 - **Review Sol (kola 7–13, cílená):** nálezy postupně opraveny. Mimo jiné: P1 skok z hluboké noci do večera při vypnutí automatu, P1 posun data při Zpět, P2 DST u vlastního offsetu a cache oken, P2 prosvítání hvězd, P2 skok jasu oken, P2 adopce 2D v každém snímku, P2 výroba textur oken za běhu, P2 synchronní výpočet událostí. Jeden pokus (odložené zveřejnění data) zavedl nové chyby a byl nahrazen jednodušší variantou.
 - **Známá omezení (nevadí vydání):**

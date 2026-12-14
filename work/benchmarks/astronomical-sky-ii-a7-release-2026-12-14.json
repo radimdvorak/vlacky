@@ -5,7 +5,8 @@
  "revisions": {
   "C": "ef161ac (integrace po opravách review kola 7, bez posledních oprav oken a času)",
   "A": "a514c18 (0.38.0) + jen benchmarková úprava -SeasonAutoSeconds (dočasné APK)",
-  "F": "dd4b5aa (finální integrace po opravách review; poslední úprava oken mění jen jednorázovou stavbu 3D)"
+  "F": "dd4b5aa (finální integrace po opravách review; poslední úprava oken mění jen jednorázovou stavbu 3D)",
+  "G": "f468810 (kód shodný s vydávaným 0.39.0)"
  },
  "method": "tools/experiment-3d-android.ps1, -Profile hitch_gameplay, -Fixture regular (běžný provoz), -FrameGuard off, -HitchNoProbes, -KeepInstalled, renderer auto (shader). Vozidla jela (car/train distance v results.json).",
  "night_fixed": {
@@ -162,6 +163,44 @@
    "%TEMP%\\vlacky-tablet-3d-6548435cc84946a8a36aed73e81fb24f",
    "%TEMP%\\vlacky-tablet-3d-67ebe2829cf84ef0b12b69301007273b",
    "%TEMP%\\vlacky-tablet-3d-740e509168a24a5eb0db072dd06c0ee5"
+  ]
+ },
+ "final_G": {
+  "night_full_moon": {
+   "near": {
+    "mean_ms": 24.13,
+    "p95_ms": 26.36,
+    "max_ms": 66.51
+   },
+   "cab": {
+    "mean_ms": 26.24,
+    "p95_ms": 32.94,
+    "max_ms": 56.56
+   }
+  },
+  "night_new_moon": {
+   "near": {
+    "mean_ms": 23.4,
+    "p95_ms": 25.85,
+    "max_ms": 56.81
+   },
+   "cab": {
+    "mean_ms": 25.54,
+    "p95_ms": 31.88,
+    "max_ms": 54.59
+   }
+  },
+  "auto_day_plus_seasons_300s_near_75s": {
+   "mean_ms": 23.9,
+   "p95_ms": 26.96,
+   "max_ms": 63.53,
+   "frames_over_45": 3
+  },
+  "script_errors": 0,
+  "raw_data_dirs": [
+   "%TEMP%\\vlacky-tablet-3d-8fd72d75efa245efa1bf007cb2422923",
+   "%TEMP%\\vlacky-tablet-3d-75b461af270148288df182ce6072277e",
+   "%TEMP%\\vlacky-tablet-3d-60064e2e14cc4c6fb60322d8e0e71b66"
   ]
  }
 }
