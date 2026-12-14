@@ -120,6 +120,7 @@ func _run() -> void:
 	preload("res://tests/sun_moon_checks.gd").run(_check)
 	_day_clock_checks(toolbar)
 	_palette_layer_checks()
+	await _finished_feature_veil_checks()
 	_grove_cache_checks()
 	toolbar.activate(Action.WORLD)
 	await process_frame
@@ -1145,6 +1146,7 @@ func _day_clock_3d_checks(toolbar) -> void:
 		warmth_prev_energy = energy
 		warmth_prev_lum = lum
 	_check(warmth_steps_ok, "Intermediate warm windows stay shaded day glass with emission growing in 1/20 steps")
+	_window_warmth_polish_checks(view)
 	view.painted_shadows = was_painted
 	_world._set_day_phase("day")
 	_world.set_day_auto(false)
@@ -1223,6 +1225,60 @@ func _day_clock_3d_checks(toolbar) -> void:
 	_world._set_day_phase("day")
 	view._env_last_apply_msec = 0
 	view._sync_environment()
+
+
+## Polish pass, warm windows: one shaded glass with growing warm
+## emission across the whole 0..1 warmth range (full Night included),
+## softer and less saturated than the legacy unshaded amber, with a
+## mullion/gradient texture; the Day endpoint stays the exact 0.38.0
+## glass. Representative brightness uses the shaded albedo at a fixed
+## night-ambient weight plus emission*energy, so a shading-mode swap
+## at either end shows up as a step.
+func _window_warmth_polish_checks(view) -> void:
+	var day_mat: StandardMaterial3D = view._window_material_for(0.0)
+	_check(day_mat == view._window_day_material() and day_mat.albedo_color == Color("86b8c1") and not day_mat.emission_enabled and day_mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "Warmth 0 keeps the exact 0.38.0 day window glass")
+	var continuous := true
+	var same_mat := true
+	var warm_ref: Material = null
+	var prev_total := -1.0
+	var max_step := 0.0
+	for step in range(0, 21):
+		var t := float(step) / 20.0
+		var mat: StandardMaterial3D = view._window_material_for(t)
+		var total := (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * 0.25
+		if mat.emission_enabled:
+			total += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * mat.emission_energy_multiplier
+		if prev_total >= 0.0:
+			max_step = maxf(max_step, absf(total - prev_total))
+			continuous = continuous and total >= prev_total - 0.001 and absf(total - prev_total) <= 0.08
+		prev_total = total
+		if t > 0.02:
+			if warm_ref == null:
+				warm_ref = mat
+			same_mat = same_mat and mat == warm_ref
+			continuous = continuous and mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and mat.emission_enabled and is_equal_approx(mat.emission_energy_multiplier, t)
+	_check(continuous, "Window warmth brightness is continuous and monotonic over 0..1 (max step %.3f)" % max_step)
+	_check(same_mat and view._window_material_for(1.0) == view._window_night_material(), "Every warmth above 0.02 (full Night included) uses the one warm window material")
+	var warm: StandardMaterial3D = view._window_material_for(1.0)
+	var legacy := Scenery.window_night_color()
+	var sat_of := func(c: Color) -> float:
+		var hi := maxf(c.r, maxf(c.g, c.b))
+		return (hi - minf(c.r, minf(c.g, c.b))) / hi if hi > 0.0 else 0.0
+	# Compare in rendered space: the Compatibility renderer outputs
+	# linear emission x pane texture (~0.9) directly (MULTIPLY
+	# operator), and the legacy amber renders clipped at
+	# (1.0, 0.92, 0.44).
+	var warm_rendered := Color(warm.emission.r * 0.9, warm.emission.g * 0.9, warm.emission.b * 0.9)
+	var legacy_rendered := Color(minf(legacy.r, 1.0), minf(legacy.g, 1.0), legacy.b)
+	_check(warm_rendered.get_luminance() < legacy_rendered.get_luminance() and warm_rendered.get_luminance() > 0.35 and sat_of.call(warm_rendered) < sat_of.call(legacy_rendered), "Warm window emission renders softer and less saturated than the legacy amber but still bright (lum %.2f vs %.2f)" % [warm_rendered.get_luminance(), legacy_rendered.get_luminance()])
+	var tex_ok := warm.albedo_texture != null and warm.emission_texture != null
+	var bar_dark := false
+	if tex_ok:
+		var img := warm.emission_texture.get_image()
+		var corner := img.get_pixel(4, 4).r
+		var bar := img.get_pixel(img.get_width() / 2, img.get_height() / 4).r
+		bar_dark = corner > 0.5 and bar < corner * 0.8
+	_check(tex_ok and bar_dark, "Warm window glass carries the mullion/gradient texture (no extra draw calls)")
 
 
 ## Automatic seasons across views: the countdown alone never rebuilds the
@@ -2788,6 +2844,31 @@ func _palette_layer_checks() -> void:
 	_check(_world._feature_preview != null and _world._feature_preview.get_parent() == _world._preview_layer, "Feature building preview sits above the veil")
 	_world._cancel_feature()
 	_world._select_tool(Main.Toolbar.Action.HAND)
+
+
+## Polish fix, 2D Evening regression: a finished feature keeps its
+## placement-preview node, which lives on the preview CanvasLayer
+## above the Atmosphere veil — placed houses then drew at day colours
+## through Evening/Night while the ground stayed veiled. The finished
+## node must be adopted back into the world canvas (below the veil)
+## with its transform intact; a live preview must stay put. Simulated
+## with a hand-built finished cottage (same parent/list state
+## _finish_feature_placement leaves), removed again afterwards.
+func _finished_feature_veil_checks() -> void:
+	var cottage = Main.RailFeature.new()
+	cottage.kind = "cottage"
+	cottage.world = _world
+	cottage.preview = false
+	cottage.position = Vector2(300, 300)
+	_world._preview_layer.add_child(cottage)
+	_world._features.append(cottage)
+	await process_frame
+	await process_frame
+	_check(cottage.get_parent() == _world, "Finished house feature leaves the preview layer for the world canvas, below the evening veil (got parent %s)" % str(cottage.get_parent()))
+	_check(cottage.position == Vector2(300, 300), "Adopted house feature keeps its placed transform (got %s)" % str(cottage.position))
+	_world._features.erase(cottage)
+	cottage.queue_free()
+	await process_frame
 
 
 func _graphics_settings_checks() -> void:

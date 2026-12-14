@@ -19,7 +19,10 @@ extends Node3D
 ## Sun and Moon discs (II-B) are two extra top_level quads placed just
 ## inside the star sphere, so terrain occludes them by natural depth and
 ## the Moon (depth-writing, drawn over the additive stars) never lets a
-## star through its dark limb. Ephemerides come from SunMoon (II-A) at
+## star through its dark limb; the dark limb itself carries the sky
+## colour at the Moon's altitude plus a faint earthshine ghost, so it
+## never reads as a black dot (polish pass, see moon_dark_color).
+## Ephemerides come from SunMoon (II-A) at
 ## most ~4x per real second (Time.get_ticks_msec throttle, independent
 ## of clock speed; a time jump resamples at once) with direction
 ## interpolation between samples;
@@ -109,8 +112,12 @@ var standard_rebuilds := 0
 ## Mean apparent semidiameters in radians (Moon diameter ~0.52 deg).
 const MOON_REAL_RADIUS_RAD := 0.00454
 const SUN_REAL_RADIUS_RAD := 0.00463
-## The Moon style scales (A realistic, B ~2x storybook, C ~3.5x bold).
-const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 3.5}
+## The Moon style scales (A realistic, B ~2x storybook, C ~4.4x bold).
+## C was raised from 3.5x to 4.375x (1.25x) in the polish pass: at
+## phone/tablet resolutions its crescent core grows from ~12-14px to
+## ~27-35px (full disc ~34-37px), well readable, while 1.5x
+## (core ~34-38px, disc 40-45px) added little for a much bolder disc.
+const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 4.375}
 const MOON_STYLE_CONTRAST := {"A": 1.0, "B": 1.08, "C": 1.22}
 ## Sun glow quad half-angle as a multiple of the disc radius.
 const SUN_GLOW_EXTENT := 4.0
@@ -138,6 +145,18 @@ var _prev_body: Dictionary = {}
 var _next_body: Dictionary = {}
 var _body_sky_brightness := 0.0
 var _body_weather := "clear"
+## Sky colours at the bodies for the Moon dark limb: the DayLight
+## sample's sky_top/sky_horizon when fed (refresh passes them), or the
+## phase fallback in _moon_sky_color. Alpha 0 = not fed this update.
+var _body_sky_top := Color(0, 0, 0, 0)
+var _body_sky_horizon := Color(0, 0, 0, 0)
+var _body_sky_valid := false
+## Sky colour / day factor of the placement in flight, consumed by
+## the fallback Moon bake (which is cached against them).
+var _fb_sky_current := Color(0.047, 0.094, 0.188)
+var _fb_day_mix_current := 0.0
+var _fb_last_sky := Color(9, 9, 9, 9)
+var _fb_last_day_mix := -1.0
 ## -1 = automatic (from phase + illuminated fraction); set_moon_light sets
 ## an explicit 0..1 multiplier (the II-C DayLight hook, fed locally until
 ## then). Read by the moon-disc brightness and the water glint (II-E).
@@ -162,6 +181,10 @@ var body_samples := 0
 var body_updates := 0
 var _body_last_sample_msec := -1000000
 var _body_last_sample_jd := NAN
+## Capture/test hook: extra multiplier on the Moon style scale (1.0 =
+## the configured A/B/C size). Never persisted; the polish captures use
+## it to compare style C at 1.0x/1.25x/1.5x on one code revision.
+var moon_size_multiplier := 1.0
 ## How many times the fallback Moon phase texture was regenerated.
 var fallback_moon_regens := 0
 var _moon_std_material: StandardMaterial3D
@@ -185,6 +208,7 @@ var _last_body_style := ""
 ## JD stayed inside the sampled bracket), so steady frames allocate
 ## nothing for the discs.
 var _last_body_revision := -999
+var _last_body_multiplier := 1.0
 var _last_body_center := Vector3(1e9, 0, 0)
 var _last_body_weather := ""
 
@@ -548,14 +572,26 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	if state.is_astronomical() and renderer_kind != "off":
 		var body_brightness := sky_brightness_for_phase(source.day_phase)
 		var revision := -999
+		# Sky colours behind the Moon (dark-limb tint): the DayLight
+		# sample's own top/horizon when present, else the discrete
+		# phase pair (bare sources keep their legacy fallback look).
+		var body_sky_top := Color(0, 0, 0, 0)
+		var body_sky_horizon := Color(0, 0, 0, 0)
 		if "day_light_sample" in source:
 			var live = source.get("day_light_sample")
 			if live is Dictionary and not live.is_empty():
 				body_brightness = clampf(1.0 - float(live.get("twilight_factor", 0.0)), 0.0, 1.0)
 				if live.has("moon_light"):
 					set_moon_light(float(live["moon_light"]))
+				if live.has("sky_top") and live.has("sky_horizon"):
+					body_sky_top = live["sky_top"]
+					body_sky_horizon = live["sky_horizon"]
 				if "day_light_revision" in source:
 					revision = int(source.get("day_light_revision"))
+		if body_sky_top.a <= 0.0:
+			var fallback_pair := fallback_sky_for_phase(source.day_phase)
+			body_sky_top = fallback_pair[0]
+			body_sky_horizon = fallback_pair[1]
 		# Real-time throttle: leaving the bracket only wakes the bodies
 		# ~4x per real second (fast auto timelapse included); a time jump
 		# (backwards JD, >1h from the last sample, or a consumed DayLight
@@ -579,6 +615,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			or center.distance_squared_to(_last_body_center) > 0.0001 \
 			or source.weather != _last_body_weather \
 			or _current_moon_style() != _last_body_style \
+			or not is_equal_approx(moon_size_multiplier, _last_body_multiplier) \
 			or (_fb_pending and renderer_kind == "standard") \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
 		if need_bodies:
@@ -586,9 +623,10 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			_last_body_center = center
 			_last_body_weather = source.weather
 			_last_body_style = _current_moon_style()
+			_last_body_multiplier = moon_size_multiplier
 			_bodies_center = center
 			_bodies_radius = radius
-			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now)
+			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
 	else:
 		_hide_bodies()
 	if renderer_kind == "off":
@@ -727,6 +765,65 @@ static func sky_brightness_for_phase(phase: String) -> float:
 			return 0.5
 
 
+## Sky colour at an altitude: the horizon colour at the horizon
+## blending to the top colour by ~18 degrees (measured against the
+## rendered procedural-sky gradient in the polish captures: at
+## 13 degrees the rendered sky is already ~80 % top colour). Used
+## for the Moon's dark limb, which must carry the sky colour behind
+## it instead of near-black.
+static func sky_color_at_alt(sky_top_value: Color, sky_horizon_value: Color, alt_deg: float) -> Color:
+	return sky_horizon_value.lerp(sky_top_value, smoothstep(0.0, 18.0, alt_deg))
+
+
+## Discrete sky colours per phase for sources without a DayLight
+## sample (bare WorldState tests): the DayLight keyframe tops/horizons.
+static func fallback_sky_for_phase(phase: String) -> Array:
+	match phase:
+		"evening":
+			return [Color("46598c"), Color("c99f9d")]
+		"night":
+			return [Color("0c1830"), Color("1e3150")]
+		"morning":
+			return [Color("7e97c6"), Color("f0b294")]
+		_:
+			return [Color("86b6e4"), Color("dcebf0")]
+
+
+## Dark-limb colour of the Moon (polish pass), shared by the fallback
+## bake and mirrored constant-for-constant in moon_disc.gdshader: the
+## sky colour at the Moon altitude at 0.94x by night rising to 1.0x by
+## day, plus a faint earthshine ghost of the surface (strongest on the
+## dark side at night, fading toward the terminator and by day), times
+## a very weak rim darkening (<= 10 % at the very edge) so the disc
+## just separates from the sky. `surf` is the contrast-mapped surface
+## colour, `lit` the terminator smoothstep, `rim` 0..1 at the edge.
+static func moon_dark_color(sky_color_value: Color, surf: Color, lit: float, day_mix: float, rim: float) -> Color:
+	var f := 0.94 + 0.06 * clampf(day_mix, 0.0, 1.0)
+	var ghost := 0.07 * (1.0 - clampf(lit, 0.0, 1.0)) * (1.0 - 0.85 * clampf(day_mix, 0.0, 1.0))
+	# The CPU surface sample is sRGB-encoded while the shader's is
+	# already linear (source_color); linearize here so the ghost
+	# strength matches the shader's.
+	var sl := surf.srgb_to_linear()
+	var rim_f := 1.0 - 0.10 * clampf(rim, 0.0, 1.0) * (1.0 - 0.7 * clampf(day_mix, 0.0, 1.0))
+	return Color(
+		(sky_color_value.r * f + (sl.r * 0.30 + 0.010) * ghost) * rim_f,
+		(sky_color_value.g * f + (sl.g * 0.36 + 0.013) * ghost) * rim_f,
+		(sky_color_value.b * f + (sl.b * 0.50 + 0.020) * ghost) * rim_f,
+		sky_color_value.a)
+
+
+## Sky colour behind the Moon right now: the fed DayLight colours at
+## the Moon's altitude, or a brightness-blended night/day pair for
+## bare sources that only pass sky_brightness.
+func _moon_sky_color() -> Color:
+	if _body_sky_valid:
+		return sky_color_at_alt(_body_sky_top, _body_sky_horizon, moon_alt_deg)
+	var b := clampf(_body_sky_brightness, 0.0, 1.0)
+	var top := Color("0c1830").lerp(Color("86b6e4"), b)
+	var horizon := Color("1e3150").lerp(Color("dcebf0"), b)
+	return sky_color_at_alt(top, horizon, moon_alt_deg)
+
+
 func _current_moon_style() -> String:
 	return str(state.moon_style) if state != null else "B"
 
@@ -743,7 +840,7 @@ static func moon_style_contrast(style: String) -> float:
 ## mean real semidiameter, scaled by the A/B/C variant).
 func moon_angular_radius_rad() -> float:
 	var style := state.moon_style if state != null else "B"
-	return MOON_REAL_RADIUS_RAD * moon_style_scale(style)
+	return MOON_REAL_RADIUS_RAD * moon_style_scale(style) * moon_size_multiplier
 
 
 ## Apparent Sun semidiameter in radians: real size by day, swelling up to
@@ -878,9 +975,15 @@ func _interp_bodies(a: Dictionary, b: Dictionary, t: float) -> void:
 ## JD, >1h from the last sample) sample exactly at the instant.
 ## Placement runs when the body nodes exist (refresh supplies
 ## center/radius first).
-func update_bodies(jd_utc: float, lat: float, lon: float, sky_brightness: float, weather: String, snap := false) -> void:
+func update_bodies(jd_utc: float, lat: float, lon: float, sky_brightness: float, weather: String, snap := false, sky_top := Color(0, 0, 0, 0), sky_horizon := Color(0, 0, 0, 0)) -> void:
 	_body_sky_brightness = clampf(sky_brightness, 0.0, 1.0)
 	_body_weather = weather
+	if sky_top.a > 0.0:
+		_body_sky_top = sky_top
+		_body_sky_horizon = sky_horizon
+		_body_sky_valid = true
+	else:
+		_body_sky_valid = false
 	var prev_jd := float(_prev_body.get("jd", jd_utc))
 	var jump := snap or _prev_body.is_empty() or _next_body.is_empty() or jd_utc < prev_jd \
 		or not is_finite(_body_last_sample_jd) or absf(jd_utc - _body_last_sample_jd) > BODY_JUMP_JD
@@ -1010,14 +1113,24 @@ func _place_bodies() -> void:
 		var half := tan(moon_angular_radius_rad()) * dist
 		var basis := body_basis(moon_dir).scaled(Vector3.ONE * half)
 		moon_instance.global_transform = Transform3D(basis, center + moon_dir * dist)
+		var sky_at_moon := _moon_sky_color()
 		if renderer_kind == "shader" and moon_material != null:
 			_write_uniform(moon_material, "sun_dir_local", moon_sun_local)
+			# Raw components on purpose: the Compatibility renderer
+			# shades and outputs the sky colour values as-is (the
+			# procedural sky bytes equal the sample components), so the
+			# dark limb must carry the same raw values to match the
+			# sky behind it. Any sRGB/linear conversion here would
+			# make the disc read dark against the sky instead.
+			_write_uniform(moon_material, "sky_color", Vector3(sky_at_moon.r, sky_at_moon.g, sky_at_moon.b))
 			_write_uniform(moon_material, "north_roll", deg_to_rad(moon_q_deg))
 			_write_uniform(moon_material, "alpha_factor", moon_alpha)
 			_write_uniform(moon_material, "day_mix", _body_sky_brightness * 0.85)
 			_write_uniform(moon_material, "horizon_warm", moon_warm)
 			_write_uniform(moon_material, "contrast", moon_style_contrast(_current_moon_style()))
 		elif renderer_kind == "standard" and _moon_std_material != null:
+			_fb_sky_current = sky_at_moon
+			_fb_day_mix_current = _body_sky_brightness * 0.85
 			_refresh_fallback_moon()
 			var tint := Color(1.0, 1.0, 1.0).lerp(Color(1.15, 0.85, 0.62), moon_warm * 0.7)
 			_write_uniform(_moon_std_material, "albedo_color", Color(tint.r, tint.g, tint.b, moon_alpha))
@@ -1098,6 +1211,9 @@ func _fallback_moon_needs_regen() -> bool:
 		return true
 	if _current_moon_style() != _fb_last_style:
 		return true
+	var sky_delta := Vector3(_fb_sky_current.r - _fb_last_sky.r, _fb_sky_current.g - _fb_last_sky.g, _fb_sky_current.b - _fb_last_sky.b).length()
+	if _fb_last_day_mix < 0.0 or sky_delta > 0.04 or absf(_fb_day_mix_current - _fb_last_day_mix) > 0.05:
+		return true
 	if absf(_wrap180_deg(moon_q_deg - _fb_last_q)) > 1.0:
 		return true
 	if absf(moon_k - _fb_last_k) > 0.005:
@@ -1126,7 +1242,7 @@ func _refresh_fallback_moon() -> void:
 		return
 	_fb_pending = false
 	_fb_last_msec = now
-	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()))
+	var image := build_fallback_moon_image(moon_sun_local, moon_q_deg, moon_style_contrast(_current_moon_style()), _fb_sky_current, _fb_day_mix_current)
 	_moon_std_material.albedo_texture = ImageTexture.create_from_image(image)
 	fallback_moon_regens += 1
 	_fb_last_k = moon_k
@@ -1134,6 +1250,8 @@ func _refresh_fallback_moon() -> void:
 	_fb_last_screen = moon_bright_limb_screen_deg
 	_fb_last_style = _current_moon_style()
 	_fb_last_q = moon_q_deg
+	_fb_last_sky = _fb_sky_current
+	_fb_last_day_mix = _fb_day_mix_current
 
 
 ## Half-size copy of the surface map for fast nearest sampling while
@@ -1158,13 +1276,15 @@ func _sample_surface_small(uv: Vector2) -> Color:
 
 
 ## Bakes one fallback Moon phase texture: the same sphere shading as the
-## shader (moon_illumination_at + earthshine), the surface sampled in the
-## celestial-north-aligned frame (north_roll q; stylized map axis, see
-## moon_disc.gdshader), disc alpha 1 everywhere
+## shader (moon_illumination_at for the lit part, moon_dark_color for
+## the dark limb — sky colour at the Moon plus earthshine ghost), the
+## surface sampled in the celestial-north-aligned frame (north_roll q;
+## stylized map axis, see moon_disc.gdshader), disc alpha 1 everywhere
 ## inside the limb so no star shows through the dark side. The quad node
 ## orients itself to the zenith-projected frame, so camera moves never
-## rebake — only phase geometry changes do (see _fallback_moon_needs_regen).
-func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0) -> Image:
+## rebake — only phase geometry or a materially changed sky colour do
+## (see _fallback_moon_needs_regen).
+func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0, sky_color_value := Color(0.047, 0.094, 0.188), day_mix := 0.0) -> Image:
 	var size := FALLBACK_MOON_SIZE
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	var q := deg_to_rad(q_deg)
@@ -1190,12 +1310,15 @@ func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0
 				clampf((surf.b - 0.42) * contrast + 0.42, 0.0, 1.4))
 			var diffuse := moon_illumination_at(p, sun_local)
 			var lit := smoothstep(-0.055, 0.055, n.dot(sun_local))
-			var col := Color(
-				surf.r * diffuse * 1.02 * 1.9 + (surf.r * 0.32 + 0.020) * (1.0 - lit) * 0.55,
-				surf.g * diffuse * 1.9 + (surf.g * 0.40 + 0.025) * (1.0 - lit) * 0.55,
-				surf.b * diffuse * 0.96 * 1.9 + (surf.b * 0.55 + 0.040) * (1.0 - lit) * 0.55)
 			var limb := 0.82 + 0.18 * n.z
-			image.set_pixel(x, y, Color(col.r * limb, col.g * limb, col.b * limb, 1.0))
+			var lit_col := Color(
+				surf.r * diffuse * 1.02 * 1.9 * limb,
+				surf.g * diffuse * 1.9 * limb,
+				surf.b * diffuse * 0.96 * 1.9 * limb)
+			var rim := smoothstep(0.86, 1.0, sqrt(r2))
+			var dark := moon_dark_color(sky_color_value, surf, lit, day_mix, rim)
+			var col := dark.lerp(lit_col, lit)
+			image.set_pixel(x, y, Color(col.r, col.g, col.b, 1.0))
 	return image
 
 

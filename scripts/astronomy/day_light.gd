@@ -119,7 +119,13 @@ static func keyframe(phase: String, weather: String, soft_daylight: bool, moon_a
 			return _frame(Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"),
 				Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), true, 0.13 if cloudy else 0.25, 0.28, true, 0.5)
 		"night":
-			var k := 0.45 + 0.88 * eff
+			# Polish floor: the quadratic keeps the full-Moon end at the
+			# old 1.33 (0.45 + 0.88) while lifting the dim end — a clear
+			# new Moon (eff 0.25) gains ~19 % ambient/sun/shadow over
+			# the old law and a Moon-down night (eff 0) stays within
+			# +20 % of the old 0.45 floor, so distant tracks stay
+			# readable without washing out the new/full difference.
+			var k := 0.54 + 1.12 * eff - 0.33 * eff * eff
 			var top := Color("182438") if cloudy else Color("0c1830")
 			var horizon := Color("28364c") if cloudy else Color("1e3150")
 			var bright := 0.70 + 0.50 * eff
