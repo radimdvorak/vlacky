@@ -4,6 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Ve 3D přibylo pozorování oblohy: ťukni na zlatou hvězdu vpravo a rozhlížej se po skutečné noční obloze kolem dokola až do zenitu, přibližuj dvěma prsty a šipkou se vrať zpět ke hraní.
+- Souhvězdí se dají objevovat dotykem: ťukni na Lva, Velkou medvědici nebo Oriona a na hvězdách se jemně objeví jejich obrázek; vybírat lze i Měsíc, planety a nejjasnější hvězdy.
+- Malý kompas ukazuje světové strany a ťuknutím na sever najde Polárku.
+- V nastavení pro rodiče (☰ → Pro rodiče → Obloha) lze zapnout názvy objektů, kompas a namluvené české názvy („To je Lev.“), které jsou ve výchozím stavu vypnuté.
+
 ## [0.40.0] – 2026-12-14
 
 Na 3D noční obloze přibyla skutečná Mléčná dráha a planety s přirozenou viditelností podle soumraku, Měsíce a počasí.
