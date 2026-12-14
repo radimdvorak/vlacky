@@ -664,7 +664,12 @@ func open_telescope() -> bool:
 		return false
 	if _telescope == null:
 		_telescope = SkyTelescope.new(self)
-		add_child(_telescope)
+		# The telescope's discs/moons/faint stars are 3D instances:
+		# they must live inside the SubViewport world (under
+		# _vm.view), not under the explorer in the main tree,
+		# otherwise the main camera draws them and the
+		# telescope SubViewport camera never sees them.
+		_vm.view.add_child(_telescope)
 	return _telescope.open()
 
 

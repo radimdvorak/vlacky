@@ -206,6 +206,7 @@ func open() -> bool:
 		sky.sun_suppressed = true
 		sky.planets_suppressed = true
 		sky.constellation_art_suppressed = true
+		sky.constellation_lines_suppressed = true
 		sky.milkyway_suppressed = true
 		sky.set_moon_telescope_texture(true)
 		# Real view = true angular sizes: cancel the storybook
@@ -236,6 +237,7 @@ func close() -> void:
 		sky.sun_suppressed = false
 		sky.planets_suppressed = false
 		sky.constellation_art_suppressed = false
+		sky.constellation_lines_suppressed = false
 		sky.milkyway_suppressed = false
 		sky.set_moon_telescope_texture(false)
 		sky.moon_size_multiplier = _prev_moon_multiplier
@@ -349,7 +351,7 @@ func _ensure_built() -> void:
 	_faint_instance = MeshInstance3D.new()
 	_faint_instance.top_level = true
 	_faint_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_faint_instance.material_override = _faint_star_material()
+	_faint_instance.material_override = _faint_star_material(dot_tex)
 	_faint_instance.visible = false
 	add_child(_faint_instance)
 	if _faint_catalog == null:
@@ -512,13 +514,16 @@ func _dot_material(tex: Texture2D, priority: int) -> StandardMaterial3D:
 	return mat
 
 
-func _faint_star_material() -> StandardMaterial3D:
+func _faint_star_material(dot_tex: Texture2D) -> StandardMaterial3D:
+	# Same soft radial dot as the moon points: without the texture
+	# the merged quads render as hard squares.
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_texture = dot_tex
 	mat.vertex_color_use_as_albedo = true
 	mat.render_priority = 0
 	return mat
@@ -836,12 +841,25 @@ func _maybe_rebuild_faint(basis: Basis, aim: Vector3, force := false) -> void:
 			var center: Vector3 = _explorer._eye + dir * DISC_RADIUS
 			var half_world := AstronomicalSky.star_size_rad(vmag, 1.0) * AstronomicalSky.STAR_PX_REF * DISC_RADIUS \
 				/ maxf(1.0, focal * vp_h)
+			# Telescope points read larger than the wide-field
+			# star quads (soft dot texture core is ~40% of the
+			# quad), and bright members must stand out from the
+			# faint background: a magnitude-steepened size factor
+			# (mag 8 = 1x, mag 2.9 ~ 2.6x) on top of the shared
+			# curve, never below a ~3 px quad (1.5 px half-extent).
+			half_world *= clampf(pow(10.0, -0.08 * (vmag - 8.0)), 1.0, 2.6)
+			half_world = maxf(half_world, DISC_RADIUS * tan(deg_to_rad(vfov * 0.5)) / vp_h * 1.5)
 			var ref := Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT
 			var tangent := dir.cross(ref).normalized()
 			var bitangent := dir.cross(tangent).normalized()
-			var color := SkyMath.bv_to_color(float(cat.bv_values[star_idx])) \
-				* AstronomicalSky._baked_brightness(vmag)
-			color.a = clampf((vmag + 2.0) / 9.0, 0.15, 1.0)
+			# Telescope-only brightness with a steeper magnitude
+			# curve than the shared baked one (whose floor makes
+			# mag 3 and mag 8 nearly equal): mag 2.9 ~1.7, mag 8
+			# ~0.22, so bright cluster members clearly outshine
+			# the faint background. Alpha follows the same idea.
+			var tel_gain := clampf(pow(10.0, -0.20 * (vmag - 2.9)), 0.13, 1.0) * 1.7
+			var color := SkyMath.bv_to_color(float(cat.bv_values[star_idx])) * tel_gain
+			color.a = clampf(1.15 - 0.06 * vmag, 0.55, 1.0)
 			var corners := [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]
 			for corner in corners:
 				var c: Vector2 = corner
@@ -1256,7 +1274,7 @@ func paint(overlay: Control) -> void:
 	# the corners (one draw_primitives batch, no shader needed).
 	var far := size.length()
 	var steps := 64
-	var dark := Color(0.02, 0.03, 0.05, 0.97)
+	var dark := Color(0.02, 0.03, 0.05, 1.0)
 	for i in steps:
 		var a0 := TAU * float(i) / float(steps)
 		var a1 := TAU * float(i + 1) / float(steps)
@@ -1291,7 +1309,10 @@ func _paint_frame(overlay: Control, center: Vector2, radius: float) -> void:
 		# NOT the real optics (stylized detail).
 		overlay.draw_arc(center, radius, 0.0, TAU, 96, Color(_WARM, 0.95), maxf(3.0, 5.0 * s), true)
 		overlay.draw_arc(center, radius - 7.0 * s, 0.0, TAU, 96, Color(_WARM, 0.45), maxf(1.5, 2.0 * s), true)
-		_paint_magnifier(overlay, center + Vector2(radius * 0.72, -radius * 0.72), 13.0 * s)
+		# Magnifier glyph fully inside the rim (NE): a deliberate
+		# "enlarged picture, not real optics" marker for detail
+		# mode, never a stray artefact on the ring itself.
+		_paint_magnifier(overlay, center + Vector2(radius * 0.58, -radius * 0.58), 12.0 * s)
 		return
 	match eyepiece_variant:
 		"B":

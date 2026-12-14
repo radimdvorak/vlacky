@@ -18,6 +18,12 @@ var _rejected := 0
 var _meta := {"shots": {}, "measurements": {}}
 var _desired_jd := 0.0
 var _revision := ""
+## Optional --only=name1,name2 subset filter for fast debugging
+## renders: sections outside the subset still run their (cheap,
+## synchronous) scene calls but skip the long frame waits and
+## never save a PNG.
+var _only: Array = []
+var _section_wanted := true
 
 
 func _initialize() -> void:
@@ -29,7 +35,7 @@ func _validate_destination() -> bool:
 		push_error("ASKY-TEL needs --output=<dir>")
 		return false
 	var normalized := destination.replace("\\", "/")
-	if normalized.contains("VlĂˇÄŤky") or normalized.contains("vlacky"):
+	if normalized.contains("vlacky") or normalized.contains("vláčky"):
 		var lower := normalized.to_lower()
 		if lower.contains("/appdata/local/temp/") or lower.contains("/temp/"):
 			return true
@@ -47,6 +53,8 @@ func run() -> void:
 			var parts := arg.trim_prefix("--size=").split("x")
 			if parts.size() == 2:
 				wanted_size = Vector2i(parts[0].to_int(), parts[1].to_int())
+		elif arg.begins_with("--only="):
+			_only = arg.trim_prefix("--only=").split(",", false)
 	if not _validate_destination():
 		quit(2)
 		return
@@ -82,6 +90,7 @@ func run() -> void:
 	explorer.enter()
 	await _frames(30)
 	# Jupiter: real view (variant A), then B and C for comparison.
+	_section_wanted = _wanted_any(["jupiter_real", "eyepiece_b", "eyepiece_c", "jupiter_detail", "seq_1_field3", "seq_2_field04", "seq_3_detail"])
 	var jupiter := _find(sky, "planet", "jupiter")
 	_aim_dir(jupiter, 45.0)
 	explorer.tap_at(root.get_visible_rect().size * 0.5)
@@ -97,7 +106,7 @@ func run() -> void:
 	_meta["measurements"]["draw_calls_real"] = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	print("ASKY-TEL first_open_ms=", tel.first_open_msec, " draw_calls_real=", _meta["measurements"]["draw_calls_real"])
 
-	await _shot("jupiter_real", "Jupiter skuteÄŤnĂ˝ pohled 0,8 stupne s Galileovymi mesici (okular A)")
+	await _shot("jupiter_real", "Jupiter skutecny pohled 0,8 stupne s Galileovymi mesici (okular A)")
 	tel.eyepiece_variant = "B"
 	await _frames(20)
 	await _shot("eyepiece_b", "Jupiter realny pohled, varianta okularu B (kovovy ramecek)")
@@ -128,10 +137,12 @@ func run() -> void:
 	await _frames(30)
 	await _shot("seq_3_detail", "Sekvence: prechod do detailu")
 	tel.close()
-	# Saturn detail at its opposition pin (2025-09-21 22:00:
-	# alt 31.4 deg, verified by probe; at the Jupiter pin
-	# 2026-04-08 Saturn is not visible at all).
-	_pin(2025, 9, 21, 22, 0)
+	# Saturn detail at the 2017 opposition pin (2017-09-20
+	# 21:00: rings near maximum opening, ~+26 deg -- the
+	# 2025-09-21 pin sits at the ring-plane crossing, where the
+	# rings are honestly edge-on and nearly invisible).
+	_section_wanted = _wanted("saturn_detail")
+	_pin(2017, 9, 20, 21, 0)
 	await _frames(60)
 	explorer.update_camera(0.0)
 	var saturn := _find(sky, "planet", "saturn")
@@ -147,6 +158,7 @@ func run() -> void:
 	tel.close()
 	# Explorer-vs-telescope comparison on the same place: Jupiter
 	# at the everyday 45 degree view, then the 3-degree field.
+	_section_wanted = _wanted_any(["compare_explorer", "compare_telescope"])
 	_aim_dir(jupiter, 45.0)
 	await _frames(30)
 	await _shot("compare_explorer", "Bezny pohled na Jupiter (45 stupnu)")
@@ -161,6 +173,7 @@ func run() -> void:
 	await _shot("compare_telescope", "Dalekohled na totez misto (pole 3 stupne)")
 	tel.close()
 	# Moon: full (2025-01-13) and evening crescent (2025-01-04).
+	_section_wanted = _wanted("moon_full")
 	_pin(2025, 1, 13, 22, 0)
 	await _frames(60)
 	var moon := _find(sky, "moon", "moon")
@@ -176,9 +189,10 @@ func run() -> void:
 		await _frames(60)
 		await _shot("moon_full", "Mesic v uplnku, skutecne pole 1,2 stupne (2K textura)")
 		tel.close()
-	else:
+	elif _section_wanted:
 		push_error("ASKY-TEL full Moon not found at the pinned instant")
 		_rejected += 1
+	_section_wanted = _wanted("moon_crescent")
 	_pin(2025, 1, 4, 18, 30)
 	await _frames(60)
 	moon = _find(sky, "moon", "moon")
@@ -188,30 +202,34 @@ func run() -> void:
 		await _frames(10)
 		explorer.open_telescope()
 		tel = explorer.telescope()
-		tel.field_deg = 3.0
+		tel.field_deg = 1.2
 		tel._refresh(true)
 		explorer.update_camera(0.0)
 		await _frames(60)
-		await _shot("moon_crescent", "Vecerni srpek Mesice ve skutecnem poli")
+		await _shot("moon_crescent", "Vecerni srpek Mesice ve skutecnem poli 1,2 stupne")
 		tel.close()
-	else:
+	elif _section_wanted:
 		push_error("ASKY-TEL crescent Moon not found at the pinned instant")
 		_rejected += 1
 	# Mars detail (opposition 2025-01-16; the IV-E1 section 9 pin
 	# said 2026-01-16, when Mars sits next to the Sun -- probe
 	# verified alt 45.7 deg, vmag -1.38 at the corrected instant)
-	# and Venus crescent detail (19:00: alt 4.9 deg, still visible).
+	# and Venus crescent detail (2025-02-15 18:30, probed:
+	# alt 24.7 deg, illuminated 0.27, Sun already -12 deg).
 	_pin(2025, 1, 16, 21, 0)
 	await _frames(60)
 	await _planet_detail_shot(sky, explorer, "mars", "mars_detail", "Mars detail (stylizace)")
-	_pin(2025, 3, 15, 19, 0)
+	_pin(2025, 2, 15, 18, 30)
 	await _frames(60)
 	await _planet_detail_shot(sky, explorer, "venus", "venus_detail", "Venuse jako srpek v detailu (stylizace)")
 	# Pleiades in the real 3-degree field (faint stars to mag 8).
+	_section_wanted = _wanted("pleiades_real")
 	_pin(2026, 1, 16, 21, 0)
 	await _frames(60)
 	explorer._clear_selection()
-	_aim(105.0, 55.0, 45.0)
+	# Probed Pleiades alt/az at the pin: az 211.0, alt 62.5
+	# (the old az 105 / el 55 aim missed the cluster entirely).
+	_aim(211.0, 62.5, 45.0)
 	explorer.open_telescope()
 	tel = explorer.telescope()
 	tel.field_deg = 3.0
@@ -222,6 +240,7 @@ func run() -> void:
 	tel.close()
 	# Sun block: scan the Jan 31 twilight for a minute with the
 	# Sun up while the explorer stays available (crescent Moon).
+	_section_wanted = _wanted("sun_block")
 	var sun_ok := false
 	for minute in range(15 * 60 + 50, 17 * 60 + 10, 5):
 		_pin(2025, 1, 31, minute / 60, minute % 60)
@@ -241,7 +260,7 @@ func run() -> void:
 			push_error("ASKY-TEL sun block did not engage")
 			_rejected += 1
 		tel.close()
-	else:
+	elif _section_wanted:
 		push_error("ASKY-TEL no twilight minute with Sun up and explorer available")
 		_rejected += 1
 	_finish()
@@ -250,6 +269,9 @@ func run() -> void:
 ## One planet detail shot at the current pin: select the planet
 ## in the explorer, open the telescope, enter its detail.
 func _planet_detail_shot(sky: Node, explorer: Node, body: String, shot_name: String, label: String) -> void:
+	_section_wanted = _wanted(shot_name)
+	if not _section_wanted:
+		return
 	var desc := _find(sky, "planet", body)
 	if desc.is_empty():
 		push_error("ASKY-TEL planet %s not found at the pinned instant" % body)
@@ -313,8 +335,22 @@ func _finish() -> void:
 	quit(1 if _rejected > 0 else 0)
 
 
+func _wanted_any(names: Array) -> bool:
+	if _only.is_empty():
+		return true
+	for n in names:
+		if _only.has(n):
+			return true
+	return false
+
+
+func _wanted(name: String) -> bool:
+	return _wanted_any([name])
+
+
 func _frames(count: int) -> void:
-	for i in count:
+	var total := count if _section_wanted else mini(count, 3)
+	for i in total:
 		await process_frame
 		await RenderingServer.frame_post_draw
 
@@ -350,6 +386,8 @@ func _jd_delta_min() -> float:
 
 
 func _shot(name: String, label: String) -> void:
+	if not _section_wanted:
+		return
 	await _frames(60)
 	if _jd_delta_min() > 1.0:
 		_rejected += 1

@@ -154,6 +154,11 @@ var sun_suppressed := false
 ## updating so descriptors stay live for the telescope discs.
 var planets_suppressed := false
 var constellation_art_suppressed := false
+## Telescope stage (IV-E2): constellation lines keep an angular
+## width, so inside a 0.4-3 degree field a single segment fills
+## the eyepiece as a solid bar. Hidden while the telescope is
+## open (descriptors keep flowing for picking/tracking).
+var constellation_lines_suppressed := false
 ## Telescope stage (IV-E2): the Milky Way band quads render as a
 ## hard-edged bar across a 0.4-3 degree field, so the telescope
 ## hides the whole layer while open (it returns on close).
@@ -912,12 +917,13 @@ func _update_constellations(source: State, jd: float, center: Vector3, radius: f
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		_hide_constellation_layer()
 		return
-	var enabled := state.constellation_lines_mode != "off" or (state.constellation_art_mode != "off" and not constellation_art_suppressed)
-	if not enabled:
+	var lines_on := state.constellation_lines_mode != "off" and not constellation_lines_suppressed
+	var art_on := state.constellation_art_mode != "off" and not constellation_art_suppressed
+	if not lines_on and not art_on:
 		_hide_constellation_layer()
 		return
 	_ensure_constellation_layer()
-	constellation_layer.set_lines_mode(state.constellation_lines_mode)
+	constellation_layer.set_lines_mode("off" if constellation_lines_suppressed else state.constellation_lines_mode)
 	constellation_layer.set_art_mode("off" if constellation_art_suppressed else state.constellation_art_mode)
 	constellation_layer.set_style(state.constellation_style)
 	constellation_layer.set_catalog_scope(state.constellation_scope)

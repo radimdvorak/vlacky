@@ -1548,6 +1548,35 @@ func _telescope_checks() -> void:
 	explorer.update_camera(0.0)
 	_check(absf(explorer.el_deg - float(jupiter["alt_deg"])) < 0.6, "Telescope aims at the followed planet")
 	_check(absf(explorer.fov_deg - tel.vfov_for_field(tel.field_deg)) < 0.01, "Camera FOV follows the true eyepiece field")
+	# Real view must actually DRAW Jupiter + Galilean moons in the
+	# SubViewport (regression: discs parented in the main tree
+	# rendered for the wrong camera and the eyepiece stayed empty).
+	_check(tel.get_viewport() == explorer._vm.viewport, "Telescope 3D nodes live inside the SubViewport world")
+	var _jup_disc: MeshInstance3D = tel._discs["jupiter"]
+	_check(_jup_disc.visible and _jup_disc.is_inside_tree(), "Jupiter true-size disc is shown in the real view")
+	var _moons_shown := 0
+	for _dot in tel._moon_dots:
+		if (_dot as MeshInstance3D).visible:
+			_moons_shown += 1
+	_check(_moons_shown >= 3, "At least 3 Galilean moon points shown in the real view (%d)" % _moons_shown)
+	# Constellation lines carry angular width: inside the eyepiece
+	# one segment fills the field as a bar, so the telescope turns
+	# them off (the preference itself is untouched). Dance: close,
+	# turn lines on (layer materializes), reopen, refresh.
+	var _lines_before := str(sky.state.constellation_lines_mode)
+	tel.close()
+	sky.set_constellation_lines_mode("all")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.constellation_layer != null and sky.constellation_layer.lines_mode == "all", "Stage check: constellation layer exists with lines on before the telescope")
+	explorer.open_telescope()
+	sky.refresh(_world.world_state, 0.0, true)
+	# Both modes suppressed => _update_constellations hides the
+	# whole layer instead of re-moding it (lines_mode stays stale),
+	# so the observable contract is: layer + line mesh not drawn.
+	_check(sky.constellation_lines_suppressed and sky.constellation_layer != null and not sky.constellation_layer.visible, "Constellation lines forced off inside the telescope")
+	_check(sky.constellation_layer.lines_instance == null or not sky.constellation_layer.lines_instance.visible, "Constellation line mesh hidden inside the telescope")
+	sky.set_constellation_lines_mode(_lines_before)
+	sky.refresh(_world.world_state, 0.0, true)
 	# Zoom to the real-view limit, then one more pinch into detail.
 	tel.field_deg = tel.FIELD_MIN_DEG
 	tel._zoom_by(0.9)
@@ -1620,7 +1649,17 @@ func _telescope_checks() -> void:
 	await process_frame
 	_check(not tel.active and explorer.active, "Back arrow returns to observing in the same direction")
 	_check(not sky.sun_suppressed, "Sun suppression lifts on telescope close")
-	_check(not sky.planets_suppressed and not sky.constellation_art_suppressed, "Planet/art suppression lifts on telescope close")
+	_check(not sky.planets_suppressed and not sky.constellation_art_suppressed and not sky.constellation_lines_suppressed and not sky.milkyway_suppressed, "Planet/art/lines/Milky Way suppression lifts on telescope close")
+	# Pleiades cone (J2000 RA 56.75, Dec +24.12): the bright catalog
+	# alone must offer the cluster's bright members, and the lazy
+	# faint catalog adds the mag 6.5-8 background (telescope cone).
+	var _pleiades_dir := Vector3(cos(deg_to_rad(24.12)) * cos(deg_to_rad(56.75)), cos(deg_to_rad(24.12)) * sin(deg_to_rad(56.75)), sin(deg_to_rad(24.12))).normalized()
+	var _pleiades_bright: int = sky.catalog.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if sky.catalog != null else 0
+	_check(_pleiades_bright >= 6, "Pleiades cone holds at least 6 bright members (%d)" % _pleiades_bright)
+	var _faint_cat = tel._faint_catalog
+	_check(_faint_cat != null and _faint_cat.loaded, "Telescope faint catalog (hyg_faint_stars.bin) loaded lazily")
+	var _pleiades_faint: int = _faint_cat.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if _faint_cat != null else 0
+	_check(_pleiades_faint >= 10, "Pleiades cone holds at least 10 faint (mag 6.5-8) stars (%d)" % _pleiades_faint)
 	_check(is_equal_approx(explorer.fov_deg, fov_before), "Pre-telescope FOV restored on close")
 	if sky.moon_material != null:
 		var moon_back = sky.moon_material.get_shader_parameter("surface_texture")
