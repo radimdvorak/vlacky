@@ -1197,6 +1197,41 @@ func _junction_queue_regressions() -> void:
 		near_continuous = near_continuous and near_line.position.distance_to(previous) < 3.0
 		if near_line.turn.is_empty(): break
 	_check(near_started and near_continuous and near_line.turn.is_empty() and near_line.position.distance_to(near_start) > 5.0, "A near-line recovery starts after one second and completes continuously")
+
+	# A reservation holder stopped well before its line — held by spacing to a
+	# waiting car across the corner, unable to close the distance — must still
+	# plan recovery from its actual pose. Town seed 202612143: a bus stood
+	# 19.6 px before its line, the junction owner, and every car deadlocked.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	var far_owner := _junction_car(1, 250.0, -1, "bus")
+	var corner_car := _junction_car(0, 410.0, 1)
+	_world._traffic.adopt_network()
+	_aim(far_owner, Vector2.RIGHT)
+	_to_line(far_owner)
+	_to_line(corner_car)
+	far_owner.progress -= 20.0
+	far_owner.pose()
+	far_owner.waiting = true
+	far_owner.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	far_owner.plan = {}
+	corner_car.waiting = true
+	corner_car.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	var far_node := _node_ahead(far_owner)
+	_world._traffic._owners[far_node] = far_owner
+	_world._traffic._free_exit(far_owner)
+	_check(far_owner.plan.has("start_progress") and absf(float(far_owner.plan.get("start_progress", -100.0)) - far_owner.progress) < 0.001 and far_owner.plan.points[0].distance_to(far_owner.position) < 0.01, "A holder stopped 20 px before its line plans recovery from its current pose")
+	var far_start: Vector2 = far_owner.position
+	_world._traffic._advance(far_owner, 1.0 / 60.0)
+	var far_started: bool = not far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) < 0.1
+	var far_safe := true
+	for i in 600:
+		var previous_far: Vector2 = far_owner.position
+		_world._traffic.step(1.0 / 60.0)
+		far_safe = far_safe and far_owner.position.distance_to(previous_far) < 3.0
+		if far_owner.turn.is_empty(): break
+	_check(far_started and far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "The far-before-line recovery starts and completes continuously")
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace(_sign_layout("T"))

@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Opraveno zaseknutí aut u křižovatky: vozidlo, které zastavilo dál před křižovatkou, se teď rozjede samo, místo aby celá křižovatka stála navždy.
+
 ## [0.40.0] – 2026-12-14
 
 Na 3D noční obloze přibyla skutečná Mléčná dráha a planety s přirozenou viditelností podle soumraku, Měsíce a počasí.

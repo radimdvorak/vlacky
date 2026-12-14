@@ -1205,8 +1205,11 @@ func _free_exit(car: Node2D) -> void:
 	var stop: float = edge.length - trim
 	var before_line: bool = car.progress < stop - 0.001
 	var early: bool = car.progress < stop - 0.51
+	# A vehicle held by spacing to a waiting car across the corner may stand well
+	# before its line, unable to close the distance. The plan below is tested from
+	# its actual pose, so the distance to the line does not gate recovery.
 	if early:
-		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim) or stop - car.progress > 16.0: return
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim): return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
 		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
