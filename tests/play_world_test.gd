@@ -2962,11 +2962,22 @@ func _produce_takers() -> void:
 	_world._cargo_layer.add_child(on_top)
 	on_top.place(_world._cargo_layer, Vector2(450, 700), false)
 	_world._cargo.append(on_top)
-	# Every spot taken: no waiting state, the figure steps to the least
-	# crowded walkable spot at once (here every spot is equally crowded).
+	# Every spot taken at 0 px: the fallback must not step onto somebody, so
+	# the figure stays put (its next wish carries it away later).
 	_world._walks._step_aside(surrounded)
 	Support.advance_animations(self, 1.0)
-	_check(surrounded.position.distance_to(Vector2(450, 700)) >= 18.0, "A surrounded figure steps to the least crowded walkable spot instead of waiting")
+	_check(surrounded.position.distance_to(Vector2(450, 700)) < 1.0, "A surrounded figure stays put when every step-aside spot is occupied at zero distance")
+	# One spot at 12 px from its neighbour: below the free distance but above
+	# the overlap limit, so the fallback takes exactly that spot.
+	blockers[0].visible = false
+	var near := Main.Cargo.new()
+	near.character_kind = "person"
+	_world._cargo_layer.add_child(near)
+	near.place(_world._cargo_layer, Vector2(460, 700), false)
+	_world._cargo.append(near)
+	_world._walks._step_aside(surrounded)
+	Support.advance_animations(self, 1.0)
+	_check(surrounded.position.distance_to(Vector2(472, 700)) < 2.0, "A surrounded figure falls back to the least crowded spot when it clears ten pixels")
 	# The step itself must not cross the yard fence.
 	_tool(Action.PLAYGROUND)
 	_stroke([Vector2(700, 580)])

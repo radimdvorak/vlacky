@@ -867,10 +867,12 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 ## station or the water), and the step itself is checked in full (fences,
 ## water, roads, rails, buildings). When every spot is taken the figure
 ## steps to the least crowded walkable one instead of waiting in a state;
-## its next wish then carries it on. Returns whether the figure set off.
+## its next wish then carries it on. No pause or carried-figure guard here:
+## the step is an ordinary walk (walk_to) that respects the pause itself,
+## and lifting this figure cancels its walk before any arrival fires.
+## Returns whether the figure set off.
 func _step_aside(item) -> bool:
 	if not is_instance_valid(item) or item.get_parent() == null: return false
-	if world.simulation_paused or item == world._dragged_cargo: return false
 	var parent = item.get_parent()
 	var best := Vector2.INF
 	var best_score := -1.0
@@ -885,7 +887,9 @@ func _step_aside(item) -> bool:
 				if score > best_score:
 					best = candidate
 					best_score = score
-	if best.is_finite():
+	# The fallback must still clear the overlap detector's distance: stepping
+	# onto somebody at 0 px would only trade one overlap for another.
+	if best.is_finite() and best_score >= 10.0:
 		item.walk_to(best, 0.4)
 		return true
 	return false

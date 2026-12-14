@@ -5,6 +5,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Opraveno ťuknutí na sněhuláka postaveného u vánočního: teď se nakloní a dá se odnést.
+- Postavičky už nestojí na sobě a nezaseknou se u dveří domu.
 
 ## [0.40.0] – 2026-12-14
 
