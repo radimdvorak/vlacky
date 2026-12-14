@@ -1460,15 +1460,18 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 				return
 	if _tool == Toolbar.Action.HAND:
 		var feature := _feature_at(world_pos)
-		# A built snowman under the finger takes the press itself (a tap greets it,
-		# a drag carries it), even when a Christmas snowman stands within reach:
-		# the Christmas greeting must not swallow the built snowman's tap.
-		var built_snowman := feature != null and feature.kind == "snowman" and feature.snowman_hit(world_pos)
-		if not built_snowman:
-			var snowman := _snowman_at(world_pos)
-			if snowman != null:
-				_pressed_snowman = snowman
+		var christmas_snowman := _snowman_at(world_pos)
+		if christmas_snowman != null:
+			# A built snowman under the finger takes the press itself (a tap
+			# greets it, a drag carries it), even where the Christmas snowman
+			# also stands: look it up directly, because _feature_at may return
+			# the Christmas snowman's host (an earlier feature in the list)
+			# and the greeting must not swallow the built snowman's tap.
+			var built := _built_snowman_at(world_pos)
+			if built == null:
+				_pressed_snowman = christmas_snowman
 				return
+			feature = built
 		if feature is FuelStation and feature.pump_at(world_pos) >= 0:
 			_pressed_fuel = feature
 			return
@@ -4678,6 +4681,20 @@ func _snowman_at(pos: Vector2) -> RailFeature:
 	for feature in _features:
 		if is_instance_valid(feature) and feature.kind != "snowman" and feature.snowman_hit(pos): return feature
 	return null
+
+
+## The built snowman a press lands on, or null: the standing one whose feet are
+## nearest the press, so the choice does not depend on _features order.
+func _built_snowman_at(pos: Vector2) -> RailFeature:
+	var best: RailFeature = null
+	var best_distance := INF
+	for feature in _features:
+		if is_instance_valid(feature) and feature.kind == "snowman" and feature.snowman_hit(pos):
+			var distance := feature.position.distance_to(pos)
+			if distance < best_distance:
+				best = feature
+				best_distance = distance
+	return best
 
 
 ## A tap on a snowman (2D or 3D): it leans and lifts its hat, and the bells ring.

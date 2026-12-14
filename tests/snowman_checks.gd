@@ -161,8 +161,17 @@ static func christmas_overlap(tree, check: Callable) -> void:
 	Support.advance_animations(tree, 0.3)
 	check.call(absf(built.snow_sway) > 0.001, "The built snowman leans, not only its Christmas neighbour")
 	Support.settle_animations(tree)
-	_gesture(world, at, at + Vector2(160, 0))
-	check.call(built.position.distance_to(spot + Vector2(160, 0)) < 2.0, "A drag carries the built snowman away from the Christmas spot")
+	# At the cottage's front corner the press hits the cottage, the Christmas
+	# snowman and the built one alike; the built one must still take it.
+	var edge: Vector2 = cottage.to_global(Vector2(48, 25))
+	bells = world._soundscape.chimes
+	_gesture(world, edge, edge)
+	check.call(built.position.distance_to(spot) < 2.0 and world._soundscape.chimes == bells + 1, "A tap on the cottage corner over both snowmen rings for the built one")
+	Support.advance_animations(tree, 0.3)
+	check.call(absf(built.snow_sway) > 0.001, "The built snowman leans at the overlapped corner tap too")
+	Support.settle_animations(tree)
+	_gesture(world, edge, edge + Vector2(160, 0))
+	check.call(built.position.distance_to(spot + Vector2(160, 0)) < 2.0, "A drag from the overlapped corner carries the built snowman away")
 
 
 ## 3D: the snowman in each season, shared meshes, distance detail, the tap and the lean.

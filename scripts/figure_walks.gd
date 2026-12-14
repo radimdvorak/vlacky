@@ -31,9 +31,17 @@ var _waiting: Dictionary = {}  # figure id -> seconds it has had its wish
 var _walkers: Array = []
 var _retry: Dictionary = {}
 var _ready_to_walk: Array = []
+var _aside_pending: Dictionary = {}  # figure id -> true; step-aside retry (see _step_aside)
+var _aside_clock := 0.0
 
 
 func _process(delta: float) -> void:
+	# A step-aside that found no free spot retries here (also without any
+	# footpath), so two figures never stay standing inside each other.
+	_aside_clock += delta
+	if _aside_clock >= CHECK_EVERY:
+		_aside_clock = 0.0
+		_retry_asides()
 	_clock += delta
 	if world._walkways == null or world._walkways.paths.is_empty() or world.simulation_paused or _busy():
 		_waiting.clear()
@@ -526,7 +534,7 @@ func _crosses_yard_fence(from: Vector2, to: Vector2, yard) -> bool:
 	if not Rect2(low, high - low).intersects(Rect2(a, b - a).abs().grow(3.0)): return false
 	for i in fence.size() - 1:
 		if _segments_cross(a, b, fence[i], fence[i + 1]): return true
-	# The garden gate posts stand 5 wide on the fence line at x = ±30: the walk
+	# The garden gate posts stand 5 wide on the fence line at x = Â±30: the walk
 	# only passes through the clear opening between their inner faces.
 	if yard.kind == "garden":
 		for post in [Rect2(27.5, 101.5, 5, 5), Rect2(-32.5, 101.5, 5, 5)]:
@@ -858,40 +866,79 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 
 
 ## Moves a figure that stands inside another one to the nearest free spot beside it.
-## A spot another figure is already walking to counts as taken (its saved
-## position is its target while it moves), and the spot itself must be one the
-## figure can walk away from again: not inside a footprint, a station or the
-## water, or a later walk there would find every link blocked and the figure
-## would stand there for good.
-func _step_aside(item) -> void:
-	if not is_instance_valid(item) or item.get_parent() == null: return
+## A spot counts as taken when another figure stands there now or is already
+## walking to it (both its position and its saved target are checked), and
+## the spot itself must be one the figure can walk away from again: not
+## inside a footprint, a station or the water, or a later walk there would
+## find every link blocked and the figure would stand there for good. The
+## step itself must also stay clear (fences, water, roads, rails, buildings),
+## like any other walk link. When every candidate is taken the figure stays
+## pending and _process retries the step-aside, so two figures never stay
+## standing inside each other for good. Returns whether the figure set off.
+func _step_aside(item) -> bool:
+	if not is_instance_valid(item) or item.get_parent() == null: return false
 	var parent = item.get_parent()
 	for ring in range(1, 6):
 		for k in 8:
 			var candidate: Vector2 = item.position + Vector2.from_angle(k * TAU / 8.0) * 22.0 * ring
-			var free := true
-			for other in world._cargo:
-				if other == item or other.character_kind.is_empty() or not other.visible or other.get_parent() != parent: continue
-				if other.saved_position().distance_to(candidate) < 18.0: free = false
-			if free:
-				var at: Vector2 = parent.to_global(candidate)
-				if world._streams != null and world._streams.near_water(at): free = false
-				if free:
-					for feature in world._features:
-						if feature == parent or not is_instance_valid(feature): continue
-						var bounds := Rect2()
-						if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
-						elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
-						elif feature.kind == "rocks": bounds = feature.placement_footprint()
-						if bounds.has_area() and bounds.has_point(feature.to_local(at)):
-							free = false
-							break
-				if free:
-					for station in world._all_stations():
-						if station == parent: continue
-						if station.bounds_rect().has_point(station.to_local(at)):
-							free = false
-							break
-			if not free: continue
+			if not _aside_spot_clear(item, parent, candidate): continue
+			_aside_pending.erase(item.get_instance_id())
 			item.walk_to(candidate, 0.4)
-			return
+			return true
+	_aside_pending[item.get_instance_id()] = true
+	return false
+
+
+## Whether `candidate` (in the parent's frame) is free for a step-aside of
+## `item`: nobody stands or is heading there, the spot is not inside a
+## footprint, a station or the water, and the step itself stays clear.
+func _aside_spot_clear(item, parent, candidate: Vector2) -> bool:
+	for other in world._cargo:
+		if other == item or other.character_kind.is_empty() or not other.visible or other.get_parent() != parent: continue
+		if other.position.distance_to(candidate) < 18.0:
+			return false
+		if other.saved_position().distance_to(candidate) < 18.0:
+			return false
+	var at: Vector2 = parent.to_global(candidate)
+	if world._streams != null and world._streams.near_water(at):
+		return false
+	for feature in world._features:
+		if feature == parent or not is_instance_valid(feature): continue
+		var bounds := Rect2()
+		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
+		elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind == "rocks": bounds = feature.placement_footprint()
+		if bounds.has_area() and bounds.has_point(feature.to_local(at)):
+			return false
+	for station in world._all_stations():
+		if station == parent: continue
+		if station.bounds_rect().has_point(station.to_local(at)):
+			return false
+	var destination = parent if parent is Node2D and "kind" in parent else null
+	var clear := _approach_clear(item.global_position, at, item, destination)
+	return clear
+
+
+## Retries pending step-asides whose free spot was taken when first tried.
+func _retry_asides() -> void:
+	if _aside_pending.is_empty() or world == null: return
+	for id in _aside_pending.keys():
+		var item = instance_from_id(id)
+		if item == null or not is_instance_valid(item) or item not in world._cargo or item.get_parent() == null or item.is_moving() or item.inside() or not item.visible:
+			_aside_pending.erase(id)
+			continue
+		if not _still_overlapped(item):
+			_aside_pending.erase(id)
+			continue
+		if _step_aside(item): _aside_pending.erase(id)
+
+
+## Whether another visible figure (same parent) stands within step-aside
+## reach of `item` right now, or is already walking to its place.
+func _still_overlapped(item) -> bool:
+	var parent = item.get_parent()
+	for other in world._cargo:
+		if other == item or other.character_kind.is_empty() or not other.visible or other.get_parent() != parent: continue
+		if other.position.distance_to(item.position) < 18.0: return true
+		if other.saved_position().distance_to(item.position) < 18.0: return true
+	return false
