@@ -409,3 +409,42 @@ změn), 1× profil UI, 1× Full, 4 běhy renderů, 3 sondy. Integrace
 IV-A/B po mergi: 2 kola view, 2 běhy renderů, 1× Full. Doba běhu
 testů ~50 minut čistého času stroje; odhad celkové práce agenta
 ~3,5 hodiny.
+
+## Galerie (reprodukovatelná HTML galerie Etapy IV z renderů hry)
+
+Jeden příkaz vyrobí celou galerii do `%TEMP%\vlacky-asky4-gallery\`
+(rendery 2000×1200, `view.model_lod_enabled = true`, logy a
+`index.html` tamtéž, nikdy do repozitáře):
+
+```
+python -B tools/asky4_gallery.py
+```
+
+Volby: `--section=constellations|seasons|planetarium|telescope|sequence|standard`
+(jinak vše), `--skip-telescope`, `--godot=<exe>`, `--output=<složka pod %TEMP%>`.
+Engine se bere z `GODOT_CONSOLE`, jinak z výchozí cesty Godot 4.7.2.
+Ovladač spouští `tools/asky4_gallery_capture.gd` (souhvězdí po
+vrstvách, čtyři období, planetárium, sekvence, standard fallback a
+pole 1°) a znovu použitý `tools/asky_telescope_capture.gd`
+(dalekohled), pak z obou `metadata.json` postaví statické
+`index.html` bez externích závislostí: mřížka karet s náhledy
+(odkaz na plné PNG), popiskem a metadaty (datum a čas, poloha
+49° s. š. / 16° v. d., kamera azimut/výška/FOV, renderer, revize
+gitu). Snímky, které se nepodaří vyrobit, se v galerii objeví jako
+chybějící karty s důvodem z metadata.
+
+Obsah: 9 souhvězdí (Lev, Rak, Velká medvědice, Malá medvědice,
+Labuť, Pegas, Drak, Velký pes, Orion) × 5 vrstev (jen hvězdy /
+spojnice / jemná ilustrace / zvýrazněná po výběru / s názvem)
+v kulminačních nocích pro 49° s. š. + skupiny Orion–Velký pes–Býk
+a Labuť–Lyra–Orel; čtyři roční období (noc, pozorování
+s ilustracemi, jih + sever; zima v jasném počasí nad sněhem —
+se sněhovým počasím penalta magnitudy +1,8 ilustrace téměř
+zneviditelní, viz `winter_south` z prvního běhu); planetárium
+(vstupní zlatá hvězda, pozorování, zenit, kompas, výběr souhvězdí
+a planety, Pro rodiče → Obloha); dalekohled (Měsíc úplněk/srpek,
+Jupiter skutečný pohled + detail, Saturn, Mars, Venuše, Plejády,
+blokace Slunce, srovnání pohledů, okuláry A/B/C, pole 3°/1°/0,4°,
+standard fallback vč. Lva); sekvence 8 snímků jedné návštěvy
+(vstup → rozhlédnutí → ťuk na Lva → ilustrace → dalekohled →
+Jupiter → detail → zpět).
