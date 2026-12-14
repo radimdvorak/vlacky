@@ -300,14 +300,14 @@ func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress
 			"real":
 				return SkyMath.julian_date_from_unix(now_unix())
 			"custom":
-				return SkyMath.julian_date(custom_year, custom_month, custom_day, custom_hour, custom_minute, custom_second, utc_offset_minutes)
+				return _custom_jd()
 			_:
 				return _auto_day_jd(season, season_auto, season_progress)
 	match time_mode:
 		"real":
 			return SkyMath.julian_date_from_unix(now_unix())
 		"custom":
-			return SkyMath.julian_date(custom_year, custom_month, custom_day, custom_hour, custom_minute, custom_second, utc_offset_minutes)
+			return _custom_jd()
 		"real_date_game_time":
 			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
 			var base := SkyMath.julian_date(int(today["year"]), int(today["month"]), int(today["day"]), 0, 0, 0.0, utc_offset_minutes)
@@ -353,13 +353,17 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 	var civil_jd := _game_civil_jd(season, season_auto, season_progress)
 	if not game_dst_eu:
 		return civil_jd - float(utc_offset_minutes) / 1440.0
-	# DST edge rules, evaluated at the resulting UTC instant:
-	# both candidate instants agree -> unambiguous, use that offset.
-	# Spring gap (civil 02:00-02:59 does not exist): map monotonically
-	# onto the transition instant itself (01:00 UTC, CEST +120), so the
-	# civil sequence 01:59 -> 02:30 -> 03:00 -> 03:30 never jumps back.
-	# Autumn fold (civil 02:00-02:59 occurs twice): deterministically
-	# pick standard time CET (+60).
+	return _eu_civil_to_jd(civil_jd)
+
+
+## UTC JD of a civil time under the EU DST rule, evaluated at the
+## resulting instant: both candidate instants agree -> unambiguous,
+## use that offset. Spring gap (civil 02:00-02:59 does not exist):
+## map monotonically onto the transition instant itself (01:00 UTC,
+## CEST +120), so the civil sequence 01:59 -> 02:30 -> 03:00 ->
+## 03:30 never jumps back. Autumn fold (civil 02:00-02:59 occurs
+## twice): deterministically pick standard time CET (+60).
+static func _eu_civil_to_jd(civil_jd: float) -> float:
 	var jd_cet := civil_jd - 60.0 / 1440.0
 	var jd_cest := civil_jd - 120.0 / 1440.0
 	var offset_cet := eu_dst_offset_minutes_at_jd(jd_cet)
@@ -371,6 +375,20 @@ func _game_jd(season: String, season_auto: bool, season_progress: float) -> floa
 	if offset_cest == 120 and offset_cet == 60:
 		return jd_cet
 	return civil_jd - float(offset_cet) / 1440.0
+
+
+## UTC JD of the custom civil datetime. With an explicit offset
+## the entered time applies verbatim. Without one (implicit
+## custom: fresh-install defaults stepped only via the source
+## switch, programmatic fields) a central-European configured
+## CET/CEST offset converts with the SAME EU rule the panel
+## formats with (`clock_use_eu_dst`), so the entered hour shows
+## as entered — never converted fixed +01:00 and displayed +02:00.
+func _custom_jd() -> float:
+	var civil := SkyMath.julian_date(custom_year, custom_month, custom_day, custom_hour, custom_minute, custom_second, 0)
+	if clock_use_eu_dst():
+		return _eu_civil_to_jd(civil)
+	return civil - float(utc_offset_minutes) / 1440.0
 
 
 ## Effective civil offset (minutes) at the resolved instant, for

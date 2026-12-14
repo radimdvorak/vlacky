@@ -405,6 +405,7 @@ func _run() -> void:
 	await _time_sky_fix_checks()
 	await _dst_panel_modes_checks()
 	await _auto_off_window_edge_checks()
+	await _day_events_prefetch_checks()
 	await _finish()
 
 
@@ -753,11 +754,11 @@ func _day_clock_checks(toolbar) -> void:
 			prefetch_done = true
 			break
 		await process_frame
-	_check(prefetch_done and prefetched_key != "", "Next civil date events prefetch completes in the background")
+	_check(prefetch_done and prefetched_key != "", "Day-after-next civil date events prefetch completes in the background")
 	# The captured key can still name the just-finished prefetch when
-	# its task was running at capture time (`_start_next_day_prefetch`
+	# its task was running at capture time (`_start_day_prefetch`
 	# keeps a running task's key): re-ensure now that it completed so
-	# the rollover below compares against the NEXT date's prefetch.
+	# the rollover below compares against the day-after-next prefetch.
 	_world._ensure_day_events()
 	prefetched_key = _world._day_prefetch_key
 	_world.sky_state.time.set_clock_progress(0.999)
@@ -768,7 +769,7 @@ func _day_clock_checks(toolbar) -> void:
 	var roll_shifted := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before_roll[0]), int(date_before_roll[1]), int(date_before_roll[2]), 12, 0, 0.0, 0) + 1.0)
 	var expect_roll_date := [int(roll_shifted["year"]), int(roll_shifted["month"]), int(roll_shifted["day"])]
 	_world.advance_day_clock(120.0)
-	_check(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == expect_roll_date and _world._day_events_key == prefetched_key, "Midnight rollover lands on the prefetched date events (date %s vs %s, key %s vs %s)" % [str(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())), str(expect_roll_date), _world._day_events_key, prefetched_key])
+	_check(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == expect_roll_date and _world._day_events_key == _world._day_key_for_date(expect_roll_date) and prefetched_key == _world._day_key_for_date(_world._shift_date(expect_roll_date, 1)), "Midnight rollover lands on cached events with the next neighbour prefetched (date %s vs %s, key %s, prefetched %s)" % [str(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())), str(expect_roll_date), _world._day_events_key, prefetched_key])
 	# Session-only CLI overrides apply and reject garbage quietly.
 	_world._apply_day_cli(PackedStringArray(["--day-phase=morning", "--day-auto-minutes=40", "--day-progress=0.5", "--seasonal-day-length=1"]))
 	_check(_world._day_phase == "morning" and not _world._day_auto and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5) and _world.sky_state.seasonal_day_length, "Day CLI overrides apply to the session")
@@ -4034,6 +4035,41 @@ func _dst_panel_modes_checks() -> void:
 	var custom_summer: Dictionary = _world.sky_panel_status()
 	_check(String(custom_summer["date"]) == "15. 7. 2026" and String(custom_summer["time"]) == "22:30",
 		"Panel explicit custom summer auto: entered 22:30 at +01:00 (%s)" % str(custom_summer))
+	# Implicit custom (review P2 round 2): fields entered without
+	# an explicit offset — fresh-install defaults switched to
+	# Vlastní untouched. Conversion and formatting share the EU
+	# rule, so the entered hour shows as entered in summer AND
+	# winter; the panel steppers then make it explicit.
+	_world.sky_state.time.custom_offset_explicit = false
+	_world.sky_state.utc_offset_minutes = 60
+	_world.sky_state.custom_year = 2026
+	_world.sky_state.custom_month = 7
+	_world.sky_state.custom_day = 15
+	_world.sky_state.custom_hour = 22
+	_world.sky_state.custom_minute = 30
+	_world.sky_state.custom_second = 0.0
+	_world._refresh_day_light(true)
+	var implicit_summer: Dictionary = _world.sky_panel_status()
+	_check(String(implicit_summer["date"]) == "15. 7. 2026" and String(implicit_summer["time"]) == "22:30",
+		"Panel implicit custom summer: entered 22:30 shows 22:30 (%s)" % str(implicit_summer))
+	_world.sky_state.custom_month = 1
+	_world._refresh_day_light(true)
+	var implicit_winter: Dictionary = _world.sky_panel_status()
+	_check(String(implicit_winter["date"]) == "15. 1. 2026" and String(implicit_winter["time"]) == "22:30",
+		"Panel implicit custom winter: entered 22:30 shows 22:30 (%s)" % str(implicit_winter))
+	_world.sky_state.custom_month = 3
+	_world.sky_state.custom_day = 28
+	_world._refresh_day_light(true)
+	_world._sky_panel.open(_world)
+	_world._sky_panel.press("custom_day_plus")
+	var stepped_day: Dictionary = _world.sky_panel_status()
+	_check(String(stepped_day["date"]) == "29. 3. 2026" and String(stepped_day["time"]) == "22:30" and _world.sky_state.time.custom_offset_explicit,
+		"Panel custom day step across spring DST: explicit entered 22:30 on 29. 3. (%s)" % str(stepped_day))
+	_world._sky_panel.press("custom_hour_plus")
+	var stepped_hour: Dictionary = _world.sky_panel_status()
+	_check(String(stepped_hour["time"]) == "23:30",
+		"Panel custom hour step: entered 23:30 shows 23:30 (%s)" % str(stepped_hour))
+	_world._sky_panel.close()
 	# Real source with injected now (no offset provider): the live
 	# system bias must not rewrite the event across the transition.
 	var real_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)}
@@ -4232,6 +4268,52 @@ func _auto_off_window_edge_checks() -> void:
 	_check(not _world._day_auto and absf((redo_jd - progress_jd) * 86400.0) < 1.0,
 		"Redo of the derived-phase pick lands manual at the same instant (step %.2f s)" % ((redo_jd - progress_jd) * 86400.0))
 	_world.record_object_history = false
+	# P1 (review round 3): with `seasonal_day_length` the automatic
+	# cycle spans exactly [midnight, midnight + 1 day), which can
+	# run past the next solar midnight on dates whose midnight
+	# span is shorter than a day (31 Aug: −18 s, 28 Feb: −11 s).
+	# Picking the derived Night there must not roll the cycle
+	# date: undo must resume automatic mode at the same JD.
+	for cycle_case in [
+		["summer", 91.0 / 92.0, true],
+		["summer", 91.0 / 92.0, false],
+		["winter", 89.0 / 90.0, true],
+		["winter", 89.0 / 90.0, false],
+	]:
+		var cycle_season: String = String(cycle_case[0])
+		var cycle_seasonal := bool(cycle_case[2])
+		_world.sky_state.seasonal_day_length = cycle_seasonal
+		_world.sky_state.time_mode = "game"
+		time.day_date_offset = 0
+		_world._set_season(cycle_season)
+		_world._set_season_auto(true)
+		# Remaining counts real seconds of the cycle interval.
+		_world._season_auto_remaining = _world.season_auto_interval_seconds() * (1.0 - float(cycle_case[1]))
+		_world._day_events_key = ""
+		_world._set_day_phase("evening")
+		_world._set_day_phase("night")
+		_world.record_object_history = true
+		_world.set_day_auto(true, 10)
+		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		var cycle_bounds: Array = time._current_boundaries()
+		_check(not cycle_bounds.is_empty(), "Cycle-end case %s has boundaries" % cycle_season)
+		var cycle_target := float(cycle_bounds[0]) + 1.0 - 5.0 / 86400.0 if cycle_seasonal else float(cycle_bounds[cycle_bounds.size() - 1]) - 300.0 / 86400.0
+		var cycle_placed: float = place_auto_at.call(cycle_target)
+		_check(absf((cycle_placed - cycle_target) * 86400.0) < 2.0 and _world._day_phase == "night",
+			"Cycle-end helper reached %s target (seasonal=%s, placed %.1f s off, derived %s)" % [cycle_season, str(cycle_seasonal), (cycle_placed - cycle_target) * 86400.0, _world._day_phase])
+		_world._set_day_phase(_world._day_phase)
+		_world._undo_last_track()
+		var cycle_undo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(_world._day_auto and absf((cycle_undo_jd - cycle_placed) * 86400.0) < 1.0,
+			"Undo at cycle end (%s, seasonal=%s) restores the same JD (step %.2f s)" % [cycle_season, str(cycle_seasonal), (cycle_undo_jd - cycle_placed) * 86400.0])
+		_world._redo_last_action()
+		var cycle_redo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(not _world._day_auto and absf((cycle_redo_jd - cycle_placed) * 86400.0) < 1.0,
+			"Redo at cycle end (%s, seasonal=%s) lands at the same JD (step %.2f s)" % [cycle_season, str(cycle_seasonal), (cycle_redo_jd - cycle_placed) * 86400.0])
+		_world.record_object_history = false
+	_world.sky_state.seasonal_day_length = false
 	# EU civil windows for real and hybrid on both transition days.
 	# The same _events_for_date cache serves explicit fixed-offset
 	# custom and EU-rule sources back and forth: the window-rule
@@ -4269,3 +4351,58 @@ func _auto_off_window_edge_checks() -> void:
 	_world.sky_state.time_mode = "game"
 	_world._set_season("summer")
 	_world._set_day_phase("day")
+
+
+## Performance regression (A7 measurement): a one-day season-date
+## step under `season_auto` must never compute SunMoon events
+## synchronously on the main thread after warm-up. The
+## day-after-next prefetch keeps both neighbours of the new date
+## ready: the current date from cache, the next neighbour from
+## the finished worker task. Synchronous computation remains for
+## multi-day jumps only (counted by `_day_events_sync_count`).
+func _day_events_prefetch_checks() -> void:
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.seasonal_day_length = false
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	time.real_now_provider = Callable()
+	time.real_offset_provider = Callable()
+	time.system_zone_provider = Callable()
+	_world.set_day_auto(false)
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	var previous_override: float = _world.season_cycle_override_seconds
+	_world.season_cycle_override_seconds = 1.0e9
+	# Remaining counts real seconds of the cycle interval (with
+	# the huge override the per-frame flow is negligible here).
+	var interval_seconds := _world.season_auto_interval_seconds()
+	_world._season_auto_remaining = interval_seconds * (1.0 - 10.5 / 92.0)
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	# Warm-up: the first ensure may compute synchronously; wait
+	# for the lookahead prefetch to finish, then count from zero.
+	var wait_frames := 0
+	while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+		await process_frame
+		wait_frames += 1
+	_check(wait_frames < 600, "Warm-up day-after-next prefetch completes")
+	var sync_after_warmup: int = _world._day_events_sync_count
+	var date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(date0 == _world._shift_date(date0, 0), "Warm-up landed on a civil date")
+	for step in 10:
+		_world._season_auto_remaining -= interval_seconds / 92.0
+		_world._refresh_day_light(true)
+		var date_now: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(date_now == _world._shift_date(date0, step + 1) and _world._day_events_sync_count == sync_after_warmup,
+			"One-day season step %d: date %s with no synchronous sun_events (sync count %d, warm-up %d)" % [step + 1, str(date_now), _world._day_events_sync_count, sync_after_warmup])
+		wait_frames = 0
+		while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+			await process_frame
+			wait_frames += 1
+	_check(wait_frames < 600, "Steady-state lookahead prefetch completes each step")
+	_world.season_cycle_override_seconds = previous_override
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
