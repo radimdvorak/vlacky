@@ -20,16 +20,14 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 - **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (§11–§12), **Etapa III – Deep Sky** (Mléčná dráha, skutečné planety a sdílený model viditelnosti) ve `0.40.0` (§13). Zbývá:
   1. **Ověření Etapy II a III na zařízeních:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu; fyzické ověření shader-free PowerVR fallbacku na Moto G73 (zařízení nebylo při stabilizaci 0.39.0 ani při vydání 0.40.0 připojeno; na Galaxy Tab A7 a PC je `standard` cesta ověřená).
-  2. **Etapa IV – Planetarium (plán, neimplementováno):**
-     - spojnice skutečných souhvězdí,
-     - české a další lokalizované názvy souhvězdí,
-     - názvy významných hvězd a planet,
-     - volitelné zobrazení popisků,
-     - interaktivní výběr astronomického objektu a jednoduché vzdělávací informační karty,
-     - režim pozorování oblohy s možností pohodlného rozhlížení po obloze nezávisle na jízdě vláčku,
-     - využití připraveného rozhraní `visible_sky_objects()`,
-     - minimální výkonnostní dopad na slabší Android zařízení,
-     - volitelný experiment: jednoduchý dalekohled nebo zvětšené zobrazení vybraného astronomického objektu.
+  2. **Etapa IV – Planetarium (rozpracováno na `experiment/astronomical-sky-iv`, koncepce v [§14](work/astronomical-sky.md#14-etapa-iv--planetarium-koncepce-a-plán-vedoucí-2026-12-14)):** malé planetárium pro děti, které neumějí číst. Priority: krásné ilustrace souhvězdí, intuitivní ovládání, volné pozorování oblohy a interaktivní dalekohled.
+     - **IV-A Constellations:** 88 souhvězdí ze Stellaria (`western`), spojnice, mapování HIP → HR, doplňkový katalog kotevních hvězd, datově konfigurovaný dětský výběr cca 20 souhvězdí.
+     - **IV-B Constellation Art:** licenčně ověřené ilustrace Johana Meurise na kotevních hvězdách, varianty jemná / malebná / výrazná po výběru.
+     - **IV-C Sky Explorer:** režim pozorování ve 3D (rozhlížení, zenit, zoom, návrat), dotykový výběr souhvězdí, hvězd, planet a Měsíce, kompas, bez nechtěného stavění.
+     - **IV-D Objevování bez čtení:** dotyk → zvýraznění → jemné objevení obrázku; volitelně namluvený český název („To je Lev.“), jen s kvalitním a licenčně vhodným hlasem — jeho absence etapu neblokuje. Zvuky zvířat a delší namluvené informace se nedělají.
+     - **IV-E Telescope:** okulár, zaměření, Měsíc s fází, planety (Venuše s fází, Jupiter s pásy a případně Galileovými měsíci, Saturn se skutečným sklonem prstenců), Plejády, blokace Slunce.
+     - **IV-F Observatory:** malá hvězdárna v Místech jako poslední část, případně samostatně.
+     - Navržené vydání po částech: IV-A–D, pak IV-E, pak IV-F, vždy po vizuální akceptaci.
   3. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 

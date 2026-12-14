@@ -32,7 +32,7 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 | **NASA Deep Star Maps 2020 (`SVS 4851`)** | Špičková fotografická/vědecká mapa (1,7 mld. hvězd z ESA Gaia DR2 + Hipparcos-2 + Tycho-2 + BSC5), equirectangular v ICRF i galaktických souřadnicích. | **Public Domain** (NASA/GSFC SVS). **Kompatibilní s MIT.** | Atribuce *NASA/GSFC Scientific Visualization Studio* + *ESA/Gaia/DPAC*. | Zdroj 4K EXR 34 MB (8K 124 MB). Komprimovaná 2K textura pro hru ~0,5–2 MB APK, 4–8 MB VRAM. | Vyžaduje správné sRGB/linear a ETC2/ASTC kompresi; v 2K/4K ale bodové hvězdy při 65° FOV aliují. | Celoobrazovkový sky shader (trig `atan`/`asin` + texture fetch na každý pixel oblohy). | **Odloženo pro Etapu III** jako zdroj pro stylizovanou, nízkofrekvenční vrstvu **Mléčné dráhy** (~150–400 KB); pro ostré hvězdy v Etapě I vyhodnoceno v prototypu B/C. |
 | **Astronomy Engine** (`cosinekitty/astronomy`) | Výborná: ~1 úhlová minuta oproti USNO NOVAS / JPL (Slunce, Měsíc, planety, fáze, východy/západy, soumraky, konjunkce, zatmění). | **MIT License**. **100 % kompatibilní s MIT.** | Zachování copyright/MIT oznámení při převzetí algoritmů. | Malá knihovna (C/JS/Python; bez velkého katalogu hvězd). | Algoritmy snadno přenositelné do čistého GDScriptu. | Nízká (ephemeris Slunce/Měsíce/planet 1× za sekundu nebo za několik snímků). | **Vybráno pro vývojové ověření a jako hlavní zdroj algoritmů pro Etapy II, III a V.** |
 | **Godot Astronomy** (`roboking123/godot-astronomy`) | Přímý GDScript port `cosinekitty/astronomy` (~1 arcmin). | **MIT License** (zděděno z `cosinekitty/astronomy`; před případným převzetím kódu vždy ověřit aktuální soubor `LICENSE` v repozitáři). | Dle MIT. | GDScript soubory (~stovky KB). | Navrženo pro Godot 4.6+ (kompatibilní s 4.7.2). | Čistý GDScript; pro Etapu I zbytečně obsáhlé (hvězdná sféra potřebuje jen JD + GMST/LST + precesi). | **Referenční / budoucí základ pro Etapy II–V** (preferujeme vlastní štíhlý výběr potřebných funkcí bez těžké závislosti). |
-| **Stellarium** (`Stellarium/stellarium`) | Referenční planetárium, vysoká přesnost. | Kód **GPL-2.0** (nekompatibilní s MIT!). Skycultures většinou **CC BY-SA / CC BY-ND** (často i Free Art License u ilustrací). | Kód ani CC BY-SA/ND skycultures **nelze** přebírat do MIT repozitáře. | Velké (desítky MB). | N/A (C++/Qt). | N/A. | **Pouze jako nezávislá referenční aplikace při vývoji/testování**, nulový přenos kódu či dat. |
+| **Stellarium** (`Stellarium/stellarium`) | Referenční planetárium, vysoká přesnost. | Kód **GPL-2.0** (nekompatibilní s MIT!). Skycultures většinou **CC BY-SA / CC BY-ND** (často i Free Art License u ilustrací). | Kód ani CC BY-SA/ND skycultures **nelze** přebírat do MIT repozitáře. | Velké (desítky MB). | N/A (C++/Qt). | N/A. | Kód **nikdy**. Data skykultury `western` (spojnice) a ilustrace Johana Meurise **přehodnoceny v Etapě IV** jako samostatně licencované datové assety podle vzoru HYG (CC BY-SA datový soubor vedle MIT kódu) — podmínky ověřuje licenční audit IV-A/IV-B (§14.3); do ověření nic z nich nejde do produkce. |
 | **NASA JPL Horizons API** (`ssd-api.jpl.nasa.gov`) | Špičková referenční přesnost efemerid. | **Public Domain** (U.S. Gov, Fair Use pro API). | Citace NASA/JPL. | Online služba (nepoužívá se v runtime!). | N/A (pouze offline/vývojové dotazy). | Nulová v runtime. | **Vývojový a ověřovací zdroj** referenčních hodnot pro nezávislé testy (zejména Etapy II–V a křížová kontrola Etapy I). |
 
 ### Reprodukovatelný offline import katalogu hvězd
@@ -143,13 +143,11 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 - **Výkonový dopad:** Cíl +≤ 0,5 ms na Tab A7 (1 nízko-polygonová sféra s malou ETC2/ASTC texturou, renderovaná jen v hluboké jasné noci).
 - **Testování:** Referenční testy planet proti JPL Horizons (včetně elongace Venuše — Jitřenka vs. Večernice), A/B GPU měření vrstvy Mléčné dráhy na Tab A7, vizuální porovnání úplňku vs. novu.
 
-### Etapa IV – Planetarium
-- **Rozsah:** Jemné spojnice souhvězdí (vlastní čistý MIT dataset nad HR čísly z BSC5); lokalizované české a anglické názvy souhvězdí a nejjasnějších hvězd/planet; volitelné informační popisky; klidný pozorovací režim oblohy (pohled nahoru bez překážejících prvků); identifikace vybrané hvězdy nebo planety ťuknutím (raycast na katalog v `SkyMath` bez kolizních uzlů!); krátké, srozumitelné vzdělávací informace vhodné i pro děti a rodiče.
-- **Závislosti:** Etapa I (HR ID v katalogu), Etapa III (planety), připravenost na překlady z `PLAN.md`.
-- **Akceptační kritéria:** Přesné napojení spojnic na polohy hvězd bez odchylek při rotaci; čistá lokalizace CZ/EN; ťuknutí spolehlivě identifikuje nejbližší jasný objekt v úhlové toleranci; nulový výkonový dopad při vypnutém režimu planetária.
-- **Rizika:** Přehlcení obrazovky popisky na malém telefonu/tabletu; zhoršení čitelnosti dětského UI (režim musí být striktně volitelný a jedním ťuknutím vypnutelný).
-- **Výkonový dopad:** Při vypnutí 0 ms; při zapnutí 1 `ArrayMesh` čar (`PRIMITIVE_LINES`, 1 draw call) + omezený počet viditelných popisků.
-- **Testování:** Jednotkové testy spojnic (všechna HR ID v katalogu) a úhlového výběru hvězdy/planety, UI testy čitelnosti na rozlišení tabletu i telefonu.
+### Etapa IV – Planetarium *(rozpracováno na větvi `experiment/astronomical-sky-iv`; podrobná koncepce a plán v §14)*
+- **Rozsah:** Malé interaktivní planetárium uvnitř Vláčků pro předškolní děti, které neumějí číst: skutečná souhvězdí se spojnicemi (IV-A), profesionální ilustrace souhvězdí ze Stellaria (IV-B), režim pozorování oblohy s dotykovým výběrem a kompasem (IV-C), objevování bez čtení s volitelnými namluvenými českými názvy (IV-D), interaktivní dalekohled (IV-E) a nakonec malá hvězdárna jako herní stavba (IV-F).
+- **Priorita:** krásné ilustrace souhvězdí, intuitivní ovládání, volné pozorování oblohy a interaktivní dalekohled. Hlasový doprovod je volitelný a jeho absence není blokátorem; zvuky zvířat se nedělají.
+- **Závislosti:** Etapa I (HR ID a katalog HYG), Etapa II (Měsíc, fáze), Etapa III (planety, `SkyVisibility`, `visible_sky_objects()`).
+- **Výkonový dopad:** Při vypnutém planetáriu a dalekohledu prakticky 0 ms (lazy inicializace); v režimu pozorování orientačně ≤ 1–2 ms na Galaxy Tab A7, celkový P95 ≤ 40 ms platí dál.
 
 ### Etapa V – Sky Events
 - **Rozsah:** Padající hvězdy; hlavní meteorické roje podle data (Kvadrantidy, Lyridy, Perseidy, Orionidy, Leonidy, Geminidy) vylétající ze svých skutečných radiantů (RA/Dec); detekce zajímavých konjunkcí jasných planet a Měsíce; zatmění Měsíce (zrudnutí v zemském stínu) a případně Slunce; jemné, nepovinné upozornění (malá ikona bez časového tlaku nebo povinných úkolů).
@@ -539,4 +537,84 @@ Závěrečné `Full` nad sloučenou revizí `48d99de` (`-Jobs 1`, včetně oprav
 ### 13.4 Otevřené body a další etapa
 
 - **Fyzické ověření PowerVR fallbacku na Moto G73 chybí:** zařízení nebylo během vývoje ani při vydání `0.40.0` připojeno (ověřeno v `adb devices`), takže pro Moto G73 nejsou žádná čísla Etapy III ani finální stabilizace `0.39.0`. Standardní cesta je ověřená na Galaxy Tab A7 (`25,18 ms` P95) i PC, ale fyzický PowerVR BXM zůstává otevřeným bodem v `PLAN.md`.
-- **Další etapa:** navazuje **Etapa IV – Planetarium** (viz `PLAN.md`: spojnice a lokalizované názvy souhvězdí, popisky hvězd a planet, interaktivní výběr a informační karty nad připraveným `visible_sky_objects()`, režim pozorování oblohy nezávislý na jízdě vláčku a volitelný experiment dalekohledu) a poté **Etapa V – Sky Events**.
+- **Další etapa:** navazuje **Etapa IV – Planetarium** (koncepce a plán v §14) a poté **Etapa V – Sky Events**.
+
+---
+
+## 14. Etapa IV – Planetarium: koncepce a plán (vedoucí, 2026-12-14)
+
+Větev `experiment/astronomical-sky-iv` nad `main` `9cd057d` (vydání `0.40.0`). Vedoucí Claude Opus 5.5 High (Claude Code), pracovník Muse Ember 1.1 Max, primární nezávislé review Gemini 4 Neon High (Antigravity, jen čtení), specializované review Sol 6.2 Medium jen u sporného matematického, architektonického nebo výkonnostního problému. Do `main` se neslučuje, verze, tag ani vydání se nemění bez pokynu uživatele.
+
+### 14.1 Cíl a principy
+
+Malé interaktivní planetárium přirozeně začleněné do Vláčků. Dítě stojí ve vlastní postavené krajině a dívá se na skutečnou oblohu. Primární uživatel je **předškolní dítě, které neumí číst**: učí se pozorováním, obrázky, dotykem a vlastním objevováním, ne textem.
+
+**Pořadí priorit (upřesnění uživatele 2026-12-14):**
+
+1. Krásné ilustrace souhvězdí, které se jemně objeví po dotyku.
+2. Intuitivní ovládání bez čtení (velké ikony, minimum tlačítek, zřetelný návrat).
+3. Volné pozorování oblohy (rozhlížení 360°, zenit, zoom).
+4. Interaktivní dalekohled.
+
+Hlasový doprovod je jen volitelný doplněk (§14.6). Vše plně offline, astronomicky věrohodné, malebné, plynulé na Galaxy Tab A7; všechny vrstvy planetária volitelné a běžné stavění a hraní nenarušují. Pozorování oblohy nesmí záviset na postavené hvězdárně.
+
+### 14.2 Rozdělení a pořadí dílčích etap
+
+| Část | Obsah | Pořadí a podmínka |
+|---|---|---|
+| **IV-A Constellations** | Offline katalog 88 souhvězdí ze Stellaria (`western`), spojnice, mapování HIP → HR/HYG, doplňkový kompaktní katalog kotevních hvězd, dětský výběr | Základ, paralelně s IV-C |
+| **IV-B Constellation Art** | Licenčně ověřený import ilustrací Johana Meurise s kotevními body, vrstva ilustrací s variantami A/B/C | Po licenčním auditu, navazuje na IV-A |
+| **IV-C Sky Explorer** | Režim pozorování oblohy ve 3D, rozhlížení, zoom, dotykový výběr, kompas, izolace od stavění, obnova stavu | Základ, paralelně s IV-A |
+| **IV-D Learning bez čtení** | Objevování dotykem, zvýraznění, jemné objevení obrázku, volitelný namluvený český název, volitelné texty pro rodiče | Integrace IV-A–C |
+| **IV-E Telescope** | Kruhový okulár, zaměření objektu, Měsíc, planety, Jupiterovy měsíce, Saturnovy prstence, Plejády, blokace Slunce | Až po stabilizaci IV-A–D |
+| **IV-F Observatory** | Malá hvězdárna v kategorii Místa (2D i 3D, čtyři období, LOD), cíl postaviček, vstup do pozorování | Poslední; samostatně, pokud vyžaduje změnu navigace nebo ukládání |
+
+IV-A až IV-D tvoří základ planetária. Doporučené rozdělení vydání: **IV-A–D** (planetárium) → **IV-E** (dalekohled) → **IV-F** (hvězdárna), každé po vizuální akceptaci uživatelem. Kvalita prvních částí má přednost před úplností.
+
+### 14.3 IV-A a IV-B – data, licence a import
+
+- **Zdroj:** `Stellarium/stellarium-skycultures`, kultura `western` (`index.json`: `constellations[].id`, `lines` jako polylinie HIP čísel, `common_name`, `image` s `file`, `size` a třemi kotevními body `anchors[].pos` (pixely) ↔ `hip`). Pracovník ověří aktuální strukturu na konkrétní revizi (commit SHA) a zapíše ji do manifestu.
+- **Licenční audit (blokující pro produkci):** zvlášť licence spojnic a kotevních dat, licence ilustrací (předpoklad Free Art License 1.3 u kolekce Johana Meurise — ověřit u konkrétních souborů a revize, ne podle licence aplikace Stellarium, která je GPL), podmínky redistribuce, úprav (ořez, škálování, převod alfy, komprese) a atribuce, oddělení od MIT kódu podle vzoru HYG (`data/astronomy/LICENSE` + `ATTRIBUTION.txt` + manifest). Při nejasnosti asset do produkce nejde; náhradní kandidát kolekce OpenSpace.
+- **Mapování hvězd:** reprodukovatelné HIP → HR/HYG přes `hygdata_v41.csv` (sloupce `hip`, `hr`, `id`). Hvězdy spojnic a kotev, které nejsou v runtime katalogu 5 070 hvězd, jdou do samostatného kompaktního katalogu (`constellation_stars.bin` nebo rozšíření formátu) **jen pro geometrii**; jejich viditelnost jako bodů se tím nemění (fyzická viditelnost dál podle magnitudy a `SkyVisibility`).
+- **Katalog souhvězdí (runtime):** stabilní ID (zkratka IAU), latinský a český název, seznam hvězd, spojnice, referenční bod pro výběr a popisek (střed promítnutých hvězd na sféře), odkaz na ilustraci, klíč budoucí zvukové stopy (`voice_key`), volitelná krátká zajímavost pro rodiče. Velký vůz je podobrazec (asterismus) uvnitř Velké medvědice, ne samostatné souhvězdí.
+- **Dětský výběr:** datový seznam (ne v kódu), výchozí cca 20 souhvězdí z kandidátů zadání posouzených podle rozpoznatelnosti obrázku, viditelnosti z 49° s. š., ročních období a pestrosti. Úplný katalog 88 jen volbou v **☰ → Pro rodiče → Obloha**.
+- **Balení:** import všech dostupných ilustrací do zdrojového katalogu v `tools/astronomy/` (nástroj stahuje podle SHA, zdroje se necommitují ve velikosti, která by zbytečně rostla). Do APK jdou komprimované runtime textury; pokud by plných 88 neúměrně zvětšilo APK, dětský výběr v plné kvalitě a zbytek v menším rozlišení, nebo oddělený offline balíček — rozhodnutí podle naměřených velikostí.
+- **Vizuální integrace ilustrací:** afinní mapování tří kotevních bodů na směry hvězd na sféře (tangentní rovina ve středu kotev), společná rotace s oblohou, okluze hloubkou jako hvězdy, extinkce u horizontu, varianty **A** (téměř průsvitné), **B** (malebné pro děti), **C** (výrazné po výběru). Výchozí: jemné A/B při pozorování, C pro vybrané souhvězdí; nikdy desítky překrývajících se obrázků najednou.
+
+### 14.4 IV-C – Sky Explorer
+
+- Samostatný režim kamery ve stávajícím 3D (ne oddělená aplikace): z nadhledu i z kabiny, rozhlížení 360° v azimutu, náklon až do zenitu, zoom zorného pole, jedno zřetelné tlačítko návratu do původního pohledu.
+- Při vstupu se uloží a při návratu obnoví kamera, zoom, sledované vozidlo, aktivní nástroj, stav simulace a natočení; během pozorování se stavební vstup nevyhodnocuje (žádné nechtěné stavění). Simulace dál běží (vlaky jezdí) — pauza zůstává tak, jak ji dítě nastavilo.
+- Dotykový výběr nad rozšířeným `visible_sky_objects()` s úhlovou tolerancí (velkorysá pro prst), objekty pod horizontem nebo za terénem/stavbou nevybratelné, deterministické pořadí při překryvu (Měsíc/planeta > jasná hvězda > souhvězdí podle vzdálenosti k referenčnímu bodu), druhé ťuknutí na totéž místo střídá kandidáty.
+- Kompas: světové strany ve správném vztahu k mapové konvenci (sever = `−Z`), otáčí se s kamerou, vypnutelný; zvýraznění severu a nápověda k Polárce. Bez magnetometru a GPS.
+
+### 14.5 Ovládání
+
+- V režimu pozorování nejvýš cca 5 velkých ikon: spojnice, obrázky, dalekohled (od IV-E), kompas, návrat; ikona hlasu jen pokud existují nahrávky. Názvy jsou doplněk, výchozí vypnuté.
+- Rozšířené volby v **☰ → Pro rodiče → Obloha**: dětský / úplný katalog, názvy, intenzita ilustrací, kompas, namluvené názvy (jen pokud jsou nahrávky), krátké texty pro rodiče. **Zvuky zvířat se nepřidávají ani jako volba.** Hlavní menu Prostředí se nepřeplňuje.
+- Nastavení jsou preference zařízení v `GraphicsSettings [sky]`, bez změny `WorldStore.VERSION` (dnes 43), pokud k ní nevznikne konkrétní důvod (nejdřív u hvězdárny v IV-F).
+
+### 14.6 IV-D – objevování bez čtení a hlas (upřesnění uživatele 2026-12-14)
+
+- **Základ (povinný):** výběr dotykem → jemné zvýraznění hvězd a spojnic → plynulé objevení ilustrace (varianta C) → možnost přiblížit. Funguje bez textu i bez zvuku.
+- **Volitelný namluvený název:** při výběru souhvězdí, hvězdy, planety nebo Měsíce krátká česká věta typu „To je Lev.“, „To je Jupiter.“. Jen pokud se najde kvalitní, přirozeně znějící a licenčně vhodný český hlas (předem připravené OGG nahrávky distribuované se hrou, offline syntéza jen při přípravě assetů, žádné runtime API).
+- **Absence hlasu není blokátor** dokončení etapy. Připraví se jen lehká infrastruktura: `voice_key` v datech, přehrání nahrávky, pokud existuje, jediná aktivní stopa (rychlé přepínání ruší předchozí), respekt k vypnutí zvuku a hlasitosti, tiché chování při chybějící nahrávce, jazyk jako součást cesty.
+- **Vynecháno:** zvuky zvířat (včetně nastavení v UI) a delší namluvené vzdělávací informace. Krátké textové zajímavosti pro rodiče jsou volitelné, nezbytné pro ovládání nejsou.
+- **Slunce v dalekohledu:** zablokování vizuálně (zavřená clona okuláru, výrazný jednoduchý symbol); věta „Na Slunce se obyčejným dalekohledem nikdy nedíváme.“ jen pokud vznikne hlasová sada.
+
+### 14.7 IV-E – dalekohled
+
+- Kruhový okulár, volné rozhlížení, zoom, automatické zaměření vybraného objektu, snadný návrat; samostatný renderer aktivní jen v režimu dalekohledu (lazy načítání textur).
+- Měsíc ze stávající mapy povrchu (případně vyšší rozlišení jen pro dalekohled) se skutečnou fází a orientací osvětlení. Planety z licenčně vhodných zdrojů (NASA/USGS public domain apod., ne AI): Venuše s fází, Mars, Jupiter s pásy, Saturn s prstenci se skutečným sklonem; Galileovy měsíce z algoritmů Astronomy Engine (MIT) s referenčními testy, pokud integrace zůstane přiměřená, jinak do navazujícího plánu.
+- Hvězdy zůstávají body (ne koule); pro Plejády a hvězdná pole volitelný doplňkový katalog slabších hvězd HYG načítaný jen v dalekohledu.
+- Zřetelně odlišit skutečné zvětšení od výtvarně stylizovaného detailu; poloha a dostupnost objektu vždy skutečné. Slunce je zablokované.
+
+### 14.8 IV-F – hvězdárna
+
+Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na stojanu) v kategorii Místa, 2D i 3D, čtyři období a LOD podle `AGENTS.md`, cíl postaviček, vstup do pozorování nebo dalekohledu. Animace kopule a příchod postaviček nejsou povinné. Pokud vyžaduje rozsáhlou změnu navigace, ukládání nebo architektury staveb, dokončí se samostatně až po vizuální akceptaci IV-A–E.
+
+### 14.9 Výkon, testy a výstupy
+
+- Vypnuté planetárium a dalekohled: prakticky nulová režie (žádné uzly ani textury do prvního vstupu). Planetárium ≤ 1–2 ms na A7; spojnice v jednom batchovaném meshi, ilustrace v atlasu nebo komprimovaných texturách jen pro viditelná souhvězdí, žádný uzel na hvězdu, spojnici ani kotvu, shader-free fallback zachován.
+- A/B benchmark proti `0.40.0` na Galaxy Tab A7 podle zadání (běžná noc, kabina, spojnice, jedna a všechny dětské ilustrace, úplný katalog, rychlé rozhlížení, opakovaný výběr, dalekohled na Měsíc a Jupiter/Saturn, `standard`, automatický den + období), s `-KeepInstalled`; evidence velikostí assetů, APK, paměti, draw callů, prvního otevření a záseků.
+- Testy v existujících tematických sadách (astronomie, `view`, UI, Play) podle zadání; `Full` před předáním větších kroků. HTML galerie ze hry (souhvězdí po vrstvách, čtyři období, planetárium, dalekohled) s datem, časem, polohou, kamerou a revizí.
