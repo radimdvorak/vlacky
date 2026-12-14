@@ -1024,7 +1024,7 @@ func _junction_queue_regressions() -> void:
 		_world._traffic.adopt_network()
 		_to_line(entering)
 		_to_line(opposing)
-		while opposing.progress > 0 and _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering) < 26.0:
+		while opposing.progress > 0 and _world._traffic._car_gap(entering.position, entering.rotation, opposing, entering) < 21.0:
 			opposing.progress -= 0.1
 			opposing.pose()
 		entering.plan = {}
@@ -1358,6 +1358,25 @@ func _junction_queue_regressions() -> void:
 			stub_exited = true
 			break
 	_check(stub_entered and stub_exited, "The car turns round in the stub and drives back out")
+
+	# The same long wait with the bus's only roomy exit blocked by a vehicle in
+	# its merge lane: the bus still never takes the stub exit.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(584, 602), Vector2(1096, 602)]), PackedVector2Array([Vector2(621, 602), Vector2(621, 693)])])
+	var blocked_bus := _junction_car(1, 46.0, -1, "bus")
+	var merge_blocker := _junction_car(0, 96.0, 1)
+	_world._traffic.adopt_network()
+	_aim(blocked_bus, Vector2.RIGHT)
+	_to_line(blocked_bus)
+	blocked_bus.waiting = true
+	blocked_bus.wait_seconds = _world._traffic.PRIORITY_GIVE_UP + 0.5
+	merge_blocker.waiting = true
+	merge_blocker.wait_seconds = _world._traffic.YIELD_AFTER + 1.0
+	_world._traffic._owners[_node_ahead(blocked_bus)] = blocked_bus
+	var blocked_bus_plan: Dictionary = blocked_bus.plan.duplicate(true)
+	_world._traffic._free_exit(blocked_bus)
+	_check(blocked_bus.plan == blocked_bus_plan, "A bus whose roomy exit is blocked by a vehicle still never takes the stub exit")
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace(_sign_layout("T"))
