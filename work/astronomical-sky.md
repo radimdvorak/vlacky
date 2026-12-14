@@ -421,6 +421,13 @@ Výchozí revize `318e79a` (přijatý rozsah). Pracovník Muse Ember 1.1 Max ve 
   - Časy událostí v panelu Obloha používají offset platný v okamžiku události (EU pravidlo pro středoevropské pásmo u zdrojů Herní, Skutečný i Vlastní; 23h/25h civilní okna i pro Skutečný a hybrid). Vlastní čas s explicitním offsetem zůstává pevný; bez něj se zadaný místní čas převádí stejným pravidlem, jakým se zobrazuje.
   - Vypnutí automatu nebo ťuknutí na fázi zachová okamžik (JD) i mimo ruční okno a Zpět vrací přesný průběh i datum (i se sezónní délkou dne).
   - Události sousedních dní se předpočítávají na workeru o dva dny dopředu, takže plynoucí sezónní datum s automatickými obdobími nezpůsobuje pravidelné záseky na hlavním vlákně.
+- **Galaxy Tab A7, finální revize (`dd4b5aa`, běžný provoz, vozidla jedou; `work/benchmarks/astronomical-sky-ii-a7-release-2026-12-14.json`):**
+  - Noc za úplňku: zblízka P95 26,6 ms (průměr 24,2), kabina P95 33,5 ms (26,4).
+  - Noc za novu: zblízka P95 25,4 ms (23,4), kabina P95 32,3 ms (25,6). Rozpočet 40 ms splněn s rezervou.
+  - Automatický den + automatická období (tempo 5 min), přechod Večer → Noc: P95 27,1 ms, 2 snímky nad 45 ms, max 58 ms.
+  - Bez prefetche o dva dny vznikal každé ~3,2 s snímek 40–62 ms (posun sezónního data, synchronní `sun_events`); opraveno.
+  - Změna ročního období: zásek 1,4–1,9 s v 0.38.0 i 0.39.0 (ABBA s dočasným APK `a514c18` + `-SeasonAutoSeconds`), zima v 0.39.0 delší o ~170 ms.
+  - Moto G73 nebyl při stabilizaci připojený; PowerVR fallback je fyzicky ověřený na `aae78df` (§11), stabilizační změny fallbacku (barva tmavé části, krytí, `ImageTexture.update()`) ověřeny jen na PC.
 - **Review Sol (kola 7–13, cílená):** nálezy postupně opraveny. Mimo jiné: P1 skok z hluboké noci do večera při vypnutí automatu, P1 posun data při Zpět, P2 DST u vlastního offsetu a cache oken, P2 prosvítání hvězd, P2 skok jasu oken, P2 adopce 2D v každém snímku, P2 výroba textur oken za běhu, P2 synchronní výpočet událostí. Jeden pokus (odložené zveřejnění data) zavedl nové chyby a byl nahrazen jednodušší variantou.
 - **Známá omezení (nevadí vydání):**
   - Mimo středoevropské pásmo zdroj Skutečný používá aktuální systémový offset i pro události za přechodem DST (Godot nezná historický offset jiných pásem).

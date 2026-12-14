@@ -4,7 +4,8 @@
  "device": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Adreno 610",
  "revisions": {
   "C": "ef161ac (integrace po opravách review kola 7, bez posledních oprav oken a času)",
-  "A": "a514c18 (0.38.0) + jen benchmarková úprava -SeasonAutoSeconds (dočasné APK)"
+  "A": "a514c18 (0.38.0) + jen benchmarková úprava -SeasonAutoSeconds (dočasné APK)",
+  "F": "dd4b5aa (finální integrace po opravách review; poslední úprava oken mění jen jednorázovou stavbu 3D)"
  },
  "method": "tools/experiment-3d-android.ps1, -Profile hitch_gameplay, -Fixture regular (běžný provoz), -FrameGuard off, -HitchNoProbes, -KeepInstalled, renderer auto (shader). Vozidla jela (car/train distance v results.json).",
  "night_fixed": {
@@ -97,7 +98,7 @@
   },
   "note": "Zásek při změně období (podzim ~1,35 s, zima ~1,7–1,9 s) existuje už v 0.38.0; C je v zimě o ~170 ms delší. Vyšší P95 C při 30s obdobích je způsoben posunem data oblohy (viz výše), v produkčním tempu ≥ 5 min P95 26,9 ms."
  },
- "conclusion": "Noc zblízka i v kabině za úplňku i novu splňuje rozpočet A7 (P95 ≤ 40 ms) s rezervou. Automatický den i souběh s obdobími v produkčním tempu drží P95 ≈ 26,9 ms. Zbývající nová drobná špička při posunu sezónního data se opravuje prefetchem; zásek při změně období je předexistující.",
+ "conclusion": "Finální revize: Noc zblízka i v kabině za úplňku i novu splňuje rozpočet A7 (P95 ≤ 40 ms; nejhůř kabina za úplňku 33,5 ms). Automatický den se současnými automatickými obdobími v produkčním tempu má P95 27,1 ms a jen 2 snímky nad 45 ms (před prefetchem o dva dny 9 snímků, pravidelně každé ~3,2 s). Zásek při změně ročního období (~1,4–1,9 s) je předexistující z 0.38.0 (A/B ABBA), zima je v 0.39.0 delší o ~170 ms.",
  "raw_data_dirs": [
   "%TEMP%\\vlacky-asky2-bench-a7-confirm",
   "%TEMP%\\vlacky-tablet-3d-1c04c31db538499bb2ec9385c0274644",
@@ -105,5 +106,62 @@
   "%TEMP%\\vlacky-tablet-3d-569612470fb74a61b3b2297ebad56e7e",
   "%TEMP%\\vlacky-tablet-3d-ec7378ba1f5d4085a99e1353e56355b7",
   "%TEMP%\\vlacky-tablet-3d-abfbfc04b4b444ba94295a1db10bec1f"
- ]
+ ],
+ "final_F": {
+  "night_full_moon": {
+   "near": {
+    "mean_ms": 24.16,
+    "p95_ms": 26.64,
+    "p99_ms": 30.26,
+    "max_ms": 68.16,
+    "draw_calls": 267.2
+   },
+   "cab": {
+    "mean_ms": 26.38,
+    "p95_ms": 33.53,
+    "p99_ms": 40.97,
+    "max_ms": 66.46,
+    "draw_calls": 225.4
+   }
+  },
+  "night_new_moon": {
+   "near": {
+    "mean_ms": 23.44,
+    "p95_ms": 25.37,
+    "p99_ms": 28.11,
+    "max_ms": 58.47,
+    "draw_calls": 232.1
+   },
+   "cab": {
+    "mean_ms": 25.55,
+    "p95_ms": 32.31,
+    "p99_ms": 39.5,
+    "max_ms": 64.3,
+    "draw_calls": 205.9
+   }
+  },
+  "auto_day_plus_seasons_300s_near_75s": {
+   "mean_ms": 23.92,
+   "p95_ms": 27.05,
+   "max_ms": 57.6,
+   "frames_over_45": 2,
+   "phase_change_t_s": 58.48
+  },
+  "auto_day_plus_seasons_30s_near_75s": {
+   "mean_ms": 25.5,
+   "p95_ms": 30.04,
+   "p95_excl_season_change_ms": 28.53,
+   "season_change_ms": [
+    1363,
+    1863
+   ],
+   "frames_over_45": 13
+  },
+  "raw_data_dirs": [
+   "%TEMP%\\vlacky-tablet-3d-66d88d72a14b4115bf05936107cef41d",
+   "%TEMP%\\vlacky-tablet-3d-6548435cc84946a8a36aed73e81fb24f",
+   "%TEMP%\\vlacky-tablet-3d-67ebe2829cf84ef0b12b69301007273b",
+   "%TEMP%\\vlacky-tablet-3d-740e509168a24a5eb0db072dd06c0ee5"
+  ]
+ }
 }

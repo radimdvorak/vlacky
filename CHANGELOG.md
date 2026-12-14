@@ -10,7 +10,7 @@ Na obloze jsou skutečné Slunce a Měsíc s fázemi, přibylo Ráno a voliteln�
 - Nový režim Ráno: krajina se za úsvitu barví do růžova a lampy a okna ještě chvíli svítí.
 - Tlačítko Automaticky nechá den pomalu plynout od rána přes den a večer do noci a zase dokola. Ruční volba Ráno, Den, Večer nebo Noc ho kdykoli vypne.
 - Délka dne se může měnit podle ročního období: v létě dlouhé světlé večery, v zimě dlouhé noci.
-- Noční krajina je malebnější ve 2D i 3D: studená modrá noc, teple svítící okna, lampy, vlaky a auta a dobře čitelné koleje a cesty. Za úplňku je noc stříbřitě světlejší, za novu tmavší, ale pořád hratelná.
+- Noční krajina je malebnější ve 2D i 3D: studená modrá noc, měkce a teple svítící okna s příčkami, lampy, vlaky a auta a dobře čitelné koleje a cesty. Za úplňku je noc stříbřitě světlejší, za novu tmavší, ale pořád hratelná.
 - Na jezírkách se v noci třpytí měsíční odlesk.
 - Denní fáze se přepínají jednou řadou obrázků v nabídce Prostředí. Ve 3D je stejné tlačítko vpravo nahoře, v nadhledu i v kabině, a přepíná i roční období.
 - Rodiče najdou v nabídce ☰ → Obloha pokročilé nastavení: délku automatického dne, zdroj času (herní, skutečný, vlastní datum), polohu na Zemi, styl Měsíce a hvězd a východ a západ Slunce i fázi Měsíce pro zobrazený den.
