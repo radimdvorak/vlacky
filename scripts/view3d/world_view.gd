@@ -61,6 +61,7 @@ var _window_tex_cache: Array = []
 var _window_bake_started := false
 var _window_worker_bakes := 0
 var _window_main_bakes := 0
+var _window_build_bakes := 0
 var _window_step_tex_applied := true
 var _window_tex_exact := true
 ## Test hook (review P3 round 6): steps whose worker images `_poll`
@@ -3204,6 +3205,7 @@ func _discard_window_bake_tasks() -> void:
 	_window_bake_started = false
 	_window_worker_bakes = 0
 	_window_main_bakes = 0
+	_window_build_bakes = 0
 	_window_step_tex_applied = true
 	_window_hold_steps = []
 
@@ -3259,6 +3261,16 @@ func _build_window_batch() -> void:
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_windows_intensity_cached = roundi(_windows_intensity() * 20.0) / 20.0
 	_windows_night_cached = _windows_intensity_cached >= 0.98
+	# Synchronous bake of ONLY the current step (review P2 round 7):
+	# one 96x96 image (~5 ms on PC) so windows carry their exact
+	# texture from the first frame and no later worker delivery can
+	# change brightness at this intensity. All other steps stay on
+	# the worker pool. At intensity 0 (Day) the legacy glass needs
+	# no texture at all.
+	var build_step := clampi(roundi(_windows_intensity_cached * 20.0), 0, 20)
+	if build_step >= 1 and _window_images[build_step] == null:
+		_window_images[build_step] = _bake_window_step_image(build_step)
+		_window_build_bakes += 1
 	batch.material_override = _window_material_for(_windows_intensity_cached)
 	static_root.add_child(batch)
 	_night_windows = batch
@@ -3309,21 +3321,23 @@ func _window_material_for(intensity: float) -> Material:
 		return _window_day_material()
 	var warm := _window_night_material()
 	var clamped := clampf(intensity, 0.0, 1.0)
-	# Pattern contrast ramp (reviews P2 rounds 3-6): the step's pane
+	# Pattern contrast ramp (reviews P2 rounds 3-7): the step's pane
 	# texture comes from worker-baked images (started at the 3D
-	# build); on the main thread this only uploads once per step or
-	# swaps references — no texel work, no mipmaps, never a blocking
-	# wait. While the worker has not finished the step, the nearest
-	# finished step AT OR BELOW it stands in (never a higher step's
-	# stronger pattern); with none finished yet, smooth textureless
-	# warm glass with the requested intensity's own albedo factor
-	# and emission — windows glow correctly from the first frame
-	# (review P2 round 6, was: day glass until delivery, then a
-	# brightness jump). `_sync_night_windows` retries once the exact
-	# step image lands; the swap then changes only the pattern.
+	# build, with the build-time step baked synchronously there);
+	# on the main thread this only uploads once per step or swaps
+	# references — no texel work, no mipmaps, never a blocking wait.
+	# While the worker has not finished the step, the nearest
+	# finished step AT OR BELOW it stands in (never higher); with
+	# none finished yet at the requested step the legacy day glass
+	# shows until the first step image lands (`_sync_night_windows`
+	# retries). Smooth textureless warm glass is never used: it
+	# changed brightness by the flat texel (~15 %) on delivery.
 	var step := clampi(roundi(clamped * 20.0), 0, 20)
 	var tex := _window_texture_for_step(step)
-	_window_step_tex_applied = tex != null and _window_tex_exact
+	if tex == null:
+		_window_step_tex_applied = false
+		return _window_day_material()
+	_window_step_tex_applied = _window_tex_exact
 	warm.emission_energy_multiplier = clamped
 	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
 	_window_warm_tex = tex
