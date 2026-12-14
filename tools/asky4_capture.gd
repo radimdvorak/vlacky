@@ -192,6 +192,42 @@ func run() -> void:
 	_aim(195.0, 38.0, 55.0)
 	await _frames(150)
 	await _shot("explore_all_art", "Režim všech obrázků (jemný uložený styl)")
+	# A bright star inside a constellation: the star wins the tap
+	# and the layer only boosts its lines (set_highlighted, no art).
+	var inside_star: Dictionary = {}
+	var inside_constellation := ""
+	for entry in sky_objects:
+		var star_found: Dictionary = entry
+		if str(star_found.get("kind", "")) != "star":
+			continue
+		var sdir: Vector3 = star_found["dir"]
+		for centry in sky_objects:
+			var c_found: Dictionary = centry
+			if str(c_found.get("kind", "")) != "constellation" or float(c_found.get("radius_deg", 0.0)) <= 0.0:
+				continue
+			if rad_to_deg(sdir.angle_to(c_found["dir"] as Vector3)) <= float(c_found["radius_deg"]):
+				inside_star = star_found
+				inside_constellation = str(c_found.get("body_key", ""))
+				break
+		if not inside_star.is_empty():
+			break
+	if not inside_star.is_empty():
+		_aim_dir(inside_star, 45.0)
+		explorer.tap_at(root.get_visible_rect().size * 0.5)
+		if str((explorer.selected as Dictionary).get("kind", "")) == "star":
+			await _frames(60)
+			await _shot("selection_star_in_constellation", "Hvězda uvnitř souhvězdí %s (zvýrazněné spojnice, bez obrázku)" % inside_constellation)
+		else:
+			push_error("ASKY4 star-in-constellation tap missed the star")
+			_rejected += 1
+	else:
+		push_error("ASKY4 no bright star inside a constellation at the pinned instant")
+		_rejected += 1
+	# Icon states: lines off (dimmed) with all artwork on.
+	explorer._toggle_lines()
+	_aim(195.0, 38.0, 55.0)
+	await _frames(60)
+	await _shot("icons_lines_off", "Stav ikon: spojnice vypnuty (bledá ikona), obrázky všech")
 	explorer.exit()
 	await _frames(10)
 	world.set_view_mode(0)
@@ -200,7 +236,7 @@ func run() -> void:
 	await _frames(10)
 	world._sky_panel.scroll_body(100000.0)
 	await _frames(10)
-	await _shot("parents_sky", "Pro rodiče -> Obloha (řádek Kompas a Názvy objektů dole)")
+	await _shot("parents_sky", "Pro rodiče -> Obloha (řádky Kompas, Názvy objektů a Namluvené názvy dole)")
 	_finish()
 
 

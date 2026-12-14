@@ -251,14 +251,83 @@ sada iv-c `%TEMP%\vlacky-asky4-renders\iv-c\tablet\` (2000×1200) a
 `metadata.json` (JD, lokální čas, poloha 49/16, póza kamery, az/el/fov
 exploreru, výběr, stav souhvězdí, revize gitu).
 
+## Kolo 3: opravy po nezávislém review + napojení hlasu IV-D
+
+Báze po FF na `11a2cfd` (hlas IV-D). Opravy po bodech review
+(Gemini 4 Neon High):
+
+- **P1 #1** Ikony spojnic/obrázků nyní čtou klíče `lines`/`art`
+  z `_constellation_modes()` (dříve vždy bledé); testovány stavy
+  off/selected/all.
+- **P1 #3** Vstupní hvězda se skrývá i při otevřeném menu toolbaru
+  (`picker_open()`), cab pickeru a kině (`_popovers_open()`),
+  `enter()` všechna menu zavírá; v `ViewMode._input` se neaktivní
+  explorer volá až po popover větvích, aktivní hned za modal/pauzu.
+- **P2 #5** Android Zpět: `NOTIFICATION_WM_GO_BACK_REQUEST`
+  v `ViewMode` při aktivním exploreru → `exit()` + potlačení quitu
+  (`auto_accept_quit=false`, obnova odloženě); mimo explorer beze
+  změny (žádné `quit_on_go_back` precedent v projektu nebyl).
+  Ověřeno simulací notifikace v testu; na zařízení neověřeno.
+- **P2 #6/#7** Hvězda uvnitř souhvězdí → jen `set_highlighted(id)`
+  přes defenzivní `has_method` na vrstvě (API paralelního vlákna
+  v této větvi zatím není; bez API se souhvězdí neoznačuje a
+  obrázek se nikdy neukáže). Souhvězdí → `set_selected` + styl C
+  jen při art režimu `selected`; v `all` se styl nepřepisuje a po
+  zrušení výběru se předvýběrový styl obnoví (`_style_forced`).
+- **P2 #8** Živý výběr podle `id`: `refresh_selection_dir()`
+  (throttle 200 ms z `update_camera`) přepočítá směr z čerstvého
+  snímku deskriptorů; při západu/zmizení výběr sám zruší. Kroužek
+  počítá přesnou inverzí `_to_viewport_point()` (`_to_logical_point`
+  + projekce offsetu o úhlový poloměr). Test posunem JD +20 min.
+- **P2 #9** Asterismus (`kind: "asterism"`, Velký vůz) se nikdy
+  nevybírá samostatně (picker skupina -1); ťuk do oblasti vybere
+  Velkou medvědici (UMa). Zdůvodnění u `SkyPicker.group_of`.
+- **P2 #12** Aktivní explorer spotřebuje všechny pointer/touch/
+  klávesové/gestové eventy (`_consume`), kromě emulace dotyku
+  z myši (`DEVICE_ID_EMULATION` zůstává false); nic nepropadne
+  do `Main`.
+- **P2 #13** Klasická obloha, `renderer_kind == "off"` i ruční Den
+  režim rovnou ukončí (`refresh_entry` auto-exit s plnou obnovou).
+- **Kosmetika vedoucího** U vybraného souhvězdí se nekreslí velký
+  kruh výběru (zpětná vazba = obrázek A spojnice); kroužek jen
+  u bodových objektů.
+- **P3** Okluze souhvězdí po paprsku prstu (`dir`), třetí prst se
+  nesleduje (pinch prvních dvou přežije jeho puštění), `Orion` →
+  `Ori` v testu, `sky_voice_checks` bez zápisů do `user://`,
+  `SkyVoice._enabled()` jen živá property.
+
+Hlas IV-D napojen: preference `voice_enabled` (výchozí false)
+v `SkyState`/`GraphicsSettings [sky]` + CLI `--sky-voice=on|off`;
+panel Obloha má plný řádek „Namluvené názvy" s ikonou reproduktoru
+(žádná ikona navíc v režimu pozorování). Explorer vytváří
+`SkyVoice` uzel lazy až při prvním hraní, před každým `play()`
+synchronizuje živou preferenci a používá
+`SkyVoice.voice_key_for(descriptor)` (mapování §3 iv-voice
+dokumentu: souhvězdí z deskriptoru, planeta `planet.*`, Měsíc,
+Slunce jen `safety.sun`, hvězdy HR tabulkou). Rychlý výběr se
+v jediném přehrávači nahrazuje; ve výchozím stavu se nic nenačte;
+ztlumená SFX sběrnice respektována samotným `SkyVoice`.
+
+Testy: view 10189 PASS (nové kontroly P1/P2/P3 + hlas + živý
+výběr + Zpět simulace), advanced_play 1170 PASS (hlasové kontroly
+včetně mapování klíčů), Full 16148 PASS
+(`%TEMP%\vlacky-tests-4ce184e150eb4332ba44ecc979e647b9\results.json`).
+Rendery iv-c3 (tablet, 14 snímků, rejected=0): výběr Lva bez
+kroužku, hvězda (Sirius) uvnitř souhvězdí s kroužkem u hvězdy,
+stav ikon (spojnice vypnuty = bledá ikona), Pro rodiče → Obloha
+s řádkem hlasu. Zvýraznění spojnic hvězdou bude viditelné až po
+sloučení paralelní větve s `set_highlighted` (v této větvi API
+zatím chybí — volání je defenzivní a testované jen když existuje).
+
 ## Rizika a neověřené body
 
 - **Skutečný dotyk na tabletu neověřen.** Gesta jsou testována
   syntetickými `InputEventScreenTouch/Drag` (stejný mechanismus jako
   ostatní 3D testy) a rendery na PC; prsty na zařízení, latence a
   rohové případy pinch mohou odhalit ladění prahů (14 px ťuk, pinch span).
-- Android Back: předpoklad, že systémové tlačítko přichází jako
-  KEY_ESCAPE/`ui_cancel`; neověřeno na zařízení (Godot standard).
+- Android Back: obslouženo přes `NOTIFICATION_WM_GO_BACK_REQUEST`
+  (kolo 3) a ověřeno simulací v testu; na reálném zařízení
+  neověřeno (chování `quit_on_go_back`/`auto_accept_quit`).
 - Chase kamera: pozorovatel stojí u vozidla (odchylka od chase offsetu
   zdokumentovaná výše).
 - Okluze pokrývá jen statickou scénu a max 8 paprsků na ťuk; husté

@@ -6,10 +6,9 @@ extends Node
 ## Výchozí stav je vypnutý (`voice_enabled = false`): bez explicitního
 ## zapnutí přehrávač nic nepřehrává ani nenačítá (nevzniká ani
 ## AudioStreamPlayer). Zapnutí patří do rodičovského panelu Obloha
-## (GraphicsSettings [sky] voice_enabled). Vlastník uzel zapne buď přímo
-## property `voice_enabled`, nebo nastaví `settings_path` na graphics.cfg;
-## platný klíč [sky] voice_enabled se pak při každém play() čte jen pro
-## čtení a má přednost (klíč v sky_defaults doplní vedoucí s panelem).
+## (GraphicsSettings [sky] voice_enabled). Vlastník (Sky Explorer)
+## synchronizuje property `voice_enabled` z živé SkyState preference
+## před každým play(); tento soubor žádný ConfigFile nečte.
 ##
 ## Hlas jde přes sběrnici SFX (`AudioSettings.sfx_player()`), takže
 ## respektuje hlasitost efektů z audio.cfg stejné jako ostatní zvuky;
@@ -32,12 +31,33 @@ const DEBOUNCE_MSEC := 150
 const CACHE_MAX := 8
 const _KEY_CHARS := "abcdefghijklmnopqrstuvwxyz0123456789_."
 
+## Deskriptor hvězdy (name_key "hr<HR>") -> klíč nahrávky pro 16
+## pojmenovaných jasných hvězd (work/astronomical-sky-iv-voice.md §3;
+## HR čísla ověřena proti HYG katalogu).
+const STAR_VOICE_KEYS := {
+	"hr424": "star.polaris",
+	"hr2491": "star.sirius",
+	"hr7001": "star.vega",
+	"hr5340": "star.arcturus",
+	"hr1708": "star.capella",
+	"hr1713": "star.rigel",
+	"hr2061": "star.betelgeuse",
+	"hr2943": "star.procyon",
+	"hr1457": "star.aldebaran",
+	"hr7557": "star.altair",
+	"hr7924": "star.deneb",
+	"hr3982": "star.regulus",
+	"hr5056": "star.spica",
+	"hr6134": "star.antares",
+	"hr2891": "star.castor",
+	"hr2990": "star.pollux",
+}
+
 ## Jazyk nahrávek; cesta je res://data/voice/<language>/<voice_key>.ogg.
 var language := "cs"
-## Výchozí vypnuto: hlas se zapíná jen explicitně (panel Obloha).
+## Výchozí vypnuto: hlas se zapíná jen explicitně (panel Obloha);
+## vlastník sem před play() zapíše živou SkyState preferenci.
 var voice_enabled := false
-## Volitelná cesta ke graphics.cfg; platný [sky] voice_enabled má přednost.
-var settings_path := ""
 ## Vzniká až při prvním skutečném přehrání; testy a diagnostika ho čtou.
 var player: AudioStreamPlayer = null
 
@@ -107,6 +127,32 @@ func playing_key() -> String:
 	return _playing_key
 
 
+## Mapování deskriptoru výběru na voice_key nahrávky dle §3
+## work/astronomical-sky-iv-voice.md: souhvězdí/asterismus přímo
+## (voice_key deskriptoru), planeta "planet."+name_key, Měsíc "moon",
+## Slunce jen varovná věta "safety.sun" (nikdy se neříká jeho jméno
+## jako cíl), pojmenované hvězdy tabulkou STAR_VOICE_KEYS.
+## Neznámé druhy a hvězdy mimo tabulku vrací "" (tiché nic).
+static func voice_key_for(descriptor: Dictionary) -> String:
+	match str(descriptor.get("kind", "")):
+		"constellation", "asterism":
+			var key := str(descriptor.get("voice_key", ""))
+			if key.is_empty():
+				key = str(descriptor.get("name_key", ""))
+			return key
+		"planet":
+			var name_key := str(descriptor.get("name_key", descriptor.get("body_key", "")))
+			return "planet." + name_key if not name_key.is_empty() else ""
+		"moon":
+			return "moon"
+		"sun":
+			return "safety.sun"
+		"star":
+			return str(STAR_VOICE_KEYS.get(str(descriptor.get("name_key", "")), ""))
+		_:
+			return ""
+
+
 func _on_finished() -> void:
 	_playing_key = ""
 
@@ -116,13 +162,8 @@ func _path(voice_key: String) -> String:
 
 
 func _enabled() -> bool:
-	if settings_path != "":
-		var config := ConfigFile.new()
-		if config.load(settings_path) == OK \
-				and config.has_section_key("sky", "voice_enabled"):
-			var value = config.get_value("sky", "voice_enabled")
-			if value is bool:
-				return value
+	# Live preference only: the owner syncs voice_enabled from
+	# SkyState before play(); no file is read per play.
 	return voice_enabled
 
 

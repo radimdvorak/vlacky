@@ -9,7 +9,7 @@ extends CanvasLayer
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const BODY_TOP := 64.0
 const BODY_FOOT := 76.0
-const CONTENT_HEIGHT := 1296.0
+const CONTENT_HEIGHT := 1348.0
 const TAP_DISTANCE := 16.0
 ## Zeměpisné předvolby: výchozí střední Evropa a tři srovnávací šířky na
 ## stejném poledníku 16° v. d., aby se měnila jen šířka.
@@ -246,6 +246,8 @@ func _relayout() -> void:
 	# object names after a tap (default off).
 	_targets["compass"] = _row(0, 1244, bw * 0.5 - 3.0, 44)
 	_targets["names"] = _row(bw * 0.5 + 3.0, 1244, bw * 0.5 - 3.0, 44)
+	# Etapa IV-D: spoken Czech names (default off; full-width row).
+	_targets["voice"] = _row(0, 1296, bw, 44)
 	_targets["close"] = _at(width / s - 204, height / s - 64, 180, 48)
 	if _surface != null: _surface.queue_redraw()
 
@@ -298,6 +300,9 @@ func _activate(target: String) -> void:
 		_changed()
 	elif target == "names":
 		state.names_enabled = not state.names_enabled
+		_changed()
+	elif target == "voice":
+		state.voice_enabled = not state.voice_enabled
 		_changed()
 	elif target == "day_auto_toggle":
 		if _world.has_method("set_day_auto"): _world.set_day_auto(not _world._day_auto)
@@ -497,6 +502,9 @@ func _paint() -> void:
 	_label_in_body("Pozorování oblohy", _row(0, 1216, bw, 24), section_color, 16)
 	_button("compass", button_color, ink, surface_color, "Kompas", state != null and state.compass, 17)
 	_button("names", button_color, ink, surface_color, "Názvy objektů", state != null and state.names_enabled, 17)
+	_button("voice", button_color, ink, surface_color, "Namluvené názvy", state != null and state.voice_enabled, 17)
+	if state != null:
+		_speaker_icon(_targets["voice"], surface_color if state.voice_enabled else ink, state.voice_enabled)
 	_button("close", button_color, ink, surface_color, "Zavřít", false, 18)
 
 
@@ -513,6 +521,26 @@ func _button(target: String, fill: Color, ink: Color, on_ink: Color, label: Stri
 	style.set_corner_radius_all(roundi(14 * _scale))
 	_surface.draw_style_box(style, rect)
 	_text(label, rect, on_ink if chosen else ink, pixels, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## Small speaker glyph at the left of the voice row: body plus two
+## sound arcs when on, body only when off. Parents only - the
+## observation mode itself carries no extra voice icon.
+func _speaker_icon(rect: Rect2, color: Color, on: bool) -> void:
+	if not _body_rect.encloses(rect):
+		return
+	var s := _scale
+	var x := rect.position.x + 16.0 * s
+	var cy := rect.get_center().y
+	var body := PackedVector2Array([
+		Vector2(x, cy - 4.0 * s), Vector2(x + 6.0 * s, cy - 4.0 * s),
+		Vector2(x + 12.0 * s, cy - 10.0 * s), Vector2(x + 12.0 * s, cy + 10.0 * s),
+		Vector2(x + 6.0 * s, cy + 4.0 * s), Vector2(x, cy + 4.0 * s),
+	])
+	_surface.draw_colored_polygon(body, color)
+	if on:
+		_surface.draw_arc(Vector2(x + 12.0 * s, cy), 7.0 * s, -0.9, 0.9, 10, color, maxf(1.5, 2.0 * s), true)
+		_surface.draw_arc(Vector2(x + 12.0 * s, cy), 12.0 * s, -0.9, 0.9, 12, color, maxf(1.5, 2.0 * s), true)
 
 
 func _text(label: String, rect: Rect2, color: Color, pixels: int, alignment: HorizontalAlignment) -> void:

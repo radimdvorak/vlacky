@@ -886,6 +886,7 @@ func _sky_explorer_checks() -> void:
 	var time_before: String = state.time_mode
 	var compass_before: bool = state.compass
 	var names_before: bool = state.names_enabled
+	var voice_before: bool = state.voice_enabled
 	var auto_before: bool = _world._day_auto
 	var auto_minutes_before: int = _world._day_auto_minutes
 	# The day-clock checks leave the world on the map; observing
@@ -933,6 +934,39 @@ func _sky_explorer_checks() -> void:
 		if explorer.entry_shown():
 			break
 	_check(explorer.entry_shown(), "Night brings the entry star back")
+	# P1 #3: the entry star must never steal taps from open menus.
+	var tb = _world._toolbar
+	var group0: int = int(tb.group_keys()[0])
+	tb._group_panels[group0].show()
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and explorer._popovers_open(), "Entry star hides while a toolbar menu is open")
+	tb.close_menus()
+	explorer.refresh_entry()
+	_check(explorer.entry_shown(), "Entry star returns when the menu closes")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and view._env_open, "Entry star hides while the Environment popover is open")
+	_escape_key()
+	await process_frame
+	explorer.refresh_entry()
+	_check(explorer.entry_shown() and not view._env_open, "Entry star returns after the popover closes")
+	view._cab_picker.opened = true  # open() needs cab choices; only the flag matters here
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and view._cab_picker.opened, "Entry star hides while the cab picker is open")
+	view._cab_picker.close()
+	_world._start_cinema()
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and _world._cinema, "Entry star hides during cinema")
+	_world._stop_cinema()
+	explorer.refresh_entry()
+	_check(explorer.entry_shown(), "Entry star returns after cinema")
+	tb._group_panels[group0].show()
+	_check(explorer.enter() and not tb.picker_open(), "Entering observation closes open menus")
+	_escape_key()
+	await process_frame
+	_check(not explorer.active, "Escape leaves after the menu-closing entry")
 	_world.set_simulation_paused(true)
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
@@ -948,6 +982,14 @@ func _sky_explorer_checks() -> void:
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active and view.mode == ViewMode.LANDSCAPE, "Entry star opens observation inside the landscape view")
+	# P2 #12: while active the explorer consumes every event kind.
+	var key_probe := InputEventKey.new()
+	key_probe.physical_keycode = KEY_A
+	key_probe.pressed = true
+	_check(explorer.handle_input(key_probe), "Explorer consumes key events while active")
+	var motion_probe := InputEventMouseMotion.new()
+	motion_probe.position = Vector2(640, 360)
+	_check(explorer.handle_input(motion_probe), "Explorer consumes pointer motion while active")
 	_check(not _world._toolbar.visible and not view._env_button.visible and not view._bird_button.visible and not view._cab_button.visible, "Building toolbar and 3D HUD hide while observing")
 	explorer.fov_deg = 30.0
 	explorer.update_camera(0.0)
@@ -985,6 +1027,20 @@ func _sky_explorer_checks() -> void:
 	_touch(42, false, Vector2(800, 360))
 	_touch(41, false, Vector2(540, 360))
 	_check(absf(explorer.fov_deg - 60.0 * 200.0 / 260.0) < 1.5, "Two-finger pinch zooms the field of view")
+	# P3: a third finger joins nothing and cannot break the pinch.
+	explorer.fov_deg = 60.0
+	_touch(61, true, Vector2(540, 360))
+	_touch(62, true, Vector2(740, 360))
+	_touch(63, true, Vector2(900, 360))
+	_check(explorer._touches.size() == 2, "Third finger is not tracked")
+	_drag(62, Vector2(800, 360), Vector2(60, 0))
+	var fov_after_pinch: float = explorer.fov_deg
+	_touch(63, false, Vector2(900, 360))
+	_drag(62, Vector2(860, 360), Vector2(60, 0))
+	_check(absf(explorer.fov_deg - fov_after_pinch) > 1.0, "Pinch keeps working after the third finger lifts")
+	_touch(62, false, Vector2(860, 360))
+	_touch(61, false, Vector2(540, 360))
+	explorer.fov_deg = 60.0
 	# Constellations (IV-A/B merged): entering stages the observation
 	# defaults, the slots cycle the layer modes, and a tap inside a
 	# candidate's radius selects it below every point object.
@@ -1002,6 +1058,15 @@ func _sky_explorer_checks() -> void:
 	_check(state.constellation_art_mode == "all", "Pictures icon shows all artwork")
 	_touch_tap(52, (explorer._rects["pictures"] as Rect2).get_center())
 	_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only")
+	# P1 #1: slot icon alpha follows the live layer modes.
+	sky.set_constellation_lines_mode("off")
+	_check(is_equal_approx(explorer._mode_alpha("lines"), 0.38), "Lines icon dims in the off mode")
+	sky.set_constellation_lines_mode("all")
+	_check(is_equal_approx(explorer._mode_alpha("lines"), 1.0), "Lines icon is full in the all mode")
+	_check(is_equal_approx(explorer._mode_alpha("art"), 0.65), "Pictures icon dims in the selected mode")
+	sky.set_constellation_art_mode("off")
+	_check(is_equal_approx(explorer._mode_alpha("art"), 0.38), "Pictures icon dims in the off mode")
+	sky.set_constellation_art_mode("selected")
 	var sky_objects: Array = sky.visible_sky_objects(true, 3.0)
 	var constellation: Dictionary = {}
 	var point_objects: Array = []
@@ -1018,7 +1083,7 @@ func _sky_explorer_checks() -> void:
 		# January night) when one sits clear of point objects beyond
 		# the tap tolerance; otherwise any far kids constellation.
 		var chosen_preferred := false
-		for wanted in ["Leo", "Orion"]:
+		for wanted in ["Leo", "Ori"]:  # catalog id is Ori, not Orion (review P3)
 			for entry in sky_objects:
 				var found: Dictionary = entry
 				if str(found.get("kind", "")) != "constellation" or str(found.get("body_key", "")) != wanted or float(found.get("radius_deg", 0.0)) <= 0.0:
@@ -1059,12 +1124,25 @@ func _sky_explorer_checks() -> void:
 		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation selection reaches the layer state")
 		_check(state.constellation_style == "C", "Constellation pick reveals style C artwork")
 		_check(state.constellation_art_mode != "off", "Artwork is on for the selected constellation")
+		_check(explorer.selection_ring().is_empty(), "No selection ring around a picked constellation (artwork is the feedback)")
 		# Back to all-available artwork: the gentle saved style, not
 		# the style-C reveal the pick just forced.
 		_touch_tap(54, (explorer._rects["pictures"] as Rect2).get_center())
 		_check(state.constellation_art_mode == "all" and state.constellation_style == "B", "Pictures icon shows all artwork in the gentle saved style")
 		_touch_tap(55, (explorer._rects["pictures"] as Rect2).get_center())
 		_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only after a pick")
+		# P2 #6: in all-artwork mode a constellation pick must not
+		# force the global style C; clearing restores nothing.
+		sky.set_constellation_art_mode("all")
+		sky.set_constellation_style("B")
+		explorer.selected = constellation.duplicate()
+		explorer._sync_constellation_selection("", "")
+		_check(state.constellation_style == "B", "Style C is not forced while all artwork shows")
+		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation still selects in all-artwork mode")
+		explorer.selected = {}
+		explorer._sync_constellation_selection("constellation")
+		_check(state.constellation_style == "B" and state.constellation_selected == "", "Clearing in all-artwork mode hides the pick and keeps the style")
+		sky.set_constellation_art_mode("selected")
 	# A bright star inside a constellation wins the tap, and its
 	# constellation is gently marked in the layer behind it.
 	var inside_star: Dictionary = {}
@@ -1100,7 +1178,11 @@ func _sky_explorer_checks() -> void:
 		explorer.update_camera(0.0)
 		var inside_pick: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
 		_check(str(inside_pick.get("id", "")) == str(inside_star["id"]) and str(inside_pick.get("kind", "")) == "star", "Star inside a constellation wins the tap over the area")
-		_check(state.constellation_selected == inside_constellation, "Containing constellation is gently marked behind the star")
+		_check(explorer._highlighted == inside_constellation, "Star inside a constellation highlights its lines only")
+		_check(state.constellation_selected == "", "Star pick shows no constellation artwork")
+		var layer_now = sky.constellation_layer
+		if layer_now != null and layer_now.has_method("set_highlighted"):
+			_check(str(layer_now.get("_highlighted")) == inside_constellation, "Layer received set_highlighted for the containing constellation")
 	# Centre-tap picking on the deterministic night (2025-01-16:
 	# Mars/Jupiter high, Moon low in the east).
 	var objects: Array = sky.visible_sky_objects(true, 3.0)
@@ -1144,13 +1226,59 @@ func _sky_explorer_checks() -> void:
 		var picked: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
 		_check(str(picked.get("id", "")) == str(target["id"]), "Centre tap picks the %s under the finger" % str(target["kind"]))
 	_check(seen.size() >= 3 and str(seen[0]) == str(moon["id"]), "Selection signal reports each picked object")
+	# Spoken names (IV-D): default off loads nothing; on, a pick
+	# starts its sentence and a fast re-pick replaces it.
+	_check(explorer.voice_node() == null, "Voice preference off: picks create no voice node")
+	state.voice_enabled = true
+	var planet_dir: Vector3 = planet["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(planet_dir.x, -planet_dir.z)), 360.0)
+	explorer.el_deg = float(planet["alt_deg"])
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var voice_now = explorer.voice_node()
+	_check(voice_now != null and int(voice_now.get("_started")) >= 1, "Voice on: a planet pick starts its spoken name")
+	_check(str(voice_now.get("_last_key")) == "planet." + str(planet.get("name_key", planet.get("body_key", ""))), "Spoken key follows the planet mapping")
+	var moon_dir: Vector3 = moon["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(moon_dir.x, -moon_dir.z)), 360.0)
+	explorer.el_deg = float(moon["alt_deg"])
+	explorer.update_camera(0.0)
+	var started_before_moon: int = int(voice_now.get("_started"))
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	_check(int(voice_now.get("_started")) == started_before_moon + 1 and str(voice_now.get("_last_key")) == "moon", "Fast re-pick replaces the sentence (no pile-up)")
+	state.voice_enabled = voice_before
+	explorer._stop_voice()
+	# Live selection (P2 #8): the pick tracks its object as JD flows.
+	var star_dir2: Vector3 = star["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(star_dir2.x, -star_dir2.z)), 360.0)
+	explorer.el_deg = float(star["alt_deg"])
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var star_dir_before: Vector3 = explorer.selected["dir"]
+	state.set_custom_datetime(2025, 1, 16, 21, 20, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
+	_check(str(explorer.selected.get("id", "")) == str(star["id"]) and rad_to_deg(star_dir_before.angle_to(explorer.selected["dir"] as Vector3)) > 1.0, "Live selection tracks the star as time flows")
+	var ring_now: Dictionary = explorer.selection_ring()
+	var expected_center: Vector2 = explorer._to_logical_point(view.view.camera.unproject_position(explorer._eye + (explorer.selected["dir"] as Vector3).normalized() * 100.0))
+	_check(not ring_now.is_empty() and (ring_now["center"] as Vector2).distance_to(expected_center) < 1.5, "Selection ring centre is the exact inverse projection")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
 	var star_containing := ""
 	for entry in sky_objects:
 		var c_found: Dictionary = entry
 		if str(c_found.get("kind", "")) == "constellation" and float(c_found.get("radius_deg", 0.0)) > 0.0 and rad_to_deg((star["dir"] as Vector3).angle_to(c_found["dir"] as Vector3)) <= float(c_found["radius_deg"]):
 			star_containing = str(c_found.get("body_key", ""))
 			break
-	_check(state.constellation_selected == star_containing, "Point picks hide the constellation unless the object sits inside it (then it stays gently marked)")
+	if star_containing.is_empty():
+		_check(state.constellation_selected == "" and explorer._highlighted == "", "Point picks away from constellations hide the highlight")
+	else:
+		_check(explorer._highlighted == star_containing and state.constellation_selected == "", "Star inside a constellation keeps only the gentle highlight")
 	var empty_found := false
 	for az_step in 12:
 		if empty_found:
@@ -1165,6 +1293,21 @@ func _sky_explorer_checks() -> void:
 				break
 	_check(empty_found and explorer.selected.is_empty(), "Tap on empty sky clears the selection")
 	_check(bool(cleared[0]), "Cleared signal fires when the selection empties")
+	# Live selection clears itself when the object is gone (day).
+	explorer.az_deg = fposmod(rad_to_deg(atan2(star_dir2.x, -star_dir2.z)), 360.0)
+	explorer.el_deg = float(star["alt_deg"])
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	state.set_custom_datetime(2025, 1, 17, 9, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
+	_check(explorer.selected.is_empty(), "Live selection clears when the object sets into the day")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
 	_check(state.constellation_selected == "", "Empty-sky tap also hides the constellation highlight")
 	_check(_world._history.size() == history0 and _world._trains.size() == trains0, "Observing taps and drags build nothing (undo history and entities unchanged)")
 	# Compass: the disc geometry, the north tap, the toggle icon.
@@ -1197,10 +1340,46 @@ func _sky_explorer_checks() -> void:
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE, "Escape returns from observing to the saved view")
 	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and state.constellation_selected == "", "Leaving restores the constellation modes from before entry")
+	# P2 #5: Android Back leaves observation instead of quitting.
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Re-entry for the Back-button check")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(not explorer.active, "Android Back leaves observation instead of quitting")
+	_check(_world.get_tree().auto_accept_quit, "Quit acceptance is restored after Back")
+	# P2 #13: classic sky or manual Day end the mode by themselves.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	explorer.refresh_entry()
+	_check(not explorer.active, "Switching to the classic sky ends observation")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Re-entry for the manual-Day check")
+	_world._set_day_phase("day")
+	explorer.refresh_entry()
+	_check(not explorer.active, "Manual Day ends observation (the sky is empty)")
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
 	_check_input_clean(view, "after Sky Explorer checks")
 	state.time_mode = time_before
 	state.compass = compass_before
 	state.names_enabled = names_before
+	state.voice_enabled = voice_before
 	_world._apply_sky_preference()
 	_world._set_day_phase(phase_before)
 	if auto_before:
@@ -1310,6 +1489,16 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	_tap(sky.target_rect("twinkle").get_center())
 	await process_frame
 	_check(sky.opened and state.twinkle_enabled != twinkle_before and not view._cab_picker.opened, "Mouse click inside the Sky panel works in 3D")
+	# Namluvené názvy row (IV-D): toggles the voice preference.
+	sky.scroll_body(10000.0)
+	await process_frame
+	var voice_panel_before: bool = state.voice_enabled
+	_tap(sky.target_rect("voice").get_center())
+	await process_frame
+	_check(state.voice_enabled != voice_panel_before, "Namluvené názvy row toggles the voice preference")
+	_tap(sky.target_rect("voice").get_center())
+	await process_frame
+	_check(state.voice_enabled == voice_panel_before, "Namluvené názvy row toggles back")
 	_touch_tap(31, overlap.get_center())
 	await process_frame
 	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the selector overlap stays with the Sky panel, picker stays closed")

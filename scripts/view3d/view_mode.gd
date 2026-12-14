@@ -1071,11 +1071,13 @@ func _input(event: InputEvent) -> void:
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
 		cancel_input(true)
 		return
-	# Sky Explorer (IV-C): its entry star, and in the mode every
-	# gesture - the toolbar is hidden then, so nothing else may claim
-	# the sky. Behind the modal/pause locks above, ahead of the
-	# toolbar check below, so the star (next to the toolbar) wins.
-	if _explorer != null and _explorer.handle_input(event):
+	# Sky Explorer active (IV-C): it owns every gesture in the mode -
+	# the toolbar is hidden then, so nothing else may claim the sky.
+	# Behind the modal/pause locks above. The inactive entry star is
+	# offered the event only further down, after the open popovers
+	# (toolbar menus, cab picker, environment) had their claim, so
+	# the star can never steal a tap meant for a menu (review P1 #3).
+	if _explorer_on() and _explorer.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
 	# A press that belongs to the game toolbar (or to the Environment button
@@ -1116,6 +1118,11 @@ func _input(event: InputEvent) -> void:
 			if not world._toolbar.contains(point):
 				get_viewport().set_input_as_handled()
 				return
+	# The Sky Explorer entry star (inactive): only reached when no
+	# popover above claimed the event (review P1 #3).
+	if _explorer != null and _explorer.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		if world._toolbar.picker_open(): return  # Main closes the menu instead.
 		set_mode(MAP)
@@ -1344,6 +1351,25 @@ func _turn(movement: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		cancel_input(true)
+	# Android Back (review P2 #5): the observation mode leaves via
+	# exit() instead of quitting the game. quit_on_go_back stays at
+	# its default and is suppressed for this one notification by
+	# marking it handled plus auto_accept_quit=false until the exit
+	# restores it (deferred: setting it back inside the same
+	# notification would re-accept the quit). Outside the explorer
+	# the behaviour is exactly as before.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
+		get_tree().auto_accept_quit = false
+		get_viewport().set_input_as_handled()
+		_explorer.exit()
+		call_deferred("_restore_auto_accept_quit")
+
+
+## Restores the default quit acceptance after the explorer handled
+## an Android Back notification (or exited); a no-op when the
+## explorer is simply not running.
+func _restore_auto_accept_quit() -> void:
+	get_tree().auto_accept_quit = true
 
 
 ## Physical window pixels per logical canvas pixel.

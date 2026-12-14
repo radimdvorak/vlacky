@@ -41,6 +41,9 @@ var milky_way_style := ""
 ## small Czech name after a selection off by default (picture-only).
 var compass := true
 var names_enabled := false
+## Spoken Czech object names (Etapa IV-D), default OFF: nothing is
+## loaded or played until a parent switches it on (panel Obloha).
+var voice_enabled := false
 ## Constellation lines/artwork (Etapa IV-A/B): device preferences, both
 ## OFF by default outside the observation mode (the layer and its
 ## catalog stay unloaded until the player -- or a CLI override --
@@ -171,6 +174,7 @@ func to_dict() -> Dictionary:
 		"planets_enabled": planets_enabled,
 		"compass": compass,
 		"names_enabled": names_enabled,
+		"voice_enabled": voice_enabled,
 		"milky_way_style": milky_way_style,
 		"constellation_lines_mode": constellation_lines_mode,
 		"constellation_art_mode": constellation_art_mode,
@@ -211,6 +215,8 @@ func from_dict(values: Dictionary) -> void:
 		compass = values["compass"]
 	if values.get("names_enabled") is bool:
 		names_enabled = values["names_enabled"]
+	if values.get("voice_enabled") is bool:
+		voice_enabled = values["voice_enabled"]
 	# "" clears the override back to the style-preset mapping.
 	if values.get("milky_way_style") is String:
 		var milky_style_value := String(values["milky_way_style"]).to_upper()
@@ -300,6 +306,7 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
 ## --sky-milky-way=on|off|1|0|true|false, --sky-planets=on|off|1|0|true|false,
 ## --milky-way-style=A|B|C|auto, --sky-compass=on|off, --sky-names=on|off,
+## --sky-voice=on|off,
 ## --sky-constellation-lines=off|all|selected,
 ## --sky-constellation-art=off|selected|all, --sky-constellation-style=A|B|C,
 ## --sky-constellation-scope=kids|full, --sky-constellation-select=<IAU id|none>,
@@ -386,6 +393,14 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 				applied = true
 			elif value in ["off", "0", "false"]:
 				names_enabled = false
+				applied = true
+		elif argument.begins_with("--sky-voice="):
+			var value := argument.trim_prefix("--sky-voice=").to_lower()
+			if value in ["on", "1", "true"]:
+				voice_enabled = true
+				applied = true
+			elif value in ["off", "0", "false"]:
+				voice_enabled = false
 				applied = true
 		elif argument.begins_with("--milky-way-style="):
 			var value := argument.trim_prefix("--milky-way-style=").to_upper()

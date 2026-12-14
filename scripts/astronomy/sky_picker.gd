@@ -110,6 +110,11 @@ static func angular_distance_deg(a: Vector3, b: Vector3) -> float:
 
 
 ## Ranking group of a descriptor kind, -1 for kinds that never pick.
+## Asterisms (kind "asterism", e.g. the Big Dipper / Velký vůz over
+## Ursa Major) deliberately never pick on their own (review P2 #9):
+## a tap in their area selects the containing constellation (UMa)
+## through its own radius instead, so the child is never told a
+## part-name where the whole figure belongs.
 static func group_of(kind: String) -> int:
 	match kind:
 		"moon", "planet":
@@ -118,6 +123,8 @@ static func group_of(kind: String) -> int:
 			return GROUP_POINT
 		"constellation":
 			return GROUP_CONSTELLATION
+		"asterism":
+			return -1
 		_:
 			return -1
 

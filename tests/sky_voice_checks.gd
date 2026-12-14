@@ -1,8 +1,9 @@
 extends RefCounted
 ## Kontroly volitelného hlasu oblohy (Etapa IV-D): scripts/sky_voice.gd.
 ## Hlas je ve výchozím stavu vypnutý, takže bez explicitního zapnutí nesmí
-## vzniknout přehrávač ani se načíst stream; zapnutí jde property
-## voice_enabled nebo čtením [sky] voice_enabled z graphics.cfg. Nahrávky
+## vzniknout přehrávač ani se načíst stream; zapnutí je živá property
+## voice_enabled (vlastník ji synchronizuje z SkyState; přehrávač žádný
+## ConfigFile nečte a testy nic nezapisují do user://). Nahrávky
 ## v data/voice/cs/ musí pokrýt dětský výběr, planety, Měsíc a 16 hvězd
 ## a manifest musí sedět se skutečnými soubory (SHA-256).
 
@@ -18,9 +19,6 @@ const STARS := [
 	"star.aldebaran", "star.altair", "star.deneb", "star.regulus",
 	"star.spica", "star.antares", "star.castor", "star.pollux",
 ]
-const SETTINGS_TEST_PATH := "user://sky_voice_checks.cfg"
-
-
 static func _read_json(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
@@ -64,25 +62,37 @@ static func sky_voice(tree, check: Callable) -> void:
 
 
 static func _enabled_paths(tree, voice, check: Callable) -> void:
-	# Zapnutí čtením [sky] z graphics.cfg má přednost před property.
-	var config := ConfigFile.new()
-	config.set_value("sky", "voice_enabled", true)
-	check.call(config.save(SETTINGS_TEST_PATH) == OK, "Test sky settings saved")
-	voice.settings_path = SETTINGS_TEST_PATH
-	check.call(voice.voice_enabled == false, "Property stays off under settings file")
-	check.call(voice.play("planet.jupiter"), "Settings-enabled voice plays from graphics.cfg")
+	# Živá preference: vlastník (explorer) před play() zapíše property
+	# z SkyState; přehrávač žádný soubor nečte (dříve ConfigFile při
+	# každém play() — review P3).
+	voice.voice_enabled = true
+	check.call(voice.play("planet.jupiter"), "Property-enabled voice plays")
 	check.call(voice.player != null and voice.player.stream is AudioStreamOggVorbis,
-		"Settings-enabled voice loads an Ogg stream")
+		"Property-enabled voice loads an Ogg stream")
 	check.call(voice._cache.size() == 1, "First play loads exactly one stream")
 	voice.stop()
 	check.call(not voice.is_playing(), "Stop silences the voice")
-	config.set_value("sky", "voice_enabled", false)
-	check.call(config.save(SETTINGS_TEST_PATH) == OK, "Test sky settings updated")
+	voice.voice_enabled = false
 	var started: int = voice._started
 	check.call(not voice.play("planet.jupiter") and voice._started == started,
-		"Settings-disabled voice plays nothing again")
-	voice.settings_path = ""
-	DirAccess.remove_absolute(SETTINGS_TEST_PATH)
+		"Property-disabled voice plays nothing again")
+	# Mapování deskriptor -> voice_key dle §3 iv-voice dokumentu.
+	check.call(SkyVoice.voice_key_for({"kind": "constellation", "voice_key": "constellation.leo"}) == "constellation.leo",
+		"Voice key for a constellation passes through")
+	check.call(SkyVoice.voice_key_for({"kind": "asterism", "voice_key": "asterism.big_dipper"}) == "asterism.big_dipper",
+		"Voice key for the Big Dipper asterism passes through")
+	check.call(SkyVoice.voice_key_for({"kind": "planet", "name_key": "jupiter", "body_key": "jupiter"}) == "planet.jupiter",
+		"Voice key for a planet is planet.<body>")
+	check.call(SkyVoice.voice_key_for({"kind": "moon", "name_key": "moon"}) == "moon",
+		"Voice key for the Moon is moon")
+	check.call(SkyVoice.voice_key_for({"kind": "sun", "name_key": "sun"}) == "safety.sun",
+		"Voice key for the Sun is the safety sentence")
+	check.call(SkyVoice.voice_key_for({"kind": "star", "name_key": "hr2061"}) == "star.betelgeuse",
+		"Voice key for Betelgeuse comes from the HR table")
+	check.call(SkyVoice.voice_key_for({"kind": "star", "name_key": "hr9999"}) == "",
+		"Unnamed star has no voice key")
+	check.call(SkyVoice.voice_key_for({"kind": "comet", "name_key": "x"}) == "",
+		"Unknown kind has no voice key")
 
 
 static func _playback(tree, voice, check: Callable) -> void:
