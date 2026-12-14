@@ -26,6 +26,9 @@ const NEW_MOON_NIGHT := [2026, 2, 17, 22, 0, 60]
 const CRESCENT := [2026, 1, 21, 18, 0, 60]
 const NEW_TWILIGHT := [2026, 3, 19, 18, 20, 60]
 const DAY_MOON := [2026, 2, 24, 12, 30, 60]
+## Daytime low crescent (review P2 round 3): 2026-06-10 14:40 CEST,
+## Moon 5.2 deg up, Sun 56.9 deg, k=0.287 (SunMoon probe).
+const DAY_LOW_CRESCENT := [2026, 6, 10, 14, 40, 120]
 
 var destination := ""
 var only := "all"
@@ -397,6 +400,27 @@ func _scene_group() -> void:
 	mode._update_camera(0.0)
 	await _frames(10)
 	await _shot("houses_close_night")
+	# Window first-step sequence (review P2 round 3 evidence): cab
+	# framing down the track (house fronts with windows on the left,
+	# as in cab_village_night) at warmth 0, 0.02, 0.05, 0.1, 0.2 —
+	# the mullion pattern must fade in gradually, never jump to half
+	# brightness. (The houses_close framing above runs in 2D mode.)
+	await _enter_cab()
+	_pin_auto_instant(FULL_MOON)
+	world.view_mode._look_yaw = deg_to_rad(90.0) - PI / 2.0 - world.view_mode._cab_angle
+	world.view_mode._look_pitch = deg_to_rad(-8.0) - world.view_mode._cab_pitch
+	world.view_mode._update_camera(0.0)
+	world.set_simulation_paused(true)
+	await _frames(6)
+	var win_batch = world.view_mode.view._night_windows
+	print("WINSEQ batch=", win_batch != null)
+	for spec in [[0.0, "00"], [0.02, "02"], [0.05, "05"], [0.1, "10"], [0.2, "20"]]:
+		if win_batch != null and is_instance_valid(win_batch):
+			win_batch.material_override = world.view_mode.view._window_material_for(float(spec[0]))
+		await _frames(4)
+		await _shot("win_step_%s" % str(spec[1]))
+	if win_batch != null and is_instance_valid(win_batch):
+		win_batch.material_override = world.view_mode.view._window_material_for(1.0)
 	# Manual 2D Evening (real play path, no preview overrides).
 	await _to_2d()
 	world.set_day_auto(false)
@@ -435,6 +459,9 @@ func _fallback_group() -> void:
 	await _moon_shot("fallback_crescent_night", CRESCENT, -6.0)
 	await _moon_shot("fallback_full_night", FULL_MOON, -7.0)
 	await _moon_shot("fallback_new_twilight", NEW_TWILIGHT, -1.0)
+	# Daytime low crescent (review P2 round 3): the dark limb must
+	# melt into the day sky at ~5 deg, not render as a tinted disc.
+	await _moon_shot("fallback_crescent_day_low", DAY_LOW_CRESCENT, -4.0)
 	world._set_weather("fog")
 	await _moon_shot("fallback_crescent_fog", CRESCENT, -6.0)
 	world._set_weather("clear")

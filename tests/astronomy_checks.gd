@@ -771,14 +771,18 @@ static func _body_checks(check: Callable) -> void:
 	fb_sky.state.moon_style = "C"
 	fb_sky._fb_last_msec -= 300
 	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
-	check.call(fb_sky.fallback_moon_regens == 3 and fb_sky._moon_std_material.albedo_texture != fb_tex_before, "Fallback Moon texture rebakes on style switch at frozen time (regens %d)" % fb_sky.fallback_moon_regens)
+	# Rebake proof is the regen count (review P3 round 3): rebakes now
+	# reuse the ImageTexture via update(), so the instance stays the
+	# same — and headless get_image() does not read updated content
+	# back, so pixels cannot be compared here.
+	check.call(fb_sky.fallback_moon_regens == 3 and fb_sky._moon_std_material.albedo_texture == fb_tex_before, "Fallback Moon texture rebakes on style switch at frozen time, reusing the texture via update() (regens %d)" % fb_sky.fallback_moon_regens)
 	# Review P2: a style switch INSIDE the 250 ms throttle window (no
 	# _fb_last_msec rewind) must still rebake at once — the old code
 	# returned early and the previous style's texture stayed.
 	var fb_tex_c = fb_sky._moon_std_material.albedo_texture
 	fb_sky.state.moon_style = "A"
 	fb_sky.update_bodies(fb_jd + 3.0 / 24.0, LAT, LON, 0.0, "clear", true)
-	check.call(fb_sky.fallback_moon_regens == 4 and fb_sky._moon_std_material.albedo_texture != fb_tex_c, "Fallback Moon texture rebakes immediately on style switch inside the throttle (regens %d)" % fb_sky.fallback_moon_regens)
+	check.call(fb_sky.fallback_moon_regens == 4 and fb_sky._moon_std_material.albedo_texture == fb_tex_c, "Fallback Moon texture rebakes immediately on style switch inside the throttle, reusing the texture via update() (regens %d)" % fb_sky.fallback_moon_regens)
 	fb_sky.state.moon_style = "B"
 	var fb_material: StandardMaterial3D = fb_sky._make_moon_std_material()
 	check.call(fb_material.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and fb_material.depth_draw_mode == BaseMaterial3D.DEPTH_DRAW_ALWAYS and fb_material.cull_mode == BaseMaterial3D.CULL_DISABLED, "Fallback Moon material is unshaded, depth-writing and double-sided")
@@ -1563,12 +1567,58 @@ static func _moon_dark_checks(check: Callable) -> void:
 				fog_dark_ok = fog_dark_ok and absf(pf.get_luminance() - fog_sky.get_luminance()) <= 0.05
 	sky.set_renderer_kind("standard")
 	sky.update_bodies(2461062.90625, 49.0, 16.0, 0.0, "fog", true)
-	var fog_material_alpha := 1.0
+	# Sentinel -1 (review P3): a missing material must FAIL here, not
+	# pass vacuously against a default of 1.
+	var fog_material_alpha := -1.0
 	if sky._moon_std_material != null:
 		fog_material_alpha = sky._moon_std_material.albedo_color.a
 	check.call(fog_seen > 50 and fog_alpha_ok, "Fallback Moon texture alpha stays 1 inside the disc at fog attenuation (stars occluded, %d dark px)" % fog_seen)
 	check.call(fog_dark_ok, "Fallback Moon colour melts to the fog sky at attenuation 0.12 instead of fading alpha (dark part tracks fog sky)")
+	check.call(sky._moon_std_material != null, "Fallback Moon material exists for the standard renderer (alpha check below is meaningless without it)")
 	check.call(is_equal_approx(fog_material_alpha, 1.0), "Fallback Moon material alpha stays 1 under fog attenuation (resulting alpha = texture x material = 1 inside the disc, got %.3f)" % fog_material_alpha)
+	# Day low-crescent sky blend (review P2 round 3): by day at ~5 deg
+	# altitude the dark limb AFTER the material must match the sky
+	# colour at the Moon within 3/255 per channel — the horizon warmth
+	# is baked into the lit part only and the material stays white
+	# (tinting the material pulled the blue channel to ~0.80 where the
+	# disc should melt into the sky). Fresh node: first bake is not
+	# throttled. Instant: 2026-06-10 14:40 CEST (Moon 5.2 deg, Sun
+	# 56.9 deg, k=0.287 by SunMoon probe; the high Sun puts the day
+	# sky near full brightness, so day_mix and the attenuation melt
+	# bring the limb within the tolerance).
+	var day_sky_node = AstronomicalSky.new()
+	day_sky_node.state = SkyState.new()
+	day_sky_node.set_renderer_kind("standard")
+	var day_unix := Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 6, "day": 10, "hour": 12, "minute": 40, "second": 0})
+	# Brightness 0.85 + fed day sky colours, as refresh() feeds them
+	# from the DayLight sample in production.
+	day_sky_node.update_bodies(day_unix / 86400.0 + 2440587.5, 49.0, 16.0, 0.85, "clear", true, Color(0.36, 0.56, 0.85), Color(0.74, 0.83, 0.92))
+	var day_alt: float = day_sky_node.moon_alt_deg
+	var day_mat = day_sky_node._moon_std_material
+	var day_tex = day_mat.albedo_texture if day_mat != null else null
+	var day_sky_col: Color = day_sky_node._fb_sky_current
+	var day_seen := 0
+	var day_max_diff := 0.0
+	if day_tex != null:
+		var dimg: Image = day_tex.get_image()
+		var dsize := dimg.get_width()
+		for yy in dsize:
+			for xx in dsize:
+				var p := Vector2((float(xx) + 0.5) / float(dsize) * 2.0 - 1.0, 1.0 - (float(yy) + 0.5) / float(dsize) * 2.0)
+				var r2 := p.dot(p)
+				if r2 > 0.72:
+					continue
+				var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
+				if n.dot(day_sky_node.moon_sun_local) >= -0.25:
+					continue
+				var px := dimg.get_pixel(xx, yy)
+				var after := Color(px.r * day_mat.albedo_color.r, px.g * day_mat.albedo_color.g, px.b * day_mat.albedo_color.b)
+				day_max_diff = maxf(day_max_diff, maxf(absf(after.r - day_sky_col.r), maxf(absf(after.g - day_sky_col.g), absf(after.b - day_sky_col.b))))
+				day_seen += 1
+	check.call(day_alt > 3.0 and day_alt < 8.0, "Day-low probe instant pins the Moon near 5 deg by day (alt %.1f)" % day_alt)
+	check.call(day_mat != null and day_mat.albedo_color == Color(1, 1, 1), "Fallback Moon material is white by day (warmth baked into the lit part only, got %s)" % (str(day_mat.albedo_color) if day_mat != null else "null"))
+	check.call(day_seen > 50 and day_max_diff <= 3.0 / 255.0, "Fallback dark limb after the material matches the day sky at the Moon within 3/255 per channel (max diff %.4f over %d px, alt %.1f)" % [day_max_diff, day_seen, day_alt])
+	day_sky_node.free()
 	# Shader contract (the headless checks cannot rasterize it): opaque
 	# depth, the sky uniform, coverage alpha separate from fade.
 	var shader_file := FileAccess.open("res://scripts/view3d/moon_disc.gdshader", FileAccess.READ)
