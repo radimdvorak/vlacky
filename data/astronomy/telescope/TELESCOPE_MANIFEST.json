@@ -1,0 +1,150 @@
+{
+  "format": "Derived sRGB PNG textures (telescope only, lazy-loaded by the renderer task)",
+  "planet_sources": "Solar System Scope (INOVE) Solar Textures, 2k downloads (equirectangular)",
+  "planet_license": "CC BY 4.0 -- textures page: 'Distributed under Attribution 4.0 International license: You may use, adapt, and share these textures for any purpose, even commercially.' (https://www.solarsystemscope.com/textures/, link https://creativecommons.org/licenses/by/4.0/, verified 2026-12-14)",
+  "moon_source": "NASA SVS CGI Moon Kit (SVS 4720), lroc_color_poles_2k.tif (2019 color map; LROC/LOLA)",
+  "moon_license": "Public Domain (U.S. Government Work); credit NASA's Scientific Visualization Studio (SVS 4720 credits block)",
+  "processing": "Technical transforms only, no AI: cyclic Lanczos downscale for equirectangular maps (seam-safe), Lanczos resize of the ring strip; Moon re-encoded at native 2048x1024. No retouching, no upscaling.",
+  "orientation_note": "Maps are shipped as supplied by the sources (same prime-meridian centring); absolute rotation phase calibration against planet_disc.gd pole/axis angles is the telescope renderer task (IV-E2).",
+  "files": [
+    {
+      "file": "mercury.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_mercury.jpg",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_mercury.jpg",
+      "input_bytes": 872555,
+      "input_sha256": "5a5c80607f643496bac9a631e71957def35ed788895f18b678ac849c2b38e48a",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 512,
+      "height": 256,
+      "png_bytes": 174743,
+      "png_sha256": "b7777d0da8741906d2ea9ed8f7caf43e96e8021d84df0747a4809cdce734fec4",
+      "etc2_mipmapped_bytes_theoretical": 87382,
+      "bptc_mipmapped_bytes_theoretical": 174763,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)"
+    },
+    {
+      "file": "venus.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_venus_atmosphere.jpg",
+      "input_bytes": 229696,
+      "input_sha256": "225012ad4911730605c4e189ca2a3bf674fce50cc48aab4102b936b47d6991ac",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 1024,
+      "height": 512,
+      "png_bytes": 419202,
+      "png_sha256": "1a79ee8e17ed1ff4cd0493501bc0d894ee138ed9942f713af7f0d709103ba12e",
+      "etc2_mipmapped_bytes_theoretical": 349526,
+      "bptc_mipmapped_bytes_theoretical": 699051,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)"
+    },
+    {
+      "file": "mars.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_mars.jpg",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_mars.jpg",
+      "input_bytes": 750547,
+      "input_sha256": "2d187f3e77a98eaa8cea5f4cc722f633c122ef170b9e94ace6b5fb6cbc3f8e01",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 1024,
+      "height": 512,
+      "png_bytes": 828807,
+      "png_sha256": "0e8b5357b43d97efecd9d359ebc7c6379ea6c0280d7a4d99693cdede9d71a2c2",
+      "etc2_mipmapped_bytes_theoretical": 349526,
+      "bptc_mipmapped_bytes_theoretical": 699051,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)"
+    },
+    {
+      "file": "jupiter.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_jupiter.jpg",
+      "input_bytes": 498976,
+      "input_sha256": "b0f04d005350252636b0e3396fc592548cbd9e9126b269d32d5c6abd4b0e4f2b",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 1024,
+      "height": 512,
+      "png_bytes": 708078,
+      "png_sha256": "9397e6ef7dc972c497a679105c0cb0286f2898ab900bf7f93c204f179ea1ead8",
+      "etc2_mipmapped_bytes_theoretical": 349526,
+      "bptc_mipmapped_bytes_theoretical": 699051,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)"
+    },
+    {
+      "file": "saturn.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_saturn.jpg",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_saturn.jpg",
+      "input_bytes": 199916,
+      "input_sha256": "54a900ca9bf7ab62e70f862852759abdf342e6d6436a95a2fe9ebdb6bcd3bbac",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 1024,
+      "height": 512,
+      "png_bytes": 354655,
+      "png_sha256": "e42fe355c0e3ca91d212aabb2ac061d2be37172209f0eba21c49c9d55b1b7a76",
+      "etc2_mipmapped_bytes_theoretical": 349526,
+      "bptc_mipmapped_bytes_theoretical": 699051,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)"
+    },
+    {
+      "file": "saturn_ring.png",
+      "source_url": "https://www.solarsystemscope.com/textures/download/2k_saturn_ring_alpha.png",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_saturn_ring_alpha.png",
+      "input_bytes": 12119,
+      "input_sha256": "4b0644b2f3ef259fd0bfaedd9dc52f9e7d9738f65f50363e8c4dd19f650d7334",
+      "input_size": [
+        2048,
+        125
+      ],
+      "width": 1024,
+      "height": 64,
+      "png_bytes": 6093,
+      "png_sha256": "90f80c69a893f8fbb2fcddf6bd426276f006c84be943ce2bbb690214c4569af9",
+      "etc2_mipmapped_bytes_theoretical": 43696,
+      "bptc_mipmapped_bytes_theoretical": 87391,
+      "license": "CC BY 4.0 (Solar System Scope / INOVE)",
+      "ring_landmarks_source": {
+        "alpha_first_u": 0.0527,
+        "alpha_last_u": 0.9995,
+        "cassini_dip_u": 0.6987,
+        "note": "Source strip rows are constant (radial profile only). The strip's absolute radius offset is not documented by Solar System Scope; mapping alpha-start u to 1.239 R_eq (C-ring inner edge) and u=1 to 2.269 R_eq (A-ring outer edge, 136775 km) places the Cassini dip at ~1.93 R_eq vs the true 1.95 R_eq -- the renderer task should treat this as the starting calibration."
+      }
+    },
+    {
+      "file": "moon.png",
+      "source_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_2k.tif",
+      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\lroc_color_poles_2k.tif",
+      "input_bytes": 3339438,
+      "input_sha256": "13b797422e8c4b8607ff2b2623ac3a046a6da0132d567c2d272d92fad7052c4a",
+      "input_size": [
+        2048,
+        1024
+      ],
+      "width": 2048,
+      "height": 1024,
+      "png_bytes": 3170996,
+      "png_sha256": "f9a9f0b869b4a6cf68bdd2d7f4ea1c22261d3e1821a7832c0d1ba5584d503766",
+      "etc2_mipmapped_bytes_theoretical": 1398102,
+      "bptc_mipmapped_bytes_theoretical": 2796203,
+      "license": "Public Domain (U.S. Government Work, NASA SVS 4720)"
+    }
+  ],
+  "totals": {
+    "repo_png_bytes": 5662574,
+    "etc2_mipmapped_bytes_theoretical": 2927284,
+    "bptc_mipmapped_bytes_theoretical": 5854561,
+    "note": "ETC2/BPTC figures are theoretical mipmapped sizes (4/3 area factor); the shipped APK carries the Godot-imported form of each texture only (see work/astronomical-sky-iv-telescope.md export check)."
+  },
+  "build_command": "python tools/astronomy/build_telescope_assets.py (sources cached in %TEMP%\\vlacky-ive1-src) or --local-dir <dir> for offline replay"
+}

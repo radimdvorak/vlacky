@@ -23,7 +23,23 @@ What is fetched (all positions are topocentric observer values):
   (elongation, elongation east/west flag, phase angle, illuminated
   fraction).
 
+Telescope references (Etapa IV-E1, `--telescope`): a second, separate
+output (tools/astronomy/telescope_references.json) for the telescope
+model (jupiter_moons.gd / planet_disc.gd), read by tests/planet_checks.gd:
+- Jupiter (599) and the Galilean moons Io..Callisto (501..504) observer
+  rows (quantities 1, 2, 20) at eight instants, with derived tangent-plane
+  offsets (dRA*cosDec, dDec in arcseconds, from the apparent places);
+- Saturn (699) quantities 1, 2, 13, 14, 17, 20, 32 -- including NP.ang
+  (17), the planetodetic sub-observer latitude (14) at the 2025-03-23
+  ring-plane crossing, and the pole RA/Dec (32) used here to derive the
+  planetocentric ring latitude B (quantity 14 itself is planetodetic,
+  which for Saturn's oblateness differs from B by up to ~5 deg);
+- Jupiter/Mars quantity 17 (NP.ang) and 32 (pole), and Venus/Mercury/Mars
+  quantities 10 (Illu%) and 13 (Ang-diam, arcseconds).
+
 Usage: python tools/astronomy/fetch_planet_references.py [--output <json>]
+       python tools/astronomy/fetch_planet_references.py --telescope
+           [--telescope-output <json>]
 Requires network access to ssd.jpl.nasa.gov. Pure Python 3 stdlib.
 """
 
@@ -209,6 +225,14 @@ def parse_observer_table(text):
             "delta_au": parse_float(raw.get("delta", "")),
             "ecl_lon_deg": parse_float(raw.get("ObsEcLon", "")),
             "ecl_lat_deg": parse_float(raw.get("ObsEcLat", "")),
+            "ang_diam_arcsec": parse_float(raw.get("Ang-diam", "")),
+            "illu_pct": parse_float(raw.get("Illu%", "")),
+            "sub_lon_deg": parse_float(raw.get("ObsSub-LON", "")),
+            "sub_lat_deg": parse_float(raw.get("ObsSub-LAT", "")),
+            "np_ang_deg": parse_float(raw.get("NP.ang", "")),
+            "np_dist": parse_float(raw.get("NP.dist", "")),
+            "pole_ra_deg": parse_float(raw.get("N.Pole-RA", "")),
+            "pole_dec_deg": parse_float(raw.get("N.Pole-DC", "")),
         })
     return rows
 
@@ -471,12 +495,162 @@ def fetch_position(client, label, dt, lat_deg, lon_deg):
     }
 
 
+MOON_COMMANDS = {
+    "io": "501",
+    "europa": "502",
+    "ganymede": "503",
+    "callisto": "504",
+}
+
+
+def _instant_q(client, command, quantities, dt, lat_deg, lon_deg):
+    rows = client.observer(command, quantities, dt,
+                           dt + timedelta(minutes=1), "1m",
+                           lat_deg, lon_deg)
+    if not rows:
+        raise RuntimeError(f"no Horizons row for command {command} at {dt}")
+    return rows[0]
+
+
+def _disc_fields(row):
+    return {
+        "ra_ast_deg": row["ra_ast_deg"], "dec_ast_deg": row["dec_ast_deg"],
+        "ra_app_deg": row["ra_app_deg"], "dec_app_deg": row["dec_app_deg"],
+        "delta_au": row["delta_au"],
+        "ang_diam_arcsec": row["ang_diam_arcsec"],
+        "illu_pct": row["illu_pct"],
+        "sub_lon_deg": row["sub_lon_deg"],
+        "sub_lat_deg": row["sub_lat_deg"],
+        "np_ang_deg": row["np_ang_deg"],
+        "np_dist": row["np_dist"],
+        "pole_ra_deg": row["pole_ra_deg"],
+        "pole_dec_deg": row["pole_dec_deg"],
+    }
+
+
+def derived_moon_offset(moon_row, jupiter_row):
+    """Tangent-plane offset of a moon from Jupiter (arcseconds) from the
+    apparent places (quantity 2): dRA*cos(dec_jupiter), dDec."""
+    east = wrap180(moon_row["ra_app_deg"] - jupiter_row["ra_app_deg"]) \
+        * math.cos(math.radians(jupiter_row["dec_app_deg"])) * 3600.0
+    north = (moon_row["dec_app_deg"] - jupiter_row["dec_app_deg"]) * 3600.0
+    return {
+        "offset_east_arcsec": round(east, 3),
+        "offset_north_arcsec": round(north, 3),
+        "separation_arcsec": round(math.hypot(east, north), 3),
+    }
+
+
+def derived_ring_lat_centric(saturn_row):
+    """Planetocentric ring latitude B (deg) from the astrometric
+    direction (quantity 1, ICRF) and the pole (quantity 32, J2000):
+    asin(pole . -(direction)); positive = Earth north of the ring
+    plane. Quantity 14 (ObsSub-LAT) is planetodetic instead and is
+    stored alongside for cross-checking at the 2025 crossing."""
+    direction = unit_vector_ra_dec(saturn_row["ra_ast_deg"],
+                                   saturn_row["dec_ast_deg"])
+    pole = unit_vector_ra_dec(saturn_row["pole_ra_deg"],
+                              saturn_row["pole_dec_deg"])
+    dot = -_dot(pole, direction)
+    return round(math.degrees(math.asin(max(-1.0, min(1.0, dot)))), 5)
+
+
+def telescope_instants():
+    """(label, UTC datetime, lat_deg, lon_deg) for the telescope model:
+    the Saturn ring-plane crossing of 2025-03-23 plus season/year spread
+    (one southern-latitude instant for the position angles)."""
+    utc = timezone.utc
+    return [
+        ("saturn_ring_crossing_2025_03_23",
+         datetime(2025, 3, 23, 12, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2025_06_01",
+         datetime(2025, 6, 1, 3, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2026_01_15",
+         datetime(2026, 1, 15, 20, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2026_04_10",
+         datetime(2026, 4, 10, 2, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2026_07_15",
+         datetime(2026, 7, 15, 20, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2026_09_22_southern",
+         datetime(2026, 9, 22, 1, 0, tzinfo=utc), -35.0, 16.0),
+        ("telescope_2026_10_05",
+         datetime(2026, 10, 5, 19, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_2027_02_20",
+         datetime(2027, 2, 20, 3, 0, tzinfo=utc), 49.0, 16.0),
+    ]
+
+
+def fetch_telescope_position(client, label, dt, lat_deg, lon_deg):
+    """Observer rows for Jupiter, its moons and the disc bodies."""
+    jupiter_row = _instant_q(client, "599", "1,2,13,17,20,32",
+                             dt, lat_deg, lon_deg)
+    moons = {}
+    for key, command in MOON_COMMANDS.items():
+        row = _instant_q(client, command, "1,2,20", dt, lat_deg, lon_deg)
+        entry = {
+            "ra_app_deg": row["ra_app_deg"], "dec_app_deg": row["dec_app_deg"],
+            "ra_ast_deg": row["ra_ast_deg"], "dec_ast_deg": row["dec_ast_deg"],
+            "delta_au": row["delta_au"],
+        }
+        entry.update(derived_moon_offset(row, jupiter_row))
+        moons[key] = entry
+    saturn_row = _instant_q(client, "699", "1,2,13,14,17,20,32",
+                            dt, lat_deg, lon_deg)
+    saturn = _disc_fields(saturn_row)
+    saturn["ring_lat_centric_deg"] = derived_ring_lat_centric(saturn_row)
+    return {
+        "label": label,
+        "dt_utc": fmt_dt(dt),
+        "jd_utc": julian_date_utc(dt),
+        "lat_deg": lat_deg,
+        "lon_deg": lon_deg,
+        "jupiter": _disc_fields(jupiter_row),
+        "moons": moons,
+        "saturn": saturn,
+        "venus": _disc_fields(_instant_q(client, "299", "1,2,10,13,20",
+                                         dt, lat_deg, lon_deg)),
+        "mercury": _disc_fields(_instant_q(client, "199", "1,2,10,13,20",
+                                           dt, lat_deg, lon_deg)),
+        "mars": _disc_fields(_instant_q(client, "499", "1,2,10,13,17,20,32",
+                                        dt, lat_deg, lon_deg)),
+    }
+
+
+def run_telescope(output):
+    client = Horizons()
+    instants = telescope_instants()
+    print(f"{len(instants)} telescope instants; fetching observer rows ...")
+    positions = []
+    for label, dt, lat, lon in instants:
+        print(f"  {label} {fmt_dt(dt)} lat {lat:g} lon {lon:g}")
+        positions.append(fetch_telescope_position(client, label, dt, lat, lon))
+    payload = {
+        "generated_by": "tools/astronomy/fetch_planet_references.py --telescope",
+        "source": "NASA JPL Horizons API (DE441), observer table, CENTER coord@399, SITE_COORD virtual places",
+        "horizons_url": HORIZONS_URL,
+        "quantities": "Jupiter 1,2,13,17,20,32; moons 501-504: 1,2,20; Saturn 1,2,13,14,17,20,32; Venus/Mercury 1,2,10,13,20; Mars 1,2,10,13,17,20,32 (Ang-diam arcsec, Illu% percent, NP.ang deg, ObsSub-LAT planetodetic deg, N.Pole-RA/DC deg J2000)",
+        "derived": "moon offsets: tangent plane from apparent places vs Jupiter; ring_lat_centric_deg: asin(pole(Q32) . -dir_ast(Q1)) planetocentric B, computed in this script from Horizons values only",
+        "instants": positions,
+    }
+    output.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {output} ({len(positions)} instants, {len(client.queries)} queries)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", default=None,
                         help="output JSON path (default: planet_references.json beside this script)")
+    parser.add_argument("--telescope", action="store_true",
+                        help="fetch only the telescope references (telescope_references.json); planet positions are not touched")
+    parser.add_argument("--telescope-output", default=None,
+                        help="telescope JSON path (default: telescope_references.json beside this script)")
     args = parser.parse_args()
     here = Path(__file__).resolve().parent
+    if args.telescope:
+        telescope_output = Path(args.telescope_output) if args.telescope_output \
+            else here / "telescope_references.json"
+        run_telescope(telescope_output)
+        return
     output = Path(args.output) if args.output else here / "planet_references.json"
 
     client = Horizons()

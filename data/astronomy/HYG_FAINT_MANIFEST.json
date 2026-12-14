@@ -1,0 +1,30 @@
+{
+  "format": "AST1 version 1: header (magic, version, count, reserved) + 16-byte little-endian records (ra_rad f32, dec_rad f32, vmag_milli i16, bv_milli i16, hr_id u16, flags u16)",
+  "source": "HYG Database v4.1 (Astronomy Nexus, David Nash)",
+  "source_url": "https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv",
+  "license": "CC BY-SA 4.0 (data file hyg_faint_stars.bin only; game code remains MIT)",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/legalcode",
+  "attribution": "David Nash / Astronomy Nexus; HYG v4.1 compiled from Hipparcos, Yale Bright Star, Gliese and other catalogues",
+  "input_sha256": "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd",
+  "output_sha256": "c41417897d71e5cc61aff5cfbc3ece747f79c2b4a9b7babe20379fb601a79250",
+  "star_count": 36415,
+  "max_mag": 8.0,
+  "magnitude_range": {
+    "min": 6.01,
+    "max": 8.0
+  },
+  "skipped": {
+    "sun": 1,
+    "invalid": 0,
+    "duplicate": 2,
+    "too_faint": 78138,
+    "no_magnitude": 0,
+    "below_range": 5070
+  },
+  "units": "HYG ra in hours (0..24) -> ra_rad = ra * pi/12; dec in degrees -> dec_rad = radians(dec); ci = B-V (empty -> fallback 0.45, flag bit 0 = 0); hr empty -> 0",
+  "control_stars": [],
+  "build_command": "python tools/astronomy/build_star_catalog.py --min-mag 6.0 --max-mag 8.0 --binary-name hyg_faint_stars.bin --manifest-name HYG_FAINT_MANIFEST.json (offline replay: add --input <hygdata_v41.csv>)",
+  "min_mag_exclusive": 6.0,
+  "binary_file": "hyg_faint_stars.bin",
+  "role": "faint supplement for the telescope only (loaded lazily); bright stars up to mag 6.0 live in hyg_stars.bin"
+}

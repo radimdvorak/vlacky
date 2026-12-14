@@ -54,6 +54,7 @@ static func run(check: Callable) -> void:
 	var catalog = StarCatalog.new()
 	check.call(catalog.load_catalog(), "HYG catalog loads from res:// (offline)")
 	_catalog_checks(check, catalog)
+	_faint_catalog_checks(check, catalog)
 	_reference_checks(check, catalog)
 	_orientation_checks(check, catalog)
 	_time_checks(check)
@@ -142,6 +143,72 @@ static func _catalog_checks(check: Callable, catalog) -> void:
 	check.call(betelgeuse_color.r > betelgeuse_color.g and betelgeuse_color.g > betelgeuse_color.b, "Red stars (B-V > 1.2) are orange-red")
 	var neutral := SkyMath.bv_to_color(0.45)
 	check.call(maxf(neutral.r, maxf(neutral.g, neutral.b)) - minf(neutral.r, minf(neutral.g, neutral.b)) < 0.3, "The 0.45 fallback colour stays near-neutral warm")
+
+
+## Telescope faint supplement (IV-E1): hyg_faint_stars.bin holds only
+## 6.0 < mag <= 8.0 in the same AST1 format (36415 stars, 582656 bytes;
+## build_star_catalog.py --min-mag 6.0 --max-mag 8.0). The cone query is
+## cross-checked against a brute-force linear scan, and the Pleiades
+## counts must match HYG: within 1 deg of M45 (RA 56.85 deg,
+## Dec +24.117 deg J2000) there are 11 stars with mag <= 6.0 and 24 with
+## mag <= 8.0 (13 from the faint supplement).
+static func _cone_brute_count(catalog, center: Vector3, radius_deg: float, max_mag: float) -> int:
+	var limit: int = catalog.count_below(max_mag)
+	var cos_radius := cos(deg_to_rad(radius_deg))
+	var unit := center.normalized()
+	var found := 0
+	for i in limit:
+		if catalog.vectors[i].dot(unit) >= cos_radius - 1.0e-9:
+			found += 1
+	return found
+
+
+static func _faint_catalog_checks(check: Callable, catalog) -> void:
+	var faint = StarCatalog.new()
+	check.call(faint.load_catalog(StarCatalog.FAINT_PATH), "Faint HYG supplement loads from res:// (offline)")
+	check.call(faint.star_count() == 36415, "Faint supplement holds 36415 stars with 6.0 < mag <= 8.0 (got %d)" % faint.star_count())
+	if faint.star_count() == 0:
+		return
+	check.call(float(faint.magnitudes[0]) > 6.0 and float(faint.magnitudes[0]) < 6.05,
+		"Faint supplement starts just above mag 6.0 (first %.2f)" % float(faint.magnitudes[0]))
+	check.call(absf(float(faint.magnitudes[faint.star_count() - 1]) - 8.0) < 0.001,
+		"Faint supplement ends at mag 8.0 (last %.2f)" % float(faint.magnitudes[faint.star_count() - 1]))
+	var sorted_ok := true
+	for i in range(0, faint.star_count() - 1, 149):
+		sorted_ok = sorted_ok and faint.magnitudes[i] <= faint.magnitudes[i + 1]
+	check.call(sorted_ok, "Faint supplement is sorted by Vmag ascending")
+	check.call(faint.count_below(6.0) == 0, "Faint supplement has no star at mag <= 6.0 (no overlap with the bright catalog)")
+	# Pleiades: bright 11 + faint 13 = 24 within 1 deg of M45 at mag <= 8.
+	var m45 := SkyMath.j2000_unit_vector(deg_to_rad(56.85), deg_to_rad(24.117))
+	var bright_in: PackedInt32Array = catalog.stars_in_cone(m45, 1.0, 8.0)
+	var faint_in: PackedInt32Array = faint.stars_in_cone(m45, 1.0, 8.0)
+	check.call(bright_in.size() == 11, "Pleiades: 11 bright-catalog stars within 1 deg of M45 (got %d)" % bright_in.size())
+	check.call(faint_in.size() == 13, "Pleiades: 13 faint-supplement stars within 1 deg of M45 (got %d)" % faint_in.size())
+	check.call(bright_in.size() + faint_in.size() == 24,
+		"Pleiades: 24 stars with mag <= 8.0 within 1 deg of M45, matching HYG (got %d)" % (bright_in.size() + faint_in.size()))
+	print("Pleiades cone: bright %d + faint %d = %d stars mag<=8 within 1 deg of M45" % [bright_in.size(), faint_in.size(), bright_in.size() + faint_in.size()])
+	# Grid cone must equal the brute-force scan (pruning loses nothing):
+	# Pleiades cone, a polar cone and an RA-wrapping cone.
+	check.call(faint_in.size() == _cone_brute_count(faint, m45, 1.0, 8.0),
+		"Faint cone at M45 matches the brute-force scan")
+	check.call(bright_in.size() == _cone_brute_count(catalog, m45, 1.0, 8.0),
+		"Bright cone at M45 matches the brute-force scan")
+	var north_pole := Vector3(0, 0, 1)
+	var polar: PackedInt32Array = catalog.stars_in_cone(north_pole, 2.0, 6.0)
+	check.call(polar.size() == _cone_brute_count(catalog, north_pole, 2.0, 6.0) and polar.size() >= 1,
+		"Polar cone matches the brute-force scan and contains Polaris (got %d)" % polar.size())
+	var wrap_center := SkyMath.j2000_unit_vector(deg_to_rad(359.9), deg_to_rad(0.0))
+	var wrapped: PackedInt32Array = faint.stars_in_cone(wrap_center, 2.0, 8.0)
+	check.call(wrapped.size() == _cone_brute_count(faint, wrap_center, 2.0, 8.0),
+		"RA-wrapping cone matches the brute-force scan (got %d)" % wrapped.size())
+	# Magnitude limit inside the cone and degenerate inputs.
+	check.call(faint.stars_in_cone(m45, 1.0, 6.5).size() == _cone_brute_count(faint, m45, 1.0, 6.5),
+		"Cone with mag limit 6.5 matches the brute-force scan")
+	check.call(faint.stars_in_cone(m45, 1.0, 6.5).size() < faint_in.size(),
+		"Cone mag limit 6.5 keeps fewer Pleiades stars than 8.0")
+	check.call(faint.stars_in_cone(m45, 0.0, 8.0).size() == 0, "Zero-radius cone is empty")
+	var unloaded = StarCatalog.new()
+	check.call(unloaded.stars_in_cone(m45, 1.0, 8.0).size() == 0, "Cone on an unloaded catalog is empty")
 
 
 static func _reference_checks(check: Callable, catalog) -> void:
