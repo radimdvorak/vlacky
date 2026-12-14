@@ -1058,6 +1058,23 @@ static func _daylight_checks(check: Callable) -> void:
 	var window: float = time.manual_window_seconds()
 	time.advance_manual_clock(1000000.0, false)
 	check.call(is_equal_approx(time.manual_elapsed_seconds, window) and window > 0.0 and absf((time.resolve_jd_utc("summer", false, 0.0) - time.manual_anchor_jd()) * 86400.0 - window) < 0.01, "Manual time flows 1x and stops at the phase window edge")
+	# Automatic -> manual landing beyond the phase window (review
+	# P1): the instant is preserved verbatim — recomputes with the
+	# same anchor must not clamp it back, and advancing must hold
+	# it frozen instead of snapping to the window edge. Before the
+	# anchor the elapsed is negative and flows normally again.
+	var preserved_anchor: float = time.manual_anchor_jd()
+	var beyond_jd := preserved_anchor + (window + 5400.0) / 86400.0
+	time.set_manual_elapsed_for_jd(beyond_jd)
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - beyond_jd) * 86400.0) < 0.01, "Manual landing past the window end preserves the instant")
+	time.set_manual_phase("morning", true)
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - beyond_jd) * 86400.0) < 0.01, "Same-anchor recompute keeps the preserved instant past the window")
+	time.advance_manual_clock(60.0, false)
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - beyond_jd) * 86400.0) < 0.01, "Manual advance beyond the window holds the instant (no snap to the edge)")
+	var before_jd := preserved_anchor - 1800.0 / 86400.0
+	time.set_manual_elapsed_for_jd(before_jd)
+	time.advance_manual_clock(60.0, false)
+	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - before_jd) * 86400.0 - 60.0) < 0.01, "Manual landing before the anchor flows from the preserved instant")
 	time.clock_mode = "auto"
 	time.set_clock_progress(SkyTime.BALANCED_BOUNDARIES[2])
 	check.call(absf((time.resolve_jd_utc("summer", false, 0.0) - float(events["sunrise_jd_utc"])) * 86400.0) < 2.0, "Balanced progress at the sunrise boundary lands on sunrise")
@@ -1369,6 +1386,36 @@ static func _dst_offset_checks(check: Callable) -> void:
 	west_real.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "West Africa Standard Time"}
 	west_real.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)
 	check.call(west_real.offset_at_jd(spring_rise) == 60, "Named non-EU zone keeps the current bias (no DST rule applied)")
+	# Review P2: a custom source with an EXPLICIT offset formats and
+	# builds windows with it verbatim, even on a central-European
+	# host zone — entered 22:30 at +01:00 stays 22:30 (21:30 UTC),
+	# never rewritten to the EU-rule 23:30. Without the explicit
+	# flag the configured offset keeps the EU behaviour above.
+	var explicit_state := SkyState.new()
+	explicit_state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
+	explicit_state.time.system_zone_provider = eu_zone
+	var explicit_jd: float = explicit_state.resolve_jd_utc()
+	var explicit_fields := SkyMath.calendar_from_julian_date(explicit_jd + float(explicit_state.time.offset_at_jd(explicit_jd)) / 1440.0)
+	check.call(explicit_state.time.offset_at_jd(explicit_jd) == 60 and int(explicit_fields["hour"]) == 22 and int(explicit_fields["minute"]) == 30,
+		"Explicit custom +01:00 in summer keeps the entered 22:30 (offset %d, shown %02d:%02d)" % [explicit_state.time.offset_at_jd(explicit_jd), int(explicit_fields["hour"]), int(explicit_fields["minute"])])
+	check.call(not explicit_state.time.clock_use_eu_dst() and explicit_state.time.clock_offset_minutes() == 60,
+		"Explicit custom keeps fixed-offset civil windows (no EU rule)")
+	var implicit_custom = SkyTime.new()
+	implicit_custom.time_mode = "custom"
+	implicit_custom.utc_offset_minutes = 60
+	implicit_custom.system_zone_provider = eu_zone
+	check.call(implicit_custom.clock_use_eu_dst() and implicit_custom.offset_at_jd(spring_rise) == 120,
+		"Custom without an explicit offset keeps the EU rule and EU windows")
+	# Real and hybrid share the EU window decision with formatting.
+	for zone_mode in ["real", "real_date_game_time"]:
+		var zoned_window = SkyTime.new()
+		zoned_window.time_mode = zone_mode
+		zoned_window.system_zone_provider = eu_zone
+		check.call(zoned_window.clock_use_eu_dst(), "EU zone uses EU civil windows in the %s source" % zone_mode)
+	var west_window = SkyTime.new()
+	west_window.time_mode = "real"
+	west_window.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "West Africa Standard Time"}
+	check.call(not west_window.clock_use_eu_dst(), "Non-EU zone keeps configured-offset windows in the real source")
 
 
 ## Review P2 (jump delivery): a DayLight time jump is consumed by the

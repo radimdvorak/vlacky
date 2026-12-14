@@ -4167,23 +4167,24 @@ func _set_day_phase(phase: String) -> void:
 
 ## Lands the manual clock on `jd_before` after leaving automatic
 ## mode (cycle toggle off, or picking the derived phase): the
-## derived phase's anchor plus the elapsed part inside its window.
-## When the instant sits in the previous cycle's tail past the
-## window end (the Night before solar midnight, while the clock
-## date still labels the ending cycle), the cycle date rolls
-## forward first so the anchor comes from the coming cycle
-## instead of landing almost a day in the past.
+## derived phase's anchor of the cycle the instant belongs to,
+## plus the exact elapsed part — preserved even outside the
+## manual window (deep Night past midnight+2h, phase edges).
+## The cycle is chosen by the instant's relation to the current
+## cycle boundaries, never by the window end: an instant before
+## this cycle's starting midnight belongs to the coming night
+## (its anchor is that midnight minus 90 min), an instant at or
+## past the ending midnight to the next cycle — rolling the
+## clock date forward when needed instead of anchoring a day off.
 func _land_manual_on_jd(jd_before: float) -> void:
 	var sky_time := sky_state.time
-	sky_time.set_manual_phase(_day_phase, true)
 	var bounds := sky_time._current_boundaries()
-	if not bounds.is_empty() and is_finite(jd_before) and sky_time.manual_anchor_jd() > 0.0 \
-			and jd_before < float(bounds[bounds.size() - 1]) \
-			and (jd_before - sky_time.manual_anchor_jd()) * 86400.0 > sky_time.manual_window_seconds():
+	if not bounds.is_empty() and is_finite(jd_before) \
+			and (jd_before < float(bounds[0]) or jd_before >= float(bounds[bounds.size() - 1])):
 		sky_time.roll_cycle_date_forward(_season, _season_auto, _season_progress_for_sky())
 		_day_events_key = ""
 		_ensure_day_events()
-		sky_time.set_manual_phase(_day_phase, true)
+	sky_time.set_manual_phase(_day_phase, true)
 	sky_time.set_manual_elapsed_for_jd(jd_before)
 
 

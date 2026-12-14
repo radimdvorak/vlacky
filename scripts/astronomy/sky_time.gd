@@ -16,7 +16,9 @@ extends RefCounted
 ##   zone is central-European; other zones keep the current OS bias
 ##   (Godot 4.7 has no per-instant zone API — see `offset_at_jd`).
 ## - "custom": a fully deterministic civil date/time + offset (tests,
-##   renders, variant comparisons).
+##   renders, variant comparisons). An explicit offset (see
+##   `custom_offset_explicit`) applies verbatim everywhere;
+##   without one the configured offset behaves like "real".
 ## - "real_date_game_time": today's real calendar date at the game
 ##   `night_hour`, flowing with simulated seconds.
 ## ("classic" is not a time mode; it is the `sky_mode` that skips this
@@ -35,6 +37,13 @@ var longitude_deg := 16.0
 ## Civil-time offset east of UTC in minutes (CET = 60). Used by "custom"
 ## and "real_date_game_time"; "game" uses the EU DST helper by default.
 var utc_offset_minutes := 60
+## True when the custom offset was given explicitly (SkyState
+## `set_custom_datetime`, restored preferences): the entered civil
+## time then applies verbatim in the whole custom regime — fixed
+## offset for formatting and for civil-day windows. Without it
+## (programmatic custom fields) the offset is just a configured
+## value and the EU/system rule may apply like in "real".
+var custom_offset_explicit := false
 ## Local night hour (0..24, fractional allowed) the game modes start from.
 var night_hour := 22.0
 ## Anchor year for the date-only "game" mode (season carries no year).
@@ -493,14 +502,18 @@ func set_manual_phase(phase: String, keep_elapsed := false) -> void:
 
 ## Re-anchors manual elapsed so the resolved instant stays at
 ## `jd_utc` (automatic -> manual switch without a time jump):
-## elapsed = jd - anchor, clamped to the phase window. Negative
-## inside the window when the instant sits before the anchor (the
-## Night anchor is 90 minutes before solar midnight, the derived
-## Night phase starts earlier).
+## elapsed = jd - anchor, deliberately UNclamped — the derived
+## phase at the instant can sit before its anchor (Night starts
+## before midnight-90min) or past the manual window end (the
+## deep Night runs hours past midnight+2h in winter), and the
+## switch must preserve the instant anyway. The preserved value
+## survives recomputes with the same anchor (`_recompute_manual_anchor`
+## only clamps when the anchor itself changes); `advance_manual_clock`
+## then holds it frozen beyond the window instead of snapping back.
 func set_manual_elapsed_for_jd(jd_utc: float) -> void:
 	if _manual_anchor_jd <= 0.0 or not is_finite(jd_utc):
 		return
-	manual_elapsed_seconds = clampf((jd_utc - _manual_anchor_jd) * 86400.0, -_manual_window_seconds, _manual_window_seconds)
+	manual_elapsed_seconds = (jd_utc - _manual_anchor_jd) * 86400.0
 
 
 func reset_manual_clock() -> void:
@@ -509,12 +522,16 @@ func reset_manual_clock() -> void:
 
 
 ## Advances manual time 1x, stopping at the phase window edge.
+## An elapsed preserved beyond the window (automatic -> manual
+## switch in the deep Night) stands still instead of snapping
+## back to the window edge — the instant is never rewritten.
 func advance_manual_clock(seconds: float, simulation_paused: bool) -> void:
 	if clock_mode != "manual" or _is_frozen() or simulation_paused:
 		return
 	if not is_finite(seconds) or seconds <= 0.0:
 		return
-	manual_elapsed_seconds = minf(manual_elapsed_seconds + seconds, _manual_window_seconds)
+	if manual_elapsed_seconds <= _manual_window_seconds:
+		manual_elapsed_seconds = minf(manual_elapsed_seconds + seconds, _manual_window_seconds)
 
 
 func manual_anchor_jd() -> float:
@@ -608,8 +625,14 @@ func roll_cycle_date_forward(season := "summer", season_auto := false, season_pr
 	_offset_internal_write = false
 
 
+## Whether civil-day windows (SunMoon events, cache keys) follow
+## the EU DST rule — the same zone decision as panel formatting in
+## `offset_at_jd`, so transition days are 23/25 h in the game,
+## real and hybrid sources on a central-European zone alike. A
+## custom source with an explicit offset always uses fixed-offset
+## windows.
 func clock_use_eu_dst() -> bool:
-	return time_mode == "game" and game_dst_eu
+	return _panel_dst_uses_eu_rule()
 
 
 ## Civil offset (minutes) of the day-clock date, for SunMoon events.
@@ -855,11 +878,13 @@ static func _is_eu_central_zone(info: Dictionary) -> bool:
 	return false
 
 
-## Whether civil formatting follows the EU DST rule at the asked
-## instant: the game source with `game_dst_eu`, the real and hybrid
-## sources on a central-European system zone, and the custom source
-## when its explicit offset is the CET/CEST pair on such a zone
-## (any other explicit custom offset stays verbatim).
+## Whether civil formatting (and day windows) follow the EU DST
+## rule at the asked instant: the game source with `game_dst_eu`,
+## the real and hybrid sources on a central-European system zone,
+## and the custom source without an explicit offset when its
+## configured offset is the CET/CEST pair on such a zone. A custom
+## source WITH an explicit offset never follows the rule — the
+## entered civil time applies verbatim (fixed offset everywhere).
 func _panel_dst_uses_eu_rule() -> bool:
 	match time_mode:
 		"game":
@@ -867,7 +892,7 @@ func _panel_dst_uses_eu_rule() -> bool:
 		"real", "real_date_game_time":
 			return _is_eu_central_zone(_system_zone_dict())
 		"custom":
-			return utc_offset_minutes in [60, 120] and _is_eu_central_zone(_system_zone_dict())
+			return not custom_offset_explicit and utc_offset_minutes in [60, 120] and _is_eu_central_zone(_system_zone_dict())
 	return false
 
 
@@ -887,13 +912,15 @@ func _panel_dst_uses_eu_rule() -> bool:
 ## configured offset. Central-European zones are recognised by
 ## `_is_eu_central_zone` and answered with the EU rule everywhere.
 ## An injectable per-instant provider (tests) outranks the zone
-## detection in the real, hybrid and custom sources.
+## detection in the real, hybrid and non-explicit custom sources;
+## a custom source with an explicit offset always answers with
+## that fixed offset (the entered civil time applies verbatim).
 func offset_at_jd(jd_utc: float) -> int:
-	if clock_use_eu_dst():
-		return eu_dst_offset_minutes_at_jd(jd_utc)
+	if time_mode == "custom" and custom_offset_explicit:
+		return utc_offset_minutes
 	if time_mode != "game" and real_offset_provider.is_valid():
 		return _system_offset_minutes_at_unix((jd_utc - SkyMath.UNIX_EPOCH_JD) * 86400.0)
-	if _panel_dst_uses_eu_rule():
+	if clock_use_eu_dst():
 		return eu_dst_offset_minutes_at_jd(jd_utc)
 	if time_mode == "real":
 		if _is_frozen() and _frozen_valid:
@@ -914,6 +941,7 @@ func anchor_progress(phase: String) -> float:
 ## polar substitutes use transit/midnight (the visual keyframe stays
 ## artistic).
 func _recompute_manual_anchor() -> void:
+	var previous_anchor := _manual_anchor_jd
 	_manual_anchor_jd = 0.0
 	_manual_window_seconds = 0.0
 	if clock_events.is_empty():
@@ -950,4 +978,9 @@ func _recompute_manual_anchor() -> void:
 		end = anchor + 60.0 * minute
 	_manual_anchor_jd = anchor
 	_manual_window_seconds = maxf((end - anchor) * 86400.0, 0.0)
-	manual_elapsed_seconds = minf(manual_elapsed_seconds, _manual_window_seconds)
+	# Clamp only when the anchor itself moved (new date/season):
+	# an elapsed preserved beyond the window for the SAME anchor
+	# (automatic -> manual in the deep Night) must survive the
+	# per-sample recompute in Main's manual refresh.
+	if anchor != previous_anchor:
+		manual_elapsed_seconds = minf(manual_elapsed_seconds, _manual_window_seconds)

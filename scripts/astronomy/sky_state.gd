@@ -104,6 +104,9 @@ func set_custom_datetime(year: int, month: int, day: int, hour: int, minute: int
 	custom_minute = minute
 	custom_second = second
 	utc_offset_minutes = offset_minutes
+	# The entered offset is explicit: the whole custom regime then
+	# formats and builds civil windows with it verbatim.
+	time.custom_offset_explicit = true
 
 
 ## Pure preference snapshot (Main persists it through
@@ -147,6 +150,8 @@ func from_dict(values: Dictionary) -> void:
 		longitude_deg = fposmod(float(values["longitude_deg"]) + 180.0, 360.0) - 180.0
 	if values.get("utc_offset_minutes") is int:
 		utc_offset_minutes = clampi(values["utc_offset_minutes"], -720, 840)
+		# A persisted offset counts as explicit for the custom regime.
+		time.custom_offset_explicit = true
 	if values.get("night_hour") is float or values.get("night_hour") is int:
 		night_hour = clampf(float(values["night_hour"]), 0.0, 24.0)
 	if values.get("seasonal_day_length") is bool:

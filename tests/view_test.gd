@@ -404,6 +404,7 @@ func _run() -> void:
 	await _render_options_checks()
 	await _time_sky_fix_checks()
 	await _dst_panel_modes_checks()
+	await _auto_off_window_edge_checks()
 	await _finish()
 
 
@@ -3876,9 +3877,11 @@ func _time_sky_fix_checks() -> void:
 
 ## Panel DST in every time source (regression): the Obloha status
 ## formats sunrise/sunset with the offset valid at the EVENT instant
-## on both 2026 transition days, for the custom, real (injected now +
-## EU system zone, no per-instant offset provider) and hybrid
+## on both 2026 transition days, for the real (injected now + EU
+## system zone, no per-instant offset provider) and hybrid
 ## sources — the game source is covered in `_time_sky_fix_checks`.
+## A custom source with an explicit offset formats verbatim with
+## the entered offset instead (review P2).
 ## Also: a hybrid day wrap at Main level rolls the date and
 ## publishes the new events in the same step, and switching the
 ## automatic day off lands in manual mode at the same instant.
@@ -3897,21 +3900,33 @@ func _dst_panel_modes_checks() -> void:
 		var event_jd := float(events[key])
 		var fields := SkyMath.calendar_from_julian_date(event_jd + float(SkyTime.eu_dst_offset_minutes_at_jd(event_jd)) / 1440.0)
 		return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
-	# Custom source: displayed before the spring jump (CET), sunrise
-	# already CEST; displayed before the autumn fall-back (CEST),
-	# sunset already CET.
+	# Custom source with an explicit offset (review P2): the entered
+	# offset applies verbatim — spring sunrise reads +01:00 and
+	# autumn sunset reads +02:00, never the EU-rule counterpart.
+	var fixed_text := func(events: Dictionary, key: String, offset_minutes: int) -> String:
+		var event_jd := float(events[key])
+		var fields := SkyMath.calendar_from_julian_date(event_jd + float(offset_minutes) / 1440.0)
+		return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
 	_world.sky_state.set_custom_datetime(2026, 3, 29, 0, 30, 0.0, 60)
 	_world._set_day_phase("day")
 	var custom_spring: Dictionary = _world.sky_panel_status()
-	var spring_events: Dictionary = SunMoon.sun_events(2026, 3, 29, 49.0, 16.0, 60, true)
-	_check(String(custom_spring["date"]) == "29. 3. 2026" and String(custom_spring["sunrise"]) == event_text.call(spring_events, "sunrise_jd_utc"),
-		"Panel custom spring: CEST sunrise (%s, expect %s)" % [str(custom_spring), event_text.call(spring_events, "sunrise_jd_utc")])
+	var spring_events: Dictionary = SunMoon.sun_events(2026, 3, 29, 49.0, 16.0, 60, false)
+	_check(String(custom_spring["date"]) == "29. 3. 2026" and String(custom_spring["sunrise"]) == fixed_text.call(spring_events, "sunrise_jd_utc", 60),
+		"Panel explicit custom spring: sunrise at the entered +01:00 (%s, expect %s)" % [str(custom_spring), fixed_text.call(spring_events, "sunrise_jd_utc", 60)])
 	_world.sky_state.set_custom_datetime(2026, 10, 25, 0, 30, 0.0, 120)
 	_world._set_day_phase("evening")
 	var custom_autumn: Dictionary = _world.sky_panel_status()
-	var autumn_events: Dictionary = SunMoon.sun_events(2026, 10, 25, 49.0, 16.0, 120, true)
-	_check(String(custom_autumn["date"]) == "25. 10. 2026" and String(custom_autumn["sunset"]) == event_text.call(autumn_events, "sunset_jd_utc"),
-		"Panel custom autumn: CET sunset (%s, expect %s)" % [str(custom_autumn), event_text.call(autumn_events, "sunset_jd_utc")])
+	var autumn_events: Dictionary = SunMoon.sun_events(2026, 10, 25, 49.0, 16.0, 120, false)
+	_check(String(custom_autumn["date"]) == "25. 10. 2026" and String(custom_autumn["sunset"]) == fixed_text.call(autumn_events, "sunset_jd_utc", 120),
+		"Panel explicit custom autumn: sunset at the entered +02:00 (%s, expect %s)" % [str(custom_autumn), fixed_text.call(autumn_events, "sunset_jd_utc", 120)])
+	# Explicit custom in automatic mode shows the entered civil
+	# hour itself (22:30 at +01:00 in summer), not the EU reading.
+	_world.sky_state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var custom_summer: Dictionary = _world.sky_panel_status()
+	_check(String(custom_summer["date"]) == "15. 7. 2026" and String(custom_summer["time"]) == "22:30",
+		"Panel explicit custom summer auto: entered 22:30 at +01:00 (%s)" % str(custom_summer))
 	# Real source with injected now (no offset provider): the live
 	# system bias must not rewrite the event across the transition.
 	var real_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)}
@@ -3996,4 +4011,89 @@ func _dst_panel_modes_checks() -> void:
 		var keep_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 		_check(derived_phase == keep_phase and not _world._day_auto and absf((keep_jd1 - keep_jd0) * 86400.0) < 1.0,
 			"Picking the derived %s phase keeps the instant (step %.1f s)" % [keep_phase, (keep_jd1 - keep_jd0) * 86400.0])
+	_world._set_day_phase("day")
+
+
+## Review P1/P2 regressions: leaving automatic mode at the edges
+## of the manual phase windows (deep winter Night past the window
+## end, summer/winter phase edges) preserves the instant within
+## one second — by cycle boundaries, not by window clamp; and the
+## real/hybrid sources build 23/25 h civil windows on the 2026 DST
+## transition days like formatting does.
+func _auto_off_window_edge_checks() -> void:
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	time.real_now_provider = Callable()
+	time.system_zone_provider = Callable()
+	var place_auto_at := func(target_jd: float) -> float:
+		var progress := time.progress_for_jd(target_jd)
+		_world._day_progress = progress
+		time.set_clock_progress(progress)
+		_world._refresh_day_light(true)
+		return _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	# [season, phase, offset seconds] — offset >= 0 lands that far
+	# past the manual window end, < 0 that far before the anchor.
+	for edge in [
+		["winter", "night", 5400.0],
+		["winter", "night", 12600.0],
+		["winter", "night", -1800.0],
+		["summer", "morning", 900.0],
+		["summer", "morning", -900.0],
+		["summer", "day", 900.0],
+		["winter", "day", -900.0],
+		["summer", "evening", 900.0],
+		["winter", "evening", -900.0],
+	]:
+		_world._set_season_auto(false)
+		_world._set_season(String(edge[0]))
+		time.day_date_offset = 0
+		_world._day_events_key = ""
+		_world._set_day_phase("day" if String(edge[1]) == "evening" else "evening")
+		_world._set_day_phase(String(edge[1]))
+		var anchor: float = time.manual_anchor_jd()
+		var window: float = time.manual_window_seconds()
+		var offset_seconds := float(edge[2])
+		var target_jd := anchor + ((window + offset_seconds) if offset_seconds >= 0.0 else offset_seconds) / 86400.0
+		_world.set_day_auto(true, 10)
+		# Normalize the cycle-date state to the anchor's own date
+		# (enabling from the Night anchor leaves it shifted into
+		# the previous cycle): placement and landing then share
+		# the cycle containing the target.
+		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		var placed_jd: float = place_auto_at.call(target_jd)
+		_world.set_day_auto(false)
+		var off_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(absf((off_jd - placed_jd) * 86400.0) < 1.0,
+			"Auto off at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (off_jd - placed_jd) * 86400.0])
+		_world.set_day_auto(true, 10)
+		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		placed_jd = place_auto_at.call(target_jd)
+		_world._set_day_phase(_world._day_phase)
+		var pick_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(not _world._day_auto and absf((pick_jd - placed_jd) * 86400.0) < 1.0,
+			"Derived-phase pick at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (pick_jd - placed_jd) * 86400.0])
+	# EU civil windows for real and hybrid on both transition days.
+	time.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "Central Europe Standard Time"}
+	var window_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 12, 0, 0.0, 0)}
+	time.real_now_provider = func() -> float: return float(window_holder["unix"])
+	for window_mode in ["real", "real_date_game_time"]:
+		_world.sky_state.time_mode = window_mode
+		for day_case in [[2026, 3, 29, 23.0], [2026, 10, 25, 25.0]]:
+			window_holder["unix"] = SkyMath.unix_from_calendar(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, 0)
+			var day_events: Dictionary = _world._events_for_date([int(day_case[0]), int(day_case[1]), int(day_case[2])])
+			var span_hours := (float(day_events["day_end_jd_utc"]) - float(day_events["day_start_jd_utc"])) * 24.0
+			_check(absf(span_hours - float(day_case[3])) < 0.05,
+				"%s civil day %d-%02d-%02d spans %.1f h (expect %.0f)" % [window_mode, int(day_case[0]), int(day_case[1]), int(day_case[2]), span_hours, float(day_case[3])])
+	time.real_now_provider = Callable()
+	time.system_zone_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_season("summer")
 	_world._set_day_phase("day")
