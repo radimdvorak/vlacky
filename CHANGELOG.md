@@ -4,11 +4,17 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Ve 3D pohledu přibylo Slunce a Měsíc na skutečných místech oblohy (včetně fází Měsíce), měsíční odlesk na vodě a teplé svítící domy a lampy v noci.
-- Noční krajina ve 2D pohledu je teď malebnější: studenější modré odstíny, výrazněji svítící lampy, okna domků a světla vlaků i aut, zatímco Den a Večer zůstávají beze změny. Stavební náhledy při stavbě v noci navíc už nejsou potemnělé závojem jako zbytek krajiny.
-- Přibyla ranní fáze dne a světlo teď dokáže plynule přecházet mezi ránem, dnem, večerem a nocí podle skutečné polohy Slunce a Měsíce, takže krajina v noci příjemněji dýchá měsíčním světlem a za úsvitu se barví do růžova.
-- V nabídce Prostředí přibylo tlačítko Ráno a Automaticky vedle Dne, Večera a Noci: dítě si samo přepne světlo krajiny a v automatu den pomalu plyne od rána přes den a večer do noci. Podrobné nastavení oblohy — zdroj času, délka dne, poloha na Zemi a styl hvězd — najde rodič v nabídce ☰ → Obloha.
-- Ve 3D pohledu přibylo vpravo nahoře tlačítko Prostředí: i v nadhledu a v kabině jdou rovnou přepnout denní fázi (i automatický běh dne) a roční období stejnými obrázky jako na mapě.
+Na obloze jsou skutečné Slunce a Měsíc s fázemi, přibylo Ráno a volitelný automatický den a noc se světlem Měsíce.
+
+- Ve 3D svítí Slunce a Měsíc na skutečných místech oblohy a Měsíc se postupně mění od novu přes srpek po úplněk, stejně jako venku.
+- Nový režim Ráno: krajina se za úsvitu barví do růžova a lampy a okna ještě chvíli svítí.
+- Tlačítko Automaticky nechá den pomalu plynout od rána přes den a večer do noci a zase dokola. Ruční volba Ráno, Den, Večer nebo Noc ho kdykoli vypne.
+- Délka dne se může měnit podle ročního období: v létě dlouhé světlé večery, v zimě dlouhé noci.
+- Noční krajina je malebnější ve 2D i 3D: studená modrá noc, teple svítící okna, lampy, vlaky a auta a dobře čitelné koleje a cesty. Za úplňku je noc stříbřitě světlejší, za novu tmavší, ale pořád hratelná.
+- Na jezírkách se v noci třpytí měsíční odlesk.
+- Denní fáze se přepínají jednou řadou obrázků v nabídce Prostředí. Ve 3D je stejné tlačítko vpravo nahoře, v nadhledu i v kabině, a přepíná i roční období.
+- Rodiče najdou v nabídce ☰ → Obloha pokročilé nastavení: délku automatického dne, zdroj času (herní, skutečný, vlastní datum), polohu na Zemi, styl Měsíce a hvězd a východ a západ Slunce i fázi Měsíce pro zobrazený den.
+- Vše funguje bez internetu a zůstává plynulé i na slabších tabletech a telefonech, včetně zařízení bez podpory vlastních shaderů.
 
 ## [0.38.0] – 2026-12-13
 
