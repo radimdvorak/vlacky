@@ -18,8 +18,8 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`; **Etapa II – Moon & Sun** je hotová na experimentální větvi `experiment/astronomical-sky-ii` a čeká na vizuální posouzení (souhrn v §11). Zbývá:
-  1. **Etapa II – dokončení:** vizuální posouzení uživatelem (styl Měsíce A/B/C a čitelnost srpku, okna kabiny v noci, loďka na zamrzlém jezeře, čitelnost vzdálených kolejí v noci, světlejší 2D Večer), případné úpravy, sloučení do `main` a delší živé ověření automatického dne a dotykového ovládání na Androidu.
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (souhrn v §11–§12). Zbývá:
+  1. **Ověření Etapy II při hraní:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu.
   2. **Etapa III – Deep Sky:** Mléčná dráha ve skutečné astronomické orientaci (NASA SVS 4851) jako levná samostatná vrstva s nejvýše jedním dalším draw callem a variantou bez shaderu; viditelné planety, Venuše jako Jitřenka a Večernice; vliv měsíčního světla a jasu oblohy na viditelnost hvězd a Mléčné dráhy; vliv počasí. Výkon měřit na Galaxy Tab A7, zejména při novu.
   3. **Etapa IV – Planetarium:** spojnice a lokalizované názvy souhvězdí, režim pozorování oblohy, identifikace hvězd/planet a jednoduché dětské popisky.
   4. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
@@ -27,7 +27,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Známé chyby
 
-- **P3 — `Main._begin_feature` s nástrojem Stanice padá na indexu mimo rozsah** (`Toolbar.FEATURE_ACTIONS[_tool]`, `scripts/main.gd:5009`; existuje od 0.38.0). Běžným dotykem ani myší se nedá vyvolat: stanice jde přes `_begin_station_placement` a ostatní volající jsou hlídaní. Projeví se jen při přímém volání API v testu nebo nástroji (`_select_tool(Action.STATION)` + `_begin_feature(pos)`). Oprava: ochrana `FEATURE_ACTIONS.has(_tool)` přímo ve funkci a test.
+- **P3 — `Main._begin_feature` s nástrojem Stanice padá na indexu mimo rozsah** (`Toolbar.FEATURE_ACTIONS[_tool]` ve funkci `_begin_feature`, `scripts/main.gd`; existuje od 0.38.0). Běžným dotykem ani myší se nedá vyvolat: stanice jde přes `_begin_station_placement` a ostatní volající jsou hlídaní. Projeví se jen při přímém volání API v testu nebo nástroji (`_select_tool(Action.STATION)` + `_begin_feature(pos)`). Oprava: ochrana `FEATURE_ACTIONS.has(_tool)` přímo ve funkci a test.
 
 ## Známé chyby ze scénářů příběhů
 

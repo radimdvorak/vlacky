@@ -116,7 +116,7 @@ Projekt Vláčky je licencován pod **MIT License** (`LICENSE`). Veškerá runti
 - **Výkonový dopad:** Cíl ≤ 0,5–1,0 ms na snímek na Tab A7, 1 draw call, ~80 KB v APK.
 - **Testování:** Nová tematická sada / kontroly astronomie + `world_store` + `view` + `UI` + plná regrese `Full` a `Play` + A/B benchmark PC/Tab A7.
 
-### Etapa II – Moon & Sun *(implementováno na experimentální větvi `experiment/astronomical-sky-ii`, čeká na vizuální posouzení uživatelem; výsledky v §11)*
+### Etapa II – Moon & Sun *(dokončeno, sloučeno do `main`, vydání `0.39.0`; výsledky v §11–§12)*
 - **Rozsah:** Skutečná poloha Slunce a Měsíce (algoritmy MIT `cosinekitty/astronomy` v čistém GDScriptu); fáze Měsíce (osvětlený srpek/úplněk s realistickou orientací vůči Slunci — shader na 1 quadu); východ a západ Slunce i Měsíce; přirozený soumrak (občanský/nautický/astronomický) a plynulé rozsvěcení hvězd podle výšky Slunce; přiměřené jemné měsíční osvětlení scény; volitelná sezónní délka dne a noci (dlouhé letní večery, dlouhé zimní noci) a plynulý cyklus `ráno → den → večer → noc → ráno` při plném zachování nezávislého herního přepínače Den/Večer/Noc.
 - **Podněty z vizuálního hodnocení Etapy I (k řešení v Etapě II, v rámci výkonnostního rozpočtu Galaxy Tab A7 bez plošného přidávání nákladných dynamických světel):**
   1. Doladit noční atmosféru ve 2D, která nyní působí spíše jako potemnělý den.
