@@ -97,6 +97,9 @@ static func sky_defaults() -> Dictionary:
 		# object names after a tap (default off: picture-only play).
 		"compass": true,
 		"names_enabled": false,
+		# Etapa IV-D: spoken Czech names, default off (the player
+		# loads nothing until a parent switches it on).
+		"voice_enabled": false,
 		"milky_way_style": "",
 		# Etapa IV: constellation lines/artwork default off (the
 		# planetarium layer and catalog load only once enabled).
