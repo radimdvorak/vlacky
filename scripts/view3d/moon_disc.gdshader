@@ -11,7 +11,11 @@ shader_type spatial;
 // q, so the maria stay fixed to the sky while the disc tilts with it.
 // Depth is written (opaque inside the disc) and the quad sits just inside
 // the star sphere, so terrain occludes the Moon and no star shines through
-// even the dark limb. Works in gl_compatibility.
+// even the dark limb. Coverage and fading are separate (review P2): ALPHA
+// is 1 everywhere inside the disc (antialiased rim only), so a star behind
+// the dark limb can never show through at twilight, at the horizon or in
+// fog; the day/twilight/weather attenuation instead melts the COLOUR
+// toward the sky colour behind the Moon. Works in gl_compatibility.
 //
 // Dark limb (polish pass): the unlit part is NOT near-black any more.
 // It takes the current sky colour at the Moon's altitude (`sky_color`,
@@ -29,7 +33,7 @@ uniform sampler2D surface_texture : source_color, repeat_disable, filter_linear_
 uniform vec3 sun_dir_local = vec3(0.0, 0.0, 1.0);
 uniform vec3 sky_color = vec3(0.047, 0.094, 0.188);
 uniform float north_roll = 0.0;
-uniform float alpha_factor = 1.0;
+uniform float fade_factor = 1.0;
 uniform float day_mix = 0.0;
 uniform float horizon_warm = 0.0;
 uniform float contrast = 1.0;
@@ -87,6 +91,10 @@ void fragment() {
 	dark_col += (surf * vec3(0.30, 0.36, 0.50) + vec3(0.010, 0.013, 0.020)) * (earthshine * 10.0) * (1.0 - lit) * (1.0 - 0.85 * day_mix);
 	dark_col *= 1.0 - 0.10 * rim * (1.0 - 0.7 * day_mix);
 	vec3 col = mix(dark_col, lit_col, lit);
+	// Attenuation (day/twilight/fog/jump fade) melts the colour toward
+	// the sky behind the Moon; coverage stays 1 inside the disc.
+	col = mix(sky_color, col, fade_factor);
+	float coverage = 1.0 - smoothstep(0.97, 1.0, sqrt(r2));
 	ALBEDO = col;
-	ALPHA = alpha_factor;
+	ALPHA = coverage;
 }

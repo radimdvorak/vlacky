@@ -36,13 +36,14 @@ var _night_windows: MultiMeshInstance3D
 var _windows_night_cached := false
 var _window_day_mat: StandardMaterial3D
 ## Polish pass: ONE warm window material for every warmth above the
-## day threshold (full Night included) — shaded day glass albedo plus
-## a warm emission scaled by the intensity, with a mullion/gradient
-## texture. No unshaded swap at full Night, so the auto transition
-## stays continuous end to end.
+## day threshold (full Night included) — shaded glass whose albedo
+## crossfades from the day colour to the dark night tint over
+## warmth 0..0.5, plus a warm emission scaled by the intensity,
+## with a mullion/gradient texture. No unshaded swap at full Night,
+## so the auto transition stays continuous end to end and never
+## dips through near-black at low warmth.
 var _window_warm_mat: StandardMaterial3D
 var _window_warm_tex: ImageTexture
-var _window_warm_albedo_tex: ImageTexture
 var _windows_intensity_cached := -1.0
 var _smoke_locomotives: Array = []
 ## Vánoční mód z posledního přestavění (dekorace stanic, hřiště, točny, bedýnky).
@@ -3009,29 +3010,41 @@ static func window_warm_color() -> Color:
 	return Color(0.98, 0.82, 0.54)
 
 
-## The one warm window material (polish pass): shaded day-glass albedo
-## (so warmth 0 and the first lit steps keep the exact day look) plus
+## The one warm window material (polish pass): shaded glass plus
 ## warm emission with the mullion/gradient texture below. The shared
-## instance's emission energy is the warmth itself.
+## instance's emission energy is the warmth itself; its albedo
+## colour is written by `_window_material_for` (day colour at
+## warmth 0 crossfading to the dark night tint by warmth 0.5 — see
+## there), starting here at the full-Night tint. One material for
+## every warmth, so no extra draw calls; values are only written
+## when the quantized intensity changes (see `_sync_night_windows`).
 func _window_night_material() -> StandardMaterial3D:
 	if _window_warm_mat == null:
 		_window_warm_tex = _make_window_warm_texture(1.0)
-		# The shaded day-glass albedo stays the property value (the
-		# day endpoint is untouched), but its texture is very dark so
-		# the diffuse term stays a faint glass tint even inside a
-		# street-lamp light pool (the unshaded amber ignored those
-		# lights; a plain shaded glass blows out to white there);
-		# the emission texture keeps full strength with the same bars.
-		_window_warm_albedo_tex = _make_window_warm_texture(0.14)
 		_window_warm_mat = StandardMaterial3D.new()
-		_window_warm_mat.albedo_color = _window_day_material().albedo_color
-		_window_warm_mat.albedo_texture = _window_warm_albedo_tex
+		_window_warm_mat.albedo_color = _window_day_material().albedo_color * window_albedo_factor(1.0)
+		_window_warm_mat.albedo_texture = _window_warm_tex
 		_window_warm_mat.emission_enabled = true
 		_window_warm_mat.emission = window_warm_color()
 		_window_warm_mat.emission_texture = _window_warm_tex
 		_window_warm_mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 		_window_warm_mat.emission_energy_multiplier = 1.0
 	return _window_warm_mat
+
+
+## Albedo multiplier of the warm glass at a warmth: starts at 1.18
+## (compensating the pane texture's ~0.85 average, so the first lit
+## step keeps full day-glass brightness), smoothstep-crossfades to
+## the dark night tint factor 0.14 by warmth 0.5 and stays there.
+## The quadric ease-in keeps the diffuse slow to fade while the
+## emission ramps up — the same curve family as the emission
+## growth — so the effective pane brightness (diffuse + emission,
+## texture included) never drops between adjacent warmth steps.
+## The tint keeps the diffuse term a faint glass tint even inside
+## a street-lamp light pool (the unshaded amber ignored those
+## lights; a plain shaded glass blows out to white there).
+static func window_albedo_factor(intensity: float) -> float:
+	return lerpf(1.18, 0.14, smoothstep(0.0, 0.5, intensity))
 
 
 ## Window pane texture for the warm material: a gentle vertical
@@ -3115,15 +3128,23 @@ func _windows_intensity() -> float:
 
 ## Window material for a warm intensity (polish pass): the exact
 ## legacy day glass at zero (manual Day/Evening stay pixel-identical),
-## and above that the ONE warm material with emission energy equal to
-## the intensity — full Night included, so the auto transition never
-## swaps shading modes and the 0.95 -> 1.0 step is just one more
-## 1/20 emission quantum on the same glass.
+## and above that the ONE warm material — emission energy equal to
+## the intensity, albedo crossfading from the day colour to the
+## dark night tint over warmth 0..0.5 (see `window_albedo_factor`),
+## so the pane colour walks day-glass → warm glow without ever
+## dipping to near-black at low warmth. Full Night included, so
+## the auto transition never swaps shading modes and the
+## 0.95 -> 1.0 step is just one more 1/20 emission quantum on the
+## same glass. Game callers pass the quantized intensity
+## (`_sync_night_windows` fires only on a 1/20 step change), so
+## these writes never allocate per frame.
 func _window_material_for(intensity: float) -> Material:
 	if intensity <= 0.02:
 		return _window_day_material()
 	var warm := _window_night_material()
-	warm.emission_energy_multiplier = clampf(intensity, 0.0, 1.0)
+	var clamped := clampf(intensity, 0.0, 1.0)
+	warm.emission_energy_multiplier = clamped
+	warm.albedo_color = _window_day_material().albedo_color * window_albedo_factor(clamped)
 	return warm
 
 
