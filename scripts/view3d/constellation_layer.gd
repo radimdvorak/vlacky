@@ -35,9 +35,23 @@ const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.
 const LINES_SHADER_PATH := "res://scripts/view3d/constellation_lines.gdshader"
 const ART_SHADER_PATH := "res://scripts/view3d/constellation_art.gdshader"
 
+## Sphere factors mirror AstronomicalSky._place_bodies (Moon 0.98, Sun
+## 0.985 of the same base radius): constellations sit just behind both
+## discs and in front of the star sphere (factor 1.0), in BOTH
+## renderers, so the Moon always covers lines/artwork.
+const MOON_FACTOR := 0.98
+const SUN_FACTOR := 0.985
 const SPHERE_RADIUS_FACTOR_LINES := 0.995
 const SPHERE_RADIUS_FACTOR_ART := 0.993
 const STANDARD_MAX_RADIUS := 180.0
+## Long segments are subdivided along the sphere (steps of at most this
+## central angle) so a chord never sags in front of the Moon disc:
+## review P2 #11.
+const SEGMENT_MAX_RAD := 0.1745329252
+## Gentle emphasis of the Big Dipper outline inside a boosted Velká
+## medvědice (review P2 #9; multiplier on alpha and ribbon width).
+const DIPPER_ALPHA_BOOST := 1.3
+const DIPPER_WIDTH_BOOST := 1.3
 const DEFAULT_RADIUS := 225.0
 const VISIBILITY_EPSILON := 0.003
 ## Ribbon half-widths in object-space radians (the unit sphere scales by
@@ -47,6 +61,8 @@ const LINE_HALF_WIDTH_SELECTED := 0.0020
 const LINE_ALPHA := 0.50
 const LINE_ALPHA_THIN := 0.28
 const LINE_ALPHA_SELECTED := 0.85
+const LINE_ALPHA_HIGHLIGHTED := 0.68
+const LINE_HALF_WIDTH_HIGHLIGHTED := 0.0016
 const LINE_TINT := Color(0.62, 0.74, 1.00)
 const LINE_TINT_SELECTED := Color(0.85, 0.92, 1.15)
 ## Standard-fallback rebuild policy, shared with the other layers.
@@ -83,7 +99,15 @@ var lines_mode := "off"
 var art_mode := "off"
 var style := "B"
 var scope := "kids"
+## Full selection (lines + artwork boost; the explorer's constellation
+## pick) and the gentler line highlight for a STAR picked inside a
+## constellation (lines only, no artwork) -- review P2 #6.
 var selected_id := ""
+var highlighted_id := ""
+## Steady-frame evidence (review P3 #14): incremented only when the
+## shader lines key string is actually built (config changes and
+## active fades), never in a steady frame.
+var key_builds := 0
 
 var lines_instance: MeshInstance3D
 var lines_material: ShaderMaterial
@@ -125,7 +149,20 @@ var _std_last_rebuild_msec := -1000000
 var _std_art_meshes := {}
 var _std_art_basis := Basis.IDENTITY
 var _std_art_built := false
+var _std_art_key := ""
 var _fade_animating := false
+## Shader-lines rebuild dirty flag (review P3 #14): set by every config
+## setter that actually changes a value; consumed by _refresh_shader.
+var _lines_dirty := true
+## Cached shown sets (review P3 #14): the artwork set depends on basis
+## altitude only at gate crossings, so it is recomputed at most once
+## per JD minute bucket or on any config change -- steady frames reuse
+## the very same arrays/dicts without allocating new ones.
+var _art_set_key := ""
+var _cached_art_entries: Array = []
+var _tracked_cache := {}
+var _tracked_lines_ref: Array = []
+var _tracked_art_ref: Array = []
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -157,20 +194,33 @@ func set_sphere(center: Vector3, radius: float) -> void:
 ## --- Integration API (Etapa IV-C drives these through the sky) ---
 
 func set_lines_mode(mode: String) -> void:
-	lines_mode = mode if mode in ["off", "all", "selected"] else "off"
+	var next := mode if mode in ["off", "all", "selected"] else "off"
+	if next != lines_mode:
+		lines_mode = next
+		_lines_dirty = true
+		_art_set_key = ""
 
 
 func set_art_mode(mode: String) -> void:
-	art_mode = mode if mode in ["off", "selected", "all"] else "off"
+	var next := mode if mode in ["off", "selected", "all"] else "off"
+	if next != art_mode:
+		art_mode = next
+		_art_set_key = ""
 
 
 func set_style(value: String) -> void:
 	var key := value.to_upper()
-	style = key if STYLE_PARAMS.has(key) else "B"
+	var next := key if STYLE_PARAMS.has(key) else "B"
+	if next != style:
+		style = next
 
 
 func set_catalog_scope(value: String) -> void:
-	scope = value if value in ["kids", "full"] else "kids"
+	var next := value if value in ["kids", "full"] else "kids"
+	if next != scope:
+		scope = next
+		_lines_dirty = true
+		_art_set_key = ""
 
 
 ## Selects a constellation by IAU id (case-insensitive match against the
@@ -179,7 +229,10 @@ func set_catalog_scope(value: String) -> void:
 func set_selected(id: String) -> void:
 	var key := id.strip_edges()
 	if key == "" or key.to_lower() in ["none", "off"]:
-		selected_id = ""
+		if selected_id != "":
+			selected_id = ""
+			_lines_dirty = true
+			_art_set_key = ""
 		return
 	var resolved := key
 	if catalog != null and catalog.loaded:
@@ -191,6 +244,31 @@ func set_selected(id: String) -> void:
 	if resolved == selected_id:
 		return
 	selected_id = resolved
+	_lines_dirty = true
+	_art_set_key = ""
+	_fades.erase(resolved)
+
+
+## Highlights a constellation's LINES only (review P2 #6): the gentle
+## boost for a star picked inside the constellation -- no artwork is
+## shown or boosted for the highlighted entry. The boost applies in
+## every lines mode (in "all" the highlighted figure stands out of
+## the set; in "selected" it is drawn next to the selection). ""
+## or "none"/"off" clears. Id resolution matches set_selected.
+func set_highlighted(id: String) -> void:
+	var key := id.strip_edges()
+	if key == "" or key.to_lower() in ["none", "off"]:
+		if highlighted_id != "":
+			highlighted_id = ""
+			_lines_dirty = true
+		return
+	var resolved := key
+	if catalog != null and catalog.loaded:
+		resolved = _resolve_id(key)
+	if resolved == highlighted_id:
+		return
+	highlighted_id = resolved
+	_lines_dirty = true
 	_fades.erase(resolved)
 
 
@@ -213,11 +291,17 @@ func is_any_mode_on() -> bool:
 ## while every mode is off). Returns null after a failed load (cached).
 func _ensure_catalog() -> ConstellationCatalog:
 	if catalog != null:
-		# Resolve the selection spelling once the catalog exists.
+		# Resolve selection/highlight spellings once the catalog exists.
 		if selected_id != "" and _resolve_id(selected_id) != selected_id:
 			var resolved := _resolve_id(selected_id)
 			_fades.erase(resolved)
 			selected_id = resolved
+			_lines_dirty = true
+		if highlighted_id != "" and _resolve_id(highlighted_id) != highlighted_id:
+			var resolved_hl := _resolve_id(highlighted_id)
+			_fades.erase(resolved_hl)
+			highlighted_id = resolved_hl
+			_lines_dirty = true
 		return catalog
 	if _catalog_failed:
 		return null
@@ -246,8 +330,31 @@ func _art_texture(entry: Dictionary) -> Texture2D:
 	return texture
 
 
-## Drops cached artwork textures that are no longer shown (their last
-## reference goes away with the cache entry, so Godot may unload them).
+## Releases one pooled artwork instance completely (review P2 #10):
+## hides it, drops its mesh and nulls the texture its material still
+## references (shader `art_texture` / standard `albedo_texture`), and
+## forgets the material's cached uniform values so the next texture
+## assignment cannot be skipped as "already written".
+func _release_instance(instance: MeshInstance3D) -> void:
+	instance.visible = false
+	instance.mesh = null
+	var mat: Material = instance.material_override
+	if mat is ShaderMaterial:
+		_write_uniform(mat, "art_texture", null)
+	elif mat is StandardMaterial3D:
+		(mat as StandardMaterial3D).albedo_texture = null
+	_uniform_cache.erase(instance.get_instance_id())
+	# The material object itself may be shared with the cache key space
+	# of other instances only through its own instance id (erased
+	# above); also drop entries keyed by the material's id.
+	if mat != null:
+		_uniform_cache.erase(mat.get_instance_id())
+
+
+## Drops cached artwork textures that are no longer shown. Instance
+## materials that referenced them are nulled by _release_instance
+## before this runs (sync release loop / hide_layer), so no material
+## keeps an evicted texture alive.
 func _evict_textures(shown: Array) -> void:
 	var keep := {}
 	for id in shown:
@@ -291,12 +398,17 @@ func _ensure_lines_standard() -> void:
 		lines_standard_material = _make_lines_standard_material()
 
 
-## Shader-free lines material: unshaded additive, vertex colours carry
-## tint and baked weight (extinction/fade), depth testing on with
-## depth writing off, priority 1 (with the planets, above the stars).
+## Shader-free lines material, mirroring the planet layer's standard
+## material: unshaded additive vertex colours with TRANSPARENCY_ALPHA
+## (so albedo alpha genuinely multiplies), depth testing on with depth
+## writing off, priority 1 (with the planets, above the stars). The
+## environment visibility x weather attenuation rides in
+## albedo_color.a (review P1 #2), vertex alpha carries the baked
+## extinction/fade/weight.
 func _make_lines_standard_material() -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -329,8 +441,10 @@ func set_renderer_kind(kind: String) -> void:
 	renderer_resolved = true
 	_mat_valid = false
 	_lines_built_key = ""
+	_lines_dirty = true
 	_std_lines_built = false
 	_std_art_built = false
+	_std_art_key = ""
 	_std_art_meshes.clear()
 	if renderer_kind == "off":
 		hide_layer()
@@ -348,8 +462,7 @@ func hide_layer() -> void:
 		lines_instance.visible = false
 		lines_instance.mesh = null
 	for instance in _art_pool:
-		(instance as MeshInstance3D).visible = false
-		(instance as MeshInstance3D).mesh = null
+		_release_instance(instance as MeshInstance3D)
 	_active_art().clear()
 	visible = false
 
@@ -391,15 +504,118 @@ func visible_art_count() -> int:
 
 ## Entries whose lines are drawn now (scope-filtered, or just the
 ## selection in "selected" mode -- an explicit selection wins over the
-## scope filter). Empty when lines are off or the catalog is missing.
+## scope filter). The highlighted entry (review P2 #6) is always drawn
+## next to the selection in "selected" mode; in "all" mode it is part
+## of the scope set already. Empty when lines are off.
 func _lines_entries() -> Array:
 	if lines_mode == "off" or catalog == null:
 		return []
 	if lines_mode == "selected":
+		var out: Array = []
 		if selected_id != "" and catalog.has_entry(selected_id):
-			return [catalog.get_entry(selected_id)]
-		return []
+			out.append(catalog.get_entry(selected_id))
+		if highlighted_id != "" and highlighted_id != selected_id and catalog.has_entry(highlighted_id):
+			out.append(catalog.get_entry(highlighted_id))
+		return out
 	return catalog.filtered(scope)
+
+
+## Shared segment plan for both lines builders (review P2 #6/#9/#11):
+## deduplicates segments by unordered HIP pair across entries (the Big
+## Dipper's 7 segments are a subset of Velká medvědice's -- drawn once,
+## never twice additively), tags each segment with its boost kind
+## (0 normal, 1 highlighted, 2 selected -- independent of lines_mode)
+## and flags the Dipper outline for its gentle extra emphasis when
+## Velká medvědice itself is selected or highlighted. Each item:
+## {a, b (J2000 dirs), thin, kind, fade, dipper}.
+func _line_plan(entries: Array) -> Array:
+	var plan: Array = []
+	if entries.is_empty() or catalog == null:
+		return plan
+	var dipper_pairs := {}
+	if catalog.has_entry("BDr"):
+		var bdr: Dictionary = catalog.get_entry("BDr")
+		for pair in _entry_hip_pairs(bdr):
+			dipper_pairs[pair] = true
+	var uma_boosted := selected_id == "UMa" or highlighted_id == "UMa"
+	var emitted := {}
+	for entry in entries:
+		var id := str(entry["id"])
+		var kind := 0
+		if id == selected_id:
+			kind = 2
+		elif id == highlighted_id:
+			kind = 1
+		var fade := _fade_of(id)
+		var vectors: PackedVector3Array = entry["vectors"]
+		var lines: PackedInt32Array = entry["lines"]
+		var thin: PackedByteArray = entry["thin"]
+		var stars: Array = entry["stars"]
+		for s in lines.size() / 2:
+			var hip_a := int((stars[lines[2 * s]] as Dictionary)["hip"])
+			var hip_b := int((stars[lines[2 * s + 1]] as Dictionary)["hip"])
+			var pair_key := "%d:%d" % [mini(hip_a, hip_b), maxi(hip_a, hip_b)]
+			if emitted.has(pair_key):
+				continue
+			emitted[pair_key] = true
+			plan.append({
+				"a": vectors[lines[2 * s]],
+				"b": vectors[lines[2 * s + 1]],
+				"thin": thin[s] != 0,
+				"kind": kind,
+				"fade": fade,
+				"dipper": id == "UMa" and uma_boosted and dipper_pairs.has(pair_key),
+			})
+	return plan
+
+
+## Unordered HIP pair keys ("lo:hi") of one entry's segments.
+static func _entry_hip_pairs(entry: Dictionary) -> Array:
+	var out: Array = []
+	var stars: Array = entry["stars"]
+	var lines: PackedInt32Array = entry["lines"]
+	for s in lines.size() / 2:
+		var hip_a := int((stars[lines[2 * s]] as Dictionary)["hip"])
+		var hip_b := int((stars[lines[2 * s + 1]] as Dictionary)["hip"])
+		out.append("%d:%d" % [mini(hip_a, hip_b), maxi(hip_a, hip_b)])
+	return out
+
+
+## Points along the great-circle arc a->b in steps of at most
+## SEGMENT_MAX_RAD (review P2 #11): endpoints plus interior slerp
+## points, all on the unit sphere.
+static func _subdivide_dirs(a: Vector3, b: Vector3) -> Array:
+	var angle := a.angle_to(b)
+	var steps := maxi(1, int(ceil(angle / SEGMENT_MAX_RAD)))
+	if steps == 1:
+		return [a, b]
+	var points: Array = [a]
+	for i in range(1, steps):
+		points.append(a.slerp(b, float(i) / float(steps)))
+	points.append(b)
+	return points
+
+
+## Per-kind ribbon appearance from a plan item (review P2 #6/#9).
+static func _plan_appearance(item: Dictionary) -> Array:
+	var kind := int(item["kind"])
+	var tint := LINE_TINT
+	var alpha := LINE_ALPHA
+	var half_width := LINE_HALF_WIDTH
+	if kind == 2:
+		tint = LINE_TINT_SELECTED
+		alpha = LINE_ALPHA_SELECTED
+		half_width = LINE_HALF_WIDTH_SELECTED
+	elif kind == 1:
+		tint = LINE_TINT_SELECTED
+		alpha = LINE_ALPHA_HIGHLIGHTED
+		half_width = LINE_HALF_WIDTH_HIGHLIGHTED
+	if bool(item["thin"]):
+		alpha *= LINE_ALPHA_THIN / LINE_ALPHA
+	if bool(item["dipper"]):
+		alpha *= DIPPER_ALPHA_BOOST
+		half_width *= DIPPER_WIDTH_BOOST
+	return [tint, alpha * float(item["fade"]), half_width]
 
 
 static func _horizon_extinction(dir_y: float) -> float:
@@ -441,28 +657,22 @@ func _build_shader_lines_mesh(entries: Array) -> ArrayMesh:
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var quad := 0
-	for entry in entries:
-		var id := str(entry["id"])
-		var is_selected := id == selected_id and lines_mode == "selected"
-		var fade := _fade_of(id)
-		var vectors: PackedVector3Array = entry["vectors"]
-		var lines: PackedInt32Array = entry["lines"]
-		var thin: PackedByteArray = entry["thin"]
-		var tint := LINE_TINT_SELECTED if is_selected else LINE_TINT
-		var base_alpha := LINE_ALPHA_SELECTED if is_selected else LINE_ALPHA
-		var half_width := LINE_HALF_WIDTH_SELECTED if is_selected else LINE_HALF_WIDTH
-		for s in lines.size() / 2:
-			var a: Vector3 = vectors[lines[2 * s]]
-			var b: Vector3 = vectors[lines[2 * s + 1]]
+	for item in _line_plan(entries):
+		var plan_item: Dictionary = item
+		var appearance := _plan_appearance(plan_item)
+		var tint: Color = appearance[0]
+		var alpha := float(appearance[1])
+		var half_width := float(appearance[2])
+		var color := Color(tint.r, tint.g, tint.b, alpha)
+		var points := _subdivide_dirs(plan_item["a"], plan_item["b"])
+		for i in points.size() - 1:
+			var a: Vector3 = points[i]
+			var b: Vector3 = points[i + 1]
 			var mid := (a + b).normalized()
 			var side := (b - a).cross(mid)
 			if side.length_squared() < 1e-12:
 				continue
 			side = side.normalized() * half_width
-			var alpha := base_alpha * fade
-			if thin[s]:
-				alpha *= LINE_ALPHA_THIN / LINE_ALPHA
-			var color := Color(tint.r, tint.g, tint.b, alpha)
 			for corner in [a - side, a + side, b + side, b - side]:
 				vertices.append(corner)
 				colors.append(color)
@@ -492,21 +702,18 @@ func _build_standard_lines_mesh(entries: Array, basis: Basis, radius: float) -> 
 	var indices := PackedInt32Array()
 	var quad := 0
 	var guard_y := GUARD * radius
-	for entry in entries:
-		var id := str(entry["id"])
-		var is_selected := id == selected_id and lines_mode == "selected"
-		var fade := _fade_of(id)
-		var vectors: PackedVector3Array = entry["vectors"]
-		var lines: PackedInt32Array = entry["lines"]
-		var thin: PackedByteArray = entry["thin"]
-		var tint := LINE_TINT_SELECTED if is_selected else LINE_TINT
-		var base_alpha := LINE_ALPHA_SELECTED if is_selected else LINE_ALPHA
-		var half_width := LINE_HALF_WIDTH_SELECTED if is_selected else LINE_HALF_WIDTH
-		for s in lines.size() / 2:
-			var pa: Vector3 = (basis * vectors[lines[2 * s]]).normalized() * radius
-			var pb: Vector3 = (basis * vectors[lines[2 * s + 1]]).normalized() * radius
-			# Clip the segment against y >= guard (positions renormalized
-			# back onto the sphere after the chord intersection).
+	for item in _line_plan(entries):
+		var plan_item: Dictionary = item
+		var appearance := _plan_appearance(plan_item)
+		var tint: Color = appearance[0]
+		var base_alpha := float(appearance[1])
+		var half_width := float(appearance[2])
+		var points := _subdivide_dirs(plan_item["a"], plan_item["b"])
+		for i in points.size() - 1:
+			var pa: Vector3 = (basis * (points[i] as Vector3)).normalized() * radius
+			var pb: Vector3 = (basis * (points[i + 1] as Vector3)).normalized() * radius
+			# Clip the sub-segment against y >= guard (positions
+			# renormalized back onto the sphere after the intersection).
 			var clipped := _clip_segment_y(pa, pb, guard_y, radius)
 			if clipped.is_empty():
 				continue
@@ -517,12 +724,8 @@ func _build_standard_lines_mesh(entries: Array, basis: Basis, radius: float) -> 
 			if side.length_squared() < 1e-9:
 				continue
 			side = side.normalized() * half_width * radius
-			var alpha_a := base_alpha * fade * _horizon_extinction(ca.y / radius)
-			var alpha_b := base_alpha * fade * _horizon_extinction(cb.y / radius)
-			if thin[s]:
-				var factor := LINE_ALPHA_THIN / LINE_ALPHA
-				alpha_a *= factor
-				alpha_b *= factor
+			var alpha_a := base_alpha * _horizon_extinction(ca.y / radius)
+			var alpha_b := base_alpha * _horizon_extinction(cb.y / radius)
 			var col_a := Color(tint.r, tint.g, tint.b, alpha_a)
 			var col_b := Color(tint.r, tint.g, tint.b, alpha_b)
 			for corner_color in [[ca - side, col_a], [ca + side, col_a], [cb + side, col_b], [cb - side, col_b]]:
@@ -690,6 +893,7 @@ func _art_material(instance: MeshInstance3D) -> Material:
 		return existing
 	var std := StandardMaterial3D.new()
 	std.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	std.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	std.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	std.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	std.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -700,10 +904,24 @@ func _art_material(instance: MeshInstance3D) -> Material:
 	return std
 
 
+## Cached artwork shown set (review P3 #14): recomputed only when the
+## config key changes or the JD minute bucket rolls over (altitude-gate
+## crossings are minute-scale events); steady frames reuse the array.
+func _art_entries(basis: Basis, jd_utc: float) -> Array:
+	var bucket := int(floor(jd_utc * 1440.0))
+	var key := "%s|%s|%s|%d" % [art_mode, scope, selected_id, bucket]
+	if key == _art_set_key:
+		return _cached_art_entries
+	var computed := _compute_art_entries(basis)
+	_cached_art_entries = computed
+	_art_set_key = key
+	return computed
+
+
 ## Artwork entries to show now: the selection in "selected" mode, or
 ## every scope entry with artwork whose reference direction clears the
 ## altitude gate in "all" mode (its texture loads only then).
-func _art_entries(basis: Basis) -> Array:
+func _compute_art_entries(basis: Basis) -> Array:
 	if art_mode == "off" or catalog == null:
 		return []
 	if art_mode == "selected":
@@ -737,17 +955,24 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 	for entry in shown_entries:
 		wanted[str(entry["id"])] = entry
 		order.append(str(entry["id"]))
-	# Release instances whose entry left the shown set.
-	for id in _art_active.keys():
-		if not wanted.has(id):
-			var instance: MeshInstance3D = _art_pool[_art_active[id]]
-			instance.visible = false
-			instance.mesh = null
-			_art_active.erase(id)
-	_evict_textures(order)
+	# Fast path (review P3 #14): unchanged shown set -- no instance
+	# releases, no texture evictions, only the uniform refresh below
+	# (environment style/fade values still ride the cached writes).
+	var set_unchanged := order == _shown_art_ids and _art_active.size() == order.size()
+	if not set_unchanged:
+		# Release instances whose entry left the shown set (textures
+		# nulled on their materials before eviction, review P2 #10).
+		for id in _art_active.keys():
+			if not wanted.has(id):
+				_release_instance(_art_pool[_art_active[id]] as MeshInstance3D)
+				_art_active.erase(id)
+		_evict_textures(order)
 	var params := style_params(style)
 	var tint_edge: Color = params["tint"]
 	var base_intensity := float(params["intensity"])
+	# Environment factor shared with the shader uniforms (visibility x
+	# cloud attenuation), review P1 #2: identical dimming both paths.
+	var env_factor := _env_vis * _weather_att
 	for id in order:
 		var entry: Dictionary = wanted[id]
 		var texture := _art_texture(entry)
@@ -757,8 +982,10 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 			var instance := _pool_instance()
 			_art_active[id] = _art_pool.find(instance)
 		var instance2: MeshInstance3D = _art_pool[_art_active[id]]
-		var selected_boost := SELECTED_BOOST if id == selected_id else 1.0
-		var intensity := base_intensity * selected_boost
+		# Exactly ONE boost: intensity carries SELECTED_BOOST, tint
+		# stays the plain style tint (review P2 #7 -- shader and
+		# standard then produce the identical brightness).
+		var intensity := base_intensity * (SELECTED_BOOST if id == selected_id else 1.0)
 		var fade := _fade_of(id)
 		if renderer_kind == "shader":
 			var mesh: ArrayMesh = entry.get("_shader_art_mesh")
@@ -772,7 +999,7 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 			_write_uniform(mat, "cloud_attenuation", _weather_att)
 			_write_uniform(mat, "fade", fade)
 			_write_uniform(mat, "intensity", intensity)
-			_write_uniform(mat, "tint", Vector3(tint_edge.r * selected_boost, tint_edge.g * selected_boost, tint_edge.b * selected_boost))
+			_write_uniform(mat, "tint", Vector3(tint_edge.r, tint_edge.g, tint_edge.b))
 			instance2.transform = Transform3D.IDENTITY
 		else:
 			var std_mesh: ArrayMesh = _std_art_meshes.get(id)
@@ -784,8 +1011,9 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 			var std_mat := _art_material(instance2) as StandardMaterial3D
 			std_mat.albedo_texture = texture
 			_write_uniform(std_mat, "albedo_color", Color(
-				tint_edge.r * intensity * fade, tint_edge.g * intensity * fade,
-				tint_edge.b * intensity * fade, 1.0))
+				tint_edge.r * intensity * fade * env_factor,
+				tint_edge.g * intensity * fade * env_factor,
+				tint_edge.b * intensity * fade * env_factor, 1.0))
 			if _std_art_built and _rotation_angle(basis * _std_art_basis.inverse()) <= MAX_DELTA_RAD:
 				instance2.transform = Transform3D(basis * _std_art_basis.inverse(), center)
 			else:
@@ -828,12 +1056,22 @@ func update_constellations(jd_utc: float, lat_deg: float, lon_deg: float,
 			center = cam.global_position
 			radius = cam.far * 0.9
 	var lines_entries := _lines_entries()
-	var art_entries := _art_entries(basis)
+	var art_entries := _art_entries(basis, jd_utc)
 	# Track fades only for entries drawn by at least one mode; drop the
-	# rest so a re-appearance fades in again.
-	var tracked := {}
-	for entry in lines_entries + art_entries:
-		tracked[str(entry["id"])] = true
+	# rest so a re-appearance fades in again. The tracked dict is
+	# reused while both entry sets are unchanged (review P3 #14).
+	var tracked: Dictionary
+	if lines_entries == _tracked_lines_ref and art_entries == _tracked_art_ref:
+		tracked = _tracked_cache
+	else:
+		tracked = {}
+		for entry in lines_entries:
+			tracked[str(entry["id"])] = true
+		for entry in art_entries:
+			tracked[str(entry["id"])] = true
+		_tracked_cache = tracked
+		_tracked_lines_ref = lines_entries
+		_tracked_art_ref = art_entries
 	for id in _fades.keys():
 		if not tracked.has(id):
 			_fades.erase(id)
@@ -844,36 +1082,47 @@ func update_constellations(jd_utc: float, lat_deg: float, lon_deg: float,
 		for id in tracked:
 			_fades[id] = 1.0
 	var animating := _advance_fades(delta, snap)
+	if renderer_kind == "standard":
+		# Rebuild decisions BEFORE the artwork sync (review P1 #2):
+		# lines and artwork stamps are independent, so artwork rotates
+		# and rebuilds even with the lines switched off, and this
+		# frame's sync already sees the fresh basis-stamped meshes.
+		_std_maybe_rebuild(lines_entries, art_entries, basis, radius, snap, animating)
 	var shown_art := _sync_art_instances(art_entries, basis, center, radius, snap)
 	_shown_art_ids = shown_art
 	if renderer_kind == "shader":
 		_refresh_shader(lines_entries, basis, center, radius, snap, animating)
 	else:
-		_refresh_standard(lines_entries, basis, center, radius, snap, animating)
+		_refresh_standard(lines_entries, basis, center, snap, animating)
 	visible = _draws_anything()
 
 
-## Shader-path frame: object-space lines under the sidereal Basis;
-## rebuilds only when the shown set/selection/fades changed (keyed).
+## Shader-path frame: object-space lines under the sidereal Basis.
+## The rebuild key string is built ONLY on config changes (dirty
+## flag) or while a fade animates (review P3 #14); a steady frame
+## reuses the mesh and spends zero string/dictionary allocations.
 func _refresh_shader(lines_entries: Array, basis: Basis, center: Vector3, radius: float, snap: bool, animating: bool) -> void:
 	_ensure_lines_shader()
-	var key_parts: Array = [lines_mode, scope, selected_id, style]
-	var ids: Array = []
-	for entry in lines_entries:
-		ids.append(str(entry["id"]))
-	key_parts.append(",".join(ids))
-	var fade_sig := ""
-	if animating or not _fades.is_empty():
-		var parts: Array = []
+	if animating or _lines_dirty:
+		key_builds += 1
+		var key_parts: Array = [lines_mode, scope, selected_id, highlighted_id]
+		var ids: Array = []
 		for entry in lines_entries:
-			parts.append("%s:%.3f" % [str(entry["id"]), _fade_of(str(entry["id"]))])
-		fade_sig = ",".join(parts)
-	key_parts.append(fade_sig)
-	var key := "|".join(key_parts)
-	if key != _lines_built_key:
-		_lines_mesh = _build_shader_lines_mesh(lines_entries)
-		lines_rebuilds += 1
-		_lines_built_key = key
+			ids.append(str(entry["id"]))
+		key_parts.append(",".join(ids))
+		var fade_sig := "steady"
+		if animating:
+			var parts: Array = []
+			for entry in lines_entries:
+				parts.append("%s:%.3f" % [str(entry["id"]), _fade_of(str(entry["id"]))])
+			fade_sig = ",".join(parts)
+		key_parts.append(fade_sig)
+		var key := "|".join(key_parts)
+		if key != _lines_built_key:
+			_lines_mesh = _build_shader_lines_mesh(lines_entries)
+			lines_rebuilds += 1
+			_lines_built_key = key
+		_lines_dirty = false
 	lines_instance.material_override = lines_material
 	lines_instance.mesh = _lines_mesh if _lines_mesh != null and _lines_mesh.get_surface_count() > 0 else null
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius * SPHERE_RADIUS_FACTOR_LINES), center)
@@ -894,45 +1143,82 @@ func _refresh_shader(lines_entries: Array, basis: Basis, center: Vector3, radius
 		_mat_valid = true
 
 
-## Standard-path frame: world-space lines rebuilt throttled (250 ms),
-## hard on snap, radius, selection/set changes and hidden crossings;
-## between rebuilds the instance rotates by the basis delta (held
-## beyond 0.30 deg). Artwork meshes rebuild with the same throttle.
-func _refresh_standard(lines_entries: Array, basis: Basis, center: Vector3, radius: float, snap: bool, animating: bool) -> void:
+## Standard-path rebuild decisions (review P1 #2), taken BEFORE the
+## artwork sync and independent for lines and artwork: the lines stamp
+## follows lines visibility/fades, the artwork stamp follows the
+## artwork shown set -- with the lines switched off the artwork still
+## stamps, rotates by basis delta and rebuilds on the throttle.
+## Config changes arrive via the setters' dirty flag; movement rebuilds
+## are throttled to 250 ms and need >= 0.25 deg drift. Key strings are
+## built only when a precondition already fired (steady frames inside
+## the throttle window build none).
+func _std_maybe_rebuild(lines_entries: Array, art_entries: Array, basis: Basis, radius: float, snap_flag: bool, animating: bool) -> void:
 	_ensure_lines_standard()
-	transform = Transform3D.IDENTITY
-	var std_radius: float = minf(STANDARD_MAX_RADIUS, radius) * SPHERE_RADIUS_FACTOR_LINES
 	var now := Time.get_ticks_msec()
-	var ids: Array = []
-	for entry in lines_entries:
-		ids.append(str(entry["id"]))
-	var set_key := "%s|%s|%s" % [lines_mode, scope, ",".join(ids)]
-	var target_visible := not lines_entries.is_empty()
-	var hard := snap or not _std_lines_built or set_key != _std_lines_key \
-		or absf(std_radius - _std_lines_radius) > 0.5 or animating
-	var movement_due := false
-	if _std_lines_built and target_visible:
-		var drift := _rotation_angle(basis * _std_lines_basis.inverse())
-		movement_due = now - _std_last_rebuild_msec >= REBUILD_MIN_INTERVAL_MSEC and drift >= 0.0043633233
-	if target_visible and (hard or movement_due):
-		lines_instance.mesh = _build_standard_lines_mesh(lines_entries, basis, std_radius)
-		lines_rebuilds += 1
-		_std_last_rebuild_msec = now
-		_std_lines_built = true
-		_std_lines_basis = basis
-		_std_lines_radius = std_radius
-		_std_lines_key = set_key
-		# Artwork world meshes rebuild on the same cadence.
-		_std_art_meshes.clear()
-		_std_art_basis = basis
-		_std_art_built = true
-		art_rebuilds += 1
+	var throttle_ok := now - _std_last_rebuild_msec >= REBUILD_MIN_INTERVAL_MSEC
+	var std_radius: float = minf(STANDARD_MAX_RADIUS, radius) * SPHERE_RADIUS_FACTOR_LINES
+	# --- lines stamp ---
+	if not lines_entries.is_empty():
+		var lines_due := snap_flag or animating or _lines_dirty or not _std_lines_built \
+			or absf(std_radius - _std_lines_radius) > 0.5
+		if not lines_due and throttle_ok and _std_lines_built:
+			lines_due = _rotation_angle(basis * _std_lines_basis.inverse()) >= 0.0043633233
+		if lines_due:
+			key_builds += 1
+			var ids: Array = []
+			for entry in lines_entries:
+				ids.append(str(entry["id"]))
+			_std_lines_key = "%s|%s|%s|%s|%s" % [lines_mode, scope, selected_id, highlighted_id, ",".join(ids)]
+			lines_instance.mesh = _build_standard_lines_mesh(lines_entries, basis, std_radius)
+			lines_rebuilds += 1
+			_std_last_rebuild_msec = now
+			_std_lines_built = true
+			_std_lines_basis = basis
+			_std_lines_radius = std_radius
+			_lines_dirty = false
+	# --- artwork stamp (independent of the lines) ---
+	if not art_entries.is_empty():
+		var art_due := snap_flag or not _std_art_built
+		var art_key := ""
+		if art_due or throttle_ok:
+			# The key string exists only when a precondition fired or
+			# the throttle window opened (review P3 #14).
+			key_builds += 1
+			var art_ids: Array = []
+			for entry in art_entries:
+				art_ids.append(str(entry["id"]))
+			art_key = ",".join(art_ids)
+			if not art_due:
+				art_due = art_key != _std_art_key \
+					or _rotation_angle(basis * _std_art_basis.inverse()) >= 0.0043633233
+		if art_due:
+			if art_key == "":
+				key_builds += 1
+				var art_ids2: Array = []
+				for entry in art_entries:
+					art_ids2.append(str(entry["id"]))
+				art_key = ",".join(art_ids2)
+			_std_art_meshes.clear()
+			_std_art_basis = basis
+			_std_art_built = true
+			_std_art_key = art_key
+			_std_last_rebuild_msec = now
+
+
+## Standard-path frame (post-rebuild-decision): places the lines
+## instance, applies the environment dimming to the lines material
+## (review P1 #2 -- the same _env_vis x weather factor the shader
+## uniforms carry) and rotates by the basis delta between rebuilds.
+func _refresh_standard(lines_entries: Array, basis: Basis, center: Vector3, snap_flag: bool, animating: bool) -> void:
+	transform = Transform3D.IDENTITY
+	_write_uniform(lines_standard_material, "albedo_color",
+		Color(1, 1, 1, _env_vis * _weather_att))
+	lines_instance.material_override = lines_standard_material
 	if _std_lines_built and _rotation_angle(basis * _std_lines_basis.inverse()) <= MAX_DELTA_RAD:
 		lines_instance.transform = Transform3D(basis * _std_lines_basis.inverse(), center)
 	else:
 		lines_instance.transform = Transform3D(Basis.IDENTITY, center)
-	lines_instance.material_override = lines_standard_material
-	var shown := target_visible and _std_lines_built and lines_instance.mesh != null
+	var shown := not lines_entries.is_empty() and _std_lines_built and lines_instance.mesh != null
 	lines_instance.visible = shown
 
 
@@ -983,6 +1269,9 @@ func constellation_descriptors() -> Array:
 			if str(entry["id"]) == selected_id:
 				already = true
 		if not already:
+			# filtered() returns the cached array -- duplicate before
+			# appending so the cache is never mutated (review P3 #14).
+			entries = entries.duplicate()
 			entries.append(selected_entry)
 	for entry in entries:
 		var ref_j2000: Vector3 = entry["ref_dir"]
@@ -1014,6 +1303,7 @@ func constellation_descriptors() -> Array:
 			"visible": true,
 			"radius_deg": rad_to_deg(float(entry.get("radius_rad", 0.0))),
 			"selected": str(entry["id"]) == selected_id,
+			"highlighted": str(entry["id"]) == highlighted_id,
 			"has_art": not art.is_empty(),
 		})
 	return out

@@ -42,6 +42,7 @@ var vectors_by_hip := {}
 var unresolved: Array = []
 
 var _extra_by_hip := {}
+var _filtered_cache := {}
 
 
 ## Loads catalog + kids subset + CST1 extras and resolves all star
@@ -57,6 +58,7 @@ func load_catalog(star_catalog = null, catalog_path := CATALOG_PATH,
 	vectors_by_hip.clear()
 	unresolved.clear()
 	_extra_by_hip.clear()
+	_filtered_cache.clear()
 	loaded = false
 	var catalog = star_catalog
 	if catalog == null:
@@ -327,19 +329,25 @@ func has_entry(id: String) -> bool:
 
 ## Entries in scope: "kids" = kids subset plus the Big Dipper asterism
 ## (it belongs to UMa, a kids constellation); anything else = full
-## catalog (88 + asterism). Order follows the catalog.
+## catalog (88 + asterism). Order follows the catalog. Results are
+## cached per scope after load (review P3 #14) -- callers must not
+## mutate the returned array (duplicate it first when appending).
 func filtered(scope: String) -> Array:
+	var key := "kids" if scope == "kids" else "full"
+	if _filtered_cache.has(key):
+		return _filtered_cache[key]
 	var out: Array = []
-	var kids_set := {}
-	for kid in kids_ids:
-		kids_set[str(kid)] = true
-	for entry in entries:
-		if scope == "kids":
+	if key == "kids":
+		var kids_set := {}
+		for kid in kids_ids:
+			kids_set[str(kid)] = true
+		for entry in entries:
 			var id := str(entry["id"])
 			if kids_set.has(id) or str(entry.get("kind", "")) == "asterism":
 				out.append(entry)
-		else:
-			out.append(entry)
+	else:
+		out.assign(entries)
+	_filtered_cache[key] = out
 	return out
 
 

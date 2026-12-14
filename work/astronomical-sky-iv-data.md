@@ -297,3 +297,46 @@ PNG komprese; kresba se nepřekresluje, nic se neupscaluje.
   parametr buildu; `fact_cs` je všude prázdné (doplní IV-D/vedoucí);
   Pup/Ser/Vel bez obrázku ve zdroji (spojnice ano);
   `constellation_selected` se neukládá do preferencí (stav sezení IV-C).
+
+## 7. Review opravy (Gemini 4 Neon High) a exportní kontrola #15
+
+Opravy P1 #2 (standard fallback: env×počasí v `albedo_color` čar
+i ilustrací přes `TRANSPARENCY_ALPHA` jako `planet_layer`, rebuild
+stampy oddělené pro čáry i ilustrace a rozhodování před
+`_sync_art_instances` bez snímkového skluzu), P2 #6 (boost vybraného
+i v módu `all`, nové `set_highlighted` = jen čáry, `selected_id`
+v klíči standard rebuildů), P2 #7 (jediný `SELECTED_BOOST`, tint
+nezvýšený – shader a standard dávají stejný jas), P2 #9 (dedup
+segmentů podle neuspořádané dvojice HIP; 7 segmentů Velkého vozu je
+přímo podmnožinou UMa, 674 unikátních párů místo 681; obrys vozu
+uvnitř zvýrazněné UMa jemně ×1,3), P2 #10 (uvolnění instance nuluje
+texturu materiálu i uniform cache; `hide_layer` totéž pro celý pool),
+P2 #11 (standard poloměry odvozené od měsíčních 0,98/Slunce 0,985 –
+souhvězdí 0,995/0,993 vždy za oběma disky; segmenty >10° děleny po
+sféře v obou rendererech, nejdelší 21,9°), P3 #14 (cache
+`filtered(scope)` v katalogu, dirty-flag místo klíčového řetězce
+každý snímek, cache sady ilustrací po minutách JD; ustálený snímek
+0 rebuildů / 0 zápisů uniformů / 0 stavby klíčů – čítač `key_builds`)
+a P1 #4 (NOTICES: záznam Stellarium western + Meuris s úpravami;
+VOICE_LICENSE + build_voice: CC BY 4.0 URL, poznámka o úpravách,
+„Vláčky“ opraveno, `--check` bez ONNX modelu; atribuce souhvězdí
+označuje upravovatele dle FAL 2.2; `--no-art` build bez ilustrací
+opraven) jsou pokryté `tests/constellation_checks.gd` (nová sekce
+`_review_checks`).
+
+Exportní kontrola (P3 #15): `godot --headless --path . --export-pack
+"Windows" %TEMP%\vlacky-asky4-export\windows.pck` (Godot 4.7.2,
+38 397 876 B, 972 položek, adresář parsován v Pythonu – končí přesně
+na konci souboru, 0 duplicitních cest). Výsledek: **`include_filter`
+nepřibaluje surové soubory importovaných typů.** Pro
+`data/astronomy/constellations/*.png` je v packu jen 85 deskriptorů
+`*.png.import` (21 148 B celkem) a importované `.ctex` pod
+`.godot/imported/` – **0 raw PNG**; pro `data/voice/cs/*.ogg` jen
+importované `.oggvorbisstr` + `.import` – **0 raw OGG** (stejně
+`moon_surface_512.png`/`milky_way.png`: jen `.ctex` + `.import`).
+Neimportovaná data jsou v packu jednou: `constellations.json`
+175 303 B, `constellation_stars.bin` 52 B, `LICENSE-FAL-1.3.txt`
+7 476 B, `THIRD_PARTY_NOTICES.txt` 4 609 B, `VOICE_LICENSE.txt`
+2 106 B. Vzory `constellations/*.png` a `voice/cs/*.ogg` v presetách
+proto zůstávají (jsou neškodné a drží záměr explicitně); podmínka
+„odeber, pokud ano“ nenastala.

@@ -121,6 +121,11 @@ var planet_layer: PlanetLayer
 ## Constellation lines/artwork (Etapa IV-A/B), created lazily on the
 ## first enabled frame only; with both modes off it never exists.
 var constellation_layer: ConstellationLayer
+## Explorer-owned line highlight (review P2 #6): a star picked inside
+## a constellation highlights its lines only (no artwork). Runtime
+## state like the selection, owned by the Sky Explorer and synced
+## into the layer each enabled frame (never persisted).
+var constellation_highlighted := ""
 ## Last shared SkyVisibility.evaluate() result ({} while classic/off).
 ## This single evaluation feeds the stars, the planets and the Milky
 ## Way every frame (review finding: SkyVisibility is the only
@@ -831,6 +836,7 @@ func _update_constellations(source: State, jd: float, center: Vector3, radius: f
 	constellation_layer.set_style(state.constellation_style)
 	constellation_layer.set_catalog_scope(state.constellation_scope)
 	constellation_layer.set_selected(state.constellation_selected)
+	constellation_layer.set_highlighted(constellation_highlighted)
 	constellation_layer.set_sphere(center, radius)
 	constellation_layer.update_constellations(jd, state.latitude_deg, state.longitude_deg,
 		_visibility, _star_weather_att, snap_flag, delta)
@@ -875,6 +881,16 @@ func set_constellation_selected(id: String) -> void:
 		state.constellation_selected = "" if key.to_lower() in ["none", "off", ""] else key
 	if constellation_layer != null:
 		constellation_layer.set_selected(state.constellation_selected if state != null else id)
+
+
+## Line-only highlight for the explorer's star picks (review P2 #6):
+## stored here (the explorer owns the tap outcome), forwarded to the
+## layer immediately when it exists and synced every enabled frame.
+func set_constellation_highlighted(id: String) -> void:
+	var key := id.strip_edges()
+	constellation_highlighted = "" if key.to_lower() in ["none", "off", ""] else key
+	if constellation_layer != null:
+		constellation_layer.set_highlighted(constellation_highlighted)
 
 
 ## Queues the top_level attachments this sky added under its host

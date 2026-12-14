@@ -57,5 +57,24 @@ Vlastní nahrávky hlasu: OHF-Voice voice-datasets, CC0 1.0. Bázový model
 en_US-hifi_tts_92-medium byl trénován od základu na čtenářce 92 (Cori
 Samuel) datasetu Hi-Fi Multi-Speaker English TTS (NVIDIA Corporation),
 CC BY 4.0 (https://www.openslr.org/109/) – tato atribuce je povinná.
+Licence CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
+Úpravy pro hru Vláčky: české věty namluvené přes Piper z CC0
+nahrávek výše, normalizace hlasitosti, kódování OGG/Vorbis;
+anglické Hi-Fi TTS nahrávky se nedistribuují.
 Podrobnosti, licence a kontrolní součty: data/voice/cs/VOICE_LICENSE.txt
 a data/voice/cs/VOICE_MANIFEST.json.
+
+Stellarium (souhvězdí kultury „western“ – spojnice a ilustrace)
+data/astronomy/constellations.json, constellations_kids.json a
+constellation_stars.bin jsou odvozená data z kultury „western“ projektu
+Stellarium (github.com/Stellarium/stellarium-skycultures, revize
+2d80ce70984c14bba7da2d31a0f9b27e292861c9): podle licence kultury
+(western/description.md „Text and data: CC BY-SA“) distribuováno jako
+CC BY-SA 4.0; rozsah v data/astronomy/CONSTELLATIONS_LICENSE.txt.
+Ilustrace data/astronomy/constellations/*.png: Johan Meuris, Free Art
+License 1.3 (plné znění bez úprav: data/astronomy/LICENSE-FAL-1.3.txt).
+Upraveno pro hru Vláčky (Radim Dvorak): extrahována luminance ze
+zdrojových WebP, případné zmenšení Lanczosem na strop (dětský výběr
+1024 px, zbytek 512 px delší strany, nikdy bez upscalu) a překódování
+do PNG; kresba nebyla měněna. Podrobnosti a atribuce:
+data/astronomy/CONSTELLATIONS_ATTRIBUTION.txt.
