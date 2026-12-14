@@ -1068,9 +1068,8 @@ func _env_panel_3d_checks() -> void:
 		await process_frame
 		if _world._season == "winter" and not view.preparing and not view.view.needs_build(_world.world_state): break
 	_check(_world._season == "winter", "Winter tap in 3D changes the season")
-	# The rebuild after the season change closes the popover (mode switch).
-	_tap(view._env_button.get_global_rect().get_center())
-	await process_frame
+	# The rebuild after the season change keeps the popover (same mode).
+	_check(view._env_open, "Environment popover stays open across the season rebuild")
 	_tap(view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].get_global_rect().get_center())
 	await process_frame
 	_check(_world._season_auto and view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].selected, "Season Auto tap in 3D enables the season cycle")
@@ -1144,6 +1143,8 @@ func _hud_touch_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(view._env_open and view.mode == ViewMode.CAB, "Touch on the 3D Environment button opens its popover")
 	_check(view._hud_buttons()[0] == view._env_phase_buttons[Action.MORNING], "Popover buttons route before the HUD row they cover")
+	var panel_corner: Vector2 = view._env_panel.get_global_rect().position + Vector2(6, 6)
+	_check(view._hud_button_at(panel_corner) == null and view._hud_button_at(view._env_button.get_global_rect().get_center()) == view._env_button, "Empty popover area routes nowhere, the toggle button still hits")
 	_check_input_clean(view, "env touch open")
 	_touch_tap(42, view._env_phase_buttons[Action.NIGHT].get_global_rect().get_center())
 	await process_frame
@@ -1253,8 +1254,8 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 		view._cab_picker.close()
 	_check_input_clean(view, "multitouch picker stick")
 	# Review 1: finger 0 turns, finger 1 presses look-reset, finger 0 opens
-	# the cab picker; finger 1's release lands under the open picker and
-	# must still finish its HUD claim, or the HUD is dead for finger 0.
+	# the cab picker; opening clears the HUD claim (opened_changed), so
+	# finger 1's release under the picker and later taps stay harmless.
 	var look_c: Vector2 = view._look_reset.get_global_rect().get_center()
 	_touch(0, true, Vector2(640, 380))
 	_drag(0, Vector2(700, 380), Vector2(60, 0))
@@ -1275,13 +1276,26 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(is_equal_approx(view._look_yaw, 0.0), "Recycled finger 0 activates the HUD button after the picker opened under finger 1")
 	# Review 2: a stale toolbar touch in 3D (release lost) must be cleaned
-	# when the same finger presses again on the canvas, guard path included.
+	# when the same finger presses again on the canvas (ViewMode path here;
+	# the Main guard path is covered during _prepare just below).
 	_touch(1, true, pause_c)
 	_check(_world._touches.has(1) and _world._active_index == 1, "Toolbar finger tracked in 3D")
 	_touch(1, true, Vector2(640, 360))
 	_check(_world._touches.is_empty() and _world._active_index == -1, "Canvas re-press cleans the stale 3D toolbar touch")
 	_touch(1, false, Vector2(640, 360))
 	_check_toolbar_pulse(view, "after stale touch cleanup")
+	# Same stale touch, but the re-press lands while _prepare bypasses
+	# ViewMode._input, so only Main's 3D guard can clean it.
+	_touch(1, true, pause_c)
+	_check(_world._touches.has(1), "Toolbar finger tracked again for the guard path")
+	view._prepare(ViewMode.CAB, view.subject_id)
+	_touch(1, true, Vector2(200, 300))
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Guard path cleans the stale touch during prepare")
+	_touch(1, false, Vector2(200, 300))
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check_toolbar_pulse(view, "after guard-path cleanup")
 	# Review 4: while finger 0 holds the selector, finger 1 must still pan
 	# in landscape, and a picker hidden mid-hold must drop its pointer.
 	_tap(view._bird_button.get_global_rect().get_center())
@@ -1357,8 +1371,8 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	for i in 600:
 		await process_frame
 		if not view.preparing and not view.view.needs_build(_world.world_state): break
-	# Review 7: a rebuild must not close the Environment popover early;
-	# pointers are dropped, the popover closes when the new mode lands.
+	# Review 7: a rebuild landing in the same mode/subject must keep the
+	# Environment popover; only a real mode/subject change closes it.
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open, "Environment popover open for the rebuild check")
@@ -1369,7 +1383,26 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	for i in 900:
 		await process_frame
 		if not view.preparing: break
-	_check(not view._env_open, "Popover closes when the rebuilt mode lands")
+	_check(view._env_open and view.mode == ViewMode.CAB, "Popover stays open when the rebuild lands in the same cab")
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB and not view._env_open, "Tap outside the popover closes it instead of switching")
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE and not view._env_open, "Mode change to landscape closes the popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Environment popover open in landscape")
+	view._prepare(ViewMode.LANDSCAPE, 0)
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check(view._env_open and view.mode == ViewMode.LANDSCAPE, "Popover stays open when the rebuild lands in the same landscape")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_touch_tap(0, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB and not view._env_open, "Back in the cab with the popover closed")
 	# Press on a toolbar button, release over a 3D control: the press is
 	# cancelled there and nothing may stick anywhere.
 	var world_c: Vector2 = tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
@@ -1542,6 +1575,8 @@ func _input_stress_checks(view: ViewMode) -> void:
 		match roll:
 			0:
 				var a := Vector2(rng.randi_range(180, 950), rng.randi_range(180, 520))
+				var was_3d: bool = _world.in_3d() and not _world.simulation_paused
+				var cam_before: Array = [view._look_yaw, view._focus, view._distance]
 				if rng.randi_range(0, 1) == 0:
 					_mouse(MOUSE_BUTTON_LEFT, true, a)
 					_motion(a + Vector2(60, 30), Vector2(60, 30))
@@ -1551,12 +1586,18 @@ func _input_stress_checks(view: ViewMode) -> void:
 					_touch(idx, true, a)
 					_drag(idx, a + Vector2(50, 20), Vector2(50, 20))
 					_touch(idx, false, a + Vector2(50, 20))
+				if was_3d and _world.in_3d():
+					_check([view._look_yaw, view._focus, view._distance] != cam_before, "stress step %d: canvas drag moves the 3D camera" % step)
 			1:
+				var cam_before_pair: Array = [view._look_yaw, view._focus, view._distance]
+				var was_paused_pair: bool = _world.simulation_paused
 				_touch(0, true, Vector2(400, 350))
 				_touch(1, true, Vector2(620, 350))
-				_drag(64, Vector2(450, 390), Vector2(50, 40))
+				_drag(0, Vector2(450, 390), Vector2(50, 40))
 				_touch(1, false, Vector2(620, 350))
 				_touch(0, false, Vector2(450, 390))
+				if _world.in_3d() and not was_paused_pair:
+					_check([view._look_yaw, view._focus, view._distance] != cam_before_pair, "stress step %d: two-finger drag moves the 3D camera" % step)
 			2:
 				var spots: Array = [tb._pause.get_global_rect().get_center(), tb._view_map.get_global_rect().get_center(), tb._view_3d.get_global_rect().get_center(), tb._home.get_global_rect().get_center(), tb._music.get_global_rect().get_center()]
 				var spot: Vector2 = spots[rng.randi_range(0, spots.size() - 1)]
@@ -1605,7 +1646,7 @@ func _input_stress_checks(view: ViewMode) -> void:
 				await process_frame
 				var panel = _world._sky_panel if _world._sky_panel.opened else _world._audio_panel
 				_touch(0, true, Vector2(60, 360))
-				_drag(69, Vector2(180, 420), Vector2(120, 60))
+				_drag(0, Vector2(180, 420), Vector2(120, 60))
 				_touch(0, false, Vector2(180, 420))
 				_escape_key()
 				await process_frame
@@ -1637,17 +1678,17 @@ func _input_stress_checks(view: ViewMode) -> void:
 				else:
 					_touch(1, true, a)
 					_touch(1, true, a + Vector2(80, 40))
-					_drag(71, a + Vector2(160, 60), Vector2(80, 20))
+					_drag(1, a + Vector2(160, 60), Vector2(80, 20))
 					_touch(1, false, a + Vector2(160, 60))
 			8:
 				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
 				_touch(0, true, a)
-				_drag(72, a + Vector2(90, 30), Vector2(90, 30))
+				_drag(0, a + Vector2(90, 30), Vector2(90, 30))
 				_touch(0, false, a + Vector2(90, 30), true)
 			9:
 				var a := Vector2(rng.randi_range(250, 750), rng.randi_range(250, 450))
 				_touch(1, true, a)
-				_drag(73, a + Vector2(70, 20), Vector2(70, 20))
+				_drag(1, a + Vector2(70, 20), Vector2(70, 20))
 				view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 				_touch(1, false, a + Vector2(70, 20))

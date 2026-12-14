@@ -360,6 +360,8 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		# show 3D only after its first frames have compiled their shaders.
 		_prepare(value, vehicle_id)
 		return
+	var before_mode := mode
+	var before_subject := subject_id
 	if value == CAB:
 		if vehicle_id != 0: subject_id = vehicle_id
 		elif not _choose_subject(): value = LANDSCAPE if mode == MAP else mode
@@ -372,7 +374,9 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		_distance = clampf(maxf(view.bounds.size.x, view.bounds.size.y) * View.SCALE * 0.75, 12, 100)
 		_distance_limit = 150.0
 	mode = value
-	cancel_input(true)
+	# Popovers close only on a real mode/subject change, so a rebuild that
+	# lands in the same cab (automatic season change) keeps the popover.
+	cancel_input(value != before_mode or subject_id != before_subject)
 	reset_look()
 	var shown := mode != MAP
 	world._weather_effects.set_spatial_view(shown, _layer.layer + 1)
@@ -416,8 +420,8 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	preparing = true
 	_pending = value
 	_pending_subject = vehicle_id
-	# Pointers die with the rebuild; the Environment popover stays drawn
-	# (input is blocked while preparing) and closes when set_mode lands.
+	# Pointers die with the rebuild; the Environment popover is left alone
+	# here and closes only if set_mode lands in another mode/subject.
 	cancel_input(false)
 	var already_active := active()
 	if already_active: viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -1039,10 +1043,6 @@ func _input(event: InputEvent) -> void:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
 			_cab_picker.close()
 			get_viewport().set_input_as_handled()
-		# A HUD release under the open picker still finishes its claim.
-		if (event is InputEventScreenTouch and not event.pressed and _hud_pointer == event.index) or (event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT and _hud_pointer == -1):
-			_hud_pointer = -2
-			_hud_button = null
 		return
 	# Environment popover: Escape or a press outside it closes it whole, so
 	# the tap never reaches the camera; presses inside fall through to its
@@ -1124,6 +1124,12 @@ func _hud_buttons() -> Array:
 
 
 func _hud_button_at(point: Vector2) -> Button:
+	if _env_open and _env_panel.visible and _env_panel.get_global_rect().has_point(point):
+		# Inside the popover: only its own buttons route; the covered HUD
+		# row underneath must not activate through it.
+		for button in _env_phase_buttons.values() + _env_season_buttons.values():
+			if button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
+		return null
 	for button in _hud_buttons():
 		if button != null and button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
 	return null
