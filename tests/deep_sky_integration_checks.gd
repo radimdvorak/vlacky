@@ -771,3 +771,44 @@ static func _twilight_ramp_checks(check: Callable, catalog) -> void:
 	check.call(sky.standard_rebuilds > limit_rebuilds0 and absf(sky._std_built_mag_limit - (sky._star_mag_limit)) < 1e-9,
 		"Magnitude-limit step >= 0.35 rebuilds the standard mesh at fixed JD (limit %.2f)" % sky._std_built_mag_limit)
 	_free_sky(sky)
+	# Review 3 P2 regression: a LOW twilight target (Sun -1.1 deg,
+	# star visibility ~0.037) never grows +0.04 past the first empty
+	# build and never crosses 0.05, so vis_grew alone would leave the
+	# standard mesh empty after the ramp completes. The empty-mesh
+	# rebuild trigger (no surface and visibility >= 0.005, still
+	# throttled) must rebuild it at the frozen JD instead. The scan
+	# keys on the APPARENT altitude: that is the value the sky feeds
+	# SkyVisibility (geometric -1.1 deg is still apparent ~-0.5 deg,
+	# where the target is exactly 0 and there is nothing to rebuild).
+	var low_hour := 20
+	var low_minute := 0
+	var low_found := false
+	for minute_of_day in range(18 * 60, 23 * 60):
+		var jd_probe := SkyMath.julian_date(2026, 4, 15, minute_of_day / 60, minute_of_day % 60, 0.0, 120)
+		if float(SunMoon.sun_state(jd_probe, LAT, LON)["alt_apparent_deg"]) <= -1.1:
+			low_hour = minute_of_day / 60
+			low_minute = minute_of_day % 60
+			low_found = true
+			break
+	check.call(low_found, "Low twilight instant found (Sun apparent -1.1 deg, 2026-04-15 %02d:%02d)" % [low_hour, low_minute])
+	if not low_found:
+		return
+	var low_sky = _make_sky("standard", catalog)
+	low_sky.state.set_custom_datetime(2026, 4, 15, low_hour, low_minute, 0.0, 120)
+	var low_source := _source("evening")
+	low_source.day_auto = true
+	var low_rebuilds_start: int = low_sky.standard_rebuilds
+	# Delta 0.005 s reproduces the reported first step (~0.00275
+	# visibility, under the 0.004 per-star alpha discard).
+	for step in 90:
+		low_sky.refresh(low_source, 0.005, false)
+	var low_target: float = float(low_sky._sky_vis.get("star_visibility", 0.0))
+	check.call(low_target > 0.02 and low_target < 0.05 and absf(low_sky._visibility - low_target) < 0.01,
+		"Low twilight ramp completes at the frozen JD (target %.3f, visibility %.3f)" % [low_target, low_sky._visibility])
+	low_sky._std_last_rebuild_msec = Time.get_ticks_msec() - 1000
+	low_sky.refresh(low_source, 0.0, false)
+	check.call(low_sky._std_has_surface and low_sky.mesh_instance.mesh != null and low_sky.mesh_instance.mesh.get_surface_count() == 1,
+		"Low twilight target rebuilds a non-empty standard star mesh (built %.3f vs live %.3f)" % [low_sky._std_built_vis, low_sky._visibility])
+	check.call(low_sky.visible and low_sky.standard_rebuilds > low_rebuilds_start + 1,
+		"Empty first build is rebuilt past the discard level at fixed JD (rebuilds %d)" % low_sky.standard_rebuilds)
+	_free_sky(low_sky)

@@ -1030,8 +1030,14 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 	var vis_grew := _std_built and (_visibility > _std_built_vis + 0.04 \
 		or (_std_built_vis < 0.05 and _visibility >= 0.05))
 	var limit_changed := _std_built and absf(mag_limit - _std_built_mag_limit) >= 0.35
+	# Low twilight targets never satisfy vis_grew (e.g. a ~0.037 target
+	# from a first build at ~0.003 stays under both the +0.04 growth and
+	# the 0.05 crossing), so an empty first build would stay empty for
+	# the whole ramp. Rebuild an empty mesh once visibility reaches a
+	# level where bright stars pass the per-star alpha discard.
+	var empty_rebuild := not _std_has_surface and _visibility >= 0.005
 	var movement_due := _std_built and since_rebuild >= 250 \
-		and (drift_deg >= 0.25 or vis_grew or limit_changed)
+		and (drift_deg >= 0.25 or vis_grew or limit_changed or empty_rebuild)
 	if hard or movement_due:
 		var built_mesh := build_standard_mesh(basis, radius, _visibility, mag_limit, _star_weather_att, float(style["size"]), float(style["saturation"]))
 		standard_rebuilds += 1

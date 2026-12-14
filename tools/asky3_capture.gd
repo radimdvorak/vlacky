@@ -47,8 +47,10 @@ extends SceneTree
 ## the gallery belong to %TEMP% only, never to the repository: --output
 ## is validated before the first write (a path inside the project,
 ## inside user:// or outside %TEMP% is refused with exit code 2).
-## Every shot records the git revision in metadata.json (for the
-## 0.39.0-vs-Etapa-III pairing), and before every non-automatic shot
+## Every shot records its own git_revision in metadata.json (for the
+## 0.39.0-vs-Etapa-III pairing); a later --only run merges back only
+## previous shots of the same revision, never stale shots of another
+## revision under the new top-level one. Before every non-automatic shot
 ## DayLight is deterministically resampled (day_auto off + forced
 ## sample + view sync) so the previous shot can never leak its
 ## landscape lighting into the next one.
@@ -89,6 +91,9 @@ var _rejected := 0
 var _shot_auto := false
 ## Accumulated metadata.json content (merged with any previous run).
 var _meta := {"shots": {}}
+## Git revision of this capture run, stamped on every shot record;
+## previous runs merge back only when their per-shot revision matches.
+var _current_revision := ""
 
 
 func _initialize() -> void:
@@ -106,11 +111,15 @@ func run() -> void:
 		elif arg.begins_with("--only="):
 			only = arg.trim_prefix("--only=")
 	if destination.is_empty():
-		destination = OS.get_environment("TEMP").path_join("vlacky-asky3-renders")
+		var temp_env := OS.get_environment("TEMP")
+		if temp_env.is_empty():
+			temp_env = OS.get_environment("TMP")
+		destination = temp_env.path_join("vlacky-asky3-renders") if not temp_env.is_empty() else "vlacky-asky3-renders"
 	if not _validate_destination():
 		quit(2)
 		return
 	DirAccess.make_dir_recursive_absolute(destination)
+	_current_revision = _git_revision()
 	_load_metadata()
 	AudioServer.set_bus_mute(0, true)
 	world = await Support.fresh_world(self, null)
@@ -154,19 +163,33 @@ func run() -> void:
 ## against the project directory, so they are refused too unless they
 ## land in %TEMP%.
 func _validate_destination() -> bool:
-	if destination.is_empty() or destination.begins_with("user://"):
-		push_error("ASKY3 refused --output (empty or user://): %s" % destination)
+	if destination.is_empty() or destination.begins_with("user://") or destination.begins_with("res://"):
+		push_error("ASKY3 refused --output (empty, user:// or res://): %s" % destination)
+		return false
+	var temp_raw := OS.get_environment("TEMP")
+	if temp_raw.strip_edges().is_empty():
+		temp_raw = OS.get_environment("TMP")
+	if temp_raw.strip_edges().is_empty():
+		push_error("ASKY3 refused --output: neither %%TEMP%% nor %%TMP%% is set")
 		return false
 	var dest_abs := destination
 	if not dest_abs.is_absolute_path():
 		dest_abs = ProjectSettings.globalize_path("res://").path_join(dest_abs)
-	dest_abs = dest_abs.replace("\\", "/").trim_suffix("/")
-	var project_dir := ProjectSettings.globalize_path("res://").replace("\\", "/").trim_suffix("/")
-	var temp_dir := OS.get_environment("TEMP").replace("\\", "/").trim_suffix("/")
-	if dest_abs == project_dir or dest_abs.begins_with(project_dir + "/"):
+	# Normalize ".." segments (and duplicate separators) BEFORE the
+	# containment checks, so a path like %TEMP%\..\project cannot
+	# slip past the prefix test in its un-normalized form.
+	dest_abs = dest_abs.replace("\\", "/").simplify_path().trim_suffix("/")
+	var project_dir := ProjectSettings.globalize_path("res://").replace("\\", "/").simplify_path().trim_suffix("/")
+	var temp_dir := temp_raw.replace("\\", "/").simplify_path().trim_suffix("/")
+	# Containment compares lowercased copies (Windows paths are
+	# case-insensitive); the stored destination keeps its own case.
+	var dest_cmp := dest_abs.to_lower()
+	var project_cmp := project_dir.to_lower()
+	var temp_cmp := temp_dir.to_lower()
+	if dest_cmp == project_cmp or dest_cmp.begins_with(project_cmp + "/"):
 		push_error("ASKY3 refused --output inside the project checkout: %s (use %%TEMP%%)" % destination)
 		return false
-	if not temp_dir.is_empty() and dest_abs != temp_dir and not dest_abs.begins_with(temp_dir + "/"):
+	if dest_cmp != temp_cmp and not dest_cmp.begins_with(temp_cmp + "/"):
 		push_error("ASKY3 refused --output outside %%TEMP%%: %s" % destination)
 		return false
 	destination = dest_abs
@@ -286,12 +309,29 @@ func _load_metadata() -> void:
 		return
 	var parsed = JSON.parse_string(file.get_as_text())
 	if parsed is Dictionary and parsed.get("shots") is Dictionary:
+		# Merge back only previous shots stamped with THIS run's
+		# revision (review 3): an --only run must never re-publish
+		# shots from another revision under the new top-level
+		# git_revision written by _save_metadata. Legacy records
+		# without a per-shot revision are dropped, not inherited.
+		var kept := {}
+		var dropped := 0
+		for shot_name in (parsed["shots"] as Dictionary).keys():
+			var entry = (parsed["shots"] as Dictionary)[shot_name]
+			if entry is Dictionary and not _current_revision.is_empty() \
+					and str(entry.get("git_revision", "")) == _current_revision:
+				kept[shot_name] = entry
+			else:
+				dropped += 1
 		_meta = parsed
-		print("ASKY3 merged ", (parsed["shots"] as Dictionary).size(), " previous shots")
+		_meta["shots"] = kept
+		print("ASKY3 merged ", kept.size(), " previous shots of revision ", _current_revision.substr(0, 7), " (dropped ", dropped, " stale)")
 
 
 func _save_metadata() -> void:
-	var revision := _git_revision()
+	if _current_revision.is_empty():
+		_current_revision = _git_revision()
+	var revision := _current_revision
 	_meta["meta"] = {
 		"tool": "tools/asky3_capture.gd",
 		"git_revision": revision,
@@ -495,8 +535,11 @@ func _record_meta(name: String, rel: String, group: String, label: String, camer
 	var renderer := "n/a"
 	if sky_node != null:
 		renderer = str(sky_node.get("renderer_kind"))
+	if _current_revision.is_empty():
+		_current_revision = _git_revision()
 	(_meta["shots"] as Dictionary)[name] = {
 		"file": rel,
+		"git_revision": _current_revision,
 		"group": group,
 		"scene": "husta vesnice 49N 16E (tools/asky3_capture.gd)",
 		"label": label,
