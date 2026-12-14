@@ -26,6 +26,7 @@ static func run(check: Callable) -> void:
 		_label_checks(check, references["positions"])
 		_retrograde_checks(check, references["positions"])
 	_api_checks(check)
+	_extra_checks(check)
 	_timing_checks(check)
 
 
@@ -284,6 +285,61 @@ static func _api_checks(check: Callable) -> void:
 	check.call(float(by_key["venus"]["vmag"]) == minf(minf(float(by_key["venus"]["vmag"]), float(by_key["jupiter"]["vmag"])), float(by_key["mars"]["vmag"])),
 		"Venus is the brightest planet that evening")
 	check.call(float(by_key["neptune"]["vmag"]) > float(by_key["uranus"]["vmag"]), "Neptune is fainter than Uranus")
+
+
+## Review-round additions: refraction lifts low planets, Saturn's ring
+## tilt moves its magnitude by tenths, and a western-longitude observer
+## (-74 deg) gets the same basis-consistent alt/az as the home meridian.
+static func _extra_checks(check: Callable) -> void:
+	# Refraction near the horizon: scan 2026 for the lowest geometric
+	# altitude at/above the horizon; the apparent altitude must sit
+	# clearly above it (Bennett refraction grows toward the horizon).
+	var jd0 := SkyMath.julian_date(2026, 1, 1, 0, 0, 0.0, 0)
+	var best_alt := 999.0
+	var best_app := 0.0
+	var best_key := ""
+	var lift_sum_ok := true
+	for step in 1200:
+		var jd := jd0 + float(step) * 0.1
+		for st in Planets.all_planets(jd, 49.0, 16.0):
+			var state: Dictionary = st
+			var alt := float(state["alt_deg"])
+			var app := float(state["alt_apparent_deg"])
+			if alt > -0.5 and alt < 5.0 and app <= alt:
+				lift_sum_ok = false
+			if alt >= 0.05 and alt < best_alt:
+				best_alt = alt
+				best_app = app
+				best_key = String(state["body_key"])
+	check.call(not best_key.is_empty(), "Refraction scan found a planet grazing the horizon")
+	check.call(best_app > best_alt + 0.15, "Refraction lifts %s at geometric alt %.2f to apparent %.2f (> +0.15 deg)" % [best_key, best_alt, best_app])
+	check.call(lift_sum_ok, "Apparent altitude exceeds geometric altitude for every low planet in the scan")
+	# Saturn's rings: edge-on in 2025 (faint) vs open in 2017/2032
+	# (bright) at comparable geometry — the Schlyter ring term in the
+	# VisualMagnitude port moves the magnitude by several tenths.
+	var sat_2017: Dictionary = Planets.planet_state("saturn", SkyMath.julian_date(2017, 7, 15, 20, 0, 0.0, 0), 49.0, 16.0)
+	var sat_2025: Dictionary = Planets.planet_state("saturn", SkyMath.julian_date(2025, 7, 15, 20, 0, 0.0, 0), 49.0, 16.0)
+	var sat_2032: Dictionary = Planets.planet_state("saturn", SkyMath.julian_date(2032, 7, 15, 20, 0, 0.0, 0), 49.0, 16.0)
+	check.call(float(sat_2025["vmag"]) > float(sat_2017["vmag"]) + 0.4,
+		"Saturn edge-on 2025 (%.2f) is >0.4 mag fainter than open rings 2017 (%.2f)" % [float(sat_2025["vmag"]), float(sat_2017["vmag"])])
+	check.call(float(sat_2025["vmag"]) > float(sat_2032["vmag"]) + 0.4,
+		"Saturn edge-on 2025 (%.2f) is >0.4 mag fainter than open rings 2032 (%.2f)" % [float(sat_2025["vmag"]), float(sat_2032["vmag"])])
+	# Western longitude (-74 deg, US East Coast): the world direction
+	# must equal the SkyMath celestial-basis route from eq_dir_date
+	# and alt/az must round-trip, exactly as at the home meridian.
+	var jd_west := SkyMath.julian_date(2026, 7, 15, 20, 0, 0.0, 0)
+	var west_basis := SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd_west, -74.0), deg_to_rad(40.7))
+	var west_ok := true
+	for st in Planets.all_planets(jd_west, 40.7, -74.0):
+		var state_w: Dictionary = st
+		var via_basis: Vector3 = west_basis * (state_w["eq_dir_date"] as Vector3)
+		if rad_to_deg((state_w["dir"] as Vector3).angle_to(via_basis)) > 0.001:
+			west_ok = false
+		var altaz := SkyMath.world_dir_to_alt_az(state_w["dir"])
+		if absf(rad_to_deg(altaz.x) - float(state_w["alt_deg"])) > 0.001 \
+				or _angle_diff_deg(rad_to_deg(altaz.y), float(state_w["az_deg"])) > 0.001:
+			west_ok = false
+	check.call(west_ok, "Western observer (-74 deg) planet dirs match the celestial basis route with alt/az round-trip")
 
 
 static func _timing_checks(check: Callable) -> void:

@@ -274,48 +274,91 @@ static func _mesh_checks(check: Callable) -> void:
 	var seam_same_dir := verts[0].distance_to(verts[48]) < 1e-9
 	check.call(seam_same_dir and absf(uvs[0].x - 1.0) < 1e-9 and absf(uvs[48].x) < 1e-9,
 		"Seam columns duplicate the direction at u=1 and u=0")
-	# Standard fallback geometry agrees with the shader mesh orientation:
-	# same UVs, and standard world vertices are the galactic_basis image of
-	# the shader object vertices.
+	# Standard fallback geometry agrees with the shader mesh orientation
+	# for the retained above-guard vertices (see the clipped probes below).
 	var jd := SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)
 	var world_basis := SkyMath.galactic_to_world_basis(jd, 49.0, 16.0, true)
 	var std_mesh: ArrayMesh = layer.build_standard_mesh(world_basis, 180.0, Vector3.UP, 0.0)
 	var std_arrays: Array = std_mesh.surface_get_arrays(0)
 	var std_verts: PackedVector3Array = std_arrays[Mesh.ARRAY_VERTEX]
 	var std_colors: PackedColorArray = std_arrays[Mesh.ARRAY_COLOR]
-	var std_uvs: PackedVector2Array = std_arrays[Mesh.ARRAY_TEX_UV]
-	check.call(std_mesh.get_surface_count() == 1 and std_uvs == uvs, "Standard band shares the shader mesh UVs in one surface")
+	check.call(std_mesh.get_surface_count() == 1 and not std_verts.is_empty(), "Standard band is one clipped surface")
+	# The standard mesh is the band geometrically clipped against
+	# dir.y >= 0.015 (non-indexed triangle fans): original grid
+	# directions above the guard must still appear verbatim.
 	var orient_ok := true
-	for at in [0, 100, 400, 700, 832]:
+	var orient_probes := 0
+	for at in range(0, verts.size(), 53):
 		var expected: Vector3 = world_basis * verts[at]
-		orient_ok = orient_ok and rad_to_deg(std_verts[at].normalized().angle_to(expected)) < 0.001
-	check.call(orient_ok, "Standard band vertices match the shader orientation at the same instant")
-	# Baked horizon extinction: nothing at/below the horizon carries light,
-	# and the brightest baked vertex (glare 0) sits in the fully-clear zone.
-	var below_lit := false
+		if expected.y <= 0.16:
+			continue
+		orient_probes += 1
+		var best_angle := 999.0
+		for sv in std_verts:
+			best_angle = minf(best_angle, rad_to_deg(sv.normalized().angle_to(expected.normalized())))
+		if best_angle > 0.01:
+			orient_ok = false
+	check.call(orient_ok and orient_probes >= 3, "Standard band vertices match the shader orientation at the same instant (%d probes)" % orient_probes)
+	# Horizon guard: EVERY emitted vertex sits at/above y = 0.015 * radius
+	# (clipped-edge vertices exactly on the plane, black), so even the
+	# maximal 0.30 deg between-rebuild rotation keeps all of them > 0.
+	# The brightest baked vertex (glare 0) sits in the fully-clear zone.
+	var guard_y := MilkyWayLayer.HORIZON_GUARD_Y * 180.0
+	var min_y := 1e9
+	var clipped_black_ok := true
 	var best_f := -1.0
 	var best_y := -2.0
 	for i in std_verts.size():
+		min_y = minf(min_y, std_verts[i].y)
 		var dir := std_verts[i].normalized()
-		if dir.y <= 0.0 and std_colors[i].r > 0.001:
-			below_lit = true
+		if absf(std_verts[i].y - guard_y) < 0.01 and std_colors[i].r > 0.02:
+			clipped_black_ok = false
 		if std_colors[i].r > best_f:
 			best_f = std_colors[i].r
 			best_y = dir.y
+	check.call(min_y >= guard_y - 0.01, "Standard band clips at the horizon guard (min y %.3f >= %.3f)" % [min_y, guard_y])
+	check.call(clipped_black_ok, "Clipped-edge vertices on the guard plane are black")
+	check.call(min_y > sin(deg_to_rad(0.30)) * 180.0, "Guarded vertices stay above y=0 even after a 0.30 deg rotation (min y %.2f)" % min_y)
 	# Vertex colours are byte-rounded in the mesh arrays, so full clear is
 	# 254/255-ish rather than exactly 1.
-	check.call(not below_lit, "Standard band is black at and below the horizon")
 	check.call(best_f > 0.98 and best_y > 0.16,
 		"Standard band reaches full brightness above the extinction zone (f=%.3f at y=%.3f)" % [best_f, best_y])
 	# Baked moon attenuation (identity basis: mesh dirs are galactic-frame,
 	# so the l=90 deg, b=0 vertex 428 has dir.y = 1): glare 1 toward it dims
-	# exactly that vertex; the same build with glare 0 leaves it lit.
+	# exactly that vertex; the same build with glare 0 leaves it lit. The
+	# clipped mesh is non-indexed, so the probe vertex is found by direction.
+	var probe_dir: Vector3 = verts[428].normalized()
 	var moon_mesh: ArrayMesh = layer.build_standard_mesh(Basis.IDENTITY, 180.0, Vector3.UP, 1.0)
-	var moon_colors: PackedColorArray = moon_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var moon_arrays: Array = moon_mesh.surface_get_arrays(0)
+	var moon_verts: PackedVector3Array = moon_arrays[Mesh.ARRAY_VERTEX]
+	var moon_colors: PackedColorArray = moon_arrays[Mesh.ARRAY_COLOR]
+	var moon_best := 999.0
+	var moon_probe_at := -1
+	for i in moon_verts.size():
+		var ang := rad_to_deg(moon_verts[i].normalized().angle_to(probe_dir))
+		if ang < moon_best:
+			moon_best = ang
+			moon_probe_at = i
 	var plain_mesh: ArrayMesh = layer.build_standard_mesh(Basis.IDENTITY, 180.0, Vector3.UP, 0.0)
 	var plain_colors: PackedColorArray = plain_mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
-	check.call(moon_colors[428].r < 0.35 and plain_colors[428].r > 0.9,
-		"Moon glare dims the band at the Moon (%.3f vs %.3f)" % [moon_colors[428].r, plain_colors[428].r])
+	check.call(moon_probe_at >= 0 and moon_best < 0.01 and moon_colors[moon_probe_at].r < 0.35 and plain_colors[moon_probe_at].r > 0.9,
+		"Moon glare dims the band at the Moon (%.3f vs %.3f)" % [moon_colors[moon_probe_at].r if moon_probe_at >= 0 else -1.0, plain_colors[moon_probe_at].r if moon_probe_at >= 0 else -1.0])
+	# Variant contrast in the standard renderer: baked as an exponent
+	# on the extinction factor (A 0.92 lifts mid-tones above the neutral
+	# build, C 1.12 deepens them below it; same emission order).
+	var contrast_mesh_a: ArrayMesh = layer.build_standard_mesh(Basis.IDENTITY, 180.0, Vector3.UP, 0.0, 0.92)
+	var contrast_mesh_c: ArrayMesh = layer.build_standard_mesh(Basis.IDENTITY, 180.0, Vector3.UP, 0.0, 1.12)
+	var colors_a: PackedColorArray = contrast_mesh_a.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var colors_c: PackedColorArray = contrast_mesh_c.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var mid_at := -1
+	var mid_dist := 999.0
+	for i in plain_colors.size():
+		var dist := absf(plain_colors[i].r - 0.5)
+		if plain_colors[i].r > 0.2 and plain_colors[i].r < 0.8 and dist < mid_dist:
+			mid_dist = dist
+			mid_at = i
+	check.call(mid_at >= 0 and colors_a[mid_at].r > plain_colors[mid_at].r and plain_colors[mid_at].r > colors_c[mid_at].r,
+		"Standard variant contrast A lifts / C deepens mid-tones (A %.3f > neutral %.3f > C %.3f)" % [colors_a[mid_at].r if mid_at >= 0 else -1.0, plain_colors[mid_at].r if mid_at >= 0 else -1.0, colors_c[mid_at].r if mid_at >= 0 else -1.0])
 	layer.free()
 
 
@@ -377,6 +420,15 @@ static func _layer_checks(check: Callable) -> void:
 			and absf(float(layer.material.get_shader_parameter("moon_glare")) - 0.8) < 1e-9,
 		"Moon context reaches the shader uniforms")
 	layer.free()
+	# Lazy texture: an off layer never loads the texture or the shader.
+	var lazy = MilkyWayLayer.new()
+	lazy.set_renderer_kind("off")
+	lazy.update_layer(jd, 49.0, 16.0, 1.0, true)
+	check.call(lazy._texture == null and lazy.material == null, "Off Milky Way layer never loads the texture or the shader material")
+	lazy.set_renderer_kind("standard")
+	lazy.update_layer(jd, 49.0, 16.0, 1.0, true)
+	check.call(lazy._texture != null and lazy.material == null, "Standard Milky Way loads the texture lazily without the shader")
+	lazy.free()
 	# Standard path lifecycle: throttle, live variant via albedo, epsilon.
 	var std = MilkyWayLayer.new()
 	std.set_renderer_kind("standard")
@@ -421,5 +473,3 @@ static func _layer_checks(check: Callable) -> void:
 	std.update_layer(jd, 49.0, 16.0, 1.0, true)
 	check.call(not std.is_layer_visible(), "Layer off renderer never shows")
 	std.free()
-
-

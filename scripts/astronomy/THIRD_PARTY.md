@@ -41,10 +41,13 @@ stejný text a copyright `Copyright (c) 2019-2025 Don Cross
 <cosinekitty@gmail.com>`). Přejaty jsou tabulky koeficientů řad
 (heliocentrické délky/šířky/radius pro Merkur až Neptun včetně Země jako
 počátku), postup vyhodnocení řady (`VsopCoords`) včetně pevné rotace
-ekliptika VSOP87A/FK5 do rovníkové soustavy J2000 (`VsopRotate`) a vzorce
-zdánlivé vizuální magnitudy (`VisualMagnitude`, Mallama & Hilton 2018,
-včetně větve pro Venuši nad 163,6° fázového úhlu a členu prstenců Saturnu
-`SaturnMagnitude` podle Schlytera). Iterativní korekce světelného času
+ekliptika VSOP87A/FK5 do rovníkové soustavy J2000 (`VsopRotate`) a port
+funkce zdánlivé vizuální magnitudy `VisualMagnitude` z Astronomy Engine:
+fázové křivky Mallama & Hiltona (2018) (polynom ve fázovém úhlu plus
+5*log10(součin helio- a geocentrické vzdálenosti); větev pro Venuši nad
+163,6° fázového úhlu) včetně Schlyterovy aproximace náklonu prstenců
+Saturnu (`SaturnMagnitude`). V `planets.gd` odpovídá funkci `_visual_mag`.
+Iterativní korekce světelného času
 dolní větve je v `planets.gd` provedena tříprůchodovou aproximací
 stejného principu jako `Astronomy_CorrectLightTravel` v originálu.
 Zbytek knihovny (Měsíc, zatmění, hvězdy, vyhledávání událostí) není

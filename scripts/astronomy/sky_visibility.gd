@@ -2,8 +2,12 @@ extends RefCounted
 ## Shared pure visibility model for astronomical objects (Etapa III-D):
 ## twilight depth, Moon wash, weather and style preset in, star/planet/
 ## Milky Way visibility and magnitude limits out. No Node, no renderer,
-## no preloads. The planetarium stage (IV) and the star sphere consume
-## `evaluate` once per sky update and `object_visibility` per object.
+## no preloads. This is the single visibility source of truth for the
+## star sphere, the planets and the Milky Way (AstronomicalSky evaluates
+## it once per sky update and feeds every layer from the one result;
+## DayLight keeps governing landscape light, sky colours, windows,
+## shadows and lamps). The planetarium stage (IV) consumes `evaluate`
+## once per sky update and `object_visibility` per object.
 ##
 ## Twilight is modelled as a smooth limiting-magnitude curve over Sun
 ## altitude (civil -6 deg, nautical -12 deg, astronomical -18 deg are the
@@ -27,12 +31,22 @@ extends RefCounted
 ## as clear, unknown phase as day, unknown style as storybook.
 
 ## Star limiting magnitude vs Sun altitude: Vector2(sun_alt_deg, limit).
+## The shallow points are tuned to the Etapa I/II visual contract the
+## star sphere shipped with: at the manual-twilight altitude (-3.5 deg)
+## the storybook limit lands at ~2.0 mag, and the star-visibility
+## exponent below maps that to ~0.28 (the first-bright-stars evening),
+## while the deep points keep the full 6.6-6.8 night-sky limit.
 const STAR_LIMIT_POINTS: Array[Vector2] = [
-	Vector2(2.0, -3.0), Vector2(0.0, -1.5), Vector2(-2.0, 0.0),
-	Vector2(-4.0, 1.5), Vector2(-6.0, 2.8), Vector2(-9.0, 3.9),
+	Vector2(2.0, -3.0), Vector2(0.0, -1.5), Vector2(-2.0, 0.6),
+	Vector2(-4.0, 2.3), Vector2(-6.0, 2.8), Vector2(-9.0, 3.9),
 	Vector2(-12.0, 4.9), Vector2(-15.0, 5.9), Vector2(-18.0, 6.6),
 	Vector2(-30.0, 6.8),
 ]
+## Star visibility-from-limit exponent (the planet curve keeps 1.6):
+## 1.4 puts the ~2.0 mag evening limit at the 0.28 Etapa I/II evening
+## star visibility and still saturates to 1 in full darkness.
+const STAR_VIS_EXPONENT := 1.4
+const PLANET_VIS_EXPONENT := 1.6
 ## Planets are visible this much fainter than the star limit (Venus/Jupiter
 ## punch through twilight that hides every star).
 const PLANET_LIMIT_BONUS := 3.2
@@ -80,9 +94,9 @@ static func _limit_from_sun_alt(sun_alt_deg: float, points: Array) -> float:
 	return points[points.size() - 1].y
 
 
-static func _vis_from_limit(limit: float, lo: float, hi: float) -> float:
+static func _vis_from_limit(limit: float, lo: float, hi: float, exponent := PLANET_VIS_EXPONENT) -> float:
 	var t := clampf((limit - lo) / (hi - lo), 0.0, 1.0)
-	return pow(t, 1.6)
+	return pow(t, exponent)
 
 
 ## Moon wash 0..1: strictly 0 at or below the horizon; above it the
@@ -123,8 +137,8 @@ static func evaluate(sun_alt_deg: float, moon_alt_deg: float, moon_illuminated: 
 		- float(WEATHER_PLANET_PENALTY[weather_key])
 	var weather_att := float(WEATHER_ATTENUATION[weather_key])
 	var milky_weather_att := float(MILKY_WEATHER_ATTENUATION[weather_key])
-	var star_vis := _vis_from_limit(star_limit, STAR_VIS_LO, STAR_VIS_HI) * weather_att
-	var planet_vis := _vis_from_limit(planet_limit, PLANET_VIS_LO, PLANET_VIS_HI) * weather_att
+	var star_vis := _vis_from_limit(star_limit, STAR_VIS_LO, STAR_VIS_HI, STAR_VIS_EXPONENT) * weather_att
+	var planet_vis := _vis_from_limit(planet_limit, PLANET_VIS_LO, PLANET_VIS_HI, PLANET_VIS_EXPONENT) * weather_att
 	# Daylight gate: no object survives a Sun above +2 deg; the gate
 	# releases smoothly to 1 at the horizon (Venus pops at sunset).
 	var daylight_gate := _ramp(sun_alt_eff, 2.0, 0.0)

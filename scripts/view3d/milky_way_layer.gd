@@ -29,7 +29,17 @@ const MilkyWayShader := preload("res://scripts/view3d/milky_way.gdshader")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 ## Derived SVS 4851 map, 2048x1024 (see tools/astronomy/build_milky_way.py
 ## and data/astronomy/MILKY_WAY_MANIFEST.json). VRAM-compressed import.
-const MilkyWayTexture := preload("res://data/astronomy/milky_way.png")
+## Loaded lazily on first active use (_mw_texture): in classic mode or
+## with the "off" renderer the texture is never loaded at all (review
+## P3 — no preload at class load).
+const MILKY_WAY_TEXTURE_PATH := "res://data/astronomy/milky_way.png"
+## Horizon guard of the standard fallback: band triangles are clipped
+## geometrically against dir_world.y >= 0.015 (~0.86 deg), so no
+## emitted vertex (and no interpolated pixel) can sit below the guard
+## band — even after the maximal 0.30 deg between-rebuild rotation
+## every vertex stays strictly above y = 0 (review P2). Clipped-edge
+## vertices carry exactly black baked colour.
+const HORIZON_GUARD_Y := 0.015
 
 ## Stylization variants, applied purely through shader uniforms /
 ## StandardMaterial albedo tint (no texture regeneration). A is the faint
@@ -95,8 +105,11 @@ var _std_built_basis := Basis.IDENTITY
 var _std_built_radius := 0.0
 var _std_built_moon_dir := Vector3.UP
 var _std_built_moon_glare := -1.0
+var _std_built_variant := ""
 var _std_was_visible := false
 var _std_last_rebuild_msec := -1000000
+## Lazily loaded Milky Way texture (null until first active use).
+var _texture: Texture2D
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -125,8 +138,10 @@ func variant_params() -> Dictionary:
 
 
 ## Selects a stylization variant ("A"/"B"/"C"; anything else falls back
-## to the default B). Takes effect on the next update_layer() through the
-## uniform cache (no mesh or texture rebuild in either renderer).
+## to the default B). Takes effect on the next update_layer(): in the
+## shader renderer through the uniform cache (no rebuild); in the
+## standard fallback through the cached albedo (intensity/tint) plus
+## one mesh rebuild baking the variant contrast exponent.
 func select_variant(value: String) -> void:
 	var key := value.to_upper()
 	variant = key if VARIANTS.has(key) else DEFAULT_VARIANT
@@ -215,38 +230,107 @@ func build_shader_mesh() -> ArrayMesh:
 	return mesh
 
 
-## Shader-free fallback mesh for one instant: band vertices in world
-## directions on a sphere of `radius`, with the horizon extinction and the
-## moon attenuation baked into vertex colours (shared formulas:
-## horizon_factor / moon_attenuation). Live visibility and the variant
-## intensity/tint ride on the material albedo_color, so a twilight fade
-## or a variant switch never rebuilds this mesh. One surface, one draw.
-func build_standard_mesh(world_basis: Basis, radius: float, moon_dir_value: Vector3, moon_glare_value: float) -> ArrayMesh:
+## Shader-free fallback mesh for one instant: band triangles in world
+## directions on a sphere of `radius`, geometrically clipped against
+## the horizon guard plane dir_world.y >= HORIZON_GUARD_Y, with the
+## horizon extinction and moon attenuation baked into vertex colours
+## (shared formulas: horizon_factor / moon_attenuation; clipped-edge
+## vertices are exactly black, so no lit colour interpolates across
+## the guard). Triangles are emitted non-indexed (triangle fans of the
+## clipped polygons). The variant contrast is baked as an exponent on
+## the extinction/moon factor (A 0.92 lifts mid-tones, C 1.12 deepens
+## them; f = 0 and f = 1 are fixed points), so in the standard
+## renderer a variant switch rebuilds this mesh once; live visibility
+## and the intensity/tint still ride on the material albedo_color, so
+## a twilight fade never rebuilds it. One surface, one draw.
+func build_standard_mesh(world_basis: Basis, radius: float, moon_dir_value: Vector3, moon_glare_value: float, contrast := 1.0) -> ArrayMesh:
 	var band := _band_arrays()
 	var dirs: PackedVector3Array = band["dirs"]
-	var vertices := PackedVector3Array()
-	var colors := PackedColorArray()
-	vertices.resize(dirs.size())
-	colors.resize(dirs.size())
+	var band_uvs: PackedVector2Array = band["uvs"]
+	var band_indices: PackedInt32Array = band["indices"]
+	var guard_y := HORIZON_GUARD_Y * radius
+	var exponent := clampf(contrast, 0.05, 4.0)
+	# Per-band-vertex baked data (recomputed per build; builds are
+	# throttled, the grid is only 833 vertices).
+	var positions := PackedVector3Array()
+	var baked := PackedColorArray()
+	positions.resize(dirs.size())
+	baked.resize(dirs.size())
 	for i in dirs.size():
 		var dir_world: Vector3 = world_basis * dirs[i]
 		var f: float = horizon_factor(dir_world.normalized()) * moon_attenuation(dir_world, moon_dir_value, moon_glare_value)
-		vertices[i] = dir_world * radius
-		colors[i] = Color(f, f, f, 1.0)
+		positions[i] = dir_world * radius
+		var fc := pow(clampf(f, 0.0, 1.0), exponent)
+		baked[i] = Color(fc, fc, fc, 1.0)
+	var vertices := PackedVector3Array()
+	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	var emitted := 0
+	for t in range(0, band_indices.size(), 3):
+		# Sutherland-Hodgman clip of this triangle against y >= guard.
+		var poly_pos: Array[Vector3] = []
+		var poly_col: Array[Color] = []
+		var poly_uv: Array[Vector2] = []
+		for corner in 3:
+			var at: int = band_indices[t + corner]
+			poly_pos.append(positions[at])
+			poly_col.append(baked[at])
+			poly_uv.append(band_uvs[at])
+		var clipped_pos: Array[Vector3] = []
+		var clipped_col: Array[Color] = []
+		var clipped_uv: Array[Vector2] = []
+		for corner in poly_pos.size():
+			var cur_pos: Vector3 = poly_pos[corner]
+			var cur_col: Color = poly_col[corner]
+			var cur_uv: Vector2 = poly_uv[corner]
+			var prev_pos: Vector3 = poly_pos[(corner + poly_pos.size() - 1) % poly_pos.size()]
+			var prev_col: Color = poly_col[(corner + poly_pos.size() - 1) % poly_col.size()]
+			var prev_uv: Vector2 = poly_uv[(corner + poly_pos.size() - 1) % poly_uv.size()]
+			var cur_in := cur_pos.y >= guard_y
+			var prev_in := prev_pos.y >= guard_y
+			if cur_in != prev_in:
+				var span := cur_pos.y - prev_pos.y
+				var s := clampf((guard_y - prev_pos.y) / span, 0.0, 1.0) if absf(span) > 1e-12 else 0.0
+				var hit_pos: Vector3 = prev_pos.lerp(cur_pos, s)
+				hit_pos.y = guard_y
+				var hit_uv: Vector2 = prev_uv.lerp(cur_uv, s)
+				clipped_pos.append(hit_pos)
+				clipped_col.append(Color(0, 0, 0, 1))
+				clipped_uv.append(hit_uv)
+			if cur_in:
+				clipped_pos.append(cur_pos)
+				clipped_col.append(cur_col)
+				clipped_uv.append(cur_uv)
+		if clipped_pos.size() < 3:
+			continue
+		for corner in range(1, clipped_pos.size() - 1):
+			for at in [0, corner, corner + 1]:
+				vertices.append(clipped_pos[at])
+				colors.append(clipped_col[at])
+				uvs.append(clipped_uv[at])
+				indices.append(emitted)
+				emitted += 1
+	if emitted == 0:
+		return ArrayMesh.new()
 	var arrays: Array = []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_TEX_UV] = band["uvs"]
-	arrays[Mesh.ARRAY_INDEX] = band["indices"]
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
 
 
 func _ready() -> void:
-	renderer_kind = pick_renderer(_requested_renderer(), ShadowCompatibility.detect(), MilkyWayShader != null)
-	renderer_resolved = true
+	# Respect a kind preset (and marked resolved) by the owning sky
+	# before add_child: a forced "standard"/"off" must never create
+	# the ShaderMaterial on the way into the tree (review P3).
+	if not renderer_resolved:
+		renderer_kind = pick_renderer(_requested_renderer(), ShadowCompatibility.detect(), MilkyWayShader != null)
+		renderer_resolved = true
 	_ensure_nodes()
 	if renderer_kind == "shader":
 		_ensure_shader()
@@ -282,13 +366,21 @@ func _ensure_nodes() -> void:
 	add_child(mesh_instance)
 
 
+## The Milky Way texture, loaded lazily on first active use (never
+## in classic mode or with the "off" renderer — review P3).
+func _mw_texture() -> Texture2D:
+	if _texture == null:
+		_texture = load(MILKY_WAY_TEXTURE_PATH) as Texture2D
+	return _texture
+
+
 ## Creates the shader material and mesh on first use.
 func _ensure_shader() -> void:
 	if material == null:
 		material = ShaderMaterial.new()
 		material.shader = MilkyWayShader
 		material.render_priority = -1
-		material.set_shader_parameter("mw_texture", MilkyWayTexture)
+		material.set_shader_parameter("mw_texture", _mw_texture())
 	if _shader_mesh == null:
 		_shader_mesh = build_shader_mesh()
 
@@ -310,7 +402,7 @@ func _make_standard_material() -> StandardMaterial3D:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.vertex_color_use_as_albedo = true
 	mat.vertex_color_is_srgb = false
-	mat.albedo_texture = MilkyWayTexture
+	mat.albedo_texture = _mw_texture()
 	mat.texture_repeat = true
 	mat.render_priority = -1
 	mat.albedo_color = Color(1, 1, 1, 1)
@@ -417,9 +509,11 @@ func update_layer(jd_utc: float, latitude_deg: float, longitude_deg: float, visi
 ## `basis * _std_built_basis.inverse()` (held unrotated beyond a 0.30 deg
 ## drift until the next throttled rebuild). Movement rebuilds are throttled
 ## to one per 250 ms of real time and need a 0.25 deg sidereal drift (or a
-## 2 deg Moon move / 0.05 glare step); snap, radius change and the
-## hidden <-> visible crossing rebuild at once. The twilight fade and the
-## variant ride on the material albedo_color every frame (cached writes).
+## 2 deg Moon move / 0.05 glare step); snap, radius change, a variant
+## switch (its contrast is baked into the vertex colours) and the
+## hidden <-> visible crossing rebuild at once. The twilight fade and
+## the variant intensity/tint ride on the material albedo_color every
+## frame (cached writes).
 func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, snap := false) -> void:
 	_ensure_standard()
 	_apply_renderer_to_instance()
@@ -428,7 +522,7 @@ func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, snap :=
 	var target_visible := _visibility > VISIBILITY_EPSILON
 	var now := Time.get_ticks_msec()
 	var hard := snap or not _std_built or absf(radius - _std_built_radius) > 0.5 \
-		or target_visible != _std_was_visible
+		or target_visible != _std_was_visible or variant != _std_built_variant
 	var movement_due := false
 	if _std_built:
 		var drift := _rotation_angle(basis * _std_built_basis.inverse())
@@ -437,7 +531,8 @@ func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, snap :=
 			and (drift >= REBUILD_DRIFT_RAD or moon_move >= MOON_REBUILD_RAD
 				or absf(moon_glare - _std_built_moon_glare) >= MOON_GLARE_STEP)
 	if hard or movement_due:
-		mesh_instance.mesh = build_standard_mesh(basis, radius, moon_dir_world, moon_glare)
+		var built_params := variant_params()
+		mesh_instance.mesh = build_standard_mesh(basis, radius, moon_dir_world, moon_glare, float(built_params["contrast"]))
 		standard_rebuilds += 1
 		_std_last_rebuild_msec = now
 		_std_built = true
@@ -445,6 +540,7 @@ func _refresh_standard(basis: Basis, center: Vector3, far_radius: float, snap :=
 		_std_built_radius = radius
 		_std_built_moon_dir = moon_dir_world
 		_std_built_moon_glare = moon_glare
+		_std_built_variant = variant
 	_std_was_visible = target_visible
 	if _std_built and _rotation_angle(basis * _std_built_basis.inverse()) <= MAX_DELTA_RAD:
 		mesh_instance.transform = Transform3D(basis * _std_built_basis.inverse(), center)
@@ -483,4 +579,3 @@ func _write_uniform(mat: Material, key: String, value: Variant) -> void:
 		(mat as ShaderMaterial).set_shader_parameter(key, value)
 	elif mat is StandardMaterial3D and key == "albedo_color":
 		(mat as StandardMaterial3D).albedo_color = value
-
