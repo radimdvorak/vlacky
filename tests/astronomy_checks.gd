@@ -735,6 +735,9 @@ static func _body_checks(check: Callable) -> void:
 	# the geometry moves beyond 1 degree / 0.5%.
 	var fb_sky = AstronomicalSky.new()
 	fb_sky.state = SkyState.new()
+	# Start from B explicitly: the bare default is C since 0.39.0 and the
+	# style-switch checks below need a real B -> C change.
+	fb_sky.state.moon_style = "B"
 	fb_sky.set_renderer_kind("standard")
 	var fb_jd := 2461062.90625
 	fb_sky.update_bodies(fb_jd, LAT, LON, 0.0, "clear", true)
