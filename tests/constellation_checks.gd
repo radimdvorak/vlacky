@@ -46,6 +46,7 @@ static func run(check: Callable) -> void:
 	_catalog_checks(check, catalog, stars)
 	_preference_checks(check)
 	_layer_checks(check, stars)
+	_review_checks(check, stars)
 	_integration_checks(check, stars)
 
 
@@ -289,10 +290,9 @@ static func _layer_checks(check: Callable, stars) -> void:
 	var mesh: ArrayMesh = layer.lines_instance.mesh
 	check.call(mesh != null and mesh.get_surface_count() == 1, "Shader lines mesh is a single surface (one draw call)")
 	var verts: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	var segments := 0
-	for entry in layer.catalog.filtered("full"):
-		segments += (entry["lines"] as PackedInt32Array).size() / 2
-	check.call(verts.size() == segments * 4, "Shader lines carry one quad per segment (%d verts, %d segments)" % [verts.size(), segments])
+	var expected_quads := _expected_quads(layer.catalog.filtered("full"))
+	check.call(verts.size() == expected_quads * 4,
+		"Shader lines quads = deduplicated segments subdivided <=10deg (%d quads, %d verts)" % [expected_quads, verts.size()])
 	var basis := SkyMath.j2000_to_world_basis(JD_LEO, LAT, LON, true)
 	var leo: Dictionary = layer.catalog.get_entry("Leo")
 	var leo_vec: Vector3 = (leo["vectors"] as PackedVector3Array)[2]
@@ -304,10 +304,11 @@ static func _layer_checks(check: Callable, stars) -> void:
 	check.call(best_deg < 0.2, "A line endpoint sits on Regulus after the layer transform (closest %.4f deg; ribbon half-width)" % best_deg)
 	var rebuilds0: int = layer.lines_rebuilds
 	var writes0: int = layer.uniform_writes
+	var keys0: int = layer.key_builds
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
 	layer.update_constellations(JD_LEO + 60.0 / 86400.0, LAT, LON, 1.0, 1.0, false, 0.0)
-	check.call(layer.lines_rebuilds == rebuilds0 and layer.uniform_writes == writes0,
-		"Steady shader frames rebuild nothing and write no uniforms (sidereal turn rides the transform)")
+	check.call(layer.lines_rebuilds == rebuilds0 and layer.uniform_writes == writes0 and layer.key_builds == keys0,
+		"Steady shader frames rebuild nothing, write no uniforms and build no keys (review P3 #14)")
 	# Endpoints stay glued to the stars at other instants/places.
 	for probe in [[JD_LEO + 3.0 / 24.0, 49.0], [JD_LEO, 0.0], [JD_LEO, 60.0]]:
 		var p_basis := SkyMath.j2000_to_world_basis(float(probe[0]), float(probe[1]), LON, true)
@@ -324,7 +325,7 @@ static func _layer_checks(check: Callable, stars) -> void:
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
 	var sel_mesh: ArrayMesh = layer.lines_instance.mesh
 	var sel_verts: PackedVector3Array = sel_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if sel_mesh != null and sel_mesh.get_surface_count() > 0 else PackedVector3Array()
-	check.call(layer.selected_id == "Leo" and sel_verts.size() == (leo["lines"] as PackedInt32Array).size() * 2,
+	check.call(layer.selected_id == "Leo" and sel_verts.size() == _expected_quads([leo]) * 4,
 		"Selected lines draw only Leo (case-insensitive select, %d verts)" % sel_verts.size())
 	# Day gate hides without releasing the catalog.
 	layer.update_constellations(JD_LEO, LAT, LON, 0.0, 1.0, true, 0.0)
@@ -416,6 +417,193 @@ static func _layer_checks(check: Callable, stars) -> void:
 	_free_layer(layer)
 
 
+## Independent expected ribbon-quad count for a set of catalog entries:
+## unordered HIP pairs deduplicated across entries (the Big Dipper is a
+## subset of Velká medvědice), each segment subdivided into <=10 deg
+## steps (review P2 #9/#11).
+static func _expected_quads(entries: Array) -> int:
+	var emitted := {}
+	var total := 0
+	for entry in entries:
+		var stars: Array = entry["stars"]
+		var lines: PackedInt32Array = entry["lines"]
+		var vectors: PackedVector3Array = entry["vectors"]
+		for s in lines.size() / 2:
+			var hip_a := int((stars[lines[2 * s]] as Dictionary)["hip"])
+			var hip_b := int((stars[lines[2 * s + 1]] as Dictionary)["hip"])
+			var key := "%d:%d" % [mini(hip_a, hip_b), maxi(hip_a, hip_b)]
+			if emitted.has(key):
+				continue
+			emitted[key] = true
+			var angle: float = vectors[lines[2 * s]].angle_to(vectors[lines[2 * s + 1]])
+			total += maxi(1, int(ceil(angle / 0.1745329252)))
+	return total
+
+
+## Alpha of the ribbon quad whose endpoint centres sit on the given
+## two J2000 directions (shader mesh, object space); -1 when absent.
+static func _quad_alpha(mesh: ArrayMesh, dir_a: Vector3, dir_b: Vector3) -> float:
+	if mesh == null or mesh.get_surface_count() == 0:
+		return -1.0
+	var arrays := mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	for q in verts.size() / 4:
+		var ca: Vector3 = ((verts[q * 4] as Vector3) + (verts[q * 4 + 1] as Vector3)) * 0.5
+		var cb: Vector3 = ((verts[q * 4 + 2] as Vector3) + (verts[q * 4 + 3] as Vector3)) * 0.5
+		var match_ab := ca.normalized().angle_to(dir_a) < 0.02 and cb.normalized().angle_to(dir_b) < 0.02
+		var match_ba := ca.normalized().angle_to(dir_b) < 0.02 and cb.normalized().angle_to(dir_a) < 0.02
+		if match_ab or match_ba:
+			return (colors[q * 4] as Color).a
+	return -1.0
+
+
+## Independent-review regressions (Gemini 4 Neon High, 2026-12-14).
+static func _review_checks(check: Callable, stars) -> void:
+	# P2 #6/#9: boost independent of lines_mode; highlighted = lines
+	# only; Dipper segments drawn once, gently emphasised inside a
+	# boosted Velká medvědice.
+	var layer = _make_layer("shader", stars)
+	layer.set_lines_mode("all")
+	layer.set_catalog_scope("full")
+	layer.set_highlighted("Leo")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	var catalog = layer.catalog
+	var leo: Dictionary = catalog.get_entry("Leo")
+	var leo_vecs: PackedVector3Array = leo["vectors"]
+	var regulus_alpha := _quad_alpha(layer.lines_instance.mesh, leo_vecs[2], leo_vecs[3])
+	var ori: Dictionary = catalog.get_entry("Ori")
+	var ori_vecs: PackedVector3Array = ori["vectors"]
+	var ori_alpha := _quad_alpha(layer.lines_instance.mesh, ori_vecs[0], ori_vecs[1])
+	check.call(absf(regulus_alpha - 0.68) < 0.01 and absf(ori_alpha - 0.50) < 0.01,
+		"Highlighted Leo stands out in lines-all mode (alpha %.2f vs normal %.2f)" % [regulus_alpha, ori_alpha])
+	layer.set_highlighted("")
+	layer.set_selected("Leo")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	check.call(absf(_quad_alpha(layer.lines_instance.mesh, leo_vecs[2], leo_vecs[3]) - 0.85) < 0.01,
+		"Selected Leo is fully boosted also in lines-all mode")
+	# Highlighted carries no artwork even when art follows selection
+	# (winter instant: both Ori and Leo are up).
+	layer.set_art_mode("selected")
+	layer.set_selected("Ori")
+	layer.set_highlighted("Leo")
+	layer.update_constellations(JD_ORI, LAT, LON, 1.0, 1.0, true, 0.0)
+	check.call(layer.visible_art_count() == 1 and layer._texture_cache.has("Ori") and not layer._texture_cache.has("Leo"),
+		"Highlighted Leo gets lines only -- the artwork stays Ori's")
+	# Dipper dedup + gentle boost inside the boosted UMa.
+	layer.set_art_mode("off")
+	layer.set_highlighted("")
+	layer.set_selected("UMa")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	var uma: Dictionary = catalog.get_entry("UMa")
+	var uma_vecs: PackedVector3Array = uma["vectors"]
+	var uma_stars: Array = uma["stars"]
+	var dipper_alpha := _quad_alpha(layer.lines_instance.mesh, uma_vecs[1], uma_vecs[2])
+	var plain_alpha := -1.0
+	for s in (uma["lines"] as PackedInt32Array).size() / 2:
+		var pair_dipper := false
+		var ha := int((uma_stars[(uma["lines"] as PackedInt32Array)[2 * s]] as Dictionary)["hip"])
+		var hb := int((uma_stars[(uma["lines"] as PackedInt32Array)[2 * s + 1]] as Dictionary)["hip"])
+		for dipper_pair in [[67301, 65378], [65378, 62956], [62956, 59774], [59774, 54061], [54061, 53910], [53910, 58001], [58001, 59774]]:
+			if mini(ha, hb) == mini(int(dipper_pair[0]), int(dipper_pair[1])) and maxi(ha, hb) == maxi(int(dipper_pair[0]), int(dipper_pair[1])):
+				pair_dipper = true
+		if not pair_dipper:
+			plain_alpha = _quad_alpha(layer.lines_instance.mesh,
+				uma_vecs[(uma["lines"] as PackedInt32Array)[2 * s]], uma_vecs[(uma["lines"] as PackedInt32Array)[2 * s + 1]])
+			break
+	check.call(dipper_alpha > plain_alpha and plain_alpha > 0.0,
+		"Dipper outline segment (alpha %.2f) is gently emphasised over a plain UMa segment (%.2f), drawn once" % [dipper_alpha, plain_alpha])
+	# P2 #7: exactly one SELECTED_BOOST -- shader tint stays plain.
+	layer.set_art_mode("selected")
+	layer.set_selected("Leo")
+	layer.set_style("B")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	var leo_mat: ShaderMaterial = (layer._art_pool[layer._art_active["Leo"]] as MeshInstance3D).material_override
+	var tint_v: Vector3 = leo_mat.get_shader_parameter("tint")
+	check.call(tint_v.distance_to(Vector3(1.0, 0.98, 0.94)) < 1e-6
+		and absf(float(leo_mat.get_shader_parameter("intensity")) - 0.62 * 1.45) < 1e-6,
+		"Single boost lives in intensity only; tint is the plain style tint (no double boost)")
+	# P2 #10: eviction nulls material textures; hide releases all.
+	layer.set_art_mode("all")
+	layer.set_catalog_scope("kids")
+	layer.set_selected("")
+	layer.update_constellations(JD_ORI, LAT, LON, 1.0, 1.0, true, 0.0)
+	layer.set_art_mode("selected")
+	layer.set_selected("Leo")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	var stale := 0
+	for instance in layer._art_pool:
+		var mat: Material = (instance as MeshInstance3D).material_override
+		if mat is ShaderMaterial:
+			var tex = (mat as ShaderMaterial).get_shader_parameter("art_texture")
+			if tex != null and tex != layer._texture_cache.get("Leo"):
+				stale += 1
+	check.call(stale == 0 and layer._texture_cache.size() == 1,
+		"After eviction no pooled material still references a released texture")
+	layer.hide_layer()
+	var stale_after_hide := 0
+	for instance in layer._art_pool:
+		var mat2: Material = (instance as MeshInstance3D).material_override
+		if mat2 is ShaderMaterial and (mat2 as ShaderMaterial).get_shader_parameter("art_texture") != null:
+			stale_after_hide += 1
+	check.call(stale_after_hide == 0 and layer._texture_cache.is_empty(),
+		"hide_layer leaves no texture on any pooled material")
+	_free_layer(layer)
+	# P1 #2 + P2 #11: standard env dimming, artwork independent of
+	# lines, vertices behind the Moon sphere, spans <= 10 deg.
+	layer = _make_layer("standard", stars)
+	layer.set_lines_mode("all")
+	layer.set_catalog_scope("full")
+	layer.update_constellations(JD_LEO, LAT, LON, 0.28, 0.5, true, 0.0)
+	check.call(absf(layer.lines_standard_material.albedo_color.a - 0.14) < 1e-6,
+		"Standard lines albedo carries env x weather (got %.3f)" % layer.lines_standard_material.albedo_color.a)
+	var std_arrays := (layer.lines_instance.mesh.surface_get_arrays(0) as Array)
+	var std_verts: PackedVector3Array = std_arrays[Mesh.ARRAY_VERTEX]
+	var min_len := INF
+	var max_span := 0.0
+	for q in std_verts.size() / 4:
+		var ca: Vector3 = ((std_verts[q * 4] as Vector3) + (std_verts[q * 4 + 1] as Vector3)) * 0.5
+		var cb: Vector3 = ((std_verts[q * 4 + 2] as Vector3) + (std_verts[q * 4 + 3] as Vector3)) * 0.5
+		for corner in [std_verts[q * 4], std_verts[q * 4 + 1], std_verts[q * 4 + 2], std_verts[q * 4 + 3]]:
+			min_len = minf(min_len, (corner as Vector3).length())
+		max_span = maxf(max_span, rad_to_deg(ca.normalized().angle_to(cb.normalized())))
+	check.call(min_len > 0.98 * 180.0 - 0.5,
+		"No standard line vertex is closer than the Moon sphere (min radius %.1f > %.1f)" % [min_len, 0.98 * 180.0])
+	check.call(max_span <= 10.6, "Standard ribbon spans stay <= ~10 deg after subdivision (max %.2f)" % max_span)
+	# Artwork-only standard layer: rotates with the sky, rebuilds on snap.
+	layer.set_lines_mode("off")
+	layer.set_art_mode("selected")
+	layer.set_selected("Leo")
+	layer.set_style("B")
+	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	var leo_std_instance: MeshInstance3D = layer._art_pool[layer._art_active["Leo"]]
+	var mesh_before: ArrayMesh = leo_std_instance.mesh
+	var std_mat: StandardMaterial3D = leo_std_instance.material_override
+	var expect_rgb := Vector3(1.0, 0.98, 0.94) * (0.62 * 1.45)
+	check.call(std_mat.albedo_texture != null and absf(std_mat.albedo_color.r - expect_rgb.x) < 1e-6
+		and absf(std_mat.albedo_color.g - expect_rgb.y) < 1e-6,
+		"Standard art brightness matches the shader formula (single boost)")
+	layer.update_constellations(JD_LEO + 36.0 / 86400.0, LAT, LON, 1.0, 1.0, false, 0.0)
+	var rot_deg := rad_to_deg(layer._rotation_angle(leo_std_instance.transform.basis))
+	check.call(rot_deg > 0.05 and rot_deg < 0.3,
+		"Artwork-only standard rotates with the sky between rebuilds (%.2f deg)" % rot_deg)
+	layer.update_constellations(JD_LEO + 36.0 / 86400.0, LAT, LON, 1.0, 1.0, true, 0.0)
+	check.call(leo_std_instance.mesh != mesh_before and leo_std_instance.mesh != null,
+		"Artwork-only standard rebuilds its mesh on snap (independent stamp)")
+	# Dusk/cloud dimming reaches the standard artwork too.
+	layer.update_constellations(JD_LEO, LAT, LON, 0.5, 0.4, true, 0.0)
+	check.call(absf(std_mat.albedo_color.r - expect_rgb.x * 0.2) < 1e-4,
+		"Standard artwork albedo carries env x weather (factor %.2f)" % (std_mat.albedo_color.r / maxf(expect_rgb.x, 0.0001)))
+	layer.hide_layer()
+	var std_stale := 0
+	for instance in layer._art_pool:
+		var m: Material = (instance as MeshInstance3D).material_override
+		if m is StandardMaterial3D and (m as StandardMaterial3D).albedo_texture != null:
+			std_stale += 1
+	check.call(std_stale == 0, "hide_layer nulls standard albedo textures too")
+	_free_layer(layer)
+
+
 static func _make_sky(kind: String, catalog, state: SkyState) -> AstronomicalSky:
 	var sky = AstronomicalSky.new()
 	sky.catalog = catalog
@@ -466,6 +654,11 @@ static func _integration_checks(check: Callable, stars) -> void:
 			classic_ok = false
 	check.call(classic_ok, "Classic sky hides the constellation layer and its descriptors")
 	state.sky_mode = "astronomical"
+	# Line highlight syncs from the explorer-owned sky field (P2 #6).
+	sky.set_constellation_highlighted("Leo")
+	sky.refresh(_source("night"), 0.0, true)
+	check.call(sky.constellation_layer.highlighted_id == "Leo",
+		"Sky highlight pass-through reaches the layer on the night frame")
 	# Day phase: hidden, textures released.
 	sky.set_constellation_art_mode("selected")
 	sky.set_constellation_selected("Leo")
