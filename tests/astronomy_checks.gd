@@ -546,7 +546,7 @@ static func _body_checks(check: Callable) -> void:
 	check.call(AstronomicalSky.sky_brightness_for_phase("day") == 1.0 and AstronomicalSky.sky_brightness_for_phase("evening") == 0.5 and AstronomicalSky.sky_brightness_for_phase("night") == 0.0 and AstronomicalSky.sky_brightness_for_phase("morning") == 0.75, "Fallback body sky brightness maps the phases to 1.0/0.75/0.5/0.0")
 	# Moon style preference: default B (~2x), CLI and dict round-trip.
 	var style_state = SkyState.new()
-	check.call(style_state.moon_style == "B" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 4.375, "Bare SkyState defaults to B with A/B/C scales 1/2/4.375 (C raised 1.25x in the polish pass)")
+	check.call(style_state.moon_style == "C" and AstronomicalSky.moon_style_scale("A") == 1.0 and AstronomicalSky.moon_style_scale("B") == 2.0 and AstronomicalSky.moon_style_scale("C") == 4.375, "Bare SkyState defaults to C with A/B/C scales 1/2/4.375 (C raised 1.25x in the polish pass)")
 	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=C"]))
 	check.call(style_state.moon_style == "C", "CLI --moon-style=C applies")
 	style_state.apply_cli_arguments(PackedStringArray(["--moon-style=x"]))

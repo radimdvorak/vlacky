@@ -26,8 +26,9 @@ var time := SkyTime.new()
 var sky_mode := "astronomical"
 var style_preset := "storybook"
 var twinkle_enabled := true
-## Moon size variant "A"/"B"/"C" (see MOON_STYLES); "B" is the default.
-var moon_style := "B"
+## Moon size variant "A"/"B"/"C" (see MOON_STYLES); "C" is the default
+## (matches GraphicsSettings.sky_defaults since the 0.39.0 polish).
+var moon_style := "C"
 ## Renderer request for the star sphere ("auto" default): forced by
 ## --sky-renderer= for tests and fallback verification; RenderOptions and
 ## the device capability decide the outcome of "auto".

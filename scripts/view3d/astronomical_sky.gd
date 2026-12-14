@@ -825,7 +825,7 @@ func _moon_sky_color() -> Color:
 
 
 func _current_moon_style() -> String:
-	return str(state.moon_style) if state != null else "B"
+	return str(state.moon_style) if state != null else "C"
 
 
 static func moon_style_scale(style: String) -> float:
@@ -839,7 +839,7 @@ static func moon_style_contrast(style: String) -> float:
 ## Apparent Moon semidiameter in radians for the configured style (the
 ## mean real semidiameter, scaled by the A/B/C variant).
 func moon_angular_radius_rad() -> float:
-	var style := state.moon_style if state != null else "B"
+	var style := state.moon_style if state != null else "C"
 	return MOON_REAL_RADIUS_RAD * moon_style_scale(style) * moon_size_multiplier
 
 
