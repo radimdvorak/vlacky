@@ -178,6 +178,10 @@ def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
             return f"{label} nesmí ukazovat do user:// (Godot app_userdata): {folder}"
         if real != temp_root and not _is_within(real, temp_root):
             return f"{label} musí ležet pod %TEMP% ({temp_root}): {folder}"
+    try:
+        _assert_safe_write_target(renders, Path(temp_raw))
+    except ValueError as exc:
+        return str(exc)
     return None
 
 
@@ -290,54 +294,20 @@ def _forward_angle_deg(a: tuple[float, float, float],
 
 
 def camera_match(old: dict, new: dict) -> bool:
-    """Baseline pairing by the FULL camera orientation (reviews 3-4).
-
-    Real numeric pose wins: when BOTH records carry camera_forward,
-    the angle between the recorded forward vectors must be <= 0.5 deg
-    (and camera_pitch_deg, when present on both, within 0.5 deg).
-    Otherwise the textual route applies and fails closed without a
-    pitch on both sides: cab poses must agree on azimuth AND pitch
-    (a numeric pitch on one side counts, cross-checked against the
-    other side's textual pitch within the 1.0 deg text tolerance);
-    identical cab wording without any pitch no longer matches. The
-    one documented exception is the named shared overview camera
-    ('sdílená kamera'): the 0.39.0 baseline tool records no numbers
-    for that fixed pose at all, so the shared name IS its recorded
-    orientation — any numbers present on either side must still agree."""
-    a = str(old.get("camera", "") or "")
-    b = str(new.get("camera", "") or "")
+    """Strict baseline camera pairing (review 5): BOTH records must carry
+    numeric `camera_forward` vectors within 0.5 deg (and `camera_pitch_deg`
+    within 0.5 deg when present on both). Text-only or shared-name guesses
+    fail closed so mismatched cameras can never slip past."""
     fwd_a, fwd_b = _forward_of(old), _forward_of(new)
-    pitch_num_a, pitch_num_b = _numeric_pitch_of(old), _numeric_pitch_of(new)
-    if fwd_a is not None and fwd_b is not None:
-        if _forward_angle_deg(fwd_a, fwd_b) > 0.5:
-            return False
-        if (pitch_num_a is not None and pitch_num_b is not None
-                and abs(pitch_num_a - pitch_num_b) > 0.5):
-            return False
-        return True
-    if not a.strip() or not b.strip():
+    if fwd_a is None or fwd_b is None:
         return False
-    pitch_a = pitch_num_a if pitch_num_a is not None else _pitch_of(a)
-    pitch_b = pitch_num_b if pitch_num_b is not None else _pitch_of(b)
-    if ("kabina" in a and "kabina" in b):
-        az_a, az_b = _azimuth_of(a), _azimuth_of(b)
-        if pitch_a is None or pitch_b is None:
-            return False
-        tolerance = 0.5 if (pitch_num_a is not None and pitch_num_b is not None) else 1.0
-        return (az_a is not None and az_a == az_b
-                and abs(pitch_a - pitch_b) <= tolerance)
-    if "přehled" in a and "přehled" in b:
-        if "sdílená kamera" not in a or "sdílená kamera" not in b:
-            return False
-        az_a, az_b = _azimuth_of(a), _azimuth_of(b)
-        if az_a is not None and az_b is not None and az_a != az_b:
-            return False
-        if pitch_a is not None and pitch_b is not None:
-            tolerance = 0.5 if (pitch_num_a is not None and pitch_num_b is not None) else 1.0
-            if abs(pitch_a - pitch_b) > tolerance:
-                return False
-        return True
-    return False
+    if _forward_angle_deg(fwd_a, fwd_b) > 0.5:
+        return False
+    pitch_num_a, pitch_num_b = _numeric_pitch_of(old), _numeric_pitch_of(new)
+    if (pitch_num_a is not None and pitch_num_b is not None
+            and abs(pitch_num_a - pitch_num_b) > 0.5):
+        return False
+    return True
 
 
 def _scene_core(scene) -> str:
@@ -461,10 +431,12 @@ def annotatable(entry: dict) -> list[dict]:
     return out
 
 
-def annotate(src: Path, entry: dict, temp_root: Path | None = None) -> Path | None:
+def annotate(src: Path, entry: dict, temp_root: Path | None = None,
+             out_path: Path | None = None) -> Path | None:
     """Diagnostic copy with a ring + label per annotatable planet.
     The source is a verified metadata path (main only passes those);
-    the annotated copy passes _assert_safe_write_target (review 4)."""
+    the annotated copy preserves the raw `renders` prefix when passed via
+    `out_path` and passes _assert_safe_write_target (reviews 4-5)."""
     if not planet_checkable(entry):
         return None
     planets = annotatable(entry)
@@ -508,7 +480,7 @@ def annotate(src: Path, entry: dict, temp_root: Path | None = None) -> Path | No
             ty = ty0 + i * 24
             draw.text((tx + 1, ty + 1), text, fill=(0, 0, 0), font=fnt)
             draw.text((tx, ty), text, fill=(255, 255, 255), font=fnt)
-    out = src.with_name(src.stem + "_annotated.png")
+    out = out_path if out_path is not None else src.with_name(src.stem + "_annotated.png")
     root = temp_root if temp_root is not None else _temp_root_path()
     out = _assert_safe_write_target(out, root)
     im.save(out)
@@ -1011,7 +983,9 @@ def main() -> int:
             path = shot_path(renders, shots, name)
             if path is None:
                 continue
-            ann = annotate(path, entry, temp_root=temp_root)
+            raw_rel = Path(str(entry.get("file", "")))
+            raw_ann = renders / raw_rel.with_name(raw_rel.stem + "_annotated.png")
+            ann = annotate(path, entry, temp_root=temp_root, out_path=raw_ann)
             if ann is not None:
                 annotated[name] = ann
         gif = make_gif(renders, shots, temp_root=temp_root)

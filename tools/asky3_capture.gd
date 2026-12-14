@@ -107,12 +107,10 @@ var _current_revision := ""
 ## Normalized %TEMP% root (set by _validate_destination); every write
 ## target must stay segment-wise under it with no link segment.
 var _temp_root := ""
-## Per-run suffix for temporary shot/metadata files (<name>.<run_id>...)
-## so an interrupted run never publishes half-renamed output.
+## Per-run folder/suffix for unique final shot paths (`runs/<run_id>/...`)
+## and atomic metadata replacement so an interrupted run never touches
+## previous PNGs or publishes half-renamed output (review 5).
 var _run_id := ""
-## Temporary PNGs saved during this run, awaiting the atomic publish
-## at the end: {"name", "temp", "final"} entries.
-var _pending_shots: Array = []
 
 
 func _initialize() -> void:
@@ -140,7 +138,9 @@ func run() -> void:
 	DirAccess.make_dir_recursive_absolute(destination)
 	_current_revision = _git_revision()
 	_ensure_run_id()
-	_load_metadata()
+	if not _load_metadata():
+		quit(1)
+		return
 	AudioServer.set_bus_mute(0, true)
 	world = await Support.fresh_world(self, null)
 	root.size = Vector2i(IMAGE_W, IMAGE_H)
@@ -172,9 +172,10 @@ func run() -> void:
 		player.stop()
 	world.queue_free()
 	await process_frame
-	# Atomic publication (review 4): final PNG names and metadata.json
-	# are replaced only now, after every shot of this run completed.
-	_publish_pending()
+	# Atomic metadata publication (review 5): all PNGs of this run were
+	# already written to unique final paths under runs/<run_id>/ without
+	# overwriting any previous PNG, so publishing metadata.json atomically
+	# flips readers from the previous snapshot to the new one.
 	_save_metadata()
 	print("ASKY3 renders written to ", destination, " rejected=", _rejected)
 	quit(1 if _rejected > 0 else 0)
@@ -392,13 +393,13 @@ func _apply_weather(weather: String) -> void:
 	_cur_weather = weather
 
 
-func _load_metadata() -> void:
+func _load_metadata() -> bool:
 	var path := destination.path_join("metadata.json")
 	if not FileAccess.file_exists(path):
-		return
+		return true
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		return
+		return true
 	var parsed = JSON.parse_string(file.get_as_text())
 	if parsed is Dictionary and parsed.get("shots") is Dictionary:
 		# Merge back only previous shots stamped with THIS run's
@@ -418,30 +419,43 @@ func _load_metadata() -> void:
 		_meta = parsed
 		_meta["shots"] = kept
 		print("ASKY3 merged ", kept.size(), " previous shots of revision ", _current_revision.substr(0, 7), " (dropped ", dropped, " stale)")
-		# Review 4: metadata of another revision is removed BEFORE the
-		# first write of this run, so no later interrupted publish can
-		# leave stale records pointing at the live PNG names.
+		# Review 4-5: metadata of another revision MUST be removed BEFORE
+		# the first write of this run; if removal fails, abort immediately
+		# so stale records cannot survive.
 		var top_meta = parsed.get("meta")
 		var top_revision := str(top_meta.get("git_revision", "")) if top_meta is Dictionary else ""
 		var stale := dropped > 0 or (not top_revision.is_empty() and not _current_revision.is_empty() and top_revision != _current_revision)
 		if stale:
-			_discard_stale_metadata(path)
+			if not _discard_stale_metadata(path):
+				return false
+	return true
 
 
 ## Removes the previous run's metadata.json itself (never through a
-## linked parent: the parent chain is link-checked, remove_absolute
-## then unlinks the entry — a linked metadata file is removed, not
-## followed to its target).
-func _discard_stale_metadata(path: String) -> void:
+## linked parent). Returns true on success; failure aborts the run.
+func _discard_stale_metadata(path: String) -> bool:
 	var bad := _link_segment_of(path, false)
 	if not bad.is_empty():
 		push_error("ASKY3 refused removing stale metadata through a link or outside %%TEMP%%: %s (segment %s)" % [path, bad])
-		return
+		return false
 	var err := DirAccess.remove_absolute(path)
 	if err == OK:
 		print("ASKY3 removed stale metadata.json of another revision before the first write")
-	else:
-		push_error("ASKY3 could not remove stale metadata.json (%s): error %d" % [path, err])
+		return true
+	push_error("ASKY3 could not remove stale metadata.json (%s): error %d" % [path, err])
+	return false
+
+
+## Atomically replaces `final_path` with `tmp_path` without first deleting
+## `final_path` (Godot's DirAccess.rename_absolute deletes the target first
+## on Windows). Uses OS-atomic MoveFileExW / POSIX rename via Python's
+## os.replace when available, falling back to DirAccess.rename_absolute.
+static func _atomic_replace(tmp_path: String, final_path: String) -> bool:
+	var out: Array = []
+	var code := OS.execute("python", ["-c", "import os, sys; os.replace(sys.argv[1], sys.argv[2])", tmp_path, final_path], out, true)
+	if code == 0:
+		return true
+	return DirAccess.rename_absolute(tmp_path, final_path) == OK
 
 
 func _save_metadata() -> void:
@@ -472,10 +486,9 @@ func _save_metadata() -> void:
 		return
 	file.store_string(JSON.stringify(_meta, "\t"))
 	file.close()
-	var err := DirAccess.rename_absolute(tmp_path, final_path)
-	if err != OK:
+	if not _atomic_replace(tmp_path, final_path):
 		_rejected += 1
-		push_error("ASKY3 metadata.json NOT published: rename to %s failed with error %d" % [final_path, err])
+		push_error("ASKY3 metadata.json NOT published: atomic replace to %s failed" % final_path)
 
 
 ## The paused simulation freezes SkyTime at the pause instant, so the
@@ -616,61 +629,30 @@ func _shot(name: String, group: String, label: String, camera_desc: String, subd
 		print("REJECT %s delta_min=%.1f" % [name, _jd_delta_min()])
 		return
 	var image := root.get_texture().get_image()
-	var rel := (subdir + "/" if not subdir.is_empty() else "") + name + ".png"
+	# Unique per-run final path (review 5): never overwrites or deletes any
+	# PNG referenced by an earlier metadata.json, so an interrupted run
+	# leaves previous published outputs completely intact until _save_metadata
+	# atomically swaps metadata.json.
+	var rel := "runs/" + _ensure_run_id() + "/" + (subdir + "/" if not subdir.is_empty() else "") + name + ".png"
 	var path := destination.path_join(rel)
-	# Atomic publication (review 4): the frame is saved under a
-	# run-scoped temporary name first; the final name (and the
-	# metadata naming it) is published only at the end of the run.
-	var temp_rel := (subdir + "/" if not subdir.is_empty() else "") + name + "." + _ensure_run_id() + ".tmp.png"
-	var temp_path := destination.path_join(temp_rel)
-	if not _check_write_target(path) or not _check_write_target(temp_path):
+	if not _check_write_target(path):
 		_rejected += 1
 		(_meta["shots"] as Dictionary).erase(name)
 		push_error("REFUSED WRITE %s: unsafe target under %%TEMP%%" % name)
 		print("REFUSED %s unsafe write target" % name)
 		return
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
-	var error := image.save_png(temp_path)
+	var error := image.save_png(path)
 	if error != OK:
 		# A failed write counts into the exit code and publishes no
 		# metadata (and drops any stale merged entry for this shot).
 		_rejected += 1
 		(_meta["shots"] as Dictionary).erase(name)
-		push_error("SAVE FAILED %s: save_png error %d -> %s" % [name, error, temp_path])
+		push_error("SAVE FAILED %s: save_png error %d -> %s" % [name, error, path])
 		print("%s %s ERROR %d" % [name, image.get_size(), error])
 		return
 	print("%s %s OK" % [name, image.get_size()])
 	_record_meta(name, rel, group, label, camera_desc)
-	_pending_shots.append({"name": name, "temp": temp_path, "final": path})
-
-
-## End-of-run atomic publish (review 4): rename every temporary PNG
-## of this run onto its final name. A shot that cannot be published
-## (missing temp file, unsafe target, failed rename) is dropped from
-## the metadata instead of ever pointing at a stale final file, and
-## counts into the exit code. Runs only after ALL shots completed, so
-## an interrupted run leaves the previously published PNGs and
-## metadata.json untouched.
-func _publish_pending() -> void:
-	var published := 0
-	for entry in _pending_shots:
-		var temp_path := str(entry.get("temp", ""))
-		var final_path := str(entry.get("final", ""))
-		var shot_name := str(entry.get("name", ""))
-		if not FileAccess.file_exists(temp_path) or not _check_write_target(temp_path) or not _check_write_target(final_path):
-			_rejected += 1
-			(_meta["shots"] as Dictionary).erase(shot_name)
-			push_error("PUBLISH REFUSED %s: temp=%s final=%s" % [shot_name, temp_path, final_path])
-			continue
-		var err := DirAccess.rename_absolute(temp_path, final_path)
-		if err != OK:
-			_rejected += 1
-			(_meta["shots"] as Dictionary).erase(shot_name)
-			push_error("PUBLISH FAILED %s: rename error %d -> %s" % [shot_name, err, final_path])
-			continue
-		published += 1
-	_pending_shots.clear()
-	print("ASKY3 published %d shots atomically (run %s)" % [published, _run_id])
 
 
 func _record_meta(name: String, rel: String, group: String, label: String, camera_desc: String) -> void:
