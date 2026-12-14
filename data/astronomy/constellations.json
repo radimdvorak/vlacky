@@ -1,0 +1,9702 @@
+{
+  "format": "VLACKY_CONSTELLATIONS_V1 version 1: constellations[] {id IAU, kind, name_lat/name_en/name_cs, voice_key, fact_cs, stars[{hip,hr}], lines[{a,b,thin}] index pairs into stars, art null|{file,size,anchors_stars,anchor_uv}}; asterisms[] likewise (BDr = Big Dipper inside UMa)",
+  "version": 1,
+  "source": "Stellarium sky culture western (Stellarium/stellarium-skycultures)",
+  "source_commit": "2d80ce70984c14bba7da2d31a0f9b27e292861c9",
+  "source_url": "https://github.com/Stellarium/stellarium-skycultures/tree/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western",
+  "source_origin": "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/2d80ce70984c14bba7da2d31a0f9b27e292861c9/western/index.json",
+  "index_sha256": "a861accd345249a185a5ecfc2a516f34291c0aa52f4bb8d8337ffc53e9cef6b9",
+  "hyg": {
+    "source": "HYG Database v4.1 (hygdata_v41.csv)",
+    "origin": "https://raw.githubusercontent.com/astronexus/HYG-Database/main/hyg/CURRENT/hygdata_v41.csv",
+    "sha256": "d9f69fd86bbf90a4e4d52b4c5c53eacfa6dfc0bfdef85bfd94f095e0bebe4ebd",
+    "license": "CC BY-SA 4.0 (coordinates)"
+  },
+  "license_data": "CC BY-SA 4.0 (derived data files only; game code MIT)",
+  "license_art": "Free Art License 1.3 (constellations/*.png only; game code MIT)",
+  "constellations": [
+    {
+      "id": "Aql",
+      "kind": "constellation",
+      "name_lat": "Aquila",
+      "name_en": "Eagle",
+      "name_cs": "Orel",
+      "voice_key": "constellation.aql",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 98036,
+          "hr": 7602
+        },
+        {
+          "hip": 97649,
+          "hr": 7557
+        },
+        {
+          "hip": 97278,
+          "hr": 7525
+        },
+        {
+          "hip": 95501,
+          "hr": 7377
+        },
+        {
+          "hip": 97804,
+          "hr": 7570
+        },
+        {
+          "hip": 99473,
+          "hr": 7710
+        },
+        {
+          "hip": 93747,
+          "hr": 7235
+        },
+        {
+          "hip": 93244,
+          "hr": 7176
+        },
+        {
+          "hip": 93805,
+          "hr": 7236
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 8,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Aql.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          1,
+          7,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.318359375,
+            0.453125
+          ],
+          [
+            0.751953125,
+            0.255859375
+          ],
+          [
+            0.775390625,
+            0.775390625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "And",
+      "kind": "constellation",
+      "name_lat": "Andromeda",
+      "name_en": "Chained Maiden",
+      "name_cs": "Andromeda",
+      "voice_key": "constellation.and",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 677,
+          "hr": 15
+        },
+        {
+          "hip": 3092,
+          "hr": 165
+        },
+        {
+          "hip": 5447,
+          "hr": 337
+        },
+        {
+          "hip": 9640,
+          "hr": 603
+        },
+        {
+          "hip": 4436,
+          "hr": 269
+        },
+        {
+          "hip": 3881,
+          "hr": 226
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/And.png",
+        "size": [
+          1024,
+          1024
+        ],
+        "anchors_stars": [
+          5,
+          1,
+          3
+        ],
+        "anchor_uv": [
+          [
+            0.38671875,
+            0.419921875
+          ],
+          [
+            0.658203125,
+            0.265625
+          ],
+          [
+            0.4375,
+            0.8359375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Scl",
+      "kind": "constellation",
+      "name_lat": "Sculptor",
+      "name_en": "Sculptor",
+      "name_cs": "Sochař",
+      "voice_key": "constellation.scl",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 116231,
+          "hr": 8937
+        },
+        {
+          "hip": 4577,
+          "hr": 280
+        },
+        {
+          "hip": 115102,
+          "hr": 8863
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Scl.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.90234375,
+            0.15234375
+          ],
+          [
+            0.9375,
+            0.4140625
+          ],
+          [
+            0.125,
+            0.6796875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ara",
+      "kind": "constellation",
+      "name_lat": "Ara",
+      "name_en": "Altar",
+      "name_cs": "Oltář",
+      "voice_key": "constellation.ara",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 88714,
+          "hr": 6743
+        },
+        {
+          "hip": 85792,
+          "hr": 6510
+        },
+        {
+          "hip": 83081,
+          "hr": 6285
+        },
+        {
+          "hip": 82363,
+          "hr": 6229
+        },
+        {
+          "hip": 85727,
+          "hr": 6500
+        },
+        {
+          "hip": 85267,
+          "hr": 6462
+        },
+        {
+          "hip": 85258,
+          "hr": 6461
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ara.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          4,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.3828125,
+            0.2734375
+          ],
+          [
+            0.74609375,
+            0.36328125
+          ],
+          [
+            0.41796875,
+            0.97265625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lib",
+      "kind": "constellation",
+      "name_lat": "Libra",
+      "name_en": "Scales",
+      "name_cs": "Váhy",
+      "voice_key": "constellation.lib",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 77853,
+          "hr": 5908
+        },
+        {
+          "hip": 76333,
+          "hr": 5787
+        },
+        {
+          "hip": 74785,
+          "hr": 5685
+        },
+        {
+          "hip": 72622,
+          "hr": 5531
+        },
+        {
+          "hip": 73714,
+          "hr": 5603
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lib.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.16015625,
+            0.10546875
+          ],
+          [
+            0.2265625,
+            0.6640625
+          ],
+          [
+            0.875,
+            0.41796875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cet",
+      "kind": "constellation",
+      "name_lat": "Cetus",
+      "name_en": "Sea Monster",
+      "name_cs": "Velryba",
+      "voice_key": "constellation.cet",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 10324,
+          "hr": 649
+        },
+        {
+          "hip": 11484,
+          "hr": 718
+        },
+        {
+          "hip": 8102,
+          "hr": 509
+        },
+        {
+          "hip": 3419,
+          "hr": 188
+        },
+        {
+          "hip": 1562,
+          "hr": 74
+        },
+        {
+          "hip": 5364,
+          "hr": 334
+        },
+        {
+          "hip": 6537,
+          "hr": 402
+        },
+        {
+          "hip": 8645,
+          "hr": 539
+        },
+        {
+          "hip": 11345,
+          "hr": 708
+        },
+        {
+          "hip": 12390,
+          "hr": 781
+        },
+        {
+          "hip": 12770,
+          "hr": 811
+        },
+        {
+          "hip": 11783,
+          "hr": 740
+        },
+        {
+          "hip": 10826,
+          "hr": 0
+        },
+        {
+          "hip": 12387,
+          "hr": 779
+        },
+        {
+          "hip": 12706,
+          "hr": 804
+        },
+        {
+          "hip": 14135,
+          "hr": 911
+        },
+        {
+          "hip": 13954,
+          "hr": 896
+        },
+        {
+          "hip": 12828,
+          "hr": 813
+        },
+        {
+          "hip": 12093,
+          "hr": 754
+        },
+        {
+          "hip": 14143,
+          "hr": 910
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 17,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 18,
+          "thin": false
+        },
+        {
+          "a": 18,
+          "b": 14,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cet.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          19,
+          10,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.169921875,
+            0.123046875
+          ],
+          [
+            0.0546875,
+            0.53515625
+          ],
+          [
+            0.8046875,
+            0.859375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ari",
+      "kind": "constellation",
+      "name_lat": "Aries",
+      "name_en": "Ram",
+      "name_cs": "Beran",
+      "voice_key": "constellation.ari",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 13209,
+          "hr": 838
+        },
+        {
+          "hip": 9884,
+          "hr": 617
+        },
+        {
+          "hip": 8903,
+          "hr": 553
+        },
+        {
+          "hip": 8832,
+          "hr": 546
+        },
+        {
+          "hip": 13914,
+          "hr": 887
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ari.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          4,
+          3
+        ],
+        "anchor_uv": [
+          [
+            0.046875,
+            0.5078125
+          ],
+          [
+            0.2265625,
+            0.8046875
+          ],
+          [
+            0.8203125,
+            0.18359375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Sct",
+      "kind": "constellation",
+      "name_lat": "Scutum",
+      "name_en": "Shield",
+      "name_cs": "Štít",
+      "voice_key": "constellation.sct",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 92175,
+          "hr": 7063
+        },
+        {
+          "hip": 92202,
+          "hr": 7066
+        },
+        {
+          "hip": 92814,
+          "hr": 7119
+        },
+        {
+          "hip": 90595,
+          "hr": 6930
+        },
+        {
+          "hip": 91117,
+          "hr": 6973
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Sct.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          3,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.203125,
+            0.06640625
+          ],
+          [
+            0.875,
+            0.484375
+          ],
+          [
+            0.54296875,
+            0.8046875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Pyx",
+      "kind": "constellation",
+      "name_lat": "Pyxis",
+      "name_en": "Compass",
+      "name_cs": "Kompas",
+      "voice_key": "constellation.pyx",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 42515,
+          "hr": 3438
+        },
+        {
+          "hip": 42828,
+          "hr": 3468
+        },
+        {
+          "hip": 43409,
+          "hr": 3518
+        },
+        {
+          "hip": 41723,
+          "hr": 3362
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Pyx.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          3,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.59375,
+            0.859375
+          ],
+          [
+            0.3671875,
+            0.62109375
+          ],
+          [
+            0.171875,
+            0.7890625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Boo",
+      "kind": "constellation",
+      "name_lat": "Bootes",
+      "name_en": "Herdsman",
+      "name_cs": "Pastýř",
+      "voice_key": "constellation.boo",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 71795,
+          "hr": 5477
+        },
+        {
+          "hip": 69673,
+          "hr": 5340
+        },
+        {
+          "hip": 72105,
+          "hr": 5505
+        },
+        {
+          "hip": 74666,
+          "hr": 5681
+        },
+        {
+          "hip": 73555,
+          "hr": 5602
+        },
+        {
+          "hip": 71075,
+          "hr": 5435
+        },
+        {
+          "hip": 71053,
+          "hr": 5429
+        },
+        {
+          "hip": 67927,
+          "hr": 5235
+        },
+        {
+          "hip": 67459,
+          "hr": 5200
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Boo.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          2,
+          5,
+          7
+        ],
+        "anchor_uv": [
+          [
+            0.439453125,
+            0.43359375
+          ],
+          [
+            0.712890625,
+            0.359375
+          ],
+          [
+            0.404296875,
+            0.783203125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cae",
+      "kind": "constellation",
+      "name_lat": "Caelum",
+      "name_en": "Engraving Tool",
+      "name_cs": "Rydlo",
+      "voice_key": "constellation.cae",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 21060,
+          "hr": 1443
+        },
+        {
+          "hip": 21770,
+          "hr": 1502
+        },
+        {
+          "hip": 21861,
+          "hr": 1503
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cae.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.0625,
+            0.90234375
+          ],
+          [
+            0.296875,
+            0.56640625
+          ],
+          [
+            0.77734375,
+            0.29296875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cha",
+      "kind": "constellation",
+      "name_lat": "Chamaeleon",
+      "name_en": "Chameleon",
+      "name_cs": "Chameleon",
+      "voice_key": "constellation.cha",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 40702,
+          "hr": 3318
+        },
+        {
+          "hip": 51839,
+          "hr": 4174
+        },
+        {
+          "hip": 60000,
+          "hr": 4674
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cha.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.11328125,
+            0.8359375
+          ],
+          [
+            0.28515625,
+            0.48046875
+          ],
+          [
+            0.71875,
+            0.12890625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cnc",
+      "kind": "constellation",
+      "name_lat": "Cancer",
+      "name_en": "Crab",
+      "name_cs": "Rak",
+      "voice_key": "constellation.cnc",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 43103,
+          "hr": 3475
+        },
+        {
+          "hip": 42806,
+          "hr": 3449
+        },
+        {
+          "hip": 40843,
+          "hr": 3262
+        },
+        {
+          "hip": 42911,
+          "hr": 3461
+        },
+        {
+          "hip": 40526,
+          "hr": 3249
+        },
+        {
+          "hip": 44066,
+          "hr": 3572
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cnc.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          5,
+          4,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.11328125,
+            0.6484375
+          ],
+          [
+            0.39453125,
+            0.99609375
+          ],
+          [
+            0.8046875,
+            0.35546875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cap",
+      "kind": "constellation",
+      "name_lat": "Capricornus",
+      "name_en": "Sea Goat",
+      "name_cs": "Kozoroh",
+      "voice_key": "constellation.cap",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 100064,
+          "hr": 7754
+        },
+        {
+          "hip": 100345,
+          "hr": 7776
+        },
+        {
+          "hip": 104139,
+          "hr": 8075
+        },
+        {
+          "hip": 105515,
+          "hr": 8167
+        },
+        {
+          "hip": 106985,
+          "hr": 8278
+        },
+        {
+          "hip": 107556,
+          "hr": 8322
+        },
+        {
+          "hip": 105881,
+          "hr": 8204
+        },
+        {
+          "hip": 102485,
+          "hr": 7936
+        },
+        {
+          "hip": 102978,
+          "hr": 7980
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 8,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cap.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          5,
+          0,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.029296875,
+            0.8515625
+          ],
+          [
+            0.787109375,
+            0.013671875
+          ],
+          [
+            0.8984375,
+            0.85546875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Car",
+      "kind": "constellation",
+      "name_lat": "Carina",
+      "name_en": "Keel",
+      "name_cs": "Lodní kýl",
+      "voice_key": "constellation.car",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 45238,
+          "hr": 3685
+        },
+        {
+          "hip": 50099,
+          "hr": 4037
+        },
+        {
+          "hip": 52419,
+          "hr": 4199
+        },
+        {
+          "hip": 52468,
+          "hr": 4200
+        },
+        {
+          "hip": 54463,
+          "hr": 4337
+        },
+        {
+          "hip": 53253,
+          "hr": 4257
+        },
+        {
+          "hip": 51232,
+          "hr": 4114
+        },
+        {
+          "hip": 50371,
+          "hr": 4050
+        },
+        {
+          "hip": 45556,
+          "hr": 3699
+        },
+        {
+          "hip": 42568,
+          "hr": 3457
+        },
+        {
+          "hip": 41037,
+          "hr": 3307
+        },
+        {
+          "hip": 30438,
+          "hr": 2326
+        },
+        {
+          "hip": 45080,
+          "hr": 3659
+        },
+        {
+          "hip": 31685,
+          "hr": 2451
+        },
+        {
+          "hip": 39429,
+          "hr": 3165
+        },
+        {
+          "hip": 50191,
+          "hr": 4023
+        },
+        {
+          "hip": 39757,
+          "hr": 3185
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 14,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Car.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          15,
+          16
+        ],
+        "anchor_uv": [
+          [
+            0.39453125,
+            0.888671875
+          ],
+          [
+            0.12109375,
+            0.421875
+          ],
+          [
+            0.58203125,
+            0.04296875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cas",
+      "kind": "constellation",
+      "name_lat": "Cassiopeia",
+      "name_en": "Seated Queen",
+      "name_cs": "Kasiopeja",
+      "voice_key": "constellation.cas",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 8886,
+          "hr": 542
+        },
+        {
+          "hip": 6686,
+          "hr": 403
+        },
+        {
+          "hip": 4427,
+          "hr": 264
+        },
+        {
+          "hip": 3179,
+          "hr": 168
+        },
+        {
+          "hip": 746,
+          "hr": 21
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cas.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          3,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.76171875,
+            0.65625
+          ],
+          [
+            0.318359375,
+            0.3046875
+          ],
+          [
+            0.142578125,
+            0.474609375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cen",
+      "kind": "constellation",
+      "name_lat": "Centaurus",
+      "name_en": "Centaur",
+      "name_cs": "Kentaur",
+      "voice_key": "constellation.cen",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 71683,
+          "hr": 5459
+        },
+        {
+          "hip": 68702,
+          "hr": 5267
+        },
+        {
+          "hip": 66657,
+          "hr": 5132
+        },
+        {
+          "hip": 68002,
+          "hr": 5231
+        },
+        {
+          "hip": 68282,
+          "hr": 5249
+        },
+        {
+          "hip": 67472,
+          "hr": 5193
+        },
+        {
+          "hip": 67464,
+          "hr": 5190
+        },
+        {
+          "hip": 65936,
+          "hr": 5089
+        },
+        {
+          "hip": 65109,
+          "hr": 5028
+        },
+        {
+          "hip": 68933,
+          "hr": 5288
+        },
+        {
+          "hip": 71352,
+          "hr": 5440
+        },
+        {
+          "hip": 73334,
+          "hr": 5576
+        },
+        {
+          "hip": 61932,
+          "hr": 4819
+        },
+        {
+          "hip": 60823,
+          "hr": 4743
+        },
+        {
+          "hip": 59196,
+          "hr": 4621
+        },
+        {
+          "hip": 56480,
+          "hr": 4460
+        },
+        {
+          "hip": 56561,
+          "hr": 4467
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cen.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          9,
+          0,
+          16
+        ],
+        "anchor_uv": [
+          [
+            0.23046875,
+            0.306640625
+          ],
+          [
+            0.37890625,
+            0.8671875
+          ],
+          [
+            0.904296875,
+            0.8046875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cep",
+      "kind": "constellation",
+      "name_lat": "Cepheus",
+      "name_en": "King",
+      "name_cs": "Cefeus",
+      "voice_key": "constellation.cep",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 109492,
+          "hr": 8465
+        },
+        {
+          "hip": 112724,
+          "hr": 8694
+        },
+        {
+          "hip": 106032,
+          "hr": 8238
+        },
+        {
+          "hip": 105199,
+          "hr": 8162
+        },
+        {
+          "hip": 116727,
+          "hr": 8974
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cep.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          4,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.1171875,
+            0.654296875
+          ],
+          [
+            0.244140625,
+            0.33203125
+          ],
+          [
+            0.654296875,
+            0.287109375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Com",
+      "kind": "constellation",
+      "name_lat": "Coma Berenices",
+      "name_en": "Bernice's Hair",
+      "name_cs": "Vlasy Bereniky",
+      "voice_key": "constellation.com",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 64241,
+          "hr": 4968
+        },
+        {
+          "hip": 64394,
+          "hr": 4983
+        },
+        {
+          "hip": 60742,
+          "hr": 4737
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Com.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.10546875,
+            0.77734375
+          ],
+          [
+            0.1484375,
+            0.2265625
+          ],
+          [
+            0.671875,
+            0.25
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CVn",
+      "kind": "constellation",
+      "name_lat": "Canes Venatici",
+      "name_en": "Hunting Dogs",
+      "name_cs": "Honící psi",
+      "voice_key": "constellation.cvn",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 61317,
+          "hr": 4785
+        },
+        {
+          "hip": 63125,
+          "hr": 4915
+        },
+        {
+          "hip": 63901,
+          "hr": 4943
+        },
+        {
+          "hip": 61309,
+          "hr": 4783
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/CVn.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          3
+        ],
+        "anchor_uv": [
+          [
+            0.45703125,
+            0.44140625
+          ],
+          [
+            0.8046875,
+            0.15625
+          ],
+          [
+            0.80859375,
+            0.59375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Aur",
+      "kind": "constellation",
+      "name_lat": "Auriga",
+      "name_en": "Charioteer",
+      "name_cs": "Vozka",
+      "voice_key": "constellation.aur",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 28380,
+          "hr": 2095
+        },
+        {
+          "hip": 28360,
+          "hr": 2088
+        },
+        {
+          "hip": 24608,
+          "hr": 1708
+        },
+        {
+          "hip": 23453,
+          "hr": 1612
+        },
+        {
+          "hip": 23015,
+          "hr": 1577
+        },
+        {
+          "hip": 25428,
+          "hr": 1791
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Aur.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          2,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.3828125,
+            0.369140625
+          ],
+          [
+            0.818359375,
+            0.40625
+          ],
+          [
+            0.56640625,
+            0.826171875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Col",
+      "kind": "constellation",
+      "name_lat": "Columba",
+      "name_en": "Dove",
+      "name_cs": "Holubice",
+      "voice_key": "constellation.col",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 30277,
+          "hr": 2296
+        },
+        {
+          "hip": 29807,
+          "hr": 2256
+        },
+        {
+          "hip": 28199,
+          "hr": 2106
+        },
+        {
+          "hip": 27628,
+          "hr": 2040
+        },
+        {
+          "hip": 28328,
+          "hr": 2120
+        },
+        {
+          "hip": 26634,
+          "hr": 1956
+        },
+        {
+          "hip": 25859,
+          "hr": 1862
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Col.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          4,
+          6
+        ],
+        "anchor_uv": [
+          [
+            0.54296875,
+            0.11328125
+          ],
+          [
+            0.15625,
+            0.7421875
+          ],
+          [
+            0.796875,
+            0.82421875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cir",
+      "kind": "constellation",
+      "name_lat": "Circinus",
+      "name_en": "Compass",
+      "name_cs": "Kružítko",
+      "voice_key": "constellation.cir",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 71908,
+          "hr": 5463
+        },
+        {
+          "hip": 75323,
+          "hr": 5704
+        },
+        {
+          "hip": 74824,
+          "hr": 5670
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cir.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.01953125,
+            0.140625
+          ],
+          [
+            0.15234375,
+            0.04296875
+          ],
+          [
+            0.91796875,
+            0.93359375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Crt",
+      "kind": "constellation",
+      "name_lat": "Crater",
+      "name_en": "Cup",
+      "name_cs": "Pohár",
+      "voice_key": "constellation.crt",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 53740,
+          "hr": 4287
+        },
+        {
+          "hip": 54682,
+          "hr": 4343
+        },
+        {
+          "hip": 55705,
+          "hr": 4405
+        },
+        {
+          "hip": 55282,
+          "hr": 4382
+        },
+        {
+          "hip": 55687,
+          "hr": 4402
+        },
+        {
+          "hip": 56633,
+          "hr": 4468
+        },
+        {
+          "hip": 58188,
+          "hr": 4567
+        },
+        {
+          "hip": 57283,
+          "hr": 4514
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Crt.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          6,
+          3,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.17578125,
+            0.16015625
+          ],
+          [
+            0.625,
+            0.58203125
+          ],
+          [
+            0.21484375,
+            0.9453125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CrA",
+      "kind": "constellation",
+      "name_lat": "Corona Australis",
+      "name_en": "Southern Crown",
+      "name_cs": "Jižní koruna",
+      "voice_key": "constellation.cra",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 91875,
+          "hr": 7021
+        },
+        {
+          "hip": 92989,
+          "hr": 7129
+        },
+        {
+          "hip": 93174,
+          "hr": 7152
+        },
+        {
+          "hip": 93825,
+          "hr": 7226
+        },
+        {
+          "hip": 94114,
+          "hr": 7254
+        },
+        {
+          "hip": 94160,
+          "hr": 7259
+        },
+        {
+          "hip": 94005,
+          "hr": 7242
+        },
+        {
+          "hip": 93542,
+          "hr": 7188
+        },
+        {
+          "hip": 92953,
+          "hr": 7122
+        },
+        {
+          "hip": 90887,
+          "hr": 6942
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 9,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/CrA.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          3,
+          9,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.0546875,
+            0.5546875
+          ],
+          [
+            0.8515625,
+            0.1328125
+          ],
+          [
+            0.76171875,
+            0.8125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CrB",
+      "kind": "constellation",
+      "name_lat": "Corona Borealis",
+      "name_en": "Northern Crown",
+      "name_cs": "Severní koruna",
+      "voice_key": "constellation.crb",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 76127,
+          "hr": 5778
+        },
+        {
+          "hip": 75695,
+          "hr": 5747
+        },
+        {
+          "hip": 76267,
+          "hr": 5793
+        },
+        {
+          "hip": 76952,
+          "hr": 5849
+        },
+        {
+          "hip": 77512,
+          "hr": 5889
+        },
+        {
+          "hip": 78159,
+          "hr": 5947
+        },
+        {
+          "hip": 78493,
+          "hr": 5971
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/CrB.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          6,
+          3,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.0625,
+            0.7265625
+          ],
+          [
+            0.78515625,
+            0.79296875
+          ],
+          [
+            0.61328125,
+            0.078125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Crv",
+      "kind": "constellation",
+      "name_lat": "Corvus",
+      "name_en": "Crow",
+      "name_cs": "Havran",
+      "voice_key": "constellation.crv",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 61174,
+          "hr": 4775
+        },
+        {
+          "hip": 60965,
+          "hr": 4757
+        },
+        {
+          "hip": 59803,
+          "hr": 4662
+        },
+        {
+          "hip": 59316,
+          "hr": 4630
+        },
+        {
+          "hip": 59199,
+          "hr": 4623
+        },
+        {
+          "hip": 61359,
+          "hr": 4786
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Crv.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          5,
+          3
+        ],
+        "anchor_uv": [
+          [
+            0.25390625,
+            0.23046875
+          ],
+          [
+            0.30078125,
+            0.91796875
+          ],
+          [
+            0.83203125,
+            0.73046875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cru",
+      "kind": "constellation",
+      "name_lat": "Crux",
+      "name_en": "Southern Cross",
+      "name_cs": "Jižní kříž",
+      "voice_key": "constellation.cru",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 61084,
+          "hr": 4763
+        },
+        {
+          "hip": 60718,
+          "hr": 4730
+        },
+        {
+          "hip": 62434,
+          "hr": 4853
+        },
+        {
+          "hip": 59747,
+          "hr": 4656
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cru.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          0,
+          2,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.875,
+            0.1640625
+          ],
+          [
+            0.328125,
+            0.15625
+          ],
+          [
+            0.1640625,
+            0.828125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cyg",
+      "kind": "constellation",
+      "name_lat": "Cygnus",
+      "name_en": "Swan",
+      "name_cs": "Labuť",
+      "voice_key": "constellation.cyg",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 94779,
+          "hr": 7328
+        },
+        {
+          "hip": 95853,
+          "hr": 7420
+        },
+        {
+          "hip": 97165,
+          "hr": 7528
+        },
+        {
+          "hip": 100453,
+          "hr": 7796
+        },
+        {
+          "hip": 102098,
+          "hr": 7924
+        },
+        {
+          "hip": 102488,
+          "hr": 7949
+        },
+        {
+          "hip": 104732,
+          "hr": 8115
+        },
+        {
+          "hip": 107310,
+          "hr": 8309
+        },
+        {
+          "hip": 98110,
+          "hr": 7615
+        },
+        {
+          "hip": 95947,
+          "hr": 7417
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cyg.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          7,
+          0,
+          9
+        ],
+        "anchor_uv": [
+          [
+            0.013671875,
+            0.74609375
+          ],
+          [
+            0.92578125,
+            0.08984375
+          ],
+          [
+            0.912109375,
+            0.884765625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Del",
+      "kind": "constellation",
+      "name_lat": "Delphinus",
+      "name_en": "Dolphin",
+      "name_cs": "Delfín",
+      "voice_key": "constellation.del",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 101421,
+          "hr": 7852
+        },
+        {
+          "hip": 101769,
+          "hr": 7882
+        },
+        {
+          "hip": 101958,
+          "hr": 7906
+        },
+        {
+          "hip": 102532,
+          "hr": 7948
+        },
+        {
+          "hip": 102281,
+          "hr": 7928
+        },
+        {
+          "hip": 102805,
+          "hr": 0
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Del.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          3,
+          5,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.23046875,
+            0.12109375
+          ],
+          [
+            0.29296875,
+            0.578125
+          ],
+          [
+            0.82421875,
+            0.55859375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Dor",
+      "kind": "constellation",
+      "name_lat": "Dorado",
+      "name_en": "Swordfish",
+      "name_cs": "Mečoun",
+      "voice_key": "constellation.dor",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 27100,
+          "hr": 2015
+        },
+        {
+          "hip": 27890,
+          "hr": 2102
+        },
+        {
+          "hip": 26069,
+          "hr": 1922
+        },
+        {
+          "hip": 21281,
+          "hr": 1465
+        },
+        {
+          "hip": 19893,
+          "hr": 1338
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Dor.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          0,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.21875,
+            0.76953125
+          ],
+          [
+            0.29296875,
+            0.890625
+          ],
+          [
+            0.85546875,
+            0.1796875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Dra",
+      "kind": "constellation",
+      "name_lat": "Draco",
+      "name_en": "Dragon",
+      "name_cs": "Drak",
+      "voice_key": "constellation.dra",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 87585,
+          "hr": 6688
+        },
+        {
+          "hip": 87833,
+          "hr": 6705
+        },
+        {
+          "hip": 85670,
+          "hr": 6536
+        },
+        {
+          "hip": 85829,
+          "hr": 6555
+        },
+        {
+          "hip": 94376,
+          "hr": 7310
+        },
+        {
+          "hip": 97433,
+          "hr": 7582
+        },
+        {
+          "hip": 94648,
+          "hr": 7352
+        },
+        {
+          "hip": 89937,
+          "hr": 6927
+        },
+        {
+          "hip": 83895,
+          "hr": 6396
+        },
+        {
+          "hip": 80331,
+          "hr": 6132
+        },
+        {
+          "hip": 78527,
+          "hr": 5986
+        },
+        {
+          "hip": 75458,
+          "hr": 5744
+        },
+        {
+          "hip": 68756,
+          "hr": 5291
+        },
+        {
+          "hip": 61281,
+          "hr": 4787
+        },
+        {
+          "hip": 56211,
+          "hr": 4434
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Dra.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          14,
+          2,
+          5
+        ],
+        "anchor_uv": [
+          [
+            0.025390625,
+            0.802734375
+          ],
+          [
+            0.705078125,
+            0.30078125
+          ],
+          [
+            0.876953125,
+            0.837890625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Nor",
+      "kind": "constellation",
+      "name_lat": "Norma",
+      "name_en": "Carpenter's Square",
+      "name_cs": "Pravítko",
+      "voice_key": "constellation.nor",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 79509,
+          "hr": 6024
+        },
+        {
+          "hip": 80000,
+          "hr": 6072
+        },
+        {
+          "hip": 80582,
+          "hr": 6115
+        },
+        {
+          "hip": 78639,
+          "hr": 5962
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Nor.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          3,
+          0,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.1328125,
+            0.3515625
+          ],
+          [
+            0.7890625,
+            0.296875
+          ],
+          [
+            0.125,
+            0.875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Eri",
+      "kind": "constellation",
+      "name_lat": "Eridanus",
+      "name_en": "River",
+      "name_cs": "Eridanus",
+      "voice_key": "constellation.eri",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 7588,
+          "hr": 472
+        },
+        {
+          "hip": 9007,
+          "hr": 566
+        },
+        {
+          "hip": 10602,
+          "hr": 674
+        },
+        {
+          "hip": 11407,
+          "hr": 721
+        },
+        {
+          "hip": 12413,
+          "hr": 789
+        },
+        {
+          "hip": 12486,
+          "hr": 794
+        },
+        {
+          "hip": 13847,
+          "hr": 897
+        },
+        {
+          "hip": 15510,
+          "hr": 1008
+        },
+        {
+          "hip": 17797,
+          "hr": 1189
+        },
+        {
+          "hip": 17874,
+          "hr": 1195
+        },
+        {
+          "hip": 20042,
+          "hr": 1347
+        },
+        {
+          "hip": 20535,
+          "hr": 1393
+        },
+        {
+          "hip": 21393,
+          "hr": 1464
+        },
+        {
+          "hip": 17651,
+          "hr": 1173
+        },
+        {
+          "hip": 16611,
+          "hr": 1088
+        },
+        {
+          "hip": 15474,
+          "hr": 1003
+        },
+        {
+          "hip": 14146,
+          "hr": 919
+        },
+        {
+          "hip": 12843,
+          "hr": 818
+        },
+        {
+          "hip": 13701,
+          "hr": 874
+        },
+        {
+          "hip": 15197,
+          "hr": 984
+        },
+        {
+          "hip": 16537,
+          "hr": 1084
+        },
+        {
+          "hip": 17378,
+          "hr": 1136
+        },
+        {
+          "hip": 21444,
+          "hr": 1463
+        },
+        {
+          "hip": 22109,
+          "hr": 1520
+        },
+        {
+          "hip": 22701,
+          "hr": 1560
+        },
+        {
+          "hip": 23875,
+          "hr": 1666
+        },
+        {
+          "hip": 23972,
+          "hr": 1679
+        },
+        {
+          "hip": 21594,
+          "hr": 1481
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 17,
+          "b": 18,
+          "thin": false
+        },
+        {
+          "a": 18,
+          "b": 19,
+          "thin": false
+        },
+        {
+          "a": 19,
+          "b": 20,
+          "thin": false
+        },
+        {
+          "a": 20,
+          "b": 21,
+          "thin": false
+        },
+        {
+          "a": 21,
+          "b": 22,
+          "thin": false
+        },
+        {
+          "a": 22,
+          "b": 23,
+          "thin": false
+        },
+        {
+          "a": 23,
+          "b": 24,
+          "thin": false
+        },
+        {
+          "a": 24,
+          "b": 25,
+          "thin": false
+        },
+        {
+          "a": 25,
+          "b": 26,
+          "thin": false
+        },
+        {
+          "a": 26,
+          "b": 27,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Eri.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          23,
+          18,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.080078125,
+            0.185546875
+          ],
+          [
+            0.578125,
+            0.0859375
+          ],
+          [
+            0.962890625,
+            0.95703125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Sge",
+      "kind": "constellation",
+      "name_lat": "Sagitta",
+      "name_en": "Arrow",
+      "name_cs": "Šíp",
+      "voice_key": "constellation.sge",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 96837,
+          "hr": 7488
+        },
+        {
+          "hip": 97365,
+          "hr": 7536
+        },
+        {
+          "hip": 96757,
+          "hr": 7479
+        },
+        {
+          "hip": 98337,
+          "hr": 7635
+        },
+        {
+          "hip": 98920,
+          "hr": 7679
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Sge.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.0234375,
+            0.046875
+          ],
+          [
+            0.97265625,
+            0.83203125
+          ],
+          [
+            0.8515625,
+            0.94921875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "For",
+      "kind": "constellation",
+      "name_lat": "Fornax",
+      "name_en": "Furnace",
+      "name_cs": "Pec",
+      "voice_key": "constellation.for",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 13147,
+          "hr": 841
+        },
+        {
+          "hip": 14879,
+          "hr": 963
+        },
+        {
+          "hip": 13202,
+          "hr": 845
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/For.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.1640625,
+            0.48828125
+          ],
+          [
+            0.5,
+            0.14453125
+          ],
+          [
+            0.7421875,
+            0.50390625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Gem",
+      "kind": "constellation",
+      "name_lat": "Gemini",
+      "name_en": "Twins",
+      "name_cs": "Blíženci",
+      "voice_key": "constellation.gem",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 31681,
+          "hr": 2421
+        },
+        {
+          "hip": 34088,
+          "hr": 2650
+        },
+        {
+          "hip": 35550,
+          "hr": 2777
+        },
+        {
+          "hip": 35350,
+          "hr": 2763
+        },
+        {
+          "hip": 32362,
+          "hr": 2484
+        },
+        {
+          "hip": 36962,
+          "hr": 2905
+        },
+        {
+          "hip": 37740,
+          "hr": 2985
+        },
+        {
+          "hip": 37826,
+          "hr": 2990
+        },
+        {
+          "hip": 36046,
+          "hr": 2821
+        },
+        {
+          "hip": 34693,
+          "hr": 2697
+        },
+        {
+          "hip": 36850,
+          "hr": 2891
+        },
+        {
+          "hip": 33018,
+          "hr": 2540
+        },
+        {
+          "hip": 32246,
+          "hr": 2473
+        },
+        {
+          "hip": 30883,
+          "hr": 2343
+        },
+        {
+          "hip": 30343,
+          "hr": 2286
+        },
+        {
+          "hip": 29655,
+          "hr": 2216
+        },
+        {
+          "hip": 28734,
+          "hr": 2134
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Gem.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          6,
+          4,
+          16
+        ],
+        "anchor_uv": [
+          [
+            0.0546875,
+            0.31640625
+          ],
+          [
+            0.45703125,
+            0.984375
+          ],
+          [
+            0.97265625,
+            0.64453125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Cam",
+      "kind": "constellation",
+      "name_lat": "Camelopardalis",
+      "name_en": "Giraffe",
+      "name_cs": "Žirafa",
+      "voice_key": "constellation.cam",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 16228,
+          "hr": 1035
+        },
+        {
+          "hip": 18505,
+          "hr": 1204
+        },
+        {
+          "hip": 22783,
+          "hr": 1542
+        },
+        {
+          "hip": 17959,
+          "hr": 1148
+        },
+        {
+          "hip": 25110,
+          "hr": 1686
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Cam.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.30078125,
+            0.1796875
+          ],
+          [
+            0.5,
+            0.52734375
+          ],
+          [
+            0.85546875,
+            0.53125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CMa",
+      "kind": "constellation",
+      "name_lat": "Canis Major",
+      "name_en": "Great Dog",
+      "name_cs": "Velký pes",
+      "voice_key": "constellation.cma",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 33160,
+          "hr": 2574
+        },
+        {
+          "hip": 34045,
+          "hr": 2657
+        },
+        {
+          "hip": 33347,
+          "hr": 2596
+        },
+        {
+          "hip": 32349,
+          "hr": 2491
+        },
+        {
+          "hip": 33977,
+          "hr": 2653
+        },
+        {
+          "hip": 34444,
+          "hr": 2693
+        },
+        {
+          "hip": 35037,
+          "hr": 2749
+        },
+        {
+          "hip": 35904,
+          "hr": 2827
+        },
+        {
+          "hip": 33579,
+          "hr": 2618
+        },
+        {
+          "hip": 33856,
+          "hr": 2646
+        },
+        {
+          "hip": 33152,
+          "hr": 2580
+        },
+        {
+          "hip": 31592,
+          "hr": 2429
+        },
+        {
+          "hip": 31416,
+          "hr": 2414
+        },
+        {
+          "hip": 30324,
+          "hr": 2294
+        },
+        {
+          "hip": 30122,
+          "hr": 2282
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": true
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": true
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/CMa.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          7,
+          0,
+          14
+        ],
+        "anchor_uv": [
+          [
+            0.041015625,
+            0.677734375
+          ],
+          [
+            0.626953125,
+            0.046875
+          ],
+          [
+            0.62109375,
+            0.9609375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "UMa",
+      "kind": "constellation",
+      "name_lat": "Ursa Major",
+      "name_en": "Great Bear",
+      "name_cs": "Velká medvědice",
+      "voice_key": "constellation.uma",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 67301,
+          "hr": 5191
+        },
+        {
+          "hip": 65378,
+          "hr": 5054
+        },
+        {
+          "hip": 62956,
+          "hr": 4905
+        },
+        {
+          "hip": 59774,
+          "hr": 4660
+        },
+        {
+          "hip": 54061,
+          "hr": 4301
+        },
+        {
+          "hip": 53910,
+          "hr": 4295
+        },
+        {
+          "hip": 58001,
+          "hr": 4554
+        },
+        {
+          "hip": 57399,
+          "hr": 4518
+        },
+        {
+          "hip": 54539,
+          "hr": 4335
+        },
+        {
+          "hip": 50372,
+          "hr": 4033
+        },
+        {
+          "hip": 50801,
+          "hr": 4069
+        },
+        {
+          "hip": 48402,
+          "hr": 3894
+        },
+        {
+          "hip": 46853,
+          "hr": 3775
+        },
+        {
+          "hip": 44471,
+          "hr": 3594
+        },
+        {
+          "hip": 44127,
+          "hr": 3569
+        },
+        {
+          "hip": 48319,
+          "hr": 3888
+        },
+        {
+          "hip": 41704,
+          "hr": 3323
+        },
+        {
+          "hip": 46733,
+          "hr": 3757
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": true
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": true
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": true
+        },
+        {
+          "a": 8,
+          "b": 10,
+          "thin": true
+        },
+        {
+          "a": 5,
+          "b": 11,
+          "thin": true
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": true
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": true
+        },
+        {
+          "a": 12,
+          "b": 14,
+          "thin": true
+        },
+        {
+          "a": 11,
+          "b": 15,
+          "thin": true
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": true
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": true
+        },
+        {
+          "a": 17,
+          "b": 4,
+          "thin": true
+        }
+      ],
+      "art": {
+        "file": "constellations/UMa.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          16,
+          9
+        ],
+        "anchor_uv": [
+          [
+            0.05078125,
+            0.146484375
+          ],
+          [
+            0.8828125,
+            0.53125
+          ],
+          [
+            0.50390625,
+            0.76953125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Gru",
+      "kind": "constellation",
+      "name_lat": "Grus",
+      "name_en": "Crane",
+      "name_cs": "Jeřáb",
+      "voice_key": "constellation.gru",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 114131,
+          "hr": 8787
+        },
+        {
+          "hip": 110997,
+          "hr": 8556
+        },
+        {
+          "hip": 109268,
+          "hr": 8425
+        },
+        {
+          "hip": 112122,
+          "hr": 8636
+        },
+        {
+          "hip": 114421,
+          "hr": 8820
+        },
+        {
+          "hip": 113638,
+          "hr": 8747
+        },
+        {
+          "hip": 112623,
+          "hr": 8675
+        },
+        {
+          "hip": 109111,
+          "hr": 8411
+        },
+        {
+          "hip": 108085,
+          "hr": 8353
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Gru.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          6,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.19140625,
+            0.42578125
+          ],
+          [
+            0.33203125,
+            0.8046875
+          ],
+          [
+            0.859375,
+            0.17578125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Her",
+      "kind": "constellation",
+      "name_lat": "Hercules",
+      "name_en": "Hercules",
+      "name_cs": "Herkules",
+      "voice_key": "constellation.her",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 86414,
+          "hr": 6588
+        },
+        {
+          "hip": 87808,
+          "hr": 6695
+        },
+        {
+          "hip": 85112,
+          "hr": 6484
+        },
+        {
+          "hip": 84606,
+          "hr": 6436
+        },
+        {
+          "hip": 84380,
+          "hr": 6418
+        },
+        {
+          "hip": 81833,
+          "hr": 6220
+        },
+        {
+          "hip": 81126,
+          "hr": 6168
+        },
+        {
+          "hip": 79992,
+          "hr": 6092
+        },
+        {
+          "hip": 77760,
+          "hr": 5914
+        },
+        {
+          "hip": 81693,
+          "hr": 6212
+        },
+        {
+          "hip": 80816,
+          "hr": 6148
+        },
+        {
+          "hip": 80170,
+          "hr": 6095
+        },
+        {
+          "hip": 83207,
+          "hr": 6324
+        },
+        {
+          "hip": 84379,
+          "hr": 6410
+        },
+        {
+          "hip": 85693,
+          "hr": 6526
+        },
+        {
+          "hip": 86974,
+          "hr": 6623
+        },
+        {
+          "hip": 87933,
+          "hr": 6703
+        },
+        {
+          "hip": 88794,
+          "hr": 6779
+        },
+        {
+          "hip": 84345,
+          "hr": 6406
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 18,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Her.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          11,
+          7,
+          17
+        ],
+        "anchor_uv": [
+          [
+            0.0859375,
+            0.224609375
+          ],
+          [
+            0.49609375,
+            0.931640625
+          ],
+          [
+            0.861328125,
+            0.19921875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Hor",
+      "kind": "constellation",
+      "name_lat": "Horologium",
+      "name_en": "Clock",
+      "name_cs": "Hodiny",
+      "voice_key": "constellation.hor",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 19747,
+          "hr": 1326
+        },
+        {
+          "hip": 12484,
+          "hr": 802
+        },
+        {
+          "hip": 14240,
+          "hr": 934
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Hor.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.0625,
+            0.91796875
+          ],
+          [
+            0.71875,
+            0.26171875
+          ],
+          [
+            0.91796875,
+            0.46484375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Hya",
+      "kind": "constellation",
+      "name_lat": "Hydra",
+      "name_en": "Female Water Snake",
+      "name_cs": "Hydra",
+      "voice_key": "constellation.hya",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 42799,
+          "hr": 3454
+        },
+        {
+          "hip": 42402,
+          "hr": 3418
+        },
+        {
+          "hip": 42313,
+          "hr": 3410
+        },
+        {
+          "hip": 43109,
+          "hr": 3482
+        },
+        {
+          "hip": 43234,
+          "hr": 3492
+        },
+        {
+          "hip": 43813,
+          "hr": 3547
+        },
+        {
+          "hip": 45336,
+          "hr": 3665
+        },
+        {
+          "hip": 46776,
+          "hr": 3787
+        },
+        {
+          "hip": 46509,
+          "hr": 3759
+        },
+        {
+          "hip": 46390,
+          "hr": 3748
+        },
+        {
+          "hip": 48356,
+          "hr": 3903
+        },
+        {
+          "hip": 49841,
+          "hr": 3994
+        },
+        {
+          "hip": 51069,
+          "hr": 4094
+        },
+        {
+          "hip": 52943,
+          "hr": 4232
+        },
+        {
+          "hip": 56343,
+          "hr": 4450
+        },
+        {
+          "hip": 57936,
+          "hr": 4552
+        },
+        {
+          "hip": 64166,
+          "hr": 4958
+        },
+        {
+          "hip": 64962,
+          "hr": 5020
+        },
+        {
+          "hip": 55434,
+          "hr": 4386
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Hya.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          17,
+          18,
+          5
+        ],
+        "anchor_uv": [
+          [
+            0.05078125,
+            0.958984375
+          ],
+          [
+            0.216796875,
+            0.291015625
+          ],
+          [
+            0.783203125,
+            0.064453125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Hyi",
+      "kind": "constellation",
+      "name_lat": "Hydrus",
+      "name_en": "Male Water Snake",
+      "name_cs": "Malý vodní had",
+      "voice_key": "constellation.hyi",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 2021,
+          "hr": 98
+        },
+        {
+          "hip": 17678,
+          "hr": 1208
+        },
+        {
+          "hip": 12394,
+          "hr": 806
+        },
+        {
+          "hip": 11001,
+          "hr": 705
+        },
+        {
+          "hip": 9236,
+          "hr": 591
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Hyi.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.0546875,
+            0.796875
+          ],
+          [
+            0.78515625,
+            0.16796875
+          ],
+          [
+            0.94140625,
+            0.83984375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ind",
+      "kind": "constellation",
+      "name_lat": "Indus",
+      "name_en": "Indian",
+      "name_cs": "Indián",
+      "voice_key": "constellation.ind",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 105319,
+          "hr": 8140
+        },
+        {
+          "hip": 101772,
+          "hr": 7869
+        },
+        {
+          "hip": 103227,
+          "hr": 7986
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ind.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          2,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.25,
+            0.55859375
+          ],
+          [
+            0.6015625,
+            0.078125
+          ],
+          [
+            0.68359375,
+            0.3828125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lac",
+      "kind": "constellation",
+      "name_lat": "Lacerta",
+      "name_en": "Lizard",
+      "name_cs": "Ještěrka",
+      "voice_key": "constellation.lac",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 109937,
+          "hr": 8498
+        },
+        {
+          "hip": 111104,
+          "hr": 8579
+        },
+        {
+          "hip": 111022,
+          "hr": 8572
+        },
+        {
+          "hip": 110609,
+          "hr": 8541
+        },
+        {
+          "hip": 110538,
+          "hr": 8538
+        },
+        {
+          "hip": 111169,
+          "hr": 8585
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lac.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.97265625,
+            0.1640625
+          ],
+          [
+            0.421875,
+            0.48046875
+          ],
+          [
+            0.26171875,
+            0.83984375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Mon",
+      "kind": "constellation",
+      "name_lat": "Monoceros",
+      "name_en": "Unicorn",
+      "name_cs": "Jednorožec",
+      "voice_key": "constellation.mon",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 29651,
+          "hr": 2227
+        },
+        {
+          "hip": 30867,
+          "hr": 2356
+        },
+        {
+          "hip": 34769,
+          "hr": 2714
+        },
+        {
+          "hip": 30419,
+          "hr": 2298
+        },
+        {
+          "hip": 29151,
+          "hr": 2174
+        },
+        {
+          "hip": 39863,
+          "hr": 3188
+        },
+        {
+          "hip": 37447,
+          "hr": 2970
+        },
+        {
+          "hip": 31978,
+          "hr": 2456
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Mon.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          5,
+          7,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.0390625,
+            0.59765625
+          ],
+          [
+            0.76953125,
+            0.15625
+          ],
+          [
+            0.994140625,
+            0.701171875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lep",
+      "kind": "constellation",
+      "name_lat": "Lepus",
+      "name_en": "Hare",
+      "name_cs": "Zajíc",
+      "voice_key": "constellation.lep",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 28910,
+          "hr": 2155
+        },
+        {
+          "hip": 28103,
+          "hr": 2085
+        },
+        {
+          "hip": 27288,
+          "hr": 1998
+        },
+        {
+          "hip": 25985,
+          "hr": 1865
+        },
+        {
+          "hip": 24305,
+          "hr": 1702
+        },
+        {
+          "hip": 27654,
+          "hr": 2035
+        },
+        {
+          "hip": 27072,
+          "hr": 1983
+        },
+        {
+          "hip": 25606,
+          "hr": 1829
+        },
+        {
+          "hip": 23685,
+          "hr": 1654
+        },
+        {
+          "hip": 24845,
+          "hr": 1756
+        },
+        {
+          "hip": 24327,
+          "hr": 1705
+        },
+        {
+          "hip": 24244,
+          "hr": 1696
+        },
+        {
+          "hip": 24873,
+          "hr": 1757
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 12,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lep.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          11,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.08203125,
+            0.1875
+          ],
+          [
+            0.9609375,
+            0.2421875
+          ],
+          [
+            0.83203125,
+            0.91796875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Leo",
+      "kind": "constellation",
+      "name_lat": "Leo",
+      "name_en": "Lion",
+      "name_cs": "Lev",
+      "voice_key": "constellation.leo",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 57632,
+          "hr": 4534
+        },
+        {
+          "hip": 54879,
+          "hr": 4359
+        },
+        {
+          "hip": 49669,
+          "hr": 3982
+        },
+        {
+          "hip": 49583,
+          "hr": 3975
+        },
+        {
+          "hip": 50583,
+          "hr": 4057
+        },
+        {
+          "hip": 54872,
+          "hr": 4357
+        },
+        {
+          "hip": 50335,
+          "hr": 4031
+        },
+        {
+          "hip": 48455,
+          "hr": 3905
+        },
+        {
+          "hip": 47908,
+          "hr": 3873
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Leo.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          2,
+          8
+        ],
+        "anchor_uv": [
+          [
+            0.134765625,
+            0.802734375
+          ],
+          [
+            0.748046875,
+            0.36328125
+          ],
+          [
+            0.626953125,
+            0.0625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lup",
+      "kind": "constellation",
+      "name_lat": "Lupus",
+      "name_en": "Wolf",
+      "name_cs": "Vlk",
+      "voice_key": "constellation.lup",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 77634,
+          "hr": 5883
+        },
+        {
+          "hip": 78970,
+          "hr": 5991
+        },
+        {
+          "hip": 78384,
+          "hr": 5948
+        },
+        {
+          "hip": 76297,
+          "hr": 5776
+        },
+        {
+          "hip": 75141,
+          "hr": 5695
+        },
+        {
+          "hip": 75177,
+          "hr": 5705
+        },
+        {
+          "hip": 73273,
+          "hr": 5571
+        },
+        {
+          "hip": 76552,
+          "hr": 5797
+        },
+        {
+          "hip": 74395,
+          "hr": 5649
+        },
+        {
+          "hip": 71860,
+          "hr": 5469
+        },
+        {
+          "hip": 71536,
+          "hr": 5453
+        },
+        {
+          "hip": 70576,
+          "hr": 5396
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lup.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          8,
+          11,
+          5
+        ],
+        "anchor_uv": [
+          [
+            0.17578125,
+            0.501953125
+          ],
+          [
+            0.404296875,
+            0.849609375
+          ],
+          [
+            0.830078125,
+            0.466796875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lyn",
+      "kind": "constellation",
+      "name_lat": "Lynx",
+      "name_en": "Lynx",
+      "name_cs": "Rys",
+      "voice_key": "constellation.lyn",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 45860,
+          "hr": 3705
+        },
+        {
+          "hip": 45688,
+          "hr": 3690
+        },
+        {
+          "hip": 44700,
+          "hr": 3612
+        },
+        {
+          "hip": 44248,
+          "hr": 3579
+        },
+        {
+          "hip": 41075,
+          "hr": 3275
+        },
+        {
+          "hip": 36145,
+          "hr": 2818
+        },
+        {
+          "hip": 33449,
+          "hr": 2560
+        },
+        {
+          "hip": 30060,
+          "hr": 2238
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lyn.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          3,
+          5,
+          7
+        ],
+        "anchor_uv": [
+          [
+            0.1953125,
+            0.421875
+          ],
+          [
+            0.658203125,
+            0.4140625
+          ],
+          [
+            0.921875,
+            0.232421875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Lyr",
+      "kind": "constellation",
+      "name_lat": "Lyra",
+      "name_en": "Lyre",
+      "name_cs": "Lyra",
+      "voice_key": "constellation.lyr",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 91262,
+          "hr": 7001
+        },
+        {
+          "hip": 91971,
+          "hr": 7056
+        },
+        {
+          "hip": 92420,
+          "hr": 7106
+        },
+        {
+          "hip": 93194,
+          "hr": 7178
+        },
+        {
+          "hip": 92791,
+          "hr": 7139
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Lyr.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          0,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.390625,
+            0.375
+          ],
+          [
+            0.61328125,
+            0.1484375
+          ],
+          [
+            0.54296875,
+            0.6328125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ant",
+      "kind": "constellation",
+      "name_lat": "Antlia",
+      "name_en": "Air Pump",
+      "name_cs": "Vývěva",
+      "voice_key": "constellation.ant",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 51172,
+          "hr": 4104
+        },
+        {
+          "hip": 48926,
+          "hr": 3947
+        },
+        {
+          "hip": 47758,
+          "hr": 3871
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ant.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          0,
+          2,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.03125,
+            0.65625
+          ],
+          [
+            0.5625,
+            0.5390625
+          ],
+          [
+            0.328125,
+            0.9375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Mic",
+      "kind": "constellation",
+      "name_lat": "Microscopium",
+      "name_en": "Microscope",
+      "name_cs": "Mikroskop",
+      "voice_key": "constellation.mic",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 105140,
+          "hr": 8135
+        },
+        {
+          "hip": 103738,
+          "hr": 8039
+        },
+        {
+          "hip": 102831,
+          "hr": 7965
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Mic.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.4765625,
+            0.8828125
+          ],
+          [
+            0.65625,
+            0.578125
+          ],
+          [
+            0.9140625,
+            0.44921875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Mus",
+      "kind": "constellation",
+      "name_lat": "Musca",
+      "name_en": "Fly",
+      "name_cs": "Moucha",
+      "voice_key": "constellation.mus",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 62322,
+          "hr": 4844
+        },
+        {
+          "hip": 57363,
+          "hr": 4520
+        },
+        {
+          "hip": 61199,
+          "hr": 4773
+        },
+        {
+          "hip": 61585,
+          "hr": 4798
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Mus.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.22265625,
+            0.203125
+          ],
+          [
+            0.69140625,
+            0.265625
+          ],
+          [
+            0.50390625,
+            0.921875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Oct",
+      "kind": "constellation",
+      "name_lat": "Octans",
+      "name_en": "Octant",
+      "name_cs": "Oktant",
+      "voice_key": "constellation.oct",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 107089,
+          "hr": 8254
+        },
+        {
+          "hip": 112405,
+          "hr": 8630
+        },
+        {
+          "hip": 70638,
+          "hr": 5339
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Oct.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.05859375,
+            0.0625
+          ],
+          [
+            0.921875,
+            0.93359375
+          ],
+          [
+            0.96484375,
+            0.546875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Aps",
+      "kind": "constellation",
+      "name_lat": "Apus",
+      "name_en": "Bird of Paradise",
+      "name_cs": "Rajka",
+      "voice_key": "constellation.aps",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 72370,
+          "hr": 5470
+        },
+        {
+          "hip": 81065,
+          "hr": 6102
+        },
+        {
+          "hip": 81852,
+          "hr": 6163
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Aps.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.2578125,
+            0.234375
+          ],
+          [
+            0.296875,
+            0.33984375
+          ],
+          [
+            0.63671875,
+            0.4296875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Oph",
+      "kind": "constellation",
+      "name_lat": "Ophiuchus",
+      "name_en": "Serpent Bearer",
+      "name_cs": "Hadonoš",
+      "voice_key": "constellation.oph",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 86032,
+          "hr": 6556
+        },
+        {
+          "hip": 86742,
+          "hr": 6603
+        },
+        {
+          "hip": 84012,
+          "hr": 6378
+        },
+        {
+          "hip": 83000,
+          "hr": 6299
+        },
+        {
+          "hip": 79882,
+          "hr": 6075
+        },
+        {
+          "hip": 81377,
+          "hr": 6175
+        },
+        {
+          "hip": 85755,
+          "hr": 6519
+        },
+        {
+          "hip": 92946,
+          "hr": 7141
+        },
+        {
+          "hip": 77233,
+          "hr": 5867
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Oph.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          7,
+          8,
+          6
+        ],
+        "anchor_uv": [
+          [
+            0.009765625,
+            0.357421875
+          ],
+          [
+            0.8828125,
+            0.091796875
+          ],
+          [
+            0.46484375,
+            0.884765625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ori",
+      "kind": "constellation",
+      "name_lat": "Orion",
+      "name_en": "Hunter",
+      "name_cs": "Orion",
+      "voice_key": "constellation.ori",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 26727,
+          "hr": 1948
+        },
+        {
+          "hip": 26311,
+          "hr": 1903
+        },
+        {
+          "hip": 25930,
+          "hr": 1852
+        },
+        {
+          "hip": 28691,
+          "hr": 2130
+        },
+        {
+          "hip": 29426,
+          "hr": 2199
+        },
+        {
+          "hip": 29038,
+          "hr": 2159
+        },
+        {
+          "hip": 27913,
+          "hr": 2047
+        },
+        {
+          "hip": 28614,
+          "hr": 2124
+        },
+        {
+          "hip": 27989,
+          "hr": 2061
+        },
+        {
+          "hip": 27366,
+          "hr": 2004
+        },
+        {
+          "hip": 24436,
+          "hr": 1713
+        },
+        {
+          "hip": 25336,
+          "hr": 1790
+        },
+        {
+          "hip": 26207,
+          "hr": 1879
+        },
+        {
+          "hip": 22449,
+          "hr": 1543
+        },
+        {
+          "hip": 22549,
+          "hr": 1552
+        },
+        {
+          "hip": 22730,
+          "hr": 1562
+        },
+        {
+          "hip": 23123,
+          "hr": 1601
+        },
+        {
+          "hip": 22509,
+          "hr": 1544
+        },
+        {
+          "hip": 22845,
+          "hr": 1570
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 17,
+          "b": 18,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 7,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ori.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          6,
+          9,
+          13
+        ],
+        "anchor_uv": [
+          [
+            0.115234375,
+            0.021484375
+          ],
+          [
+            0.642578125,
+            0.931640625
+          ],
+          [
+            0.822265625,
+            0.177734375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Pav",
+      "kind": "constellation",
+      "name_lat": "Pavo",
+      "name_en": "Peacock",
+      "name_cs": "Páv",
+      "voice_key": "constellation.pav",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 100751,
+          "hr": 7790
+        },
+        {
+          "hip": 105858,
+          "hr": 8181
+        },
+        {
+          "hip": 102395,
+          "hr": 7913
+        },
+        {
+          "hip": 99240,
+          "hr": 7665
+        },
+        {
+          "hip": 98495,
+          "hr": 7590
+        },
+        {
+          "hip": 91792,
+          "hr": 6982
+        },
+        {
+          "hip": 93015,
+          "hr": 7107
+        },
+        {
+          "hip": 92609,
+          "hr": 7074
+        },
+        {
+          "hip": 90098,
+          "hr": 6855
+        },
+        {
+          "hip": 88866,
+          "hr": 6745
+        },
+        {
+          "hip": 86929,
+          "hr": 6582
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Pav.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          4,
+          10
+        ],
+        "anchor_uv": [
+          [
+            0.21484375,
+            0.234375
+          ],
+          [
+            0.4296875,
+            0.8125
+          ],
+          [
+            0.91796875,
+            0.5703125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Peg",
+      "kind": "constellation",
+      "name_lat": "Pegasus",
+      "name_en": "Winged Horse",
+      "name_cs": "Pegas",
+      "voice_key": "constellation.peg",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 1067,
+          "hr": 39
+        },
+        {
+          "hip": 113963,
+          "hr": 8781
+        },
+        {
+          "hip": 113881,
+          "hr": 8775
+        },
+        {
+          "hip": 112158,
+          "hr": 8650
+        },
+        {
+          "hip": 109352,
+          "hr": 8449
+        },
+        {
+          "hip": 112748,
+          "hr": 8684
+        },
+        {
+          "hip": 112440,
+          "hr": 8667
+        },
+        {
+          "hip": 109176,
+          "hr": 8430
+        },
+        {
+          "hip": 107354,
+          "hr": 8315
+        },
+        {
+          "hip": 112447,
+          "hr": 8665
+        },
+        {
+          "hip": 112029,
+          "hr": 8634
+        },
+        {
+          "hip": 109427,
+          "hr": 8450
+        },
+        {
+          "hip": 107315,
+          "hr": 8308
+        },
+        {
+          "hip": 677,
+          "hr": 15
+        },
+        {
+          "hip": 109410,
+          "hr": 8454
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Peg.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          12,
+          14,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.3203125,
+            0.080078125
+          ],
+          [
+            0.091796875,
+            0.552734375
+          ],
+          [
+            0.798828125,
+            0.681640625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Pic",
+      "kind": "constellation",
+      "name_lat": "Pictor",
+      "name_en": "Painter's Easel",
+      "name_cs": "Malíř",
+      "voice_key": "constellation.pic",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 32607,
+          "hr": 2550
+        },
+        {
+          "hip": 27530,
+          "hr": 2042
+        },
+        {
+          "hip": 27321,
+          "hr": 2020
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Pic.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.015625,
+            0.984375
+          ],
+          [
+            0.578125,
+            0.5390625
+          ],
+          [
+            0.65234375,
+            0.1484375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Per",
+      "kind": "constellation",
+      "name_lat": "Perseus",
+      "name_en": "Hero",
+      "name_cs": "Perseus",
+      "voice_key": "constellation.per",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 17448,
+          "hr": 1131
+        },
+        {
+          "hip": 18246,
+          "hr": 1203
+        },
+        {
+          "hip": 18614,
+          "hr": 1228
+        },
+        {
+          "hip": 18532,
+          "hr": 1220
+        },
+        {
+          "hip": 17358,
+          "hr": 1122
+        },
+        {
+          "hip": 15863,
+          "hr": 1017
+        },
+        {
+          "hip": 14328,
+          "hr": 915
+        },
+        {
+          "hip": 13268,
+          "hr": 834
+        },
+        {
+          "hip": 14576,
+          "hr": 936
+        },
+        {
+          "hip": 14354,
+          "hr": 921
+        },
+        {
+          "hip": 13254,
+          "hr": 840
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Per.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          3,
+          5,
+          10
+        ],
+        "anchor_uv": [
+          [
+            0.3203125,
+            0.630859375
+          ],
+          [
+            0.583984375,
+            0.341796875
+          ],
+          [
+            0.751953125,
+            0.75390625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Equ",
+      "kind": "constellation",
+      "name_lat": "Equuleus",
+      "name_en": "Little Horse",
+      "name_cs": "Koníček",
+      "voice_key": "constellation.equ",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 104521,
+          "hr": 8097
+        },
+        {
+          "hip": 104858,
+          "hr": 8123
+        },
+        {
+          "hip": 105570,
+          "hr": 8178
+        },
+        {
+          "hip": 104987,
+          "hr": 8131
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Equ.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          3,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.06640625,
+            0.703125
+          ],
+          [
+            0.58203125,
+            0.3359375
+          ],
+          [
+            0.625,
+            0.625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "CMi",
+      "kind": "constellation",
+      "name_lat": "Canis Minor",
+      "name_en": "Lesser Dog",
+      "name_cs": "Malý pes",
+      "voice_key": "constellation.cmi",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 37279,
+          "hr": 2943
+        },
+        {
+          "hip": 36188,
+          "hr": 2845
+        },
+        {
+          "hip": 37921,
+          "hr": 3008
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/CMi.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.375,
+            0.16796875
+          ],
+          [
+            0.39453125,
+            0.66796875
+          ],
+          [
+            0.71875,
+            0.484375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "LMi",
+      "kind": "constellation",
+      "name_lat": "Leo Minor",
+      "name_en": "Lesser Lion",
+      "name_cs": "Malý lev",
+      "voice_key": "constellation.lmi",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 53229,
+          "hr": 4247
+        },
+        {
+          "hip": 51233,
+          "hr": 4100
+        },
+        {
+          "hip": 49593,
+          "hr": 3974
+        },
+        {
+          "hip": 46952,
+          "hr": 3800
+        },
+        {
+          "hip": 50303,
+          "hr": 4024
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/LMi.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          3,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.03125,
+            0.15625
+          ],
+          [
+            0.8359375,
+            0.49609375
+          ],
+          [
+            0.23828125,
+            0.60546875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Vul",
+      "kind": "constellation",
+      "name_lat": "Vulpecula",
+      "name_en": "Fox",
+      "name_cs": "Lištička",
+      "voice_key": "constellation.vul",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 95771,
+          "hr": 7405
+        },
+        {
+          "hip": 98543,
+          "hr": 7653
+        },
+        {
+          "hip": 94703,
+          "hr": 7306
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Vul.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          0,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.13671875,
+            0.51953125
+          ],
+          [
+            0.6796875,
+            0.43359375
+          ],
+          [
+            0.9453125,
+            0.52734375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "UMi",
+      "kind": "constellation",
+      "name_lat": "Ursa Minor",
+      "name_en": "Little Bear",
+      "name_cs": "Malý medvěd",
+      "voice_key": "constellation.umi",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 11767,
+          "hr": 424
+        },
+        {
+          "hip": 85822,
+          "hr": 6789
+        },
+        {
+          "hip": 82080,
+          "hr": 6322
+        },
+        {
+          "hip": 77055,
+          "hr": 5903
+        },
+        {
+          "hip": 79822,
+          "hr": 6116
+        },
+        {
+          "hip": 75097,
+          "hr": 5735
+        },
+        {
+          "hip": 72607,
+          "hr": 5563
+        },
+        {
+          "hip": 59504,
+          "hr": 4646
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 3,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/UMi.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          0,
+          7,
+          4
+        ],
+        "anchor_uv": [
+          [
+            0.05859375,
+            0.078125
+          ],
+          [
+            0.75390625,
+            0.19921875
+          ],
+          [
+            0.36328125,
+            0.81640625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Phe",
+      "kind": "constellation",
+      "name_lat": "Phoenix",
+      "name_en": "Phoenix",
+      "name_cs": "Fénix",
+      "voice_key": "constellation.phe",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 5348,
+          "hr": 338
+        },
+        {
+          "hip": 5165,
+          "hr": 322
+        },
+        {
+          "hip": 2072,
+          "hr": 100
+        },
+        {
+          "hip": 7083,
+          "hr": 440
+        },
+        {
+          "hip": 8837,
+          "hr": 555
+        },
+        {
+          "hip": 6867,
+          "hr": 429
+        },
+        {
+          "hip": 2081,
+          "hr": 99
+        },
+        {
+          "hip": 765,
+          "hr": 25
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Phe.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          4,
+          7,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.21484375,
+            0.94921875
+          ],
+          [
+            0.81640625,
+            0.05859375
+          ],
+          [
+            0.89453125,
+            0.8359375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Psc",
+      "kind": "constellation",
+      "name_lat": "Pisces",
+      "name_en": "Fishes",
+      "name_cs": "Ryby",
+      "voice_key": "constellation.psc",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 4889,
+          "hr": 291
+        },
+        {
+          "hip": 5742,
+          "hr": 360
+        },
+        {
+          "hip": 6193,
+          "hr": 383
+        },
+        {
+          "hip": 7097,
+          "hr": 437
+        },
+        {
+          "hip": 8198,
+          "hr": 510
+        },
+        {
+          "hip": 9487,
+          "hr": 595
+        },
+        {
+          "hip": 8833,
+          "hr": 549
+        },
+        {
+          "hip": 7884,
+          "hr": 489
+        },
+        {
+          "hip": 7007,
+          "hr": 434
+        },
+        {
+          "hip": 4906,
+          "hr": 294
+        },
+        {
+          "hip": 3786,
+          "hr": 224
+        },
+        {
+          "hip": 1645,
+          "hr": 80
+        },
+        {
+          "hip": 118268,
+          "hr": 9072
+        },
+        {
+          "hip": 116771,
+          "hr": 8969
+        },
+        {
+          "hip": 116928,
+          "hr": 8984
+        },
+        {
+          "hip": 115738,
+          "hr": 8911
+        },
+        {
+          "hip": 114971,
+          "hr": 8852
+        },
+        {
+          "hip": 115830,
+          "hr": 8916
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 17,
+          "b": 13,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Psc.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          0,
+          5,
+          16
+        ],
+        "anchor_uv": [
+          [
+            0.046875,
+            0.203125
+          ],
+          [
+            0.216796875,
+            0.955078125
+          ],
+          [
+            0.939453125,
+            0.302734375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "PsA",
+      "kind": "constellation",
+      "name_lat": "Piscis Austrinus",
+      "name_en": "Southern Fish",
+      "name_cs": "Jižní ryba",
+      "voice_key": "constellation.psa",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 113368,
+          "hr": 8728
+        },
+        {
+          "hip": 111954,
+          "hr": 8628
+        },
+        {
+          "hip": 108661,
+          "hr": 8386
+        },
+        {
+          "hip": 107608,
+          "hr": 8326
+        },
+        {
+          "hip": 109422,
+          "hr": 8447
+        },
+        {
+          "hip": 111188,
+          "hr": 8576
+        },
+        {
+          "hip": 113246,
+          "hr": 8720
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/PsA.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          6,
+          3,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.7421875,
+            0.01953125
+          ],
+          [
+            0.3203125,
+            0.7890625
+          ],
+          [
+            0.921875,
+            0.359375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Vol",
+      "kind": "constellation",
+      "name_lat": "Volans",
+      "name_en": "Flying Fish",
+      "name_cs": "Létající ryba",
+      "voice_key": "constellation.vol",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 37504,
+          "hr": 3024
+        },
+        {
+          "hip": 34481,
+          "hr": 2736
+        },
+        {
+          "hip": 39794,
+          "hr": 3223
+        },
+        {
+          "hip": 35228,
+          "hr": 2803
+        },
+        {
+          "hip": 41312,
+          "hr": 3347
+        },
+        {
+          "hip": 44382,
+          "hr": 3615
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Vol.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          5,
+          3,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.21484375,
+            0.33203125
+          ],
+          [
+            0.8203125,
+            0.4765625
+          ],
+          [
+            0.80859375,
+            0.63671875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Pup",
+      "kind": "constellation",
+      "name_lat": "Puppis",
+      "name_en": "Stern",
+      "name_cs": "Lodní záď",
+      "voice_key": "constellation.pup",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 39757,
+          "hr": 3185
+        },
+        {
+          "hip": 38146,
+          "hr": 3043
+        },
+        {
+          "hip": 35264,
+          "hr": 2773
+        },
+        {
+          "hip": 31685,
+          "hr": 2451
+        },
+        {
+          "hip": 32768,
+          "hr": 2553
+        },
+        {
+          "hip": 36377,
+          "hr": 2878
+        },
+        {
+          "hip": 39429,
+          "hr": 3165
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": null
+    },
+    {
+      "id": "Ret",
+      "kind": "constellation",
+      "name_lat": "Reticulum",
+      "name_en": "Reticle",
+      "name_cs": "Síť",
+      "voice_key": "constellation.ret",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 19780,
+          "hr": 1336
+        },
+        {
+          "hip": 19921,
+          "hr": 1355
+        },
+        {
+          "hip": 18597,
+          "hr": 1247
+        },
+        {
+          "hip": 17440,
+          "hr": 1175
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Ret.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          2,
+          0,
+          1
+        ],
+        "anchor_uv": [
+          [
+            0.3671875,
+            0.4375
+          ],
+          [
+            0.609375,
+            0.6875
+          ],
+          [
+            0.125,
+            0.8671875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Sgr",
+      "kind": "constellation",
+      "name_lat": "Sagittarius",
+      "name_en": "Archer",
+      "name_cs": "Střelec",
+      "voice_key": "constellation.sgr",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 89931,
+          "hr": 6859
+        },
+        {
+          "hip": 90496,
+          "hr": 6913
+        },
+        {
+          "hip": 89642,
+          "hr": 6832
+        },
+        {
+          "hip": 90185,
+          "hr": 6879
+        },
+        {
+          "hip": 88635,
+          "hr": 6746
+        },
+        {
+          "hip": 87072,
+          "hr": 6616
+        },
+        {
+          "hip": 93506,
+          "hr": 7194
+        },
+        {
+          "hip": 92041,
+          "hr": 7039
+        },
+        {
+          "hip": 89341,
+          "hr": 6812
+        },
+        {
+          "hip": 93864,
+          "hr": 7234
+        },
+        {
+          "hip": 92855,
+          "hr": 7121
+        },
+        {
+          "hip": 93085,
+          "hr": 7150
+        },
+        {
+          "hip": 93683,
+          "hr": 7217
+        },
+        {
+          "hip": 94820,
+          "hr": 7304
+        },
+        {
+          "hip": 95168,
+          "hr": 7340
+        },
+        {
+          "hip": 96406,
+          "hr": 7431
+        },
+        {
+          "hip": 98688,
+          "hr": 7650
+        },
+        {
+          "hip": 98412,
+          "hr": 7623
+        },
+        {
+          "hip": 98032,
+          "hr": 7581
+        },
+        {
+          "hip": 95347,
+          "hr": 7348
+        },
+        {
+          "hip": 95294,
+          "hr": 7343
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 0,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 0,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 13,
+          "b": 14,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 15,
+          "thin": false
+        },
+        {
+          "a": 15,
+          "b": 16,
+          "thin": false
+        },
+        {
+          "a": 16,
+          "b": 17,
+          "thin": false
+        },
+        {
+          "a": 17,
+          "b": 18,
+          "thin": false
+        },
+        {
+          "a": 18,
+          "b": 19,
+          "thin": false
+        },
+        {
+          "a": 18,
+          "b": 20,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Sgr.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          14,
+          20,
+          5
+        ],
+        "anchor_uv": [
+          [
+            0.1875,
+            0.16015625
+          ],
+          [
+            0.599609375,
+            0.9609375
+          ],
+          [
+            0.98828125,
+            0.1953125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Sco",
+      "kind": "constellation",
+      "name_lat": "Scorpius",
+      "name_en": "Scorpion",
+      "name_cs": "Štír",
+      "voice_key": "constellation.sco",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 85927,
+          "hr": 6527
+        },
+        {
+          "hip": 86670,
+          "hr": 6580
+        },
+        {
+          "hip": 87073,
+          "hr": 6615
+        },
+        {
+          "hip": 86228,
+          "hr": 6553
+        },
+        {
+          "hip": 84143,
+          "hr": 6380
+        },
+        {
+          "hip": 82671,
+          "hr": 6262
+        },
+        {
+          "hip": 82514,
+          "hr": 6247
+        },
+        {
+          "hip": 82396,
+          "hr": 6241
+        },
+        {
+          "hip": 81266,
+          "hr": 6165
+        },
+        {
+          "hip": 80763,
+          "hr": 6134
+        },
+        {
+          "hip": 78401,
+          "hr": 5953
+        },
+        {
+          "hip": 78265,
+          "hr": 5944
+        },
+        {
+          "hip": 78820,
+          "hr": 5984
+        },
+        {
+          "hip": 82729,
+          "hr": 6271
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 12,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Sco.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          12,
+          0,
+          13
+        ],
+        "anchor_uv": [
+          [
+            0.873046875,
+            0.056640625
+          ],
+          [
+            0.12109375,
+            0.712890625
+          ],
+          [
+            0.423828125,
+            0.90234375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Ser",
+      "kind": "constellation",
+      "name_lat": "Serpens",
+      "name_en": "Serpent",
+      "name_cs": "Had",
+      "voice_key": "constellation.ser",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 77516,
+          "hr": 5881
+        },
+        {
+          "hip": 77622,
+          "hr": 5892
+        },
+        {
+          "hip": 77070,
+          "hr": 5854
+        },
+        {
+          "hip": 76276,
+          "hr": 5788
+        },
+        {
+          "hip": 77233,
+          "hr": 5867
+        },
+        {
+          "hip": 78072,
+          "hr": 5933
+        },
+        {
+          "hip": 77450,
+          "hr": 5879
+        },
+        {
+          "hip": 92946,
+          "hr": 7141
+        },
+        {
+          "hip": 89962,
+          "hr": 6869
+        },
+        {
+          "hip": 86565,
+          "hr": 6581
+        },
+        {
+          "hip": 86263,
+          "hr": 6561
+        },
+        {
+          "hip": 84880,
+          "hr": 6446
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        }
+      ],
+      "art": null
+    },
+    {
+      "id": "Sex",
+      "kind": "constellation",
+      "name_lat": "Sextans",
+      "name_en": "Sextant",
+      "name_cs": "Sextant",
+      "voice_key": "constellation.sex",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 51437,
+          "hr": 4119
+        },
+        {
+          "hip": 49641,
+          "hr": 3981
+        },
+        {
+          "hip": 48437,
+          "hr": 3909
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Sex.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          0,
+          1,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.203125,
+            0.421875
+          ],
+          [
+            0.53125,
+            0.28125
+          ],
+          [
+            0.921875,
+            0.65625
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Men",
+      "kind": "constellation",
+      "name_lat": "Mensa",
+      "name_en": "Table Mountain",
+      "name_cs": "Tabulová hora",
+      "voice_key": "constellation.men",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 25918,
+          "hr": 1953
+        },
+        {
+          "hip": 21949,
+          "hr": 1541
+        },
+        {
+          "hip": 29134,
+          "hr": 2221
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Men.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          1,
+          0,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.390625,
+            0.26171875
+          ],
+          [
+            0.69921875,
+            0.53125
+          ],
+          [
+            0.2109375,
+            0.71484375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Tau",
+      "kind": "constellation",
+      "name_lat": "Taurus",
+      "name_en": "Bull",
+      "name_cs": "Býk",
+      "voice_key": "constellation.tau",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 25428,
+          "hr": 1791
+        },
+        {
+          "hip": 21881,
+          "hr": 1497
+        },
+        {
+          "hip": 20889,
+          "hr": 1409
+        },
+        {
+          "hip": 21421,
+          "hr": 1457
+        },
+        {
+          "hip": 26451,
+          "hr": 1910
+        },
+        {
+          "hip": 20205,
+          "hr": 1346
+        },
+        {
+          "hip": 20455,
+          "hr": 1373
+        },
+        {
+          "hip": 18724,
+          "hr": 1239
+        },
+        {
+          "hip": 15900,
+          "hr": 1030
+        },
+        {
+          "hip": 20894,
+          "hr": 1412
+        },
+        {
+          "hip": 20648,
+          "hr": 1389
+        },
+        {
+          "hip": 17847,
+          "hr": 1178
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 11,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Tau.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          4,
+          8,
+          11
+        ],
+        "anchor_uv": [
+          [
+            0.025390625,
+            0.1796875
+          ],
+          [
+            0.779296875,
+            0.85546875
+          ],
+          [
+            0.74609375,
+            0.375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Tel",
+      "kind": "constellation",
+      "name_lat": "Telescopium",
+      "name_en": "Telescope",
+      "name_cs": "Dalekohled",
+      "voice_key": "constellation.tel",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 90568,
+          "hr": 6905
+        },
+        {
+          "hip": 90422,
+          "hr": 6897
+        },
+        {
+          "hip": 91589,
+          "hr": 0
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Tel.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          2,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.234375,
+            0.515625
+          ],
+          [
+            0.7890625,
+            0.3125
+          ],
+          [
+            0.828125,
+            0.71875
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Tuc",
+      "kind": "constellation",
+      "name_lat": "Tucana",
+      "name_en": "Toucan",
+      "name_cs": "Tukan",
+      "voice_key": "constellation.tuc",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 110130,
+          "hr": 8502
+        },
+        {
+          "hip": 114996,
+          "hr": 8848
+        },
+        {
+          "hip": 1599,
+          "hr": 77
+        },
+        {
+          "hip": 2484,
+          "hr": 126
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 3,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Tuc.png",
+        "size": [
+          256,
+          256
+        ],
+        "anchors_stars": [
+          3,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.20703125,
+            0.47265625
+          ],
+          [
+            0.6015625,
+            0.3359375
+          ],
+          [
+            0.875,
+            0.55078125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Tri",
+      "kind": "constellation",
+      "name_lat": "Triangulum",
+      "name_en": "Triangle",
+      "name_cs": "Trojúhelník",
+      "voice_key": "constellation.tri",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 10670,
+          "hr": 664
+        },
+        {
+          "hip": 10064,
+          "hr": 622
+        },
+        {
+          "hip": 8796,
+          "hr": 544
+        },
+        {
+          "hip": 10559,
+          "hr": 655
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Tri.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          1,
+          3,
+          2
+        ],
+        "anchor_uv": [
+          [
+            0.125,
+            0.328125
+          ],
+          [
+            0.1015625,
+            0.546875
+          ],
+          [
+            0.7578125,
+            0.609375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Tra",
+      "kind": "constellation",
+      "name_lat": "Triangulum Australe",
+      "name_en": "Southern Triangle",
+      "name_cs": "Jižní trojúhelník",
+      "voice_key": "constellation.tra",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 82273,
+          "hr": 6217
+        },
+        {
+          "hip": 74946,
+          "hr": 5671
+        },
+        {
+          "hip": 77952,
+          "hr": 5897
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Tra.png",
+        "size": [
+          128,
+          128
+        ],
+        "anchors_stars": [
+          2,
+          1,
+          0
+        ],
+        "anchor_uv": [
+          [
+            0.203125,
+            0.09375
+          ],
+          [
+            0.84375,
+            0.1171875
+          ],
+          [
+            0.46875,
+            0.828125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Aqr",
+      "kind": "constellation",
+      "name_lat": "Aquarius",
+      "name_en": "Water Bearer",
+      "name_cs": "Vodnář",
+      "voice_key": "constellation.aqr",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 106278,
+          "hr": 8232
+        },
+        {
+          "hip": 109074,
+          "hr": 8414
+        },
+        {
+          "hip": 110395,
+          "hr": 8518
+        },
+        {
+          "hip": 110960,
+          "hr": 8558
+        },
+        {
+          "hip": 111497,
+          "hr": 8597
+        },
+        {
+          "hip": 112961,
+          "hr": 8698
+        },
+        {
+          "hip": 114855,
+          "hr": 8841
+        },
+        {
+          "hip": 115438,
+          "hr": 8892
+        },
+        {
+          "hip": 110003,
+          "hr": 8499
+        },
+        {
+          "hip": 109139,
+          "hr": 8418
+        },
+        {
+          "hip": 111123,
+          "hr": 8573
+        },
+        {
+          "hip": 112716,
+          "hr": 8679
+        },
+        {
+          "hip": 113136,
+          "hr": 8709
+        },
+        {
+          "hip": 114341,
+          "hr": 8812
+        },
+        {
+          "hip": 102618,
+          "hr": 7950
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 11,
+          "b": 12,
+          "thin": false
+        },
+        {
+          "a": 12,
+          "b": 13,
+          "thin": false
+        },
+        {
+          "a": 14,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Aqr.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          7,
+          1,
+          14
+        ],
+        "anchor_uv": [
+          [
+            0.28125,
+            0.90625
+          ],
+          [
+            0.349609375,
+            0.19140625
+          ],
+          [
+            0.908203125,
+            0.095703125
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Vir",
+      "kind": "constellation",
+      "name_lat": "Virgo",
+      "name_en": "Maiden",
+      "name_cs": "Panna",
+      "voice_key": "constellation.vir",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 57380,
+          "hr": 4517
+        },
+        {
+          "hip": 60030,
+          "hr": 4681
+        },
+        {
+          "hip": 61941,
+          "hr": 4825
+        },
+        {
+          "hip": 65474,
+          "hr": 5056
+        },
+        {
+          "hip": 69427,
+          "hr": 5315
+        },
+        {
+          "hip": 69701,
+          "hr": 5338
+        },
+        {
+          "hip": 71957,
+          "hr": 5487
+        },
+        {
+          "hip": 66249,
+          "hr": 5107
+        },
+        {
+          "hip": 68520,
+          "hr": 5264
+        },
+        {
+          "hip": 72220,
+          "hr": 5511
+        },
+        {
+          "hip": 63090,
+          "hr": 4910
+        },
+        {
+          "hip": 63608,
+          "hr": 4932
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 10,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 11,
+          "thin": false
+        },
+        {
+          "a": 10,
+          "b": 2,
+          "thin": false
+        }
+      ],
+      "art": {
+        "file": "constellations/Vir.png",
+        "size": [
+          512,
+          512
+        ],
+        "anchors_stars": [
+          9,
+          0,
+          3
+        ],
+        "anchor_uv": [
+          [
+            0.126953125,
+            0.759765625
+          ],
+          [
+            0.88671875,
+            0.111328125
+          ],
+          [
+            0.66015625,
+            0.74609375
+          ]
+        ]
+      }
+    },
+    {
+      "id": "Vel",
+      "kind": "constellation",
+      "name_lat": "Vela",
+      "name_en": "Sails",
+      "name_cs": "Plachty",
+      "voice_key": "constellation.vel",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 39953,
+          "hr": 3207
+        },
+        {
+          "hip": 42536,
+          "hr": 3447
+        },
+        {
+          "hip": 42913,
+          "hr": 3485
+        },
+        {
+          "hip": 45941,
+          "hr": 3734
+        },
+        {
+          "hip": 48774,
+          "hr": 3940
+        },
+        {
+          "hip": 52727,
+          "hr": 4216
+        },
+        {
+          "hip": 51986,
+          "hr": 4167
+        },
+        {
+          "hip": 50191,
+          "hr": 4023
+        },
+        {
+          "hip": 46651,
+          "hr": 3786
+        },
+        {
+          "hip": 44816,
+          "hr": 3634
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 7,
+          "thin": false
+        },
+        {
+          "a": 7,
+          "b": 8,
+          "thin": false
+        },
+        {
+          "a": 8,
+          "b": 9,
+          "thin": false
+        },
+        {
+          "a": 9,
+          "b": 0,
+          "thin": false
+        }
+      ],
+      "art": null
+    }
+  ],
+  "asterisms": [
+    {
+      "id": "BDr",
+      "kind": "asterism",
+      "name_lat": "Ursa Major",
+      "name_en": "Big Dipper (Plough)",
+      "name_cs": "Velký vůz",
+      "voice_key": "asterism.big_dipper",
+      "fact_cs": "",
+      "stars": [
+        {
+          "hip": 67301,
+          "hr": 5191
+        },
+        {
+          "hip": 65378,
+          "hr": 5054
+        },
+        {
+          "hip": 62956,
+          "hr": 4905
+        },
+        {
+          "hip": 59774,
+          "hr": 4660
+        },
+        {
+          "hip": 54061,
+          "hr": 4301
+        },
+        {
+          "hip": 53910,
+          "hr": 4295
+        },
+        {
+          "hip": 58001,
+          "hr": 4554
+        }
+      ],
+      "lines": [
+        {
+          "a": 0,
+          "b": 1,
+          "thin": false
+        },
+        {
+          "a": 1,
+          "b": 2,
+          "thin": false
+        },
+        {
+          "a": 2,
+          "b": 3,
+          "thin": false
+        },
+        {
+          "a": 3,
+          "b": 4,
+          "thin": false
+        },
+        {
+          "a": 4,
+          "b": 5,
+          "thin": false
+        },
+        {
+          "a": 5,
+          "b": 6,
+          "thin": false
+        },
+        {
+          "a": 6,
+          "b": 3,
+          "thin": false
+        }
+      ],
+      "art": null,
+      "parent": "UMa"
+    }
+  ]
+}

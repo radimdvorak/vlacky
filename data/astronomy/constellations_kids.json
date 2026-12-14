@@ -1,0 +1,31 @@
+{
+  "format": "Kids subset of constellations.json (Etapa IV): ids in display/preference order",
+  "source_commit": "2d80ce70984c14bba7da2d31a0f9b27e292861c9",
+  "kids": [
+    "UMa",
+    "UMi",
+    "Leo",
+    "Cnc",
+    "Tau",
+    "Ari",
+    "Gem",
+    "Cyg",
+    "Aql",
+    "Peg",
+    "Del",
+    "Dra",
+    "Lep",
+    "CMa",
+    "CMi",
+    "Psc",
+    "Ori",
+    "Cas",
+    "Lyr",
+    "And"
+  ],
+  "dropped_from_candidates": [
+    "Sco",
+    "Vul"
+  ],
+  "rationale": "See work/astronomical-sky-iv-data.md section 3 (recognizability, 49N visibility, seasons)."
+}

@@ -1,0 +1,17 @@
+DATA LICENSE SCOPE -- constellation catalog and artwork (Etapa IV-A/B)
+
+CC BY-SA 4.0 applies to the derived data files in this folder:
+  constellations.json, constellations_kids.json, constellation_stars.bin
+(lines, anchors and names from the Stellarium "western" sky culture,
+"Text and data: CC BY-SA" per western/description.md at the pinned commit;
+star coordinates from HYG Database v4.1, CC BY-SA 4.0 as for
+hyg_stars.bin, whose full license text is in LICENSE in this folder).
+
+Free Art License 1.3 applies to the derived artwork files:
+  constellations/*.png
+(illustrations by Johan Meuris for Stellarium; full license text in
+LICENSE-FAL-1.3.txt in this folder, unmodified. Modifications: luminance
+extraction, optional Lanczos downscale to the tier cap, PNG re-encode;
+see CONSTELLATIONS_ATTRIBUTION.txt.)
+
+The game code in this repository remains licensed under the MIT License.

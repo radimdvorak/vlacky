@@ -41,6 +41,21 @@ var milky_way_style := ""
 ## small Czech name after a selection off by default (picture-only).
 var compass := true
 var names_enabled := false
+## Constellation lines/artwork (Etapa IV-A/B): device preferences, both
+## OFF by default outside the observation mode (the layer and its
+## catalog stay unloaded until the player -- or a CLI override --
+## switches a mode on; the Sky Explorer stages its own defaults
+## while active, see sky_explorer.gd). `constellation_selected` is
+## runtime-only session state (the explorer stage owns the
+## selection); it is deliberately not persisted in to_dict.
+const CONSTELLATION_LINE_MODES := ["off", "all", "selected"]
+const CONSTELLATION_ART_MODES := ["off", "selected", "all"]
+const CONSTELLATION_SCOPES := ["kids", "full"]
+var constellation_lines_mode := "off"
+var constellation_art_mode := "off"
+var constellation_style := "B"
+var constellation_scope := "kids"
+var constellation_selected := ""
 ## Renderer request for the star sphere ("auto" default): forced by
 ## --sky-renderer= for tests and fallback verification; RenderOptions and
 ## the device capability decide the outcome of "auto".
@@ -157,6 +172,10 @@ func to_dict() -> Dictionary:
 		"compass": compass,
 		"names_enabled": names_enabled,
 		"milky_way_style": milky_way_style,
+		"constellation_lines_mode": constellation_lines_mode,
+		"constellation_art_mode": constellation_art_mode,
+		"constellation_style": constellation_style,
+		"constellation_scope": constellation_scope,
 		"twinkle_enabled": twinkle_enabled,
 		"latitude_deg": latitude_deg,
 		"longitude_deg": longitude_deg,
@@ -199,6 +218,14 @@ func from_dict(values: Dictionary) -> void:
 			milky_way_style = milky_style_value
 		elif milky_style_value == "":
 			milky_way_style = ""
+	if values.get("constellation_lines_mode", "") in CONSTELLATION_LINE_MODES:
+		constellation_lines_mode = values["constellation_lines_mode"]
+	if values.get("constellation_art_mode", "") in CONSTELLATION_ART_MODES:
+		constellation_art_mode = values["constellation_art_mode"]
+	if values.get("constellation_style", "") in MOON_STYLES:
+		constellation_style = values["constellation_style"]
+	if values.get("constellation_scope", "") in CONSTELLATION_SCOPES:
+		constellation_scope = values["constellation_scope"]
 	if values.get("latitude_deg") is float or values.get("latitude_deg") is int:
 		latitude_deg = clampf(float(values["latitude_deg"]), -90.0, 90.0)
 	if values.get("longitude_deg") is float or values.get("longitude_deg") is int:
@@ -273,6 +300,9 @@ static func parse_sky_datetime(text: String) -> Dictionary:
 ## --sky-renderer=auto|shader|standard|off, --moon-style=A|B|C,
 ## --sky-milky-way=on|off|1|0|true|false, --sky-planets=on|off|1|0|true|false,
 ## --milky-way-style=A|B|C|auto, --sky-compass=on|off, --sky-names=on|off,
+## --sky-constellation-lines=off|all|selected,
+## --sky-constellation-art=off|selected|all, --sky-constellation-style=A|B|C,
+## --sky-constellation-scope=kids|full, --sky-constellation-select=<IAU id|none>,
 ## --seasonal-day-length=, --sky-seasonal-day-length=.
 func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 	var applied := false
@@ -364,6 +394,34 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 				applied = true
 			elif value == "AUTO":
 				milky_way_style = ""
+				applied = true
+		elif argument.begins_with("--sky-constellation-lines="):
+			var value := argument.trim_prefix("--sky-constellation-lines=")
+			if value in CONSTELLATION_LINE_MODES:
+				constellation_lines_mode = value
+				applied = true
+		elif argument.begins_with("--sky-constellation-art="):
+			var value := argument.trim_prefix("--sky-constellation-art=")
+			if value in CONSTELLATION_ART_MODES:
+				constellation_art_mode = value
+				applied = true
+		elif argument.begins_with("--sky-constellation-style="):
+			var value := argument.trim_prefix("--sky-constellation-style=").to_upper()
+			if value in MOON_STYLES:
+				constellation_style = value
+				applied = true
+		elif argument.begins_with("--sky-constellation-scope="):
+			var value := argument.trim_prefix("--sky-constellation-scope=")
+			if value in CONSTELLATION_SCOPES:
+				constellation_scope = value
+				applied = true
+		elif argument.begins_with("--sky-constellation-select="):
+			var value := argument.trim_prefix("--sky-constellation-select=").strip_edges()
+			if value.to_lower() in ["none", "off", ""]:
+				constellation_selected = ""
+				applied = true
+			elif value.length() <= 8:
+				constellation_selected = value
 				applied = true
 		elif argument.begins_with("--sky-renderer="):
 			var value := argument.trim_prefix("--sky-renderer=")
