@@ -11,6 +11,8 @@ extends RefCounted
 const Planets := preload("res://scripts/astronomy/planets.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
+const PlanetDisc := preload("res://scripts/astronomy/planet_disc.gd")
 
 const POS_TOL_DEG := 0.10
 const ECL_TOL_DEG := 0.15
@@ -27,6 +29,7 @@ static func run(check: Callable) -> void:
 		_retrograde_checks(check, references["positions"])
 	_api_checks(check)
 	_extra_checks(check)
+	_telescope_checks(check)
 	_timing_checks(check)
 
 
@@ -359,3 +362,185 @@ static func _timing_checks(check: Callable) -> void:
 	var median_us: float = batch_us[batch_us.size() / 2]
 	print("Planets timing: all 5 naked-eye planets median %.0f us per call (sink %.1f)" % [median_us, sink])
 	check.call(median_us < 1000.0, "Five naked-eye planets compute in under 1 ms (median %.0f us, target < 500)" % median_us)
+
+
+## Telescope model (IV-E1) against tools/astronomy/telescope_references.json
+## (JPL Horizons DE441, fetched by fetch_planet_references.py --telescope).
+## Task tolerances: Galilean-moon tangent-plane offset from Jupiter
+## <= 0.01 deg (the IMCCE L1 theory behind Astronomy Engine's
+## JupiterMoons is arcsecond-class, so this is a wide guard), Saturn
+## ring latitude B and axis PA <= 0.2 deg, |B| <= 0.1 deg at the
+## 2025-03-23 crossing, Jupiter axis PA <= 0.5 deg, Venus illuminated
+## fraction <= 0.01 and angular diameter <= 2 %.
+const MOON_OFFSET_TOL_DEG := 0.01
+const RING_B_TOL_DEG := 0.2
+const RING_PA_TOL_DEG := 0.2
+const JUPITER_PA_TOL_DEG := 0.5
+const DISC_ILLUM_TOL := 0.01
+const DISC_DIAM_REL_TOL := 0.02
+
+
+static func _telescope_checks(check: Callable) -> void:
+	var file := FileAccess.open("res://tools/astronomy/telescope_references.json", FileAccess.READ)
+	check.call(file != null, "Telescope Horizons references file is present")
+	if file == null:
+		return
+	var parsed: Variant = JSON.parse_string(file.get_as_text())
+	check.call(parsed is Dictionary and (parsed as Dictionary).has("instants"), "Telescope references JSON parses with instants")
+	if not (parsed is Dictionary):
+		return
+	var instants: Array = (parsed as Dictionary)["instants"]
+	check.call(instants.size() >= 6, "Telescope references cover at least 6 instants (got %d)" % instants.size())
+	var max_moon_err := 0.0
+	var max_b_err := 0.0
+	var max_sat_pa_err := 0.0
+	var max_jup_pa_err := 0.0
+	var max_venus_illum_err := 0.0
+	var max_venus_diam_rel := 0.0
+	var max_disc_diam_rel := 0.0
+	var moon_values := 0
+	for entry_v in instants:
+		var entry: Dictionary = entry_v
+		var jd := float(entry["jd_utc"])
+		var lat := float(entry["lat_deg"])
+		var lon := float(entry["lon_deg"])
+		var label := String(entry["label"])
+		var jupiter_data: Dictionary = Planets.planet_state("jupiter", jd, lat, lon)
+		var jm: Dictionary = JupiterMoons.jupiter_moons(jd, lat, lon, jupiter_data)
+		check.call((jm["moons"] as Array).size() == 4, "%s telescope model returns 4 Galilean moons" % label)
+		var moons_ref: Dictionary = entry["moons"]
+		for moon in jm["moons"]:
+			var m: Dictionary = moon
+			var key := String(m["body_key"])
+			var ref: Dictionary = moons_ref[key]
+			moon_values += 1
+			var err_arcsec := sqrt(pow(float(m["offset_east_arcsec"]) - float(ref["offset_east_arcsec"]), 2.0)
+				+ pow(float(m["offset_north_arcsec"]) - float(ref["offset_north_arcsec"]), 2.0))
+			max_moon_err = maxf(max_moon_err, err_arcsec)
+			check.call(err_arcsec / 3600.0 <= MOON_OFFSET_TOL_DEG,
+				"%s %s offset from Jupiter within %.3f deg (err %.2f arcsec)" % [label, key, MOON_OFFSET_TOL_DEG, err_arcsec])
+			check.call(String(m["horizons_id"]) == JupiterMoons.HORIZONS_IDS[key],
+				"%s %s carries Horizons id %s" % [label, key, String(JupiterMoons.HORIZONS_IDS[key])])
+			check.call(absf(float(m["separation_arcsec"]) - float(ref["separation_arcsec"])) / 3600.0 <= MOON_OFFSET_TOL_DEG,
+				"%s %s separation matches Horizons (got %.1f want %.1f arcsec)" % [label, key, float(m["separation_arcsec"]), float(ref["separation_arcsec"])])
+		# Disc geometry from the same instant/place.
+		var saturn_data: Dictionary = Planets.planet_state("saturn", jd, lat, lon)
+		var sat_disc: Dictionary = PlanetDisc.disc_state("saturn", jd, lat, lon, saturn_data)
+		var sat_ref: Dictionary = entry["saturn"]
+		var err_b := absf(float(sat_disc["ring_opening_deg"]) - float(sat_ref["ring_lat_centric_deg"]))
+		max_b_err = maxf(max_b_err, err_b)
+		check.call(err_b <= RING_B_TOL_DEG,
+			"%s Saturn ring latitude B within %.2f deg of Horizons-derived centric B (err %.4f, got %.3f want %.3f)" % [label, RING_B_TOL_DEG, err_b, float(sat_disc["ring_opening_deg"]), float(sat_ref["ring_lat_centric_deg"])])
+		var err_sat_pa := _angle_diff_deg(float(sat_disc["axis_pa_deg"]), float(sat_ref["np_ang_deg"]))
+		max_sat_pa_err = maxf(max_sat_pa_err, err_sat_pa)
+		check.call(err_sat_pa <= RING_PA_TOL_DEG,
+			"%s Saturn axis PA within %.2f deg of Horizons NP.ang (err %.4f)" % [label, RING_PA_TOL_DEG, err_sat_pa])
+		if label == "saturn_ring_crossing_2025_03_23":
+			check.call(absf(float(sat_disc["ring_opening_deg"])) <= 0.1,
+				"Saturn ring-plane crossing 2025-03-23: model |B| <= 0.1 deg (got %.4f)" % float(sat_disc["ring_opening_deg"]))
+			check.call(absf(float(sat_ref["sub_lat_deg"])) <= 0.1,
+				"Horizons planetodetic sub-latitude at the crossing is ~0 (got %.4f)" % float(sat_ref["sub_lat_deg"]))
+		var jup_disc: Dictionary = PlanetDisc.disc_state("jupiter", jd, lat, lon, jupiter_data)
+		var jup_ref: Dictionary = entry["jupiter"]
+		var err_jup_pa := _angle_diff_deg(float(jup_disc["axis_pa_deg"]), float(jup_ref["np_ang_deg"]))
+		max_jup_pa_err = maxf(max_jup_pa_err, err_jup_pa)
+		check.call(err_jup_pa <= JUPITER_PA_TOL_DEG,
+			"%s Jupiter axis PA within %.2f deg of Horizons NP.ang (err %.4f)" % [label, JUPITER_PA_TOL_DEG, err_jup_pa])
+		for key in ["venus", "mercury", "mars"]:
+			var disc: Dictionary = PlanetDisc.disc_state(key, jd, lat, lon)
+			var ref_d: Dictionary = entry[key]
+			var tag := "%s %s" % [label, key]
+			if ref_d["illu_pct"] != null:
+				var err_illum := absf(float(disc["illuminated_fraction"]) - float(ref_d["illu_pct"]) / 100.0)
+				if key == "venus":
+					max_venus_illum_err = maxf(max_venus_illum_err, err_illum)
+				check.call(err_illum <= DISC_ILLUM_TOL,
+					"%s illuminated fraction within %.2f of Horizons Illu%% (err %.5f)" % [tag, DISC_ILLUM_TOL, err_illum])
+			if ref_d["ang_diam_arcsec"] != null:
+				var rel := absf(float(disc["angular_diameter_arcsec"]) - float(ref_d["ang_diam_arcsec"])) / float(ref_d["ang_diam_arcsec"])
+				max_disc_diam_rel = maxf(max_disc_diam_rel, rel)
+				if key == "venus":
+					max_venus_diam_rel = maxf(max_venus_diam_rel, rel)
+				check.call(rel <= DISC_DIAM_REL_TOL,
+					"%s angular diameter within %.0f%% of Horizons Ang-diam (rel err %.4f%%)" % [tag, DISC_DIAM_REL_TOL * 100.0, rel * 100.0])
+	print("Telescope vs Horizons: max moon offset err %.2f arcsec over %d values" % [max_moon_err, moon_values])
+	print("Telescope discs: max Saturn B err %.4f deg, Saturn PA err %.4f deg, Jupiter PA err %.4f deg" % [max_b_err, max_sat_pa_err, max_jup_pa_err])
+	print("Telescope Venus: max illuminated err %.5f, max diameter rel err %.4f%% (all discs %.4f%%)" % [max_venus_illum_err, max_venus_diam_rel * 100.0, max_disc_diam_rel * 100.0])
+	_telescope_api_checks(check)
+
+
+static func _telescope_api_checks(check: Callable) -> void:
+	var jd := SkyMath.julian_date(2026, 7, 15, 20, 0, 0.0, 0)
+	var jd_tt := SunMoon.jd_tt_from_utc(jd)
+	check.call(JupiterMoons.jovicentric_position_au("titan", jd_tt) == Vector3.ZERO,
+		"Unknown Jupiter moon returns a zero jovicentric vector")
+	check.call(PlanetDisc.disc_state("uranus", jd, 49.0, 16.0).is_empty(),
+		"Disc state is empty for Uranus (telescope covers Mercury..Saturn)")
+	check.call(PlanetDisc.disc_state("pluto", jd, 49.0, 16.0).is_empty(),
+		"Disc state is empty for unknown bodies")
+	# Jovicentric distances stay near the known semi-major axes.
+	var jm: Dictionary = JupiterMoons.jupiter_moons(jd, 49.0, 16.0)
+	var expected_au := {"io": 0.00282, "europa": 0.00449, "ganymede": 0.00716, "callisto": 0.01259}
+	for moon in jm["moons"]:
+		var m: Dictionary = moon
+		var key := String(m["body_key"])
+		check.call(absf(float(m["jovicentric_distance_au"]) - float(expected_au[key])) < 0.08 * float(expected_au[key]),
+			"%s jovicentric distance near its orbit (%.5f AU)" % [key, float(m["jovicentric_distance_au"])])
+		check.call(absf((m["dir"] as Vector3).length() - 1.0) < 1e-6,
+			"%s world dir is a unit vector" % key)
+	# Precomputed Jupiter centre gives the identical moon picture.
+	var jm2: Dictionary = JupiterMoons.jupiter_moons(jd, 49.0, 16.0, Planets.planet_state("jupiter", jd, 49.0, 16.0))
+	var identical := true
+	for i in 4:
+		var a: Dictionary = (jm["moons"] as Array)[i]
+		var b: Dictionary = (jm2["moons"] as Array)[i]
+		identical = identical and absf(float(a["offset_east_arcsec"]) - float(b["offset_east_arcsec"])) < 1e-9 \
+			and absf(float(a["offset_north_arcsec"]) - float(b["offset_north_arcsec"])) < 1e-9
+	check.call(identical, "Precomputed Jupiter centre gives identical moon offsets")
+	# Transit and occultation both occur for Io over a few months.
+	var jd0 := SkyMath.julian_date(2026, 1, 1, 0, 0, 0.0, 0)
+	var io_front := 0
+	var io_behind := 0
+	for step in 365:
+		var scan: Dictionary = JupiterMoons.jupiter_moons(jd0 + float(step) * 0.25, 49.0, 16.0)
+		var io: Dictionary = (scan["moons"] as Array)[0]
+		io_front += 1 if bool(io["in_front_of_disc"]) else 0
+		io_behind += 1 if bool(io["behind_disc"]) else 0
+	check.call(io_front >= 1, "Io transits Jupiter's disc during the scan (samples %d)" % io_front)
+	check.call(io_behind >= 1, "Io is occulted by Jupiter during the scan (samples %d)" % io_behind)
+	# Disc API: axis/bright-limb angles stay in [0, 360) for all five.
+	for key in PlanetDisc.DISC_BODIES:
+		var disc: Dictionary = PlanetDisc.disc_state(key, jd, 49.0, 16.0)
+		check.call(float(disc["axis_pa_deg"]) >= 0.0 and float(disc["axis_pa_deg"]) < 360.0,
+			"%s axis PA in [0, 360) (%.2f)" % [key, float(disc["axis_pa_deg"])])
+		check.call(float(disc["bright_limb_pa_deg"]) >= 0.0 and float(disc["bright_limb_pa_deg"]) < 360.0,
+			"%s bright-limb PA in [0, 360) (%.2f)" % [key, float(disc["bright_limb_pa_deg"])])
+		check.call(float(disc["pole_pa_deg"]) == float(disc["axis_pa_deg"]),
+			"%s pole PA aliases the axis PA" % key)
+	# Saturn ring keys and the sign flip of B across the 2025 crossing.
+	var sat: Dictionary = PlanetDisc.disc_state("saturn", jd, 49.0, 16.0)
+	for rkey in ["ring_opening_deg", "ring_axis_pa_deg", "ring_outer_radius_km", "ring_outer_ratio", "ring_outer_angular_diameter_deg"]:
+		check.call(sat.has(rkey), "Saturn disc carries '%s'" % rkey)
+	check.call(absf(float(sat["ring_outer_ratio"]) - 136775.0 / 60268.0) < 1.0e-9,
+		"Saturn ring outer ratio is 136775 km / equatorial radius (%.4f)" % float(sat["ring_outer_ratio"]))
+	var sat_2017: Dictionary = PlanetDisc.disc_state("saturn", SkyMath.julian_date(2017, 7, 15, 20, 0, 0.0, 0), 49.0, 16.0)
+	check.call(float(sat_2017["ring_opening_deg"]) > 15.0,
+		"Saturn B positive and wide open in 2017 (%.2f deg)" % float(sat_2017["ring_opening_deg"]))
+	check.call(float(sat["ring_opening_deg"]) < -5.0,
+		"Saturn B negative after the 2025 crossing (%.2f deg)" % float(sat["ring_opening_deg"]))
+	# Telescope batch timing guard (debug headless, generous ceiling).
+	var _warm: Dictionary = JupiterMoons.jupiter_moons(jd, 49.0, 16.0)
+	var batch_us: Array[float] = []
+	var sink := 0.0
+	for batch in 7:
+		var started := Time.get_ticks_usec()
+		for i in 20:
+			var res: Dictionary = JupiterMoons.jupiter_moons(jd + float(i) * 0.01, 49.0, 16.0)
+			sink += float((res["moons"] as Array)[0]["separation_arcsec"])
+			for key in PlanetDisc.DISC_BODIES:
+				sink += float(PlanetDisc.disc_state(key, jd + float(i) * 0.01, 49.0, 16.0)["angular_diameter_deg"])
+		batch_us.append(float(Time.get_ticks_usec() - started) / 20.0)
+	batch_us.sort()
+	var median_us: float = batch_us[batch_us.size() / 2]
+	print("Telescope timing: moons + 5 discs median %.0f us per call (sink %.1f)" % [median_us, sink])
+	check.call(median_us < 5000.0, "Moons plus five discs compute in under 5 ms (median %.0f us)" % median_us)

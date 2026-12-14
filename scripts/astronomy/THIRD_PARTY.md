@@ -53,6 +53,19 @@ stejného principu jako `Astronomy_CorrectLightTravel` v originálu.
 Zbytek knihovny (Měsíc, zatmění, hvězdy, vyhledávání událostí) není
 součástí tohoto portu u planet (Měsíc má vlastní sekci výše).
 
+## Astronomy Engine – Jupiterovy měsíce (`jupiter_moons.gd`: Io–Callisto)
+
+Polohy Galileových měsíců v `jupiter_moons.gd` jsou GDScript portem funkce
+`JupiterMoons` z knihovny [Astronomy Engine](https://github.com/cosinekitty/astronomy)
+od Dona Crosse (MIT License – plný text je uveden v první sekci pro Měsíc;
+revize `865d3da7d8112bbc7911238052c6af4aaf877181`). Převzaty jsou harmonické
+řady IMCCE analytické teorie L1 (Duriez, Lainey, Vienne; původní FORTRAN
+ELEM2PV na ftp.imcce.fr), převod elementů na jovicentrické polohy
+(`JupiterMoon_elem2pv`) a pevná rotace JUP→EQJ (`Rotation_JUP_EQJ`, aplikovaná
+v konvenci sloupcového násobení upstream `RotateState`). Korekce světelného
+času dolní větve je provedena iterativně na rozsahu systému Jupiter–pozemský
+pozorovatel, jak upstream dokumentace pro `JupiterMoons` vyžaduje.
+
 ## NASA SVS CGI Moon Kit – povrchová mapa Měsíce (`data/astronomy/moon_surface_512.png`)
 
 Zmenšená odvozenina (512×256 px, Lanczos z 1024×512) barevné mapy
@@ -108,3 +121,12 @@ reprodukovatelný import: `tools/astronomy/build_milky_way.py`.
   Merkur–Neptun a Slunce, efemerida DE441, veřejná doména USA) slouží jen
   jako nezávislé zkušební hodnoty pro `tests/planet_checks.gd`. Hra síť
   nikdy nepoužívá.
+- NASA JPL Horizons API (DE441) přes
+  `tools/astronomy/fetch_planet_references.py --telescope`; výsledek
+  `tools/astronomy/telescope_references.json` (Jupiter a Galileovy měsíce
+  501–504, Saturnovy prstence a poziční úhly, Venuše/Merkur/Mars) slouží jen
+  jako nezávislé zkušební hodnoty pro telescope sekci `tests/planet_checks.gd`.
+  Hra síť nikdy nepoužívá.
+- Póly a poloměry planet v `planet_disc.gd`: hodnoty IAU WGCCRE podle
+  generického PCK NAIF `pck00010.tpc` (modely rotace IAU 2009, stejné, jaké
+  Horizons používá pro sub-latitude a NP.ang).
