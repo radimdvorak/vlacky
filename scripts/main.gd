@@ -4143,6 +4143,7 @@ func _set_day_phase(phase: String) -> void:
 	# restarts at that phase's anchor by design.
 	var keep_instant := _day_auto and phase == _day_phase
 	var jd_before := 0.0
+	var progress_before := _day_progress
 	if keep_instant:
 		var sky_time := sky_state.time
 		sky_time.clock_mode = "auto"
@@ -4155,9 +4156,14 @@ func _set_day_phase(phase: String) -> void:
 	_ensure_day_events()
 	if keep_instant:
 		_land_manual_on_jd(jd_before)
+		# Keep the automatic progress as well (day_progress is not
+		# in history snapshots, the live value carries it): undoing
+		# this pick returns to automatic mode at the same progress
+		# instead of the phase anchor's.
+		_day_progress = progress_before
 	else:
 		sky_state.time.set_manual_phase(phase)
-	_day_progress = sky_state.time.progress_for_jd(sky_state.time.manual_anchor_jd()) if sky_state.time.manual_anchor_jd() > 0.0 else sky_state.time.anchor_progress(phase)
+		_day_progress = sky_state.time.progress_for_jd(sky_state.time.manual_anchor_jd()) if sky_state.time.manual_anchor_jd() > 0.0 else sky_state.time.anchor_progress(phase)
 	sky_state.time.set_clock_progress(_day_progress)
 	_apply_environment()
 	if record_object_history:
@@ -4360,7 +4366,9 @@ func _day_offset_for_date(date: Array) -> int:
 
 
 func _day_key_for_date(date: Array) -> String:
-	return "%d-%02d-%02d|%d|%.4f|%.4f" % [int(date[0]), int(date[1]), int(date[2]), _day_offset_for_date(date), sky_state.latitude_deg, sky_state.longitude_deg]
+	# The window-rule tag separates EU-rule windows from fixed-offset
+	# ones at the same date+offset in the cache and the prefetch.
+	return "%d-%02d-%02d|%d|%s|%.4f|%.4f" % [int(date[0]), int(date[1]), int(date[2]), _day_offset_for_date(date), sky_state.time.window_rule_tag(), sky_state.latitude_deg, sky_state.longitude_deg]
 
 
 func _events_for_date(date: Array) -> Dictionary:

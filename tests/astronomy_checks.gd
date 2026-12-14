@@ -356,6 +356,10 @@ static func _time_checks(check: Callable) -> void:
 	var cli = SkyState.new()
 	check.call(cli.apply_cli_arguments(PackedStringArray(["--sky-datetime=2026-07-15T22:30:00", "--sky-tz=120", "--sky-style=vivid", "--sky-lat=49.5", "--sky-lon=16.5", "--sky-twinkle=0", "--sky-time-scale=60"])), "Valid --sky-* CLI overrides apply")
 	check.call(cli.time_mode == "custom" and cli.custom_month == 7 and cli.utc_offset_minutes == 120 and cli.style_preset == "vivid" and not cli.twinkle_enabled and absf(cli.time_scale - 60.0) < 1e-9, "CLI datetime, zone, style, twinkle and scale land in the state")
+	check.call(cli.time.custom_offset_explicit, "CLI --sky-tz marks the custom offset explicit (common setter)")
+	var tz_only = SkyState.new()
+	tz_only.apply_cli_arguments(PackedStringArray(["--sky-tz=60"]))
+	check.call(tz_only.utc_offset_minutes == 60 and tz_only.time.custom_offset_explicit, "CLI --sky-tz=60 alone marks the offset explicit")
 	check.call(absf(cli.resolve_jd_utc() - SkyMath.julian_date(2026, 7, 15, 22, 30, 0.0, 120)) < 1e-9, "CLI custom instant resolves to the requested JD")
 	cli.apply_cli_arguments(PackedStringArray(["--sky-renderer=standard"]))
 	check.call(cli.sky_renderer_request == "standard", "CLI --sky-renderer forces the standard fallback")
@@ -941,8 +945,18 @@ static func _preference_checks(check: Callable) -> void:
 	reloaded.from_dict(GraphicsSettings.load_sky(path))
 	check.call(reloaded.sky_mode == "classic" and reloaded.style_preset == "vivid" and reloaded.time_mode == "custom" and absf(reloaded.latitude_deg - 48.5) < 1e-9 and reloaded.utc_offset_minutes == -300 and absf(reloaded.night_hour - 21.5) < 1e-9, "Sky preferences reload into a fresh state")
 	check.call(reloaded.custom_year == 2028 and reloaded.custom_month == 2 and reloaded.custom_day == 29 and reloaded.custom_hour == 23 and reloaded.custom_minute == 59 and absf(reloaded.custom_second - 58.5) < 1e-9, "Custom datetime and its zone persist through the preference dict")
+	check.call(reloaded.time.custom_offset_explicit and stored.get("custom_offset_explicit") == true, "Explicit custom offset flag persists through preferences")
 	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
 	check.call(defaults.get("sky_mode") == "astronomical" and defaults.get("style_preset") == "storybook", "A missing preferences file yields the astronomical defaults")
+	check.call(defaults.get("custom_offset_explicit") == false, "Defaulted offset in a missing file is not explicit")
+	# Presence in an older file without the flag key still counts
+	# as explicit; an explicit false in the file wins over presence.
+	var legacy_path := directory.path_join("legacy-graphics.cfg")
+	check.call(GraphicsSettings.save_sky(legacy_path, {"utc_offset_minutes": -300}) == OK, "Legacy sky preferences save (temp dir)")
+	check.call(GraphicsSettings.load_sky(legacy_path).get("custom_offset_explicit") == true, "Offset present in an older preferences file counts as explicit")
+	check.call(GraphicsSettings.save_sky(legacy_path, {"utc_offset_minutes": 60, "custom_offset_explicit": false}) == OK, "Sky preferences with explicit false save (temp dir)")
+	check.call(GraphicsSettings.load_sky(legacy_path).get("custom_offset_explicit") == false, "Persisted explicit false survives load despite the offset key")
+	DirAccess.remove_absolute(legacy_path)
 	DirAccess.remove_absolute(path)
 
 

@@ -95,6 +95,15 @@ func advance(delta: float, simulation_paused: bool) -> void:
 	time.advance(delta, simulation_paused)
 
 
+## Sets the custom-regime offset as an explicit entered value —
+## the common setter for the panel steppers, `set_custom_datetime`
+## and CLI `--sky-tz=`: the whole custom regime then formats and
+## builds civil windows with it verbatim.
+func set_custom_offset(offset_minutes: int) -> void:
+	utc_offset_minutes = clampi(offset_minutes, -720, 840)
+	time.custom_offset_explicit = true
+
+
 func set_custom_datetime(year: int, month: int, day: int, hour: int, minute: int, second: float, offset_minutes: int) -> void:
 	time_mode = "custom"
 	custom_year = year
@@ -103,10 +112,7 @@ func set_custom_datetime(year: int, month: int, day: int, hour: int, minute: int
 	custom_hour = hour
 	custom_minute = minute
 	custom_second = second
-	utc_offset_minutes = offset_minutes
-	# The entered offset is explicit: the whole custom regime then
-	# formats and builds civil windows with it verbatim.
-	time.custom_offset_explicit = true
+	set_custom_offset(offset_minutes)
 
 
 ## Pure preference snapshot (Main persists it through
@@ -122,6 +128,7 @@ func to_dict() -> Dictionary:
 		"latitude_deg": latitude_deg,
 		"longitude_deg": longitude_deg,
 		"utc_offset_minutes": utc_offset_minutes,
+		"custom_offset_explicit": time.custom_offset_explicit,
 		"night_hour": night_hour,
 		"custom_year": custom_year,
 		"custom_month": custom_month,
@@ -150,8 +157,11 @@ func from_dict(values: Dictionary) -> void:
 		longitude_deg = fposmod(float(values["longitude_deg"]) + 180.0, 360.0) - 180.0
 	if values.get("utc_offset_minutes") is int:
 		utc_offset_minutes = clampi(values["utc_offset_minutes"], -720, 840)
-		# A persisted offset counts as explicit for the custom regime.
-		time.custom_offset_explicit = true
+	# Explicitness comes from its own key (GraphicsSettings
+	# derives it from real file presence for older saves); a
+	# merely defaulted offset stays non-explicit.
+	if values.get("custom_offset_explicit") is bool:
+		time.custom_offset_explicit = values["custom_offset_explicit"]
 	if values.get("night_hour") is float or values.get("night_hour") is int:
 		night_hour = clampf(float(values["night_hour"]), 0.0, 24.0)
 	if values.get("seasonal_day_length") is bool:
@@ -235,7 +245,7 @@ func apply_cli_arguments(arguments: PackedStringArray) -> bool:
 		elif argument.begins_with("--sky-tz="):
 			var value := argument.trim_prefix("--sky-tz=")
 			if value.is_valid_int():
-				utc_offset_minutes = clampi(value.to_int(), -720, 840)
+				set_custom_offset(value.to_int())
 				applied = true
 		elif argument.begins_with("--sky-lat="):
 			var value := argument.trim_prefix("--sky-lat=")
