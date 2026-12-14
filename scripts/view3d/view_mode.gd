@@ -149,6 +149,11 @@ var _cab_picker: CabPicker
 ## Sky Explorer observation mode (Etapa IV-C); built in _ready, inert
 ## while inactive.
 var _explorer
+## Android Back session guard: quit_on_go_back saved at entry and
+## restored deferred at exit; the session counter keeps a stale
+## deferred restore from clobbering a re-entered session's value.
+var _explorer_session := 0
+var _explorer_saved_quit_on_go_back := true
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -695,8 +700,14 @@ func _explorer_on() -> bool:
 
 
 ## While observing, the game toolbar (building UI) and every 3D HUD
-## button hide; the simulation below is untouched.
+## button hide; the simulation below is untouched. Android Back
+## becomes the mode's own "leave" instead of a quit: save
+## quit_on_go_back and clear it for the session (restored deferred
+## at exit; auto_accept_quit stays Main's, untouched).
 func _explorer_started() -> void:
+	_explorer_session += 1
+	_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
+	get_tree().quit_on_go_back = false
 	_close_env_panel()
 	_cab_picker.close()
 	world._toolbar.visible = false
@@ -710,6 +721,7 @@ func _explorer_started() -> void:
 ## saved camera parameters; the regular refresh brings the HUD row
 ## back exactly as this mode had it.
 func _explorer_ended() -> void:
+	call_deferred("_restore_quit_on_go_back", _explorer_session)
 	_refresh_cab_picker()
 	_resize()
 
@@ -1351,25 +1363,24 @@ func _turn(movement: Vector2) -> void:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		cancel_input(true)
-	# Android Back (review P2 #5): the observation mode leaves via
-	# exit() instead of quitting the game. quit_on_go_back stays at
-	# its default and is suppressed for this one notification by
-	# marking it handled plus auto_accept_quit=false until the exit
-	# restores it (deferred: setting it back inside the same
-	# notification would re-accept the quit). Outside the explorer
-	# the behaviour is exactly as before.
+	# Android Back (review P2 #5/#1 round 2): while observing,
+	# quit_on_go_back is false (saved at entry), so Back reaches us
+	# as a notification instead of a quit and leaves the mode via
+	# exit(). auto_accept_quit is NEVER touched: Main owns it
+	# (false, so every close runs _close_and_save). Outside the
+	# explorer nothing changes: Back still quits through Main.
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
-		get_tree().auto_accept_quit = false
 		get_viewport().set_input_as_handled()
 		_explorer.exit()
-		call_deferred("_restore_auto_accept_quit")
 
 
-## Restores the default quit acceptance after the explorer handled
-## an Android Back notification (or exited); a no-op when the
-## explorer is simply not running.
-func _restore_auto_accept_quit() -> void:
-	get_tree().auto_accept_quit = true
+## Deferred restore of the quit_on_go_back value saved at entry;
+## ignored when a newer explorer session already started (the
+## re-entry guard: its own saved value must win).
+func _restore_quit_on_go_back(session: int) -> void:
+	if session != _explorer_session or _explorer_on():
+		return
+	get_tree().quit_on_go_back = _explorer_saved_quit_on_go_back
 
 
 ## Physical window pixels per logical canvas pixel.

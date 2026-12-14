@@ -309,7 +309,7 @@ func refresh_entry() -> void:
 
 
 func entry_shown() -> bool:
-	return _entry_visible and not active
+	return _entry_visible and not active and not _popovers_open()
 
 
 ## Read-only state for Main.input_state_snapshot() and tests.
@@ -339,8 +339,8 @@ func enter() -> bool:
 			world._toolbar.close_menus()
 		if world._cinema:
 			world._stop_cinema()
-	if _vm._env_open and world.has_method("_close_environment"):
-		world._close_environment()
+	if _vm._env_open:
+		_vm._close_env_panel()
 	if _vm._cab_picker != null and _vm._cab_picker.opened:
 		_vm._cab_picker.close()
 	var sky = _vm.view.astronomical_sky
@@ -419,8 +419,6 @@ func exit(restore := true) -> void:
 	_set_highlighted_layer("")
 	_stop_voice()
 	_restore_constellation(_saved.get("constellation", {}))
-	if _vm != null:
-		_vm._restore_auto_accept_quit()
 	var world = _vm.world
 	world._toolbar.visible = bool(_saved.get("toolbar_visible", true))
 	if restore and not _saved.is_empty():
@@ -528,7 +526,10 @@ func update_camera(delta: float) -> void:
 
 func handle_input(event: InputEvent) -> bool:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
-		return false
+		# Mouse-emulated touches/duplicates stay out of the gesture
+		# state machine, but while active they are still consumed
+		# (review P3) so nothing leaks past the mode.
+		return active
 	if not active:
 		return _handle_entry(event)
 	# While active the explorer owns the input stream (review
@@ -979,19 +980,16 @@ func _sync_constellation_selection(previous_kind: String, containing_id := "") -
 		sky.set_constellation_selected("")
 
 
-## Defensive call of the parallel thread's ConstellationLayer
-## set_highlighted(id) (lines only, no artwork). Returns true when
-## the layer accepted the id; the explorer mirrors it in
-## _highlighted either way for tests and the ring logic.
+## Routes the line-only highlight through AstronomicalSky: it
+## stores constellation_highlighted and re-applies it every enabled
+## frame in _update_constellations (calling the layer directly
+## would be erased by the next frame's sync, review P1 #1).
 func _set_highlighted_layer(body_key: String) -> bool:
 	var sky = _constellation_sky()
-	if sky == null:
+	if sky == null or not sky.has_method("set_constellation_highlighted"):
 		return false
-	var layer = sky.constellation_layer
-	if layer != null and layer.has_method("set_highlighted"):
-		layer.call("set_highlighted", body_key)
-		return true
-	return false
+	sky.set_constellation_highlighted(body_key)
+	return true
 
 
 ## Restores the constellation style that was live before a pick
@@ -1112,13 +1110,14 @@ func _to_logical_point(point: Vector2) -> Vector2:
 	return point / scale + container.position
 
 
-## Selection ring geometry in logical overlay pixels: {center,
-## radius} of the picked point object, or {} when nothing is
-## picked, a constellation is picked (its artwork and lines are
-## the feedback - no big ring, lead's cosmetic note), or the
-## object is behind the camera.
-func selection_ring() -> Dictionary:
-	if selected.is_empty() or str(selected.get("kind", "")) == "constellation":
+## Selection geometry in logical overlay pixels: {center, radius}
+## of the picked object, or {} when nothing is picked or the
+## object is behind the camera. The ring uses it for point
+## objects; a picked constellation gets no ring (its artwork and
+## lines are the feedback) but keeps the optional name label
+## anchored here (review P2 #1).
+func _selection_geometry() -> Dictionary:
+	if selected.is_empty():
 		return {}
 	var dir_value = selected.get("dir", Vector3.ZERO)
 	if not dir_value is Vector3:
@@ -1143,6 +1142,21 @@ func selection_ring() -> Dictionary:
 	var radius_px := center.distance_to(edge_point)
 	var radius := clampf(radius_px, 18.0 * _scale, 110.0 * _scale)
 	return {"center": center, "radius": radius}
+
+
+## Ring geometry for point picks; {} for a constellation pick (no
+## big ring there - artwork and lines are its feedback).
+func selection_ring() -> Dictionary:
+	if str(selected.get("kind", "")) == "constellation":
+		return {}
+	return _selection_geometry()
+
+
+## Name-label anchor geometry for every pick kind, constellation
+## included (review P2 #1): the label must survive the ring's
+## removal for constellations.
+func selection_label_geometry() -> Dictionary:
+	return _selection_geometry()
 
 
 ## Logical canvas point to SubViewport pixels, the same mapping
@@ -1303,13 +1317,14 @@ func _draw_compass() -> void:
 
 
 func _draw_selection_ring() -> void:
-	var ring := selection_ring()
+	var ring := _selection_geometry()
 	if ring.is_empty():
 		return
 	var sp: Vector2 = ring["center"]
 	var r: float = ring["radius"]
-	_overlay.draw_circle(sp, r, Color(1.0, 0.95, 0.80, 0.10))
-	_overlay.draw_arc(sp, r, 0.0, TAU, 48, Color(1.0, 0.97, 0.88, 0.95), maxf(1.5, 3.0 * _scale), true)
+	if str(selected.get("kind", "")) != "constellation":
+		_overlay.draw_circle(sp, r, Color(1.0, 0.95, 0.80, 0.10))
+		_overlay.draw_arc(sp, r, 0.0, TAU, 48, Color(1.0, 0.97, 0.88, 0.95), maxf(1.5, 3.0 * _scale), true)
 	var state = _vm.world.sky_state
 	if state != null and state.names_enabled:
 		var text := str(selected.get("name_cs", ""))
