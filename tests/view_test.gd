@@ -118,6 +118,8 @@ func _run() -> void:
 	preload("res://tests/rail_strip_checks.gd").run(_check)
 	preload("res://tests/astronomy_checks.gd").run(_check)
 	preload("res://tests/sun_moon_checks.gd").run(_check)
+	preload("res://tests/planet_checks.gd").run(_check)
+	preload("res://tests/visibility_checks.gd").run(_check)
 	_day_clock_checks(toolbar)
 	_palette_layer_checks()
 	await _finished_feature_veil_checks()
