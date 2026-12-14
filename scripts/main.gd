@@ -1459,11 +1459,16 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 				_begin_feature(world_pos, feature)
 				return
 	if _tool == Toolbar.Action.HAND:
-		var snowman := _snowman_at(world_pos)
-		if snowman != null:
-			_pressed_snowman = snowman
-			return
 		var feature := _feature_at(world_pos)
+		# A built snowman under the finger takes the press itself (a tap greets it,
+		# a drag carries it), even when a Christmas snowman stands within reach:
+		# the Christmas greeting must not swallow the built snowman's tap.
+		var built_snowman := feature != null and feature.kind == "snowman" and feature.snowman_hit(world_pos)
+		if not built_snowman:
+			var snowman := _snowman_at(world_pos)
+			if snowman != null:
+				_pressed_snowman = snowman
+				return
 		if feature is FuelStation and feature.pump_at(world_pos) >= 0:
 			_pressed_fuel = feature
 			return

@@ -2893,6 +2893,38 @@ func _produce_takers() -> void:
 	_world._walks._step_aside(second)
 	Support.advance_animations(self, 1.0)
 	_check(second.position.distance_to(first.position) >= 18.0, "A figure that finds its place taken steps aside")
+	# A figure already walking to the step-aside spot owns it: the next figure
+	# must not step onto the same place (the crowd overlap at the house door).
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	_world._cargo_layer.add_child(walker)
+	walker.place(_world._cargo_layer, Vector2(300, 700), false)
+	walker.walk_to(Vector2(322, 700), 2.0)
+	var late := Main.Cargo.new()
+	late.character_kind = "person"
+	_world._cargo_layer.add_child(late)
+	late.place(_world._cargo_layer, Vector2(300, 700), false)
+	_world._cargo.append_array([walker, late])
+	Support.advance_animations(self, 0.05)
+	_world._walks._step_aside(late)
+	Support.advance_animations(self, 2.0)
+	_check(walker.position.distance_to(Vector2(322, 700)) < 1.0 and late.position.distance_to(Vector2(322, 700)) >= 18.0, "A figure stepping aside does not take a spot another figure is already walking to")
+	# Stepping aside at a house door must land outside the house footprint, or
+	# every later walk from there is blocked by the house and the figure stands.
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(250, 540)])
+	var cottages := _world._features.filter(func(feature): return feature.kind == "cottage")
+	var cottage = cottages.back() if not cottages.is_empty() else null
+	_check(cottage != null, "The step-aside footprint check places a cottage")
+	if cottage != null:
+		var stranded := Main.Cargo.new()
+		stranded.character_kind = "person"
+		_world._cargo_layer.add_child(stranded)
+		stranded.place(_world._cargo_layer, _world._cargo_layer.to_local(cottage.door_global()), false)
+		_world._cargo.append(stranded)
+		_world._walks._step_aside(stranded)
+		Support.advance_animations(self, 1.0)
+		_check(not cottage.HouseArt.footprint(cottage.kind).has_point(cottage.to_local(stranded.global_position)), "A figure stepping aside at the door lands outside the house footprint")
 
 
 func _platform_to_garden() -> void:

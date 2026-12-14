@@ -858,15 +858,40 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 
 
 ## Moves a figure that stands inside another one to the nearest free spot beside it.
+## A spot another figure is already walking to counts as taken (its saved
+## position is its target while it moves), and the spot itself must be one the
+## figure can walk away from again: not inside a footprint, a station or the
+## water, or a later walk there would find every link blocked and the figure
+## would stand there for good.
 func _step_aside(item) -> void:
 	if not is_instance_valid(item) or item.get_parent() == null: return
+	var parent = item.get_parent()
 	for ring in range(1, 6):
 		for k in 8:
 			var candidate: Vector2 = item.position + Vector2.from_angle(k * TAU / 8.0) * 22.0 * ring
 			var free := true
 			for other in world._cargo:
-				if other == item or other.character_kind.is_empty() or not other.visible or other.get_parent() != item.get_parent(): continue
-				if other.position.distance_to(candidate) < 18.0: free = false
+				if other == item or other.character_kind.is_empty() or not other.visible or other.get_parent() != parent: continue
+				if other.saved_position().distance_to(candidate) < 18.0: free = false
+			if free:
+				var at: Vector2 = parent.to_global(candidate)
+				if world._streams != null and world._streams.near_water(at): free = false
+				if free:
+					for feature in world._features:
+						if feature == parent or not is_instance_valid(feature): continue
+						var bounds := Rect2()
+						if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
+						elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+						elif feature.kind == "rocks": bounds = feature.placement_footprint()
+						if bounds.has_area() and bounds.has_point(feature.to_local(at)):
+							free = false
+							break
+				if free:
+					for station in world._all_stations():
+						if station == parent: continue
+						if station.bounds_rect().has_point(station.to_local(at)):
+							free = false
+							break
 			if not free: continue
 			item.walk_to(candidate, 0.4)
 			return
