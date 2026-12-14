@@ -2962,13 +2962,11 @@ func _produce_takers() -> void:
 	_world._cargo_layer.add_child(on_top)
 	on_top.place(_world._cargo_layer, Vector2(450, 700), false)
 	_world._cargo.append(on_top)
+	# Every spot taken: no waiting state, the figure steps to the least
+	# crowded walkable spot at once (here every spot is equally crowded).
 	_world._walks._step_aside(surrounded)
 	Support.advance_animations(self, 1.0)
-	_check(surrounded.position.distance_to(Vector2(450, 700)) < 1.0, "A surrounded figure stays put while every step-aside spot is taken")
-	for free_index in [0, 1, 7]: blockers[free_index].visible = false
-	for i in 3: _world._walks._process(0.5)
-	Support.advance_animations(self, 1.0)
-	_check(surrounded.position.distance_to(Vector2(450, 700)) >= 18.0, "A surrounded figure retries its step-aside once a spot frees")
+	_check(surrounded.position.distance_to(Vector2(450, 700)) >= 18.0, "A surrounded figure steps to the least crowded walkable spot instead of waiting")
 	# The step itself must not cross the yard fence.
 	_tool(Action.PLAYGROUND)
 	_stroke([Vector2(700, 580)])
@@ -2988,6 +2986,21 @@ func _produce_takers() -> void:
 		_world._walks._step_aside(fenced)
 		Support.advance_animations(self, 1.0)
 		_check(fenced.position.y < 115.0, "A step-aside inside a yard does not cross the fence")
+		# A figure arriving at the taken tower slot stands in the cargo layer
+		# while the sitter is a child of the yard: the step-aside compares in
+		# world coordinates, so the yard's own bounds do not block every spot.
+		var sitter := Main.Cargo.new()
+		sitter.character_kind = "person"
+		park.add_child(sitter)
+		park.attach(sitter, "tower")
+		var latecomer := Main.Cargo.new()
+		latecomer.character_kind = "person"
+		_world._cargo_layer.add_child(latecomer)
+		latecomer.place(_world._cargo_layer, _world._cargo_layer.to_local(sitter.global_position), false)
+		_world._cargo.append_array([sitter, latecomer])
+		_world._walks._step_aside(latecomer)
+		Support.advance_animations(self, 1.0)
+		_check(latecomer.global_position.distance_to(sitter.global_position) >= 18.0, "A figure arriving at a taken tower slot steps aside, yard figures included")
 
 
 func _platform_to_garden() -> void:
