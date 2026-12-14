@@ -1227,13 +1227,19 @@ func _junction_queue_regressions() -> void:
 	var far_started := false
 	var far_safe := true
 	var previous_far: Vector2 = far_owner.position
+	var started_at := Vector2(INF, INF)
+	var started_progress := INF
 	for i in 900:
 		previous_far = far_owner.position
 		_world._traffic.step(1.0 / 60.0)
 		far_safe = far_safe and far_owner.position.distance_to(previous_far) < 3.0
-		far_started = far_started or not far_owner.turn.is_empty()
+		if not far_started and not far_owner.turn.is_empty():
+			far_started = true
+			started_at = far_owner.position
+			started_progress = far_owner.progress
 		if far_started and far_owner.turn.is_empty(): break
-	_check(far_started and far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "Normal ageing triggers recovery from 20 px before the line and the turn completes continuously")
+	_check(far_started and absf(started_progress - jam_progress) < 0.01 and started_at.distance_to(far_start) < 1.0, "The recovery turn starts from the jam position 20 px before the line, not from the line")
+	_check(far_safe and far_owner.turn.is_empty() and far_owner.position.distance_to(far_start) > 5.0, "The far-before-line recovery completes continuously")
 
 	# A pedestrian reaching the zebra after the recovery plan was made blocks
 	# starting it: the whole remaining approach to the line is rechecked.
@@ -1321,6 +1327,17 @@ func _junction_queue_regressions() -> void:
 	var adopted_plan: Dictionary = road_bus.plan.duplicate(true)
 	var off_road_plan := {"road": 0, "points": PackedVector2Array([road_bus.position, road_bus.position + Vector2(-80.0, 60.0), Vector2(300.0, 700.0), Vector2(621.0, 660.0)])}
 	_check(not adopted_plan.is_empty() and _world._traffic._curve_on_road(road_bus, adopted_plan) and not _world._traffic._curve_on_road(road_bus, off_road_plan), "The recovery curve stays within the asphalt of the incoming and outgoing arms")
+	var side_out_plan := {"road": 0, "points": PackedVector2Array([Vector2(641, 650), Vector2(641, 620), Vector2(641, 610), Vector2(660, 615)])}
+	_check(not _world._traffic._curve_on_road(road_bus, side_out_plan), "A curve whose centre stays near the arm but whose outline leaves the asphalt is refused")
+	var adopted_progress: float = road_bus.progress
+	road_bus.progress -= 10.0
+	road_bus.pose()
+	road_bus.plan = {}
+	_world._traffic._free_exit(road_bus)
+	var beyond_reach: bool = road_bus.plan.is_empty()
+	road_bus.progress = adopted_progress
+	road_bus.pose()
+	_check(beyond_reach, "Recovery is refused more than one approach length before the line")
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace(_sign_layout("T"))

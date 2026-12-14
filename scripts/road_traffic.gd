@@ -1198,7 +1198,11 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 	return true
 
 
-## Whether every sample of `plan` stays on the asphalt: within ROAD_REACH of the incoming or outgoing arm centreline.
+## Whether the vehicle's outline stays on the asphalt along `plan`: every corner, at the
+## sampled heading, within ROAD_REACH of the incoming or outgoing arm centreline. Samples
+## step by length (at most 4 px) and subdivide where the heading turns fast, so a short
+## excursion outside the arms cannot fall between samples. Lane driving itself puts the
+## outer corners exactly at ROAD_REACH, hence the small tolerance.
 func _curve_on_road(car: Node2D, plan: Dictionary) -> bool:
 	if plan.is_empty() or not plan.has("points"): return false
 	var network = world._roads.network
@@ -1206,14 +1210,31 @@ func _curve_on_road(car: Node2D, plan: Dictionary) -> bool:
 	for road_id in [car.road, int(plan.get("road", -1))]:
 		if road_id >= 0 and road_id < network.curves.size() and not arms.has(network.curves[road_id]): arms.append(network.curves[road_id])
 	if arms.is_empty(): return false
+	var half_length: float = car.body_half_length()
+	var half_width: float = 13.0 if car.kind == "bus" else 10.0
+	var outline_clear := func(point: Vector2, angle: float) -> bool:
+		var forward := Vector2.from_angle(angle)
+		var side := Vector2(-forward.y, forward.x)
+		for corner in [point + forward * half_length + side * half_width, point + forward * half_length - side * half_width, point - forward * half_length + side * half_width, point - forward * half_length - side * half_width]:
+			var nearest := INF
+			for arm in arms:
+				nearest = minf(nearest, arm.sample_baked(_closest(arm, corner)).distance_to(corner))
+			if nearest > ROAD_REACH + 0.25: return false
+		return true
 	var curve := Car.curve_from(plan.points)
 	var length: float = curve.get_baked_length()
-	for i in 9:
-		var point: Vector2 = curve.sample_baked(length * i / 8.0)
-		var nearest := INF
-		for arm in arms:
-			nearest = minf(nearest, arm.sample_baked(_closest(arm, point)).distance_to(point))
-		if nearest > ROAD_REACH: return false
+	var steps := maxi(8, ceili(length / 4.0))
+	var previous_angle := INF
+	var previous_at := 0.0
+	for i in steps + 1:
+		var at: float = length * i / steps
+		var sampled := curve.sample_baked_with_rotation(at)
+		if previous_angle != INF and absf(angle_difference(previous_angle, sampled.get_rotation())) > 0.2:
+			var middle := curve.sample_baked_with_rotation((previous_at + at) * 0.5)
+			if not outline_clear.call(middle.origin, middle.get_rotation()): return false
+		if not outline_clear.call(sampled.origin, sampled.get_rotation()): return false
+		previous_angle = sampled.get_rotation()
+		previous_at = at
 	return true
 
 
@@ -1227,11 +1248,14 @@ func _free_exit(car: Node2D) -> void:
 	var stop: float = edge.length - trim
 	var before_line: bool = car.progress < stop - 0.001
 	var early: bool = car.progress < stop - 0.51
-	# A vehicle held by spacing to a waiting car across the corner may stand well
-	# before its line, unable to close the distance. The plan below is tested from
-	# its actual pose, so the distance to the line does not gate recovery.
+	# A vehicle held by spacing to a waiting car across the corner may stand before
+	# its line, unable to close the distance (Town seed 202612143: 19.6 px). Recovery
+	# from its actual pose is allowed only within one approach length of the line,
+	# where the from-pose curve still follows the tested junction geometry; farther
+	# back it would depart from the arms. Pedestrians, a bus stop and the asphalt
+	# are rechecked for the whole remaining approach.
 	if early:
-		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim): return
+		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim) or stop - car.progress > APPROACH: return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
 		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
