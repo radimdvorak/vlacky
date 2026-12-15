@@ -1637,6 +1637,56 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_drag(28, Vector2(760, 380), Vector2(120, 0))
 	_touch(28, false, Vector2(760, 380))
 	_check(absf(view._look_yaw - yaw_after_held) > 0.05, "Camera touch works after the held finger lifts")
+	# Review round 2: a star press armed while a second finger hides the
+	# star (Environment popover) must be forgotten; otherwise the next
+	# press of the same index on the cab camera gets its release eaten
+	# by the star and sticks in ViewMode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(30, true, explorer.entry_rect().get_center())
+	_touch_tap(31, view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(view._env_open and not explorer.entry_shown(), "Environment popover hides the star during its press")
+	_touch(30, false, explorer.entry_rect().get_center())
+	_escape_key()
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not view._env_open and explorer.entry_shown(), "Star returns after the Environment popover closes")
+	var yaw_after_hidden: float = view._look_yaw
+	_touch(30, true, Vector2(640, 380))
+	_drag(30, Vector2(760, 380), Vector2(120, 0))
+	_touch(30, false, Vector2(760, 380))
+	await process_frame
+	_check(not explorer.active, "Camera touch after the hidden-star episode does not open the planetarium")
+	_check(view._touches.is_empty(), "No stuck ViewMode finger after the hidden-star episode")
+	_check(absf(view._look_yaw - yaw_after_hidden) > 0.05, "Camera touch turns the cab after the hidden-star episode")
+	view.reset_look()
+	var yaw_after_hidden2: float = view._look_yaw
+	_touch(32, true, Vector2(640, 380))
+	_drag(32, Vector2(760, 380), Vector2(120, 0))
+	_touch(32, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_hidden2) > 0.05, "Next camera touch still turns after the hidden-star episode")
+	# A canceled release of the star finger must not open the mode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(33, true, explorer.entry_rect().get_center())
+	_touch(33, false, explorer.entry_rect().get_center(), true)
+	await process_frame
+	_check(not explorer.active, "Canceled star release does not open the planetarium")
+	_touch_tap(33, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Normal star tap still opens after the canceled release")
+	_touch_tap(34, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and view._touches.is_empty(), "Clean cab return after the canceled-release leg")
 	_check_input_clean(view, "after cab Sky Explorer checks")
 	state.time_mode = time_before
 	_world._apply_sky_preference()
