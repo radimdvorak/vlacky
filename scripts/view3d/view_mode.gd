@@ -708,6 +708,15 @@ func _explorer_started() -> void:
 	_explorer_session += 1
 	_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
 	get_tree().quit_on_go_back = false
+	# The explorer owns every pointer now: a finger already down on the
+	# camera must not stay tracked here, because its release inside the
+	# planetarium is consumed by the explorer and never reaches _gesture.
+	_touches.clear()
+	_drag_mouse = MOUSE_BUTTON_NONE
+	_tap_possible = false
+	_tap_snapshot.clear()
+	_hud_pointer = -2
+	_hud_button = null
 	_close_env_panel()
 	_cab_picker.close()
 	world._toolbar.visible = false
@@ -722,6 +731,9 @@ func _explorer_started() -> void:
 ## back exactly as this mode had it.
 func _explorer_ended() -> void:
 	call_deferred("_restore_quit_on_go_back", _explorer_session)
+	# set_mode would set this, but a plain planetarium return restores
+	# the mode directly; _resize re-shows the other buttons, not this one.
+	_look_reset.visible = mode == CAB
 	_refresh_cab_picker()
 	_resize()
 

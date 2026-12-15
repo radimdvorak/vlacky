@@ -102,6 +102,7 @@ var _tap_msec := 0
 var _pinch_span := 0.0
 var _last_drag_msec := 0
 var _press_target := ""
+var _entry_pointer := -2
 var _rects: Dictionary = {}
 ## Constellation id highlighted only because the picked point
 ## object lies inside it (cleared with the next selection change).
@@ -586,16 +587,29 @@ func _consume(event: InputEvent) -> void:
 
 
 func _handle_entry(event: InputEvent) -> bool:
-	if not entry_shown() or event.device == InputEvent.DEVICE_ID_EMULATION:
+	if not entry_shown():
+		# A press armed before the star hid (e.g. a second finger opened
+		# a popover) must be forgotten, or a later press of the same
+		# pointer would have its release eaten by the star.
+		if _press_target == "entry":
+			_press_target = ""
+			_entry_pointer = -2
+		return false
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return false
 	var point := Vector2.ZERO
+	var pointer := -2
+	var canceled := false
 	var pressed := false
 	var released := false
 	if event is InputEventScreenTouch:
+		pointer = event.index
 		point = event.position
+		canceled = event.canceled
 		pressed = event.pressed
 		released = not event.pressed
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
 		point = event.position
 		pressed = event.pressed
 		released = not event.pressed
@@ -604,11 +618,23 @@ func _handle_entry(event: InputEvent) -> bool:
 	if pressed:
 		if entry_rect().has_point(point):
 			_press_target = "entry"
+			_entry_pointer = pointer
 			return true
+		if _press_target == "entry" and pointer == _entry_pointer:
+			# The entry finger itself pressed again outside the star:
+			# the armed press is stale, drop it.
+			_press_target = ""
+			_entry_pointer = -2
 		return false
 	if released and _press_target == "entry":
+		if pointer != _entry_pointer:
+			# Another finger lifted while the entry finger is still
+			# down: not ours to consume, and the press stays armed,
+			# so the held camera finger can release normally.
+			return false
 		_press_target = ""
-		if entry_rect().has_point(point):
+		_entry_pointer = -2
+		if not canceled and entry_rect().has_point(point):
 			enter()
 		return true
 	return false

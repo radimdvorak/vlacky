@@ -1366,7 +1366,25 @@ func _sky_explorer_checks() -> void:
 	_check(view._focus == focus0 and is_equal_approx(view._distance, dist0) and is_equal_approx(view._yaw, yaw0), "Return restores focus, zoom distance and yaw")
 	_check(int(_world._toolbar._tool) == tool0, "Return restores the active building tool")
 	_check(_world._toolbar.visible and view._bird_button.visible, "Toolbar and view buttons are back after return")
+	_check(not view._look_reset.visible, "Forward-look button stays hidden in the landscape after return")
+	await process_frame
+	_check(view._env_button.visible, "Environment button is back after the landscape return")
 	_check(explorer.entry_shown(), "Entry star is back after returning")
+	# VIII-C0: a pan finger held on the landscape camera when a second
+	# finger taps the entry star stays tracked in ViewMode (its release
+	# inside the planetarium is consumed by the explorer); the takeover
+	# must drop it so the next touch starts from a clean gesture.
+	_touch(30, true, Vector2(640, 380))
+	_touch_tap(31, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Landscape entry drops the held pan finger from ViewMode")
+	_touch(30, false, Vector2(640, 380))
+	_touch_tap(32, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE and view._touches.is_empty(), "Landscape return leaves no stuck ViewMode finger")
+	_touch(33, true, Vector2(640, 380))
+	_check(view._touches.size() == 1 and view._touches.has(33), "First landscape touch after return is the only tracked finger")
+	_touch(33, false, Vector2(640, 380))
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active, "Entry star reopens the mode")
@@ -1478,6 +1496,197 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and is_equal_approx(view._look_yaw, 0.0), "Cab return restores subject and look")
 	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off", "Cab return restores constellation modes")
 	_check(is_equal_approx(view.view.camera.fov, fov0), "Cab return restores the camera FOV")
+	# VIII-C0 bug 1: _explorer_started hides the whole HUD row, but only
+	# set_mode re-shows the forward-look button; the plain planetarium
+	# return (mode restored directly) must bring it back too.
+	await process_frame
+	_check(view._look_reset.visible and view._look_reset.is_visible_in_tree(), "Forward-look button is back after the cab return")
+	_check(view._chase_button.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._bird_button.visible and view._cab_button.visible and view._env_button.visible and view._cab_picker.visible and _world._toolbar.visible, "Cab HUD row, picker and toolbar are back after the cab return")
+	view._look_yaw = 0.5
+	_touch_tap(5, view._look_reset.get_global_rect().get_center())
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Forward-look button works after the cab return")
+	# VIII-C0 bug 2: a finger held on the cab camera when a second finger
+	# taps the entry star; the held finger's release inside the
+	# planetarium never reaches ViewMode._gesture, so the stale entry
+	# must not survive into the returned cab (it blocks the next touch
+	# pressed with a different index: _gesture CAB branch).
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(700, 380), Vector2(60, 0))
+	_touch_tap(1, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view.mode == ViewMode.CAB, "Held cab finger plus entry tap opens observing")
+	_check(view._touches.is_empty(), "Cab entry drops the held camera finger from ViewMode")
+	_touch(0, false, Vector2(700, 380))
+	_touch(2, true, Vector2(540, 360))
+	_touch(3, true, Vector2(740, 360))
+	_drag(3, Vector2(800, 360), Vector2(60, 0))
+	_touch(3, false, Vector2(800, 360))
+	_touch(2, false, Vector2(540, 360))
+	_check(explorer._touches.is_empty(), "Planetarium pinch fingers release cleanly")
+	_touch_tap(4, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Held-finger return restores the cab subject")
+	_check(view._touches.is_empty(), "No stuck ViewMode finger after the held-finger cab return")
+	_check(view._look_reset.visible, "Forward-look button is back after the held-finger return")
+	_check(is_equal_approx(view.view.camera.fov, fov0), "Held-finger return restores the camera FOV")
+	var yaw_after_return: float = view._look_yaw
+	_touch(7, true, Vector2(640, 380))
+	_check(view._touches.size() == 1 and view._touches.has(7), "First cab touch after return is tracked under its own index")
+	_drag(7, Vector2(760, 380), Vector2(120, 0))
+	_touch(7, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_return) > 0.05, "First cab touch after return turns the view")
+	# Same held-finger entry, but the way back goes through the telescope
+	# (own _touches) and Android Back, one level at a time.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(8, true, Vector2(640, 380))
+	_touch_tap(9, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Second held-finger entry drops the ViewMode finger (telescope leg)")
+	_touch(8, false, Vector2(640, 380))
+	_touch_tap(10, (explorer._rects["telescope"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	var tel = explorer.telescope()
+	_check(tel != null and tel.active, "Telescope opens over the held-finger session")
+	_touch(11, true, Vector2(640, 360))
+	_drag(11, Vector2(700, 360), Vector2(60, 0))
+	_touch(11, false, Vector2(700, 360))
+	_check(tel._touches.is_empty(), "Telescope finger releases cleanly")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(explorer.active and not tel.active, "Android Back leaves the telescope one level")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Android Back returns from observing to the cab")
+	_check(view._touches.is_empty() and view._look_reset.visible, "Clean cab state after telescope and Android Back return")
+	_check(is_equal_approx(view.view.camera.fov, fov0), "Telescope leg restores the camera FOV")
+	var yaw_after_back: float = view._look_yaw
+	_touch(12, true, Vector2(640, 380))
+	_drag(12, Vector2(760, 380), Vector2(120, 0))
+	_touch(12, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_back) > 0.05, "Touch turns the cab view after the Android Back return")
+	# Review (VIII-C0): the entry star must take only the release of the
+	# finger that pressed it. Here the camera finger lifts FIRST and
+	# outside the star while the star finger is still down: the foreign
+	# release must neither cancel the entry press nor stick in ViewMode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(20, true, Vector2(640, 380))
+	_touch(21, true, explorer.entry_rect().get_center())
+	_touch(20, false, Vector2(640, 380))
+	_check(view._touches.is_empty(), "Foreign finger release reaches ViewMode and does not cancel the entry press")
+	_touch(21, false, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Star finger release opens the planetarium after the foreign finger lifted")
+	_check(view._touches.is_empty(), "No ViewMode finger survives the reverse-release entry")
+	_touch_tap(22, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and view._look_reset.visible, "Reverse-release return restores the cab with its HUD")
+	var yaw_after_reverse: float = view._look_yaw
+	_touch(23, true, Vector2(640, 380))
+	_drag(23, Vector2(760, 380), Vector2(120, 0))
+	_touch(23, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_reverse) > 0.05, "Touch turns the cab after the reverse-release return")
+	# The star finger itself releasing outside the star aborts the
+	# entry without opening, and the held camera finger must then
+	# release normally instead of sticking.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(24, true, Vector2(640, 380))
+	_touch(25, true, explorer.entry_rect().get_center())
+	_touch(25, false, Vector2(640, 380))
+	await process_frame
+	_check(not explorer.active, "Star finger released outside the star does not open the planetarium")
+	_check(view._touches.has(24), "Camera finger stays tracked after the aborted entry")
+	_touch(24, false, Vector2(640, 380))
+	_check(view._touches.is_empty(), "Camera finger releases normally after the aborted entry")
+	# A finger held down across the whole planetarium visit and the
+	# Android Back return: its late drag and release are ignored.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(26, true, Vector2(640, 380))
+	_touch_tap(27, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Held-across-Back entry drops the ViewMode finger")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB, "Android Back returns with the finger still down")
+	var yaw_held: float = view._look_yaw
+	_drag(26, Vector2(760, 380), Vector2(120, 0))
+	_touch(26, false, Vector2(760, 380))
+	_check(is_equal_approx(view._look_yaw, yaw_held) and view._touches.is_empty(), "Late drag and release of the held finger are ignored after the return")
+	var yaw_after_held: float = view._look_yaw
+	_touch(28, true, Vector2(640, 380))
+	_drag(28, Vector2(760, 380), Vector2(120, 0))
+	_touch(28, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_held) > 0.05, "Camera touch works after the held finger lifts")
+	# Review round 2: a star press armed while a second finger hides the
+	# star (Environment popover) must be forgotten; otherwise the next
+	# press of the same index on the cab camera gets its release eaten
+	# by the star and sticks in ViewMode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(30, true, explorer.entry_rect().get_center())
+	_touch_tap(31, view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(view._env_open and not explorer.entry_shown(), "Environment popover hides the star during its press")
+	_touch(30, false, explorer.entry_rect().get_center())
+	_escape_key()
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not view._env_open and explorer.entry_shown(), "Star returns after the Environment popover closes")
+	var yaw_after_hidden: float = view._look_yaw
+	_touch(30, true, Vector2(640, 380))
+	_drag(30, Vector2(760, 380), Vector2(120, 0))
+	_touch(30, false, Vector2(760, 380))
+	await process_frame
+	_check(not explorer.active, "Camera touch after the hidden-star episode does not open the planetarium")
+	_check(view._touches.is_empty(), "No stuck ViewMode finger after the hidden-star episode")
+	_check(absf(view._look_yaw - yaw_after_hidden) > 0.05, "Camera touch turns the cab after the hidden-star episode")
+	view.reset_look()
+	var yaw_after_hidden2: float = view._look_yaw
+	_touch(32, true, Vector2(640, 380))
+	_drag(32, Vector2(760, 380), Vector2(120, 0))
+	_touch(32, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_hidden2) > 0.05, "Next camera touch still turns after the hidden-star episode")
+	# A canceled release of the star finger must not open the mode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(33, true, explorer.entry_rect().get_center())
+	_touch(33, false, explorer.entry_rect().get_center(), true)
+	await process_frame
+	_check(not explorer.active, "Canceled star release does not open the planetarium")
+	_touch_tap(33, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Normal star tap still opens after the canceled release")
+	_touch_tap(34, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and view._touches.is_empty(), "Clean cab return after the canceled-release leg")
 	_check_input_clean(view, "after cab Sky Explorer checks")
 	state.time_mode = time_before
 	_world._apply_sky_preference()
