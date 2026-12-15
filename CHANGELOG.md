@@ -9,6 +9,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Malý kompas ukazuje světové strany a ťuknutím na sever najde Polárku.
 - Při pozorování oblohy přibyl dalekohled: ukáže Měsíc s krátery, Jupiter s jeho čtyřmi měsíci, Saturn s prstenci, srpek Venuše nebo třpytivé Plejády. Ťuknutím na planetu se otevře její velký obrázek a na Slunce se dalekohled nikdy nepodívá.
 - V nastavení pro rodiče (☰ → Pro rodiče → Obloha) lze zapnout názvy objektů, kompas a namluvené české názvy („To je Lev.“), které jsou ve výchozím stavu vypnuté.
+- Opraveno ťuknutí na sněhuláka postaveného u vánočního: teď se nakloní a dá se odnést.
+- Postavičky už nestojí na sobě a nezaseknou se u dveří domu.
+- Auta a autobusy se už nezaseknou u křižovatky s krátkou odbočkou.
 
 ## [0.40.0] – 2026-12-14
 

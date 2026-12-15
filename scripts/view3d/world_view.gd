@@ -574,14 +574,18 @@ func add_built_snowman(mesh: Mesh, at: Transform3D, standing: bool) -> void:
 
 
 ## The snowman a ray from the camera passes near its body, or null. Its body is a column
-## about 0.9 units tall above its feet.
+## about 0.9 units tall above its feet. A built snowman wins over the Christmas
+## one when the ray passes both, as in 2D, whatever the node order.
 func snowman_at(origin: Vector3, direction: Vector3) -> Node3D:
+	var christmas: Node3D = null
 	for node in static_root.get_children():
 		if not node.has_meta("snowman") or not node.visible: continue
 		var offset: Vector3 = node.global_position + Vector3(0, 0.45, 0) - origin
 		var along := offset.dot(direction)
-		if along > 0.0 and (offset - direction * along).length() <= 0.3: return node
-	return null
+		if along <= 0.0 or (offset - direction * along).length() > 0.3: continue
+		if node.has_meta("christmas"): christmas = christmas if christmas != null else node
+		else: return node
+	return christmas
 
 
 ## Leans a snowman round its feet once. The tilt is live state, not part of a rebuild.

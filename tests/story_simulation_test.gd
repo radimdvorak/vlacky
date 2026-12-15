@@ -146,8 +146,16 @@ func _footpath_play() -> void:
 	_world._walkways.refresh()
 	await _simulate(22.0)
 	_check(person.get_parent() == park and not person.play_slot.is_empty(), "The figure walks to the playground and starts playing")
-	await _simulate(28.0)
-	_check(person.play_time > 30.0, "The figure plays for a while")
+	# Past thirty seconds of play the figure wishes home, walks off and its
+	# play time starts over, and when that happens within the fixed wait
+	# shifts with the wish-refresh phase. Sample in short steps and remember
+	# that the play time passed thirty seconds while it was still playing.
+	var played_long := false
+	for wait in 60:
+		await _simulate(1.0)
+		played_long = played_long or person.play_time > 30.0
+		if played_long and person.wish == "house": break
+	_check(played_long, "The figure plays for a while")
 	_check(person.wish == "house", "After playing the figure wishes to go home")
 	# A footpath back home from where the figure plays: it walks to its own door.
 	var home: Dictionary = _world.play_spots(person).filter(func(entry): return entry.slot == "door" and entry.get("own", false))[0]

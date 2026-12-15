@@ -130,6 +130,50 @@ static func building(tree, check: Callable) -> void:
 	check.call(world._tool == Action.HAND and world._toolbar._group_last[Action.PLACES] != Action.SNOWMAN and not world._toolbar._buttons[Action.SNOWMAN].visible, "Leaving winter drops the snowman tool back to Hand and hides the button")
 
 
+## A built snowman standing where the Christmas snowman stands: the tap greets
+## the built one (it leans and chimes) and a drag carries it, instead of the
+## Christmas greeting swallowing the press (nightly snowman_tap_still).
+static func christmas_overlap(tree, check: Callable) -> void:
+	var world = await Support.fresh_world(tree, tree._world)
+	tree._world = world
+	world.set_simulation_paused(false)
+	world.set_calendar_month(12)
+	world._set_season("winter")
+	world._set_christmas(true)
+	await tree.process_frame
+	world._select_tool(Action.COTTAGE)
+	_gesture(world, Vector2(400, 400), Vector2(400, 400))
+	world._select_tool(Action.HAND)
+	var cottage = world._features.filter(func(feature): return feature.kind == "cottage").back()
+	check.call(cottage != null and cottage.has_snowman(), "The overlap check places a cottage with its Christmas snowman")
+	if cottage == null: return
+	var spot: Vector2 = cottage.to_global(cottage.snowman_local())
+	world._select_tool(Action.SNOWMAN)
+	_gesture(world, spot, spot)
+	world._select_tool(Action.HAND)
+	var built = world._features.filter(func(feature): return feature.kind == "snowman").back()
+	check.call(built != null and built.position.distance_to(spot) < 2.0, "A built snowman can stand where the Christmas snowman stands")
+	if built == null: return
+	var bells: int = world._soundscape.chimes
+	var at: Vector2 = spot + Vector2(0, -12)
+	_gesture(world, at, at)
+	check.call(built.position.distance_to(spot) < 2.0 and world._soundscape.chimes == bells + 1, "A tap on the built snowman beside the Christmas one rings and does not carry it")
+	Support.advance_animations(tree, 0.3)
+	check.call(absf(built.snow_sway) > 0.001, "The built snowman leans, not only its Christmas neighbour")
+	Support.settle_animations(tree)
+	# At the cottage's front corner the press hits the cottage, the Christmas
+	# snowman and the built one alike; the built one must still take it.
+	var edge: Vector2 = cottage.to_global(Vector2(48, 25))
+	bells = world._soundscape.chimes
+	_gesture(world, edge, edge)
+	check.call(built.position.distance_to(spot) < 2.0 and world._soundscape.chimes == bells + 1, "A tap on the cottage corner over both snowmen rings for the built one")
+	Support.advance_animations(tree, 0.3)
+	check.call(absf(built.snow_sway) > 0.001, "The built snowman leans at the overlapped corner tap too")
+	Support.settle_animations(tree)
+	_gesture(world, edge, edge + Vector2(160, 0))
+	check.call(built.position.distance_to(spot + Vector2(160, 0)) < 2.0, "A drag from the overlapped corner carries the built snowman away")
+
+
 ## 3D: the snowman in each season, shared meshes, distance detail, the tap and the lean.
 static func view(tree, check: Callable) -> void:
 	var world = await Support.fresh_world(tree, tree._world)
