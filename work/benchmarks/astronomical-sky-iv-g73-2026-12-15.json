@@ -602,5 +602,11 @@
                  "Renderer: ABBA běhy mají v metadatech sky_renderer_resolved prázdné (auto větev ho neukládá); standard je doložen telescope snapshoty + screenshotem + pick_renderer logikou pro PowerVR Compatibility.",
                  "Baterie klesla 40 % → 36 % během měření (bez nabíječky); threading/thermal stav se nesledoval zvlášť – drifty ramen ABBA jsou malé (≤0.2 ms mean near).",
                  "lookaround scénář se na G73 neměřil (zadání: jen lines, leo, all_art, reselect, reselect+hlas, dalekohledy)."
-             ]
+             ],
+    "release_check_0_41_0":  {
+        "status":  "neproběhlo – telefon G73 (<G73 adresa:port>) byl před kontrolním měřením finální revize 62e52f32 odpojen uživatelem; na zařízení neběžel žádný další běh, příkaz ani instalace",
+        "runs":  null,
+        "reading":  "Platí měření Etapy IV z tohoto souboru (revize a046eed1, stejný den). Dnešní pokusné běhy na G73 před odpojením měřily starší APK (a046eed1) ponechané instalací z předchozí relace – nepočítají se a žádná čísla z nich se zde neuvádějí; po správné instalaci finálního APK proběhl jen near, než spojení znovu spadlo, ani ten se do tohoto klíče nezapisuje jako kontrolní výsledek.",
+        "tool_risk":  "Zjištěné riziko nástroje: -ReuseInstalled v tools/experiment-3d-android.ps1 žádným způsobem nekontroluje hash nainstalovaného APK proti -Apk (prostě instalaci přeskočí); při ponechané starší instalaci pak běhy tiše měří jiný build, než zadání předpokládá. U dalekohledu to odhalila až nová eyepiece validace (chybějící target_alt_deg/eyepiece_bright). Doporučení: při změně buildu mezi zařízeními/relacemi vždy nejprve instalovat bez -ReuseInstalled, nebo do skriptu přidat hash kontrolu."
+    }
 }

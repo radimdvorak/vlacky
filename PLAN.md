@@ -30,7 +30,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
      - zákryt planet Měsícem;
      - výraznější prstence Saturnu ve `standard`;
      - některé ilustrace v zimním sněžení skoro mizí, protože sněžení silně tlumí hvězdy.
-  5. **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Stejně tomu bylo už v 0.40.0, optimalizovat samostatně. Planetárium a dalekohled limit na G73 splňují.
+  5. **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Stejně tomu bylo už v 0.40.0, optimalizovat samostatně. Planetárium a dalekohled limit na G73 splňují (měřeno na revizi před finalizací). Na finální revizi 0.41.0 se G73 neměřil, takže zbývá krátká kontrola včetně `eyepiece_bright` ve `standard`. Benchmarkový `-ReuseInstalled` dál neověřuje shodu nainstalovaného APK; to doplnit kontrolou hashe.
   6. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 

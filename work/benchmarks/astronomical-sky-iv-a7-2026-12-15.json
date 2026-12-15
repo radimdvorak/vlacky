@@ -1329,5 +1329,18 @@
             "reading":  "Se zapnutým hlasem žádné zhoršení proti reselect bez hlasu (mean 24,57 → 23,93, P95 36,57 → 34,54, snímků >45 ms 15 → 13; rozdíl v driftu relace). Na PC synchronní hlas způsobil zásek až 522 ms, asynchronní max 24,9 ms."
         },
         "decision":  "P95 se dál neladí (rozhodnutí vedoucího 2026-12-15): pomalé snímky jsou převážně artefakt okamžitých skoků kamery v harnessu, P95 36,6 ms je pod limitem A7 40 ms a mean i max se zlepšily. Známé omezení scénáře reselect."
+    },
+    "release_check_0_41_0":  {
+        "revision":  "62e52f32 (finální integrovaná revize před vydáním 0.41.0); APK sestaveno z čistého pracovního stromu (před sestavením i po bězích `git status --porcelain` prázdný, žádné necommitnuté úpravy)",
+        "device":  "Galaxy Tab A7 (<A7 serial>), renderer auto → shader (sky_renderer_resolved=shader v metadatech)",
+        "apk_bytes":  111080013,
+        "runs":  {
+            "near":  {"mean_ms": 23.77, "p50_ms": 23.57, "p95_ms": 25.85, "p99_ms": 28.31, "max_ms": 67.98, "frames": 1262, "frames_over_45ms": 1, "draw_calls": 239.1},
+            "leo":  {"mean_ms": 22.21, "p50_ms": 21.9, "p95_ms": 25.52, "p99_ms": 27.04, "max_ms": 34.57, "frames": 1351, "frames_over_45ms": 0, "draw_calls": 84.6, "sky_explorer_ok": true},
+            "reselect":  {"mean_ms": 24.31, "p50_ms": 23.01, "p95_ms": 35.17, "p99_ms": 44.28, "max_ms": 95.12, "frames": 1234, "frames_over_45ms": 9, "draw_calls": 93.6, "sky_explorer_ok": true},
+            "telescope_jupiter":  {"mean_ms": 20.57, "p50_ms": 20.19, "p95_ms": 23.65, "p99_ms": 25.74, "max_ms": 36.38, "frames": 1459, "frames_over_45ms": 0, "draw_calls": 38.4, "sky_explorer_ok": true, "eyepiece_bright": 558, "target_alt_deg": 32.4, "telescope_first_open_msec": 91}
+        },
+        "reading":  "Kontrolní běhy finální revize na A7: všechny P95 pod limitem 40 ms. Nová eyepiece validace dalekohledu prošla (eyepiece_bright=558, cíl 32.4° nad obzorem, ok=true). Reselect P95 35.17 ms (9 snímků >45 ms) odpovídá dřívějšímu známému chování tohoto scénáře na A7 a rozhodnutí vedoucího jej dále neladit (viz decision výše). Žádné SCRIPT ERROR ani shader chyby v logcatech.",
+        "tool_risk":  "-ReuseInstalled nekontroluje hash APK (viz release_check_0_41_0 v G73 JSON); A7 běh byl imunní, protože APK se zde instalovalo sestavovacím během."
     }
 }

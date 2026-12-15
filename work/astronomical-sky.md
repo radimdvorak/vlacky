@@ -658,6 +658,26 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 - Kontrola interakcí našla zachované zorné pole dalekohledu po přepnutí pohledu: kamera měla po návratu do 3D 1,9° místo 65°. `SkyExplorer.exit(false)` teď FOV obnoví.
 - Benchmarkový nástroj má vlastní validaci astronomických scénářů dalekohledu (globální práh prázdného obrazu zůstal) a ukládá zvolený renderer i u běžné hry.
 - Veřejné benchmarkové dokumenty jsou bez adres Tailscale, sériových čísel a osobních cest.
-- Závěrečné nezávislé review: GPT-6.2 Sol Medium, jen čtení, nad diffem finalizace.
+- Závěrečné nezávislé review: GPT-6.2 Sol Medium, jen čtení, nad diffem finalizace. Verdikt „schválit po opravách“, bez P1:
+  - P2: validace okuláru vzorkovala složený snímek, takže by prošel i prázdný 3D výřez se světlým rámečkem. Teď se vzorkuje surový SubViewport (`SkyTelescope.eyepiece_texture()`, jen pro čtení) a podmínkou je otevřená clona. Negativní kontrola: černý výřez s rámečkem dal `eyepiece_bright = 0`.
+  - P3: novinky slibovaly srpek Venuše i na `standard`. Text je opravený.
+- Závěrečné ověření revize `33fc1e11`:
+  - import čistý; Full PASS 16 595 kontrol, 0 selhání, bez SCRIPT ERROR a chyb shaderu;
+  - export: APK 110 594 766 B (unsigned), Windows zip 67,8 MB;
+  - v APK i `.pck` jsou všechny ilustrace (85), hlas (112 `.ogg`), textury dalekohledu, `hyg_faint_stars.bin`, manifesty a licence;
+  - staré světy pokrývá sada `world_store` (migrace v16–v42).
+- Kontrolní měření finální revize na A7 (`62e52f32`, APK 111 080 013 B, shader):
+  - near P95 25,9 ms; Lev s ilustrací 25,5 ms; rychlý výběr 35,2 ms; dalekohled na Jupiter 23,7 ms;
+  - vše pod 40 ms, v logcatu bez chyb.
+- G73 se na finální revizi neměřil, protože uživatel telefon odpojil. Platí měření Etapy IV ze stejného dne.
+- Riziko nástroje: `-ReuseInstalled` neověřuje, že nainstalované APK odpovídá `-Apk`, a tiše měří starší build. Při změně buildu proto instaluj bez něj.
 
-**Neověřeno:** skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
+**Delegování ve finalizaci:**
+- Ember Max zvládl integraci, opravy i ověření v několika krátkých kolech.
+- Vlastní nález pracovníka z kontroly interakcí (FOV) byl cennější než samotné testy.
+- Sol Medium našel slabinu v nástroji, kterou předchozí kola review přehlédla.
+
+**Neověřeno:**
+- skutečný dotyk a Android Zpět na tabletu rukou dítěte;
+- poslech hlasu uživatelem;
+- finální revize na G73, včetně `eyepiece_bright` v cestě `standard`.
