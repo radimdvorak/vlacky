@@ -66,7 +66,7 @@ Sloučený manifest:
 
 ### Normalizace identifikátoru
 
-Identita kontroly je dvojice **(sada, normalizovaný label)** s četností (multiset); výsledek pass/fail je atribut kontroly. Normalizují se jen čísla měření, která se mezi běhy mění; běžná čísla (souřadnice, počty, verze, mezní hodnoty typu `< 500`) zůstávají součástí labelu, aby se různé kontroly neslily. Pravidla v `tests/check_manifest.gd`:
+Identita kontroly je čtveřice **(sada, skupina, stav fixtury, normalizovaný label)** s četností (multiset); výsledek pass/fail je atribut kontroly. Stav fixtury se pro skupinu bere z prvního `group-start` podpisu dané skupiny, jinak ze `suite-start` podpisu sady (inline skupina `_run` bez `group-start` tedy dědí stav sady); v klíčích a výpisech je zkrácený na 12 hex znaků SHA-256 kanonického podpisu. Manifesty bez fixtur dostanou stav `none`, manifesty bez skupin náhradní jméno skupiny – starší manifesty formátu `vlacky-check-manifest/1` jsou tedy čitelné bez přegenerování. Dva různé běhy se stejným labelem v různých skupinách nebo s jiným stavem fixtury se neslučují a přesun mezi skupinami se nahlásí (i při stejném součtu kontrol). Normalizují se jen čísla měření, která se mezi běhy mění; běžná čísla (souřadnice, počty, verze, mezní hodnoty typu `< 500`) zůstávají součástí labelu, aby se různé kontroly neslily. Pravidla v `tests/check_manifest.gd`:
 
 | Vzor v labelu | Zástupný tvar |
 |---|---|
@@ -158,13 +158,14 @@ Fáze 2 rozdělila `view` na `view_core`, `view_ui`, `astronomy`, `view_models`,
 Nástroj porovnává:
 
 - počty kontrol a pass/fail (celkem i po sadách),
-- multiset normalizovaných labelů po sadách (chybějící / nové / změněné výsledkem či četností) a globálně bez sad,
-- kontroly, které změnily sadu (přesuny),
+- multiset normalizovaných labelů podle identity **(sada, skupina, stav fixtury, label)** po sadách (chybějící / nové / změněné výsledkem či četností) a globálně bez sad podle **(skupina, stav fixtury, label)**,
+- kontroly, které změnily sadu (přesuny; přesun mezi skupinami nebo změna stavu fixtury není přesun sady a je chybou),
 - `profiles` (profil přidán/ubyl, sada v profilu přibyla/ubyla),
-- `fixtures` (klíč `stage|group|pořadí`, změněná pole podpisu; `-Remap` přemapuje i `suite-start` skupinu; `-AllowFixtureChanges` povolí jen rozdíly `suite-start`, změny `group-start`/`group-end` se vždy vypíšou celé a jsou chybou),
-- změny skupiny uvnitř sady a změny `mode` (vždy chyba a vždy se vypíšou).
+- `fixtures` (klíč `sada|stage|group|pořadí`, změněná pole podpisu; `-Remap` přemapuje i `suite-start` skupinu; `-AllowFixtureChanges` povolí jen rozdíly `suite-start`, změny podpisů `group-start`/`group-end` se vždy vypíšou celé a jsou chybou; `-AllowMoves` povolí přesun celé skupiny mezi sady, jen když globální multiset fixtur `stage|group|pořadí|podpis` sedí),
+- změny skupiny uvnitř sady včetně četností (`skupina:počet`) a změny `mode` (vždy chyba a vždy se vypíšou),
+- starší manifesty (`vlacky-check-manifest/1`) se čtou bez změny formátu: chybějící `fixtures` znamenají stav `none`, chybějící `groups` náhradní jméno skupiny; pokud se takový manifest porovná s novějším s fixturami, rozdíl fixtur se normálně nahlásí (případně ho povolí `-AllowFixtureChanges` jen u `suite-start`).
 
-Exit je `0` jen bez nepovolených rozdílů: `-Remap` povolí přemapování sad, `-AllowMoves` povolí jen změnu příslušnosti kontrol k sadám při shodném globálním multisetu a výsledcích, `-AllowNewChecks` povolí nové kontroly/sady (stále je vypíše; chybějící/změněné kontroly a změny fixtur, skupin nebo režimu zůstávají chybou), `-AllowFixtureChanges` / `-AllowProfileChanges` jsou opt-in pro strukturální `suite-start` fixtury a profily. Mapy labelů jsou ordinal (case-sensitive). Výchozí chování je striktní (exit `1` při jakémkoli rozdílu včetně fixtur a profilů).
+Exit je `0` jen bez nepovolených rozdílů: `-Remap` povolí přemapování sad, `-AllowMoves` povolí změnu příslušnosti kontrol k sadám při shodném globálním multisetu (skupina, stav fixtury, label) a výsledcích a přesun celých skupin mezi sady při shodném globálním multisetu fixtur, `-AllowNewChecks` povolí nové kontroly/sady (stále je vypíše; chybějící/změněné kontroly a změny fixtur, skupin nebo režimu zůstávají chybou), `-AllowFixtureChanges` / `-AllowProfileChanges` jsou opt-in pro strukturální `suite-start` fixtury a profily. Mapy labelů jsou ordinal (case-sensitive). Výchozí chování je striktní (exit `1` při jakémkoli rozdílu včetně fixtur a profilů). Offline pozitivní a negativní testy nástroje (duplicitní labely ve dvou skupinách/fixturách, přesun mezi skupinami, přesun mezi sady, chybějící nebo změněná fixtura, stejnojmenné fixtury různých sad, manifest bez fixtur) jsou v `tools/test-manifest-tool.ps1` (10 případů, 20 assertionů).
 
 ## Ověření fáze 1
 

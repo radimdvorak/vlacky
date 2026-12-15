@@ -9,11 +9,15 @@ Režim sloučení:
 
 Režim porovnání:
   tools/test-manifest.ps1 -Before <pred.json> -After <po.json> [-Remap "view=astronomy"] [-AllowMoves]
-  Porovná multiset normalizovaných labelů po sadách i globálně (klíče case-sensitive/ordinal),
-  počty kontrol, profily, podpisy fixtur a nahlásí kontroly, které změnily sadu. Změny skupiny
-  uvnitř sady a změny režimu sady jsou vždy chybou a vždy se vypíšou. Nenulový exit při rozdílu,
-  který není povolený přemapováním sad (-Remap) nebo přepínačem -AllowMoves
-  (povolí jen přesun kontrol mezi sadami, když globální multiset sedí).
+  Porovná multiset kontrol podle identity (sada, skupina, stav fixtury, normalizovaný label)
+  po sadách i globálně (klíče case-sensitive/ordinal), počty kontrol, profily, podpisy fixtur
+  (klíč fixtury zahrnuje sadu, fázi, skupinu a pořadí) a nahlásí kontroly, které změnily sadu.
+  Změny skupiny uvnitř sady, změny podpisů group-start/group-end a změny režimu sady jsou vždy
+  chybou a vždy se vypíšou. Nenulový exit při rozdílu, který není povolený přemapováním sad
+  (-Remap) nebo přepínačem -AllowMoves (povolí přesun kontrol mezi sadami a přesun celých skupin
+  mezi sady, když globální multiset kontrol, resp. fixtur sedí). Starší manifesty formátu
+  vlacky-check-manifest/1 zůstávají čitelné: bez fixtur se použije stav 'none', bez skupin
+  náhradní jméno skupiny.
 
 .PARAMETER Merge
 Adresář s manifesty jednotlivých sad (JSON od VLACKY_CHECK_MANIFEST).
@@ -120,6 +124,25 @@ function Write-SampleList([string]$title, $items) {
 function ConvertTo-JsonString([string]$text) {
     $escaped = $text.Replace('\', '\\').Replace('"', '\"').Replace("`n", '\n').Replace("`r", '\r').Replace("`t", '\t')
     return '"' + $escaped + '"'
+}
+
+function Get-ShortTextHash([string]$text) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $bytes = [Text.Encoding]::UTF8.GetBytes($text)
+        return ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 12)
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+function Get-CheckKey([string]$group, [string]$fixtureId, [string]$label) {
+    return $group + [char]0 + $fixtureId + [char]0 + $label
+}
+
+function Format-CheckEntry([string]$suiteName, $entry) {
+    $prefix = if ([string]::IsNullOrEmpty($suiteName)) { '' } else { $suiteName + ': ' }
+    return ("{0}{1} [skupina {2}, fixtura {3}]" -f $prefix, $entry.Label, $entry.Group, $entry.Fixture)
 }
 
 function Get-CanonicalValue($value) {
@@ -274,54 +297,105 @@ function Merge-SuiteManifests([string]$directory, [string]$outputPath) {
     Write-Output ("Sloučeno {0} sad, {1} kontrol ({2} pass, {3} fail) -> {4}" -f $suites.Count, $totalChecks, $totalPassed, $totalFailed, $outputPath)
 }
 
-function Get-SuiteStats($suiteDoc) {
-    $labels = @($suiteDoc.labels)
-    $groups = @($suiteDoc.groups)
-    $stats = New-OrdinalMap
-    foreach ($check in @($suiteDoc.checks)) {
-        $label = Normalize-ManifestLabel ([string]$labels[[int]$check[1]])
-        $failed = ([int]$check[2] -ne 0)
-        $group = [string]$groups[[int]$check[0]]
-        if (-not $stats.ContainsKey($label)) {
-            $stats[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = (New-OrdinalMap) }
+function Get-FixtureSignatureCanonical($fixture) {
+    $signature = [ordered]@{}
+    foreach ($prop in $fixture.PSObject.Properties) {
+        if ($prop.Name -eq 'stage' -or $prop.Name -eq 'group') { continue }
+        $signature[$prop.Name] = $prop.Value
+    }
+    return (Get-CanonicalValue $signature)
+}
+
+function Get-SuiteFixtureState($suiteDoc) {
+    $groups = New-OrdinalMap
+    $suiteId = $null
+    $fixtures = @()
+    if ($null -ne $suiteDoc.PSObject.Properties['fixtures']) { $fixtures = @($suiteDoc.fixtures) }
+    foreach ($fixture in $fixtures) {
+        if ($null -eq $fixture) { continue }
+        $stage = [string]$fixture.stage
+        if ($stage -eq 'suite-start' -and $null -eq $suiteId) {
+            $suiteId = Get-ShortTextHash (Get-FixtureSignatureCanonical $fixture)
+        } elseif ($stage -eq 'group-start') {
+            $group = [string]$fixture.group
+            if (-not $groups.ContainsKey($group)) {
+                $groups[$group] = Get-ShortTextHash (Get-FixtureSignatureCanonical $fixture)
+            }
         }
-        $entry = $stats[$label]
+    }
+    if ($null -eq $suiteId) { $suiteId = 'none' }
+    return [pscustomobject]@{ Suite = $suiteId; Groups = $groups }
+}
+
+function Get-SuiteStats($suiteDoc) {
+    $labels = @()
+    if ($null -ne $suiteDoc.PSObject.Properties['labels']) { $labels = @($suiteDoc.labels) }
+    $groups = @()
+    if ($null -ne $suiteDoc.PSObject.Properties['groups']) { $groups = @($suiteDoc.groups) }
+    $checks = @()
+    if ($null -ne $suiteDoc.PSObject.Properties['checks']) { $checks = @($suiteDoc.checks) }
+    $fixtureState = Get-SuiteFixtureState $suiteDoc
+    $stats = New-OrdinalMap
+    foreach ($check in $checks) {
+        $groupIndex = [int]$check[0]
+        $group = if ($groupIndex -ge 0 -and $groupIndex -lt $groups.Count) { [string]$groups[$groupIndex] } else { '(neznamá skupina)' }
+        $labelIndex = [int]$check[1]
+        $label = Normalize-ManifestLabel ([string]$labels[$labelIndex])
+        $fixtureId = if ($fixtureState.Groups.ContainsKey($group)) { $fixtureState.Groups[$group] } else { $fixtureState.Suite }
+        $key = Get-CheckKey $group $fixtureId $label
+        $failed = ([int]$check[2] -ne 0)
+        if (-not $stats.ContainsKey($key)) {
+            $stats[$key] = [pscustomobject]@{ Label = $label; Group = $group; Fixture = $fixtureId; Total = 0; Pass = 0; Fail = 0 }
+        }
+        $entry = $stats[$key]
         $entry.Total++
         if ($failed) { $entry.Fail++ } else { $entry.Pass++ }
-        $entry.Groups[$group] = 1
     }
     return $stats
 }
 
 function Merge-SuiteStats($target, $source) {
-    foreach ($label in $source.Keys) {
-        if (-not $target.ContainsKey($label)) {
-            $target[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = (New-OrdinalMap) }
+    foreach ($key in $source.Keys) {
+        if (-not $target.ContainsKey($key)) {
+            $target[$key] = [pscustomobject]@{ Label = $source[$key].Label; Group = $source[$key].Group; Fixture = $source[$key].Fixture; Total = 0; Pass = 0; Fail = 0 }
         }
-        $entry = $target[$label]
-        $entry.Total += $source[$label].Total
-        $entry.Pass += $source[$label].Pass
-        $entry.Fail += $source[$label].Fail
-        foreach ($group in $source[$label].Groups.Keys) { $entry.Groups[$group] = 1 }
+        $entry = $target[$key]
+        $entry.Total += $source[$key].Total
+        $entry.Pass += $source[$key].Pass
+        $entry.Fail += $source[$key].Fail
     }
 }
 
-function Get-GroupString($groupsTable) {
-    $names = @($groupsTable.Keys | ForEach-Object { [string]$_ } | Sort-Object -CaseSensitive)
-    return ($names -join ',')
+function Get-LabelGroupCounts($stats) {
+    $result = New-OrdinalMap
+    foreach ($entry in $stats.Values) {
+        if (-not $result.ContainsKey($entry.Label)) { $result[$entry.Label] = New-OrdinalMap }
+        $groups = $result[$entry.Label]
+        if (-not $groups.ContainsKey($entry.Group)) { $groups[$entry.Group] = 0 }
+        $groups[$entry.Group] = [int]$groups[$entry.Group] + [int]$entry.Total
+    }
+    return $result
+}
+
+function Get-GroupCountString($groupsTable) {
+    $parts = @()
+    foreach ($name in @($groupsTable.Keys | Sort-Object -CaseSensitive)) {
+        $parts += ("{0}:{1}" -f [string]$name, [int]$groupsTable[$name])
+    }
+    return ($parts -join ',')
 }
 
 function Get-GlobalStats($suiteStats) {
     $global = New-OrdinalMap
     foreach ($suiteName in $suiteStats.Keys) {
         $stats = $suiteStats[$suiteName]
-        foreach ($label in $stats.Keys) {
-            if (-not $global.ContainsKey($label)) {
-                $global[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0 }
+        foreach ($key in $stats.Keys) {
+            if (-not $global.ContainsKey($key)) {
+                $global[$key] = [pscustomobject]@{ Label = $stats[$key].Label; Group = $stats[$key].Group; Fixture = $stats[$key].Fixture; Total = 0; Pass = 0; Fail = 0 }
             }
-            $global[$label].Total += $stats[$label].Total
-            $global[$label].Pass += $stats[$label].Pass
-            $global[$label].Fail += $stats[$label].Fail
+            $global[$key].Total += $stats[$key].Total
+            $global[$key].Pass += $stats[$key].Pass
+            $global[$key].Fail += $stats[$key].Fail
         }
     }
     return $global
@@ -343,12 +417,17 @@ function Get-FixtureMap($doc, $remap = $null) {
     $suites = Get-SuiteMap $doc
     foreach ($suiteName in @($suites.Keys | Sort-Object -CaseSensitive)) {
         $suiteDoc = $suites[$suiteName]
+        $effectiveSuite = $suiteName
+        if ($remap -and $remap.ContainsKey($suiteName)) { $effectiveSuite = [string]$remap[$suiteName] }
         $occurrences = New-OrdinalMap
-        foreach ($fixture in @($suiteDoc.fixtures)) {
+        $fixtures = @()
+        if ($null -ne $suiteDoc.PSObject.Properties['fixtures']) { $fixtures = @($suiteDoc.fixtures) }
+        foreach ($fixture in $fixtures) {
+            if ($null -eq $fixture) { continue }
             $stage = [string]$fixture.stage
             $group = [string]$fixture.group
             if ($stage -eq 'suite-start' -and $remap -and $remap.ContainsKey($group)) { $group = [string]$remap[$group] }
-            $base = $stage + '|' + $group
+            $base = $effectiveSuite + '|' + $stage + '|' + $group
             $index = 0
             if ($occurrences.ContainsKey($base)) { $index = $occurrences[$base] }
             $occurrences[$base] = $index + 1
@@ -362,6 +441,43 @@ function Get-FixtureMap($doc, $remap = $null) {
         }
     }
     return $map
+}
+
+# Suite-less multiset of group fixtures (stage+group+occurrence+signature). Used only by
+# -AllowMoves: splitting a suite into several suites moves whole groups between suites without
+# changing their fixture states; a missing/changed fixture still changes this multiset.
+function Get-GlobalGroupFixtureCounts($doc, $remap = $null) {
+    $counts = New-OrdinalMap
+    $suites = Get-SuiteMap $doc
+    foreach ($suiteName in @($suites.Keys | Sort-Object -CaseSensitive)) {
+        $suiteDoc = $suites[$suiteName]
+        $occurrences = New-OrdinalMap
+        $fixtures = @()
+        if ($null -ne $suiteDoc.PSObject.Properties['fixtures']) { $fixtures = @($suiteDoc.fixtures) }
+        foreach ($fixture in $fixtures) {
+            if ($null -eq $fixture) { continue }
+            $stage = [string]$fixture.stage
+            if ($stage -ne 'group-start' -and $stage -ne 'group-end') { continue }
+            $group = [string]$fixture.group
+            $base = $stage + '|' + $group
+            $index = 0
+            if ($occurrences.ContainsKey($base)) { $index = $occurrences[$base] }
+            $occurrences[$base] = $index + 1
+            $key = $base + '|' + $index + '|' + (Get-FixtureSignatureCanonical $fixture)
+            if (-not $counts.ContainsKey($key)) { $counts[$key] = 0 }
+            $counts[$key] = [int]$counts[$key] + 1
+        }
+    }
+    return $counts
+}
+
+function Test-OrdinalCountMapsEqual($beforeCounts, $afterCounts) {
+    if ($beforeCounts.Count -ne $afterCounts.Count) { return $false }
+    foreach ($key in $beforeCounts.Keys) {
+        if (-not $afterCounts.ContainsKey($key)) { return $false }
+        if ([int]$beforeCounts[$key] -ne [int]$afterCounts[$key]) { return $false }
+    }
+    return $true
 }
 
 function Compare-FixtureMaps($beforeMap, $afterMap) {
@@ -478,22 +594,28 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         $as = $afterStats[$suiteName]
         $beforeSuiteTotal = 0
         $afterSuiteTotal = 0
-        foreach ($label in $bs.Keys) { $beforeSuiteTotal += $bs[$label].Total }
-        foreach ($label in $as.Keys) { $afterSuiteTotal += $as[$label].Total }
+        foreach ($key in $bs.Keys) { $beforeSuiteTotal += $bs[$key].Total }
+        foreach ($key in $as.Keys) { $afterSuiteTotal += $as[$key].Total }
         if ($beforeSuiteTotal -ne $afterSuiteTotal) {
             $suiteCountLines.Add(("{0}: {1} -> {2} ({3})" -f $suiteName, $beforeSuiteTotal, $afterSuiteTotal, ('{0:+0;-0;0}' -f ($afterSuiteTotal - $beforeSuiteTotal))))
         }
-        $labels = @(@($bs.Keys) + @($as.Keys) | Sort-Object -Unique -CaseSensitive)
-        foreach ($label in $labels) {
-            $b = if ($bs.ContainsKey($label)) { $bs[$label] } else { $null }
-            $a = if ($as.ContainsKey($label)) { $as[$label] } else { $null }
-            if ($null -eq $b) { $perSuiteNew.Add(("{0}: {1}" -f $suiteName, $label)); continue }
-            if ($null -eq $a) { $perSuiteMissing.Add(("{0}: {1}" -f $suiteName, $label)); continue }
+        $keys = @(@($bs.Keys) + @($as.Keys) | Sort-Object -Unique -CaseSensitive)
+        foreach ($key in $keys) {
+            $b = if ($bs.ContainsKey($key)) { $bs[$key] } else { $null }
+            $a = if ($as.ContainsKey($key)) { $as[$key] } else { $null }
+            if ($null -eq $b) { $perSuiteNew.Add((Format-CheckEntry $suiteName $a)); continue }
+            if ($null -eq $a) { $perSuiteMissing.Add((Format-CheckEntry $suiteName $b)); continue }
             if ($b.Total -ne $a.Total -or $b.Pass -ne $a.Pass -or $b.Fail -ne $a.Fail) {
-                $perSuiteChanged.Add(("{0}: {1} [{2}x pass {3}/fail {4} -> {5}x pass {6}/fail {7}]" -f $suiteName, $label, $b.Total, $b.Pass, $b.Fail, $a.Total, $a.Pass, $a.Fail))
+                $perSuiteChanged.Add(("{0} [{1}x pass {2}/fail {3} -> {4}x pass {5}/fail {6}]" -f (Format-CheckEntry $suiteName $b), $b.Total, $b.Pass, $b.Fail, $a.Total, $a.Pass, $a.Fail))
             }
-            $bGroups = Get-GroupString $b.Groups
-            $aGroups = Get-GroupString $a.Groups
+        }
+        $beforeGroupMap = Get-LabelGroupCounts $bs
+        $afterGroupMap = Get-LabelGroupCounts $as
+        $labels = @(@($beforeGroupMap.Keys) + @($afterGroupMap.Keys) | Sort-Object -Unique -CaseSensitive)
+        foreach ($label in $labels) {
+            if (-not $beforeGroupMap.ContainsKey($label) -or -not $afterGroupMap.ContainsKey($label)) { continue }
+            $bGroups = Get-GroupCountString $beforeGroupMap[$label]
+            $aGroups = Get-GroupCountString $afterGroupMap[$label]
             if ($bGroups -cne $aGroups) {
                 $groupChanged.Add(("{0}: {1} [{2} -> {3}]" -f $suiteName, $label, $bGroups, $aGroups))
             }
@@ -505,64 +627,79 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
     $globalMissing = [Collections.Generic.List[string]]::new()
     $globalNew = [Collections.Generic.List[string]]::new()
     $globalChanged = [Collections.Generic.List[string]]::new()
-    $allLabels = @(@($beforeGlobal.Keys) + @($afterGlobal.Keys) | Sort-Object -Unique -CaseSensitive)
-    foreach ($label in $allLabels) {
-        $b = if ($beforeGlobal.ContainsKey($label)) { $beforeGlobal[$label] } else { $null }
-        $a = if ($afterGlobal.ContainsKey($label)) { $afterGlobal[$label] } else { $null }
-        if ($null -eq $b) { $globalNew.Add($label); continue }
-        if ($null -eq $a) { $globalMissing.Add($label); continue }
+    $allChecks = @(@($beforeGlobal.Keys) + @($afterGlobal.Keys) | Sort-Object -Unique -CaseSensitive)
+    foreach ($key in $allChecks) {
+        $b = if ($beforeGlobal.ContainsKey($key)) { $beforeGlobal[$key] } else { $null }
+        $a = if ($afterGlobal.ContainsKey($key)) { $afterGlobal[$key] } else { $null }
+        if ($null -eq $b) { $globalNew.Add((Format-CheckEntry '' $a)); continue }
+        if ($null -eq $a) { $globalMissing.Add((Format-CheckEntry '' $b)); continue }
         if ($b.Total -ne $a.Total -or $b.Pass -ne $a.Pass -or $b.Fail -ne $a.Fail) {
-            $globalChanged.Add(("{0} [{1}x pass {2}/fail {3} -> {4}x pass {5}/fail {6}]" -f $label, $b.Total, $b.Pass, $b.Fail, $a.Total, $a.Pass, $a.Fail))
+            $globalChanged.Add(("{0} [{1}x pass {2}/fail {3} -> {4}x pass {5}/fail {6}]" -f (Format-CheckEntry '' $b), $b.Total, $b.Pass, $b.Fail, $a.Total, $a.Pass, $a.Fail))
         }
     }
 
     $beforeDist = New-OrdinalMap
     foreach ($suiteName in $beforeStats.Keys) {
-        foreach ($label in $beforeStats[$suiteName].Keys) {
-            if (-not $beforeDist.ContainsKey($label)) { $beforeDist[$label] = New-OrdinalMap }
-            $beforeDist[$label][$suiteName] = $beforeStats[$suiteName][$label].Total
+        foreach ($key in $beforeStats[$suiteName].Keys) {
+            if (-not $beforeDist.ContainsKey($key)) { $beforeDist[$key] = New-OrdinalMap }
+            $beforeDist[$key][$suiteName] = $beforeStats[$suiteName][$key].Total
         }
     }
     $afterDist = New-OrdinalMap
     foreach ($suiteName in $afterStats.Keys) {
-        foreach ($label in $afterStats[$suiteName].Keys) {
-            if (-not $afterDist.ContainsKey($label)) { $afterDist[$label] = New-OrdinalMap }
-            $afterDist[$label][$suiteName] = $afterStats[$suiteName][$label].Total
+        foreach ($key in $afterStats[$suiteName].Keys) {
+            if (-not $afterDist.ContainsKey($key)) { $afterDist[$key] = New-OrdinalMap }
+            $afterDist[$key][$suiteName] = $afterStats[$suiteName][$key].Total
         }
     }
     $suiteMoves = [Collections.Generic.List[string]]::new()
-    foreach ($label in $allLabels) {
-        if (-not $beforeDist.ContainsKey($label) -or -not $afterDist.ContainsKey($label)) { continue }
+    foreach ($key in $allChecks) {
+        if (-not $beforeDist.ContainsKey($key) -or -not $afterDist.ContainsKey($key)) { continue }
         $beforeParts = @()
-        foreach ($suiteName in @($beforeDist[$label].Keys | Sort-Object -CaseSensitive)) { $beforeParts += ("{0}:{1}" -f $suiteName, $beforeDist[$label][$suiteName]) }
+        foreach ($suiteName in @($beforeDist[$key].Keys | Sort-Object -CaseSensitive)) { $beforeParts += ("{0}:{1}" -f $suiteName, $beforeDist[$key][$suiteName]) }
         $afterParts = @()
-        foreach ($suiteName in @($afterDist[$label].Keys | Sort-Object -CaseSensitive)) { $afterParts += ("{0}:{1}" -f $suiteName, $afterDist[$label][$suiteName]) }
+        foreach ($suiteName in @($afterDist[$key].Keys | Sort-Object -CaseSensitive)) { $afterParts += ("{0}:{1}" -f $suiteName, $afterDist[$key][$suiteName]) }
         $bDist = $beforeParts -join ','
         $aDist = $afterParts -join ','
-        if ($bDist -cne $aDist) { $suiteMoves.Add(("{0} [{1} -> {2}]" -f $label, $bDist, $aDist)) }
+        if ($bDist -cne $aDist) {
+            $entry = if ($afterGlobal.ContainsKey($key)) { $afterGlobal[$key] } else { $beforeGlobal[$key] }
+            $suiteMoves.Add(("{0} [{1} -> {2}]" -f (Format-CheckEntry '' $entry), $bDist, $aDist))
+        }
     }
 
     $profileDiff = @(Get-ProfileDiffLines $beforeDoc.profiles $afterDoc.profiles $remap)
     $beforeFixtures = Get-FixtureMap $beforeDoc $remap
     $afterFixtures = Get-FixtureMap $afterDoc
     $fixtureDiff = @(Compare-FixtureMaps $beforeFixtures $afterFixtures)
+    $groupFixturesGloballyEqual = Test-OrdinalCountMapsEqual (Get-GlobalGroupFixtureCounts $beforeDoc $remap) (Get-GlobalGroupFixtureCounts $afterDoc)
+    $groupFixtureChanged = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|.* se změnila:" })
+    $groupFixtureOther = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|" -and $_ -notmatch " se změnila:" })
+    $groupFixtureMoved = @()
+    if ($AllowMoves -and $groupFixturesGloballyEqual) {
+        $groupFixtureMoved = $groupFixtureOther
+        $groupFixtureDiff = $groupFixtureChanged
+    } else {
+        $groupFixtureDiff = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|" })
+    }
+    $suiteFixtureDiff = @($fixtureDiff | Where-Object { $_ -notmatch "^Fixtura '[^|]*\|(group-start|group-end)\|" })
 
     Write-Output ("Profily: {0}" -f $(if ($profileDiff.Count -eq 0) { 'beze změn' } else { "$($profileDiff.Count) rozdílů" }))
     if ($profileDiff.Count -gt 0) { Write-SampleList 'Rozdíly profilů' $profileDiff }
-    $groupFixtureDiff = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '(group-start|group-end)\|" })
-    $suiteFixtureDiff = @($fixtureDiff | Where-Object { $_ -notmatch "^Fixtura '(group-start|group-end)\|" })
     Write-Output ("Fixtury: {0} záznamů před, {1} po, {2}" -f $beforeFixtures.Count, $afterFixtures.Count, $(if ($fixtureDiff.Count -eq 0) { 'shodné' } else { "$($fixtureDiff.Count) rozdílů" }))
     if ($suiteFixtureDiff.Count -gt 0) { Write-SampleList 'Rozdíly fixtur suite-start' $suiteFixtureDiff }
     if ($groupFixtureDiff.Count -gt 0) {
         Write-Output ("--- Rozdíly fixtur group-start/group-end ({0}) ---" -f $groupFixtureDiff.Count)
         foreach ($line in $groupFixtureDiff) { Write-Output ('  ' + [string]$line) }
     }
+    if ($groupFixtureMoved.Count -gt 0) {
+        Write-Output ("Fixtury group-start/group-end přesunuté mezi sadami: {0} (povoleno -AllowMoves, globální multiset fixtur sedí)" -f $groupFixtureMoved.Count)
+    }
     Write-Output ("Rozdíly sad: chybějící {0}, nové {1}, změněné {2}" -f $perSuiteMissing.Count, $perSuiteNew.Count, $perSuiteChanged.Count)
     if ($suiteCountLines.Count -gt 0) { Write-SampleList 'Rozdíly počtů po sadách' $suiteCountLines }
-    if ($perSuiteMissing.Count -gt 0) { Write-SampleList 'Chybějící kontroly (sada: label)' $perSuiteMissing }
-    if ($perSuiteNew.Count -gt 0) { Write-SampleList 'Nové kontroly (sada: label)' $perSuiteNew }
-    if ($perSuiteChanged.Count -gt 0) { Write-SampleList 'Změněné kontroly (sada: label)' $perSuiteChanged }
-    Write-Output ("Globální multiset (bez sad): chybějící {0}, nové {1}, změněné {2}" -f $globalMissing.Count, $globalNew.Count, $globalChanged.Count)
+    if ($perSuiteMissing.Count -gt 0) { Write-SampleList 'Chybějící kontroly (sada: label [skupina, fixtura])' $perSuiteMissing }
+    if ($perSuiteNew.Count -gt 0) { Write-SampleList 'Nové kontroly (sada: label [skupina, fixtura])' $perSuiteNew }
+    if ($perSuiteChanged.Count -gt 0) { Write-SampleList 'Změněné kontroly (sada: label [skupina, fixtura])' $perSuiteChanged }
+    Write-Output ("Globální multiset (skupina+fixtura+label, bez sad): chybějící {0}, nové {1}, změněné {2}" -f $globalMissing.Count, $globalNew.Count, $globalChanged.Count)
     if ($globalMissing.Count -gt 0) { Write-SampleList 'Globálně chybějící kontroly' $globalMissing }
     if ($globalNew.Count -gt 0) { Write-SampleList 'Globálně nové kontroly' $globalNew }
     if ($globalChanged.Count -gt 0) { Write-SampleList 'Globálně změněné kontroly' $globalChanged }

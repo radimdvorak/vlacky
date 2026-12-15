@@ -155,6 +155,95 @@ try {
     }
     Write-Output 'PASS 2d: unverified creation time is never killed; verified tree is stopped'
 
+    # 2e. Negative scenario: the root exits while a child and grandchild are still running.
+    # The kill helper must find and stop the surviving parent chain after the root is gone.
+    $orphanDir = Join-Path $tempRoot 'orphan'
+    New-Item -ItemType Directory -Path $orphanDir | Out-Null
+    $leafScript = Join-Path $orphanDir 'leaf.ps1'
+    [IO.File]::WriteAllText($leafScript, @'
+param([string]$PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $childScript = Join-Path $orphanDir 'child.ps1'
+    [IO.File]::WriteAllText($childScript, @'
+param([string]$LeafScript, [string]$PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+$grand = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $LeafScript, '-PidFile', ($PidFile + '.grand')) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile + '.grand')) { Start-Sleep -Milliseconds 50 }
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $rootScript = Join-Path $orphanDir 'root.ps1'
+    [IO.File]::WriteAllText($rootScript, @'
+param([string]$ChildScript, [string]$LeafScript, [string]$PidFile)
+$child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ChildScript, '-LeafScript', $LeafScript, '-PidFile', $PidFile) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile)) { Start-Sleep -Milliseconds 50 }
+exit 0
+'@, [Text.UTF8Encoding]::new($false))
+    $chainPid = Join-Path $orphanDir 'child.pid'
+    $orphanRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $rootScript, '-ChildScript', $childScript, '-LeafScript', $leafScript, '-PidFile', $chainPid) -PassThru -WindowStyle Hidden
+    $null = $orphanRoot.Handle
+    $orphanStart = $null
+    try { $orphanStart = $orphanRoot.StartTime } catch { $orphanStart = $null }
+    $orphanRootId = $orphanRoot.Id
+    $orphanExit = $orphanRoot.WaitForExit(10000)
+    $orphanExitTime = $null
+    try { $orphanExitTime = $orphanRoot.ExitTime } catch { $orphanExitTime = $null }
+    $orphanRoot.Dispose()
+    Assert-Import ($orphanExit -and $null -ne $orphanStart) 'The orphan-test root did not start and exit as expected.'
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ((-not [IO.File]::Exists($chainPid) -or -not [IO.File]::Exists($chainPid + '.grand')) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ([IO.File]::Exists($chainPid) -and [IO.File]::Exists($chainPid + '.grand')) 'The orphan-test tree did not write its child/leaf PID files.'
+    $chainChildId = [int](Get-Content -LiteralPath $chainPid)
+    $chainLeafId = [int](Get-Content -LiteralPath ($chainPid + '.grand'))
+    Assert-Import ($null -ne (Get-Process -Id $chainChildId -ErrorAction SilentlyContinue) -and $null -ne (Get-Process -Id $chainLeafId -ErrorAction SilentlyContinue)) 'The orphaned child/leaf processes must be alive before the kill.'
+    $orphanStopped = Stop-GodotProcessTree -RootId $orphanRootId -TimeoutMilliseconds 5000 -RootStartTime $orphanStart -RootExitTime $orphanExitTime
+    Assert-Import $orphanStopped 'Stopping an orphaned process tree after the root exited must succeed.'
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $chainChildId -ErrorAction SilentlyContinue) -or $null -ne (Get-Process -Id $chainLeafId -ErrorAction SilentlyContinue)) {
+        if ([DateTime]::UtcNow -ge $waitDeadline) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    Assert-Import ($null -eq (Get-Process -Id $chainChildId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $chainLeafId -ErrorAction SilentlyContinue)) 'A descendant survived the root-exited tree stop.'
+    Write-Output 'PASS 2e: orphaned child and grandchild are stopped after the root exited'
+
+    # 2f. Negative scenario: closing a Win32 job object kills the whole live process tree.
+    $job = New-GodotJob
+    Assert-Import ($job -ne [IntPtr]::Zero) 'A Win32 process job object could not be created.'
+    $jobLeafScript = Join-Path $orphanDir 'job-leaf.ps1'
+    [IO.File]::WriteAllText($jobLeafScript, @'
+param([string]$PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $jobRootScript = Join-Path $orphanDir 'job-root.ps1'
+    [IO.File]::WriteAllText($jobRootScript, @'
+param([string]$LeafScript, [string]$PidFile)
+$child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $LeafScript, '-PidFile', $PidFile) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile)) { Start-Sleep -Milliseconds 50 }
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $jobPid = Join-Path $orphanDir 'job.pid'
+    $jobRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $jobRootScript, '-LeafScript', $jobLeafScript, '-PidFile', $jobPid) -PassThru -WindowStyle Hidden
+    $null = $jobRoot.Handle
+    $jobRootId = $jobRoot.Id
+    $jobAssigned = Add-GodotProcessToJob $job $jobRoot
+    Assert-Import $jobAssigned 'The process root could not be assigned to its job object.'
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not [IO.File]::Exists($jobPid) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ([IO.File]::Exists($jobPid)) 'The job-test child did not write its PID file.'
+    $jobChildId = [int](Get-Content -LiteralPath $jobPid)
+    Assert-Import ($null -ne (Get-Process -Id $jobRootId -ErrorAction SilentlyContinue) -and $null -ne (Get-Process -Id $jobChildId -ErrorAction SilentlyContinue)) 'The job-test root and child must be alive before closing the job.'
+    Close-GodotJob $job
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $jobRootId -ErrorAction SilentlyContinue) -or $null -ne (Get-Process -Id $jobChildId -ErrorAction SilentlyContinue)) {
+        if ([DateTime]::UtcNow -ge $waitDeadline) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    $jobRoot.Dispose()
+    Assert-Import ($null -eq (Get-Process -Id $jobRootId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $jobChildId -ErrorAction SilentlyContinue)) 'A process survived closing its job object.'
+    Write-Output 'PASS 2f: closing the process job kills the root and its child'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'
