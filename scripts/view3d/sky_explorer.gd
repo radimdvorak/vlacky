@@ -407,7 +407,11 @@ func enter() -> bool:
 ## Leaves the mode. With `restore` the saved 3D state comes back
 ## (camera parameters, subject, tool); a mode change through
 ## ViewMode.set_mode passes false because that call rebuilds the
-## camera itself - only the hidden UI is handed back.
+## camera pose itself - only the hidden UI is handed back. The
+## camera FOV is restored either way (after the telescope closes,
+## so its own restore cannot overwrite it): set_mode rebuilds the
+## pose but never touches the FOV, and the eyepiece/pinch FOV
+## would otherwise survive into the landscape view.
 func exit(restore := true) -> void:
 	if not active:
 		return
@@ -430,6 +434,8 @@ func exit(restore := true) -> void:
 	_restore_constellation(_saved.get("constellation", {}))
 	var world = _vm.world
 	world._toolbar.visible = bool(_saved.get("toolbar_visible", true))
+	if not _saved.is_empty() and _saved.has("camera_fov"):
+		_vm.view.camera.fov = float(_saved["camera_fov"])
 	if restore and not _saved.is_empty():
 		_vm.mode = int(_saved["mode"])
 		_vm.subject_id = int(_saved["subject_id"])
@@ -443,7 +449,6 @@ func exit(restore := true) -> void:
 		_vm._cab_angle_velocity = float(_saved["cab_angle_velocity"])
 		_vm._cab_pitch_velocity = float(_saved["cab_pitch_velocity"])
 		var camera: Camera3D = _vm.view.camera
-		camera.fov = float(_saved["camera_fov"])
 		camera.near = float(_saved["camera_near"])
 		camera.far = float(_saved["camera_far"])
 		if int(world._toolbar._tool) != int(_saved["tool"]):

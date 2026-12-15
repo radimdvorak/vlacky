@@ -2893,6 +2893,140 @@ func _produce_takers() -> void:
 	_world._walks._step_aside(second)
 	Support.advance_animations(self, 1.0)
 	_check(second.position.distance_to(first.position) >= 18.0, "A figure that finds its place taken steps aside")
+	# A figure already walking to the step-aside spot owns it: the next figure
+	# must not step onto the same place (the crowd overlap at the house door).
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	_world._cargo_layer.add_child(walker)
+	walker.place(_world._cargo_layer, Vector2(300, 700), false)
+	walker.walk_to(Vector2(322, 700), 2.0)
+	var late := Main.Cargo.new()
+	late.character_kind = "person"
+	_world._cargo_layer.add_child(late)
+	late.place(_world._cargo_layer, Vector2(300, 700), false)
+	_world._cargo.append_array([walker, late])
+	Support.advance_animations(self, 0.05)
+	_world._walks._step_aside(late)
+	Support.advance_animations(self, 2.0)
+	_check(walker.position.distance_to(Vector2(322, 700)) < 1.0 and late.position.distance_to(Vector2(322, 700)) >= 18.0, "A figure stepping aside does not take a spot another figure is already walking to")
+	# Stepping aside at a house door must land outside the house footprint, or
+	# every later walk from there is blocked by the house and the figure stands.
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(250, 540)])
+	var cottages := _world._features.filter(func(feature): return feature.kind == "cottage")
+	var cottage = cottages.back() if not cottages.is_empty() else null
+	_check(cottage != null, "The step-aside footprint check places a cottage")
+	if cottage != null:
+		var stranded := Main.Cargo.new()
+		stranded.character_kind = "person"
+		_world._cargo_layer.add_child(stranded)
+		stranded.place(_world._cargo_layer, _world._cargo_layer.to_local(cottage.door_global()), false)
+		_world._cargo.append(stranded)
+		_world._walks._step_aside(stranded)
+		Support.advance_animations(self, 1.0)
+		_check(not cottage.HouseArt.footprint(cottage.kind).has_point(cottage.to_local(stranded.global_position)), "A figure stepping aside at the door lands outside the house footprint")
+		# With a road parallel to the facade, straight steps hit the road and
+		# only a diagonal step out of the door footprint remains: the full
+		# check must let the figure walk out of the footprint it starts in.
+		stranded.visible = false
+		_tool(Action.ROAD)
+		_stroke([Vector2(50, 610), Vector2(450, 610)])
+		var door_side := Main.Cargo.new()
+		door_side.character_kind = "person"
+		_world._cargo_layer.add_child(door_side)
+		door_side.place(_world._cargo_layer, _world._cargo_layer.to_local(cottage.door_global()), false)
+		_world._cargo.append(door_side)
+		_world._walks._step_aside(door_side)
+		Support.advance_animations(self, 1.0)
+		var door_local: Vector2 = cottage.to_local(door_side.global_position)
+		_check(door_side.global_position.distance_to(cottage.door_global()) >= 18.0 and not cottage.HouseArt.footprint(cottage.kind).has_point(door_local) and absf(door_local.x - 0.5) > 5.0, "A figure at a door beside a parallel road steps aside diagonally out of the house footprint")
+	# The spot a walking figure stands on now counts as taken too, not only
+	# the target it is walking to (its walk may be cancelled there).
+	var leaver := Main.Cargo.new()
+	leaver.character_kind = "person"
+	_world._cargo_layer.add_child(leaver)
+	leaver.place(_world._cargo_layer, Vector2(500, 700), false)
+	leaver.walk_to(Vector2(700, 700), 2.0)
+	var beside := Main.Cargo.new()
+	beside.character_kind = "person"
+	_world._cargo_layer.add_child(beside)
+	beside.place(_world._cargo_layer, Vector2(478, 700), false)
+	_world._cargo.append_array([leaver, beside])
+	Support.advance_animations(self, 0.05)
+	_world._walks._step_aside(beside)
+	Support.advance_animations(self, 2.0)
+	_check(beside.position.distance_to(Vector2(500, 700)) >= 10.0, "A step-aside spot also avoids where a walking figure stands right now")
+	# Every candidate taken: the step-aside stays pending and retries once a
+	# spot frees, instead of leaving the figures standing inside each other.
+	var surrounded := Main.Cargo.new()
+	surrounded.character_kind = "person"
+	_world._cargo_layer.add_child(surrounded)
+	surrounded.place(_world._cargo_layer, Vector2(450, 700), false)
+	_world._cargo.append(surrounded)
+	var blockers: Array = []
+	for ring in range(1, 6):
+		for k in 8:
+			var blocker := Main.Cargo.new()
+			blocker.character_kind = "person"
+			_world._cargo_layer.add_child(blocker)
+			blocker.place(_world._cargo_layer, Vector2(450, 700) + Vector2.from_angle(k * TAU / 8.0) * 22.0 * ring, false)
+			_world._cargo.append(blocker)
+			blockers.append(blocker)
+	var on_top := Main.Cargo.new()
+	on_top.character_kind = "person"
+	_world._cargo_layer.add_child(on_top)
+	on_top.place(_world._cargo_layer, Vector2(450, 700), false)
+	_world._cargo.append(on_top)
+	# Every spot taken at 0 px: the fallback must not step onto somebody, so
+	# the figure stays put (its next wish carries it away later).
+	_world._walks._step_aside(surrounded)
+	Support.advance_animations(self, 1.0)
+	_check(surrounded.position.distance_to(Vector2(450, 700)) < 1.0, "A surrounded figure stays put when every step-aside spot is occupied at zero distance")
+	# One spot at 12 px from its neighbour: below the free distance but above
+	# the overlap limit, so the fallback takes exactly that spot.
+	blockers[0].visible = false
+	var near := Main.Cargo.new()
+	near.character_kind = "person"
+	_world._cargo_layer.add_child(near)
+	near.place(_world._cargo_layer, Vector2(460, 700), false)
+	_world._cargo.append(near)
+	_world._walks._step_aside(surrounded)
+	Support.advance_animations(self, 1.0)
+	_check(surrounded.position.distance_to(Vector2(472, 700)) < 2.0, "A surrounded figure falls back to the least crowded spot when it clears ten pixels")
+	# The step itself must not cross the yard fence.
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(700, 580)])
+	var parks := _world._features.filter(func(feature): return feature.kind == "playground")
+	var park = parks.back() if not parks.is_empty() else null
+	_check(park != null, "The step-aside fence check places a playground")
+	if park != null:
+		var fence_blocker := Main.Cargo.new()
+		fence_blocker.character_kind = "person"
+		park.add_child(fence_blocker)
+		fence_blocker.place(park, Vector2(-78, 100), false)
+		var fenced := Main.Cargo.new()
+		fenced.character_kind = "person"
+		park.add_child(fenced)
+		fenced.place(park, Vector2(-100, 100), false)
+		_world._cargo.append_array([fence_blocker, fenced])
+		_world._walks._step_aside(fenced)
+		Support.advance_animations(self, 1.0)
+		_check(fenced.position.y < 115.0, "A step-aside inside a yard does not cross the fence")
+		# A figure arriving at the taken tower slot stands in the cargo layer
+		# while the sitter is a child of the yard: the step-aside compares in
+		# world coordinates, so the yard's own bounds do not block every spot.
+		var sitter := Main.Cargo.new()
+		sitter.character_kind = "person"
+		park.add_child(sitter)
+		park.attach(sitter, "tower")
+		var latecomer := Main.Cargo.new()
+		latecomer.character_kind = "person"
+		_world._cargo_layer.add_child(latecomer)
+		latecomer.place(_world._cargo_layer, _world._cargo_layer.to_local(sitter.global_position), false)
+		_world._cargo.append_array([sitter, latecomer])
+		_world._walks._step_aside(latecomer)
+		Support.advance_animations(self, 1.0)
+		_check(latecomer.global_position.distance_to(sitter.global_position) >= 18.0, "A figure arriving at a taken tower slot steps aside, yard figures included")
 
 
 func _platform_to_garden() -> void:

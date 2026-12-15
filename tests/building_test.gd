@@ -696,6 +696,7 @@ func _run() -> void:
 	_check(_world._tool == Action.TRAIN, "Toolbar touch targets follow resize")
 	await preload("res://tests/lamp_checks.gd").building(self, _check)
 	await preload("res://tests/snowman_checks.gd").building(self, _check)
+	await preload("res://tests/snowman_checks.gd").christmas_overlap(self, _check)
 	await _grid_houses()
 	await _magnet_houses()
 	await _hand_magnet_houses()
