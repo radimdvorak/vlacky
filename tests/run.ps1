@@ -16,16 +16,21 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-import.ps1"
 $profiles = [ordered]@{
-    # Longest suites start first, so the three workers finish close together. The play suites
-    # are one play_* family split by theme; Quick keeps only advanced_play's smoke route.
+    # LPT (Longest Processing Time first): sady jsou v profilech sestupné podle naměřených
+    # časů na tomto PC (Jobs 1 pro nové sady, průměr z Full@3/@4/UI@3 pro ostatní; fáze 3,
+    # revize c752acfb a baseline 53a7f57d, měřeno 2026-12-15). Pořadí je statická údržbová
+    # hodnota – po větší změně sad nebo časů je přeměř tools/measure-test-profiles.ps1.
+    # Quick zůstává v původním pořadí, protože advanced_play v něm běží jako krátký smoke
+    # a jeho profilová délka se samostatně neměřila. Play family = play_traffic, play_roads,
+    # advanced_play, play_world.
     Quick = @('world_store', 'advanced_play', 'continuous_erasing', 'building', 'world_input')
-    Full = @('play_traffic', 'play_roads', 'advanced_play', 'play_world', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache', 'world_store', 'zoom', 'track_connections', 'continuous_erasing', 'erasing', 'building', 'station_placement', 'loading', 'world_input')
+    Full = @('play_traffic', 'play_roads', 'play_world', 'view_models', 'building', 'world_store', 'advanced_play', 'world_input', 'view_core', 'astronomy', 'view_ui', 'view_cache', 'zoom', 'erasing', 'track_connections', 'continuous_erasing', 'loading', 'station_placement')
     Navigation = @('world_input', 'zoom')
-    Railway = @('track_connections', 'erasing', 'continuous_erasing')
+    Railway = @('erasing', 'track_connections', 'continuous_erasing')
     Cargo = @('loading', 'station_placement')
     Saving = @('world_store')
-    UI = @('world_input', 'building', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache')
-    Play = @('play_traffic', 'play_roads', 'advanced_play', 'play_world')
+    UI = @('view_models', 'building', 'world_input', 'view_core', 'astronomy', 'view_ui', 'view_cache')
+    Play = @('play_traffic', 'play_roads', 'play_world', 'advanced_play')
     Astronomy = @('astronomy')
     # Hardware/build-dependent performance timing checks stay outside Full, UI and Astronomy.
     Performance = @('perf_timing')
@@ -35,22 +40,26 @@ $profiles = [ordered]@{
 }
 # Default limits about three times the measured duration (one worker, warm cache), so
 # parallel load does not cause false timeouts. Update them when a suite grows a lot.
+# New/updated limits measured on the slow reference PC (debug engine, 2026-12-15):
+# new suites Jobs 1: view_core 54.7 s, view_ui 41.3 s, astronomy 49.3 s, view_models 94.5 s,
+# view_cache 26.9 s, perf_timing 19.8 s; baseline 53a7f57d Full/Play/UI: play_world 102-105 s,
+# world_store 69-71 s, world_input 59-64 s (over the old 90/60/60 limits already before splitting).
 $defaultTimeout = 30
 $suiteTimeouts = @{
-    play_traffic = 300        # ~46 s alone; up to ~150 s in Full with 3 workers on a loaded PC
-    play_roads = 300          # up to ~133 s in Full with 3 workers on a loaded PC
-    advanced_play = 90        # ~23 s
-    play_world = 90           # ~22 s
+    play_traffic = 300        # measured 218-227 s in Full/Play @3-4 on the slow PC; kept (under 300)
+    play_roads = 300          # measured ~150 s in Full/Play @3-4
+    advanced_play = 90        # measured ~67 s in Full/Play @3-4
+    play_world = 300          # 90 -> 300: baseline 102-105 s already over 90 s; ~3x measured
     'advanced_play:smoke' = 30
-    world_store = 60          # ~14-16 s
-    view_core = 180           # split of view: core 3D, sync, crossings and scene views
-    view_ui = 180             # split of view: UI, touch input and cameras
-    astronomy = 240           # split of view: pure astronomy, Planetarium and telescope
-    view_models = 240         # split of view: character models and LOD (character_lod_checks is ~77 s alone)
-    view_cache = 180          # split of view: cache, culling and bounded invariants
-    perf_timing = 120         # hardware/build-dependent timing checks in the Performance profile
-    building = 90             # ~25 s
-    world_input = 60          # ~20 s
+    world_store = 210         # 60 -> 210: baseline 69-71 s already over 60 s; ~3x measured
+    view_core = 180           # Jobs 1 54.7 s -> ~3x (164 s)
+    view_ui = 150             # Jobs 1 41.3 s -> ~3x (124 s)
+    astronomy = 150           # Jobs 1 49.3 s -> ~3x (148 s)
+    view_models = 300         # Jobs 1 94.5 s -> ~3x (284 s); character_lod_checks alone ~77 s
+    view_cache = 90           # Jobs 1 26.9 s -> ~3x (81 s)
+    perf_timing = 60          # Jobs 1 19.8 s -> ~3x in the Performance profile
+    building = 90             # measured 81-84 s v baseline/new full; under 90 s, kept
+    world_input = 180         # 60 -> 180: baseline 59-64 s (over 60 s at @4); ~3x measured
     building_simulation = 180
     story_simulation = 180
 }
