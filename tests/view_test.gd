@@ -2089,14 +2089,27 @@ func _telescope_checks() -> void:
 	_world.set_view_mode(ViewMode.LANDSCAPE)
 	await _settle()
 	_check(not explorer.active and not tel.active, "Back in the 3D overhead nothing reopens on its own")
-	# Known bug (reported to the lead, task 3): switching out of an
-	# open telescope through ViewMode.set_mode ends the explorer
-	# with exit(false), which never restores the camera FOV, so the
-	# eyepiece FOV (~2 deg) survives into the landscape view. The
-	# check pins it; the line after it only keeps later checks in
-	# this suite meaningful.
+	# Regression: switching out of an open telescope through
+	# ViewMode.set_mode ends the explorer with exit(false); the
+	# eyepiece FOV (~2 deg) must not survive into the landscape.
 	_check(absf(view.view.camera.fov - _fov_pre_mode_switch) < 0.01, "Camera FOV is restored after switching back from the map with the telescope detail open (camera %.2f deg, before %.2f)" % [view.view.camera.fov, _fov_pre_mode_switch])
-	view.view.camera.fov = _fov_pre_mode_switch
+	# Same switch out of plain observing (no telescope), pinch
+	# zoomed to the limit: the narrowed FOV must not survive either.
+	for i in 180:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Stage: entry star shows again for the observing-only FOV check")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and not tel.active, "Stage: observing reopened without the telescope")
+	explorer.fov_deg = explorer.FOV_MIN_DEG
+	explorer.update_camera(0.0)
+	_check(absf(view.view.camera.fov - explorer.FOV_MIN_DEG) < 0.01, "Stage: observing pinch zoom narrows the camera FOV")
+	view.set_mode(ViewMode.MAP)
+	_world.set_view_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_check(absf(view.view.camera.fov - _fov_pre_mode_switch) < 0.01, "Camera FOV is restored after switching back from the map with zoomed observing open (camera %.2f deg, before %.2f)" % [view.view.camera.fov, _fov_pre_mode_switch])
 	_check_input_clean(view, "after telescope checks")
 	state.time_mode = time_before
 	_world._apply_sky_preference()
