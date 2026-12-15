@@ -173,6 +173,32 @@ var _cached_art_entries: Array = []
 var _tracked_cache := {}
 var _tracked_lines_ref: Array = []
 var _tracked_art_ref: Array = []
+## Fading lines live in their own small mesh (IV-E reselect
+## performance): the steady mesh holds every entry at full fade and is
+## rebuilt only when the shown set, the selection or the set of fading
+## entries changes; while a fade runs only the fading entries' ribbons
+## are rebuilt per frame. Created on the first fade, never otherwise.
+var lines_anim_instance: MeshInstance3D
+var _lines_anim_active := false
+var _line_plan_cache: Array = []
+var _line_plan_key := ""
+## Asynchronous artwork loading (IV-E reselect performance): at most
+## one threaded request in flight, keyed by catalog id. A finished
+## request whose entry is no longer shown is dropped (a cancelled
+## selection never reveals its old picture). `snap` updates (tests,
+## captures, time jumps) still load synchronously.
+var _art_pending_id := ""
+var _art_pending_path := ""
+var _art_failed := {}
+## Per-entry artwork reveal (0..1), started when the texture is ready,
+## so a late texture fades in instead of popping at the lines' fade.
+var _art_reveal := {}
+var art_async_requests := 0
+## One-shot art shader warm-up (explorer entry): a transparent
+## one-triangle draw that compiles the artwork program before the
+## first pick needs it; freed after it was drawn.
+var _art_warm_instance: MeshInstance3D
+var _art_warm_frames := 0
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -325,19 +351,140 @@ func _ensure_catalog() -> ConstellationCatalog:
 	return catalog
 
 
-## Artwork texture for one entry, loaded lazily and cached while the
-## entry stays shown; null when the entry has no artwork.
-func _art_texture(entry: Dictionary) -> Texture2D:
+## Artwork texture for one entry, cached while the entry stays shown;
+## null when the entry has no artwork or its texture is not ready yet.
+## `sync` (snap updates) loads at once; otherwise a threaded request is
+## started when none is in flight and the texture arrives through
+## _poll_art_load() on a later frame.
+func _art_texture(entry: Dictionary, sync := true) -> Texture2D:
 	var art: Dictionary = entry.get("art", {})
 	if art.is_empty():
 		return null
 	var id := str(entry["id"])
 	if _texture_cache.has(id):
 		return _texture_cache[id]
-	var texture := load("res://data/astronomy/" + str(art["file"])) as Texture2D
-	if texture != null:
+	var path := "res://data/astronomy/" + str(art["file"])
+	if sync:
+		var texture: Texture2D
+		if _art_pending_id == id:
+			texture = _finish_art_load()
+		else:
+			texture = load(path) as Texture2D
+		if texture != null:
+			_texture_cache[id] = texture
+			_art_failed.erase(id)
+		return texture
+	if _art_failed.has(id) or not _art_pending_id.is_empty():
+		return null
+	if ResourceLoader.load_threaded_request(path, "Texture2D") != OK:
+		_art_failed[id] = true
+		return null
+	_art_pending_id = id
+	_art_pending_path = path
+	art_async_requests += 1
+	return null
+
+
+## Collects a finished threaded artwork load: cached when its entry is
+## still shown (`wanted`), dropped otherwise. A request still in flight
+## is left alone (never a second one, never a blocking wait).
+func _poll_art_load(wanted: Dictionary) -> void:
+	if _art_pending_id.is_empty():
+		return
+	if ResourceLoader.load_threaded_get_status(_art_pending_path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	var id := _art_pending_id
+	var texture := _finish_art_load()
+	if texture == null:
+		_art_failed[id] = true
+	elif wanted.has(id):
 		_texture_cache[id] = texture
-	return texture
+
+
+## Ends the pending request (blocking only while it is still loading:
+## snap updates and teardown) and returns its texture or null.
+func _finish_art_load() -> Texture2D:
+	if _art_pending_id.is_empty():
+		return null
+	var path := _art_pending_path
+	_art_pending_id = ""
+	_art_pending_path = ""
+	if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		return null
+	return ResourceLoader.load_threaded_get(path) as Texture2D
+
+
+## Id of the artwork whose threaded load is in flight ("" when none).
+func pending_art_id() -> String:
+	return _art_pending_id
+
+
+## Blocks until the pending artwork request is done and caches it when
+## its entry is still shown (tests and capture tooling only).
+func finish_pending_art() -> void:
+	if _art_pending_id.is_empty():
+		return
+	var wanted := {}
+	for id in _shown_art_ids:
+		wanted[str(id)] = true
+	var id := _art_pending_id
+	var texture := _finish_art_load()
+	if texture == null:
+		_art_failed[id] = true
+	elif wanted.has(id) or _art_entry_wanted(id):
+		_texture_cache[id] = texture
+
+
+func _art_entry_wanted(id: String) -> bool:
+	for entry in _cached_art_entries:
+		if str((entry as Dictionary).get("id", "")) == id:
+			return true
+	return false
+
+
+func _exit_tree() -> void:
+	# A threaded request must be collected, or the loader keeps it.
+	if not _art_pending_id.is_empty():
+		_finish_art_load()
+
+
+## Compiles the artwork program before the first pick needs it (the
+## explorer calls this on entry): one transparent triangle drawn with
+## the artwork shader for a couple of frames, then freed. Shader
+## renderer only; the standard fallback has nothing to warm.
+func warm_up_art() -> void:
+	if renderer_kind != "shader" or _art_warm_instance != null:
+		return
+	var shader := _load_shader(ART_SHADER_PATH)
+	if shader == null:
+		return
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mat.set_shader_parameter("fade", 0.0)
+	var arrays: Array = []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3(0, 1, 0), Vector3(0.001, 1, 0), Vector3(0, 1, 0.001)])
+	arrays[Mesh.ARRAY_TEX_UV] = PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_art_warm_instance = MeshInstance3D.new()
+	_art_warm_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_art_warm_instance.extra_cull_margin = 16384.0
+	_art_warm_instance.ignore_occlusion_culling = true
+	_art_warm_instance.mesh = mesh
+	_art_warm_instance.material_override = mat
+	add_child(_art_warm_instance)
+	_art_warm_frames = 3
+
+
+## Counts the warm-up draw down and frees it (per layer frame).
+func _tick_art_warm_up() -> void:
+	if _art_warm_instance == null:
+		return
+	_art_warm_frames -= 1
+	if _art_warm_frames <= 0:
+		_art_warm_instance.queue_free()
+		_art_warm_instance = null
 
 
 ## Releases one pooled artwork instance completely (review P2 #10):
@@ -457,6 +604,8 @@ func set_renderer_kind(kind: String) -> void:
 	_std_art_ids = []
 	_std_art_meshes.clear()
 	_std_art_mesh_basis.clear()
+	_line_plan_key = ""
+	_clear_lines_anim()
 	if renderer_kind == "off":
 		hide_layer()
 
@@ -468,10 +617,15 @@ func hide_layer() -> void:
 	_fades.clear()
 	_shown_art_ids.clear()
 	_texture_cache.clear()
+	_art_reveal.clear()
 	_fade_animating = false
 	if lines_instance != null:
 		lines_instance.visible = false
 		lines_instance.mesh = null
+	_clear_lines_anim()
+	if _art_warm_instance != null:
+		_art_warm_instance.queue_free()
+		_art_warm_instance = null
 	for instance in _art_pool:
 		_release_instance(instance as MeshInstance3D)
 	_active_art().clear()
@@ -494,6 +648,10 @@ func _draws_anything() -> bool:
 	if renderer_kind == "off" or _env_vis <= VISIBILITY_EPSILON:
 		return false
 	if lines_mode != "off" and lines_instance != null and lines_instance.visible:
+		return true
+	if lines_mode != "off" and lines_anim_instance != null and lines_anim_instance.visible:
+		return true
+	if _art_warm_instance != null:
 		return true
 	for instance in _art_pool:
 		if (instance as MeshInstance3D).visible:
@@ -570,6 +728,7 @@ func _line_plan(entries: Array) -> Array:
 				continue
 			emitted[pair_key] = true
 			plan.append({
+				"id": id,
 				"a": vectors[lines[2 * s]],
 				"b": vectors[lines[2 * s + 1]],
 				"thin": thin[s] != 0,
@@ -659,16 +818,75 @@ func _fade_of(id: String) -> float:
 
 ## --- Lines meshes ---
 
+## Splits the cached segment plan into the steady part (entries at
+## full fade) and the fading part, refreshing each item's fade. The
+## plan itself (ownership, dedup, boost kinds) is rebuilt only when the
+## shown set or the selection/highlight changes. `steady_key` changes
+## exactly when the steady mesh content changes.
+func _lines_split(lines_entries: Array) -> Dictionary:
+	key_builds += 1
+	var ids: Array = []
+	for entry in lines_entries:
+		ids.append(str(entry["id"]))
+	var plan_key := "%s|%s|%s|%s|%s" % [lines_mode, scope, selected_id, highlighted_id, ",".join(ids)]
+	if plan_key != _line_plan_key:
+		_line_plan_cache = _line_plan(lines_entries)
+		_line_plan_key = plan_key
+	var fading: Array = []
+	for id in ids:
+		if _fade_of(id) < 1.0:
+			fading.append(id)
+	var fading_set := {}
+	for id in fading:
+		fading_set[id] = true
+	var steady: Array = []
+	var anim: Array = []
+	for item in _line_plan_cache:
+		var plan_item: Dictionary = item
+		var id := str(plan_item["id"])
+		plan_item["fade"] = _fade_of(id)
+		if fading_set.has(id):
+			anim.append(plan_item)
+		else:
+			steady.append(plan_item)
+	return {"steady_key": plan_key + "#" + ",".join(fading), "steady": steady, "anim": anim}
+
+
+## Drops the fading-lines mesh (fades done, layer hidden, renderer
+## switch). The instance itself is kept for the next fade.
+func _clear_lines_anim() -> void:
+	_lines_anim_active = false
+	if lines_anim_instance != null:
+		lines_anim_instance.mesh = null
+		lines_anim_instance.visible = false
+
+
+## Installs this frame's fading-lines mesh (null clears it).
+func _set_lines_anim_mesh(mesh: ArrayMesh, material: Material) -> void:
+	if mesh == null or mesh.get_surface_count() == 0:
+		_clear_lines_anim()
+		return
+	if lines_anim_instance == null:
+		lines_anim_instance = MeshInstance3D.new()
+		lines_anim_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		lines_anim_instance.extra_cull_margin = 16384.0
+		lines_anim_instance.ignore_occlusion_culling = true
+		add_child(lines_anim_instance)
+	lines_anim_instance.material_override = material
+	lines_anim_instance.mesh = mesh
+	_lines_anim_active = true
+
+
 ## Shader-path lines mesh: J2000 unit directions, one ribbon quad per
-## segment (4 verts, 2 triangles), tint/weight in COLOR. Rebuilt only
-## when the shown set, the selection or a fade changes (the caller
-## keys that); one surface, one draw call.
-func _build_shader_lines_mesh(entries: Array) -> ArrayMesh:
+## segment (4 verts, 2 triangles), tint/weight in COLOR, from segment
+## plan items (see _line_plan / _lines_split). One surface, one draw
+## call per mesh.
+func _build_shader_lines_mesh(items: Array) -> ArrayMesh:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var quad := 0
-	for item in _line_plan(entries):
+	for item in items:
 		var plan_item: Dictionary = item
 		var appearance := _plan_appearance(plan_item)
 		var tint: Color = appearance[0]
@@ -705,15 +923,15 @@ func _build_shader_lines_mesh(entries: Array) -> ArrayMesh:
 ## Standard-path lines mesh for the build instant: world-space ribbons
 ## at `radius`, segments clipped against the horizon guard plane
 ## (world y >= HORIZON_GUARD * radius), extinction/fade baked into
-## vertex alpha. One surface, one draw call.
-func _build_standard_lines_mesh(entries: Array, basis: Basis, radius: float) -> ArrayMesh:
+## vertex alpha. One surface, one draw call. Takes segment plan items.
+func _build_standard_lines_mesh(items: Array, basis: Basis, radius: float) -> ArrayMesh:
 	const GUARD := 0.012
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
 	var quad := 0
 	var guard_y := GUARD * radius
-	for item in _line_plan(entries):
+	for item in items:
 		var plan_item: Dictionary = item
 		var appearance := _plan_appearance(plan_item)
 		var tint: Color = appearance[0]
@@ -970,15 +1188,18 @@ func _art_alt_deg(entry: Dictionary, basis: Basis) -> float:
 
 
 ## Syncs pooled artwork instances to the shown set: assigns textures
-## (lazy load), meshes and per-instance style/fade uniforms; releases
-## instances and textures of entries that left the set. Returns the
-## shown ids in display order.
-func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, radius: float, snap: bool) -> Array:
+## (lazy, asynchronous outside snap), meshes and per-instance
+## style/fade uniforms; releases instances and textures of entries that
+## left the set. An entry waiting for its texture gets no instance yet
+## (its lines react at once; only the picture lights up later, via the
+## reveal fade). Returns the shown ids in display order.
+func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, radius: float, snap: bool, delta := 0.0) -> Array:
 	var wanted := {}
 	var order: Array = []
 	for entry in shown_entries:
 		wanted[str(entry["id"])] = entry
 		order.append(str(entry["id"]))
+	_poll_art_load(wanted)
 	# Fast path (review P3 #14): unchanged shown set -- no instance
 	# releases, no texture evictions, only the uniform refresh below
 	# (environment style/fade values still ride the cached writes).
@@ -990,6 +1211,9 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 			if not wanted.has(id):
 				_release_instance(_art_pool[_art_active[id]] as MeshInstance3D)
 				_art_active.erase(id)
+		for id in _art_reveal.keys():
+			if not wanted.has(id):
+				_art_reveal.erase(id)
 		_evict_textures(order)
 	var params := style_params(style)
 	var tint_edge: Color = params["tint"]
@@ -999,7 +1223,10 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 	var env_factor := _env_vis * _weather_att
 	for id in order:
 		var entry: Dictionary = wanted[id]
-		var texture := _art_texture(entry)
+		# The selection fade starts with the pick, not with the texture
+		# (registered at 0 here like the lines builders do).
+		var line_fade := _fade_of(id)
+		var texture := _art_texture(entry, snap)
 		if texture == null:
 			continue
 		if not _art_active.has(id):
@@ -1010,7 +1237,13 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 		# stays the plain style tint (review P2 #7 -- shader and
 		# standard then produce the identical brightness).
 		var intensity := base_intensity * (SELECTED_BOOST if id == selected_id else 1.0)
-		var fade := _fade_of(id)
+		# The picture never runs ahead of its lines' fade, and a texture
+		# that arrived late fades in from its own start (no pop).
+		var reveal := 1.0
+		if not snap:
+			reveal = minf(1.0, float(_art_reveal.get(id, 0.0)) + maxf(delta, 0.0) * FADE_PER_SECOND)
+		_art_reveal[id] = reveal
+		var fade := minf(line_fade, reveal)
 		if renderer_kind == "shader":
 			var mesh: ArrayMesh = entry.get("_shader_art_mesh")
 			if mesh == null:
@@ -1117,8 +1350,9 @@ func update_constellations(jd_utc: float, lat_deg: float, lon_deg: float,
 		# and rebuilds even with the lines switched off, and this
 		# frame's sync already sees the fresh basis-stamped meshes.
 		_std_maybe_rebuild(lines_entries, art_entries, basis, radius, snap, animating)
-	var shown_art := _sync_art_instances(art_entries, basis, center, radius, snap)
+	var shown_art := _sync_art_instances(art_entries, basis, center, radius, snap, delta)
 	_shown_art_ids = shown_art
+	_tick_art_warm_up()
 	if renderer_kind == "shader":
 		_refresh_shader(lines_entries, basis, center, radius, snap, animating)
 	else:
@@ -1132,25 +1366,18 @@ func update_constellations(jd_utc: float, lat_deg: float, lon_deg: float,
 ## reuses the mesh and spends zero string/dictionary allocations.
 func _refresh_shader(lines_entries: Array, basis: Basis, center: Vector3, radius: float, snap: bool, animating: bool) -> void:
 	_ensure_lines_shader()
-	if animating or _lines_dirty:
-		key_builds += 1
-		var key_parts: Array = [lines_mode, scope, selected_id, highlighted_id]
-		var ids: Array = []
-		for entry in lines_entries:
-			ids.append(str(entry["id"]))
-		key_parts.append(",".join(ids))
-		var fade_sig := "steady"
-		if animating:
-			var parts: Array = []
-			for entry in lines_entries:
-				parts.append("%s:%.3f" % [str(entry["id"]), _fade_of(str(entry["id"]))])
-			fade_sig = ",".join(parts)
-		key_parts.append(fade_sig)
-		var key := "|".join(key_parts)
+	if animating or _lines_dirty or _lines_anim_active:
+		# Steady mesh only when its content changes; the fading entries
+		# (usually just the new pick) rebuild per frame in their own
+		# small mesh -- no full rebuild per fade frame.
+		var split := _lines_split(lines_entries)
+		var key := str(split["steady_key"])
 		if key != _lines_built_key:
-			_lines_mesh = _build_shader_lines_mesh(lines_entries)
+			_lines_mesh = _build_shader_lines_mesh(split["steady"])
 			lines_rebuilds += 1
 			_lines_built_key = key
+		var anim_items: Array = split["anim"]
+		_set_lines_anim_mesh(_build_shader_lines_mesh(anim_items) if not anim_items.is_empty() else null, lines_material)
 		_lines_dirty = false
 	lines_instance.material_override = lines_material
 	lines_instance.mesh = _lines_mesh if _lines_mesh != null and _lines_mesh.get_surface_count() > 0 else null
@@ -1164,6 +1391,9 @@ func _refresh_shader(lines_entries: Array, basis: Basis, center: Vector3, radius
 		instance.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * (SPHERE_RADIUS_FACTOR_ART / SPHERE_RADIUS_FACTOR_LINES)), Vector3.ZERO)
 	var shown := lines_instance.mesh != null and _env_vis > VISIBILITY_EPSILON
 	lines_instance.visible = shown
+	if lines_anim_instance != null:
+		lines_anim_instance.transform = Transform3D.IDENTITY
+		lines_anim_instance.visible = _lines_anim_active and _env_vis > VISIBILITY_EPSILON
 	if not _mat_valid or _mat_vis != _env_vis or _mat_weather != _weather_att:
 		_write_uniform(lines_material, "visibility", _env_vis)
 		_write_uniform(lines_material, "cloud_attenuation", _weather_att)
@@ -1188,23 +1418,30 @@ func _std_maybe_rebuild(lines_entries: Array, art_entries: Array, basis: Basis, 
 	var std_radius: float = minf(STANDARD_MAX_RADIUS, radius) * SPHERE_RADIUS_FACTOR_LINES
 	# --- lines stamp ---
 	if not lines_entries.is_empty():
-		var lines_due := snap_flag or animating or _lines_dirty or not _std_lines_built \
+		var lines_due := snap_flag or _lines_dirty or not _std_lines_built \
 			or absf(std_radius - _std_lines_radius) > 0.5
 		if not lines_due and throttle_ok and _std_lines_built:
 			lines_due = _rotation_angle(basis * _std_lines_basis.inverse()) >= 0.0043633233
-		if lines_due:
-			key_builds += 1
-			var ids: Array = []
-			for entry in lines_entries:
-				ids.append(str(entry["id"]))
-			_std_lines_key = "%s|%s|%s|%s|%s" % [lines_mode, scope, selected_id, highlighted_id, ",".join(ids)]
-			lines_instance.mesh = _build_standard_lines_mesh(lines_entries, basis, std_radius)
-			lines_rebuilds += 1
-			_std_last_rebuild_msec = now
-			_std_lines_built = true
-			_std_lines_basis = basis
-			_std_lines_radius = std_radius
-			_lines_dirty = false
+		if lines_due or animating or _lines_anim_active:
+			# Same split as the shader path: the steady world-space
+			# mesh rebuilds on config/rotation stamps and when the set
+			# of fading entries changes; the fading entries alone are
+			# baked per frame at the current basis.
+			var split := _lines_split(lines_entries)
+			var key := str(split["steady_key"])
+			if lines_due or key != _std_lines_key:
+				_std_lines_key = key
+				lines_instance.mesh = _build_standard_lines_mesh(split["steady"], basis, std_radius)
+				lines_rebuilds += 1
+				_std_last_rebuild_msec = now
+				_std_lines_built = true
+				_std_lines_basis = basis
+				_std_lines_radius = std_radius
+				_lines_dirty = false
+			var anim_items: Array = split["anim"]
+			_set_lines_anim_mesh(_build_standard_lines_mesh(anim_items, basis, std_radius) if not anim_items.is_empty() else null, lines_standard_material)
+	elif _lines_anim_active:
+		_clear_lines_anim()
 	# --- artwork stamp (independent of the lines) ---
 	if not art_entries.is_empty():
 		var art_due := snap_flag or not _std_art_built
@@ -1251,6 +1488,10 @@ func _refresh_standard(lines_entries: Array, basis: Basis, center: Vector3, snap
 		lines_instance.transform = Transform3D(Basis.IDENTITY, center)
 	var shown := not lines_entries.is_empty() and _std_lines_built and lines_instance.mesh != null
 	lines_instance.visible = shown
+	if lines_anim_instance != null:
+		# Baked per frame at the current basis: no rotation delta.
+		lines_anim_instance.transform = Transform3D(Basis.IDENTITY, center)
+		lines_anim_instance.visible = _lines_anim_active and not lines_entries.is_empty()
 
 
 static func _rotation_angle(b: Basis) -> float:

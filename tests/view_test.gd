@@ -1249,7 +1249,9 @@ func _sky_explorer_checks() -> void:
 	explorer.update_camera(0.0)
 	explorer.tap_at(root.get_visible_rect().size * 0.5)
 	var voice_now = explorer.voice_node()
-	_check(voice_now != null and int(voice_now.get("_started")) >= 1, "Voice on: a planet pick starts its spoken name")
+	_check(voice_now != null and str(voice_now.wanted_key()) == "planet." + str(planet.get("name_key", planet.get("body_key", ""))), "Voice on: a planet pick requests its spoken name")
+	voice_now.finish_pending()
+	_check(int(voice_now.get("_started")) >= 1, "Voice on: the loaded name of the pick is spoken")
 	_check(str(voice_now.get("_last_key")) == "planet." + str(planet.get("name_key", planet.get("body_key", ""))), "Spoken key follows the planet mapping")
 	var moon_dir: Vector3 = moon["dir"]
 	explorer.az_deg = fposmod(rad_to_deg(atan2(moon_dir.x, -moon_dir.z)), 360.0)
@@ -1257,6 +1259,7 @@ func _sky_explorer_checks() -> void:
 	explorer.update_camera(0.0)
 	var started_before_moon: int = int(voice_now.get("_started"))
 	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	voice_now.finish_pending()
 	_check(int(voice_now.get("_started")) == started_before_moon + 1 and str(voice_now.get("_last_key")) == "moon", "Fast re-pick replaces the sentence (no pile-up)")
 	state.voice_enabled = voice_before
 	explorer._stop_voice()

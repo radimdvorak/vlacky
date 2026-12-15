@@ -214,6 +214,14 @@ func run() -> void:
 				quit(1)
 				return
 			comparison.sky_bench_planets = planets_value
+		if arg.begins_with("--sky-bench-voice="):
+			var voice_value: String = arg.trim_prefix("--sky-bench-voice=").to_lower()
+			if voice_value not in ["on", "off"]:
+				push_error("Unknown --sky-bench-voice; use on or off")
+				comparison.free()
+				quit(1)
+				return
+			comparison.sky_bench_voice = voice_value
 		if arg.begins_with("--sky-explorer-scenario="):
 			var explorer_scenario_value: String = arg.trim_prefix("--sky-explorer-scenario=").to_lower()
 			if explorer_scenario_value not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail"]:

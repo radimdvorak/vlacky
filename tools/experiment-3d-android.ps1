@@ -73,6 +73,8 @@ param(
     # applied through SkyState.apply_cli_arguments. Empty keeps production.
     [ValidateSet('','on','off')][string]$SkyBenchMilkyWay = '',
     [ValidateSet('','on','off')][string]$SkyBenchPlanets = '',
+    # Spoken sky names in the Sky Explorer scenarios (empty keeps the world's preference).
+    [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, -HitchViews near):
     # scripted planetarium/telescope run through the public game APIs.
     [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail')][string]$SkyExplorerScenario = '',
@@ -129,6 +131,8 @@ $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 $SkyBenchWeather = $SkyBenchWeather.ToLowerInvariant()
 $SkyBenchMilkyWay = $SkyBenchMilkyWay.ToLowerInvariant()
 $SkyBenchPlanets = $SkyBenchPlanets.ToLowerInvariant()
+$SkyBenchVoice = $SkyBenchVoice.ToLowerInvariant()
+if ($SkyBenchVoice -and -not $SkyExplorerScenario) { throw '-SkyBenchVoice applies only with -SkyExplorerScenario.' }
 $SkyExplorerScenario = $SkyExplorerScenario.ToLowerInvariant()
 if (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' }).Count -and $RenderScale -lt 1.0) { throw '-RenderScale does not resize the Compatibility viewport; use -HitchViewportScale for hitch_gameplay.' }
 if ($MeasureSeconds -gt 0 -and -not (@($RequestProfiles | Where-Object { $_ -eq 'hitch_gameplay' -or $_.StartsWith('gameplay') }).Count)) { throw '-MeasureSeconds applies to -Profile hitch_gameplay and to the gameplay profiles.' }
@@ -282,6 +286,7 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     if ($SkyBenchWeather) { $request.sky_weather = $SkyBenchWeather }
     if ($SkyBenchMilkyWay) { $request.sky_milky_way = $SkyBenchMilkyWay }
     if ($SkyBenchPlanets) { $request.sky_planets = $SkyBenchPlanets }
+    if ($SkyBenchVoice) { $request.sky_voice = $SkyBenchVoice }
     if ($SkyExplorerScenario) { $request.sky_explorer_scenario = $SkyExplorerScenario }
     if ($DayAuto -ne '') { $request.day_auto = ($DayAuto -eq '1') }
     if ($DayAutoMinutes -gt 0) { $request.day_auto_minutes = $DayAutoMinutes }
@@ -476,6 +481,8 @@ try {
             if ($SkyBenchMilkyWay -and $metadata.hitch.sky_milky_way -ne $SkyBenchMilkyWay) { throw "hitch_gameplay sky_milky_way mismatch: $directory" }
             if ($SkyBenchPlanets -and $null -eq $metadata.hitch.PSObject.Properties['sky_planets']) { throw "Installed APK does not support -SkyBenchPlanets (no sky_planets in metadata); rebuild it: $directory" }
             if ($SkyBenchPlanets -and $metadata.hitch.sky_planets -ne $SkyBenchPlanets) { throw "hitch_gameplay sky_planets mismatch: $directory" }
+            if ($SkyBenchVoice -and $null -eq $metadata.hitch.PSObject.Properties['sky_voice']) { throw "Installed APK does not support -SkyBenchVoice (no sky_voice in metadata); rebuild it: $directory" }
+            if ($SkyBenchVoice -and $metadata.hitch.sky_voice -ne $SkyBenchVoice) { throw "hitch_gameplay sky_voice mismatch: $directory" }
             if ($SkyExplorerScenario) {
                 if ($null -eq $metadata.hitch.PSObject.Properties['sky_explorer_scenario']) { throw "Installed APK does not support -SkyExplorerScenario (no sky_explorer_scenario in metadata); rebuild it: $directory" }
                 if ($metadata.hitch.sky_explorer_scenario -ne $SkyExplorerScenario) { throw "hitch_gameplay sky_explorer_scenario mismatch: $directory" }

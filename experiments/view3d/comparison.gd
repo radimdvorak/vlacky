@@ -206,6 +206,9 @@ var sky_bench_weather := ""
 ## one APK serves the Stage III overhead breakdown.
 var sky_bench_milky_way := ""
 var sky_bench_planets := ""
+## Spoken sky names for the Sky Explorer scenarios ("" keeps the world's
+## preference, "on"/"off" force SkyState.voice_enabled).
+var sky_bench_voice := ""
 ## Etapa IV A7 harness (hitch_gameplay only, near view): a scripted
 ## Sky Explorer / Sky Telescope scenario driven through the public
 ## game APIs (enter, tap selection, open_telescope, enter_detail).
@@ -1257,6 +1260,8 @@ func _run_inner() -> Dictionary:
 				if not sky_bench_milky_way.is_empty(): deep_sky_args.append("--sky-milky-way=" + sky_bench_milky_way)
 				if not sky_bench_planets.is_empty(): deep_sky_args.append("--sky-planets=" + sky_bench_planets)
 				world.sky_state.apply_cli_arguments(deep_sky_args)
+			if not sky_bench_voice.is_empty() and world.sky_state != null:
+				world.sky_state.voice_enabled = sky_bench_voice == "on"
 			if not sky_bench_phase.is_empty(): world._set_day_phase(sky_bench_phase)
 			if not sky_bench_mode.is_empty() and world.sky_state != null: world.sky_state.sky_mode = sky_bench_mode
 			if not sky_bench_weather.is_empty() and world.has_method("_set_weather"):
@@ -2203,7 +2208,7 @@ func _run_inner() -> Dictionary:
 		extra_report["post3d_diag"] = await _run_post3d_diag(snapshot)
 	var out := {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "driver": driver_description(), "vsync": DisplayServer.window_get_vsync_mode(), "fps_cap": Engine.max_fps, "viewport": [root.get_visible_rect().size.x, root.get_visible_rect().size.y], "profile": profile_label if profile_label != "" else profile, "clock": clock, "measure_seconds": measure_seconds if clock == "realtime" else 0, "fixture": fixture, "fixture_stats": fixture_stats, "cases": cases.size(), "warmup": warmup, "method_revision": "shared-view-controller-v6", "character_variant": PersonLookAssign.variant(), "perf_fixes": PerfFixes.label(), "frame_guard": "off" if frame_guard_disabled else "on", "render_scale": render_scale, "animal_model": "C", "animal_crowd": character_art_animals, "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time", "results": results}
 	if hitch_gameplay_cases or hitch_world_cases:
-		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "season_auto_seconds": sky_bench_season_auto_seconds, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather, "sky_milky_way": sky_bench_milky_way, "sky_planets": sky_bench_planets, "sky_explorer_scenario": sky_explorer_scenario}
+		out["hitch"] = {"gameplay": hitch_gameplay_cases, "no_probes": hitch_no_probes and hitch_gameplay_cases, "probe_mode": not (hitch_gameplay_cases and hitch_no_probes), "threshold_ms": hitch_threshold, "minor_threshold_ms": hitch_minor_threshold, "seconds": hitch_seconds, "views": hitch_gameplay_views if hitch_gameplay_cases else hitch_scenarios, "shadows": hitch_shadows, "walk_limit": hitch_walk_limit, "traffic_paused": hitch_traffic_paused and hitch_gameplay_cases, "viewport_scale": hitch_viewport_scale, "sky_phase": sky_bench_phase, "sky_mode": sky_bench_mode, "sky_renderer": sky_bench_renderer, "sky_renderer_resolved": sky_renderer_resolved, "day_auto": sky_bench_day_auto == 1, "day_auto_minutes": sky_bench_day_auto_minutes, "day_progress": sky_bench_day_progress, "season_auto_seconds": sky_bench_season_auto_seconds, "sky_datetime": sky_bench_datetime, "sky_weather": sky_bench_weather, "sky_milky_way": sky_bench_milky_way, "sky_planets": sky_bench_planets, "sky_voice": sky_bench_voice, "sky_explorer_scenario": sky_explorer_scenario}
 	# The full scenario evidence rides its own metadata line (the hitch
 	# block already fills one logcat entry on Android).
 	if not sky_explorer_scenario.is_empty(): out["sky_explorer"] = _sky_explorer_info
@@ -2409,6 +2414,11 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 	_sky_explorer_info["explorer_active_end"] = explorer.active if explorer != null else false
 	var sky = experiment.view.astronomical_sky
 	_sky_explorer_info["visible_art_end"] = _sky_explorer_art_count(sky)
+	var voice = explorer.voice_node() if explorer != null and explorer.has_method("voice_node") else null
+	if voice != null:
+		_sky_explorer_info["voice_started"] = int(voice.get("_started"))
+		var requests = voice.get("load_requests")
+		_sky_explorer_info["voice_load_requests"] = int(requests) if requests != null else -1
 	if sky_explorer_scenario == "lookaround":
 		_sky_explorer_info["rotated_deg"] = snappedf(_sky_explorer_rotated_deg, 0.1)
 		_sky_explorer_info["ok"] = _sky_explorer_rotated_deg >= 300.0 and explorer.active

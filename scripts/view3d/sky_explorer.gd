@@ -396,6 +396,8 @@ func enter() -> bool:
 	_selected_refresh_msec = 0
 	_apply_constellation_defaults()
 	_set_highlighted_layer("")
+	if sky.has_method("warm_up_constellation_art"):
+		sky.warm_up_constellation_art()
 	_vm._explorer_started()
 	if _overlay != null:
 		_overlay.queue_redraw()

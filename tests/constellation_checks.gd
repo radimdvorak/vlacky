@@ -47,6 +47,7 @@ static func run(check: Callable) -> void:
 	_preference_checks(check)
 	_layer_checks(check, stars)
 	_review_checks(check, stars)
+	_async_checks(check, stars)
 	_integration_checks(check, stars)
 
 
@@ -102,6 +103,8 @@ static func _make_layer(kind: String, stars) -> ConstellationLayer:
 
 
 static func _free_layer(layer) -> void:
+	# Off-tree layers get no _exit_tree: collect a threaded request here.
+	layer.finish_pending_art()
 	layer.free()
 
 
@@ -338,8 +341,10 @@ static func _layer_checks(check: Callable, stars) -> void:
 	layer.set_selected("Leo")
 	layer.set_style("B")
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
-	check.call(layer.visible_art_count() == 0 and layer._texture_cache.has("Leo"),
-		"Selected art loads its texture lazily but starts faded out (fade-in pending)")
+	check.call(layer.visible_art_count() == 0 and layer.pending_art_id() == "Leo",
+		"Selected art requests its texture asynchronously and starts faded out (fade-in pending)")
+	layer.finish_pending_art()
+	check.call(layer._texture_cache.has("Leo"), "The finished request caches the still-selected texture")
 	layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.4)
 	check.call(layer.visible_art_count() == 1, "Selection fade reaches visibility after 0.4 s (fade %.2f)" % float(layer._fades.get("Leo", -1.0)))
 	var leo_instance: MeshInstance3D = layer._art_pool[layer._art_active["Leo"]]
@@ -466,6 +471,75 @@ static func _quad_alpha(mesh: ArrayMesh, dir_a: Vector3, dir_b: Vector3) -> floa
 		if match_ab or match_ba:
 			return (colors[q * 4] as Color).a
 	return -1.0
+
+
+## IV-E reselect performance: the artwork texture loads on a thread
+## (one request in flight, a cancelled pick never lights up, the
+## picture reveals only once ready) and a fading selection rebuilds
+## only its own small lines mesh -- in both renderers.
+static func _async_checks(check: Callable, stars) -> void:
+	for kind in ["shader", "standard"]:
+		var layer = _make_layer(kind, stars)
+		layer.set_lines_mode("all")
+		layer.set_catalog_scope("full")
+		layer.set_art_mode("selected")
+		layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+		var full_rebuilds: int = layer.lines_rebuilds
+		layer.set_selected("Leo")
+		layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+		check.call(layer.lines_anim_instance != null and layer.lines_anim_instance.visible
+			and layer.lines_anim_instance.mesh != null and layer.lines_rebuilds == full_rebuilds + 1,
+			"[%s] The pick's lines react in the same frame in their own fading mesh (one steady rebuild)" % kind)
+		check.call(layer.pending_art_id() == "Leo" and layer.art_async_requests == 1 and layer.visible_art_count() == 0,
+			"[%s] The picture is requested on a thread, nothing waits or shows yet" % kind)
+		var mid_rebuilds: int = layer.lines_rebuilds
+		for i in 3:
+			layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.05)
+		check.call(layer.lines_rebuilds == mid_rebuilds and layer._lines_anim_active,
+			"[%s] Fade frames rebuild no full lines mesh" % kind)
+		# Rapid re-pick while the first request is still in flight: no
+		# second request; the finished Leo texture is dropped unseen.
+		layer.set_selected("UMa")
+		layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.05)
+		if layer.pending_art_id() == "Leo":
+			check.call(layer.art_async_requests == 1, "[%s] Rapid re-pick queues no second request" % kind)
+			layer.finish_pending_art()
+		check.call(not layer._texture_cache.has("Leo") and not layer._art_active.has("Leo"),
+			"[%s] The cancelled pick never caches or shows its picture" % kind)
+		# (The thread may finish between two updates; the checks below
+		# accept either moment, never a second request.)
+		if layer.pending_art_id() != "UMa" and not layer._texture_cache.has("UMa"):
+			layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+		check.call((layer.pending_art_id() == "UMa" or layer._texture_cache.has("UMa")) and layer.art_async_requests == 2,
+			"[%s] The current pick is requested next" % kind)
+		var was_active: bool = layer._art_active.has("UMa")
+		layer.finish_pending_art()
+		layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+		check.call(layer._art_active.has("UMa") and (was_active or layer.visible_art_count() == 0),
+			"[%s] A late texture starts its own reveal from zero (no pop)" % kind)
+		for i in 3:
+			layer.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.3)
+		check.call(layer.visible_art_count() == 1 and absf(float(layer._art_reveal.get("UMa", 0.0)) - 1.0) < 1e-6,
+			"[%s] The picture lights up once ready" % kind)
+		check.call(not layer._lines_anim_active and (layer.lines_anim_instance == null or not layer.lines_anim_instance.visible)
+			and layer.lines_instance.mesh != null
+			and (layer.lines_instance.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() > 0,
+			"[%s] After the fade every line is back in the steady mesh" % kind)
+		_free_layer(layer)
+	# Warm-up: shader only, freed after it was drawn; standard none.
+	var warm = _make_layer("shader", stars)
+	warm.set_lines_mode("all")
+	warm.warm_up_art()
+	check.call(warm._art_warm_instance != null, "Explorer warm-up prepares one artwork-shader draw")
+	for i in 4:
+		warm.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.016)
+	check.call(warm._art_warm_instance == null, "The warm-up draw is released after a few frames")
+	_free_layer(warm)
+	var warm_std = _make_layer("standard", stars)
+	warm_std.warm_up_art()
+	check.call(warm_std._art_warm_instance == null and warm_std._art_shader == null,
+		"Standard fallback warms nothing and loads no shader")
+	_free_layer(warm_std)
 
 
 ## Independent-review regressions (Gemini 4 Neon High, 2026-12-14).

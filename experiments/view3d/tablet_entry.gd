@@ -60,6 +60,7 @@ var request_sky_weather := ""
 ## III+ APKs only, empty keeps production).
 var request_sky_milky_way := ""
 var request_sky_planets := ""
+var request_sky_voice := ""
 ## Etapa IV Sky Explorer scenario from the request JSON (hitch_gameplay
 ## only, near view; empty keeps production behaviour).
 var request_sky_explorer_scenario := ""
@@ -577,6 +578,10 @@ func _maybe_run_request() -> void:
 	if request_sky_planets != "" and request_sky_planets not in ["on", "off"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámé planety: ", parsed.get("sky_planets"), ")")
 		return
+	request_sky_voice = str(parsed.get("sky_voice", "")).to_lower()
+	if request_sky_voice != "" and request_sky_voice not in ["on", "off"]:
+		print("VIEW3D_FAILED ", fixture, " (neznámý hlas oblohy: ", parsed.get("sky_voice"), ")")
+		return
 	request_sky_explorer_scenario = str(parsed.get("sky_explorer_scenario", "")).to_lower()
 	if request_sky_explorer_scenario != "" and request_sky_explorer_scenario not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámý scénář planetária: ", parsed.get("sky_explorer_scenario"), ")")
@@ -759,6 +764,7 @@ func start(action: String) -> void:
 		comparison.sky_bench_weather = request_sky_weather
 		comparison.sky_bench_milky_way = request_sky_milky_way
 		comparison.sky_bench_planets = request_sky_planets
+		comparison.sky_bench_voice = request_sky_voice
 		comparison.sky_explorer_scenario = request_sky_explorer_scenario
 	if action == "breakdown":
 		comparison.profile = "tablet"

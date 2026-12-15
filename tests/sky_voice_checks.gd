@@ -39,6 +39,9 @@ static func sky_voice(tree, check: Callable) -> void:
 	_coverage(check)
 	var voice = SkyVoice.new()
 	tree.root.add_child(voice)
+	# Synchronní načítání pro deterministické kontroly níže; asynchronní
+	# cesta hry má vlastní kontrolu (_async_playback).
+	voice.load_sync = true
 	# Výchozí stav: vypnuto, žádné přehrání ani načtení streamu.
 	check.call(voice.voice_enabled == false, "Sky voice is disabled by default")
 	check.call(not voice.play("planet.jupiter"), "Default-disabled voice plays nothing")
@@ -58,6 +61,7 @@ static func sky_voice(tree, check: Callable) -> void:
 			"Invalid voice key is refused: '%s'" % bad)
 	_enabled_paths(tree, voice, check)
 	_playback(tree, voice, check)
+	await _async_playback(tree, check)
 	_cleanup(tree, voice, check)
 
 
@@ -135,6 +139,46 @@ static func _playback(tree, voice, check: Callable) -> void:
 	voice.voice_enabled = false
 	check.call(not voice.play("planet.venus") and not voice.is_playing(),
 		"Switching the voice preference off silences playback")
+
+
+## Herní cesta (IV-E výkon): nahrávka se načítá na pozadí, čeká nejvýš
+## jeden požadavek, novější výběr i stop() ruší starší větu a nahrávka
+## z cache hraje hned.
+static func _async_playback(tree, check: Callable) -> void:
+	var voice = SkyVoice.new()
+	tree.root.add_child(voice)
+	voice.voice_enabled = true
+	check.call(voice.play("planet.saturn") and not voice.is_playing()
+			and voice.wanted_key() == "planet.saturn" and voice.load_requests == 1,
+		"Async voice requests the recording and stays silent until it loads")
+	voice.play("planet.venus")
+	voice.play("moon")
+	check.call(voice.load_requests == 1 and voice.wanted_key() == "moon",
+		"Rapid re-picks keep one request in flight; the newest pick wins")
+	voice.finish_pending()
+	check.call(voice._started == 1 and voice.playing_key() == "moon" and voice.load_requests == 2
+			and not voice._cache.has("cs/planet.venus"),
+		"Only the newest pick is spoken; the stale recording never plays")
+	voice.stop()
+	check.call(voice.play("planet.saturn") and voice.is_playing() and voice._started == 2
+			and voice.load_requests == 2,
+		"A cached recording plays at once without a request")
+	voice.stop()
+	voice.play("planet.mars")
+	voice.stop()
+	voice.finish_pending()
+	check.call(voice._started == 2 and not voice.is_playing() and voice.wanted_key() == "",
+		"Stop cancels the waiting sentence")
+	voice.play("star.vega")
+	for i in 240:
+		if voice.is_playing():
+			break
+		await tree.process_frame
+	check.call(voice.playing_key() == "star.vega" and not voice.is_processing(),
+		"The sentence starts from the frame loop once loaded, then polling stops")
+	voice.stop()
+	tree.root.remove_child(voice)
+	voice.free()
 
 
 static func _coverage(check: Callable) -> void:

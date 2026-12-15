@@ -18,6 +18,14 @@ extends Node
 ## (jediný přehrávač, žádné hromadění), opakování téhož klíče do
 ## 150 ms se ignoruje (debounce proti rychlému ťukání).
 ##
+## Načítání je asynchronní (IV-E výkon: synchronní načtení OGG stálo na
+## PC 13–22 ms při každém novém výběru): nahrávka z cache hraje hned,
+## jinak play() spustí `ResourceLoader.load_threaded_request` a věta
+## zazní až po načtení. Čeká vždy nejvýš jeden požadavek; novější
+## výběr (i stop()) zruší přání staršího, takže zastaralá nahrávka
+## nikdy nezazní – dokončené načtení se jen uloží do cache. `_process`
+## běží jen během čekání. Testy smějí načítat synchronně (`load_sync`).
+##
 ## Napojení (vedoucí, při výběru objektu): souhvězdí a asterismus berou
 ## `voice_key` přímo z deskriptoru; planety `"planet." + name_key`
 ## (name_key je body_key, např. "jupiter"), Měsíc klíč "moon", Slunce
@@ -68,12 +76,24 @@ var _last_key := ""
 var _last_start_msec := 0
 var _has_started := false
 var _started := 0  # počet skutečně spuštěných vět (testy)
+## Synchronní načítání (testy a nástroje); hra načítá na pozadí.
+var load_sync := false
+var _wanted_key := ""  # věta, která zazní po načtení ("" = žádná)
+var _pending_key := ""  # klíč právě načítaný na pozadí (nejvýš jeden)
+var _pending_path := ""
+var load_requests := 0  # počet spuštěných asynchronních načtení (testy)
 
 
-## Zahraje větu pro voice_key. Vrací false (tiše) při vypnutém hlasu,
-## ztlumené sběrnici SFX, debounce opakování téhož klíče nebo chybějící
-## nahrávce; v těchto případech nic nenačítá a nevytváří přehrávač
-## (kromě stop() při vypnutém hlasu/ztišení, pokud něco hraje).
+func _ready() -> void:
+	set_process(not _pending_key.is_empty())
+
+
+## Zahraje větu pro voice_key: z cache hned, jinak po načtení na
+## pozadí (true = věta hraje nebo zazní po načtení). Vrací false (tiše)
+## při vypnutém hlasu, ztlumené sběrnici SFX, debounce opakování téhož
+## klíče, téže čekající větě nebo chybějící nahrávce; v těchto
+## případech nic nenačítá a nevytváří přehrávač (kromě stop() při
+## vypnutém hlasu/ztišení, pokud něco hraje nebo čeká).
 func play(voice_key: String) -> bool:
 	if not _valid_key(voice_key):
 		return false
@@ -84,9 +104,32 @@ func play(voice_key: String) -> bool:
 	if _has_started and voice_key == _last_key \
 			and now - _last_start_msec < DEBOUNCE_MSEC:
 		return false
-	var stream := _load(voice_key)
-	if stream == null:
+	if voice_key == _wanted_key:
 		return false
+	# Každý nový výběr ruší přání staršího (zastaralá věta nezazní).
+	_wanted_key = ""
+	var cache_key := language + "/" + voice_key
+	if _cache.has(cache_key) or load_sync:
+		var stream := _load(voice_key)
+		if stream == null:
+			return false
+		_start(voice_key, stream)
+		return true
+	if not ResourceLoader.exists(_path(voice_key)):
+		return false
+	# Předchozí věta patří ke staršímu výběru: hned ztichne.
+	if player != null and player.playing:
+		player.stop()
+	_playing_key = ""
+	_wanted_key = voice_key
+	if _pending_key.is_empty():
+		_request(voice_key)
+	return true
+
+
+## Spustí načtený stream na jediném přehrávači (nahradí předchozí větu).
+func _start(voice_key: String, stream: AudioStream) -> void:
+	var now := Time.get_ticks_msec()
 	if player == null:
 		player = AudioSettings.sfx_player()
 		player.finished.connect(_on_finished)
@@ -99,13 +142,87 @@ func play(voice_key: String) -> bool:
 	_last_start_msec = now
 	_has_started = true
 	_started += 1
-	return true
 
 
-## Zastaví přehrávanou větu a zruší debounce, takže lze hned hrát znovu.
+func _request(voice_key: String) -> void:
+	var path := _path(voice_key)
+	if ResourceLoader.load_threaded_request(path, STREAM_TYPE) != OK:
+		_wanted_key = ""
+		return
+	_pending_key = voice_key
+	_pending_path = path
+	load_requests += 1
+	set_process(true)
+
+
+## Čekání na načtení (jen během něj): hotová nahrávka jde do cache
+## a zazní jen tehdy, když je pořád tou žádanou větou; jiná žádaná věta
+## se pak načte jako další (nejvýš jeden požadavek najednou).
+func _process(_delta: float) -> void:
+	if _pending_key.is_empty():
+		set_process(false)
+		return
+	if ResourceLoader.load_threaded_get_status(_pending_path) == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		return
+	_collect_pending()
+
+
+## Dokončí čekající načtení (blokuje jen, dokud ještě běží: testy,
+## nástroje a odchod ze stromu) a provede totéž co _process.
+func finish_pending() -> void:
+	while not _pending_key.is_empty():
+		_collect_pending()
+
+
+func _collect_pending() -> void:
+	var key := _pending_key
+	var path := _pending_path
+	_pending_key = ""
+	_pending_path = ""
+	var stream: AudioStreamOggVorbis = null
+	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		stream = ResourceLoader.load_threaded_get(path) as AudioStreamOggVorbis
+	if stream != null:
+		stream.loop = false
+		_remember(language + "/" + key, stream)
+	if _wanted_key.is_empty():
+		set_process(false)
+		return
+	if not _enabled() or _audio_muted():
+		_wanted_key = ""
+		set_process(false)
+		return
+	var wanted := _wanted_key
+	var cache_key := language + "/" + wanted
+	if _cache.has(cache_key):
+		_wanted_key = ""
+		_start(wanted, _cache[cache_key])
+		set_process(false)
+	elif wanted == key:
+		# Nahrávka se nenačetla: tiché nic.
+		_wanted_key = ""
+		set_process(false)
+	else:
+		_request(wanted)
+
+
+## Klíč věty, která čeká na načtení ("" = žádná).
+func wanted_key() -> String:
+	return _wanted_key
+
+
+func _exit_tree() -> void:
+	# Požadavek na pozadí je nutné vyzvednout, jinak ho loader drží.
+	_wanted_key = ""
+	finish_pending()
+
+
+## Zastaví přehrávanou větu, zruší čekající větu (načítání na pozadí
+## doběhne jen do cache) a zruší debounce, takže lze hned hrát znovu.
 func stop() -> void:
 	if player != null and player.playing:
 		player.stop()
+	_wanted_key = ""
 	_playing_key = ""
 	_last_key = ""
 	_last_start_msec = 0
@@ -192,14 +309,28 @@ func _load(voice_key: String) -> AudioStream:
 		return _cache[cache_key]
 	if not ResourceLoader.exists(_path(voice_key)):
 		return null
+	if _pending_key == voice_key:
+		# Synchronní cesta převezme rozběhnuté načtení téhož souboru.
+		var wanted := _wanted_key
+		_wanted_key = ""
+		finish_pending()
+		_wanted_key = wanted
+		if _cache.has(cache_key):
+			return _cache[cache_key]
 	var stream := ResourceLoader.load(
 		_path(voice_key), STREAM_TYPE, ResourceLoader.CACHE_MODE_REUSE
 	) as AudioStreamOggVorbis
 	if stream == null:
 		return null
 	stream.loop = false
+	_remember(cache_key, stream)
+	return stream
+
+
+func _remember(cache_key: String, stream: AudioStream) -> void:
+	if _cache.has(cache_key):
+		_cache_order.erase(cache_key)
 	_cache[cache_key] = stream
 	_cache_order.append(cache_key)
 	while _cache_order.size() > CACHE_MAX:
 		_cache.erase(_cache_order.pop_front())
-	return stream

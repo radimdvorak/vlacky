@@ -997,6 +997,16 @@ func set_constellation_scope(value: String) -> void:
 		constellation_layer.set_catalog_scope(state.constellation_scope if state != null else value)
 
 
+## Explorer entry (IV-E reselect performance): compiles the artwork
+## shader once, cheaply, before the first constellation pick needs it.
+## Only in the astronomical shader renderer; never at game start.
+func warm_up_constellation_art() -> void:
+	if state == null or not state.is_astronomical() or renderer_kind != "shader":
+		return
+	_ensure_constellation_layer()
+	constellation_layer.warm_up_art()
+
+
 func set_constellation_selected(id: String) -> void:
 	if state != null:
 		var key := id.strip_edges()
