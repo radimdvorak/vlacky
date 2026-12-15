@@ -1,0 +1,695 @@
+{
+ "audit": "Maintenance VIII-A staticky audit (bez spusteni Godotu)",
+ "base_revision": "6057a3ea47e11f5bdda260c822911f5cfcfff55c",
+ "branch": "maintenance/viii-a-audit-baseline",
+ "release_commits_used_as_version_markers": {
+  "0.30.0": "4bca66f8 docs: prepare release 0.30.0",
+  "0.31.0": "57a4ff53 docs(changelog): release 0.31.0",
+  "0.36.0": "64907429 docs: release notes 0.36.0",
+  "0.41.0": "6057a3ea Výsledky finálního ověření 0.41.0 (HEAD)",
+  "note": "Repozitar nema zadne git tagy (git tag prazdne, overeno lokalne i ls-remote). Verze se urcuji podle release commitu v git logu."
+ },
+ "methodology": {
+  "mandatory_bytes_definition": "AGENTS.md + CLAUDE.md + work/ai-workflow.md, velikost souboru na disku v bajtech (UTF-8). Puvodni definice: work/maintenance-ii.md sekce 2 a work/maintenance-v.md:18-21. Overeno rekonstrukci historickych hodnot 34561 B (0.30.0) a 20105 B (0.31.0) presne.",
+  "lines_definition": "pocet LF v souboru (+1 jen kdyz soubor nekonci LF)",
+  "preload_graph": "hrany z preload(\"\") a load(\"\") s .gd cilem nad scripts/ + tests/; class_name v celem projektu 0 vyskytu (overeno), takze ClassName.new hrany neexistuji",
+  "private_access_counting": "regex na kodu bez komentaru a retezcu (jednoduchy lexer); world._* zachycuje pristupy pres promennou world (Main), genericke ._* vsechny cleny na cizim objektu vcetne world._*",
+  "scripts_note": "Auditni skripty bezici z %TEMP% (vlacky-viii-audit*.py), do repozitare se necommituji; tento JSON je jejich vystupni souhrn."
+ },
+ "mandatory_bytes": {
+  "0.30.0": {
+   "AGENTS.md": 13406,
+   "CLAUDE.md": 3157,
+   "work/ai-workflow.md": 17998,
+   "sum": 34561
+  },
+  "0.31.0": {
+   "AGENTS.md": 6795,
+   "CLAUDE.md": 524,
+   "work/ai-workflow.md": 12786,
+   "sum": 20105
+  },
+  "0.36.0": {
+   "AGENTS.md": 6795,
+   "CLAUDE.md": 524,
+   "work/ai-workflow.md": 18111,
+   "sum": 25430
+  },
+  "0.41.0": {
+   "AGENTS.md": 7734,
+   "CLAUDE.md": 524,
+   "work/ai-workflow.md": 23465,
+   "sum": 31723
+  }
+ },
+ "file_growth_lines_bytes": {
+  "scripts/main.gd": {
+   "0.30.0": {
+    "lines": 6466,
+    "bytes": 268925
+   },
+   "0.31.0": {
+    "lines": 6506,
+    "bytes": 270655
+   },
+   "0.36.0": {
+    "lines": 6625,
+    "bytes": 276836
+   },
+   "0.41.0": {
+    "lines": 7680,
+    "bytes": 328801
+   }
+  },
+  "scripts/view3d/world_view.gd": {
+   "0.30.0": {
+    "lines": 2493,
+    "bytes": 112275
+   },
+   "0.31.0": {
+    "lines": 2516,
+    "bytes": 113674
+   },
+   "0.36.0": {
+    "lines": 3338,
+    "bytes": 153847
+   },
+   "0.41.0": {
+    "lines": 4130,
+    "bytes": 189565
+   }
+  },
+  "scripts/view3d/view_mode.gd": {
+   "0.30.0": {
+    "lines": 1109,
+    "bytes": 48631
+   },
+   "0.31.0": {
+    "lines": 1106,
+    "bytes": 48417
+   },
+   "0.36.0": {
+    "lines": 1141,
+    "bytes": 50292
+   },
+   "0.41.0": {
+    "lines": 1589,
+    "bytes": 70130
+   }
+  },
+  "scripts/road_traffic.gd": {
+   "0.30.0": {
+    "lines": 2442,
+    "bytes": 119141
+   },
+   "0.31.0": {
+    "lines": 2487,
+    "bytes": 121201
+   },
+   "0.36.0": {
+    "lines": 2487,
+    "bytes": 121201
+   },
+   "0.41.0": {
+    "lines": 2523,
+    "bytes": 123679
+   }
+  },
+  "scripts/figure_walks.gd": {
+   "0.30.0": {
+    "lines": 627,
+    "bytes": 28364
+   },
+   "0.31.0": {
+    "lines": 625,
+    "bytes": 27887
+   },
+   "0.36.0": {
+    "lines": 625,
+    "bytes": 27887
+   },
+   "0.41.0": {
+    "lines": 957,
+    "bytes": 44382
+   }
+  },
+  "scripts/world_state.gd": {
+   "0.30.0": {
+    "lines": 549,
+    "bytes": 20206
+   },
+   "0.31.0": {
+    "lines": 556,
+    "bytes": 20649
+   },
+   "0.36.0": {
+    "lines": 587,
+    "bytes": 22528
+   },
+   "0.41.0": {
+    "lines": 678,
+    "bytes": 26033
+   }
+  },
+  "scripts/world_store.gd": {
+   "0.30.0": {
+    "lines": 1121,
+    "bytes": 55645
+   },
+   "0.31.0": {
+    "lines": 1062,
+    "bytes": 51095
+   },
+   "0.36.0": {
+    "lines": 1131,
+    "bytes": 54094
+   },
+   "0.41.0": {
+    "lines": 1157,
+    "bytes": 56110
+   }
+  },
+  "scripts/history_state.gd": {
+   "0.30.0": {
+    "lines": 250,
+    "bytes": 12561
+   },
+   "0.31.0": {
+    "lines": 219,
+    "bytes": 9944
+   },
+   "0.36.0": {
+    "lines": 221,
+    "bytes": 10092
+   },
+   "0.41.0": {
+    "lines": 221,
+    "bytes": 10092
+   }
+  },
+  "scripts/entity_state.gd": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 180,
+    "bytes": 8973
+   },
+   "0.36.0": {
+    "lines": 193,
+    "bytes": 9662
+   },
+   "0.41.0": {
+    "lines": 248,
+    "bytes": 13615
+   }
+  },
+  "scripts/view3d/sky_explorer.gd": {
+   "0.30.0": null,
+   "0.31.0": null,
+   "0.36.0": null,
+   "0.41.0": {
+    "lines": 1436,
+    "bytes": 52050
+   }
+  },
+  "scripts/view3d/sky_telescope.gd": {
+   "0.30.0": null,
+   "0.31.0": null,
+   "0.36.0": null,
+   "0.41.0": {
+    "lines": 1830,
+    "bytes": 71802
+   }
+  },
+  "scripts/view3d/constellation_layer.gd": {
+   "0.30.0": null,
+   "0.31.0": null,
+   "0.36.0": null,
+   "0.41.0": {
+    "lines": 1638,
+    "bytes": 63058
+   }
+  },
+  "scripts/view3d/astronomical_sky.gd": {
+   "0.30.0": null,
+   "0.31.0": null,
+   "0.36.0": null,
+   "0.41.0": {
+    "lines": 1995,
+    "bytes": 92424
+   }
+  },
+  "scripts/view3d/planet_layer.gd": {
+   "0.30.0": null,
+   "0.31.0": null,
+   "0.36.0": null,
+   "0.41.0": {
+    "lines": 719,
+    "bytes": 31562
+   }
+  },
+  "AGENTS.md": {
+   "0.30.0": {
+    "lines": 95,
+    "bytes": 13406
+   },
+   "0.31.0": {
+    "lines": 70,
+    "bytes": 6795
+   },
+   "0.36.0": {
+    "lines": 70,
+    "bytes": 6795
+   },
+   "0.41.0": {
+    "lines": 72,
+    "bytes": 7734
+   }
+  },
+  "CLAUDE.md": {
+   "0.30.0": {
+    "lines": 28,
+    "bytes": 3157
+   },
+   "0.31.0": {
+    "lines": 10,
+    "bytes": 524
+   },
+   "0.36.0": {
+    "lines": 10,
+    "bytes": 524
+   },
+   "0.41.0": {
+    "lines": 10,
+    "bytes": 524
+   }
+  },
+  "work/ai-workflow.md": {
+   "0.30.0": {
+    "lines": 63,
+    "bytes": 17998
+   },
+   "0.31.0": {
+    "lines": 106,
+    "bytes": 12786
+   },
+   "0.36.0": {
+    "lines": 133,
+    "bytes": 18111
+   },
+   "0.41.0": {
+    "lines": 169,
+    "bytes": 23465
+   }
+  },
+  "ARCHITECTURE.md": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 68,
+    "bytes": 10361
+   },
+   "0.36.0": {
+    "lines": 93,
+    "bytes": 18871
+   },
+   "0.41.0": {
+    "lines": 94,
+    "bytes": 23146
+   }
+  },
+  "work/INDEX.md": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 51,
+    "bytes": 5159
+   },
+   "0.36.0": {
+    "lines": 76,
+    "bytes": 12077
+   },
+   "0.41.0": {
+    "lines": 78,
+    "bytes": 13211
+   }
+  },
+  "docs/dev/testing.md": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 66,
+    "bytes": 5893
+   },
+   "0.36.0": {
+    "lines": 69,
+    "bytes": 7482
+   },
+   "0.41.0": {
+    "lines": 71,
+    "bytes": 8170
+   }
+  },
+  "docs/dev/android-perf.md": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 46,
+    "bytes": 3321
+   },
+   "0.36.0": {
+    "lines": 66,
+    "bytes": 6985
+   },
+   "0.41.0": {
+    "lines": 66,
+    "bytes": 6985
+   }
+  },
+  "docs/dev/release-and-hygiene.md": {
+   "0.30.0": null,
+   "0.31.0": {
+    "lines": 45,
+    "bytes": 4770
+   },
+   "0.36.0": {
+    "lines": 45,
+    "bytes": 4770
+   },
+   "0.41.0": {
+    "lines": 56,
+    "bytes": 6691
+   }
+  }
+ },
+ "churn": {
+  "since_0_31": {
+   "commits": 454,
+   "file_touches": 2252,
+   "unique_files": 900,
+   "top": [
+    {
+     "file": "tests/view_test.gd",
+     "touches": 68
+    },
+    {
+     "file": "scripts/view3d/world_view.gd",
+     "touches": 65
+    },
+    {
+     "file": "tests/character_lod_checks.gd",
+     "touches": 56
+    },
+    {
+     "file": "PLAN.md",
+     "touches": 54
+    },
+    {
+     "file": "CHANGELOG.md",
+     "touches": 45
+    },
+    {
+     "file": "work/astronomical-sky.md",
+     "touches": 44
+    },
+    {
+     "file": "work/INDEX.md",
+     "touches": 40
+    },
+    {
+     "file": "scripts/main.gd",
+     "touches": 39
+    },
+    {
+     "file": "work/character-art-vi.md",
+     "touches": 38
+    },
+    {
+     "file": "tests/astronomy_checks.gd",
+     "touches": 38
+    },
+    {
+     "file": "experiments/view3d/walk_benchmark.gd",
+     "touches": 36
+    },
+    {
+     "file": "scripts/view3d/astronomical_sky.gd",
+     "touches": 33
+    },
+    {
+     "file": "tools/character-walk-android.ps1",
+     "touches": 29
+    },
+    {
+     "file": "experiments/view3d/comparison.gd",
+     "touches": 28
+    },
+    {
+     "file": "ARCHITECTURE.md",
+     "touches": 27
+    }
+   ]
+  },
+  "since_0_36": {
+   "commits": 268,
+   "file_touches": 1366,
+   "unique_files": 689,
+   "top": [
+    {
+     "file": "tests/view_test.gd",
+     "touches": 59
+    },
+    {
+     "file": "work/astronomical-sky.md",
+     "touches": 44
+    },
+    {
+     "file": "tests/astronomy_checks.gd",
+     "touches": 38
+    },
+    {
+     "file": "scripts/view3d/astronomical_sky.gd",
+     "touches": 33
+    },
+    {
+     "file": "scripts/main.gd",
+     "touches": 32
+    },
+    {
+     "file": "CHANGELOG.md",
+     "touches": 28
+    },
+    {
+     "file": "scripts/view3d/world_view.gd",
+     "touches": 25
+    },
+    {
+     "file": "PLAN.md",
+     "touches": 19
+    },
+    {
+     "file": "scripts/astronomy/sky_time.gd",
+     "touches": 16
+    },
+    {
+     "file": "docs/hrani.md",
+     "touches": 14
+    },
+    {
+     "file": "scripts/astronomy/sky_state.gd",
+     "touches": 13
+    },
+    {
+     "file": "ARCHITECTURE.md",
+     "touches": 12
+    },
+    {
+     "file": "scripts/view3d/view_mode.gd",
+     "touches": 12
+    },
+    {
+     "file": "tests/play_world_test.gd",
+     "touches": 12
+    },
+    {
+     "file": "experiments/view3d/comparison.gd",
+     "touches": 11
+    }
+   ]
+  },
+  "note": "Celka historie repa ma 689 commitu datovanych 2026-12-02 az 2026-12-15, takze okno 'poslednich 90 dni' = cela historie; pouziva se churn od vydani."
+ },
+ "preload_graph_summary": {
+  "gd_files_scripts_tests": 243,
+  "preload_edges": 867,
+  "scc_larger_than_1_preload": [],
+  "self_preload": [
+   "scripts/view3d/animal_model.gd:119 load(self) v eye_positions"
+  ],
+  "class_name_count": 0,
+  "top_fan_in": [
+   [
+    "scripts/main.gd",
+    41
+   ],
+   [
+    "tests/test_support.gd",
+    40
+   ],
+   [
+    "scripts/astronomy/sky_math.gd",
+    20
+   ],
+   [
+    "scripts/world_state.gd",
+    15
+   ],
+   [
+    "scripts/feature_kinds.gd",
+    14
+   ],
+   [
+    "scripts/view3d/world_view.gd",
+    14
+   ]
+  ],
+  "top_fan_out": [
+   [
+    "scripts/main.gd",
+    80
+   ],
+   [
+    "tests/view_test.gd",
+    53
+   ],
+   [
+    "scripts/view3d/world_view.gd",
+    33
+   ],
+   [
+    "scripts/world_store.gd",
+    31
+   ],
+   [
+    "scripts/toolbar.gd",
+    19
+   ]
+  ],
+  "preload_edges_unique": 863,
+  "edges_unique_including_load": 867
+ },
+ "private_accesses_code_only": {
+  "world_underscore_scripts": {
+   "total": 1136,
+   "files": 48,
+   "architecture_md_claims": "1054 v 47 souborech (ARCHITECTURE.md:18) - nesedi, zastarale nebo jina definice"
+  },
+  "world_underscore_tests": {
+   "total": 2180,
+   "files": 36
+  },
+  "generic_dot_underscore_scripts": {
+   "occurrences": 1593,
+   "calls": 235,
+   "files": 69
+  },
+  "world_a_b_chains": {
+   "total": 70,
+   "in_scripts_production": [
+    [
+     "scripts/view3d/sky_explorer.gd:368",
+     "world._toolbar._tool"
+    ],
+    [
+     "scripts/view3d/sky_explorer.gd:454",
+     "world._toolbar._tool"
+    ],
+    [
+     "scripts/playground.gd:173",
+     "world._walks._step_aside(item)"
+    ]
+   ],
+   "note": "Produkční řetězce celkem 3 (oprava dle nezávislého review; původně počítány 2 bez playground)."
+  },
+  "top_generic_scripts": [
+   [
+    "scripts/world_store.gd",
+    135
+   ],
+   [
+    "scripts/road_traffic.gd",
+    118
+   ],
+   [
+    "scripts/history_state.gd",
+    90
+   ],
+   [
+    "scripts/figure_walks.gd",
+    83
+   ],
+   [
+    "scripts/view3d/sky_explorer.gd",
+    55
+   ],
+   [
+    "scripts/view3d/sky_telescope.gd",
+    53
+   ],
+   [
+    "scripts/main.gd",
+    52
+   ]
+  ]
+ },
+ "static_var_view3d": {
+  "count": 11,
+  "note": "Vsechny jsou cache (animal_rig _specs, christmas_models materialy/meshe, forest_hlod sablony, lamp_lighting _bodies, snowman_models, static_lamp_light _field_cache). Zadny feature prepinac; prepinače drzi instance RenderOptions. Tvzeni z Maintenance V (0 globalnich mutable prepinacu) nadale plati pro prepinače, ne pro cache."
+ },
+ "ai_workflow_section_bytes": {
+  "s1_role_a_tabulka_radky5_40": 3656,
+  "s2_pravidla_radky41_64": 4826,
+  "s3_1_vedouci_radky67_75": 2135,
+  "s3_2_narocnost_radky76_81": 576,
+  "s3_3_predplatne_radky82_90": 1139,
+  "s3_4_kvota_tempo_radky91_103": 1361,
+  "s3_5_antigravity_radky104_110": 837,
+  "s3_6_fallback_radky111_122": 1195,
+  "s3_7_zadani_radky123_131": 1434,
+  "s3_8_prevezti_radky132_156": 3996,
+  "s3_8_skyII_radky138_150": 2330,
+  "s3_8_skyIV_radky151_155": 1142,
+  "s3_9_koordinace_radky157_166": 1280
+ },
+ "architecture_stale_facts": {
+  "main_gd_total_lines_claimed": 6754,
+  "main_gd_total_lines_actual": 7680,
+  "ready_map": "ARCHITECTURE.md:57 rika 438-632, skutecne func _ready radek 525",
+  "process_map": "ARCHITECTURE.md:58 rika 633-885, skutecne func _process radek 937",
+  "draw_map": "ARCHITECTURE.md:66 rika 6382-6459, skutecne func _draw radek 7310",
+  "request_facade_map": "ARCHITECTURE.md:67 rika 6460-6754, skutecne request_* od radku 7407"
+ },
+ "typical_change_context": [
+  {
+   "commit": "790799baf",
+   "files": 2,
+   "diff_bytes": 3982,
+   "subject": "Obnovit FOV kamery pri odchodu z pozorovani"
+  },
+  {
+   "commit": "2762c7a0d",
+   "files": 4,
+   "diff_bytes": 9277,
+   "subject": "Vzorkovat okular ze suroveho 3D SubViewportu"
+  },
+  {
+   "commit": "262b8d9e0",
+   "files": 3,
+   "diff_bytes": 11544,
+   "subject": "Opravit detail dalekohledu pri zapadu planety"
+  }
+ ],
+ "counts": {
+  "gd_scripts": 174,
+  "gd_tests": 69,
+  "work_md_files": 113,
+  "work_md_bytes_total": 1932919,
+  "benchmark_json_files": 75
+ },
+ "test_and_import_times": "Hotové: viz work/benchmarks/maintenance-viii-a-testing-2026-12-15.json a oddíl A3 v work/maintenance-viii.md (měřicí větev 2f56e38, sloučeno be33c667). Release Full 16595 kontrol běžel na 33fc1e11; rozdíl do 6057a3e jen dokumentační."
+}

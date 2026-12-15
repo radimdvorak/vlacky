@@ -1,0 +1,363 @@
+{
+  "schema": "vlacky.testing-baseline/1",
+  "task": "Maintenance VIII-A: měření výchozího stavu testovací infrastruktury (A3)",
+  "date": "2026-12-15",
+  "revision": "6057a3ea47e11f5bdda260c822911f5cfcfff55c",
+  "revision_note": "origin/main, vydaná 0.41.0 (ověřeno git rev-parse HEAD po git switch -C maintenance/viii-a-test-baseline)",
+  "branch": "maintenance/viii-a-test-baseline",
+  "environment": {
+    "os": "Microsoft Windows 11 Pro 10.0.26300",
+    "cpu": "13th Gen Intel Core i7-13700H",
+    "cpu_cores_physical": 14,
+    "cpu_threads_logical": 20,
+    "ram_bytes": 68388864000,
+    "ram_gib_approx": 63.7,
+    "shell": "Windows PowerShell 5.1.26100.10248",
+    "godot_version": "4.7.2.stable.official.ed1daf0bf",
+    "godot_source": "environment variable GODOT_CONSOLE (console build), passed implicitly through tests/run.ps1"
+  },
+  "methodology": {
+    "summary": "Všechny běhy sekvenčně, jeden CPU-zatěžující běh v souběhu nikdy. Profily přes tests/run.ps1 s výchozími 3 workery, zahřátou .godot cache (studený import měřen zvlášť). Časy sad a počty kontrol převzaty z results.json každého běhu (uložen v %TEMP%\\vlacky-tests-<guid>\\). První test v novém worktree běžel s -Jobs 1.",
+    "commands": [
+      "git fetch origin; git switch -C maintenance/viii-a-test-baseline 6057a3ea47e11f5bdda260c822911f5cfcfff55c",
+      "<Godot> --headless --path . --import   (studený: bez .godot; zahřátý: opakování)",
+      "git worktree add --detach %TEMP%\\vlacky-viii-a-wt 6057a3ea...; <Godot> --headless --path <wt> --import; (v <wt>) tests/run.ps1 -Suite zoom -Jobs 1; git worktree remove <wt>",
+      "tests/run.ps1 -Profile Full|Play|UI|Navigation|Railway|Cargo|Saving|Quick  (výchozí Jobs=3)",
+      "<Godot> --headless --path . --script res://tests/view_test.gd -- --garden-only"
+    ],
+    "prior_documented_results_reused": [
+      {
+        "source": "work/astronomical-sky.md",
+        "claim": "závěrečné Full PASS 16 595 kontrol, 0 selhání (na stejné revizi 6057a3e)",
+        "our_result": "Full PASS 16 595 kontrol, 0 selhání - počet kontrol přesně souhlasí, pokrytí je tedy totožné a časy jsou srovnatelné"
+      },
+      {
+        "source": "work/maintenance-vii-summary.md",
+        "claim": "starší Full na jiných revizích (10 992 a 11 004 kontrol)",
+        "our_result": "nepoužito pro srovnání časů; jiné revize a jiné počty kontrol"
+      }
+    ],
+    "limitations": [
+      "Každý profil běžel jednou; Full se 3 workery běžel dvakrát (rozptyl zdi -1,2 %, viz full_jobs_variants) a jednou se 4 workery. Běh s 5 workery runner odmítl validací rozsahu 1-4 (tests/run.ps1:8).",
+      "Rozpad času uvnitř sady view na skupiny testů nelze bez změny kódu změřit (sada netiskne časy skupin, nemá filtr skupin); uveden je statický proxy rozbor řádků/volání _check, ne naměřený čas.",
+      "Simulace přeuspořádání/rozsekání vycházejí z časů sad z běhu Full a předpokladu rovných dílů; skutečné díly view nejsou rovné a každá nová sada přidá režii startu procesu a fixtury."
+    ]
+  },
+  "import": {
+    "cold_seconds": 24.603,
+    "cold_note": "čerstvý checkout bez .godot, Godot --headless --path . --import, exit 0, git status po importu čistý",
+    "warm_seconds": 9.43,
+    "warm_note": "bezprostřední opakování téhož příkazu se zahřátou cache, exit 0",
+    "runner_import_timeout_seconds": 90,
+    "runner_note": "tests/run.ps1 importuje sám, jen když chybí položky .godot/imported proti dest_files v .import souborech (docs/dev/testing.md:19); při kompletní cache běhy profilů žádný import neplatí"
+  },
+  "worktree_overhead": {
+    "worktree_add_seconds": 1.163,
+    "first_import_in_new_worktree_seconds": 27.562,
+    "time_until_first_runnable_test_seconds": 28.725,
+    "time_until_first_test_completed_seconds": 40.566,
+    "first_test": {
+      "command": "tests/run.ps1 -Suite zoom -Jobs 1 (v novém worktree)",
+      "seconds_wall": 11.841,
+      "suite_seconds": 10.88,
+      "checks": 94,
+      "result": "PASS"
+    },
+    "cleanup": "git worktree remove proveden, adresář %TEMP%\\vlacky-viii-a-wt po měření neexistuje"
+  },
+  "suite_timeouts_seconds_from_run_ps1": {
+    "source": "tests/run.ps1:35-48 ($defaultTimeout a $suiteTimeouts)",
+    "play_traffic": 300,
+    "play_roads": 300,
+    "advanced_play": 90,
+    "advanced_play_smoke": 30,
+    "play_world": 90,
+    "world_store": 60,
+    "view": 300,
+    "building": 90,
+    "world_input": 60,
+    "building_simulation": 180,
+    "story_simulation": 180,
+    "default_others": 30,
+    "override": "-TimeoutSeconds >0 přepíše všechny sady; 0 = výchozí limity sad"
+  },
+  "profiles": [
+    {
+      "profile": "Full", "jobs": 3, "seconds": 130.8, "checks": 16595, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "play_traffic", "seconds": 65.36, "checks": 1126, "timeout_seconds": 300, "timed_out": false},
+        {"name": "play_roads", "seconds": 43.48, "checks": 332, "timeout_seconds": 300, "timed_out": false},
+        {"name": "advanced_play", "seconds": 28.98, "checks": 1178, "timeout_seconds": 90, "timed_out": false},
+        {"name": "play_world", "seconds": 34.79, "checks": 1085, "timeout_seconds": 90, "timed_out": false},
+        {"name": "view", "seconds": 87.24, "checks": 10602, "timeout_seconds": 300, "timed_out": false},
+        {"name": "world_store", "seconds": 25.6, "checks": 521, "timeout_seconds": 60, "timed_out": false},
+        {"name": "zoom", "seconds": 11.89, "checks": 94, "timeout_seconds": 30, "timed_out": false},
+        {"name": "track_connections", "seconds": 6.34, "checks": 112, "timeout_seconds": 30, "timed_out": false},
+        {"name": "continuous_erasing", "seconds": 5.77, "checks": 76, "timeout_seconds": 30, "timed_out": false},
+        {"name": "erasing", "seconds": 6.06, "checks": 63, "timeout_seconds": 30, "timed_out": false},
+        {"name": "building", "seconds": 28.83, "checks": 977, "timeout_seconds": 90, "timed_out": false},
+        {"name": "station_placement", "seconds": 5.33, "checks": 47, "timeout_seconds": 30, "timed_out": false},
+        {"name": "loading", "seconds": 5.05, "checks": 50, "timeout_seconds": 30, "timed_out": false},
+        {"name": "world_input", "seconds": 18.96, "checks": 332, "timeout_seconds": 60, "timed_out": false}
+      ]
+    },
+    {
+      "profile": "Play", "jobs": 3, "seconds": 65.37, "checks": 3721, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "advanced_play", "seconds": 30.2, "checks": 1178},
+        {"name": "play_roads", "seconds": 46.24, "checks": 332},
+        {"name": "play_world", "seconds": 33.96, "checks": 1085},
+        {"name": "play_traffic", "seconds": 65.34, "checks": 1126}
+      ]
+    },
+    {
+      "profile": "UI", "jobs": 3, "seconds": 82.45, "checks": 11911, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "world_input", "seconds": 18.46, "checks": 332},
+        {"name": "building", "seconds": 27.93, "checks": 977},
+        {"name": "view", "seconds": 82.4, "checks": 10602}
+      ]
+    },
+    {
+      "profile": "Navigation", "jobs": 3, "seconds": 16.63, "checks": 426, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "zoom", "seconds": 11.54, "checks": 94},
+        {"name": "world_input", "seconds": 16.61, "checks": 332}
+      ]
+    },
+    {
+      "profile": "Railway", "jobs": 3, "seconds": 6.5, "checks": 251, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "continuous_erasing", "seconds": 6.13, "checks": 76},
+        {"name": "track_connections", "seconds": 6.41, "checks": 112},
+        {"name": "erasing", "seconds": 6.46, "checks": 63}
+      ]
+    },
+    {
+      "profile": "Cargo", "jobs": 3, "seconds": 4.56, "checks": 97, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "loading", "seconds": 4.47, "checks": 50},
+        {"name": "station_placement", "seconds": 4.49, "checks": 47}
+      ]
+    },
+    {
+      "profile": "Saving", "jobs": 3, "seconds": 22.97, "checks": 521, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "world_store", "seconds": 22.93, "checks": 521}
+      ]
+    },
+    {
+      "profile": "Quick", "jobs": 3, "seconds": 33.43, "checks": 1998, "failed_suites": 0, "timed_out_suites": 0,
+      "suites": [
+        {"name": "advanced_play (smoke)", "seconds": 5.96, "checks": 92},
+        {"name": "continuous_erasing", "seconds": 6.04, "checks": 76},
+        {"name": "world_input", "seconds": 17.92, "checks": 332},
+        {"name": "world_store", "seconds": 25.23, "checks": 521},
+        {"name": "building", "seconds": 27.36, "checks": 977}
+      ]
+    }
+  ],
+  "critical_path_full": {
+    "method": "Rekonstrukce z časů sad v results.json běhu Full; runner přiděluje sady z fronty profilu (tests/run.ps1:22,183-203) na 3 workery v pořadí profilu. Simulace stejného algoritmu dává 130,72 s proti naměřeným 130,80 s, model tedy přidělení věrně popisuje.",
+    "total_suite_seconds": 373.68,
+    "wall_seconds": 130.8,
+    "ideal_at_3_workers_seconds": 124.56,
+    "worker_utilization_percent": 95.2,
+    "longest_suites_in_full_run": [
+      {"name": "view", "seconds": 87.24, "share_of_wall_percent": 66.7},
+      {"name": "play_traffic", "seconds": 65.36},
+      {"name": "play_roads", "seconds": 43.48},
+      {"name": "play_world", "seconds": 34.79},
+      {"name": "advanced_play", "seconds": 28.98},
+      {"name": "building", "seconds": 28.83}
+    ],
+    "why_view_ends_last": "view je v pořadí profilu Full 5. a startuje až v 43,48 s (po dokončení play_roads); 43,48 + 87,24 = 130,72 s určuje konec běhu. play_traffic startuje v 0 a končí v 65,36 s.",
+    "tail_idle": "Od 105,79 s běží už jen 2 sady, od 118,21 s (building) jen view; nečinnost na konci je malá, protože pořadí profilu je blízko sestupu délek kromě view.",
+    "schedule_simulation": {
+      "jobs_1_seconds": 373.68,
+      "jobs_2_current_order_seconds": 189.04,
+      "jobs_2_lpt_seconds": 186.98,
+      "jobs_3_current_order_seconds": 130.72,
+      "jobs_3_lpt_seconds": 124.76,
+      "jobs_4_current_order_seconds": 116.22,
+      "jobs_4_lpt_seconds": 95.43,
+      "note": "LPT = sestupné seřazení sad podle naměřené délky před startem; jde o model bez soupeření o CPU. Reálné časy sad při 4 workerech porostou (při 3 workerech je view 87,24 s proti 82,40 s v profilu UI, tedy asi +6 %)."
+    },
+    "play_profile": "zeď 65,37 s určuje jediná play_traffic (65,34 s); ostatní sady končí do 46,24 s, jeden worker stojí od té doby naprázdno",
+    "ui_profile": "zeď 82,45 s určuje view (82,40 s); building a world_input končí do 27,93 s, dva workery pak stojí naprázdno - profil UI je prakticky čas sady view"
+  },
+  "full_jobs_variants": {
+    "note": "Doplňující měření na žádost vedoucího, stejná revize 6057a3e, sekvenčně, jen parametr -Jobs; testovací infrastruktura nezměněna.",
+    "runs": [
+      {
+        "jobs": 4, "seconds": 116.82, "checks": 16595, "failed_suites": 0, "timed_out_suites": 0,
+        "view_seconds": 86.78,
+        "wall_delta_vs_jobs3_first_percent": -10.69,
+        "smallest_timeout_reserves": [
+          {"name": "world_store", "seconds": 28.2, "limit_seconds": 60, "ratio_percent": 47.0},
+          {"name": "zoom", "seconds": 11.92, "limit_seconds": 30, "ratio_percent": 39.7},
+          {"name": "play_world", "seconds": 34.42, "limit_seconds": 90, "ratio_percent": 38.2}
+        ],
+        "suites": [
+          {"name": "play_traffic", "seconds": 68.14, "checks": 1126},
+          {"name": "play_roads", "seconds": 47.26, "checks": 332},
+          {"name": "advanced_play", "seconds": 29.92, "checks": 1178},
+          {"name": "play_world", "seconds": 34.42, "checks": 1085},
+          {"name": "view", "seconds": 86.78, "checks": 10602},
+          {"name": "world_store", "seconds": 28.2, "checks": 521},
+          {"name": "zoom", "seconds": 11.92, "checks": 94},
+          {"name": "track_connections", "seconds": 7.46, "checks": 112},
+          {"name": "continuous_erasing", "seconds": 7.16, "checks": 76},
+          {"name": "erasing", "seconds": 6.89, "checks": 63},
+          {"name": "building", "seconds": 28.38, "checks": 977},
+          {"name": "station_placement", "seconds": 5.15, "checks": 47},
+          {"name": "loading", "seconds": 5.22, "checks": 50},
+          {"name": "world_input", "seconds": 18.58, "checks": 332}
+        ],
+        "notes": "Současné pořadí profilu; view startuje v 29,92 s a modelem i měřením končí poslední (29,92 + 86,78 = 116,70 proti zdi 116,82). Proti Jobs=3 rostou velké sady o 4-10 % (play_roads +8,7 %, world_store +10,1 %), malé sady relativně víc (continuous_erasing +24 % = +1,4 s), view neroste (-0,5 %). Celková práce sad 385,47 s."
+      },
+      {
+        "jobs": 5, "result": "rejected_before_start", "suites_run": 0, "seconds": null, "checks": null,
+        "error": "Cannot validate argument on parameter 'Jobs'. The 5 argument is greater than the maximum allowed range of 4.",
+        "source": "tests/run.ps1:8-9 ([ValidateRange(1, 4)] u $Jobs)",
+        "notes": "Runner pět workerů neumí povolit bez změny infrastruktury, která je v VIII-A zakázaná. Reálný běh s 5 workery nebyl změřen; model níže používá časy z běhu se 4 workery bez další inflace."
+      },
+      {
+        "jobs": 3, "repeat": true, "seconds": 129.2, "checks": 16595, "failed_suites": 0, "timed_out_suites": 0,
+        "view_seconds": 86.1,
+        "wall_delta_vs_first_run_percent": -1.22,
+        "view_delta_vs_first_run_percent": -1.3,
+        "smallest_timeout_reserves": [
+          {"name": "world_store", "seconds": 26.13, "limit_seconds": 60, "ratio_percent": 43.6},
+          {"name": "zoom", "seconds": 11.77, "limit_seconds": 30, "ratio_percent": 39.2},
+          {"name": "play_world", "seconds": 33.3, "limit_seconds": 90, "ratio_percent": 37.0}
+        ],
+        "notes": "Rozptyl běh-proti-běhu: zeď -1,2 %, view -1,3 %; jednotlivé sady do asi ±7 % (play_traffic -3,3 %, loading +7,0 %). První běh Jobs=3 měl zeď 130,80 s a view 87,24 s."
+      }
+    ],
+    "model_at_higher_worker_counts": {
+      "method": "Simulace stejného přidělování jako runner, časy sad z měřeného běhu Jobs=4, bez další inflace při 5 workerech; u Jobs=4 model současného pořadí 116,71 s proti naměřeným 116,82 s.",
+      "jobs4_lpt_seconds": 99.09,
+      "jobs4_lpt_delta_vs_130_8_percent": -24.2,
+      "jobs5_current_order_model_seconds": 86.78,
+      "jobs5_lpt_model_seconds": 86.78,
+      "jobs5_note": "Při 5 workerech startuje view v čase 0 a končí v 86,78 s; všechny ostatní sady se vejdou vedle ní, takže zeď modelu je přesně čas view, tedy strop -33,7 % proti 130,80 s. Skutečná inflace časů při 5 workerech strop sníží.",
+      "jobs4_view_split2_lpt_model_seconds": 101.28,
+      "jobs4_view_split3_lpt_model_seconds": 101.06,
+      "jobs5_view_split2_lpt_model_seconds": 80.74,
+      "jobs5_view_split3_lpt_model_seconds": 81.37,
+      "interaction": "Při 3 workerech určuje zeď celková práce (373,7 s) a rozsekání view nepomáhá. Při 4 workerech pomáhá hlavně přeuspořádání fronty na LPT (model 99,09 s); rozsekání view (model 101,1-101,3 s s +4 s režie na díl) zeď nezlepší, protože váže celková práce 385,5 s. Při 5 workerech se view (86,78 s) stává podlahou a rozsekání na 2 díly ji srazí modelem na 80,74 s. Rozsekání view tedy začíná Full pomáhat až v kombinaci s 5 workery."
+    },
+    "play_profile_note": "Profil Play je fakticky jen play_traffic: zeď 65,37 s určuje tato jediná sada (65,34 s), ostatní končí do 46,24 s. play_traffic je proto kandidátem na cílené zrychlení stejně jako view; rozsekání nebo zrychlení této sady posune zeď profilu Play přímo."
+  },
+  "view_suite": {
+    "file": "tests/view_test.gd",
+    "lines": 6806,
+    "bytes": 386303,
+    "checks_runtime": 10602,
+    "seconds_observed": {"full_run_parallel": 87.24, "ui_profile": 82.4},
+    "share_of_full_checks_percent": 63.9,
+    "astronomy_checks_file": "tests/astronomy_checks.gd",
+    "astronomy_checks_lines": 1762,
+    "structure": "Jeden dlouhý sekvenční řetěz _run() (tests/view_test.gd:31-428) nad jedním sdíleným světem z TestSupport.fresh_world (ř.115), který se po cestě mutuje: nejdřív čisté moduly bez 3D (ř.119-134), první vstup do 3D (ř.155-175), fixtura smyčkové dráhy s vlakem, auty a osobou (ř.177-209), velká 3D část včetně vstupu do kabiny (ř.210-398) a nakonec samostatné moduly *_checks.gd (ř.399-427). Pořadí a nahromaděný stav jsou součástí kontraktu skupin (např. _sync_cache_checks potřebuje postavený 3D pohled, kabinové skupiny vlak-alias fixturu, _input_stress_checks běží až poslední).",
+    "time_breakdown_by_area": "Bez změny kódu neměřitelný: sada tiskne jen souhrn Views: N checks (view_test.gd:439) a pár diagnostik (astronomické časy uvnitř modulů, VI_B_*, LIMITPROBE, GAITPROBE); časy skupin ani filtr na skupinu neexistují. Existující přepínače --*-only (garden, playground, boat, forest, christmas, snowman, walkway-crossings, water, terminal, bridges, cull) pokrývají jen okrajové moduly pozdní fáze.",
+    "only_mode_measurement": {
+      "command": "<Godot> --headless --path . --script res://tests/view_test.gd -- --garden-only",
+      "seconds": 6.082,
+      "checks": 31,
+      "result": "PASS",
+      "note": "Triviální modul (31 kontrol) tak běží 6,1 s včetně startu enginu a fixtury; každá nová sada z rozsekání view zaplatí srovnatelnou režii startu navíc"
+    },
+    "static_proxy_largest_functions": [
+      {"function": "_telescope_checks", "line": 1495, "lines": 634, "check_calls_static": 115},
+      {"function": "_sky_explorer_checks", "line": 885, "lines": 552, "check_calls_static": 99},
+      {"function": "_day_clock_3d_checks", "line": 3078, "lines": 363, "check_calls_static": 43},
+      {"function": "_pointer_stick_checks", "line": 2505, "lines": 322, "check_calls_static": 49},
+      {"function": "_figure_camera_checks", "line": 4601, "lines": 318, "check_calls_static": 35},
+      {"function": "_time_sky_fix_checks", "line": 5997, "lines": 318, "check_calls_static": 14},
+      {"function": "_day_clock_checks", "line": 556, "lines": 254, "check_calls_static": 30},
+      {"function": "_input_stress_checks", "line": 2827, "lines": 233, "check_calls_static": 21},
+      {"function": "_sync_cache_checks", "line": 3998, "lines": 157, "check_calls_static": 28},
+      {"function": "_vehicle_drive_checks", "line": 4280, "lines": 109, "check_calls_static": 21}
+    ],
+    "static_proxy_note": "Statická volání _check v celém view_test.gd jsou 863, běhových kontrol je 10 602 - cykly je násobí, takže počet statických volání ani řádky nejsou mírou času; tabulka je jen podklad pro plánování rozsekání.",
+    "related_modules_called_from_view": [
+      {"module": "tests/astronomy_checks.gd", "lines": 1762, "check_calls_static": 324},
+      {"module": "tests/sun_moon_checks.gd", "lines": 461, "check_calls_static": 75},
+      {"module": "tests/milky_way_checks.gd", "lines": 491, "check_calls_static": 76},
+      {"module": "tests/planet_checks.gd", "lines": 546, "check_calls_static": 100},
+      {"module": "tests/deep_sky_integration_checks.gd", "lines": 985, "check_calls_static": 161},
+      {"module": "tests/constellation_checks.gd", "lines": 803, "check_calls_static": 105},
+      {"module": "tests/visibility_checks.gd", "lines": 260, "check_calls_static": 71},
+      {"module": "tests/character_lod_checks.gd", "lines": 7022, "check_calls_static": 450},
+      {"module": "tests/painted_view_checks.gd", "lines": 1124, "check_calls_static": 141},
+      {"module": "tests/lamp_checks.gd", "lines": 989, "check_calls_static": 101},
+      {"module": "tests/boat_view_checks.gd", "lines": 770, "check_calls_static": 90},
+      {"module": "tests/cull_render_checks.gd", "lines": 774, "check_calls_static": 57}
+    ]
+  },
+  "stability": {
+    "runs_in_this_measurement": "8 běhů profilů/sad (Full, Play, UI, Navigation, Railway, Cargo, Saving, Quick) + zoom v novém worktree + garden-only; všechny PASS, 0 selhaných sad, 0 timeoutů",
+    "suite_time_spread_across_profiles_percent": {
+      "note": "Stejná sada v různých profilech (jiní sousedé na workerů); nejmenší sady kolísají nejvíc převážně režijně",
+      "play_traffic": 0.0,
+      "track_connections": 1.1,
+      "play_world": 2.4,
+      "zoom": 3.0,
+      "building": 5.4,
+      "view": 5.9,
+      "play_roads": 6.3,
+      "continuous_erasing": 6.2,
+      "erasing": 6.6,
+      "world_store": 11.6,
+      "world_input": 14.1,
+      "loading": 13.0,
+      "station_placement": 18.7
+    },
+    "timeout_headroom_in_full_run": [
+      {"name": "world_store", "seconds": 25.6, "limit": 60, "ratio_percent": 43},
+      {"name": "zoom", "seconds": 11.89, "limit": 30, "ratio_percent": 40},
+      {"name": "play_world", "seconds": 34.79, "limit": 90, "ratio_percent": 39},
+      {"name": "advanced_play", "seconds": 28.98, "limit": 90, "ratio_percent": 32},
+      {"name": "world_input", "seconds": 18.96, "limit": 60, "ratio_percent": 32},
+      {"name": "building", "seconds": 28.83, "limit": 90, "ratio_percent": 32},
+      {"name": "view", "seconds": 87.24, "limit": 300, "ratio_percent": 29},
+      {"name": "play_traffic", "seconds": 65.36, "limit": 300, "ratio_percent": 22}
+    ],
+    "historical_flakes_not_reproduced_here": [
+      "work/astronomical-sky.md:316 - selhání building při souběžném zatížení stroje, na čisté větvi stejně; sekvenční běhy procházely",
+      "work/astronomical-sky.md:339 - časovací guard Slunce/Měsíce ve view hlásil při zatížení 254-359 µs proti limitu 250 µs (v klidu 88-161 µs)",
+      "tests/run.ps1:37-38 - komentáře počítají s play_traffic až ~150 s ve Full při zatíženém PC; naměřeno 65,36 s při 3 workerech bez jiného zatížení"
+    ],
+    "doc_vs_runner_timeout_discrepancies": [
+      "docs/dev/testing.md:38 uvádí view limit 60 s; tests/run.ps1:43 má view=300 s. Naměřených 82-87 s by limit podle dokumentace nesplnilo - dokumentace je v tomto bodě zastaralá.",
+      "docs/dev/testing.md:38 nezmiňuje building=90 s a world_input=60 s, které tests/run.ps1:44-45 má.",
+      "Tvrzení docs/dev/testing.md:38, že limity jsou zhruba trojnásobek měřené doby, platí pro většinu sad jen volně: play_traffic má 300 s proti komentáři ~46 s osamoceně (tests/run.ps1:37), tedy protože počítá se zatížením paralelních běhů, ne jen s trojnásobkem klidové doby."
+    ]
+  },
+  "results_json_assessment": {
+    "source": "tests/run.ps1:242-244; obsah ověřen na skutečném souboru results.json běhu UI",
+    "contains": ["Profile", "Jobs", "Seconds", "Checks", "FailedSuites", "Suites[] s Name, Mode, Passed, Checks, Seconds, TimedOut, ExitCode, ScriptErrors"],
+    "missing": [
+      "commit (SHA revize) - nelze zpětně poznat, nad kterým kódem běh proběhl",
+      "stav pracovního stromu (dirty/clean) - běh nad necommitnutými změnami se od čistého nerozliší",
+      "čas zahájení běhu (timestamp)",
+      "verze Godotu",
+      "použité timeouty sad",
+      "časy zahájení a konce jednotlivých sad (jen jejich délky); pořadí v Suites je pořadí dokončení, ne zahájení, takže kritickou cestu nelze z results.json přesně zrekonstruovat",
+      "popis stroje a operačního systému"
+    ],
+    "proposal": "Doplnit do reportu: Commit (git rev-parse HEAD, jinak unknown), Dirty (bool z git status --porcelain), StartedAt (ISO čas), GodotVersion (první řádek --version), u každé sady TimeoutSeconds a StartOffsetSeconds. Cenově jde o několik volání git před během, hluboko pod 1 s."
+  },
+  "proposals_summary": {
+    "view_split": "Načrtnuto v článku work/maintenance-viii-testing-draft.md této větve: (1) základní 3D vykreslování a synchronizace, (2) UI, vstup a kamery, (3) astronomie/Planetárium/dalekohled, (4) modely, animace a LOD, (5) cache a výkonové invarianty. Dělení podle skutečných závislostí (sdílený svět, pořadí a nahromaděný stav v _run), ne podle velikosti souborů; před rozsekáním doplnit dobrovolný výpis časů skupin, aby se řez měřil, ne odhadoval.",
+    "astronomy_profile": "Proveditelné ve dvou krocích: čisté moduly (astronomy, sun_moon, milky_way, planet, deep_sky, constellation, visibility) jsou už dnes volané z view před jakoukoli fixturou světa (tests/view_test.gd:124-132) a stačí je přesunout do vlastní sady; stromové části (sky explorer, planetárium, dalekohled) potřebují fixturu světa a 3D pohledu a patří až do kroku rozsekání view. Přesun, ne kopie: odebrat volání z view, novou sadu přidat do Full a do UI, součet kontrol Full musí zůstat 16 595.",
+    "full_target_realism": "Aktualizováno po měření Jobs=4: při 3 workerech je strop úspory jen přeuspořádáním fronty asi -4,6 % (130,8 -> 124,8 s modelu) a rozsekání view samo o sobě zeď Full nezrychlí (sčítá práci sad 373,7 s, jejíž třetina 124,6 s je podlaha), jen přidá režii startů. Naměřený běh se 4 workery v současném pořadí dává 116,82 s (-10,7 %) bez selhání a s nejmenší rezervou timeoutu 47 % limitu (world_store); model seřazení LPT při 4 workerech dává 99,09 s (-24,2 %). Cíl Full -15 až -25 % je tedy realistický kombinací 4 workerů a přeuspořádání fronty, případně skutečným snížením celkové práce sad o 11-21 % při 3 workerech. Při 5 workerech (dnes runner odmítá, strop 4) je modelová zeď přesně čas sady view 86,78 s (-33,7 % strop) a teprve tam pomáhá rozsekání view. Cílené testování -30 až -50 % je realistické rozsekáním view a profilem Astronomy: cílená oblast místo celého view (82-87 s) znamená řádově 20-35 s podle oblasti.",
+    "not_verified": [
+      "Časy skupin uvnitř view (chybí instrumentace; v VIII-A zakázána změna kódu)",
+      "Reálný běh Full s 5 workery (runner má strop 4 v tests/run.ps1:8; měřeno jen modelem bez inflace)",
+      "Reálný běh Full se 4 workery a seřazením LPT (modelem 99,09 s; měřeno jen současné pořadí se 4 workery)",
+      "Čas čistého astronomického bloku samostatně (uvnitř view nedělitelný bez instrumentace)"
+    ]
+  }
+}
