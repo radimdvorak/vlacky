@@ -15,6 +15,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 9. **Další animace postaviček a zvířátek:** klidové animace a mávání (VI-D), kosterní animace, naklánění trupu a ruce u pevných částí ([zpráva VI](work/character-art-vi-integration.md)).
 10. **Zamrznutí při prvním vstupu do 3D:** se studenou cache stojí A7 první vstup do 3D a první animované figurky 4–5 s, ve větším testovacím světě až 8,5 s. Připravit shadery během načítání (kandidát: vykreslit walk materiály obou skupin mimo obraz, odhad +4–5 s studeného načítání) a zopakovat měření ze [zprávy VI, část B](work/character-art-vi-integration.md#b-první-spuštění-shaderů-na-a7-ve-skutečné-hře).
 11. **Konzistentní pauza:** pozastavení má zastavit celou herní simulaci, i už rozejité postavičky a zvířátka a další pohyby řízené tweeny (`scripts/cargo.gd`; prověřit `fuel_station.gd`, `rail_feature.gd`, `track.gd`, `train.gd`, `view3d/world_view.gd`). Tweeny rozhraní a hudby pauzovat nemají. Jde o sdílenou simulaci, tedy delegovat.
+12. **Maintenance VIII (návrh etap):** audit a baseline jsou v [work/maintenance-viii.md](work/maintenance-viii.md) (A1 architektura, A2 AI kontext, A3 časy testů, A4 nástroje, A5 protokol T1/T2/T5); navržené pořadí VIII-B (AI kontext) → VIII-D (produktivita testů) → VIII-E (nástroje) → VIII-C (architektura) → VIII-F (ověření a benchmark agentů).
 
 ## Nápady s prioritou (po postavičkách)
 
