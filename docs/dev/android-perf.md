@@ -56,11 +56,16 @@ Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewpor
 
 - **Skutečný provoz** používá běžné zpracování hry; podle něj se počítá P95 celého snímku.
 - **Pevný krok 1/60 s** na vykreslený snímek je jen diagnostika. Jeho FPS neuváděj jako plynulost běžného hraní.
+- **Rozložení v čase:** delší měření (zejména A7) rozkládej po časových úsecích; srovnávej snímky nad limitem a předchozí verzi (A/B), ne jen souhrnnou P95.
 - Po načtení snímku explicitně rozjeď testovaná vozidla a ověř skutečně ujetou vzdálenost. Stojící auto nic neměří.
 - Průměr a ojedinělé dlouhé snímky uváděj zvlášť. P95 není záruka každého snímku.
 
+## Příprava snímku v rozlišení zařízení (nejdřív PC)
+
+Potřebuje-li agent ze zařízení snímek, video nebo jiný výstup v jeho rozlišení, nejdřív scénář, kameru a postup odladí na PC v okně stejného rozlišení (`--resolution`; Moto G73 2400×1080, Galaxy Tab A7 2000×1200) a teprve hotový postup přenese na zařízení, ať je cyklus vývoj → sestavení → testování rychlejší. Nevejde-li se okno na obrazovku, stačí stejný poměr stran. Pravidla podle grafiky se na PC sama nezapnou, vynuť je parametrem (např. pevné části). Náhled z PC nenahrazuje ověření na zařízení (GPU, shadery, výkon, dotyk) a ve výsledku se tak označí.
+
 ## Kdo měří a kam se zapisuje
 
-- Měření a zápis výsledků dělá pracovní agent (DeepSeek High, Terra Medium, Hydrogen Medium, Haiku Medium/High; viz [work/ai-workflow.md](../../work/ai-workflow.md)).
+- Měření a zápis výsledků dělá pracovní agent podle [work/ai-workflow.md](../../work/ai-workflow.md) §1.
 - Naměřená čísla se neupravují odhadem. Výsledky patří do `work/benchmarks/` (existující soubory ukazují formát) a odkaz na ně do [work/INDEX.md](../../work/INDEX.md).
 - Neověřené zařízení nebo svět v předání výslovně uveď jako mezeru.
