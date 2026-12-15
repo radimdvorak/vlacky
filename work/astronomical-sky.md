@@ -632,6 +632,7 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 **Review (Gemini 4 Neon High, jen čtení):**
 - IV-A–D: 3 kola, nakonec Schválit (`c723e3a`).
 - IV-E: 2 kola. Kolo 1 našlo 6× P1 (převrácené planety, zrcadlené měsíce, mezery v blokaci Slunce, ořezaný Saturn, Zpět, čtverce ve `standard`). Opravy převzal Claude Opus 5.5 High jako eskalaci. Kolo 2 našlo 2× P2, obě opravené (`4e7a21b`).
+- Výkonnostní opravy výběru a hlasu: ověřovací review našlo 4× P2 v souběhu (načítání po odchodu, stará věta po zrušení výběru, debounce, zahřívání ve `standard`), všechny opravené (`5cf70baa`).
 - Otevřené P1/P2 nejsou.
 
 **Výkon na Galaxy Tab A7 proti 0.40.0** ([JSON](benchmarks/astronomical-sky-iv-a7-2026-12-15.json)):
