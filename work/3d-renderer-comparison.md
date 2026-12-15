@@ -143,5 +143,5 @@ Pojistka funguje: v těžkých pohledech sníží obraz, aby P95 zůstalo u 31�
 - Pád Vulkanu byl zaznamenán dvakrát; nelze z toho určit přesnou podmínku (počet nových pipeline, určitá varianta materiálu).
 - Visíc se nespustí ani engine, protože systém nepotvrzuje hardwarovou úroveň Vulkanu (`android.hardware.vulkan.level` je prázdná). Dřívější běhy Mobile přesto fungovaly, takže nejde o trvalý stav zařízení; po dvou pádech v ovladači se situace zhoršila.
 - 2D kresba se renderery neliší; rozdíl je ve 3D obrazu.
-- Telefon nakonec zamkl PINem a nešel odemknout bez dotyku, takže poslední opakované měření neproběhlo. Naměřené údaje jsou z obou otevřených oken (00:11–01:00). Telefon byl připojen přes Tailscale (`100.80.203.28:34179`), port se po restartu telefonu mění.
+- Telefon nakonec zamkl PINem a nešel odemknout bez dotyku, takže poslední opakované měření neproběhlo. Naměřené údaje jsou z obou otevřených oken (00:11–01:00). Telefon byl připojen přes Tailscale (`<G73 adresa:port>`), port se po restartu telefonu mění.
 - [Data](benchmarks/renderer-pc-2026-11-18.json) a [telefonní data](benchmarks/renderer-phone-moto-g73-2026-11-18.json) neobsahují snímky jednotlivých snímků; souhrny ano.

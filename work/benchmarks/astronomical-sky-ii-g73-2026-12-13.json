@@ -2,13 +2,13 @@
     "title":  "Astronomical Sky II na Moto G73 (PowerVR BXM-8-256): kompatibilita shader-free fallbacku + ABBA A/B + automatickĂ˝ cyklus",
     "date":  "2026-12-13",
     "device":  {
-                   "model":  "Moto G73 5G (ZY22HCGNVX)",
+                   "model":  "Moto G73 5G (<G73 serial>)",
                    "gpu":  "PowerVR B-Series BXM-8-256 (gl_compatibility)",
                    "limit_p95_ms":  33.3,
                    "battery_c_range":  "28 aĹľ 31",
                    "note":  "PĹ™ipojeno pĹ™es SDK adb; soubÄ›ĹľnĂ© mÄ›Ĺ™enĂ­ A7 na stejnĂ©m adb serveru provĂˇzely ojedinÄ›lĂ© infra vĂ˝padky adb (1 opakovanĂ˝ bÄ›h C3), server nikdy nebyl restartovĂˇn."
                },
-    "method":  "hitch_gameplay, fixture regular, reĂˇlnĂ˝ ÄŤas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, 25 s na pohled (auto cyklus 75 s), rozjetĂˇ vozidla ovÄ›Ĺ™enĂˇ ujetou vzdĂˇlenostĂ­ ve vĹˇech bÄ›zĂ­ch. Statistiky celĂ©ho okna z recorderu (hitch-summary frame_summary); navĂ­c ustĂˇlenĂ© okno od 5 s (steady_from_5s). A = a514c18 (0.38.0) + benchmark patch (request sky_datetime/sky_weather), B = aae78df (Etapa II) + benchmark patch (request sky_weather); produkÄŤnĂ­ kĂłd v APK beze zmÄ›ny dle .ready. BÄ›hy pĹ™es -Apk, instalace pĹ™i stĹ™Ă­dĂˇnĂ­ APK v ABBA, jinak -ReuseInstalled; -KeepInstalled a -Device ZY22HCGNVX vĹľdy, benchmark cz.vlacky.hra.benchmark zĹŻstal nainstalovanĂ˝ (nakonec B), bÄ›ĹľnĂˇ hra nedotÄŤena.",
+    "method":  "hitch_gameplay, fixture regular, reĂˇlnĂ˝ ÄŤas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, 25 s na pohled (auto cyklus 75 s), rozjetĂˇ vozidla ovÄ›Ĺ™enĂˇ ujetou vzdĂˇlenostĂ­ ve vĹˇech bÄ›zĂ­ch. Statistiky celĂ©ho okna z recorderu (hitch-summary frame_summary); navĂ­c ustĂˇlenĂ© okno od 5 s (steady_from_5s). A = a514c18 (0.38.0) + benchmark patch (request sky_datetime/sky_weather), B = aae78df (Etapa II) + benchmark patch (request sky_weather); produkÄŤnĂ­ kĂłd v APK beze zmÄ›ny dle .ready. BÄ›hy pĹ™es -Apk, instalace pĹ™i stĹ™Ă­dĂˇnĂ­ APK v ABBA, jinak -ReuseInstalled; -KeepInstalled a -Device <G73 serial> vĹľdy, benchmark cz.vlacky.hra.benchmark zĹŻstal nainstalovanĂ˝ (nakonec B), bÄ›ĹľnĂˇ hra nedotÄŤena.",
     "revisions":  {
                       "A_baseline_0_38_0":  "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
                       "B_ETAPA_II":  "aae78df7b539d8044a10ab4bbc53a71f1ea06da6"
@@ -1584,14 +1584,14 @@
                           },
     "logcat":  "SouhrnnÄ› bez chyb: vĹˇech 16 ĂşspÄ›ĹˇnĂ˝ch bÄ›hĹŻ mĂˇ prĂˇzdnĂ© logcat_error_lines (godot stream bez SCRIPT ERROR/ERROR/VIEW3D_FAILED); pĹ™Ă­mĂ˝ grep zaĹ™Ă­zenĂ­ bez VLACKY-5 podpisĹŻ (viz compatibility_B.shader_and_vlacky5).",
     "commands":  [
-                     "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device ZY22HCGNVX -KeepInstalled -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -MeasureSeconds 25 -HitchViews both -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00 [-Apk \u003cA|B\u003e] (ABBA noc A1,B1,B2,A2)",
+                     "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device <G73 serial> -KeepInstalled -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -MeasureSeconds 25 -HitchViews both -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00 [-Apk \u003cA|B\u003e] (ABBA noc A1,B1,B2,A2)",
                      "-HitchViews near -SkyBenchPhase day (ABBA den; screenshot C3 navĂ­c s mÄ›sĂ­ÄŤnĂ­m datem ne)",
                      "-HitchViews map -SkyBenchPhase night (ABBA 2D mapa; B1 se screenshoty)",
                      "-MeasureSeconds 75 -HitchViews near -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0.76 -SkyBenchMode astronomical -SkyBenchRenderer auto -TimeoutSeconds 300 (jen B)",
                      "Kompatibilita: B -Screenshots -MeasureSeconds 15 -SkyBenchPhase night|day -SkyBenchMode astronomical -SkyBenchRenderer auto [-SkyBenchDatetime 2026-12-24T23:30:00 | 2026-06-29T23:30:00]"
                  ],
-    "screenshots_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\ (shot-*.png nahoĹ™e; surovĂ© bÄ›hy v podadresĂˇĹ™Ă­ch \u003clabel\u003e)",
-    "raw_data_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-g73\\",
+    "screenshots_dir":  "%TEMP%\\vlacky-asky2-bench-g73\\ (shot-*.png nahoĹ™e; surovĂ© bÄ›hy v podadresĂˇĹ™Ă­ch \u003clabel\u003e)",
+    "raw_data_dir":  "%TEMP%\\vlacky-asky2-bench-g73\\",
     "conclusion":  "Fallback standard na skuteÄŤnĂ©m PowerVR Moto G73 je funkÄŤnĂ­: auto volĂ­ standard, ĹľĂˇdnĂ© shader chyby ani VLACKY-5 pĂˇd v 16 bÄ›zĂ­ch, hvÄ›zdy a 2D noÄŤnĂ­ paleta vizuĂˇlnÄ› ovÄ›Ĺ™eny, dennĂ­ scĂ©na ÄŤistĂˇ. VĂ˝konnostnÄ› je B na G73 vĹŻÄŤi A v noci, dni i 2D mapÄ› bez mÄ›Ĺ™itelnĂ©ho rozdĂ­lu (ABBA); automatickĂ˝ pĹ™echod VeÄŤer-\u003eNoc nestojĂ­ ĹľĂˇdnĂ˝ snĂ­mek nad 45 ms. JedinĂ˝ limitnĂ­ nĂˇlez je spoleÄŤnĂ˝ obÄ›ma ramenĹŻm: celĂ©-okno P95 kabiny v noci 35,7-36,9 ms nad limitem 33,3 ms kvĹŻli teplĂ˝m snĂ­mkĹŻm pĹ™i vstupu do kabiny (t \u003c 3,4 s); ustĂˇlenĂ© P95 od 5 s je 32,1-32,8 ms. MÄ›sĂ­ÄŤnĂ­ kotouÄŤ (plnĂ˝, s povrchovou kresbou) i bledĂ˝ sluneÄŤnĂ­ kotouÄŤ byly dodateÄŤnÄ› zachyceny z kabiny na zaĹ™Ă­zenĂ­ (doplnÄ›nĂ© bÄ›hy M4/S1, sweep podle periody smyÄŤky vlaku ~22 s) - vizuĂˇlnĂ­ ovÄ›Ĺ™enĂ­ standard fallbacku je tĂ­m kompletnĂ­ pro hvÄ›zdy, MÄ›sĂ­c, Slunce i 2D paletu.",
     "risks":  [
                   "MÄ›sĂ­ÄŤnĂ­ kotouÄŤ ve stylu B (~1Â°, v zĂˇbÄ›ru kabiny ~9-14 px nativnÄ›) je funkÄŤnÄ› ovÄ›Ĺ™en, ale srpek/waxing na telefonu zĹŻstĂˇvĂˇ otĂˇzkou ÄŤitelnosti (jako na PC); volba stylu B/C je uĹľivatelskĂ© rozhodnutĂ­ z PC renderĹŻ Etapy II, ne otĂˇzka fallbacku na PowerVR.",

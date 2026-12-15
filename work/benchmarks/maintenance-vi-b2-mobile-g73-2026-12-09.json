@@ -2,7 +2,7 @@
     "schema":  1,
     "date":  "2026-12-09",
     "task":  "VI-B2 mobile: smoke (K1DRAW/K1UPD/K1REBUILD), landscape (B2B) and production configuration on Moto G73 5G",
-    "device":  "moto g73 5G (PowerVR B-Series BXM-8-256), USB ZY22HCGNVX, Android 14",
+    "device":  "moto g73 5G (PowerVR B-Series BXM-8-256), USB <G73 serial>, Android 14",
     "limits":  {
                    "g73_p95_ms":  33.3,
                    "a7_p95_ms":  40,

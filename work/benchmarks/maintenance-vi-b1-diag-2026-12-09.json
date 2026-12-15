@@ -9,7 +9,7 @@
     "scenario": "S2",
     "fixes": "O1+O2",
     "elapsed_s": 138.3,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-97b5e032c94449cf84b59719a8539508",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-97b5e032c94449cf84b59719a8539508",
     "competing_after": [],
     "contaminated": false
    },
@@ -3313,7 +3313,7 @@
     "scenario": "S2",
     "fixes": "O1+O2+B1A",
     "elapsed_s": 139.1,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-eb9d942d66a346f581718a55a67c3226",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-eb9d942d66a346f581718a55a67c3226",
     "competing_after": [],
     "contaminated": false
    },
@@ -6617,7 +6617,7 @@
     "scenario": "S3",
     "fixes": "O1+O2",
     "elapsed_s": 139,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-5d8f7b1a99454eb28e4ea148c23b1c63",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-5d8f7b1a99454eb28e4ea148c23b1c63",
     "competing_after": [],
     "contaminated": false
    },
@@ -9603,7 +9603,7 @@
     "scenario": "S3",
     "fixes": "O1+O2",
     "elapsed_s": 139.9,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-18369caac8ac4bcabd639b33d978aeca",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-18369caac8ac4bcabd639b33d978aeca",
     "competing_after": [],
     "contaminated": false
    },
@@ -12589,7 +12589,7 @@
     "scenario": "S3",
     "fixes": "O1+O2+B1B",
     "elapsed_s": 139.5,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-97efd63997e34d978b0c4bf7a0b9f71e",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-97efd63997e34d978b0c4bf7a0b9f71e",
     "competing_after": [],
     "contaminated": false
    },
@@ -15575,7 +15575,7 @@
     "scenario": "S3",
     "fixes": "O1+O2+B1B",
     "elapsed_s": 139.8,
-    "temp_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-3d-pc-8af3dee4b7cd462eac94e3e12dabdf40",
+    "temp_dir": "%TEMP%\\vlacky-3d-pc-8af3dee4b7cd462eac94e3e12dabdf40",
     "competing_after": [],
     "contaminated": false
    },

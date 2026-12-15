@@ -245,9 +245,9 @@ Nezávislé review Gemini Neon High nad `7c3c25b` potvrdilo několik okrajových
 
 > Toto je původní měření bez O1/O2 na revizi `3db2ac3`. Finální měření s opravami na `8ba046c` je v [Závěrečném ověření](#závěrečné-ověření-2026-12-08).
 
-Datum: 2026-12-08. Zařízení `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility). APK `cz.vlacky.hra.benchmark` sha256 `8D7D6CCF565134E65D08FF5575F001B3B4C12AFDF762C569690923723D21DD36`, větev `exp/cha3-a7`, měřicí commit `3db2ac3`. Stejné APK pro C i D: C = `-ReferencePeople` (všem lidem se kreslí look 0), D = katalog 18 vzhledů. Světy `regular` a `stress`, pořadí C, D, D, C; Vánoce jen `stress` C, D. Baterie 100 → 96 %, teplota 22,0 → 28,5 °C (na začátku a na konci session). Každý pohled 18 s skutečného provozu (Vánoce 12 s); P95 je z celých snímků.
+Datum: 2026-12-08. Zařízení `<A7 serial>` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility). APK `cz.vlacky.hra.benchmark` sha256 `8D7D6CCF565134E65D08FF5575F001B3B4C12AFDF762C569690923723D21DD36`, větev `exp/cha3-a7`, měřicí commit `3db2ac3`. Stejné APK pro C i D: C = `-ReferencePeople` (všem lidem se kreslí look 0), D = katalog 18 vzhledů. Světy `regular` a `stress`, pořadí C, D, D, C; Vánoce jen `stress` C, D. Baterie 100 → 96 %, teplota 22,0 → 28,5 °C (na začátku a na konci session). Každý pohled 18 s skutečného provozu (Vánoce 12 s); P95 je z celých snímků.
 
-**Metoda a ověření.** `tools/experiment-3d-android.ps1 -Fixture … -Profile gameplay -PeopleOnly -KeepInstalled -Device R9TR30LB53J -Apk …`; nový `-PeopleOnly` omezí sadu na mapu, blízký nadhled, kabinu, řidiče a nový dav z výšky očí (parking, depo a mlhu vynechá). Pohled z očí je případ `crowd`: kamera má výšku 0,5 jednotky (dítě) a `landscape_lift` 0,05 místo 0,85, dívá se podél nástupiště, ne přes koleje. Dav tvoří 12 postav na nástupišti a 2 cestující na loďce, v C i D stejné. `BENCH_3D_PEOPLE` vypisuje unikátní kreslené looky: C má ve všech případech jediný look 0, D regular 13 (dav 15), D stress 17 (dav 17), Vánoce D 17. Počty osob: regular 28 (18 ve vozidlech, 10 na zemi), dav 42 (2 na loďce); stress 72 (62 ve vozidlech), dav 86; Vánoce 77. V D stress chybí look 5, proto 17 z 18. Vozidla jsou rozjetá a ujetá vzdálenost se ověřuje (auta ≈ 9,2 tis., vlaky ≈ 1,59 tis. jednotek za 18 s; jinak běh skončí chybou). Paměť: PSS z `dumpsys meminfo` (kB / 1024), video z `RENDER_VIDEO_MEM_USED`; `OS.get_static_memory_usage()` vrací 0, statická paměť tedy není dostupná. Data: [character-art-iii-a7-2026-12-08.json](benchmarks/character-art-iii-a7-2026-12-08.json).
+**Metoda a ověření.** `tools/experiment-3d-android.ps1 -Fixture … -Profile gameplay -PeopleOnly -KeepInstalled -Device <A7 serial> -Apk …`; nový `-PeopleOnly` omezí sadu na mapu, blízký nadhled, kabinu, řidiče a nový dav z výšky očí (parking, depo a mlhu vynechá). Pohled z očí je případ `crowd`: kamera má výšku 0,5 jednotky (dítě) a `landscape_lift` 0,05 místo 0,85, dívá se podél nástupiště, ne přes koleje. Dav tvoří 12 postav na nástupišti a 2 cestující na loďce, v C i D stejné. `BENCH_3D_PEOPLE` vypisuje unikátní kreslené looky: C má ve všech případech jediný look 0, D regular 13 (dav 15), D stress 17 (dav 17), Vánoce D 17. Počty osob: regular 28 (18 ve vozidlech, 10 na zemi), dav 42 (2 na loďce); stress 72 (62 ve vozidlech), dav 86; Vánoce 77. V D stress chybí look 5, proto 17 z 18. Vozidla jsou rozjetá a ujetá vzdálenost se ověřuje (auta ≈ 9,2 tis., vlaky ≈ 1,59 tis. jednotek za 18 s; jinak běh skončí chybou). Paměť: PSS z `dumpsys meminfo` (kB / 1024), video z `RENDER_VIDEO_MEM_USED`; `OS.get_static_memory_usage()` vrací 0, statická paměť tedy není dostupná. Data: [character-art-iii-a7-2026-12-08.json](benchmarks/character-art-iii-a7-2026-12-08.json).
 
 **P95, průměr, draw calls a PSS** (průměr dvou běhů; P95 je průměr dvou P95, plné hodnoty a maxima jsou v JSONu; tučně = nad limitem 40 ms):
 
@@ -528,8 +528,8 @@ Jedno APK `cz.vlacky.hra.benchmark` obsahuje všechny varianty; varianta se vol�
     -Profile gameplay -PeopleOnly -PeopleViews crowd -CharacterVariant G
 ```
 
-- **Moto G73** (Tailscale): `-Device 100.80.203.28:<port>`, port ověř přes `adb devices`. Používej jen SDK adb (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`): na PC je i jiná verze adb v `C:\Android\platform-tools`, a když se střídají, každá ukončí server té druhé a bezdrátové spojení spadne. Spojení s G73 ale padalo zhruba jednou za minutu i při použití jen SDK adb (port zůstal platný, `adb connect` ho hned obnovil). Při měření proto vedle wrapperu běžela smyčka, která každých 15 s zkontroluje `adb devices` a případně znovu zavolá `adb connect`. Wrapper navíc běh, který kvůli výpadku nezačal, až třikrát zopakuje.
-- **Galaxy Tab A7** (USB): `-Device R9TR30LB53J`; stejné příkazy, logy do `%TEMP%\vlacky-cha3-perf\a7\`.
+- **Moto G73** (Tailscale): `-Device <G73 adresa:port>`, port ověř přes `adb devices`. Používej jen SDK adb (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`): na PC je i jiná verze adb v `C:\Android\platform-tools`, a když se střídají, každá ukončí server té druhé a bezdrátové spojení spadne. Spojení s G73 ale padalo zhruba jednou za minutu i při použití jen SDK adb (port zůstal platný, `adb connect` ho hned obnovil). Při měření proto vedle wrapperu běžela smyčka, která každých 15 s zkontroluje `adb devices` a případně znovu zavolá `adb connect`. Wrapper navíc běh, který kvůli výpadku nezačal, až třikrát zopakuje.
+- **Galaxy Tab A7** (USB): `-Device <A7 serial>`; stejné příkazy, logy do `%TEMP%\vlacky-cha3-perf\a7\`.
 
 **Ověření oprav O1 a O2** (APK `2fe5fde`, sestavené, `%TEMP%\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk`). Přípona `+0`, `+O1`, `+O2` nebo `+O1+O2` za variantou volí opravy, bez přípony běží produkce (obě opravy zapnuté). Starší APK `perf_fixes` neznají a přípona u nich skončí chybou kontroly. Pohled `crowd` je dav z očí ve 3D, `crowd_2d` je tentýž dav na 2D mapě. Pořadí podle zadání: nejdřív každá oprava zvlášť, potom kombinace.
 
@@ -537,7 +537,7 @@ Jedno APK `cz.vlacky.hra.benchmark` obsahuje všechny varianty; varianta se vol�
 
 ```powershell
 $apk = "$env:TEMP\vlacky-cha3-perf\cha3-perf-2fe5fde-benchmark.apk"
-$dev = '100.80.203.28:<port>'   # Moto G73; Galaxy Tab A7: 'R9TR30LB53J'
+$dev = '<G73 adresa:port>'   # Moto G73; Galaxy Tab A7: '<A7 serial>'
 $log = "$env:TEMP\vlacky-cha3-perf\g73-fix"   # A7: ...\a7-fix
 # 1) 3D, stress dav: C, D, D+O1 (střídavě dopředu a pozpátku). První běh APK nainstaluje přes install -r.
 .\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -Set Quick -QuickViews crowd `
@@ -552,8 +552,8 @@ $log = "$env:TEMP\vlacky-cha3-perf\g73-fix"   # A7: ...\a7-fix
 #    pořadí C,X,X,C; C bez oprav proti produkci. 2D mapu pokrývá krok 2 (crowd_2d není součástí Full).
 .\tools\character-variants-android.ps1 -Device $dev -Apk $apk -KeepInstalled -ReuseInstalled -Set Full `
     -Fixtures stress -Variants C+0,D+O1+O2,D+O1+O2,C+0 -LogRoot $log
-# A7 navíc, po krocích 1–3 s $dev = 'R9TR30LB53J' (APK už je nainstalované): D0 jako kontrola diagnózy
-.\tools\character-variants-android.ps1 -Device R9TR30LB53J -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd `
+# A7 navíc, po krocích 1–3 s $dev = '<A7 serial>' (APK už je nainstalované): D0 jako kontrola diagnózy
+.\tools\character-variants-android.ps1 -Device <A7 serial> -Apk $apk -KeepInstalled -ReuseInstalled -Set Quick -QuickViews crowd `
     -Fixtures stress -Variants D0+0 -Repeats 2 -LogRoot "$env:TEMP\vlacky-cha3-perf\a7-fix"
 ```
 
@@ -596,7 +596,7 @@ Starší APK `%TEMP%\vlacky-cha3-final\cha3-final-9204c1b-benchmark.apk` (sha256
 
 ### Moto G73 – kontrolní ověření produkce
 
-`moto g73 5G`, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 Compatibility, viewport 1600×720, vsync zapnutý; USB sériové číslo `ZY22HCGNVX`, jen SDK adb. Skutečný provoz, 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Sada: `regular` i `stress`, pohledy `crowd` (dav z očí ve 3D) a `crowd_2d` (týž dav na 2D mapě), pořadí **C, D, D, C**, produkce s O1+O2. Limit **P95 ≤ 33,3 ms**. APK se jednou nainstaloval, další běhy ho jen použily; benchmark zůstal nainstalovaný. Teplota a baterie se tentokrát nezapisovaly. Data: [character-art-iii-final-g73-2026-12-08.json](benchmarks/character-art-iii-final-g73-2026-12-08.json).
+`moto g73 5G`, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 Compatibility, viewport 1600×720, vsync zapnutý; USB sériové číslo `<G73 serial>`, jen SDK adb. Skutečný provoz, 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Sada: `regular` i `stress`, pohledy `crowd` (dav z očí ve 3D) a `crowd_2d` (týž dav na 2D mapě), pořadí **C, D, D, C**, produkce s O1+O2. Limit **P95 ≤ 33,3 ms**. APK se jednou nainstaloval, další běhy ho jen použily; benchmark zůstal nainstalovaný. Teplota a baterie se tentokrát nezapisovaly. Data: [character-art-iii-final-g73-2026-12-08.json](benchmarks/character-art-iii-final-g73-2026-12-08.json).
 
 | Svět | Pohled | Var. | P95 běhy | Ø P95 | Ø | P99 | Max | Nejhorší 5 s | `main_update` |
 |---|---|---|---:|---:|---:|---:|---:|---:|---:|
@@ -626,7 +626,7 @@ První pokus wrapperu `character-variants-android.ps1` selhal až po změření 
 
 ### Galaxy Tab A7 – finální ověření (2026-12-08)
 
-Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) byl připojený večer; limit **P95 ≤ 40 ms**. Měřeno na APK `8ba046c` (sha256 `A68825F4…9310F4`), USB, jen SDK adb, skutečný provoz 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Pořadí: rychlá diagnostická sada, potom kompletní produkce C, D, D, C a doplněk 2D mapy. Baterie na konci 60 %, teplota 29,5 °C; počáteční hodnoty se tentokrát nezapisovaly. Balíčky po měření: `cz.vlacky.hra` i `cz.vlacky.hra.benchmark` zůstaly nainstalované, benchmark se aktualizoval 21:47:24 a běžná hra se neměnila. Data: [character-art-iii-final-a7-2026-12-08.json](benchmarks/character-art-iii-final-a7-2026-12-08.json).
+Tablet `<A7 serial>` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) byl připojený večer; limit **P95 ≤ 40 ms**. Měřeno na APK `8ba046c` (sha256 `A68825F4…9310F4`), USB, jen SDK adb, skutečný provoz 18 s na pohled, vozidla rozjetá a ujetá vzdálenost ověřená. Pořadí: rychlá diagnostická sada, potom kompletní produkce C, D, D, C a doplněk 2D mapy. Baterie na konci 60 %, teplota 29,5 °C; počáteční hodnoty se tentokrát nezapisovaly. Balíčky po měření: `cz.vlacky.hra` i `cz.vlacky.hra.benchmark` zůstaly nainstalované, benchmark se aktualizoval 21:47:24 a běžná hra se neměnila. Data: [character-art-iii-final-a7-2026-12-08.json](benchmarks/character-art-iii-final-a7-2026-12-08.json).
 
 **Rychlá diagnostická sada, 3D dav z očí** (2 běhy, P50 / P95 / Ø / P99 / max / nejhorší 5 s / `main_update`, ms):
 
@@ -701,11 +701,11 @@ Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility) 
 
 ### Galaxy Tab A7 – příkazy pro opakování
 
-Tablet `R9TR30LB53J` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility); limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device R9TR30LB53J`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
+Tablet `<A7 serial>` (Samsung SM-T500, Adreno 610, OpenGL ES 3.2 Compatibility); limit **P95 ≤ 40 ms**. APK je stejný jako výše; první běh ho nainstaluje, další použijí `-ReuseInstalled`. Vždy `-KeepInstalled`, `-Device <A7 serial>`, jen SDK adb. Logy a summary do `%TEMP%\vlacky-cha3-final\a7`.
 
 ```powershell
 $apk = "$env:TEMP\vlacky-cha3-final\cha3-final-8ba046c-benchmark.apk"
-$dev = 'R9TR30LB53J'
+$dev = '<A7 serial>'
 $log = "$env:TEMP\vlacky-cha3-final\a7"
 
 # (a) Rychlá diagnostická sada: regular i stress, 3D dav z očí i 2D mapa,

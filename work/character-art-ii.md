@@ -138,7 +138,7 @@ Postavy se podle dřívějšího rozhodnutí vzhledem s ročním obdobím neměn
 
 ## Galaxy Tab A7
 
-Měřeno 2026-12-08 na `R9TR30LB53J` (SM-T500), APK z commitu `9a664de` (SHA-256 `1f9bd3ec…855d6`), přepínač `tools/experiment-3d-android.ps1 -CharacterStyle` (0 = O, 3 = C). Surová data: `work/benchmarks/character-art-ii-tab-a7-2026-12-08.json`.
+Měřeno 2026-12-08 na `<A7 serial>` (SM-T500), APK z commitu `9a664de` (SHA-256 `1f9bd3ec…855d6`), přepínač `tools/experiment-3d-android.ps1 -CharacterStyle` (0 = O, 3 = C). Surová data: `work/benchmarks/character-art-ii-tab-a7-2026-12-08.json`.
 
 **Metoda:** profil `gameplay` (skutečný provoz, ne pevný krok), 7 pohledů, 18 s na pohled, realtime, vsync 1. Světy `stress` (pořadí O, C, C, O) a `regular` (O, C). Každý běh s `-KeepInstalled`, APK se opakoval přes `-ReuseInstalled`. Ověřeno: vozidla jela (ujetá vzdálenost aut ~31 800–31 900 jednotek na `stress`, ~9 200 na `regular`; vlaky ~2 800 resp. ~1 590), běhy C mají `character_style` 3 a 15 šablon osob stylu 3, běhy O styl 0 a 15 šablon stylu 0.
 
@@ -258,7 +258,7 @@ Postavy podle dřívějšího rozhodnutí vzhled s obdobím nemění; sněhovou 
 
 ### Kontrolní měření na Galaxy Tab A7
 
-`R9TR30LB53J`, APK z `0ef71a6` (SHA-256 `1f38fdd5…81bbaf`), `tools/experiment-3d-android.ps1 -Profile gameplay -Fixture stress`, běh C (`-CharacterStyle 3`, hned po instalaci), běh O (`-CharacterStyle 0`, `-Apk … -ReuseInstalled`) a opakování C nad stejnou instalací (skript spuštěný z dočasného worktree `1b6056f`, protože HEAD už `-CharacterStyle` nemá; baterie 92 %, 26 °C), vždy s `-KeepInstalled`. Baterie 91 %, 28 °C, nabíječka (dřívější běhy 24 °C). Ověřeno: oba běhy hlásí svůj styl a 15 šablon osob, vozidla jela (auta ~31 500–31 900 jednotek, vlaky ~2 800; `driver_fog` 75 000 / 11 800). Data: `work/benchmarks/character-art-ii-tab-a7-final-2026-12-08.json`, dřívější rozptyl O/C/C/O: `character-art-ii-tab-a7-2026-12-08.json`.
+`<A7 serial>`, APK z `0ef71a6` (SHA-256 `1f38fdd5…81bbaf`), `tools/experiment-3d-android.ps1 -Profile gameplay -Fixture stress`, běh C (`-CharacterStyle 3`, hned po instalaci), běh O (`-CharacterStyle 0`, `-Apk … -ReuseInstalled`) a opakování C nad stejnou instalací (skript spuštěný z dočasného worktree `1b6056f`, protože HEAD už `-CharacterStyle` nemá; baterie 92 %, 26 °C), vždy s `-KeepInstalled`. Baterie 91 %, 28 °C, nabíječka (dřívější běhy 24 °C). Ověřeno: oba běhy hlásí svůj styl a 15 šablon osob, vozidla jela (auta ~31 500–31 900 jednotek, vlaky ~2 800; `driver_fog` 75 000 / 11 800). Data: `work/benchmarks/character-art-ii-tab-a7-final-2026-12-08.json`, dřívější rozptyl O/C/C/O: `character-art-ii-tab-a7-2026-12-08.json`.
 
 | Pohled | P95 O | P95 C | C − O | P95 C opakování | Dřív O (2 běhy) | Dřív C (2 běhy) | Průměr O / C / C opak. |
 |---|---:|---:|---:|---:|---|---|---|

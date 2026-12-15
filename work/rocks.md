@@ -14,13 +14,13 @@ Implementace 2026-11-13. Nabídka **Krajina → Skály**, tři skupiny po třech
 
 - Úplný regresní profil: 2 237 kontrol, 0 selhávajících sad. Nový scénář v `tests/advanced_play_test.gd` pokrývá nabídku, tři varianty, otáčení, přesun, koš, historii, ukládání a ustupování nové silnici, koleji a budově. Následné cílené ověření má 22 kontrol bez selhání, včetně dvou doplněných kontrol vody.
 - 3D smoke: 143 kontrol, 0 selhání, včetně sdílených barevných LOD, úbytku geometrie, úplných hranic pro ořezávání, zimních barev a neměnnosti simulace při stavbě 3D.
-- Skutečné rendery všech čtyř období ve 2D i v běžném 3D profilu: `C:\Users\drad\AppData\Local\Temp\vlacky-rocks-renders\`; přehled `C:\Users\drad\AppData\Local\Temp\vlacky-rocks-seasons.png`. Zimní čepice jsou ověřené v obou pohledech.
+- Skutečné rendery všech čtyř období ve 2D i v běžném 3D profilu: `%TEMP%\vlacky-rocks-renders\`; přehled `%TEMP%\vlacky-rocks-seasons.png`. Zimní čepice jsou ověřené v obou pohledech.
 
 ## Měření
 
 Profil `gameplay_rocks` porovnává stejný svět s odvozenými skálami a bez nich, s běžně jedoucí dopravou, při stejném rozlišení a vypnuté pojistce. Mapa, nadhled a kabina lokomotivy trvají po 18 s; screenshot je mimo měření. V testovací krajině se z dvanácti pokusů vejde 9 skupin s 25 viditelnými balvany. Skály také odklízejí okolní vegetaci, rozdíl proto zahrnuje obě tyto změny.
 
-Galaxy Tab A7 SM-T500 / Adreno 610, napájený, USB `R9TR30LB53J`, skutečný čas SceneTree. `regular`: 10 silničních vozidel a 3 vlaky; `stress`: 32 vozidel a 5 vlaků. V obou jsou dvě auta zaparkovaná, zbývající provoz je explicitně rozjetý a vzdálenost ověřená. Obraz 1280 × 768, v kabině 1600 × 960 pro oba členy páru; pojistka je vypnutá, aby rozdíl nerozlišením neskryla.
+Galaxy Tab A7 SM-T500 / Adreno 610, napájený, USB `<A7 serial>`, skutečný čas SceneTree. `regular`: 10 silničních vozidel a 3 vlaky; `stress`: 32 vozidel a 5 vlaků. V obou jsou dvě auta zaparkovaná, zbývající provoz je explicitně rozjetý a vzdálenost ověřená. Obraz 1280 × 768, v kabině 1600 × 960 pro oba členy páru; pojistka je vypnutá, aby rozdíl nerozlišením neskryla.
 
 ### P95 / průměr / maximum v ms
 

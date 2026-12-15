@@ -166,12 +166,12 @@ Poznámky:
 
 Skript vypíše `Logy a případné snímky: %TEMP%\vlacky-3d-pc-…`; plný report je v `pc-frame-comparison.json` v tomto adresáři. Scénář se **nepoužívá** s `-Gameplay`, `-PeopleOnly` ani s jiným gameplay profilem – kombinace skript odmítne. `-PerfFixes` jde přidat (fáze 2), `-Scenario` na něm není závislý.
 
-### Android – Galaxy Tab A7 (USB, `-Device R9TR30LB53J`)
+### Android – Galaxy Tab A7 (USB, `-Device <A7 serial>`)
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
 & $adb devices
-$dev = 'R9TR30LB53J'
+$dev = '<A7 serial>'
 $root = "$env:TEMP\vlacky-maint-vi-b1"
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 
@@ -186,14 +186,14 @@ foreach ($s in @('S2','S3','S4')) {
 }
 ```
 
-### Android – Moto G73 5G (Tailscale, `-Device 100.80.203.28:<port>`)
+### Android – Moto G73 5G (Tailscale, `-Device <G73 adresa:port>`)
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
 $port = '<PORT_Z_NASTAVENI_TEL>'      # Nastavení → Možnosti pro vývojáře → Bezdrátové ladění
-& $adb connect "100.80.203.28:$port"
+& $adb connect "<G73 adresa>:$port"
 & $adb devices
-$dev = "100.80.203.28:$port"
+$dev = "<G73 adresa>:$port"
 
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled `
     -Fixture stress -Scenario S1 -TimeoutSeconds 900

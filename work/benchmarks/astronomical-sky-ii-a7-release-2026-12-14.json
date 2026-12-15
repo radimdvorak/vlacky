@@ -1,7 +1,7 @@
 {
  "title": "Astronomical Sky II – potvrzovací měření na Galaxy Tab A7 před vydáním 0.39.0",
  "date": "2026-12-14",
- "device": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Adreno 610",
+ "device": "Galaxy Tab A7 (SM-T500, <A7 serial>), Adreno 610",
  "revisions": {
   "C": "ef161ac (integrace po opravách review kola 7, bez posledních oprav oken a času)",
   "A": "a514c18 (0.38.0) + jen benchmarková úprava -SeasonAutoSeconds (dočasné APK)",

@@ -1,6 +1,6 @@
 # Velký 3D svět na Moto G73 — proč nesplňuje P95 ≤ 33,3 ms
 
-**2026-11-26**, větev `relay/diagnostika-v-konu-velk-ho-3d-sv-ta-na-m` z `main` (`4b0e2f1`). Zařízení **Moto G73 5G** (PowerVR B-Series BXM-8-256, `gl_compatibility`/OpenGL ES), připojené přes Tailscale `100.80.203.28:46123` (bezdrátové ladění). Benchmarkový APK `cz.vlacky.hra.benchmark` v0.21.0, sestaven jednou a znovu použit přes `-Apk … -ReuseInstalled`; běžná hra ani uložený svět se nedotkly. Svět `large-3d.world.json` (6 600 × 4 608, 4 958 buněk, 7 822 stromů, 1 vlak, 2 auta), fixture `stress`, dynamická pojistka rozlišení u „skutečného hraní“ zapnutá. Tablet A7 nebyl k dispozici.
+**2026-11-26**, větev `relay/diagnostika-v-konu-velk-ho-3d-sv-ta-na-m` z `main` (`4b0e2f1`). Zařízení **Moto G73 5G** (PowerVR B-Series BXM-8-256, `gl_compatibility`/OpenGL ES), připojené přes Tailscale `<G73 adresa:port>` (bezdrátové ladění). Benchmarkový APK `cz.vlacky.hra.benchmark` v0.21.0, sestaven jednou a znovu použit přes `-Apk … -ReuseInstalled`; běžná hra ani uložený svět se nedotkly. Svět `large-3d.world.json` (6 600 × 4 608, 4 958 buněk, 7 822 stromů, 1 vlak, 2 auta), fixture `stress`, dynamická pojistka rozlišení u „skutečného hraní“ zapnutá. Tablet A7 nebyl k dispozici.
 
 ## Příkazy
 
@@ -8,7 +8,7 @@
 $apk = "$env:TEMP\vlacky-phone-largeworld-2a613efc092a4bccaa73695cac4a541a\view3d.apk"
 $world = Join-Path $env:LOCALAPPDATA 'Vlacky\benchmarks\large-3d.world.json'
 .\tools\android.ps1 -Release -View3DProbe -Output $apk   # sestavení jednou
-.\tools\experiment-3d-android.ps1 -Device 100.80.203.28:46123 -KeepInstalled -ReuseInstalled `
+.\tools\experiment-3d-android.ps1 -Device <G73 adresa:port> -KeepInstalled -ReuseInstalled `
   -Fixture stress -WorldFile $world -Profile large_world_hlod -Apk $apk -TimeoutSeconds 400
 # totéž pro forest_hlod_play, forest_hlod_zoom (stress, se světem)
 # cpu_cost (stress), gpu_cost (regular) bez -WorldFile
@@ -79,7 +79,7 @@ Menu benchmarku bylo vyšší než obrazovka telefonu na šířku (2400×1080) a
 
 ## Ředění vzdálených lesů (`grove_diag`), 2026-11-26 večer
 
-`main` `c2d1578` (0.22.1), APK se spouštěním přes soubor požadavku, telefon `10.0.0.51:33329` (místní síť), `-Fixture stress -WorldFile large-3d.world.json -Profile grove_diag`. Benchmark má strop **30 FPS (vsync)**, takže mean nemůže klesnout pod 33,3 ms. `far_thin` je **podíl vynechaných** vnitřních stromů ve vzdálených lesích (hra má výchozí 0,7 = 70 % vynecháno); `grove_diag` měří bez HLOD, oba průchody A/B/B/A po 7 s:
+`main` `c2d1578` (0.22.1), APK se spouštěním přes soubor požadavku, telefon `<G73 adresa:port>` (místní síť), `-Fixture stress -WorldFile large-3d.world.json -Profile grove_diag`. Benchmark má strop **30 FPS (vsync)**, takže mean nemůže klesnout pod 33,3 ms. `far_thin` je **podíl vynechaných** vnitřních stromů ve vzdálených lesích (hra má výchozí 0,7 = 70 % vynecháno); `grove_diag` měří bez HLOD, oba průchody A/B/B/A po 7 s:
 
 | Nadhled (wide) | ředění | mean (ms) | P95 (ms) | primitiv |
 |---|---:|---:|---:|---:|

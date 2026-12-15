@@ -1,14 +1,14 @@
 {
  "title": "Astronomical Sky II (finalni): A/B + ABBA na Galaxy Tab A7, revize A a514c18 (0.38.0) vs B aae78df (Etapa II)",
  "date": "2026-12-13",
- "device": "Galaxy Tab A7 (SM-T500, Adreno 610), serie R9TR30LB53J, SDK adb, -KeepInstalled -Device vzdy; benchmark cz.vlacky.hra.benchmark zustal nainstalovany, bezna hra nedotcena.",
+ "device": "Galaxy Tab A7 (SM-T500, Adreno 610), serie <A7 serial>, SDK adb, -KeepInstalled -Device vzdy; benchmark cz.vlacky.hra.benchmark zustal nainstalovany, bezna hra nedotcena.",
  "method": "hitch_gameplay, fixture regular (stress pro scenar stress), realny cas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, rozjeta vozidla overena ujetou vzdalenosti ve vsech bezich (auto cca 11470-12540 m, vlak cca 3560-3610 m za 25 s). Primarni ABBA (A,B,B,A) 25 s na pohlad: Noc near pri uplnku (SkyBenchDatetime 2026-12-24T23:30:00; SunMoon sonda: osvetleni 0,987, vyska Mesice 61,2 deg), Noc cab pri uplnku, 2D mapa v Noci (stejny uplnek). Parove A/B: Den near, Vecer near, Noc near pri novu (2026-12-09T23:30:00; osvetleni 0,009, Mesic pod obzorem), kabina v mlze v Noci (novy benchmark prepinac SkyBenchWeather fog), stress near v Noci. U paru s rozdilem >1 ms (nov, mlha, stress) doplneny nohy B2/A2 na uplne ABBA. Jen B: automaticky cyklus 10min den pres Vecer->Noc (start progress 0,76, 75 s) a pres Rano->Den (start 0,12, 120 s), delsi auto 600 s od progress 0,70 (cely cyklus vcetne pulnocniho prechodu data; produkcni predvolby 10/20/40/60 min 2min den neumozniuji, proto 600 s = cely 10min den), vynuceny fallback SkyBenchRenderer standard v Noci near pri uplnku. Srovnani je relativni uvnitr behu; absolutni Etapa I baseline (near P95 26,20 ms, cab 30,35 ms, fixture datum) se lisi podminkami data.",
  "revisions": {
   "A_baseline_0.38.0": "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
   "B_etapa_II": "aae78df7b539d8044a10ab4bbc53a71f1ea06da6 (vetev experiment/astronomical-sky-ii)"
  },
  "apk": {
-  "dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-apk\\",
+  "dir": "%TEMP%\\vlacky-asky2-apk\\",
   "A": {
    "apk": "A-a514c18.apk",
    "base_revision": "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
@@ -5980,7 +5980,7 @@
  "failures_and_retries": [
   "Prechodne vypadky adb serveru (daemon restartoval, kod 255 s praznym vystupem u logcat -d --pid): prvni pokusy B2-noc-cab-full, B2-map-noc-full, B-auto-ranoden, B-auto-dlouhy selhaly ve stadiu launcheru pred merenim; opakovany beh prosel. Zadny beh nebyl meren na spatne APK (instalace explicitni, reuse overen SHA-256 instalovane base.apk).",
   "Runner v1 se zasekl pri kopii behu A2-map-noc-full (vysledek zachranen z docasne slozky vlacky-tablet-3d-06c690ef...; tomuto behu chybi battery_temp_c_after). Runner v2 s watchdogem dokoncil zbytek.",
-  "G73 (ZY22HCGNVX) merilo soucasne pres stejny adb server; zadny nas prikaz server nezabijel (zadny kill-server v tools/)."
+  "G73 (<G73 serial>) merilo soucasne pres stejny adb server; zadny nas prikaz server nezabijel (zadny kill-server v tools/)."
  ],
  "conclusion_vs_targets": "Cil B vuci 0.38.0 +<=1-2 ms a P95 <=40 ms je v primarnich scenarich splnen: Noc near uplnek B rychlejsi (mean/P95 -0,57/-0,57 ms, ABBA), Noc cab uplnek parita (-0,07/+0.13 ms, P95 33,5-33,7 ms obe revize), 2D mapa Noc B +0,44/+0,49 ms a jen +2 draw cally (po II-D2D optimalizaci; interim pred optimalizaci +1,2-1,5 ms a +25 draw callu), Den parita, Vecer B -0,49/-0,52 ms, Noc pri novu B rychlejsi (-1,12/-1,27 ms, -33 draw cally, minima stejne primitivy). Automaticke prechody po oprave lehke cesty bez zaseku (Vecer->Noc okno max 28,3 ms; puvodni 133ms snimek se nevyskytl). Nad limitem P95 40 ms jsou jen mlha v kabine (obe revize 42-45 ms, B o ~0,8 ms rychlejsi) a stress fixture (obe 41,7-43,5 ms, B +0,72 ms P95 v ramci variability ABBA) — u obou nejde o regresi Etapy II vuci A.",
  "risks": [
@@ -5994,7 +5994,7 @@
   "A2-map-noc-full nema battery_temp_c_after (zachraneny vysledek po zaseku runneru); ostatni metadata kompletni vcetne overenych ujetych vzdalenosti."
  ],
  "commands": [
-  "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -NoScreenshots -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchViews near|cab|map -HitchNoProbes -HitchWalkLimit 0 -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00 -Apk <A|B apk> [-ReuseInstalled]",
+  "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled -NoScreenshots -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchViews near|cab|map -HitchNoProbes -HitchWalkLimit 0 -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto -SkyBenchDatetime 2026-12-24T23:30:00 -Apk <A|B apk> [-ReuseInstalled]",
   "... -SkyBenchPhase day|evening ... (Den/Vecer near, bez data)",
   "... -SkyBenchDatetime 2026-12-09T23:30:00 ... (Noc near nov)",
   "... -SkyBenchWeather fog -HitchViews cab ... (mlha cab Noc)",
@@ -6002,6 +6002,6 @@
   "... -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0.76 -MeasureSeconds 75 (Vecer->Noc); -DayProgress 0.12 -MeasureSeconds 120 (Rano->Den); -DayProgress 0.70 -MeasureSeconds 600 -TimeoutSeconds 900 (dlouhy auto)",
   "... -SkyBenchRenderer standard ... (fallback B Noc near)"
  ],
- "raw_data_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench-a7\\runs\\ (per beh: results.json, hitch_gameplay.log, hitch JSON, run-meta.json; build logy v koreni slozky)",
+ "raw_data_dir": "%TEMP%\\vlacky-asky2-bench-a7\\runs\\ (per beh: results.json, hitch_gameplay.log, hitch JSON, run-meta.json; build logy v koreni slozky)",
  "measured_work_note": "Jen namerena doba prace na zarizeni; buildy APK a pripravne vypocty nejsou soucasti casu behu."
 }

@@ -140,14 +140,14 @@ Vlastní cena `0,04 ms/f` na PC (a `0,25 ms/f` na A7) je 15–300× menší než
 .\tools\experiment-3d.ps1 -Benchmark -Fixture stress -Scenario S4 -Uncapped -TimeoutSeconds 600
 ```
 
-### Android – Moto G73 5G (USB `ZY22HCGNVX`) a Galaxy Tab A7 (`R9TR30LB53J`) — **nespouštěno**
+### Android – Moto G73 5G (USB `<G73 serial>`) a Galaxy Tab A7 (`<A7 serial>`) — **nespouštěno**
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
 & $adb devices
 
 # Moto G73 5G (USB) – první běh sestaví a nainstaluje APK, další běhy použijí -ReuseInstalled:
-$dev = 'ZY22HCGNVX'
+$dev = '<G73 serial>'
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled `
     -Fixture stress -Scenario S4 -PerfFixes "O1+O2+B1A+B1B+B1C+B1D+B2B" -FrameGuard off -TimeoutSeconds 900
 $apk = '<cesta z Reusable APK>'
@@ -157,7 +157,7 @@ $apk = '<cesta z Reusable APK>'
     -Fixture stress -Scenario S4 -FrameGuard on -TimeoutSeconds 900
 
 # Galaxy Tab A7 (USB, bez připojení v tomto kroku) – redukované pohledy pro rychlé A/B včetně gameplay_playground:
-$a7 = 'R9TR30LB53J'
+$a7 = '<A7 serial>'
 .\tools\experiment-3d-android.ps1 -Device $a7 -KeepInstalled -Apk $apk `
     -Fixture stress -Profile gameplay_playground -PerfFixes "O1+O2+B1A+B1B+B1C+B1D+B2B" -FrameGuard off -TimeoutSeconds 600
 .\tools\experiment-3d-android.ps1 -Device $a7 -KeepInstalled -Apk $apk -ReuseInstalled `

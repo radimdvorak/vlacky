@@ -1,7 +1,7 @@
 # Lesní cesta: výkon na Galaxy Tab A7
 
-Měření 2026-11-18, Galaxy Tab A7 SM-T500 (Adreno 610), USB `R9TR30LB53J`, napájený a odemčený. Příkaz:
-`tools\experiment-3d-android.ps1 -Device R9TR30LB53J -Profile gameplay_forest -Fixture regular -KeepInstalled`.
+Měření 2026-11-18, Galaxy Tab A7 SM-T500 (Adreno 610), USB `<A7 serial>`, napájený a odemčený. Příkaz:
+`tools\experiment-3d-android.ps1 -Device <A7 serial> -Profile gameplay_forest -Fixture regular -KeepInstalled`.
 Profil `gameplay_forest` (`experiments/view3d/forest_fixture.gd`) pokládá 0, 1 a 6 klikatých lesních cest
 (700 jednotek) vedle běžné dopravy; každý případ běží 12 s v reálném čase s hrou a jejím ovládáním.
 

@@ -5,7 +5,7 @@
     "release_arm":  "0.32.0 (174523c) represented by -PerfFixes O1+O2 on the f4b07dc APK",
     "branch":  "maintenance/vi-e-final-benchmarks",
     "device":  {
-                   "id":  "R9TR30LB53J",
+                   "id":  "<A7 serial>",
                    "model":  "SM-T500 (Galaxy Tab A7)",
                    "screen":  "1280x768",
                    "battery_c":  "25.5-27.5"

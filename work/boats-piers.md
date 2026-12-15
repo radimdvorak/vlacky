@@ -23,7 +23,7 @@ Cílená lodní sada prošla 203 kontrolami, `Full` 3377 kontrolami a skutečné
 
 Cílená lodní sada pokrývá limit dvou mol, obě orientace šikmého břehu, příliš úzkou zátoku, přistání z obou stran, bezpečný pohyb, přesun, smazání, Zpět/Znovu, uložení, led i oblevu. Pro skutečné 2D a 3D rendery z herní scény použij `tests/view_test.gd` s `--boats-only --pier-renders=<existující dočasný adresář>` v OpenGL Compatibility. Vznikne 11 snímků, oba pohledy ve všech čtyřech obdobích a večer, plus detail u mola. Snímky jsou v `%TEMP%\vlacky-piers-gl\`.
 
-Na Galaxy Tab A7 (SM-T500) běžel `tools/experiment-3d-android.ps1 -Device R9TR30LB53J -Profile gameplay_piers -Fixture regular -RenderingMethod gl_compatibility -KeepInstalled`. Tři 12sekundové běhy zachovaly stejný 3D pohled, rozlišení 1280 × 768 a skutečný čas. V každém ujely vlaky přibližně 1550 a auta přes 6110 mapových jednotek.
+Na Galaxy Tab A7 (SM-T500) běžel `tools/experiment-3d-android.ps1 -Device <A7 serial> -Profile gameplay_piers -Fixture regular -RenderingMethod gl_compatibility -KeepInstalled`. Tři 12sekundové běhy zachovaly stejný 3D pohled, rozlišení 1280 × 768 a skutečný čas. V každém ujely vlaky přibližně 1550 a auta přes 6110 mapových jednotek.
 
 | Scéna | Průměr | P95 | Maximum | Draw calls |
 | --- | ---: | ---: | ---: | ---: |

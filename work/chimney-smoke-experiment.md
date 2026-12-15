@@ -32,7 +32,7 @@ Sdílený výběr `SmokeVariants.current` (`scripts/smoke_variants.gd`) platí s
    - **Stojící lokomotiva** (mimo tunel a depo): jemné, menší a řidší bafnutí každých ~`2,7 s`; **jedoucí lokomotiva**: frekvence bafání plynule škáluje se skutečnou rychlostí vlaku včetně nastavení `0,5×–2×`; **v tunelu a depu** pára nevzniká.
    - **Pohled z kabiny ve 3D:** obláčky patřící lokomotivě se u kamery plynule utlumí (`smoothstep(0.65, 1.45, distance)`), aby nezakrývaly výhled vpřed.
 
-## Měření na telefonu Moto G73 5G (`ZY22HCGNVX`) — předchozí běh (`5bfc390`, pouze domky bez lokomotivní páry)
+## Měření na telefonu Moto G73 5G (`<G73 serial>`) — předchozí běh (`5bfc390`, pouze domky bez lokomotivní páry)
 
 Měření 2026-12-05, Moto G73 5G, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 `1.15@6133110` (`gl_compatibility`), Android 14. Profil `gameplay_smoke` na fixture `regular` (12 domků, všech 12 obydlených a kouřících současně, zima, prosinec, vánoční mód zapnutý, `model_lod_enabled = true`, 10 silničních vozidel, 3 vlaky, pojistka rozlišení zapnutá). Každý případ 10 s měřeného intervalu po předehřátí kouře do ustáleného stavu.
 
@@ -68,11 +68,11 @@ Měření 2026-12-05, Moto G73 5G, PowerVR B-Series BXM-8-256, OpenGL ES 3.2 `1.
 - **Nadhled i blízký pohled** splňují limit **P95 ≤ 33,3 ms** se značnou rezervou u všech variant (`20,89–23,46 ms`).
 - **Kabina (`cab`)** spouští v úvodních 0–5 s jedno snížení rozlišení pojistkou (`guard = [1, 1]`) už u samotného `baseline_cab` (vánoční výzdoba + stíny na `2400×1080`), v ustáleném okně 5–10 s jsou všechny varianty pod limitem (`22,98–23,56 ms`). Varianty **B** i **C** jsou v průměru o **~3,17 ms** rychlejší než `baseline_cab` a šetří ~12 300 primitiv.
 
-## Měření na tabletu Galaxy Tab A7 (`R9TR30LB53J`)
+## Měření na tabletu Galaxy Tab A7 (`<A7 serial>`)
 
 ### Kontrolní měření s lokomotivní párou a výchozí variantou `B`
 
-Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina), `case_seconds = 10.0`. Profil `gameplay_smoke` na fixture `regular` (12 kouřících domků + 3 vlaky / lokomotivní pára v běžném provozu, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
+Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`<A7 serial>`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina), `case_seconds = 10.0`. Profil `gameplay_smoke` na fixture `regular` (12 kouřících domků + 3 vlaky / lokomotivní pára v běžném provozu, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
 
 - APK: `%TEMP%\vlacky-smoke-v2.apk` (`cz.vlacky.hra.benchmark`, `-KeepInstalled`).
 - Výsledky a snímky: `%TEMP%\vlacky-tablet-3d-f246580ad228474286a48f36fca5e0b4\results.json`.
@@ -99,7 +99,7 @@ Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, Op
 
 ### Předchozí měření na Galaxy Tab A7 (`5bfc390`, pouze domky bez lokomotivní páry)
 
-Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`R9TR30LB53J`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`, `shadow_compatibility: false`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina). Stejné sestavené APK (`%TEMP%\vlacky-smoke-test.apk`, `-KeepInstalled`) a stejný profil `gameplay_smoke` (`regular`, 12 obydlených kouřících domků, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
+Měření 2026-12-05, Galaxy Tab A7 SM-T500 (`<A7 serial>`), Adreno (TM) 610, OpenGL ES (`gl_compatibility`, `shadow_compatibility: false`), Android, viewport `1280×768` (nadhled / zblízka) a `1600×960` (kabina). Stejné sestavené APK (`%TEMP%\vlacky-smoke-test.apk`, `-KeepInstalled`) a stejný profil `gameplay_smoke` (`regular`, 12 obydlených kouřících domků, zima + prosinec + vánoční mód, `model_lod_enabled = true`).
 
 - Výsledky a snímky: `%TEMP%\vlacky-tablet-3d-3f54dbee08ce44dd8e5071244ede6e0c\results.json`.
 - Ověření pohybu vozidel: auta ujela `4 788,7–4 807,9` světových jednotek, vlaky `1 549,78` světových jednotek.

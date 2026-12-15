@@ -5,7 +5,7 @@
 ## Nástroj
 `experiments/view3d/hitch_recorder.gd` + profily `hitch_world`, `hitch_world_b`, `hitch_world_short` (`tablet_entry.gd`, `tools/experiment-3d-android.ps1`). Kruhový buffer 600 snímků v pevných sloupcích (bez alokací), při snímku ≥ 100 ms se uloží 40 snímků před a 30 po, snímky 66,7–100 ms jako jednotlivé řádky; výsledek se zapíše až po měření do `hitch-<scénář>.json` (`/sdcard/Android/data/cz.vlacky.hra.benchmark/files/`). Vlastní režie ≈ 60–95 µs na snímek (< 0,3 % snímku). Sloupce: délka snímku, CPU update, render, před krokem, camera/LOD/sync/traffic/train, změny LOD, rebuildy, pojistka, viewport.
 
-Opakování: `tools/experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled -Fixture stress -WorldFile <svět> -Profile hitch_world` a poté `adb pull` souborů `hitch-*.json`.
+Opakování: `tools/experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled -Fixture stress -WorldFile <svět> -Profile hitch_world` a poté `adb pull` souborů `hitch-*.json`.
 
 ## Hlavní nález: periodický skok `model_lod.update`
 Kategorizace (CPU update > 55 % snímku, největší sonda `lod_ms`) ukázala, že snímky ≥ 66,7 ms jsou z velké části **jedna práce: `ModelLOD.update`** (každých ≈ 0,26 s, 48 ms medián, max 82 ms), a to **i když se žádná úroveň LOD nezměnila** (`lod_changes = 0` u většiny skoků). Příčina: GDScript smyčka přes všechny položky všech hájů s voláním `level()` v jednom snímku.

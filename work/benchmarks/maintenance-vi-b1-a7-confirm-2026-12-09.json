@@ -2,10 +2,10 @@
     "date":  "2026-12-09",
     "branch":  "relay/role-pracovn-agent-implementace-maintena",
     "head":  "8136f7d",
-    "apk":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-vi-b1-confirm\\view3d.apk",
+    "apk":  "%TEMP%\\vlacky-vi-b1-confirm\\view3d.apk",
     "package":  "cz.vlacky.hra.benchmark",
     "device":  {
-                   "serial":  "R9TR30LB53J",
+                   "serial":  "<A7 serial>",
                    "model":  "SM-T500",
                    "os":  "Android",
                    "renderer":  "Adreno (TM) 610"
@@ -32,7 +32,7 @@
                  {
                      "run":  "A1",
                      "fixes":  "O1+O2",
-                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-b330885b12eb489182a85f17f4087a27\\results.json",
+                     "result_dir":  "%TEMP%\\vlacky-tablet-3d-b330885b12eb489182a85f17f4087a27\\results.json",
                      "metadata":  {
                                       "cases":  2,
                                       "character_variant":  "D",
@@ -229,7 +229,7 @@
                  {
                      "run":  "B1",
                      "fixes":  "O1+O2+B1A+B1B+B1C+B1D",
-                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-361e0ae135b14765b64030dd6680c99d\\results.json",
+                     "result_dir":  "%TEMP%\\vlacky-tablet-3d-361e0ae135b14765b64030dd6680c99d\\results.json",
                      "metadata":  {
                                       "cases":  2,
                                       "character_variant":  "D",
@@ -426,7 +426,7 @@
                  {
                      "run":  "B2",
                      "fixes":  "O1+O2+B1A+B1B+B1C+B1D",
-                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-c4a3399194eb4eaab3617228514d50f5\\results.json",
+                     "result_dir":  "%TEMP%\\vlacky-tablet-3d-c4a3399194eb4eaab3617228514d50f5\\results.json",
                      "metadata":  {
                                       "cases":  2,
                                       "character_variant":  "D",
@@ -623,7 +623,7 @@
                  {
                      "run":  "A2",
                      "fixes":  "O1+O2",
-                     "result_dir":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-cde4b8ede31d42c59fc6c81e63a24e96\\results.json",
+                     "result_dir":  "%TEMP%\\vlacky-tablet-3d-cde4b8ede31d42c59fc6c81e63a24e96\\results.json",
                      "metadata":  {
                                       "cases":  2,
                                       "character_variant":  "D",

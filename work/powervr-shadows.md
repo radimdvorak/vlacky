@@ -30,7 +30,7 @@ Jde o čas celého snímku, nikoli čistý GPU čas (ten zde měření vracelo j
 
 Měřicí APK má SHA-256 `48394d6df2412064c135dd605e18e2fcb0a1d7b40f1ad06e6ef917d33482e09b`. Podrobné výsledky zůstávají v systémovém temp:
 
-- `C:/Users/drad/AppData/Local/Temp/vlacky-tablet-3d-8bd520a78ee74a36843cc70341a2aa5f/results.json`
-- `C:/Users/drad/AppData/Local/Temp/vlacky-tablet-3d-67dbcb687d2140cdb04e1613300cf972/results.json`
-- Kontrolní rendery: `C:/Users/drad/AppData/Local/Temp/vlacky-shadow-opacity-render-428f8c22025047c78077be9a182050f8/`.
-- Snímky telefonu: `C:/Users/drad/AppData/Local/Temp/vlacky-shadow-compat-phone-visual-9c4399a01b7e4d679ee0ce4127ebdb77/`.
+- `%TEMP%/vlacky-tablet-3d-8bd520a78ee74a36843cc70341a2aa5f/results.json`
+- `%TEMP%/vlacky-tablet-3d-67dbcb687d2140cdb04e1613300cf972/results.json`
+- Kontrolní rendery: `%TEMP%/vlacky-shadow-opacity-render-428f8c22025047c78077be9a182050f8/`.
+- Snímky telefonu: `%TEMP%/vlacky-shadow-compat-phone-visual-9c4399a01b7e4d679ee0ce4127ebdb77/`.

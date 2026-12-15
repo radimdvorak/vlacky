@@ -29,7 +29,7 @@ Projekt Vláčky je po vydání verze **0.30.0** funkčně bohatý, stabilní (v
   - Workflow `Vydání 0.30.0 (zveřejnit)` (run `47709532897`): **success** (9m 24s; všechny kroky včetně Windows, Android APK, podpisu a publikace).
   - Workflow `Testy` na `main` (run `47709505583`): **success** (3m 18s).
 - **Stav větví a pracovních stromů (hygiena prostředí):**
-  - Hlavní checkout `C:\Users\drad\git\vlacky` je čistý na `main` == `origin/main` (`4bca66f`).
+  - Hlavní checkout `%USERPROFILE%\git\vlacky` je čistý na `main` == `origin/main` (`4bca66f`).
   - V repozitáři je **80 lokálních větví** (z toho **29 již sloučených do `main`**, 6 se smazanou upstream větví `[gone]`) a **63 aktivních git worktrees** (převážně pod `%APPDATA%\Relay Experimental\worktrees\vlacky\`). Žádné existující větve ani worktrees nebyly tímto auditem dotčeny.
 
 ### 2.2 Inventura kódu a dokumentace (`4bca66f`)

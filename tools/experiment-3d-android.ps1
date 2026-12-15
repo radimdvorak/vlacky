@@ -431,8 +431,6 @@ try {
             $memoryEntry = @($memoryReports | Where-Object { $_.mode -eq $result.mode -and $_.profile -eq $result.profile })
             if ($memoryEntry.Count) { $result | Add-Member -NotePropertyName memory -NotePropertyValue $memoryEntry[-1] -Force }
         }
-        $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
-        if ($blank.Count) { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
         $metaLine = (@($lines | Where-Object { $_ -match 'VIEW3D_META \{' })[-1] -replace '^.*?VIEW3D_META ', '')
         if ($metaLine -match ',"switch_diag":' -and -not $metaLine.EndsWith('}')) { $metaLine = ($metaLine -replace ',"switch_diag":.*$', '}') }
         $metadata = $metaLine | ConvertFrom-Json
@@ -492,8 +490,24 @@ try {
                 if ($SkyExplorerScenario -eq 'all_art' -and [int]$explorerInfo.visible_art -lt 2) { throw "All-art scenario shows fewer than 2 illustrations: $directory" }
                 if ($SkyExplorerScenario -like 'telescope_*' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active)) { throw "Telescope scenario did not open the telescope: $directory" }
                 if ($SkyExplorerScenario -eq 'telescope_saturn_detail' -and (-not $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_body -ne 'saturn')) { throw "Saturn detail did not engage: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*') {
+                    # Own evidence for the eyepiece blank check below: the
+                    # target sat above the horizon and bright samples were
+                    # dense-sampled inside the eyepiece circle. An APK
+                    # without these fields cannot prove the view drew.
+                    if ($null -eq $explorerInfo.PSObject.Properties['target_alt_deg'] -or $null -eq $explorerInfo.PSObject.Properties['eyepiece_bright']) { throw "Installed APK does not support telescope eyepiece evidence (no target_alt_deg/eyepiece_bright in sky_explorer metadata); rebuild it: $directory" }
+                    if ([double]$explorerInfo.target_alt_deg -le 0) { throw "Telescope target is not above the horizon: $directory" }
+                    if ([int]$explorerInfo.eyepiece_bright -lt 1) { throw "Telescope eyepiece drew nothing bright (eyepiece_bright=$($explorerInfo.eyepiece_bright)): $directory" }
+                }
             }
         }
+        $blank = @($results | Where-Object { $_.PSObject.Properties.Name -contains 'picture_colors' -and $_.picture_colors -ge 0 -and $_.picture_colors -lt 12 })
+        # A telescope scenario is exempt from the global colour floor only
+        # after its own evidence passed above (ok, open telescope, target
+        # above the horizon, bright samples in the eyepiece): a true-size
+        # Jupiter is a small bright disc on a black field (11 colours on
+        # Moto G73). Every other profile keeps the flat-colour rejection.
+        if ($blank.Count -and $SkyExplorerScenario -notlike 'telescope_*') { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })

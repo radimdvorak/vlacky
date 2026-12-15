@@ -278,7 +278,7 @@ Všechny hodnoty jsou z diagnostických běhů (`53898ca` + `-ScriptDiag`), v **
 > [!CAUTION]
 > **Bezpečnostní pravidla pro pozdější mobilní běh:**
 > - Použij výhradně benchmark balíček `cz.vlacky.hra.benchmark`, **vždy** s `-KeepInstalled` a `-Device <id>`. Nikdy neodinstalovávej benchmark ani nepřepisuj běžnou hru `cz.vlacky.hra`, `user://` nebo nastavení Family Linku.
-> - Na tomto PC volej výhradně SDK `adb.exe` (`C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe`); `adb` z `PATH` shazuje ADB server i bezdrátové spojení přes Tailscale.
+> - Na tomto PC volej výhradně SDK `adb.exe` (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`); `adb` z `PATH` shazuje ADB server i bezdrátové spojení přes Tailscale.
 > - **Měření plynulosti** sestavuj z **`e9d7262`** (větev `maintenance/vi-a-rendering-audit`; čistý harness bez sond – pozn.: původní commity `c9178a5`/`98eb8b0` na pracovní větvi sondy z `53898ca` OBSAHUJÍ). **Diagnostiku `-ScriptDiag`** sestavuj z **`5e54db9`** (větev `maintenance/vi-a-diag-probes`, `DO NOT MERGE`). Před buildem ověř `git rev-parse HEAD`.
 > - Logy a APK ukládej jen do `%TEMP%\vlacky-maint-vi-a\`. Limity: **Galaxy Tab A7 ≤ 40 ms**, **Moto G73 ≤ 33,3 ms**.
 
@@ -296,12 +296,12 @@ New-Item -ItemType Directory -Force -Path $root | Out-Null
 .\tools\android.ps1 -Release -View3DProbe -Output "$root\vlacky-bench-5e54db9-diag.apk"
 ```
 
-### Galaxy Tab A7 (USB, `-Device R9TR30LB53J`)
+### Galaxy Tab A7 (USB, `-Device <A7 serial>`)
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
 & $adb devices
-$dev = 'R9TR30LB53J'
+$dev = '<A7 serial>'
 $smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-e9d7262-smooth.apk"
 $diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-5e54db9-diag.apk"
 
@@ -333,14 +333,14 @@ foreach ($fx in @('regular','stress')) {
 # D) Po dokončení volitelně vrať čisté smoothApk přes install -r (-KeepInstalled zůstává zachováno)
 ```
 
-### Moto G73 5G (Tailscale bezdrátové ADB, `-Device 100.80.203.28:<port>`)
+### Moto G73 5G (Tailscale bezdrátové ADB, `-Device <G73 adresa:port>`)
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
 $port = '<PORT_Z_NASTAVENI_TEL>'   # zkontrolovat v Nastaveni -> Moznosti pro vyvojare -> Bezdratove ladeni
-& $adb connect "100.80.203.28:$port"
+& $adb connect "<G73 adresa>:$port"
 & $adb devices
-$dev = "100.80.203.28:$port"
+$dev = "<G73 adresa>:$port"
 $smoothApk = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-e9d7262-smooth.apk"
 $diagApk   = "$env:TEMP\vlacky-maint-vi-a\vlacky-bench-5e54db9-diag.apk"
 
@@ -366,9 +366,9 @@ foreach ($fx in @('regular','stress')) {
 
 ---
 
-## 6. Galaxy Tab A7 (USB, `SM-T500`, `Adreno (TM) 610`, `-Device R9TR30LB53J`)
+## 6. Galaxy Tab A7 (USB, `SM-T500`, `Adreno (TM) 610`, `-Device <A7 serial>`)
 
-- **Metodika:** APK `cz.vlacky.hra.benchmark` (`-KeepInstalled`, SDK `adb.exe`, `-Device R9TR30LB53J`). Plynulost + `-SwitchDiag` na čistém `e9d7262` (`stress ×3`, `regular ×1` + `SwitchDiag ×1` každý); per-skript `-ScriptDiag` v samostatném běhu na `5e54db9` (`stress`, `regular`, `gameplay_playground`, `gameplay_boat_streams`). Limit P95 A7 = **≤ 40,0 ms** (`≥ 25 FPS`).
+- **Metodika:** APK `cz.vlacky.hra.benchmark` (`-KeepInstalled`, SDK `adb.exe`, `-Device <A7 serial>`). Plynulost + `-SwitchDiag` na čistém `e9d7262` (`stress ×3`, `regular ×1` + `SwitchDiag ×1` každý); per-skript `-ScriptDiag` v samostatném běhu na `5e54db9` (`stress`, `regular`, `gameplay_playground`, `gameplay_boat_streams`). Limit P95 A7 = **≤ 40,0 ms** (`≥ 25 FPS`).
 - **Teploty baterie (`dumpsys battery`):** před každým během hlídáno `≤ 40,0 °C`; všechny běhy proběhly v rozmezí **`26,0–30,0 °C`** (`smooth stress r1`: `26→28`, `regular r1`: `27,5→29`, `stress r2`: `29→29,5`, `stress r3`: `29,5→29,5`, `switch stress`: `29,5→?`, `switch regular`: `29,5→29,5`, `diag stress/regular/playground/boat_streams`: `29,5→30,0 °C`).
 - **Poznámka k opravám harnessu:** během A7 běhu opravena kolize proměnné `$switchDiag` vs `[switch]$SwitchDiag` (`19c1558`) a 1024B ořez `VIEW3D_META` v logcatu (`99c6b75`) v `tools/experiment-3d-android.ps1`.
 - **Mezera A7:** Android CLI v `e9d7262`/`5e54db9` nepodporuje `-Post3dDiag` (`2D po 3D`, doběh `GroundShadows`, `MEMORY_STATIC` před/po/reset), takže tato část zůstává na A7 nezměřena. Moto G73 nebylo připojeno (vynecháno).

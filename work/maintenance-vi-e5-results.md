@@ -21,11 +21,11 @@ tools/experiment-3d.ps1 -Fixture stress -Benchmark -HitchGameplay -HitchThreshol
 tools/experiment-3d.ps1 -Fixture stress -Benchmark -Gameplay -PeopleViews near -MeasureSeconds 60
 
 # A7 M1
-tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled `
+tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled `
   -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both
 
 # A7 M1 bez sond (kontrola artefaktu)
-tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled `
+tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled `
   -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both -HitchNoProbes
 
 # souhrn

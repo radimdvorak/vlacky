@@ -206,7 +206,7 @@ Remove-Item Env:BENCH_SCENARIO_SEASON, Env:BENCH_SCENARIO_CHRISTMAS
 ### Android – příprava (nespouštěno)
 
 ```powershell
-# A7: R9TR30LB53J, Moto G73: 100.80.203.28:<port> z bezdrátového ladění
+# A7: <A7 serial>, Moto G73: <G73 adresa:port> z bezdrátového ladění
 $base = 'O1+O2+B1A+B1B+B1C+B1D'
 # A (produkce), C a D pro rozhodnutí; vždy -KeepInstalled a -Device
 .\tools\experiment-3d-android.ps1 -Device $dev -KeepInstalled `

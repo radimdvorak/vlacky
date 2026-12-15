@@ -21,7 +21,7 @@ Nástroj `tools/surface_flicker_probe.gd` postaví do demo světa **izolované j
 - **speckle** – pixely odlišné od obou vodorovných sousedů v jednom snímku; hladká plocha jich má málo, z-fighting a podpixelové brázdy mnoho.
 
 ```powershell
-$godot = "C:\Users\drad\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
+$godot = "%USERPROFILE%\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
 $out = Join-Path $env:TEMP "vlacky-flicker"
 & $godot --path . --audio-driver Dummy --script res://tools/surface_flicker_probe.gd -- `
     "--out=$out" "--variants=old,gap10,near05_old_gap,base" "--distances=55,100,130,150"
@@ -32,7 +32,7 @@ Varianty: `old` = původní 1,5mm vrstvy a `near 0,05`; `gap10` = jen 10mm vrstv
 Stejné polohy, metry a snímky umí i runner, který pohání tabletový profil:
 
 ```powershell
-$godot = "C:\Users\drad\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
+$godot = "%USERPROFILE%\Downloads\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
 $out = Join-Path $env:TEMP "vlacky-surface-runner"
 & $godot --path . --audio-driver Dummy --script res://tools/surface_flicker_runner.gd -- `
     "--out=$out" "--surface-world=$env:LOCALAPPDATA\Vlacky\benchmarks\large-3d.world.json"
@@ -99,10 +99,10 @@ Původní vrstvy vody dělilo 1,5 mm – na 55 jednotkách už pod krokem hloubk
 
 ## Ověření na Galaxy Tab A7
 
-Zařízení `R9TR30LB53J` (SM-T500), izolovaný balíček `cz.vlacky.hra.benchmark`, skutečné vykreslování hry (`render_profile = ""`, model LOD i stínové masky podle zařízení, dynamická pojistka zapnutá). Svět: `large-3d.world.json` z benchmarků. Profil `surface_flicker` postaví demo i velký svět, změří statické polohy (pair/speckle), provede pomalý (150 snímků) a rychlý (20 snímků) zoom nad jezerem, potokem a polem, zaznamená každou změnu rozlišení a uloží snímky obrazovky.
+Zařízení `<A7 serial>` (SM-T500), izolovaný balíček `cz.vlacky.hra.benchmark`, skutečné vykreslování hry (`render_profile = ""`, model LOD i stínové masky podle zařízení, dynamická pojistka zapnutá). Svět: `large-3d.world.json` z benchmarků. Profil `surface_flicker` postaví demo i velký svět, změří statické polohy (pair/speckle), provede pomalý (150 snímků) a rychlý (20 snímků) zoom nad jezerem, potokem a polem, zaznamená každou změnu rozlišení a uloží snímky obrazovky.
 
 ```powershell
-.\tools\experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled `
+.\tools\experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled `
     -Profile surface_flicker -Fixture stress `
     -WorldFile "$env:LOCALAPPDATA\Vlacky\benchmarks\large-3d.world.json"
 ```

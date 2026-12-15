@@ -1,7 +1,7 @@
 {
   "title": "Astronomical Sky II – redukované přeměření na Galaxy Tab A7 po opravách review",
   "date": "2026-12-13",
-  "device": "Samsung Galaxy Tab A7 (R9TR30LB53J)",
+  "device": "Samsung Galaxy Tab A7 (<A7 serial>)",
   "revisions": {"A": "a514c18 (0.38.0)", "B": "a8a2d19 (experiment/astronomical-sky-ii po druhém kole oprav review)"},
   "note": "Třetí kolo oprav (061d15a) mění jen časovou logiku oběhu dne a capture nástroje; nepřeměřováno.",
   "method": "tools/experiment-3d-android.ps1 -Profile hitch_gameplay -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchNoProbes -HitchWalkLimit 0 -KeepInstalled -NoScreenshots; reálný čas, vozidla rozjetá (auta ~42 300–43 300 m, vlak ~6 660–6 700 m za běh pohledu). Redukovaná sada: fixture stress, HitchViews both (near + cab), Noc astronomická při úplňku (SkyBenchDatetime 2026-12-24T23:30:00), pořadí A1, B1, B2, A2.",

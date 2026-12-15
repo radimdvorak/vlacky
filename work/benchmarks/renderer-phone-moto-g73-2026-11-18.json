@@ -2,7 +2,7 @@
     "date":  "2026-11-18",
     "method":  "Same project state, two isolated builds differing only in rendering/renderer/rendering_method. Fixed picture factor 1.25 (viewport 2000x900), MSAA off, resolution guard off outside the gameplay profile. The phone keeps the display pace (vsync on). Per-frame samples are omitted.",
     "note":  "The renderer label format was improved during the session; runs marked compat-1 and mobile-1 still carry the earlier wording. The measured numbers are unaffected. The Mobile runs ended early: the app crashed natively twice inside the Vulkan driver and later stopped starting the engine at all.",
-    "device":  "Motorola Moto G73 5G, Android 14, PowerVR BXM-8-256, 2400x1080, Tailscale 100.80.203.28:34179",
+    "device":  "Motorola Moto G73 5G, Android 14, PowerVR BXM-8-256, 2400x1080, Tailscale <G73 adresa:port>",
     "runs":  [
                  {
                      "windows":  [

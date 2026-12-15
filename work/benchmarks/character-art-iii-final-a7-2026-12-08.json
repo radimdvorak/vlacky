@@ -1,7 +1,7 @@
 {
     "date":  "2026-12-08",
     "device":  "Samsung SM-T500 (Galaxy Tab A7)",
-    "device_serial":  "R9TR30LB53J",
+    "device_serial":  "<A7 serial>",
     "branch":  "exp/cha3-final",
     "apk_commit":  "8ba046c",
     "apk_sha256":  "A68825F481559009A5C38DD40169ADB94059EDC01946CF6FBAEC7F9F8B9310F4",

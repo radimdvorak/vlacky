@@ -58,7 +58,7 @@ Hodnoty jsou průměr dvou běhů (A1/A2 a B1/B2) v ms; P95 celého snímku. Vš
 
 - **Stavba šablon:** první zobrazení světa 471–529 ms (`geometry_build_ms`, celý svět včetně lidí, zvířat a šablon). Samotné šablony C při `-Measure`: králíček 3,79, kočka 4,10, pes 4,01, želva 2,82, srnka 3,64 ms, celkem 18,35 ms; produkční králíček O 2,64 ms.
 - **Původní čas přepnutí stylu za běhu** zahrnoval první synchronizaci davu. Nový výsledek je v části [Review IV-B](#review-iv-b).
-- **Zařízení:** `C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe devices` vrátil 0 připojených zařízení, proto se na Tab A7 ani Moto G73 neměřilo.
+- **Zařízení:** `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe devices` vrátil 0 připojených zařízení, proto se na Tab A7 ani Moto G73 neměřilo.
 
 Příkazy pro reprodukci O/C na Androidu jsou součástí [archivní revize](https://github.com/radimdvorak/vlacky/blob/3881dd8/work/character-art-iv.md). Pro měření používej `-KeepInstalled` a cílové `-Device <id>`. Limit P95 celého snímku je na Galaxy Tab A7 40 ms a na Moto G73 33,3 ms.
 
@@ -128,7 +128,7 @@ Stav: **finální ověření C všech pěti druhů je hotové.** Vzhled se nemě
 
 ### A7 O/C – finální měření (2026-12-10)
 
-Měřeno na **Galaxy Tab A7 `R9TR30LB53J`** (`SM-T500`, Adreno 610), benchmark `cz.vlacky.hra.benchmark`, APK z O běhu znovu použité pro C. Fixtura `stress`, profil `gameplay`, `-PeopleOnly -PeopleViews map,near,animal_eye -AnimalCrowd`, okno **30 s**, steady od **10 s**, `-FrameGuard off` a tedy stejné rozlišení **1280×768** v obou stylech. Stíny: mapa zapnuté, `near` a `animal_eye` vypnuté (slabé GPU A7), v O i C shodně. Auta ujela 49 624–51 047 jednotek a vlaky 9 655–9 834, takže doprava skutečně jela.
+Měřeno na **Galaxy Tab A7 `<A7 serial>`** (`SM-T500`, Adreno 610), benchmark `cz.vlacky.hra.benchmark`, APK z O běhu znovu použité pro C. Fixtura `stress`, profil `gameplay`, `-PeopleOnly -PeopleViews map,near,animal_eye -AnimalCrowd`, okno **30 s**, steady od **10 s**, `-FrameGuard off` a tedy stejné rozlišení **1280×768** v obou stylech. Stíny: mapa zapnuté, `near` a `animal_eye` vypnuté (slabé GPU A7), v O i C shodně. Auta ujela 49 624–51 047 jednotek a vlaky 9 655–9 834, takže doprava skutečně jela.
 
 Celé 30s okno (ms):
 
