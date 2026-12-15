@@ -59,6 +59,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\provenance-common.ps1"
 
 function Invoke-Git([string[]]$arguments, [string]$directory) {
     try {
@@ -148,9 +149,9 @@ if ($Suite.Count -gt 0 -and $Profile.Count -gt 1) {
 $worktreePath = (Resolve-Path -LiteralPath $Worktree).Path
 $runnerPath = Join-Path $worktreePath 'tests\run.ps1'
 if (-not (Test-Path -LiteralPath $runnerPath)) { throw "Chybí $runnerPath" }
-$head = Invoke-Git @('rev-parse', 'HEAD') $worktreePath
+$sourceProvenance = Get-SourceProvenance -ProjectRoot $worktreePath
+$head = $sourceProvenance.Commit
 if ($null -eq $head) { throw "Worktree $worktreePath není git repozitář." }
-$head = $head.Trim()
 if ($Revision) {
     $expected = Invoke-Git @('rev-parse', ($Revision + '^{commit}')) $worktreePath
     if ($null -eq $expected) { throw "Revizi '$Revision' nelze přečíst." }
@@ -159,8 +160,7 @@ if ($Revision) {
         throw ("Worktree HEAD {0} neodpovídá požadované revizi {1} ({2})." -f $head, $Revision, $expected)
     }
 }
-$status = Invoke-Git @('status', '--porcelain') $worktreePath
-$dirty = if ($null -eq $status) { $null } else { -not [string]::IsNullOrWhiteSpace($status) }
+$dirty = $sourceProvenance.Dirty
 $godotPath = Resolve-Godot $Godot
 $version = $null
 try {
@@ -174,6 +174,12 @@ try {
     }
 } catch {
     $version = $null
+}
+$provenanceStatus = $sourceProvenance.Status
+$provenanceReason = $sourceProvenance.Reason
+if ($null -eq $version) {
+    $provenanceStatus = 'unverified'
+    $provenanceReason = if ($provenanceReason) { "$provenanceReason; Godot version unavailable" } else { 'Godot version unavailable' }
 }
 $runs = [Collections.Generic.List[object]]::new()
 $startedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
@@ -250,6 +256,9 @@ foreach ($profileName in $Profile) {
             TimeoutSeconds = $TimeoutSeconds
             Commit = $head
             Dirty = $dirty
+            DiffHash = $sourceProvenance.DiffHash
+            ProvenanceStatus = $provenanceStatus
+            ProvenanceReason = $provenanceReason
             GodotVersion = $version
             WallSeconds = [math]::Round($wall, 3)
             SumWorkSeconds = [math]::Round($sumWork, 3)
@@ -267,6 +276,9 @@ $document = [ordered]@{
     Format = 'vlacky-test-measurements/1'
     Commit = $head
     Dirty = $dirty
+    DiffHash = $sourceProvenance.DiffHash
+    ProvenanceStatus = $provenanceStatus
+    ProvenanceReason = $provenanceReason
     GodotVersion = $version
     StartedAtUtc = $startedAt
     WorktreeLabel = $(if ($Revision) { $Revision } else { 'worktree' })

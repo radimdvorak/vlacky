@@ -152,6 +152,7 @@ jobs:
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
           .\tools\test-android-tools.ps1
+          .\tools\test-benchmark-tools.ps1
           .\tools\test-release.ps1
 
       # The updater check of the installer test runs the project from the checkout.

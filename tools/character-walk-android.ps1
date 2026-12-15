@@ -19,8 +19,12 @@ if (-not $Device) { throw 'Chůzový benchmark vyžaduje -Device <id zařízení
 if (-not $KeepInstalled) { throw 'Chůzový benchmark vyžaduje -KeepInstalled.' }
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\android-common.ps1"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$runStartedAt = [DateTime]::UtcNow
+$sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $tools = Resolve-AndroidTools $Godot $Jdk $Sdk
 $target = @(Get-AdbTarget $tools.Adb $Device)
+$deviceParameters = Get-AndroidDeviceParameters -Adb $tools.Adb -Target $target
 function Read-WalkAdb([string[]]$AdbArguments, [switch]$Optional) {
     $previousPreference = $ErrorActionPreference
     try {
@@ -47,8 +51,25 @@ if (-not $Apk) {
     & "$PSScriptRoot\android.ps1" -Release -WalkProbe -WalkMode $WalkMode -WalkLimit $WalkLimit -Godot $tools.Godot -Jdk $tools.Jdk -Sdk $tools.Sdk -Output $Apk *> (Join-Path $directory 'build.log')
 }
 $package = 'cz.vlacky.hra.benchmark'
-$badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
-if ($LASTEXITCODE -or -not ($badging -match "^package: name='$([regex]::Escape($package))' ")) { throw 'Měření chůze přijímá pouze oddělené benchmark APK.' }
+$badging = @(& (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk)
+$badgingInfo = ConvertFrom-AaptBadging ($badging -join "`n")
+if ($LASTEXITCODE -or $null -eq $badgingInfo -or $badgingInfo.Package -ne $package) { throw 'Měření chůze přijímá pouze oddělené benchmark APK.' }
+$apkIdentity = New-ApkIdentity -Apk $Apk -Badging $badgingInfo
+$benchmarkConfig = [ordered]@{
+    Script = 'tools/character-walk-android.ps1'
+    WalkMode = $WalkMode
+    WalkLimit = $WalkLimit
+    ApkProvided = $PSBoundParameters.ContainsKey('Apk')
+    TimeoutSeconds = $TimeoutSeconds
+}
+function Get-WalkProvenance($Segments) {
+    $startEntry = @($Segments | Where-Object { $null -ne $_.PSObject.Properties['start'] -and $_.start -eq $true }) | Select-Object -First 1
+    if ($null -ne $startEntry) {
+        if ($null -ne $startEntry.PSObject.Properties['adapter'] -and $startEntry.adapter) { $deviceParameters['Gpu'] = [string]$startEntry.adapter }
+        if ($null -ne $startEntry.PSObject.Properties['os'] -and $startEntry.os) { $deviceParameters['GodotOs'] = [string]$startEntry.os }
+    }
+    return (Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-walk' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $sourceProvenance)
+}
 Invoke-Checked $tools.Adb ($target + @('install', '--no-incremental', '-r', $Apk))
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package))
 # A close-up left by an earlier run must not pass for this one.
@@ -83,7 +104,9 @@ try {
         if (-not $measuredSaved -and ($log -match 'WALKPROBE_MEASURED')) {
             $measuredResults = @($benchJson | ForEach-Object { $_ | ConvertFrom-Json })
             if ($measuredResults.Count -gt 0) {
-                $measuredResults | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
+                $provenance = Get-WalkProvenance $measuredResults
+                $null = Add-ProvenanceToEntries $measuredResults $provenance
+                $measuredResults | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
                 Write-Output "Průběžné výsledky po konci měření: $directory (segmentů $($measuredResults.Count))"
                 $measuredSaved = $true
             }
@@ -145,7 +168,10 @@ try {
     if ($results.Count -eq 0) { throw "Měření chůze nevrátilo žádné segmenty. Logy: $directory" }
     $allocErrors = @($log | Where-Object { $_ -match 'Too many instances|instance uniform|global_shader_parameters_instance_allocate' }).Count
     $results | ForEach-Object { $_ | Add-Member -NotePropertyName uniform_alloc_errors -NotePropertyValue $allocErrors -Force }
-    $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
+    $provenance = Get-WalkProvenance $results
+    $null = Add-ProvenanceToEntries $results $provenance
+    $results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
+    Write-Output "Provenance: $($provenance.Status)$(if ($provenance.Reason) { ' (' + $provenance.Reason + ')' } else { '' })"
     Write-Output "Výsledky a logy: $directory (segmentů $($results.Count), chyb alokace instance uniformů: $allocErrors)"
     $results | Format-Table label, mode, walk_on, render_factor, viewport_w, viewport_h, ms_p50, ms_p95, ms_p99, ms_p95_steady, over33_steady_pct, over40_steady_pct, over50_steady_pct, video_kb, view_sync_ms_p50, model_lod_update_ms_p50, main_update_ms_p50, slots_max, physical_shader_instances, ledger_entries, holders_per_sec, restores_per_sec, destroyed_per_sec, travelled_m, travelled_vehicles_m, walkers_rendered, walkers_rendered_min, walkers_rendered_max, walkers_animated_min, walkers_animated_max, declared_figures, expected_animated, scale_valid -AutoSize | Out-String | Write-Output
     # A run with instance-uniform allocation errors, or with no figure

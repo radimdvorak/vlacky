@@ -84,6 +84,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
+. "$PSScriptRoot\pc-benchmark-common.ps1"
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 # ValidateSet is case-insensitive; the CLI argument and the report use lower case.
@@ -138,6 +139,8 @@ if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_ga
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
+$runStartedAt = [DateTime]::UtcNow
+$sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 # First import in a fresh worktree. Normal game and project settings are not changed.
@@ -267,5 +270,60 @@ if ($Test -or $Benchmark -or $Wait) {
         }
     }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
+    if ($Benchmark) {
+        $benchmarkConfig = [ordered]@{
+            Script = 'tools/experiment-3d.ps1'
+            Fixture = $Fixture
+            WorldFileSupplied = [bool]$WorldFile
+            CpuCost = [bool]$CpuCost
+            FixedStep = [bool]$FixedStep
+            Capture = [bool]$Capture
+            Silent = [bool]$Silent
+            RenderingMethod = $RenderingMethod
+            FixedFactor = $FixedFactor
+            Uncapped = [bool]$Uncapped
+            ReferencePeople = [bool]$ReferencePeople
+            PeopleOnly = [bool]$PeopleOnly
+            Gameplay = [bool]$Gameplay
+            IncludeCrowd = [bool]$IncludeCrowd
+            ScriptDiag = [bool]$ScriptDiag
+            SwitchDiag = [bool]$SwitchDiag
+            Post3dDiag = [bool]$Post3dDiag
+            GameplayGarden = [bool]$GameplayGarden
+            GameplayPlayground = [bool]$GameplayPlayground
+            GameplayBoatStreams = [bool]$GameplayBoatStreams
+            CharacterVariant = $CharacterVariant
+            AnimalCrowd = [bool]$AnimalCrowd
+            PeopleViews = @($PeopleViews)
+            MeasureSeconds = $MeasureSeconds
+            SteadyFromSeconds = $SteadyFromSeconds
+            Scenario = $Scenario
+            RenderScale = $RenderScale
+            PerfFixes = $PerfFixes
+            FrameGuard = $FrameGuard
+            HitchGameplay = [bool]$HitchGameplay
+            HitchNoProbes = [bool]$HitchNoProbes
+            HitchThreshold = $HitchThreshold
+            HitchMinorThreshold = $HitchMinorThreshold
+            HitchSeconds = $HitchSeconds
+            HitchViews = $HitchViews
+            HitchShadows = $HitchShadows
+            HitchWalkLimit = $HitchWalkLimit
+            HitchTrafficOff = [bool]$HitchTrafficOff
+            HitchViewportScale = $HitchViewportScale
+            SkyBenchPhase = $SkyBenchPhase
+            SkyBenchMode = $SkyBenchMode
+            SkyBenchRenderer = $SkyBenchRenderer
+            SkyBenchDatetime = $SkyBenchDatetime
+            SkyBenchMilkyWay = $SkyBenchMilkyWay
+            SkyBenchPlanets = $SkyBenchPlanets
+            SkyBenchVoice = $SkyBenchVoice
+            SkyExplorerScenario = $SkyExplorerScenario
+            TimeoutSeconds = $TimeoutSeconds
+        }
+        $provenance = Get-PcBenchmarkProvenance -ProjectRoot $projectRoot -Godot $Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'pc-3d' -Configuration $benchmarkConfig -Device (Get-PcDeviceParameters -Report $report) -Source $sourceProvenance
+        $null = Write-BenchmarkProvenanceFile $directory $provenance
+        Write-Output "Provenance: $($provenance.Status)$(if ($provenance.Reason) { ' (' + $provenance.Reason + ')' } else { '' })"
+    }
     if ($Test -and $stdout -notmatch '3D experiment: \d+ checks, 0 failures') { throw 'Chybí úspěšný výsledek testu.' }
 }

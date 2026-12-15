@@ -21,6 +21,10 @@ param(
 # cache and the first 3D preparation. Raw frames stay in each run's temp folder.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
+. "$PSScriptRoot\pc-benchmark-common.ps1"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+$seriesStartedAt = [DateTime]::UtcNow
+$seriesSourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $root = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
 if (-not $Output) { $Output = Join-Path $root ('pc-variants-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json') }
@@ -87,10 +91,22 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
                     video_mem = $p.video_mem; static_mem = $p.static_mem
                 }
             }
-            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $directory; views = $views }
+            $runProvenance = Read-StoredProvenance -Path (Join-Path $directory 'provenance.json')
+            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $directory; provenance = $runProvenance; views = $views }
             Write-Output ("{0} {1} rep {2}: {3}" -f $variant, $fixture, ($repeat + 1), (($views | ForEach-Object { '{0} P95 {1}' -f $_.mode, $_.frame_ms.p95 }) -join ', '))
-            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = (Get-CanonicalPerfFixes $PerfFixes); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; runs = $runs }
-            $summary | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $Output -Encoding UTF8
+            $summaryConfig = [ordered]@{
+                Script = 'tools/character-variants-pc.ps1'
+                Variants = @($Variants)
+                Fixtures = @($Fixtures)
+                Repeats = $Repeats
+                FirstRepeat = $FirstRepeat
+                PeopleViews = @($PeopleViews)
+                PerfFixes = (Get-CanonicalPerfFixes $PerfFixes)
+                Uncapped = [bool]$Uncapped
+            }
+            $summaryProvenance = Get-PcBenchmarkProvenance -ProjectRoot $projectRoot -Godot $Godot -GodotVersion ([string](Get-ProvenanceField $runProvenance 'GodotVersion')) -StartedAt $seriesStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'pc-3d-people-variants' -Configuration $summaryConfig -Device (Get-PcDeviceParameters -Report $report) -Source $seriesSourceProvenance
+            $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = (Get-CanonicalPerfFixes $PerfFixes); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; provenance = $summaryProvenance; runs = $runs }
+            $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $Output -Encoding UTF8
         }
     }
 }

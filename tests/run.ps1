@@ -15,6 +15,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\godot-import.ps1"
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tools\provenance-common.ps1')
 $profiles = [ordered]@{
     # LPT (Longest Processing Time first): sady jsou v profilech sestupné podle naměřených
     # časů na tomto PC (Jobs 1 pro nové sady, průměr z Full@3/@4/UI@3 pro ostatní; fáze 3,
@@ -133,61 +134,6 @@ if ($bomFiles.Count -gt 0) {
     $bomFiles | ForEach-Object { Write-Output ('  ' + $_) }
     exit 1
 }
-function Invoke-GitText([string[]]$arguments) {
-    # Missing git or a non-repository directory must never fail the test run.
-    try {
-        $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (-not $git) { return $null }
-        $previousPreference = $ErrorActionPreference
-        $ErrorActionPreference = 'Continue'
-        try {
-            $output = & $git.Source -C $projectRoot @arguments 2>$null
-            if ($LASTEXITCODE -ne 0) { return $null }
-            return (($output | ForEach-Object { [string]$_ }) -join "`n")
-        } finally {
-            $ErrorActionPreference = $previousPreference
-        }
-    } catch {
-        return $null
-    }
-}
-function Get-ResultProvenance() {
-    $commit = Invoke-GitText @('rev-parse', 'HEAD')
-    if ($null -ne $commit) { $commit = $commit.Trim() }
-    if ([string]::IsNullOrWhiteSpace($commit)) { $commit = $null }
-    $status = Invoke-GitText @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
-    $diff = Invoke-GitText @('diff', 'HEAD')
-    if ($null -eq $status -or $null -eq $diff) {
-        return [pscustomobject]@{ Commit = $commit; Dirty = $null; DiffHash = $null }
-    }
-    $dirty = -not [string]::IsNullOrWhiteSpace($status)
-    $diffHash = $null
-    if ($dirty) {
-        $sha = [Security.Cryptography.SHA256]::Create()
-        $memory = [IO.MemoryStream]::new()
-        try {
-            $header = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff HEAD ---`n" + $diff + "`n--- untracked ---`n")
-            $memory.Write($header, 0, $header.Length)
-            foreach ($line in ($status -split "`r?`n")) {
-                if (-not $line.StartsWith('?? ')) { continue }
-                $relative = $line.Substring(3).Trim('"')
-                $full = [IO.Path]::Combine($projectRoot, $relative.Replace('/', '\'))
-                if (-not [IO.File]::Exists($full)) { continue }
-                $pathBytes = [Text.Encoding]::UTF8.GetBytes($relative + "`0")
-                $memory.Write($pathBytes, 0, $pathBytes.Length)
-                $fileBytes = [IO.File]::ReadAllBytes($full)
-                $memory.Write($fileBytes, 0, $fileBytes.Length)
-                $memory.WriteByte(0)
-            }
-            $bytes = $memory.ToArray()
-            $diffHash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 12)
-        } finally {
-            $memory.Dispose()
-            $sha.Dispose()
-        }
-    }
-    return [pscustomobject]@{ Commit = $commit; Dirty = $dirty; DiffHash = $diffHash }
-}
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
 # A fresh worktree has no .godot/imported, and an old cache can miss files that a new .import
@@ -257,7 +203,7 @@ $pending = [Collections.Generic.Queue[string]]::new()
 foreach ($name in $selected) { $pending.Enqueue($name) }
 $running = [Collections.ArrayList]::new()
 $results = [Collections.ArrayList]::new()
-$provenance = Get-ResultProvenance
+$provenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $godotVersion = $null
 try {
     $previousPreference = $ErrorActionPreference
@@ -272,6 +218,12 @@ try {
     $godotVersion = $null
 }
 $startedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+$provenanceStatus = $provenance.Status
+$provenanceReason = $provenance.Reason
+if ($null -eq $godotVersion) {
+    $provenanceStatus = 'unverified'
+    $provenanceReason = if ($provenanceReason) { "$provenanceReason; Godot version unavailable" } else { 'Godot version unavailable' }
+}
 # Manifest recorder: profile membership is generated from $profiles above, never maintained by hand.
 $profilesForManifest = [ordered]@{}
 foreach ($entry in $profiles.GetEnumerator()) { $profilesForManifest[$entry.Key] = @($entry.Value) }
@@ -416,7 +368,7 @@ try {
 }
 $failed = @($results | Where-Object { -not $_.Passed }).Count
 $checkCount = ($results | Measure-Object -Property Checks -Sum).Sum
-$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenance.Commit; Dirty = $provenance.Dirty; DiffHash = $provenance.DiffHash; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
+$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenance.Commit; Dirty = $provenance.Dirty; DiffHash = $provenance.DiffHash; ProvenanceStatus = $provenanceStatus; ProvenanceReason = $provenanceReason; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
 $reportPath = Join-Path $logDirectory 'results.json'
 [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 Write-Output ('Result: {0} checks, {1} failed suites, {2:N2}s total' -f $checkCount, $failed, $totalWatch.Elapsed.TotalSeconds)

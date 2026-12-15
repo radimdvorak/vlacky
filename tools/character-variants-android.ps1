@@ -99,6 +99,13 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runFolder) | Out-Null
             Move-Item -LiteralPath $resultFolder -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            $runProvenance = $null
+            foreach ($profile in @($results)) {
+                if ($null -ne $profile.PSObject.Properties['provenance']) { $runProvenance = $profile.provenance; break }
+            }
+            if ($null -eq $runProvenance) {
+                $runProvenance = [ordered]@{ Format = 'vlacky-benchmark-provenance/1'; Status = 'unknown'; Reason = 'run results.json has no provenance'; Commit = $null; Dirty = $null; DiffHash = $null; StartedAt = $null; FinishedAt = $null; GodotVersion = $null; Kind = $null; Configuration = $null; Device = $null; Apk = $null; Source = 'legacy' }
+            }
             $views = @()
             foreach ($profile in @($results)) {
                 foreach ($result in @($profile.results)) {
@@ -109,9 +116,9 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                         car_distance = $result.car_distance_world; train_distance = $result.train_distance_world }
                 }
             }
-            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; views = $views }
+            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; provenance = $runProvenance; views = $views }
             Write-Output ("{0} {1}: {2}" -f $variant, $fixture, (($views | ForEach-Object { '{0} P95 {1:N1} ms' -f $_.mode, $_.p95_ms }) -join ', '))
-            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; runs = $runs } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $output -Encoding UTF8
+            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; provenance = $runProvenance; runs = $runs } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $output -Encoding UTF8
         }
     }
 }
