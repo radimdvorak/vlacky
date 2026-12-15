@@ -492,12 +492,15 @@ try {
                 if ($SkyExplorerScenario -eq 'telescope_saturn_detail' -and (-not $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_body -ne 'saturn')) { throw "Saturn detail did not engage: $directory" }
                 if ($SkyExplorerScenario -like 'telescope_*') {
                     # Own evidence for the eyepiece blank check below: the
-                    # target sat above the horizon and bright samples were
-                    # dense-sampled inside the eyepiece circle. An APK
+                    # target sat above the horizon, bright samples were
+                    # dense-sampled in the raw 3D SubViewport (before the
+                    # 2D frame/shutter overlay) inside the eyepiece circle,
+                    # and the shutter was open at sampling time. An APK
                     # without these fields cannot prove the view drew.
                     if ($null -eq $explorerInfo.PSObject.Properties['target_alt_deg'] -or $null -eq $explorerInfo.PSObject.Properties['eyepiece_bright']) { throw "Installed APK does not support telescope eyepiece evidence (no target_alt_deg/eyepiece_bright in sky_explorer metadata); rebuild it: $directory" }
                     if ([double]$explorerInfo.target_alt_deg -le 0) { throw "Telescope target is not above the horizon: $directory" }
                     if ([int]$explorerInfo.eyepiece_bright -lt 1) { throw "Telescope eyepiece drew nothing bright (eyepiece_bright=$($explorerInfo.eyepiece_bright)): $directory" }
+                    if ($null -eq $explorerInfo.telescope_end -or $explorerInfo.telescope_end.sun_blocked) { throw "Telescope shutter was closed (sun blocked) when the eyepiece was sampled: $directory" }
                 }
             }
         }

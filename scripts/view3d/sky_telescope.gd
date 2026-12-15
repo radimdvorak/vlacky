@@ -215,6 +215,17 @@ func snapshot() -> Dictionary:
 	}
 
 
+## Read-only access to the raw 3D eyepiece picture for capture and
+## benchmark tooling: the explorer SubViewport texture BEFORE the
+## 2D eyepiece frame/mask/shutter overlay is painted over it, so a
+## bright ring or closed-shutter symbol can never pass as scene
+## content. Null while the explorer viewport is unavailable.
+func eyepiece_texture() -> Texture2D:
+	if _explorer == null or _explorer._vm == null or _explorer._vm.viewport == null:
+		return null
+	return _explorer._vm.viewport.get_texture()
+
+
 func _sky():
 	return _explorer._vm.view.astronomical_sky if _explorer != null and _explorer._vm != null and _explorer._vm.view != null else null
 
