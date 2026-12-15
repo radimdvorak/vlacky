@@ -769,6 +769,17 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
                             $relocationsAllowed = $false
                             break
                         }
+                    } else {
+                        # Empty group (no checks before or after): there is no check move to tie the
+                        # relocation to. Accept only a complete fixture block (group-start and
+                        # group-end) moved together; a lone group-end (or group-start) is rejected.
+                        $emptyBlock = @($beforeFixtureRecords | Where-Object { ($_.Stage -eq 'group-start' -or $_.Stage -eq 'group-end') -and $_.Group -ceq $relocation.Group })
+                        $hasStart = @($emptyBlock | Where-Object { $_.Stage -eq 'group-start' }).Count -gt 0
+                        $hasEnd = @($emptyBlock | Where-Object { $_.Stage -eq 'group-end' }).Count -gt 0
+                        if (-not ($hasStart -and $hasEnd)) {
+                            $relocationsAllowed = $false
+                            break
+                        }
                     }
                 }
             }

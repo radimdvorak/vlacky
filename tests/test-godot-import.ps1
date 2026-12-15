@@ -372,6 +372,77 @@ Start-Sleep -Seconds 300
     Assert-Import ($null -eq (Get-Process -Id $gapChildId -ErrorAction SilentlyContinue)) 'The gap-spawned child survived the parent-chain cleanup sweep.'
     Write-Output 'PASS 2i: gap-spawned child is stopped by the post-job cleanup sweep'
 
+    # 2j. A snapshot with a missing root creation time must be explicit 'unverified', not a
+    # verified fallback that skipped walking the descendants.
+    $noStart = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $null = $noStart.Handle
+    Start-Sleep -Milliseconds 150
+    $noStartStart = $noStart.StartTime
+    $script:mockCimNoStart = @([pscustomobject]@{ ProcessId = $noStart.Id; ParentProcessId = 0; CreationDate = $null })
+    function Get-CimInstance {
+        [CmdletBinding()]
+        param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        return $script:mockCimNoStart
+    }
+    try {
+        $missingRootState = Get-GodotProcessTreeEntries $noStart.Id $noStartStart
+    } finally {
+        Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+        Remove-Variable -Name mockCimNoStart -Scope Script -ErrorAction SilentlyContinue
+    }
+    Assert-Import ($missingRootState.State -eq 'unverified') ('A snapshot without root creation time must be unverified, got: ' + [string]$missingRootState.State)
+    if ($null -ne (Get-Process -Id $noStart.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $noStart.Id -Force -ErrorAction SilentlyContinue }
+    $noStart.Dispose()
+    Write-Output 'PASS 2j: missing root creation time is unverified'
+
+    # 2k. Negative PID-reuse case: a tracked parent's PID was reused by an unrelated parent that
+    # also exited; its surviving child must not be adopted by the tracker.
+    $reuseParentScript = Join-Path $trackDir 'reuse-parent.ps1'
+    [IO.File]::WriteAllText($reuseParentScript, @'
+param([string]$LeafScript, [string]$PidFile, [string]$ReleaseFile)
+$child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $LeafScript, '-PidFile', $PidFile) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile)) { Start-Sleep -Milliseconds 50 }
+while (-not [IO.File]::Exists($ReleaseFile)) { Start-Sleep -Milliseconds 50 }
+exit 0
+'@, [Text.UTF8Encoding]::new($false))
+    $reuseRootScript = Join-Path $trackDir 'reuse-root.ps1'
+    [IO.File]::WriteAllText($reuseRootScript, "Start-Sleep -Seconds 300`n", [Text.UTF8Encoding]::new($false))
+    $reuseLeafPid = Join-Path $trackDir 'reuse-child.pid'
+    $reuseRelease = Join-Path $trackDir 'reuse.release'
+    $reuseRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $reuseRootScript) -PassThru -WindowStyle Hidden
+    $null = $reuseRoot.Handle
+    $reuseRootStart = $reuseRoot.StartTime
+    $reuseParent = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $reuseParentScript, '-LeafScript', $trackLeafScript, '-PidFile', $reuseLeafPid, '-ReleaseFile', $reuseRelease) -PassThru -WindowStyle Hidden
+    $null = $reuseParent.Handle
+    $reuseParentId = $reuseParent.Id
+    $reuseParentStart = $reuseParent.StartTime
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not [IO.File]::Exists($reuseLeafPid) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ([IO.File]::Exists($reuseLeafPid)) 'The PID-reuse test child did not start.'
+    $reuseChildId = [int](Get-Content -LiteralPath $reuseLeafPid)
+    # Positive control: a live verified parent with matching identity adopts its child.
+    $trackedLive = @{}
+    $trackedLive[[string]$reuseParentId] = [pscustomobject]@{ Id = $reuseParentId; ParentId = 0; StartTime = $reuseParentStart; Tracked = $true }
+    $liveTrackedOk = Update-GodotProcessTreeTracking $reuseRoot.Id $reuseRootStart $trackedLive
+    Assert-Import ($liveTrackedOk -and $trackedLive.ContainsKey([string]$reuseChildId)) 'A verified live tracked parent must adopt its child.'
+    # The tracked record now has an older creation time (simulating a previous owner of this PID)
+    # and the unrelated replacement parent exits, leaving its own child with that ParentProcessId.
+    [IO.File]::WriteAllText($reuseRelease, 'exit')
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $reuseParentId -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ($null -eq (Get-Process -Id $reuseParentId -ErrorAction SilentlyContinue)) 'The replacement parent must exit for the PID-reuse fixture.'
+    Assert-Import ($null -ne (Get-Process -Id $reuseChildId -ErrorAction SilentlyContinue)) 'The unrelated child must stay alive for the PID-reuse fixture.'
+    $trackedReuse = @{}
+    $trackedReuse[[string]$reuseParentId] = [pscustomobject]@{ Id = $reuseParentId; ParentId = 0; StartTime = $reuseParentStart.AddSeconds(-20); Tracked = $true }
+    $reuseTrackedOk = Update-GodotProcessTreeTracking $reuseRoot.Id $reuseRootStart $trackedReuse
+    $reuseAdopted = $trackedReuse.ContainsKey([string]$reuseChildId)
+    if ($null -ne (Get-Process -Id $reuseRoot.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $reuseRoot.Id -Force -ErrorAction SilentlyContinue }
+    if ($null -ne (Get-Process -Id $reuseChildId -ErrorAction SilentlyContinue)) { Stop-Process -Id $reuseChildId -Force -ErrorAction SilentlyContinue }
+    $reuseParent.Dispose()
+    $reuseRoot.Dispose()
+    Assert-Import (-not $reuseAdopted) 'Tracker adopted a child of a reused PID whose replacement parent exited.'
+    Write-Output 'PASS 2k: reused tracked PID does not adopt an unrelated child'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'

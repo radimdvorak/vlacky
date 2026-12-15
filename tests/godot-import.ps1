@@ -225,20 +225,26 @@ function Update-GodotProcessTreeTracking([int]$RootId, $RootStartTime, [hashtabl
     $rootAlive = $byId.ContainsKey($RootId)
     if ($rootAlive) {
         $rootEntry = $byId[$RootId]
-        if ($null -ne $rootEntry.StartTime -and [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -le 0.05) {
-            $frontier[$RootId] = $rootEntry.StartTime
+        if ($null -eq $rootEntry.StartTime -or [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -gt 0.05) {
+            # Snapshot without a usable root creation time is unverified, never an empty tree.
+            return $false
         }
+        $frontier[$RootId] = $rootEntry.StartTime
     } else {
+        if ($null -eq $RootExitTime) { return $false }
         $frontier[$RootId] = $RootStartTime
     }
     foreach ($key in @($TrackedEntries.Keys)) {
         $entry = $TrackedEntries[$key]
         if ($null -eq $entry -or $null -eq $entry.StartTime) { continue }
-        if ($byId.ContainsKey([int]$entry.Id)) {
-            # A tracked PID now owned by a different instance must not link unrelated children.
-            $live = $byId[[int]$entry.Id]
-            if ($null -eq $live.StartTime -or [Math]::Abs(($live.StartTime - $entry.StartTime).TotalSeconds) -gt 0.05) { continue }
+        if (-not $byId.ContainsKey([int]$entry.Id)) {
+            # The tracked parent is gone and its PID may already belong to another process.
+            # Without a verified live parent lifetime no new descendant can be attributed to it.
+            continue
         }
+        # A tracked PID now owned by a different instance must not link unrelated children.
+        $live = $byId[[int]$entry.Id]
+        if ($null -eq $live.StartTime -or [Math]::Abs(($live.StartTime - $entry.StartTime).TotalSeconds) -gt 0.05) { continue }
         $frontier[[int]$entry.Id] = $entry.StartTime
     }
     $added = $true
@@ -502,10 +508,9 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
     if ($rootAlive) {
         $rootEntry = $byId[$RootId]
         if ($null -eq $rootEntry.StartTime -or [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -gt 0.05) {
-            Write-Warning ("PID {0}: creation time from the process list is unknown or does not match; fallback covers only the verified root." -f $RootId)
-            $entries[$RootId] = [pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime; Tracked = $false }
+            Write-Warning ("PID {0}: creation time from the process list is unknown or does not match; process tree is unverified." -f $RootId)
             Add-GodotTrackedEntries $entries $TrackedEntries
-            return [pscustomobject]@{ State = 'verified'; Entries = @($entries.Values); Error = '' }
+            return [pscustomobject]@{ State = 'unverified'; Entries = @($entries.Values); Error = 'root creation time from the process snapshot is missing or does not match' }
         }
         $entries[$RootId] = $rootEntry
         $frontier[$RootId] = $rootEntry.StartTime
@@ -734,12 +739,13 @@ function Invoke-GodotImportCache {
                 $importJob = [IntPtr]::Zero
             }
         } else {
+            $finallyExitTime = $null
+            try { if ($importProcess.HasExited) { $finallyExitTime = $importProcess.ExitTime } } catch { $finallyExitTime = $null }
+            if ($null -ne $importStartTime) { $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries $finallyExitTime }
             try {
-                if (-not $importProcess.HasExited) {
-                    if ($null -ne $importStartTime) { $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries }
-                    $jobHandle = if ($importJobAssigned -and $importJob -ne [IntPtr]::Zero) { $importJob } else { [IntPtr]::Zero }
-                    $null = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -JobHandle $jobHandle -TrackedEntries $trackedEntries
-                }
+                # Sweep the recorded parent chain even when the root already exited (gap children).
+                $jobHandle = if ($importJobAssigned -and $importJob -ne [IntPtr]::Zero) { $importJob } else { [IntPtr]::Zero }
+                $null = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -RootExitTime $finallyExitTime -JobHandle $jobHandle -TrackedEntries $trackedEntries
             } catch { }
             if ($importJob -ne [IntPtr]::Zero) {
                 Close-GodotJob $importJob

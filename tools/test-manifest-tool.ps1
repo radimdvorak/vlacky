@@ -323,6 +323,24 @@ try {
     Assert-ManifestTest ($result.Output -match 's1:' -and $result.Output -match 's2:' -and $result.Output -match 'pass' -and $result.Output -match 'fail') 'Result changes at unchanged locations must be reported for both suites.'
     Write-Output 'PASS 12: pass/fail exchange at unchanged locations stays fatal'
 
+    # 13. Negative: a lone empty-group group-end fixture cannot move between suites under
+    # -AllowMoves without a corresponding check move or a complete group-start/group-end block.
+    $before = Join-Path $tempRoot 'empty-group-before.json'
+    $after = Join-Path $tempRoot 'empty-group-after.json'
+    $emptyEnd = New-Fixture 'group-end' 'empty' 'world-empty'
+    Write-Manifest $before @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('A') -Checks @('0,0,0') -Fixtures @($s1Start, $gStart, $gEnd, $emptyEnd)
+        s2 = New-SuiteDoc -Groups @('h1') -Labels @('B') -Checks @('0,0,0') -Fixtures @($s2Start, $hStart, $hEnd)
+    }
+    Write-Manifest $after @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('A') -Checks @('0,0,0') -Fixtures @($s1Start, $gStart, $gEnd)
+        s2 = New-SuiteDoc -Groups @('h1') -Labels @('B') -Checks @('0,0,0') -Fixtures @($s2Start, $hStart, $hEnd, $emptyEnd)
+    }
+    $result = Invoke-ManifestTool $before $after @('-AllowMoves', '-AllowFixtureChanges', '-AllowProfileChanges')
+    Assert-ManifestTest ($result.Code -eq 1) ("A lone empty-group group-end relocation must fail even with -AllowMoves (exit {0})." -f $result.Code)
+    Assert-ManifestTest ($result.Output -match 'group-end\|empty') 'The lone empty-group group-end relocation must be reported.'
+    Write-Output 'PASS 13: lone empty-group group-end relocation is rejected'
+
     Write-Output ('Manifest tool checks passed: {0} assertions.' -f $script:checks)
 } catch {
     $failedTest = $true
