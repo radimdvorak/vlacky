@@ -53,6 +53,49 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $script:SampleLimit = 25
+# Stejná pravidla jako NORMALIZATION_RULES v tests/check_manifest.gd. Aplikují se
+# při čtení manifestu, takže starší uložené manifesty jde porovnat i po přidání pravidla.
+$script:NormalizationRules = @(
+    @('median [-+]?[0-9]+(?:\.[0-9]+)? us', 'median <num> us'),
+    @('got [-+]?[0-9]+(?:\.[0-9]+)? ms', 'got <num> ms'),
+    @('wall [0-9]+ ms', 'wall <num> ms'),
+    @('limit [0-9]+, wall', 'limit <num>, wall'),
+    @('in [-+]?[0-9]+(?:\.[0-9]+)? s real', 'in <num> s real'),
+    @('bound [0-9]+, about', 'bound <num>, about'),
+    @('evaluates [0-9]+ ephemeris samples', 'evaluates <num> ephemeris samples'),
+    @('x100 clock runs [0-9]+ body updates', 'x100 clock runs <num> body updates'),
+    @('in 60 steps \(got [0-9]+\)', 'in 60 steps (got <num>)'),
+    @('rebuilds [0-9]+ times in 40 steps', 'rebuilds <num> times in 40 steps'),
+    @('no new ephemeris \(got [0-9]+\)', 'no new ephemeris (got <num>)'),
+    @('evaluates no ephemeris \(got [0-9]+\)', 'evaluates no ephemeris (got <num>)'),
+    @('inside the real window \(got [0-9]+\)', 'inside the real window (got <num>)'),
+    @('stays throttled \(got [0-9]+\)', 'stays throttled (got <num>)'),
+    @('next pair \(got [0-9]+\)', 'next pair (got <num>)'),
+    @('quickly \([0-9]+ ms\)', 'quickly (<num> ms)'),
+    @('finishes \([0-9]+ ms\)', 'finishes (<num> ms)'),
+    @('@Node2D@[0-9]+:<Node2D#[0-9]+>', '@Node2D:<Node2D>'),
+    @('in place \([0-9]+ creates, [0-9]+ updates\)', 'in place (<num> creates, <num> updates)'),
+    @('\(snapshot \{.*\}\)', '(snapshot <state>)'),
+    @('advances with the travelled distance \([0-9.]+ -> [0-9.]+\)', 'advances with the travelled distance (<num> -> <num>)'),
+    @('DTO bob \(peak [0-9.]+ m\)', 'DTO bob (peak <num> m)'),
+    @('full strength \(residual [0-9.]+ m\)', 'full strength (residual <num> m)'),
+    @('\(max slots seen [0-9]+\)', '(max slots seen <num>)'),
+    @('JD forward \(count [0-9]+, step [0-9.]+ s\)', 'JD forward (count <num>, step <num> s)'),
+    @('no synchronous sun_events \(sync count [0-9]+, warm-up [0-9]+\)', 'no synchronous sun_events (sync count <num>, warm-up <num>)'),
+    @('\(@Button@[0-9]+\)', '(@Button@<num>)'),
+    @('\(\[[0-9]+, [0-9]+, [0-9]+\] -> \[[0-9]+, [0-9]+, [0-9]+\]\)', '(<lods> -> <lods>)'),
+    @('box-style cache stays within its limit \([0-9]+\)', 'box-style cache stays within its limit (<num>)'),
+    @('\(id [0-9]+ -> [0-9]+\)', '(id <num> -> <num>)'),
+    @('never the same piece twice in a row \([0-9]+ of 100\)', 'never the same piece twice in a row (<num> of 100)')
+)
+
+function Normalize-ManifestLabel([string]$label) {
+    $normalized = $label
+    foreach ($rule in $script:NormalizationRules) {
+        $normalized = [regex]::Replace($normalized, $rule[0], $rule[1])
+    }
+    return $normalized
+}
 
 function Write-SampleList([string]$title, $items) {
     $list = @($items)
@@ -225,7 +268,7 @@ function Get-SuiteStats($suiteDoc) {
     $groups = @($suiteDoc.groups)
     $stats = @{}
     foreach ($check in @($suiteDoc.checks)) {
-        $label = [string]$labels[[int]$check[1]]
+        $label = Normalize-ManifestLabel ([string]$labels[[int]$check[1]])
         $failed = ([int]$check[2] -ne 0)
         $group = [string]$groups[[int]$check[0]]
         if (-not $stats.ContainsKey($label)) {

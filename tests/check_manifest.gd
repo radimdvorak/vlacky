@@ -34,6 +34,11 @@ const NORMALIZATION_RULES := [
 	["\\(max slots seen [0-9]+\\)", "(max slots seen <num>)"],
 	["JD forward \\(count [0-9]+, step [0-9.]+ s\\)", "JD forward (count <num>, step <num> s)"],
 	["no synchronous sun_events \\(sync count [0-9]+, warm-up [0-9]+\\)", "no synchronous sun_events (sync count <num>, warm-up <num>)"],
+	["\\(@Button@[0-9]+\\)", "(@Button@<num>)"],
+	["\\(\\[[0-9]+, [0-9]+, [0-9]+\\] -> \\[[0-9]+, [0-9]+, [0-9]+\\]\\)", "(<lods> -> <lods>)"],
+	["box-style cache stays within its limit \\([0-9]+\\)", "box-style cache stays within its limit (<num>)"],
+	["\\(id [0-9]+ -> [0-9]+\\)", "(id <num> -> <num>)"],
+	["never the same piece twice in a row \\([0-9]+ of 100\\)", "never the same piece twice in a row (<num> of 100)"],
 ]
 
 static var _normalizers: Array = []
