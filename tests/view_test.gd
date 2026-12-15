@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
@@ -22,6 +23,15 @@ const Probe := preload("res://scripts/cpu_probe.gd")
 var _world: Main
 var _failures := 0
 var _checks := 0
+var _manifest := CheckManifest.new()
+var _timing_enabled := false
+var _timing_running := false
+var _timing_current := "_run"
+var _timing_span_start := 0
+var _timing_span_checks := 0
+var _timing_order: Array = []
+var _timing_ms: Dictionary = {}
+var _timing_checks_by_group: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -29,6 +39,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	_timing_enabled = ("--timing" in OS.get_cmdline_user_args()) or OS.get_environment("VLACKY_VIEW_TIMING") == "1"
 	var figure_output := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--figure-renders="): figure_output = arg.trim_prefix("--figure-renders=")
@@ -111,29 +122,70 @@ func _run() -> void:
 			await _env_3d_screenshots(arg.trim_prefix("--sky-ui-3d-screenshot="))
 			await _finish()
 			return
+	_timing_begin_run()
+	_group_begin("bridge_height_view_checks.run_quick")
 	await preload("res://tests/bridge_height_view_checks.gd").run_quick(self)
+	_group_end()
 	_world = await TestSupport.fresh_world(self, _world)
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.set_group("_run")
 	var Action = Main.Toolbar.Action
 	var toolbar = _world._toolbar
 	_check(toolbar._view_map.is_visible_in_tree() and toolbar._view_3d.is_visible_in_tree() and not toolbar._view_3d.selected and toolbar._view_map.selected and _world.view_mode == null, "2D and 3D buttons are ready; no 3D view exists before first use")
+	_group_begin("_graphics_settings_checks")
 	_graphics_settings_checks()
+	_group_end()
+	_group_begin("_shared_constant_checks")
 	_shared_constant_checks()
+	_group_end()
+	_group_begin("road_surface_checks.run")
 	preload("res://tests/road_surface_checks.gd").run(_check)
+	_group_end()
+	_group_begin("ballast_bed_checks.run")
 	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
+	_group_end()
+	_group_begin("rail_strip_checks.run")
 	preload("res://tests/rail_strip_checks.gd").run(_check)
+	_group_end()
+	_group_begin("astronomy_checks.run")
 	preload("res://tests/astronomy_checks.gd").run(_check)
+	_group_end()
+	_group_begin("sun_moon_checks.run")
 	preload("res://tests/sun_moon_checks.gd").run(_check)
+	_group_end()
+	_group_begin("milky_way_checks.run")
 	preload("res://tests/milky_way_checks.gd").run(_check)
+	_group_end()
+	_group_begin("planet_checks.run")
 	preload("res://tests/planet_checks.gd").run(_check)
+	_group_end()
+	_group_begin("deep_sky_integration_checks.run")
 	preload("res://tests/deep_sky_integration_checks.gd").run(_check)
+	_group_end()
+	_group_begin("deep_sky_integration_checks.run_in_tree")
 	await preload("res://tests/deep_sky_integration_checks.gd").run_in_tree(self, _check)
+	_group_end()
+	_group_begin("constellation_checks.run")
 	preload("res://tests/constellation_checks.gd").run(_check)
+	_group_end()
+	_group_begin("constellation_checks.run_in_tree")
 	await preload("res://tests/constellation_checks.gd").run_in_tree(self, _check)
+	_group_end()
+	_group_begin("visibility_checks.run")
 	preload("res://tests/visibility_checks.gd").run(_check)
+	_group_end()
+	_group_begin("_day_clock_checks")
 	_day_clock_checks(toolbar)
+	_group_end()
+	_group_begin("_palette_layer_checks")
 	_palette_layer_checks()
+	_group_end()
+	_group_begin("_finished_feature_veil_checks")
 	await _finished_feature_veil_checks()
+	_group_end()
+	_group_begin("_grove_cache_checks")
 	_grove_cache_checks()
+	_group_end()
 	toolbar.activate(Action.WORLD)
 	await process_frame
 	var shadows_button: Control = toolbar._buttons[Action.SHADOWS_3D]
@@ -166,11 +218,21 @@ func _run() -> void:
 	toolbar.activate(Action.HOME)
 	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
 	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
+	_group_begin("_day_clock_3d_checks")
 	await _day_clock_3d_checks(toolbar)
+	_group_end()
+	_group_begin("_sky_panel_3d_checks")
 	await _sky_panel_3d_checks()
+	_group_end()
+	_group_begin("_sky_explorer_checks")
 	await _sky_explorer_checks()
+	_group_end()
+	_group_begin("_telescope_checks")
 	await _telescope_checks()
+	_group_end()
+	_group_begin("_standard_renderer_tree_checks")
 	await _standard_renderer_tree_checks(toolbar)
+	_group_end()
 	toolbar.activate(Action.VIEW_MAP)
 	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
 
@@ -184,7 +246,9 @@ func _run() -> void:
 	_check(_world._trains.size() == 1, "Fixture places a train on the loop")
 	await process_frame
 	_check(toolbar.cab_available, "Cab view becomes available with a vehicle")
+	_group_begin("shadow_compatibility_checks.run")
 	await preload("res://tests/shadow_compatibility_checks.gd").run(self, _world.world_state, _check)
+	_group_end()
 	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
 	_world._select_tool(Action.CAR)
 	_world._place_car(Vector2(400, 633))
@@ -219,7 +283,9 @@ func _run() -> void:
 	_check(not view.view.scenery.clear_at(Vector2(360, 680)), "3D vegetation keeps clear of a drawn footpath")
 	_check(is_equal_approx(WorldView.WALKWAY_HEIGHT, 0.002) and is_equal_approx(WorldView.ROAD_SHOULDER_HEIGHT, 0.004) and is_equal_approx(WorldView.ROAD_ASPHALT_HEIGHT, 0.008) and is_equal_approx(WorldView.ROAD_MARK_HEIGHT, 0.012) and is_equal_approx(WorldView.FOREST_ROAD_HEIGHT, 0.014) and is_equal_approx(WorldView.RAIL_BED_HEIGHT, 0.020), "3D ground layers keep their original heights with footpaths just above the terrain")
 	_check(WorldView.WALKWAY_HEIGHT < WorldView.ROAD_SHOULDER_HEIGHT, "Footpaths stay below the road shoulder")
+	_group_begin("_sync_cache_checks")
 	await _sync_cache_checks(view)
+	_group_end()
 	var fake_geometry := State.Geometry.new()
 	fake_geometry.walkways = [
 		PackedVector2Array([Vector2(400, 620), Vector2(880, 620)]),
@@ -287,9 +353,15 @@ func _run() -> void:
 	_world.world_state.notify_edited()
 	await view.view.ensure_built(_world.world_state, true)
 	_check(view.view.geometry_builds > warm_builds, "A footpath edit rebuilds the static 3D world")
+	_group_begin("_infrastructure_cache_checks")
 	_infrastructure_cache_checks(view.view)
+	_group_end()
+	_group_begin("_landscape_bridge_cache_checks")
 	await _landscape_bridge_cache_checks(view.view)
+	_group_end()
+	_group_begin("_cold_rebuild_cache_checks")
 	await _cold_rebuild_cache_checks(view.view)
+	_group_end()
 	var builds: int = view.view.geometry_builds
 	toolbar.activate(Action.WORLD)
 	await process_frame
@@ -307,16 +379,28 @@ func _run() -> void:
 	var distance: float = view._distance
 	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 380))
 	_check(view._distance < distance and _world._camera.zoom == Vector2.ONE * 0.8, "Wheel zooms the 3D camera, not the hidden map")
+	_group_begin("_overview_focus_checks")
 	await _overview_focus_checks(view)
+	_group_end()
 	_tap(toolbar._pause.get_global_rect().get_center())
 	_check(_world.simulation_paused, "Top toolbar still works in 3D")
 	_tap(Vector2(640, 380))
 	_check(not _world.simulation_paused and _world.in_3d(), "A tap in 3D resumes a paused game like on the map")
+	_group_begin("_picking_checks")
 	_picking_checks(view)
+	_group_end()
+	_group_begin("_guard_checks")
 	_guard_checks(view)
+	_group_end()
+	_group_begin("_house_variant_checks")
 	_house_variant_checks()
+	_group_end()
+	_group_begin("_moving_car_checks")
 	_moving_car_checks(view)
+	_group_end()
+	_group_begin("_cab_heading_checks")
 	_cab_heading_checks(view)
+	_group_end()
 
 	view._cab_button.pressed.emit()
 	var locomotive: int = _world._trains[0].cars[0].get_instance_id()
@@ -331,11 +415,21 @@ func _run() -> void:
 	_check(view.mode == ViewMode.LANDSCAPE and view._bird_button.chosen and not view._cab_button.chosen, "The bottom bird's-eye button leaves the cab")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
+	_group_begin("_env_panel_3d_checks")
 	await _env_panel_3d_checks()
+	_group_end()
+	_group_begin("_modal_input_lock_checks")
 	await _modal_input_lock_checks(view)
+	_group_end()
+	_group_begin("_sky_explorer_cab_checks")
 	await _sky_explorer_cab_checks(view)
+	_group_end()
+	_group_begin("_hud_touch_checks")
 	await _hud_touch_checks(view)
+	_group_end()
+	_group_begin("_pointer_stick_checks")
 	await _pointer_stick_checks(view)
+	_group_end()
 	toolbar.activate(Action.VIEW_MAP)
 	toolbar.activate(Action.VIEW_3D)
 	_check(view.mode == ViewMode.CAB and toolbar._view_3d.selected, "The 3D button reopens the last used 3D view")
@@ -347,11 +441,21 @@ func _run() -> void:
 	_check(view._look_yaw > 0.1, "Dragging in the cab looks around")
 	view.reset_look()
 	_check(view._look_yaw == 0.0, "Forward button looks ahead again")
+	_group_begin("_vehicle_drive_checks")
 	await _vehicle_drive_checks(view)
+	_group_end()
+	_group_begin("_lamp_lod_checks")
 	await _lamp_lod_checks()
+	_group_end()
+	_group_begin("_cab_picker_checks")
 	await _cab_picker_checks(view)
+	_group_end()
+	_group_begin("_chase_and_turn_checks")
 	await _chase_and_turn_checks(view)
+	_group_end()
+	_group_begin("_figure_camera_checks")
 	_figure_camera_checks(view)
+	_group_end()
 	_world._return_to_railway()
 	_check(not _world.in_3d(), "The target in a cab still returns to the map")
 	view.set_mode(ViewMode.CAB, locomotive)
@@ -359,8 +463,12 @@ func _run() -> void:
 	_world._weather_effects._process(1)
 	view.view.sync()
 	_check(_world._weather_effects.spatial_view and _world._weather_effects._rain.visibility_layer == ViewMode.OVERLAY_BIT and _world._weather_effects.layer > view._layer.layer, "Game weather renders above 3D and below the toolbar")
+	_group_begin("_snow_motion_checks")
 	_snow_motion_checks(view)
+	_group_end()
+	_group_begin("painted_view_checks.run")
 	await preload("res://tests/painted_view_checks.gd").run(self, _world, _check)
+	_group_end()
 	var geometry_builds: int = view.view.geometry_builds
 	_world._set_evening(true)
 	view.view.sync()
@@ -396,39 +504,140 @@ func _run() -> void:
 	_check(_world._camera.position == Vector2(-60, 25) and _world._camera.zoom == Vector2.ONE * 1.2, "Map view returns to the same 2D camera")
 	var after := Main.WorldStore.capture(_world)
 	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
+	_group_begin("_culled_figure_checks")
 	await _culled_figure_checks(toolbar)
+	_group_end()
+	_group_begin("_season_auto_view_checks")
 	await _season_auto_view_checks(toolbar)
+	_group_end()
+	_group_begin("_crossing_gate_checks")
 	await _crossing_gate_checks()
+	_group_end()
 	var cull_checks = load("res://tests/cull_render_checks.gd")
 	var perf_fixes = load("res://experiments/view3d/perf_fixes.gd")
 	perf_fixes.reset()
 	var production_fixes: String = perf_fixes.label()
+	_group_begin("cull_render_checks.run")
 	await cull_checks.run(self)
+	_group_end()
 	# Checked before any extra cleanup: run() itself must leave the map and production fixes behind.
 	_check(root.canvas_cull_mask == ViewMode.ALL_LAYERS and perf_fixes.label() == production_fixes,
 		"The cull checks leave the map visible with every production fix on")
+	_group_begin("cull_render_checks.cleanup")
 	await cull_checks.cleanup(self)
+	_group_end()
+	_group_begin("character_lod_checks.run")
 	await preload("res://tests/character_lod_checks.gd").run(self, _check)
+	_group_end()
+	_group_begin("bus_terminal_view_checks.run")
 	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("garden_view_checks.run")
 	await preload("res://tests/garden_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("playground_view_checks.run")
 	await preload("res://tests/playground_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("boat_view_checks.run")
 	await preload("res://tests/boat_view_checks.gd").run(self)
+	_group_end()
 
+	_group_begin("lamp_checks.view")
 	await preload("res://tests/lamp_checks.gd").view(self, _check)
+	_group_end()
+	_group_begin("snowman_checks.view")
 	await preload("res://tests/snowman_checks.gd").view(self, _check)
+	_group_end()
+	_group_begin("walkway_crossing_view_checks.run")
 	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("christmas_view_checks.run")
 	await preload("res://tests/christmas_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("smoke_variants_checks.run")
 	await preload("res://tests/smoke_variants_checks.gd").run(self)
+	_group_end()
+	_group_begin("_render_options_checks")
 	await _render_options_checks()
+	_group_end()
+	_group_begin("_time_sky_fix_checks")
 	await _time_sky_fix_checks()
+	_group_end()
+	_group_begin("_dst_panel_modes_checks")
 	await _dst_panel_modes_checks()
+	_group_end()
+	_group_begin("_auto_off_window_edge_checks")
 	await _auto_off_window_edge_checks()
+	_group_end()
+	_group_begin("_day_events_prefetch_checks")
 	await _day_events_prefetch_checks()
+	_group_end()
+	_group_begin("_input_stress_checks")
 	await _input_stress_checks(_world.view_mode)
+	_group_end()
 	await _finish()
 
 
+func _timing_begin_run() -> void:
+	_timing_running = _timing_enabled
+	_timing_current = "_run"
+	_timing_span_start = Time.get_ticks_usec()
+	_timing_span_checks = _checks
+
+
+func _timing_close_span() -> void:
+	if not _timing_running:
+		return
+	var now := Time.get_ticks_usec()
+	var elapsed_ms := float(now - _timing_span_start) / 1000.0
+	var delta_checks := _checks - _timing_span_checks
+	if not _timing_ms.has(_timing_current):
+		_timing_order.append(_timing_current)
+		_timing_ms[_timing_current] = 0.0
+		_timing_checks_by_group[_timing_current] = 0
+	_timing_ms[_timing_current] += elapsed_ms
+	_timing_checks_by_group[_timing_current] += delta_checks
+	_timing_span_start = now
+	_timing_span_checks = _checks
+
+
+func _group_begin(group_name: String) -> void:
+	if _timing_running:
+		_timing_close_span()
+	_timing_current = group_name
+	_manifest.set_group(group_name)
+	if _manifest.enabled():
+		_manifest.fixture("group-start", CheckManifest.fixture_signature(_world))
+	if _timing_running:
+		_timing_span_start = Time.get_ticks_usec()
+		_timing_span_checks = _checks
+
+
+func _group_end() -> void:
+	if _timing_running:
+		_timing_close_span()
+	if _manifest.enabled():
+		_manifest.fixture("group-end", CheckManifest.fixture_signature(_world))
+	_manifest.set_group("_run")
+	_timing_current = "_run"
+	if _timing_running:
+		_timing_span_start = Time.get_ticks_usec()
+		_timing_span_checks = _checks
+
+
+func _timing_report() -> void:
+	if not _timing_running:
+		return
+	_timing_close_span()
+	_timing_running = false
+	print("VIEW_TIMING suite\tgroup\tms\tchecks")
+	for group_name in _timing_order:
+		print("VIEW_TIMING view\t%s\t%.1f\t%d" % [group_name, float(_timing_ms[group_name]), int(_timing_checks_by_group[group_name])])
+
+
 func _finish() -> void:
+	if _timing_running:
+		_timing_report()
 	for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 	await create_timer(0.05).timeout
 	_world.queue_free()
@@ -436,6 +645,7 @@ func _finish() -> void:
 	# The audio mixer may still own WAV playback after the players are freed.
 	# Headless process frames alone need not give its real thread a full cycle.
 	await create_timer(0.1).timeout
+	_manifest.finish()
 	print("Views: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -5737,6 +5947,7 @@ func _tap(pos: Vector2) -> void:
 
 
 func _check(condition: bool, label: String) -> void:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1

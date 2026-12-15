@@ -116,6 +116,46 @@ if ($bomFiles.Count -gt 0) {
     $bomFiles | ForEach-Object { Write-Output ('  ' + $_) }
     exit 1
 }
+function Invoke-GitText([string[]]$arguments) {
+    # Missing git or a non-repository directory must never fail the test run.
+    try {
+        $git = Get-Command git -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $git) { return $null }
+        $previousPreference = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $output = & $git.Source @arguments 2>$null
+            if ($LASTEXITCODE -ne 0) { return $null }
+            return (($output | ForEach-Object { [string]$_ }) -join "`n")
+        } finally {
+            $ErrorActionPreference = $previousPreference
+        }
+    } catch {
+        return $null
+    }
+}
+function Get-ResultProvenance() {
+    $commit = Invoke-GitText @('rev-parse', 'HEAD')
+    if ($null -ne $commit) { $commit = $commit.Trim() }
+    if ([string]::IsNullOrWhiteSpace($commit)) { $commit = $null }
+    $status = Invoke-GitText @('status', '--porcelain')
+    $diff = Invoke-GitText @('diff', 'HEAD')
+    if ($null -eq $status -or $null -eq $diff) {
+        return [pscustomobject]@{ Commit = $commit; Dirty = $null; DiffHash = $null }
+    }
+    $dirty = -not [string]::IsNullOrWhiteSpace($status)
+    $diffHash = $null
+    if ($dirty) {
+        $sha = [Security.Cryptography.SHA256]::Create()
+        try {
+            $bytes = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff HEAD ---`n" + $diff)
+            $diffHash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 12)
+        } finally {
+            $sha.Dispose()
+        }
+    }
+    return [pscustomobject]@{ Commit = $commit; Dirty = $dirty; DiffHash = $diffHash }
+}
 $logDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tests-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
 # A fresh worktree has no .godot/imported, and an old cache can miss files that a new .import
@@ -185,6 +225,29 @@ $pending = [Collections.Generic.Queue[string]]::new()
 foreach ($name in $selected) { $pending.Enqueue($name) }
 $running = [Collections.ArrayList]::new()
 $results = [Collections.ArrayList]::new()
+$provenance = Get-ResultProvenance
+$godotVersion = $null
+try {
+    $previousPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $versionLine = & $Godot --version 2>$null | Select-Object -First 1
+        if ($null -ne $versionLine) { $godotVersion = ([string]$versionLine).Trim() }
+    } finally {
+        $ErrorActionPreference = $previousPreference
+    }
+} catch {
+    $godotVersion = $null
+}
+$startedAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+# Manifest recorder: profile membership is generated from $profiles above, never maintained by hand.
+$profilesForManifest = [ordered]@{}
+foreach ($entry in $profiles.GetEnumerator()) { $profilesForManifest[$entry.Key] = @($entry.Value) }
+$env:VLACKY_CHECK_PROFILES = ($profilesForManifest | ConvertTo-Json -Depth 4 -Compress)
+if ($null -ne $provenance.Commit) { $env:VLACKY_CHECK_COMMIT = $provenance.Commit } else { $env:VLACKY_CHECK_COMMIT = '' }
+$freeWorkers = [Collections.Generic.List[int]]::new()
+for ($worker = 1; $worker -le $Jobs; $worker++) { $freeWorkers.Add($worker) }
+$launchOrder = 0
 $totalWatch = [Diagnostics.Stopwatch]::StartNew()
 Write-Output ('Running {0} suites ({1}, {2} workers)' -f $selected.Count, $(if ($Suite) { 'selected' } else { $Profile }), $Jobs)
 try {
@@ -197,15 +260,21 @@ try {
             $arguments = @('--headless', '--path', ('"{0}"' -f $projectRoot), '--log-file', ('"{0}"' -f $engineLog), '--script', "res://tests/${name}_test.gd")
             $smoke = -not $Suite -and $Profile -eq 'Quick' -and $name -eq 'advanced_play'
             if ($smoke) { $arguments += @('--', '--smoke') }
+            $env:VLACKY_CHECK_SUITE = $name
+            $env:VLACKY_CHECK_MODE = $(if ($smoke) { 'smoke' } else { 'full' })
+            $startOffset = [math]::Round($totalWatch.Elapsed.TotalSeconds, 3)
+            $worker = $freeWorkers[0]
+            $freeWorkers.RemoveAt(0)
+            $launchOrder++
             $process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
             # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
             $null = $process.Handle
-            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog })
+            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog; Worker = $worker; Order = $launchOrder; StartOffset = $startOffset })
         }
         foreach ($task in $running.ToArray()) {
             $task.Process.Refresh()
             $timedOut = -not $task.Process.HasExited -and $task.Watch.Elapsed.TotalSeconds -gt $task.Timeout
-            if ($timedOut) { Stop-Process -InputObject $task.Process -Force }
+            if ($timedOut) { $null = Stop-GodotProcessTree $task.Process.Id }
             if (-not $task.Process.HasExited) { continue }
             $task.Process.WaitForExit()
             # After a forced stop, PowerShell may still be closing the redirected logs.
@@ -217,7 +286,8 @@ try {
             $passed = -not $timedOut -and $task.Process.ExitCode -eq 0 -and $summary.Success -and [int]$summary.Groups[2].Value -eq 0 -and -not $scriptError
             $checks = if ($summary.Success) { [int]$summary.Groups[1].Value } else { 0 }
             $elapsed = $task.Watch.Elapsed.TotalSeconds
-            $null = $results.Add([pscustomobject]@{ Name = $task.Name; Mode = $(if ($task.Smoke) { 'smoke' } else { 'full' }); Passed = $passed; Checks = $checks; Seconds = $elapsed; TimedOut = $timedOut; ExitCode = $task.Process.ExitCode; ScriptErrors = $scriptError })
+            $endOffset = [math]::Round($totalWatch.Elapsed.TotalSeconds, 3)
+            $null = $results.Add([pscustomobject]@{ Name = $task.Name; Mode = $(if ($task.Smoke) { 'smoke' } else { 'full' }); Passed = $passed; Checks = $checks; Seconds = $elapsed; TimedOut = $timedOut; ExitCode = $task.Process.ExitCode; ScriptErrors = $scriptError; Timeout = $task.Timeout; StartOffsetSeconds = $task.StartOffset; EndOffsetSeconds = $endOffset; Worker = $task.Worker; Order = $task.Order })
             $label = $task.Name + $(if ($task.Smoke) { ' (smoke)' } else { '' })
             Write-Output ('[{0}] {1,-22} {2,3} checks {3,5:N2}s' -f $(if ($passed) { 'PASS' } else { 'FAIL' }), $label, $checks, $elapsed)
             if (-not $passed) {
@@ -226,20 +296,21 @@ try {
                 if (-not $timedOut) { Write-FailureSummary $label $text }
             }
             $running.Remove($task)
+            $freeWorkers.Add($task.Worker)
             $task.Process.Dispose()
         }
         if ($running.Count -gt 0) { Start-Sleep -Milliseconds 20 }
     }
 } finally {
-    # Stop only processes started by this invocation, including on interruption.
+    # Stop only the process trees started by this invocation, including on interruption.
     foreach ($task in $running.ToArray()) {
-        if (-not $task.Process.HasExited) { Stop-Process -InputObject $task.Process -Force -ErrorAction SilentlyContinue }
+        if (-not $task.Process.HasExited) { $null = Stop-GodotProcessTree $task.Process.Id }
         $task.Process.Dispose()
     }
 }
 $failed = @($results | Where-Object { -not $_.Passed }).Count
 $checkCount = ($results | Measure-Object -Property Checks -Sum).Sum
-$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Suites = @($results.ToArray()) }
+$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenance.Commit; Dirty = $provenance.Dirty; DiffHash = $provenance.DiffHash; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
 $reportPath = Join-Path $logDirectory 'results.json'
 [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 Write-Output ('Result: {0} checks, {1} failed suites, {2:N2}s total' -f $checkCount, $failed, $totalWatch.Elapsed.TotalSeconds)

@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const Store := Main.WorldStore
 const Action := Main.Toolbar.Action
 const AudioSettings := preload("res://scripts/audio_settings.gd")
@@ -13,6 +14,7 @@ var _world: Main
 var _directory: String
 var _checks := 0
 var _failures := 0
+var _manifest := CheckManifest.new()
 
 
 func _initialize() -> void:
@@ -2081,6 +2083,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 		_world._autosave_min_interval = 0
 	for train in _world._trains:
 		train.set_process(false)
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 
 
 func _finish() -> void:
@@ -2095,6 +2098,7 @@ func _finish() -> void:
 	for name in DirAccess.get_files_at(_directory):
 		DirAccess.remove_absolute(_directory.path_join(name))
 	DirAccess.remove_absolute(_directory)
+	_manifest.finish()
 	print("World store: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -2166,6 +2170,7 @@ func _same(a, b) -> bool:
 
 
 func _check(condition: bool, label: String) -> bool:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1

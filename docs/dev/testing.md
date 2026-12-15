@@ -66,6 +66,14 @@ Výchozí časový limit je 30 s. Vyšší mají `play_traffic` (300 s), `play_r
 
 ## Výsledky a porovnání
 
-- `results.json` v `%TEMP%\vlacky-tests-<guid>\` obsahuje `Profile`, `Jobs`, `Seconds`, `Checks`, `FailedSuites` a pole `Suites` s výsledky sad.
+- `results.json` v `%TEMP%\vlacky-tests-<guid>\` obsahuje `Profile`, `Jobs`, `Seconds`, `Checks`, `FailedSuites` a pole `Suites` s výsledky sad. Nově nese také provenienci: `Commit` (plný SHA `HEAD`), `Dirty` (bool podle `git status --porcelain`), `DiffHash` (krátký SHA-256 necommitnutého stavu, jen když je špinavý strom), `StartedAt` (ISO 8601 UTC začátek běhu sad, stejný nulový bod jako offsety a `Seconds`), `GodotVersion` (řádek `--version`), `TimeoutSeconds` (přepis, `0` = výchozí limity). Bez dostupného gitu jsou hodnoty `null` a běh neselže. Každá sada má `Timeout` (skutečný limit po přepisu), `StartOffsetSeconds`/`EndOffsetSeconds` vůči začátku běhu, `Worker` a pořadí spuštění `Order`.
 - Porovnávej jen stejné profily, stejný počet kontrol a stejný počet workerů. Rychlejší `Quick` nenahrazuje `Full`.
 - Naměřená čísla zapisuj do `work/`, neodhaduj je.
+
+## Manifest kontrol, fixtury a časy skupin
+
+- Zapnutí je jen opt-in: `VLACKY_CHECK_MANIFEST=<adresář>` (nebo `<soubor>.json`). Každá sada pak při `_check` zapíše svůj manifest (`<sada>.json`) ze společného `tests/check_manifest.gd`; bez proměnné se chování, počty ani výsledky kontrol nemění.
+- Sloučení a porovnání: `tools/test-manifest.ps1 -Merge <adresář> -Out <manifest.json>` a `tools/test-manifest.ps1 -Before <před.json> -After <po.json> [-Remap "view=astronomy"] [-AllowMoves]`. Porovnává multiset normalizovaných labelů po sadách i globálně, počty, výsledky, profily z `$profiles` v `tests/run.ps1`, podpisy fixtur a hlásí kontroly, které změnily sadu; exit 1 při nepovoleném rozdílu. Normalizace nahrazuje jen měřená čísla labelů (časové údaje typu `median … us`, `wall … ms`, `… s real`).
+- Podpis fixtury (`CheckManifest.fixture_signature`) je SHA-256 statické části `WorldStore.capture` (trasy, stavby bez animovaných houpaček/kolotočů a růstu záhonů, krajina, silnice, chodníky, toky, přejezdy) + denní fáze, sezóna, počasí, Vánoce, vzhled, nástroj, pauza, nastavení 3D/grafiky (stíny, FPS čtení, sledovací kamera, šetřič baterie, mřížka, magnet), kamera, režim pohledu a počty entit. Měnící se hodnoty (pozice vlaků/aut, `day_progress`, odpočet sezóny, fáze animací) vynechává, aby byl podpis mezi běhy stejný. Sady zapisují `suite-start`, `view` navíc `group-start`/`group-end` pro každou logickou skupinu v `_run()`.
+- Základní manifest a tabulka časů `view` jsou v `work/testing-productivity/` (popis viz tamní `README.md`).
+- Časy skupin `view`: `VLACKY_VIEW_TIMING=1` nebo user arg `--timing` (např. `.\tests\run.ps1 -Suite view -Jobs 1` s prostředím); bez zapnutí se nic neměří ani nevypisuje. Řádky `VIEW_TIMING view<TAB>skupina<TAB>ms<TAB>kontrol` jdou do stdout/logu sady.

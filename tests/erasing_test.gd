@@ -3,11 +3,13 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const Action := Main.Toolbar.Action
 
 var _world: Main
 var _checks := 0
 var _failures := 0
+var _manifest := CheckManifest.new()
 
 
 func _initialize() -> void:
@@ -289,6 +291,7 @@ func _run() -> void:
 
 func _fresh_world() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 
 
 func _finish() -> void:
@@ -297,11 +300,13 @@ func _finish() -> void:
 	await create_timer(0.1).timeout
 	_world.queue_free()
 	await process_frame
+	_manifest.finish()
 	print("Erasing: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
 
 func _check(condition: bool, label: String) -> bool:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1

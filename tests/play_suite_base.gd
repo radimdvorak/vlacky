@@ -3,10 +3,12 @@ extends SceneTree
 ## Sady dědí z tohoto souboru a přepisují jen `_run`.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const Action := Main.Toolbar.Action
 var _world: Main
 var _checks := 0
 var _failures := 0
+var _manifest := CheckManifest.new()
 var _saved_buses: Dictionary = {}
 var _suite_label := "Play"
 ## Název scénáře, který právě běží; každé selhání kontroly ho uvede v hlášení.
@@ -131,6 +133,7 @@ func _fresh() -> void:
 	_world = await Support.fresh_world(self, _world, true, true)
 	# Headless runs report a minimised window; music rules are checked against a visible one.
 	_world._soundscape.set_window_probe(func(): return false)
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 
 
 ## Levels of the audio buses the game and the tests touch; the run puts them back at its end.
@@ -155,11 +158,13 @@ func _finish() -> void:
 	# Let Godot's audio mixer thread release stopped Ogg/WAV playbacks before exit.
 	await create_timer(0.15).timeout
 	for bus in _saved_buses: AudioServer.set_bus_volume_db(AudioServer.get_bus_index(bus), _saved_buses[bus])
+	_manifest.finish()
 	print("%s: %d checks, %d failures" % [_suite_label, _checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
 
 func _check(ok: bool, label: String) -> void:
+	_manifest.record(ok, label)
 	_checks += 1
 	if not ok:
 		_failures += 1

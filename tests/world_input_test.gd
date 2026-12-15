@@ -2,10 +2,12 @@ extends SceneTree
 ## Regrese skutečného vstupu přes viewport, včetně souřadnic po posunu kamery.
 
 const Main := preload("res://scripts/main.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 
 var _world: Main
 var _failures := 0
 var _checks := 0
+var _manifest := CheckManifest.new()
 
 
 func _escape_construction() -> void:
@@ -722,6 +724,7 @@ func _run() -> void:
 	root.add_child(_world)
 	await process_frame
 	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 	_check(_world._screen_to_world(Vector2(200, 100)).is_equal_approx(Vector2(200, 100)), "Initial world origin")
 	_check(not Input.emulate_touch_from_mouse and not Input.emulate_mouse_from_touch, "No duplicate emulated input")
 
@@ -866,11 +869,13 @@ func _run() -> void:
 	await process_frame
 	# Audio mixer also releases playback references after the players are freed.
 	await create_timer(0.1).timeout
+	_manifest.finish()
 	print("World input: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
 
 func _check(condition: bool, label: String) -> void:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1

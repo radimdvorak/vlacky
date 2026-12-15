@@ -3,6 +3,7 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const Action := Main.Toolbar.Action
 const RoadArt := preload("res://scripts/road_art.gd")
 const DrawBatch := preload("res://scripts/draw_batch.gd")
@@ -17,6 +18,7 @@ const Christmas := preload("res://tests/christmas_checks.gd")
 var _world: Main
 var _checks := 0
 var _failures := 0
+var _manifest := CheckManifest.new()
 
 
 func _building_aids() -> void:
@@ -530,6 +532,7 @@ func _run() -> void:
 	root.add_child(_world)
 	await process_frame
 	await process_frame
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 	_check(_world._tool == Action.HAND and _world._toolbar._buttons[Action.HAND].selected, "Hand mode is the initial tool")
 	_world._select_tool(Action.TRACK)
 	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Empty history disables undo")
@@ -722,6 +725,7 @@ func _run() -> void:
 	await create_timer(0.1).timeout
 	_world.queue_free()
 	await process_frame
+	_manifest.finish()
 	print("Building: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -3719,6 +3723,7 @@ func _tap_crossings() -> void:
 
 
 func _check(condition: bool, label: String) -> void:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1

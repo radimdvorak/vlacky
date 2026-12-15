@@ -3,12 +3,14 @@ extends SceneTree
 
 const Main := preload("res://scripts/main.gd")
 const TestSupport := preload("res://tests/test_support.gd")
+const CheckManifest := preload("res://tests/check_manifest.gd")
 const PersonLooks := preload("res://scripts/person_looks.gd")
 const Action := Main.Toolbar.Action
 
 var _world: Main
 var _checks := 0
 var _failures := 0
+var _manifest := CheckManifest.new()
 
 
 func _initialize() -> void:
@@ -25,6 +27,7 @@ func _run() -> void:
 	await process_frame
 	_world._select_tool(Main.Toolbar.Action.TRACK)
 	await process_frame  # dokončit odložené rozložení lišty i v headless běhu
+	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
 	_draw_route(340)
 	_draw_route(560)  # Obě koleje jsou nad lištou se všemi nástroji.
 	for y in [340, 560]:
@@ -209,6 +212,7 @@ func _run() -> void:
 	await process_frame
 	# Let the audio mixer release the destroyed players' playback references.
 	await create_timer(0.1).timeout
+	_manifest.finish()
 	print("Manual station: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
 
@@ -221,6 +225,7 @@ func _advance_until_stopped(train: Node2D) -> void:
 
 
 func _check(condition: bool, label: String) -> void:
+	_manifest.record(condition, label)
 	_checks += 1
 	if not condition:
 		_failures += 1
