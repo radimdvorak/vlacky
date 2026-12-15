@@ -569,7 +569,9 @@
     "scripts/toolbar.gd",
     19
    ]
-  ]
+  ],
+  "preload_edges_unique": 863,
+  "edges_unique_including_load": 867
  },
  "private_accesses_code_only": {
   "world_underscore_scripts": {
@@ -596,8 +598,13 @@
     [
      "scripts/view3d/sky_explorer.gd:454",
      "world._toolbar._tool"
+    ],
+    [
+     "scripts/playground.gd:173",
+     "world._walks._step_aside(item)"
     ]
-   ]
+   ],
+   "note": "Produkční řetězce celkem 3 (oprava dle nezávislého review; původně počítány 2 bez playground)."
   },
   "top_generic_scripts": [
    [
@@ -684,5 +691,5 @@
   "work_md_bytes_total": 1932919,
   "benchmark_json_files": 75
  },
- "test_and_import_times": "doplni merici vlakno (VIII-A souběžně meri casy testu a importu; tento audit Godot nespoustel)"
+ "test_and_import_times": "Hotové: viz work/benchmarks/maintenance-viii-a-testing-2026-12-15.json a oddíl A3 v work/maintenance-viii.md (měřicí větev 2f56e38, sloučeno be33c667). Release Full 16595 kontrol běžel na 33fc1e11; rozdíl do 6057a3e jen dokumentační."
 }

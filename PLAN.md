@@ -39,6 +39,8 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 - **P3 — `Main._begin_feature` s nástrojem Stanice padá na indexu mimo rozsah** (`Toolbar.FEATURE_ACTIONS[_tool]` ve funkci `_begin_feature`, `scripts/main.gd`; existuje od 0.38.0). Běžným dotykem ani myší se nedá vyvolat: stanice jde přes `_begin_station_placement` a ostatní volající jsou hlídaní. Projeví se jen při přímém volání API v testu nebo nástroji (`_select_tool(Action.STATION)` + `_begin_feature(pos)`). Oprava: ochrana `FEATURE_ACTIONS.has(_tool)` přímo ve funkci a test.
 
+- **Pravděpodobné chyby vstupu po návratu z Planetária do kabiny (staticky doloženo review VIII-A, zatím nereprodukováno; oprava jako samostatná malá etapa C0 hned po VIII-B, podrobnosti v [work/maintenance-viii.md](work/maintenance-viii.md)):** tlačítko „Vrátit pohled dopředu“ zůstane po běžném návratu skryté; prst držený na kameře při otevření Planetária druhým prstem může nechat `_touches` ve `ViewMode` obsazené a blokovat nový dotyk v kabině.
+
 ## Známé chyby ze scénářů příběhů
 
 Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.
