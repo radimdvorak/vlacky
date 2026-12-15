@@ -56,6 +56,7 @@ Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewpor
 
 - **Skutečný provoz** používá běžné zpracování hry; podle něj se počítá P95 celého snímku.
 - **Pevný krok 1/60 s** na vykreslený snímek je jen diagnostika. Jeho FPS neuváděj jako plynulost běžného hraní.
+- **Rozložení v čase:** delší měření (zejména A7) rozkládej po časových úsecích; srovnávej snímky nad limitem a předchozí verzi (A/B), ne jen souhrnnou P95.
 - Po načtení snímku explicitně rozjeď testovaná vozidla a ověř skutečně ujetou vzdálenost. Stojící auto nic neměří.
 - Průměr a ojedinělé dlouhé snímky uváděj zvlášť. P95 není záruka každého snímku.
 

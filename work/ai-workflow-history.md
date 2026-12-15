@@ -34,7 +34,7 @@ Při Maintenance VIII-A byl lokální `main` o 73 commitů pozadu za `origin/mai
 
 ## Stavy předplatných a kvóty (prosinec 2026, historie)
 
-Stav k prosinci 2026: ChatGPT Plus, Google AI Pro a Muse Code High Usage aktivní, Claude Pro volitelné. OpenCode Go mělo zrušené automatické obnovení a předplatné doběhlo **17. 12. 2026**; od té doby je DeepSeek přes OpenCode Go zaniklý a používá se jen tehdy, je-li dostupný v jiném povoleném předplatném. Aktuální stav vždy ověř přes `list_agents` a `usage_limits` (`work/ai-workflow.md` §3.3), ne podle tohoto historického zápisu.
+Stav k prosinci 2026: ChatGPT Plus, Google AI Pro a Muse Code High Usage aktivní, Claude Pro volitelné. OpenCode Go mělo zrušené automatické obnovení; pravidlo zní podmíněně — po skončení předplatného (plánovaný konec **17. 12. 2026**) DeepSeek přes OpenCode Go automaticky vynech, ledaže je dostupný v jiném povoleném předplatném. Aktuální stav vždy ověř přes `list_agents` a `usage_limits` (`work/ai-workflow.md` §3.3), ne podle tohoto historického zápisu.
 
 Podrobná fallback tabulka platila v prosinci 2026 takto (normativní jádro — tři principy — je dnes v `work/ai-workflow.md` §3.6): neznámá kvóta Antigravity se označovala jako neznámá, ne nulová ani plná; vyčerpané krátké okno odstavilo skupinu do obnovy i při volné týdenní kapacitě; při chybě limitu se pokus ukončil a zbytek úkolu se předal agentovi s kapacitou i s ověřenými nálezy; Extra Usage, placené kredity, změna účtu a placené API jen s výslovným souhlasem uživatele; po skončení OpenCode Go se DeepSeek automaticky vynechával; náhradní reviewer při nedostupnosti Sol byl Neon High, Sonnet nebo Opus podle rizika, ideálně jiná rodina než implementátor.
 

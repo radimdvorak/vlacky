@@ -2,7 +2,7 @@
 
 Godot 4, GDScript, kresba světa přes `_draw()`.
 
-Agent v roli vedoucího (nebo kdo rozhoduje o delegování) si **musí načíst [work/ai-workflow.md](work/ai-workflow.md) před prvním zásahem do kódu**; pracovní agent v něm čte alespoň pravidla předání. Před zahájením etapy ověř vzdálenou revizi (`origin/main`; postup v §3.7 workflow).
+Agent v roli vedoucího (nebo kdo rozhoduje o delegování) si **musí načíst [work/ai-workflow.md](work/ai-workflow.md) celý před volbou modelu, delegováním a prvním zásahem do kódu**; pracovní agent povinné části: §2 body 7–8, §3.7 Zadání/Výchozí revize/Izolace, §3.8 úvod + Praktické závěry (pracovník), §3.9 `message_lead`. Před zahájením etapy ověř vzdálenou revizi (`origin/main` ověřuje vedoucí; pracovník porovná svůj `HEAD` s přiděleným SHA — postup v §3.7 workflow). Pravidla pro reviewera předává vedoucí v zadání review.
 
 ## Povinné načtení podle úkolu
 
