@@ -8,6 +8,10 @@ Jeden úkol s jedním během na model porovnal Sol Medium, Neon Medium a Sonnet 
 
 Z něho pocházely dvě zastaralé věty „Sol Medium je výchozí vedoucí / výchozí pro běžnou koordinaci“, které byly v rozporu s pozdějším rozhodnutím uživatele (výchozí vedoucí Gemini 4 Neon Medium, pracovník Muse Ember 1.1 Max, primární nezávislý reviewer GPT-6.2 Sol Medium). Obě věty byly odstraněny v Maintenance VIII-B; z benchmarku zůstává jen historická zkušenost, že jeden úkol dává nanejvýš vodítko a výběr se řídí náročností, dostupností a kvótami.
 
+## Zastaralá lokální báze vláken (VIII-A, 2026-12, historie)
+
+Při Maintenance VIII-A byl lokální `main` o 73 commitů pozadu za `origin/main` a Relay zakládá worktree z lokálního HEAD, takže pracovní vlákna startovala ze zastaralé báze a přehled změn byl zavádějící. Odtud závazné pravidlo výchozí revize v `work/ai-workflow.md` §3.7 (ověřit `origin/main`, SHA explicitně v zadání, ověřit skutečný `HEAD`).
+
 ## Zkušenosti z Astronomical Sky II (2026-12, historie)
 
 - Muse Ember Max se osvědčil v samostatných implementačních úkolech, včetně více paralelních vláken s oddělenými soubory.
