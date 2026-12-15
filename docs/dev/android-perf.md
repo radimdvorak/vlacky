@@ -15,10 +15,10 @@ Pravidla pro agenty (`-KeepInstalled`, `-Device`, P95 limity) jsou v [AGENTS.md]
 | Skript | Účel | Parametry |
 |---|---|---|
 | `tools/performance_android.ps1` | Měření Androidu přes probe APK | `-Device`, `-KeepInstalled`; `-Apk <apk>` přeskočí sestavení; `-TimeoutSeconds` (30–300, výchozí 180); `-ExpectedCases` (1–100, výchozí 15) |
-| `tools/experiment-3d-android.ps1` | 3D experiment na Androidu, sdílí balíček benchmarku | `-Device`, `-KeepInstalled` (povinné, jinak skript skončí chybou); `-Fixture demo \| regular \| stress`; `-Profile` (výchozí `tablet`); `-Apk <předchozí.apk> -ReuseInstalled` opakuje běh bez sestavení a instalace, `-Apk` je pak povinný |
+| `tools/experiment-3d-android.ps1` | 3D experiment na Androidu, sdílí balíček benchmarku | `-Device`, `-KeepInstalled` (povinné, jinak skript skončí chybou); `-Fixture demo \| regular \| stress`; `-Profile` (výchozí `tablet`); `-Apk <předchozí.apk> -ReuseInstalled` opakuje běh bez sestavení po ověření SHA-256 nainstalovaného APK (viz „Identita APK“ níže), `-Apk` je pak povinný |
 | `tools/experiment-3d.ps1` | 3D experiment na PC | `-Fixture`, `-Benchmark`, `-CpuCost`, `-FixedStep` (jen diagnostika), `-TimeoutSeconds` (30–900, výchozí 180) |
 
-`-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` opakuje běh přes `-Apk`.
+`-ReuseInstalled` existuje jen u 3D experimentu; `performance_android.ps1` a `character-walk-android.ps1` opakují běh přes `-Apk` (balíček aktualizují `adb install -r`, uživatelská data zůstávají).
 
 Chůze postaviček se měří sondou `experiments/view3d/walk_benchmark.gd` přes `tools/character-walk-android.ps1` (`-Device`, `-KeepInstalled`, `-Apk` pro už sestavené APK, `-WalkMode` peče variantu sondy, `-WalkLimit 0|8|16|32` peče výchozí limit animovaných pro segmenty bez vlastního limitu). Realistické limitní měření: `-WalkMode a7l` (24 chodců, scény overhead + chase, segmenty static/shader32/shader16/static po 25 s; výsledky a pasáž „Limit animovaných a realistické měření A7" v [work/character-art-vi.md](../../work/character-art-vi.md)). Izolátor rytmu `_refresh_wishes` (0,4 s): `-WalkMode a7wish` — přesná scéna scale 8 (5+3, `joint_static`), A/B/B/A po 25 s (5 s warmup), B vynechává tělo wishes přes odvozený benchmark Main (`experiments/view3d/wish_probe_main.gd`); per-frame řádky `vlacky-a7wish-*.jsonl` wrapper stáhne k výsledkům, bez screenshotů.
 
@@ -44,6 +44,12 @@ Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewpor
 - Benchmark `cz.vlacky.hra.benchmark` nech nainstalovaný a aktualizuj přes stávající instalaci. Opakované nové instalace mohou vyvolávat oznámení Family Linku.
 - Neodinstalovávej ho bez výslovného pokynu uživatele.
 - Oznámení Family Linku ponech zapnutá. Že potlačení při aktualizaci nevyvolá oznámení, je ověřené až po potvrzení na tabletu.
+
+### Identita APK (`-ReuseInstalled`) a provenience (VIII-E)
+
+- `-ReuseInstalled` ověří identitu nainstalovaného APK proti dodanému `-Apk`: `adb shell pm path cz.vlacky.hra.benchmark` dá cestu k `base.apk`, jeho SHA-256 se přečte přes `adb shell sha256sum`; když to nejde, skript `base.apk` stáhne přes `adb pull` do `%TEMP%\vlacky-*` a hash spočítá lokálně (bez rootu; na Galaxy Tab A7 s Androidem 12 ověřeny obě cesty). Rozhoduje čistá funkce `Get-ApkReuseDecision` (`tools/android-common.ps1`): shodný SHA-256 = bezpečné opakování bez instalace; jiný nebo nenainstalovaný balíček = bezpečná instalace dodaného APK na místo (`adb install --no-incremental -r`, uživatelská data zůstávají) a nové ověření hashe; nejednoznačná identita (selhání `pm path`, nedostupný hash) nebo split APK = odmítnutí s chybou a měření nepokračuje. `versionCode`/`versionName` jsou jen diagnostika, nikdy důkaz. Skript neodinstalovává ani nemaže data (`pm clear` se nepoužívá), `-KeepInstalled` zůstává povinný a při více zařízeních je povinné `-Device`.
+- Výsledky benchmarků nesou objekt `provenance` (formát `vlacky-benchmark-provenance/1`): `Status` (`verified`/`unverified`), `Reason`, `Commit`, `Dirty`, `DiffHash`, `StartedAt`, `FinishedAt`, `GodotVersion`, `Configuration`, `Device` (model, Android, ABI, GLES/GPU/renderer, viewport) a `Apk` (SHA-256, package, versionName, versionCode a průběh reuse/install). Android skripty (`experiment-3d-android.ps1`, `performance_android.ps1`, `character-walk-android.ps1`) vkládají `provenance` do každé položky `results.json`, `character-variants-android.ps1` do shrnutí. PC skripty: `experiment-3d.ps1` píše `provenance.json` vedle `pc-frame-comparison.json`, `character-variants-pc.ps1` vkládá `provenance` do shrnutí.
+- Starší výsledky bez `provenance`/`provenance.json` jsou přes `Read-StoredProvenance` (`tools/provenance-common.ps1`) čitelné jako `Status: unknown` s důvodem, nikdy `verified`; chybějící údaje (nedostupný git, zamčený/nečitelný soubor při `DiffHash`, chybějící Godot/APK/zařízení) jsou `unverified` s neprázdným `Reason`. Testy: `tools/test-benchmark-tools.ps1`.
 
 ## Moto G73 přes Tailscale
 
