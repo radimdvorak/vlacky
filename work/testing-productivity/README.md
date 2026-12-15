@@ -105,6 +105,10 @@ Podpis (`CheckManifest.fixture_signature(world)`) je deterministický kompaktní
 
 `fixtures` obsahují `suite-start` na začátku každé sady (u sad s `TestSupport.fresh_world` po vytvoření prvního světa; u `world_store` po prvním `_fresh_world` v izolovaném temp adresáři; u sad stavějících `main.tscn` přímo po inicializaci prvního světa) a u `view` navíc `group-start` a `group-end` před/po každém volání skupiny v `_run()`. Podle `group-start` se po dělení ověří, že přesunutá skupina startuje ve stejném stavu; podle `group-end` a dalšího `group-start` je vidět, které skupiny sdílejí mutovaný `_world` a jsou závislé na pořadí.
 
+## Fáze 2 – rozdělení sad
+
+Fáze 2 rozdělila `view` na `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache` nad `tests/view_suite_base.gd` a časové kontroly přesunula do `perf_timing` (profil `Performance`). Nový manifest všech sad (`Full` + `Performance`) je `check-manifest-534af74f.json`; anonymizované porovnání se základním manifestem včetně vysvětlení dynamických labelů je v `split-diff-534af74f.md`.
+
 ## Porovnání manifestů (`tools/test-manifest.ps1`)
 
 ```powershell
