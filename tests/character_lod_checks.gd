@@ -5391,6 +5391,12 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	# Wish-bubble regression: a settling swap must keep the mesh at child
 	# index 0 with the bubble sprite behind it, so a later LOD assignment
 	# re-meshes the mesh instance (not the sprite) and both survive.
+	# The wish is injected directly into this fixture world, so freeze the
+	# world's own _process (which recomputes wishes every 0.4 s) while the
+	# manual fixture is alive; otherwise the empty test world clears the
+	# wish right after the settle tween ends and the payload is rebuilt
+	# without its bubble (intermittent get_child(1) out of bounds below).
+	world.set_process(false)
 	var bubble_extra := Main.Cargo.new()
 	bubble_extra.character_kind = "person"
 	bubble_extra.person_color = shirt_color(2)
@@ -5450,6 +5456,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		"A wish-bubble figure keeps its mesh at index 0 and its bubble across the settle swap and LOD changes")
 	world._cargo.erase(bubble_extra)
 	bubble_extra.queue_free()
+	world.set_process(true)
 	for i in 4:
 		await tree.process_frame
 		view.sync()
