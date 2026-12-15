@@ -11,7 +11,7 @@ Prozkoumej skutečnou noční oblohu, objevuj obrázky souhvězdí a pozoruj Mě
 - Ve 3D přibylo pozorování oblohy: za večera nebo v noci ťukni na zlatou hvězdu vpravo a rozhlížej se po skutečné obloze nad svou krajinou kolem dokola až do zenitu. Dvěma prsty přibližuješ, šipkou se vrátíš přesně tam, kde jsi hrál. Vláčky mezitím jezdí dál.
 - Souhvězdí se dají objevovat dotykem: ťukni na Lva, Velkou medvědici nebo Oriona a na jeho hvězdách se jemně objeví krásný obrázek. Vybrat jde i Měsíc, planety a nejjasnější hvězdy.
 - Malý kompas ukazuje světové strany a ťuknutím na sever najde Polárku.
-- Dalekohled ukáže Měsíc s krátery, Jupiter s jeho čtyřmi měsíci, Saturn s prstenci, srpek Venuše i třpytivé Plejády. Ťuknutím na planetu se otevře její velký obrázek. Na Slunce se dalekohled nikdy nepodívá, okulár se před ním zavře.
+- Dalekohled ukáže Měsíc s krátery, Jupiter s jeho čtyřmi měsíci, Saturn s prstenci, Venuši i třpytivé Plejády. Ťuknutím na planetu se otevře její velký obrázek. Na Slunce se dalekohled nikdy nepodívá, okulár se před ním zavře.
 - Rodiče mohou v ☰ → Pro rodiče → Obloha zapnout malé názvy objektů a namluvené české názvy („To je Lev.“). Obojí je ve výchozím stavu vypnuté. Tamtéž jde vypnout kompas.
 - Opraveno ťuknutí na sněhuláka postaveného u vánočního: teď se nakloní a dá se odnést.
 - Postavičky už nestojí na sobě a nezaseknou se u dveří domu.
