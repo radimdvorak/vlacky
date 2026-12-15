@@ -199,6 +199,8 @@ var art_async_requests := 0
 ## first pick needs it; freed after it was drawn.
 var _art_warm_instance: MeshInstance3D
 var _art_warm_frames := 0
+## Set once the warm-up was drawn; cleared only by a renderer switch.
+var _art_warmed := false
 
 
 ## Maps a renderer request plus device capability to the renderer that
@@ -442,6 +444,35 @@ func _art_entry_wanted(id: String) -> bool:
 	return false
 
 
+## Hidden layer: the pending artwork request is collected and dropped
+## (the loader must not keep the texture). Collected at once when
+## done; a request still loading is drained by a one-shot _process
+## that switches itself off. Showing the layer again before that
+## simply lets the regular update collect it.
+func _drain_art_load() -> void:
+	if _art_pending_id.is_empty():
+		return
+	if ResourceLoader.load_threaded_get_status(_art_pending_path) != ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+		_finish_art_load()
+		return
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if not _art_pending_id.is_empty():
+		var wanted := {}
+		for id in _shown_art_ids:
+			wanted[str(id)] = true
+		_poll_art_load(wanted)
+	if _art_pending_id.is_empty():
+		set_process(false)
+
+
+## Whether a hidden layer is still draining an artwork request.
+func is_draining_art() -> bool:
+	return is_processing() and not _art_pending_id.is_empty()
+
+
 func _exit_tree() -> void:
 	# A threaded request must be collected, or the loader keeps it.
 	if not _art_pending_id.is_empty():
@@ -453,7 +484,7 @@ func _exit_tree() -> void:
 ## the artwork shader for a couple of frames, then freed. Shader
 ## renderer only; the standard fallback has nothing to warm.
 func warm_up_art() -> void:
-	if renderer_kind != "shader" or _art_warm_instance != null:
+	if renderer_kind != "shader" or _art_warm_instance != null or _art_warmed:
 		return
 	var shader := _load_shader(ART_SHADER_PATH)
 	if shader == null:
@@ -483,8 +514,25 @@ func _tick_art_warm_up() -> void:
 		return
 	_art_warm_frames -= 1
 	if _art_warm_frames <= 0:
+		_art_warmed = true
+		_free_art_warm_up()
+
+
+func _free_art_warm_up() -> void:
+	if _art_warm_instance != null:
 		_art_warm_instance.queue_free()
 		_art_warm_instance = null
+	_art_warm_frames = 0
+
+
+## Whether the artwork warm-up draw is in the tree (tests).
+func art_warm_up_active() -> bool:
+	return _art_warm_instance != null
+
+
+## Whether the artwork shader was already warmed up (tests).
+func art_warmed() -> bool:
+	return _art_warmed
 
 
 ## Releases one pooled artwork instance completely (review P2 #10):
@@ -589,6 +637,9 @@ func _ready() -> void:
 		renderer_kind = pick_renderer("auto", shader_unsafe, shader_available)
 		renderer_resolved = true
 	visible = false
+	# Processing only drains an artwork request left behind by
+	# hide_layer() (one-shot, self-disabling; never a steady poll).
+	set_process(false)
 
 
 ## Runtime switch (the owning sky syncs it, tests drive it). Existing
@@ -606,6 +657,9 @@ func set_renderer_kind(kind: String) -> void:
 	_std_art_mesh_basis.clear()
 	_line_plan_key = ""
 	_clear_lines_anim()
+	_art_warmed = false
+	if renderer_kind != "shader":
+		_free_art_warm_up()
 	if renderer_kind == "off":
 		hide_layer()
 
@@ -618,14 +672,14 @@ func hide_layer() -> void:
 	_shown_art_ids.clear()
 	_texture_cache.clear()
 	_art_reveal.clear()
+	_art_failed.clear()
 	_fade_animating = false
+	_drain_art_load()
 	if lines_instance != null:
 		lines_instance.visible = false
 		lines_instance.mesh = null
 	_clear_lines_anim()
-	if _art_warm_instance != null:
-		_art_warm_instance.queue_free()
-		_art_warm_instance = null
+	_free_art_warm_up()
 	for instance in _art_pool:
 		_release_instance(instance as MeshInstance3D)
 	_active_art().clear()
@@ -1199,6 +1253,9 @@ func _sync_art_instances(shown_entries: Array, basis: Basis, center: Vector3, ra
 	for entry in shown_entries:
 		wanted[str(entry["id"])] = entry
 		order.append(str(entry["id"]))
+	# The regular update takes over from a hide_layer() drain.
+	if is_processing():
+		set_process(false)
 	_poll_art_load(wanted)
 	# Fast path (review P3 #14): unchanged shown set -- no instance
 	# releases, no texture evictions, only the uniform refresh below

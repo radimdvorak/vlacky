@@ -534,7 +534,38 @@ static func _async_checks(check: Callable, stars) -> void:
 	for i in 4:
 		warm.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.016)
 	check.call(warm._art_warm_instance == null, "The warm-up draw is released after a few frames")
+	warm.warm_up_art()
+	check.call(not warm.art_warm_up_active(), "A later explorer entry warms nothing again")
+	# Review P2 #4: a renderer switch mid-warm-up frees the shader draw.
+	warm.set_renderer_kind("shader")
+	warm.warm_up_art()
+	var rewarmed: bool = warm.art_warm_up_active()
+	warm.set_renderer_kind("standard")
+	check.call(rewarmed and not warm.art_warm_up_active() and not warm.art_warmed(),
+		"Switching to standard during the warm-up frees the artwork-shader draw")
 	_free_layer(warm)
+	# Review P2 #1: hiding the layer (explorer exit, telescope, layers
+	# off, 2D) collects and drops the in-flight artwork request -- at
+	# once, or by a one-shot drain that switches itself off.
+	var hidden = _make_layer("shader", stars)
+	hidden.set_lines_mode("all")
+	hidden.set_art_mode("selected")
+	hidden.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, true, 0.0)
+	hidden.set_selected("Leo")
+	hidden.update_constellations(JD_LEO, LAT, LON, 1.0, 1.0, false, 0.0)
+	var leo_path := "res://data/astronomy/" + str(hidden.catalog.get_entry("Leo")["art"]["file"])
+	var was_pending: bool = hidden.pending_art_id() == "Leo"
+	hidden._art_failed["Ori"] = true
+	hidden.hide_layer()
+	var deadline := Time.get_ticks_msec() + 5000
+	while hidden.is_draining_art() and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(2)
+		hidden._process(0.0)
+	check.call(was_pending and hidden.pending_art_id() == "" and not hidden.is_processing()
+		and not hidden._texture_cache.has("Leo") and hidden._art_failed.is_empty()
+		and ResourceLoader.load_threaded_get_status(leo_path) == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE,
+		"Hiding the layer collects and drops the pending picture (no loader leftover, no steady polling)")
+	_free_layer(hidden)
 	var warm_std = _make_layer("standard", stars)
 	warm_std.warm_up_art()
 	check.call(warm_std._art_warm_instance == null and warm_std._art_shader == null,

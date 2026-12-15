@@ -1261,6 +1261,25 @@ func _sky_explorer_checks() -> void:
 	explorer.tap_at(root.get_visible_rect().size * 0.5)
 	voice_now.finish_pending()
 	_check(int(voice_now.get("_started")) == started_before_moon + 1 and str(voice_now.get("_last_key")) == "moon", "Fast re-pick replaces the sentence (no pile-up)")
+	# Review P2 #2: deselecting (or a pick with the voice off) cancels
+	# a sentence that is still loading -- it never speaks afterwards.
+	voice_now._cache.clear()
+	voice_now._cache_order.clear()
+	var started_before_clear: int = int(voice_now.get("_started"))
+	explorer._clear_selection()  # no tap cycling: the tap picks the Moon again
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var moon_waiting: bool = str(voice_now.wanted_key()) == "moon"
+	explorer._clear_selection()
+	voice_now.finish_pending()
+	var cleared_silent: bool = voice_now.wanted_key() == "" and int(voice_now.get("_started")) == started_before_clear
+	voice_now._cache.clear()
+	voice_now._cache_order.clear()
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	state.voice_enabled = false
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	voice_now.finish_pending()
+	_check(moon_waiting and cleared_silent and voice_now.wanted_key() == "" and int(voice_now.get("_started")) == started_before_clear,
+		"Deselecting or picking with the voice off cancels a sentence still loading")
 	state.voice_enabled = voice_before
 	explorer._stop_voice()
 	# Live selection (P2 #8): the pick tracks its object as JD flows.

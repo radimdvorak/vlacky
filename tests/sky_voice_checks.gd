@@ -163,11 +163,26 @@ static func _async_playback(tree, check: Callable) -> void:
 	check.call(voice.play("planet.saturn") and voice.is_playing() and voice._started == 2
 			and voice.load_requests == 2,
 		"A cached recording plays at once without a request")
+	# Review P2 #3: A (cached) -> B (loading) -> A within the debounce:
+	# the return to A plays A and cancels B (B never speaks late).
+	voice.play("planet.jupiter")
+	voice.play("planet.saturn")
+	voice.finish_pending()
+	check.call(voice._started == 3 and voice.playing_key() == "planet.saturn" and voice.wanted_key() == "",
+		"Returning to the cached pick inside the debounce cancels the loading one")
+	voice.stop()
+	# Review P3: the recording is cached under the request's language.
+	voice.play("planet.mercury")
+	voice.language = "en"
+	voice.finish_pending()
+	voice.language = "cs"
+	check.call(voice._cache.has("cs/planet.mercury") and not voice._cache.has("en/planet.mercury"),
+		"A finished load is cached under the language it was requested in")
 	voice.stop()
 	voice.play("planet.mars")
 	voice.stop()
 	voice.finish_pending()
-	check.call(voice._started == 2 and not voice.is_playing() and voice.wanted_key() == "",
+	check.call(voice._started == 3 and not voice.is_playing() and voice.wanted_key() == "",
 		"Stop cancels the waiting sentence")
 	voice.play("star.vega")
 	for i in 240:

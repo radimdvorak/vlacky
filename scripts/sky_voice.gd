@@ -81,6 +81,7 @@ var load_sync := false
 var _wanted_key := ""  # věta, která zazní po načtení ("" = žádná)
 var _pending_key := ""  # klíč právě načítaný na pozadí (nejvýš jeden)
 var _pending_path := ""
+var _pending_language := ""  # jazyk z okamžiku požadavku (klíč cache)
 var load_requests := 0  # počet spuštěných asynchronních načtení (testy)
 
 
@@ -121,6 +122,10 @@ func play(voice_key: String) -> bool:
 	if player != null and player.playing:
 		player.stop()
 	_playing_key = ""
+	# Přerušená věta už neblokuje debounce: návrat k ní (A → B → A)
+	# ji zahraje znovu a zruší čekání na B.
+	_last_key = ""
+	_has_started = false
 	_wanted_key = voice_key
 	if _pending_key.is_empty():
 		_request(voice_key)
@@ -151,6 +156,7 @@ func _request(voice_key: String) -> void:
 		return
 	_pending_key = voice_key
 	_pending_path = path
+	_pending_language = language
 	load_requests += 1
 	set_process(true)
 
@@ -177,14 +183,16 @@ func finish_pending() -> void:
 func _collect_pending() -> void:
 	var key := _pending_key
 	var path := _pending_path
+	var request_language := _pending_language
 	_pending_key = ""
 	_pending_path = ""
+	_pending_language = ""
 	var stream: AudioStreamOggVorbis = null
 	if ResourceLoader.load_threaded_get_status(path) != ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
 		stream = ResourceLoader.load_threaded_get(path) as AudioStreamOggVorbis
 	if stream != null:
 		stream.loop = false
-		_remember(language + "/" + key, stream)
+		_remember(request_language + "/" + key, stream)
 	if _wanted_key.is_empty():
 		set_process(false)
 		return

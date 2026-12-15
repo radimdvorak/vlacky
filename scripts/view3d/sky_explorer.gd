@@ -676,6 +676,7 @@ func _telescope_on() -> bool:
 func open_telescope() -> bool:
 	if not active:
 		return false
+	_stop_voice()
 	if _telescope == null:
 		_telescope = SkyTelescope.new(self)
 		# The telescope's discs/moons/faint stars are 3D instances:
@@ -1089,10 +1090,14 @@ func voice_node() -> Node:
 ## Plays the spoken name for a fresh pick when the preference is
 ## on; a no-op in the default-off state.
 func _play_voice_for(descriptor: Dictionary) -> void:
+	# A pick without its own sentence (or with the voice off) still
+	# cancels the previous pick's sentence (playing or still loading).
 	if not voice_enabled():
+		_stop_voice()
 		return
 	var key := SkyVoiceScript.voice_key_for(descriptor)
 	if key.is_empty():
+		_stop_voice()
 		return
 	if _voice == null:
 		_voice = SkyVoiceScript.new()
@@ -1157,6 +1162,8 @@ func refresh_selection_dir() -> void:
 
 
 func _clear_selection() -> void:
+	# Deselecting silences the old sentence, even one still loading.
+	_stop_voice()
 	if selected.is_empty():
 		return
 	var previous_kind := str(selected.get("kind", ""))
