@@ -1054,11 +1054,11 @@
                  "Dalekohled Saturn: použito opoziční datum 2017-06-15 místo capture pinu 2017-09-20 (harness fázový anchor posouvá okamžik; důvod v tab_a7_telescope.scene)"
              ],
     "reselect_after_fix":  {
-        "revision":  "relay/opravit-n-lezy-review-dalekohledu-etapy: 03ee97a + oprava (commit, ktery pridava tento klic)",
+        "revision":  "relay/opravit-n-lezy-review-dalekohledu-etapy: 03ee97a + oprava (commit 3a342b60)",
         "date":  "2026-12-15",
-        "method":  "Stejne jako tab_a7_explorer: tools/experiment-3d-android.ps1 -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -Fixture regular -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -NoScreenshots -MeasureSeconds 30 -HitchViews near -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer shader; reselect 2026-07-13T23:30:00, leo 2026-04-08T22:00:00. APK sestaveno jednou (reselect), leo pres -Apk -ReuseInstalled. adb jen ze SDK, cz.vlacky.hra.benchmark zustal nainstalovany, cz.vlacky.hra nedotcena. Pred = tab_a7_explorer (B=310e836, jina relace; drift relace ~0.5 ms viz leo).",
-        "cause_pc":  "Merene docasnymi sondami Time.get_ticks_usec() na PC (gl_compatibility, RTX 4060): (1) behem prolinani vyberu se cely mesh spojnic stavel v kazdem snimku znovu (1.3-1.6 ms/snimek na PC); pri vyberu po 0.5 s prolinani nikdy neskoncilo -> trvaly narust mean; (2) synchronni load() ilustrace 2-7 ms na vyber souhvezdi; (3) prvni nacteni shaderu ilustrace 0.6-1.2 ms; tap_at 2.3-5 ms (z toho okluzni raycasty 1.2 ms, prvni tuk 11-19 ms kvuli line generaci TriangleMesh ve vehicle_pick.gd). Hlas: ve scenari vypnuty (vychozi), samostatne mereni ResourceLoader.load OGG 13-22 ms/soubor na PC. 500 ms zaseky v RenderingServer.draw na PC se objevuji i v behu jen se skokem kamery bez tuknuti -> nejsou pricinou vyberu.",
-        "fix":  "Spojnice: ustaleny mesh + maly mesh prave prolinanych souhvezdi (ustaleny se stavi jen pri zmene sady/vyberu, prolinani jen male). Ilustrace: ResourceLoader.load_threaded_request, nejvys jeden pozadavek, nechteny vysledek se zahodi, vlastni rozsviceni od pripraveni; snap zustava synchronni. Zahrati shaderu ilustrace pri vstupu do pozorovani (jeden pruhledny trojuhelnik na 3 snimky). Standard fallback stejna cesta.",
+        "method":  "Stejně jako tab_a7_explorer: tools/experiment-3d-android.ps1 -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -Fixture regular -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -NoScreenshots -MeasureSeconds 30 -HitchViews near -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer shader; reselect 2026-07-13T23:30:00, leo 2026-04-08T22:00:00. APK sestaveno jednou (reselect), leo přes -Apk -ReuseInstalled. adb jen ze SDK, cz.vlacky.hra.benchmark zůstal nainstalovaný, cz.vlacky.hra nedotčena. Před = tab_a7_explorer (B=310e836, jiná relace; drift relace ~0,5 ms, viz leo).",
+        "cause_pc":  "Měřeno dočasnými sondami Time.get_ticks_usec() na PC (gl_compatibility, RTX 4060): (1) během prolínání výběru se celý mesh spojnic stavěl v každém snímku znovu (1,3–1,6 ms/snímek na PC); při výběru po 0,5 s prolínání nikdy neskončilo → trvalý nárůst mean; (2) synchronní load() ilustrace 2–7 ms na výběr souhvězdí; (3) první načtení shaderu ilustrace 0,6–1,2 ms; tap_at 2,3–5 ms (z toho okluzní raycasty 1,2 ms, první ťuk 11–19 ms kvůli líné generaci TriangleMesh ve vehicle_pick.gd). Hlas: ve scénáři vypnutý (výchozí), samostatné měření ResourceLoader.load OGG 13–22 ms/soubor na PC. 500ms záseky v RenderingServer.draw na PC se objevují i v běhu jen se skokem kamery bez ťuknutí → nejsou příčinou výběru.",
+        "fix":  "Spojnice: ustálený mesh + malý mesh právě prolínaných souhvězdí (ustálený se staví jen při změně sady nebo výběru, prolínání jen malý). Ilustrace: ResourceLoader.load_threaded_request, nejvýš jeden požadavek, nechtěný výsledek se zahodí, vlastní rozsvícení od připravení; snap zůstává synchronní. Zahřátí shaderu ilustrace při vstupu do pozorování (jeden průhledný trojúhelník na 3 snímky). Standard fallback stejnou cestou.",
         "reselect":  {
             "before":  {
                 "mean_ms":  25.78,
@@ -1293,8 +1293,41 @@
                 4.62,
                 4.54
             ],
-            "note":  "PC je omezen na 8.33 ms (120 Hz), P95 na PC nerozlisi; srovnava se CPU cas mean_main_update_ms, 2+2 behy 30 s"
+            "note":  "PC je omezen na 8,33 ms (120 Hz), P95 na PC nerozliší; srovnává se CPU čas mean_main_update_ms, 2+2 běhy po 30 s."
         },
-        "reading":  "Mean -1.2 ms, P50 -1.7 ms, max 199 -> 98.8 ms (nyni prvni tuk t=0.1 s; drivejsi 199 ms snimek v t~10.7 s s lod_changes 202 je ted 59.8 ms, render 35.8 ms). P95 se nezmenil (36.58 -> 36.57) a snimku >45 ms je 15 misto 8 (vetsinou 45-50 ms): P95 urcuji snimky s tuknutim (update ~29 ms + before ~14 ms proti medianu ~19.8 + 5). Ve snimku s tuknutim zustava vyber poolu v harnessu (visible_sky_objects), tap_at (okluze ve sdilenem vehicle_pick.gd, visible_sky_objects, razeni) a jedna prestavba planu a ustaleneho meshe spojnic (PC 1.2-2.5 ms). Pomale snimky v t~10.4, 13.9, 19.0, 25.1 s maji 117-202 LOD zmen = skok kamery harnessu (_sky_explorer_aim nastavuje smer okamzite), ne vyber. Leo kontrola: P95 24.92 -> 25.47, mean 21.68 -> 22.19, 0 snimku >45 ms (drift relace ~0.5 ms). enter() 2.1 -> 6.4 ms (jednorazove zahrati shaderu)."
+        "reading":  "Mean −1,2 ms, P50 −1,7 ms, max 199 → 98,8 ms (nyní první ťuk v t=0,1 s; dřívější 199ms snímek v t≈10,7 s s lod_changes 202 je teď 59,8 ms, render 35,8 ms). P95 se nezměnil (36,58 → 36,57) a snímků >45 ms je 15 místo 8 (většinou 45–50 ms): P95 určují snímky s ťuknutím (update ~29 ms + before ~14 ms proti mediánu ~19,8 + 5). Ve snímku s ťuknutím zůstává výběr poolu v harnessu (visible_sky_objects), tap_at (okluze ve sdíleném vehicle_pick.gd, visible_sky_objects, řazení) a jedna přestavba plánu a ustáleného meshe spojnic (PC 1,2–2,5 ms). Pomalé snímky v t≈10,4, 13,9, 19,0 a 25,1 s mají 117–202 změn LOD = skok kamery harnessu (_sky_explorer_aim nastavuje směr okamžitě), ne výběr. Kontrola Lev: P95 24,92 → 25,47, mean 21,68 → 22,19, 0 snímků >45 ms (drift relace ~0,5 ms). enter() 2,1 → 6,4 ms (jednorázové zahřátí).",
+        "voice":  {
+            "method":  "Stejně jako reselect výše, navíc -SkyBenchVoice on (request sky_voice=on, voice_enabled=true). APK sestaveno znovu z pracovní kopie se asynchronním SkyVoice; leo se neopakoval.",
+            "mean_ms":  23.93,
+            "p50_ms":  22.59,
+            "p95_ms":  34.54,
+            "p99_ms":  45.04,
+            "max_ms":  95.96,
+            "frames":  1254,
+            "frames_over_45_ms":  13,
+            "voice_started":  13,
+            "voice_load_requests":  13,
+            "enter_call_msec":  4.28,
+            "pc_main_update_mean_ms":  {
+                                           "sync_voice":  [
+                                                              4.63,
+                                                              4.74
+                                                          ],
+                                           "async_voice":  [
+                                                               4.49,
+                                                               4.71
+                                                           ],
+                                           "max_frame_ms_sync":  [
+                                                                     522.2,
+                                                                     26.7
+                                                                 ],
+                                           "max_frame_ms_async":  [
+                                                                      23.2,
+                                                                      24.9
+                                                                  ]
+                                       },
+            "reading":  "Se zapnutým hlasem žádné zhoršení proti reselect bez hlasu (mean 24,57 → 23,93, P95 36,57 → 34,54, snímků >45 ms 15 → 13; rozdíl v driftu relace). Na PC synchronní hlas způsobil zásek až 522 ms, asynchronní max 24,9 ms."
+        },
+        "decision":  "P95 se dál neladí (rozhodnutí vedoucího 2026-12-15): pomalé snímky jsou převážně artefakt okamžitých skoků kamery v harnessu, P95 36,6 ms je pod limitem A7 40 ms a mean i max se zlepšily. Známé omezení scénáře reselect."
     }
 }

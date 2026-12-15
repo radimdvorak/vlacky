@@ -76,6 +76,8 @@ param(
     # Astronomical Sky III deep-sky toggles (empty keeps production).
     [ValidateSet('','on','off')][string]$SkyBenchMilkyWay = '',
     [ValidateSet('','on','off')][string]$SkyBenchPlanets = '',
+    # Spoken sky names in the Sky Explorer scenarios (empty keeps the world's preference).
+    [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, near view):
     # scripted planetarium/telescope run through the public game APIs.
     [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail')][string]$SkyExplorerScenario = ''
@@ -129,6 +131,8 @@ $SkyBenchPhase = $SkyBenchPhase.ToLowerInvariant()
 $SkyBenchMode = $SkyBenchMode.ToLowerInvariant()
 $SkyBenchMilkyWay = $SkyBenchMilkyWay.ToLowerInvariant()
 $SkyBenchPlanets = $SkyBenchPlanets.ToLowerInvariant()
+$SkyBenchVoice = $SkyBenchVoice.ToLowerInvariant()
+if ($SkyBenchVoice -and -not $SkyExplorerScenario) { throw '-SkyBenchVoice platí jen s -SkyExplorerScenario.' }
 $SkyBenchRenderer = $SkyBenchRenderer.ToLowerInvariant()
 if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_gameplay nepoužívejte; použijte -HitchViewportScale (fyzický rozměr viewportu).' }
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
@@ -187,6 +191,7 @@ if ($HitchGameplay) {
     if ($SkyBenchDatetime) { $userArguments += ('"--sky-bench-datetime={0}"' -f $SkyBenchDatetime) }
     if ($SkyBenchMilkyWay) { $userArguments += ('"--sky-bench-milky-way={0}"' -f $SkyBenchMilkyWay) }
     if ($SkyBenchPlanets) { $userArguments += ('"--sky-bench-planets={0}"' -f $SkyBenchPlanets) }
+    if ($SkyBenchVoice) { $userArguments += ('"--sky-bench-voice={0}"' -f $SkyBenchVoice) }
     if ($SkyExplorerScenario) { $userArguments += ('"--sky-explorer-scenario={0}"' -f $SkyExplorerScenario) }
     if ($HitchShadows) { $userArguments += ('"--hitch-shadows={0}"' -f $HitchShadows) }
     if ($HitchWalkLimit -ne '') { $userArguments += ('"--hitch-walk-limit={0}"' -f $HitchWalkLimit) }
