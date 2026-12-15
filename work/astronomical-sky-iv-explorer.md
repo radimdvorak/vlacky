@@ -468,10 +468,36 @@ Měření Galaxy Tab A7, 0.40.0 (A) proti Etapě IV (B), 30 s na pohled
   textury dalekohledu 2 971 628 B, `hyg_faint_stars.bin` 582 656 B,
   data souhvězdí 216 495 B (nekomprimovaně v APK); žádné volné
   zdrojové duplikáty.
-- Mezery: Moto G73 nepřipojen (žádná čísla); PC protějšek se pro
-  Etapu IV neměřil (jen ověření harnessu před tabletem); Saturn
-  měřen k opozičnímu datu 2017-06-15 (fázový anchor harnessu
-  posouvá capture pin 2017-09-20 pod práh viditelnosti).
+- Mezery (A7 běh): PC protějšek se pro Etapu IV neměřil (jen
+  ověření harnessu před tabletem); Saturn měřen k opozičnímu
+  datu 2017-06-15 (fázový anchor harnessu posouvá capture pin
+  2017-09-20 pod práh viditelnosti).
+
+### Moto G73 (PowerVR, renderer auto → standard)
+
+Stejná sada po opravách výkonu (`a046eed1`); plná čísla:
+[benchmarks/astronomical-sky-iv-g73-2026-12-15.json](benchmarks/astronomical-sky-iv-g73-2026-12-15.json).
+
+| Scéna (G73) | A: mean/P95 | B: mean/P95 | Rozdíl |
+|---|---|---|---|
+| Noc za novu, near | 16.8/19.7 ms | 16.8/19.7 ms | nulový |
+| Noc za novu, cab | 24.7/37.3 ms | 24.9/37.2 ms | nulový; P95 nad limitem 33.3 v obou revizích |
+| Planetárium jen spojnice | – | 17.0/20.5 ms | baseline exploreru |
+| Planetárium 1 ilustrace (Lev) | – | 16.8/20.1 ms | −0.27 ms mean vs. spojnice |
+| Planetárium všechny ilustrace | – | 16.9/20.3 ms | −0.12 ms mean vs. spojnice |
+| Opakovaný výběr po 0,5 s | – | 17.4/22.2 ms | po opravách levné (A7 před opravami 36.6) |
+| Opakovaný výběr + hlas zapnutý | – | 17.3/22.0 ms | hlas cenu nepřidává |
+| Dalekohled Měsíc/Jupiter/detail Saturnu | – | 16.7–16.9/20.1–20.5 ms | standard, plynulé |
+
+- Renderer auto vybral na PowerVR `standard` (doloženo snapshoty
+  dalekohledu i screenshoty: koule Jupiteru skutečné úhlové
+  velikosti a ilustrace Lva se zobrazí; screenshoty v %TEMP%).
+- První otevření dalekohledu 42–50 ms (rychlejší než A7).
+- Jupiter: PS1 dvakrát odmítl běh blank-check prahem
+  (picture_colors=11 < 12) – malá světlá koule na černém poli;
+  čísla jsou z hitch summary prvního pokusu, scénář ok=true.
+- Limit G73 P95 ≤ 33,3 ms splněn všude kromě pohledu cab
+  (37–38 ms v A i B – předexistující, ne regrese Etapy IV).
 
 ## Rizika a neověřené body
 
