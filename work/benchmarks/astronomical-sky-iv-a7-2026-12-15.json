@@ -1052,5 +1052,249 @@
                  "Scénář reselect je sled výběrů po 0,5 s včetně hlasového podkladu tapů (produkce); izolace samotného raycastu bez hlasu se neměřila",
                  "První otevření planetária: enter_call_msec 2.0–2.2 ms na A7 (synchronní část); vytvoření vrstvy souhvězdí probíhá v prvních snímcích po vstupu ve warmupu (warmup_max scénářů 23–33 ms) – žádný jednorázový zásek \u003e45 ms při vstupu nebyl zaznamenán",
                  "Dalekohled Saturn: použito opoziční datum 2017-06-15 místo capture pinu 2017-09-20 (harness fázový anchor posouvá okamžik; důvod v tab_a7_telescope.scene)"
-             ]
+             ],
+    "reselect_after_fix":  {
+        "revision":  "relay/opravit-n-lezy-review-dalekohledu-etapy: 03ee97a + oprava (commit, ktery pridava tento klic)",
+        "date":  "2026-12-15",
+        "method":  "Stejne jako tab_a7_explorer: tools/experiment-3d-android.ps1 -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -Fixture regular -FrameGuard off -HitchNoProbes -HitchWalkLimit 0 -HitchThreshold 45 -NoScreenshots -MeasureSeconds 30 -HitchViews near -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer shader; reselect 2026-07-13T23:30:00, leo 2026-04-08T22:00:00. APK sestaveno jednou (reselect), leo pres -Apk -ReuseInstalled. adb jen ze SDK, cz.vlacky.hra.benchmark zustal nainstalovany, cz.vlacky.hra nedotcena. Pred = tab_a7_explorer (B=310e836, jina relace; drift relace ~0.5 ms viz leo).",
+        "cause_pc":  "Merene docasnymi sondami Time.get_ticks_usec() na PC (gl_compatibility, RTX 4060): (1) behem prolinani vyberu se cely mesh spojnic stavel v kazdem snimku znovu (1.3-1.6 ms/snimek na PC); pri vyberu po 0.5 s prolinani nikdy neskoncilo -> trvaly narust mean; (2) synchronni load() ilustrace 2-7 ms na vyber souhvezdi; (3) prvni nacteni shaderu ilustrace 0.6-1.2 ms; tap_at 2.3-5 ms (z toho okluzni raycasty 1.2 ms, prvni tuk 11-19 ms kvuli line generaci TriangleMesh ve vehicle_pick.gd). Hlas: ve scenari vypnuty (vychozi), samostatne mereni ResourceLoader.load OGG 13-22 ms/soubor na PC. 500 ms zaseky v RenderingServer.draw na PC se objevuji i v behu jen se skokem kamery bez tuknuti -> nejsou pricinou vyberu.",
+        "fix":  "Spojnice: ustaleny mesh + maly mesh prave prolinanych souhvezdi (ustaleny se stavi jen pri zmene sady/vyberu, prolinani jen male). Ilustrace: ResourceLoader.load_threaded_request, nejvys jeden pozadavek, nechteny vysledek se zahodi, vlastni rozsviceni od pripraveni; snap zustava synchronni. Zahrati shaderu ilustrace pri vstupu do pozorovani (jeden pruhledny trojuhelnik na 3 snimky). Standard fallback stejna cesta.",
+        "reselect":  {
+            "before":  {
+                "mean_ms":  25.78,
+                "p50_ms":  24.81,
+                "p95_ms":  36.58,
+                "p99_ms":  42.84,
+                "max_ms":  199.08,
+                "frames":  1164,
+                "frames_over_45ms":  8,
+                "draw_calls":  92.5
+            },
+            "after":  {
+                "mean_ms":  24.57,
+                "p50_ms":  23.08,
+                "p95_ms":  36.57,
+                "p99_ms":  45.3,
+                "max_ms":  98.85,
+                "frames":  1221,
+                "measured_seconds":  30.006,
+                "frames_over_45ms":  15,
+                "draw_calls":  93.6,
+                "primitives":  87083,
+                "car_distance_world":  15440,
+                "train_distance_world":  5217,
+                "warmup_max_ms":  34.8
+            },
+            "after_slow_frames":  [
+                {
+                    "t":  0.1,
+                    "frame_ms":  98.8,
+                    "update_ms":  32.1,
+                    "before_ms":  62.9,
+                    "render_ms":  3.9,
+                    "lod_changes":  151,
+                    "draws":  83
+                },
+                {
+                    "t":  0.36,
+                    "frame_ms":  55.6,
+                    "update_ms":  29.9,
+                    "before_ms":  20.9,
+                    "render_ms":  4.9,
+                    "lod_changes":  1,
+                    "draws":  84
+                },
+                {
+                    "t":  0.56,
+                    "frame_ms":  45.5,
+                    "update_ms":  27.3,
+                    "before_ms":  14.5,
+                    "render_ms":  3.7,
+                    "lod_changes":  0,
+                    "draws":  125
+                },
+                {
+                    "t":  1.08,
+                    "frame_ms":  60.9,
+                    "update_ms":  38.6,
+                    "before_ms":  17.8,
+                    "render_ms":  4.6,
+                    "lod_changes":  0,
+                    "draws":  85
+                },
+                {
+                    "t":  1.57,
+                    "frame_ms":  47.6,
+                    "update_ms":  29.3,
+                    "before_ms":  14.7,
+                    "render_ms":  3.5,
+                    "lod_changes":  0,
+                    "draws":  80
+                },
+                {
+                    "t":  2.09,
+                    "frame_ms":  47.9,
+                    "update_ms":  28.8,
+                    "before_ms":  15.4,
+                    "render_ms":  3.8,
+                    "lod_changes":  0,
+                    "draws":  79
+                },
+                {
+                    "t":  4.13,
+                    "frame_ms":  49.4,
+                    "update_ms":  31.4,
+                    "before_ms":  14.1,
+                    "render_ms":  3.9,
+                    "lod_changes":  0,
+                    "draws":  80
+                },
+                {
+                    "t":  4.65,
+                    "frame_ms":  49.5,
+                    "update_ms":  30.7,
+                    "before_ms":  15.2,
+                    "render_ms":  3.7,
+                    "lod_changes":  0,
+                    "draws":  76
+                },
+                {
+                    "t":  5.16,
+                    "frame_ms":  46.2,
+                    "update_ms":  29.3,
+                    "before_ms":  13.7,
+                    "render_ms":  3.2,
+                    "lod_changes":  0,
+                    "draws":  84
+                },
+                {
+                    "t":  8.27,
+                    "frame_ms":  45.3,
+                    "update_ms":  28.0,
+                    "before_ms":  13.4,
+                    "render_ms":  3.9,
+                    "lod_changes":  73,
+                    "draws":  134
+                },
+                {
+                    "t":  10.44,
+                    "frame_ms":  59.8,
+                    "update_ms":  21.8,
+                    "before_ms":  2.2,
+                    "render_ms":  35.8,
+                    "lod_changes":  202,
+                    "draws":  130
+                },
+                {
+                    "t":  13.91,
+                    "frame_ms":  45.1,
+                    "update_ms":  28.3,
+                    "before_ms":  13.4,
+                    "render_ms":  3.4,
+                    "lod_changes":  170,
+                    "draws":  85
+                },
+                {
+                    "t":  19.0,
+                    "frame_ms":  45.6,
+                    "update_ms":  28.3,
+                    "before_ms":  13.9,
+                    "render_ms":  3.4,
+                    "lod_changes":  182,
+                    "draws":  87
+                },
+                {
+                    "t":  25.14,
+                    "frame_ms":  48.4,
+                    "update_ms":  30.8,
+                    "before_ms":  14.1,
+                    "render_ms":  3.5,
+                    "lod_changes":  117,
+                    "draws":  89
+                },
+                {
+                    "t":  26.68,
+                    "frame_ms":  45.2,
+                    "update_ms":  24.6,
+                    "before_ms":  16.9,
+                    "render_ms":  3.7,
+                    "lod_changes":  0,
+                    "draws":  140
+                }
+            ],
+            "sky_explorer":  {
+                "enter_call_msec":  6.37,
+                "explorer_active":  true,
+                "explorer_active_end":  true,
+                "ok":  true,
+                "reselect_count":  59,
+                "reselect_distinct_ids":  [
+                    "constellation:Aql",
+                    "constellation:And",
+                    "star:hr264",
+                    "star:hr7796",
+                    "constellation:Del",
+                    "constellation:Dra",
+                    "star:hr4295",
+                    "constellation:Lyr",
+                    "constellation:Peg",
+                    "constellation:UMi",
+                    "constellation:UMa",
+                    "star:hr5340"
+                ],
+                "scenario":  "reselect",
+                "visible_art_end":  0
+            }
+        },
+        "leo":  {
+            "before":  {
+                "mean_ms":  21.68,
+                "p50_ms":  21.35,
+                "p95_ms":  24.92,
+                "p99_ms":  27.07,
+                "max_ms":  34.96,
+                "frames":  1384,
+                "frames_over_45ms":  0,
+                "draw_calls":  84.4
+            },
+            "after":  {
+                "mean_ms":  22.19,
+                "p50_ms":  21.98,
+                "p95_ms":  25.47,
+                "p99_ms":  27.04,
+                "max_ms":  37.57,
+                "frames":  1352,
+                "measured_seconds":  30.002,
+                "frames_over_45ms":  0,
+                "draw_calls":  84.6,
+                "primitives":  78552,
+                "car_distance_world":  15332,
+                "train_distance_world":  4833,
+                "warmup_max_ms":  28.0
+            },
+            "sky_explorer":  {
+                "enter_call_msec":  4.46,
+                "explorer_active":  true,
+                "explorer_active_end":  true,
+                "ok":  true,
+                "scenario":  "leo",
+                "selected_id":  "constellation:Leo",
+                "selected_kind":  "constellation",
+                "visible_art":  1,
+                "visible_art_end":  1
+            }
+        },
+        "pc_main_update_ms_reselect":  {
+            "before":  [
+                5.19,
+                5.31
+            ],
+            "after":  [
+                4.62,
+                4.54
+            ],
+            "note":  "PC je omezen na 8.33 ms (120 Hz), P95 na PC nerozlisi; srovnava se CPU cas mean_main_update_ms, 2+2 behy 30 s"
+        },
+        "reading":  "Mean -1.2 ms, P50 -1.7 ms, max 199 -> 98.8 ms (nyni prvni tuk t=0.1 s; drivejsi 199 ms snimek v t~10.7 s s lod_changes 202 je ted 59.8 ms, render 35.8 ms). P95 se nezmenil (36.58 -> 36.57) a snimku >45 ms je 15 misto 8 (vetsinou 45-50 ms): P95 urcuji snimky s tuknutim (update ~29 ms + before ~14 ms proti medianu ~19.8 + 5). Ve snimku s tuknutim zustava vyber poolu v harnessu (visible_sky_objects), tap_at (okluze ve sdilenem vehicle_pick.gd, visible_sky_objects, razeni) a jedna prestavba planu a ustaleneho meshe spojnic (PC 1.2-2.5 ms). Pomale snimky v t~10.4, 13.9, 19.0, 25.1 s maji 117-202 LOD zmen = skok kamery harnessu (_sky_explorer_aim nastavuje smer okamzite), ne vyber. Leo kontrola: P95 24.92 -> 25.47, mean 21.68 -> 22.19, 0 snimku >45 ms (drift relace ~0.5 ms). enter() 2.1 -> 6.4 ms (jednorazove zahrati shaderu)."
+    }
 }

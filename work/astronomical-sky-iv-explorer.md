@@ -399,7 +399,9 @@ Měření Galaxy Tab A7, 0.40.0 (A) proti Etapě IV (B), 30 s na pohled
 | Planetárium 1 ilustrace (Lev) | – | 21.7/24.9 ms | +0.01 ms mean vs. spojnice |
 | Planetárium všechny ilustrace | – | 22.2/24.4 ms | +0.53 ms mean vs. spojnice |
 | Rychlé rozhlížení 36°/s | – | 21.5/24.8 ms | bez ceny |
-| Opakovaný výběr po 0,5 s | – | 25.8/36.6 ms | +4.1 ms mean; 8 snímků >45 ms |
+| Opakovaný výběr po 0,5 s | – | 25.8/36.6 ms | +4.1 ms mean; 8 snímků >45 ms, max 199 ms |
+| Opakovaný výběr po opravě | – | 24.6/36.6 ms | mean −1.2 ms; 15 snímků >45 ms (45–50 ms), max 98.8 ms |
+| Lev po opravě (kontrola) | – | 22.2/25.5 ms | 0 snímků >45 ms, max 37.6 ms |
 | Dalekohled Měsíc / Jupiter / detail Saturnu | – | 20.4–20.9/23.6–24.2 ms | plynulé, draws 37–42 |
 | Standard fallback: Lev / Jupiter | – | 23.9/33.5 ms, 21.0/24.3 ms | Lev pomalejší v chvostu |
 | Auto den + sezóny (75 s) | 24.3/27.6 ms | 24.3/27.7 ms | nulový |
@@ -411,9 +413,33 @@ Měření Galaxy Tab A7, 0.40.0 (A) proti Etapě IV (B), 30 s na pohled
   bez jednorázového záseku >45 ms. První otevření dalekohledu:
   91–106 ms (jednorázové sestavení textur/katalogu, jen první otevření).
 - Jediný nález nad odhadem: opakovaný výběr objektů každých 0,5 s je
-  občasný zásek (nejdelší 199 ms při odhalení ilustrace/hlasu);
-  protočení a statické režimy jsou levné. Neopraveno v rámci
-  benchmarku – měřeno a hlášeno.
+  občasný zásek (nejdelší 199 ms); protočení a statické režimy jsou
+  levné. Opraveno a přeměřeno, viz níže.
+- **Oprava opakovaného výběru** (klíč `reselect_after_fix` v benchmark
+  JSONu). Příčiny změřené na PC dočasnými sondami `Time.get_ticks_usec()`:
+  během prolínání výběru se celý mesh spojnic stavěl v každém snímku
+  znovu (1,3–1,6 ms na PC; při výběru po 0,5 s prolínání nikdy
+  neskončilo), synchronní `load()` ilustrace stál 2–7 ms a první načtení
+  shaderu ilustrace 0,6–1,2 ms. Oprava: prolínané souhvězdí má vlastní
+  malý mesh (ustálený mesh se staví jen při změně sady nebo výběru),
+  ilustrace se načítá přes `ResourceLoader.load_threaded_request`
+  (nejvýš jeden požadavek, zrušený výběr se zahodí, obrázek se rozsvítí
+  až po načtení, `snap` zůstává synchronní) a shader ilustrace se zahřeje
+  při vstupu do pozorování. Standard fallback jde stejnou cestou.
+- Výsledek na A7 (`reselect`): mean 25,8 → 24,6 ms, P50 24,8 → 23,1 ms,
+  max 199 → 98,8 ms (nyní první ťuknutí), **P95 beze změny 36,6 ms** a
+  snímků nad 45 ms 15 místo 8 (většinou 45–50 ms). P95 určují snímky
+  s ťuknutím: výběr kandidátů v harnessu, `tap_at` (okluze ve sdíleném
+  `vehicle_pick.gd`, `visible_sky_objects`, řazení) a jedna přestavba
+  plánu a ustáleného meshe spojnic. Pomalé snímky se 117–202 změnami LOD
+  vznikají okamžitým skokem kamery harnessu, ne výběrem (na PC se 500ms
+  zásek v `RenderingServer.draw` objevil i v běhu jen se skokem kamery
+  bez ťuknutí). Kontrola Lev: P95 24,9 → 25,5 ms (drift relace),
+  0 snímků nad 45 ms. `enter()` 2,1 → 6,4 ms (jednorázové zahřátí).
+- Hlas: ve scénáři vypnutý (výchozí), proto se do měření nepromítl;
+  samostatně na PC trvá synchronní `ResourceLoader.load` jednoho OGG
+  13–22 ms. Při zapnutém hlasu je to zásek při každém novém výběru,
+  zatím neopraveno.
 - Velikosti: APK A 105 246 284 B, B 111 066 573 B (+5 820 289 B).
   Skupiny v B: ilustrace souhvězdí 8 044 636 B, hlas 1 472 632 B,
   textury dalekohledu 2 971 628 B, `hyg_faint_stars.bin` 582 656 B,
