@@ -8,7 +8,7 @@ extends RefCounted
 ## and latitudes, the band mesh seam, and the shader + shader-free layer
 ## behaviour (visibility epsilon, uniform caching, rebuild throttle,
 ## horizon extinction, variants A < B < C, shader/standard agreement).
-## Headless, offline; runs as part of tests/view_test.gd.
+## Headless, offline; runs as part of tests/astronomy_test.gd.
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")

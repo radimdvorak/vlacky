@@ -30,7 +30,6 @@ static func run(check: Callable) -> void:
 	_api_checks(check)
 	_extra_checks(check)
 	_telescope_checks(check)
-	_timing_checks(check)
 
 
 static func _load_references(check: Callable) -> Dictionary:
@@ -345,23 +344,7 @@ static func _extra_checks(check: Callable) -> void:
 	check.call(west_ok, "Western observer (-74 deg) planet dirs match the celestial basis route with alt/az round-trip")
 
 
-static func _timing_checks(check: Callable) -> void:
-	var jd0 := SkyMath.julian_date(2026, 7, 15, 20, 0, 0.0, 0)
-	var _warm: Array = Planets.all_planets(jd0, 49.0, 16.0)
-	var sink := 0.0
-	var batch_us: Array[float] = []
-	var batch_calls := 100
-	for batch in 15:
-		var started := Time.get_ticks_usec()
-		for i in batch_calls:
-			var jd := jd0 + float((batch * batch_calls + i) % 97) * 0.01
-			var states: Array = Planets.all_planets(jd, 49.0, 16.0)
-			sink += float(states[1]["alt_deg"])
-		batch_us.append(float(Time.get_ticks_usec() - started) / float(batch_calls))
-	batch_us.sort()
-	var median_us: float = batch_us[batch_us.size() / 2]
-	print("Planets timing: all 5 naked-eye planets median %.0f us per call (sink %.1f)" % [median_us, sink])
-	check.call(median_us < 1000.0, "Five naked-eye planets compute in under 1 ms (median %.0f us, target < 500)" % median_us)
+
 
 
 ## Telescope model (IV-E1) against tools/astronomy/telescope_references.json
@@ -528,19 +511,4 @@ static func _telescope_api_checks(check: Callable) -> void:
 		"Saturn B positive and wide open in 2017 (%.2f deg)" % float(sat_2017["ring_opening_deg"]))
 	check.call(float(sat["ring_opening_deg"]) < -5.0,
 		"Saturn B negative after the 2025 crossing (%.2f deg)" % float(sat["ring_opening_deg"]))
-	# Telescope batch timing guard (debug headless, generous ceiling).
-	var _warm: Dictionary = JupiterMoons.jupiter_moons(jd, 49.0, 16.0)
-	var batch_us: Array[float] = []
-	var sink := 0.0
-	for batch in 7:
-		var started := Time.get_ticks_usec()
-		for i in 20:
-			var res: Dictionary = JupiterMoons.jupiter_moons(jd + float(i) * 0.01, 49.0, 16.0)
-			sink += float((res["moons"] as Array)[0]["separation_arcsec"])
-			for key in PlanetDisc.DISC_BODIES:
-				sink += float(PlanetDisc.disc_state(key, jd + float(i) * 0.01, 49.0, 16.0)["angular_diameter_deg"])
-		batch_us.append(float(Time.get_ticks_usec() - started) / 20.0)
-	batch_us.sort()
-	var median_us: float = batch_us[batch_us.size() / 2]
-	print("Telescope timing: moons + 5 discs median %.0f us per call (sink %.1f)" % [median_us, sink])
-	check.call(median_us < 5000.0, "Moons plus five discs compute in under 5 ms (median %.0f us)" % median_us)
+

@@ -1,0 +1,2136 @@
+extends "res://tests/view_suite_base.gd"
+## UI, dotykový vstup, kamery a ovládání kabiny.
+
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
+const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
+const Train := preload("res://scripts/train.gd")
+
+
+func _run() -> void:
+	_start_suite("View UI")
+	var Action = Main.Toolbar.Action
+	_world = await TestSupport.fresh_world(self, _world)
+	_record_suite_fixture()
+	var toolbar = _world._toolbar
+	_group_begin("_palette_layer_checks")
+	_palette_layer_checks()
+	_group_end()
+	_group_begin("_finished_feature_veil_checks")
+	await _finished_feature_veil_checks()
+	_group_end()
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	var shadows_button: Control = toolbar._buttons[Action.SHADOWS_3D]
+	_check(shadows_button.is_visible_in_tree() and shadows_button.selected, "Game menu exposes enabled 3D shadows before the first 3D view")
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(not _world.shadows_3d and not shadows_button.selected and _world.view_mode == null, "Menu tap disables shadows without constructing a 3D view")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	var readout_button: Control = toolbar._buttons[Action.PERFORMANCE_INFO]
+	_check(readout_button.is_visible_in_tree() and not readout_button.selected and not toolbar._performance_label.visible, "The FPS readout is off by default and has a menu switch")
+	_tap(readout_button.get_global_rect().get_center())
+	_check(_world.performance_info and readout_button.selected and toolbar._performance_label.visible and toolbar._performance_label.text.ends_with("FPS"), "Switching the readout on shows the frames per second in the map")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(readout_button.get_global_rect().get_center())
+	_check(not _world.performance_info and not toolbar._performance_label.visible, "The readout can be switched off again")
+	await process_frame
+	_check(not toolbar.cab_available, "Cab view is unavailable without vehicles")
+	toolbar.activate(Action.VIEW_3D)
+	_check(_world.view_mode != null and _world.view_mode.preparing and _world.view_mode._notice.visible and _world.view_mode._notice_progress.visible and not _world.in_3d(), "First 3D entry shows a preparation notice with a progress bar over the map")
+	await _settle()
+	_check(_world.view_mode.mode == ViewMode.LANDSCAPE and not _world.view_mode._notice.visible and _world.view_mode._notice_progress.value >= 0.99, "The first 3D entry fills the progress bar and opens the landscape once prepared")
+	_world.set_performance_info(true, false)
+	_world._refresh_performance_text()
+	var readout: String = toolbar._performance_label.text
+	_check(readout.contains(" FPS · 3D ") and readout.ends_with(" %") and int(readout.split("3D ")[1]) in range(1, 101), "In 3D the readout adds the picture size as a share of the screen")
+	_world.set_performance_info(false, false)
+	_check(not _world.view_mode._cab_button.modulate.a > 0.9 and _world.view_mode._bird_button.chosen and _world.view_mode._bird_button.visible, "Bottom switch shows the bird's-eye view chosen and the cab faded without vehicles")
+	_check(not _world.view_mode._cab_picker.has_drive(), "An empty 3D landscape has no drive button")
+	toolbar.activate(Action.HOME)
+	_check(_world.in_3d() and _world.view_mode._focus.is_finite() and is_finite(_world.view_mode._distance), "Focusing an empty landscape stays in 3D with a usable camera")
+	_check(not _world.view_mode.view.sun.shadow_enabled, "First 3D entry respects disabled shadows before its warm-up frames")
+
+	await _prepare_fixture_s4_from_s1()
+	_detach_rider_from_car()
+	var view: ViewMode = _world.view_mode
+	toolbar = _world._toolbar
+	var before := Main.WorldStore.capture(_world)
+	var tracks := _world._tracks.size()
+	var builds: int = view.view.geometry_builds
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(_world.shadows_3d and view.view.sun.shadow_enabled and shadows_button.selected and view.view.geometry_builds == builds, "Shadows can be enabled in 3D without rebuilding the world")
+	toolbar.activate(Action.WORLD)
+	await process_frame
+	_tap(shadows_button.get_global_rect().get_center())
+	_check(not _world.shadows_3d and not view.view.sun.shadow_enabled, "Shadows can be disabled again in the existing 3D view")
+	var focus: Vector3 = view._focus
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(720, 420), Vector2(80, 40))
+	_touch(0, false, Vector2(720, 420))
+	_check(view._focus != focus and _world._tracks.size() == tracks and _world._drawing == null and _world._active_index == -1, "A drag in 3D moves the camera and never builds in the hidden map")
+	var distance: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 380))
+	_check(view._distance < distance and _world._camera.zoom == Vector2.ONE * 0.8, "Wheel zooms the 3D camera, not the hidden map")
+	_group_begin("_overview_focus_checks")
+	await _overview_focus_checks(view)
+	_group_end()
+	_tap(toolbar._pause.get_global_rect().get_center())
+	_check(_world.simulation_paused, "Top toolbar still works in 3D")
+	_tap(Vector2(640, 380))
+	_check(not _world.simulation_paused and _world.in_3d(), "A tap in 3D resumes a paused game like on the map")
+	_group_begin("_picking_checks")
+	_picking_checks(view)
+	_group_end()
+	_group_begin("_moving_car_checks")
+	_moving_car_checks(view)
+	_group_end()
+	_group_begin("_cab_heading_checks")
+	_cab_heading_checks(view)
+	_group_end()
+
+	view._cab_button.pressed.emit()
+	var locomotive: int = _world._trains[0].cars[0].get_instance_id()
+	# A followed wagon, not a whole train: the cab must pick its locomotive without
+	# the engine logging "Attempted to find an object into a TypedArray" (VLACKY-6/7).
+	var wagon = _world._trains[0].cars[-1]
+	_world._follow = wagon
+	_check(_world.cab_subject_id() == locomotive, "The cab of a followed wagon belongs to its locomotive")
+	_world._follow = null
+	_check(view.mode == ViewMode.CAB and view.subject_id == locomotive and view._look_reset.visible, "Cab follows the locomotive with a forward button")
+	view._bird_button.pressed.emit()
+	_check(view.mode == ViewMode.LANDSCAPE and view._bird_button.chosen and not view._cab_button.chosen, "The bottom bird's-eye button leaves the cab")
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
+	_group_begin("_env_panel_3d_checks")
+	await _env_panel_3d_checks()
+	_group_end()
+	_group_begin("_modal_input_lock_checks")
+	await _modal_input_lock_checks(view)
+	_group_end()
+	_group_begin("_hud_touch_checks")
+	await _hud_touch_checks(view)
+	_group_end()
+	_group_begin("_pointer_stick_checks")
+	await _pointer_stick_checks(view)
+	_group_end()
+	toolbar.activate(Action.VIEW_MAP)
+	toolbar.activate(Action.VIEW_3D)
+	_check(view.mode == ViewMode.CAB and toolbar._view_3d.selected, "The 3D button reopens the last used 3D view")
+	var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+	_check(view.view.camera.position.distance_to(frame.origin + Vector3.UP * 1.25) < 0.01, "Cab camera sits in the actual locomotive")
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(760, 380), Vector2(120, 0))
+	_touch(0, false, Vector2(760, 380))
+	_check(view._look_yaw > 0.1, "Dragging in the cab looks around")
+	view.reset_look()
+	_check(view._look_yaw == 0.0, "Forward button looks ahead again")
+	_group_begin("_vehicle_drive_checks")
+	await _vehicle_drive_checks(view)
+	_group_end()
+	_group_begin("_lamp_lod_checks")
+	await _lamp_lod_checks()
+	_group_end()
+	_group_begin("_cab_picker_checks")
+	await _cab_picker_checks(view)
+	_group_end()
+	_group_begin("_chase_and_turn_checks")
+	await _chase_and_turn_checks(view)
+	_group_end()
+	_group_begin("_figure_camera_checks")
+	_figure_camera_checks(view)
+	_group_end()
+	_world._return_to_railway()
+	_check(not _world.in_3d(), "The target in a cab still returns to the map")
+	view.set_mode(ViewMode.CAB, locomotive)
+	_world._set_weather("rain")
+	_world._weather_effects._process(1)
+	view.view.sync()
+	_check(_world._weather_effects.spatial_view and _world._weather_effects._rain.visibility_layer == ViewMode.OVERLAY_BIT and _world._weather_effects.layer > view._layer.layer, "Game weather renders above 3D and below the toolbar")
+	_group_begin("_snow_motion_checks")
+	_snow_motion_checks(view)
+	_group_end()
+	_group_begin("painted_view_checks.run")
+	await preload("res://tests/painted_view_checks.gd").run(self, _world, _check)
+	_group_end()
+	var geometry_builds: int = view.view.geometry_builds
+	_world._set_evening(true)
+	view.view.sync()
+	var atmosphere = _world.get_children().filter(func(node): return node.get_script() == Main.Atmosphere)[0]
+	atmosphere._process(0)
+	_check(not atmosphere.visible, "3D evening skips hidden 2D lamp and occlusion work")
+	_check(view.view.geometry_builds == geometry_builds and view.view._sun_energy < 0.4, "Evening updates the in-game light without geometry work")
+	_world._set_weather("clear")
+	_world._set_evening(false)
+	view.view.sync()
+	_check(is_equal_approx(view.view._sun_energy, 0.27) and is_equal_approx(view.view.environment.ambient_light_energy, 0.49) and not view.view.environment.fog_enabled, "Clear daylight is softer without enabling the experimental haze")
+
+	# Like dropping the train on the remove target.
+	var train = _world._trains[0]
+	_world._trains.erase(train)
+	train.queue_free()
+	for i in 4: await process_frame
+	_check(view.mode != ViewMode.CAB, "Losing the followed vehicle leaves the cab")
+
+	toolbar.activate(Action.VIEW_MAP)
+	_check(not _world.in_3d() and toolbar._panel.visible, "The map view restores building after leaving the overview")
+	_check(not _world._weather_effects.spatial_view and _world._weather_effects.layer == 14 and _world._weather_effects._rain.visibility_layer == 1, "Returning to the map restores the original weather layer")
+	_world._set_evening(true)
+	atmosphere._process(0)
+	_check(atmosphere.visible, "Map evening restores its original light decoration")
+	_check(Main.Atmosphere.rear_light_offsets("bus") == [Vector2(-28.5, -8), Vector2(-28.5, 8)] and Main.Atmosphere.rear_light_offsets("car") == [Vector2(-15, -5), Vector2(-15, 3)], "Evening rear-light glow matches bus and car taillight positions")
+	_world._set_evening(false)
+	_world._camera.position = Vector2(-60, 25)
+	_world._camera.zoom = Vector2.ONE * 1.2
+	toolbar.activate(Action.VIEW_3D)
+	_check(not view.preparing and _world.in_3d(), "Unchanged world re-enters 3D at once")
+	toolbar.activate(Action.VIEW_MAP)
+	_check(_world._camera.position == Vector2(-60, 25) and _world._camera.zoom == Vector2.ONE * 1.2, "Map view returns to the same 2D camera")
+	var after := Main.WorldStore.capture(_world)
+	_check(after.tracks == before.tracks and after.roads == before.roads, "Switching views never edits the railway")
+	await _prepare_fixture_s7("summer", "night")
+	_group_begin("_input_stress_checks")
+	await _input_stress_checks(_world.view_mode)
+	_group_end()
+	await _finish()
+
+
+func _palette_layer_checks() -> void:
+	var atmosphere: CanvasLayer = null
+	for node in _world.find_children("*", "CanvasLayer", true, false):
+		var script: Script = node.get_script()
+		if script != null and script.resource_path == "res://scripts/atmosphere.gd":
+			atmosphere = node
+	_check(atmosphere != null and atmosphere.layer == 15, "Evening veil stays on CanvasLayer 15")
+	_check(_world._preview_layer.layer > atmosphere.layer and _world._preview_layer.follow_viewport_enabled, "Building previews live on a follow-viewport layer above the veil")
+	_check(_world._placement_preview.get_parent() == _world._preview_layer and _world._snap_hints.get_parent() == _world._preview_layer and _world._erase_overlay.get_parent() == _world._preview_layer, "Placement preview, snap hints and erase overlay sit above the veil")
+	_check(_world._selection_hint.get_parent() is CanvasLayer and (_world._selection_hint.get_parent() as CanvasLayer).layer > atmosphere.layer, "Selection brackets stay above the veil with the house controls")
+	_check(_world._toolbar.layer > atmosphere.layer, "Toolbar (UI) is never darkened by the veil")
+	_check(_world._weather_effects.layer < atmosphere.layer, "Weather stays below the veil as in 0.38.0")
+	_world._select_tool(Main.Toolbar.Action.LAMP)
+	_world._begin_feature(Vector2(300, 300))
+	_check(_world._feature_preview != null and _world._feature_preview.get_parent() == _world._preview_layer, "Feature building preview sits above the veil")
+	_world._cancel_feature()
+	_world._select_tool(Main.Toolbar.Action.HAND)
+
+
+## Polish fix, 2D Evening regression (review P2): a finished
+## placement keeps its placement-preview node, which lives on the
+## preview CanvasLayer above the Atmosphere veil — placed houses
+## then drew at day colours through Evening/Night while the ground
+## stayed veiled. Adoption now happens in `_finish_feature_placement`
+## / `_finish_station_placement` (main.gd `_adopt_finished`, before
+## the history commit), not per frame in Atmosphere. Exercise the
+## real placement paths: cottage and station must stand in the world
+## canvas right after confirmation, and again after Undo/Redo.
+
+func _finished_feature_veil_checks() -> void:
+	# Isolated throwaway world: placements write history frames that
+	# reference the test track, so they must not pollute the shared
+	# fixture world the later checks rely on.
+	var world = await TestSupport.fresh_world(self, null)
+	world.set_simulation_paused(true)
+	world.record_object_history = true
+	var base_features: int = world._features.size()
+	var cottage = null
+	var cottage_spot := Vector2.ZERO
+	for spot in [Vector2(300, 300), Vector2(420, 300), Vector2(300, 430), Vector2(460, 430), Vector2(560, 300)]:
+		world._select_tool(Main.Toolbar.Action.COTTAGE)
+		world._begin_feature(spot)
+		world._finish_feature()
+		if world._features.size() == base_features + 1:
+			cottage = world._features.back()
+			cottage_spot = spot
+			break
+		if world._feature_preview != null:
+			world._cancel_feature()
+	_check(cottage != null and cottage.get_parent() == world, "Finished house stands in the world canvas below the veil right after confirmation (got parent %s)" % (str(cottage.get_parent()) if cottage != null else "none"))
+	# Station on a fresh straight track, through the real finish path.
+	var track = Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(250, 640))
+	curve.add_point(Vector2(1750, 640))
+	track.use_curve(curve, false)
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	world._select_tool(Main.Toolbar.Action.STATION)
+	world._begin_station_placement(Vector2(1120, 640))
+	world._update_station_preview(Vector2(1120, 640))
+	world._finish_station_placement()
+	var station = world._station
+	_check(station != null and station.get_parent() == world, "Finished station stands in the world canvas below the veil right after confirmation (got parent %s)" % (str(station.get_parent()) if station != null else "none"))
+	# Undo both placements, then Redo: restored objects are rebuilt by
+	# HistoryState.apply and must also land in the world canvas.
+	world._undo_last_track()
+	world._undo_last_track()
+	world._redo_last_action()
+	world._redo_last_action()
+	var cottage_back = null
+	for feature in world._features:
+		if feature.kind == "cottage" and feature.position.distance_to(cottage_spot) < 2.0:
+			cottage_back = feature
+	var station_back = world._stations.back() if not world._stations.is_empty() else null
+	_check(cottage_back != null and cottage_back.get_parent() == world, "House restored by Redo stands in the world canvas below the veil (got parent %s)" % (str(cottage_back.get_parent()) if cottage_back != null else "none"))
+	_check(station_back != null and station_back.get_parent() == world, "Station restored by Redo stands in the world canvas below the veil (got parent %s)" % (str(station_back.get_parent()) if station_back != null else "none"))
+	world.queue_free()
+	await process_frame
+
+func _overview_focus_checks(view: ViewMode) -> void:
+	var map_position: Vector2 = _world._camera.position
+	var map_zoom: Vector2 = _world._camera.zoom
+	var original_generated: bool = _world._landscape.generated
+	var original_cells: Dictionary = _world._landscape.cells.duplicate()
+	_world._landscape.generated = true
+	_world._landscape.cells[Vector2i(5000, -4000)] = "forest"
+	var bounds: Rect2 = _world._scene_bounds(false)
+	var snapshot := Main.WorldStore.capture(_world)
+	view._focus = Vector3(500, 0, -300)
+	view._distance = 7
+	view._yaw = 0.73
+	var home: Vector2 = _world._toolbar._home.get_global_rect().get_center()
+	_touch(9, true, home)
+	_touch(9, false, home)
+	_check(view.mode == ViewMode.LANDSCAPE and is_equal_approx(view._yaw, 0.73) and Vector2(view._focus.x, view._focus.z).distance_to(bounds.get_center() * ViewMode.View.SCALE) < 0.01, "Native touch on the target centres construction in 3D, retaining yaw and excluding generated distant forest")
+	_check(_overview_fits(view, bounds), "Perspective fit includes the ground and roofs outside the toolbar and vehicle selector")
+	var fitted: float = view._distance
+	_tap(home)
+	_check(is_equal_approx(view._distance, fitted), "Repeated target clicks keep a stable overview")
+	_check(_world._camera.position == map_position and _world._camera.zoom == map_zoom and Main.WorldStore.capture(_world) == snapshot, "3D focus changes neither the map camera nor the saved construction")
+	var original_size := root.size
+	root.size = Vector2i(480, 800)
+	await process_frame
+	await process_frame
+	view._yaw = -1.2
+	_world._return_to_railway()
+	_check(_overview_fits(view, bounds), "A rotated construction also fits a portrait viewport")
+	root.size = original_size
+	await process_frame
+	await process_frame
+	_world._landscape.generated = original_generated
+	_world._landscape.cells = original_cells
+	# The fit may exceed the ordinary gesture limit in a genuinely large world.
+	var original_roads: Array = _world._roads.paths.duplicate()
+	_world._roads.paths.append(PackedVector2Array([Vector2(-12000, -4000), Vector2(14000, 5000)]))
+	_world._return_to_railway()
+	_check(view._distance > 150 and _overview_fits(view, _world._scene_bounds(not original_generated)), "A large built world fits beyond the ordinary zoom range and far plane")
+	var large_distance: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, Vector2(640, 380))
+	_check(is_equal_approx(view._distance, large_distance / 0.9), "Zooming out after a large fit continues smoothly without snapping to the old limit")
+	_world._roads.paths.assign(original_roads)
+	_world._return_to_railway()
+
+func _overview_fits(view: ViewMode, bounds: Rect2) -> bool:
+	var size := root.get_visible_rect().size
+	var top: float = _world._toolbar._home.get_global_rect().end.y
+	var bottom: float = view._cab_picker._selector.get_global_rect().position.y
+	var free := Rect2(0, top, size.x, bottom - top)
+	for x in [bounds.position.x, bounds.end.x]:
+		for z in [bounds.position.y, bounds.end.y]:
+			for height in [0.0, 4.5]:
+				var point := ViewMode.View.point(Vector2(x, z), height)
+				if not view.view.camera.is_position_in_frustum(point): return false
+				var screen: Vector2 = view.view.camera.unproject_position(point) * size / Vector2(view.viewport.size)
+				if not free.has_point(screen): return false
+	return true
+
+
+## Brake lights and blinkers on the shared LOD models the game draws (the boxes
+## above are the fallback look): on every level they sit at the rear corners and
+## the body's sides, stay lit while the level changes and hide with the model from
+## its own cab.
+
+func _picking_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var head: int = train.cars[0].get_instance_id()
+	var center: Vector3 = view.view.models[head].position + Vector3.UP * 0.7
+	var screen: Vector2 = view.view.camera.unproject_position(center)
+	_check(ViewMode.VehiclePick.pick(view.view, screen) == head, "Ray picking finds the displayed locomotive")
+	_touch(0, true, screen)
+	_touch(0, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == head, "A touch tap on the train enters its cab")
+	view.set_mode(ViewMode.LANDSCAPE)
+	var wagon: int = train.cars[1].get_instance_id()
+	var wagon_screen: Vector2 = view.view.camera.unproject_position(view.view.models[wagon].position + Vector3.UP * 0.75)
+	_tap(wagon_screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == head, "A mouse tap on a coupled wagon chooses its locomotive")
+	view.set_mode(ViewMode.LANDSCAPE)
+	var barrier: MeshInstance3D = view.view.box(view.view.static_root, Vector3(3, 3, 3), view.view.camera.position.lerp(center, 0.5), Color.WHITE)
+	_check(ViewMode.VehiclePick.pick(view.view, screen) == 0, "A building or tunnel in front of the train blocks selection through its mesh")
+	barrier.get_parent().remove_child(barrier)
+	barrier.queue_free()
+	_touch(0, true, screen)
+	_drag(0, screen + Vector2(60, 0), Vector2(60, 0))
+	_touch(0, false, screen + Vector2(60, 0))
+	_check(view.mode == ViewMode.LANDSCAPE, "Dragging from a vehicle pans instead of entering its cab")
+	_touch(0, true, screen)
+	_touch(1, true, screen + Vector2(20, 0))
+	_touch(1, false, screen + Vector2(20, 0))
+	_touch(0, false, screen)
+	_check(view.mode == ViewMode.LANDSCAPE, "A two-finger gesture never selects a cab")
+	_tap(Vector2(10, 220))
+	_check(view.mode == ViewMode.LANDSCAPE, "Tapping empty sky leaves the landscape view unchanged")
+
+
+## II-D2D layering: the evening veil (Atmosphere, layer 15) tints only the
+## world canvas (0). Building previews/hints live on the preview layer
+## above it, selection brackets and house controls above those, and the
+## toolbar above everything, so none of them ever darken at night.
+
+func _moving_car_checks(view: ViewMode) -> void:
+	view.set_mode(ViewMode.LANDSCAPE)
+	var car = _world._cars[0]
+	var id: int = car.get_instance_id()
+	var center: Vector3 = view.view.models[id].position + Vector3.UP * 0.5
+	view.view.camera.position = center + Vector3(0, 7, 0.01)
+	view.view.camera.look_at(center)
+	var screen: Vector2 = view.view.camera.unproject_position(center)
+	screen = screen * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
+	_touch(7, true, screen)
+	var old: Vector2 = car.position
+	for i in 4: _world._traffic.step(0.25)
+	view.view.sync()
+	_check(car.position.distance_to(old) > 35, "Moving selection fixture really drives away while the finger is down")
+	_touch(7, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == id, "A short touch enters the car originally under the finger even after it moved away")
+	view.set_mode(ViewMode.LANDSCAPE)
+	center = view.view.models[id].position + Vector3.UP * 0.5
+	view.view.camera.position = center + Vector3(0, 7, 0.01)
+	view.view.camera.look_at(center)
+	screen = view.view.camera.unproject_position(center) * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
+	_mouse(MOUSE_BUTTON_LEFT, true, screen)
+	for i in 3: _world._traffic.step(0.25)
+	view.view.sync()
+	_mouse(MOUSE_BUTTON_LEFT, false, screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == id, "Mouse clicks also retain the intended moving vehicle")
+
+
+## Cab heading: a road vehicle reports where it will point shortly, and the
+## camera spring eases toward it instead of snapping.
+
+func _cab_heading_checks(view: ViewMode) -> void:
+	var state = _world.world_state
+	var car = _world._cars[0]
+	var id: int = car.get_instance_id()
+	_check(is_nan(state.read_heading_ahead(_world._trains[0].cars[0].get_instance_id(), 0.4)) and is_nan(state.read_heading_ahead(-1, 0.4)), "Rail vehicles and unknown ids report no look-ahead heading")
+	var old_turn: Dictionary = car.turn
+	var old_curve = car.turn_curve
+	var old_speed: float = car.speed
+	# A quarter turn of radius 40 turning right (screen clockwise), 1 unit apart.
+	var curve := Curve2D.new()
+	curve.bake_interval = 1
+	var center: Vector2 = car.position + Vector2(0, 40)
+	for i in 13: curve.add_point(center + Vector2.from_angle(-PI * 0.5 + PI * 0.5 * i / 12.0) * 40.0)
+	car.turn_curve = curve
+	car.turn = {"distance": 0.0, "road": car.road}
+	var parent_turn: float = car.global_rotation - car.rotation
+	var start: float = curve.sample_baked_with_rotation(0.0).get_rotation() + parent_turn
+	var finish: float = curve.sample_baked_with_rotation(curve.get_baked_length()).get_rotation() + parent_turn
+	_check(is_equal_approx(car.heading_ahead(0.0), car.global_rotation), "No distance ahead is the car's own heading")
+	var short: float = car.heading_ahead(10.0)
+	var long: float = car.heading_ahead(30.0)
+	_check(absf(angle_difference(start, short)) > 0.05 and absf(angle_difference(start, long)) > absf(angle_difference(start, short)), "Inside a turn the heading ahead swings progressively toward the exit")
+	_check(absf(angle_difference(finish, car.heading_ahead(500.0))) < 0.02, "Far ahead the heading is the one the turn leaves with")
+	car.turn = {"distance": curve.get_baked_length() - 3.0, "road": car.road}
+	_check(absf(angle_difference(finish, car.heading_ahead(20.0))) < 0.02, "Past the end of the turn the heading stays at the exit heading")
+	car.speed = 40.0
+	car.turn = {"distance": 5.0, "road": car.road}
+	_check(is_finite(state.read_heading_ahead(id, 0.4)) and absf(angle_difference(car.heading_ahead(16.0), state.read_heading_ahead(id, 0.4))) < 1e-6, "The world state reads the heading a given driving time ahead")
+	car.turn = old_turn
+	car.turn_curve = old_curve
+	car.speed = old_speed
+	# The spring: smooth start, no overshoot, short way round, any step length.
+	var response: float = view.cab_look_ahead_response
+	var rest: Vector2 = view._spring(0.0, 1.0, 0.0, 1.0 / 60.0, true, response)
+	_check(rest.x > 0.0 and rest.y < 0.5, "A jump in the target starts a gentle swing instead of snapping")
+	var spring := Vector2(0.0, 0.0)
+	var overshoot := false
+	for i in 240:
+		spring = view._spring(spring.x, 1.2, spring.y, 1.0 / 60.0, true, response)
+		overshoot = overshoot or spring.x > 1.2 + 1e-6
+	_check(absf(spring.x - 1.2) < 0.01 and not overshoot, "The spring settles on the target without overshooting")
+	var across: Vector2 = view._spring(3.0, -3.0, 0.0, 1.0 / 60.0, true, response)
+	_check(absf(angle_difference(3.0, across.x)) < 0.3 and across.x > 2.99, "The spring turns the short way across the half-turn")
+	var coarse: Vector2 = view._spring(0.0, 1.0, 0.0, 0.1, true, response)
+	var fine := Vector2(0.0, 0.0)
+	for i in 10: fine = view._spring(fine.x, 1.0, fine.y, 0.01, true, response)
+	_check(absf(coarse.x - fine.x) < 0.01 and absf(coarse.y - fine.y) < 0.05, "The spring gives the same result for one long and many short steps")
+	var still: Vector2 = view._spring(0.4, 1.0, 0.2, 0.0, true, response)
+	_check(still == Vector2(0.4, 0.2), "A zero-length step changes nothing")
+
+func _env_panel_3d_checks() -> void:
+	var view = _world.view_mode
+	var toolbar = _world._toolbar
+	var recording: bool = _world.record_object_history
+	_world.record_object_history = true
+	await _settle()
+	_check(view.mode == ViewMode.CAB and view._env_button.visible and view._env_phase_buttons.size() == 5 and view._env_season_buttons.size() == 5, "3D Environment button is visible in the cab with both rows ready")
+	_check(view.get_property_list().filter(func(prop): return prop.get("name") == "_sky_toggle").is_empty(), "The Etapa I star panel is gone")
+	var yaw_before: float = view._look_yaw
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(view._env_open and view._env_panel.visible and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(view._env_panel.get_global_rect()), "Environment button opens a popover inside the viewport")
+	var day_button = view._env_phase_buttons[Main.Toolbar.Action.DAY]
+	var summer_button = view._env_season_buttons[Main.Toolbar.Action.SUMMER]
+	_check(day_button.selected and summer_button.selected, "Popover highlights match the current day phase and season")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.NIGHT].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "night" and view.mode == ViewMode.CAB and is_equal_approx(view._look_yaw, yaw_before), "Night tap in 3D sets the phase without moving the camera")
+	_check(view._env_phase_buttons[Main.Toolbar.Action.NIGHT].selected and view._env_open, "Night stays highlighted and the popover stays open")
+	var distance_before: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, view._env_panel.get_global_rect().get_center())
+	_check(is_equal_approx(view._distance, distance_before), "Wheel over the popover does not zoom the camera")
+	_tap(Vector2(80, 120))
+	await process_frame
+	_check(not view._env_open and not view._env_panel.visible and view.mode == ViewMode.CAB and is_equal_approx(view._look_yaw, yaw_before), "Tap outside closes the popover and never reaches the camera")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.MORNING].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "morning" and not _world._day_auto, "Morning tap in 3D sets the phase by hand")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.EVENING].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "evening" and not _world._day_auto, "Evening tap in 3D sets the phase by hand")
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.DAY_AUTO].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_auto and view._env_phase_buttons[Main.Toolbar.Action.DAY_AUTO].selected, "Automaticky tap in 3D enables the day cycle")
+	_world.advance_day_clock(600.0)
+	await process_frame
+	var soft_button = view._env_phase_buttons[{Main.Toolbar.Action.MORNING: Main.Toolbar.Action.MORNING, "morning": Main.Toolbar.Action.MORNING, "day": Main.Toolbar.Action.DAY, "evening": Main.Toolbar.Action.EVENING, "night": Main.Toolbar.Action.NIGHT}[_world._day_phase]]
+	_check(soft_button.soft_selected and not soft_button.selected, "In automatic mode the current 3D phase (%s) glows softly" % _world._day_phase)
+	_tap(view._env_season_buttons[Main.Toolbar.Action.WINTER].get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world._season == "winter" and not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check(_world._season == "winter", "Winter tap in 3D changes the season")
+	# The rebuild after the season change keeps the popover (same mode).
+	_check(view._env_open, "Environment popover stays open across the season rebuild")
+	_tap(view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].get_global_rect().get_center())
+	await process_frame
+	_check(_world._season_auto and view._env_season_buttons[Main.Toolbar.Action.SEASON_AUTO].selected, "Season Auto tap in 3D enables the season cycle")
+	if _world._season_auto:
+		_world._undo_last_track()
+		_check(not _world._season_auto, "Undo reverses the 3D season-auto tap")
+		_world._redo_last_action()
+		_check(_world._season_auto, "Redo restores the 3D season-auto tap")
+	else:
+		_check(false, "Undo reverses the 3D season-auto tap")
+		_check(false, "Redo restores the 3D season-auto tap")
+	view._bird_button.pressed.emit()
+	await _settle()
+	_check(view.mode == ViewMode.LANDSCAPE and view._env_button.visible, "Environment button stays visible in the bird's-eye view")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_phase_buttons[Main.Toolbar.Action.DAY].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "day" and not _world._day_auto and view._env_phase_buttons[Main.Toolbar.Action.DAY].selected, "Day tap in the bird's-eye view sets the phase by hand")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open, "Re-tapping the Environment button closes the popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(view._env_season_buttons[Main.Toolbar.Action.SPRING].get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world._season == "spring" and not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check(_world._season == "spring", "Spring tap in 3D changes the season")
+	for shot_size in [Vector2i(2400, 1080), Vector2i(2000, 1200), Vector2i(1280, 720)]:
+		root.size = shot_size
+		await process_frame
+		await process_frame
+		_check(view._env_button.visible and view._env_panel.get_global_rect().end.x <= float(shot_size.x) and view._env_panel.get_global_rect().position.x >= 0.0, "3D Environment popover fits %s" % str(shot_size))
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not _world.in_3d(): break
+	await process_frame
+	_check(not view._env_button.visible and _world._day_phase == "day" and _world._season == "spring", "Back in 2D the button hides and the phase/season choices remain")
+	_tap(toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT].get_global_rect().get_center())
+	await process_frame
+	_check(toolbar._buttons[Main.Toolbar.Action.DAY].selected and toolbar._buttons[Main.Toolbar.Action.SPRING].selected, "2D Environment menu highlights the phase and season chosen in 3D")
+	toolbar.close_menus()
+	# Restore the state the following checks expect: summer, no season
+	# cycle, and the cab as the last used 3D view.
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	view._cab_button.pressed.emit()
+	await _settle()
+	_check(view.mode == ViewMode.CAB, "Back in the cab for the following checks")
+	_world.record_object_history = recording
+
+
+## Regression: the 3D HUD buttons are STOP Controls; with touch-to-mouse
+## emulation off they never fired on a real touch and the touch leaked into
+## the hidden 2D map. The Environment button also sat under the open world
+## menu and swallowed its taps.
+
+func _modal_input_lock_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	var real_fetcher = _world._updater.fetcher
+	_world._updater.fetcher = func(_url): return OK
+	_check(view.get_index() == tb.get_index() + 1, "ViewMode sits right behind the toolbar in tree order, ahead of the modals")
+	var yaw0: float = view._look_yaw
+	var focus0: Vector3 = view._focus
+	# Zvuk: mouse inside, drag over the dimmed background, Escape, reopen, Zavřít.
+	await _open_world_action(Action.AUDIO)
+	_check(_world._audio_panel.opened and view.mode == ViewMode.CAB, "Audio panel opens over 3D from the world menu")
+	var music_on: bool = _world._audio_panel._music_on()
+	_tap(_world._audio_panel.target_rect("music_toggle").get_center())
+	await process_frame
+	_check(_world._audio_panel.opened and _world._audio_panel._music_on() != music_on and not view._cab_picker.opened, "Mouse click inside the Audio panel works in 3D and changes its switch")
+	_check_input_clean(view, "Audio panel mouse click")
+	_tap(tb._view_3d.get_global_rect().get_center())
+	await process_frame
+	_check(_world._audio_panel.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Toolbar tap behind the open Audio panel does not leak anywhere")
+	_drag_dimmed_bg(view, "Audio")
+	_escape_key()
+	await process_frame
+	_check(not _world._audio_panel.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the Audio panel and stays in 3D")
+	await _open_world_action(Action.AUDIO)
+	_tap(_world._audio_panel.target_rect("close").get_center())
+	await process_frame
+	_check(not _world._audio_panel.opened, "Audio Zavřít button closes the panel in 3D")
+	_check_toolbar_pulse(view, "after Audio panel")
+	# Obloha: mouse and touch inside, overlap with the cab picker selector.
+	await _open_world_action(Action.SKY_SETTINGS)
+	var sky = _world._sky_panel
+	var state = _world.sky_state
+	_check(sky.opened and view.mode == ViewMode.CAB, "Sky panel opens over 3D from the world menu")
+	var selector_rect: Rect2 = view._cab_picker._selector.get_global_rect()
+	var overlap: Rect2 = sky._panel.intersection(selector_rect)
+	_check(overlap.has_area(), "Sky panel overlaps the cab picker selector at 1280x720")
+	var twinkle_before: bool = state.twinkle_enabled
+	_tap(sky.target_rect("twinkle").get_center())
+	await process_frame
+	_check(sky.opened and state.twinkle_enabled != twinkle_before and not view._cab_picker.opened, "Mouse click inside the Sky panel works in 3D")
+	# Namluvené názvy row (IV-D): toggles the voice preference.
+	sky.scroll_body(10000.0)
+	await process_frame
+	var voice_panel_before: bool = state.voice_enabled
+	_tap(sky.target_rect("voice").get_center())
+	await process_frame
+	_check(state.voice_enabled != voice_panel_before, "Namluvené názvy row toggles the voice preference")
+	_tap(sky.target_rect("voice").get_center())
+	await process_frame
+	_check(state.voice_enabled == voice_panel_before, "Namluvené názvy row toggles back")
+	_touch_tap(31, overlap.get_center())
+	await process_frame
+	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the selector overlap stays with the Sky panel, picker stays closed")
+	_check_input_clean(view, "Sky panel overlap tap")
+	var yaw_sky: float = view._look_yaw
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(20, 300))
+	_motion(Vector2(140, 300), Vector2(120, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(140, 300))
+	_check(is_equal_approx(view._look_yaw, yaw_sky) and sky.opened, "Mouse drag over the Sky backdrop does not turn the cab")
+	_drag_dimmed_bg(view, "Sky")
+	_escape_key()
+	await process_frame
+	_check(not sky.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the Sky panel and stays in the cab")
+	await _open_world_action(Action.SKY_SETTINGS)
+	_touch_tap(32, sky.target_rect("close").get_center())
+	await process_frame
+	_check(not sky.opened, "Touch on Sky Zavřít closes the panel in 3D")
+	_check_toolbar_pulse(view, "after Sky panel")
+	# Aktualizace and Hlášení chyb share the update panel.
+	for spec in [[Action.UPDATE, _world._updater.panel, "Update"], [Action.DIAGNOSTICS, _world._crash_reports.panel, "Crash reports"]]:
+		var panel = spec[1]
+		await _open_world_action(spec[0])
+		await process_frame
+		_check(panel.opened and view.mode == ViewMode.CAB, "%s panel opens over 3D from the world menu" % spec[2])
+		_tap(panel._panel.get_global_rect().get_center())
+		await process_frame
+		_check(panel.opened and not view._cab_picker.opened, "Click inside the %s panel keeps it open in 3D" % spec[2])
+		_check_input_clean(view, spec[2] + " panel click")
+		_drag_dimmed_bg(view, spec[2])
+		_escape_key()
+		await process_frame
+		_check(not panel.opened and _world.in_3d() and view.mode == ViewMode.CAB, "Escape closes the %s panel and stays in 3D" % spec[2])
+		await _open_world_action(spec[0])
+		await process_frame
+		_tap(panel._close.get_global_rect().get_center())
+		await process_frame
+		_check(not panel.opened, "%s Zavřít closes the panel in 3D" % spec[2])
+		_check_toolbar_pulse(view, "after " + spec[2] + " panel")
+	# At a small window the Sky close button sits over the cab controls;
+	# the panel must still own that tap.
+	root.size = Vector2i(900, 560)
+	await process_frame
+	await process_frame
+	await _open_world_action(Action.SKY_SETTINGS)
+	var small_sky = _world._sky_panel
+	_check(small_sky.opened, "Sky panel opens at 900x560")
+	_tap(small_sky.target_rect("close").get_center())
+	await process_frame
+	_check(not small_sky.opened and not view._cab_picker.opened and view.mode == ViewMode.CAB, "Sky Zavřít at 900x560 closes the panel, not the cab controls")
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	_world._updater.fetcher = real_fetcher
+	_check(is_equal_approx(view._look_yaw, yaw0) and view._focus == focus0, "Modal checks never move the 3D camera")
+
+func _open_world_action(action: int) -> void:
+	var tb = _world._toolbar
+	if not tb.group_menu_open(Main.Toolbar.Action.WORLD):
+		_tap(tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center())
+		await process_frame
+		await process_frame
+	var button: Control = tb._buttons[action]
+	if button != null and not Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(button.get_global_rect()):
+		tb.scroll_menu_by(400.0)
+		await process_frame
+	_tap(button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+
+func _drag_dimmed_bg(view: ViewMode, label: String) -> void:
+	var yaw: float = view._look_yaw
+	var focus: Vector3 = view._focus
+	_touch(33, true, Vector2(60, 360))
+	_drag(33, Vector2(220, 440), Vector2(160, 80))
+	_touch(33, false, Vector2(220, 440))
+	_check(is_equal_approx(view._look_yaw, yaw) and view._focus == focus, "Drag over the dimmed background does not move the camera (%s open)" % label)
+
+func _check_toolbar_pulse(view: ViewMode, label: String) -> void:
+	var pause_c: Vector2 = _world._toolbar._pause.get_global_rect().get_center()
+	_tap(pause_c)
+	_check(_world.simulation_paused, "Toolbar pause reacts at once %s" % label)
+	_tap(pause_c)
+	_check(not _world.simulation_paused, "Toolbar resume reacts at once %s" % label)
+	_check_input_clean(view, "toolbar pulse " + label)
+
+func _hud_touch_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	var tracks_before: int = _world._tracks.size()
+	_check(view.mode == ViewMode.CAB, "HUD touch checks start in the cab")
+	for hud_button in [view._look_reset, view._chase_button, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._bird_button, view._cab_button, view._env_button]:
+		_check(hud_button.mouse_filter == Control.MOUSE_FILTER_IGNORE, "No STOP HUD button can eat a chord release (%s)" % hud_button.name)
+	for env_button in view._env_phase_buttons.values():
+		_check(env_button.mouse_filter == Control.MOUSE_FILTER_IGNORE, "No STOP popover button can eat a chord release (%s)" % env_button.name)
+	_touch_tap(41, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open and view.mode == ViewMode.CAB, "Touch on the 3D Environment button opens its popover")
+	_check(view._hud_buttons()[0] == view._env_phase_buttons[Action.MORNING], "Popover buttons route before the HUD row they cover")
+	var panel_corner: Vector2 = view._env_panel.get_global_rect().position + Vector2(6, 6)
+	_check(view._hud_button_at(panel_corner) == null and view._hud_button_at(view._env_button.get_global_rect().get_center()) == view._env_button, "Empty popover area routes nowhere, the toggle button still hits")
+	_check_input_clean(view, "env touch open")
+	_touch_tap(42, view._env_phase_buttons[Action.NIGHT].get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "night" and view._env_open, "Touch on a popover phase button sets the phase")
+	_touch_tap(43, view._env_phase_buttons[Action.DAY].get_global_rect().get_center())
+	await process_frame
+	_touch_tap(44, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(_world._day_phase == "day" and not view._env_open, "Touch toggles the Environment popover closed again")
+	_touch_tap(45, view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE, "Touch on the bird's-eye button leaves the cab")
+	_touch_tap(46, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB, "Touch on the cab button returns to the cab")
+	var chase_before: bool = _world.chase_camera
+	_touch_tap(47, view._chase_button.get_global_rect().get_center())
+	await process_frame
+	view._process(0.0)
+	_check(_world.chase_camera != chase_before, "Touch on the chase button toggles the camera")
+	_touch_tap(48, view._chase_button.get_global_rect().get_center())
+	await process_frame
+	view._process(0.0)
+	_check(_world.chase_camera == chase_before, "Touch on the chase button toggles back")
+	view._look_yaw = 0.5
+	_touch_tap(49, view._look_reset.get_global_rect().get_center())
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Touch on the look-reset button looks ahead again")
+	_check(_world._tracks.size() == tracks_before and _world._drawing == null, "HUD touches never leak into the hidden 2D map")
+	_check_input_clean(view, "HUD touch taps")
+	# Opening the world menu while the Environment popover is up closes the
+	# popover; the music controls popover toggles by mouse and by touch.
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD) and not view._env_open, "World menu tap closes the Environment popover")
+	tb.close_menus()
+	var music_c: Vector2 = tb._music.get_global_rect().get_center()
+	_tap(music_c)
+	await process_frame
+	_check(tb.music_controls().opened, "Mouse tap opens the music controls in 3D")
+	_tap(music_c)
+	await process_frame
+	_check(not tb.music_controls().opened, "Mouse tap closes the music controls in 3D")
+	_touch_tap(54, music_c)
+	await process_frame
+	_check(tb.music_controls().opened, "Touch tap opens the music controls in 3D")
+	_touch_tap(55, music_c)
+	await process_frame
+	_check(not tb.music_controls().opened, "Touch tap closes the music controls in 3D")
+	# The top-right corner of the open world menu owns its taps, not the
+	# Environment button underneath it.
+	tb.activate(Action.WORLD)
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD) and view._env_button.is_visible_in_tree(), "World menu opens over the Environment button")
+	var shadows_button: Control = tb._buttons[Action.SHADOWS_3D]
+	if not Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(shadows_button.get_global_rect()):
+		tb.scroll_menu_by(400.0)
+		await process_frame
+	var shadows_before: bool = _world.shadows_3d
+	_tap(shadows_button.get_global_rect().get_center())
+	await process_frame
+	_check(_world.shadows_3d != shadows_before, "World menu button inside the open menu works in 3D")
+	tb.activate(Action.SHADOWS_3D)
+	await process_frame
+	if not tb.group_menu_open(Action.WORLD):
+		tb.activate(Action.WORLD)
+		await process_frame
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open and view.mode == ViewMode.CAB, "Mouse on the open menu corner hits the menu, not the Environment popover")
+	if not tb.group_menu_open(Action.WORLD):
+		tb.activate(Action.WORLD)
+		await process_frame
+	if tb.group_menu_open(Action.WORLD):
+		_touch_tap(50, view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open and view.mode == ViewMode.CAB, "Touch on the open menu corner hits the menu, not the Environment popover")
+	tb.close_menus()
+	_check_input_clean(view, "menu corner taps")
+
+
+## Regression: interrupted gestures must not stick. A foreign touch release
+## used to be consumed by the cab picker while a toolbar finger was down, a
+## mouse chord over a STOP HUD button ate the toolbar release, and focus
+## loss / a season rebuild mid-press left pointers behind.
+
+func _pointer_stick_checks(view: ViewMode) -> void:
+	var tb = _world._toolbar
+	var pause_c: Vector2 = tb._pause.get_global_rect().get_center()
+	var selector_c: Vector2 = view._cab_picker._selector.get_global_rect().get_center()
+	_touch_tap(0, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Picker opens for the multitouch stick check")
+	_touch(1, true, pause_c)
+	_touch(0, true, selector_c)
+	_touch(0, false, selector_c)
+	var paused_before: bool = _world.simulation_paused
+	_touch(1, false, pause_c)
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Foreign picker release does not stick the toolbar finger in Main")
+	_check(_world.simulation_paused != paused_before, "Toolbar finger still toggles pause after its release reaches Main")
+	if _world.simulation_paused:
+		_tap(pause_c)
+		await process_frame
+	if view._cab_picker.opened:
+		view._cab_picker.close()
+	_check_input_clean(view, "multitouch picker stick")
+	# Review 1: finger 0 turns, finger 1 presses look-reset, finger 0 opens
+	# the cab picker; opening clears the HUD claim (opened_changed), so
+	# finger 1's release under the picker and later taps stay harmless.
+	var look_c: Vector2 = view._look_reset.get_global_rect().get_center()
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(700, 380), Vector2(60, 0))
+	view._look_yaw = 0.5
+	_touch(1, true, look_c)
+	_check(view._hud_pointer == 1, "Second finger claims the look-reset button")
+	_touch(0, false, Vector2(700, 380))
+	_touch(0, true, selector_c)
+	_touch(0, false, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "First finger opens the picker over the held HUD finger")
+	_touch(1, false, look_c)
+	_check(view._hud_pointer == -2, "HUD release completes even while the picker is open")
+	_touch_tap(0, Vector2(8, 220))
+	await process_frame
+	_check(not view._cab_picker.opened, "Outside tap closes the picker after the HUD claim")
+	_touch_tap(0, look_c)
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Recycled finger 0 activates the HUD button after the picker opened under finger 1")
+	# Review 2: a stale toolbar touch in 3D (release lost) must be cleaned
+	# when the same finger presses again on the canvas (ViewMode path here;
+	# the Main guard path is covered during _prepare just below).
+	_touch(1, true, pause_c)
+	_check(_world._touches.has(1) and _world._active_index == 1, "Toolbar finger tracked in 3D")
+	_touch(1, true, Vector2(640, 360))
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Canvas re-press cleans the stale 3D toolbar touch")
+	_touch(1, false, Vector2(640, 360))
+	_check_toolbar_pulse(view, "after stale touch cleanup")
+	# Same stale touch, but the re-press lands while _prepare bypasses
+	# ViewMode._input, so only Main's 3D guard can clean it.
+	_touch(1, true, pause_c)
+	_check(_world._touches.has(1), "Toolbar finger tracked again for the guard path")
+	view._prepare(ViewMode.CAB, view.subject_id)
+	_touch(1, true, Vector2(200, 300))
+	_check(_world._touches.is_empty() and _world._active_index == -1, "Guard path cleans the stale touch during prepare")
+	_touch(1, false, Vector2(200, 300))
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check_toolbar_pulse(view, "after guard-path cleanup")
+	# Review 4: while finger 0 holds the selector, finger 1 must still pan
+	# in landscape, and a picker hidden mid-hold must drop its pointer.
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE, "Landscape for the picker foreign-press check")
+	selector_c = view._cab_picker._selector.get_global_rect().get_center()
+	var focus_before: Vector3 = view._focus
+	_touch(0, true, selector_c)
+	_touch(1, true, Vector2(640, 360))
+	_drag(1, Vector2(760, 420), Vector2(120, 60))
+	_touch(1, false, Vector2(760, 420))
+	_check(view._focus != focus_before, "Second finger pans while the first holds the selector")
+	_touch(0, false, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Held selector finger opens the picker on release")
+	_touch_tap(0, Vector2(8, 220))
+	await process_frame
+	_touch(0, true, selector_c)
+	view._cab_picker.visible = false
+	_touch(0, false, selector_c)
+	_check(view._cab_picker._pointer == -2, "Picker hidden mid-hold drops its pointer")
+	view._cab_picker.visible = true
+	_touch_tap(1, selector_c)
+	await process_frame
+	_check(view._cab_picker.opened, "Picker tap works after the hidden hold")
+	_touch_tap(1, Vector2(8, 220))
+	await process_frame
+	_touch_tap(0, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB, "Back in the cab after the picker checks")
+	# Mouse chord: left on the toolbar pause, right and releases over the
+	# Environment button. No pointer may be left behind.
+	var env_c: Vector2 = view._env_button.get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, pause_c)
+	_mouse(MOUSE_BUTTON_RIGHT, true, env_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, env_c)
+	_mouse(MOUSE_BUTTON_RIGHT, false, env_c)
+	await process_frame
+	_check(_world._active_index == -1 and _world._mouse_pan_buttons == 0, "Mouse chord over a HUD button leaves no stuck pointer")
+	_check_input_clean(view, "mouse chord")
+	_check_toolbar_pulse(view, "after mouse chord")
+	# Focus loss in the middle of a cab gesture and a picker press.
+	_touch(53, true, Vector2(640, 380))
+	_drag(53, Vector2(700, 380), Vector2(60, 0))
+	view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(view._touches.is_empty() and view._drag_mouse == MOUSE_BUTTON_NONE and view._cab_picker._pointer == -2, "Focus loss clears the 3D gesture and picker pointer")
+	_touch(53, false, Vector2(700, 380))
+	_touch(53, true, view._cab_picker._selector.get_global_rect().get_center())
+	view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_touch(53, false, view._cab_picker._selector.get_global_rect().get_center())
+	_check_input_clean(view, "focus loss mid-press")
+	_touch_tap(53, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	_check(view._cab_picker.opened, "Picker accepts a fresh touch after focus loss")
+	if view._cab_picker.opened:
+		view._cab_picker.close()
+	# A season rebuild (`_prepare`) in the middle of a touch: the release
+	# after it is foreign everywhere and must stick nowhere.
+	_touch(54, true, Vector2(640, 380))
+	_world._set_season("winter")
+	for i in 600:
+		await process_frame
+		if not view.preparing and view.view.season == "winter": break
+	_touch(54, false, Vector2(640, 380))
+	await process_frame
+	_check_input_clean(view, "season rebuild mid-press")
+	var yaw_before: float = view._look_yaw
+	_touch(54, true, Vector2(640, 380))
+	_drag(54, Vector2(740, 380), Vector2(100, 0))
+	_touch(54, false, Vector2(740, 380))
+	_check(not is_equal_approx(view._look_yaw, yaw_before), "Fresh drag works right after the mid-press rebuild")
+	_world._set_season("summer")
+	for i in 600:
+		await process_frame
+		if not view.preparing and not view.view.needs_build(_world.world_state): break
+	# Review 7: a rebuild landing in the same mode/subject must keep the
+	# Environment popover; only a real mode/subject change closes it.
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Environment popover open for the rebuild check")
+	view._prepare(ViewMode.CAB, view.subject_id)
+	_check(view.preparing and view._env_open, "Rebuild drops pointers but keeps the popover during the rebuild")
+	await process_frame
+	_check(view.preparing and view._env_open, "Popover flag survives the rebuild frames")
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check(view._env_open and view.mode == ViewMode.CAB, "Popover stays open when the rebuild lands in the same cab")
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB and not view._env_open, "Tap outside the popover closes it instead of switching")
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE and not view._env_open, "Mode change to landscape closes the popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Environment popover open in landscape")
+	view._prepare(ViewMode.LANDSCAPE, 0)
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check(view._env_open and view.mode == ViewMode.LANDSCAPE, "Popover stays open when the rebuild lands in the same landscape")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_touch_tap(0, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB and not view._env_open, "Back in the cab with the popover closed")
+	# Press on a toolbar button, release over a 3D control: the press is
+	# cancelled there and nothing may stick anywhere.
+	var world_c: Vector2 = tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_LEFT, true, world_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, view._env_button.get_global_rect().get_center())
+	_check_input_clean(view, "press WORLD release on env button")
+	_mouse(MOUSE_BUTTON_LEFT, true, world_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, view._cab_picker._selector.get_global_rect().get_center())
+	_check_input_clean(view, "press WORLD release on cab selector")
+	_mouse(MOUSE_BUTTON_LEFT, true, pause_c)
+	_mouse(MOUSE_BUTTON_LEFT, false, view._bird_button.get_global_rect().get_center())
+	_check_input_clean(view, "press pause release on bird button")
+	_mouse(MOUSE_BUTTON_RIGHT, true, world_c)
+	_mouse(MOUSE_BUTTON_RIGHT, false, Vector2(300, 300))
+	_check_input_clean(view, "right press on WORLD release on canvas")
+	_mouse(MOUSE_BUTTON_MIDDLE, true, Vector2(640, 380))
+	_motion(Vector2(720, 380), Vector2(80, 0))
+	_mouse(MOUSE_BUTTON_MIDDLE, false, Vector2(720, 380))
+	_check_input_clean(view, "middle-button drag in the cab")
+	# Multitouch: one finger held on WORLD, a second taps the cab selector
+	# open; the held finger's own release must still reach Main.
+	_touch(56, true, world_c)
+	_touch_tap(57, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	_check(view._cab_picker.opened, "Second finger opens the cab picker while WORLD is held")
+	_touch(56, false, world_c)
+	await process_frame
+	_check(_world._touches.is_empty() and _world._active_index == -1 and tb.group_menu_open(Main.Toolbar.Action.WORLD), "Held WORLD finger releases cleanly under the open picker")
+	_tap(Vector2(100, 100))
+	await process_frame
+	_check(not view._cab_picker.opened, "Mouse tap outside closes the picker after multitouch")
+	_tap(tb._view_map.get_global_rect().get_center())
+	await process_frame
+	_check(not _world.in_3d(), "Mouse tap on VIEW_MAP leaves 3D after multitouch")
+	_tap(tb._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+	if view.mode != ViewMode.CAB:
+		_touch_tap(58, view._cab_button.get_global_rect().get_center())
+		await process_frame
+	_check(view.mode == ViewMode.CAB, "Back in the cab after the multitouch round trip")
+	# Resume: paused, press on the canvas resumes, release over the
+	# Environment button must not toggle it or stick the resume pointer.
+	_tap(pause_c)
+	await process_frame
+	_check(_world.simulation_paused, "Paused for the resume-to-env check")
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(322, 300))
+	_check(not _world.simulation_paused and _world._resume_pointers.has(Main.MOUSE_POINTER), "Canvas press resumes from pause in 3D")
+	_mouse(MOUSE_BUTTON_LEFT, false, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(_world._resume_pointers.is_empty() and not view._env_open, "Resume release over the Environment button drains cleanly")
+	_check_input_clean(view, "resume to env button")
+	# Touch drag that starts on the bird button: press+drag+release over it
+	# activates it and never leaks into the hidden 2D map.
+	var cam2d_before: Vector2 = _world._camera.position
+	var bird_c: Vector2 = view._bird_button.get_global_rect().get_center()
+	_touch(59, true, bird_c)
+	_drag(59, bird_c + Vector2(30, 0), Vector2(30, 0))
+	_touch(59, false, bird_c + Vector2(30, 0))
+	await process_frame
+	_check(view.mode == ViewMode.LANDSCAPE and _world._camera.position == cam2d_before, "Touch drag from the bird button switches view without moving the 2D camera")
+	_touch_tap(60, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	_check(view.mode == ViewMode.CAB, "Touch cab button returns after the bird drag")
+	# Sky panel: focus loss while a press is down discards it; the panel and
+	# a season change from inside it keep working through the rebuild.
+	_world._open_sky_settings()
+	await process_frame
+	var twinkle_before: bool = _world.sky_state.twinkle_enabled
+	_touch(61, true, _world._sky_panel.target_rect("twinkle").get_center())
+	_world.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_touch(61, false, _world._sky_panel.target_rect("twinkle").get_center())
+	_check(_world.sky_state.twinkle_enabled == twinkle_before and _world._sky_panel._pointer == -2, "Sky press discarded by propagated focus-out")
+	_world._sky_panel.scroll_body(800.0)
+	await process_frame
+	_tap(_world._sky_panel.target_rect("season_winter").get_center())
+	await process_frame
+	_check(_world._season == "winter", "Season tap inside the Sky panel applies in 3D")
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	_check(_world._sky_panel.opened, "Sky panel stays open across the season rebuild")
+	_tap(_world._sky_panel.target_rect("close").get_center())
+	await process_frame
+	_check(not _world._sky_panel.opened, "Sky Zavřít works right after the rebuild")
+	_world._set_season("summer")
+	for i in 900:
+		await process_frame
+		if not view.preparing: break
+	# Wheel: zooms the landscape camera, but never over the open world menu.
+	_tap(view._bird_button.get_global_rect().get_center())
+	await process_frame
+	var dist_before: float = view._distance
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 360))
+	await process_frame
+	_check(view._distance != dist_before, "Wheel over the 3D canvas zooms the camera")
+	dist_before = view._distance
+	tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(view._distance == dist_before, "Wheel over the open world menu does not zoom the camera")
+	tb.close_menus()
+	_touch_tap(62, view._cab_button.get_global_rect().get_center())
+	await process_frame
+	# Short window: press WORLD, release on the menu scrollbar; the next
+	# tap must work at once (self-heal) and the menu must scroll by touch.
+	root.size = Vector2i(1280, 500)
+	await process_frame
+	await process_frame
+	tb.activate(Main.Toolbar.Action.WORLD)
+	await process_frame
+	var world_scroll: ScrollContainer = tb._group_panels[Main.Toolbar.Action.WORLD].get_child(0)
+	var vbar: VScrollBar = world_scroll.get_v_scroll_bar()
+	var world_c500: Vector2 = tb._buttons[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
+	var pause_c500: Vector2 = tb._pause.get_global_rect().get_center()
+	if vbar.is_visible_in_tree():
+		_mouse(MOUSE_BUTTON_LEFT, true, world_c500)
+		_mouse(MOUSE_BUTTON_LEFT, false, vbar.get_global_rect().get_center())
+		await process_frame
+		var paused_now: bool = _world.simulation_paused
+		_tap(pause_c500)
+		await process_frame
+		_check(_world.simulation_paused != paused_now, "Tap works at once after a release on the menu scrollbar")
+		if _world.simulation_paused: _world.set_simulation_paused(false)
+	if not tb.group_menu_open(Main.Toolbar.Action.WORLD):
+		tb.activate(Main.Toolbar.Action.WORLD)
+		await process_frame
+	var scroll_before: int = world_scroll.scroll_vertical
+	var panel_c: Vector2 = tb._group_panels[Main.Toolbar.Action.WORLD].get_global_rect().get_center()
+	_touch(63, true, panel_c + Vector2(0, 120))
+	for step in 6:
+		_drag(63, panel_c + Vector2(0, 120 - 20.0 * (step + 1)), Vector2(0, -20))
+	_touch(63, false, panel_c + Vector2(0, 0))
+	await process_frame
+	_check(world_scroll.scroll_vertical != scroll_before, "Touch drag scrolls the world menu at a short window in 3D")
+	tb.close_menus()
+	root.size = Vector2i(1280, 720)
+	await process_frame
+	await process_frame
+	if view.mode != ViewMode.CAB:
+		view.set_mode(ViewMode.CAB)
+	_check_input_clean(view, "pointer stick checks")
+
+
+## Deterministic stress: 260 mixed real-input actions (seed 314159) across
+## 2D and 3D, menus, modals, picker, pause and interrupted gestures. Every
+## tenth action the whole input state must be clean, and at the end real
+## mouse and touch taps on the view switch, world menu, Environment button
+## and cab picker must still change the UI.
+
+func _vehicle_drive_checks(view: ViewMode) -> void:
+	var picker = view._cab_picker
+	var train = _world._trains[0]
+	var head: int = train.cars[0].get_instance_id()
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	train.set_stopped(true)
+	view.set_mode(ViewMode.CAB, head)
+	var direction: float = train._dir
+	var target: Vector2 = picker._drive.get_global_rect().get_center()
+	_check(picker.has_drive() and picker._drive.icon_name == "play", "A parked train exposes the triangle action in its cab")
+	_check(not picker._selector.get_global_rect().intersects(picker._drive.get_global_rect()) and not picker._drive.get_global_rect().intersects(view._look_reset.get_global_rect()), "Vehicle picture, drive button and forward view occupy separate targets")
+	_touch(12, true, target)
+	_touch(12, false, target)
+	_check(not train.stopped and train._dir == direction and picker._drive.icon_name == "stop", "Touch starts the selected train in its existing direction and exposes the square")
+	var before_head: float = train._head
+	train._process(0.2)
+	_check(not is_equal_approx(train._head, before_head), "The started train really moves in the shared simulation")
+	_tap(target)
+	before_head = train._head
+	train._process(0.2)
+	_check(train.stopped and is_equal_approx(train._head, before_head) and _world.world_state.read_train(train.get_instance_id()).stopped, "The square stops the train in the shared state without stopping the world")
+	view.set_mode(ViewMode.LANDSCAPE)
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(not train.stopped and view.mode == ViewMode.LANDSCAPE, "The same drive control works in the overview without entering a cab")
+	for vehicle in [car, bus]:
+		var id: int = vehicle.get_instance_id()
+		vehicle.stopped = true
+		view.set_mode(ViewMode.CAB, id)
+		_touch(13, true, picker._drive.get_global_rect().get_center())
+		_touch(13, false, picker._drive.get_global_rect().get_center())
+		_check(not vehicle.stopped and picker._drive.icon_name == "stop" and view.subject_id == id, "The triangle starts the selected %s" % vehicle.kind)
+		_tap(picker._drive.get_global_rect().get_center())
+		_check(vehicle.stopped and not train.stopped and not _world.simulation_paused, "The square parks only the selected %s" % vehicle.kind)
+	bus.stopped = false
+	bus.dwell_remaining = 3.0
+	view._process(0)
+	_check(picker._drive.icon_name == "play", "A bus waiting at its stop offers departure")
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(not bus.stopped and bus.dwell_remaining == 0 and bus.waiting_stop == null, "Bus departure uses the shared command and clears its station wait")
+	# A car held at a junction lights its brake lamps and the blinker of its turn;
+	# lamps of every vehicle share the same two materials and only change visibility.
+	for vehicle in [car, bus]:
+		vehicle.stopped = false
+		vehicle.junction_held = true
+		vehicle.signal_side = -1 if vehicle == car else 1
+	_world._traffic._sim_time = 0.0
+	view.view.sync()
+	var car_lamps: Node3D = view.view.models[car.get_instance_id()].get_meta("lamps")
+	var bus_lamps: Node3D = view.view.models[bus.get_instance_id()].get_meta("lamps")
+	var lit := func(lamps: Node3D): return lamps.get_children().map(func(group): return group.visible)
+	var shared: bool = car_lamps.get_child(0).get_child(0).material_override == bus_lamps.get_child(0).get_child(0).material_override and car_lamps.get_child(1).get_child(0).material_override == bus_lamps.get_child(2).get_child(0).material_override
+	_check(lit.call(car_lamps) == [true, true, false] and lit.call(bus_lamps) == [true, false, true] and shared, "Waiting at a junction lights the brake lamps and the blinker of the turn, from shared materials")
+	_world._traffic._sim_time = car.BLINK_PERIOD * 0.8
+	view.view.sync()
+	_check(lit.call(car_lamps) == [true, false, false], "The blinker blinks while the brake lamps stay lit")
+	for vehicle in [car, bus]:
+		vehicle.junction_held = false
+		vehicle.signal_side = 0
+	view.view.sync()
+	_check(lit.call(car_lamps) == [car.braking(), false, false] and lit.call(bus_lamps) == [bus.braking(), false, false], "Lamps go out when the car no longer waits at the junction")
+	car.stopped = false
+	car.waiting = true
+	car.speed = 0
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	_check(picker._drive.icon_name == "stop", "A car blocked by traffic still offers a manual stop, not forced departure")
+	_tap(picker._drive.get_global_rect().get_center())
+	_check(car.stopped and car.waiting, "Manual stop does not clear traffic's waiting decision")
+	car.waiting = false
+	# Snapshot the requested action, not a toggle of the state at release time.
+	target = picker._drive.get_global_rect().get_center()
+	_touch(14, true, target)
+	car.stopped = false
+	view._process(0)
+	_touch(14, false, target)
+	_check(not car.stopped, "A captured departure never becomes a stop when state changes under the finger")
+	car.stopped = true
+	view._process(0)
+	var look: float = view._look_yaw
+	_touch(14, true, target)
+	_drag(14, target + Vector2(30, 0), Vector2(30, 0))
+	_touch(14, false, target + Vector2(30, 0))
+	_check(car.stopped and view._look_yaw == look, "Dragging away cancels the drive action without steering behind the button")
+	_touch(14, true, target)
+	_touch(15, true, Vector2(10, 220))
+	_touch(15, false, Vector2(10, 220))
+	_touch(14, false, target)
+	_check(car.stopped, "A second finger anywhere cancels a held drive action")
+	_world.set_simulation_paused(true)
+	_touch(14, true, target)
+	_touch(14, false, target)
+	_check(not _world.simulation_paused and car.stopped, "The first paused touch only resumes the game, never the vehicle")
+	bus.stopped = true
+	_touch(14, true, target)
+	view.set_mode(ViewMode.CAB, bus.get_instance_id())
+	_touch(14, false, picker._drive.get_global_rect().get_center())
+	_check(car.stopped and bus.stopped, "Changing the selected cab cancels the old vehicle's held action")
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	target = picker._drive.get_global_rect().get_center()
+	_touch(14, true, target)
+	_world._cars.erase(car)
+	_touch(14, false, target)
+	_check(car.stopped and not picker.has_drive(), "A removed vehicle cannot receive a stale drive request")
+	_world._cars.insert(0, car)
+	train.set_stopped(false)
+	view.set_mode(ViewMode.CAB, head)
+	await process_frame
+
+func _lamp_lod_checks() -> void:
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	var lod_view := WorldView.new()
+	lod_view.model_lod_enabled = true
+	_world.add_child(lod_view)
+	await lod_view.rebuild(_world.world_state)
+	var kept := [car.stopped, bus.stopped]
+	for vehicle in [car, bus]:
+		vehicle.stopped = false
+		vehicle.junction_held = true
+		vehicle.signal_side = -1 if vehicle == car else 1
+	_world._traffic._sim_time = 0.0
+	lod_view.sync()
+	var placed := true
+	var lit := true
+	var levels := true
+	for vehicle in [car, bus]:
+		var model: Node3D = lod_view.models[vehicle.get_instance_id()]
+		var lamps: Node3D = model.get_meta("lamps")
+		var part: MeshInstance3D = model.get_child(0)
+		for lod in 3:
+			lod_view.camera.position = model.position + Vector3(0, 0.6, ([2.5, 7.0, 60.0] if vehicle == bus else [2.0, 4.5, 40.0])[lod])
+			lod_view.camera.look_at(model.position + Vector3(0, 0.2, 0))
+			lod_view.model_lod.update(720, true)
+			levels = levels and model.get_meta("lod_level") == lod
+			var body: AABB = part.transform * part.mesh.get_aabb()
+			for lamp in lamps.get_child(0).get_children():
+				var size: Vector3 = lamp.mesh.size
+				placed = placed and absf(lamp.position.x - body.position.x) < 0.04 and absf(lamp.position.z) + size.z * 0.5 <= body.end.z + 0.01 and absf(lamp.position.z) > size.z * 0.5 and lamp.position.y > body.position.y and lamp.position.y < body.end.y
+			var side: Node3D = lamps.get_child(1 if vehicle == car else 2)
+			for lamp in side.get_children():
+				placed = placed and absf(absf(lamp.position.x) - body.end.x) < 0.06 and absf(absf(lamp.position.z) - body.end.z) < 0.08 and signf(lamp.position.z) == (-1.0 if vehicle == car else 1.0)
+			lit = lit and lamps.get_children().map(func(group): return group.visible) == ([true, true, false] if vehicle == car else [true, false, true])
+	_check(model_lod_ok(lod_view, [car, bus]) and levels, "Cars and buses use the shared LOD models, checked at levels 0, 1 and 2")
+	_check(placed, "On the LOD models the brake lamps sit at the rear corners and the blinkers on the turning side, at every level")
+	_check(lit, "The lamps of the LOD models stay lit while the level changes")
+	lod_view.set_cab_subject(car.get_instance_id())
+	var hidden: bool = (lod_view.models[car.get_instance_id()].get_meta("lamps").get_child(0).get_children() + lod_view.models[car.get_instance_id()].get_meta("lamps").get_child(1).get_children()).all(func(lamp): return lamp.layers == 2)
+	var others: bool = lod_view.models[bus.get_instance_id()].get_meta("lamps").get_child(0).get_children().all(func(lamp): return lamp.layers == 1)
+	lod_view.set_cab_subject(0)
+	_check(hidden and others, "The lamps hide with the model from its own cab, other vehicles keep theirs")
+	for i in 2:
+		[car, bus][i].junction_held = false
+		[car, bus][i].signal_side = 0
+		[car, bus][i].stopped = kept[i]
+	lod_view.queue_free()
+	await process_frame
+
+func _cab_picker_checks(view: ViewMode) -> void:
+	var picker = view._cab_picker
+	var head: int = _world._trains[0].cars[0].get_instance_id()
+	var car = _world._cars[0]
+	var bus = _world._cars[1]
+	var car_id: int = car.get_instance_id()
+	var bus_id: int = bus.get_instance_id()
+	_touch(4, true, picker._selector.get_global_rect().get_center())
+	_touch(4, false, picker._selector.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(picker.opened and view.subject_id == head and not _world.simulation_paused, "A touch opens vehicle pictures directly in the cab without pausing traffic")
+	var figures: Array = _world.world_state.read_payloads().filter(func(pose): return pose.kind != "crate" and not pose.kind in ["car", "bus", "locomotive", "wagon", "boat"])
+	var figure_ok := false
+	if not figures.is_empty():
+		var figure = figures[0]
+		figure_ok = picker._buttons.has(figure.id) and picker._buttons[figure.id].vehicle_kind == figure.kind and picker._buttons[figure.id].is_figure and picker._buttons[figure.id].tooltip_text == "Postavička"
+	_check(figure_ok and picker._buttons.size() == 3 + figures.size() and picker._buttons[car_id].vehicle_color == car.color and picker._buttons[bus_id].vehicle_kind == "bus" and picker._buttons[head].chosen, "Picker shows real colours, vehicle types, the current cab and figures, excluding wagons")
+	var buttons: Array = picker._buttons.values().map(func(button): return button.get_instance_id())
+	_world._traffic.step(0.25)
+	view._process(0.3)
+	_check(picker._buttons.values().map(func(button): return button.get_instance_id()) == buttons, "Driving refreshes neither the picture buttons nor their stable order")
+	var snapshot := Main.WorldStore.capture(_world)
+	var point: Vector2 = picker._buttons[car_id].get_global_rect().get_center()
+	_touch(4, true, point)
+	_touch(4, false, point)
+	_check(view.mode == ViewMode.CAB and view.subject_id == car_id and not picker.opened and picker._selector.vehicle_color == car.color, "A picture switches directly from the locomotive to that car")
+	_check(Main.WorldStore.capture(_world) == snapshot, "Choosing a cab changes neither traffic nor the saved world")
+	_tap(picker._selector.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_tap(picker._buttons[bus_id].get_global_rect().get_center())
+	_check(view.subject_id == bus_id and not picker.opened and view._subject_kind == "bus", "Mouse selection switches directly from a car to the bus")
+	_tap(picker._selector.get_global_rect().get_center())
+	var look: float = view._look_yaw
+	_touch(5, true, Vector2(8, 220))
+	_touch(5, false, Vector2(8, 220))
+	_check(not picker.opened and view.subject_id == bus_id and view._look_yaw == look, "Outside dismissal never turns the camera or changes vehicles")
+	_tap(picker._selector.get_global_rect().get_center())
+	var escape := InputEventKey.new()
+	escape.pressed = true
+	escape.keycode = KEY_ESCAPE
+	escape.physical_keycode = KEY_ESCAPE
+	root.push_input(escape, true)
+	_check(not picker.opened and view.mode == ViewMode.CAB, "Escape closes the picker before leaving 3D")
+	_tap(picker._selector.get_global_rect().get_center())
+	_tap(_world._toolbar._pause.get_global_rect().get_center())
+	_check(_world.simulation_paused and not picker.opened, "The game pause button still acts on the first click while the picker is open")
+	_touch(5, true, picker._selector.get_global_rect().get_center())
+	_touch(5, false, picker._selector.get_global_rect().get_center())
+	_check(not _world.simulation_paused and not picker.opened, "The first touch on a paused picker button only resumes play")
+	_touch(8, true, picker._selector.get_global_rect().get_center())
+	view._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_check(picker._pointer == -2 and view._touches.is_empty(), "Losing focus cancels a held selector even before the popover opens")
+	_touch(8, true, picker._selector.get_global_rect().get_center())
+	_touch(8, false, picker._selector.get_global_rect().get_center())
+	_check(picker.opened, "The selector accepts a fresh touch after focus loss")
+	picker.close()
+	# The stale button may emit before the next membership refresh.
+	_tap(picker._selector.get_global_rect().get_center())
+	_world._cars.erase(car)
+	car.queue_free()
+	picker._choose(car_id)
+	_check(view.subject_id == bus_id and picker.opened and not picker._buttons.has(car_id), "A removed vehicle cannot be entered through a stale choice")
+	picker.close()
+	# Exercise a full road fleet without constructing extra simulation vehicles.
+	var fleet: Array = []
+	for i in 31:
+		var pose := Main.WorldState.VehiclePose.new()
+		pose.id = 1000 + i
+		pose.kind = "car"
+		pose.color = Color.from_hsv(float(i) / 31, 0.5, 0.8)
+		fleet.append(pose)
+	for pose in _world.world_state.read_vehicles():
+		if pose.kind in ["bus", "locomotive"]: fleet.append(pose)
+	view.set_process(false)
+	picker.sync(fleet, bus_id, false)
+	picker.open()
+	await process_frame
+	await process_frame
+	picker._scroll.scroll_vertical = 0
+	await process_frame
+	var first: Vector2 = picker._buttons[1000].get_global_rect().get_center()
+	_touch(6, true, first)
+	_drag(6, first - Vector2(0, 100), Vector2(0, -100))
+	_touch(6, false, first - Vector2(0, 100))
+	_check(picker.opened and picker._scroll.scroll_vertical > 0 and view.subject_id == bus_id and view._touches.is_empty(), "Dragging the fleet scrolls its pictures without choosing a cab or steering behind it")
+	picker.layout(Vector2(320, 360), Rect2(46, 292, 96, 48), 1)
+	await process_frame
+	await process_frame
+	_check(Rect2(0, 0, 320, 360).encloses(picker._panel.get_global_rect()) and picker._grid.columns == 2, "A full fleet remains inside a narrow screen with scrolling rows")
+	picker.close()
+	view.set_process(true)
+	view.set_mode(ViewMode.CAB, head)
+	view.view.sync()
+
+func _chase_and_turn_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var id: int = train.cars[0].get_instance_id()
+	view.set_mode(ViewMode.CAB, id)
+	await process_frame
+	await process_frame
+	_check(view._chase_button.is_visible_in_tree() and view._turn_button.is_visible_in_tree() and not view._turn_button.get_global_rect().intersects(view._chase_button.get_global_rect()) and not view._chase_button.get_global_rect().intersects(view._look_reset.get_global_rect()), "Cab bar shows separate turn, camera and look-reset buttons")
+	_check(not _world.chase_camera and view._chase_button.icon_name == "view_chase", "The camera button first leads behind the vehicle")
+	_tap(view._chase_button.get_global_rect().get_center())
+	view._process(0.3)
+	var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+	_check(_world.chase_camera and view._chase_button.icon_name == "view_cab" and view.view.camera.position.distance_to(frame.origin) > 2.0, "Third person puts the camera behind the vehicle")
+	_check(view.view.models.has(id) and view.view.models[id].get_children().all(func(part): return not part is VisualInstance3D or part.layers == 1), "The own vehicle is visible from behind")
+	_chase_bridge_checks(view)
+	var direction: float = train._dir
+	_tap(view._turn_button.get_global_rect().get_center())
+	_check(train._dir == -direction and train._speed == 0.0, "The turn button reverses the train")
+	_tap(view._chase_button.get_global_rect().get_center())
+	view._process(0.3)
+	_check(not _world.chase_camera and view.view.camera.position.distance_to(view.view.pose_frame(view.current_vehicle()).origin) < 2.0, "The camera button returns to the cab")
+
+func _chase_bridge_checks(view: ViewMode) -> void:
+	var train = _world._trains[0]
+	var motion: Dictionary = train.capture_motion()
+	var infrastructure = view.view.infrastructure
+	var saved_spans: Dictionary = infrastructure.rail_spans
+	var saved_profiles: Dictionary = infrastructure._profiles
+	var track_id: int = train.track.get_instance_id()
+	var length: float = train.track.length()
+	# Use the real rail envelope and moving-vehicle poses, without changing the
+	# saved world or rebuilding the presentation just to exercise the camera.
+	infrastructure.rail_spans = saved_spans.duplicate()
+	infrastructure.rail_spans[track_id] = [{"center": length * 0.5, "half": length * 0.08, "height": infrastructure.RAIL_HEIGHT, "ramp": infrastructure.RAIL_RAMP}]
+	infrastructure._profiles = saved_profiles.duplicate()
+	infrastructure._profiles.erase([true, track_id])
+	view.chase_turn_rate = 0.0  # Geometry is checked rigidly; smoothing has its own check below.
+	var expected_position := Vector3.ZERO
+	var expected_direction := Vector3.ZERO
+	var slopes := Vector2i.ZERO
+	for facing in [1.0, -1.0]:
+		var stable := true
+		for fraction in [0.05, 0.2, 0.35, 0.45, 0.5, 0.55, 0.65, 0.8, 0.95]:
+			train.restore_parked(length * fraction, facing, facing, train._car_spacing)
+			view._snap = fraction == 0.05
+			view._update_camera(1.0 / 60)
+			var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+			var position: Vector3 = frame.affine_inverse() * view.view.camera.position
+			var direction: Vector3 = frame.basis.inverse() * -view.view.camera.basis.z
+			if fraction == 0.05 and facing == 1.0:
+				expected_position = position
+				expected_direction = direction
+			stable = stable and position.distance_to(expected_position) < 0.005 and direction.dot(expected_direction) > 0.999
+			if frame.basis.x.y > 0.01: slopes.x += 1
+			if frame.basis.x.y < -0.01: slopes.y += 1
+		_check(stable, "Chase camera keeps its locomotive-relative position and viewing direction across both bridge ramps, facing " + str(facing))
+	_check(slopes.x > 0 and slopes.y > 0 and expected_position.x < -2.0 and expected_position.y > 2.5 and expected_direction.x > 0.9, "Bridge camera fixture covers climbing and descending, looking ahead with clearance above following wagons")
+	view._look_yaw = 0.6
+	view._look_pitch = 0.25
+	var orbit_stable := true
+	for fraction in [0.05, 0.35, 0.65]:
+		train.restore_parked(length * fraction, 1, 1, train._car_spacing)
+		view._update_camera(1.0 / 60)
+		var frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+		var position: Vector3 = frame.affine_inverse() * view.view.camera.position
+		var direction: Vector3 = frame.basis.inverse() * -view.view.camera.basis.z
+		if fraction == 0.05:
+			expected_position = position
+			expected_direction = direction
+		orbit_stable = orbit_stable and position.distance_to(expected_position) < 0.005 and direction.dot(expected_direction) > 0.999
+	_check(orbit_stable and view._look_yaw == 0.6 and view._look_pitch == 0.25, "Looking around remains relative to the locomotive while crossing bridge ramps")
+	view._look_yaw = 0.0
+	view._look_pitch = 0.0
+	# Smoothing: after the vehicle's heading jumps, the view swings round over several frames.
+	view.chase_turn_rate = 3.0
+	train.restore_parked(length * 0.05, 1, 1, train._car_spacing)
+	view._snap = true
+	view._update_camera(1.0 / 60)
+	var before: Vector3 = -view.view.camera.basis.z
+	train.restore_parked(length * 0.05, -1, -1, train._car_spacing)
+	view._update_camera(1.0 / 60)
+	var first: Vector3 = -view.view.camera.basis.z
+	for i in 120: view._update_camera(1.0 / 60)
+	var settled: Vector3 = -view.view.camera.basis.z
+	var turned: Vector3 = view.view.pose_frame(view.current_vehicle()).basis.x
+	_check(first.dot(before) > 0.9 and settled.dot(before) < 0.0 and settled.dot(turned) > 0.9, "The chase camera swings round gradually after the vehicle turns, then settles behind it")
+	infrastructure.rail_spans = saved_spans
+	infrastructure._profiles = saved_profiles
+	train.restore_motion(motion)
+	view._snap = true
+	view.reset_look()
+
+
+## Render-only path for the figure camera: three real pictures into a temp folder.
+## Windowed captures of the 3D Environment popover: bird's-eye and cab,
+## open in Night and in Day, at the `--sky-shot-size=WxH` size. Files land
+## next to the base name as `<base>-landscape-night.png` and siblings.
+
+func _figure_camera_checks(view: ViewMode) -> void:
+	var world = _world
+	world.set_simulation_paused(false)
+	view.set_mode(ViewMode.LANDSCAPE)
+	world.set_chase_camera(false)
+
+	# Three figures: a standing person, a cat and a passenger riding the bus.
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Color("648fc0")
+	world._cargo_layer.add_child(walker)
+	world._cargo.append(walker)
+	walker.position = Vector2(760, 700)
+	walker.set_wish("house")
+	var cat := Main.Cargo.new()
+	cat.character_kind = "cat"
+	world._cargo_layer.add_child(cat)
+	world._cargo.append(cat)
+	cat.position = Vector2(700, 700)
+	var bus = world._cars.filter(func(car): return car.kind == "bus")[0]
+	bus.stopped = true
+	var seat = bus.seats.filter(func(candidate): return candidate.load_item == null)[0]
+	var rider := Main.Cargo.new()
+	rider.character_kind = "person"
+	rider.person_color = Color("c06464")
+	world._cargo_layer.add_child(rider)
+	rider.place(seat, Vector2.ZERO, false)
+	seat.load_item = rider
+	world._cargo.append(rider)
+	var wagon = null
+	for car in world._trains[0].cars:
+		if car.load_item == null: wagon = car
+	_check(wagon != null, "The fixture has an empty wagon for a riding figure")
+	if wagon == null:
+		wagon = world._trains[0].cars[-1]
+	var train_rider := Main.Cargo.new()
+	train_rider.character_kind = "rabbit"
+	world._cargo_layer.add_child(train_rider)
+	train_rider.place(wagon, Vector2.ZERO, false)
+	wagon.load_item = train_rider
+	world._cargo.append(train_rider)
+	view.view.sync()
+	view._refresh_cab_picker()
+	var walker_id := walker.get_instance_id()
+	var cat_id := cat.get_instance_id()
+	var rider_id := rider.get_instance_id()
+	var train_rider_id := train_rider.get_instance_id()
+
+	# The picker lists figures after vehicles and boats, with a portrait and the current preview.
+	var order: Array = view._cab_picker._buttons.keys()
+	var last_vehicle := -1
+	var first_figure := order.size()
+	for i in order.size():
+		var kind: String = view._cab_picker._buttons[order[i]].vehicle_kind
+		if kind in ViewMode.VEHICLE_KINDS: last_vehicle = i
+		elif first_figure == order.size(): first_figure = i
+	var picker_ok: bool = view._cab_picker._buttons.has(walker_id) and view._cab_picker._buttons.has(cat_id) and view._cab_picker._buttons.has(rider_id)
+	picker_ok = picker_ok and view._cab_picker._buttons[walker_id].is_figure and view._cab_picker._buttons[walker_id].tooltip_text == "Postavička"
+	picker_ok = picker_ok and view._cab_picker._buttons[cat_id].is_figure and view._cab_picker._buttons[cat_id].tooltip_text == "Kočka"
+	picker_ok = picker_ok and view._cab_picker._buttons[rider_id].is_figure
+	_check(picker_ok and first_figure > last_vehicle and view._cab_picker._buttons[walker_id].vehicle_color == walker.person_color, "Picker offers standing and riding figures after the vehicles, with portraits and names")
+	view._select_cab(walker_id)
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view._cab_picker._selector.vehicle_kind == "person" and view._cab_picker._selector.is_figure, "The chosen figure is previewed as its portrait")
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.figure_move.select(walker_id)
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view.figure_move.selected == 0, "The bottom button follows the figure picked in the landscape")
+	view.set_mode(ViewMode.LANDSCAPE)
+
+	# A tap on the figure still picks it for moving; the same selection opens its camera.
+	view._focus = ViewMode.View.point(walker.position)
+	view._distance = 8.0
+	view._yaw = 0.0
+	view._snap = true
+	view._update_camera(0)
+	view.view.sync()
+	var model: Node3D = view.view.payloads.get(walker_id)
+	var at: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
+	view._pick_cab(view.container.position + at * view.container.scale)
+	_check(view.mode == ViewMode.LANDSCAPE and view.figure_move.selected == walker_id, "A tap in the landscape still picks the figure for moving")
+	view._cab_button.pressed.emit()
+	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id, "The picked figure can then be followed from the bottom button")
+
+	# Third person: close and low behind the figure, looking at it, with smooth look-around.
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, walker_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	var pose = view.view.pose_for(walker_id)
+	var frame: Transform3D = view.view.figure_frame(pose)
+	var camera_position: Vector3 = view.view.camera.position
+	var behind: Vector3 = camera_position - frame.origin
+	_check(_finite_transform(view.view.camera.transform) and behind.y > 0.5 and behind.y < 1.0 and Vector3(behind.x, 0, behind.z).length() > 1.2 and Vector3(behind.x, 0, behind.z).length() < 1.7 and behind.dot(frame.basis.x) < -1.0, "Third person stands close, low and behind the figure")
+	_check(view.view.camera.is_position_in_frustum(frame.origin + Vector3.UP * ViewMode.FIGURE_CHASE_AIM_HEIGHT), "The figure stays in the third-person picture")
+	var look_yaw: float = view._look_yaw
+	view._turn(Vector2(60, 0))
+	_check(view._look_yaw != look_yaw and view.view.camera.position != camera_position, "Dragging behind a figure looks around it")
+	view.reset_look()
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	_check(is_zero_approx(view._look_yaw) and is_zero_approx(view._look_pitch), "The look reset returns behind the figure")
+	view._refresh_cab_picker()
+	_check(view._chase_button.visible and view._look_reset.visible and not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._cab_picker.has_drive(), "A figure keeps the camera and look-reset buttons and hides the driving controls")
+	_check(view._chase_button.tooltip_text == "Pohled postavičky", "The camera button leads from behind the figure to its eyes")
+
+	# First person: eyes at the kind's height, own visuals and thought bubble hidden.
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, walker_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	pose = view.view.pose_for(walker_id)
+	frame = view.view.figure_frame(pose)
+	var eye: Vector3 = frame.origin + Vector3.UP * 0.46
+	_check(_finite_transform(view.view.camera.transform) and view.view.camera.position.distance_to(eye) < 0.001, "First person sits at a person's eye height")
+	_check((-view.view.camera.basis.z).dot(frame.basis.x) > 0.99, "First person looks where the figure faces")
+	var visuals: Array = view.view.payloads[walker_id].find_children("*", "VisualInstance3D", true, false)
+	_check(not visuals.is_empty() and visuals.all(func(mesh): return mesh.layers == 2), "First person hides every part of the figure")
+	var bubble: Sprite3D = null
+	for mesh in visuals:
+		if mesh.get_meta("wish_bubble", false): bubble = mesh
+	_check(bubble != null and bubble.layers == 2 and view.view.payloads[cat_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 1), "The thought bubble hides with the figure; other figures stay drawn")
+	world.set_chase_camera(true)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(walker_id))
+	_check(view.view.payloads[walker_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 1) and bubble.layers == 1, "Third person shows the figure and its bubble again")
+
+	# Kind-specific eyes and a standing figure with NAN heading never leak NAN.
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, cat_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(cat_id))
+	# Every animal species uses the eye centre of its C model and hides its own body,
+	# even after the camera LOD swaps the mesh.
+	var eye_friends: Array = [cat]
+	for kind in ["rabbit", "dog", "turtle", "deer"]:
+		var friend := Main.Cargo.new()
+		friend.character_kind = kind
+		world._cargo_layer.add_child(friend)
+		world._cargo.append(friend)
+		friend.position = Vector2(640 + eye_friends.size() * 38, 760)
+		eye_friends.append(friend)
+	view.view.sync()
+	for friend in eye_friends:
+		var kind: String = friend.character_kind
+		var friend_id: int = friend.get_instance_id()
+		var friend_pose = view.view.pose_for(friend_id)
+		view.set_mode(ViewMode.CAB, friend_id)
+		view._snap = true
+		view._update_camera(0, friend_pose)
+		var friend_frame: Transform3D = view.view.figure_frame(friend_pose)
+		var own: Node3D = view.view.payloads[friend_id]
+		_check(view.view.camera.position.distance_to(_model_eye(own, kind)) < 0.001 and (-view.view.camera.basis.z).dot(friend_frame.basis.x) > 0.99,
+			"%s camera looks forward from the painted eyes of its C model" % kind)
+		if own.has_meta("character_kind"):
+			view.view.model_lod.set_character_lod(own, 2)
+			_check(own.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2),
+				"%s hides its own LOD model from the eye camera" % kind)
+			view.view.model_lod.set_character_lod(own, 0)
+	view.set_mode(ViewMode.CAB, walker_id)
+	world.set_chase_camera(false)
+	pose = view.view.pose_for(walker_id)
+	var nan_heading: bool = is_nan(pose.heading)
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(nan_heading and _finite_transform(view.view.camera.transform) and _finite_transform(view.view.figure_frame(pose)), "A standing figure without a walk heading keeps a finite camera")
+
+	# The step hop animates only the model, never the camera.
+	var still_frame: Transform3D = view.view.figure_frame(pose)
+	view._snap = true
+	view._update_camera(0, pose)
+	var still_camera: Transform3D = view.view.camera.transform
+	pose.hop = 0.16
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(view.view.figure_frame(pose).is_equal_approx(still_frame) and view.view.camera.transform.is_equal_approx(still_camera), "The tap hop never moves the first-person camera")
+	world.set_chase_camera(true)
+	view._snap = true
+	view._update_camera(0, pose)
+	var chase_camera: Transform3D = view.view.camera.transform
+	pose.hop = 0.0
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(view.view.camera.transform.is_equal_approx(chase_camera), "The tap hop never shakes the third-person camera")
+
+	# Walking keeps a finite heading and a steady camera; a turn swings smoothly.
+	walker.walk_to(walker.position + Vector2(80, 0), 10.0)
+	walker._walk_progress = 0.25
+	walker._last_bob = Main.Cargo.WALK_BOB
+	walker._walk_heading = 0.0
+	view.view.sync()
+	pose = view.view.pose_for(walker_id)
+	view._snap = true
+	view._update_camera(0, pose)
+	_check(pose.moving and not is_nan(pose.heading) and pose.hop > 0.0 and _finite_transform(view.view.camera.transform), "A walking figure reports its heading and a finite camera")
+	var walking_frame: Transform3D = view.view.figure_frame(pose)
+	_check(walking_frame.origin.y == still_frame.origin.y, "The walking step does not lift the camera frame")
+	view.chase_turn_rate = 3.0
+	view._snap = true
+	view._update_camera(1.0 / 60.0)
+	var before: Vector3 = -view.view.camera.basis.z
+	walker._walk_heading = PI * 0.8
+	view.view.sync()
+	view._update_camera(1.0 / 60.0)
+	var first: Vector3 = -view.view.camera.basis.z
+	for i in 120: view._update_camera(1.0 / 60.0)
+	var settled: Vector3 = -view.view.camera.basis.z
+	var turned: Vector3 = view.view.figure_frame(view.view.pose_for(walker_id)).basis.x
+	_check(first.dot(before) > 0.9 and settled.dot(before) < 0.0 and settled.dot(turned) > 0.9, "The figure's chase camera swings round gradually, then settles behind it")
+	walker.place(world._cargo_layer, walker.position, false)
+
+	# Riding: the frame sits on the real seat and follows the vehicle.
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(rider_id))
+	var bus_frame: Transform3D = view.view.figure_frame(view.view.pose_for(rider_id))
+	var bus_model: Node3D = view.view.models.get(bus.get_instance_id())
+	var on_bus: Vector3 = bus_model.transform.affine_inverse() * bus_frame.origin
+	_check(on_bus.y > 0.3 and on_bus.y < 0.5 and absf(on_bus.z) < 0.2, "A riding figure's camera frame sits on its bus seat")
+	var bus_camera: Vector3 = view.view.camera.position
+	var bus_origin: Vector3 = bus_frame.origin
+	var bus_position: Vector2 = bus.position
+	bus.position += Vector2(10, 0)
+	view.view.sync()
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(rider_id))
+	_check(view.view.figure_frame(view.view.pose_for(rider_id)).origin.distance_to(bus_origin + Vector3(10 * ViewMode.View.SCALE, 0, 0)) < 0.01 and view.view.camera.position.distance_to(bus_camera + Vector3(10 * ViewMode.View.SCALE, 0, 0)) < 0.01, "The camera follows a figure riding a moving bus")
+	bus.position = bus_position
+	view.view.sync()
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, rider_id)
+	var bus_visuals: Array = bus_model.find_children("*", "VisualInstance3D", true, false)
+	_check(bus_visuals.all(func(mesh): return mesh.layers == 2) and view.view.payloads[rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a bus hides the rider and the bus body")
+
+	# A car seat uses the same frame with tighter cabin offsets and a lower seat.
+	world.set_chase_camera(true)
+	world._select_tool(Main.Toolbar.Action.CAR)
+	world._place_car(Vector2(300, 633))
+	var car = world._cars[-1]
+	car.stopped = true
+	var car_seat = car.seats[0]
+	var car_rider := Main.Cargo.new()
+	car_rider.character_kind = "person"
+	world._cargo_layer.add_child(car_rider)
+	car_rider.place(car_seat, Vector2.ZERO, false)
+	car_seat.load_item = car_rider
+	world._cargo.append(car_rider)
+	var car_rider_id := car_rider.get_instance_id()
+	view.view.sync()
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(car_rider_id))
+	var car_model: Node3D = view.view.models.get(car.get_instance_id())
+	var on_car: Vector3 = car_model.transform.affine_inverse() * view.view.figure_frame(view.view.pose_for(car_rider_id)).origin
+	_check(on_car.y > 0.09 and on_car.y < 0.12 and absf(on_car.z) < 0.2 and absf(on_car.x) > 0.02, "A passenger in a car follows its real seat height and cabin offset")
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, car_rider_id)
+	_check(car_model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2) and view.view.payloads[car_rider_id].find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2), "First person inside a car hides the rider and the car body")
+	_animal_road_camera_checks(view, cat, car, car.seats[1])
+	_animal_road_camera_checks(view, cat, bus, bus.seats[1 - bus.seats.find(seat)])
+
+	world.set_chase_camera(true)
+	view.set_mode(ViewMode.CAB, train_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(train_rider_id))
+	var wagon_model: Node3D = view.view.models.get(wagon.get_instance_id())
+	var on_wagon: Vector3 = wagon_model.transform.affine_inverse() * view.view.figure_frame(view.view.pose_for(train_rider_id)).origin
+	_check(on_wagon.y > 0.55 and on_wagon.y < 0.7, "A passenger in a wagon follows its real seat height")
+
+	# The rabbit rides the wagon in the first person; its eye camera follows the moving train.
+	world.set_chase_camera(false)
+	view.set_mode(ViewMode.CAB, train_rider_id)
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(train_rider_id))
+	var rabbit_model: Node3D = view.view.payloads[train_rider_id]
+	var rabbit_eye := _model_eye(rabbit_model, "rabbit")
+	_check(view.view.camera.position.distance_to(rabbit_eye) < 0.001, "A rabbit riding the wagon looks from its own eyes")
+	var train: Train = world._trains[0]
+	var motion: Dictionary = train.capture_motion()
+	var before_ride: Vector3 = view.view.camera.position
+	world.request_train_action(train.get_instance_id(), "depart")
+	train._process(0.2)
+	view.view.sync()
+	view._snap = true
+	view._update_camera(0, view.view.pose_for(train_rider_id))
+	rabbit_eye = _model_eye(rabbit_model, "rabbit")
+	_check(view.view.camera.position.distance_to(rabbit_eye) < 0.001 and view.view.camera.position.distance_to(before_ride) > 0.001,
+		"The eye camera follows a rabbit riding a moving wagon")
+	world.request_train_action(train.get_instance_id(), "stop")
+	train.restore_motion(motion, true)
+	view.view.sync()
+
+	# The figure goes home: its pose and picker choice disappear, the view returns to the landscape.
+	view.set_mode(ViewMode.CAB, walker_id)
+	walker.play_slot = Main.Cargo.HOME
+	view.view.sync()
+	view._refresh_cab_picker()
+	_check(view.view.pose_for(walker_id) == null and not view._cab_picker._buttons.has(walker_id), "A figure inside its home leaves the pose list and the picker")
+	view._update_camera(0)
+	_check(view.mode == ViewMode.LANDSCAPE and _finite_transform(view.view.camera.transform), "A followed figure entering its home returns the camera smoothly to the landscape")
+
+	# Clean up the fixtures, keeping the earlier walker from the cache checks.
+	if seat.load_item == rider: seat.load_item = null
+	if wagon.load_item == train_rider: wagon.load_item = null
+	if car_seat.load_item == car_rider: car_seat.load_item = null
+	for item in [walker, cat, rider, train_rider, car_rider] + eye_friends.slice(1):
+		world._cargo.erase(item)
+		if is_instance_valid(item):
+			if item.get_parent() != null: item.get_parent().remove_child(item)
+			item.queue_free()
+	world._cars.erase(car)
+	car.queue_free()
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.view.sync()
+	# Leave the cab as the rest of the suite expects before it opens the map.
+	view.set_mode(ViewMode.CAB, world._trains[0].cars[0].get_instance_id())
+
+func _animal_road_camera_checks(mode: ViewMode, cat: Main.Cargo, vehicle, seat) -> void:
+	var view := mode.view
+	var id := cat.get_instance_id()
+	var previous_parent := cat.get_parent()
+	var previous_position := cat.position
+	var previous_seat_item = seat.load_item
+	cat.place(seat, Vector2.ZERO, false)
+	seat.load_item = cat
+	view.sync()
+	mode.set_mode(ViewMode.CAB, id)
+	mode._snap = true
+	mode._update_camera(0, view.pose_for(id))
+	var seated: Node3D = view.payloads[id]
+	var before := view.camera.position
+	_check(seated.scale.y < 0.8 and before.distance_to(_model_eye(seated, "cat")) < 0.001,
+		"A cat in a %s looks from the scaled model eyes" % vehicle.kind)
+	var old_position: Vector2 = vehicle.position
+	vehicle.position += Vector2(18, 0)
+	view.sync()
+	var owner: Node3D = view.models[vehicle.get_instance_id()]
+	var flat := owner.transform
+	owner.rotate_object_local(Vector3.FORWARD, 0.18)
+	view._sync_payloads()
+	mode._snap = true
+	mode._update_camera(0, view.pose_for(id))
+	var all_hidden := [seated, owner].all(func(model): return model.find_children("*", "VisualInstance3D", true, false).all(func(mesh): return mesh.layers == 2))
+	_check(not owner.basis.is_equal_approx(flat.basis) and view.camera.position.distance_to(before) > 0.1
+		and view.camera.position.distance_to(_model_eye(seated, "cat")) < 0.001 and all_hidden,
+		"The eye camera follows the cat in a moving, pitched %s with both the rider and vehicle hidden" % vehicle.kind)
+	vehicle.position = old_position
+	cat.place(previous_parent, previous_position, false)
+	seat.load_item = previous_seat_item
+	view.sync()
+
+func _model_eye(model: Node3D, kind: String) -> Vector3:
+	var eye := AnimalModel.eye_positions(kind)
+	return model.transform * Vector3(eye.x, eye.y, 0)
+
+func _snow_motion_checks(view: ViewMode) -> void:
+	var fx = _world._weather_effects
+	_world._set_weather("snow")
+	fx._process(1)
+	view._update_camera(0)
+	var snow = fx._spatial_snow
+	_check(is_instance_valid(snow) and snow.visible and not fx._snow.visible and snow.multimesh.instance_count == Main.Weather.SNOW_COUNT, "3D snow replaces the flat overlay with the same fixed flake budget")
+	var camera: Camera3D = view.view.camera
+	var original: Transform3D = camera.global_transform
+	var points: PackedVector3Array = snow._points.duplicate()
+	camera.global_position += Vector3(0.1, 0, 0)
+	fx.sync_spatial_snow(camera, 0)
+	var checked := 0
+	var anchored := true
+	for i in points.size():
+		if (points[i] - camera.global_position).abs().x < snow.EXTENT.x - 0.1:
+			checked += 1
+			anchored = anchored and snow._points[i].is_equal_approx(points[i])
+	_check(checked > 0 and anchored, "Driving past flakes does not drag world positions along with the vehicle")
+	points = snow._points.duplicate()
+	var screen_before := camera.unproject_position(points[0])
+	camera.rotate_y(0.3)
+	fx.sync_spatial_snow(camera, 0)
+	_check(snow._points == points and not camera.unproject_position(points[0]).is_equal_approx(screen_before), "Looking sideways changes flake projection while their world positions stay fixed")
+	fx.sync_spatial_snow(camera, 0.05)
+	_check(snow._points[0] != points[0], "Unpaused snow falls independently of camera movement")
+	_world.set_simulation_paused(true)
+	points = snow._points.duplicate()
+	fx._process(0.1)
+	fx.sync_spatial_snow(camera, 0.1)
+	_check(snow._points == points, "Pause freezes world-space flakes")
+	_world.set_simulation_paused(false)
+	camera.global_position += Vector3(12000, -500, 3000)
+	fx.sync_spatial_snow(camera, 0)
+	var bounded := true
+	for point in snow._points: bounded = bounded and snow.multimesh.custom_aabb.has_point(point)
+	_check(bounded and snow.multimesh.instance_count == Main.Weather.SNOW_COUNT, "A distant cab jump recycles the same bounded flakes without growing the effect")
+	camera.global_transform = original
+	var subject := view.subject_id
+	view.set_mode(ViewMode.MAP)
+	_check(fx._snow.visible and not snow.visible, "Returning to the map restores 2D snow and hides spatial flakes")
+	view.set_mode(ViewMode.CAB, subject)
+	_world._set_weather("clear")
+	fx._process(1)
+	_check(not snow.visible and not fx.visible, "Clear weather stops drawing both kinds of snow")
+
+func _input_stress_checks(view: ViewMode) -> void:
+	var Action = Main.Toolbar.Action
+	var tb = _world._toolbar
+	if _world._cars.is_empty() and _world._trains.is_empty():
+		_stress_place_car()
+		for i in 900:
+			await process_frame
+			if _world.view_mode == null or not _world.view_mode.preparing: break
+	if view == null or not _world.in_3d():
+		_tap(tb._view_3d.get_global_rect().get_center())
+		for i in 900:
+			await process_frame
+			if _world.in_3d() and not _world.view_mode.preparing: break
+		view = _world.view_mode
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 314159
+	for step in 260:
+		var roll: int = rng.randi_range(0, 12)
+		match roll:
+			0:
+				var a := Vector2(rng.randi_range(180, 950), rng.randi_range(180, 520))
+				var was_3d: bool = _world.in_3d() and not _world.simulation_paused
+				var cam_before: Array = [view._look_yaw, view._focus, view._distance]
+				if rng.randi_range(0, 1) == 0:
+					_mouse(MOUSE_BUTTON_LEFT, true, a)
+					_motion(a + Vector2(60, 30), Vector2(60, 30))
+					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(60, 30))
+				else:
+					var idx: int = rng.randi_range(0, 1)
+					_touch(idx, true, a)
+					_drag(idx, a + Vector2(50, 20), Vector2(50, 20))
+					_touch(idx, false, a + Vector2(50, 20))
+				if was_3d and _world.in_3d():
+					_check([view._look_yaw, view._focus, view._distance] != cam_before, "stress step %d: canvas drag moves the 3D camera" % step)
+			1:
+				var cam_before_pair: Array = [view._look_yaw, view._focus, view._distance]
+				var was_paused_pair: bool = _world.simulation_paused
+				_touch(0, true, Vector2(400, 350))
+				_touch(1, true, Vector2(620, 350))
+				_drag(0, Vector2(450, 390), Vector2(50, 40))
+				_touch(1, false, Vector2(620, 350))
+				_touch(0, false, Vector2(450, 390))
+				if _world.in_3d() and not was_paused_pair:
+					_check([view._look_yaw, view._focus, view._distance] != cam_before_pair, "stress step %d: two-finger drag moves the 3D camera" % step)
+			2:
+				var spots: Array = [tb._pause.get_global_rect().get_center(), tb._view_map.get_global_rect().get_center(), tb._view_3d.get_global_rect().get_center(), tb._home.get_global_rect().get_center(), tb._music.get_global_rect().get_center()]
+				var spot: Vector2 = spots[rng.randi_range(0, spots.size() - 1)]
+				if rng.randi_range(0, 1) == 0:
+					_tap(spot)
+				else:
+					_touch_tap(rng.randi_range(0, 1), spot)
+				await process_frame
+			3:
+				_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+				await process_frame
+				if _world.in_3d() and rng.randi_range(0, 1) == 0:
+					_tap(view._env_button.get_global_rect().get_center())
+					await process_frame
+				elif tb.group_menu_open(Action.WORLD):
+					_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+					await process_frame
+				if tb.picker_open():
+					_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+					await process_frame
+					_check(not tb.picker_open(), "stress step %d: world menu closes by a real tap" % step)
+			4:
+				await _ensure_3d(view)
+				if view._env_button.is_visible_in_tree():
+					_tap(view._env_button.get_global_rect().get_center())
+					await process_frame
+					if view._env_open:
+						var phase_button: Control = view._env_phase_buttons[[Action.DAY, Action.NIGHT, Action.MORNING][rng.randi_range(0, 2)]]
+						_tap(phase_button.get_global_rect().get_center())
+						await process_frame
+						var season_button: Control = view._env_season_buttons[[Action.SPRING, Action.SUMMER][rng.randi_range(0, 1)]]
+						if season_button.is_visible_in_tree():
+							_tap(season_button.get_global_rect().get_center())
+							await process_frame
+							for i in 900:
+								await process_frame
+								if not view.preparing: break
+						if view._env_open:
+							_tap(view._env_button.get_global_rect().get_center())
+							await process_frame
+			5:
+				if rng.randi_range(0, 1) == 0:
+					_world._open_sky_settings()
+				else:
+					_world._open_audio_settings()
+				await process_frame
+				var panel = _world._sky_panel if _world._sky_panel.opened else _world._audio_panel
+				_touch(0, true, Vector2(60, 360))
+				_drag(0, Vector2(180, 420), Vector2(120, 60))
+				_touch(0, false, Vector2(180, 420))
+				_escape_key()
+				await process_frame
+				if panel.opened:
+					_check(false, "stress step %d: Escape did not close the modal" % step)
+					_tap(panel.target_rect("close").get_center())
+					await process_frame
+					_check(not panel.opened, "stress step %d: modal closes by its real close tap" % step)
+			6:
+				await _ensure_3d(view)
+				if view.mode != ViewMode.CAB:
+					_tap(view._cab_button.get_global_rect().get_center())
+					await process_frame
+				_touch_tap(0, view._cab_picker._selector.get_global_rect().get_center())
+				await process_frame
+				if view._cab_picker.opened:
+					if rng.randi_range(0, 1) == 0:
+						_touch_tap(0, Vector2(8, 220))
+					else:
+						_escape_key()
+					await process_frame
+			7:
+				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
+				if rng.randi_range(0, 1) == 0:
+					_mouse(MOUSE_BUTTON_LEFT, true, a)
+					_mouse(MOUSE_BUTTON_LEFT, true, a + Vector2(80, 40))
+					_motion(a + Vector2(160, 60), Vector2(80, 20))
+					_mouse(MOUSE_BUTTON_LEFT, false, a + Vector2(160, 60))
+				else:
+					_touch(1, true, a)
+					_touch(1, true, a + Vector2(80, 40))
+					_drag(1, a + Vector2(160, 60), Vector2(80, 20))
+					_touch(1, false, a + Vector2(160, 60))
+			8:
+				var a := Vector2(rng.randi_range(200, 800), rng.randi_range(250, 450))
+				_touch(0, true, a)
+				_drag(0, a + Vector2(90, 30), Vector2(90, 30))
+				_touch(0, false, a + Vector2(90, 30), true)
+			9:
+				var a := Vector2(rng.randi_range(250, 750), rng.randi_range(250, 450))
+				_touch(1, true, a)
+				_drag(1, a + Vector2(70, 20), Vector2(70, 20))
+				view.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				_world.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				_touch(1, false, a + Vector2(70, 20))
+			10:
+				_world.set_simulation_paused(true)
+				_touch_tap(0, Vector2(640, 380))
+				await process_frame
+				_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 380))
+				_motion(Vector2(700, 400), Vector2(60, 20))
+				_mouse(MOUSE_BUTTON_LEFT, false, Vector2(700, 400))
+			11:
+				_world._undo_last_track()
+				_world._redo_last_action()
+				_world._set_day_phase(["day", "evening", "morning"][rng.randi_range(0, 2)])
+			12:
+				_mouse(MOUSE_BUTTON_WHEEL_UP if rng.randi_range(0, 1) == 0 else MOUSE_BUTTON_WHEEL_DOWN, true, Vector2(rng.randi_range(200, 1100), rng.randi_range(150, 550)))
+		if tb.reset_pending:
+			_tap(tb._buttons[Action.CANCEL_RESET].get_global_rect().get_center())
+			await process_frame
+		if view.preparing:
+			for i in 900:
+				await process_frame
+				if not view.preparing: break
+		_check_input_clean(view, "stress step %d" % step)
+	_check_input_clean(view, "after stress loop")
+	# Final proof with real taps: view switch by mouse and by touch.
+	_tap(tb._view_map.get_global_rect().get_center())
+	await process_frame
+	_check(not _world.in_3d(), "Stress final: mouse tap returns to the map")
+	_touch_tap(0, tb._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+	_check(_world.in_3d(), "Stress final: touch tap enters 3D")
+	_touch_tap(1, tb._view_map.get_global_rect().get_center())
+	await process_frame
+	_check(not _world.in_3d(), "Stress final: touch tap returns to the map")
+	_tap(tb._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+	_check(_world.in_3d(), "Stress final: mouse tap re-enters 3D")
+	if _world.simulation_paused:
+		_touch_tap(0, Vector2(640, 380))
+		await process_frame
+		_check(not _world.simulation_paused, "Stress final setup: canvas tap resumes")
+	if view._cab_picker.opened:
+		_touch_tap(0, Vector2(8, 220))
+		await process_frame
+		_check(not view._cab_picker.opened, "Stress final setup: picker closes by a real outside tap")
+	if view._env_open:
+		_tap(view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open, "Stress final setup: popover closes by a real tap")
+	if _world._cars.is_empty() and _world._trains.is_empty():
+		_stress_place_car()
+		for i in 900:
+			await process_frame
+			if not view.preparing: break
+	if view.mode != ViewMode.CAB:
+		_touch_tap(0, view._cab_button.get_global_rect().get_center())
+		await process_frame
+	_check(view.mode == ViewMode.CAB, "Stress final: touch tap on the cab button follows in the cab (mode %d, choices %s)" % [view.mode, view._cab_picker.has_choices()])
+	view.reset_look()
+	if view._env_open:
+		_tap(view._env_button.get_global_rect().get_center())
+		await process_frame
+		_check(not view._env_open, "Stress final setup: popover closes by a real tap before the env taps")
+	_touch_tap(1, view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_open, "Stress final: touch tap opens the Environment popover")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not view._env_open, "Stress final: mouse tap closes the Environment popover")
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(tb.group_menu_open(Action.WORLD), "Stress final: mouse tap opens the world menu")
+	_tap(tb._buttons[Action.WORLD].get_global_rect().get_center())
+	await process_frame
+	_check(not tb.group_menu_open(Action.WORLD), "Stress final: mouse tap closes the world menu")
+	_touch_tap(0, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	_check(view._cab_picker.opened, "Stress final: touch tap opens the cab picker")
+	_touch_tap(0, Vector2(8, 220))
+	await process_frame
+	_check(not view._cab_picker.opened, "Stress final: outside touch closes the cab picker")
+	if _world.simulation_paused:
+		_touch_tap(0, Vector2(640, 380))
+		await process_frame
+		_check(not _world.simulation_paused, "Stress final: canvas tap resumes")
+	_world._set_day_phase("day")
+	_world._set_season("summer")
+	for i in 600:
+		await process_frame
+		if not view.preparing and not view.view.needs_build(_world.world_state): break
+	_check_input_clean(view, "stress final")
+
+func _stress_place_car() -> void:
+	_world._roads.replace([PackedVector2Array([Vector2(70, 620), Vector2(1210, 620)])])
+	_world._select_tool(Main.Toolbar.Action.CAR)
+	_world._place_car(Vector2(400, 633))
+	_world._vehicle_controls.clear()
+
+func _ensure_3d(view: ViewMode) -> void:
+	if _world.in_3d() and not view.preparing: return
+	_tap(_world._toolbar._view_3d.get_global_rect().get_center())
+	for i in 600:
+		await process_frame
+		if _world.in_3d() and not view.preparing: break
+
+
+## II-C: the automatic clock keeps flowing while the 3D view shows (it
+## lives in Main, not in a view), and the horizon ring is not rebuilt
+## for every sampled light change.
+
+func model_lod_ok(lod_view, vehicles: Array) -> bool:
+	return vehicles.all(func(vehicle): return lod_view.models[vehicle.get_instance_id()].has_meta("lod_level"))

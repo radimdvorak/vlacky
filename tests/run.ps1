@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Quick', 'Full', 'Navigation', 'Railway', 'Cargo', 'Saving', 'UI', 'Play', 'Simulation', 'Story')]
+    [ValidateSet('Quick', 'Full', 'Navigation', 'Railway', 'Cargo', 'Saving', 'UI', 'Play', 'Astronomy', 'Performance', 'Simulation', 'Story')]
     [string]$Profile = 'Quick',
-    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'play_world', 'play_roads', 'play_traffic', 'building_simulation', 'story_simulation', 'view')]
+    [ValidateSet('world_input', 'building', 'loading', 'station_placement', 'track_connections', 'erasing', 'zoom', 'continuous_erasing', 'world_store', 'advanced_play', 'play_world', 'play_roads', 'play_traffic', 'building_simulation', 'story_simulation', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache', 'perf_timing')]
     [string[]]$Suite,
     [string]$Godot = $env:GODOT_CONSOLE,
     [ValidateRange(1, 4)]
@@ -19,13 +19,16 @@ $profiles = [ordered]@{
     # Longest suites start first, so the three workers finish close together. The play suites
     # are one play_* family split by theme; Quick keeps only advanced_play's smoke route.
     Quick = @('world_store', 'advanced_play', 'continuous_erasing', 'building', 'world_input')
-    Full = @('play_traffic', 'play_roads', 'advanced_play', 'play_world', 'view', 'world_store', 'zoom', 'track_connections', 'continuous_erasing', 'erasing', 'building', 'station_placement', 'loading', 'world_input')
+    Full = @('play_traffic', 'play_roads', 'advanced_play', 'play_world', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache', 'world_store', 'zoom', 'track_connections', 'continuous_erasing', 'erasing', 'building', 'station_placement', 'loading', 'world_input')
     Navigation = @('world_input', 'zoom')
     Railway = @('track_connections', 'erasing', 'continuous_erasing')
     Cargo = @('loading', 'station_placement')
     Saving = @('world_store')
-    UI = @('world_input', 'building', 'view')
+    UI = @('world_input', 'building', 'view_core', 'view_ui', 'astronomy', 'view_models', 'view_cache')
     Play = @('play_traffic', 'play_roads', 'advanced_play', 'play_world')
+    Astronomy = @('astronomy')
+    # Hardware/build-dependent performance timing checks stay outside Full, UI and Astronomy.
+    Performance = @('perf_timing')
     # Exploratory runs may reveal new findings; they are intentionally separate from Full.
     Simulation = @('building_simulation')
     Story = @('story_simulation')
@@ -40,7 +43,12 @@ $suiteTimeouts = @{
     play_world = 90           # ~22 s
     'advanced_play:smoke' = 30
     world_store = 60          # ~14-16 s
-    view = 300                # ~75 s alone (VI-B1 replay + 3D popover/input-lock and stress checks); Full runs it with other suites
+    view_core = 180           # split of view: core 3D, sync, crossings and scene views
+    view_ui = 180             # split of view: UI, touch input and cameras
+    astronomy = 240           # split of view: pure astronomy, Planetarium and telescope
+    view_models = 240         # split of view: character models and LOD (character_lod_checks is ~77 s alone)
+    view_cache = 180          # split of view: cache, culling and bounded invariants
+    perf_timing = 120         # hardware/build-dependent timing checks in the Performance profile
     building = 90             # ~25 s
     world_input = 60          # ~20 s
     building_simulation = 180

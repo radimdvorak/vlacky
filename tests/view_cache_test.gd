@@ -1,0 +1,860 @@
+extends "res://tests/view_suite_base.gd"
+## Cache, culling a výkonové invarianty bez časových limitů.
+
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
+const State := preload("res://scripts/world_state.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+
+
+func _run() -> void:
+	_start_suite("View cache")
+	var Action = Main.Toolbar.Action
+	_world = await TestSupport.fresh_world(self, _world)
+	_record_suite_fixture()
+	_world._select_tool(Action.HAND)
+	_group_begin("_grove_cache_checks")
+	_grove_cache_checks()
+	_group_end()
+
+	await _prepare_fixture_s3()
+	var view: ViewMode = _world.view_mode
+	var toolbar = _world._toolbar
+	_check(_world.in_3d() and view.view.geometry_builds > 0 and view.viewport.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "Landscape builds and renders the 3D view")
+	var bed := _ballast_bed(view.view)
+	_check(bed != null, "The 3D view draws the ballast bed as its own gravel mesh")
+	if bed != null:
+		var bed_arrays: Array = bed.mesh.surface_get_arrays(0)
+		var segments := 0
+		for track in view.view.scenery.geometry.tracks: segments += maxi(1, ceili(track.length() / 10.0))
+		var triangles: int = bed_arrays[Mesh.ARRAY_VERTEX].size() / 3
+		_check(triangles > segments * 2, "The built ballast bed adds join triangles at its bends (%d triangles for %d segments)" % [triangles, segments])
+	_check(not view.view.scenery.clear_at(Vector2(360, 680)), "3D vegetation keeps clear of a drawn footpath")
+	_check(is_equal_approx(WorldView.WALKWAY_HEIGHT, 0.002) and is_equal_approx(WorldView.ROAD_SHOULDER_HEIGHT, 0.004) and is_equal_approx(WorldView.ROAD_ASPHALT_HEIGHT, 0.008) and is_equal_approx(WorldView.ROAD_MARK_HEIGHT, 0.012) and is_equal_approx(WorldView.FOREST_ROAD_HEIGHT, 0.014) and is_equal_approx(WorldView.RAIL_BED_HEIGHT, 0.020), "3D ground layers keep their original heights with footpaths just above the terrain")
+	_check(WorldView.WALKWAY_HEIGHT < WorldView.ROAD_SHOULDER_HEIGHT, "Footpaths stay below the road shoulder")
+	_group_begin("_sync_cache_checks")
+	await _sync_cache_checks(view)
+	_group_end()
+	var fake_geometry := State.Geometry.new()
+	fake_geometry.walkways = [
+		PackedVector2Array([Vector2(400, 620), Vector2(880, 620)]),
+		PackedVector2Array([Vector2(640, 560), Vector2(640, 720)]),
+		PackedVector2Array([Vector2(500, 560), Vector2(780, 700)]),
+		PackedVector2Array([Vector2(500, 700), Vector2(780, 560)]),
+	]
+	var pieces: Array = view.view._walkway_polygons(fake_geometry)
+	var triangulated := not pieces.is_empty()
+	for polygon in pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): triangulated = false
+	_check(triangulated, "Four crossing footpaths become simple triangulable pieces")
+	_check(not pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 620), polygon)), "A footpath is cut away under the ground road")
+	_check(pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 680), polygon)), "The footpath remains beside the road")
+	var loop_geometry := State.Geometry.new()
+	loop_geometry.walkways = [PackedVector2Array([Vector2(200, 300), Vector2(500, 300), Vector2(500, 500), Vector2(200, 500), Vector2(200, 300)])]
+	var loop_pieces: Array = view.view._walkway_polygons(loop_geometry)
+	var loop_triangulated := not loop_pieces.is_empty()
+	for polygon in loop_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): loop_triangulated = false
+	_check(loop_triangulated and loop_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(210, 400), polygon)) and not loop_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(350, 400), polygon)), "A closed loop keeps its grass hole instead of filling it")
+	var two_loops := State.Geometry.new()
+	two_loops.walkways = [
+		PackedVector2Array([Vector2(300, 300), Vector2(450, 300), Vector2(450, 450), Vector2(300, 450), Vector2(300, 300)]),
+		PackedVector2Array([Vector2(450, 300), Vector2(600, 300), Vector2(600, 450), Vector2(450, 450), Vector2(450, 300)]),
+	]
+	var two_pieces: Array = view.view._walkway_polygons(two_loops)
+	var two_triangulated := not two_pieces.is_empty()
+	for polygon in two_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): two_triangulated = false
+	_check(two_triangulated and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 375), polygon)) and not two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(525, 375), polygon)) and two_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(375, 310), polygon)), "Two adjoining loops keep both grass holes and valid triangles")
+	var inside_loop := _world.world_state.read_geometry()
+	inside_loop.walkways = [PackedVector2Array([Vector2(500, 350), Vector2(780, 350)])]
+	var inside_pieces: Array = view.view._walkway_polygons(inside_loop)
+	_check(inside_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 350), polygon)), "A footpath inside a closed rail loop is not covered by the loop")
+	_check(root.canvas_cull_mask == ViewMode.OVERLAY_BIT and not toolbar._panel.visible and toolbar._view_3d.visible, "3D hides the 2D map and building tools but keeps the top buttons")
+	_check(toolbar._view_3d.selected and not toolbar._view_map.selected, "The 3D button is highlighted while in 3D")
+	var warm_builds: int = view.view.geometry_builds
+	_world._walkways.paths.append(PackedVector2Array([Vector2(200, 100), Vector2(500, 100)]))
+	_world.world_state.notify_edited()
+	await view.view.ensure_built(_world.world_state, true)
+	_check(view.view.geometry_builds > warm_builds, "A footpath edit rebuilds the static 3D world")
+	_group_begin("_infrastructure_cache_checks")
+	_infrastructure_cache_checks(view.view)
+	_group_end()
+	_group_begin("_landscape_bridge_cache_checks")
+	await _landscape_bridge_cache_checks(view.view)
+	_group_end()
+	_group_begin("_cold_rebuild_cache_checks")
+	await _cold_rebuild_cache_checks(view.view)
+	_group_end()
+	_group_begin("_guard_checks")
+	_guard_checks(view)
+	_group_end()
+
+	await _prepare_fixture_s5()
+	var cull_checks = load("res://tests/cull_render_checks.gd")
+	var perf_fixes = load("res://experiments/view3d/perf_fixes.gd")
+	perf_fixes.reset()
+	var production_fixes: String = perf_fixes.label()
+	_group_begin("cull_render_checks.run")
+	await cull_checks.run(self)
+	_group_end()
+	_check(root.canvas_cull_mask == ViewMode.ALL_LAYERS and perf_fixes.label() == production_fixes,
+		"The cull checks leave the map visible with every production fix on")
+	_group_begin("cull_render_checks.cleanup")
+	await cull_checks.cleanup(self)
+	_group_end()
+	await _finish()
+
+
+func _sync_cache_checks(view: ViewMode) -> void:
+	var world_view = view.view
+	var car = _world._cars[0]
+	var rider = car.seats[0].load_item
+	_check(rider != null, "3D sync fixture seats one passenger in a car")
+	if rider == null: return
+	world_view.sync()
+	var car_model: Node3D = world_view.models.get(car.get_instance_id())
+	var rider_model: Node3D = world_view.payloads.get(rider.get_instance_id())
+	_check(car_model != null and rider_model != null, "The 3D view projects the car and its seated passenger")
+	if car_model == null or rider_model == null: return
+	var car_before: Transform3D = car_model.transform
+	var rider_before: Transform3D = rider_model.transform
+	for i in 3: world_view.sync()
+	_check(car_model.transform == car_before and rider_model.transform == rider_before, "Repeated sync at rest keeps vehicle and passenger transforms")
+	car.position += Vector2(12, 0)
+	car.rotation += 0.05
+	world_view.sync()
+	_check(car_model.transform != car_before and rider_model.transform != rider_before, "A moved car and its seated passenger reach the 3D view")
+	var glass: MeshInstance3D = car_model.get_meta("glass")
+	glass.visible = false
+	world_view.sync()
+	_check(not rider_model.visible, "A hidden car window hides its passenger")
+	for i in 2: world_view.sync()
+	glass.visible = true
+	world_view.sync()
+	_check(rider_model.visible, "A restored car window shows its passenger after idle frames")
+	# A wish bubble appears, fades while walking and clears again; idle frames
+	# in between must not freeze the last state.
+	var walker := Main.Cargo.new()
+	walker.character_kind = "person"
+	walker.person_color = Main.TRAIN_COLORS[0]
+	_world._cargo_layer.add_child(walker)
+	_world._cargo.append(walker)
+	walker.position = Vector2(330, 680)
+	walker.set_wish("house")
+	walker.walk_to(Vector2(430, 680), 10.0)
+	world_view.sync()
+	var walker_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	_check(walker_model != null and is_equal_approx(_bubble_transparency(walker_model), WorldView.WISH_WALK_TRANSPARENCY), "A walking figure has a faded wish bubble")
+	for i in 2: world_view.sync()
+	walker.place(_world._cargo_layer, walker.position, false)
+	world_view.sync()
+	_check(is_equal_approx(_bubble_transparency(walker_model), 0.0), "A figure that stopped walking gets a full wish bubble after idle frames")
+	for i in 2: world_view.sync()
+	walker.walk_to(Vector2(330, 680), 10.0)
+	world_view.sync()
+	_check(is_equal_approx(_bubble_transparency(walker_model), WorldView.WISH_WALK_TRANSPARENCY), "Walking again fades the same bubble after idle frames")
+	walker.place(_world._cargo_layer, walker.position, false)
+	world_view.sync()
+	var bubble_sprite: Sprite3D = null
+	for child in walker_model.get_children():
+		if child.get_meta("wish_bubble", false) and child is Sprite3D:
+			bubble_sprite = child
+	_check(bubble_sprite != null and bubble_sprite.billboard == BaseMaterial3D.BILLBOARD_ENABLED and bubble_sprite.region_enabled, "3D wish bubble is a camera-facing billboard sprite from the shared atlas")
+	walker.set_wish("bus1")
+	walker.journey_wish = "garden"
+	world_view.sync()
+	var badged_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	_check(walker.wish_spec() == "bus1>garden" and world_view._wish_slots.has("bus1>garden") and badged_model != null, "A transit wish with a final destination gets its own badged billboard slot")
+	walker.wish_compact = true
+	world_view.sync()
+	_check(walker.wish_spec() == "bus1>garden|c" and world_view._wish_slots.has("bus1>garden|c"), "Crowded figures switch to the compact vertical billboard slot")
+	var neighbor := Main.Cargo.new()
+	neighbor.character_kind = "person"
+	_world._cargo_layer.add_child(neighbor)
+	_world._cargo.append(neighbor)
+	neighbor.position = walker.position + Vector2(0, 20)
+	neighbor.set_wish("bus1")
+	neighbor.journey_wish = "garden"
+	_world._refresh_wish_crowding()
+	world_view.sync()
+	var neighbor_model: Node3D = world_view.payloads.get(neighbor.get_instance_id())
+	_check(not walker.wish_hidden and neighbor.wish_hidden and neighbor.wish == "bus1" and neighbor.wish_spec().is_empty() and _bubble_transparency(neighbor_model) < 0.0, "Equal nearby wishes share one bubble without changing the wish or creating a 3D billboard")
+	neighbor.position = walker.position + Vector2(0, 100)
+	_world._refresh_wish_crowding()
+	_check(neighbor.wish_hidden, "Equal wish grouping remains stable within the exit distance")
+	neighbor.position = walker.position + Vector2(0, 109)
+	_world._refresh_wish_crowding()
+	_check(not neighbor.wish_hidden, "Equal wishes separate beyond the exit distance")
+	neighbor.position = walker.position + Vector2(0, 100)
+	_world._refresh_wish_crowding()
+	_check(not neighbor.wish_hidden, "Equal wishes stay separate outside the entry distance")
+	neighbor.set_wish("house")
+	neighbor.position = walker.position + Vector2(30, 0)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_spec().ends_with("|c") and neighbor.wish_spec().ends_with("|c"), "Different wishes side by side use compact clouds")
+	neighbor.position = walker.position + Vector2(0, 20)
+	_world._refresh_wish_crowding()
+	world_view.sync()
+	var left_spec := walker.wish_spec()
+	var right_spec := neighbor.wish_spec()
+	var slot_count: int = world_view._wish_slots.size()
+	_check(left_spec.ends_with("|l") and right_spec.ends_with("|r") and world_view._wish_slot(left_spec) == world_view._wish_slot("bus1>garden|r") and world_view._wish_slot(right_spec) == world_view._wish_slot("house|l") and world_view._wish_slots.size() == slot_count, "Both leaning directions reuse one dotless atlas slot per wish")
+	var left_model: Node3D = world_view.payloads.get(walker.get_instance_id())
+	var right_model: Node3D = world_view.payloads.get(neighbor.get_instance_id())
+	var left_offset := 0.0
+	var right_offset := 0.0
+	for child in left_model.get_children():
+		if child.get_meta("wish_bubble", false) and not child.get_meta("wish_dots", false) and child is Sprite3D: left_offset = child.offset.x
+	for child in right_model.get_children():
+		if child.get_meta("wish_bubble", false) and not child.get_meta("wish_dots", false) and child is Sprite3D: right_offset = child.offset.x
+	_check(left_offset < 0.0 and right_offset > 0.0 and WorldView.WISH_ATLAS_W == 216, "Leaning billboards move in opposite directions with the original atlas width")
+	var left_dots: Sprite3D = null
+	var right_dots: Sprite3D = null
+	for child in left_model.get_children():
+		if child.get_meta("wish_dots", false): left_dots = child
+	for child in right_model.get_children():
+		if child.get_meta("wish_dots", false): right_dots = child
+	_check(left_dots != null and right_dots != null and left_dots.flip_h and not right_dots.flip_h and left_dots.offset.x == 0.0 and right_dots.offset.x == 0.0 and left_dots.billboard == BaseMaterial3D.BILLBOARD_ENABLED, "Separate thought dots remain anchored over each head and point to the correct side")
+	walker.walk_to(walker.position + Vector2(100, 0), 10.0)
+	world_view.sync()
+	_check(is_equal_approx(left_dots.transparency, WorldView.WISH_WALK_TRANSPARENCY) and is_equal_approx(_bubble_transparency(left_model), left_dots.transparency), "Walking fades the separate thought dots with their cloud")
+	walker.place(_world._cargo_layer, walker.position, false)
+
+	neighbor.position = walker.position + Vector2(24, 20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "Sideways layout stays stable within the directional hysteresis band")
+	neighbor.position = walker.position + Vector2(27, 20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_compact and neighbor.wish_compact, "A clearly horizontal neighbor selects compact layout")
+	neighbor.position = walker.position + Vector2(20, 24)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_compact and neighbor.wish_compact, "Compact layout stays stable within the directional hysteresis band")
+	neighbor.position = walker.position + Vector2(20, 27)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "A clearly vertical neighbor selects sideways layout")
+	neighbor.position = walker.position + Vector2(0, -20)
+	_world._refresh_wish_crowding()
+	_check(walker.wish_side == "l" and neighbor.wish_side == "r", "The same neighbor keeps the chosen sides across a vertical crossing")
+	_world._cargo.erase(neighbor)
+	neighbor.queue_free()
+	walker.wish_side = ""
+	walker.wish_compact = false
+	walker.journey_wish = ""
+	walker.set_wish("")
+	world_view.sync()
+	_crowding_parity_checks()
+	var train = _world._trains[0]
+	train.set_stopped(true)
+	var locomotive = train.cars[0]
+	var locomotive_model: Node3D = world_view.models.get(locomotive.get_instance_id())
+	var locomotive_before: Transform3D = locomotive_model.transform
+	for i in 2: world_view.sync()
+	_check(locomotive_model.transform == locomotive_before, "A standing train keeps its 3D transform on idle syncs")
+	train._head += 6.0
+	train._place_cars()
+	world_view.sync()
+	_check(locomotive_model.transform != locomotive_before, "A moved locomotive reaches the 3D view after idle syncs")
+	# Leave no seated figure behind: a later scenario frees this car.
+	car.seats[0].load_item = null
+	rider.get_parent().remove_child(rider)
+	_world._cargo.erase(rider)
+	rider.queue_free()
+	world_view.sync()
+
+func _bubble_transparency(model: Node3D) -> float:
+	for child in model.get_children():
+		if child.get_meta("wish_bubble", false) and child is GeometryInstance3D:
+			return child.transparency
+	return -1.0
+
+func _cache_geometry() -> State.Geometry:
+	var geometry := State.Geometry.new()
+	var track := State.TrackData.new()
+	track.id = 7
+	var curve := Curve2D.new()
+	curve.bake_interval = 4.0
+	for x in [0.0, 400.0, 800.0]: curve.add_point(Vector2(x, 0))
+	track.curve = curve
+	geometry.tracks.append(track)
+	geometry.roads = [PackedVector2Array([Vector2(0, 260), Vector2(800, 260)])]
+	geometry.walkways = [PackedVector2Array([Vector2(100, 500), Vector2(500, 500)])]
+	geometry.road_bridges = [{"road": 0, "interval": Vector2(320, 380)}]
+	var bridge := State.FeatureData.new()
+	bridge.kind = "bridge"
+	bridge.track_id = 7
+	bridge.offset = 400.0
+	bridge.half_length = 60.0
+	geometry.features.append(bridge)
+	return geometry
+
+
+## A crossing at the fixture's road under the rail bridge.
+
+func _cache_crossing(id: int, direction: Vector2) -> State.FeatureData:
+	var crossing := State.FeatureData.new()
+	crossing.id = id
+	crossing.kind = "crossing"
+	crossing.track_id = 7
+	crossing.offset = 400.0
+	crossing.road_origin = Vector2(400, 260)
+	crossing.road_direction = direction
+	return crossing
+
+
+## Warms the shared fixture, then changes exactly one configure input. The changed
+## input must miss the cache; the caller checks the recomputed height afterwards.
+
+func _cache_change_miss(infra, renderer, base, base_crossings: Array,
+		changed, changed_crossings: Array, label: String) -> void:
+	infra.configure(renderer, base, base_crossings)
+	var misses: int = infra.configure_cache_misses
+	infra.configure(renderer, changed, changed_crossings)
+	_check(infra.configure_cache_misses == misses + 1, label)
+
+
+## A change of only landscape, season or houses must reuse every derived rail,
+## road and water height; any real change of those inputs must recompute them.
+
+func _infrastructure_cache_checks(renderer) -> void:
+	var infra = Infrastructure.new()
+	infra.configure(renderer, _cache_geometry(), [])
+	_check(infra.configure_cache_misses == 1 and infra.configure_cache_hits == 0, "The first infrastructure configure is a cache miss")
+	var rail_before: float = infra.rail_height(7, 400.0)
+	var road_before: float = infra.road_height(0, 350.0)
+	_check(rail_before > 0.5 and is_equal_approx(road_before, Infrastructure.ROAD_HEIGHT), "The cache fixture builds a rail bridge and a road bridge")
+
+	infra.configure(renderer, _cache_geometry(), [])
+	_check(infra.configure_cache_hits == 1 and infra.configure_cache_misses == 1, "Identical geometry reuses the cached infrastructure")
+
+	var scenery := _cache_geometry()
+	scenery.landscape = {Vector2i(3, 3): "forest"}
+	scenery.season = "winter"
+	var house := State.FeatureData.new()
+	house.kind = "house"
+	house.transform = Transform2D(0.0, Vector2(200, 200))
+	scenery.features.append(house)
+	infra.configure(renderer, scenery, [])
+	_check(infra.configure_cache_hits == 2 and infra.configure_cache_misses == 1, "A landscape, season or house change reuses the infrastructure")
+	_check(is_equal_approx(infra.rail_height(7, 400.0), rail_before), "A clean scenery edit keeps the same bridge height")
+
+	# The gate id and arm direction only belong to build(); the heights must survive.
+	var crossing := _cache_crossing(99, Vector2.RIGHT)
+	var other_crossing := _cache_crossing(100, Vector2.DOWN)
+	infra.configure(renderer, _cache_geometry(), [crossing])
+	var tight: float = infra.rail_height(7, 340.0)
+	var hits: int = infra.configure_cache_hits
+	infra.configure(renderer, _cache_geometry(), [other_crossing])
+	_check(infra.configure_cache_hits == hits + 1 and infra.crossings[0] == other_crossing and is_equal_approx(infra.rail_height(7, 340.0), tight), "A crossing id or gate direction change reuses the heights and refreshes crossings")
+
+	var base := _cache_geometry()
+	infra.configure(renderer, base, [])
+	var road_plain: float = infra.road_height(0, 350.0)
+	var without_bridge := _cache_geometry()
+	without_bridge.road_bridges.clear()
+	_cache_change_miss(infra, renderer, base, [], without_bridge, [], "Removing a road bridge misses the cache")
+	_check(is_equal_approx(road_plain, Infrastructure.ROAD_HEIGHT) and is_zero_approx(infra.road_height(0, 350.0)), "Removing a road bridge drops the road deck")
+
+	base = _cache_geometry()
+	var with_lake := _cache_geometry()
+	with_lake.lakes = [PackedVector2Array([Vector2(300, 230), Vector2(410, 230), Vector2(410, 290), Vector2(300, 290)])]
+	infra.configure(renderer, base, [])
+	road_plain = infra.road_height(0, 350.0)
+	_cache_change_miss(infra, renderer, base, [], with_lake, [], "Adding a lake under the road bridge misses the cache")
+	_check(infra.road_height(0, 350.0) > road_plain + 0.5, "A lake under the road bridge raises the deck")
+
+	base = _cache_geometry()
+	var with_walkway := _cache_geometry()
+	with_walkway.walkways = [PackedVector2Array([Vector2(300, 0), Vector2(500, 0)])]
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], with_walkway, [], "Adding a footpath under the rail bridge misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.3, "A footpath under the rail bridge raises the deck")
+
+	base = _cache_geometry()
+	var moved_road := _cache_geometry()
+	moved_road.roads = [PackedVector2Array([Vector2(0, 0), Vector2(800, 0)])]
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_road, [], "Moving a road under the rail bridge misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.5, "Moving a road under the rail bridge raises the deck")
+
+	base = _cache_geometry()
+	var moved_track := _cache_geometry()
+	var moved_curve := Curve2D.new()
+	moved_curve.bake_interval = 4.0
+	for x in [0.0, 400.0, 800.0]: moved_curve.add_point(Vector2(x, 260))
+	moved_track.tracks[0].curve = moved_curve
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_track, [], "Moving the track onto a road misses the cache")
+	_check(infra.rail_height(7, 400.0) > rail_before + 0.5, "Moving the track onto a road raises its bridge")
+
+	base = _cache_geometry()
+	var moved_bridge := _cache_geometry()
+	moved_bridge.features[0].offset = 700.0
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 400.0)
+	_cache_change_miss(infra, renderer, base, [], moved_bridge, [], "Moving a rail bridge feature misses the cache")
+	_check(infra.rail_height(7, 400.0) < rail_before - 0.1 and infra.rail_height(7, 700.0) > 0.3, "Moving the rail bridge moves its deck")
+
+	base = _cache_geometry()
+	var longer_bridge := _cache_geometry()
+	longer_bridge.features[0].half_length = 120.0
+	infra.configure(renderer, base, [])
+	var old_edge: float = infra.rail_height(7, 290.0)
+	_cache_change_miss(infra, renderer, base, [], longer_bridge, [], "Extending a rail bridge misses the cache")
+	_check(infra.rail_height(7, 290.0) > old_edge + 0.3, "Extending the rail bridge raises the deck at its old edge")
+
+	base = _cache_geometry()
+	var with_crossing := _cache_geometry()
+	var new_crossing := _cache_crossing(99, Vector2.RIGHT)
+	infra.configure(renderer, base, [])
+	rail_before = infra.rail_height(7, 340.0)
+	_cache_change_miss(infra, renderer, base, [], with_crossing, [new_crossing], "Adding a crossing misses the cache")
+	_check(not infra.road_levels.is_empty() and infra.rail_height(7, 340.0) < rail_before, "A new crossing tightens the rail bridge")
+
+	infra.configure(renderer, base, [])
+	var bridge_height: float = infra.rail_height(7, 400.0)
+	infra.clear_cache()
+	var cold_misses: int = infra.configure_cache_misses
+	infra.configure(renderer, base, [])
+	_check(infra.configure_cache_misses == cold_misses + 1 and is_equal_approx(infra.rail_height(7, 400.0), bridge_height), "clear_cache() recomputes unchanged data with the same bridge height")
+
+	var alias := _cache_geometry()
+	infra.configure(renderer, alias, [])
+	var misses_now: int = infra.configure_cache_misses
+	var road_points: PackedVector2Array = alias.roads[0]
+	road_points[0] = Vector2(-50, 260)
+	alias.roads[0] = road_points
+	infra.configure(renderer, alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a road path after configure() cannot fake a cache hit")
+
+	var lake_alias := _cache_geometry()
+	lake_alias.lakes = [PackedVector2Array([Vector2(300, 230), Vector2(410, 230), Vector2(410, 290), Vector2(300, 290)])]
+	infra.configure(renderer, lake_alias, [])
+	misses_now = infra.configure_cache_misses
+	var lake_points: PackedVector2Array = lake_alias.lakes[0]
+	lake_points[1] = lake_points[1] + Vector2(20, 0)
+	lake_alias.lakes[0] = lake_points
+	infra.configure(renderer, lake_alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a lake path after configure() cannot fake a cache hit")
+
+	var track_alias := _cache_geometry()
+	infra.configure(renderer, track_alias, [])
+	misses_now = infra.configure_cache_misses
+	track_alias.tracks[0].curve.set_point_position(1, Vector2(400, 40))
+	infra.configure(renderer, track_alias, [])
+	_check(infra.configure_cache_misses == misses_now + 1, "Mutating a track curve after configure() cannot fake a cache hit")
+
+
+## A one-cell landscape edit through WorldView must reuse a real bridge deck.
+
+func _landscape_bridge_cache_checks(view) -> void:
+	var state = _world.world_state
+	var original_bridges: Array = state.road_bridges.duplicate(true)
+	var cells: Dictionary = state.landscape_cells
+	var cell := Vector2i(14, 11)
+	var had_cell: bool = cells.has(cell)
+	var original_kind: String = cells.get(cell, "")
+	state.road_bridges.append({"road": 0, "interval": Vector2(640, 760)})
+	state.notify_edited()
+	await view.ensure_built(state, true)
+	var infra = view.infrastructure
+	var deck: float = infra.road_height(0, 700.0)
+	_check(is_equal_approx(deck, Infrastructure.ROAD_HEIGHT), "The landscape fixture builds a road bridge deck")
+	var hits: int = infra.configure_cache_hits
+	var misses: int = infra.configure_cache_misses
+	cells[cell] = "field" if original_kind == "forest" else "forest"
+	state.notify_edited()
+	await view.ensure_built(state, true)
+	_check(infra.configure_cache_hits > hits and infra.configure_cache_misses == misses, "A one-cell landscape edit reuses the infrastructure")
+	_check(is_equal_approx(infra.road_height(0, 700.0), deck), "A one-cell landscape edit keeps the bridge deck height")
+	state.road_bridges.clear()
+	for bridge in original_bridges: state.road_bridges.append(bridge)
+	if had_cell: cells[cell] = original_kind
+	else: cells.erase(cell)
+	state.notify_edited()
+	await view.ensure_built(state, true)
+
+
+## A world with no cached scenery regions (no landscape cells, no meadow) stays
+## warm: only an explicit cold rebuild may clear the infrastructure cache.
+
+func _cold_rebuild_cache_checks(view) -> void:
+	var infra = view.infrastructure
+	var original_meadow: bool = view.meadow_enabled
+	var original_cells: Dictionary = _world.world_state.landscape_cells.duplicate()
+	var original_season: String = _world.world_state.season
+	# The benchmark's cold signal: an externally cleared region cache.
+	_check(not view.scenery._chunk_cache.is_empty(), "The warm world has cached scenery regions")
+	var external_misses: int = infra.configure_cache_misses
+	view.scenery._chunk_cache.clear()
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_misses == external_misses + 1, "An external region clear recomputes the infrastructure once")
+	var warm_hits: int = infra.configure_cache_hits
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_hits == warm_hits + 1 and infra.configure_cache_misses == external_misses + 1, "A normal rebuild after an external cold start reuses the infrastructure")
+	view.meadow_enabled = false
+	_world.world_state.landscape_cells.clear()
+	_world.world_state.notify_edited()
+	var cold_misses: int = infra.configure_cache_misses
+	await view.rebuild(_world.world_state, true)
+	_check(infra.configure_cache_misses == cold_misses + 1, "An explicit cold rebuild recomputes the infrastructure once")
+	_check(view.scenery._chunk_cache.is_empty(), "A world without landscape regions leaves the scenery cache empty")
+	warm_hits = infra.configure_cache_hits
+	await view.rebuild(_world.world_state)
+	_check(infra.configure_cache_hits == warm_hits + 1 and infra.configure_cache_misses == cold_misses + 1, "A normal rebuild after an explicit cold start reuses the infrastructure")
+	var cache_hits: int = infra.configure_cache_hits
+	var cache_misses: int = infra.configure_cache_misses
+	var track = infra.geometry.tracks[0]
+	var rail_height: float = infra.rail_height(track.id, track.length() * 0.5)
+	_world.world_state.season = "winter" if original_season != "winter" else "summer"
+	_world.world_state.notify_edited()
+	await view.ensure_built(_world.world_state, true)
+	_check(infra.configure_cache_hits > cache_hits and infra.configure_cache_misses == cache_misses, "A season-only rebuild without landscape regions reuses the infrastructure")
+	_check(is_equal_approx(infra.rail_height(track.id, track.length() * 0.5), rail_height), "A season-only rebuild keeps the same heights")
+	view.meadow_enabled = original_meadow
+	_world.world_state.landscape_cells.clear()
+	for cell in original_cells: _world.world_state.landscape_cells[cell] = original_cells[cell]
+	_world.world_state.season = original_season
+	_world.world_state.notify_edited()
+	await view.ensure_built(_world.world_state, true)
+
+
+## The unmerged gravel bed of the built world, or null.
+
+func _run_guard(guard, frame_ms: float, seconds: float, start_msec: int) -> int:
+	var now := start_msec
+	var end := start_msec + int(seconds * 1000.0)
+	while now < end:
+		guard.feed(frame_ms, now)
+		now += maxi(1, roundi(frame_ms))
+	return now
+
+func _guard_checks(view: ViewMode) -> void:
+	var Guard = view.FrameGuard
+	var guard = Guard.new()
+	guard.restart(0)
+	var now := _run_guard(guard, 16.0, 20.0, 0)
+	_check(guard.level == 0 and guard.changes == 0, "Calm frame times leave the 3D resolution alone")
+	var steady = Guard.new()
+	steady.restart(0)
+	var hitches := 0
+	var t := 4000
+	for i in 600:
+		steady.feed(220.0 if i % 40 == 0 else 16.0, t)
+		t += 16
+		hitches += 1
+	_check(steady.level == 0, "A few hitches never lower the 3D resolution")
+	var borderline = Guard.new()
+	borderline.restart(0)
+	for i in Guard.WINDOW:
+		borderline.feed(40.0 if i < 5 else 20.0, 4000 + i * 20)
+	_check(borderline.level == 1, "Five over-budget frames out of ninety violate P95 and lower resolution")
+	var almost_calm = Guard.new()
+	almost_calm.level = 1
+	almost_calm.restart(0)
+	now = _run_guard(almost_calm, 26.0, 25.0, 0)
+	_check(almost_calm.level == 1, "Calm low-resolution frames do not trigger a raise whose projected pixel cost exceeds budget")
+	now = _run_guard(almost_calm, 20.0, 25.0, now)
+	_check(almost_calm.level == 0, "Enough headroom for the next pixel count restores full resolution")
+	var probe = Guard.new()
+	probe.level = 1
+	probe.restart(0)
+	now = _run_guard(probe, 26.0, 40.0, 0)
+	_check(probe.level == 0, "Long calm permits a delayed real-cost trial when fixed CPU work makes the pixel estimate too conservative")
+	now = _run_guard(probe, 40.0, 8.0, now)
+	_check(probe.level >= 1 and probe._wait_msec > Guard.CALM_MSEC, "A failed real-cost trial rolls back and waits longer before retrying")
+	var capped = Guard.new()
+	capped.level = 2
+	capped.budget_ms = 1000.0 / 30 * 1.3
+	capped.frame_floor_ms = 1000.0 / 30
+	capped.restart(0)
+	_run_guard(capped, 1000.0 / 30, 60.0, 0)
+	_check(capped.level == 0, "FPS pacing alone does not prevent recovering from both reduced-resolution levels")
+	var slow = Guard.new()
+	slow.restart(0)
+	now = _run_guard(slow, 45.0, 8.0, 0)
+	_check(slow.level >= 1 and is_equal_approx(slow.scale(), Guard.SCALES[slow.level]), "Frame times over budget lower the 3D resolution")
+	now = _run_guard(slow, 45.0, 30.0, now)
+	_check(slow.level == Guard.SCALES.size() - 1 and slow.changes == slow.level, "The guard stops at the lowest step")
+	var before: int = slow.changes
+	now = _run_guard(slow, 14.0, 70.0, now)
+	_check(slow.level == 0 and slow.changes > before, "A long calm stretch gives the resolution back step by step")
+	var flapping = Guard.new()
+	flapping.restart(0)
+	now = _run_guard(flapping, 45.0, 10.0, 0)
+	flapping.defer(now)
+	now = _run_guard(flapping, 14.0, 24.0, now)
+	var raised: int = flapping.level
+	flapping.defer(now)
+	now = _run_guard(flapping, 45.0, 12.0, now)
+	_check(raised == 0 and flapping.level >= 1 and flapping._wait_msec > Guard.CALM_MSEC, "Dropping again soon after a raise makes the next raise wait longer")
+	var frame_cap: int = Engine.max_fps
+	Engine.max_fps = 30
+	var capped_budget: float = view.guard_budget()
+	_check(capped_budget > 40.0 and capped_budget < 42.0, "The battery saver's 30 FPS cap is not mistaken for overload and still leaves only a small margin")
+	Engine.max_fps = frame_cap
+	view.guard_budget_override = 21.0
+	_check(is_equal_approx(view.guard_budget(), 21.0), "A diagnostic budget replaces the device budget")
+	view.guard_budget_override = 0.0
+	var base: float = view._automatic_factor()
+	view.frame_guard.level = 1
+	_check(is_equal_approx(view.current_render_factor(), maxf(0.5, base * Guard.SCALES[1])), "The guard's step scales the automatic render factor")
+	view.frame_guard.level = 0
+	view.frame_guard_enabled = false
+	view.frame_guard.level = 2
+	_check(is_equal_approx(view.current_render_factor(), maxf(0.5, base)), "A disabled guard leaves the render factor alone")
+	view.frame_guard.level = 0
+	view.frame_guard_enabled = true
+	_overview_share_checks(view, Guard)
+
+
+## Galaxy Tab A7 draws the landscape overview at 80 % and the cabs at 100 %; the
+## guard stops at 70 % of the original resolution instead of multiplying both.
+
+func _overview_share_checks(view, guard: GDScript) -> void:
+	var Profile := preload("res://scripts/device_profile.gd")
+	_check(is_equal_approx(Profile.overview_share("Android", "Adreno (TM) 610"), 0.8) and
+		is_equal_approx(Profile.overview_share("Android", "Adreno 610"), 0.8),
+		"Galaxy Tab A7 draws the landscape overview at 80 %")
+	_check(Profile.overview_share("Android", "PowerVR B-Series BXM-8-256") == 1.0 and
+		Profile.overview_share("Android", "Adreno (TM) 619") == 1.0 and
+		Profile.overview_share("Windows", "Adreno (TM) 610") == 1.0,
+		"Other devices keep the whole overview resolution")
+	var mode_before: int = view.mode
+	var level_before: int = view.frame_guard.level
+	view.overview_share_override = 0.8
+	var base: float = view._automatic_factor()
+	for case in [[view.LANDSCAPE, [0.8, 0.7, 0.7]], [view.CAB, guard.SCALES]]:
+		view.mode = case[0]
+		for level in 3:
+			view.frame_guard.level = level
+			var wanted: float = base * case[1][level]
+			_check(is_equal_approx(view.current_render_factor(), maxf(0.5, wanted)),
+				"View %d at guard step %d draws %.2f of the original" % [case[0], level, case[1][level]])
+			_check(is_equal_approx(view.original_render_factor(), maxf(0.5, base * guard.SCALES[level])),
+				"The original resolution ignores the overview share")
+	view.overview_share_override = 0.0
+	view.mode = mode_before
+	view.frame_guard.level = level_before
+
+func _grove_cache_checks() -> void:
+	var scenery = load("res://scripts/view3d/scenery.gd").new()
+	scenery.geometry = {"landscape": {}, "lakes": []}
+	var initial: Array = scenery._cell_signature(Vector2i.ZERO)
+	scenery.geometry.landscape[Vector2i(18, 8)] = "forest"
+	var neighbour: Array = scenery._cell_signature(Vector2i.ZERO)
+	_check(initial != neighbour, "Painting a nearby grove anchor invalidates the neighbouring terrain chunk")
+	scenery.geometry.landscape[Vector2i(30, 8)] = "forest"
+	_check(neighbour == scenery._cell_signature(Vector2i.ZERO), "A distant forest edit leaves the terrain chunk cached")
+	for y in range(-4, 8):
+		for x in range(-4, 8): scenery.geometry.landscape[Vector2i(x, y)] = "forest"
+	var at := Vector2(60, 60)
+	var candidate: Vector2 = scenery._grove_position(at)
+	_check(candidate != at and candidate == scenery._grove_position(at), "Grove placement is deterministic for an unchanged forest")
+	scenery._areas.append({"transform": Transform2D.IDENTITY, "rect": Rect2(candidate - Vector2.ONE, Vector2.ONE * 2)})
+	_check(scenery._grove_position(at) == at, "A blocked grove target preserves the original clear tree position")
+
+func _crowding_parity_checks() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 20261212
+	var added: Array = []
+	var base := Vector2(1500, 1500)
+	var wishes := ["playground", "garden", "house", "trip", "bus1", "boat2", "playground", "garden", "house", "trip", "bus1", "garden"]
+	for i in 12:
+		var fig := Main.Cargo.new()
+		fig.character_kind = "person"
+		_world._cargo_layer.add_child(fig)
+		_world._cargo.append(fig)
+		var pos := base + Vector2(rng.randf_range(-260.0, 260.0), rng.randf_range(-260.0, 260.0))
+		fig.place(_world._cargo_layer, _world._cargo_layer.to_local(pos), false)
+		fig.set_wish(wishes[i])
+		if fig.wish == "bus1": fig.journey_wish = "garden"
+		if fig.wish == "boat2": fig.journey_wish = "house"
+		added.append(fig)
+	# Exact hysteresis boundaries: 86 enters only from above, 108 always exits.
+	var spot := base + Vector2(1000, 0)
+	added[0].place(_world._cargo_layer, _world._cargo_layer.to_local(spot), false)
+	added[1].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(86, 0)), false)
+	added[2].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(186, 0)), false)
+	added[3].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(294, 0)), false)
+	# Equidistant neighbors for the first-nearest tie-break, different wishes
+	# so neither is hidden; prior compact/side state feeds the hysteresis.
+	var center := base + Vector2(1000, 500)
+	added[4].place(_world._cargo_layer, _world._cargo_layer.to_local(center), false)
+	added[5].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(40, 0)), false)
+	added[6].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(-40, 0)), false)
+	added[4].set_wish("house")
+	added[5].set_wish("garden")
+	added[6].set_wish("playground")
+	added[5].wish_compact = true
+	added[5].wish_neighbor_id = added[4].get_instance_id()
+	added[6].wish_side = "r"
+	added[6].wish_neighbor_id = added[4].get_instance_id()
+	# Inactive figures must reset: no wish, invisible, and indoors.
+	added[7].set_wish("")
+	added[7].wish_compact = true
+	added[7].wish_side = "l"
+	added[7].wish_hidden = true
+	added[7].wish_neighbor_id = 12345
+	added[8].visible = false
+	added[8].wish_compact = true
+	added[9].play_slot = "home"
+	added[9].wish_hidden = true
+	# A non-finite position never pairs, exactly as with distance < limit.
+	added[10].position = Vector2(NAN, 0)
+	# Preseed the retained band pair (100 px) and the exited pair (108 px).
+	for pair in [[1, 2], [2, 3]]:
+		var ids := [added[pair[0]].get_instance_id(), added[pair[1]].get_instance_id()]
+		ids.sort()
+		_world._wish_near_pairs["%s:%s" % ids] = true
+	# A chain of three with one wish: the middle links the ends (100 px apart,
+	# never paired directly), so both ends but the first are hidden together.
+	var chain_base := base + Vector2(-1000, 800)
+	var chain: Array = []
+	for i in 3:
+		var link := Main.Cargo.new()
+		link.character_kind = "person"
+		_world._cargo_layer.add_child(link)
+		_world._cargo.append(link)
+		link.place(_world._cargo_layer, _world._cargo_layer.to_local(chain_base + Vector2(i * 50, 0)), false)
+		link.set_wish("garden")
+		chain.append(link)
+		added.append(link)
+	# Close bus1 figures: different journey badges never hide each other;
+	# the third repeats the first badge and is hidden by it.
+	var badge_base := base + Vector2(-1000, 1000)
+	var badge_journeys := ["garden", "house", "garden"]
+	var badge_figs: Array = []
+	for i in 3:
+		var rider := Main.Cargo.new()
+		rider.character_kind = "person"
+		_world._cargo_layer.add_child(rider)
+		_world._cargo.append(rider)
+		rider.place(_world._cargo_layer, _world._cargo_layer.to_local(badge_base + Vector2(i * 40, 0)), false)
+		rider.set_wish("bus1")
+		rider.journey_wish = badge_journeys[i]
+		badge_figs.append(rider)
+		added.append(rider)
+	# A vertical pair with different wishes: representatives lean sideways.
+	var vert_base := base + Vector2(-1000, 1200)
+	var vert: Array = []
+	for i in 2:
+		var stander := Main.Cargo.new()
+		stander.character_kind = "person"
+		_world._cargo_layer.add_child(stander)
+		_world._cargo.append(stander)
+		stander.place(_world._cargo_layer, _world._cargo_layer.to_local(vert_base + Vector2(0, i * 40)), false)
+		stander.set_wish("house" if i == 0 else "garden")
+		vert.append(stander)
+		added.append(stander)
+	for round_no in 2:
+		var items: Array = _world._cargo.duplicate()
+		var snap_pos: Array = []
+		var snap_wish: Array = []
+		var snap_badge: Array = []
+		var snap_active: Array = []
+		var snap_before: Array = []
+		var snap_ids: Array = []
+		for it in items:
+			var valid := is_instance_valid(it)
+			snap_ids.append(it.get_instance_id() if valid else 0)
+			snap_pos.append(it.global_position if valid else Vector2.ZERO)
+			snap_wish.append(String(it.wish) if valid else "")
+			snap_badge.append(it.wish_badge() if valid else "")
+			snap_active.append(valid and not it.wish.is_empty() and it.visible and not it.inside())
+			snap_before.append([it.wish_compact, it.wish_side, it.wish_neighbor_id] if valid else [false, "", 0])
+		var before_pairs: Dictionary = _world._wish_near_pairs.duplicate()
+		var exp_hidden: Array = []
+		var exp_compact: Array = []
+		var exp_side: Array = []
+		var exp_neighbor: Array = []
+		for k in items.size():
+			exp_hidden.append(false)
+			exp_compact.append(false)
+			exp_side.append("")
+			exp_neighbor.append(0)
+		var neighbors := {}
+		var active_idx: Array = []
+		for k in items.size():
+			if snap_active[k]:
+				active_idx.append(k)
+				neighbors[k] = []
+		var exp_pairs := {}
+		for ii in active_idx.size():
+			for jj in range(ii + 1, active_idx.size()):
+				var a_idx: int = active_idx[ii]
+				var b_idx: int = active_idx[jj]
+				var pair_ids := [snap_ids[a_idx], snap_ids[b_idx]]
+				pair_ids.sort()
+				var key := "%s:%s" % pair_ids
+				var limit := 108.0 if before_pairs.has(key) else 86.0
+				if snap_pos[a_idx].distance_squared_to(snap_pos[b_idx]) < limit * limit:
+					exp_pairs[key] = true
+					neighbors[a_idx].append(b_idx)
+					neighbors[b_idx].append(a_idx)
+		var visited := {}
+		for root in active_idx:
+			if visited.has(root): continue
+			var pending := [root]
+			visited[root] = true
+			while not pending.is_empty():
+				var current: int = pending.pop_back()
+				for other in neighbors[current]:
+					if visited.has(other) or snap_wish[other] != snap_wish[root] or snap_badge[other] != snap_badge[root]: continue
+					visited[other] = true
+					exp_hidden[other] = true
+					pending.append(other)
+		for root in active_idx:
+			if exp_hidden[root]: continue
+			var nearest := -1
+			var nearest_sq := INF
+			for other in neighbors[root]:
+				if exp_hidden[other]: continue
+				var distance: float = snap_pos[root].distance_squared_to(snap_pos[other])
+				if distance < nearest_sq:
+					nearest = other
+					nearest_sq = distance
+			if nearest < 0: continue
+			var delta: Vector2 = snap_pos[nearest] - snap_pos[root]
+			var before: Array = snap_before[root]
+			var same_neighbor: bool = int(before[2]) == int(snap_ids[nearest])
+			var horizontal := absf(delta.x) >= absf(delta.y)
+			if same_neighbor and bool(before[0]):
+				horizontal = absf(delta.y) <= 1.3 * absf(delta.x)
+			elif same_neighbor and not String(before[1]).is_empty():
+				horizontal = absf(delta.x) > 1.3 * absf(delta.y)
+			if horizontal:
+				exp_side[root] = ""
+				exp_compact[root] = true
+			else:
+				exp_side[root] = String(before[1]) if same_neighbor and not String(before[1]).is_empty() else ("l" if delta.y > 0 else "r")
+				exp_compact[root] = false
+			exp_neighbor[root] = int(snap_ids[nearest])
+		_world._refresh_wish_crowding()
+		var fields_ok := _world._wish_near_pairs == exp_pairs
+		var mismatch := ""
+		for k in items.size():
+			var it = items[k]
+			if not is_instance_valid(it): continue
+			if it.wish_hidden != exp_hidden[k] or it.wish_compact != exp_compact[k] or it.wish_side != exp_side[k] or it.wish_neighbor_id != exp_neighbor[k]:
+				fields_ok = false
+				mismatch = " item %d id=%s got hidden=%s compact=%s side=%s neighbor=%s want hidden=%s compact=%s side=%s neighbor=%s" % [k, snap_ids[k], it.wish_hidden, it.wish_compact, it.wish_side, it.wish_neighbor_id, exp_hidden[k], exp_compact[k], exp_side[k], exp_neighbor[k]]
+				break
+		_check(fields_ok, "Crowding matches the reference oracle in pass %d%s" % [round_no + 1, mismatch])
+		if round_no == 0:
+			# Real moves between passes: 86 entry (1 joins 0), beyond-108 exit
+			# (2 leaves 1's band), and a horizontal-to-vertical swing past the
+			# 1.3 directional hysteresis (6 under 4). Pass 2 snapshots all of it.
+			added[1].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(50, 0)), false)
+			added[2].place(_world._cargo_layer, _world._cargo_layer.to_local(spot + Vector2(170, 0)), false)
+			added[6].place(_world._cargo_layer, _world._cargo_layer.to_local(center + Vector2(0, 40)), false)
+	_check(not chain[0].wish_hidden and chain[1].wish_hidden and chain[2].wish_hidden, "A three-chain hides both followers behind the first figure")
+	_check(not badge_figs[0].wish_hidden and not badge_figs[1].wish_hidden and badge_figs[2].wish_hidden, "Close bus1 figures hide only behind an equal journey badge")
+	_check(vert[0].wish_side == "l" and vert[1].wish_side == "r" and not vert[0].wish_compact and not vert[1].wish_compact, "A vertical pair leans sideways in opposite directions")
+	for fig in added:
+		_world._cargo.erase(fig)
+		fig.queue_free()
+	_world._refresh_wish_crowding()

@@ -1,0 +1,3291 @@
+extends "res://tests/view_suite_base.gd"
+## Astronomie, Planetárium, dalekohled a nebeské hodiny.
+
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const PlanetDisc := preload("res://scripts/astronomy/planet_disc.gd")
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+
+
+func _run() -> void:
+	_start_suite("Astronomy")
+	var Action = Main.Toolbar.Action
+	_world = await TestSupport.fresh_world(self, _world)
+	_record_suite_fixture()
+	_group_begin("astronomy_checks.run")
+	preload("res://tests/astronomy_checks.gd").run(_check)
+	_group_end()
+	_group_begin("sun_moon_checks.run")
+	preload("res://tests/sun_moon_checks.gd").run(_check)
+	_group_end()
+	_group_begin("milky_way_checks.run")
+	preload("res://tests/milky_way_checks.gd").run(_check)
+	_group_end()
+	_group_begin("planet_checks.run")
+	preload("res://tests/planet_checks.gd").run(_check)
+	_group_end()
+	_group_begin("deep_sky_integration_checks.run")
+	preload("res://tests/deep_sky_integration_checks.gd").run(_check)
+	_group_end()
+	_group_begin("deep_sky_integration_checks.run_in_tree")
+	await preload("res://tests/deep_sky_integration_checks.gd").run_in_tree(self, _check)
+	_group_end()
+	_group_begin("constellation_checks.run")
+	preload("res://tests/constellation_checks.gd").run(_check)
+	_group_end()
+	_group_begin("constellation_checks.run_in_tree")
+	await preload("res://tests/constellation_checks.gd").run_in_tree(self, _check)
+	_group_end()
+	_group_begin("visibility_checks.run")
+	preload("res://tests/visibility_checks.gd").run(_check)
+	_group_end()
+	_group_begin("_day_clock_checks")
+	_day_clock_checks(_world._toolbar)
+	_group_end()
+
+	await _prepare_fixture_s1_in_place()
+	var toolbar = _world._toolbar
+	_group_begin("_day_clock_3d_checks")
+	await _day_clock_3d_checks(toolbar)
+	_group_end()
+	_group_begin("_sky_panel_3d_checks")
+	await _sky_panel_3d_checks()
+	_group_end()
+	_group_begin("_sky_explorer_checks")
+	await _sky_explorer_checks()
+	_group_end()
+	_group_begin("_telescope_checks")
+	await _telescope_checks()
+	_group_end()
+	_group_begin("_standard_renderer_tree_checks")
+	await _standard_renderer_tree_checks(toolbar)
+	_group_end()
+	toolbar.activate(Action.VIEW_MAP)
+	_check(not _world.in_3d() and root.canvas_cull_mask == ViewMode.ALL_LAYERS and toolbar._panel.visible, "Map restores 2D drawing and the building tools")
+
+	await _prepare_fixture_s4()
+	var view: ViewMode = _world.view_mode
+	var locomotive: int = _world._trains[0].cars[0].get_instance_id()
+	view.set_mode(ViewMode.CAB, locomotive)
+	_group_begin("_sky_explorer_cab_checks")
+	await _sky_explorer_cab_checks(view)
+	_group_end()
+
+	await _prepare_fixture_s7("winter", "day")
+	_group_begin("_time_sky_fix_checks")
+	await _time_sky_fix_checks()
+	_group_end()
+	_group_begin("_dst_panel_modes_checks")
+	await _dst_panel_modes_checks()
+	_group_end()
+	_group_begin("_auto_off_window_edge_checks")
+	await _auto_off_window_edge_checks()
+	_group_end()
+	_group_begin("_day_events_prefetch_checks")
+	await _day_events_prefetch_checks()
+	_group_end()
+	await _finish()
+
+
+func _day_clock_checks(toolbar) -> void:
+	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	_world._set_season("summer")
+	_world._set_day_phase("morning")
+	_check(_world._day_phase == "morning" and _world._evening and _world.world_state.lights_on, "Manual Morning in Main burns lamps")
+	var date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var events: Dictionary = SunMoon.sun_events(int(date[0]), int(date[1]), int(date[2]), 49.0, 16.0, time.clock_offset_minutes(_world._season, _world._season_auto, _world._season_progress_for_sky()), time.clock_use_eu_dst())
+	var jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((jd - float(events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 3.0, "Main manual Morning sits at sunrise minus ten minutes")
+	_world._set_day_phase("night")
+	jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((jd - float(events["solar_midnight_jd_utc"])) * 86400.0 + 5400.0) < 3.0, "Main manual Night sits ninety minutes before solar midnight")
+	# Manual window: time flows 1x, then stops at the window edge.
+	_world._set_day_phase("evening")
+	var start_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(60.0)
+	var flowed_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((flowed_jd - start_jd) * 86400.0 - 60.0) < 0.5, "Manual Evening time flows at 1x")
+	_world.advance_day_clock(100000.0)
+	var capped_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(capped_jd > flowed_jd and absf((capped_jd - start_jd) * 86400.0 - time.manual_window_seconds()) < 0.5, "Manual Evening stops at its window edge")
+	# Manual -> automatic starts at the anchor progress (no jump).
+	_world._set_day_phase("day")
+	var manual_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(true, 10)
+	var auto_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((auto_jd - manual_jd) * 86400.0) < 1.0, "Manual to automatic keeps the same instant (under one second)")
+	# Night anchor sits before the cycle midnight: enabling automatic
+	# from it must invert into the previous cycle, not clip to 0.
+	_world._set_day_phase("night")
+	manual_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(true, 10)
+	auto_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((auto_jd - manual_jd) * 86400.0) < 1.0, "Manual Night to automatic keeps the instant (no 90-minute clip)")
+	# First sample after a jump derives direction locally: at an
+	# evening instant with no previous sample it must not assume rising.
+	_world._sun_alt_prev = NAN
+	_world._day_last_jd = NAN
+	time.set_clock_progress(0.75)
+	_world._day_progress = 0.75
+	_world._refresh_day_light(true)
+	_check(_world._day_phase == "evening" and bool(_world.world_state.day_light_sample.get("time_jump", false)), "First sample at evening derives Evening locally and flags the jump")
+	time.day_date_offset = 0
+	time.set_clock_progress(0.0)
+	_world._day_progress = 0.0
+	_world._day_events_key = ""
+	_world._refresh_day_light()
+	var visits: Array = []
+	var phase_now := ""
+	var shadow_prev: bool = bool(_world.world_state.day_light_sample.get("shadow_low", false))
+	var shadow_switches := 0
+	for step in 200:
+		_world.advance_day_clock(3.0)
+		if _world._day_phase != phase_now:
+			phase_now = _world._day_phase
+			visits.append(phase_now)
+		var low_now: bool = bool(_world.world_state.day_light_sample.get("shadow_low", false))
+		if low_now != shadow_prev:
+			shadow_switches += 1
+			shadow_prev = low_now
+	_check(visits == ["night", "morning", "day", "evening", "night"], "Automatic traversal visits phases in order without flicker (got %s)" % str(visits))
+	_check(shadow_switches <= 2, "Automatic day switches the shadow mask set at most twice (got %d)" % shadow_switches)
+	_check(_world._day_progress < 0.01, "Automatic traversal of one day wraps back to its start")
+	# Automatic -> manual keeps the derived phase (and its anchor).
+	var derived_phase := _world._day_phase
+	_world._set_day_phase(derived_phase)
+	_check(not _world._day_auto and _world._day_phase == derived_phase, "Automatic to manual keeps the derived phase")
+	# Pause freezes the clock in both modes.
+	_world.set_day_auto(true, 10)
+	var paused_progress := _world._day_progress
+	_world.set_simulation_paused(true)
+	_world.advance_day_clock(600.0)
+	_check(is_equal_approx(_world._day_progress, paused_progress), "Paused simulation freezes the automatic clock")
+	_world.set_simulation_paused(false)
+	# Speed change keeps the progress; the new speed applies at once.
+	var speed_progress := _world._day_progress
+	_world.set_day_auto(true, 20)
+	_check(is_equal_approx(_world._day_progress, speed_progress), "Changing automatic speed keeps day_progress")
+	_world.advance_day_clock(120.0)
+	_check(absf(_world._day_progress - fposmod(speed_progress + 0.1, 1.0)) < 0.000001, "New automatic speed advances at the new rate")
+	# II-F: the sky pause (Etapa I) freezes the automatic progress too, not
+	# only the resolved JD — otherwise unpausing jumps the clock forward.
+	var sky_progress := _world._day_progress
+	_world.sky_state.time_paused = true
+	_world.advance_day_clock(600.0)
+	_check(is_equal_approx(_world._day_progress, sky_progress), "Paused sky time freezes the automatic clock")
+	_world.sky_state.time_paused = false
+	_world._set_day_phase("day")
+	var manual_jd_paused: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.sky_state.time_paused = true
+	_world.advance_day_clock(600.0)
+	var manual_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(is_equal_approx(manual_jd_paused, manual_jd_after), "Paused sky time freezes manual flow too")
+	_world.sky_state.time_paused = false
+	_world.set_day_auto(true, 20)
+	# Season auto runs beside the day clock.
+	_world._set_season_auto(true)
+	var season_progress_before := _world._day_progress
+	_world.advance_season_cycle(30.0)
+	_world.advance_day_clock(30.0)
+	_check(_world._day_auto and not is_equal_approx(_world._day_progress, season_progress_before), "Season auto and day auto advance together")
+	_world._set_season_auto(false)
+	# Manual season change keeps the phase on the new date's anchor.
+	_world._set_day_phase("morning")
+	_world._set_season("winter")
+	var winter_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var winter_events: Dictionary = SunMoon.sun_events(int(winter_date[0]), int(winter_date[1]), int(winter_date[2]), 49.0, 16.0, time.clock_offset_minutes(_world._season, _world._season_auto, _world._season_progress_for_sky()), time.clock_use_eu_dst())
+	jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_phase == "morning" and absf((jd - float(winter_events["sunrise_jd_utc"])) * 86400.0 + 600.0) < 3.0, "Manual season change re-anchors Morning on the new date")
+	_world._set_season("summer")
+	# Polar latitude: every manual anchor and the automatic JD stay finite.
+	_world.sky_state.latitude_deg = 78.0
+	_world._day_events_key = ""
+	var polar_ok := true
+	for phase in ["morning", "day", "evening", "night"]:
+		_world._set_day_phase(phase)
+		polar_ok = polar_ok and time.manual_anchor_jd() > 0.0 and is_finite(_world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()))
+	_world.set_day_auto(true, 10)
+	_world.advance_day_clock(60.0)
+	polar_ok = polar_ok and is_finite(_world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()))
+	_check(polar_ok, "Polar latitude keeps day-clock anchors and automatic time finite")
+	_world.sky_state.latitude_deg = 49.0
+	_world._day_events_key = ""
+	_world._set_day_phase("day")
+	# The clock flows in the map and in 3D alike (Main owns it).
+	_world.set_day_auto(true, 10)
+	var map_progress := _world._day_progress
+	for i in 20:
+		await process_frame
+	_check(_world._day_progress != map_progress, "Automatic clock advances on the 2D map")
+	# Paused simulation freezes the automatic clock in the `real`
+	# source too (injected system time across the CET/CEST fall-back):
+	# no sampling, no phase/lamp flips, panel status stays frozen.
+	var fake_holder := {"unix": float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 10, "day": 25, "hour": 0, "minute": 30, "second": 0}))}
+	_world.sky_state.time_mode = "real"
+	_world.sky_state.time.real_now_provider = func(): return float(fake_holder["unix"])
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var real_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var real_phase0: String = _world._day_phase
+	var real_progress0: float = _world._day_progress
+	var paused_status: Dictionary = _world.sky_panel_status()
+	_world.set_simulation_paused(true)
+	fake_holder["unix"] = float(fake_holder["unix"]) + 7200.0
+	var paused_refreshed: bool = _world._refresh_day_light()
+	var paused_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var paused_status2: Dictionary = _world.sky_panel_status()
+	_check(not paused_refreshed and _world._day_phase == real_phase0 and is_equal_approx(_world._day_progress, real_progress0)
+		and absf((paused_jd - real_jd0) * 86400.0) < 0.01, "Paused simulation freezes the real-source clock (no sampling ahead)")
+	_check(paused_status2["date"] == paused_status["date"] and paused_status2["time"] == paused_status["time"], "Panel status derives from the frozen JD while paused (%s %s)" % [paused_status2["date"], paused_status2["time"]])
+	_world.set_simulation_paused(false)
+	_world._refresh_day_light(true)
+	var unpaused_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((unpaused_jd - real_jd0) * 86400.0 - 7200.0) < 2.0, "Unpaused real clock follows the injected time across the DST fall-back")
+	_world.sky_state.time.real_now_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_day_phase("day")
+	# Both automatics together: JD never runs backwards across the
+	# season transition (one calendar authority under season_auto).
+	_world._set_season("winter")
+	_world._set_season_auto(true)
+	_world.set_day_auto(true, 10)
+	_world._season_auto_remaining = 30.0
+	var season0: String = _world._season
+	var mono_prev := -INF
+	var mono_ok := true
+	var crossed := false
+	var after_cross := 0
+	for i in 400:
+		_world.advance_season_cycle(0.5)
+		_world.advance_day_clock(0.5)
+		var jd_now: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if jd_now < mono_prev - 1e-7:
+			mono_ok = false
+			break
+		mono_prev = jd_now
+		if _world._season != season0:
+			crossed = true
+			after_cross += 1
+			if after_cross >= 10:
+				break
+	_check(mono_ok and crossed, "JD stays monotonic across the winter->spring transition with both automatics")
+	_world._set_season_auto(false)
+	# Determinism at Main level: ten days in variable steps.
+	_world.set_day_auto(true, 20)
+	time.day_date_offset = 0
+	time.set_clock_progress(0.37)
+	_world._day_progress = 0.37
+	var steps: Array = []
+	var step_total := 0.0
+	for w in [7.3, 61.9, 0.4, 333.3, 12.0, 99.9, 3.3, 250.0, 41.0, 8.8]:
+		steps.append(w)
+		step_total += w
+	for i in 40:
+		var w := 5.0 + float((i * 37) % 23)
+		steps.append(w)
+		step_total += w
+	var ten_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var ten_base_noon := SkyMath.julian_date(int(ten_base[0]), int(ten_base[1]), int(ten_base[2]), 12, 0, 0.0, 0)
+	var ten_expect_fields := SkyMath.calendar_from_julian_date(ten_base_noon + 10.0)
+	var ten_expect := [int(ten_expect_fields["year"]), int(ten_expect_fields["month"]), int(ten_expect_fields["day"])]
+	for w in steps:
+		_world.advance_day_clock(float(w) / step_total * 12000.0)
+	_check(absf(_world._day_progress - 0.37) < 0.001 and time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == ten_expect, "Main automatic clock over ten variable days ends where it started (progress %f, date %s)" % [_world._day_progress, str(time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()))])
+	# Next-date Sun events prefetch in the background (midnight rollover
+	# must not pay the computation inside the frame).
+	_world._ensure_day_events()
+	var prefetched_key: String = _world._day_prefetch_key
+	var prefetch_done := false
+	for i in 300:
+		if _world._day_prefetch_task != 0 and WorkerThreadPool.is_task_completed(_world._day_prefetch_task):
+			prefetch_done = true
+			break
+		await process_frame
+	_check(prefetch_done and prefetched_key != "", "Day-after-next civil date events prefetch completes in the background")
+	# The captured key can still name the just-finished prefetch when
+	# its task was running at capture time (`_start_day_prefetch`
+	# keeps a running task's key): re-ensure now that it completed so
+	# the rollover below compares against the day-after-next prefetch.
+	_world._ensure_day_events()
+	prefetched_key = _world._day_prefetch_key
+	_world.sky_state.time.set_clock_progress(0.999)
+	_world._day_progress = 0.999
+	_world._day_events_key = ""
+	_world._refresh_day_light()
+	var date_before_roll: Array = _world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_shifted := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before_roll[0]), int(date_before_roll[1]), int(date_before_roll[2]), 12, 0, 0.0, 0) + 1.0)
+	var expect_roll_date := [int(roll_shifted["year"]), int(roll_shifted["month"]), int(roll_shifted["day"])]
+	_world.advance_day_clock(120.0)
+	_check(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()) == expect_roll_date and _world._day_events_key == _world._day_key_for_date(expect_roll_date) and prefetched_key == _world._day_key_for_date(_world._shift_date(expect_roll_date, 1)), "Midnight rollover lands on cached events with the next neighbour prefetched (date %s vs %s, key %s, prefetched %s)" % [str(_world.sky_state.time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())), str(expect_roll_date), _world._day_events_key, prefetched_key])
+	# Session-only CLI overrides apply and reject garbage quietly.
+	_world._apply_day_cli(PackedStringArray(["--day-phase=morning", "--day-auto-minutes=40", "--day-progress=0.5", "--seasonal-day-length=1"]))
+	_check(_world._day_phase == "morning" and not _world._day_auto and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5) and _world.sky_state.seasonal_day_length, "Day CLI overrides apply to the session")
+	_world._apply_day_cli(PackedStringArray(["--day-phase=bogus", "--day-auto-minutes=15", "--day-progress=abc"]))
+	_check(_world._day_phase == "morning" and _world._day_auto_minutes == 40 and is_equal_approx(_world._day_progress, 0.5), "Invalid day CLI values are ignored")
+	# Restore a plain summer day for the checks that follow.
+	_world.sky_state.seasonal_day_length = false
+	time.day_date_offset = 0
+	_world._set_day_phase("day")
+	_world._set_season("summer")
+
+
+## II-F: the advanced sky panel opens over the 3D view, fits the viewport
+## and drives the same SkyState preferences there (presets, custom time).
+## Review P1: on the shader-unsafe (standard) renderer the 3D tree must
+## contain no ShaderMaterial from the Etapa II sky shaders (horizon,
+## glint, discs, starfield) — the horizon falls back to a lit
+## StandardMaterial ring and the glint mesh is never collected or built.
+
+func _standard_renderer_tree_checks(toolbar) -> void:
+	await _leave_to_map(toolbar)
+	# A second fresh world: the shared fixture's sky node was already
+	# resolved to the shader kind, so only a fresh build under the
+	# forced request proves nothing shader-based is created (the same
+	# pick path a PowerVR adapter takes).
+	var world2 = await TestSupport.fresh_world(self, null)
+	world2.set_simulation_paused(true)
+	world2.sky_state.sky_renderer_request = "standard"
+	var lake := PackedVector2Array()
+	for i in 20:
+		var angle := TAU * float(i) / 20.0
+		lake.append(Vector2(900, 400) + Vector2(cos(angle) * 70.0, sin(angle) * 45.0))
+	world2._streams.lakes.append(lake)
+	world2._streams.refresh()
+	world2.world_state.notify_edited()
+	world2.set_view_mode(1)
+	for i in 300:
+		await process_frame
+		if world2.view_mode.active() and not world2.view_mode.preparing:
+			break
+	var view = world2.view_mode.view
+	_check(view != null and view.astronomical_sky != null and view.astronomical_sky.renderer_kind == "standard", "Forced standard renderer resolves on the sky node")
+	var offenders: Array = []
+	if view != null:
+		for node in world2.find_children("*", "MeshInstance3D", true, false):
+			var mat = node.material_override
+			if mat is ShaderMaterial:
+				var shader: Shader = mat.shader
+				var path := shader.resource_path if shader != null else ""
+				var code := shader.code if shader != null else ""
+				if path.contains("moon_glint") or path.contains("moon_disc") or path.contains("sun_disc") or path.contains("starfield") or code.contains("plate_linear"):
+					offenders.append(node.name)
+	_check(offenders.is_empty(), "Standard renderer builds no Etapa II ShaderMaterial in the 3D tree (%s)" % str(offenders))
+	if view != null:
+		_check(view._glint_instance == null and view._glint_arrays.is_empty(), "Standard renderer collects and builds no glint mesh")
+		_check(view._horizon_ring.material_override is StandardMaterial3D, "Standard renderer horizon uses a StandardMaterial3D")
+	world2.set_view_mode(0)
+	await process_frame
+	world2.queue_free()
+	await process_frame
+	await process_frame
+	await _leave_to_map(toolbar)
+
+func _sky_panel_3d_checks() -> void:
+	var panel = _world._sky_panel
+	var state = _world.sky_state
+	var lat_before: float = state.latitude_deg
+	var lon_before: float = state.longitude_deg
+	var mode_before: String = state.time_mode
+	_world._open_sky_settings()
+	await process_frame
+	_check(panel.opened, "Advanced sky panel opens in 3D")
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the 3D viewport")
+	panel.press("preset_south")
+	_check(is_equal_approx(state.latitude_deg, -35.0) and is_equal_approx(state.longitude_deg, 16.0), "Sky panel preset works in 3D")
+	panel.press("time_custom")
+	var hour_before: int = state.custom_hour
+	panel.press("custom_hour_plus")
+	_check(state.time_mode == "custom" and state.custom_hour == posmod(hour_before + 1, 24), "Sky panel custom hour step works in 3D")
+	panel.press("close")
+	_check(not panel.opened, "Sky panel closes in 3D")
+	state.latitude_deg = lat_before
+	state.longitude_deg = lon_before
+	state.time_mode = mode_before
+	_world._apply_sky_preference()
+
+
+## Sky Explorer (Etapa IV-C): the entry star's visibility rules
+## (night yes, classic/Day no), entry/exit with full state restore,
+## mouse drag + wheel and touch pinch, the zenith and horizon
+## limits, centre-tap picking of Moon/planet/star on the
+## deterministic custom night, empty-sky clearing, no building
+## during observing, and the compass north tap + toggle.
+
+func _sky_explorer_checks() -> void:
+	var view = _world.view_mode
+	var explorer = view._explorer
+	var sky = view.view.astronomical_sky
+	var state = _world.sky_state
+	var phase_before: String = str(_world._day_phase)
+	var time_before: String = state.time_mode
+	var compass_before: bool = state.compass
+	var names_before: bool = state.names_enabled
+	var voice_before: bool = state.voice_enabled
+	var auto_before: bool = _world._day_auto
+	var auto_minutes_before: int = _world._day_auto_minutes
+	# The day-clock checks leave the world on the map; observing
+	# starts from the landscape (the sky panel above ran in 2D too).
+	var mode_before: int = view.mode
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.LANDSCAPE)
+		await _settle()
+	# Deterministic night as the stage checks do it: the custom
+	# source in automatic mode is the fixed instant itself (the
+	# manual Night anchor from the checks' leftover clock state
+	# lands on the wrong morning). 
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if sky.explorer_available() and _world._day_phase == "night":
+			break
+	_check(sky.explorer_available(), "Deterministic night offers the Sky Explorer entry")
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Entry star shows over the landscape at night")
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	await process_frame
+	await process_frame
+	_check(not explorer.entry_shown(), "Classic sky hides the entry star (no entry in classic mode)")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	await process_frame
+	_world._set_day_phase("day")
+	await process_frame
+	await process_frame
+	_check(not explorer.entry_shown(), "Manual Day hides the entry star")
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Night brings the entry star back")
+	# P1 #3: the entry star must never steal taps from open menus.
+	var tb = _world._toolbar
+	var group0: int = int(tb.group_keys()[0])
+	tb._group_panels[group0].show()
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and explorer._popovers_open(), "Entry star hides while a toolbar menu is open")
+	tb.close_menus()
+	explorer.refresh_entry()
+	_check(explorer.entry_shown(), "Entry star returns when the menu closes")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and view._env_open, "Entry star hides while the Environment popover is open")
+	_escape_key()
+	await process_frame
+	explorer.refresh_entry()
+	_check(explorer.entry_shown() and not view._env_open, "Entry star returns after the popover closes")
+	view._cab_picker.opened = true  # open() needs cab choices; only the flag matters here
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and view._cab_picker.opened, "Entry star hides while the cab picker is open")
+	view._cab_picker.close()
+	_world._start_cinema()
+	explorer.refresh_entry()
+	_check(not explorer.entry_shown() and _world._cinema, "Entry star hides during cinema")
+	_world._stop_cinema()
+	explorer.refresh_entry()
+	_check(explorer.entry_shown(), "Entry star returns after cinema")
+	tb._group_panels[group0].show()
+	_check(explorer.enter() and not tb.picker_open(), "Entering observation closes open menus")
+	_escape_key()
+	await process_frame
+	_check(not explorer.active, "Escape leaves after the menu-closing entry")
+	_world.set_simulation_paused(true)
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(not explorer.active, "Entry tap while paused does not open the mode (the 3D camera stands still too)")
+	_world.set_simulation_paused(false)
+	await process_frame
+	var focus0: Vector3 = view._focus
+	var dist0: float = view._distance
+	var yaw0: float = view._yaw
+	var tool0: int = int(_world._toolbar._tool)
+	var history0: int = _world._history.size()
+	var trains0: int = _world._trains.size()
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view.mode == ViewMode.LANDSCAPE, "Entry star opens observation inside the landscape view")
+	# P2 #12: while active the explorer consumes every event kind.
+	var key_probe := InputEventKey.new()
+	key_probe.physical_keycode = KEY_A
+	key_probe.pressed = true
+	_check(explorer.handle_input(key_probe), "Explorer consumes key events while active")
+	var motion_probe := InputEventMouseMotion.new()
+	motion_probe.position = Vector2(640, 360)
+	_check(explorer.handle_input(motion_probe), "Explorer consumes pointer motion while active")
+	var emu_probe := InputEventMouseButton.new()
+	emu_probe.device = InputEvent.DEVICE_ID_EMULATION
+	emu_probe.button_index = MOUSE_BUTTON_LEFT
+	emu_probe.position = Vector2(640, 360)
+	_check(explorer.handle_input(emu_probe) and explorer._touches.is_empty() and not explorer._mouse_drag, "Emulated events are consumed while active without touching gestures")
+	_check(not _world._toolbar.visible and not view._env_button.visible and not view._bird_button.visible and not view._cab_button.visible, "Building toolbar and 3D HUD hide while observing")
+	explorer.fov_deg = 30.0
+	explorer.update_camera(0.0)
+	_check(is_equal_approx(view.view.camera.fov, 30.0), "Observation FOV reaches the camera")
+	var eye: Vector3 = view.view.camera.position
+	_check(is_equal_approx(eye.x, focus0.x) and is_equal_approx(eye.z, focus0.z) and is_equal_approx(eye.y, focus0.y + 1.6), "Overview observer stands on the ground at the view centre at child eye height")
+	var az0: float = explorer.az_deg
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
+	_motion(Vector2(740, 400), Vector2(100, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(740, 400))
+	await process_frame
+	_check(absf(wrapf(explorer.az_deg - az0 + 180.0, 0.0, 360.0) - 180.0) > 5.0, "Mouse drag looks around (azimuth turns)")
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
+	_motion(Vector2(640, 300), Vector2(0, -5000))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 300))
+	_check(is_equal_approx(explorer.el_deg, 90.0), "Drag upward reaches the zenith exactly")
+	var zenith_basis: Basis = SkyExplorer.basis_of(explorer.az_deg, explorer.el_deg)
+	_check(is_equal_approx(absf(zenith_basis.determinant()), 1.0) and is_equal_approx(zenith_basis.x.length(), 1.0) and is_equal_approx(zenith_basis.z.length(), 1.0), "Zenith basis stays orthonormal (no gimbal flip)")
+	_check((-zenith_basis.z).distance_to(Vector3.UP) < 0.001, "Zenith forward is straight up")
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
+	_motion(Vector2(640, 500), Vector2(0, 5000))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 500))
+	_check(is_equal_approx(explorer.el_deg, -15.0), "Drag downward stops just below the horizon")
+	explorer.fov_deg = 60.0
+	for i in 12:
+		_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 360))
+	_check(is_equal_approx(explorer.fov_deg, 25.0), "Wheel zoom stops at the 25 degree limit")
+	for i in 30:
+		_mouse(MOUSE_BUTTON_WHEEL_DOWN, true, Vector2(640, 360))
+	_check(is_equal_approx(explorer.fov_deg, 75.0), "Wheel zoom stops at the 75 degree limit")
+	explorer.fov_deg = 60.0
+	_touch(41, true, Vector2(540, 360))
+	_touch(42, true, Vector2(740, 360))
+	_drag(42, Vector2(800, 360), Vector2(60, 0))
+	_touch(42, false, Vector2(800, 360))
+	_touch(41, false, Vector2(540, 360))
+	_check(absf(explorer.fov_deg - 60.0 * 200.0 / 260.0) < 1.5, "Two-finger pinch zooms the field of view")
+	# P3: a third finger joins nothing and cannot break the pinch.
+	explorer.fov_deg = 60.0
+	_touch(61, true, Vector2(540, 360))
+	_touch(62, true, Vector2(740, 360))
+	_touch(63, true, Vector2(900, 360))
+	_check(explorer._touches.size() == 2, "Third finger is not tracked")
+	_drag(62, Vector2(800, 360), Vector2(60, 0))
+	var fov_after_pinch: float = explorer.fov_deg
+	_touch(63, false, Vector2(900, 360))
+	_drag(62, Vector2(860, 360), Vector2(60, 0))
+	_check(absf(explorer.fov_deg - fov_after_pinch) > 1.0, "Pinch keeps working after the third finger lifts")
+	_touch(62, false, Vector2(860, 360))
+	_touch(61, false, Vector2(540, 360))
+	explorer.fov_deg = 60.0
+	# Constellations (IV-A/B merged): entering stages the observation
+	# defaults, the slots cycle the layer modes, and a tap inside a
+	# candidate's radius selects it below every point object.
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected" and state.constellation_scope == "kids" and state.constellation_selected == "", "Entering stages kids lines-all and art-selected")
+	for i in 90:
+		await process_frame
+		if sky.constellation_layer != null:
+			break
+	_check(sky.constellation_layer != null, "Constellation layer materializes on the first enabled frame")
+	_touch_tap(48, (explorer._rects["lines"] as Rect2).get_center())
+	_check(state.constellation_lines_mode == "off", "Lines icon toggles all -> off")
+	_touch_tap(49, (explorer._rects["lines"] as Rect2).get_center())
+	_check(state.constellation_lines_mode == "all", "Lines icon toggles off -> all")
+	_touch_tap(51, (explorer._rects["pictures"] as Rect2).get_center())
+	_check(state.constellation_art_mode == "all", "Pictures icon shows all artwork")
+	_touch_tap(52, (explorer._rects["pictures"] as Rect2).get_center())
+	_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only")
+	# P1 #1: slot icon alpha follows the live layer modes.
+	sky.set_constellation_lines_mode("off")
+	_check(is_equal_approx(explorer._mode_alpha("lines"), 0.38), "Lines icon dims in the off mode")
+	sky.set_constellation_lines_mode("all")
+	_check(is_equal_approx(explorer._mode_alpha("lines"), 1.0), "Lines icon is full in the all mode")
+	_check(is_equal_approx(explorer._mode_alpha("art"), 0.65), "Pictures icon dims in the selected mode")
+	sky.set_constellation_art_mode("off")
+	_check(is_equal_approx(explorer._mode_alpha("art"), 0.38), "Pictures icon dims in the off mode")
+	sky.set_constellation_art_mode("selected")
+	var sky_objects: Array = sky.visible_sky_objects(true, 3.0)
+	var constellation: Dictionary = {}
+	var point_objects: Array = []
+	for entry in sky_objects:
+		var found: Dictionary = entry
+		var found_kind := str(found.get("kind", ""))
+		if found_kind == "constellation" and float(found.get("radius_deg", 0.0)) > 0.0:
+			if constellation.is_empty():
+				constellation = found
+		elif found_kind in ["moon", "planet", "star"]:
+			point_objects.append(found)
+	if not constellation.is_empty():
+		# Prefer Leo or Orion (children's favourites, both up on this
+		# January night) when one sits clear of point objects beyond
+		# the tap tolerance; otherwise any far kids constellation.
+		var chosen_preferred := false
+		for wanted in ["Leo", "Ori"]:  # catalog id is Ori, not Orion (review P3)
+			for entry in sky_objects:
+				var found: Dictionary = entry
+				if str(found.get("kind", "")) != "constellation" or str(found.get("body_key", "")) != wanted or float(found.get("radius_deg", 0.0)) <= 0.0:
+					continue
+				var far_from_points := true
+				for point in point_objects:
+					if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(5.0):
+						far_from_points = false
+						break
+				if far_from_points:
+					constellation = found
+					chosen_preferred = true
+					break
+			if chosen_preferred:
+				break
+		if not chosen_preferred:
+			for entry in sky_objects:
+				var found: Dictionary = entry
+				if str(found.get("kind", "")) != "constellation" or float(found.get("radius_deg", 0.0)) <= 0.0:
+					continue
+				var far_from_points := true
+				for point in point_objects:
+					if (found["dir"] as Vector3).angle_to(point["dir"] as Vector3) < deg_to_rad(7.0):
+						far_from_points = false
+						break
+				if far_from_points:
+					constellation = found
+					break
+	_check(not constellation.is_empty(), "Kids constellations are offered to the picker at night")
+	if not constellation.is_empty():
+		var constellation_dir: Vector3 = constellation["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(constellation_dir.x, -constellation_dir.z)), 360.0)
+		explorer.el_deg = float(constellation["alt_deg"])
+		explorer.fov_deg = 45.0
+		explorer.update_camera(0.0)
+		var constellation_pick: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
+		_check(str(constellation_pick.get("id", "")) == str(constellation["id"]) and str(constellation_pick.get("kind", "")) == "constellation", "Tap inside the constellation radius picks it below point objects")
+		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation selection reaches the layer state")
+		_check(state.constellation_style == "C", "Constellation pick reveals style C artwork")
+		_check(state.constellation_art_mode != "off", "Artwork is on for the selected constellation")
+		_check(explorer.selection_ring().is_empty(), "No selection ring around a picked constellation (artwork is the feedback)")
+		_check(not explorer.selection_label_geometry().is_empty(), "Constellation keeps its name-label anchor without the ring")
+		# Back to all-available artwork: the gentle saved style, not
+		# the style-C reveal the pick just forced.
+		_touch_tap(54, (explorer._rects["pictures"] as Rect2).get_center())
+		_check(state.constellation_art_mode == "all" and state.constellation_style == "B", "Pictures icon shows all artwork in the gentle saved style")
+		_touch_tap(55, (explorer._rects["pictures"] as Rect2).get_center())
+		_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only after a pick")
+		# P2 #6: in all-artwork mode a constellation pick must not
+		# force the global style C; clearing restores nothing.
+		sky.set_constellation_art_mode("all")
+		sky.set_constellation_style("B")
+		explorer.selected = constellation.duplicate()
+		explorer._sync_constellation_selection("", "")
+		_check(state.constellation_style == "B", "Style C is not forced while all artwork shows")
+		_check(state.constellation_selected == str(constellation.get("body_key", "")), "Constellation still selects in all-artwork mode")
+		explorer.selected = {}
+		explorer._sync_constellation_selection("constellation")
+		_check(state.constellation_style == "B" and state.constellation_selected == "", "Clearing in all-artwork mode hides the pick and keeps the style")
+		sky.set_constellation_art_mode("selected")
+	# A bright star inside a constellation wins the tap, and its
+	# constellation is gently marked in the layer behind it.
+	var inside_star: Dictionary = {}
+	var inside_constellation := ""
+	for entry in sky_objects:
+		var star_found: Dictionary = entry
+		if str(star_found.get("kind", "")) != "star":
+			continue
+		for centry in sky_objects:
+			var c_found: Dictionary = centry
+			if str(c_found.get("kind", "")) != "constellation" or float(c_found.get("radius_deg", 0.0)) <= 0.0:
+				continue
+			if rad_to_deg((star_found["dir"] as Vector3).angle_to(c_found["dir"] as Vector3)) > float(c_found["radius_deg"]):
+				continue
+			var clear_of_bodies := true
+			for bentry in sky_objects:
+				var b_found: Dictionary = bentry
+				if str(b_found.get("kind", "")) in ["moon", "planet"] and (star_found["dir"] as Vector3).angle_to(b_found["dir"] as Vector3) < deg_to_rad(6.0):
+					clear_of_bodies = false
+					break
+			if clear_of_bodies:
+				inside_star = star_found
+				inside_constellation = str(c_found.get("body_key", ""))
+				break
+		if not inside_star.is_empty():
+			break
+	_check(not inside_star.is_empty(), "A bright star sits inside a kids constellation at night")
+	if not inside_star.is_empty():
+		var inside_dir: Vector3 = inside_star["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(inside_dir.x, -inside_dir.z)), 360.0)
+		explorer.el_deg = float(inside_star["alt_deg"])
+		explorer.fov_deg = 45.0
+		explorer.update_camera(0.0)
+		var inside_pick: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
+		_check(str(inside_pick.get("id", "")) == str(inside_star["id"]) and str(inside_pick.get("kind", "")) == "star", "Star inside a constellation wins the tap over the area")
+		_check(explorer._highlighted == inside_constellation, "Star inside a constellation highlights its lines only")
+		_check(state.constellation_selected == "", "Star pick shows no constellation artwork")
+		_check(sky.constellation_highlighted == inside_constellation, "Sky stores the line highlight for the star pick")
+		await process_frame
+		await process_frame
+		_check(sky.constellation_layer != null and sky.constellation_layer.highlighted_id == inside_constellation, "Layer keeps the highlight across frames (highlighted_id)")
+	# Centre-tap picking on the deterministic night (2025-01-16:
+	# Mars/Jupiter high, Moon low in the east).
+	var objects: Array = sky.visible_sky_objects(true, 3.0)
+	var moon: Dictionary = {}
+	var planet: Dictionary = {}
+	var star: Dictionary = {}
+	var planets: Array = []
+	for entry in objects:
+		var found: Dictionary = entry
+		match str(found.get("kind", "")):
+			"moon":
+				if moon.is_empty():
+					moon = found
+			"planet":
+				planets.append(found)
+	if not moon.is_empty():
+		for entry in planets:
+			var candidate: Dictionary = entry
+			if (candidate["dir"] as Vector3).angle_to(moon["dir"] as Vector3) > deg_to_rad(8.0):
+				planet = candidate
+				break
+	if not moon.is_empty() and not planet.is_empty():
+		for entry in objects:
+			var candidate: Dictionary = entry
+			if str(candidate.get("kind", "")) == "star" \
+					and (candidate["dir"] as Vector3).angle_to(moon["dir"] as Vector3) > deg_to_rad(8.0) \
+					and (candidate["dir"] as Vector3).angle_to(planet["dir"] as Vector3) > deg_to_rad(8.0):
+				star = candidate
+				break
+	_check(not moon.is_empty() and not planet.is_empty() and not star.is_empty(), "Deterministic night offers Moon, a planet and a bright star kept apart")
+	var seen: Array = []
+	var cleared := [false]
+	explorer.sky_object_selected.connect(func(d: Dictionary) -> void: seen.append(str(d.get("id", ""))))
+	explorer.sky_selection_cleared.connect(func() -> void: cleared[0] = true)
+	for target in [moon, planet, star]:
+		var dir: Vector3 = target["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(dir.x, -dir.z)), 360.0)
+		explorer.el_deg = float(target["alt_deg"])
+		explorer.fov_deg = 60.0
+		explorer.update_camera(0.0)
+		var picked: Dictionary = explorer.tap_at(root.get_visible_rect().size * 0.5)
+		_check(str(picked.get("id", "")) == str(target["id"]), "Centre tap picks the %s under the finger" % str(target["kind"]))
+	_check(seen.size() >= 3 and str(seen[0]) == str(moon["id"]), "Selection signal reports each picked object")
+	# Spoken names (IV-D): default off loads nothing; on, a pick
+	# starts its sentence and a fast re-pick replaces it.
+	_check(explorer.voice_node() == null, "Voice preference off: picks create no voice node")
+	state.voice_enabled = true
+	var planet_dir: Vector3 = planet["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(planet_dir.x, -planet_dir.z)), 360.0)
+	explorer.el_deg = float(planet["alt_deg"])
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var voice_now = explorer.voice_node()
+	_check(voice_now != null and str(voice_now.wanted_key()) == "planet." + str(planet.get("name_key", planet.get("body_key", ""))), "Voice on: a planet pick requests its spoken name")
+	voice_now.finish_pending()
+	_check(int(voice_now.get("_started")) >= 1, "Voice on: the loaded name of the pick is spoken")
+	_check(str(voice_now.get("_last_key")) == "planet." + str(planet.get("name_key", planet.get("body_key", ""))), "Spoken key follows the planet mapping")
+	var moon_dir: Vector3 = moon["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(moon_dir.x, -moon_dir.z)), 360.0)
+	explorer.el_deg = float(moon["alt_deg"])
+	explorer.update_camera(0.0)
+	var started_before_moon: int = int(voice_now.get("_started"))
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	voice_now.finish_pending()
+	_check(int(voice_now.get("_started")) == started_before_moon + 1 and str(voice_now.get("_last_key")) == "moon", "Fast re-pick replaces the sentence (no pile-up)")
+	# Review P2 #2: deselecting (or a pick with the voice off) cancels
+	# a sentence that is still loading -- it never speaks afterwards.
+	voice_now._cache.clear()
+	voice_now._cache_order.clear()
+	var started_before_clear: int = int(voice_now.get("_started"))
+	explorer._clear_selection()  # no tap cycling: the tap picks the Moon again
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var moon_waiting: bool = str(voice_now.wanted_key()) == "moon"
+	explorer._clear_selection()
+	voice_now.finish_pending()
+	var cleared_silent: bool = voice_now.wanted_key() == "" and int(voice_now.get("_started")) == started_before_clear
+	voice_now._cache.clear()
+	voice_now._cache_order.clear()
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	state.voice_enabled = false
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	voice_now.finish_pending()
+	_check(moon_waiting and cleared_silent and voice_now.wanted_key() == "" and int(voice_now.get("_started")) == started_before_clear,
+		"Deselecting or picking with the voice off cancels a sentence still loading")
+	state.voice_enabled = voice_before
+	explorer._stop_voice()
+	# Live selection (P2 #8): the pick tracks its object as JD flows.
+	var star_dir2: Vector3 = star["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(star_dir2.x, -star_dir2.z)), 360.0)
+	explorer.el_deg = float(star["alt_deg"])
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	var star_dir_before: Vector3 = explorer.selected["dir"]
+	state.set_custom_datetime(2025, 1, 16, 21, 20, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
+	_check(str(explorer.selected.get("id", "")) == str(star["id"]) and rad_to_deg(star_dir_before.angle_to(explorer.selected["dir"] as Vector3)) > 1.0, "Live selection tracks the star as time flows")
+	var ring_now: Dictionary = explorer.selection_ring()
+	var expected_center: Vector2 = explorer._to_logical_point(view.view.camera.unproject_position(explorer._eye + (explorer.selected["dir"] as Vector3).normalized() * 100.0))
+	_check(not ring_now.is_empty() and (ring_now["center"] as Vector2).distance_to(expected_center) < 1.5, "Selection ring centre is the exact inverse projection")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
+	var star_containing := ""
+	for entry in sky_objects:
+		var c_found: Dictionary = entry
+		if str(c_found.get("kind", "")) == "constellation" and float(c_found.get("radius_deg", 0.0)) > 0.0 and rad_to_deg((star["dir"] as Vector3).angle_to(c_found["dir"] as Vector3)) <= float(c_found["radius_deg"]):
+			star_containing = str(c_found.get("body_key", ""))
+			break
+	if star_containing.is_empty():
+		_check(state.constellation_selected == "" and explorer._highlighted == "", "Point picks away from constellations hide the highlight")
+	else:
+		_check(explorer._highlighted == star_containing and state.constellation_selected == "", "Star inside a constellation keeps only the gentle highlight")
+	var empty_found := false
+	for az_step in 12:
+		if empty_found:
+			break
+		for el_value in [-15.0, 5.0, 25.0, 50.0, 75.0, 90.0]:
+			explorer.az_deg = float(az_step * 30)
+			explorer.el_deg = el_value
+			explorer.fov_deg = 25.0
+			explorer.update_camera(0.0)
+			if explorer.tap_at(root.get_visible_rect().size * 0.5).is_empty():
+				empty_found = true
+				break
+	_check(empty_found and explorer.selected.is_empty(), "Tap on empty sky clears the selection")
+	_check(bool(cleared[0]), "Cleared signal fires when the selection empties")
+	# Live selection clears itself when the object is gone (day).
+	explorer.az_deg = fposmod(rad_to_deg(atan2(star_dir2.x, -star_dir2.z)), 360.0)
+	explorer.el_deg = float(star["alt_deg"])
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	state.set_custom_datetime(2025, 1, 17, 9, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer._selected_refresh_msec = 0
+	explorer.refresh_selection_dir()
+	_check(explorer.selected.is_empty(), "Live selection clears when the object sets into the day")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(state.constellation_selected == "", "Empty-sky tap also hides the constellation highlight")
+	_check(_world._history.size() == history0 and _world._trains.size() == trains0, "Observing taps and drags build nothing (undo history and entities unchanged)")
+	# Compass: the disc geometry, the north tap, the toggle icon.
+	_check(SkyExplorer.compass_point(0.0, 0.0, Vector2(100, 100), 50.0).y < 100.0, "Compass: north is up when looking north (-Z)")
+	_check(SkyExplorer.compass_point(90.0, 90.0, Vector2(100, 100), 50.0).y < 100.0, "Compass: east is up when looking east (+X)")
+	explorer.az_deg = 120.0
+	explorer.el_deg = 30.0
+	explorer.update_camera(0.0)
+	var compass: Rect2 = explorer.compass_rect()
+	var north_point := SkyExplorer.compass_point(0.0, 120.0, compass.get_center(), compass.size.x * 0.5)
+	_touch_tap(43, north_point)
+	for i in 80:
+		explorer.update_camera(0.1)
+	_check(absf(wrapf(explorer.az_deg + 180.0, 0.0, 360.0) - 180.0) < 1.0, "Tap on north glides the view onto the Polaris azimuth")
+	var toggle_before: bool = state.compass
+	_touch_tap(44, (explorer._rects["compass_toggle"] as Rect2).get_center())
+	_check(state.compass != toggle_before, "Compass icon toggles the compass preference")
+	_touch_tap(45, (explorer._rects["compass_toggle"] as Rect2).get_center())
+	_touch_tap(46, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active, "Return button leaves the observation mode")
+	_check(view._focus == focus0 and is_equal_approx(view._distance, dist0) and is_equal_approx(view._yaw, yaw0), "Return restores focus, zoom distance and yaw")
+	_check(int(_world._toolbar._tool) == tool0, "Return restores the active building tool")
+	_check(_world._toolbar.visible and view._bird_button.visible, "Toolbar and view buttons are back after return")
+	_check(not view._look_reset.visible, "Forward-look button stays hidden in the landscape after return")
+	await process_frame
+	_check(view._env_button.visible, "Environment button is back after the landscape return")
+	_check(explorer.entry_shown(), "Entry star is back after returning")
+	# VIII-C0: a pan finger held on the landscape camera when a second
+	# finger taps the entry star stays tracked in ViewMode (its release
+	# inside the planetarium is consumed by the explorer); the takeover
+	# must drop it so the next touch starts from a clean gesture.
+	_touch(30, true, Vector2(640, 380))
+	_touch_tap(31, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Landscape entry drops the held pan finger from ViewMode")
+	_touch(30, false, Vector2(640, 380))
+	_touch_tap(32, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE and view._touches.is_empty(), "Landscape return leaves no stuck ViewMode finger")
+	_touch(33, true, Vector2(640, 380))
+	_check(view._touches.size() == 1 and view._touches.has(33), "First landscape touch after return is the only tracked finger")
+	_touch(33, false, Vector2(640, 380))
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Entry star reopens the mode")
+	_escape_key()
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.LANDSCAPE, "Escape returns from observing to the saved view")
+	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and state.constellation_selected == "", "Leaving restores the constellation modes from before entry")
+	# P2 #5: Android Back leaves observation instead of quitting.
+	# Production setup (Main): auto_accept_quit stays false forever;
+	# only quit_on_go_back flips for the explorer session.
+	_world.get_tree().auto_accept_quit = false
+	var go_back_before: bool = _world.get_tree().quit_on_go_back
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Re-entry for the Back-button check")
+	_check(not _world.get_tree().quit_on_go_back, "quit_on_go_back is off while observing")
+	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false at entry (Main owns it)")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not explorer.active, "Android Back leaves observation instead of quitting")
+	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
+	_check(_world.get_tree().quit_on_go_back == go_back_before, "quit_on_go_back is restored after Back")
+	# P2 #13: classic sky or manual Day end the mode by themselves.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	explorer.refresh_entry()
+	_check(not explorer.active, "Switching to the classic sky ends observation")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Re-entry for the manual-Day check")
+	_world._set_day_phase("day")
+	explorer.refresh_entry()
+	_check(not explorer.active, "Manual Day ends observation (the sky is empty)")
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	_check_input_clean(view, "after Sky Explorer checks")
+	state.time_mode = time_before
+	state.compass = compass_before
+	state.names_enabled = names_before
+	state.voice_enabled = voice_before
+	_world._apply_sky_preference()
+	_world._set_day_phase(phase_before)
+	if auto_before:
+		_world.set_day_auto(true, auto_minutes_before)
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.MAP)
+		await _settle()
+
+
+## Sky Explorer from the cab (IV-C): the observer rides at the
+## locomotive eye, drags turn the heading, and the return button
+## restores subject, look and FOV.
+
+func _sky_explorer_cab_checks(view: ViewMode) -> void:
+	var explorer = view._explorer
+	var sky = view.view.astronomical_sky
+	var state = _world.sky_state
+	var phase_before: String = str(_world._day_phase)
+	var time_before: String = state.time_mode
+	var auto_before: bool = _world._day_auto
+	var auto_minutes_before: int = _world._day_auto_minutes
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if sky.explorer_available() and _world._day_phase == "night":
+			break
+	view.reset_look()
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Entry star shows in the cab at night")
+	var subject0: int = view.subject_id
+	var fov0: float = view.view.camera.fov
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view.mode == ViewMode.CAB, "Entry star opens observing from the cab")
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected", "Cab entry stages the same constellation defaults")
+	explorer.update_camera(0.0)
+	var vehicle = view.current_vehicle()
+	var frame: Transform3D = view.view.pose_frame(vehicle)
+	_check(view.view.camera.position.distance_to(frame.origin + Vector3.UP * 1.25) < 0.05, "Cab observer rides at the locomotive eye")
+	var az0: float = explorer.az_deg
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
+	_motion(Vector2(760, 400), Vector2(120, 0))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(760, 400))
+	await process_frame
+	_check(absf(wrapf(explorer.az_deg - az0 + 180.0, 0.0, 360.0) - 180.0) > 5.0, "Cab drag turns the observation heading")
+	_touch_tap(47, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and is_equal_approx(view._look_yaw, 0.0), "Cab return restores subject and look")
+	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off", "Cab return restores constellation modes")
+	_check(is_equal_approx(view.view.camera.fov, fov0), "Cab return restores the camera FOV")
+	# VIII-C0 bug 1: _explorer_started hides the whole HUD row, but only
+	# set_mode re-shows the forward-look button; the plain planetarium
+	# return (mode restored directly) must bring it back too.
+	await process_frame
+	_check(view._look_reset.visible and view._look_reset.is_visible_in_tree(), "Forward-look button is back after the cab return")
+	_check(view._chase_button.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._bird_button.visible and view._cab_button.visible and view._env_button.visible and view._cab_picker.visible and _world._toolbar.visible, "Cab HUD row, picker and toolbar are back after the cab return")
+	view._look_yaw = 0.5
+	_touch_tap(5, view._look_reset.get_global_rect().get_center())
+	await process_frame
+	_check(is_equal_approx(view._look_yaw, 0.0), "Forward-look button works after the cab return")
+	# VIII-C0 bug 2: a finger held on the cab camera when a second finger
+	# taps the entry star; the held finger's release inside the
+	# planetarium never reaches ViewMode._gesture, so the stale entry
+	# must not survive into the returned cab (it blocks the next touch
+	# pressed with a different index: _gesture CAB branch).
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(0, true, Vector2(640, 380))
+	_drag(0, Vector2(700, 380), Vector2(60, 0))
+	_touch_tap(1, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view.mode == ViewMode.CAB, "Held cab finger plus entry tap opens observing")
+	_check(view._touches.is_empty(), "Cab entry drops the held camera finger from ViewMode")
+	_touch(0, false, Vector2(700, 380))
+	_touch(2, true, Vector2(540, 360))
+	_touch(3, true, Vector2(740, 360))
+	_drag(3, Vector2(800, 360), Vector2(60, 0))
+	_touch(3, false, Vector2(800, 360))
+	_touch(2, false, Vector2(540, 360))
+	_check(explorer._touches.is_empty(), "Planetarium pinch fingers release cleanly")
+	_touch_tap(4, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Held-finger return restores the cab subject")
+	_check(view._touches.is_empty(), "No stuck ViewMode finger after the held-finger cab return")
+	_check(view._look_reset.visible, "Forward-look button is back after the held-finger return")
+	_check(is_equal_approx(view.view.camera.fov, fov0), "Held-finger return restores the camera FOV")
+	var yaw_after_return: float = view._look_yaw
+	_touch(7, true, Vector2(640, 380))
+	_check(view._touches.size() == 1 and view._touches.has(7), "First cab touch after return is tracked under its own index")
+	_drag(7, Vector2(760, 380), Vector2(120, 0))
+	_touch(7, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_return) > 0.05, "First cab touch after return turns the view")
+	# Same held-finger entry, but the way back goes through the telescope
+	# (own _touches) and Android Back, one level at a time.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(8, true, Vector2(640, 380))
+	_touch_tap(9, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Second held-finger entry drops the ViewMode finger (telescope leg)")
+	_touch(8, false, Vector2(640, 380))
+	_touch_tap(10, (explorer._rects["telescope"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	var tel = explorer.telescope()
+	_check(tel != null and tel.active, "Telescope opens over the held-finger session")
+	_touch(11, true, Vector2(640, 360))
+	_drag(11, Vector2(700, 360), Vector2(60, 0))
+	_touch(11, false, Vector2(700, 360))
+	_check(tel._touches.is_empty(), "Telescope finger releases cleanly")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(explorer.active and not tel.active, "Android Back leaves the telescope one level")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Android Back returns from observing to the cab")
+	_check(view._touches.is_empty() and view._look_reset.visible, "Clean cab state after telescope and Android Back return")
+	_check(is_equal_approx(view.view.camera.fov, fov0), "Telescope leg restores the camera FOV")
+	var yaw_after_back: float = view._look_yaw
+	_touch(12, true, Vector2(640, 380))
+	_drag(12, Vector2(760, 380), Vector2(120, 0))
+	_touch(12, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_back) > 0.05, "Touch turns the cab view after the Android Back return")
+	# Review (VIII-C0): the entry star must take only the release of the
+	# finger that pressed it. Here the camera finger lifts FIRST and
+	# outside the star while the star finger is still down: the foreign
+	# release must neither cancel the entry press nor stick in ViewMode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(20, true, Vector2(640, 380))
+	_touch(21, true, explorer.entry_rect().get_center())
+	_touch(20, false, Vector2(640, 380))
+	_check(view._touches.is_empty(), "Foreign finger release reaches ViewMode and does not cancel the entry press")
+	_touch(21, false, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Star finger release opens the planetarium after the foreign finger lifted")
+	_check(view._touches.is_empty(), "No ViewMode finger survives the reverse-release entry")
+	_touch_tap(22, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and view._look_reset.visible, "Reverse-release return restores the cab with its HUD")
+	var yaw_after_reverse: float = view._look_yaw
+	_touch(23, true, Vector2(640, 380))
+	_drag(23, Vector2(760, 380), Vector2(120, 0))
+	_touch(23, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_reverse) > 0.05, "Touch turns the cab after the reverse-release return")
+	# The star finger itself releasing outside the star aborts the
+	# entry without opening, and the held camera finger must then
+	# release normally instead of sticking.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(24, true, Vector2(640, 380))
+	_touch(25, true, explorer.entry_rect().get_center())
+	_touch(25, false, Vector2(640, 380))
+	await process_frame
+	_check(not explorer.active, "Star finger released outside the star does not open the planetarium")
+	_check(view._touches.has(24), "Camera finger stays tracked after the aborted entry")
+	_touch(24, false, Vector2(640, 380))
+	_check(view._touches.is_empty(), "Camera finger releases normally after the aborted entry")
+	# A finger held down across the whole planetarium visit and the
+	# Android Back return: its late drag and release are ignored.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(26, true, Vector2(640, 380))
+	_touch_tap(27, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view._touches.is_empty(), "Held-across-Back entry drops the ViewMode finger")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB, "Android Back returns with the finger still down")
+	var yaw_held: float = view._look_yaw
+	_drag(26, Vector2(760, 380), Vector2(120, 0))
+	_touch(26, false, Vector2(760, 380))
+	_check(is_equal_approx(view._look_yaw, yaw_held) and view._touches.is_empty(), "Late drag and release of the held finger are ignored after the return")
+	var yaw_after_held: float = view._look_yaw
+	_touch(28, true, Vector2(640, 380))
+	_drag(28, Vector2(760, 380), Vector2(120, 0))
+	_touch(28, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_held) > 0.05, "Camera touch works after the held finger lifts")
+	# Review round 2: a star press armed while a second finger hides the
+	# star (Environment popover) must be forgotten; otherwise the next
+	# press of the same index on the cab camera gets its release eaten
+	# by the star and sticks in ViewMode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(30, true, explorer.entry_rect().get_center())
+	_touch_tap(31, view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(view._env_open and not explorer.entry_shown(), "Environment popover hides the star during its press")
+	_touch(30, false, explorer.entry_rect().get_center())
+	_escape_key()
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not view._env_open and explorer.entry_shown(), "Star returns after the Environment popover closes")
+	var yaw_after_hidden: float = view._look_yaw
+	_touch(30, true, Vector2(640, 380))
+	_drag(30, Vector2(760, 380), Vector2(120, 0))
+	_touch(30, false, Vector2(760, 380))
+	await process_frame
+	_check(not explorer.active, "Camera touch after the hidden-star episode does not open the planetarium")
+	_check(view._touches.is_empty(), "No stuck ViewMode finger after the hidden-star episode")
+	_check(absf(view._look_yaw - yaw_after_hidden) > 0.05, "Camera touch turns the cab after the hidden-star episode")
+	view.reset_look()
+	var yaw_after_hidden2: float = view._look_yaw
+	_touch(32, true, Vector2(640, 380))
+	_drag(32, Vector2(760, 380), Vector2(120, 0))
+	_touch(32, false, Vector2(760, 380))
+	_check(absf(view._look_yaw - yaw_after_hidden2) > 0.05, "Next camera touch still turns after the hidden-star episode")
+	# A canceled release of the star finger must not open the mode.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(33, true, explorer.entry_rect().get_center())
+	_touch(33, false, explorer.entry_rect().get_center(), true)
+	await process_frame
+	_check(not explorer.active, "Canceled star release does not open the planetarium")
+	_touch_tap(33, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Normal star tap still opens after the canceled release")
+	_touch_tap(34, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0 and view._touches.is_empty(), "Clean cab return after the canceled-release leg")
+	_check_input_clean(view, "after cab Sky Explorer checks")
+	state.time_mode = time_before
+	_world._apply_sky_preference()
+	_world._set_day_phase(phase_before)
+	if auto_before:
+		_world.set_day_auto(true, auto_minutes_before)
+
+
+## Telescope (IV-E2): lazy build, slot open, tracking by id, zoom
+## limits into the stylized detail, parallactic orientation,
+## Galilean moon sides, Saturn ring orientation, constant-pixel
+## stars, the Sun iris block, horizon stop, a planet setting while
+## its detail is open, pause and view-mode switch with the detail
+## open, classic-sky exit and texture release on close.
+
+func _telescope_checks() -> void:
+	var view = _world.view_mode
+	var explorer = view._explorer
+	var sky = view.view.astronomical_sky
+	var state = _world.sky_state
+	var phase_before: String = str(_world._day_phase)
+	var time_before: String = state.time_mode
+	var auto_before: bool = _world._day_auto
+	var auto_minutes_before: int = _world._day_auto_minutes
+	var mode_before: int = view.mode
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.LANDSCAPE)
+		await _settle()
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if sky.explorer_available() and _world._day_phase == "night":
+			break
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.telescope() == null, "Telescope node does not exist before first open (lazy)")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Observing active for the telescope checks")
+	sky.refresh(_world.world_state, 0.0, true)
+	var _mw_before: bool = sky.milky_way_layer != null and sky.milky_way_layer.visible
+	var jupiter: Dictionary = {}
+	var bright_star: Dictionary = {}
+	var moon_desc: Dictionary = {}
+	for entry in sky.visible_sky_objects(true, 3.0):
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) == "planet" and str(found.get("body_key", "")) == "jupiter":
+			jupiter = found
+		elif str(found.get("kind", "")) == "star" and bright_star.is_empty() \
+				and float(found.get("alt_deg", -90.0)) > 25.0 and float(found.get("alt_deg", -90.0)) < 55.0 \
+				and float(found.get("az_deg", 0.0)) > 180.0 and float(found.get("az_deg", 0.0)) < 330.0:
+			bright_star = found  # a western star that sets within hours
+		elif str(found.get("kind", "")) == "moon" and moon_desc.is_empty():
+			moon_desc = found
+	_check(not jupiter.is_empty() and not bright_star.is_empty(), "Deterministic night offers Jupiter and a bright star (telescope stage)")
+	if jupiter.is_empty():
+		return
+	var jdir: Vector3 = jupiter["dir"]
+	explorer.az_deg = fposmod(rad_to_deg(atan2(jdir.x, -jdir.z)), 360.0)
+	explorer.el_deg = float(jupiter["alt_deg"])
+	explorer.update_camera(0.0)
+	explorer.tap_at(root.get_visible_rect().size * 0.5)
+	_check(str(explorer.selected.get("id", "")) == "planet:jupiter", "Centre tap picks Jupiter before the telescope")
+	var fov_before: float = explorer.fov_deg
+	_touch_tap(71, (explorer._rects["telescope"] as Rect2).get_center())
+	await process_frame
+	var tel = explorer.telescope()
+	_check(tel != null and tel.active, "Telescope slot opens the telescope")
+	_check(tel != null and tel.first_open_msec >= 0, "First (cold) telescope open is measured")
+	_check(tel != null and tel.target_id == "planet:jupiter", "Telescope locks onto the picked planet")
+	_check(sky.sun_suppressed, "Sun disc suppressed while the telescope is up")
+	_check(sky.planets_suppressed and sky.constellation_art_suppressed, "Stylized planet points and constellation art suppressed in the telescope")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.planet_layer != null and not sky.planet_layer.visible and not sky.planet_layer.mesh_instance.visible, "Planet glow quads hidden in the telescope (no white blowout at tiny FOV)")
+	var _tel_jupiter_seen := false
+	for _entry in sky.visible_sky_objects(true, 3.0):
+		var _ed: Dictionary = _entry
+		if str(_ed.get("body_key")) == "jupiter":
+			_tel_jupiter_seen = true
+	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
+	if sky.moon_material != null:
+		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
+	else:
+		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
+	_check(absf(sky.moon_angular_radius_rad() - AstronomicalSky.MOON_REAL_RADIUS_RAD) < 0.00001, "Telescope Moon shows its TRUE angular size (storybook style scale cancelled)")
+	_check(absf(sky.moon_size_multiplier * AstronomicalSky.moon_style_scale(str(sky.state.moon_style)) - 1.0) < 0.00001, "Moon size multiplier cancels the style scale exactly")
+	explorer.update_camera(0.0)
+	_check(absf(explorer.el_deg - float(jupiter["alt_deg"])) < 0.6, "Telescope aims at the followed planet")
+	_check(absf(explorer.fov_deg - tel.vfov_for_field(tel.field_deg)) < 0.01, "Camera FOV follows the true eyepiece field")
+	# Real view must actually DRAW Jupiter + Galilean moons in the
+	# SubViewport (regression: discs parented in the main tree
+	# rendered for the wrong camera and the eyepiece stayed empty).
+	_check(tel.get_viewport() == explorer._vm.viewport, "Telescope 3D nodes live inside the SubViewport world")
+	var _jup_disc: MeshInstance3D = tel._discs["jupiter"]
+	_check(_jup_disc.visible and _jup_disc.is_inside_tree(), "Jupiter true-size disc is shown in the real view")
+	var _moons_shown := 0
+	for _dot in tel._moon_dots:
+		if (_dot as MeshInstance3D).visible:
+			_moons_shown += 1
+	_check(_moons_shown >= 3, "At least 3 Galilean moon points shown in the real view (%d)" % _moons_shown)
+	# Constellation lines carry angular width: inside the eyepiece
+	# one segment fills the field as a bar, so the telescope turns
+	# them off (the preference itself is untouched). Dance: close,
+	# turn lines on (layer materializes), reopen, refresh.
+	var _lines_before := str(sky.state.constellation_lines_mode)
+	tel.close()
+	sky.set_constellation_lines_mode("all")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.constellation_layer != null and sky.constellation_layer.lines_mode == "all", "Stage check: constellation layer exists with lines on before the telescope")
+	explorer.open_telescope()
+	sky.refresh(_world.world_state, 0.0, true)
+	# Both modes suppressed => _update_constellations hides the
+	# whole layer instead of re-moding it (lines_mode stays stale),
+	# so the observable contract is: layer + line mesh not drawn.
+	_check(sky.constellation_lines_suppressed and sky.constellation_layer != null and not sky.constellation_layer.visible, "Constellation lines forced off inside the telescope")
+	_check(sky.constellation_layer.lines_instance == null or not sky.constellation_layer.lines_instance.visible, "Constellation line mesh hidden inside the telescope")
+	sky.set_constellation_lines_mode(_lines_before)
+	sky.refresh(_world.world_state, 0.0, true)
+	# Real-view screen offsets of the Galilean moons from Jupiter
+	# (the projection the detail must reproduce).
+	explorer.update_camera(0.0)
+	var _jup_px: Vector2 = tel.screen_point((tel._discs["jupiter"] as Node3D).global_position)
+	var _real_moon_px: Dictionary = {}
+	var _eph_moons: Array = tel._eph_jup.get("moons", [])
+	var _behind_ok := true
+	for i in tel._moon_dots.size():
+		var _md: MeshInstance3D = tel._moon_dots[i]
+		if i < _eph_moons.size() and bool((_eph_moons[i] as Dictionary).get("behind_disc", false)) and _md.visible:
+			_behind_ok = false
+		if _md.visible:
+			_real_moon_px[i] = tel.screen_point(_md.global_position) - _jup_px
+	_check(_behind_ok, "Moons hidden behind Jupiter are not drawn in the real view")
+	# Zoom to the real-view limit, then one more pinch into detail.
+	tel.field_deg = tel.FIELD_MIN_DEG
+	tel._zoom_by(0.9)
+	_check(tel.detail_active and tel.detail_body == "jupiter", "Zoom past the real limit flows into the Jupiter detail")
+	explorer.update_camera(0.0)
+	_check(not sky.stars_suppressed, "The stylized detail keeps the sky's starfield as its backdrop")
+	var _full_r: float = minf(explorer._size.x, explorer._size.y) * 0.4
+	_check(absf(float(tel.eyepiece_geometry()["radius"]) - _full_r) < 0.5, "Detail keeps the full eyepiece circle after zooming to 0.4 deg (%.1f vs %.1f)" % [float(tel.eyepiece_geometry()["radius"]), _full_r])
+	explorer.update_camera(0.0)
+	var jd_now: float = sky.telescope_jd()
+	var ds_jup: Dictionary = PlanetDisc.disc_state("jupiter", jd_now, float(state.latitude_deg), float(state.longitude_deg))
+	var basis_now := SkyMath.j2000_to_world_basis(jd_now, float(state.latitude_deg), float(state.longitude_deg), true)
+	var pole_world: Vector3 = (basis_now * (ds_jup["pole_dir_j2000"] as Vector3)).normalized()
+	var expected_roll: float = tel.north_screen_angle_deg(jdir, pole_world)
+	var got_roll: float = tel.detail_screen_angle_deg()
+	_check(absf(wrapf(got_roll - expected_roll + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Detail orientation follows celestial north (parallactic, +-2 deg)")
+	# Each moon must sit in the detail in the same screen direction
+	# as in the real view (sky east is LEFT when north is up).
+	var _det_center: Vector2 = tel.screen_point(tel._detail_disc.global_position)
+	var moon_side_ok := true
+	var _moons_compared := 0
+	var _worst_deg := 0.0
+	for i in _real_moon_px:
+		var _real_off: Vector2 = _real_moon_px[i]
+		if _real_off.length() < 2.0:
+			continue
+		var _dm: MeshInstance3D = tel._detail_moons[i]
+		if not _dm.visible:
+			moon_side_ok = false
+			continue
+		var _det_off: Vector2 = tel.screen_point(_dm.global_position) - _det_center
+		var _err := absf(rad_to_deg(_real_off.angle_to(_det_off)))
+		_worst_deg = maxf(_worst_deg, _err)
+		if _err > 5.0:
+			moon_side_ok = false
+		_moons_compared += 1
+	_check(moon_side_ok and _moons_compared >= 2, "Galilean moons in detail lie where the real view shows them (%d compared, worst %.1f deg)" % [_moons_compared, _worst_deg])
+	var _behind_detail_ok := true
+	for i in mini(_eph_moons.size(), tel._detail_moons.size()):
+		if bool((_eph_moons[i] as Dictionary).get("behind_disc", false)) and (tel._detail_moons[i] as MeshInstance3D).visible:
+			_behind_detail_ok = false
+	_check(_behind_detail_ok, "Moons hidden behind Jupiter are not drawn in the detail")
+	# Tap off the disc returns to the real view.
+	var geo: Dictionary = tel.eyepiece_geometry()
+	tel._tap((geo["center"] as Vector2) + Vector2(float(geo["radius"]) * 0.92, 0.0))
+	_check(not tel.detail_active, "Tap off the detail disc returns to the real view")
+	# Saturn detail: rings aligned with the pole. Staged at 20:00,
+	# when Saturn is still above the horizon (it sets by 21:30 --
+	# see the setting-planet checks at the end of this function).
+	state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	_check(tel.enter_detail("saturn"), "Saturn detail opens")
+	explorer.update_camera(0.0)
+	var jd_sat: float = sky.telescope_jd()
+	var ds_sat: Dictionary = PlanetDisc.disc_state("saturn", jd_sat, float(state.latitude_deg), float(state.longitude_deg))
+	var basis_sat := SkyMath.j2000_to_world_basis(jd_sat, float(state.latitude_deg), float(state.longitude_deg), true)
+	var pole_sat: Vector3 = (basis_sat * (ds_sat["pole_dir_j2000"] as Vector3)).normalized()
+	var ring_z: Vector3 = (tel._detail_ring_far as Node3D).global_transform.basis.z.normalized()
+	var ring_err := rad_to_deg(ring_z.angle_to(pole_sat))
+	ring_err = minf(ring_err, rad_to_deg(ring_z.angle_to(-pole_sat)))
+	var ring_local_z: Vector3 = (tel._detail_ring_far as Node3D).transform.basis.z.normalized()
+	var cam_basis_now: Basis = explorer.basis_of(explorer.az_deg, explorer.el_deg)
+	var local_expected: Vector3 = (cam_basis_now.inverse() * pole_sat).normalized()
+	_check(ring_err < 3.0, "Saturn detail rings lie in the equatorial plane (normal along the pole; err %.2f deg ring_z=%s pole=%s local_z=%s local_exp=%s)" % [ring_err, str(ring_z), str(pole_sat), str(ring_local_z), str(local_expected)])
+	_check((tel._detail_ring_far as MeshInstance3D).visible, "Saturn detail shows its rings")
+	var _fit_ok := true
+	var _fit_max := 0.0
+	for _frac in [tel.DETAIL_FRAC_DEFAULT, 0.80]:
+		tel.detail_frac = _frac
+		explorer.update_camera(0.0)
+		var _geo_s: Dictionary = tel.eyepiece_geometry()
+		var _c_s: Vector2 = _geo_s["center"]
+		var _r_s: float = _geo_s["radius"]
+		var _max_px := 0.0
+		for _ring in [tel._detail_ring_far, tel._detail_ring_near]:
+			var _gt: Transform3D = (_ring as Node3D).global_transform
+			var _sign := 1.0 if _ring == tel._detail_ring_far else -1.0
+			for k in 25:
+				var _a := PI * float(k) / 24.0 * _sign
+				var _p := _gt * Vector3(cos(_a) * tel.RING_OUTER_RATIO, sin(_a) * tel.RING_OUTER_RATIO, 0.0)
+				_max_px = maxf(_max_px, tel.screen_point(_p).distance_to(_c_s))
+		_fit_max = maxf(_fit_max, _max_px / maxf(_r_s, 1.0))
+		if _max_px > _r_s * 0.86 or _max_px < _r_s * 0.5:
+			_fit_ok = false
+	tel.detail_frac = tel.DETAIL_FRAC_DEFAULT
+	_check(_fit_ok, "Saturn rings fit inside the eyepiece at the default and the max pinch (outer edge %.3f of the radius)" % _fit_max)
+	tel.exit_detail()
+	# Tracking follows the planet as JD flows.
+	var az_before: float = explorer.az_deg
+	state.set_custom_datetime(2025, 1, 16, 21, 40, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer._selected_refresh_msec = 0
+	explorer.update_camera(0.0)
+	_check(absf(wrapf(explorer.az_deg - az_before + 180.0, 0.0, 360.0) - 180.0) > 0.3, "Telescope tracking follows Jupiter as time flows")
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	# Standard (shader-free) fallback: opaque textured spheres turned
+	# to the planet pole, never flat equirectangular squares.
+	var _kind_before: String = str(sky.renderer_kind)
+	sky.set_renderer_kind("standard")
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.update_camera(0.0)
+	var _std_disc: MeshInstance3D = tel._discs["jupiter"]
+	_check(_std_disc.mesh is SphereMesh and _std_disc.visible and _std_disc.material_override is StandardMaterial3D \
+		and (_std_disc.material_override as StandardMaterial3D).albedo_texture != null, "Standard fallback draws Jupiter as a textured sphere, not a quad")
+	_check(tel.enter_detail("jupiter"), "Standard fallback opens the Jupiter detail")
+	explorer.update_camera(0.0)
+	_check(tel._detail_disc.mesh is SphereMesh and tel._detail_disc.visible, "Standard detail disc is a sphere")
+	var _std_expected: float = tel.north_screen_angle_deg(jdir, pole_world)
+	var _std_got: float = tel.detail_screen_angle_deg()
+	_check(absf(wrapf(_std_got - _std_expected + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Standard detail sphere pole follows the sky (+-2 deg)")
+	state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	tel.enter_detail("saturn")
+	explorer.update_camera(0.0)
+	_check(tel._detail_disc.mesh is SphereMesh and (tel._detail_ring_far as MeshInstance3D).visible, "Standard Saturn detail: sphere with rings")
+	tel.exit_detail()
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	# Entering the constant-pixel mode is a hard standard rebuild,
+	# never throttled behind the 250 ms movement window.
+	tel.close()
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.open_telescope()
+	sky.refresh(_world.world_state, 0.016, false)
+	_check(sky._std_px_mode_built, "Standard starfield rebuilds in pixel mode on the first telescope frame")
+	# Shared ephemeris: forced refresh ticks at one JD reuse it.
+	var _eph_before: int = tel.eph_computations
+	for i in 5:
+		tel._refresh_msec = 0
+		explorer.update_camera(0.0)
+	_check(tel.eph_computations == _eph_before, "Telescope refresh ticks at one instant reuse the shared ephemeris (%d -> %d)" % [_eph_before, tel.eph_computations])
+	sky.set_renderer_kind(_kind_before)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.update_camera(0.0)
+	_check(str(tel.snapshot().get("renderer", "")) == _kind_before and (_kind_before != "shader" or not ((tel._discs["jupiter"] as MeshInstance3D).mesh is SphereMesh)), "Renderer switch back rebuilds the telescope for the shader path")
+	# Back steps exactly one level (Android Back, Esc, back arrow).
+	tel.enter_detail("jupiter")
+	view.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check(explorer.active and tel.active and not tel.detail_active, "Android Back in detail returns to the real view, not the landscape")
+	tel.enter_detail("jupiter")
+	var _esc := InputEventKey.new()
+	_esc.keycode = KEY_ESCAPE
+	_esc.physical_keycode = KEY_ESCAPE
+	_esc.pressed = true
+	explorer.handle_input(_esc)
+	_check(tel.active and not tel.detail_active, "Esc in detail returns to the real view")
+	tel.enter_detail("jupiter")
+	_touch_tap(73, tel.back_rect().get_center())
+	await process_frame
+	_check(tel.active and not tel.detail_active, "Back arrow in detail returns to the real view")
+	view.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	_check(explorer.active and not tel.active, "Android Back in the real view returns to observing")
+	_check(not quit_on_go_back, "quit_on_go_back stays off while observing continues")
+	# Every open starts at the default field and detail size.
+	explorer.open_telescope()
+	tel.field_deg = tel.FIELD_MIN_DEG
+	tel.detail_frac = 0.8
+	tel.close()
+	explorer.open_telescope()
+	_check(is_equal_approx(tel.field_deg, tel.FIELD_DEFAULT_DEG) and is_equal_approx(tel.detail_frac, tel.DETAIL_FRAC_DEFAULT), "Reopening resets the field and the detail size")
+	explorer.update_camera(0.0)
+	# Pointer cancel and cancelled releases trigger nothing.
+	var _geo_c: Dictionary = tel.eyepiece_geometry()
+	var _press := InputEventScreenTouch.new()
+	_press.index = 9
+	_press.pressed = true
+	_press.position = _geo_c["center"]
+	explorer.handle_input(_press)
+	_check(tel._touches.size() == 1 and tel._dragging, "Stage: a finger is down inside the eyepiece")
+	explorer.cancel_pointer()
+	_check(tel._touches.is_empty() and not tel._dragging and not tel._tap_possible, "SkyExplorer.cancel_pointer clears the telescope gesture too")
+	var _rel := InputEventScreenTouch.new()
+	_rel.index = 9
+	_rel.position = _geo_c["center"]
+	explorer.handle_input(_rel)
+	_check(tel.active and not tel.detail_active, "A release after cancel_pointer does not tap (no detail on the centred planet)")
+	var _bp := InputEventScreenTouch.new()
+	_bp.index = 10
+	_bp.pressed = true
+	_bp.position = tel.back_rect().get_center()
+	explorer.handle_input(_bp)
+	var _br := InputEventScreenTouch.new()
+	_br.index = 10
+	_br.canceled = true
+	_br.position = tel.back_rect().get_center()
+	explorer.handle_input(_br)
+	_check(tel.active and tel._touches.is_empty(), "A cancelled release on the back arrow does not leave the telescope")
+	var _cp := InputEventScreenTouch.new()
+	_cp.index = 11
+	_cp.pressed = true
+	_cp.position = _geo_c["center"]
+	explorer.handle_input(_cp)
+	var _cr := InputEventScreenTouch.new()
+	_cr.index = 11
+	_cr.canceled = true
+	_cr.position = _geo_c["center"]
+	explorer.handle_input(_cr)
+	_check(not tel.detail_active, "A cancelled release on the centred planet does not open its detail")
+	var _sel_before := str(explorer.selected.get("id", ""))
+	var _target_before: String = tel.target_id
+	var _outside: Vector2 = (_geo_c["center"] as Vector2) + Vector2(float(_geo_c["radius"]) * 1.15, 0.0)
+	tel._tap(_outside)
+	_check(not tel.detail_active and str(explorer.selected.get("id", "")) == _sel_before and tel.target_id == _target_before, "A tap outside the eyepiece circle picks nothing")
+	# Constant-pixel stars: standard mesh quads at two FOVs project
+	# to the same pixel size; the shader uniform follows the mode.
+	var mesh_wide: ArrayMesh = sky.build_standard_mesh(basis_now, 180.0, 1.0, 6.5, 1.0, 1.0, 0.52, true, 1200.0, 60.0)
+	var mesh_narrow: ArrayMesh = sky.build_standard_mesh(basis_now, 180.0, 1.0, 6.5, 1.0, 1.0, 0.52, true, 1200.0, 3.0)
+	_check(mesh_wide != null and mesh_narrow != null and mesh_wide.get_surface_count() > 0, "Pixel-standard star meshes build at both FOVs")
+	if mesh_wide != null and mesh_narrow != null and mesh_wide.get_surface_count() > 0:
+		var vw: PackedVector3Array = mesh_wide.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var vn: PackedVector3Array = mesh_narrow.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var px_wide := (vw[1] - vw[0]).length() / 180.0 * (1.0 / tan(deg_to_rad(30.0))) * 600.0
+		var px_narrow := (vn[1] - vn[0]).length() / 180.0 * (1.0 / tan(deg_to_rad(1.5))) * 600.0
+		_check(absf(px_wide - px_narrow) / maxf(px_wide, 0.001) < 0.02, "Standard star quads keep constant pixel size across FOV (%.2f vs %.2f px)" % [px_wide, px_narrow])
+	if sky.material != null:
+		_check(is_equal_approx(float(sky.material.get_shader_parameter("pixel_mode")), 1.0), "Starfield shader runs in constant-pixel mode during the telescope")
+	# Back arrow returns to observing, textures released, every
+	# suppressed layer really drawn again.
+	sky.set_constellation_lines_mode("all")
+	sky.refresh(_world.world_state, 0.0, true)
+	_touch_tap(72, tel.back_rect().get_center())
+	await process_frame
+	_check(not tel.active and explorer.active, "Back arrow returns to observing in the same direction")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.planet_layer != null and sky.planet_layer.visible and sky.planet_layer.mesh_instance.visible, "Planet glow layer really shows again after the telescope")
+	_check(sky.constellation_layer != null and sky.constellation_layer.visible and sky.constellation_layer.lines_instance != null and sky.constellation_layer.lines_instance.visible, "Constellation lines really show again after the telescope")
+	_check((sky.milky_way_layer != null and sky.milky_way_layer.visible) == _mw_before, "Milky Way layer visibility restored after the telescope (before: %s)" % str(_mw_before))
+	sky.set_constellation_lines_mode(_lines_before)
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(not sky.sun_suppressed, "Sun suppression lifts on telescope close")
+	_check(not sky.planets_suppressed and not sky.constellation_art_suppressed and not sky.constellation_lines_suppressed and not sky.milkyway_suppressed, "Planet/art/lines/Milky Way suppression lifts on telescope close")
+	# Pleiades cone (J2000 RA 56.75, Dec +24.12): the bright catalog
+	# alone must offer the cluster's bright members, and the lazy
+	# faint catalog adds the mag 6.5-8 background (telescope cone).
+	var _pleiades_dir := Vector3(cos(deg_to_rad(24.12)) * cos(deg_to_rad(56.75)), cos(deg_to_rad(24.12)) * sin(deg_to_rad(56.75)), sin(deg_to_rad(24.12))).normalized()
+	var _pleiades_bright: int = sky.catalog.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if sky.catalog != null else 0
+	_check(_pleiades_bright >= 6, "Pleiades cone holds at least 6 bright members (%d)" % _pleiades_bright)
+	var _faint_cat = tel._faint_catalog
+	_check(_faint_cat != null and _faint_cat.loaded, "Telescope faint catalog (hyg_faint_stars.bin) loaded lazily")
+	var _pleiades_faint: int = _faint_cat.stars_in_cone(_pleiades_dir, 3.3, 8.0).size() if _faint_cat != null else 0
+	_check(_pleiades_faint >= 10, "Pleiades cone holds at least 10 faint (mag 6.5-8) stars (%d)" % _pleiades_faint)
+	# Telescope aimed at the Pleiades draws the faint cone.
+	explorer._clear_selection()
+	var _pl_world: Vector3 = (sky._last_basis * _pleiades_dir).normalized()
+	_check(_pl_world.y > 0.3, "Stage: the Pleiades stand high on the test night")
+	explorer.az_deg = fposmod(rad_to_deg(atan2(_pl_world.x, -_pl_world.z)), 360.0)
+	explorer.el_deg = rad_to_deg(asin(clampf(_pl_world.y, -1.0, 1.0)))
+	explorer.update_camera(0.0)
+	explorer.open_telescope()
+	tel.field_deg = 3.0
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	var _fm: Mesh = tel._faint_instance.mesh
+	var _fq := 0
+	if _fm != null and _fm.get_surface_count() > 0:
+		_fq = (_fm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 4
+	_check(_fq >= 10 and tel._faint_instance.visible, "Telescope on the Pleiades draws a non-empty faint-star mesh (%d stars)" % _fq)
+	_check(tel._faint_descriptors.size() >= 10, "Pleiades faint stars are pickable in the telescope (%d)" % tel._faint_descriptors.size())
+	print("TELCHK moons_compared=%d worst_deg=%.2f saturn_fit=%.3f pleiades_quads=%d pleiades_pickable=%d faint_main_stars=%.0f star_limit=%.2f mw_before=%s" % [
+		_moons_compared, _worst_deg, _fit_max, _fq, tel._faint_descriptors.size(), float(tel.faint_main_stars), float(sky._star_mag_limit), str(_mw_before)])
+	_check(sky.stars_suppressed and not sky.visible and tel.faint_main_stars >= 6, "Real view draws every star once: starfield hidden, the cone holds the bright members (%d)" % tel.faint_main_stars)
+	var _body_r: float = float(sky._bodies_radius)
+	var _fr: float = tel._faint_instance.global_transform.basis.x.length()
+	_check(_fr > _body_r * 0.98 + 0.5 and _fr < _body_r, "Faint stars sit between the Moon and the star sphere (%.1f, Moon %.1f, sphere %.1f)" % [_fr, _body_r * 0.98, _body_r])
+	var _ff: float = (tel._faint_instance.material_override as StandardMaterial3D).albedo_color.r
+	_check(absf(_ff - clampf(float(sky._visibility) * float(sky._star_weather_att), 0.0, 1.0)) < 0.01, "Faint stars follow the live star visibility and weather (%.3f)" % _ff)
+	if not tel._faint_descriptors.is_empty():
+		var _faint0: Dictionary = tel._faint_descriptors[0]
+		explorer.selected = tel._fresh_faint(_faint0)
+		explorer._selected_refresh_msec = 0
+		explorer.refresh_selection_dir()
+		_check(str(explorer.selected.get("id", "")) == str(_faint0["id"]), "A selected faint star survives the explorer's selection refresh")
+		explorer._clear_selection()
+	# A fast drag past the cone margin rebuilds in the same frame,
+	# even inside the refresh throttle; a small move waits for it.
+	var _rb0: int = tel.faint_rebuilds
+	tel._refresh_msec = Time.get_ticks_msec()
+	explorer.el_deg -= 0.5
+	explorer.update_camera(0.0)
+	_check(tel.faint_rebuilds == _rb0, "A small drag inside the cone margin waits for the refresh tick")
+	var _margin: float = tel.field_deg * 0.30 + 0.60
+	tel._refresh_msec = Time.get_ticks_msec()
+	explorer.el_deg -= _margin + 0.3
+	explorer.update_camera(0.0)
+	var _aim_now := SkyExplorer.basis_of(explorer.az_deg, explorer.el_deg) * Vector3.FORWARD
+	_check(tel.faint_rebuilds == _rb0 + 1 and rad_to_deg(tel._faint_built_aim.angle_to(_aim_now)) < 0.01, "A drag past the cone margin rebuilds the star cone in the same frame")
+	tel.close()
+	# Low live limit (twilight, rain, fog): the brightest star the
+	# explorer still shows must stay in the telescope.
+	sky.refresh(_world.world_state, 0.0, true)
+	sky._star_mag_limit = 0.5
+	var _brightest: Dictionary = {}
+	for _entry in sky.visible_sky_objects(true, 3.0):
+		var _bd: Dictionary = _entry
+		if str(_bd.get("kind", "")) == "star" and (_brightest.is_empty() or float(_bd["vmag"]) < float(_brightest["vmag"])):
+			_brightest = _bd
+	_check(not _brightest.is_empty(), "Stage: a bright star stays visible to the explorer at a 0.5 mag limit")
+	if not _brightest.is_empty():
+		var _bdir: Vector3 = _brightest["dir"]
+		explorer.az_deg = fposmod(rad_to_deg(atan2(_bdir.x, -_bdir.z)), 360.0)
+		explorer.el_deg = rad_to_deg(asin(clampf(_bdir.y, -1.0, 1.0)))
+		explorer.update_camera(0.0)
+		explorer.open_telescope()
+		_check(tel._faint_instance.mesh != null and tel.faint_main_stars >= 1 and tel._faint_instance.visible, "At a low limit the telescope still shows the bright star the explorer shows (%s, %.2f mag)" % [str(_brightest.get("id", "")), float(_brightest["vmag"])])
+		tel.close()
+	sky.refresh(_world.world_state, 0.0, true)
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(not sky.stars_suppressed and sky.visible, "The starfield shows again after the telescope closes")
+	_check(is_equal_approx(explorer.fov_deg, fov_before), "Pre-telescope FOV restored on close")
+	if sky.moon_material != null:
+		var moon_back = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(moon_back != null and str((moon_back as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon texture restored after the telescope")
+	if sky.renderer_kind == "shader":
+		_check((tel._disc_mats["jupiter"] as ShaderMaterial).get_shader_parameter("albedo_texture") == null, "Planet textures released on telescope close")
+	# Sun block on a summer evening: scan for the twilight minute
+	# where the Sun is still up AND the explorer stays available
+	# (synchronous, so no frame runs the auto-exit meanwhile).
+	var sun_stage_ok := false
+	for minute in range(15 * 60 + 50, 17 * 60 + 10, 5):
+		state.set_custom_datetime(2025, 1, 31, minute / 60, float(minute % 60), 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		if sky.sun_dir.y > 0.0 and sky.explorer_available() and str(_world._day_phase) != "day":
+			sun_stage_ok = true
+			break
+	_check(sun_stage_ok, "Stage check: a twilight minute with the Sun up and the explorer available")
+	# Moon style A keeps the size multiplier unchanged, so nothing
+	# but the suppression itself may hide the Sun (regression).
+	var _style_before := str(state.moon_style)
+	state.moon_style = "A"
+	_world._apply_sky_preference()
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(sky.sun_instance.visible, "Stage: the twilight Sun disc is drawn before the telescope (moon style A)")
+	explorer._clear_selection()
+	explorer.az_deg = fposmod(rad_to_deg(atan2(sky.sun_dir.x, -sky.sun_dir.z)), 360.0)
+	explorer.el_deg = rad_to_deg(asin(clampf(sky.sun_dir.y, -1.0, 1.0)))
+	explorer.update_camera(0.0)
+	_check(explorer.open_telescope(), "Telescope reopens aimed at the Sun")
+	_check(not sky.sun_instance.visible, "The Sun disc hides the moment the telescope opens (style A, no snap)")
+	_check(tel._sun_blocked, "Eyepiece centre on the Sun closes the iris at once")
+	for i in 3:
+		sky.refresh(_world.world_state, 0.016, false)
+	_check(not sky.sun_instance.visible, "The Sun disc stays hidden on regular sky frames in the telescope")
+	var _sun_az: float = explorer.az_deg
+	explorer.az_deg = wrapf(_sun_az + 30.0, 0.0, 360.0)
+	explorer.update_camera(0.0)
+	_check(not tel._sun_blocked, "The iris opens away from the Sun")
+	tel._refresh_msec = Time.get_ticks_msec()
+	explorer.az_deg = _sun_az
+	explorer.update_camera(0.0)
+	_check(tel._sun_blocked, "The iris closes on the very frame the aim reaches the Sun (no refresh tick)")
+	tel.close()
+	_check(sky.sun_instance.visible, "The Sun disc returns after the telescope closes")
+	state.moon_style = _style_before
+	_world._apply_sky_preference()
+	# Between -2 and 0 degrees the sky still draws the Sun: block.
+	var _low_aim := SkyMath.horizontal_to_world_dir(deg_to_rad(1.0), deg_to_rad(250.0))
+	_check(tel.sun_blocks_aim(_low_aim, SkyMath.horizontal_to_world_dir(deg_to_rad(-1.0), deg_to_rad(250.0))), "A Sun 1 deg below the horizon (still drawn) closes the iris")
+	_check(not tel.sun_blocks_aim(_low_aim, SkyMath.horizontal_to_world_dir(deg_to_rad(-3.0), deg_to_rad(250.0))), "A Sun 3 deg below the horizon (no longer drawn) does not")
+	# Horizon stop: follow a bright star down to the horizon.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.selected = bright_star.duplicate()
+	explorer.open_telescope()
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	var el_start: float = explorer.el_deg
+	state.set_custom_datetime(2025, 1, 17, 3, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer._selected_refresh_msec = 0
+	for i in 8:
+		tel.prepare_aim(0.5)
+	_check(tel.active and explorer.el_deg >= 0.0 and explorer.el_deg < el_start, "Tracking stops at the horizon when the star sets (no error, landscape shows)")
+	tel.close()
+	# A planet that sets while its enlarged detail is open (Saturn,
+	# 2025-01-16: alt ~+7 deg at 20:00, ~-7 deg at 21:30, lat/lon
+	# defaults): sky time flows the same way the game flows it
+	# (custom sky time + day-light refresh + sky refresh), and the
+	# detail must hand back to the real telescope view on its own --
+	# the child stays in the telescope and in the observation.
+	for _kind in ["shader", "standard"]:
+		sky.set_renderer_kind(_kind)
+		state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		explorer.open_telescope()
+		tel._refresh(true)
+		var _sat_up: Vector3 = tel._planet_dir("saturn")
+		_check(_sat_up.y > 0.03, "Stage: Saturn is above the horizon before its detail (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_up.y, -1.0, 1.0)))])
+		_check(tel.enter_detail("saturn") and tel.detail_active, "Saturn detail opens above the horizon (%s)" % _kind)
+		explorer.update_camera(0.0)
+		_check(tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
+		state.set_custom_datetime(2025, 1, 16, 21, 30, 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		tel._refresh(true)
+		explorer._selected_refresh_msec = 0
+		explorer.update_camera(0.0)
+		var _sat_down: Vector3 = tel._planet_dir("saturn")
+		_check(_sat_down.y < -0.03, "Stage: Saturn has set by 21:30 (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_down.y, -1.0, 1.0)))])
+		_check(not tel.detail_active and tel.active and explorer.active, "Detail of a setting planet returns to the real telescope view, telescope and observation stay up (%s)" % _kind)
+		_check(not tel._detail_root.visible, "The setting planet's enlarged detail is no longer drawn (%s)" % _kind)
+		tel.close()
+	sky.set_renderer_kind(_kind_before)
+	sky.refresh(_world.world_state, 0.0, true)
+	# Classic sky ends telescope and observing together.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	explorer.open_telescope()
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	explorer.refresh_entry()
+	_check(not explorer.active and not tel.active, "Classic sky ends the telescope and observing together")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	sky.refresh(_world.world_state, 0.0, true)
+	# Pause and view-mode switch with the detail open: pausing holds
+	# the tracked detail still (and resuming tracks again), leaving
+	# 3D for the 2D map ends observing and telescope cleanly, and
+	# returning to the 3D overhead reopens nothing on its own.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Stage: entry star shows again for the pause and mode-switch checks")
+	var _fov_pre_mode_switch: float = view.view.camera.fov
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Stage: observing reopened for the pause and mode-switch checks")
+	explorer.open_telescope()
+	tel._refresh(true)
+	_check(tel.enter_detail("jupiter") and tel.detail_active, "Stage: Jupiter detail opens at 21:00")
+	explorer.update_camera(0.0)
+	var _az_pause: float = explorer.az_deg
+	var _el_pause: float = explorer.el_deg
+	_world.set_simulation_paused(true)
+	_world.advance_day_clock(600.0)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	_check(tel.detail_active and absf(explorer.az_deg - _az_pause) < 0.01 and absf(explorer.el_deg - _el_pause) < 0.01, "Paused simulation holds the tracked detail still")
+	_world.set_simulation_paused(false)
+	state.set_custom_datetime(2025, 1, 16, 21, 40, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	_check(tel.detail_active and absf(wrapf(explorer.az_deg - _az_pause + 180.0, 0.0, 360.0) - 180.0) > 0.3, "Resumed sky time tracks the planet in the detail again")
+	view.set_mode(ViewMode.MAP)
+	_check(not explorer.active and not tel.active and not tel.detail_active, "Switching to the 2D map ends observing and the telescope detail together")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(not sky.sun_suppressed, "The mode switch lifts the telescope Sun suppression")
+	_world.set_view_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_check(not explorer.active and not tel.active, "Back in the 3D overhead nothing reopens on its own")
+	# Regression: switching out of an open telescope through
+	# ViewMode.set_mode ends the explorer with exit(false); the
+	# eyepiece FOV (~2 deg) must not survive into the landscape.
+	_check(absf(view.view.camera.fov - _fov_pre_mode_switch) < 0.01, "Camera FOV is restored after switching back from the map with the telescope detail open (camera %.2f deg, before %.2f)" % [view.view.camera.fov, _fov_pre_mode_switch])
+	# Same switch out of plain observing (no telescope), pinch
+	# zoomed to the limit: the narrowed FOV must not survive either.
+	for i in 180:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Stage: entry star shows again for the observing-only FOV check")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and not tel.active, "Stage: observing reopened without the telescope")
+	explorer.fov_deg = explorer.FOV_MIN_DEG
+	explorer.update_camera(0.0)
+	_check(absf(view.view.camera.fov - explorer.FOV_MIN_DEG) < 0.01, "Stage: observing pinch zoom narrows the camera FOV")
+	view.set_mode(ViewMode.MAP)
+	_world.set_view_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_check(absf(view.view.camera.fov - _fov_pre_mode_switch) < 0.01, "Camera FOV is restored after switching back from the map with zoomed observing open (camera %.2f deg, before %.2f)" % [view.view.camera.fov, _fov_pre_mode_switch])
+	_check_input_clean(view, "after telescope checks")
+	state.time_mode = time_before
+	_world._apply_sky_preference()
+	_world._set_day_phase(phase_before)
+	if auto_before:
+		_world.set_day_auto(true, auto_minutes_before)
+	if mode_before == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.MAP)
+		await _settle()
+
+
+## Regression: modal panels opened over 3D must own their input. ViewMode used
+## to run its `_input` before the panels, so a click inside a panel started a
+## camera gesture and the panel never saw the release; Escape left 3D instead
+## of closing the panel, and a panel overlapping the cab picker opened it
+## behind the panel.
+
+func _day_clock_3d_checks(toolbar) -> void:
+	_world.set_day_auto(true, 10)
+	var before := _world._day_progress
+	for i in 20:
+		await process_frame
+	_check(_world.in_3d() and _world._day_progress != before, "Automatic clock advances while 3D is showing")
+	var view = _world.view_mode.view
+	# Window pane images bake on worker threads from the 3D build:
+	# wait (test-side only) for adoption so every window material
+	# check below is deterministic; production never blocks on it.
+	view._start_window_bake()
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	_check(view._window_worker_bakes == 21, "Window pane images finish on worker threads (got %d/21)" % view._window_worker_bakes)
+	# Revision fast path: re-syncing without a new sample applies nothing.
+	view._sync_environment()
+	var applies_before: int = view.env_applies
+	for i in 30:
+		view._sync_environment()
+	_check(view.env_applies == applies_before, "Environment sync without a new sample revision applies nothing (%d extra)" % (view.env_applies - applies_before))
+	# A full automatic day (20 min at 5 s steps, throttle bypassed):
+	# the ring geometry never rebuilds (colors ride on uniforms; the
+	# pre-rework threshold build measured 50 builds/day on PC).
+	_world.set_day_auto(true, 20)
+	_world.sky_state.time.day_date_offset = 0
+	_world.sky_state.time.set_clock_progress(0.0)
+	_world._day_progress = 0.0
+	_world._refresh_day_light()
+	var builds_before: int = view.horizon_builds
+	var full_before: int = _world.full_environment_applies
+	for i in 240:
+		_world.advance_day_clock(5.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(view.horizon_builds - builds_before <= 2, "Horizon ring geometry builds at most twice per automatic day (%d)" % (view.horizon_builds - builds_before))
+	_check(_world.full_environment_applies == full_before, "Automatic day in 3D never runs the full environment apply (%d extra)" % (_world.full_environment_applies - full_before))
+	_check(_world._light_dirty_2d, "Automatic transitions in 3D defer the 2D redraws behind the dirty flag")
+	# Live Main twilight (review P2): stepping Main's automatic clock
+	# through the evening drives the star sphere's SkyVisibility
+	# outputs (single source for stars/planets/Milky Way) smoothly
+	# from day to full night.
+	var live_sky = view.astronomical_sky
+	var live_ok := live_sky != null
+	var live_prev := -1.0
+	var live_first := -1.0
+	var live_last := -1.0
+	if live_ok:
+		for progress_step in 16:
+			var progress_value := 0.70 + float(progress_step) * 0.02
+			_world.sky_state.time.set_clock_progress(progress_value)
+			_world._day_progress = progress_value
+			_world._refresh_day_light()
+			live_sky.refresh(_world.world_state, 0.0, true)
+			var star_value := float(live_sky._sky_vis.get("star_visibility", -1.0))
+			if live_first < 0.0:
+				live_first = star_value
+			live_last = star_value
+			if star_value < live_prev - 1e-9:
+				live_ok = false
+			live_prev = star_value
+	# (The midnight ceiling here is the summer solstice minimum Sun
+	# altitude modulated by whatever moon the game date carries, so
+	# the assertion is deepening past civil twilight, not a hard 0.9.)
+	_check(live_ok and live_last > live_first + 0.3 and live_last > 0.65,
+		"Live Main automatic twilight deepens star visibility (%.2f -> %.2f)" % [live_first, live_last])
+	# Etapa III automatic stages through Main (review 2): pin Main's
+	# automatic clock to the scanned sunset instants (Sun 0 / -6 / -12 /
+	# -18 deg on 2026-07-13) and read the star sphere's single
+	# SkyVisibility evaluation: Venus-first at sunset, first bright
+	# stars at civil end, clear constellations at nautical end
+	# (~5.5 mag, ~0.82), full night at astronomical nightfall. Main's
+	# time state is restored afterwards for the checks below.
+	var StageSunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var StageSkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var saved_mode := str(_world.sky_state.time_mode)
+	var saved_progress: float = _world._day_progress
+	var saved_auto := bool(_world.world_state.day_auto)
+	var saved_custom := [_world.sky_state.custom_year, _world.sky_state.custom_month,
+		_world.sky_state.custom_day, _world.sky_state.custom_hour,
+		_world.sky_state.custom_minute, _world.sky_state.custom_second,
+		_world.sky_state.utc_offset_minutes]
+	var stage_vis: Array = []
+	var stage_lim: Array = []
+	var stage_mw: Array = []
+	for target_alt in [0.0, -6.0, -12.0, -18.0]:
+		var scan_jd := StageSkyMath.julian_date(2026, 7, 13, 15, 0, 0.0, 120)
+		var found_jd := 0.0
+		for scan_step in 400:
+			if float(StageSunMoon.sun_state(scan_jd, 49.0, 16.0)["alt_deg"]) <= target_alt:
+				found_jd = scan_jd
+				break
+			scan_jd += 3.0 / 1440.0
+		if found_jd > 0.0 and live_sky != null:
+			var cal: Dictionary = StageSkyMath.calendar_from_julian_date(found_jd + 120.0 / 1440.0)
+			_world.sky_state.set_custom_datetime(int(cal["year"]), int(cal["month"]), int(cal["day"]), int(cal["hour"]), int(cal["minute"]), 0.0, 120)
+			_world.set_day_auto(true)
+			_world._refresh_day_light(true)
+			live_sky.refresh(_world.world_state, 0.0, true)
+			stage_vis.append(float(live_sky._sky_vis.get("star_visibility", -1.0)))
+			stage_lim.append(float(live_sky._sky_vis.get("star_mag_limit", -99.0)))
+			stage_mw.append(float(live_sky._sky_vis.get("milky_way_visibility", -1.0)))
+		else:
+			stage_vis.append(-1.0)
+			stage_lim.append(-99.0)
+			stage_mw.append(-1.0)
+	_check(stage_vis.size() == 4 and stage_vis[0] < 0.10 and stage_vis[1] > 0.25 and stage_vis[1] < 0.50
+		and stage_vis[2] > 0.65 and stage_vis[2] < 0.92 and stage_vis[3] > 0.85
+		and stage_lim[1] > 2.2 and stage_lim[1] < 3.3 and stage_lim[2] > 4.8 and stage_lim[2] < 6.0 and stage_lim[3] > 6.2
+		and stage_mw[3] > 0.85,
+		"Live Main automatic stages 0/-6/-12/-18 deg deepen stars and Milky Way (vis %s, limit %s, MW %s)" % [str(stage_vis), str(stage_lim), str(stage_mw)])
+	_world.sky_state.set_custom_datetime(int(saved_custom[0]), int(saved_custom[1]), int(saved_custom[2]), int(saved_custom[3]), int(saved_custom[4]), float(saved_custom[5]), int(saved_custom[6]))
+	_world.sky_state.time_mode = saved_mode
+	_world._day_progress = saved_progress
+	_world.set_day_auto(saved_auto)
+	_world._refresh_day_light(true)
+	if live_sky != null:
+		live_sky.refresh(_world.world_state, 0.0, true)
+	# A manual player choice still takes the full apply (and clears the deferral).
+	_world._set_day_phase("evening")
+	_check(_world.full_environment_applies == full_before + 1 and not _world._light_dirty_2d, "Manual phase choice in 3D runs one full apply")
+	_world.set_day_auto(true, 20)
+	var revision_before: int = _world.world_state.day_light_revision
+	_world.advance_day_clock(300.0)
+	_check(_world.world_state.day_light_revision > revision_before, "Automatic progress bumps the sample revision on real light change")
+	_world._refresh_day_light()
+	var revision_settled: int = _world.world_state.day_light_revision
+	_world._refresh_day_light()
+	_check(_world.world_state.day_light_revision == revision_settled, "Re-sampling the same instant keeps the sample revision")
+	# Shadow restyle gating: color flow alone never restyles the masks;
+	# only a set switch or a quantized strength step does. Both mask
+	# sets are built with the view (review P2), so refresh() is a pure
+	# restyle even on a switch — no _built=false cheat needed.
+	var was_painted: bool = view.painted_shadows
+	view.painted_shadows = true
+	# Force a non-empty scene with both mask sets built (review P2): the
+	# checks below must never skip silently when no masks were built.
+	_world.world_state.landscape_cells[Vector2i(18, 12)] = "forest"
+	_world.world_state.landscape_cells[Vector2i(19, 12)] = "forest"
+	_world.world_state.landscape_cells[Vector2i(18, 13)] = "forest"
+	_world._select_tool(Main.Toolbar.Action.COTTAGE)
+	_world._begin_feature(Vector2(100, 180))
+	_world._finish_feature()
+	_world.world_state.notify_edited()
+	await view.rebuild(_world.world_state)
+	for i in 900:
+		if not view.ground_shadows_deferred and not view.ground_shadows.pending:
+			break
+		await process_frame
+	var gs_built = view.ground_shadows
+	if not (gs_built._built_high and gs_built._built_low and not gs_built.nodes.is_empty()):
+		await gs_built.build(view)
+	_check(gs_built._built_high and gs_built._built_low and not gs_built.nodes.is_empty(), "Both painted shadow mask sets are built for the counter checks")
+	var has_high_set := false
+	var has_low_set := false
+	for node in gs_built.nodes:
+		has_high_set = has_high_set or not bool(node.get_meta("shadow_dusk"))
+		has_low_set = has_low_set or bool(node.get_meta("shadow_dusk"))
+	_check(has_high_set and has_low_set, "Both shadow mask sets have tiles (%d nodes)" % gs_built.nodes.size())
+	gs_built.refresh(view)
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	var refreshes_before: int = view.env_shadow_refreshes
+	for i in 10:
+		_world.advance_day_clock(6.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(view.env_shadow_refreshes == refreshes_before, "Manual day flow without strength change never restyles shadows (%d extra)" % (view.env_shadow_refreshes - refreshes_before))
+	_world._set_day_phase("evening")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	_check(view.env_shadow_refreshes > refreshes_before, "Switching to the low shadow set restyles the masks once")
+	# Real automatic day against the built masks (review P2): switches
+	# restyle visibility only — no tile is created or rasterized again,
+	# and steady restyles write no uniform twice.
+	var gs = view.ground_shadows
+	# A pure set switch (only shadow_low flips in the sample) may change
+	# tile visibility and nothing else: no tile creation, rasterization,
+	# texture upload or shader-parameter write (review P2). The fixture
+	# left 3D shadows off, which would hide both sets at once, so the
+	# switch checks run with shadows enabled and restore after.
+	var pure_shadows_before: bool = view.shadows_enabled
+	view.shadows_enabled = true
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	gs.refresh(view)
+	var pure_counters := [gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes]
+	var pure_visible := {}
+	for node in gs.nodes:
+		pure_visible[node.get_instance_id()] = node.visible
+	var pure_sample: Dictionary = _world.world_state.day_light_sample.duplicate()
+	pure_sample["shadow_low"] = true
+	_world.world_state.day_light_sample = pure_sample
+	gs.refresh(view)
+	_check([gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes] == pure_counters, "Switching the built shadow set writes no tile, raster, upload or uniform (%s -> %s)" % [pure_counters, [gs.tiles_created, gs.rasterizations, gs.texture_uploads, gs.material_writes]])
+	var pure_flipped: bool = not gs.nodes.is_empty()
+	for node in gs.nodes:
+		pure_flipped = pure_flipped and node.visible != bool(pure_visible[node.get_instance_id()])
+	_world.world_state.day_light_sample = _world.world_state.day_light_sample.duplicate()
+	_world.world_state.day_light_sample["shadow_low"] = false
+	gs.refresh(view)
+	var pure_restored := true
+	for node in gs.nodes:
+		pure_restored = pure_restored and node.visible == pure_visible[node.get_instance_id()]
+	_check(pure_flipped and pure_restored, "Switching the shadow set changes only tile visibility")
+	_world.set_day_auto(true, 10)
+	var gs_switches_before: int = gs.shadow_set_switches
+	var gs_tiles_before: int = gs.tiles_created
+	var gs_raster_before: int = gs.rasterizations
+	var gs_uploads_before: int = gs.texture_uploads
+	var gs_writes_before: int = gs.material_writes
+	for i in 200:
+		_world.advance_day_clock(3.0)
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+	_check(gs.shadow_set_switches - gs_switches_before <= 2, "Real automatic day switches shadow sets at most twice (%d)" % (gs.shadow_set_switches - gs_switches_before))
+	_check(gs.tiles_created == gs_tiles_before, "Shadow set switches create no tiles over a real day (%d extra)" % (gs.tiles_created - gs_tiles_before))
+	_check(gs.rasterizations == gs_raster_before, "Shadow set switches rasterize nothing over a real day (%d extra)" % (gs.rasterizations - gs_raster_before))
+	_check(gs.texture_uploads == gs_uploads_before, "Shadow set switches upload no textures over a real day (%d extra)" % (gs.texture_uploads - gs_uploads_before))
+	# Strength follows the sample in 0.02 quanta across the whole day
+	# (about 17 writes per node observed), so the bound is per strength
+	# step, not per restyle; duplicate writes stay impossible via metas.
+	_check(gs.material_writes - gs_writes_before <= 40 * maxi(gs.nodes.size(), 1), "Real-day shadow restyles stay bounded (%d writes for %d nodes)" % [gs.material_writes - gs_writes_before, gs.nodes.size()])
+	view.shadows_enabled = pure_shadows_before
+	gs.refresh(view)
+	# Windows follow the sample lights_on, not the phase weight (review
+	# P2): a morning sample with lamps already off keeps day glass.
+	_world._set_day_phase("morning")
+	_check(view._windows_intensity() > 0.9, "Manual morning windows start warm with lights on (got %.2f)" % view._windows_intensity())
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": false}
+	view._sync_night_windows()
+	_check(view._windows_intensity() == 0.0, "Morning windows go dark when the sample turns lights off (got %.2f)" % view._windows_intensity())
+	if view._night_windows != null:
+		_check(view._night_windows.material_override == view._window_day_material(), "Dark morning windows use the exact day glass material")
+	_world.world_state.day_light_sample = {"phase": "night", "phase_blend": {"night": 1.0}, "lights_on": true}
+	view._sync_night_windows()
+	if view._night_windows != null:
+		_check(view._night_windows.material_override == view._window_night_material(), "Night windows use the warm material at full intensity")
+	# The DayLight sample's continuous window_warmth (II-C) scales the
+	# Morning+Night weight; manual Evening keeps the legacy glass.
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.5}
+	_check(is_equal_approx(view._windows_intensity(), 0.5), "Morning windows follow the sample window_warmth (got %.2f)" % view._windows_intensity())
+	_world._set_day_phase("evening")
+	_check(_world.world_state.day_light_sample.has("window_warmth") and view._windows_intensity() == 0.0, "Manual Evening keeps the legacy window glass despite lit lamps (got %.2f)" % view._windows_intensity())
+	# Warm-window continuity (review P3 + polish): the exact legacy
+	# day glass at zero (manual Day/Evening); every intermediate step
+	# uses the one shaded warm material whose albedo crossfades from
+	# the day colour to the dark night tint by warmth 0.5 while the
+	# emission grows, so no step jumps or dips dark.
+	_check(view._window_material_for(0.0) == view._window_day_material() and view._window_material_for(0.02) == view._window_day_material(), "Zero warm intensity keeps the exact day glass")
+	_check(view._window_material_for(1.0) == view._window_night_material() and view._window_material_for(0.98) == view._window_night_material(), "Full warm intensity keeps the exact night amber")
+	var warmth_steps_ok := true
+	var warmth_prev_energy := 0.0
+	var warmth_prev_lum := -1.0
+	for step in range(1, 20):
+		var t := float(step) / 20.0
+		var blend: StandardMaterial3D = view._window_material_for(t)
+		var lum := 0.2126 * blend.albedo_color.r + 0.7152 * blend.albedo_color.g + 0.0722 * blend.albedo_color.b
+		var energy: float = blend.emission_energy_multiplier if blend.emission_enabled else 0.0
+		var expected_albedo: Color = view._window_day_material().albedo_color * lerpf(1.18, 0.14, smoothstep(0.0, 0.5, t))
+		warmth_steps_ok = warmth_steps_ok and blend.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and blend.emission_enabled \
+			and blend.albedo_color.is_equal_approx(expected_albedo) \
+			and is_equal_approx(energy, t) and energy >= warmth_prev_energy \
+			and (warmth_prev_lum < 0.0 or lum <= warmth_prev_lum + 0.001)
+		warmth_prev_energy = energy
+		warmth_prev_lum = lum
+	_check(warmth_steps_ok, "Intermediate warm windows crossfade albedo day to dark night tint by warmth 0.5 with emission growing in 1/20 steps")
+	await _window_warmth_polish_checks(view)
+	view.painted_shadows = was_painted
+	_world._set_day_phase("day")
+	_world.set_day_auto(false)
+	# Deferred 2D redraws flush exactly once on the way back to the map.
+	_world.set_day_auto(true, 20)
+	_world.advance_day_clock(600.0)
+	_check(_world._light_dirty_2d, "Automatic advance in 3D leaves the 2D redraws deferred")
+	var full_at_leave: int = _world.full_environment_applies
+	await _leave_to_map(toolbar)
+	await process_frame
+	await process_frame
+	_check(not _world._light_dirty_2d and _world.full_environment_applies == full_at_leave + 1, "Returning to the 2D map flushes the deferred redraws with one full apply")
+	var atmosphere = _world.get_children().filter(func(node): return node.get_script() == Main.Atmosphere)[0]
+	var params: Dictionary = atmosphere.params()
+	_check(float(params.get("lights", 0.0)) > 0.01, "2D lamp glow follows the flushed light state")
+	# Restore the manual day the function found (the sky-panel checks
+	# after this one run fine from the map, as they did before II-C).
+	_world._set_day_phase("day")
+	_world.set_day_auto(false)
+	# 0.38.0 anchor (pixel-diff task): manual Day and Evening must apply
+	# exactly the 0.38.0 environment and light constants through BOTH
+	# paths (DayLight sample with soft daylight on, legacy branch with
+	# it off), including the ground-light estimates the horizon ring
+	# divides by. Evening ignores the soft toggle in both revs.
+	_world._set_weather("clear")
+	var anchor_cases := [
+		["day", true, Color("c5d0df"), 0.49, Color("fff0db"), 0.27, Color("86b6e4"), Color("dcebf0"), Color(1.10, 1.14, 1.09), Color(1.69, 1.85, 1.43), -55.0],
+		["day", false, Color("b9c9e6"), 0.41, Color("ffeccc"), 0.36, Color("86b6e4"), Color("dcebf0"), Color(1.15, 1.18, 1.08), Color(1.77, 1.92, 1.41), -55.0],
+		["evening", true, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
+		["evening", false, Color("b6bfd7"), 0.32, Color("efbb94"), 0.28, Color("46598c"), Color("c99f9d"), Color(0.59, 0.48, 0.47), Color(0.80, 0.70, 0.59), -22.0],
+	]
+	# Force one clean apply of the manual sample before the anchor: the
+	# quantized env key ignores alpha, and an automatic sample's colors
+	# carry alpha 2 (DayLight blends onto an alpha-1 base color), so a
+	# hot-path skip could leave those alphas in the environment.
+	view._environment_set = false
+	view._env_last_key = []
+	view._env_last_revision = -1
+	view._env_pending_key = []
+	view._sync_environment()
+	for ac in anchor_cases:
+		view.soft_daylight = bool(ac[1])
+		_world._set_day_phase(ac[0])
+		view._env_last_apply_msec = 0
+		view._sync_environment()
+		var env: Environment = view.environment
+		var tag := "%s soft=%s" % [ac[0], ac[1]]
+		_check(env.ambient_light_color == ac[2] and is_equal_approx(env.ambient_light_energy, ac[3]), "0.38.0 anchor %s ambient (%s/%.2f, got %s/%.2f)" % [tag, ac[2], ac[3], env.ambient_light_color, env.ambient_light_energy])
+		_check(view.sun.light_color == ac[4] and is_equal_approx(view._sun_energy, ac[5]), "0.38.0 anchor %s sun (%s/%.2f, got %s/%.2f)" % [tag, ac[4], ac[5], view.sun.light_color, view._sun_energy])
+		_check(is_equal_approx(view.sun.rotation_degrees.x, ac[10]), "0.38.0 anchor %s sun pitch (got %.1f)" % [tag, view.sun.rotation_degrees.x])
+		_check(view._ground_lit == ac[8] and view._ground_far_lit == ac[9], "0.38.0 anchor %s ground light estimates (got %s/%s)" % [tag, view._ground_lit, view._ground_far_lit])
+		_check(view._horizon_color == ac[7] and env.background_color == ac[7], "0.38.0 anchor %s horizon color (got %s)" % [tag, view._horizon_color])
+		_check(view._sky_material.sky_top_color == ac[6] and view._sky_material.sky_horizon_color == ac[7], "0.38.0 anchor %s sky colors (got %s/%s)" % [tag, view._sky_material.sky_top_color, view._sky_material.sky_horizon_color])
+	view.soft_daylight = true
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	# Horizon gradient texture (review P2): the material never wraps the
+	# gradient, a light change reuses the one image/texture through
+	# update() (zero new allocations), and a far-light-only change still
+	# rewrites the gradient (every input is in the cache key).
+	_check(view._horizon_std_material != null and not view._horizon_std_material.texture_repeat, "Horizon gradient texture does not wrap (repeat disabled)")
+	var hz_creates: int = view.horizon_texture_creates
+	var hz_updates: int = view.horizon_texture_updates
+	var hz_texture = view._horizon_std_material.albedo_texture
+	_world._set_day_phase("evening")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+	_check(view.horizon_texture_creates == hz_creates and view.horizon_texture_updates > hz_updates and view._horizon_std_material.albedo_texture == hz_texture, "Light change updates the horizon texture in place (%d creates, %d updates)" % [view.horizon_texture_creates, view.horizon_texture_updates])
+	hz_updates = view.horizon_texture_updates
+	var hz_far_before: Color = view._ground_far_lit
+	view._ground_far_lit = hz_far_before * 0.9
+	view._build_horizon()
+	_check(view.horizon_texture_updates > hz_updates and view.horizon_texture_creates == hz_creates, "Far-light-only change rewrites the horizon gradient")
+	view._ground_far_lit = hz_far_before
+	_world._set_day_phase("day")
+	view._env_last_apply_msec = 0
+	view._sync_environment()
+
+
+## Polish pass, warm windows: one shaded glass with growing warm
+## emission across the whole 0..1 warmth range (full Night included),
+## softer and less saturated than the legacy unshaded amber, with a
+## mullion/gradient texture; the Day endpoint stays the exact 0.38.0
+## glass. Representative brightness uses the EFFECTIVE albedo
+## (albedo colour x sampled albedo-texture average, so the dark
+## tint of the first polish iteration shows up here) at a fixed
+## ambient weight plus effective emission x energy: the pane must
+## never dip below half the day-glass brightness at any warmth
+## (the low-warmth near-black regression) and never drop between
+## adjacent sampled steps (0, 0.02, 0.05 .. 1).
+
+func _window_warmth_polish_checks(view) -> void:
+	var day_mat: StandardMaterial3D = view._window_material_for(0.0)
+	_check(day_mat == view._window_day_material() and day_mat.albedo_color == Color("86b8c1") and not day_mat.emission_enabled and day_mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED, "Warmth 0 keeps the exact 0.38.0 day window glass")
+	var tex_avg := func(tex) -> float:
+		if tex == null:
+			return 1.0
+		var img: Image = tex.get_image()
+		var sum := 0.0
+		var n := 0
+		for yy in range(0, img.get_height(), 4):
+			for xx in range(0, img.get_width(), 4):
+				var px := img.get_pixel(xx, yy)
+				sum += 0.2126 * px.r + 0.7152 * px.g + 0.0722 * px.b
+				n += 1
+		return sum / float(maxi(n, 1))
+	var continuous := true
+	var same_mat := true
+	var warm_ref: Material = null
+	var prev_total := -1.0
+	var day_total := -1.0
+	var min_total := 1e9
+	var monotonic_all := true
+	var max_step := 0.0
+	var samples: Array = [0.0, 0.02]
+	for step in range(1, 21):
+		samples.append(float(step) / 20.0)
+	for idx in samples.size():
+		var t: float = samples[idx]
+		var mat: StandardMaterial3D = view._window_material_for(t)
+		var total := (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * float(tex_avg.call(mat.albedo_texture)) * 0.35
+		if mat.emission_enabled:
+			total += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * float(tex_avg.call(mat.emission_texture)) * mat.emission_energy_multiplier
+		if idx == 0:
+			day_total = total
+		min_total = minf(min_total, total)
+		if prev_total >= 0.0:
+			max_step = maxf(max_step, absf(total - prev_total))
+			continuous = continuous and absf(total - prev_total) <= 0.09
+			monotonic_all = monotonic_all and total >= prev_total - 0.001
+		prev_total = total
+		if t > 0.02:
+			if warm_ref == null:
+				warm_ref = mat
+			same_mat = same_mat and mat == warm_ref
+			continuous = continuous and mat.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED and mat.emission_enabled and is_equal_approx(mat.emission_energy_multiplier, t)
+	_check(continuous and monotonic_all, "Window warmth effective brightness never drops between adjacent samples (0, 0.02, 0.05..1) and stays continuous (max step %.3f)" % max_step)
+	_check(min_total >= day_total * 0.5, "Window warmth never dips below half the day-glass brightness at any warmth (min %.3f vs day %.3f; low-warmth regression guard)" % [min_total, day_total])
+	_check(same_mat and view._window_material_for(1.0) == view._window_night_material(), "Every warmth above 0.02 (full Night included) uses the one warm window material")
+	# Per-texel first-step continuity (review P2 round 3): glass and
+	# mullion brightness separately (not the texture average) must not
+	# jump between warmth 0, 0.02, 0.05, 0.1, 0.2, and neither may dip
+	# below half the day glass. The full-pattern texture previously
+	# dropped the mullion to ~half day brightness in the first step.
+	var texel_lum := func(mat, px, py) -> float:
+		if mat.albedo_texture == null:
+			return 1.0
+		var img: Image = mat.albedo_texture.get_image()
+		var p := img.get_pixel(px, py)
+		return 0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b
+	var eff_of := func(mat, texel) -> float:
+		var tot: float = (0.2126 * mat.albedo_color.r + 0.7152 * mat.albedo_color.g + 0.0722 * mat.albedo_color.b) * texel * 0.35
+		if mat.emission_enabled:
+			tot += (0.2126 * mat.emission.r + 0.7152 * mat.emission.g + 0.0722 * mat.emission.b) * texel * mat.emission_energy_multiplier
+		return tot
+	var glass_px := Vector2i(int(0.25 * 96), int(0.125 * 96))
+	var mull_px := Vector2i(int((1.0 / 6.0) * 96), int(0.125 * 96))
+	var prev_glass := -1.0
+	var prev_mull := -1.0
+	var day_glass := -1.0
+	var jump_glass := 0.0
+	var jump_mull := 0.0
+	var min_glass := 1e9
+	var min_mull := 1e9
+	for t in [0.0, 0.02, 0.05, 0.1, 0.2]:
+		var m: StandardMaterial3D = view._window_material_for(t)
+		var eg := float(eff_of.call(m, float(texel_lum.call(m, glass_px.x, glass_px.y))))
+		var em := float(eff_of.call(m, float(texel_lum.call(m, mull_px.x, mull_px.y))))
+		if day_glass < 0.0:
+			day_glass = eg
+		if prev_glass >= 0.0:
+			jump_glass = maxf(jump_glass, absf(eg - prev_glass))
+			jump_mull = maxf(jump_mull, absf(em - prev_mull))
+		prev_glass = eg
+		prev_mull = em
+		min_glass = minf(min_glass, eg)
+		min_mull = minf(min_mull, em)
+	_check(jump_glass <= 0.05 and jump_mull <= 0.05, "Window glass and mullion texels separately show no step over 0.05 between warmth 0, 0.02, 0.05, 0.1, 0.2 (glass %.3f mullion %.3f)" % [jump_glass, jump_mull])
+	_check(min_glass >= day_glass * 0.5 and min_mull >= day_glass * 0.5, "Window glass and mullion texels never dip below half the day glass in the first warmth steps (min glass %.3f mullion %.3f vs day %.3f)" % [min_glass, min_mull, day_glass])
+	# Worker-bake lifecycle (review P2 round 5): discarding the tasks
+	# (3D close path) leaves none pending; a sweep BEFORE the worker
+	# finishes falls back without crash and without main-thread pixel
+	# baking (uploads only ever happen for adopted worker images, so
+	# main uploads never exceed adopted images); after completion the
+	# sweep there and back creates nothing new on either thread.
+	view._discard_window_bake_tasks()
+	_check(view._window_pending_tasks() == 0, "Discarding window bake tasks on 3D close leaves none pending (got %d)" % view._window_pending_tasks())
+	view._start_window_bake()
+	var pre_ok := true
+	for step in range(0, 21):
+		var pm: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
+		pre_ok = pre_ok and pm != null
+	_check(pre_ok and view._window_main_bakes <= view._window_worker_bakes, "Pre-completion sweep falls back without crash and without main-thread pixel baking (main uploads %d, worker images %d)" % [view._window_main_bakes, view._window_worker_bakes])
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	_check(view._window_worker_bakes == 21, "Window pane images all finish on worker threads after restart (got %d/21)" % view._window_worker_bakes)
+	var refs_ok := true
+	for step in range(0, 21):
+		var mm: StandardMaterial3D = view._window_material_for(float(step) / 20.0)
+		if step >= 1:
+			refs_ok = refs_ok and mm.albedo_texture != null and mm.albedo_texture == mm.emission_texture
+	_check(refs_ok, "Every warm step shares one pane texture for albedo and emission (worker-baked step images)")
+	var main_after_first_sweep: int = view._window_main_bakes
+	for step in range(20, -1, -1):
+		view._window_material_for(float(step) / 20.0)
+	_check(view._window_main_bakes == main_after_first_sweep and view._window_worker_bakes == 21, "Post-completion sweep there and back creates nothing new on either thread (main uploads %d, worker images %d)" % [view._window_main_bakes, view._window_worker_bakes])
+	# Build-time exact texture (review P3 round 7), deterministic via
+	# the hold switch: a fresh 3D build at warmth 0.05 and at full
+	# Night synchronously bakes ONLY the current step, so through the
+	# real `_sync_night_windows` path the batch carries the exact
+	# step texture with the worker held back, and worker delivery
+	# afterwards changes no texture reference and no brightness.
+	# Stepping UP with the worker held reuses the lower finished
+	# step (never higher) within the 0.05 continuity bound.
+	var saved_sample = _world.world_state.day_light_sample
+	for spec in [[0.05, 1, "morning"], [1.0, 20, "night"]]:
+		var inten: float = spec[0]
+		var step_i: int = spec[1]
+		var phase_name: String = spec[2]
+		view._discard_window_bake_tasks()
+		view._window_hold_steps = []
+		for hs in 21:
+			view._window_hold_steps.append(hs)
+		_world.world_state.day_light_sample = {"phase": phase_name, "phase_blend": {phase_name: 1.0}, "lights_on": true, "window_warmth": inten}
+		view._build_window_batch()
+		view._sync_night_windows()
+		_world.world_state.day_light_sample = saved_sample
+		var bmat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+		var btex = bmat.albedo_texture if bmat != null else null
+		var bg := float(eff_of.call(bmat, float(texel_lum.call(bmat, glass_px.x, glass_px.y)))) if bmat != null else -1.0
+		var bm := float(eff_of.call(bmat, float(texel_lum.call(bmat, mull_px.x, mull_px.y)))) if bmat != null else -1.0
+		_check(view._window_build_bakes == (1 if step_i == 1 else 2), "3D build synchronously bakes step 1 plus the current step only (build bakes %d at warmth %.2f)" % [view._window_build_bakes, inten])
+		_check(bmat != null and btex != null and btex == view._window_texture_for_step(step_i), "Right after build at warmth %.2f the batch carries the exact step texture with the worker held back" % inten)
+		view._window_hold_steps = []
+		for i in 900:
+			view._poll_window_bake()
+			if view._window_worker_bakes >= 21:
+				break
+			await process_frame
+		_world.world_state.day_light_sample = {"phase": phase_name, "phase_blend": {phase_name: 1.0}, "lights_on": true, "window_warmth": inten}
+		view._sync_night_windows()
+		_world.world_state.day_light_sample = saved_sample
+		var amat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+		var ag := float(eff_of.call(amat, float(texel_lum.call(amat, glass_px.x, glass_px.y)))) if amat != null else -1.0
+		var am := float(eff_of.call(amat, float(texel_lum.call(amat, mull_px.x, mull_px.y)))) if amat != null else -1.0
+		_check(amat != null and amat.albedo_texture == btex, "Worker delivery at warmth %.2f changes no texture reference" % inten)
+		_check(absf(ag - bg) <= 0.001 and absf(am - bm) <= 0.001, "Worker delivery at warmth %.2f changes no glass or mullion brightness (glass %.3f->%.3f mullion %.3f->%.3f)" % [inten, bg, ag, bm, am])
+	# Step up 0.05 -> 0.1 with the worker held: lower step stands in.
+	view._discard_window_bake_tasks()
+	view._window_hold_steps = []
+	for hs in 21:
+		view._window_hold_steps.append(hs)
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.05}
+	view._build_window_batch()
+	view._sync_night_windows()
+	_world.world_state.day_light_sample = saved_sample
+	var low_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	var low_tex = low_mat.albedo_texture if low_mat != null else null
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.1}
+	view._sync_night_windows()
+	_world.world_state.day_light_sample = saved_sample
+	var up_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	var up_g := float(eff_of.call(up_mat, float(texel_lum.call(up_mat, glass_px.x, glass_px.y)))) if up_mat != null else -1.0
+	var up_m := float(eff_of.call(up_mat, float(texel_lum.call(up_mat, mull_px.x, mull_px.y)))) if up_mat != null else -1.0
+	_check(up_mat != null and up_mat.albedo_texture == low_tex and low_tex != null, "Step-up with worker held reuses the lower finished step's texture, never a higher one")
+	view._window_hold_steps = []
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	var exact2: StandardMaterial3D = view._window_material_for(0.1)
+	var ex_g := float(eff_of.call(exact2, float(texel_lum.call(exact2, glass_px.x, glass_px.y))))
+	var ex_m := float(eff_of.call(exact2, float(texel_lum.call(exact2, mull_px.x, mull_px.y))))
+	_check(absf(up_g - ex_g) <= 0.05 and absf(up_m - ex_m) <= 0.05, "Step-up glass and mullion brightness jump vs the exact step is at most 0.05 (glass %.3f mullion %.3f)" % [absf(up_g - ex_g), absf(up_m - ex_m)])
+	# Day build -> first warm step (review P3 round 8): with steps
+	# >= 2 held back, a build at intensity 0 still sync-bakes step 1,
+	# so jumping straight to 0.05 glows immediately on step 1's
+	# texture at the requested emission — no day-glass wait.
+	view._discard_window_bake_tasks()
+	view._window_hold_steps = []
+	for hs in range(2, 21):
+		view._window_hold_steps.append(hs)
+	_world.world_state.day_light_sample = {"phase": "day", "lights_on": true}
+	view._build_window_batch()
+	_world.world_state.day_light_sample = saved_sample
+	_check(view._window_build_bakes == 1, "Day build synchronously bakes only step 1 (got %d)" % view._window_build_bakes)
+	_world.world_state.day_light_sample = {"phase": "morning", "phase_blend": {"morning": 1.0}, "lights_on": true, "window_warmth": 0.05}
+	view._sync_night_windows()
+	_world.world_state.day_light_sample = saved_sample
+	var jump_mat: StandardMaterial3D = view._night_windows.material_override if view._night_windows != null else null
+	_check(jump_mat != null and jump_mat == view._window_night_material() and jump_mat.emission_enabled and jump_mat.emission_energy_multiplier > 0.0, "Day->0.05 jump with steps >=2 held glows immediately (warm material, no day-glass wait)")
+	_check(jump_mat != null and jump_mat.albedo_texture != null and jump_mat.albedo_texture == view._window_texture_for_step(1), "Day->0.05 jump uses the always-ready step 1 texture")
+	view._window_hold_steps = []
+	for i in 900:
+		view._poll_window_bake()
+		if view._window_worker_bakes >= 21:
+			break
+		await process_frame
+	var warm: StandardMaterial3D = view._window_material_for(1.0)
+	var legacy := Scenery.window_night_color()
+	var sat_of := func(c: Color) -> float:
+		var hi := maxf(c.r, maxf(c.g, c.b))
+		return (hi - minf(c.r, minf(c.g, c.b))) / hi if hi > 0.0 else 0.0
+	# Compare in rendered space: the Compatibility renderer outputs
+	# linear emission x pane texture (~0.9) directly (MULTIPLY
+	# operator), and the legacy amber renders clipped at
+	# (1.0, 0.92, 0.44).
+	var warm_rendered := Color(warm.emission.r * 0.9, warm.emission.g * 0.9, warm.emission.b * 0.9)
+	var legacy_rendered := Color(minf(legacy.r, 1.0), minf(legacy.g, 1.0), legacy.b)
+	_check(warm_rendered.get_luminance() < legacy_rendered.get_luminance() and warm_rendered.get_luminance() > 0.35 and sat_of.call(warm_rendered) < sat_of.call(legacy_rendered), "Warm window emission renders softer and less saturated than the legacy amber but still bright (lum %.2f vs %.2f)" % [warm_rendered.get_luminance(), legacy_rendered.get_luminance()])
+	var tex_ok := warm.albedo_texture != null and warm.emission_texture != null
+	var bar_dark := false
+	if tex_ok:
+		var img := warm.emission_texture.get_image()
+		var corner := img.get_pixel(4, 4).r
+		var bar := img.get_pixel(img.get_width() / 2, img.get_height() / 4).r
+		bar_dark = corner > 0.5 and bar < corner * 0.8
+	_check(tex_ok and bar_dark, "Warm window glass carries the mullion/gradient texture (no extra draw calls)")
+
+
+## Automatic seasons across views: the countdown alone never rebuilds the
+## 3D world, switching 2D/3D neither resets nor hurries it, and crossing into
+## a new season rebuilds the 3D world in that season while 3D is showing.
+
+func _time_sky_fix_checks() -> void:
+	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var SkyTime = preload("res://scripts/astronomy/sky_time.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	_world._set_season("summer")
+	_world.set_day_auto(true, 10)
+	# (1) Wrap with season_auto held at a fixed fraction (the seasonal
+	# date does not move during the wrap): JD must cross monotonically.
+	_world._set_season_auto(true)
+	_world._season_auto_remaining = _world.season_auto_interval_seconds() * 0.5
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	var jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var date_before: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(6.0)
+	var jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var date_after: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var shifted_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(date_before[0]), int(date_before[1]), int(date_before[2]), 12, 0, 0.0, 0) + 1.0)
+	var expect_next := [int(shifted_fields["year"]), int(shifted_fields["month"]), int(shifted_fields["day"])]
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and date_after == expect_next and time.day_date_offset == 0,
+		"Day wrap under held season_auto rolls the date and keeps the JD monotonic (step %.1f s, offset %d)" % [(jd_after - jd_before) * 86400.0, time.day_date_offset])
+	# Same wrap without season_auto (the control case of the same rule).
+	_world._set_season_auto(false)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	jd_before = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(6.0)
+	jd_after = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(jd_after > jd_before and (jd_after - jd_before) * 86400.0 < 7200.0 and time.day_date_offset == 0,
+		"Day wrap without season_auto rolls the date and keeps the JD monotonic (step %.1f s)" % ((jd_after - jd_before) * 86400.0))
+	# (1b) Review fix3 P1: the FIRST NORMAL frame (`_process`, not the
+	# forced `advance_day_clock`) after a wrap must already resolve
+	# against the new date's events. The sample timer is held below
+	# the 250 ms sampling gate, so no `_refresh_day_light` runs in
+	# this frame: if the wrap only published progress+date and left
+	# the events for the next sample, this frame would resolve the
+	# new ~0 progress against the old boundaries and land almost a
+	# day in the past.
+	_world._set_season_auto(false)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._day_progress = 0.99
+	time.set_clock_progress(0.99)
+	_world._refresh_day_light(true)
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	var frame_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var frame_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(frame_after > frame_before and (frame_after - frame_before) * 86400.0 < 600.0 and time.day_date_offset == 0,
+		"First normal _process frame after the wrap publishes new events atomically (step %.1f s, offset %d)" % [(frame_after - frame_before) * 86400.0, time.day_date_offset])
+	# (2b) Review fix3 P1: several whole seasons with the automatic
+	# day at 10 min — the JD never runs backwards and the civil date
+	# stays inside the running season's window ± 1 day at every
+	# sample (the former cumulative wrap offset drifted out of the
+	# window across season transitions). The preview override
+	# shortens one season to 120 s so the run covers many seasons
+	# and day wraps; the production ratio is wider still (slowest
+	# season 20 min vs fastest day 10 min ≈ 45 seasonal days per
+	# day cycle).
+	var saved_override: float = _world.season_cycle_override_seconds
+	var saved_cycle_year: int = time._cycle_year
+	var saved_last_season: String = time._last_season
+	_world.season_cycle_override_seconds = 120.0
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	_world.set_day_auto(true, 10)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	var drift_prev := -INF
+	var drift_ok := true
+	var drift_detail := ""
+	var drift_seasons: Dictionary = {}
+	var drift_wraps := 0
+	var drift_prev_progress: float = _world._day_progress
+	for step in 60:
+		_world.advance_season_cycle(60.0)
+		_world.advance_day_clock(60.0)
+		if _world._day_progress < drift_prev_progress - 0.5:
+			drift_wraps += 1
+		drift_prev_progress = _world._day_progress
+		drift_seasons[_world._season] = true
+		var drift_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if drift_jd < drift_prev - 1e-7:
+			drift_ok = false
+			drift_detail = "JD backwards at step %d" % step
+			break
+		drift_prev = drift_jd
+		var drift_window: Dictionary = time._season_window_jd(_world._season, time.anchor_year + time._cycle_year)
+		var drift_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var drift_noon := SkyMath.julian_date(int(drift_date[0]), int(drift_date[1]), int(drift_date[2]), 12, 0, 0.0, 0)
+		var drift_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var drift_dev := drift_noon - SkyMath.julian_date(int(drift_base[0]), int(drift_base[1]), int(drift_base[2]), 12, 0, 0.0, 0)
+		if drift_dev > 1.0 + 1e-6 or drift_dev < -1e-6:
+			drift_ok = false
+			drift_detail = "used date %.1f days from seasonal date at step %d (drift)" % [drift_dev, step]
+			break
+		if drift_noon < float(drift_window["start"]) - 1.0 or drift_noon > float(drift_window["end"]) + 1.0:
+			drift_ok = false
+			drift_detail = "date %s outside %s window +/-1 day at step %d" % [str(drift_date), _world._season, step]
+			break
+	_check(drift_ok and drift_seasons.size() == 4 and drift_wraps >= 4,
+		"Season-auto drift: monotonic JD and date in window over several seasons at 10-min day (seasons %d, wraps %d, %s)" % [drift_seasons.size(), drift_wraps, drift_detail])
+	_world.season_cycle_override_seconds = saved_override
+	_world._set_season_auto(false)
+	# The drift run legitimately advanced the season-cycle year
+	# (winter -> spring wraps in SkyTime); restore it so the DST
+	# panel cases below stay in 2026 as they set up to be.
+	time._cycle_year = saved_cycle_year
+	time._last_season = saved_last_season
+	# (1c) Review fix3 corrected rule at Main level: the SECOND and
+	# THIRD wraps under season_auto (20-min summer, 10-min day) on
+	# adjacent NORMAL `_process` frames (sample timer held below the
+	# sampling gate). Between stages the seasonal remaining jumps
+	# forward to simulate the seasonal date advancing during the
+	# cycle; the former wrap-assigned pin rewound the used date at
+	# wrap 2 and sent the JD back almost a day. Each stage: remaining
+	# -> seasonal date, expected used date after the wrap frame.
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	_world._set_season_auto_minutes(20)
+	_world.set_day_auto(true, 10)
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	var floor_ok := true
+	var floor_detail := ""
+	var floor_stages := [
+		[900.0, [2026, 6, 25]],
+		[285.0, [2026, 8, 11]],
+		[156.0, [2026, 8, 21]],
+	]
+	for stage in floor_stages:
+		_world._season_auto_remaining = float(stage[0])
+		_world._day_progress = 0.9999
+		time.set_clock_progress(0.9999)
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		var floor_jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_sample_timer = 0.0
+		_world._day_snap = false
+		_world._process(0.1)
+		var floor_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var floor_date_now: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		if not (floor_jd_after > floor_jd_before and (floor_jd_after - floor_jd_before) * 86400.0 < 600.0 and floor_date_now == stage[1]):
+			floor_ok = false
+			floor_detail = "remaining %s: step %.1f s, date %s (want %s)" % [str(stage[0]), (floor_jd_after - floor_jd_before) * 86400.0, str(floor_date_now), str(stage[1])]
+			break
+	_check(floor_ok, "Second/third wraps under season_auto stay monotonic on normal frames (20-min summer, 10-min day; %s)" % floor_detail)
+	# (2c) Turning season_auto OFF mid-summer is a season-date source
+	# change: the cycle floor resets to the new (mid-season) date, so
+	# the next wrap lands one day past mid-season instead of jumping
+	# weeks forward from the flowing seasonal date. A manual season
+	# pick resets the same way (used date = new seasonal base).
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	_world._season_auto_remaining = 240.0
+	_world._day_events_key = ""
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	_world._refresh_day_light(true)
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var reset_date_auto: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._set_season_auto(false)
+	_world._day_events_key = ""
+	_world._day_progress = 0.9999
+	time.set_clock_progress(0.9999)
+	_world._refresh_day_light(true)
+	var reset_jd_before: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_sample_timer = 0.0
+	_world._day_snap = false
+	_world._process(0.1)
+	var reset_jd_after: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var reset_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(reset_date_auto == [2026, 8, 14] and reset_date == [2026, 7, 18] and reset_jd_after > reset_jd_before and (reset_jd_after - reset_jd_before) * 86400.0 < 600.0,
+		"Turning season_auto off resets the cycle floor (auto date %s, after off+wrap %s, step %.1f s)" % [str(reset_date_auto), str(reset_date), (reset_jd_after - reset_jd_before) * 86400.0])
+	_world._set_season("winter")
+	var pick_base: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var pick_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(pick_date == pick_base, "Manual season pick resets the used date to the new seasonal base (%s vs %s)" % [str(pick_date), str(pick_base)])
+	# Back to summer so the season-cycle tracking state matches the
+	# pre-block state the DST panel cases below set up from (a winter
+	# -> spring pick there would advance the cycle year).
+	_world._set_season("summer")
+	_world._set_season_auto_minutes(10)
+	# (1d) Review fix3 point 1: the cycle floor governs only the game
+	# source. A winter floor far in the future (2027-02-27)
+	# must not pull a custom summer date back to winter events —
+	# neither directly after switching the source fields, nor after
+	# the preference funnel resets the floor.
+	_world._set_season("winter")
+	_world._set_day_phase("day")
+	time.day_date_offset = 0
+	time._cycle_floor = [2027, 2, 27]
+	_world.sky_state.set_custom_datetime(2026, 6, 21, 12, 0, 0, 120)
+	_world._day_events_key = ""
+	# Through Morning and back: re-picking the same "day" phase alone
+	# would not recompute the manual anchor.
+	_world._set_day_phase("morning")
+	_world._set_day_phase("day")
+	var summer_events: Dictionary = SunMoon.sun_events(2026, 6, 21, 49.0, 16.0, 120, true)
+	var custom_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((custom_jd - float(summer_events["transit_jd_utc"])) * 86400.0 + 7200.0) < 3.0, "Custom summer date anchors Day at summer transit despite winter floor")
+	_world._apply_sky_preference()
+	_world._set_day_phase("day")
+	custom_jd = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((custom_jd - float(summer_events["transit_jd_utc"])) * 86400.0 + 7200.0) < 3.0, "Preference funnel keeps Day anchored at custom summer transit")
+	_world.sky_state.time_mode = "game"
+	_world._apply_sky_preference()
+	var game_date1: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var game_base1: Array = time._base_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(game_date1 == game_base1, "Returning to game source starts from its seasonal date (floor reset at source change)")
+	# (2d) Review fix3 point 2: undo that re-enables season_auto must
+	# publish the FINAL state's Sun events before the first normal
+	# frame. EntityState samples during apply with the pre-restart
+	# countdown; the forced ensure+resample after the final floor
+	# reset makes the stored events key match the final used date
+	# immediately on undo return, and the next `_process` frame
+	# across a wrap steps only minutes.
+	var world2 = await TestSupport.fresh_world(self, null, true)
+	world2.sky_state.time_mode = "game"
+	world2.sky_state.latitude_deg = 49.0
+	world2.sky_state.longitude_deg = 16.0
+	world2._set_season("summer")
+	world2._set_season_auto(true)
+	world2._set_season_auto_minutes(20)
+	world2._season_auto_remaining = 300.0
+	world2.set_day_auto(true, 10)
+	world2._refresh_day_light(true)
+	world2._set_season_auto(false)
+	var undo_pre_ok: bool = world2._season_auto == false
+	world2._undo_last_track()
+	var undo_date: Array = world2.sky_state.time.clock_civil_date(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	var undo_key: String = world2._day_key_for_date(undo_date)
+	_check(undo_pre_ok and world2._season_auto and world2._day_events_key == undo_key, "Undo re-enabling season_auto publishes final events immediately (key %s vs %s, date %s)" % [world2._day_events_key, undo_key, str(undo_date)])
+	world2._day_progress = 0.9999
+	world2.sky_state.time.set_clock_progress(0.9999)
+	var undo_jd_before: float = world2.sky_state.resolve_jd_utc(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	world2._day_sample_timer = 0.0
+	world2._day_snap = false
+	world2._process(0.1)
+	var undo_jd_after: float = world2.sky_state.resolve_jd_utc(world2._season, world2._season_auto, world2._season_progress_for_sky())
+	_check(undo_jd_after > undo_jd_before and (undo_jd_after - undo_jd_before) * 86400.0 < 600.0, "First normal frame after undo uses the new boundaries (step %.1f s)" % ((undo_jd_after - undo_jd_before) * 86400.0))
+	world2.queue_free()
+	await process_frame
+	await process_frame
+	_world._set_season("summer")
+	# (2) Panel DST formatting: spring-forward morning (displayed CET,
+	# sunrise already CEST) and fall-back day (displayed early CEST,
+	# sunset already CET). Expected texts are computed independently
+	# from the events with the EU offset at the event instant.
+	for dst_case in [
+		["spring", 0.3098, 0.03, 2026, 3, 29, "sunrise_jd_utc", "sunrise"],
+		["autumn", 0.599, 0.01, 2026, 10, 25, "sunset_jd_utc", "sunset"],
+	]:
+		_world._set_season(dst_case[0])
+		_world._set_season_auto(true)
+		_world._season_auto_remaining = _world.season_auto_interval_seconds() * (1.0 - float(dst_case[1]))
+		time.day_date_offset = 0
+		_world._day_events_key = ""
+		_world._day_progress = float(dst_case[2])
+		time.set_clock_progress(float(dst_case[2]))
+		_world._refresh_day_light(true)
+		var status: Dictionary = _world.sky_panel_status()
+		var dst_events: Dictionary = SunMoon.sun_events(int(dst_case[3]), int(dst_case[4]), int(dst_case[5]), 49.0, 16.0, 60, true)
+		var event_jd := float(dst_events[dst_case[6]])
+		var event_offset: int = SkyTime.eu_dst_offset_minutes_at_jd(event_jd)
+		var event_fields := SkyMath.calendar_from_julian_date(event_jd + float(event_offset) / 1440.0)
+		var expect_text := "%02d:%02d" % [int(event_fields["hour"]), int(event_fields["minute"])]
+		_check(int(event_fields["day"]) == int(dst_case[5]) and String(status[dst_case[7]]) == expect_text,
+			"Panel %s on the %s DST day uses the event offset (%s, expect %s)" % [dst_case[7], dst_case[0], str(status[dst_case[7]]), expect_text])
+	# (4) Unified jump threshold: a 150 s leap of the injected real
+	# clock is past 120 s (the shared threshold) but below the former
+	# 180 s JD threshold — the sample must flag exactly one new jump.
+	_world._set_season_auto(false)
+	_world.sky_state.time_mode = "real"
+	var leap_holder := {"unix": float(Time.get_unix_time_from_datetime_dict({"year": 2026, "month": 7, "day": 15, "hour": 12, "minute": 0, "second": 0}))}
+	_world.sky_state.time.real_now_provider = func(): return float(leap_holder["unix"])
+	_world.set_day_auto(true, 10)
+	_world._day_last_real_unix = 0.0
+	_world._day_snap = false
+	_world.advance_day_clock(1.0)
+	var jump_id0: int = _world._day_jump_id
+	leap_holder["unix"] = float(leap_holder["unix"]) + 150.0
+	_world.advance_day_clock(1.0)
+	_check(bool(_world.world_state.day_light_sample.get("time_jump", false)) and _world._day_jump_id == jump_id0 + 1 and not _world._day_snap,
+		"150 s real leap flags one unified time jump (id %d -> %d)" % [jump_id0, _world._day_jump_id])
+	_world.sky_state.time.real_now_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_day_phase("day")
+	_world._set_season("summer")
+
+
+## Panel DST in every time source (regression): the Obloha status
+## formats sunrise/sunset with the offset valid at the EVENT instant
+## on both 2026 transition days, for the real (injected now + EU
+## system zone, no per-instant offset provider) and hybrid
+## sources — the game source is covered in `_time_sky_fix_checks`.
+## A custom source with an explicit offset formats verbatim with
+## the entered offset instead (review P2).
+## Also: a hybrid day wrap at Main level rolls the date and
+## publishes the new events in the same step, and switching the
+## automatic day off lands in manual mode at the same instant.
+
+func _dst_panel_modes_checks() -> void:
+	var SunMoon = preload("res://scripts/astronomy/sun_moon.gd")
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var SkyTime = preload("res://scripts/astronomy/sky_time.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	_world._set_season("summer")
+	_world._set_season_auto(false)
+	time.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "Central Europe Standard Time"}
+	var event_text := func(events: Dictionary, key: String) -> String:
+		var event_jd := float(events[key])
+		var fields := SkyMath.calendar_from_julian_date(event_jd + float(SkyTime.eu_dst_offset_minutes_at_jd(event_jd)) / 1440.0)
+		return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
+	# Custom source with an explicit offset (review P2): the entered
+	# offset applies verbatim — spring sunrise reads +01:00 and
+	# autumn sunset reads +02:00, never the EU-rule counterpart.
+	var fixed_text := func(events: Dictionary, key: String, offset_minutes: int) -> String:
+		var event_jd := float(events[key])
+		var fields := SkyMath.calendar_from_julian_date(event_jd + float(offset_minutes) / 1440.0)
+		return "%02d:%02d" % [int(fields["hour"]), int(fields["minute"])]
+	_world.sky_state.set_custom_datetime(2026, 3, 29, 0, 30, 0.0, 60)
+	_world._set_day_phase("day")
+	var custom_spring: Dictionary = _world.sky_panel_status()
+	var spring_events: Dictionary = SunMoon.sun_events(2026, 3, 29, 49.0, 16.0, 60, false)
+	_check(String(custom_spring["date"]) == "29. 3. 2026" and String(custom_spring["sunrise"]) == fixed_text.call(spring_events, "sunrise_jd_utc", 60),
+		"Panel explicit custom spring: sunrise at the entered +01:00 (%s, expect %s)" % [str(custom_spring), fixed_text.call(spring_events, "sunrise_jd_utc", 60)])
+	_world.sky_state.set_custom_datetime(2026, 10, 25, 0, 30, 0.0, 120)
+	_world._set_day_phase("evening")
+	var custom_autumn: Dictionary = _world.sky_panel_status()
+	var autumn_events: Dictionary = SunMoon.sun_events(2026, 10, 25, 49.0, 16.0, 120, false)
+	_check(String(custom_autumn["date"]) == "25. 10. 2026" and String(custom_autumn["sunset"]) == fixed_text.call(autumn_events, "sunset_jd_utc", 120),
+		"Panel explicit custom autumn: sunset at the entered +02:00 (%s, expect %s)" % [str(custom_autumn), fixed_text.call(autumn_events, "sunset_jd_utc", 120)])
+	# Explicit custom in automatic mode shows the entered civil
+	# hour itself (22:30 at +01:00 in summer), not the EU reading.
+	_world.sky_state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 60)
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var custom_summer: Dictionary = _world.sky_panel_status()
+	_check(String(custom_summer["date"]) == "15. 7. 2026" and String(custom_summer["time"]) == "22:30",
+		"Panel explicit custom summer auto: entered 22:30 at +01:00 (%s)" % str(custom_summer))
+	# Implicit custom (review P2 round 2): fields entered without
+	# an explicit offset — fresh-install defaults switched to
+	# Vlastní untouched. Conversion and formatting share the EU
+	# rule, so the entered hour shows as entered in summer AND
+	# winter; the panel steppers then make it explicit.
+	_world.sky_state.time.custom_offset_explicit = false
+	_world.sky_state.utc_offset_minutes = 60
+	_world.sky_state.custom_year = 2026
+	_world.sky_state.custom_month = 7
+	_world.sky_state.custom_day = 15
+	_world.sky_state.custom_hour = 22
+	_world.sky_state.custom_minute = 30
+	_world.sky_state.custom_second = 0.0
+	_world._refresh_day_light(true)
+	var implicit_summer: Dictionary = _world.sky_panel_status()
+	_check(String(implicit_summer["date"]) == "15. 7. 2026" and String(implicit_summer["time"]) == "22:30",
+		"Panel implicit custom summer: entered 22:30 shows 22:30 (%s)" % str(implicit_summer))
+	_world.sky_state.custom_month = 1
+	_world._refresh_day_light(true)
+	var implicit_winter: Dictionary = _world.sky_panel_status()
+	_check(String(implicit_winter["date"]) == "15. 1. 2026" and String(implicit_winter["time"]) == "22:30",
+		"Panel implicit custom winter: entered 22:30 shows 22:30 (%s)" % str(implicit_winter))
+	_world.sky_state.custom_month = 3
+	_world.sky_state.custom_day = 28
+	_world._refresh_day_light(true)
+	_world._sky_panel.open(_world)
+	_world._sky_panel.press("custom_day_plus")
+	var stepped_day: Dictionary = _world.sky_panel_status()
+	_check(String(stepped_day["date"]) == "29. 3. 2026" and String(stepped_day["time"]) == "22:30" and _world.sky_state.time.custom_offset_explicit,
+		"Panel custom day step across spring DST: explicit entered 22:30 on 29. 3. (%s)" % str(stepped_day))
+	_world._sky_panel.press("custom_hour_plus")
+	var stepped_hour: Dictionary = _world.sky_panel_status()
+	_check(String(stepped_hour["time"]) == "23:30",
+		"Panel custom hour step: entered 23:30 shows 23:30 (%s)" % str(stepped_hour))
+	_world._sky_panel.close()
+	# Real source with injected now (no offset provider): the live
+	# system bias must not rewrite the event across the transition.
+	var real_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)}
+	_world.sky_state.time_mode = "real"
+	time.real_now_provider = func() -> float: return float(real_holder["unix"])
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var real_spring: Dictionary = _world.sky_panel_status()
+	_check(real_spring["time"] == "01:30" and String(real_spring["sunrise"]) == event_text.call(spring_events, "sunrise_jd_utc"),
+		"Panel real spring before the jump: CET display, CEST sunrise (%s, expect %s)" % [str(real_spring), event_text.call(spring_events, "sunrise_jd_utc")])
+	real_holder["unix"] = SkyMath.unix_from_calendar(2026, 10, 25, 0, 30, 0.0, 0)
+	_world._refresh_day_light(true)
+	var real_autumn: Dictionary = _world.sky_panel_status()
+	_check(real_autumn["time"] == "02:30" and String(real_autumn["sunset"]) == event_text.call(autumn_events, "sunset_jd_utc"),
+		"Panel real autumn before the fall-back: CEST display, CET sunset (%s, expect %s)" % [str(real_autumn), event_text.call(autumn_events, "sunset_jd_utc")])
+	# Hybrid source on both transition days.
+	_world.sky_state.time_mode = "real_date_game_time"
+	real_holder["unix"] = SkyMath.unix_from_calendar(2026, 3, 29, 12, 0, 0.0, 0)
+	time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_events_key = ""
+	_world._day_progress = 0.03
+	time.set_clock_progress(0.03)
+	_world._refresh_day_light(true)
+	var hybrid_spring: Dictionary = _world.sky_panel_status()
+	_check(String(hybrid_spring["date"]) == "29. 3. 2026" and String(hybrid_spring["sunrise"]) == event_text.call(spring_events, "sunrise_jd_utc"),
+		"Panel hybrid spring: CEST sunrise on 29. 3. (%s, expect %s)" % [str(hybrid_spring), event_text.call(spring_events, "sunrise_jd_utc")])
+	real_holder["unix"] = SkyMath.unix_from_calendar(2026, 10, 25, 12, 0, 0.0, 0)
+	time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_events_key = ""
+	_world._day_progress = 0.5
+	time.set_clock_progress(0.5)
+	_world._refresh_day_light(true)
+	var hybrid_autumn: Dictionary = _world.sky_panel_status()
+	_check(String(hybrid_autumn["date"]) == "25. 10. 2026" and String(hybrid_autumn["sunset"]) == event_text.call(autumn_events, "sunset_jd_utc"),
+		"Panel hybrid autumn: CET sunset on 25. 10. (%s, expect %s)" % [str(hybrid_autumn), event_text.call(autumn_events, "sunset_jd_utc")])
+	# Hybrid wrap at Main level: the date rolls and the new date's
+	# events publish in the same step (no stale-boundary frame).
+	real_holder["unix"] = SkyMath.unix_from_calendar(2026, 6, 19, 12, 0, 0.0, 0)
+	time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_events_key = ""
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	var hybrid_date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var hybrid_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(6.0)
+	var hybrid_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var hybrid_date1: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var hybrid_next_fields := SkyMath.calendar_from_julian_date(SkyMath.julian_date(int(hybrid_date0[0]), int(hybrid_date0[1]), int(hybrid_date0[2]), 12, 0, 0.0, 0) + 1.0)
+	var hybrid_expect := [int(hybrid_next_fields["year"]), int(hybrid_next_fields["month"]), int(hybrid_next_fields["day"])]
+	_check(hybrid_date1 == hybrid_expect and hybrid_jd1 > hybrid_jd0 and (hybrid_jd1 - hybrid_jd0) * 86400.0 < 7200.0
+		and _world._day_events_key == _world._day_key_for_date(hybrid_date1),
+		"Hybrid wrap at Main level rolls the date and publishes its events (step %.1f s)" % ((hybrid_jd1 - hybrid_jd0) * 86400.0))
+	time.real_now_provider = Callable()
+	time.system_zone_provider = Callable()
+	# Automatic off: manual mode continues at the same instant.
+	_world.sky_state.time_mode = "game"
+	_world._set_season("summer")
+	_world._set_day_phase("evening")
+	_world._set_day_phase("day")
+	_world.set_day_auto(true, 10)
+	_world.advance_day_clock(120.0)
+	var auto_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(false)
+	var manual_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._day_auto and absf((manual_jd - auto_jd) * 86400.0) < 1.0,
+		"Automatic off keeps the instant (step %.1f s)" % ((manual_jd - auto_jd) * 86400.0))
+	_world.advance_day_clock(60.0)
+	var flowed_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((flowed_jd - manual_jd) * 86400.0 - 60.0) < 0.5, "Manual flow continues at 1x after automatic off")
+	# Picking the derived phase by hand also only leaves automatic
+	# mode — including the Night tail before solar midnight, where
+	# the anchor used to land almost a day in the past.
+	for keep_phase in ["day", "night"]:
+		_world._set_day_phase("evening")
+		_world._set_day_phase(keep_phase)
+		_world.set_day_auto(true, 10)
+		_world.advance_day_clock(30.0)
+		var keep_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		var derived_phase: String = _world._day_phase
+		_world._set_day_phase(derived_phase)
+		var keep_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(derived_phase == keep_phase and not _world._day_auto and absf((keep_jd1 - keep_jd0) * 86400.0) < 1.0,
+			"Picking the derived %s phase keeps the instant (step %.1f s)" % [keep_phase, (keep_jd1 - keep_jd0) * 86400.0])
+	_world._set_day_phase("day")
+
+
+## Review P1/P2 regressions: leaving automatic mode at the edges
+## of the manual phase windows (deep winter Night past the window
+## end, summer/winter phase edges) preserves the instant within
+## one second — by cycle boundaries, not by window clamp; and the
+## real/hybrid sources build 23/25 h civil windows on the 2026 DST
+## transition days like formatting does.
+
+func _auto_off_window_edge_checks() -> void:
+	var SkyMath = preload("res://scripts/astronomy/sky_math.gd")
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	_world.sky_state.seasonal_day_length = false
+	time.real_now_provider = Callable()
+	time.system_zone_provider = Callable()
+	var place_auto_at := func(target_jd: float) -> float:
+		var progress := time.progress_for_jd(target_jd)
+		_world._day_progress = progress
+		time.set_clock_progress(progress)
+		_world._refresh_day_light(true)
+		return _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	# [season, phase, offset seconds, expected derived phase] —
+	# offset >= 0 lands that far past the manual window end,
+	# < 0 that far before the anchor. The placement asserts below
+	# prove the helper really reached the target JD in the
+	# expected derived phase before each landing is measured.
+	for edge in [
+		["winter", "night", 5400.0, "night"],
+		["winter", "night", 12600.0, "night"],
+		["winter", "night", -1800.0, "night"],
+		["summer", "morning", 120.0, "morning"],
+		["summer", "morning", -900.0, "morning"],
+		["summer", "day", 900.0, "evening"],
+		["winter", "day", -900.0, "day"],
+		["summer", "evening", 900.0, "evening"],
+		["winter", "evening", -900.0, "evening"],
+	]:
+		_world._set_season_auto(false)
+		_world._set_season(String(edge[0]))
+		time.day_date_offset = 0
+		_world._day_events_key = ""
+		_world._set_day_phase("day" if String(edge[1]) == "evening" else "evening")
+		_world._set_day_phase(String(edge[1]))
+		var anchor: float = time.manual_anchor_jd()
+		var window: float = time.manual_window_seconds()
+		var offset_seconds := float(edge[2])
+		var target_jd := anchor + ((window + offset_seconds) if offset_seconds >= 0.0 else offset_seconds) / 86400.0
+		_world.set_day_auto(true, 10)
+		# Normalize the cycle-date state to the anchor's own date
+		# (enabling from the Night anchor leaves it shifted into
+		# the previous cycle): placement and landing then share
+		# the cycle containing the target. The one exception is
+		# the Night before-anchor target, which lives in that
+		# shifted previous cycle by construction.
+		if not (String(edge[1]) == "night" and offset_seconds < 0.0):
+			time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+			_world._day_events_key = ""
+			_world._refresh_day_light(true)
+		var placed_jd: float = place_auto_at.call(target_jd)
+		_check(absf((placed_jd - target_jd) * 86400.0) < 2.0 and _world._day_phase == String(edge[3]),
+			"Edge helper reached %s %s target (placed %.1f s off, derived %s, expect %s)" % [String(edge[0]), String(edge[1]), (placed_jd - target_jd) * 86400.0, _world._day_phase, String(edge[3])])
+		_world.set_day_auto(false)
+		var off_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(absf((off_jd - placed_jd) * 86400.0) < 1.0,
+			"Auto off at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (off_jd - placed_jd) * 86400.0])
+		_world.set_day_auto(true, 10)
+		if not (String(edge[1]) == "night" and offset_seconds < 0.0):
+			time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+			_world._day_events_key = ""
+			_world._refresh_day_light(true)
+		placed_jd = place_auto_at.call(target_jd)
+		_check(absf((placed_jd - target_jd) * 86400.0) < 2.0 and _world._day_phase == String(edge[3]),
+			"Edge helper reached %s %s target again (placed %.1f s off, derived %s, expect %s)" % [String(edge[0]), String(edge[1]), (placed_jd - target_jd) * 86400.0, _world._day_phase, String(edge[3])])
+		_world._set_day_phase(_world._day_phase)
+		var pick_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(not _world._day_auto and absf((pick_jd - placed_jd) * 86400.0) < 1.0,
+			"Derived-phase pick at %s %s edge keeps the instant (step %.1f s)" % [String(edge[0]), String(edge[1]), (pick_jd - placed_jd) * 86400.0])
+	# P1 (review round 2): picking the derived phase keeps the
+	# automatic progress too — undo returns to automatic mode at
+	# the same day_progress and instant (not the phase anchor),
+	# redo lands back in manual at the same instant.
+	_world.sky_state.time_mode = "game"
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	time.day_date_offset = 0
+	_world._day_events_key = ""
+	_world._set_day_phase("evening")
+	_world._set_day_phase("day")
+	var day_anchor: float = time.manual_anchor_jd()
+	_world.record_object_history = true
+	_world.set_day_auto(true, 10)
+	time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	var progress_jd: float = place_auto_at.call(day_anchor + 14400.0 / 86400.0)
+	var progress0: float = _world._day_progress
+	_check(_world._day_phase == "day" and absf((progress_jd - day_anchor) * 86400.0 - 14400.0) < 2.0,
+		"Progress helper reached late Day (derived %s)" % _world._day_phase)
+	_world._set_day_phase(_world._day_phase)
+	var picked_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._day_auto and absf((_world._day_progress - progress0)) < 0.000001 and absf((picked_jd - progress_jd) * 86400.0) < 1.0,
+		"Derived-phase pick keeps day_progress %.6f and the instant (progress %f, step %.2f s)" % [progress0, _world._day_progress, (picked_jd - progress_jd) * 86400.0])
+	_world._undo_last_track()
+	var undo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_auto and absf((_world._day_progress - progress0)) < 0.000001 and absf((undo_jd - progress_jd) * 86400.0) < 1.0,
+		"Undo of the derived-phase pick restores automatic progress and instant (progress %f, step %.2f s)" % [_world._day_progress, (undo_jd - progress_jd) * 86400.0])
+	_world._redo_last_action()
+	var redo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._day_auto and absf((redo_jd - progress_jd) * 86400.0) < 1.0,
+		"Redo of the derived-phase pick lands manual at the same instant (step %.2f s)" % ((redo_jd - progress_jd) * 86400.0))
+	_world.record_object_history = false
+	# P1 (review round 3): with `seasonal_day_length` the automatic
+	# cycle spans exactly [midnight, midnight + 1 day), which can
+	# run past the next solar midnight on dates whose midnight
+	# span is shorter than a day (31 Aug: −18 s, 28 Feb: −11 s).
+	# Picking the derived Night there must not roll the cycle
+	# date: undo must resume automatic mode at the same JD.
+	for cycle_case in [
+		["summer", 91.0 / 92.0, true],
+		["summer", 91.0 / 92.0, false],
+		["winter", 89.0 / 90.0, true],
+		["winter", 89.0 / 90.0, false],
+	]:
+		var cycle_season: String = String(cycle_case[0])
+		var cycle_seasonal := bool(cycle_case[2])
+		_world.sky_state.seasonal_day_length = cycle_seasonal
+		_world.sky_state.time_mode = "game"
+		time.day_date_offset = 0
+		_world._set_season(cycle_season)
+		_world._set_season_auto(true)
+		# Remaining counts real seconds of the cycle interval.
+		_world._season_auto_remaining = _world.season_auto_interval_seconds() * (1.0 - float(cycle_case[1]))
+		_world._day_events_key = ""
+		_world._set_day_phase("evening")
+		_world._set_day_phase("night")
+		_world.record_object_history = true
+		_world.set_day_auto(true, 10)
+		time.reset_cycle_floor(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+		var cycle_bounds: Array = time._current_boundaries()
+		_check(not cycle_bounds.is_empty(), "Cycle-end case %s has boundaries" % cycle_season)
+		var cycle_target := float(cycle_bounds[0]) + 1.0 - 5.0 / 86400.0 if cycle_seasonal else float(cycle_bounds[cycle_bounds.size() - 1]) - 300.0 / 86400.0
+		var cycle_placed: float = place_auto_at.call(cycle_target)
+		_check(absf((cycle_placed - cycle_target) * 86400.0) < 2.0 and _world._day_phase == "night",
+			"Cycle-end helper reached %s target (seasonal=%s, placed %.1f s off, derived %s)" % [cycle_season, str(cycle_seasonal), (cycle_placed - cycle_target) * 86400.0, _world._day_phase])
+		_world._set_day_phase(_world._day_phase)
+		_world._undo_last_track()
+		var cycle_undo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(_world._day_auto and absf((cycle_undo_jd - cycle_placed) * 86400.0) < 1.0,
+			"Undo at cycle end (%s, seasonal=%s) restores the same JD (step %.2f s)" % [cycle_season, str(cycle_seasonal), (cycle_undo_jd - cycle_placed) * 86400.0])
+		_world._redo_last_action()
+		var cycle_redo_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(not _world._day_auto and absf((cycle_redo_jd - cycle_placed) * 86400.0) < 1.0,
+			"Redo at cycle end (%s, seasonal=%s) lands at the same JD (step %.2f s)" % [cycle_season, str(cycle_seasonal), (cycle_redo_jd - cycle_placed) * 86400.0])
+		_world.record_object_history = false
+	_world.sky_state.seasonal_day_length = false
+	# EU civil windows for real and hybrid on both transition days.
+	# The same _events_for_date cache serves explicit fixed-offset
+	# custom and EU-rule sources back and forth: the window-rule
+	# tag in the key must keep 24 h fixed windows apart from the
+	# 23/25 h EU ones in BOTH directions.
+	time.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "Central Europe Standard Time"}
+	var window_holder := {"unix": SkyMath.unix_from_calendar(2026, 3, 29, 12, 0, 0.0, 0)}
+	time.real_now_provider = func() -> float: return float(window_holder["unix"])
+	for day_case in [[2026, 3, 29, 120, 23.0], [2026, 10, 25, 60, 25.0]]:
+		var case_date := [int(day_case[0]), int(day_case[1]), int(day_case[2])]
+		window_holder["unix"] = SkyMath.unix_from_calendar(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, 0)
+		# Fixed explicit custom first: seeds the shared cache with
+		# a 24 h window at the same date+offset the EU sources key.
+		_world.sky_state.set_custom_datetime(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, int(day_case[3]))
+		var fixed_key: String = _world._day_key_for_date(case_date)
+		var fixed_events: Dictionary = _world._events_for_date(case_date)
+		var fixed_span := (float(fixed_events["day_end_jd_utc"]) - float(fixed_events["day_start_jd_utc"])) * 24.0
+		_check(absf(fixed_span - 24.0) < 0.05,
+			"Explicit custom civil day %d-%02d-%02d spans %.1f h (expect 24)" % [int(day_case[0]), int(day_case[1]), int(day_case[2]), fixed_span])
+		for window_mode in ["real_date_game_time", "real"]:
+			_world.sky_state.time_mode = window_mode
+			var eu_key: String = _world._day_key_for_date(case_date)
+			var day_events: Dictionary = _world._events_for_date(case_date)
+			var span_hours := (float(day_events["day_end_jd_utc"]) - float(day_events["day_start_jd_utc"])) * 24.0
+			_check(eu_key != fixed_key and absf(span_hours - float(day_case[4])) < 0.05,
+				"%s civil day %d-%02d-%02d spans %.1f h (expect %.0f, key %s vs fixed %s)" % [window_mode, int(day_case[0]), int(day_case[1]), int(day_case[2]), span_hours, float(day_case[4]), eu_key, fixed_key])
+		# Back to the fixed source: the EU entry must not shadow it.
+		_world.sky_state.set_custom_datetime(int(day_case[0]), int(day_case[1]), int(day_case[2]), 12, 0, 0.0, int(day_case[3]))
+		var back_events: Dictionary = _world._events_for_date(case_date)
+		var back_span := (float(back_events["day_end_jd_utc"]) - float(back_events["day_start_jd_utc"])) * 24.0
+		_check(absf(back_span - 24.0) < 0.05 and _world._day_key_for_date(case_date) == fixed_key,
+			"Back to explicit custom civil day %d-%02d-%02d spans %.1f h (expect 24)" % [int(day_case[0]), int(day_case[1]), int(day_case[2]), back_span])
+	time.real_now_provider = Callable()
+	time.system_zone_provider = Callable()
+	_world.sky_state.time_mode = "game"
+	_world._set_season("summer")
+	_world._set_day_phase("day")
+
+
+## Performance regression (A7 measurement): a one-day season-date
+## step under `season_auto` must never compute SunMoon events
+## synchronously on the main thread after warm-up. The
+## day-after-next prefetch keeps both neighbours of the new date
+## ready: the current date from cache, the next neighbour from
+## the finished worker task. Synchronous computation remains for
+## multi-day jumps only (counted by `_day_events_sync_count`).
+
+func _day_events_prefetch_checks() -> void:
+	var time = _world.sky_state.time
+	_world.sky_state.time_mode = "game"
+	_world.sky_state.seasonal_day_length = false
+	_world.sky_state.latitude_deg = 49.0
+	_world.sky_state.longitude_deg = 16.0
+	time.real_now_provider = Callable()
+	time.real_offset_provider = Callable()
+	time.system_zone_provider = Callable()
+	_world.set_day_auto(false)
+	_world._set_season("summer")
+	_world._set_season_auto(true)
+	var previous_override: float = _world.season_cycle_override_seconds
+	_world.season_cycle_override_seconds = 1.0e9
+	# Remaining counts real seconds of the cycle interval (with
+	# the huge override the per-frame flow is negligible here).
+	var interval_seconds := _world.season_auto_interval_seconds()
+	_world._season_auto_remaining = interval_seconds * (1.0 - 10.5 / 92.0)
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)
+	# Warm-up: the first ensure may compute synchronously; wait
+	# for the lookahead prefetch to finish, then count from zero.
+	var wait_frames := 0
+	while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+		await process_frame
+		wait_frames += 1
+	_check(wait_frames < 600, "Warm-up day-after-next prefetch completes")
+	var sync_after_warmup: int = _world._day_events_sync_count
+	var date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(date0 == _world._shift_date(date0, 0), "Warm-up landed on a civil date")
+	# Not-ready neighbour (deterministic via the hold): step the
+	# season date by one day while the lookahead result is held
+	# back — exactly one synchronous computation, the correct new
+	# date publishes immediately, JD moves forward (never deferred,
+	# so no date can be skipped by a following step).
+	_world._day_prefetch_hold = true
+	var sync_key0: String = _world._day_events_key
+	var sync_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._season_auto_remaining -= interval_seconds / 92.0
+	_world._refresh_day_light(true)
+	var sync_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var sync_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_sync_count == sync_after_warmup + 1 and _world._day_events_key == _world._day_key_for_date(sync_date) and _world._day_events_key != sync_key0 and sync_jd1 > sync_jd0,
+		"Held prefetch at a one-day step: one synchronous computation, correct new date, JD forward (count %d, step %.1f s)" % [_world._day_events_sync_count, (sync_jd1 - sync_jd0) * 86400.0])
+	_world._day_prefetch_hold = false
+	_world._refresh_day_light(true)
+	wait_frames = 0
+	while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+		await process_frame
+		wait_frames += 1
+	sync_after_warmup = _world._day_events_sync_count
+	date0 = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	for step in 10:
+		_world._season_auto_remaining -= interval_seconds / 92.0
+		_world._refresh_day_light(true)
+		var date_now: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+		_check(date_now == _world._shift_date(date0, step + 1) and _world._day_events_sync_count == sync_after_warmup,
+			"One-day season step %d: date %s with no synchronous sun_events (sync count %d, warm-up %d)" % [step + 1, str(date_now), _world._day_events_sync_count, sync_after_warmup])
+		wait_frames = 0
+		while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+			await process_frame
+			wait_frames += 1
+		# Second sample after completion (the production cadence):
+		# publishes a date deferred in this step and starts the
+		# following lookahead, which the next step then finds ready.
+		_world._refresh_day_light(true)
+		wait_frames = 0
+		while _world._day_prefetch_task != 0 and not WorkerThreadPool.is_task_completed(_world._day_prefetch_task) and wait_frames < 600:
+			await process_frame
+			wait_frames += 1
+	_check(wait_frames < 600, "Steady-state lookahead prefetch completes each step")
+	# Fast key change (position) while a worker task still runs:
+	# the last desired prefetch starts right after the old task
+	# completes (desired key remembered, probed non-blockingly).
+	_world.sky_state.latitude_deg = 48.25
+	_world._refresh_day_light(true)
+	var old_task: int = _world._day_prefetch_task
+	_check(old_task != 0 and not WorkerThreadPool.is_task_completed(old_task), "Lookahead task is running at the new place for the position-change case")
+	if old_task != 0 and not WorkerThreadPool.is_task_completed(old_task):
+		_world.sky_state.latitude_deg = 49.0
+		_world._refresh_day_light(true)
+		var desired_key: String = _world._day_key_for_date(_world._shift_date(time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky()), 2))
+		var pump_frames := 0
+		while _world._day_prefetch_key != desired_key and pump_frames < 600:
+			_world._refresh_day_light(true)
+			await process_frame
+			pump_frames += 1
+		_check(_world._day_prefetch_key == desired_key and _world._day_prefetch_task != 0 and _world._day_prefetch_task != old_task,
+			"Desired prefetch starts right after the old task completes (%d frames)" % pump_frames)
+		_world._day_events_key = ""
+		_world._refresh_day_light(true)
+	# Manual phase pick and day rollover while the lookahead is
+	# held back: both publish the correct date in the same step
+	# (synchronous neighbour), JD monotonic, no skipped date.
+	_world._day_prefetch_hold = true
+	_world._season_auto_remaining -= interval_seconds / 92.0
+	var pick_sync0: int = _world._day_events_sync_count
+	_world._set_day_phase("night")
+	var pick_date: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var pick_events: Dictionary = _world._events_for_date(pick_date)
+	var pick_bounds: Array = time.cycle_boundaries(_world._events_for_date(_world._shift_date(pick_date, -1)), pick_events, _world._events_for_date(_world._shift_date(pick_date, 1)))
+	var pick_jd: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_events_key == _world._day_key_for_date(pick_date) and _world._day_events_sync_count == pick_sync0 + 1
+		and not pick_bounds.is_empty() and absf((pick_jd - (float(pick_bounds[0]) - 5400.0 / 86400.0)) * 86400.0) < 1.0,
+		"Manual Night pick with held prefetch publishes the new date at its anchor (sync +%d, key %s vs %s)" % [_world._day_events_sync_count - pick_sync0, _world._day_events_key, _world._day_key_for_date(pick_date)])
+	_world.set_day_auto(true, 10)
+	_world._day_progress = 0.999
+	time.set_clock_progress(0.999)
+	_world._refresh_day_light(true)
+	var roll_date0: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_jd0: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_sync0: int = _world._day_events_sync_count
+	_world.advance_day_clock(6.0)
+	var roll_date1: Array = time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var roll_jd1: float = _world.sky_state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(roll_date1 == _world._shift_date(roll_date0, 1) and _world._day_events_key == _world._day_key_for_date(roll_date1)
+		and _world._day_events_sync_count == roll_sync0 + 1 and roll_jd1 > roll_jd0 and (roll_jd1 - roll_jd0) * 86400.0 < 7200.0,
+		"Day rollover with held prefetch publishes the next date atomically (sync +%d, step %.1f s)" % [_world._day_events_sync_count - roll_sync0, (roll_jd1 - roll_jd0) * 86400.0])
+	_world._day_prefetch_hold = false
+	_world.set_day_auto(false)
+	_world.season_cycle_override_seconds = previous_override
+	_world._set_season_auto(false)
+	_world._set_season("summer")
+	_world._day_events_key = ""
+	_world._refresh_day_light(true)

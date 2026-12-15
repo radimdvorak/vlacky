@@ -30,7 +30,6 @@ static func run(check: Callable) -> void:
 	_geometry_checks(check, references)
 	_civil_day_checks(check)
 	_summary_and_tangent_checks(check)
-	_timing_checks(check)
 
 
 static func _load_references(check: Callable) -> Dictionary:
@@ -425,37 +424,4 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 		"Polar tangent summary: first set precedes first rise, both present")
 
 
-static func _timing_checks(check: Callable) -> void:
-	var jd0 := SkyMath.julian_date(2026, 7, 15, 17, 0, 0.0, 0)
-	# Warm up once so first-call costs do not dominate the average.
-	var _warm_sun: Dictionary = SunMoon.sun_state(jd0, 49.0, 16.0)
-	var _warm_moon: Dictionary = SunMoon.moon_state(jd0, 49.0, 16.0)
-	# Median of repeated batches, so a concurrently loaded machine cannot
-	# flake this guard (the plain mean over one run failed under load in
-	# review): 15 batches of 200 pairs, assert the median batch average.
-	var sink := 0.0
-	var batch_us: Array[float] = []
-	var batch_pairs := 200
-	for batch in 15:
-		var started := Time.get_ticks_usec()
-		for i in batch_pairs:
-			var jd := jd0 + float((batch * batch_pairs + i) % 97) * 0.01
-			sink += float(SunMoon.sun_state(jd, 49.0, 16.0)["alt_deg"])
-			sink += float(SunMoon.moon_state(jd, 49.0, 16.0)["alt_deg"])
-		batch_us.append(float(Time.get_ticks_usec() - started) / float(batch_pairs))
-	batch_us.sort()
-	var median_us: float = batch_us[batch_us.size() / 2]
-	var mean_us := 0.0
-	for value in batch_us:
-		mean_us += value
-	mean_us /= float(batch_us.size())
-	print("SunMoon timing: sun_state+moon_state median %.1f us, mean %.1f us over 15x200 pairs (sink %.1f)" % [median_us, mean_us, sink])
-	# Contract target is < 50 us on a PC; headless debug GDScript is slower,
-	# so this guard allows debug overhead while still catching regressions.
-	check.call(median_us < 250.0, "sun+moon state pair stays fast (median %.1f us, target < 50 us in release)" % median_us)
-	var ev_started := Time.get_ticks_usec()
-	var _ev_sun: Dictionary = SunMoon.sun_events(2026, 7, 15, 49.0, 16.0, 120, false)
-	var _ev_moon: Dictionary = SunMoon.moon_events(2026, 7, 15, 49.0, 16.0, 120, false)
-	var ev_ms := float(Time.get_ticks_usec() - ev_started) / 1000.0
-	print("SunMoon timing: sun_events+moon_events one day %.2f ms" % ev_ms)
-	check.call(ev_ms < 120.0, "One civil day of sun+moon events stays under 120 ms (got %.2f ms)" % ev_ms)
+

@@ -1,0 +1,572 @@
+extends "res://tests/view_suite_base.gd"
+## Základní 3D, synchronizace, přejezdy a scene pohledy.
+
+const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const WorldView := preload("res://scripts/view3d/world_view.gd")
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const Probe := preload("res://scripts/cpu_probe.gd")
+
+
+func _run() -> void:
+	_start_suite("View core")
+	_group_begin("bridge_height_view_checks.run_quick")
+	await preload("res://tests/bridge_height_view_checks.gd").run_quick(self)
+	_group_end()
+	_world = await TestSupport.fresh_world(self, _world)
+	_record_suite_fixture()
+	var Action = Main.Toolbar.Action
+	var toolbar = _world._toolbar
+	_check(toolbar._view_map.is_visible_in_tree() and toolbar._view_3d.is_visible_in_tree() and not toolbar._view_3d.selected and toolbar._view_map.selected and _world.view_mode == null, "2D and 3D buttons are ready; no 3D view exists before first use")
+	_group_begin("_graphics_settings_checks")
+	_graphics_settings_checks()
+	_group_end()
+	_group_begin("_shared_constant_checks")
+	_shared_constant_checks()
+	_group_end()
+	_group_begin("road_surface_checks.run")
+	preload("res://tests/road_surface_checks.gd").run(_check)
+	_group_end()
+	_group_begin("ballast_bed_checks.run")
+	preload("res://tests/ballast_bed_checks.gd").run(self, _check)
+	_group_end()
+	_group_begin("rail_strip_checks.run")
+	preload("res://tests/rail_strip_checks.gd").run(_check)
+	_group_end()
+	await _prepare_fixture_s2()
+	toolbar = _world._toolbar
+	_check(_world._trains.size() == 1, "Fixture places a train on the loop")
+	_check(toolbar.cab_available, "Cab view becomes available with a vehicle")
+	_group_begin("shadow_compatibility_checks.run")
+	await preload("res://tests/shadow_compatibility_checks.gd").run(self, _world.world_state, _check)
+	_group_end()
+	await _extend_fixture_s2_to_s3()
+	var view: ViewMode = _world.view_mode
+	toolbar = _world._toolbar
+	_check(_world._cars.size() == 2, "Cab fixture has a car and bus on a separate road")
+	await _extend_fixture_s3_to_s4()
+	_group_begin("_house_variant_checks")
+	_house_variant_checks()
+	_group_end()
+	# Move the shared fixture to the state in front of the culled figure checks:
+	# the seated rider is taken off the car (the car is freed afterwards), the
+	# car and train are removed, the camera and tool match the 2D map view.
+	var seated_car = null
+	for candidate in _world._cars:
+		if candidate.kind == "car": seated_car = candidate
+	if seated_car != null:
+		for seat in seated_car.seats:
+			if seat.load_item != null:
+				var rider = seat.load_item
+				seat.load_item = null
+				if rider.get_parent() != _world._cargo_layer:
+					rider.get_parent().remove_child(rider)
+					_world._cargo_layer.add_child(rider)
+				rider.position = Vector2(400, 633)
+		_world._cars.erase(seated_car)
+		seated_car.queue_free()
+	var train_to_remove = _world._trains[0]
+	_world._trains.erase(train_to_remove)
+	train_to_remove.queue_free()
+	for i in 4: await process_frame
+	toolbar.activate(Action.VIEW_MAP)
+	for i in 600:
+		await process_frame
+		if not _world.in_3d(): break
+	await process_frame
+	_world._select_tool(Action.HAND)
+	_world._camera.position = Vector2(-60, 25)
+	_world._camera.zoom = Vector2.ONE * 1.2
+	_world._camera.force_update_scroll()
+	await process_frame
+	toolbar = _world._toolbar
+	_group_begin("_culled_figure_checks")
+	await _culled_figure_checks(toolbar)
+	_group_end()
+	_group_begin("_season_auto_view_checks")
+	await _season_auto_view_checks(toolbar)
+	_group_end()
+	_group_begin("_crossing_gate_checks")
+	await _crossing_gate_checks()
+	_group_end()
+	await _prepare_fixture_s6()
+	_group_begin("bus_terminal_view_checks.run")
+	await preload("res://tests/bus_terminal_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("garden_view_checks.run")
+	await preload("res://tests/garden_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("playground_view_checks.run")
+	await preload("res://tests/playground_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("boat_view_checks.run")
+	await preload("res://tests/boat_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("lamp_checks.view")
+	await preload("res://tests/lamp_checks.gd").view(self, _check)
+	_group_end()
+	_group_begin("snowman_checks.view")
+	await preload("res://tests/snowman_checks.gd").view(self, _check)
+	_group_end()
+	_group_begin("walkway_crossing_view_checks.run")
+	await preload("res://tests/walkway_crossing_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("christmas_view_checks.run")
+	await preload("res://tests/christmas_view_checks.gd").run(self)
+	_group_end()
+	_group_begin("smoke_variants_checks.run")
+	await preload("res://tests/smoke_variants_checks.gd").run(self)
+	_group_end()
+	_group_begin("_render_options_checks")
+	await _render_options_checks()
+	_group_end()
+	await _finish()
+
+
+func _graphics_settings_checks() -> void:
+	var settings := Main.GraphicsSettings
+	var directory := OS.get_environment("TEMP").path_join("vlacky-graphics-check-" + str(Time.get_ticks_usec()))
+	DirAccess.make_dir_recursive_absolute(directory)
+	var path := directory.path_join("graphics.cfg")
+	_check(settings.load_shadows(path), "A missing graphics preference keeps shadows enabled")
+	_check(settings.save_shadows(path, false) == OK and not settings.load_shadows(path), "Disabled shadows survive a settings reload independently of the world")
+	_check(settings.save_shadows(path, true) == OK and settings.load_shadows(path), "Re-enabling shadows replaces the existing saved preference")
+	var invalid := ConfigFile.new()
+	invalid.set_value("graphics", "shadows_3d", "false")
+	invalid.save(path)
+	_check(settings.load_shadows(path), "Invalid graphics preference types keep the default")
+	_check(settings.save_shadows(directory.path_join("missing/graphics.cfg"), false) != OK, "Settings report an unwritable destination")
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory)
+
+
+## DeviceProfile keeps the decisions of the former per-file GPU rules; shared kind
+## lists, icon keys and cloudy weather stay in sync with their users.
+
+func _shared_constant_checks() -> void:
+	var profile := preload("res://scripts/device_profile.gd")
+	var details := WorldView.SurfaceDetails
+	var shadows := preload("res://scripts/view3d/shadow_compatibility.gd")
+	var adapters := ["PowerVR B-Series BXM-8-256", "PowerVR BXM-8-256", "IMG bxm 8 256", "Adreno (TM) 610", "Adreno 610", "adreno (tm) 610",
+		"Adreno (TM) 620", "PowerVR Rogue GE8320", "Mali-G57", "", "NVIDIA GeForce RTX 3060", "AMD Radeon(TM) Graphics", "Intel(R) UHD Graphics 620"]
+	var same := true
+	for adapter in adapters:
+		var compact: String = adapter.to_upper().replace("-", "").replace(" ", "")
+		var plain: String = adapter.to_upper().replace("(TM)", "").replace("-", "").replace(" ", "")
+		var factor := 1.25 if compact.contains("BXM8256") else 1.0
+		var still := 1.25 if compact.contains("ADRENO(TM)610") else (1.5 if compact.contains("BXM8256") else 1.0)
+		same = same and profile.normalize_gpu(adapter) == plain and ViewMode.android_factor(adapter) == factor and ViewMode.android_still_factor(adapter) == still
+		for platform in ["Android", "Windows"]:
+			same = same and details.weak(platform, adapter) == (platform == "Android" and not compact.contains("BXM8256"))
+			same = same and details.painted_ground(platform, adapter) == (platform == "Android" and (plain == "ADRENO610" or plain.contains("BXM8256")))
+			for renderer in ["gl_compatibility", "mobile"]:
+				same = same and shadows.required(platform, renderer, adapter) == (platform == "Android" and renderer == "gl_compatibility" and compact.contains("BXM8256"))
+	_check(same, "DeviceProfile keeps every former GPU decision for known, unknown and empty adapter names")
+	_check(ViewMode.android_still_factor("Adreno (TM) 610") == 1.25 and ViewMode.android_still_factor("Adreno 610") == 1.0 and details.painted_ground("Android", "Adreno 610")
+		and ViewMode.ANDROID_GPU_FACTORS == {"BXM8256": 1.25} and ViewMode.ANDROID_STILL_FACTORS == {"ADRENO(TM)610": 1.25, "BXM8256": 1.5},
+		"The Adreno (TM) spelling keeps its still factor and the view keeps its public factor tables")
+	var kinds := preload("res://scripts/feature_kinds.gd")
+	_check(kinds.ROAD_BUILDINGS == ["parking", "fuel", "depot", "bus_stop", "bus_terminal"] and kinds.BUS_STOPS == ["bus_stop", "bus_terminal"]
+		and kinds.LANDSCAPE_BUILDINGS == kinds.ROAD_BUILDINGS + ["playground", "garden"] and preload("res://scripts/road_sidewalks.gd").BUILDING_KINDS == kinds.ROAD_BUILDINGS,
+		"Shared feature kind groups keep their members")
+	var icons := preload("res://scripts/ui/icons.gd")
+	var named := {}
+	var icon_script: Script = load("res://scripts/ui/icons.gd")
+	var constants: Dictionary = icon_script.get_script_constant_map()
+	for key in constants:
+		if constants[key] is String: named[constants[key]] = key
+	var icons_match: bool = named.size() == icons.TEXTURES.size()
+	for key in icons.TEXTURES: icons_match = icons_match and named.get(key, "") == key.to_upper()
+	for key in Main.Toolbar.ICON_ACTIONS.values(): icons_match = icons_match and icons.TEXTURES.has(key)
+	_check(icons_match, "Every icon constant names a texture, every texture has its constant and toolbar icons exist")
+	var weather := preload("res://scripts/weather.gd")
+	_check(weather.CLOUDY_KINDS == ["rain", "snow", "fog"] and not weather.is_cloudy("clear") and weather.is_cloudy("rain") and weather.is_cloudy("snow") and weather.is_cloudy("fog") and not weather.is_cloudy(""),
+		"Rain, snow and fog count as cloudy weather, clear sky does not")
+
+func _house_variant_checks() -> void:
+	var HouseArt = load("res://scripts/house_art.gd")
+	var seen := {}
+	var stable := true
+	for i in 40:
+		var at := Vector2(i * 37.0, 400.0 - i * 11.0)
+		var value: int = HouseArt.variant(at)
+		seen[value] = true
+		stable = stable and value == HouseArt.variant(at) and value >= 0 and value < HouseArt.PALETTES["cottage"].size()
+	_check(stable and seen.size() >= 3, "House colour variants follow the position and spread over the palette")
+	var identity := true
+	for kind in HouseArt.KINDS:
+		var shift: Dictionary = HouseArt.shift(kind, 0)
+		identity = identity and is_equal_approx(shift.wall.r, 1.0) and is_equal_approx(shift.roof.b, 1.0)
+		identity = identity and HouseArt.PALETTES[kind].size() == HouseArt.PALETTES["cottage"].size()
+	_check(identity and HouseArt.colors("cottage", 0).roof == Color("bd7053"), "Variant 0 keeps the original house colours")
+	_check(HouseArt.colors("cottage", 2).roof != HouseArt.colors("cottage", 0).roof and HouseArt.colors("farm", 5) == HouseArt.colors("farm", 1), "Other variants change the colours and indices wrap around")
+
+
+## A small world with a rail bridge over a road bridge: enough for every input of
+## Infrastructure.configure() to be changed and its heights checked.
+
+func _culled_figure_checks(toolbar) -> void:
+	var figure := Main.Cargo.new()
+	figure.character_kind = "person"
+	figure.person_color = Color("cf825b")
+	figure.look = 2
+	_world._cargo_layer.add_child(figure)
+	figure.position = Vector2(-60, 25)
+	_world._cargo.append(figure)
+	for i in 2: await process_frame
+	_check(figure._drawn_look == 2 and figure._drawn_color == Color("cf825b"), "A figure is drawn in the 2D map")
+	toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	Probe.reset()
+	Probe.enabled = true
+	figure.look = 6
+	figure.person_color = Color("3f6f8a")
+	figure.wave()
+	for i in 4: await process_frame
+	var calls: int = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	_check(_world.in_3d() and calls == 0 and figure._drawn_look == 2 and figure.is_in_group(Main.Cargo.CULLED_FIGURES), "In 3D no 2D figure is drawn, even after a look change or a wave")
+	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	await process_frame
+	calls = Probe.snapshot().probes.get("cargo.draw_character", {}).get("calls", 0)
+	Probe.enabled = false
+	_check(calls >= 1 and figure._drawn_look == 6 and figure._drawn_color == Color("3f6f8a") and not figure.is_in_group(Main.Cargo.CULLED_FIGURES), "Back in 2D the figure draws its current look and colour at once")
+	# Christmas, undo and a new figure while in 3D: each must reach the figure (it is
+	# skipped and remembered) and the map must show the current state afterwards.
+	var season: String = _world._season
+	var month: int = _world.world_state.calendar_month
+	var recording: bool = _world.record_object_history
+	_world.record_object_history = true
+	_world._set_season("winter")
+	_world.set_calendar_month(12)
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "The figure is drawn without the Christmas cap before 3D")
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._set_christmas(true)
+	for i in 2: await process_frame
+	var reached := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(_world.christmas_active() and reached and figure._drawn_christmas, "Christmas switched on in 3D reaches the figure and the map shows its cap (reached %s, active %s, drawn %s, 3d %s, preparing %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, _world.in_3d(), _world.view_mode.preparing])
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	reached = figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	var late := Main.Cargo.new()
+	late.character_kind = "person"
+	late.person_color = Color("7aa35c")
+	late.look = 9
+	_world._cargo_layer.add_child(late)
+	late.position = Vector2(-20, 25)
+	_world._cargo.append(late)
+	for i in 2: await process_frame
+	var late_skipped: bool = late._drawn_look == -1 and late.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	_check(not _world.christmas_active() and reached and not figure._drawn_christmas, "Undo in 3D reaches the figure and the map shows it without the cap (reached %s, active %s, drawn %s, valid %s)" % [reached, _world.christmas_active(), figure._drawn_christmas, is_instance_valid(figure)])
+	_check(late_skipped and late._drawn_look == 9 and late._drawn_color == Color("7aa35c"), "A figure added in 3D is drawn on the map once it returns (skipped %s, look %d, colour %s)" % [late_skipped, late._drawn_look, late._drawn_color])
+	# Redo the undo while in 3D: the restored state must reach the map once it returns.
+	await _enter_prepared_3d(toolbar)
+	figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	var redone := figure.is_in_group(Main.Cargo.CULLED_FIGURES)
+	await _leave_to_map(toolbar)
+	await process_frame
+	_check(redone and _world.christmas_active() and figure._drawn_christmas, "Redo in 3D reaches the figure and the map shows its cap again (reached %s, active %s, drawn %s)" % [redone, _world.christmas_active(), figure._drawn_christmas])
+	# Undo and redo on the map are drawn immediately, without a 3D round trip.
+	_world._undo_last_track()
+	for i in 2: await process_frame
+	var undone_map := not figure._drawn_christmas
+	_world._redo_last_action()
+	for i in 2: await process_frame
+	_check(undone_map and figure._drawn_christmas, "Undo and redo on the map redraw the figure at once (undone %s, redone %s)" % [undone_map, figure._drawn_christmas])
+	# Five 2D/3D cycles: every look, colour and cap changed during 3D is drawn once
+	# the map returns, and the culled figure keeps its previous drawing meanwhile.
+	_world._set_christmas(false)
+	for i in 2: await process_frame
+	_check(not figure._drawn_christmas, "Christmas switched off on the map removes the cap at once")
+	var colours := [Color("3f6f8a"), Color("a45c3c"), Color("6b8e4e"), Color("8e5ea2"), Color("2f7f8f")]
+	var wanted_looks := [1, 4, 7, 10, 13]
+	for cycle in 5:
+		await _enter_prepared_3d(toolbar)
+		figure.remove_from_group(Main.Cargo.CULLED_FIGURES)
+		figure.look = wanted_looks[cycle]
+		figure.person_color = colours[cycle]
+		if cycle % 2 == 1: _world._set_christmas(not _world.christmas_active())
+		figure.queue_redraw()
+		for i in 2: await process_frame
+		var skipped: bool = figure.is_in_group(Main.Cargo.CULLED_FIGURES) and figure._drawn_look != wanted_looks[cycle]
+		await _leave_to_map(toolbar)
+		await process_frame
+		_check(skipped and figure._drawn_look == wanted_looks[cycle] and figure._drawn_color == colours[cycle] and figure._drawn_christmas == _world.christmas_active(),
+			"2D/3D cycle %d draws the look, colour and cap changed during 3D (skipped %s, look %d/%d, colour %s, cap %s/%s)" % [cycle + 1, skipped, figure._drawn_look, wanted_looks[cycle], figure._drawn_color, figure._drawn_christmas, _world.christmas_active()])
+	_world.record_object_history = recording
+	_world._set_christmas(false)
+	_world.set_calendar_month(month)
+	_world._set_season(season)
+	for node in [figure, late]:
+		_world._cargo.erase(node)
+		node.queue_free()
+	await process_frame
+
+
+## II-C day clock in the live Main: manual anchors follow the Sun
+## events, automatic mode traverses a whole day in order without
+## flicker or shadow-set thrash, auto<->manual switches do not jump,
+## pause/speed/season_auto compose, the clock flows in 2D and 3D, polar
+## latitudes stay finite and CLI overrides parse session-only.
+
+func _season_auto_view_checks(toolbar) -> void:
+	var saved_season: String = _world._season
+	_world._set_season("spring")
+	_world._set_season_auto(true)
+	await _enter_prepared_3d(toolbar)
+	var view = _world.view_mode.view
+	_check(_world.in_3d() and view.season == "spring" and not view.needs_build(_world.world_state), "3D starts built in the running season")
+	_world._season_auto_remaining = 30.0
+	_world.advance_season_cycle(29.5)
+	_check(_world._season == "spring" and not view.needs_build(_world.world_state), "Counting down alone does not rebuild the 3D world")
+	await _leave_to_map(toolbar)
+	_check(_world._season == "spring" and _world._season_auto and _world._season_auto_remaining > 0.0 and _world._season_auto_remaining < 1.0, "Returning to the map keeps the countdown where it was")
+	await _enter_prepared_3d(toolbar)
+	_check(_world._season == "spring" and _world._season_auto_remaining > 0.0 and _world._season_auto_remaining < 1.0 and view.season == "spring", "Re-entering 3D neither resets nor hurries the countdown")
+	_world._season_auto_remaining = 0.5
+	_world.advance_season_cycle(0.5)
+	for i in 600:
+		if view.season == "summer" and not view.needs_build(_world.world_state): break
+		await process_frame
+	_check(_world._season == "summer" and view.season == "summer" and not view.needs_build(_world.world_state), "Crossing into summer rebuilds the showing 3D world in summer")
+	await _leave_to_map(toolbar)
+	_world._set_season(saved_season)
+
+
+## Switches to 3D and waits until a rebuild (e.g. after a season change) has finished,
+## so a later map request is not left pending behind the preparation.
+
+func _crossing_gate_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var center := Vector2(640, 360)
+	var rail := Vector2.from_angle(0.63)
+	var track := Main.Track.new()
+	track.add_point(center - rail * 500)
+	track.add_point(center + rail * 500)
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	_world._network.refresh()
+	var roads: Array[PackedVector2Array] = []
+	for i in 2:
+		var at := center + rail * (i * 400 - 200)
+		var axis := rail.rotated(0.5 if i == 0 else -0.8)
+		roads.append(PackedVector2Array([at - axis * 200, at + axis * 200]))
+	_world._roads.replace(roads)
+	for crossing in _world._roads.crossings:
+		crossing.feature.set_process(false)
+		crossing.feature.barrier = 1
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view = _world.view_mode.view
+	_check(view.infrastructure.gates.size() == 2, "3D fixture builds both oblique crossings")
+	for crossing in _world._roads.crossings:
+		var feature = crossing.feature
+		var pivots: Array = view.infrastructure.gates[feature.get_instance_id()]
+		for i in 2:
+			var pivot: Node3D = pivots[i]
+			var side := -1 if i == 0 else 1
+			var post: Vector2 = feature.to_global(feature.crossing_post(side))
+			var tip: Vector2 = feature.to_global(feature.crossing_post(side) + feature.barrier_arm(side))
+			var rendered_tip := pivot.to_global(Vector3(1.24, 0, 0))
+			_check(pivot.global_position.distance_to(view.point(post) + Vector3.UP * 0.54) < 0.001
+				and rendered_tip.distance_to(view.point(tip) + Vector3.UP * 0.54) < 0.001,
+				"3D gate posts and full-length closed arms match the rail-parallel 2D geometry")
+		feature.barrier = 0
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(pivot): return pivot.global_basis.x.normalized().y > 0.99), "Both oblique 3D gates rise vertically")
+		for i in 3: view.infrastructure.sync_gates()
+		# An unchanged input must not rewrite the arm. Nudge both arms off the
+		# vertical and sync idle: a gate that wrote every frame would snap them
+		# back to PI/2, a cached gate leaves the nudged transform alone.
+		for pivot in pivots: pivot.rotation.z = 0.3
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(p): return is_equal_approx(p.rotation.z, 0.3)), "Idle syncs leave an unchanged open gate unwritten")
+		feature.barrier = 1
+		view.infrastructure.sync_gates()
+		_check(pivots.all(func(pivot): return absf(pivot.global_basis.x.normalized().y) < 0.01), "A closed gate after idle syncs still lowers its arm")
+		feature.barrier = 1
+	view.infrastructure.sync_gates()
+	# A rebuild while a barrier is open bakes that non-zero arm angle into the
+	# freshly created pivots, before any live sync runs.
+	for crossing in _world._roads.crossings:
+		crossing.feature.barrier = 0
+	var gate_builds: int = view.geometry_builds
+	await view.rebuild(_world.world_state)
+	_check(view.geometry_builds > gate_builds, "An open barrier rebuilds the 3D world")
+	for crossing in _world._roads.crossings:
+		var feature = crossing.feature
+		var rebuilt: Array = view.infrastructure.gates[feature.get_instance_id()]
+		_check(rebuilt.size() == 2 and rebuilt.all(func(p): return p.global_basis.x.normalized().y > 0.99),
+			"A rebuild with an open gate creates arms already raised")
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--gate-screenshot="):
+			_world._return_to_railway()
+			await process_frame
+			await RenderingServer.frame_post_draw
+			root.get_texture().get_image().save_png(arg.trim_prefix("--gate-screenshot="))
+
+
+## Parity oracle for _refresh_wish_crowding(): the original O(N^2) algorithm
+## (86/108 hysteresis, first-cargo component owners, first-nearest wins)
+## recomputed from a snapshot here in the test. Production must match it
+## field for field over the whole _cargo list, for two consecutive passes.
+
+func _render_options_checks() -> void:
+	# Profile parity: real gameplay vs. legacy diagnostic "tablet" and other diagnostic profiles.
+	var gp := RenderOptions.gameplay()
+	var empty_gp := RenderOptions.from_profile("")
+	var named_gp := RenderOptions.from_profile(RenderOptions.PROFILE_GAMEPLAY)
+	_check(gp.is_gameplay() and empty_gp.is_gameplay() and named_gp.is_gameplay()
+		and gp.profile == RenderOptions.PROFILE_GAMEPLAY
+		and gp.uses_model_lod() and empty_gp.uses_model_lod() and named_gp.uses_model_lod()
+		and gp.allows_shadows() and is_zero_approx(gp.scale_cap()) and gp.msaa_override() == -1
+		and gp.uses_compact_shadows("Android") and not gp.uses_compact_shadows("Windows")
+		and gp.uses_painted_ground("Android", "Adreno (TM) 610")
+		and gp.uses_painted_ground("Android", "PowerVR B-Series BXM-8-256")
+		and not gp.uses_painted_ground("Windows", "Adreno (TM) 610"),
+		"RenderOptions.gameplay() and from_profile('')/('gameplay') enable real gameplay LOD, Android compact shadows and measured painted ground masks")
+
+	var tablet := RenderOptions.diagnostic(RenderOptions.PROFILE_LEGACY_TABLET)
+	var tablet_from := RenderOptions.from_profile("tablet")
+	_check(not tablet.is_gameplay() and not tablet_from.is_gameplay()
+		and tablet.profile == RenderOptions.PROFILE_LEGACY_TABLET
+		and not tablet.uses_model_lod() and not tablet_from.uses_model_lod()
+		and not tablet.uses_painted_ground("Android", "Adreno (TM) 610")
+		and tablet.uses_compact_shadows("Windows") and tablet.uses_compact_shadows("Android")
+		and tablet.allows_shadows() and is_zero_approx(tablet.scale_cap()) and tablet.msaa_override() == -1,
+		"Historical diagnostic 'tablet' profile preserves no-LOD, no-painted-ground and forced compact shadows distinct from gameplay")
+
+	var orig := RenderOptions.diagnostic("original")
+	_check(not orig.is_gameplay() and not orig.uses_model_lod()
+		and not orig.uses_painted_ground("Android", "Adreno (TM) 610")
+		and not orig.uses_compact_shadows("Android")
+		and orig.allows_shadows() and is_zero_approx(orig.scale_cap()) and orig.msaa_override() == Viewport.MSAA_2X,
+		"Diagnostic 'original' profile keeps 2x MSAA, shadows and no ModelLOD")
+
+	var no_msaa := RenderOptions.diagnostic("no_msaa")
+	var no_shadows := RenderOptions.diagnostic("no_shadows")
+	var balanced := RenderOptions.diagnostic("balanced")
+	_check(not no_msaa.is_gameplay() and no_msaa.allows_shadows() and is_zero_approx(no_msaa.scale_cap()) and no_msaa.msaa_override() == Viewport.MSAA_DISABLED
+		and not no_shadows.is_gameplay() and not no_shadows.allows_shadows() and is_zero_approx(no_shadows.scale_cap()) and no_shadows.msaa_override() == Viewport.MSAA_DISABLED
+		and not balanced.is_gameplay() and not balanced.allows_shadows() and is_equal_approx(balanced.scale_cap(), 0.5) and balanced.msaa_override() == Viewport.MSAA_DISABLED,
+		"Diagnostic profiles no_msaa, no_shadows and balanced preserve their shadow, MSAA and scale-cap policies")
+
+	# Two WorldView instances (created before and after mutating view_a) stay isolated.
+	_world = await TestSupport.fresh_world(self, _world, false, true)
+	var track := Main.Track.new()
+	track.add_point(Vector2(200, 360))
+	track.add_point(Vector2(900, 360))
+	track.finalize()
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	_world._network.refresh()
+	_world._roads.replace([PackedVector2Array([Vector2(200, 520), Vector2(900, 520)])])
+	for x in range(10, 14):
+		for y in range(4, 8):
+			_world.world_state.landscape_cells[Vector2i(x, y)] = "forest"
+	_world.set_calendar_month(12)
+	_world._set_season("winter")
+	_world._set_christmas(true)
+	_world._select_tool(Main.Toolbar.Action.STATION)
+	_world._begin_station_placement(Vector2(500, 360))
+	_world._finish_station_placement()
+
+	var view_b_before := WorldView.new()
+	var view_a := WorldView.new()
+	view_a.options.trunk_style = 0
+	view_a.options.far_thin = 0.0
+	view_a.options.road_style = 2
+	view_a.options.gravel_style = 0
+	view_a.options.meadow_style = 0
+	view_a.options.silhouette = 0.0
+	view_a.options.water_layer_heights[2] = 0.05
+	var view_b_after := WorldView.new()
+
+	for candidate in [view_b_before, view_b_after]:
+		_check(candidate.options.trunk_style == RenderOptions.DEFAULT_TRUNK_STYLE
+			and is_equal_approx(candidate.options.far_thin, RenderOptions.DEFAULT_FAR_THIN)
+			and candidate.options.road_style == RenderOptions.DEFAULT_ROAD_STYLE
+			and candidate.options.gravel_style == RenderOptions.DEFAULT_GRAVEL_STYLE
+			and candidate.options.meadow_style == RenderOptions.DEFAULT_MEADOW_STYLE
+			and is_equal_approx(candidate.options.silhouette, RenderOptions.DEFAULT_SILHOUETTE)
+			and candidate.options.water_layer_heights == RenderOptions.DEFAULT_WATER_LAYER_HEIGHTS,
+			"Mutating view_a.options leaves WorldView instances created before and after untouched")
+
+	view_a.model_lod_enabled = true
+	view_b_after.model_lod_enabled = true
+	_world.add_child(view_a)
+	_world.add_child(view_b_after)
+	_world._set_evening(false)
+	await view_b_after.rebuild(_world.world_state)
+	view_b_after.sync()
+	_world._set_evening(true)
+	await view_a.rebuild(_world.world_state)
+	view_a.sync()
+
+	var width_a: float = view_a.model_lod.mesh("tree", Color.WHITE, 2).mesh.get_aabb().size.x
+	var width_b: float = view_b_after.model_lod.mesh("tree", Color.WHITE, 2).mesh.get_aabb().size.x
+	_check(view_a._ballast_style == 0 and view_b_after._ballast_style == 1
+		and view_a.scenery._meshes.has("flatdisc") and not view_a.scenery._meshes.has("wash2")
+		and view_b_after.scenery._meshes.has("wash2")
+		and width_b > width_a + 0.1,
+		"Two WorldView instances build isolated ballast materials, meadow meshes and LOD tree silhouettes")
+	_check(not view_a.needs_build(_world.world_state) and not view_b_after.needs_build(_world.world_state),
+		"Both isolated views match their built signatures")
+	view_a.options.road_style = 0
+	_check(view_a.needs_build(_world.world_state) and not view_b_after.needs_build(_world.world_state),
+		"Changing view_a.options invalidates only view_a's rebuild signature")
+
+	# A replaced options object is picked up at the next build; Scenery's typed
+	# `_opts` cache must never keep the previous view.options.
+	view_a.options = RenderOptions.gameplay()
+	view_a.options.meadow_style = 1
+	await view_a.rebuild(_world.world_state)
+	view_a.sync()
+	_check(view_a.scenery._meshes.has("wash1") and not view_a.scenery._meshes.has("wash2")
+		and view_b_after.scenery._meshes.has("wash2") and not view_b_after.scenery._meshes.has("wash1"),
+		"A replaced view.options is refreshed by the next build and stays isolated")
+
+	var christmas_checks := preload("res://tests/christmas_view_checks.gd")
+	var emit_a: Array = christmas_checks._emission(christmas_checks._decor(view_a))
+	var emit_b: Array = christmas_checks._emission(christmas_checks._decor(view_b_after))
+	_check(not emit_a.is_empty() and emit_a.any(func(v): return v > 0.0)
+		and not emit_b.is_empty() and emit_b.all(func(v): return is_zero_approx(v)),
+		"Evening Christmas lights stay isolated per WorldView without static _evening leakage")
+
+	# ViewMode isolation: gameplay vs. diagnostic "tablet" controller instances.
+	var mode_a := ViewMode.new(_world)
+	mode_a.render_profile = "tablet"
+	var mode_b := ViewMode.new(_world)
+	mode_b.render_profile = ""
+	_world.add_child(mode_a)
+	_world.add_child(mode_b)
+	_check(mode_a.render_profile == "tablet" and mode_b.render_profile == ""
+		and not mode_a.view.model_lod_enabled and mode_b.view.model_lod_enabled
+		and mode_a.view.compact_shadows
+		and mode_a.view.options != mode_b.view.options,
+		"Two ViewMode controllers maintain isolated RenderOptions and profile policies")
+	mode_a.view.options.trunk_style = 0
+	mode_a.view.options.water_layer_heights[2] = 0.09
+	_check(mode_b.view.options.trunk_style == RenderOptions.DEFAULT_TRUNK_STYLE and is_equal_approx(mode_b.view.options.water_layer_heights[2], 0.019),
+		"Mutating one ViewMode's view.options does not affect another ViewMode")
+
+	_world._set_evening(false)
+	_world._set_christmas(false)
+	_world.set_calendar_month(0)
+	_world.add_child(view_b_before)
+	mode_a.queue_free()
+	mode_b.queue_free()
+	view_a.queue_free()
+	view_b_after.queue_free()
+	view_b_before.queue_free()
+	await process_frame

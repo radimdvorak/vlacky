@@ -44,7 +44,7 @@ static func run(check: Callable) -> void:
 ## transform into theirs (radius^2, broken orientation) and hiding
 ## the star sphere hides twilight planets. Runs inside the real
 ## SceneTree with the camera away from the origin (called from
-## view_test.gd, which owns the tree).
+## astronomy_test.gd, which owns the tree).
 static func run_in_tree(tree: SceneTree, check: Callable) -> void:
 	var host := Node3D.new()
 	tree.root.add_child(host)
