@@ -640,7 +640,7 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 - `standard` planetárium s ilustrací: P95 33,5 ms.
 - Automatický den a období beze změny.
 - První otevření: planetárium 2 ms (se zahřátím shaderu 6 ms), dalekohled 91–106 ms jednorázově.
-- Rychlý opakovaný výběr (benchmark: ťuknutí a skok kamery každých 0,5 s): P95 36,6 ms, pod limitem. Ilustrace se po opravě načítá asynchronně a spojnice se nepřestavují každý snímek. Zbylé pomalé snímky způsobují převážně skoky kamery v harnessu.
+- Rychlý opakovaný výběr (benchmark: ťuknutí a skok kamery každých 0,5 s): P95 36,6 ms, pod limitem. Ilustrace se po opravě načítá asynchronně a spojnice se nepřestavují každý snímek. Zbylé pomalé snímky způsobují převážně skoky kamery v harnessu. Hlas se načítá asynchronně; se zapnutým hlasem je P95 34,5 ms a na PC zmizel zásek až 522 ms.
 - APK +5,8 MB: ilustrace 8,0 MB, dalekohled 3,0 MB, hlas 1,5 MB, slabé hvězdy 0,6 MB, data souhvězdí 0,2 MB.
 
 **Neověřeno:** Moto G73 (nepřipojen), skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
