@@ -14,8 +14,9 @@ Režim porovnání:
   (klíč fixtury zahrnuje sadu, fázi, skupinu a pořadí) a nahlásí kontroly, které změnily sadu.
   Změny skupiny uvnitř sady, změny podpisů group-start/group-end a změny režimu sady jsou vždy
   chybou a vždy se vypíšou. Nenulový exit při rozdílu, který není povolený přemapováním sad
-  (-Remap) nebo přepínačem -AllowMoves (povolí přesun kontrol mezi sadami a přesun celých skupin
-  mezi sady, když globální multiset kontrol, resp. fixtur sedí). Starší manifesty formátu
+  (-Remap) nebo přepínačem -AllowMoves (povolí přesun kontrol mezi sadami při shodném globálním
+  multisetu a přesun fixtur skupiny jen jako celého bloku spolu s přesunem kontrol dané skupiny;
+  změny výsledků na nezměněných místech a přesun jen části fixtur jsou vždy chybou). Starší manifesty formátu
   vlacky-check-manifest/1 zůstávají čitelné: bez fixtur se použije stav 'none', bez skupin
   náhradní jméno skupiny.
 
@@ -443,39 +444,69 @@ function Get-FixtureMap($doc, $remap = $null) {
     return $map
 }
 
-# Suite-less multiset of group fixtures (stage+group+occurrence+signature). Used only by
-# -AllowMoves: splitting a suite into several suites moves whole groups between suites without
-# changing their fixture states; a missing/changed fixture still changes this multiset.
-function Get-GlobalGroupFixtureCounts($doc, $remap = $null) {
-    $counts = New-OrdinalMap
+function Get-FixtureRecordList($doc, $remap = $null) {
+    $records = [Collections.Generic.List[object]]::new()
     $suites = Get-SuiteMap $doc
     foreach ($suiteName in @($suites.Keys | Sort-Object -CaseSensitive)) {
         $suiteDoc = $suites[$suiteName]
+        $effectiveSuite = $suiteName
+        if ($remap -and $remap.ContainsKey($suiteName)) { $effectiveSuite = [string]$remap[$suiteName] }
         $occurrences = New-OrdinalMap
         $fixtures = @()
         if ($null -ne $suiteDoc.PSObject.Properties['fixtures']) { $fixtures = @($suiteDoc.fixtures) }
         foreach ($fixture in $fixtures) {
             if ($null -eq $fixture) { continue }
             $stage = [string]$fixture.stage
-            if ($stage -ne 'group-start' -and $stage -ne 'group-end') { continue }
             $group = [string]$fixture.group
-            $base = $stage + '|' + $group
+            if ($stage -eq 'suite-start' -and $remap -and $remap.ContainsKey($group)) { $group = [string]$remap[$group] }
+            $base = $effectiveSuite + '|' + $stage + '|' + $group
             $index = 0
             if ($occurrences.ContainsKey($base)) { $index = $occurrences[$base] }
             $occurrences[$base] = $index + 1
-            $key = $base + '|' + $index + '|' + (Get-FixtureSignatureCanonical $fixture)
-            if (-not $counts.ContainsKey($key)) { $counts[$key] = 0 }
-            $counts[$key] = [int]$counts[$key] + 1
+            $key = $base + '|' + $index
+            $signature = [ordered]@{}
+            foreach ($prop in $fixture.PSObject.Properties) {
+                if ($prop.Name -eq 'stage' -or $prop.Name -eq 'group') { continue }
+                $signature[$prop.Name] = $prop.Value
+            }
+            $canonical = Get-FixtureSignatureCanonical $fixture
+            $records.Add([pscustomobject]@{ Key = $key; Suite = $effectiveSuite; Stage = $stage; Group = $group; Index = $index; Signature = $signature; Canonical = $canonical })
         }
     }
-    return $counts
+    return $records.ToArray()
 }
 
-function Test-OrdinalCountMapsEqual($beforeCounts, $afterCounts) {
-    if ($beforeCounts.Count -ne $afterCounts.Count) { return $false }
-    foreach ($key in $beforeCounts.Keys) {
-        if (-not $afterCounts.ContainsKey($key)) { return $false }
-        if ([int]$beforeCounts[$key] -ne [int]$afterCounts[$key]) { return $false }
+function Get-GroupCheckSuites($suiteStats) {
+    $result = New-OrdinalMap
+    foreach ($suiteName in $suiteStats.Keys) {
+        $stats = $suiteStats[$suiteName]
+        foreach ($key in $stats.Keys) {
+            $group = [string]$stats[$key].Group
+            if (-not $result.ContainsKey($group)) { $result[$group] = New-OrdinalMap }
+            if (-not $result[$group].ContainsKey($suiteName)) { $result[$group][$suiteName] = 0 }
+            $result[$group][$suiteName] = [int]$result[$group][$suiteName] + [int]$stats[$key].Total
+        }
+    }
+    return $result
+}
+
+# -AllowMoves may relocate a group's fixtures only as a whole block (all group-start/group-end
+# records of that group, same stage/occurrence/signature) together with the group itself:
+# if the group has checks, all its checks must have moved from the old suite to the new suite.
+# Moving only a group-end record, or relocating fixtures with no corresponding group move, fails.
+function Test-FixtureBlockMovedWhole($beforeRecords, $afterRecords, [string]$group, [string]$fromSuite, [string]$toSuite) {
+    $before = @($beforeRecords | Where-Object { ($_.Stage -eq 'group-start' -or $_.Stage -eq 'group-end') -and $_.Group -ceq $group })
+    $after = @($afterRecords | Where-Object { ($_.Stage -eq 'group-start' -or $_.Stage -eq 'group-end') -and $_.Group -ceq $group })
+    if ($before.Count -eq 0 -or $after.Count -eq 0) { return $false }
+    $beforeSuites = @($before | ForEach-Object { [string]$_.Suite } | Sort-Object -Unique -CaseSensitive)
+    $afterSuites = @($after | ForEach-Object { [string]$_.Suite } | Sort-Object -Unique -CaseSensitive)
+    if ($beforeSuites.Count -ne 1 -or $beforeSuites[0] -cne $fromSuite) { return $false }
+    if ($afterSuites.Count -ne 1 -or $afterSuites[0] -cne $toSuite) { return $false }
+    $beforeParts = @($before | ForEach-Object { ("{0}|{1}|{2}" -f $_.Stage, $_.Index, $_.Canonical) } | Sort-Object -CaseSensitive)
+    $afterParts = @($after | ForEach-Object { ("{0}|{1}|{2}" -f $_.Stage, $_.Index, $_.Canonical) } | Sort-Object -CaseSensitive)
+    if ($beforeParts.Count -ne $afterParts.Count) { return $false }
+    for ($i = 0; $i -lt $beforeParts.Count; $i++) {
+        if ([string]$beforeParts[$i] -cne [string]$afterParts[$i]) { return $false }
     }
     return $true
 }
@@ -668,18 +699,88 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
     }
 
     $profileDiff = @(Get-ProfileDiffLines $beforeDoc.profiles $afterDoc.profiles $remap)
-    $beforeFixtures = Get-FixtureMap $beforeDoc $remap
-    $afterFixtures = Get-FixtureMap $afterDoc
+    $beforeFixtureRecords = @(Get-FixtureRecordList $beforeDoc $remap)
+    $afterFixtureRecords = @(Get-FixtureRecordList $afterDoc)
+    $beforeFixtures = New-OrdinalMap
+    foreach ($record in $beforeFixtureRecords) { $beforeFixtures[$record.Key] = $record.Signature }
+    $afterFixtures = New-OrdinalMap
+    foreach ($record in $afterFixtureRecords) { $afterFixtures[$record.Key] = $record.Signature }
     $fixtureDiff = @(Compare-FixtureMaps $beforeFixtures $afterFixtures)
-    $groupFixturesGloballyEqual = Test-OrdinalCountMapsEqual (Get-GlobalGroupFixtureCounts $beforeDoc $remap) (Get-GlobalGroupFixtureCounts $afterDoc)
     $groupFixtureChanged = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|.* se změnila:" })
     $groupFixtureOther = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|" -and $_ -notmatch " se změnila:" })
     $groupFixtureMoved = @()
-    if ($AllowMoves -and $groupFixturesGloballyEqual) {
-        $groupFixtureMoved = $groupFixtureOther
-        $groupFixtureDiff = $groupFixtureChanged
+    $groupFixtureDiff = @()
+    if ($groupFixtureOther.Count -gt 0) {
+        $relocationsAllowed = $false
+        if ($AllowMoves) {
+            $beforeByKey = New-OrdinalMap
+            foreach ($record in $beforeFixtureRecords) { $beforeByKey[$record.Key] = $record }
+            $afterByKey = New-OrdinalMap
+            foreach ($record in $afterFixtureRecords) { $afterByKey[$record.Key] = $record }
+            $missingGroupRecords = @($beforeFixtureRecords | Where-Object { ($_.Stage -eq 'group-start' -or $_.Stage -eq 'group-end') -and -not $afterByKey.ContainsKey($_.Key) })
+            $newGroupRecords = @($afterFixtureRecords | Where-Object { ($_.Stage -eq 'group-start' -or $_.Stage -eq 'group-end') -and -not $beforeByKey.ContainsKey($_.Key) })
+            $remainingNew = [Collections.ArrayList]::new()
+            foreach ($record in $newGroupRecords) { $null = $remainingNew.Add($record) }
+            $relocations = [Collections.Generic.List[object]]::new()
+            $matched = $true
+            foreach ($missingRecord in $missingGroupRecords) {
+                $matchIndex = -1
+                for ($i = 0; $i -lt $remainingNew.Count; $i++) {
+                    $candidate = $remainingNew[$i]
+                    if ([string]$candidate.Stage -ceq [string]$missingRecord.Stage -and [string]$candidate.Group -ceq [string]$missingRecord.Group -and [int]$candidate.Index -eq [int]$missingRecord.Index -and [string]$candidate.Canonical -ceq [string]$missingRecord.Canonical) {
+                        $matchIndex = $i
+                        break
+                    }
+                }
+                if ($matchIndex -lt 0) { $matched = $false; break }
+                $matchedRecord = $remainingNew[$matchIndex]
+                $remainingNew.RemoveAt($matchIndex)
+                if ([string]$matchedRecord.Suite -cne [string]$missingRecord.Suite) {
+                    $relocations.Add([pscustomobject]@{ FromSuite = [string]$missingRecord.Suite; ToSuite = [string]$matchedRecord.Suite; Group = [string]$missingRecord.Group })
+                } else {
+                    $matched = $false
+                    break
+                }
+            }
+            if ($remainingNew.Count -gt 0 -or $relocations.Count -eq 0) { $matched = $false }
+            if ($matched) {
+                $groupCheckSuitesBefore = Get-GroupCheckSuites $beforeStats
+                $groupCheckSuitesAfter = Get-GroupCheckSuites $afterStats
+                $relocationsAllowed = $true
+                foreach ($relocation in $relocations) {
+                    if (-not (Test-FixtureBlockMovedWhole $beforeFixtureRecords $afterFixtureRecords $relocation.Group $relocation.FromSuite $relocation.ToSuite)) {
+                        $relocationsAllowed = $false
+                        break
+                    }
+                    $beforeSuites = @()
+                    if ($groupCheckSuitesBefore.ContainsKey($relocation.Group)) {
+                        $beforeSuites = @($groupCheckSuitesBefore[$relocation.Group].Keys | Sort-Object -CaseSensitive)
+                    }
+                    $afterSuites = @()
+                    if ($groupCheckSuitesAfter.ContainsKey($relocation.Group)) {
+                        $afterSuites = @($groupCheckSuitesAfter[$relocation.Group].Keys | Sort-Object -CaseSensitive)
+                    }
+                    if ($beforeSuites.Count -gt 0 -or $afterSuites.Count -gt 0) {
+                        # The group's checks must leave the old suite and arrive in the new suite;
+                        # they may also have split timing controls into another suite (perf_timing).
+                        $targetHasGroup = ($afterSuites -ccontains $relocation.ToSuite)
+                        $sourceStillHasGroup = ($afterSuites -ccontains $relocation.FromSuite)
+                        if ($beforeSuites.Count -ne 1 -or [string]$beforeSuites[0] -cne $relocation.FromSuite -or -not $targetHasGroup -or $sourceStillHasGroup) {
+                            $relocationsAllowed = $false
+                            break
+                        }
+                    }
+                }
+            }
+        }
+        if ($relocationsAllowed) {
+            $groupFixtureMoved = $groupFixtureOther
+            $groupFixtureDiff = $groupFixtureChanged
+        } else {
+            $groupFixtureDiff = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|" })
+        }
     } else {
-        $groupFixtureDiff = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '[^|]*\|(group-start|group-end)\|" })
+        $groupFixtureDiff = $groupFixtureChanged
     }
     $suiteFixtureDiff = @($fixtureDiff | Where-Object { $_ -notmatch "^Fixtura '[^|]*\|(group-start|group-end)\|" })
 
@@ -692,7 +793,7 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         foreach ($line in $groupFixtureDiff) { Write-Output ('  ' + [string]$line) }
     }
     if ($groupFixtureMoved.Count -gt 0) {
-        Write-Output ("Fixtury group-start/group-end přesunuté mezi sadami: {0} (povoleno -AllowMoves, globální multiset fixtur sedí)" -f $groupFixtureMoved.Count)
+        Write-Output ("Fixtury group-start/group-end přesunuté mezi sadami: {0} (povoleno -AllowMoves, celý blok fixtur i kontroly skupiny se přesunuly)" -f $groupFixtureMoved.Count)
     }
     Write-Output ("Rozdíly sad: chybějící {0}, nové {1}, změněné {2}" -f $perSuiteMissing.Count, $perSuiteNew.Count, $perSuiteChanged.Count)
     if ($suiteCountLines.Count -gt 0) { Write-SampleList 'Rozdíly počtů po sadách' $suiteCountLines }
@@ -715,11 +816,13 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
     }
 
     $globalDiff = ($globalMissing.Count -gt 0 -or ($globalNew.Count -gt 0 -and -not $AllowNewChecks) -or $globalChanged.Count -gt 0)
-    $perSuiteDiff = ($perSuiteMissing.Count -gt 0 -or ($perSuiteNew.Count -gt 0 -and -not $AllowNewChecks) -or $perSuiteChanged.Count -gt 0)
+    $perSuiteMoveDiff = ($perSuiteMissing.Count -gt 0 -or ($perSuiteNew.Count -gt 0 -and -not $AllowNewChecks))
     $failed = $false
     if ($countProblem -and -not $AllowNewChecks) { $failed = $true }
     if ($globalDiff) { $failed = $true }
-    if ($perSuiteDiff -and -not $AllowMoves) { $failed = $true }
+    if ($perSuiteMoveDiff -and -not $AllowMoves) { $failed = $true }
+    # Result/count changes at unchanged check locations stay fatal even with -AllowMoves.
+    if ($perSuiteChanged.Count -gt 0) { $failed = $true }
     if ($profileDiff.Count -gt 0 -and -not $AllowProfileChanges) { $failed = $true }
     if ($suiteFixtureDiff.Count -gt 0 -and -not $AllowFixtureChanges) { $failed = $true }
     if ($groupFixtureDiff.Count -gt 0) { $failed = $true }
@@ -730,7 +833,7 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         exit 1
     }
     $hasNew = ($globalNew.Count -gt 0 -or $perSuiteNew.Count -gt 0)
-    if ($perSuiteDiff -or $suiteMoves.Count -gt 0 -or ($hasNew -and $AllowNewChecks)) {
+    if ($perSuiteMoveDiff -or $suiteMoves.Count -gt 0 -or ($hasNew -and $AllowNewChecks)) {
         if ($AllowNewChecks -and $hasNew) {
             Write-Output 'Výsledek: BEZ ROZDÍLŮ (přesuny sad a nové kontroly povoleny)'
         } else {

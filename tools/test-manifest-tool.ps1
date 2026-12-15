@@ -281,6 +281,48 @@ try {
     Assert-ManifestTest ($result.Code -eq 0) ("A manifest without fixtures must still be readable and compare equal to itself (exit {0}): {1}" -f $result.Code, $result.Output)
     Write-Output 'PASS 10: manifest without fixtures remains readable'
 
+    # 11. Negative: moving only a group-end fixture record between suites with zero check moves
+    # must fail even with -AllowMoves (fixture relocation is tied to the whole group move).
+    $before = Join-Path $tempRoot 'fixture-move-only-before.json'
+    $after = Join-Path $tempRoot 'fixture-move-only-after.json'
+    $s1Start = New-Fixture 'suite-start' 's1' 'suite-world'
+    $s2Start = New-Fixture 'suite-start' 's2' 'suite-world'
+    $gStart = New-Fixture 'group-start' 'g1' 'world-g1'
+    $gEnd = New-Fixture 'group-end' 'g1' 'world-g1'
+    $hStart = New-Fixture 'group-start' 'h1' 'world-h1'
+    $hEnd = New-Fixture 'group-end' 'h1' 'world-h1'
+    Write-Manifest $before @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('A') -Checks @('0,0,0') -Fixtures @($s1Start, $gStart, $gEnd)
+        s2 = New-SuiteDoc -Groups @('h1') -Labels @('B') -Checks @('0,0,0') -Fixtures @($s2Start, $hStart, $hEnd)
+    }
+    Write-Manifest $after @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('A') -Checks @('0,0,0') -Fixtures @($s1Start, $gStart)
+        s2 = New-SuiteDoc -Groups @('h1') -Labels @('B') -Checks @('0,0,0') -Fixtures @($s2Start, $hStart, $hEnd, $gEnd)
+    }
+    $result = Invoke-ManifestTool $before $after @('-AllowMoves', '-AllowFixtureChanges', '-AllowProfileChanges')
+    Assert-ManifestTest ($result.Code -eq 1) ("Moving only a group-end fixture record with zero check moves must fail (exit {0})." -f $result.Code)
+    Assert-ManifestTest ($result.Output -match 's1\|group-end\|g1' -or $result.Output -match 's2\|group-end\|g1') 'The untied group-end relocation must be reported.'
+    Write-Output 'PASS 11: untied group-end fixture relocation is rejected'
+
+    # 12. Negative: two suites exchanging pass/fail outcomes at unchanged locations (same group,
+    # fixture and label) must stay fatal even with -AllowMoves.
+    $before = Join-Path $tempRoot 'result-exchange-before.json'
+    $after = Join-Path $tempRoot 'result-exchange-after.json'
+    $exchangeFixturesS1 = @($s1Start, $gStart, $gEnd)
+    $exchangeFixturesS2 = @($s2Start, $gStart, $gEnd)
+    Write-Manifest $before @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('same') -Checks @('0,0,0') -Fixtures $exchangeFixturesS1
+        s2 = New-SuiteDoc -Groups @('g1') -Labels @('same') -Checks @('0,0,1') -Fixtures $exchangeFixturesS2
+    }
+    Write-Manifest $after @{
+        s1 = New-SuiteDoc -Groups @('g1') -Labels @('same') -Checks @('0,0,1') -Fixtures $exchangeFixturesS1
+        s2 = New-SuiteDoc -Groups @('g1') -Labels @('same') -Checks @('0,0,0') -Fixtures $exchangeFixturesS2
+    }
+    $result = Invoke-ManifestTool $before $after @('-AllowMoves')
+    Assert-ManifestTest ($result.Code -eq 1) ("Exchanging pass/fail outcomes between suites with unchanged locations must fail even with -AllowMoves (exit {0})." -f $result.Code)
+    Assert-ManifestTest ($result.Output -match 's1:' -and $result.Output -match 's2:' -and $result.Output -match 'pass' -and $result.Output -match 'fail') 'Result changes at unchanged locations must be reported for both suites.'
+    Write-Output 'PASS 12: pass/fail exchange at unchanged locations stays fatal'
+
     Write-Output ('Manifest tool checks passed: {0} assertions.' -f $script:checks)
 } catch {
     $failedTest = $true

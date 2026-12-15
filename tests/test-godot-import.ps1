@@ -54,7 +54,13 @@ Write-FakeLog '[  83% ] loading_editor_layout | Editor layout ready.'
 Write-FakeLog '[ DONE ] loading_editor_layout'
 if ($Mode -eq 'error') { Write-FakeLog 'ERROR: fake import failure' }
 if ($Mode -eq 'hang') {
-    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-Command', ("# $Root; Start-Sleep -Seconds 300")) -PassThru -WindowStyle Hidden
+    $alivePath = Join-Path $Root 'child.alive'
+    $childScript = Join-Path $Root 'hang-child.ps1'
+    $childSource = "param([string]`$AlivePath)`n`$i = 0`nwhile (`$true) {`n    `$i++`n    [IO.File]::WriteAllText(`$AlivePath, ([string]`$PID) + ':' + [string]`$i)`n    Start-Sleep -Milliseconds 100`n}`n"
+    [IO.File]::WriteAllText($childScript, $childSource)
+    $child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $childScript, '-AlivePath', $alivePath) -PassThru -WindowStyle Hidden
+    $deadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ((-not [IO.File]::Exists($alivePath)) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
     [IO.File]::WriteAllText((Join-Path $Root 'child.pid'), [string]$child.Id)
     [Console]::Out.Flush()
     Start-Sleep -Seconds 300
@@ -103,8 +109,14 @@ try {
     Assert-Import ($hangResult.Accepted -and $hangResult.Reason -eq 'recovered-shutdown-hang') ('Shutdown hang after a complete import must be recovered, got: ' + $hangResult.Reason)
     Assert-Import ($hangResult.TimedOut -and $hangResult.Killed -and $hangResult.ProcessTreeStopped) 'Recovery must stop the runner-owned process tree.'
     $childPidPath = Join-Path $hang.Root 'child.pid'
+    $childAlivePath = Join-Path $hang.Root 'child.alive'
     Assert-Import (Test-Path -LiteralPath $childPidPath) 'The hanging fake engine did not start its child process.'
     $childPid = [int](Get-Content -LiteralPath $childPidPath)
+    Assert-Import (Test-Path -LiteralPath $childAlivePath) 'The hanging child did not write its alive heartbeat before the kill.'
+    $aliveParts = ((Get-Content -Raw -LiteralPath $childAlivePath).Trim() -split ':')
+    $alivePid = if ($aliveParts.Count -ge 2) { [int]$aliveParts[0] } else { -1 }
+    $aliveHeartbeats = if ($aliveParts.Count -ge 2) { [int]$aliveParts[1] } else { 0 }
+    Assert-Import ($alivePid -eq $childPid -and $aliveHeartbeats -ge 5) ("The hanging child was not alive before the kill (pid={0}, heartbeats={1})." -f $alivePid, $aliveHeartbeats)
     Assert-Import ($null -eq (Get-Process -Id $childPid -ErrorAction SilentlyContinue)) 'The hanging child process survived the tree stop.'
     Write-Output 'PASS 2: complete import recovered from a real shutdown hang'
 
@@ -243,6 +255,122 @@ Start-Sleep -Seconds 300
     $jobRoot.Dispose()
     Assert-Import ($null -eq (Get-Process -Id $jobRootId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $jobChildId -ErrorAction SilentlyContinue)) 'A process survived closing its job object.'
     Write-Output 'PASS 2f: closing the process job kills the root and its child'
+
+    # 2g. Denied CIM/WMI enumeration must return an explicit unverified state and never be
+    # reported as cleanup success (an empty tree is not the same as an unreadable process list).
+    $denied = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $null = $denied.Handle
+    Start-Sleep -Milliseconds 150
+    $deniedStart = $denied.StartTime
+    function Get-CimInstance {
+        [CmdletBinding()]
+        param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        throw 'Access denied (simulated CIM failure)'
+    }
+    function Get-WmiObject {
+        [CmdletBinding()]
+        param([string]$Class, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        throw 'Access denied (simulated WMI failure)'
+    }
+    $previousWarning = $WarningPreference
+    $WarningPreference = 'SilentlyContinue'
+    try {
+        $deniedState = Get-GodotProcessTreeEntries $denied.Id $deniedStart
+        $deniedStopped = Stop-GodotProcessTree -RootId $denied.Id -TimeoutMilliseconds 500 -RootStartTime $deniedStart
+    } finally {
+        $WarningPreference = $previousWarning
+        Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+        Remove-Item -Path 'Function:\Get-WmiObject' -ErrorAction SilentlyContinue
+    }
+    Assert-Import ($deniedState.State -eq 'unverified' -and @($deniedState.Entries).Count -eq 0) ('Denied enumeration must return explicit unverified state, got: ' + [string]$deniedState.State)
+    Assert-Import (-not $deniedStopped) 'Denied enumeration must not report cleanup success.'
+    if ($null -ne (Get-Process -Id $denied.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $denied.Id -Force -ErrorAction SilentlyContinue }
+    $denied.Dispose()
+    Write-Output 'PASS 2g: denied enumeration is explicit unverified, not cleanup success'
+
+    # 2h. Incremental tracking finds a grandchild whose parent exited while the root stayed alive.
+    $trackDir = Join-Path $tempRoot 'track'
+    New-Item -ItemType Directory -Path $trackDir | Out-Null
+    $trackLeafScript = Join-Path $trackDir 'leaf.ps1'
+    [IO.File]::WriteAllText($trackLeafScript, @'
+param([string]$PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $trackChildScript = Join-Path $trackDir 'child.ps1'
+    [IO.File]::WriteAllText($trackChildScript, @'
+param([string]$LeafScript, [string]$PidFile)
+[IO.File]::WriteAllText($PidFile, [string]$PID)
+$grand = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $LeafScript, '-PidFile', ($PidFile + '.grand')) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile + '.grand')) { Start-Sleep -Milliseconds 50 }
+while (-not [IO.File]::Exists($PidFile + '.release')) { Start-Sleep -Milliseconds 50 }
+'@, [Text.UTF8Encoding]::new($false))
+    $trackRootScript = Join-Path $trackDir 'root.ps1'
+    [IO.File]::WriteAllText($trackRootScript, @'
+param([string]$ChildScript, [string]$LeafScript, [string]$PidFile)
+$child = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $ChildScript, '-LeafScript', $LeafScript, '-PidFile', $PidFile) -PassThru -WindowStyle Hidden
+while (-not [IO.File]::Exists($PidFile) -or -not [IO.File]::Exists($PidFile + '.grand')) { Start-Sleep -Milliseconds 50 }
+Start-Sleep -Seconds 300
+'@, [Text.UTF8Encoding]::new($false))
+    $trackPid = Join-Path $trackDir 'child.pid'
+    $trackRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $trackRootScript, '-ChildScript', $trackChildScript, '-LeafScript', $trackLeafScript, '-PidFile', $trackPid) -PassThru -WindowStyle Hidden
+    $null = $trackRoot.Handle
+    $trackRootStart = $trackRoot.StartTime
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while ((-not [IO.File]::Exists($trackPid) -or -not [IO.File]::Exists($trackPid + '.grand')) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ([IO.File]::Exists($trackPid) -and [IO.File]::Exists($trackPid + '.grand')) 'The tracking-test tree did not start.'
+    $trackChildId = [int](Get-Content -LiteralPath $trackPid)
+    $trackLeafId = [int](Get-Content -LiteralPath ($trackPid + '.grand'))
+    $trackedEntries = @{}
+    $trackUpdated = Update-GodotProcessTreeTracking $trackRoot.Id $trackRootStart $trackedEntries
+    Assert-Import ($trackUpdated -and $trackedEntries.ContainsKey([string]$trackChildId) -and $trackedEntries.ContainsKey([string]$trackLeafId)) 'Incremental tracking did not record the child and grandchild.'
+    [IO.File]::WriteAllText($trackPid + '.release', 'go')
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $trackChildId -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ($null -eq (Get-Process -Id $trackChildId -ErrorAction SilentlyContinue) -and $null -ne (Get-Process -Id $trackLeafId -ErrorAction SilentlyContinue)) 'The tracked child must exit while the grandchild survives.'
+    $trackRootId = $trackRoot.Id
+    $trackStopped = Stop-GodotProcessTree -RootId $trackRootId -TimeoutMilliseconds 5000 -RootStartTime $trackRootStart -TrackedEntries $trackedEntries
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $trackRootId -ErrorAction SilentlyContinue) -or $null -ne (Get-Process -Id $trackLeafId -ErrorAction SilentlyContinue)) {
+        if ([DateTime]::UtcNow -ge $waitDeadline) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    $trackRoot.Dispose()
+    Assert-Import $trackStopped 'Stopping the tree with a dead intermediate parent must succeed.'
+    Assert-Import ($null -eq (Get-Process -Id $trackRootId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $trackLeafId -ErrorAction SilentlyContinue)) 'A tracked grandchild survived the tree stop.'
+    Write-Output 'PASS 2h: incremental tracking stops a grandchild after its parent exited'
+
+    # 2i. A child spawned before job assignment escapes the job; the tracked parent-chain sweep
+    # must still stop it after the job is closed (P2-1 cleanup).
+    $gapJob = New-GodotJob
+    Assert-Import ($gapJob -ne [IntPtr]::Zero) 'A Win32 process job object could not be created for the gap test.'
+    $gapPid = Join-Path $orphanDir 'gap.pid'
+    $gapRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $jobRootScript, '-LeafScript', $jobLeafScript, '-PidFile', $gapPid) -PassThru -WindowStyle Hidden
+    $null = $gapRoot.Handle
+    $gapRootStart = $gapRoot.StartTime
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+    while (-not [IO.File]::Exists($gapPid) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import ([IO.File]::Exists($gapPid)) 'The gap-test child did not start before job assignment.'
+    $gapChildId = [int](Get-Content -LiteralPath $gapPid)
+    $gapJobAssigned = Add-GodotProcessToJob $gapJob $gapRoot
+    Assert-Import $gapJobAssigned 'The gap-test root could not be assigned to its job object.'
+    $gapTracked = @{}
+    $null = Update-GodotProcessTreeTracking $gapRoot.Id $gapRootStart $gapTracked
+    Assert-Import ($gapTracked.ContainsKey([string]$gapChildId)) 'The gap-test child spawned before assignment was not tracked.'
+    Close-GodotJob $gapJob
+    $null = $gapRoot.WaitForExit(5000)
+    $gapExitTime = $null
+    try { $gapExitTime = $gapRoot.ExitTime } catch { $gapExitTime = $null }
+    $gapRootId = $gapRoot.Id
+    $gapRoot.Dispose()
+    Assert-Import ($null -eq (Get-Process -Id $gapRootId -ErrorAction SilentlyContinue)) 'Closing the job must kill the job root.'
+    Assert-Import ($null -ne (Get-Process -Id $gapChildId -ErrorAction SilentlyContinue)) 'The pre-assignment child must have escaped the job (test fixture sanity).'
+    $gapStopped = Stop-GodotProcessTree -RootId $gapRootId -TimeoutMilliseconds 5000 -RootStartTime $gapRootStart -RootExitTime $gapExitTime -TrackedEntries $gapTracked
+    $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+    while ($null -ne (Get-Process -Id $gapChildId -ErrorAction SilentlyContinue) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+    Assert-Import $gapStopped 'The parent-chain sweep with tracked entries must succeed after the job closed.'
+    Assert-Import ($null -eq (Get-Process -Id $gapChildId -ErrorAction SilentlyContinue)) 'The gap-spawned child survived the parent-chain cleanup sweep.'
+    Write-Output 'PASS 2i: gap-spawned child is stopped by the post-job cleanup sweep'
 
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'

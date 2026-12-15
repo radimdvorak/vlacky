@@ -16,6 +16,7 @@ function Initialize-GodotJobType {
     try {
         Add-Type -TypeDefinition @'
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 public static class VlackyProcessJob {
     [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
@@ -28,6 +29,35 @@ public static class VlackyProcessJob {
     static extern bool TerminateJobObject(IntPtr hJob, uint uExitCode);
     [DllImport("kernel32.dll", SetLastError=true)]
     static extern bool CloseHandle(IntPtr hObject);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern IntPtr CreateToolhelp32Snapshot(uint dwFlags, uint th32ProcessID);
+    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern bool Process32First(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+    [DllImport("kernel32.dll", SetLastError=true, CharSet=CharSet.Unicode)]
+    static extern bool Process32Next(IntPtr hSnapshot, ref PROCESSENTRY32 lppe);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, uint dwProcessId);
+    [DllImport("kernel32.dll", SetLastError=true)]
+    static extern bool GetProcessTimes(IntPtr hProcess, out long lpCreationTime, out long lpExitTime, out long lpKernelTime, out long lpUserTime);
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    struct PROCESSENTRY32 {
+        public uint dwSize;
+        public uint cntUsage;
+        public uint th32ProcessID;
+        public IntPtr th32DefaultHeapID;
+        public uint th32ModuleID;
+        public uint cntThreads;
+        public uint th32ParentProcessID;
+        public int pcPriClassBase;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst=260)]
+        public string szExeFile;
+    }
+    public struct ProcessSnapshotEntry {
+        public int Id;
+        public int ParentId;
+        public long CreationFileTime;
+    }
     [StructLayout(LayoutKind.Sequential)]
     struct JOBOBJECT_BASIC_LIMIT_INFORMATION {
         public long PerProcessUserTimeLimit;
@@ -86,6 +116,39 @@ public static class VlackyProcessJob {
     public static void Close(IntPtr job) {
         if (job != IntPtr.Zero) CloseHandle(job);
     }
+    // Fast incremental parent-chain snapshot for descendants (Toolhelp32 + creation times).
+    // The authoritative cleanup verification still uses CIM/WMI; this tracker only keeps known
+    // descendant PIDs+creation times so a grandchild whose parent already exited is not lost.
+    public static ProcessSnapshotEntry[] SnapshotProcesses() {
+        IntPtr snap = CreateToolhelp32Snapshot(0x00000002, 0);
+        if (snap == IntPtr.Zero || snap == new IntPtr(-1)) return new ProcessSnapshotEntry[0];
+        List<ProcessSnapshotEntry> list = new List<ProcessSnapshotEntry>();
+        PROCESSENTRY32 pe = new PROCESSENTRY32();
+        pe.dwSize = (uint)Marshal.SizeOf(typeof(PROCESSENTRY32));
+        try {
+            if (Process32First(snap, ref pe)) {
+                do {
+                    long created = 0;
+                    IntPtr h = OpenProcess(0x1000, false, pe.th32ProcessID);
+                    if (h != IntPtr.Zero) {
+                        long exitTime;
+                        long kernelTime;
+                        long userTime;
+                        if (!GetProcessTimes(h, out created, out exitTime, out kernelTime, out userTime)) created = 0;
+                        CloseHandle(h);
+                    }
+                    ProcessSnapshotEntry entry = new ProcessSnapshotEntry();
+                    entry.Id = (int)pe.th32ProcessID;
+                    entry.ParentId = (int)pe.th32ParentProcessID;
+                    entry.CreationFileTime = created;
+                    list.Add(entry);
+                } while (Process32Next(snap, ref pe));
+            }
+        } finally {
+            CloseHandle(snap);
+        }
+        return list.ToArray();
+    }
 }
 '@ -ErrorAction Stop
         $script:GodotJobTypeState = 1
@@ -128,6 +191,73 @@ function Stop-GodotJob([IntPtr]$Job) {
 function Close-GodotJob([IntPtr]$Job) {
     if ($Job -eq [IntPtr]::Zero) { return }
     try { [VlackyProcessJob]::Close($Job) } catch { }
+}
+
+function Get-GodotFastProcessSnapshot {
+    if (-not (Initialize-GodotJobType)) {
+        return [pscustomobject]@{ Verified = $false; Processes = @() }
+    }
+    try {
+        $processes = [Collections.Generic.List[object]]::new()
+        foreach ($item in [VlackyProcessJob]::SnapshotProcesses()) {
+            $created = $null
+            if ([long]$item.CreationFileTime -gt 0) {
+                try { $created = [DateTime]::FromFileTime([long]$item.CreationFileTime) } catch { $created = $null }
+            }
+            $processes.Add([pscustomobject]@{ Id = [int]$item.Id; ParentId = [int]$item.ParentId; StartTime = $created })
+        }
+        return [pscustomobject]@{ Verified = $true; Processes = $processes.ToArray() }
+    } catch {
+        return [pscustomobject]@{ Verified = $false; Processes = @() }
+    }
+}
+
+# Incremental descendant tracker: snapshot PIDs+creation times while the root is alive and keep
+# historical entries so a grandchild whose parent exited is still found by Stop-GodotProcessTree.
+# Returns $false when the fast snapshot is unavailable (the tracker is empty/unverified).
+function Update-GodotProcessTreeTracking([int]$RootId, $RootStartTime, [hashtable]$TrackedEntries, $RootExitTime = $null) {
+    if ($null -eq $TrackedEntries -or $null -eq $RootStartTime) { return $false }
+    $snapshot = Get-GodotFastProcessSnapshot
+    if (-not $snapshot.Verified) { return $false }
+    $byId = @{}
+    foreach ($proc in @($snapshot.Processes)) { $byId[$proc.Id] = $proc }
+    $frontier = @{}
+    $rootAlive = $byId.ContainsKey($RootId)
+    if ($rootAlive) {
+        $rootEntry = $byId[$RootId]
+        if ($null -ne $rootEntry.StartTime -and [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -le 0.05) {
+            $frontier[$RootId] = $rootEntry.StartTime
+        }
+    } else {
+        $frontier[$RootId] = $RootStartTime
+    }
+    foreach ($key in @($TrackedEntries.Keys)) {
+        $entry = $TrackedEntries[$key]
+        if ($null -eq $entry -or $null -eq $entry.StartTime) { continue }
+        if ($byId.ContainsKey([int]$entry.Id)) {
+            # A tracked PID now owned by a different instance must not link unrelated children.
+            $live = $byId[[int]$entry.Id]
+            if ($null -eq $live.StartTime -or [Math]::Abs(($live.StartTime - $entry.StartTime).TotalSeconds) -gt 0.05) { continue }
+        }
+        $frontier[[int]$entry.Id] = $entry.StartTime
+    }
+    $added = $true
+    while ($added) {
+        $added = $false
+        foreach ($proc in @($snapshot.Processes)) {
+            if ($proc.Id -eq $RootId) { continue }
+            if ($TrackedEntries.ContainsKey([string]$proc.Id)) { continue }
+            if (-not $frontier.ContainsKey($proc.ParentId)) { continue }
+            if ($null -eq $proc.StartTime) { continue }
+            $parentStart = $frontier[$proc.ParentId]
+            if ($null -ne $parentStart -and $proc.StartTime -lt $parentStart) { continue }
+            if ($proc.ParentId -eq $RootId -and -not $rootAlive -and $null -ne $RootExitTime -and $proc.StartTime -gt $RootExitTime.AddMilliseconds(50)) { continue }
+            $TrackedEntries[[string]$proc.Id] = [pscustomobject]@{ Id = [int]$proc.Id; ParentId = [int]$proc.ParentId; StartTime = $proc.StartTime; Tracked = $true }
+            $frontier[[int]$proc.Id] = $proc.StartTime
+            $added = $true
+        }
+    }
+    return $true
 }
 
 # Godot console output: colour codes are stripped before any pattern runs, and error lines may be indented.
@@ -323,23 +453,38 @@ function Test-SameProcessInstance($Process, $ExpectedStartTime) {
     }
 }
 
-function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $RootExitTime = $null) {
+function Add-GodotTrackedEntries($entries, [hashtable]$TrackedEntries) {
+    if ($null -eq $TrackedEntries) { return }
+    foreach ($entry in @($TrackedEntries.Values)) {
+        if ($null -eq $entry -or $null -eq $entry.StartTime) { continue }
+        $key = [string]$entry.Id
+        if (-not $entries.ContainsKey($key)) {
+            $entries[$key] = [pscustomobject]@{ Id = [int]$entry.Id; ParentId = [int]$entry.ParentId; StartTime = $entry.StartTime; Tracked = $true }
+        }
+    }
+}
+
+# Authoritative CIM/WMI process-tree enumeration. Returns an explicit state:
+#   verified   - the process list was read and Entries holds the tree (plus known tracked entries)
+#   unverified - neither CIM nor WMI could be read (denied/unavailable); never treated as an empty tree
+function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
     $entries = @{}
-    if ($null -eq $RootStartTime) { return @() }
+    if ($null -eq $RootStartTime) {
+        Add-GodotTrackedEntries $entries $TrackedEntries
+        return [pscustomobject]@{ State = 'unverified'; Entries = @($entries.Values); Error = 'root creation time is unknown' }
+    }
     $all = $null
+    $enumError = ''
     try {
         $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
     } catch {
+        $enumError = $_.Exception.Message
         try {
             $all = @(Get-WmiObject -Class Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
         } catch {
-            $rootProc = Get-Process -Id $RootId -ErrorAction SilentlyContinue
-            if (-not (Test-SameProcessInstance $rootProc $RootStartTime)) { return @() }
-            try {
-                return @([pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $rootProc.StartTime })
-            } catch {
-                return @()
-            }
+            $enumError = $enumError + ' / ' + $_.Exception.Message
+            Add-GodotTrackedEntries $entries $TrackedEntries
+            return [pscustomobject]@{ State = 'unverified'; Entries = @($entries.Values); Error = ('Win32_Process enumeration failed: ' + $enumError) }
         }
     }
     $byId = @{}
@@ -350,7 +495,7 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
             if ($proc.CreationDate -is [DateTime]) { $created = $proc.CreationDate }
             else { try { $created = [Management.ManagementDateTimeConverter]::ToDateTime([string]$proc.CreationDate) } catch { $created = $null } }
         }
-        $byId[$pidVal] = [pscustomobject]@{ Id = $pidVal; ParentId = [int]$proc.ParentProcessId; StartTime = $created }
+        $byId[$pidVal] = [pscustomobject]@{ Id = $pidVal; ParentId = [int]$proc.ParentProcessId; StartTime = $created; Tracked = $false }
     }
     $rootAlive = $byId.ContainsKey($RootId)
     $frontier = @{}
@@ -358,7 +503,9 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
         $rootEntry = $byId[$RootId]
         if ($null -eq $rootEntry.StartTime -or [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -gt 0.05) {
             Write-Warning ("PID {0}: creation time from the process list is unknown or does not match; fallback covers only the verified root." -f $RootId)
-            return @([pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime })
+            $entries[$RootId] = [pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime; Tracked = $false }
+            Add-GodotTrackedEntries $entries $TrackedEntries
+            return [pscustomobject]@{ State = 'verified'; Entries = @($entries.Values); Error = '' }
         }
         $entries[$RootId] = $rootEntry
         $frontier[$RootId] = $rootEntry.StartTime
@@ -385,15 +532,18 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
             $added = $true
         }
     }
-    return @($entries.Values)
+    Add-GodotTrackedEntries $entries $TrackedEntries
+    return [pscustomobject]@{ State = 'verified'; Entries = @($entries.Values); Error = '' }
 }
 
 # Stops only the process tree that this runner created. The root creation time must be supplied and
 # match the running process (or the recorded root when it already exited). taskkill /T covers
 # children that PowerShell did not see; a Win32 job handle (KILL_ON_JOB_CLOSE) covers the whole
-# tree including orphans after a root exit. Recorded PIDs are only killed after verifying their
-# own creation time (unknown/mismatched time -> warning). No Godot process is ever selected by name.
-function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null) {
+# tree including orphans after a root exit; tracked descendants cover a dead intermediate parent.
+# Recorded PIDs are only killed after verifying their own creation time (unknown/mismatched current
+# CIM entry -> warning and failure). A denied CIM/WMI enumeration is 'unverified', not success.
+# No Godot process is ever selected by name.
+function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
     $rootProcess = Get-Process -Id $RootId -ErrorAction SilentlyContinue
     $rootWasAlive = $null -ne $rootProcess
     if ($rootWasAlive) {
@@ -410,9 +560,17 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
         return $true
     }
     if ($JobHandle -ne [IntPtr]::Zero) { Stop-GodotJob $JobHandle }
+    $state = Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime $TrackedEntries
+    $unverifiedEnumeration = ([string]$state.State -ne 'verified')
+    if ($unverifiedEnumeration) {
+        Write-Warning ("Cannot verify process tree rooted at PID {0}: {1}" -f $RootId, $state.Error)
+    }
     $tracked = @{}
-    $initial = @(Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime)
-    foreach ($entry in $initial) { $tracked[[string]$entry.Id] = $entry }
+    foreach ($entry in @($state.Entries)) { $tracked[[string]$entry.Id] = $entry }
+    if ($unverifiedEnumeration -and $rootWasAlive -and $null -ne $RootStartTime) {
+        # Best-effort cleanup of the verified root; the tree still cannot be reported as stopped.
+        $tracked[[string]$RootId] = [pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime; Tracked = $false }
+    }
     $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
     if ($rootWasAlive -and [IO.File]::Exists($taskkill)) {
         # taskkill writes to stderr when a process exits right before termination; under
@@ -426,9 +584,15 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             $ErrorActionPreference = $previousPreference
         }
         # The root is gone now; rescan its parent chain so a child that outlived taskkill is not missed.
-        foreach ($entry in @(Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime)) {
-            $key = [string]$entry.Id
-            if (-not $tracked.ContainsKey($key) -or $null -eq $tracked[$key].StartTime) { $tracked[$key] = $entry }
+        $afterState = Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime $TrackedEntries
+        if ([string]$afterState.State -ne 'verified') {
+            $unverifiedEnumeration = $true
+            Write-Warning ("Cannot verify process tree rooted at PID {0} after taskkill: {1}" -f $RootId, $afterState.Error)
+        } else {
+            foreach ($entry in @($afterState.Entries)) {
+                $key = [string]$entry.Id
+                if (-not $tracked.ContainsKey($key) -or ($null -eq $tracked[$key].StartTime -and $null -ne $entry.StartTime)) { $tracked[$key] = $entry }
+            }
         }
     }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
@@ -440,6 +604,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
             if ($null -eq $process) { continue }
             if ($null -eq $entry.StartTime) {
+                if ($entry.Tracked) { continue }
                 $unverified++
                 if (-not $warned.ContainsKey($entry.Id)) {
                     $warned[$entry.Id] = $true
@@ -448,6 +613,9 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
                 continue
             }
             if (-not (Test-SameProcessInstance $process $entry.StartTime)) {
+                # A historical tracked PID reused by another process is simply gone; an unverified
+                # current CIM entry stays a safety failure (never kill it).
+                if ($entry.Tracked) { continue }
                 $unverified++
                 if (-not $warned.ContainsKey($entry.Id)) {
                     $warned[$entry.Id] = $true
@@ -457,7 +625,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             }
             $alive.Add($process)
         }
-        if ($alive.Count -eq 0 -and $unverified -eq 0) { return $true }
+        if ($alive.Count -eq 0 -and $unverified -eq 0) { return (-not $unverifiedEnumeration) }
         if ([DateTime]::UtcNow -ge $deadline) { return $false }
         foreach ($process in $alive) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 100
@@ -493,6 +661,7 @@ function Invoke-GodotImportCache {
     $importJobAssigned = $false
     $importProcess = $null
     $importStartTime = $null
+    $trackedEntries = @{}
     $timedOut = $false
     $killed = $false
     $processTreeStopped = $true
@@ -503,34 +672,59 @@ function Invoke-GodotImportCache {
         $null = $importProcess.Handle
         $importJobAssigned = Add-GodotProcessToJob $importJob $importProcess
         if (-not $importJobAssigned) {
+            Write-Warning ("Could not assign Godot import PID {0} to a process job; falling back to best-effort parent-chain cleanup." -f $importProcess.Id)
             Close-GodotJob $importJob
             $importJob = [IntPtr]::Zero
         }
         try { $importStartTime = $importProcess.StartTime } catch { $importStartTime = $null }
-        $timedOut = -not $importProcess.WaitForExit($TimeoutSeconds * 1000)
+        if ($null -ne $importStartTime) { $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries }
+        $waitWatch = [Diagnostics.Stopwatch]::StartNew()
+        $lastTrackTick = [Environment]::TickCount
+        while ($true) {
+            if ($importProcess.HasExited) { break }
+            $remaining = ([double]$TimeoutSeconds * 1000.0) - $waitWatch.Elapsed.TotalMilliseconds
+            if ($remaining -le 0) {
+                $timedOut = $true
+                break
+            }
+            $waitMs = [int][Math]::Min(250.0, $remaining)
+            if ($waitMs -lt 1) { $waitMs = 1 }
+            if ($importProcess.WaitForExit($waitMs)) { break }
+            $nowTick = [Environment]::TickCount
+            if (($nowTick - $lastTrackTick) -ge 150 -and $null -ne $importStartTime) {
+                $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries
+                $lastTrackTick = $nowTick
+            }
+        }
         if ($timedOut) {
             $killed = $true
             $processTreeStopped = $false
             $maxTreeKillAttempts = 3
+            if ($null -ne $importStartTime) { $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries }
             $jobHandle = if ($importJobAssigned) { $importJob } else { [IntPtr]::Zero }
             for ($attempt = 1; $attempt -le $maxTreeKillAttempts; $attempt++) {
-                if (Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -JobHandle $jobHandle) {
+                if (Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -JobHandle $jobHandle -TrackedEntries $trackedEntries) {
                     $processTreeStopped = $true
                     break
                 }
                 if ($attempt -lt $maxTreeKillAttempts -and $importProcess.HasExited) { break }
             }
             $null = $importProcess.WaitForExit(5000)
-        } elseif ($importJobAssigned) {
-            # The root exited; closing the job kills any surviving descendants immediately.
-            Close-GodotJob $importJob
-            $importJob = [IntPtr]::Zero
-            $importJobAssigned = $false
         } else {
-            # No job: verify and clean the recorded parent chain even after the root exited.
             $importExitTime = $null
             try { $importExitTime = $importProcess.ExitTime } catch { $importExitTime = $null }
-            $processTreeStopped = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -RootExitTime $importExitTime
+            if ($importJobAssigned) {
+                # Closing the job kills job members; the sweep below still catches gap-spawned children.
+                Close-GodotJob $importJob
+                $importJob = [IntPtr]::Zero
+                $importJobAssigned = $false
+            }
+            # Always sweep the parent chain even if a job was assigned (a child spawned before
+            # assignment escapes the job). Enumeration failure is unverified and not success.
+            $processTreeStopped = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -RootExitTime $importExitTime -TrackedEntries $trackedEntries
+            if (-not $processTreeStopped) {
+                Write-Warning ("Could not confirm cleanup of the Godot import process tree rooted at PID {0}." -f $importProcess.Id)
+            }
         }
         if ($importProcess.HasExited) { $exitCode = $importProcess.ExitCode }
     } finally {
@@ -542,8 +736,9 @@ function Invoke-GodotImportCache {
         } else {
             try {
                 if (-not $importProcess.HasExited) {
+                    if ($null -ne $importStartTime) { $null = Update-GodotProcessTreeTracking $importProcess.Id $importStartTime $trackedEntries }
                     $jobHandle = if ($importJobAssigned -and $importJob -ne [IntPtr]::Zero) { $importJob } else { [IntPtr]::Zero }
-                    $null = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -JobHandle $jobHandle
+                    $null = Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime -JobHandle $jobHandle -TrackedEntries $trackedEntries
                 }
             } catch { }
             if ($importJob -ne [IntPtr]::Zero) {

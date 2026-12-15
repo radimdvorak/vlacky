@@ -307,12 +307,14 @@ try {
             $job = New-GodotJob
             $process = $null
             $jobAssigned = $false
+            $trackedEntries = @{}
             try {
                 $process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
                 # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
                 $null = $process.Handle
                 $jobAssigned = Add-GodotProcessToJob $job $process
                 if (-not $jobAssigned) {
+                    Write-Output ("Warning: could not assign suite '{0}' (PID {1}) to a process job; using best-effort parent-chain cleanup." -f $name, $process.Id)
                     Close-GodotJob $job
                     $job = [IntPtr]::Zero
                 }
@@ -323,17 +325,27 @@ try {
             }
             $processStart = $null
             try { $processStart = $process.StartTime } catch { $processStart = $null }
-            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; ProcessStartTime = $processStart; Job = $job; JobAssigned = $jobAssigned; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog; Worker = $worker; Order = $launchOrder; StartOffset = $startOffset; TimedOut = $false; TreeKillAttempts = 0; TreeStopped = $false; TreeStopFailed = $false })
+            $initialTrackTick = [Environment]::TickCount
+            if ($null -ne $processStart) { $null = Update-GodotProcessTreeTracking $process.Id $processStart $trackedEntries }
+            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; ProcessStartTime = $processStart; Job = $job; JobAssigned = $jobAssigned; Tracked = $trackedEntries; LastTrackTick = $initialTrackTick; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog; Worker = $worker; Order = $launchOrder; StartOffset = $startOffset; TimedOut = $false; TreeKillAttempts = 0; TreeStopped = $false; TreeStopFailed = $false })
         }
         foreach ($task in $running.ToArray()) {
             $task.Process.Refresh()
+            if (-not $task.Process.HasExited -and $null -ne $task.ProcessStartTime) {
+                $nowTick = [Environment]::TickCount
+                if (($nowTick - $task.LastTrackTick) -ge 250) {
+                    $null = Update-GodotProcessTreeTracking $task.Process.Id $task.ProcessStartTime $task.Tracked
+                    $task.LastTrackTick = $nowTick
+                }
+            }
             if (-not $task.TimedOut -and -not $task.Process.HasExited -and $task.Watch.Elapsed.TotalSeconds -gt $task.Timeout) {
                 $task.TimedOut = $true
             }
             if ($task.TimedOut -and -not $task.Process.HasExited -and -not $task.TreeStopped -and -not $task.TreeStopFailed) {
                 $task.TreeKillAttempts++
+                if ($null -ne $task.ProcessStartTime) { $null = Update-GodotProcessTreeTracking $task.Process.Id $task.ProcessStartTime $task.Tracked }
                 $jobHandle = if ($task.JobAssigned) { $task.Job } else { [IntPtr]::Zero }
-                $treeStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -JobHandle $jobHandle
+                $treeStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -JobHandle $jobHandle -TrackedEntries $task.Tracked
                 if ($treeStopped) {
                     $task.TreeStopped = $true
                 } elseif ($task.TreeKillAttempts -ge $maxTreeKillAttempts) {
@@ -345,25 +357,19 @@ try {
             $hasExited = $task.Process.HasExited
             if ($hasExited) { $task.Process.WaitForExit() }
             $exitCode = if ($hasExited) { $task.Process.ExitCode } else { $null }
-            $cleanupOk = $true
-            if ($hasExited -and -not $task.TreeStopped) {
-                if ($task.JobAssigned) {
-                    # Closing the job kills any descendant that survived the root's exit.
-                    Close-GodotJob $task.Job
-                    $task.Job = [IntPtr]::Zero
-                    $task.JobAssigned = $false
-                } else {
-                    $exitTime = $null
-                    try { $exitTime = $task.Process.ExitTime } catch { $exitTime = $null }
-                    $cleanupOk = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -RootExitTime $exitTime
-                    if (-not $cleanupOk) { Write-Output ("Warning: failed to stop leftover descendants of suite '{0}'." -f $task.Name) }
-                }
-            }
+            $exitTime = $null
+            try { if ($hasExited) { $exitTime = $task.Process.ExitTime } } catch { $exitTime = $null }
+            if ($null -ne $task.ProcessStartTime) { $null = Update-GodotProcessTreeTracking $task.Process.Id $task.ProcessStartTime $task.Tracked $exitTime }
             if ($task.JobAssigned) {
+                # Closing the job kills any descendant that survived the root's exit.
                 Close-GodotJob $task.Job
                 $task.Job = [IntPtr]::Zero
                 $task.JobAssigned = $false
             }
+            # Always sweep the parent chain at cleanup, including after a successful job close:
+            # a child spawned before job assignment escaped the job and must not survive.
+            $cleanupOk = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -RootExitTime $exitTime -TrackedEntries $task.Tracked
+            if (-not $cleanupOk) { Write-Output ("Warning: failed to stop or verify process tree of suite '{0}' during cleanup." -f $task.Name) }
             $timedOut = [bool]$task.TimedOut
             # After a forced stop, PowerShell may still be closing the redirected logs.
             # Preserve them for diagnostics instead of reading a temporarily locked file.
@@ -397,8 +403,9 @@ try {
         $jobHandle = if ($task.JobAssigned) { $task.Job } else { [IntPtr]::Zero }
         $exitTime = $null
         try { if ($task.Process.HasExited) { $exitTime = $task.Process.ExitTime } } catch { $exitTime = $null }
-        $cleanupStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -JobHandle $jobHandle -RootExitTime $exitTime
-        if (-not $cleanupStopped) { Write-Output ("Warning: failed to stop process tree of suite '{0}' during cleanup." -f $task.Name) }
+        if ($null -ne $task.ProcessStartTime) { $null = Update-GodotProcessTreeTracking $task.Process.Id $task.ProcessStartTime $task.Tracked $exitTime }
+        $cleanupStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime -JobHandle $jobHandle -RootExitTime $exitTime -TrackedEntries $task.Tracked
+        if (-not $cleanupStopped) { Write-Output ("Warning: failed to stop or verify process tree of suite '{0}' during cleanup." -f $task.Name) }
         if ($task.JobAssigned) {
             Close-GodotJob $task.Job
             $task.Job = [IntPtr]::Zero
