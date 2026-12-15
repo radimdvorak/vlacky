@@ -141,7 +141,7 @@ function Invoke-GitText([string[]]$arguments) {
         $previousPreference = $ErrorActionPreference
         $ErrorActionPreference = 'Continue'
         try {
-            $output = & $git.Source @arguments 2>$null
+            $output = & $git.Source -C $projectRoot @arguments 2>$null
             if ($LASTEXITCODE -ne 0) { return $null }
             return (($output | ForEach-Object { [string]$_ }) -join "`n")
         } finally {
@@ -155,7 +155,7 @@ function Get-ResultProvenance() {
     $commit = Invoke-GitText @('rev-parse', 'HEAD')
     if ($null -ne $commit) { $commit = $commit.Trim() }
     if ([string]::IsNullOrWhiteSpace($commit)) { $commit = $null }
-    $status = Invoke-GitText @('status', '--porcelain')
+    $status = Invoke-GitText @('-c', 'core.quotepath=false', 'status', '--porcelain', '-uall')
     $diff = Invoke-GitText @('diff', 'HEAD')
     if ($null -eq $status -or $null -eq $diff) {
         return [pscustomobject]@{ Commit = $commit; Dirty = $null; DiffHash = $null }
@@ -164,10 +164,25 @@ function Get-ResultProvenance() {
     $diffHash = $null
     if ($dirty) {
         $sha = [Security.Cryptography.SHA256]::Create()
+        $memory = [IO.MemoryStream]::new()
         try {
-            $bytes = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff HEAD ---`n" + $diff)
+            $header = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff HEAD ---`n" + $diff + "`n--- untracked ---`n")
+            $memory.Write($header, 0, $header.Length)
+            foreach ($line in ($status -split "`r?`n")) {
+                if (-not $line.StartsWith('?? ')) { continue }
+                $relative = $line.Substring(3).Trim('"')
+                $full = [IO.Path]::Combine($projectRoot, $relative.Replace('/', '\'))
+                if (-not [IO.File]::Exists($full)) { continue }
+                $pathBytes = [Text.Encoding]::UTF8.GetBytes($relative + "`0")
+                $memory.Write($pathBytes, 0, $pathBytes.Length)
+                $fileBytes = [IO.File]::ReadAllBytes($full)
+                $memory.Write($fileBytes, 0, $fileBytes.Length)
+                $memory.WriteByte(0)
+            }
+            $bytes = $memory.ToArray()
             $diffHash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 12)
         } finally {
+            $memory.Dispose()
             $sha.Dispose()
         }
     }
@@ -262,9 +277,15 @@ $profilesForManifest = [ordered]@{}
 foreach ($entry in $profiles.GetEnumerator()) { $profilesForManifest[$entry.Key] = @($entry.Value) }
 $env:VLACKY_CHECK_PROFILES = ($profilesForManifest | ConvertTo-Json -Depth 4 -Compress)
 if ($null -ne $provenance.Commit) { $env:VLACKY_CHECK_COMMIT = $provenance.Commit } else { $env:VLACKY_CHECK_COMMIT = '' }
+$manifestTarget = $env:VLACKY_CHECK_MANIFEST
+if ($manifestTarget -and $manifestTarget.ToLowerInvariant().EndsWith('.json') -and $selected.Count -gt 1) {
+    Write-Output ("VLACKY_CHECK_MANIFEST file path '{0}' is allowed for a single suite only; selected {1} suites. Use a directory instead." -f $manifestTarget, $selected.Count)
+    exit 2
+}
 $freeWorkers = [Collections.Generic.List[int]]::new()
 for ($worker = 1; $worker -le $Jobs; $worker++) { $freeWorkers.Add($worker) }
 $launchOrder = 0
+$maxTreeKillAttempts = 3
 $totalWatch = [Diagnostics.Stopwatch]::StartNew()
 Write-Output ('Running {0} suites ({1}, {2} workers)' -f $selected.Count, $(if ($Suite) { 'selected' } else { $Profile }), $Jobs)
 try {
@@ -286,31 +307,48 @@ try {
             $process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -NoNewWindow -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
             # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
             $null = $process.Handle
-            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog; Worker = $worker; Order = $launchOrder; StartOffset = $startOffset })
+            $processStart = $null
+            try { $processStart = $process.StartTime } catch { $processStart = $null }
+            $null = $running.Add([pscustomobject]@{ Name = $name; Smoke = $smoke; Timeout = (Get-SuiteTimeout $name $smoke); Process = $process; ProcessStartTime = $processStart; Watch = [Diagnostics.Stopwatch]::StartNew(); Out = $stdout; Err = $stderr; Log = $engineLog; Worker = $worker; Order = $launchOrder; StartOffset = $startOffset; TimedOut = $false; TreeKillAttempts = 0; TreeStopped = $false; TreeStopFailed = $false })
         }
         foreach ($task in $running.ToArray()) {
             $task.Process.Refresh()
-            $timedOut = -not $task.Process.HasExited -and $task.Watch.Elapsed.TotalSeconds -gt $task.Timeout
-            if ($timedOut) { $null = Stop-GodotProcessTree $task.Process.Id }
-            if (-not $task.Process.HasExited) { continue }
-            $task.Process.WaitForExit()
+            if (-not $task.TimedOut -and -not $task.Process.HasExited -and $task.Watch.Elapsed.TotalSeconds -gt $task.Timeout) {
+                $task.TimedOut = $true
+            }
+            if ($task.TimedOut -and -not $task.Process.HasExited -and -not $task.TreeStopped -and -not $task.TreeStopFailed) {
+                $task.TreeKillAttempts++
+                $treeStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime
+                if ($treeStopped) {
+                    $task.TreeStopped = $true
+                } elseif ($task.TreeKillAttempts -ge $maxTreeKillAttempts) {
+                    $task.TreeStopFailed = $true
+                    Write-Output ("Warning: failed to stop process tree of suite '{0}' after timeout ({1} attempts); marking suite failed." -f $task.Name, $task.TreeKillAttempts)
+                }
+            }
+            if (-not $task.Process.HasExited -and -not $task.TreeStopFailed) { continue }
+            $hasExited = $task.Process.HasExited
+            if ($hasExited) { $task.Process.WaitForExit() }
+            $exitCode = if ($hasExited) { $task.Process.ExitCode } else { $null }
+            $timedOut = [bool]$task.TimedOut
             # After a forced stop, PowerShell may still be closing the redirected logs.
             # Preserve them for diagnostics instead of reading a temporarily locked file.
-            $text = if ($timedOut) { '' } else { ([IO.File]::ReadAllText($task.Out)) + "`n" + ([IO.File]::ReadAllText($task.Err)) }
+            $text = if ($timedOut -or -not $hasExited) { '' } else { ([IO.File]::ReadAllText($task.Out)) + "`n" + ([IO.File]::ReadAllText($task.Err)) }
             $summary = [regex]::Match($text, '(?m)^.+: (\d+) checks, (\d+) failures\s*$')
             # The Windows sandbox may lack the root certificate store; all other errors fail.
             $scriptError = @(Get-GodotEngineErrorLines $text).Count -gt 0
-            $passed = -not $timedOut -and $task.Process.ExitCode -eq 0 -and $summary.Success -and [int]$summary.Groups[2].Value -eq 0 -and -not $scriptError
+            $passed = -not $timedOut -and $hasExited -and -not $task.TreeStopFailed -and $exitCode -eq 0 -and $summary.Success -and [int]$summary.Groups[2].Value -eq 0 -and -not $scriptError
             $checks = if ($summary.Success) { [int]$summary.Groups[1].Value } else { 0 }
             $elapsed = $task.Watch.Elapsed.TotalSeconds
             $endOffset = [math]::Round($totalWatch.Elapsed.TotalSeconds, 3)
-            $null = $results.Add([pscustomobject]@{ Name = $task.Name; Mode = $(if ($task.Smoke) { 'smoke' } else { 'full' }); Passed = $passed; Checks = $checks; Seconds = $elapsed; TimedOut = $timedOut; ExitCode = $task.Process.ExitCode; ScriptErrors = $scriptError; Timeout = $task.Timeout; StartOffsetSeconds = $task.StartOffset; EndOffsetSeconds = $endOffset; Worker = $task.Worker; Order = $task.Order })
+            $null = $results.Add([pscustomobject]@{ Name = $task.Name; Mode = $(if ($task.Smoke) { 'smoke' } else { 'full' }); Passed = $passed; Checks = $checks; Seconds = $elapsed; TimedOut = $timedOut; ExitCode = $exitCode; ScriptErrors = $scriptError; Timeout = $task.Timeout; StartOffsetSeconds = $task.StartOffset; EndOffsetSeconds = $endOffset; Worker = $task.Worker; Order = $task.Order })
             $label = $task.Name + $(if ($task.Smoke) { ' (smoke)' } else { '' })
             Write-Output ('[{0}] {1,-22} {2,3} checks {3,5:N2}s' -f $(if ($passed) { 'PASS' } else { 'FAIL' }), $label, $checks, $elapsed)
             if (-not $passed) {
                 if ($timedOut) { Write-Output ('Timed out after {0} seconds. If the suite only grew slower, raise its limit in $suiteTimeouts or pass -TimeoutSeconds.' -f $task.Timeout) }
-                Write-Output ('Exit code: {0}; script errors: {1}; log: {2}' -f $task.Process.ExitCode, $scriptError, $task.Log)
-                if (-not $timedOut) { Write-FailureSummary $label $text }
+                if ($task.TreeStopFailed) { Write-Output 'Process tree termination failed after timeout; suite remains FAIL (timeout).' }
+                Write-Output ('Exit code: {0}; script errors: {1}; log: {2}' -f $exitCode, $scriptError, $task.Log)
+                if (-not $timedOut -and $hasExited) { Write-FailureSummary $label $text }
             }
             $running.Remove($task)
             $freeWorkers.Add($task.Worker)
@@ -321,7 +359,10 @@ try {
 } finally {
     # Stop only the process trees started by this invocation, including on interruption.
     foreach ($task in $running.ToArray()) {
-        if (-not $task.Process.HasExited) { $null = Stop-GodotProcessTree $task.Process.Id }
+        if (-not $task.Process.HasExited) {
+            $cleanupStopped = Stop-GodotProcessTree -RootId $task.Process.Id -TimeoutMilliseconds 5000 -RootStartTime $task.ProcessStartTime
+            if (-not $cleanupStopped) { Write-Output ("Warning: failed to stop process tree of suite '{0}' during cleanup." -f $task.Name) }
+        }
         $task.Process.Dispose()
     }
 }

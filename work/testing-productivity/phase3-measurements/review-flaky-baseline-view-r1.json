@@ -1,0 +1,19 @@
+{
+    "Profile":  "selected",
+    "Jobs":  1,
+    "Seconds":  203.4191758,
+    "Checks":  10648,
+    "FailedSuites":  1,
+    "Suites":  [
+                   {
+                       "Name":  "view",
+                       "Mode":  "full",
+                       "Passed":  false,
+                       "Checks":  10648,
+                       "Seconds":  203.2870637,
+                       "TimedOut":  false,
+                       "ExitCode":  1,
+                       "ScriptErrors":  true
+                   }
+               ]
+}

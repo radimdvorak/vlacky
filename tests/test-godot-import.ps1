@@ -124,6 +124,37 @@ try {
     Assert-Import $stoppedExited 'Stop-GodotProcessTree must tolerate an already-exited PID without throwing under ErrorActionPreference = Stop.'
     Write-Output 'PASS 2c: already-exited PID does not abort process-tree stop'
 
+    # 2d. Unknown or mismatched creation time must never kill a process; a verified time stops it.
+    $owned = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $ownedStart = $null
+    try {
+        $null = $owned.Handle
+        Start-Sleep -Milliseconds 150
+        $ownedStart = $owned.StartTime
+        Assert-Import (-not (Test-SameProcessInstance $owned $null)) 'Missing expected start time must not count as the same process.'
+        Assert-Import (Test-SameProcessInstance $owned $ownedStart) 'The actual process start time must identify the process.'
+        Assert-Import (-not (Test-SameProcessInstance $owned $ownedStart.AddSeconds(-10))) 'A mismatched start time must not count as the same process.'
+        $previousWarning = $WarningPreference
+        $WarningPreference = 'SilentlyContinue'
+        try {
+            $unknownStopped = Stop-GodotProcessTree -RootId $owned.Id -TimeoutMilliseconds 500 -RootStartTime $null
+            $mismatchStopped = Stop-GodotProcessTree -RootId $owned.Id -TimeoutMilliseconds 500 -RootStartTime $ownedStart.AddSeconds(-10)
+        } finally {
+            $WarningPreference = $previousWarning
+        }
+        Assert-Import (-not $unknownStopped) 'Unknown root start time must fail the tree stop instead of killing.'
+        Assert-Import (-not $mismatchStopped) 'Mismatched root start time must fail the tree stop instead of killing.'
+        Assert-Import ($null -ne (Get-Process -Id $owned.Id -ErrorAction SilentlyContinue)) 'A process with unverified start time must survive.'
+        Assert-Import (Stop-GodotProcessTree -RootId $owned.Id -TimeoutMilliseconds 5000 -RootStartTime $ownedStart) 'A verified process tree must be stopped.'
+        Assert-Import ($null -eq (Get-Process -Id $owned.Id -ErrorAction SilentlyContinue)) 'The verified process must be gone after the tree stop.'
+    } finally {
+        if ($null -ne $ownedStart -and -not $owned.HasExited) {
+            $null = Stop-GodotProcessTree -RootId $owned.Id -TimeoutMilliseconds 5000 -RootStartTime $ownedStart
+        }
+        $owned.Dispose()
+    }
+    Write-Output 'PASS 2d: unverified creation time is never killed; verified tree is stopped'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'

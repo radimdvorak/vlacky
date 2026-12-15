@@ -5,6 +5,8 @@ const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const State := preload("res://scripts/world_state.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const Scenery := preload("res://scripts/view3d/scenery.gd")
+const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 
 
 func _run() -> void:
@@ -70,6 +72,30 @@ func _run() -> void:
 	inside_loop.walkways = [PackedVector2Array([Vector2(500, 350), Vector2(780, 350)])]
 	var inside_pieces: Array = view.view._walkway_polygons(inside_loop)
 	_check(inside_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(640, 350), polygon)), "A footpath inside a closed rail loop is not covered by the loop")
+	# Funkční části původních kombinovaných časových kontrol (čas měří perf_timing).
+	var multi_loop := State.Geometry.new()
+	var dense_path := PackedVector2Array()
+	for idx in 4:
+		var cx := 200.0 + idx * 170.0
+		for step in 150:
+			var a := PI + (TAU + PI) * float(step) / 149.0
+			dense_path.append(Vector2(cx + cos(a) * 80.0, 400.0 + sin(a) * 65.0))
+	multi_loop.walkways = [dense_path]
+	var multi_pieces: Array = view.view._walkway_polygons(multi_loop)
+	var multi_triangulated := not multi_pieces.is_empty()
+	for polygon in multi_pieces:
+		if Geometry2D.triangulate_polygon(polygon).is_empty(): multi_triangulated = false
+	var holes_open := true
+	for idx in 4:
+		if multi_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(200.0 + idx * 170.0, 400.0), polygon)):
+			holes_open = false
+	_check(multi_triangulated and holes_open, "A dense multi-loop footpath splits all holes into triangulable pieces")
+	var scenery_probe = Scenery.new()
+	scenery_probe._index(Vector2(1, 65), Vector2(100000000, 64), 26.0)
+	var blockers_probe = RailsideBlockers.new(State.Geometry.new())
+	blockers_probe._index(Vector2(1, 65), Vector2(100000000, 64), "walkway")
+	_check(scenery_probe._index_cells <= Scenery.MAX_INDEX_CELLS and blockers_probe._index_cells <= RailsideBlockers.MAX_INDEX_CELLS,
+		"Long footpaths in 3D and railside indexes keep their cell budget")
 	_check(root.canvas_cull_mask == ViewMode.OVERLAY_BIT and not toolbar._panel.visible and toolbar._view_3d.visible, "3D hides the 2D map and building tools but keeps the top buttons")
 	_check(toolbar._view_3d.selected and not toolbar._view_map.selected, "The 3D button is highlighted while in 3D")
 	var warm_builds: int = view.view.geometry_builds

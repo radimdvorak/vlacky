@@ -225,7 +225,7 @@ func _start_suite(title: String) -> void:
 
 
 func _record_suite_fixture() -> void:
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 
 
 func _tap_menu_button(action: int) -> void:

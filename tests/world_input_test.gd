@@ -724,7 +724,7 @@ func _run() -> void:
 	root.add_child(_world)
 	await process_frame
 	_world._select_tool(Main.Toolbar.Action.TRACK)
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 	_check(_world._screen_to_world(Vector2(200, 100)).is_equal_approx(Vector2(200, 100)), "Initial world origin")
 	_check(not Input.emulate_touch_from_mouse and not Input.emulate_mouse_from_touch, "No duplicate emulated input")
 

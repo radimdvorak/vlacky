@@ -1,0 +1,30 @@
+{
+    "Profile":  "selected",
+    "Jobs":  1,
+    "Seconds":  94.7893529,
+    "Checks":  4521,
+    "FailedSuites":  0,
+    "Commit":  "68ae94f4ac99177d076a8b7f67c4f96004cf8625",
+    "Dirty":  true,
+    "DiffHash":  "c2b65c3eb838",
+    "StartedAt":  "2026-12-15T19:16:58.477Z",
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "TimeoutSeconds":  600,
+    "Suites":  [
+                   {
+                       "Name":  "view_models",
+                       "Mode":  "full",
+                       "Passed":  true,
+                       "Checks":  4521,
+                       "Seconds":  94.6587809,
+                       "TimedOut":  false,
+                       "ExitCode":  0,
+                       "ScriptErrors":  false,
+                       "Timeout":  600,
+                       "StartOffsetSeconds":  0.027,
+                       "EndOffsetSeconds":  94.754,
+                       "Worker":  1,
+                       "Order":  1
+                   }
+               ]
+}

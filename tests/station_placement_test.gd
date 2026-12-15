@@ -27,7 +27,7 @@ func _run() -> void:
 	await process_frame
 	_world._select_tool(Main.Toolbar.Action.TRACK)
 	await process_frame  # dokončit odložené rozložení lišty i v headless běhu
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 	_draw_route(340)
 	_draw_route(560)  # Obě koleje jsou nad lištou se všemi nástroji.
 	for y in [340, 560]:

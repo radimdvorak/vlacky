@@ -133,7 +133,7 @@ func _fresh() -> void:
 	_world = await Support.fresh_world(self, _world, true, true)
 	# Headless runs report a minimised window; music rules are checked against a visible one.
 	_world._soundscape.set_window_probe(func(): return false)
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 
 
 ## Levels of the audio buses the game and the tests touch; the run puts them back at its end.

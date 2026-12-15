@@ -2083,7 +2083,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 		_world._autosave_min_interval = 0
 	for train in _world._trains:
 		train.set_process(false)
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 
 
 func _finish() -> void:

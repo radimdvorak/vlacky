@@ -183,8 +183,21 @@ function Get-GodotImportDecision {
     }
 }
 
-function Get-GodotProcessTreeEntries([int]$RootId) {
+function Test-SameProcessInstance($Process, $ExpectedStartTime) {
+    if ($null -eq $Process) { return $false }
+    if ($null -eq $ExpectedStartTime) { return $false }
+    try {
+        $actual = $Process.StartTime
+        # Creation time must prove identity; 50 ms tolerates WMI/Process conversion jitter only.
+        return [Math]::Abs(($actual - $ExpectedStartTime).TotalSeconds) -le 0.05
+    } catch {
+        return $false
+    }
+}
+
+function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null) {
     $entries = @{}
+    if ($null -eq $RootStartTime) { return @() }
     $all = $null
     try {
         $all = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
@@ -193,8 +206,12 @@ function Get-GodotProcessTreeEntries([int]$RootId) {
             $all = @(Get-WmiObject -Class Win32_Process -Property ProcessId, ParentProcessId, CreationDate -ErrorAction Stop)
         } catch {
             $rootProc = Get-Process -Id $RootId -ErrorAction SilentlyContinue
-            $rootStart = if ($rootProc) { try { $rootProc.StartTime } catch { $null } } else { $null }
-            return @([pscustomobject]@{ Id = $RootId; StartTime = $rootStart })
+            if (-not (Test-SameProcessInstance $rootProc $RootStartTime)) { return @() }
+            try {
+                return @([pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $rootProc.StartTime })
+            } catch {
+                return @()
+            }
         }
     }
     $byId = @{}
@@ -207,11 +224,13 @@ function Get-GodotProcessTreeEntries([int]$RootId) {
         }
         $byId[$pidVal] = [pscustomobject]@{ Id = $pidVal; ParentId = [int]$proc.ParentProcessId; StartTime = $created }
     }
-    if ($byId.ContainsKey($RootId)) {
-        $entries[$RootId] = $byId[$RootId]
-    } else {
-        return @([pscustomobject]@{ Id = $RootId; StartTime = $null })
+    if (-not $byId.ContainsKey($RootId)) { return @() }
+    $rootEntry = $byId[$RootId]
+    if ($null -eq $rootEntry.StartTime -or [Math]::Abs(($rootEntry.StartTime - $RootStartTime).TotalSeconds) -gt 0.05) {
+        Write-Warning ("PID {0}: creation time from the process list is unknown or does not match; fallback covers only the verified root." -f $RootId)
+        return @([pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime })
     }
+    $entries[$RootId] = $rootEntry
     $added = $true
     while ($added) {
         $added = $false
@@ -228,22 +247,22 @@ function Get-GodotProcessTreeEntries([int]$RootId) {
     return @($entries.Values)
 }
 
-function Test-SameProcessInstance($Process, $ExpectedStartTime) {
-    if ($null -eq $Process) { return $false }
-    if ($null -eq $ExpectedStartTime) { return $true }
-    try {
-        $actual = $Process.StartTime
-        return [Math]::Abs(($actual - $ExpectedStartTime).TotalSeconds) -le 2.0
-    } catch {
+# Stops only the process tree that this runner created. The root creation time must be supplied and
+# match the running process. taskkill /T covers children that PowerShell did not see; the recorded
+# PIDs are only killed after verifying their own creation time (unknown/mismatched time -> warning).
+# No Godot process is ever selected by name.
+function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null) {
+    $rootProcess = Get-Process -Id $RootId -ErrorAction SilentlyContinue
+    if ($null -eq $rootProcess) { return $true }
+    if ($null -eq $RootStartTime) {
+        Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time is unknown." -f $RootId)
         return $false
     }
-}
-
-# Stops only the process tree that this runner created. taskkill /T covers children that PowerShell
-# did not see; the recorded PIDs (verified by creation time) are the fallback and verification.
-# No Godot process is ever selected by name.
-function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000) {
-    $entries = @(Get-GodotProcessTreeEntries $RootId)
+    if (-not (Test-SameProcessInstance $rootProcess $RootStartTime)) {
+        Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time does not match the runner-owned process." -f $RootId)
+        return $false
+    }
+    $entries = @(Get-GodotProcessTreeEntries $RootId $RootStartTime)
     $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
     if ([IO.File]::Exists($taskkill)) {
         # taskkill writes to stderr when a process exits right before termination; under
@@ -258,15 +277,34 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000) {
         }
     }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
+    $warned = @{}
     while ($true) {
         $alive = [Collections.Generic.List[object]]::new()
+        $unverified = 0
         foreach ($entry in $entries) {
             $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
-            if (Test-SameProcessInstance $process $entry.StartTime) { $alive.Add($process) }
+            if ($null -eq $process) { continue }
+            if ($null -eq $entry.StartTime) {
+                $unverified++
+                if (-not $warned.ContainsKey($entry.Id)) {
+                    $warned[$entry.Id] = $true
+                    Write-Warning ("Skipping PID {0}: process creation time is unknown." -f $entry.Id)
+                }
+                continue
+            }
+            if (-not (Test-SameProcessInstance $process $entry.StartTime)) {
+                $unverified++
+                if (-not $warned.ContainsKey($entry.Id)) {
+                    $warned[$entry.Id] = $true
+                    Write-Warning ("Skipping PID {0}: process creation time does not match the recorded child." -f $entry.Id)
+                }
+                continue
+            }
+            $alive.Add($process)
         }
-        if ($alive.Count -eq 0) { return $true }
+        if ($alive.Count -eq 0 -and $unverified -eq 0) { return $true }
         if ([DateTime]::UtcNow -ge $deadline) { return $false }
-        foreach ($process in $alive) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+        foreach ($process in $alive) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue }
         Start-Sleep -Milliseconds 100
     }
 }
@@ -299,12 +337,22 @@ function Invoke-GodotImportCache {
     $importProcess = Start-Process -FilePath $Godot -ArgumentList $EngineArguments -WorkingDirectory $ProjectRoot -NoNewWindow -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
     # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
     $null = $importProcess.Handle
+    $importStartTime = $null
+    try { $importStartTime = $importProcess.StartTime } catch { $importStartTime = $null }
     $timedOut = -not $importProcess.WaitForExit($TimeoutSeconds * 1000)
     $killed = $false
     $processTreeStopped = $true
     if ($timedOut) {
         $killed = $true
-        $processTreeStopped = Stop-GodotProcessTree -RootId $importProcess.Id
+        $processTreeStopped = $false
+        $maxTreeKillAttempts = 3
+        for ($attempt = 1; $attempt -le $maxTreeKillAttempts; $attempt++) {
+            if (Stop-GodotProcessTree -RootId $importProcess.Id -TimeoutMilliseconds 5000 -RootStartTime $importStartTime) {
+                $processTreeStopped = $true
+                break
+            }
+            if ($attempt -lt $maxTreeKillAttempts -and $importProcess.HasExited) { break }
+        }
         $null = $importProcess.WaitForExit(5000)
     }
     $exitCode = $null

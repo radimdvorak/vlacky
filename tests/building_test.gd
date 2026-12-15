@@ -532,7 +532,7 @@ func _run() -> void:
 	root.add_child(_world)
 	await process_frame
 	await process_frame
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 	_check(_world._tool == Action.HAND and _world._toolbar._buttons[Action.HAND].selected, "Hand mode is the initial tool")
 	_world._select_tool(Action.TRACK)
 	_check(_world._toolbar._buttons[Action.UNDO].disabled, "Empty history disables undo")

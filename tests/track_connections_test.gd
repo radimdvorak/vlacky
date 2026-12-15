@@ -262,7 +262,7 @@ func _run() -> void:
 
 func _fresh_world() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 
 
 func _finish() -> void:

@@ -9,8 +9,9 @@ Režim sloučení:
 
 Režim porovnání:
   tools/test-manifest.ps1 -Before <pred.json> -After <po.json> [-Remap "view=astronomy"] [-AllowMoves]
-  Porovná multiset normalizovaných labelů po sadách i globálně, počty kontrol, profily,
-  podpisy fixtur a nahlásí kontroly, které změnily sadu. Nenulový exit při rozdílu,
+  Porovná multiset normalizovaných labelů po sadách i globálně (klíče case-sensitive/ordinal),
+  počty kontrol, profily, podpisy fixtur a nahlásí kontroly, které změnily sadu. Změny skupiny
+  uvnitř sady a změny režimu sady jsou vždy chybou a vždy se vypíšou. Nenulový exit při rozdílu,
   který není povolený přemapováním sad (-Remap) nebo přepínačem -AllowMoves
   (povolí jen přesun kontrol mezi sadami, když globální multiset sedí).
 
@@ -34,10 +35,15 @@ Používá se před porovnáním; přesuny jen části sady řeší -AllowMoves 
 Povolí změnu příslušnosti kontrol k sadám, pokud globální multiset labelů a výsledků sedí.
 
 .PARAMETER AllowFixtureChanges
-Nenulový exit nezpůsobí rozdíl podpisů fixtur (stále se vypíše).
+Nenulový exit nezpůsobí rozdíl strukturálních suitových fixtur (suite-start); změny fixtur
+group-start/group-end jsou vždy chybou a vypíšou se celé.
 
 .PARAMETER AllowProfileChanges
 Nenulový exit nezpůsobí rozdíl profilů (stále se vypíše).
+
+.PARAMETER AllowNewChecks
+Povolí nové kontroly a nové sady (stále se vypíšou). Chybějící nebo změněné kontroly
+a změny fixtur/skupin/režimu jsou i s tímto přepínačem chybou.
 #>
 [CmdletBinding()]
 param(
@@ -48,7 +54,8 @@ param(
     [string[]]$Remap = @(),
     [switch]$AllowMoves,
     [switch]$AllowFixtureChanges,
-    [switch]$AllowProfileChanges
+    [switch]$AllowProfileChanges,
+    [switch]$AllowNewChecks
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,6 +102,10 @@ function Normalize-ManifestLabel([string]$label) {
         $normalized = [regex]::Replace($normalized, $rule[0], $rule[1])
     }
     return $normalized
+}
+
+function New-OrdinalMap {
+    return [hashtable]::new([StringComparer]::Ordinal)
 }
 
 function Write-SampleList([string]$title, $items) {
@@ -155,14 +166,14 @@ function Get-ProfilesCanonical($profiles) {
     return '{' + ($parts -join ',') + '}'
 }
 
-function Get-ProfileDiffLines($beforeProfiles, $afterProfiles, $remap = @{}) {
+function Get-ProfileDiffLines($beforeProfiles, $afterProfiles, $remap = $null) {
     $lines = [Collections.Generic.List[string]]::new()
     $beforeNames = @()
     $afterNames = @()
     if ($null -ne $beforeProfiles) { $beforeNames = @($beforeProfiles.PSObject.Properties | ForEach-Object { $_.Name }) }
     if ($null -ne $afterProfiles) { $afterNames = @($afterProfiles.PSObject.Properties | ForEach-Object { $_.Name }) }
     foreach ($name in @($beforeNames | Sort-Object -CaseSensitive)) {
-        if ($afterNames -notcontains $name) { $lines.Add("Profil '$name' jen v před"); continue }
+        if ($afterNames -cnotcontains $name) { $lines.Add("Profil '$name' jen v před"); continue }
         $beforeSuites = @($beforeProfiles.PSObject.Properties[$name].Value | ForEach-Object {
             $suiteName = [string]$_
             if ($remap -and $remap.ContainsKey($suiteName)) { $suiteName = [string]$remap[$suiteName] }
@@ -170,14 +181,14 @@ function Get-ProfileDiffLines($beforeProfiles, $afterProfiles, $remap = @{}) {
         })
         $afterSuites = @($afterProfiles.PSObject.Properties[$name].Value | ForEach-Object { [string]$_ })
         foreach ($suite in @($beforeSuites | Sort-Object -CaseSensitive)) {
-            if ($afterSuites -notcontains $suite) { $lines.Add("Profil '$name': chybí sada '$suite'") }
+            if ($afterSuites -cnotcontains $suite) { $lines.Add("Profil '$name': chybí sada '$suite'") }
         }
         foreach ($suite in @($afterSuites | Sort-Object -CaseSensitive)) {
-            if ($beforeSuites -notcontains $suite) { $lines.Add("Profil '$name': nová sada '$suite'") }
+            if ($beforeSuites -cnotcontains $suite) { $lines.Add("Profil '$name': nová sada '$suite'") }
         }
     }
     foreach ($name in @($afterNames | Sort-Object -CaseSensitive)) {
-        if ($beforeNames -notcontains $name) { $lines.Add("Profil '$name' jen v po") }
+        if ($beforeNames -cnotcontains $name) { $lines.Add("Profil '$name' jen v po") }
     }
     return $lines
 }
@@ -266,13 +277,13 @@ function Merge-SuiteManifests([string]$directory, [string]$outputPath) {
 function Get-SuiteStats($suiteDoc) {
     $labels = @($suiteDoc.labels)
     $groups = @($suiteDoc.groups)
-    $stats = @{}
+    $stats = New-OrdinalMap
     foreach ($check in @($suiteDoc.checks)) {
         $label = Normalize-ManifestLabel ([string]$labels[[int]$check[1]])
         $failed = ([int]$check[2] -ne 0)
         $group = [string]$groups[[int]$check[0]]
         if (-not $stats.ContainsKey($label)) {
-            $stats[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = @{} }
+            $stats[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = (New-OrdinalMap) }
         }
         $entry = $stats[$label]
         $entry.Total++
@@ -285,7 +296,7 @@ function Get-SuiteStats($suiteDoc) {
 function Merge-SuiteStats($target, $source) {
     foreach ($label in $source.Keys) {
         if (-not $target.ContainsKey($label)) {
-            $target[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = @{} }
+            $target[$label] = [pscustomobject]@{ Total = 0; Pass = 0; Fail = 0; Groups = (New-OrdinalMap) }
         }
         $entry = $target[$label]
         $entry.Total += $source[$label].Total
@@ -301,7 +312,7 @@ function Get-GroupString($groupsTable) {
 }
 
 function Get-GlobalStats($suiteStats) {
-    $global = @{}
+    $global = New-OrdinalMap
     foreach ($suiteName in $suiteStats.Keys) {
         $stats = $suiteStats[$suiteName]
         foreach ($label in $stats.Keys) {
@@ -320,19 +331,19 @@ function Get-SuiteMap($doc) {
     if ([string]$doc.format -ne 'vlacky-check-manifest/1') {
         throw ("Očekávám manifest formátu vlacky-check-manifest/1, dostal jsem {0}" -f [string]$doc.format)
     }
-    $suites = @{}
+    $suites = New-OrdinalMap
     if ($null -ne $doc.suites) {
         foreach ($prop in $doc.suites.PSObject.Properties) { $suites[[string]$prop.Name] = $prop.Value }
     }
     return $suites
 }
 
-function Get-FixtureMap($doc, $remap = @{}) {
-    $map = @{}
+function Get-FixtureMap($doc, $remap = $null) {
+    $map = New-OrdinalMap
     $suites = Get-SuiteMap $doc
     foreach ($suiteName in @($suites.Keys | Sort-Object -CaseSensitive)) {
         $suiteDoc = $suites[$suiteName]
-        $occurrences = @{}
+        $occurrences = New-OrdinalMap
         foreach ($fixture in @($suiteDoc.fixtures)) {
             $stage = [string]$fixture.stage
             $group = [string]$fixture.group
@@ -363,11 +374,21 @@ function Compare-FixtureMaps($beforeMap, $afterMap) {
         $afterSig = $afterMap[$key]
         if ((Get-CanonicalValue $beforeSig) -eq (Get-CanonicalValue $afterSig)) { continue }
         $fields = [Collections.Generic.List[string]]::new()
-        $beforeNames = @($beforeSig.PSObject.Properties | ForEach-Object { $_.Name })
-        $afterNames = @($afterSig.PSObject.Properties | ForEach-Object { $_.Name })
+        $beforeNames = @()
+        if ($beforeSig -is [System.Collections.IDictionary]) { $beforeNames = @($beforeSig.Keys | ForEach-Object { [string]$_ }) }
+        else { $beforeNames = @($beforeSig.PSObject.Properties | ForEach-Object { $_.Name }) }
+        $afterNames = @()
+        if ($afterSig -is [System.Collections.IDictionary]) { $afterNames = @($afterSig.Keys | ForEach-Object { [string]$_ }) }
+        else { $afterNames = @($afterSig.PSObject.Properties | ForEach-Object { $_.Name }) }
         foreach ($name in @(@($beforeNames) + @($afterNames) | Sort-Object -Unique -CaseSensitive)) {
-            $b = if ($beforeNames -contains $name) { Get-CanonicalValue $beforeSig.PSObject.Properties[$name].Value } else { '<chybí>' }
-            $a = if ($afterNames -contains $name) { Get-CanonicalValue $afterSig.PSObject.Properties[$name].Value } else { '<chybí>' }
+            $b = if ($beforeNames -ccontains $name) {
+                $bv = if ($beforeSig -is [System.Collections.IDictionary]) { $beforeSig[$name] } else { $beforeSig.PSObject.Properties[$name].Value }
+                Get-CanonicalValue $bv
+            } else { '<chybí>' }
+            $a = if ($afterNames -ccontains $name) {
+                $av = if ($afterSig -is [System.Collections.IDictionary]) { $afterSig[$name] } else { $afterSig.PSObject.Properties[$name].Value }
+                Get-CanonicalValue $av
+            } else { '<chybí>' }
             if ($b -cne $a) { $fields.Add("$name`: $b -> $a") }
         }
         $lines.Add("Fixtura '$key' se změnila: " + ($fields -join '; '))
@@ -381,7 +402,7 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
     $beforeSuites = Get-SuiteMap $beforeDoc
     $afterSuites = Get-SuiteMap $afterDoc
 
-    $remap = @{}
+    $remap = New-OrdinalMap
     foreach ($spec in $remapSpecs) {
         if ([string]::IsNullOrWhiteSpace($spec)) { continue }
         foreach ($pair in ($spec -split ';')) {
@@ -394,17 +415,17 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         }
     }
 
-    $beforeStats = @{}
-    $beforeModes = @{}
+    $beforeStats = New-OrdinalMap
+    $beforeModes = New-OrdinalMap
     foreach ($name in $beforeSuites.Keys) {
         $target = $name
         if ($remap.ContainsKey($name)) { $target = $remap[$name] }
-        if (-not $beforeStats.ContainsKey($target)) { $beforeStats[$target] = @{} }
+        if (-not $beforeStats.ContainsKey($target)) { $beforeStats[$target] = New-OrdinalMap }
         Merge-SuiteStats $beforeStats[$target] (Get-SuiteStats $beforeSuites[$name])
         $beforeModes[$target] = [string]$beforeSuites[$name].mode
     }
-    $afterStats = @{}
-    $afterModes = @{}
+    $afterStats = New-OrdinalMap
+    $afterModes = New-OrdinalMap
     foreach ($name in $afterSuites.Keys) {
         $afterStats[$name] = Get-SuiteStats $afterSuites[$name]
         $afterModes[$name] = [string]$afterSuites[$name].mode
@@ -450,7 +471,7 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         $inAfter = $afterStats.ContainsKey($suiteName)
         if ($inBefore -and -not $inAfter) { $perSuiteMissing.Add("Celá sada '$suiteName' chybí v po"); continue }
         if ($inAfter -and -not $inBefore) { $perSuiteNew.Add("Celá sada '$suiteName' je jen v po"); continue }
-        if ($beforeModes[$suiteName] -ne $afterModes[$suiteName]) {
+        if ($beforeModes[$suiteName] -cne $afterModes[$suiteName]) {
             $modeChanges.Add(("{0}: {1} -> {2}" -f $suiteName, $beforeModes[$suiteName], $afterModes[$suiteName]))
         }
         $bs = $beforeStats[$suiteName]
@@ -495,17 +516,17 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
         }
     }
 
-    $beforeDist = @{}
+    $beforeDist = New-OrdinalMap
     foreach ($suiteName in $beforeStats.Keys) {
         foreach ($label in $beforeStats[$suiteName].Keys) {
-            if (-not $beforeDist.ContainsKey($label)) { $beforeDist[$label] = @{} }
+            if (-not $beforeDist.ContainsKey($label)) { $beforeDist[$label] = New-OrdinalMap }
             $beforeDist[$label][$suiteName] = $beforeStats[$suiteName][$label].Total
         }
     }
-    $afterDist = @{}
+    $afterDist = New-OrdinalMap
     foreach ($suiteName in $afterStats.Keys) {
         foreach ($label in $afterStats[$suiteName].Keys) {
-            if (-not $afterDist.ContainsKey($label)) { $afterDist[$label] = @{} }
+            if (-not $afterDist.ContainsKey($label)) { $afterDist[$label] = New-OrdinalMap }
             $afterDist[$label][$suiteName] = $afterStats[$suiteName][$label].Total
         }
     }
@@ -528,8 +549,14 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
 
     Write-Output ("Profily: {0}" -f $(if ($profileDiff.Count -eq 0) { 'beze změn' } else { "$($profileDiff.Count) rozdílů" }))
     if ($profileDiff.Count -gt 0) { Write-SampleList 'Rozdíly profilů' $profileDiff }
+    $groupFixtureDiff = @($fixtureDiff | Where-Object { $_ -match "^Fixtura '(group-start|group-end)\|" })
+    $suiteFixtureDiff = @($fixtureDiff | Where-Object { $_ -notmatch "^Fixtura '(group-start|group-end)\|" })
     Write-Output ("Fixtury: {0} záznamů před, {1} po, {2}" -f $beforeFixtures.Count, $afterFixtures.Count, $(if ($fixtureDiff.Count -eq 0) { 'shodné' } else { "$($fixtureDiff.Count) rozdílů" }))
-    if ($fixtureDiff.Count -gt 0) { Write-SampleList 'Rozdíly fixtur' $fixtureDiff }
+    if ($suiteFixtureDiff.Count -gt 0) { Write-SampleList 'Rozdíly fixtur suite-start' $suiteFixtureDiff }
+    if ($groupFixtureDiff.Count -gt 0) {
+        Write-Output ("--- Rozdíly fixtur group-start/group-end ({0}) ---" -f $groupFixtureDiff.Count)
+        foreach ($line in $groupFixtureDiff) { Write-Output ('  ' + [string]$line) }
+    }
     Write-Output ("Rozdíly sad: chybějící {0}, nové {1}, změněné {2}" -f $perSuiteMissing.Count, $perSuiteNew.Count, $perSuiteChanged.Count)
     if ($suiteCountLines.Count -gt 0) { Write-SampleList 'Rozdíly počtů po sadách' $suiteCountLines }
     if ($perSuiteMissing.Count -gt 0) { Write-SampleList 'Chybějící kontroly (sada: label)' $perSuiteMissing }
@@ -542,29 +569,36 @@ function Compare-Manifests([string]$beforePath, [string]$afterPath, [string[]]$r
     Write-Output ("Přesuny sad: {0} kontrol změnilo sadu" -f $suiteMoves.Count)
     if ($suiteMoves.Count -gt 0) { Write-SampleList 'Kontroly se změněnou sadou' $suiteMoves }
     if ($groupChanged.Count -gt 0) {
-        Write-Output ("Informativně: změna skupiny u {0} kontrol" -f $groupChanged.Count)
+        Write-Output ("Změny skupiny u {0} kontrol" -f $groupChanged.Count)
         Write-SampleList 'Změněné skupiny' $groupChanged
     }
     if ($modeChanges.Count -gt 0) {
-        Write-Output ("Informativně: změna režimu sady u {0} sad" -f $modeChanges.Count)
+        Write-Output ("Změny režimu sady u {0} sad" -f $modeChanges.Count)
         Write-SampleList 'Změny režimu sad' $modeChanges
     }
 
-    $globalDiff = ($globalMissing.Count -gt 0 -or $globalNew.Count -gt 0 -or $globalChanged.Count -gt 0)
-    $perSuiteDiff = ($perSuiteMissing.Count -gt 0 -or $perSuiteNew.Count -gt 0 -or $perSuiteChanged.Count -gt 0)
+    $globalDiff = ($globalMissing.Count -gt 0 -or ($globalNew.Count -gt 0 -and -not $AllowNewChecks) -or $globalChanged.Count -gt 0)
+    $perSuiteDiff = ($perSuiteMissing.Count -gt 0 -or ($perSuiteNew.Count -gt 0 -and -not $AllowNewChecks) -or $perSuiteChanged.Count -gt 0)
     $failed = $false
-    if ($countProblem) { $failed = $true }
+    if ($countProblem -and -not $AllowNewChecks) { $failed = $true }
     if ($globalDiff) { $failed = $true }
     if ($perSuiteDiff -and -not $AllowMoves) { $failed = $true }
     if ($profileDiff.Count -gt 0 -and -not $AllowProfileChanges) { $failed = $true }
-    if ($fixtureDiff.Count -gt 0 -and -not $AllowFixtureChanges) { $failed = $true }
+    if ($suiteFixtureDiff.Count -gt 0 -and -not $AllowFixtureChanges) { $failed = $true }
+    if ($groupFixtureDiff.Count -gt 0) { $failed = $true }
+    if ($groupChanged.Count -gt 0 -or $modeChanges.Count -gt 0) { $failed = $true }
 
     if ($failed) {
         Write-Output 'Výsledek: ROZDÍLY'
         exit 1
     }
-    if ($perSuiteDiff -or $suiteMoves.Count -gt 0) {
-        Write-Output 'Výsledek: BEZ ROZDÍLŮ (přesuny sad povoleny)'
+    $hasNew = ($globalNew.Count -gt 0 -or $perSuiteNew.Count -gt 0)
+    if ($perSuiteDiff -or $suiteMoves.Count -gt 0 -or ($hasNew -and $AllowNewChecks)) {
+        if ($AllowNewChecks -and $hasNew) {
+            Write-Output 'Výsledek: BEZ ROZDÍLŮ (přesuny sad a nové kontroly povoleny)'
+        } else {
+            Write-Output 'Výsledek: BEZ ROZDÍLŮ (přesuny sad povoleny)'
+        }
     } else {
         Write-Output 'Výsledek: BEZ ROZDÍLŮ'
     }
@@ -582,5 +616,5 @@ if ($Before -or $After) {
     exit 0
 }
 Write-Output 'Použití: tools/test-manifest.ps1 -Merge <adresář> -Out <soubor.json>'
-Write-Output '        tools/test-manifest.ps1 -Before <pred.json> -After <po.json> [-Remap "view=astronomy"] [-AllowMoves] [-AllowFixtureChanges] [-AllowProfileChanges]'
+Write-Output '        tools/test-manifest.ps1 -Before <pred.json> -After <po.json> [-Remap "view=astronomy"] [-AllowMoves] [-AllowFixtureChanges] [-AllowProfileChanges] [-AllowNewChecks]'
 exit 2

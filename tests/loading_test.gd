@@ -24,7 +24,7 @@ func _run() -> void:
 	root.add_child(_world)
 	await process_frame
 	_world._select_tool(Main.Toolbar.Action.TRACK)
-	_manifest.fixture("suite-start", CheckManifest.fixture_signature(_world))
+	_manifest.record_suite_fixture(_world)
 	_mouse(true, Vector2(200, 430))
 	_motion(Vector2(1000, 430))
 	_mouse(false, Vector2(1000, 430))

@@ -219,6 +219,12 @@ func record(ok: bool, raw_label: String) -> void:
 	_checks.append([group_id, label_id, 0 if ok else 1, raw_id])
 
 
+func record_suite_fixture(world) -> void:
+	if not _enabled or _suite_fixture_recorded:
+		return
+	fixture("suite-start", fixture_signature(world))
+
+
 func fixture(stage: String, signature: Dictionary) -> void:
 	if not _enabled:
 		return
@@ -238,7 +244,13 @@ func finish() -> void:
 	_written = true
 	var target := OS.get_environment("VLACKY_CHECK_MANIFEST")
 	var path := target
-	if not target.to_lower().ends_with(".json"):
+	if target.to_lower().ends_with(".json"):
+		if FileAccess.file_exists(target):
+			var parsed = JSON.parse_string(FileAccess.get_file_as_string(target))
+			if not (parsed is Dictionary) or String(parsed.get("suite", "")) != _suite:
+				push_error("VLACKY_CHECK_MANIFEST file path '%s' already belongs to another suite or is not a suite manifest; use a directory for multiple suites." % target)
+				return
+	else:
 		DirAccess.make_dir_recursive_absolute(target)
 		path = target.path_join(_suite + ".json")
 	var passed := 0
