@@ -651,4 +651,13 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 - Planetárium a opakovaný výběr (i se zapnutým hlasem): P95 20,1–22,2 ms. Dalekohled: P95 20,1–20,5 ms.
 - První otevření dalekohledu trvá 42–50 ms.
 
+**Finalizace pro 0.41.0 (2026-12-15):**
+- Uživatel vizuálně schválil galerii, planetárium i dalekohled. Poslech hlasu zůstává v plánu; vydání neblokuje, protože hlas je volitelný a ve výchozím stavu vypnutý.
+- Integrace `origin/main` (opravy nočních simulací, provozu, postaviček a sněhuláka): jediný konflikt byl v `CHANGELOG.md`.
+- Z externího review: planeta zapadající během detailu dalekohledu se potvrdila. Detail se teď vrátí do skutečného pohledu, pozorování ani dalekohled se nezavřou; kontrola pro shader i `standard`.
+- Kontrola interakcí našla zachované zorné pole dalekohledu po přepnutí pohledu: kamera měla po návratu do 3D 1,9° místo 65°. `SkyExplorer.exit(false)` teď FOV obnoví.
+- Benchmarkový nástroj má vlastní validaci astronomických scénářů dalekohledu (globální práh prázdného obrazu zůstal) a ukládá zvolený renderer i u běžné hry.
+- Veřejné benchmarkové dokumenty jsou bez adres Tailscale, sériových čísel a osobních cest.
+- Závěrečné nezávislé review: GPT-6.2 Sol Medium, jen čtení, nad diffem finalizace.
+
 **Neověřeno:** skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
