@@ -644,4 +644,11 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 - Rychlý opakovaný výběr (benchmark: ťuknutí a skok kamery každých 0,5 s): P95 36,6 ms, pod limitem. Ilustrace se po opravě načítá asynchronně a spojnice se nepřestavují každý snímek. Zbylé pomalé snímky způsobují převážně skoky kamery v harnessu. Hlas se načítá asynchronně; se zapnutým hlasem je P95 34,5 ms a na PC zmizel zásek až 522 ms.
 - APK +5,8 MB: ilustrace 8,0 MB, dalekohled 3,0 MB, hlas 1,5 MB, slabé hvězdy 0,6 MB, data souhvězdí 0,2 MB.
 
-**Neověřeno:** Moto G73 (nepřipojen), skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
+**Moto G73 proti 0.40.0** ([JSON](benchmarks/astronomical-sky-iv-g73-2026-12-15.json)):
+- Automatická volba vybrala `standard` fallback. Ilustrace se zobrazují, planety v dalekohledu jsou koule.
+- Bez planetária je režie nulová, A/B/B/A: nadhled P95 19,7 ms v obou ramenech, kabina 37,2 proti 37,3 ms.
+- Kabina překračuje limit 33,3 ms už v 0.40.0, nejde o regresi Etapy IV.
+- Planetárium a opakovaný výběr (i se zapnutým hlasem): P95 20,1–22,2 ms. Dalekohled: P95 20,1–20,5 ms.
+- První otevření dalekohledu trvá 42–50 ms.
+
+**Neověřeno:** skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
