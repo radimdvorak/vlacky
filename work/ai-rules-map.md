@@ -57,7 +57,7 @@ Původní umístění odkazují na revize `6057a3e` a `1e397f7d`: oba soubory js
 | R49 | Antigravity třetí strany: jen alternativní review/eskalace, ne rutina; Sonnet výchozí, Opus jen riziko | `work/ai-workflow.md` §3.5 | V | při volbě/review |
 | R50 | Kvótu Antigravity nezjišťuj neoficiálně; neznámá ≠ nulová ani neomezená; u snímku čas pořízení + čas obnovy okna | `work/ai-workflow.md` §3.5, §3.6.1 | V | při volbě |
 | R51 | Fallback: vyčerpání → předej s nálezy, neopakuj slepě; placené jen se souhlasem; bez modelu informuj; náhradní reviewer = neimplementátor s kapacitou do obnovy pro celý rozsah | `work/ai-workflow.md` §3.6 | V | při chybě limitu |
-| R52 | Zadání: cíl, revize, soubory/hypotézy, omezení, ověření, výstup; bez celé historie | `work/ai-workflow.md` §3.7 „Zadání“ | V, P | V při delegování, P při startu |
+| R52 | Zadání: cíl, revize, soubory/hypotézy, omezení, ověření, výstup; bez celé historie; u klienta Muse (bez automatického načtení `AGENTS.md`) zadání začíná pokynem přečíst `AGENTS.md` a povinné části workflow | `work/ai-workflow.md` §3.7 „Zadání“ | V, P | V při delegování, P při startu |
 | R53 | **Výchozí revize:** vedoucí `git fetch`+ověř `origin/main`, SHA ve zadání; pracovník porovná `HEAD` s přiděleným SHA; vedoucí ověří výsledný diff proti `merge-base`; bezpečná náprava | `work/ai-workflow.md` §3.7 „Výchozí revize“; krátce `AGENTS.md` úvod | V, P | V před etapou/při převzetí, P při startu |
 | R54 | Podklady statického review (rozsah/SHA/diff/soubory); chybějící = neověřené | `work/ai-workflow.md` §3.7 „Podklady“ | V, R | V před review |
 | R55 | Izolace zápisu ve worktree; před převzetím čistý strom + commit | `work/ai-workflow.md` §3.7 „Izolace“ | O | před zápisem/převzetím |

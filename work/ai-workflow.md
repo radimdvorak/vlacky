@@ -79,7 +79,7 @@ Ostatní modely jsou rezervy podle tabulky; pořadí je preference, ne posloupno
 
 ### 3.7 Zadání, podklady, izolace a spotřeba
 
-- **Zadání:** cíl, výchozí větev/revize, soubory a hypotézy, omezení, očekávané ověření, stručný výstup; bez celé historie (pomocník dle `AGENTS.md`).
+- **Zadání:** cíl, výchozí větev/revize, soubory a hypotézy, omezení, očekávané ověření, stručný výstup; bez celé historie (pomocník dle `AGENTS.md`). **Klient Muse nenačítá `AGENTS.md` automaticky** (ověřeno 2026-12-15, VIII-B): zadání pracovníka Muse proto musí začínat pokynem přečíst `AGENTS.md` a povinné části tohoto dokumentu (viz `AGENTS.md` úvod); stejně u každého klienta, jehož automatické načítání nebylo ověřeno.
 - **Výchozí revize:** před etapou vedoucí `git fetch` + ověří `origin/main`; zadání nese větev a SHA; pracovník po vytvoření worktree porovná skutečný `HEAD` s přiděleným SHA; vedoucí při převzetí ověří výsledný diff proti `merge-base` té revize. Neshoda: bezpečná náprava (bez destruktivního resetu/přepisu/cizích worktree) nebo eskalace; naslepo nepokračuj.
 - **Podklady pro statické review:** rozsah, SHA, commit/diff, soubory, očekávaný výstup. Git v `readOnly` odmítnut → předej diff/soubory dostupným kanálem; chybějící části reviewer označí jako neověřené.
 - **Izolace:** zápis jen ve vlastním worktree (`worktree: true`), ne tichý návrat do hlavního checkoutu; paralelní zápisy do větve ne; před převzetím čistý strom + commit.

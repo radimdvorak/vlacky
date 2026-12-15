@@ -270,7 +270,7 @@ Stav k 10:32, před re-review. Metriky různých poskytovatelů nejsou vzájemn�
 ## VIII-B – výsledky
 
 - **Výchozí revize:** větev `maintenance/viii-b-ai-context` z `origin/main` (`1e397f7d063a5d38dfbf3206f733d4f182f10278`): ověřeno `git rev-parse HEAD` = báze a `git merge-base --is-ancestor` = ano; Relay větev přejmenována z `relay/kol-…` na `maintenance/viii-b-ai-context`. Jen dokumentace, herní testy se záměrně nespouštěly; produkční kód, testy ani nástroje se neměnily.
-- **Commity:** `ae9bb970` (konsolidace instrukcí + historie + PC rozlišení), `712af2b8` (mapa pravidel), `2b28697d` (ARCHITECTURE C2), `13a92ce9` (VIII-E body + tato sekce); navrch zapracováno review Sol (P2/P3, bez P1) v následujících commitech. Bez push, merge, verze a tagu.
+- **Commity:** `ae9bb970` (konsolidace instrukcí + historie + PC rozlišení), `712af2b8` (mapa pravidel), `2b28697d` (ARCHITECTURE C2), `13a92ce9` (VIII-E body + tato sekce); navrch zapracováno review Sol (P2/P3, bez P1) v následujících commitech. Větev pushnuta (`origin/maintenance/viii-b-ai-context`, `b0c1315a`); po schválení uživatelem sloučena do `main` (viz závěr sekce); verze ani tag se neměnily.
 
 ### Metriky (bajty na disku)
 
@@ -287,7 +287,7 @@ Výřezy nového rozsahu (řádky `work/ai-workflow.md` po review opravách, ka�
 
 ### Co který klient/role dostane
 
-Podle chování klientů z Maintenance II (v VIII-B znovu nespuštěno): Claude Code, Codex a Antigravity načítají automaticky dle II-B ověřeno (Claude `CLAUDE.md` vč. `@AGENTS.md`, ostatní `AGENTS.md`); Muse v II-B ověřen **není** (klient nebyl k dispozici) — uvádím jako **neověřené**. `work/ai-workflow.md` se automaticky nenačítá nikdy — visí na něm povinnost z `AGENTS.md` úvodu: vedoucí celý před volbou modelu/delegováním/prvním zásahem, pracovník před prací výřezy (a) až (e) výše. Klientský součet pro pracovníka v Claude Code (nový rozsah + `CLAUDE.md` 594 B) činí 11 324 B. `ARCHITECTURE.md` a `docs/dev/*.md` se načítají podmíněně před příslušnou akcí podle tabulky v `AGENTS.md`. Historie a [mapa pravidel](ai-rules-map.md) se automaticky nenačítají. Pozorované omezení z II-B trvá: Antigravity po přesunu vlákna z hlavního checkoutu (`move_to_worktree`) může načíst `AGENTS.md` dvakrát (hlavní checkout + worktree) — nová vlákna přes `start_threads(worktree: true)` tím netrpí.
+Podle chování klientů z Maintenance II (v VIII-B znovu nespuštěno): Claude Code, Codex a Antigravity načítají automaticky dle II-B ověřeno (Claude `CLAUDE.md` vč. `@AGENTS.md`, ostatní `AGENTS.md`); Muse: v II-B neověřen; **VIII-B ověřila, že Muse `AGENTS.md` automaticky nenačítá** (viz „Ověření načítání Muse“) — pravidla se k pracovníkovi Muse dostanou jen přes zadání. `work/ai-workflow.md` se automaticky nenačítá nikdy — visí na něm povinnost z `AGENTS.md` úvodu: vedoucí celý před volbou modelu/delegováním/prvním zásahem, pracovník před prací výřezy (a) až (e) výše. Klientský součet pro pracovníka v Claude Code (nový rozsah + `CLAUDE.md` 594 B) činí 11 324 B. `ARCHITECTURE.md` a `docs/dev/*.md` se načítají podmíněně před příslušnou akcí podle tabulky v `AGENTS.md`. Historie a [mapa pravidel](ai-rules-map.md) se automaticky nenačítají. Pozorované omezení z II-B trvá: Antigravity po přesunu vlákna z hlavního checkoutu (`move_to_worktree`) může načíst `AGENTS.md` dvakrát (hlavní checkout + worktree) — nová vlákna přes `start_threads(worktree: true)` tím netrpí.
 
 ### Hlavní změny a rozhodnutí
 
@@ -298,7 +298,7 @@ Podle chování klientů z Maintenance II (v VIII-B znovu nespuštěno): Claude 
 - **Údržba instrukcí (nové pravidlo):** zkušenost nejdřív do historie a do existujícího pravidla, ne nový odstavec; při změně instrukcí změřit obě metriky a uvést je sem (§4 ai-workflow).
 - **ARCHITECTURE C2:** mapa `main.gd` přepsána z rozsahů řádků na názvy funkcí (7 680 řádků, 340 funkcí ověřeno); definice metriky `world._*` zapsána a hodnoty přeměřeny vlastním grepem bez komentářů/řetězců (1 136/48 v `scripts/`, 2 180/36 v `tests/` — totéž číslo jako audit VIII-A; dřívějších 1 054/47 označeno za neplatné); `world_store.VERSION := 43` ověřeno v kódu (`scripts/world_store.gd:35`); doplněna orientace Planetárium/dalekohled a navigační řádky „produkční soubor + test“ pro oblohu.
 - **Rozhodnutí k rozpočtům:** cíl pracovníka 9 300 B **nesplněn jako rozhodnutí** (nový rozsah 10 730 B) a cíl vedoucího ≲22 000 B po review opravách překročen o 543 B (22 543 B). Důvod: review Sol (bez P1) vrátilo pravidla, jejichž vynechání vadilo (spouštěče eskalace, fallback reviewera, výčet povinných částí vč. `message_lead`, kontroly `results.json`); do povinného výřezu navíc patří výchozí-revize pravidlo a normativní závěry. Další rez je jen za cenu ztráty závazných pravidel („rozpočet, ne důvod mazat“), proto úplnost pravidel dostala přednost před oběma čísly; stejnou metodikou pracovník téměř stojí (10 065 → 10 081 B).
-- **Neověřeno / rizika:** herní testy ani zařízení neběžely (čistá dokumentace, dle zadání); skutečné načítání klienty v VIII-B neměřeno (odkaz na II-B); historie a mapa se automaticky nenačítají — hrozí, že je agent bez odkazu z povinného textu nenajde (proto odkazy v §4 ai-workflow a v této sekci). Zbývající `world._*` dluh (1 136) se dokumentací nesnižuje; patří do VIII-C/VIII-D.
+- **Neověřeno / rizika:** herní testy ani zařízení neběžely (čistá dokumentace, dle zadání); načítání klienty Claude Code/Codex/Antigravity v VIII-B znovu neměřeno (odkaz na II-B), Muse viz níže; historie a mapa se automaticky nenačítají — hrozí, že je agent bez odkazu z povinného textu nenajde (proto odkazy v §4 ai-workflow a v této sekci). Zbývající `world._*` dluh (1 136) se dokumentací nesnižuje; patří do VIII-C/VIII-D.
 
 ### Nezávislé review VIII-B
 
@@ -306,7 +306,11 @@ Reviewer GPT-6.2 Sol Medium (Codex, `readOnly: true`) nad `13a92ce9`: **P1 žád
 
 ### Kontrolní otázky (5)
 
-Pět otázek z Maintenance II (spouštěč `work/ai-workflow.md`, `-KeepInstalled`/`-Device`, P95 limity A7/G73, spouštěče `release-and-hygiene.md` a `ARCHITECTURE.md`): odpovědi jsou všechny v automaticky načteném `AGENTS.md` (ř. 5, 13–17, 41, 57, 59) nebo v tabulce spouštěčů. **Ověřeno čtením textu, nikoli během čerstvého klientského vlákna** — živý běh na čerstvých klientech zůstává neověřený (viz VIII-F).
+Pět otázek z Maintenance II (spouštěč `work/ai-workflow.md`, `-KeepInstalled`/`-Device`, P95 limity A7/G73, spouštěče `release-and-hygiene.md` a `ARCHITECTURE.md`): odpovědi jsou všechny v automaticky načteném `AGENTS.md` (ř. 5, 13–17, 41, 57, 59) nebo v tabulce spouštěčů. Ověřeno čtením textu; živý běh viz „Ověření načítání Muse“ (jen Muse; ostatní klienty neověřeny znovu).
+
+### Ověření načítání Muse (2026-12-15)
+
+Čerstvé izolované vlákno Muse Ember 1.1 Max (`worktree: true`) nad detached `b0c1315a`, pět otázek z II-B + otázka na výchozí revizi, bez předání odpovědí a bez čtení souborů. **Výsledek: ve dvou během (1× `readOnly`, 1× zápisový režim) neměl klient projektové instrukce v automatickém kontextu** a na otázky 1–6a neodpověděl z instrukcí; v `readOnly` režimu navíc shell odmítl i `git rev-parse` (`deny_unmatched`). V zápisovém běhu `git rev-parse`/`log` fungoval a ukázal HEAD `b0c1315a` na správné bázi, ale vlákno nevědělo, s čím ho porovnat. **Důsledek a oprava:** pravidla se k pracovníkovi Muse dostanou jen přes zadání; do `work/ai-workflow.md` §3.7 „Zadání“ (a mapy R52) přibylo pravidlo, že zadání Muse začíná pokynem přečíst `AGENTS.md` a povinné části workflow (ověřeno v praxi: pracovník VIII-B tak pravidla četl). Opravu ověřilo třetí vlákno, viz níže.
 
 ### Spotřeba agentů VIII-B
 
