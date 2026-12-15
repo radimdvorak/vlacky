@@ -3,7 +3,7 @@
   "task": "Maintenance VI-A (A7 Galaxy Tab A7 SM-T500 measurement)",
   "device": "Adreno (TM) 610",
   "model": "SM-T500",
-  "serial": "R9TR30LB53J",
+  "serial": "<A7 serial>",
   "os": "Android",
   "renderer": "gl_compatibility/OpenGL ES",
   "viewport": [

@@ -1272,6 +1272,11 @@ func _run_inner() -> Dictionary:
 				# the resolved kind is what the report records.
 				sky_renderer_resolved = AstronomicalSky.pick_renderer(sky_bench_renderer, ShadowCompatibility.detect())
 				experiment.view.astronomical_sky.set_renderer_kind(sky_renderer_resolved)
+			elif experiment.view.astronomical_sky != null and experiment.view.astronomical_sky.renderer_resolved:
+				# No renderer switch requested (the game's own auto path):
+				# record the kind AstronomicalSky actually resolved at
+				# _ready instead of leaving the metadata field empty.
+				sky_renderer_resolved = str(experiment.view.astronomical_sky.renderer_kind)
 			if (not sky_bench_phase.is_empty() or not sky_bench_mode.is_empty() or not sky_bench_datetime.is_empty() or not sky_bench_weather.is_empty() or not sky_bench_milky_way.is_empty() or not sky_bench_planets.is_empty()) and experiment.view.astronomical_sky != null:
 				experiment.view.astronomical_sky.snap_to(world.world_state)
 			# II-C automatic cycle (II-C+ production API only): enabling the
@@ -2352,6 +2357,7 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 				var jd_now := float(sky.state.resolve_jd_utc()) if sky.state != null else 0.0
 				push_error("Telescope target %s not found (jd=%.5f bodies=%s)" % [body, jd_now, ",".join(seen_bodies)])
 				return false
+			_sky_explorer_info["target_alt_deg"] = snappedf(float(desc2.get("alt_deg", 0.0)), 0.1)
 			_sky_explorer_aim(explorer, desc2, 45.0)
 			await _sky_explorer_frames(3)
 			if not await _sky_explorer_tap_until(explorer, kind, body):
@@ -2409,6 +2415,46 @@ func _sky_explorer_reselect_tick(experiment: Node) -> void:
 			_sky_explorer_reselect_ids.append(picked_id)
 
 
+## Bright samples inside the telescope eyepiece circle of the current
+## window picture (-1 when the picture or geometry is unavailable).
+## A real telescope view can be almost black (a true-size Jupiter is a
+## small bright disc in a 0.8-degree field), so the global
+## picture_colors blank check cannot judge it; this count is the
+## telescope-scenario evidence that something was actually drawn in
+## the eyepiece. Sampling is dense (about 180 steps across the
+## diameter) so a disc far smaller than the picture_colors grid hits.
+func _eyepiece_bright_samples(telescope: Node) -> int:
+	var viewport := get_viewport()
+	var texture := viewport.get_texture() if viewport != null else null
+	var image := texture.get_image() if texture != null else null
+	if image == null or image.is_empty() or telescope == null or not telescope.has_method("eyepiece_geometry"):
+		return -1
+	var geo: Dictionary = telescope.eyepiece_geometry()
+	var logical := viewport.get_visible_rect().size
+	if logical.x <= 0.0 or logical.y <= 0.0:
+		return -1
+	var center: Vector2 = geo.get("center", logical * 0.5)
+	var radius := float(geo.get("radius", 0.0))
+	if radius <= 0.0:
+		return -1
+	var scale := Vector2(float(image.get_width()) / logical.x, float(image.get_height()) / logical.y)
+	var center_px := Vector2(center.x * scale.x, center.y * scale.y)
+	var radius_px := radius * (scale.x + scale.y) * 0.5
+	var step := maxi(1, int(radius_px / 90.0))
+	var bright := 0
+	var y := int(center_px.y - radius_px)
+	while y <= center_px.y + radius_px:
+		var x := int(center_px.x - radius_px)
+		while x <= center_px.x + radius_px:
+			if x >= 0 and y >= 0 and x < image.get_width() and y < image.get_height() and Vector2(x, y).distance_to(center_px) <= radius_px:
+				var color := image.get_pixel(x, y)
+				if maxf(color.r, maxf(color.g, color.b)) > 0.25:
+					bright += 1
+			x += step
+		y += step
+	return bright
+
+
 func _sky_explorer_finalize(experiment: Node) -> void:
 	var explorer = _sky_explorer_node
 	_sky_explorer_info["explorer_active_end"] = explorer.active if explorer != null else false
@@ -2430,6 +2476,7 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 		var tel = explorer.telescope() if explorer != null else null
 		if tel != null:
 			_sky_explorer_info["telescope_end"] = tel.snapshot()
+			_sky_explorer_info["eyepiece_bright"] = _eyepiece_bright_samples(tel)
 	print("BENCH_SKY_EXPLORER_END ", JSON.stringify(_sky_explorer_info))
 
 

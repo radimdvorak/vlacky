@@ -36,11 +36,11 @@ Samotný mechanismus snížení a následného zvýšení tedy funguje. Přísn�
 
 Na požádání uživatele byly z telefonu staženy a vizuálně prohlédnuty snímky řidičského pohledu:
 
-- `C:\Users\drad\AppData\Local\Temp\vlacky-driver-fog-off.png` — mlha bez pojistky, 2000 × 900.
-- `C:\Users\drad\AppData\Local\Temp\vlacky-driver-fog-before-guard.png` — mlha před snížením.
-- `C:\Users\drad\AppData\Local\Temp\vlacky-driver-fog-reduced.png` — po snížení na 1700 × 765; blízké auto částečně zakrývá výhled, okolní vlak a krajina jsou vykreslené.
-- `C:\Users\drad\AppData\Local\Temp\vlacky-driver-fog-later.png` — další snímek sníženého obrazu s viditelnou silnicí, zastávkou a mostem.
-- `C:\Users\drad\AppData\Local\Temp\vlacky-driver-clear-after-fog.png` — po vyjasnění.
+- `%TEMP%\vlacky-driver-fog-off.png` — mlha bez pojistky, 2000 × 900.
+- `%TEMP%\vlacky-driver-fog-before-guard.png` — mlha před snížením.
+- `%TEMP%\vlacky-driver-fog-reduced.png` — po snížení na 1700 × 765; blízké auto částečně zakrývá výhled, okolní vlak a krajina jsou vykreslené.
+- `%TEMP%\vlacky-driver-fog-later.png` — další snímek sníženého obrazu s viditelnou silnicí, zastávkou a mostem.
+- `%TEMP%\vlacky-driver-clear-after-fog.png` — po vyjasnění.
 
 V těchto okamžicích byl obraz normální, zelená jednobarevná plocha se nereprodukovala. To nevylučuje krátký výpadek při vstupu nebo přepínání; samotná koncová kontrola počtu barev takový přechod nedokáže potvrdit ani vyloučit. Zpráva uživatele zůstává otevřená pro vizuální kontrolu přechodů. Příčinu nelze bez zachycení vadného okamžiku tvrdit.
 
@@ -56,7 +56,7 @@ Regresní sada `view` prošla 119 kontrolami: vedle dosavadního chování ově�
 
 Opakování se stejným APK: přidat `-Apk <předchozí.apk> -ReuseInstalled`. Profil je jen pro reálné časování; výsledná varianta má 45 s mlhy a dalších 60 s jasna, starší průchod výše měl kratší okna. Globální `measure_seconds` ve společné metadatové hlavičce zůstává výchozí hodnotou ostatních profilů. Události `BENCH_3D_GUARD` a okna `BENCH_3D_WINDOW` se přenášejí odděleně od souhrnů, aby je Android neořízl.
 
-Úplný surový log: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-3c8fabf358974eb982eab9be53261d7c\`. Po doběhnutí benchmark neběží a zůstává nainstalovaný. Běžná hra ani její uložený svět se neměnily.
+Úplný surový log: `%TEMP%\vlacky-tablet-3d-3c8fabf358974eb982eab9be53261d7c\`. Po doběhnutí benchmark neběží a zůstává nainstalovaný. Běžná hra ani její uložený svět se neměnily.
 
 ## Dokončení opravy a přerušené ověření
 
@@ -66,4 +66,4 @@ Výsledná pojistka kombinuje rychlejší návrat po 15 s, když konzervativní 
 
 Finální APK se úspěšně sestavilo a nainstalovalo; profil `fog_recovery` měří už jen tři varianty s pojistkou (45 s mlhy a 60 s jasna na pohled). Uživatel potřeboval telefon odpojit, takže běh byl ukončen a benchmark zastaven. **Výsledná kombinace zatím nemá dokončené ověření na telefonu.** PC regresní ověření prošlo. Na zařízení zbývá úplné obnovení ostrosti, odolnost proti opakovanému návratu do přetížení, dlouhé hraní, strop 30 FPS a tablet. Čísla z předchozích běhů se nesmí vydávat za výkon finální opravy.
 
-Připravené APK pro příští měření: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-e9c15fac99804fc99fbb518fb3f16a57\view3d.apk`. Zůstalo nainstalované jako izolovaný benchmark. Pro opakování použít `-Profile fog_recovery -Apk <uvedené.apk> -ReuseInstalled -KeepInstalled -Device <aktuální adresa:port> -TimeoutSeconds 600`.
+Připravené APK pro příští měření: `%TEMP%\vlacky-tablet-3d-e9c15fac99804fc99fbb518fb3f16a57\view3d.apk`. Zůstalo nainstalované jako izolovaný benchmark. Pro opakování použít `-Profile fog_recovery -Apk <uvedené.apk> -ReuseInstalled -KeepInstalled -Device <aktuální adresa:port> -TimeoutSeconds 600`.

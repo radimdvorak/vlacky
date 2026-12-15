@@ -23,8 +23,8 @@
 
 ### 1.2 Galaxy Tab A7
 
-- Zařízení `R9TR30LB53J` (`SM-T500`, Adreno 610), limit P95 ≤ 40,0 ms (25 FPS).
-- Jedno APK `cz.vlacky.hra.benchmark`, vždy `-Device R9TR30LB53J -KeepInstalled`; běžná hra, `user://` ani Family Link se neměnily.
+- Zařízení `<A7 serial>` (`SM-T500`, Adreno 610), limit P95 ≤ 40,0 ms (25 FPS).
+- Jedno APK `cz.vlacky.hra.benchmark`, vždy `-Device <A7 serial> -KeepInstalled`; běžná hra, `user://` ani Family Link se neměnily.
 - ABBA pro každou optimalizaci samostatně i kombinovaně; 8 s na pohled, plná kvalita, stejný svět.
 - **Redukovaná sada pohledů** (podle zadání pro dlouhý běh): `map` (2D), `near` (3D přehled), `cab` (3D kabina). Vynechány jsou `parking`, `depot`, `driver`, `crowd`, `crowd_2d`, `driver_fog` a cílené `plots_overview`/`boats_overview`.
 - Battery teplota se hlídala před každým během; všechny běhy proběhly v rozmezí 26–29,5 °C, mezi běhy 20 s cooldown.
@@ -715,10 +715,10 @@ Pro ABBA se každý scénář/ varianta spouští čtyřikrát v pořadí A1, B1
 ### A7 (9fedc13 + měřicí patche)
 
 ```powershell
-$adb = 'C:\Users\drad\AppData\Local\Android\Sdk\platform-tools\adb.exe'
-& $adb devices   # R9TR30LB53J
+$adb = '%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe'
+& $adb devices   # <A7 serial>
 
-.\tools\experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled `
+.\tools\experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled `
     -Fixture stress -Scenario S2 -PerfFixes O1+O2+B1A `
     -PeopleViews map,near,cab -SwitchDiag -TimeoutSeconds 600
 ```

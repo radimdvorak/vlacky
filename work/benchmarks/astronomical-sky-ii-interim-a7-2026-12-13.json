@@ -1,7 +1,7 @@
 {
  "title": "Astronomical Sky II (prubezne): A/B ABBA na Galaxy Tab A7 + automaticky cyklus B + kontrola shaderu C",
  "date": "2026-12-13",
- "method": "hitch_gameplay, fixture regular, realny cas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, rozjeta vozidla overena ujetou vzdalenosti ve vsech behach. Kazdy scenar A/B v poradi A, B, B, A (ABBA), 25 s na pohlad. B je 7db7742 s minimálním benchmark patchem (viz nize), A je cisty a514c18 (jeho APK) — patch meni jen benchmark/tranzitni logovani, ne produkcni kod; 2D mapa bezi pres hitch_views=[map] primo v neupravené aplikaci A (request JSON). Zarizeni Galaxy Tab A7 (SM-T500, Adreno 610) R9TR30LB53J, SDK adb, -KeepInstalled -Device vzdy; benchmark cz.vlacky.hra.benchmark zustal nainstalovany, bezna hra nedotcena.",
+ "method": "hitch_gameplay, fixture regular, realny cas, FrameGuard off, HitchNoProbes, HitchWalkLimit 0, HitchThreshold 45 ms, rozjeta vozidla overena ujetou vzdalenosti ve vsech behach. Kazdy scenar A/B v poradi A, B, B, A (ABBA), 25 s na pohlad. B je 7db7742 s minimálním benchmark patchem (viz nize), A je cisty a514c18 (jeho APK) — patch meni jen benchmark/tranzitni logovani, ne produkcni kod; 2D mapa bezi pres hitch_views=[map] primo v neupravené aplikaci A (request JSON). Zarizeni Galaxy Tab A7 (SM-T500, Adreno 610) <A7 serial>, SDK adb, -KeepInstalled -Device vzdy; benchmark cz.vlacky.hra.benchmark zustal nainstalovany, bezna hra nedotcena.",
  "revisions": {
   "A_baseline_0.38.0": "a514c180cec5d075bdaadc0ddcaa4ca6ff943198",
   "B_IIA_IID2D_IIC_daycycle_v43": "7db7742578a93e3309b25f986f697d9acab2833b",
@@ -988,13 +988,13 @@
  },
  "logcat": "Ve vsech archivovanych behach A/B/C nulovy pocet radku SCRIPT ERROR / ERROR: / VIEW3D_FAILED. Nahodne selhani wrapperu behem behu C (3x vypadek adb daemonu 'cannot connect to daemon' / zhanged wrapper po zapsanych vysledcich) byla infrastrukturalni, opakovane behy pak prosly; detaily v runs u jednotlivych behu.",
  "commands": [
-  "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -NoScreenshots -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchViews both -HitchNoProbes -HitchWalkLimit 0 -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto [-Apk <apk>] [-ReuseInstalled]",
+  "tools/experiment-3d-android.ps1 -Fixture regular -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled -NoScreenshots -FrameGuard off -MeasureSeconds 25 -HitchThreshold 45 -HitchViews both -HitchNoProbes -HitchWalkLimit 0 -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto [-Apk <apk>] [-ReuseInstalled]",
   "… -HitchViews near -SkyBenchPhase day … (Den near)",
   "… -HitchViews map -SkyBenchPhase night … (2D Noc; v A jen diky rozsirenemu ValidateSet v ps1, aplikace cista)",
   "… -MeasureSeconds 75 -HitchViews near -DayAuto 1 -DayAutoMinutes 10 -DayProgress 0.76 (automaticky cyklus B)",
   "C: … -SkyBenchPhase night -SkyBenchMode astronomical -SkyBenchRenderer auto|standard -SkyBenchDatetime 2026-12-24T22:00:00 (kontroly C1/C2/C5/C6), bez data (C3), -SkyBenchMode classic (C4)"
  ],
- "raw_data_dir": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky2-bench\\runs\\ (kazdy beh: results.json, hitch_gameplay.log, hitch JSON, summary-*.json, battery-after.txt); APKy apk-a514c18.apk / apk-7db7742.apk / apk-74c03b8.apk tamtez",
+ "raw_data_dir": "%TEMP%\\vlacky-asky2-bench\\runs\\ (kazdy beh: results.json, hitch_gameplay.log, hitch JSON, summary-*.json, battery-after.txt); APKy apk-a514c18.apk / apk-7db7742.apk / apk-74c03b8.apk tamtez",
  "temperatures_c_after_runs": {
   "A1-noc": 25.5,
   "B1-noc": 26.0,

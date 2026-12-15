@@ -46,7 +46,7 @@ Nejdelší zachycený snímek všech variant byl 86,3 ms. V měřených interval
 
 ## Podmínky a kontroly
 
-- Moto G73 5G, PowerVR BXM-8-256, Compatibility/OpenGL. Zařízení `100.80.203.28:35021`, stejný APK pro oba světy.
+- Moto G73 5G, PowerVR BXM-8-256, Compatibility/OpenGL. Zařízení `<G73 adresa:port>`, stejný APK pro oba světy.
 - Celkem 36 úspěšných případů: dva světy × tři varianty × tři pohledy × dvě opakování. Druhé opakování obrací pořadí variant.
 - Každý případ začíná stejným JSON svého světa. Simulace běží běžným zpracováním hry (`realtime`), nikoli pevným krokem na vykreslený snímek. Po 2 s zahřátí při pauze následuje 8 s skutečného provozu. Ve všech případech ověřena ujetá vzdálenost sledovaného vozidla, prvního vlaku i auta.
 - Běžný svět: 24 lidí a 12 králíků. Zátěž: 80 lidí a 68 králíků, včetně dalších čekajících na čtyřech stanicích. Obsazena i prázdná místa ve vagonech a autech.

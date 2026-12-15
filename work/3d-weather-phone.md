@@ -63,8 +63,8 @@ Spouštěč má počasí nově nahoře; původní tlačítko leželo na telefonu
 
 Lokální výsledky a logy v systémovém tempu:
 
-- `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-b7476044ef9d4956b3b51f6de648dfe2\` — regular, APK.
-- `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-3c98e1c4959f419fa3a3135b2a849384\` — stress.
+- `%TEMP%\vlacky-tablet-3d-b7476044ef9d4956b3b51f6de648dfe2\` — regular, APK.
+- `%TEMP%\vlacky-tablet-3d-3c98e1c4959f419fa3a3135b2a849384\` — stress.
 
 ## Diagnostika pohybu kamery po opravě přepínačů
 
@@ -94,6 +94,6 @@ Ověřené odečítací varianty v tomto krátkém běhu nevysvětlují všechny
 - Nejhorší platný běžný případ `camera_combined`: 50,9 ms = 13,4 ms před začátkem sledované aktualizace, 27,2 ms aktualizace před vykreslením, 10,2 ms vykreslovací interval. Synchronizace 3D je součást aktualizace a zabrala 4,2 ms; nelze ji znovu přičíst. Čas CPU viewportu byl 4,9 ms.
 - GPU dotaz vrátil ve všech případech 0; tento telefon tímto API neposkytl použitelné GPU časování. Nula nedokazuje nulovou práci GPU. Pro konkrétní opravu je potřeba podrobnější profil enginu/hlavního snímku, nikoli hádání podle samotného `worst_frame`.
 
-Platná diagnostika: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-3038997e89cb44df8d40b19b7c01f2e7\`. Benchmark po doběhnutí neběží, zůstává nainstalovaný; běžná hra a její uložený svět se neměnily.
+Platná diagnostika: `%TEMP%\vlacky-tablet-3d-3038997e89cb44df8d40b19b7c01f2e7\`. Benchmark po doběhnutí neběží, zůstává nainstalovaný; běžná hra a její uložený svět se neměnily.
 
 

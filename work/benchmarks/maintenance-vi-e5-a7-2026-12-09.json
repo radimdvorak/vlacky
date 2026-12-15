@@ -5,7 +5,7 @@
     "harness_commit":  "6197c14",
     "device":  {
                    "gpu":  "Adreno (TM) 610",
-                   "serial":  "R9TR30LB53J",
+                   "serial":  "<A7 serial>",
                    "model":  "SM-T500",
                    "android":  "12 (SDK 31)"
                },
@@ -19,7 +19,7 @@
                        "cover_open_after":  true,
                        "ac_powered":  true
                    },
-    "command":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both",
+    "command":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both",
     "cases":  [
                   {
                       "view":  "near",
@@ -23873,7 +23873,7 @@
                                "window_seconds":  60,
                                "warmup_seconds":  2
                            },
-    "command_noprobe":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device R9TR30LB53J -KeepInstalled -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both -HitchNoProbes",
+    "command_noprobe":  "tools/experiment-3d-android.ps1 -Fixture stress -Profile hitch_gameplay -Device <A7 serial> -KeepInstalled -FrameGuard off -MeasureSeconds 60 -HitchThreshold 45 -HitchViews both -HitchNoProbes",
     "substeps_validation":  {
                                 "a7_probe_slow_rows":  {
                                                            "near":  {

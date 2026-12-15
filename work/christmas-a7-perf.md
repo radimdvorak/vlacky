@@ -1,6 +1,6 @@
 # Vánoční mód na Galaxy Tab A7: výkon proti běžné zimě
 
-Měření 2026-12-04, Galaxy Tab A7 SM-T500, `R9TR30LB53J`, napájený a odemčený. Základ `920ba4d` (`main`, sloučený vánoční mód), větev `perf/christmas-a7`. Benchmark `cz.vlacky.hra.benchmark` zůstal nainstalovaný (`-KeepInstalled`); jednou sestavený APK se použil pro všechna tři spuštění přes `-ReuseInstalled`.
+Měření 2026-12-04, Galaxy Tab A7 SM-T500, `<A7 serial>`, napájený a odemčený. Základ `920ba4d` (`main`, sloučený vánoční mód), větev `perf/christmas-a7`. Benchmark `cz.vlacky.hra.benchmark` zůstal nainstalovaný (`-KeepInstalled`); jednou sestavený APK se použil pro všechna tři spuštění přes `-ReuseInstalled`.
 
 APK: `%TEMP%\vlacky-tablet-3d-50fbe5c55e9d4ce7a0e8d5f224b5fbda\view3d.apk`.
 
@@ -94,7 +94,7 @@ Stejný APK, pouze pro kontrolu, že se původní herní profil nezměnil. Porov
 
 ## Druhý krok vánočních drobností (větev `feature/vanoce-drobnosti`)
 
-Měření 2026-12-05, Galaxy Tab A7 SM-T500, `R9TR30LB53J`, odemčený, napájený. Měřený stav: pracovní strom větve po všech úpravách druhého kroku (sněhulák, čepičky, dým, zvonění), před commitem. Profil `gameplay_christmas`, fixture `regular` s `occupied_houses = 3` (tři obydlené domky kouří, `fixture_stats` v `results.json`). Benchmark `cz.vlacky.hra.benchmark` zůstal nainstalovaný (`-KeepInstalled`). Stejný APK pro opakování přes `-ReuseInstalled`.
+Měření 2026-12-05, Galaxy Tab A7 SM-T500, `<A7 serial>`, odemčený, napájený. Měřený stav: pracovní strom větve po všech úpravách druhého kroku (sněhulák, čepičky, dým, zvonění), před commitem. Profil `gameplay_christmas`, fixture `regular` s `occupied_houses = 3` (tři obydlené domky kouří, `fixture_stats` v `results.json`). Benchmark `cz.vlacky.hra.benchmark` zůstal nainstalovaný (`-KeepInstalled`). Stejný APK pro opakování přes `-ReuseInstalled`.
 
 APK: `%TEMP%\vlacky-tablet-3d-56df04322b4c439c826a7431cb9a9504\view3d.apk`. Výsledky: `%TEMP%\vlacky-tablet-3d-412d80cf424a498aaf35405d3bdd85f9\results.json`.
 

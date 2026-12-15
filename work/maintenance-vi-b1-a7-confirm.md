@@ -2,7 +2,7 @@
 
 Krátké ABBA potvrzení oprav VI-B1 na Galaxy Tab A7 po opravě scénářového harnesse. Nejde o plnou certifikaci; jde o ověření, že `-Scenario S2 -PeopleViews map,near` funguje na zařízení a že se B1* skutečně projeví.
 
-- **Zařízení:** R9TR30LB53J, SM-T500 (Galaxy Tab A7), Adreno 610, Android, 1280×768.
+- **Zařízení:** <A7 serial>, SM-T500 (Galaxy Tab A7), Adreno 610, Android, 1280×768.
 - **APK:** `%TEMP%\vlacky-vi-b1-confirm\view3d.apk`, balíček `cz.vlacky.hra.benchmark`, HEAD `8136f7d` (před commitem výsledků).
 - **Scénář:** `-Fixture regular -Scenario S2 -PeopleViews map,near`, 8 s na pohled, cooldown 20 s, pořadí **A1, B1, B2, A2**.
 - **A:** `-PerfFixes O1+O2`; **B:** `-PerfFixes O1+O2+B1A+B1B+B1C+B1D`.

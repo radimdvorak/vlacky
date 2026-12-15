@@ -6,7 +6,7 @@ Kopie světa má rozměry 6 600 × 4 608, 4 958 buněk krajiny, 7 822 stromů a 
 
 ```powershell
 $world = Join-Path $env:LOCALAPPDATA 'Vlacky\benchmarks\large-3d.world.json'
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -WorldFile $world -Profile large_world,landscape_cost -TimeoutSeconds 420
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -WorldFile $world -Profile large_world,landscape_cost -TimeoutSeconds 420
 ```
 
 ## Výchozí stav na Moto G73

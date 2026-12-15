@@ -1,6 +1,6 @@
 # Parkoviště, depo a cestující na Galaxy Tab A7
 
-Měření 2026-11-13, Galaxy Tab A7 SM-T500 (Adreno 610), USB `R9TR30LB53J`, napájený a odemčený. Základ `18cb2b3`, navíc nový benchmark `gameplay` a oprava odklízení porostu z parkoviště. Telefon Moto G73 se přes `100.80.203.28:33889` úspěšně připojil, ale na žádost uživatele se před měřením přešlo na tablet; telefon měřený nebyl.
+Měření 2026-11-13, Galaxy Tab A7 SM-T500 (Adreno 610), USB `<A7 serial>`, napájený a odemčený. Základ `18cb2b3`, navíc nový benchmark `gameplay` a oprava odklízení porostu z parkoviště. Telefon Moto G73 se přes `<G73 adresa:port>` úspěšně připojil, ale na žádost uživatele se před měřením přešlo na tablet; telefon měřený nebyl.
 
 ## Metoda
 
@@ -42,10 +42,10 @@ První skutečný snímek parkoviště odhalil lesní stromy uvnitř stání. `s
 
 Snímky parkoviště po opravě, depa a řidiče (včetně mlhy) jsou normálně vykreslené. Stání jsou volná od kmenů lesních stromů; koruny sousedních stromů mohou přes okraj přesahovat. Ověřené soubory zůstávají v systémovém temp:
 
-- Opravený `regular`: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-ae1a87f190844a279a76277a50e560b6\`.
-- Opravený `stress`: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-f1674d746d1948ef96f8ed86f4276ccd\`.
-- Před opravou: `C:\Users\drad\AppData\Local\Temp\vlacky-tablet-3d-dae3fe166cb5481596bb4b29b407cc80\`.
-- APK: `C:\Users\drad\AppData\Local\Temp\vlacky-gameplay-corrected.apk`; SHA-256 v JSON.
+- Opravený `regular`: `%TEMP%\vlacky-tablet-3d-ae1a87f190844a279a76277a50e560b6\`.
+- Opravený `stress`: `%TEMP%\vlacky-tablet-3d-f1674d746d1948ef96f8ed86f4276ccd\`.
+- Před opravou: `%TEMP%\vlacky-tablet-3d-dae3fe166cb5481596bb4b29b407cc80\`.
+- APK: `%TEMP%\vlacky-gameplay-corrected.apk`; SHA-256 v JSON.
 
 Regrese v existujícím `experiments/view3d/smoke_test.gd` ověřuje platný snímek s novými objekty a odklizení porostu po přidání parkoviště do již postaveného 3D světa. Skutečný render: 137 kontrol, 0 selhání, návratový kód 0. První běh v sandboxu měl stejný počet úspěšných kontrol, ale selhal při čtení systémových certifikátů; opakování mimo sandbox vyřešilo návratový kód. PowerShell parser a `git diff --check` bez chyb.
 

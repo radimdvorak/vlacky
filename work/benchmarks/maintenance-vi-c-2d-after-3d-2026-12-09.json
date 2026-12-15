@@ -15,7 +15,7 @@
     "commands":  {
                      "pc_s4_switch":  "tools/experiment-3d.ps1 -Benchmark -Fixture stress -Scenario S4 -SwitchDiag -Uncapped -TimeoutSeconds 300",
                      "pc_post3d":  "tools/experiment-3d.ps1 -Benchmark -Fixture stress -Post3dDiag -Uncapped -TimeoutSeconds 300",
-                     "a7_s4_switch":  "tools/experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled -Fixture stress -Scenario S4 -SwitchDiag -TimeoutSeconds 600"
+                     "a7_s4_switch":  "tools/experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled -Fixture stress -Scenario S4 -SwitchDiag -TimeoutSeconds 600"
                  },
     "pc":  {
                "s4_switch":  {

@@ -127,7 +127,7 @@ Prověřeno bez čtení přihlašovacích údajů a nesouvisejících projektů 
   - **Navržený postup v `PLAN.md`:** uložit typovanou referenci `_opts: RenderOptions` jednou na začátku `Scenery.build()` (a analogicky v `ModelLOD`) a přeměřit účinek stejným fázovým ABBA testem.
 
 ### 4.3 Fyzická zařízení (V-D)
-- **Moto G73 5G (`100.80.203.28:34393`, revize `7fa4150` — tedy před změnami IV-B až IV-D, `-KeepInstalled`):** v rámci IV-F proběhly 3 reálné herní běhy nad jedním sdíleným APK ([work/benchmarks/3d-gameplay-moto-g73-2026-12-07.json](benchmarks/3d-gameplay-moto-g73-2026-12-07.json), ověřené ujeté vzdálenosti):
+- **Moto G73 5G (`<G73 adresa:port>`, revize `7fa4150` — tedy před změnami IV-B až IV-D, `-KeepInstalled`):** v rámci IV-F proběhly 3 reálné herní běhy nad jedním sdíleným APK ([work/benchmarks/3d-gameplay-moto-g73-2026-12-07.json](benchmarks/3d-gameplay-moto-g73-2026-12-07.json), ověřené ujeté vzdálenosti):
   - `regular/gameplay`: **6 / 7** celkových režimů ≤ 33,3 ms; **`cab` 33,9 ms** (+0,6 ms; první měřicí úsek kabiny dosáhl **42,0 ms**).
   - `stress/gameplay`: **5 / 7** celkových režimů ≤ 33,3 ms; **`cab` 35,8 ms** (první úsek **50,5 ms**), **`driver` 33,5 ms**; u `driver_fog` (celkově 32,3 ms) měl jeden úsek **39,9 ms**.
   - `regular/gameplay_forest`: **6 / 6** režimů ≤ 33,3 ms (21,3–22,7 ms).
@@ -228,7 +228,7 @@ Na větvi `maintenance/final-regression-fixes` (nad `db73f87`) byly cíleně vy�
 - **Plné testy a čistota (`60d2e9b`):** `Full` **6 212 kontrol, 0 selhání (80,18 s)**; `view` **1 142/0**; `experiment-3d -Test` **153/0**; grafické 3D rendery `--forest-only --forest-renders` **79/0** (51 PNG snímků s `model_lod_enabled = true`); preload cykly **0** napříč 203 `.gd` soubory; čerstvý worktree auto-import + `building` **970/0 (20,84 s)**.
 - **Otevřené neověřené oblasti (nezměněno):** mobilní měření na Moto G73 (párové A/B proti `4bca66f`) a zbývající řádky matice (2D dlouhé tahy na Moto G73, velký generovaný 3D svět na zařízeních, přestavba po úpravě na A7) zůstávají otevřenou podmínkou před příštím vydáním; samotný interní bug Godotu 4.7.2 při ukončování `--import` je spolehlivě ošetřen recovery cestou; úklid starých lokálních větví/worktrees, P3 kroky postaviček v Zpět/Znovu a `vitest` 5.x zůstávají odložené.
 
-### 10.3 Živé A/B měření na Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, 2026-12-07)
+### 10.3 Živé A/B měření na Galaxy Tab A7 (`SM-T500`, `<A7 serial>`, 2026-12-07)
 - **Podmínky:** porovnání `4bca66f8c7980eb3352a5833294e97515e835dec` (`0.30.0`, baseline) vs `4f20c08929e1ab6e0a76be3dc6eb33f89c1c92be` (`main` po údržbě); `cz.vlacky.hra.benchmark` ponechán nainstalovaný (`-KeepInstalled` u všech 5 běhů, `-ReuseInstalled` bez opakované instalace u sdíleného APK, běžná hra ani `world.json` nedotčené), AC napájení, baterie 67–68 %, teplota 23,0 → 27,5 °C, ověřená ujetá vzdálenost všech vozidel (`train_distance_world` 1 550–11 875 m, `car_distance_world` 5 973–76 275 m). Kompletní neupravená data: [work/benchmarks/3d-gameplay-tab-a7-2026-12-07.json](benchmarks/3d-gameplay-tab-a7-2026-12-07.json).
 - **`regular/gameplay` A/B (`4bca66f` vs `4f20c08`, cíl P95 ≤ 40,0 ms):** **7 / 7 režimů pod 40,0 ms na obou revizích**, `guard = 0`, rozdíly −0,85 až +0,10 ms (v šumu jednoho běhu — **0 regrese**):
   - `map`: `23,04 → 22,19 ms` (`−0,85`), `parking`: `26,69 → 26,52 ms`, `depot`: `28,07 → 28,16 ms`, `near`: `35,14 → 34,56 ms` (`−0,58`), `cab`: `31,27 → 31,29 ms`, `driver`: `26,88 → 26,98 ms`, `driver_fog`: `33,91 → 33,93 ms`.

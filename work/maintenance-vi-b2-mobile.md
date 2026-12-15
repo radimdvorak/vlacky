@@ -4,7 +4,7 @@
 
 - **Datum:** 2026-12-09
 - **Větev:** `relay/jsi-pracovn-agent-benchmarky-v-repozit-i`, základ `maintenance/vi-b2-rendering-optimization` @ `792e620`
-- **Zařízení:** Moto G73 5G, USB `ZY22HCGNVX`, Android 14 (SDK 34), PowerVR B-Series BXM-8-256, displej 1080×2400, okno benchmarku 1600×720, balíček `cz.vlacky.hra.benchmark`
+- **Zařízení:** Moto G73 5G, USB `<G73 serial>`, Android 14 (SDK 34), PowerVR B-Series BXM-8-256, displej 1080×2400, okno benchmarku 1600×720, balíček `cz.vlacky.hra.benchmark`
 - **Galaxy Tab A7:** v době měření **nebyl připojen** (`adb devices -l` ukázalo jen G73), takže tablet ani limit P95 ≤ 40 ms nejsou ověřené.
 - **JSON:** [benchmarks/maintenance-vi-b2-mobile-g73-2026-12-09.json](benchmarks/maintenance-vi-b2-mobile-g73-2026-12-09.json)
 - **Stav:** 19 měřicích běhů (S5 ramena A/B/C/D a B2B-off, S4 A/B, produkční konfigurace, dva switch diag) hotových; všechny scénářové běhy `ok:true`. Produkční kód v `scripts/` se neměnil.
@@ -47,7 +47,7 @@ Příkazy (jedno APK, `-FrameGuard off`):
 
 ```powershell
 $base = 'O1+O2+B1A+B1B+B1C+B1D+B2B'
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -Scenario S5 `
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -Scenario S5 `
     -PeopleViews map,near,cab -PerfFixes $base -FrameGuard off -TimeoutSeconds 600
 # C: $base+K1DRAW+K1UPD; D: $base+K1DRAW+K1UPD+K1REBUILD; B: $base+K1DRAW; A-B2B: O1+O2+B1A+B1B+B1C+B1D
 ```
@@ -106,9 +106,9 @@ Všechny scénářové případy `ok:true` (S5 validace: obydlené domky, vznik 
 Příkazy (plná sada 11 pohledů, `-FrameGuard off`):
 
 ```powershell
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -Scenario S4 `
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -Scenario S4 `
     -PerfFixes 'O1+O2+B1A+B1B+B1C+B1D+B2B' -FrameGuard off -TimeoutSeconds 900 -SwitchDiag
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Apk $apk -ReuseInstalled -Fixture stress -Scenario S4 `
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Apk $apk -ReuseInstalled -Fixture stress -Scenario S4 `
     -PerfFixes 'O1+O2+B1A+B1B+B1C+B1D' -FrameGuard off -TimeoutSeconds 900
 ```
 
@@ -222,12 +222,12 @@ Paměť (scénářové běhy, okraj okna):
 
 ```powershell
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-& $adb devices -l                                   # jen ZY22HCGNVX (G73), A7 nepřipojen
-& $adb -s ZY22HCGNVX shell getprop ro.product.model # moto g73 5G
-& $adb -s ZY22HCGNVX shell dumpsys battery          # teplota před/po běhu
+& $adb devices -l                                   # jen <G73 serial> (G73), A7 nepřipojen
+& $adb -s <G73 serial> shell getprop ro.product.model # moto g73 5G
+& $adb -s <G73 serial> shell dumpsys battery          # teplota před/po běhu
 
 $base = 'O1+O2+B1A+B1B+B1C+B1D+B2B'
-$common = @{ Device='ZY22HCGNVX'; KeepInstalled=$true; Fixture='stress'; FrameGuard='off'; TimeoutSeconds=600 }
+$common = @{ Device='<G73 serial>'; KeepInstalled=$true; Fixture='stress'; FrameGuard='off'; TimeoutSeconds=600 }
 # S5 ramena (jedno APK; první běh sestaví a nainstaluje, další -Apk/-ReuseInstalled)
 .\tools\experiment-3d-android.ps1 @common -Scenario S5 -PeopleViews map,near,cab -PerfFixes $base
 .\tools\experiment-3d-android.ps1 @common -Scenario S5 -PeopleViews map,near,cab -PerfFixes "$base+K1DRAW"
@@ -235,13 +235,13 @@ $common = @{ Device='ZY22HCGNVX'; KeepInstalled=$true; Fixture='stress'; FrameGu
 .\tools\experiment-3d-android.ps1 @common -Scenario S5 -PeopleViews map,near,cab -PerfFixes "$base+K1DRAW+K1UPD+K1REBUILD"
 .\tools\experiment-3d-android.ps1 @common -Scenario S5 -PeopleViews map,near,cab -PerfFixes 'O1+O2+B1A+B1B+B1C+B1D'
 # S4 B2B A/B (plná sada, 900 s)
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -Scenario S4 -PerfFixes $base -FrameGuard off -SwitchDiag -TimeoutSeconds 900
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Apk $apk -ReuseInstalled -Fixture stress -Scenario S4 -PerfFixes 'O1+O2+B1A+B1B+B1C+B1D' -FrameGuard off -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -Scenario S4 -PerfFixes $base -FrameGuard off -SwitchDiag -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Apk $apk -ReuseInstalled -Fixture stress -Scenario S4 -PerfFixes 'O1+O2+B1A+B1B+B1C+B1D' -FrameGuard off -TimeoutSeconds 900
 # produkce
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -TimeoutSeconds 900
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -FrameGuard off -TimeoutSeconds 900
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture regular -TimeoutSeconds 900
-.\tools\experiment-3d-android.ps1 -Device ZY22HCGNVX -KeepInstalled -Fixture stress -Profile gameplay -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -FrameGuard off -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture regular -TimeoutSeconds 900
+.\tools\experiment-3d-android.ps1 -Device <G73 serial> -KeepInstalled -Fixture stress -Profile gameplay -TimeoutSeconds 900
 ```
 
 Výsledkové adresáře jsou v `%TEMP%\vlacky-tablet-3d-*`, APK v `%TEMP%\vlacky-tablet-3d-*\view3d.apk`; do repozitáře jde jen JSON a tento report. Benchmark zůstal v telefonu nainstalovaný, normální hra se neměnila.

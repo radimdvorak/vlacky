@@ -15,7 +15,7 @@ Compatibility/OpenGL ES, `stress`, pevný viewport 1680 × 756, reálný čas, s
 Malovaný stín vrací vzdáleným hájkům objem za přibližně 34 volání navíc oproti kratšímu dosahu. Vzdálené stavby a náspy mají světlejší vzhled. V blízkém denním nadhledu byl pouze jeden běh na variantu, 39,3 → 35,3 ms v průměru.
 
 ```powershell
-.\tools\experiment-3d-android.ps1 -KeepInstalled -Device ZY22HCGNVX -Fixture stress -Profile hybrid_shadows
+.\tools\experiment-3d-android.ps1 -KeepInstalled -Device <G73 serial> -Fixture stress -Profile hybrid_shadows
 ```
 
 > Historické: profil `hybrid_shadows` byl po dokončení experimentu odstraněn z menu benchmarku (nahradily ho malované stíny).

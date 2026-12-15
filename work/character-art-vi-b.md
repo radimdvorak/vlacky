@@ -121,7 +121,7 @@ Do `tests/character_lod_checks.gd` (sada `view`) přibyly kontroly:
 
 ## Etapa E – vizuální výstupy a měření (PC)
 
-Vše v `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\` (ověřeno,
+Vše v `%TEMP%\vlacky-vi-b-people\` (ověřeno,
 soubory existují; mimo repozitář):
 
 - **Kontaktní tabule** `vi-b-boards\` – 3456 snímků: 18 vzhledů × všechny
@@ -292,7 +292,7 @@ plný profil znovu nespouští; běží jen sada `view`).
 - **Měření:** nástroj `--measure-vi-b` nově zaznamenává per vzorek
   držitele slotů, efektivní techniku a počty LOD 0/1; opakovaný ABBA
   běh a všech šest segmentů viz etapa E. Surový log:
-  `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\measure-vi-b.log`.
+  `%TEMP%\vlacky-vi-b-people\measure-vi-b.log`.
 - **Kontakt rigid:** kontrola kontaktu v sadě i sondě nově počítá
   minimum z podmeshů `split_rigid_mesh` po produkčních transformacích
   pivotů; shader zůstavá referenční přepočet s přesnou formulací
@@ -429,5 +429,5 @@ Sémanticky ale zbývá:
 - Měření na PC (A/B/B/A, 32 figur): rigid > shader > static v P50 snímku i `view.sync`;
   pořadí shader × rigid je směr jednoho běhu (v prvním běhu se P50 snímku lišilo jen o
   0,01 ms). Podrobně výše v etapě E. Mobil neměřen.
-- Média, tabule a surové logy: `C:\Users\drad\AppData\Local\Temp\vlacky-vi-b-people\`
+- Média, tabule a surové logy: `%TEMP%\vlacky-vi-b-people\`
   (nemazat).

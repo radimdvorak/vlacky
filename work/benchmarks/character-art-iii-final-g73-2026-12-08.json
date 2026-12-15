@@ -1,7 +1,7 @@
 {
     "date":  "2026-12-08",
     "device":  "moto g73 5G",
-    "device_serial":  "ZY22HCGNVX",
+    "device_serial":  "<G73 serial>",
     "branch":  "exp/cha3-final",
     "apk_commit":  "9204c1b",
     "apk_sha256":  "862440F03E7687C7CB62A9A7A419AF11C4C0B351BA5BEB43E02CE5A83175B5C2",

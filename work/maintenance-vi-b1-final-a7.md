@@ -33,12 +33,12 @@ Bez přepínače zůstává guard zapnutý; `off` je jen diagnostika konkrétní
 
 ## 3. Příkazy pro A7
 
-Předpoklady: A7 `R9TR30LB53J` (`SM-T500`, 1280×768), jen SDK `adb.exe`, balíček `cz.vlacky.hra.benchmark`, vždy `-KeepInstalled` a `-Device`. APK se sestaví jednou a další běhy ho použijí přes `-Apk` + `-ReuseInstalled`. Family Link a `user://` se nemění.
+Předpoklady: A7 `<A7 serial>` (`SM-T500`, 1280×768), jen SDK `adb.exe`, balíček `cz.vlacky.hra.benchmark`, vždy `-KeepInstalled` a `-Device`. APK se sestaví jednou a další běhy ho použijí přes `-Apk` + `-ReuseInstalled`. Family Link a `user://` se nemění.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
 $adb = Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'
-$dev = 'R9TR30LB53J'
+$dev = '<A7 serial>'
 & $adb devices                      # ověřit, že je připravené právě A7
 $root = Join-Path $env:TEMP 'vlacky-vi-b1-final-a7'
 New-Item -ItemType Directory -Force -Path $root | Out-Null

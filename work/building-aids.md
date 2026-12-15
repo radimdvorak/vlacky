@@ -159,7 +159,7 @@ Volný tah je v obou scénách rychlejší než na původním `main`. Mřížka 
 
 Commit `c600641` přidal do `scripts/road_art.gd` a `scripts/roads.gd` cache vypočtené 2D geometrie committed silnic a jejich mostů (obrysy, čárky, prkna, zábradlí a sloupky) a AABB předfiltr stanic a objektů v `can_add` a `find_blockers`.
 
-Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, skutečné časování `realtime`, 3 opakování po 112 pohybech prstu, ověřený pohyb 32 aut i 5 vlaků) porovnal `088a7e0200877c240d8cd8f5a2446dbebf717434` (`APK SHA-256: 7dd754fc…`) proti `c600641` (`APK SHA-256: e4dadcd1…`) se shodným driverem `tools/building_aids_benchmark.gd` (`SHA-256: 4E2A3B2E…09F72`). Tabulka udává rozsahy P95 v ms pouze pro pohyby prstu:
+Galaxy Tab A7 (`SM-T500`, `<A7 serial>`, `-KeepInstalled`, skutečné časování `realtime`, 3 opakování po 112 pohybech prstu, ověřený pohyb 32 aut i 5 vlaků) porovnal `088a7e0200877c240d8cd8f5a2446dbebf717434` (`APK SHA-256: 7dd754fc…`) proti `c600641` (`APK SHA-256: e4dadcd1…`) se shodným driverem `tools/building_aids_benchmark.gd` (`SHA-256: 4E2A3B2E…09F72`). Tabulka udává rozsahy P95 v ms pouze pro pohyby prstu:
 
 | Scéna a režim | P95 snímku před | P95 snímku po | P95 vstupu před | P95 vstupu po | Platné / neplatné |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -173,7 +173,7 @@ Ekvivalence kresby (volání po volání) i validace (`can_add`, `find_blockers`
 
 ### Doplňující měření 2D stavění na A7 (chodník, dlouhý tah, lampy)
 
-Na stejné konfiguraci Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu) nad `20f2820` (`APK SHA-256: 7e321777…`) byly samostatně změřeny chodníky u sítě, dlouhé řady lamp (až 9 lamp v tahu) a velmi dlouhý tah silnice v otevřeném prostoru (~1 275 jednotek přes celou šířku výřezu):
+Na stejné konfiguraci Galaxy Tab A7 (`SM-T500`, `<A7 serial>`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu) nad `20f2820` (`APK SHA-256: 7e321777…`) byly samostatně změřeny chodníky u sítě, dlouhé řady lamp (až 9 lamp v tahu) a velmi dlouhý tah silnice v otevřeném prostoru (~1 275 jednotek přes celou šířku výřezu):
 
 | Scéna a režim | P95 snímku (ms) | P95 vstupu (ms) | Max vstupu (ms) | Platné / neplatné | Max lamp |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -201,7 +201,7 @@ Zrychlení o **53–56 ms P95 na snímku (−31 až −33 %)** ověřil na `3932
 
 #### Měření automatických chodníků podél silnic (`f80766f`)
 
-Na Galaxy Tab A7 (`SM-T500`, `R9TR30LB53J`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu, `APK SHA-256: 5AC8841E485F0219…`) byl změřen silniční tah se zapnutým oboustranným chodníkem (`sidewalk_mode = 2`) proti vypnutému (`0`):
+Na Galaxy Tab A7 (`SM-T500`, `<A7 serial>`, `-KeepInstalled`, `realtime`, 32 aut, 5 vlaků, zoom 0,8, 3 opakování po 112 pohybech prstu, `APK SHA-256: 5AC8841E485F0219…`) byl změřen silniční tah se zapnutým oboustranným chodníkem (`sidewalk_mode = 2`) proti vypnutému (`0`):
 
 | Scéna a režim | P95 snímku (ms) | P95 vstupu (ms) | Snímky s náhledem chodníků | Platné / neplatné |
 | --- | ---: | ---: | ---: | ---: |

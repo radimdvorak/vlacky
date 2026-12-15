@@ -5,7 +5,7 @@
     "runs":  [
                  {
                      "run":  "a7-scale-1",
-                     "device":  "Galaxy Tab A7 (R9TR30LB53J)",
+                     "device":  "Galaxy Tab A7 (<A7 serial>)",
                      "adapter":  "Adreno (TM) 610",
                      "walk_mode":  "scale",
                      "walk_limit":  32,
@@ -390,7 +390,7 @@
                  },
                  {
                      "run":  "a7-first-enable",
-                     "device":  "Galaxy Tab A7 (R9TR30LB53J)",
+                     "device":  "Galaxy Tab A7 (<A7 serial>)",
                      "adapter":  "Adreno (TM) 610",
                      "walk_mode":  "joint (36 figures, limit 32)",
                      "cold_after_pm_clear":  {
@@ -455,7 +455,7 @@
                  },
                  {
                      "run":  "g73-closeup-appearance",
-                     "device":  "Moto G73 (ZY22HCGNVX)",
+                     "device":  "Moto G73 (<G73 serial>)",
                      "adapter":  "PowerVR B-Series BXM-8-256",
                      "walk_mode":  "closeup (rigid, appearance only; plus one full jointr attempt)",
                      "on_screen":  false,

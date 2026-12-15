@@ -18,7 +18,7 @@
 | **IV-C** | Bezpečná CI cache pro Godot v `tests.yml` a `nightly.yml` (s ověřením SHA-512, bez zásahu do `release.yml`); aktualizace `devDependencies` v `server/upload-worker` (4 high → 0 zranitelností) | `8e9d805`, `559a07f`, `7e4f123` | Hotovo | `8e9d805`, `559a07f`: OpenCode (`deepseek-v4.1-flash`); `7e4f123`: review oprava |
 | **IV-D** | Archivace 29 historických sond do `archive/historical-probes/` (`.gdignore`), odstranění zamítnutého HLOD v1 a nepoužitého `BoatModels.wake_hull`, oprava cold `adb` daemon stderr a `adb -s <serial> reconnect` | `f54af4c`, `de4bee4`, `1955f6a`, `7e4f123` | Hotovo | `f54af4c`, `de4bee4`, `1955f6a`: OpenCode / Antigravity; `7e4f123`: review oprava |
 | **IV-E** | Kontrolovaná relativní A/B PC 3D měření (`--gameplay-smoke --uncapped` i standardní VSync, `7fa4150` vs `ebe265d`), ověření rozptylu `geometry_build_ms` z III-B | bez spekulativních zásahů | Hotovo | Vedoucí (sekvenční izolované běhy) |
-| **IV-F** | Pokus o živé měření na Moto G73 (`100.80.203.28:45911`) + matice měření pro Galaxy Tab A7 a Moto G73 | bez commitu (blokováno spánkem/portem telefonu) | Částečně / připraveno na V | Antigravity (`gemini-4-hydrogen`) + vedoucí |
+| **IV-F** | Pokus o živé měření na Moto G73 (`<G73 adresa:port>`) + matice měření pro Galaxy Tab A7 a Moto G73 | bez commitu (blokováno spánkem/portem telefonu) | Částečně / připraveno na V | Antigravity (`gemini-4-hydrogen`) + vedoucí |
 | **Review + Docs** | Nezávislé review (Codex Sol 6.2 Medium, 4× P2 + 1× P3 opraveny v `7e4f123`) a aktualizace `ARCHITECTURE.md`, `PLAN.md`, `work/INDEX.md`, `work/maintenance-iv.md` | `7e4f123` + doc commit | Hotovo | Review: Codex (`gpt-6.2-sol`, Medium) |
 
 ---
@@ -152,7 +152,7 @@ Všechny přesunuté soubory měly 0 aktivních volajících v produkčním kód
 
 ## 8. Stav měření na zařízeních a matice IV-F
 
-### 8.1 Živé měření na Moto G73 (`100.80.203.28:34393`, `1e895dc`)
+### 8.1 Živé měření na Moto G73 (`<G73 adresa:port>`, `1e895dc`)
 - Po obnovení portu bezdrátového ladění (`34393`) proběhly všechny 3 herní běhy nad jedním sdíleným APK z `7fa4150` (`-KeepInstalled`, `-ReuseInstalled`, `cz.vlacky.hra.benchmark` ponechán nainstalovaný, ověřená ujetá vzdálenost `train_distance_world` 1 550–2 816 m a `car_distance_world` 5 977–31 939 m). Data uložena v [work/benchmarks/3d-gameplay-moto-g73-2026-12-07.json](benchmarks/3d-gameplay-moto-g73-2026-12-07.json).
 - **Výsledky (limit Moto G73: P95 ≤ 33,3 ms):**
   - `regular/gameplay`: **6 / 7 režimů pod 33,3 ms** (`map` 22,3, `parking` 21,2, `depot` 22,0, `near` 21,0, `driver` 30,0, `driver_fog` 33,0 ms); **`cab` 33,9 ms** (+0,6 ms nad limitem).

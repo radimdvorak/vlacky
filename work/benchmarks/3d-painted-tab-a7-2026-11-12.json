@@ -8,7 +8,7 @@
       "name": "regular-initial",
       "policy": "120/45 px; runtime model generation",
       "apk_sha256": "75f82a1d9681a128e0d509eb74d8119a66aa988c1a9e929a11cd1bfc35b974a0",
-      "temp_directory": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-2c951127f6534d5bb38ac6ffd9264332",
+      "temp_directory": "%TEMP%\\vlacky-tablet-3d-2c951127f6534d5bb38ac6ffd9264332",
       "reports": [
         {
           "metadata": {
@@ -923,7 +923,7 @@
       "name": "stress-initial",
       "policy": "120/45 px; runtime model generation",
       "apk_sha256": "125215a37ca22e8f61562fc5eb35043cd26248ac5bb7c9942837278e3be5f53f",
-      "temp_directory": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-4c4d272bb92a492f9d72106c3d507705",
+      "temp_directory": "%TEMP%\\vlacky-tablet-3d-4c4d272bb92a492f9d72106c3d507705",
       "reports": [
         {
           "metadata": {
@@ -2085,7 +2085,7 @@
       "name": "stress-final",
       "policy": "160/60 px; baked meshes; polygon-sliced masks",
       "apk_sha256": "a9d811b6a277e95a8a6746d177d7db1a041fdca92f223a0bffece0e19e88d9f1",
-      "temp_directory": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-tablet-3d-8bf505b400874dae8d9a03a35b3c248e",
+      "temp_directory": "%TEMP%\\vlacky-tablet-3d-8bf505b400874dae8d9a03a35b3c248e",
       "reports": [
         {
           "metadata": {

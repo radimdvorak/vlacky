@@ -2,7 +2,7 @@
     "study":  "character-art-iv-c",
     "date":  "2026-12-10",
     "device":  "Samsung Galaxy Tab A7 (SM-T500), Adreno 610",
-    "adb_serial":  "R9TR30LB53J",
+    "adb_serial":  "<A7 serial>",
     "renderer":  "Compatibility (OpenGL ES)",
     "resolution":  [
                        1280,

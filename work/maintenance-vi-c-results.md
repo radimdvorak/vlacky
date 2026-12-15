@@ -1,6 +1,6 @@
 # Maintenance VI-C – zbytková práce 3D stromu ve 2D (diagnostika)
 
-Stav: **uzavřeno bez produkční změny** (2026-12-09). Výchozí revize `78c263ac36cbab1adfb73adeddd24a90785ca178` (`maintenance/vi-c-rendering-audit`); `scripts/` je beze změny (`git diff origin/main -- scripts/` prázdný). Měřeno na PC (RTX 4060, 1280×720) a jednou na Galaxy Tab A7 (`R9TR30LB53J`, SM-T500, Adreno 610, 1280×768). Moto G73 nebyl použit. 2026-12-10: po nezávislém review opraveno `spawn` (2D baseline jen S4), `main_update` přes `_pre_draw_usec` a odstraněno prázdné `probes`; VI-C čísla se nepřeměřovala.
+Stav: **uzavřeno bez produkční změny** (2026-12-09). Výchozí revize `78c263ac36cbab1adfb73adeddd24a90785ca178` (`maintenance/vi-c-rendering-audit`); `scripts/` je beze změny (`git diff origin/main -- scripts/` prázdný). Měřeno na PC (RTX 4060, 1280×720) a jednou na Galaxy Tab A7 (`<A7 serial>`, SM-T500, Adreno 610, 1280×768). Moto G73 nebyl použit. 2026-12-10: po nezávislém review opraveno `spawn` (2D baseline jen S4), `main_update` přes `_pre_draw_usec` a odstraněno prázdné `probes`; VI-C čísla se nepřeměřovala.
 
 ## 1. Co se měřilo
 
@@ -14,7 +14,7 @@ Příkazy (PC pod zámkem `%TEMP%\vlacky-bench-lock`):
 ```powershell
 .\tools\experiment-3d.ps1 -Benchmark -Fixture stress -Scenario S4 -SwitchDiag -Uncapped -TimeoutSeconds 300
 .\tools\experiment-3d.ps1 -Benchmark -Fixture stress -Post3dDiag -Uncapped -TimeoutSeconds 300
-.\tools\experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled -Fixture stress -Scenario S4 -SwitchDiag -TimeoutSeconds 600
+.\tools\experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled -Fixture stress -Scenario S4 -SwitchDiag -TimeoutSeconds 600
 ```
 
 Android CLI `-Post3dDiag` neumí; jeden cílený běh použil existující `-SwitchDiag`, který Android podporuje. `experiment-3d-android.ps1` zůstal beze změny; v `tablet_entry.gd` je jen zkrácení metadat pro logcat (detail jede na samostatných řádcích).

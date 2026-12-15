@@ -17,14 +17,14 @@ Jedno APK z `f4b07dc` pro obě ramena (`cz.vlacky.hra.benchmark`, `-KeepInstalle
 
 | Zařízení | Připojení | Teplota baterie před/po běhu | Poznámka |
 |---|---|---|---|
-| Galaxy Tab A7 `R9TR30LB53J` (SM-T500, 1280×768) | USB, `adb devices` na začátku i na konci | 25,5 → 27,5 °C | 9 běhů |
-| Moto G73 `ZY22HCGNVX` | **nepřipojeno** (na začátku ani na konci `adb devices` nevidí) | – | omezení, neměřeno |
+| Galaxy Tab A7 `<A7 serial>` (SM-T500, 1280×768) | USB, `adb devices` na začátku i na konci | 25,5 → 27,5 °C | 9 běhů |
+| Moto G73 `<G73 serial>` | **nepřipojeno** (na začátku ani na konci `adb devices` nevidí) | – | omezení, neměřeno |
 
 ## 3. Příkazy (A7, zkráceně)
 
 ```powershell
 # A = O1+O2, B = bez -PerfFixes (produkce); scénáře s -Fixture stress
-.\tools\experiment-3d-android.ps1 -Device R9TR30LB53J -KeepInstalled -Fixture stress `
+.\tools\experiment-3d-android.ps1 -Device <A7 serial> -KeepInstalled -Fixture stress `
     -Profile gameplay -PeopleViews map,near,cab -PerfFixes 'O1+O2' -FrameGuard off `
     -MeasureSeconds 30 -SteadyFromSeconds 10 -TimeoutSeconds 900      # stress A, stejně B
 .\tools\experiment-3d-android.ps1 ... -Scenario S2 -PeopleViews map,near ...   # S2 A, S2 B

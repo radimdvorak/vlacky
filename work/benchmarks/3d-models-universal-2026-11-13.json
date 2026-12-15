@@ -2,7 +2,7 @@
   "date": "2026-11-13",
   "pc": {
     "status": "complete, short desktop check",
-    "log": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-universal-pc-fixed.log",
+    "log": "%TEMP%\\vlacky-universal-pc-fixed.log",
     "report": {
       "cases": 8,
       "clock": "realtime",
@@ -700,7 +700,7 @@
     ],
     "diagnostic_note": "The first APK lacked per-frame fields required for five-second windows. Scalar frame timing was recorded before that diagnostic; no settled-window conclusion is drawn. The collector was corrected and verified in the PC run.",
     "apk_sha256": "3817c029cc6ba36b07fa784f3725be61a3c7cb0e54866c9f93cf2b4a55cd3267",
-    "log": "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-universal-phone.log"
+    "log": "%TEMP%\\vlacky-universal-phone.log"
   },
   "fixed_benchmark_apk_sha256": "a4b6070a32f0e226024cbc0f62cbf9094ee24ce9a0d90d3355186416664c3801"
 }

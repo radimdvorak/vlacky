@@ -144,9 +144,9 @@ Data: [benchmarks/character-art-vi-integration-mobile-2026-12-12.json](benchmark
 Spuštění (benchmark zůstává nainstalovaný, jen SDK `adb`):
 
 ```powershell
-.\tools\character-walk-android.ps1 -Device R9TR30LB53J -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
-.\tools\character-walk-android.ps1 -Device ZY22HCGNVX -KeepInstalled -WalkMode jointr -WalkLimit 32 -TimeoutSeconds 900
-.\tools\character-walk-android.ps1 -Device ZY22HCGNVX -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
+.\tools\character-walk-android.ps1 -Device <A7 serial> -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
+.\tools\character-walk-android.ps1 -Device <G73 serial> -KeepInstalled -WalkMode jointr -WalkLimit 32 -TimeoutSeconds 900
+.\tools\character-walk-android.ps1 -Device <G73 serial> -KeepInstalled -WalkMode joint -WalkLimit 32 -TimeoutSeconds 900
 ```
 
 Výchozí zapnutí animace a limit podle zařízení tehdy zůstávaly k rozhodnutí; zavádí je
@@ -280,7 +280,7 @@ stejný, ostrost kolejnic a pole jde porovnat, polohy figur ne.
 
 ### D Vzhled na G73 (pevné části, jen vzhled)
 
-Skutečná hra v balíčku `cz.vlacky.hra.benchmark` na Moto G73 `ZY22HCGNVX`, normální herní
+Skutečná hra v balíčku `cz.vlacky.hra.benchmark` na Moto G73 `<G73 serial>`, normální herní
 kamera, svět se všemi pěti zvířaty (kočka, pes, želva, jelen, králík) jdoucími po cestách
 k domům. Sestavení z `989c98f`, tedy před sloučením nižších mostů (svět mosty nemá).
 Výkon se neměřil. Snímky vznikly jen s ověřeným popředím testovací aplikace, v
