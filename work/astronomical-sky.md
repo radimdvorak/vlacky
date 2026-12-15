@@ -618,3 +618,29 @@ Malá přívětivá stavba (kopule, venkovská pozorovatelna, nebo dalekohled na
 - Vypnuté planetárium a dalekohled: prakticky nulová režie (žádné uzly ani textury do prvního vstupu). Planetárium ≤ 1–2 ms na A7; spojnice v jednom batchovaném meshi, ilustrace v atlasu nebo komprimovaných texturách jen pro viditelná souhvězdí, žádný uzel na hvězdu, spojnici ani kotvu, shader-free fallback zachován.
 - A/B benchmark proti `0.40.0` na Galaxy Tab A7 podle zadání (běžná noc, kabina, spojnice, jedna a všechny dětské ilustrace, úplný katalog, rychlé rozhlížení, opakovaný výběr, dalekohled na Měsíc a Jupiter/Saturn, `standard`, automatický den + období), s `-KeepInstalled`; evidence velikostí assetů, APK, paměti, draw callů, prvního otevření a záseků.
 - Testy v existujících tematických sadách (astronomie, `view`, UI, Play) podle zadání; `Full` před předáním větších kroků. HTML galerie ze hry (souhvězdí po vrstvách, čtyři období, planetárium, dalekohled) s datem, časem, polohou, kamerou a revizí.
+
+### 14.10 Stav a výsledky (vedoucí, 2026-12-15)
+
+**Hotovo na větvi:** IV-A–IV-E. IV-F zůstává plánem (§14.8): samostatný krok po vizuální akceptaci.
+
+| Část | Výsledek | Podrobnosti |
+|---|---|---|
+| IV-A/B | 88 souhvězdí (Stellarium `western`, SHA v manifestu), 85 ilustrací Johana Meurise (FAL 1.3), dětský výběr 20 souhvězdí v 1024 px, zbytek v 512 px, lazy načítání po souhvězdí | [data](astronomical-sky-iv-data.md) |
+| IV-C/D | režim pozorování (zlatá hvězda), výběr dotykem, kompas s Polárkou, Zpět po úrovních; volitelný hlas Piper `cs_CZ-jirka-medium` (112 OGG, 1,3 MB, výchozí vypnuto) | [explorer](astronomical-sky-iv-explorer.md), [hlas](astronomical-sky-iv-voice.md) |
+| IV-E | skutečný pohled (Měsíc 2K, kotouče planet s fází a orientací, Galileovy měsíce, slabé hvězdy do 8 mag) a stylizovaný detail planet v jantarovém rámečku; Slunce zablokované clonou; `standard` s koulemi | [dalekohled](astronomical-sky-iv-telescope.md) |
+
+**Review (Gemini 4 Neon High, jen čtení):**
+- IV-A–D: 3 kola, nakonec Schválit (`c723e3a`).
+- IV-E: 2 kola. Kolo 1 našlo 6× P1 (převrácené planety, zrcadlené měsíce, mezery v blokaci Slunce, ořezaný Saturn, Zpět, čtverce ve `standard`). Opravy převzal Claude Opus 5.5 High jako eskalaci. Kolo 2 našlo 2× P2, obě opravené (`4e7a21b`).
+- Otevřené P1/P2 nejsou.
+
+**Výkon na Galaxy Tab A7 proti 0.40.0** ([JSON](benchmarks/astronomical-sky-iv-a7-2026-12-15.json)):
+- Bez planetária je režie nulová, A/B/B/A: `near` P95 25,5 proti 25,9 ms, kabina 33,3 proti 32,5 ms.
+- Planetárium: P95 24–25 ms; všechny ilustrace přidají +0,5 ms průměru. Dalekohled: P95 23,6–24,2 ms.
+- `standard` planetárium s ilustrací: P95 33,5 ms.
+- Automatický den a období beze změny.
+- První otevření: planetárium 2 ms (se zahřátím shaderu 6 ms), dalekohled 91–106 ms jednorázově.
+- Rychlý opakovaný výběr (benchmark: ťuknutí a skok kamery každých 0,5 s): P95 36,6 ms, pod limitem. Ilustrace se po opravě načítá asynchronně a spojnice se nepřestavují každý snímek. Zbylé pomalé snímky způsobují převážně skoky kamery v harnessu.
+- APK +5,8 MB: ilustrace 8,0 MB, dalekohled 3,0 MB, hlas 1,5 MB, slabé hvězdy 0,6 MB, data souhvězdí 0,2 MB.
+
+**Neověřeno:** Moto G73 (nepřipojen), skutečný dotyk a Android Zpět na tabletu rukou dítěte, poslech hlasu uživatelem.
