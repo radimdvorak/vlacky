@@ -148,6 +148,11 @@ Muse Ember používej prostřednictvím poskytovatele `muse` v Relay; přesné I
   - Výkonové regrese, které testy nezachytí (pravidelná špička při posunu data, výroba textur za běhu), odhalilo až měření na A7 rozložené v čase a doplněné A/B proti předchozí verzi. Měření proto rozkládej po časových úsecích a srovnávej se snímky nad limitem, ne jen s P95.
   - Když cílené review opakovaně nachází okrajové případy téže opravy (odložené zveřejnění data, dočasný stav oken), je levnější zjednodušit přístup a stav odstranit, než ho dál záplatovat.
   - Při pádu vlákna (chyby poskytovatele) vedoucí převezme necommitnutý diff jen po vlastní kontrole a s ověřenými sadami. Commit označí jako dokončený vedoucím a Full pustí na integraci.
+- **Zkušenost z Astronomical Sky IV (2026-12):**
+  - Ember Max zůstává hlavním pracovním modelem. Spolehlivě zvládl data, licence, galerii, měření na A7 i G73 a rutinní integraci.
+  - **Eskalace po neúspěšných opravách.** Když pracovník ani po dvou cílených opravných iteracích neodstraní tentýž závažný problém, zvaž eskalaci na schopnější model. U složité 3D geometrie, matematických transformací a vykreslování eskaluj včas na Opus High, Sol High nebo Neon High, podle dostupnosti a kvót. V dalekohledu Etapy IV nechal Ember šest P1 v orientaci a vykreslení (převrácené planety, zrcadlené měsíce, ořez prstenců). Opus High je opravil v jednom kole i s testy chování.
+  - **Průběžné rendery a krátké pokyny.** Vedoucí prohlíží rendery během práce pracovníka. Krátké pokyny s limitem iterací (například „nejvýš 2–3 pokusy, pak zapiš riziko“) zabrání bloudění u vizuálního ladění.
+  - **Ověřovací review po výkonnostních úpravách.** Hledá zejména souběhy asynchronního načítání: zrušený výběr, odchod z režimu, přepnutí rendereru.
 
 ### 3.9 Úsporná koordinace a čekání
 

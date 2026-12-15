@@ -23,6 +23,7 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 - Vlaky s vagony, stanice, náklad a cestující; auta, autobusy a plachetnice.
 - Domečky, zahrady, hřiště, potoky a jezírka; roční období (i s automatickým střídáním), počasí, ráno, den, večer a noc (i automaticky plynoucí) se skutečnými hvězdami, Mléčnou dráhou, planetami, Sluncem a Měsícem s fázemi.
 - 3D pohled na krajinu, z kabiny vozidla i za postavičkami; postavičky a zvířátka v něm chodí a hýbou nohama.
+- Pozorování noční oblohy ve 3D: obrázky souhvězdí na skutečných hvězdách, kompas a dalekohled na Měsíc, planety i Plejády.
 - Zpět/Znovu u každé úpravy a automatické ukládání.
 - Nastavení pro rodiče (zvuk, aktualizace, hlášení chyb, posílání světů) je chráněné podržením tlačítka a odesílání je ve výchozím stavu vypnuté.
 

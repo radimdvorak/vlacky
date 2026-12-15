@@ -18,14 +18,20 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 ## Nápady s prioritou (po postavičkách)
 
-- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (§11–§12), **Etapa III – Deep Sky** (Mléčná dráha, skutečné planety a sdílený model viditelnosti) ve `0.40.0` (§13). Zbývá:
-  1. **Ověření Etapy II a III na zařízeních:** delší živé hraní s automatickým dnem a obdobími a dotykovým ovládáním na Androidu; čitelnost srpku Měsíce na telefonu; fyzické ověření shader-free PowerVR fallbacku na Moto G73 (zařízení nebylo při stabilizaci 0.39.0 ani při vydání 0.40.0 připojeno; na Galaxy Tab A7 a PC je `standard` cesta ověřená).
-  2. **Etapa IV – Planetarium (na `experiment/astronomical-sky-iv`, koncepce a stav v [§14](work/astronomical-sky.md#14-etapa-iv--planetarium-koncepce-a-plán-vedoucí-2026-12-14)):** IV-A až IV-E (souhvězdí, ilustrace, pozorování oblohy, objevování bez čtení s volitelným hlasem, dalekohled) jsou implementované a prošly review. Zbývá:
-     - **Vizuální a praktické posouzení uživatelem:** galerie (`python -B tools/asky4_gallery.py`), hraní s dítětem na tabletu, poslech hlasových vzorků. Teprve potom rozhodnout o vydání; navrženo po částech IV-A–D, pak IV-E.
-     - **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Platí to už pro 0.40.0, proto zvážit samostatně mimo Etapu IV. Planetárium a dalekohled limit na G73 splňují.
-     - **IV-F Observatory:** malá hvězdárna v Místech (2D i 3D, čtyři období, LOD, cíl postaviček, vstup do pozorování). Samostatný krok až po akceptaci IV-A–E; nejspíš vyžaduje nový typ stavby v uloženém světě.
-     - Drobnosti: fáze Venuše a Merkuru ve `standard` dalekohledu, zákryt planet Měsícem, tmavší prstence Saturnu ve `standard`.
-  3. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
+- **Astronomical Sky (skutečná noční obloha a nebeské jevy ve 3D):** pětietapová koncepce ([work/astronomical-sky.md](work/astronomical-sky.md)). **Etapa I – Starfield + režim Noc** je vydaná ve `0.38.0`, **Etapa II – Moon & Sun** ve `0.39.0` (§11–§12), **Etapa III – Deep Sky** (Mléčná dráha, skutečné planety a sdílený model viditelnosti) ve `0.40.0` (§13), **Etapa IV – Planetarium** (souhvězdí s ilustracemi, pozorování oblohy, volitelný hlas, dalekohled; IV-A–IV-E) ve `0.41.0` ([§14](work/astronomical-sky.md#14-etapa-iv--planetarium-koncepce-a-plán-vedoucí-2026-12-14)). Zbývá:
+  1. **Ověření na zařízeních:**
+     - delší živé hraní s dítětem na tabletu: automatický den a období, pozorování oblohy a dalekohled;
+     - fyzické dotykové ovládání včetně Android Zpět v pozorování a dalekohledu;
+     - čitelnost srpku Měsíce na telefonu.
+  2. **Hlas planetária:** uživatel si poslechne namluvené názvy (vzorky v `%TEMP%\vlacky-asky4-voice-samples\`, výroba přes `tools/astronomy/build_voice.py`). Podle toho jednotlivé nahrávky případně přegenerovat. Hlas zůstává volitelný a ve výchozím stavu vypnutý.
+  3. **IV-F Observatory:** malá hvězdárna v Místech (2D i 3D, čtyři období, LOD, cíl postaviček, vstup do pozorování). Samostatná etapa; nejspíš vyžaduje nový typ stavby v uloženém světě.
+  4. **Drobnosti dalekohledu a planetária:**
+     - fáze Venuše a Merkuru ve `standard` fallbacku;
+     - zákryt planet Měsícem;
+     - výraznější prstence Saturnu ve `standard`;
+     - některé ilustrace v zimním sněžení skoro mizí, protože sněžení silně tlumí hvězdy.
+  5. **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Stejně tomu bylo už v 0.40.0, optimalizovat samostatně. Planetárium a dalekohled limit na G73 splňují.
+  6. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 
 ## Známé chyby
