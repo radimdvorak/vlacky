@@ -2382,10 +2382,13 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			await _sky_explorer_frames(10)
 			var snap: Dictionary = tel.snapshot()
 			_sky_explorer_info["telescope"] = snap
+			# Open shutter required: sun_blocked closes the iris (the
+			# closed-shutter symbol is overlay, not scene content).
+			var shutter_open := not bool(snap.get("sun_blocked", true))
 			if sky_explorer_scenario == "telescope_saturn_detail":
-				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and bool(snap.get("detail", false)) and str(snap.get("detail_body", "")) == "saturn"
+				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and shutter_open and bool(snap.get("detail", false)) and str(snap.get("detail_body", "")) == "saturn"
 			else:
-				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and str(snap.get("target_id", "")).contains(body)
+				_sky_explorer_info["ok"] = bool(snap.get("active", false)) and shutter_open and str(snap.get("target_id", "")).contains(body)
 		_:
 			push_error("Unknown sky explorer scenario: " + sky_explorer_scenario)
 			return false
@@ -2415,31 +2418,41 @@ func _sky_explorer_reselect_tick(experiment: Node) -> void:
 			_sky_explorer_reselect_ids.append(picked_id)
 
 
-## Bright samples inside the telescope eyepiece circle of the current
-## window picture (-1 when the picture or geometry is unavailable).
-## A real telescope view can be almost black (a true-size Jupiter is a
-## small bright disc in a 0.8-degree field), so the global
-## picture_colors blank check cannot judge it; this count is the
-## telescope-scenario evidence that something was actually drawn in
-## the eyepiece. Sampling is dense (about 180 steps across the
+## Bright samples inside the telescope eyepiece circle of the raw
+## 3D picture (-1 when the picture or geometry is unavailable).
+## The sample source is the telescope SubViewport texture sampled
+## BEFORE the 2D frame/mask/shutter overlay: a bright eyepiece ring,
+## magnifier glyph or closed-shutter symbol in the composite window
+## picture must never pass as drawn scene content (review P2). A
+## real telescope view can still be almost black (a true-size
+## Jupiter is a small bright disc in a 0.8-degree field), so the
+## global picture_colors blank check cannot judge it; this count is
+## the telescope-scenario evidence that the 3D view itself drew
+## something. Sampling is dense (about 180 steps across the
 ## diameter) so a disc far smaller than the picture_colors grid hits.
 func _eyepiece_bright_samples(telescope: Node) -> int:
-	var viewport := get_viewport()
-	var texture := viewport.get_texture() if viewport != null else null
+	if telescope == null or not telescope.has_method("eyepiece_texture") or not telescope.has_method("eyepiece_geometry"):
+		return -1
+	var texture: Texture2D = telescope.eyepiece_texture()
 	var image := texture.get_image() if texture != null else null
-	if image == null or image.is_empty() or telescope == null or not telescope.has_method("eyepiece_geometry"):
+	if image == null or image.is_empty():
+		return -1
+	var explorer = _sky_explorer_node
+	if explorer == null or not explorer.has_method("_to_viewport_point"):
 		return -1
 	var geo: Dictionary = telescope.eyepiece_geometry()
-	var logical := viewport.get_visible_rect().size
-	if logical.x <= 0.0 or logical.y <= 0.0:
+	var center_logical: Vector2 = geo.get("center", Vector2.ZERO)
+	var radius_logical := float(geo.get("radius", 0.0))
+	if radius_logical <= 0.0:
 		return -1
-	var center: Vector2 = geo.get("center", logical * 0.5)
-	var radius := float(geo.get("radius", 0.0))
-	if radius <= 0.0:
+	# Eyepiece circle mapped into SubViewport pixels with the
+	# explorer's own logical->viewport conversion (edge point gives
+	# the radius under the same scale, no aspect assumption).
+	var center_px: Vector2 = explorer._to_viewport_point(center_logical)
+	var edge_px: Vector2 = explorer._to_viewport_point(center_logical + Vector2(radius_logical, 0.0))
+	var radius_px := center_px.distance_to(edge_px)
+	if radius_px <= 0.0:
 		return -1
-	var scale := Vector2(float(image.get_width()) / logical.x, float(image.get_height()) / logical.y)
-	var center_px := Vector2(center.x * scale.x, center.y * scale.y)
-	var radius_px := radius * (scale.x + scale.y) * 0.5
 	var step := maxi(1, int(radius_px / 90.0))
 	var bright := 0
 	var y := int(center_px.y - radius_px)

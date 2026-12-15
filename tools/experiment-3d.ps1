@@ -255,11 +255,13 @@ if ($Test -or $Benchmark -or $Wait) {
                     # Vlastní důkaz místo globálního picture_colors prahu (ten
                     # PC wrapper jinak neuplatňuje a beze změny chování ho
                     # nepřidáváme): otevřený dalekohled, cíl nad horizontem
-                    # a jasné vzorky hustě vzorkované v kruhu okuláru.
+                    # a jasné vzorky hustě vzorkované v surovém 3D SubViewportu
+                    # (před 2D překrytím rámečkem/clonou) v kruhu okuláru.
                     if ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active) { throw "Scénář dalekohledu $SkyExplorerScenario neotevřel dalekohled: $directory" }
                     if ($null -eq $report.sky_explorer.PSObject.Properties['target_alt_deg'] -or $null -eq $report.sky_explorer.PSObject.Properties['eyepiece_bright']) { throw "Build nepodporuje důkaz okuláru dalekohledu (chybí target_alt_deg/eyepiece_bright): $directory" }
                     if ([double]$report.sky_explorer.target_alt_deg -le 0) { throw "Cíl dalekohledu není nad horizontem: $directory" }
                     if ([int]$report.sky_explorer.eyepiece_bright -lt 1) { throw "Okulár dalekohledu nic jasného nevykreslil (eyepiece_bright=$($report.sky_explorer.eyepiece_bright)): $directory" }
+                    if ($null -eq $report.sky_explorer.telescope_end -or $report.sky_explorer.telescope_end.sun_blocked) { throw "Clona dalekohledu byla při vzorkování okuláru zavřená (sun_blocked): $directory" }
                 }
             }
         }
