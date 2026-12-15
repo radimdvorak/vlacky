@@ -300,6 +300,20 @@ Podle chování klientů z Maintenance II (v VIII-B znovu nespuštěno): Claude 
 - **Rozhodnutí k rozpočtům:** cíl pracovníka 9 300 B **nesplněn jako rozhodnutí** (nový rozsah 10 730 B) a cíl vedoucího ≲22 000 B po review opravách překročen o 543 B (22 543 B). Důvod: review Sol (bez P1) vrátilo pravidla, jejichž vynechání vadilo (spouštěče eskalace, fallback reviewera, výčet povinných částí vč. `message_lead`, kontroly `results.json`); do povinného výřezu navíc patří výchozí-revize pravidlo a normativní závěry. Další rez je jen za cenu ztráty závazných pravidel („rozpočet, ne důvod mazat“), proto úplnost pravidel dostala přednost před oběma čísly; stejnou metodikou pracovník téměř stojí (10 065 → 10 081 B).
 - **Neověřeno / rizika:** herní testy ani zařízení neběžely (čistá dokumentace, dle zadání); skutečné načítání klienty v VIII-B neměřeno (odkaz na II-B); historie a mapa se automaticky nenačítají — hrozí, že je agent bez odkazu z povinného textu nenajde (proto odkazy v §4 ai-workflow a v této sekci). Zbývající `world._*` dluh (1 136) se dokumentací nesnižuje; patří do VIII-C/VIII-D.
 
-### Místo pro review (doplní vedoucí)
+### Nezávislé review VIII-B
 
-(sem může vedoucí doplnit nálezy nezávislého review — zatím prázdné; review Sol k VIII-B: P1 žádné, P2/P3 zapracovány v commitech navrch)
+Reviewer GPT-6.2 Sol Medium (Codex, `readOnly: true`) nad `13a92ce9`: **P1 žádné**; 3× P2 (pracovníkovy povinné části a výchozí revize nebyly v `AGENTS.md` vymezeny; sjednocená eskalace ztratila spouštěče nejasná příčina / sdílená architektura / nelze ověřit; fallback reviewera ztratil podmínky nezávislosti a opakované review) a několik P3 (zkrácené provozní věty, nepřesné řádky mapy R37/R64/R67, předčasné pravidlo OpenCode Go, špatný profil `sky_voice_checks` v `ARCHITECTURE.md`, metodika metrik). Ověřil: metriky, `Main` 7 680 ř. / 340 funkcí, `WorldStore.VERSION = 43`, `world._*` 1 136/48 a 2 180/36, `git diff --check`, odkazy, zachované pravidla a reference `6057a3e`. Všechny nálezy zapracovány (`e042297d`, `0206d010`); vedoucí zkontroloval opravy sám (diff, metriky přepočítané `wc -c`, `AGENTS.md:5`, eskalace a fallback v `work/ai-workflow.md`), další kolo Sol nevyžádal (opravy vracejí původní zněni pravidel, bez nové logiky).
+
+### Kontrolní otázky (5)
+
+Pět otázek z Maintenance II (spouštěč `work/ai-workflow.md`, `-KeepInstalled`/`-Device`, P95 limity A7/G73, spouštěče `release-and-hygiene.md` a `ARCHITECTURE.md`): odpovědi jsou všechny v automaticky načteném `AGENTS.md` (ř. 5, 13–17, 41, 57, 59) nebo v tabulce spouštěčů. **Ověřeno čtením textu, nikoli během čerstvého klientského vlákna** — živý běh na čerstvých klientech zůstává neověřený (viz VIII-F).
+
+### Spotřeba agentů VIII-B
+
+| Role | Údaje |
+|---|---|
+| Vedoucí Claude Sonnet 5.5 (Claude Code) | tokeny nedostupné v relaci; ~15 volání nástrojů, 2 delegace + 1 oprava; kvóta Claude týden 35 % na začátku |
+| Pracovník Muse Ember 1.1 Max | 1 vlákno, 2 kola (zadání + oprava review); tokeny nedostupné; práce asi 70 min + oprava; kvóta Muse týden 20 % na začátku |
+| Reviewer GPT-6.2 Sol Medium | 1 kolo; tokeny nedostupné; kvóta Codex týden 67 % na začátku (sdílený účet) |
+
+Konečné delty kvót nezměřeny (neopakovaný dotaz `usage_limits`).
