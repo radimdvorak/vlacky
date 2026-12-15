@@ -41,6 +41,8 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 - **Okrajové dotyky vstupní hvězdy Planetária a fyzické ověření (nález review C0, existovaly už před C0):** událost stisku s `canceled` může stisk hvězdy zarmovat a druhý prst na hvězdě převezme čekající stisk prvního (`scripts/view3d/sky_explorer.gd`, `_handle_entry`). Návrat z Planetária (tlačítko „Vrátit pohled dopředu“, dotyk dalšího prstu) není ověřen fyzickým dotykem na tabletu. Řešit s VIII-C (C1), podrobnosti v [work/maintenance-viii.md](work/maintenance-viii.md).
 
+- **Testy po VIII-D (předáno do VIII-E):** ukončení potomků procesového stromu po zániku kořene runneru a bezpečné čtení `DiffHash` při zamčeném souboru (`tests/godot-import.ps1`, `tests/run.ps1`); `tools/test-manifest.ps1` porovnává skupiny jen přítomností labelu a sdílí klíče stejnojmenných fixtur; flaky wish-bubble v `view_models` (`tests/character_lod_checks.gd`); ověření limitů `Performance` v release buildu s path overrides.
+
 ## Známé chyby ze scénářů příběhů
 
 Odhalil je `tests/story_simulation_test.gd` (profil `Story`) a noční simulace.

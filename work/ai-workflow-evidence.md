@@ -97,3 +97,21 @@ Preferovaným kandidátem na běžné vedení je Neon Medium, protože Google AI
 - Přesné zadání úlohy A a její akceptační testy.
 - Model nezávislého reviewera, stejný pro všechny běhy.
 - Bodovací stupnici pro jednotlivé metriky, stanovenou předem.
+
+## Maintenance VIII-D – DeepSeek V4.1 Flash 1214 jako pracovník (experiment)
+
+Úloha: Testing Productivity (manifest kontrol, provenance, dělení monolitu `view` na šest sad, profily `Astronomy`/`Performance`, LPT, měření, timeouty); 2026-12-15, 1 vlákno, 6 zadání. **Jediná etapa není A/B benchmark** – výchozí strategie se nemění; srovnání s Muse Ember 1.1 Max (C0, jiná úloha) není kontrolované.
+
+| Kritérium | Zjištění |
+|---|---|
+| Model a reasoning | Relay `list_agents`: `opencode-go/deepseek-v4.1-flash`, název „DeepSeek V4.1 Flash 1214“, efforty low/high/max; použit `max`. **Verzi „1214“ nelze nezávisle ověřit** – ověřitelné je jen ID a název z Relay; poskytovatel build nevystavuje. Předplatné OpenCode Go (ne placené `opencode/…`/Zen); končí 17. 12. 2026 22:25 |
+| Dodržení instrukcí | Dobré: správný `HEAD`/větev (přejmenování na požadovanou), opt-in manifest, žádné zásahy do `scripts/`, soubory `.uid`, anonymizovaná data bez osobních cest, výslovné vypsání neúspěchů (cíle Full −15–25 % nenaplněny, uvedeno poctivě). Slabiny: přesun kontrol vyřadil z Full dvě funkční podmínky (zachytilo až review), zbylé dynamické labely |
+| Samostatnost | Vysoká u návrhu manifestu a nástroje (fáze 1 bez zásahu); průzkum, hranice sad podle naměřených časů, měřicí skript, kroky ověření řešil sám |
+| Předčasná ukončení | **3×:** (a) tah skončil rozbitým voláním nástroje (v textu značky DSML) bez výsledku, (b) tah skončil prázdnou zprávou bez commitu i testů, (c) opravné kolo skončilo příslibem „finální ověření běží na pozadí“, výsledky přišly až později samostatnou zprávou. (a)–(b) vyžadovaly pokyn vedoucího (2 zásahy) |
+| Počet zásahů vedoucího | 2 pokyny kvůli ukončení + 1 opravné kolo po review (nálezy), + zadání fází; vedoucí neopravoval kód |
+| Doba práce | Fáze 1 ~2 h, fáze 2 ~2,5 h vč. ukončení, fáze 3 ~2 h (83 min jen měření), opravy review ~1,5 h; celkem ~6,5 h wall, většina čekání na testy na pomalém PC |
+| Tokeny a kvóta | Tokeny nedostupné (Relay). OpenCode Go po etapě: session 1 %, týden 3 %, měsíc 83 % (výchozí hodnota neměřena, měsíc končí s předplatným) |
+| Kvalita podle Sol review | 2 kola. Kolo 1: 3 důležité (funkční podmínky přesunuty z Full; ukončení procesového stromu a timeout; provenance z jiného adresáře/`DiffHash`) + 2 drobné. Kolo 2: 2 důležité (hrany ukončení potomků; složený manifest popsat jako inventář) + 2 drobné. Žádný kritický nález; metodika manifestu a měření označeny jako věrohodné, pokrytí labelů ověřeno nezávisle; klíčová slabina = chybějící kontrola obsahu přesunutých podmínek |
+| Zátěž vedoucího | Nízká–střední: čekání, kontrola diffu proti revizi, 2 pokyny po ukončení, review a zpracování nálezů |
+
+Praktický závěr (předběžný, jedna úloha): vhodný na dobře vymezenou testovací/nástrojovou práci s dlouhými ověřovacími běhy; ve zpětné vazbě je třeba hlídat předčasná ukončení tahu (zadání s explicitním „neukončuj bez commitu a reportu“ a kontrola po každém tahu) a obsahové (ne jen počtové) pokrytí při přesunech testů. Výchozí strategii neměnit.
