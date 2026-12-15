@@ -2,7 +2,7 @@
 
 Godot 4, GDScript, kresba světa přes `_draw()`.
 
-Agent v roli vedoucího (nebo kdo rozhoduje o delegování) si **musí načíst [work/ai-workflow.md](work/ai-workflow.md) před prvním zásahem do kódu**; pracovní agent v něm čte alespoň pravidla předání.
+Agent v roli vedoucího (nebo kdo rozhoduje o delegování) si **musí načíst [work/ai-workflow.md](work/ai-workflow.md) před prvním zásahem do kódu**; pracovní agent v něm čte alespoň pravidla předání. Před zahájením etapy ověř vzdálenou revizi (`origin/main`; postup v §3.7 workflow).
 
 ## Povinné načtení podle úkolu
 
@@ -19,7 +19,7 @@ Před příslušnou akcí povinně načti tematickou příručku:
 
 ## Směr hry
 
-Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žádné body, prohry, časový tlak ani povinné úkoly; náklad nemá předepsané místo doručení. Stavění a hraní běží současně, vlak může jezdit, zatímco dítě staví jinde. Pomalé animace, jemné zvuky, odezva na dotyk, ovládání objevitelné bez čtení. Rozvíjej po malých hratelných krocích a zkoušej na tabletu.
+Klidná dětská hra (inspirace Pok Pok): volné stavění a objevování bez bodů, proher, časového tlaku a povinných úkolů; náklad nemá předepsané místo doručení. Stavění běží současně s jízdou vlaku. Pomalé animace, jemné zvuky, odezva na dotyk, ovládání objevitelné bez čtení. Rozvíjej po malých hratelných krocích, zkoušej na tabletu.
 
 ## Komunikace a předání
 
@@ -30,7 +30,7 @@ Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žá
 ## Delegování a izolace
 
 - **Vždy deleguj** změny sdílené simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa a složitých algoritmů nebo geometrie. Vedoucí implementuje sám jen za podmínek výjimky v `work/ai-workflow.md`.
-- **Výchozí sestava a review:** vedoucí Gemini 4 Neon Medium (Neon High pro komplexnější úkoly), pracovník Muse Ember 1.1 Max, primární nezávislý reviewer GPT-6.2 Sol Medium (Codex, samostatné `readOnly: true` vlákno, bez vlastních oprav kódu; detaily a fallbacky v `work/ai-workflow.md`).
+- **Výchozí sestava a review:** viz [work/ai-workflow.md](work/ai-workflow.md) §1 a §2 bod 3 (jeden zdroj pravdy).
 - Zápis jen ve vlastním worktree (`worktree: true`), nikdy tichou změnou hlavního checkoutu. Jedna větev nebo worktree má v daný okamžik jednoho pisatele.
 - **Výslovný souhlas uživatele** je nutný pro placené kredity nebo Extra Usage, změnu účtu či placené API, merge do `main`, změnu verze, tag a vydání. Zelené testy ani hotová dokumentace souhlas nejsou. Větší změna vzhledu nebo herních pravidel má nejdřív krátký plán (co, proč, jak se ověří) a schválení.
 
@@ -39,12 +39,13 @@ Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žá
 - `README.md` (česky, krátce anglicky): úvod, instalace, ukládání, vývojové příkazy; bez historie a počtů testů. `docs/hrani.md`: ovládání a herní prvky, bez odstavců „doplněk“.
 - `PRIVACY.md` (česky i anglicky): při každé změně odesílaných dat nebo síťových funkcí. `PLAN.md`: jen připravované věci, hotový bod odstraň. `CHANGELOG.md`: viz níže.
 - `ARCHITECTURE.md`: při změně hranic subsystémů, vstupních bodů nebo `world_store.VERSION` ve stejném commitu.
+- Údržba AI instrukcí: viz [work/ai-workflow.md](work/ai-workflow.md) §4 (historie + konsolidace, metriky obou rolí v `work/maintenance-viii.md`).
 
 ## Ověřování
 
-- GitHub CI automaticky vynechává vybrané čistě dokumentační změny při pushi do `main` (`paths-ignore` ve `tests.yml`). Agenti standardně nepoužívají `[skip ci]` ani jiné značky potlačující CI. Produkční změny, testy, nástroje a konfigurace musí projít odpovídajícím ověřením. Ruční, vydávací a noční testování zůstává zachováno. Při čistě dokumentačních změnách bez funkčního dopadu není nutné spouštět lokální herní testy.
-- Po malé změně spusť jen profil dotčené oblasti přes `tests/run.ps1` (`UI`, `Navigation`, `Railway`, `Cargo`, `Saving`, `Play`, nebo `-Suite`). `Full` před předáním větší změny herního stavu, po úpravě společných pomocníků nebo tam, kde cílená sada nepokrývá dopad. Nepouštěj `Quick` před `Full`, je-li `Full` potřeba.
-- Úspěšný běh neopakuj bez nové změny, selhání nebo pochybnosti. Drobný vizuální detail ověř jedním renderem bez nové sady. Nové kontroly přidávej do existující tematické sady a jen pro nové chování nebo opravenou regresi; pokrytí nekopíruj mezi sadami.
+- GitHub CI při pushi do `main` vynechává vybrané čistě dokumentační změny (`paths-ignore` v `tests.yml`); agenti standardně nepoužívají `[skip ci]` ani jiné značky potlačující CI. Produkční změny, testy, nástroje a konfigurace musí projít odpovídajícím ověřením (ruční, vydávací a noční běhy zůstávají). U čistě dokumentačních změn bez funkčního dopadu lokální herní testy nejsou nutné.
+- Po malé změně spusť jen profil dotčené oblasti přes `tests/run.ps1` (`UI`, `Navigation`, `Railway`, `Cargo`, `Saving`, `Play`, nebo `-Suite`). `Full` před předáním větší změny herního stavu, po úpravě společných pomocníků nebo kde cílená sada dopad nepokrývá; `Quick` před potřebným `Full` nespouštěj.
+- Úspěšný běh bez nové změny, selhání či pochybnosti neopakuj. Drobný vizuální detail ověř jedním renderem bez nové sady. Nové kontroly jen pro nové chování/opravenou regresi do existující tematické sady; pokrytí mezi sadami nekopíruj.
 - Testy nikdy nenačítají ani nepřepisují `user://world.json`. Běžné sady mají `persistence_enabled = false`; test ukládání používá vlastní dočasný adresář.
 - Po přidání `.gd` nebo assetu spusť `Godot --headless --path . --import`, zkontroluj `git status` a commitni `.uid` / `.import`.
 - 3D render k posouzení vzhledu musí mít `view.model_lod_enabled = true`; testy vzhledu vozidel mají mít i variantu s LOD.
@@ -59,7 +60,7 @@ Klidná dětská hra inspirovaná Pok Pok: volné stavění a objevování. Žá
 
 ## Nové objekty: roční období a LOD
 
-U každé nové stavby, rostliny nebo vozidla uveď stav čtyř období (zima, jaro, léto, podzim) ve 2D i 3D a LOD ve 3D; chybějící variantu označ jako mezeru. Ověř skutečným renderem všech čtyř období ve 2D i 3D. Zima má sněhovou variantu; rostliny mají jarní a podzimní barvy shodné ve 2D a 3D. Stromy a auta ze sdílených cest s LOD, ne ruční kvádry. Hodnoty měnící se za běhu (vrata, závory) nepatří do podpisu přestavby 3D. Checklist: [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
+U nové stavby, rostliny nebo vozidla uveď stav čtyř období (zima, jaro, léto, podzim) ve 2D i 3D a LOD ve 3D; chybějící variantu označ jako mezeru a ověř skutečným renderem všech čtyř období ve 2D i 3D. Zima má sněhovou variantu; jarní/podzimní barvy rostlin shodné ve 2D i 3D. Stromy a auta ze sdílených cest s LOD, ne ruční kvádry. Živý stav (vrata, závory) nepatří do podpisu přestavby 3D. Checklist: [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
 
 ## Úklid a temp
 
