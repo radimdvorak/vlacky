@@ -102,6 +102,7 @@ var _tap_msec := 0
 var _pinch_span := 0.0
 var _last_drag_msec := 0
 var _press_target := ""
+var _entry_pointer := -2
 var _rects: Dictionary = {}
 ## Constellation id highlighted only because the picked point
 ## object lies inside it (cleared with the next selection change).
@@ -589,13 +590,16 @@ func _handle_entry(event: InputEvent) -> bool:
 	if not entry_shown() or event.device == InputEvent.DEVICE_ID_EMULATION:
 		return false
 	var point := Vector2.ZERO
+	var pointer := -2
 	var pressed := false
 	var released := false
 	if event is InputEventScreenTouch:
+		pointer = event.index
 		point = event.position
 		pressed = event.pressed
 		released = not event.pressed
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
 		point = event.position
 		pressed = event.pressed
 		released = not event.pressed
@@ -604,10 +608,17 @@ func _handle_entry(event: InputEvent) -> bool:
 	if pressed:
 		if entry_rect().has_point(point):
 			_press_target = "entry"
+			_entry_pointer = pointer
 			return true
 		return false
 	if released and _press_target == "entry":
+		if pointer != _entry_pointer:
+			# Another finger lifted while the entry finger is still
+			# down: not ours to consume, and the press stays armed,
+			# so the held camera finger can release normally.
+			return false
 		_press_target = ""
+		_entry_pointer = -2
 		if entry_rect().has_point(point):
 			enter()
 		return true
