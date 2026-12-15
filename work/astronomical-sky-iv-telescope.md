@@ -421,3 +421,29 @@ Ověření: `view` PASS 10 552 kontrol
 `Full` nespuštěn (změny jen v `sky_telescope.gd` a testech). Kontrolní
 render `%TEMP%\vlacky-asky4-renders\iv-e-round2\pleiades_real.png` shodný
 s kolem 1. Otevřená rizika beze změny (§9).
+
+### 9.2 Planeta zapadá během otevřeného detailu (externí review)
+
+Potvrzeno deterministickým testem před opravou: detail se schovával
+jen při prázdné efemeridě (`_place_detail`), sledování pod horizontem
+jen zastavovalo výšku na 0, takže zvětšená planeta zůstávala kreslená
+v kamerovém prostoru i po západu (shader i `standard`).
+
+Oprava (`scripts/view3d/sky_telescope.gd`, `_place_detail`): vektor
+planety pod horizontem (`dir.y < 0`) volá `exit_detail()` – přirozený
+návrat do skutečného pohledu dalekohledu stejně jako Zpět z detailu;
+dalekohled i pozorování zůstávají otevřené, míření dál drží horizont
+sledováním. Kontrola běží při každém umístění detailu (každý snímek
+přes `prepare_aim` i při refresh z pinch/ťuku).
+
+Regrese v `tests/view_test.gd` (`_telescope_checks`, oba renderery):
+Saturn 2025‑01‑16 20:00 (výška ~+7°) otevře detail, sky time se
+posune na 21:30 (~−7°) stejnou cestou jako ve hře (`set_custom_datetime`
++ `_refresh_day_light` + `sky.refresh`); kontrola čeká `not detail_active`,
+telescope i explorer aktivní a skrytý `_detail_root`. Scény Saturnu
+v téže funkci (prstence shader i `standard`), které detail otevíraly
+ve 21:00 už pod horizontem, nově běží ve 20:00.
+
+Ověření: `view` PASS 10 589 kontrol
+(`%TEMP%\vlacky-tests-85e03c5c02a94c27900c9f21eeb213ba\results.json`);
+před opravou selhávaly jen 4 nové kontroly západu.

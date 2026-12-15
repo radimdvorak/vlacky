@@ -1338,6 +1338,13 @@ func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
 	if ds.is_empty() or dir == Vector3.ZERO:
 		_detail_root.visible = false
 		return
+	if dir.y < 0.0:
+		# The planet set while its detail was open: hand back to
+		# the real view exactly like the Back step out of detail
+		# (telescope and observation stay up). Tracking has already
+		# settled the aim on the horizon in this frame's pose.
+		exit_detail()
+		return
 	var pole_world: Vector3 = (_j2000_basis * (ds["pole_dir_j2000"] as Vector3)).normalized()
 	var toward := -dir
 	var half := _detail_half_world()

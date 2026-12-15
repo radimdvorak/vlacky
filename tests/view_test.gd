@@ -1489,8 +1489,9 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 ## Telescope (IV-E2): lazy build, slot open, tracking by id, zoom
 ## limits into the stylized detail, parallactic orientation,
 ## Galilean moon sides, Saturn ring orientation, constant-pixel
-## stars, the Sun iris block, horizon stop, classic-sky exit and
-## texture release on close.
+## stars, the Sun iris block, horizon stop, a planet setting while
+## its detail is open, pause and view-mode switch with the detail
+## open, classic-sky exit and texture release on close.
 func _telescope_checks() -> void:
 	var view = _world.view_mode
 	var explorer = view._explorer
@@ -1661,11 +1662,19 @@ func _telescope_checks() -> void:
 	var geo: Dictionary = tel.eyepiece_geometry()
 	tel._tap((geo["center"] as Vector2) + Vector2(float(geo["radius"]) * 0.92, 0.0))
 	_check(not tel.detail_active, "Tap off the detail disc returns to the real view")
-	# Saturn detail: rings aligned with the pole.
+	# Saturn detail: rings aligned with the pole. Staged at 20:00,
+	# when Saturn is still above the horizon (it sets by 21:30 --
+	# see the setting-planet checks at the end of this function).
+	state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
 	_check(tel.enter_detail("saturn"), "Saturn detail opens")
 	explorer.update_camera(0.0)
-	var ds_sat: Dictionary = PlanetDisc.disc_state("saturn", jd_now, float(state.latitude_deg), float(state.longitude_deg))
-	var pole_sat: Vector3 = (basis_now * (ds_sat["pole_dir_j2000"] as Vector3)).normalized()
+	var jd_sat: float = sky.telescope_jd()
+	var ds_sat: Dictionary = PlanetDisc.disc_state("saturn", jd_sat, float(state.latitude_deg), float(state.longitude_deg))
+	var basis_sat := SkyMath.j2000_to_world_basis(jd_sat, float(state.latitude_deg), float(state.longitude_deg), true)
+	var pole_sat: Vector3 = (basis_sat * (ds_sat["pole_dir_j2000"] as Vector3)).normalized()
 	var ring_z: Vector3 = (tel._detail_ring_far as Node3D).global_transform.basis.z.normalized()
 	var ring_err := rad_to_deg(ring_z.angle_to(pole_sat))
 	ring_err = minf(ring_err, rad_to_deg(ring_z.angle_to(-pole_sat)))
@@ -1725,10 +1734,18 @@ func _telescope_checks() -> void:
 	var _std_expected: float = tel.north_screen_angle_deg(jdir, pole_world)
 	var _std_got: float = tel.detail_screen_angle_deg()
 	_check(absf(wrapf(_std_got - _std_expected + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Standard detail sphere pole follows the sky (+-2 deg)")
+	state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
 	tel.enter_detail("saturn")
 	explorer.update_camera(0.0)
 	_check(tel._detail_disc.mesh is SphereMesh and (tel._detail_ring_far as MeshInstance3D).visible, "Standard Saturn detail: sphere with rings")
 	tel.exit_detail()
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
 	# Entering the constant-pixel mode is a hard standard rebuild,
 	# never throttled behind the 250 ms movement window.
 	tel.close()
@@ -1988,6 +2005,37 @@ func _telescope_checks() -> void:
 		tel.prepare_aim(0.5)
 	_check(tel.active and explorer.el_deg >= 0.0 and explorer.el_deg < el_start, "Tracking stops at the horizon when the star sets (no error, landscape shows)")
 	tel.close()
+	# A planet that sets while its enlarged detail is open (Saturn,
+	# 2025-01-16: alt ~+7 deg at 20:00, ~-7 deg at 21:30, lat/lon
+	# defaults): sky time flows the same way the game flows it
+	# (custom sky time + day-light refresh + sky refresh), and the
+	# detail must hand back to the real telescope view on its own --
+	# the child stays in the telescope and in the observation.
+	for _kind in ["shader", "standard"]:
+		sky.set_renderer_kind(_kind)
+		state.set_custom_datetime(2025, 1, 16, 20, 0, 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		explorer.open_telescope()
+		tel._refresh(true)
+		var _sat_up: Vector3 = tel._planet_dir("saturn")
+		_check(_sat_up.y > 0.03, "Stage: Saturn is above the horizon before its detail (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_up.y, -1.0, 1.0)))])
+		_check(tel.enter_detail("saturn") and tel.detail_active, "Saturn detail opens above the horizon (%s)" % _kind)
+		explorer.update_camera(0.0)
+		_check(tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
+		state.set_custom_datetime(2025, 1, 16, 21, 30, 0.0, 60)
+		_world._refresh_day_light(true)
+		sky.refresh(_world.world_state, 0.0, true)
+		tel._refresh(true)
+		explorer._selected_refresh_msec = 0
+		explorer.update_camera(0.0)
+		var _sat_down: Vector3 = tel._planet_dir("saturn")
+		_check(_sat_down.y < -0.03, "Stage: Saturn has set by 21:30 (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_down.y, -1.0, 1.0)))])
+		_check(not tel.detail_active and tel.active and explorer.active, "Detail of a setting planet returns to the real telescope view, telescope and observation stay up (%s)" % _kind)
+		_check(not tel._detail_root.visible, "The setting planet's enlarged detail is no longer drawn (%s)" % _kind)
+		tel.close()
+	sky.set_renderer_kind(_kind_before)
+	sky.refresh(_world.world_state, 0.0, true)
 	# Classic sky ends telescope and observing together.
 	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
 	_world._refresh_day_light(true)
@@ -2000,6 +2048,55 @@ func _telescope_checks() -> void:
 	state.sky_mode = "astronomical"
 	_world._apply_sky_preference()
 	sky.refresh(_world.world_state, 0.0, true)
+	# Pause and view-mode switch with the detail open: pausing holds
+	# the tracked detail still (and resuming tracks again), leaving
+	# 3D for the 2D map ends observing and telescope cleanly, and
+	# returning to the 3D overhead reopens nothing on its own.
+	state.set_custom_datetime(2025, 1, 16, 21, 0, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 180:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown(), "Stage: entry star shows again for the pause and mode-switch checks")
+	var _fov_pre_mode_switch: float = view.view.camera.fov
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Stage: observing reopened for the pause and mode-switch checks")
+	explorer.open_telescope()
+	tel._refresh(true)
+	_check(tel.enter_detail("jupiter") and tel.detail_active, "Stage: Jupiter detail opens at 21:00")
+	explorer.update_camera(0.0)
+	var _az_pause: float = explorer.az_deg
+	var _el_pause: float = explorer.el_deg
+	_world.set_simulation_paused(true)
+	_world.advance_day_clock(600.0)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	_check(tel.detail_active and absf(explorer.az_deg - _az_pause) < 0.01 and absf(explorer.el_deg - _el_pause) < 0.01, "Paused simulation holds the tracked detail still")
+	_world.set_simulation_paused(false)
+	state.set_custom_datetime(2025, 1, 16, 21, 40, 0.0, 60)
+	_world._refresh_day_light(true)
+	sky.refresh(_world.world_state, 0.0, true)
+	tel._refresh(true)
+	explorer.update_camera(0.0)
+	_check(tel.detail_active and absf(wrapf(explorer.az_deg - _az_pause + 180.0, 0.0, 360.0) - 180.0) > 0.3, "Resumed sky time tracks the planet in the detail again")
+	view.set_mode(ViewMode.MAP)
+	_check(not explorer.active and not tel.active and not tel.detail_active, "Switching to the 2D map ends observing and the telescope detail together")
+	sky.refresh(_world.world_state, 0.0, true)
+	_check(not sky.sun_suppressed, "The mode switch lifts the telescope Sun suppression")
+	_world.set_view_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_check(not explorer.active and not tel.active, "Back in the 3D overhead nothing reopens on its own")
+	# Known bug (reported to the lead, task 3): switching out of an
+	# open telescope through ViewMode.set_mode ends the explorer
+	# with exit(false), which never restores the camera FOV, so the
+	# eyepiece FOV (~2 deg) survives into the landscape view. The
+	# check pins it; the line after it only keeps later checks in
+	# this suite meaningful.
+	_check(absf(view.view.camera.fov - _fov_pre_mode_switch) < 0.01, "Camera FOV is restored after switching back from the map with the telescope detail open (camera %.2f deg, before %.2f)" % [view.view.camera.fov, _fov_pre_mode_switch])
+	view.view.camera.fov = _fov_pre_mode_switch
 	_check_input_clean(view, "after telescope checks")
 	state.time_mode = time_before
 	_world._apply_sky_preference()
