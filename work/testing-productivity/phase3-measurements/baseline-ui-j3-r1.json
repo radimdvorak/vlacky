@@ -1,0 +1,77 @@
+{
+  "Format": "vlacky-test-measurements/1",
+  "Commit": "53a7f57dfd9036bfcb75e0642bf0895b182b94ec",
+  "Dirty": false,
+  "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+  "StartedAtUtc": "2026-12-15T17:10:10.313Z",
+  "WorktreeLabel": "53a7f57d",
+  "Runs": [
+    {
+      "Label": "baseline-ui-j3",
+      "Profile": "UI",
+      "LaunchOrder": [
+        "world_input",
+        "building",
+        "view"
+      ],
+      "Jobs": 3,
+      "Repeat": 1,
+      "TimeoutSeconds": 600,
+      "Commit": "53a7f57dfd9036bfcb75e0642bf0895b182b94ec",
+      "Dirty": false,
+      "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+      "WallSeconds": 203.232,
+      "SumWorkSeconds": 345.135,
+      "Utilization": 0.5661,
+      "CriticalPathSeconds": 203.033,
+      "OffsetsSource": "reconstructed-fcfs",
+      "Checks": 11957,
+      "FailedSuites": 1,
+      "ExitCode": 1,
+      "Suites": [
+        {
+          "Name": "world_input",
+          "Mode": "full",
+          "Passed": true,
+          "Checks": 332,
+          "Seconds": 58.343,
+          "StartOffsetSeconds": 0,
+          "EndOffsetSeconds": 58.343,
+          "Worker": 1,
+          "Order": 1,
+          "TimedOut": false,
+          "ExitCode": 0,
+          "ScriptErrors": false
+        },
+        {
+          "Name": "building",
+          "Mode": "full",
+          "Passed": true,
+          "Checks": 977,
+          "Seconds": 83.759,
+          "StartOffsetSeconds": 0,
+          "EndOffsetSeconds": 83.759,
+          "Worker": 2,
+          "Order": 2,
+          "TimedOut": false,
+          "ExitCode": 0,
+          "ScriptErrors": false
+        },
+        {
+          "Name": "view",
+          "Mode": "full",
+          "Passed": false,
+          "Checks": 10648,
+          "Seconds": 203.033,
+          "StartOffsetSeconds": 0,
+          "EndOffsetSeconds": 203.033,
+          "Worker": 3,
+          "Order": 3,
+          "TimedOut": false,
+          "ExitCode": 1,
+          "ScriptErrors": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,92 @@
+{
+    "Format":  "vlacky-test-measurements/1",
+    "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+    "Dirty":  false,
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "StartedAtUtc":  "2026-12-15T17:41:17.768Z",
+    "WorktreeLabel":  "c752acfb",
+    "Runs":  [
+                 {
+                     "Label":  "new-oldorder-play-j3",
+                     "Profile":  "selected",
+                     "LaunchOrder":  [
+                                         "play_traffic",
+                                         "play_roads",
+                                         "advanced_play",
+                                         "play_world"
+                                     ],
+                     "Jobs":  3,
+                     "Repeat":  1,
+                     "TimeoutSeconds":  600,
+                     "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+                     "Dirty":  false,
+                     "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                     "WallSeconds":  218.72,
+                     "SumWorkSeconds":  538.264,
+                     "Utilization":  0.8203,
+                     "CriticalPathSeconds":  218.7,
+                     "OffsetsSource":  "results.json",
+                     "Checks":  3721,
+                     "FailedSuites":  0,
+                     "ExitCode":  0,
+                     "Suites":  [
+                                    {
+                                        "Name":  "play_traffic",
+                                        "Mode":  "full",
+                                        "Passed":  true,
+                                        "Checks":  1126,
+                                        "Seconds":  218.618,
+                                        "StartOffsetSeconds":  0.015,
+                                        "EndOffsetSeconds":  218.7,
+                                        "Worker":  1,
+                                        "Order":  1,
+                                        "TimedOut":  false,
+                                        "ExitCode":  0,
+                                        "ScriptErrors":  false
+                                    },
+                                    {
+                                        "Name":  "play_roads",
+                                        "Mode":  "full",
+                                        "Passed":  true,
+                                        "Checks":  332,
+                                        "Seconds":  149.222,
+                                        "StartOffsetSeconds":  0.088,
+                                        "EndOffsetSeconds":  149.335,
+                                        "Worker":  2,
+                                        "Order":  2,
+                                        "TimedOut":  false,
+                                        "ExitCode":  0,
+                                        "ScriptErrors":  false
+                                    },
+                                    {
+                                        "Name":  "advanced_play",
+                                        "Mode":  "full",
+                                        "Passed":  true,
+                                        "Checks":  1178,
+                                        "Seconds":  67.323,
+                                        "StartOffsetSeconds":  0.116,
+                                        "EndOffsetSeconds":  67.454,
+                                        "Worker":  3,
+                                        "Order":  3,
+                                        "TimedOut":  false,
+                                        "ExitCode":  0,
+                                        "ScriptErrors":  false
+                                    },
+                                    {
+                                        "Name":  "play_world",
+                                        "Mode":  "full",
+                                        "Passed":  true,
+                                        "Checks":  1085,
+                                        "Seconds":  103.101,
+                                        "StartOffsetSeconds":  67.495,
+                                        "EndOffsetSeconds":  170.62,
+                                        "Worker":  3,
+                                        "Order":  4,
+                                        "TimedOut":  false,
+                                        "ExitCode":  0,
+                                        "ScriptErrors":  false
+                                    }
+                                ]
+                 }
+             ]
+}

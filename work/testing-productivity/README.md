@@ -6,6 +6,9 @@ Tato složka obsahuje podklady fáze 1 úkolu Testing Productivity (VIII-D): rep
 
 - `check-manifest-53a7f57d.json` – základní manifest kontrol všech 14 sad profilu Full z výchozí revize `53a7f57dfd9036bfcb75e0642bf0895b182b94ec` (po C0, včetně regresních kontrol Planetária). Manifest je anonymizovaný: neobsahuje cesty, uživatelská jména, časové značky ani názvy stroje.
 - `view-group-timing-53a7f57d.md` – tabulka časů, počtů kontrol a závislosti na fixtuře / sdíleném `_world` pro každou logickou skupinu `view` (jedno měření `-Jobs 1`, `VLACKY_VIEW_TIMING=1`).
+- `check-manifest-534af74f.json` – manifest všech sad (`Full` + `Performance`) po dělení a po normalizaci fáze 3.
+- `split-diff-534af74f.md` – anonymizovaný diff proti základnímu manifestu včetně přesného příkazu (exit 0), normalizačních pravidel a tabulky měření.
+- `phase3-measurements/` – anonymizované JSON výstupy `tools/measure-test-profiles.ps1` z fáze 3 (baseline 53a7f57d a nová revize, staré i LPT pořadí, opakování).
 - `README.md` – tento popis formátu a ověření.
 
 ## Zapnutí a ověření manifestu
@@ -39,17 +42,17 @@ Sloučený manifest:
   "format": "vlacky-check-manifest/1",
   "version": 1,
   "commit": "<plný SHA HEAD při generování>",
-  "profiles": { "Full": ["play_traffic", "..."], "UI": ["world_input", "building", "view"], "...": [] },
+  "profiles": { "Full": ["play_traffic", "..."], "UI": ["view_models", "building", "world_input", "view_core", "astronomy", "view_ui", "view_cache"], "...": [] },
   "totals": { "checks": 0, "passed": 0, "failed": 0 },
   "suites": {
-    "view": {
+    "view_ui": {
       "mode": "full",
       "count": 0, "passed": 0, "failed": 0,
       "groups": ["_run", "_graphics_settings_checks", "..."],
       "labels": ["<normalizovaný label>", "..."],
       "rawLabels": ["<surový label jen když se liší od normalizovaného>", "..."],
       "checks": [[groupIndex, labelIndex, result, rawIndex], "..."],
-      "fixtures": [ { "stage": "suite-start|group-start|group-end", "group": "view|<skupina>", "world": "<sha256>", "...": "..." } ]
+      "fixtures": [ { "stage": "suite-start|group-start|group-end", "group": "view_ui|<skupina>", "world": "<sha256>", "...": "..." } ]
     }
   }
 }
@@ -89,8 +92,13 @@ Identita kontroly je dvojice **(sada, normalizovaný label)** s četností (mult
 | `(max slots seen N)` | `(max slots seen <num>)` |
 | `JD forward (count N, step S s)` | obdoba s `<num>` |
 | `no synchronous sun_events (sync count N, warm-up M)` | obdoba s `<num>` |
+| `(@Button@N)` | `(@Button@<num>)` |
+| `([a, b, c] -> [d, e, f])` | `(<lods> -> <lods>)` |
+| `box-style cache stays within its limit (N)` | `box-style cache stays within its limit (<num>)` |
+| `(id N -> M)` | `(id <num> -> <num>)` |
+| `never the same piece twice in a row (N of 100)` | `never the same piece twice in a row (<num> of 100)` |
 
-Pokrývá to známé časovací a dynamické labely (`sun_moon_checks` median/event, `astronomy_checks` wall/real clock a počty rebuildů/samples v reálném čase, `planet_checks` median, `view_test` triangulace a snapshoty vstupu, `play_world_test` první rebuild, `character_lod_checks` fázi/rezidua/max slots, `_day_events_prefetch_checks` počty cache, ID uzlů v `_finished_feature_veil_checks`, počty aktualizací textury). Surový label zůstává v `rawLabels` pro dohledatelnost (u snapshotů je delší, ale je jen u těchto kontrol). Dva běhy se porovnávají podle normalizovaných labelů; surová čísla se mezi běhy lišit smějí.
+Pokrývá to známé časovací a dynamické labely (`sun_moon_checks` median/event, `astronomy_checks` wall/real clock a počty rebuildů/samples v reálném čase, `planet_checks` median, `view_test` triangulace a snapshoty vstupu, `play_world_test` první rebuild, `character_lod_checks` fázi/rezidua/max slots, `_day_events_prefetch_checks` počty cache, ID uzlů v `_finished_feature_veil_checks`, počty aktualizací textury, dynamická ID tlačítek `@Button@N` a zbylé numerické hodnoty labelů přidané ve fázi 3). Stejná pravidla aplikuje `tools/test-manifest.ps1` při čtení obou manifestů, takže i starší uložený manifest jde porovnat bez opakování testů. Surový label zůstává v `rawLabels` pro dohledatelnost (u snapshotů je delší, ale je jen u těchto kontrol). Dva běhy se porovnávají podle normalizovaných labelů; surová čísla se mezi běhy lišit smějí. Normalizace fáze 3 sloučí jen dvě očekávané rodiny opakování stejné kontroly (9× HUD a 5× popover `@Button@<num>`); počty unikátních labelů 15 589 → 15 577, žádná jiná odlišná kontrola se nesloučí.
 
 ### Podpis fixtury
 
@@ -108,6 +116,14 @@ Podpis (`CheckManifest.fixture_signature(world)`) je deterministický kompaktní
 ## Fáze 2 – rozdělení sad
 
 Fáze 2 rozdělila `view` na `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache` nad `tests/view_suite_base.gd` a časové kontroly přesunula do `perf_timing` (profil `Performance`). Nový manifest všech sad (`Full` + `Performance`) je `check-manifest-534af74f.json`; anonymizované porovnání se základním manifestem včetně vysvětlení dynamických labelů je v `split-diff-534af74f.md`.
+
+## Fáze 3 – normalizace, LPT, měření, timeouty
+
+- Normalizace: doplněno 5 pravidel (viz tabulka výše), manifest přegenerován z uložených labelů bez opakování testů. Přesný příkaz porovnání a výsledek (exit 0, globálně 0 chybějících/nových/změněných) jsou v `split-diff-534af74f.md`.
+- LPT pořadí v `tests/run.ps1` (statická údržbová hodnota, měřeno 2026-12-15 na tomto PC): `Full` = `play_traffic`, `play_roads`, `play_world`, `view_models`, `building`, `world_store`, `advanced_play`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`, `zoom`, `erasing`, `track_connections`, `continuous_erasing`, `loading`, `station_placement`; `UI` = `view_models`, `building`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`; `Play` = `play_traffic`, `play_roads`, `play_world`, `advanced_play`. `Quick` zůstává původní (smoke `advanced_play` má jinou délku).
+- Měření (`tools/measure-test-profiles.ps1`, sekvenčně, `-TimeoutSeconds 600`, bez zátěže): baseline `53a7f57d` `Full @3` 372,7 s (2×), `Full @4` 298,0 s, `UI @3` 203,2 s, `Play @3` 217,4 s, `view @1` 199,8 s; nová revize staré pořadí `Full @3` 406,6 s, `Full @4` 330,8 s, `UI @3` 182,0 s, `Play @3` 218,7 s; nová LPT `Full @3` 396,8 s (2×), `Full @4` 301,2 s, `UI @3` 146,7 s, `Astronomy @3` 49,1 s, `Play @3` 219,7 s; nové sady `-Jobs 1` 54,8/41,3/49,3/94,6/26,9/19,9 s. Plná tabulka včetně součtu práce, využití a kritické cesty je v `split-diff-534af74f.md`; JSONy jsou v `phase3-measurements/`.
+- Závěr: LPT zrychlilo novou revizi proti starému pořadí o 2,4 % (`Full @3`), 8,9 % (`Full @4`) a 19,4 % (`UI @3`). Proti baseline je `Full @4` +1,1 %, `Full @3` +6,5 %, `UI @3` −27,8 %, `Play @3` +1,0 %; hypotéza `Full` −15–25 % se nenaplnila (dělení přidalo ~7–8 % práce na startech nových sad). `play_traffic` se nedělí: ve `Full @3/@4` je kritická cesta daná součtem práce, ne délkou `play_traffic`.
+- Timeouty: `play_world` 90→300, `world_store` 60→210, `world_input` 60→180 (všechny tři už na baseline 53a7f57d nad starým limitem), `view_models` 240→300 (≈3× 94,6 s), `view_ui` 180→150, `astronomy` 240→150, `view_cache` 180→90, `perf_timing` 120→60; zrušen limit `view`; pravidlo ≈ 3× měřený `-Jobs 1`.
 
 ## Porovnání manifestů (`tools/test-manifest.ps1`)
 

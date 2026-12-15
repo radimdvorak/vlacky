@@ -1,0 +1,47 @@
+{
+    "Format":  "vlacky-test-measurements/1",
+    "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+    "Dirty":  false,
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "StartedAtUtc":  "2026-12-15T17:49:44.312Z",
+    "WorktreeLabel":  "c752acfb",
+    "Runs":  [
+                 {
+                     "Label":  "new-suite-perf_timing-j1",
+                     "Profile":  "selected",
+                     "LaunchOrder":  [
+                                         "perf_timing"
+                                     ],
+                     "Jobs":  1,
+                     "Repeat":  1,
+                     "TimeoutSeconds":  600,
+                     "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+                     "Dirty":  false,
+                     "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                     "WallSeconds":  19.867,
+                     "SumWorkSeconds":  19.829,
+                     "Utilization":  0.9981,
+                     "CriticalPathSeconds":  19.851,
+                     "OffsetsSource":  "results.json",
+                     "Checks":  6,
+                     "FailedSuites":  1,
+                     "ExitCode":  1,
+                     "Suites":  [
+                                    {
+                                        "Name":  "perf_timing",
+                                        "Mode":  "full",
+                                        "Passed":  false,
+                                        "Checks":  6,
+                                        "Seconds":  19.829,
+                                        "StartOffsetSeconds":  0.002,
+                                        "EndOffsetSeconds":  19.851,
+                                        "Worker":  1,
+                                        "Order":  1,
+                                        "TimedOut":  false,
+                                        "ExitCode":  1,
+                                        "ScriptErrors":  true
+                                    }
+                                ]
+                 }
+             ]
+}

@@ -1,0 +1,47 @@
+{
+    "Format":  "vlacky-test-measurements/1",
+    "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+    "Dirty":  false,
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "StartedAtUtc":  "2026-12-15T17:47:38.811Z",
+    "WorktreeLabel":  "c752acfb",
+    "Runs":  [
+                 {
+                     "Label":  "new-suite-view_models-j1",
+                     "Profile":  "selected",
+                     "LaunchOrder":  [
+                                         "view_models"
+                                     ],
+                     "Jobs":  1,
+                     "Repeat":  1,
+                     "TimeoutSeconds":  600,
+                     "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+                     "Dirty":  false,
+                     "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                     "WallSeconds":  94.58,
+                     "SumWorkSeconds":  94.506,
+                     "Utilization":  0.9992,
+                     "CriticalPathSeconds":  94.535,
+                     "OffsetsSource":  "results.json",
+                     "Checks":  4521,
+                     "FailedSuites":  1,
+                     "ExitCode":  1,
+                     "Suites":  [
+                                    {
+                                        "Name":  "view_models",
+                                        "Mode":  "full",
+                                        "Passed":  false,
+                                        "Checks":  4521,
+                                        "Seconds":  94.506,
+                                        "StartOffsetSeconds":  0.002,
+                                        "EndOffsetSeconds":  94.535,
+                                        "Worker":  1,
+                                        "Order":  1,
+                                        "TimedOut":  false,
+                                        "ExitCode":  1,
+                                        "ScriptErrors":  true
+                                    }
+                                ]
+                 }
+             ]
+}

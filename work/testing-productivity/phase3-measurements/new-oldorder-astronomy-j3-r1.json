@@ -1,0 +1,47 @@
+{
+    "Format":  "vlacky-test-measurements/1",
+    "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+    "Dirty":  false,
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "StartedAtUtc":  "2026-12-15T17:40:20.791Z",
+    "WorktreeLabel":  "c752acfb",
+    "Runs":  [
+                 {
+                     "Label":  "new-oldorder-astronomy-j3",
+                     "Profile":  "Astronomy",
+                     "LaunchOrder":  [
+                                         "astronomy"
+                                     ],
+                     "Jobs":  3,
+                     "Repeat":  1,
+                     "TimeoutSeconds":  600,
+                     "Commit":  "c752acfb665bf72bf4444b148f1bccdbc489cd7e",
+                     "Dirty":  false,
+                     "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                     "WallSeconds":  49.646,
+                     "SumWorkSeconds":  49.534,
+                     "Utilization":  0.3326,
+                     "CriticalPathSeconds":  49.613,
+                     "OffsetsSource":  "results.json",
+                     "Checks":  4369,
+                     "FailedSuites":  0,
+                     "ExitCode":  0,
+                     "Suites":  [
+                                    {
+                                        "Name":  "astronomy",
+                                        "Mode":  "full",
+                                        "Passed":  true,
+                                        "Checks":  4369,
+                                        "Seconds":  49.534,
+                                        "StartOffsetSeconds":  0.021,
+                                        "EndOffsetSeconds":  49.613,
+                                        "Worker":  1,
+                                        "Order":  1,
+                                        "TimedOut":  false,
+                                        "ExitCode":  0,
+                                        "ScriptErrors":  false
+                                    }
+                                ]
+                 }
+             ]
+}
