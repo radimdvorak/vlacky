@@ -1,72 +1,72 @@
-# Nové objekty, CHANGELOG, vydání a úklid
+# New objects, CHANGELOG, releases and cleanup
 
-Pravidla pro agenty jsou v [AGENTS.md](../../AGENTS.md). Tady je checklist a postup.
+The rules for agents are in [AGENTS.md](../../AGENTS.md). This file contains the checklist and procedure.
 
-## A. Nový vizuální objekt (stavba, rostlina, vozidlo)
+## A. New visual object (building, plant, vehicle)
 
-V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru.
+In the response, state the status for each item; mark a missing element as a gap.
 
-1. **Druh a katalog.** Přidej druh do sdílené konstanty, ne jako nový řetězec v dalších souborech. Dnes se druh staveb opakuje v ~11 souborech a ikony jsou klíčované řetězci (audit A7).
-2. **2D kresba.** Stavba má `scripts/<název>_art.gd` (vzor `house_art.gd`, `playground_art.gd`, `garden_art.gd`). Barvy řídí `world._season` a vánoční stav (`christmas_active()`). Zima má sněhovou variantu: barvy, čepici, bílý plot.
-3. **Rostliny.** Jarní a podzimní barvy musí být shodné ve 2D i 3D. Ve 2D je bereš z paletové tabulky podle `world._season`, ve 3D z `_foliage()` v `scripts/view3d/scenery.gd`. Stavby bez rostlin mají zatím jen zimní variantu (domky, zastávka, depo).
-4. **3D model a LOD.** Stromy a keře používají sdílené skupiny `model_lod.add_grove` se třemi úrovněmi (`scripts/view3d/model_lod.gd`). Auta a vagony používají sdílené modely s LOD. Drobnosti (čáry, květiny, tráva) mají `distance_detail`, aby se od dané vzdálenosti skryly. Stavby jsou jedna sloučená síť bez vlastního LOD. Rostliny a vozidla nedělej jako ruční kvádry nebo válce.
-5. **Dynamický stav.** Hodnoty měnící se za běhu (vrata, závory) nepatří do podpisu přestavby 3D. Přenášej je živou hodnotou, jako `barrier`.
-6. **Render.** Vyrenderuj všechna čtyři období ve 2D i 3D skutečným renderem. Vhodný je capture skript v `tools/*_capture.gd`, který umí roční období (např. `tools/trunk_capture.gd`). Ověř, že 3D render nastavuje `view.model_lod_enabled = true`, jinak neodpovídá hře. Výstupy ulož do `%TEMP%\vlacky-*` a výsledek ukaž. Vzhled posoudí uživatel.
+1. **Kind and catalog.** Add the kind to the shared constant, not as a new string in other files. Today the building kind is repeated in ~11 files and the icons are keyed by strings (audit A7).
+2. **2D drawing.** A building has `scripts/<name>_art.gd` (pattern `house_art.gd`, `playground_art.gd`, `garden_art.gd`). Colors are driven by `world._season` and the Christmas state (`christmas_active()`). Winter has a snow variant: colors, cap, white fence.
+3. **Plants.** Spring and autumn colors must match in 2D and 3D. In 2D they are taken from the palette table by `world._season`, in 3D from `_foliage()` in `scripts/view3d/scenery.gd`. Buildings without plants so far have only the winter variant (houses, stop, depot).
+4. **3D model and LOD.** Trees and bushes use the shared groups `model_lod.add_grove` with three levels (`scripts/view3d/model_lod.gd`). Cars and wagons use shared models with LOD. Small details (lines, flowers, grass) have `distance_detail` so that they are hidden beyond a given distance. Buildings are a single merged mesh without their own LOD. Do not build plants and vehicles as hand-made boxes or cylinders.
+5. **Dynamic state.** Values that change at runtime (gates, barriers) do not belong in the 3D rebuild signature. Pass them as a live value, like `barrier`.
+6. **Render.** Render all four seasons in 2D and 3D with a real render. A suitable one is a capture script in `tools/*_capture.gd` that handles seasons (e.g. `tools/trunk_capture.gd`). Verify that the 3D render sets `view.model_lod_enabled = true`, otherwise it does not match the game. Save outputs to `%TEMP%\vlacky-*` and show the result. The look is judged by the user.
 
-## B. CHANGELOG a vydání
+## B. CHANGELOG and releases
 
-- Hráčem viditelné změny zapisuj do `CHANGELOG.md` do části `## [Nevydáno]`: krátce, česky, z pohledu hráče. Interní nástroje a testy tam nepatří.
-- Každá verze začíná shrnutím do **140 znaků** (hra ho ukáže v nabídce aktualizace). Celá část verze má nejvýše **2000 znaků** (poznámky vydání na GitHubu).
-- Vydání a publikaci spouštěj jen na výslovný pokyn uživatele. Pokyn „vydej“ určuje i režim: `publish` (rovnou zveřejnit), nebo `draft` (nejdřív vyzkoušet). Není-li řečeno, navrhni a nech potvrdit.
-- **Primární cesta je GitHub Actions** (workflow [Vydání](../../.github/workflows/release.yml)). Sestavuje na čistém runneru a podpisové klíče dostane až po schválení uživatelem. Neblokuje lokální PC ani probíhající měření. Podrobnosti, secrets a obnova po selhání: [work/release-actions.md](../../work/release-actions.md).
-- Postup vydání verze `x.y.z`:
-  1. Přesuň obsah `Nevydáno` pod `## [x.y.z] – RRRR-MM-DD` (s krátkým shrnutím) a část `Nevydáno` ponech prázdnou. Bez toho workflow i `release.ps1` vydání odmítnou.
-  2. Pročisti `README.md`: ověř, že stručně odpovídá vydané hře; slouč rozrostlé části a odstraň zastaralé informace. U opravné verze (patch) obvykle není co měnit.
-  3. Pročisti `PLAN.md`: odstraň hotové a neplatné body, ponech jen připravované věci.
-  4. Commitni a pushni do `main`. Workflow běží jen z `main` a vezme commit, na kterém `main` právě je.
-  5. Spusť workflow:
+- Record changes visible to players in `CHANGELOG.md` under `## [Nevydáno]`: briefly, in Czech, from the player's point of view. Internal tools and tests do not belong there.
+- Each version starts with a summary of up to **140 characters** (the game shows it in the update menu). The whole version section has at most **2000 characters** (GitHub release notes).
+- Start a release and its publication only on an explicit instruction from the user. The instruction “vydej” also determines the mode: `publish` (publish straight away), or `draft` (try first). If it is not stated, propose one and have it confirmed.
+- **The primary route is GitHub Actions** (workflow [Vydání](../../.github/workflows/release.yml)). It builds on a clean runner, and the signing keys are given only after the user approves. It does not block the local PC or a running measurement. Details, secrets and recovery after a failure: [work/release-actions.md](../../work/release-actions.md).
+- Procedure for releasing version `x.y.z`:
+  1. Move the contents of `Nevydáno` under `## [x.y.z] – RRRR-MM-DD` (with a short summary) and leave the `Nevydáno` section empty. Without that, the workflow and `release.ps1` reject the release.
+  2. Tidy `README.md`: verify that it briefly matches the released game; merge overgrown sections and remove outdated information. In a patch version there is usually nothing to change.
+  3. Tidy `PLAN.md`: remove completed and invalid items, keep only planned work.
+  4. Commit and push to `main`. The workflow runs only from `main` and takes the commit that `main` is currently at.
+  5. Run the workflow:
      ```powershell
      gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish -f version=x.y.z
-     # nebo -f action=draft; po vyzkoušení a pokynu „zveřejni“ -f action=publish-draft
-     gh run list --workflow=release.yml -L 1    # ID běhu
+     # or -f action=draft; after a trial run and the instruction “zveřejni”: -f action=publish-draft
+     gh run list --workflow=release.yml -L 1    # run ID
      ```
-  6. **Řekni uživateli, že běh čeká na jeho schválení:** v běhu **Review deployments** → `release` → **Approve and deploy** (jde i z aplikace GitHub na telefonu). Schválení agent nikdy neprovádí sám. Uveď ID běhu a commit, ať může zkontrolovat, co schvaluje.
-  7. Hlídej běh na pozadí (`gh run watch <id> --exit-status`). Po doběhnutí ověř `gh release view vX.Y.Z --repo radimdvorak/vlacky-releases`: tag, ne draft (u `publish`), 7 souborů a vydání je *latest*.
-- **Jeden vydavatel najednou.** Actions, místní `release.ps1` a web GitHubu nikdy nespouštěj souběžně pro stejnou verzi. Když místní běh přerušíš, ověř, že nevznikl tag ani draft, a teprve pak spusť workflow.
-- **Záložní cesta – místní `tools/release.ps1 -Version x.y.z -Publish`:** jen když Actions nejsou k dispozici, nebo když to uživatel výslovně chce. Vyžaduje čistý checkout (kontroluje `git status`), `gh`, `openssl`, Android SDK a klíče na tomto PC. Spouští Full a obě sestavení lokálně (desítky minut zátěže). Starší `tools/release-android.ps1` slouží jen pro vydání pouze Androidu.
-- Společné vydání obsahuje Android APK s podepsaným manifestem, Windows x64 MSI a ZIP a kontrolní součty. Publikuje se do veřejného repozitáře `radimdvorak/vlacky-releases`.
+  6. **Tell the user that the run is waiting for their approval:** in the run, **Review deployments** → `release` → **Approve and deploy** (this can also be done from the GitHub app on a phone). An agent never approves it itself. State the run ID and the commit so that they can check what they are approving.
+  7. Monitor the run in the background (`gh run watch <id> --exit-status`). When it finishes, verify with `gh release view vX.Y.Z --repo radimdvorak/vlacky-releases`: tag, not draft (for `publish`), 7 files, and the release is *latest*.
+- **One publisher at a time.** Never run Actions, the local `release.ps1` and the GitHub web interface concurrently for the same version. If you interrupt a local run, verify that no tag or draft was created, and only then start the workflow.
+- **Fallback – local `tools/release.ps1 -Version x.y.z -Publish`:** only when Actions are not available, or when the user explicitly wants it. It requires a clean checkout (it checks `git status`), `gh`, `openssl`, the Android SDK and the keys on this PC. It runs Full and both builds locally (tens of minutes of load). The older `tools/release-android.ps1` serves only for an Android-only release.
+- The combined release contains the Android APK with a signed manifest, the Windows x64 MSI and ZIP, and checksums. It is published to the public repository `radimdvorak/vlacky-releases`.
 
-### Automatické ověření draftu
+### Automatic draft verification
 
-`tools/verify-release-draft.ps1 -Version x.y.z` ověří GitHub release draft jen read-only operacemi (`gh api` GET a `gh release download` do nového prázdného `%TEMP%\vlacky-release-verify-*`; složku po ověření smaže). Nikdy nic nevytváří, neupravuje, nenahrává, nemaže ani nezveřejňuje a nemaže tagy. Kontroluje: právě jeden release s tagem `vX.Y.Z`, že je draft (publikovaný release odmítne), přesný seznam sedmi souborů včetně chybějících i neočekávaných položek, shodu verze v tagu, názvu, názvech souborů, `CHANGELOG.md`, `latest.json` a APK badging, `SHA256SUMS.txt` proti staženým souborům, podpis `latest.json.sig` proti `updates/release_public.pem`, APK podpis v2 a SHA-256 certifikátu proti `$publishedCertificate` v `tools/release-ci.ps1` (lze přepsat `-ExpectedCertificateSha256` nebo `-CertificateFingerprintFile`; bez známého otisku je výsledek `UNVERIFIED`, nikdy PASS), zdrojový commit (`source-commit.txt`, patička těla, `latest.json`) na `origin/main` a vztah `target_commitish`/tagu v release repozitáři, poznámky těla proti sekci CHANGELOG včetně limitů 140/2000 znaků a CI výsledky zdrojového commitu (viz níže). Každá kontrola se vypíše jako `PASS`, `FAIL` nebo `UNVERIFIED` s konkrétním důvodem; poslední řádek je `RESULT: PASS|FAIL|INCOMPLETE` a exit kód 0/1/2 (UNVERIFIED se nikdy nepočítá jako PASS). `-AllowPublished` je jen read-only diagnostika publikovaného vydání, výslovně označená „NOT a draft verification“; kontrola draftu zůstává FAIL a exit kód je nenulový.
+`tools/verify-release-draft.ps1 -Version x.y.z` verifies the GitHub release draft only with read-only operations (`gh api` GET and `gh release download` into a new empty `%TEMP%\vlacky-release-verify-*`; the folder is deleted after verification). It never creates, modifies, uploads, deletes or publishes anything, and never deletes tags. It checks: exactly one release with the tag `vX.Y.Z`, that it is a draft (it rejects a published release), the exact list of seven files including both missing and unexpected items, the version match in the tag, the title, the file names, `CHANGELOG.md`, `latest.json` and the APK badging, `SHA256SUMS.txt` against the downloaded files, the signature `latest.json.sig` against `updates/release_public.pem`, the APK v2 signature and the SHA-256 of the certificate against `$publishedCertificate` in `tools/release-ci.ps1` (it can be overridden with `-ExpectedCertificateSha256` or `-CertificateFingerprintFile`; without a known fingerprint the result is `UNVERIFIED`, never PASS), the source commit (`source-commit.txt`, the body footer, `latest.json`) on `origin/main`, and the `target_commitish`/tag relationship in the release repository, the body notes against the CHANGELOG section including the 140/2000-character limits, and the CI results of the source commit (see below). Each check is printed as `PASS`, `FAIL` or `UNVERIFIED` with a specific reason; the last line is `RESULT: PASS|FAIL|INCOMPLETE` and the exit code is 0/1/2 (UNVERIFIED is never counted as PASS). `-AllowPublished` is only read-only diagnostics of a published release, explicitly labeled “NOT a draft verification”; the draft check remains FAIL and the exit code is non-zero.
 
-CI (`ci-results`) pro přesný zdrojový SHA čte všechny stránky (`--paginate --slurp`) a `PASS` dá jen když:
+CI (`ci-results`) for the exact source SHA reads all pages (`--paginate --slurp`) and gives `PASS` only when:
 
-- existuje úspěšný běh `release.yml` spuštěný `workflow_dispatch` a v jobech právě jeho posledního pokusu (`actions/runs/{id}/attempts/{n}/jobs`, stránkovaně) jsou úspěšné `Podepsat a publikovat` (vytváří draft; samotný běh `publish-draft` ho přeskočí), `Testy / Hra (Godot, Windows)` a `Testy / Upload worker (Ubuntu)`; stejnojmenné kontroly jiných běhů se nepočítají a joby z různých běhů se neskládají;
-- žádný běh ani job tohoto commitu (i z `build.yml` nebo `nightly.yml`) neselhal a nečeká.
+- a successful `release.yml` run started by `workflow_dispatch` exists, and in the jobs of its latest attempt only (`actions/runs/{id}/attempts/{n}/jobs`, paginated) the jobs `Podepsat a publikovat` (creates the draft; the `publish-draft` run by itself skips it), `Testy / Hra (Godot, Windows)` and `Testy / Upload worker (Ubuntu)` are successful; same-named checks of other runs do not count, and jobs from different runs are not combined;
+- no run or job of this commit (including from `build.yml` or `nightly.yml`) has failed or is still waiting.
 
-Selhání nebo čekání je `FAIL`; chybějící povinný důkaz, chybějící `total_count` nebo méně položek než `total_count` je `UNVERIFIED`. Draft z místního `tools/release.ps1` proto nemá CI `PASS`. Po přejmenování jobů uprav `Get-ReleaseVerifyRequiredCi` (test to hlídá).
+Failure or waiting is `FAIL`; a missing required proof, a missing `total_count`, or fewer items than `total_count` is `UNVERIFIED`. A draft from the local `tools/release.ps1` therefore does not have CI `PASS`. After renaming jobs, update `Get-ReleaseVerifyRequiredCi` (a test watches this).
 
-`CHANGELOG.md`, `updates/release.json`, `project.godot`, `export_presets.cfg` a `updates/release_public.pem` se čtou jen přes `git show` ze zdrojového commitu; pokud tam nejdou přečíst (nejdřív `git fetch`), jsou dotčené kontroly `UNVERIFIED`, pracovní kopie se nepoužije. Očekávaný otisk certifikátu se naopak bere z lokálního `release-ci.ps1` nebo parametru.
+`CHANGELOG.md`, `updates/release.json`, `project.godot`, `export_presets.cfg` and `updates/release_public.pem` are read only via `git show` from the source commit; if they cannot be read there (run `git fetch` first), the affected checks are `UNVERIFIED`, and the working copy is not used. The expected certificate fingerprint, by contrast, is taken from the local `release-ci.ps1` or from a parameter.
 
-Poznámky: `project.godot`, `updates/release.json` a `export_presets.cfg` mají v repu výchozí verze, které build skripty při staged sestavení přepisují na vydávanou verzi; nástroj proto ověřuje jejich repository/package metadata a verzi vydání kontroluje v APK badging a `latest.json` (detail kontroly vypíše výchozí hodnoty). Release repozitář `vlacky-releases` je oddělený od zdrojového: jeho tag `vX.Y.Z` ukazuje na commit release repozitáře (`target_commitish`), zatímco zdrojový commit se ověřuje v `source-commit.txt`, `latest.json`, těle vydání a na `origin/main`. Offline testy `tools/test-verify-release-draft.ps1` (fixtures se stubovaným `gh`/`apksigner`/`aapt`/`openssl`, negativní scénáře) jsou zařazené v release workflow mezi testy nástrojů.
+Notes: `project.godot`, `updates/release.json` and `export_presets.cfg` have default versions in the repo, which the build scripts overwrite with the version being released during a staged build; the tool therefore verifies their repository/package metadata and checks the release version in the APK badging and `latest.json` (the check's detail lists the default values). The release repository `vlacky-releases` is separate from the source one: its tag `vX.Y.Z` points to a commit of the release repository (`target_commitish`), while the source commit is verified in `source-commit.txt`, `latest.json`, the release body and on `origin/main`. Offline tests `tools/test-verify-release-draft.ps1` (fixtures with stubbed `gh`/`apksigner`/`aapt`/`openssl`, negative scenarios) are included in the release workflow among the tool tests.
 
-## C. Úklid dočasných souborů a worktree
+## C. Cleaning up temporary files and worktrees
 
 ### Temp (`%TEMP%\vlacky-*`)
 
-- Logy, screenshoty, exporty, APK a klony patří do `vlacky-*`. Každý běh `tests/run.ps1` má vlastní složku `vlacky-tests-<guid>`.
-- Před úklidem a po něm zapiš volné místo na disku, aby byl přínos vidět.
-- Maž jen výstupy vlastní práce. Nesahej na položky mladší **30 minut** a na nic, co používá jiné běžící vlákno nebo agent: jeho worktree, APK pro `-ReuseInstalled`, rozběhnuté měření.
-- **Vždy ponech** sdílené cache `vlacky-godot-<verze>`, `vlacky-android-setup`, `vlacky-sentry-sdk` a poslední znovupoužitelné APK z `main` (`vlacky-tablet-3d-*`).
-- **Než smažeš složku s měřením**, zkopíruj JSON výsledků a provenienci potřebnou pro závěry do verzovaného `work/...` přes `tools/preserve-measurement.ps1 -Source <složka běhu> -Destination <work/...>` (kopíruje jen top-level `*.json`, existující odlišný soubor odmítne přepsat a nic nemaže), nebo složku výslovně označ jako jednorázovou příkazem `tools/preserve-measurement.ps1 -Source <složka běhu> -MarkDisposable` (vytvoří `DISPOSABLE.txt`). Bez jednoho z těchto kroků se `%TEMP%\vlacky-*` s výsledky nemaže; samotný úklid ani tento helper nemažou nic, co je pro závěry potřeba.
-- `vlacky-releases` a `vlacky-svety` (odeslané světy) maž jen na výslovný pokyn.
-- Skutečný uložený svět (`user://`) a hlavní checkout se nemažou nikdy.
-- Dočasné klony obsahují `.git` objekty jen pro čtení. Maž je přes `Remove-Item -Recurse -Force`. Pokud to selže, použij Python s obsluhou chyby, která zruší atribut jen pro čtení, a zkus to znovu.
+- Logs, screenshots, exports, APKs and clones belong in `vlacky-*`. Each run of `tests/run.ps1` has its own folder `vlacky-tests-<guid>`.
+- Before and after cleanup, record the free disk space so that the gain is visible.
+- Delete only outputs of your own work. Do not touch items younger than **30 minutes**, or anything that another running thread or agent uses: its worktree, the APK for `-ReuseInstalled`, a measurement in progress.
+- **Always keep** the shared caches `vlacky-godot-<version>`, `vlacky-android-setup`, `vlacky-sentry-sdk` and the latest reusable APK from `main` (`vlacky-tablet-3d-*`).
+- **Before you delete a measurement folder**, copy the results JSON and the provenance needed for the conclusions into the versioned `work/...` via `tools/preserve-measurement.ps1 -Source <run folder> -Destination <work/...>` (it copies only top-level `*.json`, refuses to overwrite an existing different file, and deletes nothing), or explicitly mark the folder as disposable with the command `tools/preserve-measurement.ps1 -Source <run folder> -MarkDisposable` (it creates `DISPOSABLE.txt`). Without one of these steps, `%TEMP%\vlacky-*` folders with results must not be deleted; neither the cleanup itself nor this helper deletes anything needed for the conclusions.
+- Delete `vlacky-releases` and `vlacky-svety` (submitted worlds) only on an explicit instruction.
+- The real saved world (`user://`) and the main checkout are never deleted.
+- Temporary clones contain read-only `.git` objects. Delete them via `Remove-Item -Recurse -Force`. If that fails, use Python with error handling that clears the read-only attribute, and try again.
 
 ### Worktree
 
-- Worktree neodstraňuj smazáním adresáře. Použij `git worktree remove <cesta>` a potom `git worktree prune`.
-- Odstraň jen worktree, který je čistý (`git status`), jehož větev je sloučená do `main` (`git branch --merged main`), nebo který uživatel výslovně chce odstranit. V žádném případě ne ten, v němž pracuje vlákno.
-- Worktree Relay v `%APPDATA%\Relay Experimental\worktrees\vlacky\` patří jejich vláknům.
-- Sloučenou větev maž `git branch -d`. Nesloučenou (`-D`) jen na výslovný pokyn uživatele.
+- Do not remove a worktree by deleting its directory. Use `git worktree remove <path>` and then `git worktree prune`.
+- Remove only a worktree that is clean (`git status`) and whose branch is merged into `main` (`git branch --merged main`), or one that the user explicitly wants removed. In no case remove the one a thread is working in.
+- Relay worktrees in `%APPDATA%\Relay Experimental\worktrees\vlacky\` belong to their threads.
+- Delete a merged branch with `git branch -d`. Delete an unmerged one (`-D`) only on an explicit instruction from the user.

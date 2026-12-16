@@ -1,4 +1,4 @@
-# Ikony rozhraní
+# UI icons
 
 ```text
 assets/icons/
@@ -8,27 +8,18 @@ assets/icons/
   tabler/       převzatá sada, vlastní README a licence MIT
 ```
 
-Společný katalog a vykreslování: `scripts/ui/icons.gd`. Herní miniatury
-postaviček, krajiny, stanic a domků zůstávají kreslené jejich vlastními skripty.
+The shared catalogue and rendering: `scripts/ui/icons.gd`. The game's small pictures of figures, landscape, stations and houses remain drawn by their own scripts.
 
-## Přidání další ikony
+## Adding another icon
 
-1. Vlastní vektor dej do `custom/`, novou převzatou sadu do samostatné složky
-   s její licencí a původem. Název souboru anglicky, malými písmeny a s pomlčkami.
-2. SVG má mít průhledné pozadí, platný `viewBox` a konkrétní bílou barvu
-   `#ffffff` pro tahy i případné výplně. Při kreslení se tónuje podle vzhledu UI.
-   Nepoužívej vložené bitmapy, externí odkazy, fonty, CSS ani skripty.
-3. Výchozí šířku a výšku nastav podle poměru stran, přibližně 96–192 px.
-   Godot SVG při importu rasterizuje; tato velikost stačí pro zdejší ovládací
-   ikony. Pro výrazně větší použití zvyš velikost importu, místo přidávání PNG.
-4. Přidej jeden `preload` pod stabilním významovým klíčem do `TEXTURES`
-   v `scripts/ui/icons.gd`. Tlačítka odkazují na klíč, nikoli na soubor přímo.
-   Obdélník pro kreslení má zachovat poměr stran SVG.
-5. Otevři projekt v Godotu, přidej vzniklý soubor `.svg.import` do Gitu
-   a ověř skutečný render ve světlém/tmavém vzhledu a v úzkém okně.
+1. Put your own vector into `custom/`; put a newly adopted set into a separate folder with its licence and origin. The file name is in English, in lowercase, with hyphens.
+2. The SVG must have a transparent background, a valid `viewBox`, and the specific white colour `#ffffff` for strokes and any fills. When drawn, it is tinted according to the look of the UI. Do not use embedded bitmaps, external references, fonts, CSS or scripts.
+3. Set the default width and height according to the aspect ratio, roughly 96–192 px. Godot rasterises the SVG on import; this size is enough for the control icons used here. For a significantly larger use, raise the import size instead of adding PNGs.
+4. Add one `preload` under a stable semantic key to `TEXTURES` in `scripts/ui/icons.gd`. Buttons refer to the key, not directly to the file. The drawing rectangle must keep the aspect ratio of the SVG.
+5. Open the project in Godot, add the resulting `.svg.import` file to Git, and verify the real render in the light and dark look and in a narrow window.
 
-Pracovní předlohy do repozitáře nepřidávej, pokud nejsou vlastní; licence Tableru (MIT) platí jen pro soubory v `tabler/`.
+Do not add working drafts to the repository unless they are your own; the Tabler licence (MIT) applies only to the files in `tabler/`.
 
-## Původ ikon vláčku a vagonu
+## Origin of the train and wagon icons
 
-`custom/train.svg` a `custom/wagon.svg` jsou ručně překreslené do upravitelných cest, oblouků, obdélníků a kruhů podle dvou obrázků vytvořených generativním nástrojem OpenAI (listopad 2026; metadata C2PA to dokládají). Původní PNG předlohy do repozitáře nepatří, hra je nepoužívá. SVG jsou součástí projektu pod licencí MIT, ostatní ikony pocházejí z Tableru (MIT).
+`custom/train.svg` and `custom/wagon.svg` were redrawn by hand into editable paths, arcs, rectangles and circles, based on two images created with the generative tool of OpenAI (November 2026; the C2PA metadata documents this). The original PNG drafts do not belong in the repository, and the game does not use them. The SVGs are part of the project under the MIT licence; the other icons come from Tabler (MIT).

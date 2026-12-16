@@ -1,6 +1,6 @@
 # Lodičky na jezírku
 
-Předimplementační návrh pro Vláčky. Podklad je `main` na `c3fddc7`, ověřený proti GitHubu. V [plánu](../PLAN.md#nápady-bez-pořadí) je plachetnice, kterou dítě ťuknutím pošle po vodě. Tento návrh používá ťuknutí k přepnutí režimu a rozšiřuje hračku o cestující. Noc je v plánu samostatně, hra dnes nabízí Den a Večer.
+Předimplementační návrh pro Vláčky. Podklad je `main` na `c3fddc7`, ověřený proti GitHubu. V [plánu](../PLAN.md#unordered-ideas) je plachetnice, kterou dítě ťuknutím pošle po vodě. Tento návrh používá ťuknutí k přepnutí režimu a rozšiřuje hračku o cestující. Noc je v plánu samostatně, hra dnes nabízí Den a Večer.
 
 **Stav:** přeprava jedné postavičky mezi dvěma moly je hotová v [boats-passengers-mvp.md](boats-passengers-mvp.md). Zbytek tohoto dokumentu popisuje širší návrh; váhy, více cestujících a samostatná chůze po molu zůstávají odložené.
 

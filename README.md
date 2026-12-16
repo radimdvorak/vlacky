@@ -1,5 +1,7 @@
 # Vláčky
 
+**Česky** | [English](#english)
+
 Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou tu body, prohrávání ani povinné úkoly: dítě si postaví vlastní svět a hraje si s ním. Pro Android tablet a Windows PC, zdarma a bez reklam.
 
 **[Stáhnout pro Android a Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [Jak se hraje](docs/hrani.md) · [Novinky](CHANGELOG.md) · [Soukromí](PRIVACY.md) · [Jak přispět](CONTRIBUTING.md) · [Licence MIT](LICENSE)
@@ -10,12 +12,6 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 | --- | --- |
 | ![Totéž ve 3D z nadhledu](docs/images/3d-nadhled.png) | ![Pohled zpoza vláčku u přejezdu](docs/images/vlak.png) |
 | ![Pohled z autobusu na silnici a vlak za přejezdem](docs/images/auto.png) | ![Pohled z loďky na jezero a molo](docs/images/lodka.png) |
-
-## English
-
-*Vláčky* ("Little Trains") is a calm, open-ended building game for children: lay tracks and roads, shape the landscape and watch trains, cars and boats come to life. No scores, no losing, no tasks. For Android tablets and Windows PCs; free and ad-free. The game texts are in Czech; most controls are pictures.
-
-**[Download for Android and Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [Privacy](PRIVACY.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE)
 
 ## Co v ní je
 
@@ -188,4 +184,183 @@ Hra při aktualizaci ověřuje podpis manifestu, adresu, verzi, velikost a SHA-2
 
 Kód, grafika i hudba jsou pod licencí [MIT](LICENSE). Ikony [Tabler Icons](https://tabler.io/icons) mají vlastní licenci MIT ([`assets/icons/tabler/LICENSE`](assets/icons/tabler/LICENSE)); samostatný offline hvězdný katalog (`data/astronomy/hyg_stars.bin`, odvozený z HYG Database v4.1) je šířen pod licencí CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); mapa povrchu Měsíce pochází z NASA SVS CGI Moon Kit (volné dílo), Mléčná dráha z NASA SVS Deep Star Maps 2020 (volné dílo, data Gaia DR2: ESA/Gaia/DPAC) a výpočty poloh Měsíce, planet a Jupiterových měsíců vycházejí z Astronomy Engine (MIT); spojnice souhvězdí pocházejí ze Stellaria (CC BY-SA 4.0), ilustrace souhvězdí od Johana Meurise jsou pod Free Art License 1.3, textury planet pro dalekohled ze Solar System Scope (CC BY 4.0) a české hlasové názvy z hlasu Piper `cs_CZ-jirka-medium` (CC0, základ CC BY 4.0), viz [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt); Sentry SDK se stahuje až při sestavení a řídí se svou licencí.
 
-Code, graphics and music are released under the [MIT License](LICENSE); the standalone star catalog data file (`data/astronomy/hyg_stars.bin`, derived from HYG Database v4.1) is licensed under CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); the Moon surface map comes from NASA SVS CGI Moon Kit (public domain), the Milky Way texture from NASA SVS Deep Star Maps 2020 (public domain, Gaia DR2 data: ESA/Gaia/DPAC), the Moon, planet and Galilean moon ephemerides are ported from Astronomy Engine (MIT); constellation lines come from Stellarium (CC BY-SA 4.0), constellation art by Johan Meuris is under the Free Art License 1.3, telescope planet textures from Solar System Scope (CC BY 4.0) and Czech voice names from the Piper voice `cs_CZ-jirka-medium` (CC0, base model CC BY 4.0), see [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt).
+---
+
+## English
+
+[← Česky](#vláčky)
+
+*Vláčky* ("Little Trains") is a calm, open-ended building game for children: lay tracks and roads, shape the landscape and watch trains, cars and boats come to life. No scores, no losing, no tasks. For Android tablets and Windows PCs; free and ad-free. The game texts are in Czech; most controls are pictures.
+
+**[Download for Android and Windows](https://github.com/radimdvorak/vlacky-releases/releases/latest)** · [How to play](docs/hrani.md) · [News](CHANGELOG.md) · [Privacy](PRIVACY.md#english) · [Contributing](CONTRIBUTING.md#english) · [MIT License](LICENSE)
+
+### What's inside
+
+- Drawing tracks and roads with a finger, switches, bridges, tunnels and level crossings. The optional Grid (right-angled, or also with 45° diagonals) helps with regular streets, Magnet snaps houses to roads, Pavement adds pavements along the road, and in the Pavement tool a tap on a road creates a pedestrian crossing.
+- Trains with wagons, stations, cargo and passengers; cars, buses and sailing boats.
+- Houses, gardens, playgrounds, streams and ponds; seasons (including automatic changes), weather, morning, day, evening and night (including automatically passing time) with real stars, the Milky Way, planets, the Sun and the Moon with its phases.
+- A 3D view of the landscape, from the vehicle cab or behind the figures; the figures and little animals walk in it and move their legs.
+- Night-sky observation in 3D: constellation pictures on real stars, a compass and a telescope for the Moon, planets and the Pleiades.
+- Undo/Redo for every edit and automatic saving.
+- Settings for parents (sound, updates, error reporting, world sharing) are protected by holding the button, and sending is off by default.
+
+Detailed controls: **[How to play](docs/hrani.md)**.
+
+### Installation
+
+**Android:** Android 8 or newer, arm64 processor.
+
+1. On the tablet, open the link to the latest release and download `Vlacky-<version>.apk` from **Assets**.
+2. Open the downloaded file; if Android asks, allow installation from the browser.
+3. Choose **Instalovat** (Install) and **Otevřít** (Open).
+
+The game checks for new versions shortly after launch and when you return to the app or its window; repeated returns check at most once a minute. During continuous play it checks every six hours. A new version is marked by an orange dot on the **☰ menu**; a manual check is at **☰ → Aktualizace** (Updates). On Android and Windows the game offers to download and install the update, and it saves the layout before installing. On Windows it downloads and verifies the MSI; after you press **Instalovat** (Install), the game closes and the installer opens. When it has finished, start the game from the Start menu. For older releases without the MSI verification data, the game opens the release page.
+
+**Windows:** Windows 10/11, 64-bit. Download and run the installer `Vlacky-<version>-windows-x64.msi`. It installs the game for the current user without administrator rights and adds it to the Start menu. A newer MSI replaces an older installation; you can uninstall it through Windows Settings. The saved layout is kept.
+
+If the installer cannot be opened directly from the game, close the game, download the MSI from the link to the latest release and run it manually. The original installation does not need to be uninstalled.
+
+Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `Vlacky.exe`; `Vlacky.pck` must stay next to it. The MSI and EXE are not yet signed with Authenticode. Both variants use the same saved layout in Godot's user data.
+
+### Saving
+
+The game saves changes in the background after 2 s of quiet, at most once every 10 s. Movement of vehicles and the camera alone is captured about every 30 s; an unchanged, standing scene creates no snapshot. The world is in `user://world.json`, with a backup `world.json.bak`. Before sleep, closing or installing an update, the last completed edit is saved immediately. After launch, trains and cars stand still until the child taps them. Older saved worlds are converted automatically. If the file is damaged and has no valid backup, the game does not overwrite it and reports that changes are not being saved for now.
+
+### Error reporting
+
+In the **☰ → Hlášení chyb** (Error reporting) menu, an adult can allow or turn off sending technical diagnostics to the Sentry service. The default is off. The consent is stored separately from the layout. Without a configured project, nothing is sent. Reports contain the error, device data, object counts, the 3D camera state and a limited history of actions; they do not include the saved world, screenshots, ordinary logs or GDScript local variables.
+
+### Development
+
+Godot 4.7 (Standard): open `project.godot` and press F5. The rules for work and verification are in [AGENTS.md](AGENTS.md).
+
+#### Crash diagnostics
+
+The Android and Windows exports automatically prepare the Sentry SDK 2.5.0 with a verified SHA-256 in a temporary working directory. The project DSN can be passed with `-SentryDsn` or the `SENTRY_DSN` variable; for development in the editor, `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` prepares the SDK. The downloaded binaries in `addons/sentry/` are not committed. [Sentry setup and a crash test on a phone](work/crash-reporting.md).
+
+#### World sharing
+
+When **Posílání** (sharing) is on, the game encrypts the world on the device with the public key from `diagnostics/worlds-public.pem` (RSA + AES-256 + HMAC) and sends it by `POST` to a proxy in Cloudflare Workers ([`server/upload-worker`](server/upload-worker/README.md)). The worker checks the shape of the envelope and its limits and stores it in the private repository `radimdvorak/vlacky-svety` as `worlds/<device>/<file>.json`. The game contains no token, only the public address of the worker in `diagnostics/upload.json` (`{"endpoint": "https://…/v1/worlds"}`); with an empty address, sharing cannot be turned on. On a development PC the address can be overridden with the `VLACKY_UPLOAD_ENDPOINT` variable (for example `http://localhost:8787/v1/worlds` for `wrangler dev`). `tools/world-key.ps1` creates the private key only in `%LOCALAPPDATA%\Vlacky\world-key` (back it up to Bitwarden), and worlds are decrypted with it by `tools/decrypt-worlds.ps1 -Source <folder> -Output <folder>`.
+
+#### Tests
+
+```powershell
+# once per computer (applies to new terminals; run.ps1 also loads it in terminals that are already open):
+[Environment]::SetEnvironmentVariable('GODOT_CONSOLE', 'C:\cesta\Godot_console.exe', 'User')
+.\tests\run.ps1                    # Quick: short cross-section
+.\tests\run.ps1 -Profile Play      # integration scenarios of play
+.\tests\run.ps1 -Profile Full      # all regression suites
+.\tests\run.ps1 -Suite zoom        # one suite
+.\tests\run.ps1 -List              # profiles and suites
+```
+
+Each suite has its own time limit (about three times its measured duration, `$suiteTimeouts` in `tests/run.ps1`); `-TimeoutSeconds` overrides it for all suites. Logs and `results.json` are created in the system temporary directory. On GitHub, [`tests.yml`](.github/workflows/tests.yml) runs the `Full` profile on Windows for every pull request and every push to `main`, and the tests of the [upload worker](server/upload-worker/README.md) on Ubuntu; after a failure it attaches the game's logs to the run. Every night, [`nightly.yml`](.github/workflows/nightly.yml) also runs the exploratory building simulation (`tools/simulate_building.ps1`) with both fixed and daily-changing seeds and, if it finds something, saves the logs with a replay file. In parallel it runs the `Story` profile (on failure it saves its logs) and the exploratory live-play simulation (`tools/simulate_play.ps1`) with fixed and daily seeds for the `Town`, `Generated`, `RoadsStress` and `Village` profiles (on failure it saves its logs). A manual run of the workflow lets you choose a specific profile, seeds and number of steps for a targeted reproduction. Tests never overwrite the real saved layout. The PC benchmark is `tools/performance_probe.ps1`, optionally with `-Extended` for play, saving, building previews and navigation. [Measurement results and limitations](work/performance-report.md). `tools/simulation_probe.ps1` measures the shared simulation in a larger world at a fixed step: the times of trains, buildings and cars, the counts of expensive queries and a fingerprint of positions; `-Baseline <directory>` compares the positions with an earlier run. `tools/draw_probe.gd` (the real renderer) breaks down the 2D drawing in the same world into draw calls and triangles by layer; `-- --capture=<png>` saves a detail for comparing the look.
+
+The exploratory building simulation uses real mouse and touch input, repeatable seeds and checks of geometry, pedestrian networks, building aids (Grid, Magnet, automatic pavements, footbridges, access paths, rows of lamps and moves with the Hand), network traversal, cancelling of moves and Undo/Redo. It runs separately, outside `Full`; a finding returns exit code 1, and a run error or timeout returns exit code 2. Before each step it saves the procedure, the states before and after, and a coverage summary to temp. [Current findings](work/building-simulation-report.md).
+
+```powershell
+.\tests\run.ps1 -Profile Simulation
+.\tools\simulate_building.ps1 -Seeds 731,2026,42 -Steps 80
+.\tools\simulate_building.ps1 -Replay tests\fixtures\construction\road-middle-join.json -Render
+.\tools\simulate_building.ps1 -Seeds 2026 -Steps 60 -ProfileRoads
+.\tools\simulate_building.ps1 -SelfTest
+```
+
+`-Render` checks the real drawing and saves PNGs of the findings to temp. `-ProfileRoads` adds `road-profile.json` with the times of planning, checks and restoration of roads for each operation; nested times are not added together. The simulation has no sound and has saving of the game switched off. Further building situations and rules can be added in `tests/simulation/actions.gd` and `tests/simulation/audit.gd`.
+
+Snapshots for the README are produced by `tools/readme_shots.gd` in the real game (it needs rendering, not `--headless`) from a **copy** of the saved world: `godot --path . --resolution 1600x900 --script res://tools/readme_shots.gd -- --world=<copy>/world.json --output=<folder>`; saving is off, and the script refuses paths inside `user://`.
+
+The exploratory story simulation of the figures advances in fixed steps and watches each figure: whether someone walks for a long time, does not arrive, waits for a train that leaves, or leaves a crate lying. It also watches the child's inputs into a running story: Undo and Redo, saving and loading while walking, removing or deleting a target, a full crowd, winter and pause, tapping in 3D, a long run, and stories with automatic pavements, footbridges over streams and moves with the Hand. It runs outside `Full`; a finding returns exit code 1. New situations and watchers are added in `tests/story_simulation_test.gd`.
+
+```powershell
+.\tests\run.ps1 -Profile Story
+```
+
+On a connected tablet, use this for every measurement:
+
+```powershell
+.\tools\performance_android.ps1 -KeepInstalled
+```
+
+The separate measuring app `cz.vlacky.hra.benchmark` runs without sound and keeps the real layout. `-KeepInstalled` leaves it installed after the measurement; the next run updates it with `adb install -r`. Without this switch the script uninstalls it, and the next time it installs it again, which can repeatedly trigger Family Link notices about a new app. Keep the general installation notices on; whether turning off the notices for benchmark updates is acceptable must be verified on the tablet. The `-Apk` parameter repeats the measurement with the same built benchmark; use it with `-KeepInstalled` as well.
+
+#### 3D experiment for PC
+
+A separate scene offers 2D building, a 3D bird's-eye view and the locomotive cab over the same simulation. Run `.\tools\experiment-3d.ps1`; saving is off. [Controls, limitations and verification](experiments/view3d/README.md). [Comparison of lamp lighting techniques](experiments/lamps/README.md) runs on PC (`tools/lamps-pc.ps1 -Hybrid`) and on Android (`tools/experiment-3d-android.ps1 -Profile lamps -KeepInstalled -Device <device>`).
+
+#### Android: build and install via adb
+
+You need Godot 4.7.2 with export templates, JDK 17 and the Android SDK. The tools remember the verified paths in `%LOCALAPPDATA%\Vlacky\android-tools.json`.
+
+```powershell
+.\tools\android.ps1 -InstallTemplates -Check    # once: Android templates
+.\tools\android.ps1 -InitializeSigning         # once: release keys
+.\tools\android.ps1 -Release -Install          # builds, installs via adb and launches
+.\tools\android.ps1 -Release -Install -Device IP:PORT
+.\tools\install-android.ps1 -Apk C:\cesta\Vlacky-0.11.2.apk
+```
+
+- On the tablet, enable USB debugging and confirm the computer; `unauthorized` means the dialog has not been confirmed.
+- Installation uses `adb install -r` and never uninstalls the app.
+- The private keys are in `%LOCALAPPDATA%\Vlacky\signing\`, outside Git. Without them, compatible updates cannot be released. Create a backup with `tools/backup-android-signing.ps1 -Output C:\bezpecna-slozka\vlacky-signing.zip`.
+- **Moving from an old debug installation:** do not uninstall it by hand, because you would delete the layout. Use `tools/install-android.ps1 -Apk … -MigrateDebug`: it first backs up the world to `%LOCALAPPDATA%\Vlacky\backups\`, verifies it, and the new app takes it over on its first launch.
+
+#### Windows: build
+
+Godot 4.7.2 and the Windows export templates are enough; the MSI is built with Windows components (`WindowsInstaller.Installer`, `makecab.exe`). Neither the JDK nor the Android SDK is used for the standalone Windows build.
+
+```powershell
+.\tools\windows.ps1 -InstallTemplates -Check    # once: Windows x64 templates
+.\tools\windows.ps1 -Version 0.11.2 -OutputDirectory C:\vystup\Vlacky-0.11.2-windows-x64
+```
+
+This creates the game folder and the MSI and ZIP next to it. The build automatically verifies the exported EXE, the rendering and basic controls in an isolated layout; logs and a screenshot are in the system temp. The installer puts the game in `%LOCALAPPDATA%\Programs\Vlacky\`. `tools/test-windows-installer.ps1 -SourceDirectory C:\vystup\Vlacky-0.11.2-windows-x64` runs the checks of installation, update, rejection of an older version and uninstallation; it uses its own test identity and temporary folders and does not open the real layout.
+
+#### Building on GitHub
+
+The workflow [Sestavení desktopu](.github/workflows/build.yml) (Desktop build) can be started manually in Actions with the version `x.y.z`. Pull requests that change the build use the test version `0.0.2`. The artifacts of a run keep, for 7 days (for pull requests 2 days), the unsigned Windows x64 ZIP and MSI and an experimental Linux x86_64 `tar.gz` (Compatibility/OpenGL). The Windows build includes Sentry with error reporting off by default. The Linux package leaves out Sentry, because the SDK build script prepares native libraries only for Windows and Android.
+
+#### Releases
+
+The Android APK, the Windows MSI and ZIP, the signed update information for both platforms and the checksums are published together in the public [vlacky-releases](https://github.com/radimdvorak/vlacky-releases) repository; the source code is in the public repository `radimdvorak/vlacky`.
+
+A release is made primarily on GitHub with the workflow [Vydání](.github/workflows/release.yml) (Release). It is started manually from `main`, and it uses the signing keys only after the deployment has been approved. The setup and procedure are described in [work/release-actions.md](work/release-actions.md).
+
+1. In [CHANGELOG.md](CHANGELOG.md), move the news from **Nevydáno** (Unreleased) under `## [x.y.z] – date`.
+2. Tidy `README.md` and `PLAN.md` according to [AGENTS.md](AGENTS.md), commit and push to `main`.
+3. Start the release and approve **Review deployments** → `release` in the run:
+
+```powershell
+gh workflow run release.yml --repo radimdvorak/vlacky --ref main -f action=publish -f version=x.y.z
+# or action=draft (to try it out), then after the trial action=publish-draft
+```
+
+Fallback local release (without Actions, never at the same time as a run in Actions):
+
+```powershell
+.\tools\release.ps1 -Version x.y.z            # local build of both platforms
+.\tools\release.ps1 -Version x.y.z -Publish   # publication, optionally -Install for the tablet
+```
+
+The local script requires `gh`, `openssl` and the prerequisites of both builds. It runs Full, verifies the Windows export, and builds and signs the APK and `latest.json`. It first creates a draft and publishes it only after downloading and comparing all uploaded files by SHA-256. It refuses an unclean checkout, a change of commit during the run, a lower or existing version, and missing news in the changelog. It takes the notes from the changelog. The older `tools/release-android.ps1` remains for Android-only releases.
+
+The release listing shows the start time, duration and result of each step and of the whole run. For imports and exports of Godot it also shows the PID, the wait limit and the numbers of repeated attempts; command arguments are not written into the timing.
+
+When updating, the game verifies the signature of the manifest, the address, the version, the size and the SHA-256 of the file; on Android it also verifies the package and the signature of the APK. The installation is confirmed by Android or the Windows Installer. In the signed manifest, the MSI has its own data `windows.url`, `windows.size` and `windows.sha256`.
+
+#### Structure
+
+- `scripts/main.gd`: entry point, coordination of the world and saving.
+- `scripts/world_state.gd`: shared state and the data interface for the different views ([description](work/world-state.md)).
+- `scripts/track*.gd`, `rail_*.gd`: tracks, connecting, deleting, switches and building.
+- `scripts/train.gd`, `station.gd`, `cargo.gd`, `character_art.gd`: trains, stations, cargo and passengers.
+- `scripts/roads.gd`, `road_*.gd`: roads, junctions, level crossings and cars.
+- `scripts/streams.gd`, `landscape*.gd`, `world_generator.gd`: water, landscape and the random world.
+- `scripts/world_store.gd`, `history_state.gd`: saving with migration, and the Undo/Redo history.
+- `scripts/toolbar.gd`, `zoom_control.gd`, `ui/icons.gd`: toolbar, zoom and icons ([Tabler Icons](https://tabler.io/icons), MIT; [icon guide](assets/icons/README.md)).
+- `scripts/soundscape.gd`, `sounds/`: music and sounds ([origin of the sounds](sounds/README.md)).
+- `scripts/updates/`, `addons/android_updates/`, `tools/`: updates, the Android plugin and release tools.
+
+### License
+
+Code, graphics and music are released under the [MIT License](LICENSE); the standalone star catalog data file (`data/astronomy/hyg_stars.bin`, derived from HYG Database v4.1) is licensed under CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); the Moon surface map comes from NASA SVS CGI Moon Kit (public domain), the Milky Way texture from NASA SVS Deep Star Maps 2020 (public domain, Gaia DR2 data: ESA/Gaia/DPAC), the Moon, planet and Galilean moon ephemerides are ported from Astronomy Engine (MIT); constellation lines come from Stellarium (CC BY-SA 4.0), constellation art by Johan Meuris is under the Free Art License 1.3, telescope planet textures from Solar System Scope (CC BY 4.0) and Czech voice names from the Piper voice `cs_CZ-jirka-medium` (CC0, base model CC BY 4.0), see [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt). The Sentry SDK is downloaded only during the build and is governed by its own license.

@@ -148,7 +148,7 @@ Galaxy Tab A7 změřil `135bcead` a produkční `5fc4635` se stejnou verzí [ben
 | Mimo síť | Experiment, volně | 169,4–170,5 | 52,78–53,17 | 112 / 0 |
 | Mimo síť | Experiment, Mřížka | 159,1–163,5 | 55,72–55,97 | 112 / 0 |
 
-Volný tah je v obou scénách rychlejší než na původním `main`. Mřížka má u sítě více zamítnutých náhledů a nákladnější špičky při zvýrazňování překážek. Mimo síť ukazuje nižší P95 celého snímku a o něco dražší zpracování vstupu než volný tah v experimentu. P95 snímku při umisťování domu byl na původním `main` 20,7–21,0 ms a v experimentu 20,4–22,8 ms napříč třemi režimy. Srovnání vychází ze syntetické zátěže na jednom tabletu. Další měření a samostatné optimalizace jsou v [plánu](../PLAN.md#stavební-pomůcky).
+Volný tah je v obou scénách rychlejší než na původním `main`. Mřížka má u sítě více zamítnutých náhledů a nákladnější špičky při zvýrazňování překážek. Mimo síť ukazuje nižší P95 celého snímku a o něco dražší zpracování vstupu než volný tah v experimentu. P95 snímku při umisťování domu byl na původním `main` 20,7–21,0 ms a v experimentu 20,4–22,8 ms napříč třemi režimy. Srovnání vychází ze syntetické zátěže na jednom tabletu. Další měření a samostatné optimalizace jsou v [plánu](../PLAN.md#building-aids).
 
 ### Ověření etap A–D
 

@@ -275,6 +275,104 @@ class ContextMetricsTests(unittest.TestCase):
             context_metrics.measure_texts(agents, claude, self._workflow_text(include_vychozi=False), "new")
 
 
+class ContextMetricsLanguageTests(unittest.TestCase):
+    CZECH = {
+        "brief": "- **Zadání:**",
+        "base": "- **Výchozí revize:**",
+        "isolation": "- **Izolace:**",
+        "worker": "**Praktické závěry — pro pracovníka i vedoucího:**",
+        "leader": "**Praktické závěry — pro vedoucího:**",
+    }
+    ENGLISH = {
+        "brief": "- **Task brief:**",
+        "base": "- **Base revision:**",
+        "isolation": "- **Isolation:**",
+        "worker": "**Practical conclusions — for worker and lead:**",
+        "leader": "**Practical conclusions — for lead:**",
+    }
+
+    def _workflow(self, names):
+        return "\n".join([
+            "## 2. Rules",
+            "7. seven",
+            "8. eight",
+            "9. nine",
+            "",
+            "### 3.7 T",
+            names["brief"] + " A",
+            names["base"] + " B",
+            names["isolation"] + " C",
+            "",
+            "### 3.8 R",
+            "- intro",
+            "",
+            names["worker"],
+            "",
+            "- rule",
+            "",
+            names["leader"],
+            "",
+            "- lead only",
+            "",
+            "### 3.9 K",
+            "- `message_lead` only",
+            "",
+        ])
+
+    def _parts(self, text, cut):
+        return context_metrics.measure_texts("A\n", "C\n", text, cut)["worker"]["parts"]
+
+    def test_both_languages_select_the_same_lines(self):
+        for names in (self.CZECH, self.ENGLISH):
+            text = self._workflow(names)
+            lines = text.splitlines()
+            def span(first, last):
+                return context_metrics.span_bytes(lines[first - 1:last])
+            new = self._parts(text, "new")
+            self.assertEqual(new["s2_points_7_8"], span(2, 3))
+            self.assertEqual(new["s3_7_zadani_vychozi_revize_izolace"], span(7, 9))
+            self.assertEqual(new["s3_8_intro"], span(11, 13))
+            self.assertEqual(new["s3_8_practical_worker_leader"], span(14, 17))
+            self.assertEqual(new["s3_9_message_lead"], span(23, 23))
+            old = self._parts(text, "old")
+            self.assertEqual(old["s3_7_whole"], span(6, 10))
+            self.assertEqual(old["s3_8_intro"], span(11, 13))
+
+    def test_english_old_cut_ends_at_the_validated_worker_heading(self):
+        text = self._workflow(self.ENGLISH)
+        decoy = text.replace("- intro\n", "- intro\n**Practical conclusions from the previous stage:**\n")
+        self.assertNotEqual(decoy, text)
+        extra = context_metrics.line_bytes("**Practical conclusions from the previous stage:**")
+        self.assertEqual(self._parts(decoy, "old")["s3_8_intro"], self._parts(text, "old")["s3_8_intro"] + extra)
+
+    def _assert_fails(self, text, cuts, message):
+        for cut in cuts:
+            with self.subTest(cut=cut, message=message):
+                with self.assertRaisesRegex(_common.AuditError, message):
+                    self._parts(text, cut)
+
+    def test_incomplete_sets_fail(self):
+        for language, names in (("Czech", self.CZECH), ("English", self.ENGLISH)):
+            text = self._workflow(names)
+            # A Czech old cut measures whole 3.7 and tolerates early revisions.
+            cuts = ("new",) if language == "Czech" else ("old", "new")
+            for key in ("brief", "base", "isolation"):
+                self._assert_fails(text.replace(names[key], "- **Other:**"), cuts, "bullets not found")
+            self._assert_fails(text.replace(names["worker"], "text"), cuts, "worker.leader not found")
+            self._assert_fails(text.replace(names["leader"], "text"), cuts, "for leader not found")
+            self._assert_fails(text.replace("8. eight\n", ""), ("old", "new"), "point 8 not found")
+            self._assert_fails(text.replace("`message_lead`", "lead"), ("new",), "message_lead")
+
+    def test_mixed_and_unknown_labels_fail(self):
+        for key in self.CZECH:
+            for base, other in ((self.CZECH, self.ENGLISH), (self.ENGLISH, self.CZECH)):
+                self._assert_fails(self._workflow({**base, key: other[key]}), ("old", "new"), "mixed")
+        unknown = {key: "- **Other %s:**" % key for key in self.CZECH}
+        self._assert_fails(self._workflow(unknown), ("old", "new"), "no known Czech or English labels")
+        reworded = self._workflow(self.ENGLISH).replace("for worker and lead", "for workers and leads")
+        self._assert_fails(reworded, ("old", "new"), "worker.leader not found")
+
+
 @unittest.skipUnless(shutil.which("git"), "git is not installed")
 class GitFixtureTests(unittest.TestCase):
     def test_rev_reads_git_blobs_without_checkout(self):
