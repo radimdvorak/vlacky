@@ -166,13 +166,13 @@ Quotas (`usage_limits`, shared accounts): Codex week 72 → 76%, Claude week 38 
 
 Includes 2026-12-15 Stage IV finalization + Maintenance VIII-A through VIII-F (49 sessions total; snapshot taken before VIII-F final Sol review):
 
-| Client | Sessions | Requests | Uncached input | Cache read | Cache write | Output (of it reasoning) | Tool calls | Delegations |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Antigravity | 3 | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
-| Claude Code | 16 | 1,177 | 151,381 | 207,144,692 | 4,847,162 | 1,546,427 (partial 462,136 in 13/16) | 1,131 | 89 |
-| Codex | 12 | 240 | 1,446,943 | 21,254,854 | 0 | 110,426 (20,129) | 219 | 0 |
-| Muse Code | 15 | 1,135 | 3,186,969 | 194,221,856 | 0 | 704,662 (287,957) | 1,371 | 0 |
-| OpenCode | 3 | 1,130 | 7,041,473 | 464,957,998 | 7,022 | 855,003 (1,272,830) | 2,258 | 0 |
+| Client | Sessions | Requests | Uncached input | Cache read | Cache write | Output | Reasoning | Tool calls | Delegations |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Antigravity | 3 | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| Claude Code | 16 | 1,177 | 151,381 | 207,144,692 | 4,847,162 | 1,546,427 | partial 462,136 (13/16) | 1,131 | 89 |
+| Codex | 12 | 240 | 1,446,943 | 21,254,854 | 0 | 110,426 | 20,129 | 219 | 0 |
+| Muse Code | 15 | 1,135 | 3,186,969 | 194,221,856 | 0 | 704,662 | 287,957 | 1,371 | 0 |
+| OpenCode | 3 | 1,130 | 7,041,473 | 464,957,998 | 7,022 | 855,003 | 1,272,830 | 2,258 | 0 |
 
 ### Recommendations for future development (for user approval)
 

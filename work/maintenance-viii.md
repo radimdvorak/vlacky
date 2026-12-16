@@ -648,7 +648,7 @@ Lineup: lead Gemini 4 Neon Medium (Antigravity), independent final reviewer GPT-
 | Mandatory lead AI context (`context_metrics.py`) | 31,723 B (Czech) | **25,095 B** (English; 22,543 B Czech after VIII-B) | Partially met (−20.9%, above 22,000 B estimate) |
 | Mandatory worker AI context (`--cut old` / `--cut new`) | 10,065 B / — | 12,082 B / **11,970 B** | **Not met** vs. ≲ 9,300 B target (deliberate rule completeness + English) |
 | Test suites (`Full`) | 14 suites (`view` monolith 6,806 L) | **18 suites** (`view` split into 5 + `perf_timing`, LPT order, `Astronomy` & `Performance` profiles) | Met |
-| Regression checks (`Full`) | 16,595 | **16,731** (+136 net: C0, VIII-D split, VIII-C C1/edge cases; 0 missing vs. manifest) | Met |
+| Regression checks (`Full`) | 16,595 | **16,731** (+94 astronomy regression checks since VIII-D/E's 16,637; VIII-D split manifest `split-diff-534af74f.md` confirmed 0 missing checks across the post-C0 split with 6 timing checks moved to `Performance`) | Met |
 | Test speed (same-PC measurements only; cross-PC times not compared) | VIII-D PC baseline `53a7f57d`: `Full @3` 372.7 s, `UI @3` 203.2 s, `view @1` 199.8 s | VIII-D PC LPT: `Full @3` 396.8 s (+6.5%), `UI @3` 146.7 s (−27.8%), `Astronomy @3` 49.1 s (−75.4% vs `view`) | **Full target (−15..25%) not met**; targeted `UI`/`Astronomy` partially met |
 | Provenance & reproducibility | No commit/dirty/diff in `results.json`; `-ReuseInstalled` unchecked | `vlacky-benchmark-provenance/1`, APK SHA-256 + `.build.json` sidecar, `tools/preflight.ps1`, `user://` guard, ADB lock, Win32 job-object cleanup, `tools/audit/`, `tools/agent-metrics/` | Met |
 | Release tooling & CI | Manual draft checklist; PowerShell tool tests only | `tools/verify-release-draft.ps1` (115 tests), Python tool tests in `tests.yml`, 9/9 tool suites green (585 checks) | Met |
@@ -668,8 +668,10 @@ Lineup: lead Gemini 4 Neon Medium (Antigravity), independent final reviewer GPT-
 - **Unmet goals (stated explicitly):**
   - **`Full` speedup (−15 to −25%):** not met on the reference PC (`Full @3` +6.5%, `Full @4` +1.1%) because splitting `view` added 5 suite startups on a total-work-bound machine (97.5% worker utilization). Running `-Jobs 4` on a quiet machine remains ~24% faster than `-Jobs 3` (116.99 s on the VIII-C PC, not directly comparable with the slower VIII-D PC).
   - **Mandatory worker AI context (≲ 9,300 B):** not met (10,065 → 11,970 B new cut) by deliberate decision to retain all 78 binding rules (`work/ai-rules-map.md`) rather than deleting operational safeguards.
+- **Unmeasured goals (controlled benchmark dropped):**
+  - **Token reduction (−20 to −30%) and lead-request reduction (−25 to −40%):** not measured as a before/after A/B because the standalone agent benchmark was dropped by user decision (2026-12-16).
 - **Deliberately deferred changes:**
-  - **C4 (non-blocking constellation illustrations):** live gameplay path in `scripts/view3d/constellation_layer.gd` is already non-blocking (`load_threaded_request` + `THREAD_LOAD_IN_PROGRESS` guard); Tab A7 `all_art` P95 24.67 ms / max 34.56 ms and `reselect` P95 35.33 ms show no artwork-loading hitch.
+  - **C4 (non-blocking constellation illustrations):** code audit of `scripts/view3d/constellation_layer.gd` confirms the live gameplay path is already non-blocking (`load_threaded_request` + `THREAD_LOAD_IN_PROGRESS` guard). On Galaxy Tab A7, `all_art` (enabled during the 90-frame setup window) measured P95 24.67 ms / max 34.56 ms, and `reselect` stayed within the 40 ms P95 limit at 35.33 ms with a 91.49 ms max whose specific cause is not isolated by the benchmark artifact; because no artwork-loading hitch is proven, C4 is deferred.
   - **Splitting `play_traffic`:** deferred because `Full` is total-work-bound (97.5% utilization); splitting would add startup overhead without shortening `Full`.
   - **Standalone A/B agent/language benchmark:** dropped by user decision (2026-12-16); English is the permanent standard.
 - **Remaining pre-release verification (before 0.42.0):**
@@ -691,7 +693,7 @@ Lineup: lead Gemini 4 Neon Medium (Antigravity), independent final reviewer GPT-
 - **Live-play simulation (`tools/simulate_play.ps1 -Profile Town -Seeds 101 -Steps 20`):** **94,928 checks, 0 failures**.
 - **Automated developer tool tests (9/9 PASS, 585 checks/tests):** `test-android-tools.ps1` (113), `test-benchmark-tools.ps1` (91), `test-verify-release-draft.ps1` (115), `test-release.ps1` (88), `test-manifest-tool.ps1` (26), `test-preflight-tools.ps1` (50), `tests/test-godot-import.ps1` (74), `tools/audit/test_audit_tools.py` (17), `tools/agent-metrics/test_agent_metrics.py` (11).
 - **Release pipeline readiness:**
-  - `tools/verify-release-draft.ps1 -Version 0.41.0 -AllowPublished` (read-only diagnostic): **17/17 checks PASS** (expected FAIL only on `release-draft` because `v0.41.0` is published; verifies `gh`, `openssl`, `apksigner`, `aapt`, `updates/release_public.pem`, certificate fingerprint, `SHA256SUMS.txt`, `latest.json`, `source-commit`, `origin/main` ancestry, and CI jobs).
+  - `tools/verify-release-draft.ps1 -Version 0.41.0 -AllowPublished` (read-only diagnostic, 18 checks): **17 PASS, 1 expected FAIL (`release-draft`), overall FAIL** (deliberately fails `release-draft` on a published release; verifies `gh`, `openssl`, `apksigner`, `aapt`, `updates/release_public.pem`, certificate fingerprint, `SHA256SUMS.txt`, `latest.json`, `source-commit`, `origin/main` ancestry, and CI jobs). Actual draft verification remains to be run when cutting `0.42.0`.
   - Signing keys: zero private keys/keystores in Git; only public keys (`updates/release_public.pem`, `diagnostics/worlds-public.pem`) are tracked.
   - `CHANGELOG.md` `## [Nevydáno]`: 2 Czech player-visible bullets (199 chars, well within 2,000-char limit; add ≤ 140-char release summary when cutting `0.42.0`).
 - **Devices:**
@@ -711,4 +713,4 @@ Detailed per-model observations and aggregate local telemetry (`tools/agent-metr
 
 ### Independent final review (GPT-6.2 Sol Medium, `readOnly: true`)
 
-*Pending — to be recorded after the final Sol review of this branch.*
+- **Round 1 (`2ce7084c..9879010c`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (overstated 0.42.0 readiness in `PLAN.md` and `17/17` wording for the 18-check `-AllowPublished` diagnostic; manifest coverage wording attached to the full VIII-A→VIII-F range instead of the VIII-D split; C4 hitch conclusion too strong given `all_art` 90-frame setup and `reselect` 91.49 ms max without isolated cause), 1 P3 (mark token/lead-request reduction goals explicitly unmeasured; separate `Output` and `Reasoning` columns in `work/ai-workflow-evidence.md`; record review result). All findings incorporated in the follow-up commit and sent for targeted re-verification.
