@@ -260,20 +260,55 @@ function Test-ReleaseVerifyLatestManifest {
     return New-ReleaseVerifyCheck 'latest-manifest' $status $detail
 }
 
-# CI evidence required for the source commit (derived from .github/workflows):
-# - release.yml (workflow_dispatch) is the run that tests, builds and signs the draft; its job
-#   'Podepsat a publikovat' is what creates it. A publish-draft run of the same file skips that job.
-# - the jobs of tests.yml must have really run: either called by release.yml ('Testy / ...') or from
-#   a push run. A push run alone is not enough (documentation-only release commits are path-ignored).
+# CI evidence required for the source commit (derived from .github/workflows): one completed successful
+# release.yml run (workflow_dispatch) whose latest attempt itself contains all of these successful jobs:
+# - 'Podepsat a publikovat' creates the draft; a publish-draft run of the same file skips it.
+# - the two 'Testy / ...' jobs are tests.yml as called by that run; same-named checks of other runs or
+#   suites prove nothing about the draft.
 # build.yml and nightly.yml are not release gates; their failures still fail the check.
 function Get-ReleaseVerifyRequiredCi {
     return [pscustomobject]@{
-        Workflows = @(@{ Path = '.github/workflows/release.yml'; Event = 'workflow_dispatch' })
-        Jobs = @(
-            @{ Label = 'Podepsat a publikovat'; Names = @('Podepsat a publikovat') },
-            @{ Label = 'Hra (Godot, Windows)'; Names = @('Testy / Hra (Godot, Windows)', 'Hra (Godot, Windows)') },
-            @{ Label = 'Upload worker (Ubuntu)'; Names = @('Testy / Upload worker (Ubuntu)', 'Upload worker (Ubuntu)') }
-        )
+        Path = '.github/workflows/release.yml'
+        Event = 'workflow_dispatch'
+        Jobs = @('Podepsat a publikovat', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
+    }
+}
+
+# Successful release.yml runs of the commit whose jobs have to be fetched, keyed 'run id/attempt'.
+function Get-ReleaseVerifyReleaseRuns {
+    param($WorkflowRunPages, [string]$SourceCommit)
+    $required = Get-ReleaseVerifyRequiredCi
+    foreach ($item in @((Merge-ReleaseVerifyCiPages $WorkflowRunPages 'workflow_runs').Items)) {
+        if ($null -eq $item) { continue }
+        if ([string](Get-ReleaseVerifyProp $item 'head_sha') -cne $SourceCommit) { continue }
+        if ((([string](Get-ReleaseVerifyProp $item 'path')) -replace '@.*$', '') -cne $required.Path) { continue }
+        if ([string](Get-ReleaseVerifyProp $item 'event') -cne $required.Event) { continue }
+        if ([string](Get-ReleaseVerifyProp $item 'status') -cne 'completed' -or [string](Get-ReleaseVerifyProp $item 'conclusion') -cne 'success') { continue }
+        $id = [string](Get-ReleaseVerifyProp $item 'id')
+        $attempt = [string](Get-ReleaseVerifyProp $item 'run_attempt')
+        $valid = $id -match '^\d+$' -and $attempt -match '^\d+$'
+        [pscustomobject]@{ Id = $id; Attempt = $attempt; Key = $(if ($valid) { "$id/$attempt" } else { '' }) }
+    }
+}
+
+# Reasons why this run attempt is not the required evidence; nothing returned means it is.
+function Test-ReleaseVerifyReleaseJobs {
+    param($Run, $JobPages, [string]$SourceCommit)
+    $label = "release.yml run $($Run.Id) attempt $($Run.Attempt)"
+    if (-not $Run.Key) { return "$label lacks a numeric id or run_attempt" }
+    if ($null -eq $JobPages) { return "jobs of $label unavailable" }
+    $jobs = Merge-ReleaseVerifyCiPages $JobPages 'jobs'
+    if ($jobs.Problems.Count -gt 0) { return "jobs of ${label}: $($jobs.Problems -join ', ')" }
+    $passed = @{}
+    foreach ($job in @($jobs.Items)) {
+        if ([string](Get-ReleaseVerifyProp $job 'run_id') -cne $Run.Id -or [string](Get-ReleaseVerifyProp $job 'run_attempt') -cne $Run.Attempt -or
+            [string](Get-ReleaseVerifyProp $job 'head_sha') -cne $SourceCommit) { return "jobs of $label contain an item of another run, attempt or commit" }
+        if ([string](Get-ReleaseVerifyProp $job 'status') -ceq 'completed' -and [string](Get-ReleaseVerifyProp $job 'conclusion') -ceq 'success') {
+            $passed[[string](Get-ReleaseVerifyProp $job 'name')] = $true
+        }
+    }
+    foreach ($name in (Get-ReleaseVerifyRequiredCi).Jobs) {
+        if (-not $passed.ContainsKey($name)) { "$label has no successful job '$name'" }
     }
 }
 
@@ -307,7 +342,8 @@ function Merge-ReleaseVerifyCiPages {
 }
 
 function Test-ReleaseVerifyCiResults {
-    param($CheckRunPages, $WorkflowRunPages, [string]$SourceCommit)
+    # ReleaseJobPages: @{ 'run id/attempt' = pages of actions/runs/{id}/attempts/{attempt}/jobs }.
+    param($CheckRunPages, $WorkflowRunPages, $ReleaseJobPages, [string]$SourceCommit)
     $checks = Merge-ReleaseVerifyCiPages $CheckRunPages 'check_runs'
     $runs = Merge-ReleaseVerifyCiPages $WorkflowRunPages 'workflow_runs'
     $missing = [Collections.Generic.List[string]]::new()
@@ -316,9 +352,6 @@ function Test-ReleaseVerifyCiResults {
     $skipped = 0
     $failedNames = [Collections.Generic.List[string]]::new()
     $pendingNames = [Collections.Generic.List[string]]::new()
-    $passedJobs = @{}
-    $passedWorkflows = @{}
-    $required = Get-ReleaseVerifyRequiredCi
     foreach ($source in @(
             @{ Kind = 'check'; Items = @($checks.Items) },
             @{ Kind = 'workflow'; Items = @($runs.Items) })) {
@@ -333,30 +366,23 @@ function Test-ReleaseVerifyCiResults {
             $status = [string](Get-ReleaseVerifyProp $item 'status')
             $conclusion = [string](Get-ReleaseVerifyProp $item 'conclusion')
             if ($conclusion -ceq 'skipped') { $skipped++; continue }
-            if ($conclusion -ceq 'success' -and $status -ceq 'completed') {
-                $success++
-                if (-not $head) { continue }
-                if ($source.Kind -eq 'check') { $passedJobs[$name] = $true }
-                else {
-                    $path = ([string](Get-ReleaseVerifyProp $item 'path')) -replace '@.*$', ''
-                    $passedWorkflows["$path|$([string](Get-ReleaseVerifyProp $item 'event'))"] = $true
-                }
-                continue
-            }
+            if ($conclusion -ceq 'success' -and $status -ceq 'completed') { $success++; continue }
             if (-not $conclusion -or $status -cne 'completed') { $pendingNames.Add("$name [$status/$conclusion]"); continue }
             $failedNames.Add("$name [$conclusion]")
         }
     }
-    foreach ($workflow in $required.Workflows) {
-        if (-not $passedWorkflows.ContainsKey("$($workflow.Path)|$($workflow.Event)")) {
-            $missing.Add("no completed successful $($workflow.Event) run of $($workflow.Path)")
-        }
+    $required = Get-ReleaseVerifyRequiredCi
+    $candidates = @(Get-ReleaseVerifyReleaseRuns $WorkflowRunPages $SourceCommit)
+    $reasons = [Collections.Generic.List[string]]::new()
+    $evidence = $null
+    foreach ($run in $candidates) {
+        $pages = if ($run.Key) { Get-ReleaseVerifyProp $ReleaseJobPages $run.Key } else { $null }
+        $problems = @(Test-ReleaseVerifyReleaseJobs $run $pages $SourceCommit)
+        if ($problems.Count -eq 0) { $evidence = $run; break }
+        foreach ($problem in $problems) { $reasons.Add($problem) }
     }
-    foreach ($job in $required.Jobs) {
-        if (@($job.Names | Where-Object { $passedJobs.ContainsKey($_) }).Count -eq 0) {
-            $missing.Add("no completed successful job '$($job.Label)'")
-        }
-    }
+    if ($candidates.Count -eq 0) { $missing.Add("no completed successful $($required.Event) run of $($required.Path)") }
+    elseif ($null -eq $evidence) { foreach ($reason in $reasons) { $missing.Add($reason) } }
     if ($failedNames.Count -gt 0 -or $pendingNames.Count -gt 0) {
         $issues = [Collections.Generic.List[string]]::new()
         if ($failedNames.Count -gt 0) { $issues.Add('failing: ' + (($failedNames | Select-Object -Unique) -join ', ')) }
@@ -366,7 +392,7 @@ function Test-ReleaseVerifyCiResults {
     if ($missing.Count -gt 0) {
         return New-ReleaseVerifyCheck 'ci-results' 'UNVERIFIED' ("CI evidence incomplete for commit ${SourceCommit}: " + (($missing | Select-Object -Unique) -join '; '))
     }
-    return New-ReleaseVerifyCheck 'ci-results' 'PASS' "required release.yml run and jobs succeeded for $SourceCommit ($success successful CI results, $skipped skipped), no failing or pending"
+    return New-ReleaseVerifyCheck 'ci-results' 'PASS' "release.yml run $($evidence.Id) attempt $($evidence.Attempt) has the required jobs for $SourceCommit ($success successful CI results, $skipped skipped), no failing or pending"
 }
 
 function Test-ReleaseVerifyDraft {

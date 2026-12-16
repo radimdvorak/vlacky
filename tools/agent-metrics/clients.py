@@ -61,15 +61,25 @@ class UnsupportedFormat(Exception):
     """The selected file/storage does not contain a recognized client format."""
 
 
-# Model names come from local records as free text; only recognized labels are written out.
-MODEL_LABEL_RE = re.compile(
-    r"(?:(?:anthropic|openai|google|meta|meta-llama|deepseek|moonshotai|qwen|mistralai|x-ai|z-ai|openrouter|opencode)/)?"
-    r"(?:claude|sonnet|opus|haiku|fable|gpt|o[1-9]|codex|gemini|gemma|muse|deepseek|kimi|qwen|glm|grok|llama|"
-    r"mistral|devstral|minimax|opencode|big-pickle|other|"
-    r"seaglass|hungerg|subq|step|hy4|beam)"
-    r"(?:-[a-z0-9._]+)*(?::[a-z0-9]+)?(?:\[[a-z0-9]+\])?",
-    re.IGNORECASE,
-)
+# Model names come from local records as free text, so only exact public labels are written out
+# (Claude Code, Codex, Antigravity, Muse and the `opencode models` catalog, plus retired OpenCode
+# offerings). Anything else is UNRECOGNIZED_MODEL; add new public labels here.
+MODEL_CATALOG = frozenset("""
+    claude-fable-5-2 claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5
+    claude-fable-5-2[1m] claude-opus-5-5[1m] claude-sonnet-5-5[1m] claude-haiku-5-5[1m]
+    gpt-5.3-codex gpt-5.3-codex-spark gpt-5.4-mini gpt-5.4-nano gpt-5.5 gpt-5.5-pro gpt-5.6-terra
+    gpt-6-luna gpt-6.1-terra gpt-6.2-astra gpt-6.2-sol gpt-6.3-astra
+    gemini-3.5-flash-lite gemini-3.8-flash gemini-4-hydrogen gemini-4-neon
+    muse-ember-1.0 muse-ember-1.1 muse-ember-1.1-free
+    deepseek-v4-pro deepseek-v4.1-flash deepseek-v4.1-flash-fast deepseek-v4.1-flash-free
+    deepseek-v4.1-flash-ultra-fast
+    glm-5.3 glm-5.3-flash glm-5.4 kimi-k3 kimi-k3.1-pro qwen3.8-flash qwen3.8-omni-flash
+    minimax-m3 minimax-m3.1-flash minimax-m4 mimo-v2.6-flash mimo-v2.6-flash-free mimo-v2.6-pro
+    grok-4.7 grok-build-0.1 mistral-large-4 longcat-2.5 step-5 hy4-flash hy4-flash-free
+    nemotron-3.5-lightning-free nemotron-3.5-super-vl-free
+    amazon-ergo-1.0 beam-contributor big-pickle flint-v1.1-free hungerg-free iceman-free
+    seaglass-alpha-free subq-savant-1.4-free tidepool-alpha-free
+""".split())
 UNRECOGNIZED_MODEL = "unrecognized"
 
 
@@ -77,10 +87,7 @@ def model_label(model: Any) -> str:
     """Validate a model name or a ", "-joined list of them."""
     if not isinstance(model, str) or not model:
         return UNAVAILABLE
-    labels = {
-        part if len(part) <= 64 and MODEL_LABEL_RE.fullmatch(part) else UNRECOGNIZED_MODEL
-        for part in model.split(", ")
-    }
+    labels = {part if part in MODEL_CATALOG else UNRECOGNIZED_MODEL for part in model.split(", ")}
     return ", ".join(sorted(labels))
 
 
