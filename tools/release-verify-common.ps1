@@ -301,7 +301,9 @@ function Test-ReleaseVerifyReleaseJobs {
     if ($jobs.Problems.Count -gt 0) { return "jobs of ${label}: $($jobs.Problems -join ', ')" }
     $passed = @{}
     foreach ($job in @($jobs.Items)) {
-        if ([string](Get-ReleaseVerifyProp $job 'run_id') -cne $Run.Id -or [string](Get-ReleaseVerifyProp $job 'run_attempt') -cne $Run.Attempt -or
+        # The attempt is bound by the endpoint; GitHub may omit run_attempt on jobs, so only a conflicting one is rejected.
+        $jobAttempt = [string](Get-ReleaseVerifyProp $job 'run_attempt')
+        if ([string](Get-ReleaseVerifyProp $job 'run_id') -cne $Run.Id -or ($jobAttempt -and $jobAttempt -cne $Run.Attempt) -or
             [string](Get-ReleaseVerifyProp $job 'head_sha') -cne $SourceCommit) { return "jobs of $label contain an item of another run, attempt or commit" }
         if ([string](Get-ReleaseVerifyProp $job 'status') -ceq 'completed' -and [string](Get-ReleaseVerifyProp $job 'conclusion') -ceq 'success') {
             $passed[[string](Get-ReleaseVerifyProp $job 'name')] = $true

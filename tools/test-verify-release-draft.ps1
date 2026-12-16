@@ -156,6 +156,13 @@ foreach ($foreign in @((New-CiJob 'x' -RunId 8), (New-CiJob 'x' -Attempt 2), (Ne
     $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage ($okReleaseJobs + $foreign))) }
     Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'another run') 'A job of another run, attempt or commit must not pass.'
 }
+# GitHub may omit run_attempt on jobs of the attempt-scoped endpoint.
+$noAttempt = @($requiredJobs | ForEach-Object { $item = New-CiJob $_; $item.Remove('run_attempt'); $item })
+$r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $noAttempt)) }
+Assert-VerifyTool ($r.Status -eq 'PASS') ('Jobs without run_attempt must pass: ' + $r.Detail)
+$conflicting = @($requiredJobs | ForEach-Object { New-CiJob $_ -Attempt 2 })
+$r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $conflicting)) }
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'another run, attempt') 'Jobs with a conflicting run_attempt must not pass.'
 $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $okReleaseJobs 101)) }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 101') 'Truncated job list must not pass.'
 $r = Get-CiFixtureResult -Jobs @{}
