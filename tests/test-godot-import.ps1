@@ -489,6 +489,51 @@ exit 0
     Assert-Import ($taskkillCommands.Count -eq 0 -and @($importParseErrors).Count -eq 0) 'godot-import.ps1 must not invoke taskkill on a numeric PID.'
     Write-Output 'PASS 2m: no taskkill numeric PID invocation in process-tree cleanup'
 
+    # 2n. Regression: Get-Process objects do not cache the native handle. Stop-GodotProcessTree
+    # must open/retain $process.Handle before identity/StartTime verification and stop through
+    # that same Process object (a reused PID must not be signalled instead).
+    $script:fakeProcessStart = [DateTime]::UtcNow.AddMinutes(-2)
+    $script:fakeRootStart = $script:fakeProcessStart.AddSeconds(-5)
+    $script:fakeEvents = [Collections.Generic.List[string]]::new()
+    $script:fakeStopped = $false
+    $script:fakeProcess = [pscustomobject]@{ Id = 424242; HasExited = $false }
+    Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name Handle -Value { $script:fakeEvents.Add('handle'); return [IntPtr]1 }
+    Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name StartTime -Value { $script:fakeEvents.Add('starttime'); return $script:fakeProcessStart }
+    function Get-Process {
+        [CmdletBinding()]
+        param([int]$Id, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        if ($Id -eq 424242 -and -not $script:fakeStopped) { return $script:fakeProcess }
+        return $null
+    }
+    function Get-CimInstance {
+        [CmdletBinding()]
+        param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        return @([pscustomobject]@{ ProcessId = 424242; ParentProcessId = 987654; CreationDate = $script:fakeProcessStart })
+    }
+    function Stop-Process {
+        [CmdletBinding()]
+        param($InputObject, [switch]$Force, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        $script:fakeEvents.Add('stop')
+        if ($null -ne $InputObject -and $InputObject.Id -eq 424242) { $script:fakeStopped = $true }
+    }
+    $fakeStoppedResult = $false
+    $events = @()
+    try {
+        $fakeStoppedResult = Stop-GodotProcessTree -RootId 987654 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeRootStart
+    } finally {
+        Remove-Item -Path 'Function:\Get-Process' -ErrorAction SilentlyContinue
+        Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+        Remove-Item -Path 'Function:\Stop-Process' -ErrorAction SilentlyContinue
+        $events = @($script:fakeEvents.ToArray())
+    }
+    $handleIndex = [Array]::IndexOf($events, 'handle')
+    $startIndex = [Array]::IndexOf($events, 'starttime')
+    $stopIndex = [Array]::IndexOf($events, 'stop')
+    Remove-Variable -Name fakeProcessStart, fakeRootStart, fakeEvents, fakeStopped, fakeProcess -Scope Script -ErrorAction SilentlyContinue
+    Assert-Import ($fakeStoppedResult) 'Stop-GodotProcessTree must stop the verified child through the mocked handle path.'
+    Assert-Import ($handleIndex -ge 0 -and $startIndex -gt $handleIndex -and $stopIndex -gt $startIndex) ("Process handle must be opened before identity/StartTime verification and stop; events: " + ($events -join ','))
+    Write-Output 'PASS 2n: process handle retained before identity verification and stop'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'

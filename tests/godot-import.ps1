@@ -625,14 +625,26 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
 # selected by name and taskkill is not invoked.
 function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
     $rootProcess = Get-Process -Id $RootId -ErrorAction SilentlyContinue
+    if ($null -ne $rootProcess) {
+        # Retain the native process handle before identity/StartTime verification: a Get-Process
+        # object does not cache the handle, and Windows can reuse the PID after exit.
+        $rootHandleOpened = $false
+        try { $null = $rootProcess.Handle; $rootHandleOpened = $true } catch { }
+        if (-not $rootHandleOpened) {
+            try { $rootProcess.Dispose() } catch { }
+            $rootProcess = $null
+        }
+    }
     $rootWasAlive = $null -ne $rootProcess
     if ($rootWasAlive) {
         if ($null -eq $RootStartTime) {
             Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time is unknown." -f $RootId)
+            try { $rootProcess.Dispose() } catch { }
             return $false
         }
         if (-not (Test-SameProcessInstance $rootProcess $RootStartTime)) {
             Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time does not match the runner-owned process." -f $RootId)
+            try { $rootProcess.Dispose() } catch { }
             return $false
         }
     } elseif ($null -eq $RootStartTime) {
@@ -690,6 +702,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             }
         }
     }
+    if ($null -ne $rootProcess) { try { $rootProcess.Dispose() } catch { } }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
     $warned = @{}
     while ($true) {
@@ -698,7 +711,17 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
         foreach ($entry in $tracked.Values) {
             $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
             if ($null -eq $process) { continue }
+            # Retain the native handle before verifying identity/StartTime and stopping via this
+            # same Process object. Get-Process does not cache the handle, so without this a PID
+            # reused between checks could be signalled instead of the runner-owned process.
+            $handleOpened = $false
+            try { $null = $process.Handle; $handleOpened = $true } catch { }
+            if (-not $handleOpened) {
+                try { $process.Dispose() } catch { }
+                continue
+            }
             if ($null -eq $entry.StartTime) {
+                try { $process.Dispose() } catch { }
                 if ($entry.Tracked) { continue }
                 $unverified++
                 if (-not $warned.ContainsKey($entry.Id)) {
@@ -708,6 +731,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
                 continue
             }
             if (-not (Test-SameProcessInstance $process $entry.StartTime)) {
+                try { $process.Dispose() } catch { }
                 # A historical tracked PID reused by another process is simply gone; an unverified
                 # current CIM entry stays a safety failure (never kill it).
                 if ($entry.Tracked) { continue }
@@ -721,8 +745,14 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             $alive.Add($process)
         }
         if ($alive.Count -eq 0 -and $unverified -eq 0) { return (-not $unverifiedEnumeration) }
-        if ([DateTime]::UtcNow -ge $deadline) { return $false }
-        foreach ($process in $alive) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            foreach ($process in $alive) { try { $process.Dispose() } catch { } }
+            return $false
+        }
+        foreach ($process in $alive) {
+            Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
+            try { $process.Dispose() } catch { }
+        }
         Start-Sleep -Milliseconds 100
     }
 }

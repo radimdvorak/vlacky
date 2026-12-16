@@ -254,55 +254,94 @@ try {
     Exit-AdbDeviceLock $deadLock
     $colonPath = Get-AdbLockPath -Serial '192.168.1.5:5555' -TempRoot $lockRoot
     Assert-E5 ((Split-Path -Leaf $colonPath) -eq 'vlacky-adb-lock-192.168.1.5_5555') 'Lock filename must sanitize invalid Windows filename characters in the serial.'
-    # Two real concurrent processes: exactly one acquires, the other is rejected.
+    # Cross-session coordination: an exclusively held guard file handle (FileShare.None) blocks
+    # acquire/takeover without creating the lock record; releasing it allows acquisition.
+    $guardSerial = 'guard-blocked'
+    $guardLockPath = Get-AdbLockPath -Serial $guardSerial -TempRoot $lockRoot
+    $guardFilePath = Get-AdbLockGuardPath $guardLockPath
+    $heldGuard = [IO.File]::Open($guardFilePath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    try {
+        $guardRejected = $false
+        try { $null = Enter-AdbDeviceLock -Serial $guardSerial -TempRoot $lockRoot -CoordinationTimeoutMilliseconds 200 } catch { $guardRejected = $_.Exception.Message -match 'Timed out waiting for ADB lock coordination' }
+        Assert-E5 ($guardRejected -and -not (Test-Path -LiteralPath $guardLockPath)) 'An exclusive guard handle held outside this process must block lock acquisition without publishing a record.'
+    } finally { $heldGuard.Dispose() }
+    $guardAfter = Enter-AdbDeviceLock -Serial $guardSerial -TempRoot $lockRoot -CoordinationTimeoutMilliseconds 1000
+    Assert-E5 (-not $guardAfter.Reentrant) 'Releasing the exclusive guard handle must allow lock acquisition.'
+    Exit-AdbDeviceLock $guardAfter
+    # Two real concurrent processes: explicit ready/result/release signalling (no fixed sleeps).
     $contenderScript = Join-Path $tempRoot 'lock-contender.ps1'
     $contenderLines = @(
-        'param([string]$LockModule, [string]$Serial, [string]$TempRoot, [string]$Gate, [string]$Result, [int]$HoldMilliseconds)',
+        'param([string]$LockModule, [string]$Serial, [string]$TempRoot, [string]$Ready, [string]$Gate, [string]$Result, [string]$Release, [string]$Done)',
         '. $LockModule',
         'Remove-Item Env:\VLACKY_ADB_LOCK_TOKEN -ErrorAction SilentlyContinue',
-        'while (-not (Test-Path -LiteralPath $Gate)) { Start-Sleep -Milliseconds 5 }',
+        '[IO.File]::WriteAllText($Ready, "ready", [Text.Encoding]::ASCII)',
+        'while (-not (Test-Path -LiteralPath $Gate)) { Start-Sleep -Milliseconds 10 }',
         'try {',
         '    $lock = Enter-AdbDeviceLock -Serial $Serial -TempRoot $TempRoot',
         '    [IO.File]::WriteAllText($Result, ("OK|" + $lock.Token + "|" + [string]$lock.Reclaimed), [Text.UTF8Encoding]::new($false))',
-        '    Start-Sleep -Milliseconds $HoldMilliseconds',
+        '    while (-not (Test-Path -LiteralPath $Release)) { Start-Sleep -Milliseconds 10 }',
         '    Exit-AdbDeviceLock $lock',
         '} catch {',
         '    [IO.File]::WriteAllText($Result, ("LOCKED|" + $_.Exception.Message), [Text.UTF8Encoding]::new($false))',
+        '} finally {',
+        '    [IO.File]::WriteAllText($Done, "done", [Text.Encoding]::ASCII)',
         '}'
     )
     [IO.File]::WriteAllText($contenderScript, ($contenderLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+    function Wait-ForFiles([string[]]$Paths, [DateTime]$Deadline, [string]$What) {
+        while ([DateTime]::UtcNow -lt $Deadline) {
+            $missing = @($Paths | Where-Object { -not (Test-Path -LiteralPath $_) })
+            if ($missing.Count -eq 0) { return }
+            Start-Sleep -Milliseconds 20
+        }
+        throw "Timed out waiting for $What."
+    }
     function Invoke-TwoLockContenders([string]$SerialName, [string]$Tag) {
         $gate = Join-Path $tempRoot "lock-gate-$Tag"
+        $release = Join-Path $tempRoot "lock-release-$Tag"
+        $readyFiles = @((Join-Path $tempRoot "lock-ready-$Tag-1"), (Join-Path $tempRoot "lock-ready-$Tag-2"))
         $results = @((Join-Path $tempRoot "lock-result-$Tag-1"), (Join-Path $tempRoot "lock-result-$Tag-2"))
+        $doneFiles = @((Join-Path $tempRoot "lock-done-$Tag-1"), (Join-Path $tempRoot "lock-done-$Tag-2"))
         $processes = @()
         try {
-            foreach ($resultFile in $results) {
+            for ($index = 0; $index -lt 2; $index++) {
                 $processArguments = @(
                     '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $contenderScript),
                     '-LockModule', ('"{0}"' -f (Join-Path $PSScriptRoot 'adb-lock-common.ps1')),
                     '-Serial', ('"{0}"' -f $SerialName),
                     '-TempRoot', ('"{0}"' -f $lockRoot),
+                    '-Ready', ('"{0}"' -f $readyFiles[$index]),
                     '-Gate', ('"{0}"' -f $gate),
-                    '-Result', ('"{0}"' -f $resultFile),
-                    '-HoldMilliseconds', '800'
+                    '-Result', ('"{0}"' -f $results[$index]),
+                    '-Release', ('"{0}"' -f $release),
+                    '-Done', ('"{0}"' -f $doneFiles[$index])
                 )
                 $processes += Start-Process -FilePath 'powershell.exe' -ArgumentList $processArguments -WindowStyle Hidden -PassThru
             }
-            Start-Sleep -Milliseconds 300
+            Wait-ForFiles $readyFiles ([DateTime]::UtcNow.AddSeconds(15)) "contenders ready ($Tag)"
             [IO.File]::WriteAllText($gate, 'go', [Text.Encoding]::ASCII)
-            $deadline = [DateTime]::UtcNow.AddSeconds(20)
+            Wait-ForFiles $results ([DateTime]::UtcNow.AddSeconds(15)) "contender results ($Tag)"
+            $outcomes = @($results | ForEach-Object { [IO.File]::ReadAllText($_, [Text.Encoding]::UTF8) })
+            $lockPath = Get-AdbLockPath -Serial $SerialName -TempRoot $lockRoot
+            if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) { throw "Winning contender did not hold the lock record while release was pending ($Tag)." }
+            [IO.File]::WriteAllText($release, 'release', [Text.Encoding]::ASCII)
+            Wait-ForFiles $doneFiles ([DateTime]::UtcNow.AddSeconds(15)) "contender completion ($Tag)"
+            $deadline = [DateTime]::UtcNow.AddSeconds(15)
             while ([DateTime]::UtcNow -lt $deadline) {
-                $allDone = $true
-                foreach ($process in $processes) { if (-not $process.HasExited) { $allDone = $false } }
-                if ($allDone) { break }
-                Start-Sleep -Milliseconds 50
+                $allExited = $true
+                foreach ($process in $processes) { if (-not $process.HasExited) { $allExited = $false } }
+                if ($allExited) { break }
+                Start-Sleep -Milliseconds 20
             }
             foreach ($process in $processes) {
-                if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+                if (-not $process.HasExited) { throw "A lock contender did not exit after release ($Tag)." }
             }
-            return @($results | ForEach-Object { if (Test-Path -LiteralPath $_) { [IO.File]::ReadAllText($_, [Text.Encoding]::UTF8) } else { '' } })
+            return $outcomes
         } finally {
-            foreach ($process in $processes) { try { $process.Dispose() } catch { } }
+            foreach ($process in $processes) {
+                try { if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue } } catch { }
+                try { $process.Dispose() } catch { }
+            }
         }
     }
     $freshOutcomes = @(Invoke-TwoLockContenders 'concurrent-fresh' 'fresh')

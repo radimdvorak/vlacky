@@ -1,6 +1,9 @@
 ﻿# Shared per-device ADB benchmark lock. Offline-testable: no adb calls here.
-# One lock file per device serial in %TEMP%\vlacky-adb-lock-<safe serial>.
-# Stale locks are reclaimed after verifying the recorded PID and process start time.
+# One lock file per device serial in %TEMP%\vlacky-adb-lock-<safe serial> and a persistent
+# <lock>.guard coordination file held with FileShare.None while checking/taking over the lock.
+# The guard file handle is enforced by Windows across sessions and users sharing the lock
+# directory (unlike a session-local unnamed mutex). Stale locks are reclaimed after verifying
+# the recorded PID and process start time.
 $script:AdbLockTokenEnv = 'VLACKY_ADB_LOCK_TOKEN'
 
 function Get-AdbLockPath {
@@ -55,53 +58,52 @@ function Read-AdbLockRecord {
     }
 }
 
-function Get-AdbLockMutexName {
+function Get-AdbLockGuardPath {
     param([Parameter(Mandatory)][string]$Path)
-    $sha = [Security.Cryptography.SHA256]::Create()
-    try {
-        $bytes = [Text.Encoding]::UTF8.GetBytes(([IO.Path]::GetFullPath($Path)).ToLowerInvariant())
-        $hash = ([BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant().Substring(0, 24)
-    } finally {
-        $sha.Dispose()
-    }
-    return "vlacky-adb-lock-$hash"
+    return "$Path.guard"
 }
 
-# Cross-process mutex serializes the read-check-takeover window of one lock file. A per-file
-# mutex is enough: different devices never touch the same lock file and do not block each other.
-function Enter-AdbLockMutex {
+# Cross-session coordination uses an exclusively held file handle on a persistent guard file in
+# the lock directory. Windows enforces FileShare.None across sessions/users, whereas a named
+# mutex without Global\ is session-local and could let two sessions race the same lock file.
+function Enter-AdbLockGuard {
     param([Parameter(Mandatory)][string]$Path, [int]$TimeoutMilliseconds = 15000)
-    $mutex = [Threading.Mutex]::new($false, (Get-AdbLockMutexName $Path))
-    $owned = $false
-    try {
+    $guardPath = Get-AdbLockGuardPath $Path
+    $guardDirectory = Split-Path -Parent $guardPath
+    if (-not (Test-Path -LiteralPath $guardDirectory)) { New-Item -ItemType Directory -Path $guardDirectory -Force | Out-Null }
+    $deadline = [DateTime]::UtcNow.AddMilliseconds([Math]::Max(0, $TimeoutMilliseconds))
+    while ($true) {
+        $stream = $null
         try {
-            $owned = $mutex.WaitOne($TimeoutMilliseconds)
-        } catch [Threading.AbandonedMutexException] {
-            # The previous owner died inside the critical section; the mutex is now ours.
-            $owned = $true
+            $stream = [IO.File]::Open($guardPath, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            return $stream
+        } catch [IO.IOException] {
+            if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
+            if ([DateTime]::UtcNow -ge $deadline) {
+                throw "Timed out waiting for ADB lock coordination: $Path"
+            }
+            Start-Sleep -Milliseconds 25
+        } catch {
+            if ($null -ne $stream) { try { $stream.Dispose() } catch { } }
+            throw
         }
-        if (-not $owned) { throw "Timed out waiting for ADB lock coordination: $Path" }
-        return $mutex
-    } catch {
-        try { $mutex.Dispose() } catch { }
-        throw
     }
 }
 
-function Exit-AdbLockMutex {
-    param($Mutex)
-    if ($null -eq $Mutex) { return }
-    try { $Mutex.ReleaseMutex() } catch { }
-    try { $Mutex.Dispose() } catch { }
+function Exit-AdbLockGuard {
+    param($Guard)
+    if ($null -eq $Guard) { return }
+    try { $Guard.Dispose() } catch { }
 }
 
 # Acquire the device lock atomically. Existing locks held by a live owner with matching start time
 # fail with a clear message unless the lock token was inherited from the parent process (series
 # wrapper calling one-shot benchmark scripts on the same device). Dead or reused-PID locks are
-# stale and are replaced. The check/takeover and the final publish happen while holding a named
-# cross-process mutex; the lock file is published with an exclusive rename (CreateNew semantics),
-# so two simultaneous contenders cannot both acquire or overwrite each other's record.
-# Returns a lock object for Exit-AdbDeviceLock; release in try/finally.
+# stale and are replaced. The check/takeover and the final publish happen while holding the
+# FileShare.None guard handle; the lock file is published with an exclusive rename (CreateNew
+# semantics), so two simultaneous contenders (even in different Windows sessions) cannot both
+# acquire or overwrite each other's record. Returns a lock object for Exit-AdbDeviceLock;
+# release in try/finally.
 function Enter-AdbDeviceLock {
     param(
         [Parameter(Mandatory)][string]$Serial,
@@ -109,7 +111,8 @@ function Enter-AdbDeviceLock {
         [int]$ProcessId = $PID,
         [string]$ProcessStartTime = '',
         [string]$Token = '',
-        [string]$InheritedToken = ''
+        [string]$InheritedToken = '',
+        [int]$CoordinationTimeoutMilliseconds = 15000
     )
     $path = Get-AdbLockPath -Serial $Serial -TempRoot $TempRoot
     $directory = Split-Path -Parent $path
@@ -118,7 +121,7 @@ function Enter-AdbDeviceLock {
     if (-not $ProcessStartTime) { throw "Cannot read start time of lock owner PID $ProcessId; refusing to create lock $path." }
     if (-not $Token) { $Token = [guid]::NewGuid().ToString('N') }
     if (-not $InheritedToken -and $env:VLACKY_ADB_LOCK_TOKEN) { $InheritedToken = $env:VLACKY_ADB_LOCK_TOKEN }
-    $mutex = Enter-AdbLockMutex -Path $path
+    $guard = Enter-AdbLockGuard -Path $path -TimeoutMilliseconds $CoordinationTimeoutMilliseconds
     try {
         $reclaimed = $null
         if (Test-Path -LiteralPath $path) {
@@ -175,7 +178,7 @@ function Enter-AdbDeviceLock {
             Owner = $null
         }
     } finally {
-        Exit-AdbLockMutex $mutex
+        Exit-AdbLockGuard $guard
     }
 }
 
@@ -183,9 +186,9 @@ function Exit-AdbDeviceLock {
     param($Lock)
     if ($null -eq $Lock -or $Lock.Reentrant) { return }
     if ($Lock.Path) {
-        $mutex = $null
+        $guard = $null
         try {
-            $mutex = Enter-AdbLockMutex -Path $Lock.Path -TimeoutMilliseconds 5000
+            $guard = Enter-AdbLockGuard -Path $Lock.Path -TimeoutMilliseconds 5000
             if (Test-Path -LiteralPath $Lock.Path -PathType Leaf) {
                 $existing = Read-AdbLockRecord -Path $Lock.Path
                 if ($null -eq $existing -or $existing.Token -eq $Lock.Token) {
@@ -193,10 +196,10 @@ function Exit-AdbDeviceLock {
                 }
             }
         } catch {
-            # Release must not throw from a finally block. If the mutex cannot be obtained, leave
+            # Release must not throw from a finally block. If the guard cannot be obtained, leave
             # the timestamped record for stale reclamation instead of racing a concurrent takeover.
         } finally {
-            if ($null -ne $mutex) { Exit-AdbLockMutex $mutex }
+            Exit-AdbLockGuard $guard
         }
     }
     if ($env:VLACKY_ADB_LOCK_TOKEN -eq $Lock.Token) {

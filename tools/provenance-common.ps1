@@ -100,7 +100,6 @@ function Get-ApkBuildProvenance {
         SourceDiffHash = $null
         GodotVersion = $null
         BuiltAt = $null
-        RecordPath = $null
     }
     $sha = ''
     if ($ApkSha256 -match '^[0-9a-fA-F]{64}$') { $sha = $ApkSha256.ToLowerInvariant() }
@@ -121,7 +120,6 @@ function Get-ApkBuildProvenance {
         return [pscustomobject]$result
     }
     $path = Get-ApkBuildRecordPath $Apk
-    $result.RecordPath = $path
     if (-not [IO.File]::Exists($path)) {
         $result.Reason = "APK build record sidecar not found: $([IO.Path]::GetFileName($path))"
         return [pscustomobject]$result
@@ -130,7 +128,7 @@ function Get-ApkBuildProvenance {
     try {
         $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     } catch {
-        $result.Reason = "APK build record sidecar could not be read: $($_.Exception.Message)"
+        $result.Reason = "APK build record sidecar $([IO.Path]::GetFileName($path)) could not be read ($($_.Exception.GetType().Name))"
         return [pscustomobject]$result
     }
     if ($null -eq $record) {
@@ -372,6 +370,43 @@ function Get-ProvenanceField {
     return $null
 }
 
+# One digest/identity validator shared by the provenance constructor and stored-report readback.
+# A build record only counts when its ApkSha256 is a valid digest equal to the measured APK SHA-256.
+function Get-ProvenanceApkBuildIssues {
+    param($Apk, $Build)
+    $issues = [Collections.Generic.List[string]]::new()
+    if ($null -eq $Build) {
+        $issues.Add('apk build provenance unavailable: missing APK build record sidecar data')
+        return @($issues.ToArray())
+    }
+    $buildStatus = [string](Get-ProvenanceField $Build 'Status')
+    if ($buildStatus -ne 'verified') {
+        $buildReason = [string](Get-ProvenanceField $Build 'Reason')
+        if ([string]::IsNullOrWhiteSpace($buildReason)) { $buildReason = 'APK build record sidecar unverified without reason' }
+        $issues.Add("apk build: $buildReason")
+        return @($issues.ToArray())
+    }
+    $apkSha = [string](Get-ProvenanceField $Apk 'Sha256')
+    $buildSha = [string](Get-ProvenanceField $Build 'ApkSha256')
+    if ($apkSha -notmatch '^[0-9a-fA-F]{64}$') {
+        $issues.Add('apk identity incomplete: missing or invalid sha256')
+    }
+    if ($buildSha -notmatch '^[0-9a-fA-F]{64}$') {
+        $issues.Add('apk build identity incomplete: missing or invalid SHA-256 digest')
+    } elseif ($apkSha -match '^[0-9a-fA-F]{64}$' -and ($buildSha.ToLowerInvariant() -ne $apkSha.ToLowerInvariant())) {
+        $issues.Add('apk build identity mismatch: build record SHA-256 differs from APK SHA-256')
+    }
+    $buildCommit = [string](Get-ProvenanceField $Build 'SourceCommit')
+    $buildGodot = [string](Get-ProvenanceField $Build 'GodotVersion')
+    $buildDirty = Get-ProvenanceField $Build 'SourceDirty'
+    $buildDiff = [string](Get-ProvenanceField $Build 'SourceDiffHash')
+    if ($buildCommit -notmatch '^[0-9a-fA-F]{40}$') { $issues.Add('apk build identity incomplete: missing SourceCommit') }
+    if ([string]::IsNullOrWhiteSpace($buildGodot)) { $issues.Add('apk build identity incomplete: missing GodotVersion') }
+    if (-not ($buildDirty -is [bool])) { $issues.Add('apk build identity incomplete: missing SourceDirty') }
+    elseif ($buildDirty -and $buildDiff -notmatch '^[0-9a-f]{12}$') { $issues.Add('apk build identity incomplete: dirty build has no DiffHash') }
+    return @($issues.ToArray())
+}
+
 function New-BenchmarkProvenance {
     param(
         [string]$Kind,
@@ -426,27 +461,7 @@ function New-BenchmarkProvenance {
             if (-not [string](Get-ProvenanceField $Apk 'VersionCode')) { $missing += 'versionCode' }
             if ($missing.Count -gt 0) { $problems.Add("apk identity incomplete: missing $($missing -join ', ')") }
             $apkBuild = Get-ProvenanceField $Apk 'Build'
-            if ($null -eq $apkBuild) {
-                $problems.Add('apk build provenance unavailable: missing APK build record sidecar data')
-            } else {
-                $apkBuildStatus = [string](Get-ProvenanceField $apkBuild 'Status')
-                if ($apkBuildStatus -ne 'verified') {
-                    $apkBuildReason = [string](Get-ProvenanceField $apkBuild 'Reason')
-                    if ([string]::IsNullOrWhiteSpace($apkBuildReason)) { $apkBuildReason = 'APK build record sidecar unverified without reason' }
-                    $problems.Add("apk build: $apkBuildReason")
-                } else {
-                    $apkBuildCommit = [string](Get-ProvenanceField $apkBuild 'SourceCommit')
-                    $apkBuildGodot = [string](Get-ProvenanceField $apkBuild 'GodotVersion')
-                    $apkBuildDirty = Get-ProvenanceField $apkBuild 'SourceDirty'
-                    $apkBuildDiff = [string](Get-ProvenanceField $apkBuild 'SourceDiffHash')
-                    $apkBuildSha = [string](Get-ProvenanceField $apkBuild 'ApkSha256')
-                    if ($apkBuildCommit -notmatch '^[0-9a-fA-F]{40}$') { $problems.Add('apk build identity incomplete: missing SourceCommit') }
-                    if ([string]::IsNullOrWhiteSpace($apkBuildGodot)) { $problems.Add('apk build identity incomplete: missing GodotVersion') }
-                    if (-not ($apkBuildDirty -is [bool])) { $problems.Add('apk build identity incomplete: missing SourceDirty') }
-                    elseif ($apkBuildDirty -and $apkBuildDiff -notmatch '^[0-9a-f]{12}$') { $problems.Add('apk build identity incomplete: dirty build has no DiffHash') }
-                    if ($apkBuildSha -and $sha -and ($apkBuildSha.ToLowerInvariant() -ne $sha.ToLowerInvariant())) { $problems.Add('apk build identity mismatch: build record SHA-256 differs from APK SHA-256') }
-                }
-            }
+            foreach ($buildIssue in @(Get-ProvenanceApkBuildIssues $Apk $apkBuild)) { $problems.Add($buildIssue) }
         }
     }
     $status = if ($problems.Count -eq 0) { 'verified' } else { 'unverified' }
@@ -503,14 +518,7 @@ function ConvertTo-NormalizedProvenance {
         if ($null -ne $reason -and $reason.Trim()) { $issues.Add("verified provenance carries a reason: $reason") }
         if ($null -ne $apk) {
             $storedBuild = Get-ProvenanceField $apk 'Build'
-            if ($null -ne $storedBuild) {
-                $storedBuildStatus = [string](Get-ProvenanceField $storedBuild 'Status')
-                if ($storedBuildStatus -ne 'verified') {
-                    $storedBuildReason = [string](Get-ProvenanceField $storedBuild 'Reason')
-                    if ([string]::IsNullOrWhiteSpace($storedBuildReason)) { $storedBuildReason = 'APK build record unverified without reason' }
-                    $issues.Add("unverified APK build record: $storedBuildReason")
-                }
-            }
+            foreach ($buildIssue in @(Get-ProvenanceApkBuildIssues $apk $storedBuild)) { $issues.Add($buildIssue) }
         }
     } elseif ($rawStatus -eq 'unverified') {
         if ([string]::IsNullOrWhiteSpace($reason)) { $issues.Add('unverified provenance has no reason') }
