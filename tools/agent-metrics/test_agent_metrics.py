@@ -488,18 +488,53 @@ class AgentMetricsTests(unittest.TestCase):
         empty = agent_metrics.aggregate_rows([])
         self.assertEqual(empty["metrics"]["input_tokens"]["status"], "unavailable")
 
+    def test_repo_argument_and_raw_model_strings_are_not_echoed(self) -> None:
+        path = self.root / "claude-model.jsonl"
+        write_lines(path, [
+            {"type": "assistant", "sessionId": "ses-model", "cwd": "C:\\work\\PRIVATE_REPO",
+             "timestamp": "2026-12-15T10:00:00Z",
+             "message": {"id": "m1", "model": "PRIVATE_MODEL a@b.cz C:\\secret", "content": []}},
+            {"type": "assistant", "sessionId": "ses-model", "timestamp": "2026-12-15T10:00:01Z",
+             "message": {"id": "m2", "model": "claude-test", "content": []}},
+        ])
+        out = self.root / "out-model.json"
+        code, _ = run_cli(["--client", "claude", "--file", str(path), "--repo", "PRIVATE_REPO",
+                           "--output", str(out)])
+        self.assertEqual(code, 0)
+        text = out.read_text(encoding="utf-8")
+        document = json.loads(text)
+        self.assertNotIn("PRIVATE", text)
+        self.assertNotIn("a@b.cz", text)
+        self.assertIs(document["selection"]["repo_filter"], True)
+        self.assertNotIn("repo", document["selection"])
+        self.assertEqual(document["sessions"][0]["model"], "claude-test, unrecognized")
+        for label in ("claude-sonnet-5-5", "claude-opus-5-5[1m]", "gpt-6.2-sol", "muse-ember",
+                      "openrouter/deepseek-v4:free", "o3"):
+            self.assertEqual(clients.model_label(label), label)
+        for label in ("john.doe", "users/name", "C:/private", "claude test", "gpt-" + "x" * 80):
+            self.assertEqual(clients.model_label(label), "unrecognized")
+
     def test_optional_quota_snapshot_is_embedded_but_sanitized(self) -> None:
         claude_file = self._claude_fixture()
         quota = self.root / "quota.json"
-        quota.write_text(json.dumps({"used": 10, "limit": 100, "note": "a@b.cz", "token": "secret",
-                                     "path": "C:\\Users\\drad"}), encoding="utf-8")
+        quota.write_text(json.dumps({
+            "used": 10, "limit": 100, "note": "a@b.cz", "token": "secret", "path": "C:\\Users\\drad",
+            "PRIVATE_KEY_NAME": 1, "remaining": "PRIVATE_STRING", "window": "PRIVATE_WINDOW",
+            "resets_at": "2026-12-20T00:00:00Z", "captured_at": "PRIVATE_TIME",
+            "windows": [{"window": "weekly", "used_percent": 12.5, "client": "codex", "PRIVATE_NESTED": "x"},
+                        "PRIVATE_ITEM"],
+        }), encoding="utf-8")
         out = self.root / "out-quota.json"
         code, _ = run_cli(["--client", "claude", "--file", str(claude_file), "--quota", str(quota),
                            "--output", str(out)])
         self.assertEqual(code, 0)
         document = json.loads(out.read_text(encoding="utf-8"))
-        self.assertEqual(document["quota_snapshot"], {"used": 10, "limit": 100, "note": "redacted"})
+        self.assertEqual(document["quota_snapshot"], {
+            "used": 10, "limit": 100, "resets_at": "2026-12-20T00:00:00.000Z",
+            "windows": [{"window": "weekly", "used_percent": 12.5, "client": "codex"}],
+        })
         text = out.read_text(encoding="utf-8")
+        self.assertNotIn("PRIVATE", text)
         self.assertNotIn("a@b.cz", text)
         self.assertNotIn("secret", text)
         self.assertNotIn("C:\\\\Users", text)

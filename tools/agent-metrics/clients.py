@@ -61,6 +61,29 @@ class UnsupportedFormat(Exception):
     """The selected file/storage does not contain a recognized client format."""
 
 
+# Model names come from local records as free text; only recognized labels are written out.
+MODEL_LABEL_RE = re.compile(
+    r"(?:(?:anthropic|openai|google|meta|meta-llama|deepseek|moonshotai|qwen|mistralai|x-ai|z-ai|openrouter|opencode)/)?"
+    r"(?:claude|sonnet|opus|haiku|fable|gpt|o[1-9]|codex|gemini|gemma|muse|deepseek|kimi|qwen|glm|grok|llama|"
+    r"mistral|devstral|minimax|opencode|big-pickle|other|"
+    r"seaglass|hungerg|subq|step|hy4|beam)"
+    r"(?:-[a-z0-9._]+)*(?::[a-z0-9]+)?(?:\[[a-z0-9]+\])?",
+    re.IGNORECASE,
+)
+UNRECOGNIZED_MODEL = "unrecognized"
+
+
+def model_label(model: Any) -> str:
+    """Validate a model name or a ", "-joined list of them."""
+    if not isinstance(model, str) or not model:
+        return UNAVAILABLE
+    labels = {
+        part if len(part) <= 64 and MODEL_LABEL_RE.fullmatch(part) else UNRECOGNIZED_MODEL
+        for part in model.split(", ")
+    }
+    return ", ".join(sorted(labels))
+
+
 def hash_session_id(raw: Any) -> str:
     text = str(raw) if raw is not None and str(raw) != "" else "unknown"
     return hashlib.sha256(text.encode("utf-8", errors="replace")).hexdigest()[:12]
@@ -196,7 +219,7 @@ def _make_row(
         "client": client,
         "session": hash_session_id(raw_session_id),
         "status": status,
-        "model": model if isinstance(model, str) and model else UNAVAILABLE,
+        "model": model_label(model),
         "first_timestamp": first_iso,
         "last_timestamp": last_iso,
         "wall_clock_seconds": wall,

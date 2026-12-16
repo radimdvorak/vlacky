@@ -6,9 +6,9 @@ Reprodukční nástroje z Maintenance VIII-A a VIII-D jsou v `tools/audit/` jako
 |---|---|---|
 | `static_audit.py` | velikosti souborů (řádky = počet LF + 1 jen bez koncového LF, bajty, počet funkcí), největší soubory a funkce (rozsah od `func` do dalšího `func` na stejné či menší odsazení), řetězy `world._a._b` na kódu bez komentářů a řetězců, produkce vs testy | `python tools/audit/static_audit.py --rev 6057a3e` |
 | `context_metrics.py` | bajty povinného AI kontextu: vedoucí = `AGENTS.md` + `CLAUDE.md` + `work/ai-workflow.md`; pracovník `--cut old` (stejná metodika jako VIII-A: §2 body 7–8, celý §3.7, jádro §3.8) nebo `--cut new` (nový rozsah VIII-B: §2 body 7–8, §3.7 Zadání/Výchozí revize/Izolace, úvod §3.8, Praktické závěry pro pracovníka i vedoucího, §3.9 `message_lead`); každý řádek vč. LF | `python tools/audit/context_metrics.py --rev 1e397f7d --cut old` → 31 723 / 10 065 B; `--rev e5f4eb2b --cut new` → 22 847 / 11 034 B |
-| `dependency_graph.py` | hrany `preload("…gd")` a `load("…gd")` nad `scripts/` a `tests/` (komentáře vynechány, řetězce s cestou zůstávají; cíl `res://` nebo relativní), cykly = SCC s více než jedním uzlem, self-loop zvlášť, fan-in/out | `python tools/audit/dependency_graph.py --rev 6057a3e` |
+| `dependency_graph.py` | hrany `preload("…gd")` a `load("…gd")` nad `scripts/` a `tests/` (komentáře a volání zapsaná uvnitř řetězců, i trojitých, se nepočítají; cíl `res://` nebo relativní), cykly = SCC s více než jedním uzlem, self-loop zvlášť, fan-in/out | `python tools/audit/dependency_graph.py --rev 6057a3e` |
 | `private_overreach.py` | `world._*` v `scripts/` a `tests/` (výskyty/soubory) a generické `._*` v `scripts/` (výskyty/volání/soubory) na kódu bez komentářů a řetězců | `python tools/audit/private_overreach.py --rev 6057a3e` |
-| `queue_model.py` | model fronty testovacích sad: makespan pro `--jobs` (výchozí 3,4) v původním pořadí a LPT (sestupně podle naměřené délky, stabilní pořadí při shodě; další sada jde na nejdříve volného workera, při shodě nižší index) | `python tools/audit/queue_model.py --results work/benchmarks/maintenance-viii-a-testing-2026-12-15.json --profile Full --jobs 3,4` |
+| `queue_model.py` | model fronty testovacích sad: makespan pro `--jobs` (výchozí 3,4) v původním pořadí a LPT (sestupně podle naměřené délky, stabilní pořadí při shodě; další sada jde na nejdříve volného workera, při shodě nižší index); uvedené `LaunchOrder` musí obsahovat každou měřenou sadu právě jednou, jinak skončí chybou | `python tools/audit/queue_model.py --results work/benchmarks/maintenance-viii-a-testing-2026-12-15.json --profile Full --jobs 3,4` |
 
 ## Vstupy modelu fronty
 
@@ -40,4 +40,4 @@ Porovnání manifestů kontrol už pokrývá `tools/test-manifest.ps1` (`-Merge`
 
 ## Testy nástrojů
 
-`python tools/audit/test_audit_tools.py` — 11 offline testů (lexer bez komentářů/řetězců, počty a řetězy privátních přístupů, počty/rozsahy funkcí, acyklický graf, dvouuzlový cyklus, self-load a komentář, unresolved cíl, ruční LPT příklad, formáty vstupů fronty, staré/nové výřezy kontextu a malý git fixture ověřující čtení přes `--rev` bez checkoutu).
+`python tools/audit/test_audit_tools.py` — 13 offline testů (lexer bez komentářů/řetězců, počty a řetězy privátních přístupů, počty/rozsahy funkcí, acyklický graf, volání uvnitř řetězců, dvouuzlový cyklus, self-load a komentář, unresolved cíl, ruční LPT příklad, formáty vstupů fronty, kontrola `LaunchOrder`, staré/nové výřezy kontextu a malý git fixture ověřující čtení přes `--rev` bez checkoutu).

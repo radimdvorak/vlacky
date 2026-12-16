@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Dependency graph and preload cycle analysis over scripts/ and tests/ at a revision.
 
-Edges come from preload("...gd") and load("...gd") literals (comments blanked, string
-literals kept); targets resolve as res:// or relative paths in the repository tree.
+Edges come from preload("...gd") and load("...gd") calls (comments ignored, calls written
+inside string literals ignored); targets resolve as res:// or relative paths in the repository tree.
 Cycles are strongly connected components with more than one node; self-loads are listed
 separately (documented VIII-A result: 0 preload cycles, one load self-reference).
 
@@ -85,7 +85,11 @@ def analyze_sources(texts: Dict[str, str], top: int = 10) -> Dict[str, object]:
     unresolved: List[Dict[str, object]] = []
     for path in sorted(texts):
         code = common.strip_gd(texts[path], keep_strings=True)
+        # Same length as code; a call token that is blank here sits inside a string literal.
+        outside = common.strip_gd(texts[path])
         for match in common.PRELOAD_RE.finditer(code):
+            if outside[match.start(1):match.end(1)] != match.group(1):
+                continue
             kind = match.group(1)
             literal = match.group(2)
             line_no = code[:match.start()].count("\n") + 1

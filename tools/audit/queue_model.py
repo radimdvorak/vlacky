@@ -21,6 +21,7 @@ sys.dont_write_bytecode = True
 import json
 import os
 import sys
+from collections import Counter
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import _common as common
@@ -140,15 +141,24 @@ def extract_run(data: object, run_label: Optional[str] = None, profile_name: Opt
         order_field = suite.get("Order")
         if order_field is not None:
             ordered_by_field.append((int(order_field), index, name))
-    if launch:
+    if launch is not None:
+        if not isinstance(launch, list):
+            raise common.AuditError("LaunchOrder must be a list of suite names")
         order = [str(name) for name in launch]
     elif ordered_by_field and len(ordered_by_field) == len(suites):
         order = [name for _, _, name in sorted(ordered_by_field)]
     else:
         order = [str(suite.get("Name", suite.get("name"))) for suite in suites]
-    missing = [name for name in order if name not in durations]
-    if missing:
-        raise common.AuditError("launch order names without durations: %s" % ", ".join(missing))
+    # Each timed suite exactly once, otherwise the makespan silently drops or repeats work.
+    counts = Counter(order)
+    problems = [
+        ("without durations", sorted(name for name in counts if name not in durations)),
+        ("repeated", sorted(name for name, count in counts.items() if count > 1)),
+        ("missing", sorted(name for name in durations if name not in counts)),
+    ]
+    if any(names for _, names in problems):
+        raise common.AuditError("launch order must list each timed suite exactly once; " + "; ".join(
+            "%s: %s" % (label, ", ".join(names)) for label, names in problems if names))
     return {
         "label": label,
         "profile": profile,

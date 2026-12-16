@@ -88,18 +88,92 @@ Assert-VerifyTool ($r.Check.Status -eq 'FAIL' -and $r.Check.Detail -match 'body'
 $r = Test-ReleaseVerifySourceCommit 'not-a-sha' $commit $commit
 Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'Invalid source-commit.txt must fail.'
 
-$okChecks = @{ check_runs = @(@{ name = 'Testy'; status = 'completed'; conclusion = 'success'; head_sha = $commit }, @{ name = 'Rehearsal'; status = 'completed'; conclusion = 'skipped'; head_sha = $commit }) }
-$okRuns = @{ workflow_runs = @(@{ name = 'Vydání'; status = 'completed'; conclusion = 'success'; head_sha = $commit }) }
+function New-CiCheckRun([string]$Name, [string]$Conclusion = 'success', [string]$Status = 'completed', [string]$Head = $commit) {
+    return @{ name = $Name; status = $Status; conclusion = $Conclusion; head_sha = $Head }
+}
+function New-CiReleaseRun([string]$Sha = $commit, [string]$Conclusion = 'success', [string]$EventName = 'workflow_dispatch', [string]$Path = '.github/workflows/release.yml') {
+    return @{ name = 'Vydání 1.2.3'; path = $Path; event = $EventName; status = 'completed'; conclusion = $Conclusion; head_sha = $Sha }
+}
+function New-CiCheckPage([object[]]$Items, [int]$Total = -1) {
+    if ($Total -lt 0) { $Total = $Items.Count }
+    return @{ total_count = $Total; check_runs = $Items }
+}
+function New-CiRunPage([object[]]$Items, [int]$Total = -1) {
+    if ($Total -lt 0) { $Total = $Items.Count }
+    return @{ total_count = $Total; workflow_runs = $Items }
+}
+$requiredJobs = @('Podepsat a publikovat', 'Testy / Hra (Godot, Windows)', 'Testy / Upload worker (Ubuntu)')
+$okJobs = @($requiredJobs | ForEach-Object { New-CiCheckRun $_ }) + (New-CiCheckRun 'Rehearsal' 'skipped')
+$okChecks = New-CiCheckPage $okJobs
+$okRuns = New-CiRunPage @((New-CiReleaseRun))
 $r = Test-ReleaseVerifyCiResults $okChecks $okRuns $commit
-Assert-VerifyTool ($r.Status -eq 'PASS' -and $r.Detail -match 'successful') 'Successful CI with skipped job must pass.'
-$badRuns = @{ workflow_runs = @(@{ name = 'Testy / Hra'; status = 'completed'; conclusion = 'failure'; head_sha = $commit }) }
-$r = Test-ReleaseVerifyCiResults $okChecks $badRuns $commit
-Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'failing' -and $r.Detail -match 'Testy / Hra') 'Failing CI must be named.'
-$pendingChecks = @{ check_runs = @(@{ name = 'Build APK'; status = 'in_progress'; conclusion = $null; head_sha = $commit }) }
-$r = Test-ReleaseVerifyCiResults $pendingChecks $okRuns $commit
+Assert-VerifyTool ($r.Status -eq 'PASS' -and $r.Detail -match 'successful') ('Successful CI with skipped job must pass: ' + $r.Detail)
+$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @((New-CiReleaseRun -Conclusion 'failure'))) $commit
+Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'failing' -and $r.Detail -match 'Vydání') 'Failing CI must be named.'
+$r = Test-ReleaseVerifyCiResults (New-CiCheckPage ($okJobs + (New-CiCheckRun 'Build APK' $null 'in_progress'))) $okRuns $commit
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'pending' -and $r.Detail -match 'Build APK') 'Pending CI must be named.'
-$r = Test-ReleaseVerifyCiResults @{ check_runs = @() } @{ workflow_runs = @() } $commit
-Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'missing') 'Missing CI results must fail.'
+$r = Test-ReleaseVerifyCiResults (New-CiCheckPage @()) (New-CiRunPage @()) $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'release\.yml') 'Missing CI results must be UNVERIFIED.'
+# One unrelated success is not evidence.
+$r = Test-ReleaseVerifyCiResults (New-CiCheckPage @((New-CiCheckRun 'Jiná kontrola'))) (New-CiRunPage @()) $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED') 'One unrelated successful check must not pass.'
+$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @()) $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'release\.yml') 'Jobs without the release.yml run must not pass.'
+foreach ($wrong in @((New-CiReleaseRun -Path '.github/workflows/build.yml'), (New-CiReleaseRun -EventName 'pull_request'), (New-CiReleaseRun -Sha ('e' * 40)))) {
+    $r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @($wrong)) $commit
+    Assert-VerifyTool ($r.Status -eq 'UNVERIFIED') 'Wrong workflow, event or SHA must not satisfy the release run.'
+}
+foreach ($job in $requiredJobs) {
+    $without = @($okJobs | Where-Object { $_.name -ne $job })
+    $r = Test-ReleaseVerifyCiResults (New-CiCheckPage ($without + (New-CiCheckRun $job 'skipped'))) $okRuns $commit
+    Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'job') "A skipped required job must not pass: $job"
+}
+$r = Test-ReleaseVerifyCiResults (New-CiCheckPage $okJobs 150) $okRuns $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 150') 'Truncated check runs must not pass.'
+$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @((New-CiReleaseRun)) 101) $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 1 of 101') 'Truncated workflow runs must not pass.'
+$r = Test-ReleaseVerifyCiResults @{ check_runs = $okJobs } $okRuns $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'total_count') 'Missing total_count must not pass.'
+$r = Test-ReleaseVerifyCiResults @{ total_count = 0 } $okRuns $commit
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match "without 'check_runs'") 'Missing list must not pass.'
+$r = Test-ReleaseVerifyCiResults @((New-CiCheckPage @($okJobs[0], $okJobs[1]) 4), (New-CiCheckPage @($okJobs[2], $okJobs[3]) 4)) $okRuns $commit
+Assert-VerifyTool ($r.Status -eq 'PASS') ('All pages must be merged: ' + $r.Detail)
+
+# Required names must still exist in the workflows they are derived from.
+$workflowDir = Join-Path (Split-Path -Parent $PSScriptRoot) '.github\workflows'
+$releaseYml = [IO.File]::ReadAllText((Join-Path $workflowDir 'release.yml'), [Text.Encoding]::UTF8)
+$testsYml = [IO.File]::ReadAllText((Join-Path $workflowDir 'tests.yml'), [Text.Encoding]::UTF8)
+Assert-VerifyTool ($releaseYml -match '(?m)^    name: Podepsat a publikovat\r?$' -and $releaseYml -match '(?m)^    name: Testy\r?\n    needs: check\r?\n    uses: \./\.github/workflows/tests\.yml') 'release.yml job names changed; update Get-ReleaseVerifyRequiredCi.'
+Assert-VerifyTool ($testsYml -match '(?m)^    name: Hra \(Godot, Windows\)\r?$' -and $testsYml -match '(?m)^    name: Upload worker \(Ubuntu\)\r?$') 'tests.yml job names changed; update Get-ReleaseVerifyRequiredCi.'
+
+# The release.yml tool-test step must fail when any script leaves a non-zero exit code.
+$stepMatch = [regex]::Match($releaseYml, '(?s)- name: Testy nástrojů.*?run: \|\r?\n(.*?)\r?\n\r?\n')
+Assert-VerifyTool $stepMatch.Success 'release.yml must contain the tool test step.'
+$stepRoot = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-verify-step-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path (Join-Path $stepRoot 'tools') | Out-Null
+try {
+    $toolTests = @('test-android-tools', 'test-benchmark-tools', 'test-preflight-tools', 'test-verify-release-draft', 'test-release')
+    $stepScript = "`$env:RUNNER_TEMP = `$env:TEMP`r`n`$ErrorActionPreference = 'stop'`r`n" + ($stepMatch.Groups[1].Value -replace '(?m)^ {10}', '')
+    [IO.File]::WriteAllText((Join-Path $stepRoot 'step.ps1'), $stepScript, [Text.UTF8Encoding]::new($true))
+    foreach ($broken in @('') + $toolTests) {
+        foreach ($name in $toolTests) {
+            $body = if ($name -eq $broken) { 'cmd /c exit 3' } else { '$global:LASTEXITCODE = 0' }
+            [IO.File]::WriteAllText((Join-Path $stepRoot "tools\$name.ps1"), $body, [Text.Encoding]::ASCII)
+        }
+        Push-Location $stepRoot
+        $previous = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = 'Continue'
+            $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $stepRoot 'step.ps1') 2>&1
+            $stepCode = $LASTEXITCODE
+        } finally {
+            $ErrorActionPreference = $previous
+            Pop-Location
+        }
+        if ($broken) { Assert-VerifyTool ($stepCode -ne 0) "A failing $broken.ps1 must fail the workflow step." }
+        else { Assert-VerifyTool ($stepCode -eq 0) 'The workflow step must succeed when every script succeeds.' }
+    }
+} finally { Remove-Item -LiteralPath $stepRoot -Recurse -Force -ErrorAction SilentlyContinue }
 
 $sigOut = "Verifies`nVerified using v2 scheme (APK Signature Scheme v2): true`ncertificate SHA-256 digest: $fp"
 $sigResult = Test-ReleaseVerifyApkSignature -ExitCode 0 -Output $sigOut
@@ -163,6 +237,21 @@ New-Item -ItemType Directory -Path (Join-Path $projectRoot 'updates'), (Join-Pat
 [IO.File]::WriteAllText((Join-Path $projectRoot 'export_presets.cfg'), '[preset.0]' + "`n" + 'version/name="0.6.2"' + "`n", [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $projectRoot 'updates\release_public.pem'), "-----BEGIN PUBLIC KEY-----`nFIXTURE`n-----END PUBLIC KEY-----`n", [Text.UTF8Encoding]::new($false))
 [IO.File]::WriteAllText((Join-Path $projectRoot 'tools\release-ci.ps1'), "`$publishedCertificate = '$fp'`n", [Text.UTF8Encoding]::new($false))
+function Invoke-FixtureGit {
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try { $output = & git -C $projectRoot -c user.name=fixture -c user.email=fixture@example.invalid -c core.autocrlf=false -c commit.gpgsign=false -c core.hooksPath=no-hooks @args 2>$null }
+    finally { $ErrorActionPreference = $previous }
+    if ($LASTEXITCODE -ne 0) { throw "fixture git failed: $args" }
+    return $output
+}
+function Save-FixtureCommit([string]$Message) {
+    $null = Invoke-FixtureGit add -A
+    $null = Invoke-FixtureGit commit -q -m $Message
+    return [string](Invoke-FixtureGit rev-parse HEAD)
+}
+$null = Invoke-FixtureGit init -q
+$commit = Save-FixtureCommit 'fixture'
 
 $stubDir = Join-Path $tempRoot 'stubs'
 New-Item -ItemType Directory -Path $stubDir | Out-Null
@@ -216,13 +305,12 @@ function New-FixtureState {
         SourceMain = 'c' * 40
         CompareStatus = 'ahead'
         TagRef = $null
-        CheckRuns = @{ total_count = 2; check_runs = @(
-            @{ name = 'Testy / Hra (Godot, Windows)'; status = 'completed'; conclusion = 'success'; head_sha = $commit },
-            @{ name = 'Zkouška podpisu'; status = 'completed'; conclusion = 'skipped'; head_sha = $commit }
-        ) }
-        WorkflowRuns = @{ total_count = 1; workflow_runs = @(
-            @{ name = 'Vydání 1.2.3'; status = 'completed'; conclusion = 'success'; head_sha = $commit }
-        ) }
+        # Arrays of pages, as gh api --paginate --slurp returns them.
+        CheckRuns = @(
+            (New-CiCheckPage @((New-CiCheckRun 'Podepsat a publikovat' -Head $commit), (New-CiCheckRun 'Zkouška podpisu' 'skipped' -Head $commit)) 4),
+            (New-CiCheckPage @((New-CiCheckRun 'Testy / Hra (Godot, Windows)' -Head $commit), (New-CiCheckRun 'Testy / Upload worker (Ubuntu)' -Head $commit)) 4)
+        )
+        WorkflowRuns = @((New-CiRunPage @((New-CiReleaseRun -Sha $commit))))
         Mode = 'normal'
         DownloadFail = $false
         MissingTag = $true
@@ -262,10 +350,12 @@ function global:gh {
             return (ConvertTo-Json -InputObject @{ object = @{ sha = $state.TagRef; type = 'commit' } } -Depth 5 -Compress)
         }
         if ($endpoint -like 'repos/radimdvorak/vlacky/commits/*/check-runs*') {
-            return (ConvertTo-Json -InputObject $state.CheckRuns -Depth 8 -Compress)
+            if ($args -notcontains '--paginate' -or $args -notcontains '--slurp') { throw 'check-runs must be fully paginated' }
+            return (ConvertTo-Json -InputObject @($state.CheckRuns) -Depth 8 -Compress)
         }
         if ($endpoint -like 'repos/radimdvorak/vlacky/actions/runs*') {
-            return (ConvertTo-Json -InputObject $state.WorkflowRuns -Depth 8 -Compress)
+            if ($args -notcontains '--paginate' -or $args -notcontains '--slurp') { throw 'actions/runs must be fully paginated' }
+            return (ConvertTo-Json -InputObject @($state.WorkflowRuns) -Depth 8 -Compress)
         }
         $global:LASTEXITCODE = 1
         Write-Output 'gh: Not Found (HTTP 404)'
@@ -368,33 +458,84 @@ try {
     Assert-VerifyTool ($result.Code -eq 2 -and (Get-CheckLine $result.Text 'apk-signature') -match 'UNVERIFIED.*apksigner unavailable') 'apksigner unavailable must be UNVERIFIED and INCOMPLETE.'
     # CI failing
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.WorkflowRuns = @{ total_count = 1; workflow_runs = @(@{ name = 'Testy / Hra'; status = 'completed'; conclusion = 'failure'; head_sha = $commit }) }
+    $global:fakeVerifyGh.WorkflowRuns = @((New-CiRunPage @((New-CiReleaseRun -Sha $commit -Conclusion 'failure'))))
     $result = Invoke-VerifyFixture
-    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'ci-results') -match 'FAIL.*Testy / Hra') 'Failing CI must be named.'
+    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'ci-results') -match 'FAIL.*Vydání 1\.2\.3') 'Failing CI must be named.'
     # CI pending
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.CheckRuns = @{ total_count = 1; check_runs = @(@{ name = 'Sestavit Android APK'; status = 'in_progress'; conclusion = $null; head_sha = $commit }) }
+    $global:fakeVerifyGh.CheckRuns = @((New-CiCheckPage @((New-CiCheckRun 'Sestavit Android APK' $null 'in_progress' $commit))))
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'ci-results') -match 'FAIL.*pending.*Sestavit Android APK') 'Pending CI must be named.'
     # CI missing
     $global:fakeVerifyGh = New-FixtureState
-    $global:fakeVerifyGh.CheckRuns = @{ total_count = 0; check_runs = @() }
-    $global:fakeVerifyGh.WorkflowRuns = @{ total_count = 0; workflow_runs = @() }
+    $global:fakeVerifyGh.CheckRuns = @((New-CiCheckPage @()))
+    $global:fakeVerifyGh.WorkflowRuns = @((New-CiRunPage @()))
     $result = Invoke-VerifyFixture
-    Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'ci-results') -match 'FAIL.*missing') 'Missing CI must fail.'
+    Assert-VerifyTool ($result.Code -eq 2 -and (Get-CheckLine $result.Text 'ci-results') -match 'UNVERIFIED.*release\.yml') 'Missing CI must be UNVERIFIED.'
+    # Only the first page retrieved
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.CheckRuns = @($global:fakeVerifyGh.CheckRuns[0])
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 2 -and (Get-CheckLine $result.Text 'ci-results') -match 'UNVERIFIED.*retrieved only 2 of 4') 'A missing page must be UNVERIFIED.'
+    # Source commit absent locally: the matching working copy must not be used instead.
+    $absentStore = Join-Path $tempRoot 'assets-absent'
+    New-Item -ItemType Directory -Path $absentStore | Out-Null
+    Copy-Item -Path (Join-Path $assetStore '*') -Destination $absentStore
+    foreach ($name in @('source-commit.txt', 'latest.json')) {
+        $path = Join-Path $absentStore $name
+        [IO.File]::WriteAllText($path, [IO.File]::ReadAllText($path).Replace($commit, ('a' * 40)), [Text.UTF8Encoding]::new($false))
+    }
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.AssetStore = $absentStore
+    $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + "`n`nSource commit: " + ('a' * 40)
+    $result = Invoke-VerifyFixture
+    foreach ($name in @('release-notes', 'project-files', 'manifest-signature')) {
+        Assert-VerifyTool ((Get-CheckLine $result.Text $name) -match '^\[UNVERIFIED\]') "Absent source commit must leave $name UNVERIFIED: $($result.Text)"
+    }
+    Assert-VerifyTool ((Get-CheckLine $result.Text 'latest-manifest') -notmatch '^\[PASS\]') 'latest-manifest must not pass without the CHANGELOG of the source commit.'
+    # A modified working copy is ignored; the files of the source commit are read.
+    $global:fakeVerifyGh = New-FixtureState
+    $projectJson = Join-Path $projectRoot 'updates\release.json'
+    $oldJson = [IO.File]::ReadAllText($projectJson)
+    try {
+        [IO.File]::WriteAllText($projectJson, '{"repository":"other/repo"}', [Text.UTF8Encoding]::new($false))
+        $result = Invoke-VerifyFixture
+        Assert-VerifyTool ($result.Code -eq 0) ('Working copy changes must not affect verification: ' + $result.Text)
+    } finally { [IO.File]::WriteAllText($projectJson, $oldJson, [Text.UTF8Encoding]::new($false)) }
+    # git show fails for the public key, although the working copy has it.
+    $keyFile = Join-Path $projectRoot 'updates\release_public.pem'
+    $keyText = [IO.File]::ReadAllText($keyFile)
+    $sourceFile = Join-Path $assetStore 'source-commit.txt'
+    try {
+        Remove-Item -LiteralPath $keyFile
+        $noKeyCommit = Save-FixtureCommit 'without key'
+        [IO.File]::WriteAllText($keyFile, $keyText, [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($sourceFile, $noKeyCommit, [Text.UTF8Encoding]::new($false))
+        $global:fakeVerifyGh = New-FixtureState
+        $result = Invoke-VerifyFixture
+        Assert-VerifyTool ((Get-CheckLine $result.Text 'manifest-signature') -match '^\[UNVERIFIED\].*release_public\.pem') 'Public key must come from the source commit only.'
+    } finally {
+        [IO.File]::WriteAllText($sourceFile, $commit, [Text.UTF8Encoding]::new($false))
+        $null = Invoke-FixtureGit reset -q --hard $commit
+    }
     # Notes inconsistent body
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.Releases[0].body = 'Jiné poznámky' + $downloads + "`n`nSource commit: $commit"
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*differ') 'Inconsistent release notes must fail.'
-    # Notes too long (modify project CHANGELOG only)
+    # Notes too long (CHANGELOG of a second fixture commit)
     $global:fakeVerifyGh = New-FixtureState
-    $oldChangelog = [IO.File]::ReadAllText((Join-Path $projectRoot 'CHANGELOG.md'))
+    $changelogFile = Join-Path $projectRoot 'CHANGELOG.md'
+    $oldChangelog = [IO.File]::ReadAllText($changelogFile)
     try {
-        [IO.File]::WriteAllText((Join-Path $projectRoot 'CHANGELOG.md'), ($oldChangelog -replace [regex]::Escape($notesFixture), (('x' * 141) + "`n`n- item")), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($changelogFile, ($oldChangelog -replace [regex]::Escape($notesFixture), (('x' * 141) + "`n`n- item")), [Text.UTF8Encoding]::new($false))
+        [IO.File]::WriteAllText($sourceFile, (Save-FixtureCommit 'long notes'), [Text.UTF8Encoding]::new($false))
         $result = Invoke-VerifyFixture
         Assert-VerifyTool ($result.Code -eq 1 -and (Get-CheckLine $result.Text 'release-notes') -match 'FAIL.*limit 140') 'Notes summary over 140 chars must fail.'
-    } finally { [IO.File]::WriteAllText((Join-Path $projectRoot 'CHANGELOG.md'), $oldChangelog, [Text.UTF8Encoding]::new($false)) }
+    } finally {
+        [IO.File]::WriteAllText($sourceFile, $commit, [Text.UTF8Encoding]::new($false))
+        $null = Invoke-FixtureGit reset -q --hard $commit
+    }
     # Tag/commit mismatch in body
     $global:fakeVerifyGh = New-FixtureState
     $global:fakeVerifyGh.Releases[0].body = $notesFixture + $downloads + "`n`nSource commit: " + ('b' * 40)

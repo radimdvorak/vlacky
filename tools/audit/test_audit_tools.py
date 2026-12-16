@@ -145,7 +145,31 @@ class DependencyGraphTests(unittest.TestCase):
         self.assertEqual(data["unresolved"][0]["literal"], "res://tools/probe.gd")
 
 
+    def test_calls_inside_string_literals_make_no_edges(self):
+        texts = {
+            "scripts/a.gd": 'var s = \'preload("res://scripts/b.gd")\'\n'
+                            'var t = """\npreload("res://scripts/b.gd")\nload("res://scripts/b.gd")\n"""\n'
+                            'var u = "x \\" load(\'y\') preload("\n',
+            "scripts/b.gd": "",
+            "scripts/c.gd": 'var s = "#"; const B = preload("res://scripts/b.gd")\n',
+        }
+        data = dependency_graph.analyze_sources(texts)
+        self.assertEqual(data["edges"]["all_unique"], 1)
+        self.assertEqual(data["edges"]["literal_occurrences"], 1)
+        self.assertEqual(data["unresolved"], [])
+
+
 class QueueModelTests(unittest.TestCase):
+    def test_launch_order_must_list_each_suite_exactly_once(self):
+        suites = [{"Name": "a", "Seconds": 1.0}, {"Name": "b", "Seconds": 2.0}]
+        for launch, expected in ((["a"], "missing: b"), (["a", "b", "a"], "repeated: a"),
+                                 (["a", "a"], "repeated: a"), (["a", "b", "c"], "without durations: c"),
+                                 ([], "missing: a, b")):
+            with self.assertRaisesRegex(_common.AuditError, expected):
+                queue_model.extract_run({"Suites": suites, "LaunchOrder": launch})
+        run = queue_model.extract_run({"Suites": suites, "LaunchOrder": ["b", "a"]})
+        self.assertEqual(run["default_order"], ["b", "a"])
+
     def test_hand_computed_lpt_makespan(self):
         durations = {"a": 1, "b": 1, "c": 1, "d": 1, "e": 1, "f": 4}
         order = ["a", "b", "c", "d", "e", "f"]
