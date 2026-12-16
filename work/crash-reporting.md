@@ -1,123 +1,123 @@
-# Hlášení chyb přes Sentry
+# Crash reporting via Sentry
 
-První implementace používá oficiální Sentry Godot SDK 2.5.0 (`96bfb46`). Android exportuje přes Gradle také experiment a diagnostické APK. SDK se samo neinicializuje: hra nejprve ověří konfiguraci a uložený souhlas dospělého. Regresní testy a neukládající světy sběr nezapínají; ruční tabletový 3D experiment má vlastní výslovně povolené napojení v odděleném benchmark balíčku.
+The first implementation uses the official Sentry Godot SDK 2.5.0 (`96bfb46`). Android also exports an experiment and a diagnostic APK via Gradle. The SDK does not initialize itself: the game first checks the configuration and the saved consent of an adult. Regression tests and layouts without saving do not turn collection on; the manual tablet 3D experiment has its own explicitly enabled connection in a separate benchmark package.
 
-## Nastavení projektu
+## Project setup
 
-Aktuální projekt je [`radim-dvorak/vlacky`](https://radim-dvorak.sentry.io/settings/projects/vlacky/), platforma Godot, přijímací adresa v regionu DE. Jeho veřejná DSN je v `diagnostics/sentry.json`; souhlas ve hře zůstává výchozí vypnutý. Na projektu je zapnuté odstraňování IP a pokročilé pravidlo `remove_user` pro `user.*` a `user.geo.*`. Automatika Seer je vypnutá.
+The current project is [`radim-dvorak/vlacky`](https://radim-dvorak.sentry.io/settings/projects/vlacky/), platform Godot, ingest address in the DE region. Its public DSN is in `diagnostics/sentry.json`; consent in the game remains off by default. On the project, IP address removal and the advanced rule `remove_user` for `user.*` and `user.geo.*` are enabled. Seer automation is off.
 
-1. Založit účet Sentry a Godot projekt Vláčky. Bezplatný tarif Developer pro začátek stačí.
-2. V nastavení projektu zkopírovat Client Keys → DSN. Je to veřejná přijímací adresa, nikoli osobní token. Vybrat region ukládání dat a zkontrolovat serverové odstraňování IP adres a citlivých údajů.
-3. DSN předat sestavení parametrem `-SentryDsn` nebo proměnnou `SENTRY_DSN`. Pro editor použít `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` a znovu importovat projekt. Tento příkaz přepíše `diagnostics/sentry.json`; samotný export mění jen svou dočasnou kopii projektu.
-4. Ve hře povolit ☰ → Hlášení chyb. Souhlas je výchozí vypnutý a ukládá se do `user://crash-report-consent.json`, odděleně od světa. Bez souhlasu nebo DSN se SDK neinicializuje a nic neodesílá.
-5. Vlastní e-mailové pravidlo se podle volby uživatele zatím nenastavuje; oprávnění `alerts:write` se nepřidává. Připojení Codexu/Clauda přes Sentry MCP je samostatné přihlášení vývojáře; do hry nepatří jeho přístupový token.
+1. Create a Sentry account and a Godot project Vláčky. The free Developer plan is enough to start.
+2. In the project settings, copy Client Keys → DSN. It is a public ingest address, not a personal token. Choose the data storage region and check server-side IP address and sensitive data removal.
+3. Pass the DSN to the build with the `-SentryDsn` parameter or the `SENTRY_DSN` variable. For the editor use `tools/sentry-sdk.ps1 -Destination . -Dsn '<HTTPS DSN>'` and re-import the project. This command overwrites `diagnostics/sentry.json`; the export itself changes only its temporary copy of the project.
+4. In the game, enable ☰ → Hlášení chyb. Consent is off by default and is stored in `user://crash-report-consent.json`, separately from the world. Without consent or a DSN, the SDK is not initialized and sends nothing.
+5. A custom e-mail rule is not being set up for now, per the user's choice; the `alerts:write` permission is not added. Connecting Codex/Claude via the Sentry MCP is a separate developer login; its access token does not belong in the game.
 
-Sentry CLI 0.49.0 je na tomto PC přihlášené přes OAuth; přihlašovací údaje jsou mimo repozitář. Agent může reporty načítat přímo:
+The Sentry CLI 0.49.0 is logged in on this PC via OAuth; the credentials are outside the repository. An agent may fetch reports directly:
 
 ```powershell
 npx --yes --package sentry@0.49.0 sentry issue list radim-dvorak/vlacky
 npx --yes --package sentry@0.49.0 sentry event view radim-dvorak/vlacky '@latest'
 ```
 
-Pro MCP klienta lze použít stejný přihlášený CLI proces jako stdio server: `npx --yes --package sentry@0.49.0 sentry mcp radim-dvorak/vlacky`. Přidání serveru do konkrétní aplikace je samostatný krok; v této relaci nebyl MCP konektor připojen. Založení projektu a čtení reportů bylo ověřeno přes CLI.
+For an MCP client, the same logged-in CLI process can be used as a stdio server: `npx --yes --package sentry@0.49.0 sentry mcp radim-dvorak/vlacky`. Adding the server to a specific application is a separate step; the MCP connector was not connected in this session. Creating the project and reading reports was verified via the CLI.
 
-## Zkouška na telefonu bez připojeného tabletu
+## Test on a phone without a tablet connected
 
 ```powershell
-$env:SENTRY_DSN = '<HTTPS DSN projektu>'
+$env:SENTRY_DSN = '<HTTPS DSN of the project>'
 $apk = Join-Path $env:TEMP 'vlacky-crash-probe\Vlacky-crash-probe.apk'
 .\tools\android.ps1 -CrashProbe -Output $apk
 ```
 
-APK přenést do telefonu a nainstalovat ručně, nebo po ověření telefonu a balíčku `cz.vlacky.hra.crashprobe` použít `adb -s '<serial telefonu>' install -r $apk`. `tools/install-android.ps1` přijímá pouze běžnou hru. Diagnostický balíček má vlastní data a nikdy neotevírá ani neukládá běžné kolejiště. Nejde o vydání hry. Testovací tlačítka nejsou součástí běžného herního APK.
+Transfer the APK to the phone and install it manually, or after verifying the phone and the package `cz.vlacky.hra.crashprobe`, use `adb -s '<phone serial>' install -r $apk`. `tools/install-android.ps1` accepts only the regular game. The diagnostic package has its own data and never opens or saves the regular layout. It is not a release of the game. Test buttons are not part of the regular game APK.
 
-1. Nejdřív bez souhlasu ověřit, že odesílání není aktivní. V nastavení jej potom povolit.
-2. Stisknout Odeslat testovací chybu a v Sentry najít odpovídající ID. ID samo nepotvrzuje doručení.
-3. Stisknout Vyzkoušet nativní pád a potvrdit jej. Po skutečném ukončení aplikaci znovu otevřít, zkontrolovat report v Sentry a dostupný nativní stack trace.
-4. Opakovat offline a připojit telefon až po dalším spuštění; ověřit uchování a následné doručení SDK. Při dalším spuštění se stejný pád nesmí objevit jako nová událost znovu.
-5. Vypnout souhlas a ověřit, že další testovací zprávu aplikace odmítne. Samostatně ověřit běžné uspání a návrat bez falešného pádu.
+1. First, without consent, verify that sending is not active. Then enable it in the settings.
+2. Press **Odeslat testovací chybu** and find the matching ID in Sentry. The ID alone does not confirm delivery.
+3. Press **Vyzkoušet nativní pád** and confirm it. After the app actually terminates, reopen it, check the report in Sentry and the available native stack trace.
+4. Repeat offline, and connect the phone only after the next launch; verify retention and subsequent delivery by the SDK. At the next launch the same crash must not appear again as a new event.
+5. Turn off consent and verify that the app rejects the next test message. Separately verify a regular sleep and return without a false crash.
 
-Na tabletu lze stejnou diagnostickou aplikaci zkusit později. Benchmark při měření vždy ponechávat nainstalovaný přes `-KeepInstalled`; nová diagnostická aplikace je jiný balíček. Sentry projekt i souhlas musí být nastavené také pro běžnou hru a pro ruční 3D experiment, pokud se mají hlásit jejich pády.
+On the tablet the same diagnostic app can be tried later. During measurement, always keep the benchmark installed via `-KeepInstalled`; the new diagnostic app is a different package. The Sentry project and consent must also be set for the regular game and for the manual 3D experiment, if their crashes are to be reported.
 
-## Rozsah a omezení
+## Scope and limitations
 
-- SDK zachytává skriptové a nativní chyby a podle platformy také ANR. Žádná značka nečistého ukončení se automaticky nevydává za pád. Samostatná diagnostika systémového ukončení kvůli paměti ještě není implementovaná.
-- Kontext světa se aktualizuje po 2 s, při vybraných akcích a při 3D zoomu nejvýše čtyřikrát za sekundu. Historie drží nejvýše 24 akcí. Sběr se souhlasem může mít režii; dopad na Androidu zbývá změřit.
-- Přidává se verze hry/SDK/enginu, hardware, počty objektů, sezona, počasí, stav přípravy 3D a parametry kamery. Paměťové monitory Godotu nejsou plnou pamětí procesu ani důkazem OOM; některé monitory nejsou dostupné ve všech sestaveních.
-- Logy, screenshoty, strom scény, zdrojové okolí a lokální proměnné GDScriptu se nepřikládají. Uložený svět se neserializuje do reportu. Nativní diagnostiku zpracovává SDK; na serveru je potřeba zachovat odstraňování citlivých údajů.
-- SDK spravuje ukládání a opakované odesílání reportů. Při vypnutí se uzavře bez čekání na odeslání; už probíhající síťový požadavek nelze vzít zpět. Opětovné povolení může obnovit odesílání dříve zachované fronty SDK. Tento postup potřebuje ověření na zařízení.
-- Seed v kontextu patří nové krajině vytvořené v aktuálním běhu. Neobnovuje pozdější úpravy dítěte a zatím se neukládá do schématu světa.
+- The SDK captures script and native errors and, depending on the platform, also ANRs. No unclean-exit marker is automatically issued as a crash. A separate diagnostic for system termination due to memory is not yet implemented.
+- The world context is updated every 2 s, on selected actions, and at most four times per second during 3D zoom. History keeps at most 24 actions. Collection with consent may have overhead; the impact on Android remains to be measured.
+- The versions of the game/SDK/engine, hardware, object counts, season, weather, 3D preparation state and camera parameters are added. Godot memory monitors are not the full process memory nor evidence of OOM; some monitors are not available in all builds.
+- Logs, screenshots, the scene tree, source context and GDScript local variables are not attached. The saved world is not serialized into the report. Native diagnostics are processed by the SDK; on the server, the removal of sensitive data must be kept.
+- The SDK manages storage and repeated sending of reports. When disabled, it closes without waiting for sending; an already running network request cannot be taken back. Re-enabling may restore sending of a queue the SDK kept earlier. This procedure needs verification on the device.
+- The seed in the context belongs to the new landscape created in the current run. It does not restore the child's later edits and is not yet stored in the world schema.
 
-## Symboly a ověřování na PC
+## Symbols and verification on PC
 
-Pro každé testované/vydané sestavení uchovat přesnou verzi Godotu, typ šablony (debug/release), ABI a verzi Sentry SDK. Pro vydanou hru s Godotem 4.7.2 je dostupný oficiální archiv `Godot_native_debug_symbols.4.7.2.stable.template_release.android.zip`; pro SDK 2.5.0 existuje `sentry-godot-debug-symbols-2.5.0+96bfb46.zip`. Godot 4.7.2 samostatný archiv symbolů pro Android debug šablonu nenabízí: pro diagnostické APK je potřeba nejprve ověřit Build ID, případně získat symboly z odpovídající vlastní šablony. Symboly rozbalit a nahrát do příslušného projektu Sentry přes Debug Files. Před nahráním zkontrolovat Build ID vůči knihovnám APK; při vlastních šablonách použít symboly ze stejného sestavení. Do telefonu ani do veřejného APK symboly nepatří.
+For every tested/released build, keep the exact Godot version, template type (debug/release), ABI and Sentry SDK version. For the released game with Godot 4.7.2, the official archive `Godot_native_debug_symbols.4.7.2.stable.template_release.android.zip` is available; for SDK 2.5.0 there is `sentry-godot-debug-symbols-2.5.0+96bfb46.zip`. Godot 4.7.2 does not offer a separate symbol archive for the Android debug template: for the diagnostic APK, first verify the Build ID, or obtain symbols from the corresponding own template. Extract the symbols and upload them to the corresponding Sentry project via Debug Files. Before uploading, check the Build ID against the APK libraries; with custom templates use symbols from the same build. Symbols must not go onto the phone or into the public APK.
 
 ```powershell
 .\tools\sentry-sdk.ps1 -Destination .
-# Po importu projektu; SDK se při této kontrole neinicializuje ani nic neposílá:
+# After importing the project; the SDK is not initialized during this check and sends nothing:
 & $env:GODOT_CONSOLE --headless --path . --script res://tools/check-crash-sdk.gd
 .\tests\run.ps1 -Profile Full
 ```
 
-Kontrola nativního API ověří skutečné načtení rozšíření a nastavení jeho objektů. Regresní kontroly souhlasu a omezení kontextu jsou součástí `world_input`; používají vlastní soubor v temp a náhradu SDK. Tyto kontroly nenahrazují přijetí nativního Android reportu v Sentry. Binární SDK, sestavení APK, logy a snímky vznikají v temp nebo v ignorovaném `addons/sentry/`.
+The native API check verifies the actual loading of the extension and the setup of its objects. Regression checks of consent and context limits are part of `world_input`; they use their own file in temp and a SDK stub. These checks do not replace receipt of a native Android report in Sentry. The binary SDK, APK builds, logs and screenshots are created in temp or in the ignored `addons/sentry/`.
 
-Podklady: [Sentry Godot SDK](https://github.com/getsentry/sentry-godot), [symboly Godotu](https://docs.godotengine.org/en/stable/tutorials/platform/android/resolving_crashes_on_android.html), [Sentry MCP](https://mcp.sentry.dev/).
+References: [Sentry Godot SDK](https://github.com/getsentry/sentry-godot), [Godot symbols](https://docs.godotengine.org/en/stable/tutorials/platform/android/resolving_crashes_on_android.html), [Sentry MCP](https://mcp.sentry.dev/).
 
-## Ověření 2026-11-11 bez Android zařízení
+## Verification 2026-11-11 without an Android device
 
-- Všechny regresní sady prošly. Při běhu Full přesáhl `advanced_play` výchozí limit 20 s; samostatný celý běh s limitem 60 s prošel za 24,43 s. Po poslední drobné úpravě zápisu souhlasu znovu prošel dotčený `world_input`.
-- Na PC se skutečně načetlo nativní SDK 2.5.0 a kontrola jeho konfiguračního API prošla bez inicializace transportu. Nabídka i dialog byly zkontrolovány skutečným OpenGL renderem.
-- Windows export vytvořil MSI/ZIP a prošel izolovanou kontrolou renderu, vstupu a jízdy vlaku. Diagnostické Android APK se sestavilo a prošlo ověřením podpisu; manifest obsahuje správný samostatný balíček a vypnutou automatickou inicializaci Sentry.
-- Při úvodních kontrolách byla DSN prázdná; neověřovaly doručení do Sentry.
+- All regression suites passed. During the Full run, `advanced_play` exceeded the default 20 s limit; a separate full run with a 60 s limit passed in 24.43 s. After the last small change to consent writing, the affected `world_input` passed again.
+- On PC the native SDK 2.5.0 was actually loaded, and the check of its configuration API passed without initializing the transport. The offer and the dialog were checked with a real OpenGL render.
+- The Windows export produced MSI/ZIP and passed an isolated check of render, input and train ride. The diagnostic Android APK was built and passed signature verification; the manifest contains the correct separate package and automatic Sentry initialization disabled.
+- During the initial checks the DSN was empty; delivery to Sentry was not verified.
 
-## Propojení Sentry 2026-11-11
+## Sentry connection 2026-11-11
 
-- Založen Godot projekt `radim-dvorak/vlacky` a doplněna veřejná DSN. Odesílání syntetické CLI zprávy i její následné načtení fungují.
-- Skutečná nativní inicializace a odeslání zprávy přes Godot SDK byly ověřeny v odděleném minimálním projektu s daty fyzicky v temp. Výsledek: [`VLACKY-4`](https://radim-dvorak.sentry.io/issues/160262739/), událost `b7a1fc0a2b87466e6e98638460169736`, backend `sentry.native.godot` 0.17.6. Dorazil technický kontext světa; nejsou přílohy, hodnoty IP ani geografická data. Úvodní syntetické CLI zprávy před promítnutím pravidel ještě měly odvozenou geolokaci; změna pravidel je zpětně nemaže.
-- Diagnostické Android APK bylo znovu sestaveno s aktuální DSN; konfigurace byla ověřena i uvnitř výsledného balíčku.
-- Vlastní e-mailové pravidlo není aktivní. Po přípravě náhledu a odmítnutí vytvoření kvůli chybějícímu `alerts:write` uživatel zvolil pokračovat bez vlastního pravidla. Přístup CLI se nerozšiřuje a další souhlas se nyní nevyžaduje. Výchozí pravidla Sentry zůstávají beze změny.
-- Při úvodním propojení nebyl nativní Android pád ověřený; první skutečný report popisuje rozbor níže. Offline fronta, chování při uspání a režie na zařízení stále čekají na telefon nebo tablet. Při PC zprávě Sentry upozornilo na chybějící `debug_id` jednoho načteného modulu.
+- Godot project `radim-dvorak/vlacky` created and public DSN added. Sending a synthetic CLI message and its subsequent retrieval work.
+- Real native initialization and sending a message via the Godot SDK were verified in a separate minimal project with data physically in temp. Result: [`VLACKY-4`](https://radim-dvorak.sentry.io/issues/160262739/), event `b7a1fc0a2b87466e6e98638460169736`, backend `sentry.native.godot` 0.17.6. A technical world context arrived; there are no attachments, IP values or geographic data. The initial synthetic CLI messages, before the rules were applied, still had a derived geolocation; changing the rules does not delete them retroactively.
+- The diagnostic Android APK was rebuilt with the current DSN; the configuration was verified inside the resulting package too.
+- The custom e-mail rule is not active. After the preview was prepared and creation was rejected for lack of `alerts:write`, the user chose to continue without a custom rule. CLI access is not being expanded, and no further consent is now required. Sentry's default rules remain unchanged.
+- At the initial connection the native Android crash was not verified; the first real report is described in the analysis below. The offline queue, sleep behavior and overhead on the device still await a phone or tablet. In the PC message, Sentry pointed to a missing `debug_id` for one loaded module.
 
-## Vydání 0.6.2
+## Release 0.6.2
 
-[Veřejné vydání](https://github.com/radimdvorak/vlacky-releases/releases/tag/v0.6.2) vzniklo z commitu `4c54acb`. Obsahuje běžnou hru pro Android a Windows; tlačítko pro úmyslný pád je pouze v odděleném diagnostickém APK. Odesílání zůstává výchozí vypnuté.
+[Public release](https://github.com/radimdvorak/vlacky-releases/releases/tag/v0.6.2) was made from commit `4c54acb`. It contains the regular game for Android and Windows; the button for a deliberate crash is only in the separate diagnostic APK. Sending remains off by default.
 
-- Full prošel v čistém odděleném checkoutu (1 997 kontrol). Prošly také Windows render, vstup, instalace, aktualizace, odmítnutí starší verze, odinstalace testovací identity a zachování testovacích dat. Android APK i aktualizační manifest mají ověřené podpisy; nahrané artefakty skript znovu stáhl a porovnal SHA-256.
-- Do Sentry bylo nahráno a serverem zpracováno šest souborů symbolů: Godot a libc++ pro Android arm64 release, Android rozšíření Sentry release a tři PDB knihoven Sentry/Crashpadu pro Windows x64. Nešlo o nahrání zdrojů hry. Godot Android archiv měl SHA-256 `4bc879f6ef3967dadd55d60382fe36cd79c700877280e5b410527a5ddcb72e49`, SDK archiv `8cc598193ea63837e9b1c2377a0ab8a30b47ee5d39aa6e25714079bf4e13fa4e`.
-- Build ID byl porovnán přímo s výsledným APK: Godot `270121fef88100c19643517c328b5868e01d345c`, libc++ `ba615e4ff75bc2d8ba1eee93f983e02bc427c433`, Sentry `11223b21f37461b3bb9b1ec507a39a08fcc65503`. Windows Sentry DLL a PDB sdílejí Debug ID `bfb95da9-5705-4a53-ba39-ec07a78e07b3-1`; DLL/EXE knihoven Sentry v distribučním balíčku jsou shodné s ověřeným SDK.
-- Ověřená shoda symbolů vydané hry nenahrazuje test nativního pádu na zařízení a nepotvrzuje symboly odlišné debug šablony diagnostického APK. U Windows tento krok ověřil symboly Sentry, nikoli celý engine Godotu.
+- Full passed in a clean separate checkout (1,997 checks). Windows render, input, installation, updates, rejection of an older version, uninstalling the test identity and retention of test data also passed. The Android APK and the update manifest have verified signatures; the script downloaded the uploaded artifacts again and compared their SHA-256.
+- Six symbol files were uploaded to Sentry and processed by the server: Godot and libc++ for Android arm64 release, the Android Sentry extension release, and three PDB files of the Sentry/Crashpad libraries for Windows x64. These were not uploads of the game's sources. The Godot Android archive had SHA-256 `4bc879f6ef3967dadd55d60382fe36cd79c700877280e5b410527a5ddcb72e49`, the SDK archive `8cc598193ea63837e9b1c2377a0ab8a30b47ee5d39aa6e25714079bf4e13fa4e`.
+- The Build ID was compared directly with the resulting APK: Godot `270121fef88100c19643517c328b5868e01d345c`, libc++ `ba615e4ff75bc2d8ba1eee93f983e02bc427c433`, Sentry `11223b21f37461b3bb9b1ec507a39a08fcc65503`. The Windows Sentry DLL and PDB share Debug ID `bfb95da9-5705-4a53-ba39-ec07a78e07b3-1`; the DLL/EXE libraries of Sentry in the distribution package are identical to the verified SDK.
+- The verified symbol match of the released game does not replace a native crash test on the device and does not confirm symbols of a different debug template of the diagnostic APK. For Windows this step verified the Sentry symbols, not the whole Godot engine.
 
-## Skutečný pád PowerVR a přepínač stínů
+## Real PowerVR crash and the shadow switch
 
-[VLACKY-5](https://radim-dvorak.sentry.io/issues/160270924/), událost `bee24729795741f7433156dc2a9374ce` z 2026-11-11, pochází z běžné hry 0.6.2 na Moto G73 5G / Android 14 / PowerVR B-Series BXM-8-256, ovladač OpenGL ES 3.2 `1.15@6133110`. Poslední zaznamenané akce byly přepnutí do 3D krajiny a zoom. Report obsahuje skutečný nativní SIGSEGV s mechanismem `TombstoneMerged`; symbolikace rozlišuje `RasterizerSceneGLES3::_render_shadows`, `_render_shadow_pass`, `ShaderGLES3::_compile_specialization`, následně vendor `glCompileShader` a `GLSLCompileToUniflex` v `libufwriter.so`. Doručení i čitelnost stacku Android arm64 release jsou tím potvrzené.
+[VLACKY-5](https://radim-dvorak.sentry.io/issues/160270924/), event `bee24729795741f7433156dc2a9374ce` from 2026-11-11, comes from the regular game 0.6.2 on Moto G73 5G / Android 14 / PowerVR B-Series BXM-8-256, OpenGL ES 3.2 driver `1.15@6133110`. The last recorded actions were switching to the 3D landscape and zoom. The report contains a real native SIGSEGV with the mechanism `TombstoneMerged`; symbolication identifies `RasterizerSceneGLES3::_render_shadows`, `_render_shadow_pass`, `ShaderGLES3::_compile_specialization`, then the vendor `glCompileShader` and `GLSLCompileToUniflex` in `libufwriter.so`. Delivery and readability of the Android arm64 release stack are thereby confirmed.
 
-Pád uvnitř kompilátoru ovladače odpovídá [hlášením Godotu pro MediaTek/PowerVR](https://github.com/godotengine/godot/issues/102413). Samotný report nedokazuje konkrétní chybný shaderový vzor ani ukončení pro nedostatek paměti. Pro srovnání verze 0.6.3 nabízí ☰ → **3D stíny: ano/ne**. Volba se zapisuje před změnou renderu do samostatného `user://graphics.cfg`, nevytváří ani nepřepisuje kolejiště a lze ji změnit v mapě před první přípravou 3D. Výchozí zůstává zapnuto. Report uvádí vybraný stav; po vzniku 3D skutečný stav světla, včetně diagnostických profilů.
+A crash inside the driver's compiler matches [Godot reports for MediaTek/PowerVR](https://github.com/godotengine/godot/issues/102413). The report alone does not prove a specific faulty shader pattern or termination due to lack of memory. For comparison, version 0.6.3 offers ☰ → **3D stíny: ano/ne**. The choice is written before the render change to a separate `user://graphics.cfg`, does not create or overwrite the layout, and can be changed in the map before the first 3D preparation. The default remains on. The report records the selected state; after 3D is created, the real light state, including the diagnostic profiles.
 
-Uživatel 2026-11-11 po zkoušce verze 0.6.3 na telefonu oznámil: „Bez stínů to nepadá.“ Výsledek spolu se stackem silně podporuje souvislost pádu s kompilací shaderu stínového průchodu v ovladači PowerVR. Vypnutí stínů je pro tento vyzkoušený scénář funkční obejití chyby; samotný ovladač tím opravený není. Delší hraní a zachování volby po restartu ještě nejsou uživatelem potvrzené. Při případném dalším pádu porovnat nový stack a stav stínů v reportu.
+The user reported on 2026-11-11, after testing version 0.6.3 on the phone: „Bez stínů to nepadá.“ The result, together with the stack, strongly supports a link between the crash and compiling the shadow-pass shader in the PowerVR driver. Turning off shadows is a functional workaround for this tested scenario; the driver itself is not fixed by it. Longer play and keeping the choice after a restart are not yet confirmed by the user. If another crash occurs, compare the new stack and the shadow state in the report.
 
-### Izolované srovnání stínových shaderů
+### Isolated comparison of shadow shaders
 
-`tools/shadow_probe.gd` se kopíruje pouze do samostatného APK **Vláčky – stíny**, balíček `cz.vlacky.hra.shadowprobe`. Používá release šablonu jako vydaná hra, stejné materiály, ortogonální stíny a produkční generátor stromů. Nekreslí ani neukládá běžné kolejiště; nemá automatické aktualizace. Běžné APK tento vstupní skript neobsahuje.
+`tools/shadow_probe.gd` is copied only into a separate APK **Vláčky – stíny**, package `cz.vlacky.hra.shadowprobe`. It uses the release template like the released game, the same materials, orthogonal shadows and the production tree generator. It neither draws nor saves the regular layout; it has no automatic updates. The regular APK does not contain this entry script.
 
 ```powershell
 $apk = Join-Path $env:TEMP 'vlacky-shadow-probe\Vlacky-shadow-probe.apk'
 .\tools\android.ps1 -Release -ShadowProbe -Output $apk
 ```
 
-Po připojení telefonu nejprve přes `adb devices -l` ověřit jeho model a autorizaci. Před `adb -s '<serial telefonu>' install -r $apk` zkontrolovat `aapt dump badging $apk`: přijmout pouze `cz.vlacky.hra.shadowprobe`. Instalovat přes existující diagnostickou aplikaci; nic neodinstalovávat. `tools/install-android.ps1` je určený výhradně pro běžnou hru a diagnostický balíček odmítne.
+After connecting the phone, first verify its model and authorization with `adb devices -l`. Before `adb -s '<phone serial>' install -r $apk`, check `aapt dump badging $apk`: accept only `cz.vlacky.hra.shadowprobe`. Install via the existing diagnostic app; uninstall nothing. `tools/install-android.ps1` is intended exclusively for the regular game and rejects the diagnostic package.
 
-V samostatné aplikaci povolit hlášení chyb a postupně spouštět 1–4: kostka jako MeshInstance3D, totožná kostka jako MultiMesh, stromy jako jednotlivé MeshInstance3D a stejné stromy jako produkční MultiMesh. V obou lesních případech jde o 162 shodně rozmístěných stromů z 9 × 9 buněk; mění se pouze metoda kresby. Každý běh 20 sekund podle skutečného času otáčí a přibližuje kameru. Pro srovnání bez stínů se vrátit do nabídky, přepnout volbu a opakovat stejný případ. Úspěšný malý les nepotvrzuje stabilitu velkého kolejiště.
+In the separate app, enable error reporting and run cases 1–4 in sequence: a cube as MeshInstance3D, an identical cube as MultiMesh, trees as individual MeshInstance3D and the same trees as the production MultiMesh. In both forest cases there are 162 identically placed trees from a 9 × 9 cell grid; only the drawing method changes. Each 20-second run rotates and zooms the camera in real time. For a comparison without shadows, return to the menu, switch the option and repeat the same case. A successful small forest does not confirm the stability of a large layout.
 
-Před tvorbou 3D a pak každou sekundu se zapisuje ID případu, stav stínů, fáze a kamera do lokálního `user://shadow-probe-last.json` a při souhlasu do kontextu `shadow_probe` v Sentry. Poslední fáze zůstane zobrazena po restartu; aplikace zkoušku sama znovu nespouští. Pro připojený telefon zachytit logcat s řádky `SHADOW_PROBE`, nativní stack i případný nový Sentry report. Stav `render` po restartu znamená pouze nedokončenou zkoušku, sám o sobě nedokazuje pád.
+Before creating 3D and then every second, the case ID, shadow state, phase and camera are written to the local `user://shadow-probe-last.json` and, with consent, to the `shadow_probe` context in Sentry. The last phase remains shown after a restart; the app does not rerun the test itself. For the connected phone, capture logcat with `SHADOW_PROBE` lines, the native stack and any new Sentry report. The `render` state after a restart means only an unfinished test; by itself it does not prove a crash.
 
-Příprava na PC 2026-11-11: skutečný render všech čtyř scén, dokončení, vypnutí stínů a návrat do nabídky proběhly bez chyb; párové lesní scény mají 162 stejných stromů. Kontroly Android nástrojů prošly včetně odmítnutí neplatných kombinací ShadowProbe/Install/ostatní sondy. Sestavené release APK 0.6.3 má SHA-256 `dc6d1e4c4b6ab1d8113409dfb5c2b584e8e2fee82dec91d2768bb8a3a1bfa5d2`; ověřené jsou podpis, samostatný balíček, diagnostické příznaky a konfigurace Sentry. Všech pět nativních arm64 knihoven je binárně shodných s vydanou hrou 0.6.3, tedy také engine a jeho nahrané symboly. Na telefonu zatím nebylo nic instalováno ani spuštěno.
+Preparation on PC 2026-11-11: a real render of all four scenes, completion, turning shadows off and returning to the menu ran without errors; the paired forest scenes have 162 identical trees. The Android tool checks passed, including rejection of invalid combinations of ShadowProbe/Install/other probes. The built release APK 0.6.3 has SHA-256 `dc6d1e4c4b6ab1d8113409dfb5c2b584e8e2fee82dec91d2768bb8a3a1bfa5d2`; the signature, the separate package, the diagnostic flags and the Sentry configuration are verified. All five native arm64 libraries are binary-identical to the released game 0.6.3, so the engine and its uploaded symbols too. Nothing has yet been installed or run on the phone.
 
-Na připojeném Moto G73 dne 2026-11-11 byla tato samostatná diagnostika nainstalována přes `install -r`. Zkouška `cube_mesh` se stíny skončila nativním SIGSEGV už při prvním snímku (poslední vzorek 0,015 s). Logcat ukázal `GLSLCompileToUniflex` v `libufwriter.so`; po restartu se doručil Sentry event `d9d5b648581d4f10765128de1e945386`. Jeho symbolikace opět obsahuje `_render_shadows`, `_render_shadow_pass` a `_compile_specialization`, kontext potvrzuje `cube_mesh` a `shadows: true`. Stejná kostka bez stínů dokončila celý běh 20,016 s. K reprodukci tedy nejsou nutné velká krajina ani MultiMesh; další tři původní případy se stíny zatím nebyly potřeba spouštět.
+On the connected Moto G73 on 2026-11-11, this separate diagnostic was installed via `install -r`. The `cube_mesh` test with shadows ended in a native SIGSEGV already on the first frame (last sample 0.015 s). Logcat showed `GLSLCompileToUniflex` in `libufwriter.so`; after a restart the Sentry event `d9d5b648581d4f10765128de1e945386` was delivered. Its symbolication again contains `_render_shadows`, `_render_shadow_pass` and `_compile_specialization`; the context confirms `cube_mesh` and `shadows: true`. The same cube without shadows completed the full run in 20.016 s. Therefore neither a large landscape nor MultiMesh is necessary for reproduction; the other three original cases with shadows have not been needed to run yet.
 
-Pro další zúžení byly přidány případy `cube_scissor` a `forest_scissor`: objekty zůstávají plně neprůhledné, ale zapnuté alpha scissor s prahem 0,5 přiměje Godot použít vlastní stínový shader materiálu místo sdíleného shaderu pro neprůhledné objekty. Tuto větev rozlišuje [zdroj Godotu](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/drivers/gles3/rasterizer_scene_gles3.cpp). Na stejném telefonu `cube_scissor` dokončil běh 20,008 s a `forest_scissor` s 162 produkčními MultiMesh stromy 20,008 s; v obou případech byly stíny zapnuté a na skutečném snímku viditelné. Toto je ověřené obejití chyby pro malé diagnostické scény. Přesná chybná konstrukce shaderu v ovladači není určená; přenos do celé hry, velké kolejiště a výkon ještě nejsou ověřené. Render všech šesti variant na PC také prošel.
+To narrow further, cases `cube_scissor` and `forest_scissor` were added: the objects remain fully opaque, but enabling alpha scissor with a threshold of 0.5 makes Godot use its own shadow shader for the material instead of the shared shader for opaque objects. This branch is distinguished in the [Godot source](https://github.com/godotengine/godot/blob/ed1daf0bf001b61586d9930840f2f1394092c079/drivers/gles3/rasterizer_scene_gles3.cpp). On the same phone `cube_scissor` completed a run of 20.008 s and `forest_scissor` with 162 production MultiMesh trees 20.008 s; in both cases shadows were on and visible in a real frame. This is a verified workaround of the bug for small diagnostic scenes. The exact faulty shader construction in the driver is not determined; transfer to the whole game, a large layout and performance are not yet verified. The render of all six variants on PC also passed.
 
-V diagnostice je zároveň opravené rušení dotyků dialogu hlášení emulovanou myší; otevření a zavření dialogu i následné spuštění případu byly ověřeny skutečnými dotyky přes ADB. Export ponechává ADB server běžet, aby nepřerušoval USB záznam. Poslední testované APK má SHA-256 `44bf8922d47916bed528f97f5202c612bd179739880c88185dab673e71ae6a7d`, zůstává nainstalované jako samostatný balíček. Běžná hra se během této zkoušky neaktualizovala ani nespouštěla.
+The diagnostics also fix the interference of touches on the reporting dialog by an emulated mouse; opening and closing the dialog and the subsequent start of a case were verified by real touches via ADB. The export leaves the ADB server running so as not to interrupt USB logging. The last tested APK has SHA-256 `44bf8922d47916bed528f97f5202c612bd179739880c88185dab673e71ae6a7d` and remains installed as a separate package. The regular game was neither updated nor started during this test.
 
-### Přenos do společného rendereru
+### Transfer to the shared renderer
 
-Oprava zařazená do 0.6.4 vybírá kompatibilitu automaticky podle Androidu, Compatibility/OpenGL a GPU BXM-8-256. Používá nulový práh ořezu, zachovává slučování i sdílené modely a stav zaznamenává do Sentry. Na Moto G73 prošla zátěžová scéna se zapnutými stíny v nadhledu, kabinách i při zoomování; kontrolní render na PC byl pixelově shodný s původní cestou. [Implementace, rozsah ověření a naměřená časování](powervr-shadows.md).
+The fix included in 0.6.4 selects compatibility automatically based on Android, Compatibility/OpenGL and GPU BXM-8-256. It uses a zero clipping threshold, keeps merging and shared models, and records the state in Sentry. On the Moto G73, a load scene with shadows on in overview, in cabs and during zoom passed; the control render on PC was pixel-identical to the original path. [Implementation, verification scope and measured timings](powervr-shadows.md).
