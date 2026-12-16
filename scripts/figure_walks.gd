@@ -704,14 +704,14 @@ func _arrive(item, spot: Dictionary) -> void:
 	if spot.slot == "pier_entry":
 		var pier: Node2D = instance_from_id(spot.feature)
 		if pier == null or not _is_pier(pier) or pier not in world._features:
-			_step_aside(item)
+			step_aside(item)
 			return
 		if not world.sailing_piers().has(pier):
-			_step_aside(item)
+			step_aside(item)
 			return
 		var waiting: Vector2 = pier.free_waiting_spot(item)
 		if waiting == Vector2.INF:
-			_step_aside(item)
+			step_aside(item)
 			return
 		# The planks are a calm walk without an undo step, like a platform.
 		item.place(pier, pier.to_local(pier.entry_point()), false)
@@ -755,7 +755,7 @@ func _arrive(item, spot: Dictionary) -> void:
 		for other in _goals(item):
 			if other.feature != spot.feature or other.slot == spot.slot: continue
 			if world.request_figure_move(item.get_instance_id(), other.feature, other.slot): return
-	_step_aside(item)
+	step_aside(item)
 
 
 ## The goal of a walking figure as saved data (indices instead of nodes); {} when it is not walking.
@@ -890,7 +890,7 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 ## a walk already running may finish and fire this step even while paused
 ## (pre-existing tween behaviour), and lifting this figure cancels its walk
 ## before any arrival fires. Returns whether the figure set off.
-func _step_aside(item) -> bool:
+func step_aside(item) -> bool:
 	if not is_instance_valid(item) or item.get_parent() == null: return false
 	var parent = item.get_parent()
 	var best := Vector2.INF
@@ -912,6 +912,11 @@ func _step_aside(item) -> bool:
 		item.walk_to(best, 0.4)
 		return true
 	return false
+
+
+## Backward-compatible alias for step_aside (older callers and tests).
+func _step_aside(item) -> bool:
+	return step_aside(item)
 
 
 ## Whether `candidate` (in the parent's frame) is usable for a step-aside of

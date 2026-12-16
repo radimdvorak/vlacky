@@ -151,9 +151,12 @@ var _cab_picker: CabPicker
 var _explorer
 ## Android Back session guard: quit_on_go_back saved at entry and
 ## restored deferred at exit; the session counter keeps a stale
-## deferred restore from clobbering a re-entered session's value.
+## deferred restore from clobbering a re-entered session's value, and
+## the pending flag keeps a same-frame re-entry (whose deferred
+## restore has not run yet) from recapturing the cleared value.
 var _explorer_session := 0
 var _explorer_saved_quit_on_go_back := true
+var _explorer_quit_on_go_back_pending := false
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -250,12 +253,7 @@ func _ready() -> void:
 	_cab_picker.selected.connect(_select_cab)
 	_cab_picker.drive_requested.connect(_drive_vehicle)
 	_cab_picker.opened_changed.connect(func(_opened):
-		_touches.clear()
-		_drag_mouse = MOUSE_BUTTON_NONE
-		_tap_possible = false
-		_tap_snapshot.clear()
-		_hud_pointer = -2
-		_hud_button = null)
+		cancel_input(false))
 	_controls.add_child(_cab_picker)
 	_notice = PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -317,13 +315,7 @@ func active() -> bool:
 ## the Environment popover close too. Called on focus loss, mode changes,
 ## rebuilds and whenever a modal panel takes over the input.
 func cancel_input(close_popovers := true) -> void:
-	_touches.clear()
-	_drag_mouse = MOUSE_BUTTON_NONE
-	_tap_possible = false
-	_tap_snapshot.clear()
-	_hud_pointer = -2
-	_hud_button = null
-	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
+	_clear_local_input()
 	if _explorer != null: _explorer.cancel_pointer()
 	if close_popovers:
 		if is_instance_valid(_cab_picker): _cab_picker.close()
@@ -366,7 +358,16 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	if world._crash_reports != null: world._crash_reports.record("view_request", {"mode": value})
 	# A real mode change always ends the observation mode first
 	# (without restoring its snapshot: this call rebuilds the camera).
-	if _explorer_on(): _explorer.exit(false)
+	# A same-mode request (e.g. set_mode(LANDSCAPE) over LANDSCAPE)
+	# would return early below without rebuilding anything, so a
+	# plain exit(false) would strand the explorer's zoomed FOV, clip
+	# planes and hidden HUD: restore the snapshot synchronously and
+	# return instead.
+	if _explorer_on():
+		if value == mode and value != CAB:
+			_explorer.exit(true)
+			return
+		_explorer.exit(false)
 	if figure_move != null: figure_move.clear()
 	if preparing:
 		_pending = value
@@ -425,6 +426,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	frame_guard.restart(Time.get_ticks_msec())
 	_update_camera(0)
 	_refresh_cab_picker()
+	_update_env_panel(0.0)
 	changed.emit(mode, subject_id)
 
 
@@ -699,43 +701,185 @@ func _explorer_on() -> bool:
 	return _explorer != null and _explorer.active
 
 
-## While observing, the game toolbar (building UI) and every 3D HUD
-## button hide; the simulation below is untouched. Android Back
-## becomes the mode's own "leave" instead of a quit: save
-## quit_on_go_back and clear it for the session (restored deferred
-## at exit; auto_accept_quit stays Main's, untouched).
-func _explorer_started() -> void:
-	_explorer_session += 1
-	_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
-	get_tree().quit_on_go_back = false
-	# The explorer owns every pointer now: a finger already down on the
-	# camera must not stay tracked here, because its release inside the
-	# planetarium is consumed by the explorer and never reaches _gesture.
+## Drops every pointer tracked by this controller (camera touches,
+## mouse drag, tap speculation and the manual HUD claim) plus the cab
+## picker's own press. Shared by cancel_input, the picker toggle, and
+## the camera-override handoff below.
+func _clear_local_input() -> void:
 	_touches.clear()
 	_drag_mouse = MOUSE_BUTTON_NONE
 	_tap_possible = false
 	_tap_snapshot.clear()
 	_hud_pointer = -2
 	_hud_button = null
+	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
+
+
+## Any open menu surface that owns the screen corners: the Environment
+## popover, the cab subject picker, the cinema letterbox and the game
+## toolbar's menus. The Sky Explorer entry star stays away from all.
+func has_open_popover() -> bool:
+	if _env_open: return true
+	if is_instance_valid(_cab_picker) and _cab_picker.opened: return true
+	if world != null and world._cinema: return true
+	if world != null and world._toolbar != null and world._toolbar.picker_open(): return true
+	return false
+
+
+## The landscape overview focus (the observer stands below it).
+func camera_focus() -> Vector3:
+	return _focus
+
+
+## Observer eye for a followed subject, in the subject's pose frame:
+## a figure uses its own eye point, a boat the stern-bench eye of the
+## inside view, every other vehicle the cab eye height.
+func subject_eye_position(subject) -> Vector3:
+	var frame: Transform3D = view.pose_frame(subject)
+	if _is_figure_pose(subject):
+		return view.figure_eye_position(subject, frame)
+	if subject.kind == "boat":
+		return frame * Vector3(BOAT_EYE.x, BOAT_EYE.y, BOAT_EYE.z)
+	var eye_h := 1.25 if subject.kind == "locomotive" else (1.1 if subject.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
+	return frame.origin + Vector3.UP * eye_h
+
+
+## Value-only copy of exactly the camera state a restore owns and
+## puts back: `mode`, `subject_id`, the landscape `focus`, `distance`
+## and `yaw`, the cab `look_yaw` and `look_pitch`, the projection
+## `camera_fov`, and the game toolbar's `toolbar_visible` and `tool`
+## (applied by end_camera_override and restore_camera_snapshot
+## respectively). The cab spring angles/velocities and the near/far
+## planes are deliberately excluded: restoring snaps the spring to
+## the live subject and derives the canonical planes for the
+## restored mode (see restore_camera_snapshot).
+func capture_camera_snapshot() -> Dictionary:
+	var toolbar_visible := true
+	var tool: int = ToolbarScript.Action.HAND
+	if world != null and world._toolbar != null:
+		toolbar_visible = world._toolbar.visible
+		tool = world._toolbar.active_tool()
+	var snapshot := {
+		"mode": mode,
+		"subject_id": subject_id,
+		"focus": _focus,
+		"distance": _distance,
+		"yaw": _yaw,
+		"look_yaw": _look_yaw,
+		"look_pitch": _look_pitch,
+		"toolbar_visible": toolbar_visible,
+		"tool": tool,
+	}
+	if view != null and view.camera != null:
+		snapshot["camera_fov"] = view.camera.fov
+	return snapshot
+
+
+## Puts a captured snapshot back and snaps the camera onto it. Only
+## the fields capture_camera_snapshot owns are restored; the snap
+## (`_snap = true`) pulls the cab heading/pitch onto the live,
+## possibly moving subject and zeroes the spring velocities, and
+## _place_camera derives the canonical near/far planes for the
+## restored mode, so neither is snapshot state. A cab subject that
+## vanished while the override ran falls back to the overview
+## inside _update_camera, exactly as a live cab would.
+func restore_camera_snapshot(snapshot: Dictionary) -> void:
+	if snapshot.is_empty(): return
+	mode = int(snapshot.get("mode", mode))
+	subject_id = int(snapshot.get("subject_id", subject_id))
+	_focus = snapshot.get("focus", _focus)
+	_distance = float(snapshot.get("distance", _distance))
+	_yaw = float(snapshot.get("yaw", _yaw))
+	_look_yaw = float(snapshot.get("look_yaw", _look_yaw))
+	_look_pitch = float(snapshot.get("look_pitch", _look_pitch))
+	if view != null and view.camera != null:
+		if snapshot.has("camera_fov"): view.camera.fov = float(snapshot["camera_fov"])
+	if world != null and world._toolbar != null and snapshot.has("tool"):
+		if world._toolbar.active_tool() != int(snapshot["tool"]):
+			world._toolbar.set_tool(int(snapshot["tool"]))
+	if mode == CAB:
+		var followed = current_vehicle()
+		if followed != null:
+			_subject_kind = followed.kind
+			if view != null: view.set_cab_subject(subject_id if _cab_from_inside() else 0)
+		else:
+			_subject_kind = ""
+			if view != null: view.set_cab_subject(0)
+	else:
+		_subject_kind = ""
+		if view != null: view.set_cab_subject(0)
+	_snap = true
+	_update_camera(0)
+
+
+## Hands the camera to an override (the Sky Explorer): open menus
+## close, every pointer this controller tracked is dropped (its
+## release inside the override never reaches _gesture), the game
+## toolbar and the whole 3D HUD hide, and Android Back becomes the
+## override's own "leave" instead of a quit for the session. The
+## simulation below is untouched. Returns the snapshot to hand back
+## to end_camera_override.
+func begin_camera_override() -> Dictionary:
+	if world != null and world._toolbar != null:
+		world._toolbar.close_menus()
+	if world != null and world._cinema:
+		world._stop_cinema()
 	_close_env_panel()
-	_cab_picker.close()
-	world._toolbar.visible = false
+	if is_instance_valid(_cab_picker):
+		_cab_picker.close()
+	var snapshot := capture_camera_snapshot()
+	_clear_local_input()
+	_explorer_session += 1
+	if not _explorer_quit_on_go_back_pending:
+		_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
+		_explorer_quit_on_go_back_pending = true
+	get_tree().quit_on_go_back = false
+	if world != null and world._toolbar != null:
+		world._toolbar.visible = false
 	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _env_button]:
 		if button != null: button.hide()
-	_cab_picker.visible = false
-	if _env_panel != null: _env_panel.visible = false
+	if is_instance_valid(_cab_picker):
+		_cab_picker.visible = false
+	if _env_panel != null:
+		_env_panel.visible = false
+	return snapshot
 
 
-## The explorer already restored the toolbar visibility and the
-## saved camera parameters; the regular refresh brings the HUD row
-## back exactly as this mode had it.
-func _explorer_ended() -> void:
+## Takes the camera back from an override. The toolbar visibility
+## and the projection FOV always come back (a mode change rebuilds
+## the pose itself but never touches the FOV, so a zoomed override
+## FOV must not leak into it); with `restore_camera` the captured
+## mode, subject and camera parameters come back too. The regular
+## refresh then brings the HUD row back exactly as this mode has it.
+func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
+	_clear_local_input()
+	if world != null and world._toolbar != null:
+		world._toolbar.visible = bool(snapshot.get("toolbar_visible", true))
+	if not snapshot.is_empty() and snapshot.has("camera_fov") and view != null and view.camera != null:
+		view.camera.fov = float(snapshot["camera_fov"])
+	if restore_camera and not snapshot.is_empty():
+		restore_camera_snapshot(snapshot)
 	call_deferred("_restore_quit_on_go_back", _explorer_session)
-	# set_mode would set this, but a plain planetarium return restores
+	# set_mode would set this, but a plain override return restores
 	# the mode directly; _resize re-shows the other buttons, not this one.
 	_look_reset.visible = mode == CAB
 	_refresh_cab_picker()
 	_resize()
+	if restore_camera:
+		_update_env_panel(0.0)
+
+
+## Writes one override camera step: projection and pose land on the
+## view camera, and the controller's own pose cache follows, so the
+## still-view shortcut in _place_camera keeps working afterwards.
+func apply_camera_override(pose: Transform3D, fov_deg: float, near: float, far: float) -> void:
+	if view == null or view.camera == null: return
+	if view.camera.near != near: view.camera.near = near
+	if view.camera.far != far: view.camera.far = far
+	if not is_equal_approx(view.camera.fov, fov_deg): view.camera.fov = fov_deg
+	if view.camera.global_transform != pose: view.camera.global_transform = pose
+	_camera_pose = view.camera.transform
+	_camera_pose_set = true
 
 
 ## Main calls this after the Obloha switch flips: snap the sphere now.
@@ -1393,6 +1537,7 @@ func _notification(what: int) -> void:
 func _restore_quit_on_go_back(session: int) -> void:
 	if session != _explorer_session or _explorer_on():
 		return
+	_explorer_quit_on_go_back_pending = false
 	get_tree().quit_on_go_back = _explorer_saved_quit_on_go_back
 
 

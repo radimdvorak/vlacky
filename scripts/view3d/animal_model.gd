@@ -35,6 +35,7 @@ const PALETTES := {
 		"pad": "e6c9a4", "ear": "ba8b61", "cheek": "d9a583"},
 }
 const BUDGETS := [2500, 500, 100]
+const EYE_Z := 0.035
 
 var view
 var _kind := "rabbit"
@@ -72,7 +73,6 @@ var _muzzle_center := Vector3.ZERO
 var _muzzle_size := Vector3.ZERO
 var _eye_at_local := Vector3.ZERO
 var _eye_size := 0.0
-var _eye_z := 0.035
 var _leg_height := 0.09
 var _leg_radius := 0.035
 var _leg_front := 0.1
@@ -113,18 +113,37 @@ func build(renderer, kind: String, lod: int, with_walk := false) -> MeshInstance
 	return part
 
 
+## Head centre and radius per species, shared by `_layout` and `eye_positions`.
+## Unknown kinds fall back to the rabbit, as in `build`.
+static func _head_geometry(kind: String) -> Array:
+	var species := kind if kind in PALETTES else "rabbit"
+	match species:
+		"rabbit":
+			return [Vector3(0.09, 0.35, 0.0), Vector3(0.13, 0.13, 0.115)]
+		"cat":
+			return [Vector3(0.115, 0.33, 0.0), Vector3(0.12, 0.115, 0.105)]
+		"turtle":
+			return [Vector3(0.205, 0.12, 0.0), Vector3(0.075, 0.07, 0.07)]
+		"deer":
+			return [Vector3(0.215, 0.40, 0.0), Vector3(0.075, 0.07, 0.065)]
+		_:
+			return [Vector3(0.13, 0.285, 0.0), Vector3(0.135, 0.105, 0.12)]
+
+
 ## The real centre of an eye in model space, for the first-person camera. Both eyes share
 ## y and x; the left and right eye differ only in z (see `eye_z`).
 static func eye_positions(kind: String) -> Vector2:
-	var animal = load("res://scripts/view3d/animal_model.gd").new()
-	animal._kind = kind if kind in PALETTES else "rabbit"
-	animal._layout()
-	return Vector2(animal._eye_at_local.x, animal._eye_at_local.y)
+	var species := kind if kind in PALETTES else "rabbit"
+	var head := _head_geometry(species)
+	var center: Vector3 = head[0]
+	var radius: Vector3 = head[1]
+	var eye := _surface_point(center, radius, center.y + 0.008, EYE_Z, 0.0)
+	return Vector2(eye.x, eye.y)
 
 
 ## Both eyes are placed at z = +/- this value; `eye_positions` gives their shared x and y.
 static func eye_z() -> float:
-	return 0.035
+	return EYE_Z
 
 
 func _load_palette() -> void:
@@ -145,9 +164,10 @@ func _load_palette() -> void:
 ## Species proportions for all three LODs.
 func _layout() -> void:
 	_sitting = _kind == "rabbit"
+	var head := _head_geometry(_kind)
+	_head_center = head[0]
+	_head_radius = head[1]
 	if _kind == "rabbit":
-		_head_center = Vector3(0.09, 0.35, 0.0)
-		_head_radius = Vector3(0.13, 0.13, 0.115)
 		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.72, _head_center.y - 0.02, 0.0)
 		_muzzle_size = Vector3(0.07, 0.058, 0.08)
 		_haunch_center = Vector3(0.03, 0.06, 0.15)
@@ -159,8 +179,6 @@ func _layout() -> void:
 	elif _kind == "cat":
 		_body_center = Vector3(0.0, 0.18, 0.0)
 		_body_size = Vector3(0.28, 0.17, 0.17)
-		_head_center = Vector3(0.115, 0.33, 0.0)
-		_head_radius = Vector3(0.12, 0.115, 0.105)
 		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.72, _head_center.y - 0.022, 0.0)
 		_muzzle_size = Vector3(0.082, 0.066, 0.09)
 		_leg_height = 0.13
@@ -171,8 +189,6 @@ func _layout() -> void:
 	elif _kind == "turtle":
 		_body_center = Vector3(0.0, 0.075, 0.0)
 		_body_size = Vector3(0.36, 0.15, 0.28)
-		_head_center = Vector3(0.205, 0.12, 0.0)
-		_head_radius = Vector3(0.075, 0.07, 0.07)
 		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.70, _head_center.y - 0.015, 0.0)
 		_muzzle_size = Vector3(0.045, 0.04, 0.05)
 		_leg_height = 0.06
@@ -183,8 +199,6 @@ func _layout() -> void:
 	elif _kind == "deer":
 		_body_center = Vector3(0.0, 0.25, 0.0)
 		_body_size = Vector3(0.31, 0.17, 0.15)
-		_head_center = Vector3(0.215, 0.40, 0.0)
-		_head_radius = Vector3(0.075, 0.07, 0.065)
 		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.78, _head_center.y - 0.012, 0.0)
 		_muzzle_size = Vector3(0.065, 0.042, 0.052)
 		_leg_height = 0.21
@@ -195,8 +209,6 @@ func _layout() -> void:
 	else:
 		_body_center = Vector3(0.0, 0.15, 0.0)
 		_body_size = Vector3(0.33, 0.20, 0.24)
-		_head_center = Vector3(0.13, 0.285, 0.0)
-		_head_radius = Vector3(0.135, 0.105, 0.12)
 		_muzzle_center = Vector3(_head_center.x + _head_radius.x * 0.72, _head_center.y - 0.025, 0.0)
 		_muzzle_size = Vector3(0.096, 0.072, 0.108)
 		_leg_height = 0.095
@@ -204,7 +216,7 @@ func _layout() -> void:
 		_leg_front = 0.085
 		_leg_back = -0.085
 		_leg_z = 0.062
-	_eye_at_local = _surface_point(_head_center, _head_radius, _head_center.y + 0.008, _eye_z, 0.0)
+	_eye_at_local = _surface_point(_head_center, _head_radius, _head_center.y + 0.008, EYE_Z, 0.0)
 	_eye_size = 0.026
 	if _kind == "turtle": _eye_size = 0.018
 	elif _kind == "deer": _eye_size = 0.019
@@ -557,8 +569,8 @@ func _face() -> void:
 		_tag_code = 5
 	# Painted eyes with a highlight.
 	for side in [-1.0, 1.0]:
-		var normal := _surface_normal(_head_center, _head_radius, _eye_at_local.y, side * _eye_z)
-		var at := Vector3(_eye_at_local.x, _eye_at_local.y, side * _eye_z) + normal * 0.0035
+		var normal := _surface_normal(_head_center, _head_radius, _eye_at_local.y, side * EYE_Z)
+		var at := Vector3(_eye_at_local.x, _eye_at_local.y, side * EYE_Z) + normal * 0.0035
 		var size := Vector3(_eye_size, 0.0026, _eye_size * 0.84)
 		_disc(at, normal, size, _eye, 12 if _lod == 0 else 7)
 		if _lod == 0:
@@ -1021,7 +1033,7 @@ func _same(a: Array, b: Array) -> bool:
 	return absf(a[0] - b[0]) < 0.000001 and absf(a[1] - b[1]) < 0.000001 and absf(a[2] - b[2]) < 0.000001
 
 
-func _surface_point(center: Vector3, radius: Vector3, y: float, z: float, lift: float) -> Vector3:
+static func _surface_point(center: Vector3, radius: Vector3, y: float, z: float, lift: float) -> Vector3:
 	var dy := (y - center.y) / radius.y
 	var dz := z / radius.z
 	var nx := sqrt(maxf(0.0, 1.0 - dy * dy - dz * dz))

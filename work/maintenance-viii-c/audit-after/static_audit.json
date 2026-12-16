@@ -1,0 +1,318 @@
+{
+  "revision": "23f070e94246d614dc3f69a5bd30815957deab15",
+  "files": {
+    "scripts": {
+      "files": 174,
+      "lines": 77240,
+      "bytes": 3426231,
+      "functions": 4022
+    },
+    "tests": {
+      "files": 77,
+      "lines": 64232,
+      "bytes": 3523750,
+      "functions": 1503
+    }
+  },
+  "largest_files": {
+    "scripts": [
+      {
+        "path": "scripts/main.gd",
+        "lines": 7686,
+        "bytes": 329008,
+        "functions": 341
+      },
+      {
+        "path": "scripts/view3d/world_view.gd",
+        "lines": 4130,
+        "bytes": 189565,
+        "functions": 154
+      },
+      {
+        "path": "scripts/road_traffic.gd",
+        "lines": 2523,
+        "bytes": 123679,
+        "functions": 137
+      },
+      {
+        "path": "scripts/view3d/scenery.gd",
+        "lines": 2084,
+        "bytes": 104259,
+        "functions": 87
+      },
+      {
+        "path": "scripts/boat.gd",
+        "lines": 2076,
+        "bytes": 75228,
+        "functions": 124
+      },
+      {
+        "path": "scripts/view3d/astronomical_sky.gd",
+        "lines": 1995,
+        "bytes": 92424,
+        "functions": 79
+      },
+      {
+        "path": "scripts/view3d/sky_telescope.gd",
+        "lines": 1830,
+        "bytes": 71802,
+        "functions": 81
+      },
+      {
+        "path": "scripts/view3d/view_mode.gd",
+        "lines": 1746,
+        "bytes": 77040,
+        "functions": 87
+      },
+      {
+        "path": "scripts/toolbar.gd",
+        "lines": 1737,
+        "bytes": 88864,
+        "functions": 82
+      },
+      {
+        "path": "scripts/view3d/constellation_layer.gd",
+        "lines": 1638,
+        "bytes": 63058,
+        "functions": 72
+      }
+    ],
+    "tests": [
+      {
+        "path": "tests/character_lod_checks.gd",
+        "lines": 7029,
+        "bytes": 367266,
+        "functions": 86
+      },
+      {
+        "path": "tests/play_world_test.gd",
+        "lines": 4129,
+        "bytes": 248294,
+        "functions": 67
+      },
+      {
+        "path": "tests/building_test.gd",
+        "lines": 3778,
+        "bytes": 228137,
+        "functions": 71
+      },
+      {
+        "path": "tests/astronomy_test.gd",
+        "lines": 3677,
+        "bytes": 214078,
+        "functions": 14
+      },
+      {
+        "path": "tests/advanced_play_test.gd",
+        "lines": 3483,
+        "bytes": 202284,
+        "functions": 53
+      },
+      {
+        "path": "tests/play_traffic_test.gd",
+        "lines": 2984,
+        "bytes": 157740,
+        "functions": 55
+      },
+      {
+        "path": "tests/play_roads_test.gd",
+        "lines": 2442,
+        "bytes": 130355,
+        "functions": 34
+      },
+      {
+        "path": "tests/boat_checks.gd",
+        "lines": 2432,
+        "bytes": 115166,
+        "functions": 71
+      },
+      {
+        "path": "tests/world_store_test.gd",
+        "lines": 2233,
+        "bytes": 132910,
+        "functions": 45
+      },
+      {
+        "path": "tests/view_ui_test.gd",
+        "lines": 2136,
+        "bytes": 117430,
+        "functions": 28
+      }
+    ]
+  },
+  "largest_functions": {
+    "scripts": [
+      {
+        "file": "scripts/road_sidewalks.gd",
+        "line": 184,
+        "name": "_folds",
+        "span_lines": 568
+      },
+      {
+        "file": "scripts/view3d/person_walk.gd",
+        "line": 229,
+        "name": "swing_for_distance",
+        "span_lines": 444
+      },
+      {
+        "file": "scripts/toolbar.gd",
+        "line": 1326,
+        "name": "activate",
+        "span_lines": 412
+      },
+      {
+        "file": "scripts/view3d/animal_walk.gd",
+        "line": 58,
+        "name": "split_animal_mesh",
+        "span_lines": 352
+      },
+      {
+        "file": "scripts/view3d/world_view.gd",
+        "line": 2506,
+        "name": "_sync_payloads",
+        "span_lines": 304
+      },
+      {
+        "file": "scripts/view3d/world_view.gd",
+        "line": 643,
+        "name": "rebuild",
+        "span_lines": 256
+      },
+      {
+        "file": "scripts/main.gd",
+        "line": 1681,
+        "name": "_end_interaction",
+        "span_lines": 251
+      },
+      {
+        "file": "scripts/world_store.gd",
+        "line": 679,
+        "name": "validate",
+        "span_lines": 231
+      },
+      {
+        "file": "scripts/main.gd",
+        "line": 1273,
+        "name": "_begin_interaction",
+        "span_lines": 230
+      },
+      {
+        "file": "scripts/main.gd",
+        "line": 525,
+        "name": "_ready",
+        "span_lines": 213
+      }
+    ],
+    "tests": [
+      {
+        "file": "tests/character_lod_checks.gd",
+        "line": 4970,
+        "name": "_walk_integration_checks",
+        "span_lines": 1064
+      },
+      {
+        "file": "tests/painted_view_checks.gd",
+        "line": 12,
+        "name": "run",
+        "span_lines": 894
+      },
+      {
+        "file": "tests/character_lod_checks.gd",
+        "line": 3020,
+        "name": "_vi_integration_checks",
+        "span_lines": 888
+      },
+      {
+        "file": "tests/character_lod_checks.gd",
+        "line": 6070,
+        "name": "_rigid_integration_checks",
+        "span_lines": 763
+      },
+      {
+        "file": "tests/world_store_test.gd",
+        "line": 24,
+        "name": "_run",
+        "span_lines": 648
+      },
+      {
+        "file": "tests/astronomy_test.gd",
+        "line": 1629,
+        "name": "_telescope_checks",
+        "span_lines": 635
+      },
+      {
+        "file": "tests/play_roads_test.gd",
+        "line": 985,
+        "name": "_junction_queue_regressions",
+        "span_lines": 622
+      },
+      {
+        "file": "tests/astronomy_test.gd",
+        "line": 425,
+        "name": "_sky_explorer_checks",
+        "span_lines": 571
+      },
+      {
+        "file": "tests/house_door_checks.gd",
+        "line": 7,
+        "name": "run",
+        "span_lines": 436
+      },
+      {
+        "file": "tests/astronomy_test.gd",
+        "line": 1247,
+        "name": "_camera_snapshot_explorer_checks",
+        "span_lines": 382
+      }
+    ]
+  },
+  "chains": {
+    "total": 67,
+    "production": 0,
+    "production_chains": [],
+    "tests": 67,
+    "tests_files": 16,
+    "tests_top": [
+      {
+        "file": "tests/forest_view_checks.gd",
+        "count": 15
+      },
+      {
+        "file": "tests/boat_stream_checks.gd",
+        "count": 10
+      },
+      {
+        "file": "tests/smoke_variants_checks.gd",
+        "count": 8
+      },
+      {
+        "file": "tests/update_checks.gd",
+        "count": 8
+      },
+      {
+        "file": "tests/boat_checks.gd",
+        "count": 4
+      },
+      {
+        "file": "tests/painted_view_checks.gd",
+        "count": 4
+      },
+      {
+        "file": "tests/house_door_checks.gd",
+        "count": 3
+      },
+      {
+        "file": "tests/garden_checks.gd",
+        "count": 2
+      },
+      {
+        "file": "tests/lamp_checks.gd",
+        "count": 2
+      },
+      {
+        "file": "tests/playground_checks.gd",
+        "count": 2
+      }
+    ]
+  }
+}

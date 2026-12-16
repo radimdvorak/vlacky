@@ -807,6 +807,10 @@ func set_simulation_paused(value: bool) -> void:
 	set_tool(_tool)
 
 
+func active_tool() -> int:
+	return _tool
+
+
 func set_tool(tool: int) -> void:
 	_tool = tool
 	var tool_group := group_of(tool)

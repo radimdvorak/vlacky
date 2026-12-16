@@ -1,0 +1,130 @@
+{
+  "revision": "23f070e94246d614dc3f69a5bd30815957deab15",
+  "gd_files": 251,
+  "edges": {
+    "preload_unique": 915,
+    "all_unique": 920,
+    "literal_occurrences": 970
+  },
+  "cycles": {
+    "multi_node": [],
+    "self_loop_nodes": [],
+    "self_loops": []
+  },
+  "unresolved": [
+    {
+      "file": "tests/advanced_play_test.gd",
+      "line": 3,
+      "literal": "res://tools/upload_probe.gd"
+    },
+    {
+      "file": "tests/b1_visual_checks.gd",
+      "line": 24,
+      "literal": "res://experiments/view3d/perf_fixes.gd"
+    },
+    {
+      "file": "tests/character_lod_checks.gd",
+      "line": 1964,
+      "literal": "res://experiments/view3d/perf_fixes.gd"
+    },
+    {
+      "file": "tests/cull_render_checks.gd",
+      "line": 19,
+      "literal": "res://experiments/view3d/perf_fixes.gd"
+    },
+    {
+      "file": "tests/upload_probe_child.gd",
+      "line": 4,
+      "literal": "res://tools/upload_probe.gd"
+    },
+    {
+      "file": "tests/view_cache_test.gd",
+      "line": 121,
+      "literal": "res://experiments/view3d/perf_fixes.gd"
+    }
+  ],
+  "top_fan_in": [
+    [
+      "scripts/main.gd",
+      42
+    ],
+    [
+      "tests/test_support.gd",
+      40
+    ],
+    [
+      "scripts/astronomy/sky_math.gd",
+      22
+    ],
+    [
+      "scripts/view3d/world_view.gd",
+      17
+    ],
+    [
+      "scripts/world_state.gd",
+      17
+    ],
+    [
+      "scripts/view3d/view_mode.gd",
+      16
+    ],
+    [
+      "scripts/boat.gd",
+      14
+    ],
+    [
+      "scripts/feature_kinds.gd",
+      14
+    ],
+    [
+      "scripts/walkway_crossings.gd",
+      14
+    ],
+    [
+      "scripts/astronomy/sun_moon.gd",
+      13
+    ]
+  ],
+  "top_fan_out": [
+    [
+      "scripts/main.gd",
+      80
+    ],
+    [
+      "scripts/view3d/world_view.gd",
+      33
+    ],
+    [
+      "scripts/world_store.gd",
+      31
+    ],
+    [
+      "tests/view_core_test.gd",
+      27
+    ],
+    [
+      "tests/view_test.gd",
+      27
+    ],
+    [
+      "scripts/toolbar.gd",
+      19
+    ],
+    [
+      "tests/character_lod_checks.gd",
+      18
+    ],
+    [
+      "tests/astronomy_test.gd",
+      15
+    ],
+    [
+      "scripts/view3d/scenery.gd",
+      14
+    ],
+    [
+      "tests/astronomy_checks.gd",
+      14
+    ]
+  ]
+}
