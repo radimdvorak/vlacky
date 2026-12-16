@@ -1,6 +1,6 @@
-# PC pokus s lampami
+# PC experiment with lamps
 
-Srovnávací scéna nad běžnou 2D simulací a sdíleným 3D rendererem. Lampy jsou také v běžné hře v nabídce Stavby; tato pomocná scéna neukládá do hráčova kolejiště. Všechny snímky a logy patří do systémového temp. Engine předávej jako v hlavním README přes `GODOT_CONSOLE` nebo `-Godot`.
+A comparison scene over the normal 2D simulation and the shared 3D renderer. Lamps are also in the normal game, in the Building menu; this helper scene does not save to the player's layout. All snapshots and logs belong to the system temp. Pass the engine as in the main README, through `GODOT_CONSOLE` or `-Godot`.
 
 ```powershell
 .\tools\lamps-pc.ps1 -Mode Play -Godot $env:GODOT_CONSOLE
@@ -9,27 +9,27 @@ Srovnávací scéna nad běžnou 2D simulací a sdíleným 3D rendererem. Lampy 
 .\tools\lamps-pc.ps1 -Mode Capture -Godot $env:GODOT_CONSOLE
 ```
 
-## Ruční prohlídka
+## Manual tour
 
-V nadhledu zapni „Tažení lamp / kamera“ a táhni levým tlačítkem po silnici. Náhled přibývá po 120 jednotkách délky trasy; stranu určuje začátek tahu. Puštění vytvoří řadu a Zpět ji odstraní jedním krokem. Tlačítka 0/20/80 předvedou rozložení po světě, Záře / +2 / +4 mění místní světla. Horní herní ovládání přepíná kabiny, nadhled a prostředí. Pro pohodlí ručního pokusu je strop 60 FPS; měření ho vypíná.
+In the bird's-eye view, turn on the toggle "Tažení lamp / kamera" (lamp dragging / camera) and drag along a road with the left button. The preview grows after every 120 units of route length; the start of the drag determines the side. Releasing creates a row, and Undo removes it in one step. The buttons 0/20/80 show the layout across the world, and "Záře" (glow) / +2 / +4 change the local lights. The game's top controls switch the cabs, the bird's-eye view and the environment. For the comfort of the manual trial, the FPS cap is 60; measurement turns it off.
 
-Tažení zatím zůstává na jedné vybrané silniční křivce. Přechod mezi větvemi křižovatky, finální kolize, nástroje pro jednotlivou lampu, Znovu a ukládání jsou součástí budoucího herního zapojení. Vyvýšené trasy se při rozmísťování v tomto pokusu vynechávají; povrchy mostů a náspů nejsou hotové. Presety obsahují lampy u silnic i u kolejí.
+Dragging so far stays on one selected road curve. The transition between the branches of a junction, the final collision, tools for a single lamp, Redo and saving are part of the future game integration. Elevated routes are left out of placement in this experiment; the surfaces of bridges and embankments are not finished. The presets contain lamps along roads and along tracks.
 
-## Měření
+## Measurement
 
-0 lamp a 20/80 lamp s úspornou září, dvěma nebo čtyřmi skutečnými světly. Vždy stejný výchozí JSON a běžný provoz, 1,5 s zahřátí při pauze a 4 s jízdy; druhé opakování obrací pořadí variant. Kabina vlaku, řidič a blízký nadhled, celkem 42 případů pro každý svět. VSync a strop FPS jsou vypnuté, rozlišení je pevné 1280 × 720 s 2× MSAA, FPS pojistka vypnutá, večer bez mlhy. Výstup kontroluje skutečně ujetou vzdálenost a uvádí počet aktivních světel, nikoli jen jejich povolený limit. P95, průměr a maximum jsou celé snímky; není to izolovaný čas GPU.
+0 lamps and 20/80 lamps with economical glow, with two or four real lights. Always the same starting JSON and normal operation, 1.5 s of warm-up in pause and 4 s of driving; the second repetition reverses the order of the variants. Train cab, driver and close bird's-eye view, 42 cases in total for each world. VSync and the FPS cap are off, the resolution is fixed at 1280 × 720 with 2× MSAA, the FPS safeguard is off, evening without fog. The output checks the really covered distance and reports the number of active lights, not only their permitted limit. P95, average and maximum are whole frames; this is not an isolated GPU time.
 
-Lampy sdílejí modely a prostorové dávky, nemají další živé stíny. Záře na zemi používá malou hloubkově testovanou přičítací plochu; sama neosvětluje vozidla. Skutečné reflektory jsou omezené na 2/4 bez stínů, mají omezený dosah a při změně výběru zhasínají a rozsvěcejí se. V nadhledu se výběr řídí bodem zájmu na zemi, v kabině pozicí kamery. Samotné přepnutí večera nepřestavuje modely.
+The lamps share models and spatial batches and have no additional live shadows. The glow on the ground uses a small depth-tested additive surface; it does not light vehicles itself. Real spotlights are limited to 2 or 4 without shadows, have a limited range, and switch off and on when the selection changes. In the bird's-eye view the selection follows the point of interest on the ground; in the cab, the camera position. Switching to evening alone does not rebuild the models.
 
-`Capture` porovnává zastavený stejný svět v různých úrovních svícení a všech obdobích, včetně zimních čepic lamp a mapové ilustrace. Mapa je pouze náhled vzhledu, není předmětem tohoto měření FPS. Automatické obnovení lamp po libovolném přestavění světa, vzdálenostní LOD drobností, zakrytí světla zdmi a maskování skvrn na složitých površích je ještě potřeba dořešit před integrací.
+`Capture` compares a stopped identical world at different lighting levels and in all seasons, including the winter caps of the lamps and the map illustration. The map is only a preview of the look and is not the subject of this FPS measurement. Automatic restoration of lamps after any rebuild of the world, distance LOD of small details, shielding of light by walls, and masking of blotches on complex surfaces still have to be solved before integration.
 
-Krátká technická kontrola: `-Mode Smoke`. Výpočet řady ověří `godot --headless --path . --script res://experiments/lamps/checks.gd`; skutečné tažení myší a jedno Zpět ověří grafický `pc.gd -- --play-smoke --output=<temp>`.
+A short technical check: `-Mode Smoke`. The calculation of the row is verified by `godot --headless --path . --script res://experiments/lamps/checks.gd`; real mouse dragging and one Undo are verified by the graphical `pc.gd -- --play-smoke --output=<temp>`.
 
-[Výsledek a omezení PC měření](../../work/lamps-pc.md).
+[Result and limits of the PC measurement](../../work/lamps-pc.md).
 
-## Předpočítané světlo a LOD (PC i telefon)
+## Precomputed light and LOD (PC and phone)
 
-Přepínač `-Hybrid` vybírá nový srovnávací pokus: bez lamp, 80 lamp s původní dekorativní září, čtyři původní živá světla, předpočítané povrchy a hybrid. Hybrid má předpočítané osvětlení statické vozovky, země a pevných modelů; živé reflektory osvětlují pouze pohyblivé objekty. Z výšky nad zemí a s hysterezí volí 4 / 2 / 0 reflektorů. Přepnutí den/večer mění intenzitu bez opakování výpočtu. Jde o přibližné osvětlení bez stínů od lamp a odrazů, nikoli o LightmapGI. Stromy v MultiMesh a průhledné povrchy předpočítané světlo zatím nepřebírají. Změna řady přepočítává celou cache, nikoli pouze dotčenou oblast.
+The `-Hybrid` switch selects the new comparison: no lamps, 80 lamps with the original decorative glow, four original live lights, precomputed surfaces, and the hybrid. The hybrid has precomputed lighting of the static road, ground and fixed models; live spotlights light only moving objects. Depending on height above the ground and with hysteresis, it chooses 4 / 2 / 0 spotlights. Switching day/evening changes the intensity without repeating the calculation. This is an approximate lighting without shadows from lamps and reflections, not LightmapGI. Trees in MultiMesh and transparent surfaces do not yet take the precomputed light. A change of the row recalculates the whole cache, not only the affected area.
 
 ```powershell
 .\tools\lamps-pc.ps1 -Hybrid -Mode Benchmark -Fixture stress -Godot $env:GODOT_CONSOLE
@@ -38,8 +38,8 @@ Přepínač `-Hybrid` vybírá nový srovnávací pokus: bez lamp, 80 lamp s pů
 # Další běh stejného APK: přidej -Apk <předchozí.apk> -ReuseInstalled.
 ```
 
-Pět variant × čtyři pohledy (vlak, auto, blízký a vzdálený nadhled) × dvě obrácená pořadí = 40 případů. PC měří 4 s, telefon 6 s skutečného provozu po 1,5 s zahřátí. Výpočet cache a snímky pro vizuální porovnání leží mimo zamýšlený měřený interval. Telefon používá běžné materiály a rozlišení experimentu s vypnutou FPS pojistkou; skutečný viewport a MSAA jsou v každém záznamu. PC používá 1280 × 720 / 2× MSAA. Během každého snímku se kontroluje viditelnost statické vrstvy, na konci skutečně ujetá vzdálenost všech skupin i zvoleného vozidla. Samotný počet FPS není kontrolou správného vzhledu.
+Five variants × four views (train, car, close and distant bird's-eye view) × two reversed orders = 40 cases. The PC measures 4 s, the phone 6 s of real operation after 1.5 s of warm-up. The cache calculation and the snapshots for visual comparison lie outside the intended measured interval. The phone uses the normal materials and the experiment's resolution with the FPS safeguard off; the real viewport and MSAA are in every record. The PC uses 1280 × 720 / 2× MSAA. During each frame, the visibility of the static layer is checked, and at the end the really covered distance of all groups and of the selected vehicle. The FPS count alone is not a check of correct appearance.
 
-Cílená grafická kontrola: `godot --path . --script res://experiments/lamps/pc.gd -- --hybrid-checks --output=<temp>`. Ověřuje přechody 4/2/0, den/večer bez nové přípravy, masky statických a pohyblivých objektů, zachování uloženého světa a vrácení původních modelů po vypnutí pokusu. Výsledky: `work/lamps-hybrid.md`.
+Targeted graphical check: `godot --path . --script res://experiments/lamps/pc.gd -- --hybrid-checks --output=<temp>`. It verifies the transitions 4/2/0, day/evening without new preparation, the masks of static and moving objects, preservation of the saved world, and the return of the original models after the experiment is switched off. Results: `work/lamps-hybrid.md`.
 
-Skutečnou herní podobu ve všech obdobích zachytí grafický `game_capture.gd -- --output=<temp>` (samostatný vstup přes `--script res://experiments/lamps/game_capture.gd`). Používá běžné menu a sdílené ukládané objekty, nikoli světelný preset.
+The real in-game look in all seasons is captured by the graphical `game_capture.gd -- --output=<temp>` (a separate entry point via `--script res://experiments/lamps/game_capture.gd`). It uses the normal menu and the shared saved objects, not the lighting preset.

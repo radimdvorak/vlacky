@@ -1,20 +1,20 @@
-# Maintenance VIII-D – fáze 1: manifest kontrol, fixtury a časy skupin `view`
+# Maintenance VIII-D – phase 1: check manifest, fixtures and timing of `view` groups
 
-Tato složka obsahuje podklady fáze 1 úkolu Testing Productivity (VIII-D): reprodukovatelný manifest všech kontrol profilu Full (14 sad), podpis výchozího stavu sdílených fixtur a naměřenou tabulku časů skupin `view` jako základ pro dělení sady.
+This folder contains the materials of phase 1 of the Testing Productivity task (VIII-D): a reproducible manifest of all checks of the Full profile (14 suites), the signature of the default state of the shared fixtures, and the measured table of `view` group timings as the basis for splitting the suite.
 
-## Soubory
+## Files
 
-- `check-manifest-53a7f57d.json` – základní manifest kontrol všech 14 sad profilu Full z výchozí revize `53a7f57dfd9036bfcb75e0642bf0895b182b94ec` (po C0, včetně regresních kontrol Planetária). Manifest je anonymizovaný: neobsahuje cesty, uživatelská jména, časové značky ani názvy stroje.
-- `view-group-timing-53a7f57d.md` – tabulka časů, počtů kontrol a závislosti na fixtuře / sdíleném `_world` pro každou logickou skupinu `view` (jedno měření `-Jobs 1`, `VLACKY_VIEW_TIMING=1`).
-- `check-manifest-534af74f.json` – manifest všech sad (`Full` + `Performance`) po dělení, normalizaci fáze 3 a opravách review: 19 sad, 16 643 kontrol (16 641 pass, 2 fail), 155 fixtur; sady `view_cache` (179) a `perf_timing` (6) byly přeměřeny na pracovním stromu nad `68ae94f4`, ostatních 17 sad použity uložené manifesty z `534af74f` (kód jejich testů se v review nezměnil); manifest nese `commit` = `68ae94f4ac99177d076a8b7f67c4f96004cf8625`.
-- `split-diff-534af74f.md` – anonymizovaný diff proti základnímu manifestu včetně přesného příkazu (exit 0), tabulky rozdělených kontrol, normalizačních pravidel, oprav review a tabulky měření.
-- `phase3-measurements/` – anonymizované JSON výstupy `tools/measure-test-profiles.ps1` z fáze 3 (baseline 53a7f57d a nová revize, staré i LPT pořadí, opakování) a JSONy `review-flaky-*` z ověření flaky `view_models` (3× nová revize, 1× baseline `view`).
-- `wish-bubble-flaky.md` – šetření flaky `view_models` (wish-bubble): opakované běhy, deterministický důkaz příčiny, test-only oprava a nový flaky nález `character_lod_checks.gd:5673`.
-- `README.md` – tento popis formátu a ověření.
+- `check-manifest-53a7f57d.json` – the base check manifest of all 14 suites of the Full profile from the default revision `53a7f57dfd9036bfcb75e0642bf0895b182b94ec` (after C0, including the regression checks of the planetarium). The manifest is anonymised: it contains no paths, user names, timestamps or machine names.
+- `view-group-timing-53a7f57d.md` – a table of times, check counts and dependencies on the fixture / shared `_world` for each logical `view` group (one measurement with `-Jobs 1`, `VLACKY_VIEW_TIMING=1`).
+- `check-manifest-534af74f.json` – the manifest of all suites (`Full` + `Performance`) after the split, normalisation of phase 3 and review fixes: 19 suites, 16,643 checks (16,641 pass, 2 fail), 155 fixtures; the `view_cache` (179) and `perf_timing` (6) suites were re-measured on the working tree on top of `68ae94f4`, and the other 17 suites use the stored manifests from `534af74f` (the code of their tests did not change in review); the manifest carries `commit` = `68ae94f4ac99177d076a8b7f67c4f96004cf8625`.
+- `split-diff-534af74f.md` – an anonymised diff against the base manifest, including the exact command (exit 0), a table of split checks, the normalisation rules, the review fixes and the measurement table.
+- `phase3-measurements/` – anonymised JSON outputs of `tools/measure-test-profiles.ps1` from phase 3 (baseline 53a7f57d and the new revision, old and LPT order, repetitions) and the `review-flaky-*` JSONs from the verification of the flaky `view_models` (3× the new revision, 1× the baseline `view`).
+- `wish-bubble-flaky.md` – the investigation of the flaky `view_models` (wish bubble): repeated runs, a deterministic proof of the cause, a test-only fix and a new flaky finding `character_lod_checks.gd:5673`.
+- `README.md` – this description of the format and of the verification.
 
-## Zapnutí a ověření manifestu
+## Enabling and verifying the manifest
 
-Manifest je opt-in jen prostředím; bez něj sady mění jen jednu no-op větev kolem `_check` a chování, počty ani výsledky kontrol se nemění. Při vypnutém manifestu se nevolá `CheckManifest.fixture_signature` (žádný `WorldStore.capture` ani hashování): sady volají `record_suite_fixture`, který kontroluje `enabled()` a `suite-start` zapíše nejvýše jednou.
+The manifest is opt-in through the environment only; without it the suites change only one no-op branch around `_check`, and the behaviour, counts and results of the checks do not change. With the manifest disabled, `CheckManifest.fixture_signature` is not called (no `WorldStore.capture` and no hashing): the suites call `record_suite_fixture`, which checks `enabled()` and writes `suite-start` at most once.
 
 ```powershell
 $env:VLACKY_CHECK_MANIFEST = Join-Path $env:TEMP 'vlacky-manifest-full-1'
@@ -24,19 +24,19 @@ Remove-Item -Recurse -Force $env:VLACKY_CHECK_MANIFEST -ErrorAction SilentlyCont
 .\tools\test-manifest.ps1 -Before work/testing-productivity/check-manifest-53a7f57d.json -After work/testing-productivity/check-manifest-53a7f57d.json
 ```
 
-`tests/run.ps1` při každém spuštění předá sadám:
+On every run, `tests/run.ps1` passes the suites:
 
-- `VLACKY_CHECK_PROFILES` – mapování profil → sady vytvořené z `$profiles` v `tests/run.ps1` (ne ruční seznam; zahrnuje i profily Simulation a Story),
-- `VLACKY_CHECK_SUITE` a `VLACKY_CHECK_MODE` (`full`, nebo `smoke` pro `advanced_play` v profilu Quick),
-- `VLACKY_CHECK_COMMIT` – aktuální `HEAD` (při dostupném gitu).
+- `VLACKY_CHECK_PROFILES` – a mapping profile → suites created from `$profiles` in `tests/run.ps1` (not a manual list; it includes the Simulation and Story profiles too),
+- `VLACKY_CHECK_SUITE` and `VLACKY_CHECK_MODE` (`full`, or `smoke` for `advanced_play` in the Quick profile),
+- `VLACKY_CHECK_COMMIT` – the current `HEAD` (when git is available).
 
-Sady samotné zapisují přes společný `tests/check_manifest.gd`: každá sada volá `_manifest = CheckManifest.new()` a v `_check` metodu `record(ok, label)`, na konci `finish()`. Moduly `tests/*_checks.gd` volají předanou callable `_check` (nebo `t._check` na `SceneTree`), takže jejich kontroly jdou přes stejné místo sady. Dočasné soubory sad zapisují do adresáře z `VLACKY_CHECK_MANIFEST` jako `<sada>.json`; sloučení dělá `tools/test-manifest.ps1 -Merge`. Cesta `VLACKY_CHECK_MANIFEST` končící `.json` je povolená jen pro jednu sadu: runner při výběru více sad skončí chybou (exit 2) před testy a `CheckManifest.finish()` odmítne přepsat existující soubor jiné sady chybou.
+The suites themselves write through the shared `tests/check_manifest.gd`: each suite calls `_manifest = CheckManifest.new()`, uses `record(ok, label)` in the `_check` method, and calls `finish()` at the end. The modules `tests/*_checks.gd` call the callable `_check` they are given (or `t._check` on a `SceneTree`), so their checks go through the same place in the suite. The temporary suite files are written to the directory from `VLACKY_CHECK_MANIFEST` as `<suite>.json`; the merge is done by `tools/test-manifest.ps1 -Merge`. A path in `VLACKY_CHECK_MANIFEST` ending in `.json` is allowed only for one suite: when more suites are selected, the runner ends with an error (exit 2) before the tests, and `CheckManifest.finish()` refuses to overwrite an existing file of another suite with an error.
 
-### Formát manifestu
+### Manifest format
 
-Jednosoubor sady (`vlacky-check-manifest-suite/1`) i sloučený manifest (`vlacky-check-manifest/1`) jsou kompaktní JSON bez odsazení a bez gzipu. Klíče jsou serializované setříděné (Godot `JSON.stringify`), pořadí kontrol odpovídá pořadí volání v sadě.
+The single-suite file (`vlacky-check-manifest-suite/1`) and the merged manifest (`vlacky-check-manifest/1`) are compact JSON without indentation and without gzip. The keys are serialised sorted (Godot `JSON.stringify`); the order of the checks matches the order of the calls in the suite.
 
-Sloučený manifest:
+Merged manifest:
 
 ```json
 {
@@ -59,17 +59,17 @@ Sloučený manifest:
 }
 ```
 
-- `result` je `0` = pass, `1` = fail.
-- `rawIndex` je `-1`, když se surový label rovná normalizovanému (běžná většina); jinak odkazuje do `rawLabels`. Tím jsou surové labely ponechané jen u kontrol s měřeným číslem.
-- `groups` zachycuje jméno aktuální funkce/fáze pro `view` (volání `_xxx_checks()`, `preload(...).run(...)` a `await preload(...).run_in_tree(...)`); inline kód mezi voláními v `_run()` má skupinu `_run`. Pro ostatní sady je skupinou název sady.
-- `count`/`passed`/`failed` jsou kontrolní součty; `tools/test-manifest.ps1` ověřuje, že `count` sedí s délkou `checks`.
-- `profiles` je přesná mapa z `$profiles` v `tests/run.ps1` (řazení klíčů abecedně); `mode` sady odlišuje plný běh od `advanced_play` smoke v Quick. Příslušnost kontroly k profilu je daná sadou; pro `advanced_play` platí, že Quick spouští jen smoke podmnožinu plné sady (manifest z Full nese `mode: "full"` a plný výčet kontrol; samostatný manifest z Quick by měl `mode: "smoke"`).
+- `result` is `0` = pass, `1` = fail.
+- `rawIndex` is `-1` when the raw label equals the normalised one (the common majority); otherwise it refers into `rawLabels`. Raw labels are thus kept only for checks with a measured number.
+- `groups` records the name of the current function or phase for `view` (the call of `_xxx_checks()`, `preload(...).run(...)` and `await preload(...).run_in_tree(...)`); inline code between the calls in `_run()` belongs to the group `_run`. For the other suites, the group is the name of the suite.
+- `count`/`passed`/`failed` are checksums; `tools/test-manifest.ps1` verifies that `count` matches the length of `checks`.
+- `profiles` is the exact map from `$profiles` in `tests/run.ps1` (keys sorted alphabetically); the suite's `mode` distinguishes the full run from the `advanced_play` smoke in Quick. Membership of a check in a profile is given by the suite; for `advanced_play` it holds that Quick runs only a smoke subset of the full suite (the manifest from Full carries `mode: "full"` and the full list of checks; a separate manifest from Quick would have `mode: "smoke"`).
 
-### Normalizace identifikátoru
+### Normalising identifiers
 
-Identita kontroly je čtveřice **(sada, skupina, stav fixtury, normalizovaný label)** s četností (multiset); výsledek pass/fail je atribut kontroly. Stav fixtury se pro skupinu bere z prvního `group-start` podpisu dané skupiny, jinak ze `suite-start` podpisu sady (inline skupina `_run` bez `group-start` tedy dědí stav sady); v klíčích a výpisech je zkrácený na 12 hex znaků SHA-256 kanonického podpisu. Manifesty bez fixtur dostanou stav `none`, manifesty bez skupin náhradní jméno skupiny – starší manifesty formátu `vlacky-check-manifest/1` jsou tedy čitelné bez přegenerování. Dva různé běhy se stejným labelem v různých skupinách nebo s jiným stavem fixtury se neslučují a přesun mezi skupinami se nahlásí (i při stejném součtu kontrol). Normalizují se jen čísla měření, která se mezi běhy mění; běžná čísla (souřadnice, počty, verze, mezní hodnoty typu `< 500`) zůstávají součástí labelu, aby se různé kontroly neslily. Pravidla v `tests/check_manifest.gd`:
+The identity of a check is the quadruple **(suite, group, fixture state, normalised label)** with its frequency (a multiset); the pass/fail result is an attribute of the check. The fixture state for a group is taken from the first `group-start` signature of that group, otherwise from the `suite-start` signature of the suite (an inline `_run` group without `group-start` therefore inherits the state of the suite); in keys and listings it is shortened to 12 hex characters of the SHA-256 of the canonical signature. Manifests without fixtures get the state `none`, manifests without groups a substitute group name – older manifests of the format `vlacky-check-manifest/1` are thus readable without regeneration. Two different runs with the same label in different groups, or with a different fixture state, are not merged, and a move between groups is reported (even with the same sum of checks). Only measured numbers that change between runs are normalised; ordinary numbers (coordinates, counts, versions, limit values such as `< 500`) remain part of the label, so that different checks do not merge. The rules in `tests/check_manifest.gd`:
 
-| Vzor v labelu | Zástupný tvar |
+| Pattern in the label | Placeholder form |
 |---|---|
 | `median ±N.N us` | `median <num> us` |
 | `got ±N.N ms` | `got <num> ms` |
@@ -81,69 +81,69 @@ Identita kontroly je čtveřice **(sada, skupina, stav fixtury, normalizovaný l
 | `x100 clock runs N body updates` | `x100 clock runs <num> body updates` |
 | `in 60 steps (got N)` | `in 60 steps (got <num>)` |
 | `rebuilds N times in 40 steps` | `rebuilds <num> times in 40 steps` |
-| `no new ephemeris (got N)` / `evaluates no ephemeris (got N)` | obdoba s `<num>` |
-| `inside the real window (got N)` / `stays throttled (got N)` / `next pair (got N)` | obdoba s `<num>` |
+| `no new ephemeris (got N)` / `evaluates no ephemeris (got N)` | similar, with `<num>` |
+| `inside the real window (got N)` / `stays throttled (got N)` / `next pair (got N)` | similar, with `<num>` |
 | `quickly (N ms)` | `quickly (<num> ms)` |
 | `finishes (N ms)` | `finishes (<num> ms)` |
 | `@Node2D@N:<Node2D#M>` | `@Node2D:<Node2D>` |
 | `in place (N creates, M updates)` | `in place (<num> creates, <num> updates)` |
 | `(snapshot { … })` | `(snapshot <state>)` |
-| `advances with the travelled distance (A -> B)` | obdoba s `<num> -> <num>` |
-| `DTO bob (peak A m)` / `full strength (residual B m)` | obdoba s `<num>` |
+| `advances with the travelled distance (A -> B)` | similar, with `<num> -> <num>` |
+| `DTO bob (peak A m)` / `full strength (residual B m)` | similar, with `<num>` |
 | `(max slots seen N)` | `(max slots seen <num>)` |
-| `JD forward (count N, step S s)` | obdoba s `<num>` |
-| `no synchronous sun_events (sync count N, warm-up M)` | obdoba s `<num>` |
+| `JD forward (count N, step S s)` | similar, with `<num>` |
+| `no synchronous sun_events (sync count N, warm-up M)` | similar, with `<num>` |
 | `(@Button@N)` | `(@Button@<num>)` |
 | `([a, b, c] -> [d, e, f])` | `(<lods> -> <lods>)` |
 | `box-style cache stays within its limit (N)` | `box-style cache stays within its limit (<num>)` |
 | `(id N -> M)` | `(id <num> -> <num>)` |
 | `never the same piece twice in a row (N of 100)` | `never the same piece twice in a row (<num> of 100)` |
 
-Pokrývá to známé časovací a dynamické labely (`sun_moon_checks` median/event, `astronomy_checks` wall/real clock a počty rebuildů/samples v reálném čase, `planet_checks` median, `view_test` triangulace a snapshoty vstupu, `play_world_test` první rebuild, `character_lod_checks` fázi/rezidua/max slots, `_day_events_prefetch_checks` počty cache, ID uzlů v `_finished_feature_veil_checks`, počty aktualizací textury, dynamická ID tlačítek `@Button@N` a zbylé numerické hodnoty labelů přidané ve fázi 3). Stejná pravidla aplikuje `tools/test-manifest.ps1` při čtení obou manifestů, takže i starší uložený manifest jde porovnat bez opakování testů. Surový label zůstává v `rawLabels` pro dohledatelnost (u snapshotů je delší, ale je jen u těchto kontrol). Dva běhy se porovnávají podle normalizovaných labelů; surová čísla se mezi běhy lišit smějí. Normalizace fáze 3 sloučí jen dvě očekávané rodiny opakování stejné kontroly (9× HUD a 5× popover `@Button@<num>`); počty unikátních labelů 15 589 → 15 577, žádná jiná odlišná kontrola se nesloučí.
+This covers the known timing and dynamic labels (`sun_moon_checks` median/event, `astronomy_checks` wall/real clock and counts of rebuilds/samples in real time, `planet_checks` median, `view_test` triangulation and input snapshots, `play_world_test` first rebuild, `character_lod_checks` phase/residuals/max slots, `_day_events_prefetch_checks` cache counts, node IDs in `_finished_feature_veil_checks`, counts of texture updates, dynamic button IDs `@Button@N` and the remaining numeric values of labels added in phase 3). The same rules are applied by `tools/test-manifest.ps1` when reading both manifests, so even an older stored manifest can be compared without repeating the tests. The raw label stays in `rawLabels` for traceability (for snapshots it is longer, but only for these checks). Two runs are compared by their normalised labels; raw numbers may differ between runs. The normalisation of phase 3 merges only two expected families of repetitions of the same check (9× HUD and 5× popover `@Button@<num>`); the number of unique labels goes from 15,589 to 15,577, and no other distinct check is merged.
 
-### Podpis fixtury
+### Fixture signature
 
-Podpis (`CheckManifest.fixture_signature(world)`) je deterministický kompaktní slovník (počítá se jen při zapnutém manifestu a nejvýše jednou pro `suite-start`; jinak `record_suite_fixture` ihned vrací):
+The signature (`CheckManifest.fixture_signature(world)`) is a deterministic compact dictionary (it is computed only when the manifest is enabled and at most once for `suite-start`; otherwise `record_suite_fixture` returns immediately):
 
-- `world` – SHA-256 kanonického JSONu statické části `WorldStore.capture(world)`: `version`, `tracks`, `stations`, `switches`, `landscape`, `streams`, `lakes`, `pools`, `generated_ground`, `roads`, `forest_roads`, `road_signs`, `walkways`, `loose_wagons`, `features` (bez pole `swing`/`carousel` u hřišť a `growth` u zahrad, protože se mění animací/simulací).
+- `world` – SHA-256 of the canonical JSON of the static part of `WorldStore.capture(world)`: `version`, `tracks`, `stations`, `switches`, `landscape`, `streams`, `lakes`, `pools`, `generated_ground`, `roads`, `forest_roads`, `road_signs`, `walkways`, `loose_wagons`, `features` (without the field `swing`/`carousel` for playgrounds and `growth` for gardens, because these change through animation/simulation).
 - `day_phase`, `season`, `season_auto`, `weather`, `christmas`, `appearance`, `tool`, `paused`.
-- nastavení pohledu/grafiky: `shadows`, `performance_info`, `chase_camera`, `battery_saver`, `grid`, `magnet`, `camera` (`[x, y, zoom]` zaokrouhleno na 0,001), `view` (`mode`, `preparing`, `in_3d`, nebo `null`).
-- počty entit: `counts` (`tracks`, `trains`, `cars`, `cargo`, `boats`, `features`, `stations`, `switches`, `loose_wagons`) a `trains`/`cars` (index koleje/počet vagonů, druhy aut).
-- Vědomě vynechané živé hodnoty: pozice a směr vlaků/aut/bohatství, `day_progress`, `season_auto_remaining`, fáze houpačky/kolotoče a růst záhonů, časovače a procesní ID – jinak by se podpis měnil každým snímkem a nebyl reprodukovatelný.
-- Pro `null` svět (první skupina `bridge_height_view_checks.run_quick` běží před vytvořením `_world`) vrací `{"world": "none"}`.
+- view/graphics settings: `shadows`, `performance_info`, `chase_camera`, `battery_saver`, `grid`, `magnet`, `camera` (`[x, y, zoom]` rounded to 0.001), `view` (`mode`, `preparing`, `in_3d`, or `null`).
+- entity counts: `counts` (`tracks`, `trains`, `cars`, `cargo`, `boats`, `features`, `stations`, `switches`, `loose_wagons`) and `trains`/`cars` (track index / number of wagons, kinds of cars).
+- Deliberately omitted live values: positions and direction of trains/cars/bohatství (as written in the original), `day_progress`, `season_auto_remaining`, the phases of the swing and carousel and the growth of flower beds, timers and process IDs – otherwise the signature would change every frame and would not be reproducible.
+- For a `null` world (the first group `bridge_height_view_checks.run_quick` runs before `_world` is created) it returns `{"world": "none"}`.
 
-`fixtures` obsahují `suite-start` na začátku každé sady (přes `record_suite_fixture`; u sad s `TestSupport.fresh_world` po vytvoření prvního světa; u `world_store` po prvním `_fresh_world` v izolovaném temp adresáři; u sad stavějících `main.tscn` přímo po inicializaci prvního světa) a u `view` navíc `group-start` a `group-end` před/po každém volání skupiny v `_run()`. Podle `group-start` se po dělení ověří, že přesunutá skupina startuje ve stejném stavu; podle `group-end` a dalšího `group-start` je vidět, které skupiny sdílejí mutovaný `_world` a jsou závislé na pořadí.
+`fixtures` contain `suite-start` at the start of each suite (via `record_suite_fixture`; for suites with `TestSupport.fresh_world` after creating the first world; for `world_store` after the first `_fresh_world` in an isolated temporary directory; for suites building `main.tscn` directly after initialising the first world), and for `view` in addition `group-start` and `group-end` before/after each group call in `_run()`. Using `group-start`, after the split it is verified that a moved group starts in the same state; using `group-end` and the next `group-start`, one can see which groups share the mutated `_world` and depend on the order.
 
-## Fáze 2 – rozdělení sad
+## Phase 2 – splitting the suites
 
-Fáze 2 rozdělila `view` na `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache` nad `tests/view_suite_base.gd` a časové kontroly přesunula do `perf_timing` (profil `Performance`). Nový manifest všech sad (`Full` + `Performance`) je `check-manifest-534af74f.json`; anonymizované porovnání se základním manifestem včetně vysvětlení dynamických labelů je v `split-diff-534af74f.md`.
+Phase 2 split `view` into `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache` on top of `tests/view_suite_base.gd`, and moved the timing checks into `perf_timing` (the `Performance` profile). The new manifest of all suites (`Full` + `Performance`) is `check-manifest-534af74f.json`; the anonymised comparison with the base manifest, including an explanation of the dynamic labels, is in `split-diff-534af74f.md`.
 
-## Fáze 3 – normalizace, LPT, měření, timeouty
+## Phase 3 – normalisation, LPT, measurement, timeouts
 
-- Normalizace: doplněno 5 pravidel (viz tabulka výše), manifest přegenerován z uložených labelů bez opakování testů. Přesný příkaz porovnání a výsledek (exit 0 s `-AllowNewChecks`, globálně 0 chybějících, 2 nové rozdělené kontroly, 0 změněných) jsou v `split-diff-534af74f.md`.
-- LPT pořadí v `tests/run.ps1` (statická údržbová hodnota, měřeno 2026-12-15 na tomto PC): `Full` = `play_traffic`, `play_roads`, `play_world`, `view_models`, `building`, `world_store`, `advanced_play`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`, `zoom`, `erasing`, `track_connections`, `continuous_erasing`, `loading`, `station_placement`; `UI` = `view_models`, `building`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`; `Play` = `play_traffic`, `play_roads`, `play_world`, `advanced_play`. `Quick` zůstává původní (smoke `advanced_play` má jinou délku).
-- Měření (`tools/measure-test-profiles.ps1`, sekvenčně, `-TimeoutSeconds 600`, bez zátěže): baseline `53a7f57d` `Full @3` 372,7 s (2×), `Full @4` 298,0 s, `UI @3` 203,2 s, `Play @3` 217,4 s, `view @1` 199,8 s; nová revize staré pořadí `Full @3` 406,6 s, `Full @4` 330,8 s, `UI @3` 182,0 s, `Play @3` 218,7 s; nová LPT `Full @3` 396,8 s (2×), `Full @4` 301,2 s, `UI @3` 146,7 s, `Astronomy @3` 49,1 s, `Play @3` 219,7 s; nové sady `-Jobs 1` 54,8/41,3/49,3/94,6/26,9/19,9 s. Plná tabulka včetně součtu práce, využití a kritické cesty je v `split-diff-534af74f.md`; JSONy jsou v `phase3-measurements/`.
-- Závěr: LPT zrychlilo novou revizi proti starému pořadí o 2,4 % (`Full @3`), 8,9 % (`Full @4`) a 19,4 % (`UI @3`). Proti baseline je `Full @4` +1,1 %, `Full @3` +6,5 %, `UI @3` −27,8 %, `Play @3` +1,0 %; hypotéza `Full` −15–25 % se nenaplnila (dělení přidalo ~7–8 % práce na startech nových sad). `play_traffic` se nedělí: ve `Full @3` je využití workerů 97,5 % a součet práce ~1 160,7 s (na 3 workery ~386,9 s, tedy zeď ~397 s určuje součet práce a jeho rozložení, ne délka jedné sady); `play_traffic` sám trvá ~219,6 s, a i po rozdělení by workery zůstaly vytížené ostatní prací a přibylo by ~15 s režie. Ve `Full @4` je využití 96,6 %, součet ~1 163,8 s (~291 s na worker) a zeď 301,2 s, rovněž bez přínosu; jen v `Play @3` je zeď 219,7 s rovna `play_traffic` (219,6 s), ale `Full` je hlavní cíl.
-- Timeouty: `play_world` 90→300, `world_store` 60→210, `world_input` 60→180 (všechny tři už na baseline 53a7f57d nad starým limitem), `view_models` 240→300 (≈3× 94,6 s), `view_ui` 180→150, `astronomy` 240→150, `view_cache` 180→90, `perf_timing` 120→60; zrušen limit `view`; pravidlo ≈ 3× měřený `-Jobs 1`. Timeout sady je vyhodnocen jednou příznakem `TimedOut`; `Stop-GodotProcessTree` se volá nejvýše 3×, jeho výsledek se kontroluje a pokud ukončení po timeoutu selže, je sada FAIL (timeout) i při pozdějším platném souhrnu. Runner zabíjí jen vlastní strom po ověření času vzniku; fallback potomků s neznámým/neshodným časem jen varuje a nezabíjí.
+- Normalisation: 5 rules were added (see the table above); the manifest was regenerated from the stored labels without repeating the tests. The exact comparison command and its result (exit 0 with `-AllowNewChecks`, globally 0 missing, 2 new split checks, 0 changed) are in `split-diff-534af74f.md`.
+- LPT order in `tests/run.ps1` (a static maintenance value, measured on 2026-12-15 on this PC): `Full` = `play_traffic`, `play_roads`, `play_world`, `view_models`, `building`, `world_store`, `advanced_play`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`, `zoom`, `erasing`, `track_connections`, `continuous_erasing`, `loading`, `station_placement`; `UI` = `view_models`, `building`, `world_input`, `view_core`, `astronomy`, `view_ui`, `view_cache`; `Play` = `play_traffic`, `play_roads`, `play_world`, `advanced_play`. `Quick` remains the original (the smoke `advanced_play` has a different length).
+- Measurement (`tools/measure-test-profiles.ps1`, sequential, `-TimeoutSeconds 600`, no load): baseline `53a7f57d` `Full @3` 372.7 s (2×), `Full @4` 298.0 s, `UI @3` 203.2 s, `Play @3` 217.4 s, `view @1` 199.8 s; new revision with the old order `Full @3` 406.6 s, `Full @4` 330.8 s, `UI @3` 182.0 s, `Play @3` 218.7 s; new LPT `Full @3` 396.8 s (2×), `Full @4` 301.2 s, `UI @3` 146.7 s, `Astronomy @3` 49.1 s, `Play @3` 219.7 s; new suites with `-Jobs 1` 54.8/41.3/49.3/94.6/26.9/19.9 s. The full table, including the sum of work, utilisation and the critical path, is in `split-diff-534af74f.md`; the JSONs are in `phase3-measurements/`.
+- Conclusion: LPT sped up the new revision against the old order by 2.4 % (`Full @3`), 8.9 % (`Full @4`) and 19.4 % (`UI @3`). Against the baseline, `Full @4` is +1.1 %, `Full @3` +6.5 %, `UI @3` −27.8 %, `Play @3` +1.0 %; the hypothesis of `Full` −15–25 % did not materialise (the split added about 7–8 % of work on the starts of the new suites). `play_traffic` is not split: in `Full @3` the worker utilisation is 97.5 % and the sum of work is about 1,160.7 s (on 3 workers about 386.9 s, so the wall of about 397 s is determined by the sum of work and its distribution, not by the length of a single suite); `play_traffic` itself takes about 219.6 s, and even after splitting, the workers would remain loaded by the other work and about 15 s of overhead would be added. In `Full @4` the utilisation is 96.6 %, the sum about 1,163.8 s (about 291 s per worker) and the wall 301.2 s, likewise without benefit; only in `Play @3` is the wall of 219.7 s equal to `play_traffic` (219.6 s), but `Full` is the main goal.
+- Timeouts: `play_world` 90→300, `world_store` 60→210, `world_input` 60→180 (all three were already above the old limit on the baseline 53a7f57d), `view_models` 240→300 (≈3× 94.6 s), `view_ui` 180→150, `astronomy` 240→150, `view_cache` 180→90, `perf_timing` 120→60; the limit for `view` was removed; the rule is ≈3× the measured `-Jobs 1`. The timeout of a suite is evaluated once by the flag `TimedOut`; `Stop-GodotProcessTree` is called at most 3 times, its result is checked, and if the termination after the timeout fails, the suite is FAIL (timeout) even when a later valid summary exists. The runner kills only its own tree after verifying the creation time; a fallback for descendants with an unknown or mismatched time only warns and does not kill.
 
-## Opravy review (fáze 3)
+## Review fixes (phase 3)
 
-- **Rozdělení funkčních a časových podmínek (`perf_timing` → `view_cache`):** dvě původní kombinované kontroly `view_test.gd` jsou rozdělené: funkční části (triangulovatelnost + otevřené otvory husté multi-smyčky; limit buněk indexů dlouhých chodníků) jsou dvě nové kontroly bez časového limitu ve `view_cache` (177 → 179 kontrol; `Full` 16 635 → 16 637), časové podmínky zůstaly v `perf_timing` se stejnými labely a původními limity (6 kontrol). Ostatní 4 kontroly v `perf_timing` jsou čistě časové; funkční pokrytí zůstává v `astronomy`. Ostatní časové labely ve `Full` měří syntetický čas nebo chování (throttling/limit buněk), ne hardwarový časový limit, a žádná další kombinovaná funkčně-časová podmínka se nepřesouvala. Tabulka všech 6 kontrol:
+- **Splitting functional and timing conditions (`perf_timing` → `view_cache`):** two original combined checks of `view_test.gd` are split: the functional parts (triangulability + open holes of the dense multi-loop; the cell limit of the indexes of long walkways) are two new checks without a time limit in `view_cache` (177 → 179 checks; `Full` 16,635 → 16,637), while the timing conditions stayed in `perf_timing` with the same labels and the original limits (6 checks). The other 4 checks in `perf_timing` are purely timing; the functional coverage remains in `astronomy`. The other timing labels in `Full` measure synthetic time or behaviour (throttling/cell limit), not a hardware time limit, and no other combined functional-timing condition was moved. Table of all 6 checks:
 
-| Původní kontrola | Funkční část nyní | Časová část nyní |
+| Original check | Functional part now | Timing part now |
 |---|---|---|
-| `sun+moon state pair stays fast (median … us, target < 50 us in release)` | žádná kombinovaná podmínka; funkční chování zůstává v `astronomy` (`sun_moon_checks.run`) | `perf_timing`, stejný label, limit 250 µs |
-| `One civil day of sun+moon events stays under 120 ms (got … ms)` | žádná kombinovaná podmínka; funkční chování zůstává v `astronomy` (`sun_moon_checks.run`) | `perf_timing`, stejný label, limit 120 ms |
-| `Five naked-eye planets compute in under 1 ms (median … us, target < 500)` | žádná kombinovaná podmínka; funkční planetární kontroly zůstávají v `astronomy` (`planet_checks.run`) | `perf_timing`, stejný label, limit 1000 µs (proti 500 µs v release) |
-| `Moons plus five discs compute in under 5 ms (median … us)` | žádná kombinovaná podmínka; funkční dalekohledové kontroly zůstávají v `astronomy` (`planet_checks.run`) | `perf_timing`, stejný label, limit 5000 µs |
-| `A dense multi-loop footpath splits all holes quickly (… ms) into triangulable pieces` | `view_cache`: `A dense multi-loop footpath splits all holes into triangulable pieces` (triangulovatelnost všech dílů + otevřené otvory všech 4 smyček, bez limitu) | `perf_timing`, stejný label, jen `multi_ms < 1000` |
-| `Long footpaths in 3D and railside indexes stop at their cell budget` | `view_cache`: `Long footpaths in 3D and railside indexes keep their cell budget` (`_index_cells <= MAX_INDEX_CELLS` pro `Scenery` i `RailsideBlockers`, bez limitu) | `perf_timing`, stejný label, jen `long_ms < 2000` |
-- **Manifest a diff (`tools/test-manifest.ps1`, `tests/check_manifest.gd`):** slovníky labelů jsou ordinal (case-sensitive); změny skupiny uvnitř sady a změny `mode` jsou chybou a vždy se vypíšou; `-AllowFixtureChanges` povolí jen strukturální `suite-start` fixtury, změny `group-start`/`group-end` se vypisují celé a jsou chybou vždy; přidán `-AllowNewChecks` pro explicitní povolení nových kontrol/sad (chybějící/změněné kontroly a změny fixtur/skupin/režimu zůstávají chybou); cesta `.json` je jen pro jednu sadu (runner exit 2 při více sadách, `finish()` odmítne přepsat cizí manifest).
-- **Manifest po opravách:** `check-manifest-534af74f.json` byl sestaven z přeměřeného `view_cache` (179 kontrol, 2 nové funkční kontroly) a `perf_timing` (6 kontrol, labely i fixtury shodné s původním manifestem) na pracovním stromu nad `68ae94f4`; zbylých 17 sad je z uložených manifestů `534af74f` (kód jejich testů se nezměnil, jen volání `record_suite_fixture` se shodným výsledkem). `perf_timing` byl přeměřen 2× (`-Jobs 1`): 6 kontrol, 1 fail (`sun+moon` 323,7/332,3 µs; planety 995/963 µs pass); do výsledkové části manifestu byla kvůli známému kolísání debug časování převzata shoda s původním manifestem `534af74f` (2 faily: `sun+moon` a planety), labely, fixtury i rawLabels odpovídají původnímu měření. Přesný příkaz a výsledek diffu jsou v `split-diff-534af74f.md` (exit 0, globálně 0 chybějících, 2 nové rozdělené kontroly, 0 změněných; celkem 16 643 kontrol, 16 641 pass, 2 fail, 155 fixtur).
-- **Runner a provenance (`tests/run.ps1`, `tests/godot-import.ps1`):** timeout sady je jednou příznakem `TimedOut`; výsledek `Stop-GodotProcessTree` se kontroluje, po timeoutu se ukončení opakuje nejvýše 3× a při selhání je sada FAIL (timeout) i po pozdějším platném souhrnu; import helper má stejně bounded retry; fallback přes zaznamenané PID vyžaduje ověřený čas vzniku (shoda s `Process.StartTime` ≤ 50 ms), neznámý/neshodný čas jen varuje a nezabíjí. Git se volá s `-C $projectRoot`; `DiffHash` hashuje i obsah nesledovaných souborů (`git status --porcelain -uall` + obsah `??` souborů), takže změna obsahu untracked souboru změní otisk. `tests/test-godot-import.ps1` ověřuje 26 assertionů včetně ochrany neznámého času.
-- **Flaky `view_models` (šetření v `wish-bubble-flaky.md`):** kontrola `A wish-bubble figure keeps its mesh at index 0 and its bubble across the settle swap and LOD changes` (`tests/character_lod_checks.gd:5449`, `_walk_integration_checks`) selhala 1× z 4 521 kontrol při měření fáze 3 a dále 1× ze 3 samostatných běhů v review (`-Suite view_models -Jobs 1 -TimeoutSeconds 600`, běh 2: `Index p_index = 1 is out of bounds` na řádcích 5441/5447); v `Full @3/@4` a `UI` prošla. Na baseline `53a7f57d` byl kvůli limitu ~10 min proveden jen 1 běh `-Suite view -Jobs 1 -TimeoutSeconds 600` (203,3 s; JSON `phase3-measurements/review-flaky-baseline-view-r1.json`): wish-bubble kontrola prošla, selhala jen známá časová kontrola `sun+moon state pair stays fast`. V VIII-D-close bylo provedeno 5 běhů `view_models -Jobs 1` na `01d30325`: 4× PASS, 1× FAIL na jiné kontrole (`character_lod_checks.gd:5673`); příčina wish-bubble byla prokázána deterministickým probe (`Main._process` přepíše ručně vložený wish) a opravena test-only zmrazením `_process` světa v této sekci; nový flake na `:5673` zůstává otevřený.
+| `sun+moon state pair stays fast (median … us, target < 50 us in release)` | no combined condition; the functional behaviour stays in `astronomy` (`sun_moon_checks.run`) | `perf_timing`, same label, limit 250 µs |
+| `One civil day of sun+moon events stays under 120 ms (got … ms)` | no combined condition; the functional behaviour stays in `astronomy` (`sun_moon_checks.run`) | `perf_timing`, same label, limit 120 ms |
+| `Five naked-eye planets compute in under 1 ms (median … us, target < 500)` | no combined condition; the functional planetary checks stay in `astronomy` (`planet_checks.run`) | `perf_timing`, same label, limit 1000 µs (against 500 µs in release) |
+| `Moons plus five discs compute in under 5 ms (median … us)` | no combined condition; the functional telescope checks stay in `astronomy` (`planet_checks.run`) | `perf_timing`, same label, limit 5000 µs |
+| `A dense multi-loop footpath splits all holes quickly (… ms) into triangulable pieces` | `view_cache`: `A dense multi-loop footpath splits all holes into triangulable pieces` (triangulability of all parts + open holes of all 4 loops, no limit) | `perf_timing`, same label, only `multi_ms < 1000` |
+| `Long footpaths in 3D and railside indexes stop at their cell budget` | `view_cache`: `Long footpaths in 3D and railside indexes keep their cell budget` (`_index_cells <= MAX_INDEX_CELLS` for `Scenery` and `RailsideBlockers`, no limit) | `perf_timing`, same label, only `long_ms < 2000` |
+- **Manifest and diff (`tools/test-manifest.ps1`, `tests/check_manifest.gd`):** the label maps are ordinal (case-sensitive); changes of a group inside a suite and changes of `mode` are errors and are always listed; `-AllowFixtureChanges` allows only structural `suite-start` fixtures, changes of `group-start`/`group-end` are listed in full and are always errors; `-AllowNewChecks` was added to explicitly allow new checks/suites (missing/changed checks and changes of fixtures/groups/mode remain errors); a `.json` path is for one suite only (the runner exits with 2 for more suites, `finish()` refuses to overwrite a foreign manifest).
+- **Manifest after the fixes:** `check-manifest-534af74f.json` was assembled from the re-measured `view_cache` (179 checks, 2 new functional checks) and `perf_timing` (6 checks, labels and fixtures identical to the original manifest) on the working tree on top of `68ae94f4`; the remaining 17 suites come from the stored manifests `534af74f` (the code of their tests did not change, only the call of `record_suite_fixture` with an identical result). `perf_timing` was measured twice (`-Jobs 1`): 6 checks, 1 fail (`sun+moon` 323.7/332.3 µs; planets 995/963 µs pass); for the result part of the manifest, because of the known fluctuation of debug timing, the agreement with the original manifest `534af74f` was adopted (2 failures: `sun+moon` and the planets); labels, fixtures and rawLabels match the original measurement. The exact command and the result of the diff are in `split-diff-534af74f.md` (exit 0, globally 0 missing, 2 new split checks, 0 changed; in total 16,643 checks, 16,641 pass, 2 fail, 155 fixtures).
+- **Runner and provenance (`tests/run.ps1`, `tests/godot-import.ps1`):** the timeout of a suite is one flag `TimedOut`; the result of `Stop-GodotProcessTree` is checked, after a timeout the termination is repeated at most 3 times, and on failure the suite is FAIL (timeout) even after a later valid summary; the import helper has the same bounded retry; the fallback via the recorded PIDs requires a verified creation time (matching `Process.StartTime` within 50 ms), an unknown/mismatched time only warns and does not kill. Git is called with `-C $projectRoot`; `DiffHash` hashes also the contents of untracked files (`git status --porcelain -uall` + the contents of the `??` files), so a change of the content of an untracked file changes the fingerprint. `tests/test-godot-import.ps1` verifies 26 assertions, including the protection of an unknown time.
+- **Flaky `view_models` (investigation in `wish-bubble-flaky.md`):** the check `A wish-bubble figure keeps its mesh at index 0 and its bubble across the settle swap and LOD changes` (`tests/character_lod_checks.gd:5449`, `_walk_integration_checks`) failed once in 4,521 checks during the phase-3 measurement and once in 3 separate runs in the review (`-Suite view_models -Jobs 1 -TimeoutSeconds 600`, run 2: `Index p_index = 1 is out of bounds` on lines 5441/5447); it passed in `Full @3/@4` and `UI`. On the baseline `53a7f57d`, because of the limit of about 10 min, only 1 run of `-Suite view -Jobs 1 -TimeoutSeconds 600` was made (203.3 s; JSON `phase3-measurements/review-flaky-baseline-view-r1.json`): the wish-bubble check passed, only the known timing check `sun+moon state pair stays fast` failed. In VIII-D-close, 5 runs of `view_models -Jobs 1` were made on `01d30325`: 4× PASS, 1× FAIL on another check (`character_lod_checks.gd:5673`); the cause of the wish-bubble issue was proven by a deterministic probe (`Main._process` overwrites a manually inserted wish) and fixed by a test-only freezing of `_process` of the world in this section; the new flake at `:5673` remains open.
 
-## Porovnání manifestů (`tools/test-manifest.ps1`)
+## Comparing manifests (`tools/test-manifest.ps1`)
 
 ```powershell
 # přesná shoda (reprodukovatelnost / před po ve stejném schématu sad)
@@ -156,35 +156,35 @@ Fáze 2 rozdělila `view` na `view_core`, `view_ui`, `astronomy`, `view_models`,
 .\tools\test-manifest.ps1 -Before <před.json> -After <po.json> -AllowMoves
 ```
 
-Nástroj porovnává:
+The tool compares:
 
-- počty kontrol a pass/fail (celkem i po sadách),
-- multiset normalizovaných labelů podle identity **(sada, skupina, stav fixtury, label)** po sadách (chybějící / nové / změněné výsledkem či četností) a globálně bez sad podle **(skupina, stav fixtury, label)**,
-- kontroly, které změnily sadu (přesuny; přesun mezi skupinami nebo změna stavu fixtury není přesun sady a je chybou),
-- `profiles` (profil přidán/ubyl, sada v profilu přibyla/ubyla),
-- `fixtures` (klíč `sada|stage|group|pořadí`, změněná pole podpisu; `-Remap` přemapuje i `suite-start` skupinu; `-AllowFixtureChanges` povolí jen rozdíly `suite-start`, změny podpisů `group-start`/`group-end` se vždy vypíšou celé a jsou chybou; `-AllowMoves` povolí přesun fixtur skupiny mezi sady jen jako celého bloku `group-start`/`group-end` se shodnými podpisy a zároveň s přesunem kontrol dané skupiny z původní sady do nové – přesun samotného `group-end` nebo přesun fixtur bez přesunu kontrol je chybou; prázdná skupina bez kontrol smí přesunout jen úplný blok `group-start`+`group-end`),
-- změny skupiny uvnitř sady včetně četností (`skupina:počet`) a změny `mode` (vždy chyba a vždy se vypíšou),
-- starší manifesty (`vlacky-check-manifest/1`) se čtou bez změny formátu: chybějící `fixtures` znamenají stav `none`, chybějící `groups` náhradní jméno skupiny; pokud se takový manifest porovná s novějším s fixturami, rozdíl fixtur se normálně nahlásí (případně ho povolí `-AllowFixtureChanges` jen u `suite-start`).
+- the counts of checks and pass/fail (in total and per suite),
+- the multiset of normalised labels by the identity **(suite, group, fixture state, label)** per suite (missing / new / changed by result or frequency), and globally without suites by **(group, fixture state, label)**,
+- checks that changed their suite (moves; a move between groups or a change of fixture state is not a suite move and is an error),
+- `profiles` (a profile added/removed, a suite added to or removed from a profile),
+- `fixtures` (the key `suite|stage|group|order`, changed signature fields; `-Remap` also remaps the `suite-start` group; `-AllowFixtureChanges` allows only differences of `suite-start`, changes of `group-start`/`group-end` signatures are always listed in full and are errors; `-AllowMoves` allows moving the fixtures of a group between suites only as a whole block `group-start`/`group-end` with identical signatures, and at the same time with a move of the checks of that group from the original suite to the new one – moving `group-end` alone or moving fixtures without moving checks is an error; an empty group without checks may move only as a complete block `group-start`+`group-end`),
+- changes of a group inside a suite, including frequencies (`group:count`), and changes of `mode` (always an error and always listed),
+- older manifests (`vlacky-check-manifest/1`) are read without changing the format: missing `fixtures` mean state `none`, missing `groups` a substitute group name; if such a manifest is compared with a newer one with fixtures, the difference in fixtures is reported as usual (or allowed by `-AllowFixtureChanges`, only for `suite-start`).
 
-Exit je `0` jen bez nepovolených rozdílů: `-Remap` povolí přemapování sad, `-AllowMoves` povolí změnu příslušnosti kontrol k sadám při shodném globálním multisetu (skupina, stav fixtury, label) a výsledcích a přesun fixtur skupiny mezi sady jen jako celého bloku spolu s přesunem kontrol dané skupiny (změny výsledku pass/fail nebo počtů na nezměněném místě kontroly a změny podpisů fixtur zůstávají vždy chybou), `-AllowNewChecks` povolí nové kontroly/sady (stále je vypíše; chybějící/změněné kontroly a změny fixtur, skupin nebo režimu zůstávají chybou), `-AllowFixtureChanges` / `-AllowProfileChanges` jsou opt-in pro strukturální `suite-start` fixtury a profily. Mapy labelů jsou ordinal (case-sensitive). Výchozí chování je striktní (exit `1` při jakémkoli rozdílu včetně fixtur a profilů). Offline pozitivní a negativní testy nástroje (duplicitní labely ve dvou skupinách/fixturách, přesun mezi skupinami, přesun mezi sady, chybějící nebo změněná fixtura, stejnojmenné fixtury různých sad, manifest bez fixtur, přesun jen `group-end` bez přesunu kontrol, výměna pass/fail mezi sadami na nezměněných místech, osamocený `group-end` prázdné skupiny) jsou v `tools/test-manifest-tool.ps1` (13 případů, 26 assertionů).
+The exit is `0` only without disallowed differences: `-Remap` allows remapping of suites, `-AllowMoves` allows a change of the suite membership of checks with an identical global multiset (group, fixture state, label) and results, and a move of the fixtures of a group between suites only as a whole block together with the move of the checks of that group (changes of the pass/fail result or of counts at an unchanged place of the check, and changes of fixture signatures, always remain errors); `-AllowNewChecks` allows new checks/suites (it still lists them; missing/changed checks and changes of fixtures, groups or mode remain errors); `-AllowFixtureChanges` / `-AllowProfileChanges` are opt-in for structural `suite-start` fixtures and profiles. The label maps are ordinal (case-sensitive). The default behaviour is strict (exit `1` for any difference, including fixtures and profiles). Offline positive and negative tests of the tool (duplicate labels in two groups/fixtures, a move between groups, a move between suites, a missing or changed fixture, same-named fixtures of different suites, a manifest without fixtures, a move of `group-end` only without moving checks, a swap of pass/fail between suites at unchanged places, an orphaned `group-end` of an empty group) are in `tools/test-manifest-tool.ps1` (13 cases, 26 assertions).
 
-## Ověření fáze 1
+## Verification of phase 1
 
-### Reprodukovatelnost manifestu (dva nezávislé běhy)
+### Reproducibility of the manifest (two independent runs)
 
-- Run 1: `.\tests\run.ps1 -Profile Full -Jobs 1` s `VLACKY_CHECK_MANIFEST` a `VLACKY_VIEW_TIMING=1`; 1025,4 s. Na tomto pomalém PC na výchozích limitech vypršely časem `play_world` (92,3 s > 90 s) a `world_store` (61,6 s > 60 s); jejich manifesty byly doplněny stejným kódem a profilem pomocí `.\tests\run.ps1 -Suite play_world,world_store -Jobs 1 -TimeoutSeconds 300` (167,5 s, PASS, `Timeout` v `results.json` = 300). Limity v kódu se neměnily.
-- Run 2: `.\tests\run.ps1 -Profile Full -Jobs 1 -TimeoutSeconds 600` (1036,6 s, všech 14 sad doběhlo; jediná FAIL sada `view` kvůli dvěma známým časovým kontrolám).
-- Oba běhy: 16 641 kontrol (16 639 pass, 2 fail), 14 sad, shodné `commit` = `53a7f57dfd9036bfcb75e0642bf0895b182b94ec` (HEAD při generování před commitem fáze 1; harness změny na této revizi kontroly nemění).
-- První porovnání odhalilo 46 dynamických labelů, které nebyly pokryté normalizací (ID instancí uzlů, snapshoty stavu vstupu, počty aktualizací/fází/prefetchů). Pravidla byla doplněna a oba běhy pře-normalizovány ze zachycených **surových** labelů aktuální funkcí `CheckManifest.normalize_label` (bez opakování běhů; žádné kontroly se nepřesouvaly). Výsledné dva manifesty jsou shodné:
-  - počty kontrol 16 641 (16 639 pass, 2 fail), rozdíl 0,
-  - profily beze změn,
-  - fixtury 150 záznamů před i po, shodné (včetně všech 137 záznamů `view`),
-  - rozdíly sad: chybějící 0, nové 0, změněné 0; globální multiset 0; přesuny sad 0; exit 0.
-- Jediná selhání jsou známá `sun+moon state pair stays fast (median <num> us, target < 50 us in release)` a `Five naked-eye planets compute in under 1 ms (median <num> us, target < 500)`.
+- Run 1: `.\tests\run.ps1 -Profile Full -Jobs 1` with `VLACKY_CHECK_MANIFEST` and `VLACKY_VIEW_TIMING=1`; 1025.4 s. On this slow PC with the default limits, `play_world` (92.3 s > 90 s) and `world_store` (61.6 s > 60 s) timed out; their manifests were supplemented with the same code and profile using `.\tests\run.ps1 -Suite play_world,world_store -Jobs 1 -TimeoutSeconds 300` (167.5 s, PASS, `Timeout` in `results.json` = 300). The limits in the code were not changed.
+- Run 2: `.\tests\run.ps1 -Profile Full -Jobs 1 -TimeoutSeconds 600` (1036.6 s, all 14 suites finished; the only FAIL suite `view` because of two known timing checks).
+- Both runs: 16,641 checks (16,639 pass, 2 fail), 14 suites, identical `commit` = `53a7f57dfd9036bfcb75e0642bf0895b182b94ec` (HEAD at generation before the commit of phase 1; the harness changes on this revision do not change the checks).
+- The first comparison revealed 46 dynamic labels that were not covered by the normalisation (IDs of node instances, snapshots of the input state, counts of updates/phases/prefetches). The rules were supplemented, and both runs were re-normalised from the captured **raw** labels with the current function `CheckManifest.normalize_label` (without repeating the runs; no checks moved). The resulting two manifests are identical:
+  - counts of checks 16,641 (16,639 pass, 2 fail), difference 0,
+  - profiles unchanged,
+  - fixtures 150 records before and after, identical (including all 137 records of `view`),
+  - suite differences: missing 0, new 0, changed 0; global multiset 0; suite moves 0; exit 0.
+- The only failures are the known `sun+moon state pair stays fast (median <num> us, target < 50 us in release)` and `Five naked-eye planets compute in under 1 ms (median <num> us, target < 500)`.
 
-### Počty kontrol po sadách (základní manifest)
+### Check counts per suite (base manifest)
 
-| Sada | Kontrol | Pass | Fail | Fixtury | Surové labely |
+| Suite | Checks | Pass | Fail | Fixtures | Raw labels |
 |---|---:|---:|---:|---:|---:|
 | advanced_play | 1178 | 1178 | 0 | 1 | 0 |
 | building | 977 | 977 | 0 | 1 | 0 |
@@ -200,23 +200,23 @@ Exit je `0` jen bez nepovolených rozdílů: `-Remap` povolí přemapování sad
 | world_input | 332 | 332 | 0 | 1 | 0 |
 | world_store | 521 | 521 | 0 | 1 | 0 |
 | zoom | 94 | 94 | 0 | 1 | 0 |
-| **celkem** | **16641** | **16639** | **2** | **150** | **329** |
+| **total** | **16641** | **16639** | **2** | **150** | **329** |
 
-Velikost základního manifestu je 1 592 923 B (JSON bez gzipu); většinu tvoří texty labelů (10 118 unikátních normalizovaných labelů jen ve `view`; 329 surových labelů včetně delších snapshotů je uloženo kvůli dochování původního znění).
+The size of the base manifest is 1,592,923 B (JSON without gzip); most of it is the text of the labels (10,118 unique normalised labels in `view` alone; 329 raw labels including longer snapshots are stored to keep the original wording).
 
-### Zapnutí manifestu nemění kontroly ani výsledky
+### Enabling the manifest does not change the checks or results
 
-| Sada | Bez manifestu (`Checks`, failures) | S manifestem (`Checks`, failures) |
+| Suite | Without manifest (`Checks`, failures) | With manifest (`Checks`, failures) |
 |---|---|---|
-| view | 10 648, 2 selhání (`-Suite view -Jobs 1`, 202,4 s) | 10 648, 2 selhání (run 1 i run 2; `view.json` 10 648 / 2 fail) |
-| zoom | 94, 0 selhání (`-Suite zoom,station_placement -Jobs 1`) | 94, 0 selhání (run 1 i run 2) |
-| station_placement | 47, 0 selhání (`-Suite zoom,station_placement -Jobs 1`) | 47, 0 selhání (run 1 i run 2) |
+| view | 10,648, 2 failures (`-Suite view -Jobs 1`, 202.4 s) | 10,648, 2 failures (run 1 and run 2; `view.json` 10,648 / 2 fail) |
+| zoom | 94, 0 failures (`-Suite zoom,station_placement -Jobs 1`) | 94, 0 failures (run 1 and run 2) |
+| station_placement | 47, 0 failures (`-Suite zoom,station_placement -Jobs 1`) | 47, 0 failures (run 1 and run 2) |
 
-### Časy skupin `view`
+### Times of the `view` groups
 
-Kompletní tabulka 69 řádků (67 pojmenovaných skupin s kontrolami + `cull_render_checks.cleanup` bez kontrol + inline `_run`) je v `view-group-timing-53a7f57d.md`. Nejdelších 10 skupin (měřeno bez manifestu, `-Jobs 1`, součet měřených úseků 179,8 s; celkový čas procesu 202,4 s včetně startu Godotu a úklidu):
+The complete table of 69 rows (67 named groups with checks + `cull_render_checks.cleanup` without checks + inline `_run`) is in `view-group-timing-53a7f57d.md`. The 10 longest groups (measured without the manifest, `-Jobs 1`, sum of the measured sections 179.8 s; total process time 202.4 s including the start of Godot and the cleanup):
 
-| Pořadí | Skupina | ms | kontrol | podíl |
+| Rank | Group | ms | checks | share |
 |---:|---|---:|---:|---:|
 | 1 | `character_lod_checks.run` | 77164.3 | 4521 | 42.9 % |
 | 2 | `boat_view_checks.run` | 10630.5 | 65 | 5.9 % |
@@ -229,19 +229,19 @@ Kompletní tabulka 69 řádků (67 pojmenovaných skupin s kontrolami + `cull_re
 | 9 | `_day_clock_3d_checks` | 3886.0 | 97 | 2.2 % |
 | 10 | `planet_checks.run` | 3636.1 | 1891 | 2.0 % |
 
-Podle fixtur startuje 19 pojmenovaných skupin s výchozím statickým světem (většina astronomických modulů), 1 běží před vytvořením `_world` (`bridge_height_view_checks.run_quick`) a 47 pojmenovaných skupin (48 včetně `cull_render_checks.cleanup`) už nad mutovaným sdíleným `_world`. Patnáct skupin `_world` během svého běhu mění (píší do něj nebo mění počty entit): `_day_clock_3d_checks`, `_cab_picker_checks`, `_crossing_gate_checks`, `cull_render_checks.run`, `bus_terminal_view_checks.run`, `garden_view_checks.run`, `playground_view_checks.run`, `boat_view_checks.run`, `lamp_checks.view`, `snowman_checks.view`, `walkway_crossing_view_checks.run`, `christmas_view_checks.run`, `smoke_variants_checks.run`, `_render_options_checks`, `_input_stress_checks`; inline kód `_run()` mezi skupinami navíc staví trať, vlak, auta a chodníky. Tyto skupiny jsou na pořadí závislé a při dělení potřebují vlastní/obnovenou fixturu.
+By fixture, 19 named groups start with the default static world (most astronomy modules), 1 runs before `_world` is created (`bridge_height_view_checks.run_quick`), and 47 named groups (48 including `cull_render_checks.cleanup`) already run on the mutated shared `_world`. Fifteen groups change `_world` during their run (write to it or change entity counts): `_day_clock_3d_checks`, `_cab_picker_checks`, `_crossing_gate_checks`, `cull_render_checks.run`, `bus_terminal_view_checks.run`, `garden_view_checks.run`, `playground_view_checks.run`, `boat_view_checks.run`, `lamp_checks.view`, `snowman_checks.view`, `walkway_crossing_view_checks.run`, `christmas_view_checks.run`, `smoke_variants_checks.run`, `_render_options_checks`, `_input_stress_checks`; the inline code of `_run()` between the groups additionally builds track, train, cars and walkways. These groups depend on order and need their own / a restored fixture when splitting.
 
-### Provenience `results.json` a procesy
+### Provenance of `results.json` and processes
 
-- Malý běh `.\tests\run.ps1 -Suite zoom,station_placement -Jobs 1` (141 kontrol, 0 selhání) zapsal `Commit`, `Dirty`, `DiffHash`, `StartedAt` (ISO UTC), `GodotVersion` (`4.7.2.stable.official.ed1daf0bf`), `TimeoutSeconds`, u sad `Timeout`, `StartOffsetSeconds`, `EndOffsetSeconds`, `Worker`, `Order`; stávající klíče zůstaly.
-- `-TimeoutSeconds 300/600` se propsal do `Timeout` sad (run 1 `play_world` 90 / `world_store` 60 vs. doplňkový běh 300; run 2 600).
-- Při nedostupném gitu (PATH bez `git`) vrací `Get-ResultProvenance` `Commit`/`Dirty`/`DiffHash` = `null` bez chyby.
-- Stromové ukončení: při timeoutu `play_world` a `world_store` v run 1 runner použil `Stop-GodotProcessTree` (taskkill `/T /F` + ověření procesů), po doběhnutí run 1 ani později nezůstal žádný proces Godot; `results.json` měl `TimedOut: true` a běh pokračoval dalšími sadami. Stejný helper je ve `finally` při přerušení runneru. V timeoutu se navíc potvrdilo, že runner zabíjí oba procesy (console wrapper i vlastní Godot engine).
-- Opravy review ověřeny přímo: dočasný nesledovaný soubor se dvěma různými obsahy změnil `DiffHash` (`fd02590e82b6` → `9b62012fd3ad`) při `Commit` = `68ae94f4…` a `Dirty=true`; timeout `loading -TimeoutSeconds 1` skončil `Passed=false`, `TimedOut=true` bez zbytkového procesu Godot; `-Suite view_cache,perf_timing` s `VLACKY_CHECK_MANIFEST=...json` skončil exit 2 před testy (ochrana jednoho `.json` souboru).
+- A small run `.\tests\run.ps1 -Suite zoom,station_placement -Jobs 1` (141 checks, 0 failures) wrote `Commit`, `Dirty`, `DiffHash`, `StartedAt` (ISO UTC), `GodotVersion` (`4.7.2.stable.official.ed1daf0bf`), `TimeoutSeconds`, for suites `Timeout`, `StartOffsetSeconds`, `EndOffsetSeconds`, `Worker`, `Order`; the existing keys remained.
+- `-TimeoutSeconds 300/600` propagated into the `Timeout` of the suites (run 1 `play_world` 90 / `world_store` 60 vs. the supplementary run 300; run 2 600).
+- When git is unavailable (PATH without `git`), `Get-ResultProvenance` returns `Commit`/`Dirty`/`DiffHash` = `null` without an error.
+- Tree termination: at the timeout of `play_world` and `world_store` in run 1, the runner used `Stop-GodotProcessTree` (taskkill `/T /F` + verification of the processes); after run 1 finished, no Godot process remained, neither then nor later; `results.json` had `TimedOut: true` and the run continued with the other suites. The same helper is in `finally` when the runner is interrupted. At the timeout it was also confirmed that the runner kills both processes (the console wrapper and the Godot engine itself).
+- The review fixes were verified directly: a temporary untracked file with two different contents changed `DiffHash` (`fd02590e82b6` → `9b62012fd3ad`) with `Commit` = `68ae94f4…` and `Dirty=true`; the timeout `loading -TimeoutSeconds 1` ended with `Passed=false`, `TimedOut=true` and no leftover Godot process; `-Suite view_cache,perf_timing` with `VLACKY_CHECK_MANIFEST=...json` ended with exit 2 before the tests (protection of a single `.json` file).
 
-## Otevřená omezení
+## Open limitations
 
-- Manifest zachycuje kontroly za běh daného profilu a mobilního režimu sady; `advanced_play` v Quick je smoke podmnožina plné sady a plný manifest ji nerozepisuje na jednotlivé kontroly (řeší `mode` a profiles mapa).
-- Skupiny `view` jsou instrumentované pouze v testovacím kódu; produkční kód se neměnil. Inline kód v `_run()` mezi pojmenovanými skupinami je v časové tabulce jeden řádek `_run` a v manifestu skupina `_run`.
-- Časování skupin je jedno měření na tomto (pomalém) PC s `-Jobs 1`; slouží pro relativní rozdělení práce, ne jako absolutní benchmark.
-- Flaky `view_models`: wish-bubble příčina je objasněna a test-only opravena (`wish-bubble-flaky.md`); nově pozorovaná vzácná chyba kontroly `character_lod_checks.gd:5673` (evikace/mladí držitelé) zůstává otevřeným rizikem.
+- The manifest captures the checks of a given profile run and the mobile mode of the suite; `advanced_play` in Quick is a smoke subset of the full suite, and the full manifest does not break it down into individual checks (it is handled by `mode` and the profiles map).
+- The `view` groups are instrumented only in the test code; the production code was not changed. Inline code in `_run()` between named groups is one `_run` row in the timing table and the group `_run` in the manifest.
+- The group timing is a single measurement on this (slow) PC with `-Jobs 1`; it serves for the relative distribution of work, not as an absolute benchmark.
+- Flaky `view_models`: the cause of the wish-bubble issue has been clarified and fixed test-only (`wish-bubble-flaky.md`); the newly observed rare failure of the check `character_lod_checks.gd:5673` (eviction / young holders) remains an open risk.

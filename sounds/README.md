@@ -1,36 +1,36 @@
-# Zvuky a hudba
+# Sounds and music
 
-Zvukové efekty a původních osm skladeb vytváří vlastní syntéza ze skriptu
-`tools/generate_audio.py`. Ostatní skladby jsou převzaté nahrávky pod volnými
-licencemi. Hra přehrává skladby jako Ogg Vorbis z `sounds/music/`; WAV zůstávají
-jen u efektů a jako zdroj původních skladeb. `horn.wav`, `bell.wav` a `pop.wav`
-zůstávají beze změny.
+The sound effects and the original eight tracks are created by their own synthesis from the script
+`tools/generate_audio.py`. The other tracks are taken-over recordings under free
+licences. The game plays the tracks as Ogg Vorbis from `sounds/music/`; WAV files remain
+only for the effects and as the source of the original tracks. `horn.wav`, `bell.wav` and `pop.wav`
+remain unchanged.
 
-## Efekty
+## Effects
 
-| Soubor | Použití | Zdrojový formát |
+| File | Use | Source format |
 | --- | --- | --- |
-| `effects/car-horn.wav` | Krátké měkké dvojité zatroubení při potvrzeném ťuknutí na auto | 0,48 s, mono, 22 050 Hz / 16 bitů |
+| `effects/car-horn.wav` | A short, soft double honk when a tap on a car is confirmed | 0.48 s, mono, 22,050 Hz / 16 bit |
 
-Klakson má náběh i doznění a nenavrstvuje se při rychlém opakování dotyku.
+The horn has an attack and a decay and does not stack up when the touch is repeated quickly.
 
-## Hudba
+## Music
 
-Každá skladba je `sounds/music/<id>.ogg` s `.ogg.import` nastaveným na
-`loop=false`, takže se přehraje jednou. Názvy, autoři, licence a seznamy jsou
-v `scripts/music_catalog.gd`; přidání skladby do katalogu nevyžaduje změnu
-přehrávače.
+Each track is `sounds/music/<id>.ogg` with `.ogg.import` set to
+`loop=false`, so it plays once. The titles, authors, licences and lists are
+in `scripts/music_catalog.gd`; adding a track to the catalogue does not require a change of
+the player.
 
-Původních osm skladeb (projekt Vláčky, licence MIT z repozitáře) pochází
-z generátoru: `little-journey`, `sunny-branch`, `platform-waltz`,
+The original eight tracks (Vláčky project, MIT licence from the repository) come
+from the generator: `little-journey`, `sunny-branch`, `platform-waltz`,
 `picnic-express`, `evening-lights`, `snow-bells`, `blossom-morning`,
 `golden-leaves`.
 
-Převzaté skladby (licence CC0 1.0 nebo CC BY 4.0). Původní název, autor, licence
-a přímý zdroj stačí k uvedení autora podle CC BY 4.0; hra stejné údaje ukazuje v
-*Zvuk → Hudba a licence*.
+Taken-over tracks (licence CC0 1.0 or CC BY 4.0). The original title, author, licence
+and direct source are enough to credit the author under CC BY 4.0; the game shows the same
+details in *Zvuk → Hudba a licence* (the menu path Sound → Music and licence).
 
-| Id | Původní název | Autor | Licence | Zdroj |
+| Id | Original title | Author | Licence | Source |
 | --- | --- | --- | --- | --- |
 | `first-light-particles` | First Light Particles | Yoiyami | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track) |
 | `snow-theme` | Snow Theme (Through the Snow) | Cleyton Kauffman | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [OpenGameArt](https://opengameart.org/content/snow-theme) |
@@ -47,66 +47,39 @@ a přímý zdroj stačí k uvedení autora podle CC BY 4.0; hra stejné údaje u
 | `deck-the-halls` | Deck the Halls (Christmas Song) | Dizzy Crow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [OpenGameArt](https://opengameart.org/content/deck-the-halls-christmas-song-203) |
 | `its-snowtime` | IT'S SNOWTIME: A Free Festive Music Loop | Fablefly Music | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [fablefly-music.itch.io](https://fablefly-music.itch.io/its-snowtime) |
 
-Úpravy (u všech převzatých): převod do Ogg Vorbis a sjednocená hlasitost. U osmi souborů Kevina MacLeoda jsme navíc odstranili
-nepoužitou video stopu (Theora) přebalením bez překódování zvuku. Zdroje a odkazy na licence
-jsou i v katalogu `scripts/music_catalog.gd`.
+Edits (for all the taken-over tracks): conversion to Ogg Vorbis and unified loudness. For the eight files by Kevin MacLeod we also removed the unused video track (Theora) by re-wrapping without re-encoding the audio. The sources and licence links are also in the catalogue `scripts/music_catalog.gd`.
 
-Převod všech skladeb: Ogg Vorbis (`libvorbis -q:a 3`), hlasitost sjednocená
-na přibližně −16 LUFS, u původních skladeb 22 050 Hz, u nových 44 100 Hz kvůli
-jasným tónům harfy a zvonků. Všechny `sounds/music/*.ogg` dohromady zabírají
-přibližně 22,18 MiB.
+Conversion of all tracks: Ogg Vorbis (`libvorbis -q:a 3`), loudness unified to about −16 LUFS; the original tracks at 22,050 Hz, the new ones at 44,100 Hz because of the bright tones of the harp and bells. All `sounds/music/*.ogg` together take about 22.18 MiB.
 
-### Seznamy a přehrávání (`scripts/soundscape.gd`)
+### Playlists and playback (`scripts/soundscape.gd`)
 
-- Seznamy: automaticky, celoroční, jaro, léto, podzim, zima a advent. Automaticky
-  vybere roční období; celý prosinec v zimě hraje advent.
-- Sezónní skladba se hraje v každém kole dvakrát a období ji začíná.
-- Advent: v každém kole deseti skladeb sedm atmosférických a tři koledy.
-- Další skladba se načítá na pozadí 6 s před koncem; přechod trvá 2,4 s
-  s přechodem o stejném výkonu obou stop (equal-power). Nestihne-li se načíst, hra skladbu načte
-  synchronně.
-- Bez prvního doteku hudba nehraje. Pauza, uspání tabletu a minimalizace okna
-  na Windows hudbu pozastaví; přepnutí na jiné okno na Windows ji nepřeruší.
-- Zapnutí, hlasitost, poslední nenulová hlasitost a seznam jsou v
-  `user://audio.cfg`, ne ve světě. Starší hudební pole ze `world.json` se
-  převezmou jen jednou, když `audio.cfg` ještě neexistuje.
+- Playlists: automatic, all-year, spring, summer, autumn, winter and advent. Automatic picks the season; the whole of December in winter plays advent.
+- The seasonal track is played twice in each round, and the season starts it.
+- Advent: in each round of ten tracks, seven atmospheric and three carols.
+- The next track is loaded in the background 6 s before the end; the transition lasts 2.4 s, with an equal-power crossfade of both tracks (equal-power). If it cannot be loaded in time, the game loads the track synchronously.
+- Music does not play before the first touch. Pause, the tablet going to sleep and minimising the window on Windows pause the music; switching to another window on Windows does not interrupt it.
+- The on/off state, the volume, the last non-zero volume and the playlist are in `user://audio.cfg`, not in the world. Older music fields from `world.json` are taken over only once, when `audio.cfg` does not exist yet.
 
-### Obnovení z generátoru
+### Regenerating from the generator
 
-Původních osm skladeb a klakson ze zdroje, z kořene repozitáře:
+The original eight tracks and the horn from the source, from the repository root:
 
 ```powershell
 py -3.12 tools/generate_audio.py
 ```
 
-Jen jedna skladba (parametr lze opakovat):
+Only one track (the parameter can be repeated):
 
 ```powershell
 py -3.12 tools/generate_audio.py --track sunny-branch
 ```
 
-Skript používá jen standardní knihovnu Pythonu, nepotřebuje síť a přepíše
-výhradně pojmenované WAV soubory výše. Skladby zapíše jako WAV do
-`sounds/music/`; pro hru je převeď do Ogg, WAV a jeho `.wav.import` smaž
-a nech Godota znovu importovat. Pro přesné sjednocení hlasitosti použij
-dvouprůchodové `loudnorm` (první průchod změří hodnoty, druhý je použije
-s `linear=true`).
+The script uses only the Python standard library, needs no network, and overwrites exclusively the WAV files named above. It writes the tracks as WAV to `sounds/music/`; for the game, convert them to Ogg, delete the WAV and its `.wav.import`, and let Godot import them again. For an exact loudness unification, use the two-pass `loudnorm` (the first pass measures the values, the second applies them with `linear=true`).
 
-## Původní skladby z generátoru
+## Original tracks from the generator
 
-Podkres `little-journey` má 16 taktů v D dur, tempo 88 BPM a krátké kruhové
-dozvuky. Ocasy not i dozvuku přecházejí na začátek smyčky. Vrchol zdrojové
-hudby je 0,72 plného rozsahu; koncový přechod mezi posledním a prvním vzorkem
-má rozdíl pod 0,0002 v obou kanálech.
+The background part of `little-journey` has 16 bars in D major, a tempo of 88 BPM and short circular reverb tails. The note tails and the reverb tail carry over to the start of the loop. The peak of the source music is 0.72 of full scale; the end transition between the last and the first sample differs by less than 0.0002 in both channels.
 
-Další čtyři skladby mají každá 32 taktů, vlastní motivy, odpovědi, odlehčenou
-prostřední část a obměněný návrat. Tempa jsou 92, 96, 100 a 76 BPM; klidnou
-náladu dopravní hry vytváří lehký jazz, swing a valčík. Všechny melodie jsou
-vlastní. Vygenerované WAV mají vrchol 0,72, RMS 0,112–0,163 a rozdíl přes
-okraj smyčky pod 0,004 plného rozsahu.
+The other four tracks each have 32 bars, their own motifs, answers, a lightened middle section and a varied return. The tempos are 92, 96, 100 and 76 BPM; the calm mood of the traffic game comes from light jazz, swing and waltz. All the melodies are original. The generated WAVs have a peak of 0.72, an RMS of 0.112–0.163, and a difference across the loop boundary below 0.004 of full scale.
 
-Tři sezonní skladby (`snow-bells`, `blossom-morning`, `golden-leaves`) mají
-rozepsanou melodii včetně délky not a pauz. Úvodní téma připomene obměněná
-fráze, po kontrastním středu se téma vrátí a v závěru se melodie vrací
-k základnímu tónu. Tichý doprovod tvoří bas, jednotlivé tóny piana a měkké
-držené akordy.
+The three seasonal tracks (`snow-bells`, `blossom-morning`, `golden-leaves`) have a fully written-out melody, including the lengths of notes and rests. The opening theme is recalled by a varied phrase; after the contrasting middle the theme returns, and at the end the melody returns to the home note. The quiet accompaniment consists of bass, single piano notes and soft sustained chords.
