@@ -115,3 +115,35 @@ Preferovaným kandidátem na běžné vedení je Neon Medium, protože Google AI
 | Zátěž vedoucího | Nízká–střední: čekání, kontrola diffu proti revizi, 2 pokyny po ukončení, review a zpracování nálezů |
 
 Praktický závěr (předběžný, jedna úloha): vhodný na dobře vymezenou testovací/nástrojovou práci s dlouhými ověřovacími běhy; ve zpětné vazbě je třeba hlídat předčasná ukončení tahu (zadání s explicitním „neukončuj bez commitu a reportu“ a kontrola po každém tahu) a obsahové (ne jen počtové) pokrytí při přesunech testů. Výchozí strategii neměnit.
+
+## Maintenance VIII-E – DeepSeek, anglická komunikace a spotřeba (experiment)
+
+2026-12-15/16. Vedoucí Claude Sonnet 5.5 (Claude Code), pracovník DeepSeek V4.1 Flash 1214 `max` (OpenCode Go), druhý pracovník pro část oprav Claude Sonnet 5.5 `medium` (vlákno Relay, na návrh uživatele), reviewer GPT-6.2 Sol `medium` (`readOnly`). **Jedna etapa, ne A/B** – výchozí strategie Neon + Ember + Sol se nemění.
+
+### DeepSeek
+
+- **Samostatnost:** vysoká. Šest částí (uzavření VIII-D, E1+E2, E3, E4, E5, E6) dodal s commity a testy; jediný dotaz byl oprávněný (větev obsazená jiným worktree). **Předčasná ukončení tahu a přísliby: žádné** (ve VIII-D tři).
+- **Zásahy vedoucího:** 1 odpověď na dotaz, 1 zúžení rozsahu při souběhu; kód vedoucí neopravoval.
+- **Kvalita prvního dodání:** testy zelené, ale review našlo skutečné díry: cesty k falešnému `PASS`/`verified` (ověřovač draftu, provenance), samostatný `character-variants-android.ps1` padal na nenačteném pomocníkovi a do dokumentace se dostalo sériové číslo tabletu. Vlastní testy pracovníka je nezachytily.
+- **Review a opravy VIII-D:** 3 kola (3×P2 + P3 → 2×P2 + P3 → bez P1/P2).
+- **Review a opravy VIII-E:** 3 kola Sol (2×P1, 8×P2, 2×P3 → 1×P1 a několik P2 → 2×P2 + P3); poslední tři drobné opravy zkontroloval jen vedoucí.
+- **Sonnet `medium`:** šest nálezů asi za 8 minut; u dvou zůstaly mezery, které našlo další kolo (přiřazení jobů k běhu workflow, regulární výraz na názvy modelů) a jedna nová P2 (`run_attempt`). Rozdělení po souborech proběhlo bez konfliktů.
+
+### Anglická komunikace mezi agenty
+
+Zadání, statusy, reporty a review anglicky, uživatel a dokumenty česky. Nepozorováno žádné ztracené nebo špatně pochopené zadání; identifikátory a české texty zůstaly v originále a dokumentaci psali pracovníci dál česky. Opravná kola vznikala z chyb v kódu, ne z nepochopení. Vliv na tokeny a počet požadavků **nelze z této etapy určit**: chybí srovnatelná česká úloha se stejným modelem.
+
+**Hypotéza pro VIII-F:** anglická zadání a reporty sníží vstupní a výstupní tokeny koordinace proti českým o ≥ 10 % bez zvýšení počtu opravných kol. **Pokus:** úlohy T1 a T2 z protokolu VIII-A, stejný model, effort a výchozí revize, obě jazykové varianty zadání i reportu, nejméně 3 běhy na variantu ve střídaném pořadí; měřit sběračem `tools/agent-metrics/` (zvlášť vedoucí a pracovník), hodnotit medián a rozsah, review naslepo vůči variantě.
+
+### Spotřeba (lokální záznamy, od 2026-12-15 20:00 UTC, stav před závěrečnou dokumentací)
+
+Přiřazení relací k rolím je odvozené z modelu a počtu delegací. Metriky různých klientů nelze mezi sebou srovnávat ani sčítat do ceny.
+
+| Role | Požadavky | Vstup bez cache | Cache read | Cache write | Výstup | Reasoning | Nástroje |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| DeepSeek, uzavření VIII-D | 159 | 620 214 | 58 888 576 | 1 796 | 105 068 | 172 217 | 248 |
+| DeepSeek, VIII-E | 436 | 3 108 772 | 194 320 304 | 1 830 | 399 063 | 525 602 | 1 048 |
+| Sol, 4 vlákna review | 79 | 430 077 | 8 099 824 | 0 | 35 870 | 8 222 | 73 |
+| Claude, 3 relace (vedoucí, Sonnet pracovník, další) | 232 | 149 561 | 35 717 319 | 865 581 | 200 440 | částečně | 222 |
+
+Kvóty (`usage_limits`, sdílené účty): Codex týden 72 → 76 %, Claude týden 38 → 41 %, Muse 22 → 22 % (nepoužit). OpenCode Go týden 3 % a **měsíc 83 % beze změny po celou etapu**, takže tento údaj zřejmě neodráží průběžnou spotřebu. Placené kredity ani Extra Usage se nepoužily.

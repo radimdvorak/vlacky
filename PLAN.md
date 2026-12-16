@@ -14,7 +14,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 8. **Další animace postaviček a zvířátek:** klidové animace a mávání (VI-D), kosterní animace, naklánění trupu a ruce u pevných částí ([zpráva VI](work/character-art-vi-integration.md)).
 9. **Zamrznutí při prvním vstupu do 3D:** se studenou cache stojí A7 první vstup do 3D a první animované figurky 4–5 s, ve větším testovacím světě až 8,5 s. Připravit shadery během načítání (kandidát: vykreslit walk materiály obou skupin mimo obraz, odhad +4–5 s studeného načítání) a zopakovat měření ze [zprávy VI, část B](work/character-art-vi-integration.md#b-první-spuštění-shaderů-na-a7-ve-skutečné-hře).
 10. **Konzistentní pauza:** pozastavení má zastavit celou herní simulaci, i už rozejité postavičky a zvířátka a další pohyby řízené tweeny (`scripts/cargo.gd`; prověřit `fuel_station.gd`, `rail_feature.gd`, `track.gd`, `train.gd`, `view3d/world_view.gd`). Tweeny rozhraní a hudby pauzovat nemají. Jde o sdílenou simulaci, tedy delegovat.
-11. **Maintenance VIII (návrh etap):** audit a baseline jsou v [work/maintenance-viii.md](work/maintenance-viii.md) (A1 architektura, A2 AI kontext, A3 časy testů, A4 nástroje, A5 protokol T1/T2/T5); navržené pořadí VIII-B (AI kontext) → VIII-D (produktivita testů) → VIII-E (nástroje) → VIII-C (architektura) → VIII-F (ověření a benchmark agentů).
+11. **Maintenance VIII:** audit, plán a výsledky jsou v [work/maintenance-viii.md](work/maintenance-viii.md). VIII-B, C0 a D jsou sloučené, VIII-E (nástroje) čeká na větvi `maintenance/viii-e-tooling-automation` na schválení sloučení; dál VIII-C (architektura) → VIII-F (ověření a benchmark agentů).
 
 ## Nápady s prioritou (po postavičkách)
 
@@ -30,7 +30,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
      - zákryt planet Měsícem;
      - výraznější prstence Saturnu ve `standard`;
      - některé ilustrace v zimním sněžení skoro mizí, protože sněžení silně tlumí hvězdy.
-  5. **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Stejně tomu bylo už v 0.40.0, optimalizovat samostatně. Planetárium a dalekohled limit na G73 splňují (měřeno na revizi před finalizací). Na finální revizi 0.41.0 se G73 neměřil, takže zbývá krátká kontrola včetně `eyepiece_bright` ve `standard`. Benchmarkový `-ReuseInstalled` dál neověřuje shodu nainstalovaného APK; to doplnit kontrolou hashe.
+  5. **Moto G73, kabina:** P95 asi 37 ms nad limitem 33,3 ms. Stejně tomu bylo už v 0.40.0, optimalizovat samostatně. Planetárium a dalekohled limit na G73 splňují (měřeno na revizi před finalizací). Na finální revizi 0.41.0 se G73 neměřil, takže zbývá krátká kontrola včetně `eyepiece_bright` ve `standard`. `-ReuseInstalled` od VIII-E ověřuje SHA-256 nainstalovaného APK; větev „jiný APK → instalace“ zbývá vyzkoušet na zařízení.
   6. **Etapa V – Sky Events:** padající hvězdy a meteorické roje se skutečnými radianty, konjunkce planet, zatmění Měsíce/Slunce a jemná volitelná upozornění.
 - **Intenzita srážek:** možnost nastavit intenzitu deště / sněžení.
 
@@ -40,7 +40,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 
 - **Okrajové dotyky vstupní hvězdy Planetária a fyzické ověření (nález review C0, existovaly už před C0):** událost stisku s `canceled` může stisk hvězdy zarmovat a druhý prst na hvězdě převezme čekající stisk prvního (`scripts/view3d/sky_explorer.gd`, `_handle_entry`). Návrat z Planetária (tlačítko „Vrátit pohled dopředu“, dotyk dalšího prstu) není ověřen fyzickým dotykem na tabletu. Řešit s VIII-C (C1), podrobnosti v [work/maintenance-viii.md](work/maintenance-viii.md).
 
-- **Testy po VIII-D (předáno do VIII-E):** ukončení potomků procesového stromu po zániku kořene runneru a bezpečné čtení `DiffHash` při zamčeném souboru (`tests/godot-import.ps1`, `tests/run.ps1`); `tools/test-manifest.ps1` porovnává skupiny jen přítomností labelu a sdílí klíče stejnojmenných fixtur; flaky wish-bubble v `view_models` (`tests/character_lod_checks.gd`); ověření limitů `Performance` v release buildu s path overrides.
+- **Otevřené po VIII-E (nástroje a testy):** nestabilní kontrola vyřazování postaviček `tests/character_lod_checks.gd:5673` (1 z 5 běhů, v 10 dalších se neopakovala, příčina neznámá); `Performance` nelze lokálně spustit v release prostředí (chybí build Godotu s `disable_path_overrides=no` nebo exportovaný testovací runner); `verify-release-draft.ps1` nebyl vyzkoušen na skutečném draftu; `tools/performance_android.ps1` bez `-KeepInstalled` dál odinstaluje benchmark; některé spouštěče Godotu zůstávají bez hlídání stromu procesů (výčet v [work/maintenance-viii.md](work/maintenance-viii.md)).
 
 ## Známé chyby ze scénářů příběhů
 
