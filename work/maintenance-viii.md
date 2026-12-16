@@ -528,3 +528,29 @@ Findings of the independent Sol review were fixed in two branches merged by merg
 **Round 2 (re-review, merge `076d5015`):** Worker DeepSeek V4.1 Flash (`6a1b2082`) fixed **P2-1** (session-local mutex replaced by a persistent guard file `<lock>.guard` held exclusively via `FileShare.None` across Windows sessions; lock tests use explicit ready/result/release signals instead of fixed sleeps, and results are published by atomic rename), **P2-2** (one validator of the APK build-sidecar digest both at creation and at reading; a missing/mismatched digest is no longer `verified`), a new **P2** (the absolute `RecordPath` of the sidecar is not stored in benchmark JSON) and **P2-6** (the native non-zero process handle is opened and held before verifying identity/`StartTime`; a zero handle is `unverified` and stop goes through the same `Process` object, covered by an order test and a negative test). Claude Sonnet 5.5 (`4e1e47ae`) fixed **P1-b** (`ci-results` requires the jobs of exactly one successful run of `release.yml` via paginated jobs of its latest attempt; same-named jobs of other runs are not counted) and **P2-8** (model labels are printed only on an exact match with the `MODEL_CATALOG` catalog, otherwise `unrecognized`).
 
 **Closure of VIII-E (2026-12-16):** the last three fixes (`8df66633..02bec2e5`), so far checked only by the lead, passed a targeted review by GPT-6.2 Sol `medium`: one P2 (the root of the process tree with an unavailable handle skipped terminating the job and the verified descendants) was fixed by `7563ad50` (check 2p, `test-godot-import.ps1` 74/74, `test-preflight-tools.ps1` 50/50); repeated review without P1–P3. The Python tests `tools/audit/` and `tools/agent-metrics/` run in CI (`tests.yml`, job `Python nástroje (Ubuntu)`); paths containing the user name disappeared from manifests, examples and astronomy generators (Git history was not rewritten). Non-blocking open items remain: physical verification on the tablet, release `Performance`, `verify-release-draft.ps1` on a real draft, and the unreproduced flaky test.
+
+## VIII-B2 – English Developer Documentation (results)
+
+2026-12-16. Branch `maintenance/viii-b2-english-documentation`, base `origin/main` = `c7a3c82ed5fae55efa61ada97fa8612587db3047` (after the VIII-E merge); not merged. Lineup: lead Claude Sonnet 5.5 `medium`, three Sonnet `medium` and four Haiku 5.5 `high` Relay workers with disjoint files and own worktrees, reviewer GPT-6.2 Sol `medium` (`readOnly`). The default project lineup is unchanged.
+
+**Translated:** `AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `PLAN.md`, `work/INDEX.md`, `work/ai-workflow*.md`, `work/ai-rules-map.md`, this file, `docs/dev/*.md`, `work/release-actions.md`, `work/crash-reporting.md`, `work/world-state.md`, `work/testing-productivity/README.md` and the developer READMEs. `README.md` is fully bilingual; the English part of `PRIVACY.md` was completed to match the unchanged Czech text. **Left in Czech:** game texts, `docs/hrani.md`, `CHANGELOG.md`, historical studies and reports in `work/` (`tools/check-bench-docs.py` also parses Czech text in two of them), measurement JSON, third-party notices and licenses.
+
+**Mandatory context (bytes, not tokens; `context_metrics.py --cut new`):**
+
+| Role | `c7a3c82e` (Czech) | VIII-B2 (English) | Change |
+|---|---:|---:|---:|
+| Lead | 23,420 | 25,095 | +1,675 (+7.2%) |
+| Worker | 11,229 | 11,970 | +741 (+6.6%) |
+
+Tokens were not measured. `context_metrics.py` reads both languages; historical results are unchanged (`1e397f7d` old 31,723 / 10,065; `e5f4eb2b` new 22,847 / 11,034).
+
+**Verification:** `tools/audit` tests 17/17, `tools/agent-metrics` 11/11, `git diff --check` clean; 54 broken relative links both before and after (the same set, old links in historical studies). Sol review: 2 P2 and 4 P3; both P2 and three P3 fixed, targeted re-check without P1/P2. Open P3: `CONTRIBUTING.md` asks for a bare `tests\run.ps1` before a PR (both languages, pre-existing Czech wording), which differs from the profile selection in `AGENTS.md`. Game tests were not run (no game code or test runner change).
+
+**Agent consumption** (local client records from 08:40 UTC to about 09:25 UTC, including the VIII-E closure; not comparable between clients):
+
+| Role | Sessions | Requests | Uncached input | Cache read | Cache write | Output (of it reasoning) |
+|---|---:|---:|---:|---:|---:|---:|
+| Claude Sonnet lead (partial) | 1 | 48 | 89 | 7,088,892 | 235,752 | 49,902 (15,349) |
+| Claude Sonnet workers | 4 | 35 | 69 | 2,560,393 | 360,389 | 101,184 (24,747) |
+| Claude Haiku workers | 4 | 160 | 320 | 24,170,225 | 923,683 | 563,341 (359,775) |
+| GPT-6.2 Sol | 2 | 38 | 207,701 | 2,858,153 | 0 | 15,446 (3,229) |
