@@ -1,41 +1,41 @@
-# Historie AI workflow (nepovinné čtení)
+# AI workflow history (optional reading)
 
-Tady žijí příběhy, ze kterých vznikla pravidla v [work/ai-workflow.md](ai-workflow.md) a [AGENTS.md](../AGENTS.md). Soubor se **automaticky nenačítá** a nic v něm není závazné — závazné jsou jen normativní věty v povinných dokumentech. Nové zkušenosti patří sem (jako historie s datem a omezeními) a jejich praktický závěr se zapracuje do existujícího pravidla; viz „Údržba instrukcí“ v `work/ai-workflow.md` §4.
+Here live the stories from which the rules in [work/ai-workflow.md](ai-workflow.md) and [AGENTS.md](../AGENTS.md) arose. The file is **not loaded automatically** and nothing in it is binding — only the normative sentences in the required documents are binding. New experience belongs here (as history with a date and limitations) and its practical conclusion is worked into an existing rule; see “Maintaining instructions” in `work/ai-workflow.md` §4.
 
-## Benchmark vedoucích „kolotoč“ (12.–13. 12. 2026, historie)
+## “kolotoč” lead benchmark (12.–13. 12. 2026, history)
 
-Jeden úkol s jedním během na model porovnal Sol Medium, Neon Medium a Sonnet jako vedoucí; podrobnosti a výsledky jsou v [ai-leader-benchmark.md](ai-leader-benchmark.md). Sám benchmark se označuje za neprůkazný (jeden běh nic nedokazuje) a jeho pořadí se nebere jako univerzální závěr pro jiné úlohy.
+One task with one run per model compared Sol Medium, Neon Medium and Sonnet as leads; details and results are in [ai-leader-benchmark.md](ai-leader-benchmark.md). The benchmark itself declares itself inconclusive (one run proves nothing) and its ranking is not taken as a universal conclusion for other tasks.
 
-Z něho pocházely dvě zastaralé věty „Sol Medium je výchozí vedoucí / výchozí pro běžnou koordinaci“, které byly v rozporu s pozdějším rozhodnutím uživatele (výchozí vedoucí Gemini 4 Neon Medium, pracovník Muse Ember 1.1 Max, primární nezávislý reviewer GPT-6.2 Sol Medium). Obě věty byly odstraněny v Maintenance VIII-B; z benchmarku zůstává jen historická zkušenost, že jeden úkol dává nanejvýš vodítko a výběr se řídí náročností, dostupností a kvótami.
+Two outdated sentences came from it, “Sol Medium is the default lead / default for ordinary coordination”, which contradicted the user's later decision (default lead Gemini 4 Neon Medium, worker Muse Ember 1.1 Max, primary independent reviewer GPT-6.2 Sol Medium). Both sentences were removed in Maintenance VIII-B; from the benchmark only the historical experience remains that one task gives at most a hint, and the choice is governed by difficulty, availability and quotas.
 
-## Zastaralá lokální báze vláken (VIII-A, 2026-12, historie)
+## Stale local base of threads (VIII-A, 2026-12, history)
 
-Při Maintenance VIII-A byl lokální `main` o 73 commitů pozadu za `origin/main` a Relay zakládá worktree z lokálního HEAD, takže pracovní vlákna startovala ze zastaralé báze a přehled změn byl zavádějící. Odtud závazné pravidlo výchozí revize v `work/ai-workflow.md` §3.7 (ověřit `origin/main`, SHA explicitně v zadání, ověřit skutečný `HEAD`).
+During Maintenance VIII-A the local `main` was 73 commits behind `origin/main` and Relay creates a worktree from the local HEAD, so worker threads started from a stale base and the overview of changes was misleading. Hence the binding base revision rule in `work/ai-workflow.md` §3.7 (verify `origin/main`, SHA explicitly in the brief, verify the actual `HEAD`).
 
-## Zkušenosti z Astronomical Sky II (2026-12, historie)
+## Experiences from Astronomical Sky II (2026-12, history)
 
-- Muse Ember Max se osvědčil v samostatných implementačních úkolech, včetně více paralelních vláken s oddělenými soubory.
-- U pixelové shody se pracovník bez měřitelné tolerance zacyklí — odtud pravidlo o měřitelných akceptačních kritériích v `work/ai-workflow.md` §3.8.
-- Pracovník opakovaně končil tah slibem („Full doběhne, pak commitnu“) a práci dokončil až v dalším tahu — odtud dokončovací podmínka (commit + doběhlé testy) a ověřování skutečného stavu vedoucím (`git status`/`git log`, `results.json`, čas commitu proti času výsledků).
-- Tehdejší formulace eskalace zněla „po třech neúspěšných pokusech změnit postup nebo eskalovat“. V Maintenance VIII-B byla sjednocena s přísnější formulací ze Sky IV na jednu větu (dvě cílené opravné iterace); třípoková verze už neplatí.
-- Timeouty ve `Full` s více workery nebyly důkaz regrese; rozhodlo až sekvenční A/B (`-Jobs 1`).
-- Capture s renderem v `--headless` nic nevykreslí a proces visí.
-- Výkonové regrese, které testy nezachytí (pravidelná špička při posunu data, výroba textur za běhu), odhalilo až měření na A7 rozložené v čase s A/B proti předchozí verzi.
-- Když cílené review opakovaně nacházelo okrajové případy téže opravy (odložené zveřejnění data, dočasný stav oken), bylo levnější přístup zjednodušit a stav odstranit, než ho dál záplatovat.
-- Při pádu vlákna (chyby poskytovatele) vedoucí převzal necommitnutý diff po vlastní kontrole; commit označil jako dokončený vedoucím a Full pustil na integraci.
-- Opakovaná cílená kola review na diff od poslední revize zachytila i chybu v pravidle navrženém vedoucím — odtud opakované review po závažných opravách.
+- Muse Ember Max proved itself in independent implementation tasks, including several parallel threads with separate files.
+- On pixel matching, a worker without a measurable tolerance gets stuck in a loop — hence the rule about measurable acceptance criteria in `work/ai-workflow.md` §3.8.
+- The worker repeatedly ended a turn with a promise (“Full will finish, then I commit”) and completed the work only in the next turn — hence the completion condition (commit + finished tests) and the lead verifying the actual state (`git status`/`git log`, `results.json`, commit time against result time).
+- The escalation wording at the time was “after three unsuccessful attempts, change the approach or escalate”. In Maintenance VIII-B it was unified with the stricter wording from Sky IV into one sentence (two targeted fix iterations); the three-attempt version no longer applies.
+- Timeouts in `Full` with multiple workers were not evidence of a regression; only sequential A/B (`-Jobs 1`) decided.
+- Capture with rendering in `--headless` renders nothing and the process hangs.
+- Performance regressions that tests do not catch (a regular spike when the date shifts, creating textures at runtime) were revealed only by measurement on the A7 spread over time with A/B against the previous version.
+- When targeted review repeatedly found edge cases of the same fix (deferred publishing of a date, temporary window state), it was cheaper to simplify the approach and remove the state than to keep patching it.
+- When a thread crashed (provider errors), the lead took over the uncommitted diff after their own check; marked the commit as completed by the lead and ran Full at integration.
+- Repeated targeted review rounds on the diff since the last revision also caught an error in a rule proposed by the lead — hence the repeated review after serious fixes.
 
-## Zkušenosti z Astronomical Sky IV (2026-12, historie)
+## Experiences from Astronomical Sky IV (2026-12, history)
 
-- Ember Max spolehlivě zvládl data, licence, galerii, měření na A7 i G73 a rutinní integraci a zůstal hlavním pracovním modelem.
-- V dalekohledu Etapy IV nechal Ember šest nálezů P1 v orientaci a vykreslení (převrácené planety, zrcadlené měsíce, ořez prstenců). Opus High je opravil v jednom kole i s testy chování. Odtud včasná eskalace složité geometrie a matematiky na schopnější model a hranice dvou cílených opravných iterací v `work/ai-workflow.md` §3.8.
-- U vizuálního ladění zabránily bloudění průběžné rendery prohlížené vedoucím během práce a krátké pokyny s limitem iterací (například „nejvýš 2–3 pokusy, pak zapiš riziko“).
-- Ověřovací review po výkonnostních úpravách nacházelo zejména souběhy asynchronního načítání: zrušený výběr, odchod z režimu, přepnutí rendereru.
+- Ember Max reliably handled data, licences, the gallery, measurements on A7 and G73 and routine integration and remained the main worker model.
+- In the Stage IV telescope, Ember left six P1 findings in orientation and rendering (flipped planets, mirrored moons, ring clipping). Opus High fixed them in one round including behavior tests. Hence early escalation of complex geometry and math to a more capable model and the limit of two targeted fix iterations in `work/ai-workflow.md` §3.8.
+- In visual tuning, wandering was prevented by renders as you go, viewed by the lead during work, and short instructions with an iteration limit (for example “at most 2–3 attempts, then record the risk”).
+- Verification review after performance changes mainly found races in asynchronous loading: cancelled selection, leaving a mode, switching the renderer.
 
-## Stavy předplatných a kvóty (prosinec 2026, historie)
+## Subscription states and quotas (December 2026, history)
 
-Stav k prosinci 2026: ChatGPT Plus, Google AI Pro a Muse Code High Usage aktivní, Claude Pro volitelné. OpenCode Go mělo zrušené automatické obnovení; pravidlo zní podmíněně — po skončení předplatného (plánovaný konec **17. 12. 2026**) DeepSeek přes OpenCode Go automaticky vynech, ledaže je dostupný v jiném povoleném předplatném. Aktuální stav vždy ověř přes `list_agents` a `usage_limits` (`work/ai-workflow.md` §3.3), ne podle tohoto historického zápisu.
+State as of December 2026: ChatGPT Plus, Google AI Pro and Muse Code High Usage active, Claude Pro optional. OpenCode Go had automatic renewal cancelled; the rule is conditional — after the subscription ends (planned end **17. 12. 2026**) skip DeepSeek via OpenCode Go automatically, unless it is available in another permitted subscription. Always verify the current state via `list_agents` and `usage_limits` (`work/ai-workflow.md` §3.3), not from this historical record.
 
-Podrobná fallback tabulka platila v prosinci 2026 takto (normativní jádro — tři principy — je dnes v `work/ai-workflow.md` §3.6): neznámá kvóta Antigravity se označovala jako neznámá, ne nulová ani plná; vyčerpané krátké okno odstavilo skupinu do obnovy i při volné týdenní kapacitě; při chybě limitu se pokus ukončil a zbytek úkolu se předal agentovi s kapacitou i s ověřenými nálezy; Extra Usage, placené kredity, změna účtu a placené API jen s výslovným souhlasem uživatele; po skončení OpenCode Go se DeepSeek automaticky vynechával; náhradní reviewer při nedostupnosti Sol byl Neon High, Sonnet nebo Opus podle rizika, ideálně jiná rodina než implementátor.
+The detailed fallback table in December 2026 applied as follows (the normative core — three principles — is now in `work/ai-workflow.md` §3.6): an unknown Antigravity quota was labelled unknown, not zero or full; an exhausted short window took the group out until reset even with free weekly capacity; on a limit error the attempt was ended and the rest of the task handed to an agent with capacity along with verified findings; Extra Usage, paid credits, account change and paid API only with the user's explicit consent; after OpenCode Go ended, DeepSeek was skipped automatically; the substitute reviewer when Sol was unavailable was Neon High, Sonnet or Opus according to risk, ideally a different family than the implementer.
 
-Detaily kvót Antigravity (prosinec 2026): modely třetích stran (`claude-sonnet-5-5`, `claude-opus-5-5`) měly v Google AI Pro vlastní kvótu (5h + týdenní) oddělenou od Gemini i od přímého Claude Pro a používaly se cíleně jako alternativní nezávislé review nebo úzká eskalace, ne na rutinní implementaci. Kvóta Antigravity se nezjišťovala neoficiálními skripty; údaj mohl dodat uživatel a u snímku se zohledňoval čas pořízení a to, zda značí vyčerpanou, nebo zbývající kvótu. Závazné jádro (neznámá kvóta není nulová ani neomezená, zákaz neoficiálního zjišťování) zůstává v `work/ai-workflow.md` §3.5–§3.6. Postup přípravy snímku v rozlišení telefonu/tabletu na PC žije v [docs/dev/android-perf.md](../docs/dev/android-perf.md), ne tady.
+Antigravity quota details (December 2026): third-party models (`claude-sonnet-5-5`, `claude-opus-5-5`) had their own quota in Google AI Pro (5h + weekly), separate from both Gemini and direct Claude Pro, and were used deliberately as an alternative independent review or a narrow escalation, not for routine implementation. The Antigravity quota was not determined with unofficial scripts; the user could supply the figure, and for a snapshot the capture time and whether it shows used or remaining quota were taken into account. The binding core (an unknown quota is neither zero nor unlimited, ban on unofficial determination) remains in `work/ai-workflow.md` §3.5–§3.6. The procedure for preparing a frame at phone/tablet resolution on a PC lives in [docs/dev/android-perf.md](../docs/dev/android-perf.md), not here.

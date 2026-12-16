@@ -1,73 +1,74 @@
-# Práce v repozitáři
+# Working in the repository
 
-Godot 4, GDScript, kresba světa přes `_draw()`.
+Godot 4, GDScript, world drawn via `_draw()`.
 
-Agent v roli vedoucího (nebo kdo rozhoduje o delegování) si **musí načíst [work/ai-workflow.md](work/ai-workflow.md) celý před volbou modelu, delegováním a prvním zásahem do kódu**; pracovní agent povinné části: §2 body 7–8, §3.7 Zadání/Výchozí revize/Izolace, §3.8 úvod + Praktické závěry (pracovník), §3.9 `message_lead`. Před zahájením etapy ověř vzdálenou revizi (`origin/main` ověřuje vedoucí; pracovník porovná svůj `HEAD` s přiděleným SHA — postup v §3.7 workflow). Pravidla pro reviewera předává vedoucí v zadání review.
+An agent in the lead role (or whoever decides on delegation) **must read [work/ai-workflow.md](work/ai-workflow.md) in full before choosing a model, delegating and the first change to code**; a worker agent reads the required parts: §2 points 7–8, §3.7 Task brief/Base revision/Isolation, §3.8 intro + Practical conclusions (worker), §3.9 `message_lead`. Before starting a stage, verify the remote revision (the lead verifies `origin/main`; the worker compares their `HEAD` with the assigned SHA — procedure in §3.7 of the workflow). The lead passes the rules for the reviewer in the review brief.
 
-## Povinné načtení podle úkolu
+## Required reading by task
 
-Před příslušnou akcí povinně načti tematickou příručku:
+Before the given action, you must read the topic guide:
 
-| Akce | Příručka |
+| Action | Guide |
 |---|---|
-| Vedení úkolu, delegování, první zásah do kódu | [work/ai-workflow.md](work/ai-workflow.md) |
-| Subsystémy, nová stavba, vozidlo nebo uložené pole | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| Testy, `TestSupport`, simulace | [docs/dev/testing.md](docs/dev/testing.md) |
-| Měření na tabletu nebo telefonu (Family Link, Tailscale) | [docs/dev/android-perf.md](docs/dev/android-perf.md) |
-| Nový vizuální objekt, `CHANGELOG.md`, vydání, úklid | [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md) |
-| Starší studie a benchmarky | [work/INDEX.md](work/INDEX.md) |
+| Leading a task, delegation, first change to code | [work/ai-workflow.md](work/ai-workflow.md) |
+| Subsystems, new building, vehicle or saved field | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Tests, `TestSupport`, simulations | [docs/dev/testing.md](docs/dev/testing.md) |
+| Measuring on tablet or phone (Family Link, Tailscale) | [docs/dev/android-perf.md](docs/dev/android-perf.md) |
+| New visual object, `CHANGELOG.md`, release, cleanup | [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md) |
+| Older studies and benchmarks | [work/INDEX.md](work/INDEX.md) |
 
-## Směr hry
+## Game direction
 
-Klidná dětská hra (inspirace Pok Pok): volné stavění a objevování bez bodů, proher, časového tlaku a povinných úkolů; náklad nemá předepsané místo doručení. Stavění běží současně s jízdou vlaku. Pomalé animace, jemné zvuky, odezva na dotyk, ovládání objevitelné bez čtení. Rozvíjej po malých hratelných krocích, zkoušej na tabletu.
+A calm children's game (inspired by Pok Pok): free building and discovery with no points, no losing, no time pressure and no mandatory tasks; cargo has no prescribed delivery place. Building runs at the same time as the train is driving. Slow animations, gentle sounds, response to touch, controls discoverable without reading. Develop in small playable steps, try things on the tablet.
 
-## Komunikace a předání
+## Communication and handoff
 
-- Na začátku, při důležitém nálezu, změně postupu nebo překážce 1–2 věty. Závěr průzkumu s `soubor:řádek`; výpisy, kód a logy do chatu nekopíruj.
-- Pomocný agent statusuje jen u důležitého nálezu, změny postupu nebo překážky. Závěrečný report: výsledek, soubory, větev a commit SHA (u práce bez změn ověřenou revizi), testy a měření, otevřená rizika a neověřené body.
-- Vedoucí report shrnuje; uživatel nedostává stejný report od každého agenta. Na konci odpovědi stručně výsledek, ověření a otevřené riziko. Selhání a neprovedené ověření nezamlčuj.
+- At the start, on an important finding, a change of approach or a blocker: 1–2 sentences. An investigation's conclusion with `file:line`; do not copy dumps, code or logs into chat.
+- A helper agent posts status only on an important finding, a change of approach or a blocker. Final report: result, files, branch and commit SHA (for work without changes, the verified revision), tests and measurements, open risks and unverified items.
+- The lead summarizes reports; the user does not get the same report from every agent. At the end of a reply, briefly state the result, verification and open risk. Do not conceal failures or verification that was not performed.
+- **Language (permanent standard):** agent-to-agent communication (briefs, delegation, statuses, handoff and review reports) and developer documentation are in English; game texts, user documentation, `CHANGELOG.md`, the lead's communication with the user and final reports to the user are in Czech; `README.md` and `PRIVACY.md` are bilingual Czech/English. Details: [work/ai-workflow.md](work/ai-workflow.md) §3.7 “Language”.
 
-## Delegování a izolace
+## Delegation and isolation
 
-- **Vždy deleguj** změny sdílené simulace (doprava, vlaky, postavičky, kolize, rezervace), architektury, ukládání a formátu světa a složitých algoritmů nebo geometrie. Vedoucí implementuje sám jen za podmínek výjimky v `work/ai-workflow.md`.
-- **Výchozí sestava a review:** viz [work/ai-workflow.md](work/ai-workflow.md) §1 a §2 bod 3 (jeden zdroj pravdy).
-- Zápis jen ve vlastním worktree (`worktree: true`), nikdy tichou změnou hlavního checkoutu. Jedna větev nebo worktree má v daný okamžik jednoho pisatele.
-- **Výslovný souhlas uživatele** je nutný pro placené kredity nebo Extra Usage, změnu účtu či placené API, merge do `main`, změnu verze, tag a vydání. Zelené testy ani hotová dokumentace souhlas nejsou. Větší změna vzhledu nebo herních pravidel má nejdřív krátký plán (co, proč, jak se ověří) a schválení.
+- **Always delegate** changes to the shared simulation (traffic, trains, characters, collisions, reservations), architecture, saving and world format, and complex algorithms or geometry. The lead implements alone only under the conditions of the exception in `work/ai-workflow.md`.
+- **Default lineup and review:** see [work/ai-workflow.md](work/ai-workflow.md) §1 and §2 point 3 (single source of truth).
+- Write only in your own worktree (`worktree: true`), never by silently changing the main checkout. One branch or worktree has one writer at any given time.
+- **The user's explicit consent** is required for paid credits or Extra Usage, an account change or a paid API, merge into `main`, a version change, tag and release. Neither green tests nor finished documentation count as consent. A larger change to looks or game rules first gets a short plan (what, why, how it will be verified) and approval.
 
-## Dokumentace
+## Documentation
 
-- `README.md` (česky, krátce anglicky): úvod, instalace, ukládání, vývojové příkazy; bez historie a počtů testů. `docs/hrani.md`: ovládání a herní prvky, bez odstavců „doplněk“.
-- `PRIVACY.md` (česky i anglicky): při každé změně odesílaných dat nebo síťových funkcí. `PLAN.md`: jen připravované věci, hotový bod odstraň. `CHANGELOG.md`: viz níže.
-- `ARCHITECTURE.md`: při změně hranic subsystémů, vstupních bodů nebo `world_store.VERSION` ve stejném commitu.
-- Údržba AI instrukcí: viz [work/ai-workflow.md](work/ai-workflow.md) §4 (historie + konsolidace, metriky obou rolí v `work/maintenance-viii.md`).
+- `README.md` (bilingual Czech/English): introduction, installation, saving, development commands; no history or test counts. `docs/hrani.md`: controls and game elements, without “doplněk” (addendum) paragraphs.
+- `PRIVACY.md` (Czech and English): on every change to data sent or to network features. `PLAN.md`: only upcoming things, remove a finished item. `CHANGELOG.md`: see below.
+- `ARCHITECTURE.md`: on a change of subsystem boundaries, entry points or `world_store.VERSION`, in the same commit.
+- Maintenance of AI instructions: see [work/ai-workflow.md](work/ai-workflow.md) §4 (history + consolidation, metrics for both roles in `work/maintenance-viii.md`).
 
-## Ověřování
+## Verification
 
-- GitHub CI při pushi do `main` vynechává vybrané čistě dokumentační změny (`paths-ignore` v `tests.yml`); agenti standardně nepoužívají `[skip ci]` ani jiné značky potlačující CI. Produkční změny, testy, nástroje a konfigurace musí projít odpovídajícím ověřením (ruční, vydávací a noční běhy zůstávají). U čistě dokumentačních změn bez funkčního dopadu lokální herní testy nejsou nutné.
-- Po malé změně spusť jen profil dotčené oblasti přes `tests/run.ps1` (`UI`, `Astronomy`, `Navigation`, `Railway`, `Cargo`, `Saving`, `Play`, nebo `-Suite`). `Full` před předáním větší změny herního stavu, po úpravě společných pomocníků nebo kde cílená sada dopad nepokrývá; `Quick` před potřebným `Full` nespouštěj. `Performance` je jen pro časové limity závislé na hardwaru/sestavě a `view` už není sada (je rozdělená na `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache`).
-- Úspěšný běh bez nové změny, selhání či pochybnosti neopakuj. Drobný vizuální detail ověř jedním renderem bez nové sady. Nové kontroly jen pro nové chování/opravenou regresi do existující tematické sady; pokrytí mezi sadami nekopíruj.
-- Testy nikdy nenačítají ani nepřepisují `user://world.json`. Běžné sady mají `persistence_enabled = false`; test ukládání používá vlastní dočasný adresář.
-- Po přidání `.gd` nebo assetu spusť `Godot --headless --path . --import`, zkontroluj `git status` a commitni `.uid` / `.import`.
-- 3D render k posouzení vzhledu musí mít `view.model_lod_enabled = true`; testy vzhledu vozidel mají mít i variantu s LOD.
-- `Simulation` a `Story` jsou průzkumné, mimo `Full`. Nenulový výsledek nebo replay není úspěch.
-- Engine: parametr `-Godot`, `GODOT_CONSOLE`, nebo `godot` / `godot4` v PATH.
+- GitHub CI on push to `main` skips selected purely documentation changes (`paths-ignore` in `tests.yml`); agents by default do not use `[skip ci]` or other markers that suppress CI. Production changes, tests, tools and configuration must pass the corresponding verification (manual, release and nightly runs remain). For purely documentation changes with no functional impact, local game tests are not necessary.
+- After a small change, run only the profile of the affected area via `tests/run.ps1` (`UI`, `Astronomy`, `Navigation`, `Railway`, `Cargo`, `Saving`, `Play`, or `-Suite`). `Full` before handing off a larger change to game state, after modifying shared helpers, or where a targeted suite does not cover the impact; do not run `Quick` before a needed `Full`. `Performance` is only for time limits dependent on hardware/build, and `view` is no longer a suite (it is split into `view_core`, `view_ui`, `astronomy`, `view_models`, `view_cache`).
+- Do not repeat a successful run without a new change, failure or doubt. Verify a minor visual detail with one render, without a new suite. New checks only for new behavior/a fixed regression, added to an existing topic suite; do not copy coverage between suites.
+- Tests never load or overwrite `user://world.json`. Regular suites have `persistence_enabled = false`; the saving test uses its own temporary directory.
+- After adding a `.gd` or an asset, run `Godot --headless --path . --import`, check `git status` and commit the `.uid` / `.import` files.
+- A 3D render for judging looks must have `view.model_lod_enabled = true`; tests of vehicle looks must also have a variant with LOD.
+- `Simulation` and `Story` are exploratory, outside `Full`. A non-zero result or a replay is not success.
+- Engine: the `-Godot` parameter, `GODOT_CONSOLE`, or `godot` / `godot4` in PATH.
 
-## Měření na tabletu a telefonu (Family Link)
+## Measuring on tablet and phone (Family Link)
 
-- Každé spuštění `tools/performance_android.ps1` i `tools/experiment-3d-android.ps1` s **`-KeepInstalled`**, i při opakování přes `-Apk`. Benchmark `cz.vlacky.hra.benchmark` ponech nainstalovaný, bez výslovného pokynu uživatele neodinstalovávej. Při více zařízeních vždy `-Device <id>`.
-- Oznámení Family Linku ponech zapnutá; potlačení při aktualizaci nepovažuj za ověřené, dokud se nepotvrdí na tabletu.
-- Plynulost 3D = P95 celého snímku při skutečném provozu: **Galaxy Tab A7 ≤ 40 ms** (25 FPS), **Moto G73 a PC ≤ 33,3 ms** (30 FPS). Průměr a výjimky uváděj zvlášť. Pevný krok 1/60 s je jen diagnostika, jeho FPS není plynulost. Vozidla explicitně rozjeď a ověř ujetou vzdálenost.
+- Every run of `tools/performance_android.ps1` and `tools/experiment-3d-android.ps1` with **`-KeepInstalled`**, also when repeating via `-Apk`. Keep the benchmark `cz.vlacky.hra.benchmark` installed, do not uninstall it without the user's explicit instruction. With multiple devices, always `-Device <id>`.
+- Keep Family Link notifications on; do not consider their suppression during an update verified until it is confirmed on the tablet.
+- 3D smoothness = P95 of the whole frame under real traffic: **Galaxy Tab A7 ≤ 40 ms** (25 FPS), **Moto G73 and PC ≤ 33.3 ms** (30 FPS). Report the average and outliers separately. A fixed 1/60 s step is only a diagnostic, its FPS is not smoothness. Explicitly start the vehicles moving and verify the distance travelled.
 
-## Nové objekty: roční období a LOD
+## New objects: seasons and LOD
 
-U nové stavby, rostliny nebo vozidla uveď stav čtyř období (zima, jaro, léto, podzim) ve 2D i 3D a LOD ve 3D; chybějící variantu označ jako mezeru a ověř skutečným renderem všech čtyř období ve 2D i 3D. Zima má sněhovou variantu; jarní/podzimní barvy rostlin shodné ve 2D i 3D. Stromy a auta ze sdílených cest s LOD, ne ruční kvádry. Živý stav (vrata, závory) nepatří do podpisu přestavby 3D. Checklist: [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
+For a new building, plant or vehicle, state the status of the four seasons (winter, spring, summer, autumn) in both 2D and 3D and of LOD in 3D; mark a missing variant as a gap and verify with a real render of all four seasons in both 2D and 3D. Winter has a snow variant; spring/autumn plant colors match in 2D and 3D. Trees and cars from the shared paths with LOD, not hand-made boxes. Live state (doors, barriers) does not belong in the 3D rebuild signature. Checklist: [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
 
-## Úklid a temp
+## Cleanup and temp
 
-- Logy, screenshoty, exporty, APK a klony patří jen do `%TEMP%\vlacky-*`, nikdy do repozitáře ani worktree.
-- Maž jen výstupy vlastní práce; položky mladší 30 minut a cokoli, co používá jiné vlákno nebo agent, nech být. `user://` a hlavní checkout se nemažou nikdy. Worktree přes `git worktree remove` a `git worktree prune`, jen čistý a sloučený nebo na výslovný pokyn.
+- Logs, screenshots, exports, APKs and clones belong only in `%TEMP%\vlacky-*`, never in the repository or a worktree.
+- Delete only outputs of your own work; leave alone items younger than 30 minutes and anything used by another thread or agent. `user://` and the main checkout are never deleted. Worktrees via `git worktree remove` and `git worktree prune`, only if clean and merged or on explicit instruction.
 
-## Novinky a vydání
+## News and releases
 
-- Změnu, kterou hráč pozná, zapiš do `CHANGELOG.md`, části `## [Nevydáno]`: krátce, česky, z pohledu hráče.
-- Vydání `x.y.z` zahajuj jen na výslovný pokyn uživatele, **primárně přes GitHub Actions** (workflow `release.yml`; schválení nasazení provádí uživatel). Místní `tools/release.ps1` je jen záloha. Postup a limity (140 / 2000 znaků): [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
+- Record a change the player will notice in `CHANGELOG.md`, section `## [Nevydáno]`: briefly, in Czech, from the player's point of view.
+- Start a release `x.y.z` only on the user's explicit instruction, **primarily via GitHub Actions** (workflow `release.yml`; the user approves the deployment). The local `tools/release.ps1` is only a backup. Procedure and limits (140 / 2000 characters): [docs/dev/release-and-hygiene.md](docs/dev/release-and-hygiene.md).
