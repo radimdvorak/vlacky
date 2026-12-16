@@ -338,6 +338,13 @@ class ContextMetricsLanguageTests(unittest.TestCase):
             self.assertEqual(old["s3_7_whole"], span(6, 10))
             self.assertEqual(old["s3_8_intro"], span(11, 13))
 
+    def test_english_old_cut_ends_at_the_validated_worker_heading(self):
+        text = self._workflow(self.ENGLISH)
+        decoy = text.replace("- intro\n", "- intro\n**Practical conclusions from the previous stage:**\n")
+        self.assertNotEqual(decoy, text)
+        extra = context_metrics.line_bytes("**Practical conclusions from the previous stage:**")
+        self.assertEqual(self._parts(decoy, "old")["s3_8_intro"], self._parts(text, "old")["s3_8_intro"] + extra)
+
     def _assert_fails(self, text, cuts, message):
         for cut in cuts:
             with self.subTest(cut=cut, message=message):

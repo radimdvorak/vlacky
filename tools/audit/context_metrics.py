@@ -140,14 +140,15 @@ def _practical_headings(lines: List[str], language: str) -> Tuple[int, int]:
 def slice_old_worker(lines: List[str]) -> Dict[str, object]:
     points = slice_points_7_8(lines)
     language = detect_language(lines)
+    validated_core_end = None
     if language != "Czech":
         _section_37_bullets(lines, language)
-        _practical_headings(lines, language)
+        validated_core_end, _ = _practical_headings(lines, language)
     sec_start, sec_end = _section(lines, "### 3.7")
     whole_37 = lines[sec_start:sec_end]
     core_start, _ = _section(lines, "### 3.8")
-    core_end = None
-    for index in range(core_start + 1, len(lines)):
+    core_end = validated_core_end
+    for index in range(core_start + 1, len(lines) if core_end is None else core_start + 1):
         line = lines[index]
         if line.startswith("### ") or line.startswith("## "):
             core_end = index

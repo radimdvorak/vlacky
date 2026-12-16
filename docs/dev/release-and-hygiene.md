@@ -67,6 +67,6 @@ Notes: `project.godot`, `updates/release.json` and `export_presets.cfg` have def
 ### Worktree
 
 - Do not remove a worktree by deleting its directory. Use `git worktree remove <path>` and then `git worktree prune`.
-- Remove only a worktree that is clean (`git status`), whose branch is merged into `main` (`git branch --merged main`), or that the user explicitly wants removed. In no case remove the one a thread is working in.
+- Remove only a worktree that is clean (`git status`) and whose branch is merged into `main` (`git branch --merged main`), or one that the user explicitly wants removed. In no case remove the one a thread is working in.
 - Relay worktrees in `%APPDATA%\Relay Experimental\worktrees\vlacky\` belong to their threads.
 - Delete a merged branch with `git branch -d`. Delete an unmerged one (`-D`) only on an explicit instruction from the user.

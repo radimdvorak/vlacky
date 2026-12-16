@@ -47,6 +47,6 @@ This section changes with the audit; the permanent contract above does not chang
 
 - An earlier text of this file stated the JSON format version 22. The current one is **40**.
 - `world_state.gd` (header “No renderer or JSON IO”) indirectly preloads the renderer: `world_state.gd` → `boat.gd` → `view3d/world_view.gd` because of the constant `View.SCALE` (audit A1, cycle).
-- `WorldState` does not yet handle all reads: 46 files still read `world._*` directly from Main (audit A2).
+- `WorldState` does not yet handle all reads: 46 files still read `world._*` directly from `Main` (audit A2).
 - `roads`, `streams`, `walkways` and `landscape` are created by the default `WorldState.new()`, which `Main` overwrites in `_ready()` (`scripts/main.gd:433–448`). Consistency is guarded only by convention, not by code (audit A9).
 - `tools/upload_probe.gd` has been fully isolated from `user://` and `res://` since Maintenance II-A (A12) (its own temporary folder for `upload.cfg`, `upload_queue` and `legacy_upload.json`).
