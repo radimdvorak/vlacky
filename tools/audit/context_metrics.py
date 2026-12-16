@@ -8,6 +8,10 @@ Cuts (matching work/maintenance-viii.md VIII-A and VIII-B):
 Leader = full AGENTS.md + CLAUDE.md + work/ai-workflow.md.
 Every selected line is counted including its trailing LF.
 
+work/ai-workflow.md may be Czech (historical revisions) or English. The language is taken from
+the labels in sections 3.7 and 3.8; mixed, unrecognized or incomplete label sets are errors.
+(A Czech old cut needs no particular label, because early revisions did not have them all.)
+
 Usage: python tools/audit/context_metrics.py --rev <sha> --cut old|new [--repo <dir>] [--json]
 """
 from __future__ import annotations
@@ -19,6 +23,21 @@ sys.dont_write_bytecode = True
 from typing import Dict, List, Optional, Tuple
 
 import _common as common
+
+
+# Section numbers, list numbering and `message_lead` are the same in both languages.
+LANGUAGES = {
+    "Czech": {
+        "bullets": ["Zadání", "Výchozí revize", "Izolace"],
+        "marker_prefixes": ("**Praktick", "- **Zkušenost"),
+    },
+    "English": {
+        "bullets": ["Task brief", "Base revision", "Isolation"],
+        "marker_prefixes": ("**Practical conclusions",),
+        "practical_worker": "**Practical conclusions — for worker and lead:**",
+        "practical_leader": "**Practical conclusions — for lead:**",
+    },
+}
 
 
 def line_bytes(line: str) -> int:
@@ -65,11 +84,65 @@ def slice_points_7_8(lines: List[str]) -> List[str]:
             break
     if end is None:
         raise common.AuditError("section 2 point 9 not found (cannot delimit points 7-8)")
+    if _find(lines[:end], "8. ", start) is None:
+        raise common.AuditError("section 2 point 8 not found")
     return lines[start:end]
+
+
+def detect_language(lines: List[str]) -> str:
+    """Return the only language whose labels occur in sections 3.7 and 3.8."""
+    scoped: List[str] = []
+    for prefix in ("### 3.7", "### 3.8"):
+        start, end = _section(lines, prefix)
+        scoped.extend(lines[start + 1:end])
+    present = []
+    for name, spec in LANGUAGES.items():
+        prefixes = spec["marker_prefixes"] + tuple("- **%s:**" % label for label in spec["bullets"])
+        if any(line.startswith(prefixes) for line in scoped):
+            present.append(name)
+    if not present:
+        raise common.AuditError("no known Czech or English labels in sections 3.7 and 3.8")
+    if len(present) > 1:
+        raise common.AuditError("mixed %s labels in sections 3.7 and 3.8" % " and ".join(present))
+    return present[0]
+
+
+def _section_37_bullets(lines: List[str], language: str) -> List[str]:
+    sec_start, sec_end = _section(lines, "### 3.7")
+    labels = LANGUAGES[language]["bullets"]
+    chosen, found = _bullet_blocks(lines, sec_start + 1, sec_end, labels)
+    missing = [label for label in labels if label not in found]
+    if missing:
+        raise common.AuditError("%s section 3.7 bullets not found: %s" % (language, ", ".join(missing)))
+    return chosen
+
+
+def _practical_headings(lines: List[str], language: str) -> Tuple[int, int]:
+    """Line indexes of the worker+leader and leader-only practical conclusions in section 3.8."""
+    start, end = _section(lines, "### 3.8")
+    section = lines[:end]
+    if language == "Czech":
+        worker = _find_practical(section, start + 1, "pracov")
+        leader = None if worker is None else _find_practical(section, worker + 1, "vedouc")
+    else:
+        spec = LANGUAGES[language]
+        stripped = [line.rstrip() for line in section]
+        worker = next((i for i in range(start + 1, end) if stripped[i] == spec["practical_worker"]), None)
+        leader = None if worker is None else next(
+            (i for i in range(worker + 1, end) if stripped[i] == spec["practical_leader"]), None)
+    if worker is None:
+        raise common.AuditError("%s practical conclusions for worker+leader not found" % language)
+    if leader is None:
+        raise common.AuditError("%s practical conclusions for leader not found" % language)
+    return worker, leader
 
 
 def slice_old_worker(lines: List[str]) -> Dict[str, object]:
     points = slice_points_7_8(lines)
+    language = detect_language(lines)
+    if language != "Czech":
+        _section_37_bullets(lines, language)
+        _practical_headings(lines, language)
     sec_start, sec_end = _section(lines, "### 3.7")
     whole_37 = lines[sec_start:sec_end]
     core_start, _ = _section(lines, "### 3.8")
@@ -79,7 +152,7 @@ def slice_old_worker(lines: List[str]) -> Dict[str, object]:
         if line.startswith("### ") or line.startswith("## "):
             core_end = index
             break
-        if line.startswith("**Praktick") or line.startswith("- **Zkušenost"):
+        if line.startswith(LANGUAGES[language]["marker_prefixes"]):
             core_end = index
             break
     if core_end is None:
@@ -129,27 +202,12 @@ def _find_practical(lines: List[str], start: int, must_contain: str) -> Optional
 
 def slice_new_worker(lines: List[str]) -> Dict[str, object]:
     points = slice_points_7_8(lines)
-    sec_start, sec_end = _section(lines, "### 3.7")
-    labels = ["Zadání", "Výchozí revize", "Izolace"]
-    chosen_37, found = _bullet_blocks(lines, sec_start + 1, sec_end, labels)
-    missing = [label for label in labels if label not in found]
-    if missing:
-        raise common.AuditError("new-cut section 3.7 bullets not found: %s" % ", ".join(missing))
+    language = detect_language(lines)
+    chosen_37 = _section_37_bullets(lines, language)
     core_start, _ = _section(lines, "### 3.8")
-    practical_worker = _find_practical(lines, core_start + 1, "pracov")
-    if practical_worker is None:
-        raise common.AuditError("new-cut practical conclusions for worker+leader not found")
+    practical_worker, practical_leader = _practical_headings(lines, language)
     intro_38 = lines[core_start:practical_worker]
-    practical_leader = _find_practical(lines, practical_worker + 1, "vedouc")
-    if practical_leader is not None:
-        practical_end = practical_leader
-    else:
-        practical_end = len(lines)
-        for index in range(practical_worker + 1, len(lines)):
-            if lines[index].startswith("### ") or lines[index].startswith("## "):
-                practical_end = index
-                break
-    practical = lines[practical_worker:practical_end]
+    practical = lines[practical_worker:practical_leader]
     sec39_start, sec39_end = _section(lines, "### 3.9")
     message_lead: List[str] = []
     index = sec39_start + 1
