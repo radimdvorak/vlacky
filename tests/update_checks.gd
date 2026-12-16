@@ -199,7 +199,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), desktop_body)
 	updater._response(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), _sign(desktop_body, key).to_utf8_buffer())
 	var windows = updater._windows
-	windows.cache_directory = OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky update žluťoučký-" + str(Time.get_ticks_usec()))
+	windows.cache_directory = OS.get_environment("TEMP").replace("\\", "/").path_join("vlacky update žluťoučký-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	var downloads: Array = []
 	windows.request = func(url): downloads.append(url); return OK
 	var launches: Array = []

@@ -6,6 +6,7 @@ param(
     [switch]$Extended
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
 if (-not $Godot) {
     $Godot = (Get-Command godot, godot4 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 }
@@ -27,23 +28,33 @@ if ($Extended) { $probeArguments += '--extended' }
 if ($probeArguments.Count) { $arguments += @('--') + $probeArguments }
 $stdout = Join-Path $probeDirectory 'stdout.log'
 $stderr = Join-Path $probeDirectory 'stderr.log'
-$probe = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-$null = $probe.Handle
+$tracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = $arguments; WorkingDirectory = $projectRoot; WindowStyle = 'Hidden'; RedirectStandardOutput = $stdout; RedirectStandardError = $stderr }
+$probe = $tracked.Process
+$finalStopped = $false
 try {
-    while (-not $probe.WaitForExit(1000)) {
-        if ($probe.StartTime.AddMinutes(3) -lt (Get-Date)) {
-            Stop-Process -InputObject $probe -Force
+    $deadline = [DateTime]::UtcNow.AddMinutes(3)
+    while (-not $probe.HasExited) {
+        Update-TrackedProcess $tracked
+        if ($probe.WaitForExit(250)) { break }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            $finalStopped = $true
+            $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+            if (-not $stopOk) { Write-Warning ("Performance probe process tree (PID {0}) could not be confirmed stopped." -f $probe.Id) }
             throw 'Performance probe timed out.'
         }
     }
     $probe.WaitForExit()
+    $probeExit = $probe.ExitCode
+    $finalStopped = $true
+    $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+    if (-not $stopOk) { Write-Warning ("Performance probe process tree (PID {0}) could not be confirmed stopped." -f $probe.Id) }
     Get-Content -Encoding UTF8 $stdout
     $errors = [IO.File]::ReadAllText($stderr)
-    if ($probe.ExitCode -ne 0 -or $errors -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
+    if ($probeExit -ne 0 -or $errors -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
         throw $errors
     }
     Write-Output ('Logs: ' + $probeDirectory)
 } finally {
-    if (-not $probe.HasExited) { Stop-Process -InputObject $probe -Force }
+    if (-not $finalStopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
     $probe.Dispose()
 }

@@ -10,6 +10,7 @@ param(
     [ValidateRange(1, 600)][int]$TimeoutSeconds = 120
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
 $projectRoot = Split-Path -Parent $PSScriptRoot
 if (-not $Godot) {
     $engineCommand = Get-Command godot, godot4 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -36,26 +37,22 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
 $stdout = Join-Path $directory 'stdout.log'
 $stderr = Join-Path $directory 'stderr.log'
 Write-Output "Simulation output: $directory"
-$process = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-$null = $process.Handle
+$tracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = $arguments; WorkingDirectory = $projectRoot; WindowStyle = 'Hidden'; RedirectStandardOutput = $stdout; RedirectStandardError = $stderr }
+$process = $tracked.Process
 $runInfo = [ordered]@{ ProcessId = $process.Id; Seeds = $Seeds; Steps = $Steps; Replay = $Replay; Render = [bool]$Render; SelfTest = [bool]$SelfTest; ProfileRoads = [bool]$ProfileRoads }
 [IO.File]::WriteAllText((Join-Path $directory 'run.json'), ($runInfo | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
 $watch = [Diagnostics.Stopwatch]::StartNew()
 $timedOut = $false
+$simulationStopAttempted = $false
 function Stop-Simulation {
-    # Stop the engine itself before its Windows console launcher. Its own PID
-    # avoids enumerating unrelated processes and also works in a restricted account.
-    $pidFile = Join-Path $directory 'engine-pid.json'
-    if (Test-Path -LiteralPath $pidFile) {
-        $engineProcessId = [int]((Get-Content -LiteralPath $pidFile -Raw | ConvertFrom-Json).pid)
-        if ($engineProcessId -gt 0 -and $engineProcessId -ne $process.Id) {
-            Stop-Process -Id $engineProcessId -Force -ErrorAction SilentlyContinue
-        }
-    }
-    if (-not $process.HasExited) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue }
+    if ($script:simulationStopAttempted) { return }
+    $script:simulationStopAttempted = $true
+    $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+    if (-not $stopOk) { Write-Warning ("Simulation process tree (PID {0}) could not be confirmed stopped." -f $process.Id) }
 }
 try {
     while (-not $process.WaitForExit(200)) {
+        Update-TrackedProcess $tracked
         $errors = Get-Content -LiteralPath $stderr -Raw -ErrorAction SilentlyContinue
         if ($errors -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
             Stop-Simulation
@@ -70,7 +67,7 @@ try {
     $process.WaitForExit()
     $exitCode = $process.ExitCode
 } finally {
-    if (-not $process.HasExited) { Stop-Simulation }
+    Stop-Simulation
     $process.Dispose()
 }
 if ($timedOut) {

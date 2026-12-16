@@ -105,7 +105,9 @@ try {
 
     # 2. Complete import followed by a shutdown hang with a real child process.
     $hang = New-ImportFixture 'hang'
-    $hangResult = Invoke-FakeImport $hang 'hang' -TimeoutSeconds 2
+    # 4 s leaves room for a cold child PowerShell (measured ~0.9 s on a loaded PC)
+    # to write its heartbeat several times before the tree is stopped.
+    $hangResult = Invoke-FakeImport $hang 'hang' -TimeoutSeconds 4
     Assert-Import ($hangResult.Accepted -and $hangResult.Reason -eq 'recovered-shutdown-hang') ('Shutdown hang after a complete import must be recovered, got: ' + $hangResult.Reason)
     Assert-Import ($hangResult.TimedOut -and $hangResult.Killed -and $hangResult.ProcessTreeStopped) 'Recovery must stop the runner-owned process tree.'
     $childPidPath = Join-Path $hang.Root 'child.pid'
@@ -442,6 +444,187 @@ exit 0
     $reuseRoot.Dispose()
     Assert-Import (-not $reuseAdopted) 'Tracker adopted a child of a reused PID whose replacement parent exited.'
     Write-Output 'PASS 2k: reused tracked PID does not adopt an unrelated child'
+
+    # 2l. A live job handle stops the runner-owned tree through the job and verified handles; an
+    # unrelated bystander process must survive.
+    $stopJob = New-GodotJob
+    Assert-Import ($stopJob -ne [IntPtr]::Zero) 'A Win32 process job object could not be created for the stop test.'
+    $stopPid = Join-Path $orphanDir 'stop.pid'
+    $stopRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $jobRootScript, '-LeafScript', $jobLeafScript, '-PidFile', $stopPid) -PassThru -WindowStyle Hidden
+    $null = $stopRoot.Handle
+    $stopRootStart = $stopRoot.StartTime
+    Assert-Import (Add-GodotProcessToJob $stopJob $stopRoot) 'The stop-test root could not be assigned to its job object.'
+    $bystander = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $null = $bystander.Handle
+    try {
+        $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+        while (-not [IO.File]::Exists($stopPid) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+        Assert-Import ([IO.File]::Exists($stopPid)) 'The stop-test child did not start.'
+        $stopChildId = [int](Get-Content -LiteralPath $stopPid)
+        $stopRootId = $stopRoot.Id
+        $stopStopped = Stop-GodotProcessTree -RootId $stopRootId -TimeoutMilliseconds 5000 -RootStartTime $stopRootStart -JobHandle $stopJob
+        $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ($null -ne (Get-Process -Id $stopRootId -ErrorAction SilentlyContinue) -or $null -ne (Get-Process -Id $stopChildId -ErrorAction SilentlyContinue)) {
+            if ([DateTime]::UtcNow -ge $waitDeadline) { break }
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-Import $stopStopped 'Stopping a live job tree through the job handle must succeed.'
+        Assert-Import ($null -eq (Get-Process -Id $stopRootId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $stopChildId -ErrorAction SilentlyContinue)) 'The live job root or child survived Stop-GodotProcessTree.'
+        Assert-Import ($null -ne (Get-Process -Id $bystander.Id -ErrorAction SilentlyContinue)) 'An unrelated bystander process must survive Stop-GodotProcessTree.'
+    } finally {
+        if ($null -ne (Get-Process -Id $bystander.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $bystander.Id -Force -ErrorAction SilentlyContinue }
+        $bystander.Dispose()
+        $stopRoot.Dispose()
+        Close-GodotJob $stopJob
+    }
+    Write-Output 'PASS 2l: live job tree stopped via job/verified handles without touching a bystander'
+
+    # 2m. Static guard: process-tree cleanup must never invoke taskkill on a numeric PID (a PID can
+    # be reused after job termination or a fast root exit).
+    $importToolPath = Join-Path $PSScriptRoot 'godot-import.ps1'
+    $importTokens = $null
+    $importParseErrors = $null
+    $importAst = [System.Management.Automation.Language.Parser]::ParseFile($importToolPath, [ref]$importTokens, [ref]$importParseErrors)
+    $taskkillCommands = @($importAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.Extent.Text -match '(?i)taskkill' }, $true))
+    Assert-Import ($taskkillCommands.Count -eq 0 -and @($importParseErrors).Count -eq 0) 'godot-import.ps1 must not invoke taskkill on a numeric PID.'
+    Write-Output 'PASS 2m: no taskkill numeric PID invocation in process-tree cleanup'
+
+    # 2n. Regression: Get-Process objects do not cache the native handle. Stop-GodotProcessTree
+    # must open/retain $process.Handle before identity/StartTime verification and stop through
+    # that same Process object (a reused PID must not be signalled instead).
+    $script:fakeProcessStart = [DateTime]::UtcNow.AddMinutes(-2)
+    $script:fakeRootStart = $script:fakeProcessStart.AddSeconds(-5)
+    $script:fakeEvents = [Collections.Generic.List[string]]::new()
+    $script:fakeStopped = $false
+    $script:fakeProcess = [pscustomobject]@{ Id = 424242; HasExited = $false }
+    Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name Handle -Value { $script:fakeEvents.Add('handle'); return [IntPtr]1 }
+    Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name StartTime -Value { $script:fakeEvents.Add('starttime'); return $script:fakeProcessStart }
+    function Get-Process {
+        [CmdletBinding()]
+        param([int]$Id, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        if ($Id -eq 424242 -and -not $script:fakeStopped) { return $script:fakeProcess }
+        return $null
+    }
+    function Get-CimInstance {
+        [CmdletBinding()]
+        param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        return @([pscustomobject]@{ ProcessId = 424242; ParentProcessId = 987654; CreationDate = $script:fakeProcessStart })
+    }
+    function Stop-Process {
+        [CmdletBinding()]
+        param($InputObject, [switch]$Force, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+        $script:fakeEvents.Add('stop')
+        if ($null -ne $InputObject -and $InputObject.Id -eq 424242) { $script:fakeStopped = $true }
+    }
+    $fakeStoppedResult = $false
+    $events = @()
+    try {
+        $fakeStoppedResult = Stop-GodotProcessTree -RootId 987654 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeRootStart
+    } finally {
+        Remove-Item -Path 'Function:\Get-Process' -ErrorAction SilentlyContinue
+        Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+        Remove-Item -Path 'Function:\Stop-Process' -ErrorAction SilentlyContinue
+        $events = @($script:fakeEvents.ToArray())
+    }
+    $handleIndex = [Array]::IndexOf($events, 'handle')
+    $startIndex = [Array]::IndexOf($events, 'starttime')
+    $stopIndex = [Array]::IndexOf($events, 'stop')
+    Remove-Variable -Name fakeProcessStart, fakeRootStart, fakeEvents, fakeStopped, fakeProcess -Scope Script -ErrorAction SilentlyContinue
+    Assert-Import ($fakeStoppedResult) 'Stop-GodotProcessTree must stop the verified child through the mocked handle path.'
+    Assert-Import ($handleIndex -ge 0 -and $startIndex -gt $handleIndex -and $stopIndex -gt $startIndex) ("Process handle must be opened before identity/StartTime verification and stop; events: " + ($events -join ','))
+    Write-Output 'PASS 2n: process handle retained before identity verification and stop'
+
+    # 2o. Negative: .Handle can return $null or IntPtr.Zero without throwing (protected process).
+    # A still-present process whose handle cannot be opened must make cleanup unverified (false)
+    # and must not reach StartTime verification or Stop-Process.
+    foreach ($badHandle in @($null, [IntPtr]::Zero)) {
+        $script:fakeProcessStart = [DateTime]::UtcNow.AddMinutes(-2)
+        $script:fakeRootStart = $script:fakeProcessStart.AddSeconds(-5)
+        $script:fakeEvents = [Collections.Generic.List[string]]::new()
+        $script:fakeHandleReturn = $badHandle
+        $script:fakeProcess = [pscustomobject]@{ Id = 424243; HasExited = $false }
+        Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name Handle -Value { $script:fakeEvents.Add('handle'); return $script:fakeHandleReturn }
+        Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name StartTime -Value { $script:fakeEvents.Add('starttime'); return $script:fakeProcessStart }
+        function Get-Process {
+            [CmdletBinding()]
+            param([int]$Id, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            if ($Id -eq 424243) { return $script:fakeProcess }
+            return $null
+        }
+        function Get-CimInstance {
+            [CmdletBinding()]
+            param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            return @([pscustomobject]@{ ProcessId = 424243; ParentProcessId = 987654; CreationDate = $script:fakeProcessStart })
+        }
+        function Stop-Process {
+            [CmdletBinding()]
+            param($InputObject, [switch]$Force, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            $script:fakeEvents.Add('stop')
+        }
+        $rootResult = $true
+        $childResult = $true
+        $events = @()
+        $previousWarning = $WarningPreference
+        $WarningPreference = 'SilentlyContinue'
+        try {
+            $rootResult = Stop-GodotProcessTree -RootId 424243 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeProcessStart
+            $childResult = Stop-GodotProcessTree -RootId 987654 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeRootStart
+        } finally {
+            $WarningPreference = $previousWarning
+            Remove-Item -Path 'Function:\Get-Process' -ErrorAction SilentlyContinue
+            Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+            Remove-Item -Path 'Function:\Stop-Process' -ErrorAction SilentlyContinue
+            $events = @($script:fakeEvents.ToArray())
+        }
+        $handleCount = @($events | Where-Object { $_ -eq 'handle' }).Count
+        $startCount = @($events | Where-Object { $_ -eq 'starttime' }).Count
+        $stopCount = @($events | Where-Object { $_ -eq 'stop' }).Count
+        Remove-Variable -Name fakeProcessStart, fakeRootStart, fakeEvents, fakeHandleReturn, fakeProcess -Scope Script -ErrorAction SilentlyContinue
+        Assert-Import (-not $rootResult -and -not $childResult) 'A still-present process without a non-zero handle must leave cleanup unverified (false), not cleaned up.'
+        Assert-Import ($handleCount -ge 2 -and $startCount -eq 0 -and $stopCount -eq 0) ("Null/zero handle must short-circuit before StartTime and Stop-Process; events: " + ($events -join ','))
+    }
+    Write-Output 'PASS 2o: null/zero process handle makes cleanup unverified and never reaches stop'
+
+    # 2p. Regression: a live root without a usable handle must not skip the job termination or the
+    # cleanup of independently verified descendants; the result stays unverified and the root is
+    # never signalled. The child scope drops the mocks and keeps the real Stop-GodotJob.
+    $gapResult = & {
+        $rootStart = [DateTime]::UtcNow.AddMinutes(-2)
+        $events = [Collections.Generic.List[string]]::new()
+        $fakes = @{}
+        foreach ($id in 424244, 424245, 424246) {
+            $handle = if ($id -eq 424244) { [IntPtr]::Zero } else { [IntPtr]1 }
+            $fakes[$id] = [pscustomobject]@{ Id = $id; HasExited = $false; Handle = $handle; StartTime = $rootStart.AddSeconds($id - 424244) }
+        }
+        function Get-Process {
+            [CmdletBinding()]
+            param([int]$Id)
+            return $fakes[$Id]
+        }
+        function Get-CimInstance {
+            [CmdletBinding()]
+            param([string]$ClassName, $Property)
+            return @(
+                [pscustomobject]@{ ProcessId = 424244; ParentProcessId = 0; CreationDate = $rootStart },
+                [pscustomobject]@{ ProcessId = 424245; ParentProcessId = 424244; CreationDate = $fakes[424245].StartTime }
+            )
+        }
+        function Stop-Process {
+            [CmdletBinding()]
+            param($InputObject, [switch]$Force)
+            $events.Add('stop:' + $InputObject.Id)
+            $fakes.Remove([int]$InputObject.Id)
+        }
+        function Stop-GodotJob([IntPtr]$Job) { $events.Add('job') }
+        # 424246 is a tracked descendant whose parent is already gone.
+        $known = @{ '424246' = [pscustomobject]@{ Id = 424246; ParentId = 1; StartTime = $fakes[424246].StartTime; Tracked = $true } }
+        $WarningPreference = 'SilentlyContinue'
+        $stopped = Stop-GodotProcessTree -RootId 424244 -TimeoutMilliseconds 2000 -RootStartTime $rootStart -JobHandle ([IntPtr]1) -TrackedEntries $known
+        return [pscustomobject]@{ Stopped = $stopped; Events = (@($events | Sort-Object) -join ',') }
+    }
+    Assert-Import (-not $gapResult.Stopped) 'An unopened root must keep the tree stop unverified (false).'
+    Assert-Import ($gapResult.Events -eq 'job,stop:424245,stop:424246') ('An unopened root must still terminate the job and stop only verified descendants; events: ' + $gapResult.Events)
+    Write-Output 'PASS 2p: unopened root still cleans up the job and verified descendants'
 
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'

@@ -37,11 +37,33 @@ function Read-MsiProperty([string]$Path,[string]$Name) {
 }
 function Run-Msi([string]$Arguments,[string]$Name,[int]$Expected=0) {
     $log = Join-Path $root "$Name.log"
-    $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList "$Arguments /qn /norestart REBOOT=ReallySuppress /L*v `"$log`"" -WindowStyle Hidden -PassThru
-    $null = $process.Handle
-    if (-not $process.WaitForExit(60000)) { throw "Instalace překročila 60 s; log: $log" }
-    $process.Refresh()
-    if ($process.ExitCode -ne $Expected) { throw "$Name skončilo kódem $($process.ExitCode), očekáváno $Expected. Log: $log" }
+    $tracked = Start-TrackedProcess @{ FilePath = "$env:SystemRoot\System32\msiexec.exe"; ArgumentList = "$Arguments /qn /norestart REBOOT=ReallySuppress /L*v `"$log`""; WindowStyle = 'Hidden' }
+    $process = $tracked.Process
+    $finalStopped = $false
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        $exited = $false
+        while ($true) {
+            if ($process.HasExited) { $exited = $true; break }
+            if ([DateTime]::UtcNow -ge $deadline) { break }
+            Update-TrackedProcess $tracked
+            if ($process.WaitForExit(250)) { $exited = $true; break }
+        }
+        if (-not $exited) {
+            $finalStopped = $true
+            $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+            throw "Instalace překročila 60 s; log: $log"
+        }
+        $process.WaitForExit()
+        $msiExit = $process.ExitCode
+        $finalStopped = $true
+        $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+        if (-not $stopOk) { Write-Warning ("msiexec process tree for $Name could not be confirmed stopped.") }
+        if ($msiExit -ne $Expected) { throw "$Name skončilo kódem $msiExit, očekáváno $Expected. Log: $log" }
+    } finally {
+        if (-not $finalStopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
+        $process.Dispose()
+    }
 }
 function Assert([bool]$Condition,[string]$Message) { if (-not $Condition) { throw $Message }; Write-Output "OK: $Message" }
 function Get-ProductState([string]$Code) {
@@ -65,11 +87,33 @@ try {
     $probeError = Join-Path $root 'updater-error.txt'
     $projectRoot = Split-Path -Parent $PSScriptRoot
     $probeArguments = "--headless --path `"$projectRoot`" --script res://tools/windows-updater-probe.gd -- `"$new`" `"$root`" `"$probeLog`""
-    $probe = Start-Process -FilePath $Godot -ArgumentList $probeArguments -WindowStyle Hidden -RedirectStandardOutput $probeOutput -RedirectStandardError $probeError -PassThru
-    $null = $probe.Handle
-    if (-not $probe.WaitForExit(60000)) { throw "Test aktualizace překročil 60 s; logy: $root" }
-    $probe.Refresh()
-    if ($probe.ExitCode -ne 0) { throw "Aktualizace přes Godot selhala ($($probe.ExitCode)); logy: $root" }
+    $probeTracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = $probeArguments; WindowStyle = 'Hidden'; RedirectStandardOutput = $probeOutput; RedirectStandardError = $probeError }
+    $probe = $probeTracked.Process
+    $probeStopped = $false
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(60)
+        $exited = $false
+        while ($true) {
+            if ($probe.HasExited) { $exited = $true; break }
+            if ([DateTime]::UtcNow -ge $deadline) { break }
+            Update-TrackedProcess $probeTracked
+            if ($probe.WaitForExit(250)) { $exited = $true; break }
+        }
+        if (-not $exited) {
+            $probeStopped = $true
+            $null = Stop-TrackedProcess $probeTracked -TimeoutMilliseconds 5000
+            throw "Test aktualizace překročil 60 s; logy: $root"
+        }
+        $probe.WaitForExit()
+        $probeExit = $probe.ExitCode
+        $probeStopped = $true
+        $stopOk = Stop-TrackedProcess $probeTracked -TimeoutMilliseconds 5000
+        if (-not $stopOk) { Write-Warning ("Updater probe process tree (PID {0}) could not be confirmed stopped." -f $probe.Id) }
+        if ($probeExit -ne 0) { throw "Aktualizace přes Godot selhala ($probeExit); logy: $root" }
+    } finally {
+        if (-not $probeStopped) { $null = Stop-TrackedProcess $probeTracked -TimeoutMilliseconds 5000 }
+        $probe.Dispose()
+    }
     Assert ($true) 'Stažené MSI z cesty s mezerami a diakritikou se nainstalovalo přímo přes aktualizátor hry.'
     Assert ((Get-ProductState $oldCode) -eq -1 -and (Get-ProductState $newCode) -eq 5) 'Aktualizace nahradila starý produkt jedinou novou instalací.'
     foreach ($file in (Get-ChildItem -LiteralPath $payload -Recurse -File)) {

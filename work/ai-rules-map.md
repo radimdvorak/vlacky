@@ -83,5 +83,6 @@ Původní umístění odkazují na revize `6057a3e` a `1e397f7d`: oba soubory js
 | R75 | Claude: deleguj Relay vlákny (`start_threads`, worktree), ne nativními subagenty | `CLAUDE.md` | Claude | auto |
 | R76 | Claude: „udělej/deleguj“ neznamená volnost mimo pravidla | `CLAUDE.md` | Claude | auto |
 | R77 | Claude: komunikace a texty hry česky | `CLAUDE.md` | Claude | auto |
+| R78 | Jazyk (experiment VIII-E, ne A/B): s uživatelem česky; zadání, koordinace, stavové/předávací reporty, review zadání i výsledků anglicky; projektová dokumentace a texty hry česky; identifikátory/chyby/citace a české herní texty verbatim; AGENTS.md/CLAUDE.md/docs se nepřekládají | `work/ai-workflow.md` §3.7 „Jazyk“ | V, P, R | při komunikaci, reportu a review |
 
 Poznámka k výřezům pracovníka: pracovník povinně čte kromě `AGENTS.md` §2 body 7–8 (R37–R39), odrážky §3.7 „Zadání“/„Výchozí revize“/„Izolace“ (R52, R53, R55), úvod §3.8 (R58–R60), „Praktické závěry — pro pracovníka i vedoucího“ (R35, R61–R67) a odrážku §3.9 `message_lead`/`read_thread` (R72); přesná definice řádků a bajtů je v sekci VIII-B výsledků v [work/maintenance-viii.md](maintenance-viii.md). Vedoucí čte `ai-workflow.md` celý před volbou modelu/delegováním, takže ostatní řádky načítá včas podle sloupce „Kdy načíst“.

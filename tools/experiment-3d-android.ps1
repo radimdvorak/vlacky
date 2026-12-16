@@ -96,6 +96,10 @@ param(
 )
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\perf-fixes.ps1"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
+$runStartedAt = [DateTime]::UtcNow
+$sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 # PowerShell is case-insensitive, but the request travels as text: normalise so the
 # app sees exactly the fixture and profile keys it recognises.
 $Fixture = $Fixture.ToLowerInvariant()
@@ -162,6 +166,7 @@ if ($WorldFile) {
 if ($PlayOnly) { $RequestProfiles = @(); $Play = $true }
 $tools = Resolve-AndroidTools $Godot '' ''
 $target = @(Get-AdbTarget $tools.Adb $Device)
+$deviceParameters = Get-AndroidDeviceParameters -Adb $tools.Adb -Target $target
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-tablet-3d-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $directory | Out-Null
 Write-Output "3D tablet: $directory"
@@ -176,8 +181,10 @@ if (-not $Apk) {
     if ([IO.File]::ReadAllText((Join-Path $directory 'build.log')) -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "3D build reported errors: $directory" }
 }
 $package = 'cz.vlacky.hra.benchmark'
-$badging = & (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk
-if ($LASTEXITCODE -or -not ($badging -match "^package: name='$([regex]::Escape($package))' ")) { throw 'Only the isolated benchmark APK is accepted.' }
+$badging = @(& (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk)
+$badgingInfo = ConvertFrom-AaptBadging ($badging -join "`n")
+if ($LASTEXITCODE -or $null -eq $badgingInfo -or $badgingInfo.Package -ne $package) { throw 'Only the isolated benchmark APK is accepted.' }
+$apkIdentity = New-ApkIdentity -Apk $Apk -Badging $badgingInfo
 function Adb([string[]]$Arguments, [switch]$Optional) {
     # A wireless device or the adb daemon may drop between two polls; Invoke-AdbRetry reconnects
     # and repeats the read while the measurement keeps running on the tablet.
@@ -313,7 +320,44 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     Adb @('shell','mv',$temporary,$requestPath) | Out-Null
     Remove-Item -LiteralPath $local -Force
 }
-if (-not $ReuseInstalled) { Invoke-Checked $tools.Adb ($target + @('install','--no-incremental','-r',$Apk)) }
+$adbLock = Enter-AdbDeviceLock -Serial $target[1]
+try {
+$reuseDecision = $null
+$reuseEvidence = $null
+$installedAfterVerification = $null
+if ($ReuseInstalled) {
+    $reuseEvidence = Get-InstalledApkEvidence -Adb $tools.Adb -Target $target -Package $package
+    $reuseDecision = Get-ApkReuseDecision -SuppliedSha256 $apkIdentity.Sha256 -SuppliedVersionCode $apkIdentity.VersionCode -SuppliedVersionName $apkIdentity.VersionName -InstalledPaths $reuseEvidence.Paths -InstalledSha256 $reuseEvidence.Sha256 -HashSource $reuseEvidence.HashSource -InstalledVersionCode $reuseEvidence.InstalledVersionCode -InstalledVersionName $reuseEvidence.InstalledVersionName -PmPathFailed (-not $reuseEvidence.PmPathOk) -PmPathError $reuseEvidence.PmPathError -HashError $reuseEvidence.HashError
+    Write-Output $reuseDecision.Message
+    if ($reuseDecision.Action -eq 'Fail') { throw "Installed APK identity could not be verified for -ReuseInstalled: $($reuseDecision.Message)" }
+}
+$installRequired = (-not $ReuseInstalled) -or ($reuseDecision.Action -eq 'Install')
+if ($installRequired) {
+    try {
+        Invoke-Checked $tools.Adb ($target + @('install','--no-incremental','-r',$Apk))
+    } catch {
+        throw "Installing the supplied benchmark APK failed; no removal or user-data clear was attempted: $($_.Exception.Message)"
+    }
+    if ($ReuseInstalled) {
+        $installedAfterVerification = Get-InstalledApkEvidence -Adb $tools.Adb -Target $target -Package $package
+        $afterDecision = Get-ApkReuseDecision -SuppliedSha256 $apkIdentity.Sha256 -SuppliedVersionCode $apkIdentity.VersionCode -SuppliedVersionName $apkIdentity.VersionName -InstalledPaths $installedAfterVerification.Paths -InstalledSha256 $installedAfterVerification.Sha256 -HashSource $installedAfterVerification.HashSource -InstalledVersionCode $installedAfterVerification.InstalledVersionCode -InstalledVersionName $installedAfterVerification.InstalledVersionName -PmPathFailed (-not $installedAfterVerification.PmPathOk) -PmPathError $installedAfterVerification.PmPathError -HashError $installedAfterVerification.HashError
+        if ($afterDecision.Action -ne 'Reuse') {
+            throw "Installed APK identity could not be verified after installing the supplied APK: $($afterDecision.Message)"
+        }
+        Write-Output "Installed APK verified after in-place install (SHA-256 $($installedAfterVerification.Sha256))."
+    }
+}
+$reuseAction = if (-not $ReuseInstalled) { 'installed' } elseif ($reuseDecision.Action -eq 'Reuse') { 'reused' } else { 'installed-correct-apk' }
+$apkIdentity['Reuse'] = [ordered]@{
+    Requested = [bool]$ReuseInstalled
+    Decision = $(if ($reuseDecision) { $reuseDecision.Reason } else { 'not-requested' })
+    Action = $reuseAction
+    HashSource = $(if ($installedAfterVerification -and $installedAfterVerification.HashSource) { $installedAfterVerification.HashSource } elseif ($reuseEvidence -and $reuseEvidence.HashSource) { $reuseEvidence.HashSource } else { $null })
+    InstalledSha256Before = $(if ($reuseEvidence -and $reuseEvidence.Sha256) { $reuseEvidence.Sha256 } else { $null })
+    InstalledSha256AfterInstall = $(if ($installedAfterVerification -and $installedAfterVerification.Sha256) { $installedAfterVerification.Sha256 } else { $null })
+    InstalledVersionCodeBefore = $(if ($reuseEvidence -and $reuseEvidence.InstalledVersionCode) { $reuseEvidence.InstalledVersionCode } else { $null })
+    VerifiedAfterInstall = $(if ($ReuseInstalled -and $reuseDecision.Action -eq 'Reuse') { $true } elseif ($ReuseInstalled -and $installedAfterVerification) { $true } else { $null })
+}
 $externalWorld = "/sdcard/Android/data/$package/files/vlacky-benchmark-world.json"
 $requestPath = "/sdcard/Android/data/$package/files/vlacky-benchmark-request.json"
 $remoteFiles = "/sdcard/Android/data/$package/files"
@@ -575,7 +619,74 @@ try {
     # to mix its log with the next attempt. Play mode intentionally keeps it.
     if (-not $Play) { try { Adb @('shell','am','force-stop',$package) -Optional | Out-Null } catch {} }
 }
+if ($all.Count) {
+    $firstMeta = $all[0].metadata
+    if ($null -ne $firstMeta) {
+        foreach ($pair in @(@('Gpu', 'device'), @('Renderer', 'renderer'), @('GodotOs', 'os'), @('GodotModel', 'model'), @('Viewport', 'viewport'))) {
+            $metaProperty = $firstMeta.PSObject.Properties[$pair[1]]
+            if ($null -ne $metaProperty -and $null -ne $metaProperty.Value) { $deviceParameters[$pair[0]] = $metaProperty.Value }
+        }
+    }
+}
+$benchmarkConfig = [ordered]@{
+    Script = 'tools/experiment-3d-android.ps1'
+    Fixture = $Fixture
+    Profiles = @($RequestProfiles)
+    Scenario = $Scenario
+    FrameGuard = $FrameGuard
+    RenderingMethod = $RenderingMethod
+    PictureFactor = $PictureFactor
+    RenderScale = $RenderScale
+    CharacterVariant = $CharacterVariant
+    PerfFixes = $PerfFixes
+    ReferencePeople = [bool]$ReferencePeople
+    PeopleOnly = [bool]$PeopleOnly
+    PeopleViews = @($PeopleViews)
+    IncludeCrowd = [bool]$IncludeCrowd
+    AnimalCrowd = [bool]$AnimalCrowd
+    ScriptDiag = [bool]$ScriptDiag
+    SwitchDiag = [bool]$SwitchDiag
+    FixedStep = [bool]$FixedStep
+    LongRun = [bool]$LongRun
+    ReuseInstalled = [bool]$ReuseInstalled
+    NoScreenshots = [bool]$NoScreenshots
+    TimeoutSeconds = $TimeoutSeconds
+    MeasureSeconds = $MeasureSeconds
+    SteadyFromSeconds = $SteadyFromSeconds
+    HitchThreshold = $HitchThreshold
+    HitchMinorThreshold = $HitchMinorThreshold
+    HitchViews = $HitchViews
+    HitchNoProbes = [bool]$HitchNoProbes
+    HitchShadows = $HitchShadows
+    HitchWalkLimit = $HitchWalkLimit
+    HitchWalkShader = [bool]$HitchWalkShader
+    HitchTrafficOff = [bool]$HitchTrafficOff
+    HitchViewportScale = $HitchViewportScale
+    SkyBenchPhase = $SkyBenchPhase
+    SkyBenchMode = $SkyBenchMode
+    SkyBenchRenderer = $SkyBenchRenderer
+    SkyBenchDatetime = $SkyBenchDatetime
+    SkyBenchWeather = $SkyBenchWeather
+    SkyBenchMilkyWay = $SkyBenchMilkyWay
+    SkyBenchPlanets = $SkyBenchPlanets
+    SkyBenchVoice = $SkyBenchVoice
+    SkyExplorerScenario = $SkyExplorerScenario
+    DayAuto = $DayAuto
+    DayAutoMinutes = $DayAutoMinutes
+    DayProgress = $DayProgress
+    SeasonAutoSeconds = $SeasonAutoSeconds
+    VcSeason = $VcSeason
+    VcChristmas = $VcChristmas
+    WorldFileSupplied = [bool]$WorldFile
+}
+$effectiveSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $projectRoot
+$provenance = Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-3d' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $effectiveSource
+$null = Add-ProvenanceToEntries $all $provenance
+Write-Output "Provenance: $($provenance.Status)$(if ($provenance.Reason) { ' (' + $provenance.Reason + ')' } else { '' })"
 if ($all.Count) { $all | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'results.json') -Encoding UTF8 }
 Write-Output "Results: $directory"
 Write-Output "Reusable APK: $Apk"
 Write-Output 'The benchmark remains installed; the normal game is untouched.'
+} finally {
+    Exit-AdbDeviceLock $adbLock
+}

@@ -7,8 +7,10 @@ param(
 )
 . "$PSScriptRoot\android-common.ps1"
 $apkPath = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
-$sdkHome = @($Sdk, $env:ANDROID_HOME, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
-$adb = if ($sdkHome) { Join-Path $sdkHome 'platform-tools\adb.exe' } else { (Get-Command adb -ErrorAction Stop).Source }
+$sdkHome = @($Sdk, $env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
+# SDK adb only: another adb from PATH restarts the server and drops wireless devices.
+if (-not $sdkHome) { throw 'Android SDK adb not found (pass -Sdk or set ANDROID_HOME/ANDROID_SDK_ROOT; PATH adb is never used).' }
+$adb = Join-Path $sdkHome 'platform-tools\adb.exe'
 $buildTools = if ($sdkHome -and (Test-Path -LiteralPath (Join-Path $sdkHome 'build-tools'))) {
     Get-ChildItem -LiteralPath (Join-Path $sdkHome 'build-tools') -Directory | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
 }
@@ -19,6 +21,8 @@ if ($buildTools) {
 $target = @(Get-AdbTarget $adb $Device)
 $serial = $target[1]
 if ($serial -notmatch '^[a-zA-Z0-9_.:-]+$') { throw 'Neplatný identifikátor zařízení.' }
+$adbLock = Enter-AdbDeviceLock -Serial $serial
+try {
 $oldPreference = $ErrorActionPreference
 try {
     $ErrorActionPreference = 'Continue'
@@ -68,3 +72,6 @@ if (-not $installed) {
 }
 Invoke-Checked $adb ($target + @('shell','monkey','-p',$AndroidPackage,'-c','android.intent.category.LAUNCHER','1'))
 Write-Output 'Nainstalováno a spuštěno. Běžná aktualizace zachovává data aplikace.'
+} finally {
+    Exit-AdbDeviceLock $adbLock
+}

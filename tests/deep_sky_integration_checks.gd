@@ -184,7 +184,7 @@ static func _preference_checks(check: Callable) -> void:
 	cli.apply_cli_arguments(PackedStringArray(["--milky-way-style=Z"]))
 	check.call(cli.milky_way_style == "", "An unknown CLI Milky Way style is ignored")
 	# Device-preference file round-trip through GraphicsSettings [sky].
-	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks")
+	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var prefs = SkyState.new()
@@ -299,7 +299,7 @@ static func _picker_checks(check: Callable) -> void:
 	cli_off.voice_enabled = true
 	cli_off.apply_cli_arguments(PackedStringArray(["--sky-voice=off"]))
 	check.call(not cli_off.voice_enabled, "CLI --sky-voice=off clears spoken names")
-	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks")
+	var directory := OS.get_cache_dir().path_join("vlacky-deep-sky-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var prefs = SkyState.new()
 	prefs.compass = false

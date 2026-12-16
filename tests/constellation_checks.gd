@@ -252,7 +252,7 @@ static func _preference_checks(check: Callable) -> void:
 	check.call(defaults.get("constellation_lines_mode") == "off" and defaults.get("constellation_art_mode") == "off"
 		and defaults.get("constellation_style") == "B" and defaults.get("constellation_scope") == "kids",
 		"Missing preferences default the constellation modes off")
-	var directory := OS.get_cache_dir().path_join("vlacky-constellation-checks")
+	var directory := OS.get_cache_dir().path_join("vlacky-constellation-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var prefs = SkyState.new()
@@ -266,6 +266,7 @@ static func _preference_checks(check: Callable) -> void:
 		and stored.get("constellation_style") == "A" and stored.get("constellation_scope") == "full",
 		"GraphicsSettings [sky] holds the constellation keys")
 	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory)
 	check.call(WorldStore.VERSION == 43, "WorldStore.VERSION stays 43 (device preferences only)")
 
 

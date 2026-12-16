@@ -12,6 +12,7 @@ param(
     [string]$Baseline
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
 if (-not $Godot) {
     $Godot = (Get-Command godot, godot4 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 }
@@ -27,16 +28,36 @@ foreach ($name in $Fixture) {
     if ($Baseline) { $arguments += ('"--baseline={0}"' -f (Join-Path $Baseline "$name.json")) }
     $stdout = Join-Path $outDirectory "$name.out"
     $stderr = Join-Path $outDirectory "$name.err"
-    $probe = Start-Process -FilePath $Godot -ArgumentList $arguments -WorkingDirectory $projectRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
-    $null = $probe.Handle
-    if (-not $probe.WaitForExit(300000)) {
-        Stop-Process -InputObject $probe -Force
-        throw "Simulation probe $name timed out."
+    $tracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = $arguments; WorkingDirectory = $projectRoot; WindowStyle = 'Hidden'; RedirectStandardOutput = $stdout; RedirectStandardError = $stderr }
+    $probe = $tracked.Process
+    $finalStopped = $false
+    try {
+        $deadline = [DateTime]::UtcNow.AddSeconds(300)
+        $exited = $false
+        while ($true) {
+            if ($probe.HasExited) { $exited = $true; break }
+            if ([DateTime]::UtcNow -ge $deadline) { break }
+            Update-TrackedProcess $tracked
+            if ($probe.WaitForExit(250)) { $exited = $true; break }
+        }
+        if (-not $exited) {
+            $finalStopped = $true
+            $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+            if (-not $stopOk) { Write-Warning ("Simulation probe process tree (PID {0}) could not be confirmed stopped." -f $probe.Id) }
+            throw "Simulation probe $name timed out."
+        }
+        $probe.WaitForExit()
+        $probeExit = $probe.ExitCode
+        $finalStopped = $true
+        $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+        if (-not $stopOk) { Write-Warning ("Simulation probe process tree (PID {0}) could not be confirmed stopped." -f $probe.Id) }
+    } finally {
+        if (-not $finalStopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
+        $probe.Dispose()
     }
-    $probe.WaitForExit()
     $text = [IO.File]::ReadAllText($stdout) + "`n" + [IO.File]::ReadAllText($stderr)
     $line = [regex]::Match($text, '(?m)^SIM_PROBE (.+)$')
-    if ($probe.ExitCode -ne 0 -or -not $line.Success -or $text -match '(?m)^SCRIPT ERROR:') {
+    if ($probeExit -ne 0 -or -not $line.Success -or $text -match '(?m)^SCRIPT ERROR:') {
         Write-Output $text
         $failed = $true
         continue

@@ -129,6 +129,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  python-tools:
+    name: Python nástroje (Ubuntu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Standard library only; the runner's preinstalled Python is enough.
+      - name: Testy auditu
+        run: python3 -m unittest discover -s tools/audit -p 'test_*.py' -v
+      - name: Testy sběrače metrik agentů
+        run: python3 -m unittest discover -s tools/agent-metrics -p 'test_*.py' -v
+
   upload-worker:
     name: Upload worker (Ubuntu)
     runs-on: ubuntu-latest

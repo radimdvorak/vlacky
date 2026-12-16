@@ -1,0 +1,33 @@
+{
+    "Profile":  "selected",
+    "Jobs":  1,
+    "Seconds":  21.6896167,
+    "Checks":  50,
+    "FailedSuites":  0,
+    "Commit":  "4188d05eb1582f17bc64e3199fb89b00b7305a40",
+    "Dirty":  false,
+    "DiffHash":  null,
+    "TreeChangedDuringRun":  false,
+    "ProvenanceStatus":  "verified",
+    "ProvenanceReason":  null,
+    "StartedAt":  "2026-12-16T00:10:49.343Z",
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "TimeoutSeconds":  0,
+    "Suites":  [
+                   {
+                       "Name":  "loading",
+                       "Mode":  "full",
+                       "Passed":  true,
+                       "Checks":  50,
+                       "Seconds":  20.3462259,
+                       "TimedOut":  false,
+                       "ExitCode":  0,
+                       "ScriptErrors":  false,
+                       "Timeout":  30,
+                       "StartOffsetSeconds":  0.038,
+                       "EndOffsetSeconds":  21.227,
+                       "Worker":  1,
+                       "Order":  1
+                   }
+               ]
+}

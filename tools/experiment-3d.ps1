@@ -84,11 +84,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
+. "$PSScriptRoot\pc-benchmark-common.ps1"
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
 # The pattern ignores case; the request and the variant check use upper case.
 if ($CharacterVariant) { $CharacterVariant = $CharacterVariant.ToUpperInvariant() }
 # ValidateSet is case-insensitive; the CLI argument and the report use lower case.
 $FrameGuard = $FrameGuard.ToLowerInvariant()
 $projectRoot = Split-Path -Parent $PSScriptRoot
+if ($Benchmark) { Assert-ProjectNotBusy $projectRoot }
 if (-not $Godot) {
     $configPath = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
     if (Test-Path -LiteralPath $configPath) { $Godot = (Get-Content -LiteralPath $configPath -Raw -Encoding UTF8 | ConvertFrom-Json).Godot }
@@ -138,16 +141,33 @@ if ($HitchGameplay -and $RenderScale -lt 1.0) { throw '-RenderScale pro hitch_ga
 if ($ReferencePeople -and $CharacterVariant -and $CharacterVariant -notin @('C','REFERENCE')) { throw '-ReferencePeople je alias varianty C; nekombinujte ho s variantou D.' }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 if ($CpuCost -and $FixedStep) { throw '-CpuCost měří skutečný čas a nelze ho kombinovat s -FixedStep.' }
+$runStartedAt = [DateTime]::UtcNow
+$sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-3d-pc-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 # First import in a fresh worktree. Normal game and project settings are not changed.
 $importOut = Join-Path $directory 'import.out'
 $importErr = Join-Path $directory 'import.err'
-$import = Start-Process -FilePath $Godot -ArgumentList @('--headless','--path',('"{0}"' -f $projectRoot),'--editor','--import') -WindowStyle Hidden -PassThru -RedirectStandardOutput $importOut -RedirectStandardError $importErr
-$null = $import.Handle
-if (-not $import.WaitForExit(60000)) { $import.Kill(); throw "Import překročil limit. Logy: $directory" }
-$import.WaitForExit()
-if ($import.ExitCode -ne 0 -or ([IO.File]::ReadAllText($importErr) -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)')) { throw "Import selhal. Logy: $directory" }
+$importTracked = Start-TrackedProcess @{ FilePath = $Godot; ArgumentList = @('--headless','--path',('"{0}"' -f $projectRoot),'--editor','--import'); WindowStyle = 'Hidden'; RedirectStandardOutput = $importOut; RedirectStandardError = $importErr }
+$import = $importTracked.Process
+$importExited = $false
+$importDeadline = [DateTime]::UtcNow.AddSeconds(60)
+while ($true) {
+    if ($import.HasExited) { $importExited = $true; break }
+    if ([DateTime]::UtcNow -ge $importDeadline) { break }
+    Update-TrackedProcess $importTracked
+    if ($import.WaitForExit(200)) { $importExited = $true; break }
+}
+if (-not $importExited) {
+    $null = Stop-TrackedProcess $importTracked -TimeoutMilliseconds 5000
+    $import.Dispose()
+    throw "Import překročil limit. Logy: $directory"
+}
+$importExit = $import.ExitCode
+$importStopped = Stop-TrackedProcess $importTracked -TimeoutMilliseconds 5000
+if (-not $importStopped) { Write-Warning ("Import process tree (PID {0}) could not be confirmed stopped." -f $import.Id) }
+$import.Dispose()
+if ($importExit -ne 0 -or ([IO.File]::ReadAllText($importErr) -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)')) { throw "Import selhal. Logy: $directory" }
 $arguments = @('--path',('"{0}"' -f $projectRoot),'--log-file',('"{0}"' -f (Join-Path $directory 'engine.log')))
 if ($RenderingMethod) { $arguments += @('--rendering-method', $RenderingMethod) }
 if ($Test -or $Benchmark -or $Silent) { $arguments += @('--audio-driver','Dummy') }
@@ -213,8 +233,17 @@ if ($Capture) { $userArguments += ('"--capture={0}"' -f $directory) }
 if ($userArguments.Count) { $arguments += @('--') + $userArguments }
 $start = @{ FilePath=$Godot; ArgumentList=$arguments; WorkingDirectory=$projectRoot; PassThru=$true; RedirectStandardOutput=(Join-Path $directory 'run.out'); RedirectStandardError=(Join-Path $directory 'run.err') }
 if ($Test -or $Benchmark) { $start.WindowStyle = 'Hidden' }
-$process = Start-Process @start
-$null = $process.Handle
+$guardedRun = $Test -or $Benchmark -or $Wait
+$runTracked = $null
+if ($guardedRun) {
+    $runTracked = Start-TrackedProcess $start
+    $process = $runTracked.Process
+} else {
+    # A detached interactive window must outlive the launcher; it cannot use a job handle
+    # bound to this PowerShell process.
+    $process = Start-Process @start
+    $null = $process.Handle
+}
 Write-Output "3D experiment PC: $projectRoot"
 if ($RenderingMethod) { Write-Output "Renderer: $RenderingMethod" }
 if ($FixedFactor -gt 0) { Write-Output "Fixed picture factor: $FixedFactor" }
@@ -223,12 +252,35 @@ Write-Output "Proces: $($process.Id)"
 if ($WorldFile) { Write-Output 'Běží kopie světa bez ukládání. Původní soubor se nemění.' }
 if ($Test -or $Benchmark -or $Wait) {
     $limitMilliseconds = if ($Benchmark) { $TimeoutSeconds * 1000 } else { 60000 }
-    if (($Test -or $Benchmark) -and -not $process.WaitForExit($limitMilliseconds)) { $process.Kill(); throw "Test překročil limit. Logy: $directory" }
+    if ($Test -or $Benchmark) {
+        $runExited = $false
+        $runDeadline = [DateTime]::UtcNow.AddMilliseconds($limitMilliseconds)
+        while ($true) {
+            if ($process.HasExited) { $runExited = $true; break }
+            if ([DateTime]::UtcNow -ge $runDeadline) { break }
+            Update-TrackedProcess $runTracked
+            if ($process.WaitForExit(250)) { $runExited = $true; break }
+        }
+        if (-not $runExited) {
+            $null = Stop-TrackedProcess $runTracked -TimeoutMilliseconds 5000
+            $process.Dispose()
+            throw "Test překročil limit. Logy: $directory"
+        }
+    } else {
+        while (-not $process.HasExited) {
+            Update-TrackedProcess $runTracked
+            Start-Sleep -Milliseconds 250
+        }
+    }
     $process.WaitForExit()
+    $runExitCode = $process.ExitCode
+    $runStopped = Stop-TrackedProcess $runTracked -TimeoutMilliseconds 5000
+    if (-not $runStopped) { Write-Warning ("Experiment process tree (PID {0}) could not be confirmed stopped." -f $process.Id) }
     $stdout = [IO.File]::ReadAllText((Join-Path $directory 'run.out'))
     $stderr = [IO.File]::ReadAllText((Join-Path $directory 'run.err'))
+    $process.Dispose()
     Write-Output $stdout
-    if ($process.ExitCode -ne 0 -or $stderr -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "Experiment selhal. $stderr Logy: $directory" }
+    if ($runExitCode -ne 0 -or $stderr -match 'SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store)') { throw "Experiment selhal. $stderr Logy: $directory" }
     if ($Benchmark) {
         # The report must prove which guard arm was measured; an older harness
         # without the switch would otherwise silently keep the guard on.
@@ -267,5 +319,61 @@ if ($Test -or $Benchmark -or $Wait) {
         }
     }
     if ($Benchmark -and $stdout -notmatch 'PC frame comparison complete') { throw 'Chybí úspěšný výsledek měření.' }
+    if ($Benchmark) {
+        $benchmarkConfig = [ordered]@{
+            Script = 'tools/experiment-3d.ps1'
+            Fixture = $Fixture
+            WorldFileSupplied = [bool]$WorldFile
+            CpuCost = [bool]$CpuCost
+            FixedStep = [bool]$FixedStep
+            Capture = [bool]$Capture
+            Silent = [bool]$Silent
+            RenderingMethod = $RenderingMethod
+            FixedFactor = $FixedFactor
+            Uncapped = [bool]$Uncapped
+            ReferencePeople = [bool]$ReferencePeople
+            PeopleOnly = [bool]$PeopleOnly
+            Gameplay = [bool]$Gameplay
+            IncludeCrowd = [bool]$IncludeCrowd
+            ScriptDiag = [bool]$ScriptDiag
+            SwitchDiag = [bool]$SwitchDiag
+            Post3dDiag = [bool]$Post3dDiag
+            GameplayGarden = [bool]$GameplayGarden
+            GameplayPlayground = [bool]$GameplayPlayground
+            GameplayBoatStreams = [bool]$GameplayBoatStreams
+            CharacterVariant = $CharacterVariant
+            AnimalCrowd = [bool]$AnimalCrowd
+            PeopleViews = @($PeopleViews)
+            MeasureSeconds = $MeasureSeconds
+            SteadyFromSeconds = $SteadyFromSeconds
+            Scenario = $Scenario
+            RenderScale = $RenderScale
+            PerfFixes = $PerfFixes
+            FrameGuard = $FrameGuard
+            HitchGameplay = [bool]$HitchGameplay
+            HitchNoProbes = [bool]$HitchNoProbes
+            HitchThreshold = $HitchThreshold
+            HitchMinorThreshold = $HitchMinorThreshold
+            HitchSeconds = $HitchSeconds
+            HitchViews = $HitchViews
+            HitchShadows = $HitchShadows
+            HitchWalkLimit = $HitchWalkLimit
+            HitchTrafficOff = [bool]$HitchTrafficOff
+            HitchViewportScale = $HitchViewportScale
+            SkyBenchPhase = $SkyBenchPhase
+            SkyBenchMode = $SkyBenchMode
+            SkyBenchRenderer = $SkyBenchRenderer
+            SkyBenchDatetime = $SkyBenchDatetime
+            SkyBenchMilkyWay = $SkyBenchMilkyWay
+            SkyBenchPlanets = $SkyBenchPlanets
+            SkyBenchVoice = $SkyBenchVoice
+            SkyExplorerScenario = $SkyExplorerScenario
+            TimeoutSeconds = $TimeoutSeconds
+        }
+        $effectiveSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $projectRoot
+        $provenance = Get-PcBenchmarkProvenance -ProjectRoot $projectRoot -Godot $Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'pc-3d' -Configuration $benchmarkConfig -Device (Get-PcDeviceParameters -Report $report) -Source $effectiveSource
+        $null = Write-BenchmarkProvenanceFile $directory $provenance
+        Write-Output "Provenance: $($provenance.Status)$(if ($provenance.Reason) { ' (' + $provenance.Reason + ')' } else { '' })"
+    }
     if ($Test -and $stdout -notmatch '3D experiment: \d+ checks, 0 failures') { throw 'Chybí úspěšný výsledek testu.' }
 }

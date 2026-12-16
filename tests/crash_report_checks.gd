@@ -23,7 +23,7 @@ class FakeSDK extends RefCounted:
 
 static func run(tree: SceneTree, world, check: Callable) -> void:
 	var reports = world._crash_reports
-	var directory := OS.get_environment("TEMP").path_join("vlacky-crash-check-" + str(Time.get_ticks_usec()))
+	var directory := OS.get_environment("TEMP").path_join("vlacky-crash-check-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	reports.consent_path = directory.path_join("consent.json")
 	var fake := FakeSDK.new()

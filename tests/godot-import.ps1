@@ -6,7 +6,8 @@ $script:GodotJobTypeState = 0
 # A Win32 job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE is assigned to every Godot
 # process started by the runner/import helper. Closing the last handle (including when the
 # runner itself is killed) terminates the whole process tree, even if the root has exited and
-# left children behind. When Add-Type is unavailable the callers fall back to taskkill/WMI.
+# left children behind. When Add-Type is unavailable the callers fall back to CIM/WMI
+# enumeration and verified process handles only.
 function Initialize-GodotJobType {
     if ($script:GodotJobTypeState -ne 0) { return ($script:GodotJobTypeState -eq 1) }
     if ('VlackyProcessJob' -as [type]) {
@@ -154,7 +155,7 @@ public static class VlackyProcessJob {
         $script:GodotJobTypeState = 1
     } catch {
         $script:GodotJobTypeState = -1
-        Write-Warning ("Process job objects are unavailable; using taskkill process-tree cleanup: " + $_.Exception.Message)
+        Write-Warning ("Process job objects are unavailable; using CIM/WMI process-tree cleanup: " + $_.Exception.Message)
     }
     return ($script:GodotJobTypeState -eq 1)
 }
@@ -164,7 +165,7 @@ function New-GodotJob {
     try {
         $job = [VlackyProcessJob]::Create()
         if ($job -eq [IntPtr]::Zero) {
-            Write-Warning 'Could not create a process job object; using taskkill process-tree cleanup.'
+            Write-Warning 'Could not create a process job object; using CIM/WMI process-tree cleanup.'
             return [IntPtr]::Zero
         }
         return $job
@@ -191,6 +192,78 @@ function Stop-GodotJob([IntPtr]$Job) {
 function Close-GodotJob([IntPtr]$Job) {
     if ($Job -eq [IntPtr]::Zero) { return }
     try { [VlackyProcessJob]::Close($Job) } catch { }
+}
+
+# Small wrappers so launchers outside tests/run.ps1 can reuse the same process-tree cleanup.
+# A job handle is bound to the launcher PowerShell process: never use Start-TrackedProcess for
+# a detached interactive window that must outlive the script; call plain Start-Process there.
+function Start-TrackedProcess {
+    param([hashtable]$StartProcess)
+    if ($null -eq $StartProcess -or $StartProcess.Count -eq 0) { throw 'Start-TrackedProcess requires Start-Process parameters.' }
+    $options = @{}
+    foreach ($key in $StartProcess.Keys) { $options[$key] = $StartProcess[$key] }
+    $options['PassThru'] = $true
+    $job = New-GodotJob
+    try {
+        $process = Start-Process @options
+    } catch {
+        Close-GodotJob $job
+        throw
+    }
+    # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
+    try { $null = $process.Handle } catch { }
+    $assigned = Add-GodotProcessToJob $job $process
+    if (-not $assigned) {
+        Close-GodotJob $job
+        $job = [IntPtr]::Zero
+    }
+    $startTime = $null
+    try { $startTime = $process.StartTime } catch { $startTime = $null }
+    $trackedEntries = @{}
+    if ($null -ne $startTime) { $null = Update-GodotProcessTreeTracking $process.Id $startTime $trackedEntries }
+    return [pscustomobject]@{
+        Process = $process
+        Job = $job
+        JobAssigned = $assigned
+        StartTime = $startTime
+        Tracked = $trackedEntries
+        LastTrackTick = [Environment]::TickCount
+    }
+}
+
+function Update-TrackedProcess {
+    param($Tracked)
+    if ($null -eq $Tracked) { return }
+    try {
+        if (-not $Tracked.Process.HasExited -and $null -ne $Tracked.StartTime) {
+            $nowTick = [Environment]::TickCount
+            if (($nowTick - $Tracked.LastTrackTick) -ge 250) {
+                $null = Update-GodotProcessTreeTracking $Tracked.Process.Id $Tracked.StartTime $Tracked.Tracked
+                $Tracked.LastTrackTick = $nowTick
+            }
+        }
+    } catch { }
+}
+
+# Stops the tracked tree (timeout, normal exit sweep, error or interruption finally) and closes
+# the job handle. The caller reads ExitCode before disposing Process.
+function Stop-TrackedProcess {
+    param($Tracked, [int]$TimeoutMilliseconds = 5000)
+    if ($null -eq $Tracked) { return $true }
+    $process = $Tracked.Process
+    $exitTime = $null
+    try { if ($process.HasExited) { $exitTime = $process.ExitTime } } catch { $exitTime = $null }
+    if ($null -ne $Tracked.StartTime) {
+        $null = Update-GodotProcessTreeTracking $process.Id $Tracked.StartTime $Tracked.Tracked $exitTime
+    }
+    $jobHandle = if ($Tracked.JobAssigned) { $Tracked.Job } else { [IntPtr]::Zero }
+    $stopped = Stop-GodotProcessTree -RootId $process.Id -TimeoutMilliseconds $TimeoutMilliseconds -RootStartTime $Tracked.StartTime -JobHandle $jobHandle -RootExitTime $exitTime -TrackedEntries $Tracked.Tracked
+    if ($Tracked.JobAssigned) {
+        Close-GodotJob $Tracked.Job
+        $Tracked.Job = [IntPtr]::Zero
+        $Tracked.JobAssigned = $false
+    }
+    return $stopped
 }
 
 function Get-GodotFastProcessSnapshot {
@@ -541,58 +614,140 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
     return [pscustomobject]@{ State = 'verified'; Entries = @($entries.Values); Error = '' }
 }
 
+# Opens a non-zero native process handle for a still-present process. Get-Process objects do not
+# cache the handle, and `.Handle` may return $null or IntPtr.Zero without throwing (for example
+# for a protected process). A process that is gone is 'gone'; a still-present process whose handle
+# cannot be opened is 'unopened' and must make cleanup unverified rather than silently skipped.
+function Get-GodotOpenedProcess([int]$ProcessId) {
+    $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
+        return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+    }
+    $handle = $null
+    $handleError = ''
+    try {
+        $handle = $process.Handle
+    } catch {
+        $handleError = $_.Exception.Message
+    }
+    $validHandle = $false
+    if ($null -ne $handle) {
+        if ($handle -is [IntPtr]) {
+            $validHandle = ($handle -ne [IntPtr]::Zero)
+        } else {
+            try { $validHandle = ([long]$handle -ne 0) } catch { $validHandle = $false }
+        }
+    }
+    if ($validHandle) {
+        return [pscustomobject]@{ State = 'opened'; Process = $process; Handle = $handle; Error = '' }
+    }
+    # An exited process can still be returned by Get-Process while its handle is closing; that is
+    # gone, not an inaccessible live process.
+    $exited = $false
+    try { $exited = [bool]$process.HasExited } catch { $exited = $false }
+    if ($exited) {
+        try { $process.Dispose() } catch { }
+        return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+    }
+    $recheck = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    $stillPresent = $false
+    if ($null -ne $recheck) {
+        $recheckExited = $false
+        try { $recheckExited = [bool]$recheck.HasExited } catch { $recheckExited = $false }
+        $stillPresent = -not $recheckExited
+        try { $recheck.Dispose() } catch { }
+    }
+    try { $process.Dispose() } catch { }
+    if ($stillPresent) {
+        $detail = if ($handleError) { ": $handleError" } else { '' }
+        return [pscustomobject]@{ State = 'unopened'; Process = $null; Handle = $null; Error = "cannot open a non-zero process handle$detail" }
+    }
+    return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+}
+
 # Stops only the process tree that this runner created. The root creation time must be supplied and
-# match the running process (or the recorded root when it already exited). taskkill /T covers
-# children that PowerShell did not see; a Win32 job handle (KILL_ON_JOB_CLOSE) covers the whole
-# tree including orphans after a root exit; tracked descendants cover a dead intermediate parent.
-# Recorded PIDs are only killed after verifying their own creation time (unknown/mismatched current
-# CIM entry -> warning and failure). A denied CIM/WMI enumeration is 'unverified', not success.
-# No Godot process is ever selected by name.
+# match the running process (or the recorded root when it already exited). A Win32 job handle
+# (KILL_ON_JOB_CLOSE) covers the whole tree including orphans after a root exit; the CIM/WMI tree
+# snapshot plus tracked descendants covers gap-spawned children and a dead intermediate parent.
+# The verified root is stopped through its captured non-zero Process handle, never through a
+# numeric PID lookup (Windows may reuse a PID after a job/root termination). Recorded PIDs are only
+# killed after verifying their own creation time (unknown/mismatched current CIM entry -> warning
+# and failure). A denied CIM/WMI enumeration, or a still-present process whose handle cannot be
+# opened, is 'unverified', not success. An unopened root is never signalled by its PID, but the job
+# and the independently verified descendants are still cleaned up. No Godot process is ever selected by name and taskkill is
+# not invoked.
 function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
-    $rootProcess = Get-Process -Id $RootId -ErrorAction SilentlyContinue
+    $rootOpen = Get-GodotOpenedProcess -ProcessId $RootId
+    $rootUnopened = [string]$rootOpen.State -eq 'unopened'
+    if ($rootUnopened) {
+        Write-Warning ("Cannot open process handle for root PID {0} ({1}); process tree is unverified." -f $RootId, $rootOpen.Error)
+    }
+    $rootProcess = if ([string]$rootOpen.State -eq 'opened') { $rootOpen.Process } else { $null }
     $rootWasAlive = $null -ne $rootProcess
     if ($rootWasAlive) {
         if ($null -eq $RootStartTime) {
             Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time is unknown." -f $RootId)
+            try { $rootProcess.Dispose() } catch { }
             return $false
         }
         if (-not (Test-SameProcessInstance $rootProcess $RootStartTime)) {
             Write-Warning ("Cannot stop process tree rooted at PID {0}: root creation time does not match the runner-owned process." -f $RootId)
+            try { $rootProcess.Dispose() } catch { }
             return $false
         }
-    } elseif ($null -eq $RootStartTime) {
+    } elseif ($null -eq $RootStartTime -and -not $rootUnopened) {
         if ($JobHandle -ne [IntPtr]::Zero) { Stop-GodotJob $JobHandle }
         return $true
     }
-    if ($JobHandle -ne [IntPtr]::Zero) { Stop-GodotJob $JobHandle }
-    $state = Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime $TrackedEntries
+    # Snapshot while the verified root is still alive so the whole parent chain is captured.
+    $snapshotExitTime = $RootExitTime
+    if ($rootWasAlive -and $null -eq $snapshotExitTime) {
+        try {
+            if ($rootProcess.HasExited) { $snapshotExitTime = $rootProcess.ExitTime }
+        } catch {
+        }
+    }
+    $state = Get-GodotProcessTreeEntries $RootId $RootStartTime $snapshotExitTime $TrackedEntries
     $unverifiedEnumeration = ([string]$state.State -ne 'verified')
     if ($unverifiedEnumeration) {
         Write-Warning ("Cannot verify process tree rooted at PID {0}: {1}" -f $RootId, $state.Error)
     }
     $tracked = @{}
     foreach ($entry in @($state.Entries)) { $tracked[[string]$entry.Id] = $entry }
+    if ($rootUnopened) {
+        # Never signal the unverified root; only its descendants are swept and the result stays false.
+        $tracked.Remove([string]$RootId)
+        $unverifiedEnumeration = $true
+    }
     if ($unverifiedEnumeration -and $rootWasAlive -and $null -ne $RootStartTime) {
         # Best-effort cleanup of the verified root; the tree still cannot be reported as stopped.
         $tracked[[string]$RootId] = [pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime; Tracked = $false }
     }
-    $taskkill = Join-Path $env:SystemRoot 'System32\taskkill.exe'
-    if ($rootWasAlive -and [IO.File]::Exists($taskkill)) {
-        # taskkill writes to stderr when a process exits right before termination; under
-        # ErrorActionPreference = 'Stop' in Windows PowerShell 5.1 that would abort recovery.
-        $previousPreference = $ErrorActionPreference
+    if ($JobHandle -ne [IntPtr]::Zero) { Stop-GodotJob $JobHandle }
+    $effectiveRootExitTime = $RootExitTime
+    if ($rootWasAlive) {
+        # Stop through the verified Process object (handle). A PID lookup here could hit another
+        # process after the job termination or a fast root exit.
         try {
-            $ErrorActionPreference = 'Continue'
-            & $taskkill /T /F /PID $RootId 2>&1 | Out-Null
+            if (-not $rootProcess.HasExited) { Stop-Process -InputObject $rootProcess -Force -ErrorAction SilentlyContinue }
         } catch {
-        } finally {
-            $ErrorActionPreference = $previousPreference
         }
-        # The root is gone now; rescan its parent chain so a child that outlived taskkill is not missed.
-        $afterState = Get-GodotProcessTreeEntries $RootId $RootStartTime $RootExitTime $TrackedEntries
+        try { $null = $rootProcess.WaitForExit(1000) } catch {
+        }
+        try {
+            if ($rootProcess.HasExited) { $effectiveRootExitTime = $rootProcess.ExitTime }
+        } catch {
+        }
+        if ($null -eq $effectiveRootExitTime) { $effectiveRootExitTime = [DateTime]::UtcNow }
+        $rootExited = $false
+        try { $rootExited = $rootProcess.HasExited } catch { $rootExited = $false }
+        if ($rootExited) { $tracked.Remove([string]$RootId) }
+        # Rescan the parent chain after the root exit so a child spawned between the snapshot and
+        # the termination is still attributed to the runner-owned root.
+        $afterState = Get-GodotProcessTreeEntries $RootId $RootStartTime $effectiveRootExitTime $TrackedEntries
         if ([string]$afterState.State -ne 'verified') {
             $unverifiedEnumeration = $true
-            Write-Warning ("Cannot verify process tree rooted at PID {0} after taskkill: {1}" -f $RootId, $afterState.Error)
+            Write-Warning ("Cannot verify process tree rooted at PID {0} after root termination: {1}" -f $RootId, $afterState.Error)
         } else {
             foreach ($entry in @($afterState.Entries)) {
                 $key = [string]$entry.Id
@@ -600,15 +755,29 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             }
         }
     }
+    if ($null -ne $rootProcess) { try { $rootProcess.Dispose() } catch { } }
     $deadline = [DateTime]::UtcNow.AddMilliseconds($TimeoutMilliseconds)
     $warned = @{}
     while ($true) {
         $alive = [Collections.Generic.List[object]]::new()
         $unverified = 0
         foreach ($entry in $tracked.Values) {
-            $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
-            if ($null -eq $process) { continue }
+            # Open a non-zero native handle before verifying identity/StartTime and stop via this
+            # same Process object. Get-Process does not cache the handle, so without this a PID
+            # reused between checks could be signalled instead of the runner-owned process.
+            $opened = Get-GodotOpenedProcess -ProcessId $entry.Id
+            if ([string]$opened.State -eq 'gone') { continue }
+            if ([string]$opened.State -eq 'unopened') {
+                $unverifiedEnumeration = $true
+                if (-not $warned.ContainsKey($entry.Id)) {
+                    $warned[$entry.Id] = $true
+                    Write-Warning ("Cannot open process handle for PID {0} ({1}); process tree is unverified." -f $entry.Id, $opened.Error)
+                }
+                continue
+            }
+            $process = $opened.Process
             if ($null -eq $entry.StartTime) {
+                try { $process.Dispose() } catch { }
                 if ($entry.Tracked) { continue }
                 $unverified++
                 if (-not $warned.ContainsKey($entry.Id)) {
@@ -618,6 +787,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
                 continue
             }
             if (-not (Test-SameProcessInstance $process $entry.StartTime)) {
+                try { $process.Dispose() } catch { }
                 # A historical tracked PID reused by another process is simply gone; an unverified
                 # current CIM entry stays a safety failure (never kill it).
                 if ($entry.Tracked) { continue }
@@ -631,8 +801,14 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             $alive.Add($process)
         }
         if ($alive.Count -eq 0 -and $unverified -eq 0) { return (-not $unverifiedEnumeration) }
-        if ([DateTime]::UtcNow -ge $deadline) { return $false }
-        foreach ($process in $alive) { Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            foreach ($process in $alive) { try { $process.Dispose() } catch { } }
+            return $false
+        }
+        foreach ($process in $alive) {
+            Stop-Process -InputObject $process -Force -ErrorAction SilentlyContinue
+            try { $process.Dispose() } catch { }
+        }
         Start-Sleep -Milliseconds 100
     }
 }

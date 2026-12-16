@@ -151,8 +151,12 @@ jobs:
         run: |
           $env:TEMP = $env:RUNNER_TEMP
           $env:TMP = $env:RUNNER_TEMP
-          .\tools\test-android-tools.ps1
-          .\tools\test-release.ps1
+          # A later script would otherwise hide the exit code of an earlier one.
+          foreach ($script in 'test-android-tools', 'test-benchmark-tools', 'test-preflight-tools', 'test-verify-release-draft', 'test-release') {
+              $global:LASTEXITCODE = 0
+              & ".\tools\$script.ps1"
+              if ($LASTEXITCODE -ne 0) { throw "$script.ps1 failed with exit code $LASTEXITCODE." }
+          }
 
       # The updater check of the installer test runs the project from the checkout.
       - name: Import projektu

@@ -438,7 +438,7 @@ func _sky_panel_checks() -> void:
 	var moon_before := str(state.moon_style)
 	panel.press("moon_style")
 	_check(panel.opened and str(state.moon_style) != moon_before and str(state.moon_style) in ["A", "B", "C"], "Moon style button cycles the II-B moon_style field (%s -> %s)" % [moon_before, str(state.moon_style)])
-	var directory := OS.get_cache_dir().path_join("vlacky-ii-f-checks")
+	var directory := OS.get_cache_dir().path_join("vlacky-ii-f-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var old_path := _world.graphics_settings_path
@@ -463,6 +463,8 @@ func _sky_panel_checks() -> void:
 	state.milky_way_enabled = true
 	state.planets_enabled = true
 	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory.path_join("world.json"))
+	DirAccess.remove_absolute(directory)
 	panel.press("close")
 	_check(not panel.opened, "Close button closes the sky panel")
 	await _fresh()

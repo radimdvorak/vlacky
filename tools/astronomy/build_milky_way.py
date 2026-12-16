@@ -325,7 +325,7 @@ def main(argv=None) -> int:
     if args.input:
         raw = Path(args.input).read_bytes()
         exr_path = Path(args.input)
-        input_origin = f"local file: {args.input}"
+        input_origin = f"local file: {Path(args.input).name}"
     else:
         exr_path = candidates_dir / SOURCE_FILE
         raw, source_url = download(args.url or [SOURCE_URL], exr_path)

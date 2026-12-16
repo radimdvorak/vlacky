@@ -27,8 +27,13 @@ param(
 # (cz.vlacky.hra) and its worlds are never touched; the benchmark stays installed.
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
+. "$PSScriptRoot\provenance-common.ps1"
+. "$PSScriptRoot\adb-lock-common.ps1"
+$projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
 if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Family Link policy).' }
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
+$apkBuild = Get-ApkBuildProvenance -Apk $Apk
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D') } else { @('C','D','D','C') } }
 foreach ($variant in $Variants) {
     if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*))?$') { throw "Unknown character variant: $variant" }
@@ -38,7 +43,7 @@ $root = [IO.Path]::GetFullPath($(if ($LogRoot) { $LogRoot } else { Join-Path $te
 # Logs, screenshots and summaries belong only under %TEMP%\vlacky-*, never in the repository.
 if (-not $root.StartsWith((Join-Path $tempRoot 'vlacky-'), [StringComparison]::OrdinalIgnoreCase)) { throw "-LogRoot must be under $(Join-Path $tempRoot 'vlacky-*'): $root" }
 New-Item -ItemType Directory -Force -Path $root | Out-Null
-$output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json')
+$output = Join-Path $root ('mobile-' + $Set.ToLowerInvariant() + '-' + ($Device -replace '[^A-Za-z0-9]', '_') + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json')
 $installed = [bool]$ReuseInstalled
 # The SDK adb only: a second adb version on PATH restarts the server and drops wireless devices.
 $sdkHome = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT, "$env:LOCALAPPDATA\Android\Sdk") | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'platform-tools\adb.exe')) } | Select-Object -First 1
@@ -50,6 +55,8 @@ function Get-InstallStamp {
     $line = & $adb -s $Device shell dumpsys package cz.vlacky.hra.benchmark 2>$null | Select-String 'lastUpdateTime=' | Select-Object -First 1
     if ($line) { $line.Line.Trim() } else { '' }
 }
+$adbLock = Enter-AdbDeviceLock -Serial $Device
+try {
 $stampBefore = if ($installed) { '' } else { Get-InstallStamp }
 $runs = @()
 for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
@@ -99,6 +106,13 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $runFolder) | Out-Null
             Move-Item -LiteralPath $resultFolder -Destination $runFolder
             $results = Get-Content -LiteralPath (Join-Path $runFolder 'results.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+            $runProvenance = $null
+            foreach ($profile in @($results)) {
+                if ($null -ne $profile.PSObject.Properties['provenance']) { $runProvenance = $profile.provenance; break }
+            }
+            if ($null -eq $runProvenance) {
+                $runProvenance = [ordered]@{ Format = 'vlacky-benchmark-provenance/1'; Status = 'unknown'; Reason = 'run results.json has no provenance'; Commit = $null; Dirty = $null; DiffHash = $null; StartedAt = $null; FinishedAt = $null; GodotVersion = $null; Kind = $null; Configuration = $null; Device = $null; Apk = $null; Source = 'legacy' }
+            }
             $views = @()
             foreach ($profile in @($results)) {
                 foreach ($result in @($profile.results)) {
@@ -109,11 +123,14 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
                         car_distance = $result.car_distance_world; train_distance = $result.train_distance_world }
                 }
             }
-            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; views = $views }
+            $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; provenance = $runProvenance; views = $views }
             Write-Output ("{0} {1}: {2}" -f $variant, $fixture, (($views | ForEach-Object { '{0} P95 {1:N1} ms' -f $_.mode, $_.p95_ms }) -join ', '))
-            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; runs = $runs } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $output -Encoding UTF8
+            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; apk_build = $apkBuild; provenance = $runProvenance; runs = $runs } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $output -Encoding UTF8
         }
     }
 }
 Write-Output "Summary: $output"
 Write-Output 'The benchmark remains installed; the normal game is untouched.'
+} finally {
+    Exit-AdbDeviceLock $adbLock
+}

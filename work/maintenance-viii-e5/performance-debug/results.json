@@ -1,0 +1,33 @@
+{
+    "Profile":  "Performance",
+    "Jobs":  1,
+    "Seconds":  22.9849621,
+    "Checks":  6,
+    "FailedSuites":  1,
+    "Commit":  "4188d05eb1582f17bc64e3199fb89b00b7305a40",
+    "Dirty":  false,
+    "DiffHash":  null,
+    "TreeChangedDuringRun":  false,
+    "ProvenanceStatus":  "verified",
+    "ProvenanceReason":  null,
+    "StartedAt":  "2026-12-16T00:19:44.176Z",
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "TimeoutSeconds":  0,
+    "Suites":  [
+                   {
+                       "Name":  "perf_timing",
+                       "Mode":  "full",
+                       "Passed":  false,
+                       "Checks":  6,
+                       "Seconds":  21.8021927,
+                       "TimedOut":  false,
+                       "ExitCode":  1,
+                       "ScriptErrors":  true,
+                       "Timeout":  60,
+                       "StartOffsetSeconds":  0.023,
+                       "EndOffsetSeconds":  22.564,
+                       "Worker":  1,
+                       "Order":  1
+                   }
+               ]
+}

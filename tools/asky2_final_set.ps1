@@ -9,7 +9,7 @@
   except Godot import metadata (.uid) from the capture runs.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1
-  powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1 -OutDir C:\Users\drad\AppData\Local\Temp\vlacky-asky2-final -SkipOld
+  powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1 -OutDir $env:TEMP\vlacky-asky2-final -SkipOld
 #>
 [CmdletBinding()]
 param(
@@ -25,7 +25,7 @@ $ErrorActionPreference = "Stop"
 # failed or partial run can never pass yesterday's files off as fresh
 # (review P2). An explicit -OutDir is respected as given.
 if (-not $PSBoundParameters.ContainsKey('OutDir') -or [string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path $env:TEMP ("vlacky-asky2-final-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
+    $OutDir = Join-Path $env:TEMP ("vlacky-asky2-final-" + (Get-Date -Format "yyyyMMdd-HHmmss") + "-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 }
 $runStart = Get-Date
 if (-not $Godot) { $Godot = "godot" }
@@ -113,7 +113,7 @@ if (-not $SkipCapture) {
 
 # 3) Real 0.38.0 state: detached worktree at a514c18, its own unmodified
 #    capture, same window/camera code; removed again at the end.
-$oldWorktree = Join-Path $env:TEMP "vlacky-asky2-old038"
+$oldWorktree = Join-Path $env:TEMP ("vlacky-asky2-old038-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
 $createdWorktree = $false
 if ($needsPair) {
     if (-not (Test-Path (Join-Path $oldWorktree ".git"))) {

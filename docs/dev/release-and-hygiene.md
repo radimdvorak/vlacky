@@ -36,6 +36,21 @@ V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru
 - **Záložní cesta – místní `tools/release.ps1 -Version x.y.z -Publish`:** jen když Actions nejsou k dispozici, nebo když to uživatel výslovně chce. Vyžaduje čistý checkout (kontroluje `git status`), `gh`, `openssl`, Android SDK a klíče na tomto PC. Spouští Full a obě sestavení lokálně (desítky minut zátěže). Starší `tools/release-android.ps1` slouží jen pro vydání pouze Androidu.
 - Společné vydání obsahuje Android APK s podepsaným manifestem, Windows x64 MSI a ZIP a kontrolní součty. Publikuje se do veřejného repozitáře `radimdvorak/vlacky-releases`.
 
+### Automatické ověření draftu
+
+`tools/verify-release-draft.ps1 -Version x.y.z` ověří GitHub release draft jen read-only operacemi (`gh api` GET a `gh release download` do nového prázdného `%TEMP%\vlacky-release-verify-*`; složku po ověření smaže). Nikdy nic nevytváří, neupravuje, nenahrává, nemaže ani nezveřejňuje a nemaže tagy. Kontroluje: právě jeden release s tagem `vX.Y.Z`, že je draft (publikovaný release odmítne), přesný seznam sedmi souborů včetně chybějících i neočekávaných položek, shodu verze v tagu, názvu, názvech souborů, `CHANGELOG.md`, `latest.json` a APK badging, `SHA256SUMS.txt` proti staženým souborům, podpis `latest.json.sig` proti `updates/release_public.pem`, APK podpis v2 a SHA-256 certifikátu proti `$publishedCertificate` v `tools/release-ci.ps1` (lze přepsat `-ExpectedCertificateSha256` nebo `-CertificateFingerprintFile`; bez známého otisku je výsledek `UNVERIFIED`, nikdy PASS), zdrojový commit (`source-commit.txt`, patička těla, `latest.json`) na `origin/main` a vztah `target_commitish`/tagu v release repozitáři, poznámky těla proti sekci CHANGELOG včetně limitů 140/2000 znaků a CI výsledky zdrojového commitu (viz níže). Každá kontrola se vypíše jako `PASS`, `FAIL` nebo `UNVERIFIED` s konkrétním důvodem; poslední řádek je `RESULT: PASS|FAIL|INCOMPLETE` a exit kód 0/1/2 (UNVERIFIED se nikdy nepočítá jako PASS). `-AllowPublished` je jen read-only diagnostika publikovaného vydání, výslovně označená „NOT a draft verification“; kontrola draftu zůstává FAIL a exit kód je nenulový.
+
+CI (`ci-results`) pro přesný zdrojový SHA čte všechny stránky (`--paginate --slurp`) a `PASS` dá jen když:
+
+- existuje úspěšný běh `release.yml` spuštěný `workflow_dispatch` a v jobech právě jeho posledního pokusu (`actions/runs/{id}/attempts/{n}/jobs`, stránkovaně) jsou úspěšné `Podepsat a publikovat` (vytváří draft; samotný běh `publish-draft` ho přeskočí), `Testy / Hra (Godot, Windows)` a `Testy / Upload worker (Ubuntu)`; stejnojmenné kontroly jiných běhů se nepočítají a joby z různých běhů se neskládají;
+- žádný běh ani job tohoto commitu (i z `build.yml` nebo `nightly.yml`) neselhal a nečeká.
+
+Selhání nebo čekání je `FAIL`; chybějící povinný důkaz, chybějící `total_count` nebo méně položek než `total_count` je `UNVERIFIED`. Draft z místního `tools/release.ps1` proto nemá CI `PASS`. Po přejmenování jobů uprav `Get-ReleaseVerifyRequiredCi` (test to hlídá).
+
+`CHANGELOG.md`, `updates/release.json`, `project.godot`, `export_presets.cfg` a `updates/release_public.pem` se čtou jen přes `git show` ze zdrojového commitu; pokud tam nejdou přečíst (nejdřív `git fetch`), jsou dotčené kontroly `UNVERIFIED`, pracovní kopie se nepoužije. Očekávaný otisk certifikátu se naopak bere z lokálního `release-ci.ps1` nebo parametru.
+
+Poznámky: `project.godot`, `updates/release.json` a `export_presets.cfg` mají v repu výchozí verze, které build skripty při staged sestavení přepisují na vydávanou verzi; nástroj proto ověřuje jejich repository/package metadata a verzi vydání kontroluje v APK badging a `latest.json` (detail kontroly vypíše výchozí hodnoty). Release repozitář `vlacky-releases` je oddělený od zdrojového: jeho tag `vX.Y.Z` ukazuje na commit release repozitáře (`target_commitish`), zatímco zdrojový commit se ověřuje v `source-commit.txt`, `latest.json`, těle vydání a na `origin/main`. Offline testy `tools/test-verify-release-draft.ps1` (fixtures se stubovaným `gh`/`apksigner`/`aapt`/`openssl`, negativní scénáře) jsou zařazené v release workflow mezi testy nástrojů.
+
 ## C. Úklid dočasných souborů a worktree
 
 ### Temp (`%TEMP%\vlacky-*`)
@@ -44,6 +59,7 @@ V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru
 - Před úklidem a po něm zapiš volné místo na disku, aby byl přínos vidět.
 - Maž jen výstupy vlastní práce. Nesahej na položky mladší **30 minut** a na nic, co používá jiné běžící vlákno nebo agent: jeho worktree, APK pro `-ReuseInstalled`, rozběhnuté měření.
 - **Vždy ponech** sdílené cache `vlacky-godot-<verze>`, `vlacky-android-setup`, `vlacky-sentry-sdk` a poslední znovupoužitelné APK z `main` (`vlacky-tablet-3d-*`).
+- **Než smažeš složku s měřením**, zkopíruj JSON výsledků a provenienci potřebnou pro závěry do verzovaného `work/...` přes `tools/preserve-measurement.ps1 -Source <složka běhu> -Destination <work/...>` (kopíruje jen top-level `*.json`, existující odlišný soubor odmítne přepsat a nic nemaže), nebo složku výslovně označ jako jednorázovou příkazem `tools/preserve-measurement.ps1 -Source <složka běhu> -MarkDisposable` (vytvoří `DISPOSABLE.txt`). Bez jednoho z těchto kroků se `%TEMP%\vlacky-*` s výsledky nemaže; samotný úklid ani tento helper nemažou nic, co je pro závěry potřeba.
 - `vlacky-releases` a `vlacky-svety` (odeslané světy) maž jen na výslovný pokyn.
 - Skutečný uložený svět (`user://`) a hlavní checkout se nemažou nikdy.
 - Dočasné klony obsahují `.git` objekty jen pro čtení. Maž je přes `Remove-Item -Recurse -Force`. Pokud to selže, použij Python s obsluhou chyby, která zruší atribut jen pro čtení, a zkus to znovu.
