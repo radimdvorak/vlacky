@@ -149,3 +149,33 @@ Assignment of sessions to roles is derived from the model and number of delegati
 | Claude, 3 sessions (lead, Sonnet worker, other) | 232 | 149,561 | 35,717,319 | 865,581 | 200,440 | partial | 222 |
 
 Quotas (`usage_limits`, shared accounts): Codex week 72 → 76%, Claude week 38 → 41%, Muse 22 → 22% (not used). OpenCode Go week 3% and **month 83% unchanged throughout the stage**, so this figure apparently does not reflect ongoing consumption. No paid credits or Extra Usage were used.
+
+## Maintenance VIII – consolidated agent effectiveness (VIII-A to VIII-F)
+
+2026-12-16. Summary of actual observations across all Maintenance VIII stages (VIII-A, VIII-B, C0, VIII-D, VIII-E, VIII-B2, VIII-C, VIII-F). **These are heterogeneous production stages, not a controlled A/B benchmark**; cross-provider tokens are not directly comparable, and the default lineup in [ai-workflow.md](ai-workflow.md) is kept unchanged pending user approval.
+
+### Model experience summary
+
+- **Gemini 4 Neon (Medium/High, Antigravity):** reliable lead for complex coordination, architecture scoping (VIII-C) and final verification (VIII-F); low coordination friction and good quota headroom on Google AI Pro. Main limitation: local Antigravity blobs do not expose token/request metrics to `tools/agent-metrics/`.
+- **Claude Sonnet 5.5 (Medium, Claude Code) & Haiku 5.5 (High, Claude Code):** Sonnet performed strongly as lead (VIII-B, C0, D, E, B2) and fast targeted worker (VIII-E review fixes ~8 min; VIII-B2 doc translation). Haiku 5.5 High handled parallel doc translation in VIII-B2 well with higher output/reasoning volume. Main constraint: Claude Code's 5h session window fills quickly during multi-worker bursts (92% at VIII-C start).
+- **Muse Ember 1.1 Max (Muse Code):** dependable default worker with strong quota reserve (22% weekly) and full local telemetry (`session.jsonl`). Delivered C3 (2 min, 0 fix rounds) and C1 + production chain removal (9 min, 1 clean review fix round) cleanly. Earlier C0 run needed a reminder of "done = commit + tests"; explicit brief rules eliminated premature exits in VIII-C.
+- **DeepSeek V4.1 Flash 1214 (OpenCode Go, `max`):** high autonomy on long tooling/test tasks (VIII-D, VIII-E), but required 2–3 review rounds for edge cases and had 3 premature turn terminations in VIII-D (0 in VIII-E). OpenCode Go subscription ends 2026-12-17; skip automatically thereafter per `ai-workflow.md` §1.
+- **GPT-6.2 Sol Medium (Codex, `readOnly: true`):** consistently high-signal independent reviewer across every single stage (caught functional conditions leaving `Full` in VIII-D, false-PASS paths in VIII-E, rapid Back re-entry & cab-picker touch edge cases in VIII-C) at modest token/quota cost (~19–38 requests per 2-round review).
+
+### Aggregate local telemetry (`tools/agent-metrics/agent_metrics.py --client all --repo vlacky --since 2026-12-15T00:00:00Z`)
+
+Includes 2026-12-15 Stage IV finalization + Maintenance VIII-A through VIII-F (49 sessions total; snapshot taken before VIII-F final Sol review):
+
+| Client | Sessions | Requests | Uncached input | Cache read | Cache write | Output (of it reasoning) | Tool calls | Delegations |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Antigravity | 3 | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| Claude Code | 16 | 1,177 | 151,381 | 207,144,692 | 4,847,162 | 1,546,427 (partial 462,136 in 13/16) | 1,131 | 89 |
+| Codex | 12 | 240 | 1,446,943 | 21,254,854 | 0 | 110,426 (20,129) | 219 | 0 |
+| Muse Code | 15 | 1,135 | 3,186,969 | 194,221,856 | 0 | 704,662 (287,957) | 1,371 | 0 |
+| OpenCode | 3 | 1,130 | 7,041,473 | 464,957,998 | 7,022 | 855,003 (1,272,830) | 2,258 | 0 |
+
+### Recommendations for future development (for user approval)
+
+1. Keep the default lineup (`Gemini 4 Neon Medium/High` lead + `Muse Ember 1.1 Max` worker + `GPT-6.2 Sol Medium` read-only reviewer), using `Claude Sonnet 5.5 Medium` as alternative worker/lead when Claude Code's 5h session window has headroom.
+2. Drop DeepSeek automatically once OpenCode Go expires (2026-12-17) unless a prepaid replacement is added.
+3. Keep English as the permanent standard for agent communication and developer documentation.

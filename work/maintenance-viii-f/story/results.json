@@ -1,0 +1,33 @@
+{
+    "Profile":  "Story",
+    "Jobs":  1,
+    "Seconds":  34.194873699999995,
+    "Checks":  191,
+    "FailedSuites":  0,
+    "Commit":  "2ce7084c523094805e21d7fd227fdd394404cec8",
+    "Dirty":  false,
+    "DiffHash":  null,
+    "TreeChangedDuringRun":  false,
+    "ProvenanceStatus":  "verified",
+    "ProvenanceReason":  null,
+    "StartedAt":  "2026-12-16T20:17:28.565Z",
+    "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+    "TimeoutSeconds":  0,
+    "Suites":  [
+                   {
+                       "Name":  "story_simulation",
+                       "Mode":  "full",
+                       "Passed":  true,
+                       "Checks":  191,
+                       "Seconds":  34.0027344,
+                       "TimedOut":  false,
+                       "ExitCode":  0,
+                       "ScriptErrors":  false,
+                       "Timeout":  180,
+                       "StartOffsetSeconds":  0.004,
+                       "EndOffsetSeconds":  34.051,
+                       "Worker":  1,
+                       "Order":  1
+                   }
+               ]
+}
