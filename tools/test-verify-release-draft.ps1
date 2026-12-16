@@ -91,8 +91,15 @@ Assert-VerifyTool ($r.Check.Status -eq 'FAIL') 'Invalid source-commit.txt must f
 function New-CiCheckRun([string]$Name, [string]$Conclusion = 'success', [string]$Status = 'completed', [string]$Head = $commit) {
     return @{ name = $Name; status = $Status; conclusion = $Conclusion; head_sha = $Head }
 }
-function New-CiReleaseRun([string]$Sha = $commit, [string]$Conclusion = 'success', [string]$EventName = 'workflow_dispatch', [string]$Path = '.github/workflows/release.yml') {
-    return @{ name = 'Vydání 1.2.3'; path = $Path; event = $EventName; status = 'completed'; conclusion = $Conclusion; head_sha = $Sha }
+function New-CiReleaseRun([string]$Sha = $commit, [string]$Conclusion = 'success', [string]$EventName = 'workflow_dispatch', [string]$Path = '.github/workflows/release.yml', [int]$Id = 7, [int]$Attempt = 1) {
+    return @{ id = $Id; run_attempt = $Attempt; name = 'Vydání 1.2.3'; path = $Path; event = $EventName; status = 'completed'; conclusion = $Conclusion; head_sha = $Sha }
+}
+function New-CiJob([string]$Name, [string]$Conclusion = 'success', [string]$Sha = $commit, [int]$RunId = 7, [int]$Attempt = 1) {
+    return @{ run_id = $RunId; run_attempt = $Attempt; name = $Name; status = 'completed'; conclusion = $Conclusion; head_sha = $Sha }
+}
+function New-CiJobPage([object[]]$Items, [int]$Total = -1) {
+    if ($Total -lt 0) { $Total = $Items.Count }
+    return @{ total_count = $Total; jobs = $Items }
 }
 function New-CiCheckPage([object[]]$Items, [int]$Total = -1) {
     if ($Total -lt 0) { $Total = $Items.Count }
@@ -106,37 +113,64 @@ $requiredJobs = @('Podepsat a publikovat', 'Testy / Hra (Godot, Windows)', 'Test
 $okJobs = @($requiredJobs | ForEach-Object { New-CiCheckRun $_ }) + (New-CiCheckRun 'Rehearsal' 'skipped')
 $okChecks = New-CiCheckPage $okJobs
 $okRuns = New-CiRunPage @((New-CiReleaseRun))
-$r = Test-ReleaseVerifyCiResults $okChecks $okRuns $commit
-Assert-VerifyTool ($r.Status -eq 'PASS' -and $r.Detail -match 'successful') ('Successful CI with skipped job must pass: ' + $r.Detail)
-$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @((New-CiReleaseRun -Conclusion 'failure'))) $commit
+$okReleaseJobs = @($requiredJobs | ForEach-Object { New-CiJob $_ }) + (New-CiJob 'Ověřit a zveřejnit draft' 'skipped')
+$okJobPages = @{ '7/1' = @((New-CiJobPage $okReleaseJobs)) }
+function Get-CiFixtureResult($Checks = $okChecks, $Runs = $okRuns, $Jobs = $okJobPages) {
+    return Test-ReleaseVerifyCiResults -CheckRunPages $Checks -WorkflowRunPages $Runs -ReleaseJobPages $Jobs -SourceCommit $commit
+}
+$r = Get-CiFixtureResult
+Assert-VerifyTool ($r.Status -eq 'PASS' -and $r.Detail -match 'run 7 attempt 1') ('Release run with all required jobs must pass: ' + $r.Detail)
+$r = Get-CiFixtureResult -Runs (New-CiRunPage @((New-CiReleaseRun -Conclusion 'failure')))
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'failing' -and $r.Detail -match 'Vydání') 'Failing CI must be named.'
-$r = Test-ReleaseVerifyCiResults (New-CiCheckPage ($okJobs + (New-CiCheckRun 'Build APK' $null 'in_progress'))) $okRuns $commit
+$r = Get-CiFixtureResult -Checks (New-CiCheckPage ($okJobs + (New-CiCheckRun 'Build APK' $null 'in_progress')))
 Assert-VerifyTool ($r.Status -eq 'FAIL' -and $r.Detail -match 'pending' -and $r.Detail -match 'Build APK') 'Pending CI must be named.'
-$r = Test-ReleaseVerifyCiResults (New-CiCheckPage @()) (New-CiRunPage @()) $commit
+$r = Get-CiFixtureResult -Checks (New-CiCheckPage @()) -Runs (New-CiRunPage @())
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'release\.yml') 'Missing CI results must be UNVERIFIED.'
-# One unrelated success is not evidence.
-$r = Test-ReleaseVerifyCiResults (New-CiCheckPage @((New-CiCheckRun 'Jiná kontrola'))) (New-CiRunPage @()) $commit
-Assert-VerifyTool ($r.Status -eq 'UNVERIFIED') 'One unrelated successful check must not pass.'
-$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @()) $commit
-Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'release\.yml') 'Jobs without the release.yml run must not pass.'
+$r = Get-CiFixtureResult -Runs (New-CiRunPage @())
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'release\.yml') 'Check names without the release.yml run must not pass.'
 foreach ($wrong in @((New-CiReleaseRun -Path '.github/workflows/build.yml'), (New-CiReleaseRun -EventName 'pull_request'), (New-CiReleaseRun -Sha ('e' * 40)))) {
-    $r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @($wrong)) $commit
+    $r = Get-CiFixtureResult -Runs (New-CiRunPage @($wrong))
     Assert-VerifyTool ($r.Status -eq 'UNVERIFIED') 'Wrong workflow, event or SHA must not satisfy the release run.'
 }
+# A successful publish-draft run plus same-named successful checks from another suite.
+$publishDraft = @((New-CiJob 'Ověřit a zveřejnit draft'), (New-CiJob 'Podepsat a publikovat' 'skipped'), (New-CiJob 'Testy' 'skipped'))
+$r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $publishDraft)) }
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match "no successful job 'Podepsat a publikovat'") ('Same-named checks must not complete a publish-draft run: ' + $r.Detail)
 foreach ($job in $requiredJobs) {
-    $without = @($okJobs | Where-Object { $_.name -ne $job })
-    $r = Test-ReleaseVerifyCiResults (New-CiCheckPage ($without + (New-CiCheckRun $job 'skipped'))) $okRuns $commit
-    Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'job') "A skipped required job must not pass: $job"
+    $without = @($okReleaseJobs | Where-Object { $_.name -ne $job })
+    $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage ($without + (New-CiJob $job 'skipped')))) }
+    Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match [regex]::Escape($job)) "A skipped required job must not pass: $job"
 }
-$r = Test-ReleaseVerifyCiResults (New-CiCheckPage $okJobs 150) $okRuns $commit
+# Required jobs split over two release runs are not one run.
+$twoRuns = New-CiRunPage @((New-CiReleaseRun), (New-CiReleaseRun -Id 8))
+$r = Get-CiFixtureResult -Runs $twoRuns -Jobs @{
+    '7/1' = @((New-CiJobPage @((New-CiJob 'Podepsat a publikovat'))))
+    '8/1' = @((New-CiJobPage @((New-CiJob 'Testy / Hra (Godot, Windows)' -RunId 8), (New-CiJob 'Testy / Upload worker (Ubuntu)' -RunId 8))))
+}
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED') 'Jobs of different runs must not be combined.'
+$r = Get-CiFixtureResult -Runs $twoRuns -Jobs @{ '7/1' = $okJobPages['7/1']; '8/1' = @((New-CiJobPage $publishDraft)) }
+Assert-VerifyTool ($r.Status -eq 'PASS') 'One complete release run is enough next to a publish-draft run.'
+$r = Get-CiFixtureResult -Runs (New-CiRunPage @((New-CiReleaseRun -Attempt 2)))
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'attempt 2 unavailable') 'Jobs of an earlier attempt must not count.'
+foreach ($foreign in @((New-CiJob 'x' -RunId 8), (New-CiJob 'x' -Attempt 2), (New-CiJob 'x' -Sha ('e' * 40)))) {
+    $r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage ($okReleaseJobs + $foreign))) }
+    Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'another run') 'A job of another run, attempt or commit must not pass.'
+}
+$r = Get-CiFixtureResult -Jobs @{ '7/1' = @((New-CiJobPage $okReleaseJobs 101)) }
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 101') 'Truncated job list must not pass.'
+$r = Get-CiFixtureResult -Jobs @{}
+Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'unavailable') 'Unreadable jobs must not pass.'
+$r = Get-CiFixtureResult -Checks (New-CiCheckPage $okJobs 150)
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 4 of 150') 'Truncated check runs must not pass.'
-$r = Test-ReleaseVerifyCiResults $okChecks (New-CiRunPage @((New-CiReleaseRun)) 101) $commit
+$r = Get-CiFixtureResult -Runs (New-CiRunPage @((New-CiReleaseRun)) 101)
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'retrieved only 1 of 101') 'Truncated workflow runs must not pass.'
-$r = Test-ReleaseVerifyCiResults @{ check_runs = $okJobs } $okRuns $commit
+$r = Get-CiFixtureResult -Checks @{ check_runs = $okJobs }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match 'total_count') 'Missing total_count must not pass.'
-$r = Test-ReleaseVerifyCiResults @{ total_count = 0 } $okRuns $commit
+$r = Get-CiFixtureResult -Checks @{ total_count = 0 }
 Assert-VerifyTool ($r.Status -eq 'UNVERIFIED' -and $r.Detail -match "without 'check_runs'") 'Missing list must not pass.'
-$r = Test-ReleaseVerifyCiResults @((New-CiCheckPage @($okJobs[0], $okJobs[1]) 4), (New-CiCheckPage @($okJobs[2], $okJobs[3]) 4)) $okRuns $commit
+$r = Get-CiFixtureResult -Checks @((New-CiCheckPage @($okJobs[0], $okJobs[1]) 4), (New-CiCheckPage @($okJobs[2], $okJobs[3]) 4)) -Jobs @{
+    '7/1' = @((New-CiJobPage @($okReleaseJobs[0], $okReleaseJobs[1]) 4), (New-CiJobPage @($okReleaseJobs[2], $okReleaseJobs[3]) 4))
+}
 Assert-VerifyTool ($r.Status -eq 'PASS') ('All pages must be merged: ' + $r.Detail)
 
 # Required names must still exist in the workflows they are derived from.
@@ -311,6 +345,7 @@ function New-FixtureState {
             (New-CiCheckPage @((New-CiCheckRun 'Testy / Hra (Godot, Windows)' -Head $commit), (New-CiCheckRun 'Testy / Upload worker (Ubuntu)' -Head $commit)) 4)
         )
         WorkflowRuns = @((New-CiRunPage @((New-CiReleaseRun -Sha $commit))))
+        ReleaseJobs = @((New-CiJobPage @($requiredJobs | ForEach-Object { New-CiJob $_ -Sha $commit })))
         Mode = 'normal'
         DownloadFail = $false
         MissingTag = $true
@@ -353,7 +388,11 @@ function global:gh {
             if ($args -notcontains '--paginate' -or $args -notcontains '--slurp') { throw 'check-runs must be fully paginated' }
             return (ConvertTo-Json -InputObject @($state.CheckRuns) -Depth 8 -Compress)
         }
-        if ($endpoint -like 'repos/radimdvorak/vlacky/actions/runs*') {
+        if ($endpoint -like 'repos/radimdvorak/vlacky/actions/runs/7/attempts/1/jobs*') {
+            if ($args -notcontains '--paginate' -or $args -notcontains '--slurp') { throw 'jobs must be fully paginated' }
+            return (ConvertTo-Json -InputObject @($state.ReleaseJobs) -Depth 8 -Compress)
+        }
+        if ($endpoint -like 'repos/radimdvorak/vlacky/actions/runs[?]*') {
             if ($args -notcontains '--paginate' -or $args -notcontains '--slurp') { throw 'actions/runs must be fully paginated' }
             return (ConvertTo-Json -InputObject @($state.WorkflowRuns) -Depth 8 -Compress)
         }
@@ -477,6 +516,11 @@ try {
     $global:fakeVerifyGh.CheckRuns = @($global:fakeVerifyGh.CheckRuns[0])
     $result = Invoke-VerifyFixture
     Assert-VerifyTool ($result.Code -eq 2 -and (Get-CheckLine $result.Text 'ci-results') -match 'UNVERIFIED.*retrieved only 2 of 4') 'A missing page must be UNVERIFIED.'
+    # Publish-draft run with same-named successful checks elsewhere (end to end).
+    $global:fakeVerifyGh = New-FixtureState
+    $global:fakeVerifyGh.ReleaseJobs = @((New-CiJobPage @((New-CiJob 'Podepsat a publikovat' 'skipped' -Sha $commit))))
+    $result = Invoke-VerifyFixture
+    Assert-VerifyTool ($result.Code -eq 2 -and (Get-CheckLine $result.Text 'ci-results') -match "UNVERIFIED.*no successful job 'Podepsat a publikovat'") 'A publish-draft run must not pass with checks of another suite.'
     # Source commit absent locally: the matching working copy must not be used instead.
     $absentStore = Join-Path $tempRoot 'assets-absent'
     New-Item -ItemType Directory -Path $absentStore | Out-Null

@@ -563,7 +563,15 @@ function Invoke-ReleaseVerification {
             if ($ciParseError) {
                 $script:VerifyChecks['ci-results'] = New-ReleaseVerifyCheck 'ci-results' 'UNVERIFIED' ("GitHub CI API returned $ciParseError")
             } else {
-                $script:VerifyChecks['ci-results'] = Test-ReleaseVerifyCiResults -CheckRunPages $checkRunsObj -WorkflowRunPages $runsObj -SourceCommit $sourceForApi
+                # Jobs of each candidate release run; a failed read leaves its key out (UNVERIFIED).
+                $jobPages = @{}
+                foreach ($run in @(Get-ReleaseVerifyReleaseRuns $runsObj $sourceForApi)) {
+                    if (-not $run.Key) { continue }
+                    $jobsResult = Invoke-GhRead @('api', "repos/$SourceRepository/actions/runs/$($run.Id)/attempts/$($run.Attempt)/jobs?per_page=100", '--paginate', '--slurp')
+                    if (-not $jobsResult.Ok) { continue }
+                    try { $parsedJobs = $jobsResult.Text | ConvertFrom-Json; $jobPages[$run.Key] = @($parsedJobs) } catch { }
+                }
+                $script:VerifyChecks['ci-results'] = Test-ReleaseVerifyCiResults -CheckRunPages $checkRunsObj -WorkflowRunPages $runsObj -ReleaseJobPages $jobPages -SourceCommit $sourceForApi
             }
         }
     } else {

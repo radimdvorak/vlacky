@@ -51,7 +51,7 @@ class AgentMetricsTests(unittest.TestCase):
              "message": {"role": "user", "content": "SECRET_PROMPT_TEXT contact a@b.cz"}},
             {"type": "assistant", "sessionId": "ses-claude-fixture-001", "cwd": "C:\\work\\vlacky",
              "timestamp": "2026-12-15T10:00:01Z",
-             "message": {"id": "msg_fixture_1", "model": "claude-test", "role": "assistant",
+             "message": {"id": "msg_fixture_1", "model": "claude-sonnet-5-5", "role": "assistant",
                          "usage": {"input_tokens": 100, "cache_creation_input_tokens": 20,
                                    "cache_read_input_tokens": 30, "output_tokens": 10,
                                    "output_tokens_details": {"thinking_tokens": 4}},
@@ -60,7 +60,7 @@ class AgentMetricsTests(unittest.TestCase):
                                      {"type": "tool_use", "name": "Read"}]}},
             {"type": "assistant", "sessionId": "ses-claude-fixture-001", "cwd": "C:\\work\\vlacky",
              "timestamp": "2026-12-15T10:00:01Z",
-             "message": {"id": "msg_fixture_1", "model": "claude-test", "role": "assistant",
+             "message": {"id": "msg_fixture_1", "model": "claude-sonnet-5-5", "role": "assistant",
                          "usage": {"input_tokens": 100, "cache_creation_input_tokens": 20,
                                    "cache_read_input_tokens": 30, "output_tokens": 10,
                                    "output_tokens_details": {"thinking_tokens": 4}},
@@ -68,7 +68,7 @@ class AgentMetricsTests(unittest.TestCase):
                                      {"type": "tool_use", "name": "Read"}]}},
             {"type": "assistant", "sessionId": "ses-claude-fixture-001", "cwd": "C:\\work\\vlacky",
              "timestamp": "2026-12-15T10:00:05Z",
-             "message": {"id": "msg_fixture_2", "model": "claude-test", "role": "assistant",
+             "message": {"id": "msg_fixture_2", "model": "claude-sonnet-5-5", "role": "assistant",
                          "usage": {"input_tokens": 200, "cache_creation_input_tokens": 5,
                                    "cache_read_input_tokens": 40, "output_tokens": 20,
                                    "output_tokens_details": {"thinking_tokens": 6}},
@@ -86,7 +86,7 @@ class AgentMetricsTests(unittest.TestCase):
         assert row is not None
         self.assertEqual(row["status"], "ok")
         self.assertEqual(row["client"], "claude")
-        self.assertEqual(row["model"], "claude-test")
+        self.assertEqual(row["model"], "claude-sonnet-5-5")
         self.assertEqual(row["model_requests"], 2)
         self.assertEqual(row["input_tokens"], 300)
         self.assertEqual(row["cache_read_tokens"], 70)
@@ -105,12 +105,12 @@ class AgentMetricsTests(unittest.TestCase):
         write_lines(path, [
             {"type": "assistant", "sessionId": "ses-missing", "cwd": "C:\\work\\other",
              "timestamp": "2026-12-15T10:00:00Z",
-             "message": {"id": "msg_missing", "model": "claude-test",
+             "message": {"id": "msg_missing", "model": "claude-sonnet-5-5",
                          "usage": {"input_tokens": 7},
                          "content": [{"type": "tool_use", "name": "Read"}]}},
             {"type": "assistant", "sessionId": "ses-missing", "cwd": "C:\\work\\other",
              "timestamp": "2026-12-15T10:00:01Z",
-             "message": {"id": "msg_no_usage", "model": "claude-test",
+             "message": {"id": "msg_no_usage", "model": "claude-sonnet-5-5",
                          "content": []}},
         ])
         row = clients.parse_claude_file(path)
@@ -127,7 +127,7 @@ class AgentMetricsTests(unittest.TestCase):
         path2 = self.root / "claude-partial-usage.jsonl"
         write_lines(path2, [
             {"type": "assistant", "sessionId": "ses-partial", "timestamp": "2026-12-15T10:00:00Z",
-             "message": {"id": "msg_partial", "model": "claude-test", "usage": {"input_tokens": 7}, "content": []}},
+             "message": {"id": "msg_partial", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 7}, "content": []}},
         ])
         row2 = clients.parse_claude_file(path2)
         assert row2 is not None
@@ -141,9 +141,9 @@ class AgentMetricsTests(unittest.TestCase):
         write_lines(path, [
             {"type": "session_meta", "timestamp": "2026-12-15T11:00:00Z",
              "payload": {"id": "codex-thread-fixture", "cwd": "D:\\work\\vlacky"}},
-            {"type": "turn_context", "timestamp": "2026-12-15T11:00:01Z", "payload": {"model": "gpt-fixture"}},
+            {"type": "turn_context", "timestamp": "2026-12-15T11:00:01Z", "payload": {"model": "gpt-6.2-sol"}},
             {"type": "token_usage_record", "timestamp": "2026-12-15T11:00:02Z",
-             "payload": {"model": "gpt-fixture", "usage": {"input_tokens": 1000, "cached_input_tokens": 200,
+             "payload": {"model": "gpt-6.2-sol", "usage": {"input_tokens": 1000, "cached_input_tokens": 200,
                          "cache_write_input_tokens": 50, "output_tokens": 100, "reasoning_output_tokens": 30}}},
             {"type": "event_msg", "timestamp": "2026-12-15T11:00:02Z",
              "payload": {"type": "token_count", "info": {"total_token_usage": {
@@ -164,7 +164,7 @@ class AgentMetricsTests(unittest.TestCase):
         row = clients.parse_codex_file(path)
         assert row is not None
         self.assertEqual(row["status"], "ok")
-        self.assertEqual(row["model"], "gpt-fixture")
+        self.assertEqual(row["model"], "gpt-6.2-sol")
         self.assertEqual(row["model_requests"], 2)
         self.assertEqual(row["input_tokens"], 1100)  # 1500 total input minus 400 cached
         self.assertEqual(row["cache_read_tokens"], 400)
@@ -209,17 +209,17 @@ class AgentMetricsTests(unittest.TestCase):
             """)
             con.execute(
                 "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("ses_opencode_fixture", '{"id":"opencode-test","providerID":"x"}', 500, 60, 70, 80, 90,
+                ("ses_opencode_fixture", '{"id":"deepseek-v4.1-flash","providerID":"x"}', 500, 60, 70, 80, 90,
                  1797328800000, 1797328810000, "C:\\work\\vlacky"),
             )
             con.execute(
                 "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("ses_opencode_missing", '{"id":"opencode-test"}', None, None, None, None, None,
+                ("ses_opencode_missing", '{"id":"deepseek-v4.1-flash"}', None, None, None, None, None,
                  1797328820000, 1797328830000, "C:\\work\\vlacky"),
             )
             con.execute(
                 "INSERT INTO session_v2 VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("ses_opencode_other", '{"id":"other-test"}', 1, 2, 3, 4, 5,
+                ("ses_opencode_other", '{"id":"glm-5.4"}', 1, 2, 3, 4, 5,
                  1797328840000, 1797328850000, "C:\\work\\other"),
             )
             for idx, msg_type in enumerate(("assistant", "assistant", "assistant", "compaction"), start=1):
@@ -246,7 +246,7 @@ class AgentMetricsTests(unittest.TestCase):
         by_hash = {row["session"]: row for row in rows}
         ok = by_hash[clients.hash_session_id("ses_opencode_fixture")]
         self.assertEqual(ok["status"], "ok")
-        self.assertEqual(ok["model"], "opencode-test")
+        self.assertEqual(ok["model"], "deepseek-v4.1-flash")
         self.assertEqual(ok["model_requests"], 4)
         self.assertEqual(ok["input_tokens"], 500)
         self.assertEqual(ok["output_tokens"], 60)
@@ -284,17 +284,17 @@ class AgentMetricsTests(unittest.TestCase):
              "recorded_at": 1797328800000000},
             {"record_type": "event", "id": "evt1", "payload_type": "runtime.session",
              "recorded_at": 1797328801000000,
-             "payload": {"event": {"kind": "model_completed", "model": "muse-test-model",
+             "payload": {"event": {"kind": "model_completed", "model": "muse-ember-1.1",
                          "usage": {"input_tokens": 100, "cached_tokens": 40, "cache_read_tokens": 40,
                                    "cache_write_tokens": 5, "output_tokens": 10, "reasoning_tokens": 3}}}},
             {"record_type": "event", "id": "evt1", "payload_type": "runtime.session",
              "recorded_at": 1797328801000000,
-             "payload": {"event": {"kind": "model_completed", "model": "muse-test-model",
+             "payload": {"event": {"kind": "model_completed", "model": "muse-ember-1.1",
                          "usage": {"input_tokens": 100, "cached_tokens": 40, "cache_read_tokens": 40,
                                    "cache_write_tokens": 5, "output_tokens": 10, "reasoning_tokens": 3}}}},
             {"record_type": "event", "id": "evt2", "payload_type": "runtime.session",
              "recorded_at": 1797328802000000,
-             "payload": {"event": {"kind": "model_completed", "model": "muse-test-model",
+             "payload": {"event": {"kind": "model_completed", "model": "muse-ember-1.1",
                          "usage": {"input_tokens": 200, "cached_tokens": 100, "cache_read_tokens": 100,
                                    "cache_write_tokens": 0, "output_tokens": 20, "reasoning_tokens": 7}}}},
             {"record_type": "event", "id": "tool1", "payload_type": "tool_batch.effect.started",
@@ -307,7 +307,7 @@ class AgentMetricsTests(unittest.TestCase):
             {"retained_marker": "frame", "retained_frame": "x", "recorded_at": 1797328860000000},
             {"record_type": "event", "id": "m1", "payload_type": "runtime.session",
              "recorded_at": 1797328861000000,
-             "payload": {"event": {"kind": "model_completed", "model": "muse-test-model",
+             "payload": {"event": {"kind": "model_completed", "model": "muse-ember-1.1",
                          "usage": {"input_tokens": 50, "cached_tokens": 10, "cache_read_tokens": 10,
                                    "cache_write_tokens": 0, "reasoning_tokens": 2}}}},
         ])
@@ -322,10 +322,10 @@ class AgentMetricsTests(unittest.TestCase):
                 );
             """)
             con.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        ("muse-ok", str(ok_file), "C:\\work\\vlacky", "meta", "muse-index-model",
+                        ("muse-ok", str(ok_file), "C:\\work\\vlacky", "meta", "muse-ember-1.0",
                          1797328790000000, 1797328803000000, 1, "valid", "session_jsonl"))
             con.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?)",
-                        ("muse-missing", str(missing_file), "C:\\work\\vlacky", "meta", "muse-index-model",
+                        ("muse-missing", str(missing_file), "C:\\work\\vlacky", "meta", "muse-ember-1.0",
                          1797328850000000, 1797328862000000, 1, "valid", "session_jsonl"))
             con.commit()
         finally:
@@ -338,7 +338,7 @@ class AgentMetricsTests(unittest.TestCase):
         by_hash = {row["session"]: row for row in rows}
         ok = by_hash[clients.hash_session_id("muse-ok")]
         self.assertEqual(ok["status"], "ok")
-        self.assertEqual(ok["model"], "muse-test-model")
+        self.assertEqual(ok["model"], "muse-ember-1.1")
         self.assertEqual(ok["model_requests"], 2)
         self.assertEqual(ok["input_tokens"], 160)  # (100-40) + (200-100)
         self.assertEqual(ok["cache_read_tokens"], 140)
@@ -427,7 +427,7 @@ class AgentMetricsTests(unittest.TestCase):
         write_lines(other, [
             {"type": "assistant", "sessionId": "ses-claude-fixture-other", "cwd": "C:\\work\\other",
              "timestamp": "2026-12-15T12:00:00Z",
-             "message": {"id": "m-other", "model": "claude-test",
+             "message": {"id": "m-other", "model": "claude-sonnet-5-5",
                          "usage": {"input_tokens": 1, "cache_creation_input_tokens": 0,
                                    "cache_read_input_tokens": 0, "output_tokens": 1,
                                    "output_tokens_details": {"thinking_tokens": 0}},
@@ -495,7 +495,7 @@ class AgentMetricsTests(unittest.TestCase):
              "timestamp": "2026-12-15T10:00:00Z",
              "message": {"id": "m1", "model": "PRIVATE_MODEL a@b.cz C:\\secret", "content": []}},
             {"type": "assistant", "sessionId": "ses-model", "timestamp": "2026-12-15T10:00:01Z",
-             "message": {"id": "m2", "model": "claude-test", "content": []}},
+             "message": {"id": "m2", "model": "claude-sonnet-5-5", "content": []}},
         ])
         out = self.root / "out-model.json"
         code, _ = run_cli(["--client", "claude", "--file", str(path), "--repo", "PRIVATE_REPO",
@@ -507,12 +507,16 @@ class AgentMetricsTests(unittest.TestCase):
         self.assertNotIn("a@b.cz", text)
         self.assertIs(document["selection"]["repo_filter"], True)
         self.assertNotIn("repo", document["selection"])
-        self.assertEqual(document["sessions"][0]["model"], "claude-test, unrecognized")
-        for label in ("claude-sonnet-5-5", "claude-opus-5-5[1m]", "gpt-6.2-sol", "muse-ember",
-                      "openrouter/deepseek-v4:free", "o3"):
+        self.assertEqual(document["sessions"][0]["model"], "claude-sonnet-5-5, unrecognized")
+        for label in ("claude-sonnet-5-5", "claude-opus-5-5[1m]", "gpt-6.2-sol", "muse-ember-1.1",
+                      "deepseek-v4.1-flash-free", "seaglass-alpha-free"):
             self.assertEqual(clients.model_label(label), label)
-        for label in ("john.doe", "users/name", "C:/private", "claude test", "gpt-" + "x" * 80):
-            self.assertEqual(clients.model_label(label), "unrecognized")
+        # A known family with an arbitrary suffix or prefix is free text too.
+        for label in ("gpt-alice", "claude-john.doe", "gpt-6.2-sol-alice", "other-PRIVATE", "o3x",
+                      "alice/gpt-6.2-sol", "gpt-6.2-sol:alice", "claude-sonnet-5-5[alice]", "GPT-6.2-SOL",
+                      "john.doe", "C:/private"):
+            self.assertEqual(clients.model_label(label), "unrecognized", label)
+        self.assertEqual(clients.model_label("gpt-alice, gpt-6.2-sol"), "gpt-6.2-sol, unrecognized")
 
     def test_optional_quota_snapshot_is_embedded_but_sanitized(self) -> None:
         claude_file = self._claude_fixture()

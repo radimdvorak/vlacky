@@ -42,8 +42,7 @@ V odpovědi u každé položky uveď stav; chybějící prvek označ jako mezeru
 
 CI (`ci-results`) pro přesný zdrojový SHA čte všechny stránky (`--paginate --slurp`) a `PASS` dá jen když:
 
-- doběhl úspěšně `release.yml` spuštěný `workflow_dispatch` (ten draft testuje, sestavuje a podepisuje) a jeho job `Podepsat a publikovat` (vytváří draft; samotný běh `publish-draft` ho přeskočí);
-- úspěšně proběhly oba joby `tests.yml`, `Hra (Godot, Windows)` a `Upload worker (Ubuntu)`, volané z vydání nebo z push běhu (push sám nestačí, čistě dokumentační commit vydání ho vynechá);
+- existuje úspěšný běh `release.yml` spuštěný `workflow_dispatch` a v jobech právě jeho posledního pokusu (`actions/runs/{id}/attempts/{n}/jobs`, stránkovaně) jsou úspěšné `Podepsat a publikovat` (vytváří draft; samotný běh `publish-draft` ho přeskočí), `Testy / Hra (Godot, Windows)` a `Testy / Upload worker (Ubuntu)`; stejnojmenné kontroly jiných běhů se nepočítají a joby z různých běhů se neskládají;
 - žádný běh ani job tohoto commitu (i z `build.yml` nebo `nightly.yml`) neselhal a nečeká.
 
 Selhání nebo čekání je `FAIL`; chybějící povinný důkaz, chybějící `total_count` nebo méně položek než `total_count` je `UNVERIFIED`. Draft z místního `tools/release.ps1` proto nemá CI `PASS`. Po přejmenování jobů uprav `Get-ReleaseVerifyRequiredCi` (test to hlídá).
