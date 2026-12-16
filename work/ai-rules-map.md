@@ -1,88 +1,88 @@
-# Mapa zachování pravidel (Maintenance VIII-B)
+# Rule preservation map (Maintenance VIII-B)
 
-Každé závazné pravidlo z původních `AGENTS.md` a `work/ai-workflow.md` má níže nové závazné umístění v povinném dokumentu (`AGENTS.md`, `work/ai-workflow.md`) nebo v tématicky povinné příručce (`docs/dev/*.md`, načítané podle tabulky v `AGENTS.md`). **Žádné pravidlo neskončilo jen v historii** — [work/ai-workflow-history.md](ai-workflow-history.md) je nepovinná a nezávislá.
+Every binding rule from the original `AGENTS.md` and `work/ai-workflow.md` has below a new binding location in a required document (`AGENTS.md`, `work/ai-workflow.md`) or in a topically required guide (`docs/dev/*.md`, loaded according to the table in `AGENTS.md`). **No rule ended up only in history** — [work/ai-workflow-history.md](ai-workflow-history.md) is optional and independent.
 
-Původní umístění odkazují na revize `6057a3e` a `1e397f7d`: oba soubory jsou v obou revizích totožné (ověřeno `git diff` prázdný, velikosti AGENTS.md 7 734 B, CLAUDE.md 524 B, ai-workflow.md 23 465 B), proto stačí jeden odkaz. Role: **V** = vedoucí, **P** = pracovník, **O** = oba, **R** = reviewer (dostává pravidla zadáním vedoucího). „Auto“ = klient načte `AGENTS.md` (u Claude Code přes `CLAUDE.md` import) při startu; `ai-workflow.md` čte vedoucí povinně celý před volbou modelu, delegováním a prvním zásahem do kódu a pracovník před prací povinné části níže.
+The original locations refer to revisions `6057a3e` and `1e397f7d`: both files are identical in both revisions (verified, `git diff` empty, sizes AGENTS.md 7,734 B, CLAUDE.md 524 B, ai-workflow.md 23,465 B), so one reference is enough. Roles: **L** = lead, **W** = worker, **B** = both, **R** = reviewer (receives the rules in the lead's brief). “Auto” = the client loads `AGENTS.md` (in Claude Code via the `CLAUDE.md` import) at startup; the lead must read `ai-workflow.md` in full before choosing a model, delegating and the first change to code, and the worker reads the required parts below before work.
 
-| # | Původní pravidlo (1e397f7d) | Nové závazné umístění | Role | Kdy načíst |
+| # | Original rule (1e397f7d) | New binding location | Role | When to load |
 |---|---|---|---|---|
-| R01 | Směr hry: bez bodů/proher/tlaku, stavění+hra souběžně, malé kroky, tablet | `AGENTS.md` „Směr hry“ | O | auto |
-| R02 | Vedoucí čte ai-workflow celý před volbou modelu/delegováním/1. zásahem; pracovník povinné části vč. `message_lead` | `AGENTS.md` úvod (výčet částí); `work/ai-workflow.md` celý (V) / povinné části (P) | V, P | před volbou modelu / před prací |
-| R03 | Povinné tematické příručky podle akce | `AGENTS.md` „Povinné načtení podle úkolu“ | O | před akcí |
-| R04 | Komunikace 1–2 věty, závěr s `soubor:řádek`, logy do chatu ne | `AGENTS.md` „Komunikace a předání“ | O | auto |
-| R05 | Report pracovníka; vedoucí shrnuje; selhání nezamlčuj | `AGENTS.md` „Komunikace a předání“ | O | P před reportem, V při převzetí |
-| R06 | **Vždy deleguj:** sdílená simulace, architektura, ukládání/formát světa, složité algoritmy/geometrie | `AGENTS.md` „Delegování a izolace“ (jediný zdroj) | V | při delegování (auto) |
-| R07 | Výjimka vedoucího: jen při splnění všech podmínek (příčina ověřená, kontext, lokální, nízké riziko, jednoduché ověření, režie) | `work/ai-workflow.md` §2.1 | V | před vlastním zásahem |
-| R08 | Výslovný souhlas uživatele: merge, verze, tag, vydání, placené kredity/Extra Usage, změna účtu, placené API | `AGENTS.md` „Delegování a izolace“; `work/ai-workflow.md` §2.9, §3.6.3 | V | před akcí |
-| R09 | Větší změna vzhledu/herních pravidel: krátký plán + schválení | `AGENTS.md` „Delegování a izolace“; `work/ai-workflow.md` §4 | V | před změnou |
-| R10 | Zápis jen ve vlastním worktree, jeden pisatel na větev/worktree | `AGENTS.md` „Delegování a izolace“; `work/ai-workflow.md` §2.7, §3.7 „Izolace“ | O | před zápisem (auto) |
-| R11 | Dokumentace: README/PRIVACY/PLAN/CHANGELOG; ARCHITECTURE při změně hranic/`VERSION` | `AGENTS.md` „Dokumentace“ | O | před změnou kódu/dokumentace |
-| R12 | CI `paths-ignore` jen docs; bez `[skip ci]`; produkce musí projít ověřením; docs-only bez herních testů | `AGENTS.md` „Ověřování“ | O | auto / před push |
-| R13 | Profil dotčené oblasti přes `run.ps1`; `Full` kdy; ne `Quick` před potřebným `Full` | `AGENTS.md` „Ověřování“; profily v `docs/dev/testing.md` | O | před testem |
-| R14 | Úspěšný běh neopakuj bez změny/selhání/pochybnosti; nové kontroly jen nové chování/regrese do existující sady | `AGENTS.md` „Ověřování“ | O | před testem |
-| R15 | Testy nikdy `user://world.json`; běžné sady `persistence_enabled = false` | `AGENTS.md` „Ověřování“ | O | před testem |
-| R16 | Po přidání `.gd`/assetu `--headless --import`, kontrola `git status`, commit `.uid`/`.import` | `AGENTS.md` „Ověřování“; `work/ai-workflow.md` §2.7 | P | před předáním |
-| R17 | Render vzhledu s `model_lod_enabled = true`; varianty s LOD u vozidel | `AGENTS.md` „Ověřování“; `docs/dev/testing.md` | P | před rendrem/testem |
-| R18 | `Simulation`/`Story` průzkumné mimo `Full`; nenulový ≠ úspěch | `AGENTS.md` „Ověřování“; `docs/dev/testing.md` | O | před simulací |
-| R19 | Engine: `-Godot`, `GODOT_CONSOLE`, PATH | `AGENTS.md` „Ověřování“ | P | před během |
-| R20 | `-KeepInstalled` vždy; benchmark `cz.vlacky.hra.benchmark` neodinstalovávat; `-Device` při více zařízeních | `AGENTS.md` „Měření na tabletu a telefonu“; `docs/dev/android-perf.md` | P | před měřením |
-| R21 | Oznámení Family Linku zapnutá; potlačení neověřené do potvrzení na tabletu | `AGENTS.md` „Měření na tabletu a telefonu“; `docs/dev/android-perf.md` | P | před měřením |
-| R22 | P95: A7 ≤ 40 ms, G73 a PC ≤ 33,3 ms; průměr/výjimky zvlášť; pevný krok jen diagnostika; vozidla rozjeď | `AGENTS.md` „Měření na tabletu a telefonu“; `docs/dev/android-perf.md` | P | při měření |
-| R23 | Nový objekt: 4 období 2D+3D, LOD, sníh, barvy rostlin, sdílené LOD cesty, živý stav mimo podpis | `AGENTS.md` „Nové objekty“; checklist `docs/dev/release-and-hygiene.md` | P | před přidáním objektu |
-| R24 | Temp jen `%TEMP%\vlacky-*`; mazat jen vlastní, < 30 min nechat; `user://`/main nikdy; worktree `remove`+`prune` | `AGENTS.md` „Úklid a temp“; `docs/dev/release-and-hygiene.md` | O | před úklidem |
-| R25 | `CHANGELOG.md` `[Nevydáno]` hráčsky; vydání jen na pokyn, primárně Actions, limity 140/2000 | `AGENTS.md` „Novinky a vydání“; `docs/dev/release-and-hygiene.md` | V | před vydáním |
-| R26 | Volba modelu podle úlohy/dostupnosti/kvót; pořadí = preference, ne posloupnost | `work/ai-workflow.md` §1 úvod, §2.1 | V | při delegování |
-| R27 | Výchozí sestava: Neon Medium vedoucí (High komplexnější), Ember Max pracovník, Sol Medium reviewer | `work/ai-workflow.md` §1, §3.1 (odkaz z `AGENTS.md`) | V | při volbě (auto přes povinné načtení) |
-| R28 | Rezervy (Hydrogen, Terra, Haiku, Sonnet, Opus) × vhodnost a sdílené kapacity | `work/ai-workflow.md` §1 tabulka | V | při volbě |
-| R29 | DeepSeek/OpenCode Go: po skončení předplatného (konec 17. 12. 2026) vynech automaticky | `work/ai-workflow.md` §1 (podmíněná věta); detail v historii | V | při volbě |
-| R30 | Náročný návrh/diagnostika silným modelem (i když Medium nestačí → High); Sol High jen náročné (kvóta) | `work/ai-workflow.md` §2.2 | V | při potřebě |
-| R31 | Review: Sol Medium primární; `readOnly`, čistý kontext + diff; reviewer neopravuje; po opravě závažných výslovně opakované nezávislé review; jiná rodina za Sol-implementátora; náhradník = neimplementátor s kapacitou do obnovy pro celý rozsah; triviální/docs vedoucím; vedoucí odpovídá za relevanci; pravidla reviewerovi předává v zadání | `work/ai-workflow.md` §2.3 | V, R | V před review; R v zadání |
-| R32 | Vzhled/screenshoty posuzuje uživatel, agent neschvaluje | `work/ai-workflow.md` §2.4 | V, P | před hodnocením vzhledu |
-| R33 | Benchmarky/ověření pracovníkem; čísla neupravovat odhadem | `work/ai-workflow.md` §2.5 | P | před měřením |
-| R34 | PC v rozlišení zařízení před zařízením; náhled nenahrazuje zařízení | `docs/dev/android-perf.md` „Příprava snímku…“; odkaz `work/ai-workflow.md` §2.5 | P | před přípravou snímku |
-| R35 | **Eskalace (jedna věta):** nejasná příčina / zásah do společné architektury / nelze ověřit / po 2 cílených iteracích přetrvává → změň postup nebo eskaluj; geometrie/matematika/rizika včas na Opus/Sol/Neon High (i když Medium nestačí) | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“; spouštěče i §2.6 | V, P | při spouštěči |
-| R36 | Pracovní model nezakládá refaktoring „na zkoušku“ | `work/ai-workflow.md` §2.6 | P, V | při neřešitelné chybě |
-| R37 | Jedna větev = jeden agent bez paralelních zápisů | `AGENTS.md` „Delegování a izolace“ (auto, ř. 34); `work/ai-workflow.md` §2.7 | O | auto |
-| R38 | Před předáním čistý/commitnutý strom vč. `.uid`/`.import` | `work/ai-workflow.md` §2.7 | P | před předáním |
-| R39 | Předání: větev + SHA/revize, změny, testy/měření, rizika; bez toho se nepřebírá | `work/ai-workflow.md` §2.8 | P, V | P před reportem, V při převzetí |
-| R40 | Merge/vydání jen na pokyn (testy ani dokumentace nejsou souhlas) | `work/ai-workflow.md` §2.9; `AGENTS.md` R08 | V | před merge |
-| R41 | Výběr pracovníka vedoucím; volbu uživatele respektuj; přímé zadání pracovníkovi povoleno | `work/ai-workflow.md` §3.1 | V | při delegování |
-| R42 | Deleguj Relay vlákny dle `list_agents` bez rutinního dotazu; jen aktivní předplatná, ne placené API; vlákna ≠ subagenti, schvalování Relay | `work/ai-workflow.md` §3.1 | V | při delegování |
-| R43 | Jen nabízené reasoning; nezvyšuj bez důvodu; sleduj spotřebu na úkol | `work/ai-workflow.md` §3.2 | V | při delegování |
-| R44 | Na začátku většího úkolu/při změně ověř `list_agents` + `usage_limits` | `work/ai-workflow.md` §3.3 | V | na začátku / při změně |
-| R45 | Instalace/model/neznámá kvóta ≠ předplatné; jen předplacené účty bez auto-kreditů; neověřitelné → ověřený účet | `work/ai-workflow.md` §3.3 | V | při volbě modelu |
-| R46 | Stav potvrď s uživatelem jednou při změně; neaktivní předplatné i nepřihlášeného agenta vynech; Claude nepovinný | `work/ai-workflow.md` §3.3 | V | při změně stavu |
-| R47 | Rezerva tempa: vzorec, okno, pojistky krátkého okna (Muse 5h + týden) | `work/ai-workflow.md` §3.4 | V | při volbě |
-| R48 | Preferuj vyšší rezervu z jiného předplatného; samostatné limity jednotlivých modelů; kvóty opakovaně nesleduj; review jinou rodinou | `work/ai-workflow.md` §3.4 | V | při volbě |
-| R49 | Antigravity třetí strany: jen alternativní review/eskalace, ne rutina; Sonnet výchozí, Opus jen riziko | `work/ai-workflow.md` §3.5 | V | při volbě/review |
-| R50 | Kvótu Antigravity nezjišťuj neoficiálně; neznámá ≠ nulová ani neomezená; u snímku čas pořízení + čas obnovy okna | `work/ai-workflow.md` §3.5, §3.6.1 | V | při volbě |
-| R51 | Fallback: vyčerpání → předej s nálezy, neopakuj slepě; placené jen se souhlasem; bez modelu informuj; náhradní reviewer = neimplementátor s kapacitou do obnovy pro celý rozsah | `work/ai-workflow.md` §3.6 | V | při chybě limitu |
-| R52 | Zadání: cíl, revize, soubory/hypotézy, omezení, ověření, výstup; bez celé historie; u klienta Muse (bez automatického načtení `AGENTS.md`) zadání začíná pokynem přečíst `AGENTS.md` a povinné části workflow | `work/ai-workflow.md` §3.7 „Zadání“ | V, P | V při delegování, P při startu |
-| R53 | **Výchozí revize:** vedoucí `git fetch`+ověř `origin/main`, SHA ve zadání; pracovník porovná `HEAD` s přiděleným SHA; vedoucí ověří výsledný diff proti `merge-base`; bezpečná náprava | `work/ai-workflow.md` §3.7 „Výchozí revize“; krátce `AGENTS.md` úvod | V, P | V před etapou/při převzetí, P při startu |
-| R54 | Podklady statického review (rozsah/SHA/diff/soubory); chybějící = neověřené | `work/ai-workflow.md` §3.7 „Podklady“ | V, R | V před review |
-| R55 | Izolace zápisu ve worktree; před převzetím čistý strom + commit | `work/ai-workflow.md` §3.7 „Izolace“ | O | před zápisem/převzetím |
-| R56 | Počet agentů zpravidla 1 (max 2), bez rekurze; advisor jen obtíže, běžně bez kódu | `work/ai-workflow.md` §3.7 „Počet agentů“ | V | při delegování |
-| R57 | Spotřeba: šetři kontext/požadavky/tokeny; bez re-skenů, logů, rutinních reviewerů | `work/ai-workflow.md` §3.7 „Spotřeba“, §3.9 | V | průběžně |
-| R58 | Převzetí: vyčkej, report, `read_thread` cíleně; ověř diff proti výchozí revizi | `work/ai-workflow.md` §3.8 úvod | V | při převzetí |
-| R59 | Rizikovější změnu vedoucího reviewuje jiný; kosmetiku lze bez review | `work/ai-workflow.md` §3.8 úvod | V | před merge |
-| R60 | Potvrzené nálezy opraví původní pracovník (nebo jiný dle kapacity) | `work/ai-workflow.md` §3.8 úvod | V | po review |
-| R61 | Měřitelná akceptační kritéria (tolerance, testy/profily, hotovo) | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | V, P | V v zadání, P při práci |
-| R62 | Hotovo = commit + doběhlé testy; žádné sliby budoucích výsledků | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | P, V | P před reportem, V při převzetí |
-| R63 | Timeouty Full: rozhoduje sekvenční A/B `-Jobs 1` | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | V, P | při timeoutu |
-| R64 | Uvedené vizuální postupy (cull rendery, kontaktní tabule) bez `--headless`; headless testy/`--import` nedotčeny | `docs/dev/testing.md` (cull + b1 tabule); `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | P | před vizuálním postupem |
-| R65 | Průběžné rendery a limit iterací u vizuálního ladění | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | V, P | během ladění |
-| R66 | Zjednodušit místo záplatování okrajových případů | `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | V, P | při opravách |
-| R67 | Měření A7 rozložené v čase + A/B + snímky nad limitem | `docs/dev/android-perf.md` „Časování měření“ (rozložení v čase); `work/ai-workflow.md` §3.8 „Praktické závěry (pracovník)“ | P | při měření |
-| R68 | Vedoucí ověřuje stav (`git status`/`log`, procesy, `results.json` + stáří vůči commitu a počet kontrol); blokující čekání | `work/ai-workflow.md` §3.8 „Praktické závěry (vedoucí)“ | V | při převzetí |
-| R69 | Po pádu vlákna ověř diff, commit vedoucím, Full na integraci | `work/ai-workflow.md` §3.8 „Praktické závěry (vedoucí)“ | V | po pádu/akceptaci diffu |
-| R70 | Review výkonových úprav hledá souběhy async načítání | `work/ai-workflow.md` §3.8 „Praktické závěry (vedoucí)“ | V, R | při review |
-| R71 | Čekání `wait_for_threads` 600 s jen pokud to verze Relay umí; po timeoutu čekej dál bez reanalýzy/pollingu; report jen při nové relevantní informaci | `work/ai-workflow.md` §3.9 | V | během delegování |
-| R72 | `message_lead` jen překážka; `read_thread` cíleně; po dokončení diff + review; testy neopakuj | `work/ai-workflow.md` §3.9 (povinná část i pro P, `AGENTS.md` úvod) | V, P | během spolupráce |
-| R73 | Průběh: plán u vzhledu/pravidel, review, souhlas; měření do `work/`, novinky CHANGELOG, otevřené PLAN | `work/ai-workflow.md` §4 | V | průběžně |
-| R74 | Údržba instrukcí: konsolidovat do pravidel + historie, metriky do `maintenance-viii.md` (nové VIII-B) | `work/ai-workflow.md` §4; odkaz `AGENTS.md` „Dokumentace“ | V, P | při změně instrukcí |
-| R75 | Claude: deleguj Relay vlákny (`start_threads`, worktree), ne nativními subagenty | `CLAUDE.md` | Claude | auto |
-| R76 | Claude: „udělej/deleguj“ neznamená volnost mimo pravidla | `CLAUDE.md` | Claude | auto |
-| R77 | Claude: komunikace a texty hry česky | `CLAUDE.md` | Claude | auto |
-| R78 | Jazyk (experiment VIII-E, ne A/B): s uživatelem česky; zadání, koordinace, stavové/předávací reporty, review zadání i výsledků anglicky; projektová dokumentace a texty hry česky; identifikátory/chyby/citace a české herní texty verbatim; AGENTS.md/CLAUDE.md/docs se nepřekládají | `work/ai-workflow.md` §3.7 „Jazyk“ | V, P, R | při komunikaci, reportu a review |
+| R01 | Game direction: no points/losing/pressure, building+play at the same time, small steps, tablet | `AGENTS.md` “Game direction” | B | auto |
+| R02 | Lead reads ai-workflow in full before choosing a model/delegating/1st change; worker the required parts incl. `message_lead` | `AGENTS.md` intro (list of parts); `work/ai-workflow.md` in full (L) / required parts (W) | L, W | before model choice / before work |
+| R03 | Required topic guides by action | `AGENTS.md` “Required reading by task” | B | before the action |
+| R04 | Communication 1–2 sentences, conclusion with `file:line`, no logs in chat | `AGENTS.md` “Communication and handoff” | B | auto |
+| R05 | Worker's report; lead summarizes; do not conceal failures | `AGENTS.md` “Communication and handoff” | B | W before report, L on acceptance |
+| R06 | **Always delegate:** shared simulation, architecture, saving/world format, complex algorithms/geometry | `AGENTS.md` “Delegation and isolation” (only source) | L | when delegating (auto) |
+| R07 | Lead's exception: only if all conditions are met (cause verified, context, local, low risk, simple verification, overhead) | `work/ai-workflow.md` §2.1 | L | before own change |
+| R08 | User's explicit consent: merge, version, tag, release, paid credits/Extra Usage, account change, paid API | `AGENTS.md` “Delegation and isolation”; `work/ai-workflow.md` §2.9, §3.6.3 | L | before the action |
+| R09 | Larger change to looks/game rules: short plan + approval | `AGENTS.md` “Delegation and isolation”; `work/ai-workflow.md` §4 | L | before the change |
+| R10 | Write only in own worktree, one writer per branch/worktree | `AGENTS.md` “Delegation and isolation”; `work/ai-workflow.md` §2.7, §3.7 “Isolation” | B | before writing (auto) |
+| R11 | Documentation: README/PRIVACY/PLAN/CHANGELOG; ARCHITECTURE on a change of boundaries/`VERSION` | `AGENTS.md` “Documentation” | B | before changing code/documentation |
+| R12 | CI `paths-ignore` only docs; no `[skip ci]`; production must pass verification; docs-only without game tests | `AGENTS.md` “Verification” | B | auto / before push |
+| R13 | Profile of the affected area via `run.ps1`; when `Full`; no `Quick` before a needed `Full` | `AGENTS.md` “Verification”; profiles in `docs/dev/testing.md` | B | before testing |
+| R14 | Do not repeat a successful run without change/failure/doubt; new checks only new behavior/regression into an existing suite | `AGENTS.md` “Verification” | B | before testing |
+| R15 | Tests never `user://world.json`; regular suites `persistence_enabled = false` | `AGENTS.md` “Verification” | B | before testing |
+| R16 | After adding `.gd`/asset `--headless --import`, check `git status`, commit `.uid`/`.import` | `AGENTS.md` “Verification”; `work/ai-workflow.md` §2.7 | W | before handoff |
+| R17 | Look render with `model_lod_enabled = true`; LOD variants for vehicles | `AGENTS.md` “Verification”; `docs/dev/testing.md` | W | before render/test |
+| R18 | `Simulation`/`Story` exploratory outside `Full`; non-zero ≠ success | `AGENTS.md` “Verification”; `docs/dev/testing.md` | B | before simulation |
+| R19 | Engine: `-Godot`, `GODOT_CONSOLE`, PATH | `AGENTS.md` “Verification” | W | before a run |
+| R20 | `-KeepInstalled` always; do not uninstall benchmark `cz.vlacky.hra.benchmark`; `-Device` with multiple devices | `AGENTS.md` “Measuring on tablet and phone”; `docs/dev/android-perf.md` | W | before measuring |
+| R21 | Family Link notifications on; suppression unverified until confirmed on the tablet | `AGENTS.md` “Measuring on tablet and phone”; `docs/dev/android-perf.md` | W | before measuring |
+| R22 | P95: A7 ≤ 40 ms, G73 and PC ≤ 33.3 ms; average/outliers separately; fixed step only diagnostic; start vehicles moving | `AGENTS.md` “Measuring on tablet and phone”; `docs/dev/android-perf.md` | W | when measuring |
+| R23 | New object: 4 seasons 2D+3D, LOD, snow, plant colors, shared LOD paths, live state outside the signature | `AGENTS.md` “New objects”; checklist `docs/dev/release-and-hygiene.md` | W | before adding an object |
+| R24 | Temp only `%TEMP%\vlacky-*`; delete only your own, keep < 30 min; `user://`/main never; worktree `remove`+`prune` | `AGENTS.md` “Cleanup and temp”; `docs/dev/release-and-hygiene.md` | B | before cleanup |
+| R25 | `CHANGELOG.md` `[Nevydáno]` for players; release only on instruction, primarily Actions, limits 140/2000 | `AGENTS.md` “News and releases”; `docs/dev/release-and-hygiene.md` | L | before release |
+| R26 | Model choice by task/availability/quotas; order = preference, not a sequence | `work/ai-workflow.md` §1 intro, §2.1 | L | when delegating |
+| R27 | Default lineup: Neon Medium lead (High more complex), Ember Max worker, Sol Medium reviewer | `work/ai-workflow.md` §1, §3.1 (link from `AGENTS.md`) | L | at choice (auto via required reading) |
+| R28 | Reserves (Hydrogen, Terra, Haiku, Sonnet, Opus) × suitability and shared capacities | `work/ai-workflow.md` §1 table | L | at choice |
+| R29 | DeepSeek/OpenCode Go: skip automatically after the subscription ends (end 17. 12. 2026) | `work/ai-workflow.md` §1 (conditional sentence); detail in history | L | at choice |
+| R30 | Demanding design/diagnostics with a strong model (also when Medium is not enough → High); Sol High only demanding (quota) | `work/ai-workflow.md` §2.2 | L | when needed |
+| R31 | Review: Sol Medium primary; `readOnly`, clean context + diff; reviewer does not fix; after fixing serious findings explicitly a repeated independent review; different family for a Sol implementer; substitute = non-implementer with capacity until reset for the whole scope; trivial/docs by the lead; lead responsible for relevance; passes rules to the reviewer in the brief | `work/ai-workflow.md` §2.3 | L, R | L before review; R in the brief |
+| R32 | The user judges looks/screenshots, the agent does not approve | `work/ai-workflow.md` §2.4 | L, W | before judging looks |
+| R33 | Benchmarks/verification by a worker; do not adjust numbers by estimate | `work/ai-workflow.md` §2.5 | W | before measuring |
+| R34 | PC at device resolution before the device; a preview does not replace the device | `docs/dev/android-perf.md` “Preparing a frame…”; reference `work/ai-workflow.md` §2.5 | W | before preparing a frame |
+| R35 | **Escalation (one sentence):** unclear cause / change to shared architecture / cannot be verified / persists after 2 targeted iterations → change approach or escalate; geometry/math/risks early to Opus/Sol/Neon High (also when Medium is not enough) | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)”; triggers also §2.6 | L, W | on a trigger |
+| R36 | A worker model does not start a refactoring “as a trial” | `work/ai-workflow.md` §2.6 | W, L | on an unsolvable bug |
+| R37 | One branch = one agent without parallel writes | `AGENTS.md` “Delegation and isolation” (auto, l. 35); `work/ai-workflow.md` §2.7 | B | auto |
+| R38 | Clean/committed tree incl. `.uid`/`.import` before handoff | `work/ai-workflow.md` §2.7 | W | before handoff |
+| R39 | Handoff: branch + SHA/revision, changes, tests/measurements, risks; without this not accepted | `work/ai-workflow.md` §2.8 | W, L | W before report, L on acceptance |
+| R40 | Merge/release only on instruction (neither tests nor documentation are consent) | `work/ai-workflow.md` §2.9; `AGENTS.md` R08 | L | before merge |
+| R41 | Worker chosen by the lead; respect the user's choice; direct assignment to a worker allowed | `work/ai-workflow.md` §3.1 | L | when delegating |
+| R42 | Delegate by Relay threads per `list_agents` without routinely asking; only active subscriptions, not paid API; threads ≠ subagents, Relay approvals | `work/ai-workflow.md` §3.1 | L | when delegating |
+| R43 | Only offered reasoning; do not raise without reason; watch consumption per task | `work/ai-workflow.md` §3.2 | L | when delegating |
+| R44 | At the start of a larger task/on a change, check `list_agents` + `usage_limits` | `work/ai-workflow.md` §3.3 | L | at start / on change |
+| R45 | Installation/model/unknown quota ≠ subscription; only prepaid accounts without auto-credits; unverifiable → verified account | `work/ai-workflow.md` §3.3 | L | at model choice |
+| R46 | Confirm state with the user once on a change; skip an inactive subscription and a not-logged-in agent; Claude not mandatory | `work/ai-workflow.md` §3.3 | L | on a state change |
+| R47 | Pace reserve: formula, window, short-window safeguards (Muse 5h + weekly) | `work/ai-workflow.md` §3.4 | L | at choice |
+| R48 | Prefer a higher reserve from a different subscription; separate limits of individual models; do not check quotas repeatedly; review by a different family | `work/ai-workflow.md` §3.4 | L | at choice |
+| R49 | Antigravity third parties: only alternative review/escalation, not routine; Sonnet default, Opus only risk | `work/ai-workflow.md` §3.5 | L | at choice/review |
+| R50 | Do not determine the Antigravity quota unofficially; unknown ≠ zero nor unlimited; for a snapshot, capture time + window reset time | `work/ai-workflow.md` §3.5, §3.6.1 | L | at choice |
+| R51 | Fallback: exhaustion → hand over with findings, do not retry blindly; paid only with consent; without a model, inform; substitute reviewer = non-implementer with capacity until reset for the whole scope | `work/ai-workflow.md` §3.6 | L | on a limit error |
+| R52 | Brief: goal, revision, files/hypotheses, constraints, verification, output; without the whole history; for the Muse client (no automatic loading of `AGENTS.md`) the brief begins with an instruction to read `AGENTS.md` and the required workflow parts | `work/ai-workflow.md` §3.7 “Task brief” | L, W | L when delegating, W at start |
+| R53 | **Base revision:** lead `git fetch`+verify `origin/main`, SHA in the brief; worker compares `HEAD` with the assigned SHA; lead verifies the resulting diff against `merge-base`; safe remedy | `work/ai-workflow.md` §3.7 “Base revision”; briefly `AGENTS.md` intro | L, W | L before a stage/on acceptance, W at start |
+| R54 | Static review materials (scope/SHA/diff/files); missing = unverified | `work/ai-workflow.md` §3.7 “Materials” | L, R | L before review |
+| R55 | Write isolation in a worktree; clean tree + commit before acceptance | `work/ai-workflow.md` §3.7 “Isolation” | B | before writing/accepting |
+| R56 | Number of agents usually 1 (max 2), no recursion; advisor only for difficulties, normally without code | `work/ai-workflow.md` §3.7 “Number of agents” | L | when delegating |
+| R57 | Consumption: save context/requests/tokens; no re-scans, logs, routine reviewers | `work/ai-workflow.md` §3.7 “Consumption”, §3.9 | L | ongoing |
+| R58 | Acceptance: wait, report, `read_thread` selectively; verify the diff against the base revision | `work/ai-workflow.md` §3.8 intro | L | on acceptance |
+| R59 | A riskier change by the lead is reviewed by someone else; cosmetics may go without review | `work/ai-workflow.md` §3.8 intro | L | before merge |
+| R60 | Confirmed findings fixed by the original worker (or another per capacity) | `work/ai-workflow.md` §3.8 intro | L | after review |
+| R61 | Measurable acceptance criteria (tolerance, tests/profiles, done) | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | L, W | L in the brief, W during work |
+| R62 | Done = commit + finished tests; no promises of future results | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | W, L | W before report, L on acceptance |
+| R63 | Full timeouts: sequential A/B `-Jobs 1` decides | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | L, W | on a timeout |
+| R64 | Listed visual procedures (cull renders, contact sheets) without `--headless`; headless tests/`--import` unaffected | `docs/dev/testing.md` (cull + b1 sheets); `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | W | before a visual procedure |
+| R65 | Renders as you go and an iteration limit for visual tuning | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | L, W | during tuning |
+| R66 | Simplify instead of patching edge cases | `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | L, W | when fixing |
+| R67 | A7 measurement spread over time + A/B + frames over the limit | `docs/dev/android-perf.md` “Measurement timing” (spread over time); `work/ai-workflow.md` §3.8 “Practical conclusions (worker)” | W | when measuring |
+| R68 | Lead verifies the state (`git status`/`log`, processes, `results.json` + age relative to the commit and number of checks); blocking wait | `work/ai-workflow.md` §3.8 “Practical conclusions (lead)” | L | on acceptance |
+| R69 | After a thread crash verify the diff, commit by the lead, Full at integration | `work/ai-workflow.md` §3.8 “Practical conclusions (lead)” | L | after a crash/diff acceptance |
+| R70 | Review of performance changes looks for async loading races | `work/ai-workflow.md` §3.8 “Practical conclusions (lead)” | L, R | during review |
+| R71 | Waiting `wait_for_threads` 600 s only if the Relay version supports it; after a timeout keep waiting without re-analysis/polling; report only on new relevant information | `work/ai-workflow.md` §3.9 | L | while delegating |
+| R72 | `message_lead` only for a blocker; `read_thread` selectively; after completion diff + review; do not repeat tests | `work/ai-workflow.md` §3.9 (required part also for W, `AGENTS.md` intro) | L, W | during collaboration |
+| R73 | Process: plan for looks/rules, review, consent; measurements to `work/`, news to CHANGELOG, open items to PLAN | `work/ai-workflow.md` §4 | L | ongoing |
+| R74 | Instruction maintenance: consolidate into rules + history, metrics into `maintenance-viii.md` (new in VIII-B) | `work/ai-workflow.md` §4; reference `AGENTS.md` “Documentation” | L, W | when changing instructions |
+| R75 | Claude: delegate by Relay threads (`start_threads`, worktree), not native subagents | `CLAUDE.md` | Claude | auto |
+| R76 | Claude: “do/delegate” does not mean freedom outside the rules | `CLAUDE.md` | Claude | auto |
+| R77 | Claude: communication with the user and game texts in Czech; agent communication and developer documentation in English | `CLAUDE.md` | Claude | auto |
+| R78 | Language (permanent standard): English for agent-to-agent communication (briefs, delegation, coordination, status/handoff reports, review briefs and results) and developer documentation (incl. future code comments, gradually, no bulk translation); Czech for game texts, user documentation, `CHANGELOG.md`, the lead's communication with the user and final reports to the user; `README.md`/`PRIVACY.md` bilingual; identifiers/errors/quotes and Czech in-game strings verbatim; historical materials translated only if still needed; whole documents and long reports not translated without reason | `AGENTS.md` “Communication and handoff” (short statement); `work/ai-workflow.md` §3.7 “Language” (detail) | L, W, R | auto; during communication, reporting and review |
 
-Poznámka k výřezům pracovníka: pracovník povinně čte kromě `AGENTS.md` §2 body 7–8 (R37–R39), odrážky §3.7 „Zadání“/„Výchozí revize“/„Izolace“ (R52, R53, R55), úvod §3.8 (R58–R60), „Praktické závěry — pro pracovníka i vedoucího“ (R35, R61–R67) a odrážku §3.9 `message_lead`/`read_thread` (R72); přesná definice řádků a bajtů je v sekci VIII-B výsledků v [work/maintenance-viii.md](maintenance-viii.md). Vedoucí čte `ai-workflow.md` celý před volbou modelu/delegováním, takže ostatní řádky načítá včas podle sloupce „Kdy načíst“.
+Note on worker cuts: besides `AGENTS.md`, the worker must read §2 points 7–8 (R37–R39), the §3.7 bullets “Task brief”/“Base revision”/“Isolation” (R52, R53, R55), the §3.8 intro (R58–R60), “Practical conclusions — for worker and lead” (R35, R61–R67) and the §3.9 bullet `message_lead`/`read_thread` (R72); the exact definition of lines and bytes is in the VIII-B results section in [work/maintenance-viii.md](maintenance-viii.md). The lead reads `ai-workflow.md` in full before choosing a model/delegating, so the lead loads the other rows in time according to the “When to load” column.
