@@ -534,6 +534,57 @@ exit 0
     Assert-Import ($handleIndex -ge 0 -and $startIndex -gt $handleIndex -and $stopIndex -gt $startIndex) ("Process handle must be opened before identity/StartTime verification and stop; events: " + ($events -join ','))
     Write-Output 'PASS 2n: process handle retained before identity verification and stop'
 
+    # 2o. Negative: .Handle can return $null or IntPtr.Zero without throwing (protected process).
+    # A still-present process whose handle cannot be opened must make cleanup unverified (false)
+    # and must not reach StartTime verification or Stop-Process.
+    foreach ($badHandle in @($null, [IntPtr]::Zero)) {
+        $script:fakeProcessStart = [DateTime]::UtcNow.AddMinutes(-2)
+        $script:fakeRootStart = $script:fakeProcessStart.AddSeconds(-5)
+        $script:fakeEvents = [Collections.Generic.List[string]]::new()
+        $script:fakeHandleReturn = $badHandle
+        $script:fakeProcess = [pscustomobject]@{ Id = 424243; HasExited = $false }
+        Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name Handle -Value { $script:fakeEvents.Add('handle'); return $script:fakeHandleReturn }
+        Add-Member -InputObject $script:fakeProcess -MemberType ScriptProperty -Name StartTime -Value { $script:fakeEvents.Add('starttime'); return $script:fakeProcessStart }
+        function Get-Process {
+            [CmdletBinding()]
+            param([int]$Id, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            if ($Id -eq 424243) { return $script:fakeProcess }
+            return $null
+        }
+        function Get-CimInstance {
+            [CmdletBinding()]
+            param([string]$ClassName, $Property, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            return @([pscustomobject]@{ ProcessId = 424243; ParentProcessId = 987654; CreationDate = $script:fakeProcessStart })
+        }
+        function Stop-Process {
+            [CmdletBinding()]
+            param($InputObject, [switch]$Force, [Parameter(ValueFromRemainingArguments = $true)]$Rest)
+            $script:fakeEvents.Add('stop')
+        }
+        $rootResult = $true
+        $childResult = $true
+        $events = @()
+        $previousWarning = $WarningPreference
+        $WarningPreference = 'SilentlyContinue'
+        try {
+            $rootResult = Stop-GodotProcessTree -RootId 424243 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeProcessStart
+            $childResult = Stop-GodotProcessTree -RootId 987654 -TimeoutMilliseconds 2000 -RootStartTime $script:fakeRootStart
+        } finally {
+            $WarningPreference = $previousWarning
+            Remove-Item -Path 'Function:\Get-Process' -ErrorAction SilentlyContinue
+            Remove-Item -Path 'Function:\Get-CimInstance' -ErrorAction SilentlyContinue
+            Remove-Item -Path 'Function:\Stop-Process' -ErrorAction SilentlyContinue
+            $events = @($script:fakeEvents.ToArray())
+        }
+        $handleCount = @($events | Where-Object { $_ -eq 'handle' }).Count
+        $startCount = @($events | Where-Object { $_ -eq 'starttime' }).Count
+        $stopCount = @($events | Where-Object { $_ -eq 'stop' }).Count
+        Remove-Variable -Name fakeProcessStart, fakeRootStart, fakeEvents, fakeHandleReturn, fakeProcess -Scope Script -ErrorAction SilentlyContinue
+        Assert-Import (-not $rootResult -and -not $childResult) 'A still-present process without a non-zero handle must leave cleanup unverified (false), not cleaned up.'
+        Assert-Import ($handleCount -ge 2 -and $startCount -eq 0 -and $stopCount -eq 0) ("Null/zero handle must short-circuit before StartTime and Stop-Process; events: " + ($events -join ','))
+    }
+    Write-Output 'PASS 2o: null/zero process handle makes cleanup unverified and never reaches stop'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'

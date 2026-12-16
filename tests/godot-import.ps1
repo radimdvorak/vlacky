@@ -614,27 +614,74 @@ function Get-GodotProcessTreeEntries([int]$RootId, $RootStartTime = $null, $Root
     return [pscustomobject]@{ State = 'verified'; Entries = @($entries.Values); Error = '' }
 }
 
+# Opens a non-zero native process handle for a still-present process. Get-Process objects do not
+# cache the handle, and `.Handle` may return $null or IntPtr.Zero without throwing (for example
+# for a protected process). A process that is gone is 'gone'; a still-present process whose handle
+# cannot be opened is 'unopened' and must make cleanup unverified rather than silently skipped.
+function Get-GodotOpenedProcess([int]$ProcessId) {
+    $process = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    if ($null -eq $process) {
+        return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+    }
+    $handle = $null
+    $handleError = ''
+    try {
+        $handle = $process.Handle
+    } catch {
+        $handleError = $_.Exception.Message
+    }
+    $validHandle = $false
+    if ($null -ne $handle) {
+        if ($handle -is [IntPtr]) {
+            $validHandle = ($handle -ne [IntPtr]::Zero)
+        } else {
+            try { $validHandle = ([long]$handle -ne 0) } catch { $validHandle = $false }
+        }
+    }
+    if ($validHandle) {
+        return [pscustomobject]@{ State = 'opened'; Process = $process; Handle = $handle; Error = '' }
+    }
+    # An exited process can still be returned by Get-Process while its handle is closing; that is
+    # gone, not an inaccessible live process.
+    $exited = $false
+    try { $exited = [bool]$process.HasExited } catch { $exited = $false }
+    if ($exited) {
+        try { $process.Dispose() } catch { }
+        return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+    }
+    $recheck = Get-Process -Id $ProcessId -ErrorAction SilentlyContinue
+    $stillPresent = $false
+    if ($null -ne $recheck) {
+        $recheckExited = $false
+        try { $recheckExited = [bool]$recheck.HasExited } catch { $recheckExited = $false }
+        $stillPresent = -not $recheckExited
+        try { $recheck.Dispose() } catch { }
+    }
+    try { $process.Dispose() } catch { }
+    if ($stillPresent) {
+        $detail = if ($handleError) { ": $handleError" } else { '' }
+        return [pscustomobject]@{ State = 'unopened'; Process = $null; Handle = $null; Error = "cannot open a non-zero process handle$detail" }
+    }
+    return [pscustomobject]@{ State = 'gone'; Process = $null; Handle = $null; Error = '' }
+}
+
 # Stops only the process tree that this runner created. The root creation time must be supplied and
 # match the running process (or the recorded root when it already exited). A Win32 job handle
 # (KILL_ON_JOB_CLOSE) covers the whole tree including orphans after a root exit; the CIM/WMI tree
 # snapshot plus tracked descendants covers gap-spawned children and a dead intermediate parent.
-# The verified root is stopped through its captured Process handle, never through a numeric PID
-# lookup (Windows may reuse a PID after a job/root termination). Recorded PIDs are only killed
-# after verifying their own creation time (unknown/mismatched current CIM entry -> warning and
-# failure). A denied CIM/WMI enumeration is 'unverified', not success. No Godot process is ever
-# selected by name and taskkill is not invoked.
+# The verified root is stopped through its captured non-zero Process handle, never through a
+# numeric PID lookup (Windows may reuse a PID after a job/root termination). Recorded PIDs are only
+# killed after verifying their own creation time (unknown/mismatched current CIM entry -> warning
+# and failure). A denied CIM/WMI enumeration, or a still-present process whose handle cannot be
+# opened, is 'unverified', not success. No Godot process is ever selected by name and taskkill is
+# not invoked.
 function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
-    $rootProcess = Get-Process -Id $RootId -ErrorAction SilentlyContinue
-    if ($null -ne $rootProcess) {
-        # Retain the native process handle before identity/StartTime verification: a Get-Process
-        # object does not cache the handle, and Windows can reuse the PID after exit.
-        $rootHandleOpened = $false
-        try { $null = $rootProcess.Handle; $rootHandleOpened = $true } catch { }
-        if (-not $rootHandleOpened) {
-            try { $rootProcess.Dispose() } catch { }
-            $rootProcess = $null
-        }
+    $rootOpen = Get-GodotOpenedProcess -ProcessId $RootId
+    if ([string]$rootOpen.State -eq 'unopened') {
+        Write-Warning ("Cannot open process handle for root PID {0} ({1}); process tree is unverified." -f $RootId, $rootOpen.Error)
+        return $false
     }
+    $rootProcess = if ([string]$rootOpen.State -eq 'opened') { $rootOpen.Process } else { $null }
     $rootWasAlive = $null -ne $rootProcess
     if ($rootWasAlive) {
         if ($null -eq $RootStartTime) {
@@ -709,17 +756,20 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
         $alive = [Collections.Generic.List[object]]::new()
         $unverified = 0
         foreach ($entry in $tracked.Values) {
-            $process = Get-Process -Id $entry.Id -ErrorAction SilentlyContinue
-            if ($null -eq $process) { continue }
-            # Retain the native handle before verifying identity/StartTime and stopping via this
+            # Open a non-zero native handle before verifying identity/StartTime and stop via this
             # same Process object. Get-Process does not cache the handle, so without this a PID
             # reused between checks could be signalled instead of the runner-owned process.
-            $handleOpened = $false
-            try { $null = $process.Handle; $handleOpened = $true } catch { }
-            if (-not $handleOpened) {
-                try { $process.Dispose() } catch { }
+            $opened = Get-GodotOpenedProcess -ProcessId $entry.Id
+            if ([string]$opened.State -eq 'gone') { continue }
+            if ([string]$opened.State -eq 'unopened') {
+                $unverifiedEnumeration = $true
+                if (-not $warned.ContainsKey($entry.Id)) {
+                    $warned[$entry.Id] = $true
+                    Write-Warning ("Cannot open process handle for PID {0} ({1}); process tree is unverified." -f $entry.Id, $opened.Error)
+                }
                 continue
             }
+            $process = $opened.Process
             if ($null -eq $entry.StartTime) {
                 try { $process.Dispose() } catch { }
                 if ($entry.Tracked) { continue }

@@ -274,17 +274,22 @@ try {
         'param([string]$LockModule, [string]$Serial, [string]$TempRoot, [string]$Ready, [string]$Gate, [string]$Result, [string]$Release, [string]$Done)',
         '. $LockModule',
         'Remove-Item Env:\VLACKY_ADB_LOCK_TOKEN -ErrorAction SilentlyContinue',
-        '[IO.File]::WriteAllText($Ready, "ready", [Text.Encoding]::ASCII)',
+        'function Write-AtomicFile([string]$Path, [string]$Text) {',
+        '    $temp = "$Path.$PID.tmp"',
+        '    [IO.File]::WriteAllText($temp, $Text, [Text.UTF8Encoding]::new($false))',
+        '    [IO.File]::Move($temp, $Path)',
+        '}',
+        'Write-AtomicFile $Ready "ready"',
         'while (-not (Test-Path -LiteralPath $Gate)) { Start-Sleep -Milliseconds 10 }',
         'try {',
         '    $lock = Enter-AdbDeviceLock -Serial $Serial -TempRoot $TempRoot',
-        '    [IO.File]::WriteAllText($Result, ("OK|" + $lock.Token + "|" + [string]$lock.Reclaimed), [Text.UTF8Encoding]::new($false))',
+        '    Write-AtomicFile $Result ("OK|" + $lock.Token + "|" + [string]$lock.Reclaimed)',
         '    while (-not (Test-Path -LiteralPath $Release)) { Start-Sleep -Milliseconds 10 }',
         '    Exit-AdbDeviceLock $lock',
         '} catch {',
-        '    [IO.File]::WriteAllText($Result, ("LOCKED|" + $_.Exception.Message), [Text.UTF8Encoding]::new($false))',
+        '    Write-AtomicFile $Result ("LOCKED|" + $_.Exception.Message)',
         '} finally {',
-        '    [IO.File]::WriteAllText($Done, "done", [Text.Encoding]::ASCII)',
+        '    Write-AtomicFile $Done "done"',
         '}'
     )
     [IO.File]::WriteAllText($contenderScript, ($contenderLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
@@ -295,6 +300,11 @@ try {
             Start-Sleep -Milliseconds 20
         }
         throw "Timed out waiting for $What."
+    }
+    function Write-AtomicMarker([string]$Path, [string]$Text) {
+        $temp = "$Path.$PID.tmp"
+        [IO.File]::WriteAllText($temp, $Text, [Text.Encoding]::ASCII)
+        [IO.File]::Move($temp, $Path)
     }
     function Invoke-TwoLockContenders([string]$SerialName, [string]$Tag) {
         $gate = Join-Path $tempRoot "lock-gate-$Tag"
@@ -319,12 +329,12 @@ try {
                 $processes += Start-Process -FilePath 'powershell.exe' -ArgumentList $processArguments -WindowStyle Hidden -PassThru
             }
             Wait-ForFiles $readyFiles ([DateTime]::UtcNow.AddSeconds(15)) "contenders ready ($Tag)"
-            [IO.File]::WriteAllText($gate, 'go', [Text.Encoding]::ASCII)
+            Write-AtomicMarker $gate 'go'
             Wait-ForFiles $results ([DateTime]::UtcNow.AddSeconds(15)) "contender results ($Tag)"
             $outcomes = @($results | ForEach-Object { [IO.File]::ReadAllText($_, [Text.Encoding]::UTF8) })
             $lockPath = Get-AdbLockPath -Serial $SerialName -TempRoot $lockRoot
             if (-not (Test-Path -LiteralPath $lockPath -PathType Leaf)) { throw "Winning contender did not hold the lock record while release was pending ($Tag)." }
-            [IO.File]::WriteAllText($release, 'release', [Text.Encoding]::ASCII)
+            Write-AtomicMarker $release 'release'
             Wait-ForFiles $doneFiles ([DateTime]::UtcNow.AddSeconds(15)) "contender completion ($Tag)"
             $deadline = [DateTime]::UtcNow.AddSeconds(15)
             while ([DateTime]::UtcNow -lt $deadline) {
