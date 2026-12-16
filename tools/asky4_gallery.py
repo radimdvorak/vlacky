@@ -30,8 +30,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_GODOT = (r"C:\Users\drad\Downloads\Godot_v4.7.2-stable_win64.exe"
-                 r"\Godot_v4.7.2-stable_win64_console.exe")
+DEFAULT_GODOT = os.path.join(os.path.expanduser("~"), "Downloads",
+                             "Godot_v4.7.2-stable_win64.exe",
+                             "Godot_v4.7.2-stable_win64_console.exe")
 
 CONST_IDS = ["Leo", "Cnc", "UMa", "UMi", "Cyg", "Peg", "Dra", "CMa", "Ori"]
 CONST_NAMES = {"Leo": "Lev", "Cnc": "Rak", "UMa": "Velká medvědice",

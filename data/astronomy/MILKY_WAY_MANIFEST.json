@@ -2,7 +2,7 @@
   "format": "Derived PNG texture (sRGB) built from the NASA SVS 4851 HDR EXR; see processing below",
   "source": "NASA Deep Star Maps 2020 (SVS 4851), purely galactic layer milkyway_2020_4k_gal.exr (no bright Hipparcos/Tycho star layer)",
   "source_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/milkyway_2020_4k_gal.exr",
-  "input_origin": "local file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-asky3-mw-res\\milkyway_2020_4k_gal.exr",
+  "input_origin": "local file: %TEMP%\\vlacky-asky3-mw-res\\milkyway_2020_4k_gal.exr",
   "version": "Deep Star Maps 2020, updated 2021-01-04 (exact Hipparcos/Gaia ICRS -> Galactic transformation)",
   "source_updated": "2021-01-04",
   "license": "Public Domain (U.S. Government Work)",

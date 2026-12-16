@@ -74,9 +74,9 @@ def download(url: str, dest: Path) -> bytes:
 def source_bytes(url: str, dest: Path, local: Path | None) -> tuple[bytes, str]:
     """Return (bytes, origin); --local replay file wins over download."""
     if local is not None and local.exists():
-        return local.read_bytes(), f"local file: {local}"
+        return local.read_bytes(), f"local file: {local.name}"
     if dest.exists() and dest.stat().st_size > 0:
-        return dest.read_bytes(), f"cached scratch file: {dest}"
+        return dest.read_bytes(), f"cached scratch file: {dest.name}"
     return download(url, dest), url
 
 

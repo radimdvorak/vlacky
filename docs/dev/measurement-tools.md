@@ -40,4 +40,4 @@ Porovnání manifestů kontrol už pokrývá `tools/test-manifest.ps1` (`-Merge`
 
 ## Testy nástrojů
 
-`python tools/audit/test_audit_tools.py` — 13 offline testů (lexer bez komentářů/řetězců, počty a řetězy privátních přístupů, počty/rozsahy funkcí, acyklický graf, volání uvnitř řetězců, dvouuzlový cyklus, self-load a komentář, unresolved cíl, ruční LPT příklad, formáty vstupů fronty, kontrola `LaunchOrder`, staré/nové výřezy kontextu a malý git fixture ověřující čtení přes `--rev` bez checkoutu).
+`python tools/audit/test_audit_tools.py` — 13 offline testů (lexer bez komentářů/řetězců, počty a řetězy privátních přístupů, počty/rozsahy funkcí, acyklický graf, volání uvnitř řetězců, dvouuzlový cyklus, self-load a komentář, unresolved cíl, ruční LPT příklad, formáty vstupů fronty, kontrola `LaunchOrder`, staré/nové výřezy kontextu a malý git fixture ověřující čtení přes `--rev` bez checkoutu). V CI běží oba balíky Python testů (`tools/audit/`, `tools/agent-metrics/`) jako job `Python nástroje (Ubuntu)` v `tests.yml`, tedy i před vydáním; čistě dokumentační push do `main` je přeskočí spolu s ostatními testy.

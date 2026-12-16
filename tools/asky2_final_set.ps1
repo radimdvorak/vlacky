@@ -9,7 +9,7 @@
   except Godot import metadata (.uid) from the capture runs.
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1
-  powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1 -OutDir C:\Users\drad\AppData\Local\Temp\vlacky-asky2-final -SkipOld
+  powershell -ExecutionPolicy Bypass -File tools\asky2_final_set.ps1 -OutDir $env:TEMP\vlacky-asky2-final -SkipOld
 #>
 [CmdletBinding()]
 param(

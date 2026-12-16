@@ -10,7 +10,7 @@
     {
       "file": "mercury.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_mercury.jpg",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_mercury.jpg",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_mercury.jpg",
       "input_bytes": 872555,
       "input_sha256": "5a5c80607f643496bac9a631e71957def35ed788895f18b678ac849c2b38e48a",
       "input_size": [
@@ -28,7 +28,7 @@
     {
       "file": "venus.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_venus_atmosphere.jpg",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_venus_atmosphere.jpg",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_venus_atmosphere.jpg",
       "input_bytes": 229696,
       "input_sha256": "225012ad4911730605c4e189ca2a3bf674fce50cc48aab4102b936b47d6991ac",
       "input_size": [
@@ -46,7 +46,7 @@
     {
       "file": "mars.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_mars.jpg",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_mars.jpg",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_mars.jpg",
       "input_bytes": 750547,
       "input_sha256": "2d187f3e77a98eaa8cea5f4cc722f633c122ef170b9e94ace6b5fb6cbc3f8e01",
       "input_size": [
@@ -64,7 +64,7 @@
     {
       "file": "jupiter.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_jupiter.jpg",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_jupiter.jpg",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_jupiter.jpg",
       "input_bytes": 498976,
       "input_sha256": "b0f04d005350252636b0e3396fc592548cbd9e9126b269d32d5c6abd4b0e4f2b",
       "input_size": [
@@ -82,7 +82,7 @@
     {
       "file": "saturn.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_saturn.jpg",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_saturn.jpg",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_saturn.jpg",
       "input_bytes": 199916,
       "input_sha256": "54a900ca9bf7ab62e70f862852759abdf342e6d6436a95a2fe9ebdb6bcd3bbac",
       "input_size": [
@@ -100,7 +100,7 @@
     {
       "file": "saturn_ring.png",
       "source_url": "https://www.solarsystemscope.com/textures/download/2k_saturn_ring_alpha.png",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\2k_saturn_ring_alpha.png",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\2k_saturn_ring_alpha.png",
       "input_bytes": 12119,
       "input_sha256": "4b0644b2f3ef259fd0bfaedd9dc52f9e7d9738f65f50363e8c4dd19f650d7334",
       "input_size": [
@@ -124,7 +124,7 @@
     {
       "file": "moon.png",
       "source_url": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_2k.tif",
-      "input_origin": "cached scratch file: C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-ive1-src\\lroc_color_poles_2k.tif",
+      "input_origin": "cached scratch file: %TEMP%\\vlacky-ive1-src\\lroc_color_poles_2k.tif",
       "input_bytes": 3339438,
       "input_sha256": "13b797422e8c4b8607ff2b2623ac3a046a6da0132d567c2d272d92fad7052c4a",
       "input_size": [

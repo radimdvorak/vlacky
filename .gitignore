@@ -14,3 +14,4 @@ export_credentials.cfg
 /tools/android-plugin/work/
 /addons/sentry/
 /diagnostics/Sentry-LICENSE.txt
+__pycache__/
