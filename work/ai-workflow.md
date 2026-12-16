@@ -86,6 +86,8 @@ Ostatní modely jsou rezervy podle tabulky; pořadí je preference, ne posloupno
 - **Počet agentů:** zpravidla jeden, výjimečně dva na nezávislé úkoly; bez rekurze a rutiny. **Advisor** jen na obtížné rozhodnutí/slepou uličku, běžně bez kódu; ověření diffu cíleným readOnly vláknem.
 - **Spotřeba:** šetři kontext, požadavky i tokeny vedoucího; bez re-skenů, dlouhých logů, více reviewerů rutinně a opakování úspěšných testů (viz §3.9).
 
+- **Jazyk (experiment VIII-E, ne A/B):** s uživatelem česky; zadání, koordinace, stavové/předávací reporty, review zadání i výsledků anglicky; projektová dokumentace a texty hry česky; identifikátory, chyby, citace a české herní texty beze změny; celé dokumenty a dlouhé reporty bez důvodu nepřekládat; AGENTS.md, CLAUDE.md a docs zatím nepřekládat.
+
 ### 3.8 Převzetí a review
 
 - Vedoucí vyčká dle §3.9, převezme report, podrobnosti vyžádá cíleně (`read_thread`). U významnějších změn ověří diff proti výchozí revizi, závislosti a rizika, bez opakování průzkumu.
