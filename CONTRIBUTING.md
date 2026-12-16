@@ -8,7 +8,7 @@ Děkuji za zájem! Vláčky jsou malý rodinný projekt, takže:
 
 ## Vývoj
 
-Hra je v Godotu 4 (GDScript), grafika je převážně kreslená kódem. Jak hru spustit, otestovat a sestavit, popisuje [README](README.md#vývoj); pravidla kódu, testů a dokumentace jsou v [AGENTS.md](AGENTS.md). Před PR spusť alespoň `.\tests\run.ps1` a změnu viditelnou pro hráče zapiš do [CHANGELOG.md](CHANGELOG.md) (část Nevydáno). Texty ve hře i dokumentace jsou česky. Příspěvky se přijímají pod stejnou [licencí MIT](LICENSE) jako zbytek projektu.
+Hra je v Godotu 4 (GDScript), grafika je převážně kreslená kódem. Jak hru spustit, otestovat a sestavit, popisuje [README](README.md#vývoj); pravidla kódu, testů a dokumentace jsou v [AGENTS.md](AGENTS.md). Před PR spusť alespoň `.\tests\run.ps1` a změnu viditelnou pro hráče zapiš do [CHANGELOG.md](CHANGELOG.md) (část Nevydáno). Jazyk: texty ve hře, uživatelská dokumentace a CHANGELOG jsou česky; vývojářská dokumentace a nové komentáře v kódu jsou anglicky; README a PRIVACY jsou dvojjazyčné. Příspěvky se přijímají pod stejnou [licencí MIT](LICENSE) jako zbytek projektu.
 
 ---
 
@@ -19,4 +19,5 @@ Thanks for your interest! This is a small family project:
 - **Bug reports and ideas are welcome** — please [open an issue](https://github.com/radimdvorak/vlacky/issues/new/choose) (English is fine). Include the game version, device and steps to reproduce.
 - **Pull requests by agreement only** — please describe your idea in an issue first. The game has a clear direction (calm open-ended play: no scores, no losing, no required tasks) and not every feature fits.
 - **Contributions are accepted under the project's [MIT License](LICENSE).**
+- **Languages:** game texts, user documentation and the CHANGELOG are in Czech; developer documentation and new code comments are in English; README and PRIVACY are bilingual.
 - **Please do not post personal data**, children's names or photos of children.

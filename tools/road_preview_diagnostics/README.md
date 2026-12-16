@@ -1,20 +1,20 @@
-# Diagnostika silničního náhledu
+# Road preview diagnostics
 
-[Výsledky měření na Galaxy Tab A7](../../work/building-aids.md#rozpad-silničního-náhledu-na-galaxy-tab-a7)
+[Measurement results on Galaxy Tab A7](../../work/building-aids.md#rozpad-silničního-náhledu-na-galaxy-tab-a7)
 
-## Scénáře
+## Scenarios
 
-Sonda používá syntetický svět `stress` s 32 jedoucími auty a 5 vlaky, běžné časování a zoom 0,8. Ve výřezu 1280 × 768 opakuje vodorovný tah s mírným zvlněním a zrušením. Během volných snímků ověřuje, že auta i vlaky opravdu pokračují v jízdě.
+The probe uses the synthetic `stress` world with 32 moving cars and 5 trains, normal timing and zoom 0.8. In a 1280 × 768 viewport it repeats a horizontal drag with a gentle wave and a cancel. During free frames it verifies that the cars and trains really keep moving.
 
-- `road_off` a `road_grid` vedou stejný dotyk kolem stávající sítě se silničními mosty. Pohyb u sítě občas nabídne neplatný návrh. V profilu `valid_blockers` je čas zvýraznění překážky.
-- `open_road_off` a `open_road_grid` přesunou kameru mimo síť a opakují dotyk v otevřené krajině. Profil `can_add_features` měří kontrolu objektů podél nového úseku.
-- `ab_hide_roads_*` a `ab_skip_preview_*` jsou kontrolní běhy bez kresby silnic nebo bez obnovy odvozených dat náhledu. `ab_pure_idle_stress` měří samotnou běžící scénu.
+- `road_off` and `road_grid` lead the same touch around the existing network with road bridges. Movement near the network occasionally offers an invalid proposal. In the `valid_blockers` profile it is the time of highlighting the obstacle.
+- `open_road_off` and `open_road_grid` move the camera outside the network and repeat the touch in open countryside. The `can_add_features` profile measures the check of objects along the new section.
+- `ab_hide_roads_*` and `ab_skip_preview_*` are control runs without drawing roads or without restoring the derived preview data. `ab_pure_idle_stress` measures the running scene alone.
 
-Čas v `roads_art_railings` měří přípravu zábradlí na CPU. Sonda dělí snímky na přiložení, pohyb, zrušení a volný provoz. Přesný čas GPU se v této sondě neměří.
+The time in `roads_art_railings` measures the preparation of the railings on the CPU. The probe divides frames into touch-down, movement, cancel and free operation. The exact GPU time is not measured by this probe.
 
-## Podrobné měření fází
+## Detailed phase measurement
 
-`profiler.patch` je archiv dočasné instrumentace pro herní kód na `1993779`. Aplikuj ho v dočasném checkoutu s tímto commitem. Export poběží v oddělené aplikaci `cz.vlacky.hra.benchmark` s vypnutým ukládáním.
+`profiler.patch` is an archive of temporary instrumentation for the game code at `1993779`. Apply it in a temporary checkout of this commit. The export runs in the separate app `cz.vlacky.hra.benchmark` with saving turned off.
 
 ```powershell
 # Spusť z kořene repozitáře obsahujícího tento návod.
@@ -27,11 +27,13 @@ git -C $probeTree apply $patch
 & (Join-Path $probeTree 'tools/performance_android.ps1') -Device '<serial>' -KeepInstalled -TimeoutSeconds 300
 ```
 
-Spouštěcí skript vypíše adresář výstupů v systémovém temp. V něm jsou `results.json`, `profile.json`, `godot.log` a exportované `performance.apk`. Stejné APK lze znovu změřit s parametrem `-Apk <cesta k performance.apk>`. K rozpisu fází slouží `python tools/road_preview_diagnostics/analyze.py <adresář výstupů>`.
+The launch script prints the output directory in the system temp. It contains `results.json`, `profile.json`, `godot.log` and the exported `performance.apk`. The same APK can be measured again with the parameter `-Apk <path to performance.apk>`. For the phase breakdown, use `python tools/road_preview_diagnostics/analyze.py <output directory>`.
 
-## Srovnání herních revizí
+<a id="srovnání-herních-revizí"></a>
 
-Driver `tools/building_aids_benchmark.gd` posílá stejný dotyk do obou revizí při běžném časování. Nahrazuje vstupní scénu pouze v dočasných exportních checkoutech. Počítá platné a neplatné náhledy, ověřuje, že gesto nezačíná ani nekončí na liště, a kontroluje jízdu aut a vlaků. `drag_input_ms_p95` a `drag_frame_ms_p95` zahrnují jen pohyby prstu.
+## Comparison of game revisions
+
+The driver `tools/building_aids_benchmark.gd` sends the same touch to both revisions at normal timing. It replaces the input scene only in temporary export checkouts. It counts valid and invalid previews, verifies that the gesture neither starts nor ends on the toolbar, and checks the driving of the cars and trains. `drag_input_ms_p95` and `drag_frame_ms_p95` include only the finger movements.
 
 ```powershell
 # Spusť z kořene experimentu a zadej sériové číslo podle adb devices -l.
@@ -53,6 +55,6 @@ foreach ($run in $runs) {
 }
 ```
 
-Původní `main` provede třikrát volný tah u sítě, volný tah mimo síť a volné umístění domu. Experiment navíc změří silniční tah s Mřížkou v obou scénách a umístění domu s Magnetem i s oběma pomůckami. Porovnej stejné scénáře. U Mřížky sleduj také počet neplatných náhledů, protože zarovnání může změnit, které překážky tah potká.
+The original `main` performs three free drags at the network, a free drag outside the network and a free placement of a house. The experiment additionally measures a road drag with the Grid in both scenes, and the placement of a house with the Magnet and with both aids. Compare the same scenarios. For the Grid, also watch the number of invalid previews, because alignment can change which obstacles the drag meets.
 
-K výsledkům si ulož plný SHA měřené revize (`git -C $tree rev-parse HEAD`), SHA-256 zdrojového souboru driveru a SHA-256 exportovaného `performance.apk` (`Get-FileHash -Algorithm SHA256`). Při opakování přes `-Apk` používej identitu z původního exportu.
+For the results, save the full SHA of the measured revision (`git -C $tree rev-parse HEAD`), the SHA-256 of the driver source file, and the SHA-256 of the exported `performance.apk` (`Get-FileHash -Algorithm SHA256`). When repeating via `-Apk`, use the identity of the original export.
