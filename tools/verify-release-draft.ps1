@@ -186,39 +186,33 @@ function Find-SdkTool {
     return ''
 }
 
+# Reads strictly from the source commit; $null when it cannot be read there. The working copy is
+# never used instead, it may differ from what was released.
 function Read-ProjectFile {
     param([string]$RelativePath, [string]$SourceCommit)
-    $gitRelative = $RelativePath.Replace('\', '/')
-    if ($SourceCommit -and $SourceCommit -match '^[0-9a-f]{40}$') {
-        $git = Resolve-VerifyCommand 'git'
-        if ($git) {
-            $psi = New-Object System.Diagnostics.ProcessStartInfo
-            $psi.FileName = $git
-            $psi.Arguments = "-C `"$ProjectRoot`" show `"${SourceCommit}:${gitRelative}`""
-            $psi.UseShellExecute = $false
-            $psi.RedirectStandardOutput = $true
-            $psi.RedirectStandardError = $true
-            $psi.CreateNoWindow = $true
-            $process = $null
-            try {
-                $process = [System.Diagnostics.Process]::Start($psi)
-                $memory = New-Object System.IO.MemoryStream
-                try {
-                    $process.StandardOutput.BaseStream.CopyTo($memory)
-                    $null = $process.StandardError.ReadToEnd()
-                    $process.WaitForExit()
-                    if ($process.ExitCode -eq 0) {
-                        return [Text.Encoding]::UTF8.GetString($memory.ToArray())
-                    }
-                } finally { $memory.Dispose() }
-            } catch { } finally { if ($null -ne $process) { $process.Dispose() } }
-        }
-    }
-    $local = Join-Path $ProjectRoot $RelativePath
-    if (Test-Path -LiteralPath $local -PathType Leaf) {
-        return [IO.File]::ReadAllText($local, [Text.Encoding]::UTF8)
-    }
-    return $null
+    if ($SourceCommit -cnotmatch '^[0-9a-f]{40}$') { return $null }
+    $git = Resolve-VerifyCommand 'git'
+    if (-not $git) { return $null }
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $git
+    $psi.Arguments = "--no-replace-objects -C `"$ProjectRoot`" show `"${SourceCommit}:$($RelativePath.Replace('\', '/'))`""
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+    $process = $null
+    try {
+        $process = [System.Diagnostics.Process]::Start($psi)
+        $memory = New-Object System.IO.MemoryStream
+        try {
+            $process.StandardOutput.BaseStream.CopyTo($memory)
+            $null = $process.StandardError.ReadToEnd()
+            $process.WaitForExit()
+            if ($process.ExitCode -ne 0) { return $null }
+            return [Text.Encoding]::UTF8.GetString($memory.ToArray()).TrimStart([char]0xFEFF)
+        } finally { $memory.Dispose() }
+    } catch { return $null }
+    finally { if ($null -ne $process) { $process.Dispose() } }
 }
 
 function Remove-VerifyDownload {
@@ -337,7 +331,7 @@ function Invoke-ReleaseVerification {
 
     $changelogText = Read-ProjectFile 'CHANGELOG.md' $candidateCommit
     if ($null -eq $changelogText) {
-        $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' 'CHANGELOG.md unavailable for notes comparison'
+        $script:VerifyChecks['release-notes'] = New-ReleaseVerifyCheck 'release-notes' 'UNVERIFIED' "CHANGELOG.md not readable at source commit '$candidateCommit' (git show; no working-copy fallback)"
     } else {
         $notesResult = Test-ReleaseVerifyNotes -Changelog $changelogText -Version $Version -Body $bodyText -LatestNotes $latestNotes
         $script:VerifyChecks['release-notes'] = $notesResult.Check
@@ -358,7 +352,11 @@ function Invoke-ReleaseVerification {
     $projectReleaseJson = Read-ProjectFile 'updates\release.json' $effectiveSourceCommit
     $projectGodot = Read-ProjectFile 'project.godot' $effectiveSourceCommit
     $projectPresets = Read-ProjectFile 'export_presets.cfg' $effectiveSourceCommit
-    $script:VerifyChecks['project-files'] = Test-ReleaseVerifyProjectFiles -ReleaseJsonText ([string]$projectReleaseJson) -ProjectGodotText ([string]$projectGodot) -ExportPresetsText ([string]$projectPresets) -Version $Version -Repository $Repository -ExpectedPackage $ExpectedPackage
+    if ($null -eq $projectReleaseJson -or $null -eq $projectGodot -or $null -eq $projectPresets) {
+        $script:VerifyChecks['project-files'] = New-ReleaseVerifyCheck 'project-files' 'UNVERIFIED' "project metadata not readable at source commit '$effectiveSourceCommit' (git show; no working-copy fallback)"
+    } else {
+        $script:VerifyChecks['project-files'] = Test-ReleaseVerifyProjectFiles -ReleaseJsonText $projectReleaseJson -ProjectGodotText $projectGodot -ExportPresetsText $projectPresets -Version $Version -Repository $Repository -ExpectedPackage $ExpectedPackage
+    }
 
     if ($downloadOk -and $fileTexts.ContainsKey('latest.json')) {
         $manifestSource = if ($effectiveSourceCommit) { $effectiveSourceCommit } else { '' }
@@ -368,6 +366,9 @@ function Invoke-ReleaseVerification {
             if ($null -ne $section) { $notesForManifest = $section }
         }
         $script:VerifyChecks['latest-manifest'] = Test-ReleaseVerifyLatestManifest -LatestJsonText $fileTexts['latest.json'] -Version $Version -Repository $Repository -Package $ExpectedPackage -SourceCommit $manifestSource -Notes $notesForManifest -FileInfo $fileInfo
+        if ($null -eq $changelogText -and $script:VerifyChecks['latest-manifest'].Status -eq 'PASS') {
+            $script:VerifyChecks['latest-manifest'] = New-ReleaseVerifyCheck 'latest-manifest' 'UNVERIFIED' 'notes not compared: CHANGELOG.md not readable at the source commit'
+        }
     } elseif ($downloadOk) {
         $script:VerifyChecks['latest-manifest'] = New-ReleaseVerifyCheck 'latest-manifest' 'FAIL' 'latest.json is missing'
     } else {
@@ -384,7 +385,7 @@ function Invoke-ReleaseVerification {
             if (-not $opensslPath) {
                 $script:VerifyChecks['manifest-signature'] = New-ReleaseVerifyCheck 'manifest-signature' 'UNVERIFIED' "openssl unavailable: '$OpenSsl'"
             } elseif ([string]::IsNullOrWhiteSpace($publicKeyText)) {
-                $script:VerifyChecks['manifest-signature'] = New-ReleaseVerifyCheck 'manifest-signature' 'UNVERIFIED' 'updates/release_public.pem unavailable'
+                $script:VerifyChecks['manifest-signature'] = New-ReleaseVerifyCheck 'manifest-signature' 'UNVERIFIED' "updates/release_public.pem not readable at source commit '$effectiveSourceCommit'"
             } else {
                 $keyPath = Join-Path $downloadDir '.release_public.pem'
                 $sigPath = Join-Path $downloadDir '.latest.json.sig.bin'
@@ -548,8 +549,8 @@ function Invoke-ReleaseVerification {
     }
 
     if ($sourceForApi) {
-        $checkRunsResult = Invoke-GhRead @('api', "repos/$SourceRepository/commits/$sourceForApi/check-runs?per_page=100")
-        $runsResult = Invoke-GhRead @('api', "repos/$SourceRepository/actions/runs?head_sha=$sourceForApi&per_page=100")
+        $checkRunsResult = Invoke-GhRead @('api', "repos/$SourceRepository/commits/$sourceForApi/check-runs?per_page=100", '--paginate', '--slurp')
+        $runsResult = Invoke-GhRead @('api', "repos/$SourceRepository/actions/runs?head_sha=$sourceForApi&per_page=100", '--paginate', '--slurp')
         if (-not $checkRunsResult.Ok -or -not $runsResult.Ok) {
             $failure = if (-not $checkRunsResult.Ok) { 'check-runs: ' + (Get-VerifyBrief $checkRunsResult.Text) } else { 'actions/runs: ' + (Get-VerifyBrief $runsResult.Text) }
             $script:VerifyChecks['ci-results'] = New-ReleaseVerifyCheck 'ci-results' 'UNVERIFIED' ("GitHub CI API read failed: $failure")
@@ -562,7 +563,7 @@ function Invoke-ReleaseVerification {
             if ($ciParseError) {
                 $script:VerifyChecks['ci-results'] = New-ReleaseVerifyCheck 'ci-results' 'UNVERIFIED' ("GitHub CI API returned $ciParseError")
             } else {
-                $script:VerifyChecks['ci-results'] = Test-ReleaseVerifyCiResults -CheckRuns $checkRunsObj -WorkflowRuns $runsObj -SourceCommit $sourceForApi
+                $script:VerifyChecks['ci-results'] = Test-ReleaseVerifyCiResults -CheckRunPages $checkRunsObj -WorkflowRunPages $runsObj -SourceCommit $sourceForApi
             }
         }
     } else {

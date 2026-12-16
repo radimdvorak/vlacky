@@ -289,45 +289,48 @@ def aggregate_rows(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def sanitize_quota_value(value: Any) -> Any:
-    sensitive_parts = (
-        "token",
-        "secret",
-        "password",
-        "credential",
-        "auth",
-        "email",
-        "account",
-        "user",
-        "home",
-        "path",
-        "cwd",
-        "directory",
-        "login",
-        "session",
-        "cookie",
-        "bearer",
-        "apikey",
-        "api_key",
-    )
-    if isinstance(value, dict):
-        result = {}
-        for key, child in value.items():
-            key_text = str(key)
-            lowered = key_text.casefold()
-            if any(part in lowered for part in sensitive_parts):
-                continue
-            result[key_text] = sanitize_quota_value(child)
-        return result
+# Typed allowlist: nothing else from a quota snapshot reaches the output, neither keys nor strings.
+QUOTA_NUMBERS = (
+    "used", "limit", "remaining", "used_percent", "remaining_percent",
+    "window_minutes", "window_hours", "window_days",
+)
+QUOTA_TIMES = ("resets_at", "captured_at")
+QUOTA_ENUMS = {
+    "client": ALL_CLIENTS,
+    "window": ("session", "5h", "daily", "weekly", "monthly"),
+}
+QUOTA_LISTS = ("quotas", "limits", "windows")
+
+
+def sanitize_quota_value(value: Any, depth: int = 0) -> Any:
+    """Return the allowlisted fields of a quota object or list; None when nothing is left."""
+    if depth > 4:
+        return None
     if isinstance(value, list):
-        return [sanitize_quota_value(child) for child in value]
-    if isinstance(value, str):
-        if "@" in value or "/" in value or "\\" in value or re.match(r"^[A-Za-z]:", value):
-            return "redacted"
-        return value
-    if isinstance(value, (int, float, bool)) or value is None:
-        return value
-    return "redacted"
+        items = [sanitize_quota_value(child, depth + 1) for child in value]
+        return [item for item in items if item is not None] or None
+    if not isinstance(value, dict):
+        return None
+    result: Dict[str, Any] = {}
+    for key, child in value.items():
+        if key in QUOTA_NUMBERS:
+            if type(child) in (int, float) and 0 <= child <= 1e15:
+                result[key] = child
+        elif key in QUOTA_TIMES:
+            try:
+                parsed = clients.parse_datetime(child)
+                if parsed is not None:
+                    result[key] = clients.iso_utc(parsed)
+            except (OverflowError, OSError, ValueError):
+                pass
+        elif key in QUOTA_ENUMS:
+            if isinstance(child, str) and child in QUOTA_ENUMS[key]:
+                result[key] = child
+        elif key in QUOTA_LISTS and isinstance(child, list):
+            nested = sanitize_quota_value(child, depth + 1)
+            if nested is not None:
+                result[key] = nested
+    return result or None
 
 
 def _default_output_path() -> Path:
@@ -364,7 +367,7 @@ def build_document(
             "session_filter": bool(session_filter),
             "file_filter": explicit_file is not None,
             "cwd_filter": bool(cwd_filter),
-            "repo": repo_filter if repo_filter else None,
+            "repo_filter": bool(repo_filter),
         },
         "aggregates": {
             "all": aggregate_rows(rows),
@@ -372,8 +375,9 @@ def build_document(
         },
         "sessions": list(rows),
     }
-    if quota_snapshot is not None:
-        document["quota_snapshot"] = sanitize_quota_value(quota_snapshot)
+    quota = sanitize_quota_value(quota_snapshot)
+    if quota is not None:
+        document["quota_snapshot"] = quota
     return document
 
 

@@ -260,18 +260,68 @@ function Test-ReleaseVerifyLatestManifest {
     return New-ReleaseVerifyCheck 'latest-manifest' $status $detail
 }
 
+# CI evidence required for the source commit (derived from .github/workflows):
+# - release.yml (workflow_dispatch) is the run that tests, builds and signs the draft; its job
+#   'Podepsat a publikovat' is what creates it. A publish-draft run of the same file skips that job.
+# - the jobs of tests.yml must have really run: either called by release.yml ('Testy / ...') or from
+#   a push run. A push run alone is not enough (documentation-only release commits are path-ignored).
+# build.yml and nightly.yml are not release gates; their failures still fail the check.
+function Get-ReleaseVerifyRequiredCi {
+    return [pscustomobject]@{
+        Workflows = @(@{ Path = '.github/workflows/release.yml'; Event = 'workflow_dispatch' })
+        Jobs = @(
+            @{ Label = 'Podepsat a publikovat'; Names = @('Podepsat a publikovat') },
+            @{ Label = 'Hra (Godot, Windows)'; Names = @('Testy / Hra (Godot, Windows)', 'Hra (Godot, Windows)') },
+            @{ Label = 'Upload worker (Ubuntu)'; Names = @('Testy / Upload worker (Ubuntu)', 'Upload worker (Ubuntu)') }
+        )
+    }
+}
+
+# Merges all pages of a list endpoint (gh api --paginate --slurp) and reports missing data.
+function Merge-ReleaseVerifyCiPages {
+    param($Pages, [string]$Property)
+    $items = [Collections.Generic.List[object]]::new()
+    $problems = [Collections.Generic.List[string]]::new()
+    $seen = @{}
+    $total = -1
+    $pageList = @($Pages | Where-Object { $null -ne $_ })
+    if ($pageList.Count -eq 0) { $problems.Add("no $Property response") }
+    foreach ($page in $pageList) {
+        $hasList = if ($page -is [System.Collections.IDictionary]) { $page.Contains($Property) } else { $null -ne $page.PSObject.Properties[$Property] }
+        if (-not $hasList -or $null -eq $page.$Property) { $problems.Add("response page without '$Property'"); continue }
+        $count = [string](Get-ReleaseVerifyProp $page 'total_count')
+        if ($count -notmatch '^\d{1,9}$') { $problems.Add("$Property page without total_count") }
+        else { $total = [Math]::Max($total, [int]$count) }
+        foreach ($item in @($page.$Property)) {
+            if ($null -eq $item) { continue }
+            $id = [string](Get-ReleaseVerifyProp $item 'id')
+            if ($id) {
+                if ($seen.ContainsKey($id)) { continue }
+                $seen[$id] = $true
+            }
+            $items.Add($item)
+        }
+    }
+    if ($total -gt $items.Count) { $problems.Add("retrieved only $($items.Count) of $total $Property") }
+    return [pscustomobject]@{ Items = $items.ToArray(); Problems = $problems.ToArray() }
+}
+
 function Test-ReleaseVerifyCiResults {
-    param($CheckRuns, $WorkflowRuns, [string]$SourceCommit)
-    $issues = [Collections.Generic.List[string]]::new()
+    param($CheckRunPages, $WorkflowRunPages, [string]$SourceCommit)
+    $checks = Merge-ReleaseVerifyCiPages $CheckRunPages 'check_runs'
+    $runs = Merge-ReleaseVerifyCiPages $WorkflowRunPages 'workflow_runs'
+    $missing = [Collections.Generic.List[string]]::new()
+    foreach ($problem in (@($checks.Problems) + @($runs.Problems))) { $missing.Add($problem) }
     $success = 0
     $skipped = 0
     $failedNames = [Collections.Generic.List[string]]::new()
     $pendingNames = [Collections.Generic.List[string]]::new()
-    $failedConclusions = @('failure', 'cancelled', 'timed_out', 'action_required', 'startup_failure', 'stale', 'neutral')
-    $pendingStatuses = @('queued', 'in_progress', 'waiting', 'requested', 'pending')
+    $passedJobs = @{}
+    $passedWorkflows = @{}
+    $required = Get-ReleaseVerifyRequiredCi
     foreach ($source in @(
-            @{ Label = 'check'; Items = @(Get-ReleaseVerifyProp $CheckRuns 'check_runs') },
-            @{ Label = 'workflow'; Items = @(Get-ReleaseVerifyProp $WorkflowRuns 'workflow_runs') })) {
+            @{ Kind = 'check'; Items = @($checks.Items) },
+            @{ Kind = 'workflow'; Items = @($runs.Items) })) {
         foreach ($item in $source.Items) {
             if ($null -eq $item) { continue }
             $head = [string](Get-ReleaseVerifyProp $item 'head_sha')
@@ -279,26 +329,44 @@ function Test-ReleaseVerifyCiResults {
             $name = [string](Get-ReleaseVerifyProp $item 'name')
             if (-not $name) { $name = [string](Get-ReleaseVerifyProp $item 'display_title') }
             if (-not $name) { $name = '(unnamed)' }
+            if (-not $head) { $missing.Add("$($source.Kind) '$name' has no head_sha") }
             $status = [string](Get-ReleaseVerifyProp $item 'status')
             $conclusion = [string](Get-ReleaseVerifyProp $item 'conclusion')
-            if ($conclusion -ceq 'success') { $success++; continue }
             if ($conclusion -ceq 'skipped') { $skipped++; continue }
-            if ($failedConclusions -contains $conclusion) { $failedNames.Add("$name [$conclusion]"); continue }
-            if ($pendingStatuses -contains $status -or -not $conclusion -or $status -ne 'completed') {
-                $pendingNames.Add("$name [$status/$conclusion]")
+            if ($conclusion -ceq 'success' -and $status -ceq 'completed') {
+                $success++
+                if (-not $head) { continue }
+                if ($source.Kind -eq 'check') { $passedJobs[$name] = $true }
+                else {
+                    $path = ([string](Get-ReleaseVerifyProp $item 'path')) -replace '@.*$', ''
+                    $passedWorkflows["$path|$([string](Get-ReleaseVerifyProp $item 'event'))"] = $true
+                }
                 continue
             }
+            if (-not $conclusion -or $status -cne 'completed') { $pendingNames.Add("$name [$status/$conclusion]"); continue }
             $failedNames.Add("$name [$conclusion]")
         }
     }
-    if ($failedNames.Count -gt 0) { $issues.Add('failing: ' + (($failedNames | Select-Object -Unique) -join ', ')) }
-    if ($pendingNames.Count -gt 0) { $issues.Add('pending: ' + (($pendingNames | Select-Object -Unique) -join ', ')) }
-    if ($success -eq 0 -and $failedNames.Count -eq 0 -and $pendingNames.Count -eq 0) {
-        $issues.Add("missing: no completed successful CI results for commit $SourceCommit")
+    foreach ($workflow in $required.Workflows) {
+        if (-not $passedWorkflows.ContainsKey("$($workflow.Path)|$($workflow.Event)")) {
+            $missing.Add("no completed successful $($workflow.Event) run of $($workflow.Path)")
+        }
     }
-    $statusValue = if ($issues.Count -gt 0) { 'FAIL' } else { 'PASS' }
-    $detail = if ($issues.Count -gt 0) { $issues -join '; ' } else { "$success successful CI results for $SourceCommit ($skipped skipped), no failing or pending" }
-    return New-ReleaseVerifyCheck 'ci-results' $statusValue $detail
+    foreach ($job in $required.Jobs) {
+        if (@($job.Names | Where-Object { $passedJobs.ContainsKey($_) }).Count -eq 0) {
+            $missing.Add("no completed successful job '$($job.Label)'")
+        }
+    }
+    if ($failedNames.Count -gt 0 -or $pendingNames.Count -gt 0) {
+        $issues = [Collections.Generic.List[string]]::new()
+        if ($failedNames.Count -gt 0) { $issues.Add('failing: ' + (($failedNames | Select-Object -Unique) -join ', ')) }
+        if ($pendingNames.Count -gt 0) { $issues.Add('pending: ' + (($pendingNames | Select-Object -Unique) -join ', ')) }
+        return New-ReleaseVerifyCheck 'ci-results' 'FAIL' ($issues -join '; ')
+    }
+    if ($missing.Count -gt 0) {
+        return New-ReleaseVerifyCheck 'ci-results' 'UNVERIFIED' ("CI evidence incomplete for commit ${SourceCommit}: " + (($missing | Select-Object -Unique) -join '; '))
+    }
+    return New-ReleaseVerifyCheck 'ci-results' 'PASS' "required release.yml run and jobs succeeded for $SourceCommit ($success successful CI results, $skipped skipped), no failing or pending"
 }
 
 function Test-ReleaseVerifyDraft {
