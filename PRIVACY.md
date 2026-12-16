@@ -1,5 +1,7 @@
 # Ochrana soukromí
 
+**Česky** | [English](#english)
+
 Vláčky jsou hra pro děti. Nemají účty, reklamy ani analytiku a nesbírají jméno, e-mail, polohu, fotografie ani kontakty. Postavený svět a nastavení zůstávají v zařízení.
 
 Hra se k internetu připojuje jen ve třech případech. Dva z nich jsou ve výchozím stavu **vypnuté** a zapnout je může jen dospělý v nabídce ☰ → *Pro rodiče* podržením tlačítka.
@@ -48,14 +50,46 @@ Změny těchto zásad budou uvedené v [novinkách](CHANGELOG.md).
 
 ## English
 
-*Vláčky* is a game for children. It has no accounts, ads or analytics, and it does not collect names, e-mail addresses, location, photos or contacts. Your world and settings stay on the device.
+*Vláčky* is a game for children. It has no accounts, ads or analytics, and it does not collect names, e-mail addresses, location, photos or contacts. The world you build and your settings stay on the device.
 
-The game connects to the internet in only three cases. Two of them are **off by default**; only an adult can turn them on in ☰ → *Pro rodiče* (For parents) by holding the button.
+The game connects to the internet in only three cases. Two of them are **off by default**, and only an adult can turn them on in ☰ → *Pro rodiče* (For parents) by holding the button.
 
-1. **Update check (on):** the game downloads a small version file from GitHub. It sends nothing about the player or the world; GitHub sees the device's IP address like any website.
-2. **Crash reports (off):** a technical report (error, game version, device model and OS, object counts, recent in-game actions) is sent to [Sentry](https://sentry.io/privacy/), stored in the EU. No saved world, screenshots, logs or personal data; IP addresses are removed.
-3. **World sharing (off):** when a new world is started, the previous world is encrypted on the device and sent to the game's author together with the game version, the time and reason it was saved (new or generated world) and a random device number. These details are not encrypted: the author's server sees them in the request headers, and GitHub receives the device number in the file's folder, the time and reason in the file name and the game version in the commit message; the world itself stays encrypted. It passes through the author's small server on [Cloudflare Workers](https://www.cloudflare.com/privacypolicy/), which sees the device's IP address like any website but does not store or log it (only a one-way hash is used in a short-lived rate-limit counter); the server cannot decrypt the world and stores it in a private GitHub repository. Only the author can decrypt it. It is used solely to improve the game.
+### 1. Update check (on)
 
-Sound settings (music on or off, music and game sound volumes, chosen music list) are stored only on the device, in `audio.cfg` (with a local backup copy, `audio.cfg.bak`). They are not part of a world and are never sent.
+Shortly after start, on returning to the game and at most once every six hours during play, the game downloads a small file with the latest version number from GitHub (`github.com/radimdvorak/vlacky-releases`). It sends nothing about the player or the world. As with any website, GitHub sees the device's IP address; the [GitHub privacy statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement) applies. Downloading and installing a new version is always confirmed by the user.
 
-Both options can be turned off at any time; after that no new upload starts, though one already under way may still finish. Uninstalling the game deletes all local data. Uploaded data cannot be linked to a person; to have it deleted, open an [issue on GitHub](https://github.com/radimdvorak/vlacky/issues) (no personal details) with the approximate date and game version.
+### 2. Crash reports (off)
+
+When turned on, after a crash or an error the game sends a technical report to [Sentry](https://sentry.io/privacy/) (data stored in the EU, DE region). The report contains:
+
+- the error description and the place in the program,
+- the game version, device type, operating system and graphics card,
+- counts of objects in the world and the state of the 3D camera,
+- a limited list of recent actions in the game.
+
+It does not contain the saved world, screenshots, logs, a name or other personal data. According to the project settings, Sentry removes the IP address and user data. The reports serve only to fix bugs and are read only by the game's author.
+
+### 3. World sharing (off)
+
+When turned on, on starting a new world the game sends the previous one to the game's author, so that they can find out how the game is really played and find bugs in building. Only the following is sent:
+
+- the built world (tracks, roads, buildings, vehicles),
+- the game version,
+- the time of saving and the reason (new or generated world),
+- a random device number that does not reveal which device it is.
+
+The data other than the world is not encrypted. The author's server sees it in the request headers; GitHub receives the device number in the file's folder, the time and reason in the file name and the game version in the commit message. The world itself stays encrypted.
+
+The world is **encrypted** on the device before sending; only the game's author can read it, with their private key. It is sent through the author's small server on [Cloudflare Workers](https://www.cloudflare.com/privacypolicy/). As with any website, Cloudflare sees the device's IP address; the author's server does not store or log it and uses only its one-way hash in a short-lived counter to limit flooding. The server does not decrypt the world, it only passes it on to a private repository on GitHub. It is stored there, is not shared with anyone else and is not used for advertising or profiling.
+
+## Sound settings
+
+Whether music is on, the volumes of music and game sounds and the chosen song list are stored only on the device, in `audio.cfg` (with a local backup copy `audio.cfg.bak`). They are not part of the world and are not sent anywhere.
+
+## Turning off and deletion
+
+- Crash reports and World sharing can be turned off at any time in the same menu. After turning them off the game starts no further sending; the sending of one world that is already in progress may still finish.
+- Deleting the game also deletes the saved world and settings on the device.
+- Sent worlds and crash reports cannot be linked to a specific person. If you want them deleted, write through an [issue on GitHub](https://github.com/radimdvorak/vlacky/issues) (without personal data) with the approximate date and game version; we will delete the data sent from that period.
+
+Changes to this policy will be stated in the [release notes](CHANGELOG.md).

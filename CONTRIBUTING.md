@@ -18,6 +18,7 @@ Thanks for your interest! This is a small family project:
 
 - **Bug reports and ideas are welcome** — please [open an issue](https://github.com/radimdvorak/vlacky/issues/new/choose) (English is fine). Include the game version, device and steps to reproduce.
 - **Pull requests by agreement only** — please describe your idea in an issue first. The game has a clear direction (calm open-ended play: no scores, no losing, no required tasks) and not every feature fits.
+- **Development:** the game is built with Godot 4 (GDScript). How to run, test and build it is described in the [README](README.md#development); code, test and documentation rules are in [AGENTS.md](AGENTS.md). Before a PR run at least `.\tests\run.ps1` and record any player-visible change in [CHANGELOG.md](CHANGELOG.md) (the `Nevydáno` section).
 - **Contributions are accepted under the project's [MIT License](LICENSE).**
 - **Languages:** game texts, user documentation and the CHANGELOG are in Czech; developer documentation and new code comments are in English; README and PRIVACY are bilingual.
 - **Please do not post personal data**, children's names or photos of children.
