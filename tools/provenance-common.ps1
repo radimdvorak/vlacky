@@ -2,6 +2,183 @@
 # Missing or unreliable information is always reported as unverified/unknown with a reason,
 # never as an empty value that could be mistaken for a verified source identity.
 $script:BenchmarkProvenanceFormat = 'vlacky-benchmark-provenance/1'
+$script:ApkBuildRecordFormat = 'vlacky-apk-build-record/1'
+
+function Get-ApkBuildRecordPath {
+    param([Parameter(Mandatory)][string]$Apk)
+    return ([IO.Path]::GetFullPath($Apk) + '.build.json')
+}
+
+# Write the build-time record next to the APK. Its identity fields are only trusted later when the
+# recorded ApkSha256 matches the exact bytes being measured.
+function Write-ApkBuildRecord {
+    param(
+        [Parameter(Mandatory)][string]$Apk,
+        $Source = $null,
+        [string]$GodotVersion = '',
+        [string]$BuiltAt = ''
+    )
+    if (-not [IO.File]::Exists($Apk)) { throw "Cannot write APK build record: APK file not found: $Apk" }
+    $apkPath = [IO.Path]::GetFullPath($Apk)
+    $sha = (Get-FileHash -LiteralPath $apkPath -Algorithm SHA256).Hash.ToLowerInvariant()
+    $status = 'verified'
+    $reason = $null
+    $commit = $null
+    $dirty = $null
+    $diffHash = $null
+    $godot = $null
+    if ($null -eq $Source) {
+        $status = 'unverified'
+        $reason = 'source provenance unavailable at build time'
+    } elseif ([string]$Source.Status -ne 'verified') {
+        $status = 'unverified'
+        $reason = if ($Source.Reason) { [string]$Source.Reason } else { 'source provenance unverified at build time' }
+    } elseif ([string]$Source.Commit -notmatch '^[0-9a-fA-F]{40}$') {
+        $status = 'unverified'
+        $reason = 'build source commit is missing or invalid'
+    } elseif ([bool]$Source.Dirty -and [string]$Source.DiffHash -notmatch '^[0-9a-f]{12}$') {
+        $status = 'unverified'
+        $reason = 'dirty build source has no valid DiffHash'
+    } else {
+        $commit = ([string]$Source.Commit).ToLowerInvariant()
+        $dirty = [bool]$Source.Dirty
+        $diffHash = if ($Source.DiffHash) { [string]$Source.DiffHash } else { $null }
+    }
+    if ([string]::IsNullOrWhiteSpace($GodotVersion)) {
+        if ($status -eq 'verified') {
+            $status = 'unverified'
+            $reason = 'Godot version unavailable at build time'
+        }
+    } else {
+        $godot = $GodotVersion.Trim()
+    }
+    if ([string]::IsNullOrWhiteSpace($BuiltAt)) {
+        $BuiltAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ss.fffZ', [Globalization.CultureInfo]::InvariantCulture)
+    }
+    $record = [ordered]@{
+        Format = $script:ApkBuildRecordFormat
+        Status = $status
+        Reason = $reason
+        ApkSha256 = $sha
+        SourceCommit = $commit
+        SourceDirty = $dirty
+        SourceDiffHash = $diffHash
+        GodotVersion = $godot
+        BuiltAt = $BuiltAt
+    }
+    $path = Get-ApkBuildRecordPath $apkPath
+    $temp = "$path.$([guid]::NewGuid().ToString('N')).tmp"
+    [IO.File]::WriteAllText($temp, ($record | ConvertTo-Json -Depth 4), [Text.UTF8Encoding]::new($false))
+    try {
+        if ([IO.File]::Exists($path)) {
+            try { [IO.File]::Replace($temp, $path, $null) }
+            catch { Move-Item -LiteralPath $temp -Destination $path -Force }
+        } else {
+            [IO.File]::Move($temp, $path)
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+    return [pscustomobject]@{ Path = $path; Status = $status; Reason = $reason; ApkSha256 = $sha }
+}
+
+# Read and validate the build-time sidecar bound to the APK SHA-256. A missing, unreadable,
+# mismatched or unverified record never contributes source revision or Godot version fields.
+function Get-ApkBuildProvenance {
+    param(
+        [string]$Apk = '',
+        $Identity = $null,
+        [string]$ApkSha256 = ''
+    )
+    $result = [ordered]@{
+        Format = $script:ApkBuildRecordFormat
+        Status = 'unverified'
+        Reason = $null
+        ApkSha256 = $null
+        SourceCommit = $null
+        SourceDirty = $null
+        SourceDiffHash = $null
+        GodotVersion = $null
+        BuiltAt = $null
+        RecordPath = $null
+    }
+    $sha = ''
+    if ($ApkSha256 -match '^[0-9a-fA-F]{64}$') { $sha = $ApkSha256.ToLowerInvariant() }
+    if (-not $sha -and $null -ne $Identity) {
+        $identitySha = [string](Get-ProvenanceField $Identity 'Sha256')
+        if ($identitySha -match '^[0-9a-fA-F]{64}$') { $sha = $identitySha.ToLowerInvariant() }
+    }
+    if (-not $sha -and $Apk -and [IO.File]::Exists($Apk)) {
+        try { $sha = (Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant() } catch { $sha = '' }
+    }
+    if ($sha) { $result.ApkSha256 = $sha }
+    if (-not $Apk) {
+        $result.Reason = 'APK path unavailable for build-record lookup'
+        return [pscustomobject]$result
+    }
+    if (-not $sha) {
+        $result.Reason = 'APK SHA-256 unavailable for build-record lookup'
+        return [pscustomobject]$result
+    }
+    $path = Get-ApkBuildRecordPath $Apk
+    $result.RecordPath = $path
+    if (-not [IO.File]::Exists($path)) {
+        $result.Reason = "APK build record sidecar not found: $([IO.Path]::GetFileName($path))"
+        return [pscustomobject]$result
+    }
+    $record = $null
+    try {
+        $record = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        $result.Reason = "APK build record sidecar could not be read: $($_.Exception.Message)"
+        return [pscustomobject]$result
+    }
+    if ($null -eq $record) {
+        $result.Reason = 'APK build record sidecar is empty'
+        return [pscustomobject]$result
+    }
+    $format = [string](Get-ProvenanceField $record 'Format')
+    if ($format -ne $script:ApkBuildRecordFormat) {
+        $result.Reason = "unsupported APK build record format '$format'"
+        return [pscustomobject]$result
+    }
+    $recordSha = [string](Get-ProvenanceField $record 'ApkSha256')
+    if ($recordSha -notmatch '^[0-9a-fA-F]{64}$') {
+        $result.Reason = 'APK build record has no valid ApkSha256'
+        return [pscustomobject]$result
+    }
+    if ($recordSha.ToLowerInvariant() -ne $sha) {
+        $result.Reason = "APK build record SHA-256 $($recordSha.ToLowerInvariant()) does not match APK SHA-256 $sha"
+        return [pscustomobject]$result
+    }
+    $recordStatus = [string](Get-ProvenanceField $record 'Status')
+    if ($recordStatus -ne 'verified') {
+        $recordReason = [string](Get-ProvenanceField $record 'Reason')
+        $result.Reason = if ($recordReason) { "APK build record is unverified: $recordReason" } else { 'APK build record is unverified without reason' }
+        return [pscustomobject]$result
+    }
+    $commitRaw = [string](Get-ProvenanceField $record 'SourceCommit')
+    $dirtyRaw = Get-ProvenanceField $record 'SourceDirty'
+    $diffHashRaw = [string](Get-ProvenanceField $record 'SourceDiffHash')
+    $godotRaw = [string](Get-ProvenanceField $record 'GodotVersion')
+    $issues = [Collections.Generic.List[string]]::new()
+    if ($commitRaw -notmatch '^[0-9a-fA-F]{40}$') { $issues.Add('missing or invalid SourceCommit') }
+    if (-not ($dirtyRaw -is [bool])) { $issues.Add('missing or invalid SourceDirty') }
+    elseif ($dirtyRaw -and $diffHashRaw -notmatch '^[0-9a-f]{12}$') { $issues.Add('dirty build has no valid SourceDiffHash') }
+    if ([string]::IsNullOrWhiteSpace($godotRaw)) { $issues.Add('missing GodotVersion') }
+    if ($issues.Count -gt 0) {
+        $result.Reason = 'APK build record invalid: ' + ($issues -join '; ')
+        return [pscustomobject]$result
+    }
+    $result.Status = 'verified'
+    $result.Reason = $null
+    $result.SourceCommit = $commitRaw.ToLowerInvariant()
+    $result.SourceDirty = [bool]$dirtyRaw
+    $result.SourceDiffHash = if ($diffHashRaw) { $diffHashRaw } else { $null }
+    $result.GodotVersion = $godotRaw.Trim()
+    $result.BuiltAt = [string](Get-ProvenanceField $record 'BuiltAt')
+    return [pscustomobject]$result
+}
 
 function Format-ProvenanceTimestamp {
     param([DateTime]$Time)
@@ -22,6 +199,15 @@ function Get-GodotVersionText {
     } finally {
         $ErrorActionPreference = $previous
     }
+}
+
+function ConvertTo-ProvenanceProcessArgument {
+    param([string]$Value)
+    if ($null -eq $Value -or $Value -eq '') { return '""' }
+    if ($Value -notmatch '[\s"]') { return $Value }
+    $escaped = $Value -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
 }
 
 function Invoke-ProvenanceGit {
@@ -46,6 +232,52 @@ function Invoke-ProvenanceGit {
         return [pscustomobject]@{ Ok = $false; Kind = 'git-failed'; Output = ''; Detail = $_.Exception.Message; Code = $null }
     } finally {
         $ErrorActionPreference = $previous
+    }
+}
+
+# Binary-safe variant for git diff --binary: PowerShell pipelines decode native output as text,
+# which would collapse different binary edits to the same "Binary files differ" text.
+function Invoke-ProvenanceGitBytes {
+    param([string[]]$Arguments, [string]$ProjectRoot, [string]$GitCommand = '')
+    $name = if ($GitCommand) { $GitCommand } else { 'git' }
+    $command = Get-Command $name -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $command) {
+        $detail = if ($GitCommand) { "git executable not found: $GitCommand" } else { 'git executable not found on PATH' }
+        return [pscustomobject]@{ Ok = $false; Kind = 'git-unavailable'; Bytes = $null; Detail = $detail; Code = $null }
+    }
+    $process = $null
+    $outStream = $null
+    $errStream = $null
+    try {
+        $psi = New-Object System.Diagnostics.ProcessStartInfo
+        $psi.FileName = $command.Source
+        $allArguments = @('-C', $ProjectRoot) + @($Arguments)
+        $psi.Arguments = (@($allArguments | ForEach-Object { ConvertTo-ProvenanceProcessArgument ([string]$_) }) -join ' ')
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardOutput = $true
+        $psi.RedirectStandardError = $true
+        $psi.CreateNoWindow = $true
+        $process = [System.Diagnostics.Process]::Start($psi)
+        $outStream = New-Object System.IO.MemoryStream
+        $errStream = New-Object System.IO.MemoryStream
+        $outTask = $process.StandardOutput.BaseStream.CopyToAsync($outStream)
+        $errTask = $process.StandardError.BaseStream.CopyToAsync($errStream)
+        $process.WaitForExit()
+        $outTask.Wait()
+        $errTask.Wait()
+        $code = $process.ExitCode
+        $bytes = $outStream.ToArray()
+        $errText = [Text.Encoding]::UTF8.GetString($errStream.ToArray()).Trim()
+        if ($code -ne 0) {
+            return [pscustomobject]@{ Ok = $false; Kind = 'git-failed'; Bytes = $bytes; Detail = $errText; Code = $code }
+        }
+        return [pscustomobject]@{ Ok = $true; Kind = ''; Bytes = $bytes; Detail = ''; Code = 0 }
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Kind = 'git-failed'; Bytes = $null; Detail = $_.Exception.Message; Code = $null }
+    } finally {
+        if ($null -ne $outStream) { $outStream.Dispose() }
+        if ($null -ne $errStream) { $errStream.Dispose() }
+        if ($null -ne $process) { $process.Dispose() }
     }
 }
 
@@ -77,19 +309,22 @@ function Get-SourceProvenance {
     if (-not $dirty) {
         return [pscustomobject]@{ Commit = $commit; Dirty = $false; DiffHash = $null; Status = 'verified'; Reason = $null }
     }
-    $diffResult = Invoke-ProvenanceGit @('diff', 'HEAD') $resolved $GitCommand
+    $diffResult = Invoke-ProvenanceGitBytes @('-c', 'core.quotepath=false', 'diff', '--binary', '--no-color', '--no-ext-diff', 'HEAD') $resolved $GitCommand
     if (-not $diffResult.Ok) {
         $detail = if ($diffResult.Detail) { ": $($diffResult.Detail)" } else { '' }
-        return [pscustomobject]@{ Commit = $commit; Dirty = $true; DiffHash = $null; Status = 'unverified'; Reason = "diff hash unavailable (git diff HEAD failed, exit $($diffResult.Code))$detail" }
+        return [pscustomobject]@{ Commit = $commit; Dirty = $true; DiffHash = $null; Status = 'unverified'; Reason = "diff hash unavailable (git diff --binary HEAD failed, exit $($diffResult.Code))$detail" }
     }
-    $diff = $diffResult.Output
+    $diffBytes = $diffResult.Bytes
     $sha = [Security.Cryptography.SHA256]::Create()
     $memory = [IO.MemoryStream]::new()
     $failure = $null
     $diffHash = $null
     try {
-        $header = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff HEAD ---`n" + $diff + "`n--- untracked ---`n")
+        $header = [Text.Encoding]::UTF8.GetBytes($status + "`n--- diff --binary HEAD ---`n")
         $memory.Write($header, 0, $header.Length)
+        if ($diffBytes.Length -gt 0) { $memory.Write($diffBytes, 0, $diffBytes.Length) }
+        $untrackedHeader = [Text.Encoding]::UTF8.GetBytes("`n--- untracked ---`n")
+        $memory.Write($untrackedHeader, 0, $untrackedHeader.Length)
         foreach ($line in ($status -split "`r?`n")) {
             if (-not $line.StartsWith('?? ')) { continue }
             $relative = $line.Substring(3).Trim('"')
@@ -149,6 +384,7 @@ function New-BenchmarkProvenance {
         $Configuration = $null,
         $Device = $null,
         $Apk = $null,
+        $Launcher = $null,
         [switch]$RequireDevice,
         [switch]$RequireApk,
         [string[]]$Issues = @()
@@ -189,6 +425,28 @@ function New-BenchmarkProvenance {
             if (-not [string](Get-ProvenanceField $Apk 'VersionName')) { $missing += 'versionName' }
             if (-not [string](Get-ProvenanceField $Apk 'VersionCode')) { $missing += 'versionCode' }
             if ($missing.Count -gt 0) { $problems.Add("apk identity incomplete: missing $($missing -join ', ')") }
+            $apkBuild = Get-ProvenanceField $Apk 'Build'
+            if ($null -eq $apkBuild) {
+                $problems.Add('apk build provenance unavailable: missing APK build record sidecar data')
+            } else {
+                $apkBuildStatus = [string](Get-ProvenanceField $apkBuild 'Status')
+                if ($apkBuildStatus -ne 'verified') {
+                    $apkBuildReason = [string](Get-ProvenanceField $apkBuild 'Reason')
+                    if ([string]::IsNullOrWhiteSpace($apkBuildReason)) { $apkBuildReason = 'APK build record sidecar unverified without reason' }
+                    $problems.Add("apk build: $apkBuildReason")
+                } else {
+                    $apkBuildCommit = [string](Get-ProvenanceField $apkBuild 'SourceCommit')
+                    $apkBuildGodot = [string](Get-ProvenanceField $apkBuild 'GodotVersion')
+                    $apkBuildDirty = Get-ProvenanceField $apkBuild 'SourceDirty'
+                    $apkBuildDiff = [string](Get-ProvenanceField $apkBuild 'SourceDiffHash')
+                    $apkBuildSha = [string](Get-ProvenanceField $apkBuild 'ApkSha256')
+                    if ($apkBuildCommit -notmatch '^[0-9a-fA-F]{40}$') { $problems.Add('apk build identity incomplete: missing SourceCommit') }
+                    if ([string]::IsNullOrWhiteSpace($apkBuildGodot)) { $problems.Add('apk build identity incomplete: missing GodotVersion') }
+                    if (-not ($apkBuildDirty -is [bool])) { $problems.Add('apk build identity incomplete: missing SourceDirty') }
+                    elseif ($apkBuildDirty -and $apkBuildDiff -notmatch '^[0-9a-f]{12}$') { $problems.Add('apk build identity incomplete: dirty build has no DiffHash') }
+                    if ($apkBuildSha -and $sha -and ($apkBuildSha.ToLowerInvariant() -ne $sha.ToLowerInvariant())) { $problems.Add('apk build identity mismatch: build record SHA-256 differs from APK SHA-256') }
+                }
+            }
         }
     }
     $status = if ($problems.Count -eq 0) { 'verified' } else { 'unverified' }
@@ -204,6 +462,7 @@ function New-BenchmarkProvenance {
         StartedAt = $(if ($StartedAt) { $StartedAt } else { $null })
         FinishedAt = $(if ($FinishedAt) { $FinishedAt } else { $null })
         GodotVersion = $(if ($GodotVersion) { $GodotVersion } else { $null })
+        Launcher = $Launcher
         Configuration = $Configuration
         Device = $Device
         Apk = $Apk
@@ -232,6 +491,7 @@ function ConvertTo-NormalizedProvenance {
     $configuration = Get-ProvenanceField $Record 'Configuration'
     $device = Get-ProvenanceField $Record 'Device'
     $apk = Get-ProvenanceField $Record 'Apk'
+    $launcher = Get-ProvenanceField $Record 'Launcher'
     if ($format -ne $script:BenchmarkProvenanceFormat) { $issues.Add("unsupported provenance format '$format'") }
     if ($rawStatus -notin @('verified', 'unverified')) { $issues.Add("invalid provenance status '$rawStatus'") }
     if ($rawStatus -eq 'verified') {
@@ -241,6 +501,17 @@ function ConvertTo-NormalizedProvenance {
         if ([string]::IsNullOrWhiteSpace($startedAt)) { $issues.Add('missing StartedAt') }
         if ([string]::IsNullOrWhiteSpace($godotVersion)) { $issues.Add('missing GodotVersion') }
         if ($null -ne $reason -and $reason.Trim()) { $issues.Add("verified provenance carries a reason: $reason") }
+        if ($null -ne $apk) {
+            $storedBuild = Get-ProvenanceField $apk 'Build'
+            if ($null -ne $storedBuild) {
+                $storedBuildStatus = [string](Get-ProvenanceField $storedBuild 'Status')
+                if ($storedBuildStatus -ne 'verified') {
+                    $storedBuildReason = [string](Get-ProvenanceField $storedBuild 'Reason')
+                    if ([string]::IsNullOrWhiteSpace($storedBuildReason)) { $storedBuildReason = 'APK build record unverified without reason' }
+                    $issues.Add("unverified APK build record: $storedBuildReason")
+                }
+            }
+        }
     } elseif ($rawStatus -eq 'unverified') {
         if ([string]::IsNullOrWhiteSpace($reason)) { $issues.Add('unverified provenance has no reason') }
     }
@@ -264,6 +535,7 @@ function ConvertTo-NormalizedProvenance {
         StartedAt = $(if ($startedAt) { $startedAt } else { $null })
         FinishedAt = $(if ($finishedAt) { $finishedAt } else { $null })
         GodotVersion = $(if ($godotVersion) { $godotVersion } else { $null })
+        Launcher = $launcher
         Configuration = $configuration
         Device = $device
         Apk = $apk
@@ -284,6 +556,7 @@ function Read-StoredProvenance {
         StartedAt = $null
         FinishedAt = $null
         GodotVersion = $null
+        Launcher = $null
         Configuration = $null
         Device = $null
         Apk = $null

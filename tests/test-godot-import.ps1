@@ -445,6 +445,50 @@ exit 0
     Assert-Import (-not $reuseAdopted) 'Tracker adopted a child of a reused PID whose replacement parent exited.'
     Write-Output 'PASS 2k: reused tracked PID does not adopt an unrelated child'
 
+    # 2l. A live job handle stops the runner-owned tree through the job and verified handles; an
+    # unrelated bystander process must survive.
+    $stopJob = New-GodotJob
+    Assert-Import ($stopJob -ne [IntPtr]::Zero) 'A Win32 process job object could not be created for the stop test.'
+    $stopPid = Join-Path $orphanDir 'stop.pid'
+    $stopRoot = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $jobRootScript, '-LeafScript', $jobLeafScript, '-PidFile', $stopPid) -PassThru -WindowStyle Hidden
+    $null = $stopRoot.Handle
+    $stopRootStart = $stopRoot.StartTime
+    Assert-Import (Add-GodotProcessToJob $stopJob $stopRoot) 'The stop-test root could not be assigned to its job object.'
+    $bystander = Start-Process -FilePath $powershell -ArgumentList @('-NoProfile', '-Command', 'Start-Sleep -Seconds 300') -PassThru -WindowStyle Hidden
+    $null = $bystander.Handle
+    try {
+        $waitDeadline = [DateTime]::UtcNow.AddSeconds(10)
+        while (-not [IO.File]::Exists($stopPid) -and [DateTime]::UtcNow -lt $waitDeadline) { Start-Sleep -Milliseconds 50 }
+        Assert-Import ([IO.File]::Exists($stopPid)) 'The stop-test child did not start.'
+        $stopChildId = [int](Get-Content -LiteralPath $stopPid)
+        $stopRootId = $stopRoot.Id
+        $stopStopped = Stop-GodotProcessTree -RootId $stopRootId -TimeoutMilliseconds 5000 -RootStartTime $stopRootStart -JobHandle $stopJob
+        $waitDeadline = [DateTime]::UtcNow.AddSeconds(5)
+        while ($null -ne (Get-Process -Id $stopRootId -ErrorAction SilentlyContinue) -or $null -ne (Get-Process -Id $stopChildId -ErrorAction SilentlyContinue)) {
+            if ([DateTime]::UtcNow -ge $waitDeadline) { break }
+            Start-Sleep -Milliseconds 50
+        }
+        Assert-Import $stopStopped 'Stopping a live job tree through the job handle must succeed.'
+        Assert-Import ($null -eq (Get-Process -Id $stopRootId -ErrorAction SilentlyContinue) -and $null -eq (Get-Process -Id $stopChildId -ErrorAction SilentlyContinue)) 'The live job root or child survived Stop-GodotProcessTree.'
+        Assert-Import ($null -ne (Get-Process -Id $bystander.Id -ErrorAction SilentlyContinue)) 'An unrelated bystander process must survive Stop-GodotProcessTree.'
+    } finally {
+        if ($null -ne (Get-Process -Id $bystander.Id -ErrorAction SilentlyContinue)) { Stop-Process -Id $bystander.Id -Force -ErrorAction SilentlyContinue }
+        $bystander.Dispose()
+        $stopRoot.Dispose()
+        Close-GodotJob $stopJob
+    }
+    Write-Output 'PASS 2l: live job tree stopped via job/verified handles without touching a bystander'
+
+    # 2m. Static guard: process-tree cleanup must never invoke taskkill on a numeric PID (a PID can
+    # be reused after job termination or a fast root exit).
+    $importToolPath = Join-Path $PSScriptRoot 'godot-import.ps1'
+    $importTokens = $null
+    $importParseErrors = $null
+    $importAst = [System.Management.Automation.Language.Parser]::ParseFile($importToolPath, [ref]$importTokens, [ref]$importParseErrors)
+    $taskkillCommands = @($importAst.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.Extent.Text -match '(?i)taskkill' }, $true))
+    Assert-Import ($taskkillCommands.Count -eq 0 -and @($importParseErrors).Count -eq 0) 'godot-import.ps1 must not invoke taskkill on a numeric PID.'
+    Write-Output 'PASS 2m: no taskkill numeric PID invocation in process-tree cleanup'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'

@@ -277,9 +277,11 @@ function New-ApkIdentity {
         VersionCode = $null
         VersionName = $null
         SizeBytes = $null
+        Build = $null
     }
     if (-not $Apk -or -not [IO.File]::Exists($Apk)) {
         $result.Reason = "APK file not found: $Apk"
+        $result.Build = Get-ApkBuildProvenance -Apk $Apk -Identity $result
         return $result
     }
     try {
@@ -287,8 +289,10 @@ function New-ApkIdentity {
         $result.Sha256 = (Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant()
     } catch {
         $result.Reason = "APK hash failed: $($_.Exception.Message)"
+        $result.Build = Get-ApkBuildProvenance -Apk $Apk -Identity $result
         return $result
     }
+    $result.Build = Get-ApkBuildProvenance -Apk $Apk -Identity $result
     $package = [string](Get-ProvenanceField $Badging 'Package')
     $versionCode = [string](Get-ProvenanceField $Badging 'VersionCode')
     $versionName = [string](Get-ProvenanceField $Badging 'VersionName')
@@ -634,5 +638,13 @@ function Get-AndroidBenchmarkProvenance {
     )
     $sourceProvenance = if ($null -ne $Source) { $Source } else { Get-SourceProvenance -ProjectRoot $ProjectRoot -GitCommand $GitCommand }
     $version = Get-GodotVersionText $Godot
-    return New-BenchmarkProvenance -Kind $Kind -Source $sourceProvenance -StartedAt (Format-ProvenanceTimestamp $StartedAt) -FinishedAt (Format-ProvenanceTimestamp $FinishedAt) -GodotVersion $version -Configuration $Configuration -Device $Device -Apk $Apk -RequireDevice -RequireApk
+    $launcher = [ordered]@{
+        Status = if ($null -ne $sourceProvenance) { [string]$sourceProvenance.Status } else { 'unverified' }
+        Reason = if ($null -ne $sourceProvenance) { $sourceProvenance.Reason } else { 'source provenance unavailable' }
+        Commit = if ($null -ne $sourceProvenance) { $sourceProvenance.Commit } else { $null }
+        Dirty = if ($null -ne $sourceProvenance) { $sourceProvenance.Dirty } else { $null }
+        DiffHash = if ($null -ne $sourceProvenance) { $sourceProvenance.DiffHash } else { $null }
+        GodotVersion = $version
+    }
+    return New-BenchmarkProvenance -Kind $Kind -Source $sourceProvenance -StartedAt (Format-ProvenanceTimestamp $StartedAt) -FinishedAt (Format-ProvenanceTimestamp $FinishedAt) -GodotVersion $version -Launcher $launcher -Configuration $Configuration -Device $Device -Apk $Apk -RequireDevice -RequireApk
 }

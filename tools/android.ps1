@@ -41,6 +41,10 @@ foreach ($required in @('android_source.zip', 'android_debug.apk', 'android_rele
     if (-not (Test-Path -LiteralPath (Join-Path $tools.Templates $required))) { throw 'Chybí exportní šablony. Spusťte s -InstallTemplates.' }
 }
 if ($Check) { Write-Output 'Předpoklady exportu jsou připravené.'; return }
+# Build provenance is captured before the staged export and published next to the final APK as a
+# sidecar bound to its SHA-256, so launchers can distinguish the APK build from their own checkout.
+$buildSourceStart = Get-SourceProvenance -ProjectRoot $projectRoot
+$buildGodotVersion = Get-GodotVersionText $sourceGodot
 # Godot reads Android paths from EditorSettings, not JAVA_HOME alone. Use a
 # portable editor copy so export never changes the user's editor preferences.
 $portable = Join-Path ([IO.Path]::GetTempPath()) "vlacky-godot-$($tools.Version)"
@@ -216,8 +220,11 @@ if (-not $Release -or $Unsigned) {
     }
 }
 $outPath = [IO.Path]::GetFullPath($Output)
+$buildRecordPath = Get-ApkBuildRecordPath $outPath
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $outPath) | Out-Null
 if (Test-Path -LiteralPath $outPath) { Remove-Item -LiteralPath $outPath }
+# Never leave an old sidecar next to a rebuilt or failed APK.
+if (Test-Path -LiteralPath $buildRecordPath) { Remove-Item -LiteralPath $buildRecordPath -Force -ErrorAction SilentlyContinue }
 $log = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-export-' + [guid]::NewGuid().ToString('N') + '.log')
 $completed = $false
 try {
@@ -234,6 +241,9 @@ try {
     if ($WriteGradleVerification) { Copy-Item -LiteralPath $verificationTarget -Destination $verificationSource -Force }
     if (-not $Unsigned) { Invoke-Checked (Join-Path $tools.BuildTools 'apksigner.bat') @('verify','--verbose',$outPath) }
     Write-Output ('APK: {0} ({1:N1} MB), verze {2}, kód {3}' -f $outPath, ((Get-Item -LiteralPath $outPath).Length / 1MB), $Version, $versionCode)
+    $effectiveBuildSource = Get-SourceProvenanceAfterRun -Start $buildSourceStart -ProjectRoot $projectRoot
+    $buildRecord = Write-ApkBuildRecord -Apk $outPath -Source $effectiveBuildSource -GodotVersion $buildGodotVersion
+    Write-Output ('APK build record: {0} ({1})' -f $buildRecord.Status, (Split-Path -Leaf $buildRecord.Path))
     $completed = $true
     $machineConfig = Join-Path $env:LOCALAPPDATA 'Vlacky\android-tools.json'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $machineConfig) | Out-Null

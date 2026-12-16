@@ -28,10 +28,12 @@ param(
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
 . "$PSScriptRoot\provenance-common.ps1"
+. "$PSScriptRoot\adb-lock-common.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Assert-ProjectNotBusy $projectRoot
 if (-not $KeepInstalled) { throw 'Mobile measurements require -KeepInstalled (Family Link policy).' }
 $Apk = (Resolve-Path -LiteralPath $Apk -ErrorAction Stop).Path
+$apkBuild = Get-ApkBuildProvenance -Apk $Apk
 if (-not $Variants.Count) { $Variants = if ($Set -eq 'Quick') { @('C','D') } else { @('C','D','D','C') } }
 foreach ($variant in $Variants) {
     if ($variant -notmatch '^(?i)(C|D|REFERENCE)(@(0\.[0-9]+|1(\.0+)?))?(\+(0|NONE|(?:O1|O2|B1A|B1B|B1C|B1D)(?:\+(?:O1|O2|B1A|B1B|B1C|B1D))*))?$') { throw "Unknown character variant: $variant" }
@@ -123,7 +125,7 @@ for ($repeat = 0; $repeat -lt $Repeats; $repeat++) {
             }
             $runs += [ordered]@{ repeat = $repeat + 1; fixture = $fixture; variant = $variant.ToUpperInvariant(); log = $runFolder; provenance = $runProvenance; views = $views }
             Write-Output ("{0} {1}: {2}" -f $variant, $fixture, (($views | ForEach-Object { '{0} P95 {1:N1} ms' -f $_.mode, $_.p95_ms }) -join ', '))
-            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; provenance = $runProvenance; runs = $runs } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $output -Encoding UTF8
+            [ordered]@{ device = $Device; set = $Set; apk = $Apk; apk_sha256 = (Get-FileHash -LiteralPath $Apk).Hash; apk_build = $apkBuild; provenance = $runProvenance; runs = $runs } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $output -Encoding UTF8
         }
     }
 }

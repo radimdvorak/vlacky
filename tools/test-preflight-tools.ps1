@@ -12,6 +12,60 @@ function Assert-E5([bool]$Condition, [string]$Message) {
     $script:checks++
     if (-not $Condition) { throw $Message }
 }
+function Resolve-TestDotSourcePath([string]$ExpressionText, [string]$ScriptPath) {
+    $scriptDir = Split-Path -Parent ([IO.Path]::GetFullPath($ScriptPath))
+    $text = $ExpressionText.Trim()
+    while ($text.StartsWith('(') -and $text.EndsWith(')')) { $text = $text.Substring(1, $text.Length - 2).Trim() }
+    $joinMatch = [regex]::Match($text, "^Join-Path\s+\(Split-Path\s+-Parent\s+\`$PSScriptRoot\)\s+['""]([^'""]+)['""]$", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($joinMatch.Success) {
+        $relative = $joinMatch.Groups[1].Value -replace '/', '\'
+        return [IO.Path]::GetFullPath((Join-Path (Split-Path -Parent $scriptDir) $relative))
+    }
+    $rootMatch = [regex]::Match($text, "^['""]\`$PSScriptRoot[\\/]([^'""]+)['""]$", [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if ($rootMatch.Success) {
+        $relative = $rootMatch.Groups[1].Value -replace '/', '\'
+        return [IO.Path]::GetFullPath((Join-Path $scriptDir $relative))
+    }
+    return $null
+}
+function Get-ScriptFunctionsAndCalls([string]$ScriptPath) {
+    $tokens = $null
+    $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseFile($ScriptPath, [ref]$tokens, [ref]$errors)
+    $functions = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true) | ForEach-Object { $_.Name } | Select-Object -Unique)
+    $dotSources = [Collections.Generic.List[string]]::new()
+    $dotCommands = $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] -and $node.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Dot }, $true)
+    foreach ($command in $dotCommands) {
+        if (@($command.CommandElements).Count -lt 1) { continue }
+        $resolved = Resolve-TestDotSourcePath ([string]$command.CommandElements[0].Extent.Text) $ScriptPath
+        if ($resolved) { $dotSources.Add($resolved) }
+    }
+    $calls = @($ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true) | ForEach-Object { $_.GetCommandName() } | Where-Object { $_ } | Select-Object -Unique)
+    return [pscustomobject]@{
+        Functions = $functions
+        DotSources = @($dotSources.ToArray() | Select-Object -Unique)
+        Calls = $calls
+    }
+}
+function Get-ScriptClosureFunctions([string]$ScriptPath) {
+    $available = @{}
+    $visited = @{}
+    $pending = [Collections.Generic.List[string]]::new()
+    $pending.Add([IO.Path]::GetFullPath($ScriptPath))
+    while ($pending.Count -gt 0) {
+        $current = $pending[$pending.Count - 1]
+        $pending.RemoveAt($pending.Count - 1)
+        if ($visited.ContainsKey($current)) { continue }
+        $visited[$current] = $true
+        if (-not [IO.File]::Exists($current)) { continue }
+        $info = Get-ScriptFunctionsAndCalls $current
+        foreach ($functionName in $info.Functions) { $available[$functionName] = $true }
+        foreach ($dotSource in $info.DotSources) {
+            if (-not $visited.ContainsKey($dotSource)) { $pending.Add($dotSource) }
+        }
+    }
+    return $available
+}
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-e5-tools-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
 $previousLockToken = $env:VLACKY_ADB_LOCK_TOKEN
@@ -124,6 +178,35 @@ try {
         Assert-E5 ($afterDirty.Status -eq 'unverified' -and $afterDirty.Reason -match 'tree changed during run' -and $afterDirty.Reason -match 'dirty True') 'A file created during a run must turn provenance unverified with tree changed during run.'
     } finally { Remove-Item -LiteralPath $dirtyFile -Force -ErrorAction SilentlyContinue }
 
+    # --- Static load-closure check for lock/provenance helpers (P1-a) ---
+    $sharedTargets = @{}
+    foreach ($sharedFile in @('adb-lock-common.ps1', 'provenance-common.ps1')) {
+        $sharedPath = Join-Path $PSScriptRoot $sharedFile
+        $sharedInfo = Get-ScriptFunctionsAndCalls $sharedPath
+        foreach ($functionName in $sharedInfo.Functions) { $sharedTargets[$functionName] = $sharedFile }
+    }
+    $closureViolations = @()
+    foreach ($toolScript in @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.ps1' -File)) {
+        $toolInfo = Get-ScriptFunctionsAndCalls $toolScript.FullName
+        $available = Get-ScriptClosureFunctions $toolScript.FullName
+        $calledTargets = @($toolInfo.Calls | Where-Object { $sharedTargets.ContainsKey($_) } | Select-Object -Unique)
+        foreach ($called in $calledTargets) {
+            if (-not $available.ContainsKey($called)) {
+                $closureViolations += "$($toolScript.Name) calls $called ($($sharedTargets[$called])) without loading it via dot-source closure"
+            }
+        }
+    }
+    Assert-E5 ($closureViolations.Count -eq 0) ("Standalone tools must load lock/provenance helpers they call: " + ($closureViolations -join '; '))
+    $syntheticDir = Join-Path $tempRoot 'synthetic-tools'
+    New-Item -ItemType Directory -Path $syntheticDir | Out-Null
+    $syntheticMissing = Join-Path $syntheticDir 'missing-lock-helper.ps1'
+    [IO.File]::WriteAllText($syntheticMissing, "Enter-AdbDeviceLock -Serial 'x'`n", [Text.UTF8Encoding]::new($false))
+    $syntheticInfo = Get-ScriptFunctionsAndCalls $syntheticMissing
+    $syntheticAvailable = Get-ScriptClosureFunctions $syntheticMissing
+    $syntheticCalls = @($syntheticInfo.Calls | Where-Object { $sharedTargets.ContainsKey($_) } | Select-Object -Unique)
+    $syntheticViolations = @($syntheticCalls | Where-Object { -not $syntheticAvailable.ContainsKey($_) })
+    Assert-E5 ($syntheticViolations -contains 'Enter-AdbDeviceLock') 'Static load-closure checker must flag a script calling a lock helper without loading it.'
+
     # --- ADB device lock logic ---
     $lockRoot = Join-Path $tempRoot 'temp-locks'
     New-Item -ItemType Directory -Path $lockRoot | Out-Null
@@ -171,6 +254,69 @@ try {
     Exit-AdbDeviceLock $deadLock
     $colonPath = Get-AdbLockPath -Serial '192.168.1.5:5555' -TempRoot $lockRoot
     Assert-E5 ((Split-Path -Leaf $colonPath) -eq 'vlacky-adb-lock-192.168.1.5_5555') 'Lock filename must sanitize invalid Windows filename characters in the serial.'
+    # Two real concurrent processes: exactly one acquires, the other is rejected.
+    $contenderScript = Join-Path $tempRoot 'lock-contender.ps1'
+    $contenderLines = @(
+        'param([string]$LockModule, [string]$Serial, [string]$TempRoot, [string]$Gate, [string]$Result, [int]$HoldMilliseconds)',
+        '. $LockModule',
+        'Remove-Item Env:\VLACKY_ADB_LOCK_TOKEN -ErrorAction SilentlyContinue',
+        'while (-not (Test-Path -LiteralPath $Gate)) { Start-Sleep -Milliseconds 5 }',
+        'try {',
+        '    $lock = Enter-AdbDeviceLock -Serial $Serial -TempRoot $TempRoot',
+        '    [IO.File]::WriteAllText($Result, ("OK|" + $lock.Token + "|" + [string]$lock.Reclaimed), [Text.UTF8Encoding]::new($false))',
+        '    Start-Sleep -Milliseconds $HoldMilliseconds',
+        '    Exit-AdbDeviceLock $lock',
+        '} catch {',
+        '    [IO.File]::WriteAllText($Result, ("LOCKED|" + $_.Exception.Message), [Text.UTF8Encoding]::new($false))',
+        '}'
+    )
+    [IO.File]::WriteAllText($contenderScript, ($contenderLines -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+    function Invoke-TwoLockContenders([string]$SerialName, [string]$Tag) {
+        $gate = Join-Path $tempRoot "lock-gate-$Tag"
+        $results = @((Join-Path $tempRoot "lock-result-$Tag-1"), (Join-Path $tempRoot "lock-result-$Tag-2"))
+        $processes = @()
+        try {
+            foreach ($resultFile in $results) {
+                $processArguments = @(
+                    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $contenderScript),
+                    '-LockModule', ('"{0}"' -f (Join-Path $PSScriptRoot 'adb-lock-common.ps1')),
+                    '-Serial', ('"{0}"' -f $SerialName),
+                    '-TempRoot', ('"{0}"' -f $lockRoot),
+                    '-Gate', ('"{0}"' -f $gate),
+                    '-Result', ('"{0}"' -f $resultFile),
+                    '-HoldMilliseconds', '800'
+                )
+                $processes += Start-Process -FilePath 'powershell.exe' -ArgumentList $processArguments -WindowStyle Hidden -PassThru
+            }
+            Start-Sleep -Milliseconds 300
+            [IO.File]::WriteAllText($gate, 'go', [Text.Encoding]::ASCII)
+            $deadline = [DateTime]::UtcNow.AddSeconds(20)
+            while ([DateTime]::UtcNow -lt $deadline) {
+                $allDone = $true
+                foreach ($process in $processes) { if (-not $process.HasExited) { $allDone = $false } }
+                if ($allDone) { break }
+                Start-Sleep -Milliseconds 50
+            }
+            foreach ($process in $processes) {
+                if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
+            }
+            return @($results | ForEach-Object { if (Test-Path -LiteralPath $_) { [IO.File]::ReadAllText($_, [Text.Encoding]::UTF8) } else { '' } })
+        } finally {
+            foreach ($process in $processes) { try { $process.Dispose() } catch { } }
+        }
+    }
+    $freshOutcomes = @(Invoke-TwoLockContenders 'concurrent-fresh' 'fresh')
+    $freshOk = @($freshOutcomes | Where-Object { $_ -like 'OK|*' }).Count
+    $freshLocked = @($freshOutcomes | Where-Object { $_ -like 'LOCKED|*locked for measurement*' }).Count
+    Assert-E5 ($freshOk -eq 1 -and $freshLocked -eq 1) ("Exactly one of two simultaneous contenders must acquire a fresh ADB lock; outcomes: " + ($freshOutcomes -join ' || '))
+    Assert-E5 (-not (Test-Path -LiteralPath (Get-AdbLockPath -Serial 'concurrent-fresh' -TempRoot $lockRoot))) 'The winning contender must remove the lock file on release.'
+    $staleContendPath = Get-AdbLockPath -Serial 'concurrent-stale' -TempRoot $lockRoot
+    [IO.File]::WriteAllText($staleContendPath, ([ordered]@{ serial = 'concurrent-stale'; pid = 999999; start_time = '2026-01-01T00:00:00.0000000Z'; token = 'stale-contender'; created_at = '2026-01-01T00:00:00Z' } | ConvertTo-Json -Compress), [Text.UTF8Encoding]::new($false))
+    $staleOutcomes = @(Invoke-TwoLockContenders 'concurrent-stale' 'stale')
+    $staleOk = @($staleOutcomes | Where-Object { $_ -like 'OK|*|stale lock*' }).Count
+    $staleLocked = @($staleOutcomes | Where-Object { $_ -like 'LOCKED|*locked for measurement*' }).Count
+    Assert-E5 ($staleOk -eq 1 -and $staleLocked -eq 1) ("Exactly one of two simultaneous contenders must reclaim a stale ADB lock; outcomes: " + ($staleOutcomes -join ' || '))
+    Assert-E5 (-not (Test-Path -LiteralPath $staleContendPath)) 'Stale takeover winner must remove the lock file on release.'
 
     # --- user:// world snapshot guard ---
     $worldPath = Join-Path $tempRoot 'user-world.json'

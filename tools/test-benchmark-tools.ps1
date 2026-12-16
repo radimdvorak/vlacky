@@ -61,6 +61,7 @@ try {
     $expectedIdentityHash = (Get-FileHash -LiteralPath $identityFile -Algorithm SHA256).Hash.ToLowerInvariant()
     $identity = New-ApkIdentity -Apk $identityFile -Badging $badging
     Assert-BenchmarkTool ($identity.Status -eq 'verified' -and $identity.Sha256 -eq $expectedIdentityHash -and $identity.Package -eq 'cz.vlacky.hra.benchmark' -and $identity.VersionCode -eq '22001' -and $identity.VersionName -eq '0.22.1' -and $identity.SizeBytes -eq 11) 'APK identity must include SHA-256, package, versionCode and versionName.'
+    Assert-BenchmarkTool ($identity.Build -and $identity.Build.Status -eq 'unverified' -and $identity.Build.Reason -match 'build record sidecar not found' -and $null -eq $identity.Build.SourceCommit -and $null -eq $identity.Build.GodotVersion) 'APK identity without a build-record sidecar must keep APK source revision and Godot version unverified and empty.'
     $missingIdentity = New-ApkIdentity -Apk (Join-Path $tempRoot 'missing.apk') -Badging $badging
     Assert-BenchmarkTool ($missingIdentity.Status -eq 'unverified' -and $missingIdentity.Reason -match 'not found' -and $null -eq $missingIdentity.Sha256) 'Missing APK must produce an explicit unverified identity with reason.'
     $incompleteIdentity = New-ApkIdentity -Apk $identityFile -Badging ([ordered]@{ Package = 'cz.vlacky.hra.benchmark'; VersionCode = ''; VersionName = '' })
@@ -195,11 +196,42 @@ exit /b 0
         & $gitCommand.Source -C $repo config user.email 'test@example.invalid' 2>$null | Out-Null
         & $gitCommand.Source -C $repo config user.name 'Vlacky Test' 2>$null | Out-Null
         [IO.File]::WriteAllText((Join-Path $repo 'file.txt'), "one`n", [Text.Encoding]::ASCII)
-        & $gitCommand.Source -C $repo add file.txt 2>$null | Out-Null
+        [IO.File]::WriteAllBytes((Join-Path $repo 'binary.bin'), [byte[]](0, 1, 2, 3, 255))
+        & $gitCommand.Source -C $repo add file.txt binary.bin 2>$null | Out-Null
         & $gitCommand.Source -C $repo commit -q -m 'init' 2>$null | Out-Null
     } finally { $ErrorActionPreference = $previousPreference }
     $clean = Get-SourceProvenance -ProjectRoot $repo
     Assert-BenchmarkTool ($clean.Status -eq 'verified' -and $null -eq $clean.Reason -and $clean.Dirty -eq $false -and $null -eq $clean.DiffHash -and $clean.Commit -match '^[0-9a-f]{40}$') 'Clean repository must be verified with exact commit and no DiffHash.'
+
+    # P2-2: APK build-record sidecar bound to the APK SHA-256. A prebuilt APK from revision A
+    # keeps its own source revision/Godot version when launched from revision B; the launcher
+    # provenance is recorded separately and missing/mismatched sidecars stay unverified.
+    $sidecarApk = Join-Path $tempRoot 'vlacky-sidecar-test.apk'
+    [IO.File]::WriteAllBytes($sidecarApk, [byte[]](1, 2, 3, 4, 5, 6, 7, 8))
+    $revA = '1' * 40
+    $revASource = [pscustomobject]@{ Commit = $revA; Dirty = $false; DiffHash = $null; Status = 'verified'; Reason = $null }
+    $built = Write-ApkBuildRecord -Apk $sidecarApk -Source $revASource -GodotVersion '4.7.1.stable.apk-build' -BuiltAt '2026-12-15T09:00:00.000Z'
+    $sidecarSha = (Get-FileHash -LiteralPath $sidecarApk -Algorithm SHA256).Hash.ToLowerInvariant()
+    Assert-BenchmarkTool ($built.Status -eq 'verified' -and (Test-Path -LiteralPath $built.Path) -and $built.ApkSha256 -eq $sidecarSha) 'Build-time writer must create a verified sidecar bound to the APK SHA-256.'
+    $sidecarInfo = Get-ApkBuildProvenance -Apk $sidecarApk
+    Assert-BenchmarkTool ($sidecarInfo.Status -eq 'verified' -and $sidecarInfo.ApkSha256 -eq $sidecarSha -and $sidecarInfo.SourceCommit -eq $revA -and $sidecarInfo.SourceDirty -eq $false -and $null -eq $sidecarInfo.SourceDiffHash -and $sidecarInfo.GodotVersion -eq '4.7.1.stable.apk-build' -and $sidecarInfo.BuiltAt -eq '2026-12-15T09:00:00.000Z') 'Sidecar reader must expose source revision and Godot version only after hash binding matches.'
+    $sidecarIdentity = New-ApkIdentity -Apk $sidecarApk -Badging $badging
+    Assert-BenchmarkTool ($sidecarIdentity.Status -eq 'verified' -and $null -ne $sidecarIdentity.Build -and $sidecarIdentity.Build.Status -eq 'verified' -and $sidecarIdentity.Build.SourceCommit -eq $revA -and $sidecarIdentity.Build.GodotVersion -eq '4.7.1.stable.apk-build') 'New-ApkIdentity must attach the verified build-record provenance.'
+    $mismatchApk = Join-Path $tempRoot 'vlacky-sidecar-mismatch.apk'
+    [IO.File]::WriteAllBytes($mismatchApk, [byte[]](9, 8, 7, 6, 5, 4, 3, 2))
+    $null = Write-ApkBuildRecord -Apk $mismatchApk -Source $revASource -GodotVersion '4.7.1.stable.apk-build'
+    [IO.File]::AppendAllText($mismatchApk, 'changed bytes', [Text.Encoding]::ASCII)
+    $mismatchInfo = Get-ApkBuildProvenance -Apk $mismatchApk
+    Assert-BenchmarkTool ($mismatchInfo.Status -eq 'unverified' -and $mismatchInfo.Reason -match 'does not match APK SHA-256' -and $null -eq $mismatchInfo.SourceCommit -and $null -eq $mismatchInfo.GodotVersion) 'A sidecar not bound to the exact APK bytes must be unverified with a reason and no source identity.'
+    $mismatchIdentity = New-ApkIdentity -Apk $mismatchApk -Badging $badging
+    $mismatchProvenance = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt '2026-12-15T10:00:00.000Z' -FinishedAt '2026-12-15T10:01:00.000Z' -GodotVersion '4.7.2.stable' -Configuration @{ Script = 'test' } -Device @{ Status = 'verified'; Model = 'SM-T500' } -Apk $mismatchIdentity -RequireDevice -RequireApk
+    Assert-BenchmarkTool ($mismatchProvenance.Status -eq 'unverified' -and $mismatchProvenance.Reason -match 'apk build' -and $mismatchProvenance.Reason -match 'does not match APK SHA-256') 'Mismatched APK build record must make the whole measurement provenance unverified with the reason.'
+    $badSourceSidecar = Get-SourceProvenance -ProjectRoot $repo -GitCommand (Join-Path $tempRoot 'missing-git.exe')
+    $unverifiedApk = Join-Path $tempRoot 'vlacky-sidecar-unverified.apk'
+    [IO.File]::WriteAllBytes($unverifiedApk, [byte[]](4, 4, 4, 4))
+    $null = Write-ApkBuildRecord -Apk $unverifiedApk -Source $badSourceSidecar -GodotVersion '4.7.1.stable.apk-build'
+    $unverifiedBuildInfo = Get-ApkBuildProvenance -Apk $unverifiedApk
+    Assert-BenchmarkTool ($unverifiedBuildInfo.Status -eq 'unverified' -and $unverifiedBuildInfo.Reason -match 'git unavailable' -and $null -eq $unverifiedBuildInfo.SourceCommit -and $null -eq $unverifiedBuildInfo.GodotVersion) 'A build record written from unavailable source provenance must stay unverified when read.'
 
     # E2: provenance builders and Godot version parsing.
     $godotStub = Join-Path $tempRoot 'vlacky-godot-stub.cmd'
@@ -208,11 +240,12 @@ exit /b 0
     Assert-BenchmarkTool ($null -eq (Get-GodotVersionText (Join-Path $tempRoot 'missing-godot.exe'))) 'Missing Godot must yield no version text instead of throwing.'
     $config = [ordered]@{ Script = 'test'; Profile = 'tablet'; Fixture = 'demo' }
     $device = [ordered]@{ Status = 'verified'; Reason = $null; Model = 'SM-T500'; AndroidRelease = '12'; AndroidSdk = '31'; Gpu = 'Adreno 610'; Renderer = 'Compatibility/OpenGL' }
-    $apk = [ordered]@{ Status = 'verified'; Reason = $null; Sha256 = $hashA; Package = 'cz.vlacky.hra.benchmark'; VersionCode = '22001'; VersionName = '0.22.1'; SizeBytes = 11 }
     $started = '2026-12-15T10:00:00.000Z'
     $finished = '2026-12-15T10:01:00.000Z'
+    $apkBuild = [ordered]@{ Format = 'vlacky-apk-build-record/1'; Status = 'verified'; Reason = $null; ApkSha256 = $hashA; SourceCommit = $clean.Commit; SourceDirty = $false; SourceDiffHash = $null; GodotVersion = '4.7.2.stable'; BuiltAt = $started }
+    $apk = [ordered]@{ Status = 'verified'; Reason = $null; Sha256 = $hashA; Package = 'cz.vlacky.hra.benchmark'; VersionCode = '22001'; VersionName = '0.22.1'; SizeBytes = 11; Build = $apkBuild }
     $good = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt $started -FinishedAt $finished -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -Apk $apk -RequireDevice -RequireApk
-    Assert-BenchmarkTool ($good.Status -eq 'verified' -and $null -eq $good.Reason -and $good.Commit -eq $clean.Commit -and $good.Dirty -eq $false -and $null -eq $good.DiffHash -and $good.StartedAt -eq $started -and $good.FinishedAt -eq $finished -and $good.GodotVersion -eq '4.7.2.stable' -and $good.Configuration['Profile'] -eq 'tablet' -and $good.Device['Model'] -eq 'SM-T500' -and $good.Apk['Sha256'] -eq $hashA) 'Complete provenance must be verified with commit, timestamps, Godot version, configuration, device and APK identity.'
+    Assert-BenchmarkTool ($good.Status -eq 'verified' -and $null -eq $good.Reason -and $good.Commit -eq $clean.Commit -and $good.Dirty -eq $false -and $null -eq $good.DiffHash -and $good.StartedAt -eq $started -and $good.FinishedAt -eq $finished -and $good.GodotVersion -eq '4.7.2.stable' -and $good.Configuration['Profile'] -eq 'tablet' -and $good.Device['Model'] -eq 'SM-T500' -and $good.Apk['Sha256'] -eq $hashA -and $good.Apk['Build']['Status'] -eq 'verified') 'Complete provenance must be verified with commit, timestamps, Godot version, configuration, device and APK identity.'
     $badSource = Get-SourceProvenance -ProjectRoot $repo -GitCommand (Join-Path $tempRoot 'missing-git.exe')
     Assert-BenchmarkTool ($badSource.Status -eq 'unverified' -and $badSource.Reason -match 'git unavailable' -and $null -eq $badSource.Commit -and $null -eq $badSource.Dirty -and $null -eq $badSource.DiffHash) 'Missing git must be explicitly unverified with a reason and null identity.'
     $unverifiedProvenance = New-BenchmarkProvenance -Kind 'test' -Source $badSource -StartedAt $started -FinishedAt $finished -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -Apk $apk -RequireDevice -RequireApk
@@ -223,10 +256,20 @@ exit /b 0
     Assert-BenchmarkTool ($noDevice.Status -eq 'unverified' -and $noDevice.Reason -match 'device') 'Missing device parameters must never be verified.'
     $noApk = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt $started -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -RequireDevice -RequireApk
     Assert-BenchmarkTool ($noApk.Status -eq 'unverified' -and $noApk.Reason -match 'APK identity') 'Missing APK identity must never be verified.'
-    $incompleteApk = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt $started -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -Apk ([ordered]@{ Status = 'verified'; Reason = $null; Sha256 = $hashA; Package = 'cz.vlacky.hra.benchmark'; VersionCode = ''; VersionName = '0.22.1' }) -RequireDevice -RequireApk
+    $incompleteApk = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt $started -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -Apk ([ordered]@{ Status = 'verified'; Reason = $null; Sha256 = $hashA; Package = 'cz.vlacky.hra.benchmark'; VersionCode = ''; VersionName = '0.22.1'; Build = $apkBuild }) -RequireDevice -RequireApk
     Assert-BenchmarkTool ($incompleteApk.Status -eq 'unverified' -and $incompleteApk.Reason -match 'versionCode') 'Incomplete APK identity must never be verified.'
+    $noBuildApk = [ordered]@{ Status = 'verified'; Reason = $null; Sha256 = $hashA; Package = 'cz.vlacky.hra.benchmark'; VersionCode = '22001'; VersionName = '0.22.1'; Build = [ordered]@{ Status = 'unverified'; Reason = 'APK build record sidecar not found' } }
+    $noBuildProvenance = New-BenchmarkProvenance -Kind 'test' -Source $clean -StartedAt $started -GodotVersion '4.7.2.stable' -Configuration $config -Device $device -Apk $noBuildApk -RequireDevice -RequireApk
+    Assert-BenchmarkTool ($noBuildProvenance.Status -eq 'unverified' -and $noBuildProvenance.Reason -match 'apk build' -and $noBuildProvenance.Reason -match 'sidecar not found') 'APK without a verified build-record sidecar must never make provenance verified.'
     $androidProvenance = Get-AndroidBenchmarkProvenance -ProjectRoot $repo -Godot $godotStub -StartedAt ([DateTime]::UtcNow) -FinishedAt ([DateTime]::UtcNow) -Kind 'android-test' -Configuration $config -Device $device -Apk $apk
     Assert-BenchmarkTool ($androidProvenance.Status -eq 'verified' -and $androidProvenance.Commit -eq $clean.Commit -and $androidProvenance.GodotVersion -eq '4.7.2.stable.official.test' -and $androidProvenance.Apk['Sha256'] -eq $hashA -and $androidProvenance.Device['Model'] -eq 'SM-T500') 'Android provenance helper must combine source, Godot, device and APK identity.'
+    Assert-BenchmarkTool ($androidProvenance.Launcher -and $androidProvenance.Launcher.Commit -eq $clean.Commit -and $androidProvenance.Launcher.GodotVersion -eq '4.7.2.stable.official.test' -and $androidProvenance.Launcher.Status -eq 'verified') 'Android provenance helper must record launcher provenance separately.'
+    $prebuiltProvenance = Get-AndroidBenchmarkProvenance -ProjectRoot $repo -Godot $godotStub -StartedAt ([DateTime]::UtcNow) -FinishedAt ([DateTime]::UtcNow) -Kind 'android-prebuilt' -Configuration $config -Device $device -Apk $sidecarIdentity -Source $clean
+    $prebuiltBuild = Get-ProvenanceField $prebuiltProvenance.Apk 'Build'
+    Assert-BenchmarkTool ($prebuiltProvenance.Status -eq 'verified' -and $prebuiltProvenance.Commit -eq $clean.Commit -and $prebuiltProvenance.Launcher.Commit -eq $clean.Commit -and $prebuiltBuild.SourceCommit -eq $revA -and $prebuiltBuild.GodotVersion -eq '4.7.1.stable.apk-build' -and $prebuiltBuild.SourceCommit -ne $prebuiltProvenance.Commit) 'Prebuilt APK revision A run from launcher revision B must keep APK build identity separate from launcher provenance and launcher Godot version.'
+    $noSidecarProvenance = Get-AndroidBenchmarkProvenance -ProjectRoot $repo -Godot $godotStub -StartedAt ([DateTime]::UtcNow) -FinishedAt ([DateTime]::UtcNow) -Kind 'android-prebuilt' -Configuration $config -Device $device -Apk $identity -Source $clean
+    $noSidecarBuild = Get-ProvenanceField $noSidecarProvenance.Apk 'Build'
+    Assert-BenchmarkTool ($noSidecarProvenance.Status -eq 'unverified' -and $noSidecarProvenance.Reason -match 'apk build' -and $noSidecarProvenance.Reason -match 'sidecar not found' -and $null -eq $noSidecarBuild.SourceCommit -and $null -eq $noSidecarBuild.GodotVersion) 'Prebuilt APK without a build-record sidecar must be unverified with a reason and no APK source identity.'
     $report = [pscustomobject]@{ device = 'NVIDIA GeForce RTX 4060'; renderer = 'gl_compatibility'; driver = '617.14'; os = 'Windows'; model = 'PC'; vsync = 0; viewport = @(1280, 720); profile = 'tablet'; clock = 'realtime'; measure_seconds = 8; fixture = 'demo' }
     $pcDevice = Get-PcDeviceParameters -Report $report
     Assert-BenchmarkTool ($pcDevice.Status -eq 'verified' -and $pcDevice.Gpu -eq 'NVIDIA GeForce RTX 4060' -and $pcDevice.Renderer -eq 'gl_compatibility' -and $pcDevice.Driver -eq '617.14' -and $pcDevice.Viewport[0] -eq 1280) 'PC device parameters must capture GPU, renderer, driver and viewport from the report.'
@@ -245,6 +288,11 @@ exit /b 0
     [IO.File]::AppendAllText((Join-Path $repo 'file.txt'), "two`n", [Text.Encoding]::ASCII)
     $tracked = Get-SourceProvenance -ProjectRoot $repo
     Assert-BenchmarkTool ($tracked.Status -eq 'verified' -and $tracked.Dirty -eq $true -and $tracked.DiffHash -match '^[0-9a-f]{12}$' -and $null -eq $tracked.Reason) 'Dirty tracked tree must be verified with a DiffHash.'
+    [IO.File]::WriteAllBytes((Join-Path $repo 'binary.bin'), [byte[]](0, 4, 5, 6, 255))
+    $binaryA = Get-SourceProvenance -ProjectRoot $repo
+    [IO.File]::WriteAllBytes((Join-Path $repo 'binary.bin'), [byte[]](0, 7, 8, 9, 254))
+    $binaryB = Get-SourceProvenance -ProjectRoot $repo
+    Assert-BenchmarkTool ($binaryA.Status -eq 'verified' -and $binaryA.Dirty -eq $true -and $binaryA.DiffHash -match '^[0-9a-f]{12}$' -and $binaryB.Status -eq 'verified' -and $binaryB.Dirty -eq $true -and $binaryB.DiffHash -match '^[0-9a-f]{12}$' -and $binaryA.DiffHash -ne $binaryB.DiffHash) 'Successive edits of an already-dirty tracked binary file must change DiffHash (git diff --binary).'
     [IO.File]::WriteAllText((Join-Path $repo 'extra.txt'), 'alpha', [Text.Encoding]::ASCII)
     $untrackedA = Get-SourceProvenance -ProjectRoot $repo
     Assert-BenchmarkTool ($untrackedA.Status -eq 'verified' -and $untrackedA.Dirty -eq $true -and $untrackedA.DiffHash -match '^[0-9a-f]{12}$' -and $untrackedA.DiffHash -ne $tracked.DiffHash) 'Untracked file content must be included in DiffHash.'
