@@ -1263,6 +1263,21 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 			break
 	var subject0: int = _world._trains[0].cars[0].get_instance_id()
 	var tool0: int = _world._toolbar.active_tool()
+	# (P2-1) A same-frame re-entry must not lose the original Back
+	# setting: the first exit's deferred restore has not run yet when
+	# the second entry captures, so it may not recapture the cleared
+	# value over the saved one.
+	var quit_before: bool = _world.get_tree().quit_on_go_back
+	_world.get_tree().quit_on_go_back = true
+	_check(explorer.enter(), "Back-setting leg enters observing")
+	explorer.exit()
+	explorer.enter()
+	explorer.exit()
+	await process_frame
+	await process_frame
+	await process_frame
+	_check(_world.get_tree().quit_on_go_back, "Same-frame re-entry keeps the original quit_on_go_back value")
+	_world.get_tree().quit_on_go_back = quit_before
 	# (a) Landscape snapshot/restore, driven directly on ViewMode.
 	view.set_mode(ViewMode.LANDSCAPE)
 	await _settle()
@@ -1271,13 +1286,7 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	view._yaw = 0.7
 	view._look_yaw = 0.3
 	view._look_pitch = -0.2
-	view._cab_angle = 1.1
-	view._cab_pitch = 0.4
-	view._cab_angle_velocity = 0.25
-	view._cab_pitch_velocity = -0.15
 	view.view.camera.fov = 55.0
-	view.view.camera.near = ViewMode.LANDSCAPE_NEAR
-	view.view.camera.far = 250.0
 	_world._toolbar.set_tool(Main.Toolbar.Action.TRACK)
 	var snap_land := view.capture_camera_snapshot()
 	view._focus = Vector3(-9, 0, 9)
@@ -1285,10 +1294,6 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	view._yaw = -1.2
 	view._look_yaw = -0.9
 	view._look_pitch = 0.6
-	view._cab_angle = -2.0
-	view._cab_pitch = -0.5
-	view._cab_angle_velocity = 3.0
-	view._cab_pitch_velocity = 3.0
 	view.mode = ViewMode.CAB
 	view.subject_id = 424242
 	view.view.camera.fov = 70.0
@@ -1299,10 +1304,10 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	_check(view.mode == ViewMode.LANDSCAPE and view.subject_id == int(snap_land["subject_id"]), "Landscape snapshot restores mode and subject")
 	_check(view._focus == Vector3(3, 0, -2) and is_equal_approx(view._distance, 40.0) and is_equal_approx(view._yaw, 0.7), "Landscape snapshot restores focus, distance and yaw")
 	_check(is_equal_approx(view._look_yaw, 0.3) and is_equal_approx(view._look_pitch, -0.2), "Landscape snapshot restores the look offsets")
-	_check(is_equal_approx(view._cab_angle, 1.1) and is_equal_approx(view._cab_pitch, 0.4) and is_equal_approx(view._cab_angle_velocity, 0.25) and is_equal_approx(view._cab_pitch_velocity, -0.15), "Landscape snapshot restores the cab camera parameters")
 	_check(is_equal_approx(view.view.camera.fov, 55.0), "Landscape snapshot restores the camera FOV")
-	_check(is_equal_approx(view.view.camera.near, ViewMode.LANDSCAPE_NEAR) and is_equal_approx(view.view.camera.far, 250.0), "Landscape snapshot restores the camera near and far planes")
+	_check(is_equal_approx(view.view.camera.near, ViewMode.LANDSCAPE_NEAR) and is_equal_approx(view.view.camera.far, 250.0), "Landscape snapshot restore derives the canonical landscape near and far planes")
 	_check(_world._toolbar.active_tool() == Main.Toolbar.Action.TRACK, "Landscape snapshot restores the active tool")
+	_check(bool(snap_land["toolbar_visible"]), "Landscape snapshot carries the toolbar visibility")
 	_world._toolbar.set_tool(tool0)
 	# (f) Repeated landscape <-> observing round-trips.
 	for trip in 2:
@@ -1331,6 +1336,29 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 		_check(is_equal_approx(view.view.camera.fov, 58.0), "Landscape round-trip %d preserves the camera FOV" % trip)
 		_check(not view._look_reset.visible and view._env_button.visible and _world._toolbar.visible, "Landscape round-trip %d restores the landscape HUD" % trip)
 		_check(view._touches.is_empty() and explorer._touches.is_empty(), "Landscape round-trip %d leaves no stuck finger" % trip)
+	# (P3-1) set_mode(LANDSCAPE) over observing LANDSCAPE would skip
+	# the rebuild below, so it must restore the snapshot synchronously.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	view._update_camera(0)
+	var overview_pose: Transform3D = view.view.camera.global_transform
+	var overview_fov: float = view.view.camera.fov
+	_touch_tap(126, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active and view.mode == ViewMode.LANDSCAPE, "Observing opens in the landscape for the same-mode switch")
+	explorer.fov_deg = explorer.FOV_MIN_DEG
+	explorer.update_camera(0.0)
+	view.set_mode(ViewMode.LANDSCAPE)
+	_check(not explorer.active, "Same-mode switch ends observing synchronously")
+	_check(absf(view.view.camera.fov - overview_fov) < 0.01, "Same-mode switch restores the FOV synchronously")
+	_check(is_equal_approx(view.view.camera.near, ViewMode.LANDSCAPE_NEAR) and is_equal_approx(view.view.camera.far, 250.0), "Same-mode switch restores the landscape clip planes")
+	_check(view.view.camera.position.distance_to(overview_pose.origin) < 0.05 and view.view.camera.position.distance_to(explorer._eye) > 1.0, "Same-mode switch puts the camera back at the landscape overview")
+	_check(view._env_button.visible, "Same-mode switch shows the Environment button synchronously")
+	await process_frame
+	await process_frame
+	_check_input_clean(view, "after the same-mode switch leg")
 	# (a) Cab snapshot/restore, driven directly on ViewMode.
 	view.set_mode(ViewMode.CAB, subject0)
 	await _settle()
@@ -1342,8 +1370,6 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	view._look_yaw = 0.45
 	view._look_pitch = 0.25
 	view.view.camera.fov = 62.0
-	view.view.camera.near = ViewMode.CAB_NEAR
-	view.view.camera.far = 250.0
 	_world._toolbar.set_tool(Main.Toolbar.Action.TRAIN)
 	var snap_cab := view.capture_camera_snapshot()
 	view._focus = Vector3.ZERO
@@ -1351,6 +1377,8 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	view._yaw = 2.0
 	view._look_yaw = -0.8
 	view._look_pitch = -0.5
+	view._cab_angle_velocity = 3.0
+	view._cab_pitch_velocity = -2.0
 	view.mode = ViewMode.LANDSCAPE
 	view.subject_id = 424242
 	view.view.camera.fov = 75.0
@@ -1362,8 +1390,10 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	_check(view._focus == Vector3(5, 0, 6) and is_equal_approx(view._distance, 33.0) and is_equal_approx(view._yaw, -0.4), "Cab snapshot restores focus, distance and yaw")
 	_check(is_equal_approx(view._look_yaw, 0.45) and is_equal_approx(view._look_pitch, 0.25), "Cab snapshot restores the look offsets")
 	_check(is_equal_approx(view.view.camera.fov, 62.0), "Cab snapshot restores the camera FOV")
-	_check(is_equal_approx(view.view.camera.near, ViewMode.CAB_NEAR) and is_equal_approx(view.view.camera.far, 250.0), "Cab snapshot restores the camera near and far planes")
+	_check(is_equal_approx(view.view.camera.near, ViewMode.CAB_NEAR) and is_equal_approx(view.view.camera.far, 250.0), "Cab snapshot restore derives the canonical cab near and far planes")
+	_check(is_equal_approx(view._cab_angle_velocity, 0.0) and is_equal_approx(view._cab_pitch_velocity, 0.0), "Cab snapshot restore snaps to the live vehicle with zeroed spring velocities")
 	_check(_world._toolbar.active_tool() == Main.Toolbar.Action.TRAIN, "Cab snapshot restores the active tool")
+	_check(bool(snap_cab["toolbar_visible"]), "Cab snapshot carries the toolbar visibility")
 	_world._toolbar.set_tool(tool0)
 	view.reset_look()
 	await process_frame
@@ -1418,6 +1448,36 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(not explorer.active, "Second finger release on the star does not open observing after the abort")
 	_check(view._touches.is_empty() and explorer._entry_pointer == -2 and explorer._press_target == "", "Aborted double-press leaves the entry input clean")
+	# (P2-2) An armed star press must not survive a cab-picker round
+	# trip: opening the picker hides (and forgets) the star, so the
+	# held finger's release after the picker closes opens nothing.
+	for i in 60:
+		await process_frame
+		if explorer.entry_shown():
+			break
+	_touch(122, true, explorer.entry_rect().get_center())
+	_check(explorer._press_target == "entry" and explorer._entry_pointer == 122, "Stage: entry press armed before the picker round trip")
+	_touch_tap(123, view._cab_picker._selector.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(view._cab_picker.opened and not explorer.entry_shown(), "Cab picker opening hides the entry star")
+	_touch_tap(123, Vector2(8, 220))
+	await process_frame
+	await process_frame
+	explorer.refresh_entry()
+	_check(not view._cab_picker.opened and explorer.entry_shown(), "Entry star returns after the cab picker closes")
+	_touch(122, false, explorer.entry_rect().get_center())
+	await process_frame
+	_check(not explorer.active, "Star finger released after the picker round trip does not open observing")
+	_check(view._touches.is_empty(), "Picker round trip leaves no ViewMode finger")
+	_touch_tap(124, explorer.entry_rect().get_center())
+	await process_frame
+	_check(explorer.active, "Normal star tap opens cleanly after the picker round trip")
+	_touch_tap(125, (explorer._rects["back"] as Rect2).get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Picker round-trip leg returns to the cab")
 	# (e) A mode/subject switch under the open explorer ends it cleanly.
 	for i in 60:
 		await process_frame
@@ -1525,6 +1585,11 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	var train = _world._trains[0]
 	_check(train.cars.size() > 0 and train.cars[0].get_instance_id() == subject0, "Stage: the followed vehicle is the fixture train")
+	# Hold the world still so the last vehicle eye is a fixed point:
+	# after the free, the observer must stay exactly there in X and Z
+	# (and drop to ground eye height in Y).
+	_world.set_simulation_paused(true)
+	var last_eye: Vector3 = explorer._eye
 	_world._trains.erase(train)
 	train.queue_free()
 	await process_frame
@@ -1533,7 +1598,9 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	_check(view.current_vehicle() == null, "Followed vehicle is gone while observing")
 	_check(explorer.active, "Observing stays open after the followed vehicle vanished")
+	_check(is_equal_approx(explorer._eye.x, last_eye.x) and is_equal_approx(explorer._eye.z, last_eye.z), "Observer X and Z stay fixed where the vehicle vanished")
 	_check(is_equal_approx(explorer._eye.y, view.camera_focus().y + explorer.EYE_HEIGHT), "Observer stays on the ground where the vehicle vanished")
+	_world.set_simulation_paused(false)
 	explorer.exit()
 	await process_frame
 	await process_frame

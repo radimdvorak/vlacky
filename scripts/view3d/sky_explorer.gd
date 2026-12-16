@@ -301,6 +301,12 @@ func refresh_entry() -> void:
 		_entry_visible = show
 		if _overlay != null:
 			_overlay.queue_redraw()
+	# A star that stops showing forgets any press still armed on it,
+	# so the held finger's later release cannot open the mode after
+	# the star returns (e.g. across a cab-picker round trip).
+	if not show and _press_target == "entry":
+		_press_target = ""
+		_entry_pointer = -2
 
 
 func entry_shown() -> bool:

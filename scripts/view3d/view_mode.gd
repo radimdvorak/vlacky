@@ -151,9 +151,12 @@ var _cab_picker: CabPicker
 var _explorer
 ## Android Back session guard: quit_on_go_back saved at entry and
 ## restored deferred at exit; the session counter keeps a stale
-## deferred restore from clobbering a re-entered session's value.
+## deferred restore from clobbering a re-entered session's value, and
+## the pending flag keeps a same-frame re-entry (whose deferred
+## restore has not run yet) from recapturing the cleared value.
 var _explorer_session := 0
 var _explorer_saved_quit_on_go_back := true
+var _explorer_quit_on_go_back_pending := false
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -250,7 +253,7 @@ func _ready() -> void:
 	_cab_picker.selected.connect(_select_cab)
 	_cab_picker.drive_requested.connect(_drive_vehicle)
 	_cab_picker.opened_changed.connect(func(_opened):
-		_clear_local_input())
+		cancel_input(false))
 	_controls.add_child(_cab_picker)
 	_notice = PanelContainer.new()
 	var style := StyleBoxFlat.new()
@@ -355,7 +358,16 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	if world._crash_reports != null: world._crash_reports.record("view_request", {"mode": value})
 	# A real mode change always ends the observation mode first
 	# (without restoring its snapshot: this call rebuilds the camera).
-	if _explorer_on(): _explorer.exit(false)
+	# A same-mode request (e.g. set_mode(LANDSCAPE) over LANDSCAPE)
+	# would return early below without rebuilding anything, so a
+	# plain exit(false) would strand the explorer's zoomed FOV, clip
+	# planes and hidden HUD: restore the snapshot synchronously and
+	# return instead.
+	if _explorer_on():
+		if value == mode and value != CAB:
+			_explorer.exit(true)
+			return
+		_explorer.exit(false)
 	if figure_move != null: figure_move.clear()
 	if preparing:
 		_pending = value
@@ -732,9 +744,15 @@ func subject_eye_position(subject) -> Vector3:
 	return frame.origin + Vector3.UP * eye_h
 
 
-## Value-only copy of everything a camera override must hand back:
-## mode and subject, the landscape and cab camera parameters, the
-## game toolbar's visibility and active tool, and the projection.
+## Value-only copy of exactly the camera state a restore owns and
+## puts back: `mode`, `subject_id`, the landscape `focus`, `distance`
+## and `yaw`, the cab `look_yaw` and `look_pitch`, the projection
+## `camera_fov`, and the game toolbar's `toolbar_visible` and `tool`
+## (applied by end_camera_override and restore_camera_snapshot
+## respectively). The cab spring angles/velocities and the near/far
+## planes are deliberately excluded: restoring snaps the spring to
+## the live subject and derives the canonical planes for the
+## restored mode (see restore_camera_snapshot).
 func capture_camera_snapshot() -> Dictionary:
 	var toolbar_visible := true
 	var tool: int = ToolbarScript.Action.HAND
@@ -749,23 +767,22 @@ func capture_camera_snapshot() -> Dictionary:
 		"yaw": _yaw,
 		"look_yaw": _look_yaw,
 		"look_pitch": _look_pitch,
-		"cab_angle": _cab_angle,
-		"cab_pitch": _cab_pitch,
-		"cab_angle_velocity": _cab_angle_velocity,
-		"cab_pitch_velocity": _cab_pitch_velocity,
 		"toolbar_visible": toolbar_visible,
 		"tool": tool,
 	}
 	if view != null and view.camera != null:
 		snapshot["camera_fov"] = view.camera.fov
-		snapshot["camera_near"] = view.camera.near
-		snapshot["camera_far"] = view.camera.far
 	return snapshot
 
 
-## Puts a captured snapshot back and snaps the camera onto it. A cab
-## subject that vanished while the override ran falls back to the
-## overview inside _update_camera, exactly as a live cab would.
+## Puts a captured snapshot back and snaps the camera onto it. Only
+## the fields capture_camera_snapshot owns are restored; the snap
+## (`_snap = true`) pulls the cab heading/pitch onto the live,
+## possibly moving subject and zeroes the spring velocities, and
+## _place_camera derives the canonical near/far planes for the
+## restored mode, so neither is snapshot state. A cab subject that
+## vanished while the override ran falls back to the overview
+## inside _update_camera, exactly as a live cab would.
 func restore_camera_snapshot(snapshot: Dictionary) -> void:
 	if snapshot.is_empty(): return
 	mode = int(snapshot.get("mode", mode))
@@ -775,14 +792,8 @@ func restore_camera_snapshot(snapshot: Dictionary) -> void:
 	_yaw = float(snapshot.get("yaw", _yaw))
 	_look_yaw = float(snapshot.get("look_yaw", _look_yaw))
 	_look_pitch = float(snapshot.get("look_pitch", _look_pitch))
-	_cab_angle = float(snapshot.get("cab_angle", _cab_angle))
-	_cab_pitch = float(snapshot.get("cab_pitch", _cab_pitch))
-	_cab_angle_velocity = float(snapshot.get("cab_angle_velocity", _cab_angle_velocity))
-	_cab_pitch_velocity = float(snapshot.get("cab_pitch_velocity", _cab_pitch_velocity))
 	if view != null and view.camera != null:
 		if snapshot.has("camera_fov"): view.camera.fov = float(snapshot["camera_fov"])
-		if snapshot.has("camera_near"): view.camera.near = float(snapshot["camera_near"])
-		if snapshot.has("camera_far"): view.camera.far = float(snapshot["camera_far"])
 	if world != null and world._toolbar != null and snapshot.has("tool"):
 		if world._toolbar.active_tool() != int(snapshot["tool"]):
 			world._toolbar.set_tool(int(snapshot["tool"]))
@@ -819,7 +830,9 @@ func begin_camera_override() -> Dictionary:
 	var snapshot := capture_camera_snapshot()
 	_clear_local_input()
 	_explorer_session += 1
-	_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
+	if not _explorer_quit_on_go_back_pending:
+		_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
+		_explorer_quit_on_go_back_pending = true
 	get_tree().quit_on_go_back = false
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
@@ -1524,6 +1537,7 @@ func _notification(what: int) -> void:
 func _restore_quit_on_go_back(session: int) -> void:
 	if session != _explorer_session or _explorer_on():
 		return
+	_explorer_quit_on_go_back_pending = false
 	get_tree().quit_on_go_back = _explorer_saved_quit_on_go_back
 
 
