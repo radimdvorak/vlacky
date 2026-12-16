@@ -673,13 +673,14 @@ function Get-GodotOpenedProcess([int]$ProcessId) {
 # numeric PID lookup (Windows may reuse a PID after a job/root termination). Recorded PIDs are only
 # killed after verifying their own creation time (unknown/mismatched current CIM entry -> warning
 # and failure). A denied CIM/WMI enumeration, or a still-present process whose handle cannot be
-# opened, is 'unverified', not success. No Godot process is ever selected by name and taskkill is
+# opened, is 'unverified', not success. An unopened root is never signalled by its PID, but the job
+# and the independently verified descendants are still cleaned up. No Godot process is ever selected by name and taskkill is
 # not invoked.
 function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $RootStartTime = $null, [IntPtr]$JobHandle = [IntPtr]::Zero, $RootExitTime = $null, [hashtable]$TrackedEntries = $null) {
     $rootOpen = Get-GodotOpenedProcess -ProcessId $RootId
-    if ([string]$rootOpen.State -eq 'unopened') {
+    $rootUnopened = [string]$rootOpen.State -eq 'unopened'
+    if ($rootUnopened) {
         Write-Warning ("Cannot open process handle for root PID {0} ({1}); process tree is unverified." -f $RootId, $rootOpen.Error)
-        return $false
     }
     $rootProcess = if ([string]$rootOpen.State -eq 'opened') { $rootOpen.Process } else { $null }
     $rootWasAlive = $null -ne $rootProcess
@@ -694,7 +695,7 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
             try { $rootProcess.Dispose() } catch { }
             return $false
         }
-    } elseif ($null -eq $RootStartTime) {
+    } elseif ($null -eq $RootStartTime -and -not $rootUnopened) {
         if ($JobHandle -ne [IntPtr]::Zero) { Stop-GodotJob $JobHandle }
         return $true
     }
@@ -713,6 +714,11 @@ function Stop-GodotProcessTree([int]$RootId, [int]$TimeoutMilliseconds = 5000, $
     }
     $tracked = @{}
     foreach ($entry in @($state.Entries)) { $tracked[[string]$entry.Id] = $entry }
+    if ($rootUnopened) {
+        # Never signal the unverified root; only its descendants are swept and the result stays false.
+        $tracked.Remove([string]$RootId)
+        $unverifiedEnumeration = $true
+    }
     if ($unverifiedEnumeration -and $rootWasAlive -and $null -ne $RootStartTime) {
         # Best-effort cleanup of the verified root; the tree still cannot be reported as stopped.
         $tracked[[string]$RootId] = [pscustomobject]@{ Id = $RootId; ParentId = 0; StartTime = $RootStartTime; Tracked = $false }

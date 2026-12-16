@@ -585,6 +585,47 @@ exit 0
     }
     Write-Output 'PASS 2o: null/zero process handle makes cleanup unverified and never reaches stop'
 
+    # 2p. Regression: a live root without a usable handle must not skip the job termination or the
+    # cleanup of independently verified descendants; the result stays unverified and the root is
+    # never signalled. The child scope drops the mocks and keeps the real Stop-GodotJob.
+    $gapResult = & {
+        $rootStart = [DateTime]::UtcNow.AddMinutes(-2)
+        $events = [Collections.Generic.List[string]]::new()
+        $fakes = @{}
+        foreach ($id in 424244, 424245, 424246) {
+            $handle = if ($id -eq 424244) { [IntPtr]::Zero } else { [IntPtr]1 }
+            $fakes[$id] = [pscustomobject]@{ Id = $id; HasExited = $false; Handle = $handle; StartTime = $rootStart.AddSeconds($id - 424244) }
+        }
+        function Get-Process {
+            [CmdletBinding()]
+            param([int]$Id)
+            return $fakes[$Id]
+        }
+        function Get-CimInstance {
+            [CmdletBinding()]
+            param([string]$ClassName, $Property)
+            return @(
+                [pscustomobject]@{ ProcessId = 424244; ParentProcessId = 0; CreationDate = $rootStart },
+                [pscustomobject]@{ ProcessId = 424245; ParentProcessId = 424244; CreationDate = $fakes[424245].StartTime }
+            )
+        }
+        function Stop-Process {
+            [CmdletBinding()]
+            param($InputObject, [switch]$Force)
+            $events.Add('stop:' + $InputObject.Id)
+            $fakes.Remove([int]$InputObject.Id)
+        }
+        function Stop-GodotJob([IntPtr]$Job) { $events.Add('job') }
+        # 424246 is a tracked descendant whose parent is already gone.
+        $known = @{ '424246' = [pscustomobject]@{ Id = 424246; ParentId = 1; StartTime = $fakes[424246].StartTime; Tracked = $true } }
+        $WarningPreference = 'SilentlyContinue'
+        $stopped = Stop-GodotProcessTree -RootId 424244 -TimeoutMilliseconds 2000 -RootStartTime $rootStart -JobHandle ([IntPtr]1) -TrackedEntries $known
+        return [pscustomobject]@{ Stopped = $stopped; Events = (@($events | Sort-Object) -join ',') }
+    }
+    Assert-Import (-not $gapResult.Stopped) 'An unopened root must keep the tree stop unverified (false).'
+    Assert-Import ($gapResult.Events -eq 'job,stop:424245,stop:424246') ('An unopened root must still terminate the job and stop only verified descendants; events: ' + $gapResult.Events)
+    Write-Output 'PASS 2p: unopened root still cleans up the job and verified descendants'
+
     # 3. Incomplete cache: all phases and exit code look fine, one dest_files entry is missing.
     $incomplete = New-ImportFixture 'incomplete'
     $incompleteResult = Invoke-FakeImport $incomplete 'incomplete'
