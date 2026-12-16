@@ -1,0 +1,152 @@
+{
+  "revision": "23f070e94246d614dc3f69a5bd30815957deab15",
+  "world_underscore_scripts": {
+    "total": 1139,
+    "files": 48,
+    "top": [
+      {
+        "file": "scripts/world_store.gd",
+        "count": 123
+      },
+      {
+        "file": "scripts/road_traffic.gd",
+        "count": 118
+      },
+      {
+        "file": "scripts/history_state.gd",
+        "count": 83
+      },
+      {
+        "file": "scripts/figure_walks.gd",
+        "count": 79
+      },
+      {
+        "file": "scripts/view3d/view_mode.gd",
+        "count": 75
+      },
+      {
+        "file": "scripts/walkway_crossings.gd",
+        "count": 59
+      },
+      {
+        "file": "scripts/roads.gd",
+        "count": 51
+      },
+      {
+        "file": "scripts/landscape.gd",
+        "count": 39
+      },
+      {
+        "file": "scripts/building_aids.gd",
+        "count": 36
+      },
+      {
+        "file": "scripts/selection_hint.gd",
+        "count": 32
+      }
+    ]
+  },
+  "world_underscore_tests": {
+    "total": 2204,
+    "files": 37,
+    "top": [
+      {
+        "file": "tests/boat_checks.gd",
+        "count": 293
+      },
+      {
+        "file": "tests/forest_view_checks.gd",
+        "count": 227
+      },
+      {
+        "file": "tests/character_lod_checks.gd",
+        "count": 208
+      },
+      {
+        "file": "tests/house_door_checks.gd",
+        "count": 132
+      },
+      {
+        "file": "tests/cull_render_checks.gd",
+        "count": 131
+      },
+      {
+        "file": "tests/boat_view_checks.gd",
+        "count": 121
+      },
+      {
+        "file": "tests/snowman_checks.gd",
+        "count": 86
+      },
+      {
+        "file": "tests/boat_stream_checks.gd",
+        "count": 82
+      },
+      {
+        "file": "tests/lamp_checks.gd",
+        "count": 68
+      },
+      {
+        "file": "tests/playground_checks.gd",
+        "count": 68
+      }
+    ]
+  },
+  "generic_dot_underscore_scripts": {
+    "occurrences": 1553,
+    "calls": 228,
+    "files": 68,
+    "top": [
+      {
+        "file": "scripts/world_store.gd",
+        "occurrences": 135,
+        "calls": 4
+      },
+      {
+        "file": "scripts/road_traffic.gd",
+        "occurrences": 118,
+        "calls": 0
+      },
+      {
+        "file": "scripts/history_state.gd",
+        "occurrences": 90,
+        "calls": 5
+      },
+      {
+        "file": "scripts/figure_walks.gd",
+        "occurrences": 83,
+        "calls": 18
+      },
+      {
+        "file": "scripts/view3d/view_mode.gd",
+        "occurrences": 78,
+        "calls": 7
+      },
+      {
+        "file": "scripts/walkway_crossings.gd",
+        "occurrences": 64,
+        "calls": 4
+      },
+      {
+        "file": "scripts/building_aids.gd",
+        "occurrences": 63,
+        "calls": 7
+      },
+      {
+        "file": "scripts/roads.gd",
+        "occurrences": 59,
+        "calls": 10
+      },
+      {
+        "file": "scripts/view3d/sky_telescope.gd",
+        "occurrences": 53,
+        "calls": 6
+      },
+      {
+        "file": "scripts/main.gd",
+        "occurrences": 52,
+        "calls": 14
+      }
+    ]
+  }
+}

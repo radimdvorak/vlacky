@@ -1,0 +1,2121 @@
+{
+  "stage": "Maintenance VIII-C",
+  "date": "2026-12-16",
+  "device": "Galaxy Tab A7 (SM-T500)",
+  "target_p95_ms": 40.0,
+  "revision": "23f070e94246d614dc3f69a5bd30815957deab15",
+  "base_revision": "f61712d451363caa9333f6acaec2f72843b37139",
+  "scenarios": {
+    "night_near_cab": {
+      "prep": [
+        {
+          "build_ms": 2236.8,
+          "mode": "near",
+          "shape_ms": 356.1,
+          "shapes": 39,
+          "spawn_ms": 2901.3,
+          "spawn_worst_ms": 2593.8,
+          "static_mem": 0,
+          "variant_ms": 53.8,
+          "variants": 72,
+          "video_mem": 154235598.0,
+          "warmup_max_ms": 1718.7
+        },
+        {
+          "build_ms": 2260.2,
+          "mode": "cab",
+          "shape_ms": 359.1,
+          "shapes": 39,
+          "spawn_ms": 2900.1,
+          "spawn_worst_ms": 2576.5,
+          "static_mem": 0,
+          "variant_ms": 57.0,
+          "variants": 72,
+          "video_mem": 161593262.0,
+          "warmup_max_ms": 1403.4
+        }
+      ],
+      "windows": [
+        {
+          "frames": 188,
+          "from": 0,
+          "level": 0,
+          "max_ms": 69.928,
+          "mean_ms": 26.56,
+          "mode": "near",
+          "p95_ms": 36.2,
+          "to": 5,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 208,
+          "from": 5,
+          "level": 0,
+          "max_ms": 33.41,
+          "mean_ms": 24.0,
+          "mode": "near",
+          "p95_ms": 27.721,
+          "to": 10,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 213,
+          "from": 10,
+          "level": 0,
+          "max_ms": 26.919,
+          "mean_ms": 23.47,
+          "mode": "near",
+          "p95_ms": 25.456,
+          "to": 15,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 213,
+          "from": 15,
+          "level": 0,
+          "max_ms": 35.652,
+          "mean_ms": 23.53,
+          "mode": "near",
+          "p95_ms": 25.24,
+          "to": 20,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 212,
+          "from": 20,
+          "level": 0,
+          "max_ms": 27.883,
+          "mean_ms": 23.55,
+          "mode": "near",
+          "p95_ms": 25.501,
+          "to": 25,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 213,
+          "from": 25,
+          "level": 0,
+          "max_ms": 27.08,
+          "mean_ms": 23.48,
+          "mode": "near",
+          "p95_ms": 25.139,
+          "to": 30,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 197,
+          "from": 0,
+          "level": 0,
+          "max_ms": 62.533,
+          "mean_ms": 25.32,
+          "mode": "cab",
+          "p95_ms": 31.889,
+          "to": 5,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 185,
+          "from": 5,
+          "level": 0,
+          "max_ms": 36.43,
+          "mean_ms": 26.99,
+          "mode": "cab",
+          "p95_ms": 31.749,
+          "to": 10,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 186,
+          "from": 10,
+          "level": 0,
+          "max_ms": 33.105,
+          "mean_ms": 26.86,
+          "mode": "cab",
+          "p95_ms": 31.297,
+          "to": 15,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 183,
+          "from": 15,
+          "level": 0,
+          "max_ms": 73.621,
+          "mean_ms": 27.3,
+          "mode": "cab",
+          "p95_ms": 33.269,
+          "to": 20,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 179,
+          "from": 20,
+          "level": 0,
+          "max_ms": 44.611,
+          "mean_ms": 28.04,
+          "mode": "cab",
+          "p95_ms": 39.318,
+          "to": 25,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 206,
+          "from": 25,
+          "level": 0,
+          "max_ms": 37.239,
+          "mean_ms": 24.22,
+          "mode": "cab",
+          "p95_ms": 28.367,
+          "to": 30,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "weather": "clear"
+        }
+      ],
+      "people": [
+        {
+          "boat": 0,
+          "ground": 10,
+          "histogram": {
+            "0": 3,
+            "1": 2,
+            "2": 4,
+            "3": 1,
+            "6": 1,
+            "7": 3,
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "13": 4,
+            "14": 1,
+            "15": 4,
+            "16": 2
+          },
+          "looks": [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            16
+          ],
+          "mode": "near",
+          "people": 28,
+          "reference": false,
+          "unique": 13,
+          "variant": "D",
+          "vehicle": 18
+        },
+        {
+          "boat": 0,
+          "ground": 10,
+          "histogram": {
+            "0": 3,
+            "1": 2,
+            "2": 4,
+            "3": 1,
+            "6": 1,
+            "7": 3,
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "13": 4,
+            "14": 1,
+            "15": 4,
+            "16": 2
+          },
+          "looks": [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            16
+          ],
+          "mode": "cab",
+          "people": 28,
+          "reference": false,
+          "unique": 13,
+          "variant": "D",
+          "vehicle": 18
+        }
+      ],
+      "results": [
+        {
+          "car_distance_world": 15178.06392546,
+          "cars": 10,
+          "clock": "realtime",
+          "draw_calls_mean": 239.052884615385,
+          "evening": true,
+          "fixture": "regular",
+          "frames": 1248,
+          "game_ui": true,
+          "guard": [
+            0,
+            0
+          ],
+          "lod_levels": [
+            0,
+            0,
+            491
+          ],
+          "max_ms": 69.928,
+          "mean_main_update_ms": 15.6243669871795,
+          "mean_ms": 24.0512532051282,
+          "mean_render_phase_ms": 4.84174358974359,
+          "measured_seconds": 30.015964,
+          "mode": "near",
+          "p50_ms": 23.587,
+          "p95_ms": 27.513,
+          "p99_ms": 34.881,
+          "picture_colors": 32,
+          "primitives_mean": 167472.621794872,
+          "profile": "hitch_gameplay",
+          "season": "summer",
+          "shadows": false,
+          "shed_departures": 1,
+          "shed_hidden_frames": 1,
+          "tracks": 9,
+          "train_distance_world": 5092.6453320682,
+          "trains": 3,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "warmup_max_ms": 1718.656,
+          "weather": "clear",
+          "worst_frame": {
+            "before_step_ms": 2.161,
+            "draw_wait_ms": 67.701,
+            "features_ms": 0.002,
+            "frame": 56,
+            "frame_ms": 69.928,
+            "guard_level": 0,
+            "main_update_ms": 27.963,
+            "render_phase_ms": 39.804,
+            "seconds": 1.183203,
+            "simulation_ms": 0.066,
+            "sync_camera_ms": 6.329,
+            "traffic_ms": 0.001,
+            "train_ms": 0.062,
+            "viewport_3d": [
+              1024,
+              614
+            ],
+            "weather": "clear"
+          },
+          "memory": {
+            "mode": "near",
+            "profile": "hitch_gameplay",
+            "static_end": 0,
+            "static_start": 0,
+            "steady_from": 0.0,
+            "steady_static_start": -1,
+            "steady_video_start": -1,
+            "video_end": 154235598,
+            "video_start": 153927142
+          }
+        },
+        {
+          "car_distance_world": 13765.810785681,
+          "cars": 10,
+          "clock": "realtime",
+          "draw_calls_mean": 193.757255936675,
+          "evening": true,
+          "fixture": "regular",
+          "frames": 1137,
+          "game_ui": true,
+          "guard": [
+            0,
+            0
+          ],
+          "lod_levels": [
+            3,
+            3,
+            484
+          ],
+          "max_ms": 73.621,
+          "mean_main_update_ms": 15.7085303430079,
+          "mean_ms": 26.3896930518909,
+          "mean_render_phase_ms": 5.18889357959543,
+          "measured_seconds": 30.005081,
+          "mode": "cab",
+          "p50_ms": 25.571,
+          "p95_ms": 33.312,
+          "p99_ms": 39.318,
+          "picture_colors": 37,
+          "primitives_mean": 149194.512752858,
+          "profile": "hitch_gameplay",
+          "season": "summer",
+          "shadows": true,
+          "shed_departures": 1,
+          "shed_hidden_frames": 1,
+          "tracks": 9,
+          "train_distance_world": 5093.09104087204,
+          "trains": 3,
+          "viewport_3d": [
+            1600,
+            960
+          ],
+          "warmup_max_ms": 1403.378,
+          "weather": "clear",
+          "worst_frame": {
+            "before_step_ms": 6.409,
+            "draw_wait_ms": 67.117,
+            "features_ms": 0.002,
+            "frame": 684,
+            "frame_ms": 73.621,
+            "guard_level": 0,
+            "main_update_ms": 27.691,
+            "render_phase_ms": 39.521,
+            "seconds": 17.493316,
+            "simulation_ms": 0.095,
+            "sync_camera_ms": 8.355,
+            "traffic_ms": 0.001,
+            "train_ms": 0.091,
+            "viewport_3d": [
+              1600,
+              960
+            ],
+            "weather": "clear"
+          },
+          "memory": {
+            "mode": "cab",
+            "profile": "hitch_gameplay",
+            "static_end": 0,
+            "static_start": 0,
+            "steady_from": 0.0,
+            "steady_static_start": -1,
+            "steady_video_start": -1,
+            "video_end": 161593262,
+            "video_start": 161284878
+          }
+        }
+      ],
+      "draws_2d": [],
+      "mesh": [],
+      "cpu": [],
+      "provenance": {
+        "Format": "vlacky-benchmark-provenance/1",
+        "Status": "verified",
+        "Reason": null,
+        "Kind": "android-3d",
+        "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+        "Dirty": false,
+        "DiffHash": null,
+        "StartedAt": "2026-12-16T10:25:15.547Z",
+        "FinishedAt": "2026-12-16T10:29:11.698Z",
+        "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+        "Launcher": {
+          "Status": "verified",
+          "Reason": null,
+          "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+          "Dirty": false,
+          "DiffHash": null,
+          "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+        },
+        "Configuration": {
+          "Script": "tools/experiment-3d-android.ps1",
+          "Fixture": "regular",
+          "Profiles": [
+            "hitch_gameplay"
+          ],
+          "Scenario": "",
+          "FrameGuard": "on",
+          "RenderingMethod": "",
+          "PictureFactor": 0,
+          "RenderScale": 1,
+          "CharacterVariant": "",
+          "PerfFixes": "",
+          "ReferencePeople": false,
+          "PeopleOnly": false,
+          "PeopleViews": [],
+          "IncludeCrowd": false,
+          "AnimalCrowd": false,
+          "ScriptDiag": false,
+          "SwitchDiag": false,
+          "FixedStep": false,
+          "LongRun": false,
+          "ReuseInstalled": false,
+          "NoScreenshots": true,
+          "TimeoutSeconds": 300,
+          "MeasureSeconds": 30,
+          "SteadyFromSeconds": 0,
+          "HitchThreshold": 0,
+          "HitchMinorThreshold": 0,
+          "HitchViews": "both",
+          "HitchNoProbes": true,
+          "HitchShadows": "",
+          "HitchWalkLimit": "",
+          "HitchWalkShader": false,
+          "HitchTrafficOff": false,
+          "HitchViewportScale": 1,
+          "SkyBenchPhase": "night",
+          "SkyBenchMode": "astronomical",
+          "SkyBenchRenderer": "",
+          "SkyBenchDatetime": "",
+          "SkyBenchWeather": "",
+          "SkyBenchMilkyWay": "",
+          "SkyBenchPlanets": "",
+          "SkyBenchVoice": "",
+          "SkyExplorerScenario": "",
+          "DayAuto": "",
+          "DayAutoMinutes": 0,
+          "DayProgress": -1,
+          "SeasonAutoSeconds": 0,
+          "VcSeason": "",
+          "VcChristmas": "",
+          "WorldFileSupplied": false
+        },
+        "Device": {
+          "Status": "verified",
+          "Reason": null,
+          "Manufacturer": "samsung",
+          "Model": "SM-T500",
+          "Device": "gta4lwifi",
+          "AndroidRelease": "12",
+          "AndroidSdk": "31",
+          "Abi": "arm64-v8a",
+          "Hardware": "qcom",
+          "GlesVendor": "Qualcomm",
+          "Gpu": "Adreno (TM) 610",
+          "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+          "Renderer": "gl_compatibility/OpenGL ES",
+          "GodotOs": "Android",
+          "GodotModel": "SM-T500",
+          "Viewport": [
+            1280.0,
+            768.0
+          ]
+        },
+        "Apk": {
+          "Status": "verified",
+          "Reason": null,
+          "Sha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+          "Package": "cz.vlacky.hra.benchmark",
+          "VersionCode": "22001",
+          "VersionName": "0.22.1",
+          "SizeBytes": 111080845,
+          "Build": {
+            "Format": "vlacky-apk-build-record/1",
+            "Status": "verified",
+            "Reason": null,
+            "ApkSha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "SourceCommit": "23f070e94246d614dc3f69a5bd30815957deab15",
+            "SourceDirty": false,
+            "SourceDiffHash": null,
+            "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+            "BuiltAt": "2026-12-16T10:27:13.404Z"
+          },
+          "Reuse": {
+            "Requested": false,
+            "Decision": "not-requested",
+            "Action": "installed",
+            "HashSource": null,
+            "InstalledSha256Before": null,
+            "InstalledSha256AfterInstall": null,
+            "InstalledVersionCodeBefore": null,
+            "VerifiedAfterInstall": null
+          }
+        }
+      },
+      "activity": [],
+      "hitches": [],
+      "hitch_files": [
+        "redacted",
+        "redacted"
+      ],
+      "queues_2d": [],
+      "metadata": {
+        "animal_crowd": false,
+        "animal_model": "C",
+        "cases": 2,
+        "character_variant": "D",
+        "clock": "realtime",
+        "device": "Adreno (TM) 610",
+        "driver": "",
+        "fixture": "regular",
+        "fixture_stats": {
+          "gameplay": {
+            "car_passengers": 16,
+            "depots": 1,
+            "parked_cars": 2,
+            "parking_lots": 2
+          },
+          "houses": 12,
+          "landscape_cells": 744,
+          "roads": 4,
+          "shadow_compatibility": false,
+          "snapshot_sha256": "eb5edc388c94d04f2423d4fbe2398097b0223bf732d21bc78aa33cc167966d40",
+          "static_nodes": 375,
+          "trees": 699,
+          "world_size": [
+            2496,
+            1728
+          ]
+        },
+        "fps_cap": 0,
+        "frame_guard": "on",
+        "measure_seconds": 30.0,
+        "model": "SM-T500",
+        "os": "Android",
+        "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+        "profile": "hitch_gameplay",
+        "render_scale": 1.0,
+        "renderer": "gl_compatibility/OpenGL ES",
+        "viewport": [
+          1280.0,
+          768.0
+        ],
+        "vsync": 1,
+        "warmup": 60,
+        "hitch": {
+          "day_auto": false,
+          "day_auto_minutes": 0,
+          "day_progress": -1.0,
+          "gameplay": true,
+          "minor_threshold_ms": 45.0,
+          "no_probes": true,
+          "probe_mode": false,
+          "season_auto_seconds": 0,
+          "seconds": 30.0,
+          "shadows": -1,
+          "sky_datetime": "",
+          "sky_explorer_scenario": "",
+          "sky_milky_way": "",
+          "sky_mode": "astronomical",
+          "sky_phase": "night",
+          "sky_planets": "",
+          "sky_renderer": "",
+          "sky_renderer_resolved": "shader",
+          "sky_voice": "",
+          "sky_weather": "",
+          "threshold_ms": 45.0,
+          "traffic_paused": false,
+          "viewport_scale": 1.0,
+          "views": [
+            "near",
+            "cab"
+          ],
+          "walk_limit": -1
+        },
+        "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+        "method_revision": "shared-view-controller-v6"
+      },
+      "switch_diag": [],
+      "memory": [
+        {
+          "mode": "near",
+          "profile": "hitch_gameplay",
+          "static_end": 0,
+          "static_start": 0,
+          "steady_from": 0.0,
+          "steady_static_start": -1,
+          "steady_video_start": -1,
+          "video_end": 154235598,
+          "video_start": 153927142
+        },
+        {
+          "mode": "cab",
+          "profile": "hitch_gameplay",
+          "static_end": 0,
+          "static_start": 0,
+          "steady_from": 0.0,
+          "steady_static_start": -1,
+          "steady_video_start": -1,
+          "video_end": 161593262,
+          "video_start": 161284878
+        }
+      ],
+      "character_variant": "D"
+    },
+    "planetarium_all_art": {
+      "prep": [
+        {
+          "build_ms": 2245.2,
+          "mode": "near",
+          "shape_ms": 358.8,
+          "shapes": 39,
+          "spawn_ms": 2911.0,
+          "spawn_worst_ms": 2602.6,
+          "static_mem": 0,
+          "variant_ms": 53.9,
+          "variants": 72,
+          "video_mem": 148223190.0,
+          "warmup_max_ms": 43.6
+        }
+      ],
+      "windows": [
+        {
+          "frames": 216,
+          "from": 0,
+          "level": 0,
+          "max_ms": 31.989,
+          "mean_ms": 23.15,
+          "mode": "near",
+          "p95_ms": 25.959,
+          "to": 5,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 231,
+          "from": 5,
+          "level": 0,
+          "max_ms": 25.034,
+          "mean_ms": 21.6,
+          "mode": "near",
+          "p95_ms": 23.033,
+          "to": 10,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 229,
+          "from": 10,
+          "level": 0,
+          "max_ms": 34.557,
+          "mean_ms": 21.8,
+          "mode": "near",
+          "p95_ms": 23.672,
+          "to": 15,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 225,
+          "from": 15,
+          "level": 0,
+          "max_ms": 25.465,
+          "mean_ms": 22.26,
+          "mode": "near",
+          "p95_ms": 24.287,
+          "to": 20,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 215,
+          "from": 20,
+          "level": 0,
+          "max_ms": 32.027,
+          "mean_ms": 23.21,
+          "mode": "near",
+          "p95_ms": 24.665,
+          "to": 25,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 222,
+          "from": 25,
+          "level": 0,
+          "max_ms": 34.119,
+          "mean_ms": 22.58,
+          "mode": "near",
+          "p95_ms": 24.9,
+          "to": 30,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        }
+      ],
+      "people": [
+        {
+          "boat": 0,
+          "ground": 10,
+          "histogram": {
+            "0": 3,
+            "1": 2,
+            "2": 4,
+            "3": 1,
+            "6": 1,
+            "7": 3,
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "13": 4,
+            "14": 1,
+            "15": 4,
+            "16": 2
+          },
+          "looks": [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            16
+          ],
+          "mode": "near",
+          "people": 28,
+          "reference": false,
+          "unique": 13,
+          "variant": "D",
+          "vehicle": 18
+        }
+      ],
+      "results": [
+        {
+          "car_distance_world": 15335.832952287,
+          "cars": 10,
+          "clock": "realtime",
+          "draw_calls_mean": 90.9880507841673,
+          "evening": true,
+          "fixture": "regular",
+          "frames": 1339,
+          "game_ui": true,
+          "guard": [
+            0,
+            0
+          ],
+          "lod_levels": [
+            17,
+            50,
+            429
+          ],
+          "max_ms": 34.557,
+          "mean_main_update_ms": 17.3744353995519,
+          "mean_ms": 22.4153457804332,
+          "mean_render_phase_ms": 3.34051082897685,
+          "measured_seconds": 30.014148,
+          "mode": "near",
+          "p50_ms": 22.289,
+          "p95_ms": 24.674,
+          "p99_ms": 26.054,
+          "picture_colors": 32,
+          "primitives_mean": 77741.1224794623,
+          "profile": "hitch_gameplay",
+          "season": "summer",
+          "shadows": false,
+          "shed_departures": 1,
+          "shed_hidden_frames": 1,
+          "tracks": 9,
+          "train_distance_world": 4559.19905215129,
+          "trains": 3,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "warmup_max_ms": 43.562,
+          "weather": "clear",
+          "worst_frame": {
+            "before_step_ms": 1.406,
+            "draw_wait_ms": 33.089,
+            "features_ms": 0.002,
+            "frame": 766,
+            "frame_ms": 34.557,
+            "guard_level": 0,
+            "main_update_ms": 25.992,
+            "render_phase_ms": 7.159,
+            "seconds": 14.325494,
+            "simulation_ms": 0.062,
+            "sync_camera_ms": 6.909,
+            "traffic_ms": 0.001,
+            "train_ms": 0.058,
+            "viewport_3d": [
+              1024,
+              614
+            ],
+            "weather": "clear"
+          },
+          "memory": {
+            "mode": "near",
+            "profile": "hitch_gameplay",
+            "static_end": 0,
+            "static_start": 0,
+            "steady_from": 0.0,
+            "steady_static_start": -1,
+            "steady_video_start": -1,
+            "video_end": 148223190,
+            "video_start": 148036870
+          }
+        }
+      ],
+      "draws_2d": [],
+      "mesh": [],
+      "cpu": [],
+      "provenance": {
+        "Format": "vlacky-benchmark-provenance/1",
+        "Status": "verified",
+        "Reason": null,
+        "Kind": "android-3d",
+        "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+        "Dirty": false,
+        "DiffHash": null,
+        "StartedAt": "2026-12-16T10:29:25.428Z",
+        "FinishedAt": "2026-12-16T10:30:37.797Z",
+        "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+        "Launcher": {
+          "Status": "verified",
+          "Reason": null,
+          "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+          "Dirty": false,
+          "DiffHash": null,
+          "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+        },
+        "Configuration": {
+          "Script": "tools/experiment-3d-android.ps1",
+          "Fixture": "regular",
+          "Profiles": [
+            "hitch_gameplay"
+          ],
+          "Scenario": "",
+          "FrameGuard": "on",
+          "RenderingMethod": "",
+          "PictureFactor": 0,
+          "RenderScale": 1,
+          "CharacterVariant": "",
+          "PerfFixes": "",
+          "ReferencePeople": false,
+          "PeopleOnly": false,
+          "PeopleViews": [],
+          "IncludeCrowd": false,
+          "AnimalCrowd": false,
+          "ScriptDiag": false,
+          "SwitchDiag": false,
+          "FixedStep": false,
+          "LongRun": false,
+          "ReuseInstalled": true,
+          "NoScreenshots": true,
+          "TimeoutSeconds": 300,
+          "MeasureSeconds": 30,
+          "SteadyFromSeconds": 0,
+          "HitchThreshold": 0,
+          "HitchMinorThreshold": 0,
+          "HitchViews": "near",
+          "HitchNoProbes": true,
+          "HitchShadows": "",
+          "HitchWalkLimit": "",
+          "HitchWalkShader": false,
+          "HitchTrafficOff": false,
+          "HitchViewportScale": 1,
+          "SkyBenchPhase": "night",
+          "SkyBenchMode": "astronomical",
+          "SkyBenchRenderer": "",
+          "SkyBenchDatetime": "",
+          "SkyBenchWeather": "",
+          "SkyBenchMilkyWay": "",
+          "SkyBenchPlanets": "",
+          "SkyBenchVoice": "",
+          "SkyExplorerScenario": "all_art",
+          "DayAuto": "",
+          "DayAutoMinutes": 0,
+          "DayProgress": -1,
+          "SeasonAutoSeconds": 0,
+          "VcSeason": "",
+          "VcChristmas": "",
+          "WorldFileSupplied": false
+        },
+        "Device": {
+          "Status": "verified",
+          "Reason": null,
+          "Manufacturer": "samsung",
+          "Model": "SM-T500",
+          "Device": "gta4lwifi",
+          "AndroidRelease": "12",
+          "AndroidSdk": "31",
+          "Abi": "arm64-v8a",
+          "Hardware": "qcom",
+          "GlesVendor": "Qualcomm",
+          "Gpu": "Adreno (TM) 610",
+          "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+          "Renderer": "gl_compatibility/OpenGL ES",
+          "GodotOs": "Android",
+          "GodotModel": "SM-T500",
+          "Viewport": [
+            1280.0,
+            768.0
+          ]
+        },
+        "Apk": {
+          "Status": "verified",
+          "Reason": null,
+          "Sha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+          "Package": "cz.vlacky.hra.benchmark",
+          "VersionCode": "22001",
+          "VersionName": "0.22.1",
+          "SizeBytes": 111080845,
+          "Build": {
+            "Format": "vlacky-apk-build-record/1",
+            "Status": "verified",
+            "Reason": null,
+            "ApkSha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "SourceCommit": "23f070e94246d614dc3f69a5bd30815957deab15",
+            "SourceDirty": false,
+            "SourceDiffHash": null,
+            "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+            "BuiltAt": "2026-12-16T10:27:13.404Z"
+          },
+          "Reuse": {
+            "Requested": true,
+            "Decision": "identical",
+            "Action": "reused",
+            "HashSource": "adb-shell-sha256sum",
+            "InstalledSha256Before": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "InstalledSha256AfterInstall": null,
+            "InstalledVersionCodeBefore": "22001",
+            "VerifiedAfterInstall": true
+          }
+        }
+      },
+      "activity": [],
+      "hitches": [],
+      "hitch_files": [
+        "redacted"
+      ],
+      "queues_2d": [],
+      "metadata": {
+        "animal_crowd": false,
+        "animal_model": "C",
+        "cases": 1,
+        "character_variant": "D",
+        "clock": "realtime",
+        "device": "Adreno (TM) 610",
+        "driver": "",
+        "fixture": "regular",
+        "fixture_stats": {
+          "gameplay": {
+            "car_passengers": 16,
+            "depots": 1,
+            "parked_cars": 2,
+            "parking_lots": 2
+          },
+          "houses": 12,
+          "landscape_cells": 744,
+          "roads": 4,
+          "shadow_compatibility": false,
+          "snapshot_sha256": "eb5edc388c94d04f2423d4fbe2398097b0223bf732d21bc78aa33cc167966d40",
+          "static_nodes": 375,
+          "trees": 699,
+          "world_size": [
+            2496,
+            1728
+          ]
+        },
+        "fps_cap": 0,
+        "frame_guard": "on",
+        "measure_seconds": 30.0,
+        "model": "SM-T500",
+        "os": "Android",
+        "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+        "profile": "hitch_gameplay",
+        "render_scale": 1.0,
+        "renderer": "gl_compatibility/OpenGL ES",
+        "viewport": [
+          1280.0,
+          768.0
+        ],
+        "vsync": 1,
+        "warmup": 60,
+        "hitch": {
+          "day_auto": false,
+          "day_auto_minutes": 0,
+          "day_progress": -1.0,
+          "gameplay": true,
+          "minor_threshold_ms": 45.0,
+          "no_probes": true,
+          "probe_mode": false,
+          "season_auto_seconds": 0,
+          "seconds": 30.0,
+          "shadows": -1,
+          "sky_datetime": "",
+          "sky_explorer_scenario": "all_art",
+          "sky_milky_way": "",
+          "sky_mode": "astronomical",
+          "sky_phase": "night",
+          "sky_planets": "",
+          "sky_renderer": "",
+          "sky_renderer_resolved": "shader",
+          "sky_voice": "",
+          "sky_weather": "",
+          "threshold_ms": 45.0,
+          "traffic_paused": false,
+          "viewport_scale": 1.0,
+          "views": [
+            "near"
+          ],
+          "walk_limit": -1
+        },
+        "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+        "method_revision": "shared-view-controller-v6",
+        "sky_explorer": {
+          "art_mode": "all",
+          "enter_call_msec": 5.15,
+          "explorer_active": true,
+          "explorer_active_end": true,
+          "ok": true,
+          "scenario": "all_art",
+          "visible_art": 14,
+          "visible_art_end": 14
+        }
+      },
+      "switch_diag": [],
+      "memory": [
+        {
+          "mode": "near",
+          "profile": "hitch_gameplay",
+          "static_end": 0,
+          "static_start": 0,
+          "steady_from": 0.0,
+          "steady_static_start": -1,
+          "steady_video_start": -1,
+          "video_end": 148223190,
+          "video_start": 148036870
+        }
+      ],
+      "character_variant": "D"
+    },
+    "planetarium_reselect": {
+      "prep": [
+        {
+          "build_ms": 2255.6,
+          "mode": "near",
+          "shape_ms": 360.4,
+          "shapes": 39,
+          "spawn_ms": 2923.1,
+          "spawn_worst_ms": 2616.5,
+          "static_mem": 0,
+          "variant_ms": 54.0,
+          "variants": 72,
+          "video_mem": 139456030.0,
+          "warmup_max_ms": 32.3
+        }
+      ],
+      "windows": [
+        {
+          "frames": 192,
+          "from": 0,
+          "level": 0,
+          "max_ms": 91.485,
+          "mean_ms": 25.97,
+          "mode": "near",
+          "p95_ms": 43.218,
+          "to": 5,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 210,
+          "from": 5,
+          "level": 0,
+          "max_ms": 46.219,
+          "mean_ms": 23.79,
+          "mode": "near",
+          "p95_ms": 30.576,
+          "to": 10,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 218,
+          "from": 10,
+          "level": 0,
+          "max_ms": 47.276,
+          "mean_ms": 23.01,
+          "mode": "near",
+          "p95_ms": 37.553,
+          "to": 15,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 216,
+          "from": 15,
+          "level": 0,
+          "max_ms": 44.158,
+          "mean_ms": 23.07,
+          "mode": "near",
+          "p95_ms": 33.568,
+          "to": 20,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 211,
+          "from": 20,
+          "level": 0,
+          "max_ms": 47.838,
+          "mean_ms": 23.76,
+          "mode": "near",
+          "p95_ms": 29.435,
+          "to": 25,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 207,
+          "from": 25,
+          "level": 0,
+          "max_ms": 46.724,
+          "mean_ms": 24.13,
+          "mode": "near",
+          "p95_ms": 31.629,
+          "to": 30,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        }
+      ],
+      "people": [
+        {
+          "boat": 0,
+          "ground": 10,
+          "histogram": {
+            "0": 3,
+            "1": 2,
+            "2": 4,
+            "3": 1,
+            "6": 1,
+            "7": 3,
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "13": 4,
+            "14": 1,
+            "15": 4,
+            "16": 2
+          },
+          "looks": [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            16
+          ],
+          "mode": "near",
+          "people": 28,
+          "reference": false,
+          "unique": 13,
+          "variant": "D",
+          "vehicle": 18
+        }
+      ],
+      "results": [
+        {
+          "car_distance_world": 13918.1326483414,
+          "cars": 10,
+          "clock": "realtime",
+          "draw_calls_mean": 93.0876494023904,
+          "evening": true,
+          "fixture": "regular",
+          "frames": 1255,
+          "game_ui": true,
+          "guard": [
+            0,
+            0
+          ],
+          "lod_levels": [
+            10,
+            37,
+            449
+          ],
+          "max_ms": 91.485,
+          "mean_main_update_ms": 18.2968071713147,
+          "mean_ms": 23.9152613545817,
+          "mean_render_phase_ms": 3.30818645418327,
+          "measured_seconds": 30.013653,
+          "mode": "near",
+          "p50_ms": 22.466,
+          "p95_ms": 35.33,
+          "p99_ms": 44.22,
+          "picture_colors": 25,
+          "primitives_mean": 87504.9155378486,
+          "profile": "hitch_gameplay",
+          "season": "summer",
+          "shadows": false,
+          "shed_departures": 1,
+          "shed_hidden_frames": 1,
+          "tracks": 9,
+          "train_distance_world": 5225.41334144771,
+          "trains": 3,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "warmup_max_ms": 32.258,
+          "weather": "clear",
+          "worst_frame": {
+            "before_step_ms": 56.915,
+            "draw_wait_ms": 34.498,
+            "features_ms": 0.002,
+            "frame": 122,
+            "frame_ms": 91.485,
+            "guard_level": 0,
+            "main_update_ms": 30.962,
+            "render_phase_ms": 3.608,
+            "seconds": 0.091485,
+            "simulation_ms": 0.072,
+            "sync_camera_ms": 20.829,
+            "traffic_ms": 0.001,
+            "train_ms": 0.068,
+            "viewport_3d": [
+              1024,
+              614
+            ],
+            "weather": "clear"
+          },
+          "memory": {
+            "mode": "near",
+            "profile": "hitch_gameplay",
+            "static_end": 0,
+            "static_start": 0,
+            "steady_from": 0.0,
+            "steady_static_start": -1,
+            "steady_video_start": -1,
+            "video_end": 139456030,
+            "video_start": 139166366
+          }
+        }
+      ],
+      "draws_2d": [],
+      "mesh": [],
+      "cpu": [],
+      "provenance": {
+        "Format": "vlacky-benchmark-provenance/1",
+        "Status": "verified",
+        "Reason": null,
+        "Kind": "android-3d",
+        "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+        "Dirty": false,
+        "DiffHash": null,
+        "StartedAt": "2026-12-16T10:30:38.875Z",
+        "FinishedAt": "2026-12-16T10:31:42.354Z",
+        "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+        "Launcher": {
+          "Status": "verified",
+          "Reason": null,
+          "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+          "Dirty": false,
+          "DiffHash": null,
+          "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+        },
+        "Configuration": {
+          "Script": "tools/experiment-3d-android.ps1",
+          "Fixture": "regular",
+          "Profiles": [
+            "hitch_gameplay"
+          ],
+          "Scenario": "",
+          "FrameGuard": "on",
+          "RenderingMethod": "",
+          "PictureFactor": 0,
+          "RenderScale": 1,
+          "CharacterVariant": "",
+          "PerfFixes": "",
+          "ReferencePeople": false,
+          "PeopleOnly": false,
+          "PeopleViews": [],
+          "IncludeCrowd": false,
+          "AnimalCrowd": false,
+          "ScriptDiag": false,
+          "SwitchDiag": false,
+          "FixedStep": false,
+          "LongRun": false,
+          "ReuseInstalled": true,
+          "NoScreenshots": true,
+          "TimeoutSeconds": 300,
+          "MeasureSeconds": 30,
+          "SteadyFromSeconds": 0,
+          "HitchThreshold": 0,
+          "HitchMinorThreshold": 0,
+          "HitchViews": "near",
+          "HitchNoProbes": true,
+          "HitchShadows": "",
+          "HitchWalkLimit": "",
+          "HitchWalkShader": false,
+          "HitchTrafficOff": false,
+          "HitchViewportScale": 1,
+          "SkyBenchPhase": "night",
+          "SkyBenchMode": "astronomical",
+          "SkyBenchRenderer": "",
+          "SkyBenchDatetime": "",
+          "SkyBenchWeather": "",
+          "SkyBenchMilkyWay": "",
+          "SkyBenchPlanets": "",
+          "SkyBenchVoice": "",
+          "SkyExplorerScenario": "reselect",
+          "DayAuto": "",
+          "DayAutoMinutes": 0,
+          "DayProgress": -1,
+          "SeasonAutoSeconds": 0,
+          "VcSeason": "",
+          "VcChristmas": "",
+          "WorldFileSupplied": false
+        },
+        "Device": {
+          "Status": "verified",
+          "Reason": null,
+          "Manufacturer": "samsung",
+          "Model": "SM-T500",
+          "Device": "gta4lwifi",
+          "AndroidRelease": "12",
+          "AndroidSdk": "31",
+          "Abi": "arm64-v8a",
+          "Hardware": "qcom",
+          "GlesVendor": "Qualcomm",
+          "Gpu": "Adreno (TM) 610",
+          "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+          "Renderer": "gl_compatibility/OpenGL ES",
+          "GodotOs": "Android",
+          "GodotModel": "SM-T500",
+          "Viewport": [
+            1280.0,
+            768.0
+          ]
+        },
+        "Apk": {
+          "Status": "verified",
+          "Reason": null,
+          "Sha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+          "Package": "cz.vlacky.hra.benchmark",
+          "VersionCode": "22001",
+          "VersionName": "0.22.1",
+          "SizeBytes": 111080845,
+          "Build": {
+            "Format": "vlacky-apk-build-record/1",
+            "Status": "verified",
+            "Reason": null,
+            "ApkSha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "SourceCommit": "23f070e94246d614dc3f69a5bd30815957deab15",
+            "SourceDirty": false,
+            "SourceDiffHash": null,
+            "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+            "BuiltAt": "2026-12-16T10:27:13.404Z"
+          },
+          "Reuse": {
+            "Requested": true,
+            "Decision": "identical",
+            "Action": "reused",
+            "HashSource": "adb-shell-sha256sum",
+            "InstalledSha256Before": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "InstalledSha256AfterInstall": null,
+            "InstalledVersionCodeBefore": "22001",
+            "VerifiedAfterInstall": true
+          }
+        }
+      },
+      "activity": [],
+      "hitches": [],
+      "hitch_files": [
+        "redacted"
+      ],
+      "queues_2d": [],
+      "metadata": {
+        "animal_crowd": false,
+        "animal_model": "C",
+        "cases": 1,
+        "character_variant": "D",
+        "clock": "realtime",
+        "device": "Adreno (TM) 610",
+        "driver": "",
+        "fixture": "regular",
+        "fixture_stats": {
+          "gameplay": {
+            "car_passengers": 16,
+            "depots": 1,
+            "parked_cars": 2,
+            "parking_lots": 2
+          },
+          "houses": 12,
+          "landscape_cells": 744,
+          "roads": 4,
+          "shadow_compatibility": false,
+          "snapshot_sha256": "eb5edc388c94d04f2423d4fbe2398097b0223bf732d21bc78aa33cc167966d40",
+          "static_nodes": 375,
+          "trees": 699,
+          "world_size": [
+            2496,
+            1728
+          ]
+        },
+        "fps_cap": 0,
+        "frame_guard": "on",
+        "measure_seconds": 30.0,
+        "model": "SM-T500",
+        "os": "Android",
+        "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+        "profile": "hitch_gameplay",
+        "render_scale": 1.0,
+        "renderer": "gl_compatibility/OpenGL ES",
+        "viewport": [
+          1280.0,
+          768.0
+        ],
+        "vsync": 1,
+        "warmup": 60,
+        "hitch": {
+          "day_auto": false,
+          "day_auto_minutes": 0,
+          "day_progress": -1.0,
+          "gameplay": true,
+          "minor_threshold_ms": 45.0,
+          "no_probes": true,
+          "probe_mode": false,
+          "season_auto_seconds": 0,
+          "seconds": 30.0,
+          "shadows": -1,
+          "sky_datetime": "",
+          "sky_explorer_scenario": "reselect",
+          "sky_milky_way": "",
+          "sky_mode": "astronomical",
+          "sky_phase": "night",
+          "sky_planets": "",
+          "sky_renderer": "",
+          "sky_renderer_resolved": "shader",
+          "sky_voice": "",
+          "sky_weather": "",
+          "threshold_ms": 45.0,
+          "traffic_paused": false,
+          "viewport_scale": 1.0,
+          "views": [
+            "near"
+          ],
+          "walk_limit": -1
+        },
+        "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+        "method_revision": "shared-view-controller-v6",
+        "sky_explorer": {
+          "enter_call_msec": 4.11,
+          "explorer_active": true,
+          "explorer_active_end": true,
+          "ok": true,
+          "reselect_count": 59,
+          "reselect_distinct_ids": [
+            "constellation:Aql",
+            "constellation:And",
+            "star:hr264",
+            "star:hr7796",
+            "constellation:Del",
+            "constellation:Dra",
+            "star:hr4295",
+            "constellation:Lyr",
+            "constellation:Peg",
+            "constellation:UMi",
+            "constellation:UMa",
+            "star:hr5340"
+          ],
+          "scenario": "reselect",
+          "visible_art_end": 0
+        }
+      },
+      "switch_diag": [],
+      "memory": [
+        {
+          "mode": "near",
+          "profile": "hitch_gameplay",
+          "static_end": 0,
+          "static_start": 0,
+          "steady_from": 0.0,
+          "steady_static_start": -1,
+          "steady_video_start": -1,
+          "video_end": 139456030,
+          "video_start": 139166366
+        }
+      ],
+      "character_variant": "D"
+    },
+    "telescope_jupiter": {
+      "prep": [
+        {
+          "build_ms": 2245.3,
+          "mode": "near",
+          "shape_ms": 359.7,
+          "shapes": 39,
+          "spawn_ms": 2904.0,
+          "spawn_worst_ms": 2597.0,
+          "static_mem": 0,
+          "variant_ms": 54.4,
+          "variants": 72,
+          "video_mem": 136078602.0,
+          "warmup_max_ms": 24.7
+        }
+      ],
+      "windows": [
+        {
+          "frames": 225,
+          "from": 0,
+          "level": 0,
+          "max_ms": 34.067,
+          "mean_ms": 22.2,
+          "mode": "near",
+          "p95_ms": 26.049,
+          "to": 5,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 246,
+          "from": 5,
+          "level": 0,
+          "max_ms": 29.327,
+          "mean_ms": 20.27,
+          "mode": "near",
+          "p95_ms": 23.48,
+          "to": 10,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 249,
+          "from": 10,
+          "level": 0,
+          "max_ms": 32.36,
+          "mean_ms": 20.14,
+          "mode": "near",
+          "p95_ms": 23.629,
+          "to": 15,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 245,
+          "from": 15,
+          "level": 0,
+          "max_ms": 27.085,
+          "mean_ms": 20.35,
+          "mode": "near",
+          "p95_ms": 23.111,
+          "to": 20,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 238,
+          "from": 20,
+          "level": 0,
+          "max_ms": 26.282,
+          "mean_ms": 21.0,
+          "mode": "near",
+          "p95_ms": 24.352,
+          "to": 25,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        },
+        {
+          "frames": 234,
+          "from": 25,
+          "level": 0,
+          "max_ms": 32.856,
+          "mean_ms": 21.41,
+          "mode": "near",
+          "p95_ms": 24.855,
+          "to": 30,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "weather": "clear"
+        }
+      ],
+      "people": [
+        {
+          "boat": 0,
+          "ground": 10,
+          "histogram": {
+            "0": 3,
+            "1": 2,
+            "2": 4,
+            "3": 1,
+            "6": 1,
+            "7": 3,
+            "8": 1,
+            "9": 1,
+            "10": 1,
+            "13": 4,
+            "14": 1,
+            "15": 4,
+            "16": 2
+          },
+          "looks": [
+            0,
+            1,
+            2,
+            3,
+            6,
+            7,
+            8,
+            9,
+            10,
+            13,
+            14,
+            15,
+            16
+          ],
+          "mode": "near",
+          "people": 28,
+          "reference": false,
+          "unique": 13,
+          "variant": "D",
+          "vehicle": 18
+        }
+      ],
+      "results": [
+        {
+          "car_distance_world": 13882.8493225239,
+          "cars": 10,
+          "clock": "realtime",
+          "draw_calls_mean": 49.2232267037552,
+          "evening": true,
+          "fixture": "regular",
+          "frames": 1438,
+          "game_ui": true,
+          "guard": [
+            0,
+            0
+          ],
+          "lod_levels": [
+            314,
+            0,
+            182
+          ],
+          "max_ms": 34.067,
+          "mean_main_update_ms": 16.2447169680111,
+          "mean_ms": 20.8705709318498,
+          "mean_render_phase_ms": 2.89425173852573,
+          "measured_seconds": 30.011881,
+          "mode": "near",
+          "p50_ms": 20.479,
+          "p95_ms": 24.336,
+          "p99_ms": 26.488,
+          "picture_colors": 11,
+          "primitives_mean": 101977.129346314,
+          "profile": "hitch_gameplay",
+          "season": "summer",
+          "shadows": false,
+          "shed_departures": 1,
+          "shed_hidden_frames": 1,
+          "tracks": 9,
+          "train_distance_world": 4647.21107411757,
+          "trains": 3,
+          "viewport_3d": [
+            1024,
+            614
+          ],
+          "warmup_max_ms": 24.684,
+          "weather": "clear",
+          "worst_frame": {
+            "before_step_ms": 1.445,
+            "draw_wait_ms": 32.555,
+            "features_ms": 0.002,
+            "frame": 143,
+            "frame_ms": 34.067,
+            "guard_level": 0,
+            "main_update_ms": 26.276,
+            "render_phase_ms": 6.346,
+            "seconds": 0.513094,
+            "simulation_ms": 0.067,
+            "sync_camera_ms": 6.324,
+            "traffic_ms": 0.001,
+            "train_ms": 0.064,
+            "viewport_3d": [
+              1024,
+              614
+            ],
+            "weather": "clear"
+          },
+          "memory": {
+            "mode": "near",
+            "profile": "hitch_gameplay",
+            "static_end": 0,
+            "static_start": 0,
+            "steady_from": 0.0,
+            "steady_static_start": -1,
+            "steady_video_start": -1,
+            "video_end": 136078602,
+            "video_start": 135892282
+          }
+        }
+      ],
+      "draws_2d": [],
+      "mesh": [],
+      "cpu": [],
+      "provenance": {
+        "Format": "vlacky-benchmark-provenance/1",
+        "Status": "verified",
+        "Reason": null,
+        "Kind": "android-3d",
+        "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+        "Dirty": false,
+        "DiffHash": null,
+        "StartedAt": "2026-12-16T10:32:54.188Z",
+        "FinishedAt": "2026-12-16T10:34:05.656Z",
+        "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+        "Launcher": {
+          "Status": "verified",
+          "Reason": null,
+          "Commit": "23f070e94246d614dc3f69a5bd30815957deab15",
+          "Dirty": false,
+          "DiffHash": null,
+          "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+        },
+        "Configuration": {
+          "Script": "tools/experiment-3d-android.ps1",
+          "Fixture": "regular",
+          "Profiles": [
+            "hitch_gameplay"
+          ],
+          "Scenario": "",
+          "FrameGuard": "on",
+          "RenderingMethod": "",
+          "PictureFactor": 0,
+          "RenderScale": 1,
+          "CharacterVariant": "",
+          "PerfFixes": "",
+          "ReferencePeople": false,
+          "PeopleOnly": false,
+          "PeopleViews": [],
+          "IncludeCrowd": false,
+          "AnimalCrowd": false,
+          "ScriptDiag": false,
+          "SwitchDiag": false,
+          "FixedStep": false,
+          "LongRun": false,
+          "ReuseInstalled": true,
+          "NoScreenshots": true,
+          "TimeoutSeconds": 300,
+          "MeasureSeconds": 30,
+          "SteadyFromSeconds": 0,
+          "HitchThreshold": 0,
+          "HitchMinorThreshold": 0,
+          "HitchViews": "near",
+          "HitchNoProbes": true,
+          "HitchShadows": "",
+          "HitchWalkLimit": "",
+          "HitchWalkShader": false,
+          "HitchTrafficOff": false,
+          "HitchViewportScale": 1,
+          "SkyBenchPhase": "night",
+          "SkyBenchMode": "astronomical",
+          "SkyBenchRenderer": "",
+          "SkyBenchDatetime": "2025-01-16T21:00:00",
+          "SkyBenchWeather": "",
+          "SkyBenchMilkyWay": "",
+          "SkyBenchPlanets": "",
+          "SkyBenchVoice": "",
+          "SkyExplorerScenario": "telescope_jupiter",
+          "DayAuto": "",
+          "DayAutoMinutes": 0,
+          "DayProgress": -1,
+          "SeasonAutoSeconds": 0,
+          "VcSeason": "",
+          "VcChristmas": "",
+          "WorldFileSupplied": false
+        },
+        "Device": {
+          "Status": "verified",
+          "Reason": null,
+          "Manufacturer": "samsung",
+          "Model": "SM-T500",
+          "Device": "gta4lwifi",
+          "AndroidRelease": "12",
+          "AndroidSdk": "31",
+          "Abi": "arm64-v8a",
+          "Hardware": "qcom",
+          "GlesVendor": "Qualcomm",
+          "Gpu": "Adreno (TM) 610",
+          "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+          "Renderer": "gl_compatibility/OpenGL ES",
+          "GodotOs": "Android",
+          "GodotModel": "SM-T500",
+          "Viewport": [
+            1280.0,
+            768.0
+          ]
+        },
+        "Apk": {
+          "Status": "verified",
+          "Reason": null,
+          "Sha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+          "Package": "cz.vlacky.hra.benchmark",
+          "VersionCode": "22001",
+          "VersionName": "0.22.1",
+          "SizeBytes": 111080845,
+          "Build": {
+            "Format": "vlacky-apk-build-record/1",
+            "Status": "verified",
+            "Reason": null,
+            "ApkSha256": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "SourceCommit": "23f070e94246d614dc3f69a5bd30815957deab15",
+            "SourceDirty": false,
+            "SourceDiffHash": null,
+            "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+            "BuiltAt": "2026-12-16T10:27:13.404Z"
+          },
+          "Reuse": {
+            "Requested": true,
+            "Decision": "identical",
+            "Action": "reused",
+            "HashSource": "adb-shell-sha256sum",
+            "InstalledSha256Before": "ee1202241c87c68f2b78e7c14f96dd5b4b26cf15ed32e244d16c69808ef8c92f",
+            "InstalledSha256AfterInstall": null,
+            "InstalledVersionCodeBefore": "22001",
+            "VerifiedAfterInstall": true
+          }
+        }
+      },
+      "activity": [],
+      "hitches": [],
+      "hitch_files": [
+        "redacted"
+      ],
+      "queues_2d": [],
+      "metadata": {
+        "animal_crowd": false,
+        "animal_model": "C",
+        "cases": 1,
+        "character_variant": "D",
+        "clock": "realtime",
+        "device": "Adreno (TM) 610",
+        "driver": "",
+        "fixture": "regular",
+        "fixture_stats": {
+          "gameplay": {
+            "car_passengers": 16,
+            "depots": 1,
+            "parked_cars": 2,
+            "parking_lots": 2
+          },
+          "houses": 12,
+          "landscape_cells": 744,
+          "roads": 4,
+          "shadow_compatibility": false,
+          "snapshot_sha256": "eb5edc388c94d04f2423d4fbe2398097b0223bf732d21bc78aa33cc167966d40",
+          "static_nodes": 375,
+          "trees": 699,
+          "world_size": [
+            2496,
+            1728
+          ]
+        },
+        "fps_cap": 0,
+        "frame_guard": "on",
+        "measure_seconds": 30.0,
+        "model": "SM-T500",
+        "os": "Android",
+        "perf_fixes": "O1+O2+B1A+B1B+B1C+B1D",
+        "profile": "hitch_gameplay",
+        "render_scale": 1.0,
+        "renderer": "gl_compatibility/OpenGL ES",
+        "viewport": [
+          1280.0,
+          768.0
+        ],
+        "vsync": 1,
+        "warmup": 60,
+        "hitch": {
+          "day_auto": false,
+          "day_auto_minutes": 0,
+          "day_progress": -1.0,
+          "gameplay": true,
+          "minor_threshold_ms": 45.0,
+          "no_probes": true,
+          "probe_mode": false,
+          "season_auto_seconds": 0,
+          "seconds": 30.0,
+          "shadows": -1,
+          "sky_datetime": "2025-01-16T21:00:00",
+          "sky_explorer_scenario": "telescope_jupiter",
+          "sky_milky_way": "",
+          "sky_mode": "astronomical",
+          "sky_phase": "night",
+          "sky_planets": "",
+          "sky_renderer": "",
+          "sky_renderer_resolved": "shader",
+          "sky_voice": "",
+          "sky_weather": "",
+          "threshold_ms": 45.0,
+          "traffic_paused": false,
+          "viewport_scale": 1.0,
+          "views": [
+            "near"
+          ],
+          "walk_limit": -1
+        },
+        "method": "Fresh world for each view from one snapshot; realtime warms paused and measures full frames with normal SceneTree processing; fixed uses 1/60 for train, crossings and cars with equal travel guard; intervals include pacing, not GPU time",
+        "method_revision": "shared-view-controller-v6",
+        "sky_explorer": {
+          "enter_call_msec": 4.26,
+          "explorer_active": true,
+          "explorer_active_end": true,
+          "eyepiece_bright": 18,
+          "ok": true,
+          "scenario": "telescope_jupiter",
+          "selected_id": "planet:jupiter",
+          "target_alt_deg": 56.3,
+          "telescope": {
+            "active": true,
+            "built": true,
+            "detail": false,
+            "detail_body": "",
+            "detail_extent_frac": 0.0,
+            "eph_computations": 1,
+            "faint_main_stars": 2,
+            "faint_rebuilds": 3,
+            "faint_stars": 2,
+            "field_deg": 0.8,
+            "first_open_msec": 92,
+            "renderer": "shader",
+            "sun_blocked": false,
+            "target_id": "planet:jupiter"
+          },
+          "telescope_end": {
+            "active": true,
+            "built": true,
+            "detail": false,
+            "detail_body": "",
+            "detail_extent_frac": 0.0,
+            "eph_computations": 2,
+            "faint_main_stars": 2,
+            "faint_rebuilds": 3,
+            "faint_stars": 2,
+            "field_deg": 0.8,
+            "first_open_msec": 92,
+            "renderer": "shader",
+            "sun_blocked": false,
+            "target_id": "planet:jupiter"
+          },
+          "visible_art_end": 0
+        }
+      },
+      "switch_diag": [],
+      "memory": [
+        {
+          "mode": "near",
+          "profile": "hitch_gameplay",
+          "static_end": 0,
+          "static_start": 0,
+          "steady_from": 0.0,
+          "steady_static_start": -1,
+          "steady_video_start": -1,
+          "video_end": 136078602,
+          "video_start": 135892282
+        }
+      ],
+      "character_variant": "D"
+    }
+  }
+}

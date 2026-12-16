@@ -554,3 +554,77 @@ Tokens were not measured. `context_metrics.py` reads both languages; historical 
 | Claude Sonnet workers | 4 | 35 | 69 | 2,560,393 | 360,389 | 101,184 (24,747) |
 | Claude Haiku workers | 4 | 160 | 320 | 24,170,225 | 923,683 | 563,341 (359,775) |
 | GPT-6.2 Sol | 2 | 38 | 207,701 | 2,858,153 | 0 | 15,446 (3,229) |
+
+## VIII-C – Architecture & Modularity (results)
+
+2026-12-16. Preceded by integrating VIII-B2 into `main`: the remaining P3 in `CONTRIBUTING.md` (aligning PR test guidance with profile selection in `AGENTS.md` in both Czech and English) was fixed in `40150eb2`, merged into `main` as `f61712d451363caa9333f6acaec2f72843b37139`, and pushed.
+
+Branch `maintenance/viii-c-architecture` from verified `origin/main` = `f61712d451363caa9333f6acaec2f72843b37139` (not merged yet). Code commits: `6d572224` (C3, cherry-picked from `eb335d7a`), `2e2fa185` (C1 + production `world._a._b` cleanup + remaining C0 touch edge cases, cherry-picked from `a566bea3`), `23f070e9` (Sol review fixes P2-1..P3-2, cherry-picked from `5181bee0`). Lineup: lead Gemini 4 Neon High (Antigravity), worker Muse Ember 1.1 Max (alternative worker — Claude Code 5h session was 92% used at stage start with reset at 11:50), independent reviewer GPT-6.2 Sol Medium (`readOnly: true`, 2 rounds). No Extra Usage, credits or paid API used.
+
+### Summary of changes
+
+- **C3 – Remove animal model self-load (`scripts/view3d/animal_model.gd`, `6d572224`):** removed `load("res://scripts/view3d/animal_model.gd").new()` in `eye_positions(kind)` by sharing a single `EYE_Z := 0.035`, `static func _head_geometry(kind)`, and `static func _surface_point(...)` between `_layout()` and `eye_positions(kind)`. Preserves exact geometry, eye coordinates/appearance, materials, walk UV2 baking, LOD 0/1/2, and unknown-species fallback to `"rabbit"`.
+- **C1 – Camera ownership and snapshot/restore API (`scripts/view3d/view_mode.gd`, `scripts/view3d/sky_explorer.gd`, `scripts/toolbar.gd`, `2e2fa185` + `23f070e9`):**
+  - `ViewMode` now owns all camera state, snapshot/restore, HUD/popover handoff, and input clearing through a minimal public API: `capture_camera_snapshot()`, `restore_camera_snapshot()`, `begin_camera_override()`, `end_camera_override()`, `apply_camera_override()`, `has_open_popover()`, `camera_focus()`, and `subject_eye_position()`; the obsolete `_explorer_started()`/`_explorer_ended()` are removed.
+  - The snapshot contract contains strictly the values owned and restored (`mode`, `subject_id`, `focus`, `distance`, `yaw`, `look_yaw`, `look_pitch`, `camera_fov`, `toolbar_visible`, `tool`), while restore snaps the cab spring to the live moving subject (`_snap = true`, zeroed spring velocities) and derives canonical `near`/`far` planes.
+  - `SkyExplorer` no longer reads or writes any private `_vm._*` field and no longer writes `_vm.mode` or `_vm.subject_id`; its `_saved` dict is split into opaque `_saved_camera` and `_saved_constellation`, failed `enter()` has zero side effects, and `end_camera_override()` always restores toolbar visibility and camera FOV (even when `restore_camera = false`).
+  - Remaining C0 touch edge cases and review hardening: a canceled press (`pressed=true, canceled=true`) never arms the entry star; a second finger on the star does not hijack the first finger's armed press; hiding the star or toggling the cab picker clears any armed entry press; same-frame exit → re-entry preserves the original Android Back `quit_on_go_back` value via `_explorer_quit_on_go_back_pending`; same-mode `set_mode(LANDSCAPE)` while observing restores synchronously.
+- **Production `world._a._b` cleanup (`2e2fa185`):** `Toolbar.active_tool()` (`scripts/toolbar.gd`) eliminates `world._toolbar._tool` (2 sites in `sky_explorer.gd`, now inside `ViewMode` via `active_tool()`); `FigureWalks.step_aside()` (`scripts/figure_walks.gd`, keeping `_step_aside()` wrapper for existing tests) + `Main.step_figure_aside()` (`scripts/main.gd`) eliminate `world._walks._step_aside` in `scripts/playground.gd:173`.
+- **C4 – Non-blocking constellation illustrations (deferred, not implemented):** code audit of `scripts/view3d/constellation_layer.gd` confirms the live gameplay path (`snap == false`) already loads illustrations asynchronously via `ResourceLoader.load_threaded_request` and checks `load_threaded_get_status != THREAD_LOAD_IN_PROGRESS` before calling `_finish_art_load()` in both `_poll_art_load()` and `_drain_art_load()` (blocking calls are restricted to `finish_pending_art()` for tests/capture, `_exit_tree()`, and `snap == true`). Live Galaxy Tab A7 measurements (both Stage IV and VIII-C below: `all_art` P95 24.67 ms / max 34.56 ms, 0 frames > 40 ms; `reselect` P95 35.33 ms) show no gameplay hitch attributable to artwork loading; therefore C4 is not implemented blindly.
+
+### Architectural metrics before vs. after (`tools/audit/`, JSONs in `work/maintenance-viii-c/`)
+
+| Metric | VIII-A (`6057a3ea`) | Before VIII-C (`f61712d4`) | After VIII-C (`23f070e9`) | Change (vs. `f61712d4`) |
+|---|---:|---:|---:|---:|
+| Preload cycles (`SCC > 1`) | 0 | 0 | **0** | 0 |
+| Self-loop loads (`animal_model.gd:119`) | 1 | 1 | **0** | **−1** |
+| Unique `preload` / `preload+load` edges | 863 / 867 | 915 / 921 | 915 / 920 | 0 / −1 |
+| Production `world._a._b` chains | 3 | 3 | **0** | **−3** |
+| Total `world._a._b` chains (tests unchanged) | 70 | 70 | 67 | −3 (67 in 16 test files) |
+| `SkyExplorer` writes to `_vm._*` | 12 | 12 | **0** | **−12** |
+| `SkyExplorer` total `_vm._*` accesses | 36 | 36 | **0** | **−36** |
+| `SkyExplorer` direct `_vm.mode`/`subject_id` writes | 2 | 2 | **0** | **−2** |
+| Generic `._*` in `scripts/` (occ / calls / files) | 1,593 / 235 / 69 | 1,593 / 235 / 69 | **1,553 / 228 / 68** | **−40 / −7 / −1** |
+| `world._*` in `scripts/` (occ / files) | 1,136 / 48 | 1,136 / 48 | 1,139 / 48 | +3 (toolbar/cinema checks moved into `ViewMode`) |
+
+Modified file sizes (`f61712d4` → `23f070e9`): `animal_model.gd` 1,040 → 1,052 L (+1 f), `view_mode.gd` 1,601 → 1,746 L (+7 f, owns camera override/snapshot/popover/eye), `sky_explorer.gd` 1,462 → 1,412 L (−50 L, 64 f), `toolbar.gd` 1,733 → 1,737 L (+1 f), `figure_walks.gd` 957 → 962 L (+1 f), `main.gd` 7,680 → 7,686 L (+1 f), `playground.gd` 314 → 314 L, `tests/astronomy_test.gd` 3,291 → 3,677 L (+1 f, +94 regression checks).
+
+### Verification
+
+- **Preflight & `Full` on clean `23f070e9`** (`work/maintenance-viii-c/full/results.json`): `tools/preflight.ps1` 4/4 PASS; `.\tests\run.ps1 -Profile Full -Jobs 4` → **18/18 suites PASS, 16,731 checks (+94 new regression checks in `astronomy`: 4,369 → 4,463; all C0 checks preserved), 0 failed suites, 116.99 s**, `Dirty=false`, `TreeChangedDuringRun=false`, `ProvenanceStatus=verified`, Godot `4.7.2.stable.official.ed1daf0bf`.
+- **Component runs on worker commits:** `view_models` 4,521 PASS (40.93 s, `eb335d7a`); `Astronomy` 4,463 PASS (14.35 s), `view_core` 714 PASS (17.71 s), `view_ui` 861 PASS (21.74 s) on `5181bee0`; `play_world` 1,085 PASS (30.18 s) on `a566bea3`.
+- **Galaxy Tab A7 (`SM-T500`, `23f070e9`, `hitch_gameplay`, `-Fixture regular`, night astronomical, 30 s, `-HitchNoProbes`, `-KeepInstalled`, `-Device`, data in [benchmarks/maintenance-viii-c-a7-2026-12-16.json](benchmarks/maintenance-viii-c-a7-2026-12-16.json)):**
+
+| Scenario | Mean (ms) | P95 (ms) | P99 (ms) | Max (ms) | Frames | Traffic distance (cars / trains) | APK & provenance |
+|---|---:|---:|---:|---:|---:|---|---|
+| `near` (overview) | 24.05 | **27.51** | 34.88 | 69.93 | 1,248 | 15,178 / 5,093 | built from `23f070e9`, `verified` |
+| `cab` (moving train) | 26.39 | **33.31** | 39.32 | 73.62 | 1,137 | 13,766 / 5,093 | built from `23f070e9`, `verified` |
+| `all_art` (Planetarium) | 22.42 | **24.67** | 26.05 | **34.56** | 1,339 | 15,336 / 4,559 | `-ReuseInstalled` SHA-256 match, `verified` |
+| `reselect` (Planetarium) | 23.92 | **35.33** | 44.22 | 91.49 | 1,255 | 13,918 / 5,225 | `-ReuseInstalled` SHA-256 match, `verified` |
+| `telescope_jupiter` (2025-01-16 21:00) | 20.87 | **24.34** | 26.49 | **34.07** | 1,438 | 13,883 / 4,647 | `-ReuseInstalled` SHA-256 match, `verified` |
+
+All 5 scenarios stay well within the Galaxy Tab A7 smoothness limit (P95 ≤ 40 ms) with verified live vehicle movement and `Provenance: verified`; the benchmark package remained installed and the regular game was untouched. Unverified on hardware: Moto G73 (not connected), physical multi-finger touch and hardware Android Back button on the tablet.
+
+### Independent review (GPT-6.2 Sol Medium, `readOnly: true`)
+
+- **Round 1 (`f61712d4..2e2fa185`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (P2-1: same-frame exit → re-entry overwrote saved `quit_on_go_back` with `false`; P2-2: armed entry-star press survived a cab-picker round trip; P2-3: snapshot carried cab spring angles/velocities and near/far planes that restore immediately overwrote), 2 P3 (P3-1: same-mode `set_mode(LANDSCAPE)` skipped synchronous restoration; P3-2: removed-vehicle check asserted Y only, not X/Z).
+- **Round 2 targeted re-review (`2e2fa185..23f070e9`):** verdict **APPROVE** — all 3 P2 and both P3 closed with routed-input regression checks and zero new P1/P2 findings.
+
+### Agent consumption VIII-C (`tools/agent-metrics/agent_metrics.py --client all --repo vlacky --since 2026-12-16T09:50:00Z`)
+
+Cross-provider metrics are not comparable; Antigravity local binary blobs are intentionally not decoded.
+
+| Role / client | Sessions | Requests | Uncached input | Cache read | Cache write | Output (of it reasoning) | Tool calls |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Lead — Antigravity (Gemini 4 Neon High) | 1 | unavailable | unavailable | unavailable | unavailable | unavailable | unavailable |
+| Worker C3 — Muse Code (Muse Ember 1.1 Max) | 1 | 35 | 80,556 | 2,211,944 | 0 | 10,478 (4,220) | 38 |
+| Worker C1 + fixes — Muse Code (Muse Ember 1.1 Max) | 1 | 92 | 252,632 | 14,761,532 | 0 | 81,443 (45,082) | 154 |
+| Reviewer — Codex (GPT-6.2 Sol Medium, 2 rounds) | 1 | 19 | 95,485 | 1,326,576 | 0 | 7,035 (1,569) | 17 |
+
+### Open risks and inputs for VIII-F
+
+- Physical touch and hardware Android Back verification of Planetarium return and multi-finger interactions on Galaxy Tab A7 remain open (automated `root.push_input()` tests do not replace physical touch).
+- Moto G73 was not connected during VIII-C (PowerVR `standard` fallback behavior is covered by headless tests and Stage IV measurements, not re-measured on hardware in VIII-C).
+- `Performance` release limits remain locally unrunnable (missing custom release Godot build or exported headless runner); the pre-existing `character_lod_checks.gd:5673` flake did not occur in VIII-C (`view_models` passed 2/2).
+- Remaining architectural debt outside VIII-C scope: 1,139 `world._*` accesses in `scripts/`, 67 `world._a._b` chains in `tests/` (intentional test access), and `SkyTelescope` reaching `_explorer._vm.viewport`/`view` (public properties only, 0 private writes).
+- Reproducible inputs ready for VIII-F: `work/maintenance-viii-c/{audit-before,audit-after,full}` and `work/benchmarks/maintenance-viii-c-a7-2026-12-16.json`.
