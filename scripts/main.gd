@@ -7482,6 +7482,12 @@ func play_spots(item, piers = null) -> Array:
 	return result
 
 
+## A figure standing in a slide exit steps aside (Playground asks here
+## instead of reaching into the walks node).
+func step_figure_aside(item) -> bool:
+	return _walks != null and _walks.step_aside(item)
+
+
 ## A figure picked in the 3D view goes to a free swing, slide, bench, bed or pier
 ## deck; it starts exactly as when carried there in the map.
 func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:

@@ -86,7 +86,8 @@ var _overlay: Control
 var _size := Vector2(1280, 720)
 var _scale := 1.0
 var _entry_visible := false
-var _saved := {}
+var _saved_camera: Dictionary = {}
+var _saved_constellation: Dictionary = {}
 var _from_mode := -1
 var _eye := Vector3.ZERO
 var _eye_ground_assigned := false
@@ -272,18 +273,7 @@ static func compass_point(world_az_deg: float, camera_az_deg: float, center: Vec
 ## entry star neither draws nor takes taps (review P1 #3), so it
 ## never steals a tap meant for a menu button underneath.
 func _popovers_open() -> bool:
-	if _vm == null:
-		return false
-	var world = _vm.world
-	if _vm._env_open:
-		return true
-	if world != null and world._cinema:
-		return true
-	if world != null and world._toolbar != null and world._toolbar.picker_open():
-		return true
-	if _vm._cab_picker != null and _vm._cab_picker.opened:
-		return true
-	return false
+	return _vm != null and _vm.has_open_popover()
 
 
 func refresh_entry() -> void:
@@ -337,42 +327,18 @@ func snapshot() -> Dictionary:
 func enter() -> bool:
 	if active or _vm == null or _vm.mode == _vm.MAP or _vm.preparing:
 		return false
-	var world = _vm.world
-	# Entering the observation mode closes every open menu surface
-	# (review P1 #3): the explorer owns the whole screen now.
-	if world != null:
-		if world._toolbar != null:
-			world._toolbar.close_menus()
-		if world._cinema:
-			world._stop_cinema()
-	if _vm._env_open:
-		_vm._close_env_panel()
-	if _vm._cab_picker != null and _vm._cab_picker.opened:
-		_vm._cab_picker.close()
+	# Both refusals stand before the handoff, so a failed entry has
+	# no side effects (no closed menus, no hidden HUD).
 	var sky = _vm.view.astronomical_sky
 	if sky == null or not sky.explorer_available():
 		return false
-	var camera: Camera3D = _vm.view.camera
-	_saved = {
-		"mode": _vm.mode,
-		"subject_id": _vm.subject_id,
-		"focus": _vm._focus,
-		"distance": _vm._distance,
-		"yaw": _vm._yaw,
-		"look_yaw": _vm._look_yaw,
-		"look_pitch": _vm._look_pitch,
-		"cab_angle": _vm._cab_angle,
-		"cab_pitch": _vm._cab_pitch,
-		"cab_angle_velocity": _vm._cab_angle_velocity,
-		"cab_pitch_velocity": _vm._cab_pitch_velocity,
-		"toolbar_visible": world._toolbar.visible,
-		"tool": int(world._toolbar._tool),
-		"camera_fov": camera.fov,
-		"camera_near": camera.near,
-		"camera_far": camera.far,
-		"constellation": _constellation_modes(),
-	}
+	# Entering the observation mode closes every open menu surface
+	# (review P1 #3) and hands the camera over; the explorer owns
+	# the whole screen from here.
+	_saved_camera = _vm.begin_camera_override()
+	_saved_constellation = _constellation_modes()
 	_from_mode = _vm.mode
+	var camera: Camera3D = _vm.view.camera
 	var forward := -camera.global_transform.basis.z.normalized()
 	az_deg = fposmod(rad_to_deg(atan2(forward.x, -forward.z)), 360.0)
 	if _from_mode == _vm.CAB:
@@ -392,6 +358,8 @@ func enter() -> bool:
 	_drag_pointer = -2
 	_mouse_drag = false
 	_press_target = ""
+	_entry_pointer = -2
+	_tap_possible = false
 	_style_forced = false
 	_pre_pick_style = ""
 	_selected_refresh_msec = 0
@@ -399,7 +367,6 @@ func enter() -> bool:
 	_set_highlighted_layer("")
 	if sky.has_method("warm_up_constellation_art"):
 		sky.warm_up_constellation_art()
-	_vm._explorer_started()
 	if _overlay != null:
 		_overlay.queue_redraw()
 	return true
@@ -423,6 +390,8 @@ func exit(restore := true) -> void:
 	_drag_pointer = -2
 	_mouse_drag = false
 	_press_target = ""
+	_entry_pointer = -2
+	_tap_possible = false
 	_vel_az = 0.0
 	_vel_el = 0.0
 	_highlighted = ""
@@ -432,32 +401,11 @@ func exit(restore := true) -> void:
 	_clear_selection()
 	_set_highlighted_layer("")
 	_stop_voice()
-	_restore_constellation(_saved.get("constellation", {}))
-	var world = _vm.world
-	world._toolbar.visible = bool(_saved.get("toolbar_visible", true))
-	if not _saved.is_empty() and _saved.has("camera_fov"):
-		_vm.view.camera.fov = float(_saved["camera_fov"])
-	if restore and not _saved.is_empty():
-		_vm.mode = int(_saved["mode"])
-		_vm.subject_id = int(_saved["subject_id"])
-		_vm._focus = _saved["focus"]
-		_vm._distance = float(_saved["distance"])
-		_vm._yaw = float(_saved["yaw"])
-		_vm._look_yaw = float(_saved["look_yaw"])
-		_vm._look_pitch = float(_saved["look_pitch"])
-		_vm._cab_angle = float(_saved["cab_angle"])
-		_vm._cab_pitch = float(_saved["cab_pitch"])
-		_vm._cab_angle_velocity = float(_saved["cab_angle_velocity"])
-		_vm._cab_pitch_velocity = float(_saved["cab_pitch_velocity"])
-		var camera: Camera3D = _vm.view.camera
-		camera.near = float(_saved["camera_near"])
-		camera.far = float(_saved["camera_far"])
-		if int(world._toolbar._tool) != int(_saved["tool"]):
-			world._toolbar.set_tool(int(_saved["tool"]))
-		_vm._snap = true
-		_vm._update_camera(0)
-	_saved = {}
-	_vm._explorer_ended()
+	_restore_constellation(_saved_constellation)
+	_saved_constellation = {}
+	var saved_camera := _saved_camera
+	_saved_camera = {}
+	_vm.end_camera_override(saved_camera, restore)
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -472,26 +420,17 @@ func exit(restore := true) -> void:
 ## the chase camera the observer stands beside the vehicle at cab
 ## height instead of in its floating chase offset.
 func _current_eye() -> Vector3:
-	var view = _vm.view
 	if _from_mode == _vm.CAB:
 		var subject = _vm.current_vehicle()
 		if subject != null:
-			var frame: Transform3D = view.pose_frame(subject)
-			if _vm._is_figure_pose(subject):
-				return view.figure_eye_position(subject, frame)
-			var eye_h := 1.25 if subject.kind == "locomotive" else (1.1 if subject.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
-			if subject.kind == "boat":
-				# The stern bench, exactly as the cab (BOAT_EYE is the
-				# hull-frame eye of ViewMode's inside view).
-				return frame * Vector3(_vm.BOAT_EYE.x, _vm.BOAT_EYE.y, _vm.BOAT_EYE.z)
-			return frame.origin + Vector3.UP * eye_h
+			return _vm.subject_eye_position(subject)
 		# The followed subject left the world: stay where it vanished
 		# (on the ground under the last eye) instead of quitting.
 		if not _eye_ground_assigned:
-			_eye = Vector3(_eye.x, _vm._focus.y + EYE_HEIGHT, _eye.z)
+			_eye = Vector3(_eye.x, _vm.camera_focus().y + EYE_HEIGHT, _eye.z)
 			_eye_ground_assigned = true
 		return _eye
-	var focus: Vector3 = _vm._focus
+	var focus: Vector3 = _vm.camera_focus()
 	return Vector3(focus.x, focus.y + EYE_HEIGHT, focus.z)
 
 
@@ -522,20 +461,12 @@ func update_camera(delta: float) -> void:
 			_vel_az *= decay
 			_vel_el *= decay
 	_eye = _current_eye()
-	var camera: Camera3D = _vm.view.camera
 	var near: float = _vm.CAB_NEAR if _from_mode == _vm.CAB else _vm.LANDSCAPE_NEAR
-	if camera.near != near: camera.near = near
-	if camera.far != SKY_FAR: camera.far = SKY_FAR
-	if not is_equal_approx(camera.fov, fov_deg): camera.fov = fov_deg
 	var basis := basis_of(az_deg, el_deg)
 	var pose := Transform3D(basis, _eye)
-	if camera.transform != pose:
-		camera.global_transform = pose
+	_vm.apply_camera_override(pose, fov_deg, near, SKY_FAR)
 	# The sky sphere centres on the camera, so heading-only motion
 	# needs no work beyond the overlay (ring + compass).
-	if _vm._camera_pose_set:
-		_vm._camera_pose = pose
-		_vm._camera_pose_set = true
 	refresh_selection_dir()
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -616,7 +547,19 @@ func _handle_entry(event: InputEvent) -> bool:
 	else:
 		return false
 	if pressed:
+		if canceled:
+			# A canceled press never arms the star; a stale armed press
+			# of the same pointer dies with it instead of firing on a
+			# later release.
+			if _press_target == "entry" and pointer == _entry_pointer:
+				_press_target = ""
+				_entry_pointer = -2
+			return false
 		if entry_rect().has_point(point):
+			if _press_target == "entry" and _entry_pointer != pointer:
+				# A second finger on the star must not hijack the
+				# pending press of the finger already down.
+				return true
 			_press_target = "entry"
 			_entry_pointer = pointer
 			return true
@@ -751,7 +694,7 @@ func _toggle_pictures() -> void:
 	else:
 		sky.set_constellation_art_mode("all")
 		if str(sky.state.constellation_style) == "C":
-			var saved: Dictionary = _saved.get("constellation", {})
+			var saved: Dictionary = _saved_constellation
 			var style := str(saved.get("style", "B"))
 			sky.set_constellation_style(style if style in ["A", "B", "C"] else "B")
 	# The user now owns the style choice again; a later constellation
@@ -924,6 +867,7 @@ func cancel_pointer() -> void:
 	_drag_pointer = -2
 	_mouse_drag = false
 	_press_target = ""
+	_entry_pointer = -2
 	_tap_possible = false
 	_vel_az = 0.0
 	_vel_el = 0.0

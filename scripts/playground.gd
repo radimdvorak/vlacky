@@ -170,7 +170,7 @@ func step(delta: float) -> void:
 			item.play_slot = ""
 			item.play_progress = 0
 			# Others may come down after it: step aside instead of standing in the exit.
-			world._walks._step_aside(item)
+			world.step_figure_aside(item)
 			world._request_save()
 	# The carousel turns on and slows down on its own.
 	if carousel_held:
