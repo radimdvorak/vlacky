@@ -544,7 +544,7 @@ Findings of the independent Sol review were fixed in two branches merged by merg
 
 Tokens were not measured. `context_metrics.py` reads both languages; historical results are unchanged (`1e397f7d` old 31,723 / 10,065; `e5f4eb2b` new 22,847 / 11,034).
 
-**Verification:** `tools/audit` tests 17/17, `tools/agent-metrics` 11/11, `git diff --check` clean; 54 broken relative links both before and after (the same set, old links in historical studies). Sol review: 2 P2 and 4 P3; both P2 and three P3 fixed, targeted re-check without P1/P2. Open P3: `CONTRIBUTING.md` asks for a bare `tests\run.ps1` before a PR (both languages, pre-existing Czech wording), which differs from the profile selection in `AGENTS.md`. Game tests were not run (no game code or test runner change).
+**Verification:** `tools/audit` tests 17/17, `tools/agent-metrics` 11/11, `git diff --check` clean; 54 broken relative links both before and after (the same set, old links in historical studies). Sol review: 2 P2 and 4 P3; both P2 and three P3 fixed in VIII-B2, targeted re-check without P1/P2, and the remaining P3 (`CONTRIBUTING.md` test profile guidance in both languages) was fixed before merging into `main`. Game tests were not run (no game code or test runner change).
 
 **Agent consumption** (local client records from 08:40 UTC to about 09:25 UTC, including the VIII-E closure; not comparable between clients):
 
