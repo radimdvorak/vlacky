@@ -105,7 +105,9 @@ try {
 
     # 2. Complete import followed by a shutdown hang with a real child process.
     $hang = New-ImportFixture 'hang'
-    $hangResult = Invoke-FakeImport $hang 'hang' -TimeoutSeconds 2
+    # 4 s leaves room for a cold child PowerShell (measured ~0.9 s on a loaded PC)
+    # to write its heartbeat several times before the tree is stopped.
+    $hangResult = Invoke-FakeImport $hang 'hang' -TimeoutSeconds 4
     Assert-Import ($hangResult.Accepted -and $hangResult.Reason -eq 'recovered-shutdown-hang') ('Shutdown hang after a complete import must be recovered, got: ' + $hangResult.Reason)
     Assert-Import ($hangResult.TimedOut -and $hangResult.Killed -and $hangResult.ProcessTreeStopped) 'Recovery must stop the runner-owned process tree.'
     $childPidPath = Join-Path $hang.Root 'child.pid'

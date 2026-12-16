@@ -153,6 +153,7 @@ jobs:
           $env:TMP = $env:RUNNER_TEMP
           .\tools\test-android-tools.ps1
           .\tools\test-benchmark-tools.ps1
+          .\tools\test-preflight-tools.ps1
           .\tools\test-verify-release-draft.ps1
           .\tools\test-release.ps1
 

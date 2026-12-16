@@ -2845,10 +2845,11 @@ func _sidewalks_on_existing_roads() -> void:
 	_clear_network()
 	_world._roads.replace([east])
 	_world._walkways.replace(RoadSidewalks.plan(_world, ride.ridden, 2))
-	var saved_path := OS.get_temp_dir().path_join("vlacky-building-existing-sidewalks.json")
+	var saved_path := OS.get_temp_dir().path_join("vlacky-building-existing-sidewalks-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()])
 	var data: Dictionary = Main.WorldStore.capture(_world)
 	var stored: Error = Main.WorldStore.save_world(saved_path, data)
 	var loaded: Dictionary = Main.WorldStore.load_world(saved_path) if stored == OK else {}
+	DirAccess.remove_absolute(saved_path)
 	var copy = await TestSupport.fresh_world(self, null, true, true)
 	if loaded.get("status") == "loaded": Main.WorldStore.restore(copy, loaded.data)
 	await process_frame

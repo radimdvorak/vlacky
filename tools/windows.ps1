@@ -2,7 +2,7 @@
 param(
     [string]$Godot = $env:GODOT_CONSOLE, [string]$Version, [string]$SentryDsn = $env:SENTRY_DSN,
     [switch]$InstallTemplates, [switch]$Check,
-    [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-windows')
+    [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) ('vlacky-windows-' + [guid]::NewGuid().ToString('N')))
 )
 . "$PSScriptRoot\android-common.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot

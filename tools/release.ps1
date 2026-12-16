@@ -3,7 +3,7 @@ param(
     [Parameter(Mandatory)][string]$Version, [string]$NotesFile,
     [switch]$Publish, [switch]$Install, [switch]$AndroidOnly,
     [string]$Godot=$env:GODOT_CONSOLE, [string]$Jdk, [string]$Sdk, [string]$Device,
-    [string]$OutputDirectory=(Join-Path ([IO.Path]::GetTempPath()) 'vlacky-releases')
+    [string]$OutputDirectory=(Join-Path ([IO.Path]::GetTempPath()) ('vlacky-releases-' + [guid]::NewGuid().ToString('N')))
 )
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\release-common.ps1"
@@ -51,16 +51,35 @@ try {
             $attemptWatch = [Diagnostics.Stopwatch]::StartNew()
             Write-BuildTiming 'START' 'Project import attempt' "attempt=$attempt/3"
             $importArguments = "--headless --editor --path `"$projectRoot`" --import --quit --log-file `"$(Join-Path $directory 'import-engine.log')`""
-            $import = Start-Process -FilePath $importEngine -ArgumentList $importArguments -NoNewWindow -PassThru -RedirectStandardOutput $importLog -RedirectStandardError "$importLog.err"
-            $null = $import.Handle
+            $importTracked = Start-TrackedProcess @{ FilePath = $importEngine; ArgumentList = $importArguments; NoNewWindow = $true; RedirectStandardOutput = $importLog; RedirectStandardError = "$importLog.err" }
+            $import = $importTracked.Process
+            $importStopped = $false
             Write-BuildTiming 'WAIT' 'Project import attempt' "attempt=$attempt/3 pid=$($import.Id) timeout=300s"
-            if ($import.WaitForExit(300000)) {
-                $importExit = $import.ExitCode
-                Write-BuildTiming $(if ($importExit -eq 0) { 'DONE' } else { 'FAILED' }) 'Project import attempt' ('attempt={0}/3 elapsed={1:0.000}s exit={2}' -f $attempt, $attemptWatch.Elapsed.TotalSeconds, $importExit)
-            } else {
-                Write-BuildTiming 'TIMEOUT' 'Project import attempt' ('attempt={0}/3 pid={1} elapsed={2:0.000}s' -f $attempt, $import.Id, $attemptWatch.Elapsed.TotalSeconds)
-                Stop-Process -Id $import.Id -Force
-                $importExit = -1
+            $importExited = $false
+            $importDeadline = [DateTime]::UtcNow.AddSeconds(300)
+            try {
+                while ($true) {
+                    if ($import.HasExited) { $importExited = $true; break }
+                    if ([DateTime]::UtcNow -ge $importDeadline) { break }
+                    Update-TrackedProcess $importTracked
+                    if ($import.WaitForExit(250)) { $importExited = $true; break }
+                }
+                if ($importExited) {
+                    $importExit = $import.ExitCode
+                    $importStopped = $true
+                    $stopOk = Stop-TrackedProcess $importTracked -TimeoutMilliseconds 5000
+                    if (-not $stopOk) { Write-Warning ("Import process tree (PID {0}) could not be confirmed stopped." -f $import.Id) }
+                    Write-BuildTiming $(if ($importExit -eq 0) { 'DONE' } else { 'FAILED' }) 'Project import attempt' ('attempt={0}/3 elapsed={1:0.000}s exit={2}' -f $attempt, $attemptWatch.Elapsed.TotalSeconds, $importExit)
+                } else {
+                    Write-BuildTiming 'TIMEOUT' 'Project import attempt' ('attempt={0}/3 pid={1} elapsed={2:0.000}s' -f $attempt, $import.Id, $attemptWatch.Elapsed.TotalSeconds)
+                    $importStopped = $true
+                    $stopOk = Stop-TrackedProcess $importTracked -TimeoutMilliseconds 5000
+                    if (-not $stopOk) { Write-Warning ("Import process tree (PID {0}) could not be confirmed stopped after timeout." -f $import.Id) }
+                    $importExit = -1
+                }
+            } finally {
+                if (-not $importStopped) { $null = Stop-TrackedProcess $importTracked -TimeoutMilliseconds 5000 }
+                try { $import.Dispose() } catch { }
             }
             if ($importExit -ne 0 -and $attempt -lt 3) { Write-BuildTiming 'RETRY' 'Project import attempt' ('next_attempt={0}/3' -f ($attempt + 1)) }
         }

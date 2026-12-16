@@ -1005,7 +1005,7 @@ static func _palette_checks(check: Callable) -> void:
 
 
 static func _preference_checks(check: Callable) -> void:
-	var directory := OS.get_cache_dir().path_join("vlacky-astronomy-checks")
+	var directory := OS.get_cache_dir().path_join("vlacky-astronomy-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	var state = SkyState.new()
@@ -1038,6 +1038,7 @@ static func _preference_checks(check: Callable) -> void:
 	check.call(GraphicsSettings.load_sky(legacy_path).get("custom_offset_explicit") == false, "Persisted explicit false survives load despite the offset key")
 	DirAccess.remove_absolute(legacy_path)
 	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(directory)
 
 
 ## II-C DayLight + SkyTime day clock: manual Day/Evening are exactly the

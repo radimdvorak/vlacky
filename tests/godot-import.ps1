@@ -193,6 +193,78 @@ function Close-GodotJob([IntPtr]$Job) {
     try { [VlackyProcessJob]::Close($Job) } catch { }
 }
 
+# Small wrappers so launchers outside tests/run.ps1 can reuse the same process-tree cleanup.
+# A job handle is bound to the launcher PowerShell process: never use Start-TrackedProcess for
+# a detached interactive window that must outlive the script; call plain Start-Process there.
+function Start-TrackedProcess {
+    param([hashtable]$StartProcess)
+    if ($null -eq $StartProcess -or $StartProcess.Count -eq 0) { throw 'Start-TrackedProcess requires Start-Process parameters.' }
+    $options = @{}
+    foreach ($key in $StartProcess.Keys) { $options[$key] = $StartProcess[$key] }
+    $options['PassThru'] = $true
+    $job = New-GodotJob
+    try {
+        $process = Start-Process @options
+    } catch {
+        Close-GodotJob $job
+        throw
+    }
+    # Keep the handle: Windows PowerShell otherwise loses ExitCode on a fast exit.
+    try { $null = $process.Handle } catch { }
+    $assigned = Add-GodotProcessToJob $job $process
+    if (-not $assigned) {
+        Close-GodotJob $job
+        $job = [IntPtr]::Zero
+    }
+    $startTime = $null
+    try { $startTime = $process.StartTime } catch { $startTime = $null }
+    $trackedEntries = @{}
+    if ($null -ne $startTime) { $null = Update-GodotProcessTreeTracking $process.Id $startTime $trackedEntries }
+    return [pscustomobject]@{
+        Process = $process
+        Job = $job
+        JobAssigned = $assigned
+        StartTime = $startTime
+        Tracked = $trackedEntries
+        LastTrackTick = [Environment]::TickCount
+    }
+}
+
+function Update-TrackedProcess {
+    param($Tracked)
+    if ($null -eq $Tracked) { return }
+    try {
+        if (-not $Tracked.Process.HasExited -and $null -ne $Tracked.StartTime) {
+            $nowTick = [Environment]::TickCount
+            if (($nowTick - $Tracked.LastTrackTick) -ge 250) {
+                $null = Update-GodotProcessTreeTracking $Tracked.Process.Id $Tracked.StartTime $Tracked.Tracked
+                $Tracked.LastTrackTick = $nowTick
+            }
+        }
+    } catch { }
+}
+
+# Stops the tracked tree (timeout, normal exit sweep, error or interruption finally) and closes
+# the job handle. The caller reads ExitCode before disposing Process.
+function Stop-TrackedProcess {
+    param($Tracked, [int]$TimeoutMilliseconds = 5000)
+    if ($null -eq $Tracked) { return $true }
+    $process = $Tracked.Process
+    $exitTime = $null
+    try { if ($process.HasExited) { $exitTime = $process.ExitTime } } catch { $exitTime = $null }
+    if ($null -ne $Tracked.StartTime) {
+        $null = Update-GodotProcessTreeTracking $process.Id $Tracked.StartTime $Tracked.Tracked $exitTime
+    }
+    $jobHandle = if ($Tracked.JobAssigned) { $Tracked.Job } else { [IntPtr]::Zero }
+    $stopped = Stop-GodotProcessTree -RootId $process.Id -TimeoutMilliseconds $TimeoutMilliseconds -RootStartTime $Tracked.StartTime -JobHandle $jobHandle -RootExitTime $exitTime -TrackedEntries $Tracked.Tracked
+    if ($Tracked.JobAssigned) {
+        Close-GodotJob $Tracked.Job
+        $Tracked.Job = [IntPtr]::Zero
+        $Tracked.JobAssigned = $false
+    }
+    return $stopped
+}
+
 function Get-GodotFastProcessSnapshot {
     if (-not (Initialize-GodotJobType)) {
         return [pscustomobject]@{ Verified = $false; Processes = @() }

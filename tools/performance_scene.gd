@@ -76,7 +76,7 @@ func _run() -> void:
 		for car in world._cars: car.stopped = false
 		await _measure("vehicles_pan", 0.4, true)
 		# Autosave writes solely to this disposable probe world's own file.
-		world.save_path = "user://performance-world.json" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-world.json")
+		world.save_path = "user://performance-world.json" if OS.get_name() == "Android" else OS.get_environment("TEMP").path_join("vlacky-performance-world-%d.json" % OS.get_process_id())
 		world.persistence_enabled = true
 		world._persistence_ready = true
 		await _measure("vehicles_save", 0.4, false, true)

@@ -126,7 +126,7 @@ func _run() -> void:
 
 func _graphics_settings_checks() -> void:
 	var settings := Main.GraphicsSettings
-	var directory := OS.get_environment("TEMP").path_join("vlacky-graphics-check-" + str(Time.get_ticks_usec()))
+	var directory := OS.get_environment("TEMP").path_join("vlacky-graphics-check-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var path := directory.path_join("graphics.cfg")
 	_check(settings.load_shadows(path), "A missing graphics preference keeps shadows enabled")

@@ -102,15 +102,36 @@ $log = Join-Path $directory 'game.log'
 # copy of the EXE beside the bootstrap pack instead of using --main-pack.
 $smokeExecutable = Join-Path $directory 'Smoke.exe'
 Copy-Item -LiteralPath $executablePath -Destination $smokeExecutable
-$process = Start-Process -FilePath $smokeExecutable -ArgumentList @('--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $log)) -WorkingDirectory $directory -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $directory 'stdout.log') -RedirectStandardError (Join-Path $directory 'stderr.log')
-$null = $process.Handle
+$tracked = Start-TrackedProcess @{ FilePath = $smokeExecutable; ArgumentList = @('--audio-driver', 'Dummy', '--log-file', ('"{0}"' -f $log)); WorkingDirectory = $directory; WindowStyle = 'Hidden'; RedirectStandardOutput = (Join-Path $directory 'stdout.log'); RedirectStandardError = (Join-Path $directory 'stderr.log') }
+$process = $tracked.Process
+$finalStopped = $false
 try {
-    if (-not $process.WaitForExit(30000)) { Stop-Process -InputObject $process -Force; throw "Windows smoke překročil limit: $directory" }
+    $deadline = [DateTime]::UtcNow.AddSeconds(30)
+    $exited = $false
+    while ($true) {
+        if ($process.HasExited) { $exited = $true; break }
+        if ([DateTime]::UtcNow -ge $deadline) { break }
+        Update-TrackedProcess $tracked
+        if ($process.WaitForExit(250)) { $exited = $true; break }
+    }
+    if (-not $exited) {
+        $finalStopped = $true
+        $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+        if (-not $stopOk) { Write-Warning ("Windows smoke process tree (PID {0}) could not be confirmed stopped." -f $process.Id) }
+        throw "Windows smoke překročil limit: $directory"
+    }
     $process.WaitForExit()
+    $smokeExit = $process.ExitCode
+    $finalStopped = $true
+    $stopOk = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+    if (-not $stopOk) { Write-Warning ("Windows smoke process tree (PID {0}) could not be confirmed stopped." -f $process.Id) }
     $text = [IO.File]::ReadAllText((Join-Path $directory 'stdout.log')) + [IO.File]::ReadAllText((Join-Path $directory 'stderr.log'))
     if (Test-Path -LiteralPath $log) { $text += [IO.File]::ReadAllText($log) }
-    if ($process.ExitCode -ne 0 -or $text -notmatch 'WINDOWS_SMOKE_OK' -or $text -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
-        throw "Windows smoke selhal (kód $($process.ExitCode)): $directory`n$text"
+    if ($smokeExit -ne 0 -or $text -notmatch 'WINDOWS_SMOKE_OK' -or $text -match '(?m)^(SCRIPT ERROR:|ERROR: (?!Failed to read the root certificate store\.))') {
+        throw "Windows smoke selhal (kód $smokeExit): $directory`n$text"
     }
     Write-Output "Windows smoke prošel (render, vstup, vlak, verze $Version): $directory"
-} finally { $process.Dispose() }
+} finally {
+    if (-not $finalStopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
+    $process.Dispose()
+}

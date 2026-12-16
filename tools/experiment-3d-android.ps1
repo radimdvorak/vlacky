@@ -97,6 +97,7 @@ param(
 . "$PSScriptRoot\android-common.ps1"
 . "$PSScriptRoot\perf-fixes.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
 $runStartedAt = [DateTime]::UtcNow
 $sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 # PowerShell is case-insensitive, but the request travels as text: normalise so the
@@ -319,6 +320,8 @@ function Write-BenchmarkRequest([string]$Fixture, [string]$Action, [string]$Requ
     Adb @('shell','mv',$temporary,$requestPath) | Out-Null
     Remove-Item -LiteralPath $local -Force
 }
+$adbLock = Enter-AdbDeviceLock -Serial $target[1]
+try {
 $reuseDecision = $null
 $reuseEvidence = $null
 $installedAfterVerification = $null
@@ -676,10 +679,14 @@ $benchmarkConfig = [ordered]@{
     VcChristmas = $VcChristmas
     WorldFileSupplied = [bool]$WorldFile
 }
-$provenance = Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-3d' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $sourceProvenance
+$effectiveSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $projectRoot
+$provenance = Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-3d' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $effectiveSource
 $null = Add-ProvenanceToEntries $all $provenance
 Write-Output "Provenance: $($provenance.Status)$(if ($provenance.Reason) { ' (' + $provenance.Reason + ')' } else { '' })"
 if ($all.Count) { $all | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $directory 'results.json') -Encoding UTF8 }
 Write-Output "Results: $directory"
 Write-Output "Reusable APK: $Apk"
 Write-Output 'The benchmark remains installed; the normal game is untouched.'
+} finally {
+    Exit-AdbDeviceLock $adbLock
+}

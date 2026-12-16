@@ -13,7 +13,7 @@ param(
     [switch]$Unsigned,
     # Only for tools/gradle-verification.ps1: record dependency checksums instead of enforcing them.
     [switch]$WriteGradleVerification,
-    [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) 'vlacky-android\vlacky.apk')
+    [string]$Output = (Join-Path ([IO.Path]::GetTempPath()) ('vlacky-android-' + [guid]::NewGuid().ToString('N') + '\vlacky.apk'))
 )
 . "$PSScriptRoot\android-common.ps1"
 if ($GameBenchmark) {

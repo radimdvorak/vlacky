@@ -3,6 +3,8 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $AndroidPackage = 'cz.vlacky.hra'
 . "$PSScriptRoot\provenance-common.ps1"
+. "$PSScriptRoot\adb-lock-common.ps1"
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'tests\godot-import.ps1')
 
 function Remove-AndroidExportStage([string]$Path) {
     $resolvedStage = [IO.Path]::GetFullPath($Path).TrimEnd('\')
@@ -113,20 +115,32 @@ function Invoke-Checked([string]$File, [string[]]$Arguments, [string]$Step = '')
                 }
                 $quoted = ($Arguments | ForEach-Object { if ($_ -match '[\s"]' -or $_ -eq '') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '
                 $processFile = Resolve-GodotDirectEngine $File
-                $process = Start-Process -FilePath $processFile -ArgumentList $quoted -NoNewWindow -PassThru
-                $null = $process.Handle
-                Write-BuildTiming 'WAIT' $Step "attempt=$attempt/$attempts pid=$($process.Id) timeout=1200s"
-                if ($process.WaitForExit(1200000)) {
-                    $exitCode = $process.ExitCode
-                    $state = if ($exitCode -eq 0) { 'DONE' } else { 'FAILED' }
-                    $result += " pid=$($process.Id) exit=$exitCode"
-                    break
+                $tracked = $null
+                $stopped = $false
+                try {
+                    $tracked = Start-TrackedProcess @{ FilePath = $processFile; ArgumentList = $quoted; NoNewWindow = $true }
+                    $process = $tracked.Process
+                    Write-BuildTiming 'WAIT' $Step "attempt=$attempt/$attempts pid=$($process.Id) timeout=1200s"
+                    if ($process.WaitForExit(1200000)) {
+                        $exitCode = $process.ExitCode
+                        $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+                        if (-not $stopped) { Write-Warning ("Could not confirm cleanup of the process tree for {0} (PID {1})." -f $Step, $process.Id) }
+                        $state = if ($exitCode -eq 0) { 'DONE' } else { 'FAILED' }
+                        $result += " pid=$($process.Id) exit=$exitCode"
+                        break
+                    }
+                    $state = 'TIMEOUT'
+                    $result += " pid=$($process.Id)"
+                    Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
+                    $stopped = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000
+                    if (-not $stopped) { Write-Warning ("Process tree of {0} (PID {1}) could not be confirmed stopped after timeout." -f $Step, $process.Id) }
+                    $exitCode = -1
+                } finally {
+                    if ($null -ne $tracked) {
+                        if (-not $stopped) { $null = Stop-TrackedProcess $tracked -TimeoutMilliseconds 5000 }
+                        try { $tracked.Process.Dispose() } catch { }
+                    }
                 }
-                $state = 'TIMEOUT'
-                $result += " pid=$($process.Id)"
-                Write-Warning "Engine se po 20 minutách neukončil; zastavuji ho (pokus $attempt z $attempts)."
-                Stop-Process -Id $process.Id -Force
-                $exitCode = -1
             } finally {
                 Write-BuildTiming $state $Step ('{0} elapsed={1:0.000}s' -f $result, $watch.Elapsed.TotalSeconds)
             }

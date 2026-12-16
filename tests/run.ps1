@@ -117,6 +117,16 @@ if (-not $Godot) {
 }
 $Godot = (Get-Command $Godot -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $projectRoot = Split-Path -Parent $PSScriptRoot
+$provenanceStart = Get-SourceProvenance -ProjectRoot $projectRoot
+$userWorldPath = Get-ProjectUserWorldPath -ProjectRoot $projectRoot
+$userWorldStart = if ($userWorldPath) { Get-UserWorldState -Path $userWorldPath } else { $null }
+$processConflicts = Get-ProjectProcessConflicts -ProjectRoot $projectRoot
+if (-not $processConflicts.Verified) {
+    Write-Output ('Preflight warning: ' + $processConflicts.Reason)
+} elseif (@($processConflicts.Conflicts).Count -gt 0) {
+    $listed = @($processConflicts.Conflicts | ForEach-Object { "PID $($_.ProcessId) $($_.Name)" }) -join ', '
+    Write-Output ("Preflight warning: other Godot/test/tool process(es) reference this worktree: $listed")
+}
 # One walk over the project, before any engine work. Order matters: the .uid / .import check comes
 # first, so the import below can never hide metadata that was not committed.
 $scan = Get-GodotProjectScan $projectRoot
@@ -203,7 +213,7 @@ $pending = [Collections.Generic.Queue[string]]::new()
 foreach ($name in $selected) { $pending.Enqueue($name) }
 $running = [Collections.ArrayList]::new()
 $results = [Collections.ArrayList]::new()
-$provenance = Get-SourceProvenance -ProjectRoot $projectRoot
+$provenance = $provenanceStart
 $godotVersion = $null
 try {
     $previousPreference = $ErrorActionPreference
@@ -368,7 +378,32 @@ try {
 }
 $failed = @($results | Where-Object { -not $_.Passed }).Count
 $checkCount = ($results | Measure-Object -Property Checks -Sum).Sum
-$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenance.Commit; Dirty = $provenance.Dirty; DiffHash = $provenance.DiffHash; ProvenanceStatus = $provenanceStatus; ProvenanceReason = $provenanceReason; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
+$provenanceEnd = Get-SourceProvenanceAfterRun -Start $provenanceStart -ProjectRoot $projectRoot
+$treeChanged = [bool]($provenanceEnd.Status -ne 'verified' -and [string]$provenanceEnd.Reason -match 'tree changed during run')
+if ($treeChanged) {
+    Write-Output ('Warning: ' + $provenanceEnd.Reason)
+    $provenanceStatus = 'unverified'
+    $provenanceReason = if ($provenanceReason) { "$provenanceReason; $($provenanceEnd.Reason)" } else { $provenanceEnd.Reason }
+} elseif ($provenanceEnd.Status -ne 'verified' -and $provenanceStatus -eq 'verified') {
+    $provenanceStatus = 'unverified'
+    $provenanceReason = if ($provenanceReason) { "$provenanceReason; $($provenanceEnd.Reason)" } else { $provenanceEnd.Reason }
+}
+if ($userWorldPath) {
+    $userWorldEnd = Get-UserWorldState -Path $userWorldPath
+    $userWorldComparison = Compare-UserWorldState -Before $userWorldStart -After $userWorldEnd
+    if ($userWorldComparison.Changed) {
+        Write-Output ('Warning: real user://world.json guard: ' + $userWorldComparison.Detail)
+        $provenanceStatus = 'unverified'
+        $guardReason = 'real user://world.json changed during run (' + $userWorldComparison.Detail + ')'
+        $provenanceReason = if ($provenanceReason) { "$provenanceReason; $guardReason" } else { $guardReason }
+    }
+} else {
+    Write-Output 'Warning: real user://world.json guard unavailable (APPDATA or config/name missing)'
+    $provenanceStatus = 'unverified'
+    $guardReason = 'real user://world.json guard unavailable'
+    $provenanceReason = if ($provenanceReason) { "$provenanceReason; $guardReason" } else { $guardReason }
+}
+$report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenanceStart.Commit; Dirty = $provenanceStart.Dirty; DiffHash = $provenanceStart.DiffHash; TreeChangedDuringRun = $treeChanged; ProvenanceStatus = $provenanceStatus; ProvenanceReason = $provenanceReason; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
 $reportPath = Join-Path $logDirectory 'results.json'
 [IO.File]::WriteAllText($reportPath, ($report | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 Write-Output ('Result: {0} checks, {1} failed suites, {2:N2}s total' -f $checkCount, $failed, $totalWatch.Elapsed.TotalSeconds)

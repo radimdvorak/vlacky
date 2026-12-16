@@ -23,11 +23,12 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
 . "$PSScriptRoot\pc-benchmark-common.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
 $seriesStartedAt = [DateTime]::UtcNow
 $seriesSourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $root = Join-Path ([IO.Path]::GetTempPath()) 'vlacky-cha3-perf'
 New-Item -ItemType Directory -Force -Path $root | Out-Null
-if (-not $Output) { $Output = Join-Path $root ('pc-variants-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.json') }
+if (-not $Output) { $Output = Join-Path $root ('pc-variants-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) + '.json') }
 if ($PerfFixes) { $PerfFixes = Get-CanonicalPerfFixes $PerfFixes }
 $runs = @()
 function Get-Stats($values) {
@@ -104,7 +105,8 @@ for ($repeat = $FirstRepeat - 1; $repeat -lt $Repeats; $repeat++) {
                 PerfFixes = (Get-CanonicalPerfFixes $PerfFixes)
                 Uncapped = [bool]$Uncapped
             }
-            $summaryProvenance = Get-PcBenchmarkProvenance -ProjectRoot $projectRoot -Godot $Godot -GodotVersion ([string](Get-ProvenanceField $runProvenance 'GodotVersion')) -StartedAt $seriesStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'pc-3d-people-variants' -Configuration $summaryConfig -Device (Get-PcDeviceParameters -Report $report) -Source $seriesSourceProvenance
+            $effectiveSeriesSource = Get-SourceProvenanceAfterRun -Start $seriesSourceProvenance -ProjectRoot $projectRoot
+            $summaryProvenance = Get-PcBenchmarkProvenance -ProjectRoot $projectRoot -Godot $Godot -GodotVersion ([string](Get-ProvenanceField $runProvenance 'GodotVersion')) -StartedAt $seriesStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'pc-3d-people-variants' -Configuration $summaryConfig -Device (Get-PcDeviceParameters -Report $report) -Source $effectiveSeriesSource
             $summary = [ordered]@{ uncapped = [bool]$Uncapped; perf_fixes = (Get-CanonicalPerfFixes $PerfFixes); device = $report.device; renderer = $report.renderer; driver = $report.driver; vsync = $report.vsync; measure_seconds = $report.measure_seconds; viewport = $report.viewport; provenance = $summaryProvenance; runs = $runs }
             $summary | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $Output -Encoding UTF8
         }

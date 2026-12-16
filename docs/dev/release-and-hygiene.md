@@ -50,6 +50,7 @@ Poznámky: `project.godot`, `updates/release.json` a `export_presets.cfg` mají 
 - Před úklidem a po něm zapiš volné místo na disku, aby byl přínos vidět.
 - Maž jen výstupy vlastní práce. Nesahej na položky mladší **30 minut** a na nic, co používá jiné běžící vlákno nebo agent: jeho worktree, APK pro `-ReuseInstalled`, rozběhnuté měření.
 - **Vždy ponech** sdílené cache `vlacky-godot-<verze>`, `vlacky-android-setup`, `vlacky-sentry-sdk` a poslední znovupoužitelné APK z `main` (`vlacky-tablet-3d-*`).
+- **Než smažeš složku s měřením**, zkopíruj JSON výsledků a provenienci potřebnou pro závěry do verzovaného `work/...` přes `tools/preserve-measurement.ps1 -Source <složka běhu> -Destination <work/...>` (kopíruje jen top-level `*.json`, existující odlišný soubor odmítne přepsat a nic nemaže), nebo složku výslovně označ jako jednorázovou příkazem `tools/preserve-measurement.ps1 -Source <složka běhu> -MarkDisposable` (vytvoří `DISPOSABLE.txt`). Bez jednoho z těchto kroků se `%TEMP%\vlacky-*` s výsledky nemaže; samotný úklid ani tento helper nemažou nic, co je pro závěry potřeba.
 - `vlacky-releases` a `vlacky-svety` (odeslané světy) maž jen na výslovný pokyn.
 - Skutečný uložený svět (`user://`) a hlavní checkout se nemažou nikdy.
 - Dočasné klony obsahují `.git` objekty jen pro čtení. Maž je přes `Remove-Item -Recurse -Force`. Pokud to selže, použij Python s obsluhou chyby, která zruší atribut jen pro čtení, a zkus to znovu.

@@ -57,6 +57,8 @@ Jednofaktorové přepínače: `-FrameGuard off` (pevný rozměr), `-HitchViewpor
 - Připojuj se jen přes SDK `adb.exe` (`%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`), které používají skripty. Jiná verze adb, například z PATH, při spuštění ukončí jejich server a shodí všechna bezdrátová spojení.
 - Telefon musí být odemčený, probuzený a nejlépe na nabíječce. Jinak se uspí a měření selže s „launcher did not start“.
 - Při více připojených zařízeních vždy předej `-Device <sériové číslo nebo adresa:port>`, ať se měření nikdy nespustí na jiném zařízení.
+- Skripty nikdy nevolají `adb kill-server` ani jiný `adb` z PATH (i `install-android.ps1` vyžaduje SDK adb); jiná verze by shodila běžící bezdrátová spojení jiného měření.
+- Na jedno zařízení nesmí běžet dvě měření současně: `tools/adb-lock-common.ps1` drží zámek `%TEMP%\vlacky-adb-lock-<serial>` (sériové číslo s `:` je v názvu souboru nahrazené `_`) s PID, časem vzniku a tokenem. Živý držitel odmítne druhé měření s PID v chybě; mrtvý PID nebo neshodný čas vzniku se pozná jako stale a zámek se převezme. Zámek získávají a ve `finally` uvolňují `performance_android.ps1`, `experiment-3d-android.ps1`, `character-walk-android.ps1`, `character-variants-android.ps1` (drží celou sérii a token předává potomkům) a `install-android.ps1`.
 
 ## Časování měření
 

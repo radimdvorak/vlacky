@@ -247,6 +247,13 @@ foreach ($profileName in $Profile) {
             if ([double]$suiteItem.EndOffsetSeconds -gt $maxEnd) { $maxEnd = [double]$suiteItem.EndOffsetSeconds }
         }
         $utilization = if ($wall -gt 0 -and $Jobs -gt 0) { $sumWork / ($wall * $Jobs) } else { 0.0 }
+        $effectiveRunSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $worktreePath
+        $runStatus = $effectiveRunSource.Status
+        $runReason = $effectiveRunSource.Reason
+        if ($null -eq $version) {
+            $runStatus = 'unverified'
+            $runReason = if ($runReason) { "$runReason; Godot version unavailable" } else { 'Godot version unavailable' }
+        }
         $runs.Add([pscustomobject][ordered]@{
             Label = $suiteLabel
             Profile = $profileLabel
@@ -256,9 +263,9 @@ foreach ($profileName in $Profile) {
             TimeoutSeconds = $TimeoutSeconds
             Commit = $head
             Dirty = $dirty
-            DiffHash = $sourceProvenance.DiffHash
-            ProvenanceStatus = $provenanceStatus
-            ProvenanceReason = $provenanceReason
+            DiffHash = $effectiveRunSource.DiffHash
+            ProvenanceStatus = $runStatus
+            ProvenanceReason = $runReason
             GodotVersion = $version
             WallSeconds = [math]::Round($wall, 3)
             SumWorkSeconds = [math]::Round($sumWork, 3)

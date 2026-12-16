@@ -123,7 +123,7 @@ try {
     function Stop-Process($Id, [switch]$Force) { $mock.Stops++ }
     $records = @(Invoke-Checked 'GodotTimingFixture.exe' @('DO_NOT_LOG_TEST_ARG') -Step 'timing retry' 6>&1 3>&1)
     $messages = ($records | ForEach-Object { $_.ToString() }) -join "`n"
-    Assert-Tool ($mock.Starts -eq 2 -and $mock.Stops -eq 1 -and $mock.Limits.Count -eq 2 -and $mock.Limits[0] -eq 1200000 -and $mock.Limits[1] -eq 1200000) 'Timing must preserve engine timeout and retry behavior.'
+    Assert-Tool ($mock.Starts -eq 2 -and $mock.Stops -eq 0 -and $mock.Limits.Count -eq 2 -and $mock.Limits[0] -eq 1200000 -and $mock.Limits[1] -eq 1200000) 'Timing must preserve engine timeout and retry behavior through the tracked tree cleanup, not a root-only Stop-Process.'
     Assert-Tool ($messages -match 'TIMEOUT timing retry \| attempt=1/2 pid=4242 elapsed=' -and $messages -match 'RETRY timing retry \| next_attempt=2/2' -and $messages -match 'DONE timing retry \| attempt=2/2 pid=4242 exit=0 elapsed=') 'Retry logs must identify each attempt, PID, duration and final result.'
     Assert-Tool ($messages -notmatch 'DO_NOT_LOG_TEST_ARG') 'Timing logs must not expose command arguments.'
     $engineDirectory = Join-Path ([IO.Path]::GetTempPath()) ('vlacky-engine-test-' + [guid]::NewGuid().ToString('N'))

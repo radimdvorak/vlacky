@@ -402,3 +402,198 @@ function Write-BenchmarkProvenanceFile {
     [IO.File]::WriteAllText($path, ($Provenance | ConvertTo-Json -Depth 10), [Text.UTF8Encoding]::new($false))
     return $path
 }
+
+# Compare the source identity captured before a run with a fresh read after it. Any change in
+# HEAD, dirty state or DiffHash means files changed during the run; such a run is never verified.
+function Compare-SourceProvenance {
+    param($Start, $End)
+    if ($null -eq $Start) { return [pscustomobject]@{ Same = $false; Reason = 'source provenance unavailable at start' } }
+    if ($null -eq $End) { return [pscustomobject]@{ Same = $false; Reason = 'source provenance unavailable after run' } }
+    if ([string]$Start.Status -ne 'verified') {
+        $detail = if ($Start.Reason) { [string]$Start.Reason } else { 'status ' + [string]$Start.Status }
+        return [pscustomobject]@{ Same = $false; Reason = "start provenance unverified: $detail" }
+    }
+    if ([string]$End.Status -ne 'verified') {
+        $detail = if ($End.Reason) { [string]$End.Reason } else { 'status ' + [string]$End.Status }
+        return [pscustomobject]@{ Same = $false; Reason = "end provenance unverified: $detail" }
+    }
+    $startHash = if ($null -eq $Start.DiffHash) { 'none' } else { [string]$Start.DiffHash }
+    $endHash = if ($null -eq $End.DiffHash) { 'none' } else { [string]$End.DiffHash }
+    if ([string]$Start.Commit -ne [string]$End.Commit -or [bool]$Start.Dirty -ne [bool]$End.Dirty -or [string]$startHash -ne [string]$endHash) {
+        $reason = "tree changed during run: HEAD $($Start.Commit) dirty $($Start.Dirty) diffhash $startHash -> HEAD $($End.Commit) dirty $($End.Dirty) diffhash $endHash"
+        return [pscustomobject]@{ Same = $false; Reason = $reason }
+    }
+    return [pscustomobject]@{ Same = $true; Reason = $null }
+}
+
+function Get-SourceProvenanceAfterRun {
+    param($Start, [string]$ProjectRoot, [string]$GitCommand = '')
+    $end = Get-SourceProvenance -ProjectRoot $ProjectRoot -GitCommand $GitCommand
+    $comparison = Compare-SourceProvenance -Start $Start -End $end
+    if ($comparison.Same) { return $end }
+    $commit = if ($null -ne $Start -and $Start.Commit) { $Start.Commit } else { $end.Commit }
+    $dirty = if ($null -ne $Start) { $Start.Dirty } else { $end.Dirty }
+    $diffHash = if ($null -ne $Start) { $Start.DiffHash } else { $end.DiffHash }
+    return [pscustomobject]@{ Commit = $commit; Dirty = $dirty; DiffHash = $diffHash; Status = 'unverified'; Reason = $comparison.Reason }
+}
+
+function Get-ProcessAncestorIds {
+    param($Processes, [int]$ProcessId)
+    $parents = @{}
+    foreach ($proc in @($Processes)) {
+        $procId = Get-ProvenanceField $proc 'ProcessId'
+        if ($null -eq $procId) { $procId = Get-ProvenanceField $proc 'Id' }
+        $parentId = Get-ProvenanceField $proc 'ParentProcessId'
+        if ($null -eq $parentId) { $parentId = Get-ProvenanceField $proc 'ParentId' }
+        if ($null -eq $procId -or $null -eq $parentId) { continue }
+        $parents[[int]$procId] = [int]$parentId
+    }
+    $result = [Collections.Generic.List[int]]::new()
+    $seen = @{}
+    $cursor = $ProcessId
+    for ($step = 0; $step -lt 64; $step++) {
+        if (-not $parents.ContainsKey($cursor)) { break }
+        $parent = [int]$parents[$cursor]
+        if ($parent -le 0 -or $seen.ContainsKey($parent) -or $parent -eq $ProcessId) { break }
+        $seen[$parent] = $true
+        $result.Add($parent)
+        $cursor = $parent
+    }
+    return $result.ToArray()
+}
+
+# Pure process matcher used by preflight: other Godot or test/tool PowerShell processes whose
+# command line references this project root. Current process and its ancestors are excluded.
+function Find-ProjectProcessConflicts {
+    param([string]$ProjectRoot, $Processes, [int]$CurrentProcessId = 0, [int[]]$ExcludeIds = @())
+    if (-not $Processes -or -not $ProjectRoot) { return @() }
+    $full = [IO.Path]::GetFullPath($ProjectRoot).TrimEnd('\', '/')
+    $variants = @($full, ($full -replace '\\', '/')) | Where-Object { $_ } | Select-Object -Unique
+    $excluded = @{}
+    foreach ($id in @($ExcludeIds)) { if ($null -ne $id) { $excluded[[int]$id] = $true } }
+    if ($CurrentProcessId -gt 0) {
+        $excluded[$CurrentProcessId] = $true
+        foreach ($ancestor in @(Get-ProcessAncestorIds -Processes $Processes -ProcessId $CurrentProcessId)) { $excluded[[int]$ancestor] = $true }
+    }
+    $conflicts = [Collections.Generic.List[object]]::new()
+    foreach ($proc in @($Processes)) {
+        if ($null -eq $proc) { continue }
+        $procIdValue = Get-ProvenanceField $proc 'ProcessId'
+        if ($null -eq $procIdValue) { $procIdValue = Get-ProvenanceField $proc 'Id' }
+        if ($null -eq $procIdValue) { continue }
+        $procId = [int]$procIdValue
+        if ($excluded.ContainsKey($procId)) { continue }
+        $commandLine = [string](Get-ProvenanceField $proc 'CommandLine')
+        if ([string]::IsNullOrWhiteSpace($commandLine)) { continue }
+        $name = [string](Get-ProvenanceField $proc 'Name')
+        $isGodot = $name -match '^(?i)godot'
+        $isScript = $commandLine -match '(?i)(tests|tools)[\\/][^\\/\s"'']+\.ps1'
+        if (-not ($isGodot -or $isScript)) { continue }
+        $lower = $commandLine.ToLowerInvariant()
+        $sameRoot = $false
+        foreach ($variant in $variants) {
+            if ($lower.Contains(([string]$variant).ToLowerInvariant())) { $sameRoot = $true; break }
+        }
+        if (-not $sameRoot) { continue }
+        $conflicts.Add([pscustomobject]@{ ProcessId = $procId; Name = $name; CommandLine = $commandLine })
+    }
+    return @($conflicts.ToArray())
+}
+
+function Get-ProjectProcessConflicts {
+    param([string]$ProjectRoot, $Processes = $null, [int]$CurrentProcessId = $PID)
+    if ($null -eq $Processes) {
+        try {
+            $Processes = @(Get-CimInstance -ClassName Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction Stop)
+        } catch {
+            try {
+                $Processes = @(Get-WmiObject -Class Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction Stop)
+            } catch {
+                return [pscustomobject]@{ Verified = $false; Reason = ("process scan unavailable: " + $_.Exception.Message); Conflicts = @() }
+            }
+        }
+    }
+    $conflicts = @(Find-ProjectProcessConflicts -ProjectRoot $ProjectRoot -Processes $Processes -CurrentProcessId $CurrentProcessId)
+    return [pscustomobject]@{ Verified = $true; Reason = ''; Conflicts = $conflicts }
+}
+
+function Assert-ProjectNotBusy {
+    param([string]$ProjectRoot)
+    $scan = Get-ProjectProcessConflicts -ProjectRoot $ProjectRoot
+    if (-not $scan.Verified) {
+        Write-Warning ('Preflight process scan unavailable: ' + $scan.Reason)
+        return
+    }
+    if (@($scan.Conflicts).Count -gt 0) {
+        $listed = @($scan.Conflicts | ForEach-Object { "PID $($_.ProcessId) $($_.Name)" }) -join ', '
+        throw "Refusing measurement: other Godot/test/tool process(es) reference this worktree ($listed). Wait for them to finish."
+    }
+}
+
+function Test-PreflightSha {
+    param([string]$Label, [string]$Actual, [string]$Expected)
+    if (-not $Actual) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = "$Label unavailable" }
+    }
+    if ($Actual -notmatch '^[0-9a-fA-F]{40}$') {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = "$Label is not a full 40-hex SHA: $Actual" }
+    }
+    if (-not $Expected) {
+        return [pscustomobject]@{ Status = 'PASS'; Detail = "$Label $Actual (no expected SHA supplied)" }
+    }
+    if ($Expected -notmatch '^[0-9a-fA-F]{40}$') {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = "$Label expected SHA '$Expected' is not a full 40-hex SHA" }
+    }
+    if ($Actual -ne $Expected) {
+        return [pscustomobject]@{ Status = 'FAIL'; Detail = "$Label mismatch: expected $Expected, actual $Actual" }
+    }
+    return [pscustomobject]@{ Status = 'PASS'; Detail = "$Label matches $Expected" }
+}
+
+function Get-ProjectUserWorldPath {
+    param([string]$ProjectRoot = '.')
+    if (-not $env:APPDATA) { return $null }
+    $name = ''
+    $projectFile = Join-Path $ProjectRoot 'project.godot'
+    if (Test-Path -LiteralPath $projectFile -PathType Leaf) {
+        try {
+            $text = [IO.File]::ReadAllText($projectFile, [Text.Encoding]::UTF8)
+            if ($text -match '(?m)^config/name="([^"]+)"') { $name = $Matches[1] }
+        } catch { $name = '' }
+    }
+    if (-not $name) { return $null }
+    return [IO.Path]::Combine($env:APPDATA, 'Godot', 'app_userdata', $name, 'world.json')
+}
+
+function Get-UserWorldState {
+    param([string]$Path)
+    if (-not $Path) {
+        return [pscustomobject]@{ Path = ''; Exists = $false; Sha256 = $null; Length = $null; LastWriteTimeUtc = $null; Error = 'user world path unavailable' }
+    }
+    if (-not [IO.File]::Exists($Path)) {
+        return [pscustomobject]@{ Path = $Path; Exists = $false; Sha256 = $null; Length = $null; LastWriteTimeUtc = $null; Error = $null }
+    }
+    try {
+        $file = [IO.FileInfo]::new($Path)
+        $sha = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
+        return [pscustomobject]@{ Path = $Path; Exists = $true; Sha256 = $sha; Length = [long]$file.Length; LastWriteTimeUtc = $file.LastWriteTimeUtc.ToString('o', [Globalization.CultureInfo]::InvariantCulture); Error = $null }
+    } catch {
+        return [pscustomobject]@{ Path = $Path; Exists = $true; Sha256 = $null; Length = $null; LastWriteTimeUtc = $null; Error = $_.Exception.Message }
+    }
+}
+
+function Compare-UserWorldState {
+    param($Before, $After)
+    if ($null -eq $Before -or $null -eq $After) { return [pscustomobject]@{ Changed = $true; Detail = 'user world snapshot unavailable' } }
+    if ($Before.Error -or $After.Error) {
+        return [pscustomobject]@{ Changed = $true; Detail = "user world snapshot failed: before '$($Before.Error)', after '$($After.Error)'" }
+    }
+    if (-not $Before.Exists -and -not $After.Exists) { return [pscustomobject]@{ Changed = $false; Detail = 'user world absent before and after' } }
+    if ([bool]$Before.Exists -ne [bool]$After.Exists) {
+        return [pscustomobject]@{ Changed = $true; Detail = "user world existence changed: before $($Before.Exists), after $($After.Exists)" }
+    }
+    if ([string]$Before.Sha256 -ne [string]$After.Sha256 -or [long]$Before.Length -ne [long]$After.Length) {
+        return [pscustomobject]@{ Changed = $true; Detail = "user world content changed: sha256 $($Before.Sha256) -> $($After.Sha256), length $($Before.Length) -> $($After.Length)" }
+    }
+    return [pscustomobject]@{ Changed = $false; Detail = 'user world unchanged' }
+}

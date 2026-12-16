@@ -9,6 +9,7 @@ param(
 )
 . "$PSScriptRoot\android-common.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
 $runStartedAt = [DateTime]::UtcNow
 $sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $tools = Resolve-AndroidTools $Godot $Jdk $Sdk
@@ -36,6 +37,8 @@ $badging = @(& (Join-Path $tools.BuildTools 'aapt.exe') dump badging $Apk)
 $badgingInfo = ConvertFrom-AaptBadging ($badging -join "`n")
 if ($LASTEXITCODE -or $null -eq $badgingInfo -or $badgingInfo.Package -ne $package) { throw 'Měření přijímá pouze oddělené benchmark APK.' }
 $apkIdentity = New-ApkIdentity -Apk $Apk -Badging $badgingInfo
+$adbLock = Enter-AdbDeviceLock -Serial $target[1]
+try {
 Invoke-Checked $tools.Adb ($target + @('install', '--no-incremental', '-r', $Apk))
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package))
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'start', '-n', "$package/com.godot.game.GodotAppLauncher"))
@@ -67,7 +70,8 @@ try {
         ExpectedCases = $ExpectedCases
         TimeoutSeconds = $TimeoutSeconds
     }
-    $provenance = Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-performance-probe' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $sourceProvenance
+    $effectiveSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $projectRoot
+    $provenance = Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-performance-probe' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $effectiveSource
     $null = Add-ProvenanceToEntries $results $provenance
     $results | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $directory 'results.json') -Encoding UTF8
     $profiles = @($log | Where-Object { $_ -match 'PROFILE \{' } | ForEach-Object { ($_ -replace '^.*?PROFILE ', '') | ConvertFrom-Json })
@@ -79,4 +83,7 @@ try {
 } finally {
     Read-ProbeAdb @('shell', 'am', 'force-stop', $package) -Optional | Out-Null
     if (-not $KeepInstalled) { Read-ProbeAdb @('uninstall', $package) -Optional | Out-Null }
+}
+} finally {
+    Exit-AdbDeviceLock $adbLock
 }

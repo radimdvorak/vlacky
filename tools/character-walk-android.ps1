@@ -20,6 +20,7 @@ if (-not $KeepInstalled) { throw 'Chůzový benchmark vyžaduje -KeepInstalled.'
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\android-common.ps1"
 $projectRoot = Split-Path -Parent $PSScriptRoot
+Assert-ProjectNotBusy $projectRoot
 $runStartedAt = [DateTime]::UtcNow
 $sourceProvenance = Get-SourceProvenance -ProjectRoot $projectRoot
 $tools = Resolve-AndroidTools $Godot $Jdk $Sdk
@@ -68,8 +69,11 @@ function Get-WalkProvenance($Segments) {
         if ($null -ne $startEntry.PSObject.Properties['adapter'] -and $startEntry.adapter) { $deviceParameters['Gpu'] = [string]$startEntry.adapter }
         if ($null -ne $startEntry.PSObject.Properties['os'] -and $startEntry.os) { $deviceParameters['GodotOs'] = [string]$startEntry.os }
     }
-    return (Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-walk' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $sourceProvenance)
+    $effectiveSource = Get-SourceProvenanceAfterRun -Start $sourceProvenance -ProjectRoot $projectRoot
+    return (Get-AndroidBenchmarkProvenance -ProjectRoot $projectRoot -Godot $tools.Godot -StartedAt $runStartedAt -FinishedAt ([DateTime]::UtcNow) -Kind 'android-walk' -Configuration $benchmarkConfig -Device $deviceParameters -Apk $apkIdentity -Source $effectiveSource)
 }
+$adbLock = Enter-AdbDeviceLock -Serial $target[1]
+try {
 Invoke-Checked $tools.Adb ($target + @('install', '--no-incremental', '-r', $Apk))
 Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package))
 # A close-up left by an earlier run must not pass for this one.
@@ -436,4 +440,7 @@ try {
     }
 } finally {
     Invoke-Checked $tools.Adb ($target + @('shell', 'am', 'force-stop', $package)) -ErrorAction SilentlyContinue
+}
+} finally {
+    Exit-AdbDeviceLock $adbLock
 }
