@@ -14,7 +14,7 @@ Jen otevřené úkoly a náměty. Hotové funkce jsou v [README](README.md), vyd
 8. **Další animace postaviček a zvířátek:** klidové animace a mávání (VI-D), kosterní animace, naklánění trupu a ruce u pevných částí ([zpráva VI](work/character-art-vi-integration.md)).
 9. **Zamrznutí při prvním vstupu do 3D:** se studenou cache stojí A7 první vstup do 3D a první animované figurky 4–5 s, ve větším testovacím světě až 8,5 s. Připravit shadery během načítání (kandidát: vykreslit walk materiály obou skupin mimo obraz, odhad +4–5 s studeného načítání) a zopakovat měření ze [zprávy VI, část B](work/character-art-vi-integration.md#b-první-spuštění-shaderů-na-a7-ve-skutečné-hře).
 10. **Konzistentní pauza:** pozastavení má zastavit celou herní simulaci, i už rozejité postavičky a zvířátka a další pohyby řízené tweeny (`scripts/cargo.gd`; prověřit `fuel_station.gd`, `rail_feature.gd`, `track.gd`, `train.gd`, `view3d/world_view.gd`). Tweeny rozhraní a hudby pauzovat nemají. Jde o sdílenou simulaci, tedy delegovat.
-11. **Maintenance VIII:** audit, plán a výsledky jsou v [work/maintenance-viii.md](work/maintenance-viii.md). VIII-B, C0 a D jsou sloučené, VIII-E (nástroje) čeká na větvi `maintenance/viii-e-tooling-automation` na schválení sloučení; dál VIII-C (architektura) → VIII-F (ověření a benchmark agentů).
+11. **Maintenance VIII:** audit, plán a výsledky jsou v [work/maintenance-viii.md](work/maintenance-viii.md). VIII-B, C0, D a E jsou sloučené; dál VIII-B2 (anglická vývojová dokumentace) → VIII-C (architektura) → VIII-F (závěrečné ověření).
 
 ## Nápady s prioritou (po postavičkách)
 
