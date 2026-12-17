@@ -14,7 +14,6 @@ Only open tasks and ideas. Finished features are in the [README](README.md), rel
 8. **Further animations of figures and little animals:** idle animations and waving (VI-D), skeletal animation, torso tilting and arms on rigid parts ([VI report](work/character-art-vi-integration.md)).
 9. **Freeze on first entry into 3D:** with a cold cache, on A7 the first entry into 3D and the first animated figures take 4–5 s, in a larger test world up to 8.5 s. Prepare the shaders during loading (candidate: draw the walk materials of both groups off-screen, estimate +4–5 s of cold loading) and repeat the measurement from [VI report, part B](work/character-art-vi-integration.md#b-první-spuštění-shaderů-na-a7-ve-skutečné-hře).
 10. **Consistent pause:** pausing is to stop the whole game simulation, including figures and little animals already walking and other movements driven by tweens (`scripts/cargo.gd`; check `fuel_station.gd`, `rail_feature.gd`, `track.gd`, `train.gd`, `view3d/world_view.gd`). UI and music tweens are not to be paused. This is shared simulation, so delegate.
-11. **Maintenance VIII:** audit, plan and results are in [work/maintenance-viii.md](work/maintenance-viii.md). VIII-B, C0, D, E and B2 are merged; VIII-C (architecture & modularity) is completed on branch `maintenance/viii-c-architecture` (not merged yet); remaining: **VIII-F** (final verification; no separate agent or language benchmark unless the user asks).
 
 ## Ideas with priority (after figures)
 

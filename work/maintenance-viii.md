@@ -628,3 +628,90 @@ Cross-provider metrics are not comparable; Antigravity local binary blobs are in
 - `Performance` release limits remain locally unrunnable (missing custom release Godot build or exported headless runner); the pre-existing `character_lod_checks.gd:5673` flake did not occur in VIII-C (`view_models` passed 2/2).
 - Remaining architectural debt outside VIII-C scope: 1,139 `world._*` accesses in `scripts/`, 67 `world._a._b` chains in `tests/` (intentional test access), and `SkyTelescope` reaching `_explorer._vm.viewport`/`view` (public properties only, 0 private writes).
 - Reproducible inputs ready for VIII-F: `work/maintenance-viii-c/{audit-before,audit-after,full}` and `work/benchmarks/maintenance-viii-c-a7-2026-12-16.json`.
+
+## VIII-F – Final Verification & Closure (closed 2026-12-17)
+
+2026-12-16 / closed 2026-12-17 (approved for merge into `main`; Maintenance VIII maintenance window is **closed**). Preceded by integrating VIII-C into `main`: branch `maintenance/viii-c-architecture` (`1d8acac46fd979bea27189ab0ad6c58d77b49bcf`) was merged into `main` as `2ce7084c523094805e21d7fd227fdd394404cec8` and pushed to `origin/main`. Branch `maintenance/viii-f-final-verification` was created from `2ce7084c523094805e21d7fd227fdd394404cec8` in an isolated worktree (merged into `main` on 2026-12-17; no version change, tag, or release — `0.42.0` follows after user physical verification on the tablet).
+
+Lineup: lead Gemini 4 Neon Medium (Antigravity), independent final reviewer GPT-6.2 Sol Medium (`readOnly: true`). No production code was changed in VIII-F; `git diff 23f070e94246d614dc3f69a5bd30815957deab15..2ce7084c523094805e21d7fd227fdd394404cec8 -- scripts/ tests/ tools/` is empty, proving that the VIII-C `Full` run and all five Galaxy Tab A7 benchmarks cover the exact production, test, and tooling tree now on `origin/main`.
+
+### Overall Maintenance VIII comparison (`6057a3ea` → `2ce7084c`)
+
+| Area / Metric | Baseline VIII-A (`6057a3ea`, 0.41.0) | Final VIII-F (`2ce7084c`) | Verdict |
+|---|---|---|---|
+| Preload cycles (`SCC > 1`) | 0 | **0** | Met (preserved) |
+| Self-loop loads (`animal_model.gd:119`) | 1 | **0** | Met (removed in C3) |
+| Production `world._a._b` chains | 3 | **0** | Met (removed in C1/VIII-C) |
+| `SkyExplorer` accesses to `_vm._*` (writes / total) | 12 / 36 (+2 `mode`/`subject_id`) | **0 / 0** (0 direct writes) | Met (camera ownership API in C1) |
+| Generic `._*` in `scripts/` (occ / calls / files) | 1,593 / 235 / 69 | **1,553 / 228 / 68** | Improved (−40 / −7 / −1) |
+| `world._*` in `scripts/` (occ / files) | 1,136 / 48 | 1,139 / 48 | Long-term debt (not bulk-refactored) |
+| Mandatory lead AI context (`context_metrics.py`) | 31,723 B (Czech) | **25,095 B** (English; 22,543 B Czech after VIII-B) | Partially met (−20.9%, above 22,000 B estimate) |
+| Mandatory worker AI context (`--cut old` / `--cut new`) | 10,065 B / — | 12,082 B / **11,970 B** | **Not met** vs. ≲ 9,300 B target (deliberate rule completeness + English) |
+| Test suites (`Full`) | 14 suites (`view` monolith 6,806 L) | **18 suites** (`view` split into 5 + `perf_timing`, LPT order, `Astronomy` & `Performance` profiles) | Met |
+| Regression checks (`Full`) | 16,595 | **16,731** (+94 astronomy regression checks since VIII-D/E's 16,637; VIII-D split manifest `split-diff-534af74f.md` confirmed 0 missing checks across the post-C0 split with 6 timing checks moved to `Performance`) | Met |
+| Test speed (same-PC measurements only; cross-PC times not compared) | VIII-D PC baseline `53a7f57d`: `Full @3` 372.7 s, `UI @3` 203.2 s, `view @1` 199.8 s | VIII-D PC LPT: `Full @3` 396.8 s (+6.5%), `UI @3` 146.7 s (−27.8%), `Astronomy @3` 49.1 s (−75.4% vs `view`) | **Full target (−15..25%) not met**; targeted `UI`/`Astronomy` partially met |
+| Provenance & reproducibility | No commit/dirty/diff in `results.json`; `-ReuseInstalled` unchecked | `vlacky-benchmark-provenance/1`, APK SHA-256 + `.build.json` sidecar, `tools/preflight.ps1`, `user://` guard, ADB lock, Win32 job-object cleanup, `tools/audit/`, `tools/agent-metrics/` | Met |
+| Release tooling & CI | Manual draft checklist; PowerShell tool tests only | `tools/verify-release-draft.ps1` (115 tests), Python tool tests in `tests.yml`, 9/9 tool suites green (585 checks) | Met |
+| Developer documentation language | Czech | **English** permanent standard (Czech kept for game texts, `docs/hrani.md`, `CHANGELOG.md`; bilingual `README.md`/`PRIVACY.md`) | Met |
+
+### Goal classification
+
+- **Met goals:**
+  - Zero preload cycles, zero self-loads (C3), zero production `world._a._b` chains, and zero `SkyExplorer` private accesses to `ViewMode` (C1 camera ownership & snapshot/restore API).
+  - Both VIII-C0 Planetarium return bugs and all remaining touch/Back edge cases fixed and covered by routed-input regression tests.
+  - `view` monolith split into 5 thematic suites + `perf_timing`, check manifest with fixture/group identity, `Astronomy` and `Performance` profiles, unified timeouts, and Win32 job-object process-tree cleanup.
+  - Reproducible provenance across tests and benchmarks, SHA-256 APK identity in `-ReuseInstalled`, atomic ADB device lock, `tools/preflight.ps1`, `user://world.json` guard, `tools/verify-release-draft.ps1`, `tools/audit/`, and `tools/agent-metrics/`.
+  - English permanent standard for developer documentation and agent communication (VIII-B2), with `CONTRIBUTING.md` aligned to `AGENTS.md`.
+- **Partially met goals:**
+  - **Mandatory lead AI context:** cut by −20.9% (31,723 → 25,095 B), reaching 22,543 B in Czech after VIII-B before necessary rule additions (Muse explicit read, VIII-D profiles, E6 language rule) and English translation (+7.2% bytes).
+  - **Targeted test speedup:** `UI` −27.8% (slightly under −30..50%), while the new `Astronomy` profile runs in ~49 s (−75.4% vs. monolithic `view` on the VIII-D reference PC).
+- **Unmet goals (stated explicitly):**
+  - **`Full` speedup (−15 to −25%):** not met on the reference PC (`Full @3` +6.5%, `Full @4` +1.1%) because splitting `view` added 5 suite startups on a total-work-bound machine (97.5% worker utilization). Running `-Jobs 4` on a quiet machine remains ~24% faster than `-Jobs 3` (116.99 s on the VIII-C PC, not directly comparable with the slower VIII-D PC).
+  - **Mandatory worker AI context (≲ 9,300 B):** not met (10,065 → 11,970 B new cut) by deliberate decision to retain all 78 binding rules (`work/ai-rules-map.md`) rather than deleting operational safeguards.
+- **Unmeasured goals (controlled benchmark dropped):**
+  - **Token reduction (−20 to −30%) and lead-request reduction (−25 to −40%):** not measured as a before/after A/B because the standalone agent benchmark was dropped by user decision (2026-12-16).
+- **Deliberately deferred changes:**
+  - **C4 (non-blocking constellation illustrations):** code audit of `scripts/view3d/constellation_layer.gd` confirms the live gameplay path is already non-blocking (`load_threaded_request` + `THREAD_LOAD_IN_PROGRESS` guard). On Galaxy Tab A7, `all_art` (enabled during the 90-frame setup window) measured P95 24.67 ms / max 34.56 ms, and `reselect` stayed within the 40 ms P95 limit at 35.33 ms with a 91.49 ms max whose specific cause is not isolated by the benchmark artifact; because no artwork-loading hitch is proven, C4 is deferred.
+  - **Splitting `play_traffic`:** deferred because `Full` is total-work-bound (97.5% utilization); splitting would add startup overhead without shortening `Full`.
+  - **Standalone A/B agent/language benchmark:** dropped by user decision (2026-12-16); English is the permanent standard.
+- **Remaining pre-release verification (before 0.42.0):**
+  - Physical multi-finger touch and hardware Android Back verification on Galaxy Tab A7 (see checklist below).
+  - Optional Moto G73 check if the phone is connected (not connected during VIII-C/VIII-F; evaluate cab against its known Stage IV baseline ~37 ms, not as a new regression).
+  - Run `tools/verify-release-draft.ps1 -Version 0.42.0` on the actual GitHub release draft during the 0.42.0 release workflow, and add a concise ≤ 140-character Czech summary paragraph to `CHANGELOG.md` under `## [0.42.0]`.
+- **Long-term technical debt (tracked in `PLAN.md`):**
+  - Local release execution of the `Performance` profile (`perf_timing`) requires either a custom release Godot build with `disable_path_overrides=no` + `--script` support or a dedicated exported headless test runner; original timing limits stay untouched.
+  - Pre-existing `tests/character_lod_checks.gd:5673` flake (1/5 in VIII-D-close, 0/10 in VIII-E, 0/2 in VIII-C — cause unknown, not masked).
+  - Live tablet check of the `-ReuseInstalled` "different APK → in-place `adb install -r`" branch (covered by 91 offline tests; skipped on Family Link tablet to avoid unnecessary extra installs).
+  - Remaining 1,139 `world._*` accesses in `scripts/`, `SkyTelescope` reading public `_explorer._vm.viewport`/`view`, and legacy launchers without process-tree tracking (listed in VIII-E).
+
+### Final verification on `2ce7084c`
+
+- **Code tree identity:** `git diff 23f070e9..2ce7084c -- scripts/ tests/ tools/` is empty.
+- **`Full` (18/18 suites, covers `UI` and `Astronomy`):** verified on identical tree `23f070e9` (`work/maintenance-viii-c/full/results.json`) — **16,731 checks, 0 failed suites, 116.99 s (`-Jobs 4`)**, `Dirty=false`, `TreeChangedDuringRun=false`, `ProvenanceStatus=verified`.
+- **GitHub Actions CI (`Testy`, run `49894313259` on `main` `2ce7084c`):** **SUCCESS** — all 3 jobs passed (`Hra (Godot, Windows)`, `Upload worker (Ubuntu)`, `Python nástroje (Ubuntu)`). Latest `Noční simulace` (`49769442111`) also **SUCCESS**.
+- **`Story` (`-Jobs 1`, `work/maintenance-viii-f/story/results.json`):** **191 checks PASS, 0 failed suites, 34.20 s**, `Commit=2ce7084c…`, `Dirty=false`, `TreeChangedDuringRun=false`, `ProvenanceStatus=verified`.
+- **Live-play simulation (`tools/simulate_play.ps1 -Profile Town -Seeds 101 -Steps 20`):** **94,928 checks, 0 failures**.
+- **Automated developer tool tests (9/9 PASS, 585 checks/tests):** `test-android-tools.ps1` (113), `test-benchmark-tools.ps1` (91), `test-verify-release-draft.ps1` (115), `test-release.ps1` (88), `test-manifest-tool.ps1` (26), `test-preflight-tools.ps1` (50), `tests/test-godot-import.ps1` (74), `tools/audit/test_audit_tools.py` (17), `tools/agent-metrics/test_agent_metrics.py` (11).
+- **Release pipeline readiness:**
+  - `tools/verify-release-draft.ps1 -Version 0.41.0 -AllowPublished` (read-only diagnostic, 18 checks): **17 PASS, 1 expected FAIL (`release-draft`), overall FAIL** (deliberately fails `release-draft` on a published release; verifies `gh`, `openssl`, `apksigner`, `aapt`, `updates/release_public.pem`, certificate fingerprint, `SHA256SUMS.txt`, `latest.json`, `source-commit`, `origin/main` ancestry, and CI jobs). Actual draft verification remains to be run when cutting `0.42.0`.
+  - Signing keys: zero private keys/keystores in Git; only public keys (`updates/release_public.pem`, `diagnostics/worlds-public.pem`) are tracked.
+  - `CHANGELOG.md` `## [Nevydáno]`: 2 Czech player-visible bullets (199 chars, well within 2,000-char limit; add ≤ 140-char release summary when cutting `0.42.0`).
+- **Devices:**
+  - **Galaxy Tab A7 (`SM-T500`):** 5/5 verified in VIII-C on identical production tree (`work/benchmarks/maintenance-viii-c-a7-2026-12-16.json`, all P95 ≤ 35.33 ms ≤ 40 ms, `Provenance: verified`, `-KeepInstalled`, `-ReuseInstalled` SHA-256 verified).
+  - **Moto G73:** not connected during VIII-F (unverified on hardware in VIII-C/VIII-F).
+
+### Agent effectiveness and workflow
+
+Detailed per-model observations and aggregate local telemetry (`tools/agent-metrics/`, 49 sessions since `2026-12-15T00:00:00Z`) are recorded in [work/ai-workflow-evidence.md](ai-workflow-evidence.md#maintenance-viii--consolidated-agent-effectiveness-viii-a-to-viii-f). Default strategy (`Neon` lead + `Ember Max` worker + `Sol Medium` read-only reviewer, with `Sonnet Medium` as alternative when Claude Code 5h quota permits) stays unchanged pending user approval.
+
+### User pre-release physical verification checklist (0.42.0)
+
+1. **Cab → Planetarium → return:** in 3D cab at night, hold one finger on the cab view while tapping the gold entry star with a second finger; release the first finger inside the Planetarium, return via the back arrow, verify the “Vrátit pohled dopředu” (Return view forward) button is visible and works, and verify a single-finger drag rotates the cab camera immediately.
+2. **Entry-star multi-touch & cab picker:** hold the entry star, open and close the cab picker (or Environment popover) with a second finger, then release the first finger over the star — Planetarium must not open; a fresh tap on the star must open it normally.
+3. **Telescope & hardware Android Back:** open Planetarium → open Telescope → open planet detail → press hardware Android Back step by step (detail → real view → Planetarium → cab/landscape) and verify FOV, HUD, and Back-to-quit behavior after exiting.
+4. **Optional Moto G73 spot-check (if available):** check landscape, cab, Planetarium, and Telescope in `standard` fallback.
+
+### Independent final review (GPT-6.2 Sol Medium, `readOnly: true`)
+
+- **Round 1 (`2ce7084c..9879010c`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (overstated 0.42.0 readiness in `PLAN.md` and `17/17` wording for the 18-check `-AllowPublished` diagnostic; manifest coverage wording attached to the full VIII-A→VIII-F range instead of the VIII-D split; C4 hitch conclusion too strong given `all_art` 90-frame setup and `reselect` 91.49 ms max without isolated cause), 1 P3 (mark token/lead-request reduction goals explicitly unmeasured; separate `Output` and `Reasoning` columns in `work/ai-workflow-evidence.md`; record review result). All findings incorporated in `dea57c5b`.
+- **Round 2 targeted re-review (`9879010c..dea57c5b`):** verdict **APPROVE** — all 3 P2 and the P3 closed with zero new findings. Maintenance VIII closed on 2026-12-17.
