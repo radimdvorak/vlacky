@@ -4,8 +4,14 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.42.0] – 2026-12-17
+
+Spolehlivější ovládání při pozorování oblohy a rozsáhlá vnitřní údržba hry.
+
 - Po návratu z pozorování oblohy do kabiny se znovu ukáže tlačítko pro návrat pohledu dopředu.
 - Prst držený na obrazovce při otevření pozorování oblohy už nezablokuje další otáčení pohledu v kabině.
+- Otevírání pozorování oblohy hvězdičkou a návrat zpět jsou spolehlivější i při dotyku více prsty.
+- Vnitřní úpravy hry, rozšíření automatizovaných testů a zdokonalení vývojových nástrojů.
 
 ## [0.41.0] – 2026-12-15
 
