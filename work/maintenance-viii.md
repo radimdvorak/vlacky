@@ -629,9 +629,9 @@ Cross-provider metrics are not comparable; Antigravity local binary blobs are in
 - Remaining architectural debt outside VIII-C scope: 1,139 `world._*` accesses in `scripts/`, 67 `world._a._b` chains in `tests/` (intentional test access), and `SkyTelescope` reaching `_explorer._vm.viewport`/`view` (public properties only, 0 private writes).
 - Reproducible inputs ready for VIII-F: `work/maintenance-viii-c/{audit-before,audit-after,full}` and `work/benchmarks/maintenance-viii-c-a7-2026-12-16.json`.
 
-## VIII-F – Final Verification & Closure (results)
+## VIII-F – Final Verification & Closure (closed 2026-12-17)
 
-2026-12-16. Preceded by integrating VIII-C into `main`: branch `maintenance/viii-c-architecture` (`1d8acac46fd979bea27189ab0ad6c58d77b49bcf`) was merged into `main` as `2ce7084c523094805e21d7fd227fdd394404cec8` and pushed to `origin/main`. Branch `maintenance/viii-f-final-verification` was created from `2ce7084c523094805e21d7fd227fdd394404cec8` in an isolated worktree (not merged yet; no version change, tag, or release).
+2026-12-16 / closed 2026-12-17 (approved for merge into `main`; Maintenance VIII maintenance window is **closed**). Preceded by integrating VIII-C into `main`: branch `maintenance/viii-c-architecture` (`1d8acac46fd979bea27189ab0ad6c58d77b49bcf`) was merged into `main` as `2ce7084c523094805e21d7fd227fdd394404cec8` and pushed to `origin/main`. Branch `maintenance/viii-f-final-verification` was created from `2ce7084c523094805e21d7fd227fdd394404cec8` in an isolated worktree (merged into `main` on 2026-12-17; no version change, tag, or release — `0.42.0` follows after user physical verification on the tablet).
 
 Lineup: lead Gemini 4 Neon Medium (Antigravity), independent final reviewer GPT-6.2 Sol Medium (`readOnly: true`). No production code was changed in VIII-F; `git diff 23f070e94246d614dc3f69a5bd30815957deab15..2ce7084c523094805e21d7fd227fdd394404cec8 -- scripts/ tests/ tools/` is empty, proving that the VIII-C `Full` run and all five Galaxy Tab A7 benchmarks cover the exact production, test, and tooling tree now on `origin/main`.
 
@@ -713,4 +713,5 @@ Detailed per-model observations and aggregate local telemetry (`tools/agent-metr
 
 ### Independent final review (GPT-6.2 Sol Medium, `readOnly: true`)
 
-- **Round 1 (`2ce7084c..9879010c`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (overstated 0.42.0 readiness in `PLAN.md` and `17/17` wording for the 18-check `-AllowPublished` diagnostic; manifest coverage wording attached to the full VIII-A→VIII-F range instead of the VIII-D split; C4 hitch conclusion too strong given `all_art` 90-frame setup and `reselect` 91.49 ms max without isolated cause), 1 P3 (mark token/lead-request reduction goals explicitly unmeasured; separate `Output` and `Reasoning` columns in `work/ai-workflow-evidence.md`; record review result). All findings incorporated in the follow-up commit and sent for targeted re-verification.
+- **Round 1 (`2ce7084c..9879010c`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (overstated 0.42.0 readiness in `PLAN.md` and `17/17` wording for the 18-check `-AllowPublished` diagnostic; manifest coverage wording attached to the full VIII-A→VIII-F range instead of the VIII-D split; C4 hitch conclusion too strong given `all_art` 90-frame setup and `reselect` 91.49 ms max without isolated cause), 1 P3 (mark token/lead-request reduction goals explicitly unmeasured; separate `Output` and `Reasoning` columns in `work/ai-workflow-evidence.md`; record review result). All findings incorporated in `dea57c5b`.
+- **Round 2 targeted re-review (`9879010c..dea57c5b`):** verdict **APPROVE** — all 3 P2 and the P3 closed with zero new findings. Maintenance VIII closed on 2026-12-17.
