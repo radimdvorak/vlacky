@@ -19,6 +19,7 @@ const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const SkyDateBar := preload("res://scripts/view3d/sky_date_bar.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -1873,3 +1874,13 @@ static func _sky_date_checks(check: Callable) -> void:
 	var preview_jd: float = day_time.resolve_jd_utc("summer", false, 0.5)
 	check.call(absf((preview_jd - plain_jd) - 2.0) < 1e-9, "Live preview shift moves the JD smoothly by whole days")
 	day_time.live_preview_shift_days = 0.0
+	# Storybook Moon paint: maria stay well inside the disc and the
+	# lit-side test follows the terminator (New Moon: nothing lit).
+	var maria_inside := true
+	for spot in SkyDateBar._maria_spots():
+		if (spot[0] as Vector2).length() + float(spot[1]) > 0.65:
+			maria_inside = false
+	check.call(maria_inside and SkyDateBar._maria_spots().size() >= 3, "Painted maria sit well inside radius*0.65")
+	check.call(not SkyDateBar._moon_lit(Vector2.ZERO, 0.0, true) and SkyDateBar._moon_lit(Vector2.ZERO, 0.5, true), "Moon lit test: centre dark at New, lit at Full")
+	check.call(SkyDateBar._moon_lit(Vector2(0.5, 0), 0.25, true) and not SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.25, true), "Moon lit test: waxing quarter lights the right half")
+	check.call(SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.75, false) and not SkyDateBar._moon_lit(Vector2(0.5, 0), 0.75, false), "Moon lit test: waning quarter lights the left half")

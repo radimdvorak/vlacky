@@ -514,6 +514,14 @@ func _sky_date_bar_checks() -> void:
 		var visible_size := root.get_visible_rect().size
 		var inside := Rect2(Vector2.ZERO, visible_size).encloses(card)
 		_check(inside and card.end.y <= visible_size.y - 8.0 and card.position.y >= visible_size.y - card.size.y - 20.0, "Card fits with margins at %s (visible %s, card %s)" % [str(layout_size), str(visible_size), str(card)])
+		_check(is_equal_approx(card.size.y, 138.0) and card.size.x <= 660.0, "Card is 138px tall and at most 660px wide at %s (card %s)" % [str(layout_size), str(card)])
+		var displayed_year := int(_world.sky_displayed_date()[0])
+		var jan1: Vector2 = bar._track_point([displayed_year, 1, 1])
+		var dec31: Vector2 = bar._track_point([displayed_year, 12, 31])
+		_check(is_equal_approx(jan1.x, bar.track_rect().position.x + 24.0) and is_equal_approx(dec31.x, bar.track_rect().end.x - 24.0), "Track inset keeps year ends 24px inside the track at %s" % str(layout_size))
+		_check(jan1.x + 22.0 <= bar.next_rect().position.x and dec31.x - 22.0 >= bar.prev_rect().end.x, "Year-end thumbs clear the side buttons at %s" % str(layout_size))
+		var first_landmark: Rect2 = bar.landmark_rects()[0]
+		_check(is_equal_approx(first_landmark.get_center().y, card.position.y + 50.0) and first_landmark.get_center().y < jan1.y - 40.0 and first_landmark.size.x >= 42.0, "Landmark medallions sit above the track with a 42px target at %s" % str(layout_size))
 		_check(not card.intersects(entry) and not card.intersects(env_rect), "Card overlaps neither entry nor Environment at %s" % str(layout_size))
 		_check(not view._bird_button.visible and not view._cab_button.visible, "Bottom mode row hides under the open card at %s" % str(layout_size))
 		bar.close()

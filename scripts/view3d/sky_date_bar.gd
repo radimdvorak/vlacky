@@ -36,6 +36,7 @@ var _scale := 1.0
 var _entry_visible := false
 var _entry_rect := Rect2()
 var _card_rect := Rect2()
+var _landmark_y := 0.0
 var _prev_rect := Rect2()
 var _next_rect := Rect2()
 var _today_rect := Rect2()
@@ -88,22 +89,27 @@ func layout(viewport_size: Vector2, ui_scale: float) -> void:
 		if telescope.size.x > 0.0:
 			right_limit = minf(right_limit, telescope.position.x - margin)
 	var available := right_limit - left_limit
-	var width := minf(620.0 * s, available)
+	var width := minf(660.0 * s, available)
 	if width < 220.0 * s:
 		left_limit = margin
 		right_limit = viewport_size.x - margin
-		width = minf(620.0 * s, right_limit - left_limit)
-	var height := 124.0 * s
+		width = minf(660.0 * s, right_limit - left_limit)
+	var height := 138.0 * s
 	var x := (left_limit + right_limit - width) * 0.5
 	var y := maxf(8.0 * s, viewport_size.y - height - 16.0 * s)
 	_card_rect = Rect2(x, y, width, height)
+	_landmark_y = y + 50.0 * s
 	var pad := 12.0 * s
-	var row_y := y + 30.0 * s
-	var row_h := 68.0 * s
+	# Side buttons span the landmark + track zone (y+38 .. y+114);
+	# the track's own hit band is centred on the track line (y+96),
+	# well clear of the landmark medallions above it (y+50).
+	var row_y := y + 38.0 * s
+	var row_h := 76.0 * s
 	_prev_rect = Rect2(x + pad, row_y, 56.0 * s, row_h)
 	_today_rect = Rect2(x + width - pad - 56.0 * s, row_y, 56.0 * s, row_h)
 	_next_rect = Rect2(_today_rect.position.x - 10.0 * s - 56.0 * s, row_y, 56.0 * s, row_h)
-	_track_rect = Rect2(_prev_rect.end.x + 12.0 * s, row_y, _next_rect.position.x - 12.0 * s - (_prev_rect.end.x + 12.0 * s), row_h)
+	var track_y := y + 96.0 * s
+	_track_rect = Rect2(_prev_rect.end.x + 12.0 * s, track_y - 22.0 * s, _next_rect.position.x - 12.0 * s - (_prev_rect.end.x + 12.0 * s), 44.0 * s)
 	_entry_rect = _compute_entry_rect()
 	queue_redraw()
 
@@ -133,15 +139,30 @@ func track_rect() -> Rect2:
 
 
 ## Seasonal landmark hit rects in track order (winter, spring,
-## summer, autumn of the displayed year).
+## summer, autumn of the displayed year): medallions above the
+## track line, hit targets at least 42 logical px.
 func landmark_rects() -> Array:
 	var out: Array = []
 	var year := int(_displayed_date()[0])
 	for day in LANDMARK_DAYS:
-		var center := _track_point([year, int(day[0]), int(day[1])])
-		var side := 40.0 * _scale
+		var center := _landmark_point([year, int(day[0]), int(day[1])])
+		var side := 42.0 * _scale
 		out.append(Rect2(center - Vector2(side, side) * 0.5, Vector2(side, side)))
 	return out
+
+
+## Horizontal inset keeping the Moon thumb clear of the side
+## buttons at the year ends (Jan 1 / Dec 31).
+func _track_inset() -> float:
+	return 24.0 * _scale
+
+
+func _track_inner_left() -> float:
+	return _track_rect.position.x + _track_inset()
+
+
+func _track_inner_right() -> float:
+	return _track_rect.end.x - _track_inset()
 
 
 func entry_shown() -> bool:
@@ -317,12 +338,22 @@ static func _fraction_for_date(date: Array) -> float:
 
 func _track_point(date: Array) -> Vector2:
 	var fraction := _fraction_for_date(date)
-	return Vector2(_track_rect.position.x + fraction * _track_rect.size.x, _track_rect.get_center().y)
+	var left := _track_inner_left()
+	return Vector2(left + fraction * (_track_inner_right() - left), _track_rect.get_center().y)
+
+
+## A landmark medallion centre: same calendar X as the track point,
+## on the landmark row above the track line.
+func _landmark_point(date: Array) -> Vector2:
+	var point := _track_point(date)
+	point.y = _landmark_y
+	return point
 
 
 func _date_at_track_x(x: float) -> Array:
 	var year := int(_displayed_date()[0])
-	var fraction := clampf((x - _track_rect.position.x) / maxf(1.0, _track_rect.size.x), 0.0, 1.0)
+	var left := _track_inner_left()
+	var fraction := clampf((x - left) / maxf(1.0, _track_inner_right() - left), 0.0, 1.0)
 	var span_days := roundi(_noon_jd([year, 12, 31]) - _noon_jd([year, 1, 1]))
 	return _shifted([year, 1, 1], roundi(fraction * float(span_days)))
 
@@ -546,11 +577,38 @@ func _rounded(rect: Rect2, radius: float, fill: Color, border: Color, border_wid
 	draw_style_box(plate, rect)
 
 
-## Live Moon phase disc: a soft dim disc (so New Moon still reads
-## as a Moon) under the illuminated part bounded by the bright
-## limb semicircle and the terminator ellipse.
-static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, phase: float, waxing: bool, bright: Color, dim: Color) -> void:
+## Painted lunar maria: soft organic spots (offset in unit-disc
+## coordinates, radius fraction), all well inside radius * 0.65 so
+## they sit gently on both the earthshine and the lit side.
+static func _maria_spots() -> Array:
+	return [
+		[Vector2(-0.30, -0.20), 0.20], [Vector2(0.26, -0.32), 0.15],
+		[Vector2(0.04, 0.26), 0.17], [Vector2(-0.40, 0.28), 0.12],
+	]
+
+
+## Is this unit-disc point on the illuminated side at this phase?
+## The terminator ellipse bounds the lit part: lit wherever the
+## (mirrored for waning) x clears cos(2π·phase)·sqrt(1−y²).
+static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
+	var side := 1.0 if waxing else -1.0
+	var half := sqrt(maxf(0.0, 1.0 - point.y * point.y))
+	return side * point.x >= cos(TAU * phase) * half
+
+
+## Live Moon phase disc: a soft dim disc with painted maria (so
+## even New Moon unmistakably reads as a storybook Moon) under the
+## illuminated part bounded by the bright limb semicircle and the
+## terminator ellipse, closed by a thin luminous rim. `rim` stays
+## empty only for callers that accept the automatic silver rim;
+## light-mode callers pass a crisp dark-sage rim so the cream Moon
+## pops off the cream card.
+static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, phase: float, waxing: bool, bright: Color, dim: Color, rim := Color(0, 0, 0, 0)) -> void:
 	target.draw_circle(center, radius, dim)
+	var dark_maria := dim.darkened(0.28)
+	dark_maria.a = dim.a * 0.55
+	for spot in _maria_spots():
+		target.draw_circle(center + (spot[0] as Vector2) * radius, float(spot[1]) * radius, dark_maria)
 	target.draw_arc(center, radius, 0.0, TAU, 40, Color(bright, 0.55), maxf(1.0, radius * 0.06), true)
 	var side := 1.0 if waxing else -1.0
 	var terminator := cos(TAU * phase)
@@ -565,38 +623,86 @@ static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, 
 		var half := sqrt(maxf(0.0, radius * radius - y * y))
 		points.append(center + Vector2(side * terminator * half, y))
 	target.draw_colored_polygon(points, bright)
+	var lit_maria := bright.darkened(0.20)
+	lit_maria.a = bright.a * 0.55
+	for spot in _maria_spots():
+		var offset: Vector2 = spot[0]
+		if _moon_lit(offset, phase, waxing):
+			target.draw_circle(center + offset * radius, float(spot[1]) * radius, lit_maria)
+	var rim_color := rim if rim.a > 0.0 else Color(bright, 0.80)
+	target.draw_arc(center, radius, 0.0, TAU, 40, rim_color, maxf(1.2, radius * 0.07), true)
 
 
+func _in_planetarium() -> bool:
+	return _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on()
+
+
+## Moon paint for the current UI theme: [bright, dim, rim]. Light
+## mode gets the darker slate earthshine and a crisp dark-sage rim
+## so the cream Moon pops off the cream card (#f2e8ce).
+func _moon_colors() -> Array:
+	if dark:
+		return [Color("efe6c8"), Color(0.40, 0.48, 0.52, 0.95), Color("efe6c8", 0.75)]
+	return [Color("f7ecd0"), Color(0.34, 0.41, 0.45, 0.92), Color("4d6343", 0.50)]
+
+
+## The entry button: a circle matching the Planetarium slots there
+## (dark translucent fill, cream rim; warm gold rim and a fill lift
+## when open), and a rounded square in landscape/cab — matching the
+## Environment button and toolbar — with an unmistakable selected
+## state while the card is open.
 func _draw_entry() -> void:
 	var rect := _entry_rect
 	if rect.size.x <= 0.0:
 		return
-	var colors := _plate_colors()
-	var fill: Color = colors[0]
-	var border: Color = colors[1]
 	var world := _world()
 	var today_active: bool = world != null and world.has_method("is_sky_date_today") and bool(world.call("is_sky_date_today"))
 	var shifted := false
 	if world != null and world.get("sky_state") != null:
 		var state = world.sky_state
 		shifted = state.time_mode == "real_date_game_time" and state.time.date_offset_days != 0
-	if opened:
-		fill = fill.darkened(0.16)
-	if _press_target == "entry" and _pointer != -2:
-		fill = fill.darkened(0.12)
-	if shifted and not opened:
-		border = Color("e8a33d")
-	_rounded(rect, 14.0 * _scale, fill, border, 2.0 if shifted else 1.5)
+	var center := rect.get_center()
 	var moon := _moon_at_current_jd()
 	var phase := float(moon.get("phase", 0.0)) if not moon.is_empty() else 0.25
 	var waxing := bool(moon.get("waxing", true)) if not moon.is_empty() else true
-	var bright := Color("f7ecd0") if not dark else Color("efe6c8")
-	var dim := Color(0.45, 0.50, 0.47, 0.85) if not dark else Color(0.35, 0.42, 0.42, 0.9)
-	draw_moon_phase(self, rect.get_center(), rect.size.x * 0.30, phase, waxing, bright, dim)
+	var moon_colors := _moon_colors()
+	var bright: Color = moon_colors[0]
+	var dim: Color = moon_colors[1]
+	var rim: Color = moon_colors[2]
+	var pressed := _press_target == "entry" and _pointer != -2
+	if _in_planetarium():
+		var radius := rect.size.x * 0.5
+		var fill := Color(0.08, 0.11, 0.17, 0.72)
+		var edge := Color(0.95, 0.93, 0.85, 0.55)
+		if opened:
+			fill = Color(0.14, 0.18, 0.25, 0.88)
+			edge = Color(0.98, 0.87, 0.55, 0.95)
+		if pressed:
+			fill = fill.darkened(0.15)
+		draw_circle(center, radius, fill)
+		draw_arc(center, radius - maxf(1.0, _scale), 0.0, TAU, 44, edge, maxf(1.5, 2.0 * _scale), true)
+		draw_moon_phase(self, center, rect.size.x * 0.30, phase, waxing, bright, dim, rim)
+		if today_active:
+			draw_circle(center + Vector2(radius * 0.68, -radius * 0.68), 4.0 * _scale, Color("e8a33d"))
+		elif shifted:
+			draw_arc(center, rect.size.x * 0.44, 0.0, TAU, 40, Color("e8a33d", 0.55), maxf(1.0, 2.0 * _scale), true)
+		return
+	var colors := _plate_colors()
+	var fill: Color = colors[0]
+	var border: Color = colors[1]
+	if opened:
+		fill = Color("4b6157") if dark else Color("e4d4aa")
+		border = Color("b8d9a3") if dark else Color("5f7d52")
+	elif shifted:
+		border = Color("e8a33d")
+	if pressed:
+		fill = fill.darkened(0.12)
+	_rounded(rect, 14.0 * _scale, fill, border, 2.5 if opened else (2.0 if shifted else 1.5))
+	draw_moon_phase(self, center, rect.size.x * 0.30, phase, waxing, bright, dim, rim)
 	if today_active:
 		draw_circle(rect.position + Vector2(rect.size.x - 9.0 * _scale, 9.0 * _scale), 4.0 * _scale, Color("e8a33d"))
 	elif shifted:
-		draw_arc(rect.get_center(), rect.size.x * 0.44, 0.0, TAU, 40, Color("e8a33d", 0.55), maxf(1.0, 2.0 * _scale), true)
+		draw_arc(center, rect.size.x * 0.44, 0.0, TAU, 40, Color("e8a33d", 0.55), maxf(1.0, 2.0 * _scale), true)
 
 
 func _draw_card() -> void:
@@ -638,59 +744,103 @@ func _gradient_at(fraction: float) -> Color:
 	return GRADIENT_STOPS[GRADIENT_STOPS.size() - 1][1]
 
 
+## Which seasonal landmark's season contains the displayed date
+## (nearest landmark on the circular year, winter wrapping).
+func _active_season_index(displayed: Array) -> int:
+	var fraction := _fraction_for_date(displayed)
+	var year := int(displayed[0])
+	var best := 0
+	var best_gap := 2.0
+	for i in LANDMARK_DAYS.size():
+		var day: Array = LANDMARK_DAYS[i]
+		var landmark := _fraction_for_date([year, int(day[0]), int(day[1])])
+		# Circular distance on the year ring (Dec neighbours Jan).
+		var gap := minf(absf(fraction - landmark), 1.0 - absf(fraction - landmark))
+		if gap < best_gap:
+			best_gap = gap
+			best = i
+	return best
+
+
 func _draw_track(fill: Color, border: Color, ink: Color) -> void:
 	var s := _scale
 	var center_y := _track_rect.get_center().y
-	var x0 := _track_rect.position.x
-	var x1 := _track_rect.end.x
+	var x0 := _track_inner_left()
+	var x1 := _track_inner_right()
 	# Soft bed under the seasonal gradient.
-	draw_line(Vector2(x0, center_y), Vector2(x1, center_y), Color(ink, 0.16), 17.0 * s, true)
+	draw_line(Vector2(x0, center_y), Vector2(x1, center_y), Color(ink, 0.16), 16.0 * s, true)
 	var segments := 48
 	for i in segments:
 		var f0 := float(i) / float(segments)
 		var f1 := float(i + 1) / float(segments)
-		draw_line(Vector2(lerpf(x0, x1, f0), center_y), Vector2(lerpf(x0, x1, f1), center_y), _gradient_at((f0 + f1) * 0.5), 13.0 * s, true)
-	draw_circle(Vector2(x0, center_y), 6.5 * s, _gradient_at(0.0))
-	draw_circle(Vector2(x1, center_y), 6.5 * s, _gradient_at(1.0))
-	# Home tick: where Today sits in the displayed year.
+		draw_line(Vector2(lerpf(x0, x1, f0), center_y), Vector2(lerpf(x0, x1, f1), center_y), _gradient_at((f0 + f1) * 0.5), 12.0 * s, true)
+	draw_circle(Vector2(x0, center_y), 6.0 * s, _gradient_at(0.0))
+	draw_circle(Vector2(x1, center_y), 6.0 * s, _gradient_at(1.0))
 	var today := _today_date()
 	var displayed := _displayed_date()
+	# Home marker: a golden diamond centred ON the track where
+	# Today sits in the displayed year.
 	if int(today[0]) == int(displayed[0]):
 		var home := _track_point(today)
-		draw_line(home + Vector2(0, 10.0 * s), home + Vector2(0, 16.0 * s), Color("e8a33d"), 3.0 * s, true)
-		draw_circle(home, 4.0 * s, Color("e8a33d"))
-		draw_arc(home, 7.0 * s, 0.0, TAU, 24, Color("e8a33d"), maxf(1.0, 1.5 * s), true)
-	# Seasonal landmarks with picture badges.
+		var diamond := PackedVector2Array([
+			home + Vector2(0, -6.0 * s), home + Vector2(5.0 * s, 0),
+			home + Vector2(0, 6.0 * s), home + Vector2(-5.0 * s, 0),
+		])
+		draw_colored_polygon(diamond, Color("e8a33d"))
+		draw_circle(home, 1.8 * s, Color("fff3d0"))
+	# Seasonal landmark medallions ABOVE the track (the Moon thumb
+	# rides the track line far below them), each with a delicate
+	# tick down toward the track; the displayed date's season wears
+	# a soft warm ring.
 	var year := int(displayed[0])
+	var active_season := _active_season_index(displayed)
 	for i in LANDMARK_DAYS.size():
 		var day: Array = LANDMARK_DAYS[i]
-		_draw_landmark(i, _track_point([year, int(day[0]), int(day[1])]), fill, border)
-	# The live Moon thumb rides the selected date.
+		var medallion := _landmark_point([year, int(day[0]), int(day[1])])
+		draw_line(Vector2(medallion.x, medallion.y + 15.0 * s), Vector2(medallion.x, center_y - 8.0 * s), Color(ink, 0.35), maxf(1.0, 1.5 * s), true)
+		if i == active_season:
+			draw_circle(medallion, 20.0 * s, Color("e8a33d", 0.16))
+			draw_arc(medallion, 18.0 * s, 0.0, TAU, 36, Color("e8a33d", 0.85), maxf(1.5, 2.5 * s), true)
+		_draw_landmark(i, medallion, fill, border)
+	# The live Moon thumb rides the selected date along the track.
 	var thumb := _track_point(displayed)
-	var radius := (27.0 if _scrubbing else 23.0) * s
+	var radius := (26.0 if _scrubbing else 22.0) * s
 	draw_circle(thumb + Vector2(0, 3.0 * s), radius, Color(0.05, 0.08, 0.07, 0.30))
 	var moon := _moon_at_current_jd()
 	var phase := float(moon.get("phase", 0.0)) if not moon.is_empty() else 0.25
 	var waxing := bool(moon.get("waxing", true)) if not moon.is_empty() else true
-	var bright := Color("f7ecd0") if not dark else Color("efe6c8")
-	var dim := Color(0.45, 0.50, 0.47, 0.9) if not dark else Color(0.35, 0.42, 0.42, 0.95)
-	draw_circle(thumb, radius + 2.0 * s, Color(ink, 0.20))
-	draw_moon_phase(self, thumb, radius, phase, waxing, bright, dim)
+	var moon_colors := _moon_colors()
+	var bright: Color = moon_colors[0]
+	var dim: Color = moon_colors[1]
+	var rim: Color = moon_colors[2]
+	if dark:
+		draw_circle(thumb, radius + 2.0 * s, Color(ink, 0.20))
+	else:
+		draw_circle(thumb, radius + 2.0 * s, Color("4d6343", 0.45))
+	draw_moon_phase(self, thumb, radius, phase, waxing, bright, dim, rim)
 
 
 func _draw_landmark(index: int, center: Vector2, fill: Color, border: Color) -> void:
 	var s := _scale
-	var radius := 13.0 * s
+	var radius := 14.5 * s
 	draw_circle(center, radius, Color(fill, 0.92))
 	draw_arc(center, radius, 0.0, TAU, 28, border, maxf(1.0, 1.5 * s), true)
 	match index:
 		0:
-			# Winter snowflake: three crossed spokes.
+			# Winter snowflake: six arms with V-crystal twigs near
+			# the tips, a proper delicate crystal rather than an
+			# asterisk.
 			var ink := Color("5b84b8")
-			for k in 3:
+			for k in 6:
 				var angle := deg_to_rad(60.0 * float(k) - 90.0)
 				var dir := Vector2(cos(angle), sin(angle))
-				draw_line(center - dir * radius * 0.72, center + dir * radius * 0.72, ink, maxf(1.0, 2.0 * s), true)
+				var perp := dir.orthogonal()
+				var tip := center + dir * radius * 0.76
+				if k < 3:
+					draw_line(center - dir * radius * 0.76, tip, ink, maxf(1.0, 2.0 * s), true)
+				var root := center + dir * radius * 0.48
+				draw_line(root, tip + perp * radius * 0.20, ink, maxf(1.0, 1.6 * s), true)
+				draw_line(root, tip - perp * radius * 0.20, ink, maxf(1.0, 1.6 * s), true)
 		1:
 			# Spring blossom: five pink petals, yellow heart.
 			for k in 5:
@@ -705,14 +855,26 @@ func _draw_landmark(index: int, center: Vector2, fill: Color, border: Color) -> 
 				draw_line(center + dir * radius * 0.58, center + dir * radius * 0.88, Color("e8a33d"), maxf(1.0, 2.0 * s), true)
 			draw_circle(center, radius * 0.42, Color("f2c14e"))
 		3:
-			# Autumn leaf: amber ellipse with a stem.
+			# Autumn maple leaf: a pointed five-lobed polygon in
+			# russet orange with a short stem and crisp centre vein
+			# — immediately a leaf, never a coffee bean.
+			var unit := [
+				Vector2(0.00, -1.00), Vector2(0.18, -0.62), Vector2(0.42, -0.78),
+				Vector2(0.38, -0.42), Vector2(0.72, -0.38), Vector2(0.50, -0.10),
+				Vector2(0.78, 0.28), Vector2(0.40, 0.30), Vector2(0.34, 0.72),
+				Vector2(0.10, 0.42), Vector2(0.05, 0.85), Vector2(-0.05, 0.85),
+				Vector2(-0.10, 0.42), Vector2(-0.34, 0.72), Vector2(-0.40, 0.30),
+				Vector2(-0.78, 0.28), Vector2(-0.50, -0.10), Vector2(-0.72, -0.38),
+				Vector2(-0.38, -0.42), Vector2(-0.42, -0.78), Vector2(-0.18, -0.62),
+			]
 			var leaf := PackedVector2Array()
-			for k in 13:
-				var angle := TAU * float(k) / 12.0
-				var point := Vector2(cos(angle) * radius * 0.72, sin(angle) * radius * 0.48).rotated(deg_to_rad(-35.0))
-				leaf.append(center + point)
-			draw_colored_polygon(leaf, Color("e08a3c"))
-			draw_line(center + Vector2(-radius * 0.55, radius * 0.35), center + Vector2(radius * 0.62, -radius * 0.42), Color("9c5a24"), maxf(1.0, 1.6 * s), true)
+			for point in unit:
+				leaf.append(center + (point as Vector2) * radius * 0.80)
+			draw_colored_polygon(leaf, Color("e07a32"))
+			var vein := Color("8f4518")
+			draw_line(center + Vector2(0, -radius * 0.82), center + Vector2(0, radius * 0.80), vein, maxf(1.0, 1.8 * s), true)
+			draw_line(center + Vector2(0, radius * 0.10), center + Vector2(-radius * 0.44, -radius * 0.18), vein, maxf(1.0, 1.3 * s), true)
+			draw_line(center + Vector2(0, radius * 0.10), center + Vector2(radius * 0.44, -radius * 0.18), vein, maxf(1.0, 1.3 * s), true)
 
 
 func _button_plate(rect: Rect2, target: String, colors: Array) -> void:
