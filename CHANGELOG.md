@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Obloha nově začíná dnešním skutečným datem a v noci se kolem půlnoci nepřepne o den zpět.
+- Ve 3D přibylo tlačítko Měsíce: ťuknutím otevřeš pruh s datem a můžeš si prohlédnout oblohu jiného dne — šipkami, tažením po barevném pruhu roku, obrázky ročních období, nebo návratem tlačítkem „Dnes“.
+
 ## [0.42.0] – 2026-12-17
 
 Spolehlivější ovládání při pozorování oblohy a rozsáhlá vnitřní údržba hry.

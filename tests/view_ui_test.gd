@@ -1053,7 +1053,7 @@ func _pointer_stick_checks(view: ViewMode) -> void:
 	_world.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	_touch(61, false, _world._sky_panel.target_rect("twinkle").get_center())
 	_check(_world.sky_state.twinkle_enabled == twinkle_before and _world._sky_panel._pointer == -2, "Sky press discarded by propagated focus-out")
-	_world._sky_panel.scroll_body(800.0)
+	_world._sky_panel.scroll_body(1200.0)
 	await process_frame
 	_tap(_world._sky_panel.target_rect("season_winter").get_center())
 	await process_frame

@@ -5,7 +5,7 @@ extends RefCounted
 ## an explicit `utc_offset_minutes`.
 ##
 ## Time modes:
-## - "game" (default for the astronomical sky): the date comes from the
+## - "game": the date comes from the
 ##   world `season` (mid-season; during `season_auto` the date flows
 ##   smoothly through the season window by `season_progress`), at the
 ##   local `night_hour`, plus elapsed simulated seconds. The UTC offset
@@ -19,8 +19,10 @@ extends RefCounted
 ##   renders, variant comparisons). An explicit offset (see
 ##   `custom_offset_explicit`) applies verbatim everywhere;
 ##   without one the configured offset behaves like "real".
-## - "real_date_game_time": today's real calendar date at the game
-##   `night_hour`, flowing with simulated seconds.
+## - "real_date_game_time" (the fresh-install default): today's real
+##   LOCAL calendar date at the game `night_hour`, flowing with
+##   simulated seconds; `date_offset_days` shifts that date for the
+##   session only (the 3D Sky Date bar), never persisted.
 ## ("classic" is not a time mode; it is the `sky_mode` that skips this
 ## source entirely and keeps the original evening sky.)
 
@@ -31,7 +33,7 @@ const TIME_MODES := ["game", "real", "custom", "real_date_game_time"]
 const SEASON_START := {"spring": [3, 1], "summer": [6, 1], "autumn": [9, 1], "winter": [12, 1]}
 const SEASON_ORDER := ["spring", "summer", "autumn", "winter"]
 
-var time_mode := "game"
+var time_mode := "real_date_game_time"
 var latitude_deg := 49.0
 var longitude_deg := 16.0
 ## Civil-time offset east of UTC in minutes (CET = 60). Used by "custom"
@@ -55,6 +57,22 @@ var custom_day := 15
 var custom_hour := 22
 var custom_minute := 30
 var custom_second := 0.0
+## Session-only whole-day shift of the local today date in
+## "real_date_game_time" mode (the 3D Sky Date bar): the used civil
+## date is today + this many days. Deliberately NOT persisted (no
+## SkyState.to_dict / GraphicsSettings key), so the next launch
+## starts cleanly on Today. Clamped to ±10 years; Main owns the
+## cycle-floor reset and the Sun-events refresh around changes.
+var date_offset_days := 0:
+	set(value):
+		date_offset_days = clampi(value, -3660, 3660)
+## Live scrub preview (session only): whole-day shift added to the
+## resolved JD while the Sky Date bar is dragged, so the sky itself
+## (Sun, Moon phase, stars, planets) moves smoothly without a
+## synchronous Sun-events recomputation per drag frame. Main sets
+## it on a deferred `set_sky_date_offset` and clears it (with a
+## full events refresh) when the scrub settles or cancels.
+var live_preview_shift_days := 0.0
 ## Simulated seconds accumulated in game-based modes.
 var game_elapsed_seconds := 0.0
 var time_scale := 1.0
@@ -293,27 +311,36 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 
 
 func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress: float) -> float:
+	var result := 0.0
 	if clock_mode == "manual" and _manual_anchor_jd > 0.0:
-		return _manual_anchor_jd + manual_elapsed_seconds / 86400.0
-	if clock_mode == "auto":
+		result = _manual_anchor_jd + manual_elapsed_seconds / 86400.0
+	elif clock_mode == "auto":
 		match time_mode:
 			"real":
-				return SkyMath.julian_date_from_unix(now_unix())
+				result = SkyMath.julian_date_from_unix(now_unix())
 			"custom":
-				return _custom_jd()
+				result = _custom_jd()
 			_:
-				return _auto_day_jd(season, season_auto, season_progress)
-	match time_mode:
-		"real":
-			return SkyMath.julian_date_from_unix(now_unix())
-		"custom":
-			return _custom_jd()
-		"real_date_game_time":
-			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
-			var base := SkyMath.julian_date(int(today["year"]), int(today["month"]), int(today["day"]), 0, 0, 0.0, utc_offset_minutes)
-			return base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
-		_:
-			return _game_jd(season, season_auto, season_progress)
+				result = _auto_day_jd(season, season_auto, season_progress)
+	else:
+		match time_mode:
+			"real":
+				result = SkyMath.julian_date_from_unix(now_unix())
+			"custom":
+				result = _custom_jd()
+			"real_date_game_time":
+				# Legacy branch (no day clock): the LOCAL civil date
+				# (today + the session date offset), at the game
+				# night hour — never the UTC date dictionary, which
+				# lags a day behind local time after midnight.
+				var date := _base_civil_date(season, season_auto, season_progress)
+				var base := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 0, 0, 0.0, _offset_for_date(date))
+				result = base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
+			_:
+				result = _game_jd(season, season_auto, season_progress)
+	if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
+		result += live_preview_shift_days
+	return result
 
 
 ## Season window as civil-calendar JD numbers (offset 0 spelling). A plain
@@ -560,16 +587,43 @@ func manual_window_seconds() -> float:
 	return _manual_window_seconds
 
 
+## Today's LOCAL civil date [year, month, day] at `now_unix()`:
+## the UTC instant shifted by the effective local offset in force
+## at that instant (`offset_at_jd` — EU DST evaluated at the
+## instant on a central-European zone, an injectable provider in
+## tests, otherwise the current system bias). `offset_at_jd` never
+## calls back into the civil-date helpers, so this cannot recurse.
+## (The UTC dictionary from `get_datetime_dict_from_unix_time` is
+## a day behind local time between local midnight and the offset.)
+func local_today_date() -> Array:
+	var jd := SkyMath.julian_date_from_unix(now_unix())
+	var offset := offset_at_jd(jd)
+	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
+	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+
+
+static func shifted_date(date: Array, days: int) -> Array:
+	return _date_from_noon_jd(_date_noon_jd(date) + float(days))
+
+
 ## Source civil date [year, month, day] without any day-clock
 ## rollover offset: the season window fraction (or its mid-season
-## date), today (real sources) or the custom date.
+## date), today (real sources) or the custom date. The hybrid
+## source shifts today by the session `date_offset_days`; the
+## day-clock floor/rollover in `_used_civil_date` still applies on
+## top, so manual phases and the automatic cycle keep working on
+## the shifted date.
 func _base_civil_date(season: String, season_auto: bool, season_progress: float) -> Array:
 	match time_mode:
 		"custom":
 			return [custom_year, custom_month, custom_day]
-		"real", "real_date_game_time":
-			var today := Time.get_datetime_dict_from_unix_time(int(now_unix()))
-			return [int(today["year"]), int(today["month"]), int(today["day"])]
+		"real":
+			return local_today_date()
+		"real_date_game_time":
+			var today := local_today_date()
+			if date_offset_days == 0:
+				return today
+			return shifted_date(today, date_offset_days)
 		_:
 			_track_season(season, season_auto)
 			var fraction := clampf(season_progress, 0.0, 1.0) if season_auto else 0.5

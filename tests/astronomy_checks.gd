@@ -70,6 +70,7 @@ static func run(check: Callable) -> void:
 	_review_checks(check)
 	_dst_offset_checks(check)
 	_jump_delivery_checks(check)
+	_sky_date_checks(check)
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:
@@ -323,6 +324,7 @@ static func _time_checks(check: Callable) -> void:
 	check.call(state.resolve_jd_utc() == jd_custom, "Custom mode repeats the same JD deterministically")
 	# Game mode: mid-season dates differ, season_auto flows through the window.
 	var game_time = SkyTime.new()
+	game_time.time_mode = "game"
 	var spring_start := game_time.resolve_jd_utc("spring", true, 0.0)
 	var spring_mid := game_time.resolve_jd_utc("spring", true, 0.5)
 	var spring_end := game_time.resolve_jd_utc("spring", true, 1.0)
@@ -342,6 +344,7 @@ static func _time_checks(check: Callable) -> void:
 	# zone offset). Summer mid-window is 17 Jul 22:00 CEST = 20:00 UTC;
 	# winter mid-window is 15 Jan 22:00 CET = 21:00 UTC.
 	var exact_time = SkyTime.new()
+	exact_time.time_mode = "game"
 	var summer_jd: float = exact_time.resolve_jd_utc("summer", false, 0.0)
 	check.call(absf(summer_jd - SkyMath.julian_date(2026, 7, 17, 20, 0, 0.0, 0)) < 1e-6, "Game summer 22:00 CEST is exactly 20:00 UTC (got %.6f)" % summer_jd)
 	var winter_jd: float = exact_time.resolve_jd_utc("winter", false, 0.0)
@@ -354,12 +357,14 @@ static func _time_checks(check: Callable) -> void:
 	check.call(SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date(2026, 10, 25, 1, 0, 0.0, 0)) == 60, "CET resumes at 01:00 UTC on the last Sunday of October")
 	# Winter -> spring under season_auto flows forward with no year jump.
 	var cycle_time = SkyTime.new()
+	cycle_time.time_mode = "game"
 	var late_winter: float = cycle_time.resolve_jd_utc("winter", true, 0.999)
 	var early_spring: float = cycle_time.resolve_jd_utc("spring", true, 0.001)
 	check.call(early_spring > late_winter and early_spring - late_winter < 1.0, "season_auto winter->spring is continuous (no backward year jump)")
 	# The same wrap while PAUSED still advances the cycle tracking, so
 	# unpausing lands just after the frozen winter end, not a year back.
 	var paused_cycle = SkyTime.new()
+	paused_cycle.time_mode = "game"
 	paused_cycle.time_paused = true
 	var frozen_winter_end: float = paused_cycle.resolve_jd_utc("winter", true, 0.999)
 	paused_cycle.resolve_jd_utc("spring", true, 0.0)
@@ -368,6 +373,7 @@ static func _time_checks(check: Callable) -> void:
 	check.call(unfrozen_spring > frozen_winter_end and unfrozen_spring - frozen_winter_end < 1.0, "Unpausing after a paused winter->spring wrap never jumps back a year")
 	# Midnight crossing by elapsed simulated seconds stays continuous.
 	var flow_time = SkyTime.new()
+	flow_time.time_mode = "game"
 	flow_time.night_hour = 23.9
 	var flow_before: float = flow_time.resolve_jd_utc("summer", false, 0.0)
 	flow_time.advance(720.0, false)
@@ -402,6 +408,7 @@ static func _time_checks(check: Callable) -> void:
 		var window_start := SkyMath.julian_date(int(start_fields[0]), int(start_fields[1]), int(start_fields[2]), 0, 0, 0.0, 0)
 		var civil_target := SkyMath.julian_date(int(case[1]), int(case[2]), int(case[3]), int(case[4]), int(case[5]), 0.0, 0)
 		var dst_time = SkyTime.new()
+		dst_time.time_mode = "game"
 		dst_time.night_hour = 0.0
 		dst_time.game_elapsed_seconds = (civil_target - window_start) * 86400.0
 		var resolved: float = dst_time.resolve_jd_utc(case[0], true, 0.0)
@@ -591,6 +598,7 @@ static func _renderer_checks(check: Callable, catalog) -> void:
 		var fast_sky = AstronomicalSky.new()
 		fast_sky.catalog = catalog
 		fast_sky.state = SkyState.new()
+		fast_sky.state.time_mode = "game"
 		fast_sky.mesh_instance = MeshInstance3D.new()
 		fast_sky.set_renderer_kind("standard")
 		var held_identity := false
@@ -1199,6 +1207,7 @@ static func _daylight_checks(check: Callable) -> void:
 	# Deterministic progress accumulation: variable deltas over ten
 	# 20-minute days agree with the analytic sum far below one second.
 	var clock = SkyTime.new()
+	clock.time_mode = "game"
 	clock.set_clock_progress(0.37)
 	var total_seconds := 0.0
 	var seed := 12345
@@ -1226,6 +1235,7 @@ static func _daylight_checks(check: Callable) -> void:
 	# returned to the same cycle's start, ~a day backwards.
 	for season_auto_now in [true, false]:
 		var wrap_time = SkyTime.new()
+		wrap_time.time_mode = "game"
 		wrap_time.clock_mode = "auto"
 		wrap_time.set_clock_progress(0.999)
 		var wdate: Array = wrap_time.clock_civil_date("summer", season_auto_now, 0.5)
@@ -1257,6 +1267,7 @@ static func _daylight_checks(check: Callable) -> void:
 	# 2026-06-01..09-01 (92 days): fraction 0.10 sits on Jun 10,
 	# fraction 0.50 on Jul 17.
 	var rule_time = SkyTime.new()
+	rule_time.time_mode = "game"
 	rule_time.clock_mode = "auto"
 	rule_time.set_clock_progress(0.99)
 	var rule_wraps1: int = rule_time.add_clock_progress(0.02, "summer", true, 0.10)
@@ -1761,3 +1772,104 @@ static func _night_floor_checks(check: Callable) -> void:
 	check.call(down_ratio >= 1.10 and down_ratio <= 1.25, "Moon-down night floor rises by at most 25%% (ratio %.3f)" % down_ratio)
 	check.call(float(full_night["ambient_energy"]) > float(new_night["ambient_energy"]) + 0.05, "Full Moon still clearly brighter than new Moon (%.3f vs %.3f)" % [float(full_night["ambient_energy"]), float(new_night["ambient_energy"])])
 	check.call(new_night["ambient_color"] == Color("7b95c4") and (new_night["sky_top"] as Color).b > (new_night["sky_top"] as Color).r, "New-Moon night keeps the cold blue ambient and sky")
+
+
+## Sky Date (fresh-install default + local date + session offset):
+## a bare SkyTime/SkyState and a missing preferences file start from
+## "real_date_game_time", an existing file that stores "game" is
+## preserved verbatim, the civil date near local midnight follows
+## the LOCAL day (23:30 UTC = 00:30 CET next day, 01:30 CEST next
+## day in summer), the session offset shifts the hybrid base date
+## (clamped, never persisted) while manual phases and the automatic
+## cycle keep working on the shifted date, and the legacy
+## no-clock branch resolves on the same shifted local date.
+static func _sky_date_checks(check: Callable) -> void:
+	var bare_time = SkyTime.new()
+	check.call(bare_time.time_mode == "real_date_game_time" and bare_time.date_offset_days == 0, "Fresh SkyTime defaults to real_date_game_time at offset 0 (got %s, %d)" % [bare_time.time_mode, bare_time.date_offset_days])
+	var bare_state = SkyState.new()
+	check.call(bare_state.time_mode == "real_date_game_time" and bare_state.date_offset_days == 0, "Fresh SkyState defaults to real_date_game_time at offset 0")
+	check.call(str(GraphicsSettings.sky_defaults().get("sky_time_mode", "")) == "real_date_game_time", "Fresh-install GraphicsSettings default sky_time_mode is real_date_game_time")
+	var directory := OS.get_cache_dir().path_join("vlacky-sky-date-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(directory)
+	var legacy_path := directory.path_join("legacy.cfg")
+	check.call(GraphicsSettings.save_sky(legacy_path, {"sky_time_mode": "game"}) == OK, "Legacy preferences with sky_time_mode=game save (temp dir)")
+	check.call(str(GraphicsSettings.load_sky(legacy_path).get("sky_time_mode", "")) == "game", "Existing saved sky_time_mode=game is preserved, never migrated")
+	var no_key_path := directory.path_join("no-key.cfg")
+	check.call(GraphicsSettings.save_sky(no_key_path, {"sky_mode": "classic"}) == OK, "Preferences without the time-mode key save (temp dir)")
+	check.call(str(GraphicsSettings.load_sky(no_key_path).get("sky_time_mode", "")) == "real_date_game_time", "A missing sky_time_mode key yields real_date_game_time")
+	check.call(str(GraphicsSettings.load_sky(directory.path_join("missing.cfg")).get("sky_time_mode", "")) == "real_date_game_time", "A missing preferences file yields real_date_game_time")
+	DirAccess.remove_absolute(legacy_path)
+	DirAccess.remove_absolute(no_key_path)
+	DirAccess.remove_absolute(directory)
+	# Local date near midnight: 23:30 UTC is already the NEXT local
+	# day at +01:00 (and at CEST +02:00 in summer) — never the UTC day.
+	var holder := {"unix": SkyMath.unix_from_calendar(2026, 1, 15, 23, 30, 0.0, 0)}
+	for mode in ["real", "real_date_game_time"]:
+		var local_time = SkyTime.new()
+		local_time.time_mode = mode
+		local_time.real_now_provider = func() -> float: return float(holder["unix"])
+		local_time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+		check.call(local_time.local_today_date() == [2026, 1, 16], "23:30 UTC at +01:00 resolves to the local next day in the %s source (got %s)" % [mode, str(local_time.local_today_date())])
+		check.call(local_time._base_civil_date("summer", false, 0.5) == [2026, 1, 16], "Base civil date near midnight is the local day in the %s source" % mode)
+	holder["unix"] = SkyMath.unix_from_calendar(2026, 7, 15, 23, 30, 0.0, 0)
+	var cest_time = SkyTime.new()
+	cest_time.time_mode = "real_date_game_time"
+	cest_time.real_now_provider = func() -> float: return float(holder["unix"])
+	cest_time.real_offset_provider = func(unix_sec: float) -> int: return SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date_from_unix(unix_sec))
+	check.call(cest_time.local_today_date() == [2026, 7, 16], "23:30 UTC at CEST resolves to the local next day (got %s)" % str(cest_time.local_today_date()))
+	# The session offset shifts the hybrid base date and nothing else.
+	holder["unix"] = SkyMath.unix_from_calendar(2026, 1, 15, 23, 30, 0.0, 0)
+	var shifted = SkyTime.new()
+	shifted.real_now_provider = func() -> float: return float(holder["unix"])
+	shifted.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	shifted.date_offset_days = 5
+	check.call(shifted._base_civil_date("summer", false, 0.5) == [2026, 1, 21], "date_offset_days +5 shifts the hybrid base date (got %s)" % str(shifted._base_civil_date("summer", false, 0.5)))
+	shifted.date_offset_days = -3
+	check.call(shifted._base_civil_date("summer", false, 0.5) == [2026, 1, 13], "date_offset_days -3 shifts back across the month edge (got %s)" % str(shifted._base_civil_date("summer", false, 0.5)))
+	shifted.date_offset_days = 99999
+	check.call(shifted.date_offset_days == 3660, "date_offset_days clamps to +3660 (got %d)" % shifted.date_offset_days)
+	shifted.date_offset_days = -99999
+	check.call(shifted.date_offset_days == -3660, "date_offset_days clamps to -3660 (got %d)" % shifted.date_offset_days)
+	var proxy_state = SkyState.new()
+	proxy_state.date_offset_days = 7
+	check.call(proxy_state.time.date_offset_days == 7 and proxy_state.date_offset_days == 7, "SkyState proxies date_offset_days to SkyTime")
+	check.call(not proxy_state.to_dict().has("date_offset_days"), "date_offset_days is not persisted in SkyState.to_dict")
+	proxy_state.from_dict({"date_offset_days": 9})
+	check.call(proxy_state.date_offset_days == 7, "from_dict ignores a stored date_offset_days (session-only)")
+	# Legacy branch (no day clock): local date + offset at night hour.
+	var legacy = SkyTime.new()
+	legacy.real_now_provider = func() -> float: return float(holder["unix"])
+	legacy.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	legacy.night_hour = 22.0
+	legacy.date_offset_days = 2
+	var legacy_jd: float = legacy.resolve_jd_utc("summer", false, 0.0)
+	var legacy_expected := SkyMath.julian_date(2026, 1, 18, 22, 0, 0.0, 60)
+	check.call(absf(legacy_jd - legacy_expected) < 1e-9, "Legacy hybrid resolves on the shifted LOCAL date at the night hour (got %.6f, want %.6f)" % [legacy_jd, legacy_expected])
+	# Manual phases and the automatic cycle work on the shifted date.
+	var ev_prev: Dictionary = SunMoon.sun_events(2026, 1, 20, 49.0, 16.0, 60, true)
+	var ev_cur: Dictionary = SunMoon.sun_events(2026, 1, 21, 49.0, 16.0, 60, true)
+	var ev_next: Dictionary = SunMoon.sun_events(2026, 1, 22, 49.0, 16.0, 60, true)
+	var bounds: Array = SkyTime.cycle_boundaries(ev_prev, ev_cur, ev_next)
+	var day_time = SkyTime.new()
+	day_time.real_now_provider = func() -> float: return float(holder["unix"])
+	day_time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	day_time.date_offset_days = 5
+	check.call(day_time.clock_civil_date("summer", false, 0.5) == [2026, 1, 21], "Day clock sits on the shifted date (got %s)" % str(day_time.clock_civil_date("summer", false, 0.5)))
+	day_time.set_clock_events("shifted", ev_cur, ev_prev, ev_next)
+	day_time.clock_mode = "manual"
+	day_time.set_manual_phase("night")
+	check.call(not bounds.is_empty() and absf((day_time.manual_anchor_jd() - (float(bounds[0]) - 90.0 / 1440.0)) * 86400.0) < 2.0, "Manual Night anchors on the shifted date's events")
+	day_time.clock_mode = "auto"
+	day_time.set_clock_progress(0.5)
+	var auto_jd: float = day_time.resolve_jd_utc("summer", false, 0.5)
+	check.call(is_finite(auto_jd) and auto_jd >= float(bounds[0]) and auto_jd <= float(bounds[bounds.size() - 1]), "Automatic cycle resolves inside the shifted date's cycle")
+	day_time.set_clock_progress(0.999)
+	var wraps: int = day_time.add_clock_progress(0.002, "summer", false, 0.5)
+	check.call(wraps == 1 and day_time.clock_civil_date("summer", false, 0.5) == [2026, 1, 22], "Automatic wrap rolls forward from the shifted date (got %s)" % str(day_time.clock_civil_date("summer", false, 0.5)))
+	# Live preview shift moves the resolved JD by whole days.
+	day_time.set_clock_progress(0.5)
+	var plain_jd: float = day_time.resolve_jd_utc("summer", false, 0.5)
+	day_time.live_preview_shift_days = 2.0
+	var preview_jd: float = day_time.resolve_jd_utc("summer", false, 0.5)
+	check.call(absf((preview_jd - plain_jd) - 2.0) < 1e-9, "Live preview shift moves the JD smoothly by whole days")
+	day_time.live_preview_shift_days = 0.0

@@ -8,6 +8,7 @@ const Probe := preload("res://scripts/cpu_probe.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
+const SkyDateBar := preload("res://scripts/view3d/sky_date_bar.gd")
 const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
@@ -149,6 +150,10 @@ var _cab_picker: CabPicker
 ## Sky Explorer observation mode (Etapa IV-C); built in _ready, inert
 ## while inactive.
 var _explorer
+## Child-friendly Sky Date control (Moon entry button + year card):
+## built in _ready, routed manually like the cab picker, active in
+## landscape, cab and Planetarium alike.
+var _sky_date_bar
 ## Android Back session guard: quit_on_go_back saved at entry and
 ## restored deferred at exit; the session counter keeps a stale
 ## deferred restore from clobbering a re-entered session's value, and
@@ -288,6 +293,9 @@ func _ready() -> void:
 	_controls.add_child(_notice)
 	_notice.hide()
 	_build_env_panel()
+	_sky_date_bar = SkyDateBar.new(self)
+	_sky_date_bar.opened_changed.connect(_on_sky_date_bar_opened_changed)
+	_controls.add_child(_sky_date_bar)
 	view.build_progress_changed.connect(_set_notice_progress)
 	container.hide()
 	_look_reset.hide()
@@ -320,10 +328,12 @@ func cancel_input(close_popovers := true) -> void:
 	if close_popovers:
 		if is_instance_valid(_cab_picker): _cab_picker.close()
 		_close_env_panel()
+		_close_sky_date_bar()
 
 
 ## Read-only input state for `Main.input_state_snapshot()` and diagnostics.
 func input_state_snapshot() -> Dictionary:
+	var bar_snap: Dictionary = _sky_date_bar.snapshot() if is_instance_valid(_sky_date_bar) else {}
 	return {
 		"mode": mode,
 		"preparing": preparing,
@@ -332,9 +342,57 @@ func input_state_snapshot() -> Dictionary:
 		"cab_pointer": _cab_picker._pointer if is_instance_valid(_cab_picker) else -2,
 		"hud_pointer": _hud_pointer,
 		"sky_explorer": _explorer.snapshot() if _explorer != null else {},
+		"sky_date_bar_open": bool(bar_snap.get("opened", false)),
+		"sky_date_bar_pointer": int(bar_snap.get("pointer", -2)),
+		"sky_date_bar_scrubbing": bool(bar_snap.get("scrubbing", false)),
 		"drag_mouse": _drag_mouse,
 		"touches": _touches.duplicate(),
 	}
+
+
+func _sky_date_bar_open() -> bool:
+	return is_instance_valid(_sky_date_bar) and _sky_date_bar.opened
+
+
+func _close_sky_date_bar() -> void:
+	if is_instance_valid(_sky_date_bar) and _sky_date_bar.opened:
+		_sky_date_bar.close()
+
+
+## The Sky Date bar opened or closed: opening closes the rival
+## popovers; either way the bottom row is rebuilt (hidden cleanly
+## under the open card in landscape/cab, restored on close).
+func _on_sky_date_bar_opened_changed(is_open: bool) -> void:
+	if is_open:
+		_close_env_panel()
+		if is_instance_valid(_cab_picker):
+			_cab_picker.close()
+	if is_instance_valid(_cab_picker) and active():
+		_refresh_cab_picker()
+	else:
+		_resize()
+	if not is_open:
+		# The refresh above ran while the vehicle row was still
+		# hidden under the card (the auto button reads the slower
+		# button's visibility, and the look-reset button is only
+		# re-shown by mode entry): restore both now that _resize
+		# has brought the row back.
+		if mode == CAB and not _explorer_on():
+			_look_reset.visible = true
+		_auto_button.visible = _slower_button.visible and world.vehicle_auto_state(subject_id) >= 0 and mode == CAB
+
+
+## While the bar is open outside the Planetarium the whole bottom
+## row (mode buttons, vehicle row, cab selector) hides so the card
+## sits cleanly at bottom centre with zero overlap.
+func _apply_sky_date_bar_bottom_hiding() -> void:
+	if not _sky_date_bar_open() or _explorer_on():
+		return
+	for button in [_bird_button, _cab_button, _look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button]:
+		if button != null:
+			button.hide()
+	if is_instance_valid(_cab_picker):
+		_cab_picker.visible = false
 
 
 func set_shadows_enabled(enabled: bool) -> void:
@@ -401,7 +459,13 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	container.visible = shown
 	_look_reset.visible = mode == CAB
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
-	if shown and show_game_toolbar: _mark_overlay(world._toolbar)
+	if shown and show_game_toolbar:
+		_mark_overlay(world._toolbar)
+		# The parent sky panel (CanvasLayer 30) must survive the
+		# 3D canvas cull mask too, or Obloha opened from the 3D
+		# toolbar would be invisible while still consuming taps.
+		if world.get("_sky_panel") != null:
+			_mark_overlay(world._sky_panel)
 	if not show_game_toolbar: world._toolbar.visible = not shown
 	# The 2D world keeps simulating; only its drawing is culled in 3D.
 	get_viewport().canvas_cull_mask = OVERLAY_BIT if shown else ALL_LAYERS
@@ -559,7 +623,7 @@ func _refresh_cab_picker() -> void:
 	if _subject_is_boat(): _chase_button.tooltip_text = "Pohled z loďky" if world.chase_camera else "Pohled zpoza loďky"
 	elif _subject_is_figure(): _chase_button.tooltip_text = "Pohled postavičky" if world.chase_camera else "Pohled za postavičkou"
 	else: _chase_button.tooltip_text = "Pohled z kabiny" if world.chase_camera else "Pohled zpoza vozidla"
-	_cab_picker.visible = active() and _cab_picker.has_choices() and not _explorer_on()
+	_cab_picker.visible = active() and _cab_picker.has_choices() and not _explorer_on() and not _sky_date_bar_open()
 	_sync_drive_button()
 	if not _cab_picker.visible: _cab_picker.close()
 	_resize()
@@ -572,6 +636,7 @@ func _toggle_cab_picker() -> void:
 		return
 	world._toolbar.close_menus()
 	_close_env_panel()
+	_close_sky_date_bar()
 	_refresh_cab_picker()
 	_cab_picker.open()
 
@@ -666,6 +731,7 @@ func _toggle_env_panel() -> void:
 	if not active() or preparing: return
 	_env_open = not _env_open
 	if _env_open:
+		_close_sky_date_bar()
 		_cab_picker.close()
 		_env_clock = 1.0
 		_update_env_panel(0.0)
@@ -713,6 +779,7 @@ func _clear_local_input() -> void:
 	_hud_pointer = -2
 	_hud_button = null
 	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
+	if is_instance_valid(_sky_date_bar): _sky_date_bar.cancel_pointer()
 
 
 ## Any open menu surface that owns the screen corners: the Environment
@@ -825,6 +892,7 @@ func begin_camera_override() -> Dictionary:
 	if world != null and world._cinema:
 		world._stop_cinema()
 	_close_env_panel()
+	_close_sky_date_bar()
 	if is_instance_valid(_cab_picker):
 		_cab_picker.close()
 	var snapshot := capture_camera_snapshot()
@@ -996,6 +1064,7 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 func _process(delta: float) -> void:
 	_update_env_panel(delta)
 	if _explorer != null: _explorer.refresh_entry()
+	if is_instance_valid(_sky_date_bar): _sky_date_bar.refresh_entry()
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
@@ -1245,6 +1314,12 @@ func _input(event: InputEvent) -> void:
 	# offered the event only further down, after the open popovers
 	# (toolbar menus, cab picker, environment) had their claim, so
 	# the star can never steal a tap meant for a menu (review P1 #3).
+	# The Sky Date bar claims its entry/card first in the
+	# Planetarium too (its entry sits under the telescope slot and
+	# an open card owns Escape/Back before the explorer leaves).
+	if is_instance_valid(_sky_date_bar) and _sky_date_bar.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _explorer_on() and _explorer.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1256,6 +1331,7 @@ func _input(event: InputEvent) -> void:
 		if world._toolbar.contains(toolbar_point) or under_menu:
 			if _cab_picker.opened: _cab_picker.close()
 			_close_env_panel()
+			_close_sky_date_bar()
 			cancel_input(false)
 			return
 	# A same-finger press the 3D view claims (picker, HUD, camera) whose
@@ -1495,6 +1571,7 @@ func _pick_cab(position: Vector2) -> void:
 
 
 func _blocked(position: Vector2) -> bool:
+	if is_instance_valid(_sky_date_bar) and _sky_date_bar.hit_test(position): return true
 	if input_blocker.is_valid() and input_blocker.call(position): return true
 	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
 	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
@@ -1526,7 +1603,12 @@ func _notification(what: int) -> void:
 	# auto_accept_quit is NEVER touched: Main owns it (false, so
 	# every close runs _close_and_save). Outside the explorer
 	# nothing changes: Back still quits through Main.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and _sky_date_bar_open():
+		# One Back step: close the Sky Date card first, never leave
+		# the Planetarium (or quit) on the same press.
+		get_viewport().set_input_as_handled()
+		_sky_date_bar.close()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
 		get_viewport().set_input_as_handled()
 		_explorer.handle_go_back()
 
@@ -1739,6 +1821,9 @@ func _resize() -> void:
 		if show_game_toolbar and _env_button != null:
 			explorer_top = world._toolbar.home_rect().end.y + (12.0 + 52.0 + 12.0) * scale
 		_explorer.layout(size, scale, explorer_top)
+	if is_instance_valid(_sky_date_bar):
+		_sky_date_bar.layout(size, scale)
+		_apply_sky_date_bar_bottom_hiding()
 
 
 func _mark_overlay(node: Node) -> void:

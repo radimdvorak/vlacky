@@ -9,7 +9,7 @@ extends CanvasLayer
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const BODY_TOP := 64.0
 const BODY_FOOT := 76.0
-const CONTENT_HEIGHT := 1348.0
+const CONTENT_HEIGHT := 1452.0
 const TAP_DISTANCE := 16.0
 ## Zeměpisné předvolby: výchozí střední Evropa a tři srovnávací šířky na
 ## stejném poledníku 16° v. d., aby se měnila jen šířka.
@@ -217,37 +217,43 @@ func _relayout() -> void:
 	for index in 4:
 		var minutes_cell := (bw - 20.0) / 4.0
 		_targets["day_minutes_%d" % [10, 20, 40, 60][index]] = _row(index * (minutes_cell + 6.0), 538, minutes_cell, 44)
-	# Time source and the custom date/time steppers.
-	var source_cell := (bw - 14.0) / 3.0
-	for index in 3:
-		_targets["time_%s" % ["game", "real", "custom"][index]] = _row(index * (source_cell + 6.0), 616, source_cell, 44)
+	# Time source (all four modes in a clean 2x2 grid so the Czech
+	# labels never clip) and the custom date/time steppers. Every row
+	# below the source grid shifted down by the grid's extra row.
+	var source_cell := (bw - 8.0) * 0.5
+	for index in 4:
+		_targets["time_%s" % ["real_date_game_time", "game", "real", "custom"][index]] = _row((index % 2) * (source_cell + 6.0), 616 + (index / 2) * 52, source_cell, 44)
 	var step_cell := (bw - 20.0) / 4.0
 	for index in 4:
-		_targets[["custom_day_minus", "custom_day_plus", "custom_month_minus", "custom_month_plus"][index]] = _row(index * (step_cell + 6.0), 696, step_cell, 44)
-	_targets["custom_hour_minus"] = _row(0, 748, bw * 0.5 - 3.0, 44)
-	_targets["custom_hour_plus"] = _row(bw * 0.5 + 3.0, 748, bw * 0.5 - 3.0, 44)
-	_targets["seasonal_length"] = _row(0, 800, bw, 44)
-	_targets["sky_pause"] = _row(0, 852, bw, 44)
+		_targets[["custom_day_minus", "custom_day_plus", "custom_month_minus", "custom_month_plus"][index]] = _row(index * (step_cell + 6.0), 748, step_cell, 44)
+	_targets["custom_hour_minus"] = _row(0, 800, bw * 0.5 - 3.0, 44)
+	_targets["custom_hour_plus"] = _row(bw * 0.5 + 3.0, 800, bw * 0.5 - 3.0, 44)
+	var today_cell := (bw - 14.0) / 3.0
+	_targets["custom_today"] = _row(0, 852, today_cell, 44)
+	_targets["custom_year_minus"] = _row(today_cell + 6.0, 852, today_cell, 44)
+	_targets["custom_year_plus"] = _row(2.0 * (today_cell + 6.0), 852, today_cell, 44)
+	_targets["seasonal_length"] = _row(0, 904, bw, 44)
+	_targets["sky_pause"] = _row(0, 956, bw, 44)
 	# Place presets and fine latitude/longitude steps.
 	var preset_cell := (bw - 8.0) * 0.5
 	for index in 4:
-		_targets["preset_%s" % PRESETS.keys()[index]] = _row((index % 2) * (preset_cell + 6.0), 930 + (index / 2) * 52, preset_cell, 44)
-	_targets["lat_minus"] = _row(bw - 170, 1034, 80, 44)
-	_targets["lat_plus"] = _row(bw - 80, 1034, 80, 44)
-	_targets["lon_minus"] = _row(bw - 170, 1086, 80, 44)
-	_targets["lon_plus"] = _row(bw - 80, 1086, 80, 44)
+		_targets["preset_%s" % PRESETS.keys()[index]] = _row((index % 2) * (preset_cell + 6.0), 1034 + (index / 2) * 52, preset_cell, 44)
+	_targets["lat_minus"] = _row(bw - 170, 1138, 80, 44)
+	_targets["lat_plus"] = _row(bw - 80, 1138, 80, 44)
+	_targets["lon_minus"] = _row(bw - 170, 1190, 80, 44)
+	_targets["lon_plus"] = _row(bw - 80, 1190, 80, 44)
 	# Etapa I development row: season comparison for sky checks. (The
 	# legacy night hour is gone: after II-C the phase anchors override
 	# it, so it would only pretend to move the sky.)
 	for index in 4:
 		var season_cell := (bw - 20.0) / 4.0
-		_targets["season_%s" % ["spring", "summer", "autumn", "winter"][index]] = _row(index * (season_cell + 6.0), 1164, season_cell, 44)
+		_targets["season_%s" % ["spring", "summer", "autumn", "winter"][index]] = _row(index * (season_cell + 6.0), 1268, season_cell, 44)
 	# Etapa IV-C: the observation-mode compass and the optional
 	# object names after a tap (default off).
-	_targets["compass"] = _row(0, 1244, bw * 0.5 - 3.0, 44)
-	_targets["names"] = _row(bw * 0.5 + 3.0, 1244, bw * 0.5 - 3.0, 44)
+	_targets["compass"] = _row(0, 1348, bw * 0.5 - 3.0, 44)
+	_targets["names"] = _row(bw * 0.5 + 3.0, 1348, bw * 0.5 - 3.0, 44)
 	# Etapa IV-D: spoken Czech names (default off; full-width row).
-	_targets["voice"] = _row(0, 1296, bw, 44)
+	_targets["voice"] = _row(0, 1400, bw, 44)
 	_targets["close"] = _at(width / s - 204, height / s - 64, 180, 48)
 	if _surface != null: _surface.queue_redraw()
 
@@ -312,6 +318,10 @@ func _activate(target: String) -> void:
 		_surface.queue_redraw()
 	elif target.begins_with("time_"):
 		state.time_mode = target.trim_prefix("time_")
+		if target == "time_real_date_game_time":
+			# Picking today's date starts cleanly at Today (the
+			# session offset is never persisted either way).
+			state.date_offset_days = 0
 		_changed()
 	elif target.begins_with("custom_"):
 		_step_custom(target)
@@ -363,6 +373,15 @@ func _step_custom(target: String) -> void:
 			var step := 1 if target == "custom_month_plus" else -1
 			month = clampi(month + step, 1, 12)
 			day = mini(day, state.time.days_in_month(year, month))
+		"custom_year_minus", "custom_year_plus":
+			var step := 1 if target == "custom_year_plus" else -1
+			year += step
+			day = mini(day, state.time.days_in_month(year, month))
+		"custom_today":
+			var today: Array = state.time.local_today_date()
+			state.set_custom_datetime(int(today[0]), int(today[1]), int(today[2]), state.custom_hour, state.custom_minute, state.custom_second, state.utc_offset_minutes)
+			_changed()
+			return
 		"custom_hour_minus":
 			state.set_custom_datetime(year, month, day, posmod(state.custom_hour - 1, 24), state.custom_minute, state.custom_second, state.utc_offset_minutes)
 			_changed()
@@ -469,37 +488,40 @@ func _paint() -> void:
 		var minutes: int = [10, 20, 40, 60][index]
 		_button("day_minutes_%d" % minutes, button_color, ink, surface_color, "%d min" % minutes, minutes_now == minutes, 16)
 	_label_in_body("Zdroj času", _row(0, 590, bw, 24), section_color, 16)
-	for index in 3:
-		var mode: String = ["game", "real", "custom"][index]
-		_button("time_%s" % mode, button_color, ink, surface_color, ["Herní", "Skutečný čas", "Vlastní"][index], state != null and state.time_mode == mode, 16)
+	for index in 4:
+		var mode: String = ["real_date_game_time", "game", "real", "custom"][index]
+		_button("time_%s" % mode, button_color, ink, surface_color, ["Dnešní datum", "Podle období", "Skutečný čas", "Vlastní"][index], state != null and state.time_mode == mode, 16)
 	if state != null:
-		_label_in_body("Vlastní datum a čas: %s" % _custom_text(state), _row(0, 668, bw, 24), ink, 16)
+		_label_in_body("Vlastní datum a čas: %s" % _custom_text(state), _row(0, 720, bw, 24), ink, 16)
 	for index in 4:
 		_button(["custom_day_minus", "custom_day_plus", "custom_month_minus", "custom_month_plus"][index], button_color, ink, surface_color, ["Den −1", "Den +1", "Měsíc −1", "Měsíc +1"][index], false, 15)
 	_button("custom_hour_minus", button_color, ink, surface_color, "Hodina −1", false, 15)
 	_button("custom_hour_plus", button_color, ink, surface_color, "Hodina +1", false, 15)
+	_button("custom_today", button_color, ink, surface_color, "Dnes", false, 16)
+	_button("custom_year_minus", button_color, ink, surface_color, "Rok −1", false, 15)
+	_button("custom_year_plus", button_color, ink, surface_color, "Rok +1", false, 15)
 	_button("seasonal_length", button_color, ink, surface_color, "Sezónní délka dne", state != null and state.seasonal_day_length, 17)
 	_button("sky_pause", button_color, ink, surface_color, "Pauza času oblohy", state != null and state.time_paused, 17)
-	_label_in_body("Zeměpisná poloha", _row(0, 904, bw, 24), section_color, 16)
+	_label_in_body("Zeměpisná poloha", _row(0, 1008, bw, 24), section_color, 16)
 	for key in PRESETS.keys():
 		var place: Array = PRESETS[key]
 		var chosen := state != null and is_equal_approx(state.latitude_deg, float(place[0])) and is_equal_approx(state.longitude_deg, float(place[1]))
 		_button("preset_%s" % key, button_color, ink, surface_color, PRESET_LABELS[key], chosen, 15)
 	if state != null:
-		_label_in_body("Šířka", _row(0, 1044, 110, 24), ink, 16)
-		_label_in_body(_lat_text(state.latitude_deg), _row(120, 1044, bw - 300, 24), ink, 16)
-		_label_in_body("Délka", _row(0, 1096, 110, 24), ink, 16)
-		_label_in_body(_lon_text(state.longitude_deg), _row(120, 1096, bw - 300, 24), ink, 16)
+		_label_in_body("Šířka", _row(0, 1148, 110, 24), ink, 16)
+		_label_in_body(_lat_text(state.latitude_deg), _row(120, 1148, bw - 300, 24), ink, 16)
+		_label_in_body("Délka", _row(0, 1200, 110, 24), ink, 16)
+		_label_in_body(_lon_text(state.longitude_deg), _row(120, 1200, bw - 300, 24), ink, 16)
 	_button("lat_minus", button_color, ink, surface_color, "−1°", false, 16)
 	_button("lat_plus", button_color, ink, surface_color, "+1°", false, 16)
 	_button("lon_minus", button_color, ink, surface_color, "−1°", false, 16)
 	_button("lon_plus", button_color, ink, surface_color, "+1°", false, 16)
-	_label_in_body("Období (vývoj)", _row(0, 1138, bw, 24), section_color, 16)
+	_label_in_body("Období (vývoj)", _row(0, 1242, bw, 24), section_color, 16)
 	var season_now := str(_world.get("_season")) if _world != null else ""
 	for index in 4:
 		var season: String = ["spring", "summer", "autumn", "winter"][index]
 		_button("season_%s" % season, button_color, ink, surface_color, ["Jaro", "Léto", "Podzim", "Zima"][index], season_now == season, 16)
-	_label_in_body("Pozorování oblohy", _row(0, 1216, bw, 24), section_color, 16)
+	_label_in_body("Pozorování oblohy", _row(0, 1320, bw, 24), section_color, 16)
 	_button("compass", button_color, ink, surface_color, "Kompas", state != null and state.compass, 17)
 	_button("names", button_color, ink, surface_color, "Názvy objektů", state != null and state.names_enabled, 17)
 	_button("voice", button_color, ink, surface_color, "Namluvené názvy", state != null and state.voice_enabled, 17)

@@ -53,6 +53,9 @@ func _run() -> void:
 	_group_begin("_sky_panel_3d_checks")
 	await _sky_panel_3d_checks()
 	_group_end()
+	_group_begin("_sky_date_bar_checks")
+	await _sky_date_bar_checks()
+	_group_end()
 	_group_begin("_sky_explorer_checks")
 	await _sky_explorer_checks()
 	_group_end()
@@ -100,6 +103,8 @@ func _day_clock_checks(toolbar) -> void:
 	_world.sky_state.latitude_deg = 49.0
 	_world.sky_state.longitude_deg = 16.0
 	_world.sky_state.seasonal_day_length = false
+	time.reset_cycle_floor("summer", false, 0.0)
+	_world._day_events_key = ""
 	_world._set_season("summer")
 	_world._set_day_phase("morning")
 	_check(_world._day_phase == "morning" and _world._evening and _world.world_state.lights_on, "Manual Morning in Main burns lamps")
@@ -400,6 +405,7 @@ func _sky_panel_3d_checks() -> void:
 	_world._open_sky_settings()
 	await process_frame
 	_check(panel.opened, "Advanced sky panel opens in 3D")
+	_check((panel._surface.visibility_layer & _world.view_mode.OVERLAY_BIT) != 0, "Sky panel is marked for the 3D overlay canvas (visible, not culled)")
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(panel._panel), "Sky panel fits the 3D viewport")
 	panel.press("preset_south")
 	_check(is_equal_approx(state.latitude_deg, -35.0) and is_equal_approx(state.longitude_deg, 16.0), "Sky panel preset works in 3D")
@@ -407,12 +413,295 @@ func _sky_panel_3d_checks() -> void:
 	var hour_before: int = state.custom_hour
 	panel.press("custom_hour_plus")
 	_check(state.time_mode == "custom" and state.custom_hour == posmod(hour_before + 1, 24), "Sky panel custom hour step works in 3D")
+	# The four time sources in a 2x2 grid; picking today's date also
+	# resets the session offset, and the custom row gains Dnes/Rok.
+	_check(panel.target_names().has("time_real_date_game_time") and panel.target_names().has("custom_today") and panel.target_names().has("custom_year_minus") and panel.target_names().has("custom_year_plus"), "Sky panel exposes all four time sources plus custom Dnes and Rok steppers")
+	var today_rect: Rect2 = panel.target_rect("time_real_date_game_time")
+	var game_rect: Rect2 = panel.target_rect("time_game")
+	var real_rect: Rect2 = panel.target_rect("time_real")
+	_check(is_equal_approx(today_rect.position.y, game_rect.position.y) and real_rect.position.y > today_rect.position.y + today_rect.size.y and is_equal_approx(today_rect.size.x, real_rect.size.x), "Sky panel time sources form a clean 2x2 grid")
+	state.date_offset_days = 5
+	panel.press("time_real_date_game_time")
+	_check(state.time_mode == "real_date_game_time" and state.date_offset_days == 0, "Sky panel Dnešní datum selects the hybrid source at Today")
+	panel.press("time_game")
+	_check(state.time_mode == "game", "Sky panel Podle období selects the game source")
+	panel.press("time_real")
+	_check(state.time_mode == "real", "Sky panel Skutečný čas select works in 3D")
+	state.set_custom_datetime(2028, 2, 29, 22, 30, 0.0, 60)
+	panel.press("custom_year_plus")
+	_check(state.custom_year == 2029 and state.custom_month == 2 and state.custom_day == 28, "Sky panel Rok +1 rolls the year and clamps Feb 29")
+	panel.press("custom_year_minus")
+	_check(state.custom_year == 2028 and state.custom_day == 28, "Sky panel Rok −1 rolls the year back")
+	panel.press("custom_today")
+	var local_today: Array = state.time.local_today_date()
+	_check(state.time_mode == "custom" and state.custom_year == int(local_today[0]) and state.custom_month == int(local_today[1]) and state.custom_day == int(local_today[2]), "Sky panel Dnes sets the custom date to today's local date")
 	panel.press("close")
 	_check(not panel.opened, "Sky panel closes in 3D")
 	state.latitude_deg = lat_before
 	state.longitude_deg = lon_before
 	state.time_mode = mode_before
 	_world._apply_sky_preference()
+
+
+## Sky Date bar: the Moon entry + year card in landscape, cab and
+## Planetarium — Main API defer/settle, tap steps with year
+## rollover, scrub preview without a Sun-events recomputation,
+## hold repeat, landmark jumps, rival popovers, Escape/Back
+## stepping, touch cancel/focus-out/multi-finger/emulation
+## cleanliness, and zero-overlap layout at tablet/phone/desktop
+## sizes. Deterministic local "today" is injected (2026-12-18).
+func _sky_date_bar_checks() -> void:
+	var SkyTime = preload("res://scripts/astronomy/sky_time.gd")
+	var view = _world.view_mode
+	var bar = view._sky_date_bar
+	var explorer = view._explorer
+	var state = _world.sky_state
+	var time = state.time
+	var phase_before: String = str(_world._day_phase)
+	var auto_before: bool = _world._day_auto
+	var minutes_before: int = _world._day_auto_minutes
+	var mode_before: String = state.time_mode
+	var offset_before: int = state.date_offset_days
+	var holder := {"unix": SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)}
+	time.real_now_provider = func() -> float: return float(holder["unix"])
+	time.real_offset_provider = func(unix_sec: float) -> int: return SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date_from_unix(unix_sec))
+	_check(_world.sky_local_today_date() == [2026, 12, 18], "Injected local today is 2026-12-18 (got %s)" % str(_world.sky_local_today_date()))
+	state.set_custom_datetime(2026, 1, 16, 21, 0, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(false, minutes_before)
+	_world._set_day_phase("night")
+	if view.mode == ViewMode.MAP:
+		_world.set_view_mode(ViewMode.LANDSCAPE)
+		await _settle()
+	for i in 60:
+		await process_frame
+		bar.refresh_entry()
+		if bar.entry_shown():
+			break
+	_check(bar.entry_shown(), "Sky Date entry shows in the landscape at night")
+	# Main API: defer keeps the loaded events, settle publishes them.
+	_world._refresh_day_light(true)
+	var events_key0: String = _world._day_events_key
+	var syncs0: int = _world._day_events_sync_count
+	var jd0: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_sky_date_offset(3, true)
+	var preview_armed: bool = _world._sky_date_preview_active
+	_check(state.time_mode == "real_date_game_time" and state.date_offset_days == 3 and preview_armed, "Deferred set switches to the hybrid source and arms the preview")
+	_check(_world._day_events_key == events_key0 and _world._day_events_sync_count == syncs0, "Deferred set does not recompute Sun events")
+	var jd_preview: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var shift_days := SkyMath.julian_date(2026, 12, 21, 12, 0, 0.0, 0) - SkyMath.julian_date(2026, 1, 16, 12, 0, 0.0, 0)
+	_check(absf((jd_preview - jd0) - shift_days) < 3600.0 / 86400.0, "Preview JD shifts by the whole-day distance to the target date")
+	_world.set_sky_date_offset(3, false)
+	_check(not _world._sky_date_preview_active and time.live_preview_shift_days == 0.0, "Settle clears the preview state")
+	_check(_world.sky_displayed_date() == [2026, 12, 21] and _world._day_events_key == _world._day_key_for_date([2026, 12, 21]), "Settle publishes the shifted date's Sun events (displayed %s)" % str(_world.sky_displayed_date()))
+	_check(not _world.is_sky_date_today() and _world._day_phase == "night" and not _world._day_auto, "Shifted date keeps the manual Night phase (no custom switch)")
+	_world.reset_sky_date_today()
+	_check(state.date_offset_days == 0 and _world.is_sky_date_today() and _world.sky_displayed_date() == [2026, 12, 18], "Reset returns to Today")
+	# Zero-overlap layout at tablet, phone and desktop sizes.
+	var original_size := root.size
+	for layout_size in [Vector2i(2000, 1200), Vector2i(2400, 1080), Vector2i(1280, 720)]:
+		root.size = layout_size
+		await process_frame
+		await process_frame
+		view._resize()
+		bar.refresh_entry()
+		var entry: Rect2 = bar.entry_rect()
+		var env_rect: Rect2 = view._env_button.get_global_rect()
+		_check(entry.size == Vector2(56, 56) and entry.position.y >= env_rect.end.y and is_equal_approx(entry.end.x, env_rect.end.x), "Entry is 56px under the right column at %s (entry %s, env %s)" % [str(layout_size), str(entry), str(env_rect)])
+		bar.open()
+		await process_frame
+		var card: Rect2 = bar.card_rect()
+		var visible_size := root.get_visible_rect().size
+		var inside := Rect2(Vector2.ZERO, visible_size).encloses(card)
+		_check(inside and card.end.y <= visible_size.y - 8.0 and card.position.y >= visible_size.y - card.size.y - 20.0, "Card fits with margins at %s (visible %s, card %s)" % [str(layout_size), str(visible_size), str(card)])
+		_check(not card.intersects(entry) and not card.intersects(env_rect), "Card overlaps neither entry nor Environment at %s" % str(layout_size))
+		_check(not view._bird_button.visible and not view._cab_button.visible, "Bottom mode row hides under the open card at %s" % str(layout_size))
+		bar.close()
+		await process_frame
+		_check(view._bird_button.visible, "Bottom mode row returns on close at %s" % str(layout_size))
+	root.size = original_size
+	await process_frame
+	await process_frame
+	view._resize()
+	bar.refresh_entry()
+	# Classic sky hides the entry entirely.
+	state.sky_mode = "classic"
+	_world._apply_sky_preference()
+	await process_frame
+	await process_frame
+	bar.refresh_entry()
+	_check(not bar.entry_shown() and not bar.opened, "Classic sky hides the Sky Date entry")
+	state.sky_mode = "astronomical"
+	_world._apply_sky_preference()
+	await process_frame
+	await process_frame
+	bar.refresh_entry()
+	_check(bar.entry_shown(), "Astronomical sky brings the Sky Date entry back")
+	# Open by tapping the entry; the bottom row hides cleanly.
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	_check(bar.opened and bool(view.input_state_snapshot().get("sky_date_bar_open")), "Entry tap opens the Sky Date card")
+	_check(not view._bird_button.visible and not view._cab_button.visible and not view._cab_picker.visible, "Open card hides bird/cab and the cab selector in landscape")
+	# Previous/next day taps (manual Night keeps working).
+	var jd_before: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_touch_tap(201, bar.prev_rect().get_center())
+	await process_frame
+	_check(state.date_offset_days == -1 and _world.sky_displayed_date() == [2026, 12, 17] and _world._day_phase == "night", "Previous-day tap shifts one day back, phase kept (displayed %s)" % str(_world.sky_displayed_date()))
+	var jd_prev: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((jd_before - jd_prev) * 86400.0 - 86400.0) < 600.0, "Previous-day tap moves the sky instant back a day (step %.1f s)" % ((jd_before - jd_prev) * 86400.0))
+	_touch_tap(202, bar.next_rect().get_center())
+	_touch_tap(203, bar.next_rect().get_center())
+	await process_frame
+	_check(state.date_offset_days == 1 and _world.sky_displayed_date() == [2026, 12, 19], "Next-day taps shift forward (displayed %s)" % str(_world.sky_displayed_date()))
+	_touch_tap(204, bar.today_rect().get_center())
+	await process_frame
+	_check(state.date_offset_days == 0 and _world.is_sky_date_today() and _world.sky_displayed_date() == [2026, 12, 18], "Today button resets to today")
+	# Year rollover in both directions.
+	var to_dec31: int = roundi(SkyMath.julian_date(2026, 12, 31, 12, 0, 0.0, 0) - SkyMath.julian_date(2026, 12, 18, 12, 0, 0.0, 0))
+	_world.set_sky_date_offset(to_dec31, false)
+	_touch_tap(205, bar.next_rect().get_center())
+	await process_frame
+	_check(_world.sky_displayed_date() == [2027, 1, 1], "Next day crosses the year boundary (displayed %s)" % str(_world.sky_displayed_date()))
+	_touch_tap(206, bar.prev_rect().get_center())
+	await process_frame
+	_check(_world.sky_displayed_date() == [2026, 12, 31], "Previous day crosses back over the year boundary")
+	_world.reset_sky_date_today()
+	# Seasonal landmark tap jumps to that season of the displayed year.
+	_touch_tap(207, (bar.landmark_rects()[2] as Rect2).get_center())
+	await process_frame
+	_check(_world.sky_displayed_date() == [2026, 7, 15], "Summer landmark jumps to Jul 15 (displayed %s)" % str(_world.sky_displayed_date()))
+	_world.reset_sky_date_today()
+	# Scrub: drags preview by JD shift only, release settles events.
+	var syncs_before: int = _world._day_events_sync_count
+	var key_before: String = _world._day_events_key
+	var jd_settled: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	# Scrub points stay clear of the landmark hit rects (the 15ths).
+	var scrub_start: Vector2 = bar._track_point([2026, 8, 20])
+	var scrub_mid: Vector2 = bar._track_point([2026, 5, 20])
+	_touch(210, true, scrub_start)
+	_check(bar._scrubbing and int(view.input_state_snapshot().get("sky_date_bar_pointer", -2)) == 210 and bool(view.input_state_snapshot().get("sky_date_bar_scrubbing")), "Track press starts a scrub owned by its pointer")
+	_check(_world.sky_displayed_date() == [2026, 8, 20] and _world._day_events_key == key_before and _world._day_events_sync_count == syncs_before, "Scrub previews the target date without recomputing Sun events (displayed %s)" % str(_world.sky_displayed_date()))
+	var jd_scrub: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var scrub_shift := SkyMath.julian_date(2026, 8, 20, 12, 0, 0.0, 0) - SkyMath.julian_date(2026, 12, 18, 12, 0, 0.0, 0)
+	_check(absf((jd_scrub - jd_settled) - scrub_shift) * 86400.0 < 3600.0, "Scrub preview moves the sky JD to the target date")
+	_drag(210, scrub_mid, scrub_mid - scrub_start)
+	_check(_world.sky_displayed_date() == [2026, 5, 20], "Scrub drag follows the finger to May 20 (displayed %s)" % str(_world.sky_displayed_date()))
+	# A second finger neither hijacks nor disturbs the scrub.
+	_touch(211, true, bar.next_rect().get_center())
+	_drag(211, bar.prev_rect().get_center(), Vector2(-40, 0))
+	_touch(211, false, bar.prev_rect().get_center())
+	_check(bar._pointer == 210 and bar._scrubbing and _world.sky_displayed_date() == [2026, 5, 20], "Second finger cannot hijack an owned scrub")
+	_touch(210, false, scrub_mid)
+	_check(not bar._scrubbing and bar._pointer == -2 and not _world._sky_date_preview_active and time.live_preview_shift_days == 0.0, "Scrub release settles and clears every preview flag")
+	_check(_world._day_events_key == _world._day_key_for_date([2026, 5, 20]), "Scrub release publishes the target date's events")
+	# Touch cancel reverts a scrub to its starting date.
+	var cancel_start: Vector2 = bar._track_point([2026, 11, 20])
+	_touch(212, true, cancel_start)
+	_drag(212, bar._track_point([2026, 2, 20]), Vector2(-80, 0))
+	_check(_world.sky_displayed_date() == [2026, 2, 20], "Scrub reaches Feb 20 before cancel (displayed %s)" % str(_world.sky_displayed_date()))
+	_touch(212, false, bar._track_point([2026, 2, 20]), true)
+	_check(not bar._scrubbing and bar._pointer == -2 and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 5, 20], "Touch cancel reverts the scrub to May 20 with no stale preview")
+	# Hold-to-repeat: aged holds step deferred, release settles once.
+	_world.reset_sky_date_today()
+	_touch(213, true, bar.next_rect().get_center())
+	bar._hold_next_msec = Time.get_ticks_msec() - 1
+	bar._process(0.0)
+	bar._hold_next_msec = Time.get_ticks_msec() - 1
+	bar._process(0.0)
+	_check(bar._hold_repeats == 2 and _world.sky_displayed_date() == [2026, 12, 20] and _world._sky_date_preview_active, "Held next button repeats days in preview (displayed %s)" % str(_world.sky_displayed_date()))
+	_touch(213, false, bar.next_rect().get_center())
+	_check(not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 20] and _world._day_events_key == _world._day_key_for_date([2026, 12, 20]), "Hold release settles the final date's events")
+	_world.reset_sky_date_today()
+	# Emulated (mouse-generated touch) events never reach the bar.
+	var emulation := InputEventMouseButton.new()
+	emulation.device = InputEvent.DEVICE_ID_EMULATION
+	emulation.button_index = MOUSE_BUTTON_LEFT
+	emulation.pressed = true
+	emulation.position = bar.entry_rect().get_center()
+	root.push_input(emulation, true)
+	var emulation_up := InputEventMouseButton.new()
+	emulation_up.device = InputEvent.DEVICE_ID_EMULATION
+	emulation_up.button_index = MOUSE_BUTTON_LEFT
+	emulation_up.pressed = false
+	emulation_up.position = bar.entry_rect().get_center()
+	root.push_input(emulation_up, true)
+	_check(bar.opened, "Emulated device events are ignored by the bar")
+	# Focus loss mid-scrub cancels cleanly (revert + close + settled).
+	_touch(214, true, bar._track_point([2026, 8, 20]))
+	view._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_check(not bar.opened and bar._pointer == -2 and not bar._scrubbing and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 18], "Focus-out cancels the scrub, closes the card and reverts to Today")
+	_touch(214, false, bar._track_point([2026, 8, 20]))
+	# Rival buttons: one tap on Environment closes the card and opens it.
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(not bar.opened and view._env_open, "Environment tap closes the card and opens the popover")
+	_escape_key()
+	await process_frame
+	await process_frame
+	_check(not view._env_open and view.mode == ViewMode.LANDSCAPE, "Escape closes the Environment popover first")
+	# Outside tap and Escape close the card without leaving 3D.
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	var outside_point := Vector2(root.get_visible_rect().size.x * 0.5, 150.0)
+	_tap(outside_point)
+	await process_frame
+	_check(not bar.opened and view._bird_button.visible, "Outside tap closes the card and restores the bottom row")
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	_escape_key()
+	await process_frame
+	_check(not bar.opened and view.mode == ViewMode.LANDSCAPE, "Escape closes the card before leaving 3D")
+	# Planetarium: entry under the telescope slot, card clears Back.
+	# (The cab leg lives in _sky_explorer_cab_checks, where the
+	# locomotive fixture exists.)
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(explorer.active, "Planetarium opens for the Sky Date checks")
+	for i in 30:
+		await process_frame
+		bar.refresh_entry()
+		if bar.entry_shown():
+			break
+	var telescope: Rect2 = explorer.telescope_rect()
+	var p_entry: Rect2 = bar.entry_rect()
+	_check(bar.entry_shown() and p_entry.position.y >= telescope.end.y and not p_entry.intersects(telescope) and not p_entry.intersects(explorer.compass_rect()), "Planetarium entry sits under the telescope slot (entry %s, telescope %s)" % [str(p_entry), str(telescope)])
+	_tap(p_entry.get_center())
+	await process_frame
+	var back_rect: Rect2 = explorer._rects["back"]
+	_check(bar.opened and explorer.active, "Card opens inside the Planetarium without leaving it")
+	_check(not bar.card_rect().intersects(back_rect) and not bar.card_rect().intersects(telescope) and not bar.card_rect().intersects(explorer.compass_rect()), "Planetarium card clears Back, telescope and compass (card %s, back %s)" % [str(bar.card_rect()), str(back_rect)])
+	_touch_tap(215, bar.next_rect().get_center())
+	await process_frame
+	_check(state.date_offset_days == 1, "Next-day tap works inside the Planetarium")
+	_escape_key()
+	await process_frame
+	_check(not bar.opened and explorer.active, "Escape closes the card first, Planetarium stays open")
+	_tap(p_entry.get_center())
+	await process_frame
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(not bar.opened and explorer.active, "Android Back closes the card first, Planetarium stays open")
+	_escape_key()
+	await process_frame
+	_check(not explorer.active, "Second Escape leaves the Planetarium")
+	# Clean snapshot after every gesture above.
+	var snap: Dictionary = view.input_state_snapshot()
+	_check(int(snap.get("sky_date_bar_pointer", -1)) == -2 and not bool(snap.get("sky_date_bar_scrubbing", true)) and not bool(snap.get("sky_date_bar_open", true)), "Input snapshot is clean after the Sky Date gestures")
+	_check_input_clean(view, "after Sky Date bar checks")
+	# Restore the incoming world exactly.
+	time.real_now_provider = Callable()
+	time.real_offset_provider = Callable()
+	_world.reset_sky_date_today()
+	state.time_mode = mode_before
+	state.date_offset_days = offset_before
+	_world._day_events_key = ""
+	_world._apply_sky_preference()
+	_world.set_day_auto(auto_before, minutes_before)
+	if not auto_before and str(_world._day_phase) != phase_before:
+		_world._set_day_phase(phase_before)
 
 
 ## Sky Explorer (Etapa IV-C): the entry star's visibility rules
@@ -1047,6 +1336,21 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_touch_tap(5, view._look_reset.get_global_rect().get_center())
 	await process_frame
 	_check(is_equal_approx(view._look_yaw, 0.0), "Forward-look button works after the cab return")
+	# Sky Date bar in the cab: entry under the star, the whole
+	# vehicle row hides under the open card and returns on close.
+	var cab_bar = view._sky_date_bar
+	for i in 60:
+		await process_frame
+		cab_bar.refresh_entry()
+		if cab_bar.entry_shown():
+			break
+	_check(cab_bar.entry_shown() and view.mode == ViewMode.CAB, "Sky Date entry shows in the cab")
+	_tap(cab_bar.entry_rect().get_center())
+	await process_frame
+	_check(cab_bar.opened and not view._chase_button.visible and not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._look_reset.visible and not view._bird_button.visible and not view._cab_button.visible and not view._cab_picker.visible, "Open card hides the whole vehicle row in the cab")
+	_escape_key()
+	await process_frame
+	_check(not cab_bar.opened and view._chase_button.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._look_reset.visible and view._cab_picker.visible, "Closing the card restores the vehicle row in the cab")
 	# VIII-C0 bug 2: a finger held on the cab camera when a second finger
 	# taps the entry star; the held finger's release inside the
 	# planetarium never reaches ViewMode._gesture, so the stale entry

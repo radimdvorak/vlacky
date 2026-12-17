@@ -153,17 +153,28 @@ func layout(size: Vector2, scale: float, top_y: float) -> void:
 	var margin := 12.0 * s
 	var entry_x := size.x - unit - margin
 	_rects["entry"] = Rect2(entry_x, top_y, unit, unit)
-	# In-mode column at the right edge: compass disc, then the three
-	# small slots under it. The return button sits bottom-left.
+	# In-mode column at the right edge: compass disc, then the small
+	# slots under it (the Sky Date entry sits under the telescope
+	# slot). On short screens the whole column shrinks a little so
+	# compass + every slot + the date entry fit above the bottom
+	# margin; at normal heights the sizes are unchanged.
 	var compass_d := 116.0 * s
+	var slot := 56.0 * s
+	var gap := 10.0 * s
+	var column_h := margin + compass_d + gap + 4.0 * slot + 3.0 * gap + 12.0 * s + 56.0 * s
+	var limit := size.y - margin
+	if column_h > limit and column_h > 0.0:
+		var factor := clampf(limit / column_h, 0.45, 1.0)
+		compass_d *= factor
+		slot *= factor
+		gap *= factor
 	var compass_rect := Rect2(size.x - compass_d - margin, margin, compass_d, compass_d)
 	_rects["compass"] = compass_rect
-	var slot := 56.0 * s
 	var slot_x := compass_rect.end.x - slot
-	var slot_y := compass_rect.end.y + 10.0 * s
+	var slot_y := compass_rect.end.y + gap
 	for name in ["compass_toggle", "lines", "pictures", "telescope"]:
 		_rects[name] = Rect2(slot_x, slot_y, slot, slot)
-		slot_y += slot + 10.0 * s
+		slot_y += slot + gap
 	var back := 76.0 * s
 	_rects["back"] = Rect2(margin, size.y - back - margin, back, back)
 	if _overlay != null:
@@ -176,6 +187,10 @@ func compass_rect() -> Rect2:
 
 func entry_rect() -> Rect2:
 	return _rects.get("entry", Rect2())
+
+
+func telescope_rect() -> Rect2:
+	return _rects.get("telescope", Rect2())
 
 
 ## The IV-A/B constellation API lives on AstronomicalSky (set_* write
@@ -656,6 +671,8 @@ func _telescope_on() -> bool:
 func open_telescope() -> bool:
 	if not active:
 		return false
+	if _vm != null and _vm.has_method("_close_sky_date_bar"):
+		_vm._close_sky_date_bar()
 	_stop_voice()
 	if _telescope == null:
 		_telescope = SkyTelescope.new(self)

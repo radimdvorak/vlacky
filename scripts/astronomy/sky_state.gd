@@ -111,6 +111,12 @@ var custom_second: float:
 var seasonal_day_length: bool:
 	get: return time.seasonal_day_length
 	set(value): time.seasonal_day_length = value
+## Session-only whole-day shift of today's local date in the
+## "real_date_game_time" source (the 3D Sky Date bar). Deliberately
+## absent from to_dict/from_dict: the next launch starts on Today.
+var date_offset_days: int:
+	get: return time.date_offset_days
+	set(value): time.date_offset_days = value
 
 
 func is_astronomical() -> bool:

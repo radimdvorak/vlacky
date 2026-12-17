@@ -82,7 +82,10 @@ static func save_shadows(path: String, enabled: bool) -> Error:
 static func sky_defaults() -> Dictionary:
 	return {
 		"sky_mode": "astronomical",
-		"sky_time_mode": "game",
+		# Fresh installs start from today's real local date; an existing
+		# file that explicitly stores "game" keeps it (load_sky merges
+		# only present keys over these defaults — never migrated).
+		"sky_time_mode": "real_date_game_time",
 		"style_preset": "storybook",
 		# Polish pass: C is the fresh-install default — B's crescent is
 		# a 3-4px core on phone/tablet (invisible), C at 4.375x reads
