@@ -720,11 +720,7 @@ func _run() -> void:
 	await _ride_regressions()
 	await _grid_diagonals()
 	await _tap_crossings()
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
+	await TestSupport.dispose_world(self, _world)
 	_manifest.finish()
 	print("Building: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
@@ -2855,9 +2851,7 @@ func _sidewalks_on_existing_roads() -> void:
 	await process_frame
 	_check(stored == OK and copy._walkways.paths == _world._walkways.paths and copy._walkways.paths.size() == 2, "Footpaths laid beside an existing road survive a save and a reload")
 	# The copy is a second world in the tree: root input reaches it too, so it is released with its audio before the next block.
-	for player in copy.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	copy.queue_free()
-	await process_frame
+	await TestSupport.dispose_world(self, copy, 0.0)
 
 
 ## Whether a footpath passes within `reach` of `point`.

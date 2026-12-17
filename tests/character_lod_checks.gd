@@ -311,11 +311,7 @@ static func run(tree: SceneTree, check: Callable) -> void:
 	check.call(not before_restore.is_empty() and stale.is_empty() and before_restore.all(func(node): return not current.has(node))
 		and current.any(func(node): return is_instance_valid(node) and node.has_meta("character_kind")),
 		"After a restored generation the old character nodes are gone and new ones are built (old %d, stale %d)" % [before_restore.size(), stale.size()])
-	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	await tree.create_timer(0.05).timeout
-	world.queue_free()
-	await tree.process_frame
-	await tree.create_timer(0.1).timeout
+	await Support.dispose_world(tree, world, 0.1)
 
 
 ## The person model: triangle budgets, one merged surface and material, feet, height,

@@ -90,13 +90,11 @@ func _finish() -> void:
 	if _timing_running:
 		_timing_report()
 	if _world != null and is_instance_valid(_world):
-		for player in _world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-		await create_timer(0.05).timeout
-		_world.queue_free()
-		await process_frame
-	# The audio mixer may still own WAV playback after the players are freed.
-	# Headless process frames alone need not give its real thread a full cycle.
-	await create_timer(0.1).timeout
+		await TestSupport.dispose_world(self, _world)
+	else:
+		# The audio mixer may still own WAV playback after the players are freed.
+		# Headless process frames alone need not give its real thread a full cycle.
+		await create_timer(0.1).timeout
 	_manifest.finish()
 	print("%s: %d checks, %d failures" % [_suite_label, _checks, _failures])
 	quit(0 if _failures == 0 else 1)

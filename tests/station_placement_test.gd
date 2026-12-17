@@ -205,13 +205,7 @@ func _run() -> void:
 	_check(bus_looks_ok and _world.look_counter == counter_before + added,
 		"A bus stop assigns deterministic looks to its waiting people (%d people)" % added)
 
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
-	# Let the audio mixer release the destroyed players' playback references.
-	await create_timer(0.1).timeout
+	await TestSupport.dispose_world(self, _world)
 	_manifest.finish()
 	print("Manual station: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)

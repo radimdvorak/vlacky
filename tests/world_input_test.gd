@@ -862,13 +862,7 @@ func _run() -> void:
 	await _input_self_heal_checks()
 	await _season_auto_cycle()
 	await _public_contracts_checks()
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
-	# Audio mixer also releases playback references after the players are freed.
-	await create_timer(0.1).timeout
+	await preload("res://tests/test_support.gd").dispose_world(self, _world)
 	_manifest.finish()
 	print("World input: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)

@@ -1651,8 +1651,7 @@ func _close_probe(path: String) -> void:
 	_world._zoom_at(Vector2(600, 300), 1.5)
 	_world._save_timer.stop()
 	_world._checkpoint_timer.stop()
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
+	TestSupport.stop_world_audio(_world)
 	await create_timer(0.1).timeout
 	create_timer(2).timeout.connect(func(): quit(2))
 	root.close_requested.emit()
@@ -1780,10 +1779,7 @@ func _building_aids_config_checks() -> void:
 	isolated._toolbar.activate(Action.GRID_AID)
 	var reloaded := Main.GraphicsSettings.load_building_aids(graphics)
 	_check(reloaded.grid and reloaded.magnet, "persistence_enabled=false skips saving building aids to config")
-	for player in isolated.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	isolated.queue_free()
-	await process_frame
+	await TestSupport.dispose_world(self, isolated, 0.0)
 
 
 ## Character Art III: look is saved only with people, new looks come from the world
@@ -2058,11 +2054,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 	if is_instance_valid(_world):
 		_world._save_timer.stop()
 		_world._checkpoint_timer.stop()
-		for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-			player.stop()
-		await create_timer(0.05).timeout
-		_world.queue_free()
-		await process_frame
+		await TestSupport.dispose_world(self, _world, 0.05)
 	_world = load("res://main.tscn").instantiate()
 	_world.save_path = path
 	# Music, sound and graphics/aid settings live beside the test world, never in the real user:// folder.
@@ -2089,11 +2081,7 @@ func _fresh_world(path: String, fast_autosave := true, audio := "", import_sourc
 func _finish() -> void:
 	_world._save_timer.stop()
 	_world._checkpoint_timer.stop()
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
+	await TestSupport.dispose_world(self, _world)
 	# Odstraňovat jen vlastní soubory z právě vytvořeného dočasného adresáře.
 	for name in DirAccess.get_files_at(_directory):
 		DirAccess.remove_absolute(_directory.path_join(name))

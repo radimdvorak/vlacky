@@ -13,16 +13,30 @@ static func advance_animations(tree: SceneTree, seconds: float) -> void:
 			tween.custom_step(seconds)
 
 
+static func stop_world_audio(world: Node) -> void:
+	if not is_instance_valid(world): return
+	if world.get("_soundscape") != null: world._soundscape.set_process(false)
+	for player in world.find_children("*", "AudioStreamPlayer", true, false):
+		player.stop()
+		player.stream = null
+
+
+static func dispose_world(tree: SceneTree, world: Node, settle_seconds := 0.15) -> void:
+	if not is_instance_valid(world): return
+	stop_world_audio(world)
+	world.queue_free()
+	for i in 2: await tree.process_frame
+	# Let Godot's audio mixer thread release stopped Ogg/WAV playbacks before exit.
+	if settle_seconds > 0.0:
+		await tree.create_timer(settle_seconds).timeout
+
+
 static func fresh_world(tree: SceneTree, previous, object_history := false, multiple_stations := false):
 	# Saving owns its separate fixture and isolated temporary directory.
 	tree.root.size = Vector2i(1280, 720)
 	if is_instance_valid(previous):
-		if previous.get("_soundscape") != null: previous._soundscape.set_process(false)
-		for player in previous.find_children("*", "AudioStreamPlayer", true, false): player.stop()
 		# Real audio release cannot be replaced by advancing animation tweens.
-		await tree.create_timer(0.05).timeout
-		previous.queue_free()
-		await tree.process_frame
+		await dispose_world(tree, previous, 0.05)
 	var world = load("res://main.tscn").instantiate()
 	world.persistence_enabled = false
 	world.parent_gate_msec = 0  # Tests tap instantly; the held gesture has its own check.

@@ -250,13 +250,7 @@ func _run() -> void:
 			break
 	_check(loop_train.stopped and is_equal_approx(loop_train._head, 20.0), "Station rearms for next full lap")
 
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
-	# Audio mixer releases playback references after their players are freed.
-	await create_timer(0.1).timeout
+	await TestSupport.dispose_world(self, _world)
 	_manifest.finish()
 	print("Station and loading: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)

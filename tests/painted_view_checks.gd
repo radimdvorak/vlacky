@@ -894,10 +894,7 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	check.call(controller.view.camera.near <= 0.1, "Cab view keeps the close near plane for the vehicle body")
 	check.call(controller.view.sun.shadow_enabled and controller.view.sun.directional_shadow_max_distance > 24.0 and masks.all(func(node): return not node.visible), "Cab view restores the full sun shadow range and hides the ground masks")
 	controller.set_mode(0)
-	for player in world.find_children("*", "AudioStreamPlayer", true, false): player.stop()
-	world.queue_free()
-	await tree.process_frame
-	await tree.create_timer(0.1).timeout
+	await Support.dispose_world(tree, world, 0.1)
 
 
 ## The lean diagnostic variants of `experiments/view3d/landscape_cost.gd` that this test

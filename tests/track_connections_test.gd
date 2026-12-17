@@ -266,11 +266,7 @@ func _fresh_world() -> void:
 
 
 func _finish() -> void:
-	for player in _world.find_children("*", "AudioStreamPlayer", true, false):
-		player.stop()
-	await create_timer(0.1).timeout
-	_world.queue_free()
-	await process_frame
+	await TestSupport.dispose_world(self, _world)
 	_manifest.finish()
 	print("Track connections: %d checks, %d failures" % [_checks, _failures])
 	quit(0 if _failures == 0 else 1)
