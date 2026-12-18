@@ -382,6 +382,9 @@ var save_path := "user://world.json"
 var _save_timer: Timer
 var _checkpoint_timer: Timer
 var _persistence_ready := false
+## Test isolation: when false, no WorldUploader is created at startup
+## (tests must never touch the real user:// upload files).
+var uploader_enabled := true
 ## Test opt-in for the fresh-install "Teď" init: suite runs (launched
 ## via `--script res://tests/...`) never start in "Teď" implicitly, so
 ## fixtures stay deterministic; the fresh-install checks set this.
@@ -684,7 +687,7 @@ func _ready() -> void:
 	_toolbar.sky_mode_requested.connect(_set_sky_astronomical)
 	_toolbar.real_now_requested.connect(func(): activate_real_now())
 	_toolbar.set_real_now_provider(Callable(self, "real_now_preview_info"))
-	if persistence_enabled:
+	if persistence_enabled and uploader_enabled:
 		_uploader = WorldUploader.new()
 		add_child(_uploader)
 	_toolbar.upload_requested.connect(_set_upload)
@@ -789,12 +792,17 @@ func _start_persistence() -> void:
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(_close_and_save)
 	_persistence_ready = true
-	# Brand-new world on a fresh install (no saved world loaded, the
-	# fresh "real" sky default in force, no CLI day/season override):
-	# start in "Teď" — today's real season, date and time of day. An
-	# existing saved world keeps its saved season/phase untouched,
+	# Genuine fresh install ONLY: no saved world loaded AND no
+	# explicit sky_time_mode stored in the preferences file (an
+	# upgraded install with a saved world but no [sky] key stays on
+	# the safe "game" fallback), and no CLI day/season override:
+	# start in "Teď" — today's real season, date and time of day.
+	# An existing saved world keeps its saved season/phase untouched,
 	# and an existing graphics preference keeps its saved sky mode.
-	if saved.status != "loaded" and not _save_blocked and sky_state.time_mode == "real" \
+	# activate_real_now(false) switches the source to "real" and
+	# persists it, so the choice is explicit from the first launch.
+	var genuine_fresh: bool = saved.status != "loaded" and not GraphicsSettings.has_sky_time_mode(graphics_settings_path)
+	if genuine_fresh and not _save_blocked \
 			and not _has_day_season_cli_override(OS.get_cmdline_user_args()) \
 			and (not _is_test_script_run() or _fresh_real_now_opt_in):
 		activate_real_now(false)
@@ -4484,9 +4492,18 @@ func _set_sky_astronomical(value: bool) -> void:
 ## view: manual Morning burns like Evening and Night.
 func _set_day_phase(phase: String) -> void:
 	if phase not in WorldState.DAY_PHASES: return
-	if not _day_auto and _day_phase == phase: return
+	# The same-phase no-op yields while "real" is active: an explicit
+	# tap then still leaves "real" for today's real date (below).
+	if not _day_auto and _day_phase == phase and sky_state.time_mode != "real": return
 	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
+	# Capture the real instant BEFORE leaving "real": resolving after
+	# the switch (hybrid source) near local midnight can land ~a day
+	# off — 00:15 CEST is still yesterday in the game-date source.
+	var jd_before := 0.0
+	var was_real := sky_state.time_mode == "real"
+	if was_real:
+		jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 	# A manual phase pick leaves the real-time source for today's real
 	# date at game time (tonight's sky stays tonight's date).
 	_leave_real_mode_for_manual_clock()
@@ -4495,7 +4512,6 @@ func _set_day_phase(phase: String) -> void:
 	# inside its window), unlike picking another phase, which
 	# restarts at that phase's anchor by design.
 	var keep_instant := _day_auto and phase == _day_phase
-	var jd_before := 0.0
 	var progress_before := _day_progress
 	if keep_instant:
 		var sky_time := sky_state.time
@@ -4503,7 +4519,8 @@ func _set_day_phase(phase: String) -> void:
 		sky_time.clock_phase = _day_phase
 		sky_time.set_clock_progress(_day_progress)
 		_ensure_day_events()
-		jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+		if not was_real:
+			jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 	_day_auto = false
 	world_state.set_day_phase(phase)
 	_ensure_day_events()
@@ -4547,8 +4564,13 @@ func _land_manual_on_jd(jd_before: float) -> void:
 	var upper := float(bounds[bounds.size() - 1]) if not bounds.is_empty() else NAN
 	if sky_time.seasonal_day_length and not bounds.is_empty():
 		upper = float(bounds[0]) + 1.0
+	# An instant in the previous cycle's tail (after midnight,
+	# before dawn — e.g. leaving "real" at 00:15 CEST) keeps the
+	# current date: the negative elapsed from the anchor resolves
+	# to the exact instant without rolling the date a day ahead.
+	# Only instants a full cycle away roll the date forward.
 	if not bounds.is_empty() and is_finite(jd_before) \
-			and (jd_before < float(bounds[0]) or jd_before >= upper):
+			and (jd_before < float(bounds[0]) - 1.0 or jd_before >= upper):
 		sky_time.roll_cycle_date_forward(_season, _season_auto, _season_progress_for_sky())
 		_day_events_key = ""
 		_ensure_day_events()
@@ -4569,6 +4591,12 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 	var before := HistoryState.capture(self)
 	# Switching the cycle off by hand leaves "real" for today's real
 	# date at game time (the current instant is kept by the landing).
+	# Capture that instant while still in "real" first — resolving
+	# in the hybrid source after the switch near local midnight
+	# would land ~a day off (see _set_day_phase).
+	var jd_before_real := NAN
+	if not enabled and sky_state.time_mode == "real":
+		jd_before_real = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 	if not enabled:
 		_leave_real_mode_for_manual_clock()
 	if enabled and not _day_auto:
@@ -4603,7 +4631,7 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 			sky_time.clock_phase = _day_phase
 			sky_time.set_clock_progress(_day_progress)
 			_ensure_day_events()
-			jd_before = sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+			jd_before = jd_before_real if is_finite(jd_before_real) else sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
 		_day_auto = enabled
 		if minutes >= 0: _day_auto_minutes = minutes
 		if was_auto and not enabled:
@@ -6157,6 +6185,13 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes,
 			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days}
 		for field in live:
+			# Sky keys absent from both records (steps captured before
+			# they existed) stay absent from the merge, so the restore
+			# below leaves the live source untouched instead of
+			# forcing the defaults.
+			if field in ["sky_time_mode", "sky_date_offset_days"] and not before.has(field) and not after.has(field):
+				merged.erase(field)
+				continue
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
 				merged[field] = live[field]
 	var was_season := _season
@@ -6164,7 +6199,14 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	var was_minutes := _season_auto_minutes
 	var was_sky_mode := sky_state.time_mode
 	var was_sky_offset := sky_state.time.date_offset_days
-	HistoryState.apply(self, merged)
+	HistoryState.apply(self, merged, true)
+	# Undo/redo of a source switch (e.g. a "Teď" tap) persists the
+	# restored mode like any other preference change; the session
+	# date offset itself is never written.
+	if sky_state.time_mode != was_sky_mode:
+		_sky_pref_source_key = _sky_preference_source_key()
+		if persistence_enabled:
+			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
 	elif _season_auto != was_auto or _season_auto_minutes != was_minutes:
@@ -6212,6 +6254,10 @@ func _redo_last_action() -> void:
 		merged["day_phase"] = _day_phase
 		merged["day_auto"] = _day_auto
 		merged["day_auto_minutes"] = _day_auto_minutes
+		# Non-environment redo never rewrites the live sky source or
+		# the session date offset from the older track snapshot.
+		merged["sky_time_mode"] = sky_state.time_mode
+		merged["sky_date_offset_days"] = sky_state.time.date_offset_days
 		HistoryState.apply(self, merged)
 	_history.append(frame)
 	_update_history_buttons()

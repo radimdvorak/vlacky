@@ -116,6 +116,7 @@ var _env_plate: StyleBoxFlat
 var _env_captions: Array[Label] = []
 var _env_open := false
 var _env_clock := 0.0
+var _env_now_msec := 0
 var _env_shown_state := ""
 var _env_dark_cached := false
 var _env_phase_buttons: Dictionary = {}
@@ -697,6 +698,7 @@ func _build_env_panel() -> void:
 	_env_now_button.focus_mode = Control.FOCUS_NONE
 	_env_now_button.tooltip_text = "Teď"
 	_env_now_button.custom_minimum_size = Vector2(334, 52)
+	_env_now_button.set_process(false)
 	_env_now_button.pressed.connect(_env_now_pressed)
 	if world != null and world.has_method("real_now_preview_info"):
 		_env_now_button.now_info_provider = Callable(world, "real_now_preview_info")
@@ -752,6 +754,8 @@ func _apply_env_appearance() -> void:
 func _toggle_env_panel() -> void:
 	if not active() or preparing: return
 	_env_open = not _env_open
+	if _env_now_button != null:
+		_env_now_button.set_process(_env_open)
 	if _env_open:
 		_close_sky_date_bar()
 		_cab_picker.close()
@@ -764,6 +768,8 @@ func _toggle_env_panel() -> void:
 func _close_env_panel() -> void:
 	if not _env_open: return
 	_env_open = false
+	if _env_now_button != null:
+		_env_now_button.set_process(false)
 	_env_panel.hide()
 	_env_button.chosen = false
 	_env_button.queue_redraw()
@@ -1026,8 +1032,14 @@ func _update_env_panel(delta: float) -> void:
 		elif action == ToolbarScript.Action.SEASON_AUTO:
 			button.selected = world._season_auto
 		button.queue_redraw()
+	# The Sun/Moon/clock artwork refreshes at most once a second
+	# (the provider itself throttles too); the 250 ms highlight
+	# refresh above stays separate and cheap.
 	if _env_now_button != null and world.has_method("real_now_preview_info"):
-		_env_now_button.now_info = world.real_now_preview_info()
+		var now_msec := Time.get_ticks_msec()
+		if now_msec - _env_now_msec >= 1000:
+			_env_now_msec = now_msec
+			_env_now_button.now_info = world.real_now_preview_info()
 		_env_now_button.now_active = real_now
 		_env_now_button.queue_redraw()
 

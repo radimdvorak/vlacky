@@ -82,12 +82,12 @@ static func save_shadows(path: String, enabled: bool) -> Error:
 static func sky_defaults() -> Dictionary:
 	return {
 		"sky_mode": "astronomical",
-		# Fresh installs start in "Teď" (real local time; Main puts a
-		# brand-new world into the real season too); an existing file
-		# that explicitly stores "game" (or any other mode) keeps it
-		# (load_sky merges only present keys over these defaults —
-		# never migrated).
-		"sky_time_mode": "real",
+		# Safe fallback when NO explicit sky_time_mode is stored: an
+		# upgraded install with a saved world but no [sky] key must
+		# stay on "game" exactly as before. A genuine fresh install
+		# (no saved world AND no stored key) is detected by Main via
+		# has_sky_time_mode() and initialized into "Teď" there.
+		"sky_time_mode": "game",
 		"style_preset": "storybook",
 		# Polish pass: C is the fresh-install default — B's crescent is
 		# a 3-4px core on phone/tablet (invisible), C at 4.375x reads
@@ -143,6 +143,16 @@ static func load_sky(path: String) -> Dictionary:
 	if not config.has_section_key("sky", "custom_offset_explicit"):
 		values["custom_offset_explicit"] = config.has_section_key("sky", "utc_offset_minutes")
 	return values
+
+
+## Whether the file explicitly stores a sky_time_mode key — the
+## fresh-install detector's second half (Main additionally requires
+## that no saved world was loaded): a missing file or a file without
+## the key both count as "no explicit choice made yet".
+static func has_sky_time_mode(path: String) -> bool:
+	var config := ConfigFile.new()
+	if config.load(path) != OK: return false
+	return config.has_section_key("sky", "sky_time_mode")
 
 
 ## Stores only the known [sky] keys, through the same atomic tmp+rename

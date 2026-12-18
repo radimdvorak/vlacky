@@ -962,6 +962,8 @@ func group_menu_open(group: int) -> bool:
 
 
 func close_menus() -> void:
+	if _buttons.has(Action.ENVIRONMENT_NOW):
+		_buttons[Action.ENVIRONMENT_NOW].set_process(false)
 	if _music_controls != null: _music_controls.dismiss()
 	for panel in _group_panels.values(): panel.hide()
 	if _hand_panel != null: _hand_panel.hide()
@@ -1001,6 +1003,7 @@ func _build_environment_menu(root: Control) -> void:
 	now_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	now_button.focus_mode = Control.FOCUS_NONE
 	now_button.tooltip_text = "Teď"
+	now_button.set_process(false)
 	box.add_child(now_button)
 	_buttons[Action.ENVIRONMENT_NOW] = now_button
 	var titles := ["Roční období", "Počasí", "Světlo ve scéně"]
@@ -1429,6 +1432,8 @@ func activate(action: int) -> void:
 		if not was_environment:
 			_zoom_control.dismiss()
 			_environment_overlay.show()
+			if _buttons.has(Action.ENVIRONMENT_NOW):
+				_buttons[Action.ENVIRONMENT_NOW].set_process(true)
 			set_tool(_tool)
 			_layout()
 		return
@@ -1531,7 +1536,9 @@ class ToolButton extends Button:
 
 
 	func _process(_delta: float) -> void:
-		if action != Action.ENVIRONMENT_NOW or not now_info_provider.is_valid():
+		# Closed menus do zero idle work: the provider is never
+		# called while the button is not visible in the tree.
+		if action != Action.ENVIRONMENT_NOW or not is_visible_in_tree() or not now_info_provider.is_valid():
 			return
 		var now_msec := Time.get_ticks_msec()
 		if now_msec - _now_check_msec < 1000:

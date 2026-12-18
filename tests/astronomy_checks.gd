@@ -1777,9 +1777,11 @@ static func _night_floor_checks(check: Callable) -> void:
 
 ## Sky Date (fresh-install default + local date + session offset):
 ## a bare SkyTime/SkyState (tests, no persistence) stay on the
-## deterministic "real_date_game_time", while a missing preferences
-## file starts a fresh install in "Teď" ("real"); an existing file
-## that stores "game" is preserved verbatim, the civil date near
+## deterministic "real_date_game_time"; the preferences fallback is
+## the safe "game" (Main detects a GENUINE fresh install — no saved
+## world and no stored key — and only there starts in "Teď"); an
+## existing file that stores "game" is preserved verbatim, the
+## civil date near
 ## local midnight follows
 ## the LOCAL day (23:30 UTC = 00:30 CET next day, 01:30 CEST next
 ## day in summer), the session offset shifts the hybrid base date
@@ -1791,7 +1793,7 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(bare_time.time_mode == "real_date_game_time" and bare_time.date_offset_days == 0, "Fresh SkyTime defaults to real_date_game_time at offset 0 (got %s, %d)" % [bare_time.time_mode, bare_time.date_offset_days])
 	var bare_state = SkyState.new()
 	check.call(bare_state.time_mode == "real_date_game_time" and bare_state.date_offset_days == 0, "Fresh SkyState defaults to real_date_game_time at offset 0")
-	check.call(str(GraphicsSettings.sky_defaults().get("sky_time_mode", "")) == "real", "Fresh-install GraphicsSettings default sky_time_mode is real (Teď)")
+	check.call(str(GraphicsSettings.sky_defaults().get("sky_time_mode", "")) == "game", "GraphicsSettings fallback sky_time_mode is game (an upgraded install with a saved world and no stored key stays on game)")
 	for month_case in [[1, "winter"], [2, "winter"], [3, "spring"], [5, "spring"], [6, "summer"], [8, "summer"], [9, "autumn"], [11, "autumn"], [12, "winter"]]:
 		check.call(SkyTime.season_for_month(int(month_case[0])) == str(month_case[1]), "season_for_month(%d) is %s" % [int(month_case[0]), str(month_case[1])])
 	var season_time = SkyTime.new()
@@ -1808,8 +1810,9 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(str(GraphicsSettings.load_sky(legacy_path).get("sky_time_mode", "")) == "game", "Existing saved sky_time_mode=game is preserved, never migrated")
 	var no_key_path := directory.path_join("no-key.cfg")
 	check.call(GraphicsSettings.save_sky(no_key_path, {"sky_mode": "classic"}) == OK, "Preferences without the time-mode key save (temp dir)")
-	check.call(str(GraphicsSettings.load_sky(no_key_path).get("sky_time_mode", "")) == "real", "A missing sky_time_mode key yields the fresh-install Teď default (real)")
-	check.call(str(GraphicsSettings.load_sky(directory.path_join("missing.cfg")).get("sky_time_mode", "")) == "real", "A missing preferences file yields the fresh-install Teď default (real)")
+	check.call(str(GraphicsSettings.load_sky(no_key_path).get("sky_time_mode", "")) == "game", "A missing sky_time_mode key yields the safe game fallback")
+	check.call(str(GraphicsSettings.load_sky(directory.path_join("missing.cfg")).get("sky_time_mode", "")) == "game", "A missing preferences file yields the safe game fallback")
+	check.call(not GraphicsSettings.has_sky_time_mode(no_key_path) and not GraphicsSettings.has_sky_time_mode(directory.path_join("missing.cfg")) and GraphicsSettings.has_sky_time_mode(legacy_path), "has_sky_time_mode separates stored choices from the fresh-install fallback")
 	DirAccess.remove_absolute(legacy_path)
 	DirAccess.remove_absolute(no_key_path)
 	DirAccess.remove_absolute(directory)

@@ -63,7 +63,7 @@ static func capture(world) -> Dictionary:
 	return state
 
 
-static func apply(world, state: Dictionary) -> void:
+static func apply(world, state: Dictionary, restore_sky := false) -> void:
 	for car in world._cars: car.hide()
 	world._cars.clear()
 	for boat in world._boats:
@@ -167,6 +167,17 @@ static func apply(world, state: Dictionary) -> void:
 		record.node.show()
 		world._features.append(record.node)
 	EntityState.apply_environment(world, state)
+	# History-only sky source (never in world files): restored ONLY
+	# here and ONLY on request (the environment undo/redo path), so
+	# WorldStore load/import can never override the device sky
+	# preference or session offset through apply_environment, and
+	# track draw/erase redo keeps the live sky source untouched.
+	if restore_sky and state.has("sky_time_mode") and world.get("sky_state") != null:
+		var sky_mode := str(state["sky_time_mode"])
+		if sky_mode in ["game", "real", "custom", "real_date_game_time"]:
+			world.sky_state.time_mode = sky_mode
+	if restore_sky and state.has("sky_date_offset_days") and world.get("sky_state") != null:
+		world.sky_state.time.date_offset_days = int(state["sky_date_offset_days"])
 	world._cargo.clear()
 	var station_nodes: Array = world._all_stations()
 	for i in state.cargo.size():

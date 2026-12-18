@@ -1016,9 +1016,56 @@ func _real_now_checks() -> void:
 	_check(_world.is_real_now_active(), "3D popover Teď tap activates real-now")
 	_tap(view._env_button.get_global_rect().get_center())
 	await process_frame
+	# Undo persistence: game -> Teď -> Undo reloads "game" from the
+	# config file (the mode change persists; the offset never does).
+	var GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+	var undo_dir := OS.get_cache_dir().path_join("vlacky-realnow-undo-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(undo_dir)
+	var undo_path := undo_dir.path_join("graphics.cfg")
+	_world.graphics_settings_path = undo_path
+	_world.persistence_enabled = true
+	_world.record_object_history = true
+	state.time_mode = "game"
+	time.date_offset_days = 0
+	_world._sky_pref_source_key = _world._sky_preference_source_key()
+	GraphicsSettings.save_sky(undo_path, state.to_dict())
+	_world.activate_real_now()
+	_check(str(GraphicsSettings.load_sky(undo_path).get("sky_time_mode", "")) == "real", "Teď tap persists sky_time_mode=real")
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	_check(state.time_mode == "game" and str(GraphicsSettings.load_sky(undo_path).get("sky_time_mode", "")) == "game", "Undo of Teď restores and persists game (live %s)" % state.time_mode)
+	# Non-environment redo isolation: undo a track draw, shift the
+	# Planetarium date, redo — the track returns, the date stays.
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 120:
+		await process_frame
+		if not _world.in_3d(): break
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	var tracks_before := _world._tracks.size()
+	_stroke(PackedVector2Array([Vector2(200, 300), Vector2(500, 300)]))
+	await process_frame
+	await process_frame
+	await process_frame
+	_check(_world._tracks.size() == tracks_before + 1, "Track stroke draws one track for the redo check")
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	_check(_world._tracks.size() == tracks_before, "Undo removes the drawn track")
+	_world.set_sky_date_offset(2, false)
+	_world._redo_last_action()
+	await process_frame
+	await process_frame
+	_check(_world._tracks.size() == tracks_before + 1 and time.date_offset_days == 2 and state.time_mode == "real_date_game_time", "Track redo keeps the shifted Planetarium date (offset %d, mode %s)" % [time.date_offset_days, state.time_mode])
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	_world.record_object_history = history_before
+	_world.persistence_enabled = false
+	_world.graphics_settings_path = "user://graphics.cfg"
+	DirAccess.remove_absolute(undo_path)
+	DirAccess.remove_absolute(undo_dir)
 	# Fresh installs: empty temp dir starts in Teď; a saved "game"
 	# preference and a saved world season are preserved verbatim.
-	var GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 	var Store := preload("res://scripts/world_store.gd")
 	var fresh_dir := OS.get_cache_dir().path_join("vlacky-realnow-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(fresh_dir)
@@ -1029,6 +1076,7 @@ func _real_now_checks() -> void:
 	fresh_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
 	fresh_world.android_import_source = ""
 	fresh_world.record_object_history = false
+	fresh_world.uploader_enabled = false
 	fresh_world._fresh_real_now_opt_in = true
 	fresh_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
 	fresh_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
@@ -1036,7 +1084,36 @@ func _real_now_checks() -> void:
 	await process_frame
 	await process_frame
 	_check(fresh_world.is_real_now_active() and fresh_world._season == "winter", "Fresh install (empty temp dir) starts in Teď (season %s, mode %s)" % [fresh_world._season, fresh_world.sky_state.time_mode])
+	_check(fresh_world._uploader == null, "Fresh-install fixture creates no WorldUploader (user:// upload files untouched)")
 	await TestSupport.dispose_world(self, fresh_world, 0.0)
+	# Upgraded install: a saved world WITHOUT any graphics_settings
+	# must stay on the safe "game" fallback, season preserved.
+	var upgrade_dir := OS.get_cache_dir().path_join("vlacky-realnow-upgrade-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(upgrade_dir)
+	_world._set_season("spring")
+	Store.save_world(upgrade_dir.path_join("world.json"), Store.capture(_world))
+	_world._set_season(season_before)
+	var upgrade_world = load("res://main.tscn").instantiate()
+	upgrade_world.persistence_enabled = true
+	upgrade_world.uploader_enabled = false
+	upgrade_world.save_path = upgrade_dir.path_join("world.json")
+	upgrade_world.graphics_settings_path = upgrade_dir.path_join("graphics.cfg")
+	upgrade_world.audio_settings_path = upgrade_dir.path_join("audio.cfg")
+	upgrade_world.android_import_source = ""
+	upgrade_world.record_object_history = false
+	upgrade_world._fresh_real_now_opt_in = true
+	upgrade_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	upgrade_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	root.add_child(upgrade_world)
+	await process_frame
+	await process_frame
+	_check(upgrade_world._season == "spring" and upgrade_world.sky_state.time_mode == "game" and not upgrade_world.is_real_now_active(), "Saved world without a sky preference stays on game after upgrade (season %s, mode %s)" % [upgrade_world._season, upgrade_world.sky_state.time_mode])
+	_check(upgrade_world._uploader == null, "Upgrade fixture creates no WorldUploader")
+	await TestSupport.dispose_world(self, upgrade_world, 0.0)
+	DirAccess.remove_absolute(upgrade_dir.path_join("world.json"))
+	DirAccess.remove_absolute(upgrade_dir.path_join("graphics.cfg"))
+	DirAccess.remove_absolute(upgrade_dir.path_join("audio.cfg"))
+	DirAccess.remove_absolute(upgrade_dir)
 	var saved_dir := OS.get_cache_dir().path_join("vlacky-realnow-saved-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(saved_dir)
 	var game_state = preload("res://scripts/astronomy/sky_state.gd").new()
@@ -1052,6 +1129,7 @@ func _real_now_checks() -> void:
 	kept_world.audio_settings_path = saved_dir.path_join("audio.cfg")
 	kept_world.android_import_source = ""
 	kept_world.record_object_history = false
+	kept_world.uploader_enabled = false
 	kept_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
 	kept_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
 	root.add_child(kept_world)
@@ -1067,6 +1145,57 @@ func _real_now_checks() -> void:
 	DirAccess.remove_absolute(saved_dir.path_join("graphics.cfg"))
 	DirAccess.remove_absolute(saved_dir.path_join("audio.cfg"))
 	DirAccess.remove_absolute(saved_dir)
+	# Leaving "real" at 00:15 CEST (summer): the instant is captured
+	# in "real" first, so neither the phase tap nor day-auto-off
+	# jumps ~a day across local midnight.
+	time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 7, 18, 22, 15, 0.0, 0)
+	time.real_offset_provider = func(_unix_sec: float) -> int: return 120
+	_world.activate_real_now()
+	_check(str(_world._day_phase) == "night" and _world._season == "summer", "Injected 00:15 CEST derives night in summer (phase %s)" % str(_world._day_phase))
+	var jd_real := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._set_day_phase("night")
+	var jd_after := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(state.time_mode == "real_date_game_time" and absf(jd_after - jd_real) < 2.0 / 24.0 and _world.sky_displayed_date() == [2026, 7, 19], "Phase tap at 00:15 CEST leaves real without a day jump (jd delta %.3f d, date %s)" % [jd_after - jd_real, str(_world.sky_displayed_date())])
+	_world.activate_real_now()
+	jd_real = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_day_auto(false)
+	jd_after = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(state.time_mode == "real_date_game_time" and absf(jd_after - jd_real) < 2.0 / 24.0, "Day-auto off at 00:15 CEST leaves real without a day jump (jd delta %.3f d)" % (jd_after - jd_real))
+	# Explicit same-phase tap while "real" with the cycle off still
+	# leaves "real" (the no-op yields only outside "real").
+	_world.activate_real_now()
+	_world._day_auto = false
+	_world._set_day_phase("night")
+	_check(state.time_mode == "real_date_game_time" and str(_world._day_phase) == "night", "Same-phase tap in real (cycle off) leaves real for the hybrid today")
+	# Closed Teď buttons do zero idle provider work (2D and 3D).
+	var calls := {"n": 0}
+	var counting := func() -> Dictionary:
+		calls["n"] = int(calls["n"]) + 1
+		return _world.real_now_preview_info()
+	_world._toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT_NOW].now_info_provider = counting
+	view._env_now_button.now_info_provider = counting
+	_world._toolbar.close_menus()
+	view._close_env_panel()
+	for i in 6: await process_frame
+	_check(int(calls["n"]) == 0, "Closed 2D/3D Teď buttons invoke the preview provider 0 times (%d calls)" % int(calls["n"]))
+	_world._toolbar.activate(Main.Toolbar.Action.ENVIRONMENT)
+	for i in 6: await process_frame
+	_check(int(calls["n"]) > 0, "Open 2D menu refreshes Teď artwork via the provider (%d calls)" % int(calls["n"]))
+	_world._toolbar.close_menus()
+	calls["n"] = 0
+	for i in 6: await process_frame
+	_check(int(calls["n"]) == 0, "Closed 2D menu returns to zero provider calls")
+	_world._toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT_NOW].now_info_provider = Callable(_world, "real_now_preview_info")
+	view._env_now_button.now_info_provider = Callable(_world, "real_now_preview_info")
+	# World-file environment apply ignores history-only sky keys:
+	# an imported dict can never override the device preference.
+	var EntityState := preload("res://scripts/entity_state.gd")
+	var env_before: Dictionary = EntityState.capture_environment(_world)
+	var mode_keep: String = state.time_mode
+	var offset_keep: int = time.date_offset_days
+	EntityState.apply_environment(_world, {"sky_time_mode": "custom", "sky_date_offset_days": 7})
+	_check(state.time_mode == mode_keep and time.date_offset_days == offset_keep, "World-file apply ignores sky_time_mode/sky_date_offset_days keys (mode %s, offset %d)" % [state.time_mode, time.date_offset_days])
+	EntityState.apply_environment(_world, env_before)
 	# Restore the incoming world exactly.
 	time.real_now_provider = Callable()
 	time.real_offset_provider = Callable()
