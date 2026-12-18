@@ -1128,6 +1128,30 @@ func _real_now_checks() -> void:
 	var jd_offset_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(time.day_date_offset == -1 and state.time_paused and absf(jd_offset_restored - jd_offset_paused) < 10.0 / 86400.0, "Paused undo restores day_date_offset -1 and the exact instant (offset %d, delta %.2f s)" % [time.day_date_offset, (jd_offset_restored - jd_offset_paused) * 86400.0])
 	state.time_paused = false
+	# Flagged toggle undo: manual Night -> day_auto (offset -1) ->
+	# pause -> Undo must re-anchor on the current cycle (offset 0,
+	# fresh manual anchor, exact instant); Redo returns to -1.
+	time.day_date_offset = 0
+	_world.set_day_auto(true, 10)
+	_world._day_progress = 0.30
+	_world._refresh_day_light(true)
+	_world._set_day_phase("night")
+	_world.set_day_auto(true, 10)
+	_check(time.day_date_offset == -1, "Manual Night + day_auto setup inverts to offset -1 (offset %d)" % time.day_date_offset)
+	state.time_paused = true
+	var jd_toggle_paused := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	var jd_toggle_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var anchor_expected: float = time._cycle_midnight_jd() - 90.0 / 1440.0
+	_check(not _world._day_auto and time.day_date_offset == 0 and state.time_paused and absf(time.manual_anchor_jd() - anchor_expected) < 10.0 / 86400.0 and absf(jd_toggle_restored - jd_toggle_paused) < 10.0 / 86400.0, "Flagged undo restores manual Night on the current cycle (offset %d, anchor delta %.2f s, JD delta %.2f s)" % [time.day_date_offset, (time.manual_anchor_jd() - anchor_expected) * 86400.0, (jd_toggle_restored - jd_toggle_paused) * 86400.0])
+	_world._redo_last_action()
+	await process_frame
+	await process_frame
+	var jd_toggle_redone := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world._day_auto and time.day_date_offset == -1 and absf(jd_toggle_redone - jd_toggle_paused) < 10.0 / 86400.0, "Redo returns cleanly to day_auto at offset -1 (offset %d, delta %.2f s)" % [time.day_date_offset, (jd_toggle_redone - jd_toggle_paused) * 86400.0])
+	state.time_paused = false
 	# Non-environment redo isolation: undo a track draw, shift the
 	# Planetarium date, redo — the track returns, the date stays.
 	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)

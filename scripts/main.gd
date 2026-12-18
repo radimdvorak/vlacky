@@ -6329,7 +6329,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	# The countdown restart above may have moved the seasonal base
 	# after EntityState's reset inside HistoryState.apply: reset the
 	# day-clock floor once more with the final state (fix3 point 2).
-	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes or sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset:
+	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes or sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset or restore_sky_clock:
 		if restore_sky_clock and merged.has("sky_cycle_floor"):
 			# The exact cycle floor (+ signed offset) was already
 			# restored above: a day rolled over by the automatic
@@ -6344,7 +6344,15 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 		# state's events and resample NOW, in the same step, so the
 		# first normal frame after undo/redo resolves against the
 		# new boundaries instead of the stale ones (fix3 point 2).
+		# A flagged sky-clock restore ALWAYS republishes events and
+		# re-anchors a manual phase on the restored cycle (keeping
+		# the restored elapsed), even when mode/offset themselves
+		# did not change — the cached anchor may belong to the
+		# previous cycle (e.g. undoing a day_auto toggle at Night).
+		_day_events_key = ""
 		_ensure_day_events()
+		if restore_sky_clock and not _day_auto:
+			sky_state.time.set_manual_phase(_day_phase, true)
 		if _refresh_day_light(true):
 			_apply_light_change()
 
