@@ -60,7 +60,7 @@ Each signalized junction runs a deterministic FSM inside `RoadTraffic.step(delta
   - `ALL_RED_MIN := 0.6` s (extends dynamically while any vehicle holds `_owners[node]` mid-turn or a pedestrian is still finishing a conflicting zebra crossing; capped only by physical clearing — an active turning car always clears because `_owners[node]` is exclusive)
   - `RED_YELLOW_TIME := 1.0` s
 - **Adaptive demand & fairness:**
-  - Demand per incoming arm uses `_incoming(lane_key)` (`_lead_buckets`) within `maxf(PRIORITY_REACH, _key_trim(key) + 70.0)`. A lane whose front vehicle is manually stopped (`car.stopped`), retreating from a rail crossing, or dwelling/loading at a bus stop does not falsely trigger demand.
+  - Demand per incoming arm uses `_incoming(lane_key)` (`_lead_buckets`) within `maxf(PRIORITY_REACH, _key_trim(key) + 70.0)`. A lane whose front vehicle is manually stopped (`car.stopped`), retreating from a rail crossing, or dwelling/loading at a bus stop does not falsely trigger demand. A vehicle held before a railway crossing block that this junction's red keeps closed calls only through `_block_entry_demand`, while the block's exit is clear.
   - **No conflicting demand:** The junction stays calmly in `STATE_GREEN` without needless switching.
   - **Conflicting demand present:** Once `elapsed >= MIN_GREEN` and (`elapsed >= MAX_GREEN` or (`active_idle` and `conflict_wait >= GAP_SWITCH`)), transition `STATE_GREEN → STATE_YELLOW → STATE_ALL_RED → STATE_RED_YELLOW → STATE_GREEN` for the next cyclic phase with demand `(phase + 1 .. groups.size() - 1) mod groups.size()`. Round-robin cyclic selection guarantees bounded wait and zero starvation across 2- or 3-phase junctions.
 - **Vehicle compliance & safety:**

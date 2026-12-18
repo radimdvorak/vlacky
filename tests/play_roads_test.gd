@@ -3418,6 +3418,7 @@ func _traffic_light_review_fixes() -> void:
 	await _tlr_rail_clearing()
 	await _tlr_rail_zebra_clearing()
 	await _tlr_rail_demand()
+	await _tlr_rail_demand_same_edge()
 	await _tlr_rail_demand_upstream()
 	await _tlr_rail_demand_past_stopped()
 	await _tlr_rail_exit_zebra()
@@ -3427,6 +3428,7 @@ func _traffic_light_review_fixes() -> void:
 	await _tlr_erase_cancel()
 	await _tlr_erase_cancel_pending()
 	await _tlr_fan_remap()
+	await _tlr_fan_turn()
 	await _tlr_razor_fork()
 	await _tlr_max_signs()
 	await _tlr_unsignalized_exit()
@@ -3483,10 +3485,10 @@ func _tlr_stopped_mid_turn() -> void:
 ## road (x=600): the merged crossing block ends past the junction's stop
 ## line, so a red light there would trap a car on the rails. Returns the
 ## junction node, its arms dict and the crossing block of the vertical road.
-func _tlr_rail_scene() -> Dictionary:
+func _tlr_rail_scene(rails := [300.0, 400.0]) -> Dictionary:
 	await _fresh()
 	_world._traffic.set_process(false)
-	for y in [300.0, 400.0]: _stroke([Vector2(200, y), Vector2(1100, y)])
+	for y in rails: _stroke([Vector2(200, y), Vector2(1100, y)])
 	_world._roads.replace([
 		PackedVector2Array([Vector2(600, 100), Vector2(600, 700)]),
 		PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]),
@@ -3681,6 +3683,55 @@ func _tlr_rail_demand() -> void:
 			safe = _advance_cars(1.0 / 60) and safe
 			if car.turn.is_empty() and car.position.y > 560.0: break
 		_check(safe and car.position.y > 560.0, "Rail demand (%s): it crosses the rails and the junction (y %.0f)" % [kind, car.position.y])
+
+
+## A bus held before a railway block on the signal's own incoming edge calls
+## for green only while the block's exit is clear, both when the block begins
+## beyond the usual demand reach and when it begins within it.
+func _tlr_rail_demand_same_edge() -> void:
+	for rails in [[300.0, 400.0], [465.0]]:
+		var scene: Dictionary = await _tlr_rail_scene(rails)
+		var traffic = _world._traffic
+		var node: int = scene.node
+		var arms: Dictionary = scene.arms
+		var info: Dictionary = _world._roads.signal_nodes[node]
+		var own: int = info.arm_group[_tl_arm_of_edge(node, arms["north_0"])]
+		_tl_force_green(node, info.arm_group[_tl_arm_of_edge(node, arms["east_1"])])
+		var bus = _spawn_road_car("bus", 60.0, 1, 1.0, 0)
+		_tl_choice_for(bus, node, arms["south_0"])
+		# A bus lengthens the block on the first step.
+		traffic.step(0.0001)
+		var block: Dictionary = traffic._blocks_by_road[0][0]
+		var edge: Dictionary = _world._roads.network.edges[arms["north_0"]]
+		var key: int = arms["north_0"] * 2 + 1
+		var near: bool = rails.size() == 1
+		var label := "Same-edge rail demand (%s)" % ("near" if near else "far")
+		var entry_gap: float = float(edge.end) - float(block.start)
+		_check(float(block.start) > float(edge.start) and (entry_gap < traffic._lane_reach(key)) == near, "%s: the block begins on the incoming edge, %.0f before the junction (usual reach %.0f)" % [label, entry_gap, traffic._lane_reach(key)])
+		# Something of another lane stands in the exit, so the bus stays the
+		# frontmost vehicle of its own lane.
+		var blocker = _spawn_road_car("car", 60.0, 1, 1.0, 1)
+		blocker.stopped = true
+		traffic._block_exit_clear(block, 1, bus)
+		var home: Vector2 = blocker.position
+		blocker.position = block.exits[1].position
+		var called := false
+		var greened := false
+		for i in 60 * 20:
+			_advance_cars(1.0 / 60)
+			called = called or traffic._lane_demand(key)
+			greened = greened or int(traffic._signal_states[node].phase) == own
+		_check(bus.edge == arms["north_0"] and absf(bus.offset - float(block.start)) < 2.0 and not traffic.on_crossing(bus), "%s: the bus waits at the block entry (offset %.1f, entry %.1f)" % [label, bus.offset, float(block.start)])
+		_check(not traffic._block_exit_clear(block, 1, bus) and not called and not greened, "%s: with the exit occupied the bus calls for nothing and gets no green" % label)
+		blocker.position = home
+		_check(traffic._block_exit_clear(block, 1, bus) and traffic._lane_demand(key), "%s: once the exit clears the bus calls for green" % label)
+		var safe := true
+		var green := false
+		for i in 60 * 30:
+			safe = _advance_cars(1.0 / 60) and safe
+			green = green or (int(traffic._signal_states[node].state) == TrafficLights.STATE_GREEN and int(traffic._signal_states[node].phase) == own)
+			if bus.turn.is_empty() and bus.position.y > 560.0: break
+		_check(safe and green and bus.position.y > 560.0 and not traffic.on_crossing(bus), "%s: the bus gets green and crosses the rails and the junction (y %.0f)" % [label, bus.position.y])
 
 
 ## The merged railway block begins before an unsignalized junction, so the
@@ -4168,6 +4219,48 @@ func _tlr_fan_remap() -> void:
 		after = _world._traffic._signal_states.get(node, {})
 		info = _world._roads.signal_nodes.get(node, {"axes": []})
 		_check(int(after.get("phase", -1)) == group_at.call(info, base + 4.0 + setup[1]) and int(after.get("next_phase", -1)) == group_at.call(info, base + 4.0 + setup[2]) and after.get("id") == before.id and absf(float(after.get("elapsed", -1.0)) - 0.4) < 0.001, "%s: a slightly turned fan keeps both phases on their arms (%s)" % [label, str(after)])
+
+
+## Two arms of a fan turn by 20 degrees at once, so the second old arm lies
+## closest to the new direction of the first: every arm still keeps its
+## identity, and the active green stays on its own arm.
+func _tlr_fan_turn() -> void:
+	var axes := func(angles: Array) -> Array:
+		return angles.map(func(angle): return PackedVector2Array([Vector2.from_angle(deg_to_rad(angle))]))
+	var old_angles := [0.0, 31.75, 110.0]
+	var new_angles := [20.0, 51.75, 110.0]
+	await _fresh()
+	_world._traffic.set_process(false)
+	var traffic = _world._traffic
+	var one := func(row: int) -> PackedInt32Array:
+		var result := PackedInt32Array([0, 0, 0])
+		result[row] = 1
+		return result
+	var counts: Array = traffic._match_group_arms(axes.call(old_angles), axes.call(new_angles))
+	_check(counts == [one.call(0), one.call(1), one.call(2)], "Fan turn: all three arms pair with their own new direction (%s)" % str(counts))
+	counts = traffic._match_group_arms(axes.call([31.75, 110.0]), axes.call([0.0, 31.75, 110.0]))
+	_check(counts == [one.call(1), one.call(2)], "Fan turn: with equally many pairs an unmoved arm keeps its identity (%s)" % str(counts))
+	var center := Vector2(640, 360)
+	var fan := func(angles: Array) -> Array:
+		return angles.map(func(angle): return PackedVector2Array([center, center + Vector2.from_angle(deg_to_rad(angle)) * 300.0]))
+	var group_at := func(info: Dictionary, angle: float) -> int:
+		for arm in info.axes.size():
+			if info.axes[arm].dot(Vector2.from_angle(deg_to_rad(angle))) > 0.99: return info.arm_group[arm]
+		return -1
+	for active in 3:
+		_world._roads.replace(fan.call(old_angles))
+		var node: int = _junction_arms(center)["node"]
+		if not _world._roads.signal_nodes.has(node): _tl_signalize(node)
+		var info: Dictionary = _world._roads.signal_nodes[node]
+		_tl_force_green(node, group_at.call(info, old_angles[active]))
+		traffic._refresh_active_axes(info, traffic._signal_states[node])
+		traffic._signal_states[node].elapsed = 2.0
+		var id: int = traffic._signal_states[node].id
+		_world._roads.replace(fan.call(new_angles))
+		node = _junction_arms(center)["node"]
+		info = _world._roads.signal_nodes.get(node, {"axes": []})
+		var after: Dictionary = traffic._signal_states.get(node, {})
+		_check(after.get("id") == id and after.get("state") == TrafficLights.STATE_GREEN and int(after.get("phase", -1)) == group_at.call(info, new_angles[active]) and absf(float(after.get("elapsed", -1.0)) - 2.0) < 0.001, "Fan turn: green stays on the arm turned from %.2f to %.2f degrees (%s)" % [old_angles[active], new_angles[active], str(after)])
 
 
 ## P2-3: a razor-sharp 21-degree fork is degenerate: at least one arm's

@@ -1958,33 +1958,43 @@ func _refresh_active_axes(info: Dictionary, st: Dictionary) -> void:
 	st.group_count = info.get("groups", []).size()
 
 
-## Pairs the arms of two group lists one to one by outward direction: the
-## closest pair (highest dot, at least 0.85) first, ties by list order. So an
-## unmoved arm always keeps its identity before a neighbour within tolerance
-## may claim it. Returns counts[old group][new group] of paired arms.
+## Pairs the arms of two group lists one to one by outward direction: as many
+## pairs (dot at least 0.85) as possible, then the closest overall, ties by
+## list order. A fan turned as a whole thus keeps every arm's identity even
+## where an old arm ends up nearer to its neighbour's new direction.
+## Returns counts[old group][new group] of paired arms.
 func _match_group_arms(old_groups: Array, new_groups: Array) -> Array:
 	var counts: Array = []
-	var options: Array = []
+	var old_arms: Array = []
+	var new_arms: Array = []
 	for o in old_groups.size():
 		var row := PackedInt32Array()
 		row.resize(new_groups.size())
 		counts.append(row)
-		for a in old_groups[o].size():
-			for g in new_groups.size():
-				for b in new_groups[g].size():
-					var dot: float = old_groups[o][a].dot(new_groups[g][b])
-					if dot >= 0.85: options.append({"dot": dot, "old": Vector2i(o, a), "new": Vector2i(g, b)})
-	options.sort_custom(func(x, y):
-		if x.dot != y.dot: return x.dot > y.dot
-		return x.old < y.old or (x.old == y.old and x.new < y.new))
-	var used_old: Dictionary = {}
-	var used_new: Dictionary = {}
-	for option in options:
-		if used_old.has(option.old) or used_new.has(option.new): continue
-		used_old[option.old] = true
-		used_new[option.new] = true
-		counts[option.old.x][option.new.x] += 1
+		for axis in old_groups[o]: old_arms.append({"group": o, "axis": axis})
+	for g in new_groups.size():
+		for axis in new_groups[g]: new_arms.append({"group": g, "axis": axis})
+	var best := {"count": -1, "score": 0.0, "picks": []}
+	_search_arm_pairs(old_arms, new_arms, [], 0, 0.0, best)
+	for o in best.picks.size():
+		if best.picks[o] >= 0: counts[old_arms[o].group][new_arms[best.picks[o]].group] += 1
 	return counts
+
+
+## Tries every pairing of the old arms from picks.size() on (a junction with
+## lights has at most four) and keeps the first best one in `best`; a pick is
+## an index into `new_arms`, -1 leaves the old arm unpaired.
+func _search_arm_pairs(old_arms: Array, new_arms: Array, picks: Array, count: int, score: float, best: Dictionary) -> void:
+	if picks.size() == old_arms.size():
+		if count > best.count or (count == best.count and score > best.score + 0.000001):
+			best.count = count
+			best.score = score
+			best.picks = picks
+		return
+	for n in new_arms.size():
+		var dot: float = old_arms[picks.size()].axis.dot(new_arms[n].axis)
+		if dot >= 0.85 and n not in picks: _search_arm_pairs(old_arms, new_arms, picks + [n], count + 1, score + dot, best)
+	_search_arm_pairs(old_arms, new_arms, picks + [-1], count, score, best)
 
 
 ## Maps a previous controller onto a rebuilt junction at (nearly) its
@@ -2303,8 +2313,9 @@ func _signal_demand(info: Dictionary) -> Array:
 ## Whether a lane calls for green: its frontmost vehicle is not stopped,
 ## backing off a crossing or dwelling at a bus stop, and stands within reach
 ## of the junction end. A held-back queue behind an ineligible leader never
-## calls falsely, but a vehicle held at the entry of a railway crossing block
-## farther back does call past such a leader (see _block_entry_demand).
+## calls falsely. A vehicle before a railway crossing block that this
+## junction's red keeps closed calls only through _block_entry_demand,
+## however near the junction it stands.
 func _lane_demand(key: int) -> bool:
 	var front: Node2D = null
 	var furthest := -INF
@@ -2319,11 +2330,24 @@ func _lane_demand(key: int) -> bool:
 		if on_crossing(car): return true
 	if not (front.stopped or front.crossing_retreat or front.dwell_remaining > 0 or front.loading_holds > 0):
 		var length: float = world._roads.network.edges[key >> 1].length
-		if length - furthest <= _lane_reach(key): return true
+		if length - furthest <= _lane_reach(key) and not _before_red_block(key, front): return true
 	return _block_entry_demand(key)
 
 
-## Whether a vehicle calls for the green of lane `key` from farther back,
+## Whether `car` on lane `key` stands before a railway crossing block that
+## the red of this lane's junction keeps closed to it.
+func _before_red_block(key: int, car: Node2D) -> bool:
+	var direction := 1 if key & 1 else -1
+	for block in _blocks_by_road.get(car.road, _EMPTY):
+		var entry: float = block.start if direction > 0 else block.end
+		if (entry - block_offset(car.offset, block)) * direction < -0.01: continue
+		var info := _signal_exit_info(block, direction)
+		if info.is_empty() or int(info.edge) != key >> 1: continue
+		if _signal_traps(block, direction, car.body_half_length(), info): return true
+	return false
+
+
+## Whether a vehicle calls for the green of lane `key` from before the rails,
 ## whatever stands beyond the block's exit: a railway crossing block that this
 ## junction's red keeps closed may begin before the previous (unsignalized)
 ## junction, so the vehicle held at the block's entry stands on an earlier edge of the road (or on this one,
@@ -2348,7 +2372,8 @@ func _block_entry_demand(key: int) -> bool:
 					front = car
 		for car in _incoming(key):
 			var ahead: float = (entry - block_offset(car.offset, block)) * direction
-			if ahead >= 0.0 and ahead < nearest:
+			# The same tolerance as _crossing_limit, which holds it there.
+			if ahead >= -0.01 and ahead < nearest:
 				nearest = ahead
 				front = car
 		if front == null or nearest > BLOCK_ENTRY_REACH: continue
@@ -2360,8 +2385,8 @@ func _block_entry_demand(key: int) -> bool:
 ## How close to the junction a vehicle on lane `key` must stand to call
 ## for green. A car held before a linked zebra stands farther back than
 ## the usual reach, so an arm with a linked zebra reaches past the zebra
-## (plus a bus body and margin) to still see it. In the same way it reaches
-## past a railway crossing block that this junction's red keeps closed.
+## (plus a bus body and margin) to still see it. Railway crossing blocks
+## never extend it: see _block_entry_demand.
 func _lane_reach(key: int) -> float:
 	var reach := maxf(PRIORITY_REACH, _key_trim(key) + 70.0)
 	if world == null or world.get("_roads") == null: return reach
@@ -2372,14 +2397,6 @@ func _lane_reach(key: int) -> float:
 		var crossing: Dictionary = link.get("crossing", {})
 		var stop_half := float(crossing.get("stop_half", crossing.get("half", 0.0)))
 		reach = maxf(reach, float(link.get("dist_from_node", 0.0)) + stop_half + Car.BUS_HALF_LENGTH + 40.0)
-	var direction := 1 if key & 1 else -1
-	for block in _blocks_by_road.get(edge.road, _EMPTY):
-		var info := _signal_exit_info(block, direction)
-		if info.is_empty() or int(info.node) != node or int(info.edge) != key >> 1: continue
-		if not _signal_traps(block, direction, Car.HALF_LENGTH, info) and not _signal_traps(block, direction, Car.BUS_HALF_LENGTH, info): continue
-		var entry: float = block.start if direction > 0 else block.end
-		var junction: float = edge.end if direction > 0 else edge.start
-		reach = maxf(reach, _travel_gap(entry, junction, direction, block) + BLOCK_ENTRY_REACH)
 	return reach
 
 
