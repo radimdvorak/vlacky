@@ -6313,15 +6313,12 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	if restore_sky_clock and merged.has("sky_day_progress"):
 		_day_progress = float(merged["sky_day_progress"])
 		sky_state.time.set_clock_progress(_day_progress)
-	if restore_sky_clock and merged.has("sky_manual_elapsed"):
-		sky_state.time.manual_elapsed_seconds = float(merged["sky_manual_elapsed"])
 	if restore_sky_clock and merged.has("sky_cycle_floor"):
 		sky_state.time.set_cycle_floor(merged["sky_cycle_floor"], int(merged.get("sky_day_date_offset", 0)))
-	# A paused sky must show the restored date at once: re-anchor the
-	# frozen instant to the restored source instead of staying on the
-	# pre-undo (e.g. "Teď") instant.
-	if restore_sky_clock and sky_state.time.time_paused:
-		sky_state.time.drop_frozen()
+	# manual_elapsed_seconds lands LATER, after events publication
+	# re-anchors the manual phase below: an anchor change there
+	# clamps elapsed to the window edge, which must never eat a
+	# preserved deep-night elapsed (see the republish block).
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
 	elif _season_auto != was_auto or _season_auto_minutes != was_minutes:
@@ -6353,6 +6350,15 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 		_ensure_day_events()
 		if restore_sky_clock and not _day_auto:
 			sky_state.time.set_manual_phase(_day_phase, true)
+		# Restore the manual elapsed only NOW, after the re-anchor
+		# above (whose anchor-change clamp would otherwise eat a
+		# preserved deep-night elapsed past the window end), then
+		# drop the frozen instant so the refresh re-freezes on the
+		# restored position.
+		if restore_sky_clock and merged.has("sky_manual_elapsed"):
+			sky_state.time.manual_elapsed_seconds = float(merged["sky_manual_elapsed"])
+		if restore_sky_clock and sky_state.time.time_paused:
+			sky_state.time.drop_frozen()
 		if _refresh_day_light(true):
 			_apply_light_change()
 

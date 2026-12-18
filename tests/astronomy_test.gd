@@ -1152,6 +1152,24 @@ func _real_now_checks() -> void:
 	var jd_toggle_redone := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(_world._day_auto and time.day_date_offset == -1 and absf(jd_toggle_redone - jd_toggle_paused) < 10.0 / 86400.0, "Redo returns cleanly to day_auto at offset -1 (offset %d, delta %.2f s)" % [time.day_date_offset, (jd_toggle_redone - jd_toggle_paused) * 86400.0])
 	state.time_paused = false
+	# Deep-night preserved elapsed (past the manual window end)
+	# survives a flagged Teď undo unclamped: the restore lands
+	# after events publication re-anchors the manual phase.
+	_world._day_progress = 0.943
+	_world._refresh_day_light(true)
+	_world.set_day_auto(false)
+	var elapsed_deep: float = time.manual_elapsed_seconds
+	_check(elapsed_deep > time.manual_window_seconds(), "Deep-night elapsed preserved beyond the manual window (%.1f > %.1f s)" % [elapsed_deep, time.manual_window_seconds()])
+	time._manual_anchor_jd -= 7.0
+	state.time_paused = true
+	var jd_deep_paused := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.activate_real_now()
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	var jd_deep_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(state.time_paused and is_equal_approx(time.manual_elapsed_seconds, elapsed_deep) and absf(jd_deep_restored - jd_deep_paused) < 10.0 / 86400.0, "Flagged undo preserves deep-night elapsed unclamped (%.1f s, JD delta %.2f s)" % [time.manual_elapsed_seconds, (jd_deep_restored - jd_deep_paused) * 86400.0])
+	state.time_paused = false
 	# Non-environment redo isolation: undo a track draw, shift the
 	# Planetarium date, redo — the track returns, the date stays.
 	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
