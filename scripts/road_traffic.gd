@@ -1958,39 +1958,33 @@ func _refresh_active_axes(info: Dictionary, st: Dictionary) -> void:
 	st.group_count = info.get("groups", []).size()
 
 
-## Whether every axis of `a` matches one of `b` (dot at least 0.85) and, with
-## exact, every axis of `b` matches one of `a`: the same arms, re-measured.
-func _axes_match(a: PackedVector2Array, b: PackedVector2Array, exact: bool) -> bool:
-	if a.is_empty() or b.is_empty(): return false
-	for axis in a:
-		var matched := false
-		for other in b:
-			if axis.dot(other) >= 0.85:
-				matched = true
-				break
-		if not matched: return false
-	if exact:
-		for axis in b:
-			var matched := false
-			for other in a:
-				if axis.dot(other) >= 0.85:
-					matched = true
-					break
-			if not matched: return false
-	return true
-
-
-## Whether two group lists hold the same arms, in whatever order.
-func _same_groups(old_groups: Array, new_groups: Array) -> bool:
-	if old_groups.size() != new_groups.size(): return false
-	for old in old_groups:
-		var found := false
-		for owned in new_groups:
-			if old.size() == owned.size() and _axes_match(old, owned, true):
-				found = true
-				break
-		if not found: return false
-	return true
+## Pairs the arms of two group lists one to one by outward direction: the
+## closest pair (highest dot, at least 0.85) first, ties by list order. So an
+## unmoved arm always keeps its identity before a neighbour within tolerance
+## may claim it. Returns counts[old group][new group] of paired arms.
+func _match_group_arms(old_groups: Array, new_groups: Array) -> Array:
+	var counts: Array = []
+	var options: Array = []
+	for o in old_groups.size():
+		var row := PackedInt32Array()
+		row.resize(new_groups.size())
+		counts.append(row)
+		for a in old_groups[o].size():
+			for g in new_groups.size():
+				for b in new_groups[g].size():
+					var dot: float = old_groups[o][a].dot(new_groups[g][b])
+					if dot >= 0.85: options.append({"dot": dot, "old": Vector2i(o, a), "new": Vector2i(g, b)})
+	options.sort_custom(func(x, y):
+		if x.dot != y.dot: return x.dot > y.dot
+		return x.old < y.old or (x.old == y.old and x.new < y.new))
+	var used_old: Dictionary = {}
+	var used_new: Dictionary = {}
+	for option in options:
+		if used_old.has(option.old) or used_new.has(option.new): continue
+		used_old[option.old] = true
+		used_new[option.new] = true
+		counts[option.old.x][option.new.x] += 1
+	return counts
 
 
 ## Maps a previous controller onto a rebuilt junction at (nearly) its
@@ -2003,30 +1997,28 @@ func _remap_signal_state(st: Dictionary, info: Dictionary) -> Dictionary:
 	var grouped := _group_axes(info)
 	var old_groups: Array = st.get("group_axes", [])
 	var old_phase := int(st.get("phase", 0))
-	# The phase field is authoritative (active_axes is its cached copy).
-	var active: PackedVector2Array = old_groups[old_phase] if old_phase >= 0 and old_phase < old_groups.size() else st.get("active_axes", PackedVector2Array())
 	var old_next := int(st.get("next_phase", old_phase))
+	var counts := _match_group_arms(old_groups, grouped)
 	var exact_phase := -1
 	var exact_next := -1
 	var subset_phase := -1
 	var best_phase := -1
 	var best_score := -1
+	var same := 0
 	for g in grouped.size():
-		var owned: PackedVector2Array = grouped[g]
-		if old_phase < old_groups.size() and _axes_match(owned, old_groups[old_phase], true): exact_phase = g
-		if old_next < old_groups.size() and _axes_match(owned, old_groups[old_next], true): exact_next = g
-		if _axes_match(owned, active, false): subset_phase = g
-		var score := 0
-		if old_phase < old_groups.size():
-			for axis in old_groups[old_phase]:
-				for other in owned:
-					if axis.dot(other) >= 0.85:
-						score += 1
-						break
+		var size: int = grouped[g].size()
+		for o in old_groups.size():
+			if size == 0 or counts[o][g] != size or old_groups[o].size() != size: continue
+			same += 1
+			if o == old_phase: exact_phase = g
+			if o == old_next: exact_next = g
+		# The phase field is authoritative (active_axes is its cached copy).
+		var score: int = counts[old_phase][g] if old_phase >= 0 and old_phase < old_groups.size() else 0
+		if size > 0 and score == size: subset_phase = g
 		if score > best_score:
 			best_score = score
 			best_phase = g
-	if not _same_groups(old_groups, grouped): st["edit_remapped"] = true
+	if same != grouped.size() or same != old_groups.size(): st["edit_remapped"] = true
 	if exact_phase >= 0:
 		st.phase = exact_phase
 		st.next_phase = exact_next if exact_next >= 0 else exact_phase
@@ -2311,7 +2303,8 @@ func _signal_demand(info: Dictionary) -> Array:
 ## Whether a lane calls for green: its frontmost vehicle is not stopped,
 ## backing off a crossing or dwelling at a bus stop, and stands within reach
 ## of the junction end. A held-back queue behind an ineligible leader never
-## calls falsely.
+## calls falsely, but a vehicle held at the entry of a railway crossing block
+## farther back does call past such a leader (see _block_entry_demand).
 func _lane_demand(key: int) -> bool:
 	var front: Node2D = null
 	var furthest := -INF
@@ -2324,15 +2317,18 @@ func _lane_demand(key: int) -> bool:
 	# manually stopped: it must clear the rails, never wait on them.
 	for car in _incoming(key):
 		if on_crossing(car): return true
-	if front.stopped or front.crossing_retreat or front.dwell_remaining > 0 or front.loading_holds > 0: return false
-	var length: float = world._roads.network.edges[key >> 1].length
-	return length - furthest <= _lane_reach(key)
+	if not (front.stopped or front.crossing_retreat or front.dwell_remaining > 0 or front.loading_holds > 0):
+		var length: float = world._roads.network.edges[key >> 1].length
+		if length - furthest <= _lane_reach(key): return true
+	return _block_entry_demand(key)
 
 
-## Whether a vehicle calls for the green of the empty lane `key` from farther
-## back: a railway crossing block that this junction's red keeps closed may
-## begin before the previous (unsignalized) junction, so the vehicle held at
-## the block's entry stands on an earlier edge of the road.
+## Whether a vehicle calls for the green of lane `key` from farther back,
+## whatever stands beyond the block's exit: a railway crossing block that this
+## junction's red keeps closed may begin before the previous (unsignalized)
+## junction, so the vehicle held at the block's entry stands on an earlier edge of the road (or on this one,
+## behind a stopped leader). An ineligible vehicle before the entry holds back
+## those behind it, and an occupied block exit keeps it closed even on green.
 func _block_entry_demand(key: int) -> bool:
 	if _blocks_by_road.is_empty() or world == null or world.get("_roads") == null: return false
 	var edge: Dictionary = world._roads.network.edges[key >> 1]
@@ -2350,9 +2346,14 @@ func _block_entry_demand(key: int) -> bool:
 				if ahead < nearest:
 					nearest = ahead
 					front = car
+		for car in _incoming(key):
+			var ahead: float = (entry - block_offset(car.offset, block)) * direction
+			if ahead >= 0.0 and ahead < nearest:
+				nearest = ahead
+				front = car
 		if front == null or nearest > BLOCK_ENTRY_REACH: continue
 		if front.stopped or front.crossing_retreat or front.dwell_remaining > 0 or front.loading_holds > 0: continue
-		if _signal_traps(block, direction, front.body_half_length(), info): return true
+		if _signal_traps(block, direction, front.body_half_length(), info) and _block_exit_clear(block, direction, front): return true
 	return false
 
 
@@ -3136,10 +3137,8 @@ func _in_block(car: Node2D, block: Dictionary) -> bool:
 	return offset > block.start + 8 and offset < block.end - 8
 
 
-func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
-	for crossing in block.crossings:
-		if _closed(crossing): return true
-	# Do not queue on the railway when the exit lane is occupied.
+## Whether `car` would fit right beyond a crossing block's exit.
+func _block_exit_clear(block: Dictionary, direction: int, car: Node2D) -> bool:
 	# The exit pose belongs to the layout, so blocks remember it per direction.
 	if not block.has("exits"): block.exits = {}
 	if not block.exits.has(direction):
@@ -3148,8 +3147,14 @@ func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
 		var at: Dictionary = world._roads.network.locate(block.road, offset, direction)
 		block.exits[direction] = {} if at.is_empty() else world._roads.network.sample_lane(at.edge, direction, at.progress)
 	var pose: Dictionary = block.exits[direction]
-	if pose.is_empty(): return false
-	if not clear_pose(car, pose.position, pose.direction.angle()): return true
+	return pose.is_empty() or clear_pose(car, pose.position, pose.direction.angle())
+
+
+func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
+	for crossing in block.crossings:
+		if _closed(crossing): return true
+	# Do not queue on the railway when the exit lane is occupied.
+	if not _block_exit_clear(block, direction, car): return true
 	# Do not enter the railway when the signal (or a linked zebra) right
 	# beyond the block exit is red and the gap between the exit and its
 	# stop line cannot hold this vehicle clear of the rails: waiting
