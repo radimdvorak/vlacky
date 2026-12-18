@@ -102,6 +102,10 @@ var _owners: Dictionary = {}
 ## {"phase", "next_phase", "state", "elapsed", "conflict_wait", "key"}.
 ## Empty while no junction carries signals, so signaling costs one check.
 var _signal_states: Dictionary = {}
+## Pedestrian demand by junction node and blocked vehicle group: node ->
+## {group: _sim_time of the last wait call}. A waiting figure refreshes its
+## entry every 0.15 s; entries older than TrafficLights.PED_DEMAND_HOLD go.
+var _ped_demand: Dictionary = {}
 var _blocks: Array = []
 var _stops: Array = []
 var _body_half := Car.HALF_LENGTH
@@ -335,9 +339,19 @@ func _advance(car: Node2D, delta: float) -> void:
 		if pedestrian_limit >= 0.0:
 			if pedestrian_limit <= 0.5: maximum = 0.0
 			else: maximum = minf(maximum, sqrt(2.0 * Car.ACCEL * 0.9 * maxf(0.0, pedestrian_limit - 4.0)) + 2.0)
+	# A linked zebra ahead on a red vehicle aspect: stop before the zebra,
+	# never on it, so the waiting cars stay clear of a green pedestrian
+	# crossing (see _ped_signal_limit).
+	var ped_signal_limit := -1.0
+	if car.turn.is_empty() and car.edge >= 0 and not world._roads.ped_signal_by_node.is_empty():
+		ped_signal_limit = _ped_signal_limit(car, lead.is_empty())
+		if ped_signal_limit >= 0.0:
+			if ped_signal_limit <= 0.5: maximum = 0.0
+			else: maximum = minf(maximum, sqrt(2.0 * Car.ACCEL * 0.9 * maxf(0.0, ped_signal_limit - 4.0)) + 2.0)
 	car.speed = move_toward(car.speed, maximum, Car.ACCEL * delta)
 	var distance: float = car.speed * delta
 	if pedestrian_limit >= 0.0: distance = minf(distance, pedestrian_limit)
+	if ped_signal_limit >= 0.0: distance = minf(distance, ped_signal_limit)
 	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and car.turn.is_empty() else {}
 	if not bus_stop.is_empty():
 		car.speed = minf(car.speed, sqrt(2 * Car.ACCEL * bus_stop.distance) + 8)
@@ -398,7 +412,7 @@ func _advance(car: Node2D, delta: float) -> void:
 		if car.progress + distance >= stop and not car.plan.is_empty():
 			# An early recovery starts before the line (`stop` rewritten above): judge a pedestrian
 			# and a bus stop by the whole remaining approach to the original line, not by the pose.
-			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (bus_stop.is_empty() or float(bus_stop.distance) > maxf(0.0, edge.length - trim - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
+			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (ped_signal_limit < 0.0 or ped_signal_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (bus_stop.is_empty() or float(bus_stop.distance) > maxf(0.0, edge.length - trim - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
 				car.progress = stop
 				car.pose()
 				car.turn = car.plan.duplicate(true)
@@ -1798,6 +1812,7 @@ func sync_signals() -> void:
 	var nodes := _signal_map()
 	var state_model = world.get("world_state") if world != null else null
 	if nodes.is_empty() and _signal_states.is_empty():
+		_ped_demand.clear()
 		if state_model != null and not state_model.traffic_light_aspects.is_empty():
 			state_model.traffic_light_aspects.clear()
 			state_model.traffic_light_revision += 1
@@ -1809,7 +1824,10 @@ func sync_signals() -> void:
 	for node in _signal_states.keys():
 		if not nodes.has(node):
 			_signal_states.erase(node)
+			_ped_demand.erase(node)
 			changed = true
+	for node in _ped_demand.keys():
+		if not nodes.has(node): _ped_demand.erase(node)
 	for node in nodes.keys():
 		var info: Dictionary = nodes[node]
 		var st: Dictionary = _signal_states.get(node, {})
@@ -1857,8 +1875,25 @@ func _signal_aspects_calc(info: Dictionary, st: Dictionary) -> PackedInt32Array:
 	return result
 
 
+## The pedestrian greens of one junction: a linked zebra is green only
+## while the junction runs a conflicting vehicle phase in STATE_GREEN;
+## during its own group's phase and during every transition (yellow,
+## all-red, red+yellow) it is red, which leaves a full clearance window
+## before the conflicting vehicles of its arm may go.
+func _ped_green_map(node: int, st: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	if world == null or world.get("_roads") == null: return result
+	if not world._roads.ped_signal_by_node.has(node): return result
+	var green_state := int(st.get("state", TrafficLights.STATE_GREEN)) == TrafficLights.STATE_GREEN
+	var phase := int(st.get("phase", 0))
+	for link in world._roads.ped_signal_by_node[node]:
+		result[int(link.get("crossing_index", -1))] = green_state and phase != int(link.get("group", -1))
+	return result
+
+
 ## Publishes one junction's aspects into the world state. Returns whether
-## they actually changed (the revision is bumped by the caller, once a step).
+## the vehicle aspects or the pedestrian greens actually changed (the
+## revision is bumped by the caller, once a step).
 func _publish_signal(node: int) -> bool:
 	if world == null or world.get("world_state") == null: return false
 	var state_model = world.world_state
@@ -1869,11 +1904,81 @@ func _publish_signal(node: int) -> bool:
 			return true
 		return false
 	var st: Dictionary = _signal_states.get(node, {})
-	var current := {"state": int(st.get("state", TrafficLights.STATE_GREEN)), "phase": int(st.get("phase", 0)), "aspects": _signal_aspects_calc(nodes[node], st), "ped_green": {}}
+	var current := {"state": int(st.get("state", TrafficLights.STATE_GREEN)), "phase": int(st.get("phase", 0)), "aspects": _signal_aspects_calc(nodes[node], st), "ped_green": _ped_green_map(node, st)}
 	var known = state_model.traffic_light_aspects.get(node)
-	if known != null and known.state == current.state and known.phase == current.phase and known.aspects == current.aspects: return false
+	if known != null and known.state == current.state and known.phase == current.phase and known.aspects == current.aspects and known.get("ped_green", {}) == current.ped_green: return false
 	state_model.traffic_light_aspects[node] = current
 	return true
+
+
+## Whether the zebra `crossing_index` may be crossed on its pedestrian
+## signal right now. A crossing not linked to any signalized junction (or
+## a world without roads/traffic yet) is never held back.
+func pedestrian_signal_green(crossing_index: int) -> bool:
+	if world == null or world.get("_roads") == null: return true
+	var by_crossing: Dictionary = world._roads.ped_signal_by_crossing
+	if not by_crossing.has(crossing_index): return true
+	var node := int(by_crossing[crossing_index].get("node", -1))
+	if node >= 0 and world.get("world_state") != null:
+		var published = world.world_state.traffic_light_aspects.get(node)
+		if published is Dictionary and published.has("ped_green"):
+			return bool(published.ped_green.get(crossing_index, false))
+	var st: Dictionary = _signal_states.get(node, {})
+	return bool(_ped_green_map(node, st).get(crossing_index, false))
+
+
+## Registers that a figure waits at `node` for a phase other than the
+## vehicles' `blocked_group` (the group of its zebra's arm): while that
+## group runs the junction, every conflicting group counts as demanded,
+## so even a continuous car stream on the blocked arm cannot starve the
+## pedestrian past MAX_GREEN. Demand lives PED_DEMAND_HOLD seconds and a
+## waiting figure refreshes it every 0.15 s.
+func request_pedestrian_signal(node: int, blocked_group: int) -> void:
+	if not _ped_demand.has(node): _ped_demand[node] = {}
+	_ped_demand[node][blocked_group] = _sim_time
+
+
+## Drops the demand of `node` older than PED_DEMAND_HOLD at _sim_time.
+func _prune_ped_demand(node: int) -> void:
+	if not _ped_demand.has(node): return
+	var demand: Dictionary = _ped_demand[node]
+	for group in demand.keys():
+		if _sim_time - float(demand[group]) > TrafficLights.PED_DEMAND_HOLD: demand.erase(group)
+	if demand.is_empty(): _ped_demand.erase(node)
+
+
+## Distance ahead to the stop line before a linked zebra of the junction
+## the car approaches, or -1 when the car may drive on: the zebra must lie
+## on the car's edge between the car and that junction, the lane's vehicle
+## aspect must not be green (a committing yellow still goes), and the car
+## must not have passed the zebra's stop line yet.
+func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
+	if world == null or world.get("_roads") == null or not car.turn.is_empty(): return -1.0
+	var network = world._roads.network
+	if car.edge < 0 or car.edge >= network.edges.size(): return -1.0
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	if not world._roads.signal_nodes.has(node): return -1.0
+	var links: Array = world._roads.ped_signal_by_node.get(node, [])
+	if links.is_empty(): return -1.0
+	var info: Dictionary = world._roads.signal_nodes[node]
+	var arm: int = info.lane_to_arm.get(car.edge * 2 + (1 if car.direction > 0 else 0), -1)
+	var aspect := signal_aspect(node, arm)
+	if aspect == TrafficLights.ASPECT_GREEN: return -1.0
+	if aspect == TrafficLights.ASPECT_YELLOW and _signal_yellow_commit(car, node, first_in_lane): return -1.0
+	var junction_offset := float(edge.end) if car.direction > 0 else float(edge.start)
+	var nearest := INF
+	for link in links:
+		if int(link.get("edge", -1)) != car.edge: continue
+		var crossing: Dictionary = link.get("crossing", {})
+		if crossing.is_empty() or not crossing.has("offset"): continue
+		var stop_half := float(crossing.get("stop_half", crossing.get("half", 0.0)))
+		var stop_offset: float = float(crossing.offset) - float(car.direction) * (stop_half + car.body_half_length() + 2.0)
+		var ahead: float = (stop_offset - float(car.offset)) * float(car.direction)
+		var to_junction: float = (junction_offset - float(car.offset)) * float(car.direction)
+		if ahead < -0.01 or ahead > to_junction: continue
+		nearest = minf(nearest, ahead)
+	return nearest if is_finite(nearest) else -1.0
 
 
 ## Advances every junction controller by one substep. Demand comes from the
@@ -1899,6 +2004,14 @@ func _step_signals(dt: float) -> void:
 			phase = 0
 			st.phase = 0
 		var demand := _signal_demand(info)
+		# A waiting pedestrian whose zebra is red under the running phase
+		# demands every conflicting group: the phase must switch away even
+		# when no vehicle on the conflicting arms asks for it, within
+		# MAX_GREEN (anti-starvation against a continuous car stream).
+		_prune_ped_demand(node)
+		if _ped_demand.has(node) and _ped_demand[node].has(phase):
+			for g in group_count:
+				if g != phase: demand[g] = true
 		var conflict := false
 		for g in group_count:
 			if g != phase and demand[g]:
@@ -1924,7 +2037,10 @@ func _step_signals(dt: float) -> void:
 			TrafficLights.STATE_ALL_RED:
 				elapsed += dt
 				st.elapsed = elapsed
-				if elapsed >= TrafficLights.ALL_RED_MIN and _signal_junction_clear(node):
+				# All-red also waits (capped) while a pedestrian is still
+				# physically on the roadway of a zebra of the next phase.
+				var ped_clear := elapsed >= TrafficLights.ALL_RED_MAX_PED or _signal_ped_clear(node, int(st.get("next_phase", phase)))
+				if elapsed >= TrafficLights.ALL_RED_MIN and _signal_junction_clear(node) and ped_clear:
 					st.state = TrafficLights.STATE_RED_YELLOW
 					st.elapsed = 0.0
 			TrafficLights.STATE_RED_YELLOW:
@@ -1971,7 +2087,24 @@ func _lane_demand(key: int) -> bool:
 	if front == null: return false
 	if front.stopped or front.crossing_retreat or front.dwell_remaining > 0 or front.loading_holds > 0: return false
 	var length: float = world._roads.network.edges[key >> 1].length
-	return length - furthest <= maxf(PRIORITY_REACH, _key_trim(key) + 70.0)
+	return length - furthest <= _lane_reach(key)
+
+
+## How close to the junction a vehicle on lane `key` must stand to call
+## for green. A car held before a linked zebra stands farther back than
+## the usual reach, so an arm with a linked zebra reaches past the zebra
+## (plus a bus body and margin) to still see it.
+func _lane_reach(key: int) -> float:
+	var reach := maxf(PRIORITY_REACH, _key_trim(key) + 70.0)
+	if world == null or world.get("_roads") == null or world._roads.ped_signal_by_node.is_empty(): return reach
+	var edge: Dictionary = world._roads.network.edges[key >> 1]
+	var node: int = edge.to if key & 1 else edge.from
+	for link in world._roads.ped_signal_by_node.get(node, []):
+		if int(link.get("edge", -1)) != (key >> 1): continue
+		var crossing: Dictionary = link.get("crossing", {})
+		var stop_half := float(crossing.get("stop_half", crossing.get("half", 0.0)))
+		reach = maxf(reach, float(link.get("dist_from_node", 0.0)) + stop_half + Car.BUS_HALF_LENGTH + 40.0)
+	return reach
 
 
 ## The next group with demand, round-robin from `phase`.
@@ -1992,11 +2125,28 @@ func _signal_junction_clear(node: int) -> bool:
 	return true
 
 
+## Whether no pedestrian is currently on the roadway of a linked zebra
+## belonging to `next_phase` (the occupied crossings of this substep;
+## while the pedestrian signal is red only figures physically on the
+## roadway count). The caller caps the wait at ALL_RED_MAX_PED.
+func _signal_ped_clear(node: int, next_phase: int) -> bool:
+	if world == null or world.get("_roads") == null or world._roads.ped_signal_by_node.is_empty(): return true
+	for link in world._roads.ped_signal_by_node.get(node, []):
+		if int(link.get("group", -1)) != next_phase: continue
+		var crossing: Dictionary = link.get("crossing", {})
+		var index := int(link.get("crossing_index", -1))
+		for block in _pedestrian_by_road.get(int(crossing.get("road", -1)), _EMPTY):
+			if int(block.get("index", -2)) == index: return false
+			if block.get("index") == null and crossing.has("offset") and absf(float(block.get("offset", -1.0)) - float(crossing.offset)) < 0.5: return false
+	return true
+
+
 ## The live controller of a signalized junction (with its current aspects),
 ## or {} when the junction has no signals.
 func signal_state(node: int) -> Dictionary:
 	var result: Dictionary = _signal_states.get(node, {}).duplicate()
 	result["aspects"] = signal_aspects_for(node)
+	result["ped_green"] = _ped_green_map(node, result)
 	return result
 
 
@@ -2379,6 +2529,9 @@ func adopt_network() -> void:
 	_paths = world._roads.paths.duplicate()
 	_owners.clear()
 	_passers.clear()
+	# Junction node ids may change with the network: pedestrian demand
+	# keyed by node is dropped (a waiting figure re-registers within 0.15 s).
+	_ped_demand.clear()
 	_arm_cache.clear()
 	_active_nodes.clear()
 	_turn_over_block.clear()
@@ -2712,6 +2865,18 @@ func _closed_now(crossing: Dictionary) -> bool:
 func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
 	if on_crossing(car): return false
 	if plan.is_empty(): plan = car.plan
+	# The exit arm's zebra is occupied and this vehicle (a long bus above
+	# all) would reach it as it leaves the junction: wait at the line
+	# until the pedestrian has cleared the crossing.
+	if plan.has("node") and plan.has("exit") and not _pedestrian_by_road.is_empty():
+		var exit_node := int(plan.node)
+		var exit_edge := int(plan.exit) >> 1
+		if exit_node >= 0 and exit_node < world._roads.network.nodes.size() and exit_edge >= 0 and exit_edge < world._roads.network.edges.size():
+			var exit_data: Dictionary = world._roads.network.edges[exit_edge]
+			var outgoing := _trim(exit_edge, exit_node)
+			for crossing in _pedestrian_by_road.get(int(plan.get("road", -1)), _EMPTY):
+				var dist := float(crossing.offset) - float(exit_data.start) if int(plan.get("direction", 1)) > 0 else float(exit_data.end) - float(crossing.offset)
+				if dist >= 0.0 and dist <= outgoing + car.body_half_length() + float(crossing.get("stop_half", crossing.get("half", 0.0))) + 6.0: return true
 	var near_blocks: Array = _blocks
 	var near_crossings: Array = world._roads.rail_crossings
 	if _index_ok():

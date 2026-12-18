@@ -1,11 +1,13 @@
 extends SceneTree
-## Real pictures of the automatic traffic lights (Stage C): a signalized
+## Real pictures of the automatic traffic lights (Stage C/D): a signalized
 ## four-way X and three-way T junction with a car and a bus stopped at the
-## signals, houses and trees of the regular fixture around them. Overviews in
-## all four seasons, summer night, fog and winter snowfall, car and bus cab
-## views at a red light, and the 2D map in four seasons. Needs a window
-## (not --headless) and model LOD on, like the game.
-##   godot --path . --script res://tools/traffic_lights_capture.gd -- --fixture=regular --output=C:/temp/vlacky-tl-stage-c
+## signals, houses and trees of the regular fixture around them. The X's
+## west arm carries an existing footpath zebra (x=550, 100 px from the
+## junction), so its two pedestrian signals appear in every picture.
+## Overviews in all four seasons, summer night, fog and winter snowfall,
+## car and bus cab views at a red light, and the 2D map in four seasons.
+## Needs a window (not --headless) and model LOD on, like the game.
+##   godot --path . --script res://tools/traffic_lights_capture.gd -- --fixture=regular --output=C:/temp/vlacky-tl-stage-d
 const Experiment := preload("res://experiments/view3d/experiment.gd")
 const Main := preload("res://scripts/main.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
@@ -67,6 +69,16 @@ func _publish_all_red(node: int) -> void:
 	_view.sync()
 
 
+func _publish_ped_green(green: bool) -> void:
+	var entry: Dictionary = _world.world_state.traffic_light_aspects.get(_x_node, {})
+	if entry.is_empty(): return
+	entry["ped_green"] = {0: green}
+	_world.world_state.traffic_light_aspects[_x_node] = entry
+	_world.world_state.traffic_light_revision += 1
+	_world._roads.refresh_signal_visuals()
+	_view.sync()
+
+
 func _spawn(kind: String, points: Array, color: Color) -> Node2D:
 	_world._select_tool(Main.Toolbar.Action.BUS if kind == "bus" else Main.Toolbar.Action.CAR)
 	var before: int = _world._cars.size()
@@ -87,7 +99,7 @@ func _run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): _out = arg.trim_prefix("--output=")
 		if arg.begins_with("--out="): _out = arg.trim_prefix("--out=")
-	if _out.is_empty(): _out = OS.get_environment("TEMP").path_join("vlacky-tl-stage-c")
+	if _out.is_empty(): _out = OS.get_environment("TEMP").path_join("vlacky-tl-stage-d")
 	DirAccess.make_dir_recursive_absolute(_out)
 	_experiment = Experiment.new()
 	root.add_child(_experiment)
@@ -113,9 +125,15 @@ func _run() -> void:
 	print("TL nodes x=%d t=%d" % [_x_node, _t_node])
 	print("TL place x=", _world._roads.apply_traffic_light(_x_node))
 	print("TL place t=", _world._roads.apply_traffic_light(_t_node))
+	# An existing footpath zebra on the X's west arm: the game links it to
+	# the signalized junction and adds its two pedestrian signals.
+	_world._walkways.replace([PackedVector2Array([Vector2(550, 290), Vector2(550, 490)])])
 	_world._traffic.adopt_network()
 	_world._traffic.sync_signals()
-	print("TL marks=", _world.world_state.traffic_light_marks.size(), " aspects=", _world.world_state.traffic_light_aspects.keys())
+	var ped_marks := 0
+	for mark in _world.world_state.traffic_light_marks:
+		if String(mark.get("kind", "vehicle")) == "pedestrian": ped_marks += 1
+	print("TL marks=", _world.world_state.traffic_light_marks.size(), " ped_marks=", ped_marks, " aspects=", _world.world_state.traffic_light_aspects.keys())
 	for car in _world._cars:
 		for seat in car.seats:
 			if seat.load_item != null: _world._cargo.erase(seat.load_item)
@@ -149,6 +167,17 @@ func _run() -> void:
 	await _atmosphere("winter", false, "snow")
 	_overview(Vector2(650, 450), 8.5)
 	await _shot("3d_winter_snow")
+	# Close-ups of the pedestrian signals at the west zebra (564, 390):
+	# the fair figure lenses and posts are meant to read at this range.
+	await _atmosphere("summer", false, "clear")
+	_publish_ped_green(true)
+	_overview(Vector2(564, 375), 2.0, 0.0)
+	await _shot("3d_ped_closeup")
+	await _atmosphere("winter", false, "clear")
+	_publish_ped_green(false)
+	_overview(Vector2(564, 375), 2.0, 0.0)
+	await _shot("3d_ped_closeup_winter")
+	await _atmosphere("summer", false, "clear")
 	# Cabs stopped at a red light facing the signal post on their arm.
 	await _atmosphere("summer", false, "clear")
 	_publish_all_red(_x_node)
@@ -168,6 +197,13 @@ func _run() -> void:
 	_experiment.controller.set_mode(1)
 	_experiment.set_mode(0)
 	await create_timer(1.0).timeout
+	_world._set_season("summer")
+	_world._camera.zoom = Vector2.ONE * 1.6
+	_world._camera.position = Vector2(564, 390) - root.get_visible_rect().size * 0.5 / 1.6
+	_world._camera.force_update_scroll()
+	_publish_ped_green(true)
+	await create_timer(1.0).timeout
+	await _shot("2d_ped_closeup")
 	for season in ["spring", "summer", "autumn", "winter"]:
 		_world._set_season(season)
 		# The map camera anchors at its top-left corner: offset back by half

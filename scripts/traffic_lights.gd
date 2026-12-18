@@ -34,6 +34,20 @@ const GAP_SWITCH := 0.4
 const YELLOW_TIME := 1.4
 const ALL_RED_MIN := 0.6
 const RED_YELLOW_TIME := 1.0
+## Stage D: an existing zebra within this distance along an arm of a
+## signalized junction (zebras sit at least 74 px from junctions) gets
+## pedestrian signals; the posts stand this far beside the road edge, and
+## this is the roadway boundary between "already on the crossing" and
+## "waiting at the curb".
+const PED_SIGNAL_REACH := 150.0
+const PED_SIDE := 33.0
+const PED_ROAD_HALF := 28.0
+## How long a pedestrian wait call keeps its demand alive; a waiting figure
+## refreshes it every 0.15 s.
+const PED_DEMAND_HOLD := 0.6
+## All-red waits at most this long for a pedestrian to finish a zebra, so a
+## halted figure can never lock the junction forever.
+const ALL_RED_MAX_PED := 4.0
 ## A vehicle this close to the stop line at this speed during the first half
 ## of yellow may still commit to entering the junction.
 const YELLOW_COMMIT_DIST := 16.0
@@ -214,11 +228,58 @@ static func _junction_info(network, node: int) -> Dictionary:
 	return {"position": network.nodes[node].position, "groups": groups, "arm_group": arm_group, "keys": keys, "lane_to_arm": lane_to_arm, "lane_to_group": lane_to_group}
 
 
+## Links each existing zebra crossing to at most one signalized junction:
+## the nearest port arm whose edge carries the crossing within
+## minf(PED_SIGNAL_REACH, edge.length * 0.48) of the junction, tie-broken
+## by node then arm. Never creates a crossing. Returns {"by_crossing":
+## {crossing_index: {"node", "arm", "group", "crossing", "crossing_index",
+## "edge", "dist_from_node"}}, "by_node": {node: [link, ...]}}; a link's
+## "crossing" is the zebra dictionary itself and "edge" its edge id.
+static func attach_pedestrian_crossings(network, signal_nodes: Dictionary, road_crossings: Array) -> Dictionary:
+	var by_crossing: Dictionary = {}
+	var by_node: Dictionary = {}
+	if network == null or signal_nodes.is_empty() or road_crossings.is_empty(): return {"by_crossing": by_crossing, "by_node": by_node}
+	var node_ids: Array = signal_nodes.keys()
+	node_ids.sort()
+	for crossing_index in road_crossings.size():
+		var crossing: Dictionary = road_crossings[crossing_index]
+		if not crossing.has("road") or not crossing.has("offset"): continue
+		var candidates: Array = []
+		for node in node_ids:
+			var info: Dictionary = signal_nodes[node]
+			var ports: Array = network.nodes[node].ports
+			for arm in ports.size():
+				var port: Dictionary = ports[arm]
+				var edge: Dictionary = network.edges[port.edge]
+				if int(edge.road) != int(crossing.road): continue
+				var offset := float(crossing.offset)
+				if offset < float(edge.start) - 0.01 or offset > float(edge.end) + 0.01: continue
+				var dist := offset - float(edge.start) if int(port.direction) > 0 else float(edge.end) - offset
+				if dist < 0.0 or dist > minf(PED_SIGNAL_REACH, float(edge.length) * 0.48): continue
+				var group := -1
+				var arm_group = info.get("arm_group")
+				if arm_group != null and arm < arm_group.size(): group = int(arm_group[arm])
+				candidates.append({"node": int(node), "arm": arm, "group": group, "crossing": crossing, "crossing_index": crossing_index, "edge": int(port.edge), "dist_from_node": dist})
+		if candidates.is_empty(): continue
+		candidates.sort_custom(func(a, b): return a.dist_from_node < b.dist_from_node or (a.dist_from_node == b.dist_from_node and (a.node < b.node or (a.node == b.node and a.arm < b.arm))))
+		var link: Dictionary = candidates[0]
+		by_crossing[crossing_index] = link
+		if not by_node.has(link.node): by_node[link.node] = []
+		by_node[link.node].append(link)
+	for node in by_node.keys():
+		by_node[node].sort_custom(func(a, b): return a.arm < b.arm or (a.arm == b.arm and a.crossing_index < b.crossing_index))
+	return {"by_crossing": by_crossing, "by_node": by_node}
+
+
 ## Where each signal post stands: {"id", "node", "arm", "group", "kind":
 ## "vehicle", "position", "facing" (out along its arm, towards the
 ## approaching driver), "junction"}. A post that would stand on the
-## neighbouring road slides out along its own arm, in small steps.
-static func marks(network, signal_nodes: Dictionary) -> Array:
+## neighbouring road slides out along its own arm, in small steps. Linked
+## pedestrian crossings (see attach_pedestrian_crossings) follow the
+## vehicle marks: two "pedestrian" posts per crossing, one on each curb,
+## shifted to the zebra's side edge so none stands in the footpath, each
+## facing across the road at the pedestrians waiting for it.
+static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {}) -> Array:
 	var result: Array = []
 	var ids: Array = signal_nodes.keys()
 	ids.sort()
@@ -238,6 +299,25 @@ static func marks(network, signal_nodes: Dictionary) -> Array:
 				position = _post_position(frame, port.direction)
 			var outward: Vector2 = frame.x.normalized() * port.direction
 			result.append({"id": result.size(), "node": id, "arm": i, "group": info.arm_group[i], "kind": "vehicle", "position": position, "facing": outward, "junction": network.nodes[id].position})
+	var by_crossing: Dictionary = ped_links.get("by_crossing", {}) if not ped_links.is_empty() else {}
+	if not by_crossing.is_empty():
+		var ordered: Array = []
+		for crossing_index in by_crossing.keys():
+			var link: Dictionary = by_crossing[crossing_index]
+			ordered.append({"crossing_index": int(crossing_index), "node": int(link.get("node", -1)), "arm": int(link.get("arm", -1)), "link": link})
+		ordered.sort_custom(func(a, b): return a.node < b.node or (a.node == b.node and (a.arm < b.arm or (a.arm == b.arm and a.crossing_index < b.crossing_index))))
+		for entry in ordered:
+			var link: Dictionary = entry.link
+			var crossing = link.get("crossing")
+			if not (crossing is Dictionary) or not crossing.has("point"): continue
+			var axis: Vector2 = crossing.get("axis", Vector2.RIGHT)
+			if axis.length_squared() < 0.000001: continue
+			axis = axis.normalized()
+			var across := axis.orthogonal()
+			var sign_offset := float(crossing.get("stop_half", crossing.get("half", 10.0))) + 4.0
+			for side_sign in [1.0, -1.0]:
+				var pos: Vector2 = crossing.point + across * PED_SIDE * side_sign + axis * sign_offset
+				result.append({"id": result.size(), "node": entry.node, "arm": entry.arm, "group": int(link.get("group", -1)), "crossing_index": entry.crossing_index, "kind": "pedestrian", "position": pos, "facing": -across * side_sign, "junction": network.nodes[entry.node].position})
 	return result
 
 

@@ -104,6 +104,11 @@ var traffic_lights: Array:
 	get: return model.traffic_lights
 	set(value): model.traffic_lights = value
 var signal_nodes: Dictionary = {}
+## Existing zebras linked to a signalized junction (see
+## TrafficLights.attach_pedestrian_crossings): by crossing index and by
+## junction node. Rebuilt with the crossings, never saved.
+var ped_signal_by_crossing: Dictionary = {}
+var ped_signal_by_node: Dictionary = {}
 ## Junctions that can take traffic lights are lit while the traffic light
 ## tool is chosen; the hovered junction (-1 when none) also previews its
 ## posts. Signals draw on their own overlay, so a colour change never
@@ -269,6 +274,24 @@ func resolve_traffic_lights(commit := true) -> void:
 	if traffic_light_preview_node >= 0: _recompute_preview_marks()
 	if world != null and world._traffic != null: world._traffic.sync_signals()
 	refresh_signal_visuals()
+	refresh_pedestrian_signals()
+
+
+## Re-links the existing zebras to the signalized junctions and rebuilds
+## the marks (vehicle posts first, then the pedestrian posts). Costs one
+## emptiness check while no junction carries signals; called after the
+## signals resolve and after the footpath crossings rebuild, and never
+## recurses back into either.
+func refresh_pedestrian_signals() -> void:
+	if signal_nodes.is_empty() and ped_signal_by_crossing.is_empty(): return
+	var ped_links := {"by_crossing": {}, "by_node": {}}
+	if world != null and world._walkways != null:
+		ped_links = TrafficLights.attach_pedestrian_crossings(network, signal_nodes, world._walkways.pedestrian_crossings.roads)
+	ped_signal_by_crossing = ped_links.get("by_crossing", {})
+	ped_signal_by_node = ped_links.get("by_node", {})
+	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes, ped_links)
+	if world != null and world._traffic != null: world._traffic.sync_signals()
+	refresh_signal_visuals()
 
 
 ## Redraws only the signal overlay. RoadTraffic calls this when the live
@@ -326,8 +349,13 @@ func _draw_signals() -> void:
 	var winter: bool = world != null and world._season == "winter"
 	var night := model.lights_on
 	for mark in model.traffic_light_marks:
-		var aspect := TrafficLights.ASPECT_RED
 		var entry = model.traffic_light_aspects.get(mark.node)
+		if String(mark.get("kind", "vehicle")) == "pedestrian":
+			var ped_green := false
+			if entry != null and entry.has("ped_green"): ped_green = bool(entry.ped_green.get(int(mark.get("crossing_index", -1)), false))
+			TrafficLightArt.draw_pedestrian_signal(_signal_overlay, mark, ped_green, winter, night)
+			continue
+		var aspect := TrafficLights.ASPECT_RED
 		if entry != null and mark.arm >= 0 and mark.arm < entry.aspects.size(): aspect = int(entry.aspects[mark.arm])
 		TrafficLightArt.draw_signal(_signal_overlay, mark, aspect, winter, night)
 	if traffic_lights_shown:

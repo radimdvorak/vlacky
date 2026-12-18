@@ -125,6 +125,9 @@ func _run() -> void:
 	_group_begin("_traffic_light_view_checks")
 	await _traffic_light_view_checks()
 	_group_end()
+	_group_begin("_traffic_light_pedestrian_view_checks")
+	await _traffic_light_pedestrian_view_checks()
+	_group_end()
 	await _finish()
 
 
@@ -671,6 +674,152 @@ func _traffic_light_view_checks() -> void:
 	_world._set_season(saved_season)
 	_world._traffic.set_process(true)
 	await process_frame
+
+
+## Stage D: 3D pedestrian signals at a linked zebra of a signalized
+## crossroads — static LOD 0/1 batches, the two shared figure lens
+## batches (allocated only while pedestrian marks exist), the winter
+## snow cap, and 2D/3D consistency: the published ped_green drives the
+## lit figures in lockstep with the vehicle aspects through the cycle.
+func _traffic_light_pedestrian_view_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_walkways: Array = _world._walkways.paths.duplicate(true)
+	var saved_streams: Array = _world._streams.paths.duplicate(true)
+	var saved_season: String = state.season
+	# Centre north of the fixture's horizontal track (y=360), which the
+	# zebra check would otherwise keep the crossing away from.
+	var center := Vector2(640, 250)
+	_world._traffic.set_process(false)
+	# The generated fixture may carry a stream or lake under the footpath
+	# (which would make a footbridge instead of a zebra); clear the water
+	# for this scene and restore it afterwards.
+	_world._streams.replace([])
+	_world._roads.replace([PackedVector2Array([center + Vector2(-500, 0), center + Vector2(500, 0)]), PackedVector2Array([center + Vector2(0, -250), center + Vector2(0, 250)])])
+	var node := TrafficLights.junction_at(_world._roads.network, center, 24.0)
+	_world._roads.apply_traffic_light(node)
+	_world._traffic.adopt_network()
+	_check(state.traffic_light_marks.size() == 4 and _world._roads.ped_signal_by_crossing.is_empty(), "Pedestrian view scene starts with vehicle marks only")
+	_world._walkways.replace([PackedVector2Array([Vector2(540, 150), Vector2(540, 350)])])
+	_check(state.traffic_light_marks.size() == 6 and _world._roads.ped_signal_by_crossing.size() == 1, "The linked zebra derives two pedestrian marks in 3D")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var ped_lods: Array = []
+	var ped_lens_nodes := 0
+	var vehicle_lens_nodes := 0
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_kind") and String(instance.get_meta("traffic_lights_kind")) == "pedestrian": ped_lods.append(int(instance.get_meta("traffic_lights_lod")))
+		if instance.has_meta("traffic_lights_ped_lens"): ped_lens_nodes += 1
+		if instance.has_meta("traffic_lights_lens"): vehicle_lens_nodes += 1
+	var ped_meshes: Array = view._traffic_light_rig.get("ped_meshes", [])
+	_check(0 in ped_lods and 1 in ped_lods, "Pedestrian posts build LOD 0 and LOD 1 static batches")
+	_check(ped_lens_nodes == 2 and ped_meshes.size() == 2 and ped_meshes.all(func(m): return m.instance_count == 2), "Two shared pedestrian figure lens batches serve both posts")
+	_check(vehicle_lens_nodes == 3 and view._traffic_light_rig.get("meshes", []).all(func(m): return m.instance_count == 4), "The three vehicle lens batches are unchanged beside the pedestrian ones")
+	_check(view.find_children("*", "OmniLight3D", true, false).is_empty() and view.find_children("*", "SpotLight3D", true, false).is_empty(), "Pedestrian lenses add no dynamic light nodes")
+	var winter_vertices := -1
+	var summer_vertices := -1
+	for season in ["spring", "summer", "autumn", "winter"]:
+		_world._set_season(season)
+		await view.rebuild(state)
+		view.sync()
+		var mesh_key := "pedestrian/0/%s" % (season == "winter")
+		if view._traffic_light_meshes.has(mesh_key):
+			var vertices := _tl_mesh_vertices(view._traffic_light_meshes[mesh_key])
+			if season == "winter": winter_vertices = vertices
+			else: summer_vertices = vertices
+	_check(summer_vertices > 0 and winter_vertices > summer_vertices, "The winter pedestrian post carries the extra snow-cap geometry")
+	_world._set_season(saved_season)
+	await view.rebuild(state)
+	view.sync()
+	_tl_ped_publish_checks(view, node)
+	# Without the footpath the pedestrian batches disappear entirely:
+	# no pedestrian MultiMeshes, no extra draw calls.
+	_world._walkways.replace([])
+	_check(state.traffic_light_marks.size() == 4, "Removing the footpath drops the pedestrian marks")
+	await view.rebuild(state)
+	view.sync()
+	var ped_after := 0
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_ped_lens"): ped_after += 1
+	_check(ped_after == 0 and view._traffic_light_rig.get("ped_meshes", []).is_empty(), "Without pedestrian marks no pedestrian lens batches are allocated")
+	view.queue_free()
+	_world._roads.apply_traffic_light(node, true)
+	_world._roads.replace(saved_paths)
+	_world._walkways.replace(saved_walkways)
+	_world._streams.replace(saved_streams)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
+## The published ped_green must drive the 3D figures exactly: red
+## standing figures while red (own phase and every transition), green
+## walking figures while green, through forced publishes and a stepped
+## controller cycle alike.
+func _tl_ped_publish_checks(view, node: int) -> void:
+	var state = _world.world_state
+	var link: Dictionary = _world._roads.ped_signal_by_crossing.get(0, {})
+	if link.is_empty():
+		_check(false, "3D pedestrian figures mirror the published ped_green (no linked zebra to check)")
+		return
+	var own: int = link.group
+	var other: int = _world._roads.signal_nodes[node].groups.size() - 1 - own
+	var mismatches := 0
+	for forced in [[TrafficLights.STATE_GREEN, own, own], [TrafficLights.STATE_GREEN, other, other], [TrafficLights.STATE_YELLOW, other, own], [TrafficLights.STATE_ALL_RED, other, own], [TrafficLights.STATE_RED_YELLOW, other, own]]:
+		var st: Dictionary = _world._traffic._signal_states[node]
+		st.state = forced[0]
+		st.phase = forced[1]
+		st.next_phase = forced[2]
+		st.elapsed = 0.0
+		st.conflict_wait = 0.0
+		if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+		view.sync()
+		var published: Dictionary = state.traffic_light_aspects.get(node, {})
+		var green: bool = bool(published.get("ped_green", {}).get(0, false)) if not published.is_empty() else false
+		var expect := [0, 2] if green else [2, 0]
+		if _tl_ped_counts(view) != expect: mismatches += 1
+	# Manual publishes of ped_green alone (the 2D overlay reads the same
+	# dictionary) must move the 3D figures and nothing else.
+	state.traffic_light_aspects[node] = {"state": TrafficLights.STATE_GREEN, "phase": other, "aspects": PackedInt32Array([TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED]), "ped_green": {0: true}}
+	state.traffic_light_revision += 1
+	view.sync()
+	if _tl_ped_counts(view) != [0, 2]: mismatches += 1
+	state.traffic_light_aspects[node].ped_green = {0: false}
+	state.traffic_light_revision += 1
+	view.sync()
+	if _tl_ped_counts(view) != [2, 0]: mismatches += 1
+	# Back to the real controller and step it: figures follow every publish.
+	var st2: Dictionary = _world._traffic._signal_states[node]
+	st2.state = TrafficLights.STATE_YELLOW
+	st2.phase = other
+	st2.next_phase = own
+	st2.elapsed = 0.0
+	st2.conflict_wait = 0.0
+	if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+	for i in 900:
+		_world._traffic.step(0.05, 0.05)
+		view.sync()
+		var current: Dictionary = state.traffic_light_aspects.get(node, {})
+		if current.is_empty():
+			mismatches += 1
+			continue
+		var green_now: bool = bool(current.get("ped_green", {}).get(0, false))
+		var expect_now := [0, 2] if green_now else [2, 0]
+		if _tl_ped_counts(view) != expect_now: mismatches += 1
+	_check(mismatches == 0, "3D pedestrian figures mirror the published ped_green through every state and a stepped cycle")
+
+
+func _tl_ped_counts(view) -> Array:
+	var counts := [0, 0]
+	var meshes: Array = view._traffic_light_rig.get("ped_meshes", [])
+	if meshes.size() == 2:
+		counts[0] = meshes[0].visible_instance_count
+		counts[1] = meshes[1].visible_instance_count
+	return counts
 
 
 func _tl_counts(view) -> Array:

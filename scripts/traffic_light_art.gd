@@ -19,6 +19,13 @@ const LIT_GREEN := Color("2fd158")
 const UNLIT_RED := Color("63322d")
 const UNLIT_YELLOW := Color("6b5a26")
 const UNLIT_GREEN := Color("2c4a34")
+## Pedestrian signal: a shorter slim post and a compact two-lens housing
+## (red standing figure over green walking figure).
+const PED_POST := 10.0
+const PED_HOUSING_W := 13.0
+const PED_HOUSING_H := 21.0
+const PED_LENS_R := 4.1
+const PED_LENS_DY := 5.6
 
 
 ## Toolbar pictogram: all three lenses lit, centred at `center`.
@@ -69,6 +76,70 @@ static func draw_signal(canvas, mark: Dictionary, aspect: int, winter := false, 
 	var yellow := aspect == TrafficLights.ASPECT_YELLOW or aspect == TrafficLights.ASPECT_RED_YELLOW
 	var green := aspect == TrafficLights.ASPECT_GREEN
 	_signal_at(canvas, mark.get("position", Vector2.ZERO), red, yellow, green, winter, night, 1.0, 1.0)
+
+
+## One pedestrian signal post of a linked zebra: a compact two-lens
+## housing on a shorter post. Exactly one figure is lit (the red standing
+## figure, or the green walking figure); the lit figure is a dark
+## silhouette on its bright lens, the unlit one a pale shape on its dark
+## lens, so both read at a glance. `green` is the crossing's live state.
+static func draw_pedestrian_signal(canvas, mark: Dictionary, green: bool, winter := false, night := false) -> void:
+	var base: Vector2 = mark.get("position", Vector2.ZERO)
+	var s := 1.0
+	var half_w := PED_HOUSING_W * 0.5 * s
+	var half_h := PED_HOUSING_H * 0.5 * s
+	var housing_center := Vector2(base.x, base.y - PED_POST * s - half_h + 3.0 * s)
+	var rect := Rect2(housing_center - Vector2(half_w, half_h), Vector2(PED_HOUSING_W * s, PED_HOUSING_H * s))
+	canvas.draw_colored_polygon(_ellipse(base + Vector2(2, 1) * s, Vector2(7, 2.6) * s), Color(0, 0, 0, 0.16))
+	canvas.draw_line(base, Vector2(base.x, rect.end.y - 3.0 * s), POST_COLOR, 2.6 * s, true)
+	canvas.draw_colored_polygon(_rounded(rect.grow(1.2 * s), 4.0 * s), INK)
+	canvas.draw_colored_polygon(_rounded(rect, 3.5 * s), HOUSING)
+	_ped_lens(canvas, housing_center + Vector2(0, -PED_LENS_DY * s), PED_LENS_R * s, LIT_RED, UNLIT_RED, not green, false, night, s)
+	_ped_lens(canvas, housing_center + Vector2(0, PED_LENS_DY * s), PED_LENS_R * s, LIT_GREEN, UNLIT_GREEN, green, true, night, s)
+	if winter:
+		var top := rect.position.y
+		var cap := PackedVector2Array([Vector2(rect.position.x - 1.0 * s, top + 1.0 * s), Vector2(rect.end.x + 1.0 * s, top + 1.0 * s)])
+		canvas.draw_polyline(cap, SNOW, 4.0 * s, true)
+		canvas.draw_circle(cap[0], 2.0 * s, SNOW)
+		canvas.draw_circle(cap[1], 2.0 * s, SNOW)
+
+
+## One pedestrian lens: a haloed bright disc with a dark standing (red) or
+## striding (green) figure while lit, a muted disc with a pale figure
+## while unlit.
+static func _ped_lens(canvas, center: Vector2, radius: float, lit_color: Color, unlit_color: Color, lit: bool, walking: bool, night: bool, s: float) -> void:
+	if lit:
+		canvas.draw_circle(center, radius * (2.6 if night else 2.0), Color(lit_color, 0.6 if night else 0.2))
+		canvas.draw_circle(center, radius, lit_color)
+		_figure(canvas, center, walking, Color(0.16, 0.13, 0.11, 0.92), s)
+	else:
+		canvas.draw_circle(center, radius, unlit_color)
+		canvas.draw_arc(center, radius, 0, TAU, 24, Color(0, 0, 0, 0.25), 1.2 * s, true)
+		_figure(canvas, center, walking, Color(0.92, 0.88, 0.8, 0.55), s)
+
+
+## A mini stick figure inside a lens of radius about 4.1 * s: a round head,
+## a torso and arms; standing legs apart for red, a stride for green.
+static func _figure(canvas, center: Vector2, walking: bool, color: Color, s: float) -> void:
+	var width := 1.25 * s
+	canvas.draw_circle(center + Vector2(0, -2.3) * s, 1.25 * s, color)
+	var hip := center + Vector2(0.4 if walking else 0.0, 0.6) * s
+	var shoulder := center + Vector2(0.0, -1.1) * s
+	canvas.draw_line(shoulder, hip, color, width, true)
+	if walking:
+		canvas.draw_line(shoulder, center + Vector2(-1.7, 0.2) * s, color, width, true)
+		canvas.draw_line(shoulder, center + Vector2(1.8, 0.4) * s, color, width, true)
+		var knee_f := center + Vector2(1.7, 1.6) * s
+		canvas.draw_line(hip, knee_f, color, width, true)
+		canvas.draw_line(knee_f, center + Vector2(2.1, 3.0) * s, color, width, true)
+		var knee_b := center + Vector2(-1.3, 1.7) * s
+		canvas.draw_line(hip, knee_b, color, width, true)
+		canvas.draw_line(knee_b, center + Vector2(-2.2, 2.8) * s, color, width, true)
+	else:
+		canvas.draw_line(shoulder, center + Vector2(-1.6, 0.6) * s, color, width, true)
+		canvas.draw_line(shoulder, center + Vector2(1.6, 0.6) * s, color, width, true)
+		canvas.draw_line(hip, center + Vector2(-1.3, 3.0) * s, color, width, true)
+		canvas.draw_line(hip, center + Vector2(1.3, 3.0) * s, color, width, true)
 
 
 ## The upright signal standing at `base`, scaled by `s`: a soft ground

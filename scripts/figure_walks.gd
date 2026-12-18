@@ -692,6 +692,11 @@ func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 	if world._walkways != null and world._walkways.rail_wait(item.global_position, world._cargo_layer.to_global(target)):
 		item.walk_to(item.position, 0.15, func() -> void: _step(item, spot, points, index))
 		return
+	# A pedestrian signal showing red at a signalized zebra: wait calmly at
+	# the curb (the wait refreshes its demand every 0.15 s), never on the road.
+	if world._walkways != null and world._walkways.pedestrian_signal_wait(item.global_position, world._cargo_layer.to_global(target)):
+		item.walk_to(item.position, 0.15, func() -> void: _step(item, spot, points, index))
+		return
 	var duration := maxf(item.position.distance_to(target) / WALK_SPEED, 0.05)
 	item.walk_to(target, duration, func() -> void: _step(item, spot, points, index + 1))
 
