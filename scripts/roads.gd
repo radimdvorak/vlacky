@@ -11,6 +11,7 @@ const Streams := preload("res://scripts/streams.gd")
 const ConnectionHint := preload("res://scripts/connection_hint.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const Signs := preload("res://scripts/road_signs.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
@@ -96,6 +97,12 @@ var signs: Array:
 var sign_nodes: Dictionary = {}
 ## Junctions that can take a sign are lit while the sign tool is chosen.
 var signs_shown := false
+## Saved junction traffic lights (see traffic_lights.gd) and their resolved
+## junctions in the current network. Rebuilt with the network.
+var traffic_lights: Array:
+	get: return model.traffic_lights
+	set(value): model.traffic_lights = value
+var signal_nodes: Dictionary = {}
 
 
 func _ready() -> void:
@@ -211,6 +218,7 @@ func prepare_network() -> void:
 	# A preview stroke only changes the junctions for a moment: its signs are
 	# matched, but none is dropped until the road is really built or erased.
 	resolve_signs(preview.is_empty() or not preview_valid)
+	resolve_traffic_lights(preview.is_empty() or not preview_valid)
 	if previous != paths and world._traffic != null:
 		world._traffic.remap_geometry(previous)
 	_collect_free_ends()
@@ -228,30 +236,89 @@ func resolve_signs(commit := true) -> void:
 	model.road_sign_marks = Signs.marks(network, sign_nodes)
 
 
+## Matches the saved traffic lights to the junctions of the network. `commit`
+## drops the signals whose junction is gone or no longer valid and re-anchors
+## the others, like resolve_signs.
+func resolve_traffic_lights(commit := true) -> void:
+	if traffic_lights.is_empty() and signal_nodes.is_empty() and model.traffic_light_marks.is_empty(): return
+	var found := TrafficLights.resolve(network, traffic_lights)
+	signal_nodes = found.nodes
+	if commit and found.records != traffic_lights: traffic_lights = found.records
+	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes)
+	if world != null and world._traffic != null: world._traffic.sync_signals()
+
+
+## Taps of the traffic light tool at a junction node: places the signals, or
+## erases them when `erase` is set. Returns {"changed", "reason"}; placing
+## removes any priority signs of the junction (the two never coexist).
+func apply_traffic_light(node: int, erase := false) -> Dictionary:
+	if erase:
+		var current = signal_nodes.get(node)
+		if current == null: return {"changed": false, "reason": ""}
+		var trimmed := traffic_lights.duplicate(true)
+		trimmed.remove_at(current.index)
+		traffic_lights = trimmed
+		resolve_traffic_lights()
+		if world != null and world._traffic != null: world._traffic.release_junction(node)
+		queue_redraw()
+		return {"changed": true, "reason": ""}
+	var check := TrafficLights.validate_junction(network, node)
+	if not check.valid: return {"changed": false, "reason": check.reason}
+	if signal_nodes.has(node): return {"changed": false, "reason": "already_present"}
+	if traffic_lights.size() >= TrafficLights.MAX_TRAFFIC_LIGHTS: return {"changed": false, "reason": "limit"}
+	var next := traffic_lights.duplicate(true)
+	next.append(TrafficLights.record(network, node))
+	traffic_lights = next
+	if sign_nodes.has(node):
+		var sign_next := signs.duplicate(true)
+		sign_next.remove_at(sign_nodes[node].index)
+		signs = sign_next
+		resolve_signs()
+	resolve_traffic_lights()
+	# A car that reserved the junction under the old rules asks again.
+	if world != null and world._traffic != null: world._traffic.release_junction(node)
+	queue_redraw()
+	return {"changed": true, "reason": ""}
+
+
 ## A tap of the sign tool at a junction node. Returns whether anything changed.
 func apply_sign(node: int, kind: String) -> bool:
 	if node < 0 or node >= network.nodes.size() or network.nodes[node].ports.size() < 3: return false
+	# Priority signs and traffic lights never coexist at a junction: placing
+	# (or erasing with the sign eraser) removes the signals there.
+	var removed_signal := false
+	if (kind in ["main", "stop", "erase"]) and signal_nodes.has(node):
+		var signal_next := traffic_lights.duplicate(true)
+		signal_next.remove_at(signal_nodes[node].index)
+		traffic_lights = signal_next
+		removed_signal = true
 	var next := signs.duplicate(true)
 	var current = sign_nodes.get(node)
 	var options := Signs.pairs(Signs.arms(network, node))
 	match kind:
 		"main":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS: return false
+				if next.size() >= Signs.MAX_SIGNS:
+					if removed_signal: resolve_traffic_lights()
+					return false
 				next.append(Signs.record(network, node, options[0], false))
 			else:
 				var at := options.find(current.main) if options.has(current.main) else options.find([current.main[1], current.main[0]])
 				next[current.index] = Signs.record(network, node, options[(at + 1) % options.size()], current.stop)
 		"stop":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS: return false
+				if next.size() >= Signs.MAX_SIGNS:
+					if removed_signal: resolve_traffic_lights()
+					return false
 				next.append(Signs.record(network, node, options[0], true))
 			else: next[current.index].stop = not current.stop
 		"erase":
-			if current == null: return false
-			next.remove_at(current.index)
+			if current == null:
+				if not removed_signal: return false
+			else: next.remove_at(current.index)
 	signs = next
 	resolve_signs()
+	if removed_signal: resolve_traffic_lights()
 	# A car that reserved the junction under the old signs asks again.
 	if world._traffic != null: world._traffic.release_junction(node)
 	queue_redraw()
