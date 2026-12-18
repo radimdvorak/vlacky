@@ -535,6 +535,24 @@ func _sky_date_bar_checks() -> void:
 	_world._set_day_phase("day")
 	_world._set_day_phase("night")
 	_check(_world.is_sky_date_today() and _world.sky_displayed_date() == [2026, 12, 18], "Wrap block restores Today at Night")
+	# Twilight derive: in _day_auto with the authoritative Sun
+	# still below civil twilight (Night, rising), a preview to a
+	# summer date (preview altitude in Day) must not flip the
+	# derived phase — altitude AND rising read the authoritative JD.
+	state.set_custom_datetime(2026, 1, 16, 7, 5, 0.0, 60)
+	_world._apply_sky_preference()
+	_world.set_day_auto(true, 20)
+	_world._refresh_day_light(true)
+	_check(_world._day_phase == "night", "Twilight fixture derives Night in auto (phase %s)" % _world._day_phase)
+	var summer_offset: int = roundi(SkyMath.julian_date(2026, 7, 15, 12, 0, 0.0, 0) - SkyMath.julian_date(2026, 12, 18, 12, 0, 0.0, 0))
+	_world.set_sky_date_offset(summer_offset, true)
+	_world._refresh_day_light(true)
+	_check(_world._day_phase == "night", "Preview to summer does not flip the derived phase (phase %s)" % _world._day_phase)
+	_world.cancel_sky_date_scrub()
+	_world.reset_sky_date_today()
+	_world.set_day_auto(false, minutes_before)
+	_world._set_day_phase("day")
+	_world._set_day_phase("night")
 	# Zero-overlap layout at tablet, phone and desktop sizes.
 	var original_size := root.size
 	for layout_size in [Vector2i(2000, 1200), Vector2i(2400, 1080), Vector2i(1280, 720)]:
@@ -687,10 +705,16 @@ func _sky_date_bar_checks() -> void:
 	_check(_world.sky_displayed_date() == [2026, 8, 20], "Held scrub previews Aug 20 before the wrap")
 	_world.advance_day_clock(1200.0)
 	_check(_world.sky_displayed_date() == [2026, 8, 22], "Previewed date rolls with the authoritative clock (displayed %s)" % str(_world.sky_displayed_date()))
+	# Dragging on after the wraps targets Sep 1 exactly (the shift
+	# is recomputed against the live authoritative date, so the
+	# 2 rolled days are not added a second time -> not Sep 3).
+	var sep_point: Vector2 = bar._track_point([2026, 9, 1])
+	_drag(220, sep_point, sep_point - wrap_press)
+	_check(_world.sky_displayed_date() == [2026, 9, 1], "Post-wrap drag targets Sep 1 exactly (displayed %s)" % str(_world.sky_displayed_date()))
 	var jd_held: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_touch(220, false, wrap_press)
+	_touch(220, false, sep_point)
 	var jd_committed: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 8, 22] and jd_committed >= jd_held - 3600.0 / 86400.0, "Release after wrap commits the rolled date with no backward JD jump (step %.1f s)" % ((jd_committed - jd_held) * 86400.0))
+	_check(not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 9, 1] and jd_committed >= jd_held - 3600.0 / 86400.0, "Release after wrap commits Sep 1 with no backward JD jump (step %.1f s)" % ((jd_committed - jd_held) * 86400.0))
 	_world.reset_sky_date_today()
 	_world.set_day_auto(false, minutes_before)
 	_world._set_day_phase("day")

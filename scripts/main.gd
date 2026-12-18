@@ -4223,7 +4223,13 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 			_sky_date_preview_start_mode = sky_state.time_mode
 			_sky_date_preview_active = true
 		var target := _shift_date(time.local_today_date(), clamped)
-		var base_noon := SkyMath.julian_date(int(_sky_date_preview_base_date[0]), int(_sky_date_preview_base_date[1]), int(_sky_date_preview_base_date[2]), 12, 0, 0.0, 0)
+		# Shift against the CURRENT live authoritative date, never
+		# the date captured at gesture start: after automatic wraps
+		# mid-drag the rolled days must not be added a second time
+		# (holding Aug 20 across 2 wraps then dragging to Sep 1
+		# lands on Sep 1, not Sep 3).
+		var auth_now := time.clock_civil_date(_season, _season_auto, _season_progress_for_sky())
+		var base_noon := SkyMath.julian_date(int(auth_now[0]), int(auth_now[1]), int(auth_now[2]), 12, 0, 0.0, 0)
 		var target_noon := SkyMath.julian_date(int(target[0]), int(target[1]), int(target[2]), 12, 0, 0.0, 0)
 		time.live_preview_shift_days = target_noon - base_noon
 		return
@@ -4790,7 +4796,15 @@ func _refresh_day_light(force := false) -> bool:
 	if _day_auto:
 		if not is_finite(sun_alt_authoritative):
 			sun_alt_authoritative = float(SunMoon.sun_state(authoritative_jd, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"]) if authoritative_jd != jd else sun_alt
-		var derived := DayLight.derive_phase(sun_alt_authoritative, rising, _day_phase)
+		# Rising/setting also from the authoritative instant: the
+		# preview JD's direction must never flip the derived phase
+		# (twilight scrubbing must not write Evening over Night).
+		var derived_rising := rising
+		if authoritative_jd != jd:
+			var alt_plus := float(SunMoon.sun_state(authoritative_jd + 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"])
+			var alt_minus := float(SunMoon.sun_state(authoritative_jd - 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"])
+			derived_rising = alt_plus >= alt_minus
+		var derived := DayLight.derive_phase(sun_alt_authoritative, derived_rising, _day_phase)
 		if derived != _day_phase:
 			world_state.set_day_phase(derived)
 			changed = true
