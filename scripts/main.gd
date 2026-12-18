@@ -189,6 +189,7 @@ var _roads_before: Array = []
 var _forest_before: Array = []
 var _signs_before: Array = []
 var _traffic_lights_before: Array = []
+var _signal_states_before: Dictionary = {}
 var _road_last := Vector2.ZERO
 var _road_overflow := false
 var _road_start_end: Dictionary = {}
@@ -1451,6 +1452,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_forest_before = _roads.forest.duplicate()
 		_signs_before = _roads.signs.duplicate(true)
 		_traffic_lights_before = _roads.traffic_lights.duplicate(true)
+		_signal_states_before = _traffic.capture_signal_states()
 		_road_last = world_pos
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
@@ -2232,11 +2234,13 @@ func _cancel_interaction(close_menus := true) -> void:
 			_roads.traffic_lights = _traffic_lights_before
 			_roads.replace(_roads_before)
 			_roads.set_forest(_forest_before)
+			_traffic.restore_signal_states(_signal_states_before)
 		else:
 			_roads.queue_redraw()
 		_road_points = PackedVector2Array()
 		_aid_raw_points = PackedVector2Array()
 		_roads_before = []
+		_signal_states_before = {}
 	if _walking_draw:
 		_walking_draw = false
 		_walkways.set_preview(PackedVector2Array())
@@ -2570,6 +2574,7 @@ func _finish_road_stroke() -> void:
 	_road_points = PackedVector2Array()
 	_aid_raw_points = PackedVector2Array()
 	_roads_before = []
+	_signal_states_before = {}
 	if valid:
 		_roads.clear_blockers()
 		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.

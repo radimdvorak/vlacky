@@ -8,6 +8,9 @@ const SCALE := 0.02
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Batches are split by square cells of this size (3D units), like the signs.
 const CELL := 4.0
+## How far a post standing on a cell edge may reach past its cell: more than
+## the housing, visor and snow cap at any rotation.
+const MODEL_PAD := 0.25
 ## LOD 0 is shown up to here, LOD 1 beyond it, nothing past SIGNAL_RANGE.
 const LOD1_BEGIN := 22.0
 const SIGNAL_RANGE := 56.0
@@ -195,9 +198,10 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 	return {"cells": cells, "entries": entries, "meshes": meshes, "nodes": nodes, "ped_entries": ped_entries, "ped_meshes": ped_meshes, "ped_nodes": ped_nodes}
 
 
-## The AABB of one spatial cell batch (CELL square, post height tall).
+## The AABB of one spatial cell batch: the CELL square holding the post
+## bases, widened by the part of a post that overhangs it, post height tall.
 static func _cell_aabb(cell: Vector2i) -> AABB:
-	return AABB(Vector3(cell.x * CELL, 0.0, cell.y * CELL), Vector3(CELL, 1.0, CELL))
+	return AABB(Vector3(cell.x * CELL - MODEL_PAD, 0.0, cell.y * CELL - MODEL_PAD), Vector3(CELL + MODEL_PAD * 2.0, 1.0, CELL + MODEL_PAD * 2.0))
 
 
 ## Rewrites the lit lens instances from the live aspects. `aspects_by_node`

@@ -102,6 +102,9 @@ var _owners: Dictionary = {}
 ## {"phase", "next_phase", "state", "elapsed", "conflict_wait", "key"}.
 ## Empty while no junction carries signals, so signaling costs one check.
 var _signal_states: Dictionary = {}
+## Last "id" given to a controller. A controller keeps its id while it runs
+## undisturbed and gets a new one when created or reset by a network edit.
+var _signal_ids := 0
 ## Bumped by every committing sync_signals; caches keyed by the resolved
 ## signal set (see _signal_exit_info) compare against it.
 var _signal_serial := 0
@@ -1887,9 +1890,41 @@ func sync_signals(commit := true) -> void:
 		_refresh_signal_visuals()
 
 
+## The live controllers as they are now, for a road stroke that may be cancelled.
+func capture_signal_states() -> Dictionary:
+	return _signal_states.duplicate(true)
+
+
+## Gives back the controllers a cancelled road stroke dropped or reset, after
+## the roads and traffic light records are restored. They are matched by
+## junction position. A controller that ran undisturbed through the stroke
+## keeps its live phase: rewinding it would turn the lights under moving cars.
+func restore_signal_states(snapshot: Dictionary) -> void:
+	var nodes := _signal_map()
+	var running: Dictionary = {}
+	for st in _signal_states.values(): running[st.get("id", -1)] = true
+	var changed := false
+	for saved in snapshot.values():
+		if running.has(saved.get("id", -1)): continue
+		var best := TrafficLights.MATCH
+		var found := -1
+		for node in nodes:
+			var distance: float = nodes[node].position.distance_to(saved.key)
+			if distance <= best:
+				best = distance
+				found = node
+		if found < 0: continue
+		_signal_states[found] = _remap_signal_state(saved.duplicate(true), nodes[found])
+		if _publish_signal(found): changed = true
+	if not changed: return
+	world.world_state.traffic_light_revision += 1
+	_refresh_signal_visuals()
+
+
 ## A fresh controller for one junction: calmly green on its first phase.
 func _new_signal_state(info: Dictionary) -> Dictionary:
-	var st := {"phase": 0, "next_phase": 0, "state": TrafficLights.STATE_GREEN, "elapsed": 0.0, "conflict_wait": 0.0, "key": info.position, "group_count": info.groups.size()}
+	_signal_ids += 1
+	var st := {"id": _signal_ids, "phase": 0, "next_phase": 0, "state": TrafficLights.STATE_GREEN, "elapsed": 0.0, "conflict_wait": 0.0, "key": info.position, "group_count": info.groups.size()}
 	_refresh_active_axes(info, st)
 	return st
 
@@ -1978,6 +2013,8 @@ func _remap_signal_state(st: Dictionary, info: Dictionary) -> Dictionary:
 		st.next_phase = exact_next if exact_next >= 0 else subset_phase
 	else:
 		var mapped_next: int = exact_next if exact_next >= 0 else maxi(0, best_phase)
+		_signal_ids += 1
+		st.id = _signal_ids
 		st.phase = mapped_next
 		st.next_phase = mapped_next
 		st.state = TrafficLights.STATE_ALL_RED
@@ -2061,23 +2098,39 @@ func pedestrian_signal_green(crossing_index: int) -> bool:
 	return bool(_ped_green_map(node, st).get(crossing_index, false))
 
 
-## Whether a vehicle is already committed to roll over zebra `crossing`:
-## it is mid-turn, exiting onto the crossing's road in the crossing's
-## travel direction, and its turn end (plus the reach of its nose) already
-## reaches the zebra. A pedestrian at the curb must wait for such a vehicle
-## (above all a long bus) even on pedestrian green. When nothing is
-## turning the answer costs one emptiness check.
+## Whether a vehicle is already committed to roll over zebra `crossing`, so
+## a pedestrian at the curb must wait even on pedestrian green: it is
+## turning out onto the crossing's road with the zebra within reach of its
+## turn end, or it drives on that road and either has passed the zebra's
+## stop line without its tail clearing the zebra, or is rolling up to the
+## line with no red signal to hold it there. Both reaches are the same, so
+## the answer never lapses when a turn ends. A vehicle waiting at the line
+## is not committed.
 func crossing_vehicle_committed(crossing: Dictionary) -> bool:
 	if world == null or crossing.is_empty() or not crossing.has("road") or not crossing.has("offset"): return false
-	var turning: Array = _turning_cars.keys() if not _turning_cars.is_empty() else world._cars
 	var stop_half := float(crossing.get("stop_half", crossing.get("half", 10.0)))
-	for car in turning:
-		if not is_instance_valid(car) or car.turn.is_empty(): continue
-		if int(car.turn.get("road", -1)) != int(crossing.road): continue
-		var reach: float = car.body_half_length() + stop_half + 16.0
-		var ahead: float = (float(crossing.offset) - float(car.turn.offset)) * float(car.turn.direction)
-		if ahead >= -reach and ahead <= reach: return true
+	for car in world._cars:
+		if not is_instance_valid(car): continue
+		var touch: float = car.body_half_length() + stop_half
+		if not car.turn.is_empty():
+			if int(car.turn.get("road", -1)) != int(crossing.road): continue
+			if absf(_crossing_ahead(crossing, float(car.turn.offset), int(car.turn.direction))) <= touch + 16.0: return true
+			continue
+		if car.edge < 0 or car.road != int(crossing.road): continue
+		var ahead := _crossing_ahead(crossing, car.offset, car.direction)
+		if ahead < -(touch + 4.0) or ahead > touch + 16.0: continue
+		# The stop line of _pedestrian_limit: past it the vehicle never stops.
+		if ahead - touch - 2.0 < -0.01: return true
+		if car.speed > 1.0 and _ped_signal_limit(car, false) < 0.0: return true
 	return false
+
+
+## Signed distance along the road from `offset` to the middle of a zebra in
+## travel `direction`, the shorter way round on a closed road.
+func _crossing_ahead(crossing: Dictionary, offset: float, direction: int) -> float:
+	var along := float(crossing.offset) - offset
+	if crossing.get("closed", false): along = wrapf(along, -float(crossing.length) * 0.5, float(crossing.length) * 0.5)
+	return along * float(direction)
 
 
 ## Registers that a figure waits at `node` for a phase other than the
@@ -2104,7 +2157,9 @@ func _prune_ped_demand(node: int) -> void:
 ## the car approaches, or -1 when the car may drive on: the zebra must lie
 ## on the car's edge between the car and that junction, the lane's vehicle
 ## aspect must not be green (a committing yellow still goes), and the car
-## must not have passed the zebra's stop line yet.
+## must not have passed the zebra's stop line yet. A car already on a
+## railway crossing ignores a line that would strand it on the rails; an
+## occupied zebra still stops it (_pedestrian_limit).
 func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
 	if world == null or world.get("_roads") == null or not car.turn.is_empty(): return -1.0
 	var network = world._roads.network
@@ -2129,7 +2184,7 @@ func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
 		var stop_offset: float = float(crossing.offset) - float(car.direction) * (stop_half + car.body_half_length() + 2.0)
 		var ahead: float = (stop_offset - float(car.offset)) * float(car.direction)
 		var to_junction: float = (junction_offset - float(car.offset)) * float(car.direction)
-		if ahead < -0.01 or ahead > to_junction: continue
+		if ahead < -0.01 or ahead > to_junction or _stop_strands(car, stop_offset): continue
 		nearest = minf(nearest, ahead)
 	return nearest if is_finite(nearest) else -1.0
 
@@ -2255,10 +2310,11 @@ func _lane_demand(key: int) -> bool:
 ## How close to the junction a vehicle on lane `key` must stand to call
 ## for green. A car held before a linked zebra stands farther back than
 ## the usual reach, so an arm with a linked zebra reaches past the zebra
-## (plus a bus body and margin) to still see it.
+## (plus a bus body and margin) to still see it. In the same way it reaches
+## past a railway crossing block that this junction's red keeps closed.
 func _lane_reach(key: int) -> float:
 	var reach := maxf(PRIORITY_REACH, _key_trim(key) + 70.0)
-	if world == null or world.get("_roads") == null or world._roads.ped_signal_by_node.is_empty(): return reach
+	if world == null or world.get("_roads") == null: return reach
 	var edge: Dictionary = world._roads.network.edges[key >> 1]
 	var node: int = edge.to if key & 1 else edge.from
 	for link in world._roads.ped_signal_by_node.get(node, []):
@@ -2266,6 +2322,14 @@ func _lane_reach(key: int) -> float:
 		var crossing: Dictionary = link.get("crossing", {})
 		var stop_half := float(crossing.get("stop_half", crossing.get("half", 0.0)))
 		reach = maxf(reach, float(link.get("dist_from_node", 0.0)) + stop_half + Car.BUS_HALF_LENGTH + 40.0)
+	var direction := 1 if key & 1 else -1
+	for block in _blocks_by_road.get(edge.road, _EMPTY):
+		var info := _signal_exit_info(block, direction)
+		if info.is_empty() or int(info.node) != node or int(info.edge) != key >> 1: continue
+		if not _signal_traps(block, direction, Car.HALF_LENGTH, info) and not _signal_traps(block, direction, Car.BUS_HALF_LENGTH, info): continue
+		var entry: float = block.start if direction > 0 else block.end
+		var junction: float = edge.end if direction > 0 else edge.start
+		reach = maxf(reach, _travel_gap(entry, junction, direction, block) + Car.BUS_HALF_LENGTH + 48.0)
 	return reach
 
 
@@ -3043,15 +3107,15 @@ func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
 	# before the crossing beats getting trapped on it.
 	var info := _signal_exit_info(block, direction)
 	if not info.is_empty() and signal_aspect(int(info.node), int(info.arm)) != TrafficLights.ASPECT_GREEN:
-		if _signal_exit_gap(block, direction, car, info) < car.body_half_length() * 2.0 + 8.0: return true
+		if _signal_traps(block, direction, car.body_half_length(), info): return true
 	return false
 
 
 ## The first signalized junction ahead of a crossing block's exit in
 ## travel `direction`, or {} when none follows on the block's road:
-## {"node", "edge", "arm", "exit_offset", "stop_offset", "zebra_base"}
-## with road offsets along the block's road ("zebra_base" is the nearest
-## linked zebra's stop base, INF when the junction has none on this edge).
+## {"node", "edge", "arm", "stop_offset", "zebras"} with road offsets along
+## the block's road ("zebras" holds the near edge of every linked zebra of
+## the junction on this edge).
 ## Cached per block and direction against _signal_serial, which every
 ## committing sync_signals bumps.
 func _signal_exit_info(block: Dictionary, direction: int) -> Dictionary:
@@ -3061,8 +3125,6 @@ func _signal_exit_info(block: Dictionary, direction: int) -> Dictionary:
 	var result: Dictionary = {}
 	if world != null and world.get("_roads") != null and not world._roads.signal_nodes.is_empty():
 		var network = world._roads.network
-		var exit_offset: float = block.end if direction > 0 else block.start
-		if block.get("closed", false): exit_offset = fposmod(exit_offset, float(block.length))
 		# Candidates are measured from the block entry: a stop line inside
 		# the block itself (negative exit gap) is exactly the trap case.
 		var entry_offset: float = block.start if direction > 0 else block.end
@@ -3079,18 +3141,13 @@ func _signal_exit_info(block: Dictionary, direction: int) -> Dictionary:
 			best = gap
 			var info: Dictionary = world._roads.signal_nodes[node]
 			var arm: int = int(info.lane_to_arm.get(edge_id * 2 + (1 if direction > 0 else 0), -1))
-			var zebra_base := INF
-			var zebra_best := INF
+			var zebras: Array = []
 			for link in world._roads.ped_signal_by_node.get(node, []):
 				if int(link.get("edge", -1)) != edge_id: continue
 				var crossing: Dictionary = link.get("crossing", {})
 				if crossing.is_empty() or not crossing.has("offset"): continue
-				var base: float = float(crossing.offset) - float(direction) * float(crossing.get("stop_half", crossing.get("half", 0.0)))
-				var base_gap := _travel_gap(entry_offset, base, direction, block)
-				if base_gap >= 0.0 and base_gap < zebra_best:
-					zebra_best = base_gap
-					zebra_base = base
-			result = {"node": node, "edge": edge_id, "arm": arm, "exit_offset": exit_offset, "stop_offset": stop_offset, "zebra_base": zebra_base}
+				zebras.append(float(crossing.offset) - float(direction) * float(crossing.get("stop_half", crossing.get("half", 0.0))))
+			result = {"node": node, "edge": edge_id, "arm": arm, "stop_offset": stop_offset, "zebras": zebras}
 	block.signal_exits[direction] = {"serial": _signal_serial, "info": result}
 	return result
 
@@ -3102,34 +3159,49 @@ func _travel_gap(from_offset: float, to_offset: float, direction: int, block: Di
 	return (to_offset - from_offset) * float(direction)
 
 
-## Room between a block exit and the stop line a vehicle must not pass on
-## red: the signal stop line, or the nearer linked zebra stop line.
-func _signal_exit_gap(block: Dictionary, direction: int, car: Node2D, info: Dictionary) -> float:
-	var gap := _travel_gap(float(info.exit_offset), float(info.stop_offset), direction, block)
-	var zebra_base: float = info.get("zebra_base", INF)
-	if is_finite(zebra_base):
-		var zebra_stop: float = zebra_base - float(direction) * (car.body_half_length() + 2.0)
-		gap = minf(gap, _travel_gap(float(info.exit_offset), zebra_stop, direction, block))
-	return gap
+## Whether a vehicle waiting with its middle at road offset `stop_offset`
+## would stand on crossing block `block`: the stop lies beyond the block's
+## entry and less than `room` past its exit. Every signal stop line, of a junction or
+## of a linked zebra, is judged here, both before a vehicle enters the block
+## (_signal_traps) and once it is on it (_stop_strands).
+func _stop_in_block(block: Dictionary, direction: int, stop_offset: float, room: float) -> bool:
+	var at := block_offset(stop_offset, block)
+	if direction > 0: return at > float(block.start) and at < float(block.end) + room
+	return at < float(block.end) and at > float(block.start) - room
 
 
-## Whether stopping at junction `node`'s stop line would keep `car` (already
-## on a railway crossing) on the rails: the stop line lies inside its
-## crossing block, or close enough past the block exit that the vehicle
-## cannot stand clear of the crossing there.
-func _crossing_trap_at_line(car: Node2D, node: int) -> bool:
-	if car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
-	var edge: Dictionary = world._roads.network.edges[car.edge]
-	var stop_offset: float = float(edge.end) - _trim(car.edge, node) if car.direction > 0 else float(edge.start) + _trim(car.edge, node)
+## Whether a red signal beyond `block` would hold a vehicle of half length
+## `half` on the rails, at the junction's stop line or at a linked zebra.
+## Asks for a whole body of room past the exit, which leaves space for a
+## vehicle following the first; whatever would strand a vehicle on the block
+## (_stop_strands) therefore always keeps it from entering on red.
+func _signal_traps(block: Dictionary, direction: int, half: float, info: Dictionary) -> bool:
+	var room := half * 2.0 + 8.0
+	if _stop_in_block(block, direction, float(info.stop_offset), room): return true
+	for base in info.zebras:
+		if _stop_in_block(block, direction, base - float(direction) * (half + 2.0), room): return true
+	return false
+
+
+## Whether `car` already stands on a crossing block and stopping at road
+## offset `stop_offset` would keep it there. The block's ends already leave
+## half a body and 8 units to the rails, so this is exactly _in_block: a
+## stop beyond that is clear, and red holds the vehicle there as usual.
+func _stop_strands(car: Node2D, stop_offset: float) -> bool:
 	var visit: Array = _blocks_by_road.get(car.road, _EMPTY) if _index_ok() else _blocks
 	for block in visit:
 		if int(block.road) != car.road or not _in_block(car, block): continue
-		var stop_in_block := block_offset(stop_offset, block)
-		if stop_in_block > float(block.start) and stop_in_block < float(block.end): return true
-		var exit_offset: float = block.end if car.direction > 0 else block.start
-		var gap := _travel_gap(float(exit_offset), stop_offset, car.direction, block)
-		if gap >= 0.0 and gap < car.body_half_length() + 8.0: return true
+		if _stop_in_block(block, car.direction, stop_offset, -8.0): return true
 	return false
+
+
+## Whether stopping at junction `node`'s stop line would keep `car` (already
+## on a railway crossing) on the rails.
+func _crossing_trap_at_line(car: Node2D, node: int) -> bool:
+	if car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
+	var edge: Dictionary = world._roads.network.edges[car.edge]
+	var trim := _trim(car.edge, node)
+	return _stop_strands(car, float(edge.end) - trim if car.direction > 0 else float(edge.start) + trim)
 
 
 func _closed(crossing: Dictionary) -> bool:

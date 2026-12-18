@@ -3416,9 +3416,12 @@ func _traffic_light_review_fixes() -> void:
 	await _tlr_stopped_mid_turn()
 	await _tlr_rail_trap()
 	await _tlr_rail_clearing()
+	await _tlr_rail_zebra_clearing()
+	await _tlr_rail_demand()
 	await _tlr_ped_committed()
 	await _tlr_skewed_yield()
 	await _tlr_edit_clearance()
+	await _tlr_erase_cancel()
 	await _tlr_razor_fork()
 	await _tlr_max_signs()
 	await _tlr_unsignalized_exit()
@@ -3515,8 +3518,7 @@ func _tlr_rail_trap() -> void:
 	_tl_choice_for(car, node, arms["south_0"])
 	_world._traffic._prepare_pedestrian_blocks()
 	var exit_info: Dictionary = _world._traffic._signal_exit_info(block, 1)
-	var gap: float = _world._traffic._signal_exit_gap(block, 1, car, exit_info) if not exit_info.is_empty() else INF
-	_check(not exit_info.is_empty() and gap < car.body_half_length() * 2.0 + 8.0, "P1-2: the scene really traps (exit-to-stop gap %.0f)" % gap)
+	_check(not exit_info.is_empty() and _world._traffic._signal_traps(block, 1, car.body_half_length(), exit_info), "P1-2: the scene really traps")
 	_check(_world._traffic._block_closed(block, 1, car), "P1-2: on red the block reads closed before the car reaches it")
 	var safe := true
 	for i in 60 * 5:
@@ -3567,6 +3569,115 @@ func _tlr_rail_clearing() -> void:
 	_check(cleared, "P1-2: the car clears off the rails through the junction on red (y %.0f)" % car.position.y)
 
 
+## A railway crossing whose block ends between the stop line of a linked
+## zebra and that of the junction: red arriving while a car or a bus is on
+## the rails must not hold it at the zebra, unless somebody walks there.
+## The car gets a slanted zebra, whose stop line lies farther back.
+func _tlr_rail_zebra_clearing() -> void:
+	for kind in ["car", "bus"]:
+		for occupied in [false, true]:
+			await _fresh()
+			_world._traffic.set_process(false)
+			_stroke([Vector2(200, 315), Vector2(1100, 315)])
+			_world._roads.replace([
+				PackedVector2Array([Vector2(600, 20), Vector2(600, 700)]),
+				PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]),
+			])
+			for crossing in _world._roads.crossings:
+				crossing.feature.set_process(false)
+				crossing.feature.barrier = 0
+				crossing.feature.approaching = false
+			var footpath := PackedVector2Array([Vector2(500, 424), Vector2(700, 424)] if kind == "bus" else [Vector2(565, 466), Vector2(635, 382)])
+			_world._walkways.replace([footpath])
+			var node: int = _junction_arms(Vector2(600, 500))["node"]
+			_tl_signalize(node)
+			var arms := _junction_arms(Vector2(600, 500))
+			var label := "Rail zebra (%s%s)" % [kind, ", occupied" if occupied else ""]
+			_check(_world._roads.ped_signal_by_node.get(node, []).size() == 1, "%s: the zebra links to the junction" % label)
+			if _world._roads.ped_signal_by_node.get(node, []).is_empty(): return
+			var traffic = _world._traffic
+			var info: Dictionary = _world._roads.signal_nodes[node]
+			var own: int = info.arm_group[_tl_arm_of_edge(node, arms["north_0"])]
+			var other: int = info.arm_group[_tl_arm_of_edge(node, arms["east_1"])]
+			var car = _spawn_road_car(kind, 160.0, 1, 1.0, 0)
+			traffic.step(0.0001)
+			var block: Dictionary = traffic._blocks_by_road[0][0]
+			_tl_choice_for(car, node, arms["south_0"])
+			var zebra: Dictionary = _world._walkways.pedestrian_crossings.roads[0]
+			var zebra_stop: float = zebra.offset - zebra.stop_half - car.body_half_length() - 2.0
+			var line: float = float(_world._roads.network.edges[arms["north_0"]].end) - traffic._trim(arms["north_0"], node)
+			_check(zebra_stop > float(block.start) and zebra_stop < float(block.end) - 8.0 and line > float(block.end) + car.body_half_length(), "%s: only the zebra line lies on the rails (block %.0f..%.0f, zebra %.0f, junction %.0f)" % [label, float(block.start), float(block.end), zebra_stop, line])
+			_tl_force_green(node, other)
+			_check(traffic._block_closed(block, 1, car), "%s: on red the block is closed to a waiting vehicle" % label)
+			_tl_force_green(node, own)
+			_check(not traffic._block_closed(block, 1, car), "%s: on green it is admitted" % label)
+			var safe := true
+			for i in 60 * 5:
+				safe = _advance_cars(1.0 / 60) and safe
+				if traffic.on_crossing(car): break
+			_check(safe and traffic.on_crossing(car) and car.offset < zebra_stop, "%s: the vehicle drives onto the rails on green" % label)
+			_tl_force_green(node, other)
+			_check(traffic._ped_signal_limit(car, true) < 0.0 and not traffic._crossing_trap_at_line(car, node), "%s: red releases the zebra line but not the junction line" % label)
+			var walker: Node2D = null
+			if occupied:
+				walker = _tl_ped_walking_figure(Vector2(600, 424), footpath[1])
+				_check(_world._walkways.occupied_road_crossings().size() == 1, "%s: a figure is on the zebra" % label)
+				for i in 60 * 4:
+					_tl_force_green(node, other)
+					safe = _advance_cars(1.0 / 60) and safe
+				_check(safe and car.offset <= zebra_stop + 0.5 and car.offset > zebra_stop - 4.0, "%s: the vehicle still stops before the walking figure (offset %.0f)" % [label, car.offset])
+				walker.walk_goal = {}
+				traffic._prepare_pedestrian_blocks()
+			for i in 60 * 6:
+				_tl_force_green(node, other)
+				safe = _advance_cars(1.0 / 60) and safe
+			_check(safe and not traffic.on_crossing(car) and car.offset > float(block.end), "%s: the vehicle clears the rails although red holds (offset %.0f)" % [label, car.offset])
+			_check(car.turn.is_empty() and absf(car.offset - line) < 2.0, "%s: it then waits for green at the junction line" % label)
+
+
+## A vehicle held by red before a long railway block stands farther from the
+## junction than the usual demand reach: it must still call for its green.
+func _tlr_rail_demand() -> void:
+	for kind in ["car", "bus"]:
+		var scene: Dictionary = await _tlr_rail_scene()
+		var node: int = scene.node
+		var arms: Dictionary = scene.arms
+		var block: Dictionary = scene.block
+		var info: Dictionary = _world._roads.signal_nodes[node]
+		var own: int = info.arm_group[_tl_arm_of_edge(node, arms["north_0"])]
+		var other: int = info.arm_group[_tl_arm_of_edge(node, arms["east_1"])]
+		_tl_force_green(node, other)
+		var car = _spawn_road_car(kind, float(block.start) - 40.0, 1, 1.0, 0)
+		_tl_choice_for(car, node, arms["south_0"])
+		var traffic = _world._traffic
+		# A bus lengthens the block on the first step.
+		traffic.step(0.0001)
+		block = traffic._blocks_by_road[0][0]
+		var key: int = arms["north_0"] * 2 + 1
+		var usual: float = maxf(traffic.PRIORITY_REACH, traffic._key_trim(key) + 70.0)
+		var edge: Dictionary = _world._roads.network.edges[arms["north_0"]]
+		_check(float(edge.end) - float(block.start) > usual, "Rail demand (%s): the block begins beyond the usual reach" % kind)
+		var back: int = arms["south_0"] * 2
+		_check(traffic._lane_reach(back) == maxf(traffic.PRIORITY_REACH, traffic._key_trim(back) + 70.0), "Rail demand (%s): an arm without rails keeps the usual reach" % kind)
+		var safe := true
+		var waited_before := false
+		var green_at := -1.0
+		var limit: float = TrafficLights.MAX_GREEN + TrafficLights.YELLOW_TIME + TrafficLights.ALL_RED_MIN + TrafficLights.RED_YELLOW_TIME
+		for i in ceili((limit + 0.5) * 60):
+			safe = _advance_cars(1.0 / 60) and safe
+			if car.wait_seconds > 0.5 and car.offset > float(block.start) - 2.0 and not traffic.on_crossing(car): waited_before = true
+			var st: Dictionary = traffic._signal_states[node]
+			if int(st.state) == TrafficLights.STATE_GREEN and int(st.phase) == own:
+				green_at = i / 60.0
+				break
+		_check(safe and waited_before, "Rail demand (%s): the vehicle really waited before the rails" % kind)
+		_check(green_at >= 0.0 and green_at <= limit, "Rail demand (%s): it gets green by itself (after %.1f s)" % [kind, green_at])
+		for i in 60 * 12:
+			safe = _advance_cars(1.0 / 60) and safe
+			if car.turn.is_empty() and car.position.y > 560.0: break
+		_check(safe and car.position.y > 560.0, "Rail demand (%s): it crosses the rails and the junction (y %.0f)" % [kind, car.position.y])
+
+
 ## P1-3: a pedestrian at the curb waits while a bus is mid-turn committed
 ## to exit over its zebra (even on pedestrian green), a long approach step
 ## stops at the curb and re-checks permission there (red arriving mid-walk
@@ -3587,20 +3698,29 @@ func _tlr_ped_committed() -> void:
 	var bus = _spawn_road_car("bus", 430.0, 1, 1.0, 0)
 	_tl_choice_for(bus, node, arms["south_1"])
 	var committed_at := -1
-	var waited := false
+	var lapsed := false
+	var ended := false
+	var waits_at_end := false
+	var overlap_frames := 0
+	var green := true
 	var safe := true
-	for i in 60 * 12:
+	var clear_y: float = crossing.point.y + crossing.stop_half + bus.body_half_length()
+	for i in 60 * 22:
+		var was_turning: bool = not bus.turn.is_empty()
 		safe = _advance_cars(1.0 / 60) and safe
-		if not bus.turn.is_empty() and _world._traffic.crossing_vehicle_committed(crossing):
-			if committed_at < 0: committed_at = i
-			waited = waited or _world._walkways.pedestrian_signal_wait(curb_from, across_to)
-		if not bus.turn.is_empty() and committed_at >= 0 and bus.position.y > 470.0: break
+		var waits: bool = _world._walkways.pedestrian_signal_wait(curb_from, across_to)
+		green = green and _world._traffic.pedestrian_signal_green(0)
+		if committed_at < 0 and waits: committed_at = i
+		if was_turning and bus.turn.is_empty():
+			ended = true
+			waits_at_end = waits
+		if committed_at >= 0 and bus.position.y < clear_y: lapsed = lapsed or not waits
+		if ended and bus.position.y < clear_y: overlap_frames += 1
+		if ended and bus.position.y > clear_y + 6.0: break
 	_check(safe, "P1-3: the committed bus keeps physical clearance")
-	_check(committed_at >= 0, "P1-3: the bus is recognised as committed to the zebra while turning south")
-	_check(waited and _world._traffic.pedestrian_signal_green(0), "P1-3: on green the curb figure still waits for the committed bus")
-	for i in 60 * 10:
-		safe = _advance_cars(1.0 / 60) and safe
-		if bus.turn.is_empty() and bus.position.y > 480.0: break
+	_check(committed_at >= 0 and green, "P1-3: on green the curb figure still waits for the bus turning south")
+	_check(ended and waits_at_end and overlap_frames > 5, "P1-3: the wait holds in the very step the turn ends, before the bus clears the zebra (%d steps)" % overlap_frames)
+	_check(not lapsed, "P1-3: the wait never lapses from commitment until the bus body clears the zebra")
 	_check(safe and not _world._traffic.crossing_vehicle_committed(crossing) and not _world._walkways.pedestrian_signal_wait(curb_from, across_to), "P1-3: once the bus has passed, the curb figure may cross")
 	# Long approach: the step stops at the curb first and permission is
 	# re-checked there; turning red mid-walk holds the figure at the curb.
@@ -3757,6 +3877,43 @@ func _tlr_edit_clearance() -> void:
 	_world._clear_press()
 	var preserved: Dictionary = _world._traffic._signal_states[node_x]
 	_check(int(preserved.state) == TrafficLights.STATE_YELLOW and absf(float(preserved.elapsed) - 0.5) < 0.001 and _world._traffic.signal_state(node_x).aspects == aspects_before.aspects, "P2-2: a cancelled preview preserves the live controller exactly (state %s elapsed %s aspects %s want %s)" % [str(preserved.get("state")), str(preserved.get("elapsed")), str(_world._traffic.signal_state(node_x).aspects), str(aspects_before.aspects)])
+
+
+## Cancelling a road erase stroke gives an erased junction its controller
+## back exactly, while a junction the stroke never touched keeps running.
+func _tlr_erase_cancel() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([
+		PackedVector2Array([Vector2(140, 360), Vector2(1140, 360)]),
+		PackedVector2Array([Vector2(400, 110), Vector2(400, 610)]),
+		PackedVector2Array([Vector2(880, 110), Vector2(880, 610)]),
+	])
+	var node: int = _junction_arms(Vector2(400, 360))["node"]
+	_tl_signalize(node)
+	_tl_signalize(_junction_arms(Vector2(880, 360))["node"])
+	_tl_force_green(node, 1)
+	_world._traffic._refresh_active_axes(_world._roads.signal_nodes[node], _world._traffic._signal_states[node])
+	_world._traffic._signal_states[node].elapsed = 3.0
+	var before: Dictionary = _world._traffic._signal_states[node].duplicate(true)
+	var aspects: PackedInt32Array = _world._traffic.signal_state(node).aspects
+	_tool(Action.ROAD_ERASE)
+	_mouse(true, _screen(Vector2(400, 300)))
+	var motion := InputEventMouseMotion.new()
+	motion.position = _screen(Vector2(400, 420))
+	root.push_input(motion, true)
+	_check(_world._road_drawing and _world._roads.signal_nodes.size() == 1, "Erase cancel: the stroke really erases the first junction")
+	var far: int = _junction_arms(Vector2(880, 360))["node"]
+	_tl_force_green(far, 1)
+	_world._traffic._signal_states[far].elapsed = 1.5
+	_world._cancel_interaction()
+	_world._clear_press()
+	node = _junction_arms(Vector2(400, 360))["node"]
+	far = _junction_arms(Vector2(880, 360))["node"]
+	_check(_world._roads.signal_nodes.size() == 2 and _world._traffic._signal_states.get(node, {}) == before, "Erase cancel: the junction gets its exact phase 1 green back (%s)" % str(_world._traffic._signal_states.get(node, {})))
+	_check(_world._traffic.signal_state(node).aspects == aspects and _world.world_state.traffic_light_aspects[node].aspects == aspects, "Erase cancel: the restored aspects are published")
+	var running: Dictionary = _world._traffic._signal_states[far]
+	_check(int(running.phase) == 1 and absf(float(running.elapsed) - 1.5) < 0.001, "Erase cancel: the untouched junction keeps its live phase")
 
 
 ## P2-3: a razor-sharp 21-degree fork is degenerate: at least one arm's

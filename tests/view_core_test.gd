@@ -828,6 +828,7 @@ func _traffic_light_lod_checks() -> void:
 			single_ok = single_ok and int(instance.get_meta("traffic_lights_lod")) == 0 and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 56.0
 	_check(saw_lod and single_ok, "With LOD off, the single level spans [0,56)")
 	view.queue_free()
+	_traffic_light_bounds_checks()
 	_world._roads.apply_traffic_light(first, true)
 	_world._roads.apply_traffic_light(second, true)
 	_world._roads.replace(saved_paths)
@@ -835,6 +836,39 @@ func _traffic_light_lod_checks() -> void:
 	_world._set_season(saved_season)
 	_world._traffic.set_process(true)
 	await process_frame
+
+
+## A post standing right on a cell edge reaches into the next cell: the
+## culling box of every static and lens batch must hold the whole model.
+func _traffic_light_bounds_checks() -> void:
+	var models := preload("res://scripts/view3d/traffic_light_models.gd")
+	var marks: Array = []
+	for facing in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN, Vector2.ONE.normalized()]:
+		for kind in ["vehicle", "pedestrian"]:
+			marks.append({"kind": kind, "position": Vector2(200, 200), "facing": facing, "node": 0, "arm": 0, "crossing_index": 0})
+	var parent := Node3D.new()
+	var rig: Dictionary = models.build(parent, marks, true, StandardMaterial3D.new(), {}, true)
+	var overhangs := false
+	var enclosed := true
+	for instance in parent.get_children():
+		# Posts start exactly at the ground, so allow for rounding there.
+		var bounds: AABB = instance.custom_aabb.grow(0.0001)
+		if instance.has_meta("traffic_lights_lod"):
+			# The headless renderer does not keep instance transforms.
+			for mark in marks:
+				if mark.kind != instance.get_meta("traffic_lights_kind"): continue
+				var model: AABB = models.frame(mark) * instance.multimesh.mesh.get_aabb()
+				overhangs = overhangs or (model.position.x < 4.0 and model.position.z < 4.0)
+				enclosed = enclosed and bounds.encloses(model)
+		else:
+			var color := int(instance.get_meta("traffic_lights_lens", instance.get_meta("traffic_lights_ped_lens", 0)))
+			for entry in rig.entries if instance.has_meta("traffic_lights_lens") else rig.ped_entries:
+				enclosed = enclosed and bounds.encloses(entry.xforms[color] * instance.multimesh.mesh.get_aabb())
+		# Rounding decides which cell owns the edge, so ask for room on both sides.
+		enclosed = enclosed and bounds.encloses(AABB(Vector3(3.8, 0.0, 3.8), Vector3(0.4, 1.0, 0.4)))
+	_check(parent.get_child_count() == 9 and overhangs, "Posts on a cell edge overhang it in four static and five lens batches")
+	_check(enclosed, "Every traffic light batch box holds its whole models past the cell edge")
+	parent.free()
 
 
 ## The published ped_green must drive the 3D figures exactly: red
