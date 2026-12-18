@@ -218,7 +218,8 @@ func _spawn_walkers(paths: Array) -> void:
 			walker.walk_goal = {"node": null, "slot": "door"}
 			_world._walks._walkers.append(walker)
 			var route: Array = []
-			for leg in 80: route.append(path[(i + 1 + leg) % 2])
+			# More legs than any run can walk: these figures never arrive.
+			for leg in 1000: route.append(path[(i + 1 + leg) % 2])
 			_world._walks._step(walker, {}, route, 0)
 
 
@@ -397,6 +398,7 @@ func _liveness(seconds: float) -> Dictionary:
 	var waits := PackedFloat64Array()
 	waits.resize(cars.size())
 	var longest := 0.0
+	var where := {}
 	var poses: Array = []
 	var from: float = _world._traffic.sim_time()
 	var last := from
@@ -413,12 +415,14 @@ func _liveness(seconds: float) -> Dictionary:
 				anchors[i] = car.position
 				waits[i] = 0.0
 			else: waits[i] += now - last
-			longest = maxf(longest, waits[i])
+			if waits[i] > longest:
+				longest = waits[i]
+				where = {"kind": car.kind, "at": [roundi(car.position.x), roundi(car.position.y)], "held_at_junction": car.junction_held, "since_s": snappedf(now - from - longest, 0.1)}
 		poses.append(pose)
 		last = now
 	Engine.time_scale = 1.0
 	var travel := _travel(cars, poses)
-	return {"simulated_seconds": snappedf(last - from, 0.1), "longest_wait_s": snappedf(longest, 0.1), "stalled_now": Array(waits).filter(func(value): return value > STALL_SECONDS).size(), "stalls": 1 if longest > STALL_SECONDS else 0, "vehicle_distance": travel.vehicle_distance, "vehicles_moving": travel.vehicles_moving, "collisions": travel.collisions, "smallest_gap": travel.smallest_gap}
+	return {"simulated_seconds": snappedf(last - from, 0.1), "longest_wait_s": snappedf(longest, 0.1), "longest_wait": where, "stalled_now": Array(waits).filter(func(value): return value > STALL_SECONDS).size(), "stalls": 1 if longest > STALL_SECONDS else 0, "vehicle_distance": travel.vehicle_distance, "vehicles_moving": travel.vehicles_moving, "collisions": travel.collisions, "smallest_gap": travel.smallest_gap}
 
 
 ## Why this run proves nothing (or shows a defect); empty when it is valid.
