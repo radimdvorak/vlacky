@@ -1414,6 +1414,8 @@ static func _review_checks(check: Callable) -> void:
 ## the live system bias.
 static func _dst_offset_checks(check: Callable) -> void:
 	var eu_time = SkyTime.new()
+	# The game source follows the EU rule on any system zone (CI runs in UTC).
+	eu_time.time_mode = "game"
 	var spring_early := SkyMath.julian_date(2026, 3, 29, 0, 30, 0.0, 0)
 	var spring_late := SkyMath.julian_date(2026, 3, 29, 1, 30, 0.0, 0)
 	check.call(eu_time.offset_at_jd(spring_early) == 60 and eu_time.offset_at_jd(spring_late) == 120,
