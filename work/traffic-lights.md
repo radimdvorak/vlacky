@@ -140,6 +140,91 @@ Manual signal switching, custom interval settings, green waves, central urban tr
 
 *(Updated after each completed stage.)*
 
+### Stages A–E at a glance
+
+| Stage | Content | Commits |
+|---|---|---|
+| Plan | Concept and staged plan | `6685d858` |
+| A | Signal model, phase groups, automatic traffic control | `e34613b7` |
+| B | Controls, 2D rendering, persistence, lifecycle | `71873c40` |
+| C | 3D models, LOD, seasons, live sync | `5b8cfcfe` |
+| D | Pedestrian traffic lights | `9a8f1031` |
+| E, review fixes | Findings of the review rounds | `dc1036ad`, `41fbd33e`, `2110c020`, `1fea761a`, `a6d19fde` |
+| E, measurement | Benchmark tool, PC data, this summary (no production change) | `36d2fea9`, `627ce25a` and the commit of this section |
+
+### Stage E — PC performance A/B (2026-12-18)
+
+Baseline `main` `c1364192` against `feature/traffic-lights` `a6d19fde`. All runs, provenance and per-run values: [benchmarks/traffic-lights-pc-2026-12-18.json](benchmarks/traffic-lights-pc-2026-12-18.json).
+
+Conditions: i7-13700H, GeForce RTX 4060 Laptop, Windows 11, Godot 4.7.2, `gl_compatibility`, 1280×720, 120 Hz, rendered in a window in real time, saving off, model LOD on unless noted. "Paced" is normal play with vsync (one frame = 8.33 ms); "uncapped" has no vsync and shows the cost hidden below the refresh rate. Times are ms. Target: P95 ≤ 33.3 ms.
+
+**Part A — world without traffic lights, `tools/experiment-3d.ps1 -Benchmark -Fixture regular -Gameplay -MeasureSeconds 8`**, order A/B/B/A, mean of two runs per side, worst single frame in Max. "Driven" is the summed distance of the cars in map units.
+
+| View | Side | Paced mean / P50 / P95 / P99 / Max | Uncapped mean / P50 / P95 / P99 / Max | Driven (paced) |
+|---|---|---|---|---|
+| near | main | 8.33 / 8.33 / 8.49 / 8.60 / 16.39 | 5.75 / 5.68 / 6.70 / 7.21 / 19.10 | 3684 |
+| near | feature | 8.33 / 8.33 / 8.49 / 8.59 / 17.96 | 6.10 / 6.10 / 6.89 / 7.35 / 19.60 | 3678 |
+| cab (train) | main | 8.35 / 8.33 / 8.50 / 8.78 / 47.62 | 6.26 / 6.05 / 7.49 / 8.32 / 34.08 | 3676 |
+| cab (train) | feature | 8.34 / 8.33 / 8.49 / 8.73 / 34.53 | 5.94 / 5.84 / 6.74 / 7.34 / 33.49 | 3676 |
+| driver (car) | main | 8.33 / 8.33 / 8.49 / 8.65 / 16.93 | 6.28 / 6.26 / 7.11 / 7.55 / 20.10 | 3680 |
+| driver (car) | feature | 8.33 / 8.33 / 8.48 / 8.61 / 16.00 | 6.26 / 6.24 / 7.02 / 7.65 / 21.43 | 3680 |
+
+The other four views (2D map, parking, depot, driver in fog) are in the JSON and agree. No consistent difference: uncapped differences go both ways and are smaller than the spread between two runs of the same revision (up to about 1 ms). The isolated long frames occur on both sides. CPU A/B with `-CpuCost` (a historical profile with model LOD **off**, diagnostic only): `traffic.process` 1.13 on main and 1.12 on the feature branch, `view.sync` 1.00 on both.
+
+**Part B — `tools/traffic_lights_bench.gd`**, 2.5 s warm-up and 12 s measured, one process per run. `_no_signals` is the same layout with the same zebras and walkers, without lights. Medians of 2 paced and 3 uncapped runs; Max is the worst single frame. Regular: 4 junctions (2 X, 2 T), 8 vehicles. Stress: 2×3 grid, 6 junctions, 20 cars and 4 buses, 5 trains. Every junction has a zebra with two pacing figures. All vehicles moved in every run.
+
+| Scenario | Side | Paced mean / P50 / P95 / P99 / Max | Uncapped mean / P50 / P95 / P99 / Max | Driven (paced) | Signal state changes |
+|---|---|---|---|---|---|
+| `regular_no_signals` | main | 8.33 / 8.33 / 8.48 / 8.59 / 14.42 | 6.01 / 5.84 / 6.69 / 7.25 / 11.21 | 6176 | – |
+| `regular_no_signals` | feature | 8.33 / 8.33 / 8.49 / 8.78 / 12.24 | 6.28 / 6.13 / 7.48 / 7.88 / 12.87 | 6179 | – |
+| `regular_with_signals` | feature | 8.33 / 8.33 / 8.48 / 8.65 / 11.56 | 6.63 / 6.46 / 7.72 / 8.29 / 12.01 | 4677 | 16 |
+| `stress_no_signals` | feature | 8.96 / 8.92 / 10.26 / 10.94 / 15.49 | 9.52 / 9.38 / 11.12 / 12.18 / 20.06 | 14991 | – |
+| `stress_with_signals` | feature | 9.39 / 9.48 / 10.68 / 12.59 / 15.36 | 9.36 / 9.39 / 10.80 / 12.58 / 16.67 | 11795 | 29 |
+| `cab_through_signal` | feature | 8.33 / 8.33 / 8.48 / 8.76 / 13.37 | 5.70 / 5.64 / 6.84 / 7.61 / 11.80 | 5041 | 17 |
+
+All 30 of these runs meet P95 ≤ 33.3 ms with no frame over 33.3 ms, no overlapping vehicles and the frame guard at full resolution. In the cab ride the car stopped at red after 3.9 s, got green at 7.5 s and had left the junction at 10.7 s.
+
+CPU probes, separate runs with probes on and LOD on, ms per frame (median):
+
+| Scenario | Side | `traffic.process` | of it `traffic.advance` | `view.sync` | `view.traffic_lights` |
+|---|---|---|---|---|---|
+| `regular_no_signals` | main | 0.91 | 0.77 | 1.12 | – |
+| `regular_no_signals` | feature | 0.96 | 0.82 | 1.16 | – |
+| `regular_with_signals` | feature | 1.20 | 0.79 | 1.02 | 0.002 |
+| `stress_no_signals` | feature | 2.90 | 2.49 | 1.67 | – |
+| `stress_with_signals` | feature | 3.54 | 2.79 | 1.58 | 0.003 |
+| `cab_through_signal` | feature | 1.15 | 0.76 | 1.00 | 0.002 |
+
+The lights cost about 0.2 ms (regular) to 0.6 ms (stress) of traffic CPU per frame, roughly a fifth to a quarter more `traffic.process`; the 3D sync of the lenses is negligible. This is the part to watch on the tablets.
+
+**Disturbed runs.** 3 of the 24 runs with probes had P95 above target: `stress_with_signals` 66.0 and 50.0 ms, `stress_no_signals` 39.3 ms. All probes, also unrelated ones, were 3–4× slower there and the frame guard lowered the resolution. It hit worlds with and without lights; two of the three ran back to back while the system load peaked at 89 % and the CPU clock dropped. The cause on this PC was not identified. The runs are in the JSON, marked `disturbed`, and only left out of the CPU medians.
+
+**Standstill without lights (already on `main`).** Not a smoothness result, but found by the benchmark's 240 s liveness check (an active car within 20 map units for over 40 s): the **unsignalized** stress grid locked up at the middle junctions in 2 of 2 runs on `main` and 1 of 2 on the feature branch (longest wait 225 s, 10 cars stuck). The same grid **with** lights ran 3 of 3 without a stall (longest wait 21.5 s), as did the regular signalized world (12.7 s). Not caused by this feature and not fixed here.
+
+**Open item — Android.** On-device benchmarks on Galaxy Tab A7 (P95 ≤ 40 ms) and Moto G73 (≤ 33.3 ms) were **not run**: no ADB device was connected during Stage E. The PC results do not replace them.
+
+### Stage E — Visual captures
+
+`tools/traffic_lights_capture.gd` at `a6d19fde` production code, windowed, `model_lod_enabled = true`: 16 pictures in `%TEMP%\vlacky-tl-final\` (2D and 3D in four seasons, night, fog, snowfall, car and bus cab, pedestrian close-ups). Checked by eye for content; the look is judged by the user. At the overview distance of the night picture a lit lens is only 1–3 pixels, so the colour is visible but faint; cabs and close-ups read clearly.
+
+### Stage E — Independent review
+
+As recorded by the lead: Codex GPT-6.2 Sol Medium, reviews #1–#6. All 3 P1, 6 P2 and the follow-up findings were resolved; 0 P1 / 0 P2 remain at `a6d19fde`. One minor P3 is left open: the float tolerance when comparing arm pairings at `scripts/road_traffic.gd:1989`.
+
+### Four seasons and LOD checklist
+
+Per [release-and-hygiene.md](../docs/dev/release-and-hygiene.md) §A.
+
+| Item | 2D | 3D |
+|---|---|---|
+| Spring, summer, autumn | Rendered; one shared palette (the posts have no plants) | Rendered; one shared palette |
+| Winter | Rendered; snow cap on the housing | Rendered; snow cap on the housing in both LOD levels |
+| Night, fog, snowfall | Night halo in code, not captured | Rendered |
+| LOD | – | Vehicle and pedestrian posts LOD 0 / 1, hidden beyond 56 m |
+| Live state | Overlay redraw on a revision change | Outside the rebuild signature; synced by revision |
+
+Gap: no 2D night capture.
+
 ### Stage D — Pedestrian traffic lights (implemented, on `feature/traffic-lights` base `5b8cfcfe`)
 
 - Existing zebras within `PED_SIGNAL_REACH = 150.0` px along an arm of a signalized junction link to `(node, arm, group)` (`TrafficLights.attach_pedestrian_crossings`); no crossing is ever created. Each linked zebra gets two pedestrian posts (`TrafficLights.marks`, after the unchanged vehicle marks) on opposite curbs, shifted to the zebra's side edge and facing across the road.
