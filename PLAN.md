@@ -126,6 +126,17 @@ Gradually, try each step before the next:
 2. **Traffic Lights I (automatic road and pedestrian traffic lights, implemented and PC-verified on `feature/traffic-lights`, awaiting merge approval & on-device check):** try one-tap Semafor placement, Czech light sequence, pedestrian signals, 2D/3D readability (especially night overview) and touch preview with the child on Galaxy Tab A7 and Moto G73; run Android A/B smoothness benchmarks (`-KeepInstalled`, watching `traffic.process` CPU on A7); concept and PC benchmark in [work/traffic-lights.md](work/traffic-lights.md).
 3. Later consider simultaneous passage of non-crossing paths through an unsignalized junction, if priority signs and traffic lights alone are not enough.
 
+### Dense unsignalized grid deadlock
+
+- Reproduce in a separate checkout of the recorded baseline `c1364192` with Godot 4.7.2. Import project assets first if needed. Run the benchmark script from the Traffic Lights I checkout by absolute path, in a window:
+
+  ```powershell
+  & $env:GODOT_CONSOLE --path "$baseline" --resolution 1280x720 --script "$trafficLightsCheckout/tools/traffic_lights_bench.gd" -- --scenario=stress_no_signals --seconds=12 --liveness=240
+  ```
+
+- The fixture builds a 2×3 grid with six unsignalized junctions and six zebras, then starts 20 cars, four buses and five trains. A stall means an active car stays within 20 map units for over 40 simulated seconds. Inspect the `TL_BENCH` output, especially `liveness.longest_wait` and `stalled_now`. On the recorded baseline the queue formed near the middle junction at `(1248, 1254)` in 2/2 runs, with 10 vehicles still stuck at 240 s and a longest wait of 225.3 s. The feature branch reproduced it in 1/2 runs with the signals off. See `long_liveness_240s` in the [raw PC results](work/benchmarks/traffic-lights-pc-2026-12-18.json).
+- Isolate the reservation or queue cycle, reduce it to a deterministic regression case, and verify recovery on an unsignalized layout while preserving collision clearance.
+
 ## Trucks and crates
 
 1. **Truck with a flatbed** (Silnice (Road) menu): 2–3 crates, the child loads and unloads them by hand into a standing vehicle. Longer and slower, does not overtake, does not drive into car parks; counts toward the limit of 32 vehicles. Spacing and bends according to length, selection in the 3D cab, crates visible on the bed, seasons and LOD.
