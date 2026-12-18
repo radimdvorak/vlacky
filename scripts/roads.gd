@@ -13,6 +13,7 @@ const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const Signs := preload("res://scripts/road_signs.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
+const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
 const MAX_TOTAL_POINTS := 32768
@@ -103,11 +104,31 @@ var traffic_lights: Array:
 	get: return model.traffic_lights
 	set(value): model.traffic_lights = value
 var signal_nodes: Dictionary = {}
+## Junctions that can take traffic lights are lit while the traffic light
+## tool is chosen; the hovered junction (-1 when none) also previews its
+## posts. Signals draw on their own overlay, so a colour change never
+## redraws these road ribbons.
+var traffic_lights_shown := false
+var traffic_light_preview_node := -1
+var traffic_light_preview_marks: Array = []
+var _signal_overlay: Node2D
+var _rejection_at := Vector2.ZERO
+var _rejection_elapsed := 0.0
+var _rejection_duration := 0.75
+var _rejection_active := false
 
 
 func _ready() -> void:
 	# In the world the state is shared; a detached node in a unit test keeps its own.
 	if world != null: assert(model == world.world_state)
+	# Signals draw above the roads and signs (-1) and below the cars (1), on
+	# their own layer: aspect changes redraw only this overlay.
+	_signal_overlay = Node2D.new()
+	_signal_overlay.z_as_relative = false
+	_signal_overlay.z_index = 0
+	_signal_overlay.draw.connect(_draw_signals)
+	add_child(_signal_overlay)
+	set_process(false)
 
 
 ## Forest strokes as a lookup; rebuilt after every change of `forest`.
@@ -245,7 +266,81 @@ func resolve_traffic_lights(commit := true) -> void:
 	signal_nodes = found.nodes
 	if commit and found.records != traffic_lights: traffic_lights = found.records
 	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes)
+	if traffic_light_preview_node >= 0: _recompute_preview_marks()
 	if world != null and world._traffic != null: world._traffic.sync_signals()
+	refresh_signal_visuals()
+
+
+## Redraws only the signal overlay. RoadTraffic calls this when the live
+## aspects change: the road ribbons above are never redrawn for a colour.
+func refresh_signal_visuals() -> void:
+	if _signal_overlay != null: _signal_overlay.queue_redraw()
+
+
+## Tracks the junction under the finger while the traffic light tool is
+## chosen (-1 for none): a valid junction previews its posts, an unsupported
+## one is remembered so its spot can glow warm red. Redraws only on change.
+func set_traffic_light_preview(node: int) -> void:
+	if node == traffic_light_preview_node: return
+	traffic_light_preview_node = node
+	_recompute_preview_marks()
+	refresh_signal_visuals()
+
+
+func _recompute_preview_marks() -> void:
+	traffic_light_preview_marks = []
+	var node := traffic_light_preview_node
+	if node < 0 or node >= network.nodes.size(): return
+	if signal_nodes.has(node): return
+	if not TrafficLights.validate_junction(network, node).valid: return
+	var found := TrafficLights.resolve(network, [TrafficLights.record(network, node)])
+	traffic_light_preview_marks = TrafficLights.marks(network, found.nodes)
+
+
+## A brief rejection pulse at `at`; `_process` runs only while it fades.
+func show_traffic_light_rejection(at: Vector2, duration := 0.75) -> void:
+	_rejection_at = at
+	_rejection_elapsed = 0.0
+	_rejection_duration = maxf(duration, 0.01)
+	_rejection_active = true
+	set_process(true)
+	refresh_signal_visuals()
+
+
+func _process(delta: float) -> void:
+	if not _rejection_active:
+		set_process(false)
+		return
+	_rejection_elapsed += delta
+	if _rejection_elapsed >= _rejection_duration:
+		_rejection_active = false
+		set_process(false)
+	refresh_signal_visuals()
+
+
+## The signal overlay's picture: placed posts with their live aspects, the
+## lit junctions and post preview while the tool is chosen, and a fading
+## rejection pulse. Winter caps and the night halo follow the world state.
+func _draw_signals() -> void:
+	if _signal_overlay == null: return
+	var winter: bool = world != null and world._season == "winter"
+	var night := model.lights_on
+	for mark in model.traffic_light_marks:
+		var aspect := TrafficLights.ASPECT_RED
+		var entry = model.traffic_light_aspects.get(mark.node)
+		if entry != null and mark.arm >= 0 and mark.arm < entry.aspects.size(): aspect = int(entry.aspects[mark.arm])
+		TrafficLightArt.draw_signal(_signal_overlay, mark, aspect, winter, night)
+	if traffic_lights_shown:
+		var hovered_valid: bool = traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and bool(TrafficLights.validate_junction(network, traffic_light_preview_node).valid)
+		for id in network.nodes.size():
+			if TrafficLights.validate_junction(network, id).valid:
+				TrafficLightArt.draw_spot(_signal_overlay, network.nodes[id].position, true, id == traffic_light_preview_node)
+		if traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and not hovered_valid:
+			TrafficLightArt.draw_spot(_signal_overlay, network.nodes[traffic_light_preview_node].position, false, true)
+		if hovered_valid and not traffic_light_preview_marks.is_empty():
+			TrafficLightArt.draw_preview(_signal_overlay, traffic_light_preview_marks, true, winter)
+	if _rejection_active:
+		TrafficLightArt.draw_rejection(_signal_overlay, _rejection_at, 1.0 - _rejection_elapsed / _rejection_duration)
 
 
 ## Taps of the traffic light tool at a junction node: places the signals, or

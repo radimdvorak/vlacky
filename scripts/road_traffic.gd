@@ -1783,6 +1783,12 @@ func _signal_map() -> Dictionary:
 	return world._roads.signal_nodes
 
 
+## Redraws the 2D signal overlay after a revision bump; the road ribbons
+## themselves never redraw for a colour change.
+func _refresh_signal_visuals() -> void:
+	if world != null and world.get("_roads") != null: world._roads.refresh_signal_visuals()
+
+
 ## Reconciles the live controllers with the resolved junctions: a junction
 ## that stays at the same position with the same group count keeps its phase
 ## and timers, new ones start calmly on green, gone ones are dropped. Publishes
@@ -1795,6 +1801,7 @@ func sync_signals() -> void:
 		if state_model != null and not state_model.traffic_light_aspects.is_empty():
 			state_model.traffic_light_aspects.clear()
 			state_model.traffic_light_revision += 1
+			_refresh_signal_visuals()
 		return
 	_trim_cache.clear()
 	_trim_cache_unraised.clear()
@@ -1818,7 +1825,9 @@ func sync_signals() -> void:
 			if not nodes.has(node):
 				state_model.traffic_light_aspects.erase(node)
 				changed = true
-	if changed and state_model != null: state_model.traffic_light_revision += 1
+	if changed and state_model != null:
+		state_model.traffic_light_revision += 1
+		_refresh_signal_visuals()
 
 
 ## A fresh controller for one junction: calmly green on its first phase.
@@ -1932,6 +1941,7 @@ func _step_signals(dt: float) -> void:
 		if _publish_signal(node): changed = true
 	if changed and world != null and world.get("world_state") != null:
 		world.world_state.traffic_light_revision += 1
+		_refresh_signal_visuals()
 
 
 ## Per group: an eligible vehicle waits near the junction on one of its arms.

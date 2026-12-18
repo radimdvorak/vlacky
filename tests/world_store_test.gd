@@ -660,6 +660,7 @@ func _run() -> void:
 	await _train_transfer_save()
 	await _canonical_road_save()
 	await _road_sign_save()
+	await _traffic_light_save()
 	await _audio_config_checks()
 	await _audio_recovery_checks()
 	await _building_aids_config_checks()
@@ -842,6 +843,81 @@ func _road_sign_save() -> void:
 	many.road_signs = []
 	for i in Main.Roads.Signs.MAX_SIGNS + 1: many.road_signs.append({"at": [i, 0], "main": [[1, 0], [-1, 0]], "stop": false})
 	_check(not Store.validate(many), "The number of saved junction signs is bounded")
+
+
+## Traffic lights survive saving and loading by junction place; worlds
+## without them still load, malformed lists are rejected, and tap editing
+## keeps one undo step per change (placement, replacement, erasure, roads).
+func _traffic_light_save() -> void:
+	var path := _directory.path_join("traffic-lights.json")
+	await _fresh_world(path)
+	var roads = _world._roads
+	roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 650)]),
+		PackedVector2Array([Vector2(200, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(400, 600), Vector2(400, 800)])])
+	var cross: int = roads.TrafficLights.junction_at(roads.network, Vector2(650, 350), 5)
+	var tee: int = roads.TrafficLights.junction_at(roads.network, Vector2(400, 600), 5)
+	_check(cross >= 0 and tee >= 0, "Both the X and the T junction are found for traffic lights")
+	roads.apply_traffic_light(cross)
+	roads.apply_traffic_light(tee)
+	var lights: Array = roads.traffic_lights.duplicate(true)
+	var marks: Array = _world.world_state.traffic_light_marks.duplicate(true)
+	var data := Store.capture(_world)
+	_check(Store.validate(data) and data.traffic_lights.size() == 2, "Traffic lights are saved and validate")
+	_check(Store.save_world(path, data) == OK, "A world with traffic lights is written")
+	await _fresh_world(path)
+	_check(_same(_world._roads.traffic_lights, lights) and _world._roads.signal_nodes.size() == 2 and _same(_world.world_state.traffic_light_marks, marks),
+		"Loading restores the three-arm and four-arm signals with their post marks")
+	var old := data.duplicate(true)
+	old.erase("traffic_lights")
+	_check(Store.validate(old), "A world saved before traffic lights still validates")
+	_check(Store.save_world(path, old) == OK, "An older world without traffic lights is written")
+	await _fresh_world(path)
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty() and _world.world_state.traffic_light_marks.is_empty(),
+		"An older world loads with its junctions unsignalized")
+	for bad in [null, 5, [{}], [{"at": ["x", 0]}], [{"at": [650]}], [[650, 350]], [{"at": [650, 350]}, null]]:
+		var broken := data.duplicate(true)
+		broken.traffic_lights = bad
+		_check(not Store.validate(broken), "Malformed traffic lights are rejected")
+	var many := data.duplicate(true)
+	many.traffic_lights = []
+	for i in Main.Roads.TrafficLights.MAX_TRAFFIC_LIGHTS + 1: many.traffic_lights.append({"at": [i, 0]})
+	_check(not Store.validate(many), "The number of saved traffic lights is bounded")
+	# Undo/redo parity through real taps: place, sign replacement both ways,
+	# the sign eraser, and a road eraser stroke through the junction.
+	await _fresh_world(path)
+	_world.record_object_history = true
+	_world._history.clear()
+	_world._redo_stack.clear()
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)]), PackedVector2Array([Vector2(650, 350), Vector2(650, 650)])])
+	_world._select_tool(Action.TRAFFIC_LIGHT)
+	_stroke([Vector2(650, 350)])
+	_check(_world._roads.traffic_lights.size() == 1 and _world._roads.signal_nodes.size() == 1 and _world._history.size() == 1, "A traffic light tap places the signals as one undo step")
+	_stroke([Vector2(650, 350)])
+	_check(_world._roads.traffic_lights.size() == 1 and _world._history.size() == 1 and _world._roads._rejection_active, "A second tap on the signalized junction is rejected without a step")
+	_world._undo_last_track()
+	_check(_world._roads.traffic_lights.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "Undo removes the signals")
+	_world._redo_last_action()
+	_check(_world._roads.signal_nodes.size() == 1, "Redo lays the signals again")
+	_world._select_tool(Action.SIGN_MAIN)
+	_stroke([Vector2(650, 350)])
+	_check(_world._roads.sign_nodes.size() == 1 and _world._roads.traffic_lights.is_empty() and _world._history.size() == 2, "A sign replaces the signals in one step")
+	_world._undo_last_track()
+	_check(_world._roads.signal_nodes.size() == 1 and _world._roads.sign_nodes.is_empty(), "Undo brings the signals back instead of the sign")
+	_world._redo_last_action()
+	_world._select_tool(Action.TRAFFIC_LIGHT)
+	_stroke([Vector2(650, 350)])
+	_check(_world._roads.signal_nodes.size() == 1 and _world._roads.sign_nodes.is_empty(), "A traffic light tap replaces the sign")
+	_world._select_tool(Action.SIGN_ERASE)
+	_stroke([Vector2(650, 350)])
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty(), "The sign eraser removes the traffic lights")
+	_world._undo_last_track()
+	_check(_world._roads.signal_nodes.size() == 1, "Undo of the eraser returns the signals")
+	_world._select_tool(Action.ROAD_ERASE)
+	var depth: int = _world._history.size()
+	_stroke([Vector2(600, 395), Vector2(700, 395)])
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty() and _world._history.size() == depth + 1, "Erasing the stem drops the junction and its signals in one step")
+	_world._undo_last_track()
+	_check(_world._roads.signal_nodes.size() == 1 and _world._roads.traffic_lights.size() == 1, "Undo returns the road with its signals")
 
 
 func _train_transfer_save() -> void:

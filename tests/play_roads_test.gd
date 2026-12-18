@@ -9,9 +9,10 @@ func _run() -> void:
 	var scenarios := [
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
-		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights
+		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay
 	]
-	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights]
+	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
@@ -2972,3 +2973,149 @@ func _tl_exclusion() -> void:
 	_check(_world._roads.signal_nodes.size() == 1 and _world._roads.traffic_lights.size() == 1 and _world._roads.traffic_lights[0].at == Vector2(650, 360), "A small junction shift re-anchors the signal")
 	_tl_crossroads(Vector2(800, 360))
 	_check(_world._roads.signal_nodes.is_empty() and _world._roads.traffic_lights.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "A moved-away junction drops its signal cleanly")
+
+
+## Stage B tap editing of the traffic light tool: hover preview, placement
+## and rejection in one undo step each, sign replacement, the sign eraser,
+## and preview clearing on tool switch.
+func _traffic_light_editing() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	_world._history.clear()
+	_tool(Action.SIGNS)
+	_tool(Action.TRAFFIC_LIGHT)
+	await process_frame
+	_check(_world._roads.traffic_lights_shown and not _world._roads.signs_shown, "With the traffic light tool the junctions are lit for signals, not for signs")
+	_motion_world(Vector2(650, 350))
+	_check(_world._roads.traffic_light_preview_node == _sign_node() and _world._roads.traffic_light_preview_marks.size() == 3, "Hovering a junction previews its three signal posts")
+	_motion_world(Vector2(420, 350))
+	_check(_world._roads.traffic_light_preview_node == -1 and _world._roads.traffic_light_preview_marks.is_empty(), "Hovering away from a junction clears the preview")
+	_tap_world(Vector2(420, 350))
+	_check(_world._roads.traffic_lights.is_empty() and _world._history.is_empty() and _world._roads._rejection_active and _world._toolbar._play_notice.visible, "A tap beside a junction lays no signals, pulses red and hints")
+	_tap_world(Vector2(650, 350), true)
+	_check(_world._roads.traffic_lights.size() == 1 and _world._roads.signal_nodes.has(_sign_node()) and _world._history.size() == 1 and _world.world_state.traffic_light_marks.size() == 3, "A touch on the junction lays its signals as one step")
+	_check(_world._roads.traffic_light_preview_node == -1, "Placing clears the preview")
+	_tap_world(Vector2(650, 350))
+	_check(_world._roads.traffic_lights.size() == 1 and _world._history.size() == 1 and _world._roads._rejection_active, "A second tap on a signalized junction is rejected without a step")
+	_world._undo_last_track()
+	_check(_world._roads.traffic_lights.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "Undo removes the signals")
+	_world._redo_last_action()
+	_check(_world._roads.signal_nodes.has(_sign_node()), "Redo lays them again")
+	_tool(Action.SIGNS)
+	_tool(Action.SIGN_MAIN)
+	_tap_world(Vector2(650, 350))
+	_check(_world._roads.sign_nodes.has(_sign_node()) and _world._roads.signal_nodes.is_empty() and _world._history.size() == 2, "A sign tap replaces the signals in one step")
+	_world._undo_last_track()
+	_check(_world._roads.signal_nodes.has(_sign_node()) and _world._roads.sign_nodes.is_empty(), "Undo brings the signals back instead of the sign")
+	_world._redo_last_action()
+	_tool(Action.SIGNS)
+	_tool(Action.TRAFFIC_LIGHT)
+	_tap_world(Vector2(650, 350))
+	_check(_world._roads.signal_nodes.has(_sign_node()) and _world._roads.sign_nodes.is_empty(), "A traffic light tap replaces the sign")
+	_tool(Action.SIGNS)
+	_tool(Action.SIGN_ERASE)
+	_tap_world(Vector2(650, 350))
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty(), "The sign eraser removes the traffic lights")
+	_tool(Action.SIGNS)
+	_tool(Action.TRAFFIC_LIGHT)
+	_motion_world(Vector2(650, 350))
+	_check(_world._roads.traffic_light_preview_node == _sign_node(), "Hover previews again with the traffic light tool")
+	_tool(Action.HAND)
+	await process_frame
+	_check(not _world._roads.traffic_lights_shown and _world._roads.traffic_light_preview_node == -1, "Leaving the tool hides the spots and clears the preview")
+	# A new world starts without traffic lights; undo brings them back.
+	_world._roads.apply_traffic_light(_sign_node())
+	_world._reset_world()
+	_check(_world._roads.traffic_lights.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "A new world has no traffic lights")
+	_world._undo_last_track()
+	_check(_world._roads.traffic_lights.size() == 1, "Undo of the new world returns the traffic lights")
+
+
+## Stage B road-edit lifecycle: arms added or removed under a committed
+## signal upgrade, downgrade or drop it on commit; a cancelled road preview
+## stroke keeps it.
+func _traffic_light_lifecycle() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	_tl_signalize(_sign_node())
+	_world._roads.replace(_sign_layout("X"))
+	_check(_world._roads.signal_nodes.has(_sign_node()) and _world._roads.traffic_lights.size() == 1 and _world.world_state.traffic_light_marks.size() == 4, "Adding a fourth arm upgrades a signalized T junction to a signalized X")
+	_world._roads.replace(_sign_layout("T"))
+	_check(_world._roads.signal_nodes.has(_sign_node()) and _world._roads.traffic_lights.size() == 1 and _world.world_state.traffic_light_marks.size() == 3, "Removing an arm downgrades a signalized X junction to a signalized T")
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "Losing the third arm drops the traffic lights")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("X"))
+	_tl_signalize(_sign_node())
+	var center := Vector2(650, 350)
+	var star: Array = []
+	for k in 5: star.append(PackedVector2Array([center, center + Vector2.from_angle(PI / 2.0 + TAU * k / 5.0) * 300.0]))
+	_world._roads.replace(star)
+	_check(_world._roads.traffic_lights.is_empty() and _world._roads.signal_nodes.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "Adding a fifth arm drops the traffic lights on commit")
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace(_sign_layout("T"))
+	var node := _sign_node()
+	_tl_signalize(node)
+	_tool(Action.ROADS)
+	_tool(Action.ROAD_ERASE)
+	_mouse(true, _screen(Vector2(600, 395)))
+	var motion := InputEventMouseMotion.new()
+	motion.position = _screen(Vector2(700, 395))
+	root.push_input(motion, true)
+	_world._cancel_interaction()
+	_world._clear_press()
+	_check(_world._roads.traffic_lights.size() == 1 and _world._roads.signal_nodes.has(node) and _world.world_state.traffic_light_marks.size() == 3, "A cancelled road preview keeps the committed traffic lights")
+
+
+## Stage B overlay: signals draw on their own layer above the roads and
+## below the cars; aspect changes, winter and night redraw only it, and the
+## rejection timer runs only while fading.
+func _traffic_light_overlay() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var node := _tl_crossroads()
+	_tl_signalize(node)
+	var overlay: Node2D = _world._roads._signal_overlay
+	_check(overlay != null and overlay.get_parent() == _world._roads and not overlay.z_as_relative and overlay.z_index == 0, "Signals draw on their own overlay above the roads and below the cars")
+	var draws := {"roads": 0, "overlay": 0}
+	_world._roads.draw.connect(func(): draws.roads += 1)
+	overlay.draw.connect(func(): draws.overlay += 1)
+	await process_frame
+	await process_frame
+	draws.roads = 0
+	draws.overlay = 0
+	_world._roads.refresh_signal_visuals()
+	await process_frame
+	await process_frame
+	_check(draws.overlay > 0 and draws.roads == 0, "A signal refresh redraws only the overlay, never the roads")
+	# Live aspect changes while cars demand both phases redraw the overlay alone.
+	var west = _spawn_road_car("car", 430.0, 1, 1.0, 0)
+	var north = _spawn_road_car("car", 180.0, 1, 1.0, 1)
+	_aim(west, SIGN_EAST)
+	_aim(north, SIGN_SOUTH)
+	draws.roads = 0
+	draws.overlay = 0
+	var revision: int = _world.world_state.traffic_light_revision
+	for second in 40:
+		_advance_cars(1.0)
+		await process_frame
+		if _world.world_state.traffic_light_revision != revision: break
+	_check(_world.world_state.traffic_light_revision != revision and draws.overlay > 0 and draws.roads == 0, "Advancing aspects redraw the overlay without redrawing the roads")
+	var seen: int = draws.overlay
+	_world._set_season("winter")
+	await process_frame
+	await process_frame
+	_check(draws.overlay > seen, "Winter redraws the signals with their snow caps")
+	seen = draws.overlay
+	_world._set_day_phase("night")
+	await process_frame
+	await process_frame
+	_check(draws.overlay > seen and _world.world_state.lights_on, "Night redraws the signals with their halo")
+	_world._roads.show_traffic_light_rejection(Vector2(640, 360))
+	_check(_world._roads._rejection_active and _world._roads.is_processing(), "The rejection pulse runs its timer only while fading")
+	_world._roads._process(1.0)
+	_check(not _world._roads._rejection_active and not _world._roads.is_processing(), "The rejection timer stops after the pulse faded")

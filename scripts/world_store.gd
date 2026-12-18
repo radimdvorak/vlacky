@@ -16,6 +16,7 @@ const StreamNetwork := preload("res://scripts/stream_network.gd")
 const Roads := preload("res://scripts/roads.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const RoadSigns := preload("res://scripts/road_signs.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
@@ -164,6 +165,9 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var signs: Array = []
 	for sign in world._roads.signs:
 		signs.append({"at": _v(sign.at), "main": [_v(sign.main[0]), _v(sign.main[1])], "stop": sign.stop})
+	var traffic_lights: Array = []
+	for record in world._roads.traffic_lights:
+		traffic_lights.append({"at": _v(record.at)})
 	var walkways: Array = []
 	for path in world._walkways.paths:
 		var points: Array = []
@@ -184,7 +188,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	for boat in world._boats:
 		boats.append(boat.capture_state())
 	var snapshot := {"version": VERSION, "tracks": tracks, "trains": trains, "stations": stations, "cargo": cargo, "switches": switches, "landscape": landscape,
-		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
+		"streams": streams, "lakes": lakes, "pools": pools, "generated_ground": world._landscape.generated, "roads": roads, "forest_roads": forest, "road_signs": signs, "traffic_lights": traffic_lights, "walkways": walkways, "cars": cars, "boats": boats, "features": features, "appearance": world._appearance.mode, "battery_saver": world.battery_saver, "loose_wagons": loose, "camera": {"position": _v(world._camera.position), "zoom": world._camera.zoom.x}, "color_index": world._color_i, "look_counter": world.look_counter}
 	snapshot.merge(EntityState.capture_environment(world))
 	# The cycle countdown is saved with the world (never in undo snapshots) and
 	# clamped to the chosen interval, so a preview override cannot write a
@@ -241,6 +245,11 @@ static func restore(world, data: Dictionary) -> void:
 		if first.length() < 0.001 or second.length() < 0.001: continue
 		signs.append({"at": _point(record.at), "main": PackedVector2Array([first.normalized(), second.normalized()]), "stop": record.stop})
 	world._roads.signs = signs
+	# Older worlds have no traffic lights: their junctions run unsignalized.
+	var traffic_lights: Array = []
+	for record in data.get("traffic_lights", []):
+		traffic_lights.append({"at": _point(record.at)})
+	world._roads.traffic_lights = traffic_lights
 	var walkways: Array = []
 	for record in data.get("walkways", []):
 		var points := PackedVector2Array()
@@ -699,6 +708,7 @@ static func validate(data: Dictionary) -> bool:
 	if data.has("forest_roads") and not (data.forest_roads is Array and _valid_roads(data.forest_roads)): return false
 	if data.has("walkways") and not (data.walkways is Array and _valid_walkways(data.walkways)): return false
 	if data.has("road_signs") and not (data.road_signs is Array and _valid_road_signs(data.road_signs)): return false
+	if data.has("traffic_lights") and not (data.traffic_lights is Array and _valid_traffic_lights(data.traffic_lights)): return false
 	if not _valid_cars(data): return false
 	if not _valid_boats(data.boats): return false
 	if data.streams.size() > Streams.MAX_PATHS: return false
@@ -1106,6 +1116,13 @@ static func _valid_road_signs(signs: Array) -> bool:
 	for sign in signs:
 		if not sign is Dictionary or not _vector(sign.get("at")) or not sign.get("stop") is bool: return false
 		if not sign.get("main") is Array or sign.main.size() != 2 or not _vector(sign.main[0]) or not _vector(sign.main[1]): return false
+	return true
+
+
+static func _valid_traffic_lights(lights: Array) -> bool:
+	if lights.size() > TrafficLights.MAX_TRAFFIC_LIGHTS: return false
+	for record in lights:
+		if not record is Dictionary or not _vector(record.get("at")): return false
 	return true
 
 
