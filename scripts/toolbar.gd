@@ -1230,6 +1230,19 @@ func set_real_now(active: bool, info: Dictionary) -> void:
 	set_tool(_tool)
 
 
+## Cheap active-only mirror for closed-menu environment applies: updates
+## the golden state (and the season soft-highlight via set_tool) WITHOUT
+## reading the live preview info — that stays with the button's own
+## visibility-gated refresh while a menu is actually open.
+func set_real_now_active(active: bool) -> void:
+	_real_now_active = active
+	if _buttons.has(Action.ENVIRONMENT_NOW):
+		var button: ToolButton = _buttons[Action.ENVIRONMENT_NOW]
+		button.now_active = active
+		button.queue_redraw()
+	set_tool(_tool)
+
+
 ## Live provider for the "Teď" artwork (Main.real_now_preview_info):
 ## the button re-reads it when the minute or the active state moves,
 ## so the window and clock hands stay true without env applies.
@@ -1434,6 +1447,7 @@ func activate(action: int) -> void:
 			_environment_overlay.show()
 			if _buttons.has(Action.ENVIRONMENT_NOW):
 				_buttons[Action.ENVIRONMENT_NOW].set_process(true)
+				_buttons[Action.ENVIRONMENT_NOW].refresh_now_preview()
 			set_tool(_tool)
 			_layout()
 		return
@@ -1551,6 +1565,20 @@ class ToolButton extends Button:
 			now_info = info
 			now_active = bool(info.get("active", false))
 			queue_redraw()
+
+
+	## Single refresh path on menu/popover open: reads the provider once
+	## (the only off-timer call) and re-arms the 1 s timer from now.
+	func refresh_now_preview() -> void:
+		if action != Action.ENVIRONMENT_NOW:
+			return
+		if now_info_provider.is_valid():
+			var info: Dictionary = now_info_provider.call()
+			now_info = info
+			now_active = bool(info.get("active", false))
+			_now_stamp = "%s|%s|%s" % [str(info.get("hour", -1)), str(info.get("minute", -1)), str(bool(info.get("active", false)))]
+			_now_check_msec = Time.get_ticks_msec()
+		queue_redraw()
 
 
 	## Sidewalk aid in a 32 px unit box centred on the origin: the road is always the two edges and four centre dashes,

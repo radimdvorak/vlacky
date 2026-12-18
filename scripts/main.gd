@@ -389,6 +389,21 @@ var uploader_enabled := true
 ## via `--script res://tests/...`) never start in "Teď" implicitly, so
 ## fixtures stay deterministic; the fresh-install checks set this.
 var _fresh_real_now_opt_in := false
+## True when an accepted `--sky-time-mode=` / `--sky-datetime=` CLI override
+## was present at startup: a fresh install then keeps the CLI value instead
+## of auto-initializing "Teď". Tests may preset it like `_fresh_real_now_opt_in`.
+var _sky_time_cli_override := false
+## Automatic fresh-install "Teď" activation stays in memory only until the
+## first world save (or any explicit sky preference change) flushes it, so an
+## interrupted first launch leaves no `graphics.cfg` behind and can cleanly
+## re-initialize "Teď" next launch.
+var _pending_fresh_sky_save := false
+## Tests set this false so fixtures never create an Updater (no network,
+## no `user://upload.*` writes); real launches keep the update check.
+var updater_enabled := true
+## Counts `real_now_preview_info()` reads so tests can prove the closed
+## environment menus do zero idle preview work (no sky sampling).
+var _real_now_preview_calls := 0
 var _save_blocked := false
 var _last_saved_json := ""
 var _last_save_error := OK
@@ -698,6 +713,7 @@ func _ready() -> void:
 	if persistence_enabled: chase_camera = GraphicsSettings.load_chase(graphics_settings_path)
 	if persistence_enabled:
 		sky_state.from_dict(GraphicsSettings.load_sky(graphics_settings_path))
+	_sky_time_cli_override = _sky_time_cli_override or _has_sky_time_cli_override(OS.get_cmdline_user_args())
 	sky_state.apply_cli_arguments(OS.get_cmdline_user_args())
 	_toolbar.set_sky_astronomical(sky_astronomical)
 	if persistence_enabled:
@@ -746,11 +762,12 @@ func _ready() -> void:
 	add_child(_crash_reports)
 	_toolbar.diagnostics_requested.connect(_crash_reports.show_settings)
 	_start_persistence()
-	_updater = Updater.new()
-	_updater.world = self
-	add_child(_updater)
-	_toolbar.update_requested.connect(_updater.show_updates)
-	_updater.available_changed.connect(_toolbar.set_update_available)
+	if updater_enabled:
+		_updater = Updater.new()
+		_updater.world = self
+		add_child(_updater)
+		_toolbar.update_requested.connect(_updater.show_updates)
+		_updater.available_changed.connect(_toolbar.set_update_available)
 	season_cycle_override_seconds = parse_season_cycle_override(OS.get_cmdline_user_args())
 	if season_cycle_override_seconds > 0.0:
 		# A preview run starts each season from the shortened interval; the
@@ -759,6 +776,36 @@ func _ready() -> void:
 	_apply_day_cli(OS.get_cmdline_user_args())
 	_apply_environment()
 	_sync_screen_awake()
+
+
+## True when the command line carried an ACCEPTED sky override
+## (`--sky-time-mode=<known mode>` or a parseable `--sky-datetime=`), the
+## same values `SkyState.apply_cli_arguments` accepts. An explicit CLI sky
+## choice always wins over automatic fresh-install "Teď" initialization.
+static func _has_sky_time_cli_override(arguments: PackedStringArray) -> bool:
+	for argument in arguments:
+		if argument.begins_with("--sky-time-mode="):
+			if argument.trim_prefix("--sky-time-mode=").strip_edges() in ["game", "real", "custom", "real_date_game_time"]:
+				return true
+		elif argument.begins_with("--sky-datetime="):
+			if not SkyState.parse_sky_datetime(argument.trim_prefix("--sky-datetime=")).is_empty():
+				return true
+	return false
+
+
+## Persists the current sky preference now (and clears any pending
+## fresh-install deferral, since the preference is explicit from here on).
+func _save_sky_preference() -> void:
+	_pending_fresh_sky_save = false
+	if persistence_enabled:
+		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+
+
+## Flushes a deferred fresh-install sky save once a world exists on disk
+## (or the player explicitly changes the sky preference).
+func _flush_pending_fresh_sky_save() -> void:
+	if _pending_fresh_sky_save:
+		_save_sky_preference()
 
 
 func _start_persistence() -> void:
@@ -799,12 +846,15 @@ func _start_persistence() -> void:
 	# start in "Teď" — today's real season, date and time of day.
 	# An existing saved world keeps its saved season/phase untouched,
 	# and an existing graphics preference keeps its saved sky mode.
-	# activate_real_now(false) switches the source to "real" and
-	# persists it, so the choice is explicit from the first launch.
+	# activate_real_now(false) switches the source to "real" in memory;
+	# the preference is flushed by the first world save.
 	var genuine_fresh: bool = saved.status != "loaded" and not GraphicsSettings.has_sky_time_mode(graphics_settings_path)
-	if genuine_fresh and not _save_blocked \
+	if genuine_fresh and not _save_blocked and not _sky_time_cli_override \
 			and not _has_day_season_cli_override(OS.get_cmdline_user_args()) \
 			and (not _is_test_script_run() or _fresh_real_now_opt_in):
+		# In-memory only until the first world save: an interrupted first
+		# launch leaves no cfg behind and re-initializes "Teď" next time.
+		_pending_fresh_sky_save = true
 		activate_real_now(false)
 	if saved.get("recovered", false) or repaired_roads:
 		_request_save()
@@ -934,6 +984,9 @@ func _save_completed(result: Dictionary) -> void:
 	if error == OK:
 		_last_saved_json = result.encoded
 		_toolbar.set_save_notice("")
+		# A world now exists on disk: flush a deferred fresh-install
+		# "Teď" sky preference (memory-only until this first save).
+		_flush_pending_fresh_sky_save()
 	else:
 		_toolbar.set_save_notice("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
 		if error != _last_save_error:
@@ -4150,7 +4203,7 @@ func _open_sky_settings() -> void:
 func _apply_sky_preference() -> void:
 	cancel_sky_date_scrub()
 	if persistence_enabled:
-		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+		_save_sky_preference()
 	# Time-source change (the panel's mode buttons and custom-date
 	# steppers both land here): reset the day-clock floor to the new
 	# source's date before sampling, so no floor from the previous
@@ -4266,7 +4319,7 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 	if sky_state.time_mode != "real_date_game_time":
 		sky_state.time_mode = "real_date_game_time"
 		if persistence_enabled:
-			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+			_save_sky_preference()
 	time.date_offset_days = clamped
 	_sky_pref_source_key = _sky_preference_source_key()
 	time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
@@ -4294,6 +4347,10 @@ func reset_sky_date_today() -> void:
 ## `record_history == false` (brand-new world) it only initializes.
 func activate_real_now(record_history := true) -> void:
 	cancel_sky_date_scrub()
+	if record_history:
+		# An explicit tap is an explicit sky change: flush any deferred
+		# fresh-install save before switching modes below.
+		_flush_pending_fresh_sky_save()
 	var before: Dictionary = HistoryState.capture(self) if record_history else {}
 	var time := sky_state.time
 	_season = time.real_local_season()
@@ -4301,8 +4358,11 @@ func activate_real_now(record_history := true) -> void:
 	_season_auto_remaining = season_auto_interval_seconds()
 	if sky_state.time_mode != "real":
 		sky_state.time_mode = "real"
-		if persistence_enabled:
-			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+		# Automatic fresh-install activation (record_history == false)
+		# stays in memory while a fresh save is pending; the first world
+		# save (or any explicit sky change) flushes it.
+		if persistence_enabled and not _pending_fresh_sky_save:
+			_save_sky_preference()
 	time.date_offset_days = 0
 	time.live_preview_shift_days = 0.0
 	if time.time_paused:
@@ -4333,6 +4393,7 @@ func is_real_now_active() -> bool:
 ## the device clock WITHOUT touching the running world, so the button
 ## always pictures the true outside even when the game is set elsewhere.
 func real_now_preview_info() -> Dictionary:
+	_real_now_preview_calls += 1
 	var time := sky_state.time
 	var unix_sec := time.now_unix()
 	var jd := SkyMath.julian_date_from_unix(unix_sec)
@@ -4369,7 +4430,7 @@ func _enter_game_season_source() -> void:
 	if changed:
 		_sky_pref_source_key = _sky_preference_source_key()
 		if persistence_enabled:
-			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+			_save_sky_preference()
 
 
 ## Leaving "real" by hand (a manual phase pick, or switching the day
@@ -4383,7 +4444,7 @@ func _leave_real_mode_for_manual_clock() -> void:
 	sky_state.time.date_offset_days = 0
 	_sky_pref_source_key = _sky_preference_source_key()
 	if persistence_enabled:
-		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+		_save_sky_preference()
 
 
 ## Cancels a running preview (scrub or hold-repeat): the preview
@@ -4477,7 +4538,7 @@ func _set_sky_astronomical(value: bool) -> void:
 	sky_astronomical = value
 	_toolbar.set_sky_astronomical(value)
 	if persistence_enabled:
-		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+		_save_sky_preference()
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
 		view_mode.apply_sky_mode()
 
@@ -5484,7 +5545,10 @@ func _apply_environment() -> void:
 		_station_preview.winter = _season == "winter"
 		_station_preview.set_christmas(christmas_active(), _evening)
 	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes, _day_phase, _day_auto)
-	_toolbar.set_real_now(is_real_now_active(), real_now_preview_info())
+	# Active-only mirror: with both environment menus closed this apply
+	# must never read the live preview info (zero idle "Teď" work); the
+	# button refreshes its artwork only while a menu is open.
+	_toolbar.set_real_now_active(is_real_now_active())
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
@@ -6206,7 +6270,13 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	if sky_state.time_mode != was_sky_mode:
 		_sky_pref_source_key = _sky_preference_source_key()
 		if persistence_enabled:
-			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+			_save_sky_preference()
+	# A paused sky must show the restored date at once: re-anchor the
+	# frozen instant to the restored source instead of staying on the
+	# pre-undo (e.g. "Teď") instant.
+	if (sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset) \
+			and sky_state.time.time_paused:
+		sky_state.time.drop_frozen()
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
 	elif _season_auto != was_auto or _season_auto_minutes != was_minutes:

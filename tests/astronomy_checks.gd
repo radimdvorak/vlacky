@@ -20,6 +20,7 @@ const WorldState := preload("res://scripts/world_state.gd")
 const DayPalette2D := preload("res://scripts/day_palette_2d.gd")
 const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const SkyDateBar := preload("res://scripts/view3d/sky_date_bar.gd")
+const MainScript := preload("res://scripts/main.gd")
 
 const TOL_DEG := 0.1
 # Independent references (tools/astronomy/verify_references.py output):
@@ -72,6 +73,20 @@ static func run(check: Callable) -> void:
 	_dst_offset_checks(check)
 	_jump_delivery_checks(check)
 	_sky_date_checks(check)
+	_cli_override_checks(check)
+
+
+## An accepted `--sky-time-mode=` / `--sky-datetime=` CLI override must be
+## detected exactly like `SkyState.apply_cli_arguments` accepts it, so a
+## fresh install never overrides an explicit CLI sky choice with "Teď".
+static func _cli_override_checks(check: Callable) -> void:
+	check.call(MainScript._has_sky_time_cli_override(PackedStringArray(["--sky-time-mode=game"])), "--sky-time-mode=game counts as a CLI sky override")
+	check.call(MainScript._has_sky_time_cli_override(PackedStringArray(["--sky-time-mode=real_date_game_time"])), "--sky-time-mode=real_date_game_time counts as a CLI sky override")
+	check.call(not MainScript._has_sky_time_cli_override(PackedStringArray(["--sky-time-mode=bogus"])), "An unknown --sky-time-mode value is not an accepted override")
+	check.call(MainScript._has_sky_time_cli_override(PackedStringArray(["--sky-datetime=2026-01-02T03:04:05"])), "A parseable --sky-datetime counts as a CLI sky override")
+	check.call(not MainScript._has_sky_time_cli_override(PackedStringArray(["--sky-datetime=garbage"])), "An invalid --sky-datetime is not an accepted override")
+	check.call(not MainScript._has_sky_time_cli_override(PackedStringArray()), "No CLI args means no sky override")
+	check.call(not MainScript._has_sky_time_cli_override(PackedStringArray(["--season=summer"])), "Unrelated CLI args are not a sky override")
 
 
 static func _altaz_deg(jd_utc: float, ref: Array, catalog, lat := 49.0, lon := 16.0) -> Vector2:

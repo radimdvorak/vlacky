@@ -116,7 +116,6 @@ var _env_plate: StyleBoxFlat
 var _env_captions: Array[Label] = []
 var _env_open := false
 var _env_clock := 0.0
-var _env_now_msec := 0
 var _env_shown_state := ""
 var _env_dark_cached := false
 var _env_phase_buttons: Dictionary = {}
@@ -702,8 +701,8 @@ func _build_env_panel() -> void:
 	_env_now_button.pressed.connect(_env_now_pressed)
 	if world != null and world.has_method("real_now_preview_info"):
 		_env_now_button.now_info_provider = Callable(world, "real_now_preview_info")
-		_env_now_button.now_info = world.real_now_preview_info()
-		_env_now_button.now_active = bool(_env_now_button.now_info.get("active", false))
+		# No preview read at build time (menus closed = zero idle work);
+		# the button refreshes on popover open and on its 1 s timer.
 	box.add_child(_env_now_button)
 	_env_phase_buttons = _env_row(box, "Světlo ve scéně", [ToolbarScript.Action.MORNING, ToolbarScript.Action.DAY, ToolbarScript.Action.EVENING, ToolbarScript.Action.NIGHT, ToolbarScript.Action.DAY_AUTO])
 	_env_season_buttons = _env_row(box, "Roční období", [ToolbarScript.Action.SPRING, ToolbarScript.Action.SUMMER, ToolbarScript.Action.AUTUMN, ToolbarScript.Action.WINTER, ToolbarScript.Action.SEASON_AUTO])
@@ -761,6 +760,8 @@ func _toggle_env_panel() -> void:
 		_cab_picker.close()
 		_env_clock = 1.0
 		_update_env_panel(0.0)
+		if _env_now_button != null:
+			_env_now_button.refresh_now_preview()
 	else:
 		_env_panel.hide()
 
@@ -1032,14 +1033,10 @@ func _update_env_panel(delta: float) -> void:
 		elif action == ToolbarScript.Action.SEASON_AUTO:
 			button.selected = world._season_auto
 		button.queue_redraw()
-	# The Sun/Moon/clock artwork refreshes at most once a second
-	# (the provider itself throttles too); the 250 ms highlight
-	# refresh above stays separate and cheap.
-	if _env_now_button != null and world.has_method("real_now_preview_info"):
-		var now_msec := Time.get_ticks_msec()
-		if now_msec - _env_now_msec >= 1000:
-			_env_now_msec = now_msec
-			_env_now_button.now_info = world.real_now_preview_info()
+	# Lightweight flags only here: the live artwork (Sun/Moon/clock)
+	# refreshes through the button's own visibility-gated path — once
+	# on popover open, then its single 1 s timer while open.
+	if _env_now_button != null:
 		_env_now_button.now_active = real_now
 		_env_now_button.queue_redraw()
 
