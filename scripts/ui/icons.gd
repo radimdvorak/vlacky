@@ -145,6 +145,125 @@ static func draw_morning(canvas: CanvasItem, center: Vector2, ink: Color) -> voi
 	canvas.draw_polyline(PackedVector2Array([tip + Vector2(-5.0, 4.0), tip, tip + Vector2(5.0, 4.0)]), ink, 2.6, true)
 
 
+## "Okýnko ven" — the little window of the "Teď" button: the REAL
+## outside right now (season + day phase + live Moon phase). Drawn in
+## the caller's transform space inside `rect` (38x34 logical px at
+## scale 1): seasonal sky fill, a soft hill along the bottom, the sun
+## low at the horizon in morning/evening (hidden behind the hill),
+## high at day, and a tiny phase disc with stars at night.
+static func draw_now_window(canvas: CanvasItem, rect: Rect2, season: String, phase: String, moon_phase: float, moon_waxing: bool, frame_color: Color) -> void:
+	var sky_top := Color("9bc7ea")
+	var horizon_band := Color(0, 0, 0, 0)
+	match phase:
+		"morning":
+			horizon_band = Color("d8b98e", 0.55)
+		"evening":
+			sky_top = Color("7e6f92")
+			horizon_band = Color("d99268", 0.6)
+		"night":
+			sky_top = Color("1b2c4a")
+	var sky_box := StyleBoxFlat.new()
+	sky_box.set_corner_radius_all(6)
+	sky_box.bg_color = sky_top
+	canvas.draw_style_box(sky_box, rect)
+	if horizon_band.a > 0.0:
+		var band := PackedVector2Array([
+			rect.position + Vector2(2, rect.size.y * 0.55), rect.position + Vector2(rect.size.x - 2, rect.size.y * 0.5),
+			rect.position + Vector2(rect.size.x - 2, rect.size.y), rect.position + Vector2(2, rect.size.y)])
+		canvas.draw_colored_polygon(band, horizon_band)
+	var sun_pos := Vector2.ZERO
+	match phase:
+		"morning":
+			sun_pos = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.72)
+		"evening":
+			sun_pos = rect.position + Vector2(rect.size.x * 0.5, rect.size.y * 0.72)
+		"day":
+			sun_pos = rect.position + Vector2(rect.size.x * 0.68, rect.size.y * 0.34)
+	if phase != "night":
+		canvas.draw_circle(sun_pos, 5.0, Color("f2c053"))
+		if phase == "day":
+			for i in 8:
+				var a := TAU * float(i) / 8.0
+				canvas.draw_line(sun_pos + Vector2(cos(a), sin(a)) * 6.5, sun_pos + Vector2(cos(a), sin(a)) * 8.5, Color("f2c053"), 1.6, true)
+	else:
+		for dot in [Vector2(0.18, 0.22), Vector2(0.34, 0.4), Vector2(0.55, 0.18), Vector2(0.68, 0.48), Vector2(0.22, 0.52)]:
+			canvas.draw_circle(rect.position + Vector2(rect.size.x * dot.x, rect.size.y * dot.y), 1.1, Color(1, 1, 1, 0.85))
+		draw_moon_disc(canvas, rect.position + Vector2(rect.size.x * 0.72, rect.size.y * 0.32), 5.5, moon_phase, moon_waxing)
+	var hill_color := Color("6faf4e")
+	match season:
+		"winter":
+			hill_color = Color("eef6fc")
+		"spring":
+			hill_color = Color("9ccb6e")
+		"autumn":
+			hill_color = Color("d98d4a")
+	var hill := PackedVector2Array()
+	for i in 9:
+		var t := float(i) / 8.0
+		hill.append(rect.position + Vector2(2.0 + t * (rect.size.x - 4.0), rect.size.y - 7.0 - sin(t * PI) * 3.0))
+	hill.append(rect.position + Vector2(rect.size.x - 2, rect.size.y - 1))
+	hill.append(rect.position + Vector2(2, rect.size.y - 1))
+	canvas.draw_colored_polygon(hill, hill_color)
+	if season == "spring":
+		for dot in [Vector2(0.3, 0.8), Vector2(0.55, 0.86), Vector2(0.75, 0.78)]:
+			canvas.draw_circle(rect.position + Vector2(rect.size.x * dot.x, rect.size.y * dot.y), 1.4, Color("f4a9c0"))
+	var frame := StyleBoxFlat.new()
+	frame.set_corner_radius_all(6)
+	frame.bg_color = Color(0, 0, 0, 0)
+	frame.set_border_width_all(2)
+	frame.border_color = frame_color
+	canvas.draw_style_box(frame, rect)
+	var cross := Color(frame_color, 0.45)
+	canvas.draw_line(rect.position + Vector2(rect.size.x * 0.5, 2), rect.position + Vector2(rect.size.x * 0.5, rect.size.y - 2), cross, 1.4, true)
+	canvas.draw_line(rect.position + Vector2(2, rect.size.y * 0.5), rect.position + Vector2(rect.size.x - 2, rect.size.y * 0.5), cross, 1.4, true)
+
+
+## A small Moon phase disc (radius `r`): slate earthshine disc with
+## the lit part cream — readable at button size in every phase,
+## New Moon included. `phase` 0..1 (0 new, 0.5 full).
+static func draw_moon_disc(canvas: CanvasItem, center: Vector2, r: float, phase: float, waxing: bool) -> void:
+	canvas.draw_circle(center, r, Color("54677f"))
+	var p := clampf(phase, 0.0, 1.0)
+	if not waxing:
+		p = 1.0 - p
+	if p <= 0.02:
+		# New Moon: no lit sliver — a thin luminous rim says "Moon".
+		var rim_start := -PI * 0.5 if waxing else PI * 0.5
+		canvas.draw_arc(center, r - 0.8, rim_start, rim_start + PI, 16, Color("f5eedd"), 1.4, true)
+		return
+	if p >= 0.98:
+		canvas.draw_circle(center, r, Color("f5eedd"))
+		return
+	var side := 1.0 if waxing else -1.0
+	var lit := PackedVector2Array()
+	lit.append(center + Vector2(0, -r))
+	for i in 7:
+		var a := -PI * 0.5 + PI * float(i + 1) / 8.0
+		lit.append(center + Vector2(side * cos(a) * r, sin(a) * r))
+	# Terminator back from the bottom point to the top (the limb
+	# above already walked top -> bottom along the lit side).
+	var bulge := side * clampf(cos(p * TAU), -0.98, 0.98) * r
+	for i in 7:
+		var t := 1.0 - float(i + 1) / 8.0
+		lit.append(center + Vector2(bulge * sin(t * PI), -r + 2.0 * r * t))
+	canvas.draw_colored_polygon(lit, Color("f5eedd"))
+
+
+## The live analog clock of the "Teď" button: soft dial, crisp ring,
+## four cardinal dots and real hour/minute hands.
+static func draw_now_clock(canvas: CanvasItem, center: Vector2, radius: float, hour: int, minute: int, ring_color: Color, hand_color: Color) -> void:
+	canvas.draw_circle(center, radius, Color(1, 1, 1, 0.35))
+	canvas.draw_arc(center, radius, 0.0, TAU, 32, ring_color, 1.8, true)
+	for i in 4:
+		var a := TAU * float(i) / 4.0 - PI * 0.5
+		canvas.draw_circle(center + Vector2(cos(a), sin(a)) * radius * 0.72, 1.5, hand_color)
+	var hour_a := TAU * (float(hour % 12) + float(minute) / 60.0) / 12.0 - PI * 0.5
+	var minute_a := TAU * float(minute % 60) / 60.0 - PI * 0.5
+	canvas.draw_line(center, center + Vector2(cos(hour_a), sin(hour_a)) * radius * 0.55, hand_color, 2.4, true)
+	canvas.draw_line(center, center + Vector2(cos(minute_a), sin(minute_a)) * radius * 0.8, hand_color, 1.8, true)
+	canvas.draw_circle(center, 1.8, hand_color)
+
+
 ## Automatic day: a small golden sun (with a slate right half, hinting at
 ## night) wrapped by a circular arrow that keeps turning.
 static func draw_day_auto(canvas: CanvasItem, center: Vector2, ink: Color) -> void:

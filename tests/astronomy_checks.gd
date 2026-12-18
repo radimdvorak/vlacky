@@ -1776,9 +1776,11 @@ static func _night_floor_checks(check: Callable) -> void:
 
 
 ## Sky Date (fresh-install default + local date + session offset):
-## a bare SkyTime/SkyState and a missing preferences file start from
-## "real_date_game_time", an existing file that stores "game" is
-## preserved verbatim, the civil date near local midnight follows
+## a bare SkyTime/SkyState (tests, no persistence) stay on the
+## deterministic "real_date_game_time", while a missing preferences
+## file starts a fresh install in "Teď" ("real"); an existing file
+## that stores "game" is preserved verbatim, the civil date near
+## local midnight follows
 ## the LOCAL day (23:30 UTC = 00:30 CET next day, 01:30 CEST next
 ## day in summer), the session offset shifts the hybrid base date
 ## (clamped, never persisted) while manual phases and the automatic
@@ -1789,7 +1791,16 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(bare_time.time_mode == "real_date_game_time" and bare_time.date_offset_days == 0, "Fresh SkyTime defaults to real_date_game_time at offset 0 (got %s, %d)" % [bare_time.time_mode, bare_time.date_offset_days])
 	var bare_state = SkyState.new()
 	check.call(bare_state.time_mode == "real_date_game_time" and bare_state.date_offset_days == 0, "Fresh SkyState defaults to real_date_game_time at offset 0")
-	check.call(str(GraphicsSettings.sky_defaults().get("sky_time_mode", "")) == "real_date_game_time", "Fresh-install GraphicsSettings default sky_time_mode is real_date_game_time")
+	check.call(str(GraphicsSettings.sky_defaults().get("sky_time_mode", "")) == "real", "Fresh-install GraphicsSettings default sky_time_mode is real (Teď)")
+	for month_case in [[1, "winter"], [2, "winter"], [3, "spring"], [5, "spring"], [6, "summer"], [8, "summer"], [9, "autumn"], [11, "autumn"], [12, "winter"]]:
+		check.call(SkyTime.season_for_month(int(month_case[0])) == str(month_case[1]), "season_for_month(%d) is %s" % [int(month_case[0]), str(month_case[1])])
+	var season_time = SkyTime.new()
+	season_time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 7, 15, 10, 0, 0.0, 0)
+	season_time.real_offset_provider = func(_unix_sec: float) -> int: return 120
+	check.call(season_time.real_local_season() == "summer" and season_time.local_now_hms() == [12, 0], "real_local_season + local_now_hms follow the injected local instant (got %s, %s)" % [season_time.real_local_season(), str(season_time.local_now_hms())])
+	var main_script = preload("res://scripts/main.gd")
+	check.call(main_script._has_day_season_cli_override(PackedStringArray(["--day-phase=night"])), "CLI day override is detected for the fresh-install gate")
+	check.call(not main_script._has_day_season_cli_override(PackedStringArray(["--profile=Full"])), "No CLI day/season override without the flags")
 	var directory := OS.get_cache_dir().path_join("vlacky-sky-date-checks-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(directory)
 	var legacy_path := directory.path_join("legacy.cfg")
@@ -1797,8 +1808,8 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(str(GraphicsSettings.load_sky(legacy_path).get("sky_time_mode", "")) == "game", "Existing saved sky_time_mode=game is preserved, never migrated")
 	var no_key_path := directory.path_join("no-key.cfg")
 	check.call(GraphicsSettings.save_sky(no_key_path, {"sky_mode": "classic"}) == OK, "Preferences without the time-mode key save (temp dir)")
-	check.call(str(GraphicsSettings.load_sky(no_key_path).get("sky_time_mode", "")) == "real_date_game_time", "A missing sky_time_mode key yields real_date_game_time")
-	check.call(str(GraphicsSettings.load_sky(directory.path_join("missing.cfg")).get("sky_time_mode", "")) == "real_date_game_time", "A missing preferences file yields real_date_game_time")
+	check.call(str(GraphicsSettings.load_sky(no_key_path).get("sky_time_mode", "")) == "real", "A missing sky_time_mode key yields the fresh-install Teď default (real)")
+	check.call(str(GraphicsSettings.load_sky(directory.path_join("missing.cfg")).get("sky_time_mode", "")) == "real", "A missing preferences file yields the fresh-install Teď default (real)")
 	DirAccess.remove_absolute(legacy_path)
 	DirAccess.remove_absolute(no_key_path)
 	DirAccess.remove_absolute(directory)

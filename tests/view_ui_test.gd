@@ -538,11 +538,16 @@ func _env_panel_3d_checks() -> void:
 		await process_frame
 		if _world._season == "spring" and not view.preparing and not view.view.needs_build(_world.world_state): break
 	_check(_world._season == "spring", "Spring tap in 3D changes the season")
+	_check(view._env_now_button != null and view._env_now_button.visible and view._env_now_button.action == Main.Toolbar.Action.ENVIRONMENT_NOW, "3D popover carries the Teď button")
+	var now_rect: Rect2 = view._env_now_button.get_global_rect()
+	var morning_rect: Rect2 = view._env_phase_buttons[Main.Toolbar.Action.MORNING].get_global_rect()
+	_check(now_rect.end.y <= morning_rect.position.y and now_rect.size.y >= 48.0, "Teď spans the popover top above the phase row (now %s, morning %s)" % [str(now_rect), str(morning_rect)])
 	for shot_size in [Vector2i(2400, 1080), Vector2i(2000, 1200), Vector2i(1280, 720)]:
 		root.size = shot_size
 		await process_frame
 		await process_frame
 		_check(view._env_button.visible and view._env_panel.get_global_rect().end.x <= float(shot_size.x) and view._env_panel.get_global_rect().position.x >= 0.0, "3D Environment popover fits %s" % str(shot_size))
+		_check(view._env_now_button.get_global_rect().end.y <= view._env_panel.get_global_rect().end.y and view._env_now_button.get_global_rect().end.x <= view._env_panel.get_global_rect().end.x + 1.0 and view._env_now_button.get_global_rect().position.x >= view._env_panel.get_global_rect().position.x - 1.0, "Teď fits inside the popover at %s" % str(shot_size))
 	toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
 	for i in 600:
 		await process_frame
@@ -552,6 +557,10 @@ func _env_panel_3d_checks() -> void:
 	_tap(toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT].get_global_rect().get_center())
 	await process_frame
 	_check(toolbar._buttons[Main.Toolbar.Action.DAY].selected and toolbar._buttons[Main.Toolbar.Action.SPRING].selected, "2D Environment menu highlights the phase and season chosen in 3D")
+	_check(toolbar._buttons.has(Main.Toolbar.Action.ENVIRONMENT_NOW), "2D Environment menu carries the Teď button")
+	var now_2d: Rect2 = toolbar._buttons[Main.Toolbar.Action.ENVIRONMENT_NOW].get_global_rect()
+	var spring_2d: Rect2 = toolbar._buttons[Main.Toolbar.Action.SPRING].get_global_rect()
+	_check(now_2d.end.y <= spring_2d.position.y and now_2d.size.x > spring_2d.size.x, "2D Teď spans the menu top above the season row (now %s, spring %s)" % [str(now_2d), str(spring_2d)])
 	toolbar.close_menus()
 	# Restore the state the following checks expect: summer, no season
 	# cycle, and the cab as the last used 3D view.
@@ -717,7 +726,7 @@ func _hud_touch_checks(view: ViewMode) -> void:
 	_touch_tap(41, view._env_button.get_global_rect().get_center())
 	await process_frame
 	_check(view._env_open and view.mode == ViewMode.CAB, "Touch on the 3D Environment button opens its popover")
-	_check(view._hud_buttons()[0] == view._env_phase_buttons[Action.MORNING], "Popover buttons route before the HUD row they cover")
+	_check(view._hud_buttons()[0] == view._env_now_button and view._hud_buttons()[1] == view._env_phase_buttons[Action.MORNING], "Teď routes first, then the popover buttons before the HUD row they cover")
 	var panel_corner: Vector2 = view._env_panel.get_global_rect().position + Vector2(6, 6)
 	_check(view._hud_button_at(panel_corner) == null and view._hud_button_at(view._env_button.get_global_rect().get_center()) == view._env_button, "Empty popover area routes nowhere, the toggle button still hits")
 	_check_input_clean(view, "env touch open")

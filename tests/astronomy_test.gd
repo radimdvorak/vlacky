@@ -56,6 +56,9 @@ func _run() -> void:
 	_group_begin("_sky_date_bar_checks")
 	await _sky_date_bar_checks()
 	_group_end()
+	_group_begin("_real_now_checks")
+	await _real_now_checks()
+	_group_end()
 	_group_begin("_sky_explorer_checks")
 	await _sky_explorer_checks()
 	_group_end()
@@ -473,12 +476,10 @@ func _sky_date_bar_checks() -> void:
 	if view.mode == ViewMode.MAP:
 		_world.set_view_mode(ViewMode.LANDSCAPE)
 		await _settle()
-	for i in 60:
-		await process_frame
-		bar.refresh_entry()
-		if bar.entry_shown():
-			break
-	_check(bar.entry_shown(), "Sky Date entry shows in the landscape at night")
+	bar.refresh_entry()
+	_check(not bar.entry_shown() and bar.entry_rect().size == Vector2.ZERO, "Sky Date entry stays hidden in the landscape (Planetarium only)")
+	bar.open()
+	_check(not bar.opened, "The Sky Date bar cannot open in the landscape")
 	# Main API: defer keeps the loaded events, settle publishes them.
 	_world._refresh_day_light(true)
 	var events_key0: String = _world._day_events_key
@@ -553,7 +554,20 @@ func _sky_date_bar_checks() -> void:
 	_world.set_day_auto(false, minutes_before)
 	_world._set_day_phase("day")
 	_world._set_day_phase("night")
-	# Zero-overlap layout at tablet, phone and desktop sizes.
+	# Zero-overlap layout at tablet, phone and desktop sizes — inside
+	# the Planetarium, under the telescope slot. The landscape right
+	# column stays clean (Environment button + entry star only).
+	_check(not bar.entry_shown(), "Sky Date entry stays hidden in the landscape before the layout checks")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(explorer.active, "Planetarium opens for the Sky Date layout checks")
+	for i in 30:
+		await process_frame
+		bar.refresh_entry()
+		if bar.entry_shown():
+			break
+	_check(bar.entry_shown(), "Sky Date entry shows inside the Planetarium")
 	var original_size := root.size
 	for layout_size in [Vector2i(2000, 1200), Vector2i(2400, 1080), Vector2i(1280, 720)]:
 		root.size = layout_size
@@ -562,8 +576,8 @@ func _sky_date_bar_checks() -> void:
 		view._resize()
 		bar.refresh_entry()
 		var entry: Rect2 = bar.entry_rect()
-		var env_rect: Rect2 = view._env_button.get_global_rect()
-		_check(entry.size == Vector2(56, 56) and entry.position.y >= env_rect.end.y and is_equal_approx(entry.end.x, env_rect.end.x), "Entry is 56px under the right column at %s (entry %s, env %s)" % [str(layout_size), str(entry), str(env_rect)])
+		var telescope: Rect2 = explorer.telescope_rect()
+		_check(entry.size == Vector2(56, 56) and entry.position.y >= telescope.end.y and is_equal_approx(entry.end.x, telescope.end.x), "Entry is a 56px circle under the telescope slot at %s (entry %s, telescope %s)" % [str(layout_size), str(entry), str(telescope)])
 		bar.open()
 		await process_frame
 		var card: Rect2 = bar.card_rect()
@@ -578,32 +592,36 @@ func _sky_date_bar_checks() -> void:
 		_check(jan1.x + 22.0 <= bar.next_rect().position.x and dec31.x - 22.0 >= bar.prev_rect().end.x, "Year-end thumbs clear the side buttons at %s" % str(layout_size))
 		var first_landmark: Rect2 = bar.landmark_rects()[0]
 		_check(is_equal_approx(first_landmark.get_center().y, card.position.y + 50.0) and first_landmark.get_center().y < jan1.y - 40.0 and first_landmark.size.x >= 42.0, "Landmark medallions sit above the track with a 42px target at %s" % str(layout_size))
-		_check(not card.intersects(entry) and not card.intersects(env_rect), "Card overlaps neither entry nor Environment at %s" % str(layout_size))
-		_check(not view._bird_button.visible and not view._cab_button.visible, "Bottom mode row hides under the open card at %s" % str(layout_size))
+		_check(not card.intersects(entry) and not card.intersects(telescope) and not card.intersects(explorer.compass_rect()) and not card.intersects(explorer._rects["back"]), "Card overlaps neither entry, telescope, compass nor Back at %s" % str(layout_size))
+		_check(bar.opened and explorer.active, "Card opens without leaving the Planetarium at %s" % str(layout_size))
 		bar.close()
 		await process_frame
-		_check(view._bird_button.visible, "Bottom mode row returns on close at %s" % str(layout_size))
+		_check(bar.entry_shown(), "Moon entry returns on close at %s" % str(layout_size))
 	root.size = original_size
 	await process_frame
 	await process_frame
 	view._resize()
 	bar.refresh_entry()
-	# Classic sky hides the entry entirely.
+	# Classic sky: the Planetarium auto-exits and the entry goes
+	# with it; astronomical sky brings both back.
 	state.sky_mode = "classic"
 	_world._apply_sky_preference()
 	await process_frame
 	await process_frame
+	explorer.refresh_entry()
 	bar.refresh_entry()
-	_check(not bar.entry_shown() and not bar.opened, "Classic sky hides the Sky Date entry")
+	_check(not explorer.active and not bar.entry_shown() and not bar.opened, "Classic sky exits the Planetarium and hides the Sky Date entry")
 	state.sky_mode = "astronomical"
 	_world._apply_sky_preference()
 	await process_frame
 	await process_frame
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
 	bar.refresh_entry()
-	_check(bar.entry_shown(), "Astronomical sky brings the Sky Date entry back")
-	# Night -> manual Day while paused: the star hides and the
-	# Moon entry's rect moves up under the Environment button
-	# (refresh_entry redraws on the rect change).
+	_check(explorer.active and bar.entry_shown(), "Astronomical sky reopens the Planetarium with the Sky Date entry")
+	# Manual Day empties the sky: the Planetarium auto-exits
+	# (paused or not) and the Moon entry goes with it.
 	var night_entry: Rect2 = bar.entry_rect()
 	_world.set_simulation_paused(true)
 	bar.refresh_entry()
@@ -611,15 +629,16 @@ func _sky_date_bar_checks() -> void:
 	await process_frame
 	explorer.refresh_entry()
 	bar.refresh_entry()
-	var day_entry: Rect2 = bar.entry_rect()
-	var env_rect_now: Rect2 = view._env_button.get_global_rect()
-	_check(day_entry.position.y >= env_rect_now.end.y and day_entry.position.y < night_entry.position.y, "Manual Day (paused) moves the Moon entry up under Environment (day %s, night %s)" % [str(day_entry), str(night_entry)])
+	_check(not explorer.active and not bar.entry_shown() and not bar.opened, "Manual Day (paused) exits the Planetarium and hides the Moon entry")
 	_world.set_simulation_paused(false)
 	_world._set_day_phase("night")
 	await process_frame
 	await process_frame
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
 	bar.refresh_entry()
-	_check(bar.entry_shown() and is_equal_approx(bar.entry_rect().position.y, night_entry.position.y), "Night again moves the Moon entry back under the star")
+	_check(explorer.active and bar.entry_shown() and is_equal_approx(bar.entry_rect().position.y, night_entry.position.y), "Night again reopens the Planetarium with the entry under the telescope")
 	# Open by tapping the entry; the bottom row hides cleanly.
 	# A finger held on the scene when the card opens must be
 	# cleared (no camera drag / vehicle pick / HUD press leaks
@@ -632,9 +651,8 @@ func _sky_date_bar_checks() -> void:
 	_check(bar.opened and bool(view.input_state_snapshot().get("sky_date_bar_open")), "Entry tap opens the Sky Date card")
 	_check(view._touches.is_empty() and not view._drag_mouse and view._hud_pointer == -2, "Opening the card clears underlying camera/pick/HUD touches")
 	_touch(230, false, Vector2(640, 360))
-	_check(view.mode == ViewMode.LANDSCAPE, "The pre-open finger's release cannot enter the cab")
-	_check(not quit_on_go_back, "quit_on_go_back is false while the card is open in landscape")
-	_check(not view._bird_button.visible and not view._cab_button.visible and not view._cab_picker.visible, "Open card hides bird/cab and the cab selector in landscape")
+	_check(explorer.active and bar.opened, "The pre-open finger's release cannot leave the Planetarium or close the card")
+	_check(not quit_on_go_back, "quit_on_go_back stays false while the card is open in the Planetarium")
 	# Previous/next day taps (manual Night keeps working).
 	var jd_before: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_touch_tap(201, bar.prev_rect().get_center())
@@ -765,83 +783,77 @@ func _sky_date_bar_checks() -> void:
 	view._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	_check(not bar.opened and bar._pointer == -2 and not bar._scrubbing and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 18], "Focus-out cancels the scrub, closes the card and reverts to Today")
 	_touch(214, false, bar._track_point([2026, 8, 20]))
-	# Rival buttons: one tap on Environment closes the card and opens it.
+	# The Moon entry toggles the card inside the Planetarium.
 	_tap(bar.entry_rect().get_center())
 	await process_frame
-	_tap(view._env_button.get_global_rect().get_center())
-	await process_frame
-	_check(not bar.opened and view._env_open, "Environment tap closes the card and opens the popover")
-	_escape_key()
-	await process_frame
-	await process_frame
-	_check(not view._env_open and view.mode == ViewMode.LANDSCAPE, "Escape closes the Environment popover first")
-	# Outside tap and Escape close the card without leaving 3D.
+	_check(bar.opened, "Moon entry tap opens the card in the Planetarium")
 	_tap(bar.entry_rect().get_center())
 	await process_frame
+	_check(not bar.opened and explorer.active, "Moon entry tap again closes the card without leaving the Planetarium")
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	# Outside tap closes the card; the Planetarium keeps Back
+	# ownership until Escape leaves it for real.
 	var outside_point := Vector2(root.get_visible_rect().size.x * 0.5, 150.0)
 	_tap(outside_point)
 	await process_frame
-	_check(not bar.opened and view._bird_button.visible, "Outside tap closes the card and restores the bottom row")
+	_check(not bar.opened and explorer.active and not quit_on_go_back, "Outside tap closes the card; Planetarium keeps Back ownership")
+	_escape_key()
 	await process_frame
 	await process_frame
-	_check(quit_on_go_back, "quit_on_go_back restores after the card closes in landscape")
+	_check(not explorer.active and quit_on_go_back, "Escape leaves the Planetarium and quit_on_go_back restores")
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(explorer.active, "Planetarium reopens for the mode-switch check")
+	bar.refresh_entry()
 	# A mode switch closes the card too (never carries over).
 	_tap(bar.entry_rect().get_center())
 	await process_frame
 	view.set_mode(ViewMode.MAP)
 	await process_frame
-	_check(not bar.opened, "Switching to the map closes the Sky Date card")
+	_check(not bar.opened and not explorer.active, "Switching to the map closes the Sky Date card and the Planetarium")
 	view.set_mode(ViewMode.LANDSCAPE)
 	await _settle()
-	for i in 60:
+	bar.refresh_entry()
+	_check(not bar.entry_shown(), "Back in the landscape the Moon entry stays hidden")
+	# A date shifted inside the Planetarium stays active after
+	# leaving it (only the card UI closes), until reset/season/Teď.
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(explorer.active, "Planetarium reopens for the shifted-date check")
+	for i in 30:
 		await process_frame
 		bar.refresh_entry()
 		if bar.entry_shown():
 			break
 	_tap(bar.entry_rect().get_center())
 	await process_frame
-	_escape_key()
-	await process_frame
-	_check(not bar.opened and view.mode == ViewMode.LANDSCAPE, "Escape closes the card before leaving 3D")
-	# Planetarium: entry under the telescope slot, card clears Back.
-	# (The cab leg lives in _sky_explorer_cab_checks, where the
-	# locomotive fixture exists.)
-	_tap(explorer.entry_rect().get_center())
-	await process_frame
-	await process_frame
-	_check(explorer.active, "Planetarium opens for the Sky Date checks")
-	for i in 30:
-		await process_frame
-		bar.refresh_entry()
-		if bar.entry_shown():
-			break
-	var telescope: Rect2 = explorer.telescope_rect()
-	var p_entry: Rect2 = bar.entry_rect()
-	_check(bar.entry_shown() and p_entry.position.y >= telescope.end.y and not p_entry.intersects(telescope) and not p_entry.intersects(explorer.compass_rect()), "Planetarium entry sits under the telescope slot (entry %s, telescope %s)" % [str(p_entry), str(telescope)])
-	_tap(p_entry.get_center())
-	await process_frame
-	var back_rect: Rect2 = explorer._rects["back"]
-	_check(bar.opened and explorer.active, "Card opens inside the Planetarium without leaving it")
-	_check(not bar.card_rect().intersects(back_rect) and not bar.card_rect().intersects(telescope) and not bar.card_rect().intersects(explorer.compass_rect()), "Planetarium card clears Back, telescope and compass (card %s, back %s)" % [str(bar.card_rect()), str(back_rect)])
 	_touch_tap(215, bar.next_rect().get_center())
 	await process_frame
-	_check(state.date_offset_days == 1, "Next-day tap works inside the Planetarium")
+	_check(state.date_offset_days == 1 and bar.opened, "Next-day tap shifts the date inside the Planetarium")
 	_escape_key()
 	await process_frame
 	_check(not bar.opened and explorer.active and not quit_on_go_back, "Escape closes the card first, Planetarium stays open and keeps Back ownership")
-	_tap(p_entry.get_center())
+	_tap(bar.entry_rect().get_center())
 	await process_frame
 	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
 	_check(not bar.opened and explorer.active and not quit_on_go_back, "Android Back closes the card first, Planetarium stays open and keeps Back ownership")
-	# Exiting the Planetarium with the card open closes the card
-	# (it never carries over and suppresses the restored HUD).
-	_tap(p_entry.get_center())
+	_tap(bar.entry_rect().get_center())
 	await process_frame
 	_check(bar.opened, "Card reopens inside the Planetarium before exit")
-	explorer.exit()
+	var back_rect: Rect2 = explorer._rects["back"]
+	_tap(back_rect.get_center())
 	await process_frame
-	_check(not bar.opened and not explorer.active, "Exiting the Planetarium closes the Sky Date card")
+	_check(not bar.opened and explorer.active, "First Back tap closes only the card")
+	_tap(back_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(not explorer.active and not bar.opened, "Back button leaves the Planetarium and closes the card")
+	_check(state.date_offset_days == 1 and state.time_mode == "real_date_game_time", "Shifted date stays active after leaving the Planetarium (offset %d, mode %s)" % [state.date_offset_days, state.time_mode])
+	_world.reset_sky_date_today()
 	await process_frame
 	await process_frame
 	_check(quit_on_go_back, "quit_on_go_back restores after Planetarium exit")
@@ -881,6 +893,9 @@ func _sky_date_bar_checks() -> void:
 	_world._apply_sky_preference()
 	await process_frame
 	await process_frame
+	_tap(explorer.entry_rect().get_center())
+	await process_frame
+	await process_frame
 	bar.refresh_entry()
 	_tap(bar.entry_rect().get_center())
 	await process_frame
@@ -905,6 +920,162 @@ func _sky_date_bar_checks() -> void:
 	state.date_offset_days = offset_before
 	_world._day_events_key = ""
 	_world._apply_sky_preference()
+	_world.set_day_auto(auto_before, minutes_before)
+	if not auto_before and str(_world._day_phase) != phase_before:
+		_world._set_day_phase(phase_before)
+
+
+## "Teď" (Variant A1): the Environment menu's real-now button puts
+## the world into the real season/date/time; season picks return the
+## sky to "game", manual phase picks keep today's real date, the
+## shifted Planetarium date survives phase picks, the step is
+## undoable, and a fresh install (empty temp dir, persistence on)
+## starts in "Teď" while saved preferences/worlds are preserved.
+func _real_now_checks() -> void:
+	var view = _world.view_mode
+	var state = _world.sky_state
+	var time = state.time
+	var season_before := str(_world._season)
+	var season_auto_before: bool = _world._season_auto
+	var auto_before: bool = _world._day_auto
+	var minutes_before: int = _world._day_auto_minutes
+	var phase_before := str(_world._day_phase)
+	var mode_before: String = state.time_mode
+	var offset_before: int = time.date_offset_days
+	var history_before: bool = _world.record_object_history
+	# Injected real instant: 2026-12-18 11:00 UTC = 12:00 local (CET).
+	time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	_world.activate_real_now()
+	_check(_world._season == "winter" and not _world._season_auto and _world._day_auto and state.time_mode == "real" and time.date_offset_days == 0, "activate_real_now sets the real season, real source, automatic day cycle (season %s, mode %s)" % [_world._season, state.time_mode])
+	_check(_world.is_real_now_active(), "is_real_now_active is true right after activation")
+	var info_now: Dictionary = _world.real_now_preview_info()
+	_check(str(info_now.get("season", "")) == "winter" and int(info_now.get("hour", -1)) == 12 and int(info_now.get("minute", -1)) == 0 and str(info_now.get("phase", "")) == "day" and float(info_now.get("moon_phase", -1.0)) >= 0.0 and float(info_now.get("moon_phase", 2.0)) <= 1.0 and bool(info_now.get("active", false)), "real_now_preview_info is live and accurate at the injected noon (got %s)" % str(info_now))
+	# Season tap: back to the game source at zero offset, and the
+	# preview info still pictures the real outside.
+	_world.set_sky_date_offset(5, false)
+	_world._set_season("summer")
+	_check(state.time_mode == "game" and time.date_offset_days == 0 and _world._season == "summer" and not _world.is_real_now_active(), "Season tap returns the sky to game at offset 0")
+	var info_idle: Dictionary = _world.real_now_preview_info()
+	_check(str(info_idle.get("season", "")) == "winter" and not bool(info_idle.get("active", true)), "Preview info stays the real outside while the game sits in summer/game")
+	# Season-cycle toggle from "Teď" also returns to "game".
+	_world.activate_real_now()
+	_world._set_season_auto(true)
+	_check(state.time_mode == "game" and _world._season_auto and not _world.is_real_now_active(), "Season-auto toggle returns the sky to game")
+	_world._set_season_auto(false)
+	# Manual phase after "Teď": today's real date, game time.
+	_world.activate_real_now()
+	_world._set_day_phase("night")
+	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 0 and str(_world._day_phase) == "night" and not _world.is_real_now_active(), "Manual Night after Teď keeps today's real date at game time")
+	_check(_world.sky_displayed_date() == [2026, 12, 18], "Displayed date is still the real today after the manual pick (got %s)" % str(_world.sky_displayed_date()))
+	# Manual phase in "game" keeps "game".
+	_world._set_day_phase("evening")
+	_check(state.time_mode == "real_date_game_time", "Manual phase keeps the hybrid source after leaving real")
+	_world._set_season("autumn")
+	_world._set_day_phase("morning")
+	_check(state.time_mode == "game", "Manual phase in the game source keeps game")
+	# A Planetarium-shifted hybrid date is untouched by phase picks.
+	_world.activate_real_now()
+	_world.set_sky_date_offset(3, false)
+	_world._set_day_phase("morning")
+	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3, "Manual phase keeps a shifted Planetarium date (offset %d)" % time.date_offset_days)
+	# Switching the day cycle off from "real" keeps today's date.
+	_world.activate_real_now()
+	_world.set_day_auto(false)
+	_check(state.time_mode == "real_date_game_time" and not _world._day_auto and not _world.is_real_now_active(), "Day-auto off from Teď transitions to the hybrid today source")
+	# Undo/redo of the "Teď" tap restores season AND sky source.
+	_world.record_object_history = true
+	_world._set_season("autumn")
+	_world._set_day_phase("evening")
+	_world.activate_real_now()
+	_check(_world.is_real_now_active(), "Teď active before undo")
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	_check(_world._season == "autumn" and str(_world._day_phase) == "evening" and state.time_mode == "game" and not _world.is_real_now_active(), "Undo restores the pre-Teď season, phase and sky source (season %s, phase %s, mode %s)" % [_world._season, str(_world._day_phase), state.time_mode])
+	_world._redo_last_action()
+	await process_frame
+	await process_frame
+	_check(_world.is_real_now_active(), "Redo re-applies Teď")
+	_world.record_object_history = history_before
+	# The 2D toolbar button drives the same activation.
+	_world._set_season("summer")
+	_check(_world._toolbar._buttons.has(Main.Toolbar.Action.ENVIRONMENT_NOW), "2D Environment menu carries the Teď button")
+	_world._toolbar.activate(Main.Toolbar.Action.ENVIRONMENT_NOW)
+	_check(_world.is_real_now_active(), "Toolbar Teď tap activates real-now")
+	# The 3D popover button does too.
+	view.set_mode(ViewMode.LANDSCAPE)
+	await process_frame
+	await process_frame
+	_world._set_season("summer")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	_check(view._env_now_button != null and view._env_now_button.visible, "3D Environment popover carries the Teď button")
+	_tap(view._env_now_button.get_global_rect().get_center())
+	await process_frame
+	_check(_world.is_real_now_active(), "3D popover Teď tap activates real-now")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	# Fresh installs: empty temp dir starts in Teď; a saved "game"
+	# preference and a saved world season are preserved verbatim.
+	var GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+	var Store := preload("res://scripts/world_store.gd")
+	var fresh_dir := OS.get_cache_dir().path_join("vlacky-realnow-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(fresh_dir)
+	var fresh_world = load("res://main.tscn").instantiate()
+	fresh_world.persistence_enabled = true
+	fresh_world.save_path = fresh_dir.path_join("world.json")
+	fresh_world.graphics_settings_path = fresh_dir.path_join("graphics.cfg")
+	fresh_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
+	fresh_world.android_import_source = ""
+	fresh_world.record_object_history = false
+	fresh_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	fresh_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	root.add_child(fresh_world)
+	await process_frame
+	await process_frame
+	_check(fresh_world.is_real_now_active() and fresh_world._season == "winter", "Fresh install (empty temp dir) starts in Teď (season %s, mode %s)" % [fresh_world._season, fresh_world.sky_state.time_mode])
+	await TestSupport.dispose_world(self, fresh_world, 0.0)
+	var saved_dir := OS.get_cache_dir().path_join("vlacky-realnow-saved-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(saved_dir)
+	var game_state = preload("res://scripts/astronomy/sky_state.gd").new()
+	game_state.time_mode = "game"
+	GraphicsSettings.save_sky(saved_dir.path_join("graphics.cfg"), game_state.to_dict())
+	_world._set_season("spring")
+	Store.save_world(saved_dir.path_join("world.json"), Store.capture(_world))
+	_world._set_season(season_before)
+	var kept_world = load("res://main.tscn").instantiate()
+	kept_world.persistence_enabled = true
+	kept_world.save_path = saved_dir.path_join("world.json")
+	kept_world.graphics_settings_path = saved_dir.path_join("graphics.cfg")
+	kept_world.audio_settings_path = saved_dir.path_join("audio.cfg")
+	kept_world.android_import_source = ""
+	kept_world.record_object_history = false
+	kept_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	kept_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	root.add_child(kept_world)
+	await process_frame
+	await process_frame
+	_check(kept_world._season == "spring" and kept_world.sky_state.time_mode == "game" and not kept_world.is_real_now_active(), "Saved world season and saved game preference survive (season %s, mode %s)" % [kept_world._season, kept_world.sky_state.time_mode])
+	await TestSupport.dispose_world(self, kept_world, 0.0)
+	DirAccess.remove_absolute(fresh_dir.path_join("world.json"))
+	DirAccess.remove_absolute(fresh_dir.path_join("graphics.cfg"))
+	DirAccess.remove_absolute(fresh_dir.path_join("audio.cfg"))
+	DirAccess.remove_absolute(fresh_dir)
+	DirAccess.remove_absolute(saved_dir.path_join("world.json"))
+	DirAccess.remove_absolute(saved_dir.path_join("graphics.cfg"))
+	DirAccess.remove_absolute(saved_dir.path_join("audio.cfg"))
+	DirAccess.remove_absolute(saved_dir)
+	# Restore the incoming world exactly.
+	time.real_now_provider = Callable()
+	time.real_offset_provider = Callable()
+	state.time_mode = mode_before
+	time.date_offset_days = offset_before
+	_world._season = season_before
+	_world._season_auto = season_auto_before
+	_world._season_auto_minutes = minutes_before
+	_world._day_events_key = ""
+	_world._apply_environment()
 	_world.set_day_auto(auto_before, minutes_before)
 	if not auto_before and str(_world._day_phase) != phase_before:
 		_world._set_day_phase(phase_before)
@@ -1542,21 +1713,19 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	_touch_tap(5, view._look_reset.get_global_rect().get_center())
 	await process_frame
 	_check(is_equal_approx(view._look_yaw, 0.0), "Forward-look button works after the cab return")
-	# Sky Date bar in the cab: entry under the star, the whole
-	# vehicle row hides under the open card and returns on close.
+	# Sky Date bar in the cab: the entry never shows outside the
+	# Planetarium — the cab right column stays clean (Env + star)
+	# and the vehicle row is never hidden for a card.
 	var cab_bar = view._sky_date_bar
 	for i in 60:
 		await process_frame
 		cab_bar.refresh_entry()
-		if cab_bar.entry_shown():
+		if not cab_bar.entry_shown():
 			break
-	_check(cab_bar.entry_shown() and view.mode == ViewMode.CAB, "Sky Date entry shows in the cab")
-	_tap(cab_bar.entry_rect().get_center())
-	await process_frame
-	_check(cab_bar.opened and not view._chase_button.visible and not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._look_reset.visible and not view._bird_button.visible and not view._cab_button.visible and not view._cab_picker.visible, "Open card hides the whole vehicle row in the cab")
-	_escape_key()
-	await process_frame
-	_check(not cab_bar.opened and view._chase_button.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._look_reset.visible and view._cab_picker.visible, "Closing the card restores the vehicle row in the cab")
+	_check(not cab_bar.entry_shown() and cab_bar.entry_rect().size == Vector2.ZERO and view.mode == ViewMode.CAB, "Sky Date entry stays hidden in the cab at night")
+	cab_bar.open()
+	_check(not cab_bar.opened, "The Sky Date bar cannot open in the cab")
+	_check(view._chase_button.visible and view._env_button.visible and view._cab_picker.visible, "Cab HUD row stays put (no card hiding)")
 	# VIII-C0 bug 2: a finger held on the cab camera when a second finger
 	# taps the entry star; the held finger's release inside the
 	# planetarium never reaches ViewMode._gesture, so the stale entry

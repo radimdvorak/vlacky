@@ -31,6 +31,7 @@ signal night_requested
 signal day_phase_requested(phase: String)
 signal day_auto_requested(enabled: bool)
 signal sky_settings_requested
+signal real_now_requested
 signal sky_mode_requested(astronomical: bool)
 signal season_requested(season: String)
 signal season_auto_requested(enabled: bool)
@@ -56,7 +57,7 @@ signal pause_requested
 signal christmas_requested
 signal audio_settings_requested
 
-enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS }
+enum Action { NONE = -1, TRACK, TRAIN, STATION, ERASE, UNDO, BLOCKED, HOME, REPAIR, REDO, WAGON, PERSON, SWITCH, CROSSING, TUNNEL, BRIDGE, ANIMAL, EVENING, RESET, CONFIRM_RESET, CANCEL_RESET, PASSENGERS, CAT, DOG, TURTLE, DEER, LANDSCAPE, FOREST, FIELD, MEADOW, ENVIRONMENT, SPRING, SUMMER, AUTUMN, WINTER, DAY, AUTO_APPEARANCE, LIGHT_APPEARANCE, DARK_APPEARANCE, COTTAGE, TOWNHOUSE, FARM, SMALL_STATION, RAIL_TOOLS, STREAM, STREAM_ERASE, ROADS, ROAD, ROAD_ERASE, CAR, MUSIC_ON, MUSIC_OFF, WORLD, GENERATE, UPDATE, HAND, CINEMA, PAUSE, RESUME, BUS, BUS_STOP, WEATHER_CLEAR, RAIN, SNOW, FOG, MUSIC, BATTERY, VIEW, VIEW_MAP, VIEW_LANDSCAPE, VIEW_CAB, DIAGNOSTICS, SHADOWS_3D, PARKING, DEPOT, ROCKS, UPLOAD, VIEW_3D, BUS_TERMINAL, PLAYGROUND, LAMP, GARDEN, FOREST_ROAD, PERFORMANCE_INFO, WALKWAYS, WALKWAY, WALKWAY_ERASE, FUEL, LAKE, BOAT, PIER, POND, SIGNS, SIGN_MAIN, SIGN_STOP, SIGN_ERASE, WATER, PLACES, CHRISTMAS, AUDIO, GRID_AID, MAGNET_AID, SIDEWALK_AID, SNOWMAN, SNOWMAN_CHARACTER, SEASON_AUTO, SEASON_FAST, SEASON_NORMAL, SEASON_SLOW, NIGHT, SKY_MODE, MORNING, DAY_AUTO, SKY_SETTINGS, ENVIRONMENT_NOW }
 const CHARACTER_ACTIONS := {Action.PERSON: "person", Action.CAT: "cat", Action.DOG: "dog", Action.TURTLE: "turtle", Action.DEER: "deer", Action.ANIMAL: "rabbit", Action.SNOWMAN_CHARACTER: "snowman"}
 const LANDSCAPE_ACTIONS := {Action.FOREST: "forest", Action.FIELD: "field", Action.MEADOW: "meadow"}
 const WATER_ACTIONS := {Action.STREAM: "stream", Action.LAKE: "lake", Action.STREAM_ERASE: "stream_erase"}
@@ -130,6 +131,9 @@ var _sky_astronomical := true
 var _season := "summer"
 var _season_auto := false
 var _season_auto_minutes := 10
+## "Teď" mirror from Main: while active the "Teď" button glows golden
+## and the real season/phase tiles only soft-glow.
+var _real_now_active := false
 var _weather := "clear"
 var _appearance_mode := "auto"
 var _dark := false
@@ -486,6 +490,8 @@ func _layout() -> void:
 		if group_of(action) != Action.NONE or HAND_MENU_ACTIONS.has(action): target = Vector2(option_width, 52.0 if compact else button_size.y)
 		if compact and CHARACTER_ACTIONS.has(action): target = Vector2(minf(44.0, option_width), 52)
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
+		# "Teď" spans the whole environment panel width (five tiles + gaps).
+		if action == Action.ENVIRONMENT_NOW: target = Vector2(264, 52) if env_compact else Vector2(364, 52)
 		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
@@ -830,7 +836,9 @@ func set_tool(tool: int) -> void:
 		if action == Action.VIEW_MAP: _buttons[action].selected = _view_mode == 0
 		if action == Action.VIEW_3D: _buttons[action].selected = _view_mode > 0
 		if action == Action.MUSIC: _buttons[action].selected = _music_controls != null and _music_controls.opened
-		if SEASON_ACTIONS.has(action): _buttons[action].selected = SEASON_ACTIONS[action] == _season
+		if SEASON_ACTIONS.has(action):
+			_buttons[action].selected = SEASON_ACTIONS[action] == _season and not _real_now_active
+			_buttons[action].soft_selected = _real_now_active and SEASON_ACTIONS[action] == _season
 		if action == Action.SEASON_AUTO: _buttons[action].selected = _season_auto
 		if SEASON_MINUTE_ACTIONS.has(action):
 			_buttons[action].selected = _season_auto and SEASON_MINUTE_ACTIONS[action] == _season_auto_minutes
@@ -961,7 +969,7 @@ func environment_menu_open() -> bool:
 
 
 func _environment_action(action: int) -> bool:
-	return WEATHER_ACTIONS.has(action) or SEASON_ACTIONS.has(action) or SEASON_MINUTE_ACTIONS.has(action) or action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT, Action.DAY_AUTO, Action.SKY_MODE, Action.SEASON_AUTO]
+	return WEATHER_ACTIONS.has(action) or SEASON_ACTIONS.has(action) or SEASON_MINUTE_ACTIONS.has(action) or action in [Action.MORNING, Action.DAY, Action.EVENING, Action.NIGHT, Action.DAY_AUTO, Action.SKY_MODE, Action.SEASON_AUTO, Action.ENVIRONMENT_NOW]
 
 
 func _build_environment_menu(root: Control) -> void:
@@ -981,6 +989,15 @@ func _build_environment_menu(root: Control) -> void:
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_environment_panel.add_child(box)
+	# "Teď" (Variant A1): full-width live-outside button on top — the
+	# little window + analog clock + the word Teď, nothing else.
+	var now_button := ToolButton.new()
+	now_button.action = Action.ENVIRONMENT_NOW
+	now_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	now_button.focus_mode = Control.FOCUS_NONE
+	now_button.tooltip_text = "Teď"
+	box.add_child(now_button)
+	_buttons[Action.ENVIRONMENT_NOW] = now_button
 	var titles := ["Roční období", "Počasí", "Světlo ve scéně"]
 	var groups := [SEASON_ACTIONS.keys(), WEATHER_ACTIONS.keys()]
 	for i in groups.size():
@@ -1193,6 +1210,26 @@ func set_weather(value: String) -> void:
 	set_tool(_tool)
 
 
+## Main's "Teď" mirror: the golden active state of the real-now button
+## plus the live outside artwork (window + clock hands).
+func set_real_now(active: bool, info: Dictionary) -> void:
+	_real_now_active = active
+	if _buttons.has(Action.ENVIRONMENT_NOW):
+		var button: ToolButton = _buttons[Action.ENVIRONMENT_NOW]
+		button.now_active = active
+		button.now_info = info
+		button.queue_redraw()
+	set_tool(_tool)
+
+
+## Live provider for the "Teď" artwork (Main.real_now_preview_info):
+## the button re-reads it when the minute or the active state moves,
+## so the window and clock hands stay true without env applies.
+func set_real_now_provider(provider: Callable) -> void:
+	if _buttons.has(Action.ENVIRONMENT_NOW):
+		_buttons[Action.ENVIRONMENT_NOW].now_info_provider = provider
+
+
 ## Shows the current view on the view button; 3D hides the building tools.
 func set_view(mode: int) -> void:
 	_view_mode = mode
@@ -1395,7 +1432,8 @@ func activate(action: int) -> void:
 		appearance_requested.emit(APPEARANCE_ACTIONS[action])
 		return
 	if _environment_action(action):
-		if WEATHER_ACTIONS.has(action): weather_requested.emit(WEATHER_ACTIONS[action])
+		if action == Action.ENVIRONMENT_NOW: real_now_requested.emit()
+		elif WEATHER_ACTIONS.has(action): weather_requested.emit(WEATHER_ACTIONS[action])
 		elif action == Action.SEASON_AUTO: season_auto_requested.emit(not _season_auto)
 		elif SEASON_MINUTE_ACTIONS.has(action): season_auto_minutes_requested.emit(SEASON_MINUTE_ACTIONS[action])
 		elif SEASON_ACTIONS.has(action): season_requested.emit(SEASON_ACTIONS[action])
@@ -1467,6 +1505,14 @@ class ToolButton extends Button:
 	## Gentle highlight: the current day phase while automatic mode runs
 	## (the Automaticky button itself carries the full selection).
 	var soft_selected := false
+	## "Teď" button only: the live outside picture (see
+	## Main.real_now_preview_info) and the golden active glow. The
+	## provider (when set) refreshes both on the minute.
+	var now_info: Dictionary = {}
+	var now_active := false
+	var now_info_provider: Callable = Callable()
+	var _now_stamp := ""
+	var _now_check_msec := 0
 	## Footpath state drawn by the sidewalk aid (see Toolbar.sidewalk_mode).
 	var sidewalk_mode := 0
 	## Grid state drawn by the grid aid (see Toolbar.grid_mode): 0 faint grid, 1 right angles, 2 with diagonals.
@@ -1477,6 +1523,22 @@ class ToolButton extends Button:
 		# Rohy vlastní kresby mají zůstat průhledné nad světlým podkladem lišty.
 		for state in ["normal", "hover", "pressed", "hover_pressed", "disabled", "focus"]:
 			add_theme_stylebox_override(state, StyleBoxEmpty.new())
+
+
+	func _process(_delta: float) -> void:
+		if action != Action.ENVIRONMENT_NOW or not now_info_provider.is_valid():
+			return
+		var now_msec := Time.get_ticks_msec()
+		if now_msec - _now_check_msec < 1000:
+			return
+		_now_check_msec = now_msec
+		var info: Dictionary = now_info_provider.call()
+		var stamp := "%s|%s|%s" % [str(info.get("hour", -1)), str(info.get("minute", -1)), str(bool(info.get("active", false)))]
+		if stamp != _now_stamp:
+			_now_stamp = stamp
+			now_info = info
+			now_active = bool(info.get("active", false))
+			queue_redraw()
 
 
 	## Sidewalk aid in a 32 px unit box centred on the origin: the road is always the two edges and four centre dashes,
@@ -1528,6 +1590,25 @@ class ToolButton extends Button:
 		draw_line(Vector2(-half, -half), Vector2(half, half), accent, width, true)
 		draw_line(Vector2(-half, half), Vector2(half, -half), accent, width, true)
 
+	## "Teď" (Variant A1): [Okýnko ven] [analog clock] Teď — centered,
+	## picture-first, no other text. Drawn in the caller's ui_scale
+	## transform space (`bounds` is logical), the word at true pixels.
+	func _draw_now_content(bounds: Vector2) -> void:
+		var ink := Color("4a3312") if now_active else (Color("dce5d2") if dark else Color("4d6343"))
+		var frame := Color("4a3312") if now_active else (Color("dce5d2") if dark else Color("6b5b3e"))
+		var season := str(now_info.get("season", "summer"))
+		var phase := str(now_info.get("phase", "day"))
+		var cy := bounds.y * 0.5
+		var font_size := 20
+		var text_w := ThemeDB.fallback_font.get_string_size("Teď", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+		var total := 38.0 + 10.0 + 28.0 + 10.0 + text_w
+		var x := (bounds.x - total) * 0.5
+		Icons.draw_now_window(self, Rect2(x, cy - 17.0, 38, 34), season, phase, float(now_info.get("moon_phase", 0.0)), bool(now_info.get("moon_waxing", true)), frame)
+		Icons.draw_now_clock(self, Vector2(x + 62.0, cy), 14.0, int(now_info.get("hour", 12)), int(now_info.get("minute", 0)), ink, ink)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		draw_string(ThemeDB.fallback_font, Vector2((x + 86.0) * ui_scale, (cy + font_size * 0.36) * ui_scale), "Teď", HORIZONTAL_ALIGNMENT_LEFT, -1, roundi(font_size * ui_scale), ink)
+
+
 	func _draw() -> void:
 		# Vlastní ikony a velké cíle; popisky pomáhají i při prvním zkoušení na PC.
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE * ui_scale)
@@ -1539,6 +1620,15 @@ class ToolButton extends Button:
 			plate.bg_color = plate.bg_color.lerp(Color("4c665a") if dark else Color("d5e5ba"), 0.45)
 			plate.set_border_width_all(1)
 			plate.border_color = Color("a4c58a") if dark else Color("608450")
+		if action == Action.ENVIRONMENT_NOW:
+			# Variant A1 plate: warm golden glow while "Teď" is active,
+			# the plain soft surface otherwise.
+			if now_active:
+				plate.bg_color = Color("f2c879")
+				plate.set_border_width_all(2)
+				plate.border_color = Color("f6dc9c") if dark else Color("c99235")
+			else:
+				plate.bg_color = Color("3c4d49") if dark else Color("e8dec0")
 		if held:
 			plate.bg_color = plate.bg_color.darkened(0.08)
 		if selected:
@@ -1552,6 +1642,9 @@ class ToolButton extends Button:
 			plate.bg_color = plate.bg_color.lerp(Color("9cb483") if dark else Color("f5dea0"), arrival * 0.5)
 			plate.set_border_width_all(2 + roundi(arrival * 2))
 		draw_style_box(plate, Rect2(Vector2.ZERO, bounds))
+		if action == Action.ENVIRONMENT_NOW:
+			_draw_now_content(bounds)
+			return
 		var ink := Color("dce5d2") if dark else Color("4d6343")
 		if disabled:
 			ink.a = 0.35

@@ -54,6 +54,12 @@ static func capture(world) -> Dictionary:
 		boats.append({"node": boat, "state": boat.capture_state(), "processing": boat.is_processing()})
 	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "look_counter": world.look_counter, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
 	state.merge(EntityState.capture_environment(world))
+	# In-memory undo only (never written to the world file): the sky
+	# time source + session date offset ride along so undoing a "Teď"
+	# tap or a season/phase source switch restores the exact source.
+	if world.get("sky_state") != null:
+		state["sky_time_mode"] = world.sky_state.time_mode
+		state["sky_date_offset_days"] = world.sky_state.time.date_offset_days
 	return state
 
 

@@ -421,6 +421,11 @@ func exit(restore := true) -> void:
 	_pre_pick_style = ""
 	_clear_selection()
 	_set_highlighted_layer("")
+	# Leaving the Planetarium closes the Sky Date card UI; a date
+	# shifted inside stays active for the session (Main keeps the
+	# offset/source — only the card closes).
+	if _vm != null and _vm.has_method("close_date_bar"):
+		_vm.close_date_bar()
 	_stop_voice()
 	_restore_constellation(_saved_constellation)
 	_saved_constellation = {}

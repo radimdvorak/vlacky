@@ -678,6 +678,8 @@ func _ready() -> void:
 	_toolbar.shadows_3d_requested.connect(set_shadows_3d)
 	_toolbar.performance_info_requested.connect(set_performance_info)
 	_toolbar.sky_mode_requested.connect(_set_sky_astronomical)
+	_toolbar.real_now_requested.connect(func(): activate_real_now())
+	_toolbar.set_real_now_provider(Callable(self, "real_now_preview_info"))
 	if persistence_enabled:
 		_uploader = WorldUploader.new()
 		add_child(_uploader)
@@ -783,6 +785,14 @@ func _start_persistence() -> void:
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(_close_and_save)
 	_persistence_ready = true
+	# Brand-new world on a fresh install (no saved world loaded, the
+	# fresh "real" sky default in force, no CLI day/season override):
+	# start in "Teď" — today's real season, date and time of day. An
+	# existing saved world keeps its saved season/phase untouched,
+	# and an existing graphics preference keeps its saved sky mode.
+	if saved.status != "loaded" and not _save_blocked and sky_state.time_mode == "real" \
+			and not _has_day_season_cli_override(OS.get_cmdline_user_args()):
+		activate_real_now(false)
 	if saved.get("recovered", false) or repaired_roads:
 		_request_save()
 
@@ -4264,6 +4274,105 @@ func reset_sky_date_today() -> void:
 	set_sky_date_offset(0, false)
 
 
+## "Teď" (the Environment menu's real-now button, and the fresh-install
+## start): the playable world follows the real outside — today's real
+## local season, the real calendar date and the real time of day.
+## One undoable, savable step like a season pick; with
+## `record_history == false` (brand-new world) it only initializes.
+func activate_real_now(record_history := true) -> void:
+	cancel_sky_date_scrub()
+	var before: Dictionary = HistoryState.capture(self) if record_history else {}
+	var time := sky_state.time
+	_season = time.real_local_season()
+	_season_auto = false
+	_season_auto_remaining = season_auto_interval_seconds()
+	if sky_state.time_mode != "real":
+		sky_state.time_mode = "real"
+		if persistence_enabled:
+			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+	time.date_offset_days = 0
+	time.live_preview_shift_days = 0.0
+	if time.time_paused:
+		time.drop_frozen()
+	_day_auto = true
+	time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
+	_sky_pref_source_key = _sky_preference_source_key()
+	_day_events_key = ""
+	_apply_environment()
+	if record_history:
+		if record_object_history:
+			_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+		_request_save()
+
+
+## True while the world sits exactly in "Teď": real time source, the
+## automatic day cycle deriving the real phase, the real local season
+## by hand, and no Planetarium date shift.
+func is_real_now_active() -> bool:
+	return sky_state.time_mode == "real" and _day_auto and not _season_auto \
+		and _season == sky_state.time.real_local_season() \
+		and sky_state.time.date_offset_days == 0
+
+
+## Live outside state for the "Teď" button artwork (Okýnko ven + analog
+## clock): the real local season, the phase the real sky shows right
+## now, the real local hour/minute and the real Moon — computed from
+## the device clock WITHOUT touching the running world, so the button
+## always pictures the true outside even when the game is set elsewhere.
+func real_now_preview_info() -> Dictionary:
+	var time := sky_state.time
+	var unix_sec := time.now_unix()
+	var jd := SkyMath.julian_date_from_unix(unix_sec)
+	var sun_alt := float(SunMoon.sun_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"])
+	var alt_plus := float(SunMoon.sun_state(jd + 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"])
+	var alt_minus := float(SunMoon.sun_state(jd - 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"])
+	var moon := SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
+	var hms := time.local_now_hms()
+	return {
+		"season": time.real_local_season(),
+		"phase": DayLight.derive_phase(sun_alt, alt_plus >= alt_minus, _day_phase),
+		"hour": int(hms[0]),
+		"minute": int(hms[1]),
+		"moon_phase": float(moon.get("phase", 0.0)),
+		"moon_waxing": bool(moon.get("waxing", true)),
+		"active": is_real_now_active(),
+	}
+
+
+## Season picks (and the season cycle toggle) return the sky to the
+## plain game source at zero date offset — ground and sky follow the
+## picked season together, exactly as before "Teď" existed. Persists
+## the mode only when it actually changes.
+func _enter_game_season_source() -> void:
+	var time := sky_state.time
+	var changed := false
+	if sky_state.time_mode != "game":
+		sky_state.time_mode = "game"
+		changed = true
+	if time.date_offset_days != 0:
+		time.date_offset_days = 0
+		changed = true
+	time.live_preview_shift_days = 0.0
+	if changed:
+		_sky_pref_source_key = _sky_preference_source_key()
+		if persistence_enabled:
+			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+
+
+## Leaving "real" by hand (a manual phase pick, or switching the day
+## cycle off) keeps today's real calendar date: the hybrid source at
+## zero offset, so tapping "Noc" during the day after "Teď" shows
+## tonight's real sky. Any other source keeps its mode and offset.
+func _leave_real_mode_for_manual_clock() -> void:
+	if sky_state.time_mode != "real":
+		return
+	sky_state.time_mode = "real_date_game_time"
+	sky_state.time.date_offset_days = 0
+	_sky_pref_source_key = _sky_preference_source_key()
+	if persistence_enabled:
+		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+
+
 ## Cancels a running preview (scrub or hold-repeat): the preview
 ## never changed the authoritative mode/offset or the disk, so
 ## cancelling only drops the JD shift and resamples the light at
@@ -4373,6 +4482,9 @@ func _set_day_phase(phase: String) -> void:
 	if not _day_auto and _day_phase == phase: return
 	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
+	# A manual phase pick leaves the real-time source for today's real
+	# date at game time (tonight's sky stays tonight's date).
+	_leave_real_mode_for_manual_clock()
 	# Picking the phase the automatic clock currently shows only
 	# leaves automatic mode: the instant stays (anchor + elapsed
 	# inside its window), unlike picking another phase, which
@@ -4450,6 +4562,10 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 	if enabled == _day_auto and new_minutes == _day_auto_minutes: return
 	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
+	# Switching the cycle off by hand leaves "real" for today's real
+	# date at game time (the current instant is kept by the landing).
+	if not enabled:
+		_leave_real_mode_for_manual_clock()
 	if enabled and not _day_auto:
 		_ensure_day_events()
 		sky_state.time.set_manual_phase(_day_phase, true)
@@ -4954,6 +5070,19 @@ func season_auto_interval_seconds() -> float:
 	return float(minutes) * 60.0
 
 
+## True when the command line carries a day/season override
+## (`--day-phase=`, `--day-auto=`, `--day-auto-minutes=`,
+## `--day-progress=`, `--season-cycle-seconds=`): a preview run must
+## start from its fixture, never from the fresh-install "Teď" init.
+static func _has_day_season_cli_override(arguments: PackedStringArray) -> bool:
+	for argument in arguments:
+		if argument.begins_with("--day-phase=") or argument.begins_with("--day-auto=") \
+				or argument.begins_with("--day-auto-minutes=") or argument.begins_with("--day-progress=") \
+				or argument.begins_with("--season-cycle-seconds="):
+			return true
+	return false
+
+
 ## Parses `--season-cycle-seconds=<N>` from user arguments; 0 means no override.
 ## An invalid, non-positive or non-finite value is ignored, never fatal.
 static func parse_season_cycle_override(arguments: PackedStringArray) -> float:
@@ -4994,6 +5123,9 @@ func _set_season_auto(value: bool) -> void:
 	if _season_auto == value: return
 	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
+	# Toggling the season cycle also returns the sky to the game
+	# source (ground and sky follow the cycling season together).
+	_enter_game_season_source()
 	_season_auto = value
 	if value: _season_auto_remaining = season_auto_interval_seconds()
 	# Season-date source change (review fix3 point 2): the day-clock
@@ -5023,10 +5155,13 @@ func _set_season_auto_minutes(value: int) -> void:
 func _set_season(value: String) -> void:
 	if value not in Appearance.SEASONS: return
 	# Picking any season by hand switches automatic cycling off, even picking
-	# the season that is already running.
-	if _season == value and not _season_auto: return
+	# the season that is already running. The only same-season no-op left is
+	# the plain game source at zero date offset; from "Teď" or a shifted
+	# Planetarium date the pick still returns the sky to "game".
+	if _season == value and not _season_auto and sky_state.time_mode == "game" and sky_state.time.date_offset_days == 0: return
 	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
+	_enter_game_season_source()
 	_season = value
 	_season_auto = false
 	_season_auto_remaining = season_auto_interval_seconds()
@@ -5304,6 +5439,7 @@ func _apply_environment() -> void:
 		_station_preview.winter = _season == "winter"
 		_station_preview.set_christmas(christmas_active(), _evening)
 	_toolbar.set_environment(_season, _evening, _season_auto, _season_auto_minutes, _day_phase, _day_auto)
+	_toolbar.set_real_now(is_real_now_active(), real_now_preview_info())
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
 	_toolbar.set_weather(_weather)
@@ -5998,15 +6134,19 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	var full := bool(frame.get("full_environment", false))
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
-			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES}
+			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
+			"sky_time_mode": "game", "sky_date_offset_days": 0}
 		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes,
-			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes}
+			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes,
+			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days}
 		for field in live:
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
 				merged[field] = live[field]
 	var was_season := _season
 	var was_auto := _season_auto
 	var was_minutes := _season_auto_minutes
+	var was_sky_mode := sky_state.time_mode
+	var was_sky_offset := sky_state.time.date_offset_days
 	HistoryState.apply(self, merged)
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
@@ -6015,7 +6155,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	# The countdown restart above may have moved the seasonal base
 	# after EntityState's reset inside HistoryState.apply: reset the
 	# day-clock floor once more with the final state (fix3 point 2).
-	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes:
+	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes or sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset:
 		sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 		# EntityState.apply_environment already sampled above with
 		# the pre-restart countdown/floor, so the stored Sun events

@@ -19,10 +19,14 @@ extends RefCounted
 ##   renders, variant comparisons). An explicit offset (see
 ##   `custom_offset_explicit`) applies verbatim everywhere;
 ##   without one the configured offset behaves like "real".
-## - "real_date_game_time" (the fresh-install default): today's real
-##   LOCAL calendar date at the game `night_hour`, flowing with
-##   simulated seconds; `date_offset_days` shifts that date for the
-##   session only (the 3D Sky Date bar), never persisted.
+## - "real_date_game_time": today's real LOCAL calendar date at the
+##   game `night_hour`, flowing with simulated seconds;
+##   `date_offset_days` shifts that date for the session only (the
+##   Planetarium Sky Date bar), never persisted. A fresh install
+##   starts in "real" instead (the "Teď" button's mode, via the
+##   GraphicsSettings defaults); this source's own default below
+##   stays "real_date_game_time" so tests and no-persistence runs
+##   remain deterministic and independent of the wall clock.
 ## ("classic" is not a time mode; it is the `sky_mode` that skips this
 ## source entirely and keeps the original evening sky.)
 
@@ -650,6 +654,36 @@ func local_today_date() -> Array:
 	var offset := _device_local_offset_minutes(unix_sec, jd)
 	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
 	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
+
+
+## The device's LOCAL civil clock time [hour, minute] at `now_unix()`
+## (same device-zone rule as `local_today_date`) — the live analog
+## clock hands of the "Teď" button.
+func local_now_hms() -> Array:
+	var unix_sec := now_unix()
+	var jd := SkyMath.julian_date_from_unix(unix_sec)
+	var offset := _device_local_offset_minutes(unix_sec, jd)
+	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
+	return [int(fields.get("hour", 0)), int(fields.get("minute", 0))]
+
+
+## Meteorological season for a calendar month: Dec/Jan/Feb winter,
+## Mar/Apr/May spring, Jun/Jul/Aug summer, Sep/Oct/Nov autumn.
+static func season_for_month(month: int) -> String:
+	match clampi(month, 1, 12):
+		12, 1, 2:
+			return "winter"
+		3, 4, 5:
+			return "spring"
+		6, 7, 8:
+			return "summer"
+		_:
+			return "autumn"
+
+
+## The season of today's real LOCAL calendar date.
+func real_local_season() -> String:
+	return season_for_month(int(local_today_date()[1]))
 
 
 static func shifted_date(date: Array, days: int) -> Array:

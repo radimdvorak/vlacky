@@ -120,6 +120,7 @@ var _env_shown_state := ""
 var _env_dark_cached := false
 var _env_phase_buttons: Dictionary = {}
 var _env_season_buttons: Dictionary = {}
+var _env_now_button: Button
 const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
 const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
 ## A figure is smaller than a vehicle: the camera stands closer and lower behind it.
@@ -380,48 +381,22 @@ func _close_sky_date_bar() -> void:
 		_sky_date_bar.close()
 
 
-## The Sky Date bar opened or closed: opening closes the rival
-## popovers; either way the bottom row is rebuilt (hidden cleanly
-## under the open card in landscape/cab, restored on close).
+## The Sky Date bar opened or closed (Planetarium only): opening
+## closes the rival popovers and takes full gesture ownership, so a
+## finger held down on the sky when the card opens cannot release
+## into a camera drag or a HUD press afterwards. The bottom row is
+## never hidden for the card — inside the Planetarium the 3D HUD is
+## already gone, and outside it the bar does not exist.
 func _on_sky_date_bar_opened_changed(is_open: bool) -> void:
 	if is_open:
 		_close_env_panel()
 		if is_instance_valid(_cab_picker):
 			_cab_picker.close()
-		# Full gesture ownership: a finger held down on the scene
-		# when the card opens must not release into a camera drag,
-		# a vehicle pick (cab entry) or a HUD press afterwards.
 		# Clearing local input never closes the bar itself.
 		_clear_local_input()
 		if _explorer != null:
 			_explorer.cancel_pointer()
-	if is_instance_valid(_cab_picker) and active():
-		_refresh_cab_picker()
-	else:
-		_resize()
 	_sync_quit_on_go_back()
-	if not is_open:
-		# The refresh above ran while the vehicle row was still
-		# hidden under the card (the auto button reads the slower
-		# button's visibility, and the look-reset button is only
-		# re-shown by mode entry): restore both now that _resize
-		# has brought the row back.
-		if mode == CAB and not _explorer_on():
-			_look_reset.visible = true
-		_auto_button.visible = _slower_button.visible and world.vehicle_auto_state(subject_id) >= 0 and mode == CAB
-
-
-## While the bar is open outside the Planetarium the whole bottom
-## row (mode buttons, vehicle row, cab selector) hides so the card
-## sits cleanly at bottom centre with zero overlap.
-func _apply_sky_date_bar_bottom_hiding() -> void:
-	if not _sky_date_bar_open() or _explorer_on():
-		return
-	for button in [_bird_button, _cab_button, _look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button]:
-		if button != null:
-			button.hide()
-	if is_instance_valid(_cab_picker):
-		_cab_picker.visible = false
 
 
 func set_shadows_enabled(enabled: bool) -> void:
@@ -713,6 +688,21 @@ func _build_env_panel() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 6)
 	_env_panel.add_child(box)
+	# "Teď" (Variant A1): the same full-width live-outside button as
+	# the top of the 2D Environment menu, drawn by the shared
+	# ToolButton artwork.
+	_env_now_button = ToolbarScript.ToolButton.new()
+	_env_now_button.action = ToolbarScript.Action.ENVIRONMENT_NOW
+	_env_now_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_env_now_button.focus_mode = Control.FOCUS_NONE
+	_env_now_button.tooltip_text = "Teď"
+	_env_now_button.custom_minimum_size = Vector2(334, 52)
+	_env_now_button.pressed.connect(_env_now_pressed)
+	if world != null and world.has_method("real_now_preview_info"):
+		_env_now_button.now_info_provider = Callable(world, "real_now_preview_info")
+		_env_now_button.now_info = world.real_now_preview_info()
+		_env_now_button.now_active = bool(_env_now_button.now_info.get("active", false))
+	box.add_child(_env_now_button)
 	_env_phase_buttons = _env_row(box, "Světlo ve scéně", [ToolbarScript.Action.MORNING, ToolbarScript.Action.DAY, ToolbarScript.Action.EVENING, ToolbarScript.Action.NIGHT, ToolbarScript.Action.DAY_AUTO])
 	_env_season_buttons = _env_row(box, "Roční období", [ToolbarScript.Action.SPRING, ToolbarScript.Action.SUMMER, ToolbarScript.Action.AUTUMN, ToolbarScript.Action.WINTER, ToolbarScript.Action.SEASON_AUTO])
 	_env_panel.hide()
@@ -750,6 +740,9 @@ func _apply_env_appearance() -> void:
 		label.add_theme_color_override("font_color", Color("dce5d2") if dark else Color("4d6343"))
 	_env_button.dark = dark
 	_env_button.queue_redraw()
+	if _env_now_button != null:
+		_env_now_button.dark = dark
+		_env_now_button.queue_redraw()
 	for buttons in [_env_phase_buttons, _env_season_buttons]:
 		for button in buttons.values():
 			button.dark = dark
@@ -774,6 +767,13 @@ func _close_env_panel() -> void:
 	_env_panel.hide()
 	_env_button.chosen = false
 	_env_button.queue_redraw()
+
+
+func _env_now_pressed() -> void:
+	if world != null and world.has_method("activate_real_now"):
+		world.activate_real_now()
+	_env_clock = 1.0
+	_update_env_panel(0.0)
 
 
 func _env_action(action: int) -> void:
@@ -1000,7 +1000,7 @@ func _update_env_panel(delta: float) -> void:
 	_env_clock += delta
 	# Refresh at once when the shown state changed (same instant feel as
 	# the 2D menu); the throttle only guards unchanged idle frames.
-	var shown_state := "%s|%s|%s|%s" % [world._day_phase, world._day_auto, world._season, world._season_auto]
+	var shown_state := "%s|%s|%s|%s|%s" % [world._day_phase, world._day_auto, world._season, world._season_auto, world.sky_state.time_mode if world.get("sky_state") != null else ""]
 	if _env_clock < 0.25 and shown_state == _env_shown_state:
 		return
 	_env_clock = 0.0
@@ -1017,13 +1017,19 @@ func _update_env_panel(delta: float) -> void:
 			button.selected = world._day_auto
 		button.queue_redraw()
 	var season_of := {ToolbarScript.Action.SPRING: "spring", ToolbarScript.Action.SUMMER: "summer", ToolbarScript.Action.AUTUMN: "autumn", ToolbarScript.Action.WINTER: "winter"}
+	var real_now: bool = world.has_method("is_real_now_active") and bool(world.is_real_now_active())
 	for action in _env_season_buttons:
 		var button = _env_season_buttons[action]
 		if season_of.has(action):
-			button.selected = world._season == season_of[action] and not world._season_auto
+			button.selected = world._season == season_of[action] and not world._season_auto and not real_now
+			button.soft_selected = real_now and world._season == season_of[action]
 		elif action == ToolbarScript.Action.SEASON_AUTO:
 			button.selected = world._season_auto
 		button.queue_redraw()
+	if _env_now_button != null and world.has_method("real_now_preview_info"):
+		_env_now_button.now_info = world.real_now_preview_info()
+		_env_now_button.now_active = real_now
+		_env_now_button.queue_redraw()
 
 
 ## Third person (behind the vehicle) or from inside the cab; the choice is remembered.
@@ -1451,6 +1457,8 @@ func _hud_buttons() -> Array:
 	# The Environment popover draws above the HUD row, so it routes first.
 	var buttons: Array = []
 	if _env_open:
+		if _env_now_button != null:
+			buttons.append(_env_now_button)
 		buttons.append_array(_env_phase_buttons.values())
 		buttons.append_array(_env_season_buttons.values())
 	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button])
@@ -1461,7 +1469,12 @@ func _hud_button_at(point: Vector2) -> Button:
 	if _env_open and _env_panel.visible and _env_panel.get_global_rect().has_point(point):
 		# Inside the popover: only its own buttons route; the covered HUD
 		# row underneath must not activate through it.
-		for button in _env_phase_buttons.values() + _env_season_buttons.values():
+		var panel_buttons: Array = []
+		if _env_now_button != null:
+			panel_buttons.append(_env_now_button)
+		panel_buttons.append_array(_env_phase_buttons.values())
+		panel_buttons.append_array(_env_season_buttons.values())
+		for button in panel_buttons:
 			if button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
 		return null
 	for button in _hud_buttons():
@@ -1860,6 +1873,9 @@ func _resize() -> void:
 		for buttons in [_env_phase_buttons, _env_season_buttons]:
 			for button in buttons.values():
 				button.custom_minimum_size = Vector2(env_button_w, 58.0 * scale)
+		if _env_now_button != null:
+			# Full panel width: the five tiles plus their gaps.
+			_env_now_button.custom_minimum_size = Vector2(5.0 * env_button_w + 24.0 * scale, 52.0 * scale)
 		if _env_panel != null:
 			var panel_size := _env_panel.get_combined_minimum_size()
 			_env_panel.size = panel_size
@@ -1876,7 +1892,6 @@ func _resize() -> void:
 		_explorer.layout(size, scale, explorer_top)
 	if is_instance_valid(_sky_date_bar):
 		_sky_date_bar.layout(size, scale)
-		_apply_sky_date_bar_bottom_hiding()
 
 
 func _mark_overlay(node: Node) -> void:

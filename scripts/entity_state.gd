@@ -48,6 +48,15 @@ static func apply_environment(world, record: Dictionary) -> void:
 		world._season_auto_remaining = clampf(float(record.season_auto_remaining), 0.0, float(world._season_auto_minutes) * 60.0)
 	world._christmas = record.get("christmas", false)
 	world._weather = record.get("weather", "clear")
+	# History-only sky source keys (absent in saved world files, whose
+	# sky source stays the device preference in graphics_settings):
+	# restore them when a snapshot carries them.
+	if record.has("sky_time_mode") and world.get("sky_state") != null:
+		var sky_mode := str(record["sky_time_mode"])
+		if sky_mode in ["game", "real", "custom", "real_date_game_time"]:
+			world.sky_state.time_mode = sky_mode
+	if record.has("sky_date_offset_days") and world.get("sky_state") != null:
+		world.sky_state.time.date_offset_days = int(record["sky_date_offset_days"])
 	# World load, reset and undo/redo all land here (HistoryState
 	# applies through this function). When the record actually
 	# changes the season-date source — the fields differ, or the

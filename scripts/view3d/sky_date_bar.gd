@@ -1,11 +1,13 @@
 extends Control
-## Child-friendly 3D Sky Date control: a live Moon-phase entry button
-## (56 logical px, right column) opening a bottom-centre card with
-## previous/next day buttons, a whole-year scrubber (seasonal
-## gradient track, four seasonal landmarks, a glowing Today tick and
-## a live Moon-phase thumb) and a picture-only Today button. Works
-## in the landscape overview, the cab/chase view and the Planetarium
-## (Sky Explorer); hidden in the classic sky. All interaction is
+## Child-friendly Planetarium Sky Date control: a circular live
+## Moon-phase entry button (56 logical px, under the telescope slot)
+## opening a bottom-centre card with previous/next day buttons, a
+## whole-year scrubber (seasonal gradient track, four seasonal
+## landmarks, a glowing Today tick and a live Moon-phase thumb) and
+## a picture-only Today button. Lives ONLY inside the Planetarium
+## (Sky Explorer) — the landscape/cab right column stays clean, and
+## a date shifted here stays active after leaving the observation
+## mode. Hidden in the classic sky. All interaction is
 ## routed manually by ViewMode (mouse-ignore Control, emulated
 ## device events ignored, single-pointer ownership), exactly like
 ## the cab picker and the explorer overlay. Date moves go through
@@ -193,10 +195,12 @@ func refresh_entry() -> void:
 		var state = world.get("sky_state")
 		var paused := bool(world.get("simulation_paused")) and not bool(_vm.get("allow_paused_navigation"))
 		if state != null and state.is_astronomical() and not paused and not _other_popover_open():
+			# Planetarium only: the landscape/cab right column stays
+			# clean (Environment button + entry star); the date bar
+			# lives under the telescope slot inside the observation
+			# mode, where browsing Moon phases belongs.
 			if _vm._explorer_on():
 				show = not _vm._explorer._telescope_on()
-			else:
-				show = true
 	if not show and opened:
 		close()
 	var prev_visible := _entry_visible
@@ -233,18 +237,14 @@ func _other_popover_open() -> bool:
 func _compute_entry_rect() -> Rect2:
 	var s := _scale
 	var unit := ENTRY_UNIT * s
-	if _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on():
+	# Planetarium only: right under the telescope slot. Outside the
+	# observation mode the entry has no rect at all (never drawn,
+	# never tappable) — the landscape/cab column stays clean.
+	if _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on() and _vm._explorer != null:
 		var telescope: Rect2 = _vm._explorer._rects.get("telescope", Rect2())
 		if telescope.size.x > 0.0:
 			return Rect2(telescope.end.x - unit, telescope.end.y + 12.0 * s, unit, unit)
-	if _vm != null and _vm._explorer != null and _vm._explorer.entry_shown():
-		var star: Rect2 = _vm._explorer.entry_rect()
-		if star.size.x > 0.0:
-			return Rect2(star.end.x - unit, star.end.y + 12.0 * s, unit, unit)
-	if _vm != null and _vm._env_button != null and _vm._env_button.visible:
-		var env: Rect2 = _vm._env_button.get_global_rect()
-		return Rect2(env.end.x - unit, env.end.y + 12.0 * s, unit, unit)
-	return Rect2(maxf(0.0, _size.x - unit - 12.0 * s), 88.0 * s, unit, unit)
+	return Rect2()
 
 
 func hit_test(point: Vector2) -> bool:
@@ -256,8 +256,8 @@ func hit_test(point: Vector2) -> bool:
 func open() -> void:
 	if opened or not _entry_visible:
 		return
-	# Opening the bar closes the rival popovers (ViewMode hides the
-	# bottom row from the signal; the rows come back on close).
+	# Opening the bar closes the rival popovers (ViewMode takes full
+	# gesture ownership from the opened signal).
 	if is_instance_valid(_vm._cab_picker):
 		_vm._cab_picker.close()
 	_vm._close_env_panel()
