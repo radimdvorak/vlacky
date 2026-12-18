@@ -839,19 +839,21 @@ func _start_persistence() -> void:
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(_close_and_save)
 	_persistence_ready = true
-	# Fresh "Teď" start: no world file exists AND (no sky_time_mode
-	# stored yet, or the stored preference is already "real" — a first
-	# launch interrupted between the preference flush and the world
-	# write). An existing world file always wins (an upgraded install
-	# with a saved world but no [sky] key stays on the safe "game"
-	# fallback), as does any other stored preference ("game",
-	# "custom", "real_date_game_time"). No CLI day/season override
-	# either: start in "Teď" — today's real season, date and time.
+	# Fresh "Teď" start: NO world was loaded (the exact load result
+	# above: primary world.json, world.json.bak recovery, or the
+	# imported world) AND (no sky_time_mode stored yet, or the stored
+	# preference is already "real" — a first launch interrupted
+	# between the preference flush and the world write). Any loaded
+	# world always wins (an upgraded install with a saved world but
+	# no [sky] key stays on the safe "game" fallback), as does any
+	# other stored preference ("game", "custom",
+	# "real_date_game_time"). No CLI day/season override either:
+	# start in "Teď" — today's real season, date and time.
 	# activate_real_now(false) switches the source to "real" in
 	# memory; the preference flushes BEFORE the first world write.
 	var has_sky_mode: bool = GraphicsSettings.has_sky_time_mode(graphics_settings_path)
-	var world_existed: bool = FileAccess.file_exists(save_path)
-	var genuine_fresh: bool = not world_existed and (not has_sky_mode or sky_state.time_mode == "real")
+	var world_loaded: bool = saved.status == "loaded"
+	var genuine_fresh: bool = not world_loaded and (not has_sky_mode or sky_state.time_mode == "real")
 	if genuine_fresh and not _save_blocked and not _sky_time_cli_override \
 			and not _has_day_season_cli_override(OS.get_cmdline_user_args()) \
 			and (not _is_test_script_run() or _fresh_real_now_opt_in):
@@ -6233,9 +6235,11 @@ func _commit_object_action() -> void:
 		var before_cmp := _action_before.duplicate()
 		before_cmp.erase("sky_day_progress")
 		before_cmp.erase("sky_manual_elapsed")
+		before_cmp.erase("sky_cycle_floor")
 		var after_cmp := after.duplicate()
 		after_cmp.erase("sky_day_progress")
 		after_cmp.erase("sky_manual_elapsed")
+		after_cmp.erase("sky_cycle_floor")
 		if before_cmp != after_cmp:
 			_push_history({"kind": "state", "before": _action_before, "after": after})
 
@@ -6262,17 +6266,18 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
 			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
-			"sky_time_mode": "game", "sky_date_offset_days": 0, "sky_day_progress": 0.0, "sky_manual_elapsed": 0.0}
+			"sky_time_mode": "game", "sky_date_offset_days": 0, "sky_day_progress": 0.0, "sky_manual_elapsed": 0.0, "sky_cycle_floor": []}
 		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes,
 			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes,
 			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days,
-			"sky_day_progress": _day_progress, "sky_manual_elapsed": sky_state.time.manual_elapsed_seconds}
+			"sky_day_progress": _day_progress, "sky_manual_elapsed": sky_state.time.manual_elapsed_seconds,
+			"sky_cycle_floor": sky_state.time.get_cycle_floor()}
 		for field in live:
 			# Sky keys absent from both records (steps captured before
 			# they existed) stay absent from the merge, so the restore
 			# below leaves the live source untouched instead of
 			# forcing the defaults.
-			if field in ["sky_time_mode", "sky_date_offset_days", "sky_day_progress", "sky_manual_elapsed"] and not before.has(field) and not after.has(field):
+			if field in ["sky_time_mode", "sky_date_offset_days", "sky_day_progress", "sky_manual_elapsed", "sky_cycle_floor"] and not before.has(field) and not after.has(field):
 				merged.erase(field)
 				continue
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
@@ -6282,6 +6287,17 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	var was_minutes := _season_auto_minutes
 	var was_sky_mode := sky_state.time_mode
 	var was_sky_offset := sky_state.time.date_offset_days
+	# The running sky clock (day progress, manual elapsed, cycle
+	# floor, frozen instant) is restored ONLY when this step actually
+	# changed an environment or sky setting; undoing an ordinary
+	# building/track/object edit leaves the clock completely alone.
+	var env_changed := false
+	if merged.has("season") and str(merged["season"]) != _season: env_changed = true
+	if merged.has("season_auto") and bool(merged["season_auto"]) != _season_auto: env_changed = true
+	if merged.has("day_phase") and str(merged["day_phase"]) != _day_phase: env_changed = true
+	if merged.has("day_auto") and bool(merged["day_auto"]) != _day_auto: env_changed = true
+	if merged.has("sky_time_mode") and str(merged["sky_time_mode"]) != sky_state.time_mode: env_changed = true
+	if merged.has("sky_date_offset_days") and int(merged["sky_date_offset_days"]) != sky_state.time.date_offset_days: env_changed = true
 	HistoryState.apply(self, merged, true)
 	# Undo/redo of a source switch (e.g. a "Teď" tap) persists the
 	# restored mode like any other preference change; the session
@@ -6290,21 +6306,22 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 		_sky_pref_source_key = _sky_preference_source_key()
 		if persistence_enabled:
 			_save_sky_preference()
-	# Time-of-day rides history-only (never in world files): restore
-	# the day-clock position BEFORE any frozen re-anchor below, so a
-	# paused sky returns to the exact pre-step instant — date AND
-	# time of day — instead of the restored date at the live clock's
-	# current time (e.g. a paused Night must not come back as noon).
-	if merged.has("sky_day_progress"):
+	# Time-of-day rides history-only (never in world files): on a
+	# genuine environment/sky step, restore the day-clock position
+	# BEFORE any frozen re-anchor below, so a paused sky returns to
+	# the exact pre-step instant — date AND time of day — instead of
+	# the restored date at the live clock's current time (e.g. a
+	# paused Night must not come back as noon). Ordinary edits skip
+	# this entirely (env_changed above).
+	if env_changed and merged.has("sky_day_progress"):
 		_day_progress = float(merged["sky_day_progress"])
 		sky_state.time.set_clock_progress(_day_progress)
-	if merged.has("sky_manual_elapsed"):
+	if env_changed and merged.has("sky_manual_elapsed"):
 		sky_state.time.manual_elapsed_seconds = float(merged["sky_manual_elapsed"])
 	# A paused sky must show the restored date at once: re-anchor the
 	# frozen instant to the restored source instead of staying on the
 	# pre-undo (e.g. "Teď") instant.
-	if (sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset) \
-			and sky_state.time.time_paused:
+	if env_changed and sky_state.time.time_paused:
 		sky_state.time.drop_frozen()
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
@@ -6314,7 +6331,13 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	# after EntityState's reset inside HistoryState.apply: reset the
 	# day-clock floor once more with the final state (fix3 point 2).
 	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes or sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset:
-		sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
+		if env_changed and merged.has("sky_cycle_floor"):
+			# Restore the exact cycle floor (a day rolled over by the
+			# automatic clock survives the undo) instead of
+			# re-basing onto the restored source's seasonal date.
+			sky_state.time.set_cycle_floor(merged["sky_cycle_floor"])
+		else:
+			sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 		# EntityState.apply_environment already sampled above with
 		# the pre-restart countdown/floor, so the stored Sun events
 		# can belong to the previous source state. Publish the final

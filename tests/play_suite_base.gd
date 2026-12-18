@@ -172,6 +172,7 @@ static func without_sky_clock(state: Dictionary) -> Dictionary:
 	var copy := state.duplicate()
 	copy.erase("sky_day_progress")
 	copy.erase("sky_manual_elapsed")
+	copy.erase("sky_cycle_floor")
 	return copy
 
 

@@ -1060,6 +1060,45 @@ func _real_now_checks() -> void:
 	var alt_restored := float(PausedSunMoon.sun_state(jd_restored, state.latitude_deg, state.longitude_deg)["alt_deg"])
 	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3 and state.time_paused and absf(jd_restored - jd_paused_shifted) < 10.0 / 86400.0 and absf(_world._day_progress - 0.95) < 0.02 and alt_restored < 0.0, "Undo while paused restores shifted date AND Night time-of-day (progress %.3f, alt %.1f deg, delta %.2f s)" % [_world._day_progress, alt_restored, (jd_restored - jd_paused_shifted) * 86400.0])
 	state.time_paused = false
+	# Ordinary building edit: undoing it must NOT rewind the running
+	# sky clock (only genuine environment/sky steps restore it).
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
+	for i in 120:
+		await process_frame
+		if not _world.in_3d(): break
+	_world._select_tool(Main.Toolbar.Action.TRACK)
+	_world.set_day_auto(false)
+	_world._set_day_phase("day")
+	var tracks_before_clock := _world._tracks.size()
+	var elapsed_at_stroke: float = time.manual_elapsed_seconds
+	_stroke(PackedVector2Array([Vector2(200, 380), Vector2(500, 380)]))
+	await process_frame
+	await process_frame
+	await process_frame
+	var elapsed_before_undo: float = time.manual_elapsed_seconds
+	_check(_world._tracks.size() == tracks_before_clock + 1 and elapsed_before_undo > elapsed_at_stroke + 0.0005, "Manual sky clock advances during an ordinary track edit (%.3f -> %.3f s)" % [elapsed_at_stroke, elapsed_before_undo])
+	_world._undo_last_track()
+	_check(time.manual_elapsed_seconds >= elapsed_before_undo - 0.0005, "Undo of an ordinary track edit leaves the running sky clock untouched (%.3f s)" % time.manual_elapsed_seconds)
+	# Rolled-over day survives undo: shift +3, wrap the automatic
+	# clock to +4 (cycle floor advances), pause, tap Teď, undo —
+	# the restored paused date must stay on day +4.
+	_world.set_sky_date_offset(3, false)
+	_world.set_day_auto(true, 10)
+	_world._day_progress = 0.999
+	_world._advance_day_clock(60.6, false)
+	# Settle the last-JD cache at the post-wrap instant (production
+	# resolves continuously; the pause freezes the last resolve).
+	var _jd_after_wrap := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(time.get_cycle_floor() == [2026, 12, 22] and _world.sky_displayed_date() == [2026, 12, 22], "Automatic wrap rolls the cycle floor to day +4 (floor %s, displayed %s)" % [str(time.get_cycle_floor()), str(_world.sky_displayed_date())])
+	state.time_paused = true
+	var jd_wrap_paused := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.activate_real_now()
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	var jd_wrap_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3 and state.time_paused and time.get_cycle_floor() == [2026, 12, 22] and _world.sky_displayed_date() == [2026, 12, 22] and absf(jd_wrap_restored - jd_wrap_paused) < 10.0 / 86400.0, "Undo after wrap keeps day +4 (floor %s, displayed %s, delta %.2f s)" % [str(time.get_cycle_floor()), str(_world.sky_displayed_date()), (jd_wrap_restored - jd_wrap_paused) * 86400.0])
+	state.time_paused = false
 	# Non-environment redo isolation: undo a track draw, shift the
 	# Planetarium date, redo — the track returns, the date stays.
 	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)
@@ -1214,6 +1253,38 @@ func _real_now_checks() -> void:
 	DirAccess.remove_absolute(upgrade_dir.path_join("graphics.cfg"))
 	DirAccess.remove_absolute(upgrade_dir.path_join("audio.cfg"))
 	DirAccess.remove_absolute(upgrade_dir)
+	# Backup-only recovery: world.json.bak without world.json and no
+	# graphics.cfg — the recovered world counts as loaded, so fresh
+	# "Teď" init must NOT fire (season/phase and "game" preserved).
+	var backup_dir := OS.get_cache_dir().path_join("vlacky-realnow-backup-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(backup_dir)
+	_world._set_season("spring")
+	var backup_phase := str(_world._day_phase)
+	Store.save_world(backup_dir.path_join("world.json"), Store.capture(_world))
+	_world._set_season(season_before)
+	DirAccess.rename_absolute(backup_dir.path_join("world.json"), backup_dir.path_join("world.json.bak"))
+	var backup_world = load("res://main.tscn").instantiate()
+	backup_world.persistence_enabled = true
+	backup_world.save_path = backup_dir.path_join("world.json")
+	backup_world.graphics_settings_path = backup_dir.path_join("graphics.cfg")
+	backup_world.audio_settings_path = backup_dir.path_join("audio.cfg")
+	backup_world.android_import_source = ""
+	backup_world.record_object_history = false
+	backup_world.uploader_enabled = false
+	backup_world.updater_enabled = false
+	backup_world._fresh_real_now_opt_in = true
+	backup_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	backup_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	root.add_child(backup_world)
+	await process_frame
+	await process_frame
+	_check(backup_world._season == "spring" and str(backup_world._day_phase) == backup_phase and backup_world.sky_state.time_mode == "game" and not backup_world.is_real_now_active(), "Backup-only recovery keeps saved season/phase and game mode (season %s, phase %s, mode %s)" % [backup_world._season, str(backup_world._day_phase), backup_world.sky_state.time_mode])
+	await TestSupport.dispose_world(self, backup_world, 0.0)
+	DirAccess.remove_absolute(backup_dir.path_join("world.json"))
+	DirAccess.remove_absolute(backup_dir.path_join("world.json.bak"))
+	DirAccess.remove_absolute(backup_dir.path_join("graphics.cfg"))
+	DirAccess.remove_absolute(backup_dir.path_join("audio.cfg"))
+	DirAccess.remove_absolute(backup_dir)
 	var saved_dir := OS.get_cache_dir().path_join("vlacky-realnow-saved-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
 	DirAccess.make_dir_recursive_absolute(saved_dir)
 	var game_state = preload("res://scripts/astronomy/sky_state.gd").new()

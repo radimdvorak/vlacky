@@ -766,6 +766,21 @@ func reset_cycle_floor(season := "summer", season_auto := false, season_progress
 	_offset_internal_write = false
 
 
+## History-only cycle-floor snapshot/restore (undo state never rides
+## in world files): the getter returns a copy of the [year, month,
+## day] floor (empty when unset), the setter takes such an array and
+## clears the signed rollover shift exactly like `reset_cycle_floor`.
+func get_cycle_floor() -> Array:
+	return _cycle_floor.duplicate()
+
+
+func set_cycle_floor(value: Array) -> void:
+	_cycle_floor = value.duplicate()
+	_offset_internal_write = true
+	day_date_offset = 0
+	_offset_internal_write = false
+
+
 ## Rolls the cycle date one day past the currently used date (the
 ## floor becomes `used + 1 day`, the signed shift clears). Used
 ## when the resolved instant sits in the previous cycle's tail
