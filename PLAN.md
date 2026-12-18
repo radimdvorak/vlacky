@@ -123,7 +123,8 @@ The same seed and position of decorations in 2D and 3D; shared atlases in 2D, op
 Gradually, try each step before the next:
 
 1. **Try the signs on the tablet:** discoverability of tapping a junction and cycling the main road, readability of signs at normal zoom and in 3D (the yellow area of the main road is darker in 3D), the length of the 8 s guard on a busy main road. Readability of the blinker and brake lights of waiting cars (2D and 3D) and the length of waiting of left-turning cars in a stream of oncoming traffic (about 1.5 s).
-2. Later consider simultaneous passage of non-crossing paths through a junction, if adjusting priority alone is not enough; also traffic lights and their control.
+2. **Traffic Lights I (automatic road and pedestrian traffic lights, in progress on `feature/traffic-lights`):** one-tap automatic Czech traffic lights on 3- and 4-arm junctions (any orientation), adaptive traffic/pedestrian phasing, 2D and 3D models with LOD and seasons, saving and Undo/Redo; concept in [work/traffic-lights.md](work/traffic-lights.md).
+3. Later consider simultaneous passage of non-crossing paths through an unsignalized junction, if priority signs and traffic lights alone are not enough.
 
 ## Trucks and crates
 
