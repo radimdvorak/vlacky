@@ -1,6 +1,6 @@
 # AI agents' work on Vláčky
 
-A recommended practice, not a fixed binding to models (choice by task, availability, quotas). Stories and subscription states: optional history [work/ai-workflow-history.md](ai-workflow-history.md); only binding conclusions here (§4).
+Choose models by task, availability and quota. See [optional history](ai-workflow-history.md) (§4).
 
 ## 1. Model roles
 
@@ -10,7 +10,7 @@ A recommended practice, not a fixed binding to models (choice by task, availabil
 - **Worker:** Muse Ember 1.1 Max.
 - **Primary independent reviewer:** GPT-6.2 Sol Medium (Codex).
 
-Other models are reserves according to the table; the order is a preference, not a sequence. DeepSeek via OpenCode Go: after the subscription ends (OpenCode Go ends 17. 12. 2026), skip it automatically, unless it is available in another permitted subscription.
+Choose alternatives by fit. After OpenCode Go expires (2026-12-17), use DeepSeek only through another permitted subscription.
 
 | Model | Suitable for |
 |---|---|
@@ -20,7 +20,8 @@ Other models are reserves according to the table; the order is a preference, not
 | Gemini 4 Neon Medium/High (Antigravity / Google AI Pro) | **Default lead** (High for more complex tasks); analyses, coordination; alt. reviewer |
 | ChatGPT | Consultation, diagnostic briefs, screenshots with the user |
 | Codex Terra 6.1 Medium/High (ChatGPT Plus) | Worker reserve (High for more complex tasks); shares capacity with Sol |
-| Gemini 4 Hydrogen Medium/High (Antigravity / Google AI Pro) | Worker reserve (High for more complex tasks); shares capacity with Neon |
+| Gemini Helium (`gemini-helium`, Antigravity / Google AI Pro) | Preferred Gemini worker. Medium for routine tasks, High for complex implementation, XHigh for demanding algorithms and diagnostics. Experimental pending evidence of quality and quota efficiency. Shares capacity with Neon |
+| Gemini Hydrogen (Antigravity / Google AI Pro) | Fallback only if Helium is unavailable. Medium for routine tasks, High for complex tasks |
 | Claude Sonnet 5.5 Medium/High (Claude Code, or Antigravity) | Alternative lead/reviewer; own quota in Antigravity (§3.5) |
 | Claude Opus 5.5 High (Claude Code, or Antigravity) | Expert escalation (architecture, debugging, critical review); not the default lead (quota) |
 | Claude Haiku 5.5 Medium/High/Xhigh (Claude Code, optional) | Worker reserve (High/Xhigh); Medium only light exploration; shares Claude capacity |

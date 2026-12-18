@@ -31,9 +31,9 @@ The original locations refer to revisions `6057a3e` and `1e397f7d`: both files a
 | R23 | New object: 4 seasons 2D+3D, LOD, snow, plant colors, shared LOD paths, live state outside the signature | `AGENTS.md` “New objects”; checklist `docs/dev/release-and-hygiene.md` | W | before adding an object |
 | R24 | Temp only `%TEMP%\vlacky-*`; delete only your own, keep < 30 min; `user://`/main never; worktree `remove`+`prune` | `AGENTS.md` “Cleanup and temp”; `docs/dev/release-and-hygiene.md` | B | before cleanup |
 | R25 | `CHANGELOG.md` `[Nevydáno]` for players; release only on instruction, primarily Actions, limits 140/2000 | `AGENTS.md` “News and releases”; `docs/dev/release-and-hygiene.md` | L | before release |
-| R26 | Model choice by task/availability/quotas; order = preference, not a sequence | `work/ai-workflow.md` §1 intro, §2.1 | L | when delegating |
+| R26 | Model choice by task, availability and quota | `work/ai-workflow.md` §1 intro, §2.1 | L | when delegating |
 | R27 | Default lineup: Neon Medium lead (High more complex), Ember Max worker, Sol Medium reviewer | `work/ai-workflow.md` §1, §3.1 (link from `AGENTS.md`) | L | at choice (auto via required reading) |
-| R28 | Reserves (Hydrogen, Terra, Haiku, Sonnet, Opus) × suitability and shared capacities | `work/ai-workflow.md` §1 table | L | at choice |
+| R28 | Gemini worker preference and Hydrogen fallback; other alternatives and shared capacities | `work/ai-workflow.md` §1 table | L | at choice |
 | R29 | DeepSeek/OpenCode Go: skip automatically after the subscription ends (end 17. 12. 2026) | `work/ai-workflow.md` §1 (conditional sentence); detail in history | L | at choice |
 | R30 | Demanding design/diagnostics with a strong model (also when Medium is not enough → High); Sol High only demanding (quota) | `work/ai-workflow.md` §2.2 | L | when needed |
 | R31 | Review: Sol Medium primary; `readOnly`, clean context + diff; reviewer does not fix; after fixing serious findings explicitly a repeated independent review; different family for a Sol implementer; substitute = non-implementer with capacity until reset for the whole scope; trivial/docs by the lead; lead responsible for relevance; passes rules to the reviewer in the brief | `work/ai-workflow.md` §2.3 | L, R | L before review; R in the brief |

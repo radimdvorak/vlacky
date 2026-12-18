@@ -716,3 +716,7 @@ Detailed per-model observations and aggregate local telemetry (`tools/agent-metr
 
 - **Round 1 (`2ce7084c..9879010c`):** verdict **APPROVE AFTER FIXES** — 0 P1, 3 P2 (overstated 0.42.0 readiness in `PLAN.md` and `17/17` wording for the 18-check `-AllowPublished` diagnostic; manifest coverage wording attached to the full VIII-A→VIII-F range instead of the VIII-D split; C4 hitch conclusion too strong given `all_art` 90-frame setup and `reselect` 91.49 ms max without isolated cause), 1 P3 (mark token/lead-request reduction goals explicitly unmeasured; separate `Output` and `Reasoning` columns in `work/ai-workflow-evidence.md`; record review result). All findings incorporated in `dea57c5b`.
 - **Round 2 targeted re-review (`9879010c..dea57c5b`):** verdict **APPROVE** — all 3 P2 and the P3 closed with zero new findings. Maintenance VIII closed on 2026-12-17.
+
+## AI workflow update (2026-12-18)
+
+Helium worker preference, against `c1364192` (`context_metrics.py --cut new`, bytes): lead 25,095 to 25,116 (+21); worker 11,970 (unchanged).

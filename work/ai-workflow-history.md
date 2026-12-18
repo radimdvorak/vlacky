@@ -2,6 +2,10 @@
 
 Here live the stories from which the rules in [work/ai-workflow.md](ai-workflow.md) and [AGENTS.md](../AGENTS.md) arose. The file is **not loaded automatically** and nothing in it is binding — only the normative sentences in the required documents are binding. New experience belongs here (as history with a date and limitations) and its practical conclusion is worked into an existing rule; see “Maintaining instructions” in `work/ai-workflow.md` §4.
 
+## Gemini Helium availability (2026-12-18)
+
+Relay `list_agents` listed Gemini Helium under `antigravity` as `gemini-helium`, with `low`, `medium`, `high` and `xhigh`. Quality and quota efficiency remain untested.
+
 ## “kolotoč” lead benchmark (12.–13. 12. 2026, history)
 
 One task with one run per model compared Sol Medium, Neon Medium and Sonnet as leads; details and results are in [ai-leader-benchmark.md](ai-leader-benchmark.md). The benchmark itself declares itself inconclusive (one run proves nothing) and its ranking is not taken as a universal conclusion for other tasks.
