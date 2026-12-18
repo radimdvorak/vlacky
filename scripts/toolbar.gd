@@ -491,7 +491,7 @@ func _layout() -> void:
 		if compact and CHARACTER_ACTIONS.has(action): target = Vector2(minf(44.0, option_width), 52)
 		if _environment_action(action): target = Vector2(48, 44) if env_compact else Vector2(68, 80)
 		# "Teď" spans the whole environment panel width (five tiles + gaps).
-		if action == Action.ENVIRONMENT_NOW: target = Vector2(264, 52) if env_compact else Vector2(364, 52)
+		if action == Action.ENVIRONMENT_NOW: target = Vector2(264, 44) if env_compact else Vector2(364, 52)
 		if APPEARANCE_ACTIONS.has(action) or action in [Action.RESET, Action.GENERATE, Action.UPDATE, Action.AUDIO, Action.BATTERY, Action.SHADOWS_3D, Action.PERFORMANCE_INFO, Action.DIAGNOSTICS, Action.UPLOAD, Action.SKY_SETTINGS, Action.CONFIRM_RESET, Action.CANCEL_RESET]:
 			target.x = 92.0 if compact else 136.0
 		if button.icon_only: target = Vector2.ONE * (48 if compact else 60)
@@ -591,7 +591,12 @@ func _layout() -> void:
 	_environment_panel.get_theme_stylebox("panel").set_content_margin_all(8 * scale)
 	for row in _environment_rows: row.add_theme_constant_override("h_separation", roundi(6 * scale))
 	if _season_speed_row != null: _season_speed_row.add_theme_constant_override("separation", roundi(6 * scale))
-	for label in _environment_labels: label.add_theme_font_size_override("font_size", roundi((12 if env_compact else 16) * scale))
+	for label in _environment_labels:
+		label.add_theme_font_size_override("font_size", roundi((12 if env_compact else 16) * scale))
+		# Compact short windows drop the captions (the tiles are
+		# picture-first) so the taller menu with "Teď" still fits
+		# above the bottom toolbar.
+		label.visible = not env_compact
 	_environment_panel.get_child(0).add_theme_constant_override("separation", roundi((2 if env_compact else 4) * scale))
 	var environment_size := _environment_panel.get_combined_minimum_size()
 	_environment_panel.size = environment_size

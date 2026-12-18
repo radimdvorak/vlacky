@@ -382,6 +382,10 @@ var save_path := "user://world.json"
 var _save_timer: Timer
 var _checkpoint_timer: Timer
 var _persistence_ready := false
+## Test opt-in for the fresh-install "Teď" init: suite runs (launched
+## via `--script res://tests/...`) never start in "Teď" implicitly, so
+## fixtures stay deterministic; the fresh-install checks set this.
+var _fresh_real_now_opt_in := false
 var _save_blocked := false
 var _last_saved_json := ""
 var _last_save_error := OK
@@ -791,7 +795,8 @@ func _start_persistence() -> void:
 	# existing saved world keeps its saved season/phase untouched,
 	# and an existing graphics preference keeps its saved sky mode.
 	if saved.status != "loaded" and not _save_blocked and sky_state.time_mode == "real" \
-			and not _has_day_season_cli_override(OS.get_cmdline_user_args()):
+			and not _has_day_season_cli_override(OS.get_cmdline_user_args()) \
+			and (not _is_test_script_run() or _fresh_real_now_opt_in):
 		activate_real_now(false)
 	if saved.get("recovered", false) or repaired_roads:
 		_request_save()
@@ -5068,6 +5073,18 @@ func season_auto_interval_seconds() -> float:
 		return season_cycle_override_seconds
 	var minutes := _season_auto_minutes if _season_auto_minutes in Appearance.SEASON_AUTO_INTERVALS else Appearance.SEASON_AUTO_DEFAULT_MINUTES
 	return float(minutes) * 60.0
+
+
+## True when this process runs a test suite script
+## (`--script res://tests/...`): fixtures must never depend on the
+## wall clock, so the fresh-install "Teď" init stays off unless a
+## check explicitly opts in (`_fresh_real_now_opt_in`).
+static func _is_test_script_run() -> bool:
+	var args := OS.get_cmdline_args()
+	for i in args.size() - 1:
+		if args[i] == "--script" and args[i + 1].begins_with("res://tests/"):
+			return true
+	return false
 
 
 ## True when the command line carries a day/season override

@@ -1029,6 +1029,7 @@ func _real_now_checks() -> void:
 	fresh_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
 	fresh_world.android_import_source = ""
 	fresh_world.record_object_history = false
+	fresh_world._fresh_real_now_opt_in = true
 	fresh_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
 	fresh_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
 	root.add_child(fresh_world)
