@@ -1904,3 +1904,23 @@ static func _sky_date_checks(check: Callable) -> void:
 	var spring_jd: float = spring_time.resolve_jd_utc("summer", false, 0.0)
 	var spring_expected := SkyMath.julian_date(2026, 3, 28, 23, 30, 0.0, 0)
 	check.call(absf(spring_jd - spring_expected) < 1e-9, "Legacy hybrid at spring transition night_hour=0.5 lands 23:30 UTC previous day (got %.6f, want %.6f)" % [spring_jd, spring_expected])
+	# Authoritative vs presentation JD: pausing mid-drag freezes
+	# only the unshifted instant; cancelling while paused returns
+	# the exact pre-drag JD (no double shift, ever).
+	holder["unix"] = SkyMath.unix_from_calendar(2026, 1, 15, 23, 30, 0.0, 0)
+	var pause_time = SkyTime.new()
+	pause_time.real_now_provider = func() -> float: return float(holder["unix"])
+	pause_time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	pause_time.date_offset_days = 5
+	pause_time.set_clock_events("pause-drag", ev_cur, ev_prev, ev_next)
+	pause_time.clock_mode = "manual"
+	pause_time.set_manual_phase("night")
+	var pre_drag_jd: float = pause_time.resolve_jd_utc("summer", false, 0.0)
+	pause_time.live_preview_shift_days = 3.0
+	check.call(absf(pause_time.resolve_jd_utc("summer", false, 0.0) - (pre_drag_jd + 3.0)) < 1e-9 and absf(pause_time.resolve_authoritative_jd_utc("summer", false, 0.0) - pre_drag_jd) < 1e-9, "Preview shift applies only to the presentation JD")
+	pause_time.clock_paused = true
+	var paused_authoritative: float = pause_time.resolve_authoritative_jd_utc("summer", false, 0.0)
+	pause_time.live_preview_shift_days = 0.0
+	var after_cancel_jd: float = pause_time.resolve_jd_utc("summer", false, 0.0)
+	check.call(absf(paused_authoritative - pre_drag_jd) < 1.0 / 86400.0 and absf(after_cancel_jd - pre_drag_jd) < 1.0 / 86400.0, "Drag -> pause -> cancel returns the exact pre-drag JD (got %.6f s off)" % (absf(after_cancel_jd - pre_drag_jd) * 86400.0))
+	pause_time.clock_paused = false

@@ -199,9 +199,16 @@ func refresh_entry() -> void:
 				show = true
 	if not show and opened:
 		close()
+	var prev_visible := _entry_visible
+	var prev_rect := _entry_rect
 	_entry_visible = show
 	_entry_rect = _compute_entry_rect()
 	visible = _entry_visible or opened
+	# The entry moves without any input when the Planetarium star
+	# appears/hides (Night <-> manual Day): redraw at once so the
+	# Moon button never lingers at the stale rect.
+	if show != prev_visible or _entry_rect != prev_rect:
+		queue_redraw()
 	var dark_now: bool = world._appearance.dark if world != null and world.get("_appearance") != null else dark
 	if dark_now != dark:
 		dark = dark_now
@@ -290,6 +297,19 @@ func _cancel_preview() -> void:
 	var world := _world()
 	if world != null and world.has_method("cancel_sky_date_scrub"):
 		world.call("cancel_sky_date_scrub")
+
+
+## Main ended the preview underneath us (external clock mutation
+## or our own commit): drop the armed gesture without touching
+## Main again — the stale finger's release becomes foreign.
+func invalidate_preview() -> void:
+	_previewing = false
+	_scrubbing = false
+	_pointer = -2
+	_press_target = ""
+	_hold_dir = 0
+	_hold_repeats = 0
+	queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -520,10 +540,12 @@ func _release(pointer: int, point: Vector2, canceled: bool) -> bool:
 			_cancel_preview()
 		queue_redraw()
 		return true
-	if was_previewing:
+	if was_previewing and _world().has_method("is_sky_date_preview_active") and bool(_world().call("is_sky_date_preview_active")):
 		# Any normal release commits the previewed date, wherever
 		# the finger lands (inside or outside the original
-		# button/track): the preview can never strand.
+		# button/track): the preview can never strand. Guarded on
+		# Main still holding the preview — an external clock
+		# mutation may have ended (and invalidated) it already.
 		_world().call("set_sky_date_offset", _offset_for_date(_displayed_date()), false)
 		queue_redraw()
 		return true

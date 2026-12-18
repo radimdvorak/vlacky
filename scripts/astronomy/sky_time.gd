@@ -291,7 +291,23 @@ func drop_frozen() -> void:
 	_last_jd_utc = NAN
 
 
+## Presentation JD: the authoritative JD plus the live Sky Date
+## preview shift (whole days while the child drags/holds). The
+## shift is added ONLY here, at presentation time.
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
+	var authoritative := resolve_authoritative_jd_utc(season, season_auto, season_progress)
+	if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
+		return authoritative + live_preview_shift_days
+	return authoritative
+
+
+## The authoritative (unshifted) JD: what `_last_jd_utc` and
+## `_frozen_jd_utc` cache, what day progress/phase derivation must
+## use during a preview, and what a freeze captures — so pausing
+## mid-drag can never freeze a shifted instant or apply the shift
+## twice, and cancelling a preview while paused returns the exact
+## pre-drag instant.
+func resolve_authoritative_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
 	if _is_frozen():
 		if not _frozen_valid:
 			# Freeze at the last unfrozen instant, not at whatever the
@@ -310,11 +326,6 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 			# unpausing after a winter -> spring wrap during the pause
 			# never lands a year in the past.
 			_track_season(season, season_auto)
-		# A live Sky Date preview still moves the frozen sky by whole
-		# days (time itself stays paused); the settled date change
-		# re-anchors via drop_frozen() in Main's commit path.
-		if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
-			return _frozen_jd_utc + live_preview_shift_days
 		return _frozen_jd_utc
 	_frozen_valid = false
 	_last_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
@@ -361,8 +372,8 @@ func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress
 					result = base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
 			_:
 				result = _game_jd(season, season_auto, season_progress)
-	if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
-		result += live_preview_shift_days
+	# No preview shift here: the unfrozen resolver is authoritative
+	# only; `resolve_jd_utc` adds the shift at presentation time.
 	return result
 
 

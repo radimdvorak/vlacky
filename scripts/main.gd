@@ -275,6 +275,10 @@ var _sky_date_preview_active := false
 var _sky_date_preview_base_date: Array = []
 var _sky_date_preview_start_offset := 0
 var _sky_date_preview_start_mode := ""
+## Bumped whenever a preview ends (commit or cancel); the bar's
+## armed gesture is invalidated through the same notification, so
+## a stale finger can never commit a preview Main already ended.
+var _sky_date_preview_generation := 0
 var _sun_alt_prev := NAN
 var _sun_rising_prev := true
 var _day_refreshing := false
@@ -4157,9 +4161,29 @@ func sky_local_today_date() -> Array:
 ## shifted by the live scrub preview while one runs, otherwise the
 ## day clock's used date (today + session offset, floor included).
 func sky_displayed_date() -> Array:
-	if _sky_date_preview_active and not _sky_date_preview_base_date.is_empty():
-		return _shift_date(_sky_date_preview_base_date, roundi(sky_state.time.live_preview_shift_days))
-	return sky_state.time.clock_civil_date(_season, _season_auto, _season_progress_for_sky())
+	# During a preview the shown date rides the LIVE authoritative
+	# clock date plus the shift (never a date frozen at gesture
+	# start), so an automatic wrap mid-drag rolls the previewed
+	# date with it and the release commit lands on the exact
+	# rolled date with no backward jump.
+	var authoritative := sky_state.time.clock_civil_date(_season, _season_auto, _season_progress_for_sky())
+	if _sky_date_preview_active:
+		return _shift_date(authoritative, roundi(sky_state.time.live_preview_shift_days))
+	return authoritative
+
+
+func is_sky_date_preview_active() -> bool:
+	return _sky_date_preview_active
+
+
+## Ends the bar's armed gesture after Main ended the preview
+## (commit or external-mutation cancel): the bar drops its
+## pointer/hold state so the stale finger's release commits
+## nothing.
+func _notify_sky_date_bar_preview_ended() -> void:
+	_sky_date_preview_generation += 1
+	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("_notify_sky_date_preview_ended"):
+		view_mode._notify_sky_date_preview_ended(_sky_date_preview_generation)
 
 
 func is_sky_date_today() -> bool:
@@ -4203,10 +4227,13 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 		var target_noon := SkyMath.julian_date(int(target[0]), int(target[1]), int(target[2]), 12, 0, 0.0, 0)
 		time.live_preview_shift_days = target_noon - base_noon
 		return
+	var was_previewing := _sky_date_preview_active
 	_sky_date_preview_active = false
 	_sky_date_preview_base_date = []
 	_sky_date_preview_start_mode = ""
 	time.live_preview_shift_days = 0.0
+	if was_previewing:
+		_notify_sky_date_bar_preview_ended()
 	if sky_state.time_mode != "real_date_game_time":
 		sky_state.time_mode = "real_date_game_time"
 		if persistence_enabled:
@@ -4245,6 +4272,7 @@ func cancel_sky_date_scrub() -> void:
 	_sky_date_preview_base_date = []
 	_sky_date_preview_start_mode = ""
 	sky_state.time.live_preview_shift_days = 0.0
+	_notify_sky_date_bar_preview_ended()
 	if _refresh_day_light(true):
 		_apply_light_change()
 
@@ -4707,10 +4735,19 @@ func _refresh_day_light(force := false) -> bool:
 	if not _day_auto:
 		time.set_manual_phase(_day_phase, true)
 	if _day_auto and sky_state.time_mode in ["real", "custom"]:
-		var source_jd := sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+		# Authoritative (unshifted) JD for progress: a live date
+		# preview must never perturb the real/custom clock.
+		var source_jd := sky_state.resolve_authoritative_jd_utc(_season, _season_auto, _season_progress_for_sky())
 		_day_progress = time.progress_for_jd(source_jd)
 		time.set_clock_progress(_day_progress)
 	var jd := sky_state.resolve_jd_utc(_season, _season_auto, _season_progress_for_sky())
+	# The phase derivation below also reads the authoritative
+	# instant, so a preview scrubbing across a season can never
+	# flip the phase (or auto-exit the Planetarium for Day).
+	var authoritative_jd := jd
+	var sun_alt_authoritative := NAN
+	if _sky_date_preview_active:
+		authoritative_jd = sky_state.resolve_authoritative_jd_utc(_season, _season_auto, _season_progress_for_sky())
 	var sun: Dictionary = SunMoon.sun_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var moon: Dictionary = SunMoon.moon_state(jd, sky_state.latitude_deg, sky_state.longitude_deg)
 	var sun_alt := float(sun["alt_deg"])
@@ -4751,7 +4788,9 @@ func _refresh_day_light(force := false) -> bool:
 	world_state.day_light_sample = sample
 	var changed := false
 	if _day_auto:
-		var derived := DayLight.derive_phase(sun_alt, rising, _day_phase)
+		if not is_finite(sun_alt_authoritative):
+			sun_alt_authoritative = float(SunMoon.sun_state(authoritative_jd, sky_state.latitude_deg, sky_state.longitude_deg)["alt_deg"]) if authoritative_jd != jd else sun_alt
+		var derived := DayLight.derive_phase(sun_alt_authoritative, rising, _day_phase)
 		if derived != _day_phase:
 			world_state.set_day_phase(derived)
 			changed = true

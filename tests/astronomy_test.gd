@@ -583,6 +583,25 @@ func _sky_date_bar_checks() -> void:
 	await process_frame
 	bar.refresh_entry()
 	_check(bar.entry_shown(), "Astronomical sky brings the Sky Date entry back")
+	# Night -> manual Day while paused: the star hides and the
+	# Moon entry's rect moves up under the Environment button
+	# (refresh_entry redraws on the rect change).
+	var night_entry: Rect2 = bar.entry_rect()
+	_world.set_simulation_paused(true)
+	bar.refresh_entry()
+	_world._set_day_phase("day")
+	await process_frame
+	explorer.refresh_entry()
+	bar.refresh_entry()
+	var day_entry: Rect2 = bar.entry_rect()
+	var env_rect_now: Rect2 = view._env_button.get_global_rect()
+	_check(day_entry.position.y >= env_rect_now.end.y and day_entry.position.y < night_entry.position.y, "Manual Day (paused) moves the Moon entry up under Environment (day %s, night %s)" % [str(day_entry), str(night_entry)])
+	_world.set_simulation_paused(false)
+	_world._set_day_phase("night")
+	await process_frame
+	await process_frame
+	bar.refresh_entry()
+	_check(bar.entry_shown() and is_equal_approx(bar.entry_rect().position.y, night_entry.position.y), "Night again moves the Moon entry back under the star")
 	# Open by tapping the entry; the bottom row hides cleanly.
 	# A finger held on the scene when the card opens must be
 	# cleared (no camera drag / vehicle pick / HUD press leaks
@@ -657,6 +676,25 @@ func _sky_date_bar_checks() -> void:
 	_check(_world.sky_displayed_date() == [2026, 2, 20], "Scrub reaches Feb 20 before cancel (displayed %s)" % str(_world.sky_displayed_date()))
 	_touch(212, false, bar._track_point([2026, 2, 20]), true)
 	_check(not bar._scrubbing and bar._pointer == -2 and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 5, 20], "Touch cancel reverts the scrub to May 20 with no stale preview")
+	# Normal release after an automatic wrap while holding the
+	# track: the previewed date rides the live authoritative date,
+	# so the commit lands on the exact rolled date, no backward jump.
+	_world.reset_sky_date_today()
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	var wrap_press: Vector2 = bar._track_point([2026, 8, 20])
+	_touch(220, true, wrap_press)
+	_check(_world.sky_displayed_date() == [2026, 8, 20], "Held scrub previews Aug 20 before the wrap")
+	_world.advance_day_clock(1200.0)
+	_check(_world.sky_displayed_date() == [2026, 8, 22], "Previewed date rolls with the authoritative clock (displayed %s)" % str(_world.sky_displayed_date()))
+	var jd_held: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_touch(220, false, wrap_press)
+	var jd_committed: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 8, 22] and jd_committed >= jd_held - 3600.0 / 86400.0, "Release after wrap commits the rolled date with no backward JD jump (step %.1f s)" % ((jd_committed - jd_held) * 86400.0))
+	_world.reset_sky_date_today()
+	_world.set_day_auto(false, minutes_before)
+	_world._set_day_phase("day")
+	_world._set_day_phase("night")
 	# Hold-to-repeat: aged holds step deferred, release settles once.
 	_world.reset_sky_date_today()
 	_touch(213, true, bar.next_rect().get_center())
@@ -808,6 +846,29 @@ func _sky_date_bar_checks() -> void:
 	_world.set_sky_date_offset(5, true)
 	_world.set_sky_date_offset(5, false)
 	_check(state.time_mode == "real_date_game_time" and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "real_date_game_time", "Committed preview persists the hybrid mode exactly once")
+	# External mutation invalidates the bar's armed gesture: a
+	# scrub started from "game", then _set_day_phase, then the
+	# stale release must commit nothing and persist nothing.
+	state.time_mode = "game"
+	state.date_offset_days = 0
+	_world._sky_pref_source_key = _world._sky_preference_source_key()
+	GraphicsSettings.save_sky(persist_path, state.to_dict())
+	_world._day_events_key = ""
+	_world._apply_sky_preference()
+	await process_frame
+	await process_frame
+	bar.refresh_entry()
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	var gen_before: int = _world._sky_date_preview_generation
+	_touch(240, true, bar._track_point([2026, 8, 20]))
+	_check(bar._previewing and _world._sky_date_preview_active and state.time_mode == "game", "Scrub from game arms the preview without switching modes")
+	_world._set_day_phase("day")
+	_check(not _world._sky_date_preview_active and not bar._previewing and bar._pointer == -2 and _world._sky_date_preview_generation > gen_before, "External phase pick cancels the preview and invalidates the armed gesture")
+	_touch(240, false, bar._track_point([2026, 8, 20]))
+	_check(state.time_mode == "game" and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "game", "Stale release after invalidation commits and persists nothing")
+	bar.close()
+	_world._set_day_phase("night")
 	_world.persistence_enabled = false
 	_world.graphics_settings_path = "user://graphics.cfg"
 	DirAccess.remove_absolute(persist_path)

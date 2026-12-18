@@ -367,6 +367,14 @@ func close_date_bar() -> void:
 	_close_sky_date_bar()
 
 
+## Main ended the Sky Date preview (commit or external-mutation
+## cancel): drop the bar's armed gesture so its stale release
+## commits nothing.
+func _notify_sky_date_preview_ended(_generation: int) -> void:
+	if is_instance_valid(_sky_date_bar):
+		_sky_date_bar.invalidate_preview()
+
+
 func _close_sky_date_bar() -> void:
 	if is_instance_valid(_sky_date_bar) and _sky_date_bar.opened:
 		_sky_date_bar.close()

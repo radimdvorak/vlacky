@@ -143,6 +143,12 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 	return time.resolve_jd_utc(season, season_auto, season_progress)
 
 
+## The unshifted authoritative JD (no Sky Date preview shift):
+## for day-progress/phase derivation and clock bookkeeping.
+func resolve_authoritative_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
+	return time.resolve_authoritative_jd_utc(season, season_auto, season_progress)
+
+
 func advance(delta: float, simulation_paused: bool) -> void:
 	time.advance(delta, simulation_paused)
 
