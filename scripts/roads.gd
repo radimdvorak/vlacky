@@ -265,16 +265,27 @@ func resolve_signs(commit := true) -> void:
 ## Matches the saved traffic lights to the junctions of the network. `commit`
 ## drops the signals whose junction is gone or no longer valid and re-anchors
 ## the others, like resolve_signs.
+## Commit flag of the signal resolve in flight: a preview stroke resolves
+## with false, and the crossing rebuilds it triggers must not touch the
+## live controllers either (see RoadTraffic.sync_signals).
+var _signal_commit := true
+
+
+func signal_commit() -> bool:
+	return _signal_commit
+
+
 func resolve_traffic_lights(commit := true) -> void:
+	_signal_commit = commit
 	if traffic_lights.is_empty() and signal_nodes.is_empty() and model.traffic_light_marks.is_empty(): return
 	var found := TrafficLights.resolve(network, traffic_lights)
 	signal_nodes = found.nodes
 	if commit and found.records != traffic_lights: traffic_lights = found.records
 	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes)
 	if traffic_light_preview_node >= 0: _recompute_preview_marks()
-	if world != null and world._traffic != null: world._traffic.sync_signals()
+	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
 	refresh_signal_visuals()
-	refresh_pedestrian_signals()
+	refresh_pedestrian_signals(commit)
 
 
 ## Re-links the existing zebras to the signalized junctions and rebuilds
@@ -282,7 +293,7 @@ func resolve_traffic_lights(commit := true) -> void:
 ## emptiness check while no junction carries signals; called after the
 ## signals resolve and after the footpath crossings rebuild, and never
 ## recurses back into either.
-func refresh_pedestrian_signals() -> void:
+func refresh_pedestrian_signals(commit := true) -> void:
 	if signal_nodes.is_empty() and ped_signal_by_crossing.is_empty(): return
 	var ped_links := {"by_crossing": {}, "by_node": {}}
 	if world != null and world._walkways != null:
@@ -290,7 +301,7 @@ func refresh_pedestrian_signals() -> void:
 	ped_signal_by_crossing = ped_links.get("by_crossing", {})
 	ped_signal_by_node = ped_links.get("by_node", {})
 	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes, ped_links)
-	if world != null and world._traffic != null: world._traffic.sync_signals()
+	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
 	refresh_signal_visuals()
 
 
@@ -407,6 +418,11 @@ func apply_traffic_light(node: int, erase := false) -> Dictionary:
 ## A tap of the sign tool at a junction node. Returns whether anything changed.
 func apply_sign(node: int, kind: String) -> bool:
 	if node < 0 or node >= network.nodes.size() or network.nodes[node].ports.size() < 3: return false
+	var next := signs.duplicate(true)
+	var current = sign_nodes.get(node)
+	# Validate before mutating anything: a rejected placement at the sign
+	# limit must not erase the traffic lights of this junction either.
+	if current == null and kind in ["main", "stop"] and next.size() >= Signs.MAX_SIGNS: return false
 	# Priority signs and traffic lights never coexist at a junction: placing
 	# (or erasing with the sign eraser) removes the signals there.
 	var removed_signal := false
@@ -415,24 +431,16 @@ func apply_sign(node: int, kind: String) -> bool:
 		signal_next.remove_at(signal_nodes[node].index)
 		traffic_lights = signal_next
 		removed_signal = true
-	var next := signs.duplicate(true)
-	var current = sign_nodes.get(node)
 	var options := Signs.pairs(Signs.arms(network, node))
 	match kind:
 		"main":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS:
-					if removed_signal: resolve_traffic_lights()
-					return false
 				next.append(Signs.record(network, node, options[0], false))
 			else:
 				var at := options.find(current.main) if options.has(current.main) else options.find([current.main[1], current.main[0]])
 				next[current.index] = Signs.record(network, node, options[(at + 1) % options.size()], current.stop)
 		"stop":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS:
-					if removed_signal: resolve_traffic_lights()
-					return false
 				next.append(Signs.record(network, node, options[0], true))
 			else: next[current.index].stop = not current.stop
 		"erase":
@@ -461,6 +469,7 @@ func refresh(rebuild_network := true, refresh_walkways := true, road_preview := 
 	# depends on its banks; only the derived picture is rebuilt here. A preview
 	# stroke is not worth a full crossing rebuild on every finger move.
 	if refresh_walkways and world._walkways != null: world._walkways.refresh_crossings()
+	_signal_commit = true
 	queue_redraw()
 
 

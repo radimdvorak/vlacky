@@ -128,6 +128,9 @@ func _run() -> void:
 	_group_begin("_traffic_light_pedestrian_view_checks")
 	await _traffic_light_pedestrian_view_checks()
 	_group_end()
+	_group_begin("_traffic_light_lod_checks")
+	await _traffic_light_lod_checks()
+	_group_end()
 	await _finish()
 
 
@@ -756,6 +759,84 @@ func _traffic_light_pedestrian_view_checks() -> void:
 	await process_frame
 
 
+## LOD ranges and lens chunking (P2-6): with LOD on, the static levels are
+## strictly complementary ([0,22) and [22,56)); with LOD off the single
+## level spans [0,56). The live lens batches are chunked by the same CELL
+## as the static posts, with the cell AABB and the same range end, so two
+## distant junctions cull their lenses exactly with their posts.
+func _traffic_light_lod_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_season: String = state.season
+	_world._traffic.set_process(false)
+	_world._roads.replace([
+		PackedVector2Array([Vector2(140, 360), Vector2(1140, 360)]),
+		PackedVector2Array([Vector2(640, 110), Vector2(640, 610)]),
+		PackedVector2Array([Vector2(3140, 360), Vector2(4140, 360)]),
+		PackedVector2Array([Vector2(3640, 110), Vector2(3640, 610)]),
+	])
+	var first := TrafficLights.junction_at(_world._roads.network, Vector2(640, 360), 24.0)
+	var second := TrafficLights.junction_at(_world._roads.network, Vector2(3640, 360), 24.0)
+	_world._roads.apply_traffic_light(first)
+	_world._roads.apply_traffic_light(second)
+	_world._traffic.adopt_network()
+	_check(state.traffic_light_marks.size() == 8, "LOD scene derives eight vehicle marks at two distant junctions")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var statics_ok := true
+	var static_origins: Dictionary = {}
+	var lens_origins: Dictionary = {}
+	var lens_nodes := 0
+	var lens_range_ok := true
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"):
+			var lod := int(instance.get_meta("traffic_lights_lod"))
+			if lod == 0:
+				statics_ok = statics_ok and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 22.0
+			else:
+				statics_ok = statics_ok and instance.visibility_range_begin == 22.0 and instance.visibility_range_end == 56.0
+			static_origins[instance.custom_aabb.position] = true
+		if instance.has_meta("traffic_lights_lens"):
+			lens_nodes += 1
+			lens_range_ok = lens_range_ok and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 56.0
+			lens_origins[instance.custom_aabb.position] = true
+	_check(statics_ok, "With LOD on, LOD 0 is [0,22) and LOD 1 is [22,56), strictly complementary")
+	var cells: Array = view._traffic_light_rig.get("cells", [])
+	var entries_total := 0
+	var batches_ok := true
+	for cell_rig in cells:
+		entries_total += cell_rig.get("entries", []).size()
+		for mesh in cell_rig.get("meshes", []):
+			batches_ok = batches_ok and mesh.instance_count == cell_rig.get("entries", []).size()
+	_check(cells.size() >= 2 and entries_total == 8 and batches_ok, "Lens batches are chunked per CELL across the two junctions (%d cells)" % cells.size())
+	_check(lens_nodes == 3 * cells.size() and lens_range_ok, "Every lens cell has three colour batches ending at SIGNAL_RANGE")
+	var origins_match: bool = lens_origins.size() == static_origins.size()
+	for cell_origin in static_origins.keys():
+		origins_match = origins_match and lens_origins.has(cell_origin)
+	_check(origins_match, "Lens cells use the exact AABBs of the static post cells")
+	view.model_lod_enabled = false
+	await view.rebuild(state)
+	view.sync()
+	var single_ok := true
+	var saw_lod := false
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"):
+			saw_lod = true
+			single_ok = single_ok and int(instance.get_meta("traffic_lights_lod")) == 0 and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 56.0
+	_check(saw_lod and single_ok, "With LOD off, the single level spans [0,56)")
+	view.queue_free()
+	_world._roads.apply_traffic_light(first, true)
+	_world._roads.apply_traffic_light(second, true)
+	_world._roads.replace(saved_paths)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
 ## The published ped_green must drive the 3D figures exactly: red
 ## standing figures while red (own phase and every transition), green
 ## walking figures while green, through forced publishes and a stepped
@@ -825,8 +906,10 @@ func _tl_ped_counts(view) -> Array:
 func _tl_counts(view) -> Array:
 	var counts := [0, 0, 0]
 	if view._traffic_light_rig.is_empty(): return counts
-	var meshes: Array = view._traffic_light_rig.meshes
-	for i in 3: counts[i] = meshes[i].visible_instance_count
+	for cell_rig in view._traffic_light_rig.get("cells", []):
+		var meshes: Array = cell_rig.get("meshes", [])
+		for i in 3:
+			if i < meshes.size(): counts[i] += meshes[i].visible_instance_count
 	return counts
 
 

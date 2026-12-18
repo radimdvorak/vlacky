@@ -692,6 +692,16 @@ func _step(item, spot: Dictionary, points: Array, index: int) -> void:
 	if world._walkways != null and world._walkways.rail_wait(item.global_position, world._cargo_layer.to_global(target)):
 		item.walk_to(item.position, 0.15, func() -> void: _step(item, spot, points, index))
 		return
+	# A long approach step towards a linked zebra stops at the curb first,
+	# so the permission below is always checked right at the curb — never
+	# authorized from far away before the light has a chance to turn red.
+	if world._walkways != null:
+		var curb_stop: Vector2 = world._walkways.pedestrian_curb_stop(item.global_position, world._cargo_layer.to_global(target))
+		if curb_stop.is_finite():
+			var stop_local: Vector2 = world._cargo_layer.to_local(curb_stop)
+			var stop_duration := maxf(item.position.distance_to(stop_local) / WALK_SPEED, 0.05)
+			item.walk_to(stop_local, stop_duration, func() -> void: _step(item, spot, points, index))
+			return
 	# A pedestrian signal showing red at a signalized zebra: wait calmly at
 	# the curb (the wait refreshes its demand every 0.15 s), never on the road.
 	if world._walkways != null and world._walkways.pedestrian_signal_wait(item.global_position, world._cargo_layer.to_global(target)):

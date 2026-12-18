@@ -1765,6 +1765,7 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			_dragged_car.parked_slot = -1
 			_dragged_car.road = -1
 			_dragged_car.turn = {}
+			_dragged_car.turn_node = -1
 			_dragged_car.stopped = true
 			_dragged_car.speed = 0
 			_update_car_drag(_screen_to_world(screen_pos))

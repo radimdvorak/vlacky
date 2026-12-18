@@ -1,9 +1,9 @@
 extends RefCounted
 ## Traffic lights in 3D: a chunky toy signal post facing the approaching
 ## driver, built like the junction signs (sign_models.gd) with two LOD levels
-## in cell-chunked MultiMeshes. The lit lenses are three shared unshaded
-## MultiMesh batches for the whole world (no dynamic light sources); their
-## instances are rewritten only when the live aspects change.
+## in cell-chunked MultiMeshes. The lit lenses are unshaded MultiMesh batches
+## chunked by the same cells (no dynamic light sources); their instances
+## are rewritten only when the live aspects change.
 const SCALE := 0.02
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Batches are split by square cells of this size (3D units), like the signs.
@@ -47,12 +47,13 @@ const PED_UNLIT := [Color("63322d"), Color("2c4a34")]
 
 
 ## Builds the static posts of `marks` (traffic_lights.gd) under `parent` and
-## the live lens rig. Returns the rig dictionary for `sync_lights`: shared
-## per-colour MultiMeshes plus, per mark, its junction node and precomputed
-## lens transforms ("entries"/"meshes" for the vehicle posts,
-## "ped_entries"/"ped_meshes" for the pedestrian posts). The pedestrian
-## live batches (two shared figure MultiMeshes) are allocated only while
-## pedestrian marks exist, so a world without them pays no extra draw
+## the live lens rig. Returns the rig dictionary for `sync_lights`: "cells"
+## holds one rig per spatial CELL (the same chunking as the static posts),
+## each with per-colour lens MultiMeshes and its marks' junction nodes and
+## precomputed lens transforms; the flattened "entries"/"meshes" (and
+## "ped_*") keys aggregate every cell for tools. The pedestrian live
+## batches (two figure MultiMeshes per cell) are allocated only in cells
+## with pedestrian marks, so a world without them pays no extra draw
 ## calls at all.
 static func build(parent: Node3D, marks: Array, winter: bool, material: Material, cache: Dictionary, lod_enabled: bool) -> Dictionary:
 	var vehicle_marks: Array = []
@@ -84,73 +85,119 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				instance.multimesh = batch
 				instance.material_override = material
 				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				# Strictly complementary ranges: with LOD on, LOD 0 covers
+				# [0, LOD1_BEGIN) and LOD 1 [LOD1_BEGIN, SIGNAL_RANGE); with
+				# LOD off the single level covers the whole range.
 				instance.visibility_range_begin = LOD1_BEGIN if lod == 1 else 0.0
-				instance.visibility_range_end = SIGNAL_RANGE
+				instance.visibility_range_end = LOD1_BEGIN if lod == 0 and lod_enabled else SIGNAL_RANGE
+				instance.custom_aabb = _cell_aabb(cell)
 				instance.set_meta("traffic_lights_lod", lod)
 				instance.set_meta("traffic_lights_kind", kind)
 				parent.add_child(instance)
 	if not cache.has("vehicle/lens"): cache["vehicle/lens"] = lens_mesh()
 	var lens_mesh_shared: ArrayMesh = cache["vehicle/lens"]
+	# The lit lenses are chunked by the same CELL as the static posts: one
+	# set of per-colour batches per cell, each with the cell's AABB and the
+	# same visibility_range_end, so a junction's lenses cull at exactly the
+	# distance boundary of its posts.
+	var vehicle_by_cell: Dictionary = {}
+	for mark in vehicle_marks:
+		var key := Vector2i((mark.position * SCALE / CELL).floor())
+		if not vehicle_by_cell.has(key): vehicle_by_cell[key] = []
+		vehicle_by_cell[key].append(mark)
+	var ped_by_cell: Dictionary = {}
+	for mark in pedestrian_marks:
+		var key := Vector2i((mark.position * SCALE / CELL).floor())
+		if not ped_by_cell.has(key): ped_by_cell[key] = []
+		ped_by_cell[key].append(mark)
+	var cell_keys: Array = []
+	for key in vehicle_by_cell.keys():
+		if key not in cell_keys: cell_keys.append(key)
+	for key in ped_by_cell.keys():
+		if key not in cell_keys: cell_keys.append(key)
+	cell_keys.sort_custom(func(a, b): return a.x < b.x or (a.x == b.x and a.y < b.y))
+	var cells: Array = []
 	var meshes: Array = []
 	var nodes: Array = []
-	for color in 3:
-		var mat_key := "lens/%d" % color
-		if not cache.has(mat_key): cache[mat_key] = _lens_material(LIT[color])
-		var batch := MultiMesh.new()
-		batch.transform_format = MultiMesh.TRANSFORM_3D
-		batch.mesh = lens_mesh_shared
-		batch.instance_count = vehicle_marks.size()
-		batch.visible_instance_count = 0
-		var instance := MultiMeshInstance3D.new()
-		instance.multimesh = batch
-		instance.material_override = cache[mat_key]
-		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		instance.visibility_range_begin = 0.0
-		instance.visibility_range_end = SIGNAL_RANGE
-		instance.set_meta("traffic_lights_lens", color)
-		parent.add_child(instance)
-		meshes.append(batch)
-		nodes.append(instance)
 	var ped_meshes: Array = []
 	var ped_nodes: Array = []
-	var ped_entries: Array = []
-	if not pedestrian_marks.is_empty():
-		for color in 2:
-			var mesh_key := "pedestrian/lens/%d" % color
-			if not cache.has(mesh_key): cache[mesh_key] = ped_lens_mesh(color == 1, LIT[0] if color == 0 else LIT[2])
-			var mat_key := "ped_lens/%d" % color
-			if not cache.has(mat_key): cache[mat_key] = _ped_lens_material(LIT[0] if color == 0 else LIT[2])
-			var batch := MultiMesh.new()
-			batch.transform_format = MultiMesh.TRANSFORM_3D
-			batch.mesh = cache[mesh_key]
-			batch.instance_count = pedestrian_marks.size()
-			batch.visible_instance_count = 0
-			var instance := MultiMeshInstance3D.new()
-			instance.multimesh = batch
-			instance.material_override = cache[mat_key]
-			instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			instance.visibility_range_begin = 0.0
-			instance.visibility_range_end = SIGNAL_RANGE
-			instance.set_meta("traffic_lights_ped_lens", color)
-			parent.add_child(instance)
-			ped_meshes.append(batch)
-			ped_nodes.append(instance)
-		for mark in pedestrian_marks:
-			var base := frame(mark)
-			var xforms: Array = []
-			for color in 2:
-				xforms.append(base * Transform3D(Basis.IDENTITY.scaled(Vector3(1.45, 1.45, 1.0)), Vector3(0.0, PED_LENS_Y[color], PED_FRONT_Z + 0.004)))
-			ped_entries.append({"node": int(mark.node), "crossing_index": int(mark.get("crossing_index", -1)), "xforms": xforms})
 	var entries: Array = []
-	for mark in vehicle_marks:
-		var base := frame(mark)
-		var xforms: Array = []
-		for color in 3:
-			# The lit dome stands a little proud of its unlit disc (scaled up
-			# past it) so the active aspect still reads from a steep overview.
-			xforms.append(base * Transform3D(Basis.IDENTITY.scaled(Vector3(1.18, 1.18, 1.3)), Vector3(0.0, LENS_Y[color], FRONT_Z)))
-		entries.append({"node": int(mark.node), "arm": int(mark.arm), "xforms": xforms})
-	return {"entries": entries, "meshes": meshes, "nodes": nodes, "ped_entries": ped_entries, "ped_meshes": ped_meshes, "ped_nodes": ped_nodes}
+	var ped_entries: Array = []
+	for cell in cell_keys:
+		var cell_rig := {"cell": cell, "meshes": [], "nodes": [], "ped_meshes": [], "ped_nodes": [], "entries": [], "ped_entries": []}
+		var cell_vehicle: Array = vehicle_by_cell.get(cell, [])
+		if not cell_vehicle.is_empty():
+			for color in 3:
+				var mat_key := "lens/%d" % color
+				if not cache.has(mat_key): cache[mat_key] = _lens_material(LIT[color])
+				var batch := MultiMesh.new()
+				batch.transform_format = MultiMesh.TRANSFORM_3D
+				batch.mesh = lens_mesh_shared
+				batch.instance_count = cell_vehicle.size()
+				batch.visible_instance_count = 0
+				var instance := MultiMeshInstance3D.new()
+				instance.multimesh = batch
+				instance.material_override = cache[mat_key]
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				instance.visibility_range_begin = 0.0
+				instance.visibility_range_end = SIGNAL_RANGE
+				instance.custom_aabb = _cell_aabb(cell)
+				instance.set_meta("traffic_lights_lens", color)
+				parent.add_child(instance)
+				cell_rig.meshes.append(batch)
+				cell_rig.nodes.append(instance)
+				meshes.append(batch)
+				nodes.append(instance)
+			for mark in cell_vehicle:
+				var base := frame(mark)
+				var xforms: Array = []
+				for color in 3:
+					# The lit dome stands a little proud of its unlit disc (scaled up
+					# past it) so the active aspect still reads from a steep overview.
+					xforms.append(base * Transform3D(Basis.IDENTITY.scaled(Vector3(1.18, 1.18, 1.3)), Vector3(0.0, LENS_Y[color], FRONT_Z)))
+				var entry := {"node": int(mark.node), "arm": int(mark.arm), "xforms": xforms}
+				cell_rig.entries.append(entry)
+				entries.append(entry)
+		var cell_ped: Array = ped_by_cell.get(cell, [])
+		if not cell_ped.is_empty():
+			for color in 2:
+				var mesh_key := "pedestrian/lens/%d" % color
+				if not cache.has(mesh_key): cache[mesh_key] = ped_lens_mesh(color == 1, LIT[0] if color == 0 else LIT[2])
+				var mat_key := "ped_lens/%d" % color
+				if not cache.has(mat_key): cache[mat_key] = _ped_lens_material(LIT[0] if color == 0 else LIT[2])
+				var batch := MultiMesh.new()
+				batch.transform_format = MultiMesh.TRANSFORM_3D
+				batch.mesh = cache[mesh_key]
+				batch.instance_count = cell_ped.size()
+				batch.visible_instance_count = 0
+				var instance := MultiMeshInstance3D.new()
+				instance.multimesh = batch
+				instance.material_override = cache[mat_key]
+				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				instance.visibility_range_begin = 0.0
+				instance.visibility_range_end = SIGNAL_RANGE
+				instance.custom_aabb = _cell_aabb(cell)
+				instance.set_meta("traffic_lights_ped_lens", color)
+				parent.add_child(instance)
+				cell_rig.ped_meshes.append(batch)
+				cell_rig.ped_nodes.append(instance)
+				ped_meshes.append(batch)
+				ped_nodes.append(instance)
+			for mark in cell_ped:
+				var base := frame(mark)
+				var xforms: Array = []
+				for color in 2:
+					xforms.append(base * Transform3D(Basis.IDENTITY.scaled(Vector3(1.45, 1.45, 1.0)), Vector3(0.0, PED_LENS_Y[color], PED_FRONT_Z + 0.004)))
+				var entry := {"node": int(mark.node), "crossing_index": int(mark.get("crossing_index", -1)), "xforms": xforms}
+				cell_rig.ped_entries.append(entry)
+				ped_entries.append(entry)
+		cells.append(cell_rig)
+	return {"cells": cells, "entries": entries, "meshes": meshes, "nodes": nodes, "ped_entries": ped_entries, "ped_meshes": ped_meshes, "ped_nodes": ped_nodes}
+
+
+## The AABB of one spatial cell batch (CELL square, post height tall).
+static func _cell_aabb(cell: Vector2i) -> AABB:
+	return AABB(Vector3(cell.x * CELL, 0.0, cell.y * CELL), Vector3(CELL, 1.0, CELL))
 
 
 ## Rewrites the lit lens instances from the live aspects. `aspects_by_node`
@@ -159,63 +206,65 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 ## that junction's posts; a missing entry falls back to red. Runs only when
 ## the aspect revision moved, and allocates no containers.
 static func sync_lights(rig: Dictionary, aspects_by_node: Dictionary) -> void:
-	if rig.is_empty() or (not rig.has("entries") and not rig.has("ped_entries")): return
-	var entries: Array = rig.get("entries", [])
-	var meshes: Array = rig.get("meshes", [])
-	var reds := 0
-	var yellows := 0
-	var greens := 0
-	for i in entries.size():
-		var entry: Dictionary = entries[i]
-		var aspect := TrafficLights.ASPECT_RED
-		var published = aspects_by_node.get(entry.node)
-		if published is Dictionary:
-			var arms = published.get("aspects")
-			if arms is PackedInt32Array and entry.arm >= 0 and entry.arm < arms.size(): aspect = arms[entry.arm]
-		elif published is int:
-			aspect = published
-		var xforms: Array = entry.xforms
-		match aspect:
-			TrafficLights.ASPECT_RED_YELLOW:
-				meshes[0].set_instance_transform(reds, xforms[0])
-				reds += 1
-				meshes[1].set_instance_transform(yellows, xforms[1])
-				yellows += 1
-			TrafficLights.ASPECT_GREEN:
-				meshes[2].set_instance_transform(greens, xforms[2])
-				greens += 1
-			TrafficLights.ASPECT_YELLOW:
-				meshes[1].set_instance_transform(yellows, xforms[1])
-				yellows += 1
-			_:
-				meshes[0].set_instance_transform(reds, xforms[0])
-				reds += 1
-	meshes[0].visible_instance_count = reds
-	meshes[1].visible_instance_count = yellows
-	meshes[2].visible_instance_count = greens
-	# Pedestrian figures in the same pass: the red standing figure while
-	# the crossing is red, the green walking figure while it is green; a
-	# missing entry falls back to red, like the vehicle aspects.
-	var ped_entries: Array = rig.get("ped_entries", [])
-	var ped_meshes: Array = rig.get("ped_meshes", [])
-	if ped_meshes.size() == 2:
-		var ped_reds := 0
-		var ped_greens := 0
-		for i in ped_entries.size():
-			var entry: Dictionary = ped_entries[i]
-			var green := false
-			var published = aspects_by_node.get(entry.node)
-			if published is Dictionary and published.has("ped_green"):
-				green = bool(published.ped_green.get(entry.crossing_index, false))
-			var xforms: Array = entry.xforms
-			if green:
-				ped_meshes[1].set_instance_transform(ped_greens, xforms[1])
-				ped_greens += 1
-			else:
-				ped_meshes[0].set_instance_transform(ped_reds, xforms[0])
-				ped_reds += 1
-		ped_meshes[0].visible_instance_count = ped_reds
-		ped_meshes[1].visible_instance_count = ped_greens
+	if rig.is_empty(): return
+	for cell_rig in rig.get("cells", []):
+		var entries: Array = cell_rig.get("entries", [])
+		var meshes: Array = cell_rig.get("meshes", [])
+		if meshes.size() == 3:
+			var reds := 0
+			var yellows := 0
+			var greens := 0
+			for i in entries.size():
+				var entry: Dictionary = entries[i]
+				var aspect := TrafficLights.ASPECT_RED
+				var published = aspects_by_node.get(entry.node)
+				if published is Dictionary:
+					var arms = published.get("aspects")
+					if arms is PackedInt32Array and entry.arm >= 0 and entry.arm < arms.size(): aspect = arms[entry.arm]
+				elif published is int:
+					aspect = published
+				var xforms: Array = entry.xforms
+				match aspect:
+					TrafficLights.ASPECT_RED_YELLOW:
+						meshes[0].set_instance_transform(reds, xforms[0])
+						reds += 1
+						meshes[1].set_instance_transform(yellows, xforms[1])
+						yellows += 1
+					TrafficLights.ASPECT_GREEN:
+						meshes[2].set_instance_transform(greens, xforms[2])
+						greens += 1
+					TrafficLights.ASPECT_YELLOW:
+						meshes[1].set_instance_transform(yellows, xforms[1])
+						yellows += 1
+					_:
+						meshes[0].set_instance_transform(reds, xforms[0])
+						reds += 1
+			meshes[0].visible_instance_count = reds
+			meshes[1].visible_instance_count = yellows
+			meshes[2].visible_instance_count = greens
+		# Pedestrian figures in the same pass: the red standing figure while
+		# the crossing is red, the green walking figure while it is green; a
+		# missing entry falls back to red, like the vehicle aspects.
+		var ped_entries: Array = cell_rig.get("ped_entries", [])
+		var ped_meshes: Array = cell_rig.get("ped_meshes", [])
+		if ped_meshes.size() == 2:
+			var ped_reds := 0
+			var ped_greens := 0
+			for i in ped_entries.size():
+				var entry: Dictionary = ped_entries[i]
+				var green := false
+				var published = aspects_by_node.get(entry.node)
+				if published is Dictionary and published.has("ped_green"):
+					green = bool(published.ped_green.get(entry.crossing_index, false))
+				var xforms: Array = entry.xforms
+				if green:
+					ped_meshes[1].set_instance_transform(ped_greens, xforms[1])
+					ped_greens += 1
+				else:
+					ped_meshes[0].set_instance_transform(ped_reds, xforms[0])
+					ped_reds += 1
+			ped_meshes[0].visible_instance_count = ped_reds
+			ped_meshes[1].visible_instance_count = ped_greens
 
 
 ## Stands at the mark; the housing front (+Z) looks out along the arm.

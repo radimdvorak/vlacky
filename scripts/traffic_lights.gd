@@ -16,7 +16,7 @@ const SIDE := 34.0
 ## A post closer than this to another arm's centre line slides out along its
 ## own arm, so it never stands on the neighbouring road.
 const CLEAR_ROAD := 34.0
-const MAX_SLIDE := 76.0
+const MAX_SLIDE := 120.0
 ## Vehicle aspects shown to drivers.
 const ASPECT_RED := 0
 const ASPECT_RED_YELLOW := 1
@@ -48,6 +48,10 @@ const PED_DEMAND_HOLD := 0.6
 ## All-red waits at most this long for a pedestrian to finish a zebra, so a
 ## halted figure can never lock the junction forever.
 const ALL_RED_MAX_PED := 4.0
+## All-red waits at most this long for a vehicle to clear the junction, so a
+## stopped or stalled vehicle mid-turn can never freeze the controller.
+## The stopped vehicle itself still blocks every path physically.
+const ALL_RED_MAX := 5.0
 ## A vehicle this close to the stop line at this speed during the first half
 ## of yellow may still commit to entering the junction.
 const YELLOW_COMMIT_DIST := 16.0
@@ -87,6 +91,11 @@ static func validate_junction(network, node: int) -> Dictionary:
 			if dot >= 0.94: return {"valid": false, "reason": "degenerate"}
 			if absf(dot) < 0.866: has_open_pair = true
 	if not has_open_pair: return {"valid": false, "reason": "degenerate"}
+	# Every arm must place its signal post clear of the neighbouring roads
+	# within the slide limit (see _post_at); an acute fork whose post can
+	# only stand on the next road makes the junction degenerate.
+	for i in ports.size():
+		if not _post_at(network, node, i).clear: return {"valid": false, "reason": "degenerate"}
 	return {"valid": true, "reason": ""}
 
 
@@ -212,7 +221,8 @@ static func resolve(network, records: Array) -> Dictionary:
 ## The resolved layout of one signalized junction.
 static func _junction_info(network, node: int) -> Dictionary:
 	var ports: Array = network.nodes[node].ports
-	var groups := phase_groups(arms(network, node))
+	var axes := arms(network, node)
+	var groups := phase_groups(axes)
 	var arm_group := PackedInt32Array()
 	arm_group.resize(ports.size())
 	for g in groups.size():
@@ -225,7 +235,7 @@ static func _junction_info(network, node: int) -> Dictionary:
 		keys.append(key)
 		lane_to_arm[key] = i
 		lane_to_group[key] = arm_group[i]
-	return {"position": network.nodes[node].position, "groups": groups, "arm_group": arm_group, "keys": keys, "lane_to_arm": lane_to_arm, "lane_to_group": lane_to_group}
+	return {"position": network.nodes[node].position, "axes": axes, "groups": groups, "arm_group": arm_group, "keys": keys, "lane_to_arm": lane_to_arm, "lane_to_group": lane_to_group}
 
 
 ## Links each existing zebra crossing to at most one signalized junction:
@@ -287,18 +297,10 @@ static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {})
 		var info: Dictionary = signal_nodes[id]
 		var ports: Array = network.nodes[id].ports
 		for i in ports.size():
-			var port: Dictionary = ports[i]
-			var edge: Dictionary = network.edges[port.edge]
-			var limit := minf(MAX_SLIDE, edge.length * 0.48)
-			var along := minf(ALONG, limit)
-			var frame := _post_frame(network, port, along)
-			var position := _post_position(frame, port.direction)
-			while along < limit and _near_other_arm(network, id, i, position):
-				along = minf(limit, along + 4.0)
-				frame = _post_frame(network, port, along)
-				position = _post_position(frame, port.direction)
-			var outward: Vector2 = frame.x.normalized() * port.direction
-			result.append({"id": result.size(), "node": id, "arm": i, "group": info.arm_group[i], "kind": "vehicle", "position": position, "facing": outward, "junction": network.nodes[id].position})
+			var placed := _post_at(network, id, i)
+			var frame: Transform2D = placed.frame
+			var outward: Vector2 = frame.x.normalized() * ports[i].direction
+			result.append({"id": result.size(), "node": id, "arm": i, "group": info.arm_group[i], "kind": "vehicle", "position": placed.position, "facing": outward, "junction": network.nodes[id].position})
 	var by_crossing: Dictionary = ped_links.get("by_crossing", {}) if not ped_links.is_empty() else {}
 	if not by_crossing.is_empty():
 		var ordered: Array = []
@@ -319,6 +321,24 @@ static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {})
 				var pos: Vector2 = crossing.point + across * PED_SIDE * side_sign + axis * sign_offset
 				result.append({"id": result.size(), "node": entry.node, "arm": entry.arm, "group": int(link.get("group", -1)), "crossing_index": entry.crossing_index, "kind": "pedestrian", "position": pos, "facing": -across * side_sign, "junction": network.nodes[entry.node].position})
 	return result
+
+
+## Where the signal post of arm `i` stands: at ALONG from the junction, slid
+## out along its own arm (bounded by MAX_SLIDE and half the edge) until clear
+## of every neighbouring road. Returns {"position", "frame", "along",
+## "limit", "clear"}; "clear" is false when no spot within the limit is clear.
+static func _post_at(network, node: int, i: int) -> Dictionary:
+	var port: Dictionary = network.nodes[node].ports[i]
+	var edge: Dictionary = network.edges[port.edge]
+	var limit := minf(MAX_SLIDE, edge.length * 0.48)
+	var along := minf(ALONG, limit)
+	var frame := _post_frame(network, port, along)
+	var position := _post_position(frame, port.direction)
+	while along < limit and _near_other_arm(network, node, i, position):
+		along = minf(limit, along + 4.0)
+		frame = _post_frame(network, port, along)
+		position = _post_position(frame, port.direction)
+	return {"position": position, "frame": frame, "along": along, "limit": limit, "clear": not _near_other_arm(network, node, i, position)}
 
 
 ## The road frame `along` px from the junction along one of its arms.
