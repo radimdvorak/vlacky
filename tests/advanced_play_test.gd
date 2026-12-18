@@ -3192,12 +3192,12 @@ func _world_reset() -> void:
 	_control_tap(Action.RESET)
 	await process_frame
 	await process_frame
-	_check(toolbar.reset_pending and Main.HistoryState.capture(_world) == before, "Reset first asks and preserves entire world")
+	_check(toolbar.reset_pending and without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(before), "Reset first asks and preserves entire world")
 	_control_tap(Action.TRACK)
 	_stroke([Vector2(100, 200), Vector2(500, 200)])
 	_world._pan_world(Vector2(500, 200))
 	_world._zoom_at(Vector2(640, 300), 0.8)
-	_check(Main.HistoryState.capture(_world) == before and _world._camera.position == old_position and _world._camera.zoom == old_zoom, "Confirmation blocks world editing and navigation")
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(before) and _world._camera.position == old_position and _world._camera.zoom == old_zoom, "Confirmation blocks world editing and navigation")
 	var confirm: Vector2 = toolbar._buttons[Action.CONFIRM_RESET].get_global_rect().get_center()
 	_mouse(true, confirm)
 	var outside := Vector2(20, 120)
@@ -3207,7 +3207,7 @@ func _world_reset() -> void:
 	_mouse(false, outside)
 	_check(toolbar.reset_pending and not _world._tracks.is_empty(), "Dragging off confirmation does not reset")
 	_control_tap(Action.CANCEL_RESET, true)
-	_check(not toolbar.reset_pending and Main.HistoryState.capture(_world) == before, "Touch cancel preserves the world")
+	_check(not toolbar.reset_pending and without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(before), "Touch cancel preserves the world")
 	_control_tap(Action.WORLD)
 	await process_frame
 	_control_tap(Action.RESET)
@@ -3222,7 +3222,7 @@ func _world_reset() -> void:
 	_check(_world._switches.is_empty() and _world._features.is_empty() and _world._loose_wagons.is_empty() and not _world._evening, "Reset also clears junctions, scenery, loose wagons and evening")
 	_check(_world._camera.position == Vector2.ZERO and _world._camera.zoom == Vector2.ONE and _world._tool == Action.HAND and _world._color_i == 0 and _world._smoke._puffs.is_empty(), "Reset starts at fresh view, tool, colors and smoke")
 	_control_tap(Action.UNDO)
-	_check(Main.HistoryState.capture(_world) == before, "One undo restores all reset objects and loaded wagon identities")
+	_check(without_sky_clock(Main.HistoryState.capture(_world)) == without_sky_clock(before), "One undo restores all reset objects and loaded wagon identities")
 	_check(_world._camera.position == old_position and _world._camera.zoom == old_zoom, "Undo reset also restores previous view")
 	_control_tap(Action.REDO)
 	_check(_world._tracks.is_empty() and _world._camera.position == Vector2.ZERO, "Redo reapplies reset and fresh view")

@@ -164,6 +164,17 @@ func _check(ok: bool, label: String) -> void:
 		push_error("[%s] %s" % [_current_scenario, label])
 
 
+## History captures carry the live day-clock position (history-only
+## sky keys) for exact paused-undo restoration; that clock advances
+## while nothing else changes, so scene-equality oracles compare
+## captures with the two clock keys erased.
+static func without_sky_clock(state: Dictionary) -> Dictionary:
+	var copy := state.duplicate()
+	copy.erase("sky_day_progress")
+	copy.erase("sky_manual_elapsed")
+	return copy
+
+
 func _tool(action: int) -> void:
 	_world._toolbar.activate(action)
 

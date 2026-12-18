@@ -6228,7 +6228,15 @@ func _commit_object_action() -> void:
 	_request_save()
 	if not _action_before.is_empty():
 		var after := HistoryState.capture(self)
-		if _action_before != after:
+		# The history-only day-clock keys advance with time alone;
+		# they must never turn a no-op action into an undoable frame.
+		var before_cmp := _action_before.duplicate()
+		before_cmp.erase("sky_day_progress")
+		before_cmp.erase("sky_manual_elapsed")
+		var after_cmp := after.duplicate()
+		after_cmp.erase("sky_day_progress")
+		after_cmp.erase("sky_manual_elapsed")
+		if before_cmp != after_cmp:
 			_push_history({"kind": "state", "before": _action_before, "after": after})
 
 
