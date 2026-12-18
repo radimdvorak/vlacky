@@ -150,7 +150,8 @@ Manual signal switching, custom interval settings, green waves, central urban tr
 | C | 3D models, LOD, seasons, live sync | `5b8cfcfe` |
 | D | Pedestrian traffic lights | `9a8f1031` |
 | E, review fixes | Findings of the review rounds | `dc1036ad`, `41fbd33e`, `2110c020`, `1fea761a`, `a6d19fde` |
-| E, measurement | Benchmark tool, PC data, this summary (no production change) | `36d2fea9`, `627ce25a` and the commit of this section |
+| E, measurement | Benchmark tool, PC data, this summary (no production change) | `36d2fea9`, `2dd80747` |
+| E, final Full | Full profile (18 suites, 17,403 checks, 0 failures, verified provenance) | `2dd80747` |
 
 ### Stage E — PC performance A/B (2026-12-18)
 
@@ -209,7 +210,12 @@ The lights cost about 0.2 ms (regular) to 0.6 ms (stress) of traffic CPU per fra
 
 ### Stage E — Independent review
 
-As recorded by the lead: Codex GPT-6.2 Sol Medium, reviews #1–#6. All 3 P1, 6 P2 and the follow-up findings were resolved; 0 P1 / 0 P2 remain at `a6d19fde`. One minor P3 is left open: the float tolerance when comparing arm pairings at `scripts/road_traffic.gd:1989`.
+Codex GPT-6.2 Sol Medium, reviews #1–#6. All 3 P1, 6 P2 and follow-up findings were resolved; 0 P1 / 0 P2 remain at `a6d19fde`. One minor P3 is left open: the float tolerance when comparing arm pairings at `scripts/road_traffic.gd:1989`.
+
+### Stage E — Final Full test verification
+
+- Command: `.\tests\run.ps1 -Profile Full -Jobs 4` on clean commit `2dd80747` (`ProvenanceStatus: verified`, Godot `4.7.2.stable.official.ed1daf0bf`).
+- Result: **18/18 suites PASS, 17,403 checks, 0 failed suites, 121.58 s total** (`play_roads` 684, `play_traffic` 1126, `play_world` 1085, `world_store` 547, `building` 986, `world_input` 332, `view_core` 743, `view_ui` 868, `view_models` 4521, `view_cache` 182, `astronomy` 4709, `advanced_play` 1178, `zoom` 94, `erasing` 63, `track_connections` 112, `continuous_erasing` 76, `loading` 50, `station_placement` 47).
 
 ### Four seasons and LOD checklist
 

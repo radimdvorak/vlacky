@@ -60,7 +60,7 @@ Concepts and decisions about game features.
 
 - Boats and sailboats: `boats-concept.md`, `boats-free-sailing.md`, `boats-model-proposal.md`, `boats-passengers-mvp.md`, `boats-piers.md`, `boat-streams.md`
 - Astronomical sky: `astronomical-sky.md` (concept of Astronomical Sky I–V, survey of data sources, architecture, prototypes and results of Stage I, contract and results of Stage II in §6–§12, summary of Stage III Deep Sky in §13); A/B performance benchmark PC + Tab A7: [benchmarks/astronomical-sky-i-2026-12-13.json](benchmarks/astronomical-sky-i-2026-12-13.json); Stage II: [Tab A7](benchmarks/astronomical-sky-ii-a7-2026-12-13.json), [Tab A7 after review](benchmarks/astronomical-sky-ii-a7-final-2026-12-13.json), [Moto G73](benchmarks/astronomical-sky-ii-g73-2026-12-13.json), [interim A7](benchmarks/astronomical-sky-ii-interim-a7-2026-12-13.json); Stage III: [Tab A7 A/B/B/A + PC A/B + standard](benchmarks/astronomical-sky-iii-a7-2026-12-14.json); Stage IV: [Tab A7 A/B/B/A + planetarium/telescope + standard + auto cycle](benchmarks/astronomical-sky-iv-a7-2026-12-15.json), [Moto G73 A/B/B/A + planetarium/telescope (standard)](benchmarks/astronomical-sky-iv-g73-2026-12-15.json)
-- Landscape and game elements: `garden.md`, `playground.md`, `rocks.md`, `road-geometry.md`, `traffic-lights.md`
+- Landscape and game elements: `garden.md`, `playground.md`, `rocks.md`, `road-geometry.md`, `traffic-lights.md` (PC A/B benchmark: [benchmarks/traffic-lights-pc-2026-12-18.json](benchmarks/traffic-lights-pc-2026-12-18.json))
 - Tablet and controls: `3d-gameplay-tablet.md` (car park, depot, passengers), `3d-cab-selection.md` (switching cabs)
 
 ## 4. Historical visual and 3D studies, HTML concepts
