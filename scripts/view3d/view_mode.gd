@@ -1037,8 +1037,9 @@ func _update_env_panel(delta: float) -> void:
 	# refreshes through the button's own visibility-gated path — once
 	# on popover open, then its single 1 s timer while open.
 	if _env_now_button != null:
-		_env_now_button.now_active = real_now
-		_env_now_button.queue_redraw()
+		if _env_now_button.now_active != real_now:
+			_env_now_button.now_active = real_now
+			_env_now_button.queue_redraw()
 
 
 ## Third person (behind the vehicle) or from inside the cab; the choice is remembered.

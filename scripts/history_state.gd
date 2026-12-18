@@ -57,9 +57,14 @@ static func capture(world) -> Dictionary:
 	# In-memory undo only (never written to the world file): the sky
 	# time source + session date offset ride along so undoing a "Teď"
 	# tap or a season/phase source switch restores the exact source.
+	# The day-clock position rides along too: undoing a source switch
+	# must restore the exact time of day (date AND instant), not only
+	# the date — most visible while the sky clock is paused.
 	if world.get("sky_state") != null:
 		state["sky_time_mode"] = world.sky_state.time_mode
 		state["sky_date_offset_days"] = world.sky_state.time.date_offset_days
+		state["sky_day_progress"] = world._day_progress
+		state["sky_manual_elapsed"] = world.sky_state.time.manual_elapsed_seconds
 	return state
 
 

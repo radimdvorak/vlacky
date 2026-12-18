@@ -793,12 +793,12 @@ static func _has_sky_time_cli_override(arguments: PackedStringArray) -> bool:
 	return false
 
 
-## Persists the current sky preference now (and clears any pending
-## fresh-install deferral, since the preference is explicit from here on).
+## Persists the current sky preference now. The pending fresh-install
+## deferral clears ONLY on a successful write, so a failed save keeps
+## the flag set and the flush retries on the next save/change.
 func _save_sky_preference() -> void:
-	_pending_fresh_sky_save = false
-	if persistence_enabled:
-		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
+	if persistence_enabled and GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict()) == OK:
+		_pending_fresh_sky_save = false
 
 
 ## Flushes a deferred fresh-install sky save once a world exists on disk
@@ -839,21 +839,24 @@ func _start_persistence() -> void:
 	get_tree().auto_accept_quit = false
 	get_window().close_requested.connect(_close_and_save)
 	_persistence_ready = true
-	# Genuine fresh install ONLY: no saved world loaded AND no
-	# explicit sky_time_mode stored in the preferences file (an
-	# upgraded install with a saved world but no [sky] key stays on
-	# the safe "game" fallback), and no CLI day/season override:
-	# start in "Teď" — today's real season, date and time of day.
-	# An existing saved world keeps its saved season/phase untouched,
-	# and an existing graphics preference keeps its saved sky mode.
-	# activate_real_now(false) switches the source to "real" in memory;
-	# the preference is flushed by the first world save.
-	var genuine_fresh: bool = saved.status != "loaded" and not GraphicsSettings.has_sky_time_mode(graphics_settings_path)
+	# Fresh "Teď" start: no world file exists AND (no sky_time_mode
+	# stored yet, or the stored preference is already "real" — a first
+	# launch interrupted between the preference flush and the world
+	# write). An existing world file always wins (an upgraded install
+	# with a saved world but no [sky] key stays on the safe "game"
+	# fallback), as does any other stored preference ("game",
+	# "custom", "real_date_game_time"). No CLI day/season override
+	# either: start in "Teď" — today's real season, date and time.
+	# activate_real_now(false) switches the source to "real" in
+	# memory; the preference flushes BEFORE the first world write.
+	var has_sky_mode: bool = GraphicsSettings.has_sky_time_mode(graphics_settings_path)
+	var world_existed: bool = FileAccess.file_exists(save_path)
+	var genuine_fresh: bool = not world_existed and (not has_sky_mode or sky_state.time_mode == "real")
 	if genuine_fresh and not _save_blocked and not _sky_time_cli_override \
 			and not _has_day_season_cli_override(OS.get_cmdline_user_args()) \
 			and (not _is_test_script_run() or _fresh_real_now_opt_in):
-		# In-memory only until the first world save: an interrupted first
-		# launch leaves no cfg behind and re-initializes "Teď" next time.
+		# In-memory only until the pre-save flush: an interrupted first
+		# launch re-initializes "Teď" cleanly on the next launch.
 		_pending_fresh_sky_save = true
 		activate_real_now(false)
 	if saved.get("recovered", false) or repaired_roads:
@@ -938,6 +941,10 @@ func _autosave_world() -> void:
 	if _save_job.active():
 		_save_pending = true
 		return
+	# Crash-safe first save: a pending fresh "Teď" preference reaches
+	# graphics.cfg BEFORE the world write starts, so an interruption
+	# between the two files still re-initializes cleanly next launch.
+	_flush_pending_fresh_sky_save()
 	_save_job_path = save_path
 	var error := _save_job.start(save_path, WorldStore.capture(self, false), _last_saved_json, _landscape.cells.duplicate())
 	if error == OK:
@@ -967,6 +974,9 @@ func _save_world() -> Error:
 		var finished := _save_job.finish(true)
 		if _save_job_path == save_path: _save_completed(finished)
 	_save_pending = false
+	# Crash-safe first save: flush a pending fresh "Teď" preference
+	# BEFORE the world write (see _autosave_world).
+	_flush_pending_fresh_sky_save()
 	var result := WorldStore.save_snapshot(save_path, WorldStore.capture(self), _last_saved_json)
 	_save_completed(result)
 	if result.error == OK:
@@ -984,8 +994,8 @@ func _save_completed(result: Dictionary) -> void:
 	if error == OK:
 		_last_saved_json = result.encoded
 		_toolbar.set_save_notice("")
-		# A world now exists on disk: flush a deferred fresh-install
-		# "Teď" sky preference (memory-only until this first save).
+		# Retry a deferred fresh-install flush the pre-write attempt
+		# could not complete (the flag stays set until a write succeeds).
 		_flush_pending_fresh_sky_save()
 	else:
 		_toolbar.set_save_notice("Kolejiště se teď nepodařilo uložit.\nNové změny zatím nejsou uložené.")
@@ -6244,16 +6254,17 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
 			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
-			"sky_time_mode": "game", "sky_date_offset_days": 0}
+			"sky_time_mode": "game", "sky_date_offset_days": 0, "sky_day_progress": 0.0, "sky_manual_elapsed": 0.0}
 		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes,
 			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes,
-			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days}
+			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days,
+			"sky_day_progress": _day_progress, "sky_manual_elapsed": sky_state.time.manual_elapsed_seconds}
 		for field in live:
 			# Sky keys absent from both records (steps captured before
 			# they existed) stay absent from the merge, so the restore
 			# below leaves the live source untouched instead of
 			# forcing the defaults.
-			if field in ["sky_time_mode", "sky_date_offset_days"] and not before.has(field) and not after.has(field):
+			if field in ["sky_time_mode", "sky_date_offset_days", "sky_day_progress", "sky_manual_elapsed"] and not before.has(field) and not after.has(field):
 				merged.erase(field)
 				continue
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
@@ -6271,6 +6282,16 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 		_sky_pref_source_key = _sky_preference_source_key()
 		if persistence_enabled:
 			_save_sky_preference()
+	# Time-of-day rides history-only (never in world files): restore
+	# the day-clock position BEFORE any frozen re-anchor below, so a
+	# paused sky returns to the exact pre-step instant — date AND
+	# time of day — instead of the restored date at the live clock's
+	# current time (e.g. a paused Night must not come back as noon).
+	if merged.has("sky_day_progress"):
+		_day_progress = float(merged["sky_day_progress"])
+		sky_state.time.set_clock_progress(_day_progress)
+	if merged.has("sky_manual_elapsed"):
+		sky_state.time.manual_elapsed_seconds = float(merged["sky_manual_elapsed"])
 	# A paused sky must show the restored date at once: re-anchor the
 	# frozen instant to the restored source instead of staying on the
 	# pre-undo (e.g. "Teď") instant.

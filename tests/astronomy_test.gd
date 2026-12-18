@@ -1039,16 +1039,26 @@ func _real_now_checks() -> void:
 	# undo — the frozen instant must re-anchor to the shifted date
 	# (not stay on Teď's instant) while time stays paused.
 	_world.set_sky_date_offset(3, false)
+	# Deliberately different phases: the game sky sits paused at
+	# Night (day progress 0.95) while the real clock reads noon.
+	_world._day_auto = true
+	_world._day_progress = 0.95
+	_world._refresh_day_light(true)
 	state.time_paused = true
+	var PausedSunMoon = preload("res://scripts/astronomy/sun_moon.gd")
 	var jd_paused_shifted := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	var alt_paused_night := float(PausedSunMoon.sun_state(jd_paused_shifted, state.latitude_deg, state.longitude_deg)["alt_deg"])
+	_check(alt_paused_night < 0.0, "Paused shifted sky sits at Night before the Teď tap (alt %.1f deg)" % alt_paused_night)
 	_world.activate_real_now()
 	var jd_te_now := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(state.time_mode == "real" and absf(jd_te_now - jd_paused_shifted) > 1.0 / 86400.0, "Teď tap while paused moves the frozen sky to the real instant")
+	var alt_te_now := float(PausedSunMoon.sun_state(jd_te_now, state.latitude_deg, state.longitude_deg)["alt_deg"])
+	_check(state.time_mode == "real" and absf(jd_te_now - jd_paused_shifted) > 1.0 / 86400.0 and alt_te_now > 0.0, "Teď tap while paused moves the frozen sky to the real noon instant (alt %.1f deg)" % alt_te_now)
 	_world._undo_last_track()
 	await process_frame
 	await process_frame
 	var jd_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
-	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3 and state.time_paused and absf(jd_restored - jd_paused_shifted) < 10.0 / 86400.0, "Undo while paused re-anchors the frozen JD to the shifted date (delta %.2f s)" % ((jd_restored - jd_paused_shifted) * 86400.0))
+	var alt_restored := float(PausedSunMoon.sun_state(jd_restored, state.latitude_deg, state.longitude_deg)["alt_deg"])
+	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3 and state.time_paused and absf(jd_restored - jd_paused_shifted) < 10.0 / 86400.0 and absf(_world._day_progress - 0.95) < 0.02 and alt_restored < 0.0, "Undo while paused restores shifted date AND Night time-of-day (progress %.3f, alt %.1f deg, delta %.2f s)" % [_world._day_progress, alt_restored, (jd_restored - jd_paused_shifted) * 86400.0])
 	state.time_paused = false
 	# Non-environment redo isolation: undo a track draw, shift the
 	# Planetarium date, redo — the track returns, the date stays.
@@ -1121,9 +1131,33 @@ func _real_now_checks() -> void:
 	await process_frame
 	await process_frame
 	_check(relaunch_world.is_real_now_active(), "Second fresh launch (no save yet) initializes Teď again")
-	var relaunch_save_err: int = relaunch_world._save_world()
-	_check(relaunch_save_err == OK and str(GraphicsSettings.load_sky(fresh_dir.path_join("graphics.cfg")).get("sky_time_mode", "")) == "real", "First world save flushes the deferred Teď preference (err %d)" % relaunch_save_err)
+	# Simulate an interruption between the preference flush and the
+	# world write (the flush _save_world/_autosave_world run BEFORE
+	# the world write starts): cfg=real on disk, still no world.json.
+	relaunch_world._flush_pending_fresh_sky_save()
+	_check(FileAccess.file_exists(fresh_dir.path_join("graphics.cfg")) and str(GraphicsSettings.load_sky(fresh_dir.path_join("graphics.cfg")).get("sky_time_mode", "")) == "real" and not FileAccess.file_exists(fresh_dir.path_join("world.json")), "Interrupted first save leaves cfg=real and no world.json")
 	await TestSupport.dispose_world(self, relaunch_world, 0.0)
+	# Crash window: cfg=real + no world file -> the next launch
+	# initializes Teď again (real season + automatic day cycle).
+	var crash_world = load("res://main.tscn").instantiate()
+	crash_world.persistence_enabled = true
+	crash_world.save_path = fresh_dir.path_join("world.json")
+	crash_world.graphics_settings_path = fresh_dir.path_join("graphics.cfg")
+	crash_world.audio_settings_path = fresh_dir.path_join("audio.cfg")
+	crash_world.android_import_source = ""
+	crash_world.record_object_history = false
+	crash_world.uploader_enabled = false
+	crash_world.updater_enabled = false
+	crash_world._fresh_real_now_opt_in = true
+	crash_world.sky_state.time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 12, 18, 11, 0, 0.0, 0)
+	crash_world.sky_state.time.real_offset_provider = func(_unix_sec: float) -> int: return 60
+	root.add_child(crash_world)
+	await process_frame
+	await process_frame
+	_check(crash_world.is_real_now_active() and crash_world._day_auto and crash_world._season == "winter", "Launch with cfg=real but no world re-initializes Teď (season %s, mode %s)" % [crash_world._season, crash_world.sky_state.time_mode])
+	var crash_save_err: int = crash_world._save_world()
+	_check(crash_save_err == OK and FileAccess.file_exists(fresh_dir.path_join("world.json")) and str(GraphicsSettings.load_sky(fresh_dir.path_join("graphics.cfg")).get("sky_time_mode", "")) == "real", "First completed save has world.json with cfg=real already flushed (err %d)" % crash_save_err)
+	await TestSupport.dispose_world(self, crash_world, 0.0)
 	# An accepted CLI sky override wins over fresh "Teď" init: preset
 	# the override flag (as `_ready` derives it from the cmdline) with
 	# the CLI value already applied, in an otherwise fresh directory.
