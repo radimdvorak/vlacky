@@ -1536,6 +1536,20 @@ static func _dst_offset_checks(check: Callable) -> void:
 		zoned_window.time_mode = zone_mode
 		zoned_window.system_zone_provider = eu_zone
 		check.call(zoned_window.clock_use_eu_dst(), "EU zone uses EU civil windows in the %s source" % zone_mode)
+	# The hybrid source runs on the game clock, so it follows the EU rule
+	# on ANY device zone, exactly like "game" (CI itself runs in UTC).
+	for far_zone in [{"bias": 0, "name": "Coordinated Universal Time"}, {"bias": -480, "name": "Pacific Standard Time"}]:
+		var far_time = SkyTime.new()
+		far_time.time_mode = "real_date_game_time"
+		far_time.system_zone_provider = func() -> Dictionary: return far_zone
+		check.call(far_time.offset_at_jd(spring_early) == 60 and far_time.offset_at_jd(spring_late) == 120
+			and far_time.offset_at_jd(autumn_early) == 120 and far_time.offset_at_jd(autumn_late) == 60,
+			"Hybrid source follows the EU rule on a %s device" % far_zone["name"])
+		check.call(far_time.clock_use_eu_dst() and far_time.window_rule_tag() == "eu", "Hybrid source uses EU civil windows on a %s device" % far_zone["name"])
+		far_time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 7, 15, 18, 0, 0.0, 0)
+		check.call(absf(far_time.resolve_jd_utc() - SkyMath.julian_date(2026, 7, 15, 22, 0, 0.0, 120)) < 1e-9, "Hybrid summer night hour resolves as 22:00 CEST on a %s device" % far_zone["name"])
+		far_time.utc_offset_minutes = -300
+		check.call(not far_time.clock_use_eu_dst() and far_time.offset_at_jd(spring_late) == -300, "Hybrid source keeps a configured non-CET offset on a %s device" % far_zone["name"])
 	var west_window = SkyTime.new()
 	west_window.time_mode = "real"
 	west_window.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "West Africa Standard Time"}

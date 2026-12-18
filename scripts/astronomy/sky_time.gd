@@ -21,6 +21,7 @@ extends RefCounted
 ##   without one the configured offset behaves like "real".
 ## - "real_date_game_time": today's real LOCAL calendar date at the
 ##   game `night_hour`, flowing with simulated seconds;
+##   the night hour follows the EU rule like "game" on any device zone.
 ##   `date_offset_days` shifts that date for the session only (the
 ##   Planetarium Sky Date bar), never persisted. A fresh install
 ##   starts in "real" instead (the "Teď" button's mode, via the
@@ -1068,7 +1069,10 @@ static func _is_eu_central_zone(info: Dictionary) -> bool:
 
 ## Whether civil formatting (and day windows) follow the EU DST
 ## rule at the asked instant: the game source with `game_dst_eu`,
-## the real and hybrid sources on a central-European system zone,
+## the hybrid source likewise while its configured offset is the
+## CET/CEST pair (it runs on the game clock, so the device zone
+## only picks today's date), the real source (and the hybrid one
+## with any other offset) on a central-European system zone,
 ## and the custom source without an explicit offset when its
 ## configured offset is the CET/CEST pair on such a zone. A custom
 ## source WITH an explicit offset never follows the rule — the
@@ -1077,7 +1081,9 @@ func _panel_dst_uses_eu_rule() -> bool:
 	match time_mode:
 		"game":
 			return game_dst_eu
-		"real", "real_date_game_time":
+		"real_date_game_time":
+			return (game_dst_eu and utc_offset_minutes in [60, 120]) or _is_eu_central_zone(_system_zone_dict())
+		"real":
 			return _is_eu_central_zone(_system_zone_dict())
 		"custom":
 			return not custom_offset_explicit and utc_offset_minutes in [60, 120] and _is_eu_central_zone(_system_zone_dict())
@@ -1096,8 +1102,8 @@ func _panel_dst_uses_eu_rule() -> bool:
 ## takes no instant; on 4.7.2 `get_datetime_dict_from_unix_time` is
 ## UTC), so an event across a DST transition in such a zone cannot
 ## be answered — the "real" source keeps the current bias (the
-## frozen capture while paused) and the hybrid/custom sources their
-## configured offset. Central-European zones are recognised by
+## frozen capture while paused) and the custom source (like a hybrid
+## one configured off the CET/CEST pair) its configured offset. Central-European zones are recognised by
 ## `_is_eu_central_zone` and answered with the EU rule everywhere.
 ## An injectable per-instant provider (tests) outranks the zone
 ## detection in the real, hybrid and non-explicit custom sources;

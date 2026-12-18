@@ -6,6 +6,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 - Při prvním spuštění hra začíná právě teď venku: dnešní skutečné roční období, dnešní datum i skutečná denní doba — a v noci se kolem půlnoci nepřepne o den zpět. Stejnou volbu máš kdykoli v nabídce Prostředí tlačítkem „Teď“ (vlevo nahoře v panelu, s obrázkem okénka ven a hodinami): tlačítko přepne všechno na skutečný venek a tlačítko svítí zlatě, dokud „Teď“ platí. Volba období přitom dál funguje jako dřív (země i obloha se hned přepnou na vybrané období) a ruční volba části dne po „Teď“ dál nechá dnešní skutečné datum.
 - Při pozorování oblohy přibylo pod dalekohledem tlačítko Měsíce: ťuknutím otevřeš pruh s datem a můžeš si prohlédnout oblohu i fáze Měsíce jiného dne — šipkami, tažením po barevném pruhu roku, obrázky ročních období, nebo návratem tlačítkem „Dnes“. Vybraný den zůstává aktivní i po návratu z pozorování, dokud sám nezměníš období nebo nezapneš „Teď“.
+- Obloha s volbou „Dnešní datum“ teď počítá s letním časem i na zařízení nastaveném na jiné než středoevropské časové pásmo.
 
 ## [0.42.0] – 2026-12-17
 
