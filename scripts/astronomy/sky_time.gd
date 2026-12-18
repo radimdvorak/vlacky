@@ -282,6 +282,15 @@ func _system_offset_minutes_at_unix(unix_sec: float) -> int:
 	return utc_offset_minutes
 
 
+## Drops the cached frozen instant: the next resolve re-freezes at
+## whatever the (possibly just re-dated) source now resolves to.
+## Main calls this when a settled Sky Date change lands on a paused
+## sky, so the frozen moment itself moves to the new date.
+func drop_frozen() -> void:
+	_frozen_valid = false
+	_last_jd_utc = NAN
+
+
 func resolve_jd_utc(season := "summer", season_auto := false, season_progress := 0.0) -> float:
 	if _is_frozen():
 		if not _frozen_valid:
@@ -301,6 +310,11 @@ func resolve_jd_utc(season := "summer", season_auto := false, season_progress :=
 			# unpausing after a winter -> spring wrap during the pause
 			# never lands a year in the past.
 			_track_season(season, season_auto)
+		# A live Sky Date preview still moves the frozen sky by whole
+		# days (time itself stays paused); the settled date change
+		# re-anchors via drop_frozen() in Main's commit path.
+		if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
+			return _frozen_jd_utc + live_preview_shift_days
 		return _frozen_jd_utc
 	_frozen_valid = false
 	_last_jd_utc = _resolve_jd_utc_unfrozen(season, season_auto, season_progress)
@@ -332,10 +346,19 @@ func _resolve_jd_utc_unfrozen(season: String, season_auto: bool, season_progress
 				# Legacy branch (no day clock): the LOCAL civil date
 				# (today + the session date offset), at the game
 				# night hour — never the UTC date dictionary, which
-				# lags a day behind local time after midnight.
+				# lags a day behind local time after midnight. On an
+				# EU zone the wall-clock instant converts through
+				# the EU civil rule, so a spring-transition
+				# night_hour of 0.5 lands at 23:30 UTC the day
+				# before (00:30 CET), not an hour off via the
+				# date's post-transition offset.
 				var date := _base_civil_date(season, season_auto, season_progress)
-				var base := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 0, 0, 0.0, _offset_for_date(date))
-				result = base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
+				var civil_jd := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 0, 0, 0.0, 0) + night_hour / 24.0 + game_elapsed_seconds / 86400.0
+				if clock_use_eu_dst():
+					result = _eu_civil_to_jd(civil_jd)
+				else:
+					var base := SkyMath.julian_date(int(date[0]), int(date[1]), int(date[2]), 0, 0, 0.0, _offset_for_date(date))
+					result = base + night_hour / 24.0 + game_elapsed_seconds / 86400.0
 			_:
 				result = _game_jd(season, season_auto, season_progress)
 	if is_finite(live_preview_shift_days) and live_preview_shift_days != 0.0:
@@ -587,17 +610,33 @@ func manual_window_seconds() -> float:
 	return _manual_window_seconds
 
 
+## The DEVICE's local offset at an instant, strictly from the
+## device timezone: the EU DST rule evaluated at the instant on a
+## central-European system zone, an injectable provider in tests,
+## otherwise the current system bias. Never the sky's configured
+## `utc_offset_minutes` — a Los Angeles device with the default
+## +60 sky offset still gets its real local date.
+func _device_local_offset_minutes(unix_sec: float, jd_utc: float) -> int:
+	if _is_eu_central_zone(_system_zone_dict()):
+		if real_offset_provider.is_valid():
+			var value: float = float(real_offset_provider.call(unix_sec))
+			if is_finite(value):
+				return clampi(int(round(value)), -720, 840)
+		return eu_dst_offset_minutes_at_jd(jd_utc)
+	return _system_offset_minutes_at_unix(unix_sec)
+
+
 ## Today's LOCAL civil date [year, month, day] at `now_unix()`:
-## the UTC instant shifted by the effective local offset in force
-## at that instant (`offset_at_jd` — EU DST evaluated at the
-## instant on a central-European zone, an injectable provider in
-## tests, otherwise the current system bias). `offset_at_jd` never
-## calls back into the civil-date helpers, so this cannot recurse.
-## (The UTC dictionary from `get_datetime_dict_from_unix_time` is
-## a day behind local time between local midnight and the offset.)
+## the UTC instant shifted by the device's local offset in force
+## at that instant (`_device_local_offset_minutes` — none of its
+## branches call back into the civil-date helpers, so this cannot
+## recurse). (The UTC dictionary from
+## `get_datetime_dict_from_unix_time` is a day behind local time
+## between local midnight and the offset.)
 func local_today_date() -> Array:
-	var jd := SkyMath.julian_date_from_unix(now_unix())
-	var offset := offset_at_jd(jd)
+	var unix_sec := now_unix()
+	var jd := SkyMath.julian_date_from_unix(unix_sec)
+	var offset := _device_local_offset_minutes(unix_sec, jd)
 	var fields := SkyMath.calendar_from_julian_date(jd + float(offset) / 1440.0)
 	return [int(fields["year"]), int(fields["month"]), int(fields["day"])]
 

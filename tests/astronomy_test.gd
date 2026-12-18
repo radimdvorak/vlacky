@@ -486,7 +486,7 @@ func _sky_date_bar_checks() -> void:
 	var jd0: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_world.set_sky_date_offset(3, true)
 	var preview_armed: bool = _world._sky_date_preview_active
-	_check(state.time_mode == "real_date_game_time" and state.date_offset_days == 3 and preview_armed, "Deferred set switches to the hybrid source and arms the preview")
+	_check(state.time_mode == "custom" and state.date_offset_days == 0 and preview_armed, "Deferred set arms the preview without switching the mode or the offset (pure JD shift)")
 	_check(_world._day_events_key == events_key0 and _world._day_events_sync_count == syncs0, "Deferred set does not recompute Sun events")
 	var jd_preview: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	var shift_days := SkyMath.julian_date(2026, 12, 21, 12, 0, 0.0, 0) - SkyMath.julian_date(2026, 1, 16, 12, 0, 0.0, 0)
@@ -497,6 +497,44 @@ func _sky_date_bar_checks() -> void:
 	_check(not _world.is_sky_date_today() and _world._day_phase == "night" and not _world._day_auto, "Shifted date keeps the manual Night phase (no custom switch)")
 	_world.reset_sky_date_today()
 	_check(state.date_offset_days == 0 and _world.is_sky_date_today() and _world.sky_displayed_date() == [2026, 12, 18], "Reset returns to Today")
+	# Paused sky: preview and settled date changes move the frozen
+	# instant while time itself stays paused.
+	state.time_paused = true
+	_world._refresh_day_light(true)
+	var frozen0: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.set_sky_date_offset(4, true)
+	var frozen_preview: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(absf((frozen_preview - frozen0) - 4.0) < 1.0 / 86400.0, "Paused sky: scrub preview shifts the frozen JD by whole days")
+	_world.cancel_sky_date_scrub()
+	_check(is_equal_approx(state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()), frozen0), "Paused sky: cancel returns to the frozen instant")
+	_world.set_sky_date_offset(4, true)
+	_world.set_sky_date_offset(4, false)
+	var frozen_settled: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(_world.sky_displayed_date() == [2026, 12, 22] and absf((frozen_settled - frozen0) * 86400.0 - 4.0 * 86400.0) < 3600.0, "Paused sky: settled date re-anchors the frozen instant (displayed %s)" % str(_world.sky_displayed_date()))
+	_check(is_equal_approx(state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky()), frozen_settled) and state.time_paused, "Paused sky stays frozen at the new date afterwards")
+	_world.reset_sky_date_today()
+	state.time_paused = false
+	_world._refresh_day_light(true)
+	_check(_world.is_sky_date_today() and _world._day_phase == "night", "Unpaused reset returns to Today at Night")
+	# Wrap continuity + is_today derivation: an automatic wrap
+	# during a held preview never jumps the JD backward, the
+	# authoritative events keep publishing underneath, and after
+	# the rollover the shown date is no longer Today.
+	_world.set_day_auto(true, 10)
+	_world._refresh_day_light(true)
+	_world.set_sky_date_offset(30, true)
+	var wrap_jd_before: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.advance_day_clock(1200.0)
+	var wrap_jd_after: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(wrap_jd_after >= wrap_jd_before and wrap_jd_after - wrap_jd_before > 1.9 and wrap_jd_after - wrap_jd_before < 2.1, "Held preview survives an automatic wrap with a continuous JD (step %.3f d)" % (wrap_jd_after - wrap_jd_before))
+	_check(_world._sky_date_preview_active and _world._day_events_key == _world._day_key_for_date(time.clock_civil_date(_world._season, _world._season_auto, _world._season_progress_for_sky())), "Authoritative events keep publishing during the preview (no suppression)")
+	_world.cancel_sky_date_scrub()
+	_check(state.date_offset_days == 0 and _world.sky_displayed_date() != [2026, 12, 18] and not _world.is_sky_date_today(), "After rollover the shown date is no longer Today (offset still 0, displayed %s)" % str(_world.sky_displayed_date()))
+	_world.reset_sky_date_today()
+	_world.set_day_auto(false, minutes_before)
+	_world._set_day_phase("day")
+	_world._set_day_phase("night")
+	_check(_world.is_sky_date_today() and _world.sky_displayed_date() == [2026, 12, 18], "Wrap block restores Today at Night")
 	# Zero-overlap layout at tablet, phone and desktop sizes.
 	var original_size := root.size
 	for layout_size in [Vector2i(2000, 1200), Vector2i(2400, 1080), Vector2i(1280, 720)]:
@@ -546,9 +584,19 @@ func _sky_date_bar_checks() -> void:
 	bar.refresh_entry()
 	_check(bar.entry_shown(), "Astronomical sky brings the Sky Date entry back")
 	# Open by tapping the entry; the bottom row hides cleanly.
+	# A finger held on the scene when the card opens must be
+	# cleared (no camera drag / vehicle pick / HUD press leaks
+	# through its release), and Back ownership moves to the card.
+	view._touches[230] = Vector2(640, 360)
+	view._drag_mouse = true
+	view._hud_pointer = 231
 	_tap(bar.entry_rect().get_center())
 	await process_frame
 	_check(bar.opened and bool(view.input_state_snapshot().get("sky_date_bar_open")), "Entry tap opens the Sky Date card")
+	_check(view._touches.is_empty() and not view._drag_mouse and view._hud_pointer == -2, "Opening the card clears underlying camera/pick/HUD touches")
+	_touch(230, false, Vector2(640, 360))
+	_check(view.mode == ViewMode.LANDSCAPE, "The pre-open finger's release cannot enter the cab")
+	_check(not quit_on_go_back, "quit_on_go_back is false while the card is open in landscape")
 	_check(not view._bird_button.visible and not view._cab_button.visible and not view._cab_picker.visible, "Open card hides bird/cab and the cab selector in landscape")
 	# Previous/next day taps (manual Night keeps working).
 	var jd_before: float = state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
@@ -620,6 +668,22 @@ func _sky_date_bar_checks() -> void:
 	_touch(213, false, bar.next_rect().get_center())
 	_check(not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 20] and _world._day_events_key == _world._day_key_for_date([2026, 12, 20]), "Hold release settles the final date's events")
 	_world.reset_sky_date_today()
+	# Releasing a held arrow OUTSIDE its button still commits the
+	# preview (never strands `_ensure_day_events` in preview).
+	_touch(216, true, bar.next_rect().get_center())
+	bar._hold_next_msec = Time.get_ticks_msec() - 1
+	bar._process(0.0)
+	_check(bar._previewing and _world._sky_date_preview_active, "Hold repeat arms the unified preview")
+	_drag(216, Vector2(320, 300), Vector2(-200, -260))
+	_touch(216, false, Vector2(320, 300))
+	_check(not bar._previewing and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 19] and _world._day_events_key == _world._day_key_for_date([2026, 12, 19]), "Release outside the held button commits the preview cleanly")
+	_world.reset_sky_date_today()
+	# Canceling a held arrow reverts the whole preview.
+	_touch(217, true, bar.prev_rect().get_center())
+	bar._hold_next_msec = Time.get_ticks_msec() - 1
+	bar._process(0.0)
+	_touch(217, false, bar.prev_rect().get_center(), true)
+	_check(not bar._previewing and not _world._sky_date_preview_active and _world.sky_displayed_date() == [2026, 12, 18] and state.date_offset_days == 0, "Touch-cancelled hold reverts to the pre-hold date")
 	# Emulated (mouse-generated touch) events never reach the bar.
 	var emulation := InputEventMouseButton.new()
 	emulation.device = InputEvent.DEVICE_ID_EMULATION
@@ -656,6 +720,22 @@ func _sky_date_bar_checks() -> void:
 	_tap(outside_point)
 	await process_frame
 	_check(not bar.opened and view._bird_button.visible, "Outside tap closes the card and restores the bottom row")
+	await process_frame
+	await process_frame
+	_check(quit_on_go_back, "quit_on_go_back restores after the card closes in landscape")
+	# A mode switch closes the card too (never carries over).
+	_tap(bar.entry_rect().get_center())
+	await process_frame
+	view.set_mode(ViewMode.MAP)
+	await process_frame
+	_check(not bar.opened, "Switching to the map closes the Sky Date card")
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	for i in 60:
+		await process_frame
+		bar.refresh_entry()
+		if bar.entry_shown():
+			break
 	_tap(bar.entry_rect().get_center())
 	await process_frame
 	_escape_key()
@@ -686,19 +766,52 @@ func _sky_date_bar_checks() -> void:
 	_check(state.date_offset_days == 1, "Next-day tap works inside the Planetarium")
 	_escape_key()
 	await process_frame
-	_check(not bar.opened and explorer.active, "Escape closes the card first, Planetarium stays open")
+	_check(not bar.opened and explorer.active and not quit_on_go_back, "Escape closes the card first, Planetarium stays open and keeps Back ownership")
 	_tap(p_entry.get_center())
 	await process_frame
 	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
 	await process_frame
-	_check(not bar.opened and explorer.active, "Android Back closes the card first, Planetarium stays open")
-	_escape_key()
+	_check(not bar.opened and explorer.active and not quit_on_go_back, "Android Back closes the card first, Planetarium stays open and keeps Back ownership")
+	# Exiting the Planetarium with the card open closes the card
+	# (it never carries over and suppresses the restored HUD).
+	_tap(p_entry.get_center())
 	await process_frame
-	_check(not explorer.active, "Second Escape leaves the Planetarium")
+	_check(bar.opened, "Card reopens inside the Planetarium before exit")
+	explorer.exit()
+	await process_frame
+	_check(not bar.opened and not explorer.active, "Exiting the Planetarium closes the Sky Date card")
+	await process_frame
+	await process_frame
+	_check(quit_on_go_back, "quit_on_go_back restores after Planetarium exit")
 	# Clean snapshot after every gesture above.
 	var snap: Dictionary = view.input_state_snapshot()
 	_check(int(snap.get("sky_date_bar_pointer", -1)) == -2 and not bool(snap.get("sky_date_bar_scrubbing", true)) and not bool(snap.get("sky_date_bar_open", true)), "Input snapshot is clean after the Sky Date gestures")
 	_check_input_clean(view, "after Sky Date bar checks")
+	# Preview never persists: starting from saved "game", a drag
+	# preview and its cancel leave memory AND the config file at
+	# "game" (zero disk writes); only the commit persists hybrid.
+	var GraphicsSettings = preload("res://scripts/view3d/graphics_settings.gd")
+	var persist_dir := OS.get_cache_dir().path_join("vlacky-skydate-persist-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()])
+	DirAccess.make_dir_recursive_absolute(persist_dir)
+	var persist_path := persist_dir.path_join("graphics.cfg")
+	_world.graphics_settings_path = persist_path
+	state.time_mode = "game"
+	state.date_offset_days = 0
+	_world._sky_pref_source_key = _world._sky_preference_source_key()
+	var check_persist_save: bool = GraphicsSettings.save_sky(persist_path, state.to_dict()) == OK
+	_check(check_persist_save and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "game", "Saved config starts at game for the preview-persistence check")
+	_world.persistence_enabled = true
+	_world.set_sky_date_offset(5, true)
+	_check(state.time_mode == "game" and state.date_offset_days == 0 and _world._sky_date_preview_active and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "game", "Drag preview writes nothing: mode, offset and file stay at game")
+	_world.cancel_sky_date_scrub()
+	_check(state.time_mode == "game" and state.date_offset_days == 0 and not _world._sky_date_preview_active and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "game", "Cancelled preview restores game in memory and on disk")
+	_world.set_sky_date_offset(5, true)
+	_world.set_sky_date_offset(5, false)
+	_check(state.time_mode == "real_date_game_time" and str(GraphicsSettings.load_sky(persist_path).get("sky_time_mode", "")) == "real_date_game_time", "Committed preview persists the hybrid mode exactly once")
+	_world.persistence_enabled = false
+	_world.graphics_settings_path = "user://graphics.cfg"
+	DirAccess.remove_absolute(persist_path)
+	DirAccess.remove_absolute(persist_dir)
 	# Restore the incoming world exactly.
 	time.real_now_provider = Callable()
 	time.real_offset_provider = Callable()

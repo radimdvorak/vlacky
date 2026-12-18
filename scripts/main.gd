@@ -262,18 +262,19 @@ var _day_last_season := ""
 ## (mode + custom datetime): a change resets the day-clock floor
 ## (review fix3 point 1), an unrelated preference does not.
 var _sky_pref_source_key := ""
-## 3D Sky Date bar scrub preview (session only): while the child
-## drags the year scrubber the Sun events of the loaded civil date
-## stay untouched and the resolved JD is shifted by whole days
-## (`SkyTime.live_preview_shift_days`), so the sky moves smoothly
-## at frame rate instead of recomputing three days of Sun events
-## per drag frame. `_ensure_day_events` and the jump flag in
-## `_refresh_day_light` stand down until the scrub settles (full
-## `_ensure_day_events` + `_refresh_day_light(true)`), so no stale
-## state survives a finished or cancelled scrub.
+## 3D Sky Date bar preview (session only, unified for scrubbing
+## and arrow hold-repeat): while the child drags, only the live JD
+## shift (`SkyTime.live_preview_shift_days`) moves — authoritative
+## mode/offset, disk state and `_ensure_day_events` stay untouched
+## and the authoritative clock keeps running underneath. Commit
+## (normal release / tap) or cancel (touch cancel, focus loss,
+## external clock mutation) ends it through
+## `set_sky_date_offset` / `cancel_sky_date_scrub`, so no stale
+## preview state can survive either way.
 var _sky_date_preview_active := false
 var _sky_date_preview_base_date: Array = []
 var _sky_date_preview_start_offset := 0
+var _sky_date_preview_start_mode := ""
 var _sun_alt_prev := NAN
 var _sun_rising_prev := true
 var _day_refreshing := false
@@ -4120,6 +4121,7 @@ func _open_sky_settings() -> void:
 ## the Obloha switch, drop the cached Sun events (place/date may have
 ## moved) and re-sample the light so both views follow at once.
 func _apply_sky_preference() -> void:
+	cancel_sky_date_scrub()
 	if persistence_enabled:
 		GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
 	# Time-source change (the panel's mode buttons and custom-date
@@ -4161,38 +4163,41 @@ func sky_displayed_date() -> Array:
 
 
 func is_sky_date_today() -> bool:
-	if sky_state.time_mode == "real":
-		return true
-	return sky_state.time_mode == "real_date_game_time" and sky_state.time.date_offset_days == 0
+	# Derived from the date actually shown: after an automatic
+	# rollover onto tomorrow the Today dot turns off even though
+	# the session offset is still zero.
+	return sky_displayed_date() == sky_local_today_date()
 
 
 ## The 3D Sky Date bar's one door to the sky date (session only):
 ## shifts today's local date by whole days while keeping the manual
 ## day phases and the automatic day cycle running on the shifted
-## date (never a switch to the fixed "custom" source). Switching
-## INTO "real_date_game_time" persists the mode (only on the actual
-## change — never per drag frame); the offset itself is never
-## persisted, so the next launch starts on Today. With
-## `defer_sun_events` the Sun events stay untouched and only the
-## resolved JD shifts (live scrub preview); the matching settle
-## call (defer=false, also used for discrete taps) clears the
-## preview, resets the cycle floor and publishes the new date's
-## events + light sample in the same step.
+## date (never a switch to the fixed "custom" source). The offset
+## itself is never persisted, so the next launch starts on Today.
+##
+## Preview lifecycle (unified for track scrubbing AND arrow
+## hold-repeat): a `defer_sun_events` call changes NOTHING
+## authoritative — no time_mode switch, no offset write, no disk
+## write; it only arms the preview (capturing the authoritative
+## date/mode/offset) and sets the live JD shift, so the sky moves
+## smoothly while `_ensure_day_events()` keeps running normally on
+## the authoritative clock. The commit call (`defer_sun_events ==
+## false`, used on any normal release and for discrete taps)
+## clears the preview, switches into "real_date_game_time" and
+## persists that mode change (only on the actual change — never
+## per drag frame), resets the cycle floor and publishes the new
+## date's events + light sample in the same step. Cancelling (see
+## `cancel_sky_date_scrub`) restores the pre-preview state with
+## zero disk writes, because the preview never touched it.
 func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 	var time := sky_state.time
 	var clamped := clampi(offset_days, -3660, 3660)
-	var mode_changed := sky_state.time_mode != "real_date_game_time"
 	if defer_sun_events:
 		if not _sky_date_preview_active:
 			_sky_date_preview_base_date = time.clock_civil_date(_season, _season_auto, _season_progress_for_sky())
 			_sky_date_preview_start_offset = time.date_offset_days
+			_sky_date_preview_start_mode = sky_state.time_mode
 			_sky_date_preview_active = true
-		if mode_changed:
-			sky_state.time_mode = "real_date_game_time"
-			if persistence_enabled:
-				GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
-			_sky_pref_source_key = _sky_preference_source_key()
-		time.date_offset_days = clamped
 		var target := _shift_date(time.local_today_date(), clamped)
 		var base_noon := SkyMath.julian_date(int(_sky_date_preview_base_date[0]), int(_sky_date_preview_base_date[1]), int(_sky_date_preview_base_date[2]), 12, 0, 0.0, 0)
 		var target_noon := SkyMath.julian_date(int(target[0]), int(target[1]), int(target[2]), 12, 0, 0.0, 0)
@@ -4200,14 +4205,19 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 		return
 	_sky_date_preview_active = false
 	_sky_date_preview_base_date = []
+	_sky_date_preview_start_mode = ""
 	time.live_preview_shift_days = 0.0
-	if mode_changed:
+	if sky_state.time_mode != "real_date_game_time":
 		sky_state.time_mode = "real_date_game_time"
 		if persistence_enabled:
 			GraphicsSettings.save_sky(graphics_settings_path, sky_state.to_dict())
 	time.date_offset_days = clamped
 	_sky_pref_source_key = _sky_preference_source_key()
 	time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
+	if time.time_paused:
+		# The frozen instant itself moves to the settled date (time
+		# progression stays paused).
+		time.drop_frozen()
 	_day_events_key = ""
 	_ensure_day_events()
 	if _refresh_day_light(true):
@@ -4221,13 +4231,22 @@ func reset_sky_date_today() -> void:
 	set_sky_date_offset(0, false)
 
 
-## Cancels a running scrub preview: back to the offset the scrub
-## started from, with the full settle (events + light) so no stale
-## preview state survives. No-op without an active preview.
+## Cancels a running preview (scrub or hold-repeat): the preview
+## never changed the authoritative mode/offset or the disk, so
+## cancelling only drops the JD shift and resamples the light at
+## the authoritative instant — zero disk writes, no stale state.
+## No-op without an active preview. External clock mutations
+## (day phase picks, day-auto toggles, undo/redo, season changes,
+## panel preference changes) call this first.
 func cancel_sky_date_scrub() -> void:
 	if not _sky_date_preview_active:
 		return
-	set_sky_date_offset(_sky_date_preview_start_offset, false)
+	_sky_date_preview_active = false
+	_sky_date_preview_base_date = []
+	_sky_date_preview_start_mode = ""
+	sky_state.time.live_preview_shift_days = 0.0
+	if _refresh_day_light(true):
+		_apply_light_change()
 
 
 ## Status block for the advanced sky panel: local civil date/time of the
@@ -4318,6 +4337,7 @@ func _set_sky_astronomical(value: bool) -> void:
 func _set_day_phase(phase: String) -> void:
 	if phase not in WorldState.DAY_PHASES: return
 	if not _day_auto and _day_phase == phase: return
+	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
 	# Picking the phase the automatic clock currently shows only
 	# leaves automatic mode: the instant stays (anchor + elapsed
@@ -4394,6 +4414,7 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 	if minutes >= 0 and minutes not in WorldState.DAY_AUTO_INTERVALS: return
 	var new_minutes := minutes if minutes >= 0 else _day_auto_minutes
 	if enabled == _day_auto and new_minutes == _day_auto_minutes: return
+	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
 	if enabled and not _day_auto:
 		_ensure_day_events()
@@ -4521,10 +4542,9 @@ func _season_progress_for_sky() -> float:
 ## never deferred, so the day rollover, manual phase picks and
 ## loads all land their events in the same step as before.
 func _ensure_day_events() -> String:
-	# Sky Date scrub preview: the loaded events stay put until the
-	# scrub settles (the JD shift alone moves the sky meanwhile).
-	if _sky_date_preview_active:
-		return _day_events_key
+	# A Sky Date preview never suppresses this: the JD shift is a
+	# purely additive live offset while the authoritative clock
+	# (wrap, phase picks, undo, load) keeps publishing its events.
 	var time := sky_state.time
 	var progress := _season_progress_for_sky()
 	if _season != _day_last_season:
@@ -4919,6 +4939,7 @@ func advance_season_cycle(seconds: float) -> void:
 
 func _set_season_auto(value: bool) -> void:
 	if _season_auto == value: return
+	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
 	_season_auto = value
 	if value: _season_auto_remaining = season_auto_interval_seconds()
@@ -4951,6 +4972,7 @@ func _set_season(value: String) -> void:
 	# Picking any season by hand switches automatic cycling off, even picking
 	# the season that is already running.
 	if _season == value and not _season_auto: return
+	cancel_sky_date_scrub()
 	var before := HistoryState.capture(self)
 	_season = value
 	_season_auto = false
@@ -5916,6 +5938,7 @@ func _update_history_buttons() -> void:
 ## its length restarts the countdown. The countdown itself is never restored
 ## from a snapshot. A world reset (`full_environment`) restores everything.
 func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
+	cancel_sky_date_scrub()
 	var before: Dictionary = frame.get("before", {})
 	var after: Dictionary = frame.get("after", {})
 	var merged: Dictionary = target.duplicate()

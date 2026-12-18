@@ -49,8 +49,19 @@ var _hold_dir := 0
 var _hold_next_msec := 0
 var _hold_repeats := 0
 var _scrubbing := false
-var _scrub_start_offset := 0
-var _moon_refresh_msec := 0
+## One unified preview state for scrubbing AND arrow hold-repeat:
+## set by the first deferred Main call of a gesture, honored on
+## every release (commit) and cancel (revert) path.
+var _previewing := false
+## Cached Moon state: recomputed only when the resolved JD moved
+## at least 300 s; both entry and thumb draw from this one cache,
+## and redraws happen only when the visual signature changes.
+var _cached_moon: Dictionary = {}
+var _cached_moon_jd := 0.0
+var _cached_moon_valid := false
+var _moon_refreshed_last := false
+var _last_flags: Array = []
+var _last_signature := ""
 
 
 func _init(owner_vm: Node) -> void:
@@ -259,12 +270,15 @@ func close() -> void:
 
 
 ## Drops the tracked press (focus loss, modal, pause): a running
-## scrub reverts to the date it started from, settled in full, so
-## no preview state can strand.
+## preview (scrub or hold-repeat) reverts through Main's cancel —
+## the authoritative mode/offset and the disk were never touched
+## by the preview, so this restores them exactly and strands
+## nothing.
 func cancel_pointer() -> void:
-	if _scrubbing:
-		_scrubbing = false
-		_world().call("set_sky_date_offset", _scrub_start_offset, false)
+	if _previewing or _scrubbing:
+		_cancel_preview()
+	_scrubbing = false
+	_previewing = false
 	_pointer = -2
 	_press_target = ""
 	_hold_dir = 0
@@ -272,17 +286,54 @@ func cancel_pointer() -> void:
 	queue_redraw()
 
 
+func _cancel_preview() -> void:
+	var world := _world()
+	if world != null and world.has_method("cancel_sky_date_scrub"):
+		world.call("cancel_sky_date_scrub")
+
+
 func _process(delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _pointer != -2 and _hold_dir != 0 and now >= _hold_next_msec:
 		var target := _shifted(_displayed_date(), _hold_dir)
 		_world().call("set_sky_date_offset", _offset_for_date(target), true)
+		_previewing = true
 		_hold_repeats += 1
 		_hold_next_msec = now + HOLD_REPEAT_MSEC
+	if not (opened or _entry_visible):
+		return
+	# Idle redraws only on a real visual change: cheap state flags
+	# every frame, the full date/phase signature when the cached
+	# Moon refreshed (JD moved >= 300 s). Input handlers queue
+	# their own redraws on interaction.
+	var moon := _current_moon()
+	var flags := _bar_flags()
+	var dirty := flags != _last_flags
+	var signature := ""
+	if dirty or _moon_refreshed_last:
+		signature = _full_signature(moon, flags)
+		if signature != _last_signature:
+			dirty = true
+	if dirty:
+		_last_flags = flags
+		_last_signature = signature if not signature.is_empty() else _full_signature(moon, flags)
 		queue_redraw()
-	if (opened or _entry_visible) and now - _moon_refresh_msec >= 200:
-		_moon_refresh_msec = now
-		queue_redraw()
+
+
+func _bar_flags() -> Array:
+	var world := _world()
+	var today_active := false
+	var shifted := false
+	if world != null and world.get("sky_state") != null:
+		var state = world.sky_state
+		today_active = world.has_method("is_sky_date_today") and bool(world.call("is_sky_date_today"))
+		shifted = state.time_mode == "real_date_game_time" and state.time.date_offset_days != 0
+	return [opened, dark, _in_planetarium(), _press_target if _pointer != -2 else "", today_active, shifted]
+
+
+func _full_signature(moon: Dictionary, flags: Array) -> String:
+	var date := _displayed_date()
+	return "%s|%d-%02d-%02d|%d|%d" % [str(flags), int(date[0]), int(date[1]), int(date[2]), roundi(float(moon.get("phase", 0.0)) * 200.0), 1 if bool(moon.get("waxing", true)) else 0]
 
 
 func _world() -> Node:
@@ -438,7 +489,6 @@ func _press(pointer: int, point: Vector2, canceled: bool) -> bool:
 	_hold_repeats = 0
 	if target == "track":
 		_scrubbing = true
-		_scrub_start_offset = _offset_for_date(_displayed_date())
 		_apply_scrub(point)
 	elif target == "prev":
 		_hold_dir = -1
@@ -455,15 +505,26 @@ func _release(pointer: int, point: Vector2, canceled: bool) -> bool:
 		return false
 	var target := _press_target
 	var was_scrubbing := _scrubbing
-	var repeats := _hold_repeats
+	var was_previewing := _previewing
 	_pointer = -2
 	_press_target = ""
 	_hold_dir = 0
 	_hold_repeats = 0
 	_scrubbing = false
+	_previewing = false
 	if canceled:
-		if was_scrubbing:
-			_world().call("set_sky_date_offset", _scrub_start_offset, false)
+		# Any cancel (touch canceled, and focus/close go through
+		# cancel_pointer) reverts the whole preview — scrub or
+		# hold-repeat — with zero disk writes.
+		if was_previewing or was_scrubbing:
+			_cancel_preview()
+		queue_redraw()
+		return true
+	if was_previewing:
+		# Any normal release commits the previewed date, wherever
+		# the finger lands (inside or outside the original
+		# button/track): the preview can never strand.
+		_world().call("set_sky_date_offset", _offset_for_date(_displayed_date()), false)
 		queue_redraw()
 		return true
 	if target == "entry":
@@ -473,9 +534,9 @@ func _release(pointer: int, point: Vector2, canceled: bool) -> bool:
 			else:
 				open()
 	elif target == "prev" and _prev_rect.has_point(point):
-		_step_day(-1, repeats)
+		_step_day(-1)
 	elif target == "next" and _next_rect.has_point(point):
-		_step_day(1, repeats)
+		_step_day(1)
 	elif target == "today" and _today_rect.has_point(point):
 		_world().call("reset_sky_date_today")
 	elif target.begins_with("landmark_"):
@@ -491,12 +552,9 @@ func _release(pointer: int, point: Vector2, canceled: bool) -> bool:
 	return true
 
 
-func _step_day(direction: int, repeats: int) -> void:
-	if repeats > 0:
-		# The repeats already previewed every step deferred; the
-		# release settles the final date in one full refresh.
-		_world().call("set_sky_date_offset", _offset_for_date(_displayed_date()), false)
-		return
+## A discrete tap step (no hold repeats happened — those commit
+## through the unified preview path in `_release` instead).
+func _step_day(direction: int) -> void:
 	var target := _shifted(_displayed_date(), direction)
 	_world().call("set_sky_date_offset", _offset_for_date(target), false)
 
@@ -505,6 +563,7 @@ func _apply_scrub(point: Vector2) -> void:
 	var date := _date_at_track_x(point.x)
 	if date != _displayed_date():
 		_world().call("set_sky_date_offset", _offset_for_date(date), true)
+		_previewing = true
 
 
 func _rival_at(point: Vector2) -> bool:
@@ -550,13 +609,23 @@ func _plate_colors() -> Array:
 	return [Color("f2e8ce"), Color("d8c9a3"), Color("4d6343")]
 
 
-func _moon_at_current_jd() -> Dictionary:
+## The Moon state at the current JD, computed at most once per
+## 300 s of JD movement and shared by the entry button and the
+## thumb (never two `moon_state` computations in one draw frame).
+func _current_moon() -> Dictionary:
+	_moon_refreshed_last = false
 	var world := _world()
 	if world == null or world.get("sky_state") == null:
-		return {}
+		return _cached_moon
 	var state = world.sky_state
 	var jd: float = state.resolve_jd_utc(world._season, world._season_auto, world._season_progress_for_sky())
-	return SunMoon.moon_state(jd, state.latitude_deg, state.longitude_deg)
+	if _cached_moon_valid and absf(jd - _cached_moon_jd) * 86400.0 < 300.0:
+		return _cached_moon
+	_cached_moon = SunMoon.moon_state(jd, state.latitude_deg, state.longitude_deg)
+	_cached_moon_jd = jd
+	_cached_moon_valid = true
+	_moon_refreshed_last = true
+	return _cached_moon
 
 
 func _draw() -> void:
@@ -662,7 +731,7 @@ func _draw_entry() -> void:
 		var state = world.sky_state
 		shifted = state.time_mode == "real_date_game_time" and state.time.date_offset_days != 0
 	var center := rect.get_center()
-	var moon := _moon_at_current_jd()
+	var moon := _current_moon()
 	var phase := float(moon.get("phase", 0.0)) if not moon.is_empty() else 0.25
 	var waxing := bool(moon.get("waxing", true)) if not moon.is_empty() else true
 	var moon_colors := _moon_colors()
@@ -806,7 +875,7 @@ func _draw_track(fill: Color, border: Color, ink: Color) -> void:
 	var thumb := _track_point(displayed)
 	var radius := (26.0 if _scrubbing else 22.0) * s
 	draw_circle(thumb + Vector2(0, 3.0 * s), radius, Color(0.05, 0.08, 0.07, 0.30))
-	var moon := _moon_at_current_jd()
+	var moon := _current_moon()
 	var phase := float(moon.get("phase", 0.0)) if not moon.is_empty() else 0.25
 	var waxing := bool(moon.get("waxing", true)) if not moon.is_empty() else true
 	var moon_colors := _moon_colors()
@@ -927,5 +996,3 @@ func _draw_today_button(fill: Color, border: Color, ink: Color) -> void:
 		var r := outer if k % 2 == 0 else outer * 0.42
 		star.append(star_center + Vector2(cos(angle), sin(angle)) * r)
 	draw_colored_polygon(star, Color("e8a33d") if not active_today else Color("b5721e"))
-
-

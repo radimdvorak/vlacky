@@ -671,8 +671,8 @@ func _telescope_on() -> bool:
 func open_telescope() -> bool:
 	if not active:
 		return false
-	if _vm != null and _vm.has_method("_close_sky_date_bar"):
-		_vm._close_sky_date_bar()
+	if _vm != null and _vm.has_method("close_date_bar"):
+		_vm.close_date_bar()
 	_stop_voice()
 	if _telescope == null:
 		_telescope = SkyTelescope.new(self)

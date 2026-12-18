@@ -1884,3 +1884,23 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(not SkyDateBar._moon_lit(Vector2.ZERO, 0.0, true) and SkyDateBar._moon_lit(Vector2.ZERO, 0.5, true), "Moon lit test: centre dark at New, lit at Full")
 	check.call(SkyDateBar._moon_lit(Vector2(0.5, 0), 0.25, true) and not SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.25, true), "Moon lit test: waxing quarter lights the right half")
 	check.call(SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.75, false) and not SkyDateBar._moon_lit(Vector2(0.5, 0), 0.75, false), "Moon lit test: waning quarter lights the left half")
+	# Device-local date strictly from the DEVICE zone: a Los Angeles
+	# device (UTC-8) with the default +60 sky offset resolves its
+	# real local date, never the configured offset's date.
+	var la_time = SkyTime.new()
+	la_time.utc_offset_minutes = 60
+	la_time.system_zone_provider = func() -> Dictionary: return {"name": "America/Los_Angeles", "bias": -480}
+	holder["unix"] = SkyMath.unix_from_calendar(2026, 1, 16, 0, 30, 0.0, 0)
+	la_time.real_now_provider = func() -> float: return float(holder["unix"])
+	check.call(la_time.local_today_date() == [2026, 1, 15], "Non-EU device (UTC-8, sky +60) gets its real local date at 00:30 UTC (got %s)" % str(la_time.local_today_date()))
+	check.call(la_time._base_civil_date("summer", false, 0.5) == [2026, 1, 15], "Hybrid base date follows the device zone, not the sky offset")
+	# Legacy branch on the spring DST morning: civil 00:30 on the
+	# transition day is still CET, so UTC is 23:30 the day before.
+	var spring_time = SkyTime.new()
+	spring_time.system_zone_provider = func() -> Dictionary: return {"name": "Central European Standard Time", "bias": 60}
+	holder["unix"] = SkyMath.unix_from_calendar(2026, 3, 29, 0, 30, 0.0, 0)
+	spring_time.real_now_provider = func() -> float: return float(holder["unix"])
+	spring_time.night_hour = 0.5
+	var spring_jd: float = spring_time.resolve_jd_utc("summer", false, 0.0)
+	var spring_expected := SkyMath.julian_date(2026, 3, 28, 23, 30, 0.0, 0)
+	check.call(absf(spring_jd - spring_expected) < 1e-9, "Legacy hybrid at spring transition night_hour=0.5 lands 23:30 UTC previous day (got %.6f, want %.6f)" % [spring_jd, spring_expected])

@@ -154,14 +154,17 @@ var _explorer
 ## built in _ready, routed manually like the cab picker, active in
 ## landscape, cab and Planetarium alike.
 var _sky_date_bar
-## Android Back session guard: quit_on_go_back saved at entry and
-## restored deferred at exit; the session counter keeps a stale
-## deferred restore from clobbering a re-entered session's value, and
-## the pending flag keeps a same-frame re-entry (whose deferred
-## restore has not run yet) from recapturing the cleared value.
-var _explorer_session := 0
-var _explorer_saved_quit_on_go_back := true
-var _explorer_quit_on_go_back_pending := false
+## Android Back ownership, shared by the Planetarium and the Sky
+## Date card: while either owns the session, quit_on_go_back is
+## false (Back arrives as a notification and steps back one level
+## instead of quitting). The value saved by the first claimant is
+## restored deferred when the LAST owner lets go; the token keeps a
+## stale deferred restore from clobbering a re-claimed session, so
+## closing the card inside the Planetarium keeps Back owned there.
+var _go_back_token := 0
+var _go_back_held := false
+var _go_back_release_pending := false
+var _go_back_saved_value := true
 var _picker_clock := 0.0
 var _view_before: Dictionary = {}
 var _focus := Vector3.ZERO
@@ -354,6 +357,16 @@ func _sky_date_bar_open() -> bool:
 	return is_instance_valid(_sky_date_bar) and _sky_date_bar.opened
 
 
+## Public Sky Date bar state for sibling overlays (the explorer
+## closes the card through these instead of reaching inside).
+func is_date_bar_open() -> bool:
+	return _sky_date_bar_open()
+
+
+func close_date_bar() -> void:
+	_close_sky_date_bar()
+
+
 func _close_sky_date_bar() -> void:
 	if is_instance_valid(_sky_date_bar) and _sky_date_bar.opened:
 		_sky_date_bar.close()
@@ -367,10 +380,18 @@ func _on_sky_date_bar_opened_changed(is_open: bool) -> void:
 		_close_env_panel()
 		if is_instance_valid(_cab_picker):
 			_cab_picker.close()
+		# Full gesture ownership: a finger held down on the scene
+		# when the card opens must not release into a camera drag,
+		# a vehicle pick (cab entry) or a HUD press afterwards.
+		# Clearing local input never closes the bar itself.
+		_clear_local_input()
+		if _explorer != null:
+			_explorer.cancel_pointer()
 	if is_instance_valid(_cab_picker) and active():
 		_refresh_cab_picker()
 	else:
 		_resize()
+	_sync_quit_on_go_back()
 	if not is_open:
 		# The refresh above ran while the vehicle row was still
 		# hidden under the card (the auto button reads the slower
@@ -897,11 +918,7 @@ func begin_camera_override() -> Dictionary:
 		_cab_picker.close()
 	var snapshot := capture_camera_snapshot()
 	_clear_local_input()
-	_explorer_session += 1
-	if not _explorer_quit_on_go_back_pending:
-		_explorer_saved_quit_on_go_back = get_tree().quit_on_go_back
-		_explorer_quit_on_go_back_pending = true
-	get_tree().quit_on_go_back = false
+	_claim_quit_on_go_back()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
 	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _env_button]:
@@ -920,6 +937,7 @@ func begin_camera_override() -> Dictionary:
 ## mode, subject and camera parameters come back too. The regular
 ## refresh then brings the HUD row back exactly as this mode has it.
 func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
+	_close_sky_date_bar()
 	_clear_local_input()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = bool(snapshot.get("toolbar_visible", true))
@@ -927,7 +945,7 @@ func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
 		view.camera.fov = float(snapshot["camera_fov"])
 	if restore_camera and not snapshot.is_empty():
 		restore_camera_snapshot(snapshot)
-	call_deferred("_restore_quit_on_go_back", _explorer_session)
+	_sync_quit_on_go_back()
 	# set_mode would set this, but a plain override return restores
 	# the mode directly; _resize re-shows the other buttons, not this one.
 	_look_reset.visible = mode == CAB
@@ -1613,14 +1631,41 @@ func _notification(what: int) -> void:
 		_explorer.handle_go_back()
 
 
-## Deferred restore of the quit_on_go_back value saved at entry;
-## ignored when a newer explorer session already started (the
-## re-entry guard: its own saved value must win).
-func _restore_quit_on_go_back(session: int) -> void:
-	if session != _explorer_session or _explorer_on():
+## Claims Back ownership for the Planetarium / Sky Date card: the
+## first claimant saves the current quit_on_go_back value; every
+## claim bumps the token so a pending deferred restore from an
+## earlier release goes stale.
+func _claim_quit_on_go_back() -> void:
+	# A same-frame re-entry (the previous release's deferred
+	# restore has not run yet, quit_on_go_back still false) must
+	# not recapture the cleared value over the saved one.
+	if not _go_back_held and not _go_back_release_pending:
+		_go_back_saved_value = get_tree().quit_on_go_back
+	_go_back_held = true
+	_go_back_release_pending = false
+	_go_back_token += 1
+	get_tree().quit_on_go_back = false
+
+
+## Reconciles Back ownership with the two owners: claimed while
+## the Planetarium is on or the Sky Date card is open, released
+## (deferred, token-guarded) when the last owner lets go.
+func _sync_quit_on_go_back() -> void:
+	if _explorer_on() or _sky_date_bar_open():
+		_claim_quit_on_go_back()
+	elif _go_back_held:
+		_go_back_held = false
+		_go_back_release_pending = true
+		call_deferred("_restore_quit_on_go_back", _go_back_token, _go_back_saved_value)
+
+
+## Deferred restore of the saved quit_on_go_back value; ignored
+## when a newer claim already started (its saved value must win).
+func _restore_quit_on_go_back(token: int, value: bool) -> void:
+	if token != _go_back_token or _go_back_held:
 		return
-	_explorer_quit_on_go_back_pending = false
-	get_tree().quit_on_go_back = _explorer_saved_quit_on_go_back
+	_go_back_release_pending = false
+	get_tree().quit_on_go_back = value
 
 
 ## Physical window pixels per logical canvas pixel.
