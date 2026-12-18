@@ -7,6 +7,7 @@ const Scenery := preload("res://scripts/view3d/scenery.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 
 
 func _run() -> void:
@@ -120,6 +121,9 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_render_options_checks")
 	await _render_options_checks()
+	_group_end()
+	_group_begin("_traffic_light_view_checks")
+	await _traffic_light_view_checks()
 	_group_end()
 	await _finish()
 
@@ -570,3 +574,130 @@ func _render_options_checks() -> void:
 	view_b_after.queue_free()
 	view_b_before.queue_free()
 	await process_frame
+
+
+## Stage C: 3D traffic lights on an isolated view over a signalized
+## crossroads. Static LOD batches, four seasons, live lens counts per aspect
+## (manual publishes and a stepped controller cycle) and signature stability.
+## The shared fixture roads and season are restored afterwards.
+func _traffic_light_view_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_season: String = state.season
+	var center := Vector2(640, 360)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([center + Vector2(-500, 0), center + Vector2(500, 0)]), PackedVector2Array([center + Vector2(0, -250), center + Vector2(0, 250)])])
+	var node := TrafficLights.junction_at(_world._roads.network, center, 24.0)
+	var placed: Dictionary = _world._roads.apply_traffic_light(node)
+	_world._traffic.adopt_network()
+	_check(placed.changed and _world._roads.signal_nodes.has(node) and state.traffic_light_marks.size() == 4, "Signalized crossroads derives four 3D signal marks")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var lods: Array = []
+	var lens_nodes: Array = []
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"): lods.append(int(instance.get_meta("traffic_lights_lod")))
+		if instance.has_meta("traffic_lights_lens"): lens_nodes.append(instance)
+	var lens_meshes: Array = view._traffic_light_rig.get("meshes", [])
+	_check(0 in lods and 1 in lods and lens_nodes.size() == 3 and lens_meshes.size() == 3 and lens_meshes.all(func(m): return m.instance_count == 4 and m.visible_instance_count >= 0),
+		"Signalized junction builds LOD 0 and LOD 1 static batches plus three shared lens batches")
+	_check(view.find_children("*", "OmniLight3D", true, false).is_empty() and view.find_children("*", "SpotLight3D", true, false).is_empty(),
+		"Traffic light lenses add no dynamic light nodes")
+	var winter_vertices := -1
+	var summer_vertices := -1
+	for season in ["spring", "summer", "autumn", "winter"]:
+		_world._set_season(season)
+		await view.rebuild(state)
+		view.sync()
+		var mesh_key := "vehicle/0/%s" % (season == "winter")
+		if view._traffic_light_meshes.has(mesh_key):
+			var vertices := _tl_mesh_vertices(view._traffic_light_meshes[mesh_key])
+			if season == "winter": winter_vertices = vertices
+			else: summer_vertices = vertices
+	_check(summer_vertices > 0 and winter_vertices > summer_vertices, "All four seasons build; the winter post carries the extra snow-cap geometry")
+	var summer_mesh = view._traffic_light_meshes.get("vehicle/0/false")
+	await view.rebuild(state)
+	view.sync()
+	_check(view._traffic_light_meshes.get("vehicle/0/false") == summer_mesh, "A repeated build reuses the cached shared traffic light meshes")
+	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	var builds_before: int = view.geometry_builds
+	for aspects in [[0, 0, 0, 0], [1, 1, 1, 1], [2, 0, 3, 2], [0, 3, 0, 1]]:
+		state.traffic_light_aspects[node] = {"state": 0, "phase": 0, "aspects": PackedInt32Array(aspects), "ped_green": {}}
+		state.traffic_light_revision += 1
+		view.sync()
+		_check(_tl_counts(view) == _tl_expected(PackedInt32Array(aspects)), "Lens batches show exactly the published aspects %s" % [aspects])
+	_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == signature_before and not view.needs_build(state) and view.geometry_builds == builds_before,
+		"Aspect changes never enter the rebuild signature and never rebuild the world")
+	# The real controller, forced through every state and then stepped: the
+	# 3D lenses must mirror the published aspects at every step.
+	var mismatches := 0
+	var seen_states: Dictionary = {}
+	for forced in [[TrafficLights.STATE_GREEN, 0, 0], [TrafficLights.STATE_YELLOW, 0, 1], [TrafficLights.STATE_ALL_RED, 0, 1], [TrafficLights.STATE_RED_YELLOW, 0, 1]]:
+		var st: Dictionary = _world._traffic._signal_states[node]
+		st.state = forced[0]
+		st.phase = forced[1]
+		st.next_phase = forced[2]
+		st.elapsed = 0.0
+		st.conflict_wait = 0.0
+		if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+		view.sync()
+		var published: Dictionary = state.traffic_light_aspects.get(node, {})
+		if published.is_empty() or _tl_counts(view) != _tl_expected(published.aspects): mismatches += 1
+	# Restart the Czech cycle from yellow and step it through.
+	var st2: Dictionary = _world._traffic._signal_states[node]
+	st2.state = TrafficLights.STATE_YELLOW
+	st2.phase = 0
+	st2.next_phase = 1
+	st2.elapsed = 0.0
+	st2.conflict_wait = 0.0
+	if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+	for i in 1200:
+		_world._traffic.step(0.05, 0.05)
+		view.sync()
+		var current: Dictionary = state.traffic_light_aspects.get(node, {})
+		if current.is_empty():
+			mismatches += 1
+			continue
+		seen_states[int(current.state)] = true
+		if _tl_counts(view) != _tl_expected(current.aspects): mismatches += 1
+	_check(mismatches == 0 and seen_states.size() == 4, "Stepping the controller keeps the 3D lenses identical to the published aspects through every state")
+	view.queue_free()
+	_world._roads.apply_traffic_light(node, true)
+	_world._roads.replace(saved_paths)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
+func _tl_counts(view) -> Array:
+	var counts := [0, 0, 0]
+	if view._traffic_light_rig.is_empty(): return counts
+	var meshes: Array = view._traffic_light_rig.meshes
+	for i in 3: counts[i] = meshes[i].visible_instance_count
+	return counts
+
+
+func _tl_expected(aspects: PackedInt32Array) -> Array:
+	var counts := [0, 0, 0]
+	for aspect in aspects:
+		match aspect:
+			TrafficLights.ASPECT_RED_YELLOW:
+				counts[0] += 1
+				counts[1] += 1
+			TrafficLights.ASPECT_GREEN:
+				counts[2] += 1
+			TrafficLights.ASPECT_YELLOW:
+				counts[1] += 1
+			_:
+				counts[0] += 1
+	return counts
+
+
+func _tl_mesh_vertices(mesh) -> int:
+	var total := 0
+	for s in mesh.get_surface_count(): total += mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX].size()
+	return total
