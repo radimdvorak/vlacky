@@ -4386,7 +4386,7 @@ func activate_real_now(record_history := true) -> void:
 	_apply_environment()
 	if record_history:
 		if record_object_history:
-			_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+			_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
 		_request_save()
 
 
@@ -4610,7 +4610,7 @@ func _set_day_phase(phase: String) -> void:
 	sky_state.time.set_clock_progress(_day_progress)
 	_apply_environment()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -4712,7 +4712,7 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 			_land_manual_on_jd(jd_before)
 	_apply_environment()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -5252,7 +5252,7 @@ func _set_season_auto(value: bool) -> void:
 	# carrying the flowing date into the next wrap.
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -5287,7 +5287,7 @@ func _set_season(value: String) -> void:
 	# floor to the new season's date (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -6236,10 +6236,12 @@ func _commit_object_action() -> void:
 		before_cmp.erase("sky_day_progress")
 		before_cmp.erase("sky_manual_elapsed")
 		before_cmp.erase("sky_cycle_floor")
+		before_cmp.erase("sky_day_date_offset")
 		var after_cmp := after.duplicate()
 		after_cmp.erase("sky_day_progress")
 		after_cmp.erase("sky_manual_elapsed")
 		after_cmp.erase("sky_cycle_floor")
+		after_cmp.erase("sky_day_date_offset")
 		if before_cmp != after_cmp:
 			_push_history({"kind": "state", "before": _action_before, "after": after})
 
@@ -6257,7 +6259,7 @@ func _update_history_buttons() -> void:
 ## after, so they stay fully undoable; turning the cycle back on or changing
 ## its length restarts the countdown. The countdown itself is never restored
 ## from a snapshot. A world reset (`full_environment`) restores everything.
-func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
+func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clock := false) -> void:
 	cancel_sky_date_scrub()
 	var before: Dictionary = frame.get("before", {})
 	var after: Dictionary = frame.get("after", {})
@@ -6266,18 +6268,18 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
 			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
-			"sky_time_mode": "game", "sky_date_offset_days": 0, "sky_day_progress": 0.0, "sky_manual_elapsed": 0.0, "sky_cycle_floor": []}
+			"sky_time_mode": "game", "sky_date_offset_days": 0, "sky_day_progress": 0.0, "sky_manual_elapsed": 0.0, "sky_cycle_floor": [], "sky_day_date_offset": 0}
 		var live := {"season": _season, "season_auto": _season_auto, "season_auto_minutes": _season_auto_minutes,
 			"day_phase": _day_phase, "day_auto": _day_auto, "day_auto_minutes": _day_auto_minutes,
 			"sky_time_mode": sky_state.time_mode, "sky_date_offset_days": sky_state.time.date_offset_days,
 			"sky_day_progress": _day_progress, "sky_manual_elapsed": sky_state.time.manual_elapsed_seconds,
-			"sky_cycle_floor": sky_state.time.get_cycle_floor()}
+			"sky_cycle_floor": sky_state.time.get_cycle_floor(), "sky_day_date_offset": sky_state.time.day_date_offset}
 		for field in live:
 			# Sky keys absent from both records (steps captured before
 			# they existed) stay absent from the merge, so the restore
 			# below leaves the live source untouched instead of
 			# forcing the defaults.
-			if field in ["sky_time_mode", "sky_date_offset_days", "sky_day_progress", "sky_manual_elapsed", "sky_cycle_floor"] and not before.has(field) and not after.has(field):
+			if field in ["sky_time_mode", "sky_date_offset_days", "sky_day_progress", "sky_manual_elapsed", "sky_cycle_floor", "sky_day_date_offset"] and not before.has(field) and not after.has(field):
 				merged.erase(field)
 				continue
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
@@ -6288,16 +6290,11 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	var was_sky_mode := sky_state.time_mode
 	var was_sky_offset := sky_state.time.date_offset_days
 	# The running sky clock (day progress, manual elapsed, cycle
-	# floor, frozen instant) is restored ONLY when this step actually
-	# changed an environment or sky setting; undoing an ordinary
-	# building/track/object edit leaves the clock completely alone.
-	var env_changed := false
-	if merged.has("season") and str(merged["season"]) != _season: env_changed = true
-	if merged.has("season_auto") and bool(merged["season_auto"]) != _season_auto: env_changed = true
-	if merged.has("day_phase") and str(merged["day_phase"]) != _day_phase: env_changed = true
-	if merged.has("day_auto") and bool(merged["day_auto"]) != _day_auto: env_changed = true
-	if merged.has("sky_time_mode") and str(merged["sky_time_mode"]) != sky_state.time_mode: env_changed = true
-	if merged.has("sky_date_offset_days") and int(merged["sky_date_offset_days"]) != sky_state.time.date_offset_days: env_changed = true
+	# floor + signed offset, frozen instant) is restored ONLY for
+	# intentional environment/sky steps (restore_sky_clock, stamped
+	# on their history pushes); undoing an ordinary building, track
+	# or object edit leaves the clock completely alone — even when
+	# an automatic phase transition landed mid-action.
 	HistoryState.apply(self, merged, true)
 	# Undo/redo of a source switch (e.g. a "Teď" tap) persists the
 	# restored mode like any other preference change; the session
@@ -6306,22 +6303,24 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 		_sky_pref_source_key = _sky_preference_source_key()
 		if persistence_enabled:
 			_save_sky_preference()
-	# Time-of-day rides history-only (never in world files): on a
-	# genuine environment/sky step, restore the day-clock position
-	# BEFORE any frozen re-anchor below, so a paused sky returns to
-	# the exact pre-step instant — date AND time of day — instead of
-	# the restored date at the live clock's current time (e.g. a
-	# paused Night must not come back as noon). Ordinary edits skip
-	# this entirely (env_changed above).
-	if env_changed and merged.has("sky_day_progress"):
+	# Time-of-day rides history-only (never in world files): on an
+	# intentional environment/sky step, restore the day-clock
+	# position BEFORE any frozen re-anchor below, so a paused sky
+	# returns to the exact pre-step instant — date AND time of
+	# day — instead of the restored date at the live clock's
+	# current time (e.g. a paused Night must not come back as
+	# noon). Ordinary edits skip this entirely.
+	if restore_sky_clock and merged.has("sky_day_progress"):
 		_day_progress = float(merged["sky_day_progress"])
 		sky_state.time.set_clock_progress(_day_progress)
-	if env_changed and merged.has("sky_manual_elapsed"):
+	if restore_sky_clock and merged.has("sky_manual_elapsed"):
 		sky_state.time.manual_elapsed_seconds = float(merged["sky_manual_elapsed"])
+	if restore_sky_clock and merged.has("sky_cycle_floor"):
+		sky_state.time.set_cycle_floor(merged["sky_cycle_floor"], int(merged.get("sky_day_date_offset", 0)))
 	# A paused sky must show the restored date at once: re-anchor the
 	# frozen instant to the restored source instead of staying on the
 	# pre-undo (e.g. "Teď") instant.
-	if env_changed and sky_state.time.time_paused:
+	if restore_sky_clock and sky_state.time.time_paused:
 		sky_state.time.drop_frozen()
 	if full and not merged.has("season_auto_remaining"):
 		_season_auto_remaining = season_auto_interval_seconds()
@@ -6331,11 +6330,12 @@ func _apply_history_state(frame: Dictionary, target: Dictionary) -> void:
 	# after EntityState's reset inside HistoryState.apply: reset the
 	# day-clock floor once more with the final state (fix3 point 2).
 	if full or _season != was_season or _season_auto != was_auto or _season_auto_minutes != was_minutes or sky_state.time_mode != was_sky_mode or sky_state.time.date_offset_days != was_sky_offset:
-		if env_changed and merged.has("sky_cycle_floor"):
-			# Restore the exact cycle floor (a day rolled over by the
-			# automatic clock survives the undo) instead of
-			# re-basing onto the restored source's seasonal date.
-			sky_state.time.set_cycle_floor(merged["sky_cycle_floor"])
+		if restore_sky_clock and merged.has("sky_cycle_floor"):
+			# The exact cycle floor (+ signed offset) was already
+			# restored above: a day rolled over by the automatic
+			# clock survives the undo instead of re-basing onto
+			# the restored source's seasonal date.
+			pass
 		else:
 			sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 		# EntityState.apply_environment already sampled above with
@@ -6364,7 +6364,7 @@ func _redo_last_action() -> void:
 		_landscape.cells = frame.after.duplicate()
 		_landscape.queue_redraw()
 	elif frame.kind == "state":
-		_apply_history_state(frame, frame.after)
+		_apply_history_state(frame, frame.after, bool(frame.get("restore_sky_clock", false)))
 	else:
 		# Draw/erase/join steps never change the season fields, so their redo
 		# keeps the live season and countdown instead of rewinding an
@@ -6816,7 +6816,7 @@ func _reset_world(generated := false) -> void:
 	# previous world happened to sit on the same fields (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	world_state.generation += 1
-	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true})
+	_push_history({"kind": "state", "before": before, "after": empty, "full_environment": true, "restore_sky_clock": true})
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
 	_smoke.clear()
@@ -7524,7 +7524,7 @@ func _undo_last_track() -> void:
 		_update_history_buttons()
 		return
 	if frame.kind == "state":
-		_apply_history_state(frame, frame.before)
+		_apply_history_state(frame, frame.before, bool(frame.get("restore_sky_clock", false)))
 		_update_history_buttons()
 		return
 	if frame.kind == "landscape":

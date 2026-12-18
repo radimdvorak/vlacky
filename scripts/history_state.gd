@@ -66,6 +66,7 @@ static func capture(world) -> Dictionary:
 		state["sky_day_progress"] = world._day_progress
 		state["sky_manual_elapsed"] = world.sky_state.time.manual_elapsed_seconds
 		state["sky_cycle_floor"] = world.sky_state.time.get_cycle_floor()
+		state["sky_day_date_offset"] = world.sky_state.time.day_date_offset
 	return state
 
 

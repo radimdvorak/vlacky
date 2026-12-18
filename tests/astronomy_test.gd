@@ -1099,6 +1099,35 @@ func _real_now_checks() -> void:
 	var jd_wrap_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
 	_check(state.time_mode == "real_date_game_time" and time.date_offset_days == 3 and state.time_paused and time.get_cycle_floor() == [2026, 12, 22] and _world.sky_displayed_date() == [2026, 12, 22] and absf(jd_wrap_restored - jd_wrap_paused) < 10.0 / 86400.0, "Undo after wrap keeps day +4 (floor %s, displayed %s, delta %.2f s)" % [str(time.get_cycle_floor()), str(_world.sky_displayed_date()), (jd_wrap_restored - jd_wrap_paused) * 86400.0])
 	state.time_paused = false
+	# Ordinary placement across an automatic phase transition: the
+	# frame carries no restore_sky_clock flag, so undo must not
+	# rewind the running sky clock to the pre-transition progress.
+	_world.set_day_auto(true, 10)
+	_world._day_progress = 0.30
+	_world._refresh_day_light(true)
+	_world._action_before = Main.HistoryState.capture(_world)
+	_world._advance_day_clock(270.0, true)
+	var progress_evening: float = _world._day_progress
+	_check(str(_world._day_phase) == "evening", "Automatic clock crossed into Evening during the placement (phase %s)" % str(_world._day_phase))
+	_world._commit_object_action()
+	_world._action_before = {}
+	_world._undo_last_track()
+	_check(absf(_world._day_progress - progress_evening) < 0.001, "Undo of ordinary placement across a phase change leaves the sky clock untouched (progress %.3f)" % _world._day_progress)
+	# Manual Night inverted into the previous cycle by day_auto:
+	# day_date_offset -1 (and the exact instant) survive a paused
+	# Teď undo through the flagged restore.
+	_world._set_day_phase("night")
+	_world.set_day_auto(true, 10)
+	_check(time.day_date_offset == -1, "Manual Night + day_auto inverts into the previous cycle (offset %d)" % time.day_date_offset)
+	state.time_paused = true
+	var jd_offset_paused := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_world.activate_real_now()
+	_world._undo_last_track()
+	await process_frame
+	await process_frame
+	var jd_offset_restored := state.resolve_jd_utc(_world._season, _world._season_auto, _world._season_progress_for_sky())
+	_check(time.day_date_offset == -1 and state.time_paused and absf(jd_offset_restored - jd_offset_paused) < 10.0 / 86400.0, "Paused undo restores day_date_offset -1 and the exact instant (offset %d, delta %.2f s)" % [time.day_date_offset, (jd_offset_restored - jd_offset_paused) * 86400.0])
+	state.time_paused = false
 	# Non-environment redo isolation: undo a track draw, shift the
 	# Planetarium date, redo — the track returns, the date stays.
 	_world._toolbar.activate(Main.Toolbar.Action.VIEW_MAP)

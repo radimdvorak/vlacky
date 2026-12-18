@@ -173,6 +173,7 @@ static func without_sky_clock(state: Dictionary) -> Dictionary:
 	copy.erase("sky_day_progress")
 	copy.erase("sky_manual_elapsed")
 	copy.erase("sky_cycle_floor")
+	copy.erase("sky_day_date_offset")
 	return copy
 
 
