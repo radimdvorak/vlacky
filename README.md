@@ -17,6 +17,7 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 
 - Kreslení kolejí a silnic prstem, výhybky, mosty, tunely a přejezdy. Volitelná Mřížka (pravoúhlá nebo i s úhlopříčkami po 45°) pomáhá s pravidelnými ulicemi, Magnet s domky u cest, Chodník u silnice přidá chodníky podél vozovky a v nástroji Chodník vznikne ťuknutím na silnici přechod pro chodce.
 - Vlaky s vagony, stanice, náklad a cestující; auta, autobusy a plachetnice.
+- Automatické semafory pro auta a chodce na křižovatkách se třemi a čtyřmi rameny.
 - Domečky, zahrady, hřiště, potoky a jezírka; roční období (i s automatickým střídáním), počasí, ráno, den, večer a noc (i automaticky plynoucí) se skutečnými hvězdami, Mléčnou dráhou, planetami, Sluncem a Měsícem s fázemi.
 - 3D pohled na krajinu, z kabiny vozidla i za postavičkami; postavičky a zvířátka v něm chodí a hýbou nohama.
 - Pozorování noční oblohy ve 3D: obrázky souhvězdí na skutečných hvězdách, kompas a dalekohled na Měsíc, planety i Plejády.
@@ -198,6 +199,7 @@ Kód, grafika i hudba jsou pod licencí [MIT](LICENSE). Ikony [Tabler Icons](htt
 
 - Drawing tracks and roads with a finger, switches, bridges, tunnels and level crossings. The optional Grid (right-angled, or also with 45° diagonals) helps with regular streets, Magnet snaps houses to roads, Pavement adds pavements along the road, and in the Pavement tool a tap on a road creates a pedestrian crossing.
 - Trains with wagons, stations, cargo and passengers; cars, buses and sailing boats.
+- Automatic vehicle and pedestrian traffic lights at three- and four-way junctions.
 - Houses, gardens, playgrounds, streams and ponds; seasons (including automatic changes), weather, morning, day, evening and night (including automatically passing time) with real stars, the Milky Way, planets, the Sun and the Moon with its phases.
 - A 3D view of the landscape, from the vehicle cab or behind the figures; the figures and little animals walk in it and move their legs.
 - Night-sky observation in 3D: constellation pictures on real stars, a compass and a telescope for the Moon, planets and the Pleiades.
