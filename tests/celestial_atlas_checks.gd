@@ -36,6 +36,7 @@ static func run(check: Callable) -> void:
 	_parity_checks(check)
 	_resolver_checks(check, catalog)
 	_finder_checks(check, catalog)
+	_horizon_disc_checks(check, catalog)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -97,9 +98,12 @@ static func _catalog_checks(check: Callable) -> void:
 				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
 					"Earth has no telescope and no marker")
 			"sun":
-				pass
+				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.0),
+					"Sun telescope_field_deg stays 0.0 (blocked)")
 			_:
 				check.call(str(entry["telescope"]) == "detail", "Bright planet %s telescope is detail" % id)
+				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.4),
+					"Bright planet %s telescope_field_deg is the 0.4 deg minimum field (got %.2f)" % [id, float(entry["telescope_field_deg"])])
 	check.call(solar_orders == [1, 2, 3, 4, 5, 6, 7, 8], "Solar orders are exactly 1..8 (got %s)" % str(solar_orders))
 	check.call(CelestialCatalog.entry("unknown:id").is_empty(), "Unknown catalog id returns empty dict")
 	check.call(CelestialCatalog.display_name("unknown:id") == "", "Unknown catalog id display_name returns empty string")
@@ -275,6 +279,20 @@ static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
 	var blocked_moon := CelestialResolver.resolve_one("moon", blocked_ctx)
 	check.call(not bool(blocked_moon["telescope_ok"]), "Moon within 8 deg of Sun has telescope_ok = false")
 
+	# Planets disabled: a planet visible in the same context reads faint
+	# (never visible, never telescope_ok) because the layer draws nothing.
+	var visible_planet := ""
+	for pid in ["planet:jupiter", "planet:venus", "planet:mars", "planet:saturn", "planet:mercury"]:
+		if str(win_night[pid]["status"]) == "visible":
+			visible_planet = pid
+			break
+	check.call(not visible_planet.is_empty(), "Planets-off fixture: a planet is visible on the winter night")
+	if not visible_planet.is_empty():
+		var off_ctx := CelestialResolver.context_at(jd_win, LAT, LON, "clear", "night", false, "storybook", catalog, batch, "C", 1.0, false)
+		var off_state := CelestialResolver.resolve_one(visible_planet, off_ctx)
+		check.call(str(off_state.get("status", "")) == "faint" and not bool(off_state.get("telescope_ok", true)),
+			"%s reads faint (not visible/telescope) with planets_enabled = false (got %s)" % [visible_planet, str(off_state.get("status", ""))])
+
 
 static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 	var finder := ObservationFinder.new()
@@ -299,6 +317,28 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 		and str(jup_res["phase"]) != "day",
 		"Finder finds Jupiter tonight (got %s)" % str(jup_res))
 	_verify_finder_candidate(check, "planet:jupiter", jup_res, catalog)
+
+	# Hidden by real sky settings: no good time may be offered for an
+	# object the game would not draw at the candidate instant.
+	finder.start("planet:jupiter", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
+		{"catalog": catalog, "planets_enabled": false})
+	var jup_off_res := _run_finder_all(finder)
+	check.call(jup_off_res.is_empty(),
+		"Finder offers no Jupiter time with planets_enabled = false (got %s)" % str(jup_off_res))
+	finder.start("planet:jupiter", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
+		{"catalog": catalog, "astronomical": false})
+	var jup_classic_res := _run_finder_all(finder)
+	check.call(jup_classic_res.is_empty(),
+		"Finder offers no Jupiter time in the classic sky (astronomical = false) (got %s)" % str(jup_classic_res))
+	finder.start("star:hr424", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
+		{"catalog": catalog, "astronomical": false})
+	var polaris_classic_res := _run_finder_all(finder)
+	check.call(polaris_classic_res.is_empty(),
+		"Finder offers no Polaris time in the classic sky (astronomical = false) (got %s)" % str(polaris_classic_res))
+	finder.start("planet:jupiter", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
+		{"catalog": catalog, "planets_enabled": true, "astronomical": true})
+	check.call(not _run_finder_all(finder).is_empty(),
+		"Finder still finds Jupiter with planets enabled in the astronomical sky")
 
 	# Planet only before dawn: find a date when Venus is a morning star (west of Sun by >20 deg).
 	# In early 2025 Venus is evening; in May 2025 Venus is a bright morning star.
@@ -350,6 +390,55 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 		"Budgeted finder matches unbounded run exactly (budgeted=%s unbounded=%s)" % [str(finder.result()), str(sat_res)])
 	print("[CelestialAtlas Perf] Finder (Saturn conjunction, 2000 usec budget): steps=%d evals=%d longest_step=%d usec" % [
 		steps, finder.evaluations(), longest_step_usec])
+
+
+static func _horizon_disc_checks(check: Callable, catalog: StarCatalog) -> void:
+	# One fade rule for renderer and atlas: the shared SkyVisibility
+	# disc fades are the exact curves AstronomicalSky draws with, and
+	# the resolver calls a disc "below" only once its fade has sunk to
+	# the shared hidden threshold (the renderer's visibility gate).
+	check.call(is_equal_approx(SkyVisibility.sun_disc_fade(-2.0), 0.0)
+		and is_equal_approx(SkyVisibility.sun_disc_fade(-0.2), 1.0),
+		"Shared Sun disc fade spans -2.0..-0.2 deg exactly as the renderer draws it")
+	check.call(is_equal_approx(SkyVisibility.moon_disc_fade(-1.5), 0.0)
+		and is_equal_approx(SkyVisibility.moon_disc_fade(6.0), 1.0),
+		"Shared Moon disc fade spans -1.5..6.0 deg exactly as the renderer draws it")
+	var jd := SkyMath.julian_date(2026, 1, 15, 22, 0, 0.0, 60)
+	var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+	var sun_cases := [
+		[-0.1, "visible"], [-1.0, "faint"], [-1.9, "below"], [-2.5, "below"], [2.0, "visible"],
+	]
+	for scase in sun_cases:
+		var salt := float(scase[0])
+		var sdir := SkyMath.horizontal_to_world_dir(deg_to_rad(salt), deg_to_rad(180.0))
+		var sctx := CelestialResolver.context_live({
+			"jd_utc": jd, "lat_deg": LAT, "lon_deg": LON, "weather": "clear",
+			"day_phase": "night", "automatic": false, "style_preset": "storybook",
+			"sun_dir": sdir, "moon_dir": SkyMath.horizontal_to_world_dir(deg_to_rad(30.0), deg_to_rad(90.0)),
+			"sun_alt_deg": salt, "moon_alt_deg": 30.0, "moon_k": 0.5,
+			"has_basis": true, "star_basis": basis, "catalog": catalog, "astronomical": true,
+		})
+		var sst := CelestialResolver.resolve_one("sun", sctx)
+		check.call(str(sst.get("status", "")) == str(scase[1]),
+			"Sun at alt %.1f deg (fade %.3f) reads %s in the atlas (got %s)" % [
+				salt, SkyVisibility.sun_disc_fade(salt), str(scase[1]), str(sst.get("status", ""))])
+	var moon_cases := [
+		[-0.5, "faint"], [-1.4, "below"], [10.0, "visible"],
+	]
+	for mcase in moon_cases:
+		var malt := float(mcase[0])
+		var mdir := SkyMath.horizontal_to_world_dir(deg_to_rad(malt), deg_to_rad(90.0))
+		var mctx := CelestialResolver.context_live({
+			"jd_utc": jd, "lat_deg": LAT, "lon_deg": LON, "weather": "clear",
+			"day_phase": "night", "automatic": false, "style_preset": "storybook",
+			"sun_dir": SkyMath.horizontal_to_world_dir(deg_to_rad(-30.0), deg_to_rad(180.0)), "moon_dir": mdir,
+			"sun_alt_deg": -30.0, "moon_alt_deg": malt, "moon_k": 0.5,
+			"has_basis": true, "star_basis": basis, "catalog": catalog, "astronomical": true,
+		})
+		var mst := CelestialResolver.resolve_one("moon", mctx)
+		check.call(str(mst.get("status", "")) == str(mcase[1]),
+			"Moon at alt %.1f deg (fade %.3f) reads %s in the atlas (got %s)" % [
+				malt, SkyVisibility.moon_disc_fade(malt), str(mcase[1]), str(mst.get("status", ""))])
 
 
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:

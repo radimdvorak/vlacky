@@ -252,6 +252,77 @@ func _atlas_open() -> bool:
 	return _atlas_panel != null and bool(_atlas_panel.opened)
 
 
+## True while a finger (or the mouse) is held on the sky: the atlas
+## shelf asks before arming a press of its own.
+func has_active_touch() -> bool:
+	return not _touches.is_empty() or _mouse_drag
+
+
+## True while a pointer *other than* `pointer` is held on the sky
+## (mouse drag counts as pointer -1): a new press of the same index
+## proves an older lost-release record of that index is stale, so it
+## must not block the press — see drop_stale_touch.
+func has_active_touch_other(pointer: int) -> bool:
+	for idx in _touches.keys():
+		if int(idx) != pointer:
+			return true
+	return _mouse_drag and pointer != -1
+
+
+## Drops the sky record of `pointer` (touch index, or -1 for the
+## mouse): called when a fresh press of the same index arrives on
+## the atlas shelf, which proves the earlier touch is gone above.
+func drop_stale_touch(pointer: int) -> void:
+	if pointer == -1:
+		if _mouse_drag:
+			_mouse_drag = false
+			_mouse_button_index = MOUSE_BUTTON_NONE
+			_press_target = ""
+			_tap_possible = false
+		return
+	if _touches.has(pointer):
+		_touches.erase(pointer)
+	if _drag_pointer == pointer:
+		if _touches.is_empty():
+			_drag_pointer = -2
+			_press_target = ""
+			_tap_possible = false
+		else:
+			_drag_pointer = int(_touches.keys()[0])
+			_tap_possible = false
+
+
+## A fresh press of the panel's held index on the sky proves the
+## shelf record of that index is stale (its release was lost).
+func _drop_stale_atlas_pointer(pointer: int) -> void:
+	if _atlas_panel != null and _atlas_panel.has_method("held_pointer") \
+			and int(_atlas_panel.held_pointer()) == pointer \
+			and _atlas_panel.has_method("drop_stale_pointer"):
+		_atlas_panel.drop_stale_pointer(pointer)
+
+
+## Kills the pending tap/HUD activation of the sky touch in progress
+## (a shelf finger took part): the touch may still drag, but its
+## release counts as no tap.
+func invalidate_tap() -> void:
+	_tap_possible = false
+	_press_target = ""
+
+
+## A press on the atlas shelf stops a running glide, like a sky press.
+func cancel_glide() -> void:
+	_cancel_glide()
+
+
+## True while a *different* finger than `pointer` is held on the
+## atlas shelf (split multi-touch: such a sky touch never taps).
+func _atlas_pointer_held_by_other(pointer: int) -> bool:
+	if _atlas_panel == null or not _atlas_panel.has_method("held_pointer"):
+		return false
+	var held: int = int(_atlas_panel.held_pointer())
+	return held != -2 and held != pointer
+
+
 func _sky_state():
 	return _vm.world.sky_state if _vm != null and _vm.world != null else null
 
@@ -567,7 +638,7 @@ func update_camera(delta: float) -> void:
 		return
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	_guide.advance_animations(delta)
-	if _guide.pump_finder() and _atlas_panel != null and _atlas_panel.opened:
+	if _guide.pump_finder(sky) and _atlas_panel != null and _atlas_panel.opened:
 		_atlas_panel.queue_redraw()
 	if _telescope_on():
 		if sky != null and _telescope.target_id in ["cluster:m45", "star:hr424", "moon"]:
@@ -900,7 +971,11 @@ func open_telescope_for_atlas(id: String) -> bool:
 		return false
 	if tel_kind == "detail" and id.begins_with("planet:"):
 		var body := id.trim_prefix("planet:")
-		return open_telescope(id, -1.0, body)
+		# The catalog planet field (0.4 deg = FIELD_MIN_DEG): leaving
+		# the big picture shows the planet large enough to read its
+		# rings/moons, instead of a tiny dot at the 1.5 deg default.
+		var planet_field := float(entry.get("telescope_field_deg", 0.0))
+		return open_telescope(id, planet_field if planet_field > 0.0 else -1.0, body)
 	var field := float(entry.get("telescope_field_deg", 1.5))
 	return open_telescope(id, field, "")
 
@@ -993,6 +1068,7 @@ func _touch(event: InputEventScreenTouch) -> bool:
 	if event.pressed:
 		if event.canceled:
 			return false
+		_drop_stale_atlas_pointer(event.index)
 		_cancel_glide()
 		if _touches.has(event.index):
 			_touches.erase(event.index)
@@ -1008,6 +1084,11 @@ func _touch(event: InputEventScreenTouch) -> bool:
 			_tap_start = event.position
 			_tap_possible = true
 			_press_target = _target_at(event.position)
+			# Split multi-touch: while a finger is held on the atlas
+			# shelf this touch may drag but never counts as a tap.
+			if _atlas_pointer_held_by_other(event.index):
+				_tap_possible = false
+				_press_target = ""
 			_vel_az = 0.0
 			_vel_el = 0.0
 			_last_drag_msec = Time.get_ticks_msec()
@@ -1023,7 +1104,7 @@ func _touch(event: InputEventScreenTouch) -> bool:
 	_touches.erase(event.index)
 	if _touches.is_empty():
 		_drag_pointer = -2
-		if not event.canceled and was_single and was_drag:
+		if not event.canceled and was_single and was_drag and not _atlas_pointer_held_by_other(event.index):
 			if _press_target != "":
 				if _target_at(event.position) == _press_target:
 					_activate(_press_target)
@@ -1098,6 +1179,11 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		_tap_start = event.position
 		_tap_possible = true
 		_press_target = _target_at(event.position)
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_drop_stale_atlas_pointer(-1)
+		if _atlas_pointer_held_by_other(-1):
+			_tap_possible = false
+			_press_target = ""
 		_cancel_glide()
 		_vel_az = 0.0
 		_vel_el = 0.0
@@ -1106,6 +1192,9 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 	if not _mouse_drag or event.button_index != _mouse_button_index:
 		return false
 	_mouse_drag = false
+	if _atlas_pointer_held_by_other(-1):
+		_press_target = ""
+		_tap_possible = false
 	if _press_target != "":
 		if _target_at(event.position) == _press_target:
 			_activate(_press_target)
@@ -1555,6 +1644,14 @@ func _on_atlas_good_time_requested(id: String) -> void:
 
 
 func _on_atlas_good_time_accepted(id: String, jd_utc: float) -> void:
+	var sky_acc = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky_acc != null:
+		# Last line of defence: a stale or already-passed result must
+		# never move the sky (and never backwards in time).
+		_guide.drop_finder_if_stale(sky_acc)
+		var now_jd := float(sky_acc.atlas_context().get("jd_utc", NAN))
+		if not is_finite(now_jd) or jd_utc <= now_jd:
+			return
 	if _vm != null and _vm.world != null and _vm.world.has_method("go_to_sky_instant"):
 		var ok: bool = bool(_vm.world.call("go_to_sky_instant", jd_utc))
 		if ok:

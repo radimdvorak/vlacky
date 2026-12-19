@@ -47,6 +47,8 @@ var _style_preset := "storybook"
 var _utc_offset_minutes := 60
 var _use_eu_dst := true
 var _moon_style := "C"
+var _planets_enabled := true
+var _astronomical := true
 var _catalog: StarCatalog = null
 
 var _cursor_jd := 0.0
@@ -65,7 +67,9 @@ var _cancelled := false
 ## Starts a new incremental search. `civil_day_end_jd` is the UTC JD end of
 ## the starting civil day (NAN or <= from_jd derives it via
 ## SunMoon.civil_day_window_jd). `options` may carry `utc_offset_minutes`,
-## `use_eu_dst`, `moon_style` and `catalog` (StarCatalog for Polaris).
+## `use_eu_dst`, `moon_style`, `planets_enabled` and `astronomical` (the
+## real sky settings: a hidden planet, or anything in the classic sky,
+## is never offered) and `catalog` (StarCatalog for Polaris).
 func start(id: String, from_jd: float, civil_day_end_jd: float,
 		lat_deg: float, lon_deg: float, style_preset := "storybook",
 		options: Dictionary = {}) -> void:
@@ -77,6 +81,8 @@ func start(id: String, from_jd: float, civil_day_end_jd: float,
 	_utc_offset_minutes = int(options.get("utc_offset_minutes", 60))
 	_use_eu_dst = bool(options.get("use_eu_dst", true))
 	_moon_style = str(options.get("moon_style", "C"))
+	_planets_enabled = bool(options.get("planets_enabled", true))
+	_astronomical = bool(options.get("astronomical", true))
 	var cat = options.get("catalog", null)
 	_catalog = cat if cat is StarCatalog else null
 	_day_offset = 0
@@ -201,6 +207,9 @@ func _finish_with_day_best_or_empty() -> void:
 
 
 func _evaluate_instant(jd: float) -> void:
+	if not _astronomical:
+		# Classic sky / renderer off draws none of the atlas objects.
+		return
 	var sun := SunMoon.sun_state(jd, _lat_deg, _lon_deg)
 	var sun_alt_geom := float(sun["alt_deg"])
 	# Cheap skip before evaluating Moon/planets/resolver.
@@ -243,7 +252,7 @@ func _evaluate_instant(jd: float) -> void:
 		"sun_alt_deg": sun_alt_vis, "moon_alt_deg": moon_alt_vis, "moon_k": moon_k,
 		"sun_radius_rad": sun_radius_rad, "moon_radius_rad": moon_radius_rad,
 		"planet_size_scale": float(CelestialResolver.STYLE_PLANET_SIZE[_style_preset]),
-		"planets_enabled": true, "include_outer_layer": false,
+		"planets_enabled": _planets_enabled, "include_outer_layer": false,
 		"sky_vis": auto_sky_vis, "star_basis": star_basis, "catalog": _catalog,
 		"planet_batch": [], "astronomical": true,
 	}

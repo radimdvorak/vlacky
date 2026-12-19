@@ -528,6 +528,7 @@ func atlas_context() -> Dictionary:
 		"star_basis": _last_basis,
 		"has_basis": _has_basis,
 		"catalog": catalog,
+		"moon_style": state.moon_style if state != null else "C",
 		"astronomical": state != null and state.is_astronomical() and renderer_kind != "off",
 	}
 
@@ -1770,7 +1771,7 @@ func _place_bodies() -> void:
 	var weather_factor := clampf(0.10 + 0.90 * weather_attenuation(_body_weather), 0.0, 1.0)
 	# Moon: faint by day (sky brightness), gone below the horizon, hazed
 	# by weather, warming and dimming toward the horizon line.
-	var moon_fade := smoothstep(-1.5, 6.0, moon_alt_deg)
+	var moon_fade := SkyVisibility.moon_disc_fade(moon_alt_deg)
 	var day_factor := clampf(1.25 - _body_sky_brightness * 0.9, 0.35, 1.0)
 	var moon_alpha := moon_fade * weather_factor * day_factor
 	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
@@ -1818,7 +1819,7 @@ func _place_bodies() -> void:
 		_fb_pending = false
 	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
-	var sun_fade := smoothstep(-2.0, -0.2, sun_alt_deg)
+	var sun_fade := SkyVisibility.sun_disc_fade(sun_alt_deg)
 	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
 	var sun_strength := sun_fade * weather_factor * clampf(1.05 - _body_sky_brightness * 0.35, 0.6, 1.0)
 	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed
