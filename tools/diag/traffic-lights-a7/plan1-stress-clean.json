@@ -1,0 +1,224 @@
+[
+ {
+  "run": "p1-01-main-stress_no_signals",
+  "side": "main",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p1-02-feat-stress_with_signals",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p1-03-feat-stress_no_signals",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p1-04-feat-stress_with_signals",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p1-05-main-stress_no_signals",
+  "side": "main",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p1-06-feat-stress_no_signals",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "junction",
+     "seconds": 25,
+     "probes": false
+    },
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    },
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ }
+]

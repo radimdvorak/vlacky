@@ -1,0 +1,43 @@
+trace span ms 44949.160868
+app processes [(16073, 'cz.vlacky.hra.benchmark')]
+--- app thread CPU time (ms) and runnable-wait (ms)
+ 16132 GLThread 255           run    43996 runnable     307 D     10
+ 16089 Binder:16073_2         run      312 runnable     423 D      0
+ 16143 AudioTrack             run      254 runnable     544 D      0
+ 16207 GPU completion         run      166 runnable     633 D      0
+ 16246 Binder:16073_4         run      130 runnable     186 D      0
+ 16206 HWC release            run      119 runnable     446 D      0
+ 16142 Binder:16073_2         run       41 runnable      63 D      0
+ 16094 Binder:16073_3         run       25 runnable      30 D      0
+ 16084 HeapTaskDaemon         run       22 runnable       1 D      0
+ 16086 FinalizerDaemon        run        7 runnable       0 D      0
+ 16079 Metrics Backgro        run        1 runnable       0 D      0
+ 16085 ReferenceQueueD        run        0 runnable       0 D      0
+--- game thread (GLThread) CPU placement (ms by cpu) and frequency while running
+ cpu 3 4
+ cpu 4 3695
+ cpu 5 13022
+ cpu 6 20874
+ cpu 7 6401
+--- cpu frequency (avg MHz, time-weighted) per cpu
+ cpufreq cpu4 avg 1928 (min 1804800 max 2016000)
+ cpufreq cpu5 avg 1928 (min 1804800 max 2016000)
+ cpufreq cpu6 avg 1928 (min 1804800 max 2016000)
+ cpufreq cpu7 avg 1928 (min 1804800 max 2016000)
+--- atrace/slice names (top 15 by total ms) in app
+  waitForever                                        n=3895 total 41676 max 31.4
+  queueBuffer                                        n=2894 total 3036 max 3.0
+  eglSwapBuffers                                     n=1447 total 2045 max 9.9
+  onFrameAvailable                                   n=1447 total 1371 max 1.8
+  processNextBufferLocked                            n=2893 total 1360 max 1.8
+  releaseBufferCallback                              n=1446 total 212 max 8.2
+  dequeueBuffer                                      n=2894 total 148 max 0.4
+  releaseBuffer                                      n=1446 total 131 max 8.1
+  waiting for GPU completion 728                     n=1 total 31 max 31.4
+  waiting for GPU completion 1147                    n=1 total 28 max 28.1
+  waiting for GPU completion 1181                    n=1 total 28 max 28.1
+  waiting for GPU completion 230                     n=1 total 28 max 28.0
+  waiting for GPU completion 1182                    n=1 total 28 max 27.8
+  waiting for GPU completion 285                     n=1 total 28 max 27.8
+  waiting for GPU completion 718                     n=1 total 28 max 27.7
+time-weighted freq of cores while game thread runs (MHz): 2016 {2016: 37873}

@@ -1,0 +1,300 @@
+[
+ {
+  "run": "p7-01-feat-with-junction-clean",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p7-02-feat-no-junction-clean",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p7-03-main-no-junction-clean",
+  "side": "main",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "junction",
+     "seconds": 30,
+     "probes": false,
+     "series": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p7-04-feat-diag-with-overview-M0",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "derived": true
+  }
+ },
+ {
+  "run": "p7-05-feat-diag-with-overview-probes",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": true,
+     "series": false
+    }
+   ],
+   "derived": true
+  }
+ },
+ {
+  "run": "p7-06-feat-diag-no-overview-M0",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "derived": true
+  }
+ },
+ {
+  "run": "p7-07-feat-diag-no-overview-probes",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": true,
+     "series": false
+    }
+   ],
+   "derived": true
+  }
+ },
+ {
+  "run": "p7-08-feat-with-overview-perfetto",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 60,
+     "probes": false,
+     "series": true
+    }
+   ]
+  },
+  "perfetto": {
+   "delay": 30
+  }
+ },
+ {
+  "run": "p7-09-feat-no-overview-perfetto",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 60,
+     "probes": false,
+     "series": true
+    }
+   ]
+  },
+  "perfetto": {
+   "delay": 30
+  }
+ },
+ {
+  "run": "p7-10-main-no-overview-perfetto",
+  "side": "main",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 60,
+     "probes": false,
+     "series": true
+    }
+   ]
+  },
+  "perfetto": {
+   "delay": 30
+  }
+ },
+ {
+  "run": "p7-11-feat-with-overview-ctl",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ },
+ {
+  "run": "p7-12-feat-with-overview-no-overlay-redraw",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "ablate": [
+    "no_overlay_redraw"
+   ]
+  }
+ },
+ {
+  "run": "p7-13-feat-with-overview-no-live-sync",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "ablate": [
+    "no_live_sync"
+   ]
+  }
+ },
+ {
+  "run": "p7-14-feat-with-overview-hide-lights",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "ablate": [
+    "hide_lights"
+   ]
+  }
+ },
+ {
+  "run": "p7-15-feat-with-overview-walkers0",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "walkers": 0
+  }
+ },
+ {
+  "run": "p7-16-feat-with-overview-no-ped-blocks",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ],
+   "ablate": [
+    "no_ped_blocks"
+   ]
+  }
+ },
+ {
+  "run": "p7-17-feat-no-overview-ctl",
+  "side": "feat",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 40,
+     "probes": false,
+     "series": true
+    }
+   ]
+  }
+ }
+]

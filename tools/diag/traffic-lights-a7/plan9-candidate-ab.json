@@ -1,0 +1,182 @@
+[
+ {
+  "run": "p9-01-base-stress_with_signals-overview",
+  "side": "base",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-02-cand-stress_with_signals-overview",
+  "side": "cand",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-03-cand-stress_with_signals-cab",
+  "side": "cand",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-04-base-stress_with_signals-cab",
+  "side": "base",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-05-base-stress_no_signals-overview",
+  "side": "base",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-06-cand-stress_no_signals-overview",
+  "side": "cand",
+  "request": {
+   "scenario": "stress_no_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-07-cand-regular_with_signals-overview",
+  "side": "cand",
+  "request": {
+   "scenario": "regular_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-08-base-regular_with_signals-overview",
+  "side": "base",
+  "request": {
+   "scenario": "regular_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-09-cand-stress_with_signals-overview",
+  "side": "cand",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-10-base-stress_with_signals-overview",
+  "side": "base",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "overview",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-11-base-stress_with_signals-cab",
+  "side": "base",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ },
+ {
+  "run": "p9-12-cand-stress_with_signals-cab",
+  "side": "cand",
+  "request": {
+   "scenario": "stress_with_signals",
+   "guard": false,
+   "segments": [
+    {
+     "view": "cab",
+     "seconds": 30,
+     "probes": false
+    }
+   ]
+  }
+ }
+]
