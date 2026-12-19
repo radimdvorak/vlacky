@@ -47,6 +47,7 @@ const Planets := preload("res://scripts/astronomy/planets.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
+const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 ## Loaded lazily, only when the shader path is built.
 const PLANET_SHADER_PATH := "res://scripts/view3d/telescope_planet.gdshader"
 const RING_SHADER_PATH := "res://scripts/view3d/telescope_ring.gdshader"
@@ -81,15 +82,25 @@ const DETAIL_EXTENT_MAX := 0.85
 ## Saturn detail: detail_frac scales the ring extent, larger than a
 ## bare disc (0.55 -> rings at 0.825 of the eyepiece).
 const SATURN_DETAIL_GAIN := 1.5
-const DISC_BODIES := ["mercury", "venus", "mars", "jupiter", "saturn"]
+## The disc bodies are PlanetDisc.DISC_BODIES (one list, all seven
+## planets); this alias only keeps the telescope code readable.
+const DISC_BODIES := PlanetDisc.DISC_BODIES
 const TEXTURE_PATHS := {
 	"mercury": "res://data/astronomy/telescope/mercury.png",
 	"venus": "res://data/astronomy/telescope/venus.png",
 	"mars": "res://data/astronomy/telescope/mars.png",
 	"jupiter": "res://data/astronomy/telescope/jupiter.png",
 	"saturn": "res://data/astronomy/telescope/saturn.png",
+	"uranus": "res://data/astronomy/telescope/uranus.png",
+	"neptune": "res://data/astronomy/telescope/neptune.png",
 }
 const RING_TEXTURE_PATH := "res://data/astronomy/telescope/saturn_ring.png"
+## Uranus/Neptune true discs are ~1 px, so the true view also draws
+## each as a constant-pixel star-like point in its own tint (only
+## these two; the other five keep their exact true-size look).
+const OUTER_BODIES := ["uranus", "neptune"]
+const OUTER_DOT_PX := {"uranus": 6.0, "neptune": 4.5}
+const OUTER_DOT_TINTS := {"uranus": Color(0.62, 0.86, 0.88), "neptune": Color(0.45, 0.60, 1.0)}
 ## Saturn ring radii in equatorial radii. Calibration (IV-E1 record
 ## section 7.1, TELESCOPE_MANIFEST ring_landmarks_source): the strip's
 ## first opaque texel alpha_first_u = 0.0527 sits on the C-ring inner
@@ -144,6 +155,7 @@ var _disc_mats: Dictionary = {}
 var _ring_far: MeshInstance3D
 var _ring_near: MeshInstance3D
 var _moon_dots: Array = []  # Galilean moons, real view
+var _outer_dots: Dictionary = {}  # Uranus/Neptune star-like points, real view
 var _detail_root: Node3D
 var _detail_disc: MeshInstance3D
 var _detail_ring_far: MeshInstance3D
@@ -412,6 +424,8 @@ func _hide_all() -> void:
 			(inst as MeshInstance3D).visible = false
 	for dot in _moon_dots:
 		(dot as MeshInstance3D).visible = false
+	for obody in _outer_dots:
+		(_outer_dots[obody] as MeshInstance3D).visible = false
 	for dm in _detail_moons:
 		(dm as MeshInstance3D).visible = false
 	if _detail_root != null:
@@ -509,6 +523,19 @@ func _ensure_built() -> void:
 		moon_inst.visible = false
 		add_child(moon_inst)
 		_moon_dots.append(moon_inst)
+	# Outer-planet points (real view), drawn after the true-size disc.
+	for obody in OUTER_BODIES:
+		var outer_inst := MeshInstance3D.new()
+		outer_inst.mesh = _quad_mesh
+		outer_inst.top_level = true
+		outer_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var outer_mat := _dot_material(dot_tex, 3)
+		var tint: Color = OUTER_DOT_TINTS[obody]
+		outer_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.95)
+		outer_inst.material_override = outer_mat
+		outer_inst.visible = false
+		add_child(outer_inst)
+		_outer_dots[obody] = outer_inst
 	# Faint stars to mag 8 (one merged mesh in J2000 coordinates,
 	# turned with the sky every frame; rebuilt on aim moves).
 	_faint_instance = MeshInstance3D.new()
@@ -560,6 +587,8 @@ func _teardown() -> void:
 	for body in _discs:
 		nodes.append(_discs[body])
 	nodes.append_array(_moon_dots)
+	for obody in _outer_dots:
+		nodes.append(_outer_dots[obody])
 	nodes.append_array(_detail_moons)
 	for node in nodes:
 		if node != null and is_instance_valid(node) and not (node as Node).is_queued_for_deletion():
@@ -567,6 +596,7 @@ func _teardown() -> void:
 	_discs = {}
 	_disc_mats = {}
 	_moon_dots = []
+	_outer_dots = {}
 	_detail_moons = []
 	_ring_far = null
 	_ring_near = null
@@ -867,7 +897,7 @@ func _ensure_ephemeris() -> void:
 	var sun := SunMoon.sun_state(jd, lat, lon)
 	_eph_planets = {}
 	_eph_discs = {}
-	for entry in Planets.all_planets(jd, lat, lon):
+	for entry in Planets.all_planets(jd, lat, lon, true):
 		var ps: Dictionary = entry
 		var body := str(ps.get("body_key", ""))
 		if body in DISC_BODIES:
@@ -878,6 +908,26 @@ func _ensure_ephemeris() -> void:
 	_eph_lat = lat
 	_eph_lon = lon
 	eph_computations += 1
+
+
+## The shared outer-planet telescope rule fed from the live sky:
+## Uranus/Neptune are telescope-only bodies (never in the planet
+## layer), shown when SkyVisibility.outer_planet_telescope_shown
+## accepts their live direction and magnitude.
+func _outer_shown(body: String, sky, state) -> bool:
+	var dir := _planet_dir(body)
+	if dir == Vector3.ZERO:
+		return false
+	var ps: Dictionary = _eph_planets.get(body, {})
+	var moon_sep := 180.0
+	if sky.moon_dir != Vector3.ZERO:
+		moon_sep = rad_to_deg(dir.angle_to(sky.moon_dir))
+	return SkyVisibility.outer_planet_telescope_shown(
+		rad_to_deg(asin(clampf(dir.y, -1.0, 1.0))), float(ps.get("vmag", 99.0)),
+		moon_sep, rad_to_deg(sky.moon_angular_radius_rad()),
+		float(sky._star_mag_limit), float(sky._sky_vis.get("planet_visibility", 0.0)),
+		bool(state.is_astronomical()) and str(sky.renderer_kind) != "off",
+		bool(state.planets_enabled), sun_blocks_aim(dir, sky.sun_dir), 1.0)
 
 
 ## World direction of a disc planet this frame ({} state = ZERO).
@@ -979,6 +1029,13 @@ func _refresh(force: bool) -> void:
 	if sky.planet_layer != null:
 		for entry in sky.planet_layer.live_planets():
 			_visible_bodies[str((entry as Dictionary).get("body_key", ""))] = true
+	# Uranus/Neptune never enter the planet layer (its include_outer
+	# stays off in the naked-eye sky); the telescope adds them by the
+	# shared rule (SkyVisibility.outer_planet_telescope_shown, the
+	# same function the resolver uses for status telescope_only).
+	for body in ["uranus", "neptune"]:
+		if _outer_shown(body, sky, state):
+			_visible_bodies[body] = true
 	if not detail_active:
 		_maybe_rebuild_faint(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg), force)
 	if _faint_material != null:
@@ -1017,6 +1074,8 @@ func _place_frame() -> void:
 		_ring_near.visible = false
 		for dot in _moon_dots:
 			(dot as MeshInstance3D).visible = false
+		for obody in _outer_dots:
+			(_outer_dots[obody] as MeshInstance3D).visible = false
 		_faint_instance.visible = false
 		_place_detail(cam_basis, sun_dir)
 		return
@@ -1025,6 +1084,7 @@ func _place_frame() -> void:
 	_detail_ring_near.visible = false
 	_place_real_discs(cam_basis, eye, sun_dir, aim)
 	_place_moons(cam_basis, eye, aim)
+	_place_outer_dots(cam_basis, eye)
 	_faint_instance.visible = _faint_instance.mesh != null
 	if _faint_instance.visible:
 		_faint_instance.global_transform = Transform3D(
@@ -1204,6 +1264,31 @@ func _place_moons(cam_basis: Basis, eye: Vector3, aim: Vector3) -> void:
 			continue
 		var dir: Vector3 = (_date_basis * (moon["eq_dir_date"] as Vector3)).normalized()
 		inst.global_transform = Transform3D(b, eye + dir * MOON_DOT_RADIUS)
+		inst.visible = true
+
+
+## Uranus/Neptune star-like points in the true view: constant pixel
+## size per planet (their true discs are ~1 px), shown exactly when
+## the true-size disc is shown (_visible_bodies via the shared rule).
+func _place_outer_dots(cam_basis: Basis, eye: Vector3) -> void:
+	if _outer_dots.is_empty():
+		return
+	var vfov_rad := deg_to_rad(_explorer.fov_deg)
+	var vp_h := maxf(1.0, float(_explorer._vm.viewport.size.y))
+	for body in OUTER_BODIES:
+		var inst: MeshInstance3D = _outer_dots.get(body, null)
+		if inst == null:
+			continue
+		var disc_inst: MeshInstance3D = _discs.get(body, null)
+		if disc_inst == null or not disc_inst.visible:
+			inst.visible = false
+			continue
+		var dir := _planet_dir(body)
+		if dir == Vector3.ZERO:
+			inst.visible = false
+			continue
+		var half_world := MOON_DOT_RADIUS * tan(vfov_rad * 0.5) * float(OUTER_DOT_PX[body]) / vp_h * 0.5
+		inst.global_transform = Transform3D(cam_basis.scaled(Vector3.ONE * half_world), eye + dir * MOON_DOT_RADIUS)
 		inst.visible = true
 
 
@@ -1742,6 +1827,16 @@ func _nearest_planet_to_aim() -> String:
 		if d < best_deg:
 			best_deg = d
 			best = body
+	# Outer planets are not in the layer: same cache path as the toggle.
+	for obody in OUTER_BODIES:
+		if _visible_bodies.has(obody):
+			var odir := _planet_dir(obody)
+			if odir == Vector3.ZERO:
+				continue
+			var od := rad_to_deg(aim.angle_to(odir))
+			if od < best_deg:
+				best_deg = od
+				best = obody
 	return best
 
 
@@ -1815,6 +1910,15 @@ func _pick_in_eyepiece(point: Vector2) -> Dictionary:
 	var objects: Array = sky.visible_sky_objects(true, SkyPicker.DEFAULT_STAR_MAG_LIMIT)
 	for entry in _faint_descriptors:
 		objects.append(_fresh_faint(entry))
+	# Outer planets never enter the planet layer (telescope-only):
+	# offer them to the picker from the telescope's own visibility
+	# cache when the shared rule shows them.
+	for body in OUTER_BODIES:
+		if _visible_bodies.has(body):
+			var od := _descriptor_by_id("planet:" + body)
+			if not od.is_empty():
+				od["vmag"] = float((_eph_planets.get(body, {}) as Dictionary).get("vmag", 5.0))
+				objects.append(od)
 	var tolerance := SkyPicker.tolerance_deg(_explorer.fov_deg, maxf(1.0, _explorer._size.y))
 	var ranked := SkyPicker.ranked_candidates(dir, objects, tolerance, FAINT_MAG_LIMIT)
 	if ranked.is_empty():
