@@ -202,11 +202,34 @@ The lights cost about 0.2 ms (regular) to 0.6 ms (stress) of traffic CPU per fra
 
 **Standstill without lights (already on `main`).** Not a smoothness result, but found by the benchmark's 240 s liveness check (an active car within 20 map units for over 40 s): the **unsignalized** stress grid locked up at the middle junctions in 2 of 2 runs on `main` and 1 of 2 on the feature branch (longest wait 225 s, 10 cars stuck). The same grid **with** lights ran 3 of 3 without a stall (longest wait 21.5 s), as did the regular signalized world (12.7 s). Not caused by this feature and not fixed here.
 
-**Open item — Android.** On-device benchmarks on Galaxy Tab A7 (P95 ≤ 40 ms) and Moto G73 (≤ 33.3 ms) were **not run**: no ADB device was connected during Stage E. The PC results do not replace them.
+### Galaxy Tab A7 A/B follow-up (2026-12-19)
+
+Compared `main` at `783c0ad4` and the feature at `f40161b5` on the Galaxy Tab A7 (SM-T500, Compatibility, model LOD enabled). Both APKs used the same adapted benchmark fixture with an isolated package and `-Device` / `-KeepInstalled`. Each fixed-resolution matrix ran in mirrored order (main with lights absent, feature with lights off, feature with lights on, then the reverse). Main has no implementation of traffic lights, so its world with the same roads, zebras and vehicle counts is the lights-off control. Regular had eight road vehicles and four junctions. Stress had 24 road vehicles and six junctions. The overview used 1280×768 and the junction view 1024×614 with the frame guard off.
+
+The table gives ranges across two 25 s probe-free windows for each fixed-resolution view. CPU is the mean inclusive `traffic.process` per frame in separate 12 s probe windows.
+
+| World | Revision and lights | Cab P95 (ms) | Overview P95 (ms) | Junction P95 (ms) | Traffic CPU, overview / junction (ms) |
+|---|---|---:|---:|---:|---:|
+| Regular | main, off | 26.54–26.66 | 31.74–31.75 | 24.87–24.92 | 3.55–3.56 / 6.11–6.17 |
+| Regular | feature, off | 26.63–26.89 | 31.75–31.80 | 25.07–25.12 | 3.60–3.70 / 6.20–6.21 |
+| Regular | feature, on | 29.78–29.87 | 32.50 | 27.76–28.40 | 4.67–4.79 / 7.43–7.69 |
+| Stress | main, off | – | 34.81–35.70 | 33.73–33.98 | 10.42–10.46 / 10.46–11.23 |
+| Stress | feature, off | – | 34.92–35.35 | 33.60–33.62 | 10.44–10.46 / 10.69–11.06 |
+| Stress | feature, on | – | 43.75–46.79 | 46.55–46.57 | 12.54–12.60 / 13.66–13.76 |
+
+With lights absent, regular P95 increased by at most 0.35 ms in a paired comparison and regular traffic CPU by at most 0.15 ms/frame. The stress comparisons did not show a consistent increase with lights absent. With lights on, traffic CPU increased by about 1.1–1.4 ms/frame in regular and 2.1–2.8 ms/frame in stress, using the means of the two repeats for each view on the feature branch. Lens synchronization took 0.02–0.05 ms/frame. Regular P95 met the 40 ms tablet target with lights on. Stress with lights on exceeded it at fixed resolution, with a mean around 34 ms and P99 around 49–50 ms. The longest single frame in the regular lights-off matrix was 94 ms on main and 102 ms on the feature branch (cab).
+
+In the production guard-on stress pair, P95 was 35.5/34.2 ms (overview/junction) on main without lights and 46.9/46.3 ms on the feature with lights. The feature reached guard level 2. Both signalized windows moved all 24 road vehicles and registered over 60 signal changes, with pedestrian signals linked at all six junctions. The separate CPU measurements and the guard-on pair point to CPU cost. The cost of the individual signal steps was not measured.
+
+The APK hashes match the installed packages in all 14 measured runs. One completed stress run was recovered following a host ADB interruption. It has no post-run device snapshot, and the interruption left a gap before the last main stress run. The guard-on comparison has one run per side. The tablet runs covered summer in clear daytime weather, with no stress cab or long liveness window.
+
+Raw per-run frame times, probes, travelled distances, live signal changes, APK hashes, run order and logs are in `%TEMP%\vlacky-tl-a7\`. The Moto G73 benchmark remains open.
 
 ### Stage E — Visual captures
 
 `tools/traffic_lights_capture.gd` at `a6d19fde` production code, windowed, `model_lod_enabled = true`: 16 pictures in `%TEMP%\vlacky-tl-final\` (2D and 3D in four seasons, night, fog, snowfall, car and bus cab, pedestrian close-ups). Checked by eye for content; the look is judged by the user. At the overview distance of the night picture a lit lens is only 1–3 pixels, so the colour is visible but faint; cabs and close-ups read clearly.
+
+The final gallery added a 2D summer night screenshot and three 18-second live gameplay clips at `f40161b5`. The 2D map, 3D overview and car cab used the benchmark's `cab_through_signal` world. In each clip, pedestrians crossed the zebra, the car stopped at red around 3.7–3.9 s, the signal turned green around 7.5 s, and the car cleared the junction around 10.7 s. 3D model LOD was enabled. The local gallery and clips are in `%TEMP%\vlacky-tl-review-20261219\`. The user approved the visuals on 2026-12-19.
 
 ### Stage E — Independent review
 
@@ -225,11 +248,9 @@ Per [release-and-hygiene.md](../docs/dev/release-and-hygiene.md) §A.
 |---|---|---|
 | Spring, summer, autumn | Rendered; one shared palette (the posts have no plants) | Rendered; one shared palette |
 | Winter | Rendered; snow cap on the housing | Rendered; snow cap on the housing in both LOD levels |
-| Night, fog, snowfall | Night halo in code, not captured | Rendered |
+| Night, fog, snowfall | Night captured in the final gallery | Rendered |
 | LOD | – | Vehicle and pedestrian posts LOD 0 / 1, hidden beyond 56 m |
 | Live state | Overlay redraw on a revision change | Outside the rebuild signature; synced by revision |
-
-Gap: no 2D night capture.
 
 ### Stage D — Pedestrian traffic lights (implemented, on `feature/traffic-lights` base `5b8cfcfe`)
 
