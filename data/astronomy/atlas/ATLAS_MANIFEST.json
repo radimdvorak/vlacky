@@ -1,0 +1,128 @@
+{
+  "format": "Celestial Atlas thumbnails (192x192 RGBA PNG, mipmaps enabled on import, lazy-loaded in Planetarium)",
+  "generator": "tools/astronomy/build_atlas_pictures.py",
+  "size": [
+    192,
+    192
+  ],
+  "supersample": 3,
+  "notes": "Deterministic local build with no downloads. See data/astronomy/telescope/TELESCOPE_MANIFEST.json for upstream source records.",
+  "files": [
+    {
+      "file": "sun.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 16506,
+      "png_sha256": "a1178f7d782d8b80edbc8ccc241dfe96f6c4cc8ec8c4a5523578a0b82e18abb0",
+      "source": "Procedural (own work)",
+      "license": "Own work (Vláčky repository)"
+    },
+    {
+      "file": "mercury.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 36440,
+      "png_sha256": "5dec9a1869d19464921bbcacb3e36bca940c8a6f1d0b43e35108ee6bc1109d11",
+      "source": "data/astronomy/telescope/mercury.png",
+      "source_sha256": "b7777d0da8741906d2ea9ed8f7caf43e96e8021d84df0747a4809cdce734fec4",
+      "license": "CC BY 4.0 (Solar System Scope / INOVE; derived from data/astronomy/telescope/)"
+    },
+    {
+      "file": "venus.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 32392,
+      "png_sha256": "89b7d52af75c2515dbe186c483af4ead02a0d406745aee783b33496e7fe82d67",
+      "source": "data/astronomy/telescope/venus.png",
+      "source_sha256": "1a79ee8e17ed1ff4cd0493501bc0d894ee138ed9942f713af7f0d709103ba12e",
+      "license": "CC BY 4.0 (Solar System Scope / INOVE; derived from data/astronomy/telescope/)"
+    },
+    {
+      "file": "mars.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 49251,
+      "png_sha256": "38ccdde7c85fe9355642e32abcfc0edac70c5eea527cd7699e835248302b5f05",
+      "source": "data/astronomy/telescope/mars.png",
+      "source_sha256": "0e8b5357b43d97efecd9d359ebc7c6379ea6c0280d7a4d99693cdede9d71a2c2",
+      "license": "CC BY 4.0 (Solar System Scope / INOVE; derived from data/astronomy/telescope/)"
+    },
+    {
+      "file": "jupiter.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 47833,
+      "png_sha256": "d3f03643eb9572b933e0442bf2842d35e2b28cc7d0f42d025237bc6bb1878a4a",
+      "source": "data/astronomy/telescope/jupiter.png",
+      "source_sha256": "9397e6ef7dc972c497a679105c0cb0286f2898ab900bf7f93c204f179ea1ead8",
+      "license": "CC BY 4.0 (Solar System Scope / INOVE; derived from data/astronomy/telescope/)"
+    },
+    {
+      "file": "earth.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 31349,
+      "png_sha256": "045e7c584068e9aa95d741ce7654de21930673c9e46301d4c36204ef412a43d8",
+      "source": "Procedural (own work; Europe/Africa stylized map)",
+      "license": "Own work (Vláčky repository)"
+    },
+    {
+      "file": "saturn.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 27000,
+      "png_sha256": "4db0720df2a8c271bae993ca1c87f62e27ed7fddf498b14f895c4bcf60b0ce08",
+      "source": "data/astronomy/telescope/saturn.png + saturn_ring.png",
+      "source_sha256": "e42fe355c0e3ca91d212aabb2ac061d2be37172209f0eba21c49c9d55b1b7a76",
+      "ring_source_sha256": "90f80c69a893f8fbb2fcddf6bd426276f006c84be943ce2bbb690214c4569af9",
+      "license": "CC BY 4.0 (Solar System Scope / INOVE; derived from data/astronomy/telescope/)"
+    },
+    {
+      "file": "uranus.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 20027,
+      "png_sha256": "4dbfcb09ca00baaf40ab62311b240bf0ccfe66a063f1bc16210139458c80986d",
+      "source": "Procedural (own work)",
+      "license": "Own work (Vláčky repository)"
+    },
+    {
+      "file": "neptune.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 21436,
+      "png_sha256": "e37d63a70fb0ae87940932cc952dc99a819044daf85795abddf73d419eaf742d",
+      "source": "Procedural (own work)",
+      "license": "Own work (Vláčky repository)"
+    },
+    {
+      "file": "moon.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 46934,
+      "png_sha256": "cb87e613ba5d0df0c2a5d5a0411f1b55721dd4262401cbcf981348245ce0bf95",
+      "source": "data/astronomy/telescope/moon.png",
+      "source_sha256": "f9a9f0b869b4a6cf68bdd2d7f4ea1c22261d3e1821a7832c0d1ba5584d503766",
+      "license": "Public Domain (NASA Scientific Visualization Studio, SVS 4720)"
+    },
+    {
+      "file": "polaris.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 20127,
+      "png_sha256": "6e013e73f5623b1eeb6dfa32bc75ae240a0104c8b6507162bcf5d443850fb724",
+      "source": "Procedural (own work)",
+      "license": "Own work (Vláčky repository)"
+    },
+    {
+      "file": "pleiades.png",
+      "width": 192,
+      "height": 192,
+      "png_bytes": 25702,
+      "png_sha256": "bda9f20bfe0ac40ee70a23add1223878499f071b2c604108da8da70c65f689f0",
+      "source": "data/astronomy/hyg_stars.bin + hyg_faint_stars.bin (cone 1 deg around J2000 56.85, +24.117)",
+      "catalog_stars_in_cone": 24,
+      "license": "HYG v4.1 catalog data (CC BY-SA 4.0) rendered as own work"
+    }
+  ]
+}
