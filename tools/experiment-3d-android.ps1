@@ -491,6 +491,7 @@ try {
         $metaExplorerLine = ''
         if ($metaExplorerMatches.Count) { $metaExplorerLine = ($metaExplorerMatches[-1] -replace '^.*?VIEW3D_META_EXPLORER ', '') }
         if ($metaExplorerLine) {
+            if ([System.Text.Encoding]::UTF8.GetByteCount($metaExplorerLine) -gt 900) { throw "VIEW3D_META_EXPLORER line exceeds 900 bytes ($([System.Text.Encoding]::UTF8.GetByteCount($metaExplorerLine))): sky_explorer metadata must shrink (logcat truncates at 1024): $directory" }
             $metadata | Add-Member -NotePropertyName sky_explorer -NotePropertyValue ($metaExplorerLine | ConvertFrom-Json) -Force
         }
         # A profile may report its own lines instead of BENCH_3D (surface_flicker).

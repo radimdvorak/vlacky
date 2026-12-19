@@ -2770,19 +2770,17 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 	elif sky_explorer_scenario.begins_with("telescope_") or sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
 		var tel = explorer.telescope() if explorer != null else null
 		if tel != null:
-			if sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
-				# Compact end evidence for the atlas telescope scenarios:
-				# the full snapshot (now including the outer-point fields
-				# for every planet) overflows the 1024-byte logcat line
-				# on Android (VIEW3D_META_EXPLORER). Keep every field the
-				# wrappers check, plus first_open_msec.
-				var end_snap: Dictionary = tel.snapshot()
-				var end_compact := {}
-				for key in ["active", "target_id", "detail", "detail_body", "detail_toggle", "sun_blocked", "field_deg", "first_open_msec", "outer_point_in_eyepiece", "outer_point_visible", "outer_point_visible_in_eyepiece"]:
-					end_compact[key] = end_snap.get(key)
-				_sky_explorer_info["telescope_end"] = end_compact
-			else:
-				_sky_explorer_info["telescope_end"] = tel.snapshot()
+			# Compact end evidence for every telescope scenario: only
+			# the fields the wrappers check. The full snapshot overflows
+			# the 1024-byte logcat line on Android (VIEW3D_META_EXPLORER,
+			# about 1086 bytes for the outer planets) and can arrive
+			# truncated and unparseable; keep the line below 900 bytes.
+			var end_snap: Dictionary = tel.snapshot()
+			var end_compact := {}
+			for key in ["active", "target_id", "detail", "detail_body", "detail_toggle", "sun_blocked", "field_deg", "outer_point_visible_in_eyepiece"]:
+				if end_snap.has(key):
+					end_compact[key] = end_snap[key]
+			_sky_explorer_info["telescope_end"] = end_compact
 			_sky_explorer_info["eyepiece_bright"] = _eyepiece_bright_samples(tel)
 			if sky_explorer_scenario in ["atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
 				var end_ok := bool((_sky_explorer_info["telescope_end"] as Dictionary).get("outer_point_visible_in_eyepiece", false))
@@ -2802,7 +2800,10 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 			_sky_explorer_info["glide_count"] = _atlas_glide_count
 			_sky_explorer_info["glide_ids"] = _atlas_glide_ids.slice(0, 12)
 			_sky_explorer_info["ok"] = _atlas_glide_count >= 5 and not bool(_sky_explorer_info["glide_active_end"]) and explorer.active
-	print("BENCH_SKY_EXPLORER_END ", JSON.stringify(_sky_explorer_info))
+	var end_line := JSON.stringify(_sky_explorer_info)
+	if end_line.to_utf8_buffer().size() > 900:
+		push_error("BENCH_SKY_EXPLORER_END line is %d bytes (limit 900): sky_explorer metadata must shrink before it truncates in logcat" % end_line.to_utf8_buffer().size())
+	print("BENCH_SKY_EXPLORER_END ", end_line)
 
 
 static func _node_draw_key(item: Node) -> String:

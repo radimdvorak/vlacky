@@ -935,6 +935,9 @@ func _print_meta(metadata: Dictionary) -> void:
 		# Etapa IV scenario evidence (telescope snapshots etc.) would push
 		# the text line past the ~1 KB logcat entry; own line.
 		main.erase("sky_explorer")
-		print("VIEW3D_META_EXPLORER ", JSON.stringify(metadata["sky_explorer"]))
+		var explorer_line := JSON.stringify(metadata["sky_explorer"])
+		if explorer_line.to_utf8_buffer().size() > 900:
+			push_error("VIEW3D_META_EXPLORER line is %d bytes (limit 900): sky_explorer metadata must shrink before it truncates in logcat" % explorer_line.to_utf8_buffer().size())
+		print("VIEW3D_META_EXPLORER ", explorer_line)
 	print("VIEW3D_META ", JSON.stringify(main))
 	print("VIEW3D_META_TEXT ", JSON.stringify(text))
