@@ -1329,14 +1329,29 @@ func _maybe_rebuild_faint(aim: Vector3, force := false) -> void:
 
 ## Enters the enlarged stylized detail of one bright planet. The
 ## disc hangs on the camera, turned so its pole agrees with the sky;
-## Galilean moons ride at the same scale.
-func enter_detail(body: String) -> bool:
-	if not active or body not in DISC_BODIES or _sun_blocked:
+## Galilean moons ride at the same scale. The guard tests the
+## DESTINATION aim (the planet's live direction against the Sun,
+## the shared sun_blocks_aim rule _update_sun_block uses), never
+## the current aim: a safe planet opens even while the camera sits
+## in the iris cone, and a planet inside the cone is refused here,
+## before any state changes, so the Sun disc stays suppressed at
+## every moment. `from_atlas` is recorded only on success.
+func enter_detail(body: String, from_atlas := false) -> bool:
+	if not active or body not in DISC_BODIES:
+		return false
+	var sky = _sky()
+	if sky == null:
+		return false
+	_frame_bases()
+	_ensure_ephemeris()
+	var dir := _planet_dir(body)
+	if dir == Vector3.ZERO or dir.y <= 0.0 or sun_blocks_aim(dir, sky.sun_dir):
 		return false
 	if not detail_active:
 		_pre_detail_target_id = "" if target_id == "sun" else target_id
 	detail_active = true
 	detail_body = body
+	_detail_from_atlas = from_atlas
 	target_id = "planet:" + body
 	_frame_bases()
 	_track_target(0.0)
@@ -1475,20 +1490,19 @@ func detail_toggle_body() -> String:
 		var tracked := target_id.trim_prefix("planet:")
 		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0:
 			return tracked
-	var sky = _sky()
-	if sky == null:
-		return ""
+	# Untracked: the nearest detail planet inside the field, from
+	# the planet layer's live cache (refreshed at 5 Hz in _refresh)
+	# and live directions -- no descriptor build per paint.
 	var aim := SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)
 	var best := ""
 	var best_deg := field_deg * 0.5
-	for entry in sky.visible_sky_objects(false, 3.0):
-		var found: Dictionary = entry
-		if str(found.get("kind", "")) != "planet":
+	for body in DISC_BODIES:
+		if not _visible_bodies.has(body):
 			continue
-		var body := str(found.get("body_key", ""))
-		if body not in DISC_BODIES:
+		var dir := _planet_dir(body)
+		if dir == Vector3.ZERO or dir.y <= 0.0:
 			continue
-		var d := rad_to_deg(aim.angle_to((found["dir"] as Vector3).normalized()))
+		var d := rad_to_deg(aim.angle_to(dir))
 		if d < best_deg:
 			best_deg = d
 			best = body
@@ -1519,7 +1533,6 @@ func toggle_detail() -> bool:
 	if detail_active:
 		exit_detail()
 		return true
-	_detail_from_atlas = false
 	return enter_detail(body)
 
 
@@ -1695,13 +1708,11 @@ func _zoom_by(factor: float) -> void:
 			# Past the full-eyepiece limit the porthole only shrinks
 			# (the planet gets no bigger): enter the detail instead.
 			if field_deg * factor < full_eyepiece_field_deg():
-				_detail_from_atlas = false
 				enter_detail(tracked_body)
 				return
 		elif field_deg <= FIELD_MIN_DEG + 0.001 and new_field >= FIELD_MIN_DEG:
 			var body := _nearest_planet_to_aim()
 			if not body.is_empty():
-				_detail_from_atlas = false
 				enter_detail(body)
 				return
 	field_deg = new_field
@@ -1775,7 +1786,6 @@ func _tap(point: Vector2) -> void:
 		return
 	var kind := str(picked.get("kind", ""))
 	if kind == "planet" and str(picked.get("body_key", "")) in DISC_BODIES:
-		_detail_from_atlas = false
 		enter_detail(str(picked["body_key"]))
 		return
 	if kind == "star" and str(picked.get("id", "")).begins_with("star:faint:"):

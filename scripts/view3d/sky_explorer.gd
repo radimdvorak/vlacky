@@ -914,9 +914,19 @@ func _telescope_on() -> bool:
 	return _telescope != null and _telescope.active
 
 
+## The one lazy SkyTelescope creation: discs/moons/faint stars are
+## 3D instances inside the SubViewport world (under _vm.view), not
+## under the explorer in the main tree.
+func _ensure_telescope() -> SkyTelescope:
+	if _telescope == null:
+		_telescope = SkyTelescope.new(self)
+		_vm.view.add_child(_telescope)
+	return _telescope
+
+
 ## Opens the telescope (creating its node lazily on first use);
 ## aims at an observable target or live selection when there is one.
-func open_telescope(target_override := "", field_override := -1.0, detail_body := "") -> bool:
+func open_telescope(target_override := "", field_override := -1.0, detail_body := "", detail_from_atlas := false) -> bool:
 	if not active:
 		return false
 	_cancel_glide()
@@ -930,14 +940,7 @@ func open_telescope(target_override := "", field_override := -1.0, detail_body :
 	_guide.last_drawn_markers = []
 	_drawn_marker_ids.clear()
 	_markers_painted = false
-	if _telescope == null:
-		_telescope = SkyTelescope.new(self)
-		# The telescope's discs/moons/faint stars are 3D instances:
-		# they must live inside the SubViewport world (under
-		# _vm.view), not under the explorer in the main tree,
-		# otherwise the main camera draws them and the
-		# telescope SubViewport camera never sees them.
-		_vm.view.add_child(_telescope)
+	_ensure_telescope()
 	var chosen_target := target_override
 	if chosen_target.is_empty() and not _guide.target_id.is_empty():
 		var sky_ref = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
@@ -950,9 +953,9 @@ func open_telescope(target_override := "", field_override := -1.0, detail_body :
 		chosen_target = ""
 	var ok: bool = _telescope.open(chosen_target, field_override)
 	if ok and not detail_body.is_empty():
-		_telescope.enter_detail(detail_body)
-		# Opened straight from the atlas: one Back leaves to the sky.
-		_telescope._detail_from_atlas = true
+		# enter_detail validates the destination aim itself and only
+		# then records the atlas origin (one Back leaves to the sky).
+		_telescope.enter_detail(detail_body, detail_from_atlas)
 	return ok
 
 
@@ -976,11 +979,8 @@ func open_telescope_for_atlas(id: String) -> bool:
 		# Hand-over field = the derived full-eyepiece limit (below it
 		# the porthole shrinks and the planet gets no bigger).
 		var planet_field := float(entry.get("telescope_field_deg", 0.0))
-		if _telescope == null:
-			_telescope = SkyTelescope.new(self)
-			_vm.view.add_child(_telescope)
-		planet_field = _telescope.full_eyepiece_field_deg()
-		return open_telescope(id, planet_field if planet_field > 0.0 else -1.0, body)
+		planet_field = _ensure_telescope().full_eyepiece_field_deg()
+		return open_telescope(id, planet_field if planet_field > 0.0 else -1.0, body, true)
 	var field := float(entry.get("telescope_field_deg", 1.5))
 	return open_telescope(id, field, "")
 

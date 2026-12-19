@@ -1498,10 +1498,190 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(not ex.telescope().detail_active, "Tap at the Sun opens no detail")
 	check.call(not ex.telescope().enter_detail("saturn"),
 		"enter_detail refused while the iris is closed")
-	ex.telescope()._zoom_by(0.5)
-	check.call(not ex.telescope().detail_active, "Pinch in at the Sun opens no detail")
 	ex.handle_go_back()
 	check.call(not ex._telescope_on(), "Telescope closes after the Sun safety checks")
+
+	# Destination guard (review item 1): enter_detail validates where
+	# the detail will aim, not the current camera aim. One scan finds
+	# a safe detail planet (up, far from the Sun, telescope-ready) and
+	# a planet sitting inside the 8 deg iris cone.
+	var guard_safe_jd := NAN
+	var guard_safe_body := ""
+	var guard_near_jd := NAN
+	var guard_near_body := ""
+	var guard_jd := SkyMath.julian_date(2026, 1, 1, 0, 0, 0.0, 0)
+	var guard_jd_end := guard_jd + 365.0
+	while guard_jd < guard_jd_end and (not is_finite(guard_safe_jd) or not is_finite(guard_near_jd)):
+		var gctx := CelestialResolver.context_at(guard_jd, 49.0, 16.0, "clear", "evening", true, "storybook", null)
+		var gsdan := CelestialResolver.resolve_one("sun", gctx)
+		var sun_alt_g := float(gsdan.get("alt_deg", -90.0))
+		for gbody in ["mercury", "venus", "mars", "jupiter", "saturn"]:
+			var gst: Dictionary = CelestialResolver.resolve_one("planet:" + gbody, gctx)
+			if gst.is_empty():
+				continue
+			var galt := float(gst.get("alt_deg", -90.0))
+			var gsep := rad_to_deg((gctx["sun_dir"] as Vector3).angle_to(gst["dir"] as Vector3))
+			if not is_finite(guard_safe_jd) and galt > 15.0 and gsep > 20.0 and sun_alt_g > -1.0 and sun_alt_g < 3.0 and bool(gst.get("telescope_ok", false)):
+				guard_safe_jd = guard_jd
+				guard_safe_body = gbody
+			if not is_finite(guard_near_jd) and galt > 3.0 and sun_alt_g > -1.0 and sun_alt_g < 3.0 and gsep < 6.0:
+				guard_near_jd = guard_jd
+				guard_near_body = gbody
+		guard_jd += 0.25
+	check.call(is_finite(guard_safe_jd) and is_finite(guard_near_jd),
+		"Destination-guard fixture: safe and near-Sun detail planets exist in the scan (safe=%s near=%s)" % [guard_safe_body, guard_near_body])
+
+	# Pinch entry attempt at a Sun aim: tracked safe planet, field at
+	# the full-eyepiece limit, aim dragged onto the Sun (iris closed).
+	# Pinching in must reach enter_detail and open the detail, because
+	# the destination (the planet) is safe.
+	if is_finite(guard_safe_jd):
+		var pf := SkyMath.calendar_from_julian_date(guard_safe_jd + 60.0 / 1440.0)
+		state.set_custom_datetime(int(pf["year"]), int(pf["month"]), int(pf["day"]),
+			int(pf["hour"]), int(pf["minute"]), float(pf["second"]), 60)
+		state.sky_mode = "astronomical"
+		state.planets_enabled = true
+		w._day_auto = true
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		ex.select_target("planet:" + guard_safe_body, false)
+		guide.refresh(sky, true, true)
+		check.call(ex.open_telescope() and ex.telescope().target_id == "planet:" + guard_safe_body,
+			"Pinch fixture: true view tracked on the safe planet")
+		ex.update_camera(0.0)
+		var sun_g: Dictionary = guide.state_of("sun")
+		ex.az_deg = float(sun_g.get("az_deg", 0.0))
+		ex.el_deg = float(sun_g.get("alt_deg", 0.0))
+		ex.telescope()._update_sun_block()
+		check.call(bool(ex.telescope().snapshot().get("sun_blocked", false)),
+			"Pinch fixture: iris closed at the dragged Sun aim")
+		ex.telescope().field_deg = ex.telescope().full_eyepiece_field_deg()
+		ex.telescope()._zoom_by(0.5)
+		check.call(ex.telescope().detail_active and ex.telescope().detail_body == guard_safe_body,
+			"Pinch past the limit at a Sun aim opens the safe planet's detail (destination guard)")
+		ex.handle_go_back()
+		check.call(ex._telescope_on() and not ex.telescope().detail_active,
+			"Back from the pinch-entered detail returns to the true view")
+		ex.handle_go_back()
+		check.call(not ex._telescope_on(), "Telescope closes after the pinch destination check")
+
+		# Atlas hand-over while the camera still sits on the Sun: the
+		# safe planet's detail must open (old aim must not refuse it).
+		if not vm._atlas_open():
+			vm._atlas_panel.open()
+		var sun_g2: Dictionary = guide.state_of("sun")
+		ex.az_deg = float(sun_g2.get("az_deg", 0.0))
+		ex.el_deg = float(sun_g2.get("alt_deg", 0.0))
+		check.call(ex.open_telescope_for_atlas("planet:" + guard_safe_body) and ex.telescope().detail_active,
+			"Atlas hand-over opens the safe detail although the camera sits on the Sun")
+		check.call(not bool(ex.telescope().snapshot().get("sun_blocked", true))
+			and not (sky.sun_instance != null and sky.sun_instance.visible),
+			"Sun disc suppressed and iris open on the safe destination right after entry")
+		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open(),
+			"One Back from the atlas-opened detail returns to the sky/atlas")
+
+	# Refused side: tracked planet inside the iris cone, current aim
+	# safe. Entry must be refused with no state change at all, and
+	# Back behaves as in the true view.
+	if is_finite(guard_near_jd):
+		var nf := SkyMath.calendar_from_julian_date(guard_near_jd + 60.0 / 1440.0)
+		state.set_custom_datetime(int(nf["year"]), int(nf["month"]), int(nf["day"]),
+			int(nf["hour"]), int(nf["minute"]), float(nf["second"]), 60)
+		state.sky_mode = "astronomical"
+		state.planets_enabled = true
+		w._day_auto = true
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		if not ex.active:
+			ex.enter()
+		var near_st: Dictionary = guide.state_of("planet:" + guard_near_body)
+		check.call(ex.open_telescope("planet:" + guard_near_body) and ex.telescope().target_id == "planet:" + guard_near_body
+			and not ex.telescope().detail_active,
+			"Refusal fixture: true view tracked on the near-Sun planet")
+		ex.az_deg = fposmod(float(near_st.get("az_deg", 0.0)) + 25.0, 360.0)
+		ex.el_deg = float(near_st.get("alt_deg", 0.0))
+		ex.telescope()._update_sun_block()
+		check.call(not bool(ex.telescope().snapshot().get("sun_blocked", true)),
+			"Refusal fixture: iris open at the safe dragged aim")
+		var keep_az := ex.az_deg
+		var keep_el := ex.el_deg
+		var keep_field := float(ex.telescope().field_deg)
+		check.call(not ex.telescope().enter_detail(guard_near_body),
+			"Destination inside the iris cone refused although the current aim is safe")
+		check.call(not ex.telescope().detail_active and ex.telescope().target_id == "planet:" + guard_near_body
+			and is_equal_approx(ex.az_deg, keep_az) and is_equal_approx(ex.el_deg, keep_el)
+			and is_equal_approx(ex.telescope().field_deg, keep_field),
+			"Refused entry leaves target, aim and field untouched")
+		ex.handle_go_back()
+		check.call(not ex._telescope_on(), "Back after the refused entry closes the true view")
+
+	# Portrait toggle (review item 5): at 720x1280 the toggle rect must
+	# stay fully on screen and clear of Back, and press+release must
+	# toggle both ways. Also covers the untracked nearest-in-field
+	# offer (item 4 cache path) before the tracked toggle.
+	if is_finite(guard_safe_jd):
+		var saved_ex_size: Vector2 = ex._size
+		var saved_ex_scale: float = ex._scale
+		ex.layout(Vector2(720, 1280), 1280.0 / 720.0, 0.0)
+		await runner.process_frame
+		var qf := SkyMath.calendar_from_julian_date(guard_safe_jd + 60.0 / 1440.0)
+		state.set_custom_datetime(int(qf["year"]), int(qf["month"]), int(qf["day"]),
+			int(qf["hour"]), int(qf["minute"]), float(qf["second"]), 60)
+		state.sky_mode = "astronomical"
+		state.planets_enabled = true
+		w._day_auto = true
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		if not ex.active:
+			ex.enter()
+		var safe_st_q: Dictionary = guide.state_of("planet:" + guard_safe_body)
+		if ex._telescope_on():
+			ex.handle_go_back()
+		guide.clear_target()
+		ex._clear_selection()
+		ex.selected = {}
+		ex.az_deg = float(safe_st_q.get("az_deg", 0.0))
+		ex.el_deg = float(safe_st_q.get("alt_deg", 0.0))
+		check.call(ex.open_telescope() and ex.telescope().target_id.is_empty(),
+			"Portrait fixture: free telescope aimed at the safe planet")
+		ex.update_camera(0.0)
+		check.call(ex.telescope().detail_toggle_body() == guard_safe_body,
+			"Untracked toggle offers the nearest detail planet inside the field (cache path)")
+		ex.handle_go_back()
+		ex.select_target("planet:" + guard_safe_body, false)
+		guide.refresh(sky, true, true)
+		check.call(ex.open_telescope() and ex.telescope().target_id == "planet:" + guard_safe_body,
+			"Portrait fixture: tracked true view on the safe planet")
+		ex.update_camera(0.0)
+		var rect_q: Rect2 = ex.telescope().detail_toggle_rect()
+		var back_q: Rect2 = ex.telescope().back_rect()
+		check.call(rect_q.position.x >= 0.0 and rect_q.position.y >= 0.0
+			and rect_q.end.x <= 720.0 and rect_q.end.y <= 1280.0,
+			"Portrait toggle rect fully on screen at 720x1280 (rect %s)" % str(rect_q))
+		check.call(not rect_q.intersects(back_q), "Portrait toggle rect does not intersect Back")
+		var tc_q: Vector2 = rect_q.get_center()
+		vm._input(_touch(70, tc_q, true))
+		vm._input(_touch(70, tc_q, false))
+		check.call(ex.telescope().detail_active, "Portrait toggle press+release enters the detail")
+		vm._input(_touch(71, tc_q, true))
+		vm._input(_touch(71, tc_q, false))
+		check.call(not ex.telescope().detail_active, "Portrait toggle press+release returns to the true view")
+		ex.handle_go_back()
+		ex.layout(saved_ex_size, saved_ex_scale, 0.0)
+		await runner.process_frame
 
 	# Time invariance: opening, selecting, finding and leaving never
 	# move the sky; only the tap on the offered result may.
