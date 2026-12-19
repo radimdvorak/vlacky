@@ -2770,11 +2770,12 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 	elif sky_explorer_scenario.begins_with("telescope_") or sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
 		var tel = explorer.telescope() if explorer != null else null
 		if tel != null:
-			if sky_explorer_scenario in ["atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
-				# Compact end evidence for the outer-planet scenarios: the
-				# full snapshot plus the outer-point fields overflows the
-				# 1024-byte logcat line on Android (VIEW3D_META_EXPLORER).
-				# Keep every field the wrappers check, plus first_open_msec.
+			if sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
+				# Compact end evidence for the atlas telescope scenarios:
+				# the full snapshot (now including the outer-point fields
+				# for every planet) overflows the 1024-byte logcat line
+				# on Android (VIEW3D_META_EXPLORER). Keep every field the
+				# wrappers check, plus first_open_msec.
 				var end_snap: Dictionary = tel.snapshot()
 				var end_compact := {}
 				for key in ["active", "target_id", "detail", "detail_body", "detail_toggle", "sun_blocked", "field_deg", "first_open_msec", "outer_point_in_eyepiece", "outer_point_visible", "outer_point_visible_in_eyepiece"]:
