@@ -274,7 +274,7 @@ func field_for_vfov(vfov: float) -> float:
 ## it aims at the view centre. The first open builds everything
 ## (measured into first_open_msec): catalogs, textures, nodes.
 ## Every open starts at the default field and detail size.
-func open() -> bool:
+func open(target_override := "", field_override := -1.0) -> bool:
 	if active or _explorer == null or not _explorer.active:
 		return false
 	var sky = _sky()
@@ -290,9 +290,11 @@ func open() -> bool:
 	_prev_fov_deg = _explorer.fov_deg
 	detail_active = false
 	detail_body = ""
-	field_deg = FIELD_DEFAULT_DEG
+	field_deg = clampf(field_override, FIELD_MIN_DEG, FIELD_MAX_DEG) if field_override > 0.0 else FIELD_DEFAULT_DEG
 	detail_frac = DETAIL_FRAC_DEFAULT
-	target_id = str(_explorer.selected.get("id", ""))
+	var desired := target_override if not target_override.is_empty() else str(_explorer.selected.get("id", ""))
+	# The Sun must never be reachable as a telescope target by any path.
+	target_id = "" if desired == "sun" else desired
 	_target_cache = {}
 	_faint_built_vfov = 0.0
 	_sun_blocked_prev = false
@@ -344,6 +346,8 @@ func close() -> void:
 		sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
 	_release_textures()
 	_hide_all()
+	if _explorer != null and _explorer.has_method("on_telescope_closed"):
+		_explorer.on_telescope_closed()
 	_explorer._overlay.queue_redraw()
 
 
@@ -878,7 +882,7 @@ func _track_target(delta: float) -> void:
 ## anything else from a sky_objects rescan throttled to
 ## REFRESH_MSEC (in between the cached direction is reused).
 func _descriptor_by_id(id: String) -> Dictionary:
-	if id.is_empty():
+	if id.is_empty() or id == "sun":
 		return {}
 	if id.begins_with("planet:") and id.trim_prefix("planet:") in DISC_BODIES:
 		_ensure_ephemeris()
@@ -890,6 +894,10 @@ func _descriptor_by_id(id: String) -> Dictionary:
 		_explorer.refresh_selection_dir()
 		if str(_explorer.selected.get("id", "")) == id:
 			return _explorer.selected
+	if _explorer.has_method("atlas_descriptor_by_id"):
+		var atlas_desc: Dictionary = _explorer.atlas_descriptor_by_id(id)
+		if not atlas_desc.is_empty():
+			return atlas_desc
 	if id.begins_with("star:faint:"):
 		for entry in _faint_descriptors:
 			var found: Dictionary = entry
@@ -1310,7 +1318,8 @@ func exit_detail() -> void:
 		return
 	detail_active = false
 	detail_body = ""
-	target_id = str(_explorer.selected.get("id", ""))
+	var sel_id := str(_explorer.selected.get("id", ""))
+	target_id = "" if sel_id == "sun" else sel_id
 	_faint_built_vfov = 0.0
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
@@ -1626,7 +1635,8 @@ func _tap(point: Vector2) -> void:
 	var picked := _pick_in_eyepiece(point)
 	if picked.is_empty():
 		_explorer.tap_at(point)
-		target_id = str(_explorer.selected.get("id", ""))
+		var sel_id := str(_explorer.selected.get("id", ""))
+		target_id = "" if sel_id == "sun" else sel_id
 		return
 	var kind := str(picked.get("kind", ""))
 	if kind == "planet" and str(picked.get("body_key", "")) in DISC_BODIES:
@@ -1643,7 +1653,8 @@ func _tap(point: Vector2) -> void:
 			_explorer._overlay.queue_redraw()
 		return
 	_explorer.tap_at(point)
-	target_id = str(_explorer.selected.get("id", ""))
+	var sel_id := str(_explorer.selected.get("id", ""))
+	target_id = "" if sel_id == "sun" else sel_id
 
 
 ## Telescope-tolerance pick over sky objects plus the faint cone

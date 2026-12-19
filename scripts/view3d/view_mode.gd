@@ -9,6 +9,7 @@ const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const CabPicker := preload("res://scripts/view3d/cab_picker.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const SkyDateBar := preload("res://scripts/view3d/sky_date_bar.gd")
+const CelestialAtlasPanel := preload("res://scripts/view3d/celestial_atlas_panel.gd")
 const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
@@ -155,6 +156,7 @@ var _explorer
 ## built in _ready, routed manually like the cab picker, active in
 ## landscape, cab and Planetarium alike.
 var _sky_date_bar
+var _atlas_panel
 ## Android Back ownership, shared by the Planetarium and the Sky
 ## Date card: while either owns the session, quit_on_go_back is
 ## false (Back arrives as a notification and steps back one level
@@ -300,6 +302,11 @@ func _ready() -> void:
 	_sky_date_bar = SkyDateBar.new(self)
 	_sky_date_bar.opened_changed.connect(_on_sky_date_bar_opened_changed)
 	_controls.add_child(_sky_date_bar)
+	_atlas_panel = CelestialAtlasPanel.new(self)
+	_atlas_panel.opened_changed.connect(_on_atlas_opened_changed)
+	_controls.add_child(_atlas_panel)
+	if _explorer != null and _explorer.has_method("bind_atlas_panel"):
+		_explorer.bind_atlas_panel(_atlas_panel)
 	view.build_progress_changed.connect(_set_notice_progress)
 	container.hide()
 	_look_reset.hide()
@@ -329,10 +336,12 @@ func active() -> bool:
 func cancel_input(close_popovers := true) -> void:
 	_clear_local_input()
 	if _explorer != null: _explorer.cancel_pointer()
+	if is_instance_valid(_atlas_panel): _atlas_panel.cancel_pointer()
 	if close_popovers:
 		if is_instance_valid(_cab_picker): _cab_picker.close()
 		_close_env_panel()
 		_close_sky_date_bar()
+		_close_atlas_panel()
 
 
 ## Read-only input state for `Main.input_state_snapshot()` and diagnostics.
@@ -349,6 +358,7 @@ func input_state_snapshot() -> Dictionary:
 		"sky_date_bar_open": bool(bar_snap.get("opened", false)),
 		"sky_date_bar_pointer": int(bar_snap.get("pointer", -2)),
 		"sky_date_bar_scrubbing": bool(bar_snap.get("scrubbing", false)),
+		"atlas_open": _atlas_open(),
 		"drag_mouse": _drag_mouse,
 		"touches": _touches.duplicate(),
 	}
@@ -356,6 +366,15 @@ func input_state_snapshot() -> Dictionary:
 
 func _sky_date_bar_open() -> bool:
 	return is_instance_valid(_sky_date_bar) and _sky_date_bar.opened
+
+
+func _atlas_open() -> bool:
+	return is_instance_valid(_atlas_panel) and _atlas_panel.opened
+
+
+func _close_atlas_panel() -> void:
+	if is_instance_valid(_atlas_panel) and _atlas_panel.opened:
+		_atlas_panel.close()
 
 
 ## Public Sky Date bar state for sibling overlays (the explorer
@@ -390,10 +409,22 @@ func _close_sky_date_bar() -> void:
 func _on_sky_date_bar_opened_changed(is_open: bool) -> void:
 	if is_open:
 		_close_env_panel()
+		_close_atlas_panel()
 		if is_instance_valid(_cab_picker):
 			_cab_picker.close()
 		# Clearing local input never closes the bar itself.
 		_clear_local_input()
+		if _explorer != null:
+			_explorer.cancel_pointer()
+	_sync_quit_on_go_back()
+
+
+func _on_atlas_opened_changed(is_open: bool) -> void:
+	if is_open:
+		_close_sky_date_bar()
+		_close_env_panel()
+		if is_instance_valid(_cab_picker):
+			_cab_picker.close()
 		if _explorer != null:
 			_explorer.cancel_pointer()
 	_sync_quit_on_go_back()
@@ -1363,6 +1394,9 @@ func _input(event: InputEvent) -> void:
 	if is_instance_valid(_sky_date_bar) and _sky_date_bar.handle(event):
 		get_viewport().set_input_as_handled()
 		return
+	if is_instance_valid(_atlas_panel) and _atlas_panel.handle(event):
+		get_viewport().set_input_as_handled()
+		return
 	if _explorer_on() and _explorer.handle_input(event):
 		get_viewport().set_input_as_handled()
 		return
@@ -1622,6 +1656,7 @@ func _pick_cab(position: Vector2) -> void:
 
 func _blocked(position: Vector2) -> bool:
 	if is_instance_valid(_sky_date_bar) and _sky_date_bar.hit_test(position): return true
+	if is_instance_valid(_atlas_panel) and _atlas_panel.hit_test(position): return true
 	if input_blocker.is_valid() and input_blocker.call(position): return true
 	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
 	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
@@ -1658,6 +1693,9 @@ func _notification(what: int) -> void:
 		# the Planetarium (or quit) on the same press.
 		get_viewport().set_input_as_handled()
 		_sky_date_bar.close()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _atlas_open():
+		get_viewport().set_input_as_handled()
+		_atlas_panel.close()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
 		get_viewport().set_input_as_handled()
 		_explorer.handle_go_back()
@@ -1683,7 +1721,7 @@ func _claim_quit_on_go_back() -> void:
 ## the Planetarium is on or the Sky Date card is open, released
 ## (deferred, token-guarded) when the last owner lets go.
 func _sync_quit_on_go_back() -> void:
-	if _explorer_on() or _sky_date_bar_open():
+	if _explorer_on() or _sky_date_bar_open() or _atlas_open():
 		_claim_quit_on_go_back()
 	elif _go_back_held:
 		_go_back_held = false
@@ -1903,6 +1941,8 @@ func _resize() -> void:
 		_explorer.layout(size, scale, explorer_top)
 	if is_instance_valid(_sky_date_bar):
 		_sky_date_bar.layout(size, scale)
+	if is_instance_valid(_atlas_panel):
+		_atlas_panel.layout(size, scale)
 
 
 func _mark_overlay(node: Node) -> void:

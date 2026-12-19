@@ -1,0 +1,676 @@
+extends Control
+## Celestial Atlas bottom shelf (work/celestial-atlas.md §4.1 A).
+## Mouse-ignore Control with manual single-pointer routing from ViewMode,
+## matching SkyDateBar's palette (light & dark), input hygiene and Back flow.
+
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
+const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
+const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+
+signal opened_changed(value: bool)
+signal object_tapped(id: String)
+signal find_requested(id: String)
+signal telescope_requested(id: String)
+signal good_time_requested(id: String)
+signal good_time_accepted(id: String, jd_utc: float)
+
+const MIN_TILE_PX := 48.0
+const TILE_NAVY := Color("1b2f4d")
+const ACCENT_GOLD := Color("e8a33d")
+const BADGE_VISIBLE := Color("6ec27c")
+const BADGE_FAINT := Color("e0b354")
+const BADGE_CLOUD := Color("9bb4cf")
+const BADGE_BELOW := Color("8092a3")
+const BADGE_TELESCOPE := Color("c98b8b")
+const BADGE_HOME := Color("7ab8a8")
+const WARN_INK_LIGHT := Color("9e4228")
+const WARN_INK_DARK := Color("f0a084")
+const SHAKE_SECONDS := 0.28
+
+var opened := false
+var dark := false
+
+var _vm: Node
+var _guide
+var _explorer
+var _size := Vector2(1280, 720)
+var _scale := 1.0
+var _left_limit := 0.0
+var _right_limit := 1280.0
+var _card_rect := Rect2()
+var _strip_rect := Rect2()
+var _row_rect := Rect2()
+var _tile_rects: Dictionary = {}
+var _two_rows := false
+var _find_rect := Rect2()
+var _telescope_rect := Rect2()
+var _good_time_rect := Rect2()
+var _pointer := -2
+var _press_target := ""
+var _shake_timer := 0.0
+var _anim_time := 0.0
+var _last_sig := ""
+
+
+func _init(owner_vm: Node, explorer = null, guide = null) -> void:
+	_vm = owner_vm
+	_explorer = explorer
+	_guide = guide
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	hide()
+
+
+func bind(explorer, guide) -> void:
+	_explorer = explorer
+	_guide = guide
+
+
+func snapshot() -> Dictionary:
+	return {
+		"opened": opened,
+		"pointer": _pointer,
+		"press_target": _press_target,
+		"two_rows": _two_rows,
+		"card_rect": _card_rect,
+		"tile_rects": _tile_rects.duplicate(),
+		"find_rect": _find_rect,
+		"telescope_rect": _telescope_rect,
+		"good_time_rect": _good_time_rect,
+	}
+
+
+func card_rect() -> Rect2:
+	return _card_rect if opened else Rect2()
+
+
+func tile_rects() -> Dictionary:
+	return _tile_rects.duplicate()
+
+
+func find_rect() -> Rect2:
+	return _find_rect
+
+
+func telescope_rect() -> Rect2:
+	return _telescope_rect
+
+
+func good_time_rect() -> Rect2:
+	return _good_time_rect
+
+
+func hit_test(point: Vector2) -> bool:
+	return opened and _card_rect.has_point(point)
+
+
+func open() -> void:
+	if opened:
+		return
+	opened = true
+	visible = true
+	if _guide != null:
+		_guide.ensure_pictures()
+	_sync_layout()
+	opened_changed.emit(true)
+	queue_redraw()
+
+
+func close() -> void:
+	cancel_pointer()
+	if not opened:
+		return
+	opened = false
+	visible = false
+	opened_changed.emit(false)
+	queue_redraw()
+
+
+func cancel_pointer() -> void:
+	_pointer = -2
+	_press_target = ""
+
+
+## Pure static layout computation so tests can verify all screen sizes
+## without needing a live window.
+static func compute_layout(viewport_size: Vector2, ui_scale: float,
+		left_limit: float, right_limit: float, has_selection: bool) -> Dictionary:
+	var s := maxf(0.5, ui_scale)
+	var pad := 10.0 * s
+	var gap := 4.0 * s
+	var group_gap := 10.0 * s
+	var margin_bottom := 12.0 * s
+	var avail_w := maxf(240.0 * s, right_limit - left_limit)
+
+	var all_ids := CelestialCatalog.ids()
+	var n_one := all_ids.size() # 12
+	var one_row_tile := floorf((avail_w - pad * 2.0 - gap * float(n_one - 2) - group_gap) / float(n_one))
+	var two_rows := one_row_tile < MIN_TILE_PX * s
+	var tile_size := 0.0
+	var tile_rects := {}
+
+	var strip_h := 0.0
+	if has_selection:
+		# Compact object strip: keeps the whole shelf <= ~30 % of 2000x1200.
+		strip_h = clampf(viewport_size.y * 0.14, 78.0 * s, 112.0 * s)
+
+	var row_h := 0.0
+	var max_tile := clampf(viewport_size.y * 0.095, 50.0 * s, 72.0 * s)
+	if two_rows:
+		var row1_n := 9 # sun + 8 planets
+		var t_w := floorf((avail_w - pad * 2.0 - gap * float(row1_n - 1)) / float(row1_n))
+		tile_size = maxf(MIN_TILE_PX * s, minf(t_w, max_tile))
+		row_h = tile_size * 2.0 + gap
+	else:
+		tile_size = maxf(MIN_TILE_PX * s, minf(one_row_tile, max_tile))
+		row_h = tile_size
+
+	var card_w := 0.0
+	if two_rows:
+		card_w = minf(avail_w, maxf(9.0 * tile_size + 8.0 * gap + pad * 2.0, 420.0 * s))
+		# Ensure the card never exceeds viewport even on very narrow portrait screens.
+		if card_w > viewport_size.x - 16.0 * s:
+			card_w = viewport_size.x - 16.0 * s
+			tile_size = maxf(28.0 * s, floorf((card_w - pad * 2.0 - gap * 8.0) / 9.0))
+			row_h = tile_size * 2.0 + gap
+	else:
+		card_w = minf(avail_w, float(n_one) * tile_size + float(n_one - 2) * gap + group_gap + pad * 2.0)
+
+	var card_h := pad * 2.0 + row_h + ((strip_h + 8.0 * s) if has_selection else 0.0)
+	var x := (left_limit + right_limit - card_w) * 0.5
+	x = clampf(x, left_limit, maxf(left_limit, right_limit - card_w))
+	var y := maxf(8.0 * s, viewport_size.y - card_h - margin_bottom)
+	var card := Rect2(x, y, card_w, card_h)
+	var strip := Rect2(x + pad, y + pad, card_w - pad * 2.0, strip_h) if has_selection else Rect2()
+	var row_y := (strip.end.y + 8.0 * s) if has_selection else (y + pad)
+	var row := Rect2(x + pad, row_y, card_w - pad * 2.0, row_h)
+
+	if not two_rows:
+		var total_w := float(n_one) * tile_size + float(n_one - 2) * gap + group_gap
+		var tx := row.position.x + (row.size.x - total_w) * 0.5
+		for i in n_one:
+			var id := all_ids[i]
+			tile_rects[id] = Rect2(tx, row_y, tile_size, tile_size)
+			tx += tile_size + (group_gap if i == 8 else gap)
+	else:
+		var r1 := all_ids.slice(0, 9)
+		var r2 := all_ids.slice(9, n_one)
+		var w1 := float(r1.size()) * tile_size + float(r1.size() - 1) * gap
+		var tx1 := row.position.x + (row.size.x - w1) * 0.5
+		for id in r1:
+			tile_rects[id] = Rect2(tx1, row_y, tile_size, tile_size)
+			tx1 += tile_size + gap
+		var w2 := float(r2.size()) * tile_size + float(r2.size() - 1) * gap
+		var tx2 := row.position.x + (row.size.x - w2) * 0.5
+		var y2 := row_y + tile_size + gap
+		for id in r2:
+			tile_rects[id] = Rect2(tx2, y2, tile_size, tile_size)
+			tx2 += tile_size + gap
+
+	return {
+		"card_rect": card,
+		"strip_rect": strip,
+		"row_rect": row,
+		"tile_rects": tile_rects,
+		"two_rows": two_rows,
+		"tile_size": tile_size,
+	}
+
+
+func layout(viewport_size: Vector2, ui_scale: float, left_limit := -1.0, right_limit := -1.0) -> void:
+	_size = viewport_size
+	_scale = ui_scale
+	var s := ui_scale
+	var margin := 12.0 * s
+	var ll := left_limit if left_limit >= 0.0 else margin
+	var rl := right_limit if right_limit >= 0.0 else viewport_size.x - margin
+	if left_limit < 0.0 and _explorer != null:
+		var back: Rect2 = _explorer._rects.get("back", Rect2())
+		if back.size.x > 0.0:
+			ll = maxf(ll, back.end.x + margin)
+	if right_limit < 0.0 and _explorer != null:
+		var tel: Rect2 = _explorer._rects.get("telescope", Rect2())
+		if tel.size.x > 0.0:
+			rl = minf(rl, tel.position.x - margin)
+	_left_limit = ll
+	_right_limit = rl
+	_sync_layout()
+
+
+func _sync_layout() -> void:
+	var target_id: String = _guide.target_id if _guide != null else ""
+	var has_sel := not target_id.is_empty()
+	var avail_w := _right_limit - _left_limit
+	var ll := _left_limit
+	var rl := _right_limit
+	if avail_w < 300.0 * _scale:
+		# Very narrow portrait: use full width above the left/right columns if needed.
+		ll = 10.0 * _scale
+		rl = _size.x - 10.0 * _scale
+	var geo := compute_layout(_size, _scale, ll, rl, has_sel)
+	_card_rect = geo["card_rect"]
+	_strip_rect = geo["strip_rect"]
+	_row_rect = geo["row_rect"]
+	_tile_rects = geo["tile_rects"]
+	_two_rows = bool(geo["two_rows"])
+	_compute_strip_buttons(target_id)
+	queue_redraw()
+
+
+func _compute_strip_buttons(target_id: String) -> void:
+	_find_rect = Rect2()
+	_telescope_rect = Rect2()
+	_good_time_rect = Rect2()
+	if target_id.is_empty() or _strip_rect.size.x <= 0.0 or target_id == "earth":
+		return
+	var entry := CelestialCatalog.entry(target_id)
+	if entry.is_empty():
+		return
+	var s := _scale
+	var btn := minf(58.0 * s, _strip_rect.size.y - 8.0 * s)
+	var gap := 8.0 * s
+	var by := _strip_rect.get_center().y - btn * 0.5
+	var bx := _strip_rect.end.x - btn
+	var tel_kind := str(entry.get("telescope", "none"))
+	if tel_kind != "none" and tel_kind != "blocked":
+		_telescope_rect = Rect2(bx, by, btn, btn)
+		bx -= btn + gap
+	if bool(entry.get("find", false)):
+		_find_rect = Rect2(bx, by, btn, btn)
+		bx -= gap
+	if _show_good_time_control(target_id):
+		var gt_w := _good_time_width(target_id, btn)
+		_good_time_rect = Rect2(bx - gt_w, by, gt_w, btn)
+
+
+func _show_good_time_control(target_id: String) -> bool:
+	if _guide == null or target_id.is_empty():
+		return false
+	if target_id in ObservationFinder.UNSEARCHABLE_IDS:
+		return false
+	var st: Dictionary = _guide.state_of(target_id)
+	if st.is_empty():
+		return false
+	if str(st.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		return false
+	# Weather-only faint: show cloud badge, do NOT offer a clear-sky time.
+	if bool(st.get("weather_faint", false)):
+		return false
+	return true
+
+
+func _good_time_width(target_id: String, btn_h: float) -> float:
+	if _guide != null and _guide.finder_target_id() == target_id and _guide.finder_state() == "found":
+		return maxf(btn_h * 2.1, 128.0 * _scale)
+	return btn_h
+
+
+func _process(delta: float) -> void:
+	if not opened:
+		return
+	_anim_time += delta
+	if _shake_timer > 0.0:
+		_shake_timer = maxf(0.0, _shake_timer - delta)
+		queue_redraw()
+	var world = _vm.world if _vm != null else null
+	var dark_now: bool = world._appearance.dark if world != null and world.get("_appearance") != null else dark
+	if dark_now != dark:
+		dark = dark_now
+		queue_redraw()
+	var target_id: String = _guide.target_id if _guide != null else ""
+	var fstate: String = _guide.finder_state() if _guide != null else "idle"
+	if fstate == "searching":
+		queue_redraw()
+	var sig := "%s|%s|%s|%d" % [target_id, fstate, str(_guide.states_by_id.get(target_id, {}).get("status", "")) if _guide != null else "", int(dark)]
+	if sig != _last_sig:
+		_last_sig = sig
+		_sync_layout()
+
+
+func handle(event: InputEvent) -> bool:
+	if not opened:
+		return false
+	if event.device == InputEvent.DEVICE_ID_EMULATION:
+		return false
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		close()
+		return true
+	var pointer := -2
+	var point := Vector2.ZERO
+	var pressed := false
+	var released := false
+	var canceled := false
+	if event is InputEventScreenTouch:
+		pointer = event.index
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+		canceled = event.canceled
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventScreenDrag:
+		return _pointer == event.index
+	elif event is InputEventMouseMotion:
+		return _pointer == -1
+	else:
+		return false
+
+	if pressed:
+		if canceled:
+			if pointer == _pointer:
+				cancel_pointer()
+			return false
+		if not _card_rect.has_point(point):
+			return false
+		if _pointer != -2 and _pointer != pointer:
+			return true
+		_pointer = pointer
+		_press_target = _target_at(point)
+		queue_redraw()
+		return true
+	if released and pointer == _pointer:
+		var target := _press_target
+		cancel_pointer()
+		if not canceled and not target.is_empty() and _target_at(point) == target:
+			_activate(target)
+		queue_redraw()
+		return true
+	return false
+
+
+func _target_at(point: Vector2) -> String:
+	for id in _tile_rects:
+		if (_tile_rects[id] as Rect2).has_point(point):
+			return "tile:" + str(id)
+	if _find_rect.size.x > 0.0 and _find_rect.has_point(point):
+		return "find"
+	if _telescope_rect.size.x > 0.0 and _telescope_rect.has_point(point):
+		return "telescope"
+	if _good_time_rect.size.x > 0.0 and _good_time_rect.has_point(point):
+		return "good_time"
+	return ""
+
+
+func _activate(target: String) -> void:
+	if target.begins_with("tile:"):
+		object_tapped.emit(target.trim_prefix("tile:"))
+		return
+	var target_id: String = _guide.target_id if _guide != null else ""
+	if target_id.is_empty():
+		return
+	match target:
+		"find":
+			find_requested.emit(target_id)
+		"telescope":
+			var entry := CelestialCatalog.entry(target_id)
+			var tel_kind := str(entry.get("telescope", "none"))
+			if tel_kind == "unsupported":
+				_shake_timer = SHAKE_SECONDS
+				queue_redraw()
+				return
+			if tel_kind == "blocked" or tel_kind == "none":
+				return
+			var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
+			if bool(st.get("telescope_ok", false)):
+				telescope_requested.emit(target_id)
+		"good_time":
+			if _guide == null:
+				return
+			var fstate := str(_guide.finder_state())
+			if _guide.finder_target_id() == target_id and fstate == "found":
+				var res: Dictionary = _guide.finder_result()
+				if res.has("jd"):
+					good_time_accepted.emit(target_id, float(res["jd"]))
+			elif fstate != "searching" and fstate != "none" and _show_good_time_control(target_id):
+				good_time_requested.emit(target_id)
+
+
+func _plate_colors() -> Array:
+	if dark:
+		return [Color("303d3d"), Color("57706a"), Color("dce5d2")]
+	return [Color("f2e8ce"), Color("d8c9a3"), Color("4d6343")]
+
+
+func _rounded(rect: Rect2, radius: float, fill: Color, border: Color, border_w := 1.5) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = fill
+	sb.border_color = border
+	sb.set_border_width_all(maxi(1, roundi(border_w * _scale)))
+	sb.set_corner_radius_all(roundi(radius))
+	draw_style_box(sb, rect)
+
+
+func _draw() -> void:
+	if not opened or _card_rect.size.x <= 0.0:
+		return
+	var s := _scale
+	var colors := _plate_colors()
+	var fill: Color = colors[0]
+	var border: Color = colors[1]
+	var ink: Color = colors[2]
+
+	var shadow := StyleBoxFlat.new()
+	shadow.bg_color = Color(0.05, 0.08, 0.07, 0.30)
+	shadow.set_corner_radius_all(roundi(18.0 * s))
+	var sr := _card_rect.grow(3.0 * s)
+	sr.position += Vector2(0.0, 4.0 * s)
+	draw_style_box(shadow, sr)
+	_rounded(_card_rect, 18.0 * s, fill, border, 1.8)
+
+	var target_id: String = _guide.target_id if _guide != null else ""
+	if not target_id.is_empty() and _strip_rect.size.y > 0.0:
+		_draw_strip(target_id, fill, border, ink)
+	_draw_tiles(target_id)
+
+
+func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> void:
+	var s := _scale
+	var entry := CelestialCatalog.entry(target_id)
+	if entry.is_empty():
+		return
+	var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
+	var pic_side := minf(_strip_rect.size.y, 92.0 * s)
+	var pic_rect := Rect2(_strip_rect.position, Vector2(pic_side, pic_side))
+	_rounded(pic_rect, 14.0 * s, TILE_NAVY, Color(border, 0.7), 1.5)
+	var tex: Texture2D = _guide.picture_for(target_id) if _guide != null else null
+	if tex != null:
+		draw_texture_rect(tex, pic_rect.grow(-4.0 * s), false)
+
+	var left_x := pic_rect.end.x + 12.0 * s
+	var right_x := _strip_rect.end.x
+	for r in [_find_rect, _telescope_rect, _good_time_rect]:
+		if (r as Rect2).size.x > 0.0:
+			right_x = minf(right_x, (r as Rect2).position.x - 10.0 * s)
+	var text_w := maxf(60.0 * s, right_x - left_x)
+	var font := get_theme_default_font()
+	var title_size := maxi(13, roundi(20.0 * s))
+	var fact_size := maxi(10, roundi(14.0 * s))
+	var title := CelestialCatalog.display_name(target_id)
+	var fact := str(entry.get("fact_cs", ""))
+	var warning := str(entry.get("warning_cs", ""))
+	var y_top := _strip_rect.position.y + 4.0 * s
+	draw_string(font, Vector2(left_x, y_top + font.get_ascent(title_size)), title,
+		HORIZONTAL_ALIGNMENT_LEFT, text_w, title_size, ink)
+	var y_fact := y_top + font.get_height(title_size) + 2.0 * s
+	draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
+		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
+	if not warning.is_empty():
+		var w_size := maxi(9, roundi(12.0 * s))
+		var w_col := WARN_INK_DARK if dark else WARN_INK_LIGHT
+		var y_warn := y_fact + font.get_height(fact_size) + 6.0 * s
+		draw_multiline_string(font, Vector2(left_x, y_warn + font.get_ascent(w_size)), warning,
+			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, 2, w_col)
+
+	var btn_fill := Color("435552") if dark else Color("e5d9b5")
+	if _find_rect.size.x > 0.0:
+		var pressed := _press_target == "find"
+		_draw_circle_btn(_find_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
+		_draw_crosshair(_find_rect.get_center(), _find_rect.size.x * 0.24, ink)
+	if _telescope_rect.size.x > 0.0:
+		var tel_kind := str(entry.get("telescope", "none"))
+		var unsupported := tel_kind == "unsupported"
+		var ok := bool(st.get("telescope_ok", false))
+		var draw_rect := _telescope_rect
+		if unsupported and _shake_timer > 0.0:
+			var wave := sin(_shake_timer * 42.0) * (_shake_timer / SHAKE_SECONDS) * 6.0 * s
+			draw_rect.position.x += wave
+		var alpha := 0.92 if (ok and not unsupported) else (0.65 if unsupported else 0.35)
+		var pressed := _press_target == "telescope"
+		_draw_circle_btn(draw_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
+		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), unsupported)
+	if _good_time_rect.size.x > 0.0:
+		_draw_good_time_btn(target_id, btn_fill, border, ink)
+
+
+func _draw_circle_btn(rect: Rect2, fill: Color, border: Color) -> void:
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	draw_circle(c, r, fill)
+	draw_arc(c, r, 0.0, TAU, 36, border, maxf(1.2, 1.8 * _scale), true)
+
+
+func _draw_tiles(target_id: String) -> void:
+	var s := _scale
+	for id in _tile_rects:
+		var rect: Rect2 = _tile_rects[id]
+		var st: Dictionary = _guide.state_of(id) if _guide != null else {}
+		var status := str(st.get("status", CelestialResolver.STATUS_HOME if id == "earth" else CelestialResolver.STATUS_BELOW))
+		var weather_faint := bool(st.get("weather_faint", false))
+		var is_sel := str(id) == target_id
+		var tile_border := ACCENT_GOLD if is_sel else Color(0.28, 0.38, 0.52, 0.55)
+		var bw := 2.8 if is_sel else 1.2
+		_rounded(rect, 11.0 * s, TILE_NAVY, tile_border, bw)
+		var tex: Texture2D = _guide.picture_for(id) if _guide != null else null
+		if tex != null:
+			var mod := Color(1, 1, 1, 0.52 if status == CelestialResolver.STATUS_BELOW else 1.0)
+			draw_texture_rect(tex, rect.grow(-4.0 * s), false, mod)
+		_draw_state_badge(rect, status, weather_faint)
+
+
+func _draw_state_badge(tile: Rect2, status: String, weather_faint: bool) -> void:
+	var s := _scale
+	var r := clampf(tile.size.x * 0.145, 7.0 * s, 10.5 * s)
+	var c := Vector2(tile.end.x - r - 2.0 * s, tile.end.y - r - 2.0 * s)
+	draw_circle(c, r, Color(0.07, 0.11, 0.16, 0.88))
+	var w := maxf(1.1, 1.4 * s)
+	match status:
+		CelestialResolver.STATUS_VISIBLE:
+			draw_arc(c, r * 0.62, 0.0, TAU, 16, BADGE_VISIBLE, w * 0.85, true)
+			draw_circle(c, r * 0.25, BADGE_VISIBLE)
+		CelestialResolver.STATUS_FAINT:
+			if weather_faint:
+				draw_circle(c + Vector2(-r * 0.22, r * 0.08), r * 0.30, BADGE_CLOUD)
+				draw_circle(c + Vector2(r * 0.14, r * 0.08), r * 0.28, BADGE_CLOUD)
+				draw_circle(c + Vector2(-r * 0.02, -r * 0.10), r * 0.32, BADGE_CLOUD)
+			else:
+				draw_arc(c, r * 0.58, 0.0, PI, 12, BADGE_FAINT, w, true)
+				draw_line(c + Vector2(-r * 0.60, 0.0), c + Vector2(r * 0.60, 0.0), BADGE_FAINT, w * 0.9, true)
+		CelestialResolver.STATUS_BELOW:
+			draw_line(c + Vector2(-r * 0.60, -r * 0.05), c + Vector2(r * 0.60, -r * 0.05), BADGE_BELOW, w, true)
+			draw_arc(c + Vector2(0.0, r * 0.08), r * 0.34, 0.0, PI, 10, BADGE_BELOW, w, true)
+		CelestialResolver.STATUS_TELESCOPE_ONLY:
+			draw_line(c + Vector2(-r * 0.42, r * 0.22), c + Vector2(r * 0.42, -r * 0.22), BADGE_TELESCOPE, w * 1.1, true)
+			draw_line(c + Vector2(-r * 0.45, -r * 0.45), c + Vector2(r * 0.45, r * 0.45), BADGE_TELESCOPE, w, true)
+		CelestialResolver.STATUS_HOME:
+			var roof := PackedVector2Array([
+				c + Vector2(-r * 0.52, r * 0.05),
+				c + Vector2(0.0, -r * 0.48),
+				c + Vector2(r * 0.52, r * 0.05),
+			])
+			draw_colored_polygon(roof, BADGE_HOME)
+			draw_rect(Rect2(c + Vector2(-r * 0.36, r * 0.04), Vector2(r * 0.72, r * 0.44)), BADGE_HOME)
+
+
+func _draw_crosshair(c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(1.5, 2.0 * _scale)
+	draw_arc(c, r * 0.72, 0.0, TAU, 24, ink, w, true)
+	draw_line(c + Vector2(-r * 1.15, 0.0), c + Vector2(r * 1.15, 0.0), ink, w * 0.85, true)
+	draw_line(c + Vector2(0.0, -r * 1.15), c + Vector2(0.0, r * 1.15), ink, w * 0.85, true)
+
+
+func _draw_telescope_icon(c: Vector2, r: float, ink: Color, crossed: bool) -> void:
+	var w := maxf(1.4, 2.2 * _scale)
+	var tube := PackedVector2Array([
+		c + Vector2(-r * 0.90, -r * 0.40),
+		c + Vector2(r * 0.55, -r * 0.72),
+		c + Vector2(r * 0.82, -r * 0.22),
+		c + Vector2(-r * 0.62, r * 0.12),
+	])
+	draw_colored_polygon(tube, ink)
+	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(-r * 0.12, r * 0.82), ink, w, true)
+	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(r * 0.36, r * 0.74), ink, w, true)
+	if crossed:
+		var xc := Color("d65a4f", 0.95)
+		draw_line(c + Vector2(-r * 0.82, -r * 0.82), c + Vector2(r * 0.82, r * 0.82), xc, w * 1.15, true)
+
+
+func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Color) -> void:
+	var s := _scale
+	var fstate: String = _guide.finder_state() if (_guide != null and _guide.finder_target_id() == target_id) else "idle"
+	if fstate == "found":
+		var res: Dictionary = _guide.finder_result()
+		_rounded(_good_time_rect, _good_time_rect.size.y * 0.5, fill, ACCENT_GOLD, 2.0)
+		var label := _format_good_time(res)
+		var phase := str(res.get("phase", "night"))
+		var icon_c := Vector2(_good_time_rect.position.x + 22.0 * s, _good_time_rect.get_center().y)
+		_draw_phase_icon(icon_c, 11.0 * s, phase, ink)
+		var font := get_theme_default_font()
+		var fsize := maxi(10, roundi(14.0 * s))
+		var tx := icon_c.x + 16.0 * s
+		var tw := maxf(20.0 * s, _good_time_rect.end.x - tx - 8.0 * s)
+		draw_string(font, Vector2(tx, _good_time_rect.get_center().y + font.get_ascent(fsize) * 0.36),
+			label, HORIZONTAL_ALIGNMENT_CENTER, tw, fsize, ink)
+		return
+	var pressed := _press_target == "good_time"
+	_draw_circle_btn(_good_time_rect, fill.darkened(0.10) if pressed else fill, border)
+	var c := _good_time_rect.get_center()
+	var r := _good_time_rect.size.x * 0.28
+	var w := maxf(1.4, 2.0 * s)
+	if fstate == "searching":
+		for i in 3:
+			var a := 0.35 + 0.65 * maxf(0.0, sin(_anim_time * 6.0 - float(i) * 1.1))
+			draw_circle(c + Vector2(float(i - 1) * r * 0.68, 0.0), r * 0.22, Color(ink, a))
+	elif fstate == "none":
+		draw_arc(c, r, 0.0, TAU, 24, Color(ink, 0.45), w, true)
+		draw_line(c, c + Vector2(0.0, -r * 0.55), Color(ink, 0.45), w, true)
+		draw_line(c, c + Vector2(r * 0.42, r * 0.20), Color(ink, 0.45), w, true)
+		draw_line(c + Vector2(-r * 0.9, -r * 0.9), c + Vector2(r * 0.9, r * 0.9), Color("d65a4f", 0.9), w, true)
+	else:
+		draw_arc(c, r, 0.0, TAU, 24, ink, w, true)
+		draw_line(c, c + Vector2(0.0, -r * 0.55), ink, w, true)
+		draw_line(c, c + Vector2(r * 0.42, r * 0.20), ink, w, true)
+
+
+func _draw_phase_icon(c: Vector2, r: float, phase: String, ink: Color) -> void:
+	match phase:
+		"evening":
+			draw_line(c + Vector2(-r, r * 0.25), c + Vector2(r, r * 0.25), ink, maxf(1.2, 1.5 * _scale), true)
+			draw_arc(c + Vector2(0.0, r * 0.25), r * 0.62, PI, TAU, 16, Color("f0a054"), maxf(1.5, 2.2 * _scale), true)
+		"morning":
+			draw_line(c + Vector2(-r, r * 0.25), c + Vector2(r, r * 0.25), ink, maxf(1.2, 1.5 * _scale), true)
+			draw_arc(c + Vector2(0.0, r * 0.25), r * 0.62, PI, TAU, 16, Color("f5cf6b"), maxf(1.5, 2.2 * _scale), true)
+		_:
+			draw_arc(c, r * 0.68, deg_to_rad(30.0), deg_to_rad(330.0), 16, Color("e8d9a8"), maxf(1.5, 2.4 * _scale), true)
+
+
+func _format_good_time(res: Dictionary) -> String:
+	var jd := float(res.get("jd", NAN))
+	if not is_finite(jd):
+		return ""
+	var world = _vm.world if _vm != null else null
+	var off_min := 60
+	if world != null and world.get("sky_state") != null:
+		var time = world.sky_state.time
+		off_min = time.hybrid_offset_minutes_at_jd(jd)
+	var fields := SkyMath.calendar_from_julian_date(jd + float(off_min) / 1440.0)
+	var day_off := int(res.get("date_offset_days", 0))
+	var date_lbl := "dnes" if day_off == 0 else ("zítra" if day_off == 1 else "%d. %d." % [int(fields["day"]), int(fields["month"])])
+	return "%s %02d:%02d" % [date_lbl, int(fields["hour"]), int(fields["minute"])]
