@@ -147,9 +147,26 @@ New simulations, more deep-sky objects, planetary moons as targets, voice, trave
 
 Each value is the average of two runs. Outside the Planetarium there is no measurable cost. With markers off the Planetarium costs about 1.3 ms of the mean (two buttons drawn in the overlay, 25 draw calls). PC P95 was at most 8.6 ms. Not measured: Moto G73 (not connected), symbols without names and the PC on the final code.
 
+**Uranus and Neptune** (added before the release; final game code `f40971e9`). `Full` on `e72a95eb`: 18 suites, 18 844 checks, 0 failed; after it only the import setting of the Uranus map and benchmark evidence changed, `Astronomy` was repeated. Poles and radii equal NAIF `pck00010.tpc`; against JPL Horizons (22 instants, 1975-2035) the largest deviations are 0.002 % in diameter, 0.056 deg in the axis position angle, 0.0053 deg in position and 0.015 mag (Neptune) / 0.039 mag (Uranus) in brightness. Neptune's magnitude uses the time-dependent constant of Mallama & Hilton (2018) instead of the port's fixed one (0.13 mag off). Maps: Solar System Scope, CC BY 4.0, the same source as the other planets. Tab A7, two runs each ([data](benchmarks/celestial-atlas-outer-a7-2026-12-19.json)):
+
+| Mode, Tab A7 | Before (`72b69158`) | With Uranus and Neptune |
+|---|---|---|
+| Normal play | 23.95 / 25.80 | 23.91 / 25.87 |
+| Planetarium, markers off | 23.26 / 25.68 | 23.53 / 25.97 |
+| Atlas open | 25.40 / 29.16 | 25.29 / 29.17 |
+| Telescope, Saturn detail | 21.53 / 24.79 | 21.68 / 25.19 |
+| Telescope, Uranus detail | - | 21.12 / 23.97 |
+| Telescope, Neptune true view | - | 21.39 / 23.98 |
+| The same in the fast automatic day (one run) | - | 21.59 / 23.87 |
+
+Good time over one year (Dec 2026 - Dec 2027, 49 N 16 E): Uranus on 85 % of days, one gap of 54 days around its conjunction (May-June). Neptune on 59 % of days; it needs a dark sky without a bright Moon, and around its conjunction (7 March - 1 June 2027) the wait is up to 87 days, so the 60-day search may end with nothing found.
+
 **Review.** Rounds 1-3 on the first version: one serious finding (a press made before a result was shown could accept it) and smaller ones, all fixed. Final round on the finished package: two medium findings (entering the detail checked the old aim instead of the planet's; a benchmark scenario did not follow the player's path) and two minor ones, all fixed. Re-check: safe to merge, two minor notes; the player guide was made precise, the other one is listed below.
 
+**Review of Uranus and Neptune.** Sol: two medium findings (a tracked planet could reopen its detail after the telescope stopped showing it; atlas and telescope used a different Moon radius) and two minor ones, all fixed; the re-check approved the merge.
+
 **Known limits.**
+- In the true view Uranus and Neptune are points a few pixels wide; Uranus' rings are not drawn. Neptune's deep blue is the familiar enhanced colour of the source map; its real colour is paler.
 - The Planetarium is available from evening to morning only, so the atlas cannot be opened in full daylight.
 - The true telescope view keeps real sizes, so Saturn is tiny there; the toggle leads to the big picture. Around 2025 its rings are edge-on and almost invisible, which is correct.
 - The toggle of a free telescope reads the planet cache refreshed five times a second, so after a change of date or planet settings it may be up to 200 ms late.
@@ -159,3 +176,5 @@ Each value is the average of two runs. Outside the Planetarium there is no measu
 **Experience with workers.** Helium: packages 1 and 2 in about 35 minutes of wall time, clean structure, good pictures and captures, tests delivered without reminders. The lead found 17 points in package 2 (stale marker taps in the telescope, 5 Hz steps of the markers in the fast day, badges that did not match the concept), two regressions came with their fix and were corrected in the next round. It names its own gaps openly. The weekly Gemini quota went from 90 % to 98 %.
 
 Ember, first version: careful fixes with failing tests first and reliable measurements, but slower, and once it ended its turn with a batch still running. Ember, finalization: the package took 24 minutes, one fix round after Sol's review about 20 minutes, the A7 measurement 24 minutes. It kept to the scope and the approved look, reused the existing detail mechanism, proved new tests on the old code and found a gap in the benchmark evidence by itself. Sol still found four items in its package (two medium); all were fixed in one round. Weak points: its first benchmark scenario did not follow the real player path, and Czech characters in JSON files were damaged again.
+
+Ember, Uranus and Neptune: 36 minutes for the package, then 27 and 26 minutes for two fix rounds (lead, Sol). Solid work on the data: kernel and Horizons comparison, licences, known-answer tests. Weaker on its own visual control: it reported points of 6 px where one pixel was drawn, named files that did not exist, and missed a seam on Uranus that the lead then removed.
