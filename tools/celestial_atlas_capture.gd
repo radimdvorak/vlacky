@@ -117,6 +117,8 @@ func run() -> void:
 			await _run_layout_shots(vm, ex)
 		"stills":
 			await _run_extra_stills(vm, ex)
+		"saturn-true":
+			await _run_saturn_true_view(vm, ex)
 		"video":
 			_setup_touch_overlay()
 			await _run_video(vm, ex, video_name)
@@ -209,6 +211,23 @@ func _run_extra_stills(vm: ViewMode, ex) -> void:
 	await _save("constellations_normal_names.png")
 
 
+func _run_saturn_true_view(vm: ViewMode, ex) -> void:
+	var sky = vm.view.astronomical_sky
+	var guide = ex.guide()
+	_set_time(2031, 11, 15, 20, 0, 60, true) # wide-open rings!
+	ex.set_markers_mode("names")
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:saturn", true)
+	ex.update_camera(1.2)
+	await _frames(4)
+	ex.open_telescope_for_atlas("planet:saturn")
+	await _frames(10)
+	ex.handle_go_back() # detail -> true telescope view (0.4 deg field)
+	await _frames(10)
+	await _save("saturn_true_view.png")
+
+
 func _run_video(vm: ViewMode, ex, name: String) -> void:
 	var sky = vm.view.astronomical_sky
 	var guide = ex.guide()
@@ -298,20 +317,23 @@ func _run_video(vm: ViewMode, ex, name: String) -> void:
 			ex.set_markers_mode("symbols")
 			guide.refresh(sky, false, true)
 			ex.select_target("planet:jupiter", false)
-			var jup_az: float = float(guide.live_alt_az("planet:jupiter").y)
-			# Start 125 deg away so Jupiter is off-screen and compass dot leads the way.
-			ex.az_deg = fposmod(jup_az - 125.0, 360.0)
+			var jup_aa: Vector2 = guide.live_alt_az("planet:jupiter")
+			var jup_alt := jup_aa.x
+			var jup_az := jup_aa.y
+			# Start 120 deg away and lower so Jupiter is off-screen and compass dot leads the way.
+			ex.az_deg = fposmod(jup_az - 120.0, 360.0)
 			ex.el_deg = 28.0
 			ex.fov_deg = 60.0
 			ex.update_camera(0.0)
 			await _frames(5)
 			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
 			await _frames(25)
-			# Two gentle manual drags (positive relative.x increases az_deg) onto Jupiter.
+			# Two gentle manual drags turning right and upward toward Jupiter so it lands inside the frame.
 			var sens := rad_to_deg(3.0 / maxf(1.0, minf(ex._size.x, ex._size.y)))
-			var dx := clampf(60.0 / sens, 160.0, 480.0)
-			await _drag_real(Vector2(640.0 - dx * 0.5, 360.0), Vector2(640.0 + dx * 0.5, 360.0), 50, 16)
-			await _drag_real(Vector2(640.0 - dx * 0.5, 360.0), Vector2(640.0 + dx * 0.5, 360.0), 50, 55)
+			var dx := clampf(59.0 / sens, 160.0, 480.0)
+			var dy := clampf((jup_alt - 28.0) * 0.5 / sens, 0.0, 140.0)
+			await _drag_real(Vector2(640.0 - dx * 0.5, 380.0 + dy * 0.5), Vector2(640.0 + dx * 0.5, 380.0 - dy * 0.5), 50, 16)
+			await _drag_real(Vector2(640.0 - dx * 0.5, 380.0 + dy * 0.5), Vector2(640.0 + dx * 0.5, 380.0 - dy * 0.5), 50, 55)
 			await _frames(20)
 
 		_:
