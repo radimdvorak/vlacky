@@ -1,11 +1,18 @@
 extends SceneTree
-## Reproducible Celestial Atlas captures (NO --headless: nothing renders there).
+## Reproducible Celestial Atlas captures and short demo videos (NO --headless).
 ## Writes PNGs into %TEMP%\vlacky-celestial-atlas\ by default (or --output=<dir>
 ## inside %TEMP%). Sets view.model_lod_enabled = true on every shot.
 ##
+## Stills:
 ##   godot --path . --resolution 2000x1200 \
 ##     --script res://tools/celestial_atlas_capture.gd -- \
-##     [--output=%TEMP%\vlacky-celestial-atlas] [--res=2000x1200] [--shot=all|layout]
+##     [--output=%TEMP%\vlacky-celestial-atlas] [--res=2000x1200] [--shot=all|layout|stills]
+##
+## Videos (1280x800, 30 fps):
+##   godot --path . --resolution 1280x800 --fixed-fps 30 \
+##     --write-movie %TEMP%\vlacky-celestial-atlas\raw.avi \
+##     --script res://tools/celestial_atlas_capture.gd -- \
+##     --shot=video --video=atlas-select-turn|markers-cycle|below-good-time|telescope-saturn|compass
 
 const Main := preload("res://scripts/main.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -17,6 +24,41 @@ var out_dir := ""
 var world
 var res := Vector2i(2000, 1200)
 var shot_mode := "all"
+var video_name := ""
+
+var _touch_layer: CanvasLayer
+var _touch_dot: _TouchDotOverlay
+
+
+class _TouchDotOverlay extends Control:
+	var pos := Vector2(-100, -100)
+	var active := false
+	var fade := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		set_anchors_preset(Control.PRESET_FULL_RECT)
+
+	func _process(delta: float) -> void:
+		if not active and fade > 0.0:
+			fade = maxf(0.0, fade - delta * 2.8)
+			queue_redraw()
+
+	func show_at(p: Vector2, is_down: bool) -> void:
+		pos = p
+		active = is_down
+		fade = 1.0
+		queue_redraw()
+
+	func _draw() -> void:
+		if fade <= 0.01:
+			return
+		var a := fade
+		var r := 22.0 if active else 28.0
+		draw_circle(pos, r, Color(1.0, 0.96, 0.85, 0.30 * a))
+		draw_arc(pos, r, 0.0, TAU, 32, Color(1.0, 0.85, 0.45, 0.85 * a), 2.5, true)
+		if active:
+			draw_circle(pos, 6.0, Color(1.0, 0.98, 0.92, 0.88 * a))
 
 
 func _initialize() -> void:
@@ -33,10 +75,15 @@ func run() -> void:
 				res = Vector2i(parts[0].to_int(), parts[1].to_int())
 		elif arg.begins_with("--shot="):
 			shot_mode = arg.trim_prefix("--shot=")
+		elif arg.begins_with("--video="):
+			video_name = arg.trim_prefix("--video=")
 	if out_dir.is_empty():
 		out_dir = OS.get_environment("TEMP").path_join("vlacky-celestial-atlas")
 	DirAccess.make_dir_recursive_absolute(out_dir)
-	root.size = res
+	if shot_mode != "video":
+		root.size = res
+	else:
+		res = root.size
 
 	world = Main.new()
 	world.persistence_enabled = false
@@ -65,14 +112,262 @@ func run() -> void:
 	ex.enter()
 	await _frames(4)
 
-	if shot_mode == "layout":
-		await _run_layout_shots(vm, ex)
-	else:
-		await _run_all_shots(vm, ex)
+	match shot_mode:
+		"layout":
+			await _run_layout_shots(vm, ex)
+		"stills":
+			await _run_extra_stills(vm, ex)
+		"video":
+			_setup_touch_overlay()
+			await _run_video(vm, ex, video_name)
+		_:
+			await _run_all_shots(vm, ex)
 
 	ex.exit(true)
 	print("Captures written to %s" % out_dir)
 	quit(0)
+
+
+func _setup_touch_overlay() -> void:
+	_touch_layer = CanvasLayer.new()
+	_touch_layer.layer = 100
+	_touch_dot = _TouchDotOverlay.new()
+	_touch_layer.add_child(_touch_dot)
+	root.add_child(_touch_layer)
+
+
+func _run_extra_stills(vm: ViewMode, ex) -> void:
+	var sky = vm.view.astronomical_sky
+	var guide = ex.guide()
+
+	# 1. Moon in the telescope (2025-03-06 20:00 CET: First Quarter Moon).
+	_set_time(2025, 3, 6, 20, 0, 60, true)
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("moon", false)
+	ex.open_telescope_for_atlas("moon")
+	await _frames(10)
+	await _save("moon_telescope.png")
+	ex.handle_go_back()
+	await _frames(4)
+
+	# 2. Pleiades in the telescope (2025-11-15 21:00 CET: high in the sky).
+	_set_time(2025, 11, 15, 21, 0, 60, true)
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("cluster:m45", false)
+	ex.open_telescope_for_atlas("cluster:m45")
+	await _frames(10)
+	await _save("pleiades_telescope.png")
+	ex.handle_go_back()
+	await _frames(4)
+
+	# 3. Brightest daylight sky where Planetarium stays open (auto-exits in full "day" phase).
+	_set_time(2026, 7, 15, 20, 20, 120, true)
+	if not ex.active:
+		ex.enter()
+	vm._atlas_panel.close()
+	ex.set_markers_mode("names")
+	guide.refresh(sky, false, true)
+	ex.az_deg = 270.0
+	ex.el_deg = 16.0
+	ex.fov_deg = 75.0
+	ex.update_camera(0.0)
+	await _frames(8)
+	await _save("daylight_markers_on.png")
+
+	# 4. Saturn detail with WIDE OPEN rings (2031-11-15 20:00 CET).
+	_set_time(2031, 11, 15, 20, 0, 60, true)
+	if not ex.active:
+		ex.enter()
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:saturn", false)
+	ex.open_telescope_for_atlas("planet:saturn")
+	await _frames(10)
+	await _save("saturn_detail_open_rings.png")
+	ex.handle_go_back()
+	ex.handle_go_back()
+	await _frames(4)
+
+	# 5. Constellation pictures at normal strength together with names (tablet res 2000x1200).
+	_set_time(2025, 2, 28, 19, 30, 60, true)
+	if not ex.active:
+		ex.enter()
+	vm._atlas_panel.close()
+	ex.set_markers_mode("names")
+	sky.set_constellation_lines_mode("all")
+	sky.set_constellation_art_mode("all")
+	sky.set_constellation_style("B")
+	sky.set_constellation_selected("")
+	guide.refresh(sky, false, true)
+	ex.az_deg = 210.0
+	ex.el_deg = 36.0
+	ex.fov_deg = 75.0
+	ex.update_camera(0.0)
+	await _frames(30)
+	await _save("constellations_normal_names.png")
+
+
+func _run_video(vm: ViewMode, ex, name: String) -> void:
+	var sky = vm.view.astronomical_sky
+	var guide = ex.guide()
+
+	match name:
+		"atlas-select-turn":
+			_set_time(2025, 2, 28, 19, 15, 60, true)
+			vm._atlas_panel.close()
+			ex.set_markers_mode("names")
+			ex.az_deg = 120.0
+			ex.el_deg = 26.0
+			ex.fov_deg = 65.0
+			ex.update_camera(0.0)
+			await _frames(4)
+			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+			await _frames(18)
+			await _tap_real(ex.atlas_button_rect().get_center(), 6, 30)
+			vm._atlas_panel._sync_layout()
+			var tiles: Dictionary = vm._atlas_panel.tile_rects()
+			await _tap_real((tiles["planet:jupiter"] as Rect2).get_center(), 6, 60)
+			tiles = vm._atlas_panel.tile_rects()
+			await _tap_real((tiles["planet:venus"] as Rect2).get_center(), 6, 70)
+			await _frames(20)
+
+		"markers-cycle":
+			_set_time(2025, 2, 28, 19, 15, 60, true)
+			vm._atlas_panel.close()
+			ex.set_markers_mode("off")
+			ex.az_deg = 215.0
+			ex.el_deg = 30.0
+			ex.fov_deg = 72.0
+			ex.update_camera(0.0)
+			await _frames(4)
+			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+			await _frames(20)
+			var btn: Vector2 = ex.markers_button_rect().get_center()
+			await _tap_real(btn, 6, 40) # off -> symbols
+			await _tap_real(btn, 6, 40) # symbols -> names
+			await _drag_real(Vector2(780, 380), Vector2(360, 330), 60, 35)
+			await _tap_real(btn, 6, 40) # names -> off
+			await _frames(18)
+
+		"below-good-time":
+			_set_time(2025, 11, 15, 20, 0, 60, true)
+			ex.set_markers_mode("names")
+			vm._atlas_panel.open()
+			ex.select_target("planet:jupiter", true)
+			ex.update_camera(1.2)
+			guide.refresh(sky, true, true)
+			vm._atlas_panel._sync_layout()
+			await _frames(6)
+			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+			await _frames(24)
+			var gt_pt: Vector2 = vm._atlas_panel.good_time_rect().get_center()
+			await _tap_real(gt_pt, 6, 12)
+			# Wait for background finder to finish (max ~120 frames).
+			for _i in 120:
+				await process_frame
+				if guide.finder_state() == "found":
+					break
+			await _frames(45) # let child see the found pill (e.g. dnes 23:40)
+			vm._atlas_panel._sync_layout()
+			gt_pt = vm._atlas_panel.good_time_rect().get_center()
+			await _tap_real(gt_pt, 6, 85) # sky moves, camera glides to Jupiter!
+			await _frames(25)
+
+		"telescope-saturn":
+			_set_time(2031, 11, 15, 20, 0, 60, true) # wide-open rings!
+			ex.set_markers_mode("names")
+			vm._atlas_panel.open()
+			guide.refresh(sky, true, true)
+			ex.select_target("planet:saturn", true)
+			ex.update_camera(1.2)
+			vm._atlas_panel._sync_layout()
+			await _frames(6)
+			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+			await _frames(25)
+			var tel_pt: Vector2 = vm._atlas_panel.telescope_rect().get_center()
+			await _tap_real(tel_pt, 6, 80) # enter Saturn detail with open rings
+			var tel_back_pt: Vector2 = ex.telescope()._back_rect().get_center() if ex.telescope().has_method("_back_rect") else Vector2(44, 44)
+			await _tap_real(tel_back_pt, 6, 65) # back -> telescope real view
+			await _tap_real(tel_back_pt, 6, 60) # back -> explorer + atlas reopened
+
+		"compass":
+			_set_time(2025, 2, 28, 19, 15, 60, true)
+			vm._atlas_panel.close()
+			ex.set_markers_mode("symbols")
+			guide.refresh(sky, false, true)
+			ex.select_target("planet:jupiter", false)
+			var jup_az: float = float(guide.live_alt_az("planet:jupiter").y)
+			# Start 125 deg away so Jupiter is off-screen and compass dot leads the way.
+			ex.az_deg = fposmod(jup_az - 125.0, 360.0)
+			ex.el_deg = 28.0
+			ex.fov_deg = 60.0
+			ex.update_camera(0.0)
+			await _frames(5)
+			print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+			await _frames(25)
+			# Two gentle manual drags (positive relative.x increases az_deg) onto Jupiter.
+			var sens := rad_to_deg(3.0 / maxf(1.0, minf(ex._size.x, ex._size.y)))
+			var dx := clampf(60.0 / sens, 160.0, 480.0)
+			await _drag_real(Vector2(640.0 - dx * 0.5, 360.0), Vector2(640.0 + dx * 0.5, 360.0), 50, 16)
+			await _drag_real(Vector2(640.0 - dx * 0.5, 360.0), Vector2(640.0 + dx * 0.5, 360.0), 50, 55)
+			await _frames(20)
+
+		_:
+			push_error("Unknown --video=%s" % name)
+
+
+func _tap_real(pos: Vector2, hold_frames := 6, after_frames := 25, index := 0) -> void:
+	var down := InputEventScreenTouch.new()
+	down.index = index
+	down.position = pos
+	down.pressed = true
+	if _touch_dot != null:
+		_touch_dot.show_at(pos, true)
+	root.push_input(down)
+	await _frames(hold_frames)
+	var up := InputEventScreenTouch.new()
+	up.index = index
+	up.position = pos
+	up.pressed = false
+	if _touch_dot != null:
+		_touch_dot.show_at(pos, false)
+	root.push_input(up)
+	await _frames(after_frames)
+
+
+func _drag_real(from: Vector2, to: Vector2, move_frames := 50, after_frames := 20, index := 0) -> void:
+	var down := InputEventScreenTouch.new()
+	down.index = index
+	down.position = from
+	down.pressed = true
+	if _touch_dot != null:
+		_touch_dot.show_at(from, true)
+	root.push_input(down)
+	await _frames(3)
+	var prev := from
+	for i in range(1, move_frames + 1):
+		var u := float(i) / float(move_frames)
+		var t := u * u * (3.0 - 2.0 * u)
+		var cur := from.lerp(to, t)
+		var drag := InputEventScreenDrag.new()
+		drag.index = index
+		drag.position = cur
+		drag.relative = cur - prev
+		prev = cur
+		if _touch_dot != null:
+			_touch_dot.show_at(cur, true)
+		root.push_input(drag)
+		await process_frame
+	var up := InputEventScreenTouch.new()
+	up.index = index
+	up.position = to
+	up.pressed = false
+	if _touch_dot != null:
+		_touch_dot.show_at(to, false)
+	root.push_input(up)
+	await _frames(after_frames)
 
 
 func _run_layout_shots(vm: ViewMode, ex) -> void:
