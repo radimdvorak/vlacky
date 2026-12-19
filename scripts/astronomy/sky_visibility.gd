@@ -294,16 +294,15 @@ static func sun_disc_strength(alt_deg: float, weather: String, sky_brightness: f
 	return sun_disc_fade(alt_deg) * weather_factor * clampf(1.05 - sky_brightness * 0.35, 0.6, 1.0)
 
 
-## Per-object planet alpha shared by PlanetLayer and CelestialResolver:
-## SkyVisibility.object_visibility (environment twilight/weather, magnitude
-## factor, horizon extinction, solar glare, lunar proximity) times the
-## smooth magnitude-limit fade. The planet shader mirrors this term for term.
-## Telescope magnitude reach for the outer planets: the telescope
-## limit the resolver and the telescope both use (capped at 8.0,
-## naked-eye limit + gain, live sky/weather/moonlight inside the
-## limit value itself).
-const OUTER_TELESCOPE_MAG_LIMIT := 8.0
-const OUTER_TELESCOPE_MAG_GAIN := 2.0
+## Telescope magnitude reach: the one limit the resolver and the
+## telescope both use (capped at TELESCOPE_MAG_LIMIT, naked-eye limit
+## + TELESCOPE_MAG_GAIN, live sky/weather/moonlight inside the limit
+## value itself).
+const TELESCOPE_MAG_LIMIT := 8.0
+const TELESCOPE_MAG_GAIN := 2.0
+## The telescope-only planets (never in the naked-eye planet layer):
+## the one shared list for the resolver rule and the telescope.
+const OUTER_PLANET_BODIES := ["uranus", "neptune"]
 
 
 ## The one visibility rule for Uranus/Neptune in the telescope,
@@ -329,9 +328,13 @@ static func outer_planet_telescope_shown(alt_deg: float, vmag: float, moon_sep_d
 		return false
 	if moon_sep_deg < moon_radius_deg:
 		return false
-	return vmag <= minf(OUTER_TELESCOPE_MAG_LIMIT, star_mag_limit + OUTER_TELESCOPE_MAG_GAIN)
+	return vmag <= minf(TELESCOPE_MAG_LIMIT, star_mag_limit + TELESCOPE_MAG_GAIN)
 
 
+## Per-object planet alpha shared by PlanetLayer and CelestialResolver:
+## SkyVisibility.object_visibility (environment twilight/weather, magnitude
+## factor, horizon extinction, solar glare, lunar proximity) times the
+## smooth magnitude-limit fade. The planet shader mirrors this term for term.
 static func object_alpha(vmag: float, alt_deg_value: float, sun_sep_deg: float,
 		moon_sep_deg: float, env_vis: float, mag_limit: float,
 		moon_alt_deg_value: float, moon_k_value: float) -> float:

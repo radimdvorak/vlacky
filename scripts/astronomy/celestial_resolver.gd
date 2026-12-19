@@ -46,11 +46,11 @@ const MOON_REAL_RADIUS_RAD := 0.00454
 const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 4.375}
 const STYLE_PLANET_SIZE := {"subtle": 0.78, "storybook": 1.0, "vivid": 1.18}
 
-## Telescope safety & magnitude limits mirroring SkyTelescope (tests pin parity).
+## Telescope safety limits mirroring SkyTelescope (tests pin parity).
+## The magnitude reach (limit + gain) is defined once in SkyVisibility
+## (TELESCOPE_MAG_LIMIT / TELESCOPE_MAG_GAIN) and used directly below.
 const TELESCOPE_SUN_BLOCK_DEG := 8.0
 const TELESCOPE_SUN_BLOCK_ALT_DEG := -2.0
-const TELESCOPE_FAINT_MAG_LIMIT := 8.0
-const TELESCOPE_MAG_GAIN := 2.0
 
 
 ## Builds a context for an arbitrary instant and place. Positions are computed
@@ -365,7 +365,7 @@ static func _resolve_planet(id: String, body_key: String, p: Dictionary) -> Dict
 	# Uranus and Neptune are never drawn in the naked-eye sky; the
 	# telescope shows them under the one shared rule (SkyVisibility),
 	# read as telescope_only with telescope_ok.
-	if body_key == "uranus" or body_key == "neptune":
+	if body_key in SkyVisibility.OUTER_PLANET_BODIES:
 		var env_vis_o := float(p["sky_vis"].get("planet_visibility", 0.0))
 		var alpha_o := SkyVisibility.object_alpha(vmag, alt_deg, sun_sep, moon_sep,
 			env_vis_o, float(p["sky_vis"].get("planet_mag_limit", -30.0)),
@@ -462,7 +462,7 @@ static func _resolve_star_like(id: String, dir: Vector3, vmag: float, angular_ra
 		var clear_limit := float((p["clear_vis"] as Dictionary).get("star_mag_limit", -30.0))
 		var clear_alpha := _star_alpha(vmag, alt_deg, sun_sep, moon_sep, p["clear_vis"], p)
 		weather_faint = bool(p["astronomical"]) and clear_limit >= mag_limit_min and clear_alpha >= vis_min
-	var telescope_limit := minf(TELESCOPE_FAINT_MAG_LIMIT, star_limit + TELESCOPE_MAG_GAIN)
+	var telescope_limit := minf(SkyVisibility.TELESCOPE_MAG_LIMIT, star_limit + SkyVisibility.TELESCOPE_MAG_GAIN)
 	var telescope_ok := bool(p["astronomical"]) and telescope_limit >= vmag and not sun_blocks_aim(dir, sun_unit)
 	return _make_state(id, dir, alt_deg, az_deg, vmag, angular_radius_deg, alpha, status, weather_faint, telescope_ok)
 
