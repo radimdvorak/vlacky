@@ -77,7 +77,7 @@ param(
     [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, -HitchViews near):
     # scripted planetarium/telescope run through the public game APIs.
-    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope')][string]$SkyExplorerScenario = '',
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true')][string]$SkyExplorerScenario = '',
     # Astronomical Sky II-C automatic cycle (hitch_gameplay only; production
     # API II-C+): the request JSON carries day_auto/day_auto_minutes/
     # day_progress, so one APK serves fixed phases and the flowing cycle.
@@ -551,7 +551,8 @@ try {
                     if ([double]$explorerInfo.glide_separation_deg -lt 45) { throw "Atlas glide targets are not far apart (separation=$($explorerInfo.glide_separation_deg) deg): $directory" }
                 }
                 if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active)) { throw "Atlas telescope did not open: $directory" }
-                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -eq 'atlas_telescope') {
+                if ($SkyExplorerScenario -eq 'atlas_telescope_true' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.detail -or -not $explorerInfo.telescope.detail_toggle)) { throw "Atlas telescope (true view) did not open with the detail toggle: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true')) {
                     # Own evidence for the eyepiece blank check below: the
                     # target sat above the horizon, bright samples were
                     # dense-sampled in the raw 3D SubViewport (before the
@@ -571,7 +572,7 @@ try {
         # above the horizon, bright samples in the eyepiece): a true-size
         # Jupiter is a small bright disc on a black field (11 colours on
         # Moto G73). Every other profile keeps the flat-colour rejection.
-        if ($blank.Count -and $SkyExplorerScenario -notlike 'telescope_*' -and $SkyExplorerScenario -ne 'atlas_telescope') { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
+        if ($blank.Count -and $SkyExplorerScenario -notlike 'telescope_*' -and $SkyExplorerScenario -ne 'atlas_telescope' -and $SkyExplorerScenario -ne 'atlas_telescope_true') { throw "3D picture looks blank (flat colour) in: $(($blank.mode) -join ', '). Frame times are meaningless: $directory" }
         $windows = @($lines | Where-Object { $_ -match 'BENCH_3D_WINDOW \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_WINDOW ', '') | ConvertFrom-Json })
         $hitches = @($lines | Where-Object { $_ -match 'BENCH_HITCH \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_HITCH ', '') | ConvertFrom-Json })
         $cpu = @($lines | Where-Object { $_ -match 'BENCH_3D_CPU \{' } | ForEach-Object { ($_ -replace '^.*?BENCH_3D_CPU ', '') | ConvertFrom-Json })

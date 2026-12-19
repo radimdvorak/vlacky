@@ -2494,7 +2494,7 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			_sky_explorer_info["glide_targets"] = [best_a, best_b]
 			_sky_explorer_info["glide_separation_deg"] = snappedf(best_sep, 0.1)
 			_sky_explorer_info["ok"] = explorer.active and bool(explorer.snapshot().get("glide_active", false))
-		"atlas_telescope":
+		"atlas_telescope", "atlas_telescope_true":
 			var guide_t = explorer.guide()
 			if explorer._atlas_panel == null:
 				push_error("Atlas telescope scenario: no atlas panel bound")
@@ -2514,7 +2514,9 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			explorer.select_target(tel_id, false)
 			explorer._atlas_panel.open()
 			_sky_explorer_info["atlas_was_opened"] = bool(explorer._atlas_panel.opened)
-			if not explorer.open_telescope_for_atlas(tel_id):
+			var opened_t := explorer.open_telescope() if sky_explorer_scenario == "atlas_telescope_true" \
+				else explorer.open_telescope_for_atlas(tel_id)
+			if not opened_t:
 				push_error("Atlas telescope open refused for %s" % tel_id)
 				return false
 			await _sky_explorer_frames(45)
@@ -2528,7 +2530,7 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			# Compact telescope evidence only: the full snapshot travels in
 			# telescope_end (finalize); duplicating both overflows the
 			# 1024-byte logcat line on Android.
-			_sky_explorer_info["telescope"] = {"active": bool(snap_t.get("active", false)), "target_id": str(snap_t.get("target_id", "")), "sun_blocked": bool(snap_t.get("sun_blocked", true)), "detail": bool(snap_t.get("detail", false)), "detail_body": str(snap_t.get("detail_body", ""))}
+			_sky_explorer_info["telescope"] = {"active": bool(snap_t.get("active", false)), "target_id": str(snap_t.get("target_id", "")), "sun_blocked": bool(snap_t.get("sun_blocked", true)), "detail": bool(snap_t.get("detail", false)), "detail_body": str(snap_t.get("detail_body", "")), "detail_toggle": str(snap_t.get("detail_toggle", ""))}
 			_sky_explorer_info["ok"] = bool(_sky_explorer_info["atlas_was_opened"]) and bool(snap_t.get("active", false)) and not bool(snap_t.get("sun_blocked", true)) and str(snap_t.get("target_id", "")).contains(tel_id.trim_prefix("planet:"))
 		"telescope_moon", "telescope_jupiter", "telescope_saturn_detail":
 			var kind := "moon" if sky_explorer_scenario == "telescope_moon" else "planet"

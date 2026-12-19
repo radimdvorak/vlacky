@@ -80,7 +80,7 @@ param(
     [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, near view):
     # scripted planetarium/telescope run through the public game APIs.
-    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope')][string]$SkyExplorerScenario = ''
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true')][string]$SkyExplorerScenario = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -320,7 +320,8 @@ if ($Test -or $Benchmark -or $Wait) {
                     if ([double]$report.sky_explorer.glide_separation_deg -lt 45) { throw "Atlas glide cíle nejsou daleko od sebe (separace=$($report.sky_explorer.glide_separation_deg) deg): $directory" }
                 }
                 if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active)) { throw "Atlas dalekohled se neotevřel: $directory" }
-                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -eq 'atlas_telescope') {
+                if ($SkyExplorerScenario -eq 'atlas_telescope_true' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active -or $report.sky_explorer.telescope.detail -or -not $report.sky_explorer.telescope.detail_toggle)) { throw "Atlas dalekohled (true view) se neotevřel s přepínačem detailu: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true')) {
                     # Vlastní důkaz místo globálního picture_colors prahu (ten
                     # PC wrapper jinak neuplatňuje a beze změny chování ho
                     # nepřidáváme): otevřený dalekohled, cíl nad horizontem

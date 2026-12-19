@@ -583,7 +583,7 @@ func _maybe_run_request() -> void:
 		print("VIEW3D_FAILED ", fixture, " (neznámý hlas oblohy: ", parsed.get("sky_voice"), ")")
 		return
 	request_sky_explorer_scenario = str(parsed.get("sky_explorer_scenario", "")).to_lower()
-	if request_sky_explorer_scenario != "" and request_sky_explorer_scenario not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail", "atlas_markers_off", "atlas_markers_symbols", "atlas_markers_names", "atlas_open", "atlas_glide", "atlas_telescope"]:
+	if request_sky_explorer_scenario != "" and request_sky_explorer_scenario not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail", "atlas_markers_off", "atlas_markers_symbols", "atlas_markers_names", "atlas_open", "atlas_glide", "atlas_telescope", "atlas_telescope_true"]:
 		print("VIEW3D_FAILED ", fixture, " (neznámý scénář planetária: ", parsed.get("sky_explorer_scenario"), ")")
 		return
 	request_steady_from = float(parsed.get("steady_from", 0.0))
