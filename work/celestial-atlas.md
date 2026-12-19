@@ -150,7 +150,6 @@ Each value is the average of two runs. Outside the Planetarium there is no measu
 **Review.** Rounds 1-3 on the first version: one serious finding (a press made before a result was shown could accept it) and smaller ones, all fixed. Final round on the finished package: two medium findings (entering the detail checked the old aim instead of the planet's; a benchmark scenario did not follow the player's path) and two minor ones, all fixed. Re-check: safe to merge, two minor notes; the player guide was made precise, the other one is listed below.
 
 **Known limits.**
-- Uranus and Neptune have no telescope picture.
 - The Planetarium is available from evening to morning only, so the atlas cannot be opened in full daylight.
 - The true telescope view keeps real sizes, so Saturn is tiny there; the toggle leads to the big picture. Around 2025 its rings are edge-on and almost invisible, which is correct.
 - The toggle of a free telescope reads the planet cache refreshed five times a second, so after a change of date or planet settings it may be up to 200 ms late.
