@@ -358,14 +358,22 @@ static func _resolve_planet(id: String, body_key: String, p: Dictionary) -> Dict
 	var vmag := float(raw["vmag"])
 	if alt_deg <= 0.0:
 		return _make_state(id, dir_now, alt_deg, az_deg, vmag, 0.0, 0.0, STATUS_BELOW, false, false)
-	# Uranus and Neptune are never visible to the naked eye and the telescope
-	# has no discs/textures for them yet.
-	if body_key == "uranus" or body_key == "neptune":
-		return _make_state(id, dir_now, alt_deg, az_deg, vmag, 0.0, 0.0, STATUS_TELESCOPE_ONLY, false, false)
 	var sun_unit: Vector3 = p["sun_unit"]
 	var moon_unit: Vector3 = p["moon_unit"]
 	var sun_sep := rad_to_deg(dir_now.angle_to(sun_unit)) if sun_unit != Vector3.ZERO else 180.0
 	var moon_sep := rad_to_deg(dir_now.angle_to(moon_unit)) if moon_unit != Vector3.ZERO else 180.0
+	# Uranus and Neptune are never drawn in the naked-eye sky; the
+	# telescope shows them under the one shared rule (SkyVisibility),
+	# read as telescope_only with telescope_ok.
+	if body_key == "uranus" or body_key == "neptune":
+		var env_vis_o := float(p["sky_vis"].get("planet_visibility", 0.0))
+		var alpha_o := SkyVisibility.object_alpha(vmag, alt_deg, sun_sep, moon_sep,
+			env_vis_o, float(p["sky_vis"].get("planet_mag_limit", -30.0)),
+			float(p["moon_alt_vis"]), float(p["moon_k"]))
+		if _outer_shown(p, dir_now, alt_deg, vmag, p["sky_vis"]):
+			return _make_state(id, dir_now, alt_deg, az_deg, vmag, 0.0, alpha_o, STATUS_TELESCOPE_ONLY, false, true)
+		var weather_faint_o := str(p["weather"]) != "clear" and _outer_shown(p, dir_now, alt_deg, vmag, p["clear_vis"])
+		return _make_state(id, dir_now, alt_deg, az_deg, vmag, 0.0, alpha_o, STATUS_FAINT, weather_faint_o, false)
 	var eval_cur := _eval_planet_layer(vmag, alt_deg, sun_sep, moon_sep, p["sky_vis"], p)
 	var drawn := bool(eval_cur["drawn"])
 	var alpha := float(eval_cur["alpha"])
@@ -376,6 +384,21 @@ static func _resolve_planet(id: String, body_key: String, p: Dictionary) -> Dict
 		weather_faint = bool(eval_clear["drawn"]) and float(eval_clear["alpha"]) >= PLANET_VISIBLE_ALPHA_MIN
 	var telescope_ok := drawn and not sun_blocks_aim(dir_now, sun_unit)
 	return _make_state(id, dir_now, alt_deg, az_deg, vmag, 0.0, alpha, status, weather_faint, telescope_ok)
+
+
+## The shared outer-planet telescope rule (SkyVisibility) fed from
+## one prepared context snapshot; the telescope feeds the same
+## function from its live sky state.
+static func _outer_shown(p: Dictionary, dir_now: Vector3, alt_deg: float, vmag: float,
+		sky_vis: Dictionary) -> bool:
+	var moon_unit_o: Vector3 = p["moon_unit"]
+	var moon_sep_o := rad_to_deg(dir_now.angle_to(moon_unit_o)) if moon_unit_o != Vector3.ZERO else 180.0
+	return SkyVisibility.outer_planet_telescope_shown(alt_deg, vmag, moon_sep_o,
+		rad_to_deg(float(p["moon_radius_rad"])),
+		float(sky_vis.get("star_mag_limit", -30.0)),
+		float(sky_vis.get("planet_visibility", 0.0)),
+		bool(p["astronomical"]), bool(p["planets_enabled"]),
+		sun_blocks_aim(dir_now, p["sun_unit"]), float(p["planet_size_scale"]))
 
 
 static func _eval_planet_layer(vmag: float, alt_deg: float, sun_sep: float, moon_sep: float,

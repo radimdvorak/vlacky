@@ -27,7 +27,6 @@ const BADGE_TELESCOPE := Color("8092a3")
 const BADGE_HOME := Color("7ab8a8")
 const WARN_INK_LIGHT := Color("9e4228")
 const WARN_INK_DARK := Color("f0a084")
-const SHAKE_SECONDS := 0.28
 
 var opened := false
 var dark := false
@@ -60,7 +59,6 @@ var _press_good_time_jd := NAN
 ## A shelf press that began while a sky finger was already down is
 ## inert: it activates nothing on release (split multi-touch rule).
 var _press_inert := false
-var _shake_timer := 0.0
 var _anim_time := 0.0
 var _last_sig := ""
 
@@ -376,9 +374,6 @@ func _process(delta: float) -> void:
 	if not opened:
 		return
 	_anim_time += delta
-	if _shake_timer > 0.0:
-		_shake_timer = maxf(0.0, _shake_timer - delta)
-		queue_redraw()
 	var world = _vm.world if _vm != null else null
 	var dark_now: bool = world._appearance.dark if world != null and world.get("_appearance") != null else dark
 	if dark_now != dark:
@@ -540,10 +535,6 @@ func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void
 		"telescope":
 			var entry := CelestialCatalog.entry(target_id)
 			var tel_kind := str(entry.get("telescope", "none"))
-			if tel_kind == "unsupported":
-				_shake_timer = SHAKE_SECONDS
-				queue_redraw()
-				return
 			if tel_kind == "blocked" or tel_kind == "none":
 				return
 			var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
@@ -656,17 +647,12 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 		_draw_circle_btn(_find_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
 		_draw_crosshair(_find_rect.get_center(), _find_rect.size.x * 0.24, ink)
 	if _telescope_rect.size.x > 0.0:
-		var tel_kind := str(entry.get("telescope", "none"))
-		var unsupported := tel_kind == "unsupported"
 		var ok := bool(st.get("telescope_ok", false))
 		var draw_rect := _telescope_rect
-		if unsupported and _shake_timer > 0.0:
-			var wave := sin(_shake_timer * 42.0) * (_shake_timer / SHAKE_SECONDS) * 6.0 * s
-			draw_rect.position.x += wave
-		var alpha := 0.92 if (ok and not unsupported) else (0.68 if unsupported else 0.42)
+		var alpha := 0.92 if ok else 0.42
 		var pressed := _press_target == "telescope"
 		_draw_circle_btn(draw_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
-		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), unsupported or not ok)
+		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), not ok)
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
 
@@ -738,7 +724,7 @@ func _draw_state_badge(tile: Rect2, status: String, weather_faint: bool) -> void
 			draw_rect(Rect2(c + Vector2(-r * 0.58, r * 0.06), Vector2(r * 1.16, r * 0.52)), bg)
 			draw_line(c + Vector2(-r * 0.66, r * 0.06), c + Vector2(r * 0.66, r * 0.06), BADGE_BELOW, w * 1.05, true)
 		CelestialResolver.STATUS_TELESCOPE_ONLY:
-			_draw_mini_crossed_telescope(c, r * 0.66, BADGE_TELESCOPE, w)
+			_draw_mini_telescope(c, r * 0.66, BADGE_TELESCOPE, w)
 		CelestialResolver.STATUS_HOME:
 			var roof := PackedVector2Array([
 				c + Vector2(-r * 0.54, r * 0.05),
@@ -772,7 +758,9 @@ func _draw_telescope_icon(c: Vector2, r: float, ink: Color, crossed: bool) -> vo
 		draw_line(c + Vector2(-r * 0.82, -r * 0.82), c + Vector2(r * 0.82, r * 0.82), xc, w * 1.05, true)
 
 
-func _draw_mini_crossed_telescope(c: Vector2, r: float, col: Color, w: float) -> void:
+## The telescope_only badge: a plain (never crossed) mini telescope,
+## same size and style as the other badges.
+func _draw_mini_telescope(c: Vector2, r: float, col: Color, w: float) -> void:
 	var tube := PackedVector2Array([
 		c + Vector2(-r * 0.78, -r * 0.16),
 		c + Vector2(r * 0.48, -r * 0.56),
@@ -782,8 +770,6 @@ func _draw_mini_crossed_telescope(c: Vector2, r: float, col: Color, w: float) ->
 	draw_colored_polygon(tube, col)
 	draw_line(c + Vector2(-r * 0.10, r * 0.08), c + Vector2(-r * 0.24, r * 0.74), col, w * 0.9, true)
 	draw_line(c + Vector2(-r * 0.10, r * 0.08), c + Vector2(r * 0.34, r * 0.70), col, w * 0.9, true)
-	draw_line(c + Vector2(-r * 0.78, -r * 0.72), c + Vector2(r * 0.78, r * 0.72), Color(0.07, 0.11, 0.16, 0.92), w * 1.75, true)
-	draw_line(c + Vector2(-r * 0.78, -r * 0.72), c + Vector2(r * 0.78, r * 0.72), col, w * 0.95, true)
 
 
 func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Color) -> void:

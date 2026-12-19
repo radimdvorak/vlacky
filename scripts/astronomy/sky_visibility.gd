@@ -298,6 +298,40 @@ static func sun_disc_strength(alt_deg: float, weather: String, sky_brightness: f
 ## SkyVisibility.object_visibility (environment twilight/weather, magnitude
 ## factor, horizon extinction, solar glare, lunar proximity) times the
 ## smooth magnitude-limit fade. The planet shader mirrors this term for term.
+## Telescope magnitude reach for the outer planets: the telescope
+## limit the resolver and the telescope both use (capped at 8.0,
+## naked-eye limit + gain, live sky/weather/moonlight inside the
+## limit value itself).
+const OUTER_TELESCOPE_MAG_LIMIT := 8.0
+const OUTER_TELESCOPE_MAG_GAIN := 2.0
+
+
+## The one visibility rule for Uranus/Neptune in the telescope,
+## shared by CelestialResolver (status telescope_only) and the
+## telescope's _visible_bodies. The pair is never drawn in the
+## naked-eye sky; the telescope shows it only in astronomical mode
+## with planets on, above the horizon (the same gate other planets
+## get: altitude past the size+drift gate, environment visibility
+## above the layer minimum, clear of the Moon), away from the Sun
+## cone, and inside the telescope magnitude limit.
+static func outer_planet_telescope_shown(alt_deg: float, vmag: float, moon_sep_deg: float,
+		moon_radius_deg: float, star_mag_limit: float, planet_visibility: float,
+		astronomical: bool, planets_enabled: bool, sun_blocked: bool,
+		size_scale := 1.0) -> bool:
+	if not astronomical or not planets_enabled or sun_blocked:
+		return false
+	if alt_deg <= 0.0:
+		return false
+	var gate_rad := asin(clampf(sqrt(2.0) * planet_size_rad(vmag, size_scale), 0.0, 1.0)) + PLANET_MAX_DRIFT_RAD
+	if deg_to_rad(alt_deg) <= gate_rad:
+		return false
+	if planet_visibility <= PLANET_LAYER_MIN_ENV:
+		return false
+	if moon_sep_deg < moon_radius_deg:
+		return false
+	return vmag <= minf(OUTER_TELESCOPE_MAG_LIMIT, star_mag_limit + OUTER_TELESCOPE_MAG_GAIN)
+
+
 static func object_alpha(vmag: float, alt_deg_value: float, sun_sep_deg: float,
 		moon_sep_deg: float, env_vis: float, mag_limit: float,
 		moon_alt_deg_value: float, moon_k_value: float) -> float:

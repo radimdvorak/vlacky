@@ -966,7 +966,7 @@ func open_telescope_for_atlas(id: String) -> bool:
 	if entry.is_empty():
 		return false
 	var tel_kind := str(entry.get("telescope", "none"))
-	if tel_kind in ["none", "blocked", "unsupported"]:
+	if tel_kind in ["none", "blocked"]:
 		return false
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	if sky != null:
