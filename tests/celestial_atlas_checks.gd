@@ -37,6 +37,7 @@ static func run(check: Callable) -> void:
 	_resolver_checks(check, catalog)
 	_finder_checks(check, catalog)
 	_horizon_disc_checks(check, catalog)
+	_disc_strength_grid_checks(check)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -442,6 +443,48 @@ static func _horizon_disc_checks(check: Callable, catalog: StarCatalog) -> void:
 		if malt <= 0.0:
 			check.call(not bool(mst.get("telescope_ok", true)),
 				"Moon at alt %.1f deg has telescope_ok = false (only above the horizon)" % malt)
+
+
+## The shared disc-strength functions must reproduce the renderer's
+## old inline formulas exactly over a full grid (no rendered pixel
+## may change), and the resolver must call a fog-hidden disc below
+## the horizon `below` while an above-horizon hidden disc stays
+## `faint` with the cloud.
+static func _disc_strength_grid_checks(check: Callable) -> void:
+	var body_att := {"clear": 1.0, "rain": 0.12, "snow": 0.25, "fog": 0.05}
+	var mismatch := 0.0
+	for alt_i in 25:
+		var alt := -3.0 + float(alt_i) * 0.5
+		for weather in ["clear", "rain", "snow", "fog"]:
+			var wf := clampf(0.10 + 0.90 * float(body_att[weather]), 0.0, 1.0)
+			for b_i in 5:
+				var bright := float(b_i) * 0.25
+				var old_moon := smoothstep(-1.5, 6.0, alt) * wf * clampf(1.25 - bright * 0.9, 0.35, 1.0)
+				mismatch = maxf(mismatch, absf(old_moon - SkyVisibility.moon_disc_strength(alt, weather, bright)))
+				var old_sun := smoothstep(-2.0, -0.2, alt) * wf * clampf(1.05 - bright * 0.35, 0.6, 1.0)
+				mismatch = maxf(mismatch, absf(old_sun - SkyVisibility.sun_disc_strength(alt, weather, bright)))
+	check.call(mismatch < 1e-9,
+		"Shared disc strengths match the old renderer formulas over the grid (max mismatch %.6f)" % mismatch)
+	var jd := SkyMath.julian_date(2026, 1, 15, 22, 0, 0.0, 60)
+	var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+	var fog_cases := [
+		["moon", -0.5, "below"], ["moon", 3.0, "faint"], ["sun", -0.1, "faint"], ["sun", -1.9, "below"],
+	]
+	for fcase in fog_cases:
+		var fid := str(fcase[0])
+		var falt := float(fcase[1])
+		var fdir := SkyMath.horizontal_to_world_dir(deg_to_rad(falt), deg_to_rad(120.0))
+		var far_dir := SkyMath.horizontal_to_world_dir(deg_to_rad(35.0), deg_to_rad(250.0))
+		var fctx := CelestialResolver.context_live({
+			"jd_utc": jd, "lat_deg": LAT, "lon_deg": LON, "weather": "fog",
+			"day_phase": "night", "automatic": false, "style_preset": "storybook",
+			"sun_dir": fdir if fid == "sun" else far_dir, "moon_dir": fdir if fid == "moon" else far_dir,
+			"sun_alt_deg": falt if fid == "sun" else 35.0, "moon_alt_deg": falt if fid == "moon" else 35.0,
+			"moon_k": 0.5, "has_basis": true, "star_basis": basis, "catalog": null, "astronomical": true,
+		})
+		var fst := CelestialResolver.resolve_one(fid, fctx)
+		check.call(str(fst.get("status", "")) == str(fcase[2]),
+			"Fog %s at alt %.1f deg reads %s (got %s)" % [fid, falt, str(fcase[2]), str(fst.get("status", ""))])
 
 
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:

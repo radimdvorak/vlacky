@@ -269,7 +269,7 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 	var alt_deg := rad_to_deg(altaz.x)
 	var az_deg := rad_to_deg(altaz.y)
 	var radius_deg := rad_to_deg(float(p["sun_radius_rad"]))
-	if SkyVisibility.sun_disc_fade(alt_deg) <= SkyVisibility.DISC_HIDDEN_FADE:
+	if alt_deg <= 0.0 and SkyVisibility.sun_disc_strength(alt_deg, str(p["weather"]), _sky_brightness_for_ctx(p)) <= SkyVisibility.DISC_HIDDEN_FADE:
 		return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, 0.0, STATUS_BELOW, false, false)
 	var vis := _sun_visibility(alt_deg, str(p["weather"]))
 	var status := STATUS_VISIBLE if vis >= SUN_VISIBLE_MIN else STATUS_FAINT
@@ -300,9 +300,9 @@ static func _resolve_moon(p: Dictionary) -> Dictionary:
 	var alt_deg := rad_to_deg(altaz.x)
 	var az_deg := rad_to_deg(altaz.y)
 	var radius_deg := rad_to_deg(float(p["moon_radius_rad"]))
-	if SkyVisibility.moon_disc_fade(alt_deg) <= SkyVisibility.DISC_HIDDEN_FADE:
-		return _make_state("moon", dir, alt_deg, az_deg, vmag, radius_deg, 0.0, STATUS_BELOW, false, false)
 	var sky_brightness := _sky_brightness_for_ctx(p)
+	if alt_deg <= 0.0 and SkyVisibility.moon_disc_strength(alt_deg, str(p["weather"]), sky_brightness) <= SkyVisibility.DISC_HIDDEN_FADE:
+		return _make_state("moon", dir, alt_deg, az_deg, vmag, radius_deg, 0.0, STATUS_BELOW, false, false)
 	var vis := _moon_visibility(alt_deg, moon_k, sky_brightness, str(p["weather"]))
 	var status := STATUS_VISIBLE if vis >= MOON_VISIBLE_MIN else STATUS_FAINT
 	var weather_faint := false

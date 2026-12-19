@@ -270,6 +270,30 @@ static func moon_disc_fade(alt_deg: float) -> float:
 	return smoothstep(-1.5, 6.0, alt_deg)
 
 
+## Body-disc weather attenuation as the renderer applies it (its own
+## table, gentler than WEATHER_ATTENUATION for rain/snow).
+const BODY_WEATHER_ATTENUATION := {"clear": 1.0, "rain": 0.12, "snow": 0.25, "fog": 0.05}
+
+
+static func body_weather_attenuation(weather: String) -> float:
+	return float(BODY_WEATHER_ATTENUATION.get(weather, 1.0))
+
+
+## Drawn disc strength shared by AstronomicalSky._place_bodies (the
+## renderer, which hides the disc instance at strength <=
+## DISC_HIDDEN_FADE) and CelestialResolver (the atlas calls a disc
+## "below" only when altitude <= 0 and this strength is hidden).
+## These are the renderer's exact old formulas, moved verbatim.
+static func moon_disc_strength(alt_deg: float, weather: String, sky_brightness: float) -> float:
+	var weather_factor := clampf(0.10 + 0.90 * body_weather_attenuation(weather), 0.0, 1.0)
+	return moon_disc_fade(alt_deg) * weather_factor * clampf(1.25 - sky_brightness * 0.9, 0.35, 1.0)
+
+
+static func sun_disc_strength(alt_deg: float, weather: String, sky_brightness: float) -> float:
+	var weather_factor := clampf(0.10 + 0.90 * body_weather_attenuation(weather), 0.0, 1.0)
+	return sun_disc_fade(alt_deg) * weather_factor * clampf(1.05 - sky_brightness * 0.35, 0.6, 1.0)
+
+
 ## Per-object planet alpha shared by PlanetLayer and CelestialResolver:
 ## SkyVisibility.object_visibility (environment twilight/weather, magnitude
 ## factor, horizon extinction, solar glare, lunar proximity) times the
