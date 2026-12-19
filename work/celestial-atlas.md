@@ -59,7 +59,7 @@ Rules:
 | `visible` | above the horizon and the game draws it clearly | open eye |
 | `faint` | above the horizon, washed out by twilight, daylight, Moon, weather or haze | half-closed eye, cloud when weather is the reason |
 | `below` | below the horizon | object under a horizon line |
-| `telescope_only` | above the horizon, never visible to the naked eye (Uranus, Neptune), and the telescope shows it under the one shared rule (`SkyVisibility.outer_planet_telescope_shown`: astronomical mode, planets on, past the planet gate, clear of the Moon and the Sun cone, inside the telescope magnitude limit min(8, naked-eye limit + 2) with live sky/weather/moonlight) | small plain telescope |
+| `telescope_only` | above the horizon, never visible to the naked eye (Uranus, Neptune), and the telescope shows it under the one shared rule (`SkyVisibility.outer_planet_telescope_shown`: astronomical mode, planets on, past the planet gate, clear of the Moon (physical semidiameter ~0.26°, not the drawn decorative Moon) and the Sun cone, inside the telescope magnitude limit min(8, naked-eye limit + 2) with live sky/weather/moonlight) | small plain telescope |
 | `home` | Earth | house |
 
 Being above the horizon is never presented as being visible.
