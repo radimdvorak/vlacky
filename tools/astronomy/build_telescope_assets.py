@@ -30,10 +30,12 @@ Usage:
 
 Godot import settings (data/astronomy/telescope/*.png.import, checked
 in): VRAM compression + mipmaps like the other telescope textures,
-EXCEPT uranus.png, which stays lossless (compress/mode=0) with
+EXCEPT uranus.png, which stays lossless (compress/mode=0) WITHOUT
 mipmaps: ETC2/BPTC visibly bands its near-uniform aqua gradient
-(concentric block rings at the pole in the detail view), while
-Neptune's gradient survives compression cleanly.
+(concentric block rings at the pole in the detail view), and with
+mipmaps the longitude seam and the pole, which faces the Earth,
+show as a thin line and a dark dot. Neptune's gradient survives
+compression cleanly.
 """
 
 import argparse
