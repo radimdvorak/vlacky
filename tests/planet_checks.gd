@@ -13,6 +13,7 @@ const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
 const PlanetDisc := preload("res://scripts/astronomy/planet_disc.gd")
+const SkyVoice := preload("res://scripts/sky_voice.gd")
 
 const POS_TOL_DEG := 0.10
 const ECL_TOL_DEG := 0.15
@@ -429,10 +430,21 @@ static func _telescope_checks(check: Callable) -> void:
 		max_jup_pa_err = maxf(max_jup_pa_err, err_jup_pa)
 		check.call(err_jup_pa <= JUPITER_PA_TOL_DEG,
 			"%s Jupiter axis PA within %.2f deg of Horizons NP.ang (err %.4f)" % [label, JUPITER_PA_TOL_DEG, err_jup_pa])
-		for key in ["venus", "mercury", "mars"]:
+		for key in ["venus", "mercury", "mars", "uranus", "neptune"]:
 			var disc: Dictionary = PlanetDisc.disc_state(key, jd, lat, lon)
 			var ref_d: Dictionary = entry[key]
 			var tag := "%s %s" % [label, key]
+			check.call(not disc.is_empty(), "%s disc state computed" % tag)
+			if key in ["uranus", "neptune"]:
+				if ref_d["np_ang_deg"] != null:
+					var err_pa_o := _angle_diff_deg(float(disc["axis_pa_deg"]), float(ref_d["np_ang_deg"]))
+					check.call(err_pa_o <= JUPITER_PA_TOL_DEG,
+						"%s axis PA within %.2f deg of Horizons NP.ang (err %.4f)" % [tag, JUPITER_PA_TOL_DEG, err_pa_o])
+				if ref_d["pole_ra_deg"] != null:
+					var err_pole := absf(float(disc["pole_ra_deg"]) - float(ref_d["pole_ra_deg"])) \
+						+ absf(float(disc["pole_dec_deg"]) - float(ref_d["pole_dec_deg"]))
+					check.call(err_pole <= 0.02,
+						"%s pole RA/Dec within 0.02 deg (sum err %.5f, got %.4f/%.4f want %.4f/%.4f)" % [tag, err_pole, float(disc["pole_ra_deg"]), float(disc["pole_dec_deg"]), float(ref_d["pole_ra_deg"]), float(ref_d["pole_dec_deg"])])
 			if ref_d["illu_pct"] != null:
 				var err_illum := absf(float(disc["illuminated_fraction"]) - float(ref_d["illu_pct"]) / 100.0)
 				if key == "venus":
@@ -457,8 +469,39 @@ static func _telescope_api_checks(check: Callable) -> void:
 	var jd_tt := SunMoon.jd_tt_from_utc(jd)
 	check.call(JupiterMoons.jovicentric_position_au("titan", jd_tt) == Vector3.ZERO,
 		"Unknown Jupiter moon returns a zero jovicentric vector")
-	check.call(PlanetDisc.disc_state("uranus", jd, 49.0, 16.0).is_empty(),
-		"Disc state is empty for Uranus (telescope covers Mercury..Saturn)")
+	check.call(not PlanetDisc.disc_state("uranus", jd, 49.0, 16.0).is_empty()
+		and not PlanetDisc.disc_state("neptune", jd, 49.0, 16.0).is_empty(),
+		"Disc state computed for Uranus and Neptune (telescope covers all seven planets)")
+	# Telescope asset manifest: outer-planet textures are listed with
+	# source URL, CC BY 4.0 licence text and SHA-256, and load at the
+	# derived size (512x256 downscale).
+	var man_file := FileAccess.open("res://data/astronomy/telescope/TELESCOPE_MANIFEST.json", FileAccess.READ)
+	check.call(man_file != null, "Telescope asset manifest is present")
+	if man_file != null:
+		var man: Variant = JSON.parse_string(man_file.get_as_text())
+		var man_ok := man is Dictionary and str((man as Dictionary).get("planet_license", "")).contains("CC BY 4.0")
+		check.call(man_ok, "Telescope manifest planet licence is CC BY 4.0")
+		var man_files: Array = (man as Dictionary).get("files", []) if man is Dictionary else []
+		for obody in ["uranus", "neptune"]:
+			var oent: Dictionary = {}
+			for fent in man_files:
+				if str((fent as Dictionary).get("file", "")) == obody + ".png":
+					oent = fent
+			var osha := str(oent.get("png_sha256", ""))
+			check.call(str(oent.get("source_url", "")).contains("2k_" + obody + ".jpg")
+				and osha.length() == 64,
+				"Manifest lists %s.png source and SHA-256" % obody)
+			var img := Image.load_from_file("res://data/astronomy/telescope/" + obody + ".png")
+			check.call(img != null and img.get_width() == 512 and img.get_height() == 256,
+				"%s.png loads at 512x256" % obody)
+	# No recordings exist for the outer planets yet: play() must stay
+	# silent and must not even start a load.
+	var voice := SkyVoice.new()
+	voice.voice_enabled = true
+	check.call(not voice.play("planet.uranus") and not voice.play("planet.neptune")
+		and voice.load_requests == 0,
+		"Missing outer-planet recordings stay silent with no load request")
+	voice.free()
 	check.call(PlanetDisc.disc_state("pluto", jd, 49.0, 16.0).is_empty(),
 		"Disc state is empty for unknown bodies")
 	# Jovicentric distances stay near the known semi-major axes.

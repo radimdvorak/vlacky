@@ -423,9 +423,8 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	sky_live._last_jd = saved_jd
 	guide.prepare_live_rotation(sky_live)
 
-	# Telescope refusals for Sun, Uranus, Earth.
+	# Telescope refusals for Sun, Earth (Uranus has a telescope path now).
 	check.call(not ex.open_telescope_for_atlas("sun"), "Sun has no telescope path")
-	check.call(not ex.open_telescope_for_atlas("planet:uranus"), "Uranus has no telescope path")
 	check.call(not ex.open_telescope_for_atlas("earth"), "Earth has no telescope path")
 	check.call(ex.atlas_descriptor_by_id("sun").is_empty(), "atlas_descriptor_by_id refuses Sun")
 
@@ -1682,6 +1681,67 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		ex.handle_go_back()
 		ex.layout(saved_ex_size, saved_ex_scale, 0.0)
 		await runner.process_frame
+
+	# Outer planets (Uranus/Neptune): atlas -> detail -> toggle -> true
+	# view -> pick -> Escape -> Back, by touch, for both. Fixture
+	# instants are their 2026 oppositions (evening, high in the sky).
+	ex.set_markers_mode("symbols")
+	for outer_case in [["uranus", 2026, 11, 27, 21, 0, 60], ["neptune", 2026, 10, 15, 23, 0, 120]]:
+		var obody := str(outer_case[0])
+		var oid := "planet:" + obody
+		state.set_custom_datetime(int(outer_case[1]), int(outer_case[2]), int(outer_case[3]),
+			int(outer_case[4]), int(outer_case[5]), 0.0, int(outer_case[6]))
+		state.sky_mode = "astronomical"
+		state.planets_enabled = true
+		w._day_auto = true
+		w.world_state.set_day_phase("night")
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		if not ex.active:
+			ex.enter()
+		var naked_ids := {}
+		if sky.planet_layer != null:
+			for lp in sky.planet_layer.live_planets():
+				naked_ids[str(lp.get("body_key", ""))] = true
+		check.call(not naked_ids.has("uranus") and not naked_ids.has("neptune"),
+			"Naked-eye sky draws neither outer planet (%s fixture)" % obody)
+		if not vm._atlas_open():
+			vm._atlas_panel.open()
+		ex.select_target(oid, false)
+		guide.refresh(sky, true, true)
+		check.call(ex.open_telescope_for_atlas(oid) and ex.telescope().detail_active
+			and str(ex.telescope().detail_body) == obody,
+			"Atlas hand-over opens the %s detail" % obody)
+		var orect: Rect2 = ex.telescope().detail_toggle_rect()
+		var oc: Vector2 = orect.get_center()
+		vm._input(_touch(80, oc, true))
+		vm._input(_touch(80, oc, false))
+		check.call(ex._telescope_on() and not ex.telescope().detail_active
+			and str(ex.telescope().snapshot().get("target_id", "")) == oid
+			and str(ex.telescope().snapshot().get("detail_toggle", "")) == obody,
+			"Toggle touch leaves the %s detail to the true view at the hand-over field" % obody)
+		# Pick in the eyepiece: tap the tracked planet at the centre
+		# (settle the tracked aim first so the planet sits centred).
+		ex.update_camera(0.0)
+		await runner.process_frame
+		var center_o: Vector2 = ex.telescope().eyepiece_geometry()["center"]
+		vm._input(_touch(81, center_o, true))
+		vm._input(_touch(81, center_o, false))
+		check.call(ex.telescope().detail_active and str(ex.telescope().detail_body) == obody,
+			"Eyepiece pick tap re-enters the %s detail" % obody)
+		vm._input(_key(KEY_ESCAPE))
+		check.call(ex._telescope_on() and not ex.telescope().detail_active
+			and str(ex.telescope().target_id) == oid,
+			"Escape from the %s detail returns to the true view" % obody)
+		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open() and guide.target_id == oid
+			and ex.markers_mode() == "symbols",
+			"Back closes the %s telescope to sky/atlas, target and markers unchanged" % obody)
 
 	# Time invariance: opening, selecting, finding and leaving never
 	# move the sky; only the tap on the offered result may.

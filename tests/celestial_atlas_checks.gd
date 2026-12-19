@@ -39,6 +39,7 @@ static func run(check: Callable) -> void:
 	_horizon_disc_checks(check, catalog)
 	_disc_strength_grid_checks(check)
 	_live_brightness_cutoff_checks(check)
+	_outer_planet_checks(check, catalog)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -95,7 +96,7 @@ static func _catalog_checks(check: Callable) -> void:
 				check.call(str(entry["telescope"]) == "field" and is_equal_approx(float(entry["telescope_field_deg"]), 3.0),
 					"Pleiades telescope is field 3.0 deg")
 			"planet:uranus", "planet:neptune":
-				check.call(str(entry["telescope"]) == "unsupported", "%s telescope is unsupported" % id)
+				check.call(str(entry["telescope"]) == "detail", "%s telescope is detail (outer planets observable)" % id)
 			"earth":
 				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
 					"Earth has no telescope and no marker")
@@ -200,10 +201,12 @@ static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
 			if float(p["alt_deg"]) <= 0.0:
 				check.call(str(map[pid]["status"]) == "below", "Below-horizon %s stays in output as below" % pid)
 			if str(p["body_key"]) in ["uranus", "neptune"]:
-				check.call(str(map[pid]["status"]) != "visible", "%s is never visible" % pid)
-				check.call(not bool(map[pid]["telescope_ok"]), "%s telescope_ok is always false" % pid)
+				check.call(str(map[pid]["status"]) != "visible", "%s is never visible to the naked eye" % pid)
+				if bool(map[pid]["telescope_ok"]):
+					check.call(str(map[pid]["status"]) == "telescope_only", "%s telescope_ok only as telescope_only" % pid)
 				if float(p["alt_deg"]) > 0.0:
-					check.call(str(map[pid]["status"]) == "telescope_only", "Above-horizon %s is telescope_only" % pid)
+					check.call(str(map[pid]["status"]) in ["telescope_only", "faint"],
+						"Above-horizon %s is telescope_only or faint (got %s)" % [pid, str(map[pid]["status"])])
 		check.call(str(map["earth"]["status"]) == "home" and not bool(map["earth"]["telescope_ok"]), "Earth is home and not telescope_ok")
 		check.call(not bool(map["sun"]["telescope_ok"]), "Sun is never telescope_ok")
 	check.call(max_dir_err_deg <= 0.01, "Resolver directions match sources within 0.01 deg (max %.5f deg)" % max_dir_err_deg)
@@ -301,7 +304,7 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 	var jd_ref := SkyMath.julian_date(2026, 1, 15, 12, 0, 0.0, 60)
 	var win_ref := SunMoon.civil_day_window_jd(2026, 1, 15, 60, true)
 	# Unsearchable IDs return done immediately with {}.
-	for bad_id in ["earth", "sun", "planet:uranus", "planet:neptune", "unknown:x"]:
+	for bad_id in ["earth", "sun", "unknown:x"]:
 		finder.start(bad_id, jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
 		check.call(finder.step(2000) and finder.result().is_empty(), "Finder returns empty immediately for %s" % bad_id)
 
@@ -341,6 +344,31 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 		{"catalog": catalog, "planets_enabled": true, "astronomical": true})
 	check.call(not _run_finder_all(finder).is_empty(),
 		"Finder still finds Jupiter with planets enabled in the astronomical sky")
+
+	# Outer planets: searchable now; a good instant is one where the
+	# telescope shows them (telescope_only). Jan 2026: Uranus (Taurus)
+	# and Neptune (Pisces) are both up in the evening.
+	for outer_id in ["planet:uranus", "planet:neptune"]:
+		finder.start(outer_id, jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+		var outer_res := _run_finder_all(finder)
+		check.call(not outer_res.is_empty() and int(outer_res["date_offset_days"]) == 0,
+			"Finder finds %s tonight (got %s)" % [outer_id, str(outer_res)])
+		_verify_finder_candidate(check, outer_id, outer_res, catalog)
+	# Current night does not work: start at Uranus conjunction
+	# (2026-06-14) at noon -- the finder must search forward and
+	# either find a later day or terminate with nothing found.
+	var jd_uconj := SkyMath.julian_date(2026, 6, 14, 12, 0, 0.0, 120)
+	var win_uconj := SunMoon.civil_day_window_jd(2026, 6, 14, 120, true)
+	finder.start("planet:uranus", jd_uconj, float(win_uconj["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var uconj_res := _run_finder_all(finder)
+	check.call(uconj_res.is_empty() or int(uconj_res["date_offset_days"]) > 0,
+		"Uranus at conjunction is not offered for day 0 (got %s)" % str(uconj_res))
+	if not uconj_res.is_empty():
+		_verify_finder_candidate(check, "planet:uranus", uconj_res, catalog)
+	finder.start("planet:neptune", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
+		{"catalog": catalog, "planets_enabled": false})
+	check.call(_run_finder_all(finder).is_empty(),
+		"Finder offers no Neptune time with planets_enabled = false")
 
 	# Planet only before dawn: find a date when Venus is a morning star (west of Sun by >20 deg).
 	# In early 2025 Venus is evening; in May 2025 Venus is a bright morning star.
@@ -529,9 +557,106 @@ static func _live_brightness_cutoff_checks(check: Callable) -> void:
 			"Live cutoff: %s at alt %.2f rain with renderer brightness %.1f reads %s like the drawn disc (got %s)" % [cid, calt, cbright, expected, str(cst.get("status", ""))])
 
 
+## Outer-planet resolver states under the shared telescope rule:
+## dark night shows both as telescope_only (telescope_ok), while
+## twilight, clouds, a full Moon on top, the Sun cone, planets off,
+## classic sky and below-horizon each read faint/below as specified.
+static func _outer_planet_checks(check: Callable, catalog: StarCatalog) -> void:
+	var jd0 := SkyMath.julian_date(2026, 1, 1, 0, 0, 0.0, 0)
+	var dark_jd := {}
+	var twilight_jd := NAN
+	var below_jd := {}
+	var jd_scan := jd0
+	while jd_scan < jd0 + 365.0:
+		var sctx := CelestialResolver.context_at(jd_scan, LAT, LON, "clear", "night", false, "storybook", catalog)
+		var sun_alt_scan := float(sctx.get("sun_alt_deg", -90.0))
+		for obody in ["uranus", "neptune"]:
+			var ost: Dictionary = CelestialResolver.resolve_one("planet:" + obody, sctx)
+			if ost.is_empty():
+				continue
+			if not dark_jd.has(obody) and float(ost.get("alt_deg", -90.0)) > 20.0 \
+					and str(ost.get("status", "")) == "telescope_only":
+				dark_jd[obody] = jd_scan
+			if not below_jd.has(obody) and float(ost.get("alt_deg", 0.0)) < -5.0:
+				below_jd[obody] = jd_scan
+		if not is_finite(twilight_jd) and sun_alt_scan > -1.0 and sun_alt_scan < 3.0:
+			var ust: Dictionary = CelestialResolver.resolve_one("planet:uranus", sctx)
+			if float(ust.get("alt_deg", -90.0)) > 15.0:
+				twilight_jd = jd_scan
+		if dark_jd.size() == 2 and is_finite(twilight_jd) and below_jd.size() == 2:
+			break
+		jd_scan += 0.05
+	check.call(dark_jd.size() == 2 and is_finite(twilight_jd) and below_jd.size() == 2,
+		"Outer fixture scan found dark/twilight/below instants")
+	if dark_jd.size() < 2:
+		return
+	for obody in ["uranus", "neptune"]:
+		var oid: String = "planet:" + obody
+		var odark_jd := float(dark_jd[obody])
+		var ctx_dark := CelestialResolver.context_at(odark_jd, LAT, LON, "clear", "night", false, "storybook", catalog)
+		var st_dark: Dictionary = CelestialResolver.resolve_one(oid, ctx_dark)
+		check.call(str(st_dark.get("status", "")) == "telescope_only" and bool(st_dark.get("telescope_ok", false))
+			and not bool(st_dark.get("weather_faint", true)),
+			"%s dark clear night: telescope_only + telescope_ok (got %s)" % [oid, str(st_dark.get("status", ""))])
+		# Clouds: same instant in rain reads faint with the cloud badge.
+		var ctx_rain := ctx_dark.duplicate()
+		ctx_rain["weather"] = "rain"
+		ctx_rain["sky_vis"] = SkyVisibility.evaluate(float(ctx_dark["sun_alt_deg"]),
+			float(ctx_dark["moon_alt_deg"]), float(ctx_dark["moon_k"]), "rain", "night", false, "storybook")
+		var st_rain: Dictionary = CelestialResolver.resolve_one(oid, ctx_rain)
+		check.call(str(st_rain.get("status", "")) == "faint" and bool(st_rain.get("weather_faint", false))
+			and not bool(st_rain.get("telescope_ok", true)),
+			"%s rain: faint with weather badge (got %s wf=%s)" % [oid, str(st_rain.get("status", "")), str(st_rain.get("weather_faint", "?"))])
+		# Planets off / classic sky: faint, never telescope_ok.
+		var ctx_off := ctx_dark.duplicate()
+		ctx_off["planets_enabled"] = false
+		var st_off: Dictionary = CelestialResolver.resolve_one(oid, ctx_off)
+		check.call(str(st_off.get("status", "")) == "faint" and not bool(st_off.get("telescope_ok", true))
+			and not bool(st_off.get("weather_faint", true)),
+			"%s planets off: faint without weather badge" % oid)
+		var ctx_classic := ctx_dark.duplicate()
+		ctx_classic["astronomical"] = false
+		var st_classic: Dictionary = CelestialResolver.resolve_one(oid, ctx_classic)
+		check.call(str(st_classic.get("status", "")) == "faint" and not bool(st_classic.get("telescope_ok", true)),
+			"%s classic sky: faint, no telescope" % oid)
+		# Sun cone and Moon on top: faint without the weather badge.
+		var pdir: Vector3 = st_dark["dir"]
+		var ctx_sun := ctx_dark.duplicate()
+		ctx_sun["sun_dir"] = pdir
+		ctx_sun["sun_alt_deg"] = float(st_dark["alt_deg"])
+		var st_sun: Dictionary = CelestialResolver.resolve_one(oid, ctx_sun)
+		check.call(str(st_sun.get("status", "")) == "faint" and not bool(st_sun.get("weather_faint", true)),
+			"%s inside the Sun cone: faint (got %s)" % [oid, str(st_sun.get("status", ""))])
+		var ctx_moon := ctx_dark.duplicate()
+		ctx_moon["moon_dir"] = pdir
+		ctx_moon["moon_alt_deg"] = float(st_dark["alt_deg"])
+		var st_moon: Dictionary = CelestialResolver.resolve_one(oid, ctx_moon)
+		check.call(str(st_moon.get("status", "")) == "faint" and not bool(st_moon.get("weather_faint", true)),
+			"%s behind the Moon disc: faint (got %s)" % [oid, str(st_moon.get("status", ""))])
+	# Twilight: the telescope limit no longer reaches Uranus.
+	if is_finite(twilight_jd):
+		var ctx_twi := CelestialResolver.context_at(twilight_jd, LAT, LON, "clear", "evening", true, "storybook", catalog)
+		var st_twi := CelestialResolver.resolve_one("planet:uranus", ctx_twi)
+		check.call(str(st_twi.get("status", "")) == "faint" and not bool(st_twi.get("telescope_ok", true)),
+			"Uranus in twilight: faint (telescope limit too low, got %s)" % str(st_twi.get("status", "")))
+	# Below the horizon (per body: the scan instants differ).
+	for obody in ["uranus", "neptune"]:
+		if not below_jd.has(obody):
+			continue
+		var ctx_below := CelestialResolver.context_at(float(below_jd[obody]), LAT, LON, "clear", "night", false, "storybook", catalog)
+		var st_below := CelestialResolver.resolve_one("planet:" + obody, ctx_below)
+		check.call(str(st_below.get("status", "")) == "below",
+			"%s below horizon reads below (got %s)" % [obody, str(st_below.get("status", ""))])
+
+
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:
 	finder.step(0)
 	return finder.result()
+
+
+static func _finder_acceptable(state: Dictionary) -> bool:
+	var status := str(state.get("status", ""))
+	return status == "visible" or (status == "telescope_only" and bool(state.get("telescope_ok", false)))
 
 
 static func _verify_finder_candidate(check: Callable, id: String, res: Dictionary, catalog: StarCatalog) -> void:
@@ -541,8 +666,8 @@ static func _verify_finder_candidate(check: Callable, id: String, res: Dictionar
 	var phase := str(res["phase"])
 	var auto_s := CelestialResolver.resolve_one(id, CelestialResolver.context_at(jd, LAT, LON, "clear", phase, true, "storybook", catalog))
 	var man_s := CelestialResolver.resolve_one(id, CelestialResolver.context_at(jd, LAT, LON, "clear", phase, false, "storybook", catalog))
-	check.call(str(auto_s["status"]) == "visible" and str(man_s["status"]) == "visible",
-		"Finder candidate %s is visible under both auto and manual %s (auto=%s man=%s)" % [id, phase, str(auto_s["status"]), str(man_s["status"])])
+	check.call(_finder_acceptable(auto_s) and _finder_acceptable(man_s),
+		"Finder candidate %s is acceptable under both auto and manual %s (auto=%s man=%s)" % [id, phase, str(auto_s["status"]), str(man_s["status"])])
 
 
 static func _live_layer_agreement_checks(runner, check: Callable) -> void:
@@ -591,7 +716,9 @@ static func _live_layer_agreement_checks(runner, check: Callable) -> void:
 					continue
 				if str(s["status"]) == "visible" and not drawn_ids.has(sid):
 					mismatches += 1
-				if bool(s["telescope_ok"]) and not drawn_ids.has(sid):
+				# Uranus/Neptune are telescope_ok without ever being drawn
+				# in the naked-eye layer (by design, shared rule).
+				if bool(s["telescope_ok"]) and not drawn_ids.has(sid) and sid not in ["planet:uranus", "planet:neptune"]:
 					mismatches += 1
 			checks_run += 1
 	check.call(mismatches == 0 and checks_run == test_cases.size() * 4,
