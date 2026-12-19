@@ -16,8 +16,28 @@ const RailCrossingsScript := preload("res://scripts/rail_crossings.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const TrainScript := preload("res://scripts/train.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
+const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
+
+
+## Stands in for the signal overlay and records the discs painted by its last draw.
+class SignalCanvas extends Node2D:
+	var discs: Array = []
+
+	func _init() -> void:
+		draw.connect(func(): discs.clear())
+
+	@warning_ignore("native_method_override")
+	func draw_circle(at: Vector2, radius: float, color: Color, filled := true, width := -1.0, antialiased := false) -> void:
+		discs.append({"at": at, "color": color})
+		super.draw_circle(at, radius, color, filled, width, antialiased)
+
+	func painted(color: Color) -> Array:
+		var found: Array = discs.filter(func(disc): return disc.color.is_equal_approx(color)).map(func(disc): return disc.at.round())
+		found.sort()
+		return found
 
 
 static func run(t, output := "") -> void:
@@ -32,6 +52,7 @@ static func run(t, output := "") -> void:
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
+	await _traffic_lights(t)
 	await _deterministic_replay(t)
 	await cleanup(t)
 
@@ -585,6 +606,89 @@ static func _wait_indicator(t) -> void:
 	t._world = await Support.fresh_world(t, world)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	t._check(tree.get_nodes_in_group(TrainScript.CULLED_INDICATORS).is_empty(), "Replacing the world leaves no stale indicator in the cull group")
+
+
+## Signals keep cycling in 3D without painting their 2D overlay; every return to
+## the map paints the live aspects, also while the game is paused.
+static func _traffic_lights(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var roads = world._roads
+	world._traffic.set_process(false)
+	world._set_season("summer")
+	world._set_evening(false)
+	var center := Vector2(640, 360)
+	roads.replace([PackedVector2Array([center - Vector2(500, 0), center + Vector2(500, 0)]), PackedVector2Array([center - Vector2(0, 250), center + Vector2(0, 250)])])
+	var node := TrafficLights.junction_at(roads.network, center, 24.0)
+	roads.apply_traffic_light(node)
+	world._traffic.adopt_network()
+	roads._signal_overlay.free()
+	var canvas := SignalCanvas.new()
+	canvas.draw.connect(roads._draw_signals)
+	roads._signal_overlay = canvas
+	roads.add_child(canvas)
+	for i in 2: await t.process_frame
+	var first := _green_lenses(world, node)
+	t._check(first.size() == 2 and canvas.painted(TrafficLightArt.LIT_GREEN) == first and canvas.painted(TrafficLightArt.LIT_RED).size() == 2,
+		"The map paints the live red and green signals")
+	world._select_tool(Action.TRAFFIC_LIGHT)
+	roads.set_traffic_light_preview(node)
+	for i in 2: await t.process_frame
+	t._check(canvas.painted(Color("ffd76a")).size() == 1, "The map paints the lit junction of the traffic light tool")
+	world._select_tool(Action.HAND)
+	for i in 2: await t.process_frame
+
+	for paused in [false, true]:
+		var label := "paused" if paused else "running"
+		var before := _green_lenses(world, node)
+		await t._enter_prepared_3d(world._toolbar)
+		var requests := [0]
+		var painted := [0]
+		var count := func():
+			requests[0] += 1
+			painted[0] += canvas.discs.size()
+		canvas.draw.connect(count)
+		var revision: int = world.world_state.traffic_light_revision
+		_switch_signal_phase(world, node)
+		if paused:
+			world._set_season("winter")
+			world._set_day_phase("night")
+		for i in 3: await t.process_frame
+		var live := _green_lenses(world, node)
+		t._check(world.world_state.traffic_light_revision > revision and live.size() == 2 and live != before, "The signals switch their phase in 3D (%s)" % label)
+		t._check(requests[0] > 0 and painted[0] == 0, "The signal overlay skips its 2D painting while culled (%s)" % label)
+		canvas.draw.disconnect(count)
+		world.simulation_paused = paused
+		await t._leave_to_map(world._toolbar)
+		t._check(canvas.painted(TrafficLightArt.LIT_GREEN) == live and canvas.painted(TrafficLightArt.LIT_RED).size() == 2,
+			"Returning to the map paints the current signals (%s)" % label)
+		t._check(canvas.painted(TrafficLightArt.SNOW).size() == (8 if paused else 0), "The returned signals match the season (%s)" % label)
+	world.simulation_paused = false
+	world._set_evening(false)
+	world._set_season("summer")
+
+
+## Map positions of the green lenses that the live aspects light up.
+static func _green_lenses(world, node: int) -> Array:
+	var aspects = world.world_state.traffic_light_aspects[node].aspects
+	var lens := Vector2(0, TrafficLightArt.LENS_DY + 3.0 - TrafficLightArt.POST - TrafficLightArt.HOUSING_H * 0.5)
+	var found: Array = []
+	for mark in world.world_state.traffic_light_marks:
+		if aspects[mark.arm] == TrafficLights.ASPECT_GREEN: found.append((mark.position + lens).round())
+	found.sort()
+	return found
+
+
+## Runs the real controller from the end of one green to the next one.
+static func _switch_signal_phase(world, node: int) -> void:
+	var st: Dictionary = world._traffic._signal_states[node]
+	st.next_phase = 1 - int(st.phase)
+	st.state = TrafficLights.STATE_YELLOW
+	st.elapsed = 0.0
+	for i in 100:
+		world._traffic._step_signals(0.1)
+		if st.state == TrafficLights.STATE_GREEN: break
 
 
 ## The same live world (yard, boat, crossing, moving and waiting trains, a road

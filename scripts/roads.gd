@@ -357,6 +357,8 @@ func _process(delta: float) -> void:
 ## rejection pulse. Winter caps and the night halo follow the world state.
 func _draw_signals() -> void:
 	if _signal_overlay == null: return
+	# Culled in 3D: nothing would show, ViewMode refreshes the overlay when the map returns.
+	if get_viewport().canvas_cull_mask & _signal_overlay.visibility_layer == 0: return
 	var winter: bool = world != null and world._season == "winter"
 	var night := model.lights_on
 	for mark in model.traffic_light_marks:
