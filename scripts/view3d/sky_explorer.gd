@@ -951,6 +951,8 @@ func open_telescope(target_override := "", field_override := -1.0, detail_body :
 	var ok: bool = _telescope.open(chosen_target, field_override)
 	if ok and not detail_body.is_empty():
 		_telescope.enter_detail(detail_body)
+		# Opened straight from the atlas: one Back leaves to the sky.
+		_telescope._detail_from_atlas = true
 	return ok
 
 
@@ -971,10 +973,13 @@ func open_telescope_for_atlas(id: String) -> bool:
 		return false
 	if tel_kind == "detail" and id.begins_with("planet:"):
 		var body := id.trim_prefix("planet:")
-		# The catalog planet field is the strongest magnification that
-		# keeps the full eyepiece: below 0.8 deg the camera FOV floor
-		# shrinks the porthole and the planet gets no bigger.
+		# Hand-over field = the derived full-eyepiece limit (below it
+		# the porthole shrinks and the planet gets no bigger).
 		var planet_field := float(entry.get("telescope_field_deg", 0.0))
+		if _telescope == null:
+			_telescope = SkyTelescope.new(self)
+			_vm.view.add_child(_telescope)
+		planet_field = _telescope.full_eyepiece_field_deg()
 		return open_telescope(id, planet_field if planet_field > 0.0 else -1.0, body)
 	var field := float(entry.get("telescope_field_deg", 1.5))
 	return open_telescope(id, field, "")
@@ -1886,12 +1891,26 @@ func _draw_left_button(name: String, alpha: float) -> void:
 	var w := maxf(1.5, 2.5 * _scale)
 	var ink := Color(_INK, alpha)
 	if name == "atlas":
-		# Ringed planet with two small flanking dots.
-		var accent := Color("f0c45e", 1.0 if _atlas_open() else 0.85)
-		_overlay.draw_arc(c, r * 0.28, 0.0, TAU, 24, accent, w, true)
-		_overlay.draw_line(c + Vector2(-r * 0.52, r * 0.14), c + Vector2(r * 0.52, -r * 0.14), ink, w, true)
-		_overlay.draw_circle(c + Vector2(-r * 0.52, -r * 0.24), r * 0.09, ink)
-		_overlay.draw_circle(c + Vector2(r * 0.52, r * 0.24), r * 0.09, ink)
+		# Solar System: filled golden Sun with two elliptical orbits
+		# and coloured planet dots (no ringed planet — that is the
+		# markers button, so the two read apart at a glance).
+		var accent_a := alpha * (1.0 if _atlas_open() else 0.85)
+		var sun_c := c + Vector2(-r * 0.16, r * 0.04)
+		var tilt := deg_to_rad(-16.0)
+		var orbit_col := Color(_INK, alpha * 0.85)
+		for orbit in [[r * 0.40, r * 0.18], [r * 0.60, r * 0.28]]:
+			var pts := PackedVector2Array()
+			for i in 33:
+				var t := TAU * float(i) / 32.0
+				pts.append(sun_c + Vector2(cos(t) * float(orbit[0]), sin(t) * float(orbit[1])).rotated(tilt))
+			_overlay.draw_polyline(pts, orbit_col, maxf(1.2, w * 0.75), true)
+		_overlay.draw_circle(sun_c, r * 0.20, Color("f0c45e", accent_a))
+		# Inner rusty planet on the inner orbit, outer blue-grey
+		# planet on the outer orbit (different colour and size).
+		var inner_p := sun_c + Vector2(cos(deg_to_rad(140.0)) * r * 0.40, sin(deg_to_rad(140.0)) * r * 0.18).rotated(tilt)
+		var outer_p := sun_c + Vector2(cos(deg_to_rad(-35.0)) * r * 0.60, sin(deg_to_rad(-35.0)) * r * 0.28).rotated(tilt)
+		_overlay.draw_circle(inner_p, r * 0.085, Color("d97642", accent_a))
+		_overlay.draw_circle(outer_p, r * 0.115, Color("8fb4c9", accent_a))
 		if _atlas_open():
 			_overlay.draw_arc(c, r - 2.0 * _scale, 0.0, TAU, 40, Color("e8a33d", 0.90), maxf(1.5, 2.5 * _scale), true)
 	elif name == "markers":
@@ -1909,12 +1928,22 @@ func _draw_left_button(name: String, alpha: float) -> void:
 				_overlay.draw_line(corner, corner + Vector2(-sx * arm, 0.0), ink, bw, true)
 				_overlay.draw_line(corner, corner + Vector2(0.0, -sy * arm), ink, bw, true)
 		var disc_r := r * 0.25
+		# Real elliptical ring: back half behind the globe first,
+		# then the filled disc, then the front half over it.
+		var ring_tilt := deg_to_rad(-18.0)
+		var ring_rx := r * 0.52
+		var ring_ry := r * 0.16
+		var back_pts := PackedVector2Array()
+		for i in 17:
+			var t_back := PI + PI * float(i) / 16.0
+			back_pts.append(mc + Vector2(cos(t_back) * ring_rx, sin(t_back) * ring_ry).rotated(ring_tilt))
+		_overlay.draw_polyline(back_pts, ink, w * 1.05, true)
 		_overlay.draw_circle(mc, disc_r, ink)
-		# Ring cut slightly with plate background, then bold angled ring stroke.
-		var r0 := mc + Vector2(-r * 0.49, r * 0.15)
-		var r1 := mc + Vector2(r * 0.49, -r * 0.15)
-		_overlay.draw_line(r0, r1, _PLATE, w * 1.9, true)
-		_overlay.draw_line(r0, r1, ink, w * 1.05, true)
+		var front_pts := PackedVector2Array()
+		for i in 17:
+			var t_front := PI * float(i) / 16.0
+			front_pts.append(mc + Vector2(cos(t_front) * ring_rx, sin(t_front) * ring_ry).rotated(ring_tilt))
+		_overlay.draw_polyline(front_pts, ink, w * 1.05, true)
 		if mode == "names":
 			_overlay.draw_line(c + Vector2(-r * 0.28, r * 0.53), c + Vector2(r * 0.28, r * 0.53), ink, w * 0.95, true)
 
