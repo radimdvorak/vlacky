@@ -38,6 +38,7 @@ static func run(check: Callable) -> void:
 	_finder_checks(check, catalog)
 	_horizon_disc_checks(check, catalog)
 	_disc_strength_grid_checks(check)
+	_live_brightness_cutoff_checks(check)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -485,6 +486,47 @@ static func _disc_strength_grid_checks(check: Callable) -> void:
 		var fst := CelestialResolver.resolve_one(fid, fctx)
 		check.call(str(fst.get("status", "")) == str(fcase[2]),
 			"Fog %s at alt %.1f deg reads %s (got %s)" % [fid, falt, str(fcase[2]), str(fst.get("status", ""))])
+
+
+## Live cutoff (review item 3): near the 0.015 threshold the resolver's
+## own automatic-brightness estimate and the renderer's live value can
+## land on opposite sides. The live atlas snapshot carries the
+## renderer's brightness, and the status must follow the disc the
+## renderer actually draws. Cases are built so the estimate alone
+## would flip every one of them.
+static func _live_brightness_cutoff_checks(check: Callable) -> void:
+	var jd := SkyMath.julian_date(2026, 1, 15, 22, 0, 0.0, 60)
+	var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+	# [id, alt_deg, live brightness, automatic, day_phase, sun_alt_deg]
+	var cases := [
+		["moon", -0.05, 1.0, true, "night", -30.0],
+		["moon", -0.05, 0.0, false, "day", -30.0],
+		["sun", -1.68, 1.0, true, "night", -1.68],
+		["sun", -1.68, 0.0, true, "night", -1.68],
+	]
+	for ccase in cases:
+		var cid := str(ccase[0])
+		var calt := float(ccase[1])
+		var cbright := float(ccase[2])
+		var cdir := SkyMath.horizontal_to_world_dir(deg_to_rad(calt), deg_to_rad(120.0))
+		var far_dir := SkyMath.horizontal_to_world_dir(deg_to_rad(35.0), deg_to_rad(250.0))
+		var csun_alt := float(ccase[5])
+		var sun_dir_c := cdir if cid == "sun" else SkyMath.horizontal_to_world_dir(deg_to_rad(csun_alt), deg_to_rad(250.0))
+		var moon_dir_c := cdir if cid == "moon" else far_dir
+		var cctx := CelestialResolver.context_live({
+			"jd_utc": jd, "lat_deg": LAT, "lon_deg": LON, "weather": "rain",
+			"day_phase": str(ccase[4]), "automatic": bool(ccase[3]), "style_preset": "storybook",
+			"sun_dir": sun_dir_c, "moon_dir": moon_dir_c,
+			"sun_alt_deg": csun_alt, "moon_alt_deg": calt if cid == "moon" else 35.0,
+			"moon_k": 0.5, "body_brightness": cbright,
+			"has_basis": true, "star_basis": basis, "catalog": null, "astronomical": true,
+		})
+		var drawn := (SkyVisibility.moon_disc_strength(calt, "rain", cbright) if cid == "moon" \
+			else SkyVisibility.sun_disc_strength(calt, "rain", cbright)) > SkyVisibility.DISC_HIDDEN_FADE
+		var expected := "faint" if drawn else "below"
+		var cst := CelestialResolver.resolve_one(cid, cctx)
+		check.call(str(cst.get("status", "")) == expected,
+			"Live cutoff: %s at alt %.2f rain with renderer brightness %.1f reads %s like the drawn disc (got %s)" % [cid, calt, cbright, expected, str(cst.get("status", ""))])
 
 
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:

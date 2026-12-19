@@ -511,6 +511,7 @@ func atlas_context() -> Dictionary:
 		"sun_alt_deg": sun_alt_deg,
 		"moon_alt_deg": moon_alt_deg,
 		"moon_k": moon_k,
+		"body_brightness": _body_sky_brightness,
 		"sun_radius_rad": sun_angular_radius_rad(),
 		"moon_radius_rad": moon_angular_radius_rad(),
 		"planet_size_scale": size_scale,

@@ -141,6 +141,7 @@ static func context_live(snapshot: Dictionary, planet_batch: Array = []) -> Dict
 		"sun_alt_deg": sun_alt,
 		"moon_alt_deg": moon_alt,
 		"moon_k": moon_k,
+		"body_brightness": float(snapshot.get("body_brightness", NAN)),
 		"sun_radius_rad": float(snapshot.get("sun_radius_rad", SUN_REAL_RADIUS_RAD)),
 		"moon_radius_rad": float(snapshot.get("moon_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"planet_size_scale": float(snapshot.get("planet_size_scale", float(STYLE_PLANET_SIZE[style_key]))),
@@ -232,6 +233,7 @@ static func _prepare_eval(ctx: Dictionary, planet_state_override: Dictionary = {
 		"sun_alt_vis": sun_alt_vis,
 		"moon_alt_vis": moon_alt_vis,
 		"moon_k": moon_k,
+		"body_brightness": float(ctx.get("body_brightness", NAN)),
 		"sun_radius_rad": float(ctx.get("sun_radius_rad", SUN_REAL_RADIUS_RAD)),
 		"moon_radius_rad": float(ctx.get("moon_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"planet_size_scale": float(ctx.get("planet_size_scale", float(STYLE_PLANET_SIZE.get(style_key, 1.0)))),
@@ -324,6 +326,12 @@ static func _moon_visibility(alt_deg: float, moon_k: float, sky_brightness: floa
 
 
 static func _sky_brightness_for_ctx(p: Dictionary) -> float:
+	# Live snapshots carry the renderer's own body brightness (the
+	# value AstronomicalSky draws the discs with); hypothetical
+	# instants (finder) have none and keep the estimate below.
+	var live := float(p.get("body_brightness", NAN))
+	if is_finite(live):
+		return clampf(live, 0.0, 1.0)
 	if bool(p["automatic"]):
 		return smoothstep(-12.0, 8.0, float(p["sun_alt_vis"]))
 	match str(p["day_phase"]):
