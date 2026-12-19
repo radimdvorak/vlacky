@@ -150,7 +150,7 @@ func _run_extra_stills(vm: ViewMode, ex) -> void:
 	guide.refresh(sky, true, true)
 	ex.select_target("moon", false)
 	ex.open_telescope_for_atlas("moon")
-	await _frames(10)
+	await _frames(300) # let the day light finish its real-time fade
 	await _save("moon_telescope.png")
 	ex.handle_go_back()
 	await _frames(4)
@@ -161,7 +161,7 @@ func _run_extra_stills(vm: ViewMode, ex) -> void:
 	guide.refresh(sky, true, true)
 	ex.select_target("cluster:m45", false)
 	ex.open_telescope_for_atlas("cluster:m45")
-	await _frames(10)
+	await _frames(300) # let the day light finish its real-time fade
 	await _save("pleiades_telescope.png")
 	ex.handle_go_back()
 	await _frames(4)
@@ -313,7 +313,7 @@ func _run_saturn_true_view(vm: ViewMode, ex) -> void:
 	ex.open_telescope_for_atlas("planet:saturn")
 	await _frames(10)
 	ex.telescope().toggle_detail() # detail -> true telescope view (rim toggle)
-	await _frames(10)
+	await _frames(300) # let the day light finish its real-time fade
 	await _save("saturn_true_view.png")
 
 
