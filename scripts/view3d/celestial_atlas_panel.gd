@@ -691,7 +691,7 @@ func _draw_tiles(target_id: String) -> void:
 		_rounded(rect, 11.0 * s, TILE_NAVY, tile_border, bw)
 		var tex: Texture2D = _guide.picture_for(id) if _guide != null else null
 		if tex != null:
-			var mod := Color(1, 1, 1, 0.52 if status == CelestialResolver.STATUS_BELOW else 1.0)
+			var mod := Color(1, 1, 1, 0.8 if status == CelestialResolver.STATUS_BELOW else 1.0)
 			draw_texture_rect(tex, rect.grow(-4.0 * s), false, mod)
 		_draw_state_badge(rect, status, weather_faint)
 
