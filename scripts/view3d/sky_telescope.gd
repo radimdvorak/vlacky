@@ -96,10 +96,15 @@ const TEXTURE_PATHS := {
 }
 const RING_TEXTURE_PATH := "res://data/astronomy/telescope/saturn_ring.png"
 ## Uranus/Neptune true discs are ~1 px, so the true view also draws
-## each as a constant-pixel star-like point in its own tint (only
-## these two; the other five keep their exact true-size look).
-const OUTER_BODIES := ["uranus", "neptune"]
-const OUTER_DOT_PX := {"uranus": 6.0, "neptune": 4.5}
+## each as a soft star-like point in its own tint (only these two; the
+## other five keep their exact true-size look). Diameters below are
+## the drawn quad size in pixels at a 1200 px viewport height; at any
+## other height they scale proportionally with the height (the world
+## size is a fixed fraction of the view height), like a star of that
+## magnitude reads in the eyepiece.
+const OUTER_BODIES = SkyVisibility.OUTER_PLANET_BODIES
+const OUTER_DOT_DIAMETER_REF_PX := {"uranus": 6.0, "neptune": 5.0}
+const OUTER_DOT_REF_HEIGHT := 1200.0
 const OUTER_DOT_TINTS := {"uranus": Color(0.62, 0.86, 0.88), "neptune": Color(0.45, 0.60, 1.0)}
 ## Saturn ring radii in equatorial radii. Calibration (IV-E1 record
 ## section 7.1, TELESCOPE_MANIFEST ring_landmarks_source): the strip's
@@ -110,10 +115,9 @@ const RING_OUTER_RATIO := 2.2693
 const RING_C_INNER_RATIO := 1.239
 const RING_ALPHA_FIRST_U := 0.0527
 const RING_INNER_RATIO := RING_C_INNER_RATIO - RING_ALPHA_FIRST_U * (RING_OUTER_RATIO - RING_C_INNER_RATIO) / (1.0 - RING_ALPHA_FIRST_U)
-const FAINT_MAG_LIMIT := 8.0
-## The telescope reaches this many magnitudes past the live naked-eye
-## limit (SkyVisibility): twilight, moonlight and clouds still cut it.
-const TELESCOPE_MAG_GAIN := 2.0
+## The telescope magnitude reach (limit 8.0, live naked-eye limit +
+## gain 2.0) is defined once in SkyVisibility (TELESCOPE_MAG_LIMIT /
+## TELESCOPE_MAG_GAIN) and used directly below.
 const REFRESH_MSEC := 200
 const CONE_REBUILD_AIM_DEG := 0.4
 ## Ephemerides are reused while the JD stays within this window
@@ -922,12 +926,16 @@ func _outer_shown(body: String, sky, state) -> bool:
 	var moon_sep := 180.0
 	if sky.moon_dir != Vector3.ZERO:
 		moon_sep = rad_to_deg(dir.angle_to(sky.moon_dir))
+	# The live planet size scale is the very value the resolver reads
+	# from the same sky snapshot (atlas_context), so both sides judge
+	# the horizon gate identically near the horizon.
+	var size_scale := float(sky.atlas_context().get("planet_size_scale", 1.0))
 	return SkyVisibility.outer_planet_telescope_shown(
 		rad_to_deg(asin(clampf(dir.y, -1.0, 1.0))), float(ps.get("vmag", 99.0)),
 		moon_sep, rad_to_deg(sky.moon_angular_radius_rad()),
 		float(sky._star_mag_limit), float(sky._sky_vis.get("planet_visibility", 0.0)),
 		bool(state.is_astronomical()) and str(sky.renderer_kind) != "off",
-		bool(state.planets_enabled), sun_blocks_aim(dir, sky.sun_dir), 1.0)
+		bool(state.planets_enabled), sun_blocks_aim(dir, sky.sun_dir), size_scale)
 
 
 ## World direction of a disc planet this frame ({} state = ZERO).
@@ -1267,14 +1275,17 @@ func _place_moons(cam_basis: Basis, eye: Vector3, aim: Vector3) -> void:
 		inst.visible = true
 
 
-## Uranus/Neptune star-like points in the true view: constant pixel
-## size per planet (their true discs are ~1 px), shown exactly when
-## the true-size disc is shown (_visible_bodies via the shared rule).
+## Uranus/Neptune star-like points in the true view: a soft round
+## point per planet sized like a star of its magnitude (their true
+## discs are ~1 px), shown exactly when the true-size disc is shown
+## (_visible_bodies via the shared rule). The quad's world half-width
+## is a fixed fraction of the view height at the dot distance, so the
+## drawn diameter scales with the viewport height (the reference
+## diameters are OUTER_DOT_DIAMETER_REF_PX at OUTER_DOT_REF_HEIGHT).
 func _place_outer_dots(cam_basis: Basis, eye: Vector3) -> void:
 	if _outer_dots.is_empty():
 		return
 	var vfov_rad := deg_to_rad(_explorer.fov_deg)
-	var vp_h := maxf(1.0, float(_explorer._vm.viewport.size.y))
 	for body in OUTER_BODIES:
 		var inst: MeshInstance3D = _outer_dots.get(body, null)
 		if inst == null:
@@ -1287,18 +1298,18 @@ func _place_outer_dots(cam_basis: Basis, eye: Vector3) -> void:
 		if dir == Vector3.ZERO:
 			inst.visible = false
 			continue
-		var half_world := MOON_DOT_RADIUS * tan(vfov_rad * 0.5) * float(OUTER_DOT_PX[body]) / vp_h * 0.5
+		var half_world := MOON_DOT_RADIUS * tan(vfov_rad * 0.5) * float(OUTER_DOT_DIAMETER_REF_PX[body]) / OUTER_DOT_REF_HEIGHT
 		inst.global_transform = Transform3D(cam_basis.scaled(Vector3.ONE * half_world), eye + dir * MOON_DOT_RADIUS)
 		inst.visible = true
 
 
 ## Live telescope magnitude limit: the naked-eye SkyVisibility limit
-## plus TELESCOPE_MAG_GAIN, capped at the catalog's mag 8.
+## plus the shared gain, capped at the shared limit (SkyVisibility).
 func telescope_mag_limit() -> float:
 	var sky = _sky()
 	if sky == null:
 		return -30.0
-	return minf(FAINT_MAG_LIMIT, float(sky._star_mag_limit) + TELESCOPE_MAG_GAIN)
+	return minf(SkyVisibility.TELESCOPE_MAG_LIMIT, float(sky._star_mag_limit) + SkyVisibility.TELESCOPE_MAG_GAIN)
 
 
 ## Faint-star cone rebuild: only when the aim moved enough, the FOV
@@ -1920,7 +1931,7 @@ func _pick_in_eyepiece(point: Vector2) -> Dictionary:
 				od["vmag"] = float((_eph_planets.get(body, {}) as Dictionary).get("vmag", 5.0))
 				objects.append(od)
 	var tolerance := SkyPicker.tolerance_deg(_explorer.fov_deg, maxf(1.0, _explorer._size.y))
-	var ranked := SkyPicker.ranked_candidates(dir, objects, tolerance, FAINT_MAG_LIMIT)
+	var ranked := SkyPicker.ranked_candidates(dir, objects, tolerance, SkyVisibility.TELESCOPE_MAG_LIMIT)
 	if ranked.is_empty():
 		return {}
 	return (ranked[0]["descriptor"] as Dictionary).duplicate()

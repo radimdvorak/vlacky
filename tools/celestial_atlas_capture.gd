@@ -346,13 +346,17 @@ func _run_outer_set(vm: ViewMode, ex) -> void:
 	await _frames(4)
 	await _save(prefix + "outer_shelf_dark.png")
 
-	# Standard renderer fallback beside the shader detail.
+	# Standard renderer fallback beside the shader detail and true view.
 	sky.set_renderer_kind("standard")
 	sky.snap_to(world.world_state)
 	guide.refresh(sky, true, true)
 	ex.open_telescope_for_atlas("planet:uranus")
 	await _frames(300)
 	await _save(prefix + "outer_uranus_detail_standard.png")
+	ex.telescope().toggle_detail()
+	await _frames(300)
+	await _save(prefix + "outer_uranus_true_standard.png")
+	ex.handle_go_back()
 	sky.set_renderer_kind("shader")
 
 
