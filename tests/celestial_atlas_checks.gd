@@ -1,0 +1,588 @@
+extends RefCounted
+## Celestial Atlas Package 1 checks: static catalog, pure resolver,
+## incremental observation finder, live PlanetLayer agreement and
+## Main.go_to_sky_instant (including DST, after-midnight and undo).
+
+const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
+const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
+const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
+const Planets := preload("res://scripts/astronomy/planets.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
+const SkyState := preload("res://scripts/astronomy/sky_state.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
+const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
+const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+
+const LAT := 49.0
+const LON := 16.0
+const EXPECTED_ORDER := [
+	"sun",
+	"planet:mercury", "planet:venus", "earth", "planet:mars",
+	"planet:jupiter", "planet:saturn", "planet:uranus", "planet:neptune",
+	"moon", "star:hr424", "cluster:m45",
+]
+
+
+static func run(check: Callable) -> void:
+	var catalog := StarCatalog.new()
+	check.call(catalog.load_catalog(), "StarCatalog loads for Celestial Atlas checks")
+	_catalog_checks(check)
+	_parity_checks(check)
+	_resolver_checks(check, catalog)
+	_finder_checks(check, catalog)
+
+
+static func run_in_tree(runner, check: Callable) -> void:
+	await _live_layer_agreement_checks(runner, check)
+	_go_to_sky_instant_checks(runner, check)
+
+
+static func _sentence_count(text: String) -> int:
+	var trimmed := text.strip_edges()
+	if trimmed.is_empty():
+		return 0
+	var count := 0
+	for i in trimmed.length():
+		var ch := trimmed[i]
+		if ch == "." or ch == "!" or ch == "?":
+			count += 1
+	return count
+
+
+static func _catalog_checks(check: Callable) -> void:
+	var ids := CelestialCatalog.ids()
+	check.call(ids == EXPECTED_ORDER, "Catalog ids match exact display order (got %s)" % str(ids))
+	check.call(CelestialCatalog.ids_in("sun_moon") == ["sun", "moon"], "Catalog sun_moon category matches")
+	check.call(CelestialCatalog.ids_in("planets").size() == 8, "Catalog planets category holds all 8 planets including Earth")
+	check.call(CelestialCatalog.ids_in("stars") == ["star:hr424", "cluster:m45"], "Catalog stars category matches")
+	check.call(SkyPicker.display_name("earth") == "Země", "SkyPicker has Czech name for Earth")
+	check.call(SkyPicker.display_name("m45") == "Plejády", "SkyPicker has Czech name for Pleiades")
+	var solar_orders: Array[int] = []
+	for item in CelestialCatalog.entries():
+		var entry: Dictionary = item
+		var id := str(entry.get("id", ""))
+		var name_text := CelestialCatalog.display_name(id)
+		var fact := str(entry.get("fact_cs", ""))
+		check.call(not name_text.is_empty(), "Catalog entry %s has non-empty Czech name" % id)
+		check.call(not fact.is_empty() and _sentence_count(fact) <= 2,
+			"Catalog entry %s fact_cs non-empty and <= 2 sentences (%s)" % [id, fact])
+		var order := int(entry.get("solar_order", 0))
+		if order > 0:
+			solar_orders.append(order)
+		if id == "sun":
+			check.call(not str(entry.get("warning_cs", "")).is_empty(), "Sun has safety warning_cs")
+			check.call(str(entry.get("telescope", "")) == "blocked", "Sun telescope is blocked")
+		else:
+			check.call(str(entry.get("warning_cs", "")).is_empty(), "Non-Sun entry %s has empty warning_cs" % id)
+		check.call(bool(entry.get("find", false)) == (id != "earth"), "Entry %s find flag matches spec" % id)
+		match id:
+			"moon":
+				check.call(str(entry["telescope"]) == "field" and is_equal_approx(float(entry["telescope_field_deg"]), 1.5),
+					"Moon telescope is field 1.5 deg")
+			"star:hr424":
+				check.call(str(entry["telescope"]) == "field" and is_equal_approx(float(entry["telescope_field_deg"]), 1.5),
+					"Polaris telescope is field 1.5 deg")
+			"cluster:m45":
+				check.call(str(entry["telescope"]) == "field" and is_equal_approx(float(entry["telescope_field_deg"]), 3.0),
+					"Pleiades telescope is field 3.0 deg")
+			"planet:uranus", "planet:neptune":
+				check.call(str(entry["telescope"]) == "unsupported", "%s telescope is unsupported" % id)
+			"earth":
+				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
+					"Earth has no telescope and no marker")
+			"sun":
+				pass
+			_:
+				check.call(str(entry["telescope"]) == "detail", "Bright planet %s telescope is detail" % id)
+	check.call(solar_orders == [1, 2, 3, 4, 5, 6, 7, 8], "Solar orders are exactly 1..8 (got %s)" % str(solar_orders))
+	check.call(CelestialCatalog.entry("unknown:id").is_empty(), "Unknown catalog id returns empty dict")
+	check.call(CelestialCatalog.display_name("unknown:id") == "", "Unknown catalog id display_name returns empty string")
+	# Immutability check.
+	var copy_entries := CelestialCatalog.entries()
+	copy_entries[0]["fact_cs"] = "MUTATED"
+	copy_entries.clear()
+	check.call(CelestialCatalog.entries().size() == EXPECTED_ORDER.size(), "Mutating entries() array does not affect catalog")
+	check.call(str(CelestialCatalog.entry("sun")["fact_cs"]) == "Naše nejbližší hvězda.",
+		"Mutating returned entry dict does not affect catalog")
+	var copy_ids := CelestialCatalog.ids()
+	copy_ids.clear()
+	check.call(CelestialCatalog.ids().size() == EXPECTED_ORDER.size(), "Mutating ids() does not affect catalog")
+	var copy_cat := CelestialCatalog.ids_in("planets")
+	copy_cat.clear()
+	check.call(CelestialCatalog.ids_in("planets").size() == 8, "Mutating ids_in() does not affect catalog")
+	# M45 single source of truth constants.
+	check.call(is_equal_approx(CelestialCatalog.M45_RA_J2000_DEG, 56.85)
+		and is_equal_approx(CelestialCatalog.M45_DEC_J2000_DEG, 24.117),
+		"M45 J2000 centre constants live in CelestialCatalog")
+
+
+static func _parity_checks(check: Callable) -> void:
+	check.call(CelestialResolver.TELESCOPE_SUN_BLOCK_DEG == SkyTelescope.SUN_BLOCK_DEG,
+		"Resolver SUN_BLOCK_DEG matches SkyTelescope")
+	check.call(CelestialResolver.TELESCOPE_SUN_BLOCK_ALT_DEG == SkyTelescope.SUN_BLOCK_ALT_DEG,
+		"Resolver SUN_BLOCK_ALT_DEG matches SkyTelescope")
+	check.call(CelestialResolver.TELESCOPE_FAINT_MAG_LIMIT == SkyTelescope.FAINT_MAG_LIMIT,
+		"Resolver FAINT_MAG_LIMIT matches SkyTelescope")
+	check.call(CelestialResolver.TELESCOPE_MAG_GAIN == SkyTelescope.TELESCOPE_MAG_GAIN,
+		"Resolver TELESCOPE_MAG_GAIN matches SkyTelescope")
+	check.call(CelestialResolver.SUN_REAL_RADIUS_RAD == AstronomicalSky.SUN_REAL_RADIUS_RAD
+		and CelestialResolver.MOON_REAL_RADIUS_RAD == AstronomicalSky.MOON_REAL_RADIUS_RAD,
+		"Resolver disc semidiameters match AstronomicalSky")
+	for k in ["A", "B", "C"]:
+		check.call(is_equal_approx(float(CelestialResolver.MOON_STYLE_SCALE[k]), float(AstronomicalSky.MOON_STYLE_SCALE[k])),
+			"Resolver Moon scale %s matches AstronomicalSky" % k)
+	for preset in ["subtle", "storybook", "vivid"]:
+		check.call(is_equal_approx(float(CelestialResolver.STYLE_PLANET_SIZE[preset]), float(AstronomicalSky.STYLE_PARAMS[preset]["size"])),
+			"Resolver planet size scale %s matches AstronomicalSky" % preset)
+	check.call(PlanetLayer.ALPHA_EPSILON == SkyVisibility.PLANET_ALPHA_EPSILON
+		and PlanetLayer.MAX_DELTA_RAD == SkyVisibility.PLANET_MAX_DRIFT_RAD,
+		"PlanetLayer gate constants alias SkyVisibility")
+	# Delegating functions match SkyVisibility bit-for-bit.
+	check.call(is_equal_approx(PlanetLayer.mag_limit_fade(2.0, 2.2), SkyVisibility.mag_limit_fade(2.0, 2.2)),
+		"PlanetLayer.mag_limit_fade delegates to SkyVisibility")
+	check.call(is_equal_approx(
+		PlanetLayer.object_alpha(-2.0, 30.0, 60.0, 90.0, 0.8, 5.0, -10.0, 0.5),
+		SkyVisibility.object_alpha(-2.0, 30.0, 60.0, 90.0, 0.8, 5.0, -10.0, 0.5)),
+		"PlanetLayer.object_alpha delegates to SkyVisibility")
+
+
+static func _by_id(states: Array) -> Dictionary:
+	var out := {}
+	for entry in states:
+		var d: Dictionary = entry
+		out[str(d["id"])] = d
+	return out
+
+
+static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
+	# Directions match SunMoon, Planets, StarCatalog within 0.01 deg across 4 seasons.
+	var season_jds := [
+		SkyMath.julian_date(2026, 1, 15, 22, 0, 0.0, 60),
+		SkyMath.julian_date(2026, 4, 15, 23, 0, 0.0, 120),
+		SkyMath.julian_date(2026, 7, 15, 23, 30, 0.0, 120),
+		SkyMath.julian_date(2026, 10, 15, 21, 0, 0.0, 120),
+	]
+	var polaris_idx := catalog.find_by_hr(CelestialCatalog.POLARIS_HR_ID)
+	var m45_j2000 := SkyMath.j2000_unit_vector(
+		deg_to_rad(CelestialCatalog.M45_RA_J2000_DEG),
+		deg_to_rad(CelestialCatalog.M45_DEC_J2000_DEG))
+	var max_dir_err_deg := 0.0
+	for jd in season_jds:
+		var ctx := CelestialResolver.context_at(jd, LAT, LON, "clear", "night", true, "storybook", catalog)
+		var states := CelestialResolver.resolve_all(ctx)
+		check.call(states.size() == EXPECTED_ORDER.size(), "resolve_all keeps all 12 entries including below-horizon")
+		var map := _by_id(states)
+		var sun := SunMoon.sun_state(jd, LAT, LON)
+		var moon := SunMoon.moon_state(jd, LAT, LON)
+		var basis := SkyMath.j2000_to_world_basis(jd, LAT, LON, true)
+		var expected_polaris: Vector3 = (basis * catalog.vectors[polaris_idx]).normalized()
+		var expected_m45: Vector3 = (basis * m45_j2000).normalized()
+		max_dir_err_deg = maxf(max_dir_err_deg, rad_to_deg((map["sun"]["dir"] as Vector3).angle_to((sun["dir"] as Vector3).normalized())))
+		max_dir_err_deg = maxf(max_dir_err_deg, rad_to_deg((map["moon"]["dir"] as Vector3).angle_to((moon["dir"] as Vector3).normalized())))
+		max_dir_err_deg = maxf(max_dir_err_deg, rad_to_deg((map["star:hr424"]["dir"] as Vector3).angle_to(expected_polaris)))
+		max_dir_err_deg = maxf(max_dir_err_deg, rad_to_deg((map["cluster:m45"]["dir"] as Vector3).angle_to(expected_m45)))
+		for p in Planets.all_planets(jd, LAT, LON, true):
+			var pid := "planet:" + str(p["body_key"])
+			var err := rad_to_deg((map[pid]["dir"] as Vector3).angle_to((p["dir"] as Vector3).normalized()))
+			max_dir_err_deg = maxf(max_dir_err_deg, err)
+			if float(p["alt_deg"]) <= 0.0:
+				check.call(str(map[pid]["status"]) == "below", "Below-horizon %s stays in output as below" % pid)
+			if str(p["body_key"]) in ["uranus", "neptune"]:
+				check.call(str(map[pid]["status"]) != "visible", "%s is never visible" % pid)
+				check.call(not bool(map[pid]["telescope_ok"]), "%s telescope_ok is always false" % pid)
+				if float(p["alt_deg"]) > 0.0:
+					check.call(str(map[pid]["status"]) == "telescope_only", "Above-horizon %s is telescope_only" % pid)
+		check.call(str(map["earth"]["status"]) == "home" and not bool(map["earth"]["telescope_ok"]), "Earth is home and not telescope_ok")
+		check.call(not bool(map["sun"]["telescope_ok"]), "Sun is never telescope_ok")
+	check.call(max_dir_err_deg <= 0.01, "Resolver directions match sources within 0.01 deg (max %.5f deg)" % max_dir_err_deg)
+
+	# Sun visible on clear day, faint with weather_faint under rain/snow/fog, never telescope_ok.
+	var jd_day := SkyMath.julian_date(2026, 7, 15, 13, 0, 0.0, 120)
+	var day_clear := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_day, LAT, LON, "clear", "day", true, "storybook", catalog)))
+	check.call(str(day_clear["sun"]["status"]) == "visible" and not bool(day_clear["sun"]["weather_faint"]),
+		"Clear daytime Sun is visible without weather_faint")
+	check.call(not bool(day_clear["sun"]["telescope_ok"]), "Clear daytime Sun is never telescope_ok")
+	for w in ["snow", "rain", "fog"]:
+		var day_w := _by_id(CelestialResolver.resolve_all(
+			CelestialResolver.context_at(jd_day, LAT, LON, w, "day", true, "storybook", catalog)))
+		check.call(str(day_w["sun"]["status"]) == "faint" and bool(day_w["sun"]["weather_faint"]),
+			"Daytime Sun under %s is faint with weather_faint = true" % w)
+
+	# Daylight Moon allowed: pick 2026-07-07 09:00 CEST (near last quarter, high in morning sky).
+	var jd_day_moon := SkyMath.julian_date(2026, 7, 7, 9, 0, 0.0, 120)
+	var day_moon_state := SunMoon.moon_state(jd_day_moon, LAT, LON)
+	if float(day_moon_state["alt_deg"]) > 10.0 and float(day_moon_state["k"]) > 0.2:
+		var dm_clear := _by_id(CelestialResolver.resolve_all(
+			CelestialResolver.context_at(jd_day_moon, LAT, LON, "clear", "day", true, "storybook", catalog)))
+		check.call(str(dm_clear["moon"]["status"]) == "visible", "Clear daylight Moon is visible (alt %.1f, k %.2f)" % [float(day_moon_state["alt_deg"]), float(day_moon_state["k"])])
+		var dm_fog := _by_id(CelestialResolver.resolve_all(
+			CelestialResolver.context_at(jd_day_moon, LAT, LON, "fog", "day", true, "storybook", catalog)))
+		check.call(str(dm_fog["moon"]["status"]) == "faint" and bool(dm_fog["moon"]["weather_faint"]),
+			"Foggy daylight Moon is faint with weather_faint = true")
+	else:
+		check.call(false, "Daylight Moon fixture sanity failed (alt %.1f, k %.2f)" % [float(day_moon_state["alt_deg"]), float(day_moon_state["k"])])
+
+	# Winter night: Pleiades visible in dark sky, faint in manual evening; Polaris visible in both.
+	var jd_win := SkyMath.julian_date(2026, 1, 15, 22, 0, 0.0, 60)
+	var win_night := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_win, LAT, LON, "clear", "night", false, "storybook", catalog)))
+	var win_even := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_win, LAT, LON, "clear", "evening", false, "storybook", catalog)))
+	var win_fog := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_win, LAT, LON, "fog", "night", false, "storybook", catalog)))
+	check.call(str(win_night["cluster:m45"]["status"]) == "visible",
+		"Pleiades visible on clear winter night (alt %.1f, vis %.2f)" % [float(win_night["cluster:m45"]["alt_deg"]), float(win_night["cluster:m45"]["visibility"])])
+	check.call(str(win_even["cluster:m45"]["status"]) == "faint" and not bool(win_even["cluster:m45"]["weather_faint"]),
+		"Pleiades faint in clear manual evening (not weather)")
+	check.call(str(win_fog["cluster:m45"]["status"]) == "faint" and bool(win_fog["cluster:m45"]["weather_faint"]),
+		"Pleiades faint with weather_faint in fog at night")
+	check.call(str(win_night["star:hr424"]["status"]) == "visible" and str(win_even["star:hr424"]["status"]) == "visible",
+		"Polaris visible on clear night and clear manual evening (even vis %.2f)" % float(win_even["star:hr424"]["visibility"]))
+	check.call(str(win_fog["star:hr424"]["status"]) == "faint" and bool(win_fog["star:hr424"]["weather_faint"]),
+		"Polaris faint with weather_faint in fog at night")
+
+	# Cached planet batch rotation matches fresh evaluation within 0.01 deg.
+	var batch := Planets.all_planets(jd_win, LAT, LON, true)
+	var jd_win_plus := jd_win + 30.0 / 86400.0
+	var fresh := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_win_plus, LAT, LON, "clear", "night", false, "storybook", catalog)))
+	var cached := _by_id(CelestialResolver.resolve_all(
+		CelestialResolver.context_at(jd_win_plus, LAT, LON, "clear", "night", false, "storybook", catalog, batch)))
+	var max_batch_err := 0.0
+	for k in Planets.ALL_PLANETS:
+		var id := "planet:" + k
+		max_batch_err = maxf(max_batch_err, rad_to_deg((fresh[id]["dir"] as Vector3).angle_to(cached[id]["dir"] as Vector3)))
+	check.call(max_batch_err <= 0.01, "Cached planet batch matches fresh within 0.01 deg (max %.5f deg)" % max_batch_err)
+
+	# Telescope Sun block: Moon within 8 deg of Sun has telescope_ok = false.
+	var near_sun_dir := (SkyMath.horizontal_to_world_dir(deg_to_rad(30.0), deg_to_rad(180.0))).normalized()
+	var near_moon_dir := (SkyMath.horizontal_to_world_dir(deg_to_rad(34.0), deg_to_rad(180.0))).normalized()
+	var blocked_ctx := CelestialResolver.context_live({
+		"jd_utc": jd_day, "lat_deg": LAT, "lon_deg": LON, "weather": "clear",
+		"day_phase": "day", "automatic": true, "style_preset": "storybook",
+		"sun_dir": near_sun_dir, "moon_dir": near_moon_dir,
+		"sun_alt_deg": 30.0, "moon_alt_deg": 34.0, "moon_k": 0.5,
+		"has_basis": true, "star_basis": SkyMath.j2000_to_world_basis(jd_day, LAT, LON, true),
+		"catalog": catalog, "astronomical": true,
+	}, batch)
+	var blocked_moon := CelestialResolver.resolve_one("moon", blocked_ctx)
+	check.call(not bool(blocked_moon["telescope_ok"]), "Moon within 8 deg of Sun has telescope_ok = false")
+
+
+static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
+	var finder := ObservationFinder.new()
+	var jd_ref := SkyMath.julian_date(2026, 1, 15, 12, 0, 0.0, 60)
+	var win_ref := SunMoon.civil_day_window_jd(2026, 1, 15, 60, true)
+	# Unsearchable IDs return done immediately with {}.
+	for bad_id in ["earth", "sun", "planet:uranus", "planet:neptune", "unknown:x"]:
+		finder.start(bad_id, jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+		check.call(finder.step(2000) and finder.result().is_empty(), "Finder returns empty immediately for %s" % bad_id)
+
+	# Polaris: always same evening/night (date_offset_days == 0).
+	finder.start("star:hr424", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var polaris_res := _run_finder_all(finder)
+	check.call(not polaris_res.is_empty() and int(polaris_res["date_offset_days"]) == 0
+		and str(polaris_res["phase"]) in ["evening", "night"],
+		"Finder finds Polaris on day 0 (got %s)" % str(polaris_res))
+
+	# Planet visible tonight: Jupiter in Jan 2026 (near opposition Jan 10, 2026).
+	finder.start("planet:jupiter", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var jup_res := _run_finder_all(finder)
+	check.call(not jup_res.is_empty() and int(jup_res["date_offset_days"]) == 0
+		and str(jup_res["phase"]) != "day",
+		"Finder finds Jupiter tonight (got %s)" % str(jup_res))
+	_verify_finder_candidate(check, "planet:jupiter", jup_res, catalog)
+
+	# Planet only before dawn: find a date when Venus is a morning star (west of Sun by >20 deg).
+	# In early 2025 Venus is evening; in May 2025 Venus is a bright morning star.
+	var jd_morning_test := SkyMath.julian_date(2025, 5, 15, 12, 0, 0.0, 120)
+	var win_morning := SunMoon.civil_day_window_jd(2025, 5, 15, 120, true)
+	finder.start("planet:venus", jd_morning_test, float(win_morning["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var venus_dawn := _run_finder_all(finder)
+	check.call(not venus_dawn.is_empty() and str(venus_dawn["phase"]) == "morning",
+		"Finder finds morning-star Venus before dawn (got %s)" % str(venus_dawn))
+	_verify_finder_candidate(check, "planet:venus", venus_dawn, catalog)
+
+	# Planet unobservable near conjunction: Saturn on 2026-03-25 (conjunction Mar 25, 2026).
+	var jd_conj := SkyMath.julian_date(2026, 3, 25, 12, 0, 0.0, 60)
+	var win_conj := SunMoon.civil_day_window_jd(2026, 3, 25, 60, true)
+	finder.start("planet:saturn", jd_conj, float(win_conj["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var sat_res := _run_finder_all(finder)
+	check.call(finder.evaluations() <= ObservationFinder.MAX_EVALUATIONS,
+		"Finder stays within MAX_EVALUATIONS for Saturn conjunction (%d)" % finder.evaluations())
+	check.call(sat_res.is_empty() or int(sat_res["date_offset_days"]) > 0,
+		"Saturn near conjunction is not found on day 0 (got %s)" % str(sat_res))
+	if not sat_res.is_empty():
+		_verify_finder_candidate(check, "planet:saturn", sat_res, catalog)
+
+	# Pleiades in May: not in the first days (Sun is near Taurus).
+	var jd_may := SkyMath.julian_date(2026, 5, 1, 12, 0, 0.0, 120)
+	var win_may := SunMoon.civil_day_window_jd(2026, 5, 1, 120, true)
+	finder.start("cluster:m45", jd_may, float(win_may["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var m45_res := _run_finder_all(finder)
+	check.call(m45_res.is_empty() or int(m45_res["date_offset_days"]) > 14,
+		"Pleiades in May not found in first two weeks (got %s)" % str(m45_res))
+
+	# Budgeted stepping (2000 usec) gives identical result to unbounded run; measure longest step.
+	finder.start("planet:saturn", jd_conj, float(win_conj["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var longest_step_usec := 0
+	var steps := 0
+	while true:
+		var t0 := Time.get_ticks_usec()
+		var done := finder.step(2000)
+		var dt := Time.get_ticks_usec() - t0
+		if dt > longest_step_usec:
+			longest_step_usec = dt
+		steps += 1
+		if done:
+			break
+		if steps > 10000:
+			break
+	check.call(finder.is_done(), "Budgeted finder completes cleanly (%d steps)" % steps)
+	check.call(finder.result() == sat_res,
+		"Budgeted finder matches unbounded run exactly (budgeted=%s unbounded=%s)" % [str(finder.result()), str(sat_res)])
+	print("[CelestialAtlas Perf] Finder (Saturn conjunction, 2000 usec budget): steps=%d evals=%d longest_step=%d usec" % [
+		steps, finder.evaluations(), longest_step_usec])
+
+
+static func _run_finder_all(finder: ObservationFinder) -> Dictionary:
+	finder.step(0)
+	return finder.result()
+
+
+static func _verify_finder_candidate(check: Callable, id: String, res: Dictionary, catalog: StarCatalog) -> void:
+	if res.is_empty():
+		return
+	var jd := float(res["jd"])
+	var phase := str(res["phase"])
+	var auto_s := CelestialResolver.resolve_one(id, CelestialResolver.context_at(jd, LAT, LON, "clear", phase, true, "storybook", catalog))
+	var man_s := CelestialResolver.resolve_one(id, CelestialResolver.context_at(jd, LAT, LON, "clear", phase, false, "storybook", catalog))
+	check.call(str(auto_s["status"]) == "visible" and str(man_s["status"]) == "visible",
+		"Finder candidate %s is visible under both auto and manual %s (auto=%s man=%s)" % [id, phase, str(auto_s["status"]), str(man_s["status"])])
+
+
+static func _live_layer_agreement_checks(runner, check: Callable) -> void:
+	var sky := AstronomicalSky.new()
+	sky.state = SkyState.new()
+	sky.state.sky_mode = "astronomical"
+	sky.state.latitude_deg = LAT
+	sky.state.longitude_deg = LON
+	sky.state.time_mode = "custom"
+	sky.state.time.custom_offset_explicit = true
+	sky.state.planets_enabled = true
+	sky.set_renderer_kind("standard")
+	runner.root.add_child(sky)
+	var src = preload("res://scripts/world_state.gd").new()
+	var test_cases := [
+		[2026, 1, 15, 22, 0, 60, "night", false],
+		[2026, 1, 15, 17, 0, 60, "evening", false],
+		[2026, 4, 15, 23, 0, 120, "night", true],
+		[2026, 7, 15, 13, 0, 120, "day", false],
+		[2026, 7, 15, 21, 30, 120, "evening", true],
+		[2026, 10, 15, 5, 30, 120, "morning", true],
+	]
+	var mismatches := 0
+	var checks_run := 0
+	for tc in test_cases:
+		sky.state.set_custom_datetime(tc[0], tc[1], tc[2], tc[3], tc[4], 0.0, tc[5])
+		src.day_phase = tc[6]
+		src.day_auto = tc[7]
+		for w in ["clear", "rain", "snow", "fog"]:
+			src.weather = w
+			sky.snap_to(src)
+			var snap: Dictionary = sky.atlas_context()
+			# Verify accessor returns a non-mutating copy of sky_vis.
+			var sv: Dictionary = snap["sky_vis"]
+			if not sv.is_empty():
+				sv["planet_visibility"] = -99.0
+			var drawn_ids := {}
+			if sky.planet_layer != null:
+				for p in sky.planet_layer.live_planets():
+					drawn_ids[str(p["id"])] = true
+			var snap_clean: Dictionary = sky.atlas_context()
+			var ctx := CelestialResolver.context_live(snap_clean)
+			for s in CelestialResolver.resolve_all(ctx):
+				var sid := str(s["id"])
+				if not sid.begins_with("planet:"):
+					continue
+				if str(s["status"]) == "visible" and not drawn_ids.has(sid):
+					mismatches += 1
+				if bool(s["telescope_ok"]) and not drawn_ids.has(sid):
+					mismatches += 1
+			checks_run += 1
+	check.call(mismatches == 0 and checks_run == test_cases.size() * 4,
+		"Live PlanetLayer agrees with CelestialResolver across %d cases (mismatches=%d)" % [checks_run, mismatches])
+
+	# PC timing: live resolve of all 12 objects with cached batch vs fresh batch.
+	sky.state.set_custom_datetime(2026, 1, 15, 22, 0, 0.0, 60)
+	src.day_phase = "night"
+	src.day_auto = false
+	src.weather = "clear"
+	sky.snap_to(src)
+	var live_snap := sky.atlas_context()
+	var cached_batch := Planets.all_planets(float(live_snap["jd_utc"]), LAT, LON, true)
+	var iters := 200
+	var t0 := Time.get_ticks_usec()
+	for _i in iters:
+		var c := CelestialResolver.context_live(live_snap, cached_batch)
+		CelestialResolver.resolve_all(c)
+	var cached_us := float(Time.get_ticks_usec() - t0) / float(iters)
+	t0 = Time.get_ticks_usec()
+	for _i in iters:
+		var c := CelestialResolver.context_live(live_snap)
+		CelestialResolver.resolve_all(c)
+	var fresh_us := float(Time.get_ticks_usec() - t0) / float(iters)
+	print("[CelestialAtlas Perf] Live resolve_all (12 objs, avg of %d): cached_batch=%.1f usec, fresh_batch=%.1f usec" % [
+		iters, cached_us, fresh_us])
+
+	sky.queue_free()
+	await runner.process_frame
+
+
+static func _go_to_sky_instant_checks(runner, check: Callable) -> void:
+	var w = runner._world
+	var state = w.sky_state
+	var time = state.time
+	# Save original test harness state to restore at end.
+	var prev_persist: bool = w.persistence_enabled
+	var prev_history: bool = w.record_object_history
+	var prev_paused: bool = w.simulation_paused
+	var prev_mode: String = state.time_mode
+	var prev_offset: int = time.date_offset_days
+	var prev_season: String = w._season
+	var prev_season_auto: bool = w._season_auto
+	var prev_day_auto: bool = w._day_auto
+	var prev_day_phase: String = w._day_phase
+	var prev_day_progress: float = w._day_progress
+	var prev_now: Callable = time.real_now_provider
+	var prev_off: Callable = time.real_offset_provider
+	var prev_zone: Callable = time.system_zone_provider
+	var prev_custom := [state.custom_year, state.custom_month, state.custom_day,
+		state.custom_hour, state.custom_minute, state.custom_second,
+		state.utc_offset_minutes, time.custom_offset_explicit]
+
+	w.persistence_enabled = false
+	w.record_object_history = true
+	w.simulation_paused = false
+	# Inject deterministic EU central zone and "today" = 2026-03-20 12:00 CET.
+	time.system_zone_provider = func() -> Dictionary: return {"bias": 60, "name": "Europe/Prague"}
+	time.real_offset_provider = func(unix_sec: float) -> int:
+		return SkyTime.eu_dst_offset_minutes_at_jd(SkyMath.julian_date_from_unix(unix_sec))
+	time.real_now_provider = func() -> float: return SkyMath.unix_from_calendar(2026, 3, 20, 11, 0, 0.0, 0)
+	state.latitude_deg = LAT
+	state.longitude_deg = LON
+	state.utc_offset_minutes = 60
+
+	# Validation refusals.
+	var jd_night := SkyMath.julian_date(2026, 3, 20, 22, 0, 0.0, 60)
+	var jd_day := SkyMath.julian_date(2026, 3, 20, 12, 0, 0.0, 60)
+	check.call(not w.go_to_sky_instant(NAN), "go_to_sky_instant refuses NAN")
+	check.call(not w.go_to_sky_instant(INF), "go_to_sky_instant refuses INF")
+	check.call(not w.go_to_sky_instant(SkyMath.julian_date(1850, 1, 1, 0, 0, 0.0, 0)),
+		"go_to_sky_instant refuses year < 1900")
+	check.call(not w.go_to_sky_instant(SkyMath.julian_date(2150, 1, 1, 0, 0, 0.0, 0)),
+		"go_to_sky_instant refuses year > 2100")
+	check.call(not w.go_to_sky_instant(SkyMath.julian_date(2040, 1, 1, 0, 0, 0.0, 60)),
+		"go_to_sky_instant refuses offset > 3660 days")
+	check.call(not w.go_to_sky_instant(jd_day), "go_to_sky_instant refuses phase day")
+	w.simulation_paused = true
+	check.call(not w.go_to_sky_instant(jd_night), "go_to_sky_instant refuses paused simulation")
+	w.simulation_paused = false
+
+	# Helper cases: (label, setup_mode, setup_auto, target_jd, expected_phase)
+	var targets := [
+		["evening today", "real", true, SkyMath.julian_date(2026, 3, 20, 19, 0, 0.0, 60), "evening"],
+		["night after midnight", "game", true, SkyMath.julian_date(2026, 3, 21, 0, 30, 0.0, 60), "night"],
+		["morning next day", "game", false, SkyMath.julian_date(2026, 3, 21, 5, 30, 0.0, 60), "morning"],
+		["spring DST before jump (01:30 CET)", "custom", true, SkyMath.julian_date(2026, 3, 29, 0, 30, 0.0, 0), "night"],
+		["spring DST after jump (03:30 CEST)", "custom", false, SkyMath.julian_date(2026, 3, 29, 1, 30, 0.0, 0), "night"],
+		["autumn DST before jump (02:30 CEST)", "real", true, SkyMath.julian_date(2026, 10, 25, 0, 30, 0.0, 0), "night"],
+		["autumn DST after jump (02:30 CET)", "game", false, SkyMath.julian_date(2026, 10, 25, 1, 30, 0.0, 0), "night"],
+	]
+	for tc in targets:
+		var label: String = tc[0]
+		var setup_mode: String = tc[1]
+		var setup_auto: bool = tc[2]
+		var target_jd: float = tc[3]
+		var expected_phase: String = tc[4]
+		# Set up source state cleanly.
+		if setup_mode == "real":
+			w.activate_real_now(false)
+		elif setup_mode == "custom":
+			state.set_custom_datetime(2026, 7, 15, 22, 30, 0.0, 120)
+			w._day_auto = setup_auto
+			w.world_state.set_day_phase("night")
+			time.reset_cycle_floor(w._season, w._season_auto, w._season_progress_for_sky())
+			w._day_events_key = ""
+			w._apply_environment()
+		else:
+			w._set_season("spring")
+			w._day_auto = setup_auto
+			w.world_state.set_day_phase("evening")
+			time.reset_cycle_floor(w._season, w._season_auto, w._season_progress_for_sky())
+			w._day_events_key = ""
+			w._apply_environment()
+		var mode_before: String = state.time_mode
+		var offset_before: int = time.date_offset_days
+		var date_before: Array = w.sky_displayed_date()
+		var phase_before: String = w._day_phase
+		var auto_before: bool = w._day_auto
+		var jd_before: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+		var hist_before: int = w._history.size()
+		# Start a scrub preview to verify go_to_sky_instant ends it.
+		w.set_sky_date_offset(7, true)
+
+		var ok: bool = w.go_to_sky_instant(target_jd)
+		check.call(ok, "go_to_sky_instant succeeds for %s" % label)
+		check.call(not w.is_sky_date_preview_active(), "go_to_sky_instant ends preview for %s" % label)
+		check.call(state.time_mode == "real_date_game_time" and not w._day_auto,
+			"go_to_sky_instant sets hybrid manual mode for %s" % label)
+		check.call(w._day_phase == expected_phase,
+			"go_to_sky_instant derives phase %s for %s (got %s)" % [expected_phase, label, w._day_phase])
+		var jd_after: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+		var err_sec := absf(jd_after - target_jd) * 86400.0
+		check.call(err_sec <= 2.0,
+			"go_to_sky_instant lands within 2 s for %s (err=%.3f s)" % [label, err_sec])
+		check.call(w._history.size() == hist_before + 1,
+			"go_to_sky_instant pushes exactly one undo step for %s" % label)
+
+		w._undo_last_track()
+		var jd_undone: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+		var undo_err_sec := absf(jd_undone - jd_before) * 86400.0
+		check.call(state.time_mode == mode_before and time.date_offset_days == offset_before
+			and w.sky_displayed_date() == date_before and w._day_phase == phase_before
+			and w._day_auto == auto_before and undo_err_sec <= 2.0,
+			"Undo after %s restores mode/offset/date/phase/auto/instant (err=%.3f s)" % [label, undo_err_sec])
+
+	# Restore original world state.
+	time.real_now_provider = prev_now
+	time.real_offset_provider = prev_off
+	time.system_zone_provider = prev_zone
+	state.time_mode = prev_mode
+	time.date_offset_days = prev_offset
+	state.custom_year = prev_custom[0]
+	state.custom_month = prev_custom[1]
+	state.custom_day = prev_custom[2]
+	state.custom_hour = prev_custom[3]
+	state.custom_minute = prev_custom[4]
+	state.custom_second = prev_custom[5]
+	state.utc_offset_minutes = prev_custom[6]
+	time.custom_offset_explicit = prev_custom[7]
+	w._season = prev_season
+	w._season_auto = prev_season_auto
+	w._day_auto = prev_day_auto
+	w.world_state.set_day_phase(prev_day_phase)
+	w._day_progress = prev_day_progress
+	time.reset_cycle_floor(w._season, w._season_auto, w._season_progress_for_sky())
+	w._day_events_key = ""
+	w._apply_environment()
+	w.simulation_paused = prev_paused
+	w.record_object_history = prev_history
+	w.persistence_enabled = prev_persist

@@ -4371,18 +4371,34 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 		var target_noon := SkyMath.julian_date(int(target[0]), int(target[1]), int(target[2]), 12, 0, 0.0, 0)
 		time.live_preview_shift_days = target_noon - base_noon
 		return
+	_clear_sky_date_preview()
+	_commit_hybrid_date_offset(clamped)
+	if _refresh_day_light(true):
+		_apply_light_change()
+	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
+		view_mode.apply_sky_mode()
+
+
+## Clears a running Sky Date scrub preview without touching authoritative state.
+func _clear_sky_date_preview() -> void:
 	var was_previewing := _sky_date_preview_active
 	_sky_date_preview_active = false
 	_sky_date_preview_base_date = []
 	_sky_date_preview_start_mode = ""
-	time.live_preview_shift_days = 0.0
+	sky_state.time.live_preview_shift_days = 0.0
 	if was_previewing:
 		_notify_sky_date_bar_preview_ended()
+
+
+## Switches into "real_date_game_time" at `offset_days`, resets the day-clock
+## floor, drops any frozen instant, and publishes the target date's Sun events.
+func _commit_hybrid_date_offset(offset_days: int) -> void:
+	var time := sky_state.time
 	if sky_state.time_mode != "real_date_game_time":
 		sky_state.time_mode = "real_date_game_time"
 		if persistence_enabled:
 			_save_sky_preference()
-	time.date_offset_days = clamped
+	time.date_offset_days = clampi(offset_days, -3660, 3660)
 	_sky_pref_source_key = _sky_preference_source_key()
 	time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	if time.time_paused:
@@ -4391,10 +4407,51 @@ func set_sky_date_offset(offset_days: int, defer_sun_events := false) -> void:
 		time.drop_frozen()
 	_day_events_key = ""
 	_ensure_day_events()
-	if _refresh_day_light(true):
-		_apply_light_change()
+
+
+## Moves the sky to an exact UTC Julian Date as one undoable step (explicit
+## tap from the Celestial Atlas). Uses "real_date_game_time" with the matching
+## `date_offset_days`, manual mode, and the phase derived from the instant via
+## `_land_manual_on_jd`. Refuses paused simulation, non-finite / out-of-range
+## instants and phase "day".
+func go_to_sky_instant(jd_utc: float) -> bool:
+	if simulation_paused or not is_finite(jd_utc):
+		return false
+	var time := sky_state.time
+	var offset_min := time.hybrid_offset_minutes_at_jd(jd_utc)
+	var target_fields := SkyMath.calendar_from_julian_date(jd_utc + float(offset_min) / 1440.0)
+	var target_year := int(target_fields["year"])
+	if target_year < SunMoon.SUPPORTED_YEAR_MIN or target_year > SunMoon.SUPPORTED_YEAR_MAX:
+		return false
+	var target_date := [target_year, int(target_fields["month"]), int(target_fields["day"])]
+	var today := time.local_today_date()
+	var offset_days := roundi(SkyTime._date_noon_jd(target_date) - SkyTime._date_noon_jd(today))
+	if absi(offset_days) > 3660:
+		return false
+	var sun := SunMoon.sun_state(jd_utc, sky_state.latitude_deg, sky_state.longitude_deg)
+	var ahead := SunMoon.sun_state(jd_utc + 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
+	var behind := SunMoon.sun_state(jd_utc - 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
+	var rising := float(ahead["alt_deg"]) >= float(behind["alt_deg"])
+	var target_phase := DayLight.derive_phase(float(sun["alt_deg"]), rising)
+	if target_phase == "day" or target_phase not in WorldState.DAY_PHASES:
+		return false
+	_flush_pending_fresh_sky_save()
+	var before := HistoryState.capture(self)
+	_clear_sky_date_preview()
+	_commit_hybrid_date_offset(offset_days)
+	_day_auto = false
+	world_state.set_day_phase(target_phase)
+	time.clock_mode = "manual"
+	_land_manual_on_jd(jd_utc)
+	_day_progress = time.progress_for_jd(jd_utc)
+	time.set_clock_progress(_day_progress)
+	_apply_environment()
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
 		view_mode.apply_sky_mode()
+	if record_object_history:
+		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+	_request_save()
+	return true
 
 
 ## Back to Today: the hybrid source at zero session offset.

@@ -1123,6 +1123,17 @@ func offset_at_jd(jd_utc: float) -> int:
 	return utc_offset_minutes
 
 
+## Civil offset (minutes) that "real_date_game_time" applies at `jd_utc`
+## (mirrors `_panel_dst_uses_eu_rule` / `offset_at_jd` for that mode
+## without mutating `time_mode`).
+func hybrid_offset_minutes_at_jd(jd_utc: float) -> int:
+	if real_offset_provider.is_valid():
+		return _system_offset_minutes_at_unix((jd_utc - SkyMath.UNIX_EPOCH_JD) * 86400.0)
+	if (game_dst_eu and utc_offset_minutes in [60, 120]) or _is_eu_central_zone(_system_zone_dict()):
+		return eu_dst_offset_minutes_at_jd(jd_utc)
+	return utc_offset_minutes
+
+
 func anchor_progress(phase: String) -> float:
 	return float(ANCHOR_PROGRESS.get(phase, ANCHOR_PROGRESS["day"]))
 
