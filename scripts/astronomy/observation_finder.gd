@@ -58,6 +58,8 @@ var _done := true
 var _result: Dictionary = {}
 var _day_best_score := -1.0
 var _day_best_result: Dictionary = {}
+var _cancel_mutex := Mutex.new()
+var _cancelled := false
 
 
 ## Starts a new incremental search. `civil_day_end_jd` is the UTC JD end of
@@ -82,6 +84,9 @@ func start(id: String, from_jd: float, civil_day_end_jd: float,
 	_result = {}
 	_day_best_score = -1.0
 	_day_best_result = {}
+	_cancel_mutex.lock()
+	_cancelled = false
+	_cancel_mutex.unlock()
 	_done = true
 	if id in UNSEARCHABLE_IDS or CelestialCatalog.entry(id).is_empty():
 		return
@@ -112,6 +117,10 @@ func step(budget_usec := 2000) -> bool:
 		return true
 	var start_usec := Time.get_ticks_usec()
 	while not _done:
+		if is_cancelled():
+			_done = true
+			_result = {}
+			return true
 		if _evaluations >= MAX_EVALUATIONS:
 			_finish_with_day_best_or_empty()
 			return true
@@ -144,6 +153,21 @@ func is_done() -> bool:
 
 func evaluations() -> int:
 	return _evaluations
+
+
+## Thread-safe cooperative cancellation (used when leaving the Planetarium
+## or changing targets while a WorkerThreadPool search is running).
+func cancel() -> void:
+	_cancel_mutex.lock()
+	_cancelled = true
+	_cancel_mutex.unlock()
+
+
+func is_cancelled() -> bool:
+	_cancel_mutex.lock()
+	var c := _cancelled
+	_cancel_mutex.unlock()
+	return c
 
 
 func _offset_at_jd(jd_utc: float) -> int:

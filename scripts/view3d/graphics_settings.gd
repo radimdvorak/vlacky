@@ -102,6 +102,7 @@ static func sky_defaults() -> Dictionary:
 		# object names after a tap (default off: picture-only play).
 		"compass": true,
 		"names_enabled": false,
+		"celestial_markers_mode": "off",
 		# Etapa IV-D: spoken Czech names, default off (the player
 		# loads nothing until a parent switches it on).
 		"voice_enabled": false,

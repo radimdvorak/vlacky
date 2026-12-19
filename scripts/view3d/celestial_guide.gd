@@ -1,0 +1,333 @@
+extends RefCounted
+## Owns Celestial Atlas runtime state for SkyExplorer: target id, cached
+## resolver states, lazy ephemeris planet batch, lazy thumbnail textures
+## and marker fade/settle animations. Does zero work per frame when markers
+## are off, the atlas is closed and no target is set.
+
+const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd")
+const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
+const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
+const Planets := preload("res://scripts/astronomy/planets.gd")
+const SkyState := preload("res://scripts/astronomy/sky_state.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+
+const ATLAS_TEX_DIR := "res://data/astronomy/atlas/"
+const REFRESH_INTERVAL_MSEC := 200
+const BATCH_INTERVAL_JD := 60.0 / 86400.0
+const BATCH_MIN_INTERVAL_MSEC := 250
+const BATCH_JUMP_JD := 3600.0 / 86400.0
+const MARKER_FADE_SECONDS := 0.30
+const SETTLE_SECONDS := 0.35
+
+var target_id := ""
+var states_list: Array = []
+var states_by_id: Dictionary = {}
+var previous_label_sides: Dictionary = {}
+var marker_fade := 1.0
+var settle_timer := 0.0
+var last_drawn_markers: Array = []
+
+## Cheap diagnostic/test counters.
+var resolve_calls := 0
+var planet_batch_samples := 0
+
+var _planet_batch: Array = []
+var _batch_jd := NAN
+var _batch_lat := NAN
+var _batch_lon := NAN
+var _batch_msec := -1000000
+var _last_refresh_msec := -1000000
+var _last_refresh_jd := NAN
+var _last_refresh_weather := ""
+var _last_refresh_phase := ""
+var _textures: Dictionary = {}
+var _textures_loaded := false
+
+## Background ObservationFinder task state (Main._day_prefetch_task pattern).
+var _finder: ObservationFinder = null
+var _finder_task := 0
+var _finder_generation := 0
+var _finder_target_id := ""
+var _finder_state := "idle" # "idle"|"searching"|"found"|"none"|"weather"
+var _finder_result: Dictionary = {}
+var _finder_holder: Dictionary = {}
+
+
+func markers_mode(sky_state) -> String:
+	if sky_state == null:
+		return "off"
+	var m := str(sky_state.celestial_markers_mode)
+	return m if m in SkyState.MARKER_MODES else "off"
+
+
+func cycle_markers_mode(sky_state) -> String:
+	if sky_state == null:
+		return "off"
+	var cur := markers_mode(sky_state)
+	var next := "off"
+	match cur:
+		"off":
+			next = "symbols"
+		"symbols":
+			next = "names"
+		_:
+			next = "off"
+	sky_state.celestial_markers_mode = next
+	previous_label_sides.clear()
+	return next
+
+
+func is_needed(sky_state, atlas_open: bool) -> bool:
+	return markers_mode(sky_state) != "off" or atlas_open or not target_id.is_empty()
+
+
+func set_target(id: String) -> void:
+	var valid := not id.is_empty() and not CelestialCatalog.entry(id).is_empty()
+	var next := id if valid else ""
+	if next != target_id:
+		target_id = next
+		settle_timer = SETTLE_SECONDS if not target_id.is_empty() else 0.0
+		cancel_finder()
+		_last_refresh_msec = -1000000
+
+
+func clear_target() -> void:
+	if target_id.is_empty():
+		cancel_finder()
+		return
+	target_id = ""
+	settle_timer = 0.0
+	cancel_finder()
+
+
+func start_marker_fade_in() -> void:
+	marker_fade = 0.0
+
+
+func advance_animations(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	if marker_fade < 1.0:
+		marker_fade = minf(1.0, marker_fade + delta / MARKER_FADE_SECONDS)
+	if settle_timer > 0.0:
+		settle_timer = maxf(0.0, settle_timer - delta)
+
+
+func settle_progress() -> float:
+	if settle_timer <= 0.0:
+		return 1.0
+	return clampf(1.0 - settle_timer / SETTLE_SECONDS, 0.0, 1.0)
+
+
+func state_of(id: String) -> Dictionary:
+	return states_by_id.get(id, {})
+
+
+## Refreshes cached states when needed. Between 200 ms steps the cached
+## directions stay unchanged (earth rotation in 200 ms is ~0.0008 deg,
+## sub-pixel even at minimum FOV). Planet ephemeris batches refresh at
+## most once per 60 s of sky time and 250 ms real time, or on jumps.
+func refresh(sky, atlas_open: bool, force := false) -> bool:
+	if sky == null or sky.state == null:
+		return false
+	if not is_needed(sky.state, atlas_open):
+		return false
+	var snap: Dictionary = sky.atlas_context()
+	var jd := float(snap.get("jd_utc", NAN))
+	if not is_finite(jd):
+		return false
+	var now := Time.get_ticks_msec()
+	var weather := str(snap.get("weather", "clear"))
+	var phase := str(snap.get("day_phase", "day"))
+	var jumped := not is_finite(_last_refresh_jd) or absf(jd - _last_refresh_jd) > BATCH_JUMP_JD \
+		or weather != _last_refresh_weather or phase != _last_refresh_phase
+	if not force and not jumped and not states_list.is_empty() and now - _last_refresh_msec < REFRESH_INTERVAL_MSEC:
+		return false
+	var lat := float(snap.get("lat_deg", 49.0))
+	var lon := float(snap.get("lon_deg", 16.0))
+	var batch_jump := _planet_batch.is_empty() or not is_finite(_batch_jd) \
+		or jd < _batch_jd or absf(jd - _batch_jd) > BATCH_JUMP_JD \
+		or absf(lat - _batch_lat) > 1.0e-9 or absf(lon - _batch_lon) > 1.0e-9
+	var batch_stale := absf(jd - _batch_jd) >= BATCH_INTERVAL_JD
+	var batch_due := now - _batch_msec >= BATCH_MIN_INTERVAL_MSEC
+	if batch_jump or (batch_stale and batch_due):
+		_planet_batch = Planets.all_planets(jd, lat, lon, true)
+		planet_batch_samples += 1
+		_batch_jd = jd
+		_batch_lat = lat
+		_batch_lon = lon
+		_batch_msec = now
+	var ctx := CelestialResolver.context_live(snap, _planet_batch)
+	states_list = CelestialResolver.resolve_all(ctx)
+	states_by_id.clear()
+	for entry in states_list:
+		var d: Dictionary = entry
+		states_by_id[str(d["id"])] = d
+	resolve_calls += 1
+	_last_refresh_msec = now
+	_last_refresh_jd = jd
+	_last_refresh_weather = weather
+	_last_refresh_phase = phase
+	return true
+
+
+## Lazy thumbnail loading (only when the atlas first opens).
+func ensure_pictures() -> void:
+	if _textures_loaded:
+		return
+	_textures_loaded = true
+	for entry in CelestialCatalog.entries():
+		var key := str(entry["picture"])
+		var path := ATLAS_TEX_DIR + key + ".png"
+		var tex := ResourceLoader.load(path, "Texture2D") as Texture2D
+		if tex != null:
+			_textures[key] = tex
+
+
+func picture_for(id: String) -> Texture2D:
+	if not _textures_loaded:
+		return null
+	var entry := CelestialCatalog.entry(id)
+	if entry.is_empty():
+		return null
+	return _textures.get(str(entry["picture"]), null)
+
+
+func release_pictures() -> void:
+	_textures.clear()
+	_textures_loaded = false
+
+
+func textures_loaded() -> bool:
+	return _textures_loaded
+
+
+func reset_on_exit() -> void:
+	cancel_finder()
+	clear_target()
+	release_pictures()
+	previous_label_sides.clear()
+	last_drawn_markers.clear()
+	states_list.clear()
+	states_by_id.clear()
+	_planet_batch.clear()
+	_batch_jd = NAN
+	_last_refresh_jd = NAN
+	_last_refresh_msec = -1000000
+	marker_fade = 1.0
+
+
+## --- Background Good Time search (WorkerThreadPool) ---
+
+func finder_state() -> String:
+	return _finder_state
+
+
+func finder_result() -> Dictionary:
+	return _finder_result.duplicate()
+
+
+func finder_target_id() -> String:
+	return _finder_target_id
+
+
+func finder_active() -> bool:
+	return _finder_task != 0
+
+
+func start_finder(id: String, sky) -> void:
+	cancel_finder()
+	if sky == null or sky.state == null or id.is_empty():
+		return
+	var st := state_of(id)
+	if str(st.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		_finder_state = "idle"
+		return
+	if bool(st.get("weather_faint", false)):
+		_finder_state = "weather"
+		return
+	if id in ObservationFinder.UNSEARCHABLE_IDS:
+		_finder_state = "none"
+		return
+	var snap: Dictionary = sky.atlas_context()
+	var jd := float(snap.get("jd_utc", NAN))
+	if not is_finite(jd):
+		_finder_state = "none"
+		return
+	var lat := float(snap.get("lat_deg", 49.0))
+	var lon := float(snap.get("lon_deg", 16.0))
+	var style := str(snap.get("style_preset", "storybook"))
+	var time = sky.state.time
+	var use_eu: bool = time.clock_use_eu_dst()
+	var off_min: int = time.offset_at_jd(jd)
+	var fields := SkyMath_date_fields(jd, off_min)
+	var win := SunMoon.civil_day_window_jd(int(fields[0]), int(fields[1]), int(fields[2]), off_min, use_eu)
+	var catalog = snap.get("catalog", null)
+	var moon_style := str(sky.state.moon_style)
+
+	_finder_generation += 1
+	var gen := _finder_generation
+	var finder := ObservationFinder.new()
+	finder.start(id, jd, float(win["end_jd_utc"]), lat, lon, style, {
+		"utc_offset_minutes": off_min,
+		"use_eu_dst": use_eu,
+		"moon_style": moon_style,
+		"catalog": catalog,
+	})
+	_finder = finder
+	_finder_target_id = id
+	_finder_result = {}
+	_finder_state = "searching"
+	var holder := {"generation": gen, "result": {}, "done": false, "cancelled": false}
+	_finder_holder = holder
+	_finder_task = WorkerThreadPool.add_task(func() -> void:
+		while not finder.is_done() and not finder.is_cancelled():
+			if finder.step(4000):
+				break
+		holder["cancelled"] = finder.is_cancelled()
+		holder["result"] = finder.result() if not finder.is_cancelled() else {}
+		holder["done"] = true
+	, false, "atlas_finder")
+
+
+func pump_finder() -> bool:
+	if _finder_task == 0:
+		return false
+	if not WorkerThreadPool.is_task_completed(_finder_task):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_finder_task)
+	var holder := _finder_holder
+	var gen := int(holder.get("generation", -1))
+	_finder_task = 0
+	_finder = null
+	_finder_holder = {}
+	if gen != _finder_generation or bool(holder.get("cancelled", false)):
+		return false
+	var res: Dictionary = holder.get("result", {})
+	if res.is_empty():
+		_finder_result = {}
+		_finder_state = "none"
+	else:
+		_finder_result = res.duplicate()
+		_finder_state = "found"
+	return true
+
+
+func cancel_finder() -> void:
+	_finder_generation += 1
+	if _finder != null:
+		_finder.cancel()
+	if _finder_task != 0:
+		WorkerThreadPool.wait_for_task_completion(_finder_task)
+		_finder_task = 0
+	_finder = null
+	_finder_holder = {}
+	_finder_result = {}
+	_finder_target_id = ""
+	_finder_state = "idle"
+
+
+static func SkyMath_date_fields(jd_utc: float, offset_minutes: int) -> Array:
+	var SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+	var f := SkyMath.calendar_from_julian_date(jd_utc + float(offset_minutes) / 1440.0)
+	return [int(f["year"]), int(f["month"]), int(f["day"])]

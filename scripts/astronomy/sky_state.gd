@@ -41,6 +41,10 @@ var milky_way_style := ""
 ## small Czech name after a selection off by default (picture-only).
 var compass := true
 var names_enabled := false
+## Celestial Atlas marker overlay preference ("off"|"symbols"|"names"),
+## independent of constellations and parent `names_enabled`.
+const MARKER_MODES := ["off", "symbols", "names"]
+var celestial_markers_mode := "off"
 ## Spoken Czech object names (Etapa IV-D), default OFF: nothing is
 ## loaded or played until a parent switches it on (panel Obloha).
 var voice_enabled := false
@@ -186,6 +190,7 @@ func to_dict() -> Dictionary:
 		"planets_enabled": planets_enabled,
 		"compass": compass,
 		"names_enabled": names_enabled,
+		"celestial_markers_mode": celestial_markers_mode,
 		"voice_enabled": voice_enabled,
 		"milky_way_style": milky_way_style,
 		"constellation_lines_mode": constellation_lines_mode,
@@ -227,6 +232,8 @@ func from_dict(values: Dictionary) -> void:
 		compass = values["compass"]
 	if values.get("names_enabled") is bool:
 		names_enabled = values["names_enabled"]
+	if values.get("celestial_markers_mode", "") in MARKER_MODES:
+		celestial_markers_mode = values["celestial_markers_mode"]
 	if values.get("voice_enabled") is bool:
 		voice_enabled = values["voice_enabled"]
 	# "" clears the override back to the style-preset mapping.
