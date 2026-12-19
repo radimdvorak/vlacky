@@ -26,7 +26,7 @@ A calm children's game (inspired by Pok Pok): free building and discovery with n
 - At the start, on an important finding, a change of approach or a blocker: 1–2 sentences. An investigation's conclusion with `file:line`; do not copy dumps, code or logs into chat.
 - A helper agent posts status only on an important finding, a change of approach or a blocker. Final report: result, files, branch and commit SHA (for work without changes, the verified revision), tests and measurements, open risks and unverified items.
 - The lead summarizes reports; the user does not get the same report from every agent. At the end of a reply, briefly state the result, verification and open risk. Do not conceal failures or verification that was not performed.
-- **Language (permanent standard):** agent-to-agent communication (briefs, delegation, statuses, handoff and review reports) and developer documentation are in English; game texts, user documentation, `CHANGELOG.md`, the lead's communication with the user and final reports to the user are in Czech; `README.md` and `PRIVACY.md` are bilingual Czech/English. Details: [work/ai-workflow.md](work/ai-workflow.md) §3.7 “Language”.
+- **Language (permanent standard):** agent-to-agent communication (briefs, delegation, statuses, handoff and review reports) and developer documentation are in English; game texts, user documentation, `CHANGELOG.md`, the lead's communication with the user and final reports to the user are in Czech; `README.md`, `PRIVACY.md` and the player guide are bilingual Czech/English. Details: [work/ai-workflow.md](work/ai-workflow.md) §3.7 “Language”.
 
 ## Delegation and isolation
 
@@ -37,7 +37,7 @@ A calm children's game (inspired by Pok Pok): free building and discovery with n
 
 ## Documentation
 
-- `README.md` (bilingual Czech/English): introduction, installation, saving, development commands; no history or test counts. `docs/hrani.md`: controls and game elements, without “doplněk” (addendum) paragraphs.
+- `README.md` (bilingual Czech/English): introduction, installation, saving, development commands; no history or test counts. `docs/hrani.md` (Czech): controls and game elements, without “doplněk” (addendum) paragraphs; `docs/how-to-play.md`: its shorter English counterpart, updated in the same change.
 - `PRIVACY.md` (Czech and English): on every change to data sent or to network features. `PLAN.md`: only upcoming things, remove a finished item. `CHANGELOG.md`: see below.
 - `ARCHITECTURE.md`: on a change of subsystem boundaries, entry points or `world_store.VERSION`, in the same commit.
 - Maintenance of AI instructions: see [work/ai-workflow.md](work/ai-workflow.md) §4 (history + consolidation, metrics for both roles in `work/maintenance-viii.md`).
