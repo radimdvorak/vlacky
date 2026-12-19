@@ -445,6 +445,15 @@ static func _telescope_checks(check: Callable) -> void:
 						+ absf(float(disc["pole_dec_deg"]) - float(ref_d["pole_dec_deg"]))
 					check.call(err_pole <= 0.02,
 						"%s pole RA/Dec within 0.02 deg (sum err %.5f, got %.4f/%.4f want %.4f/%.4f)" % [tag, err_pole, float(disc["pole_ra_deg"]), float(disc["pole_dec_deg"]), float(ref_d["pole_ra_deg"]), float(ref_d["pole_dec_deg"])])
+			if key in ["uranus", "neptune"] and ref_d.get("apmag", null) != null:
+				# Outer-planet magnitudes are held tighter than the
+				# global 0.20 mag contract: Neptune uses the
+				# time-dependent Mallama & Hilton Eq. 16 constant
+				# (max fixture err ~0.015 mag after the fix, was 0.13).
+				var vmag_o := float(Planets.planet_state(key, jd, lat, lon).get("vmag", 99.0))
+				var err_mag_o := absf(vmag_o - float(ref_d["apmag"]))
+				check.call(err_mag_o <= 0.05,
+					"%s magnitude within 0.05 of Horizons APmag (err %.3f, got %.3f want %.3f)" % [tag, err_mag_o, vmag_o, float(ref_d["apmag"])])
 			if ref_d["illu_pct"] != null:
 				var err_illum := absf(float(disc["illuminated_fraction"]) - float(ref_d["illu_pct"]) / 100.0)
 				if key == "venus":

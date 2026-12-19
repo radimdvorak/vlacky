@@ -369,6 +369,9 @@ static func _wrap180_deg(angle_deg: float) -> float:
 ## port (VisualMagnitude / SaturnMagnitude): polynomial in phase angle
 ## plus 5*log10(heliocentric * geocentric distance); Saturn adds the
 ## ring-tilt term from its geocentric J2000 ecliptic latitude/longitude.
+## One deliberate deviation from the port: Neptune's constant is the
+## time-dependent V1(0) of Mallama & Hilton Eq. 16 (see below), not
+## Astronomy Engine's fixed -6.87.
 static func _visual_mag(body_key: String, phase_deg: float, helio_dist_au: float,
 		geo_dist_au: float, geo_ecl_lon_deg: float, geo_ecl_lat_deg: float,
 		jd_tt: float) -> float:
@@ -413,7 +416,18 @@ static func _visual_mag(body_key: String, phase_deg: float, helio_dist_au: float
 			c0 = -7.19
 			c1 = 0.25
 		"neptune":
-			c0 = -6.87
+			# Mallama & Hilton (2018) Eq. 16: Neptune's V1(0) is
+			# time-dependent (the planet brightened ~1980-2000, then a
+			# plateau; Eq. 17's post-2000 constant is -7.00). This
+			# replaces Astronomy Engine's constant -6.87, which reads
+			# ~0.13 mag too faint after 2000 against Horizons APmag.
+			var t_year := 2000.0 + (jd_tt - 2451545.0) / 365.25
+			if t_year < 1980.0:
+				c0 = -6.89
+			elif t_year <= 2000.0:
+				c0 = -6.89 - 0.0054 * (t_year - 1980.0)
+			else:
+				c0 = -7.00
 		_:
 			return 0.0
 	var x := phase_deg / 100.0

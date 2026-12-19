@@ -47,6 +47,11 @@ fázové křivky Mallama & Hiltona (2018) (polynom ve fázovém úhlu plus
 5*log10(součin helio- a geocentrické vzdálenosti); větev pro Venuši nad
 163,6° fázového úhlu) včetně Schlyterovy aproximace náklonu prstenců
 Saturnu (`SaturnMagnitude`). V `planets.gd` odpovídá funkci `_visual_mag`.
+Jediná záměrná odchylka od portu: konstanta V1(0) Neptunu je časově
+závislá podle Mallama & Hilton (2018) Eq. 16 (−6,89 před rokem 1980,
+−6,89 − 0,0054·(rok − 1980) v letech 1980–2000, −7,00 po roce 2000),
+nikoli pevná −6,87 z Astronomy Engine; proti Horizons APmag tím chyba
+klesá z ~0,13 mag na setiny magnitudy.
 Iterativní korekce světelného času
 dolní větve je v `planets.gd` provedena tříprůchodovou aproximací
 stejného principu jako `Astronomy_CorrectLightTravel` v originálu.

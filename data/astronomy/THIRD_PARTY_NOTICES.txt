@@ -35,7 +35,9 @@ Visualization Studio.
 Astronomy Engine (polohový model planet a magnitudy v astronomickém režimu oblohy)
 Port zkrácené řady VSOP87 (heliocentrické polohy Merkur–Neptun) a vzorců
 vizuální magnitudy (Mallama & Hilton 2018, včetně členu prstenců Saturnu)
-z knihovny Astronomy Engine od Dona Crosse. Licence MIT – plný text
+z knihovny Astronomy Engine od Dona Crosse; jediná odchylka je časově
+závislá konstanta V1(0) Neptunu podle Mallama & Hilton Eq. 16, místo
+pevné hodnoty Astronomy Engine. Licence MIT – plný text
 i copyright (c) 2019-2025 Don Cross <cosinekitty@gmail.com> jsou uvedeny
 v předchozí položce tohoto souboru. Součástí je i port funkce JupiterMoons
 (Galileovy měsíce Io–Callisto, analytická teorie IMCCE L1) pro dalekohled;
