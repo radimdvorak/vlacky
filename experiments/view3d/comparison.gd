@@ -2553,13 +2553,17 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			await _sky_explorer_frames(10)
 			var tel_node = explorer.telescope()
 			var snap_t: Dictionary = tel_node.snapshot() if tel_node != null else {}
+			if sky_explorer_scenario in ["atlas_telescope_uranus", "atlas_telescope_neptune_true"] \
+					and not bool(snap_t.get("outer_point_visible_in_eyepiece", false)):
+				push_error("%s: outer planet point/disc not visible inside the eyepiece at sampling time (snap=%s)" % [sky_explorer_scenario, str(snap_t)])
+				return false
 			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
 			_sky_explorer_info["target_id"] = tel_id
 			_sky_explorer_info["target_alt_deg"] = snappedf(float(st_t.get("alt_deg", 0.0)), 0.1)
 			# Compact telescope evidence only: the full snapshot travels in
 			# telescope_end (finalize); duplicating both overflows the
 			# 1024-byte logcat line on Android.
-			_sky_explorer_info["telescope"] = {"active": bool(snap_t.get("active", false)), "target_id": str(snap_t.get("target_id", "")), "sun_blocked": bool(snap_t.get("sun_blocked", true)), "detail": bool(snap_t.get("detail", false)), "detail_body": str(snap_t.get("detail_body", "")), "detail_toggle": str(snap_t.get("detail_toggle", ""))}
+			_sky_explorer_info["telescope"] = {"active": bool(snap_t.get("active", false)), "target_id": str(snap_t.get("target_id", "")), "sun_blocked": bool(snap_t.get("sun_blocked", true)), "detail": bool(snap_t.get("detail", false)), "detail_body": str(snap_t.get("detail_body", "")), "detail_toggle": str(snap_t.get("detail_toggle", "")), "outer_point_visible_in_eyepiece": bool(snap_t.get("outer_point_visible_in_eyepiece", false))}
 			_sky_explorer_info["ok"] = bool(_sky_explorer_info["atlas_was_opened"]) and bool(snap_t.get("active", false)) and not bool(snap_t.get("sun_blocked", true)) and str(snap_t.get("target_id", "")).contains(tel_id.trim_prefix("planet:"))
 		"telescope_moon", "telescope_jupiter", "telescope_saturn_detail":
 			var kind := "moon" if sky_explorer_scenario == "telescope_moon" else "planet"
@@ -2768,6 +2772,11 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 		if tel != null:
 			_sky_explorer_info["telescope_end"] = tel.snapshot()
 			_sky_explorer_info["eyepiece_bright"] = _eyepiece_bright_samples(tel)
+			if sky_explorer_scenario in ["atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
+				var end_ok := bool((_sky_explorer_info["telescope_end"] as Dictionary).get("outer_point_visible_in_eyepiece", false))
+				_sky_explorer_info["ok"] = bool(_sky_explorer_info.get("ok", false)) and end_ok
+				if not end_ok:
+					push_error("%s: outer planet point/disc not visible inside the eyepiece at end sampling" % sky_explorer_scenario)
 	if sky_explorer_scenario.begins_with("atlas_") and explorer != null:
 		var guide_f = explorer.guide() if explorer.has_method("guide") else null
 		var snap_f: Dictionary = explorer.snapshot()

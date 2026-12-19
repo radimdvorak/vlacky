@@ -553,8 +553,8 @@ try {
                 if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active)) { throw "Atlas telescope did not open: $directory" }
                 if ($SkyExplorerScenario -eq 'atlas_telescope_true' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.detail -or -not $explorerInfo.telescope.detail_toggle)) { throw "Atlas telescope (true view) did not open with the detail toggle: $directory" }
                 if ($SkyExplorerScenario -eq 'telescope_free' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.target_id -ne '' -or $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_toggle -ne '')) { throw "Free telescope did not open without a target and without the toggle: $directory" }
-                if ($SkyExplorerScenario -eq 'atlas_telescope_uranus' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_body -ne 'uranus')) { throw "Atlas telescope (Uranus) did not open in the detail: $directory" }
-                if ($SkyExplorerScenario -eq 'atlas_telescope_neptune_true' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_toggle -ne 'neptune')) { throw "Atlas telescope (Neptune, true view) did not open with the toggle: $directory" }
+                if ($SkyExplorerScenario -eq 'atlas_telescope_uranus' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_body -ne 'uranus' -or -not $explorerInfo.telescope.outer_point_visible_in_eyepiece)) { throw "Atlas telescope (Uranus) did not open in the detail with its disc in the eyepiece: $directory" }
+                if ($SkyExplorerScenario -eq 'atlas_telescope_neptune_true' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_toggle -ne 'neptune' -or -not $explorerInfo.telescope.outer_point_visible_in_eyepiece)) { throw "Atlas telescope (Neptune, true view) did not open with the toggle and point in eyepiece: $directory" }
                 if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true', 'atlas_telescope_uranus', 'atlas_telescope_neptune_true', 'telescope_free')) {
                     # Own evidence for the eyepiece blank check below: the
                     # target sat above the horizon, bright samples were
@@ -568,6 +568,7 @@ try {
                     # no target/no toggle above, not a bright sample.
                     if ($SkyExplorerScenario -ne 'telescope_free' -and [int]$explorerInfo.eyepiece_bright -lt 1) { throw "Telescope eyepiece drew nothing bright (eyepiece_bright=$($explorerInfo.eyepiece_bright)): $directory" }
                     if ($null -eq $explorerInfo.telescope_end -or $explorerInfo.telescope_end.sun_blocked) { throw "Telescope shutter was closed (sun blocked) when the eyepiece was sampled: $directory" }
+                    if ($SkyExplorerScenario -in @('atlas_telescope_uranus', 'atlas_telescope_neptune_true') -and -not $explorerInfo.telescope_end.outer_point_visible_in_eyepiece) { throw "Outer planet was not visible in the eyepiece at end sampling (outer_point_visible_in_eyepiece): $directory" }
                 }
             }
         }
