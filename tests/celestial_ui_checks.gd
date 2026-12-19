@@ -202,11 +202,12 @@ static func _atlas_layout_sizes_checks(check: Callable) -> void:
 		"Atlas layout portrait scale 1.5 without selection: no strip, every tile inside the card")
 
 
-static func _touch(index: int, pos: Vector2, pressed: bool) -> InputEventScreenTouch:
+static func _touch(index: int, pos: Vector2, pressed: bool, canceled := false) -> InputEventScreenTouch:
 	var ev := InputEventScreenTouch.new()
 	ev.index = index
 	ev.position = pos
 	ev.pressed = pressed
+	ev.canceled = canceled
 	return ev
 
 
@@ -498,37 +499,70 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		and str(ex.telescope().detail_body) == "saturn",
 		"Saturn atlas hand-over enters telescope detail view")
 	if saturn_ok:
-		# A.2: Detail opened from atlas keeps tracking Saturn after exit_detail even if _explorer.selected is empty.
+		# A.2: a detail opened straight from the atlas leaves to the
+		# sky with the atlas open again on one Back (no stop at the
+		# true-view dot); the guide target survives.
 		ex._clear_selection()
 		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open()
+			and guide.target_id == "planet:saturn",
+			"One Back from atlas-opened Saturn detail closes the telescope and reopens the atlas")
+		# Reopen from the atlas, then drive the rim toggle with real
+		# touch events through ViewMode._input: detail -> true view
+		# at the derived full-eyepiece field -> detail again.
+		check.call(ex.open_telescope_for_atlas("planet:saturn") and ex.telescope().detail_active,
+			"Saturn detail reopens from the atlas for the toggle flow")
+		ex.update_camera(0.0)
+		var toggle_rect_s: Rect2 = ex.telescope().detail_toggle_rect()
+		check.call(ex.telescope().detail_toggle_body() == "saturn"
+			and toggle_rect_s.size.x >= 64.0
+			and Rect2(Vector2.ZERO, ex._size).encloses(toggle_rect_s),
+			"Detail toggle offered for Saturn, >= 64 px and fully on screen (%s)" % str(toggle_rect_s))
+		vm._input(_touch(50, toggle_rect_s.get_center(), true))
+		vm._input(_touch(50, toggle_rect_s.get_center(), false))
 		check.call(ex._telescope_on() and not ex.telescope().detail_active
 			and ex.telescope().target_id == "planet:saturn",
-			"First Back from Saturn detail keeps tracking Saturn even with empty _explorer.selected")
-		# Atlas planet hand-over uses the catalog 0.8 deg field in the
-		# real view (not the 1.5 deg default): pinch out widens it, a
-		# pinch in clamps at the minimum, and the first pinch in at the
-		# minimum flows into the planet detail as before.
-		check.call(absf(ex.telescope().field_deg - 0.8) < 0.001,
-			"Real view after Saturn detail uses the catalog 0.8 deg field (got %.3f)" % ex.telescope().field_deg)
+			"Toggle touch from the detail returns to the true view tracking Saturn")
+		check.call(absf(ex.telescope().field_deg - ex.telescope().full_eyepiece_field_deg()) < 0.001
+			and absf(ex.telescope().full_eyepiece_field_deg() - 0.8) < 0.01,
+			"Atlas hand-over field is the derived full-eyepiece limit (got %.3f)" % ex.telescope().field_deg)
 		var geo_full: Dictionary = ex.telescope().eyepiece_geometry(1.5)
 		check.call(absf(float(ex.telescope().eyepiece_geometry()["diameter"]) - float(geo_full["diameter"])) < 1.0,
 			"The planet field keeps the full-size eyepiece")
 		ex.update_camera(0.0)
+		toggle_rect_s = ex.telescope().detail_toggle_rect()
+		vm._input(_touch(51, toggle_rect_s.get_center(), true))
+		vm._input(_touch(51, toggle_rect_s.get_center(), false))
+		check.call(ex.telescope().detail_active and str(ex.telescope().detail_body) == "saturn",
+			"Toggle touch in the true view enters the Saturn detail again")
+		# Back from a toggle-entered detail returns to the true view.
+		ex.handle_go_back()
+		check.call(ex._telescope_on() and not ex.telescope().detail_active
+			and ex.telescope().target_id == "planet:saturn",
+			"Back from the toggle-entered detail returns to the true view")
+		# A.3 pinch: out widens, in stays in the true view down to the
+		# derived limit, and past the limit enters the detail.
 		ex.telescope()._zoom_by(1.5)
-		check.call(absf(ex.telescope().field_deg - 1.2) < 0.001,
-			"Zoom out widens the planet field from 0.8 deg (got %.3f)" % ex.telescope().field_deg)
-		ex.telescope()._zoom_by(0.3)
-		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001 and not ex.telescope().detail_active,
-			"Zoom in clamps at the 0.4 deg minimum without entering detail early (got %.3f)" % ex.telescope().field_deg)
+		check.call(absf(ex.telescope().field_deg - 1.2) < 0.001 and not ex.telescope().detail_active,
+			"Zoom out widens the planet field from the limit (got %.3f)" % ex.telescope().field_deg)
+		ex.telescope()._zoom_by(0.8)
+		check.call(absf(ex.telescope().field_deg - 0.96) < 0.001 and not ex.telescope().detail_active,
+			"Zoom in above the full-eyepiece limit stays in the true view (got %.3f)" % ex.telescope().field_deg)
 		ex.telescope()._zoom_by(0.8)
 		check.call(ex.telescope().detail_active and str(ex.telescope().detail_body) == "saturn",
-			"First zoom in at the 0.4 deg minimum enters Saturn detail")
-		ex.telescope().exit_detail()
-		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001,
-			"Field stays at the 0.4 deg minimum after the detail round trip (got %.3f)" % ex.telescope().field_deg)
+			"Zoom in past the full-eyepiece limit enters the Saturn detail")
+		# Escape takes the same one-step Back path to the true view.
+		var esc_ev := InputEventKey.new()
+		esc_ev.physical_keycode = KEY_ESCAPE
+		esc_ev.pressed = true
+		vm._input(esc_ev)
+		check.call(ex._telescope_on() and not ex.telescope().detail_active
+			and ex.telescope().target_id == "planet:saturn",
+			"Escape from the detail returns to the true view")
 		ex.handle_go_back()
-		check.call(not ex._telescope_on() and vm._atlas_open(),
-			"Second Back from Saturn telescope closes telescope and reopens atlas")
+		check.call(not ex._telescope_on() and vm._atlas_open()
+			and guide.target_id == "planet:saturn" and ex.markers_mode() == prev_mode,
+			"Final Back closes the telescope, reopens the atlas, target and marker mode unchanged")
 
 	# Good Time end-to-end on a below-horizon planet (Jupiter on 2025-11-15 20:00 CET rises later that night):
 	# nothing moves before tap; real tap on result moves sky within 2 s, target becomes visible,
@@ -627,6 +661,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 			"Back from Moon telescope closes telescope and reopens atlas")
 
 	await _review_fixes_checks(runner, check)
+	await _final_package_checks(runner, check, prev_mode)
 
 	# Finder background task is cancelled cleanly on exit: first prove
 	# a worker task is really running (active + searching) before exit.
@@ -1411,6 +1446,240 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	sky = vm.view.astronomical_sky
 	sky.snap_to(w.world_state)
 	await runner.process_frame
+	guide.refresh(sky, true, true)
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
+
+
+## Final-package regressions (P5 E): Sun safety surface, toggle
+## gestures, time invariance, and cab/overview round trips through
+## the atlas telescope. Restores the exit-check fixture at the end.
+static func _final_package_checks(runner, check: Callable, prev_mode: String) -> void:
+	var w = runner._world
+	var vm: ViewMode = w.view_mode
+	var ex: SkyExplorer = vm._explorer
+	var state = w.sky_state
+	var sky = vm.view.astronomical_sky
+	var guide: CelestialGuide = ex.guide()
+	# Sun safety: no telescope button, no toggle, iris closed at the
+	# Sun, and no way into a detail while the iris is closed.
+	state.sky_mode = "astronomical"
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.set_custom_datetime(2026, 7, 15, 20, 35, 0.0, 120)
+	w._day_auto = true
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	ex.select_target("sun", false)
+	guide.refresh(sky, true, true)
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
+	vm._atlas_panel._process(0.0)
+	check.call(str(guide.state_of("sun").get("status", "")) == CelestialResolver.STATUS_VISIBLE,
+		"Sun fixture: Sun visible on 2026-07-15 20:35 CEST (got %s)" % str(guide.state_of("sun").get("status", "")))
+	check.call(vm._atlas_panel.telescope_rect().size.x <= 0.0,
+		"Sun has no telescope button in the atlas strip")
+	var sun_aa: Dictionary = guide.state_of("sun")
+	guide.clear_target()
+	ex._clear_selection()
+	ex.az_deg = float(sun_aa.get("az_deg", 0.0))
+	ex.el_deg = float(sun_aa.get("alt_deg", 0.0))
+	check.call(ex.open_telescope(), "Free telescope opens aimed at the Sun")
+	ex.update_camera(0.0)
+	check.call(bool(ex.telescope().snapshot().get("sun_blocked", false)),
+		"Iris closed while aimed at the Sun")
+	check.call(ex.telescope().detail_toggle_body().is_empty(),
+		"No detail toggle while the iris is closed at the Sun")
+	ex.telescope()._tap(ex._size * 0.5)
+	check.call(not ex.telescope().detail_active, "Tap at the Sun opens no detail")
+	check.call(not ex.telescope().enter_detail("saturn"),
+		"enter_detail refused while the iris is closed")
+	ex.telescope()._zoom_by(0.5)
+	check.call(not ex.telescope().detail_active, "Pinch in at the Sun opens no detail")
+	ex.handle_go_back()
+	check.call(not ex._telescope_on(), "Telescope closes after the Sun safety checks")
+
+	# Time invariance: opening, selecting, finding and leaving never
+	# move the sky; only the tap on the offered result may.
+	state.set_custom_datetime(2025, 8, 15, 20, 0, 0.0, 60)
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.planets_enabled = true
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	var jd_time0: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	guide.start_finder("planet:jupiter", sky)
+	var pump_deadline := Time.get_ticks_msec() + 15000
+	while guide.finder_active() and Time.get_ticks_msec() < pump_deadline:
+		guide.pump_finder(sky)
+		OS.delay_msec(10)
+	guide.pump_finder(sky)
+	var jd_found_t := float(guide.finder_result().get("jd", NAN))
+	check.call(guide.finder_state() == "found" and is_finite(jd_found_t),
+		"Time-invariance fixture: finder found a Jupiter moment")
+	var jd_after_find: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_after_find - jd_time0) < 10.0 / 86400.0
+		and absf(jd_after_find - jd_found_t) > 3600.0 / 86400.0,
+		"Opening/selecting/finding does not move the sky (drift %.1f s)" % absf((jd_after_find - jd_time0) * 86400.0))
+	ex.exit(true)
+	var jd_after_leave: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_after_leave - jd_time0) < 10.0 / 86400.0,
+		"Leaving the Planetarium does not move the sky")
+	check.call(ex.enter(), "Planetarium re-enters for the toggle gesture checks")
+	sky = vm.view.astronomical_sky
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+
+	# Toggle gestures in the true view (Saturn tracked): drag, pinch
+	# (two fingers), cancel and lost release all behave like the
+	# Back button; time does not move.
+	state.set_custom_datetime(2025, 11, 15, 20, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:saturn", false)
+	guide.refresh(sky, true, true)
+	check.call(ex.open_telescope() and not ex.telescope().detail_active
+		and ex.telescope().target_id == "planet:saturn",
+		"True view opens tracked on Saturn for the toggle gestures")
+	var jd_toggle0: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	ex.update_camera(0.0)
+	var tc_g: Vector2 = ex.telescope().detail_toggle_rect().get_center()
+	vm._input(_touch(60, tc_g, true))
+	vm._input(_drag(60, tc_g + Vector2(20, 0), Vector2(20, 0)))
+	vm._input(_touch(60, tc_g + Vector2(20, 0), false))
+	check.call(not ex.telescope().detail_active,
+		"Drag starting on the toggle does not toggle")
+	vm._input(_touch(60, tc_g, true))
+	vm._input(_touch(61, tc_g + Vector2(140, 0), true))
+	vm._input(_drag(61, tc_g + Vector2(180, 0), Vector2(40, 0)))
+	vm._input(_touch(61, tc_g + Vector2(180, 0), false))
+	vm._input(_touch(60, tc_g, false))
+	check.call(not ex.telescope().detail_active,
+		"Pinch (two fingers) starting on the toggle does not toggle")
+	vm._input(_touch(62, tc_g, true))
+	vm._input(_touch(62, tc_g, false, true))
+	check.call(not ex.telescope().detail_active,
+		"Cancelled release on the toggle does not toggle")
+	vm._input(_touch(63, tc_g, true))
+	check.call(not ex.telescope().detail_active,
+		"Toggle press alone (lost release) does not toggle yet")
+	vm._input(_touch(63, tc_g, true))
+	vm._input(_touch(63, tc_g, false))
+	check.call(ex.telescope().detail_active and str(ex.telescope().detail_body) == "saturn",
+		"Toggle works at the first try after a lost toggle release")
+	var jd_toggle1: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_toggle1 - jd_toggle0) < 15.0 / 86400.0,
+		"Toggling the detail does not move the sky (drift %.1f s)" % absf((jd_toggle1 - jd_toggle0) * 86400.0))
+	ex.handle_go_back()
+	check.call(ex._telescope_on() and not ex.telescope().detail_active,
+		"Back from the toggle-entered detail returns to the true view")
+	ex.handle_go_back()
+	check.call(not ex._telescope_on(), "Telescope closed after the toggle gesture checks")
+
+	# Cab round trip: cab -> Planetarium -> atlas telescope -> cab. Needs a
+	# followed vehicle; this fixture has none, so the trip is proven in the
+	# view_ui suite (with a train) instead of failing here.
+	ex.exit(true)
+	await runner.process_frame
+	var cab_subject_g = vm.current_vehicle()
+	var cab_ok_g := false
+	if cab_subject_g != null:
+		vm.set_mode(ViewMode.CAB, cab_subject_g)
+		var cab_guard_g := 0
+		while vm.mode != ViewMode.CAB and cab_guard_g < 480:
+			await runner.process_frame
+			cab_guard_g += 1
+		await runner.process_frame
+		cab_ok_g = vm.mode == ViewMode.CAB
+	if cab_ok_g:
+		var cab_fov_g: float = vm.view.camera.fov
+		var cab_origin_g: Vector3 = vm.view.camera.global_transform.origin
+		check.call(ex.enter(), "Planetarium enters from the cab")
+		if not vm._atlas_open():
+			vm._atlas_panel.open()
+		ex.select_target("planet:saturn", false)
+		check.call(ex.open_telescope_for_atlas("planet:saturn") and ex.telescope().detail_active,
+			"Atlas Saturn detail opens from the cab round trip")
+		ex.handle_go_back()
+		check.call(vm._atlas_open() and not ex._telescope_on(),
+			"One Back from the atlas detail returns to the sky/atlas (cab trip)")
+		ex.exit(true)
+		check.call(not ex.active and vm.mode == ViewMode.CAB and not vm._atlas_open()
+			and absf(vm.view.camera.fov - cab_fov_g) < 0.05
+			and vm.view.camera.global_transform.origin.distance_to(cab_origin_g) < 0.25
+			and w._toolbar.visible,
+			"Cab round trip restores camera, FOV and HUD")
+
+	# Overview round trip: overview -> Planetarium -> atlas -> toggle -> overview.
+	vm.set_mode(ViewMode.LANDSCAPE)
+	var prep_guard_g := 0
+	while vm.preparing and prep_guard_g < 480:
+		await runner.process_frame
+		prep_guard_g += 1
+	await runner.process_frame
+	var ov_fov_g: float = vm.view.camera.fov
+	var ov_origin_g: Vector3 = vm.view.camera.global_transform.origin
+	check.call(ex.enter(), "Planetarium enters from the overview")
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
+	ex.select_target("planet:saturn", false)
+	check.call(ex.open_telescope_for_atlas("planet:saturn") and ex.telescope().detail_active,
+		"Atlas Saturn detail opens from the overview round trip")
+	ex.update_camera(0.0)
+	var tc_ov: Vector2 = ex.telescope().detail_toggle_rect().get_center()
+	vm._input(_touch(64, tc_ov, true))
+	vm._input(_touch(64, tc_ov, false))
+	check.call(ex._telescope_on() and not ex.telescope().detail_active,
+		"Toggle touch returns to the true view (overview trip)")
+	ex.exit(true)
+	check.call(not ex.active and vm.mode == ViewMode.LANDSCAPE and not vm._atlas_open()
+		and absf(vm.view.camera.fov - ov_fov_g) < 0.05
+		and vm.view.camera.global_transform.origin.distance_to(ov_origin_g) < 0.25
+		and w._toolbar.visible,
+		"Overview round trip restores camera, FOV and HUD")
+
+	# Restore the fixture the exit checks expect.
+	state.set_custom_datetime(2025, 3, 7, 6, 0, 0.0, 60)
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.planets_enabled = true
+	state.style_preset = "storybook"
+	w._day_auto = true
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	vm.set_mode(ViewMode.LANDSCAPE)
+	var prep_guard_r := 0
+	while vm.preparing and prep_guard_r < 480:
+		await runner.process_frame
+		prep_guard_r += 1
+	check.call(ex.enter(), "Planetarium re-enters for the exit fixture restore")
+	sky = vm.view.astronomical_sky
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	if not prev_mode.is_empty():
+		ex.set_markers_mode(prev_mode)
 	guide.refresh(sky, true, true)
 	if not vm._atlas_open():
 		vm._atlas_panel.open()

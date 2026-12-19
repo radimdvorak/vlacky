@@ -137,6 +137,9 @@ func _run() -> void:
 	_group_begin("_cab_picker_checks")
 	await _cab_picker_checks(view)
 	_group_end()
+	_group_begin("_celestial_cab_round_trip")
+	await _celestial_cab_round_trip(view)
+	_group_end()
 	_group_begin("_chase_and_turn_checks")
 	await _chase_and_turn_checks(view)
 	_group_end()
@@ -1296,6 +1299,74 @@ func _lamp_lod_checks() -> void:
 		[car, bus][i].stopped = kept[i]
 	lod_view.queue_free()
 	await process_frame
+
+## Cab -> Planetarium -> atlas telescope -> cab: one Back from the atlas
+## detail returns to the sky/atlas, and leaving the Planetarium restores
+## the cab camera, FOV and HUD (Celestial Atlas package E).
+func _celestial_cab_round_trip(view: ViewMode) -> void:
+	var ex = view._explorer
+	_check(ex != null, "SkyExplorer exists for the cab round trip")
+	if ex == null:
+		return
+	_check(view.mode == ViewMode.CAB, "Cab round trip starts in the cab")
+	# Deterministic winter night with Saturn up (the hand-over needs it);
+	# the sky state is restored at the end.
+	var saved_sky: Dictionary = _world.sky_state.to_dict()
+	var saved_auto: bool = _world._day_auto
+	var saved_weather: String = _world._weather
+	var saved_phase: String = _world.world_state.day_phase
+	var saved_clock_mode: String = _world.sky_state.time.clock_mode
+	var state = _world.sky_state
+	state.sky_mode = "astronomical"
+	state.planets_enabled = true
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.set_custom_datetime(2026, 1, 15, 20, 0, 0.0, 60)
+	# The fixture clock is manual-anchored (its JD wins over custom mode);
+	# switch to auto and drop the freeze so the guide resolves at the
+	# custom moment above.
+	state.time.clock_mode = "auto"
+	state.time.drop_frozen()
+	# Auto day clock: with manual day the fixture clock anchors the JD to
+	# the game phase and the custom moment above would be ignored.
+	_world._day_auto = true
+	_world.world_state.set_day_phase("night")
+	_world._weather = "clear"
+	_world._day_events_key = ""
+	_world._apply_environment()
+	if view.view != null and view.view.astronomical_sky != null:
+		view.view.astronomical_sky.snap_to(_world.world_state)
+	var cab_fov: float = view.view.camera.fov
+	var cab_origin: Vector3 = view.view.camera.global_transform.origin
+	_check(ex.enter(), "Planetarium enters from the cab")
+	for _i in 3:
+		await process_frame
+	if view.view != null and view.view.astronomical_sky != null:
+		view.view.astronomical_sky.snap_to(_world.world_state)
+		ex.guide().refresh(view.view.astronomical_sky, true, true)
+	if not view._atlas_open():
+		view._atlas_panel.open()
+	ex.select_target("planet:saturn", false)
+	_check(ex.open_telescope_for_atlas("planet:saturn") and ex.telescope().detail_active,
+		"Atlas Saturn detail opens from the cab round trip")
+	ex.handle_go_back()
+	_check(view._atlas_open() and not ex._telescope_on(),
+		"One Back from the atlas detail returns to the sky/atlas (cab trip)")
+	ex.exit(true)
+	_world.sky_state.from_dict(saved_sky)
+	_world.sky_state.time.clock_mode = saved_clock_mode
+	_world.sky_state.time.drop_frozen()
+	_world._day_auto = saved_auto
+	_world._weather = saved_weather
+	_world._day_events_key = ""
+	_world.world_state.set_day_phase(saved_phase)
+	_world._apply_environment()
+	_check(not ex.active and view.mode == ViewMode.CAB and not view._atlas_open()
+		and absf(view.view.camera.fov - cab_fov) < 0.05
+		and view.view.camera.global_transform.origin.distance_to(cab_origin) < 0.25
+		and _world._toolbar.visible,
+		"Cab round trip restores camera, FOV and HUD")
+
 
 func _cab_picker_checks(view: ViewMode) -> void:
 	var picker = view._cab_picker
