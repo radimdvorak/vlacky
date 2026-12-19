@@ -222,6 +222,12 @@ var _sky_explorer_reselect_count := 0
 var _sky_explorer_reselect_ids: Array = []
 var _sky_explorer_next_tick := 0.0
 var _sky_explorer_last_t := 0.0
+## Celestial Atlas harness (Etapa P3): glide alternation state for the
+## atlas_glide scenario (far-apart target pair, repeated select_target).
+var _atlas_glide_count := 0
+var _atlas_glide_ids: Array = []
+var _atlas_glide_targets: Array = []
+var _atlas_glide_next_is_b := false
 ## The renderer "auto" actually resolved to on this device (shader or
 ## standard); recorded in the hitch metadata so A/B runs are attributable.
 var sky_renderer_resolved := ""
@@ -1494,6 +1500,15 @@ func _run_inner() -> Dictionary:
 					if t_now >= _sky_explorer_next_tick:
 						_sky_explorer_next_tick = t_now + 0.5
 						_sky_explorer_reselect_tick(experiment)
+				elif sky_explorer_scenario == "atlas_glide":
+					# Repeated auto-aim between the far-apart pair: a fresh
+					# 1.0 s glide every 1.25 s, so most of the window is
+					# gliding. No new glide starts within the last 1.5 s,
+					# so the final glide is finished when the window ends.
+					var t_glide := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_glide >= _sky_explorer_next_tick and t_glide < hitch_seconds - 1.5:
+						_sky_explorer_next_tick = t_glide + 1.25
+						_atlas_glide_tick()
 			if clock == "fixed" and measuring and measured_from == 0:
 				measured_from = previous
 				video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
@@ -2274,6 +2289,52 @@ func _sky_explorer_art_count(sky: Node) -> int:
 	return layer.visible_art_count() if layer != null and layer.has_method("visible_art_count") else -1
 
 
+## --- Celestial Atlas harness scenarios (Etapa P3, hitch_gameplay only) ---
+
+func _atlas_drawn_ids(guide) -> Array:
+	var ids: Array = []
+	if guide != null:
+		for item in guide.last_drawn_markers:
+			ids.append(str((item as Dictionary).get("id", "")))
+	return ids
+
+
+func _atlas_first_visible(guide, wanted: Array) -> Dictionary:
+	for raw in guide.states_list:
+		var st: Dictionary = raw
+		if str(st.get("id", "")) in wanted and str(st.get("status", "")) == "visible":
+			return st
+	return {}
+
+
+func _atlas_aim_at(explorer: Node, guide, sky: Node, id: String, fov_deg: float) -> bool:
+	if guide == null or sky == null:
+		return false
+	guide.refresh(sky, true, true)
+	guide.prepare_live_rotation(sky)
+	var aa: Vector2 = guide.live_alt_az(id)
+	if aa.x <= 0.0:
+		return false
+	explorer.az_deg = fposmod(aa.y, 360.0)
+	explorer.el_deg = aa.x
+	explorer.fov_deg = fov_deg
+	explorer.update_camera(0.0)
+	return true
+
+
+func _atlas_glide_tick() -> void:
+	var explorer = _sky_explorer_node
+	if explorer == null or not explorer.active or _atlas_glide_targets.size() < 2:
+		return
+	var idx := 1 if _atlas_glide_next_is_b else 0
+	_atlas_glide_next_is_b = not _atlas_glide_next_is_b
+	var id := str(_atlas_glide_targets[idx])
+	explorer.select_target(id, true)
+	_atlas_glide_count += 1
+	if id not in _atlas_glide_ids:
+		_atlas_glide_ids.append(id)
+
+
 func _sky_explorer_setup(experiment: Node) -> bool:
 	_sky_explorer_info = {"scenario": sky_explorer_scenario, "ok": false}
 	_sky_explorer_rotated_deg = 0.0
@@ -2281,6 +2342,10 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 	_sky_explorer_reselect_ids = []
 	_sky_explorer_next_tick = 0.0
 	_sky_explorer_last_t = 0.0
+	_atlas_glide_count = 0
+	_atlas_glide_ids = []
+	_atlas_glide_targets = []
+	_atlas_glide_next_is_b = false
 	var explorer = experiment.controller._explorer
 	var sky = experiment.view.astronomical_sky
 	_sky_explorer_node = explorer
@@ -2298,6 +2363,7 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 	_sky_explorer_info["enter_call_msec"] = snappedf((Time.get_ticks_usec() - enter_started) / 1000.0, 0.01)
 	await _sky_explorer_frames(30)
 	_sky_explorer_info["explorer_active"] = explorer.active
+	_sky_explorer_info["resolve_calls_start"] = int(explorer.snapshot().get("resolve_calls", 0))
 	if not explorer.active:
 		return false
 	match sky_explorer_scenario:
@@ -2339,6 +2405,131 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			_sky_explorer_info["ok"] = _sky_explorer_info["visible_art"] >= 2
 		"lookaround", "reselect":
 			_sky_explorer_info["ok"] = explorer.active
+		"atlas_markers_off":
+			var guide_off = explorer.guide()
+			explorer.set_markers_mode("off")
+			guide_off.clear_target()
+			await _sky_explorer_frames(30)
+			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
+			_sky_explorer_info["target_id"] = str(guide_off.target_id)
+			_sky_explorer_info["atlas_opened"] = bool(explorer.snapshot().get("atlas_open", false))
+			_sky_explorer_info["drawn_markers"] = _atlas_drawn_ids(guide_off).size()
+			_sky_explorer_info["ok"] = explorer.active and str(_sky_explorer_info["markers_mode"]) == "off" and str(_sky_explorer_info["target_id"]).is_empty() and not bool(_sky_explorer_info["atlas_opened"]) and int(_sky_explorer_info["drawn_markers"]) == 0
+		"atlas_markers_symbols", "atlas_markers_names":
+			var mode_wanted := "symbols" if sky_explorer_scenario == "atlas_markers_symbols" else "names"
+			var guide_m = explorer.guide()
+			explorer.set_markers_mode(mode_wanted)
+			guide_m.refresh(sky, false, true)
+			var st_m := _atlas_first_visible(guide_m, ["moon", "planet:saturn", "planet:jupiter", "planet:mars", "planet:venus", "planet:mercury"])
+			if st_m.is_empty():
+				push_error("Atlas markers scenario: no visible moon/planet at the pinned instant")
+				return false
+			var target_m := str(st_m.get("id", ""))
+			explorer.select_target(target_m, false)
+			if not _atlas_aim_at(explorer, guide_m, sky, target_m, 60.0):
+				push_error("Atlas markers scenario: aim at %s failed" % target_m)
+				return false
+			await _sky_explorer_frames(30)
+			var drawn_m := _atlas_drawn_ids(guide_m)
+			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
+			_sky_explorer_info["target_id"] = target_m
+			_sky_explorer_info["target_alt_deg"] = snappedf(float(st_m.get("alt_deg", 0.0)), 0.1)
+			_sky_explorer_info["drawn_markers"] = drawn_m.size()
+			_sky_explorer_info["drawn_marker_ids"] = drawn_m.slice(0, 12)
+			_sky_explorer_info["ok"] = explorer.active and str(_sky_explorer_info["markers_mode"]) == mode_wanted and target_m in drawn_m
+		"atlas_open":
+			var guide_o = explorer.guide()
+			if explorer._atlas_panel == null:
+				push_error("Atlas open scenario: no atlas panel bound")
+				return false
+			explorer.set_markers_mode("names")
+			explorer.select_target("planet:saturn", false)
+			explorer._atlas_panel.open()
+			guide_o.refresh(sky, true, true)
+			await _sky_explorer_frames(30)
+			var st_o: Dictionary = guide_o.state_of("planet:saturn")
+			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
+			_sky_explorer_info["target_id"] = str(guide_o.target_id)
+			_sky_explorer_info["atlas_opened"] = bool(explorer._atlas_panel.opened)
+			_sky_explorer_info["saturn_status"] = str(st_o.get("status", ""))
+			_sky_explorer_info["saturn_alt_deg"] = snappedf(float(st_o.get("alt_deg", 0.0)), 0.1)
+			_sky_explorer_info["drawn_markers"] = _atlas_drawn_ids(guide_o).size()
+			_sky_explorer_info["ok"] = explorer.active and bool(_sky_explorer_info["atlas_opened"]) and str(_sky_explorer_info["target_id"]) == "planet:saturn" and str(_sky_explorer_info["markers_mode"]) == "names"
+		"atlas_glide":
+			var guide_g = explorer.guide()
+			explorer.set_markers_mode("names")
+			guide_g.refresh(sky, false, true)
+			guide_g.prepare_live_rotation(sky)
+			var visible_g: Array = []
+			for raw in guide_g.states_list:
+				var st_g: Dictionary = raw
+				if str(st_g.get("status", "")) == "visible" and str(st_g.get("id", "")) not in ["earth", "sun"]:
+					visible_g.append(st_g)
+			if visible_g.size() < 2:
+				push_error("Atlas glide scenario: fewer than two visible targets")
+				return false
+			var best_a := ""
+			var best_b := ""
+			var best_sep := -1.0
+			for raw_a in visible_g:
+				var sa: Dictionary = raw_a
+				var aa_a: Vector2 = guide_g.live_alt_az(str(sa.get("id", "")))
+				for raw_b in visible_g:
+					var sb: Dictionary = raw_b
+					if str(sb.get("id", "")) == str(sa.get("id", "")):
+						continue
+					var aa_b: Vector2 = guide_g.live_alt_az(str(sb.get("id", "")))
+					var sep := absf(rad_to_deg(angle_difference(deg_to_rad(aa_a.y), deg_to_rad(aa_b.y))))
+					if sep > best_sep:
+						best_sep = sep
+						best_a = str(sa.get("id", ""))
+						best_b = str(sb.get("id", ""))
+			_atlas_glide_targets = [best_a, best_b]
+			_sky_explorer_next_tick = 1.25
+			explorer.select_target(best_a, true)
+			_atlas_glide_count = 1
+			_atlas_glide_ids = [best_a]
+			_atlas_glide_next_is_b = true
+			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
+			_sky_explorer_info["glide_targets"] = [best_a, best_b]
+			_sky_explorer_info["glide_separation_deg"] = snappedf(best_sep, 0.1)
+			_sky_explorer_info["ok"] = explorer.active and bool(explorer.snapshot().get("glide_active", false))
+		"atlas_telescope":
+			var guide_t = explorer.guide()
+			if explorer._atlas_panel == null:
+				push_error("Atlas telescope scenario: no atlas panel bound")
+				return false
+			explorer.set_markers_mode("names")
+			guide_t.refresh(sky, true, true)
+			var tel_id := ""
+			for candidate in ["planet:saturn", "moon"]:
+				var st_c: Dictionary = guide_t.state_of(candidate)
+				if not st_c.is_empty() and bool(st_c.get("telescope_ok", false)):
+					tel_id = candidate
+					break
+			if tel_id.is_empty():
+				push_error("Atlas telescope scenario: neither Saturn nor Moon is telescope-ready")
+				return false
+			var st_t: Dictionary = guide_t.state_of(tel_id)
+			explorer.select_target(tel_id, false)
+			explorer._atlas_panel.open()
+			_sky_explorer_info["atlas_was_opened"] = bool(explorer._atlas_panel.opened)
+			if not explorer.open_telescope_for_atlas(tel_id):
+				push_error("Atlas telescope open refused for %s" % tel_id)
+				return false
+			await _sky_explorer_frames(45)
+			explorer.update_camera(0.0)
+			await _sky_explorer_frames(10)
+			var tel_node = explorer.telescope()
+			var snap_t: Dictionary = tel_node.snapshot() if tel_node != null else {}
+			_sky_explorer_info["markers_mode"] = explorer.markers_mode()
+			_sky_explorer_info["target_id"] = tel_id
+			_sky_explorer_info["target_alt_deg"] = snappedf(float(st_t.get("alt_deg", 0.0)), 0.1)
+			# Compact telescope evidence only: the full snapshot travels in
+			# telescope_end (finalize); duplicating both overflows the
+			# 1024-byte logcat line on Android.
+			_sky_explorer_info["telescope"] = {"active": bool(snap_t.get("active", false)), "target_id": str(snap_t.get("target_id", "")), "sun_blocked": bool(snap_t.get("sun_blocked", true)), "detail": bool(snap_t.get("detail", false)), "detail_body": str(snap_t.get("detail_body", ""))}
+			_sky_explorer_info["ok"] = bool(_sky_explorer_info["atlas_was_opened"]) and bool(snap_t.get("active", false)) and not bool(snap_t.get("sun_blocked", true)) and str(snap_t.get("target_id", "")).contains(tel_id.trim_prefix("planet:"))
 		"telescope_moon", "telescope_jupiter", "telescope_saturn_detail":
 			var kind := "moon" if sky_explorer_scenario == "telescope_moon" else "planet"
 			var body := "moon" if sky_explorer_scenario == "telescope_moon" else ("jupiter" if sky_explorer_scenario == "telescope_jupiter" else "saturn")
@@ -2485,11 +2676,24 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 		_sky_explorer_info["reselect_count"] = _sky_explorer_reselect_count
 		_sky_explorer_info["reselect_distinct_ids"] = _sky_explorer_reselect_ids.slice(0, 12)
 		_sky_explorer_info["ok"] = _sky_explorer_reselect_count >= 5 and _sky_explorer_reselect_ids.size() >= 3 and explorer.active
-	elif sky_explorer_scenario.begins_with("telescope_"):
+	elif sky_explorer_scenario.begins_with("telescope_") or sky_explorer_scenario == "atlas_telescope":
 		var tel = explorer.telescope() if explorer != null else null
 		if tel != null:
 			_sky_explorer_info["telescope_end"] = tel.snapshot()
 			_sky_explorer_info["eyepiece_bright"] = _eyepiece_bright_samples(tel)
+	if sky_explorer_scenario.begins_with("atlas_") and explorer != null:
+		var guide_f = explorer.guide() if explorer.has_method("guide") else null
+		var snap_f: Dictionary = explorer.snapshot()
+		_sky_explorer_info["markers_mode_end"] = str(snap_f.get("markers_mode", ""))
+		_sky_explorer_info["atlas_open_end"] = bool(snap_f.get("atlas_open", false))
+		_sky_explorer_info["target_id_end"] = str(snap_f.get("target_id", ""))
+		_sky_explorer_info["glide_active_end"] = bool(snap_f.get("glide_active", false))
+		_sky_explorer_info["resolve_calls_end"] = int(snap_f.get("resolve_calls", 0))
+		_sky_explorer_info["drawn_markers_end"] = _atlas_drawn_ids(guide_f).size() if guide_f != null else -1
+		if sky_explorer_scenario == "atlas_glide":
+			_sky_explorer_info["glide_count"] = _atlas_glide_count
+			_sky_explorer_info["glide_ids"] = _atlas_glide_ids.slice(0, 12)
+			_sky_explorer_info["ok"] = _atlas_glide_count >= 5 and not bool(_sky_explorer_info["glide_active_end"]) and explorer.active
 	print("BENCH_SKY_EXPLORER_END ", JSON.stringify(_sky_explorer_info))
 
 
