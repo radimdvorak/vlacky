@@ -121,6 +121,7 @@ static func _atlas_layout_sizes_checks(check: Callable) -> void:
 		["4:3 1024x768", Vector2(1024, 768), 100.0, 884.0],
 		["portrait 720x1280", Vector2(720, 1280), 12.0, 708.0],
 		["narrow 400px corridor on 1280x720", Vector2(1280, 720), 440.0, 840.0],
+		["boundary 646px corridor on 1280x720", Vector2(1280, 720), 317.0, 963.0],
 	]
 	var catalog_ids: Array = CelestialCatalog.ids()
 	for spec in sizes:
@@ -175,6 +176,17 @@ static func _atlas_layout_sizes_checks(check: Callable) -> void:
 					return ra.position.y < rb.position.y
 				return ra.position.x < rb.position.x)
 			check.call(ordered == catalog_ids, "Atlas layout %s reading order is catalog order (Sun first)" % lbl)
+			if lbl0.begins_with("boundary") and is_equal_approx(sc, 1.0):
+				# Exact one-row boundary at scale 1 (46 px inner gaps
+				# budget): the card exactly fills the corridor and the
+				# tiles sit evenly between the card pads.
+				var sun_rect_b: Rect2 = tiles["sun"]
+				var last_rect_b: Rect2 = tiles[catalog_ids[catalog_ids.size() - 1]]
+				check.call(absf(card.position.x - ll_use) < 0.5 and absf(card.end.x - rl_use) < 0.5
+					and absf(sun_rect_b.position.x - card.position.x - 10.0) < 0.5
+					and absf(card.end.x - last_rect_b.end.x - 10.0) < 0.5,
+					"Boundary 646px: card exactly within limits, tiles evenly placed (card=%s sun=%s last=%s)" % [
+						str(card), str(sun_rect_b), str(last_rect_b)])
 			if lbl0 == "2000x1200" and is_equal_approx(sc, 1.0):
 				check.call(card.size.y <= sz0.y * 0.30,
 					"Atlas height on 2000x1200 <= 30%% of screen height (got %.1f / %.1f)" % [card.size.y, sz0.y])
@@ -198,9 +210,9 @@ static func _touch(index: int, pos: Vector2, pressed: bool) -> InputEventScreenT
 	return ev
 
 
-static func _mouse_btn(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+static func _mouse_btn(pos: Vector2, pressed: bool, button := MOUSE_BUTTON_LEFT) -> InputEventMouseButton:
 	var event := InputEventMouseButton.new()
-	event.button_index = MOUSE_BUTTON_LEFT
+	event.button_index = button
 	event.pressed = pressed
 	event.position = pos
 	event.global_position = pos
@@ -726,12 +738,14 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 
 	## Finding 3 (guide/panel): with planets disabled Jupiter reads
 	## faint, the clock button disappears, and no search is started.
-	vm._atlas_panel._sync_layout()
+	## Driven through the panel's own _process signature (which now
+	## includes hidden_by_settings), never by calling _sync_layout.
+	vm._atlas_panel._process(0.0)
 	check.call(vm._atlas_panel._show_good_time_control("planet:jupiter"),
 		"Good-time clock offered for a below-horizon Jupiter with planets on")
 	state.planets_enabled = false
 	guide.refresh(sky, true, true)
-	vm._atlas_panel._sync_layout()
+	vm._atlas_panel._process(0.0)
 	check.call(str(guide.state_of("planet:jupiter").get("status", "")) != CelestialResolver.STATUS_VISIBLE
 		and not bool(guide.state_of("planet:jupiter").get("telescope_ok", true)),
 		"Jupiter reads below/faint (never visible) with planets disabled (got %s)"
@@ -745,7 +759,9 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	guide.cancel_finder()
 	state.planets_enabled = true
 	guide.refresh(sky, true, true)
-	vm._atlas_panel._sync_layout()
+	vm._atlas_panel._process(0.0)
+	check.call(vm._atlas_panel._show_good_time_control("planet:jupiter"),
+		"Good-time clock returns when planets are re-enabled (via the panel signature)")
 
 	## Finding 5: the status revision changes only when a visible
 	## badge state (status / weather_faint) changes, and the panel
@@ -956,6 +972,23 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	check.call(guide.target_id == "star:hr424",
 		"Sky mouse tap works at the first try after a lost shelf mouse release")
 	ex._cancel_glide()
+	# Non-left mouse buttons over the card are consumed by the shelf
+	# (no zoom, no activation); only the left button ever arms.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	var fov_before_mouse: float = ex.fov_deg
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), true, MOUSE_BUTTON_WHEEL_UP))
+	check.call(absf(ex.fov_deg - fov_before_mouse) < 0.001 and guide.target_id.is_empty()
+		and int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"Wheel over the shelf card is consumed (no zoom, no activation)")
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), true, MOUSE_BUTTON_RIGHT))
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), false, MOUSE_BUTTON_RIGHT))
+	check.call(guide.target_id.is_empty()
+		and int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"Right click over the shelf card is consumed (no activation)")
 
 	## Findings 1+2: the good-time press remembers the state it
 	## started in, and stale results are dropped/cancelled when
@@ -1023,20 +1056,68 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	vm._input(_touch(32, pill2_rf.get_center(), false))
 	check.call(absf(float(jd_now_rf.call()) - jd_press1) < 1.0 / 86400.0,
 		"Release after the pressed result was cancelled does NOT jump the sky")
-	# Normal flow of time keeps the result; a passed moment drops it.
+	# Place changed between press and release: the finder result is
+	# dropped at accept time even though its JD is still ahead.
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Press-release place-change fixture: finder found a result")
+	vm._atlas_panel._sync_layout()
+	var pill3_rf: Rect2 = vm._atlas_panel.good_time_rect()
+	var jd_press2: float = jd_now_rf.call()
+	vm._input(_touch(33, pill3_rf.get_center(), true))
+	state.latitude_deg = 50.0
+	vm._input(_touch(33, pill3_rf.get_center(), false))
+	check.call(absf(float(jd_now_rf.call()) - jd_press2) < 1.0 / 86400.0,
+		"Release after a place change during the press does NOT jump the sky (JD still ahead)")
+	check.call(guide.finder_state() == "idle",
+		"Stale result dropped by the accept guard after the place change")
+	state.latitude_deg = 49.0
+	guide.refresh(sky, true, true)
+	# A found moment still ahead stays valid even after a forward
+	# date move; a passed moment drops it (the simple time bounds).
 	guide.start_finder("planet:jupiter", sky)
 	pump_until_found.call()
 	var flow_jd_rf := float(guide.finder_result().get("jd", NAN))
-	check.call(flow_jd_rf > float(jd_now_rf.call()) + 60.0 / 86400.0,
-		"Flow fixture: the offered Jupiter moment is more than 1 min ahead (ahead=%.1f s)" % ((flow_jd_rf - float(jd_now_rf.call())) * 86400.0))
-	sky._last_jd = float(sky._last_jd) + 30.0 / 86400.0
+	check.call(flow_jd_rf > float(jd_now_rf.call()) + 3.0 / 24.0 + 60.0 / 86400.0,
+		"Flow fixture: the offered Jupiter moment is more than 3 h ahead (ahead=%.1f s)" % ((flow_jd_rf - float(jd_now_rf.call())) * 86400.0))
+	sky._last_jd = float(sky._last_jd) + 3.0 / 24.0
 	guide.pump_finder(sky)
 	check.call(guide.finder_state() == "found",
-		"Normal flow of time does not drop the offered result")
+		"Forward date move keeps a still-future offered result")
 	sky._last_jd = flow_jd_rf + 1.0 / 86400.0
 	guide.pump_finder(sky)
 	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
 		"Result dropped once the offered moment has passed")
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# Before the search start (minus a minute) drops; a running
+	# search is cancelled under the same bound.
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Backward-bound fixture: finder found a result")
+	var from_rf := float(guide._finder_inputs.get("from_jd", NAN))
+	sky._last_jd = from_rf - 1.0 / 24.0
+	guide.pump_finder(sky)
+	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
+		"Result dropped when now falls before the search start")
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# "Nothing found" stays valid for one day after the start, then drops.
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "None-window fixture: finder found a result")
+	guide._finder_state = "none"
+	guide._finder_result = {}
+	var none_from_rf := float(guide._finder_inputs.get("from_jd", NAN))
+	sky._last_jd = none_from_rf + 0.5
+	guide.pump_finder(sky)
+	check.call(guide.finder_state() == "none",
+		"'Nothing found' still valid half a day after the search start")
+	sky._last_jd = none_from_rf + 2.0
+	guide.pump_finder(sky)
+	check.call(guide.finder_state() == "idle",
+		"'Nothing found' dropped more than a day after the search start")
 	sky.snap_to(w.world_state)
 	await runner.process_frame
 	guide.refresh(sky, true, true)
@@ -1168,6 +1249,145 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	check.call(not guide2.finder_active() and guide2.finder_state() == "idle",
 		"Disposing the world cancels its finder (no task or callback behind)")
 	check.call(not is_instance_valid(w2), "Second world instance is gone after disposal")
+
+	## One horizon rule for glide and compass (item 7): a Sun still
+	## drawn in its fade band (status not below) is aimed at directly
+	## and its compass dot is filled.
+	var sun_glide_jd := NAN
+	var sun_glide_alt := 0.0
+	var sun_glide_status := ""
+	for minute_i in 25:
+		var total_min := 30 + minute_i * 5
+		state.set_custom_datetime(2026, 1, 15, 15 + total_min / 60, total_min % 60, 0.0, 60)
+		w._day_auto = true
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		guide.refresh(sky, true, true)
+		var sst_g: Dictionary = guide.state_of("sun")
+		var salt_g := float(sst_g.get("alt_deg", -90.0))
+		if salt_g > -1.2 and salt_g < -0.03 and str(sst_g.get("status", "")) != CelestialResolver.STATUS_BELOW:
+			sun_glide_jd = float(sky._last_jd)
+			sun_glide_alt = salt_g
+			sun_glide_status = str(sst_g.get("status", ""))
+			break
+	check.call(is_finite(sun_glide_jd),
+		"Sun glide fixture: a drawn Sun just below the horizon exists on 2026-01-15 afternoon")
+	if is_finite(sun_glide_jd):
+		ex.select_target("sun", true)
+		check.call(absf(ex._glide_target_el - sun_glide_alt) < 0.3 and ex._glide_target_el < 1.0,
+			"Glide aims directly at the drawn Sun at alt %.2f deg (target_el=%.2f, not horizon+5)" % [
+				sun_glide_alt, ex._glide_target_el])
+		check.call(sun_glide_status != CelestialResolver.STATUS_BELOW,
+			"Sun in the fade band is not below, so its compass dot is filled (status=%s)" % sun_glide_status)
+		ex._cancel_glide()
+
+	## Tracked crossing (item 8): the telescope tracks the Moon
+	## while the Sun passes through the field at a close approach;
+	## the iris must close before the Sun can be seen, and the Sun
+	## disc must never become visible.
+	var cross_start_jd := NAN
+	var scan_jd0 := SkyMath.julian_date(2026, 1, 16, 0, 0, 0.0, 60)
+	var conj_candidates: Array = []
+	var prev_sep_scan := 1e9
+	for scan_i in 24 * 800:
+		var jd_i := scan_jd0 + float(scan_i) / 24.0
+		var ctx_i := CelestialResolver.context_at(jd_i, 49.0, 16.0, "clear", "day", true, "storybook", null)
+		var mst_i := CelestialResolver.resolve_one("moon", ctx_i)
+		var sep_i := rad_to_deg((ctx_i["sun_dir"] as Vector3).angle_to(mst_i["dir"] as Vector3))
+		if sep_i < 3.0 and prev_sep_scan >= 3.0:
+			conj_candidates.append(jd_i)
+		prev_sep_scan = sep_i
+	# Pre-evaluate whole windows in pure resolver terms: the Moon must
+	# be telescope-ready 18 h before the approach, the clamped tracked
+	# aim must come within the 8 deg iris cone of a drawn Sun, and
+	# within the telescope field itself.
+	for conj_jd_raw in conj_candidates:
+		var start_jd_c := float(conj_jd_raw) - 18.0 / 24.0
+		var ctx_s := CelestialResolver.context_at(start_jd_c, 49.0, 16.0, "clear", "day", true, "storybook", null)
+		var mst_s := CelestialResolver.resolve_one("moon", ctx_s)
+		var sep_s := rad_to_deg((ctx_s["sun_dir"] as Vector3).angle_to(mst_s["dir"] as Vector3))
+		if sep_s < 8.5 or sep_s > 13.0 or float(mst_s.get("alt_deg", -90.0)) <= 5.0 \
+				or not bool(mst_s.get("telescope_ok", false)):
+			continue
+		var seen_block_p := false
+		var seen_field_p := false
+		for step_p in 48:
+			var jd_p := start_jd_c + float(step_p) * 0.5 / 24.0
+			var ctx_p := CelestialResolver.context_at(jd_p, 49.0, 16.0, "clear", "day", true, "storybook", null)
+			var mst_p := CelestialResolver.resolve_one("moon", ctx_p)
+			var aa_p := SkyMath.world_dir_to_alt_az(mst_p["dir"] as Vector3)
+			var aim_el_p := maxf(rad_to_deg(aa_p.x), 0.0)
+			var aim_az_p := rad_to_deg(aa_p.y)
+			var aim_dir_p := Vector3(sin(deg_to_rad(aim_az_p)) * cos(deg_to_rad(aim_el_p)),
+				sin(deg_to_rad(aim_el_p)), -cos(deg_to_rad(aim_az_p)) * cos(deg_to_rad(aim_el_p)))
+			var aim_sep_p := rad_to_deg(aim_dir_p.angle_to(ctx_p["sun_dir"] as Vector3))
+			var salt_p := float(CelestialResolver.resolve_one("sun", ctx_p).get("alt_deg", -90.0))
+			if aim_sep_p < 7.9 and salt_p > -2.0:
+				seen_block_p = true
+			if aim_sep_p < 1.4:
+				seen_field_p = true
+		if seen_block_p and seen_field_p:
+			cross_start_jd = start_jd_c
+			break
+	check.call(is_finite(cross_start_jd),
+		"Tracked-crossing fixture: a close Moon-Sun approach with the Sun still drawn exists in the scan window")
+	if is_finite(cross_start_jd):
+		var cf := SkyMath.calendar_from_julian_date(cross_start_jd + 60.0 / 1440.0)
+		state.set_custom_datetime(int(cf["year"]), int(cf["month"]), int(cf["day"]),
+			int(cf["hour"]), int(cf["minute"]), float(cf["second"]), 60)
+		w._day_auto = true
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		ex.select_target("moon", false)
+		guide.refresh(sky, true, true)
+		check.call(bool(guide.state_of("moon").get("telescope_ok", false)),
+			"Crossing fixture: Moon telescope_ok at start (alt=%.1f)" % float(guide.state_of("moon").get("alt_deg", NAN)))
+		check.call(ex.open_telescope() and ex.telescope().target_id == "moon" and not ex.telescope().detail_active,
+			"Telescope opens tracked on the Moon for the crossing")
+		var step_jd := cross_start_jd
+		var blocked_seen := false
+		var blocked_missing := 0
+		var in_field_seen := false
+		var sun_visible_bad := false
+		for step_i in 64:
+			var sf := SkyMath.calendar_from_julian_date(step_jd + 60.0 / 1440.0)
+			state.set_custom_datetime(int(sf["year"]), int(sf["month"]), int(sf["day"]),
+				int(sf["hour"]), int(sf["minute"]), float(sf["second"]), 60)
+			sky.snap_to(w.world_state)
+			guide.refresh(sky, true, true)
+			guide.refresh_one("moon", sky, true)
+			ex.update_camera(0.0)
+			ex.telescope()._refresh(true)
+			var sun_st_x: Dictionary = guide.state_of("sun")
+			var tel_snap_x: Dictionary = ex.telescope().snapshot()
+			var aim_az_r := deg_to_rad(ex.az_deg)
+			var aim_el_r := deg_to_rad(ex.el_deg)
+			var aim_dir_x := Vector3(sin(aim_az_r) * cos(aim_el_r), sin(aim_el_r), -cos(aim_az_r) * cos(aim_el_r))
+			var aim_sep := rad_to_deg(aim_dir_x.angle_to(sun_st_x["dir"] as Vector3))
+			if aim_sep < 7.9 and float(sun_st_x.get("alt_deg", -90.0)) > -2.0:
+				if bool(tel_snap_x.get("sun_blocked", false)):
+					blocked_seen = true
+				else:
+					blocked_missing += 1
+			if aim_sep < 1.4:
+				in_field_seen = true
+			if sky.sun_instance != null and sky.sun_instance.visible:
+				sun_visible_bad = true
+			if aim_sep < 1.0:
+				break
+			step_jd += 0.5 / 24.0
+		check.call(blocked_seen and blocked_missing == 0,
+			"Iris closed whenever the tracked aim came within 8 deg of a drawn Sun (seen=%s missing=%d)" % [str(blocked_seen), blocked_missing])
+		check.call(in_field_seen, "Sun reached the tracked telescope field during the crossing")
+		check.call(not sun_visible_bad, "Sun disc never visible while the telescope tracked the Moon through the crossing")
+		check.call(ex.telescope().target_id == "moon", "Telescope kept tracking the Moon through the crossing")
+		ex.handle_go_back()
 
 	## Restore the fixture the exit checks expect.
 	state.set_custom_datetime(2025, 3, 7, 6, 0, 0.0, 60)

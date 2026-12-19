@@ -75,18 +75,10 @@ var _finder_target_id := ""
 var _finder_state := "idle" # "idle"|"searching"|"found"|"none"|"weather"
 var _finder_result: Dictionary = {}
 var _finder_holder: Dictionary = {}
-## Input snapshot the running/finished search was started with, plus
-## the last validated sky JD/wall time: a result (or a running
-## search) is dropped as soon as these inputs no longer hold.
+## Input snapshot the running/finished search was started with: a
+## result (or a running search) is dropped as soon as these inputs
+## no longer hold (see drop_finder_if_stale for the time bounds).
 var _finder_inputs: Dictionary = {}
-var _finder_last_jd := NAN
-var _finder_last_msec := 0
-## Generous upper bound for legitimate sky-time flow (the fastest
-## automatic day in the game is 144x): anything moving faster, or
-## backwards, between validations is a jump (Sky Date, scrub,
-## custom datetime), not flow.
-const FINDER_MAX_FLOW_RATE := 1000.0
-const FINDER_FLOW_SLACK_SEC := 120.0
 
 
 func markers_mode(sky_state) -> String:
@@ -501,8 +493,6 @@ func start_finder(id: String, sky) -> void:
 		"automatic": bool(snap.get("automatic", false)),
 		"day_phase": str(snap.get("day_phase", "day")),
 	}
-	_finder_last_jd = jd
-	_finder_last_msec = Time.get_ticks_msec()
 	var holder := {"generation": gen, "result": {}, "done": false, "cancelled": false}
 	_finder_holder = holder
 	_finder_task = WorkerThreadPool.add_task(func() -> void:
@@ -543,8 +533,6 @@ func pump_finder(sky = null) -> bool:
 				_finder_result = {}
 				_finder_state = "idle"
 				_finder_inputs = {}
-				_finder_last_jd = NAN
-				_finder_last_msec = 0
 				return true
 		_finder_result = res.duplicate()
 		_finder_state = "found"
@@ -564,16 +552,17 @@ func cancel_finder() -> void:
 	_finder_target_id = ""
 	_finder_state = "idle"
 	_finder_inputs = {}
-	_finder_last_jd = NAN
-	_finder_last_msec = 0
 
 
 ## Drops (and cancels any running) finder search whose start inputs
 ## no longer hold against the live sky: place, style/moon/planets/
-## astronomical/automatic settings, a manual phase change, a sky-time
-## jump (Sky Date, scrub, custom datetime), or a found moment that
-## has passed. Normal flow of time keeps the result. Returns true
-## when something was dropped.
+## astronomical/automatic settings, or a manual phase change. Time
+## bounds against the search-start JD: now must not be before it
+## (minus 1 minute); a found result stays valid while now is before
+## its moment (a found moment still in the future stays good even
+## if the date moved forward, e.g. an automatic season step); a
+## "none" result and a running search stay valid for one day after
+## the start. Returns true when something was dropped.
 func drop_finder_if_stale(sky) -> bool:
 	if sky == null or _finder_inputs.is_empty():
 		return false
@@ -594,20 +583,20 @@ func _drop_finder_if_stale_snap(snap: Dictionary) -> bool:
 			and str(snap.get("day_phase", "")) != str(_finder_inputs.get("day_phase", "")):
 		stale = true
 	var jd := float(snap.get("jd_utc", NAN))
-	if is_finite(jd) and is_finite(_finder_last_jd) and _finder_last_msec > 0:
-		var elapsed_sec := maxf(0.0, float(Time.get_ticks_msec() - _finder_last_msec) / 1000.0)
-		var delta_sec := (jd - _finder_last_jd) * 86400.0
-		if delta_sec < -30.0 or delta_sec > elapsed_sec * FINDER_MAX_FLOW_RATE + FINDER_FLOW_SLACK_SEC:
-			stale = true
-	if not stale and _finder_state == "found" and not _finder_result.is_empty() and is_finite(jd):
-		if jd >= float(_finder_result.get("jd", INF)):
-			stale = true
+	if is_finite(jd):
+		var from_jd := float(_finder_inputs.get("from_jd", NAN))
+		if is_finite(from_jd):
+			if jd < from_jd - 1.0 / 1440.0:
+				stale = true
+			elif _finder_state == "found" and not _finder_result.is_empty():
+				if jd >= float(_finder_result.get("jd", INF)):
+					stale = true
+			elif _finder_state == "none" or _finder_state == "searching":
+				if jd > from_jd + 1.0 + 1e-7:
+					stale = true
 	if stale:
 		cancel_finder()
 		return true
-	if is_finite(jd):
-		_finder_last_jd = jd
-		_finder_last_msec = Time.get_ticks_msec()
 	return false
 
 

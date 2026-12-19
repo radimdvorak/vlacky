@@ -308,7 +308,7 @@ static func _resolve_moon(p: Dictionary) -> Dictionary:
 	var weather_faint := false
 	if status == STATUS_FAINT and str(p["weather"]) != "clear":
 		weather_faint = _moon_visibility(alt_deg, moon_k, sky_brightness, "clear") >= MOON_VISIBLE_MIN
-	var telescope_ok := bool(p["astronomical"]) and not sun_blocks_aim(dir, p["sun_unit"])
+	var telescope_ok := alt_deg > 0.0 and bool(p["astronomical"]) and not sun_blocks_aim(dir, p["sun_unit"])
 	return _make_state("moon", dir, alt_deg, az_deg, vmag, radius_deg, vis, status, weather_faint, telescope_ok)
 
 

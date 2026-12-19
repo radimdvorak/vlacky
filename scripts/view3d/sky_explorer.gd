@@ -1617,8 +1617,10 @@ func _glide_to_target(id: String) -> void:
 		var aa := _guide.live_alt_az(id)
 		var alt := aa.x
 		var az := aa.y
-		# Below the horizon: glide to its azimuth just above the horizon (§4.4).
-		var el := clampf(alt if alt > 0.0 else 5.0, MIN_EL_DEG, MAX_EL_DEG)
+		# Status "below" aims just above the horizon (§4.4); anything
+		# the atlas still draws (e.g. the Sun in its disc-fade band)
+		# is aimed at directly.
+		var el := clampf(5.0 if str(_guide.state_of(id).get("status", "")) == CelestialResolver.STATUS_BELOW else alt, MIN_EL_DEG, MAX_EL_DEG)
 		return Vector2(az, el)
 	, 1.0)
 
@@ -1647,8 +1649,14 @@ func _on_atlas_good_time_accepted(id: String, jd_utc: float) -> void:
 	var sky_acc = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	if sky_acc != null:
 		# Last line of defence: a stale or already-passed result must
-		# never move the sky (and never backwards in time).
-		_guide.drop_finder_if_stale(sky_acc)
+		# never move the sky (and never backwards in time). Accept
+		# only the still-valid finder result itself, by exact JD.
+		if _guide.drop_finder_if_stale(sky_acc):
+			return
+		var valid_res: Dictionary = _guide.finder_result()
+		if _guide.finder_target_id() != id or _guide.finder_state() != "found" \
+				or not valid_res.has("jd") or float(valid_res["jd"]) != jd_utc:
+			return
 		var now_jd := float(sky_acc.atlas_context().get("jd_utc", NAN))
 		if not is_finite(now_jd) or jd_utc <= now_jd:
 			return
@@ -2029,7 +2037,7 @@ func _draw_compass() -> void:
 			var tp := compass_point(taa.y, az_deg, center, radius * 0.80)
 			var dot_r := maxf(3.6, 5.2 * _scale)
 			var outline_col := Color(0.05, 0.08, 0.12, 0.92)
-			if taa.x <= 0.0:
+			if str(tst.get("status", "")) == CelestialResolver.STATUS_BELOW:
 				_overlay.draw_circle(tp, dot_r + maxf(1.0, 1.3 * _scale), outline_col)
 				_overlay.draw_circle(tp, dot_r, _PLATE)
 				_overlay.draw_arc(tp, dot_r, 0.0, TAU, 16, tcol, maxf(1.5, 2.0 * _scale), true)

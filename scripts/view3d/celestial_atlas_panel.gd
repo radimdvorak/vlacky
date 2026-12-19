@@ -258,7 +258,8 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 		var one_row_grouped := rows.size() == 1
 		var row_w := float(row_ids.size()) * tile_size + float(row_ids.size() - 1) * gap
 		if one_row_grouped:
-			row_w += group_gap
+			# The group gap replaces one ordinary gap (n-2 of them left).
+			row_w += group_gap - gap
 		var tx := row.position.x + (row.size.x - row_w) * 0.5
 		var ty := row_y + float(r_i) * (tile_size + gap)
 		for c_i in row_ids.size():
@@ -387,7 +388,11 @@ func _process(delta: float) -> void:
 	var fstate: String = _guide.finder_state() if _guide != null else "idle"
 	if fstate == "searching":
 		queue_redraw()
-	var sig := "%s|%s|%d|%d" % [target_id, fstate, int(_guide.status_revision) if _guide != null else 0, int(dark)]
+	var hidden_now := 0
+	if _guide != null and not target_id.is_empty() and _guide.has_method("hidden_by_settings") \
+			and bool(_guide.hidden_by_settings(target_id)):
+		hidden_now = 1
+	var sig := "%s|%s|%d|%d|%d" % [target_id, fstate, int(_guide.status_revision) if _guide != null else 0, int(dark), hidden_now]
 	if sig != _last_sig:
 		_last_sig = sig
 		_sync_layout()
@@ -417,6 +422,12 @@ func handle(event: InputEvent) -> bool:
 		point = event.position
 		pressed = event.pressed
 		released = not event.pressed
+	elif event is InputEventMouseButton:
+		# Right click, wheel and friends never activate the shelf,
+		# but presses/releases over the card are consumed so the
+		# sky behind does not zoom or drag from hovering the shelf.
+		# Only the left button (above) ever arms a press.
+		return _card_rect.has_point(event.position)
 	elif event is InputEventScreenDrag:
 		return _pointer == event.index
 	elif event is InputEventMouseMotion:

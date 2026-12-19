@@ -439,6 +439,9 @@ static func _horizon_disc_checks(check: Callable, catalog: StarCatalog) -> void:
 		check.call(str(mst.get("status", "")) == str(mcase[1]),
 			"Moon at alt %.1f deg (fade %.3f) reads %s in the atlas (got %s)" % [
 				malt, SkyVisibility.moon_disc_fade(malt), str(mcase[1]), str(mst.get("status", ""))])
+		if malt <= 0.0:
+			check.call(not bool(mst.get("telescope_ok", true)),
+				"Moon at alt %.1f deg has telescope_ok = false (only above the horizon)" % malt)
 
 
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:
