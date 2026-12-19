@@ -104,11 +104,12 @@ Mapy planet a radiální pás Saturnových prstenců v `data/astronomy/telescope
 jsou odvozeniny textur **Solar System Scope (INOVE)** ze stránky
 [Solar Textures](https://www.solarsystemscope.com/textures/) (soubory
 `2k_mercury.jpg`, `2k_venus_atmosphere.jpg`, `2k_mars.jpg`, `2k_jupiter.jpg`,
-`2k_saturn.jpg`, `2k_saturn_ring_alpha.png`). Stránka textur uvádí
+`2k_saturn.jpg`, `2k_uranus.jpg`, `2k_neptune.jpg`,
+`2k_saturn_ring_alpha.png`). Stránka textur uvádí
 „Distributed under Attribution 4.0 International license: You may use,
 adapt, and share these textures for any purpose, even commercially“ s odkazem
 na [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) (ověřeno
-2026-12-14 na primární stránce). Úpravy pro hru Vláčky jsou pouze technické:
+2026-12-19 na primární stránce). Úpravy pro hru Vláčky jsou pouze technické:
 zmenšení Lanczosovým filtrem a překódování do PNG (podrobnosti a SHA-256
 vstupů i výstupů: `data/astronomy/telescope/TELESCOPE_MANIFEST.json`,
 reprodukovatelný build `tools/astronomy/build_telescope_assets.py`).

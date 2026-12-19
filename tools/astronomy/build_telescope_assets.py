@@ -3,11 +3,12 @@
 
 Sources (fixed URLs; downloaded only into the scratch dir, never shipped):
 - Planet maps: Solar System Scope (INOVE) "Solar Textures" 2k downloads
-  (Mercury, Venus atmosphere, Mars, Jupiter, Saturn) and the Saturn ring
-  alpha strip. The textures page states: "Distributed under Attribution
-  4.0 International license: You may use, adapt, and share these textures
-  for any purpose, even commercially" with a link to
-  https://creativecommons.org/licenses/by/4.0/ (verified 2026-12-14).
+  (Mercury, Venus atmosphere, Mars, Jupiter, Saturn, Uranus, Neptune)
+  and the Saturn ring alpha strip. The textures page states:
+  "Distributed under Attribution 4.0 International license: You may
+  use, adapt, and share these textures for any purpose, even
+  commercially" with a link to
+  https://creativecommons.org/licenses/by/4.0/ (verified 2026-12-19).
 - Moon map: NASA SVS CGI Moon Kit (SVS 4720) lroc_color_poles_2k.tif
   (2019 color map, LROC/LOLA, U.S. Government work, public domain;
   credit NASA's Scientific Visualization Studio). The shipped
@@ -51,6 +52,8 @@ PLANET_SOURCES = {
     "mars.png": (SSS_BASE + "2k_mars.jpg", "2k_mars.jpg", 1024, 512),
     "jupiter.png": (SSS_BASE + "2k_jupiter.jpg", "2k_jupiter.jpg", 1024, 512),
     "saturn.png": (SSS_BASE + "2k_saturn.jpg", "2k_saturn.jpg", 1024, 512),
+    "uranus.png": (SSS_BASE + "2k_uranus.jpg", "2k_uranus.jpg", 512, 256),
+    "neptune.png": (SSS_BASE + "2k_neptune.jpg", "2k_neptune.jpg", 512, 256),
 }
 RING_SOURCE = (SSS_BASE + "2k_saturn_ring_alpha.png",
                "2k_saturn_ring_alpha.png", 1024, 64)
@@ -243,7 +246,7 @@ def main(argv=None) -> int:
     manifest = {
         "format": "Derived sRGB PNG textures (telescope only, lazy-loaded by the renderer task)",
         "planet_sources": "Solar System Scope (INOVE) Solar Textures, 2k downloads (equirectangular)",
-        "planet_license": "CC BY 4.0 -- textures page: 'Distributed under Attribution 4.0 International license: You may use, adapt, and share these textures for any purpose, even commercially.' (https://www.solarsystemscope.com/textures/, link https://creativecommons.org/licenses/by/4.0/, verified 2026-12-14)",
+        "planet_license": "CC BY 4.0 -- textures page: 'Distributed under Attribution 4.0 International license: You may use, adapt, and share these textures for any purpose, even commercially.' (https://www.solarsystemscope.com/textures/, link https://creativecommons.org/licenses/by/4.0/, verified 2026-12-19)",
         "moon_source": "NASA SVS CGI Moon Kit (SVS 4720), lroc_color_poles_2k.tif (2019 color map; LROC/LOLA)",
         "moon_license": "Public Domain (U.S. Government Work); credit NASA's Scientific Visualization Studio (SVS 4720 credits block)",
         "processing": "Technical transforms only, no AI: cyclic Lanczos downscale for equirectangular maps (seam-safe), Lanczos resize of the ring strip; Moon re-encoded at native 2048x1024. No retouching, no upscaling.",

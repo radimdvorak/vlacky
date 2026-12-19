@@ -83,16 +83,17 @@ data/astronomy/CONSTELLATIONS_ATTRIBUTION.txt.
 
 Solar System Scope (textury planet a Saturnových prstenců pro dalekohled)
 data/astronomy/telescope/mercury.png, venus.png, mars.png, jupiter.png,
-saturn.png a saturn_ring.png jsou odvozeniny map Solar System Scope (INOVE)
-ze stránky textur https://www.solarsystemscope.com/textures/ (soubory
-2k_mercury.jpg, 2k_venus_atmosphere.jpg, 2k_mars.jpg, 2k_jupiter.jpg,
-2k_saturn.jpg a 2k_saturn_ring_alpha.png).
+saturn.png, uranus.png, neptune.png a saturn_ring.png jsou odvozeniny map
+Solar System Scope (INOVE) ze stránky textur
+https://www.solarsystemscope.com/textures/ (soubory 2k_mercury.jpg,
+2k_venus_atmosphere.jpg, 2k_mars.jpg, 2k_jupiter.jpg, 2k_saturn.jpg,
+2k_uranus.jpg, 2k_neptune.jpg a 2k_saturn_ring_alpha.png).
 Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
 https://creativecommons.org/licenses/by/4.0/ – stránka textur uvádí:
 „Distributed under Attribution 4.0 International license: You may use,
 adapt, and share these textures for any purpose, even commercially.“
 Úpravy pro hru Vláčky: pouze technické – zmenšení Lanczosovým filtrem
-(Merkur 512×256, ostatní planety 1024×512, radiální pás prstenců 1024×64)
+(Merkur, Uran a Neptun 512×256, ostatní planety 1024×512, radiální pás prstenců 1024×64)
 a překódování do PNG; kresba nebyla měněna ani dokreslována. Podrobnosti
 a kontrolní součty: data/astronomy/telescope/TELESCOPE_MANIFEST.json.
 
