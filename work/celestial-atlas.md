@@ -48,7 +48,7 @@ Rules:
 
 ### 3.1 Catalog entry
 
-`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now).
+`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now). Field values: 1.5 for Moon, Polaris and the (blocked) Sun, 3.0 for the Pleiades, 0.4 (the telescope minimum) for the five `detail` planets — used when the atlas hands a planet over, so that leaving the big picture shows the planet large enough to read Saturn's rings and Jupiter's moons; the regular telescope button keeps the 1.5 default.
 
 ### 3.2 Object state
 
@@ -64,6 +64,8 @@ Rules:
 
 Being above the horizon is never presented as being visible.
 
+The Sun and Moon read `below` only when their shared disc fade (`SkyVisibility.sun_disc_fade` / `moon_disc_fade` — exactly the curves `AstronomicalSky` draws the discs with) has fallen to the shared hidden threshold 0.015, the renderer's own visibility gate. In the fade band (Sun −2…−0.2°, Moon −1.5…0°) the atlas reports `faint` (the Sun just below the horizon on a clear sky can even read `visible`), matching what is actually drawn.
+
 ## 4. UI
 
 ### 4.1 Layout variants
@@ -75,6 +77,8 @@ Being above the horizon is never presented as being visible.
 | C – centred card | biggest pictures | hides the sky, so "tap and watch the view turn" is lost |
 
 Shelf: one row with the Sun, the eight planets in order, a gap, the Moon, Polaris and the Pleiades. Tapping a picture selects it and opens a strip above the row: larger picture, name, one sentence, and big picture buttons **Find in the sky**, **Telescope** and, when the object cannot be seen now, **Find a good time**. The shelf and the Sky Date card never show together.
+
+On narrow corridors the row wraps before any tile drops below the 48 px (scaled) minimum: Sun + planets over the rest when nine fit, otherwise balanced rows in catalog order (Sun first); tiles shrink below the minimum only when the card height forces it. Every tile and strip button always lies inside the card.
 
 ### 4.2 Buttons
 
@@ -90,11 +94,11 @@ A tap within a finger-sized area (at least 44 logical px) of a marker selects th
 
 ### 4.4 Find
 
-One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any touch, drag, pinch or wheel interrupts it. An object below the horizon turns the view to its azimuth just above the horizon, and the state pictogram explains why it is not there.
+One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any touch, drag, pinch or wheel interrupts it. A finger held on the shelf and a finger on the sky never combine into a tap: the sky finger may drag but does not tap, a shelf press during a sky touch activates nothing, and any shelf press stops a running glide; a lost release cleared through the usual cancel paths unblocks everything again. An object below the horizon turns the view to its azimuth just above the horizon, and the state pictogram explains why it is not there.
 
 ### 4.5 Telescope
 
-Planets open the stylized detail directly (the reward for a child); Back goes to the true view and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
+Planets open the stylized detail directly (the reward for a child); Back goes to the true view at the catalog 0.4° planet field (zooming out widens it; zooming in at the minimum flows back into the detail as before) and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
 
 ### 4.6 Compass
 
@@ -103,6 +107,8 @@ The existing disc shows the target as a coloured dot on its rim (hollow below th
 ### 4.7 Good time
 
 Geometry and visibility are evaluated for the displayed civil day from now on, then at most 60 following days, in 20-minute steps, on a `WorkerThreadPool` task with its own copy of the inputs (slicing over frames would take tens of seconds on the A7). It can be cancelled, and a result for another target or date is dropped. A candidate must be visible both with the real Sun altitude and with the pinned altitude of the manual phase the game would land in. Weather is not changed and is not predicted: the search assumes a clear sky. The result is only offered (Moon/clock picture + date and time); the sky moves only after the child taps it, as one undoable step.
+
+The press itself is bound to what the button showed when the finger went down: a press that started as the search request (or while searching) can never accept a result that appears under the held finger, and an accept press only ever accepts the exact result JD it saw. A running search is cancelled and a finished result dropped as soon as its start inputs stop holding — place, style/moon/planet settings, a manual phase change, a sky-time jump (Sky Date, scrub, custom datetime), or the offered moment passing; ordinary flow of time keeps the result, and accepting is refused for any instant that is not strictly ahead (never backwards). With planets disabled in the sky settings a planet reads `faint` and gets no clock button; the classic sky hides the button for every object, because nothing the atlas targets is drawn there.
 
 ## 5. Out of scope
 

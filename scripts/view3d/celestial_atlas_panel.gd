@@ -49,6 +49,17 @@ var _telescope_rect := Rect2()
 var _good_time_rect := Rect2()
 var _pointer := -2
 var _press_target := ""
+## Good-time press snapshot: what the button showed when the finger
+## went down ("request" = clock button, "accept" = a specific found
+## result, "inert" = searching/nothing found). A release may only
+## act on the state the press started in, never on a result that
+## appeared (or changed) while the finger was held.
+var _press_good_time_mode := ""
+var _press_good_time_id := ""
+var _press_good_time_jd := NAN
+## A shelf press that began while a sky finger was already down is
+## inert: it activates nothing on release (split multi-touch rule).
+var _press_inert := false
 var _shake_timer := 0.0
 var _anim_time := 0.0
 var _last_sig := ""
@@ -76,6 +87,10 @@ func snapshot() -> Dictionary:
 		"opened": opened,
 		"pointer": _pointer,
 		"press_target": _press_target,
+		"press_good_time_mode": _press_good_time_mode,
+		"press_good_time_id": _press_good_time_id,
+		"press_good_time_jd": _press_good_time_jd,
+		"press_inert": _press_inert,
 		"two_rows": _two_rows,
 		"card_rect": _card_rect,
 		"tile_rects": _tile_rects.duplicate(),
@@ -134,6 +149,22 @@ func close() -> void:
 func cancel_pointer() -> void:
 	_pointer = -2
 	_press_target = ""
+	_press_good_time_mode = ""
+	_press_good_time_id = ""
+	_press_good_time_jd = NAN
+	_press_inert = false
+
+
+## True while a finger is physically held on the shelf (the sky
+## explorer asks before counting a sky touch as a tap).
+func pointer_held() -> bool:
+	return _pointer != -2
+
+
+## The held shelf pointer index (-2 when none): split-touch
+## coordination must only block *other* fingers.
+func held_pointer() -> int:
+	return _pointer
 
 
 ## Pure static layout computation so tests can verify all screen sizes
@@ -146,12 +177,12 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 	var group_gap := 10.0 * s
 	var margin_bottom := 12.0 * s
 	var avail_w := maxf(240.0 * s, right_limit - left_limit)
+	# The card must also fit the viewport width itself.
+	avail_w = minf(avail_w, maxf(viewport_size.x - 16.0 * s, 240.0 * s))
+	var inner_w := avail_w - pad * 2.0
 
 	var all_ids := CelestialCatalog.ids()
 	var n_one := all_ids.size() # 12
-	var one_row_tile := floorf((avail_w - pad * 2.0 - gap * float(n_one - 2) - group_gap) / float(n_one))
-	var two_rows := one_row_tile < MIN_TILE_PX * s
-	var tile_size := 0.0
 	var tile_rects := {}
 
 	var strip_h := 0.0
@@ -160,29 +191,52 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 		# with room for a ~26 px title, ~17 px sentence and unclipped warning.
 		strip_h = clampf(viewport_size.y * 0.14, 90.0 * s, 118.0 * s)
 
-	var row_h := 0.0
+	# Row plan, in catalog order (Sun first): one row if the tiles fit
+	# at the minimum touch size, else the Sun+planets row of nine over
+	# the rest, else balanced rows of fewer tiles — tiles only ever
+	# shrink below the minimum when the card height forces it below.
 	var max_tile := clampf(viewport_size.y * 0.095, 50.0 * s, 72.0 * s)
-	if two_rows:
-		var row1_n := 9 # sun + 8 planets
-		var t_w := floorf((avail_w - pad * 2.0 - gap * float(row1_n - 1)) / float(row1_n))
-		tile_size = maxf(MIN_TILE_PX * s, minf(t_w, max_tile))
-		row_h = tile_size * 2.0 + gap
+	var min_tile := MIN_TILE_PX * s
+	var rows: Array = []
+	var tile_size := 0.0
+	var one_row_tile := floorf((inner_w - gap * float(n_one - 2) - group_gap) / float(n_one))
+	if one_row_tile >= min_tile:
+		tile_size = minf(one_row_tile, max_tile)
+		rows = [all_ids]
 	else:
-		tile_size = maxf(MIN_TILE_PX * s, minf(one_row_tile, max_tile))
-		row_h = tile_size
+		var t9 := floorf((inner_w - gap * 8.0) / 9.0)
+		if t9 >= min_tile:
+			tile_size = minf(t9, max_tile)
+			rows = [all_ids.slice(0, 9), all_ids.slice(9, n_one)]
+		else:
+			var cols := clampi(int(floorf((inner_w + gap) / (min_tile + gap))), 3, 8)
+			tile_size = minf(max_tile, floorf((inner_w - gap * float(cols - 1)) / float(cols)))
+			var idx := 0
+			while idx < n_one:
+				rows.append(all_ids.slice(idx, mini(idx + cols, n_one)))
+				idx += cols
+	var row_h := float(rows.size()) * tile_size + gap * float(rows.size() - 1)
+	# Height fit: shrink the tiles (same rows) so the whole card
+	# stays inside the viewport height.
+	var fixed_h := pad * 2.0 + ((strip_h + 8.0 * s) if has_selection else 0.0)
+	var max_card_h := viewport_size.y - margin_bottom - 8.0 * s
+	if fixed_h + row_h > max_card_h and not rows.is_empty():
+		var avail_row_h := max_card_h - fixed_h
+		var t_h := floorf((avail_row_h - gap * float(rows.size() - 1)) / float(rows.size()))
+		if t_h < tile_size:
+			tile_size = maxf(t_h, 1.0)
+			row_h = float(rows.size()) * tile_size + gap * float(rows.size() - 1)
 
-	var card_w := 0.0
-	if two_rows:
-		card_w = minf(avail_w, maxf(9.0 * tile_size + 8.0 * gap + pad * 2.0, 420.0 * s))
-		# Ensure the card never exceeds viewport even on very narrow portrait screens.
-		if card_w > viewport_size.x - 16.0 * s:
-			card_w = viewport_size.x - 16.0 * s
-			tile_size = maxf(28.0 * s, floorf((card_w - pad * 2.0 - gap * 8.0) / 9.0))
-			row_h = tile_size * 2.0 + gap
+	var card_w := pad * 2.0
+	if rows.size() == 1:
+		card_w += float(n_one) * tile_size + float(n_one - 2) * gap + group_gap
 	else:
-		card_w = minf(avail_w, float(n_one) * tile_size + float(n_one - 2) * gap + group_gap + pad * 2.0)
+		var widest := 0
+		for r in rows:
+			widest = maxi(widest, (r as Array).size())
+		card_w += float(widest) * tile_size + float(widest - 1) * gap
 
-	var card_h := pad * 2.0 + row_h + ((strip_h + 8.0 * s) if has_selection else 0.0)
+	var card_h := fixed_h + row_h
 	var x := (left_limit + right_limit - card_w) * 0.5
 	x = clampf(x, left_limit, maxf(left_limit, right_limit - card_w))
 	var y := maxf(8.0 * s, viewport_size.y - card_h - margin_bottom)
@@ -191,34 +245,27 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 	var row_y := (strip.end.y + 8.0 * s) if has_selection else (y + pad)
 	var row := Rect2(x + pad, row_y, card_w - pad * 2.0, row_h)
 
-	if not two_rows:
-		var total_w := float(n_one) * tile_size + float(n_one - 2) * gap + group_gap
-		var tx := row.position.x + (row.size.x - total_w) * 0.5
-		for i in n_one:
-			var id := all_ids[i]
-			tile_rects[id] = Rect2(tx, row_y, tile_size, tile_size)
-			tx += tile_size + (group_gap if i == 8 else gap)
-	else:
-		var r1 := all_ids.slice(0, 9)
-		var r2 := all_ids.slice(9, n_one)
-		var w1 := float(r1.size()) * tile_size + float(r1.size() - 1) * gap
-		var tx1 := row.position.x + (row.size.x - w1) * 0.5
-		for id in r1:
-			tile_rects[id] = Rect2(tx1, row_y, tile_size, tile_size)
-			tx1 += tile_size + gap
-		var w2 := float(r2.size()) * tile_size + float(r2.size() - 1) * gap
-		var tx2 := row.position.x + (row.size.x - w2) * 0.5
-		var y2 := row_y + tile_size + gap
-		for id in r2:
-			tile_rects[id] = Rect2(tx2, y2, tile_size, tile_size)
-			tx2 += tile_size + gap
+	for r_i in rows.size():
+		var row_ids: Array = rows[r_i]
+		var one_row_grouped := rows.size() == 1
+		var row_w := float(row_ids.size()) * tile_size + float(row_ids.size() - 1) * gap
+		if one_row_grouped:
+			row_w += group_gap
+		var tx := row.position.x + (row.size.x - row_w) * 0.5
+		var ty := row_y + float(r_i) * (tile_size + gap)
+		for c_i in row_ids.size():
+			var oid: String = row_ids[c_i]
+			tile_rects[oid] = Rect2(tx, ty, tile_size, tile_size)
+			tx += tile_size + (group_gap if one_row_grouped and c_i == 8 else gap)
 
 	return {
 		"card_rect": card,
 		"strip_rect": strip,
 		"row_rect": row,
 		"tile_rects": tile_rects,
-		"two_rows": two_rows,
+		"two_rows": rows.size() > 1,
+		"row_count": rows.size(),
+		"rows": rows,
 		"tile_size": tile_size,
 	}
 
@@ -278,21 +325,26 @@ func _compute_strip_buttons(target_id: String) -> void:
 	var by := _strip_rect.get_center().y - btn * 0.5
 	var bx := _strip_rect.end.x - btn
 	var tel_kind := str(entry.get("telescope", "none"))
-	if tel_kind != "none" and tel_kind != "blocked":
+	if tel_kind != "none" and tel_kind != "blocked" and bx >= _strip_rect.position.x:
 		_telescope_rect = Rect2(bx, by, btn, btn)
 		bx -= btn + gap
-	if bool(entry.get("find", false)):
+	if bool(entry.get("find", false)) and bx >= _strip_rect.position.x:
 		_find_rect = Rect2(bx, by, btn, btn)
 		bx -= gap
 	if _show_good_time_control(target_id):
-		var gt_w := _good_time_width(target_id, btn)
-		_good_time_rect = Rect2(bx - gt_w, by, gt_w, btn)
+		# The found pill grows leftwards: never past the strip edge.
+		var avail_gt := bx - _strip_rect.position.x
+		if avail_gt > 0.0:
+			var gt_w := minf(_good_time_width(target_id, btn), avail_gt)
+			_good_time_rect = Rect2(bx - gt_w, by, gt_w, btn)
 
 
 func _show_good_time_control(target_id: String) -> bool:
 	if _guide == null or target_id.is_empty():
 		return false
 	if target_id in ObservationFinder.UNSEARCHABLE_IDS:
+		return false
+	if _guide.has_method("hidden_by_settings") and bool(_guide.hidden_by_settings(target_id)):
 		return false
 	var st: Dictionary = _guide.state_of(target_id)
 	if st.is_empty():
@@ -327,7 +379,7 @@ func _process(delta: float) -> void:
 	var fstate: String = _guide.finder_state() if _guide != null else "idle"
 	if fstate == "searching":
 		queue_redraw()
-	var sig := "%s|%s|%s|%d" % [target_id, fstate, str(_guide.states_by_id.get(target_id, {}).get("status", "")) if _guide != null else "", int(dark)]
+	var sig := "%s|%s|%d|%d" % [target_id, fstate, int(_guide.status_revision) if _guide != null else 0, int(dark)]
 	if sig != _last_sig:
 		_last_sig = sig
 		_sync_layout()
@@ -374,14 +426,32 @@ func handle(event: InputEvent) -> bool:
 		if _pointer != -2 and _pointer != pointer:
 			return true
 		_pointer = pointer
-		_press_target = _target_at(point)
+		# Split multi-touch: a shelf finger that goes down while a sky
+		# finger is already held makes that sky touch not a tap (the
+		# explorer drops its tap state) and activates nothing itself.
+		_press_inert = _explorer != null and _explorer.has_method("has_active_touch") \
+			and bool(_explorer.has_active_touch())
+		if _press_inert:
+			_press_target = ""
+			if _explorer.has_method("invalidate_tap"):
+				_explorer.invalidate_tap()
+		else:
+			_press_target = _target_at(point)
+			_remember_good_time_press()
+		# Any press on the shelf stops a running camera glide.
+		if _explorer != null and _explorer.has_method("cancel_glide"):
+			_explorer.cancel_glide()
 		queue_redraw()
 		return true
 	if released and pointer == _pointer:
 		var target := _press_target
+		var gt_mode := _press_good_time_mode
+		var gt_id := _press_good_time_id
+		var gt_jd := _press_good_time_jd
+		var inert := _press_inert
 		cancel_pointer()
-		if not canceled and not target.is_empty() and _target_at(point) == target:
-			_activate(target)
+		if not canceled and not inert and not target.is_empty() and _target_at(point) == target:
+			_activate(target, gt_mode, gt_id, gt_jd)
 		queue_redraw()
 		return true
 	return false
@@ -400,7 +470,38 @@ func _target_at(point: Vector2) -> String:
 	return ""
 
 
-func _activate(target: String) -> void:
+## Captures what the good-time button shows at press time. A search
+## finishing while the finger is held must not turn this press into
+## an accept: searching/nothing-found presses stay inert, and an
+## accept press remembers the exact result JD it saw.
+func _remember_good_time_press() -> void:
+	_press_good_time_mode = ""
+	_press_good_time_id = ""
+	_press_good_time_jd = NAN
+	if _press_target != "good_time" or _guide == null:
+		return
+	var target_id: String = _guide.target_id
+	if target_id.is_empty():
+		return
+	_press_good_time_id = target_id
+	if _guide.finder_target_id() != target_id:
+		_press_good_time_mode = "request"
+		return
+	match _guide.finder_state():
+		"found":
+			var res: Dictionary = _guide.finder_result()
+			if res.has("jd"):
+				_press_good_time_mode = "accept"
+				_press_good_time_jd = float(res["jd"])
+			else:
+				_press_good_time_mode = "inert"
+		"searching", "none":
+			_press_good_time_mode = "inert"
+		_:
+			_press_good_time_mode = "request"
+
+
+func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void:
 	if target.begins_with("tile:"):
 		object_tapped.emit(target.trim_prefix("tile:"))
 		return
@@ -423,15 +524,20 @@ func _activate(target: String) -> void:
 			if bool(st.get("telescope_ok", false)):
 				telescope_requested.emit(target_id)
 		"good_time":
-			if _guide == null:
+			if _guide == null or target_id.is_empty() or target_id != gt_id:
 				return
-			var fstate := str(_guide.finder_state())
-			if _guide.finder_target_id() == target_id and fstate == "found":
-				var res: Dictionary = _guide.finder_result()
-				if res.has("jd"):
-					good_time_accepted.emit(target_id, float(res["jd"]))
-			elif fstate != "searching" and fstate != "none" and _show_good_time_control(target_id):
-				good_time_requested.emit(target_id)
+			if gt_mode == "accept":
+				# Only the very result visible at press time accepts.
+				if _guide.finder_target_id() == target_id and _guide.finder_state() == "found":
+					var res: Dictionary = _guide.finder_result()
+					if res.has("jd") and float(res["jd"]) == gt_jd:
+						good_time_accepted.emit(target_id, gt_jd)
+			elif gt_mode == "request":
+				var fstate := str(_guide.finder_state())
+				var found_for_target: bool = fstate == "found" and _guide.finder_target_id() == target_id
+				if fstate != "searching" and fstate != "none" and not found_for_target \
+						and _show_good_time_control(target_id):
+					good_time_requested.emit(target_id)
 
 
 func _plate_colors() -> Array:
@@ -713,6 +819,18 @@ func _format_good_time(res: Dictionary) -> String:
 		var time = world.sky_state.time
 		off_min = time.hybrid_offset_minutes_at_jd(jd)
 	var fields := SkyMath.calendar_from_julian_date(jd + float(off_min) / 1440.0)
+	# The stored offset counts from the search start; recompute it
+	# against the current sky date so normal flow past midnight
+	# keeps the label honest (stale results are dropped by the guide).
 	var day_off := int(res.get("date_offset_days", 0))
+	if _guide != null and _guide.has_method("now_jd"):
+		var now_jd := float(_guide.now_jd())
+		if is_finite(now_jd):
+			var now_off := off_min
+			if world != null and world.get("sky_state") != null:
+				now_off = world.sky_state.time.hybrid_offset_minutes_at_jd(now_jd)
+			var res_day := int(floorf(jd + float(off_min) / 1440.0 + 0.5))
+			var now_day := int(floorf(now_jd + float(now_off) / 1440.0 + 0.5))
+			day_off = res_day - now_day
 	var date_lbl := "dnes" if day_off == 0 else ("zítra" if day_off == 1 else "%d. %d." % [int(fields["day"]), int(fields["month"])])
 	return "%s %02d:%02d" % [date_lbl, int(fields["hour"]), int(fields["minute"])]

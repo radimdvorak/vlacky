@@ -249,6 +249,27 @@ static func mag_limit_fade(vmag: float, mag_limit: float) -> float:
 	return 1.0 - smoothstep(mag_limit - 0.25, mag_limit + 0.45, vmag)
 
 
+## Disc-at-horizon fades shared by AstronomicalSky (the renderer, which
+## draws the Sun/Moon discs with exactly these curves) and
+## CelestialResolver (the atlas status): a disc reads "below" in the
+## atlas only once its fade has sunk to DISC_HIDDEN_FADE, the same
+## strength gate the renderer uses to hide the disc instance.
+const DISC_HIDDEN_FADE := 0.015
+
+
+## Sun disc strength vs centre altitude: fully drawn from -0.2 deg,
+## gone at -2.0 deg (the renderer's sun_fade curve, unchanged).
+static func sun_disc_fade(alt_deg: float) -> float:
+	return smoothstep(-2.0, -0.2, alt_deg)
+
+
+## Moon disc strength vs centre altitude: fully drawn from 6.0 deg,
+## gone at -1.5 deg (the renderer's moon_fade curve, unchanged; the
+## resolver's moon visibility uses the same curve).
+static func moon_disc_fade(alt_deg: float) -> float:
+	return smoothstep(-1.5, 6.0, alt_deg)
+
+
 ## Per-object planet alpha shared by PlanetLayer and CelestialResolver:
 ## SkyVisibility.object_visibility (environment twilight/weather, magnitude
 ## factor, horizon extinction, solar glare, lunar proximity) times the

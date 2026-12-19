@@ -58,6 +58,15 @@ var _live_delta_basis := Basis.IDENTITY
 var _textures: Dictionary = {}
 var _textures_loaded := false
 
+## Bumped only when a visible badge state (status or weather_faint
+## of any object) changes between refreshes, so the atlas shelf can
+## redraw its badges without churning at the 5 Hz refresh rate.
+var status_revision := 0
+var _status_signature := ""
+## Last real sky settings seen by refresh (hidden-object rules).
+var _last_planets_enabled := true
+var _last_astronomical := true
+
 ## Background ObservationFinder task state (Main._day_prefetch_task pattern).
 var _finder: ObservationFinder = null
 var _finder_task := 0
@@ -66,6 +75,18 @@ var _finder_target_id := ""
 var _finder_state := "idle" # "idle"|"searching"|"found"|"none"|"weather"
 var _finder_result: Dictionary = {}
 var _finder_holder: Dictionary = {}
+## Input snapshot the running/finished search was started with, plus
+## the last validated sky JD/wall time: a result (or a running
+## search) is dropped as soon as these inputs no longer hold.
+var _finder_inputs: Dictionary = {}
+var _finder_last_jd := NAN
+var _finder_last_msec := 0
+## Generous upper bound for legitimate sky-time flow (the fastest
+## automatic day in the game is 144x): anything moving faster, or
+## backwards, between validations is a jump (Sky Date, scrub,
+## custom datetime), not flow.
+const FINDER_MAX_FLOW_RATE := 1000.0
+const FINDER_FLOW_SLACK_SEC := 120.0
 
 
 func markers_mode(sky_state) -> String:
@@ -141,6 +162,37 @@ func state_of(id: String) -> Dictionary:
 	return states_by_id.get(id, {})
 
 
+## Recomputes the visible-status signature (status + weather_faint
+## per catalog object) and bumps status_revision only on a change.
+func _update_status_revision() -> void:
+	var sig := ""
+	for entry in CelestialCatalog.entries():
+		var oid := str(entry["id"])
+		var st: Dictionary = states_by_id.get(oid, {})
+		sig += "%s=%s:%d;" % [oid, str(st.get("status", "")), 1 if bool(st.get("weather_faint", false)) else 0]
+	if sig != _status_signature:
+		_status_signature = sig
+		status_revision += 1
+
+
+## Whether the real sky settings hide this object entirely (classic
+## sky / renderer off hides everything the atlas shows; the planets
+## toggle hides the planets): no good-time clock may be offered then.
+func hidden_by_settings(id: String) -> bool:
+	if id.is_empty() or id == "earth":
+		return false
+	if not _last_astronomical:
+		return true
+	return id.begins_with("planet:") and not _last_planets_enabled
+
+
+## Last refreshed sky JD (for sitting "today" labels on results).
+func now_jd() -> float:
+	if is_finite(_live_jd):
+		return _live_jd
+	return _last_refresh_jd
+
+
 ## Refreshes cached states when needed. Between 200 ms steps the cached
 ## directions stay unchanged (earth rotation in 200 ms is ~0.0008 deg,
 ## sub-pixel even at minimum FOV). Planet ephemeris batches refresh at
@@ -154,6 +206,9 @@ func refresh(sky, atlas_open: bool, force := false) -> bool:
 	var jd := float(snap.get("jd_utc", NAN))
 	if not is_finite(jd):
 		return false
+	_last_planets_enabled = bool(snap.get("planets_enabled", true))
+	_last_astronomical = bool(snap.get("astronomical", true))
+	_drop_finder_if_stale_snap(snap)
 	var now := Time.get_ticks_msec()
 	var weather := str(snap.get("weather", "clear"))
 	var phase := str(snap.get("day_phase", "day"))
@@ -194,6 +249,7 @@ func refresh(sky, atlas_open: bool, force := false) -> bool:
 	_live_lat = lat
 	_live_lon = lon
 	_live_delta_basis = Basis.IDENTITY
+	_update_status_revision()
 	return true
 
 
@@ -212,6 +268,9 @@ func refresh_one(id: String, sky, force := false) -> bool:
 	var jd := float(snap.get("jd_utc", NAN))
 	if not is_finite(jd):
 		return false
+	_last_planets_enabled = bool(snap.get("planets_enabled", true))
+	_last_astronomical = bool(snap.get("astronomical", true))
+	_drop_finder_if_stale_snap(snap)
 	var lat := float(snap.get("lat_deg", 49.0))
 	var lon := float(snap.get("lon_deg", 16.0))
 	var now := Time.get_ticks_msec()
@@ -246,6 +305,7 @@ func refresh_one(id: String, sky, force := false) -> bool:
 	_live_lat = lat
 	_live_lon = lon
 	_live_delta_basis = Basis.IDENTITY
+	_update_status_revision()
 	return true
 
 
@@ -353,6 +413,9 @@ func reset_on_exit() -> void:
 	_resolve_basis_inv = Basis.IDENTITY
 	_live_jd = NAN
 	_live_delta_basis = Basis.IDENTITY
+	_status_signature = ""
+	_last_planets_enabled = true
+	_last_astronomical = true
 	marker_fade = 1.0
 
 
@@ -393,6 +456,13 @@ func start_finder(id: String, sky) -> void:
 	if not is_finite(jd):
 		_finder_state = "none"
 		return
+	var planets_on := bool(snap.get("planets_enabled", true))
+	var astro_on := bool(snap.get("astronomical", true))
+	if not astro_on or (id.begins_with("planet:") and not planets_on):
+		# The game would not draw this object at any time: never offer
+		# a good time for it (the panel hides the clock button too).
+		_finder_state = "none"
+		return
 	var lat := float(snap.get("lat_deg", 49.0))
 	var lon := float(snap.get("lon_deg", 16.0))
 	var style := str(snap.get("style_preset", "storybook"))
@@ -411,12 +481,28 @@ func start_finder(id: String, sky) -> void:
 		"utc_offset_minutes": off_min,
 		"use_eu_dst": use_eu,
 		"moon_style": moon_style,
+		"planets_enabled": planets_on,
+		"astronomical": astro_on,
 		"catalog": catalog,
 	})
 	_finder = finder
 	_finder_target_id = id
 	_finder_result = {}
 	_finder_state = "searching"
+	_finder_inputs = {
+		"target_id": id,
+		"from_jd": jd,
+		"lat_deg": lat,
+		"lon_deg": lon,
+		"style_preset": style,
+		"moon_style": moon_style,
+		"planets_enabled": planets_on,
+		"astronomical": astro_on,
+		"automatic": bool(snap.get("automatic", false)),
+		"day_phase": str(snap.get("day_phase", "day")),
+	}
+	_finder_last_jd = jd
+	_finder_last_msec = Time.get_ticks_msec()
 	var holder := {"generation": gen, "result": {}, "done": false, "cancelled": false}
 	_finder_holder = holder
 	_finder_task = WorkerThreadPool.add_task(func() -> void:
@@ -429,7 +515,9 @@ func start_finder(id: String, sky) -> void:
 	, false, "atlas_finder")
 
 
-func pump_finder() -> bool:
+func pump_finder(sky = null) -> bool:
+	if sky != null and drop_finder_if_stale(sky):
+		return true
 	if _finder_task == 0:
 		return false
 	if not WorkerThreadPool.is_task_completed(_finder_task):
@@ -447,6 +535,17 @@ func pump_finder() -> bool:
 		_finder_result = {}
 		_finder_state = "none"
 	else:
+		if sky != null:
+			var now_jd := float(sky.atlas_context().get("jd_utc", NAN))
+			if is_finite(now_jd) and now_jd >= float(res.get("jd", INF)):
+				# The offered moment already passed while searching:
+				# never offer a result that leads backwards.
+				_finder_result = {}
+				_finder_state = "idle"
+				_finder_inputs = {}
+				_finder_last_jd = NAN
+				_finder_last_msec = 0
+				return true
 		_finder_result = res.duplicate()
 		_finder_state = "found"
 	return true
@@ -464,6 +563,52 @@ func cancel_finder() -> void:
 	_finder_result = {}
 	_finder_target_id = ""
 	_finder_state = "idle"
+	_finder_inputs = {}
+	_finder_last_jd = NAN
+	_finder_last_msec = 0
+
+
+## Drops (and cancels any running) finder search whose start inputs
+## no longer hold against the live sky: place, style/moon/planets/
+## astronomical/automatic settings, a manual phase change, a sky-time
+## jump (Sky Date, scrub, custom datetime), or a found moment that
+## has passed. Normal flow of time keeps the result. Returns true
+## when something was dropped.
+func drop_finder_if_stale(sky) -> bool:
+	if sky == null or _finder_inputs.is_empty():
+		return false
+	return _drop_finder_if_stale_snap(sky.atlas_context())
+
+
+func _drop_finder_if_stale_snap(snap: Dictionary) -> bool:
+	if _finder_inputs.is_empty():
+		return false
+	var stale := false
+	for key in ["lat_deg", "lon_deg", "style_preset", "moon_style", "planets_enabled", "astronomical", "automatic"]:
+		if snap.get(key) != _finder_inputs.get(key):
+			stale = true
+			break
+	# A manual phase is user-chosen, so changing it invalidates the
+	# search; in automatic mode the phase simply flows with time.
+	if not stale and not bool(_finder_inputs.get("automatic", true)) \
+			and str(snap.get("day_phase", "")) != str(_finder_inputs.get("day_phase", "")):
+		stale = true
+	var jd := float(snap.get("jd_utc", NAN))
+	if is_finite(jd) and is_finite(_finder_last_jd) and _finder_last_msec > 0:
+		var elapsed_sec := maxf(0.0, float(Time.get_ticks_msec() - _finder_last_msec) / 1000.0)
+		var delta_sec := (jd - _finder_last_jd) * 86400.0
+		if delta_sec < -30.0 or delta_sec > elapsed_sec * FINDER_MAX_FLOW_RATE + FINDER_FLOW_SLACK_SEC:
+			stale = true
+	if not stale and _finder_state == "found" and not _finder_result.is_empty() and is_finite(jd):
+		if jd >= float(_finder_result.get("jd", INF)):
+			stale = true
+	if stale:
+		cancel_finder()
+		return true
+	if is_finite(jd):
+		_finder_last_jd = jd
+		_finder_last_msec = Time.get_ticks_msec()
+	return false
 
 
 static func SkyMath_date_fields(jd_utc: float, offset_minutes: int) -> Array:

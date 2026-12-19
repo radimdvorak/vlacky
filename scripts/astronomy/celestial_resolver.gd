@@ -269,7 +269,7 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 	var alt_deg := rad_to_deg(altaz.x)
 	var az_deg := rad_to_deg(altaz.y)
 	var radius_deg := rad_to_deg(float(p["sun_radius_rad"]))
-	if alt_deg <= 0.0:
+	if SkyVisibility.sun_disc_fade(alt_deg) <= SkyVisibility.DISC_HIDDEN_FADE:
 		return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, 0.0, STATUS_BELOW, false, false)
 	var vis := _sun_visibility(alt_deg, str(p["weather"]))
 	var status := STATUS_VISIBLE if vis >= SUN_VISIBLE_MIN else STATUS_FAINT
@@ -281,12 +281,13 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 
 
 static func _sun_visibility(alt_deg: float, weather: String) -> float:
-	if alt_deg <= 0.0:
+	var fade := SkyVisibility.sun_disc_fade(alt_deg)
+	if fade <= SkyVisibility.DISC_HIDDEN_FADE:
 		return 0.0
 	var weather_key := weather if weather in SkyVisibility.WEATHER_ATTENUATION else "clear"
 	var w := float(SkyVisibility.WEATHER_ATTENUATION[weather_key])
-	var horizon_f := 0.55 + 0.45 * smoothstep(0.0, 4.0, alt_deg)
-	return clampf(horizon_f * w, 0.0, 1.0)
+	var horizon_f := 0.55 + 0.45 * smoothstep(0.0, 4.0, maxf(alt_deg, 0.0))
+	return clampf(fade * horizon_f * w, 0.0, 1.0)
 
 
 static func _resolve_moon(p: Dictionary) -> Dictionary:
@@ -299,7 +300,7 @@ static func _resolve_moon(p: Dictionary) -> Dictionary:
 	var alt_deg := rad_to_deg(altaz.x)
 	var az_deg := rad_to_deg(altaz.y)
 	var radius_deg := rad_to_deg(float(p["moon_radius_rad"]))
-	if alt_deg <= 0.0:
+	if SkyVisibility.moon_disc_fade(alt_deg) <= SkyVisibility.DISC_HIDDEN_FADE:
 		return _make_state("moon", dir, alt_deg, az_deg, vmag, radius_deg, 0.0, STATUS_BELOW, false, false)
 	var sky_brightness := _sky_brightness_for_ctx(p)
 	var vis := _moon_visibility(alt_deg, moon_k, sky_brightness, str(p["weather"]))
@@ -312,11 +313,11 @@ static func _resolve_moon(p: Dictionary) -> Dictionary:
 
 
 static func _moon_visibility(alt_deg: float, moon_k: float, sky_brightness: float, weather: String) -> float:
-	if alt_deg <= 0.0:
+	var alt_fade := SkyVisibility.moon_disc_fade(alt_deg)
+	if alt_fade <= SkyVisibility.DISC_HIDDEN_FADE:
 		return 0.0
 	var weather_key := weather if weather in SkyVisibility.WEATHER_ATTENUATION else "clear"
 	var w := float(SkyVisibility.WEATHER_ATTENUATION[weather_key])
-	var alt_fade := smoothstep(-1.5, 6.0, alt_deg)
 	var day_factor := clampf(1.25 - sky_brightness * 0.9, 0.35, 1.0)
 	var phase_f := smoothstep(MOON_ILLUM_FADE_LO, MOON_ILLUM_FADE_HI, moon_k)
 	return clampf(alt_fade * day_factor * w * phase_f, 0.0, 1.0)

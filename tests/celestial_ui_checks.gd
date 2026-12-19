@@ -12,6 +12,7 @@ const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
+const TestSupport := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
@@ -108,32 +109,85 @@ static func _marker_rules_and_layout_checks(check: Callable) -> void:
 
 
 static func _atlas_layout_sizes_checks(check: Callable) -> void:
-	# 5 required sizes: 1280x720, 2000x1200, 2400x1080, 4:3 (1024x768), portrait (720x1280).
+	# Required sizes at several UI scales, plus a ~400 px corridor where
+	# nine 48 px tiles cannot fit one row: every tile and the object
+	# strip must lie inside the card, no tiles may overlap, tiles stay
+	# >= 48 logical px (scaled), and reading order stays catalog order
+	# (Sun first, then the planets in solar order).
 	var sizes := [
-		["1280x720", Vector2(1280, 720), 1.0, 100.0, 1140.0],
-		["2000x1200", Vector2(2000, 1200), 1.0, 100.0, 1860.0],
-		["2400x1080", Vector2(2400, 1080), 1.0, 100.0, 2260.0],
-		["4:3 1024x768", Vector2(1024, 768), 1.0, 100.0, 884.0],
-		["portrait 720x1280", Vector2(720, 1280), 1.0, 12.0, 708.0],
+		["1280x720", Vector2(1280, 720), 100.0, 1140.0],
+		["2000x1200", Vector2(2000, 1200), 100.0, 1860.0],
+		["2400x1080", Vector2(2400, 1080), 100.0, 2260.0],
+		["4:3 1024x768", Vector2(1024, 768), 100.0, 884.0],
+		["portrait 720x1280", Vector2(720, 1280), 12.0, 708.0],
+		["narrow 400px corridor on 1280x720", Vector2(1280, 720), 440.0, 840.0],
 	]
+	var catalog_ids: Array = CelestialCatalog.ids()
 	for spec in sizes:
-		var lbl: String = spec[0]
-		var sz: Vector2 = spec[1]
-		var sc: float = spec[2]
-		var ll: float = spec[3]
-		var rl: float = spec[4]
-		var geo := CelestialAtlasPanel.compute_layout(sz, sc, ll, rl, true)
-		var card: Rect2 = geo["card_rect"]
-		var tsize: float = float(geo["tile_size"])
-		var tiles: Dictionary = geo["tile_rects"]
-		check.call(tiles.size() == 12, "Atlas layout %s has all 12 tiles" % lbl)
-		check.call(tsize >= 48.0 * sc, "Atlas layout %s tile size >= 48 px (got %.1f)" % [lbl, tsize])
-		check.call(Rect2(Vector2.ZERO, sz).encloses(card), "Atlas layout %s card stays inside viewport (%s)" % [lbl, str(card)])
-		check.call(card.position.x >= ll - 0.5 and card.end.x <= rl + 0.5,
-			"Atlas layout %s card stays clear of left/right HUD limits" % lbl)
-		if lbl == "2000x1200":
-			check.call(card.size.y <= sz.y * 0.30,
-				"Atlas height on 2000x1200 <= 30%% of screen height (got %.1f / %.1f)" % [card.size.y, sz.y])
+		var lbl0: String = spec[0]
+		var sz0: Vector2 = spec[1]
+		var ll0: float = spec[2]
+		var rl0: float = spec[3]
+		for sc in [1.0, 1.5, 2.0]:
+			var lbl := "%s scale %.1f" % [lbl0, sc]
+			# The narrow corridor scales with the UI scale (400 logical
+			# px at scale 1); the other corridors are fixed logical px.
+			var ll_use := ll0
+			var rl_use := rl0
+			if lbl0.begins_with("narrow"):
+				ll_use = 640.0 - 200.0 * sc
+				rl_use = 640.0 + 200.0 * sc
+			var geo := CelestialAtlasPanel.compute_layout(sz0, sc, ll_use, rl_use, true)
+			var card: Rect2 = geo["card_rect"]
+			var strip: Rect2 = geo["strip_rect"]
+			var tsize: float = float(geo["tile_size"])
+			var tiles: Dictionary = geo["tile_rects"]
+			check.call(tiles.size() == 12, "Atlas layout %s has all 12 tiles" % lbl)
+			check.call(tsize >= 48.0 * sc, "Atlas layout %s tile size >= 48 px scaled (got %.1f)" % [lbl, tsize])
+			check.call(Rect2(Vector2.ZERO, sz0).encloses(card), "Atlas layout %s card stays inside viewport (%s)" % [lbl, str(card)])
+			check.call(card.position.x >= ll_use - 0.5 and card.end.x <= rl_use + 0.5,
+				"Atlas layout %s card stays clear of left/right HUD limits" % lbl)
+			check.call(card.encloses(strip), "Atlas layout %s strip lies inside the card (%s in %s)" % [lbl, str(strip), str(card)])
+			var all_inside := true
+			var ids_list: Array = tiles.keys()
+			for id in ids_list:
+				if not card.encloses(tiles[id]):
+					all_inside = false
+			check.call(all_inside, "Atlas layout %s every tile lies inside the card" % lbl)
+			var overlap := false
+			for i in ids_list.size():
+				for j in range(i + 1, ids_list.size()):
+					if (tiles[ids_list[i]] as Rect2).intersects(tiles[ids_list[j]]):
+						overlap = true
+			check.call(not overlap, "Atlas layout %s no two tiles overlap" % lbl)
+			var strip_clear := true
+			if strip.size.y > 0.0:
+				for id in ids_list:
+					var tr: Rect2 = tiles[id]
+					if tr.position.y < strip.end.y - 0.5:
+						strip_clear = false
+			check.call(strip_clear, "Atlas layout %s tiles start below the strip" % lbl)
+			var ordered: Array = ids_list.duplicate()
+			ordered.sort_custom(func(a: String, b: String) -> bool:
+				var ra: Rect2 = tiles[a]
+				var rb: Rect2 = tiles[b]
+				if absf(ra.position.y - rb.position.y) > 0.5:
+					return ra.position.y < rb.position.y
+				return ra.position.x < rb.position.x)
+			check.call(ordered == catalog_ids, "Atlas layout %s reading order is catalog order (Sun first)" % lbl)
+			if lbl0 == "2000x1200" and is_equal_approx(sc, 1.0):
+				check.call(card.size.y <= sz0.y * 0.30,
+					"Atlas height on 2000x1200 <= 30%% of screen height (got %.1f / %.1f)" % [card.size.y, sz0.y])
+	# Without a selection there is no strip and the tiles still fit.
+	var geo_n := CelestialAtlasPanel.compute_layout(Vector2(720, 1280), 1.5, 12.0, 708.0, false)
+	var card_n: Rect2 = geo_n["card_rect"]
+	var tiles_n: Dictionary = geo_n["tile_rects"]
+	var inside_n := (geo_n["strip_rect"] as Rect2).size.y <= 0.0
+	for id in tiles_n.keys():
+		if not card_n.encloses(tiles_n[id]):
+			inside_n = false
+	check.call(inside_n and tiles_n.size() == 12,
+		"Atlas layout portrait scale 1.5 without selection: no strip, every tile inside the card")
 
 
 static func _touch(index: int, pos: Vector2, pressed: bool) -> InputEventScreenTouch:
@@ -333,6 +387,17 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	var rot_deg := rad_to_deg(m45_base_dir.angle_to(m45_rot_dir))
 	check.call(guide.resolve_calls == calls_rot and rot_deg > 0.25 and rot_deg < 0.65,
 		"Live rotation moves M45 smoothly between resolves without resolve call (d=%.3f deg)" % rot_deg)
+	# Direction must match a fresh resolve at the advanced instant: a
+	# reversed (or missing) rotation lands ~1 deg off and fails here.
+	var fresh_ctx_rot := CelestialResolver.context_at(saved_jd + 120.0 / 86400.0,
+		float(state.latitude_deg), float(state.longitude_deg), "clear", "night", false, "storybook", null)
+	var fresh_m45 := CelestialResolver.resolve_one("cluster:m45", fresh_ctx_rot)
+	var fresh_dir: Vector3 = fresh_m45.get("dir", Vector3.ZERO)
+	var fresh_err := 999.0
+	if fresh_dir.length_squared() > 0.0:
+		fresh_err = rad_to_deg(m45_rot_dir.angle_to(fresh_dir))
+	check.call(guide.resolve_calls == calls_rot and fresh_err < 0.05,
+		"Live rotation matches a fresh resolve at the advanced JD within 0.05 deg (err=%.4f deg)" % fresh_err)
 	sky_live._last_jd = saved_jd
 	guide.prepare_live_rotation(sky_live)
 
@@ -418,6 +483,25 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		check.call(ex._telescope_on() and not ex.telescope().detail_active
 			and ex.telescope().target_id == "planet:saturn",
 			"First Back from Saturn detail keeps tracking Saturn even with empty _explorer.selected")
+		# Atlas planet hand-over uses the catalog 0.4 deg field in the
+		# real view (not the 1.5 deg default): pinch out widens it, a
+		# pinch in clamps at the minimum, and the first pinch in at the
+		# minimum flows into the planet detail as before.
+		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001,
+			"Real view after Saturn detail uses the catalog 0.4 deg field (got %.3f)" % ex.telescope().field_deg)
+		ex.update_camera(0.0)
+		ex.telescope()._zoom_by(1.5)
+		check.call(absf(ex.telescope().field_deg - 0.6) < 0.001,
+			"Zoom out widens the planet field from 0.4 deg (got %.3f)" % ex.telescope().field_deg)
+		ex.telescope()._zoom_by(0.5)
+		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001 and not ex.telescope().detail_active,
+			"Zoom in clamps at the 0.4 deg minimum without entering detail early (got %.3f)" % ex.telescope().field_deg)
+		ex.telescope()._zoom_by(0.8)
+		check.call(ex.telescope().detail_active and str(ex.telescope().detail_body) == "saturn",
+			"First zoom in at the 0.4 deg minimum enters Saturn detail")
+		ex.telescope().exit_detail()
+		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001,
+			"Planet field stays 0.4 deg after the detail round trip (got %.3f)" % ex.telescope().field_deg)
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open(),
 			"Second Back from Saturn telescope closes telescope and reopens atlas")
@@ -445,6 +529,13 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 			vm._atlas_panel._sync_layout()
 			var gt_rect: Rect2 = vm._atlas_panel.good_time_rect()
 			check.call(gt_rect.size.x > 0.0, "Good Time result pill has valid rect")
+			var card_now: Rect2 = vm._atlas_panel.card_rect()
+			var btns_inside := card_now.encloses(gt_rect)
+			if vm._atlas_panel.find_rect().size.x > 0.0:
+				btns_inside = btns_inside and card_now.encloses(vm._atlas_panel.find_rect())
+			if vm._atlas_panel.telescope_rect().size.x > 0.0:
+				btns_inside = btns_inside and card_now.encloses(vm._atlas_panel.telescope_rect())
+			check.call(btns_inside, "Strip buttons (find/telescope/good-time pill) lie inside the card")
 			vm._input(_touch(9, gt_rect.get_center(), true))
 			vm._input(_touch(9, gt_rect.get_center(), false))
 			var jd_after_gt: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
@@ -511,15 +602,31 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		check.call(not ex._telescope_on() and vm._atlas_open(),
 			"Back from Moon telescope closes telescope and reopens atlas")
 
-	# Finder background task is cancelled cleanly on exit.
-	guide.start_finder("planet:saturn", vm.view.astronomical_sky)
-	var was_active := guide.finder_active()
+	await _review_fixes_checks(runner, check)
+
+	# Finder background task is cancelled cleanly on exit: first prove
+	# a worker task is really running (active + searching) before exit.
+	guide.refresh(vm.view.astronomical_sky, true, true)
+	var finder_subject := ""
+	for cand in ["planet:saturn", "planet:jupiter", "planet:mars", "planet:venus", "moon", "cluster:m45"]:
+		var cst: Dictionary = guide.state_of(cand)
+		if not cst.is_empty() and str(cst.get("status", "")) != CelestialResolver.STATUS_VISIBLE \
+				and not bool(cst.get("weather_faint", false)):
+			finder_subject = cand
+			break
+	check.call(not finder_subject.is_empty(),
+		"Exit-cancellation fixture: a below/faint, non-weather target exists for the search")
+	if not finder_subject.is_empty():
+		ex.select_target(finder_subject, false)
+		guide.start_finder(finder_subject, vm.view.astronomical_sky)
+		check.call(guide.finder_active() and guide.finder_state() == "searching",
+			"Finder task proven running (active + searching) before exit for %s" % finder_subject)
 	var pre_exit_fov: float = vm.view.camera.fov
 	ex.exit(true)
-	check.call(not ex.active and not guide.finder_active() and guide.target_id.is_empty()
+	check.call(not ex.active and not guide.finder_active() and guide.finder_state() == "idle" and guide.target_id.is_empty()
 		and not guide.textures_loaded() and ex.markers_mode() == prev_mode
 		and not vm._atlas_open() and w._toolbar.visible,
-		"Exit cancels finder (was=%s), clears target, releases textures, keeps marker pref, restores HUD" % str(was_active))
+		"Exit cancels the running finder, clears target, releases textures, keeps marker pref, restores HUD")
 
 	# Leaving Planetarium from LANDSCAPE restores exact camera transform and FOV.
 	var land_fov_before: float = vm.view.camera.fov
@@ -564,3 +671,417 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers
 	w.persistence_enabled = prev_persist
+
+
+## Review-fix regressions (P4): good-time press snapshot and stale
+## results, planets-off hiding, split multi-touch shelf/sky, badge
+## revision, and cleanup on 3D->2D / world disposal. Leaves the world
+## back on the 2025-03-07 06:00 fixture the exit checks expect.
+static func _review_fixes_checks(runner, check: Callable) -> void:
+	var w = runner._world
+	var vm: ViewMode = w.view_mode
+	var ex: SkyExplorer = vm._explorer
+	var state = w.sky_state
+	var sky = vm.view.astronomical_sky
+	var guide: CelestialGuide = ex.guide()
+	state.sky_mode = "astronomical"
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.planets_enabled = true
+	state.set_custom_datetime(2025, 8, 15, 20, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	check.call(ex.active, "Review-fixes block runs inside the active Planetarium")
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
+	check.call(vm._atlas_open(), "Review-fixes entry: shelf open (opened=%s)" % str(vm._atlas_panel.opened))
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	check.call(str(guide.state_of("planet:jupiter").get("status", "")) != CelestialResolver.STATUS_VISIBLE,
+		"Review-fixes fixture: Jupiter is not visible at 2025-08-15 20:00 CET (got %s)"
+		% str(guide.state_of("planet:jupiter").get("status", "")))
+	var pump_until_found := func() -> bool:
+		var deadline_msec := Time.get_ticks_msec() + 15000
+		while guide.finder_active() and Time.get_ticks_msec() < deadline_msec:
+			guide.pump_finder(sky)
+			OS.delay_msec(10)
+		guide.pump_finder(sky)
+		return guide.finder_state() == "found"
+	var jd_now_rf := func() -> float:
+		return state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+
+	## Finding 3 (guide/panel): with planets disabled Jupiter reads
+	## faint, the clock button disappears, and no search is started.
+	vm._atlas_panel._sync_layout()
+	check.call(vm._atlas_panel._show_good_time_control("planet:jupiter"),
+		"Good-time clock offered for a below-horizon Jupiter with planets on")
+	state.planets_enabled = false
+	guide.refresh(sky, true, true)
+	vm._atlas_panel._sync_layout()
+	check.call(str(guide.state_of("planet:jupiter").get("status", "")) != CelestialResolver.STATUS_VISIBLE
+		and not bool(guide.state_of("planet:jupiter").get("telescope_ok", true)),
+		"Jupiter reads below/faint (never visible) with planets disabled (got %s)"
+		% str(guide.state_of("planet:jupiter").get("status", "")))
+	check.call(not vm._atlas_panel._show_good_time_control("planet:jupiter")
+		and vm._atlas_panel.good_time_rect().size.x <= 0.0,
+		"No good-time clock for Jupiter with planets disabled")
+	guide.start_finder("planet:jupiter", sky)
+	check.call(guide.finder_state() == "none" and not guide.finder_active(),
+		"start_finder refuses a hidden planet (state=%s)" % guide.finder_state())
+	guide.cancel_finder()
+	state.planets_enabled = true
+	guide.refresh(sky, true, true)
+	vm._atlas_panel._sync_layout()
+
+	## Finding 5: the status revision changes only when a visible
+	## badge state (status / weather_faint) changes, and the panel
+	## signature follows the revision.
+	guide.refresh(sky, true, true)
+	var rev_before: int = guide.status_revision
+	guide.refresh(sky, true, true)
+	check.call(guide.status_revision == rev_before,
+		"Status revision unchanged by an identical refresh (no 5 Hz redraw churn)")
+	vm._atlas_panel._process(0.0)
+	var sig_before: String = vm._atlas_panel._last_sig
+	w._weather = "fog"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	check.call(guide.status_revision > rev_before,
+		"Status revision bumps when fog flips badges to weather-faint")
+	vm._atlas_panel._process(0.0)
+	check.call(vm._atlas_panel._last_sig != sig_before,
+		"Panel redraw signature follows the status revision (opened=%s rev=%d sig=%s before=%s)" % [
+			str(vm._atlas_panel.opened), guide.status_revision, vm._atlas_panel._last_sig, sig_before])
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+
+	## Finding 4: split multi-touch between shelf and sky, both orders.
+	## Polaris marker point at the current aim (markers mode is on).
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	var polaris_pt_rf := Vector2(-100, -100)
+	var pst_rf: Dictionary = guide.state_of("star:hr424")
+	if not pst_rf.is_empty() and str(pst_rf.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		polaris_pt_rf = ex.project_sky_dir(guide.live_dir("star:hr424")).get("center", Vector2(-100, -100))
+	var mars_tile_rf: Rect2 = vm._atlas_panel.tile_rects().get("planet:mars", Rect2())
+	check.call(polaris_pt_rf.x > 0.0 and mars_tile_rf.size.x > 0.0,
+		"Multi-touch fixture: Polaris marker and Mars tile have screen points")
+	# Shelf finger first, sky finger second: sky may drag but never taps.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	check.call(vm._atlas_open() and int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"Multi-touch fixture: shelf open with no stuck pointer (opened=%s pointer=%d mode=%d preparing=%s datebar=%s paused=%s)" % [
+			str(vm._atlas_open()), int(vm._atlas_panel.snapshot().get("pointer", -9)), vm.mode, str(vm.preparing),
+			str(vm._sky_date_bar.snapshot().get("pointer", -9)), str(w.simulation_paused)])
+	vm._input(_touch(20, mars_tile_rf.get_center(), true))
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == 20,
+		"Shelf press owns pointer 20 (pointer=%d opened=%s card=%s pt=%s mode=%d preparing=%s)" % [
+			int(vm._atlas_panel.snapshot().get("pointer", -9)), str(vm._atlas_panel.opened),
+			str(vm._atlas_panel.card_rect()), str(mars_tile_rf.get_center()), vm.mode, str(vm.preparing)])
+	vm._input(_touch(21, polaris_pt_rf, true))
+	vm._input(_drag(21, polaris_pt_rf + Vector2(30, 0), Vector2(30, 0)))
+	vm._input(_touch(21, polaris_pt_rf + Vector2(30, 0), false))
+	check.call(guide.target_id.is_empty() and not bool(ex.snapshot()["glide_active"]),
+		"Sky tap while a shelf finger is held selects and glides nothing")
+	vm._input(_touch(20, mars_tile_rf.get_center(), false))
+	check.call(guide.target_id == "planet:mars",
+		"Shelf finger that started first still activates its tile on release")
+	# Sky finger first, shelf finger second: sky tap dies, shelf inert.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	pst_rf = guide.state_of("star:hr424")
+	if not pst_rf.is_empty() and str(pst_rf.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		polaris_pt_rf = ex.project_sky_dir(guide.live_dir("star:hr424")).get("center", polaris_pt_rf)
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_touch(22, polaris_pt_rf, true))
+	vm._input(_touch(23, mars_tile_rf.get_center(), true))
+	check.call(str(vm._atlas_panel.snapshot().get("press_target", "?")) == "",
+		"Shelf press while the sky is touched arms no shelf target")
+	vm._input(_touch(22, polaris_pt_rf, false))
+	check.call(guide.target_id.is_empty(),
+		"Sky tap dies when a shelf finger presses during the touch")
+	vm._input(_touch(23, mars_tile_rf.get_center(), false))
+	check.call(guide.target_id.is_empty(),
+		"Second shelf finger activates nothing on release")
+	# A shelf press stops a running glide at press time.
+	ex.start_glide(func() -> Vector2: return Vector2(80.0, 40.0), 5.0)
+	check.call(bool(ex.snapshot()["glide_active"]), "Glide running before the shelf press")
+	vm._input(_touch(24, mars_tile_rf.get_center(), true))
+	check.call(not bool(ex.snapshot()["glide_active"]), "Shelf press stops the running glide")
+	vm._input(_touch(24, mars_tile_rf.get_center(), false))
+	ex._cancel_glide()
+	# Lost shelf release: cancel_input (focus loss path) unblocks taps.
+	guide.clear_target()
+	ex._clear_selection()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_touch(25, mars_tile_rf.get_center(), true))
+	vm._input(_touch(26, polaris_pt_rf, true))
+	vm._input(_touch(26, polaris_pt_rf, false))
+	check.call(guide.target_id.is_empty(),
+		"Sky tap blocked while the (lost-release) shelf finger is held")
+	vm.cancel_input(false)
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"cancel_input drops the stuck shelf pointer")
+	pst_rf = guide.state_of("star:hr424")
+	if not pst_rf.is_empty() and str(pst_rf.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		polaris_pt_rf = ex.project_sky_dir(guide.live_dir("star:hr424")).get("center", polaris_pt_rf)
+	vm._input(_touch(27, polaris_pt_rf, true))
+	vm._input(_touch(27, polaris_pt_rf, false))
+	check.call(guide.target_id == "star:hr424",
+		"Normal sky tap works again after the lost release was cancelled")
+	vm._input(_touch(25, mars_tile_rf.get_center(), false))
+	ex._cancel_glide()
+
+	## Findings 1+2: the good-time press remembers the state it
+	## started in, and stale results are dropped/cancelled when
+	## their inputs stop holding.
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	vm._atlas_panel._sync_layout()
+	var jd_press0: float = jd_now_rf.call()
+	guide.start_finder("planet:jupiter", sky)
+	check.call(guide.finder_state() == "searching" and guide.finder_active(),
+		"Good-time search running for the press-snapshot check")
+	vm._atlas_panel._sync_layout()
+	var circle_rect_rf: Rect2 = vm._atlas_panel.good_time_rect()
+	check.call(circle_rect_rf.size.x > 0.0, "Good-time search button has a rect while searching")
+	vm._input(_touch(30, circle_rect_rf.get_center(), true))
+	check.call(str(vm._atlas_panel.snapshot().get("press_good_time_mode", "")) == "inert",
+		"Press during the search remembers the inert (searching) state")
+	var found_while_held: bool = pump_until_found.call()
+	check.call(found_while_held, "Finder finishes while the finger is held down")
+	var found_jd_rf := float(guide.finder_result().get("jd", NAN))
+	vm._atlas_panel._sync_layout()
+	vm._input(_touch(30, circle_rect_rf.get_center(), false))
+	check.call(absf(float(jd_now_rf.call()) - jd_press0) < 1.0 / 86400.0,
+		"Release after the result appeared mid-press does NOT jump the sky")
+	check.call(guide.finder_state() == "found",
+		"Result stays offered for a fresh tap after the held press")
+	# A fresh tap on the grown pill accepts the very result it saw.
+	var pill_rect_rf: Rect2 = vm._atlas_panel.good_time_rect()
+	vm._input(_touch(31, pill_rect_rf.get_center(), true))
+	check.call(str(vm._atlas_panel.snapshot().get("press_good_time_mode", "")) == "accept"
+		and is_equal_approx(float(vm._atlas_panel.snapshot().get("press_good_time_jd", NAN)), found_jd_rf),
+		"Press on the result pill remembers accept + that result JD")
+	vm._input(_touch(31, pill_rect_rf.get_center(), false))
+	check.call(absf(float(jd_now_rf.call()) - found_jd_rf) <= 2.0 / 86400.0,
+		"Fresh tap on the pill accepts the remembered result")
+	# go_to_sky_instant recorded no undo frame in this fixture
+	# (record_object_history is off), so restore the fixture directly.
+	# Clear the manual clock first: go_to anchored it on the found
+	# date, which would otherwise override the custom datetime.
+	state.time.clock_mode = ""
+	state.set_custom_datetime(2025, 8, 15, 20, 0, 0.0, 60)
+	w._day_auto = false
+	w._day_events_key = ""
+	w._apply_environment()
+	w._set_day_phase("night")
+	w._day_events_key = ""
+	w._apply_environment()
+	# _refresh_day_light preserves the found instant's manual elapsed
+	# into the new anchor; reset it so the fixture lands on the anchor.
+	state.time.set_manual_phase("night")
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# Press on the pill, result cancelled during the press: no jump.
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Press-cancel fixture: finder found a result (state=%s status=%s jd=%f)" % [
+		guide.finder_state(), str(guide.state_of("planet:jupiter").get("status", "")), float(jd_now_rf.call())])
+	vm._atlas_panel._sync_layout()
+	var pill2_rf: Rect2 = vm._atlas_panel.good_time_rect()
+	var jd_press1: float = jd_now_rf.call()
+	vm._input(_touch(32, pill2_rf.get_center(), true))
+	guide.cancel_finder()
+	vm._input(_touch(32, pill2_rf.get_center(), false))
+	check.call(absf(float(jd_now_rf.call()) - jd_press1) < 1.0 / 86400.0,
+		"Release after the pressed result was cancelled does NOT jump the sky")
+	# Normal flow of time keeps the result; a passed moment drops it.
+	guide.start_finder("planet:jupiter", sky)
+	pump_until_found.call()
+	var flow_jd_rf := float(guide.finder_result().get("jd", NAN))
+	check.call(flow_jd_rf > float(jd_now_rf.call()) + 60.0 / 86400.0,
+		"Flow fixture: the offered Jupiter moment is more than 1 min ahead (ahead=%.1f s)" % ((flow_jd_rf - float(jd_now_rf.call())) * 86400.0))
+	sky._last_jd = float(sky._last_jd) + 30.0 / 86400.0
+	guide.pump_finder(sky)
+	check.call(guide.finder_state() == "found",
+		"Normal flow of time does not drop the offered result")
+	sky._last_jd = flow_jd_rf + 1.0 / 86400.0
+	guide.pump_finder(sky)
+	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
+		"Result dropped once the offered moment has passed")
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# Place change drops the result.
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Place-change fixture: finder found a result")
+	state.latitude_deg = 50.0
+	guide.refresh(sky, true, true)
+	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
+		"Result dropped after a place (latitude) change")
+	state.latitude_deg = 49.0
+	guide.refresh(sky, true, true)
+	# Date jump (Sky Date style) drops the result and unblocks search.
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Date-jump fixture: finder found a result")
+	state.set_custom_datetime(2025, 8, 17, 20, 0, 0.0, 60)
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
+		"Result dropped after a two-day date jump")
+	state.set_custom_datetime(2025, 8, 15, 20, 0, 0.0, 60)
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# Manual phase change drops the result.
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "Phase-change fixture: finder found a result")
+	w._set_day_phase("evening")
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	check.call(guide.finder_state() == "idle" and guide.finder_result().is_empty(),
+		"Result dropped after a manual phase change")
+	w._set_day_phase("night")
+	w._day_events_key = ""
+	w._apply_environment()
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	# A former "nothing found" must not block a new search after an
+	# input change (white-box: reuse a real found search's inputs).
+	guide.start_finder("planet:jupiter", sky)
+	check.call(pump_until_found.call(), "None-unblock fixture: finder found a result")
+	guide._finder_state = "none"
+	guide._finder_result = {}
+	state.longitude_deg = 17.0
+	guide.refresh(sky, true, true)
+	check.call(guide.finder_state() == "idle",
+		"Stale 'nothing found' dropped after a place change (a new search is unblocked)")
+	state.longitude_deg = 16.0
+	guide.refresh(sky, true, true)
+	# Accepting a past moment never moves the sky backwards.
+	var jd_guard0: float = jd_now_rf.call()
+	ex._on_atlas_good_time_accepted("planet:jupiter", jd_guard0 - 3600.0 / 86400.0)
+	check.call(absf(float(jd_now_rf.call()) - jd_guard0) < 1.0 / 86400.0,
+		"Good-time accept of a past instant is refused (never backwards)")
+
+	## Cleanup: 3D -> 2D with the shelf open and a search running.
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(sky, true, true)
+	guide.start_finder("planet:jupiter", sky)
+	check.call(guide.finder_active() and guide.finder_state() == "searching" and vm._atlas_open(),
+		"Search running with the shelf open before the mode switch")
+	vm.set_mode(ViewMode.MAP)
+	check.call(not ex.active and not guide.finder_active() and guide.finder_state() == "idle"
+		and guide.target_id.is_empty()
+		and not vm._atlas_open() and int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"3D->2D switch leaves no finder task, target or open shelf behind (active=%s finder=%s state=%s target=%s open=%s pointer=%d)" % [
+			str(ex.active), str(guide.finder_active()), guide.finder_state(), guide.target_id,
+			str(vm._atlas_open()), int(vm._atlas_panel.snapshot().get("pointer", -9))])
+	vm.set_mode(ViewMode.LANDSCAPE)
+	var prep_guard_rf := 0
+	while vm.preparing and prep_guard_rf < 480:
+		await runner.process_frame
+		prep_guard_rf += 1
+	check.call(ex.enter(), "Planetarium re-enters after the 3D->2D switch")
+	sky = vm.view.astronomical_sky
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+
+	## Cleanup: loading another world (disposing this Main) with a
+	## search running leaves no finder task behind in the guide.
+	var w2 = load("res://main.tscn").instantiate()
+	w2.persistence_enabled = false
+	w2.parent_gate_msec = 0
+	w2.record_object_history = false
+	w2.uploader_enabled = false
+	runner.root.add_child(w2)
+	await runner.process_frame
+	await runner.process_frame
+	w2.set_view_mode(ViewMode.LANDSCAPE)
+	var vm2: ViewMode = w2.view_mode
+	vm2.synchronous_preparation = true
+	var state2 = w2.sky_state
+	state2.sky_mode = "astronomical"
+	state2.latitude_deg = 49.0
+	state2.longitude_deg = 16.0
+	state2.set_custom_datetime(2025, 8, 15, 20, 0, 0.0, 60)
+	w2._day_auto = false
+	w2.world_state.set_day_phase("night")
+	w2._weather = "clear"
+	w2._day_events_key = ""
+	w2._apply_environment()
+	var prep_guard_w2 := 0
+	while vm2.preparing and prep_guard_w2 < 480:
+		await runner.process_frame
+		prep_guard_w2 += 1
+	await runner.process_frame
+	var sky2 = vm2.view.astronomical_sky if vm2.view != null else null
+	check.call(sky2 != null and vm2._explorer.enter(), "Second world enters the Planetarium")
+	var guide2: CelestialGuide = vm2._explorer.guide()
+	if sky2 != null:
+		sky2.snap_to(w2.world_state)
+		guide2.refresh(sky2, true, true)
+		vm2._explorer.select_target("planet:jupiter", false)
+		guide2.refresh(sky2, true, true)
+		guide2.start_finder("planet:jupiter", sky2)
+		check.call(guide2.finder_active() and guide2.finder_state() == "searching",
+			"Second world: search running before disposal")
+	await TestSupport.dispose_world(runner, w2, 0.05)
+	check.call(not guide2.finder_active() and guide2.finder_state() == "idle",
+		"Disposing the world cancels its finder (no task or callback behind)")
+	check.call(not is_instance_valid(w2), "Second world instance is gone after disposal")
+
+	## Restore the fixture the exit checks expect.
+	state.set_custom_datetime(2025, 3, 7, 6, 0, 0.0, 60)
+	state.latitude_deg = 49.0
+	state.longitude_deg = 16.0
+	state.planets_enabled = true
+	state.style_preset = "storybook"
+	w._day_auto = true
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	sky = vm.view.astronomical_sky
+	sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(sky, true, true)
+	if not vm._atlas_open():
+		vm._atlas_panel.open()
