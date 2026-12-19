@@ -77,7 +77,7 @@ param(
     [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, -HitchViews near):
     # scripted planetarium/telescope run through the public game APIs.
-    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true')][string]$SkyExplorerScenario = '',
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true','telescope_free')][string]$SkyExplorerScenario = '',
     # Astronomical Sky II-C automatic cycle (hitch_gameplay only; production
     # API II-C+): the request JSON carries day_auto/day_auto_minutes/
     # day_progress, so one APK serves fixed phases and the flowing cycle.
@@ -552,7 +552,8 @@ try {
                 }
                 if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active)) { throw "Atlas telescope did not open: $directory" }
                 if ($SkyExplorerScenario -eq 'atlas_telescope_true' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.detail -or -not $explorerInfo.telescope.detail_toggle)) { throw "Atlas telescope (true view) did not open with the detail toggle: $directory" }
-                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true')) {
+                if ($SkyExplorerScenario -eq 'telescope_free' -and ($null -eq $explorerInfo.telescope -or -not $explorerInfo.telescope.active -or $explorerInfo.telescope.target_id -ne '' -or $explorerInfo.telescope.detail -or $explorerInfo.telescope.detail_toggle -ne '')) { throw "Free telescope did not open without a target and without the toggle: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true', 'telescope_free')) {
                     # Own evidence for the eyepiece blank check below: the
                     # target sat above the horizon, bright samples were
                     # dense-sampled in the raw 3D SubViewport (before the
@@ -561,7 +562,9 @@ try {
                     # without these fields cannot prove the view drew.
                     if ($null -eq $explorerInfo.PSObject.Properties['target_alt_deg'] -or $null -eq $explorerInfo.PSObject.Properties['eyepiece_bright']) { throw "Installed APK does not support telescope eyepiece evidence (no target_alt_deg/eyepiece_bright in sky_explorer metadata); rebuild it: $directory" }
                     if ([double]$explorerInfo.target_alt_deg -le 0) { throw "Telescope target is not above the horizon: $directory" }
-                    if ([int]$explorerInfo.eyepiece_bright -lt 1) { throw "Telescope eyepiece drew nothing bright (eyepiece_bright=$($explorerInfo.eyepiece_bright)): $directory" }
+                    # telescope_free aims at empty sky by design: its proof is
+                    # no target/no toggle above, not a bright sample.
+                    if ($SkyExplorerScenario -ne 'telescope_free' -and [int]$explorerInfo.eyepiece_bright -lt 1) { throw "Telescope eyepiece drew nothing bright (eyepiece_bright=$($explorerInfo.eyepiece_bright)): $directory" }
                     if ($null -eq $explorerInfo.telescope_end -or $explorerInfo.telescope_end.sun_blocked) { throw "Telescope shutter was closed (sun blocked) when the eyepiece was sampled: $directory" }
                 }
             }
