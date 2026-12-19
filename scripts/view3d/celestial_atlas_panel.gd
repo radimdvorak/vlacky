@@ -426,7 +426,10 @@ func handle(event: InputEvent) -> bool:
 		# Right click, wheel and friends never activate the shelf,
 		# but presses/releases over the card are consumed so the
 		# sky behind does not zoom or drag from hovering the shelf.
-		# Only the left button (above) ever arms a press.
+		# Only the left button (above) ever arms a press. A release
+		# that ends a drag begun on the sky belongs to the explorer.
+		if not event.pressed and _explorer != null and _explorer.has_active_touch():
+			return false
 		return _card_rect.has_point(event.position)
 	elif event is InputEventScreenDrag:
 		return _pointer == event.index

@@ -986,6 +986,12 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 		"Wheel over the shelf card is consumed (no zoom, no activation)")
 	vm._input(_mouse_btn(mars_tile_rf.get_center(), true, MOUSE_BUTTON_RIGHT))
 	vm._input(_mouse_btn(mars_tile_rf.get_center(), false, MOUSE_BUTTON_RIGHT))
+	# A right drag begun on the sky and released over the shelf must end.
+	var sky_point_rf := Vector2(mars_tile_rf.get_center().x, vm._atlas_panel.card_rect().position.y * 0.5)
+	vm._input(_mouse_btn(sky_point_rf, true, MOUSE_BUTTON_RIGHT))
+	check.call(ex.has_active_touch(), "Right press on the sky starts a drag")
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), false, MOUSE_BUTTON_RIGHT))
+	check.call(not ex.has_active_touch(), "Right drag released over the shelf ends")
 	check.call(guide.target_id.is_empty()
 		and int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
 		"Right click over the shelf card is consumed (no activation)")
@@ -1384,7 +1390,7 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 			step_jd += 0.5 / 24.0
 		check.call(blocked_seen and blocked_missing == 0,
 			"Iris closed whenever the tracked aim came within 8 deg of a drawn Sun (seen=%s missing=%d)" % [str(blocked_seen), blocked_missing])
-		check.call(in_field_seen, "Sun reached the tracked telescope field during the crossing")
+		check.call(in_field_seen, "Sun came within 1.4 deg of the tracked aim, deep inside the 8 deg guard")
 		check.call(not sun_visible_bad, "Sun disc never visible while the telescope tracked the Moon through the crossing")
 		check.call(ex.telescope().target_id == "moon", "Telescope kept tracking the Moon through the crossing")
 		ex.handle_go_back()
