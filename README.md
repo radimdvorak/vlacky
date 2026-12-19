@@ -186,6 +186,15 @@ Hra při aktualizaci ověřuje podpis manifestu, adresu, verzi, velikost a SHA-2
 - `scripts/soundscape.gd`, `sounds/`: hudba a zvuky ([původ zvuků](sounds/README.md)).
 - `scripts/updates/`, `addons/android_updates/`, `tools/`: aktualizace, Android plugin a vydávací nástroje.
 
+## Poděkování
+
+Děkujeme vývojářům [Relay](https://github.com/relaycodehq/relay), otevřeného pracovního prostředí pro programovací AI agenty, ve kterém Vláčky vznikají. Nejvíc nám pomáhá:
+
+- **Koordinace AI agentů.** Vedoucí agent rozděluje práci agentům s různými modely a přebírá jejich výsledky na jednom místě.
+- **Paralelní vývoj.** Nezávislé úpravy vznikají souběžně, každá ve vlastní větvi a pracovní kopii.
+- **Testování.** Testy a měření výkonu na počítači i tabletu mohou běžet v samostatných vláknech vedle vývoje.
+- **Nezávislé code review.** Změny kontroluje jiný model než ten, který je napsal.
+
 ## Licence
 
 Kód, grafika i hudba jsou pod licencí [MIT](LICENSE). Ikony [Tabler Icons](https://tabler.io/icons) mají vlastní licenci MIT ([`assets/icons/tabler/LICENSE`](assets/icons/tabler/LICENSE)); samostatný offline hvězdný katalog (`data/astronomy/hyg_stars.bin`, odvozený z HYG Database v4.1) je šířen pod licencí CC BY-SA 4.0 ([`data/astronomy/LICENSE`](data/astronomy/LICENSE)); mapa povrchu Měsíce pochází z NASA SVS CGI Moon Kit (volné dílo), Mléčná dráha z NASA SVS Deep Star Maps 2020 (volné dílo, data Gaia DR2: ESA/Gaia/DPAC) a výpočty poloh Měsíce, planet a Jupiterových měsíců vycházejí z Astronomy Engine (MIT); spojnice souhvězdí pocházejí ze Stellaria (CC BY-SA 4.0), ilustrace souhvězdí od Johana Meurise jsou pod Free Art License 1.3, textury planet pro dalekohled ze Solar System Scope (CC BY 4.0) a české hlasové názvy z hlasu Piper `cs_CZ-jirka-medium` (CC0, základ CC BY 4.0), viz [`data/astronomy/THIRD_PARTY_NOTICES.txt`](data/astronomy/THIRD_PARTY_NOTICES.txt); Sentry SDK se stahuje až při sestavení a řídí se svou licencí.
@@ -379,6 +388,15 @@ When updating, the game verifies the signature of the manifest, the address, the
 - `scripts/toolbar.gd`, `zoom_control.gd`, `ui/icons.gd`: toolbar, zoom and icons ([Tabler Icons](https://tabler.io/icons), MIT; [icon guide](assets/icons/README.md)).
 - `scripts/soundscape.gd`, `sounds/`: music and sounds ([origin of the sounds](sounds/README.md)).
 - `scripts/updates/`, `addons/android_updates/`, `tools/`: updates, the Android plugin and release tools.
+
+### Acknowledgements
+
+Thank you to the developers of [Relay](https://github.com/relaycodehq/relay), the open-source workspace for AI coding agents in which *Vláčky* is developed. It helps us most with:
+
+- **Coordinating AI agents.** A lead agent divides the work among agents running different models and collects their results in one place.
+- **Parallel development.** Independent changes are made side by side, each in its own branch and working copy.
+- **Testing.** Tests and performance measurements on PC and tablet can run in separate threads alongside development.
+- **Independent code review.** Changes are checked by a different model from the one that wrote them.
 
 ### License
 
