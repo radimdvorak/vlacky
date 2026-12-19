@@ -48,7 +48,10 @@ static func ring_radius_for(projected_radius_px: float, scale: float) -> float:
 
 
 ## Returns true if an entry should get a sky marker at all.
-static func should_show_marker(state: Dictionary, marker_mode: String, target_id: String) -> bool:
+## When markers are "off" and the atlas shelf is open, only the selected
+## target gets a bare ring (no others, no label) so the child sees which
+## dot matches the tapped shelf tile.
+static func should_show_marker(state: Dictionary, marker_mode: String, target_id: String, atlas_open := false) -> bool:
 	if state.is_empty():
 		return false
 	var id := str(state.get("id", ""))
@@ -57,7 +60,7 @@ static func should_show_marker(state: Dictionary, marker_mode: String, target_id
 		return false
 	var is_target := not target_id.is_empty() and id == target_id
 	if marker_mode == "off":
-		return false
+		return atlas_open and is_target
 	if status == CelestialResolver.STATUS_VISIBLE:
 		return true
 	return is_target and (status == CelestialResolver.STATUS_FAINT or status == CelestialResolver.STATUS_TELESCOPE_ONLY)
@@ -255,8 +258,6 @@ static func draw_markers(canvas: Control, items: Array, label_layout: Dictionary
 				_draw_compass_star(canvas, center, radius * 0.62, radius * 0.18, draw_col)
 			_:
 				canvas.draw_arc(center, radius, 0.0, TAU, 48, draw_col, w, true)
-				if is_target and is_visible:
-					canvas.draw_circle(center, radius, Color(col, 0.08 * fade))
 
 		if show_names and label_layout.has(id):
 			var info: Dictionary = label_layout[id]

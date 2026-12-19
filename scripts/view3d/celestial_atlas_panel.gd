@@ -23,7 +23,7 @@ const BADGE_VISIBLE := Color("6ec27c")
 const BADGE_FAINT := Color("e0b354")
 const BADGE_CLOUD := Color("9bb4cf")
 const BADGE_BELOW := Color("8092a3")
-const BADGE_TELESCOPE := Color("c98b8b")
+const BADGE_TELESCOPE := Color("8092a3")
 const BADGE_HOME := Color("7ab8a8")
 const WARN_INK_LIGHT := Color("9e4228")
 const WARN_INK_DARK := Color("f0a084")
@@ -156,8 +156,9 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 
 	var strip_h := 0.0
 	if has_selection:
-		# Compact object strip: keeps the whole shelf <= ~30 % of 2000x1200.
-		strip_h = clampf(viewport_size.y * 0.14, 78.0 * s, 112.0 * s)
+		# Compact object strip: keeps the whole shelf <= ~30 % of 2000x1200,
+		# with room for a ~26 px title, ~17 px sentence and unclipped warning.
+		strip_h = clampf(viewport_size.y * 0.14, 90.0 * s, 118.0 * s)
 
 	var row_h := 0.0
 	var max_tile := clampf(viewport_size.y * 0.095, 50.0 * s, 72.0 * s)
@@ -491,23 +492,31 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 			right_x = minf(right_x, (r as Rect2).position.x - 10.0 * s)
 	var text_w := maxf(60.0 * s, right_x - left_x)
 	var font := get_theme_default_font()
-	var title_size := maxi(13, roundi(20.0 * s))
-	var fact_size := maxi(10, roundi(14.0 * s))
+	var sh := _strip_rect.size.y
+	var title_size := maxi(16, roundi(clampf(sh * 0.23, 19.0 * s, 26.0 * s)))
+	var fact_size := maxi(11, roundi(clampf(sh * 0.155, 13.0 * s, 17.0 * s)))
 	var title := CelestialCatalog.display_name(target_id)
 	var fact := str(entry.get("fact_cs", ""))
 	var warning := str(entry.get("warning_cs", ""))
-	var y_top := _strip_rect.position.y + 4.0 * s
+	var has_warning := not warning.is_empty()
+	if has_warning and sh < 108.0 * s:
+		title_size = maxi(15, roundi(20.0 * s))
+		fact_size = maxi(11, roundi(14.0 * s))
+	var y_top := _strip_rect.position.y + 3.0 * s
 	draw_string(font, Vector2(left_x, y_top + font.get_ascent(title_size)), title,
 		HORIZONTAL_ALIGNMENT_LEFT, text_w, title_size, ink)
 	var y_fact := y_top + font.get_height(title_size) + 2.0 * s
 	draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
-		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
-	if not warning.is_empty():
-		var w_size := maxi(9, roundi(12.0 * s))
+		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 1 if has_warning else 2, Color(ink, 0.90))
+	if has_warning:
+		var y_warn := y_fact + font.get_height(fact_size) + 4.0 * s
+		var w_avail := maxf(20.0 * s, _strip_rect.end.y - y_warn)
 		var w_col := WARN_INK_DARK if dark else WARN_INK_LIGHT
-		var y_warn := y_fact + font.get_height(fact_size) + 6.0 * s
+		var w_size := maxi(9, roundi(13.0 * s))
+		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size).y > w_avail:
+			w_size -= 1
 		draw_multiline_string(font, Vector2(left_x, y_warn + font.get_ascent(w_size)), warning,
-			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, 2, w_col)
+			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, -1, w_col)
 
 	var btn_fill := Color("435552") if dark else Color("e5d9b5")
 	if _find_rect.size.x > 0.0:
@@ -522,10 +531,10 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 		if unsupported and _shake_timer > 0.0:
 			var wave := sin(_shake_timer * 42.0) * (_shake_timer / SHAKE_SECONDS) * 6.0 * s
 			draw_rect.position.x += wave
-		var alpha := 0.92 if (ok and not unsupported) else (0.65 if unsupported else 0.35)
+		var alpha := 0.92 if (ok and not unsupported) else (0.68 if unsupported else 0.42)
 		var pressed := _press_target == "telescope"
 		_draw_circle_btn(draw_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
-		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), unsupported)
+		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), unsupported or not ok)
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
 
@@ -557,36 +566,55 @@ func _draw_tiles(target_id: String) -> void:
 
 func _draw_state_badge(tile: Rect2, status: String, weather_faint: bool) -> void:
 	var s := _scale
-	var r := clampf(tile.size.x * 0.145, 7.0 * s, 10.5 * s)
+	var r := clampf(tile.size.x * 0.19, 9.0 * s, 13.5 * s)
 	var c := Vector2(tile.end.x - r - 2.0 * s, tile.end.y - r - 2.0 * s)
-	draw_circle(c, r, Color(0.07, 0.11, 0.16, 0.88))
-	var w := maxf(1.1, 1.4 * s)
+	var bg := Color(0.07, 0.11, 0.16, 0.90)
+	draw_circle(c, r, bg)
+	var w := maxf(1.2, 1.6 * s)
 	match status:
 		CelestialResolver.STATUS_VISIBLE:
-			draw_arc(c, r * 0.62, 0.0, TAU, 16, BADGE_VISIBLE, w * 0.85, true)
-			draw_circle(c, r * 0.25, BADGE_VISIBLE)
+			# Open eye: almond contour + pupil.
+			var top := PackedVector2Array()
+			var bot := PackedVector2Array()
+			for i in 9:
+				var u := -1.0 + 2.0 * float(i) / 8.0
+				var x := c.x + u * r * 0.68
+				var arch := (1.0 - u * u) * r * 0.44
+				top.append(Vector2(x, c.y - arch))
+				bot.append(Vector2(x, c.y + arch))
+			draw_polyline(top, BADGE_VISIBLE, w, true)
+			draw_polyline(bot, BADGE_VISIBLE, w, true)
+			draw_circle(c, r * 0.24, BADGE_VISIBLE)
 		CelestialResolver.STATUS_FAINT:
 			if weather_faint:
-				draw_circle(c + Vector2(-r * 0.22, r * 0.08), r * 0.30, BADGE_CLOUD)
-				draw_circle(c + Vector2(r * 0.14, r * 0.08), r * 0.28, BADGE_CLOUD)
-				draw_circle(c + Vector2(-r * 0.02, -r * 0.10), r * 0.32, BADGE_CLOUD)
+				draw_circle(c + Vector2(-r * 0.24, r * 0.08), r * 0.28, BADGE_CLOUD)
+				draw_circle(c + Vector2(r * 0.20, r * 0.08), r * 0.26, BADGE_CLOUD)
+				draw_circle(c + Vector2(-r * 0.02, -r * 0.14), r * 0.30, BADGE_CLOUD)
+				draw_rect(Rect2(c + Vector2(-r * 0.26, r * 0.06), Vector2(r * 0.50, r * 0.30)), BADGE_CLOUD)
 			else:
-				draw_arc(c, r * 0.58, 0.0, PI, 12, BADGE_FAINT, w, true)
-				draw_line(c + Vector2(-r * 0.60, 0.0), c + Vector2(r * 0.60, 0.0), BADGE_FAINT, w * 0.9, true)
+				# Half-closed eye: straight upper lid, curved lower lid, half-pupil.
+				draw_line(c + Vector2(-r * 0.66, -r * 0.05), c + Vector2(r * 0.66, -r * 0.05), BADGE_FAINT, w * 1.1, true)
+				var bot := PackedVector2Array()
+				for i in 9:
+					var u := -1.0 + 2.0 * float(i) / 8.0
+					bot.append(Vector2(c.x + u * r * 0.64, c.y - r * 0.05 + (1.0 - u * u) * r * 0.42))
+				draw_polyline(bot, BADGE_FAINT, w, true)
+				draw_circle(c + Vector2(0.0, r * 0.09), r * 0.18, BADGE_FAINT)
 		CelestialResolver.STATUS_BELOW:
-			draw_line(c + Vector2(-r * 0.60, -r * 0.05), c + Vector2(r * 0.60, -r * 0.05), BADGE_BELOW, w, true)
-			draw_arc(c + Vector2(0.0, r * 0.08), r * 0.34, 0.0, PI, 10, BADGE_BELOW, w, true)
+			# Small disc sinking under a crisp horizon line.
+			draw_circle(c + Vector2(0.0, r * 0.02), r * 0.36, BADGE_BELOW)
+			draw_rect(Rect2(c + Vector2(-r * 0.58, r * 0.06), Vector2(r * 1.16, r * 0.52)), bg)
+			draw_line(c + Vector2(-r * 0.66, r * 0.06), c + Vector2(r * 0.66, r * 0.06), BADGE_BELOW, w * 1.05, true)
 		CelestialResolver.STATUS_TELESCOPE_ONLY:
-			draw_line(c + Vector2(-r * 0.42, r * 0.22), c + Vector2(r * 0.42, -r * 0.22), BADGE_TELESCOPE, w * 1.1, true)
-			draw_line(c + Vector2(-r * 0.45, -r * 0.45), c + Vector2(r * 0.45, r * 0.45), BADGE_TELESCOPE, w, true)
+			_draw_mini_crossed_telescope(c, r * 0.66, BADGE_TELESCOPE, w)
 		CelestialResolver.STATUS_HOME:
 			var roof := PackedVector2Array([
-				c + Vector2(-r * 0.52, r * 0.05),
-				c + Vector2(0.0, -r * 0.48),
-				c + Vector2(r * 0.52, r * 0.05),
+				c + Vector2(-r * 0.54, r * 0.05),
+				c + Vector2(0.0, -r * 0.50),
+				c + Vector2(r * 0.54, r * 0.05),
 			])
 			draw_colored_polygon(roof, BADGE_HOME)
-			draw_rect(Rect2(c + Vector2(-r * 0.36, r * 0.04), Vector2(r * 0.72, r * 0.44)), BADGE_HOME)
+			draw_rect(Rect2(c + Vector2(-r * 0.38, r * 0.04), Vector2(r * 0.76, r * 0.44)), BADGE_HOME)
 
 
 func _draw_crosshair(c: Vector2, r: float, ink: Color) -> void:
@@ -608,8 +636,22 @@ func _draw_telescope_icon(c: Vector2, r: float, ink: Color, crossed: bool) -> vo
 	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(-r * 0.12, r * 0.82), ink, w, true)
 	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(r * 0.36, r * 0.74), ink, w, true)
 	if crossed:
-		var xc := Color("d65a4f", 0.95)
-		draw_line(c + Vector2(-r * 0.82, -r * 0.82), c + Vector2(r * 0.82, r * 0.82), xc, w * 1.15, true)
+		var xc := Color(BADGE_TELESCOPE, 0.95)
+		draw_line(c + Vector2(-r * 0.82, -r * 0.82), c + Vector2(r * 0.82, r * 0.82), xc, w * 1.05, true)
+
+
+func _draw_mini_crossed_telescope(c: Vector2, r: float, col: Color, w: float) -> void:
+	var tube := PackedVector2Array([
+		c + Vector2(-r * 0.78, -r * 0.16),
+		c + Vector2(r * 0.48, -r * 0.56),
+		c + Vector2(r * 0.68, -r * 0.16),
+		c + Vector2(-r * 0.56, r * 0.24),
+	])
+	draw_colored_polygon(tube, col)
+	draw_line(c + Vector2(-r * 0.10, r * 0.08), c + Vector2(-r * 0.24, r * 0.74), col, w * 0.9, true)
+	draw_line(c + Vector2(-r * 0.10, r * 0.08), c + Vector2(r * 0.34, r * 0.70), col, w * 0.9, true)
+	draw_line(c + Vector2(-r * 0.78, -r * 0.72), c + Vector2(r * 0.78, r * 0.72), Color(0.07, 0.11, 0.16, 0.92), w * 1.75, true)
+	draw_line(c + Vector2(-r * 0.78, -r * 0.72), c + Vector2(r * 0.78, r * 0.72), col, w * 0.95, true)
 
 
 func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Color) -> void:
