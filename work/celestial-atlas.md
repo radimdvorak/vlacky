@@ -64,7 +64,7 @@ Rules:
 
 Being above the horizon is never presented as being visible.
 
-The Sun and Moon read `below` only when their shared disc fade (`SkyVisibility.sun_disc_fade` / `moon_disc_fade` — exactly the curves `AstronomicalSky` draws the discs with) has fallen to the shared hidden threshold 0.015, the renderer's own visibility gate. In the fade band (Sun −2…−0.2°, Moon −1.5…0°) the atlas reports `faint` (the Sun just below the horizon on a clear sky can even read `visible`), matching what is actually drawn.
+The Sun and Moon read `below` only below the horizon and only when their shared drawn-disc strength (`SkyVisibility.sun_disc_strength` / `moon_disc_strength` — exactly the renderer's fade × weather × brightness formulas, which hide the disc instance at strength ≤ 0.015) reaches that hidden threshold. In the fade band (Sun −2…−0.2°, Moon −1.5…0°) on a clear sky the atlas reports `faint` (the Sun just below the horizon can even read `visible`); in fog the same altitude reads `below` because the renderer draws nothing there. Above the horizon a weather-hidden disc stays `faint` with the cloud.
 
 ## 4. UI
 
@@ -78,11 +78,11 @@ The Sun and Moon read `below` only when their shared disc fade (`SkyVisibility.s
 
 Shelf: one row with the Sun, the eight planets in order, a gap, the Moon, Polaris and the Pleiades. Tapping a picture selects it and opens a strip above the row: larger picture, name, one sentence, and big picture buttons **Find in the sky**, **Telescope** and, when the object cannot be seen now, **Find a good time**. The shelf and the Sky Date card never show together.
 
-On narrow corridors the row wraps before any tile drops below the 48 px (scaled) minimum: Sun + planets over the rest when nine fit, otherwise balanced rows in catalog order (Sun first); tiles shrink below the minimum only when the card height forces it. Every tile and strip button always lies inside the card.
+On narrow corridors the row wraps before any tile drops below the 48 px (scaled) minimum: Sun + planets over the rest when nine fit, otherwise balanced rows in catalog order (Sun first); tiles shrink below the minimum only when the card height forces it. Every tile and strip button always lies inside the card. A tile whose object is below the horizon is darkened only to 0.8, so every planet stays recognizable by its look; the badge carries the state.
 
 ### 4.2 Buttons
 
-Left column above the back arrow: **atlas** (planet pictures) and **markers** (Saturn in crosshairs; off → symbols → symbols + names, state shown by the icon itself). Hidden in the telescope.
+Left column above the back arrow: **atlas** (a filled golden Sun with two elliptical orbits and two coloured planet dots — the Solar System) and **markers** (Saturn with a real elliptical ring, front part in front of the globe and back part behind it, inside the corner brackets; off → symbols → symbols + names, state shown by the icon itself). The two icons must read apart at a glance. Hidden in the telescope.
 
 ### 4.3 Markers
 
@@ -98,7 +98,7 @@ One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any
 
 ### 4.5 Telescope
 
-Planets open the stylized detail directly (the reward for a child); Back goes to the true view at the catalog 0.8° planet field (zooming out widens it; zooming in at the 0.4° minimum flows back into the detail as before) and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
+Planets open the stylized detail directly (the reward for a child). In the true view a round rim toggle (≥ 64 px, NE rim spot: the planet's atlas picture with a magnifier-plus) appears when a detail planet is tracked or nearest inside the field; in the detail the same spot shows a magnifier-minus button back to the true view. It is hidden while the iris is closed or the planet is below the horizon. Back from a detail opened straight from the atlas goes to the sky with the atlas open (no stop at the dot); Back from a detail entered from the true view (tap, pinch or toggle) returns there — Escape and Android Back take the same steps. The atlas hand-over field is the derived full-eyepiece limit (0.8° in landscape from the eyepiece geometry): zooming out widens it, and for a tracked detail planet zooming in past that limit enters the detail (below it the porthole only shrinks); all other targets keep the 0.4° minimum. The true view itself stays astronomically exact. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard, and no detail can be entered while it is closed. Marker mode is untouched by the telescope.
 
 ### 4.6 Compass
 
