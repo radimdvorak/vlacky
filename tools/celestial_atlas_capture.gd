@@ -397,8 +397,11 @@ func _run_video(vm: ViewMode, ex, name: String) -> void:
 			var tel_pt: Vector2 = vm._atlas_panel.telescope_rect().get_center()
 			await _tap_real(tel_pt, 6, 80) # enter Saturn detail with open rings
 			var tel_back_pt: Vector2 = ex.telescope()._back_rect().get_center() if ex.telescope().has_method("_back_rect") else Vector2(44, 44)
-			await _tap_real(tel_back_pt, 6, 65) # back -> telescope real view
-			await _tap_real(tel_back_pt, 6, 60) # back -> explorer + atlas reopened
+			var toggle_pt: Vector2 = ex.telescope().detail_toggle_rect().get_center()
+			await _tap_real(toggle_pt, 6, 70) # magnifier-minus -> true view
+			await _tap_real(toggle_pt, 6, 70) # planet picture -> detail again
+			await _tap_real(tel_back_pt, 6, 65) # Back -> true view
+			await _tap_real(tel_back_pt, 6, 60) # Back -> explorer + atlas reopened
 
 		"compass":
 			_set_time(2025, 2, 28, 19, 15, 60, true)
