@@ -303,6 +303,11 @@ const TELESCOPE_MAG_GAIN := 2.0
 ## The telescope-only planets (never in the naked-eye planet layer):
 ## the one shared list for the resolver rule and the telescope.
 const OUTER_PLANET_BODIES := ["uranus", "neptune"]
+## Physical Moon occultation semidiameter (mean real radius, rad):
+## the one radius the outer-planet rule uses in every caller. The
+## decorative style radii (Storybook Moon drawn up to ~1.14 deg) must
+## not occult a planet the real Moon would not cover.
+const MOON_OCCULTATION_RADIUS_RAD := 0.00454
 
 
 ## The one visibility rule for Uranus/Neptune in the telescope,
@@ -314,7 +319,7 @@ const OUTER_PLANET_BODIES := ["uranus", "neptune"]
 ## above the layer minimum, clear of the Moon), away from the Sun
 ## cone, and inside the telescope magnitude limit.
 static func outer_planet_telescope_shown(alt_deg: float, vmag: float, moon_sep_deg: float,
-		moon_radius_deg: float, star_mag_limit: float, planet_visibility: float,
+		star_mag_limit: float, planet_visibility: float,
 		astronomical: bool, planets_enabled: bool, sun_blocked: bool,
 		size_scale := 1.0) -> bool:
 	if not astronomical or not planets_enabled or sun_blocked:
@@ -326,7 +331,7 @@ static func outer_planet_telescope_shown(alt_deg: float, vmag: float, moon_sep_d
 		return false
 	if planet_visibility <= PLANET_LAYER_MIN_ENV:
 		return false
-	if moon_sep_deg < moon_radius_deg:
+	if moon_sep_deg < rad_to_deg(MOON_OCCULTATION_RADIUS_RAD):
 		return false
 	return vmag <= minf(TELESCOPE_MAG_LIMIT, star_mag_limit + TELESCOPE_MAG_GAIN)
 

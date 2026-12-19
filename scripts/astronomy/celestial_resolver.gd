@@ -394,7 +394,6 @@ static func _outer_shown(p: Dictionary, dir_now: Vector3, alt_deg: float, vmag: 
 	var moon_unit_o: Vector3 = p["moon_unit"]
 	var moon_sep_o := rad_to_deg(dir_now.angle_to(moon_unit_o)) if moon_unit_o != Vector3.ZERO else 180.0
 	return SkyVisibility.outer_planet_telescope_shown(alt_deg, vmag, moon_sep_o,
-		rad_to_deg(float(p["moon_radius_rad"])),
 		float(sky_vis.get("star_mag_limit", -30.0)),
 		float(sky_vis.get("planet_visibility", 0.0)),
 		bool(p["astronomical"]), bool(p["planets_enabled"]),

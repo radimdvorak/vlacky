@@ -220,6 +220,17 @@ func _init(explorer: Node) -> void:
 
 
 func snapshot() -> Dictionary:
+	var outer_body := detail_body if detail_active else (target_id.trim_prefix("planet:") if target_id.begins_with("planet:") else "")
+	var outer_visible := false
+	var outer_inside := false
+	if outer_body in OUTER_BODIES and _explorer != null and _explorer._vm != null and _explorer._vm.view != null:
+		var inst: MeshInstance3D = _detail_disc if detail_active else (_outer_dots.get(outer_body, null) as MeshInstance3D)
+		if inst != null and inst.visible:
+			outer_visible = true
+			var cam: Camera3D = _explorer._vm.view.camera
+			if cam != null and cam.is_position_in_frustum(inst.global_position):
+				var geo := eyepiece_geometry()
+				outer_inside = screen_point(inst.global_position).distance_to(geo["center"]) <= float(geo["radius"])
 	return {
 		"active": active,
 		"built": _built,
@@ -228,6 +239,9 @@ func snapshot() -> Dictionary:
 		"detail": detail_active,
 		"detail_body": detail_body,
 		"detail_toggle": detail_toggle_body(),
+		"outer_point_visible": outer_visible,
+		"outer_point_in_eyepiece": outer_inside,
+		"outer_point_visible_in_eyepiece": outer_visible and outer_inside,
 		"detail_extent_frac": detail_extent_frac() if detail_active else 0.0,
 		"target_id": target_id,
 		"sun_blocked": _sun_blocked,
@@ -917,8 +931,11 @@ func _ensure_ephemeris() -> void:
 ## The shared outer-planet telescope rule fed from the live sky:
 ## Uranus/Neptune are telescope-only bodies (never in the planet
 ## layer), shown when SkyVisibility.outer_planet_telescope_shown
-## accepts their live direction and magnitude.
-func _outer_shown(body: String, sky, state) -> bool:
+## accepts their live direction and magnitude. `size_scale` may be
+## passed by the 5 Hz refresh (read once per refresh from the same
+## atlas snapshot the resolver uses); a negative value reads the
+## live snapshot here (one-off entry checks).
+func _outer_shown(body: String, sky, state, size_scale := -1.0) -> bool:
 	var dir := _planet_dir(body)
 	if dir == Vector3.ZERO:
 		return false
@@ -926,13 +943,11 @@ func _outer_shown(body: String, sky, state) -> bool:
 	var moon_sep := 180.0
 	if sky.moon_dir != Vector3.ZERO:
 		moon_sep = rad_to_deg(dir.angle_to(sky.moon_dir))
-	# The live planet size scale is the very value the resolver reads
-	# from the same sky snapshot (atlas_context), so both sides judge
-	# the horizon gate identically near the horizon.
-	var size_scale := float(sky.atlas_context().get("planet_size_scale", 1.0))
+	if size_scale < 0.0:
+		size_scale = float(sky.atlas_context().get("planet_size_scale", 1.0))
 	return SkyVisibility.outer_planet_telescope_shown(
 		rad_to_deg(asin(clampf(dir.y, -1.0, 1.0))), float(ps.get("vmag", 99.0)),
-		moon_sep, rad_to_deg(sky.moon_angular_radius_rad()),
+		moon_sep,
 		float(sky._star_mag_limit), float(sky._sky_vis.get("planet_visibility", 0.0)),
 		bool(state.is_astronomical()) and str(sky.renderer_kind) != "off",
 		bool(state.planets_enabled), sun_blocks_aim(dir, sky.sun_dir), size_scale)
@@ -1041,8 +1056,9 @@ func _refresh(force: bool) -> void:
 	# stays off in the naked-eye sky); the telescope adds them by the
 	# shared rule (SkyVisibility.outer_planet_telescope_shown, the
 	# same function the resolver uses for status telescope_only).
-	for body in ["uranus", "neptune"]:
-		if _outer_shown(body, sky, state):
+	var outer_size_scale := float(sky.atlas_context().get("planet_size_scale", 1.0))
+	for body in OUTER_BODIES:
+		if _outer_shown(body, sky, state, outer_size_scale):
 			_visible_bodies[body] = true
 	if not detail_active:
 		_maybe_rebuild_faint(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg), force)
@@ -1443,6 +1459,14 @@ func enter_detail(body: String, from_atlas := false) -> bool:
 	var dir := _planet_dir(body)
 	if dir == Vector3.ZERO or dir.y <= 0.0 or sun_blocks_aim(dir, sky.sun_dir):
 		return false
+	if body in OUTER_BODIES:
+		# Outer planets enter only while the shared telescope rule
+		# shows them right now (live instant, all entry paths funnel
+		# through here: toggle, tap, pinch, atlas hand-over). The
+		# five bright planets keep their existing behaviour.
+		var state = _state()
+		if state == null or not _outer_shown(body, sky, state):
+			return false
 	if not detail_active:
 		_pre_detail_target_id = "" if target_id == "sun" else target_id
 	detail_active = true
@@ -1510,6 +1534,15 @@ func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
 		# the real view exactly like the Back step out of detail
 		# (telescope and observation stay up). Tracking has already
 		# settled the aim on the horizon in this frame's pose.
+		exit_detail()
+		return
+	if detail_body in OUTER_BODIES and not _visible_bodies.has(detail_body):
+		# Uranus/Neptune stopped satisfying the shared telescope
+		# rule while tracked (dawn, moonlight, clouds): hand back
+		# to the real view through the same exit path as a planet
+		# that set. The cache refreshes at most every
+		# REFRESH_MSEC, so this never flickers; re-entry is only
+		# ever by the child's own tap/toggle/pinch.
 		exit_detail()
 		return
 	var pole_world: Vector3 = (_j2000_basis * (ds["pole_dir_j2000"] as Vector3)).normalized()
@@ -1585,7 +1618,13 @@ func detail_toggle_body() -> String:
 	if target_id.begins_with("planet:"):
 		var tracked := target_id.trim_prefix("planet:")
 		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0:
-			return tracked
+			# Outer planets are offered only while the shared rule
+			# shows them (the 5 Hz visibility cache); past the
+			# threshold the toggle stays hidden in the true view.
+			if tracked in OUTER_BODIES and not _visible_bodies.has(tracked):
+				pass
+			else:
+				return tracked
 	# Untracked: the nearest detail planet inside the field, from
 	# the planet layer's live cache (refreshed at 5 Hz in _refresh)
 	# and live directions -- no descriptor build per paint.
