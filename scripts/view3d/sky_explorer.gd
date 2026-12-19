@@ -863,6 +863,9 @@ func open_telescope(target_override := "", field_override := -1.0, detail_body :
 		_vm.view.add_child(_telescope)
 	var chosen_target := target_override
 	if chosen_target.is_empty() and not _guide.target_id.is_empty():
+		var sky_ref = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+		if sky_ref != null:
+			_guide.refresh(sky_ref, _atlas_open(), false)
 		var st := _guide.state_of(_guide.target_id)
 		if bool(st.get("telescope_ok", false)):
 			chosen_target = _guide.target_id
@@ -1233,6 +1236,7 @@ func tap_at(point: Vector2) -> Dictionary:
 		if _overlay != null:
 			_overlay.queue_redraw()
 		return selected.duplicate()
+	_guide.clear_target()
 	_clear_selection()
 	return {}
 
@@ -1805,6 +1809,7 @@ func _draw_atlas_markers() -> void:
 	var font := _overlay.get_theme_default_font()
 	var font_size := maxi(10, roundi(14.0 * _scale))
 	var items: Array = []
+	var screen_bounds := Rect2(Vector2.ZERO, _size)
 	for raw in _guide.states_list:
 		var st: Dictionary = raw
 		if not CelestialMarkers.should_show_marker(st, mode, _guide.target_id):
@@ -1814,13 +1819,16 @@ func _draw_atlas_markers() -> void:
 		if proj.is_empty():
 			continue
 		var id := str(st["id"])
+		var rad := CelestialMarkers.ring_radius_for(float(proj["radius"]), _scale)
+		var pcenter: Vector2 = proj["center"]
+		if not screen_bounds.grow(rad).has_point(pcenter):
+			continue
 		var entry := CelestialCatalog.entry(id)
 		var cname := CelestialCatalog.display_name(id)
 		var tsize := font.get_string_size(cname, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-		var rad := CelestialMarkers.ring_radius_for(float(proj["radius"]), _scale)
 		items.append({
 			"id": id,
-			"center": proj["center"],
+			"center": pcenter,
 			"radius": rad,
 			"marker": str(entry.get("marker", "gold")),
 			"status": str(st["status"]),

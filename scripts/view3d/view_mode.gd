@@ -305,8 +305,6 @@ func _ready() -> void:
 	_atlas_panel = CelestialAtlasPanel.new(self)
 	_atlas_panel.opened_changed.connect(_on_atlas_opened_changed)
 	_controls.add_child(_atlas_panel)
-	if _explorer != null and _explorer.has_method("bind_atlas_panel"):
-		_explorer.bind_atlas_panel(_atlas_panel)
 	view.build_progress_changed.connect(_set_notice_progress)
 	container.hide()
 	_look_reset.hide()
@@ -320,6 +318,7 @@ func _ready() -> void:
 	_explorer = SkyExplorer.new(self)
 	add_child(_explorer)
 	_explorer.build(_controls)
+	_explorer.bind_atlas_panel(_atlas_panel)
 	_mark_overlay(_layer)
 	_mark_overlay(_controls)
 	get_viewport().size_changed.connect(_resize)
