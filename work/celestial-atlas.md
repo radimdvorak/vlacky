@@ -122,36 +122,41 @@ New simulations, more deep-sky objects, planetary moons as targets, voice, trave
 | 2 | pictures, guide, markers, buttons, glide, compass, telescope hand-over, atlas shelf, tests | Helium |
 | 3a | captures, gallery, videos | Helium |
 | 3b | benchmark scenarios, measurements on Tab A7 and PC | Ember 1.1 Max (Helium's weekly quota was nearly used up) |
-| Review | independent, three rounds | Sol 6.2 Medium |
+| Review | independent, three rounds; two more on the final code | Sol 6.2 Medium |
 | 4 | fixes of the review findings | Ember 1.1 Max (same reason) |
+| 5 | finalization: detail toggle, distinct icons, brighter shelf pictures, shared disc strength, regression tests, final measurement | Ember 1.1 Max (Gemini unavailable) |
 
 ## 7. Results
 
-**Tests.** `Full` on `ab835de1`: 18 suites, 18 022 checks, 0 failed. Only benchmark tools and documents were added after it. The `astronomy` suite contains `celestial_atlas_checks.gd` and `celestial_ui_checks.gd`.
+**Tests.** `Full` on the final game code `72b69158`: 18 suites, 18 089 checks, 0 failed. Only documents, benchmark data and the capture tool changed after it. The `astronomy` suite contains `celestial_atlas_checks.gd` and `celestial_ui_checks.gd`; `view_ui` covers the round trip atlas, planetarium, telescope and cab.
 
-**Performance** (whole frame, real traffic, mean / P95 in ms; full data: [Tab A7](benchmarks/celestial-atlas-a7-2026-12-19.json), [PC](benchmarks/celestial-atlas-pc-2026-12-19.json)). Measured on `6be7f01b`, before the review fixes; on the final code only three PC scenarios were repeated (P95 5.6-7.3 ms).
+**Performance** (whole frame, real traffic, mean / P95 in ms). Final data: [Tab A7](benchmarks/celestial-atlas-final-a7-2026-12-19.json) on `72b69158`. Earlier data on `6be7f01b`: [Tab A7](benchmarks/celestial-atlas-a7-2026-12-19.json), [PC](benchmarks/celestial-atlas-pc-2026-12-19.json).
 
-| Mode | Tab A7 (limit P95 40) | PC (limit P95 33.3) |
+| Mode, Tab A7 (limit P95 40) | Final | Earlier |
 |---|---|---|
-| Normal play, baseline `ca304e08` | 24.05 / 26.44 | 5.30 / 5.84 |
-| Normal play, atlas | 23.97 / 26.24 | 4.95 / 5.83 |
-| Planetarium, baseline | 22.64 / 25.80 | 5.59 / 6.44 |
-| Planetarium, markers off | 23.10 / 25.60 | 6.01 / 6.32 |
-| Symbols | 24.98 / 28.36 | all atlas modes: |
-| Symbols and names | 25.37 / 28.75 | P95 6.0-8.6 |
-| Atlas open | 25.00 / 28.52 | |
-| Automatic turning | 25.40 / 30.03 | |
-| Telescope from the atlas | 21.50 / 24.95 | |
+| Normal play, baseline `ca304e08` | 23.96 / 25.85 | 24.05 / 26.44 |
+| Normal play, atlas | 23.93 / 25.88 | 23.97 / 26.24 |
+| Planetarium, baseline | 22.38 / 24.70 | 22.64 / 25.80 |
+| Planetarium, markers off | 23.66 / 26.38 | 23.10 / 25.60 |
+| Symbols and names | 25.45 / 29.32 | 25.37 / 28.75 |
+| Atlas open | 25.40 / 29.16 | 25.00 / 28.52 |
+| Automatic turning | 25.54 / 30.27 | 25.40 / 30.03 |
+| Telescope, enlarged detail | 21.53 / 24.79 | 21.50 / 24.95 |
+| Telescope, true view with the toggle | 21.98 / 25.43 | - |
+| Telescope, no target | 20.57 / 22.85 | - |
 
-Outside the Planetarium there is no measurable cost. With markers off it is about 0.4 ms of the mean on the A7 (two more buttons), P95 unchanged. Symbols and names cost about 2-3 ms. Moto G73 was not connected.
+Each value is the average of two runs. Outside the Planetarium there is no measurable cost. With markers off the Planetarium costs about 1.3 ms of the mean (two buttons drawn in the overlay, 25 draw calls). PC P95 was at most 8.6 ms. Not measured: Moto G73 (not connected), symbols without names and the PC on the final code.
 
-**Review.** Round 1: eight findings, one serious (a press made before a result was shown could accept it). Round 2: no serious finding, seven smaller ones. Round 3: one medium (a right mouse drag released over the shelf did not end), fixed by the lead with a test. Left as it is: in fog a Moon just below the horizon may show a half-closed eye although its disc is already hidden.
+**Review.** Rounds 1-3 on the first version: one serious finding (a press made before a result was shown could accept it) and smaller ones, all fixed. Final round on the finished package: two medium findings (entering the detail checked the old aim instead of the planet's; a benchmark scenario did not follow the player's path) and two minor ones, all fixed. Re-check: safe to merge, two minor notes; the player guide was made precise, the other one is listed below.
 
 **Known limits.**
 - Uranus and Neptune have no telescope picture.
 - The Planetarium is available from evening to morning only, so the atlas cannot be opened in full daylight.
-- The true telescope view keeps real sizes: after Back from the big picture Saturn is tiny. Around 2025 its rings are edge-on and almost invisible, which is correct.
+- The true telescope view keeps real sizes, so Saturn is tiny there; the toggle leads to the big picture. Around 2025 its rings are edge-on and almost invisible, which is correct.
+- The toggle of a free telescope reads the planet cache refreshed five times a second, so after a change of date or planet settings it may be up to 200 ms late.
 - Good time assumes a clear sky and looks at most 60 days ahead.
 - Voice is prepared only by the `voice_key` field.
 
-**Experience with workers.** Helium: packages 1 and 2 in about 35 minutes of wall time, clean structure, good pictures and captures, tests delivered without reminders. The lead found 17 points in package 2 (stale marker taps in the telescope, 5 Hz steps of the markers in the fast day, badges that did not match the concept), two regressions came with their fix and were corrected in the next round. It names its own gaps openly. The weekly Gemini quota went from 90 % to 98 %. Ember: careful fixes with failing tests first and reliable measurements, but slower, and once it ended its turn with a batch still running.
+**Experience with workers.** Helium: packages 1 and 2 in about 35 minutes of wall time, clean structure, good pictures and captures, tests delivered without reminders. The lead found 17 points in package 2 (stale marker taps in the telescope, 5 Hz steps of the markers in the fast day, badges that did not match the concept), two regressions came with their fix and were corrected in the next round. It names its own gaps openly. The weekly Gemini quota went from 90 % to 98 %.
+
+Ember, first version: careful fixes with failing tests first and reliable measurements, but slower, and once it ended its turn with a batch still running. Ember, finalization: the package took 24 minutes, one fix round after Sol's review about 20 minutes, the A7 measurement 24 minutes. It kept to the scope and the approved look, reused the existing detail mechanism, proved new tests on the old code and found a gap in the benchmark evidence by itself. Sol still found four items in its package (two medium); all were fixed in one round. Weak points: its first benchmark scenario did not follow the real player path, and Czech characters in JSON files were damaged again.
