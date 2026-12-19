@@ -356,7 +356,9 @@ func _show_good_time_control(target_id: String) -> bool:
 	var st: Dictionary = _guide.state_of(target_id)
 	if st.is_empty():
 		return false
-	if str(st.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+	# Already good right now (naked eye, or the telescope for
+	# Uranus/Neptune): no clock to offer -- one shared predicate.
+	if ObservationFinder.acceptable_state(st):
 		return false
 	# Weather-only faint: show cloud badge, do NOT offer a clear-sky time.
 	if bool(st.get("weather_faint", false)):

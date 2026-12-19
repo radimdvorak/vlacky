@@ -206,10 +206,13 @@ func _finish_with_day_best_or_empty() -> void:
 	_done = true
 
 
-## A good instant is one where the object is visible to the naked
-## eye, or -- for Uranus/Neptune -- where the telescope shows it
-## (status telescope_only with telescope_ok under the shared rule).
-static func _acceptable(state: Dictionary) -> bool:
+## The one "good time" predicate, shared by the finder (acceptable
+## candidate instant), the guide (never start a search for an object
+## that is already good) and the atlas panel (no clock button then):
+## visible to the naked eye, or -- for Uranus/Neptune -- where the
+## telescope shows it (status telescope_only with telescope_ok under
+## the shared rule).
+static func acceptable_state(state: Dictionary) -> bool:
 	var status := str(state.get("status", ""))
 	return status == CelestialResolver.STATUS_VISIBLE \
 		or (status == CelestialResolver.STATUS_TELESCOPE_ONLY and bool(state.get("telescope_ok", false)))
@@ -266,13 +269,13 @@ func _evaluate_instant(jd: float) -> void:
 		"planet_batch": [], "astronomical": true,
 	}
 	var auto_state := CelestialResolver.resolve_one(_id, auto_ctx, planet_override)
-	if not _acceptable(auto_state):
+	if not acceptable_state(auto_state):
 		return
 	var manual_ctx := auto_ctx.duplicate()
 	manual_ctx["automatic"] = false
 	manual_ctx["sky_vis"] = manual_sky_vis
 	var manual_state := CelestialResolver.resolve_one(_id, manual_ctx, planet_override)
-	if not _acceptable(manual_state):
+	if not acceptable_state(manual_state):
 		return
 	var vis_score := minf(float(auto_state["visibility"]), float(manual_state["visibility"]))
 	var alt_score := clampf(float(auto_state["alt_deg"]) / SCORE_ALT_SCALE_DEG, 0.0, 1.0)

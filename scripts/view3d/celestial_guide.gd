@@ -434,7 +434,9 @@ func start_finder(id: String, sky) -> void:
 	if sky == null or sky.state == null or id.is_empty():
 		return
 	var st := state_of(id)
-	if str(st.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+	if ObservationFinder.acceptable_state(st):
+		# Already good right now (naked eye, or the telescope for
+		# Uranus/Neptune): one shared predicate with the finder.
 		_finder_state = "idle"
 		return
 	if bool(st.get("weather_faint", false)):
