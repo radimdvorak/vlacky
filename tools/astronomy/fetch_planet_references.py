@@ -567,6 +567,13 @@ def telescope_instants():
     (one southern-latitude instant for the position angles)."""
     utc = timezone.utc
     return [
+        # Pre-2000 instants pinning Neptune's time-dependent
+        # Mallama & Hilton Eq. 16 magnitude constant (plateau before
+        # 1980, slope 1980-2000); APmag is stored per body below.
+        ("telescope_1975_06_01",
+         datetime(1975, 6, 1, 12, 0, tzinfo=utc), 49.0, 16.0),
+        ("telescope_1990_06_01",
+         datetime(1990, 6, 1, 12, 0, tzinfo=utc), 49.0, 16.0),
         ("saturn_ring_crossing_2025_03_23",
          datetime(2025, 3, 23, 12, 0, tzinfo=utc), 49.0, 16.0),
         ("telescope_2025_06_01",
