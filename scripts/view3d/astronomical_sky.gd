@@ -131,6 +131,9 @@ var constellation_highlighted := ""
 ## Way every frame (review finding: SkyVisibility is the only
 ## visibility source of truth; DayLight keeps the landscape light).
 var _sky_vis: Dictionary = {}
+var _last_weather := "clear"
+var _last_day_phase := "day"
+var _last_day_auto := false
 ## Star outputs of that evaluation (visibility is smoothed into
 ## _visibility by the Etapa I/II fade; limit/attenuation pass through).
 var _star_mag_limit := -30.0
@@ -496,6 +499,39 @@ func telescope_jd() -> float:
 	return _last_jd
 
 
+## Read-only snapshot of live sky state for CelestialResolver.context_live().
+## Copies mutable Dictionaries so callers never mutate or read internal members.
+func atlas_context() -> Dictionary:
+	var style_key := state.style_preset if state != null else "storybook"
+	var style: Dictionary = STYLE_PARAMS.get(style_key, STYLE_PARAMS["storybook"])
+	var size_scale := planet_layer.style_size if planet_layer != null else float(style["size"])
+	var include_outer := planet_layer.include_outer if planet_layer != null else false
+	return {
+		"jd_utc": _last_jd,
+		"lat_deg": state.latitude_deg if state != null else 49.0,
+		"lon_deg": state.longitude_deg if state != null else 16.0,
+		"weather": _last_weather,
+		"day_phase": _last_day_phase,
+		"automatic": _last_day_auto,
+		"style_preset": style_key,
+		"sun_dir": sun_dir,
+		"moon_dir": moon_dir,
+		"sun_alt_deg": sun_alt_deg,
+		"moon_alt_deg": moon_alt_deg,
+		"moon_k": moon_k,
+		"sun_radius_rad": sun_angular_radius_rad(),
+		"moon_radius_rad": moon_angular_radius_rad(),
+		"planet_size_scale": size_scale,
+		"planets_enabled": state.planets_enabled if state != null else false,
+		"include_outer_layer": include_outer,
+		"sky_vis": _sky_vis.duplicate(),
+		"star_basis": _last_basis,
+		"has_basis": _has_basis,
+		"catalog": catalog,
+		"astronomical": state != null and state.is_astronomical() and renderer_kind != "off",
+	}
+
+
 ## Telescope star sizing: on = constant pixel size at any FOV (the
 ## shader path converts through the projection matrix each frame;
 ## the standard mesh rebuilds with pixel-sized quads), off = the
@@ -817,16 +853,16 @@ func refresh(source: State, delta: float, snap := false) -> void:
 	# _update_deep_sky the planet and Milky Way visibilities all read
 	# this one result. Classic/off clear it and hide every layer.
 	_sky_vis = {}
+	_last_weather = source.weather
+	_last_day_phase = source.day_phase
+	_last_day_auto = bool(source.get("day_auto")) if "day_auto" in source else false
 	_star_mag_limit = -30.0
 	_star_weather_att = 0.0
 	_moon_wash = 0.0
 	var star_target := 0.0
 	if state.is_astronomical() and renderer_kind != "off":
-		var automatic := false
-		if "day_auto" in source:
-			automatic = bool(source.get("day_auto"))
-		_sky_vis = SkyVisibility.evaluate(sun_alt_deg, moon_alt_deg, moon_k, source.weather,
-			source.day_phase, automatic, state.style_preset)
+		_sky_vis = SkyVisibility.evaluate(sun_alt_deg, moon_alt_deg, moon_k, _last_weather,
+			_last_day_phase, _last_day_auto, state.style_preset)
 		_moon_wash = float(_sky_vis.get("moon_wash", 0.0))
 		_star_mag_limit = float(_sky_vis.get("star_mag_limit", -30.0))
 		_star_weather_att = float(_sky_vis.get("weather_attenuation", 0.0))
