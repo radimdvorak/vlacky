@@ -72,7 +72,7 @@ const SPHERE_RADIUS_FACTOR := 0.992
 const STANDARD_MAX_RADIUS := 180.0
 ## Per-object alpha at or below this counts as hidden (0 draw calls when
 ## every planet is under it).
-const ALPHA_EPSILON := 0.01
+const ALPHA_EPSILON := SkyVisibility.PLANET_ALPHA_EPSILON
 ## Style-brightness multiplier written to the shader/material (see the
 ## header: it lands a mag -1.46 planet on Sirius's peak).
 const BRIGHTNESS_GAIN := 2.9
@@ -81,7 +81,7 @@ const BRIGHTNESS_GAIN := 2.9
 const BAKE_FACTOR := 0.45
 ## Standard-fallback rebuild policy, shared with AstronomicalSky.
 const REBUILD_MIN_INTERVAL_MSEC := 250
-const MAX_DELTA_RAD := 0.0052359878
+const MAX_DELTA_RAD := SkyVisibility.PLANET_MAX_DRIFT_RAD
 const DEFAULT_RADIUS := 225.0
 
 ## Resolved by pick_renderer at _ready: "shader", "standard" or "off".
@@ -186,11 +186,10 @@ static func planet_brightness(vmag: float) -> float:
 	return clampf(pow(10.0, -0.12 * (vmag + 1.46)), 0.22, 2.2) / planet_mag_factor(vmag)
 
 
-## Angular radius of a planet quad in radians (shared with
-## planets.gdshader): Venus/Jupiter cap at 0.014, the fainter planets
-## stay near bright-star sizes, floored at 0.0032.
+## Angular radius of a planet quad in radians (delegates to SkyVisibility,
+## shared with planets.gdshader and CelestialResolver).
 static func planet_size_rad(vmag: float, size_scale: float) -> float:
-	return clampf(0.0078 * pow(10.0, -0.09 * (vmag - 1.0)), 0.0032, 0.014) * size_scale
+	return SkyVisibility.planet_size_rad(vmag, size_scale)
 
 
 ## Relative peak contribution of one planet point before the shared
@@ -202,23 +201,18 @@ static func effective_peak(vmag: float, tint: Color) -> float:
 	return lum * planet_brightness(vmag) * planet_mag_factor(vmag)
 
 
-## Smooth magnitude-limit fade (the star shader's curve): 1 well inside
-## the limit, 0 past it.
+## Smooth magnitude-limit fade (delegates to SkyVisibility).
 static func mag_limit_fade(vmag: float, mag_limit: float) -> float:
-	return 1.0 - smoothstep(mag_limit - 0.25, mag_limit + 0.45, vmag)
+	return SkyVisibility.mag_limit_fade(vmag, mag_limit)
 
 
-## Per-object alpha used by the fallback baker: the shared
-## SkyVisibility.object_visibility (environment twilight/weather,
-## magnitude factor, horizon extinction, solar glare, lunar proximity)
-## times the smooth planet magnitude-limit fade. The shader mirrors
-## this term for term.
+## Per-object alpha used by the fallback baker (delegates to SkyVisibility,
+## shared with CelestialResolver; planets.gdshader mirrors this term for term).
 static func object_alpha(vmag: float, alt_deg_value: float, sun_sep_deg: float,
 		moon_sep_deg: float, env_vis: float, mag_limit: float,
 		moon_alt_deg_value: float, moon_k_value: float) -> float:
-	var base := SkyVisibility.object_visibility(vmag, alt_deg_value, sun_sep_deg,
-		moon_sep_deg, env_vis, true, moon_alt_deg_value, moon_k_value)
-	return clampf(base * mag_limit_fade(vmag, mag_limit), 0.0, 1.0)
+	return SkyVisibility.object_alpha(vmag, alt_deg_value, sun_sep_deg,
+		moon_sep_deg, env_vis, mag_limit, moon_alt_deg_value, moon_k_value)
 
 
 ## The core+halo dot profile shared by the fallback texture and

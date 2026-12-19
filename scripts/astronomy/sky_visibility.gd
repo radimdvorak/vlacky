@@ -94,6 +94,12 @@ const PLANET_VIS_LO := -2.0
 const PLANET_VIS_HI := 9.7
 ## Full-Moon ceiling: the Milky Way keeps this share at wash = 1.
 const MILKY_FULL_WASH_SHARE := 0.32
+## Shared planet-layer draw gates (single source of truth for PlanetLayer
+## and CelestialResolver so the resolver never marks an undrawn planet visible).
+const PLANET_ALPHA_EPSILON := 0.01
+const PLANET_LAYER_MIN_ENV := 0.003
+## Maximal between-rebuild sidereal drift in radians (0.30 deg).
+const PLANET_MAX_DRIFT_RAD := 0.0052359878
 
 
 static func _smooth01(t: float) -> float:
@@ -228,3 +234,28 @@ static func _magnitude_factor(vmag: float, is_planet: bool) -> float:
 		return 1.0 - 0.95 * t
 	var t := _smooth01((vmag + 1.5) / 8.0)
 	return 1.0 - 0.95 * t
+
+
+## Angular radius of a planet quad in radians (shared with PlanetLayer and
+## planets.gdshader): Venus/Jupiter cap at 0.014, fainter planets stay near
+## bright-star sizes, floored at 0.0032.
+static func planet_size_rad(vmag: float, size_scale: float) -> float:
+	return clampf(0.0078 * pow(10.0, -0.09 * (vmag - 1.0)), 0.0032, 0.014) * size_scale
+
+
+## Smooth magnitude-limit fade (the star shader's curve): 1 well inside
+## the limit, 0 past it.
+static func mag_limit_fade(vmag: float, mag_limit: float) -> float:
+	return 1.0 - smoothstep(mag_limit - 0.25, mag_limit + 0.45, vmag)
+
+
+## Per-object planet alpha shared by PlanetLayer and CelestialResolver:
+## SkyVisibility.object_visibility (environment twilight/weather, magnitude
+## factor, horizon extinction, solar glare, lunar proximity) times the
+## smooth magnitude-limit fade. The planet shader mirrors this term for term.
+static func object_alpha(vmag: float, alt_deg_value: float, sun_sep_deg: float,
+		moon_sep_deg: float, env_vis: float, mag_limit: float,
+		moon_alt_deg_value: float, moon_k_value: float) -> float:
+	var base := object_visibility(vmag, alt_deg_value, sun_sep_deg,
+		moon_sep_deg, env_vis, true, moon_alt_deg_value, moon_k_value)
+	return clampf(base * mag_limit_fade(vmag, mag_limit), 0.0, 1.0)

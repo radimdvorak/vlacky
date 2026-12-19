@@ -67,6 +67,8 @@ const NAMES := {
 	"saturn": "Saturn",
 	"uranus": "Uran",
 	"neptune": "Neptun",
+	"earth": "Země",
+	"m45": "Plejády",
 	"hr424": "Polárka",
 	"hr2491": "Sirius",
 	"hr7001": "Vega",
