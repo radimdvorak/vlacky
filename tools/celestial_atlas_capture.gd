@@ -12,7 +12,8 @@ extends SceneTree
 ##   godot --path . --resolution 1280x800 --fixed-fps 30 \
 ##     --write-movie %TEMP%\vlacky-celestial-atlas\raw.avi \
 ##     --script res://tools/celestial_atlas_capture.gd -- \
-##     --shot=video --video=atlas-select-turn|markers-cycle|below-good-time|telescope-saturn|compass
+##     --shot=video --video=atlas-select-turn|markers-cycle|below-good-time|telescope-saturn|telescope-outer|compass
+##     --shot=outer (Uranus/Neptune detail/true/atlas/shelf/standard, P6)
 
 const Main := preload("res://scripts/main.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -121,6 +122,8 @@ func run() -> void:
 			await _run_saturn_true_view(vm, ex)
 		"final":
 			await _run_final_set(vm, ex)
+		"outer":
+			await _run_outer_set(vm, ex)
 		"video":
 			_setup_touch_overlay()
 			await _run_video(vm, ex, video_name)
@@ -300,6 +303,59 @@ func _run_final_set(vm: ViewMode, ex) -> void:
 	await _save(prefix + "final_shelf_below_dark.png")
 
 
+func _run_outer_set(vm: ViewMode, ex) -> void:
+	var sky = vm.view.astronomical_sky
+	var guide = ex.guide()
+	var prefix := "" if res == Vector2i(2000, 1200) else "%dx%d_" % [res.x, res.y]
+	var cases := [
+		["uranus", 2026, 11, 27, 21, 0, 60],
+		["neptune", 2026, 10, 15, 23, 0, 120],
+	]
+	for ocase in cases:
+		var obody := str(ocase[0])
+		_set_time(int(ocase[1]), int(ocase[2]), int(ocase[3]), int(ocase[4]), int(ocase[5]), int(ocase[6]), true)
+		sky.snap_to(world.world_state)
+		vm._atlas_panel.open()
+		guide.refresh(sky, true, true)
+		ex.select_target("planet:" + obody, false)
+		await _frames(300) # let the day light finish its real-time fade
+		await _save(prefix + "outer_%s_atlas.png" % obody)
+		ex.open_telescope_for_atlas("planet:" + obody)
+		await _frames(300)
+		await _save(prefix + "outer_%s_detail.png" % obody)
+		ex.telescope().toggle_detail()
+		await _frames(300)
+		await _save(prefix + "outer_%s_true.png" % obody)
+		ex.handle_go_back()
+		ex.handle_go_back()
+		await _frames(4)
+
+	# Shelf pictogram (plain telescope badge) in light and dark look.
+	_set_time(2026, 11, 27, 21, 0, 60, true)
+	sky.snap_to(world.world_state)
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:uranus", false)
+	await _frames(10)
+	world._appearance.dark = false
+	vm._atlas_panel.dark = false
+	await _frames(4)
+	await _save(prefix + "outer_shelf_light.png")
+	world._appearance.dark = true
+	vm._atlas_panel.dark = true
+	await _frames(4)
+	await _save(prefix + "outer_shelf_dark.png")
+
+	# Standard renderer fallback beside the shader detail.
+	sky.set_renderer_kind("standard")
+	sky.snap_to(world.world_state)
+	guide.refresh(sky, true, true)
+	ex.open_telescope_for_atlas("planet:uranus")
+	await _frames(300)
+	await _save(prefix + "outer_uranus_detail_standard.png")
+	sky.set_renderer_kind("shader")
+
+
 func _run_saturn_true_view(vm: ViewMode, ex) -> void:
 	var sky = vm.view.astronomical_sky
 	var guide = ex.guide()
@@ -402,6 +458,34 @@ func _run_video(vm: ViewMode, ex, name: String) -> void:
 			await _tap_real(toggle_pt, 6, 70) # planet picture -> detail again
 			await _tap_real(tel_back_pt, 6, 65) # Back -> true view
 			await _tap_real(tel_back_pt, 6, 60) # Back -> explorer + atlas reopened
+
+		"telescope-outer":
+			# Uranus then Neptune: atlas -> detail -> toggle both ways -> Back.
+			for ocase_v in [["uranus", 2026, 11, 27, 21, 0, 60], ["neptune", 2026, 10, 15, 23, 0, 120]]:
+				var obody_v := str(ocase_v[0])
+				_set_time(int(ocase_v[1]), int(ocase_v[2]), int(ocase_v[3]), int(ocase_v[4]), int(ocase_v[5]), int(ocase_v[6]), true)
+				ex.set_markers_mode("names")
+				vm._atlas_panel.open()
+				guide.refresh(sky, true, true)
+				ex.select_target("planet:" + obody_v, true)
+				ex.update_camera(1.2)
+				vm._atlas_panel._sync_layout()
+				await _frames(6)
+				if obody_v == "uranus":
+					print("[VIDEO_START] name=%s frame=%d" % [name, Engine.get_frames_drawn()])
+				await _frames(25)
+				# Enter via the atlas hand-over (same code the strip
+				# button calls), then real taps for toggle and Back.
+				if not ex.open_telescope_for_atlas("planet:" + obody_v):
+					push_error("telescope-outer video: atlas hand-over refused for %s" % obody_v)
+					return
+				await _frames(30)
+				var tel_back_pt_v: Vector2 = ex.telescope().back_rect().get_center()
+				var toggle_pt_v: Vector2 = ex.telescope().detail_toggle_rect().get_center()
+				await _tap_real(toggle_pt_v, 6, 70) # magnifier-minus -> true view
+				await _tap_real(toggle_pt_v, 6, 70) # planet picture -> detail again
+				await _tap_real(tel_back_pt_v, 6, 65) # Back -> true view
+				await _tap_real(tel_back_pt_v, 6, 60) # Back -> explorer + atlas reopened
 
 		"compass":
 			_set_time(2025, 2, 28, 19, 15, 60, true)

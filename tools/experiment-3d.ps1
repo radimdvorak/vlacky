@@ -80,7 +80,7 @@ param(
     [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, near view):
     # scripted planetarium/telescope run through the public game APIs.
-    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true','telescope_free')][string]$SkyExplorerScenario = ''
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope','atlas_telescope_true','atlas_telescope_uranus','atlas_telescope_neptune_true','telescope_free')][string]$SkyExplorerScenario = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -322,7 +322,9 @@ if ($Test -or $Benchmark -or $Wait) {
                 if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active)) { throw "Atlas dalekohled se neotevřel: $directory" }
                 if ($SkyExplorerScenario -eq 'atlas_telescope_true' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active -or $report.sky_explorer.telescope.detail -or -not $report.sky_explorer.telescope.detail_toggle)) { throw "Atlas dalekohled (true view) se neotevřel s přepínačem detailu: $directory" }
                 if ($SkyExplorerScenario -eq 'telescope_free' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active -or $report.sky_explorer.telescope.target_id -ne '' -or $report.sky_explorer.telescope.detail -or $report.sky_explorer.telescope.detail_toggle -ne '')) { throw "Volný dalekohled se neotevřel bez cíle a bez přepínače: $directory" }
-                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true', 'telescope_free')) {
+                if ($SkyExplorerScenario -eq 'atlas_telescope_uranus' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.detail -or $report.sky_explorer.telescope.detail_body -ne 'uranus')) { throw "Atlas dalekohled (Uran) se neotevřel v detailu: $directory" }
+                if ($SkyExplorerScenario -eq 'atlas_telescope_neptune_true' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active -or $report.sky_explorer.telescope.detail -or $report.sky_explorer.telescope.detail_toggle -ne 'neptune')) { throw "Atlas dalekohled (Neptun, true view) se neotevřel s přepínačem: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -in @('atlas_telescope', 'atlas_telescope_true', 'atlas_telescope_uranus', 'atlas_telescope_neptune_true', 'telescope_free')) {
                     # Vlastní důkaz místo globálního picture_colors prahu (ten
                     # PC wrapper jinak neuplatňuje a beze změny chování ho
                     # nepřidáváme): otevřený dalekohled, cíl nad horizontem

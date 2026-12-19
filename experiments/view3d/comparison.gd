@@ -2494,7 +2494,7 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			_sky_explorer_info["glide_targets"] = [best_a, best_b]
 			_sky_explorer_info["glide_separation_deg"] = snappedf(best_sep, 0.1)
 			_sky_explorer_info["ok"] = explorer.active and bool(explorer.snapshot().get("glide_active", false))
-		"atlas_telescope", "atlas_telescope_true":
+		"atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true":
 			var guide_t = explorer.guide()
 			if explorer._atlas_panel == null:
 				push_error("Atlas telescope scenario: no atlas panel bound")
@@ -2507,14 +2507,17 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			# through the atlas hand-over into its detail, then the rim
 			# toggle back to the true view at the hand-over field.
 			var candidates: Array = ["planet:saturn", "planet:jupiter", "planet:venus", "planet:mars", "planet:mercury"] \
-				if sky_explorer_scenario == "atlas_telescope_true" else ["planet:saturn", "moon"]
+				if sky_explorer_scenario == "atlas_telescope_true" \
+				else ["planet:uranus"] if sky_explorer_scenario == "atlas_telescope_uranus" \
+				else ["planet:neptune"] if sky_explorer_scenario == "atlas_telescope_neptune_true" \
+				else ["planet:saturn", "moon"]
 			for candidate in candidates:
 				var st_c: Dictionary = guide_t.state_of(candidate)
 				if not st_c.is_empty() and bool(st_c.get("telescope_ok", false)):
 					tel_id = candidate
 					break
 			if tel_id.is_empty():
-				push_error("Atlas telescope scenario: no eligible %s telescope-ready at the pinned instant" % ("detail planet" if sky_explorer_scenario == "atlas_telescope_true" else "Saturn/Moon"))
+				push_error("Atlas telescope scenario: no eligible %s telescope-ready at the pinned instant" % ("named planet" if sky_explorer_scenario in ["atlas_telescope_uranus", "atlas_telescope_neptune_true"] else "detail planet" if sky_explorer_scenario == "atlas_telescope_true" else "Saturn/Moon"))
 				return false
 			var st_t: Dictionary = guide_t.state_of(tel_id)
 			explorer.select_target(tel_id, false)
@@ -2524,21 +2527,26 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			if not opened_t:
 				push_error("Atlas telescope open refused for %s" % tel_id)
 				return false
-			if sky_explorer_scenario == "atlas_telescope_true":
+			if sky_explorer_scenario in ["atlas_telescope_true", "atlas_telescope_neptune_true"]:
 				var tel_pre = explorer.telescope()
 				var tel_body := tel_id.trim_prefix("planet:")
 				if tel_pre == null or not tel_pre.detail_active or str(tel_pre.detail_body) != tel_body:
-					push_error("atlas_telescope_true: atlas hand-over did not enter the %s detail" % tel_body)
+					push_error("%s: atlas hand-over did not enter the %s detail" % [sky_explorer_scenario, tel_body])
 					return false
 				if not tel_pre.toggle_detail():
-					push_error("atlas_telescope_true: rim toggle did not leave the detail")
+					push_error("%s: rim toggle did not leave the detail" % sky_explorer_scenario)
 					return false
 				var snap_pre: Dictionary = tel_pre.snapshot()
 				var expected_field := float(tel_pre.full_eyepiece_field_deg())
 				if str(snap_pre.get("target_id", "")) != tel_id or bool(snap_pre.get("detail", true)) \
 						or str(snap_pre.get("detail_toggle", "")) != tel_body \
 						or absf(float(snap_pre.get("field_deg", -1.0)) - expected_field) > 0.02:
-					push_error("atlas_telescope_true: true view after toggle mismatch (snap=%s expected_field=%.3f)" % [str(snap_pre), expected_field])
+					push_error("%s: true view after toggle mismatch (snap=%s expected_field=%.3f)" % [sky_explorer_scenario, str(snap_pre), expected_field])
+					return false
+			elif sky_explorer_scenario == "atlas_telescope_uranus":
+				var tel_u = explorer.telescope()
+				if tel_u == null or not tel_u.detail_active or str(tel_u.detail_body) != "uranus":
+					push_error("atlas_telescope_uranus: atlas hand-over did not enter the uranus detail")
 					return false
 			await _sky_explorer_frames(45)
 			explorer.update_camera(0.0)
@@ -2755,7 +2763,7 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 		_sky_explorer_info["reselect_count"] = _sky_explorer_reselect_count
 		_sky_explorer_info["reselect_distinct_ids"] = _sky_explorer_reselect_ids.slice(0, 12)
 		_sky_explorer_info["ok"] = _sky_explorer_reselect_count >= 5 and _sky_explorer_reselect_ids.size() >= 3 and explorer.active
-	elif sky_explorer_scenario.begins_with("telescope_") or sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true"]:
+	elif sky_explorer_scenario.begins_with("telescope_") or sky_explorer_scenario in ["atlas_telescope", "atlas_telescope_true", "atlas_telescope_uranus", "atlas_telescope_neptune_true"]:
 		var tel = explorer.telescope() if explorer != null else null
 		if tel != null:
 			_sky_explorer_info["telescope_end"] = tel.snapshot()
