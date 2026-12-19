@@ -1,0 +1,172 @@
+# How to play
+
+[Česky](hrani.md) | **English**
+
+A guide to *Vláčky* ("Little Trains") for players and parents. Download and installation are in the [README](../README.md#english), privacy in [PRIVACY.md](../PRIVACY.md#english).
+
+The game speaks Czech, but almost everything is a picture, so a child does not need to read. Where a button has a Czech label, this guide gives it in **bold** with an English translation. The [Czech guide](hrani.md) describes the finer rules in more detail.
+
+**Contents:** [Quick start](#quick-start) · [For parents](#for-parents) · [Controls](#controls) · [Railway](#railway) · [Roads and traffic](#roads-and-traffic) · [People and animals](#people-and-animals) · [Places](#places) · [Water and landscape](#water-and-landscape) · [Seasons, weather and time of day](#seasons-weather-and-time-of-day) · [3D view](#3d-view) · [Watching the sky](#watching-the-sky) · [Sound and music](#sound-and-music) · [Czech labels](#czech-labels-in-the-game)
+
+## Quick start
+
+1. Open **Železnice** (Railway) in the bottom bar, choose the track and draw a loop with your finger. Finish close to where you started and the loop closes.
+2. Choose the train in the same menu and tap next to the track.
+3. Tap the front of the engine. It toots and sets off.
+4. Add a station, a road with a few cars and some houses. Trains keep running while you build.
+5. Tap **3D** at the top and look at your world from above, or ride in the cab.
+6. In the evening or at night, tap the gold star in the 3D view and look up at the sky.
+
+Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no points, no time limits and no tasks.
+
+## For parents
+
+- **No reading needed.** There is no score, no losing, no advertising and no purchases.
+- **Saving is automatic.** After launch, trains and cars stand still until the child taps them.
+- **Menu ☰ → Pro rodiče (For parents)** holds the settings for adults. **Hold** these buttons for a moment; a short tap only shows a reminder.
+
+| Button | What it does |
+| --- | --- |
+| **Zvuk** (Sound) | Volume of the music and of the game sounds, choice of playlist, music licences |
+| **Aktualizace** (Updates) | Shows the version, checks for a new one and installs it after you confirm |
+| **Hlášení chyb** (Error reporting) | Sends technical crash reports; **off** by default |
+| **Posílání** (World sharing) | Sends the old world, encrypted, to the author when a new world is started; **off** by default |
+| **Obloha** (Sky) | Time source, location, length of the game day, look of the sky, object names and spoken names |
+
+- **The internet** is used only to check for updates, and for the two optional services above if you turn them on. Details are in [PRIVACY.md](../PRIVACY.md#english).
+- **Vzhled a výkon** (Look and performance) in the ☰ menu is open to everyone. **Šetřit baterii** (Save battery) keeps the game at 30 frames per second, **3D stíny** (3D shadows) turns shadows on or off, and **FPS** shows the frame rate.
+- **Nový svět** (New world) in the ☰ menu offers **Prázdná louka** (Empty meadow) and **Náhodná krajina** (Random landscape). The game asks for confirmation, and Undo brings the old world back.
+- **Pause** stops traffic and music. The first tap anywhere only resumes the game. On a tablet the game also pauses when it goes to the background.
+
+## Controls
+
+- **Ruka** (Hand) is the default mode, the first button on the left. One finger moves the view, starts trains and cars, and carries things: trains, wagons, cars, crates, passengers, houses and other buildings. After you place an object, the game returns to the Hand.
+- **Two fingers** move and zoom the map. On a PC, drag with the right or middle mouse button and zoom with the wheel.
+- **Bottom bar:** Hand, Railway, Roads, Traffic, Water, Paths, Passengers, Places, Landscape, Environment, Undo and Redo. Most buttons open a menu of pictures.
+- **Top icons:** pause, **2D** map, **3D** landscape, show the whole layout, music and the ☰ menu.
+- **Bin:** while you carry something, a bin appears at the top. Drop the object there to remove it.
+- **Preview:** while you are placing something, you see where it will go. A warm or red colour means it does not fit there. Escape on a PC cancels the move.
+- **Follow:** tap a train or a car and an eye appears above the Hand. Tap the eye to follow the vehicle.
+- **Kino** (Cinema): tap the selected Hand again and choose it from the menu. The bar hides and the camera slowly moves between vehicles until you touch the screen.
+
+### Building aids
+
+A small panel above Undo and Redo:
+
+- **Grid** has three states: off, right angles, and right angles with 45° diagonals. It keeps streets and paths regular and lines up houses, gardens, playgrounds and lamps.
+- **Magnet** pulls a house to a road and turns its door towards it. It also snaps gardens and playgrounds to paths, and lamps to roads, tracks or paths.
+- **Pavement** (shown with the road tool) adds a pavement on one side or on both sides of the road as you draw it.
+
+## Railway
+
+- **Tracks:** draw with a finger. Drag from a loose end to extend the track, or join two ends. Tracks that only cross are not connected.
+- **Switches:** start or end a stroke in the middle of a track to make a branch. The gold rails show the chosen direction; tap the junction to change it.
+- **Eraser and repair:** drag the eraser along the track to remove a piece. The repair tool replaces a section with a new curve. Track under a train is protected.
+- **Trains:** up to 3 on one track and 5 in the world. Tap the front of the engine to go forward, the back to reverse, and hold it to stop or start. Drag the engine to carry the whole train elsewhere.
+- **Wagons:** tap a track to add one. Bring it to the rear coupling of a standing train to connect it, up to 3 per train. Drag a wagon away to uncouple it.
+- **Speed and automatic running:** tap a train to show the slower and faster buttons and a loop button. With the loop on, the train continues by itself from stations and turns back at the end of the track.
+- **Stations:** a small stop or a large station. Tap the building to switch between departure by hand and automatic departure after 10 seconds. With automatic departure, tap the small figure badge and helpers let passengers on and off.
+- **Crates** can go on a platform, in a wagon or on the grass. There is no required destination.
+- **Level crossing, tunnel, bridge and depot** are in the same menu. Barriers close for the train. Stretch a tunnel or a bridge by its ends. Tap the depot to open or close its gate; a train can stay inside.
+
+## Roads and traffic
+
+- **Roads** form one network. A stroke that leaves a road makes a turning, and a stroke across it makes a junction. A road over a track gets a level crossing with barriers; a road over water gets a bridge.
+- **Forest road** is brown and bumpy, and cars drive on it at about half speed.
+- **Cars and buses:** up to 32 vehicles in total. They drive on the right, keep their distance, slow down in bends, indicate, and wait for trains and pedestrians. Tap one to stop it or start it.
+- **Bus stops:** a bus waits 10 seconds at stops on its side of the road. The **turning loop** lets a bus turn round at the end of a road.
+- **Car park and petrol station:** passing cars sometimes park or fill up by themselves, or you can put a car there by hand.
+- **Main road and STOP signs** are in **Doprava** (Traffic). Tap a junction to place them; tap the main road again to turn it. Without signs, traffic from the right goes first.
+- **Traffic lights:** tap a junction with three or four arms. The lights change by themselves and give green to the arms where somebody is waiting. Nearby pedestrian crossings get their own small lights.
+
+## People and animals
+
+- **Who lives here:** people with 18 different looks, a cat, a dog, a turtle, a deer and a rabbit, and in winter a walking snowman. People dress for the season.
+- **Wishes:** a thought bubble shows where somebody would like to go: a playground, a garden, a boat trip, another station or home. You may help, but nobody has to be served.
+- **They travel by themselves:** they walk along paths and take the train, the bus and the boat, with changes on the way.
+- **Paths:** draw them with **Chodníky** (Paths). Where a path crosses a road, a zebra crossing appears; over a track there is a wooden crossing and over a stream a footbridge. With the path tool, tap a road between two pavements to add a crossing.
+- **Small moments:** figures wave at trains, pick up crates of carrots or apples from a platform, and answer your touch with a movement and a sound.
+
+## Places
+
+- **Houses:** cottage, town house and farm. Drag to move one, and use the round arrow to turn it. Carry a figure to the door and it moves in; tap the house and it comes out.
+- **Playground:** a slide, a swing, a roundabout and a bench. Put figures on them, or tap the swing and the roundabout.
+- **Garden:** carrots and fruit grow by themselves and faster with watering. Tap ripe ones to get a crate that you can send by train, car or bus.
+- **Lamps** light up in the evening. Tap for one, or drag along a road or a track for a whole row.
+- **Snowman:** you can build one in winter. Tap it and it leans over and jingles. In spring only a puddle, a hat and a carrot are left.
+
+## Water and landscape
+
+- **Streams** are drawn with a finger and get bridges where they meet tracks and roads.
+- **Lakes:** draw the shore in one stroke and come back near the start.
+- **Pools** on a stream give two boats room to pass.
+- **Sailing boat:** place it on a lake or a stream. Tap it to anchor it or to let it sail. In the 3D view it lowers its mast under bridges.
+- **Piers:** two on one lake and a boat make a ferry. The boat collects waiting figures and takes them across, up to two at a time.
+- **Forest, field and meadow** are painted with a wide brush. Trees make way for whatever you build. **Rocks** can be moved and turned.
+
+## Seasons, weather and time of day
+
+Everything is under **Prostředí** (Environment), both on the map and in the 3D view; weather is chosen on the map.
+
+- **Teď** (Now) matches the game to the real world outside: today's season, date and time of day. A brand-new game starts this way.
+- **Spring, summer, autumn and winter** change trees, gardens, clothes and music. In winter there is snow on the roofs and ice on the water, so boats wait for the thaw. **Auto** lets the seasons follow one another every 5, 10 or 20 minutes.
+- **Weather:** dry, rain, snow or fog, independent of the season.
+- **Morning, day, evening and night**, or **Auto**, which lets the day pass slowly. In the evening and at night, windows, lamps and vehicles shine.
+- **Christmas:** in winter in December a star button appears at the top left. It adds trees, lights, presents, snowmen and bells.
+
+## 3D view
+
+- **From above:** drag to move, pinch or use the wheel to zoom, and drag with the right mouse button to turn.
+- **From the cab:** tap a train, a car, a bus or a boat, or choose one from the picture menu at the bottom. You can look out of the cab or ride behind the vehicle, stop it, turn it round and change its speed.
+- **With a figure:** choose a person or an animal and watch from behind or through its eyes.
+- **Send somebody somewhere:** tap a figure, then one of the gold rings in a playground, a garden or on a pier.
+- Building tools are hidden in 3D. The **2D** button returns to the map.
+
+## Watching the sky
+
+Switch to 3D in the evening, at night or in the morning and tap the **gold star** on the right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
+
+- **Look around** by dragging up to the zenith, and zoom with two fingers. The arrow at the bottom left takes you back to where you were playing.
+- **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. Buttons on the right show all lines, all pictures and the compass. Tap north on the compass to find Polaris, the North Star.
+- **Another night:** the Moon button opens a strip with the date. Move by days or through the whole year and watch the phases change.
+
+### Picture atlas
+
+The button with a small Solar System (bottom left) opens a shelf with the Sun, all eight planets, the Moon, Polaris and the Pleiades. Tap a picture and the view slowly turns to the object. A small sign shows how things stand:
+
+| Sign | Meaning |
+| --- | --- |
+| Open eye | You can see it now |
+| Half-closed eye | It is up, but the sky is too bright |
+| Cloud | The weather is in the way |
+| Disc on a line | It is below the horizon |
+| Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
+| House | Earth, our home |
+
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
+
+### Telescope
+
+The telescope button shows a magnified part of the real sky: craters on the Moon, Jupiter's four largest moons, the Pleiades and many faint stars. Planets stay tiny, just as in a real telescope. The amber button with a magnifying glass opens a **large picture** of the planet with Jupiter's bands, Saturn's rings or the crescent of Venus. An amber frame shows that this picture is drawn and enlarged.
+
+The telescope never shows the Sun; the eyepiece closes near it. **Remind children never to look at the real Sun through a telescope or binoculars, or with unprotected eyes.**
+
+### Sky settings for parents
+
+In **☰ → Pro rodiče → Obloha** you can choose the time source, the location (Central Europe, the Equator, northern Norway, the southern hemisphere, or exact degrees) and the length of the game day. You can also turn on small object names and spoken names, both in Czech and both off by default, or go back to the plain classic sky.
+
+## Sound and music
+
+The note at the top opens the name of the song, the volume, mute and the next song. Each season has its own playlist, and December in winter has a Christmas one. On Windows the music pauses when the window is minimised.
+
+## Czech labels in the game
+
+| Czech | English | Czech | English |
+| --- | --- | --- | --- |
+| Ruka | Hand | Místa | Places |
+| Železnice | Railway | Krajina | Landscape |
+| Silnice | Roads | Prostředí | Environment |
+| Doprava | Traffic | Zpět / Znovu | Undo / Redo |
+| Voda | Water | Guma | Eraser |
+| Chodníky | Paths | Teď | Now |
+| Cestující | Passengers | Pro rodiče | For parents |
