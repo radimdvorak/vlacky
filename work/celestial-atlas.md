@@ -151,8 +151,8 @@ Each value is the average of two runs. Outside the Planetarium there is no measu
 
 | Mode, Tab A7 | Before (`72b69158`) | With Uranus and Neptune |
 |---|---|---|
-| Normal play | 23.95 / 25.80 | 23.91 / 25.87 |
-| Planetarium, markers off | 23.26 / 25.68 | 23.53 / 25.97 |
+| Normal play | 23.94 / 25.80 | 23.91 / 25.87 |
+| Planetarium, markers off | 23.26 / 25.67 | 23.53 / 25.97 |
 | Atlas open | 25.40 / 29.16 | 25.29 / 29.17 |
 | Telescope, Saturn detail | 21.53 / 24.79 | 21.68 / 25.19 |
 | Telescope, Uranus detail | - | 21.12 / 23.97 |
