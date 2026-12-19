@@ -1319,6 +1319,8 @@ func exit_detail() -> void:
 	detail_active = false
 	detail_body = ""
 	var sel_id := str(_explorer.selected.get("id", ""))
+	if sel_id.is_empty() and _explorer.has_method("guide") and _explorer.guide() != null:
+		sel_id = str(_explorer.guide().target_id)
 	target_id = "" if sel_id == "sun" else sel_id
 	_faint_built_vfov = 0.0
 	_refresh(true)
@@ -1654,6 +1656,8 @@ func _tap(point: Vector2) -> void:
 		return
 	_explorer.tap_at(point)
 	var sel_id := str(_explorer.selected.get("id", ""))
+	if sel_id.is_empty() and _explorer.has_method("guide") and _explorer.guide() != null:
+		sel_id = str(_explorer.guide().target_id)
 	target_id = "" if sel_id == "sun" else sel_id
 
 

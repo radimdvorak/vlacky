@@ -319,6 +319,9 @@ func _ready() -> void:
 	add_child(_explorer)
 	_explorer.build(_controls)
 	_explorer.bind_atlas_panel(_atlas_panel)
+	# Keep the atlas shelf above _explorer._overlay so sky marker rings
+	# and selection rings never paint over the open shelf card.
+	_controls.move_child(_atlas_panel, -1)
 	_mark_overlay(_layer)
 	_mark_overlay(_controls)
 	get_viewport().size_changed.connect(_resize)

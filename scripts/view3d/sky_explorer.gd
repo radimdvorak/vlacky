@@ -110,6 +110,7 @@ var _guide := CelestialGuide.new()
 var _atlas_panel = null
 var _atlas_restore_after_telescope := false
 var _drawn_marker_ids: Dictionary = {}
+var _markers_painted := false
 var _touches: Dictionary = {}
 var _drag_pointer := -2
 var _mouse_drag := false
@@ -265,6 +266,10 @@ func set_markers_mode(mode_value: String) -> void:
 		return
 	st.celestial_markers_mode = mode_value
 	_guide.previous_label_sides.clear()
+	if mode_value == "off":
+		_guide.last_drawn_markers = []
+		_drawn_marker_ids.clear()
+		_markers_painted = false
 	if _vm != null and _vm.world != null and _vm.world.has_method("_save_sky_preference"):
 		_vm.world._save_sky_preference()
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
@@ -504,7 +509,6 @@ func exit(restore := true) -> void:
 	_vel_az = 0.0
 	_vel_el = 0.0
 	_highlighted = ""
-	_cancel_glide()
 	_style_forced = false
 	_pre_pick_style = ""
 	_atlas_restore_after_telescope = false
@@ -512,6 +516,7 @@ func exit(restore := true) -> void:
 		_atlas_panel.close()
 	_guide.reset_on_exit()
 	_drawn_marker_ids.clear()
+	_markers_painted = false
 	_clear_selection()
 	_set_highlighted_layer("")
 	# Leaving the Planetarium closes the Sky Date card UI; a date
@@ -564,8 +569,12 @@ func update_camera(delta: float) -> void:
 	_guide.advance_animations(delta)
 	if _guide.pump_finder() and _atlas_panel != null and _atlas_panel.opened:
 		_atlas_panel.queue_redraw()
-	if _guide.is_needed(_sky_state(), _atlas_open()) and sky != null:
+	if _telescope_on():
+		if sky != null and _telescope.target_id in ["cluster:m45", "star:hr424", "moon"]:
+			_guide.prepare_live_rotation(sky)
+	elif _guide.is_needed(_sky_state(), _atlas_open()) and sky != null:
 		_guide.refresh(sky, _atlas_open(), false)
+		_guide.prepare_live_rotation(sky)
 	if _telescope_on():
 		# Telescope owns the aim/fov this frame (tracking + true
 		# field); the shared pose application below still runs.
@@ -606,7 +615,7 @@ func start_glide(target_provider: Callable, duration := 1.0) -> void:
 	_glide_start_az = az_deg
 	_glide_start_el = el_deg
 	_glide_target_el = clampf(tv.y, MIN_EL_DEG, MAX_EL_DEG)
-	_glide_target_az = az_deg if _glide_target_el > 82.0 else wrapf(tv.x, 0.0, 360.0)
+	_glide_target_az = az_deg if _glide_target_el >= 89.5 else wrapf(tv.x, 0.0, 360.0)
 	_glide_active = true
 	_vel_az = 0.0
 	_vel_el = 0.0
@@ -628,7 +637,7 @@ func _step_glide(delta: float) -> void:
 		if tv_raw is Vector2:
 			var tv: Vector2 = tv_raw
 			_glide_target_el = clampf(tv.y, MIN_EL_DEG, MAX_EL_DEG)
-			if _glide_target_el <= 82.0:
+			if _glide_target_el < 89.5:
 				_glide_target_az = wrapf(tv.x, 0.0, 360.0)
 	_glide_elapsed += maxf(0.0, delta)
 	var u := clampf(_glide_elapsed / _glide_duration, 0.0, 1.0)
@@ -794,14 +803,7 @@ func _activate(target: String) -> void:
 						_guide.refresh(sky, true, true)
 					_atlas_panel.open()
 		"markers":
-			_guide.cycle_markers_mode(_sky_state())
-			if _vm != null and _vm.world != null and _vm.world.has_method("_save_sky_preference"):
-				_vm.world._save_sky_preference()
-			var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
-			if sky != null and _guide.is_needed(_sky_state(), _atlas_open()):
-				_guide.refresh(sky, _atlas_open(), true)
-			if _overlay != null:
-				_overlay.queue_redraw()
+			set_markers_mode(_guide.next_markers_mode(_sky_state()))
 		"compass":
 			_glide_to_north()
 		"compass_toggle":
@@ -853,6 +855,9 @@ func open_telescope(target_override := "", field_override := -1.0, detail_body :
 		_atlas_restore_after_telescope = true
 		_atlas_panel.close()
 	_stop_voice()
+	_guide.last_drawn_markers = []
+	_drawn_marker_ids.clear()
+	_markers_painted = false
 	if _telescope == null:
 		_telescope = SkyTelescope.new(self)
 		# The telescope's discs/moons/faint stars are 3D instances:
@@ -918,19 +923,22 @@ func atlas_descriptor_by_id(id: String) -> Dictionary:
 	if id == "cluster:m45" or id == "star:hr424" or id == "moon":
 		var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 		if sky != null:
-			_guide.refresh(sky, _atlas_open(), true)
+			if _guide.state_of(id).is_empty():
+				_guide.refresh(sky, _atlas_open(), false)
+			_guide.prepare_live_rotation(sky)
 		var st := _guide.state_of(id)
 		if st.is_empty() or str(st.get("status", "")) == CelestialResolver.STATUS_BELOW:
 			return {}
-		var dir: Vector3 = st.get("dir", Vector3.ZERO)
+		var dir := _guide.live_dir(id)
 		if dir.length_squared() <= 0.0:
 			return {}
+		var aa := _guide.live_alt_az(id)
 		return {
 			"id": id,
 			"kind": "cluster" if id == "cluster:m45" else ("moon" if id == "moon" else "star"),
-			"dir": dir.normalized(),
-			"alt_deg": float(st.get("alt_deg", 0.0)),
-			"az_deg": float(st.get("az_deg", 0.0)),
+			"dir": dir,
+			"alt_deg": aa.x,
+			"az_deg": aa.y,
 			"vmag": float(st.get("vmag", 0.0)),
 		}
 	return {}
@@ -1166,18 +1174,19 @@ func tap_at(point: Vector2) -> Dictionary:
 	var sky = _vm.view.astronomical_sky
 	if sky == null:
 		return {}
-	# Marker hit-testing before SkyPicker when markers are on (occluded-by-terrain
-	# rule follows regular taps).
-	if markers_mode() != "off" and not _guide.last_drawn_markers.is_empty():
+	# Marker hit-testing before SkyPicker only when markers were actually
+	# painted (never inside the telescope or after markers turned off).
+	if not _telescope_on() and _markers_painted and markers_mode() != "off" and not _guide.last_drawn_markers.is_empty():
+		_guide.prepare_live_rotation(sky)
 		var hit_id := CelestialMarkers.hit_test(point, _guide.last_drawn_markers, _scale)
 		if not hit_id.is_empty():
-			var st := _guide.state_of(hit_id)
-			var mdir: Vector3 = st.get("dir", Vector3.ZERO)
-			if mdir.length_squared() > 0.0 and not VehiclePick.occludes(_vm.view, _eye, mdir.normalized(), SKY_FAR * 0.98):
+			var mdir := _guide.live_dir(hit_id)
+			if mdir.length_squared() > 0.0 and not VehiclePick.occludes(_vm.view, _eye, mdir, SKY_FAR * 0.98):
 				select_target(hit_id, true)
 				if not selected.is_empty() and str(selected.get("id", "")) == hit_id:
 					return selected.duplicate()
-				return {"id": hit_id, "dir": mdir.normalized(), "alt_deg": float(st.get("alt_deg", 0.0)), "az_deg": float(st.get("az_deg", 0.0))}
+				var aa := _guide.live_alt_az(hit_id)
+				return {"id": hit_id, "dir": mdir, "alt_deg": aa.x, "az_deg": aa.y}
 	var dir := camera.project_ray_normal(_to_viewport_point(point))
 	var objects: Array = sky.visible_sky_objects(true, SkyPicker.DEFAULT_STAR_MAG_LIMIT)
 	for entry in objects:
@@ -1509,11 +1518,14 @@ func _glide_to_target(id: String) -> void:
 	if st.is_empty() or str(st.get("status", "")) == CelestialResolver.STATUS_HOME:
 		return
 	start_glide(func() -> Vector2:
-		var cur := _guide.state_of(id)
-		if cur.is_empty():
+		if _guide.state_of(id).is_empty():
 			return Vector2(az_deg, el_deg)
-		var az := float(cur.get("az_deg", az_deg))
-		var alt := float(cur.get("alt_deg", 5.0))
+		var sky_live = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+		if sky_live != null:
+			_guide.prepare_live_rotation(sky_live)
+		var aa := _guide.live_alt_az(id)
+		var alt := aa.x
+		var az := aa.y
 		# Below the horizon: glide to its azimuth just above the horizon (§4.4).
 		var el := clampf(alt if alt > 0.0 else 5.0, MIN_EL_DEG, MAX_EL_DEG)
 		return Vector2(az, el)
@@ -1624,9 +1636,13 @@ func _paint() -> void:
 			_draw_entry()
 		return
 	if _telescope_on():
+		_markers_painted = false
+		_guide.last_drawn_markers = []
+		_drawn_marker_ids.clear()
 		_telescope.paint(_overlay)
 		return
 	_drawn_marker_ids.clear()
+	_markers_painted = false
 	_draw_atlas_markers()
 	_draw_selection_ring()
 	var state = _vm.world.sky_state
@@ -1772,18 +1788,28 @@ func _draw_left_button(name: String, alpha: float) -> void:
 		if _atlas_open():
 			_overlay.draw_arc(c, r - 2.0 * _scale, 0.0, TAU, 40, Color("e8a33d", 0.90), maxf(1.5, 2.5 * _scale), true)
 	elif name == "markers":
-		# Saturn in crosshairs; dim = off, full = symbols, full + underline = names.
+		# Larger Saturn inside corner brackets; dim = off, full = symbols, + short line = names.
 		var mode := markers_mode()
-		var y_off := -r * 0.08 if mode == "names" else 0.0
+		var y_off := -r * 0.09 if mode == "names" else 0.0
 		var mc := c + Vector2(0.0, y_off)
-		_overlay.draw_arc(mc, r * 0.20, 0.0, TAU, 20, ink, w * 0.9, true)
-		_overlay.draw_line(mc + Vector2(-r * 0.34, r * 0.08), mc + Vector2(r * 0.34, -r * 0.08), ink, w * 0.8, true)
-		_overlay.draw_line(mc + Vector2(0.0, -r * 0.48), mc + Vector2(0.0, -r * 0.28), ink, w * 0.8, true)
-		_overlay.draw_line(mc + Vector2(0.0, r * 0.28), mc + Vector2(0.0, r * 0.48), ink, w * 0.8, true)
-		_overlay.draw_line(mc + Vector2(-r * 0.52, 0.0), mc + Vector2(-r * 0.36, 0.0), ink, w * 0.8, true)
-		_overlay.draw_line(mc + Vector2(r * 0.36, 0.0), mc + Vector2(r * 0.52, 0.0), ink, w * 0.8, true)
+		var bx := r * 0.56
+		var by := r * 0.44
+		var arm := r * 0.18
+		var bw := maxf(1.3, 2.1 * _scale)
+		for sx in [-1.0, 1.0]:
+			for sy in [-1.0, 1.0]:
+				var corner := mc + Vector2(sx * bx, sy * by)
+				_overlay.draw_line(corner, corner + Vector2(-sx * arm, 0.0), ink, bw, true)
+				_overlay.draw_line(corner, corner + Vector2(0.0, -sy * arm), ink, bw, true)
+		var disc_r := r * 0.25
+		_overlay.draw_circle(mc, disc_r, ink)
+		# Ring cut slightly with plate background, then bold angled ring stroke.
+		var r0 := mc + Vector2(-r * 0.49, r * 0.15)
+		var r1 := mc + Vector2(r * 0.49, -r * 0.15)
+		_overlay.draw_line(r0, r1, _PLATE, w * 1.9, true)
+		_overlay.draw_line(r0, r1, ink, w * 1.05, true)
 		if mode == "names":
-			_overlay.draw_line(c + Vector2(-r * 0.28, r * 0.46), c + Vector2(r * 0.28, r * 0.46), ink, w * 0.9, true)
+			_overlay.draw_line(c + Vector2(-r * 0.28, r * 0.53), c + Vector2(r * 0.28, r * 0.53), ink, w * 0.95, true)
 
 
 func _hud_avoid_rects() -> Array:
@@ -1804,24 +1830,31 @@ func _hud_avoid_rects() -> Array:
 func _draw_atlas_markers() -> void:
 	_guide.last_drawn_markers = []
 	var mode := markers_mode()
-	if mode == "off" or _guide.states_list.is_empty():
+	var atlas_on := _atlas_open()
+	if (mode == "off" and (not atlas_on or _guide.target_id.is_empty())) or _guide.states_list.is_empty():
 		return
 	var font := _overlay.get_theme_default_font()
 	var font_size := maxi(10, roundi(14.0 * _scale))
 	var items: Array = []
 	var screen_bounds := Rect2(Vector2.ZERO, _size)
+	var shelf_rect: Rect2 = _atlas_panel.card_rect() if atlas_on and _atlas_panel != null else Rect2()
+	var sky_live = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky_live != null:
+		_guide.prepare_live_rotation(sky_live)
 	for raw in _guide.states_list:
 		var st: Dictionary = raw
-		if not CelestialMarkers.should_show_marker(st, mode, _guide.target_id):
+		if not CelestialMarkers.should_show_marker(st, mode, _guide.target_id, atlas_on):
 			continue
-		var dir: Vector3 = st.get("dir", Vector3.ZERO)
+		var id := str(st["id"])
+		var dir := _guide.live_dir(id)
 		var proj := project_sky_dir(dir, float(st.get("angular_radius_deg", 0.0)))
 		if proj.is_empty():
 			continue
-		var id := str(st["id"])
 		var rad := CelestialMarkers.ring_radius_for(float(proj["radius"]), _scale)
 		var pcenter: Vector2 = proj["center"]
 		if not screen_bounds.grow(rad).has_point(pcenter):
+			continue
+		if shelf_rect.size.x > 0.0 and shelf_rect.has_point(pcenter):
 			continue
 		var entry := CelestialCatalog.entry(id)
 		var cname := CelestialCatalog.display_name(id)
@@ -1845,7 +1878,8 @@ func _draw_atlas_markers() -> void:
 			_guide.previous_label_sides[id] = int((label_layout[id] as Dictionary)["side"])
 	CelestialMarkers.draw_markers(_overlay, items, label_layout, _scale,
 		_guide.marker_fade, _guide.target_id, _guide.settle_progress(), mode == "names")
-	_guide.last_drawn_markers = items
+	_guide.last_drawn_markers = items if mode != "off" else []
+	_markers_painted = mode != "off" and not items.is_empty()
 	for item in items:
 		_drawn_marker_ids[str((item as Dictionary)["id"])] = true
 
@@ -1870,9 +1904,12 @@ func _draw_compass() -> void:
 		_overlay.draw_string(font, Vector2(at.x - 12.0 * _scale, at.y + font_size * 0.35),
 			letter, HORIZONTAL_ALIGNMENT_CENTER, 24.0 * _scale, font_size, ink)
 	# Polaris hint: a small four-point star rides the north arm.
-	var polar := compass_point(0.0, az_deg, center, radius * 0.55)
-	_overlay.draw_colored_polygon(_star_points(polar, radius * 0.18, radius * 0.07), Color(_NORTH, 0.95))
-	# Markers-on compass dots for visible Moon and planets.
+	var polar := compass_point(0.0, az_deg, center, radius * 0.42)
+	_overlay.draw_colored_polygon(_star_points(polar, radius * 0.16, radius * 0.06), Color(_NORTH, 0.95))
+	var sky_live = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky_live != null:
+		_guide.prepare_live_rotation(sky_live)
+	# Markers-on compass dots for visible Moon and planets (kept clear of rim letters).
 	if markers_mode() != "off":
 		for raw in _guide.states_list:
 			var st: Dictionary = raw
@@ -1881,21 +1918,24 @@ func _draw_compass() -> void:
 				continue
 			if sid == "moon" or sid.begins_with("planet:"):
 				var entry := CelestialCatalog.entry(sid)
-				var dp := compass_point(float(st.get("az_deg", 0.0)), az_deg, center, radius * 0.86)
-				_overlay.draw_circle(dp, maxf(2.0, 3.0 * _scale), CelestialMarkers.marker_color(str(entry.get("marker", "gold"))))
-	# Target rim dot (hollow below the horizon).
+				var dp := compass_point(_guide.live_alt_az(sid).y, az_deg, center, radius * 0.60)
+				_overlay.draw_circle(dp, maxf(1.8, 2.5 * _scale), CelestialMarkers.marker_color(str(entry.get("marker", "gold"))))
+	# Target dot on 0.80 of arm radius with thin dark outline (hollow below horizon).
 	if not _guide.target_id.is_empty() and _guide.target_id != "earth":
 		var tst := _guide.state_of(_guide.target_id)
 		if not tst.is_empty():
 			var tentry := CelestialCatalog.entry(_guide.target_id)
 			var tcol := CelestialMarkers.marker_color(str(tentry.get("marker", "gold")))
-			var rim_r := rect.size.x * 0.48
-			var tp := compass_point(float(tst.get("az_deg", 0.0)), az_deg, center, rim_r)
-			var dot_r := maxf(3.5, 5.0 * _scale)
-			if str(tst.get("status", "")) == CelestialResolver.STATUS_BELOW:
+			var taa := _guide.live_alt_az(_guide.target_id)
+			var tp := compass_point(taa.y, az_deg, center, radius * 0.80)
+			var dot_r := maxf(3.6, 5.2 * _scale)
+			var outline_col := Color(0.05, 0.08, 0.12, 0.92)
+			if taa.x <= 0.0:
+				_overlay.draw_circle(tp, dot_r + maxf(1.0, 1.3 * _scale), outline_col)
 				_overlay.draw_circle(tp, dot_r, _PLATE)
 				_overlay.draw_arc(tp, dot_r, 0.0, TAU, 16, tcol, maxf(1.5, 2.0 * _scale), true)
 			else:
+				_overlay.draw_circle(tp, dot_r + maxf(1.0, 1.4 * _scale), outline_col)
 				_overlay.draw_circle(tp, dot_r, tcol)
 	_overlay.draw_circle(center, maxf(1.5, 3.0 * _scale), Color(_INK, 0.9))
 

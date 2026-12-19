@@ -8,6 +8,7 @@ const CelestialCatalog := preload("res://scripts/astronomy/celestial_catalog.gd"
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
 const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const Planets := preload("res://scripts/astronomy/planets.gd")
+const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 
@@ -40,6 +41,14 @@ var _last_refresh_msec := -1000000
 var _last_refresh_jd := NAN
 var _last_refresh_weather := ""
 var _last_refresh_phase := ""
+var _resolve_basis_inv := Basis.IDENTITY
+var _resolve_has_basis := false
+var _resolve_lat := NAN
+var _resolve_lon := NAN
+var _live_jd := NAN
+var _live_lat := NAN
+var _live_lon := NAN
+var _live_delta_basis := Basis.IDENTITY
 var _textures: Dictionary = {}
 var _textures_loaded := false
 
@@ -60,18 +69,21 @@ func markers_mode(sky_state) -> String:
 	return m if m in SkyState.MARKER_MODES else "off"
 
 
+func next_markers_mode(sky_state) -> String:
+	var cur := markers_mode(sky_state)
+	match cur:
+		"off":
+			return "symbols"
+		"symbols":
+			return "names"
+		_:
+			return "off"
+
+
 func cycle_markers_mode(sky_state) -> String:
 	if sky_state == null:
 		return "off"
-	var cur := markers_mode(sky_state)
-	var next := "off"
-	match cur:
-		"off":
-			next = "symbols"
-		"symbols":
-			next = "names"
-		_:
-			next = "off"
+	var next := next_markers_mode(sky_state)
 	sky_state.celestial_markers_mode = next
 	previous_label_sides.clear()
 	return next
@@ -168,7 +180,69 @@ func refresh(sky, atlas_open: bool, force := false) -> bool:
 	_last_refresh_jd = jd
 	_last_refresh_weather = weather
 	_last_refresh_phase = phase
+	_resolve_lat = lat
+	_resolve_lon = lon
+	_resolve_basis_inv = SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd, lon), deg_to_rad(lat)).transposed()
+	_resolve_has_basis = true
+	_live_jd = jd
+	_live_lat = lat
+	_live_lon = lon
+	_live_delta_basis = Basis.IDENTITY
 	return true
+
+
+## Updates the per-frame diurnal rotation delta from the last 5 Hz resolve
+## basis to the live sky JD/lat/lon so markers, compass dots, glide, taps
+## and the telescope hook move smoothly even at 144x automatic day speed.
+func prepare_live_rotation(sky) -> void:
+	if not _resolve_has_basis or sky == null or sky.state == null:
+		return
+	var snap: Dictionary = sky.atlas_context()
+	var jd := float(snap.get("jd_utc", NAN))
+	if not is_finite(jd):
+		return
+	var lat := float(snap.get("lat_deg", _resolve_lat))
+	var lon := float(snap.get("lon_deg", _resolve_lon))
+	if is_finite(_live_jd) and absf(jd - _live_jd) < 1.0e-10 \
+			and absf(lat - _live_lat) < 1.0e-9 and absf(lon - _live_lon) < 1.0e-9:
+		return
+	_live_jd = jd
+	_live_lat = lat
+	_live_lon = lon
+	if absf(jd - _last_refresh_jd) < 1.0e-10 \
+			and absf(lat - _resolve_lat) < 1.0e-9 and absf(lon - _resolve_lon) < 1.0e-9:
+		_live_delta_basis = Basis.IDENTITY
+		return
+	var live_basis := SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd, lon), deg_to_rad(lat))
+	_live_delta_basis = live_basis * _resolve_basis_inv
+
+
+## Live world direction for `id` rotated to the current frame's sidereal basis.
+func live_dir(id: String) -> Vector3:
+	var st: Dictionary = states_by_id.get(id, {})
+	if st.is_empty():
+		return Vector3.ZERO
+	var d: Vector3 = st.get("dir", Vector3.ZERO)
+	if d.length_squared() <= 0.0:
+		return Vector3.ZERO
+	if not _resolve_has_basis or _live_delta_basis == Basis.IDENTITY:
+		return d.normalized()
+	return (_live_delta_basis * d).normalized()
+
+
+## Live (alt_deg, az_deg) for `id` rotated to the current frame's sidereal basis.
+func live_alt_az(id: String) -> Vector2:
+	var st: Dictionary = states_by_id.get(id, {})
+	if st.is_empty():
+		return Vector2(-90.0, 0.0)
+	if not _resolve_has_basis or _live_delta_basis == Basis.IDENTITY:
+		return Vector2(float(st.get("alt_deg", -90.0)), float(st.get("az_deg", 0.0)))
+	var d: Vector3 = st.get("dir", Vector3.ZERO)
+	if d.length_squared() <= 0.0:
+		return Vector2(float(st.get("alt_deg", -90.0)), float(st.get("az_deg", 0.0)))
+	var live_d := (_live_delta_basis * d).normalized()
+	var aa := SkyMath.world_dir_to_alt_az(live_d)
+	return Vector2(rad_to_deg(aa.x), rad_to_deg(aa.y))
 
 
 ## Lazy thumbnail loading (only when the atlas first opens).
@@ -214,6 +288,10 @@ func reset_on_exit() -> void:
 	_batch_jd = NAN
 	_last_refresh_jd = NAN
 	_last_refresh_msec = -1000000
+	_resolve_has_basis = false
+	_resolve_basis_inv = Basis.IDENTITY
+	_live_jd = NAN
+	_live_delta_basis = Basis.IDENTITY
 	marker_fade = 1.0
 
 
@@ -328,6 +406,5 @@ func cancel_finder() -> void:
 
 
 static func SkyMath_date_fields(jd_utc: float, offset_minutes: int) -> Array:
-	var SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 	var f := SkyMath.calendar_from_julian_date(jd_utc + float(offset_minutes) / 1440.0)
 	return [int(f["year"]), int(f["month"]), int(f["day"])]
