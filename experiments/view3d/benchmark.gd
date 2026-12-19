@@ -224,7 +224,7 @@ func run() -> void:
 			comparison.sky_bench_voice = voice_value
 		if arg.begins_with("--sky-explorer-scenario="):
 			var explorer_scenario_value: String = arg.trim_prefix("--sky-explorer-scenario=").to_lower()
-			if explorer_scenario_value not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail"]:
+			if explorer_scenario_value not in ["lines", "leo", "all_art", "lookaround", "reselect", "telescope_moon", "telescope_jupiter", "telescope_saturn_detail", "atlas_markers_off", "atlas_markers_symbols", "atlas_markers_names", "atlas_open", "atlas_glide", "atlas_telescope"]:
 				push_error("Unknown --sky-explorer-scenario: " + explorer_scenario_value)
 				comparison.free()
 				quit(1)

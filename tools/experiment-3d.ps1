@@ -80,7 +80,7 @@ param(
     [ValidateSet('','on','off')][string]$SkyBenchVoice = '',
     # Etapa IV Sky Explorer harness scenario (hitch_gameplay, near view):
     # scripted planetarium/telescope run through the public game APIs.
-    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail')][string]$SkyExplorerScenario = ''
+    [ValidateSet('','lines','leo','all_art','lookaround','reselect','telescope_moon','telescope_jupiter','telescope_saturn_detail','atlas_markers_off','atlas_markers_symbols','atlas_markers_names','atlas_open','atlas_glide','atlas_telescope')][string]$SkyExplorerScenario = ''
 )
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\perf-fixes.ps1"
@@ -303,7 +303,24 @@ if ($Test -or $Benchmark -or $Wait) {
                 if ($null -eq $report.hitch.PSObject.Properties['sky_explorer_scenario']) { throw "Build nepodporuje -SkyExplorerScenario (chybí sky_explorer_scenario v metadatech): $directory" }
                 if ($report.hitch.sky_explorer_scenario -ne $SkyExplorerScenario) { throw "Scénář planetária neodpovídá ($($report.hitch.sky_explorer_scenario)): $directory" }
                 if (-not $report.sky_explorer.ok) { throw "Scénář planetária $SkyExplorerScenario neběžel: $directory" }
-                if ($SkyExplorerScenario -like 'telescope_*') {
+                if ($SkyExplorerScenario -eq 'atlas_markers_off') {
+                    if ($report.sky_explorer.markers_mode -ne 'off' -or [int]$report.sky_explorer.drawn_markers -ne 0) { throw "Atlas markers-off důkaz selhal (markers_mode=$($report.sky_explorer.markers_mode), drawn_markers=$($report.sky_explorer.drawn_markers)): $directory" }
+                    if ($report.sky_explorer.atlas_opened -eq $true -or $report.sky_explorer.target_id) { throw "Atlas markers-off stav není čistý (atlas_opened=$($report.sky_explorer.atlas_opened), target_id=$($report.sky_explorer.target_id)): $directory" }
+                }
+                if ($SkyExplorerScenario -in @('atlas_markers_symbols', 'atlas_markers_names')) {
+                    $expectedMode = if ($SkyExplorerScenario -eq 'atlas_markers_symbols') { 'symbols' } else { 'names' }
+                    if ($report.sky_explorer.markers_mode -ne $expectedMode) { throw "Atlas markers režim neodpovídá (chci $expectedMode, mám $($report.sky_explorer.markers_mode)): $directory" }
+                    if ($report.sky_explorer.drawn_marker_ids -notcontains $report.sky_explorer.target_id) { throw "Atlas markers scénář nekreslil značku pro svůj cíl ($($report.sky_explorer.target_id)): $directory" }
+                }
+                if ($SkyExplorerScenario -eq 'atlas_open') {
+                    if ($report.sky_explorer.atlas_opened -ne $true -or $report.sky_explorer.target_id -ne 'planet:saturn' -or $report.sky_explorer.markers_mode -ne 'names') { throw "Atlas police důkaz selhal (atlas_opened=$($report.sky_explorer.atlas_opened), target_id=$($report.sky_explorer.target_id), markers_mode=$($report.sky_explorer.markers_mode)): $directory" }
+                }
+                if ($SkyExplorerScenario -eq 'atlas_glide') {
+                    if ([int]$report.sky_explorer.glide_count -lt 5 -or $report.sky_explorer.glide_active_end -eq $true) { throw "Atlas glide důkaz selhal (glide_count=$($report.sky_explorer.glide_count), glide_active_end=$($report.sky_explorer.glide_active_end)): $directory" }
+                    if ([double]$report.sky_explorer.glide_separation_deg -lt 45) { throw "Atlas glide cíle nejsou daleko od sebe (separace=$($report.sky_explorer.glide_separation_deg) deg): $directory" }
+                }
+                if ($SkyExplorerScenario -eq 'atlas_telescope' -and ($null -eq $report.sky_explorer.telescope -or -not $report.sky_explorer.telescope.active)) { throw "Atlas dalekohled se neotevřel: $directory" }
+                if ($SkyExplorerScenario -like 'telescope_*' -or $SkyExplorerScenario -eq 'atlas_telescope') {
                     # Vlastní důkaz místo globálního picture_colors prahu (ten
                     # PC wrapper jinak neuplatňuje a beze změny chování ho
                     # nepřidáváme): otevřený dalekohled, cíl nad horizontem
