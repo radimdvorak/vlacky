@@ -1,0 +1,124 @@
+# Astronomical Sky – Celestial Atlas
+
+Status: in development on `feature/celestial-atlas` (base `ca304e08`, 2026-12-19). Not merged, no version change.
+Builds on Stage IV (Planetarium, [astronomical-sky.md §14](astronomical-sky.md#14-etapa-iv--planetarium-koncepce-a-plán-vedoucí-2026-12-14)), the Sky Date bar and the camera-override interface from Maintenance VIII-C.
+
+## 1. Goal
+
+A pre-reader who knows the planets and roughly their order finds them in the real sky alone: see a picture, tap it, the view turns there, look through the telescope. No tasks, no points, no text needed. The atlas connects what the Planetarium already does; it is not a new simulation.
+
+## 2. Inventory (verified at `ca304e08`)
+
+| Object | Position source | Drawn in the sky | Telescope | Consequence for the atlas |
+|---|---|---|---|---|
+| Sun | `SunMoon.sun_state` | disc | iris closes within 8° (`sky_telescope.gd` `sun_blocks_aim`) | catalog + orientation only |
+| Moon | `SunMoon.moon_state` | disc with phase | real view, 2K texture | full support |
+| Mercury, Venus, Mars, Jupiter, Saturn | `Planets.all_planets` | point (`PlanetLayer`) | true disc + stylized detail | full support |
+| Uranus, Neptune | `Planets.all_planets(include_outer = true)` | never | no disc, no texture | position only, telescope "not supported" |
+| Earth | – | – | – | list entry "our home" |
+| Polaris | star catalog, HR 424 | star | real view | find + telescope |
+| Pleiades | stars within 1° of J2000 56.85°, +24.117° | stars | real view, 24 stars to mag 8 at a 3° field | find + telescope |
+
+Other relevant facts:
+
+- `AstronomicalSky.visible_sky_objects()` reports only what is visible now; the explorer clears a selection that leaves that list. The atlas needs a target that survives below the horizon, so it has its own target next to `selected`.
+- `SkyExplorer.update_camera` already repaints the overlay every frame while observing and already has one eased glide (`_goto_north`).
+- The right HUD column is full. The left side above the back arrow is free.
+- Game visibility is decided by `SkyVisibility.evaluate` + `PlanetLayer.object_alpha`. In manual phases the Sun altitude is pinned (evening/morning −3.5°, night −25°).
+
+## 3. Architecture
+
+```
+scripts/astronomy/celestial_catalog.gd    static entries, no positions
+scripts/astronomy/celestial_resolver.gd   pure: context + catalog -> state per object
+scripts/astronomy/observation_finder.gd   pure, incremental: next good time for one object
+scripts/view3d/celestial_guide.gd         owned by SkyExplorer: target, marker mode, cached states
+scripts/view3d/celestial_markers.gd       marker geometry, label layout, drawing
+scripts/view3d/celestial_atlas_panel.gd   the atlas shelf (layout, input, drawing)
+data/astronomy/atlas/                     generated pictures + manifest
+```
+
+Rules:
+
+1. **One source of truth.** Positions come only from `SunMoon`, `Planets`, `StarCatalog` and `SkyMath`; visibility only from `SkyVisibility` and the shared alpha rule. The resolver combines them and contains no astronomical formulas.
+2. **Static and dynamic stay apart.** The catalog knows nothing about time; the state knows only the object id.
+3. **One camera path.** Turning to an object is the generalized `_goto_north` glide in `SkyExplorer`. New files never touch `Camera3D` or `ViewMode` internals; they ask the explorer for projection.
+4. **No cost when unused.** No nodes, textures or ephemeris work outside the Planetarium. With markers off, the atlas closed and no target, the guide does nothing per frame.
+5. **Lazy ephemerides.** At most one planet batch per 60 s of sky time and 250 ms of real time (the limits `PlanetLayer` uses); directions are rotated between samples.
+
+### 3.1 Catalog entry
+
+`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now).
+
+### 3.2 Object state
+
+`id, dir, alt_deg, az_deg, vmag, angular_radius_deg, visibility 0..1, status, telescope_ok`.
+
+| `status` | Meaning | Pictogram |
+|---|---|---|
+| `visible` | above the horizon and the game draws it clearly | open eye |
+| `faint` | above the horizon, washed out by twilight, daylight, Moon, weather or haze | half-closed eye, cloud when weather is the reason |
+| `below` | below the horizon | object under a horizon line |
+| `telescope_only` | above the horizon, never visible to the naked eye (Uranus, Neptune) | small telescope; crossed because the game cannot show it yet |
+| `home` | Earth | house |
+
+Being above the horizon is never presented as being visible.
+
+## 4. UI
+
+### 4.1 Layout variants
+
+| Variant | For | Against |
+|---|---|---|
+| **A – bottom shelf (chosen)** | one row reads as the Solar System from the Sun outwards; same place and material as the Sky Date card; covers only the landscape | needs a second row on narrow screens |
+| B – side drawer | big tiles | order runs vertically, covers a third of the sky, collides with the HUD columns |
+| C – centred card | biggest pictures | hides the sky, so "tap and watch the view turn" is lost |
+
+Shelf: one row with the Sun, the eight planets in order, a gap, the Moon, Polaris and the Pleiades. Tapping a picture selects it and opens a strip above the row: larger picture, name, one sentence, and big picture buttons **Find in the sky**, **Telescope** and, when the object cannot be seen now, **Find a good time**. The shelf and the Sky Date card never show together.
+
+### 4.2 Buttons
+
+Left column above the back arrow: **atlas** (planet pictures) and **markers** (Saturn in crosshairs; off → symbols → symbols + names, state shown by the icon itself). Hidden in the telescope.
+
+### 4.3 Markers
+
+Gold ring (planets), silver ring (Moon), dashed light-blue ring (Pleiades), small compass star (Polaris), warm rayed ring (Sun). Only objects with status `visible` get a marker; the selected target also gets one when `faint` or `telescope_only`, drawn thinner. Nothing below the horizon or behind the camera. Ring radius = apparent radius + a margin, with a minimum. No blinking, no glow; one 0.35 s settle when selected.
+
+Labels have a fixed order of candidate sides and keep their side until it collides (hysteresis), so they do not jump while the sky turns. Markers fade in after the telescope closes.
+
+A tap within a finger-sized area (at least 44 logical px) of a marker selects the object and glides to it. With markers off, tapping works exactly as before.
+
+### 4.4 Find
+
+One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any touch, drag, pinch or wheel interrupts it. An object below the horizon turns the view to its azimuth just above the horizon, and the state pictogram explains why it is not there.
+
+### 4.5 Telescope
+
+Planets open the stylized detail directly (the reward for a child); Back goes to the true view and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
+
+### 4.6 Compass
+
+The existing disc shows the target as a coloured dot on its rim (hollow below the horizon). With markers on, the visible Moon and planets are small dots. No arrows at screen edges.
+
+### 4.7 Good time
+
+Geometry and visibility are evaluated for the displayed civil day from now on, then at most 60 following days, in 20-minute steps, spread over frames with a time budget. A candidate must be visible both with the real Sun altitude and with the pinned altitude of the manual phase the game would land in. Weather is not changed and is not predicted: the search assumes a clear sky. The result is only offered (Moon/clock picture + date and time); the sky moves only after the child taps it, as one undoable step.
+
+## 5. Out of scope
+
+New simulations, more deep-sky objects, planetary moons as targets, voice, travel, tasks, discs of Uranus and Neptune in the telescope.
+
+## 6. Work split
+
+| Package | Content | Worker |
+|---|---|---|
+| 1 | catalog, resolver, finder, `Main` entry point for a chosen instant, tests | Helium |
+| 2 | pictures, guide, markers, buttons, glide, compass, telescope hand-over, atlas shelf, tests | Helium |
+| 3 | captures, gallery, videos, benchmarks on PC and Tab A7 | Helium |
+| Review | independent | Sol 6.2 Medium |
+
+Ember 1.1 Max takes over where Helium runs out of quota or does not prove itself.
+
+## 7. Results
+
+To be filled in during the stage.
