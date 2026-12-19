@@ -1767,6 +1767,68 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		check.call(not ex._telescope_on() and vm._atlas_open() and guide.target_id == oid
 			and ex.markers_mode() == "symbols",
 			"Back closes the %s telescope to sky/atlas, target and markers unchanged" % obody)
+		# Threshold crossing while tracking (bad weather kills the
+		# telescope limit): the toggle offer and detail entry follow
+		# the shared rule live, an open detail hands back
+		# automatically, both directions, and Back always works.
+		# Uranus needs fog (rain still reaches mag 5.6); Neptune at
+		# its moon-down fixture takes rain (fog would empty the sky
+		# and auto-exit the explorer). Five bright planets untouched.
+		var bad_weather := "fog" if obody == "uranus" else "rain"
+		check.call(ex.open_telescope_for_atlas(oid) and ex.telescope().detail_active,
+			"Reopen %s detail for the threshold crossing" % obody)
+		check.call(ex.telescope().toggle_detail() and not ex.telescope().detail_active,
+			"Toggle back to the %s true view before bad weather" % obody)
+		check.call(str(ex.telescope().detail_toggle_body()) == obody,
+			"%s toggle offered in the true view on a clear night" % obody)
+		w._weather = bad_weather
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		ex.telescope()._refresh(true)
+		ex.update_camera(0.0)
+		await runner.process_frame
+		check.call(ex._telescope_on() and str(ex.telescope().detail_toggle_body()) == "",
+			"%s toggle no longer offered in %s (rule fails)" % [obody, bad_weather])
+		check.call(not ex.telescope().enter_detail(obody) and not ex.telescope().detail_active
+			and str(ex.telescope().target_id) == oid,
+			"%s detail entry refused in %s without side effects" % [obody, bad_weather])
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		ex.telescope()._refresh(true)
+		ex.update_camera(0.0)
+		await runner.process_frame
+		check.call(str(ex.telescope().detail_toggle_body()) == obody,
+			"%s toggle offered again after bad weather clears (reverse crossing)" % obody)
+		check.call(ex.telescope().enter_detail(obody) and ex.telescope().detail_active,
+			"%s detail entry works again after bad weather clears" % obody)
+		w._weather = bad_weather
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
+		ex.telescope()._refresh(true)
+		ex.update_camera(0.0)
+		await runner.process_frame
+		check.call(not ex.telescope().detail_active and ex._telescope_on()
+			and str(ex.telescope().target_id) == oid,
+			"Open %s detail hands back to the true view in %s (telescope stays up)" % [obody, bad_weather])
+		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open(),
+			"Back still closes the %s telescope after the automatic hand-back" % obody)
+		w._weather = "clear"
+		w._day_events_key = ""
+		w._apply_environment()
+		sky.snap_to(w.world_state)
+		await runner.process_frame
+		guide.refresh(sky, true, true)
 
 	# Time invariance: opening, selecting, finding and leaving never
 	# move the sky; only the tap on the offered result may.

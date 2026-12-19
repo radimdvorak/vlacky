@@ -41,6 +41,7 @@ static func run(check: Callable) -> void:
 	_live_brightness_cutoff_checks(check)
 	_outer_planet_checks(check, catalog)
 	_outer_gate_agreement_checks(check)
+	_moon_occultation_parity_checks(check, catalog)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -688,7 +689,10 @@ class _FakeOuterSky:
 	var _size_scale := 1.0
 
 	func moon_angular_radius_rad() -> float:
-		return 0.00454
+		# Decorative Storybook radius (real x 4.375 ≈ 1.14 deg): the
+		# shared outer rule must ignore it (physical occultation
+		# radius lives inside SkyVisibility).
+		return 0.00454 * 4.375
 
 	func atlas_context() -> Dictionary:
 		return {"planet_size_scale": _size_scale}
@@ -739,6 +743,68 @@ static func _outer_gate_agreement_checks(check: Callable) -> void:
 				var expected: bool = alt_deg > gate_deg and vmag <= minf(SkyVisibility.TELESCOPE_MAG_LIMIT, star_limit + SkyVisibility.TELESCOPE_MAG_GAIN)
 				check.call(resolver_result == expected,
 					"Outer gate outcome as expected: %s (got %s)" % [tag, resolver_result])
+	tel.free()
+	fake_explorer.free()
+
+
+## Moon proximity parity at the Storybook (decorative, ~1.14 deg)
+## Moon: resolver, finder and telescope must all judge outer-planet
+## eligibility by the one physical occultation radius inside the
+## shared rule (~0.26 deg), never by their caller's Moon radius.
+## Separations are synthetic (the Moon unit rotated from Neptune's
+## real direction at a real telescope-shown fixture instant): real
+## night Moon-Neptune encounters this close do not occur in
+## 2026-2028 (min ~3.2 deg), and where they occur later the full
+## Moon's wash blocks the magnitude limit regardless of separation.
+## Shown iff separation > physical radius.
+static func _moon_occultation_parity_checks(check: Callable, catalog: StarCatalog) -> void:
+	check.call(is_equal_approx(SkyVisibility.MOON_OCCULTATION_RADIUS_RAD, CelestialResolver.MOON_REAL_RADIUS_RAD),
+		"Occultation radius is the real Moon semidiameter")
+	var jd := SkyMath.julian_date(2026, 10, 15, 23, 0, 0.0, 120)
+	var sun := SunMoon.sun_state(jd, LAT, LON)
+	var nep: Dictionary = Planets.planet_state("neptune", jd, LAT, LON, sun)
+	var dir: Vector3 = nep["dir"]
+	var axis := dir.cross(Vector3.UP).normalized()
+	var batch := Planets.all_planets(jd, LAT, LON, true)
+	var sun_ahead := SunMoon.sun_state(jd + 240.0 / 86400.0, LAT, LON)
+	var phase := DayLight.derive_phase(float(sun["alt_deg"]), float(sun_ahead["alt_deg"]) >= float(sun["alt_deg"]))
+	var base_ctx := CelestialResolver.context_at(jd, LAT, LON, "clear", phase, true, "storybook", catalog, batch, "C")
+	check.call(not nep.is_empty() and ObservationFinder.acceptable_state(CelestialResolver.resolve_one("planet:neptune", base_ctx)),
+		"Neptune parity fixture instant is telescope-shown with the real Moon far away")
+	var fake_explorer := Node.new()
+	var tel = SkyTelescope.new(fake_explorer)
+	var fake_state := _FakeOuterState.new()
+	for case_v in [[0.2, false], [0.4, true], [0.6, true], [1.0, true], [1.3, true]]:
+		var sep_target := float(case_v[0])
+		var expected := bool(case_v[1])
+		var moon_unit := dir.rotated(axis, deg_to_rad(sep_target))
+		# Resolver caller (its prepared snapshot carries the
+		# decorative Storybook radius; _outer_shown must ignore it).
+		var p := {
+			"moon_unit": moon_unit, "moon_radius_rad": CelestialResolver.MOON_REAL_RADIUS_RAD * 4.375,
+			"astronomical": true, "planets_enabled": true,
+			"sun_unit": sun["dir"], "planet_size_scale": 1.0,
+		}
+		var shown_r := CelestialResolver._outer_shown(p, dir, float(nep["alt_deg"]), float(nep["vmag"]), base_ctx["sky_vis"])
+		# Finder caller: a context_at context built the finder way
+		# (moon style C, decorative radius inside), Moon moved to the
+		# synthetic separation, resolved through resolve_one.
+		var ctx_f: Dictionary = base_ctx.duplicate()
+		ctx_f["moon_dir"] = moon_unit
+		ctx_f["moon_unit"] = moon_unit
+		var shown_f := ObservationFinder.acceptable_state(CelestialResolver.resolve_one("planet:neptune", ctx_f))
+		# Telescope caller (fake sky reports the decorative radius).
+		var fake_sky := _FakeOuterSky.new()
+		fake_sky.moon_dir = moon_unit
+		fake_sky.sun_dir = sun["dir"]
+		fake_sky._star_mag_limit = float((base_ctx["sky_vis"] as Dictionary)["star_mag_limit"])
+		fake_sky._sky_vis = base_ctx["sky_vis"]
+		fake_sky._size_scale = 1.0
+		tel._date_basis = SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd, LON), deg_to_rad(LAT))
+		tel._eph_planets = {"neptune": nep}
+		var shown_t: bool = tel._outer_shown("neptune", fake_sky, fake_state)
+		check.call(shown_r == expected and shown_f == expected and shown_t == expected,
+			"Moon occultation parity at sep %.1f deg: resolver %s finder-context %s telescope %s (want %s)" % [sep_target, shown_r, shown_f, shown_t, expected])
 	tel.free()
 	fake_explorer.free()
 
