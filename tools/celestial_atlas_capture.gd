@@ -6,7 +6,7 @@ extends SceneTree
 ## Stills:
 ##   godot --path . --resolution 2000x1200 \
 ##     --script res://tools/celestial_atlas_capture.gd -- \
-##     [--output=%TEMP%\vlacky-celestial-atlas] [--res=2000x1200] [--shot=all|layout|stills]
+##     [--output=%TEMP%\vlacky-celestial-atlas] [--res=2000x1200] [--shot=all|layout|stills|final]
 ##
 ## Videos (1280x800, 30 fps):
 ##   godot --path . --resolution 1280x800 --fixed-fps 30 \
@@ -119,6 +119,8 @@ func run() -> void:
 			await _run_extra_stills(vm, ex)
 		"saturn-true":
 			await _run_saturn_true_view(vm, ex)
+		"final":
+			await _run_final_set(vm, ex)
 		"video":
 			_setup_touch_overlay()
 			await _run_video(vm, ex, video_name)
@@ -211,6 +213,93 @@ func _run_extra_stills(vm: ViewMode, ex) -> void:
 	await _save("constellations_normal_names.png")
 
 
+func _run_final_set(vm: ViewMode, ex) -> void:
+	var sky = vm.view.astronomical_sky
+	var guide = ex.guide()
+	var prefix := "" if res == Vector2i(2000, 1200) else "%dx%d_" % [res.x, res.y]
+
+	# True views with the detail toggle (Saturn, then Jupiter).
+	_set_time(2026, 2, 28, 19, 15, 60, true)
+	ex.set_markers_mode("names")
+	vm._atlas_panel.close()
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:saturn", true)
+	ex.update_camera(1.2)
+	await _frames(4)
+	ex.open_telescope()
+	await _frames(10)
+	await _save(prefix + "final_saturn_true.png")
+	ex.handle_go_back()
+	await _frames(4)
+	ex.select_target("planet:jupiter", true)
+	ex.update_camera(1.2)
+	await _frames(4)
+	ex.open_telescope()
+	await _frames(10)
+	await _save(prefix + "final_jupiter_true.png")
+	ex.handle_go_back()
+	await _frames(4)
+
+	# Saturn detail with the toggle (wide-open rings, 2031).
+	_set_time(2031, 2, 28, 19, 15, 60, true)
+	sky.snap_to(world.world_state)
+	vm._atlas_panel.open()
+	guide.refresh(sky, true, true)
+	ex.select_target("planet:saturn", true)
+	ex.update_camera(1.2)
+	await _frames(4)
+	ex.open_telescope_for_atlas("planet:saturn")
+	await _frames(10)
+	await _save(prefix + "final_saturn_detail.png")
+	ex.handle_go_back()
+	await _frames(4)
+
+	# Left buttons in all three marker states, plus atlas open.
+	_set_time(2026, 2, 28, 19, 15, 60, true)
+	sky.snap_to(world.world_state)
+	vm._atlas_panel.close()
+	ex.az_deg = 240.0
+	ex.el_deg = 28.0
+	ex.fov_deg = 70.0
+	var buttons_img: Image = null
+	for mode_name in ["off", "symbols", "names"]:
+		ex.set_markers_mode(mode_name)
+		ex.update_camera(0.0)
+		await _frames(4)
+		buttons_img = await _save(prefix + "final_buttons_%s.png" % mode_name)
+	vm._atlas_panel.open()
+	ex.select_target("planet:saturn", true)
+	ex.update_camera(1.2)
+	await _frames(4)
+	await _save(prefix + "final_buttons_atlas.png")
+	if buttons_img != null:
+		var crop_w := mini(240, buttons_img.get_width())
+		var crop_h := mini(360, buttons_img.get_height())
+		# The left buttons sit above the back arrow in the bottom-left corner.
+		var crop := buttons_img.get_region(Rect2i(0, buttons_img.get_height() - crop_h, crop_w, crop_h))
+		crop.resize(crop_w * 4, crop_h * 4, 0)  # nearest neighbour keeps the icon pixels crisp
+		var crop_path := out_dir.path_join(prefix + "final_buttons_crop4x.png")
+		crop.save_png(crop_path)
+		print("  saved %s (%dx%d)" % [crop_path, crop.get_width(), crop.get_height()])
+
+	# Shelf with many planets below the horizon, light and dark UI.
+	_set_time(2025, 11, 15, 13, 0, 60, false)
+	sky.snap_to(world.world_state)
+	world._appearance.dark = false
+	vm._atlas_panel.dark = false
+	vm._atlas_panel.open()
+	ex.select_target("planet:mars", false)
+	guide.refresh(sky, true, true)
+	ex.update_camera(0.0)
+	await _frames(4)
+	await _save(prefix + "final_shelf_below_light.png")
+	world._appearance.dark = true
+	vm._atlas_panel.dark = true
+	vm._atlas_panel.queue_redraw()
+	await _frames(4)
+	await _save(prefix + "final_shelf_below_dark.png")
+
+
 func _run_saturn_true_view(vm: ViewMode, ex) -> void:
 	var sky = vm.view.astronomical_sky
 	var guide = ex.guide()
@@ -223,7 +312,7 @@ func _run_saturn_true_view(vm: ViewMode, ex) -> void:
 	await _frames(4)
 	ex.open_telescope_for_atlas("planet:saturn")
 	await _frames(10)
-	ex.handle_go_back() # detail -> true telescope view (0.4 deg field)
+	ex.telescope().toggle_detail() # detail -> true telescope view (rim toggle)
 	await _frames(10)
 	await _save("saturn_true_view.png")
 
@@ -568,9 +657,10 @@ func _frames(count: int) -> void:
 		await process_frame
 
 
-func _save(filename: String) -> void:
+func _save(filename: String) -> Image:
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	var path := out_dir.path_join(filename)
 	img.save_png(path)
 	print("  saved %s (%dx%d)" % [path, img.get_width(), img.get_height()])
+	return img
