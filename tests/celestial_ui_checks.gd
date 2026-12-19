@@ -1714,6 +1714,14 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 			vm._atlas_panel.open()
 		ex.select_target(oid, false)
 		guide.refresh(sky, true, true)
+		check.call(str(guide.state_of(oid).get("status", "")) == "telescope_only"
+			and bool(guide.state_of(oid).get("telescope_ok", false)),
+			"%s reads telescope_only + telescope_ok at the fixture" % obody)
+		check.call(not vm._atlas_panel._show_good_time_control(oid),
+			"No clock button for %s while the telescope shows it" % obody)
+		guide.start_finder(oid, sky)
+		check.call(guide.finder_state() == "idle" and not guide.finder_active(),
+			"No good-time search starts for %s while the telescope shows it" % obody)
 		check.call(ex.open_telescope_for_atlas(oid) and ex.telescope().detail_active
 			and str(ex.telescope().detail_body) == obody,
 			"Atlas hand-over opens the %s detail" % obody)
@@ -1729,6 +1737,23 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		# (settle the tracked aim first so the planet sits centred).
 		ex.update_camera(0.0)
 		await runner.process_frame
+		# True-view star point: real projected diameter of the drawn
+		# quad (camera projection of its two side points), scaled to
+		# the 1200 px reference height -- a soft point a child can
+		# find, ~6 px (Uranus) / ~5 px (Neptune) at that height.
+		var dot_inst: MeshInstance3D = (ex.telescope()._outer_dots as Dictionary).get(obody, null)
+		check.call(dot_inst != null and dot_inst.visible,
+			"%s star point is drawn in the true view" % obody)
+		if dot_inst != null and dot_inst.visible:
+			var cam_o: Camera3D = vm.view.camera
+			var basis_x: Vector3 = dot_inst.global_transform.basis.x
+			var proj_px := cam_o.unproject_position(dot_inst.global_position - basis_x) \
+				.distance_to(cam_o.unproject_position(dot_inst.global_position + basis_x))
+			var vp_h_o := maxf(1.0, float(vm.viewport.size.y))
+			var at_1200 := proj_px * 1200.0 / vp_h_o
+			var want_px := 6.0 if obody == "uranus" else 5.0
+			check.call(absf(at_1200 - want_px) <= 0.75,
+				"%s star point projected diameter %.1f px at 1200 height (want ~%.0f, viewport h %.0f)" % [obody, at_1200, want_px, vp_h_o])
 		var center_o: Vector2 = ex.telescope().eyepiece_geometry()["center"]
 		vm._input(_touch(81, center_o, true))
 		vm._input(_touch(81, center_o, false))

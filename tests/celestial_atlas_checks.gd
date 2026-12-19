@@ -40,6 +40,7 @@ static func run(check: Callable) -> void:
 	_disc_strength_grid_checks(check)
 	_live_brightness_cutoff_checks(check)
 	_outer_planet_checks(check, catalog)
+	_outer_gate_agreement_checks(check)
 
 
 static func run_in_tree(runner, check: Callable) -> void:
@@ -96,7 +97,8 @@ static func _catalog_checks(check: Callable) -> void:
 				check.call(str(entry["telescope"]) == "field" and is_equal_approx(float(entry["telescope_field_deg"]), 3.0),
 					"Pleiades telescope is field 3.0 deg")
 			"planet:uranus", "planet:neptune":
-				check.call(str(entry["telescope"]) == "detail", "%s telescope is detail (outer planets observable)" % id)
+				check.call(str(entry["telescope"]) == "detail" and is_equal_approx(float(entry["telescope_field_deg"]), 0.8),
+					"%s telescope is detail at the 0.8 deg planet field (outer planets observable)" % id)
 			"earth":
 				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
 					"Earth has no telescope and no marker")
@@ -134,10 +136,13 @@ static func _parity_checks(check: Callable) -> void:
 		"Resolver SUN_BLOCK_DEG matches SkyTelescope")
 	check.call(CelestialResolver.TELESCOPE_SUN_BLOCK_ALT_DEG == SkyTelescope.SUN_BLOCK_ALT_DEG,
 		"Resolver SUN_BLOCK_ALT_DEG matches SkyTelescope")
-	check.call(CelestialResolver.TELESCOPE_FAINT_MAG_LIMIT == SkyTelescope.FAINT_MAG_LIMIT,
-		"Resolver FAINT_MAG_LIMIT matches SkyTelescope")
-	check.call(CelestialResolver.TELESCOPE_MAG_GAIN == SkyTelescope.TELESCOPE_MAG_GAIN,
-		"Resolver TELESCOPE_MAG_GAIN matches SkyTelescope")
+	# One definition only: SkyVisibility holds the telescope reach;
+	# resolver and telescope read it from there (no mirrored copies).
+	check.call(is_equal_approx(SkyVisibility.TELESCOPE_MAG_LIMIT, 8.0)
+		and is_equal_approx(SkyVisibility.TELESCOPE_MAG_GAIN, 2.0),
+		"Telescope magnitude reach defined once in SkyVisibility")
+	check.call(SkyTelescope.OUTER_BODIES == SkyVisibility.OUTER_PLANET_BODIES,
+		"Telescope outer-body list is the shared SkyVisibility list")
 	check.call(CelestialResolver.SUN_REAL_RADIUS_RAD == AstronomicalSky.SUN_REAL_RADIUS_RAD
 		and CelestialResolver.MOON_REAL_RADIUS_RAD == AstronomicalSky.MOON_REAL_RADIUS_RAD,
 		"Resolver disc semidiameters match AstronomicalSky")
@@ -355,16 +360,40 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 			"Finder finds %s tonight (got %s)" % [outer_id, str(outer_res)])
 		_verify_finder_candidate(check, outer_id, outer_res, catalog)
 	# Current night does not work: start at Uranus conjunction
-	# (2026-06-14) at noon -- the finder must search forward and
-	# either find a later day or terminate with nothing found.
+	# (2026-06-14) at noon -- known answer: the finder searches
+	# forward to 2026-06-18 (date_offset_days == 4), never day 0.
 	var jd_uconj := SkyMath.julian_date(2026, 6, 14, 12, 0, 0.0, 120)
 	var win_uconj := SunMoon.civil_day_window_jd(2026, 6, 14, 120, true)
 	finder.start("planet:uranus", jd_uconj, float(win_uconj["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
 	var uconj_res := _run_finder_all(finder)
-	check.call(uconj_res.is_empty() or int(uconj_res["date_offset_days"]) > 0,
-		"Uranus at conjunction is not offered for day 0 (got %s)" % str(uconj_res))
+	check.call(not uconj_res.is_empty() and int(uconj_res["date_offset_days"]) == 4,
+		"Uranus at conjunction is found exactly 4 days later (2026-06-18) (got %s)" % str(uconj_res))
 	if not uconj_res.is_empty():
+		var uconj_f := SkyMath.calendar_from_julian_date(float(uconj_res["jd"]) + 120.0 / 1440.0)
+		check.call(int(uconj_f["year"]) == 2026 and int(uconj_f["month"]) == 6 and int(uconj_f["day"]) == 18,
+			"Uranus conjunction result lands on 2026-06-18 (got %s)" % str(uconj_res))
 		_verify_finder_candidate(check, "planet:uranus", uconj_res, catalog)
+	# Neptune just before its post-conjunction window opens: known
+	# answer 2027-06-02 (offset 2 from 2027-05-31 noon).
+	var jd_nopen := SkyMath.julian_date(2027, 5, 31, 12, 0, 0.0, 120)
+	var win_nopen := SunMoon.civil_day_window_jd(2027, 5, 31, 120, true)
+	finder.start("planet:neptune", jd_nopen, float(win_nopen["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var nopen_res := _run_finder_all(finder)
+	check.call(not nopen_res.is_empty() and int(nopen_res["date_offset_days"]) == 2,
+		"Neptune on 2027-05-31 is found exactly 2 days later (2027-06-02) (got %s)" % str(nopen_res))
+	if not nopen_res.is_empty():
+		var nopen_f := SkyMath.calendar_from_julian_date(float(nopen_res["jd"]) + 120.0 / 1440.0)
+		check.call(int(nopen_f["year"]) == 2027 and int(nopen_f["month"]) == 6 and int(nopen_f["day"]) == 2,
+			"Neptune result lands on 2027-06-02 (got %s)" % str(nopen_res))
+		_verify_finder_candidate(check, "planet:neptune", nopen_res, catalog)
+	# Neptune inside its long conjunction gap (2027-03-07 .. 2027-06-01,
+	# 87 days): known answer -- nothing within the 60-day window.
+	var jd_ngap := SkyMath.julian_date(2027, 3, 7, 12, 0, 0.0, 60)
+	var win_ngap := SunMoon.civil_day_window_jd(2027, 3, 7, 60, true)
+	finder.start("planet:neptune", jd_ngap, float(win_ngap["end_jd_utc"]), LAT, LON, "storybook", {"catalog": catalog})
+	var ngap_res := _run_finder_all(finder)
+	check.call(ngap_res.is_empty(),
+		"Neptune in the 2027 conjunction gap finds nothing within 60 days (got %s)" % str(ngap_res))
 	finder.start("planet:neptune", jd_ref, float(win_ref["end_jd_utc"]), LAT, LON, "storybook",
 		{"catalog": catalog, "planets_enabled": false})
 	check.call(_run_finder_all(finder).is_empty(),
@@ -387,8 +416,8 @@ static func _finder_checks(check: Callable, catalog: StarCatalog) -> void:
 	var sat_res := _run_finder_all(finder)
 	check.call(finder.evaluations() <= ObservationFinder.MAX_EVALUATIONS,
 		"Finder stays within MAX_EVALUATIONS for Saturn conjunction (%d)" % finder.evaluations())
-	check.call(sat_res.is_empty() or int(sat_res["date_offset_days"]) > 0,
-		"Saturn near conjunction is not found on day 0 (got %s)" % str(sat_res))
+	check.call(not sat_res.is_empty() and int(sat_res["date_offset_days"]) == 35,
+		"Saturn near conjunction is found exactly 35 days later (2026-04-29) (got %s)" % str(sat_res))
 	if not sat_res.is_empty():
 		_verify_finder_candidate(check, "planet:saturn", sat_res, catalog)
 
@@ -649,14 +678,78 @@ static func _outer_planet_checks(check: Callable, catalog: StarCatalog) -> void:
 			"%s below horizon reads below (got %s)" % [obody, str(st_below.get("status", ""))])
 
 
+class _FakeOuterSky:
+	extends RefCounted
+	var moon_dir := Vector3(0, 0, 1)
+	var sun_dir := Vector3(0, 0, 1)
+	var _star_mag_limit := 6.0
+	var _sky_vis := {"planet_visibility": 0.5}
+	var renderer_kind := "shader"
+	var _size_scale := 1.0
+
+	func moon_angular_radius_rad() -> float:
+		return 0.00454
+
+	func atlas_context() -> Dictionary:
+		return {"planet_size_scale": _size_scale}
+
+
+class _FakeOuterState:
+	extends RefCounted
+	var planets_enabled := true
+
+	func is_astronomical() -> bool:
+		return true
+
+
+## Resolver and telescope must judge the shared outer-planet rule
+## identically over a grid near the horizon gate: every style preset
+## (its live planet size scale), altitudes just below/above the
+## gate for that scale, and star limits straddling the magnitude
+## reach. The telescope formerly passed size_scale 1.0 here, so the
+## subtle/vivid rows disagreed with the resolver near the horizon.
+static func _outer_gate_agreement_checks(check: Callable) -> void:
+	var fake_explorer := Node.new()
+	var tel = SkyTelescope.new(fake_explorer)
+	var fake_sky := _FakeOuterSky.new()
+	var fake_state := _FakeOuterState.new()
+	var vmag := 7.9
+	for preset in ["subtle", "storybook", "vivid"]:
+		var scale := float(CelestialResolver.STYLE_PLANET_SIZE[preset])
+		var gate_deg := rad_to_deg(asin(clampf(sqrt(2.0) * SkyVisibility.planet_size_rad(vmag, scale), 0.0, 1.0)) + SkyVisibility.PLANET_MAX_DRIFT_RAD)
+		for alt_deg in [gate_deg - 0.04, gate_deg + 0.04]:
+			var alt_rad := deg_to_rad(alt_deg)
+			var dir := Vector3(0.0, sin(alt_rad), -cos(alt_rad))
+			for star_limit in [5.85, 5.95, 6.5]:
+				var sky_vis := {"star_mag_limit": star_limit, "planet_visibility": 0.5}
+				var p := {
+					"moon_unit": Vector3(0, 0, 1), "moon_radius_rad": 0.00454,
+					"astronomical": true, "planets_enabled": true,
+					"sun_unit": Vector3(0, 0, 1), "planet_size_scale": scale,
+				}
+				var resolver_result := CelestialResolver._outer_shown(p, dir, alt_deg, vmag, sky_vis)
+				tel._date_basis = Basis.IDENTITY
+				tel._eph_planets = {"neptune": {"vmag": vmag, "eq_dir_date": dir}}
+				fake_sky._star_mag_limit = star_limit
+				fake_sky._size_scale = scale
+				var telescope_result: bool = tel._outer_shown("neptune", fake_sky, fake_state)
+				var tag := "%s alt=%.3f (gate %.3f) star_limit=%.2f" % [preset, alt_deg, gate_deg, star_limit]
+				check.call(telescope_result == resolver_result,
+					"Outer gate agreement resolver vs telescope: %s (resolver %s, telescope %s)" % [tag, resolver_result, telescope_result])
+				var expected: bool = alt_deg > gate_deg and vmag <= minf(SkyVisibility.TELESCOPE_MAG_LIMIT, star_limit + SkyVisibility.TELESCOPE_MAG_GAIN)
+				check.call(resolver_result == expected,
+					"Outer gate outcome as expected: %s (got %s)" % [tag, resolver_result])
+	tel.free()
+	fake_explorer.free()
+
+
 static func _run_finder_all(finder: ObservationFinder) -> Dictionary:
 	finder.step(0)
 	return finder.result()
 
 
 static func _finder_acceptable(state: Dictionary) -> bool:
-	var status := str(state.get("status", ""))
-	return status == "visible" or (status == "telescope_only" and bool(state.get("telescope_ok", false)))
+	return ObservationFinder.acceptable_state(state)
 
 
 static func _verify_finder_candidate(check: Callable, id: String, res: Dictionary, catalog: StarCatalog) -> void:
