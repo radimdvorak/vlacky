@@ -186,6 +186,12 @@ var _mask_colors := PackedColorArray()
 var _mask_indices := PackedInt32Array()
 var _touches: Dictionary = {}
 var _press_at_back := false
+var _press_at_toggle := false
+var _press_toggle_body := ""
+## True when the detail was opened straight from the atlas (one Back
+## then leaves the telescope to the sky/atlas, no stop at the dot);
+## false when entered from the true view (Back returns there).
+var _detail_from_atlas := false
 var _tap_start := Vector2.ZERO
 var _tap_possible := false
 var _pinch_span := 0.0
@@ -205,6 +211,7 @@ func snapshot() -> Dictionary:
 		"field_deg": field_deg,
 		"detail": detail_active,
 		"detail_body": detail_body,
+		"detail_toggle": detail_toggle_body(),
 		"detail_extent_frac": detail_extent_frac() if detail_active else 0.0,
 		"target_id": target_id,
 		"sun_blocked": _sun_blocked,
@@ -253,6 +260,18 @@ func eyepiece_geometry(field := -1.0) -> Dictionary:
 	return {"center": size * 0.5, "radius": diameter * 0.5, "diameter": diameter}
 
 
+## The true-view field at which the eyepiece is still full-size:
+## below it the porthole shrinks (the planet gets no bigger on
+## screen), so for a tracked detail planet zooming in past this
+## field enters the detail instead. Derived from the eyepiece
+## geometry (0.8 deg in landscape, less in portrait), never
+## hardcoded.
+func full_eyepiece_field_deg() -> float:
+	var size: Vector2 = _explorer._size
+	var full_d := float(eyepiece_geometry(FIELD_MAX_DEG)["diameter"])
+	return 2.0 * rad_to_deg(atan(full_d / maxf(1.0, size.y) * tan(deg_to_rad(0.5))))
+
+
 ## Vertical camera FOV that makes the eyepiece diameter span
 ## exactly `field` degrees on screen.
 func vfov_for_field(field: float) -> float:
@@ -290,6 +309,7 @@ func open(target_override := "", field_override := -1.0) -> bool:
 		_restore_textures()
 	_prev_fov_deg = _explorer.fov_deg
 	_pre_detail_target_id = ""
+	_detail_from_atlas = false
 	detail_active = false
 	detail_body = ""
 	field_deg = clampf(field_override, FIELD_MIN_DEG, FIELD_MAX_DEG) if field_override > 0.0 else FIELD_DEFAULT_DEG
@@ -334,6 +354,7 @@ func close() -> void:
 	detail_active = false
 	detail_body = ""
 	_pre_detail_target_id = ""
+	_detail_from_atlas = false
 	cancel_pointer()
 	_explorer.fov_deg = _prev_fov_deg
 	var sky = _sky()
@@ -354,12 +375,18 @@ func close() -> void:
 	_explorer._overlay.queue_redraw()
 
 
-## One Back step inside the telescope: detail -> real view, real
-## view -> observing (SkyExplorer.handle_go_back routes here).
+## One Back step inside the telescope: a detail opened straight
+## from the atlas leaves to the sky/atlas at once; a detail entered
+## from the true view returns there; the true view -> observing
+## (SkyExplorer.handle_go_back routes here, Escape and Android
+## Back included).
 func go_back() -> void:
 	if not active:
 		return
-	if detail_active:
+	if detail_active and _detail_from_atlas:
+		_detail_from_atlas = false
+		close()
+	elif detail_active:
 		exit_detail()
 	else:
 		close()
@@ -372,6 +399,8 @@ func cancel_pointer() -> void:
 	_dragging = false
 	_tap_possible = false
 	_press_at_back = false
+	_press_at_toggle = false
+	_press_toggle_body = ""
 	_pinch_span = 0.0
 
 
@@ -1302,7 +1331,7 @@ func _maybe_rebuild_faint(aim: Vector3, force := false) -> void:
 ## disc hangs on the camera, turned so its pole agrees with the sky;
 ## Galilean moons ride at the same scale.
 func enter_detail(body: String) -> bool:
-	if not active or body not in DISC_BODIES:
+	if not active or body not in DISC_BODIES or _sun_blocked:
 		return false
 	if not detail_active:
 		_pre_detail_target_id = "" if target_id == "sun" else target_id
@@ -1323,6 +1352,7 @@ func exit_detail() -> void:
 		return
 	detail_active = false
 	detail_body = ""
+	_detail_from_atlas = false
 	var restored := _pre_detail_target_id
 	_pre_detail_target_id = ""
 	target_id = "" if restored == "sun" else restored
@@ -1431,6 +1461,68 @@ func back_rect() -> Rect2:
 	return Rect2(16.0 * s, 16.0 * s, d, d)
 
 
+## The detail planet the rim toggle currently offers, or "" when it
+## must stay hidden: inactive telescope, closed iris (Sun block),
+## or the planet below the horizon. In the true view that is the
+## tracked detail planet, else the nearest detail planet inside
+## the visible field; in the detail it is the detail planet itself.
+func detail_toggle_body() -> String:
+	if not active or _sun_blocked:
+		return ""
+	if detail_active:
+		return detail_body if _planet_dir(detail_body).y > 0.0 else ""
+	if target_id.begins_with("planet:"):
+		var tracked := target_id.trim_prefix("planet:")
+		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0:
+			return tracked
+	var sky = _sky()
+	if sky == null:
+		return ""
+	var aim := SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)
+	var best := ""
+	var best_deg := field_deg * 0.5
+	for entry in sky.visible_sky_objects(false, 3.0):
+		var found: Dictionary = entry
+		if str(found.get("kind", "")) != "planet":
+			continue
+		var body := str(found.get("body_key", ""))
+		if body not in DISC_BODIES:
+			continue
+		var d := rad_to_deg(aim.angle_to((found["dir"] as Vector3).normalized()))
+		if d < best_deg:
+			best_deg = d
+			best = body
+	return best
+
+
+## Toggle button rect (>= 64 logical px, clamped fully on screen)
+## at the NE rim spot where the detail magnifier used to sit.
+func detail_toggle_rect() -> Rect2:
+	var s: float = _explorer._scale
+	var d := maxf(64.0, 64.0 * s)
+	var geo := eyepiece_geometry()
+	var center: Vector2 = geo["center"]
+	var radius: float = geo["radius"]
+	var spot := center + Vector2(radius * 0.58, -radius * 0.58)
+	var size: Vector2 = _explorer._size
+	spot.x = clampf(spot.x, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.x - d * 0.5 - 4.0 * s))
+	spot.y = clampf(spot.y, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.y - d * 0.5 - 4.0 * s))
+	return Rect2(spot - Vector2(d, d) * 0.5, Vector2(d, d))
+
+
+## Activates the rim toggle for the body it currently offers:
+## true view -> detail, detail -> true view.
+func toggle_detail() -> bool:
+	var body := detail_toggle_body()
+	if body.is_empty():
+		return false
+	if detail_active:
+		exit_detail()
+		return true
+	_detail_from_atlas = false
+	return enter_detail(body)
+
+
 func handle_input(event: InputEvent) -> bool:
 	# Everything is consumed while the telescope is up (the
 	# explorer already swallowed emulation duplicates).
@@ -1448,6 +1540,9 @@ func handle_input(event: InputEvent) -> bool:
 		if event.button_mask == 0:
 			_dragging = false
 		elif _touches.is_empty():
+			if event.position.distance_to(_tap_start) > 14.0:
+				_press_at_toggle = false
+				_press_toggle_body = ""
 			_apply_fine_drag(event.relative)
 		return true
 	return true
@@ -1467,10 +1562,14 @@ func _touch(event: InputEventScreenTouch) -> bool:
 			_tap_start = event.position
 			_tap_possible = true
 			_press_at_back = back_rect().has_point(event.position)
+			_press_toggle_body = detail_toggle_body()
+			_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
 			_last_drag_msec = Time.get_ticks_msec()
 		else:
 			_tap_possible = false
 			_press_at_back = false
+			_press_at_toggle = false
+			_press_toggle_body = ""
 			_pinch_span = _span()
 		return true
 	if not _touches.has(event.index):
@@ -1483,14 +1582,21 @@ func _touch(event: InputEventScreenTouch) -> bool:
 		# A cancelled release (system gesture, palm rejection) ends
 		# the gesture without any action.
 		_press_at_back = false
+		_press_at_toggle = false
+		_press_toggle_body = ""
 		_tap_possible = false
 		return true
-	if was_single and _tap_possible and not _press_at_back:
+	if was_single and _press_at_toggle and detail_toggle_rect().has_point(event.position) \
+			and detail_toggle_body() == _press_toggle_body:
+		toggle_detail()
+	elif was_single and _tap_possible and not _press_at_back:
 		if event.position.distance_to(_tap_start) <= 14.0:
 			_tap(event.position)
 	elif was_single and _press_at_back and back_rect().has_point(event.position):
 		_explorer.handle_go_back()
 	_press_at_back = false
+	_press_at_toggle = false
+	_press_toggle_body = ""
 	_tap_possible = false
 	return true
 
@@ -1518,6 +1624,8 @@ func _screen_drag(event: InputEventScreenDrag) -> bool:
 		if event.position.distance_to(_tap_start) > 14.0:
 			_tap_possible = false
 			_press_at_back = false
+			_press_at_toggle = false
+			_press_toggle_body = ""
 		_apply_fine_drag(event.relative)
 	return true
 
@@ -1545,17 +1653,24 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		_tap_start = event.position
 		_tap_possible = true
 		_press_at_back = back_rect().has_point(event.position)
+		_press_toggle_body = detail_toggle_body()
+		_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
 		_last_drag_msec = Time.get_ticks_msec()
 		return true
 	if _dragging:
 		_dragging = false
 		if event.canceled:
 			pass
+		elif _press_at_toggle and detail_toggle_rect().has_point(event.position) \
+				and detail_toggle_body() == _press_toggle_body:
+			toggle_detail()
 		elif _press_at_back and back_rect().has_point(event.position):
 			_explorer.handle_go_back()
 		elif _tap_possible and event.position.distance_to(_tap_start) <= 14.0:
 			_tap(event.position)
 		_press_at_back = false
+		_press_at_toggle = false
+		_press_toggle_body = ""
 		_tap_possible = false
 	return true
 
@@ -1570,11 +1685,25 @@ func _zoom_by(factor: float) -> void:
 		_explorer._overlay.queue_redraw()
 		return
 	var new_field := clampf(field_deg * factor, FIELD_MIN_DEG, FIELD_MAX_DEG)
-	if factor < 1.0 and field_deg <= FIELD_MIN_DEG + 0.001 and new_field >= FIELD_MIN_DEG:
-		var body := _nearest_planet_to_aim()
-		if not body.is_empty():
-			enter_detail(body)
-			return
+	if factor < 1.0:
+		var tracked_body := ""
+		if target_id.begins_with("planet:"):
+			var tb := target_id.trim_prefix("planet:")
+			if tb in DISC_BODIES:
+				tracked_body = tb
+		if not tracked_body.is_empty():
+			# Past the full-eyepiece limit the porthole only shrinks
+			# (the planet gets no bigger): enter the detail instead.
+			if field_deg * factor < full_eyepiece_field_deg():
+				_detail_from_atlas = false
+				enter_detail(tracked_body)
+				return
+		elif field_deg <= FIELD_MIN_DEG + 0.001 and new_field >= FIELD_MIN_DEG:
+			var body := _nearest_planet_to_aim()
+			if not body.is_empty():
+				_detail_from_atlas = false
+				enter_detail(body)
+				return
 	field_deg = new_field
 	_explorer.fov_deg = vfov_for_field(field_deg)
 	var sky1 = _sky()
@@ -1646,6 +1775,7 @@ func _tap(point: Vector2) -> void:
 		return
 	var kind := str(picked.get("kind", ""))
 	if kind == "planet" and str(picked.get("body_key", "")) in DISC_BODIES:
+		_detail_from_atlas = false
 		enter_detail(str(picked["body_key"]))
 		return
 	if kind == "star" and str(picked.get("id", "")).begins_with("star:faint:"):
@@ -1705,6 +1835,7 @@ func paint(overlay: Control) -> void:
 		_paint_sun_block(overlay, center, radius)
 	else:
 		_paint_frame(overlay, center, radius)
+		_paint_detail_toggle(overlay)
 	_paint_back(overlay)
 
 
@@ -1752,10 +1883,8 @@ func _paint_frame(overlay: Control, center: Vector2, radius: float) -> void:
 		# NOT the real optics (stylized detail).
 		overlay.draw_arc(center, radius, 0.0, TAU, 96, Color(_WARM, 0.95), maxf(3.0, 5.0 * s), true)
 		overlay.draw_arc(center, radius - 7.0 * s, 0.0, TAU, 96, Color(_WARM, 0.45), maxf(1.5, 2.0 * s), true)
-		# Magnifier glyph fully inside the rim (NE): a deliberate
-		# "enlarged picture, not real optics" marker for detail
-		# mode, never a stray artefact on the ring itself.
-		_paint_magnifier(overlay, center + Vector2(radius * 0.58, -radius * 0.58), 12.0 * s)
+		# The NE rim spot carries the detail toggle button instead
+		# (painted by _paint_detail_toggle after the frame).
 		return
 	match eyepiece_variant:
 		"B":
@@ -1776,10 +1905,47 @@ func _paint_frame(overlay: Control, center: Vector2, radius: float) -> void:
 			overlay.draw_arc(center, radius - 5.0 * s, 0.0, TAU, 96, Color(1, 1, 1, 0.18), maxf(1.5, 2.0 * s), true)
 
 
-func _paint_magnifier(overlay: Control, at: Vector2, r: float) -> void:
-	overlay.draw_arc(at, r, 0.0, TAU, 32, Color(_WARM, 0.95), maxf(2.0, 2.5 * _explorer._scale), true)
-	var handle_end := at + Vector2(r * 0.85, r * 0.85)
-	overlay.draw_line(at + Vector2(r * 0.62, r * 0.62), handle_end, Color(_WARM, 0.95), maxf(2.0, 2.5 * _explorer._scale), true)
+## The rim toggle button at the NE spot: amber rim, and in the
+## true view the atlas picture of the offered planet with a
+## magnifier-plus at its edge; in the detail a magnifier-minus
+## (same size, same place) back to the true view. Only drawn when
+## the overlay is drawn anyway and a body is offered.
+func _paint_detail_toggle(overlay: Control) -> void:
+	var body := detail_toggle_body()
+	if body.is_empty():
+		return
+	var s: float = _explorer._scale
+	var rect := detail_toggle_rect()
+	var c := rect.get_center()
+	var r := rect.size.x * 0.5
+	var w := maxf(2.0, 3.0 * s)
+	overlay.draw_circle(c, r, Color(0.08, 0.10, 0.12, 0.92))
+	overlay.draw_arc(c, r, 0.0, TAU, 48, Color(_WARM, 0.95), w, true)
+	if detail_active:
+		# Magnifier with a minus, tiny planet dot inside the lens.
+		var mc := c + Vector2(-r * 0.10, -r * 0.10)
+		var mr := r * 0.40
+		overlay.draw_arc(mc, mr, 0.0, TAU, 32, Color(_WARM, 0.95), w, true)
+		overlay.draw_line(mc + Vector2(mr * 0.66, mr * 0.66), mc + Vector2(mr * 1.25, mr * 1.25), Color(_WARM, 0.95), w * 1.15, true)
+		overlay.draw_circle(mc, mr * 0.22, Color(_INK, 0.95))
+		overlay.draw_line(mc + Vector2(-mr * 0.62, 0.0), mc + Vector2(mr * 0.62, 0.0), Color(_WARM, 0.95), w * 1.5, true)
+		return
+	# True view: the planet's atlas picture (inscribed square) with
+	# a magnifier-plus overlapping its SE edge.
+	var guide = _explorer.guide()
+	if guide != null:
+		guide.ensure_pictures()
+		var tex: Texture2D = guide.picture_for("planet:" + body)
+		if tex != null:
+			var side := r * 1.35
+			overlay.draw_texture_rect(tex, Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side)), false)
+	var mc2 := c + Vector2(r * 0.58, r * 0.58)
+	var mr2 := r * 0.30
+	overlay.draw_circle(mc2, mr2 + w * 0.5, Color(0.08, 0.10, 0.12, 0.95))
+	overlay.draw_arc(mc2, mr2, 0.0, TAU, 32, Color(_WARM, 0.95), w, true)
+	overlay.draw_line(mc2 + Vector2(mr2 * 0.66, mr2 * 0.66), mc2 + Vector2(mr2 * 1.30, mr2 * 1.30), Color(_WARM, 0.95), w * 1.15, true)
+	overlay.draw_line(mc2 + Vector2(-mr2 * 0.62, 0.0), mc2 + Vector2(mr2 * 0.62, 0.0), Color(_WARM, 0.95), w * 1.4, true)
+	overlay.draw_line(mc2 + Vector2(0.0, -mr2 * 0.62), mc2 + Vector2(0.0, mr2 * 0.62), Color(_WARM, 0.95), w * 1.4, true)
 
 
 ## Iris closed: the eyepiece becomes a dark metal shutter whose
