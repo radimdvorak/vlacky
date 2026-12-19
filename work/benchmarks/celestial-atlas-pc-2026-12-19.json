@@ -2,8 +2,8 @@
     "title":  "Celestial Atlas (Etapa P3) - vykonnostni benchmarky na PC: A/B/B/A nulova rezii + atlas rezimy + CPU naklady sond guide/markers/panel",
     "date":  "2026-12-19",
     "revisions":  {
-                      "A":  "ca304e08b1c3d09874e16dbd2662552a02e176a8 (origin/main bez atlasu) - behy z docasneho worktree baseline-wt v %TEMP%\\vlacky-atlas-bench; herni kĂłd = ca304e08",
-                      "B":  "6be7f01b03c61a649d978c91f99dcbcc94ec3d61 (origin/feature/celestial-atlas) + minimalni benchmarkovy prepĂ­naÄŤ -SkyExplorerScenario (atlas_*) commitovany spolu s timto JSONem; herni kĂłd = 6be7f01b"
+                      "A":  "ca304e08b1c3d09874e16dbd2662552a02e176a8 (origin/main bez atlasu) - behy z docasneho worktree baseline-wt v %TEMP%\\vlacky-atlas-bench; herni kód = ca304e08",
+                      "B":  "6be7f01b03c61a649d978c91f99dcbcc94ec3d61 (origin/feature/celestial-atlas) + minimalni benchmarkovy prepínač -SkyExplorerScenario (atlas_*) commitovany spolu s timto JSONem; herni kód = 6be7f01b"
                   },
     "devices":  {
                     "pc":  "PC (RTX 4060 Laptop GPU, Compatibility renderer), Godot 4.7.2, okno (ne --headless), uncapped (-Uncapped), 1280x720 viewport 3D",
@@ -11,7 +11,7 @@
                     "moto_g73":  "NENI pripojen - otevrena mezera"
                 },
     "method":  "tools/experiment-3d.ps1 (-Benchmark -HitchGameplay, -Fixture regular, -HitchViews near, -HitchSeconds 15, -HitchNoProbes, -HitchWalkLimit 0, -HitchThreshold 45, -FrameGuard off, -Uncapped, bez --headless). Poradi A/B/B/A pro gameplay (mimo planetarium) a pro planetarium (A = scenar lines z baseline, B = atlas_markers_off); feature scenare jen B dvakrat. Planetarium v casech jako na A7 (2025-02-28T19:15:00, Saturn scenare 2025-11-15T20:00:00, night/astronomical). CPU naklady: samostatne 15s behy se zapnutymi sondami (bez -HitchNoProbes; -CpuCost profil nelze kombinovat s hitch_gameplay, sondy BENCH_3D_CPU tiskne i hitch beh) pro off/symbols/names/shelf; hodnoty v mikrosekundach na ramec = inclusive_ms*1000/frames ze souctovych sond. Behy bezely bez jine zateze (zadny cizi Godot proces pri startech; vsechny behy jeden po druhem).",
-    "harness_switches_added":  "Tyz minimalni prepĂ­naÄŤ -SkyExplorerScenario o atlas_* scenare jako v A7 reportu (tools/experiment-3d.ps1, experiments/view3d/benchmark.gd, experiments/view3d/comparison.gd); zadna zmena v scripts/.",
+    "harness_switches_added":  "Tyz minimalni prepínač -SkyExplorerScenario o atlas_* scenare jako v A7 reportu (tools/experiment-3d.ps1, experiments/view3d/benchmark.gd, experiments/view3d/comparison.gd); zadna zmena v scripts/.",
     "pc_gameplay_abba":  {
                              "scene":  "regular near, 15 s, bez scenare (normalni hra mimo planetarium)",
                              "A1":  {
@@ -620,7 +620,7 @@
                                                       "provenance_status":  null
                                                   }
                                      },
-                       "reading":  "Vnitrni baseline je markers_off (mean ~5.5-6.5 ms podle behu, P95 6.2-6.5 ms). Symboly P95 7.24/7.24, nazvy 7.60/8.60, police 7.17/7.78 (draws 254), glide 7.10/7.80 (11 glide za 15 s, separace cilu 123.6 deg), dalekohled 6.01/7.78. Vse hluboko pod limitem PC 33.3 ms. Mezi behy stejneho scenare je na PC znatelny drift mean (tepelny stav / poradĂ­), P95 zustava stabilni v pasmu 6-9 ms."
+                       "reading":  "Vnitrni baseline je markers_off (mean ~5.5-6.5 ms podle behu, P95 6.2-6.5 ms). Symboly P95 7.24/7.24, nazvy 7.60/8.60, police 7.17/7.78 (draws 254), glide 7.10/7.80 (11 glide za 15 s, separace cilu 123.6 deg), dalekohled 6.01/7.78. Vse hluboko pod limitem PC 33.3 ms. Mezi behy stejneho scenare je na PC znatelny drift mean (tepelny stav / poradí), P95 zustava stabilni v pasmu 6-9 ms."
                    },
     "pc_worst_frame":  {
                            "note":  "V mnoha PC bezich (vcetne baseline A) jeden ramec ~497-525 ms uprostred okna, temer cely v render_phase (draw_wait) - jednorazovy GPU stall ovladace, pritomny v obou revizich stejne; P95 tim neni dotceno. Per-run hodnoty (frame_ms, seconds v okne, render_phase_ms):",
