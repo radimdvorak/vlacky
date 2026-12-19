@@ -61,8 +61,12 @@ static func _marker_rules_and_layout_checks(check: Callable) -> void:
 		"telescope_only target gets a marker")
 	check.call(not CelestialMarkers.should_show_marker({"id": "planet:uranus", "status": "telescope_only"}, "symbols", ""),
 		"telescope_only non-target gets no marker")
-	check.call(not CelestialMarkers.should_show_marker({"id": "planet:jupiter", "status": "visible"}, "off", "planet:jupiter"),
-		"Markers off draws no marker")
+	check.call(not CelestialMarkers.should_show_marker({"id": "planet:jupiter", "status": "visible"}, "off", "planet:jupiter", false),
+		"Markers off with atlas closed draws no marker")
+	check.call(CelestialMarkers.should_show_marker({"id": "planet:jupiter", "status": "visible"}, "off", "planet:jupiter", true),
+		"Markers off with atlas open draws target ring only")
+	check.call(not CelestialMarkers.should_show_marker({"id": "planet:saturn", "status": "visible"}, "off", "planet:jupiter", true),
+		"Markers off with atlas open hides non-target markers")
 
 	# Symbol overlap resolution (nested radii).
 	var close := [
@@ -206,13 +210,21 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	ex.update_camera(0.5)
 	check.call(not bool(ex.snapshot()["glide_active"]) and absf(ex.az_deg - interrupted_az) < 0.01,
 		"Touch press interrupts glide immediately")
-	# Zenith glide does not spin azimuth.
+	# Zenith glide: el=84 with 170 deg azimuth difference ends exactly on target (<= 0.1 deg).
+	ex.az_deg = 100.0
+	ex.el_deg = 30.0
+	ex.start_glide(func() -> Vector2: return Vector2(270.0, 84.0), 0.5)
+	ex.update_camera(0.6)
+	var az_err := absf(rad_to_deg(angle_difference(deg_to_rad(ex.az_deg), deg_to_rad(270.0))))
+	check.call(az_err < 0.1 and absf(ex.el_deg - 84.0) < 0.1,
+		"High-el glide (el=84, daz=170) ends exactly on target (az=%.2f el=%.2f err=%.2f)" % [ex.az_deg, ex.el_deg, az_err])
+	# Only within 0.5 deg of zenith does azimuth hold steady.
 	ex.az_deg = 123.0
 	ex.el_deg = 30.0
-	ex.start_glide(func() -> Vector2: return Vector2(270.0, 89.0), 0.5)
+	ex.start_glide(func() -> Vector2: return Vector2(270.0, 89.8), 0.5)
 	ex.update_camera(0.6)
-	check.call(absf(ex.az_deg - 123.0) < 0.01 and absf(ex.el_deg - 89.0) < 0.1,
-		"Zenith glide keeps azimuth steady (az=%.1f el=%.1f)" % [ex.az_deg, ex.el_deg])
+	check.call(absf(ex.az_deg - 123.0) < 0.01 and absf(ex.el_deg - 89.8) < 0.1,
+		"Zenith-pole glide (el=89.8) keeps azimuth steady (az=%.1f el=%.1f)" % [ex.az_deg, ex.el_deg])
 
 	# Open atlas via real ViewMode._input tap on left-column atlas button.
 	var atlas_btn: Rect2 = ex.atlas_button_rect()
@@ -309,33 +321,191 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	check.call(guide.target_id == "sun" and ex.el_deg >= 0.0 and ex.el_deg <= 10.0,
 		"Below-horizon Sun target survives and glides just above horizon (el=%.1f)" % ex.el_deg)
 
+	# Live diurnal rotation moves directions smoothly between 5 Hz resolves without forcing resolve.
+	var sky_live = vm.view.astronomical_sky
+	guide.refresh(sky_live, false, true)
+	var saved_jd: float = sky_live._last_jd
+	var m45_base_dir: Vector3 = guide.live_dir("cluster:m45")
+	var calls_rot: int = guide.resolve_calls
+	sky_live._last_jd = saved_jd + 120.0 / 86400.0
+	guide.prepare_live_rotation(sky_live)
+	var m45_rot_dir: Vector3 = guide.live_dir("cluster:m45")
+	var rot_deg := rad_to_deg(m45_base_dir.angle_to(m45_rot_dir))
+	check.call(guide.resolve_calls == calls_rot and rot_deg > 0.25 and rot_deg < 0.65,
+		"Live rotation moves M45 smoothly between resolves without resolve call (d=%.3f deg)" % rot_deg)
+	sky_live._last_jd = saved_jd
+	guide.prepare_live_rotation(sky_live)
+
 	# Telescope refusals for Sun, Uranus, Earth.
 	check.call(not ex.open_telescope_for_atlas("sun"), "Sun has no telescope path")
 	check.call(not ex.open_telescope_for_atlas("planet:uranus"), "Uranus has no telescope path")
 	check.call(not ex.open_telescope_for_atlas("earth"), "Earth has no telescope path")
 	check.call(ex.atlas_descriptor_by_id("sun").is_empty(), "atlas_descriptor_by_id refuses Sun")
 
-	# Telescope handover for M45 (visible on clear winter night) and Saturn (if up) + FOV/marker restore.
+	# Stale marker hits inside telescope must be blocked and marker list cleared on open.
 	var prev_fov := ex.fov_deg
 	var prev_mode := ex.markers_mode()
+	var stale_pt := Vector2(-100, -100)
+	if not polaris_item.is_empty():
+		stale_pt = polaris_item["center"]
 	vm._atlas_panel.open()
 	var m45_ok: bool = ex.open_telescope_for_atlas("cluster:m45")
 	check.call(m45_ok and ex._telescope_on() and not vm._atlas_open(),
 		"Telescope opens for Pleiades (cluster:m45) and hides atlas visually")
 	if m45_ok:
+		check.call(guide.last_drawn_markers.is_empty(), "Opening telescope clears last_drawn_markers")
+		var desc_calls: int = guide.resolve_calls
+		for _i in 3:
+			ex.atlas_descriptor_by_id("cluster:m45")
+		check.call(guide.resolve_calls == desc_calls,
+			"atlas_descriptor_by_id reuses live rotation without forcing resolve")
+		if stale_pt.x > 0.0:
+			guide.clear_target()
+			ex._clear_selection()
+			ex.tap_at(stale_pt)
+			check.call(guide.target_id.is_empty() and not bool(ex.snapshot()["glide_active"]),
+				"Tap inside telescope with markers on ignores stale markers and does not glide")
 		check.call(ex.telescope().target_id == "cluster:m45" and absf(ex.telescope().field_deg - 3.0) < 0.05,
 			"Telescope targets cluster:m45 at 3.0 deg field")
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open()
 			and absf(ex.fov_deg - prev_fov) < 0.01 and ex.markers_mode() == prev_mode,
 			"Back from telescope restores FOV, marker mode and reopens atlas")
+
+	# Saturn detail hand-over (2025-11-15 20:00 CET) with Back twice.
+	state.set_custom_datetime(2025, 11, 15, 20, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(vm.view.astronomical_sky, true, true)
+	ex.select_target("planet:saturn", false)
+	var saturn_ok: bool = ex.open_telescope_for_atlas("planet:saturn")
+	check.call(saturn_ok and ex._telescope_on() and ex.telescope().detail_active
+		and str(ex.telescope().detail_body) == "saturn",
+		"Saturn atlas hand-over enters telescope detail view")
+	if saturn_ok:
+		ex.handle_go_back()
+		check.call(ex._telescope_on() and not ex.telescope().detail_active,
+			"First Back from Saturn detail returns to telescope real view")
+		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open(),
+			"Second Back from Saturn telescope closes telescope and reopens atlas")
+
+	# Good Time end-to-end on a below-horizon planet (Jupiter on 2025-11-15 20:00 CET rises later that night):
+	# nothing moves before tap; real tap on result moves sky within 2 s, target becomes visible,
+	# camera glides toward it, one undo restores sky.
+	var jd_before_gt: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	ex.select_target("planet:jupiter", false)
+	guide.refresh(vm.view.astronomical_sky, true, true)
+	var jup_status_before := str(guide.state_of("planet:jupiter").get("status", ""))
+	if jup_status_before != CelestialResolver.STATUS_VISIBLE:
+		guide.start_finder("planet:jupiter", vm.view.astronomical_sky)
+		var deadline_gt := Time.get_ticks_msec() + 15000
+		while guide.finder_active() and Time.get_ticks_msec() < deadline_gt:
+			guide.pump_finder()
+			OS.delay_msec(10)
+		guide.pump_finder()
+		check.call(guide.finder_state() == "found",
+			"Good-time finder locates Jupiter (state=%s)" % guide.finder_state())
+		if guide.finder_state() == "found":
+			var found_jd := float(guide.finder_result().get("jd", NAN))
+			check.call(absf(state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky()) - jd_before_gt) < 1.0 / 86400.0,
+				"Sky does not move before tapping Good Time result")
+			vm._atlas_panel._sync_layout()
+			var gt_rect: Rect2 = vm._atlas_panel.good_time_rect()
+			check.call(gt_rect.size.x > 0.0, "Good Time result pill has valid rect")
+			vm._input(_touch(9, gt_rect.get_center(), true))
+			vm._input(_touch(9, gt_rect.get_center(), false))
+			var jd_after_gt: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+			check.call(absf(jd_after_gt - found_jd) <= 2.0 / 86400.0,
+				"Tapping Good Time result moves sky to found instant within 2 s (diff=%.2f s)" % ((jd_after_gt - found_jd) * 86400.0))
+			vm.view.astronomical_sky.snap_to(w.world_state)
+			await runner.process_frame
+			guide.refresh(vm.view.astronomical_sky, true, true)
+			check.call(str(guide.state_of("planet:jupiter").get("status", "")) == CelestialResolver.STATUS_VISIBLE,
+				"Target Jupiter is visible after accepting Good Time")
+			check.call(bool(ex.snapshot()["glide_active"]),
+				"Camera glides toward target after accepting Good Time")
+			w._undo_last_track()
+			var jd_undone: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+			check.call(absf(jd_undone - jd_before_gt) <= 2.0 / 86400.0,
+				"Single undo after Good Time restores previous sky instant (diff=%.2f s)" % ((jd_undone - jd_before_gt) * 86400.0))
+			vm.view.astronomical_sky.snap_to(w.world_state)
+			await runner.process_frame
+
+	# Moon telescope hand-over (2025-03-06 20:00 CET: First Quarter Moon high in SW sky).
+	state.set_custom_datetime(2025, 3, 6, 20, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	guide.refresh(vm.view.astronomical_sky, true, true)
+	ex.select_target("moon", false)
+	var moon_ok: bool = ex.open_telescope_for_atlas("moon")
+	check.call(moon_ok and ex._telescope_on() and ex.telescope().target_id == "moon"
+		and absf(ex.telescope().field_deg - 1.5) < 0.05,
+		"Moon atlas hand-over opens telescope at 1.5 deg field")
+	if moon_ok:
+		ex.handle_go_back()
+		check.call(not ex._telescope_on() and vm._atlas_open(),
+			"Back from Moon telescope closes telescope and reopens atlas")
+
 	# Finder background task is cancelled cleanly on exit.
 	guide.start_finder("planet:saturn", vm.view.astronomical_sky)
 	var was_active := guide.finder_active()
+	var pre_exit_fov: float = vm.view.camera.fov
 	ex.exit(true)
 	check.call(not ex.active and not guide.finder_active() and guide.target_id.is_empty()
-		and not guide.textures_loaded() and ex.markers_mode() == prev_mode,
-		"Exit cancels finder (was=%s), clears target, releases textures, keeps marker pref" % str(was_active))
+		and not guide.textures_loaded() and ex.markers_mode() == prev_mode
+		and not vm._atlas_open() and w._toolbar.visible,
+		"Exit cancels finder (was=%s), clears target, releases textures, keeps marker pref, restores HUD" % str(was_active))
+
+	# Leaving Planetarium from LANDSCAPE restores exact camera transform and FOV.
+	var land_fov_before: float = vm.view.camera.fov
+	var land_xform_before: Transform3D = vm.view.camera.global_transform
+	check.call(ex.enter(), "Re-enter Planetarium from landscape")
+	vm._atlas_panel.open()
+	ex.set_markers_mode("names")
+	ex.select_target("planet:jupiter", true)
+	ex.az_deg = 45.0
+	ex.el_deg = 55.0
+	ex.fov_deg = 32.0
+	ex.update_camera(0.0)
+	ex.exit(true)
+	check.call(not ex.active and not vm._atlas_open() and guide.target_id.is_empty()
+		and absf(vm.view.camera.fov - land_fov_before) < 0.05
+		and vm.view.camera.global_transform.origin.distance_to(land_xform_before.origin) < 0.05
+		and w._toolbar.visible,
+		"Exit to landscape overview restores camera, FOV, HUD and closes atlas/target")
+
+	# Leaving Planetarium from CAB restores cab mode/camera/HUD if a vehicle exists.
+	var saved_cam_mode: int = vm.mode
+	vm.set_mode(ViewMode.CAB)
+	await runner.process_frame
+	if vm.mode == ViewMode.CAB:
+		var cab_fov_before: float = vm.view.camera.fov
+		var cab_origin_before: Vector3 = vm.view.camera.global_transform.origin
+		if ex.enter():
+			vm._atlas_panel.open()
+			ex.set_markers_mode("symbols")
+			ex.select_target("star:hr424", false)
+			ex.fov_deg = 30.0
+			ex.update_camera(0.0)
+			ex.exit(true)
+			check.call(not ex.active and vm.mode == ViewMode.CAB and not vm._atlas_open()
+				and absf(vm.view.camera.fov - cab_fov_before) < 0.05
+				and vm.view.camera.global_transform.origin.distance_to(cab_origin_before) < 0.25
+				and w._toolbar.visible,
+				"Exit to cab restores cab mode, camera, FOV, HUD and closes atlas/target")
+	vm.set_mode(saved_cam_mode)
+	await runner.process_frame
 
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers
