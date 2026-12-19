@@ -27,6 +27,13 @@ strip. Outputs (sRGB PNG) go to data/astronomy/telescope/:
 Usage:
     python tools/astronomy/build_telescope_assets.py
         [--src-dir %TEMP%\\vlacky-ive1-src] [--output-dir data/astronomy/telescope]
+
+Godot import settings (data/astronomy/telescope/*.png.import, checked
+in): VRAM compression + mipmaps like the other telescope textures,
+EXCEPT uranus.png, which stays lossless (compress/mode=0) with
+mipmaps: ETC2/BPTC visibly bands its near-uniform aqua gradient
+(concentric block rings at the pole in the detail view), while
+Neptune's gradient survives compression cleanly.
 """
 
 import argparse
