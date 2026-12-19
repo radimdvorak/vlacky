@@ -720,3 +720,7 @@ Detailed per-model observations and aggregate local telemetry (`tools/agent-metr
 ## AI workflow update (2026-12-18)
 
 Helium worker preference, against `c1364192` (`context_metrics.py --cut new`, bytes): lead 25,095 to 25,116 (+21); worker 11,970 (unchanged).
+
+## AI workflow update (2026-12-19)
+
+Bilingual player guide rule (`docs/hrani.md` + `docs/how-to-play.md`), against `0d5d1935` (`context_metrics.py --cut new`, bytes): lead 25,116 to 25,281 (+165); worker 11,970 to 12,080 (+110).
