@@ -9,7 +9,7 @@ extends RefCounted
 ## Why a separate file instead of extending planets.gd: planets.gd is
 ## the tested Etapa III contract for positions and visual magnitudes
 ## of all seven planets. Disc geometry is telescope-only add-on data
-## for the five bright planets, so it lives here and consumes the
+## for the seven planets, so it lives here and consumes the
 ## public planet_state Dictionary as its single ephemeris source --
 ## planets.gd behaviour is unchanged.
 ##
@@ -17,8 +17,11 @@ extends RefCounted
 ## in the NAIF generic PCK (pck00010.tpc, IAU 2009 rotation models --
 ## the same models JPL Horizons uses for quantities 14/17/32): pole
 ## RA/Dec at J2000.0 with linear rates per Julian century of TT, and
-## equatorial/polar radii in km. Saturn's ring outer radius is the
-## outer edge of the A ring, 136775 km from Saturn's centre.
+## equatorial/polar radii in km. Neptune's pole carries the WGCCRE
+## periodic terms (RA +0.70 sin N, Dec -0.51 cos N with
+## N = 357.85 + 52.316 T deg, T in Julian centuries TT) on top of its
+## PCK constants. Saturn's ring outer radius is the outer edge of
+## the A ring, 136775 km from Saturn's centre.
 ##
 ## Dictionary contract of disc_state (stable API for the telescope
 ## renderer): body_key, jd_utc, jd_tt, range_au / range_km
@@ -60,6 +63,8 @@ const POLES := {
 	"mars": [317.68143, -0.1061, 52.88650, -0.0609],
 	"jupiter": [268.056595, -0.006499, 64.495303, 0.002413],
 	"saturn": [40.589, -0.036, 83.537, -0.004],
+	"uranus": [257.311, 0.0, -15.175, 0.0],
+	"neptune": [299.36, 0.0, 43.46, 0.0],
 }
 ## IAU equatorial and polar radii in km: [equatorial, polar].
 const RADII_KM := {
@@ -68,8 +73,13 @@ const RADII_KM := {
 	"mars": [3396.19, 3376.20],
 	"jupiter": [71492.0, 66854.0],
 	"saturn": [60268.0, 54364.0],
+	"uranus": [25559.0, 24973.0],
+	"neptune": [24764.0, 24341.0],
 }
-const DISC_BODIES: Array[String] = ["mercury", "venus", "mars", "jupiter", "saturn"]
+const DISC_BODIES: Array[String] = ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]
+## Neptune WGCCRE periodic pole terms: RA += amp*sin(N), Dec -= amp*cos(N),
+## N = phase + rate*T (deg, T Julian centuries TT).
+const NEPTUNE_POLE_PERIODIC := {"ra_amp_deg": 0.70, "dec_amp_deg": 0.51, "phase_deg": 357.85, "rate_deg": 52.316}
 
 
 ## J2000 pole direction (unit Vector3) of a body at TT Julian Date
@@ -80,9 +90,13 @@ static func pole_direction_j2000(body_key: String, jd_tt: float) -> Vector3:
 		return Vector3.ZERO
 	var pole: Array = POLES[body_key]
 	var t := (jd_tt - 2451545.0) / 36525.0
-	var ra := deg_to_rad(float(pole[0]) + float(pole[1]) * t)
-	var dec := deg_to_rad(float(pole[2]) + float(pole[3]) * t)
-	return SkyMath.j2000_unit_vector(ra, dec)
+	var ra_deg := float(pole[0]) + float(pole[1]) * t
+	var dec_deg := float(pole[2]) + float(pole[3]) * t
+	if body_key == "neptune":
+		var n := deg_to_rad(float(NEPTUNE_POLE_PERIODIC["phase_deg"]) + float(NEPTUNE_POLE_PERIODIC["rate_deg"]) * t)
+		ra_deg += float(NEPTUNE_POLE_PERIODIC["ra_amp_deg"]) * sin(n)
+		dec_deg -= float(NEPTUNE_POLE_PERIODIC["dec_amp_deg"]) * cos(n)
+	return SkyMath.j2000_unit_vector(deg_to_rad(ra_deg), deg_to_rad(dec_deg))
 
 
 ## Topocentric range (AU) recovered from the topocentric J2000 unit

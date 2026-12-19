@@ -528,6 +528,12 @@ def _disc_fields(row):
     }
 
 
+def _outer_disc_fields(row):
+    entry = _disc_fields(row)
+    entry["apmag"] = row["apmag"]
+    return entry
+
+
 def derived_moon_offset(moon_row, jupiter_row):
     """Tangent-plane offset of a moon from Jupiter (arcseconds) from the
     apparent places (quantity 2): dRA*cos(dec_jupiter), dDec."""
@@ -580,6 +586,44 @@ def telescope_instants():
     ]
 
 
+def discover_outer_instants(client):
+    """Near-opposition and near-conjunction instants for Uranus/Neptune
+    in 2026/2030/2031/2035 from 5-day geocentric vector sweeps
+    (2025-2035); the stored instant is 20:00 UTC on the best day."""
+    start = datetime(2025, 1, 1, tzinfo=timezone.utc)
+    stop = datetime(2035, 12, 31, tzinfo=timezone.utc)
+    epoch = julian_date_utc(datetime(2000, 1, 1, tzinfo=timezone.utc))
+
+    def jd_to_dt(jd):
+        return datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(days=jd - epoch)
+
+    sun = {jd: vec for jd, vec in client.vectors(SUN_COMMAND, start, stop, 5)}
+    found = []
+    for key, command in (("uranus", "799"), ("neptune", "899")):
+        elongs = []
+        for jd, vec in client.vectors(command, start, stop, 5):
+            sun_vec = sun.get(jd)
+            if sun_vec is None:
+                continue
+            cosang = _dot(_norm(vec), _norm(sun_vec))
+            elongs.append((jd, math.degrees(math.acos(max(-1.0, min(1.0, cosang))))))
+        for year in (2026, 2030, 2035):
+            cands = [(jd, e) for jd, e in elongs if jd_to_dt(jd).year == year]
+            jd_best, _ = max(cands, key=lambda p: p[1])
+            day = jd_to_dt(jd_best)
+            found.append((f"outer_{key}_opposition_{year}",
+                          datetime(day.year, day.month, day.day, 20, 0, tzinfo=timezone.utc),
+                          49.0, 16.0))
+        for year in (2026, 2031, 2035):
+            cands = [(jd, e) for jd, e in elongs if jd_to_dt(jd).year == year]
+            jd_best, _ = min(cands, key=lambda p: p[1])
+            day = jd_to_dt(jd_best)
+            found.append((f"outer_{key}_conjunction_{year}",
+                          datetime(day.year, day.month, day.day, 12, 0, tzinfo=timezone.utc),
+                          49.0, 16.0))
+    return found
+
+
 def fetch_telescope_position(client, label, dt, lat_deg, lon_deg):
     """Observer rows for Jupiter, its moons and the disc bodies."""
     jupiter_row = _instant_q(client, "599", "1,2,13,17,20,32",
@@ -613,12 +657,17 @@ def fetch_telescope_position(client, label, dt, lat_deg, lon_deg):
                                            dt, lat_deg, lon_deg)),
         "mars": _disc_fields(_instant_q(client, "499", "1,2,10,13,17,20,32",
                                         dt, lat_deg, lon_deg)),
+        "uranus": _outer_disc_fields(_instant_q(client, "799", "1,2,9,10,13,17,20,32",
+                                                dt, lat_deg, lon_deg)),
+        "neptune": _outer_disc_fields(_instant_q(client, "899", "1,2,9,10,13,17,20,32",
+                                                 dt, lat_deg, lon_deg)),
     }
 
 
 def run_telescope(output):
     client = Horizons()
-    instants = telescope_instants()
+    instants = telescope_instants() + discover_outer_instants(client)
+    instants.sort(key=lambda item: item[1])
     print(f"{len(instants)} telescope instants; fetching observer rows ...")
     positions = []
     for label, dt, lat, lon in instants:
