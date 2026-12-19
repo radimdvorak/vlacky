@@ -20,7 +20,7 @@ Klidná hra pro děti na volné stavění železnice, silnic a krajiny. Nejsou t
 - Automatické semafory pro auta a chodce na křižovatkách se třemi a čtyřmi rameny.
 - Domečky, zahrady, hřiště, potoky a jezírka; roční období (i s automatickým střídáním), počasí, ráno, den, večer a noc (i automaticky plynoucí) se skutečnými hvězdami, Mléčnou dráhou, planetami, Sluncem a Měsícem s fázemi.
 - 3D pohled na krajinu, z kabiny vozidla i za postavičkami; postavičky a zvířátka v něm chodí a hýbou nohama.
-- Pozorování noční oblohy ve 3D: obrázky souhvězdí na skutečných hvězdách, kompas a dalekohled na Měsíc, planety i Plejády.
+- Pozorování noční oblohy ve 3D: obrázky souhvězdí na skutečných hvězdách, kompas, dalekohled na Měsíc, planety i Plejády a obrázkový atlas, který objekt na obloze sám najde.
 - Zpět/Znovu u každé úpravy a automatické ukládání.
 - Nastavení pro rodiče (zvuk, aktualizace, hlášení chyb, posílání světů) je chráněné podržením tlačítka a odesílání je ve výchozím stavu vypnuté.
 
@@ -202,7 +202,7 @@ Kód, grafika i hudba jsou pod licencí [MIT](LICENSE). Ikony [Tabler Icons](htt
 - Automatic vehicle and pedestrian traffic lights at three- and four-way junctions.
 - Houses, gardens, playgrounds, streams and ponds; seasons (including automatic changes), weather, morning, day, evening and night (including automatically passing time) with real stars, the Milky Way, planets, the Sun and the Moon with its phases.
 - A 3D view of the landscape, from the vehicle cab or behind the figures; the figures and little animals walk in it and move their legs.
-- Night-sky observation in 3D: constellation pictures on real stars, a compass and a telescope for the Moon, planets and the Pleiades.
+- Night-sky observation in 3D: constellation pictures on real stars, a compass, a telescope for the Moon, planets and the Pleiades, and a picture atlas that finds an object in the sky for you.
 - Undo/Redo for every edit and automatic saving.
 - Settings for parents (sound, updates, error reporting, world sharing) are protected by holding the button, and sending is off by default.
 

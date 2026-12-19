@@ -4,6 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Při pozorování oblohy přibyl obrázkový atlas: ťukni vlevo na tlačítko s planetou a dole se ukáže Slunce, všech osm planet v pořadí od Slunce, Měsíc, Polárka a Plejády. Ťuknutím na obrázek se pohled sám pomalu otočí tam, kde objekt je. Obrázek oka, obzoru nebo mráčku napoví, jestli je právě vidět.
+- Z atlasu jde planetu, Měsíc, Polárku i Plejády rovnou otevřít v dalekohledu. Na Slunce se dalekohledem nikdy nedíváme – atlas na to upozorní.
+- Když objekt zrovna vidět není, tlačítko s hodinami najde dobrou chvíli k pozorování. Obloha se na ni přesune, až když na ni ťukneš.
+- Nové tlačítko se Saturnem zakroužkuje viditelné planety, Měsíc, Polárku a Plejády přímo na obloze, dalším ťuknutím přidá i jejich jména. Kompas ukazuje směr k vybranému objektu.
+
 ## [0.43.0] – 2026-12-19
 
 Postav automatické semafory pro auta i chodce a prohlédni si oblohu v libovolný den.

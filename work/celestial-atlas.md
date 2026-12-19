@@ -82,7 +82,7 @@ Left column above the back arrow: **atlas** (planet pictures) and **markers** (S
 
 ### 4.3 Markers
 
-Gold ring (planets), silver ring (Moon), dashed light-blue ring (Pleiades), small compass star (Polaris), warm rayed ring (Sun). Only objects with status `visible` get a marker; the selected target also gets one when `faint` or `telescope_only`, drawn thinner. Nothing below the horizon or behind the camera. Ring radius = apparent radius + a margin, with a minimum. No blinking, no glow; one 0.35 s settle when selected.
+Gold ring (planets), silver ring (Moon), dashed light-blue ring (Pleiades), small compass star (Polaris), warm rayed ring (Sun). Only objects with status `visible` get a marker; the selected target also gets one when `faint` or `telescope_only`, drawn thinner. With markers off, only the selected target is ringed, and only while the shelf is open, so that the child sees which dot was found. Nothing below the horizon or behind the camera. Ring radius = apparent radius + a margin, with a minimum. No blinking, no glow; one 0.35 s settle when selected.
 
 Labels have a fixed order of candidate sides and keep their side until it collides (hysteresis), so they do not jump while the sky turns. Markers fade in after the telescope closes.
 
@@ -102,7 +102,7 @@ The existing disc shows the target as a coloured dot on its rim (hollow below th
 
 ### 4.7 Good time
 
-Geometry and visibility are evaluated for the displayed civil day from now on, then at most 60 following days, in 20-minute steps, spread over frames with a time budget. A candidate must be visible both with the real Sun altitude and with the pinned altitude of the manual phase the game would land in. Weather is not changed and is not predicted: the search assumes a clear sky. The result is only offered (Moon/clock picture + date and time); the sky moves only after the child taps it, as one undoable step.
+Geometry and visibility are evaluated for the displayed civil day from now on, then at most 60 following days, in 20-minute steps, on a `WorkerThreadPool` task with its own copy of the inputs (slicing over frames would take tens of seconds on the A7). It can be cancelled, and a result for another target or date is dropped. A candidate must be visible both with the real Sun altitude and with the pinned altitude of the manual phase the game would land in. Weather is not changed and is not predicted: the search assumes a clear sky. The result is only offered (Moon/clock picture + date and time); the sky moves only after the child taps it, as one undoable step.
 
 ## 5. Out of scope
 

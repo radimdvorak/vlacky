@@ -104,3 +104,10 @@ k mapě lroc_color_poles_1k.jpg, z níž vychází moon_surface_512.png.
 Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
 Visualization Studio. Úprava pro hru Vláčky: překódování 2048×1024 do PNG
 beze změny rozměrů. Podrobnosti: data/astronomy/telescope/TELESCOPE_MANIFEST.json.
+
+Obrázky atlasu oblohy
+data/astronomy/atlas/mercury.png, venus.png, mars.png, jupiter.png a saturn.png
+jsou zmenšené odvozeniny výše uvedených map Solar System Scope (INOVE), CC BY 4.0.
+moon.png je odvozenina mapy NASA SVS (public domain). pleiades.png je vykreslen
+z dat HYG Database v4.1 (CC BY-SA 4.0). Ostatní obrázky jsou vlastní dílo.
+Přehled zdrojů a kontrolní součty: data/astronomy/atlas/ATLAS_MANIFEST.json.
