@@ -14,6 +14,7 @@ const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 
 const ATLAS_TEX_DIR := "res://data/astronomy/atlas/"
 const REFRESH_INTERVAL_MSEC := 200
+const REFRESH_ONE_MAX_JD := 60.0 / 86400.0
 const BATCH_INTERVAL_JD := 60.0 / 86400.0
 const BATCH_MIN_INTERVAL_MSEC := 250
 const BATCH_JUMP_JD := 3600.0 / 86400.0
@@ -41,6 +42,11 @@ var _last_refresh_msec := -1000000
 var _last_refresh_jd := NAN
 var _last_refresh_weather := ""
 var _last_refresh_phase := ""
+var _last_one_id := ""
+var _last_one_msec := -1000000
+var _last_one_jd := NAN
+var _last_one_lat := NAN
+var _last_one_lon := NAN
 var _resolve_basis_inv := Basis.IDENTITY
 var _resolve_has_basis := false
 var _resolve_lat := NAN
@@ -191,6 +197,58 @@ func refresh(sky, atlas_open: bool, force := false) -> bool:
 	return true
 
 
+## Throttled single-object resolve for telescope tracking (moon, Polaris,
+## M45). Reuses live Sun/Moon/basis from AstronomicalSky and skips planet
+## ephemeris completely. Runs at most every REFRESH_INTERVAL_MSEC wall ms
+## or immediately when sky time moves >= REFRESH_ONE_MAX_JD (e.g. 144x auto
+## day or a time jump) so moving bodies like the Moon never drift off aim
+## and horizon setting still updates live.
+func refresh_one(id: String, sky, force := false) -> bool:
+	if id.is_empty() or sky == null or sky.state == null:
+		return false
+	if id not in ["moon", "star:hr424", "cluster:m45"]:
+		return false
+	var snap: Dictionary = sky.atlas_context()
+	var jd := float(snap.get("jd_utc", NAN))
+	if not is_finite(jd):
+		return false
+	var lat := float(snap.get("lat_deg", 49.0))
+	var lon := float(snap.get("lon_deg", 16.0))
+	var now := Time.get_ticks_msec()
+	var same_id := id == _last_one_id
+	var stale_sky := not is_finite(_last_one_jd) or absf(jd - _last_one_jd) >= REFRESH_ONE_MAX_JD \
+		or absf(lat - _last_one_lat) > 1.0e-9 or absf(lon - _last_one_lon) > 1.0e-9
+	var fresh_full := states_by_id.has(id) and is_finite(_last_refresh_jd) \
+		and absf(jd - _last_refresh_jd) < REFRESH_ONE_MAX_JD \
+		and absf(lat - _resolve_lat) <= 1.0e-9 and absf(lon - _resolve_lon) <= 1.0e-9 \
+		and now - _last_refresh_msec < REFRESH_INTERVAL_MSEC
+	if not force and ((same_id and not stale_sky and states_by_id.has(id) and now - _last_one_msec < REFRESH_INTERVAL_MSEC) or fresh_full):
+		return false
+	var ctx := CelestialResolver.context_live(snap, [])
+	var st := CelestialResolver.resolve_one(id, ctx, {"body_key": "_skip_planets"})
+	if st.is_empty():
+		return false
+	states_by_id[id] = st
+	resolve_calls += 1
+	_last_one_id = id
+	_last_one_msec = now
+	_last_one_jd = jd
+	_last_one_lat = lat
+	_last_one_lon = lon
+	_last_refresh_jd = jd
+	# Mark full 12-object list stale so leaving the telescope refreshes all objects.
+	_last_refresh_msec = -1000000
+	_resolve_lat = lat
+	_resolve_lon = lon
+	_resolve_basis_inv = SkyMath.celestial_to_world_basis(SkyMath.lst_rad(jd, lon), deg_to_rad(lat)).transposed()
+	_resolve_has_basis = true
+	_live_jd = jd
+	_live_lat = lat
+	_live_lon = lon
+	_live_delta_basis = Basis.IDENTITY
+	return true
+
+
 ## Updates the per-frame diurnal rotation delta from the last 5 Hz resolve
 ## basis to the live sky JD/lat/lon so markers, compass dots, glide, taps
 ## and the telescope hook move smoothly even at 144x automatic day speed.
@@ -288,6 +346,9 @@ func reset_on_exit() -> void:
 	_batch_jd = NAN
 	_last_refresh_jd = NAN
 	_last_refresh_msec = -1000000
+	_last_one_id = ""
+	_last_one_msec = -1000000
+	_last_one_jd = NAN
 	_resolve_has_basis = false
 	_resolve_basis_inv = Basis.IDENTITY
 	_live_jd = NAN

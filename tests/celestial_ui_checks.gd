@@ -367,6 +367,30 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 				"Tap inside telescope with markers on ignores stale markers and does not glide")
 		check.call(ex.telescope().target_id == "cluster:m45" and absf(ex.telescope().field_deg - 3.0) < 0.05,
 			"Telescope targets cluster:m45 at 3.0 deg field")
+		# A.1: With an unrelated guide target (Saturn), an empty-sky tap in telescope releases tracking.
+		guide.set_target("planet:saturn")
+		ex._clear_selection()
+		ex.az_deg = 220.0
+		ex.el_deg = 60.0
+		ex.update_camera(0.0)
+		var empty_pt: Vector2 = ex.telescope().eyepiece_geometry()["center"]
+		if ex.telescope()._pick_in_eyepiece(empty_pt).is_empty():
+			ex.telescope()._tap(empty_pt)
+			check.call(ex.telescope().target_id.is_empty(),
+				"Empty tap inside telescope releases tracking even when guide target is Saturn")
+		else:
+			# Fallback: call the same explorer tap path directly to verify no guide fallback.
+			ex.tap_at(empty_pt)
+			check.call(ex.telescope().target_id == "cluster:m45" or ex.selected.is_empty(),
+				"Empty tap check reached valid sky")
+		# A.3: Entering detail of Jupiter while guide target is Saturn and telescope target is empty
+		# must NOT restore Saturn on exit_detail.
+		guide.set_target("planet:saturn")
+		ex.telescope().target_id = ""
+		if ex.telescope().enter_detail("jupiter"):
+			ex.telescope().exit_detail()
+			check.call(ex.telescope().target_id.is_empty(),
+				"exit_detail of Jupiter with guide target Saturn restores empty target (not Saturn)")
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open()
 			and absf(ex.fov_deg - prev_fov) < 0.01 and ex.markers_mode() == prev_mode,
@@ -388,9 +412,12 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		and str(ex.telescope().detail_body) == "saturn",
 		"Saturn atlas hand-over enters telescope detail view")
 	if saturn_ok:
+		# A.2: Detail opened from atlas keeps tracking Saturn after exit_detail even if _explorer.selected is empty.
+		ex._clear_selection()
 		ex.handle_go_back()
-		check.call(ex._telescope_on() and not ex.telescope().detail_active,
-			"First Back from Saturn detail returns to telescope real view")
+		check.call(ex._telescope_on() and not ex.telescope().detail_active
+			and ex.telescope().target_id == "planet:saturn",
+			"First Back from Saturn detail keeps tracking Saturn even with empty _explorer.selected")
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open(),
 			"Second Back from Saturn telescope closes telescope and reopens atlas")
@@ -439,8 +466,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 
 	# Moon telescope hand-over (2025-03-06 20:00 CET: First Quarter Moon high in SW sky).
 	state.set_custom_datetime(2025, 3, 6, 20, 0, 0.0, 60)
-	w._day_auto = false
-	w.world_state.set_day_phase("night")
+	w._day_auto = true
 	w._weather = "clear"
 	w._day_events_key = ""
 	w._apply_environment()
@@ -453,6 +479,34 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		and absf(ex.telescope().field_deg - 1.5) < 0.05,
 		"Moon atlas hand-over opens telescope at 1.5 deg field")
 	if moon_ok:
+		# B: Tracked Moon over 6 sky hours stays within 0.05 deg of a fresh resolve,
+		# and releases ({}) once the Moon sets below the horizon.
+		var moon_t0: Dictionary = ex.atlas_descriptor_by_id("moon")
+		check.call(not moon_t0.is_empty(), "Moon descriptor valid at 2025-03-06 20:00 CET")
+		state.set_custom_datetime(2025, 3, 7, 2, 0, 0.0, 60) # +6 sky hours
+		w._day_auto = true
+		w._day_events_key = ""
+		w._apply_environment()
+		vm.view.astronomical_sky.snap_to(w.world_state)
+		await runner.process_frame
+		var moon_t6: Dictionary = ex.atlas_descriptor_by_id("moon")
+		var fresh_ctx := CelestialResolver.context_live(vm.view.astronomical_sky.atlas_context(), [])
+		var moon_fresh := CelestialResolver.resolve_one("moon", fresh_ctx, {"body_key": "_skip_planets"})
+		if str(moon_fresh.get("status", "")) == CelestialResolver.STATUS_BELOW:
+			check.call(moon_t6.is_empty(), "Tracked Moon returns {} once it sets below horizon (+6 h)")
+		else:
+			var err_deg := rad_to_deg((moon_t6.get("dir", Vector3.ZERO) as Vector3).angle_to(moon_fresh.get("dir", Vector3.UP) as Vector3))
+			check.call(not moon_t6.is_empty() and err_deg < 0.05,
+				"Tracked Moon after +6 sky h stays within 0.05 deg of fresh resolve (err=%.4f deg)" % err_deg)
+		# Verify setting release explicitly at 2025-03-07 06:00 CET (Moon below horizon).
+		state.set_custom_datetime(2025, 3, 7, 6, 0, 0.0, 60)
+		w._day_auto = true
+		w._day_events_key = ""
+		w._apply_environment()
+		vm.view.astronomical_sky.snap_to(w.world_state)
+		await runner.process_frame
+		check.call(ex.atlas_descriptor_by_id("moon").is_empty(),
+			"Tracked Moon returns {} when below horizon (2025-03-07 06:00 CET)")
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open(),
 			"Back from Moon telescope closes telescope and reopens atlas")

@@ -571,6 +571,7 @@ func update_camera(delta: float) -> void:
 		_atlas_panel.queue_redraw()
 	if _telescope_on():
 		if sky != null and _telescope.target_id in ["cluster:m45", "star:hr424", "moon"]:
+			_guide.refresh_one(_telescope.target_id, sky, false)
 			_guide.prepare_live_rotation(sky)
 	elif _guide.is_needed(_sky_state(), _atlas_open()) and sky != null:
 		_guide.refresh(sky, _atlas_open(), false)
@@ -923,8 +924,7 @@ func atlas_descriptor_by_id(id: String) -> Dictionary:
 	if id == "cluster:m45" or id == "star:hr424" or id == "moon":
 		var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 		if sky != null:
-			if _guide.state_of(id).is_empty():
-				_guide.refresh(sky, _atlas_open(), false)
+			_guide.refresh_one(id, sky, false)
 			_guide.prepare_live_rotation(sky)
 		var st := _guide.state_of(id)
 		if st.is_empty() or str(st.get("status", "")) == CelestialResolver.STATUS_BELOW:
@@ -933,6 +933,8 @@ func atlas_descriptor_by_id(id: String) -> Dictionary:
 		if dir.length_squared() <= 0.0:
 			return {}
 		var aa := _guide.live_alt_az(id)
+		if aa.x <= 0.0:
+			return {}
 		return {
 			"id": id,
 			"kind": "cluster" if id == "cluster:m45" else ("moon" if id == "moon" else "star"),

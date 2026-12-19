@@ -129,6 +129,7 @@ var eph_computations := 0
 var faint_rebuilds := 0
 
 var _explorer: Node
+var _pre_detail_target_id := ""
 var _prev_fov_deg := 60.0
 var _prev_moon_multiplier := 1.0
 var _built := false
@@ -288,6 +289,7 @@ func open(target_override := "", field_override := -1.0) -> bool:
 	else:
 		_restore_textures()
 	_prev_fov_deg = _explorer.fov_deg
+	_pre_detail_target_id = ""
 	detail_active = false
 	detail_body = ""
 	field_deg = clampf(field_override, FIELD_MIN_DEG, FIELD_MAX_DEG) if field_override > 0.0 else FIELD_DEFAULT_DEG
@@ -331,6 +333,7 @@ func close() -> void:
 	active = false
 	detail_active = false
 	detail_body = ""
+	_pre_detail_target_id = ""
 	cancel_pointer()
 	_explorer.fov_deg = _prev_fov_deg
 	var sky = _sky()
@@ -1301,6 +1304,8 @@ func _maybe_rebuild_faint(aim: Vector3, force := false) -> void:
 func enter_detail(body: String) -> bool:
 	if not active or body not in DISC_BODIES:
 		return false
+	if not detail_active:
+		_pre_detail_target_id = "" if target_id == "sun" else target_id
 	detail_active = true
 	detail_body = body
 	target_id = "planet:" + body
@@ -1318,10 +1323,9 @@ func exit_detail() -> void:
 		return
 	detail_active = false
 	detail_body = ""
-	var sel_id := str(_explorer.selected.get("id", ""))
-	if sel_id.is_empty() and _explorer.has_method("guide") and _explorer.guide() != null:
-		sel_id = str(_explorer.guide().target_id)
-	target_id = "" if sel_id == "sun" else sel_id
+	var restored := _pre_detail_target_id
+	_pre_detail_target_id = ""
+	target_id = "" if restored == "sun" else restored
 	_faint_built_vfov = 0.0
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
@@ -1656,8 +1660,6 @@ func _tap(point: Vector2) -> void:
 		return
 	_explorer.tap_at(point)
 	var sel_id := str(_explorer.selected.get("id", ""))
-	if sel_id.is_empty() and _explorer.has_method("guide") and _explorer.guide() != null:
-		sel_id = str(_explorer.guide().target_id)
 	target_id = "" if sel_id == "sun" else sel_id
 
 
