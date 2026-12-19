@@ -14,7 +14,7 @@ A pre-reader who knows the planets and roughly their order finds them in the rea
 | Sun | `SunMoon.sun_state` | disc | iris closes within 8° (`sky_telescope.gd` `sun_blocks_aim`) | catalog + orientation only |
 | Moon | `SunMoon.moon_state` | disc with phase | real view, 2K texture | full support |
 | Mercury, Venus, Mars, Jupiter, Saturn | `Planets.all_planets` | point (`PlanetLayer`) | true disc + stylized detail | full support |
-| Uranus, Neptune | `Planets.all_planets(include_outer = true)` | never | no disc, no texture | position only, telescope "not supported" |
+| Uranus, Neptune | `Planets.all_planets(include_outer = true)` | never (telescope-only) | true disc + stylized detail; in the true view also a star-like point in the planet's tint (the disc is ~1 px) | full support via the telescope; status `telescope_only` when the telescope shows them, else `faint` |
 | Earth | – | – | – | list entry "our home" |
 | Polaris | star catalog, HR 424 | star | real view | find + telescope |
 | Pleiades | stars within 1° of J2000 56.85°, +24.117° | stars | real view, 24 stars to mag 8 at a 3° field | find + telescope |
@@ -48,7 +48,7 @@ Rules:
 
 ### 3.1 Catalog entry
 
-`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now). Field values: 1.5 for Moon, Polaris and the (blocked) Sun, 3.0 for the Pleiades, 0.8 for the five `detail` planets — used when the atlas hands a planet over; the strongest magnification that keeps the full eyepiece (below it the camera FOV floor shrinks the porthole and the planet gets no bigger); the regular telescope button keeps the 1.5 default.
+`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now). Field values: 1.5 for Moon, Polaris and the (blocked) Sun, 3.0 for the Pleiades, 0.8 for the seven `detail` planets — used when the atlas hands a planet over; the strongest magnification that keeps the full eyepiece (below it the camera FOV floor shrinks the porthole and the planet gets no bigger); the regular telescope button keeps the 1.5 default.
 
 ### 3.2 Object state
 
@@ -59,7 +59,7 @@ Rules:
 | `visible` | above the horizon and the game draws it clearly | open eye |
 | `faint` | above the horizon, washed out by twilight, daylight, Moon, weather or haze | half-closed eye, cloud when weather is the reason |
 | `below` | below the horizon | object under a horizon line |
-| `telescope_only` | above the horizon, never visible to the naked eye (Uranus, Neptune) | small telescope; crossed because the game cannot show it yet |
+| `telescope_only` | above the horizon, never visible to the naked eye (Uranus, Neptune), and the telescope shows it under the one shared rule (`SkyVisibility.outer_planet_telescope_shown`: astronomical mode, planets on, past the planet gate, clear of the Moon and the Sun cone, inside the telescope magnitude limit min(8, naked-eye limit + 2) with live sky/weather/moonlight) | small plain telescope |
 | `home` | Earth | house |
 
 Being above the horizon is never presented as being visible.
@@ -98,7 +98,7 @@ One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any
 
 ### 4.5 Telescope
 
-Planets open the stylized detail directly (the reward for a child). In the true view a round rim toggle (≥ 64 px, NE rim spot: the planet's atlas picture with a magnifier-plus) appears when a detail planet is tracked or nearest inside the field; in the detail the same spot shows a magnifier-minus button back to the true view. It is hidden while the iris is closed or the planet is below the horizon. Back from a detail opened straight from the atlas goes to the sky with the atlas open (no stop at the dot); Back from a detail entered from the true view (tap, pinch or toggle) returns there — Escape and Android Back take the same steps. The atlas hand-over field is the derived full-eyepiece limit (0.8° in landscape from the eyepiece geometry): zooming out widens it, and for a tracked detail planet zooming in past that limit enters the detail (below it the porthole only shrinks); all other targets keep the 0.4° minimum. The true view itself stays astronomically exact. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard — detail entry is refused (without side effects) when the planet itself sits inside the iris cone, whatever the current aim, and opens when the planet is clear of it. Marker mode is untouched by the telescope.
+Planets open the stylized detail directly (the reward for a child). In the true view a round rim toggle (≥ 64 px, NE rim spot: the planet's atlas picture with a magnifier-plus) appears when a detail planet is tracked or nearest inside the field; in the detail the same spot shows a magnifier-minus button back to the true view. It is hidden while the iris is closed or the planet is below the horizon. Back from a detail opened straight from the atlas goes to the sky with the atlas open (no stop at the dot); Back from a detail entered from the true view (tap, pinch or toggle) returns there — Escape and Android Back take the same steps. The atlas hand-over field is the derived full-eyepiece limit (0.8° in landscape from the eyepiece geometry): zooming out widens it, and for a tracked detail planet zooming in past that limit enters the detail (below it the porthole only shrinks); all other targets keep the 0.4° minimum. The true view itself stays astronomically exact. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune behave exactly like the other planets (detail, toggle, tracking) under the shared telescope rule of §3.2; the telescope button is enabled only when the rule shows them, and in the true view each also gets a constant-pixel star-like point in its own tint next to the ~1 px true disc. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard — detail entry is refused (without side effects) when the planet itself sits inside the iris cone, whatever the current aim, and opens when the planet is clear of it. Marker mode is untouched by the telescope.
 
 ### 4.6 Compass
 
@@ -112,7 +112,7 @@ The press itself is bound to what the button showed when the finger went down: a
 
 ## 5. Out of scope
 
-New simulations, more deep-sky objects, planetary moons as targets, voice, travel, tasks, discs of Uranus and Neptune in the telescope.
+New simulations, more deep-sky objects, planetary moons as targets, voice, travel, tasks.
 
 ## 6. Work split
 
