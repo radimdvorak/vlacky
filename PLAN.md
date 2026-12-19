@@ -30,8 +30,7 @@ Only open tasks and ideas. Finished features are in the [README](README.md), rel
      - more pronounced Saturn rings in `standard`;
      - some illustrations almost disappear in winter snowfall, because snowfall strongly dims the stars.
   5. **Moto G73, cab:** P95 about 37 ms, above the limit of 33.3 ms. It was the same already in 0.40.0, optimize separately. Planetarium and telescope meet the limit on G73 (measured at the revision before finalization). G73 was not measured at the final revision 0.41.0, so a short check remains, including `eyepiece_bright` in `standard`. Since VIII-E, `-ReuseInstalled` verifies the SHA-256 of the installed APK; the “different APK → install” branch remains to be tried on a device.
-  6. **Celestial Atlas (finished on branch `feature/celestial-atlas`, waits for the user's assessment and merge):** picture atlas of the Sun, Moon, planets, Polaris and the Pleiades, sky markers, turning to an object, telescope hand-over, compass target and a good observing time ([work/celestial-atlas.md](work/celestial-atlas.md)).
-  7. **Stage V – Sky Events:** shooting stars and meteor showers with real radiants, planetary conjunctions, lunar/solar eclipses and gentle optional notifications.
+  6. **Stage V – Sky Events:** shooting stars and meteor showers with real radiants, planetary conjunctions, lunar/solar eclipses and gentle optional notifications.
 - **Precipitation intensity:** an option to set the intensity of rain / snowfall.
 
 ## Known bugs
