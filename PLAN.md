@@ -137,6 +137,11 @@ Gradually, try each step before the next:
 - The fixture builds a 2×3 grid with six unsignalized junctions and six zebras, then starts 20 cars, four buses and five trains. A stall means an active car stays within 20 map units for over 40 simulated seconds. Inspect the `TL_BENCH` output, especially `liveness.longest_wait` and `stalled_now`. On the recorded baseline the queue formed near the middle junction at `(1248, 1254)` in 2/2 runs, with 10 vehicles still stuck at 240 s and a longest wait of 225.3 s. The feature branch reproduced it in 1/2 runs with the signals off. See `long_liveness_240s` in the [raw PC results](work/benchmarks/traffic-lights-pc-2026-12-18.json).
 - Isolate the reservation or queue cycle, reduce it to a deterministic regression case, and verify recovery on an unsignalized layout while preserving collision clearance.
 
+### Hairpin and bus deadlock in RoadsStress
+
+- Reproduce with `tools/simulate_play.ps1 -Profile RoadsStress -Seeds 202612193 -Steps 30`. The nightly job reported `car_stalled` at step 20 with an active bus on road 8 held within 20 px for 40 s. A local replay at `783c0ad4` and a fresh run at `22457988` reached the same failure and vehicle states. The [nightly run](https://github.com/radimdvorak/vlacky/actions/runs/50426578097) retains the original replay and state.
+- The bus and a car on the short hairpin of road 2 block each other where their lanes pass close without a shared junction. A detached car nearby does not cause the blockage. The STOP rule prevents early recovery, and a diagnostic bypass showed a separate turn-clearance sampling issue. Design a recovery or geometry correction with a minimized regression, preserving the STOP checks and `TURN_GAP = 19`.
+
 ## Trucks and crates
 
 1. **Truck with a flatbed** (Silnice (Road) menu): 2–3 crates, the child loads and unloads them by hand into a standing vehicle. Longer and slower, does not overtake, does not drive into car parks; counts toward the limit of 32 vehicles. Spacing and bends according to length, selection in the 3D cab, crates visible on the bed, seasons and LOD.
