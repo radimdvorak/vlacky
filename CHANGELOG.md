@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Jaro, léto a podzim mají mnohem víc hudby: v každém období se teď střídá 11 až 12 klidných skladeb místo čtyř a šest nových přibylo i do celoročního seznamu. Zimní a vánoční hudba zůstává stejná.
+
 ## [0.44.0] – 2026-12-19
 
 Najdi planety v obrázkovém atlasu, nech si je ukázat na obloze a prohlédni si je zblízka v dalekohledu.

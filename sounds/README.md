@@ -46,14 +46,36 @@ details in *Zvuk → Hudba a licence* (the menu path Sound → Music and licence
 | `oh-christmas-tree` | Oh, Christmas Tree | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100366) |
 | `deck-the-halls` | Deck the Halls (Christmas Song) | Dizzy Crow | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [OpenGameArt](https://opengameart.org/content/deck-the-halls-christmas-song-203) |
 | `its-snowtime` | IT'S SNOWTIME: A Free Festive Music Loop | Fablefly Music | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [fablefly-music.itch.io](https://fablefly-music.itch.io/its-snowtime) |
+| `cherry-blossom` | Cherry Blossom | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100382) |
+| `morning` | Morning | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300003) |
+| `water-droplets` | Water Droplets on the River | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100427) |
+| `ranz-des-vaches` | Ranz des Vaches | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100676) |
+| `forest-and-trees` | The Forest and the Trees | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100766) |
+| `somewhere-sunny` | Somewhere Sunny (ver 2) | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100567) |
+| `sunflower-field` | Champ de tournesol | Komiku | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [loyaltyfreakmusic.com](https://loyaltyfreakmusic.com/music/time-for-adventure-vol-1/) |
+| `red-hair-blue-sky` | Red Hair, Blue Sky | Monplaisir | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [loyaltyfreakmusic.com](https://loyaltyfreakmusic.com/music/relaxing-ukulele/) |
+| `beach-party` | Beach Party | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100613) |
+| `evening` | Evening | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN2300002) |
+| `midnight-tale` | Midnight Tale | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1900004) |
+| `windswept` | Windswept | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100757) |
+| `autumn-day` | Autumn Day | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100765) |
+| `clear-air` | Clear Air | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100626) |
+| `light-thought` | Light Thought var 1 | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1200006) |
+| `country-side` | Another day in the country side | Komiku | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [loyaltyfreakmusic.com](https://loyaltyfreakmusic.com/music/the-adventure-goes-on-vol-2/) |
+| `grand-village` | Le Grand Village | Komiku | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/legalcode) | [loyaltyfreakmusic.com](https://loyaltyfreakmusic.com/music/time-for-adventure-vol-1/) |
+| `heartwarming` | Heartwarming | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1100207) |
+| `teddy-bear-waltz` | Teddy Bear Waltz | Kevin MacLeod (incompetech.com) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/legalcode) | [incompetech.com](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1700064) |
 
-Edits (for all the taken-over tracks): conversion to Ogg Vorbis and unified loudness. For the eight files by Kevin MacLeod we also removed the unused video track (Theora) by re-wrapping without re-encoding the audio. The sources and licence links are also in the catalogue `scripts/music_catalog.gd`.
+Edits (for all the taken-over tracks): conversion to Ogg Vorbis and unified loudness. For the eight winter and advent files by Kevin MacLeod we also removed the unused video track (Theora) by re-wrapping without re-encoding the audio. The sources and licence links are also in the catalogue `scripts/music_catalog.gd`.
 
-Conversion of all tracks: Ogg Vorbis (`libvorbis -q:a 3`), loudness unified to about −16 LUFS; the original tracks at 22,050 Hz, the new ones at 44,100 Hz because of the bright tones of the harp and bells. All `sounds/music/*.ogg` together take about 22.18 MiB.
+Conversion: Ogg Vorbis (`libvorbis -q:a 3`; the nineteen spring, summer, autumn and all-year tracks from `cherry-blossom` down use `-q:a 2` to keep the APK small), loudness unified to about −16 LUFS; the original tracks at 22,050 Hz, the new ones at 44,100 Hz because of the bright tones of the harp and bells. All `sounds/music/*.ogg` together take about 47.28 MiB.
+
+The nineteen newer tracks were converted with one constant gain per track and a true-peak limiter at about −1.4 dBFS, so their dynamics stay as recorded.
 
 ### Playlists and playback (`scripts/soundscape.gd`)
 
 - Playlists: automatic, all-year, spring, summer, autumn, winter and advent. Automatic picks the season; the whole of December in winter plays advent.
+- Spring, summer and autumn have 11 to 12 tracks each: the season's own pieces and calm general ones. The all-year list holds the eight original tracks and six general ones.
 - The seasonal track is played twice in each round, and the season starts it.
 - Advent: in each round of ten tracks, seven atmospheric and three carols.
 - The next track is loaded in the background 6 s before the end; the transition lasts 2.4 s, with an equal-power crossfade of both tracks (equal-power). If it cannot be loaded in time, the game loads the track synchronously.

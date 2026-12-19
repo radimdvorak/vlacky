@@ -1731,6 +1731,10 @@ func _music_catalog() -> void:
 	_check(references, "Every playlist refers only to catalogued tracks")
 	var advent: Dictionary = catalog.playlist("advent")
 	_check(advent.groups.size() == 2 and advent.groups[0].per_cycle == 7 and advent.groups[1].per_cycle == 3, "Advent keeps seven atmosphere pieces and three carols in every cycle")
+	var varied := true
+	for season in ["spring", "summer", "autumn"]:
+		varied = varied and catalog.playlist(season).tracks.size() >= 10
+	_check(varied, "Spring, summer and autumn each offer at least ten pieces")
 	var seasonal := true
 	for season in catalog.SEASONS:
 		seasonal = seasonal and catalog.has_playlist(season) and not catalog.playlist(season).get("boost", []).is_empty()
@@ -1808,15 +1812,16 @@ func _music_playlists() -> void:
 			sound._last = id
 	_check(not back_to_back and contained, "No list repeats a piece back to back, and a switch always lands on a piece of the chosen list")
 	sound.queue_free()
-	# Without a season piece, a shuffled list plays each of its eight pieces once before any repeat.
+	# Without a season piece, a shuffled list plays each of its pieces once before any repeat.
 	var shuffle = Main.Soundscape.new()
 	shuffle.set_clock(func(): return date)
 	shuffle.set_playlist("all_year")
 	root.add_child(shuffle)
+	var all_year: Array = catalog.playlist("all_year").tracks
 	var seen := {shuffle.current_track_id(): true}
-	for i in 7:
+	for i in all_year.size() - 1:
 		seen[shuffle._choose_next()] = true
-	_check(seen.size() == 8, "A shuffled list plays each of its pieces once before any repeats")
+	_check(seen.size() == all_year.size(), "A shuffled list plays each of its pieces once before any repeats")
 	shuffle.queue_free()
 
 
