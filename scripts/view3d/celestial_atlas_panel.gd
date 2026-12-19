@@ -167,6 +167,14 @@ func held_pointer() -> int:
 	return _pointer
 
 
+## Drops the shelf record of `pointer` when a fresh press of the
+## same index arrives on the sky, proving the earlier shelf press
+## ended without its release reaching us.
+func drop_stale_pointer(pointer: int) -> void:
+	if _pointer == pointer:
+		cancel_pointer()
+
+
 ## Pure static layout computation so tests can verify all screen sizes
 ## without needing a live window.
 static func compute_layout(viewport_size: Vector2, ui_scale: float,
@@ -429,8 +437,12 @@ func handle(event: InputEvent) -> bool:
 		# Split multi-touch: a shelf finger that goes down while a sky
 		# finger is already held makes that sky touch not a tap (the
 		# explorer drops its tap state) and activates nothing itself.
-		_press_inert = _explorer != null and _explorer.has_method("has_active_touch") \
-			and bool(_explorer.has_active_touch())
+		# Only *another* pointer blocks: this press proves any stale
+		# sky record of the same index (lost release) is gone.
+		_press_inert = _explorer != null and _explorer.has_method("has_active_touch_other") \
+			and bool(_explorer.has_active_touch_other(pointer))
+		if _explorer != null and _explorer.has_method("drop_stale_touch"):
+			_explorer.drop_stale_touch(pointer)
 		if _press_inert:
 			_press_target = ""
 			if _explorer.has_method("invalidate_tap"):

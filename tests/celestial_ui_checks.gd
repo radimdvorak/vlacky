@@ -198,6 +198,15 @@ static func _touch(index: int, pos: Vector2, pressed: bool) -> InputEventScreenT
 	return ev
 
 
+static func _mouse_btn(pos: Vector2, pressed: bool) -> InputEventMouseButton:
+	var event := InputEventMouseButton.new()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	event.position = pos
+	event.global_position = pos
+	return event
+
+
 static func _drag(index: int, pos: Vector2, rel: Vector2) -> InputEventScreenDrag:
 	var ev := InputEventScreenDrag.new()
 	ev.index = index
@@ -855,6 +864,97 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 	check.call(guide.target_id == "star:hr424",
 		"Normal sky tap works again after the lost release was cancelled")
 	vm._input(_touch(25, mars_tile_rf.get_center(), false))
+	ex._cancel_glide()
+	# Lost sky release: a new press of the same index on the shelf
+	# proves the stale sky touch gone; the tile tap works first try.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_touch(40, polaris_pt_rf, true))
+	check.call(ex.has_active_touch() and ex._touches.has(40),
+		"Sky press 40 recorded (its release will be lost)")
+	vm._input(_touch(40, mars_tile_rf.get_center(), true))
+	check.call(not ex.has_active_touch(),
+		"Shelf press of index 40 dropped the stale sky record")
+	vm._input(_touch(40, mars_tile_rf.get_center(), false))
+	check.call(guide.target_id == "planet:mars",
+		"Tile tap works at the first try after a lost sky release")
+	ex._cancel_glide()
+	# Lost shelf release: a new press of the same index on the sky
+	# drops the stale shelf pointer; the sky tap works first try and
+	# the shelf is not stuck afterwards.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_touch(41, mars_tile_rf.get_center(), true))
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == 41,
+		"Shelf press 41 recorded (its release will be lost)")
+	pst_rf = guide.state_of("star:hr424")
+	if not pst_rf.is_empty() and str(pst_rf.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		polaris_pt_rf = ex.project_sky_dir(guide.live_dir("star:hr424")).get("center", polaris_pt_rf)
+	vm._input(_touch(41, polaris_pt_rf, true))
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"Sky press of index 41 dropped the stale shelf pointer")
+	vm._input(_touch(41, polaris_pt_rf, false))
+	check.call(guide.target_id == "star:hr424",
+		"Sky tap works at the first try after a lost shelf release")
+	ex._cancel_glide()
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_touch(42, mars_tile_rf.get_center(), true))
+	vm._input(_touch(42, mars_tile_rf.get_center(), false))
+	check.call(guide.target_id == "planet:mars",
+		"Shelf tap works at the first try after the stale shelf pointer was dropped in the sky")
+	ex._cancel_glide()
+	# Mouse: lost sky release, then a mouse press on the shelf.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_mouse_btn(polaris_pt_rf, true))
+	check.call(ex.has_active_touch(), "Mouse press on the sky recorded (its release will be lost)")
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), true))
+	check.call(not ex.has_active_touch(), "Shelf mouse press dropped the stale mouse drag")
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), false))
+	check.call(guide.target_id == "planet:mars",
+		"Tile mouse tap works at the first try after a lost mouse release")
+	ex._cancel_glide()
+	# Mouse reversed: lost shelf release, then a mouse press on the sky.
+	guide.clear_target()
+	ex._clear_selection()
+	ex._cancel_glide()
+	ex.update_camera(0.0)
+	await runner.process_frame
+	vm._atlas_panel._sync_layout()
+	mars_tile_rf = vm._atlas_panel.tile_rects().get("planet:mars", mars_tile_rf)
+	vm._input(_mouse_btn(mars_tile_rf.get_center(), true))
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == -1,
+		"Shelf mouse press recorded (its release will be lost)")
+	pst_rf = guide.state_of("star:hr424")
+	if not pst_rf.is_empty() and str(pst_rf.get("status", "")) == CelestialResolver.STATUS_VISIBLE:
+		polaris_pt_rf = ex.project_sky_dir(guide.live_dir("star:hr424")).get("center", polaris_pt_rf)
+	vm._input(_mouse_btn(polaris_pt_rf, true))
+	check.call(int(vm._atlas_panel.snapshot().get("pointer", -9)) == -2,
+		"Sky mouse press dropped the stale shelf mouse pointer")
+	vm._input(_mouse_btn(polaris_pt_rf, false))
+	check.call(guide.target_id == "star:hr424",
+		"Sky mouse tap works at the first try after a lost shelf mouse release")
 	ex._cancel_glide()
 
 	## Findings 1+2: the good-time press remembers the state it

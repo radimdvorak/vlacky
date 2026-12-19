@@ -258,6 +258,49 @@ func has_active_touch() -> bool:
 	return not _touches.is_empty() or _mouse_drag
 
 
+## True while a pointer *other than* `pointer` is held on the sky
+## (mouse drag counts as pointer -1): a new press of the same index
+## proves an older lost-release record of that index is stale, so it
+## must not block the press — see drop_stale_touch.
+func has_active_touch_other(pointer: int) -> bool:
+	for idx in _touches.keys():
+		if int(idx) != pointer:
+			return true
+	return _mouse_drag and pointer != -1
+
+
+## Drops the sky record of `pointer` (touch index, or -1 for the
+## mouse): called when a fresh press of the same index arrives on
+## the atlas shelf, which proves the earlier touch is gone above.
+func drop_stale_touch(pointer: int) -> void:
+	if pointer == -1:
+		if _mouse_drag:
+			_mouse_drag = false
+			_mouse_button_index = MOUSE_BUTTON_NONE
+			_press_target = ""
+			_tap_possible = false
+		return
+	if _touches.has(pointer):
+		_touches.erase(pointer)
+	if _drag_pointer == pointer:
+		if _touches.is_empty():
+			_drag_pointer = -2
+			_press_target = ""
+			_tap_possible = false
+		else:
+			_drag_pointer = int(_touches.keys()[0])
+			_tap_possible = false
+
+
+## A fresh press of the panel's held index on the sky proves the
+## shelf record of that index is stale (its release was lost).
+func _drop_stale_atlas_pointer(pointer: int) -> void:
+	if _atlas_panel != null and _atlas_panel.has_method("held_pointer") \
+			and int(_atlas_panel.held_pointer()) == pointer \
+			and _atlas_panel.has_method("drop_stale_pointer"):
+		_atlas_panel.drop_stale_pointer(pointer)
+
+
 ## Kills the pending tap/HUD activation of the sky touch in progress
 ## (a shelf finger took part): the touch may still drag, but its
 ## release counts as no tap.
@@ -1025,6 +1068,7 @@ func _touch(event: InputEventScreenTouch) -> bool:
 	if event.pressed:
 		if event.canceled:
 			return false
+		_drop_stale_atlas_pointer(event.index)
 		_cancel_glide()
 		if _touches.has(event.index):
 			_touches.erase(event.index)
@@ -1135,6 +1179,8 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		_tap_start = event.position
 		_tap_possible = true
 		_press_target = _target_at(event.position)
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			_drop_stale_atlas_pointer(-1)
 		if _atlas_pointer_held_by_other(-1):
 			_tap_possible = false
 			_press_target = ""
