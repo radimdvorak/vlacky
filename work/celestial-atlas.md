@@ -48,7 +48,7 @@ Rules:
 
 ### 3.1 Catalog entry
 
-`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now). Field values: 1.5 for Moon, Polaris and the (blocked) Sun, 3.0 for the Pleiades, 0.4 (the telescope minimum) for the five `detail` planets — used when the atlas hands a planet over, so that leaving the big picture shows the planet large enough to read Saturn's rings and Jupiter's moons; the regular telescope button keeps the 1.5 default.
+`id` (equal to the existing descriptor id: `sun`, `moon`, `planet:mars`, `star:hr424`; new `earth`, `cluster:m45`), `category` (`sun_moon`, `planets`, `stars`), `name_key` (names stay in `SkyPicker.NAMES`), `solar_order` (1–8, else 0), `fact_cs`, `warning_cs` (Sun only), `picture`, `marker` (`gold`, `silver`, `dashed`, `north`, `sun`, `none`), `telescope` (`detail`, `field`, `unsupported`, `blocked`, `none`), `telescope_field_deg`, `find` (bool), `voice_key` (reserved, no recordings now). Field values: 1.5 for Moon, Polaris and the (blocked) Sun, 3.0 for the Pleiades, 0.8 for the five `detail` planets — used when the atlas hands a planet over; the strongest magnification that keeps the full eyepiece (below it the camera FOV floor shrinks the porthole and the planet gets no bigger); the regular telescope button keeps the 1.5 default.
 
 ### 3.2 Object state
 
@@ -98,7 +98,7 @@ One glide of about 1 s with ease in/out, the short way across azimuth 0/360. Any
 
 ### 4.5 Telescope
 
-Planets open the stylized detail directly (the reward for a child); Back goes to the true view at the catalog 0.4° planet field (zooming out widens it; zooming in at the minimum flows back into the detail as before) and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
+Planets open the stylized detail directly (the reward for a child); Back goes to the true view at the catalog 0.8° planet field (zooming out widens it; zooming in at the 0.4° minimum flows back into the detail as before) and then to the sky. Moon, Polaris and Pleiades open the true view with a fitting field. Uranus and Neptune show a crossed telescope. The Sun has no telescope button and shows the safety sentence; the existing iris stays as the last guard. Marker mode is untouched by the telescope.
 
 ### 4.6 Compass
 

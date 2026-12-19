@@ -504,17 +504,20 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		check.call(ex._telescope_on() and not ex.telescope().detail_active
 			and ex.telescope().target_id == "planet:saturn",
 			"First Back from Saturn detail keeps tracking Saturn even with empty _explorer.selected")
-		# Atlas planet hand-over uses the catalog 0.4 deg field in the
+		# Atlas planet hand-over uses the catalog 0.8 deg field in the
 		# real view (not the 1.5 deg default): pinch out widens it, a
 		# pinch in clamps at the minimum, and the first pinch in at the
 		# minimum flows into the planet detail as before.
-		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001,
-			"Real view after Saturn detail uses the catalog 0.4 deg field (got %.3f)" % ex.telescope().field_deg)
+		check.call(absf(ex.telescope().field_deg - 0.8) < 0.001,
+			"Real view after Saturn detail uses the catalog 0.8 deg field (got %.3f)" % ex.telescope().field_deg)
+		var geo_full: Dictionary = ex.telescope().eyepiece_geometry(1.5)
+		check.call(absf(float(ex.telescope().eyepiece_geometry()["diameter"]) - float(geo_full["diameter"])) < 1.0,
+			"The planet field keeps the full-size eyepiece")
 		ex.update_camera(0.0)
 		ex.telescope()._zoom_by(1.5)
-		check.call(absf(ex.telescope().field_deg - 0.6) < 0.001,
-			"Zoom out widens the planet field from 0.4 deg (got %.3f)" % ex.telescope().field_deg)
-		ex.telescope()._zoom_by(0.5)
+		check.call(absf(ex.telescope().field_deg - 1.2) < 0.001,
+			"Zoom out widens the planet field from 0.8 deg (got %.3f)" % ex.telescope().field_deg)
+		ex.telescope()._zoom_by(0.3)
 		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001 and not ex.telescope().detail_active,
 			"Zoom in clamps at the 0.4 deg minimum without entering detail early (got %.3f)" % ex.telescope().field_deg)
 		ex.telescope()._zoom_by(0.8)
@@ -522,7 +525,7 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 			"First zoom in at the 0.4 deg minimum enters Saturn detail")
 		ex.telescope().exit_detail()
 		check.call(absf(ex.telescope().field_deg - 0.4) < 0.001,
-			"Planet field stays 0.4 deg after the detail round trip (got %.3f)" % ex.telescope().field_deg)
+			"Field stays at the 0.4 deg minimum after the detail round trip (got %.3f)" % ex.telescope().field_deg)
 		ex.handle_go_back()
 		check.call(not ex._telescope_on() and vm._atlas_open(),
 			"Second Back from Saturn telescope closes telescope and reopens atlas")

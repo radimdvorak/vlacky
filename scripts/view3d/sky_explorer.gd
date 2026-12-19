@@ -971,9 +971,9 @@ func open_telescope_for_atlas(id: String) -> bool:
 		return false
 	if tel_kind == "detail" and id.begins_with("planet:"):
 		var body := id.trim_prefix("planet:")
-		# The catalog planet field (0.4 deg = FIELD_MIN_DEG): leaving
-		# the big picture shows the planet large enough to read its
-		# rings/moons, instead of a tiny dot at the 1.5 deg default.
+		# The catalog planet field is the strongest magnification that
+		# keeps the full eyepiece: below 0.8 deg the camera FOV floor
+		# shrinks the porthole and the planet gets no bigger.
 		var planet_field := float(entry.get("telescope_field_deg", 0.0))
 		return open_telescope(id, planet_field if planet_field > 0.0 else -1.0, body)
 	var field := float(entry.get("telescope_field_deg", 1.5))

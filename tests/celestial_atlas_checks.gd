@@ -102,8 +102,8 @@ static func _catalog_checks(check: Callable) -> void:
 					"Sun telescope_field_deg stays 0.0 (blocked)")
 			_:
 				check.call(str(entry["telescope"]) == "detail", "Bright planet %s telescope is detail" % id)
-				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.4),
-					"Bright planet %s telescope_field_deg is the 0.4 deg minimum field (got %.2f)" % [id, float(entry["telescope_field_deg"])])
+				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.8),
+					"Bright planet %s telescope_field_deg is the 0.8 deg planet field (got %.2f)" % [id, float(entry["telescope_field_deg"])])
 	check.call(solar_orders == [1, 2, 3, 4, 5, 6, 7, 8], "Solar orders are exactly 1..8 (got %s)" % str(solar_orders))
 	check.call(CelestialCatalog.entry("unknown:id").is_empty(), "Unknown catalog id returns empty dict")
 	check.call(CelestialCatalog.display_name("unknown:id") == "", "Unknown catalog id display_name returns empty string")
