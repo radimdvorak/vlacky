@@ -165,6 +165,7 @@ const HouseArt := preload("res://scripts/house_art.gd")
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 const SurfaceDetails := preload("res://scripts/view3d/surface_details.gd")
 const SignModels := preload("res://scripts/view3d/sign_models.gd")
+const TrafficLightModels := preload("res://scripts/view3d/traffic_light_models.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 var distance_details := SurfaceDetails.supported(OS.get_name(), RenderingServer.get_video_adapter_name())
 var textured_details := distance_details
@@ -453,6 +454,13 @@ const MERGE_REGION := 12.0
 var _switches: Dictionary = {}
 ## Shared junction sign meshes by kind and season (sign_models.gd).
 var _sign_meshes: Dictionary = {}
+## Shared traffic light meshes and materials (traffic_light_models.gd), the
+## live lens rig of the current build, and the aspect revision it shows.
+## Live aspect state stays out of the rebuild signature; sync() rewrites the
+## lens instances only when the revision moved.
+var _traffic_light_meshes: Dictionary = {}
+var _traffic_light_rig: Dictionary = {}
+var _synced_traffic_light_revision := -1
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -707,6 +715,8 @@ func rebuild(state: State, cold := false) -> void:
 		static_root.remove_child(child)
 		child.queue_free()
 	_switches.clear()
+	_traffic_light_rig = {}
+	_synced_traffic_light_revision = -1
 	_glint_arrays.clear()
 	_glint_instance = null
 	var paths: Array = []
@@ -838,6 +848,9 @@ func rebuild(state: State, cold := false) -> void:
 	await _phase("infrastructure")
 	_road_markings(geometry)
 	if not geometry.road_sign_marks.is_empty(): SignModels.build(static_root, geometry.road_sign_marks, geometry.season == "winter", vertex_material(), _sign_meshes)
+	if not geometry.traffic_light_marks.is_empty():
+		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled)
+		_sync_traffic_lights(true)
 	await _phase("markings")
 	for junction in geometry.switches:
 		var marker := Node3D.new()
@@ -1875,7 +1888,7 @@ func needs_build(state: State) -> bool:
 ## Everything a rebuild reads, without live values (barriers, switch blades,
 ## vehicles) that sync() animates separately.
 static func signature(geometry: State.Geometry, crossings: Array, render_options = null) -> Array:
-	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks]
+	var out: Array = [geometry.roads, geometry.road_forest, geometry.streams, geometry.walkways, geometry.lakes, geometry.pools, geometry.landscape, geometry.generated_ground, geometry.season, geometry.christmas, geometry.road_bridges, geometry.road_sign_marks, geometry.traffic_light_marks]
 	for track in geometry.tracks: out.append([track.id, track.transform, track.closed, track.curve.get_baked_points()])
 	for feature in geometry.stations + geometry.features + crossings:
 		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
@@ -1982,7 +1995,21 @@ func sync(delta := 0.0) -> void:
 		var pitch := atan(along)
 		if node.rotation.z != pitch: node.rotation.z = pitch
 	Probe.end()
+	if not _traffic_light_rig.is_empty():
+		Probe.begin("view.traffic_lights")
+		_sync_traffic_lights()
+		Probe.end()
 	Probe.end()
+
+
+## Shows the live traffic light aspects (traffic_light_models.gd). Without
+## traffic lights this is one emptiness check; with them, one integer compare
+## per frame until the aspects actually change.
+func _sync_traffic_lights(force := false) -> void:
+	if _traffic_light_rig.is_empty() or source == null: return
+	if not force and source.traffic_light_revision == _synced_traffic_light_revision: return
+	TrafficLightModels.sync_lights(_traffic_light_rig, source.traffic_light_aspects)
+	_synced_traffic_light_revision = source.traffic_light_revision
 
 
 ## Compatibility lights a directional light with a shadow about 3.5 times

@@ -541,6 +541,7 @@ func _run() -> void:
 	await _building_aids()
 	await _grouped_toolbar()
 	await _toolbar_layout()
+	await _traffic_light_toolbar()
 	await _compact_aid_slots()
 
 	await _click_tool(Action.RAIL_TOOLS)
@@ -1518,6 +1519,22 @@ func _toolbar_layout() -> void:
 			TestSupport.tap_button(self, _world, group)
 			await process_frame
 			_check(not toolbar.picker_open(), "Tapping the group button closes picker %d at %s" % [group, window])
+
+
+## The Semafor tool sits in the Doprava row between STOP and the eraser;
+## choosing it lights the junctions for signals (not for signs).
+func _traffic_light_toolbar() -> void:
+	var toolbar = _world._toolbar
+	_check(Main.Toolbar.GROUP_ROWS[Action.SIGNS] == [[Action.SIGN_MAIN, Action.SIGN_STOP, Action.TRAFFIC_LIGHT, Action.SIGN_ERASE]], "Doprava row holds the traffic light between STOP and the eraser")
+	_check(Main.Toolbar.SIGN_ACTIONS.get(Action.TRAFFIC_LIGHT) == "traffic_light", "The traffic light tool maps to its sign action name")
+	await TestSupport.select_tool(self, _world, Action.SIGNS)
+	TestSupport.tap_button(self, _world, Action.TRAFFIC_LIGHT)
+	await process_frame
+	_check(_world._tool == Action.TRAFFIC_LIGHT and toolbar._buttons[Action.SIGNS].selected and toolbar._buttons[Action.SIGNS].icon_action == Action.SIGNS, "Choosing Semafor from Doprava selects the traffic light tool and keeps the group icon")
+	_check(_world._roads.traffic_lights_shown and not _world._roads.signs_shown, "With Semafor chosen the junctions light for signals, not for signs")
+	_world._select_tool(Action.SIGN_MAIN)
+	await process_frame
+	_check(_world._roads.signs_shown and not _world._roads.traffic_lights_shown, "Choosing a sign tool again lights the junctions for signs only")
 
 
 func _compact_aid_slots() -> void:

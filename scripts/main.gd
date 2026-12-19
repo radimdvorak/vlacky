@@ -188,6 +188,8 @@ var _road_points := PackedVector2Array()
 var _roads_before: Array = []
 var _forest_before: Array = []
 var _signs_before: Array = []
+var _traffic_lights_before: Array = []
+var _signal_states_before: Dictionary = {}
 var _road_last := Vector2.ZERO
 var _road_overflow := false
 var _road_start_end: Dictionary = {}
@@ -1101,10 +1103,15 @@ func _process(delta: float) -> void:
 	if _roads.ends_shown != drawing_road:
 		_roads.ends_shown = drawing_road
 		_roads.queue_redraw()
-	var placing_sign := Toolbar.SIGN_ACTIONS.has(_tool)
+	var placing_sign := _tool in [Toolbar.Action.SIGN_MAIN, Toolbar.Action.SIGN_STOP, Toolbar.Action.SIGN_ERASE]
 	if _roads.signs_shown != placing_sign:
 		_roads.signs_shown = placing_sign
 		_roads.queue_redraw()
+	var placing_traffic_light := _tool == Toolbar.Action.TRAFFIC_LIGHT
+	if _roads.traffic_lights_shown != placing_traffic_light:
+		_roads.traffic_lights_shown = placing_traffic_light
+		if not placing_traffic_light: _roads.set_traffic_light_preview(-1)
+		_roads.refresh_signal_visuals()
 	if _drawing != null or _snap_hints.get_meta("shown", false):
 		_snap_hints.set_meta("shown", _drawing != null)
 		_snap_hints.queue_redraw()
@@ -1123,6 +1130,8 @@ func _process(delta: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_toolbar.music_controls().hover_at(event.position, _active_index == -1 and _touches.is_empty() and not _cinema)
+		if _tool == Toolbar.Action.TRAFFIC_LIGHT and _active_index == -1 and _touches.is_empty() and not _cinema:
+			_update_traffic_light_preview(_screen_to_world(event.position))
 	var pointer_press: bool = event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)
 	if pointer_press and (simulation_paused or not _resume_pointers.is_empty()):
 		var pointer: int = event.index if event is InputEventScreenTouch else MOUSE_POINTER
@@ -1426,6 +1435,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	_house_rotation.clear_selection()
 	if Toolbar.SIGN_ACTIONS.has(_tool):
 		_pending_sign = true
+		if _tool == Toolbar.Action.TRAFFIC_LIGHT: _update_traffic_light_preview(world_pos)
 		return
 	if _tool in [Toolbar.Action.CAR, Toolbar.Action.BUS]:
 		_pressed_car = _road_car_at(world_pos)
@@ -1441,6 +1451,8 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_roads_before = _roads.paths.duplicate()
 		_forest_before = _roads.forest.duplicate()
 		_signs_before = _roads.signs.duplicate(true)
+		_traffic_lights_before = _roads.traffic_lights.duplicate(true)
+		_signal_states_before = _traffic.capture_signal_states()
 		_road_last = world_pos
 		_road_overflow = false
 		_road_start_end = _roads.free_end(world_pos, _road_end_radius()) if _tool != Toolbar.Action.ROAD_ERASE else {}
@@ -1670,6 +1682,7 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 	elif _dragged_train != null:
 		_update_train_drag(_screen_to_world(screen_pos))
 	elif _pending_sign:
+		if _tool == Toolbar.Action.TRAFFIC_LIGHT: _update_traffic_light_preview(_screen_to_world(screen_pos))
 		# A drag is no tap, even when it comes back to the junction.
 		if screen_pos.distance_to(_press_origin) > TAP_SLOP: _pending_sign = false
 	elif _pending_switch != null:
@@ -1754,6 +1767,7 @@ func _move_interaction(index: int, screen_pos: Vector2) -> void:
 			_dragged_car.parked_slot = -1
 			_dragged_car.road = -1
 			_dragged_car.turn = {}
+			_dragged_car.turn_node = -1
 			_dragged_car.stopped = true
 			_dragged_car.speed = 0
 			_update_car_drag(_screen_to_world(screen_pos))
@@ -2063,6 +2077,7 @@ func _clear_press() -> void:
 	_pressed_boat = null
 	_pending_switch = null
 	_pending_sign = false
+	if _roads != null: _roads.set_traffic_light_preview(-1)
 	_pending_feature = null
 	_pressed_depot = null
 	_pressed_fuel = null
@@ -2207,7 +2222,7 @@ func _cancel_interaction(close_menus := true) -> void:
 	if _road_drawing:
 		_road_drawing = false
 		_road_start_end = {}
-		var road_changed: bool = not _roads.preview.is_empty() or _roads.paths != _roads_before or _roads.forest != _forest_before or _roads.signs != _signs_before
+		var road_changed: bool = not _roads.preview.is_empty() or _roads.paths != _roads_before or _roads.forest != _forest_before or _roads.signs != _signs_before or _roads.traffic_lights != _traffic_lights_before
 		_roads.targeted_ends = []
 		_roads.join_marks = []
 		_roads.preview = []
@@ -2216,13 +2231,16 @@ func _cancel_interaction(close_menus := true) -> void:
 		if road_changed:
 			# Erasing drops the signs of a junction it cuts; a cancelled stroke keeps them.
 			_roads.signs = _signs_before
+			_roads.traffic_lights = _traffic_lights_before
 			_roads.replace(_roads_before)
 			_roads.set_forest(_forest_before)
+			_traffic.restore_signal_states(_signal_states_before)
 		else:
 			_roads.queue_redraw()
 		_road_points = PackedVector2Array()
 		_aid_raw_points = PackedVector2Array()
 		_roads_before = []
+		_signal_states_before = {}
 	if _walking_draw:
 		_walking_draw = false
 		_walkways.set_preview(PackedVector2Array())
@@ -2556,6 +2574,7 @@ func _finish_road_stroke() -> void:
 	_road_points = PackedVector2Array()
 	_aid_raw_points = PackedVector2Array()
 	_roads_before = []
+	_signal_states_before = {}
 	if valid:
 		_roads.clear_blockers()
 		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.
@@ -2568,15 +2587,46 @@ func _finish_road_stroke() -> void:
 		_toolbar.show_play_notice("Silnici blokuje červeně označená překážka." if _roads.has_blockers() else "Silnice potřebuje širší oblouk nebo volné místo mimo stavby, tunely a souběžné koleje.")
 
 
+## Tracks the junction under `point` for the traffic light preview: the
+## nearest junction of three or more arms within reach, or none.
+func _update_traffic_light_preview(point: Vector2) -> void:
+	var node: int = _roads.TrafficLights.junction_at(_roads.network, point, maxf(40.0, _screen_radius(36)))
+	_roads.set_traffic_light_preview(node)
+
+
 ## A tap of a sign tool: only the point of a junction of three or more roads
 ## takes a sign. Each change is one step of undo.
 func _apply_sign(point: Vector2) -> void:
+	if _tool == Toolbar.Action.TRAFFIC_LIGHT:
+		_apply_traffic_light(point)
+		return
 	var node: int = _roads.Signs.junction_at(_roads.network, point, maxf(40, _screen_radius(36)))
 	if node < 0:
 		_toolbar.show_play_notice("Značku dej na křižovatku – ťukni na světlé kolečko.")
 		return
 	if not _roads.apply_sign(node, Toolbar.SIGN_ACTIONS[_tool]): return
 	_commit_object_action()
+
+
+## A tap of the traffic light tool: a supported junction gains its signals
+## as one undo step; anything else pulses red there and hints in Czech.
+func _apply_traffic_light(point: Vector2) -> void:
+	var node: int = _roads.TrafficLights.junction_at(_roads.network, point, maxf(40.0, _screen_radius(36)))
+	var res: Dictionary = _roads.apply_traffic_light(node, false)
+	if res.changed:
+		_clack.play()
+		_commit_object_action()
+		return
+	var at: Vector2 = _roads.network.nodes[node].position if node >= 0 else point
+	_roads.show_traffic_light_rejection(at)
+	var notices := {
+		"not_junction": "Semafor dej na tříramennou nebo čtyřramennou křižovatku.",
+		"too_many_arms": "Na křižovatku s více než čtyřmi rameny semafor nepatří.",
+		"degenerate": "Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.",
+		"already_present": "Na téhle křižovatce už semafor je.",
+		"limit": "V krajině už je nejvyšší počet semaforů.",
+	}
+	_toolbar.show_play_notice(str(notices.get(res.get("reason", "not_junction"), notices["not_junction"])))
 
 
 func _road_car_at(point: Vector2) -> Node2D:
@@ -5037,6 +5087,9 @@ func _refresh_day_light(force := false) -> bool:
 	world_state.star_visibility = float(sample["star_visibility"])
 	world_state.twilight_factor = float(sample["twilight_factor"])
 	_day_refreshing = false
+	# The signal halo follows the lamp state: an automatic phase change
+	# redraws the overlay here, manual picks redraw it with the environment.
+	if changed and _roads != null: _roads.refresh_signal_visuals()
 	return changed
 
 
@@ -5548,6 +5601,7 @@ func _apply_environment() -> void:
 	_streams.queue_redraw()
 	_walkways.redraw_all()
 	_roads.queue_redraw()
+	_roads.refresh_signal_visuals()
 	for bridge in _streams.bridges: bridge.refresh()
 	for feature in _features: feature.refresh()
 	for station in _all_stations():

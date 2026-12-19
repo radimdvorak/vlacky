@@ -4,6 +4,7 @@ extends Node2D
 ## junction rules; a drawn stroke can simply be laid across another.
 const Stroke := preload("res://scripts/stream_art.gd")
 const Crossings := preload("res://scripts/walkway_crossings.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const WIDTH := 20.0
 ## Derived crossing layers: a zebra sits just above the road centre line but
 ## below painted shadows, lamp pools and wheels; a board deck just under the
@@ -135,6 +136,11 @@ func refresh_crossings() -> void:
 		model.walkway_rail_crossings = pedestrian_crossings.rails
 		model.walkway_footbridges = pedestrian_crossings.bridges
 	if _crossing_overlay != null: _crossing_overlay.queue_redraw()
+	# The zebra set changed: the pedestrian signals of the signalized
+	# junctions follow it (and never back into this rebuild). During a
+	# road preview stroke the roads pass their non-commit flag along, so
+	# the live controllers stay untouched until the stroke resolves.
+	if world != null and world._roads != null: world._roads.refresh_pedestrian_signals(world._roads.signal_commit())
 
 
 ## A deep lake is not a stream: a footpath may not be drawn across it. An older
@@ -180,6 +186,12 @@ func occupied_road_crossings() -> Array:
 					var crossing: Dictionary = pedestrian_crossings.roads[index]
 					var local := _deck_local(at, crossing)
 					if absf(local.x) > crossing.half + 12.0 or absf(local.y) > across_reach: continue
+					# On a signalized zebra showing red, a figure waiting
+					# legally at the curb is no obstacle to the cars; only
+					# a figure physically on the roadway holds them. On
+					# green (and on every unsignalized zebra) the full
+					# reach counts, so turning vehicles yield cleanly.
+					if world._roads != null and world._roads.ped_signal_by_crossing.has(index) and world._traffic != null and not world._traffic.pedestrian_signal_green(index) and absf(local.y) > TrafficLights.PED_ROAD_HALF: continue
 					seen[index] = true
 					result.append(crossing)
 	return result
@@ -197,6 +209,62 @@ func rail_wait(from: Vector2, to: Vector2) -> bool:
 		if not _segment_rect(from_local, to_local, crossing.half, crossing.deck_half): continue
 		if _rail_busy(crossing): return true
 	return false
+
+
+## Whether a figure at `from` should wait before its next step to `to`
+## because a linked zebra shows it red: the whole step is checked against
+## the roadway of each signalized crossing. A figure already inside the
+## roadway always finishes its crossing, and every wait registers demand
+## for a phase where this crossing is green (see RoadTraffic).
+func pedestrian_signal_wait(from: Vector2, to: Vector2) -> bool:
+	if world == null or world._roads == null or world._roads.ped_signal_by_crossing.is_empty(): return false
+	var indices: Array = world._roads.ped_signal_by_crossing.keys()
+	indices.sort()
+	for crossing_index in indices:
+		if crossing_index < 0 or crossing_index >= pedestrian_crossings.roads.size(): continue
+		var link: Dictionary = world._roads.ped_signal_by_crossing[crossing_index]
+		var crossing: Dictionary = pedestrian_crossings.roads[crossing_index]
+		var from_local := _deck_local(from, crossing)
+		var to_local := _deck_local(to, crossing)
+		if absf(from_local.x) <= crossing.half + 4.0 and absf(from_local.y) <= TrafficLights.PED_ROAD_HALF: continue
+		if _segment_rect(from_local, to_local, crossing.half + 2.0, TrafficLights.PED_ROAD_HALF):
+			if world._traffic != null and not world._traffic.pedestrian_signal_green(crossing_index):
+				world._traffic.request_pedestrian_signal(int(link.node), int(link.group))
+				return true
+			# On green a vehicle that has already committed to turning out
+			# over this zebra (above all a long bus) still goes first: wait
+			# at the curb until it has passed. The caller re-checks after a
+			# short wait, so this never blocks for long.
+			if world._traffic != null and world._traffic.crossing_vehicle_committed(crossing): return true
+	return false
+
+
+## Where a long approach step must stop first so the pedestrian permission
+## is checked at the curb, never authorized far away: when `from` is still
+## farther than PED_ROAD_HALF + 16 from a linked zebra's centre line and
+## the step `from -> to` enters that zebra, returns the point on the step
+## just before the roadway (Vector2.INF normally).
+func pedestrian_curb_stop(from: Vector2, to: Vector2) -> Vector2:
+	if world == null or world._roads == null or world._roads.ped_signal_by_crossing.is_empty(): return Vector2.INF
+	var indices: Array = world._roads.ped_signal_by_crossing.keys()
+	indices.sort()
+	var best := Vector2.INF
+	var best_t := 2.0
+	for crossing_index in indices:
+		if crossing_index < 0 or crossing_index >= pedestrian_crossings.roads.size(): continue
+		var crossing: Dictionary = pedestrian_crossings.roads[crossing_index]
+		var from_local := _deck_local(from, crossing)
+		var to_local := _deck_local(to, crossing)
+		if absf(from_local.y) <= TrafficLights.PED_ROAD_HALF + 16.0: continue
+		if not _segment_rect(from_local, to_local, crossing.half + 2.0, TrafficLights.PED_ROAD_HALF): continue
+		var boundary := (TrafficLights.PED_ROAD_HALF + 2.0) * signf(from_local.y)
+		var span: float = to_local.y - from_local.y
+		if absf(span) < 0.000001: continue
+		var t: float = (boundary - from_local.y) / span
+		if t <= 0.0 or t >= 1.0 or t >= best_t: continue
+		best_t = t
+		best = from.lerp(to, t)
+	return best
 
 
 ## The board footprint in a sheared frame: x is along the rail, y across it.

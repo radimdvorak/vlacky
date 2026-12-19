@@ -39,6 +39,15 @@ var road_forest_active: Array = []  # The same without bridge decks and asphalt 
 ## Junction priority signs (saved, see road_signs.gd) and where each sign stands (derived).
 var road_signs: Array = []
 var road_sign_marks: Array = []
+## Automatic traffic lights at junctions (saved records, see traffic_lights.gd),
+## where each signal post stands (derived static layout, copied into
+## Geometry.traffic_light_marks) and the live aspects per junction node
+## (derived, never saved and never in the 3D rebuild signature).
+var traffic_lights: Array = []
+var traffic_light_marks: Array = []
+var traffic_light_aspects: Dictionary = {}
+## Bumped only when the live traffic light aspects actually change.
+var traffic_light_revision := 0
 var stream_paths: Array = []
 var walkway_paths: Array = []  # Footpaths drawn by the child (saved).
 ## Derived from the footpaths and never serialized: zebra strips, board crossings
@@ -296,6 +305,7 @@ class Geometry extends RefCounted:
 	var road_bridges: Array = []
 	var road_forest: Array = []
 	var road_sign_marks: Array = []
+	var traffic_light_marks: Array = []
 	## Growth of the gardens, read for the build but kept out of the signature:
 	## a growing bed must not rebuild the whole 3D world.
 	var gardens: Dictionary = {}
@@ -344,6 +354,7 @@ func read_geometry() -> Geometry:
 	result.road_bridges = road_bridges.duplicate(true)
 	result.road_forest = road_forest_active.duplicate(true)
 	result.road_sign_marks = road_sign_marks.duplicate(true)
+	result.traffic_light_marks = traffic_light_marks.duplicate(true)
 	for station in stations:
 		var record := FeatureData.new()
 		record.id = station.get_instance_id()

@@ -11,7 +11,9 @@ const Streams := preload("res://scripts/streams.gd")
 const ConnectionHint := preload("res://scripts/connection_hint.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const Signs := preload("res://scripts/road_signs.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
+const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
 const MAX_TOTAL_POINTS := 32768
@@ -96,11 +98,42 @@ var signs: Array:
 var sign_nodes: Dictionary = {}
 ## Junctions that can take a sign are lit while the sign tool is chosen.
 var signs_shown := false
+## Saved junction traffic lights (see traffic_lights.gd) and their resolved
+## junctions in the current network. Rebuilt with the network.
+var traffic_lights: Array:
+	get: return model.traffic_lights
+	set(value): model.traffic_lights = value
+var signal_nodes: Dictionary = {}
+## Existing zebras linked to a signalized junction (see
+## TrafficLights.attach_pedestrian_crossings): by crossing index and by
+## junction node. Rebuilt with the crossings, never saved.
+var ped_signal_by_crossing: Dictionary = {}
+var ped_signal_by_node: Dictionary = {}
+## Junctions that can take traffic lights are lit while the traffic light
+## tool is chosen; the hovered junction (-1 when none) also previews its
+## posts. Signals draw on their own overlay, so a colour change never
+## redraws these road ribbons.
+var traffic_lights_shown := false
+var traffic_light_preview_node := -1
+var traffic_light_preview_marks: Array = []
+var _signal_overlay: Node2D
+var _rejection_at := Vector2.ZERO
+var _rejection_elapsed := 0.0
+var _rejection_duration := 0.75
+var _rejection_active := false
 
 
 func _ready() -> void:
 	# In the world the state is shared; a detached node in a unit test keeps its own.
 	if world != null: assert(model == world.world_state)
+	# Signals draw above the roads and signs (-1) and below the cars (1), on
+	# their own layer: aspect changes redraw only this overlay.
+	_signal_overlay = Node2D.new()
+	_signal_overlay.z_as_relative = false
+	_signal_overlay.z_index = 0
+	_signal_overlay.draw.connect(_draw_signals)
+	add_child(_signal_overlay)
+	set_process(false)
 
 
 ## Forest strokes as a lookup; rebuilt after every change of `forest`.
@@ -211,6 +244,7 @@ func prepare_network() -> void:
 	# A preview stroke only changes the junctions for a moment: its signs are
 	# matched, but none is dropped until the road is really built or erased.
 	resolve_signs(preview.is_empty() or not preview_valid)
+	resolve_traffic_lights(preview.is_empty() or not preview_valid)
 	if previous != paths and world._traffic != null:
 		world._traffic.remap_geometry(previous)
 	_collect_free_ends()
@@ -228,30 +262,196 @@ func resolve_signs(commit := true) -> void:
 	model.road_sign_marks = Signs.marks(network, sign_nodes)
 
 
+## Matches the saved traffic lights to the junctions of the network. `commit`
+## drops the signals whose junction is gone or no longer valid and re-anchors
+## the others, like resolve_signs.
+## Commit flag of the signal resolve in flight: a preview stroke resolves
+## with false, and the crossing rebuilds it triggers must not touch the
+## live controllers either (see RoadTraffic.sync_signals).
+var _signal_commit := true
+
+
+func signal_commit() -> bool:
+	return _signal_commit
+
+
+func resolve_traffic_lights(commit := true) -> void:
+	_signal_commit = commit
+	if traffic_lights.is_empty() and signal_nodes.is_empty() and model.traffic_light_marks.is_empty(): return
+	var found := TrafficLights.resolve(network, traffic_lights)
+	signal_nodes = found.nodes
+	if commit and found.records != traffic_lights: traffic_lights = found.records
+	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes)
+	if traffic_light_preview_node >= 0: _recompute_preview_marks()
+	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
+	refresh_signal_visuals()
+	refresh_pedestrian_signals(commit)
+
+
+## Re-links the existing zebras to the signalized junctions and rebuilds
+## the marks (vehicle posts first, then the pedestrian posts). Costs one
+## emptiness check while no junction carries signals; called after the
+## signals resolve and after the footpath crossings rebuild, and never
+## recurses back into either.
+func refresh_pedestrian_signals(commit := true) -> void:
+	if signal_nodes.is_empty() and ped_signal_by_crossing.is_empty(): return
+	var ped_links := {"by_crossing": {}, "by_node": {}}
+	if world != null and world._walkways != null:
+		ped_links = TrafficLights.attach_pedestrian_crossings(network, signal_nodes, world._walkways.pedestrian_crossings.roads)
+	ped_signal_by_crossing = ped_links.get("by_crossing", {})
+	ped_signal_by_node = ped_links.get("by_node", {})
+	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes, ped_links)
+	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
+	refresh_signal_visuals()
+
+
+## Redraws only the signal overlay. RoadTraffic calls this when the live
+## aspects change: the road ribbons above are never redrawn for a colour.
+func refresh_signal_visuals() -> void:
+	if _signal_overlay != null: _signal_overlay.queue_redraw()
+
+
+## Tracks the junction under the finger while the traffic light tool is
+## chosen (-1 for none): a valid junction previews its posts, an unsupported
+## one is remembered so its spot can glow warm red. Redraws only on change.
+func set_traffic_light_preview(node: int) -> void:
+	if node == traffic_light_preview_node: return
+	traffic_light_preview_node = node
+	_recompute_preview_marks()
+	refresh_signal_visuals()
+
+
+func _recompute_preview_marks() -> void:
+	traffic_light_preview_marks = []
+	var node := traffic_light_preview_node
+	if node < 0 or node >= network.nodes.size(): return
+	if signal_nodes.has(node): return
+	if not TrafficLights.validate_junction(network, node).valid: return
+	var found := TrafficLights.resolve(network, [TrafficLights.record(network, node)])
+	traffic_light_preview_marks = TrafficLights.marks(network, found.nodes)
+
+
+## A brief rejection pulse at `at`; `_process` runs only while it fades.
+func show_traffic_light_rejection(at: Vector2, duration := 0.75) -> void:
+	_rejection_at = at
+	_rejection_elapsed = 0.0
+	_rejection_duration = maxf(duration, 0.01)
+	_rejection_active = true
+	set_process(true)
+	refresh_signal_visuals()
+
+
+func _process(delta: float) -> void:
+	if not _rejection_active:
+		set_process(false)
+		return
+	_rejection_elapsed += delta
+	if _rejection_elapsed >= _rejection_duration:
+		_rejection_active = false
+		set_process(false)
+	refresh_signal_visuals()
+
+
+## The signal overlay's picture: placed posts with their live aspects, the
+## lit junctions and post preview while the tool is chosen, and a fading
+## rejection pulse. Winter caps and the night halo follow the world state.
+func _draw_signals() -> void:
+	if _signal_overlay == null: return
+	# Culled in 3D: nothing would show, ViewMode refreshes the overlay when the map returns.
+	if get_viewport().canvas_cull_mask & _signal_overlay.visibility_layer == 0: return
+	var winter: bool = world != null and world._season == "winter"
+	var night := model.lights_on
+	for mark in model.traffic_light_marks:
+		var entry = model.traffic_light_aspects.get(mark.node)
+		if String(mark.get("kind", "vehicle")) == "pedestrian":
+			var ped_green := false
+			if entry != null and entry.has("ped_green"): ped_green = bool(entry.ped_green.get(int(mark.get("crossing_index", -1)), false))
+			TrafficLightArt.draw_pedestrian_signal(_signal_overlay, mark, ped_green, winter, night)
+			continue
+		var aspect := TrafficLights.ASPECT_RED
+		if entry != null and mark.arm >= 0 and mark.arm < entry.aspects.size(): aspect = int(entry.aspects[mark.arm])
+		TrafficLightArt.draw_signal(_signal_overlay, mark, aspect, winter, night)
+	if traffic_lights_shown:
+		var hovered_valid: bool = traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and bool(TrafficLights.validate_junction(network, traffic_light_preview_node).valid)
+		for id in network.nodes.size():
+			if TrafficLights.validate_junction(network, id).valid:
+				TrafficLightArt.draw_spot(_signal_overlay, network.nodes[id].position, true, id == traffic_light_preview_node)
+		if traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and not hovered_valid:
+			TrafficLightArt.draw_spot(_signal_overlay, network.nodes[traffic_light_preview_node].position, false, true)
+		if hovered_valid and not traffic_light_preview_marks.is_empty():
+			TrafficLightArt.draw_preview(_signal_overlay, traffic_light_preview_marks, true, winter)
+	if _rejection_active:
+		TrafficLightArt.draw_rejection(_signal_overlay, _rejection_at, 1.0 - _rejection_elapsed / _rejection_duration)
+
+
+## Taps of the traffic light tool at a junction node: places the signals, or
+## erases them when `erase` is set. Returns {"changed", "reason"}; placing
+## removes any priority signs of the junction (the two never coexist).
+func apply_traffic_light(node: int, erase := false) -> Dictionary:
+	if erase:
+		var current = signal_nodes.get(node)
+		if current == null: return {"changed": false, "reason": ""}
+		var trimmed := traffic_lights.duplicate(true)
+		trimmed.remove_at(current.index)
+		traffic_lights = trimmed
+		resolve_traffic_lights()
+		if world != null and world._traffic != null: world._traffic.release_junction(node)
+		queue_redraw()
+		return {"changed": true, "reason": ""}
+	var check := TrafficLights.validate_junction(network, node)
+	if not check.valid: return {"changed": false, "reason": check.reason}
+	if signal_nodes.has(node): return {"changed": false, "reason": "already_present"}
+	if traffic_lights.size() >= TrafficLights.MAX_TRAFFIC_LIGHTS: return {"changed": false, "reason": "limit"}
+	var next := traffic_lights.duplicate(true)
+	next.append(TrafficLights.record(network, node))
+	traffic_lights = next
+	if sign_nodes.has(node):
+		var sign_next := signs.duplicate(true)
+		sign_next.remove_at(sign_nodes[node].index)
+		signs = sign_next
+		resolve_signs()
+	resolve_traffic_lights()
+	# A car that reserved the junction under the old rules asks again.
+	if world != null and world._traffic != null: world._traffic.release_junction(node)
+	queue_redraw()
+	return {"changed": true, "reason": ""}
+
+
 ## A tap of the sign tool at a junction node. Returns whether anything changed.
 func apply_sign(node: int, kind: String) -> bool:
 	if node < 0 or node >= network.nodes.size() or network.nodes[node].ports.size() < 3: return false
 	var next := signs.duplicate(true)
 	var current = sign_nodes.get(node)
+	# Validate before mutating anything: a rejected placement at the sign
+	# limit must not erase the traffic lights of this junction either.
+	if current == null and kind in ["main", "stop"] and next.size() >= Signs.MAX_SIGNS: return false
+	# Priority signs and traffic lights never coexist at a junction: placing
+	# (or erasing with the sign eraser) removes the signals there.
+	var removed_signal := false
+	if (kind in ["main", "stop", "erase"]) and signal_nodes.has(node):
+		var signal_next := traffic_lights.duplicate(true)
+		signal_next.remove_at(signal_nodes[node].index)
+		traffic_lights = signal_next
+		removed_signal = true
 	var options := Signs.pairs(Signs.arms(network, node))
 	match kind:
 		"main":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS: return false
 				next.append(Signs.record(network, node, options[0], false))
 			else:
 				var at := options.find(current.main) if options.has(current.main) else options.find([current.main[1], current.main[0]])
 				next[current.index] = Signs.record(network, node, options[(at + 1) % options.size()], current.stop)
 		"stop":
 			if current == null:
-				if next.size() >= Signs.MAX_SIGNS: return false
 				next.append(Signs.record(network, node, options[0], true))
 			else: next[current.index].stop = not current.stop
 		"erase":
-			if current == null: return false
-			next.remove_at(current.index)
+			if current == null:
+				if not removed_signal: return false
+			else: next.remove_at(current.index)
 	signs = next
 	resolve_signs()
+	if removed_signal: resolve_traffic_lights()
 	# A car that reserved the junction under the old signs asks again.
 	if world._traffic != null: world._traffic.release_junction(node)
 	queue_redraw()
@@ -271,6 +471,7 @@ func refresh(rebuild_network := true, refresh_walkways := true, road_preview := 
 	# depends on its banks; only the derived picture is rebuilt here. A preview
 	# stroke is not worth a full crossing rebuild on every finger move.
 	if refresh_walkways and world._walkways != null: world._walkways.refresh_crossings()
+	_signal_commit = true
 	queue_redraw()
 
 

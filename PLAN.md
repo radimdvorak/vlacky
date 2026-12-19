@@ -123,7 +123,19 @@ The same seed and position of decorations in 2D and 3D; shared atlases in 2D, op
 Gradually, try each step before the next:
 
 1. **Try the signs on the tablet:** discoverability of tapping a junction and cycling the main road, readability of signs at normal zoom and in 3D (the yellow area of the main road is darker in 3D), the length of the 8 s guard on a busy main road. Readability of the blinker and brake lights of waiting cars (2D and 3D) and the length of waiting of left-turning cars in a stream of oncoming traffic (about 1.5 s).
-2. Later consider simultaneous passage of non-crossing paths through a junction, if adjusting priority alone is not enough; also traffic lights and their control.
+2. **Traffic Lights I (automatic road and pedestrian traffic lights, visuals and functionality approved, awaiting merge approval):** try placement and touch preview with the child on Galaxy Tab A7 and Moto G73. After skipping the hidden 2D signal redraw, the six-junction A7 stress scene met the 40 ms P95 target in the overview and cab. The cab has little headroom. Measure Moto G73 with `-KeepInstalled` and use the [whole-frame profiling report](work/performance-profiling.md#ranked-costs-and-next-performance-window) to prioritize a separate performance window.
+3. Later consider simultaneous passage of non-crossing paths through an unsignalized junction, if priority signs and traffic lights alone are not enough.
+
+### Dense unsignalized grid deadlock
+
+- Reproduce in a separate checkout of the recorded baseline `c1364192` with Godot 4.7.2. Import project assets first if needed. Run the benchmark script from the Traffic Lights I checkout by absolute path, in a window:
+
+  ```powershell
+  & $env:GODOT_CONSOLE --path "$baseline" --resolution 1280x720 --script "$trafficLightsCheckout/tools/traffic_lights_bench.gd" -- --scenario=stress_no_signals --seconds=12 --liveness=240
+  ```
+
+- The fixture builds a 2×3 grid with six unsignalized junctions and six zebras, then starts 20 cars, four buses and five trains. A stall means an active car stays within 20 map units for over 40 simulated seconds. Inspect the `TL_BENCH` output, especially `liveness.longest_wait` and `stalled_now`. On the recorded baseline the queue formed near the middle junction at `(1248, 1254)` in 2/2 runs, with 10 vehicles still stuck at 240 s and a longest wait of 225.3 s. The feature branch reproduced it in 1/2 runs with the signals off. See `long_liveness_240s` in the [raw PC results](work/benchmarks/traffic-lights-pc-2026-12-18.json).
+- Isolate the reservation or queue cycle, reduce it to a deterministic regression case, and verify recovery on an unsignalized layout while preserving collision clearance.
 
 ## Trucks and crates
 

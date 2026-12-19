@@ -115,6 +115,9 @@ func _run() -> void:
 	_group_begin("_guard_checks")
 	_guard_checks(view)
 	_group_end()
+	_group_begin("_traffic_light_cache_checks")
+	await _traffic_light_cache_checks()
+	_group_end()
 
 	await _prepare_fixture_s5()
 	var cull_checks = load("res://tests/cull_render_checks.gd")
@@ -884,3 +887,34 @@ func _crowding_parity_checks() -> void:
 		_world._cargo.erase(fig)
 		fig.queue_free()
 	_world._refresh_wish_crowding()
+
+
+## Stage C, zero-cost side: a world without traffic lights builds no signal
+## batches and sync() never touches a rig; live aspects stay out of the
+## rebuild signature of an isolated view. The mutated state is restored.
+func _traffic_light_cache_checks() -> void:
+	var state = _world.world_state
+	_check(state.traffic_light_marks.is_empty(), "The cache fixture world has no traffic lights")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var tagged := 0
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod") or instance.has_meta("traffic_lights_lens"): tagged += 1
+	var builds_before: int = view.geometry_builds
+	view.sync()
+	_check(tagged == 0 and view._traffic_light_rig.is_empty() and view._synced_traffic_light_revision == -1 and view.geometry_builds == builds_before,
+		"Without traffic lights the build adds no signal batches and sync leaves the rig untouched")
+	var saved_aspects: Dictionary = state.traffic_light_aspects.duplicate(true)
+	var saved_revision: int = state.traffic_light_revision
+	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	state.traffic_light_aspects[424242] = {"state": 0, "phase": 0, "aspects": PackedInt32Array([0, 1, 2, 3]), "ped_green": {}}
+	state.traffic_light_revision += 1
+	_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == signature_before and not view.needs_build(state),
+		"Live aspects and their revision stay out of the 3D rebuild signature")
+	state.traffic_light_aspects = saved_aspects
+	state.traffic_light_revision = saved_revision
+	view.queue_free()
+	await process_frame

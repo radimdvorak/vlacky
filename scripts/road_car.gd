@@ -29,6 +29,10 @@ var speed := 0.0
 ## Chosen by the child for this vehicle (see Train.SPEED_STEPS).
 var speed_scale := 1.0
 var turn: Dictionary = {}
+## Junction node the current turn runs through (-1 when not turning). Never
+## saved: RoadTraffic sets it when the turn starts and adopt_network
+## restores it from the turn's exit road after a reload.
+var turn_node := -1
 ## Place in the traffic's car list during one step; the car search by road edge
 ## uses it to keep the same tie-break as a scan of the list.
 var sim_slot := 0
@@ -152,6 +156,7 @@ func restore_motion(state: Dictionary) -> void:
 	rotation = state.rotation
 	color = state.color
 	turn = state.turn.duplicate(true)
+	turn_node = -1
 	turn_curve = curve_from(turn.points) if not turn.is_empty() else null
 	plan = {}
 	pass_phase = 0

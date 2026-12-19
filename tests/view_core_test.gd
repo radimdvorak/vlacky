@@ -7,6 +7,7 @@ const Scenery := preload("res://scripts/view3d/scenery.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
+const TrafficLights := preload("res://scripts/traffic_lights.gd")
 
 
 func _run() -> void:
@@ -120,6 +121,15 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_render_options_checks")
 	await _render_options_checks()
+	_group_end()
+	_group_begin("_traffic_light_view_checks")
+	await _traffic_light_view_checks()
+	_group_end()
+	_group_begin("_traffic_light_pedestrian_view_checks")
+	await _traffic_light_pedestrian_view_checks()
+	_group_end()
+	_group_begin("_traffic_light_lod_checks")
+	await _traffic_light_lod_checks()
 	_group_end()
 	await _finish()
 
@@ -570,3 +580,390 @@ func _render_options_checks() -> void:
 	view_b_after.queue_free()
 	view_b_before.queue_free()
 	await process_frame
+
+
+## Stage C: 3D traffic lights on an isolated view over a signalized
+## crossroads. Static LOD batches, four seasons, live lens counts per aspect
+## (manual publishes and a stepped controller cycle) and signature stability.
+## The shared fixture roads and season are restored afterwards.
+func _traffic_light_view_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_season: String = state.season
+	var center := Vector2(640, 360)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([center + Vector2(-500, 0), center + Vector2(500, 0)]), PackedVector2Array([center + Vector2(0, -250), center + Vector2(0, 250)])])
+	var node := TrafficLights.junction_at(_world._roads.network, center, 24.0)
+	var placed: Dictionary = _world._roads.apply_traffic_light(node)
+	_world._traffic.adopt_network()
+	_check(placed.changed and _world._roads.signal_nodes.has(node) and state.traffic_light_marks.size() == 4, "Signalized crossroads derives four 3D signal marks")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var lods: Array = []
+	var lens_nodes: Array = []
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"): lods.append(int(instance.get_meta("traffic_lights_lod")))
+		if instance.has_meta("traffic_lights_lens"): lens_nodes.append(instance)
+	var lens_meshes: Array = view._traffic_light_rig.get("meshes", [])
+	_check(0 in lods and 1 in lods and lens_nodes.size() == 3 and lens_meshes.size() == 3 and lens_meshes.all(func(m): return m.instance_count == 4 and m.visible_instance_count >= 0),
+		"Signalized junction builds LOD 0 and LOD 1 static batches plus three shared lens batches")
+	_check(view.find_children("*", "OmniLight3D", true, false).is_empty() and view.find_children("*", "SpotLight3D", true, false).is_empty(),
+		"Traffic light lenses add no dynamic light nodes")
+	var winter_vertices := -1
+	var summer_vertices := -1
+	for season in ["spring", "summer", "autumn", "winter"]:
+		_world._set_season(season)
+		await view.rebuild(state)
+		view.sync()
+		var mesh_key := "vehicle/0/%s" % (season == "winter")
+		if view._traffic_light_meshes.has(mesh_key):
+			var vertices := _tl_mesh_vertices(view._traffic_light_meshes[mesh_key])
+			if season == "winter": winter_vertices = vertices
+			else: summer_vertices = vertices
+	_check(summer_vertices > 0 and winter_vertices > summer_vertices, "All four seasons build; the winter post carries the extra snow-cap geometry")
+	var summer_mesh = view._traffic_light_meshes.get("vehicle/0/false")
+	await view.rebuild(state)
+	view.sync()
+	_check(view._traffic_light_meshes.get("vehicle/0/false") == summer_mesh, "A repeated build reuses the cached shared traffic light meshes")
+	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	var builds_before: int = view.geometry_builds
+	for aspects in [[0, 0, 0, 0], [1, 1, 1, 1], [2, 0, 3, 2], [0, 3, 0, 1]]:
+		state.traffic_light_aspects[node] = {"state": 0, "phase": 0, "aspects": PackedInt32Array(aspects), "ped_green": {}}
+		state.traffic_light_revision += 1
+		view.sync()
+		_check(_tl_counts(view) == _tl_expected(PackedInt32Array(aspects)), "Lens batches show exactly the published aspects %s" % [aspects])
+	_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == signature_before and not view.needs_build(state) and view.geometry_builds == builds_before,
+		"Aspect changes never enter the rebuild signature and never rebuild the world")
+	# The real controller, forced through every state and then stepped: the
+	# 3D lenses must mirror the published aspects at every step.
+	var mismatches := 0
+	var seen_states: Dictionary = {}
+	for forced in [[TrafficLights.STATE_GREEN, 0, 0], [TrafficLights.STATE_YELLOW, 0, 1], [TrafficLights.STATE_ALL_RED, 0, 1], [TrafficLights.STATE_RED_YELLOW, 0, 1]]:
+		var st: Dictionary = _world._traffic._signal_states[node]
+		st.state = forced[0]
+		st.phase = forced[1]
+		st.next_phase = forced[2]
+		st.elapsed = 0.0
+		st.conflict_wait = 0.0
+		if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+		view.sync()
+		var published: Dictionary = state.traffic_light_aspects.get(node, {})
+		if published.is_empty() or _tl_counts(view) != _tl_expected(published.aspects): mismatches += 1
+	# Restart the Czech cycle from yellow and step it through.
+	var st2: Dictionary = _world._traffic._signal_states[node]
+	st2.state = TrafficLights.STATE_YELLOW
+	st2.phase = 0
+	st2.next_phase = 1
+	st2.elapsed = 0.0
+	st2.conflict_wait = 0.0
+	if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+	for i in 1200:
+		_world._traffic.step(0.05, 0.05)
+		view.sync()
+		var current: Dictionary = state.traffic_light_aspects.get(node, {})
+		if current.is_empty():
+			mismatches += 1
+			continue
+		seen_states[int(current.state)] = true
+		if _tl_counts(view) != _tl_expected(current.aspects): mismatches += 1
+	_check(mismatches == 0 and seen_states.size() == 4, "Stepping the controller keeps the 3D lenses identical to the published aspects through every state")
+	view.queue_free()
+	_world._roads.apply_traffic_light(node, true)
+	_world._roads.replace(saved_paths)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
+## Stage D: 3D pedestrian signals at a linked zebra of a signalized
+## crossroads — static LOD 0/1 batches, the two shared figure lens
+## batches (allocated only while pedestrian marks exist), the winter
+## snow cap, and 2D/3D consistency: the published ped_green drives the
+## lit figures in lockstep with the vehicle aspects through the cycle.
+func _traffic_light_pedestrian_view_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_walkways: Array = _world._walkways.paths.duplicate(true)
+	var saved_streams: Array = _world._streams.paths.duplicate(true)
+	var saved_season: String = state.season
+	# Centre north of the fixture's horizontal track (y=360), which the
+	# zebra check would otherwise keep the crossing away from.
+	var center := Vector2(640, 250)
+	_world._traffic.set_process(false)
+	# The generated fixture may carry a stream or lake under the footpath
+	# (which would make a footbridge instead of a zebra); clear the water
+	# for this scene and restore it afterwards.
+	_world._streams.replace([])
+	_world._roads.replace([PackedVector2Array([center + Vector2(-500, 0), center + Vector2(500, 0)]), PackedVector2Array([center + Vector2(0, -250), center + Vector2(0, 250)])])
+	var node := TrafficLights.junction_at(_world._roads.network, center, 24.0)
+	_world._roads.apply_traffic_light(node)
+	_world._traffic.adopt_network()
+	_check(state.traffic_light_marks.size() == 4 and _world._roads.ped_signal_by_crossing.is_empty(), "Pedestrian view scene starts with vehicle marks only")
+	_world._walkways.replace([PackedVector2Array([Vector2(540, 150), Vector2(540, 350)])])
+	_check(state.traffic_light_marks.size() == 6 and _world._roads.ped_signal_by_crossing.size() == 1, "The linked zebra derives two pedestrian marks in 3D")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var ped_lods: Array = []
+	var ped_lens_nodes := 0
+	var vehicle_lens_nodes := 0
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_kind") and String(instance.get_meta("traffic_lights_kind")) == "pedestrian": ped_lods.append(int(instance.get_meta("traffic_lights_lod")))
+		if instance.has_meta("traffic_lights_ped_lens"): ped_lens_nodes += 1
+		if instance.has_meta("traffic_lights_lens"): vehicle_lens_nodes += 1
+	var ped_meshes: Array = view._traffic_light_rig.get("ped_meshes", [])
+	_check(0 in ped_lods and 1 in ped_lods, "Pedestrian posts build LOD 0 and LOD 1 static batches")
+	_check(ped_lens_nodes == 2 and ped_meshes.size() == 2 and ped_meshes.all(func(m): return m.instance_count == 2), "Two shared pedestrian figure lens batches serve both posts")
+	_check(vehicle_lens_nodes == 3 and view._traffic_light_rig.get("meshes", []).all(func(m): return m.instance_count == 4), "The three vehicle lens batches are unchanged beside the pedestrian ones")
+	_check(view.find_children("*", "OmniLight3D", true, false).is_empty() and view.find_children("*", "SpotLight3D", true, false).is_empty(), "Pedestrian lenses add no dynamic light nodes")
+	var winter_vertices := -1
+	var summer_vertices := -1
+	for season in ["spring", "summer", "autumn", "winter"]:
+		_world._set_season(season)
+		await view.rebuild(state)
+		view.sync()
+		var mesh_key := "pedestrian/0/%s" % (season == "winter")
+		if view._traffic_light_meshes.has(mesh_key):
+			var vertices := _tl_mesh_vertices(view._traffic_light_meshes[mesh_key])
+			if season == "winter": winter_vertices = vertices
+			else: summer_vertices = vertices
+	_check(summer_vertices > 0 and winter_vertices > summer_vertices, "The winter pedestrian post carries the extra snow-cap geometry")
+	_world._set_season(saved_season)
+	await view.rebuild(state)
+	view.sync()
+	_tl_ped_publish_checks(view, node)
+	# Without the footpath the pedestrian batches disappear entirely:
+	# no pedestrian MultiMeshes, no extra draw calls.
+	_world._walkways.replace([])
+	_check(state.traffic_light_marks.size() == 4, "Removing the footpath drops the pedestrian marks")
+	await view.rebuild(state)
+	view.sync()
+	var ped_after := 0
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_ped_lens"): ped_after += 1
+	_check(ped_after == 0 and view._traffic_light_rig.get("ped_meshes", []).is_empty(), "Without pedestrian marks no pedestrian lens batches are allocated")
+	view.queue_free()
+	_world._roads.apply_traffic_light(node, true)
+	_world._roads.replace(saved_paths)
+	_world._walkways.replace(saved_walkways)
+	_world._streams.replace(saved_streams)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
+## LOD ranges and lens chunking (P2-6): with LOD on, the static levels are
+## strictly complementary ([0,22) and [22,56)); with LOD off the single
+## level spans [0,56). The live lens batches are chunked by the same CELL
+## as the static posts, with the cell AABB and the same range end, so two
+## distant junctions cull their lenses exactly with their posts.
+func _traffic_light_lod_checks() -> void:
+	var state = _world.world_state
+	var saved_paths: Array = _world._roads.paths.duplicate(true)
+	var saved_season: String = state.season
+	_world._traffic.set_process(false)
+	_world._roads.replace([
+		PackedVector2Array([Vector2(140, 360), Vector2(1140, 360)]),
+		PackedVector2Array([Vector2(640, 110), Vector2(640, 610)]),
+		PackedVector2Array([Vector2(3140, 360), Vector2(4140, 360)]),
+		PackedVector2Array([Vector2(3640, 110), Vector2(3640, 610)]),
+	])
+	var first := TrafficLights.junction_at(_world._roads.network, Vector2(640, 360), 24.0)
+	var second := TrafficLights.junction_at(_world._roads.network, Vector2(3640, 360), 24.0)
+	_world._roads.apply_traffic_light(first)
+	_world._roads.apply_traffic_light(second)
+	_world._traffic.adopt_network()
+	_check(state.traffic_light_marks.size() == 8, "LOD scene derives eight vehicle marks at two distant junctions")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var statics_ok := true
+	var static_origins: Dictionary = {}
+	var lens_origins: Dictionary = {}
+	var lens_nodes := 0
+	var lens_range_ok := true
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"):
+			var lod := int(instance.get_meta("traffic_lights_lod"))
+			if lod == 0:
+				statics_ok = statics_ok and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 22.0
+			else:
+				statics_ok = statics_ok and instance.visibility_range_begin == 22.0 and instance.visibility_range_end == 56.0
+			static_origins[instance.custom_aabb.position] = true
+		if instance.has_meta("traffic_lights_lens"):
+			lens_nodes += 1
+			lens_range_ok = lens_range_ok and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 56.0
+			lens_origins[instance.custom_aabb.position] = true
+	_check(statics_ok, "With LOD on, LOD 0 is [0,22) and LOD 1 is [22,56), strictly complementary")
+	var cells: Array = view._traffic_light_rig.get("cells", [])
+	var entries_total := 0
+	var batches_ok := true
+	for cell_rig in cells:
+		entries_total += cell_rig.get("entries", []).size()
+		for mesh in cell_rig.get("meshes", []):
+			batches_ok = batches_ok and mesh.instance_count == cell_rig.get("entries", []).size()
+	_check(cells.size() >= 2 and entries_total == 8 and batches_ok, "Lens batches are chunked per CELL across the two junctions (%d cells)" % cells.size())
+	_check(lens_nodes == 3 * cells.size() and lens_range_ok, "Every lens cell has three colour batches ending at SIGNAL_RANGE")
+	var origins_match: bool = lens_origins.size() == static_origins.size()
+	for cell_origin in static_origins.keys():
+		origins_match = origins_match and lens_origins.has(cell_origin)
+	_check(origins_match, "Lens cells use the exact AABBs of the static post cells")
+	view.model_lod_enabled = false
+	await view.rebuild(state)
+	view.sync()
+	var single_ok := true
+	var saw_lod := false
+	for instance in view.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+		if instance.has_meta("traffic_lights_lod"):
+			saw_lod = true
+			single_ok = single_ok and int(instance.get_meta("traffic_lights_lod")) == 0 and instance.visibility_range_begin == 0.0 and instance.visibility_range_end == 56.0
+	_check(saw_lod and single_ok, "With LOD off, the single level spans [0,56)")
+	view.queue_free()
+	_traffic_light_bounds_checks()
+	_world._roads.apply_traffic_light(first, true)
+	_world._roads.apply_traffic_light(second, true)
+	_world._roads.replace(saved_paths)
+	_world._traffic.adopt_network()
+	_world._set_season(saved_season)
+	_world._traffic.set_process(true)
+	await process_frame
+
+
+## A post standing right on a cell edge reaches into the next cell: the
+## culling box of every static and lens batch must hold the whole model.
+func _traffic_light_bounds_checks() -> void:
+	var models := preload("res://scripts/view3d/traffic_light_models.gd")
+	var marks: Array = []
+	for facing in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN, Vector2.ONE.normalized()]:
+		for kind in ["vehicle", "pedestrian"]:
+			marks.append({"kind": kind, "position": Vector2(200, 200), "facing": facing, "node": 0, "arm": 0, "crossing_index": 0})
+	var parent := Node3D.new()
+	var rig: Dictionary = models.build(parent, marks, true, StandardMaterial3D.new(), {}, true)
+	var overhangs := false
+	var enclosed := true
+	for instance in parent.get_children():
+		# Posts start exactly at the ground, so allow for rounding there.
+		var bounds: AABB = instance.custom_aabb.grow(0.0001)
+		if instance.has_meta("traffic_lights_lod"):
+			# The headless renderer does not keep instance transforms.
+			for mark in marks:
+				if mark.kind != instance.get_meta("traffic_lights_kind"): continue
+				var model: AABB = models.frame(mark) * instance.multimesh.mesh.get_aabb()
+				overhangs = overhangs or (model.position.x < 4.0 and model.position.z < 4.0)
+				enclosed = enclosed and bounds.encloses(model)
+		else:
+			var color := int(instance.get_meta("traffic_lights_lens", instance.get_meta("traffic_lights_ped_lens", 0)))
+			for entry in rig.entries if instance.has_meta("traffic_lights_lens") else rig.ped_entries:
+				enclosed = enclosed and bounds.encloses(entry.xforms[color] * instance.multimesh.mesh.get_aabb())
+		# Rounding decides which cell owns the edge, so ask for room on both sides.
+		enclosed = enclosed and bounds.encloses(AABB(Vector3(3.8, 0.0, 3.8), Vector3(0.4, 1.0, 0.4)))
+	_check(parent.get_child_count() == 9 and overhangs, "Posts on a cell edge overhang it in four static and five lens batches")
+	_check(enclosed, "Every traffic light batch box holds its whole models past the cell edge")
+	parent.free()
+
+
+## The published ped_green must drive the 3D figures exactly: red
+## standing figures while red (own phase and every transition), green
+## walking figures while green, through forced publishes and a stepped
+## controller cycle alike.
+func _tl_ped_publish_checks(view, node: int) -> void:
+	var state = _world.world_state
+	var link: Dictionary = _world._roads.ped_signal_by_crossing.get(0, {})
+	if link.is_empty():
+		_check(false, "3D pedestrian figures mirror the published ped_green (no linked zebra to check)")
+		return
+	var own: int = link.group
+	var other: int = _world._roads.signal_nodes[node].groups.size() - 1 - own
+	var mismatches := 0
+	for forced in [[TrafficLights.STATE_GREEN, own, own], [TrafficLights.STATE_GREEN, other, other], [TrafficLights.STATE_YELLOW, other, own], [TrafficLights.STATE_ALL_RED, other, own], [TrafficLights.STATE_RED_YELLOW, other, own]]:
+		var st: Dictionary = _world._traffic._signal_states[node]
+		st.state = forced[0]
+		st.phase = forced[1]
+		st.next_phase = forced[2]
+		st.elapsed = 0.0
+		st.conflict_wait = 0.0
+		if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+		view.sync()
+		var published: Dictionary = state.traffic_light_aspects.get(node, {})
+		var green: bool = bool(published.get("ped_green", {}).get(0, false)) if not published.is_empty() else false
+		var expect := [0, 2] if green else [2, 0]
+		if _tl_ped_counts(view) != expect: mismatches += 1
+	# Manual publishes of ped_green alone (the 2D overlay reads the same
+	# dictionary) must move the 3D figures and nothing else.
+	state.traffic_light_aspects[node] = {"state": TrafficLights.STATE_GREEN, "phase": other, "aspects": PackedInt32Array([TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED, TrafficLights.ASPECT_RED]), "ped_green": {0: true}}
+	state.traffic_light_revision += 1
+	view.sync()
+	if _tl_ped_counts(view) != [0, 2]: mismatches += 1
+	state.traffic_light_aspects[node].ped_green = {0: false}
+	state.traffic_light_revision += 1
+	view.sync()
+	if _tl_ped_counts(view) != [2, 0]: mismatches += 1
+	# Back to the real controller and step it: figures follow every publish.
+	var st2: Dictionary = _world._traffic._signal_states[node]
+	st2.state = TrafficLights.STATE_YELLOW
+	st2.phase = other
+	st2.next_phase = own
+	st2.elapsed = 0.0
+	st2.conflict_wait = 0.0
+	if _world._traffic._publish_signal(node): state.traffic_light_revision += 1
+	for i in 900:
+		_world._traffic.step(0.05, 0.05)
+		view.sync()
+		var current: Dictionary = state.traffic_light_aspects.get(node, {})
+		if current.is_empty():
+			mismatches += 1
+			continue
+		var green_now: bool = bool(current.get("ped_green", {}).get(0, false))
+		var expect_now := [0, 2] if green_now else [2, 0]
+		if _tl_ped_counts(view) != expect_now: mismatches += 1
+	_check(mismatches == 0, "3D pedestrian figures mirror the published ped_green through every state and a stepped cycle")
+
+
+func _tl_ped_counts(view) -> Array:
+	var counts := [0, 0]
+	var meshes: Array = view._traffic_light_rig.get("ped_meshes", [])
+	if meshes.size() == 2:
+		counts[0] = meshes[0].visible_instance_count
+		counts[1] = meshes[1].visible_instance_count
+	return counts
+
+
+func _tl_counts(view) -> Array:
+	var counts := [0, 0, 0]
+	if view._traffic_light_rig.is_empty(): return counts
+	for cell_rig in view._traffic_light_rig.get("cells", []):
+		var meshes: Array = cell_rig.get("meshes", [])
+		for i in 3:
+			if i < meshes.size(): counts[i] += meshes[i].visible_instance_count
+	return counts
+
+
+func _tl_expected(aspects: PackedInt32Array) -> Array:
+	var counts := [0, 0, 0]
+	for aspect in aspects:
+		match aspect:
+			TrafficLights.ASPECT_RED_YELLOW:
+				counts[0] += 1
+				counts[1] += 1
+			TrafficLights.ASPECT_GREEN:
+				counts[2] += 1
+			TrafficLights.ASPECT_YELLOW:
+				counts[1] += 1
+			_:
+				counts[0] += 1
+	return counts
+
+
+func _tl_mesh_vertices(mesh) -> int:
+	var total := 0
+	for s in mesh.get_surface_count(): total += mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX].size()
+	return total

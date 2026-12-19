@@ -52,7 +52,7 @@ static func capture(world) -> Dictionary:
 	var boats: Array = []
 	for boat in world._boats:
 		boats.append({"node": boat, "state": boat.capture_state(), "processing": boat.is_processing()})
-	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "look_counter": world.look_counter, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
+	var state := {"tracks": paths, "trains": trains, "stations": stations, "cargo": cargo, "loose": loose, "switches": switches, "features": features, "color": world._color_i, "look_counter": world.look_counter, "landscape": world._landscape.cells.duplicate(), "streams": world._streams.paths.duplicate(), "lakes": world._streams.lakes.duplicate(), "pools": world._streams.pools.duplicate(), "generated_ground": world._landscape.generated, "roads": world._roads.paths.duplicate(), "forest_roads": world._roads.forest.duplicate(), "road_signs": world._roads.signs.duplicate(true), "traffic_lights": world._roads.traffic_lights.duplicate(true), "walkways": world._walkways.paths.duplicate(), "cars": cars, "boats": boats}
 	state.merge(EntityState.capture_environment(world))
 	# In-memory undo only (never written to the world file): the sky
 	# time source + session date offset ride along so undoing a "Teď"
@@ -85,6 +85,7 @@ static func apply(world, state: Dictionary, restore_sky := false) -> void:
 	world._streams.pools = state.get("pools", []).duplicate()
 	world._roads.paths = state.get("roads", []).duplicate()
 	world._roads.signs = state.get("road_signs", []).duplicate(true)
+	world._roads.traffic_lights = state.get("traffic_lights", []).duplicate(true)
 	world._roads.set_forest(state.get("forest_roads", []))
 	world._walkways.replace(state.get("walkways", []).duplicate())
 	var previous_trains: Array = world._trains.duplicate()
