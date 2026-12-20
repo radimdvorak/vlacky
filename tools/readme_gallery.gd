@@ -6,10 +6,11 @@ extends SceneTree
 ##   godot --path . --resolution 1600x900 --script res://tools/readme_gallery.gd -- --output=<folder> [--only=map,landscape,traffic,winter,constellations,telescope,atlas]
 ## The shots become docs/images/{map-2d,landscape-3d,traffic,winter,constellations,telescope,planet-atlas}.png,
 ## scaled to 1280x720. Writes <shot>.png (1600x900) with the controls exactly as the game shows them. An output folder
-## inside user:// is refused.
+## inside either user profile (installed or development) is refused.
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
 const Gesture := preload("res://tests/simulation/play_gesture.gd")
+const ProfileGuard := preload("res://tools/profile_guard.gd")
 const Action := Main.Toolbar.Action
 const SIZE := Vector2i(1600, 900)
 const NO_AIDS := {"grid": false, "magnet": false, "sidewalk": 0}
@@ -29,9 +30,8 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="): destination = arg.trim_prefix("--output=")
 		elif arg.begins_with("--only="): only = arg.trim_prefix("--only=").split(",", false)
-	var user_dir := ProjectSettings.globalize_path("user://").simplify_path().to_lower()
-	if destination.is_empty() or destination.simplify_path().to_lower().begins_with(user_dir):
-		push_error("Usage: -- --output=<folder outside user://>")
+	if destination.is_empty() or ProfileGuard.is_profile_path(destination):
+		push_error("Usage: -- --output=<folder outside the user profiles>")
 		quit(2)
 		return
 	DirAccess.make_dir_recursive_absolute(destination)

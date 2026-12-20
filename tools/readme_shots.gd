@@ -3,13 +3,14 @@ extends SceneTree
 ## Needs a real renderer (not --headless):
 ##   godot --path <project> --resolution 1600x900 --script res://tools/readme_shots.gd -- --world=<copy>/world.json --output=<folder>
 ## The game runs with persistence off (as in tests/test_support.gd fresh_world), so nothing is
-## autosaved; the world is only read from the given file. Refuses a path inside user://.
+## autosaved; the world is only read from the given file. Refuses a path inside either user profile.
 ## Shots (PNG, 1600x900): map-2d, map-2d-evening, 3d-overview[-b/-c], 3d-overview-winter[-b/-c],
 ## then from vehicles cab, cab-chase, car-N, boat, boat-chase: each as the game shows it and as
 ## "-clean" (no controls), "-tN" are later moments. Day, summer and clear weather are forced.
 ## `--no-vehicles` stops after the overviews (about a minute instead of three).
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
+const ProfileGuard := preload("res://tools/profile_guard.gd")
 var world_path := ""
 var destination := ""
 var size := Vector2i(1600, 900)
@@ -27,10 +28,10 @@ func run() -> void:
 		push_error("Usage: -- --world=<world.json copy> --output=<folder>")
 		quit(2)
 		return
-	# Never read from or beside the game's own save folder.
-	var user_dir := ProjectSettings.globalize_path("user://").simplify_path().to_lower()
-	if world_path.simplify_path().to_lower().begins_with(user_dir) or destination.simplify_path().to_lower().begins_with(user_dir):
-		push_error("Refusing to use a path inside user://: use a copy of the world in a temp folder")
+	# Never read from or beside the game's own save folder. The current user:// is only the
+	# development profile in an editor run, so both profiles are refused explicitly.
+	if ProfileGuard.is_profile_path(world_path) or ProfileGuard.is_profile_path(destination):
+		push_error("Refusing to use a path inside a user profile (installed or development): use a copy of the world in a temp folder")
 		quit(2)
 		return
 	DirAccess.make_dir_recursive_absolute(destination)
