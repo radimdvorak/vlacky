@@ -5,6 +5,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Jaro, léto a podzim mají mnohem víc hudby: v každém období se teď střídá 11 až 12 klidných skladeb místo čtyř a šest nových přibylo i do celoročního seznamu. Zimní a vánoční hudba zůstává stejná.
+- Aktualizaci už jde nainstalovat i tehdy, když se kolejiště nedá uložit; původní svět zůstane zachovaný a hra na to předem upozorní.
 
 ## [0.44.0] – 2026-12-19
 

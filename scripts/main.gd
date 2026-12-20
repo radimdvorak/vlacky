@@ -926,6 +926,21 @@ func _save_status() -> Error:
 	return OK
 
 
+## Why saving can never succeed in this run, or "" when a retry may succeed.
+## "" also covers persistence being off or not ready yet, so callers keep
+## their normal save-failure handling there. "unreadable" is the startup
+## protection in _save_blocked (an unreadable world or a failed import);
+## anything that changed on disk while running (a newer format in the
+## primary or backup, a primary invalidated with no usable backup) comes
+## from the same precedence WorldStore applies when loading and saving.
+func save_blocked_reason() -> String:
+	if not persistence_enabled or not _persistence_ready:
+		return ""
+	if _save_blocked:
+		return "unreadable"
+	return WorldStore.blocked_save_reason(save_path)
+
+
 ## The child is in the middle of an edit: a finger or the mouse holds a stroke,
 ## a drag or a preview that is not committed yet. Saving waits, and figures and
 ## harvest takers do not start anything that would rewrite the undo history.
@@ -969,15 +984,24 @@ func _poll_save_job() -> void:
 		_autosave_world()
 
 
+## Waits for an in-flight autosave worker and applies its completion, so
+## no writer can still touch save_path afterwards; the pending intent is
+## covered by the caller saving the newest state itself (_save_world) or
+## by there being nothing left to save. The updater uses this before its
+## blocked-save decision, which would otherwise skip the join entirely.
+func finish_save_job() -> void:
+	if _save_job.active():
+		var finished := _save_job.finish(true)
+		if _save_job_path == save_path: _save_completed(finished)
+	_save_pending = false
+
+
 ## Pause, close and installer must wait for older writes, then durably save
 ## the latest complete state. A worker can never overwrite this newer snapshot.
 func _save_world() -> Error:
 	var status := _save_status()
 	if status != OK: return status
-	if _save_job.active():
-		var finished := _save_job.finish(true)
-		if _save_job_path == save_path: _save_completed(finished)
-	_save_pending = false
+	finish_save_job()
 	# Crash-safe first save: flush a pending fresh "Teď" preference
 	# BEFORE the world write (see _autosave_world).
 	_flush_pending_fresh_sky_save()

@@ -463,16 +463,20 @@ static func save_snapshot(path: String, data: Dictionary, previous := "") -> Dic
 
 
 static func _save_encoded(path: String, encoded: String) -> Error:
+	# Read and validate the primary once; both the block precedence and
+	# the backup rotation below work from that same document.
 	var primary := _read_document(path)
-	if _future_version(primary):
+	var primary_valid := validate(primary)
+	var reason := _blocked_reason(primary, primary_valid, path)
+	if reason == "newer_format":
 		return ERR_UNAVAILABLE
-	if validate(primary):
+	if reason == "unreadable":
+		# Neznámá či poškozená data bez použitelné zálohy automaticky nepřepisovat.
+		return ERR_FILE_CORRUPT
+	if primary_valid:
 		var backup_error := _write_atomic(path + ".bak", encode(primary))
 		if backup_error != OK:
 			return backup_error
-	elif FileAccess.file_exists(path) and not validate(_read_document(path + ".bak")):
-		# Neznámá či poškozená data bez použitelné zálohy automaticky nepřepisovat.
-		return ERR_FILE_CORRUPT
 	return _write_atomic(path, encoded)
 
 
@@ -484,12 +488,14 @@ static func _write_atomic(path: String, contents: String) -> Error:
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if file == null:
 		return FileAccess.get_open_error()
-	file.store_string(contents)
+	var stored := file.store_string(contents)
 	file.flush()
 	var error := file.get_error()
 	file.close()
 	if error != OK:
 		return error
+	if not stored:
+		return ERR_FILE_CANT_WRITE
 	return DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".tmp"), ProjectSettings.globalize_path(path))
 
 
@@ -683,6 +689,36 @@ static func _boat_seat(record: Dictionary) -> int:
 
 static func _future_version(data: Dictionary) -> bool:
 	return _number(data.get("version")) and data.version > VERSION
+
+
+## Why writing a fresh snapshot over path can never succeed, or "" when it
+## may. Mirrors load_world precedence and the _save_encoded guard in one
+## place: a newer format in the primary, or in the backup while the
+## primary is missing/invalid, is "newer_format" (refused with
+## ERR_UNAVAILABLE so a newer backup is never rotated away); an invalid
+## primary with no usable backup is "unreadable" (ERR_FILE_CORRUPT). A
+## valid primary or a valid same-format backup (ordinary recovery) leaves
+## saving free, as does a missing primary with no newer backup.
+static func blocked_save_reason(path: String) -> String:
+	var primary := _read_document(path)
+	return _blocked_reason(primary, validate(primary), path)
+
+
+## The precedence above over an already read primary: reading and
+## validating it again here would double the cost of every healthy save.
+static func _blocked_reason(primary: Dictionary, primary_valid: bool, path: String) -> String:
+	if _future_version(primary):
+		return "newer_format"
+	if primary_valid:
+		return ""
+	var backup := _read_document(path + ".bak")
+	if _future_version(backup):
+		return "newer_format"
+	if validate(backup):
+		return ""
+	if FileAccess.file_exists(path):
+		return "unreadable"
+	return ""
 
 
 static func validate(data: Dictionary) -> bool:
