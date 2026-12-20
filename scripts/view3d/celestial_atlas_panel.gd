@@ -315,12 +315,16 @@ func _sync_layout() -> void:
 	_tile_rects = geo["tile_rects"]
 	# Narrow portrait phones: the full-width fallback above would
 	# park the bottom-anchored card right over the bottom-left
-	# Back thumb (and the shelf would eat its press). Lift the
-	# whole shelf clear above Back whenever they would meet.
+	# thumb zone (and the shelf would eat Back's press). Lift the
+	# whole shelf clear above the Back + Atlas column whenever
+	# they would meet.
 	if avail_w < 300.0 * _scale and _explorer != null:
 		var back: Rect2 = _explorer._rects.get("back", Rect2())
-		if back.size.x > 0.0 and _card_rect.intersects(back.grow(6.0 * _scale)):
-			var dy := _card_rect.end.y - (back.position.y - 6.0 * _scale)
+		var atlas_btn: Rect2 = _explorer._rects.get("atlas", Rect2())
+		var zone_top := back.position.y if atlas_btn.size.x <= 0.0 else minf(back.position.y, atlas_btn.position.y)
+		var zone := Rect2(back.position.x, zone_top, back.size.x, back.end.y - zone_top)
+		if back.size.x > 0.0 and _card_rect.intersects(zone.grow(6.0 * _scale)):
+			var dy := _card_rect.end.y - (zone_top - 6.0 * _scale)
 			if dy > 0.0:
 				var lift := Vector2(0, -dy)
 				_card_rect.position += lift

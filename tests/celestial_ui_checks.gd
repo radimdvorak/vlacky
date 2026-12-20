@@ -741,19 +741,20 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	vm._resize()
 	if ex.enter():
 		var back_r: Rect2 = ex._rects.get("back", Rect2())
+		var atlas_zone_r: Rect2 = ex._rects.get("atlas", Rect2())
 		ex.select_target("planet:jupiter", false)
 		vm._atlas_panel.open()
 		await runner.process_frame
-		check.call(back_r.size.x > 0.0 and not vm._atlas_panel.card_rect().intersects(back_r),
-			"Atlas shelf clears Back at 480x800 (card %s, back %s)" % [str(vm._atlas_panel.card_rect()), str(back_r)])
+		check.call(back_r.size.x > 0.0 and not vm._atlas_panel.card_rect().intersects(back_r) and not vm._atlas_panel.card_rect().intersects(atlas_zone_r),
+			"Atlas shelf clears Back and the Atlas button at 480x800 (card %s, back %s, atlas %s)" % [str(vm._atlas_panel.card_rect()), str(back_r), str(atlas_zone_r)])
 		vm._input(_touch(9, back_r.get_center(), true))
 		vm._input(_touch(9, back_r.get_center(), false))
 		check.call(not vm._atlas_open() and ex.active, "Tap on Back with the shelf open closes the shelf at 480x800 (not swallowed by the card)")
 		vm._sky_date_bar.refresh_entry()
 		vm._sky_date_bar.open()
 		await runner.process_frame
-		check.call(not vm._sky_date_bar.card_rect().intersects(back_r),
-			"Sky Date card clears Back at 480x800 (card %s, back %s)" % [str(vm._sky_date_bar.card_rect()), str(back_r)])
+		check.call(not vm._sky_date_bar.card_rect().intersects(back_r) and not vm._sky_date_bar.card_rect().intersects(atlas_zone_r),
+			"Sky Date card clears Back and the Atlas button at 480x800 (card %s, back %s, atlas %s)" % [str(vm._sky_date_bar.card_rect()), str(back_r), str(atlas_zone_r)])
 		vm._sky_date_bar.close()
 		ex.exit(true)
 	runner.root.size = prev_root_size

@@ -119,9 +119,13 @@ func layout(viewport_size: Vector2, ui_scale: float) -> void:
 	var x := (left_limit + right_limit - width) * 0.5
 	var y := maxf(8.0 * s, viewport_size.y - height - 16.0 * s)
 	# Whatever path widened the card, it must never sit on the
-	# bottom-left Back thumb: lift it clear above Back.
-	if back_rect.size.x > 0.0 and Rect2(x, y, width, height).intersects(back_rect.grow(6.0 * s)):
-		y = maxf(8.0 * s, back_rect.position.y - height - 12.0 * s)
+	# bottom-left thumb zone: lift it clear above Back + Atlas.
+	if back_rect.size.x > 0.0:
+		var atlas_rect: Rect2 = _vm._explorer._rects.get("atlas", Rect2()) if _vm._explorer != null else Rect2()
+		var zone_top := back_rect.position.y if atlas_rect.size.x <= 0.0 else minf(back_rect.position.y, atlas_rect.position.y)
+		var zone := Rect2(back_rect.position.x, zone_top, back_rect.size.x, back_rect.end.y - zone_top)
+		if Rect2(x, y, width, height).intersects(zone.grow(6.0 * s)):
+			y = maxf(8.0 * s, zone_top - height - 12.0 * s)
 	_card_rect = Rect2(x, y, width, height)
 	_landmark_y = y + 50.0 * s
 	var pad := 12.0 * s
