@@ -681,34 +681,34 @@ static func _maria_spots() -> Array:
 ## Is this unit-disc point on the illuminated side at this phase?
 ## The terminator ellipse bounds the lit part: lit wherever the
 ## (mirrored for waning) x clears cos(2π·phase)·sqrt(1−y²).
-## Lit-region polygon (bright limb semicircle + terminator back
-## up), or empty when the crescent's widest screen extent
-## ((1 - terminator) * radius at the equator) is under a pixel -
-## the degenerate new-moon sliver that duplicated its poles.
-static func _moon_lit_points(center: Vector2, radius: float, phase: float, waxing: bool) -> PackedVector2Array:
-	var terminator := cos(TAU * phase)
-	if (1.0 - terminator) * radius < 1.0:
-		return PackedVector2Array()
+static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
 	var side := 1.0 if waxing else -1.0
+	var half := sqrt(maxf(0.0, 1.0 - point.y * point.y))
+	return side * point.x >= cos(TAU * phase) * half
+
+
+## Illuminated lunar crescent/gibbous polygon for the given phase.
+## Returns an empty array when the lit sliver is sub-pixel (around New
+## Moon) or the radius is non-positive, and omits duplicate pole
+## vertices so `draw_colored_polygon` never fails triangulation.
+static func _moon_lit_polygon(center: Vector2, radius: float, phase: float, waxing: bool) -> PackedVector2Array:
 	var points := PackedVector2Array()
+	if not (radius > 0.0):
+		return points
+	var terminator := cos(TAU * phase)
+	if not (radius * (1.0 - terminator) >= 0.25):
+		return points
+	var side := 1.0 if waxing else -1.0
 	var steps := 20
 	for i in steps + 1:
 		var y := -radius + 2.0 * radius * float(i) / float(steps)
 		var half := sqrt(maxf(0.0, radius * radius - y * y))
 		points.append(center + Vector2(side * half, y))
-	# Terminator back up, poles excluded: both ends would
-	# duplicate the limb loop's pole points (review P2-6).
 	for i in range(steps - 1, 0, -1):
 		var y := -radius + 2.0 * radius * float(i) / float(steps)
 		var half := sqrt(maxf(0.0, radius * radius - y * y))
 		points.append(center + Vector2(side * terminator * half, y))
 	return points
-
-
-static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
-	var side := 1.0 if waxing else -1.0
-	var half := sqrt(maxf(0.0, 1.0 - point.y * point.y))
-	return side * point.x >= cos(TAU * phase) * half
 
 
 ## Live Moon phase disc: a soft dim disc with painted maria (so
@@ -719,26 +719,23 @@ static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
 ## light-mode callers pass a crisp dark-sage rim so the cream Moon
 ## pops off the cream card.
 static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, phase: float, waxing: bool, bright: Color, dim: Color, rim := Color(0, 0, 0, 0)) -> void:
+	if not (radius > 0.0):
+		return
 	target.draw_circle(center, radius, dim)
 	var dark_maria := dim.darkened(0.28)
 	dark_maria.a = dim.a * 0.55
 	for spot in _maria_spots():
 		target.draw_circle(center + (spot[0] as Vector2) * radius, float(spot[1]) * radius, dark_maria)
 	target.draw_arc(center, radius, 0.0, TAU, 40, Color(bright, 0.55), maxf(1.0, radius * 0.06), true)
-	# Lit fill + lit maria only when the crescent has real screen
-	# width (review P2-6): at new moon the terminator coincides
-	# with the limb, the polygon degenerates (duplicated poles)
-	# and the engine triangulation fails. The dim disc above and
-	# the rim below stay either way.
-	var lit := _moon_lit_points(center, radius, phase, waxing)
-	if not lit.is_empty():
-		target.draw_colored_polygon(lit, bright)
-		var lit_maria := bright.darkened(0.20)
-		lit_maria.a = bright.a * 0.55
-		for spot in _maria_spots():
-			var offset: Vector2 = spot[0]
-			if _moon_lit(offset, phase, waxing):
-				target.draw_circle(center + offset * radius, float(spot[1]) * radius, lit_maria)
+	var lit_poly := _moon_lit_polygon(center, radius, phase, waxing)
+	if lit_poly.size() >= 3:
+		target.draw_colored_polygon(lit_poly, bright)
+	var lit_maria := bright.darkened(0.20)
+	lit_maria.a = bright.a * 0.55
+	for spot in _maria_spots():
+		var offset: Vector2 = spot[0]
+		if _moon_lit(offset, phase, waxing):
+			target.draw_circle(center + offset * radius, float(spot[1]) * radius, lit_maria)
 	var rim_color := rim if rim.a > 0.0 else Color(bright, 0.80)
 	target.draw_arc(center, radius, 0.0, TAU, 40, rim_color, maxf(1.2, radius * 0.07), true)
 
