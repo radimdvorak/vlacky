@@ -687,6 +687,30 @@ static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
 	return side * point.x >= cos(TAU * phase) * half
 
 
+## Illuminated lunar crescent/gibbous polygon for the given phase.
+## Returns an empty array when the lit sliver is sub-pixel (around New
+## Moon) or the radius is non-positive, and omits duplicate pole
+## vertices so `draw_colored_polygon` never fails triangulation.
+static func _moon_lit_polygon(center: Vector2, radius: float, phase: float, waxing: bool) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	if not (radius > 0.0):
+		return points
+	var terminator := cos(TAU * phase)
+	if not (radius * (1.0 - terminator) >= 0.25):
+		return points
+	var side := 1.0 if waxing else -1.0
+	var steps := 20
+	for i in steps + 1:
+		var y := -radius + 2.0 * radius * float(i) / float(steps)
+		var half := sqrt(maxf(0.0, radius * radius - y * y))
+		points.append(center + Vector2(side * half, y))
+	for i in range(steps - 1, 0, -1):
+		var y := -radius + 2.0 * radius * float(i) / float(steps)
+		var half := sqrt(maxf(0.0, radius * radius - y * y))
+		points.append(center + Vector2(side * terminator * half, y))
+	return points
+
+
 ## Live Moon phase disc: a soft dim disc with painted maria (so
 ## even New Moon unmistakably reads as a storybook Moon) under the
 ## illuminated part bounded by the bright limb semicircle and the
@@ -695,25 +719,17 @@ static func _moon_lit(point: Vector2, phase: float, waxing: bool) -> bool:
 ## light-mode callers pass a crisp dark-sage rim so the cream Moon
 ## pops off the cream card.
 static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, phase: float, waxing: bool, bright: Color, dim: Color, rim := Color(0, 0, 0, 0)) -> void:
+	if not (radius > 0.0):
+		return
 	target.draw_circle(center, radius, dim)
 	var dark_maria := dim.darkened(0.28)
 	dark_maria.a = dim.a * 0.55
 	for spot in _maria_spots():
 		target.draw_circle(center + (spot[0] as Vector2) * radius, float(spot[1]) * radius, dark_maria)
 	target.draw_arc(center, radius, 0.0, TAU, 40, Color(bright, 0.55), maxf(1.0, radius * 0.06), true)
-	var side := 1.0 if waxing else -1.0
-	var terminator := cos(TAU * phase)
-	var points := PackedVector2Array()
-	var steps := 20
-	for i in steps + 1:
-		var y := -radius + 2.0 * radius * float(i) / float(steps)
-		var half := sqrt(maxf(0.0, radius * radius - y * y))
-		points.append(center + Vector2(side * half, y))
-	for i in range(steps, -1, -1):
-		var y := -radius + 2.0 * radius * float(i) / float(steps)
-		var half := sqrt(maxf(0.0, radius * radius - y * y))
-		points.append(center + Vector2(side * terminator * half, y))
-	target.draw_colored_polygon(points, bright)
+	var lit_poly := _moon_lit_polygon(center, radius, phase, waxing)
+	if lit_poly.size() >= 3:
+		target.draw_colored_polygon(lit_poly, bright)
 	var lit_maria := bright.darkened(0.20)
 	lit_maria.a = bright.a * 0.55
 	for spot in _maria_spots():

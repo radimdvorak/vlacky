@@ -1929,6 +1929,26 @@ static func _sky_date_checks(check: Callable) -> void:
 	check.call(not SkyDateBar._moon_lit(Vector2.ZERO, 0.0, true) and SkyDateBar._moon_lit(Vector2.ZERO, 0.5, true), "Moon lit test: centre dark at New, lit at Full")
 	check.call(SkyDateBar._moon_lit(Vector2(0.5, 0), 0.25, true) and not SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.25, true), "Moon lit test: waxing quarter lights the right half")
 	check.call(SkyDateBar._moon_lit(Vector2(-0.5, 0), 0.75, false) and not SkyDateBar._moon_lit(Vector2(0.5, 0), 0.75, false), "Moon lit test: waning quarter lights the left half")
+	# Regression: Moon phase polygon must skip New Moon / sub-pixel
+	# slivers and triangulate cleanly across all phases and radii.
+	var moon_poly_ok := true
+	var moon_new_empty := SkyDateBar._moon_lit_polygon(Vector2.ZERO, 22.0, 0.0, true).is_empty() and SkyDateBar._moon_lit_polygon(Vector2.ZERO, 22.0, 1.0, false).is_empty()
+	var moon_visible_drawn := true
+	for r in [0.0, 8.0, 22.0, 39.0]:
+		for ph in [0.0, 0.0001, 0.001, 0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.999, 1.0]:
+			for wx in [true, false]:
+				var poly: PackedVector2Array = SkyDateBar._moon_lit_polygon(Vector2(100.0, 50.0), r, ph, wx)
+				if poly.is_empty():
+					if r >= 8.0 and ph >= 0.05 and ph <= 0.95:
+						moon_visible_drawn = false
+					continue
+				if poly.size() < 3 or Geometry2D.triangulate_polygon(poly).size() < 3:
+					moon_poly_ok = false
+				for idx in poly.size():
+					var nxt := (idx + 1) % poly.size()
+					if poly[idx].is_equal_approx(poly[nxt]):
+						moon_poly_ok = false
+	check.call(moon_new_empty and moon_visible_drawn and moon_poly_ok, "Moon phase polygon skips New Moon and triangulates cleanly across all phases and radii")
 	# Device-local date strictly from the DEVICE zone: a Los Angeles
 	# device (UTC-8) with the default +60 sky offset resolves its
 	# real local date, never the configured offset's date.
