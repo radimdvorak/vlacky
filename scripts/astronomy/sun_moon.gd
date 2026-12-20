@@ -947,7 +947,7 @@ static func eclipse_2026_08_12_best(lat_deg: float, lon_deg: float, min_alt_deg 
 		total_span_days += float((sp as Array)[1]) - float((sp as Array)[0])
 	var best_jd := NAN
 	var best_sep := INF
-	var coarse_step := maxf(1800.0 / 86400.0, total_span_days / 18.0)
+	var coarse_step := maxf(1800.0 / 86400.0, total_span_days / 8.0)
 	for sp in merged:
 		var tt := float((sp as Array)[0])
 		while tt <= float((sp as Array)[1]) + 0.000001:
@@ -1005,6 +1005,26 @@ static func eclipse_2026_08_12_best(lat_deg: float, lon_deg: float, min_alt_deg 
 		if not candb.is_empty() and float(candb["separation_deg"]) < best_sep:
 			best_sep = float(candb["separation_deg"])
 			best_jd = valid_jd
+	# Totality would leave a black eyepiece (the Moon disc
+	# swallows the Sun whole): where the gated winner covers
+	# the Sun completely or nearly so (visible crescent under
+	# 5% of the Sun's diameter), step to just BEFORE totality
+	# instead - the instant a thin crescent of about 6.5% of
+	# the diameter still shows - so the child actually sees the
+	# bitten Sun. When that instant fails the altitude gate,
+	# the matching instant just after totality is taken.
+	# Partial-eclipse places keep the winner untouched.
+	var win_sun := sun_state(best_jd, lat, lon_deg)
+	var win_moon := moon_state(best_jd, lat, lon_deg)
+	var win_sun_r := float(win_sun["angular_diameter_deg"]) * 0.5
+	var win_moon_r := float(win_moon["semidiameter_deg"])
+	var crescent_frac := (best_sep - (win_moon_r - win_sun_r)) / maxf(0.0001, 2.0 * win_sun_r)
+	if crescent_frac < 0.05:
+		var target_sep := (win_moon_r - win_sun_r) + 0.065 * 2.0 * win_sun_r
+		var picked := _eclipse_crescent_edge(best_jd, target_sep, lat, lon_deg, min_alt_deg)
+		if is_finite(picked):
+			best_jd = picked
+			best_sep = _eclipse_sep_raw(best_jd, lat, lon_deg)
 	var sun := sun_state(best_jd, lat, lon_deg)
 	var moon := moon_state(best_jd, lat, lon_deg)
 	var sun_r := float(sun["angular_diameter_deg"]) * 0.5
@@ -1020,6 +1040,41 @@ static func eclipse_2026_08_12_best(lat_deg: float, lon_deg: float, min_alt_deg 
 		"moon_radius_deg": moon_r,
 		"visible": best_sep < sun_r + moon_r,
 	}
+
+
+## Instant near `peak_jd` (closest approach) where the raw
+## separation equals `target_sep` - the edge of totality with
+## a thin crescent left - on the BEFORE side first, then just
+## after. Each side brackets by 5-minute steps outward from
+## the peak, then bisects the (monotone) separation between
+## the bracketing instants. A side whose crossing instant
+## fails the altitude gate is skipped; NAN when neither side
+## works (the caller then keeps the closest-approach winner).
+static func _eclipse_crescent_edge(peak_jd: float, target_sep: float, lat_deg: float, lon_deg: float, min_alt_deg: float) -> float:
+	for side_i in 2:
+		var side := -1.0 if side_i == 0 else 1.0
+		var step := 600.0 / 86400.0
+		var near_jd := peak_jd
+		var far_jd := NAN
+		for i in 24:
+			var cand_jd := peak_jd + side * step * float(i + 1)
+			if _eclipse_sep_raw(cand_jd, lat_deg, lon_deg) >= target_sep:
+				far_jd = cand_jd
+				break
+			near_jd = cand_jd
+		if not is_finite(far_jd):
+			continue
+		var under_jd := near_jd
+		var over_jd := far_jd
+		for i in 8:
+			var mid_jd := (under_jd + over_jd) * 0.5
+			if _eclipse_sep_raw(mid_jd, lat_deg, lon_deg) >= target_sep:
+				over_jd = mid_jd
+			else:
+				under_jd = mid_jd
+		if float(sun_state(over_jd, lat_deg, lon_deg)["alt_apparent_deg"]) >= min_alt_deg:
+			return over_jd
+	return NAN
 
 
 ## Raw topocentric separation at an instant (no altitude gate):

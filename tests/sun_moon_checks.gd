@@ -465,9 +465,29 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 	var equator_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(0.0, 0.0)
 	check.call(is_finite(float(equator_eclipse.get("jd_utc", NAN))) and float(equator_eclipse["sun_alt_apparent_deg"]) >= 2.0 and float(equator_eclipse["sun_alt_apparent_deg"]) < 2.05,
 		"Grazing place (0N 0E) best instant sits just over the 2 deg gate (alt %.3f)" % float(equator_eclipse.get("sun_alt_apparent_deg", -90.0)))
+	# Totality edge: where the Moon would swallow the Sun
+	# whole, the best instant steps to just before totality so
+	# a thin crescent (5-8% of the Sun's diameter) still shows
+	# instead of a black eyepiece. Partial places are untouched.
+	var crescent_of := func(e: Dictionary) -> float:
+		var sr := float(e["sun_radius_deg"])
+		return (float(e["separation_deg"]) - (float(e["moon_radius_deg"]) - sr)) / maxf(0.0001, 2.0 * sr)
 	var reyk_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
-	check.call(bool(reyk_eclipse.get("visible", false)) and float(reyk_eclipse["sun_alt_apparent_deg"]) > 20.0 and float(reyk_eclipse["separation_deg"]) < 0.05,
-		"Reykjavik totality is high in the sky (alt %.1f, sep %.3f)" % [float(reyk_eclipse.get("sun_alt_apparent_deg", -90.0)), float(reyk_eclipse.get("separation_deg", 9.0))])
+	var reyk_frac: float = crescent_of.call(reyk_eclipse)
+	check.call(bool(reyk_eclipse.get("visible", false)) and float(reyk_eclipse["sun_alt_apparent_deg"]) > 20.0 and reyk_frac >= 0.05 and reyk_frac <= 0.08,
+		"Reykjavik best leaves a 5-8%% crescent before totality (frac %.3f, alt %.1f, sep %.3f)" % [reyk_frac, float(reyk_eclipse.get("sun_alt_apparent_deg", -90.0)), float(reyk_eclipse.get("separation_deg", 9.0))])
+	var coruna_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(43.37, -8.40)
+	var coruna_frac: float = crescent_of.call(coruna_eclipse)
+	check.call(bool(coruna_eclipse.get("visible", false)) and coruna_frac >= 0.05 and coruna_frac <= 0.08 and float(coruna_eclipse["sun_alt_apparent_deg"]) >= 2.0,
+		"A Coruna best leaves a 5-8%% crescent before totality (frac %.3f, alt %.1f)" % [coruna_frac, float(coruna_eclipse.get("sun_alt_apparent_deg", -90.0))])
+	check.call(crescent_of.call(best_eclipse) > 0.08,
+		"Default place keeps its partial-eclipse best instant untouched (crescent %.1f%%)" % (100.0 * crescent_of.call(best_eclipse)))
+	var reyk_best_ms := INF
+	for i in 5:
+		var t0 := Time.get_ticks_usec()
+		SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
+		reyk_best_ms = minf(reyk_best_ms, float(Time.get_ticks_usec() - t0) / 1000.0)
+	check.call(reyk_best_ms < 5.0, "Eclipse search with the totality edge stays under 5 ms (best %.2f ms)" % reyk_best_ms)
 	var reyk_jd := float(reyk_eclipse["jd_utc"])
 	check.call(SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", false, true, 0.0, [2026, 8, 1]),
 		"Eclipse jump eligible at Reykjavik by day with the daytime option")

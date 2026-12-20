@@ -192,34 +192,37 @@ func run() -> void:
 	await _wait_filter_on(tel, explorer)
 	await _frames(40)
 	await _shot("eclipse_standard")
-	# --- Reykjavik: totality high in the sky, phase "day" ---
+	# --- Reykjavik through the real eclipse button: totality
+	# high in the sky, phase "day"; the button's best instant
+	# now stops just before totality (thin crescent) instead
+	# of the black-on-black totality moment.
 	tel.close()
 	sky_state.latitude_deg = 64.15
 	sky_state.longitude_deg = -21.94
-	var reyk_best: Dictionary = SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
-	print("REYKJAVIK best=", reyk_best)
-	# Totality itself is black-on-black (the Moon disc covers
-	# the Sun disc exactly); step to the first instant with a
-	# clear bite - Moon still over most of the Sun, phase still
-	# "day" - so the render proves the overlap visually.
-	var bite_jd := float(reyk_best["jd_utc"])
-	var bite_sep := float(reyk_best["separation_deg"])
-	for i in 72:
-		if bite_sep >= 0.18:
-			break
-		bite_jd += 600.0 / 86400.0
-		var bs_dir: Vector3 = SunMoon.sun_state(bite_jd, 64.15, -21.94)["dir"]
-		var bm_dir: Vector3 = SunMoon.moon_state(bite_jd, 64.15, -21.94)["dir"]
-		bite_sep = rad_to_deg(bs_dir.normalized().angle_to(bm_dir.normalized()))
-	print("REYKJAVIK bite sep=", bite_sep)
 	world.set_simulation_paused(false)
-	var reyk_ok: bool = world.go_to_sky_instant(bite_jd, true)
-	print("REYKJAVIK jump ok=", reyk_ok)
 	sky.snap_to(world.world_state)
 	await _frames(30)
 	if not explorer.active:
 		await _enter_explorer(explorer)
-	tel.open_solar(true)
+	print("REYKJAVIK best=", SunMoon.eclipse_2026_08_12_best(64.15, -21.94))
+	explorer.select_target("sun", false)
+	vm._atlas_panel.open()
+	vm._atlas_panel._sync_layout()
+	vm._atlas_panel._process(0.0)
+	await _frames(20)
+	var press_at: Vector2 = vm._atlas_panel.eclipse_rect().get_center()
+	print("REYKJAVIK eclipse rect=", vm._atlas_panel.eclipse_rect(), " active=", vm._atlas_panel.eclipse_active())
+	var press := InputEventScreenTouch.new()
+	press.index = 31
+	press.position = press_at
+	press.pressed = true
+	vm._input(press)
+	var release := InputEventScreenTouch.new()
+	release.index = 31
+	release.position = press_at
+	release.pressed = false
+	vm._input(release)
+	await _frames(30)
 	await _wait_filter_on(tel, explorer)
 	await _frames(40)
 	await _shot("eclipse_reykjavik_day")

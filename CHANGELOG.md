@@ -4,10 +4,12 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-Oblohu teď sleduje balón nad vaší krajinou, a to i ve dne. Slunce jde prohlédnout bezpečně přes sluneční filtr — i na zatmění v srpnu 2026.
+Pozoruj oblohu z balónu ve dne i v noci a prohlédni si Slunce bezpečně přes sluneční filtr.
 
-- Planetárium se nově otevře i ve dne (tlačítko má místo hvězdy sluníčko) a pozoruje se vždy z balónu těsně nad střechami: ťuknutím na krajinu balón pomalu doletí tam a výhled i vybraný objekt zůstanou. Z kabiny balón stoupne nad místo vozu a dál s ním neletí.
-- Dalekohled umí Slunce bezpečně: u Slunce se nejdřív zavře clona a velké tlačítko nasadí tmavý filtr. Pak je vidět skutečné Slunce se skvrnami na černém pozadí a při zatmění černý Měsíc před ním — u karty Slunce v atlasu je i tlačítko zatmění 12. srpna 2026. Povrch je poskládaný ze snímků družice SDO z léta 2026, takže na jiné datum jsou skvrny jen ukázkové.
+- Oblohu teď pozoruješ z balónu těsně nad střechami, takže ve výhledu nepřekážejí domy ani stromy. Ťukni do krajiny a balón tam pomalu dopluje.
+- Pozorování oblohy jde otevřít i ve dne. Tlačítko má pak místo hvězdy sluníčko.
+- Dalekohled umí ukázat Slunce: nejdřív nasaď tmavý filtr, potom uvidíš jeho povrch se skvrnami. Červené tlačítko ukáže velký obrázek Slunce. Povrch je složený ze skutečných snímků NASA z léta 2026, takže v jiné dny jsou skvrny jen ukázkové.
+- U Slunce v atlasu přibylo tlačítko zatmění: přenese tě na 12. srpna 2026, kdy Měsíc zakryl Slunce.
 - Postavičky spolehlivěji chodí po chodnících: chodník už nejde nakreslit přes plot zahrady nebo hřiště (hra to tiše odmítne a poradí obejít plot ke brance) a zahradu ani hřiště nejde postavit ani otočit tak, aby plot přeťal chodník. Chodníky, které se konce na oko dotýkají, se teď spojí i do T a do úhlu, postavička dojde domů i k domu, který je dál od chodníku, a když ji položíš na silnici nebo koleje, sama dojde k blízkému chodníku.
 
 ## [0.45.0] – 2026-12-20
