@@ -149,6 +149,23 @@ def _assert_safe_write_target(path: Path, temp_root: Path) -> Path:
     return real_path
 
 
+def _dev_user_root(repo_root: Path, appdata: str) -> Path | None:
+    """Development user:// folder (%APPDATA%/<name>) from the .editor
+    override in project.godot; exported builds never use it, but gallery
+    outputs must stay out of it just like the release user://."""
+    if not appdata:
+        return None
+    try:
+        text = (repo_root / "project.godot").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    enabled = re.search(r'config/use_custom_user_dir\.editor=(\w+)', text)
+    name = re.search(r'config/custom_user_dir_name\.editor="([^"]+)"', text)
+    if not enabled or enabled.group(1) != "true" or not name:
+        return None
+    return Path(appdata) / name.group(1)
+
+
 def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
     """Refuse output folders outside %TEMP% (review 3): renders and
     galleries belong to %TEMP%, and the check runs on the real
@@ -162,6 +179,7 @@ def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
     repo_root = _real_path(Path(__file__).resolve().parent.parent)
     appdata = os.environ.get("APPDATA", "")
     user_root = (Path(appdata) / "Godot" / "app_userdata") if appdata else None
+    dev_root = _dev_user_root(repo_root, appdata)
     for label, folder in (("--renders", renders), ("--baseline", baseline)):
         if folder is None:
             continue
@@ -176,6 +194,8 @@ def validate_output_paths(renders: Path, baseline: Path | None) -> str | None:
             pass
         if user_root is not None and _is_within(real, user_root):
             return f"{label} nesmí ukazovat do user:// (Godot app_userdata): {folder}"
+        if dev_root is not None and _is_within(real, dev_root):
+            return f"{label} nesmí ukazovat do development user:// (Vláčky-dev): {folder}"
         if real != temp_root and not _is_within(real, temp_root):
             return f"{label} musí ležet pod %TEMP% ({temp_root}): {folder}"
     try:

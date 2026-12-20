@@ -11,6 +11,10 @@ config_version=5
 [application]
 
 config/name="Vláčky"
+config/use_custom_user_dir=false
+config/custom_user_dir_name="Vláčky"
+config/use_custom_user_dir.editor=true
+config/custom_user_dir_name.editor="Vláčky-dev"
 config/description="Postav koleje, přidej vláček a rozjeď ho, až budeš připravený."
 config/version="0.22.1"
 run/main_scene="res://main.tscn"

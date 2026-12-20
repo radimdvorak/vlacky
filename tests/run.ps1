@@ -120,6 +120,8 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $provenanceStart = Get-SourceProvenance -ProjectRoot $projectRoot
 $userWorldPath = Get-ProjectUserWorldPath -ProjectRoot $projectRoot
 $userWorldStart = if ($userWorldPath) { Get-UserWorldState -Path $userWorldPath } else { $null }
+$devUserWorldPath = Get-ProjectDevUserWorldPath -ProjectRoot $projectRoot
+$devUserWorldStart = if ($devUserWorldPath) { Get-UserWorldState -Path $devUserWorldPath } else { $null }
 $processConflicts = Get-ProjectProcessConflicts -ProjectRoot $projectRoot
 if (-not $processConflicts.Verified) {
     Write-Output ('Preflight warning: ' + $processConflicts.Reason)
@@ -388,20 +390,25 @@ if ($treeChanged) {
     $provenanceStatus = 'unverified'
     $provenanceReason = if ($provenanceReason) { "$provenanceReason; $($provenanceEnd.Reason)" } else { $provenanceEnd.Reason }
 }
-if ($userWorldPath) {
-    $userWorldEnd = Get-UserWorldState -Path $userWorldPath
-    $userWorldComparison = Compare-UserWorldState -Before $userWorldStart -After $userWorldEnd
-    if ($userWorldComparison.Changed) {
-        Write-Output ('Warning: real user://world.json guard: ' + $userWorldComparison.Detail)
+foreach ($userWorldGuard in @(
+    [pscustomobject]@{ Label = 'real'; Path = $userWorldPath; Before = $userWorldStart }
+    [pscustomobject]@{ Label = 'development'; Path = $devUserWorldPath; Before = $devUserWorldStart }
+)) {
+    if ($userWorldGuard.Path) {
+        $userWorldEnd = Get-UserWorldState -Path $userWorldGuard.Path
+        $userWorldComparison = Compare-UserWorldState -Before $userWorldGuard.Before -After $userWorldEnd
+        if ($userWorldComparison.Changed) {
+            Write-Output ('Warning: {0} user://world.json guard: {1}' -f $userWorldGuard.Label, $userWorldComparison.Detail)
+            $provenanceStatus = 'unverified'
+            $guardReason = ('{0} user://world.json changed during run ({1})' -f $userWorldGuard.Label, $userWorldComparison.Detail)
+            $provenanceReason = if ($provenanceReason) { "$provenanceReason; $guardReason" } else { $guardReason }
+        }
+    } else {
+        Write-Output ('Warning: {0} user://world.json guard unavailable (APPDATA or config/name missing)' -f $userWorldGuard.Label)
         $provenanceStatus = 'unverified'
-        $guardReason = 'real user://world.json changed during run (' + $userWorldComparison.Detail + ')'
+        $guardReason = ('{0} user://world.json guard unavailable' -f $userWorldGuard.Label)
         $provenanceReason = if ($provenanceReason) { "$provenanceReason; $guardReason" } else { $guardReason }
     }
-} else {
-    Write-Output 'Warning: real user://world.json guard unavailable (APPDATA or config/name missing)'
-    $provenanceStatus = 'unverified'
-    $guardReason = 'real user://world.json guard unavailable'
-    $provenanceReason = if ($provenanceReason) { "$provenanceReason; $guardReason" } else { $guardReason }
 }
 $report = [ordered]@{ Profile = $(if ($Suite) { 'selected' } else { $Profile }); Jobs = $Jobs; Seconds = $totalWatch.Elapsed.TotalSeconds; Checks = $checkCount; FailedSuites = $failed; Commit = $provenanceStart.Commit; Dirty = $provenanceStart.Dirty; DiffHash = $provenanceStart.DiffHash; TreeChangedDuringRun = $treeChanged; ProvenanceStatus = $provenanceStatus; ProvenanceReason = $provenanceReason; StartedAt = $startedAt; GodotVersion = $godotVersion; TimeoutSeconds = $TimeoutSeconds; Suites = @($results.ToArray()) }
 $reportPath = Join-Path $logDirectory 'results.json'
