@@ -46,6 +46,9 @@ func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	visibility_layer = 2
 	_selector.dropdown = true
+	# The selector lives inside the bottom pill capsule (landscape
+	# chevron end, cab right half): the backdrop owns its surface.
+	_selector.plate_visible = false
 	_selector.tooltip_text = "Vybrat, koho sledovat"
 	_selector.pressed.connect(func(): toggle_requested.emit())
 	add_child(_selector)
@@ -146,7 +149,7 @@ func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> v
 	_plate.bg_color = Color("303d3d") if dark else Color("fff6df")
 	_title.add_theme_color_override("font_color", Color("dce5d2") if dark else Color("4d6343"))
 	if choices.is_empty(): close()
-	layout(_viewport_size, _anchor, _scale)
+	layout(_viewport_size, _anchor, _scale, _panel_top_limit)
 
 
 static func _is_figure(pose) -> bool:
@@ -211,11 +214,18 @@ func close() -> void:
 	opened_changed.emit(false)
 
 
-func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float) -> void:
+## `panel_top_limit` is the Y the shelf must clear (the top of the
+## wrapped upper HUD row on very narrow phones); -1 anchors above
+## the selector itself. Stored so `sync()` re-layouts identically.
+var _panel_top_limit := -1.0
+
+
+func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float, panel_top_limit := -1.0) -> void:
 	_viewport_size = viewport_size
 	size = viewport_size
 	_anchor = anchor
 	_scale = ui_scale
+	_panel_top_limit = panel_top_limit
 	_selector.position = anchor.position
 	_selector.size = anchor.size
 	_drive.position = Vector2(anchor.end.x + 12 * ui_scale, anchor.position.y)
@@ -223,8 +233,9 @@ func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float) -> void:
 	var width := minf(440 * ui_scale, viewport_size.x - 24 * ui_scale)
 	_grid.columns = maxi(1, mini(4, floori((width - 32 * ui_scale) / (96 * ui_scale))))
 	var rows := ceili(float(maxi(1, _buttons.size())) / _grid.columns)
-	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, anchor.position.y - 84 * ui_scale))
-	_panel.position = Vector2((viewport_size.x - width) * 0.5, anchor.position.y - height - 12 * ui_scale)
+	var limit_y := anchor.position.y if panel_top_limit < 0.0 else panel_top_limit
+	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, limit_y - 84 * ui_scale))
+	_panel.position = Vector2((viewport_size.x - width) * 0.5, maxf(8.0 * ui_scale, limit_y - height - 12 * ui_scale))
 	_panel.size = Vector2(maxf(1, width), maxf(1, height))
 	_plate.set_corner_radius_all(roundi(16 * ui_scale))
 	_plate.set_content_margin_all(12 * ui_scale)
@@ -301,13 +312,17 @@ func _move_scrollbar(point: Vector2) -> void:
 
 
 func _button_at(point: Vector2) -> Button:
+	# An open shelf owns its whole rect first: close/tiles inside
+	# the panel must never fall through to the drive button (or
+	# the selector) underneath, even on narrow wrapped layouts.
+	if opened and _panel.get_global_rect().has_point(point):
+		if _close.get_global_rect().has_point(point): return _close
+		if _scroll.get_global_rect().has_point(point):
+			for button in _buttons.values():
+				if button.get_global_rect().has_point(point): return button
+		return null
 	if _selector.get_global_rect().has_point(point): return _selector
 	if _drive.visible and _drive.get_global_rect().has_point(point): return _drive
-	if not opened: return null
-	if _close.get_global_rect().has_point(point): return _close
-	if _scroll.get_global_rect().has_point(point):
-		for button in _buttons.values():
-			if button.get_global_rect().has_point(point): return button
 	return null
 
 
@@ -336,6 +351,22 @@ class ToyButton extends Button:
 	var dark := false
 	var dropdown := false
 	var expanded := false
+	## Pill halves of the single bottom row draw no plate of their
+	## own (the capsule backdrop behind them owns the surface); a
+	## chosen half still paints its highlight.
+	var plate_visible := true
+	## The selector as the pill's chevron end only (landscape): no
+	## portrait, just the dropdown chevron.
+	var chevron_only := false
+	## Paint the plate/highlight only, no content: the cab button
+	## in CAB mode, where the selector owns the right half.
+	var suppress_content := false
+	## Live outside preview of the Environment button, synced by
+	## the view only when the visual signature changes.
+	var env_season := "summer"
+	var env_phase := "day"
+	var env_moon_phase := 0.0
+	var env_moon_waxing := true
 
 	func _ready() -> void:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -345,19 +376,54 @@ class ToyButton extends Button:
 
 	func _draw() -> void:
 		var unit := minf(size.y / 52.0, size.x / (52.0 if not icon_name.is_empty() else (96.0 if dropdown else 88.0)))
-		var plate := StyleBoxFlat.new()
-		plate.bg_color = (Color("4c665a") if chosen else Color("3b4b49")) if dark else (Color("d5e5ba") if chosen else Color("fff6df"))
-		plate.set_corner_radius_all(roundi(size.y * 0.2))
-		plate.set_border_width_all(maxi(1, roundi(unit)))
-		plate.border_color = Color("60736a") if dark else Color("dfd6be")
-		if chosen or has_focus():
-			plate.set_border_width_all(maxi(1, roundi(3 * unit)))
-			plate.border_color = Color("a4c58a") if dark else Color("608450")
-		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		if plate_visible:
+			var plate := StyleBoxFlat.new()
+			plate.bg_color = (Color("4c665a") if chosen else Color("3b4b49")) if dark else (Color("d5e5ba") if chosen else Color("fff6df"))
+			plate.set_corner_radius_all(roundi(size.y * 0.2))
+			plate.set_border_width_all(maxi(1, roundi(unit)))
+			plate.border_color = Color("60736a") if dark else Color("dfd6be")
+			if chosen or has_focus():
+				plate.set_border_width_all(maxi(1, roundi(3 * unit)))
+				plate.border_color = Color("a4c58a") if dark else Color("608450")
+			draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		elif chosen or has_focus():
+			# Pill half highlight over the shared capsule backdrop.
+			var hl := StyleBoxFlat.new()
+			hl.bg_color = Color("4f6e5f") if dark else Color("cde0ad")
+			hl.set_corner_radius_all(roundi(size.y * 0.46))
+			hl.set_border_width_all(maxi(1, roundi(2.2 * unit)))
+			hl.border_color = Color("a4c58a") if dark else Color("5f854e")
+			draw_style_box(hl, Rect2(Vector2.ZERO, size))
+		if suppress_content:
+			return
+		var ink := Color("dce5d2") if dark else Color("4d6343")
 		var center := Vector2(size.x * (0.42 if dropdown else 0.5), size.y * 0.5)
-		draw_set_transform(center, 0, Vector2.ONE * unit)
-		if not icon_name.is_empty():
-			Icons.draw_icon(self, icon_name, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
+		if dropdown and chevron_only:
+			draw_set_transform(Vector2(size.x * 0.5, size.y * 0.5), 0 if expanded else PI, Vector2.ONE * unit * 1.5)
+			Icons.draw_icon(self, Icons.CHEVRON, Rect2(-7, -7, 14, 14), ink)
+			return
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		# Storybook icons keyed by the existing icon names: the
+		# chase button keeps VIEW_CAB/VIEW_CHASE for its tests and
+		# only its artwork changes with the direction it leads.
+		var story := true
+		match icon_name:
+			Icons.VIEW_LANDSCAPE: Icons.draw_landscape_icon(self, center, size.y * 0.36, ink, chosen)
+			Icons.VIEW_CAB: Icons.draw_cab_inside_icon(self, center, size.y * 0.35, ink, dark)
+			Icons.VIEW_CHASE: Icons.draw_cab_chase_icon(self, center, size.y * 0.35, ink)
+			Icons.VIEW_FORWARD: Icons.draw_reset_look_icon(self, center, size.y * 0.34, ink, dark)
+			Icons.SLOWER: Icons.draw_turtle_icon(self, center, size.y * 0.34, ink, dark)
+			Icons.FASTER: Icons.draw_hare_icon(self, center, size.y * 0.34, ink, dark)
+			Icons.AUTO_DRIVE: Icons.draw_auto_loop_icon(self, center, size.y * 0.34, ink, chosen, dark)
+			Icons.ENVIRONMENT:
+				var inset := size.y * 0.12
+				Icons.draw_now_window_scaled(self, Rect2(Vector2(inset, inset), size - Vector2.ONE * inset * 2.0), env_season, env_phase, env_moon_phase, env_moon_waxing, ink)
+			_: story = false
+		if story:
+			pass
+		elif not icon_name.is_empty():
+			draw_set_transform(center, 0, Vector2.ONE * unit)
+			Icons.draw_icon(self, icon_name, Rect2(-18, -18, 36, 36), ink)
 		elif is_figure:
 			draw_set_transform(center, 0, Vector2.ONE * unit)
 			if CharacterArt.KINDS.has(vehicle_kind):
@@ -365,6 +431,7 @@ class ToyButton extends Button:
 			else:
 				Icons.draw_icon(self, Icons.VIEW_CAB, Rect2(-18, -18, 36, 36), Color("dce5d2") if dark else Color("4d6343"))
 		else:
+			draw_set_transform(center, 0, Vector2.ONE * unit)
 			match vehicle_kind:
 				"car":
 					draw_set_transform(center, 0, Vector2.ONE * unit * 1.5)

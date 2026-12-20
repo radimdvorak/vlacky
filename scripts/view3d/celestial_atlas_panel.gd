@@ -8,6 +8,7 @@ const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.g
 const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const Icons := preload("res://scripts/ui/icons.gd")
 
 signal opened_changed(value: bool)
 signal object_tapped(id: String)
@@ -312,6 +313,28 @@ func _sync_layout() -> void:
 	_strip_rect = geo["strip_rect"]
 	_row_rect = geo["row_rect"]
 	_tile_rects = geo["tile_rects"]
+	# Narrow portrait phones: the full-width fallback above would
+	# park the bottom-anchored card right over the bottom-left
+	# thumb zone (and the shelf would eat Back's press). Lift the
+	# whole shelf clear above the Back + Atlas column whenever
+	# they would meet.
+	if avail_w < 300.0 * _scale and _explorer != null:
+		var back: Rect2 = _explorer._rects.get("back", Rect2())
+		var atlas_btn: Rect2 = _explorer._rects.get("atlas", Rect2())
+		var zone_top := back.position.y if atlas_btn.size.x <= 0.0 else minf(back.position.y, atlas_btn.position.y)
+		var zone := Rect2(back.position.x, zone_top, back.size.x, back.end.y - zone_top)
+		if back.size.x > 0.0 and _card_rect.intersects(zone.grow(6.0 * _scale)):
+			var dy := _card_rect.end.y - (zone_top - 6.0 * _scale)
+			if dy > 0.0:
+				var lift := Vector2(0, -dy)
+				_card_rect.position += lift
+				if _strip_rect.size.x > 0.0:
+					_strip_rect.position += lift
+				_row_rect.position += lift
+				for key in _tile_rects:
+					var tr: Rect2 = _tile_rects[key]
+					tr.position += lift
+					_tile_rects[key] = tr
 	_two_rows = bool(geo["two_rows"])
 	_compute_strip_buttons(target_id)
 	queue_redraw()
@@ -560,9 +583,11 @@ func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void
 
 
 func _plate_colors() -> Array:
-	if dark:
-		return [Color("303d3d"), Color("57706a"), Color("dce5d2")]
-	return [Color("f2e8ce"), Color("d8c9a3"), Color("4d6343")]
+	# The shelf lives strictly inside the Planetarium: always the
+	# translucent night-glass card (golden border, cream ink) that
+	# harmonizes with the starry sky in either UI theme, with the
+	# salmon warning ink readable on it.
+	return [Color(0.07, 0.11, 0.18, 0.88), Color("f0be5b", 0.45), Color("f2e8ce")]
 
 
 func _rounded(rect: Rect2, radius: float, fill: Color, border: Color, border_w := 1.5) -> void:
@@ -636,25 +661,29 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if has_warning:
 		var y_warn := y_fact + font.get_height(fact_size) + 4.0 * s
 		var w_avail := maxf(20.0 * s, _strip_rect.end.y - y_warn)
-		var w_col := WARN_INK_DARK if dark else WARN_INK_LIGHT
+		var w_col := WARN_INK_DARK
 		var w_size := maxi(9, roundi(13.0 * s))
 		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size).y > w_avail:
 			w_size -= 1
 		draw_multiline_string(font, Vector2(left_x, y_warn + font.get_ascent(w_size)), warning,
 			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, -1, w_col)
 
-	var btn_fill := Color("435552") if dark else Color("e5d9b5")
+	var btn_fill := Color(0.08, 0.12, 0.19, 0.84)
 	if _find_rect.size.x > 0.0:
 		var pressed := _press_target == "find"
 		_draw_circle_btn(_find_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
-		_draw_crosshair(_find_rect.get_center(), _find_rect.size.x * 0.24, ink)
+		Icons.draw_crosshair_icon(self, _find_rect.get_center(), _find_rect.size.x * 0.24, ink)
 	if _telescope_rect.size.x > 0.0:
 		var ok := bool(st.get("telescope_ok", false))
 		var draw_rect := _telescope_rect
 		var alpha := 0.92 if ok else 0.42
 		var pressed := _press_target == "telescope"
 		_draw_circle_btn(draw_rect, btn_fill.darkened(0.10) if pressed else btn_fill, border)
-		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), not ok)
+		Icons.draw_telescope_icon(self, draw_rect.get_center(), draw_rect.size.x * 0.34, Color(ink, alpha), true)
+		if not ok:
+			var cross_r := draw_rect.size.x * 0.30
+			var cc := draw_rect.get_center()
+			draw_line(cc + Vector2(-cross_r, -cross_r), cc + Vector2(cross_r, cross_r), Color(BADGE_TELESCOPE, 0.95), maxf(1.4, 2.2 * _scale), true)
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
 
@@ -737,29 +766,6 @@ func _draw_state_badge(tile: Rect2, status: String, weather_faint: bool) -> void
 			draw_rect(Rect2(c + Vector2(-r * 0.38, r * 0.04), Vector2(r * 0.76, r * 0.44)), BADGE_HOME)
 
 
-func _draw_crosshair(c: Vector2, r: float, ink: Color) -> void:
-	var w := maxf(1.5, 2.0 * _scale)
-	draw_arc(c, r * 0.72, 0.0, TAU, 24, ink, w, true)
-	draw_line(c + Vector2(-r * 1.15, 0.0), c + Vector2(r * 1.15, 0.0), ink, w * 0.85, true)
-	draw_line(c + Vector2(0.0, -r * 1.15), c + Vector2(0.0, r * 1.15), ink, w * 0.85, true)
-
-
-func _draw_telescope_icon(c: Vector2, r: float, ink: Color, crossed: bool) -> void:
-	var w := maxf(1.4, 2.2 * _scale)
-	var tube := PackedVector2Array([
-		c + Vector2(-r * 0.90, -r * 0.40),
-		c + Vector2(r * 0.55, -r * 0.72),
-		c + Vector2(r * 0.82, -r * 0.22),
-		c + Vector2(-r * 0.62, r * 0.12),
-	])
-	draw_colored_polygon(tube, ink)
-	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(-r * 0.12, r * 0.82), ink, w, true)
-	draw_line(c + Vector2(-r * 0.20, r * 0.02), c + Vector2(r * 0.36, r * 0.74), ink, w, true)
-	if crossed:
-		var xc := Color(BADGE_TELESCOPE, 0.95)
-		draw_line(c + Vector2(-r * 0.82, -r * 0.82), c + Vector2(r * 0.82, r * 0.82), xc, w * 1.05, true)
-
-
 ## The telescope_only badge: a plain (never crossed) mini telescope,
 ## same size and style as the other badges.
 func _draw_mini_telescope(c: Vector2, r: float, col: Color, w: float) -> void:
@@ -806,9 +812,8 @@ func _draw_good_time_btn(target_id: String, fill: Color, border: Color, ink: Col
 		draw_line(c, c + Vector2(r * 0.42, r * 0.20), Color(ink, 0.45), w, true)
 		draw_line(c + Vector2(-r * 0.9, -r * 0.9), c + Vector2(r * 0.9, r * 0.9), Color("d65a4f", 0.9), w, true)
 	else:
-		draw_arc(c, r, 0.0, TAU, 24, ink, w, true)
-		draw_line(c, c + Vector2(0.0, -r * 0.55), ink, w, true)
-		draw_line(c, c + Vector2(r * 0.42, r * 0.20), ink, w, true)
+		# Idle: clock dial with the glowing golden star badge.
+		Icons.draw_good_time_icon(self, c, _good_time_rect.size.x * 0.42, ink)
 
 
 func _draw_phase_icon(c: Vector2, r: float, phase: String, ink: Color) -> void:

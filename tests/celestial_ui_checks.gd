@@ -305,9 +305,13 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	# Open atlas via real ViewMode._input tap on left-column atlas button.
 	var atlas_btn: Rect2 = ex.atlas_button_rect()
 	var markers_btn: Rect2 = ex.markers_button_rect()
+	var const_btn: Rect2 = ex.constellations_button_rect()
 	var back_btn: Rect2 = ex._rects.get("back", Rect2())
-	check.call(atlas_btn.size.x > 0.0 and markers_btn.size.x > 0.0 and not atlas_btn.intersects(markers_btn) and not markers_btn.intersects(back_btn),
-		"Left-column atlas, markers and back buttons do not overlap")
+	check.call(atlas_btn.size.x > 0.0 and markers_btn.size.x > 0.0 and const_btn.size.x > 0.0
+		and not atlas_btn.intersects(back_btn) and atlas_btn.end.y <= back_btn.position.y
+		and not const_btn.intersects(markers_btn) and not markers_btn.intersects(back_btn)
+		and not const_btn.intersects(ex.telescope_rect()),
+		"Thumb zones: atlas above back on the left, constellations/markers/telescope apart on the right")
 	vm._input(_touch(1, atlas_btn.get_center(), true))
 	vm._input(_touch(1, atlas_btn.get_center(), false))
 	check.call(vm._atlas_open(), "Tap on atlas button opens shelf through ViewMode._input")
@@ -723,6 +727,72 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 				and vm.view.camera.global_transform.origin.distance_to(cab_origin_before) < 0.25
 				and w._toolbar.visible,
 				"Exit to cab restores cab mode, camera, FOV, HUD and closes atlas/target")
+	vm.set_mode(saved_cam_mode)
+	await runner.process_frame
+
+	# Variant B narrow portrait (480x800): the Atlas shelf and the
+	# Sky Date card must stay clear of the bottom-left Back thumb,
+	# and a Back tap with the shelf open closes the shelf (one
+	# level) instead of being swallowed by the card.
+	var prev_root_size: Vector2i = runner.root.size
+	runner.root.size = Vector2i(480, 800)
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
+	# Restore the deterministic fixture night (earlier checks in
+	# this function may have moved the sky time with the finder).
+	state.set_custom_datetime(2026, 1, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	var entered_p: bool = ex.enter()
+	check.call(entered_p, "Planetarium entry succeeds at 480x800")
+	if entered_p:
+		var back_r: Rect2 = ex._rects.get("back", Rect2())
+		var atlas_zone_r: Rect2 = ex._rects.get("atlas", Rect2())
+		var tel_target := ""
+		for cand in ["moon", "planet:jupiter", "planet:venus", "planet:saturn", "planet:mars", "planet:mercury"]:
+			ex.select_target(cand, false)
+			if bool(guide.state_of(cand).get("telescope_ok", false)):
+				tel_target = cand
+				break
+		check.call(not tel_target.is_empty(), "A telescope-ok body is available at the portrait fixture")
+		vm._atlas_panel.open()
+		await runner.process_frame
+		await runner.process_frame
+		check.call(back_r.size.x > 0.0 and not vm._atlas_panel.card_rect().intersects(back_r) and not vm._atlas_panel.card_rect().intersects(atlas_zone_r),
+			"Atlas shelf clears Back and the Atlas button at 480x800 (card %s, back %s, atlas %s)" % [str(vm._atlas_panel.card_rect()), str(back_r), str(atlas_zone_r)])
+		check.call(not vm._sky_date_bar.entry_shown(), "Sky Date entry hidden while the Atlas shelf covers it at 480x800")
+		var tel_r: Rect2 = vm._atlas_panel._telescope_rect
+		check.call(tel_r.size.x > 0.0, "Atlas Telescope button present for %s at 480x800" % tel_target)
+		vm._input(_touch(10, tel_r.get_center(), true))
+		vm._input(_touch(10, tel_r.get_center(), false))
+		await runner.process_frame
+		check.call(ex._telescope_on() and not vm._sky_date_bar.opened, "Atlas Telescope tap opens the Telescope, not Sky Date, at 480x800 (target=%s tel_on=%s sky_opened=%s)" % [tel_target, str(ex._telescope_on()), str(vm._sky_date_bar.opened)])
+		vm._input(_touch(9, back_r.get_center(), true))
+		vm._input(_touch(9, back_r.get_center(), false))
+		await runner.process_frame
+		vm._input(_touch(9, back_r.get_center(), true))
+		vm._input(_touch(9, back_r.get_center(), false))
+		check.call(not vm._atlas_open() and ex.active, "Tap on Back with the shelf open closes the shelf at 480x800 (not swallowed by the card)")
+		await runner.process_frame
+		await runner.process_frame
+		check.call(vm._sky_date_bar.entry_shown(), "Sky Date entry reappears automatically after Atlas closes at 480x800 (no manual refresh)")
+		vm._sky_date_bar.refresh_entry()
+		vm._sky_date_bar.open()
+		await runner.process_frame
+		check.call(not vm._sky_date_bar.card_rect().intersects(back_r) and not vm._sky_date_bar.card_rect().intersects(atlas_zone_r),
+			"Sky Date card clears Back and the Atlas button at 480x800 (card %s, back %s, atlas %s)" % [str(vm._sky_date_bar.card_rect()), str(back_r), str(atlas_zone_r)])
+		vm._sky_date_bar.close()
+		ex.exit(true)
+	runner.root.size = prev_root_size
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
 	vm.set_mode(saved_cam_mode)
 	await runner.process_frame
 

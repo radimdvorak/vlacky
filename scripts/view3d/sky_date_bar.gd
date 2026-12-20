@@ -1,6 +1,7 @@
 extends Control
-## Child-friendly Planetarium Sky Date control: a circular live
-## Moon-phase entry button (56 logical px, under the telescope slot)
+## Child-friendly Planetarium Sky Date control: a circular calendar
+## entry button (64 logical px, under the telescope slot, its live
+## Moon disc inside)
 ## opening a bottom-centre card with previous/next day buttons, a
 ## whole-year scrubber (seasonal gradient track, four seasonal
 ## landmarks, a glowing Today tick and a live Moon-phase thumb) and
@@ -21,7 +22,7 @@ signal opened_changed(value: bool)
 
 const HOLD_DELAY_MSEC := 380
 const HOLD_REPEAT_MSEC := 180
-const ENTRY_UNIT := 56.0
+const ENTRY_UNIT := 64.0
 ## Seasonal landmark days (month, day) along the year track.
 const LANDMARK_DAYS := [[1, 15], [4, 15], [7, 15], [10, 15]]
 const GRADIENT_STOPS := [
@@ -94,22 +95,37 @@ func layout(viewport_size: Vector2, ui_scale: float) -> void:
 	var margin := 12.0 * s
 	var left_limit := margin
 	var right_limit := viewport_size.x - margin
-	if _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on():
-		var back: Rect2 = _vm._explorer._rects.get("back", Rect2())
-		if back.size.x > 0.0:
-			left_limit = maxf(left_limit, back.end.x + margin)
+	var back_rect := Rect2()
+	# The explorer's rects are laid out on every resize (active or
+	# not), so the card geometry is already correct for the next
+	# Planetarium entry - reading them only while observing left a
+	# stale bottom-anchored card after a resize in 3D.
+	if _vm != null and _vm._explorer != null:
+		back_rect = _vm._explorer._rects.get("back", Rect2())
+		if back_rect.size.x > 0.0:
+			left_limit = maxf(left_limit, back_rect.end.x + margin)
 		var telescope: Rect2 = _vm._explorer._rects.get("telescope", Rect2())
 		if telescope.size.x > 0.0:
 			right_limit = minf(right_limit, telescope.position.x - margin)
 	var available := right_limit - left_limit
 	var width := minf(660.0 * s, available)
 	if width < 220.0 * s:
+		# Narrow portrait fallback to full width - the card then
+		# lifts above the bottom-left Back thumb below.
 		left_limit = margin
 		right_limit = viewport_size.x - margin
 		width = minf(660.0 * s, right_limit - left_limit)
 	var height := 138.0 * s
 	var x := (left_limit + right_limit - width) * 0.5
 	var y := maxf(8.0 * s, viewport_size.y - height - 16.0 * s)
+	# Whatever path widened the card, it must never sit on the
+	# bottom-left thumb zone: lift it clear above Back + Atlas.
+	if back_rect.size.x > 0.0:
+		var atlas_rect: Rect2 = _vm._explorer._rects.get("atlas", Rect2()) if _vm._explorer != null else Rect2()
+		var zone_top := back_rect.position.y if atlas_rect.size.x <= 0.0 else minf(back_rect.position.y, atlas_rect.position.y)
+		var zone := Rect2(back_rect.position.x, zone_top, back_rect.size.x, back_rect.end.y - zone_top)
+		if Rect2(x, y, width, height).intersects(zone.grow(6.0 * s)):
+			y = maxf(8.0 * s, zone_top - height - 12.0 * s)
 	_card_rect = Rect2(x, y, width, height)
 	_landmark_y = y + 50.0 * s
 	var pad := 12.0 * s
@@ -201,12 +217,21 @@ func refresh_entry() -> void:
 			# mode, where browsing Moon phases belongs.
 			if _vm._explorer_on():
 				show = not _vm._explorer._telescope_on()
-	if not show and opened:
-		close()
 	var prev_visible := _entry_visible
 	var prev_rect := _entry_rect
-	_entry_visible = show
 	_entry_rect = _compute_entry_rect()
+	# While the Atlas shelf is open and its card reaches the entry
+	# rect (narrow portrait), do not draw or hit-test the entry
+	# button peeking out behind the shelf - the shelf owns those
+	# taps (its Telescope button sits there). The entry returns
+	# cleanly as soon as the shelf closes or stops overlapping.
+	if show and _vm._atlas_open() and is_instance_valid(_vm._atlas_panel):
+		var atlas_card: Rect2 = _vm._atlas_panel.card_rect()
+		if atlas_card.size.x > 0.0 and atlas_card.intersects(_entry_rect):
+			show = false
+	if not show and opened:
+		close()
+	_entry_visible = show
 	visible = _entry_visible or opened
 	# The entry moves without any input when the Planetarium star
 	# appears/hides (Night <-> manual Day): redraw at once so the
@@ -235,15 +260,17 @@ func _other_popover_open() -> bool:
 
 
 func _compute_entry_rect() -> Rect2:
-	var s := _scale
-	var unit := ENTRY_UNIT * s
-	# Planetarium only: right under the telescope slot. Outside the
-	# observation mode the entry has no rect at all (never drawn,
-	# never tappable) — the landscape/cab column stays clean.
+	# Planetarium only: right under the telescope slot, at the
+	# slot's own (possibly shrunk) size so the column never
+	# overlaps. Outside the observation mode the entry has no
+	# rect at all (never drawn, never tappable) — the
+	# landscape/cab column stays clean.
 	if _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on() and _vm._explorer != null:
 		var telescope: Rect2 = _vm._explorer._rects.get("telescope", Rect2())
 		if telescope.size.x > 0.0:
-			return Rect2(telescope.end.x - unit, telescope.end.y + 12.0 * s, unit, unit)
+			var unit := telescope.size.x
+			var gap := unit * 0.1875
+			return Rect2(telescope.end.x - unit, telescope.end.y + gap, unit, unit)
 	return Rect2()
 
 
@@ -626,6 +653,12 @@ func _target_at(point: Vector2) -> String:
 ## --- Painting ---
 
 func _plate_colors() -> Array:
+	# Inside the Planetarium the card always wears the translucent
+	# night glass (golden border, cream ink) so it harmonizes with
+	# the starry sky in either UI theme; the themed plates remain
+	# for any non-Planetarium use.
+	if _in_planetarium():
+		return [Color(0.07, 0.11, 0.18, 0.88), Color("f0be5b", 0.45), Color("f2e8ce")]
 	if dark:
 		return [Color("303d3d"), Color("57706a"), Color("dce5d2")]
 	return [Color("f2e8ce"), Color("d8c9a3"), Color("4d6343")]
@@ -740,6 +773,47 @@ static func draw_moon_phase(target: CanvasItem, center: Vector2, radius: float, 
 	target.draw_arc(center, radius, 0.0, TAU, 40, rim_color, maxf(1.2, radius * 0.07), true)
 
 
+## Sky Date entry artwork (Variant B): calendar frame with header
+## bar and two binder rings, the live Moon phase disc inside;
+## golden today dot, or an amber header while the date is shifted.
+## Lives here (not in Icons) because the disc is this file's own
+## `draw_moon_phase` painter.
+static func draw_sky_date_icon(canvas: CanvasItem, c: Vector2, r: float, phase: float, waxing: bool, is_today: bool) -> void:
+	var ink := Color("f2e8ce")
+	var gold := Color("f0be5b")
+	var w := maxf(1.5, r * 0.10)
+	var card := Rect2(c - Vector2(r * 0.72, r * 0.62), Vector2(r * 1.44, r * 1.32))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.14, 0.21, 0.33, 0.92)
+	sb.border_color = ink
+	sb.set_border_width_all(maxi(1, roundi(w)))
+	sb.set_corner_radius_all(roundi(r * 0.24))
+	canvas.draw_style_box(sb, card)
+	canvas.draw_rect(Rect2(card.position + Vector2(w, w), Vector2(card.size.x - w * 2.0, r * 0.28)), Color(gold if not is_today else ink, 0.32))
+	canvas.draw_line(card.position + Vector2(0, r * 0.34), Vector2(card.end.x, card.position.y + r * 0.34), ink, w * 0.85, true)
+	for rx_f in [0.30, 0.70]:
+		var rp := Vector2(card.position.x + card.size.x * rx_f, card.position.y)
+		canvas.draw_line(rp + Vector2(0, -r * 0.16), rp + Vector2(0, r * 0.12), ink, w * 1.2, true)
+	var mc := Vector2(c.x, card.position.y + r * 0.84)
+	draw_moon_phase(canvas, mc, r * 0.38, phase, waxing, Color("f5eccb"), Color(0.32, 0.40, 0.50, 0.95), Color("f5eccb", 0.75))
+	if is_today:
+		canvas.draw_circle(card.position + Vector2(card.size.x - r * 0.16, r * 0.18), r * 0.10, gold)
+
+
+## Night plate of a Planetarium thumb button (same palette as
+## Icons.draw_night_circle, kept local to avoid a preload cycle):
+## dark translucent circle, cream rim idle, golden rim active.
+static func draw_night_plate(canvas: CanvasItem, rect: Rect2, active: bool, ui_scale := 1.0) -> void:
+	var s := ui_scale
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	canvas.draw_circle(c + Vector2(0, 2.5 * s), r, Color(0.02, 0.04, 0.08, 0.45))
+	canvas.draw_circle(c, r, Color(0.14, 0.21, 0.30, 0.90) if active else Color(0.08, 0.12, 0.19, 0.84))
+	var rim_col := Color("f0be5b", 0.95) if active else Color(0.95, 0.91, 0.80, 0.42)
+	var rim_w := maxf(2.2, 2.8 * s) if active else maxf(1.5, 2.0 * s)
+	canvas.draw_arc(c, r - rim_w * 0.4, 0.0, TAU, 48, rim_col, rim_w, true)
+
+
 func _in_planetarium() -> bool:
 	return _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on()
 
@@ -748,7 +822,7 @@ func _in_planetarium() -> bool:
 ## mode gets the darker slate earthshine and a crisp dark-sage rim
 ## so the cream Moon pops off the cream card (#f2e8ce).
 func _moon_colors() -> Array:
-	if dark:
+	if dark or _in_planetarium():
 		return [Color("efe6c8"), Color(0.40, 0.48, 0.52, 0.95), Color("efe6c8", 0.75)]
 	return [Color("f7ecd0"), Color(0.34, 0.41, 0.45, 0.92), Color("4d6343", 0.50)]
 
@@ -778,21 +852,13 @@ func _draw_entry() -> void:
 	var rim: Color = moon_colors[2]
 	var pressed := _press_target == "entry" and _pointer != -2
 	if _in_planetarium():
-		var radius := rect.size.x * 0.5
-		var fill := Color(0.08, 0.11, 0.17, 0.72)
-		var edge := Color(0.95, 0.93, 0.85, 0.55)
-		if opened:
-			fill = Color(0.14, 0.18, 0.25, 0.88)
-			edge = Color(0.98, 0.87, 0.55, 0.95)
+		# Variant B: night plate + calendar icon (live Moon disc
+		# inside, golden today dot; amber header while shifted).
+		# A press darkens the plate through the icon's own card.
+		draw_night_plate(self, rect, opened or shifted, _scale)
+		draw_sky_date_icon(self, center, rect.size.x * 0.34, phase, waxing, today_active)
 		if pressed:
-			fill = fill.darkened(0.15)
-		draw_circle(center, radius, fill)
-		draw_arc(center, radius - maxf(1.0, _scale), 0.0, TAU, 44, edge, maxf(1.5, 2.0 * _scale), true)
-		draw_moon_phase(self, center, rect.size.x * 0.30, phase, waxing, bright, dim, rim)
-		if today_active:
-			draw_circle(center + Vector2(radius * 0.68, -radius * 0.68), 4.0 * _scale, Color("e8a33d"))
-		elif shifted:
-			draw_arc(center, rect.size.x * 0.44, 0.0, TAU, 40, Color("e8a33d", 0.55), maxf(1.0, 2.0 * _scale), true)
+			draw_circle(center, rect.size.x * 0.5, Color(0, 0, 0, 0.12))
 		return
 	var colors := _plate_colors()
 	var fill: Color = colors[0]
@@ -920,7 +986,7 @@ func _draw_track(fill: Color, border: Color, ink: Color) -> void:
 	var bright: Color = moon_colors[0]
 	var dim: Color = moon_colors[1]
 	var rim: Color = moon_colors[2]
-	if dark:
+	if dark or _in_planetarium():
 		draw_circle(thumb, radius + 2.0 * s, Color(ink, 0.20))
 	else:
 		draw_circle(thumb, radius + 2.0 * s, Color("4d6343", 0.45))

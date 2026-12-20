@@ -1705,7 +1705,12 @@ class ToolButton extends Button:
 				var image_size: Vector2 = Icons.TEXTURES[ICON_ACTIONS[drawn_action]].get_size()
 				var fit := image_size * minf(52 / image_size.x, 48 / image_size.y)
 				icon_rect = Rect2(Vector2(center.x - fit.x * 0.5, 52 - fit.y), fit)
-			Icons.draw_icon(self, ICON_ACTIONS[drawn_action], icon_rect, ink)
+			if drawn_action == Action.VIEW_3D:
+				# Variant B: rolling-hills landscape instead of the
+				# plain cube texture (the texture key stays intact).
+				Icons.draw_landscape_icon(self, center, 16.0, ink, true)
+			else:
+				Icons.draw_icon(self, ICON_ACTIONS[drawn_action], icon_rect, ink)
 		else:
 			match drawn_action:
 				Action.GRID_AID:

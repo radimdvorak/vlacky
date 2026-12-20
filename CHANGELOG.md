@@ -5,6 +5,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Postavičky spolehlivěji chodí po chodnících: chodník už nejde nakreslit přes plot zahrady nebo hřiště (hra to tiše odmítne a poradí obejít plot ke brance) a zahradu ani hřiště nejde postavit ani otočit tak, aby plot přeťal chodník. Chodníky, které se konce na oko dotýkají, se teď spojí i do T a do úhlu, postavička dojde domů i k domu, který je dál od chodníku, a když ji položíš na silnici nebo koleje, sama dojde k blízkému chodníku.
+- Nové obrázkové ikony a palcové zóny: ve 3D je dole jedna řada tlačítek, vlevo v oválné pilulce nadhled a sledované vozidlo; pomaleji ukazuje želva a rychleji zajíc a tlačítko Prostředí má malé okénko právě venku.
+- Při pozorování oblohy je vlevo dole Zpět a nad ním obrázková knížka atlasu; vpravo jsou pod kompasem souhvězdí se třemi stavy (vypnuto, spojnice, spojnice s obrázky), zvýraznění, dalekohled a kalendář s Měsícem. Stejný spodní Zpět je i v dalekohledu.
 
 ## [0.45.0] – 2026-12-20
 
