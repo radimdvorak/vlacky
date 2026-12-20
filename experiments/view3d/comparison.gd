@@ -1509,6 +1509,67 @@ func _run_inner() -> Dictionary:
 					if t_glide >= _sky_explorer_next_tick and t_glide < hitch_seconds - 1.5:
 						_sky_explorer_next_tick = t_glide + 1.25
 						_atlas_glide_tick()
+				elif sky_explorer_scenario == "balloon_night":
+					var t_bn := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_bn >= 30.0 and not bool(_sky_explorer_info.get("looked_down", false)):
+						_sky_explorer_info["looked_down"] = true
+						_sky_explorer_info["look_down_t"] = snappedf(t_bn, 1)
+						_sky_explorer_node.el_deg = -60.0
+				elif sky_explorer_scenario == "balloon_flight":
+					var t_bf := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_bf >= float(_sky_explorer_info.get("next_flight_t", 2.0)) \
+							and not bool(_sky_explorer_node.snapshot().get("glide_active", false)):
+						var n_f := int(_sky_explorer_info.get("flights", 0))
+						var offs: Array = [Vector2(60, 0), Vector2(0, 60), Vector2(-60, 0), Vector2(0, -60), Vector2(45, 45), Vector2(-45, -45)]
+						var off: Vector2 = offs[n_f % offs.size()]
+						var eye_f: Vector3 = _sky_explorer_node._eye
+						_sky_explorer_node.start_balloon_flight(Vector3(eye_f.x + off.x, 0.0, eye_f.z + off.y))
+						_sky_explorer_info["flights"] = n_f + 1
+						_sky_explorer_info["next_flight_t"] = t_bf + 2.8
+				elif sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
+					var t_sf := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					var tel_a = _sky_explorer_node.telescope()
+					if tel_a != null:
+						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.0 \
+								and not bool(_sky_explorer_info.get("slide_started", false)):
+							_sky_explorer_info["slide_started"] = true
+							_sky_explorer_info["slide_t"] = snappedf(t_sf, 1)
+							tel_a.start_filter_slide()
+						if str(tel_a.filter_state) == "on":
+							_sky_explorer_info["filter_on_seen"] = true
+						if t_sf >= 30.0 and not bool(_sky_explorer_info.get("detail_toggled_on", false)) \
+								and tel_a.solar_detail_toggle_available():
+							_sky_explorer_info["detail_toggled_on"] = true
+							_sky_explorer_info["detail_on_t"] = snappedf(t_sf, 1)
+							tel_a.toggle_solar_detail()
+						if t_sf >= 48.0 and bool(_sky_explorer_info.get("detail_toggled_on", false)) \
+								and not bool(_sky_explorer_info.get("detail_toggled_off", false)) \
+								and bool(tel_a.solar_detail_active):
+							_sky_explorer_info["detail_toggled_off"] = true
+							tel_a.toggle_solar_detail()
+			if measuring and sky_explorer_scenario == "balloon_return" and _sky_explorer_node != null:
+				var t_br := (Time.get_ticks_usec() - measured_from) / 1000000.0
+				var node_r = _sky_explorer_node
+				if t_br >= 14.0 and not bool(_sky_explorer_info.get("exited_once", false)):
+					_sky_explorer_info["exited_once"] = true
+					_sky_explorer_info["exit_t"] = snappedf(t_br, 1)
+					node_r.exit()
+				elif bool(_sky_explorer_info.get("exited_once", false)) and not bool(_sky_explorer_info.get("reentered", false)) \
+						and t_br >= 16.0:
+					if node_r.enter():
+						_sky_explorer_info["reentered"] = true
+						_sky_explorer_info["reenter_t"] = snappedf(t_br, 1)
+						node_r.el_deg = -20.0
+				if bool(_sky_explorer_info.get("reentered", false)) and t_br >= 38.0 \
+						and not bool(_sky_explorer_info.get("season_flipped", false)):
+					_sky_explorer_info["season_flipped"] = true
+					_sky_explorer_info["rebuild_t"] = snappedf(t_br, 1)
+					if world.has_method("_set_season"):
+						world._set_season("winter")
+				if t_br >= 54.0 and not bool(_sky_explorer_info.get("exited_twice", false)):
+					_sky_explorer_info["exited_twice"] = true
+					_sky_explorer_info["exit2_t"] = snappedf(t_br, 1)
+					node_r.exit()
 			if clock == "fixed" and measuring and measured_from == 0:
 				measured_from = previous
 				video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
@@ -2671,6 +2732,83 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 				push_error("Free telescope scenario: unexpected telescope state (snap=%s)" % str(snap_free))
 				return false
 			_sky_explorer_info["ok"] = free_ok
+		"balloon_night":
+			explorer.el_deg = 20.0
+			explorer.update_camera(0.0)
+			_sky_explorer_info["balloon_eye_y"] = snappedf(float(explorer._eye.y), 0.1)
+			_sky_explorer_info["ok"] = explorer.active
+		"balloon_flight":
+			explorer.el_deg = -25.0
+			explorer.fov_deg = 60.0
+			_sky_explorer_info["flights"] = 0
+			_sky_explorer_info["next_flight_t"] = 2.0
+			_sky_explorer_info["ok"] = explorer.active
+		"sun_day":
+			var desc_sun := _sky_explorer_find(sky, "sun", "sun")
+			if desc_sun.is_empty():
+				push_error("sun_day scenario: Sun not visible at the pinned instant")
+				return false
+			explorer.select_target("sun", false)
+			_sky_explorer_aim(explorer, desc_sun, 60.0)
+			await _sky_explorer_frames(10)
+			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			_sky_explorer_info["sun_alt_deg"] = snappedf(float(desc_sun.get("alt_deg", 0.0)), 0.1)
+			_sky_explorer_info["ok"] = explorer.active and str(explorer.selected.get("id", "")) == "sun"
+		"balloon_return":
+			explorer.el_deg = -20.0
+			explorer.update_camera(0.0)
+			_sky_explorer_info["ok"] = explorer.active
+		"solar_filter", "solar_eclipse":
+			var tel_s = explorer._ensure_telescope()
+			if tel_s == null:
+				push_error("Solar scenario: no telescope")
+				return false
+			explorer.select_target("sun", false)
+			var sun_ok := false
+			if sky_explorer_scenario == "solar_filter":
+				sun_ok = tel_s.open_solar(false)
+				if sun_ok:
+					await _sky_explorer_frames(10)
+				_sky_explorer_info["open_filter_state"] = str(tel_s.filter_state)
+			else:
+				experiment.world.set_simulation_paused(false)
+				var panel = explorer._atlas_panel
+				if panel == null:
+					for i in 60:
+						await get_tree().process_frame
+						panel = explorer._atlas_panel
+						if panel != null:
+							break
+				if panel == null:
+					push_error("solar_eclipse scenario: atlas panel did not open")
+					return false
+				panel.open()
+				if not bool(panel.opened):
+					push_error("solar_eclipse scenario: atlas panel did not open")
+					return false
+				panel._sync_layout()
+				await get_tree().process_frame
+				var rect_e: Rect2 = panel.eclipse_rect()
+				if rect_e.size.x <= 0.0:
+					push_error("solar_eclipse scenario: no eclipse button (rect=%s)" % str(rect_e))
+					return false
+				var centre_e := rect_e.get_center()
+				var touch_down := InputEventScreenTouch.new()
+				touch_down.index = 31
+				touch_down.position = centre_e
+				touch_down.pressed = true
+				var touch_up := InputEventScreenTouch.new()
+				touch_up.index = 31
+				touch_up.position = centre_e
+				touch_up.pressed = false
+				experiment.controller._input(touch_down)
+				experiment.controller._input(touch_up)
+				await _sky_explorer_frames(40)
+				var jd_ecl := float(sky.state.resolve_jd_utc()) if sky.state != null else 0.0
+				_sky_explorer_info["eclipse_jd"] = snappedf(jd_ecl, 3)
+				_sky_explorer_info["eclipse_filter_state"] = str(tel_s.filter_state)
+				sun_ok = bool(tel_s.snapshot().get("active", false)) or tel_s.filter_state in ["sliding", "on"]
+			_sky_explorer_info["ok"] = sun_ok
 		_:
 			push_error("Unknown sky explorer scenario: " + sky_explorer_scenario)
 			return false
