@@ -305,9 +305,13 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	# Open atlas via real ViewMode._input tap on left-column atlas button.
 	var atlas_btn: Rect2 = ex.atlas_button_rect()
 	var markers_btn: Rect2 = ex.markers_button_rect()
+	var const_btn: Rect2 = ex.constellations_button_rect()
 	var back_btn: Rect2 = ex._rects.get("back", Rect2())
-	check.call(atlas_btn.size.x > 0.0 and markers_btn.size.x > 0.0 and not atlas_btn.intersects(markers_btn) and not markers_btn.intersects(back_btn),
-		"Left-column atlas, markers and back buttons do not overlap")
+	check.call(atlas_btn.size.x > 0.0 and markers_btn.size.x > 0.0 and const_btn.size.x > 0.0
+		and not atlas_btn.intersects(back_btn) and atlas_btn.end.y <= back_btn.position.y
+		and not const_btn.intersects(markers_btn) and not markers_btn.intersects(back_btn)
+		and not const_btn.intersects(ex.telescope_rect()),
+		"Thumb zones: atlas above back on the left, constellations/markers/telescope apart on the right")
 	vm._input(_touch(1, atlas_btn.get_center(), true))
 	vm._input(_touch(1, atlas_btn.get_center(), false))
 	check.call(vm._atlas_open(), "Tap on atlas button opens shelf through ViewMode._input")

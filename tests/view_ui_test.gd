@@ -610,14 +610,16 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(not _world._audio_panel.opened, "Audio Zavřít button closes the panel in 3D")
 	_check_toolbar_pulse(view, "after Audio panel")
-	# Obloha: mouse and touch inside, overlap with the cab picker selector.
+	# Obloha: mouse and touch inside, overlap with the 3D bottom row
+	# (Variant B single row: the centred panel covers its middle
+	# buttons, where the old centred selector used to sit).
 	await _open_world_action(Action.SKY_SETTINGS)
 	var sky = _world._sky_panel
 	var state = _world.sky_state
 	_check(sky.opened and view.mode == ViewMode.CAB, "Sky panel opens over 3D from the world menu")
-	var selector_rect: Rect2 = view._cab_picker._selector.get_global_rect()
-	var overlap: Rect2 = sky._panel.intersection(selector_rect)
-	_check(overlap.has_area(), "Sky panel overlaps the cab picker selector at 1280x720")
+	var hud_rect: Rect2 = view._faster_button.get_global_rect()
+	var overlap: Rect2 = sky._panel.intersection(hud_rect)
+	_check(overlap.has_area(), "Sky panel overlaps the 3D bottom HUD row at 1280x720")
 	var twinkle_before: bool = state.twinkle_enabled
 	_tap(sky.target_rect("twinkle").get_center())
 	await process_frame
@@ -634,7 +636,7 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	_check(state.voice_enabled == voice_panel_before, "Namluvené názvy row toggles back")
 	_touch_tap(31, overlap.get_center())
 	await process_frame
-	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the selector overlap stays with the Sky panel, picker stays closed")
+	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the HUD-row overlap stays with the Sky panel, picker stays closed")
 	_check_input_clean(view, "Sky panel overlap tap")
 	var yaw_sky: float = view._look_yaw
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(20, 300))
@@ -1155,6 +1157,50 @@ func _vehicle_drive_checks(view: ViewMode) -> void:
 	var target: Vector2 = picker._drive.get_global_rect().get_center()
 	_check(picker.has_drive() and picker._drive.icon_name == "play", "A parked train exposes the triangle action in its cab")
 	_check(not picker._selector.get_global_rect().intersects(picker._drive.get_global_rect()) and not picker._drive.get_global_rect().intersects(view._look_reset.get_global_rect()), "Vehicle picture, drive button and forward view occupy separate targets")
+	# Variant B single bottom row: pill halves and every driving /
+	# camera button share one row; in the cab the selector owns the
+	# pill's right half (the cab button keeps its chosen place
+	# underneath and the selector routes first).
+	var bird_r: Rect2 = view._bird_button.get_global_rect()
+	var cab_r: Rect2 = view._cab_button.get_global_rect()
+	var row_list: Array = [view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	var row_ok := is_equal_approx(bird_r.position.y, cab_r.position.y) and is_equal_approx(cab_r.position.y, picker._selector.get_global_rect().position.y)
+	for b in row_list:
+		if b.visible:
+			row_ok = row_ok and is_equal_approx(b.get_global_rect().get_center().y, bird_r.get_center().y) and b.get_global_rect().position.x >= 0.0 and b.get_global_rect().end.x <= root.get_visible_rect().size.x
+	for i in row_list.size():
+		for j in range(i + 1, row_list.size()):
+			if row_list[i].visible and row_list[j].visible and row_list[i].get_global_rect().intersects(row_list[j].get_global_rect()):
+				row_ok = false
+	_check(row_ok and not bird_r.intersects(cab_r) and cab_r.intersects(picker._selector.get_global_rect()), "Single bottom row: pill, drive and controls share one row without overlap (bird %s, cab %s)" % [str(bird_r), str(cab_r)])
+	var pill_gap := Vector2((bird_r.end.x + picker._selector.get_global_rect().position.x) * 0.5, bird_r.get_center().y)
+	_check(view._blocked(pill_gap), "A tap in the gap inside the pill capsule is blocked from the 3D camera")
+	_check(is_equal_approx(view._look_reset.modulate.a, 0.55), "Reset-look button is dimmed while looking straight ahead")
+	view._turn(Vector2(120, 0))
+	_check(is_equal_approx(view._look_reset.modulate.a, 1.0), "Reset-look button lights up after looking sideways")
+	view.reset_look()
+	_check(is_equal_approx(view._look_reset.modulate.a, 0.55), "Reset-look button dims again after resetting the look")
+	# Narrow phone width: the whole row scales down together.
+	var wide_size := root.size
+	root.size = Vector2i(480, 800)
+	await process_frame
+	await process_frame
+	view._resize()
+	var narrow_ok := true
+	var narrow_list: Array = [view._bird_button, view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	var logical_bounds := root.get_visible_rect().size
+	for b in narrow_list:
+		if b.visible and (b.get_global_rect().position.x < 0.0 or b.get_global_rect().end.x > logical_bounds.x or b.get_global_rect().end.y > logical_bounds.y):
+			narrow_ok = false
+	for i in narrow_list.size():
+		for j in range(i + 1, narrow_list.size()):
+			if narrow_list[i].visible and narrow_list[j].visible and narrow_list[i].get_global_rect().intersects(narrow_list[j].get_global_rect()):
+				narrow_ok = false
+	_check(narrow_ok, "Single bottom row fits a 480x800 phone width without overlap or clipping")
+	root.size = wide_size
+	await process_frame
+	await process_frame
+	view._resize()
 	_touch(12, true, target)
 	_touch(12, false, target)
 	_check(not train.stopped and train._dir == direction and picker._drive.icon_name == "stop", "Touch starts the selected train in its existing direction and exposes the square")

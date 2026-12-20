@@ -589,7 +589,12 @@ func _sky_date_bar_checks() -> void:
 		bar.refresh_entry()
 		var entry: Rect2 = bar.entry_rect()
 		var telescope: Rect2 = explorer.telescope_rect()
-		_check(entry.size == Vector2(56, 56) and entry.position.y >= telescope.end.y and is_equal_approx(entry.end.x, telescope.end.x), "Entry is a 56px circle under the telescope slot at %s (entry %s, telescope %s)" % [str(layout_size), str(entry), str(telescope)])
+		_check(entry.size == telescope.size and entry.position.y >= telescope.end.y and is_equal_approx(entry.end.x, telescope.end.x), "Entry matches the telescope slot size under it at %s (entry %s, telescope %s)" % [str(layout_size), str(entry), str(telescope)])
+		var const_r: Rect2 = explorer.constellations_button_rect()
+		var mark_r: Rect2 = explorer.markers_button_rect()
+		var back_r: Rect2 = explorer._rects["back"]
+		var atlas_r: Rect2 = explorer.atlas_button_rect()
+		_check(not const_r.intersects(mark_r) and not mark_r.intersects(telescope) and not telescope.intersects(entry) and not const_r.intersects(explorer.compass_rect()) and not entry.intersects(back_r) and atlas_r.end.y <= back_r.position.y, "Thumb-zone columns do not overlap at %s (const %s, markers %s, telescope %s, date %s, atlas %s, back %s)" % [str(layout_size), str(const_r), str(mark_r), str(telescope), str(entry), str(atlas_r), str(back_r)])
 		bar.open()
 		await process_frame
 		var card: Rect2 = bar.card_rect()
@@ -1650,14 +1655,16 @@ func _sky_explorer_checks() -> void:
 		if sky.constellation_layer != null:
 			break
 	_check(sky.constellation_layer != null, "Constellation layer materializes on the first enabled frame")
-	_touch_tap(48, (explorer._rects["lines"] as Rect2).get_center())
-	_check(state.constellation_lines_mode == "off", "Lines icon toggles all -> off")
-	_touch_tap(49, (explorer._rects["lines"] as Rect2).get_center())
-	_check(state.constellation_lines_mode == "all", "Lines icon toggles off -> all")
-	_touch_tap(51, (explorer._rects["pictures"] as Rect2).get_center())
-	_check(state.constellation_art_mode == "all", "Pictures icon shows all artwork")
-	_touch_tap(52, (explorer._rects["pictures"] as Rect2).get_center())
-	_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only")
+	# Variant B: one 3-state button cycles lines -> lines+artwork
+	# -> off -> lines (entry default is state 1, lines).
+	_check(explorer.constellation_toggle_state() == 1, "Constellations button starts in state 1 (lines) on entry")
+	_touch_tap(48, explorer.constellations_button_rect().get_center())
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "all" and explorer.constellation_toggle_state() == 2, "Constellations button cycles lines -> lines+artwork")
+	_touch_tap(49, explorer.constellations_button_rect().get_center())
+	_check(state.constellation_lines_mode == "off" and state.constellation_art_mode == "off" and explorer.constellation_toggle_state() == 0, "Constellations button cycles lines+artwork -> off")
+	_touch_tap(50, explorer.constellations_button_rect().get_center())
+	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected" and explorer.constellation_toggle_state() == 1, "Constellations button cycles off -> lines (selected artwork only)")
+	_check(not explorer._rects.has("lines") and not explorer._rects.has("pictures") and not explorer._rects.has("compass_toggle"), "Thumb zones carry no separate lines/pictures/compass-toggle slots")
 	# P1 #1: slot icon alpha follows the live layer modes.
 	sky.set_constellation_lines_mode("off")
 	_check(is_equal_approx(explorer._mode_alpha("lines"), 0.38), "Lines icon dims in the off mode")
@@ -1727,11 +1734,11 @@ func _sky_explorer_checks() -> void:
 		_check(explorer.selection_ring().is_empty(), "No selection ring around a picked constellation (artwork is the feedback)")
 		_check(not explorer.selection_label_geometry().is_empty(), "Constellation keeps its name-label anchor without the ring")
 		# Back to all-available artwork: the gentle saved style, not
-		# the style-C reveal the pick just forced.
-		_touch_tap(54, (explorer._rects["pictures"] as Rect2).get_center())
-		_check(state.constellation_art_mode == "all" and state.constellation_style == "B", "Pictures icon shows all artwork in the gentle saved style")
-		_touch_tap(55, (explorer._rects["pictures"] as Rect2).get_center())
-		_check(state.constellation_art_mode == "selected", "Pictures icon returns to selected only after a pick")
+		# the style-C reveal the pick just forced (state 1 -> 2).
+		_touch_tap(54, explorer.constellations_button_rect().get_center())
+		_check(state.constellation_art_mode == "all" and state.constellation_style == "B" and explorer.constellation_toggle_state() == 2, "Constellations button shows all artwork in the gentle saved style")
+		_touch_tap(55, explorer.constellations_button_rect().get_center())
+		_check(state.constellation_art_mode == "off" and explorer.constellation_toggle_state() == 0, "Constellations button cycles all artwork -> off after a pick")
 		# P2 #6: in all-artwork mode a constellation pick must not
 		# force the global style C; clearing restores nothing.
 		sky.set_constellation_art_mode("all")
@@ -1946,10 +1953,12 @@ func _sky_explorer_checks() -> void:
 	for i in 80:
 		explorer.update_camera(0.1)
 	_check(absf(wrapf(explorer.az_deg + 180.0, 0.0, 360.0) - 180.0) < 1.0, "Tap on north glides the view onto the Polaris azimuth")
-	var toggle_before: bool = state.compass
-	_touch_tap(44, (explorer._rects["compass_toggle"] as Rect2).get_center())
-	_check(state.compass != toggle_before, "Compass icon toggles the compass preference")
-	_touch_tap(45, (explorer._rects["compass_toggle"] as Rect2).get_center())
+	# Variant B: no compass-toggle slot under the disc - its
+	# visibility stays with the sky preference (Obloha) alone.
+	var compass_pref_before: bool = state.compass
+	_check(not explorer._rects.has("compass_toggle"), "No compass toggle slot under the compass disc")
+	_touch_tap(44, compass.get_center())
+	_check(state.compass == compass_pref_before and absf(wrapf(explorer.az_deg + 180.0, 0.0, 360.0) - 180.0) < 1.0, "Compass disc tap glides north without toggling the compass preference")
 	_touch_tap(46, (explorer._rects["back"] as Rect2).get_center())
 	await process_frame
 	_check(not explorer.active, "Return button leaves the observation mode")
@@ -2748,6 +2757,7 @@ func _telescope_checks() -> void:
 	await process_frame
 	var tel = explorer.telescope()
 	_check(tel != null and tel.active, "Telescope slot opens the telescope")
+	_check(tel != null and tel.back_rect() == (explorer._rects["back"] as Rect2), "Telescope Back rect equals the Planetarium bottom-left Back rect")
 	_check(tel != null and tel.first_open_msec >= 0, "First (cold) telescope open is measured")
 	_check(tel != null and tel.target_id == "planet:jupiter", "Telescope locks onto the picked planet")
 	_check(sky.sun_suppressed, "Sun disc suppressed while the telescope is up")

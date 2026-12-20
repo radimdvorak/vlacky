@@ -149,6 +149,14 @@ const BOAT_EYE_UNDER := 0.2
 const LANDSCAPE_NEAR := 0.5
 const CAB_NEAR := 0.05
 var _cab_picker: CabPicker
+## Single-row bottom bar ("thumb zones"): capsule backdrop behind
+## the mode pill, its rect for input blocking and the row top used
+## as the focus-fit clearance. Set by `_resize`.
+var _pill_backdrop: Control
+var _pill_rect := Rect2()
+var _hud_bottom_top := 0.0
+var _env_visual_sig := ""
+var _env_preview_clock := 0.0
 ## Sky Explorer observation mode (Etapa IV-C); built in _ready, inert
 ## while inactive.
 var _explorer
@@ -242,6 +250,10 @@ func _ready() -> void:
 	viewport.add_child(view)
 	figure_move = FigureMove.new(self)
 	view.add_child(figure_move)
+	# Capsule backdrop of the bottom mode pill, under every HUD
+	# button (drawn only, routed through `_blocked`).
+	_pill_backdrop = PillBackdrop.new()
+	_controls.add_child(_pill_backdrop)
 	_look_reset = CabPicker.ToyButton.new()
 	_look_reset.icon_name = Icons.VIEW_FORWARD
 	_look_reset.tooltip_text = "Vrátit pohled dopředu"
@@ -258,7 +270,9 @@ func _ready() -> void:
 	_faster_button = _toy_button(Icons.FASTER, "Rychleji", _change_speed.bind(1))
 	_auto_button = _toy_button(Icons.AUTO_DRIVE, "Jede sám", _toggle_auto)
 	_bird_button = _toy_button(Icons.VIEW_LANDSCAPE, "Ptačí pohled", func(): set_mode(LANDSCAPE))
+	_bird_button.plate_visible = false
 	_cab_button = _toy_button(Icons.VIEW_CAB, "Sledovat zblízka", _open_cab)
+	_cab_button.plate_visible = false
 	_cab_picker = CabPicker.new()
 	_cab_picker.toggle_requested.connect(_toggle_cab_picker)
 	_cab_picker.selected.connect(_select_cab)
@@ -644,9 +658,21 @@ func _refresh_cab_picker() -> void:
 	_cab_picker.sync(_picker_poses(), subject_id, world._appearance.dark, world.christmas_active())
 	_look_reset.dark = world._appearance.dark
 	_look_reset.queue_redraw()
+	_sync_look_reset_alpha()
 	_bird_button.chosen = mode == LANDSCAPE
 	_cab_button.chosen = mode == CAB
 	_cab_button.modulate.a = 1.0 if _cab_picker.has_choices() else 0.4
+	# The pill's right half shows the would-be cab subject's portrait
+	# (the selector's own picture) in the landscape; without a
+	# subject it falls back to the faded inside-view icon.
+	var sel: CabPicker.ToyButton = _cab_picker._selector
+	_cab_button.vehicle_kind = sel.vehicle_kind
+	_cab_button.vehicle_color = sel.vehicle_color
+	_cab_button.figure_look = sel.figure_look
+	_cab_button.figure_christmas = sel.figure_christmas
+	_cab_button.is_figure = sel.is_figure
+	_cab_button.icon_name = "" if not sel.vehicle_kind.is_empty() else Icons.VIEW_CAB
+	_sync_env_preview()
 	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button]:
 		button.dark = world._appearance.dark
 		button.queue_redraw()
@@ -665,6 +691,38 @@ func _refresh_cab_picker() -> void:
 	_sync_drive_button()
 	if not _cab_picker.visible: _cab_picker.close()
 	_resize()
+
+
+## The reset-look button stays subtly dimmed while the view still
+## looks straight ahead and only lights up once the child has
+## looked sideways (or up/down).
+func _sync_look_reset_alpha() -> void:
+	if _look_reset != null:
+		_look_reset.modulate.a = 0.55 if _look_yaw == 0.0 and _look_pitch == 0.0 else 1.0
+
+
+## The Environment button's live "window outside" preview: the
+## current scene's season and day phase plus the current sky Moon
+## (through the Sky Date bar's cached Moon state). Redraws only
+## when the visual signature actually changes (zero idle cost);
+## the Moon phase is quantized so flowing time alone does not
+## repaint it every frame.
+func _sync_env_preview() -> void:
+	if _env_button == null or world == null:
+		return
+	var moon: Dictionary = _sky_date_bar._current_moon() if is_instance_valid(_sky_date_bar) else {}
+	var moon_phase := float(moon.get("phase", 0.0))
+	var waxing := bool(moon.get("waxing", true))
+	var sig := "%s|%s|%d|%s" % [str(world.get("_season")), str(world.get("_day_phase")), roundi(moon_phase * 100.0), str(waxing)]
+	if sig == _env_visual_sig:
+		return
+	_env_visual_sig = sig
+	_env_button.env_season = str(world.get("_season"))
+	_env_button.env_phase = str(world.get("_day_phase"))
+	_env_button.env_moon_phase = moon_phase
+	_env_button.env_moon_waxing = waxing
+	_env_button.dark = world._appearance.dark
+	_env_button.queue_redraw()
 
 
 func _toggle_cab_picker() -> void:
@@ -1139,6 +1197,10 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 func _process(delta: float) -> void:
 	_update_env_panel(delta)
+	_env_preview_clock += delta
+	if _env_preview_clock >= 1.0:
+		_env_preview_clock = 0.0
+		_sync_env_preview()
 	if _explorer != null: _explorer.refresh_entry()
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.refresh_entry()
 	if mode == MAP or preparing: return
@@ -1327,6 +1389,7 @@ func _spring(value: float, target: float, velocity: float, delta: float, angle: 
 func reset_look() -> void:
 	_look_yaw = 0.0
 	_look_pitch = 0.0
+	_sync_look_reset_alpha()
 	_touches.clear()
 	_tap_possible = false
 	_tap_snapshot.clear()
@@ -1351,7 +1414,7 @@ func focus_railway() -> void:
 	var size := get_viewport().get_visible_rect().size
 	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
 	var top: float = world._toolbar.home_rect().end.y + 16 * scale if show_game_toolbar else 16 * scale
-	var bottom: float = _cab_picker._selector.get_global_rect().position.y - 16 * scale if _cab_picker.visible else size.y - 16 * scale
+	var bottom: float = (_hud_bottom_top - 16 * scale) if _hud_bottom_top > 0.0 else size.y - 16 * scale
 	# Use a centred rectangle wholly inside the free screen; even a rotated long
 	# railway stays clear of the top controls and the bottom vehicle selector.
 	var half_width := maxf(1, size.x * 0.5 - 16 * scale)
@@ -1659,6 +1722,9 @@ func _pick_cab(position: Vector2) -> void:
 func _blocked(position: Vector2) -> bool:
 	if is_instance_valid(_sky_date_bar) and _sky_date_bar.hit_test(position): return true
 	if is_instance_valid(_atlas_panel) and _atlas_panel.hit_test(position): return true
+	# The pill capsule's own surface (gaps between its halves): a
+	# tap there must never leak into the 3D camera.
+	if _pill_rect.size.x > 0.0 and active() and not _explorer_on() and _pill_rect.has_point(position): return true
 	if input_blocker.is_valid() and input_blocker.call(position): return true
 	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
 	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
@@ -1677,6 +1743,7 @@ func _turn(movement: Vector2) -> void:
 	var sensitivity := 3.0 / maxf(1, minf(size.x, size.y))
 	_look_yaw = clampf(_look_yaw + movement.x * sensitivity, deg_to_rad(-160), deg_to_rad(160))
 	_look_pitch = clampf(_look_pitch - movement.y * sensitivity, deg_to_rad(-60), deg_to_rad(60))
+	_sync_look_reset_alpha()
 	_update_camera(0)
 
 
@@ -1873,49 +1940,102 @@ func _resize() -> void:
 	var together: bool = _cab_picker.visible and mode == CAB
 	# A boat or a figure has no speed, turn or auto choices: the camera choice and the look reset stay beside it.
 	var controls := together and not _subject_is_boat() and not _subject_is_figure()
-	var drive_width := 76.0 if _cab_picker.has_drive() else 0.0
-	# Vehicle row: picture, drive, turn, camera, look reset (64 px targets, 12 px apart).
-	# A wider gap separates "which vehicle" (picture, drive) from "what to do with it".
-	var group := 12.0
-	var slots := 6.0 if controls else (2.0 if together else 0.0)
-	var row_width := 128.0 + drive_width + (76.0 * slots + group if together else 0.0)
-	var k := clampf((size.x / scale - 24.0) / maxf(row_width, 1.0), 0.6, 1.0)
-	var unit := 64.0 * k * scale
-	var gap := 12.0 * k * scale
-	var bottom := size.y - 84.0 * scale
-	var mode_bottom := bottom
-	var vehicle_y := bottom - unit - gap
-	var left := (size.x - (row_width * k) * scale) * 0.5
-	_cab_picker.layout(size, Rect2(Vector2(left, vehicle_y), Vector2(2.0 * unit, unit)), scale * k)
-	var x := left + 2.0 * unit + gap + drive_width * k * scale + (group * k * scale if together else 0.0)
+	var has_drive := _cab_picker.has_drive()
+	var show_auto: bool = controls and world.vehicle_auto_state(subject_id) >= 0
+	# Single bottom row (Variant B): the mode pill at the bottom
+	# left, then on the same row the drive button, the driving
+	# controls and the camera group. Everything scales down
+	# together (`k`) so the row never overlaps or clips, even on a
+	# narrow phone. Logical (unscaled) widths:
+	var btn0 := 64.0
+	var gap0 := 10.0
+	var group0 := 22.0
+	var pill_w0 := 212.0
+	var margin0 := 18.0
+	var drive_gap0 := 12.0
+	var total0 := pill_w0
+	if has_drive: total0 += drive_gap0 + btn0
+	if controls:
+		total0 += (gap0 + btn0) * 3.0
+		if show_auto: total0 += gap0 + btn0
+	if together: total0 += group0 + btn0 + gap0 + btn0
+	var k := clampf((size.x / scale - margin0 * 2.0) / maxf(total0, 1.0), 0.55, 1.0)
+	var unit := btn0 * k * scale
+	var gap := gap0 * k * scale
+	var group_gap := group0 * k * scale
+	var margin := margin0 * scale
+	var row_y := size.y - unit - margin
+	var pill := Rect2(margin, row_y, pill_w0 * k * scale, unit)
+	_pill_rect = pill
+	_hud_bottom_top = row_y
+	if _pill_backdrop != null:
+		_pill_backdrop.position = Vector2.ZERO
+		_pill_backdrop.size = size
+		_pill_backdrop.pill = pill
+		_pill_backdrop.pill_scale = scale * k
+		_pill_backdrop.dark = world._appearance.dark if world != null else false
+		_pill_backdrop.visible = active() and not _explorer_on()
+		_pill_backdrop.queue_redraw()
+	# Pill halves: bird's-eye on the left, the cab subject on the
+	# right. In the landscape the selector shrinks to the chevron
+	# end of the right half (the portrait area stays the cab
+	# button); in the cab the selector owns the whole right half
+	# and routes first, while the cab button keeps its chosen
+	# place underneath.
+	var pad := 5.0 * k * scale
+	var left_w := pill.size.x * 0.43
+	var bird_rect := Rect2(pill.position.x + pad, pill.position.y + pad, left_w - pad, unit - pad * 2.0)
+	var right_rect := Rect2(pill.position.x + left_w + 2.0 * k * scale, pill.position.y + pad, pill.size.x - left_w - pad - 2.0 * k * scale, unit - pad * 2.0)
+	_bird_button.custom_minimum_size = bird_rect.size
+	_bird_button.size = bird_rect.size
+	_bird_button.position = bird_rect.position
+	_bird_button.visible = active() and not _explorer_on()
+	var chevron_w := unit * 0.58
+	var cab_rect := right_rect
+	var sel_rect := right_rect
+	if mode != CAB and _cab_picker.visible:
+		cab_rect = Rect2(right_rect.position, Vector2(right_rect.size.x - chevron_w, right_rect.size.y))
+		sel_rect = Rect2(right_rect.position.x + right_rect.size.x - chevron_w, right_rect.position.y, chevron_w, right_rect.size.y)
+	_cab_picker._selector.chevron_only = mode != CAB and _cab_picker.visible
+	_cab_button.custom_minimum_size = cab_rect.size
+	_cab_button.size = cab_rect.size
+	_cab_button.position = cab_rect.position
+	_cab_button.visible = active() and not _explorer_on()
+	_cab_picker.layout(size, sel_rect, scale * k)
+	# Right of the pill, on the same row: drive, driving controls,
+	# then (after a group gap) the camera group.
+	var x := pill.end.x + drive_gap0 * k * scale
+	if has_drive:
+		_cab_picker._drive.position = Vector2(x, row_y)
+		_cab_picker._drive.size = Vector2(unit, unit)
+		x += unit + gap
 	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button]:
 		button.custom_minimum_size = Vector2(unit, unit)
 		button.size = Vector2(unit, unit)
 	_turn_button.visible = controls
-	_chase_button.visible = together
 	_slower_button.visible = controls
 	_faster_button.visible = controls
-	_auto_button.visible = controls and world.vehicle_auto_state(subject_id) >= 0
-	# Without the turn button (a boat) the camera choice takes its place.
-	var chase_x := x + (unit + gap if controls else 0.0)
-	_look_reset.position = Vector2(chase_x + unit + gap, vehicle_y) if together else Vector2((size.x - unit) * 0.5, vehicle_y)
-	_turn_button.position = Vector2(x, vehicle_y)
-	_chase_button.position = Vector2(chase_x, vehicle_y)
-	_slower_button.position = Vector2(x + 3.0 * (unit + gap), vehicle_y)
-	_faster_button.position = Vector2(x + 4.0 * (unit + gap), vehicle_y)
-	_auto_button.position = Vector2(x + 5.0 * (unit + gap), vehicle_y)
-	# Mode row: bird's-eye view and cab, centred at the very bottom.
-	var wide := Vector2(unit * 1.5, unit)
-	var mode_left := (size.x - 2.0 * wide.x - gap) * 0.5
-	for button in [_bird_button, _cab_button]:
-		button.custom_minimum_size = wide
-		button.size = wide
-		button.visible = active() and not _explorer_on()
-	_bird_button.position = Vector2(mode_left, mode_bottom)
-	_cab_button.position = Vector2(mode_left + wide.x + gap, mode_bottom)
+	_auto_button.visible = show_auto
+	_chase_button.visible = together
+	_look_reset.visible = mode == CAB and together
+	if controls:
+		_turn_button.position = Vector2(x, row_y)
+		x += unit + gap
+		_slower_button.position = Vector2(x, row_y)
+		x += unit + gap
+		_faster_button.position = Vector2(x, row_y)
+		x += unit + gap
+		if show_auto:
+			_auto_button.position = Vector2(x, row_y)
+			x += unit
+	if together:
+		x += group_gap
+		_chase_button.position = Vector2(x, row_y)
+		x += unit + gap
+		_look_reset.position = Vector2(x, row_y)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
 	if _env_button != null:
-		var env_unit := 52.0 * scale
+		var env_unit := 62.0 * scale
 		_env_button.custom_minimum_size = Vector2(env_unit, env_unit)
 		_env_button.size = Vector2(env_unit, env_unit)
 		var env_top: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
@@ -1939,7 +2059,7 @@ func _resize() -> void:
 	if _explorer != null:
 		var explorer_top := 12.0 * scale
 		if show_game_toolbar and _env_button != null:
-			explorer_top = world._toolbar.home_rect().end.y + (12.0 + 52.0 + 12.0) * scale
+			explorer_top = world._toolbar.home_rect().end.y + (12.0 + 62.0 + 12.0) * scale
 		_explorer.layout(size, scale, explorer_top)
 	if is_instance_valid(_sky_date_bar):
 		_sky_date_bar.layout(size, scale)
@@ -1950,3 +2070,30 @@ func _resize() -> void:
 func _mark_overlay(node: Node) -> void:
 	if node is CanvasItem: node.visibility_layer |= OVERLAY_BIT
 	for child in node.get_children(): _mark_overlay(child)
+
+
+## Capsule backdrop of the bottom mode pill (Variant B): one clean
+## rounded surface under the bird/cab halves, themed light/dark.
+## Drawn only; taps on its gaps are blocked in `_blocked`.
+class PillBackdrop extends Control:
+	var pill := Rect2()
+	var dark := false
+	var pill_scale := 1.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	func _draw() -> void:
+		if pill.size.x <= 0.0:
+			return
+		var s := pill_scale
+		var shadow := StyleBoxFlat.new()
+		shadow.bg_color = Color(0.04, 0.07, 0.06, 0.24)
+		shadow.set_corner_radius_all(roundi(pill.size.y * 0.48))
+		draw_style_box(shadow, Rect2(pill.position + Vector2(0, 3.0 * s), pill.size))
+		var outer := StyleBoxFlat.new()
+		outer.bg_color = Color("2a3737", 0.94) if dark else Color("f3ead2", 0.96)
+		outer.set_corner_radius_all(roundi(pill.size.y * 0.48))
+		outer.set_border_width_all(maxi(2, roundi(2.0 * s)))
+		outer.border_color = Color("556a62") if dark else Color("d4c4a2")
+		draw_style_box(outer, pill)

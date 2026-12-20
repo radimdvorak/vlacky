@@ -188,7 +188,7 @@ func run() -> void:
 		await _frames(120)
 		await _shot(spec[1], spec[2])
 	# All-available artwork (gentle saved style through the toggle).
-	explorer._toggle_pictures()
+	explorer._cycle_constellations()
 	_aim(195.0, 38.0, 55.0)
 	await _frames(150)
 	await _shot("explore_all_art", "Režim všech obrázků (jemný uložený styl)")
@@ -227,7 +227,7 @@ func run() -> void:
 		push_error("ASKY4 no bright star inside a constellation at the pinned instant")
 		_rejected += 1
 	# Icon states: lines off (dimmed) with all artwork on.
-	explorer._toggle_lines()
+	world.view_mode.view.astronomical_sky.set_constellation_lines_mode("off")
 	_aim(195.0, 38.0, 55.0)
 	await _frames(60)
 	await _shot("icons_lines_off", "Stav ikon: spojnice vypnuty (bledá ikona), obrázky všech")

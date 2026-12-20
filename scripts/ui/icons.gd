@@ -2,6 +2,15 @@ extends RefCounted
 ## Shared monochrome SVG catalog. Import once, tint when drawing.
 ## Add artwork under assets/icons/custom or its licensed vendor directory.
 ## Icon keys: pass these to draw_icon or TEXTURES instead of bare strings.
+## Unified night-glass palette of the Planetarium thumb zones (and
+## the cards that live strictly inside it): dark translucent plates,
+## warm golden rim when active, cream ink.
+const NIGHT_PLATE := Color(0.08, 0.12, 0.19, 0.84)
+const NIGHT_PLATE_ON := Color(0.14, 0.21, 0.30, 0.90)
+const NIGHT_INK := Color("f2e8ce")
+const NIGHT_GOLD := Color("f0be5b")
+const NIGHT_RIM := Color(0.95, 0.91, 0.80, 0.42)
+const NIGHT_CARD := Color(0.07, 0.11, 0.18, 0.88)
 const GRID_AID := "grid_aid"
 const MAGNET_AID := "magnet_aid"
 const WEATHER_CLEAR := "weather_clear"
@@ -281,3 +290,410 @@ static func draw_day_auto(canvas: CanvasItem, center: Vector2, ink: Color) -> vo
 		head + tangent * 6.0,
 		head - tangent * 3.0 + Vector2(cos(1.45 * PI), sin(1.45 * PI)) * 5.0,
 		head - tangent * 3.0 - Vector2(cos(1.45 * PI), sin(1.45 * PI)) * 5.0]), ink)
+
+
+## --- Storybook HUD icons (Variant B, "thumb zones for tablet") ---
+## Procedural drawers matching the approved prototype geometry:
+## `center` + nominal radius `r` (the icon spans roughly 2r), `ink`
+## is the plate's line colour and `dark` picks the dark-theme fills.
+## The plain SVG textures stay in TEXTURES for every other caller.
+
+
+static func _alpha(col: Color, fade: float) -> Color:
+	var out := col
+	out.a *= clampf(fade, 0.0, 1.0)
+	return out
+
+
+static func draw_four_star(canvas: CanvasItem, center: Vector2, outer: float, inner: float, col: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 8:
+		var a := -PI * 0.5 + TAU * float(i) / 8.0
+		pts.append(center + Vector2(cos(a), sin(a)) * (outer if i % 2 == 0 else inner))
+	canvas.draw_colored_polygon(pts, col)
+
+
+## Night plate of a Planetarium thumb button: translucent dark
+## circle, cream rim when idle, golden rim when active, and (for the
+## 3-state toggles) two small state dots near the bottom rim.
+## `state` 0 = off, 1 = partial, 2 = full; `total_states` 1 = plain.
+static func draw_night_circle(canvas: CanvasItem, rect: Rect2, state := 0, total_states := 1, ui_scale := 1.0) -> void:
+	var s := ui_scale
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	canvas.draw_circle(c + Vector2(0, 2.5 * s), r, Color(0.02, 0.04, 0.08, 0.45))
+	canvas.draw_circle(c, r, NIGHT_PLATE_ON if state > 0 else NIGHT_PLATE)
+	var rim_col := NIGHT_RIM
+	var rim_w := maxf(1.5, 2.0 * s)
+	if state >= 2 or (total_states == 1 and state == 1):
+		rim_col = Color(NIGHT_GOLD, 0.95)
+		rim_w = maxf(2.2, 2.8 * s)
+	elif state == 1 and total_states >= 2:
+		rim_col = Color(NIGHT_GOLD, 0.68)
+		rim_w = maxf(2.0, 2.4 * s)
+	canvas.draw_arc(c, r - rim_w * 0.4, 0.0, TAU, 48, rim_col, rim_w, true)
+	if total_states >= 2:
+		var dy := r * 0.72
+		var dx := r * 0.16
+		for idx in 2:
+			var dot_c := c + Vector2(-dx if idx == 0 else dx, dy)
+			canvas.draw_circle(dot_c, maxf(2.2, 2.6 * s), NIGHT_GOLD if state >= idx + 1 else Color(NIGHT_INK, 0.25))
+
+
+## Bird's-eye 3D landscape: rolling green hills, a little round
+## tree and a gliding bird above. `vivid` is the chosen state.
+static func draw_landscape_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, vivid := true) -> void:
+	var w := maxf(1.8, r * 0.12)
+	var hill_back := Color("8ab86b") if vivid else Color("8ab86b", 0.72)
+	var hill_front := Color("63994a") if vivid else Color("63994a", 0.72)
+	var h1 := PackedVector2Array()
+	for i in 13:
+		var t := float(i) / 12.0
+		h1.append(c + Vector2(lerpf(-r * 0.30, r * 0.96, t), r * 0.62 - sin(t * PI) * r * 0.66))
+	h1.append(c + Vector2(r * 0.96, r * 0.68))
+	h1.append(c + Vector2(-r * 0.30, r * 0.68))
+	canvas.draw_colored_polygon(h1, hill_back)
+	var h2 := PackedVector2Array()
+	for i in 13:
+		var t := float(i) / 12.0
+		h2.append(c + Vector2(lerpf(-r * 0.96, r * 0.42, t), r * 0.68 - sin(t * PI) * r * 0.50))
+	h2.append(c + Vector2(r * 0.42, r * 0.68))
+	h2.append(c + Vector2(-r * 0.96, r * 0.68))
+	canvas.draw_colored_polygon(h2, hill_front)
+	canvas.draw_line(c + Vector2(-r * 0.94, r * 0.68), c + Vector2(r * 0.94, r * 0.68), ink, w, true)
+	var tx := c.x - r * 0.34
+	var ty := c.y + r * 0.18
+	canvas.draw_line(Vector2(tx, ty + r * 0.08), Vector2(tx, ty - r * 0.24), Color("7d5336"), w * 1.1, true)
+	canvas.draw_circle(Vector2(tx, ty - r * 0.34), r * 0.22, Color("4d843c"))
+	canvas.draw_arc(Vector2(tx, ty - r * 0.34), r * 0.22, 0.0, TAU, 24, ink, w * 0.65, true)
+	var bc := c + Vector2(r * 0.26, -r * 0.56)
+	canvas.draw_polyline(PackedVector2Array([
+		bc + Vector2(-r * 0.34, r * 0.04), bc + Vector2(-r * 0.14, -r * 0.14),
+		bc + Vector2(0.0, r * 0.02), bc + Vector2(r * 0.16, -r * 0.14),
+		bc + Vector2(r * 0.36, r * 0.04)]), ink, w * 0.95, true)
+
+
+## Cab inside view: rounded windshield looking out at the horizon,
+## converging track/road and a small sun.
+static func draw_cab_inside_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false) -> void:
+	var w := maxf(1.8, r * 0.12)
+	var frame := Rect2(c - Vector2(r * 0.88, r * 0.68), Vector2(r * 1.76, r * 1.36))
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color("3a5b72", 0.55) if dark else Color("b6d8ee", 0.45)
+	sb.border_color = ink
+	sb.set_border_width_all(maxi(2, roundi(w)))
+	sb.set_corner_radius_all(roundi(r * 0.30))
+	canvas.draw_style_box(sb, frame)
+	var hy := c.y + r * 0.04
+	canvas.draw_rect(Rect2(frame.position.x + w, hy, frame.size.x - w * 2.0, frame.end.y - hy - w), Color("84b464", 0.55))
+	canvas.draw_line(Vector2(frame.position.x + w, hy), Vector2(frame.end.x - w, hy), ink, w * 0.75, true)
+	canvas.draw_line(c + Vector2(-r * 0.46, r * 0.62), c + Vector2(-r * 0.14, r * 0.06), ink, w, true)
+	canvas.draw_line(c + Vector2(r * 0.46, r * 0.62), c + Vector2(r * 0.14, r * 0.06), ink, w, true)
+	canvas.draw_circle(c + Vector2(r * 0.36, -r * 0.28), r * 0.16, Color("f0bc52"))
+
+
+## Chase view: camera with a soft sight cone behind a small toy
+## silhouette ahead.
+static func draw_cab_chase_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(1.8, r * 0.12)
+	var cam := c + Vector2(-r * 0.54, -r * 0.38)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		cam + Vector2(r * 0.20, r * 0.10), c + Vector2(r * 0.20, -r * 0.10),
+		c + Vector2(-r * 0.02, r * 0.44)]), Color("f0be5b", 0.32))
+	var cam_box := Rect2(cam - Vector2(r * 0.34, r * 0.24), Vector2(r * 0.54, r * 0.44))
+	var csb := StyleBoxFlat.new()
+	csb.bg_color = ink
+	csb.set_corner_radius_all(roundi(r * 0.12))
+	canvas.draw_style_box(csb, cam_box)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		cam + Vector2(r * 0.20, -r * 0.10), cam + Vector2(r * 0.36, -r * 0.22),
+		cam + Vector2(r * 0.36, r * 0.22), cam + Vector2(r * 0.20, r * 0.10)]), ink)
+	var toy_c := c + Vector2(r * 0.38, r * 0.28)
+	var body := Rect2(toy_c - Vector2(r * 0.44, r * 0.28), Vector2(r * 0.88, r * 0.56))
+	var tsb := StyleBoxFlat.new()
+	tsb.bg_color = Color("d86852")
+	tsb.border_color = ink
+	tsb.set_border_width_all(maxi(1, roundi(w * 0.85)))
+	tsb.set_corner_radius_all(roundi(r * 0.18))
+	canvas.draw_style_box(tsb, body)
+	canvas.draw_rect(Rect2(toy_c + Vector2(-r * 0.26, -r * 0.16), Vector2(r * 0.52, r * 0.20)), Color("fff6df", 0.85))
+	canvas.draw_circle(toy_c + Vector2(-r * 0.26, r * 0.34), r * 0.11, ink)
+	canvas.draw_circle(toy_c + Vector2(r * 0.26, r * 0.34), r * 0.11, ink)
+
+
+## Reset look: centred eye/focus dot with a curved return arrow.
+static func draw_reset_look_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false) -> void:
+	var w := maxf(2.0, r * 0.14)
+	canvas.draw_arc(c, r * 0.66, deg_to_rad(-40.0), deg_to_rad(235.0), 32, ink, w, true)
+	var a := deg_to_rad(-40.0)
+	var tip := c + Vector2(cos(a), sin(a)) * r * 0.66
+	canvas.draw_colored_polygon(PackedVector2Array([
+		tip + Vector2(r * 0.24, r * 0.04), tip + Vector2(-r * 0.06, -r * 0.26),
+		tip + Vector2(-r * 0.18, r * 0.16)]), ink)
+	canvas.draw_arc(c, r * 0.26, 0.0, TAU, 24, Color("a4c58a") if dark else Color("5f854e"), w * 0.9, true)
+	canvas.draw_circle(c, r * 0.11, ink)
+
+
+## Slower: storybook turtle facing right. `fade` folds the caller's
+## at-the-limit dimming (the 3D buttons fade through modulate).
+static func draw_turtle_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false, fade := 1.0) -> void:
+	var w := maxf(1.6, r * 0.11)
+	var shell_col := _alpha(Color("7db56e") if dark else Color("639456"), fade)
+	var skin_col := _alpha(Color("a8cc7e") if dark else Color("94b86a"), fade)
+	var line := _alpha(Color(ink, 0.45), fade)
+	canvas.draw_circle(c + Vector2(-r * 0.42, r * 0.42), r * 0.16, skin_col)
+	canvas.draw_circle(c + Vector2(r * 0.20, r * 0.42), r * 0.16, skin_col)
+	canvas.draw_line(c + Vector2(-r * 0.68, r * 0.28), c + Vector2(-r * 0.88, r * 0.34), skin_col, w * 1.1, true)
+	canvas.draw_line(c + Vector2(r * 0.44, r * 0.22), c + Vector2(r * 0.72, r * 0.04), skin_col, r * 0.24, true)
+	canvas.draw_circle(c + Vector2(r * 0.76, -r * 0.02), r * 0.22, skin_col)
+	canvas.draw_circle(c + Vector2(r * 0.82, -r * 0.06), r * 0.055, _alpha(ink, fade))
+	var shell := PackedVector2Array()
+	for i in 17:
+		var a := PI + PI * float(i) / 16.0
+		shell.append(c + Vector2(-r * 0.10 + cos(a) * r * 0.62, r * 0.32 + sin(a) * r * 0.66))
+	canvas.draw_colored_polygon(shell, shell_col)
+	canvas.draw_polyline(shell, _alpha(ink, fade), w, true)
+	canvas.draw_line(c + Vector2(-r * 0.72, r * 0.32), c + Vector2(r * 0.52, r * 0.32), _alpha(ink, fade), w * 1.05, true)
+	canvas.draw_arc(c + Vector2(-r * 0.10, r * 0.06), r * 0.22, 0.0, TAU, 16, line, w * 0.75, true)
+	canvas.draw_line(c + Vector2(-r * 0.32, r * 0.06), c + Vector2(-r * 0.56, r * 0.22), line, w * 0.75, true)
+	canvas.draw_line(c + Vector2(r * 0.12, r * 0.06), c + Vector2(r * 0.36, r * 0.22), line, w * 0.75, true)
+
+
+## Faster: plump storybook hare hopping right, bunny ears, fluffy
+## tail and gentle speed wisps behind.
+static func draw_hare_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, dark := false, fade := 1.0) -> void:
+	var w := maxf(1.6, r * 0.11)
+	var fur := _alpha(Color("e0b27e") if dark else Color("c98b52"), fade)
+	var fur_dark := _alpha(Color("c99a68") if dark else Color("a8743f"), fade)
+	canvas.draw_line(c + Vector2(-r * 0.98, -r * 0.24), c + Vector2(-r * 0.56, -r * 0.24), _alpha(Color(ink, 0.45), fade), w * 0.9, true)
+	canvas.draw_line(c + Vector2(-r * 0.92, 0.04), c + Vector2(-r * 0.62, 0.04), _alpha(Color(ink, 0.45), fade), w * 0.9, true)
+	var ear_back := PackedVector2Array()
+	for i in 15:
+		var a := TAU * float(i) / 14.0
+		ear_back.append(c + Vector2(r * 0.36, -r * 0.50) + Vector2(cos(a) * r * 0.12, sin(a) * r * 0.36).rotated(deg_to_rad(-28.0)))
+	canvas.draw_colored_polygon(ear_back, fur_dark)
+	var ear_front := PackedVector2Array()
+	for i in 15:
+		var a := TAU * float(i) / 14.0
+		ear_front.append(c + Vector2(r * 0.18, -r * 0.48) + Vector2(cos(a) * r * 0.13, sin(a) * r * 0.38).rotated(deg_to_rad(-44.0)))
+	canvas.draw_colored_polygon(ear_front, fur)
+	var ear_in := PackedVector2Array()
+	for i in 13:
+		var a := TAU * float(i) / 12.0
+		ear_in.append(c + Vector2(r * 0.18, -r * 0.48) + Vector2(cos(a) * r * 0.06, sin(a) * r * 0.22).rotated(deg_to_rad(-44.0)))
+	canvas.draw_colored_polygon(ear_in, _alpha(Color("eeb0b0"), fade))
+	var body := PackedVector2Array()
+	for i in 24:
+		var a := TAU * float(i) / 24.0
+		body.append(c + Vector2(-r * 0.06, r * 0.14) + Vector2(cos(a) * r * 0.52, sin(a) * r * 0.34).rotated(deg_to_rad(-10.0)))
+	canvas.draw_colored_polygon(body, fur)
+	canvas.draw_circle(c + Vector2(-r * 0.30, r * 0.22), r * 0.26, fur)
+	canvas.draw_line(c + Vector2(-r * 0.32, r * 0.40), c + Vector2(-r * 0.72, r * 0.56), fur_dark, r * 0.18, true)
+	canvas.draw_line(c + Vector2(r * 0.28, r * 0.24), c + Vector2(r * 0.72, r * 0.46), fur, r * 0.16, true)
+	canvas.draw_circle(c + Vector2(-r * 0.58, r * 0.18), r * 0.17, _alpha(Color("fff8ec"), fade))
+	canvas.draw_arc(c + Vector2(-r * 0.58, r * 0.18), r * 0.17, 0.0, TAU, 18, _alpha(Color(ink, 0.45), fade), w * 0.65, true)
+	var hc := c + Vector2(r * 0.48, -r * 0.10)
+	canvas.draw_circle(hc, r * 0.28, fur)
+	canvas.draw_circle(hc + Vector2(r * 0.26, r * 0.04), r * 0.065, _alpha(Color("d88488"), fade))
+	canvas.draw_circle(hc + Vector2(r * 0.10, -r * 0.06), r * 0.065, _alpha(ink, fade))
+	canvas.draw_circle(hc + Vector2(r * 0.12, -r * 0.08), r * 0.024, _alpha(Color("ffffff"), fade))
+	canvas.draw_arc(hc, r * 0.28, -PI * 0.4, PI * 0.55, 16, _alpha(Color(ink, 0.6), fade), w * 0.7, true)
+
+
+## Auto drive: continuous rounded oval track, top directional
+## arrow and a small locomotive bead riding the bottom (sage-green
+## loop with a red bead while active).
+static func draw_auto_loop_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, active := false, dark := false, fade := 1.0) -> void:
+	var w := maxf(2.2, r * 0.15)
+	var col := _alpha((Color("9cd984") if dark else Color("488a3c")) if active else ink, fade)
+	var rx := r * 0.76
+	var ry := r * 0.48
+	var pts := PackedVector2Array()
+	for i in 41:
+		var a := TAU * float(i) / 40.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	canvas.draw_polyline(pts, col, w, true)
+	var tip := c + Vector2(r * 0.20, -ry)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		tip + Vector2(r * 0.16, 0.0), tip + Vector2(-r * 0.22, -r * 0.24),
+		tip + Vector2(-r * 0.22, r * 0.24)]), col)
+	var bc := c + Vector2(-r * 0.14, ry)
+	var bead := Rect2(bc - Vector2(r * 0.24, r * 0.15), Vector2(r * 0.48, r * 0.30))
+	var bsb := StyleBoxFlat.new()
+	bsb.bg_color = _alpha(Color("d85a44") if active else col, fade if active else 1.0)
+	bsb.set_corner_radius_all(roundi(r * 0.12))
+	canvas.draw_style_box(bsb, bead)
+
+
+## `draw_now_window` scaled into an arbitrary rect (the 3D
+## Environment button's live preview inside its 62 px plate).
+static func draw_now_window_scaled(canvas: CanvasItem, rect: Rect2, season: String, phase: String, moon_phase: float, moon_waxing: bool, frame_color: Color) -> void:
+	if rect.size.x <= 0.0 or rect.size.y <= 0.0:
+		return
+	var base := Vector2(38.0, 34.0)
+	canvas.draw_set_transform(rect.position, 0.0, Vector2(rect.size.x / base.x, rect.size.y / base.y))
+	draw_now_window(canvas, Rect2(Vector2.ZERO, base), season, phase, moon_phase, moon_waxing, frame_color)
+	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Planetarium entry medallion: deep-navy disc, golden border,
+## twinkling stars, golden crescent and the angled telescope.
+static func draw_planetarium_entry(canvas: CanvasItem, rect: Rect2) -> void:
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	var w := maxf(2.2, r * 0.09)
+	canvas.draw_circle(c + Vector2(0, w), r, Color(0.03, 0.05, 0.10, 0.45))
+	canvas.draw_circle(c, r, Color("162440"))
+	canvas.draw_arc(c, r - 1.8, 0.0, TAU, 48, Color("f0c45e", 0.95), maxf(2.2, w), true)
+	canvas.draw_arc(c, r - maxf(4.8, r * 0.16), 0.0, TAU, 48, Color("f0c45e", 0.28), maxf(1.0, w * 0.45), true)
+	draw_four_star(canvas, c + Vector2(-r * 0.40, -r * 0.34), r * 0.18, r * 0.07, Color("f8dc82"))
+	draw_four_star(canvas, c + Vector2(r * 0.38, -r * 0.42), r * 0.13, r * 0.05, Color("f8dc82", 0.92))
+	canvas.draw_circle(c + Vector2(r * 0.06, -r * 0.54), r * 0.055, Color("fff3cc", 0.85))
+	var mc := c + Vector2(r * 0.36, -r * 0.10)
+	canvas.draw_circle(mc, r * 0.15, Color("f6d475"))
+	canvas.draw_circle(mc + Vector2(-r * 0.07, -r * 0.04), r * 0.13, Color("162440"))
+	draw_telescope_icon(canvas, c + Vector2(0.0, r * 0.14), r * 0.50, NIGHT_INK, true)
+
+
+## 3-state Constellations button: 0 = dimmed Big Dipper,
+## 1 = bright Big Dipper lines, 2 = Big Dipper over a warm
+## luminous storybook bear silhouette with a glowing outline.
+static func draw_constellations_3state_icon(canvas: CanvasItem, c: Vector2, r: float, state: int) -> void:
+	var alpha := 0.36 if state == 0 else 1.0
+	var w := maxf(1.5, r * 0.095)
+	if state >= 2:
+		var bear := PackedVector2Array([
+			c + Vector2(-r * 0.80, r * 0.08), c + Vector2(-r * 0.62, -r * 0.26),
+			c + Vector2(-r * 0.18, -r * 0.46), c + Vector2(r * 0.20, -r * 0.36),
+			c + Vector2(r * 0.34, -r * 0.56), c + Vector2(r * 0.50, -r * 0.44),
+			c + Vector2(r * 0.84, -r * 0.28), c + Vector2(r * 0.82, -r * 0.08),
+			c + Vector2(r * 0.52, 0.02), c + Vector2(r * 0.50, r * 0.48),
+			c + Vector2(r * 0.26, r * 0.48), c + Vector2(r * 0.20, r * 0.22),
+			c + Vector2(-r * 0.28, r * 0.24), c + Vector2(-r * 0.34, r * 0.50),
+			c + Vector2(-r * 0.60, r * 0.50), c + Vector2(-r * 0.68, r * 0.16)])
+		canvas.draw_colored_polygon(bear, Color("f0be5b", 0.36))
+		var bear_closed := PackedVector2Array(bear)
+		bear_closed.append(bear[0])
+		canvas.draw_polyline(bear_closed, Color("ffe18c", 0.88), maxf(1.2, w * 0.82), true)
+	var stars := [
+		c + Vector2(-r * 0.78, -r * 0.30), c + Vector2(-r * 0.44, -r * 0.24),
+		c + Vector2(-r * 0.14, -r * 0.06), c + Vector2(r * 0.14, r * 0.06),
+		c + Vector2(r * 0.24, r * 0.40), c + Vector2(r * 0.64, r * 0.34),
+		c + Vector2(r * 0.62, -r * 0.04)]
+	var line_col := Color(NIGHT_INK, 0.35 if state == 0 else (0.95 if state == 1 else 0.92))
+	for i in stars.size() - 1:
+		canvas.draw_line(stars[i], stars[i + 1], line_col, w, true)
+	canvas.draw_line(stars[6], stars[3], line_col, w, true)
+	var star_col := Color(NIGHT_GOLD if state >= 1 else NIGHT_INK, alpha)
+	for pt in stars:
+		canvas.draw_circle(pt, r * (0.105 if state >= 1 else 0.085), star_col)
+
+
+## 3-state Markers button: 0 = dimmed target ring, 1 = bright
+## golden ring + star, 2 = shifted ring over a crisp golden
+## `Abc` pill (names on).
+static func draw_markers_3state_icon(canvas: CanvasItem, c: Vector2, r: float, state: int) -> void:
+	var w := maxf(1.6, r * 0.11)
+	var mc := c + Vector2(0, -r * 0.22 if state >= 2 else 0.0)
+	var ring_r := r * (0.50 if state >= 2 else 0.60)
+	var ring_col := Color(NIGHT_GOLD if state >= 1 else NIGHT_INK, 0.36 if state == 0 else 0.95)
+	canvas.draw_arc(mc, ring_r, 0.0, TAU, 36, ring_col, w * 1.05, true)
+	for k in 4:
+		var a := TAU * float(k) / 4.0
+		var d := Vector2(cos(a), sin(a))
+		canvas.draw_line(mc + d * (ring_r + r * 0.06), mc + d * (ring_r + r * 0.22), Color(ring_col, ring_col.a * 0.8), w * 0.85, true)
+	draw_four_star(canvas, mc, ring_r * 0.54, ring_r * 0.20, Color(NIGHT_INK, 0.36 if state == 0 else 0.98))
+	if state >= 2:
+		var pill := Rect2(c.x - r * 0.68, c.y + r * 0.32, r * 1.36, r * 0.50)
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(NIGHT_GOLD, 0.92)
+		sb.set_corner_radius_all(roundi(pill.size.y * 0.45))
+		canvas.draw_style_box(sb, pill)
+		var font := ThemeDB.fallback_font
+		var fsize := maxi(9, roundi(r * 0.42))
+		canvas.draw_string(font, Vector2(pill.position.x, pill.get_center().y + font.get_ascent(fsize) * 0.36),
+			"Abc", HORIZONTAL_ALIGNMENT_CENTER, pill.size.x, fsize, Color("162234"))
+
+
+## Atlas button: open storybook with a glowing ringed planet and
+## stars rising above the pages.
+static func draw_atlas_book_icon(canvas: CanvasItem, c: Vector2, r: float, active := false) -> void:
+	var w := maxf(1.5, r * 0.10)
+	var page_col := Color("f5ecd2") if active else Color("e6dec4", 0.92)
+	var cover_col := Color("d99b43") if active else Color("8aa8c4")
+	var by := c.y + r * 0.14
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(c.x - r * 0.84, by + r * 0.44), Vector2(c.x, by + r * 0.56),
+		Vector2(c.x + r * 0.84, by + r * 0.44), Vector2(c.x + r * 0.80, by - r * 0.14),
+		Vector2(c.x - r * 0.80, by - r * 0.14)]), cover_col)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(c.x, by + r * 0.46), Vector2(c.x - r * 0.76, by + r * 0.34),
+		Vector2(c.x - r * 0.70, by - r * 0.24), Vector2(c.x, by - r * 0.10)]), page_col)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		Vector2(c.x, by + r * 0.46), Vector2(c.x + r * 0.76, by + r * 0.34),
+		Vector2(c.x + r * 0.70, by - r * 0.24), Vector2(c.x, by - r * 0.10)]), page_col.darkened(0.06))
+	canvas.draw_line(Vector2(c.x, by - r * 0.10), Vector2(c.x, by + r * 0.46), Color("6b5c42"), w * 0.85, true)
+	var pc := c + Vector2(0, -r * 0.38)
+	var pr := r * 0.24
+	var tilt := deg_to_rad(-18.0)
+	var back_ring := PackedVector2Array()
+	var front_ring := PackedVector2Array()
+	for i in 15:
+		var t1 := PI + PI * float(i) / 14.0
+		var t2 := PI * float(i) / 14.0
+		back_ring.append(pc + Vector2(cos(t1) * pr * 2.0, sin(t1) * pr * 0.58).rotated(tilt))
+		front_ring.append(pc + Vector2(cos(t2) * pr * 2.0, sin(t2) * pr * 0.58).rotated(tilt))
+	canvas.draw_polyline(back_ring, NIGHT_GOLD, w * 0.9, true)
+	canvas.draw_circle(pc, pr, Color("e6a955"))
+	canvas.draw_polyline(front_ring, NIGHT_GOLD, w * 0.9, true)
+	draw_four_star(canvas, c + Vector2(-r * 0.54, -r * 0.54), r * 0.14, r * 0.05, Color("f8dc82"))
+	canvas.draw_circle(c + Vector2(r * 0.56, -r * 0.52), r * 0.06, Color("9ec5e6"))
+
+
+## Refined angled refractor telescope on a tripod, lens rim accent.
+static func draw_telescope_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color, brass := true) -> void:
+	var w := maxf(1.6, r * 0.11)
+	var tube_col := Color("f0e2c0") if brass else ink
+	var accent := Color("88c5e0") if brass else ink
+	var pivot := c + Vector2(-r * 0.06, r * 0.04)
+	canvas.draw_line(pivot, c + Vector2(-r * 0.42, r * 0.78), Color(ink, 0.85), w, true)
+	canvas.draw_line(pivot, c + Vector2(r * 0.34, r * 0.78), Color(ink, 0.85), w, true)
+	canvas.draw_line(pivot, c + Vector2(-r * 0.04, r * 0.68), Color(ink, 0.55), w * 0.8, true)
+	canvas.draw_colored_polygon(PackedVector2Array([
+		c + Vector2(-r * 0.66, r * 0.08), c + Vector2(r * 0.46, -r * 0.62),
+		c + Vector2(r * 0.68, -r * 0.24), c + Vector2(-r * 0.52, r * 0.28)]), tube_col)
+	canvas.draw_line(c + Vector2(-r * 0.60, r * 0.18), c + Vector2(-r * 0.82, r * 0.32), ink, w * 1.15, true)
+	canvas.draw_line(c + Vector2(r * 0.46, -r * 0.62), c + Vector2(r * 0.68, -r * 0.24), accent, w * 1.35, true)
+	canvas.draw_circle(pivot, r * 0.11, Color("e8a33d") if brass else ink)
+
+
+## Good Time (Atlas idle): clock dial with a glowing 4-point
+## golden star badge at the top-right rim.
+static func draw_good_time_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(1.6, r * 0.11)
+	var cc := c + Vector2(-r * 0.10, r * 0.10)
+	var cr := r * 0.66
+	canvas.draw_arc(cc, cr, 0.0, TAU, 32, ink, w, true)
+	canvas.draw_line(cc, cc + Vector2(0, -cr * 0.56), ink, w, true)
+	canvas.draw_line(cc, cc + Vector2(cr * 0.44, cr * 0.20), ink, w, true)
+	canvas.draw_circle(cc, w * 0.65, ink)
+	var sc := c + Vector2(r * 0.54, -r * 0.48)
+	canvas.draw_circle(sc, r * 0.28, NIGHT_PLATE)
+	draw_four_star(canvas, sc, r * 0.30, r * 0.11, NIGHT_GOLD)
+
+
+## Unified crisp left arrow (Planetarium and Telescope back).
+static func draw_back_arrow_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(2.4, r * 0.22)
+	canvas.draw_polyline(PackedVector2Array([
+		c + Vector2(r * 0.18, -r * 0.68), c + Vector2(-r * 0.62, 0.0),
+		c + Vector2(r * 0.18, r * 0.68)]), ink, w, true)
+	canvas.draw_line(c + Vector2(-r * 0.56, 0.0), c + Vector2(r * 0.74, 0.0), ink, w, true)
+
+
+## Crosshair (Atlas "find" action).
+static func draw_crosshair_icon(canvas: CanvasItem, c: Vector2, r: float, ink: Color) -> void:
+	var w := maxf(1.6, r * 0.12)
+	canvas.draw_arc(c, r * 0.72, 0.0, TAU, 28, ink, w, true)
+	canvas.draw_line(c + Vector2(-r * 1.12, 0), c + Vector2(r * 1.12, 0), ink, w * 0.9, true)
+	canvas.draw_line(c + Vector2(0, -r * 1.12), c + Vector2(0, r * 1.12), ink, w * 0.9, true)

@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Nové obrázkové ikony a palcové zóny: ve 3D je dole jedna řada tlačítek, vlevo v oválné pilulce nadhled a sledované vozidlo; pomaleji ukazuje želva a rychleji zajíc a tlačítko Prostředí má malé okénko právě venku.
+- Při pozorování oblohy je vlevo dole Zpět a nad ním obrázková knížka atlasu; vpravo jsou pod kompasem souhvězdí se třemi stavy (vypnuto, spojnice, spojnice s obrázky), zvýraznění, dalekohled a kalendář s Měsícem. Stejný spodní Zpět je i v dalekohledu.
+
 ## [0.45.0] – 2026-12-20
 
 Na jaře, v létě a na podzim hraje mnohem víc klidné hudby a aktualizace jde nainstalovat, i když se svět nedá uložit.

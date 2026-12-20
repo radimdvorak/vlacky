@@ -127,12 +127,12 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 Switch to 3D in the evening, at night or in the morning and tap the **gold star** on the right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
 
 - **Look around** by dragging up to the zenith, and zoom with two fingers. The arrow at the bottom left takes you back to where you were playing.
-- **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. Buttons on the right show all lines, all pictures and the compass. Tap north on the compass to find Polaris, the North Star.
-- **Another night:** the Moon button opens a strip with the date. Move by days or through the whole year and watch the phases change.
+- **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. The constellations button on the right cycles through three states: off, lines only (when you enter; tap a constellation to reveal its picture) and lines with all pictures. Tap north on the compass at the top right to find Polaris, the North Star; turn the compass on or off in the Sky settings.
+- **Another night:** the calendar button under the telescope, with the Moon phase inside, opens a strip with the date. Move by days or through the whole year and watch the phases change.
 
 ### Picture atlas
 
-The button with a small Solar System (bottom left) opens a shelf with the Sun, all eight planets, the Moon, Polaris and the Pleiades. Tap a picture and the view slowly turns to the object. A small sign shows how things stand:
+The button with an open picture book (bottom left, above the back arrow) opens a shelf with the Sun, all eight planets, the Moon, Polaris and the Pleiades. Tap a picture and the view slowly turns to the object. A small sign shows how things stand:
 
 | Sign | Meaning |
 | --- | --- |
@@ -143,7 +143,7 @@ The button with a small Solar System (bottom left) opens a shelf with the Sun, a
 | Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
 | House | Earth, our home |
 
-If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The target button in the right-hand column, under the constellations, marks visible objects in the sky with rings, and then also with their names.
 
 ### Telescope
 
