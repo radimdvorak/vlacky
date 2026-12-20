@@ -224,6 +224,16 @@ var _solar_detail_disc: MeshInstance3D
 var _solar_glow_quad: MeshInstance3D
 var _solar_304_mat: StandardMaterial3D
 var _solar_glow_mat: StandardMaterial3D
+## First-draw warm-up for the solar materials: on the A7 the first
+## draw of each solar surface (HMI at filter-on, 304+glow at the
+## toggle) stalls about 0.5 s uploading its 2048x1024 map and
+## compiling its program variant. One throwaway subpixel draw per
+## material during the iris/slide frames moves that cost off the
+## child's tap moments. `_solar_warm_stage` counts completed
+## stages (0..5); it re-arms on every build.
+var _warm_disc: MeshInstance3D
+var _warm_quad: MeshInstance3D
+var _solar_warm_stage := 0
 var _detail_root: Node3D
 var _detail_disc: MeshInstance3D
 var _detail_ring_far: MeshInstance3D
@@ -314,6 +324,7 @@ func snapshot() -> Dictionary:
 		"target_id": target_id,
 		"filter_state": filter_state,
 		"solar_on": filter_state == "on",
+		"solar_warmup_stage": _solar_warm_stage,
 		"solar_detail": solar_detail_active,
 		"sun_blocked": _sun_blocked,
 		"faint_stars": _faint_descriptors.size(),
@@ -551,6 +562,25 @@ func toggle_solar_detail() -> void:
 	_explorer._overlay.queue_redraw()
 
 
+## Draws one solar material on a subpixel warm-up instance (see
+## `_solar_warm_stage`). Stages: HMI disc, limb, Moon silhouette,
+## 304 disc, glow. Hides both dummies when done.
+func _advance_solar_warmup() -> void:
+	if _warm_disc == null or _warm_quad == null:
+		return
+	var mats: Array = [_solar_mat, _solar_limb_mat, _solar_moon_mat, _solar_304_mat, _solar_glow_mat]
+	_warm_disc.visible = false
+	_warm_quad.visible = false
+	if _solar_warm_stage >= mats.size():
+		return
+	var mat: Material = mats[_solar_warm_stage]
+	if mat != null:
+		var dummy := _warm_quad if _solar_warm_stage in [2, 4] else _warm_disc
+		dummy.material_override = mat
+		dummy.visible = true
+	_solar_warm_stage += 1
+
+
 ## Whether the filtered Sun may show right now: the ONE shared
 ## rule with the resolver's `telescope_ok`
 ## (SkyVisibility.sun_view_ok) - geometric altitude above the
@@ -728,6 +758,10 @@ func _hide_all() -> void:
 		_solar_moon_disc.visible = false
 	if _solar_detail_root != null:
 		_solar_detail_root.visible = false
+	if _warm_disc != null:
+		_warm_disc.visible = false
+	if _warm_quad != null:
+		_warm_quad.visible = false
 
 
 func _release_textures() -> void:
@@ -953,6 +987,22 @@ func _ensure_built() -> void:
 	_solar_glow_mat.render_priority = 0
 	_solar_glow_quad.material_override = _solar_glow_mat
 	_solar_detail_root.add_child(_solar_glow_quad)
+	# Warm-up dummies (see _solar_warm_stage): subpixel camera-child
+	# instances that draw each solar material once during the
+	# iris/slide frames, so its first real draw never stalls.
+	_warm_disc = MeshInstance3D.new()
+	_warm_disc.mesh = _sphere_mesh
+	_warm_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_warm_disc.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), Vector3(0.0, 0.0, -0.5))
+	_warm_disc.visible = false
+	_explorer._vm.view.camera.add_child(_warm_disc)
+	_warm_quad = MeshInstance3D.new()
+	_warm_quad.mesh = _unit_quad_mesh()
+	_warm_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_warm_quad.transform = _warm_disc.transform
+	_warm_quad.visible = false
+	_explorer._vm.view.camera.add_child(_warm_quad)
+	_solar_warm_stage = 0
 	# Detail rig: camera-fixed nodes placed in camera-local space
 	# every frame from the pose the explorer is about to apply.
 	_detail_root = Node3D.new()
@@ -998,7 +1048,7 @@ func _teardown() -> void:
 		_refresh_sky_live(sky)
 	var nodes: Array = [_detail_root, _detail_ring_far, _detail_ring_near, _detail_disc,
 		_ring_far, _ring_near, _faint_instance, _solar_disc, _solar_limb, _solar_moon_disc,
-		_solar_detail_root]
+		_solar_detail_root, _warm_disc, _warm_quad]
 	for body in _discs:
 		nodes.append(_discs[body])
 	nodes.append_array(_moon_dots)
@@ -1036,6 +1086,9 @@ func _teardown() -> void:
 	_solar_glow_quad = null
 	_solar_304_mat = null
 	_solar_glow_mat = null
+	_warm_disc = null
+	_warm_quad = null
+	_solar_warm_stage = 0
 	_faint_descriptors = []
 	_faint_built_vfov = 0.0
 	_ring_tex = null
@@ -1315,6 +1368,10 @@ func prepare_aim(delta: float) -> void:
 		_filter_slide = clampf(_filter_slide + minf(maxf(0.0, delta), FILTER_STEP_MAX_SECONDS) / FILTER_SLIDE_SECONDS, 0.0, 1.0)
 		if _filter_slide >= 1.0:
 			filter_state = "on"
+	# Solar first-draw warm-up: one material per frame while the
+	# filter is off (iris) or sliding, spread over the slide.
+	if target_id == "sun" and filter_state in ["off", "sliding"]:
+		_advance_solar_warmup()
 	if target_id == "sun" and not _solar_sun_visible():
 		filter_state = "off"
 		_filter_slide = 0.0

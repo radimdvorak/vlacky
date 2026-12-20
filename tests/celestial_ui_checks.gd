@@ -1523,12 +1523,22 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	tel_solar.prepare_aim(5.0)
 	check.call(tel_solar.filter_state == "sliding" and tel_solar._filter_slide <= tel_solar.FILTER_STEP_MAX_SECONDS / tel_solar.FILTER_SLIDE_SECONDS + 0.001,
 		"One long frame advances the filter slide by at most the capped step")
+	# First-draw warm-up: one solar material warms per prepare_aim
+	# while sliding, so the reveal and the 304 toggle draw
+	# already-uploaded textures (measured about 0.5 s stall per
+	# surface on the A7 before this existed).
+	for i in 6:
+		tel_solar.prepare_aim(0.05)
+	check.call(tel_solar._warm_disc != null and tel_solar._warm_quad != null
+			and tel_solar._solar_warm_stage == 5 and not tel_solar._warm_disc.visible and not tel_solar._warm_quad.visible,
+		"Solar warm-up completes during the slide; dummies hidden afterwards")
 	for i in 40:
 		if tel_solar.filter_state == "on":
 			break
 		tel_solar.prepare_aim(1.0)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Slid-on filter shows the filtered Sun sphere")
+	check.call(tel_solar._solar_warm_stage == 5, "Solar warm-up finished before the filter reveal")
 	check.call(is_equal_approx(tel_solar.field_deg, 0.85),
 		"Filtered Sun opens near two-thirds of the eyepiece (field 0.85 deg)")
 	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.0, 0.0, 0.0),
