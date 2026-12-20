@@ -1595,7 +1595,9 @@ func _sky_explorer_checks() -> void:
 	explorer.update_camera(0.0)
 	_check(is_equal_approx(view.view.camera.fov, 30.0), "Observation FOV reaches the camera")
 	var eye: Vector3 = view.view.camera.position
-	_check(is_equal_approx(eye.x, focus0.x) and is_equal_approx(eye.z, focus0.z) and is_equal_approx(eye.y, focus0.y + 1.6), "Overview observer stands on the ground at the view centre at child eye height")
+	_check(is_equal_approx(eye.x, focus0.x) and is_equal_approx(eye.z, focus0.z) and is_equal_approx(eye.y, explorer._balloon_height), "Balloon floats above the view centre from the overview")
+	_check(eye.y >= SkyExplorer.static_top_y(view.view.static_root) + explorer.BALLOON_CLEARANCE - 0.001 and eye.y >= explorer.BALLOON_MIN_HEIGHT, "Balloon eye is above every static scenery top")
+
 	var az0: float = explorer.az_deg
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(740, 400), Vector2(100, 0))
@@ -1612,7 +1614,43 @@ func _sky_explorer_checks() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(640, 500), Vector2(0, 5000))
 	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 500))
-	_check(is_equal_approx(explorer.el_deg, -15.0), "Drag downward stops just below the horizon")
+	_check(is_equal_approx(explorer.el_deg, -60.0), "Drag downward stops 60 degrees below the horizon (balloon look-down)")
+	# Balloon (Stage A): pure height/clamp math, an eased flight at
+	# constant height, a landscape tap that keeps the selection,
+	# and looking around during the flight.
+	var synth_root := Node3D.new()
+	var synth_box := MeshInstance3D.new()
+	var synth_mesh := BoxMesh.new()
+	synth_mesh.size = Vector3(1.0, 3.0, 1.0)
+	synth_box.mesh = synth_mesh
+	synth_box.position = Vector3(0.0, 2.0, 0.0)
+	synth_root.add_child(synth_box)
+	_check(is_equal_approx(SkyExplorer.static_top_y(synth_root), 3.5), "Static top scan finds the highest scenery top")
+	synth_root.free()
+	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(0.0), explorer.BALLOON_MIN_HEIGHT), "Empty meadow keeps the minimum balloon height")
+	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(2.72), 2.72 + explorer.BALLOON_CLEARANCE), "Balloon height is the static top plus the clearance")
+	_check(SkyExplorer.balloon_flight_duration(0.0) >= 1.0 and SkyExplorer.balloon_flight_duration(1000.0) <= 2.5, "Balloon flight lasts between 1 and 2.5 seconds")
+	var grown_bounds: Rect2 = explorer.world_bounds_3d().grow(explorer.BALLOON_MARGIN)
+	_check(grown_bounds.has_area(), "Balloon clamp area is the world ground plate plus margin")
+	var far_dest: Dictionary = explorer.landscape_destination(Vector3(1.0, -0.02, 0.3).normalized())
+	_check(bool(far_dest.get("ok", false)) and grown_bounds.grow(0.01).has_point(Vector2((far_dest["point"] as Vector3).x, (far_dest["point"] as Vector3).z)), "Near-horizon landscape tap clamps to the world bounds")
+	_check(not bool(explorer.landscape_destination(Vector3.UP).get("ok", false)), "Upward ray has no landscape destination")
+	var eye_before_flight: Vector3 = explorer._eye
+	explorer.start_balloon_flight(Vector3(eye_before_flight.x + 10.0, 0.0, eye_before_flight.z))
+	_check(explorer._balloon_flying, "Landscape destination starts the balloon flight")
+	var az_before_flight: float = explorer.az_deg
+	explorer._apply_drag(Vector2(40.0, 0.0))
+	_check(explorer._balloon_flying and absf(wrapf(explorer.az_deg - az_before_flight + 180.0, 0.0, 360.0) - 180.0) > 0.5, "Drag keeps looking around during the balloon flight")
+	explorer.update_camera(explorer._balloon_duration)
+	_check(not explorer._balloon_flying and is_equal_approx(explorer._eye.x, eye_before_flight.x + 10.0) and is_equal_approx(explorer._eye.y, explorer._balloon_height), "Balloon flight lands at the destination at constant height")
+	explorer.selected = {"id": "moon", "kind": "moon", "dir": Vector3.UP}
+	explorer.el_deg = -45.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(explorer._size * 0.5)
+	_check(str(explorer.selected.get("id", "")) == "moon", "Landscape tap keeps the sky selection")
+	explorer.selected = {}
+	explorer.el_deg = 35.0
+	explorer.update_camera(0.0)
 	explorer.fov_deg = 60.0
 	for i in 12:
 		_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 360))
@@ -1907,7 +1945,9 @@ func _sky_explorer_checks() -> void:
 	for az_step in 12:
 		if empty_found:
 			break
-		for el_value in [-15.0, 5.0, 25.0, 50.0, 75.0, 90.0]:
+		# Above-horizon taps only: below the horizon a tap now
+		# sends the balloon to the landscape instead of clearing.
+		for el_value in [5.0, 25.0, 50.0, 75.0, 90.0]:
 			explorer.az_deg = float(az_step * 30)
 			explorer.el_deg = el_value
 			explorer.fov_deg = 25.0
@@ -2075,7 +2115,8 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	var vehicle = view.current_vehicle()
 	var frame: Transform3D = view.view.pose_frame(vehicle)
-	_check(view.view.camera.position.distance_to(frame.origin + Vector3.UP * 1.25) < 0.05, "Cab observer rides at the locomotive eye")
+	_check(is_equal_approx(view.view.camera.position.x, frame.origin.x) and is_equal_approx(view.view.camera.position.z, frame.origin.z) and is_equal_approx(view.view.camera.position.y, explorer._balloon_height), "Cab entry puts the balloon above the subject (no ride-along eye)")
+	_check(is_equal_approx(view.view.camera.near, ViewMode.LANDSCAPE_NEAR), "Balloon eye uses the one landscape near plane")
 	var az0: float = explorer.az_deg
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(760, 400), Vector2(120, 0))
@@ -2648,9 +2689,9 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	var train = _world._trains[0]
 	_check(train.cars.size() > 0 and train.cars[0].get_instance_id() == subject0, "Stage: the followed vehicle is the fixture train")
-	# Hold the world still so the last vehicle eye is a fixed point:
-	# after the free, the observer must stay exactly there in X and Z
-	# (and drop to ground eye height in Y).
+	# Hold the world still so the balloon stay point is fixed:
+	# after the free, the balloon must stay exactly where it rose
+	# above the subject (it never followed it, and keeps its height).
 	_world.set_simulation_paused(true)
 	var last_eye: Vector3 = explorer._eye
 	_world._trains.erase(train)
@@ -2661,8 +2702,8 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	_check(view.current_vehicle() == null, "Followed vehicle is gone while observing")
 	_check(explorer.active, "Observing stays open after the followed vehicle vanished")
-	_check(is_equal_approx(explorer._eye.x, last_eye.x) and is_equal_approx(explorer._eye.z, last_eye.z), "Observer X and Z stay fixed where the vehicle vanished")
-	_check(is_equal_approx(explorer._eye.y, view.camera_focus().y + explorer.EYE_HEIGHT), "Observer stays on the ground where the vehicle vanished")
+	_check(is_equal_approx(explorer._eye.x, last_eye.x) and is_equal_approx(explorer._eye.z, last_eye.z), "Balloon X and Z stay fixed where the vehicle vanished")
+	_check(is_equal_approx(explorer._eye.y, explorer._balloon_height), "Balloon keeps its float height where the vehicle vanished")
 	_world.set_simulation_paused(false)
 	explorer.exit()
 	await process_frame

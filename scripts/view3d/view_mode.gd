@@ -868,19 +868,6 @@ func camera_focus() -> Vector3:
 	return _focus
 
 
-## Observer eye for a followed subject, in the subject's pose frame:
-## a figure uses its own eye point, a boat the stern-bench eye of the
-## inside view, every other vehicle the cab eye height.
-func subject_eye_position(subject) -> Vector3:
-	var frame: Transform3D = view.pose_frame(subject)
-	if _is_figure_pose(subject):
-		return view.figure_eye_position(subject, frame)
-	if subject.kind == "boat":
-		return frame * Vector3(BOAT_EYE.x, BOAT_EYE.y, BOAT_EYE.z)
-	var eye_h := 1.25 if subject.kind == "locomotive" else (1.1 if subject.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
-	return frame.origin + Vector3.UP * eye_h
-
-
 ## Value-only copy of exactly the camera state a restore owns and
 ## puts back: `mode`, `subject_id`, the landscape `focus`, `distance`
 ## and `yaw`, the cab `look_yaw` and `look_pitch`, the projection

@@ -1,11 +1,14 @@
 extends Node
 ## Sky Explorer observation mode (Etapa IV-C): a calm first-person sky
-## look inside the existing 3D view, owned by ViewMode. One big star
-## button enters it from the landscape overview (the observer stands
-## on the ground at the centre of the view, at a child's eye height,
-## because the landscape the child built is the foreground of the
-## sky) and from the cab (the observer rides along at cab eye height
-## or stands beside the vehicle when the chase camera is used).
+## look inside the existing 3D view, owned by ViewMode. Observation
+## always happens from a balloon (never from a figure or vehicle):
+## one big star button enters it from the landscape overview (the
+## balloon floats above the view centre) and from the cab (the
+## balloon rises above the subject's place at that moment and stays
+## there; it does not follow). The balloon floats just above the
+## highest static scenery, so roofs and trees stay a foreground at
+## the bottom of the frame instead of hiding the sky. A tap on the
+## landscape below the horizon sends the balloon floating there.
 ## Dragging turns the view through all 360 degrees of azimuth and
 ## from just below the horizon up to the zenith; pinch or the wheel
 ## zooms by field of view. A tap picks a sky object (SkyPicker, with
@@ -47,14 +50,16 @@ const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.g
 const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
 
 signal sky_object_selected(descriptor: Dictionary)
 signal sky_selection_cleared
 
-## Pitch limits: a little below the horizon (the landscape stays in
-## frame) up to the zenith; the yaw/pitch basis construction has no
-## singularity at the zenith, so looking straight up never flips.
-const MIN_EL_DEG := -15.0
+## Pitch limits: down to -60 degrees so the child can see and tap
+## the landscape below the balloon, up to the zenith; the yaw/pitch
+## basis construction has no singularity at the zenith, so looking
+## straight up never flips.
+const MIN_EL_DEG := -60.0
 const MAX_EL_DEG := 90.0
 const FOV_MIN_DEG := 25.0
 const FOV_MAX_DEG := 75.0
@@ -68,8 +73,16 @@ const CYCLE_WINDOW_MSEC := 1500
 ## How many ranked candidates one tap probes for occlusion (mesh
 ## raycasts are tap-time work, capped so a crowded sky stays fast).
 const OCCLUSION_RAYS_MAX := 8
-## Eye height of the standing child figure above the ground point.
-const EYE_HEIGHT := 1.6
+## Balloon float height: just above the highest static scenery top
+## plus this clearance, with a sensible minimum over an empty
+## meadow. Measured on the gallery village: at eye y >= 3.85 no
+## azimuth is hidden, while at 7.6 the built landscape vanishes
+## from the frame - so just above the roofs, not higher.
+const BALLOON_CLEARANCE := 1.5
+const BALLOON_MIN_HEIGHT := 4.0
+## Landscape taps clamp to the world ground plate grown by this
+## margin (3D units): taps near the horizon would otherwise fly away.
+const BALLOON_MARGIN := 8.0
 const SKY_FAR := 250.0
 const _INERTIA_DECAY := 2.5
 
@@ -95,7 +108,17 @@ var _saved_camera: Dictionary = {}
 var _saved_constellation: Dictionary = {}
 var _from_mode := -1
 var _eye := Vector3.ZERO
-var _eye_ground_assigned := false
+## Balloon state: float height above the ground (recomputed on
+## entry and after a static rebuild, never per frame) and the
+## current eased flight to a tapped landscape destination.
+var _balloon_height := BALLOON_MIN_HEIGHT
+var _balloon_from := Vector3.ZERO
+var _balloon_to := Vector3.ZERO
+var _balloon_elapsed := 0.0
+var _balloon_duration := 1.0
+var _balloon_flying := false
+var _balloon_ring_msec := 0
+var _static_builds_seen := -1
 var _vel_az := 0.0
 var _vel_el := 0.0
 var _glide_active := false
@@ -500,6 +523,10 @@ func snapshot() -> Dictionary:
 		"glide_active": _glide_active,
 		"resolve_calls": _guide.resolve_calls,
 		"from_mode": _from_mode,
+		"eye": _eye,
+		"balloon_height": _balloon_height,
+		"balloon_flying": _balloon_flying,
+		"balloon_to": _balloon_to,
 		"telescope": _telescope.snapshot() if _telescope != null else {},
 		"constellation": _constellation_modes(),
 	}
@@ -535,8 +562,15 @@ func enter() -> bool:
 	_vel_el = 0.0
 	_cancel_glide()
 	_atlas_restore_after_telescope = false
-	_eye = _current_eye()
-	_eye_ground_assigned = false
+	_balloon_height = compute_balloon_height()
+	var entry_xz := _entry_xz()
+	_eye = Vector3(entry_xz.x, _balloon_height, entry_xz.y)
+	_balloon_from = _eye
+	_balloon_to = _eye
+	_balloon_flying = false
+	_balloon_elapsed = 0.0
+	_balloon_ring_msec = 0
+	_static_builds_seen = _geometry_builds()
 	active = true
 	_touches.clear()
 	_drag_pointer = -2
@@ -577,6 +611,8 @@ func exit(restore := true) -> void:
 	_entry_pointer = -2
 	_tap_possible = false
 	_cancel_glide()
+	_balloon_flying = false
+	_balloon_ring_msec = 0
 	_vel_az = 0.0
 	_vel_el = 0.0
 	_highlighted = ""
@@ -607,26 +643,160 @@ func exit(restore := true) -> void:
 
 ## --- Camera ---
 
-## Observer eye for the source view: from the cab the observer rides
-## at the vehicle's eye (a standing figure uses its own eye point);
-## from the overview the observer stands on the ground at the
-## centre of the view, a child's eye height up - the landscape the
-## child built stays the foreground of every sky direction. With
-## the chase camera the observer stands beside the vehicle at cab
-## height instead of in its floating chase offset.
-func _current_eye() -> Vector3:
-	if _from_mode == _vm.CAB:
+## Ground-plane point (XZ as Vector2) the balloon rises above on
+## entry: above the view centre from the overview, above the
+## followed subject's place at that moment from the cab. The
+## balloon never follows the subject afterwards.
+func _entry_xz() -> Vector2:
+	if _from_mode == _vm.CAB and _vm.view != null:
 		var subject = _vm.current_vehicle()
-		if subject != null:
-			return _vm.subject_eye_position(subject)
-		# The followed subject left the world: stay where it vanished
-		# (on the ground under the last eye) instead of quitting.
-		if not _eye_ground_assigned:
-			_eye = Vector3(_eye.x, _vm.camera_focus().y + EYE_HEIGHT, _eye.z)
-			_eye_ground_assigned = true
-		return _eye
+		if subject != null and _vm.view.has_method("pose_frame"):
+			var origin: Vector3 = (_vm.view.pose_frame(subject) as Transform3D).origin
+			return Vector2(origin.x, origin.z)
 	var focus: Vector3 = _vm.camera_focus()
-	return Vector3(focus.x, focus.y + EYE_HEIGHT, focus.z)
+	return Vector2(focus.x, focus.z)
+
+
+func _geometry_builds() -> int:
+	if _vm != null and _vm.view != null:
+		return int(_vm.view.geometry_builds)
+	return -1
+
+
+## Balloon float height now: the top of the highest static scenery
+## plus the clearance, at least the meadow minimum. Computed over
+## `view.static_root` only - the ground plate (top ~0), the horizon
+## ring (outside static_root), vehicles on bridges and every
+## non-scenery helper stay out by construction.
+func compute_balloon_height() -> float:
+	if _vm == null or _vm.view == null or _vm.view.static_root == null:
+		return BALLOON_MIN_HEIGHT
+	return balloon_height_for_top(static_top_y(_vm.view.static_root))
+
+
+static func balloon_height_for_top(top_y: float) -> float:
+	return maxf(BALLOON_MIN_HEIGHT, top_y + BALLOON_CLEARANCE)
+
+
+## Highest world Y over the visible static meshes under `root`
+## (0 when there is none). One scan per entry/rebuild, never per
+## frame; merged static meshes make it a handful of AABB reads.
+static func static_top_y(root: Node) -> float:
+	var top := 0.0
+	# Accumulated transforms (not global_transform) so the scan also
+	# works on a detached subtree; under static_root the world view
+	# itself sits at the origin, so accumulated == global there.
+	var stack: Array = [[root, Transform3D.IDENTITY]]
+	while not stack.is_empty():
+		var pair: Array = stack.pop_back()
+		var node: Node = pair[0]
+		var parent_tf: Transform3D = pair[1]
+		var world_tf := parent_tf
+		if node is Node3D:
+			world_tf = parent_tf * (node as Node3D).transform
+		if node is MeshInstance3D:
+			var mi := node as MeshInstance3D
+			if mi.visible and mi.mesh != null:
+				top = maxf(top, (world_tf * mi.mesh.get_aabb()).end.y)
+		elif node is MultiMeshInstance3D:
+			var mmi := node as MultiMeshInstance3D
+			if mmi.visible and mmi.multimesh != null and mmi.multimesh.mesh != null:
+				var box: AABB = mmi.multimesh.mesh.get_aabb()
+				var count: int = mmi.multimesh.instance_count if mmi.multimesh.visible_instance_count < 0 else mmi.multimesh.visible_instance_count
+				for i in count:
+					var inst_tf: Transform3D = world_tf * mmi.multimesh.get_instance_transform(i)
+					top = maxf(top, (inst_tf * box).end.y)
+					if top >= 10000.0:
+						break
+		for child in node.get_children():
+			if child is Node3D and (child as Node3D).visible:
+				stack.append([child, world_tf])
+	return top
+
+
+## Calm flight time for a balloon hop: about 1 s for a short hop,
+## up to 2.5 s across the world.
+static func balloon_flight_duration(distance: float) -> float:
+	return clampf(0.9 + maxf(0.0, distance) * 0.018, 1.0, 2.5)
+
+
+## Starts (or redirects) the eased balloon flight to a ground
+## point at the constant float height. Heading, FOV and the sky
+## selection are untouched; a drag or pinch during the flight
+## keeps looking around.
+func start_balloon_flight(destination: Vector3) -> void:
+	_balloon_from = _eye
+	_balloon_to = Vector3(destination.x, _balloon_height, destination.z)
+	_balloon_elapsed = 0.0
+	var distance := Vector2(_balloon_to.x - _balloon_from.x, _balloon_to.z - _balloon_from.z).length()
+	_balloon_duration = balloon_flight_duration(distance)
+	_balloon_flying = distance > 0.05
+	_balloon_ring_msec = Time.get_ticks_msec() if _balloon_flying else 0
+	if not _balloon_flying:
+		_eye = _balloon_to
+
+
+## One balloon step per update_camera call: advance the flight
+## (smoothstep, constant height) and pick up a static rebuild's
+## new height. A still balloon costs one integer compare.
+func _step_balloon(delta: float) -> void:
+	var builds := _geometry_builds()
+	if builds != _static_builds_seen:
+		_static_builds_seen = builds
+		_balloon_height = compute_balloon_height()
+		_balloon_to.y = _balloon_height
+		_balloon_from.y = _balloon_height
+	if not _balloon_flying:
+		_eye.y = _balloon_height
+		return
+	_balloon_elapsed += maxf(0.0, delta)
+	var u := clampf(_balloon_elapsed / maxf(0.01, _balloon_duration), 0.0, 1.0)
+	var t := u * u * (3.0 - 2.0 * u)
+	_eye = _balloon_from.lerp(_balloon_to, t)
+	_eye.y = _balloon_height
+	if u >= 1.0:
+		_eye = _balloon_to
+		_balloon_flying = false
+
+
+## World ground plate as a 3D XZ rect (the clamp area for tapped
+## destinations), grown by BALLOON_MARGIN at the use site.
+func world_bounds_3d() -> Rect2:
+	var view = _vm.view if _vm != null else null
+	if view == null:
+		return Rect2()
+	var plate: Rect2 = view._ground_plate
+	if not plate.has_area():
+		plate = view.bounds
+	var s := float(WorldScale.SCALE)
+	return Rect2(Vector2(plate.position.x * s, plate.position.y * s), Vector2(plate.size.x * s, plate.size.y * s))
+
+
+## Ground-plane hit of a ray: {"ok": true, "point": Vector3} at
+## y = 0, or {"ok": false} for a ray that never meets the ground
+## (at/above the horizon, or from under it).
+static func ray_ground_hit(origin: Vector3, dir: Vector3) -> Dictionary:
+	if dir.y >= -0.001 or origin.y <= 0.0:
+		return {"ok": false}
+	var t := -origin.y / dir.y
+	if not is_finite(t) or t <= 0.0:
+		return {"ok": false}
+	return {"ok": true, "point": origin + dir * t}
+
+
+## Landscape destination of a tap ray: the ground hit clamped to
+## the world bounds plus margin. {"ok": false} on empty sky.
+func landscape_destination(dir: Vector3) -> Dictionary:
+	var hit := ray_ground_hit(_eye, dir)
+	if not bool(hit.get("ok", false)):
+		return {"ok": false}
+	var bounds := world_bounds_3d()
+	if not bounds.has_area():
+		return {"ok": false}
+	var grown := bounds.grow(BALLOON_MARGIN)
+	var p: Vector3 = hit["point"]
+	var clamped := Vector3(clampf(p.x, grown.position.x, grown.end.x), 0.0, clampf(p.z, grown.position.y, grown.end.y))
+	return {"ok": true, "point": clamped}
 
 
 ## One explorer camera step, driven from ViewMode._process (never
@@ -660,8 +830,11 @@ func update_camera(delta: float) -> void:
 			var decay := exp(-_INERTIA_DECAY * delta)
 			_vel_az *= decay
 			_vel_el *= decay
-	_eye = _current_eye()
-	var near: float = _vm.CAB_NEAR if _from_mode == _vm.CAB else _vm.LANDSCAPE_NEAR
+	_step_balloon(delta)
+	# One near plane for every entry: the balloon never sits inside
+	# a vehicle, and LANDSCAPE_NEAR avoids the overview depth
+	# flicker (see view_mode.gd).
+	var near: float = _vm.LANDSCAPE_NEAR
 	var basis := basis_of(az_deg, el_deg)
 	var pose := Transform3D(basis, _eye)
 	_vm.apply_camera_override(pose, fov_deg, near, SKY_FAR)
@@ -1341,6 +1514,17 @@ func tap_at(point: Vector2) -> Dictionary:
 		if _overlay != null:
 			_overlay.queue_redraw()
 		return selected.duplicate()
+	# Landscape tap (last in the order HUD -> markers -> sky
+	# objects -> landscape): the balloon floats to the tapped
+	# ground point, clamped to the world. The sky selection and
+	# aim stay. A tap on empty sky (ray above the horizon, or the
+	# ground hit outside the clamped world) clears instead.
+	var dest := landscape_destination(dir)
+	if bool(dest.get("ok", false)):
+		start_balloon_flight(dest["point"])
+		if _overlay != null:
+			_overlay.queue_redraw()
+		return {}
 	_guide.clear_target()
 	_clear_selection()
 	return {}
@@ -1757,6 +1941,7 @@ func _paint() -> void:
 	_markers_painted = false
 	_draw_atlas_markers()
 	_draw_selection_ring()
+	_draw_balloon_ring()
 	var state = _vm.world.sky_state
 	if state != null and state.compass:
 		_draw_compass()
@@ -2074,6 +2259,32 @@ func _draw_compass() -> void:
 				_overlay.draw_circle(tp, dot_r + maxf(1.0, 1.4 * _scale), outline_col)
 				_overlay.draw_circle(tp, dot_r, tcol)
 	_overlay.draw_circle(center, maxf(1.5, 3.0 * _scale), Color(_INK, 0.9))
+
+
+## Small soft ring on the ground at the balloon's tapped
+## destination, fading out over the flight. Off-screen or behind
+## the camera it simply does not draw.
+func _draw_balloon_ring() -> void:
+	if _balloon_ring_msec == 0:
+		return
+	var age := (Time.get_ticks_msec() - _balloon_ring_msec) / 1000.0
+	if age < 0.0 or age > 3.0:
+		_balloon_ring_msec = 0
+		return
+	var camera: Camera3D = _vm.view.camera
+	if camera == null:
+		return
+	var target := Vector3(_balloon_to.x, 0.05, _balloon_to.z)
+	if camera.is_position_behind(target):
+		return
+	var center := _to_logical_point(camera.unproject_position(target))
+	if not Rect2(Vector2.ZERO, _size).grow(80.0 * _scale).has_point(center):
+		return
+	var fade := clampf(1.0 - age / 3.0, 0.0, 1.0)
+	var grow := clampf(age / maxf(0.01, _balloon_duration), 0.0, 1.0)
+	var radius := (14.0 + 30.0 * grow) * _scale
+	_overlay.draw_circle(center, radius, Color(1.0, 0.97, 0.88, 0.14 * fade))
+	_overlay.draw_arc(center, radius, 0.0, TAU, 40, Color(1.0, 0.97, 0.88, 0.75 * fade), maxf(1.5, 3.0 * _scale), true)
 
 
 func _draw_selection_ring() -> void:
