@@ -994,7 +994,10 @@ func _ensure_built() -> void:
 	_warm_disc = MeshInstance3D.new()
 	_warm_disc.mesh = _sphere_mesh
 	_warm_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_warm_disc.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), Vector3(0.0, 0.0, -0.5))
+	# z=-2.0: safely inside the frustum (the balloon camera's near
+	# plane is LANDSCAPE_NEAR 0.5 - a dummy exactly on it would be
+	# clipped and never warm anything, review P3-2).
+	_warm_disc.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), Vector3(0.0, 0.0, -2.0))
 	_warm_disc.visible = false
 	_explorer._vm.view.camera.add_child(_warm_disc)
 	_warm_quad = MeshInstance3D.new()
@@ -1911,9 +1914,13 @@ func _place_solar(cam_basis: Basis, eye: Vector3) -> void:
 		var sep := rad_to_deg(sun_dir.normalized().angle_to(moon_dir.normalized()))
 		overlap = sep < sun_radius_deg + moon_radius_deg
 	if overlap:
-		var r_moon := tan(deg_to_rad(moon_radius_deg)) * DISC_RADIUS
+		# Size from the actual placement distance (0.97x, so the
+		# silhouette draws in front of the Sun sphere): sizing for
+		# DISC_RADIUS here made the Moon ~3.1% oversized (review P3-1).
+		var moon_dist := DISC_RADIUS * 0.97
+		var r_moon := tan(deg_to_rad(moon_radius_deg)) * moon_dist
 		var moon_basis := _disc_basis(cam_basis, pole_world, -moon_dir.normalized(), r_moon, r_moon)
-		_solar_moon_disc.global_transform = Transform3D(moon_basis, eye + moon_dir.normalized() * DISC_RADIUS * 0.97)
+		_solar_moon_disc.global_transform = Transform3D(moon_basis, eye + moon_dir.normalized() * moon_dist)
 	_solar_moon_disc.visible = overlap
 
 
