@@ -166,14 +166,24 @@ func _replay(segment: Dictionary) -> Dictionary:
 	var signal_keys := {}
 	var signal_changes := 0
 	var traffic_us := 0
+	# `toggle` names a boolean switch of the traffic script (an `opt_*` / `idx_*` flag).
+	# Frames alternate with the switch on and off, so machine noise hits both sides alike;
+	# the optimisations must give identical results, so the world follows the same course.
+	var toggle := str(segment.get("toggle", ""))
+	var toggle_us := [0, 0]
+	var toggle_frames := [0, 0]
 	var started := Time.get_ticks_usec()
 	for i in frames:
 		var delta: float = deltas[rng.randi_range(0, deltas.size() - 1)]
+		if toggle != "": traffic.set(toggle, i % 2 == 0)
 		for driver in drivers: driver._process(delta)
 		_world._walks._process(delta)
 		var traffic_from := Time.get_ticks_usec()
 		traffic.run_frame(delta)
-		traffic_us += Time.get_ticks_usec() - traffic_from
+		var spent_us := Time.get_ticks_usec() - traffic_from
+		traffic_us += spent_us
+		toggle_us[i % 2] += spent_us
+		toggle_frames[i % 2] += 1
 		for k in cars.size():
 			driven[k] += last[k].distance_to(cars[k].position)
 			last[k] = cars[k].position
@@ -190,6 +200,11 @@ func _replay(segment: Dictionary) -> Dictionary:
 		total += value
 		if value >= 20.0: moving += 1
 	var out := {"kind": "replay", "instr": _instr_mode, "initial": initial, "hashes": hashes, "frames": frames, "traffic_and_drivers_ms": snappedf(spent / 1000.0, 0.01), "cars": cars.size(), "cars_moving": moving, "car_distance": snappedf(total, 0.1), "signal_changes": signal_changes, "traffic_us_per_frame": snappedf(float(traffic_us) / frames, 0.01)}
+	if toggle != "":
+		traffic.set(toggle, true)
+		out.toggle = toggle
+		out.toggle_on_us_per_frame = snappedf(float(toggle_us[0]) / maxi(1, toggle_frames[0]), 0.01)
+		out.toggle_off_us_per_frame = snappedf(float(toggle_us[1]) / maxi(1, toggle_frames[1]), 0.01)
 	if _instr_mode != "off": out.instrument = traffic.report()
 	return out
 

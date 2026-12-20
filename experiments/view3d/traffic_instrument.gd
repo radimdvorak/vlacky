@@ -18,11 +18,13 @@ extends "res://scripts/road_traffic.gd"
 enum { S_STEP, S_ADVANCE, S_LEADER, S_JUNCTION_HOLD, S_JUNCTION_STATE, S_RIGHT_OF_WAY, S_SIGNAL_JUNCTION_STATE, S_PLAN, S_PLAN_SPEED, S_BEND_SPEED, S_CRUISE_SPEED,
 	S_PEDESTRIAN_LIMIT, S_PED_SIGNAL_LIMIT, S_CROSSING_LIMIT, S_ON_CROSSING, S_CLEAR_POSE, S_CLEAR_CARS, S_CLEAR_CARS_GRID, S_CROSSING_CLEAR, S_NEXT_BUS_STOP, S_TRIM,
 	S_UPDATE_LANE, S_TURN_BLOCKED, S_MANEUVER_CLEAR, S_ENTRY_RESERVED, S_TRY_PASS, S_FREE_EXIT, S_STEP_SIGNALS, S_SIGNAL_DEMAND, S_PUBLISH_SIGNAL, S_PRUNE_PED,
-	S_TAKE_SNAPSHOT, S_BUILD_GRID, S_BUILD_LEAD, S_PREPARE_PED, S_INDEX_SPACING, S_INDEX_LEAD, S_COUNT }
+	S_TAKE_SNAPSHOT, S_BUILD_GRID, S_BUILD_LEAD, S_PREPARE_PED, S_INDEX_SPACING, S_INDEX_LEAD,
+	S_IN_BLOCK, S_BLOCK_CLOSED, S_USES_CROSSING, S_CROSSING_OBSTACLE, S_BLOCK_EXIT_CLEAR, S_CLOSEST, S_INDEX_OK, S_SIGNAL_ASPECT, S_COUNT }
 const SCOPE_NAMES: Array[String] = ["step", "_advance", "_leader", "_junction_hold", "_junction_state", "_right_of_way", "_signal_junction_state", "_plan", "_plan_speed", "_bend_speed", "_cruise_speed",
 	"_pedestrian_limit", "_ped_signal_limit", "_crossing_limit", "on_crossing", "clear_pose", "clear_cars", "_clear_cars_grid", "_crossing_clear", "_next_bus_stop", "_trim",
 	"_update_lane", "_turn_blocked", "_maneuver_clear", "_entry_reserved", "_try_pass", "_free_exit", "_step_signals", "_signal_demand", "_publish_signal", "_prune_ped_demand",
-	"_take_snapshot", "_build_spacing_grid", "_build_lead_index", "_prepare_pedestrian_blocks", "_index_spacing_car", "_index_lead_car"]
+	"_take_snapshot", "_build_spacing_grid", "_build_lead_index", "_prepare_pedestrian_blocks", "_index_spacing_car", "_index_lead_car",
+	"_in_block", "_block_closed", "_uses_crossing", "_crossing_obstacle", "_block_exit_clear", "_closest", "_index_ok", "signal_aspect"]
 
 ## What happened inside one `_advance` call (bit mask, reset per call).
 const EV_CRUISE := 1  ## reached the speed computation (no early return)
@@ -328,6 +330,70 @@ func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector
 	var t := Time.get_ticks_usec() if timed else 0
 	var result: bool = super._crossing_clear(point, angle, car, previous)
 	if timed: _us[S_CROSSING_CLEAR] += Time.get_ticks_usec() - t
+	return result
+
+
+func _in_block(car: Node2D, block: Dictionary) -> bool:
+	_c[S_IN_BLOCK] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._in_block(car, block)
+	if timed: _us[S_IN_BLOCK] += Time.get_ticks_usec() - t
+	return result
+
+
+func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
+	_c[S_BLOCK_CLOSED] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._block_closed(block, direction, car)
+	if timed: _us[S_BLOCK_CLOSED] += Time.get_ticks_usec() - t
+	return result
+
+
+func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_road := -1) -> bool:
+	_c[S_USES_CROSSING] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._uses_crossing(car, crossing, point, target_road)
+	if timed: _us[S_USES_CROSSING] += Time.get_ticks_usec() - t
+	return result
+
+
+func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> Node2D:
+	_c[S_CROSSING_OBSTACLE] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: Node2D = super._crossing_obstacle(point, angle, car, previous)
+	if timed: _us[S_CROSSING_OBSTACLE] += Time.get_ticks_usec() - t
+	return result
+
+
+func _block_exit_clear(block: Dictionary, direction: int, car: Node2D) -> bool:
+	_c[S_BLOCK_EXIT_CLEAR] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._block_exit_clear(block, direction, car)
+	if timed: _us[S_BLOCK_EXIT_CLEAR] += Time.get_ticks_usec() - t
+	return result
+
+
+func _closest(curve: Curve2D, point: Vector2) -> float:
+	_c[S_CLOSEST] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: float = super._closest(curve, point)
+	if timed: _us[S_CLOSEST] += Time.get_ticks_usec() - t
+	return result
+
+
+func _index_ok() -> bool:
+	_c[S_INDEX_OK] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._index_ok()
+	if timed: _us[S_INDEX_OK] += Time.get_ticks_usec() - t
+	return result
+
+
+func signal_aspect(node: int, arm: int) -> int:
+	_c[S_SIGNAL_ASPECT] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: int = super.signal_aspect(node, arm)
+	if timed: _us[S_SIGNAL_ASPECT] += Time.get_ticks_usec() - t
 	return result
 
 
