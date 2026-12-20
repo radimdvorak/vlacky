@@ -685,6 +685,11 @@ static func _future_version(data: Dictionary) -> bool:
 	return _number(data.get("version")) and data.version > VERSION
 
 
+## Whether the document at path claims a newer format than this build understands.
+static func has_future_version(path: String) -> bool:
+	return _future_version(_read_document(path))
+
+
 static func validate(data: Dictionary) -> bool:
 	if not _index(data.get("version"), VERSION, VERSION) or not _index(data.get("color_index"), 0, 2147483647):
 		return false

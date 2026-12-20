@@ -926,6 +926,22 @@ func _save_status() -> Error:
 	return OK
 
 
+## Why saving can never succeed in this run, or "" when a retry may succeed.
+## "" also covers persistence being off or not ready yet, so callers keep
+## their normal save-failure handling there. "unreadable" is the startup
+## protection in _save_blocked (an unreadable world or a failed import);
+## "newer_format" is a newer format written to save_path while this copy is
+## running, which _save_encoded refuses to overwrite with ERR_UNAVAILABLE.
+func save_blocked_reason() -> String:
+	if not persistence_enabled or not _persistence_ready:
+		return ""
+	if _save_blocked:
+		return "unreadable"
+	if WorldStore.has_future_version(save_path):
+		return "newer_format"
+	return ""
+
+
 ## The child is in the middle of an edit: a finger or the mouse holds a stroke,
 ## a drag or a preview that is not committed yet. Saving waits, and figures and
 ## harvest takers do not start anything that would rewrite the undo history.
