@@ -632,16 +632,19 @@ func _sky_date_bar_checks() -> void:
 	await process_frame
 	bar.refresh_entry()
 	_check(explorer.active and bar.entry_shown(), "Astronomical sky reopens the Planetarium with the Sky Date entry")
-	# Manual Day empties the sky: the Planetarium auto-exits
-	# (paused or not) and the Moon entry goes with it.
+	# Manual Day no longer empties the Planetarium (the Sun is up
+	# there): it stays open paused or not; the Sky Date Moon entry
+	# still hides by day.
 	var night_entry: Rect2 = bar.entry_rect()
 	_world.set_simulation_paused(true)
 	bar.refresh_entry()
 	_world._set_day_phase("day")
+	view.view.astronomical_sky.refresh(_world.world_state, 0.0, true)
 	await process_frame
 	explorer.refresh_entry()
 	bar.refresh_entry()
-	_check(not explorer.active and not bar.entry_shown() and not bar.opened, "Manual Day (paused) exits the Planetarium and hides the Moon entry")
+	_check(explorer.active and not bar.entry_shown() and not bar.opened, "Manual Day (paused) keeps the Planetarium and hides the Moon entry")
+	explorer.exit()
 	_world.set_simulation_paused(false)
 	_world._set_day_phase("night")
 	await process_frame
@@ -1518,9 +1521,13 @@ func _sky_explorer_checks() -> void:
 	_world._apply_sky_preference()
 	await process_frame
 	_world._set_day_phase("day")
-	await process_frame
-	await process_frame
-	_check(not explorer.entry_shown(), "Manual Day hides the entry star")
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 60:
+		await process_frame
+		explorer.refresh_entry()
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown() and explorer.entry_is_day(), "Manual Day shows the Sun entry button (day is open too)")
 	_world.set_day_auto(true, 20)
 	_world._refresh_day_light(true)
 	sky.refresh(_world.world_state, 0.0, true)
@@ -2038,7 +2045,7 @@ func _sky_explorer_checks() -> void:
 	_check(not explorer.active, "Android Back leaves observation instead of quitting")
 	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
 	_check(_world.get_tree().quit_on_go_back == go_back_before, "quit_on_go_back is restored after Back")
-	# P2 #13: classic sky or manual Day end the mode by themselves.
+	# P2 #13: the classic sky ends the mode by itself; manual Day does not (Sun up).
 	for i in 60:
 		await process_frame
 		if explorer.entry_shown():
@@ -2060,8 +2067,10 @@ func _sky_explorer_checks() -> void:
 	await process_frame
 	_check(explorer.active, "Re-entry for the manual-Day check")
 	_world._set_day_phase("day")
+	sky.refresh(_world.world_state, 0.0, true)
 	explorer.refresh_entry()
-	_check(not explorer.active, "Manual Day ends observation (the sky is empty)")
+	_check(explorer.active, "Manual Day keeps observation (the Sun is up there)")
+	explorer.exit()
 	_world.set_day_auto(true, 20)
 	_world._refresh_day_light(true)
 	sky.refresh(_world.world_state, 0.0, true)

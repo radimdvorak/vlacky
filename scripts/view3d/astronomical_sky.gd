@@ -1241,14 +1241,15 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 ## Whether the Sky Explorer entry may show (Etapa IV-C): the
 ## astronomical sky is on, the renderer can draw it and there is
 ## something to look at right now - star visibility past the fade
-## floor (the same 0.002 the descriptors use) or the Moon above the
-## horizon. The caller adds the day-phase rule (no entry in manual
-## Day); classic mode and the "off" renderer always refuse. Cheap
-## reads of already-sampled state: no ephemeris work, safe per frame.
+## floor (the same 0.002 the descriptors use), or the Moon or the
+## Sun above the horizon, so the Planetarium also opens by day
+## (astronomical sky only, Sun or Moon up). Classic mode and the
+## "off" renderer always refuse. Cheap reads of already-sampled
+## state: no ephemeris work, safe per frame.
 func explorer_available() -> bool:
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		return false
-	return _visibility > 0.02 or moon_alt_deg > 0.0
+	return _visibility > 0.02 or moon_alt_deg > 0.0 or sun_alt_deg > 0.0
 
 
 ## Sun/Moon descriptor in the uniform shape: ra_deg/dec_deg are the

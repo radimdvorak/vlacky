@@ -886,3 +886,64 @@ static func moon_events(year: int, month: int, day: int, lat_deg: float, lon_deg
 		"rises_jd_utc": crossings["rises"], "sets_jd_utc": crossings["sets"],
 		"day_start_jd_utc": window["start_jd_utc"], "day_end_jd_utc": window["end_jd_utc"],
 	}
+
+
+## Best instant of the total solar eclipse of 2026-08-12 at a place:
+## the UTC instant that day with the smallest topocentric Sun-Moon
+## centre separation while the Sun's apparent altitude is at least
+## `min_alt_deg`. Pure and deterministic (a coarse 2-minute scan of
+## the UTC day, then a 10-second refinement around the winner), so
+## callers compute it once and cache it. `visible` is true when the
+## discs actually overlap at the winning instant (separation below
+## the sum of the topocentric semidiameters). Keys: jd_utc,
+## separation_deg, sun_alt_deg (true geometric), sun_alt_apparent_deg,
+## sun_rising, sun_radius_deg, moon_radius_deg, visible.
+static func eclipse_2026_08_12_best(lat_deg: float, lon_deg: float, min_alt_deg := 2.0) -> Dictionary:
+	var lat := clampf(lat_deg, -90.0, 90.0)
+	var day_start := SkyMath.julian_date(2026, 8, 12, 0, 0, 0.0, 0)
+	var best_jd := NAN
+	var best_sep := INF
+	var step := 120.0 / 86400.0
+	var t := day_start
+	while t <= day_start + 1.0:
+		var cand := _eclipse_candidate(t, lat, lon_deg, min_alt_deg)
+		if not cand.is_empty() and float(cand["separation_deg"]) < best_sep:
+			best_sep = float(cand["separation_deg"])
+			best_jd = t
+		t += step
+	if not is_finite(best_jd):
+		return {"visible": false, "jd_utc": NAN, "separation_deg": INF}
+	var refine := 10.0 / 86400.0
+	var t2 := best_jd - step
+	while t2 <= best_jd + step:
+		var cand2 := _eclipse_candidate(t2, lat, lon_deg, min_alt_deg)
+		if not cand2.is_empty() and float(cand2["separation_deg"]) < best_sep:
+			best_sep = float(cand2["separation_deg"])
+			best_jd = t2
+		t2 += refine
+	var sun := sun_state(best_jd, lat, lon_deg)
+	var moon := moon_state(best_jd, lat, lon_deg)
+	var sun_r := float(sun["angular_diameter_deg"]) * 0.5
+	var moon_r := float(moon["semidiameter_deg"])
+	var ahead := sun_state(best_jd + 240.0 / 86400.0, lat, lon_deg)
+	return {
+		"jd_utc": best_jd,
+		"separation_deg": best_sep,
+		"sun_alt_deg": float(sun["alt_deg"]),
+		"sun_alt_apparent_deg": float(sun["alt_apparent_deg"]),
+		"sun_rising": float(ahead["alt_deg"]) >= float(sun["alt_deg"]),
+		"sun_radius_deg": sun_r,
+		"moon_radius_deg": moon_r,
+		"visible": best_sep < sun_r + moon_r,
+	}
+
+
+static func _eclipse_candidate(jd_utc: float, lat_deg: float, lon_deg: float, min_alt_deg: float) -> Dictionary:
+	var sun := sun_state(jd_utc, lat_deg, lon_deg)
+	if float(sun["alt_apparent_deg"]) < min_alt_deg:
+		return {}
+	var moon := moon_state(jd_utc, lat_deg, lon_deg)
+	var sun_dir: Vector3 = sun["dir"]
+	var moon_dir: Vector3 = moon["dir"]
+	var sep := rad_to_deg(sun_dir.normalized().angle_to(moon_dir.normalized()))
+	return {"separation_deg": sep}

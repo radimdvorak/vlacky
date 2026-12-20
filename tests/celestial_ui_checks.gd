@@ -1480,8 +1480,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	vm._atlas_panel._process(0.0)
 	check.call(str(guide.state_of("sun").get("status", "")) == CelestialResolver.STATUS_VISIBLE,
 		"Sun fixture: Sun visible on 2026-07-15 20:35 CEST (got %s)" % str(guide.state_of("sun").get("status", "")))
-	check.call(vm._atlas_panel.telescope_rect().size.x <= 0.0,
-		"Sun has no telescope button in the atlas strip")
+	check.call(vm._atlas_panel.telescope_rect().size.x > 0.0,
+		"Sun has the filtered telescope button in the atlas strip")
 	var sun_aa: Dictionary = guide.state_of("sun")
 	guide.clear_target()
 	ex._clear_selection()
@@ -1499,6 +1499,28 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"enter_detail refused while the iris is closed")
 	ex.handle_go_back()
 	check.call(not ex._telescope_on(), "Telescope closes after the Sun safety checks")
+	# Filtered path (Stage B): the unfiltered open still strips the
+	# Sun, the iris offers the filter button, and only the slid-on
+	# filter draws the Sun sphere.
+	var tel_solar = ex.telescope()
+	check.call(tel_solar.open("sun") and tel_solar.target_id != "sun",
+		"Unfiltered open never targets the Sun")
+	check.call(tel_solar._descriptor_by_id("sun").is_empty(),
+		"Sun descriptor stays empty for unfiltered paths")
+	tel_solar.close()
+	check.call(tel_solar.open_solar(true), "Solar path opens the telescope on the Sun")
+	check.call(tel_solar.filter_state == "sliding", "Filter starts sliding before any Sun shows")
+	check.call(not tel_solar._solar_disc.visible, "No Sun disc while the filter slides")
+	tel_solar.prepare_aim(2.0)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Slid-on filter shows the filtered Sun sphere")
+	check.call(tel_solar.filter_button_rect().size.x >= 64.0, "Filter button is a large touch target")
+	var field_before_zoom: float = tel_solar.field_deg
+	tel_solar._zoom_by(0.4)
+	check.call(tel_solar.field_deg < field_before_zoom and tel_solar.field_deg >= tel_solar.SOLAR_FIELD_MIN_DEG,
+		"Pinch zooms the filtered Sun toward a full eyepiece")
+	ex.handle_go_back()
+	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
 
 	# Destination guard (review item 1): enter_detail validates where
 	# the detail will aim, not the current camera aim. One scan finds

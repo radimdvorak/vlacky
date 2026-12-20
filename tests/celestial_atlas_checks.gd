@@ -83,7 +83,7 @@ static func _catalog_checks(check: Callable) -> void:
 			solar_orders.append(order)
 		if id == "sun":
 			check.call(not str(entry.get("warning_cs", "")).is_empty(), "Sun has safety warning_cs")
-			check.call(str(entry.get("telescope", "")) == "blocked", "Sun telescope is blocked")
+			check.call(str(entry.get("telescope", "")) == "solar", "Sun telescope is the filtered solar path")
 		else:
 			check.call(str(entry.get("warning_cs", "")).is_empty(), "Non-Sun entry %s has empty warning_cs" % id)
 		check.call(bool(entry.get("find", false)) == (id != "earth"), "Entry %s find flag matches spec" % id)
@@ -104,8 +104,8 @@ static func _catalog_checks(check: Callable) -> void:
 				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
 					"Earth has no telescope and no marker")
 			"sun":
-				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.0),
-					"Sun telescope_field_deg stays 0.0 (blocked)")
+				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 1.5),
+					"Sun telescope_field_deg is the filtered-view field 1.5")
 			_:
 				check.call(str(entry["telescope"]) == "detail", "Bright planet %s telescope is detail" % id)
 				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.8),
@@ -214,16 +214,16 @@ static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
 					check.call(str(map[pid]["status"]) in ["telescope_only", "faint"],
 						"Above-horizon %s is telescope_only or faint (got %s)" % [pid, str(map[pid]["status"])])
 		check.call(str(map["earth"]["status"]) == "home" and not bool(map["earth"]["telescope_ok"]), "Earth is home and not telescope_ok")
-		check.call(not bool(map["sun"]["telescope_ok"]), "Sun is never telescope_ok")
+		check.call(bool(map["sun"]["telescope_ok"]) == (float(map["sun"]["alt_deg"]) > 0.0), "Sun telescope_ok only above the horizon (filtered path)")
 	check.call(max_dir_err_deg <= 0.01, "Resolver directions match sources within 0.01 deg (max %.5f deg)" % max_dir_err_deg)
 
-	# Sun visible on clear day, faint with weather_faint under rain/snow/fog, never telescope_ok.
+	# Sun visible on clear day, faint with weather_faint under rain/snow/fog; telescope_ok offers only the filtered path.
 	var jd_day := SkyMath.julian_date(2026, 7, 15, 13, 0, 0.0, 120)
 	var day_clear := _by_id(CelestialResolver.resolve_all(
 		CelestialResolver.context_at(jd_day, LAT, LON, "clear", "day", true, "storybook", catalog)))
 	check.call(str(day_clear["sun"]["status"]) == "visible" and not bool(day_clear["sun"]["weather_faint"]),
 		"Clear daytime Sun is visible without weather_faint")
-	check.call(not bool(day_clear["sun"]["telescope_ok"]), "Clear daytime Sun is never telescope_ok")
+	check.call(bool(day_clear["sun"]["telescope_ok"]), "Clear daytime Sun offers the filtered telescope path")
 	for w in ["snow", "rain", "fog"]:
 		var day_w := _by_id(CelestialResolver.resolve_all(
 			CelestialResolver.context_at(jd_day, LAT, LON, w, "day", true, "storybook", catalog)))

@@ -422,6 +422,32 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 	check.call(polar["sunset_jd_utc"] != null and polar["sunrise_jd_utc"] != null
 	 and float(polar["sunset_jd_utc"]) < float(polar["sunrise_jd_utc"]),
 		"Polar tangent summary: first set precedes first rise, both present")
+	# Eclipse of 2026-08-12 at the default place (49N 16E): the
+	# topocentric Sun-Moon separation follows the reference table
+	# (UTC instants) within 0.02 deg, and the best instant (largest
+	# coverage at apparent Sun altitude >= 2 deg) lands near 18:00.
+	var eclipse_table := [
+		[17, 30, 0.447, 6.6], [17, 45, 0.298, 4.3], [17, 55, 0.199, 2.8],
+		[18, 0, 0.152, 2.1], [18, 5, 0.108, 1.4], [18, 10, 0.075, 0.7],
+	]
+	for row in eclipse_table:
+		var jd_e := SkyMath.julian_date(2026, 8, 12, int(row[0]), int(row[1]), 0.0, 0)
+		var sun_e := SunMoon.sun_state(jd_e, 49.0, 16.0)
+		var moon_e := SunMoon.moon_state(jd_e, 49.0, 16.0)
+		var sep_e := rad_to_deg((sun_e["dir"] as Vector3).normalized().angle_to((moon_e["dir"] as Vector3).normalized()))
+		check.call(absf(sep_e - float(row[2])) <= 0.02,
+			"Eclipse separation at %02d:%02d UTC matches the table within 0.02 deg (got %.3f)" % [int(row[0]), int(row[1]), sep_e])
+		check.call(absf(float(sun_e["alt_apparent_deg"]) - float(row[3])) <= 0.3,
+			"Eclipse Sun apparent altitude at %02d:%02d UTC matches the table (got %.2f)" % [int(row[0]), int(row[1]), float(sun_e["alt_apparent_deg"])])
+	var best_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(49.0, 16.0)
+	var fields_e := SkyMath.calendar_from_julian_date(float(best_eclipse.get("jd_utc", NAN)))
+	check.call(bool(best_eclipse.get("visible", false)), "Eclipse overlaps the Sun at its best instant at 49N 16E")
+	check.call(float(best_eclipse.get("sun_alt_apparent_deg", -90.0)) >= 2.0,
+		"Eclipse best instant keeps the Sun at apparent altitude >= 2 deg")
+	check.call(int(fields_e["hour"]) == 17 and int(fields_e["minute"]) >= 50 or int(fields_e["hour"]) == 18,
+		"Eclipse best instant lands near 18:00 UTC (got %02d:%02d)" % [int(fields_e["hour"]), int(fields_e["minute"])])
+	var aus_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(-25.0, 133.0)
+	check.call(not bool(aus_eclipse.get("visible", false)), "Eclipse is not visible from central Australia (button hidden)")
 
 
 

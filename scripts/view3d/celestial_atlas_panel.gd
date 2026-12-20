@@ -8,6 +8,8 @@ const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.g
 const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
 
 signal opened_changed(value: bool)
 signal object_tapped(id: String)
@@ -15,6 +17,7 @@ signal find_requested(id: String)
 signal telescope_requested(id: String)
 signal good_time_requested(id: String)
 signal good_time_accepted(id: String, jd_utc: float)
+signal eclipse_requested(jd_utc: float)
 
 const MIN_TILE_PX := 48.0
 const TILE_NAVY := Color("1b2f4d")
@@ -46,6 +49,10 @@ var _two_rows := false
 var _find_rect := Rect2()
 var _telescope_rect := Rect2()
 var _good_time_rect := Rect2()
+var _eclipse_rect := Rect2()
+## Eclipse best-instant cache (computed once per place, purely).
+var _eclipse_cache_key := ""
+var _eclipse_cache: Dictionary = {}
 var _pointer := -2
 var _press_target := ""
 ## Good-time press snapshot: what the button showed when the finger
@@ -95,6 +102,7 @@ func snapshot() -> Dictionary:
 		"find_rect": _find_rect,
 		"telescope_rect": _telescope_rect,
 		"good_time_rect": _good_time_rect,
+		"eclipse_rect": _eclipse_rect,
 	}
 
 
@@ -317,10 +325,34 @@ func _sync_layout() -> void:
 	queue_redraw()
 
 
+## Best 2026-08-12 eclipse instant at the player's place (cached
+## once per place): visible false where the eclipse does not
+## overlap the Sun at Sun altitude >= 2 deg, or where the jump
+## would be refused (phase "day" at the instant - the same rule
+## Main.go_to_sky_instant applies).
+func eclipse_best() -> Dictionary:
+	var world = _vm.world if _vm != null else null
+	var st = world.sky_state if world != null else null
+	if st == null:
+		return {"visible": false}
+	var lat := float(st.latitude_deg)
+	var lon := float(st.longitude_deg)
+	var key := "%.2f,%.2f" % [lat, lon]
+	if key != _eclipse_cache_key:
+		_eclipse_cache_key = key
+		var best: Dictionary = SunMoon.eclipse_2026_08_12_best(lat, lon)
+		var shown := bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))) \
+			and DayLight.derive_phase(float(best.get("sun_alt_deg", -90.0)), bool(best.get("sun_rising", false))) != "day"
+		best["visible"] = shown
+		_eclipse_cache = best
+	return _eclipse_cache
+
+
 func _compute_strip_buttons(target_id: String) -> void:
 	_find_rect = Rect2()
 	_telescope_rect = Rect2()
 	_good_time_rect = Rect2()
+	_eclipse_rect = Rect2()
 	if target_id.is_empty() or _strip_rect.size.x <= 0.0 or target_id == "earth":
 		return
 	var entry := CelestialCatalog.entry(target_id)
@@ -344,6 +376,12 @@ func _compute_strip_buttons(target_id: String) -> void:
 		if avail_gt > 0.0:
 			var gt_w := minf(_good_time_width(target_id, btn), avail_gt)
 			_good_time_rect = Rect2(bx - gt_w, by, gt_w, btn)
+			bx = _good_time_rect.position.x - gap
+	if target_id == "sun" and bool(eclipse_best().get("visible", false)):
+		# Eclipse picture button, left of the other strip actions;
+		# hidden entirely where the eclipse is not visible here.
+		if bx - btn >= _strip_rect.position.x:
+			_eclipse_rect = Rect2(bx - btn, by, btn, btn)
 
 
 func _show_good_time_control(target_id: String) -> bool:
@@ -490,6 +528,8 @@ func _target_at(point: Vector2) -> String:
 		return "telescope"
 	if _good_time_rect.size.x > 0.0 and _good_time_rect.has_point(point):
 		return "good_time"
+	if _eclipse_rect.size.x > 0.0 and _eclipse_rect.has_point(point):
+		return "eclipse"
 	return ""
 
 
@@ -532,6 +572,10 @@ func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void
 	if target_id.is_empty():
 		return
 	match target:
+		"eclipse":
+			var best := eclipse_best()
+			if bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))):
+				eclipse_requested.emit(float(best["jd_utc"]))
 		"find":
 			find_requested.emit(target_id)
 		"telescope":
@@ -612,7 +656,7 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 
 	var left_x := pic_rect.end.x + 12.0 * s
 	var right_x := _strip_rect.end.x
-	for r in [_find_rect, _telescope_rect, _good_time_rect]:
+	for r in [_find_rect, _telescope_rect, _good_time_rect, _eclipse_rect]:
 		if (r as Rect2).size.x > 0.0:
 			right_x = minf(right_x, (r as Rect2).position.x - 10.0 * s)
 	var text_w := maxf(60.0 * s, right_x - left_x)
@@ -657,6 +701,18 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 		_draw_telescope_icon(draw_rect.get_center(), draw_rect.size.x * 0.28, Color(ink, alpha), not ok)
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
+	if _eclipse_rect.size.x > 0.0:
+		var pressed_e := _press_target == "eclipse"
+		_draw_circle_btn(_eclipse_rect, btn_fill.darkened(0.10) if pressed_e else btn_fill, border)
+		_draw_bitten_sun(_eclipse_rect.get_center(), _eclipse_rect.size.x * 0.26)
+
+
+## Bitten Sun picture: a golden disc with the black Moon bite
+## taken out of its upper right - the eclipse at a glance.
+func _draw_bitten_sun(c: Vector2, r: float) -> void:
+	draw_circle(c, r, Color("f0a832"))
+	draw_arc(c, r, 0.0, TAU, 40, Color("f5cf6b"), maxf(1.2, 2.0 * _scale), true)
+	draw_circle(c + Vector2(r * 0.55, -r * 0.45), r * 0.82, Color("2b3444"))
 
 
 func _draw_circle_btn(rect: Rect2, fill: Color, border: Color) -> void:

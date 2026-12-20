@@ -278,8 +278,12 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 	var weather_faint := false
 	if status == STATUS_FAINT and str(p["weather"]) != "clear":
 		weather_faint = _sun_visibility(alt_deg, "clear") >= SUN_VISIBLE_MIN
-	# The Sun is never safe to view in the telescope.
-	return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, vis, status, weather_faint, false)
+	# The Sun is only ever shown through the solar filter path
+	# (SkyTelescope solar mode); the unfiltered telescope keeps its
+	# iris rule for every other path. telescope_ok therefore means
+	# "the filtered solar view may be offered", never raw optics.
+	var telescope_ok := alt_deg > 0.0 and bool(p["astronomical"])
+	return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, vis, status, weather_faint, telescope_ok)
 
 
 static func _sun_visibility(alt_deg: float, weather: String) -> float:

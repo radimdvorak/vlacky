@@ -269,6 +269,8 @@ func bind_atlas_panel(panel) -> void:
 		_atlas_panel.telescope_requested.connect(_on_atlas_telescope_requested)
 		_atlas_panel.good_time_requested.connect(_on_atlas_good_time_requested)
 		_atlas_panel.good_time_accepted.connect(_on_atlas_good_time_accepted)
+		if _atlas_panel.has_signal("eclipse_requested"):
+			_atlas_panel.eclipse_requested.connect(_on_atlas_eclipse_requested)
 
 
 func _atlas_open() -> bool:
@@ -472,15 +474,15 @@ func _popovers_open() -> bool:
 
 
 func refresh_entry() -> void:
-	# Auto-exit (review P2 #13): the sky went classic or off, or the
-	# manual day phase emptied the sky - the observation mode ends
-	# itself (with the usual state restore) instead of showing an
-	# empty sky in a mode the child cannot leave but backwards.
+	# Auto-exit (review P2 #13): the sky went classic or off, or it
+	# emptied (night with no Moon and no stars) - the observation
+	# mode ends itself (with the usual state restore) instead of
+	# showing an empty sky in a mode the child cannot leave but
+	# backwards. Day alone never exits: by day the astronomical
+	# sky still shows the Sun (and the Moon), so the mode stays.
 	if active and _vm != null:
-		var world_now = _vm.world
 		var sky_now = _vm.view.astronomical_sky if _vm.view != null else null
-		if sky_now == null or not sky_now.explorer_available() \
-				or str(world_now._day_phase) == "day":
+		if sky_now == null or not sky_now.explorer_available():
 			exit()
 			return
 	var show := false
@@ -488,9 +490,8 @@ func refresh_entry() -> void:
 	# while it is open the star neither draws nor takes taps, so
 	# popover buttons under it stay reachable (regression IV-C).
 	if not active and _vm != null and _vm.active() and not _vm.preparing and not _popovers_open():
-		var world = _vm.world
 		var sky = _vm.view.astronomical_sky if _vm.view != null else null
-		if sky != null and str(world._day_phase) != "day":
+		if sky != null:
 			show = sky.explorer_available()
 	if show != _entry_visible:
 		_entry_visible = show
@@ -1147,6 +1148,23 @@ func open_telescope_for_atlas(id: String) -> bool:
 	var st := _guide.state_of(id)
 	if not bool(st.get("telescope_ok", false)):
 		return false
+	if tel_kind == "solar":
+		# The Sun's card button: open the telescope on the Sun and
+		# slide the filter on (the mandatory safety step is part
+		# of the journey, never skipped). Same handover as
+		# open_telescope (atlas closes, voice stops, markers clear).
+		_cancel_glide()
+		if _vm != null and _vm.has_method("close_date_bar"):
+			_vm.close_date_bar()
+		if _atlas_open():
+			_atlas_restore_after_telescope = true
+			_atlas_panel.close()
+		_stop_voice()
+		_guide.last_drawn_markers = []
+		_drawn_marker_ids.clear()
+		_markers_painted = false
+		var tel = _ensure_telescope()
+		return bool(tel.call("open_solar", true))
 	if tel_kind == "detail" and id.begins_with("planet:"):
 		var body := id.trim_prefix("planet:")
 		# Hand-over field = the derived full-eyepiece limit (below it
@@ -1826,6 +1844,26 @@ func _on_atlas_telescope_requested(id: String) -> void:
 	open_telescope_for_atlas(id)
 
 
+## Eclipse button (Sun card): jump to the best 2026-08-12 instant
+## at the player's place (one undoable Main.go_to_sky_instant
+## step; the panel computed and cached it once) and open the
+## filtered solar view. A refused jump (paused, day phase at the
+## instant) opens nothing - the button hides for those places.
+func _on_atlas_eclipse_requested(jd_utc: float) -> void:
+	if not active or not is_finite(jd_utc):
+		return
+	if _vm == null or _vm.world == null or not _vm.world.has_method("go_to_sky_instant"):
+		return
+	var ok: bool = bool(_vm.world.call("go_to_sky_instant", jd_utc))
+	if not ok:
+		return
+	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky != null:
+		_guide.refresh(sky, _atlas_open(), true)
+	select_target("sun", false)
+	open_telescope_for_atlas("sun")
+
+
 func _on_atlas_good_time_requested(id: String) -> void:
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	if sky != null:
@@ -1970,11 +2008,29 @@ func _star_points(center: Vector2, outer: float, inner: float) -> PackedVector2A
 	return points
 
 
+## True while the day phase is "day" (the entry button then
+## draws a Sun instead of the star, same place).
+func entry_is_day() -> bool:
+	return _vm != null and _vm.world != null and str(_vm.world._day_phase) == "day"
+
+
 func _draw_entry() -> void:
 	var rect := entry_rect()
 	_plate(rect)
 	var center := rect.get_center()
 	var r := minf(rect.size.x, rect.size.y) * 0.32
+	if entry_is_day():
+		# By day the same button carries a Sun: golden disc with
+		# short rays, readable at a glance over the bright sky.
+		var sun_r := r * 0.72
+		var ray_col := Color("f5a83d")
+		for i in 8:
+			var a := TAU * float(i) / 8.0
+			var dirv := Vector2(cos(a), sin(a))
+			_overlay.draw_line(center + dirv * sun_r * 1.25, center + dirv * sun_r * 1.75, ray_col, maxf(2.0, 3.5 * _scale), true)
+		_overlay.draw_circle(center, sun_r, Color("f5cf6b"))
+		_overlay.draw_arc(center, sun_r, 0.0, TAU, 40, Color("f5a83d"), maxf(1.5, 2.5 * _scale), true)
+		return
 	_overlay.draw_colored_polygon(_star_points(center, r, r * 0.38), Color("f5cf6b"))
 	_overlay.draw_circle(center + Vector2(r * 0.55, r * 0.45), r * 0.16, Color("f5cf6b"))
 
