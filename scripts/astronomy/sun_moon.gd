@@ -1061,9 +1061,15 @@ static func eclipse_jump_ok(jd_utc: float, lat_deg: float, lon_deg: float, weath
 	if absi(roundi(target_noon - today_noon)) > 3660:
 		return false
 	var sun := sun_state(jd_utc, lat_deg, lon_deg)
-	var ahead := sun_state(jd_utc + 240.0 / 86400.0, lat_deg, lon_deg)
-	var behind := sun_state(jd_utc - 240.0 / 86400.0, lat_deg, lon_deg)
-	var rising := float(ahead["alt_deg"]) >= float(behind["alt_deg"])
+	# Direction-of-travel samples only matter for the morning/
+	# evening phase split, which the daytime-enabled eclipse
+	# caller does not need (review P3-7): skip both evaluations
+	# there. The ordinary caller keeps the exact sampling.
+	var rising := true
+	if not allow_day_phase:
+		var ahead := sun_state(jd_utc + 240.0 / 86400.0, lat_deg, lon_deg)
+		var behind := sun_state(jd_utc - 240.0 / 86400.0, lat_deg, lon_deg)
+		rising = float(ahead["alt_deg"]) >= float(behind["alt_deg"])
 	var phase := DayLight.derive_phase(float(sun["alt_deg"]), rising)
 	if phase == "day" and not allow_day_phase:
 		return false

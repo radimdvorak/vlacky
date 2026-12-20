@@ -15,6 +15,7 @@ const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
@@ -1577,6 +1578,15 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	ex.handle_go_back()
 	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.2, 0.3, 0.4),
 		"A flat user background is respected and restored")
+	# Review P3-4: restoring a flat background invalidates the
+	# world view's environment cache, so the current sample
+	# colour is rewritten instead of the older saved one
+	# staying stale forever.
+	check.call(not vm.view._environment_set,
+		"Flat-background release invalidates the world environment cache")
+	vm.view._sync_environment()
+	check.call(env_before.background_color == vm.view._horizon_color,
+		"Current sky colour rewritten after the flat restore (not the stale saved one)")
 	env_before.background_mode = bg_mode_before
 	env_before.background_color = bg_color_before
 
@@ -1697,6 +1707,45 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(panel_e.eclipse_rect().size.x > 0.0 and bool(panel_e.eclipse_best().get("visible", false)),
 		"Eclipse button shown at Reykjavik (day-phase totality kept)")
 	check.call(panel_e.eclipse_active(), "Eclipse destination eligible at Reykjavik by day")
+	# Routed Reykjavik jump (review P3-6): the tap jumps in
+	# phase "day", the Moon covers the Sun at true size in the
+	# filtered view, and Undo returns both instant and phase.
+	var phase_at := func(jd: float, la: float, lo: float) -> String:
+		var ps0: Dictionary = SunMoon.sun_state(jd, la, lo)
+		var ps1: Dictionary = SunMoon.sun_state(jd + 240.0 / 86400.0, la, lo)
+		return DayLight.derive_phase(float(ps0["alt_deg"]), float(ps1["alt_deg"]) >= float(ps0["alt_deg"]))
+	var reyk_best2: Dictionary = panel_e.eclipse_best()
+	var reyk_jd: float = float(reyk_best2.get("jd_utc", NAN))
+	var phase_before_reyk: String = phase_at.call(jd_before_eclipse, 49.0, 16.0)
+	var record_before_reyk: bool = w.record_object_history
+	w.record_object_history = true
+	vm._input(_touch(13, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(13, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_reyk_after: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_reyk_after - reyk_jd) <= 2.0 / 86400.0,
+		"Reykjavik eclipse tap jumps to its best instant (diff %.2f s)" % ((jd_reyk_after - reyk_jd) * 86400.0))
+	check.call(phase_at.call(jd_reyk_after, 64.15, -21.94) == "day",
+		"Reykjavik jump lands in phase \"day\"")
+	check.call(ex._telescope_on() and tel_solar.filter_state == "sliding",
+		"Reykjavik tap opens the telescope with the filter sliding")
+	for i in 80:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Filter slides on at Reykjavik; filtered Sun shows")
+	check.call(float(reyk_best2.get("separation_deg", 9.0)) < float(reyk_best2.get("sun_radius_deg", 0.0)) + float(reyk_best2.get("moon_radius_deg", 0.0)) and tel_solar._solar_moon_disc.visible,
+		"Moon silhouette overlaps the Sun at true size in the filtered view (sep %.3f)" % float(reyk_best2.get("separation_deg", -1.0)))
+	vm._input(_key(KEY_ESCAPE))
+	await runner.process_frame
+	check.call(not ex._telescope_on(), "Back leaves the Reykjavik filtered view")
+	w._undo_last_track()
+	await runner.process_frame
+	var jd_reyk_undone: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_reyk_undone - jd_before_eclipse) <= 2.0 / 86400.0 and phase_at.call(jd_reyk_undone, 49.0, 16.0) == phase_before_reyk,
+		"Undo after the Reykjavik jump returns date and phase (diff %.2f s)" % ((jd_reyk_undone - jd_before_eclipse) * 86400.0))
+	w.record_object_history = record_before_reyk
 	state.latitude_deg = lat_before_e
 	state.longitude_deg = lon_before_e
 	panel_e._sync_layout()
@@ -1758,6 +1807,7 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# with painted/hybrid shadows off and LOD off the rebuild
 	# would run synchronously and never exercise _prepare.
 	vm.view.model_lod_enabled = true
+	var scans_before_rebuild: int = ex.balloon_height_scans
 	w._set_season("winter" if season_before == "summer" else "summer")
 	w.world_state.notify_edited()
 	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
@@ -1776,10 +1826,25 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(ex.active, "Planetarium survives the async rebuild")
 	check.call(ex._telescope_on() and tel_solar.filter_state == "on", "Open telescope survives the rebuild")
 	check.call(str(guide.target_id) == sel_before_rebuild, "Sky selection survives the rebuild")
-	# Let the post-rebuild settle window run (late-streaming
-	# region chunks can raise the scenery top for a few frames).
+	# Exactly one height scan per finished rebuild (review
+	# P2-1): the static MultiMesh visibility settles with the
+	# first completed ModelLOD pass after the build, and the
+	# height re-measures exactly once then - never polled.
+	# (The height comparison below scans once more, after
+	# these counts.)
+	var scan_settled := false
+	for i in 900:
+		await runner.process_frame
+		ex.update_camera(0.016)
+		if ex.balloon_height_scans == scans_before_rebuild + 1:
+			scan_settled = true
+			break
+	check.call(scan_settled,
+		"Balloon height re-measured once the finished build settled (scans %d -> %d)" % [scans_before_rebuild, ex.balloon_height_scans])
 	for i in 130:
 		ex.update_camera(0.016)
+	check.call(ex.balloon_height_scans == scans_before_rebuild + 1,
+		"No further height scans while stepping (no settle polling, scans %d)" % ex.balloon_height_scans)
 	check.call(is_equal_approx(ex._balloon_height, ex.compute_balloon_height()),
 		"Balloon height follows the rebuilt geometry (h=%s computed=%s seen=%s builds=%s flying=%s)" % [str(ex._balloon_height), str(ex.compute_balloon_height()), str(ex._static_builds_seen), str(ex._geometry_builds()), str(ex._balloon_flying)])
 	ex.handle_go_back()
@@ -1796,6 +1861,53 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		rebuild_guard2 += 1
 	vm.view.model_lod_enabled = false
 	panel_e.close()
+
+	# Teardown with a surviving sky (review P2-3): freeing the
+	# telescope while the filtered view is on runs the same
+	# guarded cleanup as close() - every flag lifted, Moon size
+	# and star pixel size restored, background restored - and
+	# the explorer reads the freed telescope as absent.
+	var mult_before_disposal: float = sky_solar.moon_size_multiplier
+	var env_mode_disposal := int(vm.view.environment.background_mode)
+	var env_color_disposal: Color = vm.view.environment.background_color
+	check.call(tel_solar.open_solar(true), "Solar view open for the disposal check")
+	for i in 40:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
+	check.call(tel_solar.filter_state == "on" and sky_solar.solar_suppressed,
+		"Filtered view armed for the disposal check")
+	tel_solar.free()
+	check.call(not ex._telescope_on() and ex.telescope() == null,
+		"Explorer reads a freed telescope as absent")
+	check.call(not sky_solar.sun_suppressed and not sky_solar.stars_suppressed and not sky_solar.solar_suppressed \
+			and not sky_solar.planets_suppressed and not sky_solar.constellation_art_suppressed \
+			and not sky_solar.constellation_lines_suppressed and not sky_solar.milkyway_suppressed \
+			and not sky_solar._moon_hires_on,
+		"Disposal lifts every sky suppression flag (incl. Moon telescope texture)")
+	check.call(is_equal_approx(sky_solar.moon_size_multiplier, mult_before_disposal) and not sky_solar.star_pixel_mode,
+		"Disposal restores Moon size multiplier and star pixel size")
+	check.call(int(vm.view.environment.background_mode) == env_mode_disposal and vm.view.environment.background_color == env_color_disposal,
+		"Disposal restores the sky background")
+	tel_solar = ex._ensure_telescope()
+	check.call(tel_solar != null and is_instance_valid(tel_solar), "Explorer rebuilds a fresh telescope after disposal")
+
+	# Live renderer switch with the filtered view on (review
+	# P2-3): the resource rebuild is separate from the exit
+	# cleanup - the filter stays on, suppression stays up and
+	# the Sun disc shows again on the new renderer.
+	var kind_other := "standard" if str(sky_solar.renderer_kind) == "shader" else "shader"
+	check.call(tel_solar.open_solar(true), "Solar view open for the live switch check")
+	for i in 40:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
+	sky_solar.set_renderer_kind(kind_other)
+	tel_solar._check_renderer()
+	ex.update_camera(0.0)
+	check.call(ex._telescope_on() and tel_solar.filter_state == "on" and tel_solar._solar_disc.visible and sky_solar.solar_suppressed,
+		"Live renderer switch keeps the filtered view on")
+	tel_solar.close()
 
 	# Destination guard (review item 1): enter_detail validates where
 	# the detail will aim, not the current camera aim. One scan finds

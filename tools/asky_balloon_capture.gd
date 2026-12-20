@@ -127,8 +127,7 @@ func run() -> void:
 	tel.open_solar(true)
 	await _frames(6)
 	await _shot("filter_sliding")
-	tel.prepare_aim(2.0)
-	explorer.update_camera(0.0)
+	await _wait_filter_on(tel, explorer)
 	await _frames(30)
 	await _shot("filtered_sun_noon")
 	tel._zoom_by(0.65)
@@ -145,8 +144,7 @@ func run() -> void:
 	await _frames(30)
 	tel.open_solar(false)
 	tel.start_filter_slide()
-	tel.prepare_aim(2.0)
-	explorer.update_camera(0.0)
+	await _wait_filter_on(tel, explorer)
 	await _frames(30)
 	await _shot("filtered_sun_plus5d")
 	# --- Eclipse at the best instant (default place) ---
@@ -160,8 +158,7 @@ func run() -> void:
 	if not explorer.active:
 		await _enter_explorer(explorer)
 	tel.open_solar(true)
-	tel.prepare_aim(2.0)
-	explorer.update_camera(0.0)
+	await _wait_filter_on(tel, explorer)
 	await _frames(40)
 	await _shot("eclipse")
 	# --- Sky right after leaving the solar view ---
@@ -180,8 +177,7 @@ func run() -> void:
 	_pin(2026, 8, 12, 12, 0, 120)
 	await _frames(30)
 	tel.open_solar(true)
-	tel.prepare_aim(2.0)
-	explorer.update_camera(0.0)
+	await _wait_filter_on(tel, explorer)
 	await _frames(30)
 	await _shot("filtered_sun_standard")
 	tel.toggle_solar_detail()
@@ -193,10 +189,41 @@ func run() -> void:
 	sky.snap_to(world.world_state)
 	await _frames(30)
 	tel.open_solar(true)
-	tel.prepare_aim(2.0)
-	explorer.update_camera(0.0)
+	await _wait_filter_on(tel, explorer)
 	await _frames(40)
 	await _shot("eclipse_standard")
+	# --- Reykjavik: totality high in the sky, phase "day" ---
+	tel.close()
+	sky_state.latitude_deg = 64.15
+	sky_state.longitude_deg = -21.94
+	var reyk_best: Dictionary = SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
+	print("REYKJAVIK best=", reyk_best)
+	# Totality itself is black-on-black (the Moon disc covers
+	# the Sun disc exactly); step to the first instant with a
+	# clear bite - Moon still over most of the Sun, phase still
+	# "day" - so the render proves the overlap visually.
+	var bite_jd := float(reyk_best["jd_utc"])
+	var bite_sep := float(reyk_best["separation_deg"])
+	for i in 72:
+		if bite_sep >= 0.18:
+			break
+		bite_jd += 600.0 / 86400.0
+		var bs_dir: Vector3 = SunMoon.sun_state(bite_jd, 64.15, -21.94)["dir"]
+		var bm_dir: Vector3 = SunMoon.moon_state(bite_jd, 64.15, -21.94)["dir"]
+		bite_sep = rad_to_deg(bs_dir.normalized().angle_to(bm_dir.normalized()))
+	print("REYKJAVIK bite sep=", bite_sep)
+	world.set_simulation_paused(false)
+	var reyk_ok: bool = world.go_to_sky_instant(bite_jd, true)
+	print("REYKJAVIK jump ok=", reyk_ok)
+	sky.snap_to(world.world_state)
+	await _frames(30)
+	if not explorer.active:
+		await _enter_explorer(explorer)
+	tel.open_solar(true)
+	await _wait_filter_on(tel, explorer)
+	await _frames(40)
+	await _shot("eclipse_reykjavik_day")
+	tel.close()
 	_finish()
 
 
@@ -273,6 +300,20 @@ func _frames(count: int) -> void:
 	for i in count:
 		await process_frame
 		await RenderingServer.frame_post_draw
+
+
+## Steps the filter slide with ordinary frame deltas until it
+## is fully on (review P3-5): the per-step delta is capped now,
+## so one large prepare_aim call can leave the shutter
+## half-closed in the shot. Bounded wait, loud on timeout.
+func _wait_filter_on(tel, explorer) -> void:
+	for i in 1200:
+		if tel.filter_state == "on":
+			return
+		tel.prepare_aim(0.05)
+		explorer.update_camera(0.0)
+		await process_frame
+	print("WARN filter slide never completed (state=", tel.filter_state, ")")
 
 
 func _ready_3d() -> void:

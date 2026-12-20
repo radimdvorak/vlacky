@@ -84,10 +84,6 @@ const BALLOON_MIN_HEIGHT := 4.0
 ## Landscape taps clamp to the world ground plate grown by this
 ## margin (3D units): taps near the horizon would otherwise fly away.
 const BALLOON_MARGIN := 8.0
-## Steps to keep re-measuring the balloon height after a rebuild
-## (late-streaming region chunks can raise the scenery top for a
-## few frames after the build counter moved; review P2-4).
-const BALLOON_SETTLE_STEPS := 90
 const SKY_FAR := 250.0
 const _INERTIA_DECAY := 2.5
 
@@ -126,9 +122,13 @@ var _balloon_duration := 1.0
 var _balloon_flying := false
 var _balloon_ring_msec := 0
 var _static_builds_seen := -1
-## Post-rebuild settle steps for the balloon height (see
-## _step_balloon); 0 when the height is settled.
-var _balloon_settle := 0
+## Completed ModelLOD passes recorded when a rebuild was first
+## noticed; -1 = no rebuild pending (see _step_balloon).
+var _lod_passes_seen := -1
+## Balloon-height scenery scans so far (diagnostics/tests):
+## exactly one per entry and per finished rebuild - the height
+## is measured once, never polled (review P2-1).
+var balloon_height_scans := 0
 var _vel_az := 0.0
 var _vel_el := 0.0
 var _glide_active := false
@@ -538,7 +538,7 @@ func snapshot() -> Dictionary:
 		"balloon_height": _balloon_height,
 		"balloon_flying": _balloon_flying,
 		"balloon_to": _balloon_to,
-		"telescope": _telescope.snapshot() if _telescope != null else {},
+		"telescope": _telescope.snapshot() if _telescope != null and is_instance_valid(_telescope) else {},
 		"constellation": _constellation_modes(),
 	}
 
@@ -575,13 +575,19 @@ func enter() -> bool:
 	_atlas_restore_after_telescope = false
 	_balloon_height = compute_balloon_height()
 	var entry_xz := _entry_xz()
-	_eye = Vector3(entry_xz.x, _balloon_height, entry_xz.y)
+	# The entry point clamps into the flight bounds already here
+	# (review P2-2): the overview focus or a cab subject can sit
+	# outside the ground plate, and the first flight must ease
+	# from inside with no jump. The exact return pose is already
+	# safe in the saved-camera snapshot above.
+	_eye = _clamp_balloon_xz(Vector3(entry_xz.x, _balloon_height, entry_xz.y))
 	_balloon_from = _eye
 	_balloon_to = _eye
 	_balloon_flying = false
 	_balloon_elapsed = 0.0
 	_balloon_ring_msec = 0
 	_static_builds_seen = _geometry_builds()
+	_lod_passes_seen = -1
 	active = true
 	_touches.clear()
 	_drag_pointer = -2
@@ -676,6 +682,18 @@ func _geometry_builds() -> int:
 	return -1
 
 
+## Completed ModelLOD passes on the view (0 when unavailable):
+## the counter the post-rebuild height scan waits on.
+func _lod_passes_completed() -> int:
+	if _vm != null and _vm.view != null and _vm.view.model_lod != null:
+		return int(_vm.view.model_lod.passes_completed)
+	return 0
+
+
+func _lod_enabled() -> bool:
+	return _vm != null and _vm.view != null and bool(_vm.view.model_lod_enabled)
+
+
 ## True while a static rebuild is still in flight (the build
 ## counter already moved, the new scenery is not all in place).
 func _build_running() -> bool:
@@ -690,6 +708,7 @@ func _build_running() -> bool:
 ## ring (outside static_root), vehicles on bridges and every
 ## non-scenery helper stay out by construction.
 func compute_balloon_height() -> float:
+	balloon_height_scans += 1
 	if _vm == null or _vm.view == null or _vm.view.static_root == null:
 		return BALLOON_MIN_HEIGHT
 	return balloon_height_for_top(static_top_y(_vm.view.static_root))
@@ -747,9 +766,9 @@ static func balloon_flight_duration(distance: float) -> float:
 
 ## Clamps a balloon XZ position to the grown world bounds (the
 ## same area landscape taps clamp to); unchanged when the world
-## bounds are unavailable. The Hermite redirect tangent can
-## overshoot the destination rect mid-flight, so both the flight
-## target and every stepped position go through here (review P2-5).
+## bounds are unavailable. Used for the entry point, the flight
+## target and the redirect tangent's control point - never for
+## stepped positions (review P2-2).
 func _clamp_balloon_xz(p: Vector3) -> Vector3:
 	var grown := world_bounds_3d().grow(BALLOON_MARGIN)
 	if not grown.has_area():
@@ -771,6 +790,17 @@ func start_balloon_flight(destination: Vector3) -> void:
 	# velocity as the cubic Hermite start tangent (zero when still,
 	# which reduces to the plain smoothstep).
 	_balloon_m0 = _balloon_vel * _balloon_duration if _balloon_flying else Vector3.ZERO
+	# Bound the redirect BEFORE the curve is evaluated (review
+	# P2-2): the Hermite start tangent is the first Bezier control
+	# point (from + m0/3, with m1 = 0 at the target), so clamping
+	# that one control point into the grown bounds keeps the whole
+	# curve inside by the convex-hull property. Clipping each
+	# stepped position instead would pin an axis while the
+	# velocity still points out - a visible stop mid-flight.
+	if _balloon_flying and _balloon_m0.length_squared() > 0.0:
+		var ctrl := _clamp_balloon_xz(_balloon_from + _balloon_m0 / 3.0)
+		_balloon_m0 = (ctrl - _balloon_from) * 3.0
+		_balloon_m0.y = 0.0
 	_balloon_flying = distance > 0.05
 	_balloon_ring_msec = Time.get_ticks_msec() if _balloon_flying else 0
 	if not _balloon_flying:
@@ -784,23 +814,30 @@ func start_balloon_flight(destination: Vector3) -> void:
 ## new height. A still balloon costs one integer compare.
 func _step_balloon(delta: float) -> void:
 	var builds := _geometry_builds()
-	# geometry_builds increments at the START of a rebuild (the
-	# static root is cleared right after), so a height measured
-	# mid-rebuild would read the empty scene. Defer the re-measure
-	# until the build completes (review P2-4): the seen counter
-	# stays behind while build_running, so it retries each step.
-	if builds != _static_builds_seen and not _build_running():
-		_static_builds_seen = builds
-		_balloon_settle = BALLOON_SETTLE_STEPS
-	if _balloon_settle > 0 and not _build_running():
-		# Scenery can still stream in for a few frames after the
-		# build counter moved and build_running cleared (region
-		# chunks land late), so re-measure for a bounded settle
-		# window instead of trusting the first post-build scan.
-		_balloon_settle -= 1
-		_balloon_height = compute_balloon_height()
-		_balloon_to.y = _balloon_height
-		_balloon_from.y = _balloon_height
+	# geometry_builds increments MID-rebuild (after the read/
+	# configure phases, before the static root is cleared), so a
+	# height measured while build_running would read the empty
+	# or half-built scene. The builder has finished the static
+	# scenery (the merge, batches, HLOD templates) by the time
+	# build_running clears (world_view) - but the static
+	# MultiMesh batches only get their final visibility from
+	# the first completed ModelLOD pass after the build (grove
+	# LOD switches and thin-batch instance counts run in
+	# ViewMode._process afterwards, sliced over frames). That
+	# pass completion is the late event: record its counter
+	# when the change is first noticed and scan exactly once
+	# when a newer pass has completed (review P2-1 - no settle
+	# polling). With model LOD off there is no pass to wait for.
+	if builds != _static_builds_seen:
+		var lod_now := _lod_passes_completed()
+		if _lod_passes_seen < 0:
+			_lod_passes_seen = lod_now
+		if not _build_running() and (lod_now > _lod_passes_seen or not _lod_enabled()):
+			_static_builds_seen = builds
+			_lod_passes_seen = -1
+			_balloon_height = compute_balloon_height()
+			_balloon_to.y = _balloon_height
+			_balloon_from.y = _balloon_height
 	if not _balloon_flying:
 		_eye.y = _balloon_height
 		return
@@ -819,10 +856,9 @@ func _step_balloon(delta: float) -> void:
 	var h01 := -2.0 * u3 + 3.0 * u2
 	_eye = _balloon_from * h00 + _balloon_m0 * h10 + _balloon_to * h01
 	_eye.y = _balloon_height
-	# The entry tangent can carry a redirected flight outside the
-	# clamped area mid-flight (edge-parallel and reverse hops
-	# alike); the balloon stays inside the grown bounds always.
-	_eye = _clamp_balloon_xz(_eye)
+	# No per-step clamp (review P2-2): entry, target and the
+	# redirect tangent's control point are all inside the grown
+	# bounds, so the curve itself never leaves them.
 	var d00 := 6.0 * u2 - 6.0 * u
 	var d10 := 3.0 * u2 - 4.0 * u + 1.0
 	var d01 := -6.0 * u2 + 6.0 * u
@@ -1177,14 +1213,16 @@ func handle_go_back() -> void:
 ## --- Telescope sub-mode (IV-E2) ---
 
 func _telescope_on() -> bool:
-	return _telescope != null and _telescope.active
+	# A freed telescope (disposal under a surviving explorer)
+	# reads as off everywhere; _ensure_telescope rebuilds it.
+	return _telescope != null and is_instance_valid(_telescope) and _telescope.active
 
 
 ## The one lazy SkyTelescope creation: discs/moons/faint stars are
 ## 3D instances inside the SubViewport world (under _vm.view), not
 ## under the explorer in the main tree.
 func _ensure_telescope() -> SkyTelescope:
-	if _telescope == null:
+	if _telescope == null or not is_instance_valid(_telescope):
 		_telescope = SkyTelescope.new(self)
 		_vm.view.add_child(_telescope)
 	return _telescope
@@ -1311,7 +1349,7 @@ func atlas_descriptor_by_id(id: String) -> Dictionary:
 
 ## The telescope node when built (tests/diagnostics), else null.
 func telescope() -> Node:
-	return _telescope
+	return _telescope if _telescope != null and is_instance_valid(_telescope) else null
 
 
 ## [lines] is a plain on/off toggle over the layer modes (the
@@ -1525,7 +1563,7 @@ func _apply_drag(relative: Vector2) -> void:
 ## Drops tracked pointers (focus loss, modal takeover): the mode
 ## stays, the gesture just ends.
 func cancel_pointer() -> void:
-	if _telescope != null:
+	if _telescope != null and is_instance_valid(_telescope):
 		_telescope.cancel_pointer()
 	_touches.clear()
 	_drag_pointer = -2

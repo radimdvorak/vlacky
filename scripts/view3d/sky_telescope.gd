@@ -188,6 +188,11 @@ var _explorer: Node
 var _pre_detail_target_id := ""
 var _prev_fov_deg := 60.0
 var _prev_moon_multiplier := 1.0
+## True while the suppression applied by open() (flags, Moon
+## texture + multiplier, star pixel size) still needs undoing;
+## the shared exit cleanup restores exactly what was applied
+## and nothing when the telescope never opened (review P2-3).
+var _sky_suppression_applied := false
 var _built := false
 var _built_kind := ""
 var _planet_shader: Shader
@@ -331,7 +336,20 @@ func eyepiece_texture() -> Texture2D:
 
 
 func _sky():
-	return _explorer._vm.view.astronomical_sky if _explorer != null and _explorer._vm != null and _explorer._vm.view != null else null
+	# Every hop validated (review P2-3): during disposal the
+	# explorer, the view mode or the view itself can already be
+	# freed while the telescope still asks - a freed hop reads
+	# as "no sky", never as an error.
+	if _explorer == null or not is_instance_valid(_explorer):
+		return null
+	var vm = _explorer._vm
+	if vm == null or not is_instance_valid(vm):
+		return null
+	var view = vm.view
+	if view == null or not is_instance_valid(view):
+		return null
+	var sky = view.astronomical_sky
+	return sky if sky != null and is_instance_valid(sky) else null
 
 
 func _state():
@@ -434,6 +452,7 @@ func open(target_override := "", field_override := -1.0) -> bool:
 		# Real view = true angular sizes: cancel the storybook
 		# Moon style scale (up to 4.375x) for the duration.
 		_prev_moon_multiplier = sky.moon_size_multiplier
+		_sky_suppression_applied = true
 		var moon_style := str(sky.state.moon_style) if sky.state != null else "C"
 		sky.moon_size_multiplier = _prev_moon_multiplier / AstronomicalSky.moon_style_scale(moon_style)
 		sky.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), vfov_for_field(field_deg))
@@ -448,8 +467,8 @@ func open(target_override := "", field_override := -1.0) -> bool:
 ## the explorer's pre-telescope FOV comes back. Big textures are
 ## released (nodes stay, hidden and texture-less).
 func close() -> void:
-	_restore_sky_background()
 	if not active:
+		_cleanup_sky_on_exit()
 		return
 	active = false
 	filter_state = "off"
@@ -461,19 +480,7 @@ func close() -> void:
 	_detail_from_atlas = false
 	cancel_pointer()
 	_explorer.fov_deg = _prev_fov_deg
-	var sky = _sky()
-	if sky != null:
-		sky.set_sun_suppressed(false)
-		sky.set_stars_suppressed(false)
-		sky.set_solar_suppressed(false)
-		sky.planets_suppressed = false
-		sky.constellation_art_suppressed = false
-		sky.constellation_lines_suppressed = false
-		sky.milkyway_suppressed = false
-		sky.set_moon_telescope_texture(false)
-		sky.moon_size_multiplier = _prev_moon_multiplier
-		sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
-		_refresh_sky_live(sky)
+	_cleanup_sky_on_exit()
 	_release_textures()
 	_hide_all()
 	if _explorer != null and _explorer.has_method("on_telescope_closed"):
@@ -602,7 +609,66 @@ func _restore_sky_background() -> void:
 	if _saved_env != null and is_instance_valid(_saved_env):
 		_saved_env.background_mode = _saved_bg_mode
 		_saved_env.background_color = _saved_bg_color
+		# A flat background can come back stale (review P3-4):
+		# while the telescope held the environment black, the
+		# world view may have applied a newer sample and cached
+		# it as done, so it would never rewrite the colour this
+		# restore just replaced with the older saved one.
+		# Invalidate its cache so the current colour is rewritten
+		# on the next sync. A restored sky background needs no
+		# rewrite: the sky material drives the colour.
+		if _saved_bg_mode != Environment.BG_SKY:
+			_invalidate_world_env_cache(_saved_env)
 	_saved_env = null
+
+
+## Drops the world view's environment-apply cache after a flat
+## background restore (review P3-4), only while the restored
+## Environment is still the view's own.
+func _invalidate_world_env_cache(env: Environment) -> void:
+	if _explorer == null or not is_instance_valid(_explorer):
+		return
+	var vm = _explorer._vm
+	if vm == null or not is_instance_valid(vm) or vm.view == null or not is_instance_valid(vm.view):
+		return
+	if vm.view.environment != env:
+		return
+	if vm.view.has_method("invalidate_environment_cache"):
+		vm.view.invalidate_environment_cache()
+
+
+## The ONE guarded sky cleanup shared by close() and final
+## disposal (review P2-3): restores the environment background
+## and lifts EVERY suppression open() put on a surviving sky -
+## Sun, stars, the solar dome, planets, constellation art and
+## lines, Milky Way, the Moon telescope texture and size
+## multiplier, and the star pixel size - then re-snaps the live
+## layers so they all show again. Safe on a freed sky/view
+## (skipped) and when the telescope never opened (only a saved
+## background, if any, is restored; the multiplier and pixel
+## size stay untouched). The renderer-resource rebuild
+## (_teardown via _check_renderer) deliberately does NOT use
+## this: it keeps the open view's suppression alive.
+func _cleanup_sky_on_exit() -> void:
+	_restore_sky_background()
+	var sky = _sky()
+	if sky == null:
+		return
+	sky.set_sun_suppressed(false)
+	sky.set_stars_suppressed(false)
+	sky.set_solar_suppressed(false)
+	sky.planets_suppressed = false
+	sky.constellation_art_suppressed = false
+	sky.constellation_lines_suppressed = false
+	sky.milkyway_suppressed = false
+	sky.set_moon_telescope_texture(false)
+	if _sky_suppression_applied:
+		_sky_suppression_applied = false
+		sky.moon_size_multiplier = _prev_moon_multiplier
+		if _explorer != null and is_instance_valid(_explorer) and _explorer._vm != null \
+				and _explorer._vm.viewport != null and is_instance_valid(_explorer._vm.viewport):
+			sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
+	_refresh_sky_live(sky)
 
 
 ## One Back step inside the telescope: a detail opened straight
@@ -978,8 +1044,12 @@ func _teardown() -> void:
 
 
 func _exit_tree() -> void:
-	# The detail rig hangs under the camera, not under this node: it
-	# must go with the telescope instead of leaking on the camera.
+	# Final disposal under a surviving sky: the same guarded
+	# cleanup as close() first (review P2-3), so no suppression
+	# or blackened background outlives the telescope. The detail
+	# rig hangs under the camera, not under this node: it must
+	# go with the telescope instead of leaking on the camera.
+	_cleanup_sky_on_exit()
 	_teardown()
 
 

@@ -1717,7 +1717,49 @@ func _sky_explorer_checks() -> void:
 		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
 			flight_bounds_ok = false
 	_check(flight_bounds_ok, "Redirected balloon flight stays inside the grown bounds (edge-parallel + reverse)")
+	# Tangent-limited redirect (review P2-2): a fast outward
+	# velocity at the bound retargeted across the world. The
+	# tangent is limited before the curve runs (its Bezier
+	# control point clamped), so every step stays inside AND
+	# step lengths stay continuous - the old per-step clamp
+	# pinned the outward axis exactly on the bound while the
+	# velocity still pointed out.
+	explorer._eye = Vector3(grown_bounds.end.x - 1.0, explorer._balloon_height, grown_bounds.position.y + 1.0)
+	explorer._balloon_from = explorer._eye
+	explorer._balloon_to = explorer._eye
+	explorer._balloon_flying = true
+	explorer._balloon_vel = Vector3(80.0, 0.0, 0.0)
+	explorer.start_balloon_flight(Vector3(grown_bounds.position.x + 1.0, 0.0, grown_bounds.end.y - 1.0))
+	var tangent_ok := true
+	var prev_tangent_eye: Vector3 = explorer._eye
+	var prev_tangent_step := 0.0
+	for i in 170:
+		explorer.update_camera(1.0 / 60.0)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			tangent_ok = false
+		var tangent_step: float = explorer._eye.distance_to(prev_tangent_eye)
+		prev_tangent_eye = explorer._eye
+		var tangent_left: float = Vector2(explorer._balloon_to.x - explorer._eye.x, explorer._balloon_to.z - explorer._eye.z).length()
+		if explorer._balloon_flying and tangent_left > 5.0 and (tangent_step < 0.001 or absf(explorer._eye.x - grown_bounds.end.x) < 0.0001 or absf(explorer._eye.z - grown_bounds.position.y) < 0.0001):
+			tangent_ok = false
+		if prev_tangent_step > 0.001 and tangent_step > prev_tangent_step * 4.0 + 0.02:
+			tangent_ok = false
+		prev_tangent_step = tangent_step
+	_check(tangent_ok, "Tangent-limited redirect stays inside with continuous steps (no axis pinning)")
 	explorer.update_camera(explorer._balloon_duration + 0.5)
+	# Entry clamp (review P2-2): an overview focus outside the
+	# grown bounds still starts the balloon inside them; the
+	# saved camera (the exact return pose) is not clamped.
+	var focus_home: Vector3 = view._focus
+	view._focus = Vector3(grown_bounds.end.x + 500.0, 0.0, grown_bounds.position.y - 300.0)
+	explorer.exit()
+	explorer.enter()
+	_check(grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)),
+		"Balloon entry XZ clamps into the grown bounds from an outside focus")
+	explorer.exit()
+	view._focus = focus_home
+	explorer.enter()
+	explorer.update_camera(0.0)
 	explorer.selected = {"id": "moon", "kind": "moon", "dir": Vector3.UP}
 	explorer.el_deg = -45.0
 	explorer.update_camera(0.0)
