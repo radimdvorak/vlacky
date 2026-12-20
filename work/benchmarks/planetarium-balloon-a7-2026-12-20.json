@@ -1,0 +1,51 @@
+{
+  "title": "Planetarium from a balloon + safe Sun: Galaxy Tab A7 performance measurement",
+  "date": "2026-12-20",
+  "revisions": {
+    "branch": "feature/planetarium-balloon @ 315695b4 (measurement APK built from this commit; content commit under test 118c9689)",
+    "main": "aa2d4c5193d1982a60ff4ea0126fa6981f7d1372 (origin/main at brief time; origin/main has since moved to ebd32991)"
+  },
+  "devices": ["Galaxy Tab A7 (SM-T500, serial R9TR30LB53J), Adreno 610, Compatibility renderer (shader path in app logic; device profile)"],
+  "method": "harness hitch_gameplay, fixture stress, realtime clock, 60 s measured per run, frame guard on (settled level 2 in every run), recorder threshold 40 ms. B scenes and the night baseline run WITH probes (probe overhead included, same for baseline); A runs use -HitchNoProbes (production frame cost). Benchmark installed with -KeepInstalled, never uninstalled, no pm clear. Pins: night 2026-01-15T21:00:00 phase night; day Sun 2026-06-21T10:00:00 phase day; eclipse run starts 2026-08-12T15:00:00 and jumps through the real atlas eclipse button; A regression pin 2026-06-21T16:30:00 (Sun alt about 17 deg, phase day) clear weather, vehicles moving (train distance identical 18442 units in all four cab runs). Six new harness scenarios added under experiments/view3d (commits eb02d85a, 315695b4), tuned on PC first. Stats below are whole 60 s windows (mean/p95/p99/max in ms, frames >= 40 ms).",
+  "harness_switches_added": ["SkyExplorer scenarios balloon_night, balloon_flight, sun_day, solar_filter, solar_eclipse, balloon_return (experiments/view3d/comparison.gd, benchmark.gd, tablet_entry.gd, both experiment scripts)"],
+  "tab_a7_new_scenes_branch": {
+    "b1_night_balloon_steady_then_down": {"mean_ms": 41.3, "p95_ms": 54.0, "p99_ms": 64.7, "max_ms": 106.8, "frames": 1454, "frames_ge_40ms": 718, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, balloon_eye_y 4.2, look down to -60 deg at 30 s"},
+    "b2_balloon_flight": {"mean_ms": 41.9, "p95_ms": 55.6, "p99_ms": 61.3, "max_ms": 89.5, "frames": 1433, "frames_ge_40ms": 774, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, 21 flights in the window"},
+    "b3_day_planetarium_sun": {"mean_ms": 40.5, "p95_ms": 51.2, "p99_ms": 56.9, "max_ms": 66.3, "frames": 1483, "frames_ge_40ms": 726, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, Sun selected at alt 55.2 deg"},
+    "b4_solar_filter": {"mean_ms": 38.2, "p95_ms": 42.6, "p99_ms": 46.6, "max_ms": 560.4, "frames": 1570, "frames_ge_40ms": 337, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, filter slide at 2 s, 304 detail on at 30 s and off at 48 s; long frames at 3.5 s (560 ms, H4 train.process) and 30.6 s (543 ms, H4, right after the 304 toggle)"},
+    "b5_solar_eclipse": {"mean_ms": 37.4, "p95_ms": 42.3, "p99_ms": 44.9, "max_ms": 57.3, "frames": 1606, "frames_ge_40ms": 353, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, routed eclipse-button tap to JD 2461266.0, filter on, 304 toggles fired"},
+    "b6_balloon_return": {"mean_ms": 45.2, "p95_ms": 58.6, "p99_ms": 77.4, "max_ms": 1981.0, "frames": 1327, "frames_ge_40ms": 752, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, exit 14 s (window max 53.5 ms), re-enter 16 s (window max 73.4 ms), season flip 38 s, rebuild frame 1981 ms at about 40 s (H3 view.sync), windows 35-45 s elevated, exit2 54 s"}
+  },
+  "tab_a7_baseline_main_night": {
+    "note": "Approximate B1 comparable: main has no steady-view scenario, so the old planetarium at eye height ran the continuous lookaround scenario, same night pin, same probes.",
+    "lookaround": {"mean_ms": 41.4, "p95_ms": 54.3, "p99_ms": 58.2, "max_ms": 95.6, "frames": 1448, "frames_ge_40ms": 793, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false}
+  },
+  "tab_a7_regression_abba_cab_daylight_noprobes": {
+    "a1_main": {"mean_ms": 37.6, "p95_ms": 44.4, "p99_ms": 53.7, "max_ms": 108.1, "frames": 1598, "frames_ge_40ms": 321, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a2_branch": {"mean_ms": 38.3, "p95_ms": 48.1, "p99_ms": 58.2, "max_ms": 284.4, "frames": 1566, "frames_ge_40ms": 372, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a3_branch": {"mean_ms": 37.4, "p95_ms": 43.6, "p99_ms": 53.5, "max_ms": 91.6, "frames": 1604, "frames_ge_40ms": 306, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a4_main": {"mean_ms": 37.1, "p95_ms": 43.5, "p99_ms": 53.5, "max_ms": 90.1, "frames": 1617, "frames_ge_40ms": 295, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "near_main": {"mean_ms": 36.3, "p95_ms": 41.1, "p99_ms": 44.8, "max_ms": 83.3, "frames": 1652, "frames_ge_40ms": 153, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false},
+    "near_branch": {"mean_ms": 36.6, "p95_ms": 41.5, "p99_ms": 45.5, "max_ms": 98.0, "frames": 1639, "frames_ge_40ms": 195, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false},
+    "verdict": "Within noise. Cab A/B/B/A: main mean of means 37.35 ms / P95 43.95 ms vs branch 37.85 / 45.85 (mean +1.3 %, P95 +4 %); the two branch runs alone span P95 43.6-48.1 ms, wider than the A-B delta. Near pair delta +0.3 ms mean. The branch's single 284 ms frame (A2, t=21.2 s) mirrors main's worst frame at the same deterministic sim moment (A1, 108 ms at t=21.0 s). Sun state: pinned daylight, Sun about 17 deg up in both revisions; whether it sat inside the cab frame varies with train heading and is not recorded per frame."
+  },
+  "longest_frames": [
+    "B6 season rebuild: 1981 ms at about 40 s (H3, view.sync dominant), 2 s after the in-window season flip at 38 s; the same rebuild class costs about 1128 ms on PC. Exit (14 s) and balloon re-entry (16 s) show no long frame (window maxima 53.5 ms and 73.4 ms).",
+    "B4 solar filter: 560 ms at 3.5 s (H4, train.process dominant; just after the filter slide) and 543 ms at 30.6 s (H4, right after the 304 detail toggle, texture switch).",
+    "A2 cab: 284 ms at 21.2 s, mirrored by main A1 108 ms at 21.0 s (same deterministic traffic event).",
+    "Steady planetarium/flight worst frames are traffic-simulation spikes (H1 traffic.process) of 57-107 ms, same class on the main baseline (95.6 ms)."
+  ],
+  "apk_sizes": {
+    "branch_315695b4": {"bytes": 140100059, "sha256": "bc18bba4d23ecae00118df97b9b5c2fe9a6ca138f10c95416301071855b530a0", "provenance": "verified (build record in run dir)"},
+    "main_aa2d4c51": {"bytes": 138105137, "sha256": "639e58dab1a1dd00c7abeca5366aeca09639c4338032ab99059ccbd251774752", "provenance": "verified (build record in run dir)"}
+  },
+  "limits": [
+    "The 40 ms P95 target is not met by the stress fixture on either revision (cab main P95 43.5-44.4 ms with NoProbes; planetarium scenes 42-59 ms with probes, guard already at level 2). The dominant cost is the live traffic simulation behind the view (H1 traffic.process), present before this branch; the branch adds no measurable cost on top (ABBA and near pair within noise, balloon night equals the main old-planetarium baseline). Reported as a finding; not fixed in this measurement stage.",
+    "B-scene absolute numbers include probe overhead; A runs are probe-free. Baseline-vs-B1 comparison is approximate (lookaround rotates continuously vs steady-then-down)."
+  ],
+  "gaps": [
+    "C smoke: benchmark app boots to its menu on the device and Android Back exits it to the launcher, but adb input tap/swipe did not activate the menu buttons in two attempts, so opening the planetarium, tapping a landscape destination and leaving via Back were not driven over adb. Real finger touch remains for the user.",
+    "PC tune viewport was the project window 1280x720 (frame guard 896x504), not 2000x1200; the PC runs only proved the scenarios execute. All numbers above are from the tablet.",
+    "Sun-in-frame during cab A runs not recorded per frame (identical daylight pin both revisions)."
+  ]
+}
