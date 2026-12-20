@@ -1222,16 +1222,20 @@ func _vehicle_drive_checks(view: ViewMode) -> void:
 				tiny_ok = false
 	_check(tiny_ok, "Wrapped bottom bar fits a 360x640 phone width with full train controls, no clipping or overlap (bounds %s)" % str(tiny_bounds))
 	_check(picker._drive.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._chase_button.visible and view._look_reset.visible, "All full train controls are visible on the wrapped 360 bar")
-	var row_tops := {}
-	for b in [picker._drive, view._turn_button, view._bird_button, view._chase_button]:
-		row_tops[roundi(b.get_global_rect().position.y)] = true
-	_check(row_tops.size() >= 2, "360 bar wraps into two rows (row tops %s)" % str(row_tops.keys()))
+	var upper_y: float = picker._drive.get_global_rect().get_center().y
+	var lower_y: float = view._bird_button.get_global_rect().get_center().y
+	_check(upper_y + 10.0 < lower_y and view._turn_button.get_global_rect().get_center().y + 10.0 < view._chase_button.get_global_rect().get_center().y, "360 bar wraps driving controls cleanly above pill and camera row (upper %.1f, lower %.1f)" % [upper_y, lower_y])
 	picker.open()
 	await process_frame
 	_check(picker.opened and not picker._panel.get_global_rect().intersects(picker._drive.get_global_rect()), "Picker shelf sits above the wrapped upper row, clear of _drive (panel %s, drive %s)" % [str(picker._panel.get_global_rect()), str(picker._drive.get_global_rect())])
-	var speed_before_picker_tap: int = _world.vehicle_speed_level(view.subject_id)
+	var stopped_before_picker_tap: bool = train.stopped
 	_tap(picker._panel.get_global_rect().position + Vector2(40, 24))
-	_check(_world.vehicle_speed_level(view.subject_id) == speed_before_picker_tap, "Tap inside the open picker does not start/stop the train via a stray drive hit")
+	_check(train.stopped == stopped_before_picker_tap, "Tap inside the open picker does not start/stop the train via a stray drive hit")
+	# Also verify open-panel hit priority directly even if _drive overlaps _panel.
+	var saved_drive_pos: Vector2 = picker._drive.position
+	picker._drive.position = picker._close.get_global_rect().position
+	_check(picker._button_at(picker._close.get_global_rect().get_center()) == picker._close, "Open picker panel wins hit-test priority over _drive even on overlap")
+	picker._drive.position = saved_drive_pos
 	picker.close()
 	root.size = wide_size
 	await process_frame
