@@ -831,6 +831,10 @@ function Test-PreflightSha {
     return [pscustomobject]@{ Status = 'PASS'; Detail = "$Label matches $Expected" }
 }
 
+# Release (default) user world path: derived from the base config/name only.
+# The .editor feature overrides in project.godot are intentionally ignored here,
+# so this keeps resolving the installed/exported game's real world.json even
+# though editor-binary runs use the development user dir below.
 function Get-ProjectUserWorldPath {
     param([string]$ProjectRoot = '.')
     if (-not $env:APPDATA) { return $null }
@@ -844,6 +848,28 @@ function Get-ProjectUserWorldPath {
     }
     if (-not $name) { return $null }
     return [IO.Path]::Combine($env:APPDATA, 'Godot', 'app_userdata', $name, 'world.json')
+}
+
+# Development user world path: runs with the Godot editor binary (`Godot --path .`,
+# `--editor`, headless `--script` tests/tools) opt in via the .editor feature
+# override (config/use_custom_user_dir.editor=true). Exported builds have no
+# editor feature, ignore the override and keep the release path above. A custom
+# Godot user dir is a plain folder directly under %APPDATA% (no Godot\app_userdata
+# prefix); see the upload-probe profile in tests/advanced_play_test.gd.
+function Get-ProjectDevUserWorldPath {
+    param([string]$ProjectRoot = '.')
+    if (-not $env:APPDATA) { return $null }
+    $projectFile = Join-Path $ProjectRoot 'project.godot'
+    if (-not (Test-Path -LiteralPath $projectFile -PathType Leaf)) { return $null }
+    try {
+        $text = [IO.File]::ReadAllText($projectFile, [Text.Encoding]::UTF8)
+    } catch { return $null }
+    $enabled = [regex]::Match($text, '(?m)^config/use_custom_user_dir\.editor=(\w+)')
+    $nameMatch = [regex]::Match($text, '(?m)^config/custom_user_dir_name\.editor="([^"]+)"')
+    if (-not $enabled.Success -or $enabled.Groups[1].Value -ne 'true' -or -not $nameMatch.Success) { return $null }
+    $devName = $nameMatch.Groups[1].Value
+    if (-not $devName -or $devName -match '[\\/:]') { return $null }
+    return [IO.Path]::Combine($env:APPDATA, $devName, 'world.json')
 }
 
 function Get-UserWorldState {

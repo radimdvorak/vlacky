@@ -388,6 +388,25 @@ try {
     $resolvedWorld = Get-ProjectUserWorldPath -ProjectRoot $fakeProject
     Assert-E5 ($resolvedWorld -and (Split-Path -Leaf $resolvedWorld) -eq 'world.json' -and $resolvedWorld -match 'Godot[\\/]app_userdata[\\/]E5Fixture[\\/]world\.json$') 'Project user:// world path must resolve from config/name.'
 
+    # --- development user:// separation (.editor override in project.godot) ---
+    $devFixtureProject = Join-Path $tempRoot 'devworld-project'
+    New-Item -ItemType Directory -Path $devFixtureProject | Out-Null
+    [IO.File]::WriteAllText((Join-Path $devFixtureProject 'project.godot'), "config_version=5`n[application]`nconfig/name=`"E5Fixture`"`nconfig/use_custom_user_dir=false`nconfig/custom_user_dir_name=`"E5Fixture`"`nconfig/use_custom_user_dir.editor=true`nconfig/custom_user_dir_name.editor=`"E5Fixture-dev`"`n", [Text.UTF8Encoding]::new($true))
+    Assert-E5 (-not (Get-ProjectDevUserWorldPath -ProjectRoot $fakeProject)) 'A project without the .editor override must have no development user world path.'
+    $resolvedDevWorld = Get-ProjectDevUserWorldPath -ProjectRoot $devFixtureProject
+    Assert-E5 ($resolvedDevWorld -and (Split-Path -Leaf $resolvedDevWorld) -eq 'world.json' -and $resolvedDevWorld -match 'E5Fixture-dev[\\/]world\.json$' -and $resolvedDevWorld -notmatch 'app_userdata') 'Development user world path must sit directly under %APPDATA% in the .editor custom dir.'
+    Assert-E5 ((Get-ProjectUserWorldPath -ProjectRoot $devFixtureProject) -match 'Godot[\\/]app_userdata[\\/]E5Fixture[\\/]world\.json$') 'Release user world path must stay the config/name default even when a .editor override exists.'
+    $repoProjectRoot = Split-Path -Parent $PSScriptRoot
+    $repoProjectText = [IO.File]::ReadAllText((Join-Path $repoProjectRoot 'project.godot'), [Text.Encoding]::UTF8)
+    Assert-E5 ($repoProjectText -match '(?m)^config/use_custom_user_dir=false') 'Release default must stay use_custom_user_dir=false (today''s path without any development marker).'
+    Assert-E5 ($repoProjectText -notmatch '(?m)^config/use_custom_user_dir=true') 'Base config/use_custom_user_dir must never be true; development opts in via .editor only.'
+    Assert-E5 ($repoProjectText -match '(?m)^config/use_custom_user_dir\.editor=true') 'Development override config/use_custom_user_dir.editor=true is required.'
+    Assert-E5 ($repoProjectText.Contains('config/custom_user_dir_name.editor="Vláčky-dev"')) 'Development custom user dir name must be Vláčky-dev.'
+    $repoReleaseWorld = Get-ProjectUserWorldPath -ProjectRoot $repoProjectRoot
+    Assert-E5 ($repoReleaseWorld -and $repoReleaseWorld -match 'Godot[\\/]app_userdata[\\/]Vláčky[\\/]world\.json$') 'Installed game world path must remain %APPDATA%\Godot\app_userdata\Vláčky\world.json.'
+    $repoDevWorld = Get-ProjectDevUserWorldPath -ProjectRoot $repoProjectRoot
+    Assert-E5 ($repoDevWorld -and $repoDevWorld -match '[\\/]Vláčky-dev[\\/]world\.json$' -and $repoDevWorld -ne $repoReleaseWorld) 'Development world path must be the separate Vláčky-dev dir.'
+
     # --- measurement preservation helper ---
     $preserve = Join-Path $PSScriptRoot 'preserve-measurement.ps1'
     $repoFixture = Join-Path $tempRoot 'repo-fixture'
