@@ -222,7 +222,7 @@ static func run(tree: SceneTree, world, check: Callable) -> void:
 	_touch_button(tree, updater.panel._primary)
 	check.call(updater.state == "ready" and launches.is_empty() and exits.is_empty(), "Failed world save blocks Windows Installer and game exit")
 	check.call(updater.panel._message.text == "Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Real write failure keeps the disk-space advice")
-	for temporary in [ERR_BUSY, ERR_INVALID_DATA, ERR_UNAVAILABLE]:
+	for temporary in [ERR_BUSY, ERR_INVALID_DATA, ERR_UNAVAILABLE, ERR_FILE_CORRUPT]:
 		updater.save_before_install = func(): return temporary
 		_touch_button(tree, updater.panel._primary)
 		check.call(updater.state == "ready" and launches.is_empty() and exits.is_empty() and updater.panel._message.text == "Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.", "Temporary save failure blocks without disk-space advice")
@@ -338,6 +338,9 @@ static func _blocked_world(tree: SceneTree, path: String):
 	blocked.audio_settings_path = path.get_base_dir().path_join("audio.cfg")
 	blocked.graphics_settings_path = path.get_base_dir().path_join("graphics.cfg")
 	blocked.android_import_source = ""
+	# Never touch the real user:// upload state or start update checks.
+	blocked.uploader_enabled = false
+	blocked.automatic_updates_enabled = false
 	tree.root.add_child(blocked)
 	await tree.process_frame
 	await tree.process_frame
@@ -419,7 +422,8 @@ static func _blocked_save_checks(tree: SceneTree, check: Callable, payload: Pack
 	windows3.cache_directory = corrupt_dir.path_join("updates")
 	var launches3: Array = []
 	var exits3: Array = []
-	windows3.launch = func(executable, arguments): launches3.append([executable, arguments]); return 123
+	var launch3_control := [123]
+	windows3.launch = func(executable, arguments): launches3.append([executable, arguments]); return launch3_control[0]
 	updater3.close_after_install = func(): exits3.append(true)
 	windows3.request = func(_url): return OK
 	updater3.state = "available"
@@ -434,8 +438,14 @@ static func _blocked_save_checks(tree: SceneTree, check: Callable, payload: Pack
 	updater3.show_updates()
 	_touch_button(tree, updater3.panel._primary)
 	check.call(updater3.state == "ready" and launches3.is_empty() and exits3.is_empty() and updater3.panel._message.text == warning, "Dismissal resets the blocked confirmation")
+	launch3_control[0] = -1
 	_touch_button(tree, updater3.panel._primary)
-	check.call(updater3.state == "install" and launches3.size() == 1 and exits3.size() == 1, "Confirmed corrupt world installs exactly once after dismissal")
+	check.call(updater3.state == "ready" and launches3.size() == 1 and exits3.is_empty() and updater3.panel._message.text == "Instalátor se nepodařilo spustit. Zkuste to znovu.", "Failed installer launch keeps the game open for retry")
+	_touch_button(tree, updater3.panel._primary)
+	check.call(updater3.state == "ready" and launches3.size() == 1 and exits3.is_empty() and updater3.panel._message.text == warning, "Failed launch clears the blocked confirmation so the next press warns again")
+	launch3_control[0] = 123
+	_touch_button(tree, updater3.panel._primary)
+	check.call(updater3.state == "install" and launches3.size() == 2 and exits3.size() == 1, "Confirmed corrupt world installs after the failed launch retry")
 	check.call(FileAccess.get_file_as_bytes(corrupt_path) == corrupt_bytes and FileAccess.get_file_as_bytes(corrupt_path + ".bak") == corrupt_backup, "Blocked corrupt install leaves both files byte-identical")
 	windows3._launched = false
 	windows3._cleanup()
@@ -468,5 +478,74 @@ static func _blocked_save_checks(tree: SceneTree, check: Callable, payload: Pack
 	check.call(updater4.state == "install" and fake.installs == 1 and fake.permissions == 1 and updater4.panel._message.text == "Původní svět zůstává zachovaný. Dokončete instalaci v dialogu Androidu.", "Blocked Android installs after permission without a second warning")
 	check.call(FileAccess.get_file_as_bytes(android_path) == android_bytes and FileAccess.get_file_as_bytes(android_path + ".bak") == android_backup, "Blocked Android install leaves both files byte-identical")
 	updater4._automatic_timer.stop()
+	await Support.dispose_world(tree, blocked_world, 0.05)
+	# The world becomes newer during play (written by a newer copy while
+	# this one runs); recovering the valid file clears the confirmation.
+	var midplay_dir := directory.path_join("midplay")
+	DirAccess.make_dir_absolute(midplay_dir)
+	var midplay_path := midplay_dir.path_join("world.json")
+	blocked_world = await _blocked_world(tree, midplay_path)
+	check.call(not blocked_world._save_blocked and blocked_world._save_world() == OK, "Mid-play world starts unblocked and saves")
+	blocked_world._pan_world(Vector2(10, 5))
+	check.call(blocked_world._save_world() == OK and FileAccess.file_exists(midplay_path + ".bak"), "Mid-play world has a backup before the newer format appears")
+	var valid_bytes := FileAccess.get_file_as_bytes(midplay_path)
+	var updater5 = blocked_world._updater
+	updater5.native = null
+	updater5.platform = "Windows"
+	updater5.newest = {"version": "0.3.0", "size": 12345678, "notes": "Novinky.", "windows": artifact}
+	var windows5 = updater5._windows
+	windows5.cache_directory = midplay_dir.path_join("updates")
+	var launches5: Array = []
+	var exits5: Array = []
+	var launch5_control := [123]
+	windows5.launch = func(executable, arguments): launches5.append([executable, arguments]); return launch5_control[0]
+	updater5.close_after_install = func(): exits5.append(true)
+	windows5.request = func(_url): return OK
+	updater5.state = "available"
+	updater5.show_updates()
+	_touch_button(tree, updater5.panel._primary)
+	_write(windows5._partial, payload)
+	windows5._completed(HTTPRequest.RESULT_SUCCESS, 200, PackedStringArray(), PackedByteArray())
+	check.call(updater5.state == "ready", "Mid-play update reaches ready before the file changes")
+	var future_bytes := ("{\"version\":%d,\"marker\":\"midplay\"}" % (Store.VERSION + 1)).to_utf8_buffer()
+	_write(midplay_path, future_bytes)
+	check.call(blocked_world.has_method("save_blocked_reason") and blocked_world.save_blocked_reason() == "newer_format", "World turned newer during play reports newer_format")
+	_touch_button(tree, updater5.panel._primary)
+	check.call(updater5.state == "ready" and launches5.is_empty() and exits5.is_empty() and updater5.panel._message.text == warning, "Mid-play newer format first Instalovat only warns")
+	_write(midplay_path, valid_bytes)
+	launch5_control[0] = -1
+	_touch_button(tree, updater5.panel._primary)
+	check.call(updater5.state == "ready" and launches5.size() == 1 and exits5.is_empty(), "Recovered valid world proceeds to install without warning")
+	_write(midplay_path, future_bytes)
+	var midplay_backup := FileAccess.get_file_as_bytes(midplay_path + ".bak")
+	_touch_button(tree, updater5.panel._primary)
+	check.call(updater5.state == "ready" and launches5.size() == 1 and exits5.is_empty() and updater5.panel._message.text == warning, "Recovery to unblocked cleared the blocked confirmation")
+	launch5_control[0] = 123
+	_touch_button(tree, updater5.panel._primary)
+	check.call(updater5.state == "install" and launches5.size() == 2 and exits5.size() == 1, "Mid-play newer format installs once after re-confirming")
+	check.call(FileAccess.get_file_as_bytes(midplay_path) == future_bytes and FileAccess.get_file_as_bytes(midplay_path + ".bak") == midplay_backup, "Mid-play blocked install leaves newer primary and backup byte-identical")
+	windows5._launched = false
+	windows5._cleanup()
+	updater5._automatic_timer.stop()
+	await Support.dispose_world(tree, blocked_world, 0.05)
+	# A real write failure (target directory does not exist) keeps the
+	# disk-space advice and blocks the installer.
+	var writefail_dir := directory.path_join("writefail")
+	DirAccess.make_dir_absolute(writefail_dir)
+	var writefail_path := writefail_dir.path_join("world.json")
+	blocked_world = await _blocked_world(tree, writefail_path)
+	var updater6 = blocked_world._updater
+	updater6.native = null
+	updater6.platform = "Windows"
+	updater6.newest = {"version": "0.3.0", "size": 12345678, "notes": "Novinky.", "windows": artifact}
+	var launches6: Array = []
+	updater6._windows.launch = func(executable, arguments): launches6.append([executable, arguments]); return 123
+	updater6.close_after_install = func(): launches6.append("closed")
+	blocked_world.save_path = writefail_dir.path_join("missing/world.json")
+	updater6.state = "download"
+	updater6._native_event("ready", "Aktualizace je připravena. Instalace uloží kolejiště a zavře hru.")
+	_touch_button(tree, updater6.panel._primary)
+	check.call(updater6.state == "ready" and launches6.is_empty() and updater6.panel._message.text == "Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Real write failure blocks with the disk-space advice")
+	updater6._automatic_timer.stop()
 	await Support.dispose_world(tree, blocked_world, 0.05)
 	_remove_tree(directory)

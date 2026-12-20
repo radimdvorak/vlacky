@@ -26,10 +26,12 @@ var _body := PackedByteArray()
 var _manual := false
 var _last_check := -INTERVAL
 var _automatic_timer: Timer
-## The player confirmed installing even though saving is impossible. Kept
-## across the Android permission round trip; _dismiss and a new download
-## clear it, so a later install asks again.
-var _blocked_confirmed := false
+## The blocked-save reason the player confirmed installing despite, or ""
+## when nothing is confirmed. Kept across the Android permission round
+## trip for the same reason; _dismiss, a new download, a press that finds
+## saving possible again, a failed installer launch and reopening a ready
+## panel clear it, so any later install asks again.
+var _blocked_confirmed_reason := ""
 
 
 func _ready() -> void:
@@ -176,6 +178,13 @@ func _save_blocked_reason() -> String:
 	return ""
 
 
+## An autosave worker may still be writing; the install decision (and the
+## installer itself) must only start once it has been joined.
+func _finish_save_job() -> void:
+	if world is Node and world.has_method("finish_save_job"):
+		world.call("finish_save_job")
+
+
 func _offer() -> void:
 	var notes: String = newest.notes.left(140)
 	if native != null:
@@ -195,35 +204,45 @@ func _accept() -> void:
 			else: panel.show_status("Vydání se nepodařilo otevřít v prohlížeči.", "Zkusit znovu")
 			return
 		state = "download"
-		_blocked_confirmed = false
+		_blocked_confirmed_reason = ""
 		panel.show_status("Stahuji verzi %s… 0 %%" % newest.version, "", "Zrušit")
 		if native != null: native.download(newest.url, newest.version, int(newest.version_code), newest.sha256, int(newest.size))
 		else: _windows.download(newest.windows, newest.version)
 	elif state in ["ready", "permission"]:
 		world._cancel_interaction()
+		_finish_save_job()
 		var blocked := _save_blocked_reason()
 		if blocked != "":
 			# Saving can never succeed in this run, so retrying to save
 			# would dead-end the very update that may fix it. The stored
-			# world stays untouched; ask once, then install without it.
-			if not _blocked_confirmed:
-				_blocked_confirmed = true
+			# world stays untouched; ask once per reason, then install
+			# without it. The confirmation survives only the Android
+			# permission round trip (state "permission", same reason).
+			if _blocked_confirmed_reason != blocked:
+				_blocked_confirmed_reason = blocked
 				panel.show_status("Kolejiště teď nejde uložit. Původní svět zůstává zachovaný, ale nové změny se neuloží.\nInstalovat aktualizaci přesto?", "Instalovat", "Později")
 				return
 		else:
+			# Saving works again (or never was blocked): a confirmation
+			# from an earlier blocked press must not carry over.
+			_blocked_confirmed_reason = ""
 			var save_error: Error = save_before_install.call()
 			if save_error != OK:
-				if save_error in [ERR_CANT_CREATE, ERR_CANT_OPEN]:
-					panel.show_status("Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Zkusit znovu")
-				else:
+				# Only the known non-storage results are temporary; every
+				# other failure came from writing the file itself.
+				if save_error in [ERR_BUSY, ERR_UNAVAILABLE, ERR_INVALID_DATA, ERR_FILE_CORRUPT]:
 					panel.show_status("Kolejiště se nepodařilo uložit. Instalace zatím nepokračuje.", "Zkusit znovu")
+				else:
+					panel.show_status("Kolejiště se nepodařilo uložit. Před instalací zkuste uvolnit místo a uložení zopakovat.", "Zkusit znovu")
 				return
 		if native == null:
 			world.set_simulation_paused(true)
 			if _windows.install() == OK:
 				state = "install"
 				close_after_install.call()
-			elif state == "ready": panel.show_status("Instalátor se nepodařilo spustit. Zkuste to znovu.", "Instalovat", "Později")
+			else:
+				_blocked_confirmed_reason = ""
+				if state == "ready": panel.show_status("Instalátor se nepodařilo spustit. Zkuste to znovu.", "Instalovat", "Později")
 			return
 		if not native.can_install():
 			state = "permission"
@@ -253,7 +272,7 @@ func _native_event(event: String, message: String) -> void:
 
 
 func _dismiss() -> void:
-	_blocked_confirmed = false
+	_blocked_confirmed_reason = ""
 	if state == "download":
 		state = "cancelling"
 		if native != null: native.cancel_download()
@@ -275,7 +294,14 @@ func show_updates() -> void:
 	world._cancel_interaction()
 	world._toolbar.close_menus()
 	if state == "available": _offer()
-	elif state in ["ready", "permission"]: panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
+	elif state == "ready":
+		# Reopening a ready panel is a fresh decision; an old blocked
+		# confirmation must not silently carry into it. State
+		# "permission" keeps its confirmation: returning from the
+		# Android settings round trip must not warn a second time.
+		_blocked_confirmed_reason = ""
+		panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
+	elif state == "permission": panel.show_status("Aktualizace je připravena k instalaci.", "Instalovat", "Později")
 	else: check(true)
 
 

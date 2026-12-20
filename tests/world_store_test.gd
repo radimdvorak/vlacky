@@ -522,6 +522,13 @@ func _run() -> void:
 	_world._pan_world(Vector2(10, 5))
 	_check(_world._save_world() == OK and FileAccess.file_exists(midrun_path + ".bak"), "Second save creates backup for mid-run checks")
 	_check(_world.has_method("save_blocked_reason") and _world.save_blocked_reason() == "", "Normal world does not report permanently blocked saving")
+	_world._pan_world(Vector2(20, 10))
+	_world._autosave_world()
+	_check(_world._save_job.active(), "Autosave worker is in flight before the join")
+	_check(_world.has_method("finish_save_job"), "World exposes finish_save_job for the updater join")
+	if _world.has_method("finish_save_job"):
+		_world.finish_save_job()
+	_check(not _world._save_job.active() and Store.load_world(midrun_path).status == "loaded", "finish_save_job joins the in-flight autosave")
 	var midrun_backup := FileAccess.get_file_as_bytes(midrun_path + ".bak")
 	var future_text := "{\"version\":%d}" % (Store.VERSION + 1)
 	_write_text(midrun_path, future_text)
@@ -529,6 +536,21 @@ func _run() -> void:
 	_world._pan_world(Vector2(10, 5))
 	_check(_world._save_world() == ERR_UNAVAILABLE, "Newer format on disk refuses overwrite with ERR_UNAVAILABLE")
 	_check(FileAccess.get_file_as_string(midrun_path) == future_text and FileAccess.get_file_as_bytes(midrun_path + ".bak") == midrun_backup, "Refused save leaves newer primary and backup untouched")
+	var store_probe = Store.new()
+	for scenario in ["missing", "corrupt", "valid"]:
+		var bak_path := _directory.path_join("future-bak-%s.json" % scenario)
+		var future_bak := "{\"version\":%d,\"marker\":\"backup\"}" % (Store.VERSION + 1)
+		if scenario != "missing":
+			_write_text(bak_path, "invalid")
+		_write_text(bak_path + ".bak", future_bak if scenario != "valid" else Store.encode(expected))
+		var expected_reason := "" if scenario == "valid" else "newer_format"
+		_check(store_probe.has_method("blocked_save_reason") and str(store_probe.call("blocked_save_reason", bak_path)) == expected_reason, "Backup precedence with %s primary reports %s" % [scenario, expected_reason])
+		var bak_save_error := Store.save_world(bak_path, expected)
+		if scenario == "valid":
+			_check(bak_save_error == OK and Store.load_world(bak_path).status == "loaded", "Valid same-format backup still allows the recovery save")
+		else:
+			_check(bak_save_error == ERR_UNAVAILABLE and FileAccess.get_file_as_string(bak_path + ".bak") == future_bak, "Newer backup refuses the save and stays untouched")
+			_check(FileAccess.file_exists(bak_path) == (scenario == "corrupt"), "Refused save over newer backup creates no fresh primary")
 	_check(Store.save_world(_directory.path_join("missing/world.json"), expected) != OK, "Write failure reports error instead of success")
 	_check(Store.load_world(path).status == "loaded", "Failure elsewhere cannot damage existing world")
 
