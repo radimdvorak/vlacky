@@ -1898,6 +1898,9 @@ func _symmetric_reach_and_step_off() -> void:
 	walks.set_process(false)
 	_check(walks._approach_clear(Vector2(400, 400), Vector2(400, 470), stranded, park), "A figure on a road may step off to a nearby footpath")
 	_check(not walks._approach_clear(Vector2(400, 400), Vector2(620, 400), stranded, park), "A figure on a road may not walk along it to a point on the road")
+	_check(not walks._approach_clear(Vector2(400, 429), Vector2(400, 360), stranded, park), "A figure near one road edge may not cross the whole road to the other side")
+	_check(not walks._approach_clear(Vector2(400, 400), Vector2(520, 470), stranded, park), "A figure on a road may not leave it lengthwise at a shallow angle")
+	_check(walks._approach_clear(Vector2(400, 400), Vector2(430, 460), stranded, park), "A figure on a road may step off it diagonally to the nearest side")
 	_check(not walks._goal_link_clear(Vector2(400, 400), Vector2(400, 470), stranded, {}, park), "A goal link from a road stays strict")
 	_check(walks.start(stranded), "A figure dropped on the road sets off along the nearby footpath")
 	var road_samples := _walk_samples(stranded, func() -> bool: return stranded.get_parent() == park)
@@ -1910,6 +1913,7 @@ func _symmetric_reach_and_step_off() -> void:
 	walks.set_process(false)
 	_check(walks._approach_clear(Vector2(400, 400), Vector2(400, 470), on_rail), "A figure on a rail may step off to nearby ground")
 	_check(not walks._approach_clear(Vector2(400, 400), Vector2(620, 400), on_rail), "A figure on a rail may not walk along it to a point on the rail")
+	_check(not walks._approach_clear(Vector2(400, 418), Vector2(400, 355), on_rail), "A figure near one rail edge may not cross the whole rail bed")
 
 
 func _play_waits_for_footpath_home() -> void:
@@ -2371,6 +2375,26 @@ func _yard_entrance_walks() -> void:
 	_check(placed_yard.can_place(), "A placed garden with a footpath through its gate stands valid")
 	placed_yard.rotation = PI / 2.0
 	_check(not placed_yard.can_place(), "Turning a garden so its fence crosses a footpath is refused")
+	# Turning sheds no footpath, so none is skipped: a footpath along the new
+	# front fence is refused even though it starts right at the new gate
+	# (where a laying stem of the turned yard would start).
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var turned_yard = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	turned_yard.rotation = PI / 4.0
+	_world._walkways.paths.append(PackedVector2Array([turned_yard.to_global(Vector2(0, 104)), turned_yard.to_global(Vector2(40, 104))]))
+	_world._walkways.refresh()
+	_check(not turned_yard.can_place(), "Turning a garden across a footpath along its new front fence is refused, even starting at the new gate")
+	# The gate posts overhang the fence line: a footpath across a post just
+	# past the bucket edge beyond the fence must still be found.
+	await _fresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(600, 129), Vector2(660, 129)])])
+	var post_probe := Main.Garden.new()
+	post_probe.world = _world
+	post_probe.position = Vector2(600, 23)
+	_world.add_child(post_probe)
+	_check(not post_probe.can_place(), "A footpath across the overhanging gate post just past a bucket edge is refused")
 
 
 func _walking_arrival_safety() -> void:
@@ -3307,6 +3331,22 @@ func _walkway_graph_regressions() -> void:
 		PackedVector2Array([Vector2(413, 600), Vector2(600, 660)]),
 	])
 	_check(walks.route(Vector2(210, 600), Vector2(590, 660), 20.0, 20.0).is_empty(), "Ends wider than a ribbon width apart join only when both run on towards each other")
+	# A closer parallel neighbour the end merely passes must not suppress the
+	# real T join beyond it: eligibility is judged before distance.
+	walks.replace([
+		PackedVector2Array([Vector2(200, 300), Vector2(800, 300)]),
+		PackedVector2Array([Vector2(500, 308), Vector2(500, 500)]),
+		PackedVector2Array([Vector2(504, 200), Vector2(504, 460)]),
+	])
+	_check(Array(walks._nodes).any(func(node: Vector2) -> bool: return node.distance_to(Vector2(500, 300)) < 0.05), "A T end joins the perpendicular stroke beyond a closer parallel neighbour")
+	_check(not walks.route(Vector2(500, 490), Vector2(210, 300), 20.0, 20.0).is_empty(), "The branch reaches the horizontal stroke past the parallel neighbour")
+	# A dense row of near-miss T ends joins within the reported budget.
+	var dense_paths: Array = [PackedVector2Array([Vector2(100, 300), Vector2(1200, 300)])]
+	for i in 60:
+		var stub_x := 140.0 + i * 18.0
+		dense_paths.append(PackedVector2Array([Vector2(stub_x, 292), Vector2(stub_x, 200)]))
+	walks.replace(dense_paths)
+	_check(walks.graph_intersection_checks <= Walkways.MAX_INTERSECTION_CHECKS and not walks.route(Vector2(140, 210), Vector2(1100, 300), 20.0, 20.0).is_empty(), "A dense row of near-miss T ends joins within the reported intersection budget")
 
 
 func _walkway_limits() -> void:
@@ -3332,6 +3372,7 @@ func _walkway_limits() -> void:
 	started = Time.get_ticks_msec()
 	walks.replace(dense)
 	_check(Time.get_ticks_msec() - started < 3000 and walks._nodes.size() <= Walkways.MAX_GRAPH_NODES, "A dense pile of overlapping strokes hits the intersection budget quickly")
+	_check(walks.graph_intersection_checks <= Walkways.MAX_INTERSECTION_CHECKS + 1, "The T-join scan adds no checks past the exhausted intersection budget on a dense pile")
 
 
 ## Exact cell walks of the footpath (Walkways) and crossing (CrossingRules) DDA: order,

@@ -780,38 +780,44 @@ func _build_graph() -> void:
 						_add_cut(cuts[b], _parameter(at, b0, b1), pair, b0, b1)
 	# Ends that stop a ribbon's width short of another stroke: the finger meant
 	# a T join, but the stroke ends before touching. Project the end onto the
-	# nearest segment of a different stroke within TOUCH_LINK and pair the cut
-	# with the end's own node, unless the short link runs over a lake. Only
-	# ends join this way, so parallel mid-course segments stay apart.
+	# nearest eligible segment of a different stroke within TOUCH_LINK and
+	# pair the cut with the end's own node. Eligibility (the stroke runs
+	# towards the segment, the short link stays out of a lake) is judged
+	# before ranking by distance, so a closer parallel neighbour the end
+	# merely passes cannot suppress the real T join beyond it. Only ends join
+	# this way, so parallel mid-course segments stay apart. The scan counts
+	# against the same intersection budget as the exact phase above.
 	for path_index in paths.size():
-		if pair_count >= MAX_INTERSECTION_PAIRS: break
+		if budget_hit or pair_count >= MAX_INTERSECTION_PAIRS: break
 		var end_points: PackedVector2Array = paths[path_index]
 		if end_points.size() < 2: continue
 		for vertex in [0, end_points.size() - 1]:
-			if pair_count >= MAX_INTERSECTION_PAIRS: break
+			if budget_hit or pair_count >= MAX_INTERSECTION_PAIRS: break
 			var end_point: Vector2 = end_points[vertex]
+			var neighbour: Vector2 = end_points[1] if vertex == 0 else end_points[end_points.size() - 2]
+			var outward := end_point - neighbour
+			if outward.length_squared() < 0.000001: continue
 			var best_id := -1
 			var best_point := Vector2.INF
 			var best_distance := TOUCH_LINK
 			for id in candidates(end_point - Vector2.ONE * TOUCH_LINK, end_point + Vector2.ONE * TOUCH_LINK):
+				if intersection_checks >= MAX_INTERSECTION_CHECKS:
+					budget_hit = true
+					break
+				intersection_checks += 1
 				if _segment_paths[id] == path_index: continue
 				var seg_a := _segment_points[id * 2]
 				var seg_b := _segment_points[id * 2 + 1]
 				var closest := Geometry2D.get_closest_point_to_segment(end_point, seg_a, seg_b)
 				var distance := closest.distance_to(end_point)
-				if distance <= best_distance and distance > NODE_MERGE_DISTANCE:
-					best_distance = distance
-					best_id = id
-					best_point = closest
+				if distance > best_distance or distance <= NODE_MERGE_DISTANCE: continue
+				if (closest - end_point).dot(outward) <= 0.0: continue
+				if crosses_lake(PackedVector2Array([end_point, closest])): continue
+				if world != null and world._streams != null and (world._streams.lake_at(closest) or world._streams.lake_at(end_point)): continue
+				best_distance = distance
+				best_id = id
+				best_point = closest
 			if best_id < 0: continue
-			# The stroke must run towards the segment it nearly touches: an end
-			# sliding along a diverging neighbour it merely passes is no join.
-			var neighbour: Vector2 = end_points[1] if vertex == 0 else end_points[end_points.size() - 2]
-			var outward := end_point - neighbour
-			if outward.length_squared() < 0.000001: continue
-			if (best_point - end_point).dot(outward) <= 0.0: continue
-			if crosses_lake(PackedVector2Array([end_point, best_point])): continue
-			if world != null and world._streams != null and (world._streams.lake_at(best_point) or world._streams.lake_at(end_point)): continue
 			var touch_pair := pair_count
 			pair_count += 1
 			var target_a := _segment_points[best_id * 2]

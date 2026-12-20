@@ -20,6 +20,12 @@ const REACH_GROUNDS_PLACE := 150.0
 ## No fence point of a garden or playground lies farther than this from its centre.
 const YARD_REACH := 240.0
 const REACH_APPROACH := 240.0
+## Stepping off a road or rail the figure stands on: at most this far from
+## where it stands may still count as leaving it (the road half-width plus a
+## diagonal tolerance; the rail bed half plus a margin), so neither the whole
+## road width nor a lengthwise walk along it passes as an exit.
+const START_EXIT_ROAD := 42.0
+const START_EXIT_RAIL := 27.0
 const WALK_SPEED := 70.0
 const Boat := preload("res://scripts/boat.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
@@ -435,9 +441,11 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 	var exited_start := false
 	# A figure dropped on a road or rail may step off it onto a nearby footpath:
 	# samples are allowed while it is still leaving the road or rail it starts
-	# in, and once a sample is clear, re-entering any road or rail is refused.
-	# The target must not itself be on a road or rail, and goal links and
-	# step-asides (full) keep the strict check.
+	# in, up to START_EXIT_ROAD/RAIL from where it stands (never across the
+	# whole width or lengthwise along it), and once a sample is clear,
+	# re-entering any road or rail is refused. The target must not itself be
+	# on a road or rail, and goal links and step-asides (full) keep the strict
+	# check.
 	var may_leave_start := false
 	var start_on_road := false
 	var start_on_rail := false
@@ -452,12 +460,15 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 		var point := from.lerp(to, float(i) / steps)
 		if world._streams.near_water(point): return false
 		if short_pier_link: continue
+		var travelled := distance * float(i) / steps
 		if world._roads.near_road(point):
 			if not (may_leave_start and start_on_road and not exited_start_road): return false
+			if travelled > START_EXIT_ROAD: return false
 		elif start_on_road:
 			exited_start_road = true
 		if landscape.near_rail(point, world.Track.BED_HALF):
 			if not (may_leave_start and start_on_rail and not exited_start_rail): return false
+			if travelled > START_EXIT_RAIL: return false
 		elif start_on_rail:
 			exited_start_rail = true
 		for feature in world._features:

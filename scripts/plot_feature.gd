@@ -24,8 +24,10 @@ func can_place() -> bool:
 
 ## Whether an existing footpath segment crosses this yard's fence outside the
 ## gate opening, at the placement now posed. Only segments near the fence are
-## asked (through the walkway buckets); the footpath shed by a move of this
-## yard is ignored, like in assisted placement.
+## asked (through the walkway buckets), grown past the gate posts that
+## overhang the fence line. Only the footpath a move of this yard will shed
+## on commit is ignored (like in assisted placement); a rotation sheds
+## nothing, so no footpath is skipped while turning.
 func fence_crosses_walkway() -> bool:
 	var fence: Array = self.Art.FENCE
 	if fence.is_empty(): return false
@@ -35,10 +37,9 @@ func fence_crosses_walkway() -> bool:
 		var at: Vector2 = to_global(point)
 		low = low.min(at)
 		high = high.max(at)
+	var query := Rect2(low, high - low).grow(6.0)
 	var skip_paths := BuildingAids.own_entrance_paths(world, world._feature_original)
-	if skip_paths.is_empty() and world._feature_original != self:
-		skip_paths = BuildingAids.own_entrance_paths(world, self)
-	for id in world._walkways.candidates(low, high):
+	for id in world._walkways.candidates(query.position, query.end):
 		if skip_paths.has(world._walkways._segment_paths[id]): continue
 		if world._walks.crosses_yard_fence(world._walkways._segment_points[id * 2], world._walkways._segment_points[id * 2 + 1], self): return true
 	return false

@@ -624,9 +624,11 @@ static func entrance_walkway_path(world, preview: Node2D, marker: Dictionary) ->
 	if walkways.near_walkway(start, 0.0, skip) or walkways.near_walkway(start.lerp(end, 0.35), 0.0, skip): return none
 	if not _entrance_clear(world, start, end): return none
 	# The short entrance path leaves through the gate; it must not cross the
-	# fence of this yard or of any other yard on the way.
+	# fence of this yard or of any other yard on the way. The yard being moved
+	# is left behind, so its old fence does not veto the replacement stem.
 	if FigureWalks.path_crosses_yard_fence(path, preview): return none
 	for feature in world._features:
+		if feature == world._feature_original: continue
 		if is_instance_valid(feature) and "kind" in feature and feature.kind in ["garden", "playground"] and FigureWalks.path_crosses_yard_fence(path, feature): return none
 	return path
 
