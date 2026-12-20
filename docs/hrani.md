@@ -33,7 +33,7 @@ Nic se nedá pokazit: **Zpět** vrátí každou úpravu a hra nemá body, časov
 
 - **Internet** hra používá jen ke kontrole aktualizací a pro dvě volitelné služby výše, pokud je zapneš. Podrobnosti jsou v [zásadách ochrany soukromí](../PRIVACY.md).
 - **Na slabším tabletu** pomůže v nabídce ☰ → *Vzhled a výkon* volba Šetřit baterii nebo vypnutí 3D stínů.
-- **Slunce:** Slunce se ve hře smí ukázat jen přes sluneční filtr (viz Dalekohled). Připomeň dětem, že se na něj ani doopravdy nesmějí dívat dalekohledem, triedrem ani nechráněnýma očima — vždycky jen s pořádným slunečním filtrem.
+- **Slunce:** obyčejné Slunce na obloze hra ukazuje normálně, ale do dalekohledu smí jen přes sluneční filtr (viz Dalekohled) — bez něj se okulár zavře clonou. Připomeň dětem, že se na něj ani doopravdy nesmějí dívat dalekohledem, triedrem ani nechráněnýma očima — vždycky jen s pořádným slunečním filtrem.
 
 ## Ovládání
 

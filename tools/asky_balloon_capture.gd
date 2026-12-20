@@ -19,6 +19,7 @@ var destination := ""
 var portrait := false
 var merge_only := false
 var shot_prefix := ""
+var forced_size := Vector2i.ZERO
 
 
 func _initialize() -> void:
@@ -35,13 +36,17 @@ func run() -> void:
 			merge_only = true
 		elif arg.begins_with("--prefix="):
 			shot_prefix = arg.trim_prefix("--prefix=")
+		elif arg.begins_with("--size="):
+			var parts := arg.trim_prefix("--size=").split("x")
+			if parts.size() == 2:
+				forced_size = Vector2i(int(parts[0]), int(parts[1]))
 	if destination.is_empty():
 		push_error("needs --output=<dir>")
 		quit(2)
 		return
 	AudioServer.set_bus_mute(0, true)
 	world = await Support.fresh_world(self, null)
-	root.size = Vector2i(1200, 2000) if portrait else Vector2i(2000, 1200)
+	root.size = forced_size if forced_size.x > 0 else (Vector2i(1200, 2000) if portrait else Vector2i(2000, 1200))
 	sky_state = world.sky_state
 	_populate_village()
 	await _frames(8)

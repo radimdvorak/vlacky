@@ -1531,9 +1531,16 @@ func _run_inner() -> Dictionary:
 					var tel_a = _sky_explorer_node.telescope()
 					if tel_a != null:
 						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.0 \
+								and not bool(_sky_explorer_info.get("iris_opened", false)):
+							_sky_explorer_info["iris_opened"] = true
+							_sky_explorer_info["iris_t"] = snappedf(t_sf, 1)
+							tel_a.open_solar(false)
+						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.8 \
+								and bool(_sky_explorer_info.get("iris_opened", false)) \
 								and not bool(_sky_explorer_info.get("slide_started", false)):
 							_sky_explorer_info["slide_started"] = true
 							_sky_explorer_info["slide_t"] = snappedf(t_sf, 1)
+							_sky_explorer_info["press_t"] = snappedf(t_sf, 1)
 							tel_a.start_filter_slide()
 						if str(tel_a.filter_state) == "on":
 							_sky_explorer_info["filter_on_seen"] = true
@@ -2766,9 +2773,12 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			explorer.select_target("sun", false)
 			var sun_ok := false
 			if sky_explorer_scenario == "solar_filter":
-				sun_ok = tel_s.open_solar(false)
-				if sun_ok:
-					await _sky_explorer_frames(10)
+				# First-press path (review P3-2): the iris opens
+				# INSIDE the measured window (build/decode there),
+				# then the filter press slides it on - so the
+				# press-to-first-filtered span is what the window
+				# measures, like a player's first solar open.
+				sun_ok = explorer.active
 				_sky_explorer_info["open_filter_state"] = str(tel_s.filter_state)
 			else:
 				experiment.world.set_simulation_paused(false)

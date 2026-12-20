@@ -799,6 +799,56 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	vm.set_mode(saved_cam_mode)
 	await runner.process_frame
 
+	# Review P2-1: with the Sun selected (warning card + eclipse
+	# button) at narrow portrait sizes, the shelf must not leave
+	# half-covered live controls peeking out from under it, and
+	# the warning must sit in its own row inside the strip, clear
+	# of the action buttons.
+	for sz in [Vector2i(360, 640), Vector2i(480, 800)]:
+		runner.root.size = sz
+		vm._resize()
+		await runner.process_frame
+		await runner.process_frame
+		await runner.process_frame
+		if ex.enter():
+			ex.select_target("sun", false)
+			vm._atlas_panel.open()
+			await runner.process_frame
+			await runner.process_frame
+			var card_s: Rect2 = vm._atlas_panel.card_rect()
+			var back_s: Rect2 = ex._rects.get("back", Rect2())
+			var atlas_s: Rect2 = ex._rects.get("atlas", Rect2())
+			check.call(not card_s.intersects(back_s) and not card_s.intersects(atlas_s),
+				"Atlas shelf with Sun card clears Back/Atlas at %dx%d (card %s)" % [sz.x, sz.y, str(card_s)])
+			for cname in ["constellations", "markers", "telescope"]:
+				var crect: Rect2 = ex._rects.get(cname, Rect2())
+				check.call(not card_s.intersects(crect) or ex._atlas_covers(crect),
+					"Shelf-covered %s is hidden at %dx%d (rect %s card %s)" % [cname, sz.x, sz.y, str(crect), str(card_s)])
+			var comp_s: Rect2 = ex._rects.get("compass", Rect2())
+			check.call(comp_s.size.x <= 0.0 or not card_s.intersects(comp_s),
+				"Atlas shelf clears the compass at %dx%d (compass %s)" % [sz.x, sz.y, str(comp_s)])
+			var tel_s: Rect2 = ex._rects.get("telescope", Rect2())
+			if ex._atlas_covers(tel_s):
+				check.call(ex._target_at(tel_s.get_center()) != "telescope",
+					"Covered telescope button is not tappable at %dx%d" % [sz.x, sz.y])
+			var warn_s: Rect2 = vm._atlas_panel.warning_rect()
+			var strip_s: Rect2 = vm._atlas_panel._strip_rect
+			check.call(warn_s.size.x > 0.0 and strip_s.encloses(warn_s),
+				"Sun warning row inside the strip at %dx%d (warn %s strip %s)" % [sz.x, sz.y, str(warn_s), str(strip_s)])
+			var act_clear := true
+			for arect in [vm._atlas_panel._find_rect, vm._atlas_panel._telescope_rect, vm._atlas_panel._good_time_rect, vm._atlas_panel._eclipse_rect]:
+				if (arect as Rect2).size.x > 0.0 and warn_s.intersects(arect):
+					act_clear = false
+			check.call(act_clear, "Sun warning row clear of the strip actions at %dx%d" % [sz.x, sz.y])
+			check.call(vm._atlas_panel._eclipse_rect.size.x > 0.0, "Eclipse button present on the Sun card at %dx%d" % [sz.x, sz.y])
+			vm._atlas_panel.close()
+			ex.exit(true)
+	runner.root.size = prev_root_size
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
+	await runner.process_frame
+
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers
 	w.persistence_enabled = prev_persist
@@ -1817,6 +1867,14 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"Filter slides on at Reykjavik; filtered Sun shows")
 	check.call(float(reyk_best2.get("separation_deg", 9.0)) < float(reyk_best2.get("sun_radius_deg", 0.0)) + float(reyk_best2.get("moon_radius_deg", 0.0)) and tel_solar._solar_moon_disc.visible,
 		"Moon silhouette overlaps the Sun at true size in the filtered view (sep %.3f)" % float(reyk_best2.get("separation_deg", -1.0)))
+	# Review P3-1: the silhouette quad is placed at 0.97x the disc
+	# radius, so it must be sized from that distance - its angular
+	# radius from the eye must match the true semidiameter.
+	var moon_eye_dist := vm.view.camera.global_position.distance_to(tel_solar._solar_moon_disc.global_position)
+	var moon_ang_deg := rad_to_deg(atan(tel_solar._solar_moon_disc.global_transform.basis.x.length() / moon_eye_dist))
+	var moon_true_deg := float(reyk_best2.get("moon_radius_deg", 0.26))
+	check.call(absf(moon_ang_deg - moon_true_deg) <= moon_true_deg * 0.02,
+		"Eclipse Moon silhouette angular radius matches true size (got %.4f vs %.4f deg)" % [moon_ang_deg, moon_true_deg])
 	vm._input(_key(KEY_ESCAPE))
 	await runner.process_frame
 	check.call(not ex._telescope_on(), "Back leaves the Reykjavik filtered view")
@@ -1870,6 +1928,99 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(absf(jd_undone_e - jd_before_eclipse) <= 2.0 / 86400.0,
 		"Undo after the eclipse returns the previous instant (and its phase) (undo=%s top=%s hist=%d kinds=%s rec=%s diff=%.2f s)" % [str(undo_result), top_kind, hist_dbg.size(), kinds_dbg, str(w.get("record_object_history")), (jd_undone_e - jd_before_eclipse) * 86400.0])
 	w.record_object_history = record_before_e
+
+	# Covered-Moon picking (review P2-2): at the eclipse
+	# conjunction the near-new Moon is covered by the drawn Sun -
+	# a centre tap on the Sun picks the Sun in moon styles A and
+	# C (never the hidden Moon), the atlas still tiles the Moon,
+	# and away from conjunction a tap on the Moon picks the Moon.
+	var sky_live3: Node = vm.view.astronomical_sky
+	var saved_moon_style := str(state.moon_style)
+	for mstyle in ["A", "C"]:
+		state.moon_style = mstyle
+		state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+		sky_live3.snap_to(w.world_state)
+		await runner.process_frame
+		await runner.process_frame
+		check.call(sky_live3.moon_covered_by_sun(),
+			"Eclipse conjunction Moon is covered (style %s)" % mstyle)
+		var sun_desc2 := {}
+		var moon_desc2 := {}
+		for entry2 in sky_live3.visible_sky_objects(true, 3.0):
+			if str(entry2.get("id", "")) == "sun":
+				sun_desc2 = entry2
+			elif str(entry2.get("id", "")) == "moon":
+				moon_desc2 = entry2
+		check.call(not sun_desc2.is_empty() and not moon_desc2.is_empty() and bool(moon_desc2.get("covered_by_sun", false)),
+			"Covered Moon stays in the sky list flagged (style %s)" % mstyle)
+		if not sun_desc2.is_empty():
+			ex.az_deg = float(sun_desc2.get("az_deg", 0.0))
+			ex.el_deg = clampf(float(sun_desc2.get("alt_deg", 0.0)), -80.0, 80.0)
+			ex.update_camera(0.0)
+			ex.tap_at(runner.root.get_visible_rect().size * 0.5)
+			await runner.process_frame
+			await runner.process_frame
+			check.call(str(ex.selected.get("id", "")) == "sun",
+				"Tap on the covered conjunction picks the Sun (style %s)" % mstyle)
+	var moon_ctrl_jds: Array = []
+	var moon_scan_base := SkyMath.julian_date(2026, 1, 10, 18, 0, 0.0, 0)
+	var last_ctrl_jd := -1.0
+	for i in 24 * 20:
+		var cand2 := moon_scan_base + float(i) * 3600.0 / 86400.0
+		var mm2: Dictionary = SunMoon.moon_state(cand2, 49.0, 16.0)
+		var ss2: Dictionary = SunMoon.sun_state(cand2, 49.0, 16.0)
+		var sep2 := rad_to_deg((mm2["dir"] as Vector3).normalized().angle_to((ss2["dir"] as Vector3).normalized()))
+		if float(mm2["k"]) > 0.15 and float(mm2["alt_deg"]) > 20.0 and sep2 > 12.0 and float(ss2["alt_deg"]) < -6.0 \
+				and cand2 - last_ctrl_jd >= 6.0 / 24.0:
+			moon_ctrl_jds.append(cand2)
+			last_ctrl_jd = cand2
+			if moon_ctrl_jds.size() >= 6:
+				break
+	check.call(not moon_ctrl_jds.is_empty(), "Found uncovered Moon instants for the tap control")
+	var moon_picked := false
+	for ctrl_jd in moon_ctrl_jds:
+		if moon_picked:
+			break
+		var mf := SkyMath.calendar_from_julian_date(float(ctrl_jd) + 120.0 / 1440.0)
+		state.set_custom_datetime(int(mf["year"]), int(mf["month"]), int(mf["day"]), int(mf["hour"]), int(mf["minute"]), float(mf["second"]), 120)
+		sky_live3.snap_to(w.world_state)
+		await runner.process_frame
+		await runner.process_frame
+		if sky_live3.moon_covered_by_sun():
+			continue
+		var moon_desc3 := {}
+		for entry3 in sky_live3.visible_sky_objects(true, 3.0):
+			if str(entry3.get("id", "")) == "moon":
+				moon_desc3 = entry3
+		if moon_desc3.is_empty():
+			continue
+		ex.az_deg = float(moon_desc3.get("az_deg", 0.0))
+		ex.el_deg = clampf(float(moon_desc3.get("alt_deg", 0.0)), -80.0, 80.0)
+		# Force the aim glide to completion (update_camera(0)
+		# would leave the camera at the previous orientation).
+		for glide_i in 12:
+			ex.update_camera(0.5)
+		# Tap-at cycles ranked candidates (a stale marker from
+		# the previous aim can take the first tap, and a low Moon
+		# can sit behind scenery); the Moon must be reachable by
+		# tapping its disc at some clear instant.
+		for tap_i in 6:
+			if str(ex.selected.get("id", "")) == "moon":
+				moon_picked = true
+				break
+			ex.tap_at(runner.root.get_visible_rect().size * 0.5)
+			await runner.process_frame
+			await runner.process_frame
+	check.call(moon_picked, "Tap on the uncovered Moon still picks the Moon (selected=%s)" % str(ex.selected.get("id", "<none>")))
+	state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+	sky_live3.snap_to(w.world_state)
+	await runner.process_frame
+	ex.select_target("sun", false)
+	panel_e.open()
+	panel_e._sync_layout()
+	check.call(panel_e._tile_rects.has("moon") and (panel_e._tile_rects["moon"] as Rect2).size.x > 0.0,
+		"Atlas still tiles the covered Moon")
+	panel_e.close()
 
 	# Same-mode rebuild survival (review P2-4): a season-change
 	# static rebuild through the real async path keeps the
