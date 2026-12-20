@@ -1810,6 +1810,7 @@ func _place_bodies() -> void:
 	# Moon: faint by day (sky brightness), gone below the horizon, hazed
 	# by weather, warming and dimming toward the horizon line.
 	var sun_strength := SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness)
+	var sun_core_strength := SkyVisibility.sun_core_strength(sun_alt_deg, _body_weather)
 	var moon_alpha := SkyVisibility.moon_disc_strength(moon_alt_deg, _body_weather, _body_sky_brightness)
 	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
 	# Review P3-11: a near-new Moon (illuminated under ~1%) drawn at
@@ -1865,8 +1866,10 @@ func _place_bodies() -> void:
 		# flag so refresh does not force a body pass per frame until
 		# the Moon rises — the needs-regen check rebakes then anyway.
 		_fb_pending = false
-	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
+	# Sun: a cheap disc with a soft glow, warmer at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
+	# The core takes sun_core_strength (opaque in clear daylight);
+	# the glow keeps the softer sun_strength.
 	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
 	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed and not solar_suppressed
 	if sun_instance.visible:
@@ -1876,10 +1879,11 @@ func _place_bodies() -> void:
 		sun_instance.global_transform = Transform3D(sbasis, center + sun_dir * sdist)
 		if renderer_kind == "shader" and sun_material != null:
 			_write_uniform(sun_material, "strength", sun_strength)
+			_write_uniform(sun_material, "core_strength", sun_core_strength)
 			_write_uniform(sun_material, "horizon_warm", sun_warm)
 		elif renderer_kind == "standard" and _sun_std_material != null:
-			var stint := Color(1.15, 0.98, 0.55).lerp(Color(1.2, 0.8, 0.5), sun_warm)
-			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_strength))
+			var stint := Color(1, 1, 1).lerp(Color(1.2, 0.8, 0.5), sun_warm)
+			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_core_strength))
 
 
 ## Shader-free Moon material: unshaded, alpha-blended over a CPU phase
@@ -1926,7 +1930,7 @@ func _build_fallback_sun_image() -> Image:
 			var core := 1.0 - smoothstep(disc_frac * 0.93, disc_frac * 1.04, d)
 			var glow := pow(clampf(1.0 - d, 0.0, 1.0), 2.4) * 0.35
 			var a := clampf(core + glow * (1.0 - core), 0.0, 1.0)
-			image.set_pixel(x, y, Color(1.50, 1.05, 0.35, a))
+			image.set_pixel(x, y, Color(1.0, 0.80, 0.31, a))
 	return image
 
 
@@ -2040,7 +2044,12 @@ func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0
 			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(y) + 0.5) / float(size) * 2.0)
 			var r2 := p.dot(p)
 			if r2 > 1.0:
-				image.set_pixel(x, y, Color(0, 0, 0, 0))
+				# Sky-coloured RGB under alpha 0, NOT black: texture
+				# filtering at the disc rim would otherwise bleed
+				# transparent black into the edge texels and draw a
+				# dark ring around the (near-new, sky-melted) disc
+				# in the standard renderer (pre-existing on main).
+				image.set_pixel(x, y, Color(sky_color_value.r, sky_color_value.g, sky_color_value.b, 0.0))
 				continue
 			var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
 			var cel := Vector2(n.y * sq - n.x * cq, n.x * sq + n.y * cq)

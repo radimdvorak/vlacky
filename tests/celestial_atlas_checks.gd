@@ -38,6 +38,7 @@ static func run(check: Callable) -> void:
 	_finder_checks(check, catalog)
 	_horizon_disc_checks(check, catalog)
 	_disc_strength_grid_checks(check)
+	_sun_core_checks(check)
 	_live_brightness_cutoff_checks(check)
 	_outer_planet_checks(check, catalog)
 	_outer_gate_agreement_checks(check)
@@ -576,6 +577,56 @@ static func _disc_strength_grid_checks(check: Callable) -> void:
 		var fst := CelestialResolver.resolve_one(fid, fctx)
 		check.call(str(fst.get("status", "")) == str(fcase[2]),
 			"Fog %s at alt %.1f deg reads %s (got %s)" % [fid, falt, str(fcase[2]), str(fst.get("status", ""))])
+
+
+## Sun core (lemon-green fix): the drawn core is opaque in
+## clear daylight (no sky showing through) and golden
+## (red > green > blue after clamping) in BOTH the shader
+## constants and the fallback texture; fog/rain still
+## attenuate and the horizon fade still applies. The glow
+## and the resolver keep the softer sun_disc_strength.
+static func _sun_core_checks(check: Callable) -> void:
+	check.call(is_equal_approx(SkyVisibility.sun_core_strength(45.0, "clear"), 1.0),
+		"Clear-day Sun core strength is 1 (opaque)")
+	check.call(SkyVisibility.sun_core_strength(45.0, "fog") < 0.3
+		and SkyVisibility.sun_core_strength(45.0, "rain") < 0.3
+		and SkyVisibility.sun_core_strength(-1.0, "clear") < SkyVisibility.sun_core_strength(10.0, "clear"),
+		"Fog/rain attenuate the Sun core and the horizon fade applies")
+	check.call(is_equal_approx(SkyVisibility.sun_disc_strength(45.0, "clear", 1.0),
+		SkyVisibility.sun_core_strength(45.0, "clear") * clampf(1.05 - 0.35, 0.6, 1.0)),
+		"Glow strength keeps the daylight dimming on top of the core strength")
+	# Shader constants: both mix ends clamp to red > green > blue
+	# with no channel above 1 (a clipped green read lemon-green).
+	var shader_text := FileAccess.get_file_as_string("res://scripts/view3d/sun_disc.gdshader")
+	var core_line := ""
+	for line in shader_text.split("\n"):
+		if "core_color" in line and "vec3" in line:
+			core_line = line
+			break
+	var nums: Array = []
+	var token := ""
+	for ch in core_line.replace("vec3", "") + " ":
+		if (ch >= "0" and ch <= "9") or ch == ".":
+			token += ch
+		elif token != "":
+			nums.append(float(token))
+			token = ""
+	var shader_ok := nums.size() >= 6
+	if shader_ok:
+		for base in [0, 3]:
+			var r := clampf(float(nums[base]), 0.0, 1.0)
+			var g := clampf(float(nums[base + 1]), 0.0, 1.0)
+			var b := clampf(float(nums[base + 2]), 0.0, 1.0)
+			if not (float(nums[base]) <= 1.0 and float(nums[base + 1]) <= 1.0 and float(nums[base + 2]) <= 1.0 and r > g and g > b):
+				shader_ok = false
+	check.call(shader_ok, "Shader Sun core colours are golden (red>green>blue, no clipped channel): %s" % core_line.strip_edges())
+	# Fallback texture centre pixel: same golden family.
+	var fb_sky = AstronomicalSky.new()
+	var fb_img: Image = fb_sky._build_fallback_sun_image()
+	var fb_px: Color = fb_img.get_pixel(fb_img.get_width() / 2, fb_img.get_height() / 2)
+	fb_sky.free()
+	check.call(fb_px.r > fb_px.g and fb_px.g > fb_px.b and fb_px.a > 0.99,
+		"Fallback Sun texture centre is opaque golden (r %.2f g %.2f b %.2f a %.2f)" % [fb_px.r, fb_px.g, fb_px.b, fb_px.a])
 
 
 ## Live cutoff (review item 3): near the 0.015 threshold the resolver's

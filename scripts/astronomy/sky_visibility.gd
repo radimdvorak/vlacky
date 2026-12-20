@@ -290,8 +290,20 @@ static func moon_disc_strength(alt_deg: float, weather: String, sky_brightness: 
 
 
 static func sun_disc_strength(alt_deg: float, weather: String, sky_brightness: float) -> float:
+	return sun_core_strength(alt_deg, weather) * clampf(1.05 - sky_brightness * 0.35, 0.6, 1.0)
+
+
+## The Sun disc CORE strength: horizon fade x weather factor,
+## WITHOUT the daylight brightness dimming above. The drawn
+## core is opaque in clear daylight (a pre-reader must find
+## the golden disc against the blue sky; blending the sky
+## through it turned the colour lemon-green); the glow and
+## the resolver's hidden-disc rule keep the softer
+## sun_disc_strength. Weather still attenuates the core
+## (fog/rain hide it) and the horizon fade still applies.
+static func sun_core_strength(alt_deg: float, weather: String) -> float:
 	var weather_factor := clampf(0.10 + 0.90 * body_weather_attenuation(weather), 0.0, 1.0)
-	return sun_disc_fade(alt_deg) * weather_factor * clampf(1.05 - sky_brightness * 0.35, 0.6, 1.0)
+	return sun_disc_fade(alt_deg) * weather_factor
 
 
 ## The one shared rule for offering the filtered solar view:
