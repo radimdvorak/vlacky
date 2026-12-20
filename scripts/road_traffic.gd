@@ -138,6 +138,9 @@ var idx_crossings := true
 var idx_leader := true
 var idx_candidates := true
 var idx_grid_once := true
+## Cheap exact tests in front of the crossing and zebra-signal searches (position cells, see
+## _zone_cells; links of the car's edge, see _ped_signal_limit); same answers either way.
+var opt_crossing_queries := true
 const _EMPTY: Array = []
 var _blocks_by_road: Dictionary = {}
 var _crossings_by_road: Dictionary = {}
@@ -146,6 +149,17 @@ var _roads_scratch := PackedInt32Array()
 var _index_serial := -1
 var _index_blocks := -1
 var _index_crossings := -1
+## Cells of CROSSING_CELL map units touched by a crossing block's bounds or a
+## crossing's search disk (_zone_cells), or by a disk alone (_disk_cells). A
+## point in no such cell lies outside every bounds and disk the position tests
+## of on_crossing and _crossing_obstacle use, so they cannot match there.
+## Rebuilt with the crossing index; _zone_ok is false when some bounds or
+## radius is missing, which switches the cells off.
+const CROSSING_CELL_INV := 1.0 / 128.0
+const CROSSING_CELL_ROW := 65536
+var _zone_cells: Dictionary = {}
+var _disk_cells: Dictionary = {}
+var _zone_ok := false
 var _lead_buckets: Dictionary = {}
 var _lead_keys: Dictionary = {}
 var _lead_active := false
@@ -2193,6 +2207,14 @@ func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
 	if not world._roads.signal_nodes.has(node): return -1.0
 	var links: Array = world._roads.ped_signal_by_node.get(node, [])
 	if links.is_empty(): return -1.0
+	if opt_crossing_queries:
+		# Only a link on the car's own edge can stop it; asking the aspect first is a no-op.
+		var on_edge := false
+		for link in links:
+			if int(link.get("edge", -1)) == car.edge:
+				on_edge = true
+				break
+		if not on_edge: return -1.0
 	var info: Dictionary = world._roads.signal_nodes[node]
 	var arm: int = info.lane_to_arm.get(car.edge * 2 + (1 if car.direction > 0 else 0), -1)
 	var aspect := signal_aspect(node, arm)
@@ -2659,6 +2681,7 @@ func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vec
 	var visit: Array = world._roads.rail_crossings
 	if _index_ok():
 		if car == null: return null
+		if opt_crossing_queries and _zone_ok and not _disk_cells.has(floori(point.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(point.y * CROSSING_CELL_INV)): return null
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
 		visit = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
 	Stats.crossing_visits += visit.size()
@@ -2939,6 +2962,8 @@ func crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
 
 func on_crossing(car: Node2D) -> bool:
 	if _index_ok():
+		var at: Vector2 = car.position
+		if opt_crossing_queries and _zone_ok and not _zone_cells.has(floori(at.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(at.y * CROSSING_CELL_INV)): return false
 		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
 		var near_blocks: Array = _blocks_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _blocks_for(car.road, turn_road, -1)
 		var near_crossings: Array = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
@@ -3006,12 +3031,13 @@ func _crossing_limit(car: Node2D, horizon := INF) -> float:
 	var visit: Array = _blocks_by_road.get(car.road, _EMPTY) if _index_ok() else _blocks
 	Stats.crossing_visits += visit.size()
 	for block in visit:
-		if block.road != car.road or _in_block(car, block): continue
+		if block.road != car.road: continue
 		var offset := block_offset(car.offset, block)
 		var entry: float = block.start if car.direction > 0 else block.end
 		var ahead: float = (entry - offset) * car.direction
 		if block.closed: ahead = fposmod(ahead, block.length)
-		if ahead < -0.01 or ahead > horizon: continue
+		# The cheap range test first: _in_block only decides which blocks count.
+		if ahead < -0.01 or ahead > horizon or _in_block(car, block): continue
 		if _block_closed(block, car.direction, car): nearest = minf(nearest, maxf(0, ahead))
 	return nearest if is_finite(nearest) else -1.0
 
@@ -3086,6 +3112,34 @@ func _build_crossing_index() -> void:
 	_index_serial = _blocks_serial
 	_index_blocks = _blocks.size()
 	_index_crossings = crossings.size()
+	_build_zone_cells()
+
+
+func _build_zone_cells() -> void:
+	_zone_cells.clear()
+	_disk_cells.clear()
+	_zone_ok = true
+	for block in _blocks:
+		if not block.has("bounds"):
+			_zone_ok = false
+			return
+		_mark_cells(_zone_cells, block.bounds)
+	for crossing in world._roads.rail_crossings:
+		var radius_sq: float = crossing.get("radius_sq", INF)
+		if not is_finite(radius_sq):
+			_zone_ok = false
+			return
+		var radius := sqrt(radius_sq) + 1.0
+		var box := Rect2(crossing.position - Vector2(radius, radius), Vector2(radius, radius) * 2.0)
+		_mark_cells(_zone_cells, box)
+		_mark_cells(_disk_cells, box)
+
+
+func _mark_cells(cells: Dictionary, box: Rect2) -> void:
+	box = box.grow(1.0)
+	for column in range(floori(box.position.x * CROSSING_CELL_INV), floori(box.end.x * CROSSING_CELL_INV) + 1):
+		for row in range(floori(box.position.y * CROSSING_CELL_INV), floori(box.end.y * CROSSING_CELL_INV) + 1):
+			cells[column * CROSSING_CELL_ROW + row] = true
 
 
 ## The index describes the lists as they are now (and was not switched off).

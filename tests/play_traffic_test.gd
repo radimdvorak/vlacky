@@ -12,10 +12,11 @@ func _run() -> void:
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
 		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
-		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _lane_frame_equivalence, _parallel_road_traffic,
+		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
+	if "--crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_query_shortcuts]
 	if "--lane-only" in OS.get_cmdline_user_args(): scenarios = [_lane_frame_equivalence]
 	if "--leader-only" in OS.get_cmdline_user_args(): scenarios = [_leader_reach_boundary]
 	if "--terminal-only" in OS.get_cmdline_user_args(): scenarios = [_bus_terminals]
@@ -2434,6 +2435,7 @@ func _traffic_index_equivalence() -> void:
 		_world._traffic.idx_leader = indexed
 		_world._traffic.idx_candidates = indexed
 		_world._traffic.idx_grid_once = indexed
+		_world._traffic.opt_crossing_queries = indexed
 		for y in [300, 520]: _stroke([Vector2(150, y), Vector2(1150, y)])
 		_world._roads.replace([PackedVector2Array([Vector2(300, 100), Vector2(300, 620)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 620)]), PackedVector2Array([Vector2(1000, 100), Vector2(1000, 620)]), PackedVector2Array([Vector2(150, 420), Vector2(1150, 420)])])
 		seed(77)
@@ -2469,7 +2471,7 @@ func _traffic_index_equivalence() -> void:
 		state.append(_world._roads.crossings.map(func(c): return c.feature.barrier))
 		results.append(state)
 	_check(results[0].size() >= 12 + 2, "Index equivalence world holds enough cars for the spacing grid, a train and its crossings (%d entries)" % results[0].size())
-	_check(results[0] == results[1], "Crossing, leader and candidate indexes leave the traffic state exactly as the full scans do")
+	_check(results[0] == results[1], "Crossing, leader and candidate indexes and the crossing shortcuts leave the traffic state exactly as the full scans do")
 
 
 ## The leader search treats a vehicle at exactly LEAD_REACH as out of reach in
@@ -2581,6 +2583,70 @@ func _presence_cache_external_changes() -> void:
 	probe.call("restoring a saved world")
 	_check(seen.mismatches == 0, "Crossing presence answers match the full scan after external changes (%d differences)" % seen.mismatches)
 	_check(held_on, "Presence test places a car on the crossing so the train is held back (not a vacuous comparison)")
+
+
+## The position cells and the zebra-link shortcut in front of the crossing searches must
+## answer exactly as the searches do without them, and follow every edit of the layout:
+## a second crossing, its removal, and a saved world loaded back.
+func _crossing_query_shortcuts() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_tool(Action.ROAD)
+	_stroke([Vector2(650, 130), Vector2(650, 550)])
+	_tool(Action.CAR)
+	_stroke([Vector2(637, 190)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(420, 350)])
+	var traffic = _world._traffic
+	var train = _world._trains[0]
+	train.set_process(false)
+	var car = _world._cars[0]
+	var seen := {"mismatches": 0, "on": 0, "obstacles": 0, "probes": 0}
+	var probe := func(label: String, columns: Array) -> void:
+		var network = _world._roads.network
+		for x in columns:
+			# The road of this column and a heading across the rails, as a car on it has.
+			car.road = -1
+			for road in network.curves.size():
+				if network.curves[road].get_closest_point(Vector2(x, 300)).distance_to(Vector2(x, 300)) < 2.0: car.road = road
+			if car.road < 0: continue
+			car.rotation = PI * 0.5
+			for y in range(110, 580, 24):
+				car.position = Vector2(x, y)
+				for offset in [320.0, 450.0, 560.0, 700.0]:
+					train.park_at(offset)
+					var answers: Array = []
+					for shortcuts in [true, false]:
+						traffic.opt_crossing_queries = shortcuts
+						answers.append([traffic.on_crossing(car), traffic._crossing_obstacle(car.position, car.rotation, car, car.position)])
+					traffic.opt_crossing_queries = true
+					seen.probes += 1
+					if answers[0] != answers[1]:
+						seen.mismatches += 1
+						push_error("Crossing shortcuts differ after %s at %s, train %s: %s" % [label, car.position, offset, answers])
+					if answers[1][0]: seen.on += 1
+					if answers[1][1] != null: seen.obstacles += 1
+	probe.call("the first crossing", [650])
+	_check(seen.on > 0 and seen.obstacles > 0, "Crossing shortcut test finds a car on the crossing and a train that blocks it (%d, %d)" % [seen.on, seen.obstacles])
+	var first_on: int = seen.on
+	_tool(Action.ROAD)
+	_stroke([Vector2(900, 130), Vector2(900, 550)])
+	probe.call("a second crossing", [650, 900])
+	_check(seen.on > first_on * 2 - 1, "A second crossing is covered by the shortcuts as well (%d positions on a crossing)" % seen.on)
+	var after_second: int = seen.on
+	var save := Main.WorldStore.capture(_world)
+	_world._roads.replace([PackedVector2Array([Vector2(650, 130), Vector2(650, 550)])])
+	train = _world._trains[0]
+	probe.call("removing the second road", [650, 900])
+	var removed_gain: int = seen.on - after_second
+	_check(removed_gain == first_on, "After the second road is gone only the first crossing is occupied (%d of %d)" % [removed_gain, first_on])
+	Main.WorldStore.restore(_world, save)
+	train = _world._trains[0]
+	train.set_process(false)
+	car = _world._cars[0]
+	probe.call("restoring a saved world", [650, 900])
+	_check(seen.mismatches == 0, "Crossing shortcuts answer as the full searches after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
 
 
 ## RoadNetwork.lane_frame is the allocation-free twin of sample_lane: the same
