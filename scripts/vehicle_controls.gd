@@ -160,4 +160,10 @@ func _plate(rect: Rect2, icon: String, ink: Color, dark: bool, scale: float, bor
 	plate.set_border_width_all(roundi(border * scale))
 	plate.border_color = ink
 	draw_style_box(plate, rect)
-	Icons.draw_icon(self, icon, rect.grow(-10 * scale), ink)
+	# Variant B storybook pair, consistent with the 3D HUD buttons;
+	# the ink alpha carries the at-the-limit fade.
+	match icon:
+		Icons.SLOWER: Icons.draw_turtle_icon(self, rect.get_center(), rect.size.x * 0.34, ink, dark, ink.a)
+		Icons.FASTER: Icons.draw_hare_icon(self, rect.get_center(), rect.size.x * 0.34, ink, dark, ink.a)
+		Icons.AUTO_DRIVE: Icons.draw_auto_loop_icon(self, rect.get_center(), rect.size.x * 0.34, ink, border >= 3, dark, ink.a)
+		_: Icons.draw_icon(self, icon, rect.grow(-10 * scale), ink)

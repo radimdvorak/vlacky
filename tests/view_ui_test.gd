@@ -610,14 +610,16 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(not _world._audio_panel.opened, "Audio Zavřít button closes the panel in 3D")
 	_check_toolbar_pulse(view, "after Audio panel")
-	# Obloha: mouse and touch inside, overlap with the cab picker selector.
+	# Obloha: mouse and touch inside, overlap with the 3D bottom row
+	# (Variant B single row: the centred panel covers its middle
+	# buttons, where the old centred selector used to sit).
 	await _open_world_action(Action.SKY_SETTINGS)
 	var sky = _world._sky_panel
 	var state = _world.sky_state
 	_check(sky.opened and view.mode == ViewMode.CAB, "Sky panel opens over 3D from the world menu")
-	var selector_rect: Rect2 = view._cab_picker._selector.get_global_rect()
-	var overlap: Rect2 = sky._panel.intersection(selector_rect)
-	_check(overlap.has_area(), "Sky panel overlaps the cab picker selector at 1280x720")
+	var hud_rect: Rect2 = view._faster_button.get_global_rect()
+	var overlap: Rect2 = sky._panel.intersection(hud_rect)
+	_check(overlap.has_area(), "Sky panel overlaps the 3D bottom HUD row at 1280x720")
 	var twinkle_before: bool = state.twinkle_enabled
 	_tap(sky.target_rect("twinkle").get_center())
 	await process_frame
@@ -632,9 +634,11 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	_tap(sky.target_rect("voice").get_center())
 	await process_frame
 	_check(state.voice_enabled == voice_panel_before, "Namluvené názvy row toggles back")
+	var speed_before_sky_tap: int = _world.vehicle_speed_level(view.subject_id)
 	_touch_tap(31, overlap.get_center())
 	await process_frame
-	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the selector overlap stays with the Sky panel, picker stays closed")
+	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the HUD-row overlap stays with the Sky panel, picker stays closed")
+	_check(_world.vehicle_speed_level(view.subject_id) == speed_before_sky_tap, "Tap over the HUD-row overlap does not change vehicle speed")
 	_check_input_clean(view, "Sky panel overlap tap")
 	var yaw_sky: float = view._look_yaw
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(20, 300))
@@ -1155,6 +1159,88 @@ func _vehicle_drive_checks(view: ViewMode) -> void:
 	var target: Vector2 = picker._drive.get_global_rect().get_center()
 	_check(picker.has_drive() and picker._drive.icon_name == "play", "A parked train exposes the triangle action in its cab")
 	_check(not picker._selector.get_global_rect().intersects(picker._drive.get_global_rect()) and not picker._drive.get_global_rect().intersects(view._look_reset.get_global_rect()), "Vehicle picture, drive button and forward view occupy separate targets")
+	# Variant B single bottom row: pill halves and every driving /
+	# camera button share one row; in the cab the selector owns the
+	# pill's right half (the cab button keeps its chosen place
+	# underneath and the selector routes first).
+	var bird_r: Rect2 = view._bird_button.get_global_rect()
+	var cab_r: Rect2 = view._cab_button.get_global_rect()
+	var row_list: Array = [view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	var row_ok := is_equal_approx(bird_r.position.y, cab_r.position.y) and is_equal_approx(cab_r.position.y, picker._selector.get_global_rect().position.y)
+	for b in row_list:
+		if b.visible:
+			row_ok = row_ok and is_equal_approx(b.get_global_rect().get_center().y, bird_r.get_center().y) and b.get_global_rect().position.x >= 0.0 and b.get_global_rect().end.x <= root.get_visible_rect().size.x
+	for i in row_list.size():
+		for j in range(i + 1, row_list.size()):
+			if row_list[i].visible and row_list[j].visible and row_list[i].get_global_rect().intersects(row_list[j].get_global_rect()):
+				row_ok = false
+	_check(row_ok and not bird_r.intersects(cab_r) and cab_r.intersects(picker._selector.get_global_rect()), "Single bottom row: pill, drive and controls share one row without overlap (bird %s, cab %s)" % [str(bird_r), str(cab_r)])
+	var pill_gap := Vector2((bird_r.end.x + picker._selector.get_global_rect().position.x) * 0.5, bird_r.get_center().y)
+	_check(view._blocked(pill_gap), "A tap in the gap inside the pill capsule is blocked from the 3D camera")
+	_check(is_equal_approx(view._look_reset.modulate.a, 0.55), "Reset-look button is dimmed while looking straight ahead")
+	view._turn(Vector2(120, 0))
+	_check(is_equal_approx(view._look_reset.modulate.a, 1.0), "Reset-look button lights up after looking sideways")
+	view.reset_look()
+	_check(is_equal_approx(view._look_reset.modulate.a, 0.55), "Reset-look button dims again after resetting the look")
+	# Narrow phone width: the whole row scales down together.
+	var wide_size := root.size
+	root.size = Vector2i(480, 800)
+	await process_frame
+	await process_frame
+	view._resize()
+	var narrow_ok := true
+	var narrow_list: Array = [view._bird_button, view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	var logical_bounds := root.get_visible_rect().size
+	for b in narrow_list:
+		if b.visible and (b.get_global_rect().position.x < 0.0 or b.get_global_rect().end.x > logical_bounds.x or b.get_global_rect().end.y > logical_bounds.y):
+			narrow_ok = false
+	for i in narrow_list.size():
+		for j in range(i + 1, narrow_list.size()):
+			if narrow_list[i].visible and narrow_list[j].visible and narrow_list[i].get_global_rect().intersects(narrow_list[j].get_global_rect()):
+				narrow_ok = false
+	_check(narrow_ok, "Single bottom row fits a 480x800 phone width without overlap or clipping")
+	root.size = wide_size
+	await process_frame
+	await process_frame
+	view._resize()
+	# Very narrow 360 logical px phone, full train controls: the
+	# bar wraps into two compact rows; every visible control must
+	# fit on screen with zero overlaps.
+	root.size = Vector2i(360, 640)
+	await process_frame
+	await process_frame
+	view._resize()
+	var tiny_bounds := root.get_visible_rect().size
+	var tiny_ok := true
+	var tiny_list: Array = [view._bird_button, view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	for b in tiny_list:
+		if b.visible and (b.get_global_rect().position.x < 0.0 or b.get_global_rect().end.x > tiny_bounds.x or b.get_global_rect().position.y < 0.0 or b.get_global_rect().end.y > tiny_bounds.y):
+			tiny_ok = false
+	for i in tiny_list.size():
+		for j in range(i + 1, tiny_list.size()):
+			if tiny_list[i].visible and tiny_list[j].visible and tiny_list[i].size.x > 0.0 and tiny_list[i].get_global_rect().intersects(tiny_list[j].get_global_rect()):
+				tiny_ok = false
+	_check(tiny_ok, "Wrapped bottom bar fits a 360x640 phone width with full train controls, no clipping or overlap (bounds %s)" % str(tiny_bounds))
+	_check(picker._drive.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._chase_button.visible and view._look_reset.visible, "All full train controls are visible on the wrapped 360 bar")
+	var upper_y: float = picker._drive.get_global_rect().get_center().y
+	var lower_y: float = view._bird_button.get_global_rect().get_center().y
+	_check(upper_y + 10.0 < lower_y and view._turn_button.get_global_rect().get_center().y + 10.0 < view._chase_button.get_global_rect().get_center().y, "360 bar wraps driving controls cleanly above pill and camera row (upper %.1f, lower %.1f)" % [upper_y, lower_y])
+	picker.open()
+	await process_frame
+	_check(picker.opened and not picker._panel.get_global_rect().intersects(picker._drive.get_global_rect()), "Picker shelf sits above the wrapped upper row, clear of _drive (panel %s, drive %s)" % [str(picker._panel.get_global_rect()), str(picker._drive.get_global_rect())])
+	var stopped_before_picker_tap: bool = train.stopped
+	_tap(picker._panel.get_global_rect().position + Vector2(40, 24))
+	_check(train.stopped == stopped_before_picker_tap, "Tap inside the open picker does not start/stop the train via a stray drive hit")
+	# Also verify open-panel hit priority directly even if _drive overlaps _panel.
+	var saved_drive_pos: Vector2 = picker._drive.position
+	picker._drive.position = picker._close.get_global_rect().position
+	_check(picker._button_at(picker._close.get_global_rect().get_center()) == picker._close, "Open picker panel wins hit-test priority over _drive even on overlap")
+	picker._drive.position = saved_drive_pos
+	picker.close()
+	root.size = wide_size
+	await process_frame
+	await process_frame
+	view._resize()
 	_touch(12, true, target)
 	_touch(12, false, target)
 	_check(not train.stopped and train._dir == direction and picker._drive.icon_name == "stop", "Touch starts the selected train in its existing direction and exposes the square")
@@ -1371,6 +1457,21 @@ func _celestial_cab_round_trip(view: ViewMode) -> void:
 func _cab_picker_checks(view: ViewMode) -> void:
 	var picker = view._cab_picker
 	var head: int = _world._trains[0].cars[0].get_instance_id()
+	# Fresh-entry landscape (no subject chosen yet): the pill's cab
+	# portrait must already show the default follow target a tap
+	# on the cab button would enter.
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.subject_id = 0
+	view.figure_move.clear()
+	view._refresh_cab_picker()
+	var fresh_expected: int = _world.cab_subject_id()
+	_check(fresh_expected != 0 and view._landscape_cab_target_id() == fresh_expected
+		and view._cab_button.icon_name.is_empty()
+		and picker._buttons.has(fresh_expected)
+		and view._cab_button.vehicle_kind == picker._buttons[fresh_expected].vehicle_kind
+		and view._cab_button.vehicle_color == picker._buttons[fresh_expected].vehicle_color,
+		"Fresh 3D entry: pill cab portrait shows the default train/vehicle target (subject_id == 0)")
+	view.set_mode(ViewMode.CAB, head)
 	var car = _world._cars[0]
 	var bus = _world._cars[1]
 	var car_id: int = car.get_instance_id()
@@ -1624,10 +1725,16 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	_check(picker_ok and first_figure > last_vehicle and view._cab_picker._buttons[walker_id].vehicle_color == walker.person_color, "Picker offers standing and riding figures after the vehicles, with portraits and names")
 	view._select_cab(walker_id)
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view._cab_picker._selector.vehicle_kind == "person" and view._cab_picker._selector.is_figure, "The chosen figure is previewed as its portrait")
+	view.set_mode(ViewMode.CAB, _world._trains[0].cars[0].get_instance_id())
 	view.set_mode(ViewMode.LANDSCAPE)
+	# With the train as the current subject, picking a figure in
+	# the landscape makes it the exact cab target (the tap-path
+	# portrait asserts below cover the refresh-on-pick behaviour).
 	view.figure_move.select(walker_id)
+	_check(view._landscape_cab_target_id() == walker_id, "The picked figure is the resolved landscape cab target over the train subject")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view.figure_move.selected == 0, "The bottom button follows the figure picked in the landscape")
+	view.set_mode(ViewMode.CAB, _world._trains[0].cars[0].get_instance_id())
 	view.set_mode(ViewMode.LANDSCAPE)
 
 	# A tap on the figure still picks it for moving; the same selection opens its camera.
@@ -1641,8 +1748,23 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	var at: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
 	view._pick_cab(view.container.position + at * view.container.scale)
 	_check(view.mode == ViewMode.LANDSCAPE and view.figure_move.selected == walker_id, "A tap in the landscape still picks the figure for moving")
+	_check(view._cab_button.vehicle_kind == "person" and view._cab_button.is_figure, "Pill portrait switches to the tapped figure on the pick path (no manual refresh)")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id, "The picked figure can then be followed from the bottom button")
+	# Clearing the pick through a real empty-sky tap switches the
+	# pill portrait back to the world cab target (the train).
+	view.set_mode(ViewMode.LANDSCAPE)
+	view._focus = ViewMode.View.point(walker.position)
+	view._distance = 8.0
+	view._yaw = 0.0
+	view._snap = true
+	view._update_camera(0)
+	view.view.sync()
+	var at2: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
+	view._pick_cab(view.container.position + at2 * view.container.scale)
+	_check(view.figure_move.selected == walker_id and view._cab_button.vehicle_kind == "person", "Re-picking the figure on the tap path shows its portrait again")
+	view._pick_cab(Vector2(10, 220))
+	_check(view.figure_move.selected == 0 and view._cab_button.vehicle_kind == "locomotive" and not view._cab_button.is_figure, "Clearing the picked figure restores the train portrait in the pill")
 
 	# Third person: close and low behind the figure, looking at it, with smooth look-around.
 	world.set_chase_camera(true)

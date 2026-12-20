@@ -15,7 +15,7 @@ The game speaks Czech, but almost everything is a picture, so a child does not n
 3. Tap the front of the engine. It toots and sets off.
 4. Add a station, a road with a few cars and some houses. Trains keep running while you build.
 5. Tap **3D** at the top and look at your world from above, or ride in the cab.
-6. In the evening or at night, tap the gold star in the 3D view and look up at the sky.
+6. In the evening or at night, tap the round medallion with a telescope at the top right of the 3D view and look up at the sky.
 
 Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no points, no time limits and no tasks.
 
@@ -124,15 +124,15 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 
 ## Watching the sky
 
-Switch to 3D and tap the big button on the right — a **gold star** by night, a little **Sun** by day. Watching the sky also works by day when the Sun or the Moon is up. You rise in a balloon just above the roofs of your own landscape and look up; trains keep running below. From the cab the balloon rises above where the vehicle is right now and stays there. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
+Switch to 3D and tap the round medallion at the top right. By night it shows a telescope and the Moon; by day a little Sun, because watching the sky also works by day when the Sun or the Moon is up. You rise in a balloon just above the roofs of your landscape and look up (from the cab the balloon rises above where the vehicle is right now and stays there); trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
 
-- **Look around** by dragging up to the zenith and down to your landscape, zoom with two fingers. Tap the landscape below the horizon and the balloon floats there slowly (your view and selection stay). The arrow at the bottom left takes you back to where you were playing.
-- **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. Buttons on the right show all lines, all pictures and the compass. Tap north on the compass to find Polaris, the North Star.
-- **Another night:** the Moon button opens a strip with the date. Move by days or through the whole year and watch the phases change.
+- **Look around** by dragging up to the zenith and down to your landscape, and zoom with two fingers. Tap the landscape below the horizon and the balloon floats there slowly (your view and selection stay). The arrow at the bottom left takes you back to where you were playing.
+- **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. The constellations button on the right cycles through three states: off, lines only (when you enter; tap a constellation to reveal its picture) and lines with all pictures. Tap north on the compass at the top right to find Polaris, the North Star; turn the compass on or off in the Sky settings.
+- **Another night:** the calendar button under the telescope, with the Moon phase inside, opens a strip with the date. Move by days or through the whole year and watch the phases change.
 
 ### Picture atlas
 
-The button with a small Solar System (bottom left) opens a shelf with the Sun, all eight planets, the Moon, Polaris and the Pleiades. Tap a picture and the view slowly turns to the object. A small sign shows how things stand:
+The button with an open picture book (bottom left, above the back arrow) opens a shelf with the Sun, all eight planets, the Moon, Polaris and the Pleiades. Tap a picture and the view slowly turns to the object. A small sign shows how things stand:
 
 | Sign | Meaning |
 | --- | --- |
@@ -143,7 +143,7 @@ The button with a small Solar System (bottom left) opens a shelf with the Sun, a
 | Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
 | House | Earth, our home |
 
-If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place, even in daytime) and puts the solar filter on. While paused, or when clouds hide the Sun, the bitten-Sun picture is dimmed and crossed out and tapping it does nothing — the clock does not move. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place, even in daytime) and puts the solar filter on. While paused, or when clouds hide the Sun, the bitten-Sun picture is dimmed and crossed out and tapping it does nothing — the clock does not move. The target button in the right-hand column, under the constellations, marks visible objects in the sky with rings, and then also with their names.
 
 ### Telescope
 

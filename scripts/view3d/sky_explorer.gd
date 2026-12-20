@@ -24,22 +24,21 @@ extends Node
 ## `update_camera` only while active), one hidden overlay Control
 ## that redraws only when the entry visibility flips.
 ##
-## Constellations (Etapa IV-A/B, merged): the [lines] and [pictures]
-## slots cycle the layer modes through AstronomicalSky's
-## set_constellation_* convenience (which writes SkyState, the
-## source refresh() syncs the lazily created layer from). Entering
-## stages the observation defaults - kids scope, lines on for every
-## available constellation, artwork only for the selected one - and
-## leaving restores whatever modes were set before. A tap that lands
-## in a constellation's radius (SkyPicker ranks it below every point
-## object) selects it and reveals its style-C artwork with the
-## layer's own fade; picking anything else, or empty sky, deselects.
-## [lines] is a plain on/off toggle; [pictures] toggles between
-## artwork for all available constellations (gentle saved style)
-## and only the selected one. A picked point object inside a
-## constellation keeps the point selection (ring on the star) but
-## also marks that constellation in the layer, so its lines are
-## gently boosted - the child sees where the star belongs.
+## Constellations (IV-A/B merged, Variant B thumb zones): one
+## 3-state button cycles off -> lines -> lines+artwork through
+## AstronomicalSky's set_constellation_* convenience (which writes
+## SkyState, the source refresh() syncs the lazily created layer
+## from). Entering stages state 1 - kids scope, lines on for every
+## available constellation, artwork only for the selected one -
+## and leaving restores whatever modes were set before. A tap that
+## lands in a constellation's radius (SkyPicker ranks it below
+## every point object) selects it and reveals its style-C artwork
+## with the layer's own fade; picking anything else, or empty sky,
+## deselects. The compass disc's visibility stays with the sky
+## preference (Obloha), not with a HUD slot. A picked point object
+## inside a constellation keeps the point selection (ring on the
+## star) but also marks that constellation in the layer, so its
+## lines are gently boosted - the child sees where the star belongs.
 
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
@@ -52,6 +51,7 @@ const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
+const Icons := preload("res://scripts/ui/icons.gd")
 
 signal sky_object_selected(descriptor: Dictionary)
 signal sky_selection_cleared
@@ -199,48 +199,55 @@ func layout(size: Vector2, scale: float, top_y: float) -> void:
 	_size = size
 	_scale = scale
 	var s := scale
-	var unit := 64.0 * s
-	var margin := 12.0 * s
-	var entry_x := size.x - unit - margin
-	_rects["entry"] = Rect2(entry_x, top_y, unit, unit)
-	# In-mode column at the right edge: compass disc, then the small
-	# slots under it (the Sky Date entry sits under the telescope
-	# slot). On short screens the whole column shrinks a little so
-	# compass + every slot + the date entry fit above the bottom
-	# margin; at normal heights the sizes are unchanged.
+	var margin := 16.0 * s
+	# Entry medallion (inactive): 62 px under the Environment button,
+	# at the same right margin (12 px) as that button.
+	var entry_unit := 62.0 * s
+	_rects["entry"] = Rect2(size.x - entry_unit - 12.0 * s, top_y, entry_unit, entry_unit)
+	# Thumb zones (Variant B): compass at the top-right, then the
+	# Layers group (constellations, markers), a group gap with a
+	# divider, and the Tools group (telescope, Sky Date entry under
+	# it - that rect is owned by the Sky Date bar). On short screens
+	# the whole column shrinks together so everything fits above the
+	# bottom margin; at normal heights the sizes are unchanged.
 	var compass_d := 116.0 * s
-	var slot := 56.0 * s
-	var gap := 10.0 * s
-	var column_h := margin + compass_d + gap + 4.0 * slot + 3.0 * gap + 12.0 * s + 56.0 * s
-	var limit := size.y - margin
-	if column_h > limit and column_h > 0.0:
-		var factor := clampf(limit / column_h, 0.45, 1.0)
+	var btn := 64.0 * s
+	var gap := 12.0 * s
+	var top_gap := 14.0 * s
+	var group_gap := 22.0 * s
+	var column_inner := compass_d + top_gap + btn + gap + btn + group_gap + btn + gap + btn
+	var column_h := margin + column_inner + margin
+	if column_h > size.y and column_inner > 0.0:
+		var factor := clampf((size.y - margin * 2.0) / column_inner, 0.45, 1.0)
 		compass_d *= factor
-		slot *= factor
+		btn *= factor
 		gap *= factor
+		top_gap *= factor
+		group_gap *= factor
 	var compass_rect := Rect2(size.x - compass_d - margin, margin, compass_d, compass_d)
 	_rects["compass"] = compass_rect
-	var slot_x := compass_rect.end.x - slot
-	var slot_y := compass_rect.end.y + gap
-	for name in ["compass_toggle", "lines", "pictures", "telescope"]:
-		_rects[name] = Rect2(slot_x, slot_y, slot, slot)
-		slot_y += slot + gap
-	# Left-hand column above Back: atlas button, then markers toggle
-	# (64 logical px, shrinking together on short screens like the right column).
-	var back := 76.0 * s
+	var slot_x := size.x - btn - margin
+	var y := compass_rect.end.y + top_gap
+	_rects["constellations"] = Rect2(slot_x, y, btn, btn)
+	y += btn + gap
+	_rects["markers"] = Rect2(slot_x, y, btn, btn)
+	y += btn + group_gap
+	_rects["telescope"] = Rect2(slot_x, y, btn, btn)
+	# Bottom-left thumb zone: Back (74 px) with the atlas button
+	# (64 px) directly above it, both shrinking together on short
+	# screens like the right column.
+	var back := 74.0 * s
 	var lbtn := 64.0 * s
-	var lgap := 10.0 * s
-	var left_h := margin + back + lgap + lbtn + lgap + lbtn + margin
-	if left_h > size.y and left_h > 0.0:
-		var lf := clampf((size.y - margin * 2.0) / (back + lgap + lbtn + lgap + lbtn), 0.45, 1.0)
+	var lgap := 12.0 * s
+	var left_inner := back + lgap + lbtn
+	if margin + left_inner + margin > size.y and left_inner > 0.0:
+		var lf := clampf((size.y - margin * 2.0) / left_inner, 0.45, 1.0)
 		back *= lf
 		lbtn *= lf
 		lgap *= lf
 	var back_rect := Rect2(margin, size.y - back - margin, back, back)
 	_rects["back"] = back_rect
-	var markers_y := back_rect.position.y - lgap - lbtn
-	_rects["markers"] = Rect2(margin, markers_y, lbtn, lbtn)
-	_rects["atlas"] = Rect2(margin, markers_y - lgap - lbtn, lbtn, lbtn)
+	_rects["atlas"] = Rect2(margin + (back - lbtn) * 0.5, back_rect.position.y - lgap - lbtn, lbtn, lbtn)
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -263,6 +270,38 @@ func atlas_button_rect() -> Rect2:
 
 func markers_button_rect() -> Rect2:
 	return _rects.get("markers", Rect2())
+
+
+func constellations_button_rect() -> Rect2:
+	return _rects.get("constellations", Rect2())
+
+
+## 3-state toggle value for the icon dots: 0 = off, 1 = lines
+## (artwork for the selected constellation only), 2 = lines plus
+## artwork for all. Any other live combination (e.g. a pick that
+## revealed the selected artwork while the lines are off) reads as
+## the middle state it most resembles.
+func constellation_toggle_state() -> int:
+	var modes := _constellation_modes()
+	if modes.is_empty():
+		return 0
+	if str(modes.get("lines", "off")) == "off" and str(modes.get("art", "off")) == "off":
+		return 0
+	if str(modes.get("art", "")) == "all":
+		return 2
+	return 1
+
+
+## Markers toggle value for the icon dots: 0 = off, 1 = symbols,
+## 2 = names.
+func markers_toggle_state() -> int:
+	match markers_mode():
+		"symbols":
+			return 1
+		"names":
+			return 2
+		_:
+			return 0
 
 
 func guide() -> CelestialGuide:
@@ -540,6 +579,8 @@ func snapshot() -> Dictionary:
 		"balloon_to": _balloon_to,
 		"telescope": _telescope.snapshot() if _telescope != null and is_instance_valid(_telescope) else {},
 		"constellation": _constellation_modes(),
+		"constellation_toggle_state": constellation_toggle_state(),
+		"markers_toggle_state": markers_toggle_state(),
 	}
 
 
@@ -1146,7 +1187,7 @@ func _handle_entry(event: InputEvent) -> bool:
 ## compass disc's north zone (the whole disc tolerates a child's
 ## tap near its top).
 func _target_at(point: Vector2) -> String:
-	for name in ["back", "atlas", "markers", "compass_toggle", "lines", "pictures", "telescope"]:
+	for name in ["back", "atlas", "constellations", "markers", "telescope"]:
 		var rect: Rect2 = _rects.get(name, Rect2())
 		if rect.has_point(point):
 			return name
@@ -1180,17 +1221,8 @@ func _activate(target: String) -> void:
 			set_markers_mode(_guide.next_markers_mode(_sky_state()))
 		"compass":
 			_glide_to_north()
-		"compass_toggle":
-			var state = _vm.world.sky_state
-			state.compass = not state.compass
-			if _vm.world.has_method("_apply_sky_preference"):
-				_vm.world._apply_sky_preference()
-			if _overlay != null:
-				_overlay.queue_redraw()
-		"lines":
-			_toggle_lines()
-		"pictures":
-			_toggle_pictures()
+		"constellations":
+			_cycle_constellations()
 		"telescope":
 			open_telescope()
 
@@ -1352,40 +1384,37 @@ func telescope() -> Node:
 	return _telescope if _telescope != null and is_instance_valid(_telescope) else null
 
 
-## [lines] is a plain on/off toggle over the layer modes (the
-## selected constellation's lines stay boosted by the layer itself
-## while lines are on). SkyState is the single source refresh()
-## syncs from, so the icon state follows it.
-func _toggle_lines() -> void:
+## The 3-state constellations button cycles off -> lines ->
+## lines+artwork -> off (from the entry default lines: tap -> all
+## artwork, tap -> off, tap -> lines). In state 1 a constellation
+## pick still reveals its style-C artwork (the layer's selected
+## mode) and clearing the pick restores the pre-pick style. Going
+## to all artwork shows the gentle style saved at entry, not a
+## forced style-C reveal, and the user owns the style choice from
+## there on.
+func _cycle_constellations() -> void:
 	var sky = _constellation_sky()
 	if sky == null or sky.state == null:
 		return
-	var current := str(sky.state.constellation_lines_mode)
-	sky.set_constellation_lines_mode("all" if current == "off" else "off")
-	if _overlay != null:
-		_overlay.queue_redraw()
-
-
-## [pictures] toggles between artwork for all available
-## constellations and only the selected one. The all-available
-## view shows in the gentle style saved at entry, not in the
-## style-C reveal a constellation pick forces.
-func _toggle_pictures() -> void:
-	var sky = _constellation_sky()
-	if sky == null or sky.state == null:
-		return
-	if str(sky.state.constellation_art_mode) == "all":
-		sky.set_constellation_art_mode("selected")
-	else:
-		sky.set_constellation_art_mode("all")
-		if str(sky.state.constellation_style) == "C":
-			var saved: Dictionary = _saved_constellation
-			var style := str(saved.get("style", "B"))
-			sky.set_constellation_style(style if style in ["A", "B", "C"] else "B")
-	# The user now owns the style choice again; a later constellation
-	# clear must not restore the entry style over this.
-	_style_forced = false
-	_pre_pick_style = ""
+	var next := (constellation_toggle_state() + 1) % 3
+	match next:
+		0:
+			sky.set_constellation_lines_mode("off")
+			sky.set_constellation_art_mode("off")
+		1:
+			sky.set_constellation_lines_mode("all")
+			sky.set_constellation_art_mode("selected")
+		2:
+			sky.set_constellation_lines_mode("all")
+			sky.set_constellation_art_mode("all")
+			if str(sky.state.constellation_style) == "C" and _style_forced:
+				var style := _pre_pick_style
+				if style not in ["A", "B", "C"]:
+					var saved: Dictionary = _saved_constellation
+					style = str(saved.get("style", "B"))
+				sky.set_constellation_style(style if style in ["A", "B", "C"] else "B")
+				_style_forced = false
+				_pre_pick_style = ""
 	if _overlay != null:
 		_overlay.queue_redraw()
 
@@ -2124,20 +2153,15 @@ func _paint() -> void:
 	var state = _vm.world.sky_state
 	if state != null and state.compass:
 		_draw_compass()
-	_draw_slot("compass_toggle", 1.0 if state != null and state.compass else 0.38)
-	_draw_slot("lines", _mode_alpha("lines"))
-	_draw_slot("pictures", _mode_alpha("art"))
-	_draw_slot("telescope", 1.0)
-	_draw_left_button("atlas", 1.0 if _atlas_open() else 0.85)
-	_draw_left_button("markers", 1.0 if markers_mode() != "off" else 0.38)
+	_draw_right_column()
+	_draw_left_button("atlas")
 	_draw_back()
 
 
+## Unified night-glass plate (Variant B): the compass disc uses
+## the idle form; the thumb buttons pass their toggle state.
 func _plate(rect: Rect2) -> void:
-	var center := rect.get_center()
-	var radius := minf(rect.size.x, rect.size.y) * 0.5
-	_overlay.draw_circle(center, radius, _PLATE)
-	_overlay.draw_arc(center, radius, 0.0, TAU, 40, Color(_INK, 0.55), maxf(1.5, 2.0 * _scale), true)
+	Icons.draw_night_circle(_overlay, rect, 0, 1, _scale)
 
 
 func _star_points(center: Vector2, outer: float, inner: float) -> PackedVector2Array:
@@ -2157,177 +2181,56 @@ func entry_is_day() -> bool:
 
 func _draw_entry() -> void:
 	var rect := entry_rect()
-	_plate(rect)
-	var center := rect.get_center()
-	var r := minf(rect.size.x, rect.size.y) * 0.32
-	if entry_is_day():
-		# By day the same button carries a Sun: golden disc with
-		# short rays, readable at a glance over the bright sky.
-		var sun_r := r * 0.72
-		var ray_col := Color("f5a83d")
-		for i in 8:
-			var a := TAU * float(i) / 8.0
-			var dirv := Vector2(cos(a), sin(a))
-			_overlay.draw_line(center + dirv * sun_r * 1.25, center + dirv * sun_r * 1.75, ray_col, maxf(2.0, 3.5 * _scale), true)
-		_overlay.draw_circle(center, sun_r, Color("f5cf6b"))
-		_overlay.draw_arc(center, sun_r, 0.0, TAU, 40, Color("f5a83d"), maxf(1.5, 2.5 * _scale), true)
+	if rect.size.x <= 0.0:
 		return
-	_overlay.draw_colored_polygon(_star_points(center, r, r * 0.38), Color("f5cf6b"))
-	_overlay.draw_circle(center + Vector2(r * 0.55, r * 0.45), r * 0.16, Color("f5cf6b"))
+	# By day the same button carries a Sun (main's plate, day twin
+	# icon); by night main's storybook entry picture.
+	if entry_is_day():
+		Icons.draw_planetarium_entry_day(_overlay, rect)
+	else:
+		Icons.draw_planetarium_entry(_overlay, rect)
 
 
 func _draw_back() -> void:
 	var rect: Rect2 = _rects.get("back", Rect2())
 	if rect.size.x <= 0.0:
 		return
-	_plate(rect)
-	var center := rect.get_center()
-	var r := rect.size.x * 0.5
-	var ink := Color(_INK, 0.95)
-	var head := PackedVector2Array([
-		center + Vector2(r * 0.30, -r * 0.34),
-		center + Vector2(-r * 0.22, 0.0),
-		center + Vector2(r * 0.30, r * 0.34),
-	])
-	_overlay.draw_polyline(head, ink, maxf(2.0, 5.0 * _scale), true)
-	_overlay.draw_line(center + Vector2(-r * 0.22, 0.0), center + Vector2(r * 0.38, 0.0), ink, maxf(2.0, 5.0 * _scale), true)
+	Icons.draw_night_circle(_overlay, rect, 0, 1, _scale)
+	Icons.draw_back_arrow_icon(_overlay, rect.get_center(), rect.size.x * 0.28, Color(_INK, 0.95))
 
 
-## Layer-mode alpha for the slot icons: full for "all", dimmed for
-## "selected", faint for "off" (and whenever the API is absent).
-## Field names are the keys of _constellation_modes() ("lines"/"art").
-func _mode_alpha(field: String) -> float:
-	var modes := _constellation_modes()
-	if modes.is_empty():
-		return 0.38
-	match str(modes.get(field, "off")):
-		"all":
-			return 1.0
-		"selected":
-			return 0.65
-		_:
-			return 0.38
+## Right thumb column: Layers group (3-state constellations,
+## 3-state markers), a subtle divider, then the Tools group
+## (telescope; the Sky Date entry under it is painted by its own
+## bar). The compass disc above keeps its own painter.
+func _draw_right_column() -> void:
+	var const_rect: Rect2 = _rects.get("constellations", Rect2())
+	if const_rect.size.x > 0.0:
+		var state := constellation_toggle_state()
+		Icons.draw_night_circle(_overlay, const_rect, state, 2, _scale)
+		Icons.draw_constellations_3state_icon(_overlay, const_rect.get_center() + Vector2(0, -2.5 * _scale), const_rect.size.x * 0.34, state)
+	var mark_rect: Rect2 = _rects.get("markers", Rect2())
+	if mark_rect.size.x > 0.0:
+		var mstate := markers_toggle_state()
+		Icons.draw_night_circle(_overlay, mark_rect, mstate, 2, _scale)
+		Icons.draw_markers_3state_icon(_overlay, mark_rect.get_center() + Vector2(0, -2.5 * _scale), mark_rect.size.x * 0.34, mstate)
+	var tel_rect: Rect2 = _rects.get("telescope", Rect2())
+	if mark_rect.size.x > 0.0 and tel_rect.size.x > 0.0:
+		var div_y := (mark_rect.end.y + tel_rect.position.y) * 0.5
+		var cx := mark_rect.get_center().x
+		_overlay.draw_line(Vector2(cx - 12.0 * _scale, div_y), Vector2(cx + 12.0 * _scale, div_y), Color(_INK, 0.25), maxf(1.2, 1.6 * _scale), true)
+	if tel_rect.size.x > 0.0:
+		Icons.draw_night_circle(_overlay, tel_rect, 0, 1, _scale)
+		Icons.draw_telescope_icon(_overlay, tel_rect.get_center(), tel_rect.size.x * 0.34, _INK, true)
 
 
-func _draw_slot(name: String, alpha: float) -> void:
+func _draw_left_button(name: String) -> void:
 	var rect: Rect2 = _rects.get(name, Rect2())
 	if rect.size.x <= 0.0:
 		return
-	_plate(rect)
-	var ink := Color(_INK, alpha)
-	var center := rect.get_center()
-	var r := rect.size.x * 0.5
-	var w := maxf(1.5, 3.0 * _scale)
-	match name:
-		"compass_toggle":
-			_overlay.draw_arc(center, r * 0.62, 0.0, TAU, 32, ink, w, true)
-			var tip := PackedVector2Array([
-				center + Vector2(0.0, -r * 0.52),
-				center + Vector2(r * 0.16, 0.0),
-				center + Vector2(-r * 0.16, 0.0),
-			])
-			_overlay.draw_colored_polygon(tip, Color(_NORTH, alpha))
-			_overlay.draw_circle(center, r * 0.07, ink)
-		"lines":
-			var a := center + Vector2(-r * 0.42, r * 0.30)
-			var b := center + Vector2(0.0, -r * 0.42)
-			var c := center + Vector2(r * 0.42, r * 0.24)
-			_overlay.draw_line(a, b, ink, w, true)
-			_overlay.draw_line(b, c, ink, w, true)
-			_overlay.draw_line(a, c, ink, w, true)
-			for point in [a, b, c]:
-				_overlay.draw_circle(point, r * 0.09, ink)
-		"telescope":
-			# Angled tube on a tripod: trapezoid body, small
-			# eyepiece nub, two splayed legs.
-			var tube := PackedVector2Array([
-				center + Vector2(-r * 0.48, -r * 0.30),
-				center + Vector2(r * 0.28, -r * 0.46),
-				center + Vector2(r * 0.44, -r * 0.18),
-				center + Vector2(-r * 0.32, -r * 0.02),
-			])
-			_overlay.draw_colored_polygon(tube, ink)
-			_overlay.draw_line(center + Vector2(-r * 0.34, -r * 0.04), center + Vector2(-r * 0.52, r * 0.08), ink, w, true)
-			_overlay.draw_line(center + Vector2(-r * 0.10, r * 0.02), center + Vector2(-r * 0.06, r * 0.44), ink, w, true)
-			_overlay.draw_line(center + Vector2(-r * 0.10, r * 0.02), center + Vector2(r * 0.20, r * 0.40), ink, w, true)
-		"pictures":
-			var frame := Rect2(center - Vector2(r * 0.44, r * 0.36), Vector2(r * 0.88, r * 0.72))
-			_overlay.draw_rect(frame, ink, false, w)
-			_overlay.draw_circle(frame.position + Vector2(frame.size.x * 0.24, frame.size.y * 0.30), r * 0.09, ink)
-			var hill := PackedVector2Array([
-				frame.position + Vector2(0.0, frame.size.y),
-				frame.position + frame.size * Vector2(0.38, 0.45),
-				frame.position + frame.size * Vector2(0.68, 0.72),
-				frame.position + Vector2(frame.size.x, frame.size.y),
-			])
-			_overlay.draw_polyline(hill, ink, w, true)
-
-
-func _draw_left_button(name: String, alpha: float) -> void:
-	var rect: Rect2 = _rects.get(name, Rect2())
-	if rect.size.x <= 0.0:
-		return
-	_plate(rect)
-	var c := rect.get_center()
-	var r := rect.size.x * 0.5
-	var w := maxf(1.5, 2.5 * _scale)
-	var ink := Color(_INK, alpha)
-	if name == "atlas":
-		# Solar System: filled golden Sun with two elliptical orbits
-		# and coloured planet dots (no ringed planet — that is the
-		# markers button, so the two read apart at a glance).
-		var accent_a := alpha * (1.0 if _atlas_open() else 0.85)
-		var sun_c := c + Vector2(-r * 0.16, r * 0.04)
-		var tilt := deg_to_rad(-16.0)
-		var orbit_col := Color(_INK, alpha * 0.85)
-		for orbit in [[r * 0.40, r * 0.18], [r * 0.60, r * 0.28]]:
-			var pts := PackedVector2Array()
-			for i in 33:
-				var t := TAU * float(i) / 32.0
-				pts.append(sun_c + Vector2(cos(t) * float(orbit[0]), sin(t) * float(orbit[1])).rotated(tilt))
-			_overlay.draw_polyline(pts, orbit_col, maxf(1.2, w * 0.75), true)
-		_overlay.draw_circle(sun_c, r * 0.20, Color("f0c45e", accent_a))
-		# Inner rusty planet on the inner orbit, outer blue-grey
-		# planet on the outer orbit (different colour and size).
-		var inner_p := sun_c + Vector2(cos(deg_to_rad(140.0)) * r * 0.40, sin(deg_to_rad(140.0)) * r * 0.18).rotated(tilt)
-		var outer_p := sun_c + Vector2(cos(deg_to_rad(-35.0)) * r * 0.60, sin(deg_to_rad(-35.0)) * r * 0.28).rotated(tilt)
-		_overlay.draw_circle(inner_p, r * 0.085, Color("d97642", accent_a))
-		_overlay.draw_circle(outer_p, r * 0.115, Color("8fb4c9", accent_a))
-		if _atlas_open():
-			_overlay.draw_arc(c, r - 2.0 * _scale, 0.0, TAU, 40, Color("e8a33d", 0.90), maxf(1.5, 2.5 * _scale), true)
-	elif name == "markers":
-		# Larger Saturn inside corner brackets; dim = off, full = symbols, + short line = names.
-		var mode := markers_mode()
-		var y_off := -r * 0.09 if mode == "names" else 0.0
-		var mc := c + Vector2(0.0, y_off)
-		var bx := r * 0.56
-		var by := r * 0.44
-		var arm := r * 0.18
-		var bw := maxf(1.3, 2.1 * _scale)
-		for sx in [-1.0, 1.0]:
-			for sy in [-1.0, 1.0]:
-				var corner := mc + Vector2(sx * bx, sy * by)
-				_overlay.draw_line(corner, corner + Vector2(-sx * arm, 0.0), ink, bw, true)
-				_overlay.draw_line(corner, corner + Vector2(0.0, -sy * arm), ink, bw, true)
-		var disc_r := r * 0.25
-		# Real elliptical ring: back half behind the globe first,
-		# then the filled disc, then the front half over it.
-		var ring_tilt := deg_to_rad(-18.0)
-		var ring_rx := r * 0.52
-		var ring_ry := r * 0.16
-		var back_pts := PackedVector2Array()
-		for i in 17:
-			var t_back := PI + PI * float(i) / 16.0
-			back_pts.append(mc + Vector2(cos(t_back) * ring_rx, sin(t_back) * ring_ry).rotated(ring_tilt))
-		_overlay.draw_polyline(back_pts, ink, w * 1.05, true)
-		_overlay.draw_circle(mc, disc_r, ink)
-		var front_pts := PackedVector2Array()
-		for i in 17:
-			var t_front := PI * float(i) / 16.0
-			front_pts.append(mc + Vector2(cos(t_front) * ring_rx, sin(t_front) * ring_ry).rotated(ring_tilt))
-		_overlay.draw_polyline(front_pts, ink, w * 1.05, true)
-		if mode == "names":
-			_overlay.draw_line(c + Vector2(-r * 0.28, r * 0.53), c + Vector2(r * 0.28, r * 0.53), ink, w * 0.95, true)
+	var open := _atlas_open()
+	Icons.draw_night_circle(_overlay, rect, 1 if open else 0, 1, _scale)
+	Icons.draw_atlas_book_icon(_overlay, rect.get_center(), rect.size.x * 0.34, open)
 
 
 func _hud_avoid_rects() -> Array:
@@ -2342,6 +2245,12 @@ func _hud_avoid_rects() -> Array:
 			out.append(cr)
 	if _vm != null and _vm.has_method("is_date_bar_open") and _vm.is_date_bar_open() and is_instance_valid(_vm._sky_date_bar):
 		out.append(_vm._sky_date_bar.card_rect())
+	# The Sky Date entry button under the telescope slot is HUD too:
+	# marker labels must never draw over it while it shows.
+	if _vm != null and is_instance_valid(_vm._sky_date_bar) and _vm._sky_date_bar.entry_shown():
+		var er: Rect2 = _vm._sky_date_bar.entry_rect()
+		if er.size.x > 0.0:
+			out.append(er)
 	return out
 
 

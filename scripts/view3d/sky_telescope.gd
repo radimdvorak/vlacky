@@ -56,6 +56,7 @@ const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
 const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 const SolarRotation := preload("res://scripts/astronomy/solar_rotation.gd")
+const Icons := preload("res://scripts/ui/icons.gd")
 ## Loaded lazily, only when the shader path is built.
 const PLANET_SHADER_PATH := "res://scripts/view3d/telescope_planet.gdshader"
 const RING_SHADER_PATH := "res://scripts/view3d/telescope_ring.gdshader"
@@ -2307,10 +2308,16 @@ func screen_point(world: Vector3) -> Vector2:
 
 ## --- Input (routed by the explorer while active) ---
 
+## Back at the exact same bottom-left spot as the Planetarium's
+## own Back button (Variant B thumb zone); the standalone rect is
+## only the fallback before the explorer's first layout.
 func back_rect() -> Rect2:
-	var s: float = _explorer._scale
-	var d := 64.0 * s
-	return Rect2(16.0 * s, 16.0 * s, d, d)
+	if _explorer != null:
+		var rect: Rect2 = _explorer._rects.get("back", Rect2())
+		if rect.size.x > 0.0:
+			return rect
+	var s: float = _explorer._scale if _explorer != null else 1.0
+	return Rect2(16.0 * s, _explorer._size.y - 74.0 * s - 16.0 * s, 74.0 * s, 74.0 * s) if _explorer != null else Rect2(16.0, 16.0, 74.0, 74.0)
 
 
 ## The detail planet the rim toggle currently offers, or "" when it
@@ -3038,17 +3045,9 @@ func _paint_solar_toggle(overlay: Control) -> void:
 
 
 func _paint_back(overlay: Control) -> void:
+	# Exact same night circle + back arrow as the Planetarium's
+	# bottom-left Back (Variant B unified thumb zone).
 	var rect := back_rect()
 	var s: float = _explorer._scale
-	var col := Color(0.10, 0.16, 0.19, 0.78)
-	overlay.draw_circle(rect.get_center(), minf(rect.size.x, rect.size.y) * 0.5, col)
-	overlay.draw_arc(rect.get_center(), minf(rect.size.x, rect.size.y) * 0.5, 0.0, TAU, 40, Color(_INK, 0.7), maxf(1.5, 2.5 * s), true)
-	var c := rect.get_center()
-	var r := rect.size.x * 0.30
-	var head := PackedVector2Array([
-		c + Vector2(r * 0.45, -r * 0.7),
-		c + Vector2(-r * 0.55, 0.0),
-		c + Vector2(r * 0.45, r * 0.7),
-	])
-	overlay.draw_colored_polygon(head, Color(_INK, 0.95))
-	overlay.draw_line(head[1], c + Vector2(r * 0.7, 0.0), Color(_INK, 0.95), maxf(2.0, 4.0 * s), true)
+	Icons.draw_night_circle(overlay, rect, 0, 1, s)
+	Icons.draw_back_arrow_icon(overlay, rect.get_center(), rect.size.x * 0.28, Color(_INK, 0.95))
