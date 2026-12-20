@@ -16,6 +16,15 @@
     "b5_solar_eclipse": {"mean_ms": 37.4, "p95_ms": 42.3, "p99_ms": 44.9, "max_ms": 57.3, "frames": 1606, "frames_ge_40ms": 353, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, routed eclipse-button tap to JD 2461266.0, filter on, 304 toggles fired"},
     "b6_balloon_return": {"mean_ms": 45.2, "p95_ms": 58.6, "p99_ms": 77.4, "max_ms": 1981.0, "frames": 1327, "frames_ge_40ms": 752, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, exit 14 s (window max 53.5 ms), re-enter 16 s (window max 73.4 ms), season flip 38 s, rebuild frame 1981 ms at about 40 s (H3 view.sync), windows 35-45 s elevated, exit2 54 s"}
   },
+  "b4_rerun_after_warmup_fix": {
+    "note": "Same solar_filter scenario on the final merged build (commit 77fa110c, APK SHA-256 e157050528c9e98c48b51b77eeeffbb7687548835f2fc62093693c1cd4050925, provenance verified) after the first-draw warm-up fix (72fd7005): one subpixel warm-up draw per solar material during iris/slide frames.",
+    "before_fix": {"mean_ms": 38.2, "p95_ms": 42.6, "max_ms": 560.4, "reveal_frame_ms": 560.4, "toggle_frame_ms": 542.6},
+    "after_fix": {"mean_ms": 37.8, "p95_ms": 43.7, "p99_ms": 54.0, "max_ms": 63.7, "frames": 1588, "duration_s": 60, "reveal_window_max_ms": 45.2, "toggle_frame_ms": null, "note": "No frame >= 40 ms at the 304 toggle (30.0 s); reveal frames (2-6 s) all <= 45.2 ms with ~3 ms render. Both previous ~0.5 s stalls were first-draw texture upload + program compile (render-phase rows), not traffic."}
+  },
+  "main_season_flip_comparison": {
+    "note": "Main aa2d4c51 on the A7, old planetarium lookaround, night pin, season auto-flip at 38 s (production auto cycle), probes on, 60 s: mean 47.6 ms, P95 63.8, P99 79.4, max 1349.7 ms in the 35-40 s flip window, post-flip windows elevated like branch B6.",
+    "comparability": "NOT like-for-like: main flipped summer->autumn via the auto cycle in a rotating view; branch B6 flipped summer->winter via direct _set_season in a steady balloon view. Branch-added rebuild work from code audit: one balloon height scan (B6 camera probe bounds it to about 11 ms; no post-rebuild spike frame exists), one bool environment-cache reset (solar exit only, not season), no Sun/Moon material rebuild on season change (renderer-kind only). The 1981 ms vs 1350 ms delta is therefore not attributable to balloon code from available data; winter-vs-autumn rebuild weight is the remaining unquantified part (no like-for-like run made)."
+  },
   "tab_a7_baseline_main_night": {
     "note": "Approximate B1 comparable: main has no steady-view scenario, so the old planetarium at eye height ran the continuous lookaround scenario, same night pin, same probes.",
     "lookaround": {"mean_ms": 41.4, "p95_ms": 54.3, "p99_ms": 58.2, "max_ms": 95.6, "frames": 1448, "frames_ge_40ms": 793, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false}
