@@ -4,6 +4,11 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Oblohu teď sleduje balón nad vaší krajinou, a to i ve dne. Slunce jde prohlédnout bezpečně přes sluneční filtr — i na zatmění v srpnu 2026.
+
+- Planetárium se nově otevře i ve dne (tlačítko má místo hvězdy sluníčko) a pozoruje se vždy z balónu těsně nad střechami: ťuknutím na krajinu balón pomalu doletí tam a výhled i vybraný objekt zůstanou. Z kabiny balón stoupne nad místo vozu a dál s ním neletí.
+- Dalekohled umí Slunce bezpečně: u Slunce se nejdřív zavře clona a velké tlačítko nasadí tmavý filtr. Pak je vidět skutečné Slunce se skvrnami na černém pozadí a při zatmění černý Měsíc před ním — u karty Slunce v atlasu je i tlačítko zatmění 12. srpna 2026. Povrch je poskládaný ze snímků družice SDO z léta 2026, takže na jiné datum jsou skvrny jen ukázkové.
+
 ## [0.45.0] – 2026-12-20
 
 Na jaře, v létě a na podzim hraje mnohem víc klidné hudby a aktualizace jde nainstalovat, i když se svět nedá uložit.

@@ -124,9 +124,9 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 
 ## Watching the sky
 
-Switch to 3D in the evening, at night or in the morning and tap the **gold star** on the right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
+Switch to 3D and tap the big button on the right — a **gold star** by night, a little **Sun** by day. Watching the sky also works by day when the Sun or the Moon is up. You rise in a balloon just above the roofs of your own landscape and look up; trains keep running below. From the cab the balloon rises above where the vehicle is right now and stays there. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
 
-- **Look around** by dragging up to the zenith, and zoom with two fingers. The arrow at the bottom left takes you back to where you were playing.
+- **Look around** by dragging up to the zenith and down to your landscape, zoom with two fingers. Tap the landscape below the horizon and the balloon floats there slowly (your view and selection stay). The arrow at the bottom left takes you back to where you were playing.
 - **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. Buttons on the right show all lines, all pictures and the compass. Tap north on the compass to find Polaris, the North Star.
 - **Another night:** the Moon button opens a strip with the date. Move by days or through the whole year and watch the phases change.
 
@@ -143,13 +143,13 @@ The button with a small Solar System (bottom left) opens a shelf with the Sun, a
 | Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
 | House | Earth, our home |
 
-If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place) and puts the solar filter on. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
 
 ### Telescope
 
 The telescope button shows a magnified part of the real sky: craters on the Moon, Jupiter's four largest moons, the Pleiades and many faint stars. Planets stay tiny, just as in a real telescope. The amber button with a magnifying glass opens a **large picture** of the planet with Jupiter's bands, Saturn's rings or the crescent of Venus. An amber frame shows that this picture is drawn and enlarged.
 
-The telescope never shows the Sun; the eyepiece closes near it. **Remind children never to look at the real Sun through a telescope or binoculars, or with unprotected eyes.**
+Near the Sun the eyepiece closes (iris) and shows one big button first: **put the dark solar filter on**. Only then does the filtered Sun appear — a true-size disc on black, with real dark spots, and the black Moon disc in front of it during an eclipse; pinch zooms it up. The surface is built from real NASA SDO images of summer 2026 and turns with the date, so on other dates the spots are illustrative, not today's. The red big-picture button shows the Sun in artificial-colour ultraviolet (304 Å), which is not what a filter shows. **Remind children never to look at the real Sun through a telescope or binoculars, or with unprotected eyes — only with a proper solar filter.**
 
 ### Sky settings for parents
 

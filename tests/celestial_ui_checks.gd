@@ -1519,6 +1519,22 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	tel_solar._zoom_by(0.4)
 	check.call(tel_solar.field_deg < field_before_zoom and tel_solar.field_deg >= tel_solar.SOLAR_FIELD_MIN_DEG,
 		"Pinch zooms the filtered Sun toward a full eyepiece")
+	# Stage C: the sphere basis is a proper rotation (no mirror),
+	# the 304 big picture toggles inside the filtered view, and
+	# Back steps out of it one level at a time.
+	var sun_basis: Basis = tel_solar._solar_disc.global_transform.basis
+	check.call(absf(sun_basis.determinant() - pow(sun_basis.x.length(), 3.0)) < 0.02 * pow(sun_basis.x.length(), 3.0),
+		"Sun sphere basis is a proper (unmirrored) rotation")
+	check.call(tel_solar.solar_detail_toggle_available(), "304 big-picture toggle offered in the filtered view")
+	tel_solar.toggle_solar_detail()
+	check.call(tel_solar.solar_detail_active, "Big picture opens inside the filtered view")
+	ex.update_camera(0.0)
+	check.call(tel_solar._solar_detail_root.visible and not tel_solar._solar_disc.visible,
+		"Big picture shows the 304 sphere without the white-light disc")
+	check.call(not tel_solar._solar_moon_disc.visible, "No Moon silhouette in the big picture")
+	ex.handle_go_back()
+	check.call(ex._telescope_on() and not tel_solar.solar_detail_active,
+		"Back leaves the big picture, still in the filtered view")
 	ex.handle_go_back()
 	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
 

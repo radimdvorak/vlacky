@@ -448,6 +448,17 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 		"Eclipse best instant lands near 18:00 UTC (got %02d:%02d)" % [int(fields_e["hour"]), int(fields_e["minute"])])
 	var aus_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(-25.0, 133.0)
 	check.call(not bool(aus_eclipse.get("visible", false)), "Eclipse is not visible from central Australia (button hidden)")
+	# Solar rotation orientation (Meeus Example 28.a / 29.a):
+	# 1992 Oct 13, 0h UT gives P = +26.27, B0 = +5.99, L0 = 238.63.
+	var SolarRotation = preload("res://scripts/astronomy/solar_rotation.gd")
+	var jd_meeus := SkyMath.julian_date(1992, 10, 13, 0, 0, 0.0, 0) + 59.0 / 86400.0
+	var pb0l0: Dictionary = SolarRotation.pb0l0(jd_meeus)
+	check.call(absf(float(pb0l0["P_deg"]) - 26.27) <= 0.05,
+		"Meeus 28.a position angle P matches (got %.2f)" % float(pb0l0["P_deg"]))
+	check.call(absf(float(pb0l0["B0_deg"]) - 5.99) <= 0.05,
+		"Meeus 28.a B0 matches (got %.2f)" % float(pb0l0["B0_deg"]))
+	check.call(absf(float(pb0l0["L0_deg"]) - 238.63) <= 0.05,
+		"Meeus 28.a L0 matches (got %.2f)" % float(pb0l0["L0_deg"]))
 
 
 
