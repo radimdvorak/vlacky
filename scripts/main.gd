@@ -3421,7 +3421,7 @@ func _update_walkway(point: Vector2) -> void:
 	_walk_tied = tied
 	_walkways.set_anchors(_walk_anchors(), tied if info["snapped"] else Vector2.INF)
 	var shaped := _walk_shaped(tied)
-	_walkways.set_preview(shaped, _walkways.can_add(shaped) and not _walkways.crosses_lake(shaped) and not _deck_crosses_pond(shaped, "walk"))
+	_walkways.set_preview(shaped, _walkways.can_add(shaped) and not _walkways.crosses_lake(shaped) and not _deck_crosses_pond(shaped, "walk") and (_walks == null or not _walks.path_crosses_any_yard_fence(shaped)))
 
 
 func _finish_walkway() -> void:
@@ -3456,12 +3456,14 @@ func _finish_walkway_stroke() -> void:
 	var changed := false
 	var over_lake := false
 	var over_pond := false
+	var over_fence := false
 	if _tool == Toolbar.Action.WALKWAY:
 		var end := _walk_tied if _walk_tied.is_finite() else _walk_snap(_walk_points[-1])
 		var shaped := _walk_shaped(end)
 		over_lake = _walkways.crosses_lake(shaped)
 		over_pond = _deck_crosses_pond(shaped, "walk")
-		valid = _walkways.can_add(shaped) and not over_lake and not over_pond
+		over_fence = _walks != null and _walks.path_crosses_any_yard_fence(shaped)
+		valid = _walkways.can_add(shaped) and not over_lake and not over_pond and not over_fence
 		if valid and Walkways.length(shaped) >= Walkways.MIN_LENGTH:
 			_walkways.paths.append(shaped)
 			changed = true
@@ -3481,6 +3483,7 @@ func _finish_walkway_stroke() -> void:
 		if changed: _commit_object_action()
 	elif valid and changed: _commit_object_action()
 	elif over_pond: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
+	elif over_fence: _toolbar.show_play_notice("Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.")
 	elif over_lake: _toolbar.show_play_notice("Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.")
 	elif not valid: _toolbar.show_play_notice("Chodníků je v krajině už dost.")
 

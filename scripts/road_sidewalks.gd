@@ -617,6 +617,10 @@ class Context extends RefCounted:
 		if not head.is_empty() or not tail.is_empty(): candidates.append(run)
 		for path in candidates:
 			if not _fits(path): continue
+			# The yard footprints already stop the sampled points; this keeps a
+			# generated span from ever crossing a garden or playground fence
+			# outside its gate, where the walk graph would sever it.
+			if world._walks != null and world._walks.path_crosses_any_yard_fence(path): continue
 			var bridges: Array = []
 			if _touches_stream(path):
 				var cover = _footbridge_cover(path)

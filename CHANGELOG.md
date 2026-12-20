@@ -8,6 +8,7 @@ Oblohu teď sleduje balón nad vaší krajinou, a to i ve dne. Slunce jde prohl�
 
 - Planetárium se nově otevře i ve dne (tlačítko má místo hvězdy sluníčko) a pozoruje se vždy z balónu těsně nad střechami: ťuknutím na krajinu balón pomalu doletí tam a výhled i vybraný objekt zůstanou. Z kabiny balón stoupne nad místo vozu a dál s ním neletí.
 - Dalekohled umí Slunce bezpečně: u Slunce se nejdřív zavře clona a velké tlačítko nasadí tmavý filtr. Pak je vidět skutečné Slunce se skvrnami na černém pozadí a při zatmění černý Měsíc před ním — u karty Slunce v atlasu je i tlačítko zatmění 12. srpna 2026. Povrch je poskládaný ze snímků družice SDO z léta 2026, takže na jiné datum jsou skvrny jen ukázkové.
+- Postavičky spolehlivěji chodí po chodnících: chodník už nejde nakreslit přes plot zahrady nebo hřiště (hra to tiše odmítne a poradí obejít plot ke brance) a zahradu ani hřiště nejde postavit ani otočit tak, aby plot přeťal chodník. Chodníky, které se konce na oko dotýkají, se teď spojí i do T a do úhlu, postavička dojde domů i k domu, který je dál od chodníku, a když ji položíš na silnici nebo koleje, sama dojde k blízkému chodníku.
 
 ## [0.45.0] – 2026-12-20
 

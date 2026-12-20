@@ -931,6 +931,22 @@ func _hand_entrance_walkways() -> void:
 	_check(near_entrance.size() == 2 and near_entrance[0].is_equal_approx(probe.door_global()), "A 5-unit move lays its new entrance past its own old footpath")
 	probe.queue_free()
 
+	# A garden slid parallel along its footpath: the replacement stem starts on
+	# the old garden's front fence line, which the move leaves behind.
+	await _walkway_world()
+	_drag_place(Action.GARDEN, Vector2(330, 340))
+	var yard: Node2D = _world._features[-1]
+	var yard_probe := Main.Garden.new()
+	yard_probe.world = _world
+	yard_probe.position = yard.position + Vector2(60, 0)
+	_world.add_child(yard_probe)
+	_world._feature_original = yard
+	var slid_gate: Vector2 = yard_probe.to_global(Vector2(0, Main.BuildingAids.GARDEN_GATE_Y))
+	var slid_entrance := Main.BuildingAids.entrance_walkway_path(_world, yard_probe, {"kind": "walkway", "anchor": Vector2(slid_gate.x, 400.0)})
+	_world._feature_original = null
+	_check(slid_entrance.size() == 2 and slid_entrance[0].is_equal_approx(slid_gate), "A garden slid parallel along its footpath lays its new entrance")
+	yard_probe.queue_free()
+
 	# A small shift along the footpath overlaps the old place: the new entrance is not blocked by the house's own old one.
 	await _walkway_world()
 	_drag_place(Action.COTTAGE, Vector2(330, 340))
@@ -2311,6 +2327,25 @@ func _sidewalk_aids() -> void:
 	_clear_network()
 	_world._walkways.replace([PackedVector2Array([Vector2(200, 340), Vector2(800, 340)])])
 	_check(RoadSidewalks.plan(_world, [straight], 1).is_empty(), "A footpath already on the same line is not laid twice")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var yard := Main.Garden.new()
+	yard.world = _world
+	yard.position = Vector2(500, 250)
+	_world.add_child(yard)
+	# Without the yard in the world the plan does lay a footpath across its
+	# fence line, so the guarded plan below cannot pass on an empty result.
+	var baseline: Array = RoadSidewalks.plan(_world, [straight], 2)
+	var baseline_crosses := false
+	for path in baseline:
+		if Main.FigureWalks.path_crosses_yard_fence(path, yard): baseline_crosses = true
+	_check(baseline_crosses, "Without the yard a generated footpath would cross its fence line")
+	_world._features.append(yard)
+	var fenced_plan: Array = RoadSidewalks.plan(_world, [straight], 2)
+	var fence_ok := true
+	for path in fenced_plan:
+		if Main.FigureWalks.path_crosses_yard_fence(path, yard): fence_ok = false
+	_check(fence_ok, "A generated footpath never crosses a garden fence outside its gate")
 
 	# An end within reach of a footpath joins it; a footpath beyond a crossing road is not reached.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
