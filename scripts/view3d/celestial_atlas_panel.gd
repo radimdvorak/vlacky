@@ -313,6 +313,24 @@ func _sync_layout() -> void:
 	_strip_rect = geo["strip_rect"]
 	_row_rect = geo["row_rect"]
 	_tile_rects = geo["tile_rects"]
+	# Narrow portrait phones: the full-width fallback above would
+	# park the bottom-anchored card right over the bottom-left
+	# Back thumb (and the shelf would eat its press). Lift the
+	# whole shelf clear above Back whenever they would meet.
+	if avail_w < 300.0 * _scale and _explorer != null:
+		var back: Rect2 = _explorer._rects.get("back", Rect2())
+		if back.size.x > 0.0 and _card_rect.intersects(back.grow(6.0 * _scale)):
+			var dy := _card_rect.end.y - (back.position.y - 6.0 * _scale)
+			if dy > 0.0:
+				var lift := Vector2(0, -dy)
+				_card_rect.position += lift
+				if _strip_rect.size.x > 0.0:
+					_strip_rect.position += lift
+				_row_rect.position += lift
+				for key in _tile_rects:
+					var tr: Rect2 = _tile_rects[key]
+					tr.position += lift
+					_tile_rects[key] = tr
 	_two_rows = bool(geo["two_rows"])
 	_compute_strip_buttons(target_id)
 	queue_redraw()

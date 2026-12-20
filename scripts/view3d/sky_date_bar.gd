@@ -95,22 +95,33 @@ func layout(viewport_size: Vector2, ui_scale: float) -> void:
 	var margin := 12.0 * s
 	var left_limit := margin
 	var right_limit := viewport_size.x - margin
-	if _vm != null and _vm.has_method("_explorer_on") and _vm._explorer_on():
-		var back: Rect2 = _vm._explorer._rects.get("back", Rect2())
-		if back.size.x > 0.0:
-			left_limit = maxf(left_limit, back.end.x + margin)
+	var back_rect := Rect2()
+	# The explorer's rects are laid out on every resize (active or
+	# not), so the card geometry is already correct for the next
+	# Planetarium entry - reading them only while observing left a
+	# stale bottom-anchored card after a resize in 3D.
+	if _vm != null and _vm._explorer != null:
+		back_rect = _vm._explorer._rects.get("back", Rect2())
+		if back_rect.size.x > 0.0:
+			left_limit = maxf(left_limit, back_rect.end.x + margin)
 		var telescope: Rect2 = _vm._explorer._rects.get("telescope", Rect2())
 		if telescope.size.x > 0.0:
 			right_limit = minf(right_limit, telescope.position.x - margin)
 	var available := right_limit - left_limit
 	var width := minf(660.0 * s, available)
 	if width < 220.0 * s:
+		# Narrow portrait fallback to full width - the card then
+		# lifts above the bottom-left Back thumb below.
 		left_limit = margin
 		right_limit = viewport_size.x - margin
 		width = minf(660.0 * s, right_limit - left_limit)
 	var height := 138.0 * s
 	var x := (left_limit + right_limit - width) * 0.5
 	var y := maxf(8.0 * s, viewport_size.y - height - 16.0 * s)
+	# Whatever path widened the card, it must never sit on the
+	# bottom-left Back thumb: lift it clear above Back.
+	if back_rect.size.x > 0.0 and Rect2(x, y, width, height).intersects(back_rect.grow(6.0 * s)):
+		y = maxf(8.0 * s, back_rect.position.y - height - 12.0 * s)
 	_card_rect = Rect2(x, y, width, height)
 	_landmark_y = y + 50.0 * s
 	var pad := 12.0 * s

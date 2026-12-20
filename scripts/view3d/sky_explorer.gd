@@ -1849,22 +1849,6 @@ func _draw_right_column() -> void:
 		Icons.draw_telescope_icon(_overlay, tel_rect.get_center(), tel_rect.size.x * 0.34, _INK, true)
 
 
-## Layer-mode alpha for the slot icons: full for "all", dimmed for
-## "selected", faint for "off" (and whenever the API is absent).
-## Field names are the keys of _constellation_modes() ("lines"/"art").
-func _mode_alpha(field: String) -> float:
-	var modes := _constellation_modes()
-	if modes.is_empty():
-		return 0.38
-	match str(modes.get(field, "off")):
-		"all":
-			return 1.0
-		"selected":
-			return 0.65
-		_:
-			return 0.38
-
-
 func _draw_left_button(name: String) -> void:
 	var rect: Rect2 = _rects.get(name, Rect2())
 	if rect.size.x <= 0.0:

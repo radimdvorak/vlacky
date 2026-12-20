@@ -226,11 +226,15 @@ func run() -> void:
 	else:
 		push_error("ASKY4 no bright star inside a constellation at the pinned instant")
 		_rejected += 1
-	# Icon states: lines off (dimmed) with all artwork on.
-	world.view_mode.view.astronomical_sky.set_constellation_lines_mode("off")
+	# Icon state: the 3-state constellations button cycled to off
+	# (dimmed dipper icon, no lines and no artwork).
+	for _i in 3:
+		if explorer.constellation_toggle_state() == 0:
+			break
+		explorer._cycle_constellations()
 	_aim(195.0, 38.0, 55.0)
 	await _frames(60)
-	await _shot("icons_lines_off", "Stav ikon: spojnice vypnuty (bledá ikona), obrázky všech")
+	await _shot("icons_off", "3-stavové tlačítko souhvězdí vypnuto (bledá ikonka dipperu, bez spojnic)")
 	# Constellation name label (review P2 #1 round 2): the ring is
 	# gone for constellations, the optional name must still show.
 	var leo_named: Dictionary = {}

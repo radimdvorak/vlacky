@@ -589,6 +589,9 @@ static func draw_constellations_3state_icon(canvas: CanvasItem, c: Vector2, r: f
 		canvas.draw_circle(pt, r * (0.105 if state >= 1 else 0.085), star_col)
 
 
+static var _markers_pill_style: StyleBoxFlat = null
+
+
 ## 3-state Markers button: 0 = dimmed target ring, 1 = bright
 ## golden ring + star, 2 = shifted ring over a crisp golden
 ## `Abc` pill (names on).
@@ -605,10 +608,12 @@ static func draw_markers_3state_icon(canvas: CanvasItem, c: Vector2, r: float, s
 	draw_four_star(canvas, mc, ring_r * 0.54, ring_r * 0.20, Color(NIGHT_INK, 0.36 if state == 0 else 0.98))
 	if state >= 2:
 		var pill := Rect2(c.x - r * 0.68, c.y + r * 0.32, r * 1.36, r * 0.50)
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(NIGHT_GOLD, 0.92)
-		sb.set_corner_radius_all(roundi(pill.size.y * 0.45))
-		canvas.draw_style_box(sb, pill)
+		# Cached stylebox: this icon redraws every Planetarium frame.
+		if _markers_pill_style == null:
+			_markers_pill_style = StyleBoxFlat.new()
+			_markers_pill_style.bg_color = Color(NIGHT_GOLD, 0.92)
+		_markers_pill_style.set_corner_radius_all(roundi(pill.size.y * 0.45))
+		canvas.draw_style_box(_markers_pill_style, pill)
 		var font := ThemeDB.fallback_font
 		var fsize := maxi(9, roundi(r * 0.42))
 		canvas.draw_string(font, Vector2(pill.position.x, pill.get_center().y + font.get_ascent(fsize) * 0.36),

@@ -15,7 +15,7 @@ The game speaks Czech, but almost everything is a picture, so a child does not n
 3. Tap the front of the engine. It toots and sets off.
 4. Add a station, a road with a few cars and some houses. Trains keep running while you build.
 5. Tap **3D** at the top and look at your world from above, or ride in the cab.
-6. In the evening or at night, tap the gold star in the 3D view and look up at the sky.
+6. In the evening or at night, tap the round medallion with a telescope at the top right of the 3D view and look up at the sky.
 
 Nothing can go wrong: **Zpět** (Undo) takes back any edit, and there are no points, no time limits and no tasks.
 
@@ -124,7 +124,7 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 
 ## Watching the sky
 
-Switch to 3D in the evening, at night or in the morning and tap the **gold star** on the right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
+Switch to 3D in the evening, at night or in the morning and tap the **round telescope medallion** at the top right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
 
 - **Look around** by dragging up to the zenith, and zoom with two fingers. The arrow at the bottom left takes you back to where you were playing.
 - **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. The constellations button on the right cycles through three states: off, lines only (when you enter; tap a constellation to reveal its picture) and lines with all pictures. Tap north on the compass at the top right to find Polaris, the North Star; turn the compass on or off in the Sky settings.

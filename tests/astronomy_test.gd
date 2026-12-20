@@ -1665,15 +1665,15 @@ func _sky_explorer_checks() -> void:
 	_touch_tap(50, explorer.constellations_button_rect().get_center())
 	_check(state.constellation_lines_mode == "all" and state.constellation_art_mode == "selected" and explorer.constellation_toggle_state() == 1, "Constellations button cycles off -> lines (selected artwork only)")
 	_check(not explorer._rects.has("lines") and not explorer._rects.has("pictures") and not explorer._rects.has("compass_toggle"), "Thumb zones carry no separate lines/pictures/compass-toggle slots")
-	# P1 #1: slot icon alpha follows the live layer modes.
+	# The 3-state toggle value follows the live layer modes.
 	sky.set_constellation_lines_mode("off")
-	_check(is_equal_approx(explorer._mode_alpha("lines"), 0.38), "Lines icon dims in the off mode")
+	_check(state.constellation_lines_mode == "off", "Lines mode off")
 	sky.set_constellation_lines_mode("all")
-	_check(is_equal_approx(explorer._mode_alpha("lines"), 1.0), "Lines icon is full in the all mode")
-	_check(is_equal_approx(explorer._mode_alpha("art"), 0.65), "Pictures icon dims in the selected mode")
+	_check(state.constellation_lines_mode == "all" and explorer.constellation_toggle_state() == 1, "Lines on with selected artwork is toggle state 1")
 	sky.set_constellation_art_mode("off")
-	_check(is_equal_approx(explorer._mode_alpha("art"), 0.38), "Pictures icon dims in the off mode")
+	_check(state.constellation_art_mode == "off", "Art mode off")
 	sky.set_constellation_art_mode("selected")
+	_check(explorer.constellation_toggle_state() == 1, "Selected artwork returns the toggle to state 1")
 	var sky_objects: Array = sky.visible_sky_objects(true, 3.0)
 	var constellation: Dictionary = {}
 	var point_objects: Array = []
@@ -2636,10 +2636,12 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.handle_go_back()
 	await process_frame
 	_check(explorer.active and not tel.active, "Back closes the telescope and stays in observing")
+	_check(not view._pill_backdrop.visible, "Pill capsule backdrop stays hidden back in observing")
 	_touch_tap(115, (explorer._rects["back"] as Rect2).get_center())
 	await process_frame
 	await process_frame
 	_check(not explorer.active and view.mode == ViewMode.CAB and view.subject_id == subject0, "Telescope round-trip returns to the cab subject")
+	_check(view._pill_backdrop.visible, "Pill capsule backdrop is visible again after exiting Planetarium to 3D")
 	_check(is_equal_approx(view._look_yaw, -0.25) and is_equal_approx(view._look_pitch, 0.2), "Telescope round-trip preserves the look offsets")
 	_check(is_equal_approx(view.view.camera.fov, fov_pre_trip), "Telescope round-trip preserves the camera FOV")
 	_check(view._look_reset.visible and view._env_button.visible and _world._toolbar.visible and view._touches.is_empty(), "Telescope round-trip restores the cab HUD with clean input")
@@ -2728,6 +2730,7 @@ func _telescope_checks() -> void:
 	_tap(explorer.entry_rect().get_center())
 	await process_frame
 	_check(explorer.active, "Observing active for the telescope checks")
+	_check(view._pill_backdrop != null and not view._pill_backdrop.visible, "Pill capsule backdrop hides on Planetarium entry")
 	sky.refresh(_world.world_state, 0.0, true)
 	var _mw_before: bool = sky.milky_way_layer != null and sky.milky_way_layer.visible
 	var jupiter: Dictionary = {}
@@ -2757,6 +2760,7 @@ func _telescope_checks() -> void:
 	await process_frame
 	var tel = explorer.telescope()
 	_check(tel != null and tel.active, "Telescope slot opens the telescope")
+	_check(not view._pill_backdrop.visible, "Pill capsule backdrop stays hidden in the Telescope")
 	_check(tel != null and tel.back_rect() == (explorer._rects["back"] as Rect2), "Telescope Back rect equals the Planetarium bottom-left Back rect")
 	_check(tel != null and tel.first_open_msec >= 0, "First (cold) telescope open is measured")
 	_check(tel != null and tel.target_id == "planet:jupiter", "Telescope locks onto the picked planet")

@@ -157,6 +157,7 @@ var _pill_rect := Rect2()
 var _hud_bottom_top := 0.0
 var _env_visual_sig := ""
 var _env_preview_clock := 0.0
+var _env_was_visible := false
 ## Sky Explorer observation mode (Etapa IV-C); built in _ready, inert
 ## while inactive.
 var _explorer
@@ -586,12 +587,61 @@ func _choose_subject() -> bool:
 	return subject_id != 0
 
 
-## The bottom button follows the figure picked in the landscape first; otherwise
-## it opens the last vehicle as before.
-func _open_cab() -> void:
+## Any followable pose (vehicle, boat or figure) for an id, or null.
+func _cab_pose(id: int):
+	if id == 0:
+		return null
+	for pose in world.world_state.read_vehicles():
+		if pose.id == id:
+			return pose
+	var boat = _boat_pose(id)
+	if boat != null:
+		return boat
+	return _figure_pose(id)
+
+
+## A wagon id resolves to its locomotive (the cab always follows
+## the engine, as `world.cab_subject_id()` does for a followed
+## wagon); every other followable id resolves to itself.
+func _resolved_cab_id(id: int) -> int:
+	var pose = _cab_pose(id)
+	if pose != null and str(pose.kind) == "wagon":
+		for train in world._trains:
+			for car in train.cars:
+				if car.get_instance_id() == id and not train.cars.is_empty():
+					return train.cars[0].get_instance_id()
+	return id
+
+
+## The one resolved follow target shared by the landscape pill's
+## cab portrait and the cab button's tap, so the button always
+## depicts exactly what it will enter: the figure picked in the
+## landscape first, then the world's own subject choice (the
+## subject provider, else `cab_subject_id()` - the current follow
+## target, which is also what a subject-less entry resolves to),
+## then the current valid subject when the world has no choice.
+func _landscape_cab_target_id() -> int:
 	var picked: int = figure_move.selected if figure_move != null else 0
 	if picked != 0 and _figure_pose(picked) != null:
-		set_mode(CAB, picked)
+		return picked
+	var provided: int = 0
+	if subject_provider.is_valid():
+		provided = subject_provider.call()
+	if provided != 0 and _cab_pose(provided) != null:
+		return _resolved_cab_id(provided)
+	var world_id: int = world.cab_subject_id()
+	if world_id != 0 and _cab_pose(world_id) != null:
+		return _resolved_cab_id(world_id)
+	if subject_id != 0 and _cab_pose(subject_id) != null:
+		return _resolved_cab_id(subject_id)
+	return 0
+
+
+## The bottom button follows the resolved landscape cab target.
+func _open_cab() -> void:
+	var target := _landscape_cab_target_id()
+	if target != 0:
+		set_mode(CAB, target)
 	elif _cab_picker.has_choices():
 		set_mode(CAB)
 
@@ -662,16 +712,24 @@ func _refresh_cab_picker() -> void:
 	_bird_button.chosen = mode == LANDSCAPE
 	_cab_button.chosen = mode == CAB
 	_cab_button.modulate.a = 1.0 if _cab_picker.has_choices() else 0.4
-	# The pill's right half shows the would-be cab subject's portrait
-	# (the selector's own picture) in the landscape; without a
-	# subject it falls back to the faded inside-view icon.
-	var sel: CabPicker.ToyButton = _cab_picker._selector
-	_cab_button.vehicle_kind = sel.vehicle_kind
-	_cab_button.vehicle_color = sel.vehicle_color
-	_cab_button.figure_look = sel.figure_look
-	_cab_button.figure_christmas = sel.figure_christmas
-	_cab_button.is_figure = sel.is_figure
-	_cab_button.icon_name = "" if not sel.vehicle_kind.is_empty() else Icons.VIEW_CAB
+	# The pill's right half shows the exact portrait of the cab
+	# target a tap will follow (`_landscape_cab_target_id`, the
+	# same resolution `_open_cab` uses) - not merely the selector's
+	# current subject, which is empty on first entry and stale
+	# behind a picked figure. Without any target it falls back to
+	# the faded inside-view icon.
+	var target_btn := _cab_picker._buttons.get(_landscape_cab_target_id()) as CabPicker.ToyButton
+	if target_btn != null:
+		_cab_button.vehicle_kind = target_btn.vehicle_kind
+		_cab_button.vehicle_color = target_btn.vehicle_color
+		_cab_button.figure_look = target_btn.figure_look
+		_cab_button.figure_christmas = target_btn.figure_christmas
+		_cab_button.is_figure = target_btn.is_figure
+		_cab_button.icon_name = ""
+	else:
+		_cab_button.vehicle_kind = ""
+		_cab_button.is_figure = false
+		_cab_button.icon_name = Icons.VIEW_CAB
 	_sync_env_preview()
 	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button]:
 		button.dark = world._appearance.dark
@@ -708,7 +766,14 @@ func _sync_look_reset_alpha() -> void:
 ## the Moon phase is quantized so flowing time alone does not
 ## repaint it every frame.
 func _sync_env_preview() -> void:
-	if _env_button == null or world == null:
+	# Nothing to preview while the button cannot be seen: never
+	# poll the lunar state in MAP, while preparing, inside the
+	# Planetarium override, or while the button is hidden. The
+	# rising-edge sync in `_update_env_panel` catches up at once
+	# when it becomes visible again.
+	if not active() or preparing or _explorer_on():
+		return
+	if _env_button == null or not _env_button.visible or world == null:
 		return
 	var moon: Dictionary = _sky_date_bar._current_moon() if is_instance_valid(_sky_date_bar) else {}
 	var moon_phase := float(moon.get("phase", 0.0))
@@ -1030,6 +1095,10 @@ func begin_camera_override() -> Dictionary:
 		world._toolbar.visible = false
 	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _env_button]:
 		if button != null: button.hide()
+	# The pill capsule backdrop belongs to the 3D HUD row: it must
+	# not linger behind the override (Planetarium/Telescope) until
+	# the next resize.
+	if _pill_backdrop != null: _pill_backdrop.hide()
 	if is_instance_valid(_cab_picker):
 		_cab_picker.visible = false
 	if _env_panel != null:
@@ -1083,7 +1152,11 @@ func apply_sky_mode() -> void:
 
 func _update_env_panel(delta: float) -> void:
 	var show: bool = active() and not preparing and not _explorer_on()
+	var became_visible := show and not _env_was_visible
 	_env_button.visible = show
+	_env_was_visible = show
+	if became_visible:
+		_sync_env_preview()
 	if not show:
 		_env_panel.visible = false
 		if not preparing: _env_open = false

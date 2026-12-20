@@ -634,9 +634,11 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	_tap(sky.target_rect("voice").get_center())
 	await process_frame
 	_check(state.voice_enabled == voice_panel_before, "Namluvené názvy row toggles back")
+	var speed_before_sky_tap: int = _world.vehicle_speed_level(view.subject_id)
 	_touch_tap(31, overlap.get_center())
 	await process_frame
 	_check(sky.opened and not view._cab_picker.opened, "Mouse/touch over the HUD-row overlap stays with the Sky panel, picker stays closed")
+	_check(_world.vehicle_speed_level(view.subject_id) == speed_before_sky_tap, "Tap over the HUD-row overlap does not change vehicle speed")
 	_check_input_clean(view, "Sky panel overlap tap")
 	var yaw_sky: float = view._look_yaw
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(20, 300))
@@ -1417,6 +1419,21 @@ func _celestial_cab_round_trip(view: ViewMode) -> void:
 func _cab_picker_checks(view: ViewMode) -> void:
 	var picker = view._cab_picker
 	var head: int = _world._trains[0].cars[0].get_instance_id()
+	# Fresh-entry landscape (no subject chosen yet): the pill's cab
+	# portrait must already show the default follow target a tap
+	# on the cab button would enter.
+	view.set_mode(ViewMode.LANDSCAPE)
+	view.subject_id = 0
+	view.figure_move.clear()
+	view._refresh_cab_picker()
+	var fresh_expected: int = _world.cab_subject_id()
+	_check(fresh_expected != 0 and view._landscape_cab_target_id() == fresh_expected
+		and view._cab_button.icon_name.is_empty()
+		and picker._buttons.has(fresh_expected)
+		and view._cab_button.vehicle_kind == picker._buttons[fresh_expected].vehicle_kind
+		and view._cab_button.vehicle_color == picker._buttons[fresh_expected].vehicle_color,
+		"Fresh 3D entry: pill cab portrait shows the default train/vehicle target (subject_id == 0)")
+	view.set_mode(ViewMode.CAB, head)
 	var car = _world._cars[0]
 	var bus = _world._cars[1]
 	var car_id: int = car.get_instance_id()
@@ -1670,8 +1687,14 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	_check(picker_ok and first_figure > last_vehicle and view._cab_picker._buttons[walker_id].vehicle_color == walker.person_color, "Picker offers standing and riding figures after the vehicles, with portraits and names")
 	view._select_cab(walker_id)
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view._cab_picker._selector.vehicle_kind == "person" and view._cab_picker._selector.is_figure, "The chosen figure is previewed as its portrait")
+	view.set_mode(ViewMode.CAB, _world._trains[0].cars[0].get_instance_id())
 	view.set_mode(ViewMode.LANDSCAPE)
+	# With the train as the current subject, picking a figure in
+	# the landscape must switch the pill portrait to that figure -
+	# the exact target the cab button will follow.
 	view.figure_move.select(walker_id)
+	view._refresh_cab_picker()
+	_check(view._landscape_cab_target_id() == walker_id and view._cab_button.vehicle_kind == "person" and view._cab_button.is_figure, "Landscape pill portrait switches to the picked figure instead of the previously followed subject")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view.figure_move.selected == 0, "The bottom button follows the figure picked in the landscape")
 	view.set_mode(ViewMode.LANDSCAPE)
