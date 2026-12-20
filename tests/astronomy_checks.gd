@@ -743,14 +743,22 @@ static func _body_checks(check: Callable) -> void:
 	classic_sky.refresh(classic_source, 0.0, true)
 	check.call(not classic_sky._bodies_built and classic_sky.moon_instance == null and classic_sky.body_samples == 0, "Classic refresh is lazy: no body nodes, no ephemeris")
 	classic_sky.free()
-	# Sun swell: real size high up, 1.5x at the horizon line.
-	var swell_sky = AstronomicalSky.new()
-	swell_sky.state = SkyState.new()
-	swell_sky.sun_alt_deg = 40.0
-	var high_radius := swell_sky.sun_angular_radius_rad()
-	swell_sky.sun_alt_deg = 0.0
-	check.call(is_equal_approx(high_radius, AstronomicalSky.SUN_REAL_RADIUS_RAD) and is_equal_approx(swell_sky.sun_angular_radius_rad(), AstronomicalSky.SUN_REAL_RADIUS_RAD * 1.5), "Sun disc swells by 1.5x at the horizon only")
-	swell_sky.free()
+	# Drawn Sun = drawn Moon (user decision): one shared radius
+	# for every Moon style, at noon and at the horizon alike -
+	# no separate Sun factor, no horizon swell.
+	var drawn_sky = AstronomicalSky.new()
+	drawn_sky.state = SkyState.new()
+	var drawn_ok := true
+	for style in ["A", "B", "C"]:
+		drawn_sky.state.moon_style = style
+		for alt in [55.0, 0.0]:
+			drawn_sky.sun_alt_deg = alt
+			var want_radius: float = AstronomicalSky.MOON_REAL_RADIUS_RAD * float(AstronomicalSky.MOON_STYLE_SCALE[style])
+			if not is_equal_approx(drawn_sky.sun_angular_radius_rad(), drawn_sky.moon_angular_radius_rad()) \
+					or not is_equal_approx(drawn_sky.sun_angular_radius_rad(), want_radius):
+				drawn_ok = false
+	check.call(drawn_ok, "Drawn Sun radius equals drawn Moon radius for styles A/B/C at noon and horizon")
+	drawn_sky.free()
 	# Moonlight hook: automatic law (k scaled by darkness), explicit set wins and clamps.
 	var light_sky = AstronomicalSky.new()
 	light_sky.state = SkyState.new()

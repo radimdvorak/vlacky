@@ -200,7 +200,12 @@ const SUN_REAL_RADIUS_RAD := 0.00463
 const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 4.375}
 const MOON_STYLE_CONTRAST := {"A": 1.0, "B": 1.08, "C": 1.22}
 ## Sun glow quad half-angle as a multiple of the disc radius.
-const SUN_GLOW_EXTENT := 4.0
+## Kept tight (1.8x): the drawn disc is the Moon's storybook
+## size (~1.1 deg radius at style C), and a wider glow quad
+## read as a huge lamp around it. The disc edge itself is
+## unchanged - it sits at disc_frac = 1/extent of the quad in
+## both the shader and the fallback texture.
+const SUN_GLOW_EXTENT := 1.8
 ## Minimum lookahead bracket in JD (0.25 s of game time); under fast
 ## clock speeds the bracket widens to cover one real throttle interval.
 const BODY_SAMPLE_INTERVAL_JD := 0.25 / 86400.0
@@ -1170,7 +1175,7 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			planet_layer.set_sphere(center, radius)
 			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
 				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
-				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+				moon_alt_deg, moon_k, SUN_REAL_RADIUS_RAD, moon_angular_radius_rad(), snap_flag)
 			if planets_suppressed:
 				# Ephemeris stays live (descriptors for the
 				# telescope discs); only the stylized glow quads
@@ -1538,11 +1543,15 @@ func moon_angular_radius_rad() -> float:
 	return MOON_REAL_RADIUS_RAD * moon_style_scale(style) * moon_size_multiplier
 
 
-## Apparent Sun semidiameter in radians: real size by day, swelling up to
-## 1.5x and warming as it nears the horizon.
+## Apparent Sun semidiameter in radians: exactly the drawn
+## Moon semidiameter at every altitude (user decision: the
+## Sun takes the Moon's storybook size in the ordinary sky so
+## a pre-reader finds it by day; same style scale, no horizon
+## swell - only the colour still warms near the horizon).
+## Real visibility and the solar telescope keep the true
+## angular sizes.
 func sun_angular_radius_rad() -> float:
-	var swell := clampf(1.0 - smoothstep(0.0, 15.0, sun_alt_deg), 0.0, 1.0)
-	return SUN_REAL_RADIUS_RAD * (1.0 + 0.5 * swell)
+	return moon_angular_radius_rad()
 
 
 ## Orthonormal tangent-frame Basis for a sky direction: local +X screen
@@ -1744,6 +1753,7 @@ func _apply_body_renderer() -> void:
 			sun_material = ShaderMaterial.new()
 			sun_material.shader = SunDiscShader
 			sun_material.render_priority = 2
+			_write_uniform(sun_material, "disc_frac", 1.0 / SUN_GLOW_EXTENT)
 		moon_instance.material_override = moon_material
 		sun_instance.material_override = sun_material
 	elif renderer_kind == "standard":
@@ -1868,7 +1878,7 @@ func _place_bodies() -> void:
 			_write_uniform(sun_material, "strength", sun_strength)
 			_write_uniform(sun_material, "horizon_warm", sun_warm)
 		elif renderer_kind == "standard" and _sun_std_material != null:
-			var stint := Color(1.0, 0.95, 0.85).lerp(Color(1.2, 0.8, 0.5), sun_warm)
+			var stint := Color(1.15, 0.98, 0.55).lerp(Color(1.2, 0.8, 0.5), sun_warm)
 			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_strength))
 
 
@@ -1907,15 +1917,16 @@ func _make_sun_std_material() -> StandardMaterial3D:
 
 func _build_fallback_sun_image() -> Image:
 	var size := 128
+	var disc_frac := 1.0 / SUN_GLOW_EXTENT
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	for y in size:
 		for x in size:
 			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, (float(y) + 0.5) / float(size) * 2.0 - 1.0)
 			var d := p.length()
-			var core := 1.0 - smoothstep(0.235, 0.26, d)
+			var core := 1.0 - smoothstep(disc_frac * 0.93, disc_frac * 1.04, d)
 			var glow := pow(clampf(1.0 - d, 0.0, 1.0), 2.4) * 0.35
 			var a := clampf(core + glow * (1.0 - core), 0.0, 1.0)
-			image.set_pixel(x, y, Color(1.15, 1.05, 0.85, a))
+			image.set_pixel(x, y, Color(1.50, 1.05, 0.35, a))
 	return image
 
 

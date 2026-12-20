@@ -7,7 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 Pozoruj oblohu z balónu ve dne i v noci a prohlédni si Slunce bezpečně přes sluneční filtr.
 
 - Oblohu teď pozoruješ z balónu těsně nad střechami, takže ve výhledu nepřekážejí domy ani stromy. Ťukni do krajiny a balón tam pomalu dopluje.
-- Pozorování oblohy jde otevřít i ve dne. Tlačítko má pak místo hvězdy sluníčko.
+- Pozorování oblohy jde otevřít i ve dne. Tlačítko má pak místo hvězdy sluníčko. Slunce je na denní obloze větší, aby se dalo snadno najít.
 - Dalekohled umí ukázat Slunce: nejdřív nasaď tmavý filtr, potom uvidíš jeho povrch se skvrnami. Červené tlačítko ukáže velký obrázek Slunce. Povrch je složený ze skutečných snímků NASA z léta 2026, takže v jiné dny jsou skvrny jen ukázkové.
 - U Slunce v atlasu přibylo tlačítko zatmění: přenese tě na 12. srpna 2026, kdy Měsíc zakryl Slunce.
 - Postavičky spolehlivěji chodí po chodnících: chodník už nejde nakreslit přes plot zahrady nebo hřiště (hra to tiše odmítne a poradí obejít plot ke brance) a zahradu ani hřiště nejde postavit ani otočit tak, aby plot přeťal chodník. Chodníky, které se konce na oko dotýkají, se teď spojí i do T a do úhlu, postavička dojde domů i k domu, který je dál od chodníku, a když ji položíš na silnici nebo koleje, sama dojde k blízkému chodníku.

@@ -227,6 +227,101 @@ func run() -> void:
 	await _frames(40)
 	await _shot("eclipse_reykjavik_day")
 	tel.close()
+	# --- Drawn Sun = drawn Moon: centred day Sun (both
+	# renderers), near-full Moon pair at the same FOV for the
+	# px measure, sunset Sun, cab Sun by day ---
+	sky_state.latitude_deg = 49.0
+	sky_state.longitude_deg = 16.0
+	sky.set_renderer_kind("shader")
+	world.set_simulation_paused(false)
+	_pin(2026, 8, 12, 12, 0, 120)
+	world.view_mode.view.sync(0.0)
+	await _frames(30)
+	if not explorer.active:
+		await _enter_explorer(explorer)
+	var sun_centre := _find(sky, "sun", "sun")
+	if not sun_centre.is_empty():
+		explorer.az_deg = float(sun_centre.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(sun_centre.get("alt_deg", 30.0)), 5.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("day_sun_shader")
+	sky.set_renderer_kind("standard")
+	sky.snap_to(world.world_state)
+	await _frames(40)
+	sun_centre = _find(sky, "sun", "sun")
+	if not sun_centre.is_empty():
+		explorer.az_deg = float(sun_centre.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(sun_centre.get("alt_deg", 30.0)), 5.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("day_sun_standard")
+	# Near-full Moon at night, same FOV (standard first, then
+	# shader): the pair measures the drawn disc equality.
+	_pin(2026, 8, 28, 23, 0, 120)
+	world.view_mode.view.sync(0.0)
+	await _frames(30)
+	var moon_centre := _find(sky, "moon", "moon")
+	print("MOONPAIR ", moon_centre)
+	if not moon_centre.is_empty():
+		explorer.az_deg = float(moon_centre.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(moon_centre.get("alt_deg", 20.0)), -30.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("moon_night_standard")
+	sky.set_renderer_kind("shader")
+	sky.snap_to(world.world_state)
+	await _frames(40)
+	moon_centre = _find(sky, "moon", "moon")
+	if not moon_centre.is_empty():
+		explorer.az_deg = float(moon_centre.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(moon_centre.get("alt_deg", 20.0)), -30.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("moon_night_shader")
+	# Sunset Sun near the horizon (planetarium, both renderers).
+	_pin(2026, 8, 12, 19, 45, 120)
+	world.view_mode.view.sync(0.0)
+	await _frames(30)
+	var sun_set := _find(sky, "sun", "sun")
+	print("SUNSET ", sun_set)
+	if not sun_set.is_empty():
+		explorer.az_deg = float(sun_set.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(sun_set.get("alt_deg", 4.0)), -10.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("sunset_sun_shader")
+	sky.set_renderer_kind("standard")
+	sky.snap_to(world.world_state)
+	await _frames(40)
+	sun_set = _find(sky, "sun", "sun")
+	if not sun_set.is_empty():
+		explorer.az_deg = float(sun_set.get("az_deg", 0.0))
+		explorer.el_deg = clampf(float(sun_set.get("alt_deg", 4.0)), -10.0, 80.0)
+	explorer.fov_deg = 60.0
+	explorer.update_camera(0.0)
+	await _frames(30)
+	await _shot("sunset_sun_standard")
+	# Cab with the Sun in frame by day (late afternoon, phase
+	# "day"): look offsets solve forward == sun direction.
+	sky.set_renderer_kind("shader")
+	_pin(2026, 8, 12, 18, 30, 120)
+	world.view_mode.view.sync(0.0)
+	await _frames(30)
+	var sun_pm := _find(sky, "sun", "sun")
+	print("CAB ", sun_pm)
+	vm.set_mode(vm.CAB, world._trains[0].cars[0].get_instance_id())
+	await _frames(60)
+	if not sun_pm.is_empty():
+		vm._look_yaw = deg_to_rad(float(sun_pm.get("az_deg", 0.0))) - PI * 0.5 - vm._cab_angle
+		vm._look_pitch = deg_to_rad(float(sun_pm.get("alt_deg", 15.0))) - vm._cab_pitch
+	await _frames(30)
+	await _shot("day_sun_cab")
 	_finish()
 
 

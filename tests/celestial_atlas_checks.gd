@@ -150,6 +150,24 @@ static func _parity_checks(check: Callable) -> void:
 	for k in ["A", "B", "C"]:
 		check.call(is_equal_approx(float(CelestialResolver.MOON_STYLE_SCALE[k]), float(AstronomicalSky.MOON_STYLE_SCALE[k])),
 			"Resolver Moon scale %s matches AstronomicalSky" % k)
+	# Drawn Sun = drawn Moon (user decision): the resolver
+	# context carries one shared drawn radius for both bodies,
+	# every style, at noon and near the horizon - while real
+	# planet visibility keeps the true Sun size (glare gate).
+	for k in ["A", "B", "C"]:
+		for jd_ctx in [SkyMath.julian_date(2026, 8, 12, 10, 0, 0.0, 0), SkyMath.julian_date(2026, 8, 12, 17, 45, 0.0, 0)]:
+			var styled_ctx := CelestialResolver.context_at(jd_ctx, LAT, LON, "clear", "day", true, "storybook", null, [], k, 1.0)
+			check.call(is_equal_approx(float(styled_ctx["sun_radius_rad"]), float(styled_ctx["moon_radius_rad"]))
+				and is_equal_approx(float(styled_ctx["sun_radius_rad"]), CelestialResolver.drawn_body_radius_rad(k, 1.0)),
+				"Resolver drawn Sun radius equals drawn Moon radius (style %s, jd %.2f)" % [k, jd_ctx])
+	var gate_p := {"astronomical": true, "planets_enabled": true, "planet_size_scale": 1.0,
+		"sun_radius_rad": CelestialResolver.drawn_body_radius_rad("C", 1.0),
+		"moon_radius_rad": 0.001, "moon_alt_vis": -20.0, "moon_k": 0.0}
+	var gate_vis := {"planet_visibility": 1.0, "planet_mag_limit": 6.0}
+	var near_gate: Dictionary = CelestialResolver._eval_planet_layer(-1.0, 20.0, 2.0, 90.0, gate_vis, gate_p)
+	var far_gate: Dictionary = CelestialResolver._eval_planet_layer(-1.0, 20.0, 4.0, 90.0, gate_vis, gate_p)
+	check.call(not bool(near_gate.get("drawn", true)) and bool(far_gate.get("drawn", false)),
+		"Planet glare gate uses the true Sun size, not the drawn disc (2 deg hidden, 4 deg shown)")
 	for preset in ["subtle", "storybook", "vivid"]:
 		check.call(is_equal_approx(float(CelestialResolver.STYLE_PLANET_SIZE[preset]), float(AstronomicalSky.STYLE_PARAMS[preset]["size"])),
 			"Resolver planet size scale %s matches AstronomicalSky" % preset)
