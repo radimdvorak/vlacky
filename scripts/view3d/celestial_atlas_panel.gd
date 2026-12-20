@@ -51,6 +51,12 @@ var _find_rect := Rect2()
 var _telescope_rect := Rect2()
 var _good_time_rect := Rect2()
 var _eclipse_rect := Rect2()
+## Warning own-row height inside the strip (0 when the selected
+## entry has no warning): the warning gets a full-width row under
+## the title/fact part instead of squeezing into the text column
+## the action buttons crowd out (review P2-1).
+var _warn_row_h := 0.0
+var _warning_rect := Rect2()
 ## Eclipse best-instant cache (computed once per place, purely).
 var _eclipse_cache_key := ""
 var _eclipse_cache: Dictionary = {}
@@ -325,6 +331,19 @@ func _sync_layout() -> void:
 	_strip_rect = geo["strip_rect"]
 	_row_rect = geo["row_rect"]
 	_tile_rects = geo["tile_rects"]
+	_warn_row_h = 0.0
+	_warning_rect = Rect2()
+	if has_sel:
+		var w_entry := CelestialCatalog.entry(target_id)
+		if not str(w_entry.get("warning_cs", "")).is_empty():
+			_warn_row_h = 30.0 * _scale
+			_strip_rect.size.y += _warn_row_h
+			_card_rect.size.y += _warn_row_h
+			_row_rect.position.y += _warn_row_h
+			for wkey in _tile_rects:
+				var wtr: Rect2 = _tile_rects[wkey]
+				wtr.position.y += _warn_row_h
+				_tile_rects[wkey] = wtr
 	# Narrow portrait phones: the full-width fallback above would
 	# park the bottom-anchored card right over the bottom-left
 	# thumb zone (and the shelf would eat Back's press). Lift the
@@ -348,8 +367,18 @@ func _sync_layout() -> void:
 					tr.position += lift
 					_tile_rects[key] = tr
 	_two_rows = bool(geo["two_rows"])
+	if _warn_row_h > 0.0:
+		_warning_rect = Rect2(_strip_rect.position.x + 10.0 * _scale,
+			_strip_rect.end.y - _warn_row_h + 3.0 * _scale,
+			_strip_rect.size.x - 20.0 * _scale, _warn_row_h - 6.0 * _scale)
 	_compute_strip_buttons(target_id)
 	queue_redraw()
+
+
+## The warning row rect (empty when the selected entry has no
+## warning); kept inside the strip and clear of the actions.
+func warning_rect() -> Rect2:
+	return _warning_rect
 
 
 ## Best 2026-08-12 eclipse instant at the player's place (cached
@@ -417,9 +446,10 @@ func _compute_strip_buttons(target_id: String) -> void:
 	if entry.is_empty():
 		return
 	var s := _scale
-	var btn := minf(58.0 * s, _strip_rect.size.y - 8.0 * s)
+	var top_h := _strip_rect.size.y - _warn_row_h
+	var btn := minf(58.0 * s, top_h - 8.0 * s)
 	var gap := 8.0 * s
-	var by := _strip_rect.get_center().y - btn * 0.5
+	var by := _strip_rect.position.y + (top_h - btn) * 0.5
 	var bx := _strip_rect.end.x - btn
 	var tel_kind := str(entry.get("telescope", "none"))
 	if tel_kind != "none" and tel_kind != "blocked" and bx >= _strip_rect.position.x:
@@ -707,7 +737,7 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if entry.is_empty():
 		return
 	var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
-	var pic_side := minf(_strip_rect.size.y, 92.0 * s)
+	var pic_side := minf(_strip_rect.size.y - _warn_row_h, 92.0 * s)
 	var pic_rect := Rect2(_strip_rect.position, Vector2(pic_side, pic_side))
 	_rounded(pic_rect, 14.0 * s, TILE_NAVY, Color(border, 0.7), 1.5)
 	var tex: Texture2D = _guide.picture_for(target_id) if _guide != null else null
@@ -731,21 +761,23 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if has_warning and sh < 108.0 * s:
 		title_size = maxi(15, roundi(20.0 * s))
 		fact_size = maxi(11, roundi(14.0 * s))
+	while title_size > 11 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, title_size).x > text_w:
+		title_size -= 1
 	var y_top := _strip_rect.position.y + 3.0 * s
 	draw_string(font, Vector2(left_x, y_top + font.get_ascent(title_size)), title,
 		HORIZONTAL_ALIGNMENT_LEFT, text_w, title_size, ink)
 	var y_fact := y_top + font.get_height(title_size) + 2.0 * s
 	draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
 		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 1 if has_warning else 2, Color(ink, 0.90))
-	if has_warning:
-		var y_warn := y_fact + font.get_height(fact_size) + 4.0 * s
-		var w_avail := maxf(20.0 * s, _strip_rect.end.y - y_warn)
-		var w_col := WARN_INK_DARK
+	if has_warning and _warning_rect.size.x > 0.0:
+		# Own full-width row (review P2-1): wraps across the strip,
+		# capped at two lines, font shrinks to the row height -
+		# it can no longer run into the action buttons.
 		var w_size := maxi(9, roundi(13.0 * s))
-		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size).y > w_avail:
+		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2).y > _warning_rect.size.y:
 			w_size -= 1
-		draw_multiline_string(font, Vector2(left_x, y_warn + font.get_ascent(w_size)), warning,
-			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, -1, w_col)
+		draw_multiline_string(font, Vector2(_warning_rect.position.x, _warning_rect.position.y + font.get_ascent(w_size)), warning,
+			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2, WARN_INK_DARK)
 
 	var btn_fill := Color(0.08, 0.12, 0.19, 0.84)
 	if _find_rect.size.x > 0.0:

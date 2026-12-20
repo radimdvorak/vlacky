@@ -1242,7 +1242,12 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 			out.append(_body_descriptor("sun", sun_dir, -26.74, Color(1.0, 0.95, 0.85)))
 		if moon_alt_deg > 0.0:
 			var moon_vmag := -12.6 + 2.5 * log(1.0 / maxf(moon_k, 0.015)) / log(10.0)
-			out.append(_body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97)))
+			var moon_desc := _body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97))
+			# The shared cover decision rides along so the picker can
+			# skip this Moon while the atlas keeps offering it
+			# (review P2-2).
+			moon_desc["covered_by_sun"] = moon_covered_by_sun()
+			out.append(moon_desc)
 		if catalog != null and catalog.star_count() > 0 and _visibility > 0.002:
 			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
 			var threshold := minf(max_star_mag, _star_mag_limit)
@@ -1797,6 +1802,25 @@ static func moon_illumination_at(p: Vector2, sun_local: Vector3) -> float:
 	return pow(clampf(n.dot(sun_local), 0.0, 1.0), 0.55) * 1.3
 
 
+## The one near-new-Moon cover decision (review P2-2): a Moon with
+## illuminated fraction under ~1% drawn at the enlarged storybook
+## size would swallow the whole Sun disc where the two overlap -
+## e.g. right after leaving the eclipse filtered view, where the
+## child would see no Sun at all. Only in that overlap is the Moon
+## hidden: not drawn here, not pickable by a sky tap, no marker.
+## The atlas still offers it. Sun strength is the same shared
+## SkyVisibility value the draw path uses.
+func moon_covered_by_sun() -> bool:
+	if moon_k >= 0.01 or sun_suppressed or solar_suppressed:
+		return false
+	if moon_dir.length_squared() <= 0.000001 or sun_dir.length_squared() <= 0.000001:
+		return false
+	if SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness) <= 0.015:
+		return false
+	var sep_rad := moon_dir.normalized().angle_to(sun_dir.normalized())
+	return sep_rad < moon_angular_radius_rad() + sun_angular_radius_rad()
+
+
 ## Places both discs on the camera-centred sky sphere (just inside the
 ## star radius, so terrain occludes them and the Moon still covers the
 ## stars), applies horizon extinction/warmth and the day fade, and feeds
@@ -1813,17 +1837,9 @@ func _place_bodies() -> void:
 	var sun_core_strength := SkyVisibility.sun_core_strength(sun_alt_deg, _body_weather)
 	var moon_alpha := SkyVisibility.moon_disc_strength(moon_alt_deg, _body_weather, _body_sky_brightness)
 	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
-	# Review P3-11: a near-new Moon (illuminated under ~1%) drawn at
-	# the enlarged storybook size would swallow the whole Sun disc
-	# where the two overlap - e.g. right after leaving the eclipse
-	# filtered view, where the child would see no Sun at all. Only
-	# in that overlap is this Moon not drawn in the ordinary sky;
-	# the Sun and everything else about the Moon stay unchanged.
-	var moon_new_cover := false
-	if moon_k < 0.01 and sun_strength > 0.015 and not sun_suppressed and not solar_suppressed \
-			and moon_dir.length_squared() > 0.000001 and sun_dir.length_squared() > 0.000001:
-		var sep_rad := moon_dir.normalized().angle_to(sun_dir.normalized())
-		moon_new_cover = sep_rad < moon_angular_radius_rad() + sun_angular_radius_rad()
+	# Review P3-11 + P2-2: the near-new Moon cover decision is
+	# shared (moon_covered_by_sun) by drawing, picking and markers.
+	var moon_new_cover := moon_covered_by_sun()
 	moon_instance.visible = astronomical and moon_alpha > 0.015 and not solar_suppressed and not moon_new_cover
 	if moon_instance.visible:
 		var dist := radius * 0.98

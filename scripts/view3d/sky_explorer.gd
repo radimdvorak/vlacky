@@ -326,6 +326,20 @@ func _atlas_open() -> bool:
 	return _atlas_panel != null and bool(_atlas_panel.opened)
 
 
+## True when the open Atlas shelf's card covers `rect` (narrow
+## portrait: the full-width shelf lifts only above the left
+## thumb zone, so it can reach the right column). Covered
+## controls hide instead of peeking from under the shelf - the
+## same rule the Sky Date entry already follows, and the shelf
+## owns those taps while open (review P2-1).
+func _atlas_covers(rect: Rect2) -> bool:
+	if rect.size.x <= 0.0 or not _atlas_open():
+		return false
+	if not is_instance_valid(_atlas_panel) or not _atlas_panel.has_method("card_rect"):
+		return false
+	return _atlas_panel.card_rect().intersects(rect)
+
+
 ## True while a finger (or the mouse) is held on the sky: the atlas
 ## shelf asks before arming a press of its own.
 func has_active_touch() -> bool:
@@ -1189,6 +1203,11 @@ func _handle_entry(event: InputEvent) -> bool:
 func _target_at(point: Vector2) -> String:
 	for name in ["back", "atlas", "constellations", "markers", "telescope"]:
 		var rect: Rect2 = _rects.get(name, Rect2())
+		# Controls hidden under the open Atlas shelf are not
+		# tappable either (Back/Atlas are shelf-lifted clear by
+		# construction and stay live regardless).
+		if name in ["constellations", "markers", "telescope"] and _atlas_covers(rect):
+			continue
 		if rect.has_point(point):
 			return name
 	var compass := compass_rect()
@@ -2205,21 +2224,24 @@ func _draw_back() -> void:
 ## bar). The compass disc above keeps its own painter.
 func _draw_right_column() -> void:
 	var const_rect: Rect2 = _rects.get("constellations", Rect2())
-	if const_rect.size.x > 0.0:
+	var const_vis := const_rect.size.x > 0.0 and not _atlas_covers(const_rect)
+	if const_vis:
 		var state := constellation_toggle_state()
 		Icons.draw_night_circle(_overlay, const_rect, state, 2, _scale)
 		Icons.draw_constellations_3state_icon(_overlay, const_rect.get_center() + Vector2(0, -2.5 * _scale), const_rect.size.x * 0.34, state)
 	var mark_rect: Rect2 = _rects.get("markers", Rect2())
-	if mark_rect.size.x > 0.0:
+	var mark_vis := mark_rect.size.x > 0.0 and not _atlas_covers(mark_rect)
+	if mark_vis:
 		var mstate := markers_toggle_state()
 		Icons.draw_night_circle(_overlay, mark_rect, mstate, 2, _scale)
 		Icons.draw_markers_3state_icon(_overlay, mark_rect.get_center() + Vector2(0, -2.5 * _scale), mark_rect.size.x * 0.34, mstate)
 	var tel_rect: Rect2 = _rects.get("telescope", Rect2())
-	if mark_rect.size.x > 0.0 and tel_rect.size.x > 0.0:
+	var tel_vis := tel_rect.size.x > 0.0 and not _atlas_covers(tel_rect)
+	if mark_vis and tel_vis:
 		var div_y := (mark_rect.end.y + tel_rect.position.y) * 0.5
 		var cx := mark_rect.get_center().x
 		_overlay.draw_line(Vector2(cx - 12.0 * _scale, div_y), Vector2(cx + 12.0 * _scale, div_y), Color(_INK, 0.25), maxf(1.2, 1.6 * _scale), true)
-	if tel_rect.size.x > 0.0:
+	if tel_vis:
 		Icons.draw_night_circle(_overlay, tel_rect, 0, 1, _scale)
 		Icons.draw_telescope_icon(_overlay, tel_rect.get_center(), tel_rect.size.x * 0.34, _INK, true)
 
@@ -2270,6 +2292,10 @@ func _draw_atlas_markers() -> void:
 		_guide.prepare_live_rotation(sky_live)
 	for raw in _guide.states_list:
 		var st: Dictionary = raw
+		# Shared cover decision (review P2-2): a covered near-new
+		# Moon gets no marker either (its disc is not drawn).
+		if str(st.get("id", "")) == "moon" and sky_live != null and sky_live.moon_covered_by_sun():
+			continue
 		if not CelestialMarkers.should_show_marker(st, mode, _guide.target_id, atlas_on):
 			continue
 		var id := str(st["id"])
