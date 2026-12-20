@@ -482,12 +482,9 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 		"A Coruna best leaves a 5-8%% crescent before totality (frac %.3f, alt %.1f)" % [coruna_frac, float(coruna_eclipse.get("sun_alt_apparent_deg", -90.0))])
 	check.call(crescent_of.call(best_eclipse) > 0.08,
 		"Default place keeps its partial-eclipse best instant untouched (crescent %.1f%%)" % (100.0 * crescent_of.call(best_eclipse)))
-	var reyk_best_ms := INF
-	for i in 5:
-		var t0 := Time.get_ticks_usec()
-		SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
-		reyk_best_ms = minf(reyk_best_ms, float(Time.get_ticks_usec() - t0) / 1000.0)
-	check.call(reyk_best_ms < 5.0, "Eclipse search with the totality edge stays under 5 ms (best %.2f ms)" % reyk_best_ms)
+	# The <5 ms search-time limit is a hardware-dependent timing
+	# check and lives in tests/perf_timing_test.gd (Performance
+	# profile), per docs/dev/testing.md.
 	var reyk_jd := float(reyk_eclipse["jd_utc"])
 	check.call(SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", false, true, 0.0, [2026, 8, 1]),
 		"Eclipse jump eligible at Reykjavik by day with the daytime option")
