@@ -1634,6 +1634,31 @@ func _sky_explorer_checks() -> void:
 	synth_root.add_child(synth_box)
 	_check(is_equal_approx(SkyExplorer.static_top_y(synth_root), 3.5), "Static top scan finds the highest scenery top")
 	synth_root.free()
+	# Shadow-only casters (tunnel shells) and hidden ancestors are
+	# not scenery (review P3-8): the balloon must not climb for them.
+	var shadow_root := Node3D.new()
+	var vis_box := MeshInstance3D.new()
+	var vis_mesh := BoxMesh.new()
+	vis_mesh.size = Vector3(1.0, 2.0, 1.0)
+	vis_box.mesh = vis_mesh
+	vis_box.position = Vector3(0.0, 1.0, 0.0)
+	shadow_root.add_child(vis_box)
+	var shadow_box := MeshInstance3D.new()
+	var shadow_mesh := BoxMesh.new()
+	shadow_mesh.size = Vector3(1.0, 1.0, 1.0)
+	shadow_box.mesh = shadow_mesh
+	shadow_box.position = Vector3(0.0, 8.0, 0.0)
+	shadow_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	shadow_root.add_child(shadow_box)
+	var hidden_parent := Node3D.new()
+	hidden_parent.visible = false
+	var hidden_box := MeshInstance3D.new()
+	hidden_box.mesh = shadow_mesh
+	hidden_box.position = Vector3(0.0, 11.0, 0.0)
+	hidden_parent.add_child(hidden_box)
+	shadow_root.add_child(hidden_parent)
+	_check(is_equal_approx(SkyExplorer.static_top_y(shadow_root), 2.0), "Static top scan ignores shadow-only casters and hidden ancestors")
+	shadow_root.free()
 	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(0.0), explorer.BALLOON_MIN_HEIGHT), "Empty meadow keeps the minimum balloon height")
 	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(2.72), 2.72 + explorer.BALLOON_CLEARANCE), "Balloon height is the static top plus the clearance")
 	_check(SkyExplorer.balloon_flight_duration(0.0) >= 1.0 and SkyExplorer.balloon_flight_duration(1000.0) <= 2.5, "Balloon flight lasts between 1 and 2.5 seconds")
@@ -1675,6 +1700,23 @@ func _sky_explorer_checks() -> void:
 	_check(vel_before.length() > 0.5 and vel_after.length() > 0.3 * vel_before.length() and vel_after.normalized().dot(vel_before.normalized()) > 0.5,
 		"Balloon redirect keeps its velocity (continuous flight)")
 	_check(view.is_moving(), "Moving-picture factor applies during the balloon flight")
+	# Bounded redirect (review P2-5): an edge-parallel flight and a
+	# reverse redirect mid-flight; every stepped eye position
+	# stays inside the grown bounds (the Hermite entry tangent
+	# can overshoot the rect mid-flight otherwise).
+	var flight_bounds_ok := true
+	explorer._eye = Vector3(grown_bounds.position.x + 0.3, explorer._balloon_height, grown_bounds.position.y + 0.3)
+	explorer.start_balloon_flight(Vector3(grown_bounds.end.x - 0.3, 0.0, grown_bounds.position.y + 0.3))
+	for i in 50:
+		explorer.update_camera(0.02)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			flight_bounds_ok = false
+	explorer.start_balloon_flight(Vector3(grown_bounds.position.x + 0.2, 0.0, grown_bounds.end.y - 0.2))
+	for i in 240:
+		explorer.update_camera(0.02)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			flight_bounds_ok = false
+	_check(flight_bounds_ok, "Redirected balloon flight stays inside the grown bounds (edge-parallel + reverse)")
 	explorer.update_camera(explorer._balloon_duration + 0.5)
 	explorer.selected = {"id": "moon", "kind": "moon", "dir": Vector3.UP}
 	explorer.el_deg = -45.0

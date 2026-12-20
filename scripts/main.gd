@@ -4437,8 +4437,12 @@ func _commit_hybrid_date_offset(offset_days: int) -> void:
 ## tap from the Celestial Atlas). Uses "real_date_game_time" with the matching
 ## `date_offset_days`, manual mode, and the phase derived from the instant via
 ## `_land_manual_on_jd`. Refuses paused simulation, non-finite / out-of-range
-## instants and phase "day".
-func go_to_sky_instant(jd_utc: float) -> bool:
+## instants and (unless `allow_day_phase`) phase "day". The daytime
+## option exists only for the eclipse jump (high-Sun totality, e.g.
+## Reykjavik): the good-time finder keeps the ordinary policy. The
+## eclipse caller pre-checks the full destination with the one
+## shared SunMoon.eclipse_jump_ok rule before committing anything.
+func go_to_sky_instant(jd_utc: float, allow_day_phase := false) -> bool:
 	if simulation_paused or not is_finite(jd_utc):
 		return false
 	var time := sky_state.time
@@ -4457,7 +4461,7 @@ func go_to_sky_instant(jd_utc: float) -> bool:
 	var behind := SunMoon.sun_state(jd_utc - 240.0 / 86400.0, sky_state.latitude_deg, sky_state.longitude_deg)
 	var rising := float(ahead["alt_deg"]) >= float(behind["alt_deg"])
 	var target_phase := DayLight.derive_phase(float(sun["alt_deg"]), rising)
-	if target_phase == "day" or target_phase not in WorldState.DAY_PHASES:
+	if (target_phase == "day" and not allow_day_phase) or target_phase not in WorldState.DAY_PHASES:
 		return false
 	_flush_pending_fresh_sky_save()
 	var before := HistoryState.capture(self)

@@ -143,7 +143,7 @@ The button with a small Solar System (bottom left) opens a shelf with the Sun, a
 | Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
 | House | Earth, our home |
 
-If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place) and puts the solar filter on. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place, even in daytime) and puts the solar filter on. While paused, or when clouds hide the Sun, the bitten-Sun picture is dimmed and crossed out and tapping it does nothing — the clock does not move. The button with Saturn in a viewfinder marks visible objects in the sky with rings, and then also with their names.
 
 ### Telescope
 

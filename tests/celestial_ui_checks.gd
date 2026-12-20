@@ -14,6 +14,8 @@ const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -1514,7 +1516,16 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(tel_solar.open_solar(true), "Solar path opens the telescope on the Sun")
 	check.call(tel_solar.filter_state == "sliding", "Filter starts sliding before any Sun shows")
 	check.call(not tel_solar._solar_disc.visible, "No Sun disc while the filter slides")
-	tel_solar.prepare_aim(2.0)
+	# Review P3-10: one long frame (focus loss) advances the slide
+	# by at most the capped step - the filter is always seen
+	# travelling, never skipped instantly.
+	tel_solar.prepare_aim(5.0)
+	check.call(tel_solar.filter_state == "sliding" and tel_solar._filter_slide <= tel_solar.FILTER_STEP_MAX_SECONDS / tel_solar.FILTER_SLIDE_SECONDS + 0.001,
+		"One long frame advances the filter slide by at most the capped step")
+	for i in 40:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Slid-on filter shows the filtered Sun sphere")
 	check.call(is_equal_approx(tel_solar.field_deg, 0.85),
@@ -1559,12 +1570,232 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	env_before.background_mode = Environment.BG_COLOR
 	env_before.background_color = Color(0.2, 0.3, 0.4)
 	check.call(tel_solar.open_solar(true), "Solar path reopens over a flat background")
-	tel_solar.prepare_aim(2.0)
+	for i in 40:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
 	ex.handle_go_back()
 	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.2, 0.3, 0.4),
 		"A flat user background is respected and restored")
 	env_before.background_mode = bg_mode_before
 	env_before.background_color = bg_color_before
+
+	# Review P2-1: stars come back after the filtered view in both
+	# renderers (the mesh child re-shows through the sky's solar
+	# suppression flag + live refresh, never a stranded poke).
+	var sky_solar = vm.view.astronomical_sky
+	for kind in ["standard", "shader"]:
+		sky_solar.set_renderer_kind(kind)
+		sky_solar.snap_to(w.world_state)
+		await runner.process_frame
+		check.call(tel_solar.open_solar(true), "Solar view opens (%s renderer)" % kind)
+		for i in 40:
+			if tel_solar.filter_state == "on":
+				break
+			tel_solar.prepare_aim(1.0)
+		ex.update_camera(0.0)
+		check.call(sky_solar.solar_suppressed and not sky_solar.mesh_instance.visible,
+			"Sky dome/stars suppressed during the filtered view (%s)" % kind)
+		ex.handle_go_back()
+		ex.update_camera(0.0)
+		await runner.process_frame
+		check.call(sky_solar.mesh_instance.visible and not sky_solar.solar_suppressed,
+			"Stars mesh visible again after the filtered view (%s)" % kind)
+	state.set_custom_datetime(2026, 1, 16, 21, 0, 0.0, 60)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	ex.update_camera(0.0)
+	check.call(sky_solar.visible and sky_solar.mesh_instance.visible, "Clear night sky shows its stars after the solar view")
+	state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	# Review P3-11: at the eclipse instant the enlarged storybook
+	# new Moon would swallow the drawn Sun whole; only that Moon
+	# is not drawn (the Sun stays). A control instant with k<1%
+	# but the Moon clear of the Sun draws normally.
+	check.call(vm.view.astronomical_sky.sun_instance.visible and not vm.view.astronomical_sky.moon_instance.visible,
+		"Near-new Moon overlapping the drawn Sun is not drawn over it (eclipse instant)")
+	var control_jd := NAN
+	var scan_base := SkyMath.julian_date(2026, 8, 9, 18, 0, 0.0, 0)
+	for i in 145:
+		var cand_jd := scan_base + float(i) * 3600.0 / 86400.0
+		var cm: Dictionary = SunMoon.moon_state(cand_jd, 49.0, 16.0)
+		var cs: Dictionary = SunMoon.sun_state(cand_jd, 49.0, 16.0)
+		var csep := rad_to_deg((cm["dir"] as Vector3).normalized().angle_to((cs["dir"] as Vector3).normalized()))
+		if float(cm["k"]) < 0.01 and csep > 2.5 and float(cm["alt_deg"]) > 5.0:
+			control_jd = cand_jd
+			break
+	check.call(is_finite(control_jd), "Found a control instant (k<1%, Moon clear of the Sun)")
+	if is_finite(control_jd):
+		var cf := SkyMath.calendar_from_julian_date(control_jd + 120.0 / 1440.0)
+		state.set_custom_datetime(int(cf["year"]), int(cf["month"]), int(cf["day"]), int(cf["hour"]), int(cf["minute"]), float(cf["second"]), 120)
+		vm.view.astronomical_sky.snap_to(w.world_state)
+		await runner.process_frame
+		check.call(vm.view.astronomical_sky.moon_instance.visible, "Near-new Moon clear of the Sun draws normally")
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	# Review P3-8 (ray side): the landscape ray ignores
+	# shadow-only casters and hidden subtrees.
+	var ray_parent := Node3D.new()
+	vm.view.static_root.add_child(ray_parent)
+	var ray_box := MeshInstance3D.new()
+	var ray_mesh := BoxMesh.new()
+	ray_mesh.size = Vector3(2.0, 2.0, 2.0)
+	ray_box.mesh = ray_mesh
+	var eye_now: Vector3 = ex._eye
+	ray_box.position = eye_now + Vector3(0.0, 1.2, -6.0)
+	ray_parent.add_child(ray_box)
+	var ray_dir: Vector3 = (ray_box.position - eye_now).normalized()
+	var hit_vis: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var hit_shadow: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	ray_parent.visible = false
+	var hit_hidden: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_parent.visible = true
+	ray_parent.free()
+	check.call(hit_vis < 100.0 and hit_shadow >= 100.0 and hit_hidden >= 100.0,
+		"Landscape ray ignores shadow-only and hidden geometry (vis=%.2f shadow=%.2f hidden=%.2f)" % [hit_vis, hit_shadow, hit_hidden])
+
+	# Eclipse button + jump (review P2-2/P2-3, integration): the
+	# button shows wherever the eclipse overlaps (Reykjavik day
+	# totality included); fog/pause make it inactive with no
+	# clock change; a routed tap jumps, slides the filter and
+	# shows the filtered Sun; routed Back steps out with the
+	# sky restored; Undo returns the previous instant.
+	var jd_before_eclipse: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	var panel_e = vm._atlas_panel
+	ex.select_target("sun", false)
+	panel_e.open()
+	panel_e._sync_layout()
+	check.call(panel_e.eclipse_rect().size.x > 0.0 and bool(panel_e.eclipse_best().get("visible", false)),
+		"Eclipse button shown at the default place")
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible in clear weather")
+	w._set_weather("fog")
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	check.call(not panel_e.eclipse_active(), "Eclipse destination ineligible under fog")
+	vm._input(_touch(11, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(11, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_after_fog_tap: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_after_fog_tap - jd_before_eclipse) <= 2.0 / 86400.0 and not ex._telescope_on(),
+		"Fogged eclipse tap changes no clock and opens nothing")
+	w.set_simulation_paused(true)
+	check.call(not panel_e.eclipse_active(), "Eclipse destination ineligible while paused")
+	w.set_simulation_paused(false)
+	w._set_weather("clear")
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible again in clear weather")
+	var lat_before_e := float(state.latitude_deg)
+	var lon_before_e := float(state.longitude_deg)
+	state.latitude_deg = 64.15
+	state.longitude_deg = -21.94
+	panel_e._sync_layout()
+	check.call(panel_e.eclipse_rect().size.x > 0.0 and bool(panel_e.eclipse_best().get("visible", false)),
+		"Eclipse button shown at Reykjavik (day-phase totality kept)")
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible at Reykjavik by day")
+	state.latitude_deg = lat_before_e
+	state.longitude_deg = lon_before_e
+	panel_e._sync_layout()
+	# The jump must push its undo track (the fixture runs with
+	# history recording off in this section).
+	var record_before_e: bool = w.record_object_history
+	w.record_object_history = true
+	vm._input(_touch(12, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(12, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_after_eclipse: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	var best_ejd: float = float(panel_e.eclipse_best().get("jd_utc", NAN))
+	check.call(absf(jd_after_eclipse - best_ejd) <= 2.0 / 86400.0,
+		"Eclipse tap jumps to the best instant (diff %.2f s)" % ((jd_after_eclipse - best_ejd) * 86400.0))
+	check.call(ex._telescope_on() and tel_solar.filter_state == "sliding",
+		"Eclipse tap opens the telescope with the filter sliding")
+	# Environment state after the jump, before the slide blackens
+	# it: the Back restore must return exactly this (the jump
+	# itself legitimately re-lights the sky for the new instant).
+	var env_eclipse_mode := int(vm.view.environment.background_mode)
+	var env_eclipse_color: Color = vm.view.environment.background_color
+	for i in 80:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Filter slides on after the eclipse jump; filtered Sun shows")
+	vm._input(_key(KEY_ESCAPE))
+	await runner.process_frame
+	check.call(not ex._telescope_on(), "Back (routed Escape) leaves the filtered eclipse view")
+	check.call(int(vm.view.environment.background_mode) == env_eclipse_mode and vm.view.environment.background_color == env_eclipse_color,
+		"Sky background restored after the eclipse Back (mode %d==%d color %s==%s)" % [int(vm.view.environment.background_mode), env_eclipse_mode, str(vm.view.environment.background_color), str(env_eclipse_color)])
+	check.call(sky_solar.mesh_instance.visible, "Stars mesh visible after the eclipse Back")
+	var hist_dbg: Array = w.get("_history")
+	var kinds_dbg := ""
+	for hf in hist_dbg:
+		kinds_dbg += str((hf as Dictionary).get("kind", "?")) + ","
+	var top_kind := str(((hist_dbg.back() as Dictionary).get("kind", "?"))) if not hist_dbg.is_empty() else "<empty>"
+	var undo_result = w._undo_last_track()
+	await runner.process_frame
+	var jd_undone_e: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_undone_e - jd_before_eclipse) <= 2.0 / 86400.0,
+		"Undo after the eclipse returns the previous instant (and its phase) (undo=%s top=%s hist=%d kinds=%s rec=%s diff=%.2f s)" % [str(undo_result), top_kind, hist_dbg.size(), kinds_dbg, str(w.get("record_object_history")), (jd_undone_e - jd_before_eclipse) * 86400.0])
+	w.record_object_history = record_before_e
+
+	# Same-mode rebuild survival (review P2-4): a season-change
+	# static rebuild through the real async path keeps the
+	# planetarium, the selection and an open telescope; the
+	# balloon height follows the new geometry.
+	ex.select_target("mars", false)
+	check.call(tel_solar.open_solar(true), "Solar view open for the rebuild survival check")
+	for i in 40:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(1.0)
+	var sel_before_rebuild := str(guide.target_id)
+	var season_before := str(w.get("_season"))
+	# Force the real async preparation path (ViewMode._process):
+	# with painted/hybrid shadows off and LOD off the rebuild
+	# would run synchronously and never exercise _prepare.
+	vm.view.model_lod_enabled = true
+	w._set_season("winter" if season_before == "summer" else "summer")
+	w.world_state.notify_edited()
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	var rebuild_start_guard := 0
+	while not vm.preparing and rebuild_start_guard < 180:
+		await runner.process_frame
+		rebuild_start_guard += 1
+	var rebuild_guard := 0
+	while vm.preparing and rebuild_guard < 900:
+		await runner.process_frame
+		rebuild_guard += 1
+	await runner.process_frame
+	ex.update_camera(0.0)
+	check.call(not vm.preparing, "Async rebuild finishes (guard=%d mode=%d)" % [rebuild_guard, int(vm.mode)])
+	check.call(ex.active, "Planetarium survives the async rebuild")
+	check.call(ex._telescope_on() and tel_solar.filter_state == "on", "Open telescope survives the rebuild")
+	check.call(str(guide.target_id) == sel_before_rebuild, "Sky selection survives the rebuild")
+	# Let the post-rebuild settle window run (late-streaming
+	# region chunks can raise the scenery top for a few frames).
+	for i in 130:
+		ex.update_camera(0.016)
+	check.call(is_equal_approx(ex._balloon_height, ex.compute_balloon_height()),
+		"Balloon height follows the rebuilt geometry (h=%s computed=%s seen=%s builds=%s flying=%s)" % [str(ex._balloon_height), str(ex.compute_balloon_height()), str(ex._static_builds_seen), str(ex._geometry_builds()), str(ex._balloon_flying)])
+	ex.handle_go_back()
+	w._set_season(season_before)
+	w.world_state.notify_edited()
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	var rebuild_start_guard2 := 0
+	while not vm.preparing and rebuild_start_guard2 < 180:
+		await runner.process_frame
+		rebuild_start_guard2 += 1
+	var rebuild_guard2 := 0
+	while vm.preparing and rebuild_guard2 < 900:
+		await runner.process_frame
+		rebuild_guard2 += 1
+	vm.view.model_lod_enabled = false
+	panel_e.close()
 
 	# Destination guard (review item 1): enter_detail validates where
 	# the detail will aim, not the current camera aim. One scan finds

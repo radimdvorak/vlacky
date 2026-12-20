@@ -50,6 +50,7 @@ const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.g
 const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 
 signal sky_object_selected(descriptor: Dictionary)
@@ -83,6 +84,10 @@ const BALLOON_MIN_HEIGHT := 4.0
 ## Landscape taps clamp to the world ground plate grown by this
 ## margin (3D units): taps near the horizon would otherwise fly away.
 const BALLOON_MARGIN := 8.0
+## Steps to keep re-measuring the balloon height after a rebuild
+## (late-streaming region chunks can raise the scenery top for a
+## few frames after the build counter moved; review P2-4).
+const BALLOON_SETTLE_STEPS := 90
 const SKY_FAR := 250.0
 const _INERTIA_DECAY := 2.5
 
@@ -121,6 +126,9 @@ var _balloon_duration := 1.0
 var _balloon_flying := false
 var _balloon_ring_msec := 0
 var _static_builds_seen := -1
+## Post-rebuild settle steps for the balloon height (see
+## _step_balloon); 0 when the height is settled.
+var _balloon_settle := 0
 var _vel_az := 0.0
 var _vel_el := 0.0
 var _glide_active := false
@@ -668,6 +676,14 @@ func _geometry_builds() -> int:
 	return -1
 
 
+## True while a static rebuild is still in flight (the build
+## counter already moved, the new scenery is not all in place).
+func _build_running() -> bool:
+	if _vm != null and _vm.view != null:
+		return bool(_vm.view.build_running)
+	return false
+
+
 ## Balloon float height now: the top of the highest static scenery
 ## plus the clearance, at least the meadow minimum. Computed over
 ## `view.static_root` only - the ground plate (top ~0), the horizon
@@ -701,11 +717,15 @@ static func static_top_y(root: Node) -> float:
 			world_tf = parent_tf * (node as Node3D).transform
 		if node is MeshInstance3D:
 			var mi := node as MeshInstance3D
-			if mi.visible and mi.mesh != null:
+			# Shadow-only casters (tunnel shadow shells) are not
+			# scenery: the balloon must not climb for geometry
+			# nobody can see (review P3-8).
+			if mi.visible and mi.mesh != null and mi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				top = maxf(top, (world_tf * mi.mesh.get_aabb()).end.y)
 		elif node is MultiMeshInstance3D:
 			var mmi := node as MultiMeshInstance3D
-			if mmi.visible and mmi.multimesh != null and mmi.multimesh.mesh != null:
+			if mmi.visible and mmi.multimesh != null and mmi.multimesh.mesh != null \
+					and mmi.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
 				var box: AABB = mmi.multimesh.mesh.get_aabb()
 				var count: int = mmi.multimesh.instance_count if mmi.multimesh.visible_instance_count < 0 else mmi.multimesh.visible_instance_count
 				for i in count:
@@ -725,13 +745,25 @@ static func balloon_flight_duration(distance: float) -> float:
 	return clampf(0.9 + maxf(0.0, distance) * 0.018, 1.0, 2.5)
 
 
+## Clamps a balloon XZ position to the grown world bounds (the
+## same area landscape taps clamp to); unchanged when the world
+## bounds are unavailable. The Hermite redirect tangent can
+## overshoot the destination rect mid-flight, so both the flight
+## target and every stepped position go through here (review P2-5).
+func _clamp_balloon_xz(p: Vector3) -> Vector3:
+	var grown := world_bounds_3d().grow(BALLOON_MARGIN)
+	if not grown.has_area():
+		return p
+	return Vector3(clampf(p.x, grown.position.x, grown.end.x), p.y, clampf(p.z, grown.position.y, grown.end.y))
+
+
 ## Starts (or redirects) the eased balloon flight to a ground
 ## point at the constant float height. Heading, FOV and the sky
 ## selection are untouched; a drag or pinch during the flight
 ## keeps looking around.
 func start_balloon_flight(destination: Vector3) -> void:
 	_balloon_from = _eye
-	_balloon_to = Vector3(destination.x, _balloon_height, destination.z)
+	_balloon_to = _clamp_balloon_xz(Vector3(destination.x, _balloon_height, destination.z))
 	_balloon_elapsed = 0.0
 	var distance := Vector2(_balloon_to.x - _balloon_from.x, _balloon_to.z - _balloon_from.z).length()
 	_balloon_duration = balloon_flight_duration(distance)
@@ -752,8 +784,20 @@ func start_balloon_flight(destination: Vector3) -> void:
 ## new height. A still balloon costs one integer compare.
 func _step_balloon(delta: float) -> void:
 	var builds := _geometry_builds()
-	if builds != _static_builds_seen:
+	# geometry_builds increments at the START of a rebuild (the
+	# static root is cleared right after), so a height measured
+	# mid-rebuild would read the empty scene. Defer the re-measure
+	# until the build completes (review P2-4): the seen counter
+	# stays behind while build_running, so it retries each step.
+	if builds != _static_builds_seen and not _build_running():
 		_static_builds_seen = builds
+		_balloon_settle = BALLOON_SETTLE_STEPS
+	if _balloon_settle > 0 and not _build_running():
+		# Scenery can still stream in for a few frames after the
+		# build counter moved and build_running cleared (region
+		# chunks land late), so re-measure for a bounded settle
+		# window instead of trusting the first post-build scan.
+		_balloon_settle -= 1
 		_balloon_height = compute_balloon_height()
 		_balloon_to.y = _balloon_height
 		_balloon_from.y = _balloon_height
@@ -775,6 +819,10 @@ func _step_balloon(delta: float) -> void:
 	var h01 := -2.0 * u3 + 3.0 * u2
 	_eye = _balloon_from * h00 + _balloon_m0 * h10 + _balloon_to * h01
 	_eye.y = _balloon_height
+	# The entry tangent can carry a redirected flight outside the
+	# clamped area mid-flight (edge-parallel and reverse hops
+	# alike); the balloon stays inside the grown bounds always.
+	_eye = _clamp_balloon_xz(_eye)
 	var d00 := 6.0 * u2 - 6.0 * u
 	var d10 := 3.0 * u2 - 4.0 * u + 1.0
 	var d01 := -6.0 * u2 + 6.0 * u
@@ -1890,18 +1938,29 @@ func _on_atlas_telescope_requested(id: String) -> void:
 
 ## Eclipse button (Sun card): jump to the best 2026-08-12 instant
 ## at the player's place (one undoable Main.go_to_sky_instant
-## step; the panel computed and cached it once) and open the
-## filtered solar view. A refused jump (paused, day phase at the
-## instant) opens nothing - the button hides for those places.
+## step with the daytime option for high-Sun totality; the panel
+## computed and cached it once) and open the filtered solar view.
+## The full destination eligibility is checked FIRST with the one
+## shared SunMoon.eclipse_jump_ok rule (review P2-3): a refused
+## or cloud-hidden destination changes no clock at all.
 func _on_atlas_eclipse_requested(jd_utc: float) -> void:
 	if not active or not is_finite(jd_utc):
 		return
 	if _vm == null or _vm.world == null or not _vm.world.has_method("go_to_sky_instant"):
 		return
-	var ok: bool = bool(_vm.world.call("go_to_sky_instant", jd_utc))
-	if not ok:
+	var world = _vm.world
+	var st = world.sky_state if world != null else null
+	if st == null:
 		return
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	var weather := str(sky.get("_body_weather")) if sky != null and is_instance_valid(sky) else "clear"
+	if not SunMoon.eclipse_jump_ok(jd_utc, float(st.latitude_deg), float(st.longitude_deg),
+			weather, bool(world.get("simulation_paused")), true,
+			float(st.time.hybrid_offset_minutes_at_jd(jd_utc)), st.time.local_today_date()):
+		return
+	var ok: bool = bool(_vm.world.call("go_to_sky_instant", jd_utc, true))
+	if not ok:
+		return
 	if sky != null:
 		_guide.refresh(sky, _atlas_open(), true)
 	select_target("sun", false)

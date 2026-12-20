@@ -556,11 +556,25 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	await view.ensure_built(world.world_state, true)
 	view.incremental_build = false
 	preparing = false
-	set_mode(_pending, _pending_subject)
-	if already_active:
-		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
-		_refresh_cab_picker()
+	if _pending == mode and _pending_subject == subject_id and _explorer_on():
+		# Same-mode rebuild (season change, edit): stay in the
+		# planetarium. set_mode would exit the explorer; instead
+		# the rebuild lands around it - the balloon height follows
+		# the new geometry (the explorer re-measures on the build
+		# counter), the selection and an open telescope survive,
+		# and the sky re-snaps for the new world state (review P2-4).
+		if already_active:
+			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
+			_refresh_cab_picker()
+		if view != null and is_instance_valid(view) and view.astronomical_sky != null:
+			view.astronomical_sky.snap_to(world.world_state)
 		_update_camera(0)
+	else:
+		set_mode(_pending, _pending_subject)
+		if already_active:
+			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
+			_refresh_cab_picker()
+			_update_camera(0)
 	for i in 3:
 		_set_notice_progress(0.98 + 0.02 * float(i + 1) / 3.0)
 		await get_tree().process_frame

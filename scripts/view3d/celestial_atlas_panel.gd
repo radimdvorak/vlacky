@@ -126,6 +126,10 @@ func good_time_rect() -> Rect2:
 	return _good_time_rect
 
 
+func eclipse_rect() -> Rect2:
+	return _eclipse_rect
+
+
 func hit_test(point: Vector2) -> bool:
 	return opened and _card_rect.has_point(point)
 
@@ -326,10 +330,11 @@ func _sync_layout() -> void:
 
 
 ## Best 2026-08-12 eclipse instant at the player's place (cached
-## once per place): visible false where the eclipse does not
-## overlap the Sun at Sun altitude >= 2 deg, or where the jump
-## would be refused (phase "day" at the instant - the same rule
-## Main.go_to_sky_instant applies).
+## once per place, keyed at full precision): visible wherever the
+## discs overlap at Sun altitude >= 2 deg - day phase included
+## (high-Sun totality, e.g. Reykjavik, jumps by day). Whether a
+## tap may commit anything is the separate live eligibility of
+## eclipse_active() below (review P2-2/P2-3).
 func eclipse_best() -> Dictionary:
 	var world = _vm.world if _vm != null else null
 	var st = world.sky_state if world != null else null
@@ -337,15 +342,45 @@ func eclipse_best() -> Dictionary:
 		return {"visible": false}
 	var lat := float(st.latitude_deg)
 	var lon := float(st.longitude_deg)
-	var key := "%.2f,%.2f" % [lat, lon]
+	var key := "%.6f,%.6f" % [lat, lon]
 	if key != _eclipse_cache_key:
 		_eclipse_cache_key = key
 		var best: Dictionary = SunMoon.eclipse_2026_08_12_best(lat, lon)
-		var shown := bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))) \
-			and DayLight.derive_phase(float(best.get("sun_alt_deg", -90.0)), bool(best.get("sun_rising", false))) != "day"
+		var shown := bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN)))
 		best["visible"] = shown
 		_eclipse_cache = best
 	return _eclipse_cache
+
+
+## Live destination weather from the sky readout ("clear" when
+## the sky is unavailable).
+func _sky_weather() -> String:
+	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky != null and is_instance_valid(sky):
+		var w = sky.get("_body_weather")
+		if w != null:
+			return str(w)
+	return "clear"
+
+
+## Full destination eligibility for the eclipse tap (review
+## P2-3): the one shared SunMoon.eclipse_jump_ok rule - paused,
+## out-of-range and destination solar visibility (weather)
+## included - so an inactive button changes no clock. The
+## button stays visible where the eclipse is visible and is
+## drawn crossed/dimmed while this is false.
+func eclipse_active() -> bool:
+	var best := eclipse_best()
+	if not bool(best.get("visible", false)) or not is_finite(float(best.get("jd_utc", NAN))):
+		return false
+	var world = _vm.world if _vm != null else null
+	var st = world.sky_state if world != null else null
+	if st == null:
+		return false
+	var jd := float(best["jd_utc"])
+	return SunMoon.eclipse_jump_ok(jd, float(st.latitude_deg), float(st.longitude_deg),
+		_sky_weather(), bool(world.get("simulation_paused")), true,
+		float(st.time.hybrid_offset_minutes_at_jd(jd)), st.time.local_today_date())
 
 
 func _compute_strip_buttons(target_id: String) -> void:
@@ -574,7 +609,7 @@ func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void
 	match target:
 		"eclipse":
 			var best := eclipse_best()
-			if bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))):
+			if bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))) and eclipse_active():
 				eclipse_requested.emit(float(best["jd_utc"]))
 		"find":
 			find_requested.emit(target_id)
@@ -702,17 +737,27 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
 	if _eclipse_rect.size.x > 0.0:
-		var pressed_e := _press_target == "eclipse"
+		# Visible wherever the eclipse is (day phase and bad
+		# weather included); crossed/dimmed while the destination
+		# is not eligible right now (review P2-3).
+		var active_e := eclipse_active()
+		var pressed_e := _press_target == "eclipse" and active_e
 		_draw_circle_btn(_eclipse_rect, btn_fill.darkened(0.10) if pressed_e else btn_fill, border)
-		_draw_bitten_sun(_eclipse_rect.get_center(), _eclipse_rect.size.x * 0.26)
+		_draw_bitten_sun(_eclipse_rect.get_center(), _eclipse_rect.size.x * 0.26, not active_e)
 
 
 ## Bitten Sun picture: a golden disc with the black Moon bite
 ## taken out of its upper right - the eclipse at a glance.
-func _draw_bitten_sun(c: Vector2, r: float) -> void:
-	draw_circle(c, r, Color("f0a832"))
-	draw_arc(c, r, 0.0, TAU, 40, Color("f5cf6b"), maxf(1.2, 2.0 * _scale), true)
-	draw_circle(c + Vector2(r * 0.55, -r * 0.45), r * 0.82, Color("2b3444"))
+## Dimmed + crossed while the destination is ineligible (the
+## same visual language as the disabled telescope pictogram).
+func _draw_bitten_sun(c: Vector2, r: float, dimmed := false) -> void:
+	var a := 0.42 if dimmed else 1.0
+	draw_circle(c, r, Color("f0a832", a))
+	draw_arc(c, r, 0.0, TAU, 40, Color("f5cf6b", a), maxf(1.2, 2.0 * _scale), true)
+	draw_circle(c + Vector2(r * 0.55, -r * 0.45), r * 0.82, Color("2b3444", a))
+	if dimmed:
+		var g := r * 1.3
+		draw_line(c + Vector2(-g, g), c + Vector2(g, -g), Color(0.85, 0.38, 0.32, 0.85), maxf(1.5, 2.5 * _scale), true)
 
 
 func _draw_circle_btn(rect: Rect2, fill: Color, border: Color) -> void:

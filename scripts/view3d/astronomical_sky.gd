@@ -171,6 +171,14 @@ var milkyway_suppressed := false
 ## and the mask hides the rest, so the starfield itself is hidden
 ## instead of drawing the bright catalog a second time.
 var stars_suppressed := false
+## Filtered-Sun view: the whole sky draw (star/dome mesh child and
+## the Sun/Moon discs) stays hidden behind the eyepiece black
+## through this flag alone, so refresh keeps it hidden and
+## clearing it (plus the next refresh) brings every live layer
+## back. Callers never poke the mesh child's visibility directly:
+## nothing re-shows that child, so a direct hide strands the
+## starfield hidden after the view (review P2-1).
+var solar_suppressed := false
 var star_pixel_mode := false
 var _star_px_viewport_h := 1200.0
 var _star_px_vfov_deg := 60.0
@@ -288,6 +296,7 @@ var _last_body_style := ""
 var _last_body_revision := -999
 var _last_body_multiplier := 1.0
 var _last_body_sun_suppressed := false
+var _last_body_solar_suppressed := false
 var _last_body_center := Vector3(1e9, 0, 0)
 var _last_body_weather := ""
 
@@ -564,6 +573,26 @@ func set_sun_suppressed(on: bool) -> void:
 		_place_bodies()
 
 
+## Filtered-Sun view (review P2-1): on hides the star/dome mesh
+## child and both body discs at once and every refresh keeps
+## them hidden through the flag; off re-shows the mesh child and
+## re-places the bodies from the current state (the caller's
+## refresh/snap then brings the live layers back too).
+func set_solar_suppressed(on: bool) -> void:
+	if solar_suppressed == on:
+		return
+	solar_suppressed = on
+	if mesh_instance != null:
+		mesh_instance.visible = not on
+	if on:
+		if is_instance_valid(moon_instance):
+			moon_instance.visible = false
+		if is_instance_valid(sun_instance):
+			sun_instance.visible = false
+	else:
+		_place_bodies()
+
+
 ## Telescope Moon texture: on swaps the disc shader to the lazy 2K
 ## telescope surface (loaded on first use, released on off); off
 ## restores the everyday texture. The standard fallback keeps its
@@ -827,6 +856,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			or _current_moon_style() != _last_body_style \
 			or not is_equal_approx(moon_size_multiplier, _last_body_multiplier) \
 			or sun_suppressed != _last_body_sun_suppressed \
+			or solar_suppressed != _last_body_solar_suppressed \
 			or (_fb_pending and renderer_kind == "standard") \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
 		if need_bodies:
@@ -836,6 +866,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			_last_body_style = _current_moon_style()
 			_last_body_multiplier = moon_size_multiplier
 			_last_body_sun_suppressed = sun_suppressed
+			_last_body_solar_suppressed = solar_suppressed
 			_bodies_center = center
 			_bodies_radius = radius
 			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
@@ -884,6 +915,8 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		return
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius), center)
 	visible = _built and _visibility > 0.002 and not stars_suppressed
+	if mesh_instance != null:
+		mesh_instance.visible = not solar_suppressed
 	if not _built:
 		return
 	# Material handling separated from camera movement: the transform
@@ -1388,6 +1421,8 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		var fade := clampf(_visibility / maxf(_std_built_vis, 0.001), 0.0, 1.0) if _std_built else 1.0
 		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, fade)
 	visible = target_visible and _std_has_surface and not stars_suppressed
+	if mesh_instance != null:
+		mesh_instance.visible = not solar_suppressed
 
 
 ## Whether the built fallback mesh is stale enough to want a rebuild,
@@ -1764,9 +1799,21 @@ func _place_bodies() -> void:
 	var center := _bodies_center
 	# Moon: faint by day (sky brightness), gone below the horizon, hazed
 	# by weather, warming and dimming toward the horizon line.
+	var sun_strength := SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness)
 	var moon_alpha := SkyVisibility.moon_disc_strength(moon_alt_deg, _body_weather, _body_sky_brightness)
 	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
-	moon_instance.visible = astronomical and moon_alpha > 0.015
+	# Review P3-11: a near-new Moon (illuminated under ~1%) drawn at
+	# the enlarged storybook size would swallow the whole Sun disc
+	# where the two overlap - e.g. right after leaving the eclipse
+	# filtered view, where the child would see no Sun at all. Only
+	# in that overlap is this Moon not drawn in the ordinary sky;
+	# the Sun and everything else about the Moon stay unchanged.
+	var moon_new_cover := false
+	if moon_k < 0.01 and sun_strength > 0.015 and not sun_suppressed and not solar_suppressed \
+			and moon_dir.length_squared() > 0.000001 and sun_dir.length_squared() > 0.000001:
+		var sep_rad := moon_dir.normalized().angle_to(sun_dir.normalized())
+		moon_new_cover = sep_rad < moon_angular_radius_rad() + sun_angular_radius_rad()
+	moon_instance.visible = astronomical and moon_alpha > 0.015 and not solar_suppressed and not moon_new_cover
 	if moon_instance.visible:
 		var dist := radius * 0.98
 		var half := tan(moon_angular_radius_rad()) * dist
@@ -1811,8 +1858,7 @@ func _place_bodies() -> void:
 	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
 	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
-	var sun_strength := SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness)
-	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed
+	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed and not solar_suppressed
 	if sun_instance.visible:
 		var sdist := radius * 0.985
 		var shalf := tan(sun_angular_radius_rad() * SUN_GLOW_EXTENT) * sdist

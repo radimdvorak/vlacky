@@ -84,6 +84,10 @@ const FAINT_RADIUS_FACTOR := 0.99
 const SOLAR_FIELD_MIN_DEG := 0.65
 ## Seconds the dark filter takes to slide over the opening.
 const FILTER_SLIDE_SECONDS := 0.9
+## Per-step cap on the slide delta (review P3-10): a long frame
+## after focus loss must never skip the visible slide - the
+## filter is always seen travelling, in bounded steps.
+const FILTER_STEP_MAX_SECONDS := 0.05
 const DETAIL_DIST := 3.0
 ## Detail moons ride slightly in front of the disc (scaled toward
 ## the camera so their screen position is unchanged).
@@ -170,6 +174,10 @@ var _filter_slide := 0.0
 var _solar_bg_saved := false
 var _saved_bg_mode := -1
 var _saved_bg_color := Color.BLACK
+## The exact Environment captured on blacken (review P2-1): the
+## restore goes back onto this instance while it is still valid,
+## never onto whatever the view happens to hold later.
+var _saved_env: Environment = null
 ## Measured wall time of the first (cold) open, ms; -1 until then.
 var first_open_msec := -1
 ## Diagnostics: full ephemeris evaluations and faint-cone rebuilds.
@@ -457,6 +465,7 @@ func close() -> void:
 	if sky != null:
 		sky.set_sun_suppressed(false)
 		sky.set_stars_suppressed(false)
+		sky.set_solar_suppressed(false)
 		sky.planets_suppressed = false
 		sky.constellation_art_suppressed = false
 		sky.constellation_lines_suppressed = false
@@ -464,6 +473,7 @@ func close() -> void:
 		sky.set_moon_telescope_texture(false)
 		sky.moon_size_multiplier = _prev_moon_multiplier
 		sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
+		_refresh_sky_live(sky)
 	_release_textures()
 	_hide_all()
 	if _explorer != null and _explorer.has_method("on_telescope_closed"):
@@ -556,23 +566,43 @@ func _solar_sun_visible() -> bool:
 ## for the filtered view. _restore_sky_background() puts the
 ## exact previous state back (sky shader or a flat colour alike).
 func _blacken_sky_background() -> void:
+	if _explorer == null or _explorer._vm == null or _explorer._vm.view == null:
+		return
 	var env: Environment = _explorer._vm.view.environment
+	if env == null:
+		return
 	if not _solar_bg_saved:
 		_saved_bg_mode = int(env.background_mode)
 		_saved_bg_color = env.background_color
+		_saved_env = env
 		_solar_bg_saved = true
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.0, 0.0, 0.0)
+
+
+## Re-snap the surviving sky so every live layer (stars, bodies,
+## constellations, planets, Milky Way) re-shows normally after a
+## suppressed filtered view (review P2-1). Used on close and in
+## direct teardown; a freed sky or view is simply skipped.
+func _refresh_sky_live(sky) -> void:
+	if sky == null or not is_instance_valid(sky):
+		return
+	if _explorer != null and is_instance_valid(_explorer) and _explorer._vm != null \
+			and _explorer._vm.world != null and is_instance_valid(_explorer._vm.world):
+		sky.snap_to(_explorer._vm.world.world_state)
 
 
 func _restore_sky_background() -> void:
 	if not _solar_bg_saved:
 		return
 	_solar_bg_saved = false
-	if _explorer != null and _explorer._vm != null and _explorer._vm.view != null:
-		var env: Environment = _explorer._vm.view.environment
-		env.background_mode = _saved_bg_mode
-		env.background_color = _saved_bg_color
+	# Restore on the exact Environment captured at blacken time,
+	# only while that instance is still alive (a freed view keeps
+	# no dangling writes).
+	if _saved_env != null and is_instance_valid(_saved_env):
+		_saved_env.background_mode = _saved_bg_mode
+		_saved_env.background_color = _saved_bg_color
+	_saved_env = null
 
 
 ## One Back step inside the telescope: a detail opened straight
@@ -892,6 +922,14 @@ func _ensure_built() -> void:
 ## _ensure_built starts clean (renderer change, leaving the tree).
 func _teardown() -> void:
 	_restore_sky_background()
+	# Same filtered-view cleanup as close() for a surviving sky
+	# (review P2-1): lift the solar suppression and re-show the
+	# live layers, so a direct teardown (renderer switch, leaving
+	# the tree) never strands the starfield hidden.
+	var sky = _sky() if _explorer != null and is_instance_valid(_explorer) else null
+	if sky != null and is_instance_valid(sky):
+		sky.set_solar_suppressed(false)
+		_refresh_sky_live(sky)
 	var nodes: Array = [_detail_root, _detail_ring_far, _detail_ring_near, _detail_disc,
 		_ring_far, _ring_near, _faint_instance, _solar_disc, _solar_limb, _solar_moon_disc,
 		_solar_detail_root]
@@ -1204,7 +1242,7 @@ func prepare_aim(delta: float) -> void:
 	# itself (back to observing) when the Sun sets or weather
 	# hides it - never a frozen disc.
 	if filter_state == "sliding":
-		_filter_slide = clampf(_filter_slide + maxf(0.0, delta) / FILTER_SLIDE_SECONDS, 0.0, 1.0)
+		_filter_slide = clampf(_filter_slide + minf(maxf(0.0, delta), FILTER_STEP_MAX_SECONDS) / FILTER_SLIDE_SECONDS, 0.0, 1.0)
 		if _filter_slide >= 1.0:
 			filter_state = "on"
 	if target_id == "sun" and not _solar_sun_visible():
@@ -1496,23 +1534,14 @@ func _place_frame() -> void:
 		sky.set_stars_suppressed(not detail_active)
 	if filter_state == "on" and target_id == "sun":
 		# Filtered Sun: nothing but the Sun sphere and (where it
-		# overlaps) the Moon's black silhouette on black - the sky
-		# dome, its Sun/Moon discs and the picture layers hide for
-		# this frame (sky.refresh re-shows them next frame, and
-		# _place_solar_detail/_place_solar re-hides here, so the
-		# eyepiece interior stays eclipse-glass black).
+		# overlaps) the Moon's black silhouette on black. The whole
+		# sky hides through its own solar-suppression flag (review
+		# P2-1): refresh keeps the dome/star mesh and both discs
+		# hidden for the whole view, and clearing the flag on the
+		# way out brings every live layer back - never a direct
+		# child poke, which nothing re-shows.
 		_blacken_sky_background()
-		sky.mesh_instance.visible = false
-		if sky.moon_instance != null:
-			sky.moon_instance.visible = false
-		if sky.sun_instance != null:
-			sky.sun_instance.visible = false
-		if sky.constellation_layer != null:
-			sky.constellation_layer.visible = false
-		if sky.planet_layer != null:
-			sky.planet_layer.visible = false
-		if sky.milky_way_layer != null:
-			sky.milky_way_layer.visible = false
+		sky.set_solar_suppressed(true)
 		for body in _discs:
 			(_discs[body] as MeshInstance3D).visible = false
 		_ring_far.visible = false
@@ -1537,6 +1566,7 @@ func _place_frame() -> void:
 			_place_solar(cam_basis, eye)
 		return
 	_restore_sky_background()
+	sky.set_solar_suppressed(false)
 	if _solar_disc != null:
 		_solar_disc.visible = false
 	if _solar_limb != null:
@@ -2256,8 +2286,16 @@ func handle_input(event: InputEvent) -> bool:
 		if event.button_mask == 0:
 			_dragging = false
 		elif _touches.is_empty():
+			# Same invalidation as a touch drag (review P3-7):
+			# leaving the tap slop cancels every pending button
+			# press, so dragging away and back cannot fire the
+			# filter, toggle, solar toggle or Back on release.
 			if event.position.distance_to(_tap_start) > 14.0:
+				_tap_possible = false
+				_press_at_back = false
 				_press_at_toggle = false
+				_press_at_filter = false
+				_press_at_solar_toggle = false
 				_press_toggle_body = ""
 			_apply_fine_drag(event.relative)
 		return true

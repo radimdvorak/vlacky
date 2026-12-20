@@ -1969,3 +1969,43 @@ static func _sky_date_checks(check: Callable) -> void:
 	var after_cancel_jd: float = pause_time.resolve_jd_utc("summer", false, 0.0)
 	check.call(absf(paused_authoritative - pre_drag_jd) < 1.0 / 86400.0 and absf(after_cancel_jd - pre_drag_jd) < 1.0 / 86400.0, "Drag -> pause -> cancel returns the exact pre-drag JD (got %.6f s off)" % (absf(after_cancel_jd - pre_drag_jd) * 86400.0))
 	pause_time.clock_paused = false
+	# Moon phase polygon (review P2-6): over the whole phase range
+	# 0..1 (both waxing and waning) the lit polygon is either
+	# skipped (negligible crescent near new moon) or a valid,
+	# non-degenerate ring - no duplicated poles, positive area,
+	# no zero-length segments (the engine triangulation error).
+	for sweep_radius in [14.0, 40.0]:
+		var sweep_bad := ""
+		var sweep_empty_at_new := false
+		var sweep_full_ok := false
+		for step_i in 501:
+			var ph := float(step_i) / 500.0
+			for wax in [true, false]:
+				var pts: PackedVector2Array = SkyDateBar._moon_lit_points(Vector2(100.0, 100.0), sweep_radius, ph, wax)
+				if pts.is_empty():
+					if ph < 0.01 or ph > 0.99:
+						sweep_empty_at_new = true
+					continue
+				if pts.size() < 3:
+					sweep_bad = "too few points at phase %.3f" % ph
+					break
+				var area2 := 0.0
+				var dup := false
+				for pi in pts.size():
+					var pa: Vector2 = pts[pi]
+					var pb2: Vector2 = pts[(pi + 1) % pts.size()]
+					if pa.distance_squared_to(pb2) < 0.000001:
+						dup = true
+					area2 += pa.x * pb2.y - pb2.x * pa.y
+				if dup:
+					sweep_bad = "duplicated/zero-length segment at phase %.3f waxing=%s" % [ph, str(wax)]
+					break
+				if absf(area2) < 1.0:
+					sweep_bad = "degenerate area at phase %.3f" % ph
+					break
+				if absf(ph - 0.5) < 0.002:
+					sweep_full_ok = true
+			if not sweep_bad.is_empty():
+				break
+		check.call(sweep_bad.is_empty() and sweep_empty_at_new and sweep_full_ok,
+			"Moon lit polygon valid over phase 0..1 at radius %.0f (bad='%s' empty_at_new=%s full_ok=%s)" % [sweep_radius, sweep_bad, str(sweep_empty_at_new), str(sweep_full_ok)])
