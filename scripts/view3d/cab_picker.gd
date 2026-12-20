@@ -346,6 +346,9 @@ class ToyButton extends Button:
 	## The selector as the pill's chevron end only (landscape): no
 	## portrait, just the dropdown chevron.
 	var chevron_only := false
+	## Paint the plate/highlight only, no content: the cab button
+	## in CAB mode, where the selector owns the right half.
+	var suppress_content := false
 	## Live outside preview of the Environment button, synced by
 	## the view only when the visual signature changes.
 	var env_season := "summer"
@@ -379,6 +382,8 @@ class ToyButton extends Button:
 			hl.set_border_width_all(maxi(1, roundi(2.2 * unit)))
 			hl.border_color = Color("a4c58a") if dark else Color("5f854e")
 			draw_style_box(hl, Rect2(Vector2.ZERO, size))
+		if suppress_content:
+			return
 		var ink := Color("dce5d2") if dark else Color("4d6343")
 		var center := Vector2(size.x * (0.42 if dropdown else 0.5), size.y * 0.5)
 		if dropdown and chevron_only:

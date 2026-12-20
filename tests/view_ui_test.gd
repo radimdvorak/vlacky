@@ -1203,6 +1203,28 @@ func _vehicle_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	view._resize()
+	# Very narrow 360 logical px phone, full train controls: the
+	# bar wraps into two compact rows; every visible control must
+	# fit on screen with zero overlaps.
+	root.size = Vector2i(360, 640)
+	await process_frame
+	await process_frame
+	view._resize()
+	var tiny_bounds := root.get_visible_rect().size
+	var tiny_ok := true
+	var tiny_list: Array = [view._bird_button, view._cab_picker._selector, picker._drive, view._turn_button, view._slower_button, view._faster_button, view._auto_button, view._chase_button, view._look_reset]
+	for b in tiny_list:
+		if b.visible and (b.get_global_rect().position.x < 0.0 or b.get_global_rect().end.x > tiny_bounds.x or b.get_global_rect().position.y < 0.0 or b.get_global_rect().end.y > tiny_bounds.y):
+			tiny_ok = false
+	for i in tiny_list.size():
+		for j in range(i + 1, tiny_list.size()):
+			if tiny_list[i].visible and tiny_list[j].visible and tiny_list[i].size.x > 0.0 and tiny_list[i].get_global_rect().intersects(tiny_list[j].get_global_rect()):
+				tiny_ok = false
+	_check(tiny_ok, "Wrapped bottom bar fits a 360x640 phone width with full train controls, no clipping or overlap (bounds %s)" % str(tiny_bounds))
+	root.size = wide_size
+	await process_frame
+	await process_frame
+	view._resize()
 	_touch(12, true, target)
 	_touch(12, false, target)
 	_check(not train.stopped and train._dir == direction and picker._drive.icon_name == "stop", "Touch starts the selected train in its existing direction and exposes the square")
@@ -1690,13 +1712,13 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	view.set_mode(ViewMode.CAB, _world._trains[0].cars[0].get_instance_id())
 	view.set_mode(ViewMode.LANDSCAPE)
 	# With the train as the current subject, picking a figure in
-	# the landscape must switch the pill portrait to that figure -
-	# the exact target the cab button will follow.
+	# the landscape makes it the exact cab target (the tap-path
+	# portrait asserts below cover the refresh-on-pick behaviour).
 	view.figure_move.select(walker_id)
-	view._refresh_cab_picker()
-	_check(view._landscape_cab_target_id() == walker_id and view._cab_button.vehicle_kind == "person" and view._cab_button.is_figure, "Landscape pill portrait switches to the picked figure instead of the previously followed subject")
+	_check(view._landscape_cab_target_id() == walker_id, "The picked figure is the resolved landscape cab target over the train subject")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id and view.figure_move.selected == 0, "The bottom button follows the figure picked in the landscape")
+	view.set_mode(ViewMode.CAB, _world._trains[0].cars[0].get_instance_id())
 	view.set_mode(ViewMode.LANDSCAPE)
 
 	# A tap on the figure still picks it for moving; the same selection opens its camera.
@@ -1710,8 +1732,23 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	var at: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
 	view._pick_cab(view.container.position + at * view.container.scale)
 	_check(view.mode == ViewMode.LANDSCAPE and view.figure_move.selected == walker_id, "A tap in the landscape still picks the figure for moving")
+	_check(view._cab_button.vehicle_kind == "person" and view._cab_button.is_figure, "Pill portrait switches to the tapped figure on the pick path (no manual refresh)")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view.subject_id == walker_id, "The picked figure can then be followed from the bottom button")
+	# Clearing the pick through a real empty-sky tap switches the
+	# pill portrait back to the world cab target (the train).
+	view.set_mode(ViewMode.LANDSCAPE)
+	view._focus = ViewMode.View.point(walker.position)
+	view._distance = 8.0
+	view._yaw = 0.0
+	view._snap = true
+	view._update_camera(0)
+	view.view.sync()
+	var at2: Vector2 = view.view.camera.unproject_position(model.global_position + Vector3(0, 0.3, 0))
+	view._pick_cab(view.container.position + at2 * view.container.scale)
+	_check(view.figure_move.selected == walker_id and view._cab_button.vehicle_kind == "person", "Re-picking the figure on the tap path shows its portrait again")
+	view._pick_cab(Vector2(10, 220))
+	_check(view.figure_move.selected == 0 and view._cab_button.vehicle_kind == "locomotive" and not view._cab_button.is_figure, "Clearing the picked figure restores the train portrait in the pill")
 
 	# Third person: close and low behind the figure, looking at it, with smooth look-around.
 	world.set_chase_camera(true)

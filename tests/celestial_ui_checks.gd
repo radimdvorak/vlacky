@@ -739,14 +739,43 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	await runner.process_frame
 	await runner.process_frame
 	vm._resize()
-	if ex.enter():
+	# Restore the deterministic fixture night (earlier checks in
+	# this function may have moved the sky time with the finder).
+	state.set_custom_datetime(2026, 1, 15, 22, 0, 0.0, 60)
+	w._day_auto = false
+	w.world_state.set_day_phase("night")
+	w._weather = "clear"
+	w._day_events_key = ""
+	w._apply_environment()
+	if vm.view != null and vm.view.astronomical_sky != null:
+		vm.view.astronomical_sky.snap_to(w.world_state)
+	var entered_p: bool = ex.enter()
+	check.call(entered_p, "Planetarium entry succeeds at 480x800")
+	if entered_p:
 		var back_r: Rect2 = ex._rects.get("back", Rect2())
 		var atlas_zone_r: Rect2 = ex._rects.get("atlas", Rect2())
-		ex.select_target("planet:jupiter", false)
+		var tel_target := ""
+		for cand in ["moon", "planet:jupiter", "planet:venus", "planet:saturn", "planet:mars", "planet:mercury"]:
+			ex.select_target(cand, false)
+			if bool(guide.state_of(cand).get("telescope_ok", false)):
+				tel_target = cand
+				break
+		check.call(not tel_target.is_empty(), "A telescope-ok body is available at the portrait fixture")
 		vm._atlas_panel.open()
+		await runner.process_frame
 		await runner.process_frame
 		check.call(back_r.size.x > 0.0 and not vm._atlas_panel.card_rect().intersects(back_r) and not vm._atlas_panel.card_rect().intersects(atlas_zone_r),
 			"Atlas shelf clears Back and the Atlas button at 480x800 (card %s, back %s, atlas %s)" % [str(vm._atlas_panel.card_rect()), str(back_r), str(atlas_zone_r)])
+		check.call(not vm._sky_date_bar.entry_shown(), "Sky Date entry hidden while the Atlas shelf covers it at 480x800")
+		var tel_r: Rect2 = vm._atlas_panel._telescope_rect
+		check.call(tel_r.size.x > 0.0, "Atlas Telescope button present for %s at 480x800" % tel_target)
+		vm._input(_touch(10, tel_r.get_center(), true))
+		vm._input(_touch(10, tel_r.get_center(), false))
+		await runner.process_frame
+		check.call(ex._telescope_on() and not vm._sky_date_bar.opened, "Atlas Telescope tap opens the Telescope, not Sky Date, at 480x800 (target=%s tel_on=%s sky_opened=%s)" % [tel_target, str(ex._telescope_on()), str(vm._sky_date_bar.opened)])
+		vm._input(_touch(9, back_r.get_center(), true))
+		vm._input(_touch(9, back_r.get_center(), false))
+		await runner.process_frame
 		vm._input(_touch(9, back_r.get_center(), true))
 		vm._input(_touch(9, back_r.get_center(), false))
 		check.call(not vm._atlas_open() and ex.active, "Tap on Back with the shelf open closes the shelf at 480x800 (not swallowed by the card)")

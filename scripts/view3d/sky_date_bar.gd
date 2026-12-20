@@ -217,12 +217,21 @@ func refresh_entry() -> void:
 			# mode, where browsing Moon phases belongs.
 			if _vm._explorer_on():
 				show = not _vm._explorer._telescope_on()
-	if not show and opened:
-		close()
 	var prev_visible := _entry_visible
 	var prev_rect := _entry_rect
-	_entry_visible = show
 	_entry_rect = _compute_entry_rect()
+	# While the Atlas shelf is open and its card reaches the entry
+	# rect (narrow portrait), do not draw or hit-test the entry
+	# button peeking out behind the shelf - the shelf owns those
+	# taps (its Telescope button sits there). The entry returns
+	# cleanly as soon as the shelf closes or stops overlapping.
+	if show and _vm._atlas_open() and is_instance_valid(_vm._atlas_panel):
+		var atlas_card: Rect2 = _vm._atlas_panel.card_rect()
+		if atlas_card.size.x > 0.0 and atlas_card.intersects(_entry_rect):
+			show = false
+	if not show and opened:
+		close()
+	_entry_visible = show
 	visible = _entry_visible or opened
 	# The entry moves without any input when the Planetarium star
 	# appears/hides (Night <-> manual Day): redraw at once so the

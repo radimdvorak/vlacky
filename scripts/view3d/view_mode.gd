@@ -718,6 +718,10 @@ func _refresh_cab_picker() -> void:
 	# current subject, which is empty on first entry and stale
 	# behind a picked figure. Without any target it falls back to
 	# the faded inside-view icon.
+	# In the cab the selector solely paints the right half (its
+	# portrait over this button's chosen highlight); the cab
+	# button keeps its visible/chosen state but paints no content.
+	_cab_button.suppress_content = mode == CAB
 	var target_btn := _cab_picker._buttons.get(_landscape_cab_target_id()) as CabPicker.ToyButton
 	if target_btn != null:
 		_cab_button.vehicle_kind = target_btn.vehicle_kind
@@ -1526,13 +1530,18 @@ func _input(event: InputEvent) -> void:
 	# offered the event only further down, after the open popovers
 	# (toolbar menus, cab picker, environment) had their claim, so
 	# the star can never steal a tap meant for a menu (review P1 #3).
-	# The Sky Date bar claims its entry/card first in the
-	# Planetarium too (its entry sits under the telescope slot and
-	# an open card owns Escape/Back before the explorer leaves).
-	if is_instance_valid(_sky_date_bar) and _sky_date_bar.handle(event):
+	# The two Planetarium cards are mutually exclusive: whichever
+	# one is open owns its taps first (an open Sky Date card before
+	# the explorer leaves; an open Atlas shelf before the Sky Date
+	# entry peeking near its Telescope button). With both closed,
+	# the Sky Date entry claims its tap here.
+	if is_instance_valid(_sky_date_bar) and _sky_date_bar.opened and _sky_date_bar.handle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if is_instance_valid(_atlas_panel) and _atlas_panel.handle(event):
+		get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(_sky_date_bar) and _sky_date_bar.handle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if _explorer_on() and _explorer.handle_input(event):
@@ -1766,27 +1775,40 @@ func _capture_tap(position: Vector2) -> void:
 	_tap_snapshot = VehiclePick.capture(view, (position - container.position) * scale)
 
 
+## A changed picked figure changes the landscape cab target, so
+## the pill portrait follows at once (both picking and clearing).
+func _refresh_picker_if_selection_changed(before: int) -> void:
+	if figure_move != null and figure_move.selected != before:
+		_refresh_cab_picker()
+
+
 func _pick_cab(position: Vector2) -> void:
 	if mode != LANDSCAPE or _blocked(position): return
 	var scale := Vector2(viewport.size) / (container.size * container.scale)
 	var at := (position - container.position) * scale
 	var picked := VehiclePick.pick(view, at, _tap_snapshot)
 	if picked == 0:
+		var sel_before: int = figure_move.selected if figure_move != null else 0
 		# No vehicle: a picked figure goes to the place tapped; otherwise a figure
 		# is picked and hops, a swing swings.
-		if figure_move.send_to(at): return
+		if figure_move.send_to(at):
+			_refresh_picker_if_selection_changed(sel_before)
+			return
 		# A standing snowman leans and rings its bells (the Christmas one, or one the child built in winter).
 		var snowman: Node3D = view.snowman_at(view.camera.project_ray_origin(at), view.camera.project_ray_normal(at))
 		if snowman != null:
 			view.wobble_snowman(snowman)
 			world.ring_snowman_bells(0.8)
+			_refresh_picker_if_selection_changed(sel_before)
 			return
 		var play := VehiclePick.pick_play(view, at)
-		if play.is_empty(): figure_move.clear()
+		if play.is_empty():
+			figure_move.clear()
 		else:
 			world.request_play_tap(play.kind, play.id, play.get("bed", 0))
 			if play.kind == "cargo": figure_move.select(play.id)
 			else: figure_move.clear()
+		_refresh_picker_if_selection_changed(sel_before)
 		return
 	figure_move.clear()
 	set_mode(CAB, picked)
@@ -2032,13 +2054,31 @@ func _resize() -> void:
 		total0 += (gap0 + btn0) * 3.0
 		if show_auto: total0 += gap0 + btn0
 	if together: total0 += group0 + btn0 + gap0 + btn0
-	var k := clampf((size.x / scale - margin0 * 2.0) / maxf(total0, 1.0), 0.55, 1.0)
+	# Very narrow phones (full train controls need k < 0.55 for one
+	# row): wrap cleanly into two compact centred rows instead of
+	# clipping - drive/drive-controls on top, pill + camera group
+	# on the bottom row. Normal phones/tablets stay single-row.
+	var avail0 := size.x / scale - margin0 * 2.0
+	var wrapped := avail0 / maxf(total0, 1.0) < 0.55
+	var top0 := 0.0
+	var bottom0 := pill_w0
+	if wrapped:
+		var seq0: Array = []
+		if has_drive: seq0.append(btn0)
+		if controls:
+			seq0.append_array([btn0, btn0, btn0])
+			if show_auto: seq0.append(btn0)
+		for w_part in seq0: top0 += w_part
+		if seq0.size() > 1: top0 += gap0 * float(seq0.size() - 1)
+		if together: bottom0 += group0 + btn0 + gap0 + btn0
+	var k: float = minf(1.0, avail0 / maxf(maxf(top0, bottom0), 1.0)) if wrapped else clampf(avail0 / maxf(total0, 1.0), 0.55, 1.0)
 	var unit := btn0 * k * scale
 	var gap := gap0 * k * scale
 	var group_gap := group0 * k * scale
 	var margin := margin0 * scale
-	var row_y := size.y - unit - margin
-	var pill := Rect2(margin, row_y, pill_w0 * k * scale, unit)
+	var bottom_row_y := size.y - unit - margin
+	var row_y := bottom_row_y - unit - gap if wrapped else bottom_row_y
+	var pill := Rect2(margin, bottom_row_y, pill_w0 * k * scale, unit)
 	_pill_rect = pill
 	_hud_bottom_top = row_y
 	if _pill_backdrop != null:
@@ -2075,13 +2115,10 @@ func _resize() -> void:
 	_cab_button.position = cab_rect.position
 	_cab_button.visible = active() and not _explorer_on()
 	_cab_picker.layout(size, sel_rect, scale * k)
-	# Right of the pill, on the same row: drive, driving controls,
-	# then (after a group gap) the camera group.
-	var x := pill.end.x + drive_gap0 * k * scale
-	if has_drive:
-		_cab_picker._drive.position = Vector2(x, row_y)
-		_cab_picker._drive.size = Vector2(unit, unit)
-		x += unit + gap
+	# Right of the pill on the same row: drive, driving controls,
+	# then (after a group gap) the camera group. Wrapped (very
+	# narrow): drive + driving controls form a centred top row,
+	# the camera group stays on the pill's bottom row.
 	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button]:
 		button.custom_minimum_size = Vector2(unit, unit)
 		button.size = Vector2(unit, unit)
@@ -2091,21 +2128,45 @@ func _resize() -> void:
 	_auto_button.visible = show_auto
 	_chase_button.visible = together
 	_look_reset.visible = mode == CAB and together
-	if controls:
-		_turn_button.position = Vector2(x, row_y)
-		x += unit + gap
-		_slower_button.position = Vector2(x, row_y)
-		x += unit + gap
-		_faster_button.position = Vector2(x, row_y)
-		x += unit + gap
-		if show_auto:
-			_auto_button.position = Vector2(x, row_y)
-			x += unit
-	if together:
-		x += group_gap
-		_chase_button.position = Vector2(x, row_y)
-		x += unit + gap
-		_look_reset.position = Vector2(x, row_y)
+	if wrapped:
+		var seq_buttons: Array = []
+		if has_drive: seq_buttons.append(_cab_picker._drive)
+		if controls:
+			seq_buttons.append_array([_turn_button, _slower_button, _faster_button])
+			if show_auto: seq_buttons.append(_auto_button)
+		var sx := (size.x - top0 * k * scale) * 0.5
+		for button in seq_buttons:
+			button.custom_minimum_size = Vector2(unit, unit)
+			button.size = Vector2(unit, unit)
+			button.position = Vector2(sx, row_y)
+			sx += unit + gap
+		if together:
+			var cx := pill.end.x + group_gap
+			_chase_button.position = Vector2(cx, bottom_row_y)
+			cx += unit + gap
+			_look_reset.position = Vector2(cx, bottom_row_y)
+	else:
+		var x := pill.end.x + drive_gap0 * k * scale
+		if has_drive:
+			_cab_picker._drive.position = Vector2(x, row_y)
+			_cab_picker._drive.custom_minimum_size = Vector2(unit, unit)
+			_cab_picker._drive.size = Vector2(unit, unit)
+			x += unit + gap
+		if controls:
+			_turn_button.position = Vector2(x, row_y)
+			x += unit + gap
+			_slower_button.position = Vector2(x, row_y)
+			x += unit + gap
+			_faster_button.position = Vector2(x, row_y)
+			x += unit + gap
+			if show_auto:
+				_auto_button.position = Vector2(x, row_y)
+				x += unit
+		if together:
+			x += group_gap
+			_chase_button.position = Vector2(x, row_y)
+			x += unit + gap
+			_look_reset.position = Vector2(x, row_y)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
 	if _env_button != null:
 		var env_unit := 62.0 * scale
