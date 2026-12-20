@@ -1,0 +1,11 @@
+diff --git a/experiments/view3d/walk_benchmark.tscn b/experiments/view3d/walk_benchmark.tscn
+--- a/experiments/view3d/walk_benchmark.tscn
++++ b/experiments/view3d/walk_benchmark.tscn
+@@ -1,6 +1,6 @@
+ [gd_scene load_steps=2 format=3]
+ 
+-[ext_resource type="Script" path="res://experiments/view3d/walk_benchmark.gd" id="1"]
++[ext_resource type="Script" path="res://experiments/view3d/traffic_ii_bench.gd" id="1"]
+ 
+ [node name="WalkBenchmark" type="Node"]
+ script = ExtResource("1")
