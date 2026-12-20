@@ -4,6 +4,7 @@ const RoadArt := preload("res://scripts/road_art.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const Walkways := preload("res://scripts/walkways.gd")
+const FigureWalks := preload("res://scripts/figure_walks.gd")
 
 const GAP := 6.0
 const SQRT2 := 1.41421356237
@@ -622,6 +623,11 @@ static func entrance_walkway_path(world, preview: Node2D, marker: Dictionary) ->
 	var skip := own_entrance_paths(world, world._feature_original)
 	if walkways.near_walkway(start, 0.0, skip) or walkways.near_walkway(start.lerp(end, 0.35), 0.0, skip): return none
 	if not _entrance_clear(world, start, end): return none
+	# The short entrance path leaves through the gate; it must not cross the
+	# fence of this yard or of any other yard on the way.
+	if FigureWalks.path_crosses_yard_fence(path, preview): return none
+	for feature in world._features:
+		if is_instance_valid(feature) and "kind" in feature and feature.kind in ["garden", "playground"] and FigureWalks.path_crosses_yard_fence(path, feature): return none
 	return path
 
 

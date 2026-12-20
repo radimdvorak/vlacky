@@ -2,9 +2,14 @@ extends "res://scripts/rail_feature.gd"
 ## Shared footprint validation for freely placed plots.
 const Station := preload("res://scripts/station.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
+const BuildingAids := preload("res://scripts/building_aids.gd")
 
 func can_place() -> bool:
 	if world._streams.footprint_wet(self, placement_footprint()) or world._roads.footprint_blocked(self, placement_footprint()): return false
+	# The fence must not land across an existing footpath: the walk graph would
+	# sever the crossing there. A footpath through the gate opening stays
+	# allowed, and a move ignores the entrance footpath it sheds on commit.
+	if world._walks != null and world._walkways != null and fence_crosses_walkway(): return false
 	for track in world._tracks:
 		var points: PackedVector2Array = track.curve.get_baked_points()
 		for i in points.size() - 1:
@@ -16,6 +21,27 @@ func can_place() -> bool:
 		var bounds: Rect2 = node.bounds_rect() if node is Station else (node.art_bounds() if node.can_rotate() else (node.BOUNDS if node.kind in FeatureKinds.ROAD_BUILDINGS else Rect2(-45, -45, 90, 90)))
 		if overlaps(node, bounds.grow(10)): return false
 	return true
+
+## Whether an existing footpath segment crosses this yard's fence outside the
+## gate opening, at the placement now posed. Only segments near the fence are
+## asked (through the walkway buckets); the footpath shed by a move of this
+## yard is ignored, like in assisted placement.
+func fence_crosses_walkway() -> bool:
+	var fence: Array = self.Art.FENCE
+	if fence.is_empty(): return false
+	var low := Vector2(INF, INF)
+	var high := Vector2(-INF, -INF)
+	for point in fence:
+		var at: Vector2 = to_global(point)
+		low = low.min(at)
+		high = high.max(at)
+	var skip_paths := BuildingAids.own_entrance_paths(world, world._feature_original)
+	if skip_paths.is_empty() and world._feature_original != self:
+		skip_paths = BuildingAids.own_entrance_paths(world, self)
+	for id in world._walkways.candidates(low, high):
+		if skip_paths.has(world._walkways._segment_paths[id]): continue
+		if world._walks.crosses_yard_fence(world._walkways._segment_points[id * 2], world._walkways._segment_points[id * 2 + 1], self): return true
+	return false
 
 func overlaps(node: Node2D, bounds: Rect2) -> bool:
 	var polygon := PackedVector2Array()

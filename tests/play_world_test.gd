@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _walking_figures, _play_waits_for_footpath_home, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
+		_transit_journeys, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input
@@ -1836,6 +1836,82 @@ func _walking_figures() -> void:
 ## A figure that plays and wishes to go home keeps its bench until a footpath leads
 ## home: a free place in the same playground is not a way home, so it never gets up
 ## only to sit down again.
+## Reach is symmetric: leaving a house reaches 240 px to a footpath, so coming
+## home does too (but the goal link still checks the ground), and a figure
+## dropped on a road or rail can step off to a nearby footpath.
+func _symmetric_reach_and_step_off() -> void:
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(300, 400)])
+	var park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var house = _world._features.filter(func(feature): return feature.is_house())[0]
+	var door: Vector2 = house.door_global()
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	var door_end := door + Vector2(0, 140)
+	_world._walkways.paths.append(PackedVector2Array([door_end, gate + Vector2(-260, 140), gate]))
+	_world._walkways.refresh()
+	var walks = _world._walks
+	walks.set_process(false)
+	_check(walks._reach_goal({"slot": "door", "feature": house.get_instance_id()}) == walks.REACH_APPROACH, "A house door uses the leaving reach on the way home")
+	var homer = _walker_at(park.position + Vector2(0, 40))
+	homer.place(park, Vector2(0, 40), false)
+	homer.home = house
+	homer.set_wish("house")
+	_check(walks.start(homer), "A figure walks home to a door 140 px from the footpath end")
+	var home_samples := _walk_samples(homer, func() -> bool: return homer.inside())
+	_check(homer.inside() and homer.get_parent() == house, "The figure reaches its house door from the far footpath end")
+	# The platform shortcut must not bless a goal link: the same 100 px to the
+	# door across a road is a fine start link from a platform, but no goal link.
+	await _fresh()
+	_stroke([Vector2(200, 300), Vector2(1100, 300)])
+	_tool(Action.STATION)
+	_stroke([Vector2(380, 200)])
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(700, 140)])
+	var station = _world._station
+	var home = _world._features.filter(func(feature): return feature.is_house())[0]
+	var rider = station.get_children().filter(func(child): return "character_kind" in child and not child.character_kind.is_empty())[0]
+	var home_door: Vector2 = home.door_global()
+	_world._roads.replace([PackedVector2Array([home_door + Vector2(-220, 50), home_door + Vector2(220, 50)])])
+	_world._traffic.adopt_network()
+	walks = _world._walks
+	walks.set_process(false)
+	var goal_from := home_door + Vector2(0, 100)
+	_check(walks._approach_clear(goal_from, home_door, rider, home), "A short link of a platform figure keeps its shortcut past a road")
+	_check(not walks._goal_link_clear(goal_from, home_door, rider, {}, home), "A goal link to a door still checks the road between, platform or not")
+	# Dropped on a road: stepping off to the nearby footpath is allowed, walking
+	# along the road and a goal link from the road are not.
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(720, 400)])])
+	_world._traffic.adopt_network()
+	gate = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([Vector2(400, 470), gate + Vector2(-260, 140), gate]))
+	_world._walkways.refresh()
+	var stranded = _walker_at(Vector2(400, 400))
+	stranded.set_wish("playground")
+	walks = _world._walks
+	walks.set_process(false)
+	_check(walks._approach_clear(Vector2(400, 400), Vector2(400, 470), stranded, park), "A figure on a road may step off to a nearby footpath")
+	_check(not walks._approach_clear(Vector2(400, 400), Vector2(620, 400), stranded, park), "A figure on a road may not walk along it to a point on the road")
+	_check(not walks._goal_link_clear(Vector2(400, 400), Vector2(400, 470), stranded, {}, park), "A goal link from a road stays strict")
+	_check(walks.start(stranded), "A figure dropped on the road sets off along the nearby footpath")
+	var road_samples := _walk_samples(stranded, func() -> bool: return stranded.get_parent() == park)
+	_check(stranded.get_parent() == park, "The figure steps off the road and reaches the playground")
+	# The same step off a rail, and along it.
+	await _fresh()
+	_stroke([Vector2(200, 400), Vector2(1100, 400)])
+	var on_rail = _walker_at(Vector2(400, 400))
+	walks = _world._walks
+	walks.set_process(false)
+	_check(walks._approach_clear(Vector2(400, 400), Vector2(400, 470), on_rail), "A figure on a rail may step off to nearby ground")
+	_check(not walks._approach_clear(Vector2(400, 400), Vector2(620, 400), on_rail), "A figure on a rail may not walk along it to a point on the rail")
+
+
 func _play_waits_for_footpath_home() -> void:
 	await _fresh()
 	_tool(Action.PLAYGROUND)
@@ -2215,9 +2291,12 @@ func _yard_entrance_walks() -> void:
 	_world._walks.set_process(false)
 	_check(_world._walks.start(leaver3), "The figure sets off home from the garden before it is carried away")
 	Support.advance_animations(self, 1.0)
-	_stroke([plot3.to_global(Vector2(-105, 59)), plot3.to_global(Vector2(-105, 59)) + Vector2(120, 0)])
+	# Carried only a little: the moved fence must not cross the footpath the
+	# figure leaves by (that placement is now refused), so its gate stays on
+	# the leaving walk's line and the figure still exits through it.
+	_stroke([plot3.to_global(Vector2(-105, 59)), plot3.to_global(Vector2(-105, 59)) + Vector2(-30, 10)])
 	Support.settle_animations(self)
-	_check(plot3.position.distance_to(Vector2(720, 350)) < 0.01, "The garden really moved under the leaving figure")
+	_check(plot3.position.distance_to(Vector2(570, 360)) < 0.01, "The garden really moved under the leaving figure")
 	var new_gate3: Vector2 = plot3.to_global(Vector2(0, 104.0))
 	var leaving_samples := _walk_samples(leaver3, func() -> bool: return leaver3.inside())
 	_check(leaver3.inside() and leaver3.get_parent() == home3, "The figure leaves through the moved gate and goes inside its house")
@@ -2260,6 +2339,38 @@ func _yard_entrance_walks() -> void:
 	found_samples.append(tree_pt)
 	_check(_passed_near(looped.to_global(Vector2(0, 104.0)), found_samples, 20.0), "The fallback route passes through the gate")
 	_check(_yard_crossings_at_gate(looped, found_samples), "The fallback route does not cross the fence")
+	# Drawing: a footpath across the side fence is refused with a notice (the
+	# walk graph would silently sever it), one through the gate is laid.
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	_tool(Action.WALKWAY)
+	_stroke([Vector2(350, 350), Vector2(600, 350)])
+	_check(_world._walkways.paths.is_empty() and _world._toolbar._play_notice.text.contains("plot"), "A footpath drawn across the side fence is refused with a notice")
+	_stroke([Vector2(600, 520), Vector2(600, 350)])
+	_check(_world._walkways.paths.size() == 1, "A footpath drawn through the gate into the yard is laid")
+	# Free placement: a yard whose fence would cross an existing footpath is
+	# refused, through the gate is not; turning a placed yard across a footpath
+	# is refused too. The through-fence footpath here is appended directly,
+	# like an older saved world the runtime invariant still protects.
+	await _fresh()
+	_world._walkways.replace([PackedVector2Array([Vector2(300, 350), Vector2(900, 350)])])
+	var probe := Main.Garden.new()
+	probe.world = _world
+	probe.position = Vector2(600, 350)
+	_world.add_child(probe)
+	_check(not probe.can_place(), "A garden whose fence crosses a footpath cannot be placed there")
+	_world._walkways.replace([PackedVector2Array([Vector2(600, 620), Vector2(600, 350)])])
+	_check(probe.can_place(), "A garden a footpath enters through its gate can be placed there")
+	await _fresh()
+	_tool(Action.GARDEN)
+	_stroke([Vector2(600, 350)])
+	var placed_yard = _world._features.filter(func(feature): return feature.kind == "garden")[0]
+	_world._walkways.paths.append(PackedVector2Array([Vector2(600, 620), Vector2(600, 350)]))
+	_world._walkways.refresh()
+	_check(placed_yard.can_place(), "A placed garden with a footpath through its gate stands valid")
+	placed_yard.rotation = PI / 2.0
+	_check(not placed_yard.can_place(), "Turning a garden so its fence crosses a footpath is refused")
 
 
 func _walking_arrival_safety() -> void:
@@ -3094,7 +3205,9 @@ func _walkway_anchors() -> void:
 	var gate: Vector2 = garden.to_global(Vector2(0, garden.art_bounds().end.y - 4.0))
 	_check(anchors.any(func(point: Vector2) -> bool: return point.distance_to(door) < 1.0) and anchors.any(func(point: Vector2) -> bool: return point.distance_to(gate) < 1.0), "The door of the house and the gate of the garden are among them")
 	# A stroke that starts and ends near them is tied to them exactly.
-	_stroke([door + Vector2(12, 10), door + Vector2(100, 120), gate + Vector2(-14, -9)])
+	# Around the garden's west side to its gate anchor: a stroke through its
+	# back fence would now be refused.
+	_stroke([door + Vector2(12, 10), Vector2(560, 300), Vector2(500, 450), Vector2(560, 590), Vector2(700, 590), gate + Vector2(-14, -9)])
 	var path: PackedVector2Array = _world._walkways.paths[0]
 	_check(path[0].distance_to(door) < 1.5 and path[path.size() - 1].distance_to(gate) < 1.5, "The footpath begins at the door and ends at the gate")
 	_world._process(0.0)
@@ -3102,8 +3215,8 @@ func _walkway_anchors() -> void:
 	_world._process(0.0)
 	_check(_world._walkways.anchors.any(func(point: Vector2) -> bool: return point.distance_to(gate) < 1.5), "The end of a footpath is an anchor for the next one")
 	# A new stroke may also end on the course of an older one, not only on its ends.
-	var course: Vector2 = path[path.size() / 2]
-	var course_side: Vector2 = (path[path.size() / 2 + 1] - path[path.size() / 2 - 1]).normalized().orthogonal()
+	var course: Vector2 = path[path.size() / 2].lerp(path[path.size() / 2 + 1], 0.5)
+	var course_side: Vector2 = (path[path.size() / 2 + 1] - path[path.size() / 2]).normalized().orthogonal()
 	var on_course: Vector2 = _world._walk_snap(course + course_side * 10.0)
 	_check(on_course.distance_to(course) < 3.0, "A footpath can be tied to the course of another one (T join)")
 	var exact_info: Dictionary = _world._walk_snap_info(course)
@@ -3169,6 +3282,31 @@ func _walkway_graph_regressions() -> void:
 		PackedVector2Array([Vector2(410, 700), Vector2(600, 700)]),
 	])
 	_check(not walks.route(Vector2(210, 700), Vector2(590, 700), 20.0, 20.0).is_empty(), "Two ends within the link distance still join")
+	# An end stopping a ribbon's width short of another stroke is a T join the
+	# finger meant: it projects onto that segment and connects there.
+	walks.replace([
+		PackedVector2Array([Vector2(200, 300), Vector2(800, 300)]),
+		PackedVector2Array([Vector2(500, 308), Vector2(500, 500)]),
+	])
+	_check(Array(walks._nodes).any(func(node: Vector2) -> bool: return node.distance_to(Vector2(500, 300)) < 0.05), "A near-miss T end gets its exact projection node on the other stroke")
+	_check(not walks.route(Vector2(210, 300), Vector2(500, 490), 20.0, 20.0).is_empty(), "A near-miss T end leads into the other stroke")
+	# The same end a little farther away stays apart: no grass short-cut.
+	walks.replace([
+		PackedVector2Array([Vector2(200, 300), Vector2(800, 300)]),
+		PackedVector2Array([Vector2(500, 314), Vector2(500, 500)]),
+	])
+	_check(walks.route(Vector2(210, 300), Vector2(500, 490), 20.0, 20.0).is_empty(), "An end farther than a ribbon width from another stroke does not join it")
+	# Angled ends that visually touch join at any bend; a wider bent gap does not.
+	walks.replace([
+		PackedVector2Array([Vector2(200, 600), Vector2(400, 600)]),
+		PackedVector2Array([Vector2(408, 606), Vector2(600, 680)]),
+	])
+	_check(not walks.route(Vector2(210, 600), Vector2(590, 680), 20.0, 20.0).is_empty(), "Angled ends within a ribbon width join")
+	walks.replace([
+		PackedVector2Array([Vector2(200, 600), Vector2(400, 600)]),
+		PackedVector2Array([Vector2(413, 600), Vector2(600, 660)]),
+	])
+	_check(walks.route(Vector2(210, 600), Vector2(590, 660), 20.0, 20.0).is_empty(), "Ends wider than a ribbon width apart join only when both run on towards each other")
 
 
 func _walkway_limits() -> void:

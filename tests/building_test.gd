@@ -2311,6 +2311,18 @@ func _sidewalk_aids() -> void:
 	_clear_network()
 	_world._walkways.replace([PackedVector2Array([Vector2(200, 340), Vector2(800, 340)])])
 	_check(RoadSidewalks.plan(_world, [straight], 1).is_empty(), "A footpath already on the same line is not laid twice")
+	_world = await TestSupport.fresh_world(self, _world, true, true)
+	_clear_network()
+	var yard := Main.Garden.new()
+	yard.world = _world
+	yard.position = Vector2(500, 250)
+	_world.add_child(yard)
+	_world._features.append(yard)
+	var fenced_plan: Array = RoadSidewalks.plan(_world, [straight], 2)
+	var fence_ok := true
+	for path in fenced_plan:
+		if Main.FigureWalks.path_crosses_yard_fence(path, yard): fence_ok = false
+	_check(fence_ok, "A generated footpath never crosses a garden fence outside its gate")
 
 	# An end within reach of a footpath joins it; a footpath beyond a crossing road is not reached.
 	_world = await TestSupport.fresh_world(self, _world, true, true)
