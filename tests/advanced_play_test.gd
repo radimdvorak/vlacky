@@ -1,7 +1,6 @@
 extends "res://tests/play_suite_base.gd"
 ## Jádro přehrávání: vlaky, stanice, náklad, postavičky, nabídky, zvuk a hudba, upload a obnovení světa. Quick spouští jen smoke průřez (--smoke).
 const UploadProbe := preload("res://tools/upload_probe.gd")
-const ProfileGuard := preload("res://tools/profile_guard.gd")
 const MusicCatalog := preload("res://scripts/music_catalog.gd")
 
 func _run() -> void:
@@ -1421,8 +1420,6 @@ func _upload_probe() -> void:
 	_check(not UploadProbe.is_probe_folder(base + "/../vlacky-upload-probe-x") and not UploadProbe.is_probe_folder(base + "/./vlacky-upload-probe-x") and not UploadProbe.is_probe_folder(base + "/x/../../vlacky-upload-probe-x"), "Paths with . or .. segments are refused")
 	_check(not UploadProbe.is_probe_folder(game_root.path_join("vlacky-upload-probe-x")) and not UploadProbe.is_probe_folder(game_root.to_upper().path_join("vlacky-upload-probe-x")) and not UploadProbe.is_probe_folder(code_root.path_join("vlacky-upload-probe-x")), "Folders inside the game's user:// or res:// are refused, whatever the case")
 	_check(UploadProbe.is_probe_folder(game_root + "2/vlacky-upload-probe-x"), "A sibling folder with a similar name is not refused")
-	var installed_root := UploadProbe.normalize_folder(ProfileGuard.installed_user_root())
-	_check(not UploadProbe.is_probe_folder(installed_root.path_join("vlacky-upload-probe-x")), "A folder inside the installed game's profile is refused too")
 	# A junction inside a probe folder is removed as a link: its target and the files in it survive.
 	var outside := DirAccess.create_temp("vlacky-upload-test-outside", true).get_current_dir()
 	_write_text(outside.path_join("keep.txt"), "KEEP")

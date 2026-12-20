@@ -1,10 +1,9 @@
 extends Node
 ## Separate probe app: seals one tiny test world and sends it the way the game does,
 ## then shows and logs the result. It never touches the real game's data: its uploader
-## keeps the config, the queue and the legacy token in a folder of its own, outside both
-## user profiles (installed and development), and that folder is removed after the run.
+## keeps the config, the queue and the legacy token in a folder of its own, outside user://,
+## and that folder is removed after the run.
 const WorldUploader := preload("res://scripts/world_uploader.gd")
-const ProfileGuard := preload("res://tools/profile_guard.gd")
 ## Every folder the probe creates or removes has a name starting with this; nothing else is deleted.
 const FOLDER_PREFIX := "vlacky-upload-probe"
 ## Emitted when the run ends; true only when the server accepted the test world.
@@ -104,8 +103,8 @@ static func make_probe_folder() -> String:
 
 
 ## True only for a normalized absolute folder with no "." or ".." segments, outside the game's
-## user profiles (installed and development) and res://, with no symlink or junction anywhere
-## on its path, and whose own name starts with FOLDER_PREFIX.
+## user:// and res:// folders, with no symlink or junction anywhere on its path, and whose own name
+## starts with FOLDER_PREFIX.
 static func is_probe_folder(folder: String) -> bool:
 	var path := normalize_folder(folder)
 	# is_absolute_path() also accepts user:// and res://, so the virtual roots are refused explicitly.
@@ -113,8 +112,8 @@ static func is_probe_folder(folder: String) -> bool:
 	for segment in path.split("/"):
 		if segment == "." or segment == "..": return false
 	var lowered := path.to_lower()
-	for root_path in ProfileGuard.profile_roots() + [ProjectSettings.globalize_path("res://")]:
-		var root := normalize_folder(root_path).to_lower()
+	for godot_root in ["user://", "res://"]:
+		var root := normalize_folder(ProjectSettings.globalize_path(godot_root)).to_lower()
 		if not root.is_empty() and (lowered == root or lowered.begins_with(root + "/")): return false
 	return path.get_file().begins_with(FOLDER_PREFIX) and not has_link_in_path(path)
 
