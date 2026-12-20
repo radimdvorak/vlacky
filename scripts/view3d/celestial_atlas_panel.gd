@@ -215,6 +215,11 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 		# Compact object strip: keeps the whole shelf <= ~30 % of 2000x1200,
 		# with room for a ~26 px title, ~17 px sentence and unclipped warning.
 		strip_h = clampf(viewport_size.y * 0.14, 90.0 * s, 118.0 * s)
+		if avail_w < 420.0 * s:
+			# Narrow phones: the fact gets its own full-width row
+			# under picture/title/actions instead of squeezing
+			# into the text column the buttons crowd out.
+			strip_h += 26.0 * s
 
 	# Row plan, in catalog order (Sun first): one row if the tiles fit
 	# at the minimum touch size, else the Sun+planets row of nine over
@@ -446,8 +451,9 @@ func _compute_strip_buttons(target_id: String) -> void:
 	if entry.is_empty():
 		return
 	var s := _scale
-	var top_h := _strip_rect.size.y - _warn_row_h
-	var btn := minf(58.0 * s, top_h - 8.0 * s)
+	var narrow := _strip_rect.size.x > 0.0 and _strip_rect.size.x < 400.0 * s
+	var top_h := _strip_rect.size.y - _warn_row_h - (26.0 * s if narrow else 0.0)
+	var btn := minf((MIN_TILE_PX if narrow else 58.0) * s, top_h - 8.0 * s)
 	var gap := 8.0 * s
 	var by := _strip_rect.position.y + (top_h - btn) * 0.5
 	var bx := _strip_rect.end.x - btn
@@ -737,7 +743,8 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if entry.is_empty():
 		return
 	var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
-	var pic_side := minf(_strip_rect.size.y - _warn_row_h, 92.0 * s)
+	var narrow := _strip_rect.size.x > 0.0 and _strip_rect.size.x < 400.0 * s
+	var pic_side := minf(_strip_rect.size.y - _warn_row_h - (26.0 * s if narrow else 0.0), (72.0 if narrow else 92.0) * s)
 	var pic_rect := Rect2(_strip_rect.position, Vector2(pic_side, pic_side))
 	_rounded(pic_rect, 14.0 * s, TILE_NAVY, Color(border, 0.7), 1.5)
 	var tex: Texture2D = _guide.picture_for(target_id) if _guide != null else null
@@ -749,7 +756,7 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	for r in [_find_rect, _telescope_rect, _good_time_rect, _eclipse_rect]:
 		if (r as Rect2).size.x > 0.0:
 			right_x = minf(right_x, (r as Rect2).position.x - 10.0 * s)
-	var text_w := maxf(60.0 * s, right_x - left_x)
+	var text_w := maxf(0.0, right_x - left_x)
 	var font := get_theme_default_font()
 	var sh := _strip_rect.size.y
 	var title_size := maxi(16, roundi(clampf(sh * 0.23, 19.0 * s, 26.0 * s)))
@@ -767,8 +774,24 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	draw_string(font, Vector2(left_x, y_top + font.get_ascent(title_size)), title,
 		HORIZONTAL_ALIGNMENT_LEFT, text_w, title_size, ink)
 	var y_fact := y_top + font.get_height(title_size) + 2.0 * s
-	draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
-		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 1 if has_warning else 2, Color(ink, 0.90))
+	if narrow:
+		# Fact on its own full-width row under picture/title/
+		# actions (reserved in compute_layout), one line shrunk
+		# to the strip width - never under the buttons.
+		var fact_w := _strip_rect.size.x - 16.0 * s
+		while fact_size > 11 and font.get_string_size(fact, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fact_size).x > fact_w:
+			fact_size -= 1
+		var y_row := _strip_rect.position.y + pic_side + 5.0 * s
+		draw_string(font, Vector2(_strip_rect.position.x + 8.0 * s, y_row + font.get_ascent(fact_size)), fact,
+			HORIZONTAL_ALIGNMENT_LEFT, fact_w, fact_size, Color(ink, 0.90))
+	else:
+		# Two lines fit now that the warning has its own row;
+		# shrink the fact font until both lines fit the height.
+		var fact_avail_h := (_strip_rect.size.y - _warn_row_h) - (y_fact - _strip_rect.position.y) - 2.0 * s
+		while fact_size > 11 and font.get_multiline_string_size(fact, HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2).y > fact_avail_h:
+			fact_size -= 1
+		draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
+			HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
 	if has_warning and _warning_rect.size.x > 0.0:
 		# Own full-width row (review P2-1): wraps across the strip,
 		# capped at two lines, font shrinks to the row height -

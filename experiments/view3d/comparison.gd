@@ -1543,6 +1543,8 @@ func _run_inner() -> Dictionary:
 							_sky_explorer_info["press_t"] = snappedf(t_sf, 1)
 							tel_a.start_filter_slide()
 						if str(tel_a.filter_state) == "on":
+							if not bool(_sky_explorer_info.get("filter_on_seen", false)):
+								_sky_explorer_info["filter_on_t"] = snappedf(t_sf, 1)
 							_sky_explorer_info["filter_on_seen"] = true
 						if t_sf >= 30.0 and not bool(_sky_explorer_info.get("detail_toggled_on", false)) \
 								and tel_a.solar_detail_toggle_available():

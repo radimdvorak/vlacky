@@ -841,6 +841,17 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 					act_clear = false
 			check.call(act_clear, "Sun warning row clear of the strip actions at %dx%d" % [sz.x, sz.y])
 			check.call(vm._atlas_panel._eclipse_rect.size.x > 0.0, "Eclipse button present on the Sun card at %dx%d" % [sz.x, sz.y])
+			var s_sc: float = vm._atlas_panel._scale
+			var strip_top_h_s := strip_s.size.y - vm._atlas_panel._warn_row_h
+			if sz.x == 360:
+				check.call(strip_top_h_s >= 116.0 * s_sc - 1.0,
+					"Narrow strip reserves the full-width fact row at 360x640 (top h %.1f scale %.2f)" % [strip_top_h_s, s_sc])
+				var fbtn: Rect2 = vm._atlas_panel._find_rect
+				check.call(fbtn.size.x > 0.0 and absf(fbtn.size.x - 48.0 * s_sc) < 1.5,
+					"Narrow strip actions shrink to the tile minimum at 360x640 (btn %s)" % str(fbtn))
+			else:
+				check.call(strip_top_h_s < 116.0 * s_sc,
+					"Wide strip keeps the compact height at 480x800 (top h %.1f)" % strip_top_h_s)
 			vm._atlas_panel.close()
 			ex.exit(true)
 	runner.root.size = prev_root_size
