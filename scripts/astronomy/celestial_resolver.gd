@@ -20,8 +20,11 @@ const STATUS_HOME := "home"
 
 ## Named visibility thresholds (0..1) separating "visible" from "faint".
 ## Sun: clear sky above the horizon is >= 0.55; snow (<=0.45), rain (<=0.30)
-## and fog (<=0.05) read as "faint" with weather_faint = true.
-const SUN_VISIBLE_MIN := 0.50
+## and fog (<=0.05) read as "faint" with weather_faint = true. This is
+## also the filtered-solar-view gate (SkyVisibility.SUN_VIEW_MIN):
+## the Sun state's telescope_ok and the telescope's enter/end gate
+## use the one shared SkyVisibility.sun_view_ok rule.
+const SUN_VISIBLE_MIN := SkyVisibility.SUN_VIEW_MIN
 ## Moon: clear night ~1.0, clear daylight ~0.35 (daylight Moon allowed),
 ## snow night ~0.45, rain night ~0.30, fog <=0.05 and very thin crescent faint.
 const MOON_VISIBLE_MIN := 0.25
@@ -282,7 +285,12 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 	# (SkyTelescope solar mode); the unfiltered telescope keeps its
 	# iris rule for every other path. telescope_ok therefore means
 	# "the filtered solar view may be offered", never raw optics.
-	var telescope_ok := alt_deg > 0.0 and bool(p["astronomical"])
+	# One shared rule with the telescope (SkyVisibility.sun_view_ok):
+	# geometric altitude above the horizon AND the atlas disc
+	# visibility at/above SUN_VISIBLE_MIN, so weather that hides
+	# the disc (snow/rain/fog read faint) also disables the button
+	# and an enabled button never opens into a refusal.
+	var telescope_ok := bool(p["astronomical"]) and SkyVisibility.sun_view_ok(alt_deg, str(p["weather"]))
 	return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, vis, status, weather_faint, telescope_ok)
 
 

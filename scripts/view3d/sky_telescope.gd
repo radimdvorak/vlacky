@@ -165,6 +165,11 @@ var target_id := ""
 ## (filtered Sun shown). Only "on" ever draws the Sun.
 var filter_state := "off"
 var _filter_slide := 0.0
+## Saved WorldView environment background while the filtered view
+## forces it black; restored on EVERY way out (close/teardown).
+var _solar_bg_saved := false
+var _saved_bg_mode := -1
+var _saved_bg_color := Color.BLACK
 ## Measured wall time of the first (cold) open, ms; -1 until then.
 var first_open_msec := -1
 ## Diagnostics: full ephemeris evaluations and faint-cone rebuilds.
@@ -197,6 +202,7 @@ var _solar_moon_mat: StandardMaterial3D
 var _solar_tex: Texture2D
 var _solar_304_tex: Texture2D
 var _solar_glow_tex: Texture2D
+var _solar_moon_tex: Texture2D
 ## Big-picture (304 A) solar detail on the camera rig.
 var solar_detail_active := false
 var _solar_detail_frac := DETAIL_FRAC_DEFAULT
@@ -434,6 +440,7 @@ func open(target_override := "", field_override := -1.0) -> bool:
 ## the explorer's pre-telescope FOV comes back. Big textures are
 ## released (nodes stay, hidden and texture-less).
 func close() -> void:
+	_restore_sky_background()
 	if not active:
 		return
 	active = false
@@ -481,7 +488,9 @@ func open_solar(start_filter := true) -> bool:
 	detail_active = false
 	detail_body = ""
 	target_id = "sun"
-	field_deg = clampf(field_deg, SOLAR_FIELD_MIN_DEG, FIELD_MAX_DEG)
+	# Opens with the disc filling about two thirds of the eyepiece
+	# (0.53 deg disc in a 0.85 deg field).
+	field_deg = clampf(0.85, SOLAR_FIELD_MIN_DEG, FIELD_MAX_DEG)
 	if start_filter:
 		start_filter_slide()
 	else:
@@ -525,16 +534,45 @@ func toggle_solar_detail() -> void:
 	_explorer._overlay.queue_redraw()
 
 
-## Whether the filtered Sun may show right now: apparent altitude
-## above the horizon and the shared disc strength past the hidden
-## fade (weather hides it exactly like the naked-eye disc).
+## Whether the filtered Sun may show right now: the ONE shared
+## rule with the resolver's `telescope_ok`
+## (SkyVisibility.sun_view_ok) - geometric altitude above the
+## horizon (from the live Sun direction, the same altitude the
+## resolver sees) AND the atlas disc visibility past the shared
+## minimum, so snow/rain/fog hide the disc here exactly as they
+## disable the atlas button.
 func _solar_sun_visible() -> bool:
 	var sky = _sky()
 	if sky == null:
 		return false
-	if float(sky.sun_alt_deg) <= 0.0:
+	var sdir: Vector3 = sky.sun_dir
+	if sdir.length_squared() < 0.000001:
 		return false
-	return SkyVisibility.sun_disc_strength(float(sky.sun_alt_deg), str(sky._body_weather), float(sky._body_sky_brightness)) > SkyVisibility.DISC_HIDDEN_FADE
+	var alt_deg := rad_to_deg(asin(clampf(sdir.normalized().y, -1.0, 1.0)))
+	return SkyVisibility.sun_view_ok(alt_deg, str(sky._body_weather))
+
+
+## Saves the environment background once, then forces it black
+## for the filtered view. _restore_sky_background() puts the
+## exact previous state back (sky shader or a flat colour alike).
+func _blacken_sky_background() -> void:
+	var env: Environment = _explorer._vm.view.environment
+	if not _solar_bg_saved:
+		_saved_bg_mode = int(env.background_mode)
+		_saved_bg_color = env.background_color
+		_solar_bg_saved = true
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.0, 0.0, 0.0)
+
+
+func _restore_sky_background() -> void:
+	if not _solar_bg_saved:
+		return
+	_solar_bg_saved = false
+	if _explorer != null and _explorer._vm != null and _explorer._vm.view != null:
+		var env: Environment = _explorer._vm.view.environment
+		env.background_mode = _saved_bg_mode
+		env.background_color = _saved_bg_color
 
 
 ## One Back step inside the telescope: a detail opened straight
@@ -635,7 +673,7 @@ func _restore_textures() -> void:
 	if _solar_mat != null:
 		_solar_mat.albedo_texture = _solar_tex
 	if _solar_moon_mat != null:
-		_solar_moon_mat.albedo_texture = _dot_texture()
+		_solar_moon_mat.albedo_texture = _solar_moon_tex
 	if _solar_304_mat != null:
 		_solar_304_mat.albedo_texture = _solar_304_tex
 	if _solar_glow_mat != null:
@@ -783,7 +821,8 @@ func _ensure_built() -> void:
 	_solar_moon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_solar_moon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_solar_moon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_solar_moon_mat.albedo_texture = dot_tex
+	_solar_moon_tex = _moon_silhouette_texture()
+	_solar_moon_mat.albedo_texture = _solar_moon_tex
 	_solar_moon_mat.albedo_color = Color(0.0, 0.0, 0.0, 1.0)
 	_solar_moon_mat.render_priority = 3
 	_solar_moon_disc.material_override = _solar_moon_mat
@@ -852,6 +891,7 @@ func _ensure_built() -> void:
 ## camera, outside this node) and forgets the materials, so a later
 ## _ensure_built starts clean (renderer change, leaving the tree).
 func _teardown() -> void:
+	_restore_sky_background()
 	var nodes: Array = [_detail_root, _detail_ring_far, _detail_ring_near, _detail_disc,
 		_ring_far, _ring_near, _faint_instance, _solar_disc, _solar_limb, _solar_moon_disc,
 		_solar_detail_root]
@@ -886,6 +926,7 @@ func _teardown() -> void:
 	_solar_tex = null
 	_solar_304_tex = null
 	_solar_glow_tex = null
+	_solar_moon_tex = null
 	_solar_detail_root = null
 	_solar_detail_disc = null
 	_solar_glow_quad = null
@@ -1084,6 +1125,24 @@ func _limb_overlay_texture() -> Texture2D:
 			var mu: float = clampf(cos_lat * cos(lon), 0.0, 1.0)
 			var prof: float = 0.40 + 0.60 * pow(mu, 0.62)
 			img.set_pixel(x, y, Color(prof, prof, prof))
+	return ImageTexture.create_from_image(img)
+
+
+## Crisp Moon silhouette texture: fully black inside r < 0.985
+## of the quad half-size, antialiased edge over the last ~1.5%
+## (about 1-2 px on screen at any zoom - NOT the soft star dot).
+func _moon_silhouette_texture() -> Texture2D:
+	var size := 512
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var centre := (size - 1) * 0.5
+	for y in size:
+		for x in size:
+			var d := Vector2(float(x) - centre, float(y) - centre).length() / (size * 0.5)
+			var a := 0.0
+			if d < 1.0:
+				var u := clampf((d - 0.985) / 0.015, 0.0, 1.0)
+				a = 1.0 - u * u * (3.0 - 2.0 * u)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
 	return ImageTexture.create_from_image(img)
 
 
@@ -1442,9 +1501,7 @@ func _place_frame() -> void:
 		# this frame (sky.refresh re-shows them next frame, and
 		# _place_solar_detail/_place_solar re-hides here, so the
 		# eyepiece interior stays eclipse-glass black).
-		var env: Environment = _explorer._vm.view.environment
-		env.background_mode = Environment.BG_COLOR
-		env.background_color = Color(0.0, 0.0, 0.0)
+		_blacken_sky_background()
 		sky.mesh_instance.visible = false
 		if sky.moon_instance != null:
 			sky.moon_instance.visible = false
@@ -1479,6 +1536,7 @@ func _place_frame() -> void:
 				_solar_detail_root.visible = false
 			_place_solar(cam_basis, eye)
 		return
+	_restore_sky_background()
 	if _solar_disc != null:
 		_solar_disc.visible = false
 	if _solar_limb != null:
@@ -1651,7 +1709,7 @@ func _place_solar_detail(cam_basis: Basis) -> void:
 	var world_basis := _sun_rotation_basis(pole_world, -sun_dir.normalized(), l0_deg, half)
 	var inv := cam_basis.inverse()
 	_solar_detail_disc.transform = Transform3D(inv * world_basis, Vector3(0.0, 0.0, -DETAIL_DIST))
-	_solar_glow_quad.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * half * 2.3), Vector3(0.0, 0.0, -DETAIL_DIST * 1.02))
+	_solar_glow_quad.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * half / 0.62), Vector3(0.0, 0.0, -DETAIL_DIST * 1.02))
 	_solar_detail_root.visible = true
 
 
@@ -2152,6 +2210,23 @@ func detail_toggle_rect() -> Rect2:
 	return Rect2(spot - Vector2(d, d) * 0.5, Vector2(d, d))
 
 
+## Solar big-picture toggle rect: straddling the NE rim from
+## OUTSIDE the eyepiece, so it never covers the Sun disc (which
+## can fill the whole eyepiece at full zoom).
+func solar_toggle_rect() -> Rect2:
+	var s: float = _explorer._scale
+	var d := maxf(64.0, 64.0 * s)
+	var geo := eyepiece_geometry()
+	var center: Vector2 = geo["center"]
+	var radius: float = geo["radius"]
+	var dirv := Vector2(1.0, -1.0).normalized()
+	var spot := center + dirv * (radius + d * 0.28)
+	var size: Vector2 = _explorer._size
+	spot.x = clampf(spot.x, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.x - d * 0.5 - 4.0 * s))
+	spot.y = clampf(spot.y, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.y - d * 0.5 - 4.0 * s))
+	return Rect2(spot - Vector2(d, d) * 0.5, Vector2(d, d))
+
+
 ## Activates the rim toggle for the body it currently offers:
 ## true view -> detail, detail -> true view.
 func toggle_detail() -> bool:
@@ -2206,7 +2281,7 @@ func _touch(event: InputEventScreenTouch) -> bool:
 			_press_toggle_body = detail_toggle_body()
 			_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
 			_press_at_filter = filter_button_available() and filter_button_rect().has_point(event.position)
-			_press_at_solar_toggle = solar_detail_toggle_available() and detail_toggle_rect().has_point(event.position)
+			_press_at_solar_toggle = solar_detail_toggle_available() and solar_toggle_rect().has_point(event.position)
 			_last_drag_msec = Time.get_ticks_msec()
 		else:
 			_tap_possible = false
@@ -2236,7 +2311,7 @@ func _touch(event: InputEventScreenTouch) -> bool:
 	if was_single and _press_at_filter and filter_button_rect().has_point(event.position) \
 			and filter_button_available():
 		start_filter_slide()
-	elif was_single and _press_at_solar_toggle and detail_toggle_rect().has_point(event.position) \
+	elif was_single and _press_at_solar_toggle and solar_toggle_rect().has_point(event.position) \
 			and solar_detail_toggle_available():
 		toggle_solar_detail()
 	elif was_single and _press_at_toggle and detail_toggle_rect().has_point(event.position) \
@@ -2313,7 +2388,7 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		_press_toggle_body = detail_toggle_body()
 		_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
 		_press_at_filter = filter_button_available() and filter_button_rect().has_point(event.position)
-		_press_at_solar_toggle = solar_detail_toggle_available() and detail_toggle_rect().has_point(event.position)
+		_press_at_solar_toggle = solar_detail_toggle_available() and solar_toggle_rect().has_point(event.position)
 		_last_drag_msec = Time.get_ticks_msec()
 		return true
 	if _dragging:
@@ -2323,7 +2398,7 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		elif _press_at_filter and filter_button_rect().has_point(event.position) \
 				and filter_button_available():
 			start_filter_slide()
-		elif _press_at_solar_toggle and detail_toggle_rect().has_point(event.position) \
+		elif _press_at_solar_toggle and solar_toggle_rect().has_point(event.position) \
 				and solar_detail_toggle_available():
 			toggle_solar_detail()
 		elif _press_at_toggle and detail_toggle_rect().has_point(event.position) \
@@ -2784,7 +2859,7 @@ func _paint_solar_toggle(overlay: Control) -> void:
 	if not solar_detail_toggle_available() and not solar_detail_active:
 		return
 	var s: float = _explorer._scale
-	var rect := detail_toggle_rect()
+	var rect := solar_toggle_rect()
 	var c := rect.get_center()
 	var r := rect.size.x * 0.5
 	var w := maxf(2.0, 3.0 * s)

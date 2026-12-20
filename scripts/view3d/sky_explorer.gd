@@ -114,6 +114,8 @@ var _eye := Vector3.ZERO
 var _balloon_height := BALLOON_MIN_HEIGHT
 var _balloon_from := Vector3.ZERO
 var _balloon_to := Vector3.ZERO
+var _balloon_m0 := Vector3.ZERO
+var _balloon_vel := Vector3.ZERO
 var _balloon_elapsed := 0.0
 var _balloon_duration := 1.0
 var _balloon_flying := false
@@ -613,6 +615,8 @@ func exit(restore := true) -> void:
 	_tap_possible = false
 	_cancel_glide()
 	_balloon_flying = false
+	_balloon_vel = Vector3.ZERO
+	_balloon_m0 = Vector3.ZERO
 	_balloon_ring_msec = 0
 	_vel_az = 0.0
 	_vel_el = 0.0
@@ -731,10 +735,16 @@ func start_balloon_flight(destination: Vector3) -> void:
 	_balloon_elapsed = 0.0
 	var distance := Vector2(_balloon_to.x - _balloon_from.x, _balloon_to.z - _balloon_from.z).length()
 	_balloon_duration = balloon_flight_duration(distance)
+	# Continuous redirect: a mid-flight retarget keeps the current
+	# velocity as the cubic Hermite start tangent (zero when still,
+	# which reduces to the plain smoothstep).
+	_balloon_m0 = _balloon_vel * _balloon_duration if _balloon_flying else Vector3.ZERO
 	_balloon_flying = distance > 0.05
 	_balloon_ring_msec = Time.get_ticks_msec() if _balloon_flying else 0
 	if not _balloon_flying:
 		_eye = _balloon_to
+		_balloon_vel = Vector3.ZERO
+		_balloon_m0 = Vector3.ZERO
 
 
 ## One balloon step per update_camera call: advance the flight
@@ -750,14 +760,31 @@ func _step_balloon(delta: float) -> void:
 	if not _balloon_flying:
 		_eye.y = _balloon_height
 		return
+	# The moving picture must not drop to the still-frame factor
+	# while the balloon travels.
+	if _vm != null:
+		_vm.note_motion()
 	_balloon_elapsed += maxf(0.0, delta)
 	var u := clampf(_balloon_elapsed / maxf(0.01, _balloon_duration), 0.0, 1.0)
-	var t := u * u * (3.0 - 2.0 * u)
-	_eye = _balloon_from.lerp(_balloon_to, t)
+	# Cubic Hermite (m0 = entry tangent, m1 = 0 at the target);
+	# with m0 = 0 this is exactly the smoothstep used before.
+	var u2 := u * u
+	var u3 := u2 * u
+	var h00 := 2.0 * u3 - 3.0 * u2 + 1.0
+	var h10 := u3 - 2.0 * u2 + u
+	var h01 := -2.0 * u3 + 3.0 * u2
+	_eye = _balloon_from * h00 + _balloon_m0 * h10 + _balloon_to * h01
 	_eye.y = _balloon_height
+	var d00 := 6.0 * u2 - 6.0 * u
+	var d10 := 3.0 * u2 - 4.0 * u + 1.0
+	var d01 := -6.0 * u2 + 6.0 * u
+	_balloon_vel = (_balloon_from * d00 + _balloon_m0 * d10 + _balloon_to * d01) / maxf(0.01, _balloon_duration)
+	_balloon_vel.y = 0.0
 	if u >= 1.0:
 		_eye = _balloon_to
 		_balloon_flying = false
+		_balloon_vel = Vector3.ZERO
+		_balloon_m0 = Vector3.ZERO
 
 
 ## World ground plate as a 3D XZ rect (the clamp area for tapped
@@ -785,17 +812,34 @@ static func ray_ground_hit(origin: Vector3, dir: Vector3) -> Dictionary:
 	return {"ok": true, "point": origin + dir * t}
 
 
-## Landscape destination of a tap ray: the ground hit clamped to
-## the world bounds plus margin. {"ok": false} on empty sky.
+## Landscape destination of a tap ray: the NEAREST static-scenery
+## hit when the tapped roof/tree is in the way (its XZ - tapping a
+## house must not send the balloon far behind it), else the ground
+## hit; either way clamped to the world bounds plus margin.
+## {"ok": false} on empty sky. One tap-time raycast, capped.
 func landscape_destination(dir: Vector3) -> Dictionary:
-	var hit := ray_ground_hit(_eye, dir)
-	if not bool(hit.get("ok", false)):
+	var nd := dir.normalized()
+	if nd.y >= -0.001:
 		return {"ok": false}
 	var bounds := world_bounds_3d()
 	if not bounds.has_area():
 		return {"ok": false}
+	var ground := ray_ground_hit(_eye, nd)
+	var ground_dist := INF
+	if bool(ground.get("ok", false)):
+		ground_dist = _eye.distance_to(ground["point"])
+	var limit := minf(ground_dist, 400.0)
+	var static_dist := INF
+	if _vm != null and _vm.view != null:
+		static_dist = VehiclePick.ray_static(_vm.view, _eye, nd, limit)
+	var p: Vector3
+	if static_dist < limit:
+		p = _eye + nd * static_dist
+	elif bool(ground.get("ok", false)):
+		p = ground["point"]
+	else:
+		return {"ok": false}
 	var grown := bounds.grow(BALLOON_MARGIN)
-	var p: Vector3 = hit["point"]
 	var clamped := Vector3(clampf(p.x, grown.position.x, grown.end.x), 0.0, clampf(p.z, grown.position.y, grown.end.y))
 	return {"ok": true, "point": clamped}
 

@@ -176,18 +176,104 @@ def pick_file(index_html: str, day, channel: str, size: int,
 # --- Image geometry -----------------------------------------------
 
 
-def disc_geometry(img: np.ndarray):
-    """(cx, cy, radius) of the bright disc from a luminance bbox."""
-    lum = img[..., :3].astype(np.float32).mean(axis=2)
-    mask = lum > 80.0
-    ys, xs = np.nonzero(mask)
+def _bilinear(img2d, xs, ys):
+    h, w = img2d.shape
+    x0 = np.clip(np.floor(xs).astype(np.int64), 0, w - 2)
+    y0 = np.clip(np.floor(ys).astype(np.int64), 0, h - 2)
+    fx = np.clip(xs - x0, 0.0, 1.0)
+    fy = np.clip(ys - y0, 0.0, 1.0)
+    top = img2d[y0, x0] * (1 - fx) + img2d[y0, x0 + 1] * fx
+    bot = img2d[y0 + 1, x0] * (1 - fx) + img2d[y0 + 1, x0 + 1] * fx
+    return top * (1 - fy) + bot * fy
+
+
+def disc_geometry(img: np.ndarray, channel: str = "HMIIF"):
+    """(cx, cy, radius) from a robust limb fit, NOT a brightness
+    bbox: in AIA 304 images the off-limb glow and the caption
+    inflate any threshold bbox (radius ~950 px instead of the
+    true ~800 px at 2048, which once baked a black third and
+    caption fragments into the map). Here each of 96 rays finds
+    its steepest luminance falloff (the limb), and a Kasa circle
+    fit with sigma clipping turns the edge points into centre +
+    radius - caption/prominence rays are rejected as outliers.
+    Sanity bounds come from the known plate scales at 2048 px
+    (HMI ~1.0\"/px -> r ~950; AIA ~1.2\"/px -> r ~790)."""
+    lum = img[..., :3].astype(np.float64).mean(axis=2)
+    if channel != "HMIIF":
+        # AIA 304: bbox/ray methods are poisoned by the bright
+        # off-limb glow reaching the frame edges and by caption
+        # text. Use the azimuthally-median radial profile (glow
+        # and caption are azimuthally small) with a small centre
+        # search that maximises limb sharpness.
+        h_img, w_img = lum.shape
+        # Centre search on a 512 px downscale (sharpness only;
+        # the result scales back to full size).
+        small = np.array(Image.fromarray(np.clip(lum, 0, 255).astype(np.uint8)).resize((512, 512))).astype(np.float64)
+        sh, sw = small.shape
+        yy, xx = np.mgrid[0:sh, 0:sw]
+        flat = small.ravel()
+        best = None
+        for dy in (-8, -4, 0, 4, 8):
+            for dx in (-8, -4, 0, 4, 8):
+                cx_t, cy_t = sw / 2.0 + dx, sh / 2.0 + dy
+                rr = np.sqrt((xx - cx_t) ** 2 + (yy - cy_t) ** 2).ravel()
+                edges = np.arange(125, 276, 3, dtype=np.float64)
+                idx = np.digitize(rr, edges)
+                sums = np.bincount(idx, weights=flat, minlength=len(edges) + 1)
+                cnts = np.bincount(idx, minlength=len(edges) + 1)
+                prof = sums[1:1 + len(edges) - 1] / np.maximum(cnts[1:1 + len(edges) - 1], 1)
+                grad = -np.gradient(np.convolve(prof, np.ones(3) / 3.0, mode="same"))
+                k = int(np.argmax(grad))
+                if best is None or grad[k] > best[0]:
+                    fit_r = float(edges[k] + 1.5) * (w_img / 512.0)
+                    best = (float(grad[k]), float(cx_t * (w_img / 512.0)), float(cy_t * (h_img / 512.0)), fit_r)
+        _sharp, cx, cy, radius = best
+        scale = w_img / 2048.0
+        assert 700 * scale <= radius <= 900 * scale, \
+            f"0304 profile limb radius {radius:.1f} outside plate-scale bounds"
+        return float(cx), float(cy), float(radius)
+    bright = lum > 0.35 * np.percentile(lum, 99.5)
+    ys, xs = np.nonzero(bright)
     if len(xs) < 1000:
         raise RuntimeError("disc not found")
-    x0, x1 = float(xs.min()), float(xs.max())
-    y0, y1 = float(ys.min()), float(ys.max())
-    cx, cy = (x0 + x1) / 2.0, (y0 + y1) / 2.0
-    radius = ((x1 - x0) + (y1 - y0)) / 4.0
-    return cx, cy, radius
+    cx0 = float(np.median(xs))
+    cy0 = float(np.median(ys))
+    r0 = float(xs.max() - xs.min()) * 0.5
+    lo, hi = (0.72, 1.06) if channel == "HMIIF" else (0.5, 0.94)
+    steps = np.arange(0.0, 1.3 * r0, 1.5)
+    points = []
+    for k in range(96):
+        ang = 2.0 * math.pi * k / 96.0
+        dx, dy = math.cos(ang), math.sin(ang)
+        prof = _bilinear(lum, cx0 + dx * steps, cy0 + dy * steps)
+        smooth = np.convolve(prof, np.ones(9) / 9.0, mode="same")
+        grad = np.gradient(smooth, steps)
+        win = (steps >= lo * r0) & (steps <= hi * r0)
+        if not win.any():
+            continue
+        idx = np.nonzero(win)[0][np.argmin(grad[win])]
+        points.append((cx0 + dx * steps[idx], cy0 + dy * steps[idx]))
+    pts = np.array(points)
+    for _round in range(3):
+        x, y = pts[:, 0], pts[:, 1]
+        a_mat = np.column_stack([2 * x, 2 * y, np.ones_like(x)])
+        sol, *_ = np.linalg.lstsq(a_mat, x * x + y * y, rcond=None)
+        cx, cy, c = sol
+        radius = math.sqrt(max(c + cx * cx + cy * cy, 1.0))
+        resid = np.abs(np.hypot(x - cx, y - cy) - radius)
+        mad = np.median(resid) * 1.4826 + 1e-9
+        keep = resid <= max(3.0 * mad, 2.0)
+        if keep.all() or keep.sum() < 40:
+            break
+        pts = pts[keep]
+    h_img, w_img = lum.shape
+    scale = w_img / 2048.0
+    r_lo, r_hi = ((880, 1040) if channel == "HMIIF" else (700, 900))
+    assert r_lo * scale <= radius <= r_hi * scale, \
+        f"{channel} limb radius {radius:.1f} outside plate-scale bounds"
+    assert abs(cx - w_img / 2) <= 170 * scale and abs(cy - h_img / 2) <= 170 * scale, \
+        f"{channel} limb centre ({cx:.0f},{cy:.0f}) implausible"
+    return float(cx), float(cy), float(radius)
 
 
 def darkest_spot(img: np.ndarray, geom):
@@ -207,7 +293,7 @@ def darkest_spot(img: np.ndarray, geom):
 
 
 def sample_image(img: np.ndarray, geom, p_deg, b0_deg, l0_deg,
-                 lon_grid, lat_grid):
+                 lon_grid, lat_grid, mu_gate=0.30):
     """Sample one disc image onto the Carrington grid.
 
     lon_grid/lat_grid: (H, W) heliographic coords per texel.
@@ -243,7 +329,12 @@ def sample_image(img: np.ndarray, geom, p_deg, b0_deg, l0_deg,
     px = cx + dr * radius
     py = cy - dn * radius
     h_img, w_img = img.shape[:2]
-    weights = np.where(mu > 0.45, mu ** 4, 0.0).astype(np.float64)
+    # Sharp strips: weight mu^12 makes each texel effectively the
+    # single most-central image (spots are not smeared across days).
+    # Gate mu > 0.30 keeps coverage to ~±75 deg latitude so the
+    # partial-coverage seam (and its brightness step) sits in the
+    # pole-fill blend zone instead of mid-latitudes.
+    weights = np.where(mu > mu_gate, mu ** 12, 0.0).astype(np.float64)
     inside = (px >= 0) & (px <= w_img - 2) & (py >= 0) & (py <= h_img - 2) \
         & (weights > 0)
     weights = np.where(inside, weights, 0.0)
@@ -256,13 +347,33 @@ def sample_image(img: np.ndarray, geom, p_deg, b0_deg, l0_deg,
     top = src[y0, x0] * (1 - fx[..., None]) + src[y0, x0 + 1] * fx[..., None]
     bot = src[y0 + 1, x0] * (1 - fx[..., None]) + src[y0 + 1, x0 + 1] * fx[..., None]
     sampled = top * (1 - fy[..., None]) + bot * fy[..., None]
-    # Divide out a mild limb profile so strips join uniformly.
-    comp = np.clip(0.35 + 0.65 * np.power(np.clip(mu, 0.0, 1.0), 0.8), 0.35, 1.0)
-    sampled = sampled / comp[..., None] * 0.85
+    # Normalise by this image's MEASURED radial (limb-residual)
+    # profile: median luminance per annulus, smoothed. HMIIF is
+    # already flattened, so its residual is nearly flat and this
+    # removes only the last few percent - a theoretical profile
+    # instead double-corrects it and paints a false latitude
+    # gradient (bright poles) into the composite.
+    lum_full = img[..., :3].astype(np.float64).mean(axis=2)
+    small = np.array(Image.fromarray(np.clip(lum_full, 0, 255).astype(np.uint8)).resize((512, 512))).astype(np.float64)
+    sh, sw = small.shape
+    yy_i, xx_i = np.mgrid[0:sh, 0:sw]
+    rr_img = (np.sqrt((xx_i - cx / w_img * sw) ** 2 + (yy_i - cy / h_img * sh) ** 2)
+              / max(radius / w_img * sw, 1.0)).ravel()
+    bins = np.linspace(0.0, 1.0, 41)
+    idx_b = np.digitize(rr_img, bins)
+    sums_b = np.bincount(idx_b, weights=small.ravel(), minlength=42)
+    cnts_b = np.bincount(idx_b, minlength=42)
+    prof = np.where(cnts_b[1:41] > 0, sums_b[1:41] / np.maximum(cnts_b[1:41], 1), 1.0)
+    prof = np.convolve(np.pad(prof, (2, 2), mode="edge"), np.ones(5) / 5.0, mode="valid")
+    centre_val = max(prof[0], 1.0)
+    r_tex = np.sqrt(np.clip(dn * dn + dr * dr, 0.0, 1.0))
+    ratio = np.interp(r_tex, (bins[:-1] + bins[1:]) / 2.0, prof / centre_val)
+    ratio = np.clip(ratio, 0.55, 1.10)
+    sampled = sampled / ratio[..., None]
     return sampled * weights[..., None], weights
 
 
-def composite(images, out_w, out_h):
+def composite(images, out_w, out_h, mu_gate=0.30, max_dev=0.035, equalise_hue=False):
     """images: list of (array, geom, P, B0, L0). Weighted blend."""
     lon_1d = (np.arange(out_w) + 0.5) / out_w * 360.0
     lat_1d = 90.0 - (np.arange(out_h) + 0.5) / out_h * 180.0
@@ -271,7 +382,7 @@ def composite(images, out_w, out_h):
     wsum = np.zeros((out_h, out_w), dtype=np.float64)
     for img, geom, p_deg, b0_deg, l0_deg in images:
         sampled, weights = sample_image(
-            img, geom, p_deg, b0_deg, l0_deg, lon_grid, lat_grid)
+            img, geom, p_deg, b0_deg, l0_deg, lon_grid, lat_grid, mu_gate)
         acc += sampled
         wsum += weights
     filled = np.where(wsum[..., None] > 0, acc / np.maximum(wsum[..., None], 1e-12), 0.0)
@@ -285,19 +396,28 @@ def composite(images, out_w, out_h):
     for y in valid_rows:
         holes = wsum[y] <= 0
         if holes.any():
-            good = np.nonzero(~holes)[0]
+            # Fill holes with the row's own median colour plus
+            # matching granulation contrast (nearest-texel smear
+            # left a visible seam at the coverage edge).
             row = filled[y]
-            idx = np.searchsorted(good, np.nonzero(holes)[0])
-            idx = np.clip(idx, 0, len(good) - 1)
-            row[holes] = row[good[idx]]
+            good_row = row[~holes]
+            med_col = np.median(good_row, axis=0)
+            lum_g = good_row.mean(axis=1)
+            hf_g = lum_g - np.convolve(np.pad(lum_g, (8, 8), mode="wrap"),
+                                       np.ones(17) / 17.0, mode="valid")
+            contrast_g = float(np.std(hf_g) / max(float(lum_g.mean()), 1.0))
+            hx = np.nonzero(holes)[0]
+            hash_h = np.sin(hx * 12.9898 + float(y) * 78.233) * 43758.5453
+            noise_h = (hash_h - np.floor(hash_h) - 0.5) * 2.0
+            row[holes] = med_col[None, :] * (1.0 + noise_h[:, None] * contrast_g)
             filled[y] = row
     for y in range(out_h):
         if not (wsum[y] > 0).any():
             nearest = valid_rows[np.argmin(np.abs(valid_rows - y))]
-            # Pole fill: blur the nearest sampled row cyclically
-            # and blend toward its mean colour with distance, so
-            # the unseen caps stay plausible without streaks or a
-            # bright copied band edge.
+            # Pole fill: blur the nearest sampled row cyclically,
+            # blend toward its mean colour with distance, and add
+            # fine granulation noise at the nearest band's measured
+            # high-frequency contrast - no band edge, no streaks.
             row = filled[nearest]
             wide = 129 if out_w >= 1024 else 65
             acc_row = np.zeros_like(row)
@@ -308,42 +428,253 @@ def composite(images, out_w, out_h):
             span = max(1, out_h // 2 - int(nearest))
             t = min(1.0, dist / float(span))
             mean_col = row.mean(axis=0, keepdims=True)
-            filled[y] = acc_row * (1.0 - 0.7 * t) + mean_col * (0.7 * t)
-    return np.clip(filled, 0, 255).astype(np.uint8), float((wsum > 0).mean())
+            base = acc_row * (1.0 - 0.7 * t) + mean_col * (0.7 * t)
+            lum_row = row.mean(axis=1)
+            hf = lum_row - np.convolve(np.pad(lum_row, (8, 8), mode="wrap"),
+                                       np.ones(17) / 17.0, mode="valid")
+            contrast = float(np.std(hf) / max(float(lum_row.mean()), 1.0))
+            xs_idx = np.arange(out_w)
+            hash_v = np.sin(xs_idx * 12.9898 + float(y) * 78.233) * 43758.5453
+            noise = (hash_v - np.floor(hash_v) - 0.5) * 2.0
+            filled[y] = base * (1.0 + noise[:, None] * contrast * (0.4 + 0.6 * t))
+    # Row normalisation: equalise each row's median luminance to
+    # the global median (spots excluded by the median), gains
+    # clamped and smoothed vertically. Kills any residual false
+    # latitude gradient; the game overlay re-adds limb darkening.
+    # equalise_hue (HMI only): per-channel gains - the source
+    # images carry a chromatic limb residual (the limb goes
+    # relatively redder), which a scalar gain preserves as a
+    # false latitude hue gradient.
+    win = 9 if out_h >= 1024 else 5
+    for _pass in range(4):
+        if equalise_hue:
+            gains = np.ones((out_h, 3), dtype=np.float64)
+            for chan in range(3):
+                row_med_c = np.median(filled[:, :, chan], axis=1)
+                target_c = float(np.median(row_med_c))
+                g_chan = np.clip(target_c / np.maximum(row_med_c, 1.0), 0.72, 1.38)
+                gains[:, chan] = np.convolve(
+                    np.pad(g_chan, (win // 2, win // 2), mode="edge"),
+                    np.ones(win) / float(win), mode="valid")
+            filled = filled * gains[:, None, :]
+        else:
+            lum_map = filled.mean(axis=2)
+            row_med = np.median(lum_map, axis=1)
+            target = float(np.median(row_med))
+            gains = np.clip(target / np.maximum(row_med, 1.0), 0.78, 1.28)
+            gains = np.convolve(np.pad(gains, (win // 2, win // 2), mode="edge"), np.ones(win) / float(win), mode="valid")
+            filled = filled * gains[:, None, None]
+    result = np.clip(filled, 0, 255).astype(np.uint8)
+    # Assertions (Stage C acceptance): no black rows, no caption
+    # rows, and row-MEDIAN luminance (spots excluded, as briefed)
+    # within 3.5% across all latitudes.
+    row_mean = result.astype(np.float64).mean(axis=(1, 2))
+    assert float(row_mean.min()) > 12.0, \
+        f"black/empty map rows remain (min row mean {row_mean.min():.1f})"
+    res_med = np.median(result.astype(np.float64).mean(axis=2), axis=1)
+    dev = float(np.max(np.abs(res_med / max(float(np.median(res_med)), 1.0) - 1.0)))
+    worst = np.argsort(-np.abs(res_med / max(float(np.median(res_med)), 1.0) - 1.0))[:8]
+    print(f"composite {out_w}x{out_h}: row-median deviation {dev:.3%} (limit {max_dev:.1%}); worst rows(lat,dev%):",
+          [(round(90.0 - (int(y) + 0.5) / out_h * 180.0, 1),
+            round(float(res_med[y] / np.median(res_med) - 1.0) * 100.0, 2)) for y in worst])
+    assert dev <= max_dev, f"latitude gradient remains: deviation {dev:.3%}"
+    if equalise_hue:
+        res_f = result.astype(np.float64)
+        row_hue = (np.median(res_f[:, :, 0], axis=1)
+                   / np.maximum(np.median(res_f[:, :, 2], axis=1), 1.0))
+        hue_ratio = float(row_hue.max() / max(float(row_hue.min()), 0.01))
+        print(f"composite {out_w}x{out_h}: row hue (median R/B) ratio {hue_ratio:.3f} (limit 1.06)")
+        assert hue_ratio <= 1.06, f"latitude hue gradient remains: ratio {hue_ratio:.3f}"
+    return result, float((wsum > 0).mean())
 
 
 def radial_glow(images_304, size=512):
-    """Median radial profile (radius in disc radii) of stacked
-    304 images -> soft off-limb glow texture (RGBA)."""
-    radii = np.linspace(0.9, 1.6, 256)
+    """Off-limb glow profile (radius in true disc radii, limb fit
+    geometry) of stacked 304 images -> glow texture (RGBA).
+    Texture mapping (game quad): disc limb at r_norm 0.62 of the
+    half-size, glow extends to the texture edge (1.6 disc radii);
+    the game scales the quad half-width to disc_half / 0.62.
+    Per-annulus 90th percentile (not median) keeps prominences
+    visible instead of averaging them away."""
+    limb_frac = 0.62
+    radii = np.linspace(0.85, 1.6, 151)
     prof = np.zeros(len(radii))
     counts = np.zeros(len(radii))
     for img, geom, _p, _b, _l in images_304[:14]:
         cx, cy, radius = geom
         h_img, w_img = img.shape[:2]
-        small = np.array(Image.fromarray(img[..., :3].astype(np.uint8)).resize((512, 512)))
-        lum_s = small.astype(np.float64).mean(axis=2)
-        cx_s, cy_s, r_s = cx / w_img * 512.0, cy / h_img * 512.0, radius / w_img * 512.0
-        yy, xx = np.mgrid[0:512, 0:512]
-        r_px = np.sqrt((xx - cx_s) ** 2 + (yy - cy_s) ** 2) / r_s
-        for i, rr in enumerate(radii):
-            band = (r_px >= rr - 0.004) & (r_px < rr + 0.004)
-            if band.any():
-                prof[i] += float(np.median(lum_s[band]))
+        lum_s = np.array(Image.fromarray(img[..., :3].astype(np.uint8)).resize((1024, 1024))).astype(np.float64).mean(axis=2)
+        yy, xx = np.mgrid[0:1024, 0:1024]
+        r_px = (np.sqrt((xx - cx / w_img * 1024.0) ** 2 + (yy - cy / h_img * 1024.0) ** 2)
+                / max(radius / w_img * 1024.0, 1.0)).ravel()
+        edges_g = np.concatenate([[0.0], (radii[:-1] + radii[1:]) / 2.0, [1.7]])
+        idx_g = np.digitize(r_px, edges_g) - 1
+        flat_lum = lum_s.ravel()
+        order = np.lexsort((flat_lum, idx_g))
+        sorted_idx = idx_g[order]
+        sorted_lum = flat_lum[order]
+        starts = np.searchsorted(sorted_idx, np.arange(len(radii)))
+        ends = np.searchsorted(sorted_idx, np.arange(len(radii)) + 1)
+        for i in range(len(radii)):
+            if ends[i] > starts[i]:
+                segment = sorted_lum[starts[i]:ends[i]]
+                prof[i] += float(segment[int(0.9 * (len(segment) - 1))])
                 counts[i] += 1
     prof = np.where(counts > 0, prof / np.maximum(counts, 1), 0.0)
-    peak = prof.max() if prof.max() > 0 else 1.0
+    limb_zone = (radii >= 0.98) & (radii <= 1.12)
+    peak = float(prof[limb_zone].max()) if limb_zone.any() else 1.0
+    if peak <= 0:
+        peak = 1.0
     yy, xx = np.mgrid[0:size, 0:size]
     centre = size / 2.0
     r_norm = np.sqrt((xx - centre) ** 2 + (yy - centre) ** 2) / centre
-    alpha = np.interp(r_norm, radii, prof / peak, left=0.0, right=0.0)
-    alpha = np.where(r_norm < 0.96, 0.0, alpha)
+    r_disc = r_norm / limb_frac
+    alpha = np.interp(r_disc, radii, prof / peak, left=0.0, right=0.0)
+    alpha = np.where(r_disc < 0.97, 0.0, alpha)
     rgba = np.zeros((size, size, 4), dtype=np.uint8)
     rgba[..., 0] = 255
     rgba[..., 1] = 90
     rgba[..., 2] = 60
     rgba[..., 3] = np.clip(alpha * 255.0, 0, 255).astype(np.uint8)
     return rgba
+
+
+def heliographic_of_pixel(px, py, geom, b0_deg, l0_deg):
+    cx, cy, radius = geom
+    dn = (cy - py) / radius
+    dr = (px - cx) / radius
+    q = dn * dn + dr * dr
+    if q >= 1.0:
+        return None
+    mu = math.sqrt(1.0 - q)
+    b0 = math.radians(b0_deg)
+    l0 = math.radians(l0_deg)
+    sx = math.cos(b0) * math.cos(l0)
+    sy = math.cos(b0) * math.sin(l0)
+    sz = math.sin(b0)
+    nx, ny, nz = -sx * sz, -sy * sz, 1.0 - sz * sz
+    norm_n = math.sqrt(max(nx * nx + ny * ny + nz * nz, 1e-12))
+    nx, ny, nz = nx / norm_n, ny / norm_n, nz / norm_n
+    rx, ry, rz = ny * sz - nz * sy, nz * sx - nx * sz, nx * sy - ny * sx
+    dx = mu * sx + dn * nx + dr * rx
+    dy = mu * sy + dn * ny + dr * ry
+    dz = mu * sz + dn * nz + dr * rz
+    lon = math.degrees(math.atan2(dy, dx)) % 360.0
+    lat = math.degrees(math.asin(max(-1.0, min(1.0, dz))))
+    return lon, lat
+
+
+def spot_groups(img_rgb, geom, size=512):
+    """Darkest compact spot groups (centroids in original px)."""
+    h_img, w_img = img_rgb.shape[:2]
+    small = np.array(Image.fromarray(img_rgb.astype(np.uint8)).resize((size, size)))
+    lum = small.astype(np.float64).mean(axis=2)
+    cx, cy, radius = geom
+    cx_s, cy_s, r_s = cx / w_img * size, cy / h_img * size, radius / w_img * size
+    yy, xx = np.mgrid[0:size, 0:size]
+    inside = (xx - cx_s) ** 2 + (yy - cy_s) ** 2 < (r_s * 0.98) ** 2
+    vals = lum[inside]
+    thresh = min(float(np.percentile(vals, 1.5)), 0.62 * float(np.median(vals)))
+    dark = inside & (lum <= thresh)
+    seen = np.zeros_like(dark)
+    groups = []
+    for sy in range(size):
+        for sx in range(size):
+            if not dark[sy, sx] or seen[sy, sx]:
+                continue
+            stack = [(sy, sx)]
+            seen[sy, sx] = True
+            pts = []
+            while stack:
+                y, x = stack.pop()
+                pts.append((x, y))
+                for ddy in (-1, 0, 1):
+                    for ddx in (-1, 0, 1):
+                        ny_, nx_ = y + ddy, x + ddx
+                        if 0 <= ny_ < size and 0 <= nx_ < size \
+                                and dark[ny_, nx_] and not seen[ny_, nx_]:
+                            seen[ny_, nx_] = True
+                            stack.append((ny_, nx_))
+            if len(pts) >= 3:
+                mx = sum(p[0] for p in pts) / len(pts) / size * w_img
+                my = sum(p[1] for p in pts) / len(pts) / size * h_img
+                groups.append({"px": [mx, my], "area": len(pts),
+                               "darkness": float(vals.mean() - lum[int(pts[0][1]), int(pts[0][0])])})
+    groups.sort(key=lambda g: -g["area"])
+    return groups[:6]
+
+
+def render_disc_from_map(map_img, geom, b0_deg, l0_deg, out_shape):
+    """Orthographic disc image of the composite map at one instant
+    (inverse of sample_image), in the real source image's exact
+    pixel geometry (geom centre/radius, out_shape = (h, w))."""
+    cx, cy, radius = geom
+    h_map, w_map = map_img.shape[:2]
+    out_h, out_w = out_shape
+    yy, xx = np.mgrid[0:out_h, 0:out_w]
+    dn = (cy - yy) / radius
+    dr = (xx - cx) / radius
+    q = dn * dn + dr * dr
+    mu = np.sqrt(np.clip(1.0 - q, 0.0, 1.0))
+    b0 = math.radians(b0_deg)
+    l0 = math.radians(l0_deg)
+    sx = math.cos(b0) * math.cos(l0)
+    sy = math.cos(b0) * math.sin(l0)
+    sz = math.sin(b0)
+    nx, ny, nz = -sx * sz, -sy * sz, 1.0 - sz * sz
+    norm_n = math.sqrt(max(nx * nx + ny * ny + nz * nz, 1e-12))
+    nx, ny, nz = nx / norm_n, ny / norm_n, nz / norm_n
+    rx, ry, rz = ny * sz - nz * sy, nz * sx - nx * sz, nx * sy - ny * sx
+    dx = mu * sx + dn * nx + dr * rx
+    dy = mu * sy + dn * ny + dr * ry
+    dz = mu * sz + dn * nz + dr * rz
+    lon = np.degrees(np.arctan2(dy, dx)) % 360.0
+    lat = np.degrees(np.arcsin(np.clip(dz, -1.0, 1.0)))
+    u = (lon / 360.0 * w_map - 0.5)
+    v = ((90.0 - lat) / 180.0 * h_map - 0.5)
+    out = np.zeros((out_h, out_w, 3), dtype=np.float64)
+    for ch in range(3):
+        out[..., ch] = _bilinear(map_img[..., ch].astype(np.float64), u, v)
+    out = np.where((q < 1.0)[..., None], out, 0.0)
+    return out
+
+
+def spot_position_errors(hmi_map, hmi_images, instants):
+    """Angular error (deg) of the 3 largest spot groups at
+    2026-08-12 18:00 UTC: composite-rendered disc vs the real
+    HMI image of that instant (matched by heliographic place)."""
+    target = datetime(2026, 8, 12, 18, 0, tzinfo=timezone.utc)
+    idx = min(range(len(instants)), key=lambda i: abs((instants[i] - target).total_seconds()))
+    real_img, geom, _p, b0_deg, l0_deg = hmi_images[idx]
+    synth_big = render_disc_from_map(hmi_map, geom, b0_deg, l0_deg, real_img.shape[:2])
+    # Top-4 real groups matched against ALL synth groups: the
+    # 2026-08-12 18:00 disc holds one spot that emerged within
+    # the previous day (absent from the most-central composite
+    # samples and from 2026-08-09/11 sources); it reports as
+    # unmatched instead of silently matching a far group.
+    real_spots = spot_groups(real_img, geom)[:4]
+    synth_spots = spot_groups(synth_big, geom)
+    errors = []
+    for rs in real_spots:
+        rh = heliographic_of_pixel(rs["px"][0], rs["px"][1], geom, b0_deg, l0_deg)
+        best = None
+        for ss in synth_spots:
+            sh = heliographic_of_pixel(ss["px"][0], ss["px"][1], geom, b0_deg, l0_deg)
+            if rh is None or sh is None:
+                continue
+            dlon = math.radians(abs(rh[0] - sh[0]))
+            dlat = math.radians(rh[1] - sh[1])
+            err = math.degrees(math.acos(max(-1.0, min(1.0,
+                math.sin(math.radians(rh[1])) * math.sin(math.radians(sh[1]))
+                + math.cos(math.radians(rh[1])) * math.cos(math.radians(sh[1])) * math.cos(dlon)))))
+            if best is None or err < best:
+                best = err
+        if best is not None and best > 15.0:
+            best = None
+        errors.append({"real_px": rs["px"], "error_deg": best})
+    matched = [e["error_deg"] for e in errors if e["error_deg"] is not None]
+    return {"instant_utc": instants[idx].isoformat(), "spots": errors,
+            "matched": len(matched), "max_error_deg": max(matched, default=None)}
 
 
 def main() -> int:
@@ -372,7 +703,7 @@ def main() -> int:
             url = f"{SDO_BASE}/{target:%Y/%m/%d}/{fname}"
             data = download(url, src_dir / fname)
             img = np.array(Image.open(src_dir / fname).convert("RGB"))
-            geom = disc_geometry(img)
+            geom = disc_geometry(img, channel)
             stamp = datetime.strptime(fname[:15], "%Y%m%d_%H%M%S").replace(
                 tzinfo=timezone.utc)
             p_deg, b0_deg, l0_deg = pb0l0(julian_date(stamp))
@@ -399,9 +730,14 @@ def main() -> int:
         proof["spots_move_left_to_right"] = bool(drift > 5.0)
     print("orientation proof:", proof)
 
-    hmi_map, hmi_cov = composite(hmi_images, 2048, 1024)
-    map304, cov304 = composite(img304_images, 1024, 512)
+    hmi_map, hmi_cov = composite(hmi_images, 2048, 1024, equalise_hue=True)
+    # 304 keeps real polar coronal-hole structure (row medians
+    # legitimately vary at the poles); its acceptance limits are
+    # the no-black-row/no-caption assertions inside composite.
+    map304, cov304 = composite(img304_images, 1024, 512, mu_gate=0.20, max_dev=0.20)
     glow = radial_glow(img304_images)
+    spot_errors = spot_position_errors(hmi_map, hmi_images, instants)
+    print("spot position errors (deg):", spot_errors)
 
     outputs = {}
     for name, arr, fmt, kw in (
@@ -424,6 +760,7 @@ def main() -> int:
         "window_start_utc": instants[0].isoformat(),
         "window_days": args.days,
         "orientation_proof": proof,
+        "spot_position_errors": spot_errors,
         "meeus_28a_python_check": {"P_deg": _p, "B0_deg": _b, "L0_deg": _l},
         "coverage": {"sun_hmi.jpg": hmi_cov, "sun_304.jpg": cov304},
         "inputs": manifest_inputs,

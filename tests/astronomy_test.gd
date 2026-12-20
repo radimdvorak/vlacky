@@ -1650,6 +1650,32 @@ func _sky_explorer_checks() -> void:
 	_check(explorer._balloon_flying and absf(wrapf(explorer.az_deg - az_before_flight + 180.0, 0.0, 360.0) - 180.0) > 0.5, "Drag keeps looking around during the balloon flight")
 	explorer.update_camera(explorer._balloon_duration)
 	_check(not explorer._balloon_flying and is_equal_approx(explorer._eye.x, eye_before_flight.x + 10.0) and is_equal_approx(explorer._eye.y, explorer._balloon_height), "Balloon flight lands at the destination at constant height")
+	# Static hit: tapping a roof/tree sends the balloon to THAT
+	# place, not far behind it on the ground plane.
+	var tap_box := MeshInstance3D.new()
+	var tap_mesh := BoxMesh.new()
+	tap_mesh.size = Vector3(3.0, 3.0, 3.0)
+	tap_box.mesh = tap_mesh
+	tap_box.position = Vector3(explorer._eye.x + 6.0, 1.0, explorer._eye.z)
+	view.view.static_root.add_child(tap_box)
+	var tap_dir: Vector3 = (tap_box.position + Vector3(0.0, 1.0, 0.0) - explorer._eye).normalized()
+	var tap_dest: Dictionary = explorer.landscape_destination(tap_dir)
+	_check(bool(tap_dest.get("ok", false)) and absf((tap_dest["point"] as Vector3).x - tap_box.position.x) < 2.5 and absf((tap_dest["point"] as Vector3).z - tap_box.position.z) < 2.5,
+		"Landscape tap on a static object stops at the object, not beyond it")
+	view.view.static_root.remove_child(tap_box)
+	tap_box.free()
+	# Redirect mid-flight keeps the velocity (no stop-and-restart)
+	# and the moving-picture factor stays on during the flight.
+	explorer.start_balloon_flight(Vector3(explorer._eye.x + 30.0, 0.0, explorer._eye.z))
+	explorer.update_camera(0.35)
+	var vel_before: Vector3 = explorer._balloon_vel
+	explorer.start_balloon_flight(Vector3(explorer._eye.x + 30.0, 0.0, explorer._eye.z))
+	explorer.update_camera(0.05)
+	var vel_after: Vector3 = explorer._balloon_vel
+	_check(vel_before.length() > 0.5 and vel_after.length() > 0.3 * vel_before.length() and vel_after.normalized().dot(vel_before.normalized()) > 0.5,
+		"Balloon redirect keeps its velocity (continuous flight)")
+	_check(view.is_moving(), "Moving-picture factor applies during the balloon flight")
+	explorer.update_camera(explorer._balloon_duration + 0.5)
 	explorer.selected = {"id": "moon", "kind": "moon", "dir": Vector3.UP}
 	explorer.el_deg = -45.0
 	explorer.update_camera(0.0)

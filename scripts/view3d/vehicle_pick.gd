@@ -123,6 +123,14 @@ static func occludes(view, origin: Vector3, direction: Vector3, limit: float) ->
 	return _hit(view.static_root, origin, direction, limit) < limit
 
 
+## Nearest static-scenery hit distance along a ray (INF-ish limit
+## when nothing is hit): the balloon's tapped-landscape target.
+static func ray_static(view, origin: Vector3, direction: Vector3, limit: float) -> float:
+	if view == null or view.static_root == null:
+		return limit
+	return _hit(view.static_root, origin, direction, limit)
+
+
 static func _hit(node: Node3D, origin: Vector3, direction: Vector3, limit: float, shift := Transform3D.IDENTITY, skip: Node3D = null) -> float:
 	if node == skip: return limit
 	if node.get_meta("ignore_pick", false): return limit

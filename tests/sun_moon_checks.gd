@@ -459,6 +459,52 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 		"Meeus 28.a B0 matches (got %.2f)" % float(pb0l0["B0_deg"]))
 	check.call(absf(float(pb0l0["L0_deg"]) - 238.63) <= 0.05,
 		"Meeus 28.a L0 matches (got %.2f)" % float(pb0l0["L0_deg"]))
+	# Committed Sun map sanity (Stage C acceptance): no black or
+	# caption rows, no false latitude gradient (row medians,
+	# spots excluded, within 4%), hue stable across latitudes.
+	var hmi_img: Image = (load("res://data/astronomy/telescope/sun_hmi.jpg") as Texture2D).get_image()
+	var hmi_med_min := INF
+	var hmi_med_max := 0.0
+	var hue_min := INF
+	var hue_max := 0.0
+	for yy in range(0, hmi_img.get_height(), 8):
+		var lums: Array = []
+		var reds: Array = []
+		var blues: Array = []
+		for xx in range(0, hmi_img.get_width(), 4):
+			var px := hmi_img.get_pixel(xx, yy)
+			lums.append((px.r + px.g + px.b) / 3.0)
+			reds.append(px.r)
+			blues.append(px.b)
+		lums.sort()
+		reds.sort()
+		blues.sort()
+		var med: float = lums[lums.size() / 2]
+		hmi_med_min = minf(hmi_med_min, med)
+		hmi_med_max = maxf(hmi_med_max, med)
+		var hue: float = reds[reds.size() / 2] / maxf(blues[blues.size() / 2], 0.01)
+		hue_min = minf(hue_min, hue)
+		hue_max = maxf(hue_max, hue)
+	check.call(hmi_med_min > 0.05 and hmi_med_max / maxf(hmi_med_min, 0.001) <= 1.08,
+		"HMI map has no black rows or latitude gradient (median ratio %.3f)" % (hmi_med_max / maxf(hmi_med_min, 0.001)))
+	check.call(hue_max / maxf(hue_min, 0.001) <= 1.10,
+		"HMI map hue is stable across latitudes (ratio %.3f)" % (hue_max / maxf(hue_min, 0.001)))
+	var img304: Image = (load("res://data/astronomy/telescope/sun_304.jpg") as Texture2D).get_image()
+	var row304_ok := true
+	for yy in range(0, img304.get_height(), 4):
+		var black := 0
+		var total := 0
+		var red_sum := 0.0
+		for xx in range(0, img304.get_width(), 4):
+			var px2 := img304.get_pixel(xx, yy)
+			total += 1
+			red_sum += px2.r
+			if px2.r < 0.04 and px2.g < 0.04 and px2.b < 0.04:
+				black += 1
+		if red_sum / float(total) < 0.05 or float(black) / float(total) > 0.5:
+			row304_ok = false
+			break
+	check.call(row304_ok, "304 map has no black third and no caption rows")
 
 
 

@@ -1508,12 +1508,29 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(tel_solar._descriptor_by_id("sun").is_empty(),
 		"Sun descriptor stays empty for unfiltered paths")
 	tel_solar.close()
+	var env_before: Environment = vm.view.environment
+	var bg_mode_before: int = int(env_before.background_mode)
+	var bg_color_before: Color = env_before.background_color
 	check.call(tel_solar.open_solar(true), "Solar path opens the telescope on the Sun")
 	check.call(tel_solar.filter_state == "sliding", "Filter starts sliding before any Sun shows")
 	check.call(not tel_solar._solar_disc.visible, "No Sun disc while the filter slides")
 	tel_solar.prepare_aim(2.0)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Slid-on filter shows the filtered Sun sphere")
+	check.call(is_equal_approx(tel_solar.field_deg, 0.85),
+		"Filtered Sun opens near two-thirds of the eyepiece (field 0.85 deg)")
+	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.0, 0.0, 0.0),
+		"Filtered view blackens the sky background")
+	var moon_img: Image = (tel_solar._solar_moon_tex as ImageTexture).get_image()
+	var moon_centre_a: float = moon_img.get_pixel(256, 256).a
+	var moon_inner_a: float = moon_img.get_pixel(256 + int(0.9 * 256.0), 256).a
+	var moon_outer_a: float = moon_img.get_pixel(256 + int(1.08 * 256.0), 256).a if 256 + int(1.08 * 256.0) < 512 else 0.0
+	check.call(moon_centre_a > 0.99 and moon_inner_a > 0.99 and moon_outer_a < 0.01,
+		"Moon silhouette is a crisp disc (hard edge, not the soft dot)")
+	var eye_geo: Dictionary = tel_solar.eyepiece_geometry()
+	var toggle_dist: float = tel_solar.solar_toggle_rect().get_center().distance_to(eye_geo["center"])
+	check.call(toggle_dist > float(eye_geo["radius"]) * 0.98,
+		"304 toggle sits outside the eyepiece disc area")
 	check.call(tel_solar.filter_button_rect().size.x >= 64.0, "Filter button is a large touch target")
 	var field_before_zoom: float = tel_solar.field_deg
 	tel_solar._zoom_by(0.4)
@@ -1537,6 +1554,17 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"Back leaves the big picture, still in the filtered view")
 	ex.handle_go_back()
 	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
+	check.call(int(env_before.background_mode) == bg_mode_before and env_before.background_color == bg_color_before,
+		"Sky background restored after leaving the filtered Sun")
+	env_before.background_mode = Environment.BG_COLOR
+	env_before.background_color = Color(0.2, 0.3, 0.4)
+	check.call(tel_solar.open_solar(true), "Solar path reopens over a flat background")
+	tel_solar.prepare_aim(2.0)
+	ex.handle_go_back()
+	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.2, 0.3, 0.4),
+		"A flat user background is respected and restored")
+	env_before.background_mode = bg_mode_before
+	env_before.background_color = bg_color_before
 
 	# Destination guard (review item 1): enter_detail validates where
 	# the detail will aim, not the current camera aim. One scan finds

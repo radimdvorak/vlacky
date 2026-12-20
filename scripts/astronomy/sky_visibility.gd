@@ -294,6 +294,32 @@ static func sun_disc_strength(alt_deg: float, weather: String, sky_brightness: f
 	return sun_disc_fade(alt_deg) * weather_factor * clampf(1.05 - sky_brightness * 0.35, 0.6, 1.0)
 
 
+## The one shared rule for offering the filtered solar view:
+## CelestialResolver uses it for the Sun state's `telescope_ok`
+## (the atlas button) and SkyTelescope._solar_sun_visible uses it
+## for its enter/end gate, so an enabled button can never open
+## into a refusal and a visible view ends when the weather hides
+## the disc. The strength here is the atlas visibility curve
+## (fade x horizon ramp x WEATHER_ATTENUATION, the resolver's
+## _sun_visibility), so the rule reads "the disc the atlas calls
+## visible": clear sky at any altitude above the horizon; snow,
+## rain and fog hide it. SUN_VIEW_MIN is the resolver's
+## SUN_VISIBLE_MIN, kept equal there by reference-or-test.
+const SUN_VIEW_MIN := 0.50
+
+
+static func sun_view_ok(alt_deg: float, weather: String) -> bool:
+	if alt_deg <= 0.0:
+		return false
+	var fade := sun_disc_fade(alt_deg)
+	if fade <= DISC_HIDDEN_FADE:
+		return false
+	var weather_key := weather if weather in WEATHER_ATTENUATION else "clear"
+	var w := float(WEATHER_ATTENUATION[weather_key])
+	var horizon_f := 0.55 + 0.45 * smoothstep(0.0, 4.0, maxf(alt_deg, 0.0))
+	return fade * horizon_f * w >= SUN_VIEW_MIN
+
+
 ## Telescope magnitude reach: the one limit the resolver and the
 ## telescope both use (capped at TELESCOPE_MAG_LIMIT, naked-eye limit
 ## + TELESCOPE_MAG_GAIN, live sky/weather/moonlight inside the limit

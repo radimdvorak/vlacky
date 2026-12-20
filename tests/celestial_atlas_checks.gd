@@ -229,6 +229,20 @@ static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
 			CelestialResolver.context_at(jd_day, LAT, LON, w, "day", true, "storybook", catalog)))
 		check.call(str(day_w["sun"]["status"]) == "faint" and bool(day_w["sun"]["weather_faint"]),
 			"Daytime Sun under %s is faint with weather_faint = true" % w)
+		check.call(not bool(day_w["sun"]["telescope_ok"]),
+			"Sun under %s does not offer the filtered path (shared weather rule)" % w)
+	# The shared rule itself (SkyVisibility.sun_view_ok): the one
+	# gate behind both the atlas button above and the telescope's
+	# enter/end check, at the resolver's SUN_VISIBLE_MIN.
+	check.call(is_equal_approx(float(CelestialResolver.SUN_VISIBLE_MIN), float(SkyVisibility.SUN_VIEW_MIN)),
+		"Resolver SUN_VISIBLE_MIN is the shared SUN_VIEW_MIN")
+	check.call(SkyVisibility.sun_view_ok(30.0, "clear") and SkyVisibility.sun_view_ok(0.5, "clear"),
+		"Shared solar rule allows a clear Sun above the horizon (high and low)")
+	for w2 in ["snow", "rain", "fog"]:
+		check.call(not SkyVisibility.sun_view_ok(30.0, w2),
+			"Shared solar rule hides the Sun under %s" % w2)
+	check.call(not SkyVisibility.sun_view_ok(-1.0, "clear") and not SkyVisibility.sun_view_ok(0.0, "clear"),
+		"Shared solar rule hides the Sun at/below the horizon")
 
 	# Daylight Moon allowed: pick 2026-07-07 09:00 CEST (near last quarter, high in morning sky).
 	var jd_day_moon := SkyMath.julian_date(2026, 7, 7, 9, 0, 0.0, 120)
