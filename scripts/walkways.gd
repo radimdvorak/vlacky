@@ -27,6 +27,9 @@ const MIN_LENGTH := 24.0
 ## another stroke to count as a join. Tolerances below are in world units.
 const STEP := 16.0
 const LINK := 15.0
+## Ends this close to another stroke touch it visually (the ribbon is WIDTH
+## wide, its outline a little wider), so they join whatever their angle.
+const TOUCH_LINK := WIDTH * 0.5 + 2.0
 const NODE_MERGE_DISTANCE := 0.05
 const COLLINEAR_DISTANCE := 0.05
 const END_JOIN_BEND := 0.2
@@ -775,12 +778,61 @@ func _build_graph() -> void:
 						pair_count += 1
 						_add_cut(cuts[a], _parameter(at, a0, a1), pair, a0, a1)
 						_add_cut(cuts[b], _parameter(at, b0, b1), pair, b0, b1)
+	# Ends that stop a ribbon's width short of another stroke: the finger meant
+	# a T join, but the stroke ends before touching. Project the end onto the
+	# nearest eligible segment of a different stroke within TOUCH_LINK and
+	# pair the cut with the end's own node. Eligibility (the stroke runs
+	# towards the segment, the short link stays out of a lake) is judged
+	# before ranking by distance, so a closer parallel neighbour the end
+	# merely passes cannot suppress the real T join beyond it. Only ends join
+	# this way, so parallel mid-course segments stay apart. The scan counts
+	# against the same intersection budget as the exact phase above.
+	for path_index in paths.size():
+		if budget_hit or pair_count >= MAX_INTERSECTION_PAIRS: break
+		var end_points: PackedVector2Array = paths[path_index]
+		if end_points.size() < 2: continue
+		for vertex in [0, end_points.size() - 1]:
+			if budget_hit or pair_count >= MAX_INTERSECTION_PAIRS: break
+			var end_point: Vector2 = end_points[vertex]
+			var neighbour: Vector2 = end_points[1] if vertex == 0 else end_points[end_points.size() - 2]
+			var outward := end_point - neighbour
+			if outward.length_squared() < 0.000001: continue
+			var best_id := -1
+			var best_point := Vector2.INF
+			var best_distance := TOUCH_LINK
+			for id in candidates(end_point - Vector2.ONE * TOUCH_LINK, end_point + Vector2.ONE * TOUCH_LINK):
+				if intersection_checks >= MAX_INTERSECTION_CHECKS:
+					budget_hit = true
+					break
+				intersection_checks += 1
+				if _segment_paths[id] == path_index: continue
+				var seg_a := _segment_points[id * 2]
+				var seg_b := _segment_points[id * 2 + 1]
+				var closest := Geometry2D.get_closest_point_to_segment(end_point, seg_a, seg_b)
+				var distance := closest.distance_to(end_point)
+				if distance > best_distance or distance <= NODE_MERGE_DISTANCE: continue
+				if (closest - end_point).dot(outward) <= 0.0: continue
+				if crosses_lake(PackedVector2Array([end_point, closest])): continue
+				if world != null and world._streams != null and (world._streams.lake_at(closest) or world._streams.lake_at(end_point)): continue
+				best_distance = distance
+				best_id = id
+				best_point = closest
+			if best_id < 0: continue
+			var touch_pair := pair_count
+			pair_count += 1
+			var target_a := _segment_points[best_id * 2]
+			var target_b := _segment_points[best_id * 2 + 1]
+			_add_cut(cuts[best_id], _parameter(best_point, target_a, target_b), touch_pair, target_a, target_b)
+			var own_ids: Array = _path_segments[path_index]
+			var own_id: int = own_ids[0] if vertex == 0 else own_ids[own_ids.size() - 1]
+			_add_cut(cuts[own_id], 0.0 if vertex == 0 else 1.0, touch_pair, _segment_points[own_id * 2], _segment_points[own_id * 2 + 1])
 	graph_intersection_checks = intersection_checks
 	graph_cuts = 0
 	for rows in cuts: graph_cuts += rows.size()
-	# Ends that nearly touch another end: this is the only approximate join. A
-	# T join is exact from the drawing snap and the segment intersection above;
-	# an end near the middle of a parallel stroke never short-cuts the grass.
+	# Ends that nearly touch another end: ends within TOUCH_LINK touch
+	# visually, so they join at any angle; a wider gap joins only when both
+	# strokes run on towards each other. An end near the middle of a parallel
+	# stroke never short-cuts the grass (the T joins above are ends only).
 	var pending: Array = []
 	for first in paths.size():
 		var first_points: PackedVector2Array = paths[first]
@@ -792,6 +844,9 @@ func _build_graph() -> void:
 				for second_vertex in [0, second_points.size() - 1]:
 					var gap := first_points[first_vertex].distance_to(second_points[second_vertex])
 					if gap > LINK or gap < NODE_MERGE_DISTANCE: continue
+					if gap <= TOUCH_LINK:
+						pending.append({"path": first, "vertex": first_vertex, "other": second, "other_vertex": second_vertex})
+						continue
 					var first_dir: Vector2 = first_points[1] - first_points[0] if first_vertex == 0 else first_points[-1] - first_points[-2]
 					var second_dir: Vector2 = second_points[1] - second_points[0] if second_vertex == 0 else second_points[-1] - second_points[-2]
 					var toward_second := (second_points[second_vertex] - first_points[first_vertex]).normalized()
