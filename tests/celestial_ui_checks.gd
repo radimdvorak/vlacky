@@ -779,6 +779,9 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 		vm._input(_touch(9, back_r.get_center(), true))
 		vm._input(_touch(9, back_r.get_center(), false))
 		check.call(not vm._atlas_open() and ex.active, "Tap on Back with the shelf open closes the shelf at 480x800 (not swallowed by the card)")
+		await runner.process_frame
+		await runner.process_frame
+		check.call(vm._sky_date_bar.entry_shown(), "Sky Date entry reappears automatically after Atlas closes at 480x800 (no manual refresh)")
 		vm._sky_date_bar.refresh_entry()
 		vm._sky_date_bar.open()
 		await runner.process_frame

@@ -149,7 +149,7 @@ func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> v
 	_plate.bg_color = Color("303d3d") if dark else Color("fff6df")
 	_title.add_theme_color_override("font_color", Color("dce5d2") if dark else Color("4d6343"))
 	if choices.is_empty(): close()
-	layout(_viewport_size, _anchor, _scale)
+	layout(_viewport_size, _anchor, _scale, _panel_top_limit)
 
 
 static func _is_figure(pose) -> bool:
@@ -214,11 +214,18 @@ func close() -> void:
 	opened_changed.emit(false)
 
 
-func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float) -> void:
+## `panel_top_limit` is the Y the shelf must clear (the top of the
+## wrapped upper HUD row on very narrow phones); -1 anchors above
+## the selector itself. Stored so `sync()` re-layouts identically.
+var _panel_top_limit := -1.0
+
+
+func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float, panel_top_limit := -1.0) -> void:
 	_viewport_size = viewport_size
 	size = viewport_size
 	_anchor = anchor
 	_scale = ui_scale
+	_panel_top_limit = panel_top_limit
 	_selector.position = anchor.position
 	_selector.size = anchor.size
 	_drive.position = Vector2(anchor.end.x + 12 * ui_scale, anchor.position.y)
@@ -226,8 +233,9 @@ func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float) -> void:
 	var width := minf(440 * ui_scale, viewport_size.x - 24 * ui_scale)
 	_grid.columns = maxi(1, mini(4, floori((width - 32 * ui_scale) / (96 * ui_scale))))
 	var rows := ceili(float(maxi(1, _buttons.size())) / _grid.columns)
-	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, anchor.position.y - 84 * ui_scale))
-	_panel.position = Vector2((viewport_size.x - width) * 0.5, anchor.position.y - height - 12 * ui_scale)
+	var limit_y := anchor.position.y if panel_top_limit < 0.0 else panel_top_limit
+	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, limit_y - 84 * ui_scale))
+	_panel.position = Vector2((viewport_size.x - width) * 0.5, maxf(8.0 * ui_scale, limit_y - height - 12 * ui_scale))
 	_panel.size = Vector2(maxf(1, width), maxf(1, height))
 	_plate.set_corner_radius_all(roundi(16 * ui_scale))
 	_plate.set_content_margin_all(12 * ui_scale)
@@ -304,13 +312,17 @@ func _move_scrollbar(point: Vector2) -> void:
 
 
 func _button_at(point: Vector2) -> Button:
+	# An open shelf owns its whole rect first: close/tiles inside
+	# the panel must never fall through to the drive button (or
+	# the selector) underneath, even on narrow wrapped layouts.
+	if opened and _panel.get_global_rect().has_point(point):
+		if _close.get_global_rect().has_point(point): return _close
+		if _scroll.get_global_rect().has_point(point):
+			for button in _buttons.values():
+				if button.get_global_rect().has_point(point): return button
+		return null
 	if _selector.get_global_rect().has_point(point): return _selector
 	if _drive.visible and _drive.get_global_rect().has_point(point): return _drive
-	if not opened: return null
-	if _close.get_global_rect().has_point(point): return _close
-	if _scroll.get_global_rect().has_point(point):
-		for button in _buttons.values():
-			if button.get_global_rect().has_point(point): return button
 	return null
 
 

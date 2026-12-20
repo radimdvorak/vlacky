@@ -1221,6 +1221,18 @@ func _vehicle_drive_checks(view: ViewMode) -> void:
 			if tiny_list[i].visible and tiny_list[j].visible and tiny_list[i].size.x > 0.0 and tiny_list[i].get_global_rect().intersects(tiny_list[j].get_global_rect()):
 				tiny_ok = false
 	_check(tiny_ok, "Wrapped bottom bar fits a 360x640 phone width with full train controls, no clipping or overlap (bounds %s)" % str(tiny_bounds))
+	_check(picker._drive.visible and view._turn_button.visible and view._slower_button.visible and view._faster_button.visible and view._auto_button.visible and view._chase_button.visible and view._look_reset.visible, "All full train controls are visible on the wrapped 360 bar")
+	var row_tops := {}
+	for b in [picker._drive, view._turn_button, view._bird_button, view._chase_button]:
+		row_tops[roundi(b.get_global_rect().position.y)] = true
+	_check(row_tops.size() >= 2, "360 bar wraps into two rows (row tops %s)" % str(row_tops.keys()))
+	picker.open()
+	await process_frame
+	_check(picker.opened and not picker._panel.get_global_rect().intersects(picker._drive.get_global_rect()), "Picker shelf sits above the wrapped upper row, clear of _drive (panel %s, drive %s)" % [str(picker._panel.get_global_rect()), str(picker._drive.get_global_rect())])
+	var speed_before_picker_tap: int = _world.vehicle_speed_level(view.subject_id)
+	_tap(picker._panel.get_global_rect().position + Vector2(40, 24))
+	_check(_world.vehicle_speed_level(view.subject_id) == speed_before_picker_tap, "Tap inside the open picker does not start/stop the train via a stray drive hit")
+	picker.close()
 	root.size = wide_size
 	await process_frame
 	await process_frame

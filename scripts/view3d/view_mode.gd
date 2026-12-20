@@ -2114,7 +2114,9 @@ func _resize() -> void:
 	_cab_button.size = cab_rect.size
 	_cab_button.position = cab_rect.position
 	_cab_button.visible = active() and not _explorer_on()
-	_cab_picker.layout(size, sel_rect, scale * k)
+	# The fleet shelf anchors above the topmost HUD row (the
+	# wrapped upper row on very narrow phones), never over _drive.
+	_cab_picker.layout(size, sel_rect, scale * k, _hud_bottom_top)
 	# Right of the pill on the same row: drive, driving controls,
 	# then (after a group gap) the camera group. Wrapped (very
 	# narrow): drive + driving controls form a centred top row,
