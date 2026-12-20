@@ -1,0 +1,555 @@
+{
+ "title": "Traffic performance II, stage 0: A (474de118) vs B (ebd32991) on Galaxy Tab A7",
+ "date": "2026-12-20/21",
+ "device": "Galaxy Tab A7 SM-T500 R9TR30LB53J, Adreno 610, USB powered, battery 26.5-28.0 C during the series",
+ "arms": {
+  "A": {
+   "commit": "474de118",
+   "built_from": "69f9ac50f23daccbaf1a694808c539060e3ade7e",
+   "walk_apk_sha256": "bf8395b3a4738a8ba78818644fc491a8934c823b207f15794e338a368e017d7b",
+   "view3d_apk_sha256": "f1fe3f3f5c3dde555370fd2daa9e9db1490126c858ca1111d28ce00a1f94486d"
+  },
+  "B": {
+   "commit": "ebd329919cd58830483964fa9a6ed694e77655de",
+   "built_from": "d30b91e7ecc2252dba684470006c09933c6ff30a",
+   "walk_apk_sha256": "a96397dd4ad8c26d65b0b747e86c2f7ac4aae434fe19838a1030392e5eaee9a4",
+   "view3d_apk_sha256": "ade35c583a2b12a87a1e6eb2954d9300a91bcf881310076a390805188be369f1"
+  }
+ },
+ "harness": "tools/diag/traffic-lights-a7 @ 788d9262 (cand-harness.patch) for protocol 1; applies cleanly to both arms, no adaptation (it only adds experiments/view3d/tl_*.gd and repoints walk_benchmark.tscn). Built from a local commit on top of each arm (SourceCommit above). Each arm launched with its own tools/performance_android.ps1 / experiment-3d-android.ps1 (-KeepInstalled -Device R9TR30LB53J -Apk). Protocol 2 uses the current hitch_gameplay path (stress fixture) of each arm.",
+ "protocol1": "tl_a7_bench stress_with_signals (24 cars, 6 lit junctions, zebras, 12 walkers, 5 trains), 1280x768 3D viewport, frame guard off, shadows on, model LOD on, probes off, fresh process/fixture per 30 s window, order A,B,B,A pairs (cab+overview per side).",
+ "protocol2": "experiment-3d-android hitch_gameplay stress cab (32 cars, 5 trains, NO traffic lights, 12 walkers), -HitchNoProbes, frame guard ON (settles at level 2, 1120x672), -SkyBenchDatetime 2026-06-21T16:30:00 -SkyBenchWeather clear, 60 s whole window (includes the guard transient), order A,B,B,A.",
+ "runs": [
+  {
+   "run": "s0p1-01-A-cab",
+   "side": "A",
+   "apk_sha256": "bf8395b3a4738a8ba78818644fc491a8934c823b207f15794e338a368e017d7b",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    265,
+    270
+   ],
+   "protocol": 1,
+   "view": "cab",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": true,
+   "lod_on": true,
+   "frames": 877,
+   "mean_ms": 34.23,
+   "p50_ms": 34.03,
+   "p95_ms": 40.54,
+   "p99_ms": 48.02,
+   "max_ms": 74.34,
+   "over_40_share": 0.0627,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30439.8,
+   "train_distance": 12223.9,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 211.2,
+   "walkers": 12,
+   "walker_distance": 11373.8,
+   "started_local": "2026-12-20T23:43:09",
+   "finished_local": "2026-12-20T23:44:17"
+  },
+  {
+   "run": "s0p1-02-A-overview",
+   "side": "A",
+   "apk_sha256": "bf8395b3a4738a8ba78818644fc491a8934c823b207f15794e338a368e017d7b",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    270,
+    270
+   ],
+   "protocol": 1,
+   "view": "overview",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": false,
+   "lod_on": true,
+   "frames": 875,
+   "mean_ms": 34.29,
+   "p50_ms": 34.18,
+   "p95_ms": 39.2,
+   "p99_ms": 54.57,
+   "max_ms": 76.49,
+   "over_40_share": 0.0389,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30624.4,
+   "train_distance": 12133.3,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 371.5,
+   "walkers": 12,
+   "walker_distance": 11358.3,
+   "started_local": "2026-12-20T23:44:17",
+   "finished_local": "2026-12-20T23:45:21"
+  },
+  {
+   "run": "s0p1-03-B-cab",
+   "side": "B",
+   "apk_sha256": "a96397dd4ad8c26d65b0b747e86c2f7ac4aae434fe19838a1030392e5eaee9a4",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    270,
+    270
+   ],
+   "protocol": 1,
+   "view": "cab",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": true,
+   "lod_on": true,
+   "frames": 855,
+   "mean_ms": 35.11,
+   "p50_ms": 34.95,
+   "p95_ms": 41.23,
+   "p99_ms": 51.47,
+   "max_ms": 78.7,
+   "over_40_share": 0.0819,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 29437.4,
+   "train_distance": 12224.6,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 267.4,
+   "walkers": 12,
+   "walker_distance": 11376.2,
+   "started_local": "2026-12-20T23:45:22",
+   "finished_local": "2026-12-20T23:46:29"
+  },
+  {
+   "run": "s0p1-04-B-overview",
+   "side": "B",
+   "apk_sha256": "a96397dd4ad8c26d65b0b747e86c2f7ac4aae434fe19838a1030392e5eaee9a4",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    270,
+    270
+   ],
+   "protocol": 1,
+   "view": "overview",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": false,
+   "lod_on": true,
+   "frames": 885,
+   "mean_ms": 33.93,
+   "p50_ms": 33.98,
+   "p95_ms": 38.57,
+   "p99_ms": 46.83,
+   "max_ms": 72.73,
+   "over_40_share": 0.0316,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30354.1,
+   "train_distance": 12081.5,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 384.4,
+   "walkers": 12,
+   "walker_distance": 11338.9,
+   "started_local": "2026-12-20T23:46:29",
+   "finished_local": "2026-12-20T23:47:38"
+  },
+  {
+   "run": "s0p1-05-B-cab",
+   "side": "B",
+   "apk_sha256": "a96397dd4ad8c26d65b0b747e86c2f7ac4aae434fe19838a1030392e5eaee9a4",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    270,
+    275
+   ],
+   "protocol": 1,
+   "view": "cab",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": true,
+   "lod_on": true,
+   "frames": 863,
+   "mean_ms": 34.77,
+   "p50_ms": 34.63,
+   "p95_ms": 40.06,
+   "p99_ms": 43.74,
+   "max_ms": 63.7,
+   "over_40_share": 0.0521,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30434.0,
+   "train_distance": 12246.4,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 267.7,
+   "walkers": 12,
+   "walker_distance": 11393.4,
+   "started_local": "2026-12-20T23:47:38",
+   "finished_local": "2026-12-20T23:48:47"
+  },
+  {
+   "run": "s0p1-06-B-overview",
+   "side": "B",
+   "apk_sha256": "a96397dd4ad8c26d65b0b747e86c2f7ac4aae434fe19838a1030392e5eaee9a4",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    275,
+    275
+   ],
+   "protocol": 1,
+   "view": "overview",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": false,
+   "lod_on": true,
+   "frames": 886,
+   "mean_ms": 33.89,
+   "p50_ms": 34.26,
+   "p95_ms": 38.19,
+   "p99_ms": 40.68,
+   "max_ms": 53.37,
+   "over_40_share": 0.0124,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30636.7,
+   "train_distance": 12122.9,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 384.5,
+   "walkers": 12,
+   "walker_distance": 11355.4,
+   "started_local": "2026-12-20T23:48:47",
+   "finished_local": "2026-12-20T23:49:56"
+  },
+  {
+   "run": "s0p1-07-A-cab",
+   "side": "A",
+   "apk_sha256": "bf8395b3a4738a8ba78818644fc491a8934c823b207f15794e338a368e017d7b",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    275,
+    280
+   ],
+   "protocol": 1,
+   "view": "cab",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": true,
+   "lod_on": true,
+   "frames": 871,
+   "mean_ms": 34.47,
+   "p50_ms": 34.27,
+   "p95_ms": 40.62,
+   "p99_ms": 51.34,
+   "max_ms": 76.91,
+   "over_40_share": 0.0574,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30078.7,
+   "train_distance": 12229.3,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 210.0,
+   "walkers": 12,
+   "walker_distance": 11401.1,
+   "started_local": "2026-12-20T23:49:56",
+   "finished_local": "2026-12-20T23:51:02"
+  },
+  {
+   "run": "s0p1-08-A-overview",
+   "side": "A",
+   "apk_sha256": "bf8395b3a4738a8ba78818644fc491a8934c823b207f15794e338a368e017d7b",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    280,
+    280
+   ],
+   "protocol": 1,
+   "view": "overview",
+   "viewport_3d": [
+    1280,
+    768
+   ],
+   "guard_max": 0,
+   "shadows": false,
+   "lod_on": true,
+   "frames": 885,
+   "mean_ms": 33.93,
+   "p50_ms": 34.38,
+   "p95_ms": 38.05,
+   "p99_ms": 40.26,
+   "max_ms": 54.13,
+   "over_40_share": 0.0113,
+   "vehicles": 24,
+   "vehicles_moving": 24,
+   "road_distance": 30607.1,
+   "train_distance": 12084.7,
+   "signal_changes": 75,
+   "ped_changes": 20,
+   "collisions": 0,
+   "draw_calls_mean": 371.5,
+   "walkers": 12,
+   "walker_distance": 11330.8,
+   "started_local": "2026-12-20T23:51:02",
+   "finished_local": "2026-12-20T23:52:07"
+  },
+  {
+   "run": "s0p2-01-A-cab",
+   "side": "A",
+   "apk_sha256": "f1fe3f3f5c3dde555370fd2daa9e9db1490126c858ca1111d28ce00a1f94486d",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    280,
+    280
+   ],
+   "protocol": 2,
+   "view": "cab",
+   "viewport_3d_final": [
+    1120,
+    672
+   ],
+   "guard_level_final": 2,
+   "no_probes": true,
+   "frames": 1605,
+   "mean_ms": 37.39,
+   "p50_ms": 36.82,
+   "p95_ms": 44.0,
+   "p99_ms": 56.65,
+   "max_ms": 114.94,
+   "over_40_share": 0.1844,
+   "settled_from_15s": {
+    "frames": 1217,
+    "mean_ms": 37.0,
+    "p50_ms": 37.02,
+    "p95_ms": 42.37,
+    "p99_ms": 45.39,
+    "max_ms": 61.99,
+    "over_40_share": 0.1701
+   },
+   "road_distance": 98971.4,
+   "train_distance": 18441.6,
+   "started_local": "2026-12-20T23:52:07",
+   "finished_local": "2026-12-20T23:53:57"
+  },
+  {
+   "run": "s0p2-02-B-cab",
+   "side": "B",
+   "apk_sha256": "ade35c583a2b12a87a1e6eb2954d9300a91bcf881310076a390805188be369f1",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    280,
+    280
+   ],
+   "protocol": 2,
+   "view": "cab",
+   "viewport_3d_final": [
+    1120,
+    672
+   ],
+   "guard_level_final": 2,
+   "no_probes": true,
+   "frames": 1554,
+   "mean_ms": 38.61,
+   "p50_ms": 37.95,
+   "p95_ms": 48.34,
+   "p99_ms": 57.03,
+   "max_ms": 114.85,
+   "over_40_share": 0.2593,
+   "settled_from_15s": {
+    "frames": 1174,
+    "mean_ms": 38.36,
+    "p50_ms": 38.24,
+    "p95_ms": 44.18,
+    "p99_ms": 52.24,
+    "max_ms": 59.88,
+    "over_40_share": 0.2606
+   },
+   "road_distance": 100423.1,
+   "train_distance": 18441.6,
+   "started_local": "2026-12-20T23:53:57",
+   "finished_local": "2026-12-20T23:55:52"
+  },
+  {
+   "run": "s0p2-03-B-cab",
+   "side": "B",
+   "apk_sha256": "ade35c583a2b12a87a1e6eb2954d9300a91bcf881310076a390805188be369f1",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    270,
+    275
+   ],
+   "protocol": 2,
+   "view": "cab",
+   "viewport_3d_final": [
+    1120,
+    672
+   ],
+   "guard_level_final": 2,
+   "no_probes": true,
+   "frames": 1568,
+   "mean_ms": 38.27,
+   "p50_ms": 37.78,
+   "p95_ms": 45.36,
+   "p99_ms": 56.82,
+   "max_ms": 90.74,
+   "over_40_share": 0.2481,
+   "settled_from_15s": {
+    "frames": 1184,
+    "mean_ms": 38.02,
+    "p50_ms": 38.0,
+    "p95_ms": 43.68,
+    "p99_ms": 51.71,
+    "max_ms": 59.89,
+    "over_40_share": 0.2416
+   },
+   "road_distance": 100186.7,
+   "train_distance": 18441.6,
+   "started_local": "2026-12-20T23:59:46",
+   "finished_local": "2026-12-21T00:01:29"
+  },
+  {
+   "run": "s0p2-04-A-cab",
+   "side": "A",
+   "apk_sha256": "f1fe3f3f5c3dde555370fd2daa9e9db1490126c858ca1111d28ce00a1f94486d",
+   "apk_match": true,
+   "battery_temp_before_after": [
+    275,
+    280
+   ],
+   "protocol": 2,
+   "view": "cab",
+   "viewport_3d_final": [
+    1120,
+    672
+   ],
+   "guard_level_final": 2,
+   "no_probes": true,
+   "frames": 1598,
+   "mean_ms": 37.55,
+   "p50_ms": 36.79,
+   "p95_ms": 45.22,
+   "p99_ms": 57.9,
+   "max_ms": 87.85,
+   "over_40_share": 0.204,
+   "settled_from_15s": {
+    "frames": 1206,
+    "mean_ms": 37.35,
+    "p50_ms": 37.03,
+    "p95_ms": 43.7,
+    "p99_ms": 51.8,
+    "max_ms": 63.72,
+    "over_40_share": 0.2007
+   },
+   "road_distance": 99812.1,
+   "train_distance": 18441.6,
+   "started_local": "2026-12-21T00:01:30",
+   "finished_local": "2026-12-21T00:03:24"
+  }
+ ],
+ "means_of_pairs": {
+  "protocol1_cab": {
+   "A": {
+    "mean_ms": 34.35,
+    "p50_ms": 34.15,
+    "p95_ms": 40.58,
+    "p99_ms": 49.68,
+    "runs": [
+     "s0p1-01-A-cab",
+     "s0p1-07-A-cab"
+    ]
+   },
+   "B": {
+    "mean_ms": 34.94,
+    "p50_ms": 34.79,
+    "p95_ms": 40.64,
+    "p99_ms": 47.61,
+    "runs": [
+     "s0p1-03-B-cab",
+     "s0p1-05-B-cab"
+    ]
+   }
+  },
+  "protocol1_overview": {
+   "A": {
+    "mean_ms": 34.11,
+    "p50_ms": 34.28,
+    "p95_ms": 38.62,
+    "p99_ms": 47.41,
+    "runs": [
+     "s0p1-02-A-overview",
+     "s0p1-08-A-overview"
+    ]
+   },
+   "B": {
+    "mean_ms": 33.91,
+    "p50_ms": 34.12,
+    "p95_ms": 38.38,
+    "p99_ms": 43.75,
+    "runs": [
+     "s0p1-04-B-overview",
+     "s0p1-06-B-overview"
+    ]
+   }
+  },
+  "protocol2_cab": {
+   "A": {
+    "mean_ms": 37.47,
+    "p50_ms": 36.8,
+    "p95_ms": 44.61,
+    "p99_ms": 57.27,
+    "runs": [
+     "s0p2-01-A-cab",
+     "s0p2-04-A-cab"
+    ]
+   },
+   "B": {
+    "mean_ms": 38.44,
+    "p50_ms": 37.87,
+    "p95_ms": 46.85,
+    "p99_ms": 56.92,
+    "runs": [
+     "s0p2-02-B-cab",
+     "s0p2-03-B-cab"
+    ]
+   }
+  }
+ },
+ "foreign_runs": "No WAIT (lock held) line was logged by the runner at any point; protocol 1 runs and P2 pairs 1-2 and 3-4 start within 1 s of the previous finish. Gap between s0p2-02 and s0p2-03 (23:55:52 to 23:59:46) is my own analysis/launch time; a foreign run in that gap cannot be excluded because the lock holder is not recorded.",
+ "reference_474de118_2026-12-18": {
+  "cab_lit_p95": "39.6-39.8",
+  "cab_mean": "34.0-34.1",
+  "overview_lit_p95": "38.4-38.5",
+  "overview_mean": "33.8"
+ }
+}

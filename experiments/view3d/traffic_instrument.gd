@@ -54,6 +54,7 @@ var _cls_n := PackedInt64Array()
 var _cls_us := PackedInt64Array()
 var _cls_steady := PackedInt64Array()
 var _cls_far := PackedInt64Array()
+var _cls_scope_us := PackedInt64Array()  ## [class * S_COUNT + scope]: inclusive scope time inside the car steps of a class (timed only)
 var _hold_hist := PackedInt64Array()
 var _cand_hist := PackedInt64Array()
 var _cand_sum := 0
@@ -86,6 +87,8 @@ func reset() -> void:
 	_cls_steady = PackedInt64Array()
 	_cls_far = PackedInt64Array()
 	for array in [_cls_n, _cls_us, _cls_steady, _cls_far]: array.resize(C_COUNT)
+	_cls_scope_us = PackedInt64Array()
+	_cls_scope_us.resize(C_COUNT * S_COUNT)
 	_hold_hist = PackedInt64Array()
 	_hold_hist.resize(5)
 	_cand_hist = PackedInt64Array()
@@ -142,6 +145,7 @@ func _advance(car: Node2D, delta: float) -> void:
 		far = edge.length - car.progress
 		near = far <= maxf(maxf(PRIORITY_REACH, trim + 50.0), _approach_reach(trim))
 	var speed_before: float = car.speed
+	var scopes_before := _us.duplicate() if timed else _us
 	var started := Time.get_ticks_usec()
 	_cur = car
 	super._advance(car, delta)
@@ -158,6 +162,9 @@ func _advance(car: Node2D, delta: float) -> void:
 	elif near or (_ev & (EV_HOLD | EV_JUNCTION | EV_PLAN)) != 0: cls = C_NEAR_JUNCTION
 	elif (_ev & (EV_PEDESTRIAN | EV_PED_SIGNAL | EV_CROSSING | EV_BUS_STOP)) != 0: cls = C_HAZARD
 	elif (_ev & EV_BEND) != 0: cls = C_BEND
+	if timed:
+		for scope in S_COUNT:
+			if scope != S_STEP and scope != S_ADVANCE: _cls_scope_us[cls * S_COUNT + scope] += _us[scope] - scopes_before[scope]
 	_cls_n[cls] += 1
 	_cls_us[cls] += spent
 	if absf(car.speed - speed_before) < 0.0001: _cls_steady[cls] += 1
@@ -492,7 +499,12 @@ func report() -> Dictionary:
 		scopes[SCOPE_NAMES[id]] = {"calls": _c[id], "us": _us[id] if timed else -1}
 	var classes := {}
 	for id in C_COUNT:
-		classes[CLASS_NAMES[id]] = {"steps": _cls_n[id], "us": _cls_us[id], "steady_speed": _cls_steady[id], "far_from_junction": _cls_far[id]}
+		var inside := {}
+		if timed:
+			for scope in S_COUNT:
+				var spent: int = _cls_scope_us[id * S_COUNT + scope]
+				if spent > 0: inside[SCOPE_NAMES[scope]] = spent
+		classes[CLASS_NAMES[id]] = {"steps": _cls_n[id], "us": _cls_us[id], "steady_speed": _cls_steady[id], "far_from_junction": _cls_far[id], "scope_us": inside}
 	var edges := {}
 	for bin in CAND_EDGES.size(): edges["<=%d" % CAND_EDGES[bin]] = _cand_hist[bin]
 	var stats_now: Dictionary = Stats.snapshot()
