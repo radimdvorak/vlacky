@@ -16,6 +16,9 @@ const MainScript := preload("res://scripts/main.gd")
 var world
 var sky_state
 var destination := ""
+var portrait := false
+var merge_only := false
+var shot_prefix := ""
 
 
 func _initialize() -> void:
@@ -26,13 +29,19 @@ func run() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--output="):
 			destination = arg.trim_prefix("--output=")
+		elif arg == "--portrait":
+			portrait = true
+		elif arg == "--merge-only":
+			merge_only = true
+		elif arg.begins_with("--prefix="):
+			shot_prefix = arg.trim_prefix("--prefix=")
 	if destination.is_empty():
 		push_error("needs --output=<dir>")
 		quit(2)
 		return
 	AudioServer.set_bus_mute(0, true)
 	world = await Support.fresh_world(self, null)
-	root.size = Vector2i(2000, 1200)
+	root.size = Vector2i(1200, 2000) if portrait else Vector2i(2000, 1200)
 	sky_state = world.sky_state
 	_populate_village()
 	await _frames(8)
@@ -60,7 +69,7 @@ func run() -> void:
 		"summer": [2026, 7, 15, 23, 0, 120],
 		"autumn": [2026, 10, 15, 22, 0, 120],
 	}
-	for season in ["winter", "spring", "summer", "autumn"]:
+	for season in (["summer"] if merge_only else ["winter", "spring", "summer", "autumn"]):
 		await _apply_season(season)
 		var sp: Array = season_pins[season]
 		_pin(int(sp[0]), int(sp[1]), int(sp[2]), int(sp[3]), int(sp[4]), int(sp[5]))
@@ -98,6 +107,8 @@ func run() -> void:
 	if not sun_noon.is_empty():
 		explorer.az_deg = float(sun_noon.get("az_deg", 0.0))
 		explorer.el_deg = clampf(float(sun_noon.get("alt_deg", 30.0)), 5.0, 80.0)
+		if merge_only:
+			explorer.select_target("sun", false)
 		explorer.update_camera(0.0)
 	await _frames(30)
 	await _shot("day_planetarium")
@@ -147,6 +158,9 @@ func run() -> void:
 	await _wait_filter_on(tel, explorer)
 	await _frames(30)
 	await _shot("filtered_sun_plus5d")
+	if merge_only:
+		_finish()
+		return
 	# --- Eclipse at the best instant (default place) ---
 	world.set_simulation_paused(false)
 	tel.close()
@@ -423,6 +437,7 @@ func _ready_3d() -> void:
 
 
 func _shot(name: String) -> void:
+	name = shot_prefix + name
 	await _frames(45)
 	var final_path := destination.path_join(name + ".png")
 	var tmp_path := destination.path_join(name + ".tmp.png")
