@@ -56,5 +56,11 @@
     "C smoke: benchmark app boots to its menu on the device and Android Back exits it to the launcher, but adb input tap/swipe did not activate the menu buttons in two attempts, so opening the planetarium, tapping a landscape destination and leaving via Back were not driven over adb. Real finger touch remains for the user.",
     "PC tune viewport was the project window 1280x720 (frame guard 896x504), not 2000x1200; the PC runs only proved the scenarios execute. All numbers above are from the tablet.",
     "Sun-in-frame during cab A runs not recorded per frame (identical daylight pin both revisions)."
-  ]
+  ],
+  "round3_solar_filter_first_press_a7": {
+    "note": "Review round 3 (P3-2): solar_filter scenario adjusted to the player path - the iris opens inside the measured window at 2.0 s and the filter is pressed at 3.0 s as the first press (previously the scenario opened directly on the Sun and waited, so warm-up finished before the measured slide). One A7 rerun on the final round-3 build (commit 9f26783e, APK SHA-256 739941df6834190184d78c059be9e814093ca2c7d6fd321b3d85d683e011df88, 140125555 bytes, provenance verified, installed with -KeepInstalled, never uninstalled, no pm clear).",
+    "whole_window": {"mean_ms": 38.9, "p95_ms": 49.5, "p99_ms": 55.7, "max_ms": 625.1, "frames": 1544, "frames_ge_40ms": 451, "duration_s": 60, "guard": "2 2", "viewport_3d": "896 538", "shadows": false},
+    "press_to_first_filtered": {"press_t_s": 3.0, "filter_on_t_s": 4.0, "longest_frame_ms": 55.3, "longest_frame_excluding_boundary_frame_ms": 54.3, "window_frames": 20, "note": "All frames from press (3.0 s) to first filtered frame (4.0 s) are ordinary stress-fixture traffic frames (49.7-55.3 ms); no slide or reveal stall. The warm-up dummies now sit at z=-2.0 inside the frustum instead of on the near plane."},
+    "iris_open_frame": {"ms": 625.1, "at_s": 2.63, "note": "Finding: entering the solar view (open_solar at 2.0 s in this scenario) stalls one 625 ms frame (before_step 534 ms, draw_wait 91 ms; objects +86, nodes +32) - first build/decode of the solar telescope content. It lands before the press, so it is outside the press-to-filtered span above, but players will hit it on the first Sun telescope open. Not present in the earlier B4 rerun because that scenario opened the solar view before the measured window."}
+  }
 }
