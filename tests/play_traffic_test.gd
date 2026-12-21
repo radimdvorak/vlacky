@@ -915,7 +915,7 @@ func _stopped_car_at_crossing() -> void:
 
 
 ## A stopped train can occupy a generated crossing whose arms the fixed-step
-## play harness does not animate. Its closure affects only the car it holds.
+## play harness does not animate. Its closure holds a queue in one lane.
 func _car_held_by_automatic_crossing() -> void:
 	await _fresh()
 	var traffic = _world._traffic
@@ -923,7 +923,7 @@ func _car_held_by_automatic_crossing() -> void:
 	_stroke([Vector2(200, 400), Vector2(1100, 400)])
 	_world._roads.replace([
 		PackedVector2Array([Vector2(600, 100), Vector2(600, 900)]),
-		PackedVector2Array([Vector2(690, 130), Vector2(690, 350)]),
+		PackedVector2Array([Vector2(670, 130), Vector2(670, 360)]),
 	])
 	traffic.adopt_network()
 	_tool(Action.TRAIN)
@@ -936,9 +936,12 @@ func _car_held_by_automatic_crossing() -> void:
 	var gate = crossing.feature
 	gate.set_process(false)
 	gate._process(0.0)
+	var last := _junction_car(0, 48.0, 1)
+	var follower := _junction_car(0, 99.0, 1)
 	var car := _junction_car(0, 150.0, 1)
-	var jammed := _junction_car(1, 180.0, 1)
-	jammed.speed_scale = 0.0
+	var jammed := _junction_car(1, 156.0, 1)
+	var blocker := _junction_car(1, 195.0, 1)
+	blocker.speed_scale = 0.0
 	traffic.adopt_network()
 
 	var watch := Watch.new()
@@ -946,16 +949,26 @@ func _car_held_by_automatic_crossing() -> void:
 	_check(gate.automatic_crossing and gate not in _world._features and gate.barrier == 0.0 and train.is_stopped() and traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) == 0.0 and car.wait_seconds > Watch.STALL_LIMIT, "A stopped train holds the lead car at an automatic gate with unanimated arms")
 	var rail_reports: Array = watch._reported.get(car.get_instance_id(), [])
 	_check(rail_reports.is_empty(), "A car held by the automatic crossing has no traffic finding (%s)" % [rail_reports])
+	_check(traffic._leader(follower).get("car") == car and traffic._leader(last).get("car") == follower and follower.wait_seconds > Watch.STALL_LIMIT and last.wait_seconds > Watch.STALL_LIMIT, "Two followers wait in order in the rail-held car's lane")
+	_check(not watch._reported.has(follower.get_instance_id()) and not watch._reported.has(last.get_instance_id()), "Both followers are excused through the same automatic crossing")
 	var jam_reports: Array = watch._reported.get(jammed.get_instance_id(), [])
-	_check(jammed.position.distance_to(gate.position) < 120.0 and jam_reports.has("road_deadlock") and jam_reports.has("car_stalled"), "An independent jam near the occupied crossing still reports both findings (%s)" % [jam_reports])
+	_check(traffic._leader(jammed).get("car") == blocker and jammed.position.distance_to(gate.position) < 140.0 and jam_reports.has("road_deadlock") and jam_reports.has("car_stalled"), "An independent queue %.0f px from the occupied crossing still reports both findings (%s)" % [jammed.position.distance_to(gate.position), jam_reports])
 
 	# If the car remains stuck as the train leaves, its waiting once again
 	# counts immediately. No new grace period begins when the gate reopens.
+	var release_watch := Watch.new()
+	release_watch.tick(_world, 0.0)
 	train.park_at(800.0)
 	gate._process(1.0)
 	car.speed_scale = 0.0
 	_check(not traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) < 0.0, "The same automatic crossing reopens when the stopped train moves away")
 	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "The same car reports a deadlock immediately if it remains stuck after the gate opens")
+	car.speed_scale = 1.0
+	follower.speed_scale = 0.0
+	var before: Vector2 = car.position
+	_advance_cars(2.0)
+	release_watch.tick(_world, 1.0 / 60.0)
+	_check(car.position.distance_to(before) > 60.0 and follower.wait_seconds > Watch.DEADLOCK_LIMIT and release_watch._reported.get(follower.get_instance_id(), []).has("road_deadlock"), "A follower stuck after its lead drives away is reported")
 
 
 ## A stopped car in its turn that owns the node at a dead end keeps the car waiting at the line there;
