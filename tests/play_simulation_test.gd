@@ -195,6 +195,9 @@ func _run_seed(seed_value: int) -> void:
 			if not await _winter_probe(): return
 	entry["steps"] = _trace.steps.size()
 	entry["longest_wait_s"] = snappedf(maxf(_longest_wait, _watch.longest_wait), 0.1)
+	if _world != null and _world._traffic != null:
+		var tf = _world._traffic
+		entry["pass_through"] = {"count": tf.pass_through_count, "total_s": snappedf(tf.pass_through_total_seconds, 0.01), "max_s": snappedf(tf.pass_through_max_seconds, 0.01), "capped": tf.pass_through_capped_count, "active_at_end": tf._pass_pairs.size()}
 	entry["wall_ms"] = Time.get_ticks_msec() - started
 	_report.seeds.append(entry)
 	_write("report.json", _report)
