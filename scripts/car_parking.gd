@@ -93,6 +93,7 @@ func _orphan(car) -> void:
 	var at: Dictionary = world._traffic.place(car.position, 160.0, car)
 	if at.is_empty():
 		world._cars.erase(car)
+		world._traffic.forget_car(car)
 		car.queue_free()
 		return
 	_join(car, at)
