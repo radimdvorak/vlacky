@@ -545,19 +545,23 @@ func _crate_busy_child() -> void:
 	_check(not crate.visible and crate not in _world._cargo, "The crate is taken once the child is free")
 
 
-## The playground is undone while the figure walks to it, and then redone.
+## A garden is built, undone and redone while a figure walks to the playground.
 func _undo_midwalk() -> void:
 	var story: Dictionary = await _yard_story("undo_midwalk")
 	var person = story.person
 	await _simulate(5.0)
-	# The child builds a garden while the figure walks, and takes it back.
+	_check(person.is_moving(), "The figure is walking before the build")
+	# Keep the new fence clear of the winding path to the playground.
 	_tool(Action.GARDEN)
-	_stroke([Vector2(620, 560)])
+	_stroke([Vector2(350, 560)])
 	_check(_world._features.any(func(feature): return feature.kind == "garden"), "A garden is built while the figure walks")
 	_world._undo_last_track()
-	await _simulate(30.0)
+	_check(not _world._features.any(func(feature): return feature.kind == "garden"), "Undo removes the garden")
+	# Redo before arriving at the playground makes a separate history entry.
+	await _simulate(1.0)
 	_check(_figures().size() == 1 and is_instance_valid(person) and person in _world._cargo, "The figure is still in the world after undo")
 	_world._redo_last_action()
+	_check(_world._features.any(func(feature): return feature.kind == "garden"), "Redo restores the garden")
 	await _simulate(30.0)
 	_check(_figures().size() == 1 and is_instance_valid(person) and person in _world._cargo, "The figure is still in the world after redo")
 	_check(not person.is_moving() or person.get_parent() != null, "The figure does not walk for good after undo and redo")
