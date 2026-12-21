@@ -82,7 +82,7 @@ The series runs were taken in two sets of interleaved rounds (the base is the sa
 
 ## Stage 3: verification (measured on `eb29a332`)
 
-**Full suite.** `tests/run.ps1 -Profile Full` once on `eb29a332`: 18,992 checks, 0 failed suites, 176 s, provenance verified (`Dirty=False`, `TreeChangedDuringRun=False`). An earlier green Full on `2a8a7ee5` (18,985 checks) is superseded by it.
+**Full suite.** `tests/run.ps1 -Profile Full` once on `eb29a332`: 18,992 checks, 0 failed suites, 176 s, provenance verified (`Dirty=False`, `TreeChangedDuringRun=False`). An earlier green Full on `2a8a7ee5` (18,985 checks) is superseded by it. After the second review round (`514b5c3a`, conservative `_edge_straight`, reservation test) Full was run once more on the final code commit: 19,005 checks, 0 failed suites, 159 s, provenance verified, `Dirty=False`. The A7 windows below were measured on `eb29a332`; the set of straight-certified edges on the measured fixtures is identical on `514b5c3a`.
 
 **A7 A/B/B/A** (Galaxy Tab A7, `R9TR30LB53J`, `-KeepInstalled`, SDK adb, adb lock respected). A = `0f0f6d6b` (production code identical to `ebd32991`), APK SHA-256 `576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec`; B = `eb29a332`, APK SHA-256 `4ba08871fff828314383fad8574bdd60a91f8102a9b2ee60f704f201aeadad6e`. Protocol 1: fixed 1280x768, guard off, fresh fixture, 30 s windows, probes off, lit. Battery 25.5 -> 28.0 C over the series; no foreign run on the device. Every window: APK hash equals the built one, all 24 road cars moved (regular: 7 of 8, the ego car stops), signal changes 74-75 (stress) and 36 (regular).
 
