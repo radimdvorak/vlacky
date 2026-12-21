@@ -1418,6 +1418,23 @@ func _rule_reach(move_dist: float, rem_to_line: float) -> float:
 	return reach + 0.5
 
 
+func _pair_clear_reach(car: Node2D, other: Node2D, rem_to_line: float) -> float:
+	# Bound reach to the lane distance needed for `car` to clear `other`'s
+	# overlap along `car`'s heading (capped sensibly), never extending to an
+	# unrelated far-ahead vehicle projection.
+	var reach := PASS_THROUGH_CLEAR_MOVE
+	if rem_to_line <= 0.5: reach = maxf(reach, 8.0)
+	if other != null and is_instance_valid(other):
+		var fwd := Vector2.from_angle(car.rotation)
+		var along := (other.position - car.position).dot(fwd)
+		if along > 0.0:
+			var own_half: float = car.body_half_length() - 8.0
+			var other_ext: float = (other.body_half_length() - 8.0) * absf(Vector2.from_angle(other.rotation).dot(fwd))
+			var overlap := own_half + other_ext + GAP - along
+			reach = maxf(reach, minf(overlap, 48.0))
+	return reach + 0.5
+
+
 func _update_non_turn_block(car: Node2D, node: int, trim: float, stop: float, limit: float, distance: float, pedestrian_limit: float, ped_signal_limit: float, bus_stop: Dictionary, hold: int, owner: Node2D, sole_blocker: Node2D, probed_any: bool, plan_probe_skipped := false) -> void:
 	var network = world._roads.network
 	if node < 0 or car.edge < 0 or car.edge >= network.edges.size():
@@ -1595,7 +1612,7 @@ func _refresh_pass_pairs() -> void:
 		if not _pass_cooldown.is_empty():
 			var cd: Dictionary = _pass_cooldown.get(_pair_key(a, b), {})
 			if not cd.is_empty() and _sim_time < float(cd.until): continue
-		if _pair_rule_held(a) or _pair_rule_held(b): continue
+		if _pair_rule_held(a, b) or _pair_rule_held(b, a): continue
 		var winner := _pass_winner(a, b)
 		var yielder: Node2D = b if winner == a else a
 		_pass_pairs.append({"a": a, "b": b, "winner": winner, "yielder": yielder, "started": _sim_time, "last_time": _sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": a.position, "last_pos_b": b.position, "yielder_excused": false, "winner_stall": 0.0})
@@ -1607,7 +1624,7 @@ func _refresh_pass_pairs() -> void:
 		_clear_block(b)
 
 
-func _pair_rule_held(car: Node2D) -> bool:
+func _pair_rule_held(car: Node2D, other: Node2D = null) -> bool:
 	if not car.turn.is_empty() or car.edge < 0: return false
 	var network = world._roads.network
 	if car.edge >= network.edges.size(): return false
@@ -1619,7 +1636,7 @@ func _pair_rule_held(car: Node2D) -> bool:
 	# Downstream STOP / red signals beyond early-rescue range (16 px) do not constrain
 	# an upstream mutual block; the car still obeys them once freed.
 	if rem_to_line <= 16.0 and (_signal_not_green(car, node) or _stop_pending_here(car, node)): return true
-	var rule_reach := _rule_reach(0.0, rem_to_line)
+	var rule_reach := _pair_clear_reach(car, other, rem_to_line)
 	if not _pedestrian_by_road.is_empty():
 		var ped := _pedestrian_limit(car, rule_reach + 0.5)
 		if ped >= 0.0 and ped <= rule_reach: return true
