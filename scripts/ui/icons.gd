@@ -555,6 +555,27 @@ static func draw_planetarium_entry(canvas: CanvasItem, rect: Rect2) -> void:
 	draw_telescope_icon(canvas, c + Vector2(0.0, r * 0.14), r * 0.50, NIGHT_INK, true)
 
 
+## Day twin of draw_planetarium_entry: same navy plate and gold
+## rings, but a golden Sun with short rays in the middle - the
+## planetarium entry by day (balloon branch).
+static func draw_planetarium_entry_day(canvas: CanvasItem, rect: Rect2) -> void:
+	var c := rect.get_center()
+	var r := minf(rect.size.x, rect.size.y) * 0.5
+	var w := maxf(2.2, r * 0.09)
+	canvas.draw_circle(c + Vector2(0, w), r, Color(0.03, 0.05, 0.10, 0.45))
+	canvas.draw_circle(c, r, Color("162440"))
+	canvas.draw_arc(c, r - 1.8, 0.0, TAU, 48, Color("f0c45e", 0.95), maxf(2.2, w), true)
+	canvas.draw_arc(c, r - maxf(4.8, r * 0.16), 0.0, TAU, 48, Color("f0c45e", 0.28), maxf(1.0, w * 0.45), true)
+	var sun_r := r * 0.30
+	var ray_col := Color("f5a83d")
+	for i in 8:
+		var a := TAU * float(i) / 8.0
+		var dirv := Vector2(cos(a), sin(a))
+		canvas.draw_line(c + dirv * sun_r * 1.3, c + dirv * sun_r * 1.9, ray_col, maxf(2.0, r * 0.07), true)
+	canvas.draw_circle(c, sun_r, Color("f5cf6b"))
+	canvas.draw_arc(c, sun_r, 0.0, TAU, 40, Color("f5a83d"), maxf(1.5, r * 0.05), true)
+
+
 ## 3-state Constellations button: 0 = dimmed Big Dipper,
 ## 1 = bright Big Dipper lines, 2 = Big Dipper over a warm
 ## luminous storybook bear silhouette with a glowing outline.

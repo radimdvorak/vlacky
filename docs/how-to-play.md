@@ -124,9 +124,9 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 
 ## Watching the sky
 
-Switch to 3D in the evening, at night or in the morning and tap the **round telescope medallion** at the top right. You stand in your own landscape and look up; trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
+Switch to 3D and tap the round medallion at the top right. By night it shows a telescope and the Moon; by day a little Sun, because watching the sky also works by day when the Sun or the Moon is up. You rise in a balloon just above the roofs of your landscape and look up (from the cab the balloon rises above where the vehicle is right now and stays there); trains keep running below. The stars, the Milky Way, the planets and the Moon with its phases are where they really are for the chosen date, time and place. It all works offline.
 
-- **Look around** by dragging up to the zenith, and zoom with two fingers. The arrow at the bottom left takes you back to where you were playing.
+- **Look around** by dragging up to the zenith and down to your landscape, and zoom with two fingers. Tap the landscape below the horizon and the balloon floats there slowly (your view and selection stay). The arrow at the bottom left takes you back to where you were playing.
 - **Constellations:** tap one, such as Leo, Orion or the Great Bear, and its lines and picture appear on the real stars. The constellations button on the right cycles through three states: off, lines only (when you enter; tap a constellation to reveal its picture) and lines with all pictures. Tap north on the compass at the top right to find Polaris, the North Star; turn the compass on or off in the Sky settings.
 - **Another night:** the calendar button under the telescope, with the Moon phase inside, opens a strip with the date. Move by days or through the whole year and watch the phases change.
 
@@ -143,13 +143,13 @@ The button with an open picture book (bottom left, above the back arrow) opens a
 | Small telescope | Uranus or Neptune: too faint for the eye, but the telescope shows it now |
 | House | Earth, our home |
 
-If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The target button in the right-hand column, under the constellations, marks visible objects in the sky with rings, and then also with their names.
+If an object cannot be seen, the clock button looks for a good time within the next 60 days. The sky moves there only after you tap the offered time. The Sun also has a telescope button and a bitten-Sun button: the latter jumps to the eclipse of 12 August 2026 (where it is visible from your place, even in daytime) and puts the solar filter on. While paused, or when clouds hide the Sun, the bitten-Sun picture is dimmed and crossed out and tapping it does nothing — the clock does not move. The target button in the right-hand column, under the constellations, marks visible objects in the sky with rings, and then also with their names.
 
 ### Telescope
 
 The telescope button shows a magnified part of the real sky: craters on the Moon, Jupiter's four largest moons, the Pleiades and many faint stars. Planets stay tiny, just as in a real telescope. The amber button with a magnifying glass opens a **large picture** of the planet with Jupiter's bands, Saturn's rings or the crescent of Venus. An amber frame shows that this picture is drawn and enlarged.
 
-The telescope never shows the Sun; the eyepiece closes near it. **Remind children never to look at the real Sun through a telescope or binoculars, or with unprotected eyes.**
+The ordinary Sun in the sky is shown as usual, but in the telescope it may appear only through the solar filter: near the Sun the eyepiece closes (iris) and shows one big button first: **put the dark solar filter on**. Only then does the filtered Sun appear — a true-size disc on black, with real dark spots, and the black Moon disc in front of it during an eclipse; pinch zooms it up. In rain, snow or fog the Sun is hidden by cloud, so the Sun's telescope button in the atlas is dimmed then. The surface is built from real NASA SDO images of summer 2026 and turns with the date, so on other dates the spots are illustrative, not today's. The red big-picture button shows the Sun in artificial-colour ultraviolet (304 Å), which is not what a filter shows. **Remind children never to look at the real Sun through a telescope or binoculars, or with unprotected eyes — only with a proper solar filter.**
 
 ### Sky settings for parents
 

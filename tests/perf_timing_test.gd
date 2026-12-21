@@ -47,6 +47,20 @@ func _run() -> void:
 	var ev_ms := float(Time.get_ticks_usec() - ev_started) / 1000.0
 	print("SunMoon timing: sun_events+moon_events one day %.2f ms" % ev_ms)
 	_check(ev_ms < 120.0, "One civil day of sun+moon events stays under 120 ms (got %.2f ms)" % ev_ms)
+	# Eclipse-best search (moved from tests/sun_moon_checks.gd): the
+	# 2026-08-12 best-instant search with the totality-edge crescent
+	# refinement must stay under 5 ms on the reference PC. Best of 9
+	# after one warm-up call (the search itself is not cached across
+	# places); a real regression (coarser steps removed) shows even
+	# in the best rep.
+	var _warm_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
+	var eclipse_best_ms := INF
+	for i in 9:
+		var eclipse_started := Time.get_ticks_usec()
+		SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
+		eclipse_best_ms = minf(eclipse_best_ms, float(Time.get_ticks_usec() - eclipse_started) / 1000.0)
+	print("SunMoon timing: eclipse best (Reykjavik) best %.2f ms over 9 calls" % eclipse_best_ms)
+	_check(eclipse_best_ms < 5.0, "Eclipse search with the totality edge stays under 5 ms (best %.2f ms)" % eclipse_best_ms)
 
 	# Přesunuto z tests/planet_checks.gd (_timing_checks a konce _telescope_checks).
 	_manifest.set_group("planet_checks.run")

@@ -645,14 +645,23 @@ exit 0
     Assert-Import (@(Get-MissingImportCache $fresh.ImportPaths $fresh.Root).Count -eq 0) 'A warm cache must have no missing dest_files entries.'
     Write-Output 'PASS 5: warm cache requires no further import'
 
+    $keptSource = Join-Path $fresh.Root 'assets/raw.png'
+    $keptImport = $keptSource + '.import'
+    [IO.File]::WriteAllLines($keptImport, @('[remap]', 'importer="keep"'))
+    Assert-Import (@(Get-MissingImportCache @($keptImport) $fresh.Root).Count -eq 1) 'Keep File still requires its original source.'
+    [IO.File]::WriteAllText($keptSource, 'raw image')
+    Assert-Import (@(Get-MissingImportCache @($keptImport) $fresh.Root).Count -eq 0) 'Keep File does not create an import-cache entry.'
+
     # 6. Missing .uid / .import metadata is reported before any engine work.
     $metadataRoot = Join-Path $tempRoot 'metadata'
     New-Item -ItemType Directory -Path (Join-Path $metadataRoot 'scripts') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $metadataRoot 'assets') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $metadataRoot 'scripts\main.gd'), 'extends Node')
     [IO.File]::WriteAllText((Join-Path $metadataRoot 'assets\pic.png'), 'png')
+    [IO.File]::WriteAllText((Join-Path $metadataRoot 'assets/photo.jpg'), 'jpg')
     $metadataScan = Get-GodotProjectScan $metadataRoot
     Assert-Import ($metadataScan.MissingMetadata -contains 'scripts/main.gd.uid' -and $metadataScan.MissingMetadata -contains 'assets/pic.png.import') 'Missing .uid / .import metadata was not reported.'
+    Assert-Import ($metadataScan.MissingMetadata -contains 'assets/photo.jpg.import') 'Missing JPG import metadata was not reported.'
     Assert-Import (-not [IO.Directory]::Exists((Join-Path $metadataRoot '.godot\imported'))) 'Metadata validation must run before an import creates .godot/imported.'
     Write-Output 'PASS 6: missing .uid / .import metadata fails before import'
 

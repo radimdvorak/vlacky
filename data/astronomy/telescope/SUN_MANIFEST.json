@@ -1,0 +1,853 @@
+{
+ "credit": "Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.",
+ "sources": "NASA SDO browse (sdo.gsfc.nasa.gov/assets/img/browse)",
+ "window_start_utc": "2026-07-30T18:00:00+00:00",
+ "window_days": 27,
+ "orientation_proof": {
+  "spot_centroids_first_days_px": [
+   [
+    838.3279932546375,
+    1002.212478920742
+   ],
+   [
+    939.3889830508475,
+    983.3033898305084
+   ],
+   [
+    1137.4674556213017,
+    1016.7176669484362
+   ]
+  ],
+  "spot_drift_x_px": 299.13946236666425,
+  "spots_move_left_to_right": true
+ },
+ "spot_position_errors": {
+  "instant_utc": "2026-08-12T18:00:00+00:00",
+  "spots": [
+   {
+    "real_px": [
+     559.5,
+     1047.5
+    ],
+    "error_deg": 3.3963728321026765
+   },
+   {
+    "real_px": [
+     218.28571428571428,
+     961.1428571428571
+    ],
+    "error_deg": 0.8077706594005337
+   },
+   {
+    "real_px": [
+     1575.3333333333333,
+     1368.6666666666667
+    ],
+    "error_deg": null
+   },
+   {
+    "real_px": [
+     218.0,
+     982.0
+    ],
+    "error_deg": 2.0711303760887874
+   }
+  ],
+  "matched": 3,
+  "max_error_deg": 3.3963728321026765
+ },
+ "meeus_28a_python_check": {
+  "P_deg": 26.273918249209483,
+  "B0_deg": 5.987643449500747,
+  "L0_deg": 238.62963170616422
+ },
+ "coverage": {
+  "sun_hmi.jpg": 0.8059568405151367,
+  "sun_304.jpg": 0.8721370697021484
+ },
+ "inputs": [
+  {
+   "file": "20260730_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/07/30/20260730_180000_2048_HMIIF.jpg",
+   "sha256": "4dab27406ed92e7bcb353214964ce7a23a5a579464a85c7dcd72a5fbfac8eaee",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.1521666483668,
+    1024.8322403913792
+   ],
+   "radius_px": 940.0827731994673,
+   "P_deg": 10.281830194600937,
+   "B0_deg": 5.66520606198704,
+   "L0_deg": 36.75956703047268
+  },
+  {
+   "file": "20260730_175854_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/07/30/20260730_175854_2048_0304.jpg",
+   "sha256": "592192e48acc266f50dfa3e2520affb0f1a63bdfe5ec8cdca3bdb0ace0b3a6d6",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 10.281523469211436,
+   "B0_deg": 5.665148350386452,
+   "L0_deg": 36.76967059727758
+  },
+  {
+   "file": "20260731_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/07/31/20260731_180000_2048_HMIIF.jpg",
+   "sha256": "f5e1b949dff55b25223c2924a022cb18b37147cd89ea4ce9eed05f7f02921b15",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.7634168049908,
+    1023.838219189384
+   ],
+   "radius_px": 941.2525377842898,
+   "P_deg": 10.681625297487606,
+   "B0_deg": 5.739973711081037,
+   "L0_deg": 23.53331787220668
+  },
+  {
+   "file": "20260731_175818_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/07/31/20260731_175818_2048_0304.jpg",
+   "sha256": "1de10cd67caba9d733c563858afbeff57d1c2ae04ce58b1f4c3fdb6001469726",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 10.681155380532221,
+   "B0_deg": 5.7398863694869835,
+   "L0_deg": 23.548931914032437
+  },
+  {
+   "file": "20260801_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/01/20260801_180000_2048_HMIIF.jpg",
+   "sha256": "a3bd43deabbd57aecd1ec69cbba73808de4e9407b3d5dbeb9eefae87def1b5e4",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.4015570193635,
+    1024.316630009946
+   ],
+   "radius_px": 940.0048534997111,
+   "P_deg": 11.077891092748754,
+   "B0_deg": 5.813163915050098,
+   "L0_deg": 10.307548124692403
+  },
+  {
+   "file": "20260801_175854_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/01/20260801_175854_2048_0304.jpg",
+   "sha256": "f5c2d6b9541543d3ec0e3bd19c74b4eb81caea48b1770b3505a295bec2dad0fe",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 11.07758975901707,
+   "B0_deg": 5.813108613378708,
+   "L0_deg": 10.317650959128514
+  },
+  {
+   "file": "20260802_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/02/20260802_180000_2048_HMIIF.jpg",
+   "sha256": "d7e8cc971b918a72c7bcd86bd1db9e9905cd9f327393ef236c71a4a7f5164641",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.4644256863488,
+    1024.5607954014245
+   ],
+   "radius_px": 939.8016614266196,
+   "P_deg": 11.470540263309648,
+   "B0_deg": 5.884755220757876,
+   "L0_deg": 357.0822640102124
+  },
+  {
+   "file": "20260802_175830_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/02/20260802_175830_2048_0304.jpg",
+   "sha256": "d80e62a208a5b873d6289cf4a9c710b2aa5bd2d1df6a9c15b42b56911e0ec379",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 11.470133165179739,
+   "B0_deg": 5.884681485725553,
+   "L0_deg": 357.0960400920594
+  },
+  {
+   "file": "20260803_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/03/20260803_180000_2048_HMIIF.jpg",
+   "sha256": "f8c769d191f6ceb170d573c94f3a740aecbccba4757d6e91e6e3922d2c016f29",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.3579316713265,
+    1024.7862474046133
+   ],
+   "radius_px": 939.6771547770162,
+   "P_deg": 11.859487699029724,
+   "B0_deg": 5.954726525342557,
+   "L0_deg": 343.8574714214774
+  },
+  {
+   "file": "20260803_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/03/20260803_175842_2048_0304.jpg",
+   "sha256": "67d7e28aef3edb477f87adb9d79607d0b074ce11714e634a26c6a30bd4840d04",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 11.85913826035105,
+   "B0_deg": 5.954664093641351,
+   "L0_deg": 343.86941024975386
+  },
+  {
+   "file": "20260804_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/04/20260804_180000_2048_HMIIF.jpg",
+   "sha256": "2a64aace7541ed6fd7fb7a7a380df005de3c21c369b1171ddb90fe3cea929501",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.504459674462,
+    1024.1270468688422
+   ],
+   "radius_px": 939.5825988264858,
+   "P_deg": 12.24465044041835,
+   "B0_deg": 6.023057082864911,
+   "L0_deg": 330.63317592151
+  },
+  {
+   "file": "20260804_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/04/20260804_175842_2048_0304.jpg",
+   "sha256": "e9f48141d873c53de5c6618205ebdf4c42797571d5efcaca0d3f30b493d52f2d",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 12.24430445525842,
+   "B0_deg": 6.022996141641297,
+   "L0_deg": 330.64511429856066
+  },
+  {
+   "file": "20260805_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/05/20260805_180000_2048_HMIIF.jpg",
+   "sha256": "3b55ef0af40f520aebb891d6d8f95626d74c17f52e283a5c6a20e59c93659759",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.3899033050606,
+    1024.453706056931
+   ],
+   "radius_px": 939.3950216895432,
+   "P_deg": 12.625947619754239,
+   "B0_deg": 6.0897265109951215,
+   "L0_deg": 317.4093827428296
+  },
+  {
+   "file": "20260805_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/05/20260805_175842_2048_0304.jpg",
+   "sha256": "8693891835aeaf56604c855c5b4bd231d0ea4bd928dcaa88f908be49c15d2206",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 12.625605160193594,
+   "B0_deg": 6.0896670784838305,
+   "L0_deg": 317.4213206641143
+  },
+  {
+   "file": "20260806_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/06/20260806_180000_2048_HMIIF.jpg",
+   "sha256": "0b1ad644c86ef83fa0e115dc9b0aebc61b7cb1f4fa5b0b2efaa272caff140147",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.2260383868072,
+    1024.6060053816918
+   ],
+   "radius_px": 939.5502456978545,
+   "P_deg": 13.003300400062443,
+   "B0_deg": 6.154714797761777,
+   "L0_deg": 304.18609678163193
+  },
+  {
+   "file": "20260806_175818_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/06/20260806_175818_2048_0304.jpg",
+   "sha256": "9913140505c4ee6c7994a0e37cdc18736e8a3b1bacc6e0a2baf4a0cff11a614e",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 13.0028572700354,
+   "B0_deg": 6.1546390743923505,
+   "L0_deg": 304.2017073057359
+  },
+  {
+   "file": "20260807_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/07/20260807_180000_2048_HMIIF.jpg",
+   "sha256": "e9594fc43ed3afee833ce46b002dcf8f47a4cc776d397c6dfb4ea3e458277426",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.6402252399002,
+    1023.434880025552
+   ],
+   "radius_px": 939.9354697978498,
+   "P_deg": 13.376631911212037,
+   "B0_deg": 6.218002308183446,
+   "L0_deg": 290.96332262281794
+  },
+  {
+   "file": "20260807_175906_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/07/20260807_175906_2048_0304.jpg",
+   "sha256": "1b123755f2c5c81741140d89397480721282830d96b1f9a93319b32d910ad6c3",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 13.376399850631573,
+   "B0_deg": 6.217963288685719,
+   "L0_deg": 290.9715866940096
+  },
+  {
+   "file": "20260808_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/08/20260808_180000_2048_HMIIF.jpg",
+   "sha256": "97281a002bb42780ec792f01d3ee6eb1698f56c0aa585772072720841c0924f0",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.0478755239864,
+    1024.3588679448892
+   ],
+   "radius_px": 940.035271810208,
+   "P_deg": 13.745867186027791,
+   "B0_deg": 6.27956979122708,
+   "L0_deg": 277.7410645028576
+  },
+  {
+   "file": "20260808_175906_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/08/20260808_175906_2048_0304.jpg",
+   "sha256": "66611bf490319cf0e63522bab595898bb77aa468b207d0ae8652095e1d94686f",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 13.745637708620775,
+   "B0_deg": 6.279531852677348,
+   "L0_deg": 277.7493282502983
+  },
+  {
+   "file": "20260809_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/09/20260809_180000_2048_HMIIF.jpg",
+   "sha256": "0fc6c40485960af9750389ad5e021086e417088b6a6eef3b4431b47414a82640",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.2605253564177,
+    1023.8572631172592
+   ],
+   "radius_px": 940.1146900265036,
+   "P_deg": 14.110933093186322,
+   "B0_deg": 6.339398386485386,
+   "L0_deg": 264.51932633598335
+  },
+  {
+   "file": "20260809_175830_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/09/20260809_175830_2048_0304.jpg",
+   "sha256": "edbf2ccd5fec85a252748b3a5ea5237b21743df2157fb0d72c18649b5a18cb44",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 14.11055501040331,
+   "B0_deg": 6.339336976199753,
+   "L0_deg": 264.533098707092
+  },
+  {
+   "file": "20260810_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/10/20260810_180000_2048_HMIIF.jpg",
+   "sha256": "ceb62d9c369fed355808a4510813131e3454aedf6457a056d8fd4276b0d06f39",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.0515839940051,
+    1024.781383908512
+   ],
+   "radius_px": 940.9884184392674,
+   "P_deg": 14.471758269811472,
+   "B0_deg": 6.397469631025709,
+   "L0_deg": 251.29811170930043
+  },
+  {
+   "file": "20260810_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/10/20260810_175842_2048_0304.jpg",
+   "sha256": "d588afd17fcf672ff3f47129d0ef48bcf59c686b4e1f36fdb98de92b721cb7f6",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 14.471434458336034,
+   "B0_deg": 6.397418003574845,
+   "L0_deg": 251.31004729366396
+  },
+  {
+   "file": "20260811_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/11/20260811_180000_2048_HMIIF.jpg",
+   "sha256": "20d584d940c28acd9e8947c9018ce04eb8f9675841fd9f8dd053e51346e7539a",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.7855517414378,
+    1024.229716909118
+   ],
+   "radius_px": 941.7382210728823,
+   "P_deg": 14.828273052955058,
+   "B0_deg": 6.453765466220267,
+   "L0_deg": 238.07742388325278
+  },
+  {
+   "file": "20260811_175930_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/11/20260811_175930_2048_0304.jpg",
+   "sha256": "fdb591f9f022bf453c012f72e196bf2b6ed982a4704c5867823efc56803e5b23",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 14.82815001909682,
+   "B0_deg": 6.453746229233873,
+   "L0_deg": 238.08201430772897
+  },
+  {
+   "file": "20260812_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/12/20260812_180000_2048_HMIIF.jpg",
+   "sha256": "4825deffdecc3a3570033ed477ee00299ea0e5b7acff192f00021429d0473054",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.4958392753983,
+    1024.3903365937524
+   ],
+   "radius_px": 942.5416525117763,
+   "P_deg": 15.180409410568776,
+   "B0_deg": 6.508268244611287,
+   "L0_deg": 224.85726578824688
+  },
+  {
+   "file": "20260812_175642_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/12/20260812_175642_2048_0304.jpg",
+   "sha256": "2e3244eba4b5006a667c071c389f60efb87c99b27e34cebe0834ab71a8591d6e",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 15.179607487559856,
+   "B0_deg": 6.508145405413323,
+   "L0_deg": 224.88756138365716
+  },
+  {
+   "file": "20260813_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/13/20260813_180000_2048_HMIIF.jpg",
+   "sha256": "0854742920120a9ad4aee98eba9147f95681b94c04440119cbbd47f9997771cb",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.7944700653364,
+    1024.9042375740391
+   ],
+   "radius_px": 940.9124369104921,
+   "P_deg": 15.528100871220245,
+   "B0_deg": 6.560960736654319,
+   "L0_deg": 211.6376400507288
+  },
+  {
+   "file": "20260813_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/13/20260813_175842_2048_0304.jpg",
+   "sha256": "9f43c78a09b529c8c55daa0855ee9a86ca8fff7b2cef9320357d5e40401ee341",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 15.527789007225941,
+   "B0_deg": 6.5609139885203875,
+   "L0_deg": 211.64957419701386
+  },
+  {
+   "file": "20260814_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/14/20260814_180000_2048_HMIIF.jpg",
+   "sha256": "5eca68e66e5dd5c5d77309e70eb6e2874b023a837ffc86637a7e6dc51e9a03ca",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.7364364526145,
+    1024.1439613062053
+   ],
+   "radius_px": 941.4416797092912,
+   "P_deg": 15.871282455234411,
+   "B0_deg": 6.611826137712765,
+   "L0_deg": 198.41854895895813
+  },
+  {
+   "file": "20260814_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/14/20260814_175842_2048_0304.jpg",
+   "sha256": "ed6cf7eb1e7461065ffecec4710e89cfd35e0fa8e600af6cb8d1b9eff0059ddd",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 15.870974691530376,
+   "B0_deg": 6.611781046485828,
+   "L0_deg": 198.43048262165394
+  },
+  {
+   "file": "20260815_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/15/20260815_180000_2048_HMIIF.jpg",
+   "sha256": "b3151c53284bdf77645667de5e32f546a1982eaa38dad626f3848e6594f06eb9",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.0869267984772,
+    1023.8854076540636
+   ],
+   "radius_px": 940.9110441210507,
+   "P_deg": 16.209890604218526,
+   "B0_deg": 6.660848074793588,
+   "L0_deg": 185.19999448978342
+  },
+  {
+   "file": "20260815_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/15/20260815_175842_2048_0304.jpg",
+   "sha256": "5f3d9893a979a1dcf9eeebc82969284b08f0cfdf033969a6a99493dbc1a28456",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 16.209586997563157,
+   "B0_deg": 6.6608046550580005,
+   "L0_deg": 185.21192766726017
+  },
+  {
+   "file": "20260816_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/16/20260816_180000_2048_HMIIF.jpg",
+   "sha256": "540224f51b005c7b0f80a066c0f8214aca2daac04b740f605cf9d59d2190f4e0",
+   "channel": "HMIIF",
+   "centre_px": [
+    1024.0673923527154,
+    1023.8429897458934
+   ],
+   "radius_px": 941.6752628177832,
+   "P_deg": 16.543863111617952,
+   "B0_deg": 6.708010613397545,
+   "L0_deg": 171.98197830584832
+  },
+  {
+   "file": "20260816_175854_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/16/20260816_175854_2048_0304.jpg",
+   "sha256": "9b4af6af60d5a02a1c6680b3f29efacadce979a3dab3f9b38bcabce31d8a2938",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 16.543609778498546,
+   "B0_deg": 6.707975300069285,
+   "L0_deg": 171.9920751961181
+  },
+  {
+   "file": "20260817_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/17/20260817_180000_2048_HMIIF.jpg",
+   "sha256": "7424e2a94edb8e92aa4f01191782a87010509ee5deb245a4778c6a17ddcc3ae8",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.4822593839483,
+    1024.0547435421574
+   ],
+   "radius_px": 942.3953288350366,
+   "P_deg": 16.873139053540147,
+   "B0_deg": 6.753298264328618,
+   "L0_deg": 158.76450175850186
+  },
+  {
+   "file": "20260817_175930_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/17/20260817_175930_2048_0304.jpg",
+   "sha256": "a13c4558c0ddcbc7e9e85daf9194ab48c00d5a894d22073bb591899134719540",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 16.87302554365975,
+   "B0_deg": 6.753282866592165,
+   "L0_deg": 158.76909106597304
+  },
+  {
+   "file": "20260818_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/18/20260818_180000_2048_HMIIF.jpg",
+   "sha256": "69388999cf2c1c4b5c859fd64e74601f47756c888e176c7c739b7050fc776614",
+   "channel": "HMIIF",
+   "centre_px": [
+    1022.9049020790372,
+    1024.835060772045
+   ],
+   "radius_px": 942.5979373998656,
+   "P_deg": 17.197658720341092,
+   "B0_deg": 6.796695990501101,
+   "L0_deg": 145.54756588547025
+  },
+  {
+   "file": "20260818_175830_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/18/20260818_175830_2048_0304.jpg",
+   "sha256": "692a0c0e1feee27ba590b6384b489a294ecf6465eda38cde0c405db615ee322d",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 17.197323174093352,
+   "B0_deg": 6.796651772944496,
+   "L0_deg": 145.5613332442008
+  },
+  {
+   "file": "20260819_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/19/20260819_180000_2048_HMIIF.jpg",
+   "sha256": "925a327dba65d50b4af35a3cb927279dc3983277627573a34afd9f81ed1bb80f",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.841278452634,
+    1024.30816130389
+   ],
+   "radius_px": 943.0200332626538,
+   "P_deg": 17.517363548240006,
+   "B0_deg": 6.838189213617996,
+   "L0_deg": 132.33117143902928
+  },
+  {
+   "file": "20260819_175942_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/19/20260819_175942_2048_0304.jpg",
+   "sha256": "36edff9e8f62e77057786177ec577b6fd562fd07e8284007bbfa2a98ade68d19",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 17.51729744858236,
+   "B0_deg": 6.838180768537096,
+   "L0_deg": 132.33392479538452
+  },
+  {
+   "file": "20260820_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/20/20260820_180000_2048_HMIIF.jpg",
+   "sha256": "1a74c0322b4822a1fed85f408274857bc3dc709de341948be4de7fd298cbbbbb",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.7801836339875,
+    1024.5163769673761
+   ],
+   "radius_px": 943.5203042376085,
+   "P_deg": 17.832196053411703,
+   "B0_deg": 6.87776382101868,
+   "L0_deg": 119.11531885282602
+  },
+  {
+   "file": "20260820_175930_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/20/20260820_175930_2048_0304.jpg",
+   "sha256": "f1b1469fd4240d36ef72cd6c86c57f49e36b79117f0a7918ea5aab666b8ca77b",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 17.832087588734794,
+   "B0_deg": 6.877750414405702,
+   "L0_deg": 119.11990759603214
+  },
+  {
+   "file": "20260821_123000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/21/20260821_123000_2048_HMIIF.jpg",
+   "sha256": "9d5317627abd8c4cbd72b552fa9c492d2e83593ed4ab134d759f5c7edca555ce",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.2941328178243,
+    1024.0077647814799
+   ],
+   "radius_px": 944.6268377041667,
+   "P_deg": 18.071518408146993,
+   "B0_deg": 6.906951159891232,
+   "L0_deg": 108.92846907745115
+  },
+  {
+   "file": "20260821_124206_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/21/20260821_124206_2048_0304.jpg",
+   "sha256": "12fc6f6edb74596691fd8ec2eada8bcf0556c5f03a7c0bfa1bd89f6e6cb415ab",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 18.074111006791057,
+   "B0_deg": 6.90726297966407,
+   "L0_deg": 108.8174250072334
+  },
+  {
+   "file": "20260822_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/22/20260822_180000_2048_HMIIF.jpg",
+   "sha256": "ee41bb3891de4c8639bb4cc7258642f8995d42c7ae713b89d4fe7d2dc9d43a6a",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.3094355304164,
+    1024.3533656933237
+   ],
+   "radius_px": 942.5355009384925,
+   "P_deg": 18.44701916419803,
+   "B0_deg": 6.951103105895353,
+   "L0_deg": 92.68523954984266
+  },
+  {
+   "file": "20260822_175930_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/22/20260822_175930_2048_0304.jpg",
+   "sha256": "0a2f48470868bfaa364e61e81b8c55e1b7aa52e3303111c19718b26d849decfd",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 18.44691416079191,
+   "B0_deg": 6.951091050237093,
+   "L0_deg": 92.68982791691087
+  },
+  {
+   "file": "20260823_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/23/20260823_180000_2048_HMIIF.jpg",
+   "sha256": "cd2a2e99287d800f9bb8e6715197082542a544e3ffa69ce556b28a1c7980cb3a",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.8080587706023,
+    1024.111161375634
+   ],
+   "radius_px": 942.0199907502837,
+   "P_deg": 18.7468996146084,
+   "B0_deg": 6.9848419458463,
+   "L0_deg": 79.47101224865764
+  },
+  {
+   "file": "20260823_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/23/20260823_175842_2048_0304.jpg",
+   "sha256": "46053fc2da2a21e6e12d8a832e3479af88b316417fa416bf7310b31e82103d9f",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 18.746631177703243,
+   "B0_deg": 6.984812373911863,
+   "L0_deg": 79.48294152435847
+  },
+  {
+   "file": "20260824_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/24/20260824_180000_2048_HMIIF.jpg",
+   "sha256": "103a03c9995759fd15500a79fc5648c80e5e4b928489551acac2d53ae0574797",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.6686143239039,
+    1025.0588176908238
+   ],
+   "radius_px": 942.1137829630931,
+   "P_deg": 19.04168730691231,
+   "B0_deg": 7.016610508107766,
+   "L0_deg": 66.25732566788793
+  },
+  {
+   "file": "20260824_175842_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/24/20260824_175842_2048_0304.jpg",
+   "sha256": "d27dd0854715f4bf378730b84b5d0cfae8376b6ace2442af502e9d7cd86c38bc",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 19.041423491807524,
+   "B0_deg": 7.016582720257247,
+   "L0_deg": 66.26925444963854
+  },
+  {
+   "file": "20260825_180000_2048_HMIIF.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/25/20260825_180000_2048_HMIIF.jpg",
+   "sha256": "168125cc98bfb2e4d2fe055300f53ca61c38c016b4f2d373d2c4668e7d3546c9",
+   "channel": "HMIIF",
+   "centre_px": [
+    1023.5292619404465,
+    1024.05270891818
+   ],
+   "radius_px": 942.1608144428047,
+   "P_deg": 19.331329196474,
+   "B0_deg": 7.04639710719532,
+   "L0_deg": 53.04417881334666
+  },
+  {
+   "file": "20260825_175906_2048_0304.jpg",
+   "url": "https://sdo.gsfc.nasa.gov/assets/img/browse/2026/08/25/20260825_175906_2048_0304.jpg",
+   "sha256": "d2bd1dc3272b8a470a2efc5abce9ad3345df0e65c05b27d1f6a5d2972b6a3cf3",
+   "channel": "0304",
+   "centre_px": [
+    1024.0,
+    1024.0
+   ],
+   "radius_px": 806.0,
+   "P_deg": 19.331149788320868,
+   "B0_deg": 7.0463791119049874,
+   "L0_deg": 53.052436859929
+  }
+ ],
+ "outputs": {
+  "sun_hmi.jpg": {
+   "sha256": "7b811328ce0f14a61ab895ca9ebbf5a5fecdb2b614e54e3e1e56fc06cc75c892",
+   "bytes": 234956,
+   "size": [
+    2048,
+    1024
+   ]
+  },
+  "sun_304.jpg": {
+   "sha256": "dfeefc0237fa6d7f59996e929fdfb1138ec7735f804d03af10edf26475c99892",
+   "bytes": 108315,
+   "size": [
+    1024,
+    512
+   ]
+  },
+  "sun_glow.png": {
+   "sha256": "5d671dd1179e82fc6454a3c9c6e647a6baf1e370fe04c3fd86cb22fa8ce25b62",
+   "bytes": 29267,
+   "size": [
+    512,
+    512
+   ]
+  }
+ },
+ "note": "Real SDO surface of summer 2026 only; spots on other dates are illustrative. 304 A is ultraviolet in artificial colour, not what a filter shows."
+}

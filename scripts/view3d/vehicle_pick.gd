@@ -123,9 +123,23 @@ static func occludes(view, origin: Vector3, direction: Vector3, limit: float) ->
 	return _hit(view.static_root, origin, direction, limit) < limit
 
 
+## Nearest static-scenery hit distance along a ray (INF-ish limit
+## when nothing is hit): the balloon's tapped-landscape target.
+static func ray_static(view, origin: Vector3, direction: Vector3, limit: float) -> float:
+	if view == null or view.static_root == null:
+		return limit
+	return _hit(view.static_root, origin, direction, limit)
+
+
 static func _hit(node: Node3D, origin: Vector3, direction: Vector3, limit: float, shift := Transform3D.IDENTITY, skip: Node3D = null) -> float:
 	if node == skip: return limit
 	if node.get_meta("ignore_pick", false): return limit
+	# Invisible geometry never answers a ray (review P3-8): a
+	# hidden subtree is pruned by the parent's visible check
+	# below, and shadow-only casters (tunnel shadow shells) are
+	# not scenery a tap can land the balloon on.
+	if not node.visible: return limit
+	if node is GeometryInstance3D and (node as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY: return limit
 	var nearest := limit
 	if node is MeshInstance3D and node.mesh != null:
 		nearest = _mesh_hit(node.mesh, shift * node.global_transform, origin, direction, nearest)

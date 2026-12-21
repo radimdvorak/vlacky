@@ -422,6 +422,177 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 	check.call(polar["sunset_jd_utc"] != null and polar["sunrise_jd_utc"] != null
 	 and float(polar["sunset_jd_utc"]) < float(polar["sunrise_jd_utc"]),
 		"Polar tangent summary: first set precedes first rise, both present")
+	# Eclipse of 2026-08-12 at the default place (49N 16E): the
+	# topocentric Sun-Moon separation follows the reference table
+	# (UTC instants) within 0.02 deg, and the best instant (largest
+	# coverage at apparent Sun altitude >= 2 deg) lands near 18:00.
+	var eclipse_table := [
+		[17, 30, 0.447, 6.6], [17, 45, 0.298, 4.3], [17, 55, 0.199, 2.8],
+		[18, 0, 0.152, 2.1], [18, 5, 0.108, 1.4], [18, 10, 0.075, 0.7],
+	]
+	for row in eclipse_table:
+		var jd_e := SkyMath.julian_date(2026, 8, 12, int(row[0]), int(row[1]), 0.0, 0)
+		var sun_e := SunMoon.sun_state(jd_e, 49.0, 16.0)
+		var moon_e := SunMoon.moon_state(jd_e, 49.0, 16.0)
+		var sep_e := rad_to_deg((sun_e["dir"] as Vector3).normalized().angle_to((moon_e["dir"] as Vector3).normalized()))
+		check.call(absf(sep_e - float(row[2])) <= 0.02,
+			"Eclipse separation at %02d:%02d UTC matches the table within 0.02 deg (got %.3f)" % [int(row[0]), int(row[1]), sep_e])
+		check.call(absf(float(sun_e["alt_apparent_deg"]) - float(row[3])) <= 0.3,
+			"Eclipse Sun apparent altitude at %02d:%02d UTC matches the table (got %.2f)" % [int(row[0]), int(row[1]), float(sun_e["alt_apparent_deg"])])
+	var best_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(49.0, 16.0)
+	var fields_e := SkyMath.calendar_from_julian_date(float(best_eclipse.get("jd_utc", NAN)))
+	check.call(bool(best_eclipse.get("visible", false)), "Eclipse overlaps the Sun at its best instant at 49N 16E")
+	check.call(float(best_eclipse.get("sun_alt_apparent_deg", -90.0)) >= 2.0,
+		"Eclipse best instant keeps the Sun at apparent altitude >= 2 deg")
+	check.call(int(fields_e["hour"]) == 17 and int(fields_e["minute"]) >= 50 or int(fields_e["hour"]) == 18,
+		"Eclipse best instant lands near 18:00 UTC (got %02d:%02d)" % [int(fields_e["hour"]), int(fields_e["minute"])])
+	var aus_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(-25.0, 133.0)
+	check.call(not bool(aus_eclipse.get("visible", false)), "Eclipse is not visible from central Australia (button hidden)")
+	# Narrowed search (review P3-9): same optimum as the former
+	# full-day scan (the 49N winner sits on the 2 deg gate
+	# boundary), both sides of the gate, Reykjavik's high-Sun
+	# totality, and the shared jump eligibility (P2-2/P2-3).
+	check.call(absf(float(best_eclipse["jd_utc"]) - 2461265.25034718) <= 30.0 / 86400.0,
+		"Narrowed eclipse search finds the same 49N best instant (got jd %.5f)" % float(best_eclipse["jd_utc"]))
+	check.call(absf(float(best_eclipse["sun_alt_apparent_deg"]) - 2.0) <= 0.05,
+		"49N best instant sits on the 2 deg apparent-altitude gate (alt %.3f)" % float(best_eclipse["sun_alt_apparent_deg"]))
+	var gated_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(49.0, 16.0, 6.0)
+	check.call(bool(gated_eclipse.get("visible", false)) and float(gated_eclipse["sun_alt_apparent_deg"]) >= 6.0,
+		"A stricter altitude gate moves the 49N best instant up (alt %.2f)" % float(gated_eclipse.get("sun_alt_apparent_deg", -90.0)))
+	var barred_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(49.0, 16.0, 80.0)
+	check.call(not bool(barred_eclipse.get("visible", false)) and not is_finite(float(barred_eclipse.get("jd_utc", NAN))),
+		"An unreachable altitude gate yields no eclipse candidate")
+	var equator_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(0.0, 0.0)
+	check.call(is_finite(float(equator_eclipse.get("jd_utc", NAN))) and float(equator_eclipse["sun_alt_apparent_deg"]) >= 2.0 and float(equator_eclipse["sun_alt_apparent_deg"]) < 2.05,
+		"Grazing place (0N 0E) best instant sits just over the 2 deg gate (alt %.3f)" % float(equator_eclipse.get("sun_alt_apparent_deg", -90.0)))
+	# Totality edge: where the Moon would swallow the Sun
+	# whole, the best instant steps to just before totality so
+	# a thin crescent (5-8% of the Sun's diameter) still shows
+	# instead of a black eyepiece. Partial places are untouched.
+	var crescent_of := func(e: Dictionary) -> float:
+		var sr := float(e["sun_radius_deg"])
+		return (float(e["separation_deg"]) - (float(e["moon_radius_deg"]) - sr)) / maxf(0.0001, 2.0 * sr)
+	var reyk_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(64.15, -21.94)
+	var reyk_frac: float = crescent_of.call(reyk_eclipse)
+	check.call(bool(reyk_eclipse.get("visible", false)) and float(reyk_eclipse["sun_alt_apparent_deg"]) > 20.0 and reyk_frac >= 0.05 and reyk_frac <= 0.08,
+		"Reykjavik best leaves a 5-8%% crescent before totality (frac %.3f, alt %.1f, sep %.3f)" % [reyk_frac, float(reyk_eclipse.get("sun_alt_apparent_deg", -90.0)), float(reyk_eclipse.get("separation_deg", 9.0))])
+	var coruna_eclipse: Dictionary = SunMoon.eclipse_2026_08_12_best(43.37, -8.40)
+	var coruna_frac: float = crescent_of.call(coruna_eclipse)
+	check.call(bool(coruna_eclipse.get("visible", false)) and coruna_frac >= 0.05 and coruna_frac <= 0.08 and float(coruna_eclipse["sun_alt_apparent_deg"]) >= 2.0,
+		"A Coruna best leaves a 5-8%% crescent before totality (frac %.3f, alt %.1f)" % [coruna_frac, float(coruna_eclipse.get("sun_alt_apparent_deg", -90.0))])
+	check.call(crescent_of.call(best_eclipse) > 0.08,
+		"Default place keeps its partial-eclipse best instant untouched (crescent %.1f%%)" % (100.0 * crescent_of.call(best_eclipse)))
+	# The <5 ms search-time limit is a hardware-dependent timing
+	# check and lives in tests/perf_timing_test.gd (Performance
+	# profile), per docs/dev/testing.md.
+	var reyk_jd := float(reyk_eclipse["jd_utc"])
+	check.call(SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", false, true, 0.0, [2026, 8, 1]),
+		"Eclipse jump eligible at Reykjavik by day with the daytime option")
+	check.call(not SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", false, false, 0.0, [2026, 8, 1]),
+		"Eclipse jump refused by day without the daytime option")
+	check.call(not SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "fog", false, true, 0.0, [2026, 8, 1]),
+		"Eclipse jump refused under fog (clouds hide the Sun)")
+	check.call(not SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", true, true, 0.0, [2026, 8, 1]),
+		"Eclipse jump refused while paused")
+	check.call(not SunMoon.eclipse_jump_ok(reyk_jd, 64.15, -21.94, "clear", false, true, 0.0, [2100, 1, 1]),
+		"Eclipse jump refused beyond the 3660-day offset range")
+	# Solar rotation orientation (Meeus Example 28.a / 29.a):
+	# 1992 Oct 13, 0h UT gives P = +26.27, B0 = +5.99, L0 = 238.63.
+	var SolarRotation = preload("res://scripts/astronomy/solar_rotation.gd")
+	var jd_meeus := SkyMath.julian_date(1992, 10, 13, 0, 0, 0.0, 0) + 59.0 / 86400.0
+	var pb0l0: Dictionary = SolarRotation.pb0l0(jd_meeus)
+	check.call(absf(float(pb0l0["P_deg"]) - 26.27) <= 0.05,
+		"Meeus 28.a position angle P matches (got %.2f)" % float(pb0l0["P_deg"]))
+	check.call(absf(float(pb0l0["B0_deg"]) - 5.99) <= 0.05,
+		"Meeus 28.a B0 matches (got %.2f)" % float(pb0l0["B0_deg"]))
+	check.call(absf(float(pb0l0["L0_deg"]) - 238.63) <= 0.05,
+		"Meeus 28.a L0 matches (got %.2f)" % float(pb0l0["L0_deg"]))
+	# Sphere texture orientation (review): with the real pole, Sun
+	# direction and L0 of 2026-08-12 18:00 UTC, a map texel at a
+	# known Carrington lon/lat must land on the expected side of
+	# the disc (centre meridian facing the observer, lon > L0 to
+	# the right, north latitude up) - in both hemispheres, never
+	# mirrored. Local texel dir: SphereMesh UV centre (lon 180)
+	# at local -Z, u growing toward +X (the telescope's contract).
+	var SkyTelescope = preload("res://scripts/view3d/sky_telescope.gd")
+	var jd_ori := SkyMath.julian_date(2026, 8, 12, 18, 0, 0.0, 0)
+	var sun_ori: Dictionary = SunMoon.sun_state(jd_ori, 49.0, 16.0)
+	var toward_ori: Vector3 = -(sun_ori["dir"] as Vector3).normalized()
+	var j2000_basis_ori: Basis = SkyMath.j2000_to_world_basis(jd_ori, 49.0, 16.0, true)
+	var pole_ori: Vector3 = (j2000_basis_ori * SkyMath.j2000_unit_vector(deg_to_rad(float(SkyTelescope.SUN_POLE_RA_DEG)), deg_to_rad(float(SkyTelescope.SUN_POLE_DEC_DEG)))).normalized()
+	var l0_ori := float(SolarRotation.pb0l0(jd_ori).get("L0_deg", 0.0))
+	var basis_ori: Basis = SkyTelescope._sun_rotation_basis(pole_ori, toward_ori, l0_ori, 1.5)
+	var up_ori := (pole_ori - toward_ori * pole_ori.dot(toward_ori)).normalized()
+	var right_ori := up_ori.cross(toward_ori).normalized()
+	var texel_dir := func(basis_rr: Basis, lon_rr: float, lat_rr: float) -> Vector3:
+		var local_dir := Basis(Vector3(0, 1, 0), deg_to_rad(lon_rr - 180.0)) * Vector3(0.0, sin(deg_to_rad(lat_rr)), -cos(deg_to_rad(lat_rr)))
+		return (basis_rr * local_dir).normalized()
+	# Exact centre pinning in a controlled frame: the texel at
+	# (L0, asin(toward.pole)) is the sub-observer point by
+	# construction and must face the observer exactly.
+	var pole_s := Vector3(0.2, 1.0, 0.1).normalized()
+	var toward_s := Vector3(0.3, 0.4, 1.0).normalized()
+	var basis_s: Basis = SkyTelescope._sun_rotation_basis(pole_s, toward_s, l0_ori, 1.5)
+	var sub_lat_s := rad_to_deg(asin(clampf(toward_s.dot(pole_s), -1.0, 1.0)))
+	var centre_dir: Vector3 = texel_dir.call(basis_s, l0_ori, sub_lat_s)
+	check.call(centre_dir.dot(toward_s) > 0.999,
+		"Sub-observer texel (lon=L0, lat=asin(toward.pole)) faces the observer at disc centre")
+	var west_dir: Vector3 = texel_dir.call(basis_ori, l0_ori + 30.0, 0.0)
+	var east_dir: Vector3 = texel_dir.call(basis_ori, l0_ori - 30.0, 0.0)
+	check.call(west_dir.dot(right_ori) > 0.2 and east_dir.dot(right_ori) < -0.2,
+		"Map longitudes are not mirrored (lon>L0 lands right, lon<L0 lands left)")
+	var north_dir: Vector3 = texel_dir.call(basis_ori, l0_ori, 25.0)
+	var south_dir: Vector3 = texel_dir.call(basis_ori, l0_ori, -25.0)
+	check.call(north_dir.dot(up_ori) > 0.2 and south_dir.dot(up_ori) < -0.2,
+		"Map latitudes keep their hemisphere (north up, south down)")
+	# Committed Sun map sanity (Stage C acceptance): no black or
+	# caption rows, no false latitude gradient (row medians,
+	# spots excluded, within 4%), hue stable across latitudes.
+	var hmi_img := Image.new()
+	hmi_img.load_jpg_from_buffer(FileAccess.get_file_as_bytes("res://data/astronomy/telescope/sun_hmi.jpg"))
+	var hmi_med_min := INF
+	var hmi_med_max := 0.0
+	var hue_min := INF
+	var hue_max := 0.0
+	for yy in range(0, hmi_img.get_height(), 8):
+		var lums: Array = []
+		var reds: Array = []
+		var blues: Array = []
+		for xx in range(0, hmi_img.get_width(), 4):
+			var px := hmi_img.get_pixel(xx, yy)
+			lums.append((px.r + px.g + px.b) / 3.0)
+			reds.append(px.r)
+			blues.append(px.b)
+		lums.sort()
+		reds.sort()
+		blues.sort()
+		var med: float = lums[lums.size() / 2]
+		hmi_med_min = minf(hmi_med_min, med)
+		hmi_med_max = maxf(hmi_med_max, med)
+		var hue: float = reds[reds.size() / 2] / maxf(blues[blues.size() / 2], 0.01)
+		hue_min = minf(hue_min, hue)
+		hue_max = maxf(hue_max, hue)
+	check.call(hmi_med_min > 0.05 and hmi_med_max / maxf(hmi_med_min, 0.001) <= 1.08,
+		"HMI map has no black rows or latitude gradient (median ratio %.3f)" % (hmi_med_max / maxf(hmi_med_min, 0.001)))
+	check.call(hue_max / maxf(hue_min, 0.001) <= 1.10,
+		"HMI map hue is stable across latitudes (ratio %.3f)" % (hue_max / maxf(hue_min, 0.001)))
+	var img304 := Image.new()
+	img304.load_jpg_from_buffer(FileAccess.get_file_as_bytes("res://data/astronomy/telescope/sun_304.jpg"))
+	var row304_ok := true
+	for yy in range(0, img304.get_height(), 4):
+		var black := 0
+		var total := 0
+		var red_sum := 0.0
+		for xx in range(0, img304.get_width(), 4):
+			var px2 := img304.get_pixel(xx, yy)
+			total += 1
+			red_sum += px2.r
+			if px2.r < 0.04 and px2.g < 0.04 and px2.b < 0.04:
+				black += 1
+		if red_sum / float(total) < 0.05 or float(black) / float(total) > 0.5:
+			row304_ok = false
+			break
+	check.call(row304_ok, "304 map has no black third and no caption rows")
 
 
 

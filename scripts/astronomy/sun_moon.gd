@@ -23,6 +23,8 @@ extends RefCounted
 
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
 
 const SUPPORTED_YEAR_MIN := 1900
 const SUPPORTED_YEAR_MAX := 2100
@@ -886,3 +888,257 @@ static func moon_events(year: int, month: int, day: int, lat_deg: float, lon_deg
 		"rises_jd_utc": crossings["rises"], "sets_jd_utc": crossings["sets"],
 		"day_start_jd_utc": window["start_jd_utc"], "day_end_jd_utc": window["end_jd_utc"],
 	}
+
+
+## Best instant of the total solar eclipse of 2026-08-12 at a place:
+## the UTC instant that day with the smallest topocentric Sun-Moon
+## centre separation while the Sun's apparent altitude is at least
+## `min_alt_deg`. Pure and deterministic, so callers compute it
+## once and cache it. `visible` is true when the discs actually
+## overlap at the winning instant (separation below the sum of
+## the topocentric semidiameters). Keys: jd_utc, separation_deg,
+## sun_alt_deg (true geometric), sun_alt_apparent_deg, sun_rising,
+## sun_radius_deg, moon_radius_deg, visible.
+##
+## Search shape (review P3-9): the conjunction peaks near 18:00
+## UTC and topocentric parallax shifts any place's closest
+## approach by at most ~2 h, so no overlapping discs can occur
+## outside a generous 08:00-24:00 UTC window. A coarse Sun-only
+## pass (30-min steps) finds the spans with the Sun up enough -
+## expanded by one step each side, plus the fixed 16:30-19:30 UTC
+## conjunction core so a grazing pass can never be missed - and
+## the Moon is only sampled inside those spans (30-min steps,
+## capped count, altitude gated exactly per candidate), then the
+## winner is refined by golden-section search on the separation
+## (unimodal in time) to a few seconds. Measured on PC this is a
+## few milliseconds (the former full-day scan was ~50-65 ms).
+static func eclipse_2026_08_12_best(lat_deg: float, lon_deg: float, min_alt_deg := 2.0) -> Dictionary:
+	var lat := clampf(lat_deg, -90.0, 90.0)
+	var win_start := SkyMath.julian_date(2026, 8, 12, 8, 0, 0.0, 0)
+	var win_end := SkyMath.julian_date(2026, 8, 13, 0, 0, 0.0, 0)
+	var sun_step := 1800.0 / 86400.0
+	var spans: Array = [[SkyMath.julian_date(2026, 8, 12, 16, 30, 0.0, 0.0), SkyMath.julian_date(2026, 8, 12, 19, 30, 0.0, 0.0)]]
+	var run_start := NAN
+	var t := win_start
+	while t <= win_end + 0.000001:
+		var up := float(sun_state(t, lat, lon_deg)["alt_apparent_deg"]) >= min_alt_deg
+		if up and not is_finite(run_start):
+			run_start = t
+		if not up and is_finite(run_start):
+			spans.append([run_start - sun_step, t])
+			run_start = NAN
+		t += sun_step
+	if is_finite(run_start):
+		spans.append([run_start - sun_step, win_end])
+	spans.sort_custom(func(a: Array, b: Array) -> bool: return float(a[0]) < float(b[0]))
+	var merged: Array = []
+	var total_span_days := 0.0
+	for sp in spans:
+		var s0 := clampf(float((sp as Array)[0]), win_start, win_end)
+		var s1 := clampf(float((sp as Array)[1]), win_start, win_end)
+		if s1 < s0:
+			continue
+		if not merged.is_empty() and s0 <= float((merged.back() as Array)[1]):
+			var last: Array = merged.back()
+			last[1] = maxf(float(last[1]), s1)
+		else:
+			merged.append([s0, s1])
+	for sp in merged:
+		total_span_days += float((sp as Array)[1]) - float((sp as Array)[0])
+	var best_jd := NAN
+	var best_sep := INF
+	var coarse_step := maxf(1800.0 / 86400.0, total_span_days / 8.0)
+	for sp in merged:
+		var tt := float((sp as Array)[0])
+		while tt <= float((sp as Array)[1]) + 0.000001:
+			var cand := _eclipse_candidate(tt, lat, lon_deg, min_alt_deg)
+			if not cand.is_empty() and float(cand["separation_deg"]) < best_sep:
+				best_sep = float(cand["separation_deg"])
+				best_jd = tt
+			tt += coarse_step
+	if not is_finite(best_jd):
+		return {"visible": false, "jd_utc": NAN, "separation_deg": INF}
+	# Golden-section refine on the RAW (ungated) separation: it is
+	# smooth and unimodal in time, unlike the altitude-gated one
+	# (a hard wall where the Sun drops below the gate - 49N's
+	# winner sits right on it). The gated optimum is then either
+	# the raw minimum (when it passes the gate) or the gate
+	# boundary nearest it, found by bisection against the coarse
+	# winner (valid by construction) - both are compared gated.
+	var lo := best_jd - coarse_step
+	var hi := best_jd + coarse_step
+	var gr := (sqrt(5.0) - 1.0) * 0.5
+	var x1 := hi - gr * (hi - lo)
+	var x2 := lo + gr * (hi - lo)
+	var f1 := _eclipse_sep_raw(x1, lat, lon_deg)
+	var f2 := _eclipse_sep_raw(x2, lat, lon_deg)
+	for i in 12:
+		if f1 > f2:
+			lo = x1
+			x1 = x2
+			f1 = f2
+			x2 = lo + gr * (hi - lo)
+			f2 = _eclipse_sep_raw(x2, lat, lon_deg)
+		else:
+			hi = x2
+			x2 = x1
+			f2 = f1
+			x1 = hi - gr * (hi - lo)
+			f1 = _eclipse_sep_raw(x1, lat, lon_deg)
+	var t_star := (lo + hi) * 0.5
+	var candf := _eclipse_candidate(t_star, lat, lon_deg, min_alt_deg)
+	if not candf.is_empty() and float(candf["separation_deg"]) < best_sep:
+		best_sep = float(candf["separation_deg"])
+		best_jd = t_star
+	elif float(sun_state(t_star, lat, lon_deg)["alt_apparent_deg"]) < min_alt_deg:
+		# Raw minimum sits past the gate wall: the gated optimum
+		# is on the boundary between it and the coarse winner.
+		var valid_jd := best_jd
+		var invalid_jd := t_star
+		for i in 10:
+			var mid := (valid_jd + invalid_jd) * 0.5
+			if float(sun_state(mid, lat, lon_deg)["alt_apparent_deg"]) >= min_alt_deg:
+				valid_jd = mid
+			else:
+				invalid_jd = mid
+		var candb := _eclipse_candidate(valid_jd, lat, lon_deg, min_alt_deg)
+		if not candb.is_empty() and float(candb["separation_deg"]) < best_sep:
+			best_sep = float(candb["separation_deg"])
+			best_jd = valid_jd
+	# Totality would leave a black eyepiece (the Moon disc
+	# swallows the Sun whole): where the gated winner covers
+	# the Sun completely or nearly so (visible crescent under
+	# 5% of the Sun's diameter), step to just BEFORE totality
+	# instead - the instant a thin crescent of about 6.5% of
+	# the diameter still shows - so the child actually sees the
+	# bitten Sun. When that instant fails the altitude gate,
+	# the matching instant just after totality is taken.
+	# Partial-eclipse places keep the winner untouched.
+	var win_sun := sun_state(best_jd, lat, lon_deg)
+	var win_moon := moon_state(best_jd, lat, lon_deg)
+	var win_sun_r := float(win_sun["angular_diameter_deg"]) * 0.5
+	var win_moon_r := float(win_moon["semidiameter_deg"])
+	var crescent_frac := (best_sep - (win_moon_r - win_sun_r)) / maxf(0.0001, 2.0 * win_sun_r)
+	if crescent_frac < 0.05:
+		var target_sep := (win_moon_r - win_sun_r) + 0.065 * 2.0 * win_sun_r
+		var picked := _eclipse_crescent_edge(best_jd, target_sep, lat, lon_deg, min_alt_deg)
+		if is_finite(picked):
+			best_jd = picked
+			best_sep = _eclipse_sep_raw(best_jd, lat, lon_deg)
+	var sun := sun_state(best_jd, lat, lon_deg)
+	var moon := moon_state(best_jd, lat, lon_deg)
+	var sun_r := float(sun["angular_diameter_deg"]) * 0.5
+	var moon_r := float(moon["semidiameter_deg"])
+	var ahead := sun_state(best_jd + 240.0 / 86400.0, lat, lon_deg)
+	return {
+		"jd_utc": best_jd,
+		"separation_deg": best_sep,
+		"sun_alt_deg": float(sun["alt_deg"]),
+		"sun_alt_apparent_deg": float(sun["alt_apparent_deg"]),
+		"sun_rising": float(ahead["alt_deg"]) >= float(sun["alt_deg"]),
+		"sun_radius_deg": sun_r,
+		"moon_radius_deg": moon_r,
+		"visible": best_sep < sun_r + moon_r,
+	}
+
+
+## Instant near `peak_jd` (closest approach) where the raw
+## separation equals `target_sep` - the edge of totality with
+## a thin crescent left - on the BEFORE side first, then just
+## after. Each side brackets by 5-minute steps outward from
+## the peak, then bisects the (monotone) separation between
+## the bracketing instants. A side whose crossing instant
+## fails the altitude gate is skipped; NAN when neither side
+## works (the caller then keeps the closest-approach winner).
+static func _eclipse_crescent_edge(peak_jd: float, target_sep: float, lat_deg: float, lon_deg: float, min_alt_deg: float) -> float:
+	for side_i in 2:
+		var side := -1.0 if side_i == 0 else 1.0
+		var step := 600.0 / 86400.0
+		var near_jd := peak_jd
+		var far_jd := NAN
+		for i in 24:
+			var cand_jd := peak_jd + side * step * float(i + 1)
+			if _eclipse_sep_raw(cand_jd, lat_deg, lon_deg) >= target_sep:
+				far_jd = cand_jd
+				break
+			near_jd = cand_jd
+		if not is_finite(far_jd):
+			continue
+		var under_jd := near_jd
+		var over_jd := far_jd
+		for i in 8:
+			var mid_jd := (under_jd + over_jd) * 0.5
+			if _eclipse_sep_raw(mid_jd, lat_deg, lon_deg) >= target_sep:
+				over_jd = mid_jd
+			else:
+				under_jd = mid_jd
+		if float(sun_state(over_jd, lat_deg, lon_deg)["alt_apparent_deg"]) >= min_alt_deg:
+			return over_jd
+	return NAN
+
+
+## Raw topocentric separation at an instant (no altitude gate):
+## smooth and unimodal in time, so the golden-section refine can
+## bracket the true closest approach even past the gate wall.
+static func _eclipse_sep_raw(jd_utc: float, lat_deg: float, lon_deg: float) -> float:
+	var sun := sun_state(jd_utc, lat_deg, lon_deg)
+	var moon := moon_state(jd_utc, lat_deg, lon_deg)
+	var sun_dir: Vector3 = sun["dir"]
+	var moon_dir: Vector3 = moon["dir"]
+	return rad_to_deg(sun_dir.normalized().angle_to(moon_dir.normalized()))
+
+
+## The ONE eligibility rule for the eclipse jump (review P2-2/P2-3):
+## the atlas button's active state and the explorer's pre-commit
+## check both call this, and Main.go_to_sky_instant re-validates
+## the same generic constraints for its part. True only when the
+## whole destination works end to end: not paused, finite and
+## in-range instant (same year/offset limits Main applies), the
+## phase policy satisfied (the eclipse may pass `allow_day_phase`
+## for high-Sun totality; the good-time finder never does), and
+## the filtered Sun would actually show there (the shared
+## SkyVisibility.sun_view_ok rule on the destination weather) -
+## so a tap can never move the clock and then fail to open.
+## `offset_minutes` is the hybrid UTC offset at the instant and
+## `today_ymd` the local today [year, month, day], both from the
+## caller's SkyTime (the same values Main reads).
+static func eclipse_jump_ok(jd_utc: float, lat_deg: float, lon_deg: float, weather: String, paused: bool, allow_day_phase: bool, offset_minutes: float, today_ymd: Array) -> bool:
+	if paused or not is_finite(jd_utc):
+		return false
+	if today_ymd.size() < 3:
+		return false
+	var target_fields := SkyMath.calendar_from_julian_date(jd_utc + offset_minutes / 1440.0)
+	var target_year := int(target_fields["year"])
+	if target_year < SUPPORTED_YEAR_MIN or target_year > SUPPORTED_YEAR_MAX:
+		return false
+	var target_noon := SkyMath.julian_date(target_year, int(target_fields["month"]), int(target_fields["day"]), 12, 0, 0.0, 0)
+	var today_noon := SkyMath.julian_date(int(today_ymd[0]), int(today_ymd[1]), int(today_ymd[2]), 12, 0, 0.0, 0)
+	if absi(roundi(target_noon - today_noon)) > 3660:
+		return false
+	var sun := sun_state(jd_utc, lat_deg, lon_deg)
+	# Direction-of-travel samples only matter for the morning/
+	# evening phase split, which the daytime-enabled eclipse
+	# caller does not need (review P3-7): skip both evaluations
+	# there. The ordinary caller keeps the exact sampling.
+	var rising := true
+	if not allow_day_phase:
+		var ahead := sun_state(jd_utc + 240.0 / 86400.0, lat_deg, lon_deg)
+		var behind := sun_state(jd_utc - 240.0 / 86400.0, lat_deg, lon_deg)
+		rising = float(ahead["alt_deg"]) >= float(behind["alt_deg"])
+	var phase := DayLight.derive_phase(float(sun["alt_deg"]), rising)
+	if phase == "day" and not allow_day_phase:
+		return false
+	if phase not in DayLight.PHASES:
+		return false
+	return SkyVisibility.sun_view_ok(float(sun["alt_deg"]), weather)
+
+
+static func _eclipse_candidate(jd_utc: float, lat_deg: float, lon_deg: float, min_alt_deg: float) -> Dictionary:
+	var sun := sun_state(jd_utc, lat_deg, lon_deg)
+	if float(sun["alt_apparent_deg"]) < min_alt_deg:
+		return {}
+	var moon := moon_state(jd_utc, lat_deg, lon_deg)
+	var sun_dir: Vector3 = sun["dir"]
+	var moon_dir: Vector3 = moon["dir"]
+	var sep := rad_to_deg(sun_dir.normalized().angle_to(moon_dir.normalized()))
+	return {"separation_deg": sep}

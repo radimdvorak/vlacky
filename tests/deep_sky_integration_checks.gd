@@ -20,6 +20,7 @@ const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const PlanetLayer := preload("res://scripts/view3d/planet_layer.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
+const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
 const WorldStore := preload("res://scripts/world_store.gd")
 
 const LAT := 49.0
@@ -270,6 +271,17 @@ static func _picker_checks(check: Callable) -> void:
 	fat_moon["angular_radius_deg"] = 1.2
 	check.call(str(SkyPicker.pick(tap, [fat_moon], 60.0, 1200.0).get("id", "")) == "moon", "The Moon's disc radius counts toward the tap")
 	check.call(not fat_moon.has("score"), "Picking never mutates the input descriptors")
+	# Dusk neighbour (drawn Sun = drawn Moon): with the large
+	# drawn Sun disc at a dusk altitude, a tap on a neighbouring
+	# planet still picks the planet (body group ranks first),
+	# and a tap on the Sun disc away from any body picks the Sun.
+	var dusk_sun := _picker_desc("sun", "sun", 180.0, 5.0, -26.7)
+	dusk_sun["angular_radius_deg"] = rad_to_deg(CelestialResolver.drawn_body_radius_rad("C", 1.0))
+	var dusk_planet := _picker_desc("planet", "venus", 183.0, 5.0, -4.0)
+	check.call(str(SkyPicker.pick(_picker_dir(183.0, 5.0), [dusk_sun, dusk_planet], 60.0, 1200.0).get("id", "")) == "venus",
+		"Dusk tap on the planet beside the drawn Sun picks the planet")
+	check.call(str(SkyPicker.pick(_picker_dir(179.2, 5.0), [dusk_sun, dusk_planet], 60.0, 1200.0).get("id", "")) == "sun",
+		"Dusk tap on the drawn Sun disc away from the planet picks the Sun")
 	# Constellations rank below points and need a radius to be reachable.
 	var area := _picker_desc("constellation", "ori", 104.0, 40.0, 0.0)
 	area["angular_radius_deg"] = 6.0

@@ -19,10 +19,17 @@ extends Node
 ##   mark it, and the orientation still follows the sky (the
 ##   projected pole / celestial north on screen).
 ##
-## The Sun is never drawn here: aim within SUN_BLOCK_DEG of it
-## (while it is drawn at all, i.e. above -2 degrees) and the
+## The Sun is never drawn unfiltered: aim within SUN_BLOCK_DEG of
+## it (while it is drawn at all, i.e. above -2 degrees) and the
 ## eyepiece iris closes on a "closed shutter, no sun" symbol; with
-## voice on, the safety sentence plays once.
+## voice on, the safety sentence plays once. The only way in is
+## the solar filter: the closed iris offers one large picture
+## button, the dark filter visibly slides over the opening, and
+## only then does the eyepiece show the filtered Sun (a textured
+## sphere at its true angular size, black surroundings, the
+## Moon's silhouette where it overlaps). Every other path keeps
+## stripping the Sun as a target, and the iris rule itself never
+## changes.
 ##
 ## Back steps one level at a time: detail -> real view ->
 ## observing -> landscape (SkyExplorer.handle_go_back).
@@ -39,6 +46,7 @@ extends Node
 ## directions of date are re-rotated every frame, so placement is
 ## per frame while the heavy work runs at most every REFRESH_MSEC.
 
+const Probe := preload("res://scripts/cpu_probe.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
@@ -48,6 +56,7 @@ const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const StarCatalog := preload("res://scripts/astronomy/star_catalog.gd")
 const SkyVisibility := preload("res://scripts/astronomy/sky_visibility.gd")
+const SolarRotation := preload("res://scripts/astronomy/solar_rotation.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 ## Loaded lazily, only when the shader path is built.
 const PLANET_SHADER_PATH := "res://scripts/view3d/telescope_planet.gdshader"
@@ -72,6 +81,15 @@ const MOON_DOT_RADIUS := 165.0
 ## Faint stars sit between the Moon (0.98 of the sky radius) and
 ## the star sphere (1.0), so the Moon covers them.
 const FAINT_RADIUS_FACTOR := 0.99
+## Filtered-Sun zoom: pinch narrows the true field until the
+## disc fills most of the eyepiece (0.53 deg disc at 0.65 deg field).
+const SOLAR_FIELD_MIN_DEG := 0.65
+## Seconds the dark filter takes to slide over the opening.
+const FILTER_SLIDE_SECONDS := 0.9
+## Per-step cap on the slide delta (review P3-10): a long frame
+## after focus loss must never skip the visible slide - the
+## filter is always seen travelling, in bounded steps.
+const FILTER_STEP_MAX_SECONDS := 0.05
 const DETAIL_DIST := 3.0
 ## Detail moons ride slightly in front of the disc (scaled toward
 ## the camera so their screen position is unchanged).
@@ -96,6 +114,23 @@ const TEXTURE_PATHS := {
 	"neptune": "res://data/astronomy/telescope/neptune.png",
 }
 const RING_TEXTURE_PATH := "res://data/astronomy/telescope/saturn_ring.png"
+## Real SDO surface maps (Stage C, tools/astronomy/build_sun_maps.py):
+## summer-2026 white light + 304 A, Carrington equirectangular.
+## Honesty: one real surface from summer 2026 - on other dates the
+## spots are illustrative, never "today's".
+const SUN_HMI_PATH := "res://data/astronomy/telescope/sun_hmi.jpg"
+const SUN_304_PATH := "res://data/astronomy/telescope/sun_304.jpg"
+const SUN_GLOW_PATH := "res://data/astronomy/telescope/sun_glow.png"
+const MOON_PATH := "res://data/astronomy/telescope/moon.png"
+const SOLAR_LIMB := "solar_limb"
+const SOLAR_SILHOUETTE := "solar_silhouette"
+const SOLAR_FALLBACK := "solar_fallback"
+# Required white-light images first, optional detail images afterwards.
+const SOLAR_UPLOAD_ORDER := [SUN_HMI_PATH, SOLAR_FALLBACK, SOLAR_LIMB,
+	SOLAR_SILHOUETTE, SUN_304_PATH, SUN_GLOW_PATH]
+## Sun rotation pole (J2000 RA/Dec of the solar north pole axis).
+const SUN_POLE_RA_DEG := 286.13
+const SUN_POLE_DEC_DEG := 63.87
 ## Uranus/Neptune true discs are ~1 px, so the true view also draws
 ## each as a soft star-like point in its own tint (only these two; the
 ## other five keep their exact true-size look). Diameters below are
@@ -138,6 +173,20 @@ var detail_body := ""
 var detail_frac := DETAIL_FRAC_DEFAULT
 ## Picked descriptor id followed live ("" = free aim at centre).
 var target_id := ""
+## Solar filter state: "off" (iris rule applies, button offered),
+## "sliding" (the filter disc travels over the opening), "on"
+## (filtered Sun shown). Only "on" ever draws the Sun.
+var filter_state := "off"
+var _filter_slide := 0.0
+## Saved WorldView environment background while the filtered view
+## forces it black; restored on EVERY way out (close/teardown).
+var _solar_bg_saved := false
+var _saved_bg_mode := -1
+var _saved_bg_color := Color.BLACK
+## The exact Environment captured on blacken (review P2-1): the
+## restore goes back onto this instance while it is still valid,
+## never onto whatever the view happens to hold later.
+var _saved_env: Environment = null
 ## Measured wall time of the first (cold) open, ms; -1 until then.
 var first_open_msec := -1
 ## Diagnostics: full ephemeris evaluations and faint-cone rebuilds.
@@ -148,8 +197,17 @@ var _explorer: Node
 var _pre_detail_target_id := ""
 var _prev_fov_deg := 60.0
 var _prev_moon_multiplier := 1.0
+## True while the suppression applied by open() (flags, Moon
+## texture + multiplier, star pixel size) still needs undoing;
+## the shared exit cleanup restores exactly what was applied
+## and nothing when the telescope never opened (review P2-3).
+var _sky_suppression_applied := false
 var _built := false
 var _built_kind := ""
+## Planet/Moon content (discs, rings, dots, faint stars, detail
+## rig) builds lazily on the first planet open, not with the
+## solar rig - see _ensure_planet_content.
+var _planet_content_ready := false
 var _planet_shader: Shader
 var _ring_shader: Shader
 var _ring_tex: Texture2D
@@ -161,6 +219,41 @@ var _ring_far: MeshInstance3D
 var _ring_near: MeshInstance3D
 var _moon_dots: Array = []  # Galilean moons, real view
 var _outer_dots: Dictionary = {}  # Uranus/Neptune star-like points, real view
+var _solar_disc: MeshInstance3D
+var _solar_limb: MeshInstance3D
+var _solar_moon_disc: MeshInstance3D
+var _solar_mat: StandardMaterial3D
+var _solar_limb_mat: StandardMaterial3D
+var _solar_moon_mat: StandardMaterial3D
+var _solar_tex: Texture2D
+var _solar_304_tex: Texture2D
+var _solar_glow_tex: Texture2D
+var _solar_moon_tex: Texture2D
+var _solar_limb_tex: Texture2D
+var _asset_jobs: Dictionary[String, int] = {}
+var _asset_failures: Dictionary[String, bool] = {}
+var _planet_textures: Dictionary[String, Texture2D] = {}
+var _last_upload_frame := -1
+var _last_warmup_frame := -1
+
+## Big-picture (304 A) solar detail on the camera rig.
+var solar_detail_active := false
+var _solar_detail_frac := DETAIL_FRAC_DEFAULT
+var _solar_detail_root: Node3D
+var _solar_detail_disc: MeshInstance3D
+var _solar_glow_quad: MeshInstance3D
+var _solar_304_mat: StandardMaterial3D
+var _solar_glow_mat: StandardMaterial3D
+## First-draw warm-up for the solar materials: on the A7 the first
+## draw of each solar surface (HMI at filter-on, 304+glow at the
+## toggle) stalls about 0.5 s uploading its 2048x1024 map and
+## compiling its program variant. One throwaway subpixel draw per
+## material during the iris/slide frames moves that cost off the
+## child's tap moments. `_solar_warm_stage` counts completed
+## stages (0..5); it re-arms on every build.
+var _warm_disc: MeshInstance3D
+var _warm_quad: MeshInstance3D
+var _solar_warm_stage := 0
 var _detail_root: Node3D
 var _detail_disc: MeshInstance3D
 var _detail_ring_far: MeshInstance3D
@@ -187,6 +280,8 @@ var _eph_lon := 0.0
 var _eph_planets: Dictionary = {}
 var _eph_discs: Dictionary = {}
 var _eph_jup: Dictionary = {}
+var _eph_sun: Dictionary = {}
+var _eph_moon: Dictionary = {}
 ## Bodies the planet layer currently reports visible (5 Hz).
 var _visible_bodies: Dictionary = {}
 ## Per-frame bases: equator of date -> world and J2000 -> world.
@@ -204,6 +299,8 @@ var _mask_indices := PackedInt32Array()
 var _touches: Dictionary = {}
 var _press_at_back := false
 var _press_at_toggle := false
+var _press_at_filter := false
+var _press_at_solar_toggle := false
 var _press_toggle_body := ""
 ## True when the detail was opened straight from the atlas (one Back
 ## then leaves the telescope to the sky/atlas, no stop at the dot);
@@ -214,6 +311,60 @@ var _tap_possible := false
 var _pinch_span := 0.0
 var _last_drag_msec := 0
 var _dragging := false
+
+
+## The tree owns pool task IDs even after the explorer/view is freed. Each
+## callable only captures its own result and a static CPU producer. The
+## main thread never reads the result or joins until the pool reports done.
+class AssetJobs extends RefCounted:
+	class Result extends RefCounted:
+		var value: Variant
+
+	var _results: Dictionary[int, Result] = {}
+	var _abandoned: Array[int] = []
+
+	static func of(tree: SceneTree) -> AssetJobs:
+		if tree.has_meta(&"_telescope_asset_jobs"):
+			return tree.get_meta(&"_telescope_asset_jobs") as AssetJobs
+		var owner := AssetJobs.new()
+		tree.set_meta(&"_telescope_asset_jobs", owner)
+		return owner
+
+	# The SceneTree keeps this owner until shutdown. At that point no
+	# future process_frame can reap the remaining tasks.
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			for id in _results:
+				WorkerThreadPool.wait_for_task_completion(id)
+
+	func start(producer: Callable) -> int:
+		var result := Result.new()
+		var id := WorkerThreadPool.add_task(func() -> void: result.value = producer.call())
+		_results[id] = result
+		return id
+
+	func take_completed(id: int) -> Result:
+		if not WorkerThreadPool.is_task_completed(id):
+			return null
+		WorkerThreadPool.wait_for_task_completion(id)
+		var result: Result = _results[id]
+		_results.erase(id)
+		return result
+
+	func abandon(tree: SceneTree, ids: Array) -> void:
+		if ids.is_empty():
+			return
+		_abandoned.append_array(ids)
+		if not tree.process_frame.is_connected(_reap):
+			tree.process_frame.connect(_reap.bind(tree))
+
+	func _reap(tree: SceneTree) -> void:
+		for i in range(_abandoned.size() - 1, -1, -1):
+			var id := _abandoned[i]
+			if take_completed(id) != null:
+				_abandoned.remove_at(i)
+		if _abandoned.is_empty():
+			tree.process_frame.disconnect(_reap)
 
 
 func _init(explorer: Node) -> void:
@@ -245,6 +396,10 @@ func snapshot() -> Dictionary:
 		"outer_point_visible_in_eyepiece": outer_visible and outer_inside,
 		"detail_extent_frac": detail_extent_frac() if detail_active else 0.0,
 		"target_id": target_id,
+		"filter_state": filter_state,
+		"solar_on": filter_state == "on",
+		"solar_warmup_stage": _solar_warm_stage,
+		"solar_detail": solar_detail_active,
 		"sun_blocked": _sun_blocked,
 		"faint_stars": _faint_descriptors.size(),
 		"first_open_msec": first_open_msec,
@@ -266,7 +421,20 @@ func eyepiece_texture() -> Texture2D:
 
 
 func _sky():
-	return _explorer._vm.view.astronomical_sky if _explorer != null and _explorer._vm != null and _explorer._vm.view != null else null
+	# Every hop validated (review P2-3): during disposal the
+	# explorer, the view mode or the view itself can already be
+	# freed while the telescope still asks - a freed hop reads
+	# as "no sky", never as an error.
+	if _explorer == null or not is_instance_valid(_explorer):
+		return null
+	var vm = _explorer._vm
+	if vm == null or not is_instance_valid(vm):
+		return null
+	var view = vm.view
+	if view == null or not is_instance_valid(view):
+		return null
+	var sky = view.astronomical_sky
+	return sky if sky != null and is_instance_valid(sky) else null
 
 
 func _state():
@@ -322,10 +490,18 @@ func field_for_vfov(vfov: float) -> float:
 
 ## Opens the telescope on the explorer's current aim. With a live
 ## selection the telescope locks onto it and follows it; without,
-## it aims at the view centre. The first open builds everything
-## (measured into first_open_msec): catalogs, textures, nodes.
+## it aims at the view centre. Content is built only when the
+## corresponding view needs it.
 ## Every open starts at the default field and detail size.
 func open(target_override := "", field_override := -1.0) -> bool:
+	var desired := target_override
+	if desired.is_empty() and _explorer != null:
+		desired = str(_explorer.selected.get("id", ""))
+	# Only open_solar may set the Sun as a telescope target.
+	return _open_view("" if desired == "sun" else desired, field_override)
+
+
+func _open_view(desired: String, field_override: float) -> bool:
 	if active or _explorer == null or not _explorer.active:
 		return false
 	var sky = _sky()
@@ -336,8 +512,6 @@ func open(target_override := "", field_override := -1.0) -> bool:
 		_ensure_built()
 		if first_open_msec < 0:
 			first_open_msec = Time.get_ticks_msec() - started
-	else:
-		_restore_textures()
 	_prev_fov_deg = _explorer.fov_deg
 	_pre_detail_target_id = ""
 	_detail_from_atlas = false
@@ -345,9 +519,10 @@ func open(target_override := "", field_override := -1.0) -> bool:
 	detail_body = ""
 	field_deg = clampf(field_override, FIELD_MIN_DEG, FIELD_MAX_DEG) if field_override > 0.0 else FIELD_DEFAULT_DEG
 	detail_frac = DETAIL_FRAC_DEFAULT
-	var desired := target_override if not target_override.is_empty() else str(_explorer.selected.get("id", ""))
-	# The Sun must never be reachable as a telescope target by any path.
-	target_id = "" if desired == "sun" else desired
+	target_id = desired
+	filter_state = "off"
+	_filter_slide = 0.0
+	solar_detail_active = false
 	_target_cache = {}
 	_faint_built_vfov = 0.0
 	_sun_blocked_prev = false
@@ -361,14 +536,16 @@ func open(target_override := "", field_override := -1.0) -> bool:
 		sky.constellation_art_suppressed = true
 		sky.constellation_lines_suppressed = true
 		sky.milkyway_suppressed = true
-		sky.set_moon_telescope_texture(true)
 		# Real view = true angular sizes: cancel the storybook
 		# Moon style scale (up to 4.375x) for the duration.
 		_prev_moon_multiplier = sky.moon_size_multiplier
+		_sky_suppression_applied = true
 		var moon_style := str(sky.state.moon_style) if sky.state != null else "C"
 		sky.moon_size_multiplier = _prev_moon_multiplier / AstronomicalSky.moon_style_scale(moon_style)
 		sky.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), vfov_for_field(field_deg))
 	_explorer.fov_deg = vfov_for_field(field_deg)
+	if target_id == "sun":
+		_track_target(0.0)
 	_update_sun_block()
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
@@ -379,31 +556,283 @@ func open(target_override := "", field_override := -1.0) -> bool:
 ## the explorer's pre-telescope FOV comes back. Big textures are
 ## released (nodes stay, hidden and texture-less).
 func close() -> void:
+	_abandon_assets()
 	if not active:
+		_cleanup_sky_on_exit()
 		return
 	active = false
+	filter_state = "off"
+	_filter_slide = 0.0
+	solar_detail_active = false
 	detail_active = false
 	detail_body = ""
 	_pre_detail_target_id = ""
 	_detail_from_atlas = false
 	cancel_pointer()
 	_explorer.fov_deg = _prev_fov_deg
-	var sky = _sky()
-	if sky != null:
-		sky.set_sun_suppressed(false)
-		sky.set_stars_suppressed(false)
-		sky.planets_suppressed = false
-		sky.constellation_art_suppressed = false
-		sky.constellation_lines_suppressed = false
-		sky.milkyway_suppressed = false
-		sky.set_moon_telescope_texture(false)
-		sky.moon_size_multiplier = _prev_moon_multiplier
-		sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
+	_cleanup_sky_on_exit()
 	_release_textures()
 	_hide_all()
 	if _explorer != null and _explorer.has_method("on_telescope_closed"):
 		_explorer.on_telescope_closed()
 	_explorer._overlay.queue_redraw()
+
+
+## Opens (or re-aims) the telescope on the Sun through the solar
+## filter path: the only way the Sun is ever drawn. With
+## `start_filter` the dark filter visibly slides over the opening
+## before the filtered Sun appears; without it the closed iris
+## offers the filter button first. Refused when the Sun is not
+## visibly above the horizon right now (set, or hidden by weather).
+func open_solar(start_filter := true) -> bool:
+	if _explorer == null or not _explorer.active:
+		return false
+	if not _solar_sun_visible():
+		return false
+	if not active and not _open_view("sun", 0.85):
+		return false
+	detail_active = false
+	detail_body = ""
+	target_id = "sun"
+	_release_planet_textures()
+	preload_solar_textures()
+	# Opens with the disc filling about two thirds of the eyepiece
+	# (0.53 deg disc in a 0.85 deg field).
+	field_deg = clampf(0.85, SOLAR_FIELD_MIN_DEG, FIELD_MAX_DEG)
+	if start_filter:
+		start_filter_slide()
+	else:
+		filter_state = "off"
+		_filter_slide = 0.0
+	_track_target(0.0)
+	_update_sun_block()
+	_refresh(true)
+	_explorer._overlay.queue_redraw()
+	return true
+
+
+## Begins the filter slide (the child's "put the filter on" tap,
+## or the atlas/eclipse solar entry). The Sun shows only once the
+## slide completes and filter_state reaches "on".
+func start_filter_slide() -> bool:
+	if not active or filter_state != "off":
+		return false
+	if not _solar_sun_visible():
+		return false
+	filter_state = "sliding"
+	_filter_slide = 0.0
+	target_id = "sun"
+	_release_planet_textures()
+	preload_solar_textures()
+	_start_solar_generators()
+	_ensure_solar_rig()
+	_explorer._overlay.queue_redraw()
+	return true
+
+
+## Big-picture toggle availability (mirrors the planet detail
+## toggle): offered on the NE rim while the filtered Sun shows.
+func solar_detail_toggle_available() -> bool:
+	return active and filter_state == "on" and target_id == "sun" \
+		and _solar_304_tex != null and _solar_warm_stage >= 4 and not _warm_disc.visible
+
+
+## The detail rig is built when its map is ready to warm up.
+func _ensure_solar_detail() -> void:
+	if _solar_detail_root != null:
+		return
+	if _sphere_mesh == null:
+		_sphere_mesh = SphereMesh.new()
+		_sphere_mesh.radius = 1.0
+		_sphere_mesh.height = 2.0
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
+	_solar_detail_root = Node3D.new()
+	_solar_detail_root.visible = false
+	_explorer._vm.view.camera.add_child(_solar_detail_root)
+	_solar_detail_disc = MeshInstance3D.new()
+	_solar_detail_disc.mesh = _sphere_mesh
+	_solar_detail_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_304_mat = StandardMaterial3D.new()
+	_solar_304_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_304_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	_solar_304_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	_solar_304_mat.albedo_texture = _solar_304_tex
+	_solar_304_mat.render_priority = 1
+	_solar_detail_disc.material_override = _solar_304_mat
+	_solar_detail_root.add_child(_solar_detail_disc)
+	_solar_glow_quad = MeshInstance3D.new()
+	_solar_glow_quad.mesh = _unit_quad_mesh()
+	_solar_glow_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_glow_mat = StandardMaterial3D.new()
+	_solar_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_solar_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_solar_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_solar_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_solar_glow_mat.albedo_texture = _solar_glow_tex
+	_solar_glow_mat.render_priority = 0
+	_solar_glow_quad.material_override = _solar_glow_mat
+	_solar_detail_root.add_child(_solar_glow_quad)
+
+
+func toggle_solar_detail() -> void:
+	if not solar_detail_toggle_available() and not solar_detail_active:
+		return
+	solar_detail_active = not solar_detail_active
+	if solar_detail_active:
+		_ensure_solar_detail()
+	_refresh(true)
+	_explorer._overlay.queue_redraw()
+
+
+## Draws one solar material on a subpixel warm-up instance (see
+## `_solar_warm_stage`). Stages: HMI disc, limb, Moon silhouette,
+## 304 disc, glow. Hides both dummies when done.
+func _advance_solar_warmup() -> void:
+	var frame := Engine.get_process_frames()
+	if _warm_disc == null or _last_warmup_frame == frame:
+		return
+	_warm_disc.visible = false
+	_warm_quad.visible = false
+	if _last_upload_frame == frame or _solar_warm_stage >= 5:
+		return
+	if _solar_warm_stage >= 3 and _solar_304_tex != null:
+		_ensure_solar_detail()
+	var materials := [_solar_mat, _solar_limb_mat, _solar_moon_mat, _solar_304_mat, _solar_glow_mat]
+	var mat: StandardMaterial3D = materials[_solar_warm_stage]
+	if mat == null or mat.albedo_texture == null:
+		# Optional failures leave the white-light image usable.
+		if _solar_warm_stage == 3 and _asset_failures.has(SUN_304_PATH):
+			_solar_warm_stage = materials.size()
+		elif _solar_warm_stage == 4 and _asset_failures.has(SUN_GLOW_PATH):
+			_solar_warm_stage += 1
+		return
+	var dummy := _warm_quad if _solar_warm_stage in [2, 4] else _warm_disc
+	dummy.material_override = mat
+	dummy.visible = true
+	_last_warmup_frame = frame
+	_solar_warm_stage += 1
+
+
+## Whether the filtered Sun may show right now: the ONE shared
+## rule with the resolver's `telescope_ok`
+## (SkyVisibility.sun_view_ok) - geometric altitude above the
+## horizon (from the live Sun direction, the same altitude the
+## resolver sees) AND the atlas disc visibility past the shared
+## minimum, so snow/rain/fog hide the disc here exactly as they
+## disable the atlas button.
+func _solar_sun_visible() -> bool:
+	var sky = _sky()
+	if sky == null:
+		return false
+	var sdir: Vector3 = sky.sun_dir
+	if sdir.length_squared() < 0.000001:
+		return false
+	var alt_deg := rad_to_deg(asin(clampf(sdir.normalized().y, -1.0, 1.0)))
+	return SkyVisibility.sun_view_ok(alt_deg, str(sky._body_weather))
+
+
+## Saves the environment background once, then forces it black
+## for the filtered view. _restore_sky_background() puts the
+## exact previous state back (sky shader or a flat colour alike).
+func _blacken_sky_background() -> void:
+	if _explorer == null or _explorer._vm == null or _explorer._vm.view == null:
+		return
+	var env: Environment = _explorer._vm.view.environment
+	if env == null:
+		return
+	if not _solar_bg_saved:
+		_saved_bg_mode = int(env.background_mode)
+		_saved_bg_color = env.background_color
+		_saved_env = env
+		_solar_bg_saved = true
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.0, 0.0, 0.0)
+
+
+## Re-snap the surviving sky so every live layer (stars, bodies,
+## constellations, planets, Milky Way) re-shows normally after a
+## suppressed filtered view (review P2-1). Used on close and in
+## direct teardown; a freed sky or view is simply skipped.
+func _refresh_sky_live(sky) -> void:
+	if sky == null or not is_instance_valid(sky):
+		return
+	if _explorer != null and is_instance_valid(_explorer) and _explorer._vm != null \
+			and _explorer._vm.world != null and is_instance_valid(_explorer._vm.world):
+		sky.snap_to(_explorer._vm.world.world_state)
+
+
+func _restore_sky_background() -> void:
+	if not _solar_bg_saved:
+		return
+	_solar_bg_saved = false
+	# Restore on the exact Environment captured at blacken time,
+	# only while that instance is still alive (a freed view keeps
+	# no dangling writes).
+	if _saved_env != null and is_instance_valid(_saved_env):
+		_saved_env.background_mode = _saved_bg_mode
+		_saved_env.background_color = _saved_bg_color
+		# A flat background can come back stale (review P3-4):
+		# while the telescope held the environment black, the
+		# world view may have applied a newer sample and cached
+		# it as done, so it would never rewrite the colour this
+		# restore just replaced with the older saved one.
+		# Invalidate its cache so the current colour is rewritten
+		# on the next sync. A restored sky background needs no
+		# rewrite: the sky material drives the colour.
+		if _saved_bg_mode != Environment.BG_SKY:
+			_invalidate_world_env_cache(_saved_env)
+	_saved_env = null
+
+
+## Drops the world view's environment-apply cache after a flat
+## background restore (review P3-4), only while the restored
+## Environment is still the view's own.
+func _invalidate_world_env_cache(env: Environment) -> void:
+	if _explorer == null or not is_instance_valid(_explorer):
+		return
+	var vm = _explorer._vm
+	if vm == null or not is_instance_valid(vm) or vm.view == null or not is_instance_valid(vm.view):
+		return
+	if vm.view.environment != env:
+		return
+	if vm.view.has_method("invalidate_environment_cache"):
+		vm.view.invalidate_environment_cache()
+
+
+## The ONE guarded sky cleanup shared by close() and final
+## disposal (review P2-3): restores the environment background
+## and lifts EVERY suppression open() put on a surviving sky -
+## Sun, stars, the solar dome, planets, constellation art and
+## lines, Milky Way, the Moon telescope texture and size
+## multiplier, and the star pixel size - then re-snaps the live
+## layers so they all show again. Safe on a freed sky/view
+## (skipped) and when the telescope never opened (only a saved
+## background, if any, is restored; the multiplier and pixel
+## size stay untouched). The renderer-resource rebuild
+## (_teardown via _check_renderer) deliberately does NOT use
+## this: it keeps the open view's suppression alive.
+func _cleanup_sky_on_exit() -> void:
+	_restore_sky_background()
+	var sky = _sky()
+	if sky == null:
+		return
+	sky.set_sun_suppressed(false)
+	sky.set_stars_suppressed(false)
+	sky.set_solar_suppressed(false)
+	sky.planets_suppressed = false
+	sky.constellation_art_suppressed = false
+	sky.constellation_lines_suppressed = false
+	sky.milkyway_suppressed = false
+	sky.set_moon_telescope_texture(false)
+	if _sky_suppression_applied:
+		_sky_suppression_applied = false
+		sky.moon_size_multiplier = _prev_moon_multiplier
+		if _explorer != null and is_instance_valid(_explorer) and _explorer._vm != null \
+				and _explorer._vm.viewport != null and is_instance_valid(_explorer._vm.viewport):
+			sky.set_star_pixel_size(false, float(_explorer._vm.viewport.size.y), _prev_fov_deg)
+	_refresh_sky_live(sky)
 
 
 ## One Back step inside the telescope: a detail opened straight
@@ -414,7 +843,11 @@ func close() -> void:
 func go_back() -> void:
 	if not active:
 		return
-	if detail_active and _detail_from_atlas:
+	if solar_detail_active:
+		solar_detail_active = false
+		_refresh(true)
+		_explorer._overlay.queue_redraw()
+	elif detail_active and _detail_from_atlas:
 		_detail_from_atlas = false
 		close()
 	elif detail_active:
@@ -431,11 +864,13 @@ func cancel_pointer() -> void:
 	_tap_possible = false
 	_press_at_back = false
 	_press_at_toggle = false
+	_press_at_filter = false
+	_press_at_solar_toggle = false
 	_press_toggle_body = ""
 	_pinch_span = 0.0
 
 
-func _hide_all() -> void:
+func _hide_all(hide_warmup := true) -> void:
 	for body in _discs:
 		(_discs[body] as MeshInstance3D).visible = false
 	for inst in [_ring_far, _ring_near, _detail_ring_far, _detail_ring_near, _faint_instance]:
@@ -449,40 +884,226 @@ func _hide_all() -> void:
 		(dm as MeshInstance3D).visible = false
 	if _detail_root != null:
 		_detail_root.visible = false
+	if _solar_disc != null:
+		_solar_disc.visible = false
+	if _solar_limb != null:
+		_solar_limb.visible = false
+	if _solar_moon_disc != null:
+		_solar_moon_disc.visible = false
+	if _solar_detail_root != null:
+		_solar_detail_root.visible = false
+	if hide_warmup and _warm_disc != null:
+		_warm_disc.visible = false
+		_warm_quad.visible = false
+
+
+func _release_planet_textures() -> void:
+	for body in _planet_textures:
+		_set_disc_texture(body, null)
+	if _planet_textures.has("moon"):
+		var sky = _sky()
+		if sky != null:
+			sky.set_moon_telescope_texture(false)
+	_planet_textures.clear()
+	_ring_tex = null
+	_set_ring_texture(null)
 
 
 func _release_textures() -> void:
-	for body in _disc_mats:
-		var mat: Material = _disc_mats[body]
-		if mat is ShaderMaterial:
-			(mat as ShaderMaterial).set_shader_parameter("albedo_texture", null)
-			(mat as ShaderMaterial).set_shader_parameter("alpha_scale", 0.0)
-		elif mat is StandardMaterial3D:
-			(mat as StandardMaterial3D).albedo_texture = null
-	_set_ring_texture(null)
-	_ring_tex = null
-	# Detail disc/moons share the disc materials; their textures go
-	# with _disc_mats above. The faint-star mesh holds vertex
-	# colours only (no textures to release).
+	_release_planet_textures()
+	for key in SOLAR_UPLOAD_ORDER:
+		_assign_texture(key, null)
+	_solar_warm_stage = 0
 
 
-## Reloads the released planet/ring textures (every open after the
-## first): materials are reused, only the texture refs come back.
-func _restore_textures() -> void:
-	for body in _disc_mats:
-		var mat: Material = _disc_mats[body]
-		var tex := _load_texture(TEXTURE_PATHS[body])
-		if mat is ShaderMaterial:
-			(mat as ShaderMaterial).set_shader_parameter("albedo_texture", tex)
-			(mat as ShaderMaterial).set_shader_parameter("alpha_scale", 1.0)
-		elif mat is StandardMaterial3D:
-			(mat as StandardMaterial3D).albedo_texture = tex
-	_ring_tex = _load_texture(RING_TEXTURE_PATH)
-	_set_ring_texture(_ring_tex)
+func _abandon_assets() -> void:
+	if not _asset_jobs.is_empty():
+		var tree := get_tree()
+		AssetJobs.of(tree).abandon(tree, _asset_jobs.values())
+		_asset_jobs.clear()
 
 
-func _load_texture(path: String) -> Texture2D:
-	return ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+static func _decode_image(path: String, mipmaps: bool) -> Image:
+	# These source images are exported as-is (Keep File import mode).
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	var bytes := file.get_buffer(file.get_length())
+	var image := Image.new()
+	var error := image.load_jpg_from_buffer(bytes) if path.ends_with(".jpg") else image.load_png_from_buffer(bytes)
+	if error != OK or image.is_empty():
+		return null
+	if mipmaps:
+		image.generate_mipmaps()
+	return image
+
+
+static func _parse_faint_catalog() -> StarCatalog:
+	var catalog := StarCatalog.new()
+	return catalog if catalog.load_catalog(StarCatalog.FAINT_PATH) else null
+
+
+func _request_asset(key: String, producer: Callable) -> void:
+	if not _asset_jobs.has(key) and not _asset_failures.has(key):
+		_asset_jobs[key] = AssetJobs.of(get_tree()).start(producer)
+
+
+## Speculation only decodes source maps. No uploads, shader warm-up or
+## generated textures until the solar view is used.
+func preload_solar_textures() -> void:
+	if _solar_tex == null:
+		_request_asset(SUN_HMI_PATH, _decode_image.bind(SUN_HMI_PATH, true))
+	if _solar_304_tex == null:
+		_request_asset(SUN_304_PATH, _decode_image.bind(SUN_304_PATH, true))
+	if _solar_glow_tex == null:
+		_request_asset(SUN_GLOW_PATH, _decode_image.bind(SUN_GLOW_PATH, false))
+
+
+func _start_solar_generators() -> void:
+	if _solar_limb_tex == null:
+		_request_asset(SOLAR_LIMB, _limb_overlay_image)
+	if _solar_moon_tex == null:
+		_request_asset(SOLAR_SILHOUETTE, _moon_silhouette_image)
+	if _solar_tex == null and _asset_failures.has(SUN_HMI_PATH):
+		_request_asset(SOLAR_FALLBACK, _solar_fallback_image)
+
+
+## Only the tracked body or one near the aim can need a texture. Keep
+## the imported GPU compression and bind one resource per engine frame.
+func _load_planet_for_aim() -> void:
+	var frame := Engine.get_process_frames()
+	if _last_upload_frame == frame or not _planet_content_ready:
+		return
+	var body := target_id.trim_prefix("planet:")
+	var aim := SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)
+	if body == "moon":
+		_load_planet_texture("moon", MOON_PATH, frame)
+		return
+	if TEXTURE_PATHS.has(body):
+		if _load_planet_or_ring(body, frame) or detail_active:
+			return
+	var sky = _sky()
+	if sky != null:
+		var moon_dir: Vector3 = sky.moon_dir
+		if moon_dir.y > 0.0 and rad_to_deg(moon_dir.angle_to(aim)) <= field_deg + 1.0:
+			if _load_planet_texture("moon", MOON_PATH, frame):
+				return
+	for candidate: String in DISC_BODIES:
+		if not _visible_bodies.has(candidate):
+			continue
+		var dir := _planet_dir(candidate)
+		if dir != Vector3.ZERO and rad_to_deg(dir.angle_to(aim)) <= field_deg + 1.0:
+			if _load_planet_or_ring(candidate, frame):
+				return
+
+
+func _load_planet_or_ring(body: String, frame: int) -> bool:
+	if _load_planet_texture(body, TEXTURE_PATHS[body], frame):
+		return true
+	if body == "saturn" and _planet_textures.has(body):
+		return _load_planet_texture(body, RING_TEXTURE_PATH, frame)
+	return false
+
+
+func _load_planet_texture(body: String, path: String, frame: int) -> bool:
+	var ready := _ring_tex != null if path == RING_TEXTURE_PATH else _planet_textures.has(body)
+	if ready or _asset_failures.has(path):
+		return false
+	_last_upload_frame = frame
+	# Main thread only: loading a CompressedTexture2D creates a renderer RID.
+	var tex: Texture2D
+	if ResourceLoader.exists(path, "Texture2D"):
+		Probe.begin("telescope.ctex_load")
+		tex = ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+		Probe.end()
+	if tex == null:
+		_asset_failures[path] = true
+	elif path == RING_TEXTURE_PATH:
+		_ring_tex = tex
+		_set_ring_texture(tex)
+	else:
+		_planet_textures[body] = tex
+		_set_disc_texture(body, tex)
+		if body == "moon":
+			var sky = _sky()
+			if sky != null:
+				sky.set_moon_telescope_texture(true, tex)
+	return true
+
+
+## Poll only the active view's assets, with one texture upload per engine
+## frame even if multiple camera updates happen in that frame.
+func _poll_assets() -> void:
+	if _asset_jobs.is_empty() or _last_upload_frame == Engine.get_process_frames():
+		return
+	var jobs := AssetJobs.of(get_tree())
+	var solar := target_id == "sun"
+	var keys: Array = SOLAR_UPLOAD_ORDER if solar else _asset_jobs.keys()
+	for key: String in keys:
+		if not solar and key in SOLAR_UPLOAD_ORDER:
+			continue
+		var id: int = _asset_jobs.get(key, -1)
+		if id == -1:
+			continue
+		var result := jobs.take_completed(id)
+		if result == null:
+			continue
+		_asset_jobs.erase(key)
+		if result.value == null:
+			_asset_failures[key] = true
+			if key == SUN_HMI_PATH:
+				_request_asset(SOLAR_FALLBACK, _solar_fallback_image)
+		elif key == StarCatalog.FAINT_PATH:
+			_faint_catalog = result.value
+			_faint_built_vfov = 0.0
+		else:
+			_assign_texture(key, ImageTexture.create_from_image(result.value as Image))
+			_last_upload_frame = Engine.get_process_frames()
+			return
+
+
+func _assign_texture(path: String, tex: Texture2D) -> void:
+	match path:
+		SUN_HMI_PATH, SOLAR_FALLBACK:
+			_solar_tex = tex
+			if _solar_mat != null:
+				_solar_mat.albedo_texture = tex
+		SOLAR_LIMB:
+			_solar_limb_tex = tex
+			if _solar_limb_mat != null:
+				_solar_limb_mat.albedo_texture = tex
+		SOLAR_SILHOUETTE:
+			_solar_moon_tex = tex
+			if _solar_moon_mat != null:
+				_solar_moon_mat.albedo_texture = tex
+		SUN_304_PATH:
+			_solar_304_tex = tex
+			if _solar_304_mat != null:
+				_solar_304_mat.albedo_texture = tex
+		SUN_GLOW_PATH:
+			_solar_glow_tex = tex
+			if _solar_glow_mat != null:
+				_solar_glow_mat.albedo_texture = tex
+
+
+func _set_disc_texture(body: String, tex: Texture2D) -> void:
+	var mat: Material = _disc_mats.get(body)
+	if mat is ShaderMaterial:
+		(mat as ShaderMaterial).set_shader_parameter("albedo_texture", tex)
+		(mat as ShaderMaterial).set_shader_parameter("alpha_scale", 1.0 if tex != null else 0.0)
+	elif mat is StandardMaterial3D:
+		(mat as StandardMaterial3D).albedo_texture = tex
+
+
+## Whether a planet disc's texture has arrived (discs stay
+## hidden until then - never an untextured white ball).
+func _disc_texture_ready(body: String) -> bool:
+	var mat: Material = _disc_mats.get(body)
+	if mat is ShaderMaterial:
+		return (mat as ShaderMaterial).get_shader_parameter("albedo_texture") != null
+	if mat is StandardMaterial3D:
+		return (mat as StandardMaterial3D).albedo_texture != null
+	return false
 
 
 ## The one shared ring texture on all four ring halves.
@@ -498,22 +1119,106 @@ func _set_ring_texture(tex: Texture2D) -> void:
 			(mat as StandardMaterial3D).albedo_texture = tex
 
 
-## Lazy one-time build: disc/moon/ring nodes and materials, the
-## detail rig on the camera, the faint catalog. Nothing here runs
-## before the first open. Rebuilt (after _teardown) when the sky's
-## renderer kind changes.
+## Filtered-Sun rig (textured sphere, limb overlay, Moon
+## silhouette, warm-up dummies), built at the first filter press
+## via start_filter_slide - the closed iris needs none of it, so
+## the first solar open stays light (round-4 perf). Sphere
+## tessellation is 48x24 (silhouette error ~1 px at max zoom).
+func _ensure_solar_rig() -> void:
+	if _solar_disc != null:
+		return
+	if _sphere_mesh == null:
+		_sphere_mesh = SphereMesh.new()
+		_sphere_mesh.radius = 1.0
+		_sphere_mesh.height = 2.0
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
+	_solar_disc = MeshInstance3D.new()
+	_solar_disc.mesh = _sphere_mesh
+	_solar_disc.top_level = true
+	_solar_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_mat = StandardMaterial3D.new()
+	_solar_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	_solar_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	_solar_mat.albedo_texture = _solar_tex
+	_solar_mat.render_priority = 1
+	_solar_disc.material_override = _solar_mat
+	_solar_disc.visible = false
+	add_child(_solar_disc)
+	_solar_limb = MeshInstance3D.new()
+	_solar_limb.mesh = _sphere_mesh
+	_solar_limb.top_level = true
+	_solar_limb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_limb_mat = StandardMaterial3D.new()
+	_solar_limb_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_limb_mat.blend_mode = BaseMaterial3D.BLEND_MODE_MUL
+	_solar_limb_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_solar_limb_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_solar_limb_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	_solar_limb_mat.albedo_texture = _solar_limb_tex
+	_solar_limb_mat.render_priority = 2
+	_solar_limb.material_override = _solar_limb_mat
+	_solar_limb.visible = false
+	add_child(_solar_limb)
+	_solar_moon_disc = MeshInstance3D.new()
+	_solar_moon_disc.mesh = _unit_quad_mesh()
+	_solar_moon_disc.top_level = true
+	_solar_moon_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_moon_mat = StandardMaterial3D.new()
+	_solar_moon_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_moon_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_solar_moon_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_solar_moon_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_solar_moon_mat.albedo_texture = _solar_moon_tex
+	_solar_moon_mat.albedo_color = Color(0.0, 0.0, 0.0, 1.0)
+	_solar_moon_mat.render_priority = 3
+	_solar_moon_disc.material_override = _solar_moon_mat
+	_solar_moon_disc.visible = false
+	add_child(_solar_moon_disc)
+	# Warm-up dummies (see _solar_warm_stage): subpixel camera-child
+	# instances that draw each solar material once during the
+	# slide frames, so its first real draw never stalls.
+	_warm_disc = MeshInstance3D.new()
+	_warm_disc.mesh = _sphere_mesh
+	_warm_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# z=-2.0: safely inside the frustum (the balloon camera's near
+	# plane is LANDSCAPE_NEAR 0.5 - a dummy exactly on it would be
+	# clipped and never warm anything, review P3-2).
+	_warm_disc.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.0001), Vector3(0.0, 0.0, -2.0))
+	_warm_disc.visible = false
+	_explorer._vm.view.camera.add_child(_warm_disc)
+	_warm_quad = MeshInstance3D.new()
+	_warm_quad.mesh = _unit_quad_mesh()
+	_warm_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_warm_quad.transform = _warm_disc.transform
+	_warm_quad.visible = false
+	_explorer._vm.view.camera.add_child(_warm_quad)
+	_solar_warm_stage = 0
+
+
 func _ensure_built() -> void:
 	var sky = _sky()
 	_built_kind = str(sky.renderer_kind) if sky != null else "shader"
+	_built = true
+
+
+## Real-view content is built only when the eyepiece is unobstructed.
+func _ensure_planet_content() -> void:
+	if _faint_catalog == null:
+		_request_asset(StarCatalog.FAINT_PATH, _parse_faint_catalog)
+	if _planet_content_ready:
+		return
+	_planet_content_ready = true
 	if _built_kind == "shader":
 		if _planet_shader == null:
 			_planet_shader = load(PLANET_SHADER_PATH) as Shader
 		if _ring_shader == null:
 			_ring_shader = load(RING_SHADER_PATH) as Shader
-	_quad_mesh = _unit_quad_mesh()
+	if _quad_mesh == null:
+		_quad_mesh = _unit_quad_mesh()
 	var disc_mesh := _disc_mesh()
 	var dot_tex := _dot_texture()
-	_ring_tex = _load_texture(RING_TEXTURE_PATH)
 	# Real-view planet discs (true angular size, textured).
 	for body in DISC_BODIES:
 		var inst := MeshInstance3D.new()
@@ -523,6 +1228,7 @@ func _ensure_built() -> void:
 		var mat := _planet_material(body, 1)
 		inst.material_override = mat
 		_disc_mats[body] = mat
+		_set_disc_texture(body, _planet_textures.get(body))
 		inst.visible = false
 		add_child(inst)
 		_discs[body] = inst
@@ -564,9 +1270,6 @@ func _ensure_built() -> void:
 	_faint_instance.material_override = _faint_material
 	_faint_instance.visible = false
 	add_child(_faint_instance)
-	if _faint_catalog == null:
-		_faint_catalog = StarCatalog.new()
-		_faint_catalog.load_catalog(StarCatalog.FAINT_PATH)
 	# Detail rig: camera-fixed nodes placed in camera-local space
 	# every frame from the pose the explorer is about to apply.
 	_detail_root = Node3D.new()
@@ -594,15 +1297,24 @@ func _ensure_built() -> void:
 		dm.visible = false
 		_detail_root.add_child(dm)
 		_detail_moons.append(dm)
-	_built = true
 
 
 ## Frees every telescope node (the detail rig lives under the
 ## camera, outside this node) and forgets the materials, so a later
 ## _ensure_built starts clean (renderer change, leaving the tree).
 func _teardown() -> void:
+	_restore_sky_background()
+	# Same filtered-view cleanup as close() for a surviving sky
+	# (review P2-1): lift the solar suppression and re-show the
+	# live layers, so a direct teardown (renderer switch, leaving
+	# the tree) never strands the starfield hidden.
+	var sky = _sky() if _explorer != null and is_instance_valid(_explorer) else null
+	if sky != null and is_instance_valid(sky):
+		sky.set_solar_suppressed(false)
+		_refresh_sky_live(sky)
 	var nodes: Array = [_detail_root, _detail_ring_far, _detail_ring_near, _detail_disc,
-		_ring_far, _ring_near, _faint_instance]
+		_ring_far, _ring_near, _faint_instance, _solar_disc, _solar_limb, _solar_moon_disc,
+		_solar_detail_root, _warm_disc, _warm_quad]
 	for body in _discs:
 		nodes.append(_discs[body])
 	nodes.append_array(_moon_dots)
@@ -625,16 +1337,35 @@ func _teardown() -> void:
 	_detail_ring_near = null
 	_faint_instance = null
 	_faint_material = null
+	_solar_disc = null
+	_solar_limb = null
+	_solar_moon_disc = null
+	_solar_mat = null
+	_solar_limb_mat = null
+	_solar_moon_mat = null
+	_solar_detail_root = null
+	_solar_detail_disc = null
+	_solar_glow_quad = null
+	_solar_304_mat = null
+	_solar_glow_mat = null
+	_warm_disc = null
+	_warm_quad = null
+	_solar_warm_stage = 0
 	_faint_descriptors = []
 	_faint_built_vfov = 0.0
-	_ring_tex = null
 	_built = false
 	_built_kind = ""
+	_planet_content_ready = false
 
 
 func _exit_tree() -> void:
-	# The detail rig hangs under the camera, not under this node: it
-	# must go with the telescope instead of leaking on the camera.
+	# Final disposal under a surviving sky: the same guarded
+	# cleanup as close() first (review P2-3), so no suppression
+	# or blackened background outlives the telescope. The detail
+	# rig hangs under the camera, not under this node: it must
+	# go with the telescope instead of leaking on the camera.
+	_cleanup_sky_on_exit()
+	_abandon_assets()
 	_teardown()
 
 
@@ -644,14 +1375,15 @@ func _check_renderer() -> void:
 	var sky = _sky()
 	if sky == null or not _built or str(sky.renderer_kind) == _built_kind:
 		return
+	var warm_stage := _solar_warm_stage
 	_teardown()
 	_ensure_built()
 	if not active:
-		_release_textures()
 		return
-	if detail_active and _disc_mats.has(detail_body):
-		_detail_disc.material_override = _disc_mats[detail_body]
-	_faint_built_vfov = 0.0
+	if target_id == "sun" and filter_state != "off":
+		_ensure_solar_rig()
+		# The solar materials use the same render path for both sky kinds.
+		_solar_warm_stage = warm_stage
 	_refresh(true)
 
 
@@ -664,8 +1396,8 @@ func _disc_mesh() -> Mesh:
 		_sphere_mesh = SphereMesh.new()
 		_sphere_mesh.radius = 1.0
 		_sphere_mesh.height = 2.0
-		_sphere_mesh.radial_segments = 64
-		_sphere_mesh.rings = 32
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
 	return _sphere_mesh
 
 
@@ -751,13 +1483,12 @@ func _make_ring_instance(far_half: bool, priority: int) -> MeshInstance3D:
 
 
 func _planet_material(body: String, priority: int) -> Material:
-	var tex := _load_texture(TEXTURE_PATHS[body])
+	# The disc stays hidden until its asset has been uploaded.
 	if _built_kind == "shader":
 		var sm := ShaderMaterial.new()
 		sm.shader = _planet_shader
 		sm.render_priority = priority
-		if tex != null:
-			sm.set_shader_parameter("albedo_texture", tex)
+		sm.set_shader_parameter("alpha_scale", 0.0)
 		return sm
 	# Standard fallback: an opaque textured sphere (back faces
 	# culled, depth written) -- the rings and moon points layer
@@ -767,9 +1498,75 @@ func _planet_material(body: String, priority: int) -> Material:
 	std.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	std.cull_mode = BaseMaterial3D.CULL_BACK
 	std.render_priority = priority
-	if tex != null:
-		std.albedo_texture = tex
 	return std
+
+
+## Equirectangular filtered-Sun texture (1024x512, generated once):
+## warm orange-yellow with fine granulation noise and soft limb
+## darkening baked against the texture-centre longitude - the one
+## longitude the sphere basis keeps facing the observer, so the
+## limb profile stays correct from the eyepiece (Stage C replaces
+## the surface content with real SDO maps; the limb profile and
+## orientation contract stay). No spots are invented here.
+static func _solar_fallback_image() -> Image:
+	var w := 1024
+	var h := 512
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	var base := Color(1.0, 0.70, 0.24)
+	var limb := Color(0.92, 0.42, 0.10)
+	for y in h:
+		var lat := (0.5 - float(y) / float(h)) * PI
+		var cos_lat := cos(lat)
+		for x in w:
+			var lon := (float(x) / float(w) - 0.5) * TAU
+			var mu := clampf(cos_lat * cos(lon), 0.0, 1.0)
+			var prof := 0.42 + 0.58 * pow(mu, 0.62)
+			var cell := Vector2i(x / 4, y / 4)
+			var hash_v: float = fposmod(sin(float(cell.x) * 12.9898 + float(cell.y) * 78.233) * 43758.5453, 1.0)
+			var grain := 0.96 + 0.08 * hash_v
+			var col := limb.lerp(base, clampf((prof - 0.42) / 0.58, 0.0, 1.0))
+			# Far-side texels (mu clamped at 0) stay at limb colour;
+			# they are back-face culled and never seen.
+			img.set_pixel(x, y, Color(col.r * prof * grain, col.g * prof * grain, col.b * prof * grain))
+	img.generate_mipmaps()
+	return img
+
+
+## Grayscale limb profile for the multiply overlay sphere:
+## white at the texture-centre longitude/latitude (the point
+## facing the observer), darkening smoothly to the limb - the
+## same profile as the Stage-B generated texture, without colour.
+static func _limb_overlay_image() -> Image:
+	var w := 512
+	var h := 256
+	var img := Image.create(w, h, false, Image.FORMAT_RGB8)
+	for y in h:
+		var lat := (0.5 - float(y) / float(h)) * PI
+		var cos_lat := cos(lat)
+		for x in w:
+			var lon := (float(x) / float(w) - 0.5) * TAU
+			var mu: float = clampf(cos_lat * cos(lon), 0.0, 1.0)
+			var prof: float = 0.40 + 0.60 * pow(mu, 0.62)
+			img.set_pixel(x, y, Color(prof, prof, prof))
+	return img
+
+
+## Crisp Moon silhouette texture: fully black inside r < 0.985
+## of the quad half-size, antialiased edge over the last ~1.5%
+## (about 1-2 px on screen at any zoom - NOT the soft star dot).
+static func _moon_silhouette_image() -> Image:
+	var size := 512
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var centre := (size - 1) * 0.5
+	for y in size:
+		for x in size:
+			var d := Vector2(float(x) - centre, float(y) - centre).length() / (size * 0.5)
+			var a := 0.0
+			if d < 1.0:
+				var u := clampf((d - 0.985) / 0.015, 0.0, 1.0)
+				a = 1.0 - u * u * (3.0 - 2.0 * u)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	return img
 
 
 ## Soft radial dot (moon points, both renderer kinds).
@@ -826,6 +1623,22 @@ func prepare_aim(delta: float) -> void:
 		return
 	_check_renderer()
 	_frame_bases()
+	if target_id == "sun" and not _solar_sun_visible():
+		close()
+		return
+	if target_id == "sun" or not _sun_blocked:
+		_poll_assets()
+	if target_id == "sun":
+		var warmed_white_light := _solar_warm_stage >= 3 and _last_warmup_frame < Engine.get_process_frames()
+		_advance_solar_warmup()
+		if filter_state == "sliding":
+			_filter_slide = clampf(_filter_slide + minf(maxf(0.0, delta), FILTER_STEP_MAX_SECONDS) / FILTER_SLIDE_SECONDS, 0.0, 1.0)
+			if _asset_failures.has(SOLAR_FALLBACK) or _asset_failures.has(SOLAR_LIMB) \
+					or _asset_failures.has(SOLAR_SILHOUETTE):
+				close()
+				return
+			if _filter_slide >= 1.0 and warmed_white_light:
+				filter_state = "on"
 	if detail_active:
 		target_id = "planet:" + detail_body
 	if not target_id.is_empty():
@@ -835,6 +1648,8 @@ func prepare_aim(delta: float) -> void:
 	if sky0 != null:
 		sky0.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), _explorer.fov_deg)
 	_update_sun_block()
+	if target_id != "sun" and not _sun_blocked:
+		_load_planet_for_aim()
 	if not detail_active and faint_cone_outrun(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)):
 		# A fast drag outran the cone's margin: rebuild in THIS frame,
 		# never leave a starless crescent at the eyepiece's leading edge.
@@ -863,6 +1678,8 @@ func _update_sun_block() -> void:
 		_sun_blocked = false
 		return
 	_sun_blocked = sun_blocks_aim(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg), sky.sun_dir)
+	if _sun_blocked != _sun_blocked_prev:
+		_refresh_msec = 0
 	if _sun_blocked and not _sun_blocked_prev:
 		_explorer._play_voice_for({"kind": "sun", "name_key": "sun"})
 	_sun_blocked_prev = _sun_blocked
@@ -914,6 +1731,8 @@ func _ensure_ephemeris() -> void:
 	if is_finite(_eph_jd) and absf(jd - _eph_jd) <= EPH_REUSE_JD and lat == _eph_lat and lon == _eph_lon:
 		return
 	var sun := SunMoon.sun_state(jd, lat, lon)
+	_eph_sun = sun
+	_eph_moon = SunMoon.moon_state(jd, lat, lon)
 	_eph_planets = {}
 	_eph_discs = {}
 	for entry in Planets.all_planets(jd, lat, lon, true):
@@ -967,6 +1786,19 @@ func _planet_dir(body: String) -> Vector3:
 ## horizon (el = 0, azimuth still tracked) so the landscape shows
 ## and nothing errors; the target is kept.
 func _track_target(delta: float) -> void:
+	if target_id == "sun":
+		# Solar mode only (filter path): aim follows the live Sun
+		# direction; _descriptor_by_id("sun") stays {} for every
+		# other path. A setting Sun settles the aim on the horizon
+		# (and prepare_aim ends the solar view) - never an error.
+		var ssky = _sky()
+		var sdir: Vector3 = ssky.sun_dir if ssky != null else Vector3.ZERO
+		if sdir.length_squared() < 0.000001 or sdir.y <= 0.0:
+			_explorer.el_deg = move_toward(_explorer.el_deg, 0.0, 10.0 * maxf(delta, 0.0))
+			return
+		_explorer.az_deg = fposmod(rad_to_deg(atan2(sdir.x, -sdir.z)), 360.0)
+		_explorer.el_deg = clampf(rad_to_deg(asin(clampf(sdir.y, -1.0, 1.0))), 0.0, 90.0)
+		return
 	var descriptor := _descriptor_by_id(target_id)
 	if descriptor.is_empty():
 		# The followed object set (or vanished): the aim settles
@@ -1048,6 +1880,10 @@ func _refresh(force: bool) -> void:
 	if not is_finite(float(sky.telescope_jd())):
 		return
 	_frame_bases()
+	if target_id == "sun" or (_sun_blocked and not detail_active):
+		_place_frame()
+		return
+	_ensure_planet_content()
 	_ensure_ephemeris()
 	_visible_bodies = {}
 	if sky.planet_layer != null:
@@ -1092,6 +1928,36 @@ func _place_frame() -> void:
 	# keeps the sky's (constant-pixel) starfield as its backdrop.
 	if bool(sky.stars_suppressed) != (not detail_active):
 		sky.set_stars_suppressed(not detail_active)
+	if filter_state == "on" and target_id == "sun":
+		# Filtered Sun: nothing but the Sun sphere and (where it
+		# overlaps) the Moon's black silhouette on black. The whole
+		# sky hides through its own solar-suppression flag (review
+		# P2-1): refresh keeps the dome/star mesh and both discs
+		# hidden for the whole view, and clearing the flag on the
+		# way out brings every live layer back - never a direct
+		# child poke, which nothing re-shows.
+		_blacken_sky_background()
+		sky.set_solar_suppressed(true)
+		_hide_all(false)
+		if solar_detail_active and _solar_304_tex != null:
+			_place_solar_detail(cam_basis)
+		else:
+			_place_solar(cam_basis, eye)
+		return
+	_restore_sky_background()
+	sky.set_solar_suppressed(false)
+	if target_id == "sun" or (_sun_blocked and not detail_active):
+		_hide_all(false)
+		return
+	_ensure_planet_content()
+	if _solar_disc != null:
+		_solar_disc.visible = false
+	if _solar_limb != null:
+		_solar_limb.visible = false
+	if _solar_moon_disc != null:
+		_solar_moon_disc.visible = false
+	if _solar_detail_root != null:
+		_solar_detail_root.visible = false
 	if detail_active:
 		for body in _discs:
 			(_discs[body] as MeshInstance3D).visible = false
@@ -1109,7 +1975,7 @@ func _place_frame() -> void:
 	_detail_ring_near.visible = false
 	_place_real_discs(cam_basis, eye, sun_dir, aim)
 	_place_moons(cam_basis, eye, aim)
-	_place_outer_dots(cam_basis, eye)
+	_place_outer_dots(cam_basis, eye, aim)
 	_faint_instance.visible = _faint_instance.mesh != null
 	if _faint_instance.visible:
 		_faint_instance.global_transform = Transform3D(
@@ -1209,6 +2075,116 @@ func _body_basis(cam_basis: Basis, pole_world: Vector3, toward: Vector3, r_eq: f
 	return _sphere_basis(pole_world, toward, r_eq, r_pol, cam_basis)
 
 
+## Rotating Sun basis: local +Y along the rotation pole (world),
+## local -Z along the Carrington longitude-180 equator direction
+## (SphereMesh texture centre u=0.5 faces the observer, and the
+## map's u is Carrington longitude / 360), so the disc centre
+## shows longitude L0 at its true place - world up/right, never
+## mirrored. Longitude increases westward (the rotation sense,
+## right-hand positive about the pole); the comparison render
+## against the real 2026-08-12 HMI image pins the sign.
+static func _sun_rotation_basis(pole_world: Vector3, toward: Vector3, l0_deg: float, radius: float) -> Basis:
+	var y_axis := pole_world.normalized()
+	var meridian := toward - y_axis * toward.dot(y_axis)
+	if meridian.length_squared() < 0.000001:
+		meridian = y_axis.cross(toward)
+		if meridian.length_squared() < 0.000001:
+			meridian = Vector3.RIGHT
+	meridian = meridian.normalized()
+	var lon180: Vector3 = meridian.rotated(y_axis, deg_to_rad(180.0 - l0_deg))
+	var z_axis := -lon180
+	var x_axis := y_axis.cross(z_axis).normalized()
+	return Basis(x_axis * radius, y_axis * radius, z_axis * radius)
+
+
+## Big-picture (304 A) placement on the camera rig, mirroring
+## _place_detail: the red sphere oriented by the same rotation
+## basis, the glow quad camera-fixed behind it. The Moon
+## silhouette never appears here (it belongs to the filtered
+## white-light view only).
+func _place_solar_detail(cam_basis: Basis) -> void:
+	_ensure_solar_detail()
+	if _solar_detail_root == null or _solar_detail_disc == null:
+		return
+	var sky = _sky()
+	var sun_dir: Vector3 = sky.sun_dir if sky != null else Vector3.ZERO
+	if sun_dir.length_squared() < 0.000001 or _solar_304_tex == null:
+		_solar_detail_root.visible = false
+		return
+	var pole_world: Vector3 = (_j2000_basis * SkyMath.j2000_unit_vector(deg_to_rad(SUN_POLE_RA_DEG), deg_to_rad(SUN_POLE_DEC_DEG))).normalized()
+	var jd_now: float = float(sky.telescope_jd())
+	var l0_deg := 0.0
+	if is_finite(jd_now):
+		l0_deg = float(SolarRotation.pb0l0(jd_now).get("L0_deg", 0.0))
+	var geo := eyepiece_geometry()
+	var radius_px: float = float(geo["radius"]) * _solar_detail_frac
+	var vfov := deg_to_rad(_explorer.fov_deg)
+	var half := DETAIL_DIST * tan(vfov * 0.5) * radius_px / maxf(1.0, _explorer._size.y * 0.5)
+	var world_basis := _sun_rotation_basis(pole_world, -sun_dir.normalized(), l0_deg, half)
+	var inv := cam_basis.inverse()
+	_solar_detail_disc.transform = Transform3D(inv * world_basis, Vector3(0.0, 0.0, -DETAIL_DIST))
+	_solar_glow_quad.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * half / 0.62), Vector3(0.0, 0.0, -DETAIL_DIST * 1.02))
+	_solar_glow_quad.visible = _solar_glow_tex != null and _solar_warm_stage >= 5 and not _warm_quad.visible
+	_solar_detail_root.visible = true
+
+
+## Filtered Sun placement: the textured sphere at the Sun's live
+## topocentric direction and true angular radius, oriented with
+## the celestial pole (local +Y along the pole, texture centre
+## facing the observer - the limb profile's contract) so world up
+## and right stay true and nothing is mirrored. The Moon's black
+## silhouette sits a touch nearer on its own live direction at
+## its true semidiameter, shown only where the discs overlap.
+func _place_solar(cam_basis: Basis, eye: Vector3) -> void:
+	var sky = _sky()
+	if sky == null:
+		return
+	_ensure_solar_rig()
+	if _solar_disc == null:
+		return
+	var sun_dir: Vector3 = sky.sun_dir
+	var moon_dir: Vector3 = sky.moon_dir
+	# Until the threaded HMI decode lands (first open, or a
+	# renderer-switch rebuild mid-view) the disc stays hidden -
+	# never an untextured sphere.
+	if sun_dir.length_squared() < 0.000001 or _solar_tex == null:
+		_solar_disc.visible = false
+		_solar_limb.visible = false
+		_solar_moon_disc.visible = false
+		return
+	_ensure_ephemeris()
+	var sun_radius_deg := 0.265
+	if not _eph_sun.is_empty():
+		sun_radius_deg = float(_eph_sun.get("angular_diameter_deg", 0.53)) * 0.5
+	var moon_radius_deg := 0.26
+	if not _eph_moon.is_empty():
+		moon_radius_deg = float(_eph_moon.get("semidiameter_deg", 0.26))
+	var pole_world: Vector3 = (_j2000_basis * SkyMath.j2000_unit_vector(deg_to_rad(SUN_POLE_RA_DEG), deg_to_rad(SUN_POLE_DEC_DEG))).normalized()
+	var r_sun := tan(deg_to_rad(sun_radius_deg)) * DISC_RADIUS
+	var jd_now: float = float(sky.telescope_jd())
+	var l0_deg := 0.0
+	if is_finite(jd_now):
+		l0_deg = float(SolarRotation.pb0l0(jd_now).get("L0_deg", 0.0))
+	var sun_basis := _sun_rotation_basis(pole_world, -sun_dir.normalized(), l0_deg, r_sun)
+	_solar_disc.global_transform = Transform3D(sun_basis, eye + sun_dir.normalized() * DISC_RADIUS)
+	_solar_disc.visible = true
+	_solar_limb.global_transform = Transform3D(_sphere_basis(pole_world, -sun_dir.normalized(), r_sun * 1.003, r_sun * 1.003, cam_basis), eye + sun_dir.normalized() * DISC_RADIUS)
+	_solar_limb.visible = _solar_limb_tex != null
+	var overlap := false
+	if moon_dir.length_squared() > 0.000001:
+		var sep := rad_to_deg(sun_dir.normalized().angle_to(moon_dir.normalized()))
+		overlap = sep < sun_radius_deg + moon_radius_deg
+	if overlap:
+		# Size from the actual placement distance (0.97x, so the
+		# silhouette draws in front of the Sun sphere): sizing for
+		# DISC_RADIUS here made the Moon ~3.1% oversized (review P3-1).
+		var moon_dist := DISC_RADIUS * 0.97
+		var r_moon := tan(deg_to_rad(moon_radius_deg)) * moon_dist
+		var moon_basis := _disc_basis(cam_basis, pole_world, -moon_dir.normalized(), r_moon, r_moon)
+		_solar_moon_disc.global_transform = Transform3D(moon_basis, eye + moon_dir.normalized() * moon_dist)
+	_solar_moon_disc.visible = overlap and _solar_moon_tex != null
+
+
 ## Real view: each bright planet the sky shows, near the aim, as a
 ## true-size textured disc at its sky direction (plus Saturn's
 ## true-size rings). The Moon keeps its own disc in the sky.
@@ -1219,6 +2195,7 @@ func _place_real_discs(cam_basis: Basis, eye: Vector3, sun_dir: Vector3, aim: Ve
 		var ds: Dictionary = _eph_discs.get(body, {})
 		var dir := _planet_dir(body)
 		if ds.is_empty() or dir == Vector3.ZERO or not _visible_bodies.has(body) \
+				or not _disc_texture_ready(body) \
 				or rad_to_deg(dir.angle_to(aim)) > field_deg + 1.0:
 			inst.visible = false
 			continue
@@ -1232,7 +2209,7 @@ func _place_real_discs(cam_basis: Basis, eye: Vector3, sun_dir: Vector3, aim: Ve
 		_write_disc_uniforms(_disc_mats[body], pole_world,
 			_sun_from_planet(sun_dir, dir, float(ds.get("range_au", 5.0))), toward,
 			b.x.normalized(), b.y.normalized())
-		if body == "saturn":
+		if body == "saturn" and _ring_tex != null:
 			var ring_b := _ring_basis(pole_world, toward, r_eq, cam_basis)
 			var tf := Transform3D(ring_b, eye + dir * DISC_RADIUS)
 			_ring_far.global_transform = tf
@@ -1299,7 +2276,7 @@ func _place_moons(cam_basis: Basis, eye: Vector3, aim: Vector3) -> void:
 ## is a fixed fraction of the view height at the dot distance, so the
 ## drawn diameter scales with the viewport height (the reference
 ## diameters are OUTER_DOT_DIAMETER_REF_PX at OUTER_DOT_REF_HEIGHT).
-func _place_outer_dots(cam_basis: Basis, eye: Vector3) -> void:
+func _place_outer_dots(cam_basis: Basis, eye: Vector3, aim: Vector3) -> void:
 	if _outer_dots.is_empty():
 		return
 	var vfov_rad := deg_to_rad(_explorer.fov_deg)
@@ -1307,12 +2284,9 @@ func _place_outer_dots(cam_basis: Basis, eye: Vector3) -> void:
 		var inst: MeshInstance3D = _outer_dots.get(body, null)
 		if inst == null:
 			continue
-		var disc_inst: MeshInstance3D = _discs.get(body, null)
-		if disc_inst == null or not disc_inst.visible:
-			inst.visible = false
-			continue
 		var dir := _planet_dir(body)
-		if dir == Vector3.ZERO:
+		if dir == Vector3.ZERO or not _visible_bodies.has(body) \
+				or rad_to_deg(dir.angle_to(aim)) > field_deg + 1.0:
 			inst.visible = false
 			continue
 		var half_world := MOON_DOT_RADIUS * tan(vfov_rad * 0.5) * float(OUTER_DOT_DIAMETER_REF_PX[body]) / OUTER_DOT_REF_HEIGHT
@@ -1450,7 +2424,7 @@ func _maybe_rebuild_faint(aim: Vector3, force := false) -> void:
 ## before any state changes, so the Sun disc stays suppressed at
 ## every moment. `from_atlas` is recorded only on success.
 func enter_detail(body: String, from_atlas := false) -> bool:
-	if not active or body not in DISC_BODIES:
+	if not active or body not in DISC_BODIES or _asset_failures.has(TEXTURE_PATHS[body]):
 		return false
 	var sky = _sky()
 	if sky == null:
@@ -1477,7 +2451,6 @@ func enter_detail(body: String, from_atlas := false) -> bool:
 	_frame_bases()
 	_track_target(0.0)
 	_update_sun_block()
-	_detail_disc.material_override = _disc_mats[body]
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
 	return true
@@ -1525,11 +2498,11 @@ func _detail_half_world() -> float:
 ## real sky shows them (projection of their true offsets through
 ## the camera basis, scaled to the enlarged disc).
 func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
+	if _asset_failures.has(TEXTURE_PATHS[detail_body]):
+		exit_detail()
+		return
 	var ds: Dictionary = _eph_discs.get(detail_body, {})
 	var dir := _planet_dir(detail_body)
-	if ds.is_empty() or dir == Vector3.ZERO:
-		_detail_root.visible = false
-		return
 	if dir.y < 0.0:
 		# The planet set while its detail was open: hand back to
 		# the real view exactly like the Back step out of detail
@@ -1546,6 +2519,10 @@ func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
 		# ever by the child's own tap/toggle/pinch.
 		exit_detail()
 		return
+	if ds.is_empty() or dir == Vector3.ZERO or not _disc_texture_ready(detail_body):
+		_detail_root.visible = false
+		_detail_disc.visible = false
+		return
 	var pole_world: Vector3 = (_j2000_basis * (ds["pole_dir_j2000"] as Vector3)).normalized()
 	var toward := -dir
 	var half := _detail_half_world()
@@ -1558,10 +2535,11 @@ func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
 	_detail_root.visible = true
 	_detail_disc.transform = Transform3D(inv * world_b, Vector3(0, 0, -DETAIL_DIST))
 	_detail_disc.visible = true
+	_detail_disc.material_override = _disc_mats[detail_body]
 	_write_disc_uniforms(_disc_mats[detail_body], pole_world,
 		_sun_from_planet(sun_dir, dir, float(ds.get("range_au", 5.0))), toward,
 		world_b.x.normalized(), world_b.y.normalized())
-	var saturn := detail_body == "saturn"
+	var saturn := detail_body == "saturn" and _ring_tex != null
 	_detail_ring_far.visible = saturn
 	_detail_ring_near.visible = saturn
 	if saturn:
@@ -1624,7 +2602,7 @@ func detail_toggle_body() -> String:
 		return detail_body if _planet_dir(detail_body).y > 0.0 else ""
 	if target_id.begins_with("planet:"):
 		var tracked := target_id.trim_prefix("planet:")
-		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0:
+		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0 and not _asset_failures.has(TEXTURE_PATHS[tracked]):
 			# Outer planets are offered only while the shared rule
 			# shows them (the 5 Hz visibility cache); past the
 			# threshold the toggle stays hidden in the true view.
@@ -1639,7 +2617,7 @@ func detail_toggle_body() -> String:
 	var best := ""
 	var best_deg := field_deg * 0.5
 	for body in DISC_BODIES:
-		if not _visible_bodies.has(body):
+		if not _visible_bodies.has(body) or _asset_failures.has(TEXTURE_PATHS[body]):
 			continue
 		var dir := _planet_dir(body)
 		if dir == Vector3.ZERO or dir.y <= 0.0:
@@ -1660,6 +2638,23 @@ func detail_toggle_rect() -> Rect2:
 	var center: Vector2 = geo["center"]
 	var radius: float = geo["radius"]
 	var spot := center + Vector2(radius * 0.58, -radius * 0.58)
+	var size: Vector2 = _explorer._size
+	spot.x = clampf(spot.x, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.x - d * 0.5 - 4.0 * s))
+	spot.y = clampf(spot.y, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.y - d * 0.5 - 4.0 * s))
+	return Rect2(spot - Vector2(d, d) * 0.5, Vector2(d, d))
+
+
+## Solar big-picture toggle rect: straddling the NE rim from
+## OUTSIDE the eyepiece, so it never covers the Sun disc (which
+## can fill the whole eyepiece at full zoom).
+func solar_toggle_rect() -> Rect2:
+	var s: float = _explorer._scale
+	var d := maxf(64.0, 64.0 * s)
+	var geo := eyepiece_geometry()
+	var center: Vector2 = geo["center"]
+	var radius: float = geo["radius"]
+	var dirv := Vector2(1.0, -1.0).normalized()
+	var spot := center + dirv * (radius + d * 0.28)
 	var size: Vector2 = _explorer._size
 	spot.x = clampf(spot.x, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.x - d * 0.5 - 4.0 * s))
 	spot.y = clampf(spot.y, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.y - d * 0.5 - 4.0 * s))
@@ -1695,8 +2690,16 @@ func handle_input(event: InputEvent) -> bool:
 		if event.button_mask == 0:
 			_dragging = false
 		elif _touches.is_empty():
+			# Same invalidation as a touch drag (review P3-7):
+			# leaving the tap slop cancels every pending button
+			# press, so dragging away and back cannot fire the
+			# filter, toggle, solar toggle or Back on release.
 			if event.position.distance_to(_tap_start) > 14.0:
+				_tap_possible = false
+				_press_at_back = false
 				_press_at_toggle = false
+				_press_at_filter = false
+				_press_at_solar_toggle = false
 				_press_toggle_body = ""
 			_apply_fine_drag(event.relative)
 		return true
@@ -1719,11 +2722,15 @@ func _touch(event: InputEventScreenTouch) -> bool:
 			_press_at_back = back_rect().has_point(event.position)
 			_press_toggle_body = detail_toggle_body()
 			_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
+			_press_at_filter = filter_button_available() and filter_button_rect().has_point(event.position)
+			_press_at_solar_toggle = solar_detail_toggle_available() and solar_toggle_rect().has_point(event.position)
 			_last_drag_msec = Time.get_ticks_msec()
 		else:
 			_tap_possible = false
 			_press_at_back = false
 			_press_at_toggle = false
+			_press_at_filter = false
+			_press_at_solar_toggle = false
 			_press_toggle_body = ""
 			_pinch_span = _span()
 		return true
@@ -1738,10 +2745,18 @@ func _touch(event: InputEventScreenTouch) -> bool:
 		# the gesture without any action.
 		_press_at_back = false
 		_press_at_toggle = false
+		_press_at_filter = false
+		_press_at_solar_toggle = false
 		_press_toggle_body = ""
 		_tap_possible = false
 		return true
-	if was_single and _press_at_toggle and detail_toggle_rect().has_point(event.position) \
+	if was_single and _press_at_filter and filter_button_rect().has_point(event.position) \
+			and filter_button_available():
+		start_filter_slide()
+	elif was_single and _press_at_solar_toggle and solar_toggle_rect().has_point(event.position) \
+			and solar_detail_toggle_available():
+		toggle_solar_detail()
+	elif was_single and _press_at_toggle and detail_toggle_rect().has_point(event.position) \
 			and detail_toggle_body() == _press_toggle_body:
 		toggle_detail()
 	elif was_single and _tap_possible and not _press_at_back:
@@ -1751,6 +2766,8 @@ func _touch(event: InputEventScreenTouch) -> bool:
 		_explorer.handle_go_back()
 	_press_at_back = false
 	_press_at_toggle = false
+	_press_at_filter = false
+	_press_at_solar_toggle = false
 	_press_toggle_body = ""
 	_tap_possible = false
 	return true
@@ -1780,6 +2797,8 @@ func _screen_drag(event: InputEventScreenDrag) -> bool:
 			_tap_possible = false
 			_press_at_back = false
 			_press_at_toggle = false
+			_press_at_filter = false
+			_press_at_solar_toggle = false
 			_press_toggle_body = ""
 		_apply_fine_drag(event.relative)
 	return true
@@ -1810,12 +2829,20 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 		_press_at_back = back_rect().has_point(event.position)
 		_press_toggle_body = detail_toggle_body()
 		_press_at_toggle = not _press_toggle_body.is_empty() and detail_toggle_rect().has_point(event.position)
+		_press_at_filter = filter_button_available() and filter_button_rect().has_point(event.position)
+		_press_at_solar_toggle = solar_detail_toggle_available() and solar_toggle_rect().has_point(event.position)
 		_last_drag_msec = Time.get_ticks_msec()
 		return true
 	if _dragging:
 		_dragging = false
 		if event.canceled:
 			pass
+		elif _press_at_filter and filter_button_rect().has_point(event.position) \
+				and filter_button_available():
+			start_filter_slide()
+		elif _press_at_solar_toggle and solar_toggle_rect().has_point(event.position) \
+				and solar_detail_toggle_available():
+			toggle_solar_detail()
 		elif _press_at_toggle and detail_toggle_rect().has_point(event.position) \
 				and detail_toggle_body() == _press_toggle_body:
 			toggle_detail()
@@ -1825,6 +2852,8 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 			_tap(event.position)
 		_press_at_back = false
 		_press_at_toggle = false
+		_press_at_filter = false
+		_press_at_solar_toggle = false
 		_press_toggle_body = ""
 		_tap_possible = false
 	return true
@@ -1834,6 +2863,21 @@ func _mouse_button(event: InputEventMouseButton) -> bool:
 ## flows into the planet detail (nearest bright planet to the
 ## aim); in detail the disc fraction grows/shrinks instead.
 func _zoom_by(factor: float) -> void:
+	if solar_detail_active:
+		# Big picture: pinch resizes the detail disc (like planet
+		# detail), the true-field aim stays put underneath.
+		_solar_detail_frac = clampf(_solar_detail_frac / factor, 0.30, 0.80)
+		_refresh(true)
+		_explorer._overlay.queue_redraw()
+		return
+	if target_id == "sun":
+		# Filtered Sun: pinch only narrows/widens the true field
+		# (no stylized detail); dragging stays locked on the Sun.
+		field_deg = clampf(field_deg * factor, SOLAR_FIELD_MIN_DEG, FIELD_MAX_DEG)
+		_explorer.fov_deg = vfov_for_field(field_deg)
+		_refresh(true)
+		_explorer._overlay.queue_redraw()
+		return
 	if detail_active:
 		detail_frac = clampf(detail_frac * factor, 0.30, 0.80)
 		_refresh(true)
@@ -2000,10 +3044,21 @@ func paint(overlay: Control) -> void:
 	var geo := eyepiece_geometry()
 	var center: Vector2 = geo["center"]
 	var radius: float = geo["radius"]
-	_ensure_mask(center, radius, _explorer._size, not _sun_blocked)
+	_ensure_mask(center, radius, _explorer._size, not _sun_blocked or filter_state == "on")
 	RenderingServer.canvas_item_add_triangle_array(overlay.get_canvas_item(), _mask_indices, _mask_points, _mask_colors)
-	if _sun_blocked:
+	if filter_state == "on" and target_id == "sun":
+		if solar_detail_active and _solar_304_tex != null:
+			_paint_frame(overlay, center, radius)
+		else:
+			_paint_solar_frame(overlay, center, radius)
+		_paint_solar_toggle(overlay)
+	elif filter_state == "sliding":
 		_paint_sun_block(overlay, center, radius)
+		_paint_filter_slide(overlay, center, radius)
+	elif _sun_blocked:
+		_paint_sun_block(overlay, center, radius)
+		if filter_button_available():
+			_paint_filter_button(overlay)
 	else:
 		_paint_frame(overlay, center, radius)
 		_paint_detail_toggle(overlay)
@@ -2049,7 +3104,7 @@ func _ensure_mask(center: Vector2, radius: float, size: Vector2, vignette: bool)
 
 func _paint_frame(overlay: Control, center: Vector2, radius: float) -> void:
 	var s: float = _explorer._scale
-	if detail_active:
+	if detail_active or solar_detail_active:
 		# Warm amber ring + small magnifier glyph: unmistakably
 		# NOT the real optics (stylized detail).
 		overlay.draw_arc(center, radius, 0.0, TAU, 96, Color(_WARM, 0.95), maxf(3.0, 5.0 * s), true)
@@ -2165,6 +3220,97 @@ func _paint_sun_block(overlay: Control, center: Vector2, radius: float) -> void:
 	overlay.draw_arc(center, ring_r, 0.0, TAU, 64, red, maxf(5.0, 9.0 * s), true)
 	var slash := Vector2(cos(-PI * 0.75), sin(-PI * 0.75)) * ring_r
 	overlay.draw_line(center + slash, center - slash, red, maxf(5.0, 9.0 * s), true)
+
+
+## The big "put the filter on" picture button on the closed
+## iris: offered only while the iris is closed on the Sun and no
+## filter is on or sliding. One large target (>= 64 logical px),
+## bottom centre of the eyepiece, never under the back arrow.
+func filter_button_available() -> bool:
+	return active and _sun_blocked and filter_state == "off" and not detail_active
+
+
+func filter_button_rect() -> Rect2:
+	var s: float = _explorer._scale
+	var d := maxf(72.0 * s, 64.0)
+	var geo := eyepiece_geometry()
+	var center: Vector2 = geo["center"]
+	var radius: float = geo["radius"]
+	var spot := center + Vector2(0.0, radius * 0.68)
+	var size: Vector2 = _explorer._size
+	spot.x = clampf(spot.x, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.x - d * 0.5 - 4.0 * s))
+	spot.y = clampf(spot.y, d * 0.5 + 4.0 * s, maxf(d * 0.5 + 4.0 * s, size.y - d * 0.5 - 4.0 * s))
+	return Rect2(spot - Vector2(d, d) * 0.5, Vector2(d, d))
+
+
+func _paint_filter_button(overlay: Control) -> void:
+	var s: float = _explorer._scale
+	var rect := filter_button_rect()
+	var c := rect.get_center()
+	var r := rect.size.x * 0.5
+	var w := maxf(2.0, 3.5 * s)
+	overlay.draw_circle(c, r, Color(0.08, 0.09, 0.11, 0.96))
+	overlay.draw_arc(c, r, 0.0, TAU, 48, Color("e8a33d", 0.98), w, true)
+	# A small orange Sun peeking from behind the dark filter disc:
+	# the picture says "cover the Sun with the dark glass" with no
+	# reading needed.
+	var sun_c := c + Vector2(-r * 0.30, -r * 0.26)
+	var sun_r := r * 0.34
+	overlay.draw_circle(sun_c, sun_r, Color("f0a832", 1.0))
+	overlay.draw_arc(sun_c, sun_r, 0.0, TAU, 32, Color("f5cf6b", 1.0), maxf(1.5, 2.0 * s), true)
+	var disc_c := c + Vector2(r * 0.16, r * 0.14)
+	var disc_r := r * 0.46
+	overlay.draw_circle(disc_c, disc_r, Color(0.02, 0.02, 0.03, 1.0))
+	overlay.draw_arc(disc_c, disc_r, 0.0, TAU, 40, Color(0.75, 0.78, 0.82, 1.0), w * 0.8, true)
+
+
+## The filter disc sliding from the NE rim spot over the whole
+## opening while the slide runs (eased by _filter_slide).
+func _paint_filter_slide(overlay: Control, center: Vector2, radius: float) -> void:
+	var s: float = _explorer._scale
+	var u := clampf(_filter_slide, 0.0, 1.0)
+	var t := u * u * (3.0 - 2.0 * u)
+	var start := center + Vector2(radius * 0.58, -radius * 0.58)
+	var disc_c := start.lerp(center, t)
+	var disc_r := radius * (0.30 + 0.70 * t)
+	overlay.draw_circle(disc_c, disc_r, Color(0.02, 0.02, 0.03, 0.97))
+	overlay.draw_arc(disc_c, disc_r, 0.0, TAU, 72, Color(0.75, 0.78, 0.82, 0.95), maxf(2.0, 4.0 * s), true)
+
+
+## Filtered-Sun eyepiece frame: a pale cream double ring with
+## orange ticks and a small dark filter badge at the top rim -
+## deliberately unlike the amber planet-detail frame.
+func _paint_solar_frame(overlay: Control, center: Vector2, radius: float) -> void:
+	var s: float = _explorer._scale
+	overlay.draw_arc(center, radius, 0.0, TAU, 96, Color("f2e8ce", 0.95), maxf(3.0, 5.0 * s), true)
+	overlay.draw_arc(center, radius - 7.0 * s, 0.0, TAU, 96, Color("e8791e", 0.85), maxf(1.5, 2.5 * s), true)
+	for i in 4:
+		var a := TAU * float(i) / 4.0 + PI * 0.25
+		var dirv := Vector2(cos(a), sin(a))
+		overlay.draw_line(center + dirv * radius * 0.94, center + dirv * radius * 1.0, Color("f2e8ce", 0.9), maxf(2.0, 3.0 * s), true)
+	var badge_c := center + Vector2(0.0, -radius)
+	var badge_r := maxf(64.0, 64.0 * s) * 0.5
+	overlay.draw_circle(badge_c, badge_r, Color(0.02, 0.02, 0.03, 0.97))
+	overlay.draw_arc(badge_c, badge_r, 0.0, TAU, 40, Color(0.75, 0.78, 0.82, 0.95), maxf(2.0, 3.0 * s), true)
+
+
+## NE-rim big-picture toggle (same spot/shape as the planet
+## detail toggle): a red Sun glyph, minus while the 304 A detail
+## is up. Only inside the filtered view.
+func _paint_solar_toggle(overlay: Control) -> void:
+	var enabled := solar_detail_toggle_available()
+	var s: float = _explorer._scale
+	var rect := solar_toggle_rect()
+	var c := rect.get_center()
+	var r := rect.size.x * 0.5
+	var w := maxf(2.0, 3.0 * s)
+	overlay.draw_circle(c, r, Color(0.08, 0.10, 0.12, 0.92))
+	overlay.draw_arc(c, r, 0.0, TAU, 48, Color(_WARM, 0.95 if enabled else 0.35), w, true)
+	var sun_r := r * 0.38
+	overlay.draw_circle(c, sun_r, Color("d83a1e") if enabled else Color("70504a"))
+	overlay.draw_arc(c, sun_r * 1.35, 0.0, TAU, 40, Color("ff7a4d", 0.9 if enabled else 0.35), maxf(1.5, 2.5 * s), true)
+	if solar_detail_active:
+		overlay.draw_line(c - Vector2(r * 0.65, 0.0), c + Vector2(r * 0.65, 0.0), Color(0.95, 0.97, 1.0, 0.95), maxf(2.5, 4.0 * s), true)
 
 
 func _paint_back(overlay: Control) -> void:

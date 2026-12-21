@@ -8,6 +8,8 @@ const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.g
 const ObservationFinder := preload("res://scripts/astronomy/observation_finder.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
 const Icons := preload("res://scripts/ui/icons.gd")
 
 signal opened_changed(value: bool)
@@ -16,6 +18,7 @@ signal find_requested(id: String)
 signal telescope_requested(id: String)
 signal good_time_requested(id: String)
 signal good_time_accepted(id: String, jd_utc: float)
+signal eclipse_requested(jd_utc: float)
 
 const MIN_TILE_PX := 48.0
 const TILE_NAVY := Color("1b2f4d")
@@ -47,6 +50,16 @@ var _two_rows := false
 var _find_rect := Rect2()
 var _telescope_rect := Rect2()
 var _good_time_rect := Rect2()
+var _eclipse_rect := Rect2()
+## Warning own-row height inside the strip (0 when the selected
+## entry has no warning): the warning gets a full-width row under
+## the title/fact part instead of squeezing into the text column
+## the action buttons crowd out (review P2-1).
+var _warn_row_h := 0.0
+var _warning_rect := Rect2()
+## Eclipse best-instant cache (computed once per place, purely).
+var _eclipse_cache_key := ""
+var _eclipse_cache: Dictionary = {}
 var _pointer := -2
 var _press_target := ""
 ## Good-time press snapshot: what the button showed when the finger
@@ -96,6 +109,7 @@ func snapshot() -> Dictionary:
 		"find_rect": _find_rect,
 		"telescope_rect": _telescope_rect,
 		"good_time_rect": _good_time_rect,
+		"eclipse_rect": _eclipse_rect,
 	}
 
 
@@ -117,6 +131,10 @@ func telescope_rect() -> Rect2:
 
 func good_time_rect() -> Rect2:
 	return _good_time_rect
+
+
+func eclipse_rect() -> Rect2:
+	return _eclipse_rect
 
 
 func hit_test(point: Vector2) -> bool:
@@ -197,6 +215,11 @@ static func compute_layout(viewport_size: Vector2, ui_scale: float,
 		# Compact object strip: keeps the whole shelf <= ~30 % of 2000x1200,
 		# with room for a ~26 px title, ~17 px sentence and unclipped warning.
 		strip_h = clampf(viewport_size.y * 0.14, 90.0 * s, 118.0 * s)
+		if avail_w < 420.0 * s:
+			# Narrow phones: the fact gets its own full-width row
+			# under picture/title/actions instead of squeezing
+			# into the text column the buttons crowd out.
+			strip_h += 26.0 * s
 
 	# Row plan, in catalog order (Sun first): one row if the tiles fit
 	# at the minimum touch size, else the Sun+planets row of nine over
@@ -313,6 +336,19 @@ func _sync_layout() -> void:
 	_strip_rect = geo["strip_rect"]
 	_row_rect = geo["row_rect"]
 	_tile_rects = geo["tile_rects"]
+	_warn_row_h = 0.0
+	_warning_rect = Rect2()
+	if has_sel:
+		var w_entry := CelestialCatalog.entry(target_id)
+		if not str(w_entry.get("warning_cs", "")).is_empty():
+			_warn_row_h = 30.0 * _scale
+			_strip_rect.size.y += _warn_row_h
+			_card_rect.size.y += _warn_row_h
+			_row_rect.position.y += _warn_row_h
+			for wkey in _tile_rects:
+				var wtr: Rect2 = _tile_rects[wkey]
+				wtr.position.y += _warn_row_h
+				_tile_rects[wkey] = wtr
 	# Narrow portrait phones: the full-width fallback above would
 	# park the bottom-anchored card right over the bottom-left
 	# thumb zone (and the shelf would eat Back's press). Lift the
@@ -336,23 +372,90 @@ func _sync_layout() -> void:
 					tr.position += lift
 					_tile_rects[key] = tr
 	_two_rows = bool(geo["two_rows"])
+	if _warn_row_h > 0.0:
+		_warning_rect = Rect2(_strip_rect.position.x + 10.0 * _scale,
+			_strip_rect.end.y - _warn_row_h + 3.0 * _scale,
+			_strip_rect.size.x - 20.0 * _scale, _warn_row_h - 6.0 * _scale)
 	_compute_strip_buttons(target_id)
 	queue_redraw()
+
+
+## The warning row rect (empty when the selected entry has no
+## warning); kept inside the strip and clear of the actions.
+func warning_rect() -> Rect2:
+	return _warning_rect
+
+
+## Best 2026-08-12 eclipse instant at the player's place (cached
+## once per place, keyed at full precision): visible wherever the
+## discs overlap at Sun altitude >= 2 deg - day phase included
+## (high-Sun totality, e.g. Reykjavik, jumps by day). Whether a
+## tap may commit anything is the separate live eligibility of
+## eclipse_active() below (review P2-2/P2-3).
+func eclipse_best() -> Dictionary:
+	var world = _vm.world if _vm != null else null
+	var st = world.sky_state if world != null else null
+	if st == null:
+		return {"visible": false}
+	var lat := float(st.latitude_deg)
+	var lon := float(st.longitude_deg)
+	var key := "%.6f,%.6f" % [lat, lon]
+	if key != _eclipse_cache_key:
+		_eclipse_cache_key = key
+		var best: Dictionary = SunMoon.eclipse_2026_08_12_best(lat, lon)
+		var shown := bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN)))
+		best["visible"] = shown
+		_eclipse_cache = best
+	return _eclipse_cache
+
+
+## Live destination weather from the sky readout ("clear" when
+## the sky is unavailable).
+func _sky_weather() -> String:
+	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
+	if sky != null and is_instance_valid(sky):
+		var w = sky.get("_body_weather")
+		if w != null:
+			return str(w)
+	return "clear"
+
+
+## Full destination eligibility for the eclipse tap (review
+## P2-3): the one shared SunMoon.eclipse_jump_ok rule - paused,
+## out-of-range and destination solar visibility (weather)
+## included - so an inactive button changes no clock. The
+## button stays visible where the eclipse is visible and is
+## drawn crossed/dimmed while this is false.
+func eclipse_active() -> bool:
+	var best := eclipse_best()
+	if not bool(best.get("visible", false)) or not is_finite(float(best.get("jd_utc", NAN))):
+		return false
+	var world = _vm.world if _vm != null else null
+	var st = world.sky_state if world != null else null
+	if st == null:
+		return false
+	var jd := float(best["jd_utc"])
+	return SunMoon.eclipse_jump_ok(jd, float(st.latitude_deg), float(st.longitude_deg),
+		_sky_weather(), bool(world.get("simulation_paused")), true,
+		float(st.time.hybrid_offset_minutes_at_jd(jd)), st.time.local_today_date())
 
 
 func _compute_strip_buttons(target_id: String) -> void:
 	_find_rect = Rect2()
 	_telescope_rect = Rect2()
 	_good_time_rect = Rect2()
+	_eclipse_rect = Rect2()
 	if target_id.is_empty() or _strip_rect.size.x <= 0.0 or target_id == "earth":
 		return
 	var entry := CelestialCatalog.entry(target_id)
 	if entry.is_empty():
 		return
 	var s := _scale
-	var btn := minf(58.0 * s, _strip_rect.size.y - 8.0 * s)
+	var narrow := _strip_rect.size.x > 0.0 and _strip_rect.size.x < 400.0 * s
+	var top_h := _strip_rect.size.y - _warn_row_h - (26.0 * s if narrow else 0.0)
+	var btn := minf((MIN_TILE_PX if narrow else 58.0) * s, top_h - 8.0 * s)
 	var gap := 8.0 * s
-	var by := _strip_rect.get_center().y - btn * 0.5
+	var by := _strip_rect.position.y + (top_h - btn) * 0.5
 	var bx := _strip_rect.end.x - btn
 	var tel_kind := str(entry.get("telescope", "none"))
 	if tel_kind != "none" and tel_kind != "blocked" and bx >= _strip_rect.position.x:
@@ -367,6 +470,12 @@ func _compute_strip_buttons(target_id: String) -> void:
 		if avail_gt > 0.0:
 			var gt_w := minf(_good_time_width(target_id, btn), avail_gt)
 			_good_time_rect = Rect2(bx - gt_w, by, gt_w, btn)
+			bx = _good_time_rect.position.x - gap
+	if target_id == "sun" and bool(eclipse_best().get("visible", false)):
+		# Eclipse picture button, left of the other strip actions;
+		# hidden entirely where the eclipse is not visible here.
+		if bx - btn >= _strip_rect.position.x:
+			_eclipse_rect = Rect2(bx - btn, by, btn, btn)
 
 
 func _show_good_time_control(target_id: String) -> bool:
@@ -513,6 +622,8 @@ func _target_at(point: Vector2) -> String:
 		return "telescope"
 	if _good_time_rect.size.x > 0.0 and _good_time_rect.has_point(point):
 		return "good_time"
+	if _eclipse_rect.size.x > 0.0 and _eclipse_rect.has_point(point):
+		return "eclipse"
 	return ""
 
 
@@ -555,6 +666,10 @@ func _activate(target: String, gt_mode := "", gt_id := "", gt_jd := NAN) -> void
 	if target_id.is_empty():
 		return
 	match target:
+		"eclipse":
+			var best := eclipse_best()
+			if bool(best.get("visible", false)) and is_finite(float(best.get("jd_utc", NAN))) and eclipse_active():
+				eclipse_requested.emit(float(best["jd_utc"]))
 		"find":
 			find_requested.emit(target_id)
 		"telescope":
@@ -628,7 +743,8 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if entry.is_empty():
 		return
 	var st: Dictionary = _guide.state_of(target_id) if _guide != null else {}
-	var pic_side := minf(_strip_rect.size.y, 92.0 * s)
+	var narrow := _strip_rect.size.x > 0.0 and _strip_rect.size.x < 400.0 * s
+	var pic_side := minf(_strip_rect.size.y - _warn_row_h - (26.0 * s if narrow else 0.0), (72.0 if narrow else 92.0) * s)
 	var pic_rect := Rect2(_strip_rect.position, Vector2(pic_side, pic_side))
 	_rounded(pic_rect, 14.0 * s, TILE_NAVY, Color(border, 0.7), 1.5)
 	var tex: Texture2D = _guide.picture_for(target_id) if _guide != null else null
@@ -637,10 +753,10 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 
 	var left_x := pic_rect.end.x + 12.0 * s
 	var right_x := _strip_rect.end.x
-	for r in [_find_rect, _telescope_rect, _good_time_rect]:
+	for r in [_find_rect, _telescope_rect, _good_time_rect, _eclipse_rect]:
 		if (r as Rect2).size.x > 0.0:
 			right_x = minf(right_x, (r as Rect2).position.x - 10.0 * s)
-	var text_w := maxf(60.0 * s, right_x - left_x)
+	var text_w := maxf(0.0, right_x - left_x)
 	var font := get_theme_default_font()
 	var sh := _strip_rect.size.y
 	var title_size := maxi(16, roundi(clampf(sh * 0.23, 19.0 * s, 26.0 * s)))
@@ -652,21 +768,39 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 	if has_warning and sh < 108.0 * s:
 		title_size = maxi(15, roundi(20.0 * s))
 		fact_size = maxi(11, roundi(14.0 * s))
+	while title_size > 11 and font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1.0, title_size).x > text_w:
+		title_size -= 1
 	var y_top := _strip_rect.position.y + 3.0 * s
 	draw_string(font, Vector2(left_x, y_top + font.get_ascent(title_size)), title,
 		HORIZONTAL_ALIGNMENT_LEFT, text_w, title_size, ink)
 	var y_fact := y_top + font.get_height(title_size) + 2.0 * s
-	draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
-		HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 1 if has_warning else 2, Color(ink, 0.90))
-	if has_warning:
-		var y_warn := y_fact + font.get_height(fact_size) + 4.0 * s
-		var w_avail := maxf(20.0 * s, _strip_rect.end.y - y_warn)
-		var w_col := WARN_INK_DARK
+	if narrow:
+		# Fact on its own full-width row under picture/title/
+		# actions (reserved in compute_layout), one line shrunk
+		# to the strip width - never under the buttons.
+		var fact_w := _strip_rect.size.x - 16.0 * s
+		while fact_size > 11 and font.get_string_size(fact, HORIZONTAL_ALIGNMENT_LEFT, -1.0, fact_size).x > fact_w:
+			fact_size -= 1
+		var y_row := _strip_rect.position.y + pic_side + 5.0 * s
+		draw_string(font, Vector2(_strip_rect.position.x + 8.0 * s, y_row + font.get_ascent(fact_size)), fact,
+			HORIZONTAL_ALIGNMENT_LEFT, fact_w, fact_size, Color(ink, 0.90))
+	else:
+		# Two lines fit now that the warning has its own row;
+		# shrink the fact font until both lines fit the height.
+		var fact_avail_h := (_strip_rect.size.y - _warn_row_h) - (y_fact - _strip_rect.position.y) - 2.0 * s
+		while fact_size > 11 and font.get_multiline_string_size(fact, HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2).y > fact_avail_h:
+			fact_size -= 1
+		draw_multiline_string(font, Vector2(left_x, y_fact + font.get_ascent(fact_size)), fact,
+			HORIZONTAL_ALIGNMENT_LEFT, text_w, fact_size, 2, Color(ink, 0.90))
+	if has_warning and _warning_rect.size.x > 0.0:
+		# Own full-width row (review P2-1): wraps across the strip,
+		# capped at two lines, font shrinks to the row height -
+		# it can no longer run into the action buttons.
 		var w_size := maxi(9, roundi(13.0 * s))
-		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size).y > w_avail:
+		while w_size > 9 and font.get_multiline_string_size(warning, HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2).y > _warning_rect.size.y:
 			w_size -= 1
-		draw_multiline_string(font, Vector2(left_x, y_warn + font.get_ascent(w_size)), warning,
-			HORIZONTAL_ALIGNMENT_LEFT, text_w, w_size, -1, w_col)
+		draw_multiline_string(font, Vector2(_warning_rect.position.x, _warning_rect.position.y + font.get_ascent(w_size)), warning,
+			HORIZONTAL_ALIGNMENT_LEFT, _warning_rect.size.x, w_size, 2, WARN_INK_DARK)
 
 	var btn_fill := Color(0.08, 0.12, 0.19, 0.84)
 	if _find_rect.size.x > 0.0:
@@ -686,6 +820,28 @@ func _draw_strip(target_id: String, fill: Color, border: Color, ink: Color) -> v
 			draw_line(cc + Vector2(-cross_r, -cross_r), cc + Vector2(cross_r, cross_r), Color(BADGE_TELESCOPE, 0.95), maxf(1.4, 2.2 * _scale), true)
 	if _good_time_rect.size.x > 0.0:
 		_draw_good_time_btn(target_id, btn_fill, border, ink)
+	if _eclipse_rect.size.x > 0.0:
+		# Visible wherever the eclipse is (day phase and bad
+		# weather included); crossed/dimmed while the destination
+		# is not eligible right now (review P2-3).
+		var active_e := eclipse_active()
+		var pressed_e := _press_target == "eclipse" and active_e
+		_draw_circle_btn(_eclipse_rect, btn_fill.darkened(0.10) if pressed_e else btn_fill, border)
+		_draw_bitten_sun(_eclipse_rect.get_center(), _eclipse_rect.size.x * 0.26, not active_e)
+
+
+## Bitten Sun picture: a golden disc with the black Moon bite
+## taken out of its upper right - the eclipse at a glance.
+## Dimmed + crossed while the destination is ineligible (the
+## same visual language as the disabled telescope pictogram).
+func _draw_bitten_sun(c: Vector2, r: float, dimmed := false) -> void:
+	var a := 0.42 if dimmed else 1.0
+	draw_circle(c, r, Color("f0a832", a))
+	draw_arc(c, r, 0.0, TAU, 40, Color("f5cf6b", a), maxf(1.2, 2.0 * _scale), true)
+	draw_circle(c + Vector2(r * 0.55, -r * 0.45), r * 0.82, Color("2b3444", a))
+	if dimmed:
+		var g := r * 1.3
+		draw_line(c + Vector2(-g, g), c + Vector2(g, -g), Color(0.85, 0.38, 0.32, 0.85), maxf(1.5, 2.5 * _scale), true)
 
 
 func _draw_circle_btn(rect: Rect2, fill: Color, border: Color) -> void:

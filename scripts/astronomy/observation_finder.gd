@@ -246,10 +246,8 @@ func _evaluate_instant(jd: float) -> void:
 		"clear", phase, true, _style_preset)
 	var manual_sky_vis := SkyVisibility.evaluate(sun_alt_vis, moon_alt_vis, moon_k,
 		"clear", phase, false, _style_preset)
-	var sun_swell := clampf(1.0 - smoothstep(0.0, 15.0, sun_alt_vis), 0.0, 1.0)
-	var sun_radius_rad := CelestialResolver.SUN_REAL_RADIUS_RAD * (1.0 + 0.5 * sun_swell)
-	var moon_scale := float(CelestialResolver.MOON_STYLE_SCALE.get(_moon_style.to_upper(), 1.0))
-	var moon_radius_rad := CelestialResolver.MOON_REAL_RADIUS_RAD * moon_scale
+	var moon_radius_rad := CelestialResolver.drawn_body_radius_rad(_moon_style, 1.0)
+	var sun_radius_rad := moon_radius_rad
 	var star_basis := SkyMath.j2000_to_world_basis(jd, _lat_deg, _lon_deg, true)
 	var planet_override := {}
 	if _body_key != "":

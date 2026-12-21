@@ -20,8 +20,11 @@ const STATUS_HOME := "home"
 
 ## Named visibility thresholds (0..1) separating "visible" from "faint".
 ## Sun: clear sky above the horizon is >= 0.55; snow (<=0.45), rain (<=0.30)
-## and fog (<=0.05) read as "faint" with weather_faint = true.
-const SUN_VISIBLE_MIN := 0.50
+## and fog (<=0.05) read as "faint" with weather_faint = true. This is
+## also the filtered-solar-view gate (SkyVisibility.SUN_VIEW_MIN):
+## the Sun state's telescope_ok and the telescope's enter/end gate
+## use the one shared SkyVisibility.sun_view_ok rule.
+const SUN_VISIBLE_MIN := SkyVisibility.SUN_VIEW_MIN
 ## Moon: clear night ~1.0, clear daylight ~0.35 (daylight Moon allowed),
 ## snow night ~0.45, rain night ~0.30, fog <=0.05 and very thin crescent faint.
 const MOON_VISIBLE_MIN := 0.25
@@ -45,6 +48,17 @@ const SUN_REAL_RADIUS_RAD := 0.00463
 const MOON_REAL_RADIUS_RAD := 0.00454
 const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 4.375}
 const STYLE_PLANET_SIZE := {"subtle": 0.78, "storybook": 1.0, "vivid": 1.18}
+
+## Drawn body semidiameter in the ordinary sky (radians): the
+## storybook size for a Moon style + size multiplier. The Sun
+## and the Moon share this ONE radius - the drawn Sun is
+## exactly as large as the drawn Moon at every altitude (user
+## decision, so a pre-reader finds the Sun by day; no separate
+## Sun factor, no horizon swell). Real visibility, the glare
+## gates and the solar telescope keep using the true angular
+## sizes (SUN_REAL_RADIUS_RAD / ephemeris diameters) instead.
+static func drawn_body_radius_rad(style: String, size_multiplier: float) -> float:
+	return MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE.get(style.to_upper(), 1.0)) * size_multiplier
 
 ## Telescope safety limits mirroring SkyTelescope (tests pin parity).
 ## The magnitude reach (limit + gain) is defined once in SkyVisibility
@@ -73,10 +87,8 @@ static func context_at(jd_utc: float, lat_deg: float, lon_deg: float,
 	var sky_vis := SkyVisibility.evaluate(sun_alt_vis, moon_alt_vis, moon_k,
 		weather, day_phase, automatic, style_preset)
 	var style_key := style_preset if style_preset in STYLE_PLANET_SIZE else "storybook"
-	var moon_scale := float(MOON_STYLE_SCALE.get(moon_style.to_upper(), 1.0)) * moon_size_multiplier
-	var sun_swell := clampf(1.0 - smoothstep(0.0, 15.0, sun_alt_vis), 0.0, 1.0)
-	var sun_radius_rad := SUN_REAL_RADIUS_RAD * (1.0 + 0.5 * sun_swell)
-	var moon_radius_rad := MOON_REAL_RADIUS_RAD * moon_scale
+	var moon_radius_rad := drawn_body_radius_rad(moon_style, moon_size_multiplier)
+	var sun_radius_rad := moon_radius_rad
 	var star_basis := SkyMath.j2000_to_world_basis(jd_utc, lat, lon_deg, true)
 	return {
 		"jd_utc": jd_utc,
@@ -142,7 +154,7 @@ static func context_live(snapshot: Dictionary, planet_batch: Array = []) -> Dict
 		"moon_alt_deg": moon_alt,
 		"moon_k": moon_k,
 		"body_brightness": float(snapshot.get("body_brightness", NAN)),
-		"sun_radius_rad": float(snapshot.get("sun_radius_rad", SUN_REAL_RADIUS_RAD)),
+		"sun_radius_rad": float(snapshot.get("sun_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"moon_radius_rad": float(snapshot.get("moon_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"planet_size_scale": float(snapshot.get("planet_size_scale", float(STYLE_PLANET_SIZE[style_key]))),
 		"planets_enabled": bool(snapshot.get("planets_enabled", true)),
@@ -234,7 +246,7 @@ static func _prepare_eval(ctx: Dictionary, planet_state_override: Dictionary = {
 		"moon_alt_vis": moon_alt_vis,
 		"moon_k": moon_k,
 		"body_brightness": float(ctx.get("body_brightness", NAN)),
-		"sun_radius_rad": float(ctx.get("sun_radius_rad", SUN_REAL_RADIUS_RAD)),
+		"sun_radius_rad": float(ctx.get("sun_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"moon_radius_rad": float(ctx.get("moon_radius_rad", MOON_REAL_RADIUS_RAD * float(MOON_STYLE_SCALE["C"]))),
 		"planet_size_scale": float(ctx.get("planet_size_scale", float(STYLE_PLANET_SIZE.get(style_key, 1.0)))),
 		"planets_enabled": bool(ctx.get("planets_enabled", true)),
@@ -278,8 +290,17 @@ static func _resolve_sun(p: Dictionary) -> Dictionary:
 	var weather_faint := false
 	if status == STATUS_FAINT and str(p["weather"]) != "clear":
 		weather_faint = _sun_visibility(alt_deg, "clear") >= SUN_VISIBLE_MIN
-	# The Sun is never safe to view in the telescope.
-	return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, vis, status, weather_faint, false)
+	# The Sun is only ever shown through the solar filter path
+	# (SkyTelescope solar mode); the unfiltered telescope keeps its
+	# iris rule for every other path. telescope_ok therefore means
+	# "the filtered solar view may be offered", never raw optics.
+	# One shared rule with the telescope (SkyVisibility.sun_view_ok):
+	# geometric altitude above the horizon AND the atlas disc
+	# visibility at/above SUN_VISIBLE_MIN, so weather that hides
+	# the disc (snow/rain/fog read faint) also disables the button
+	# and an enabled button never opens into a refusal.
+	var telescope_ok := bool(p["astronomical"]) and SkyVisibility.sun_view_ok(alt_deg, str(p["weather"]))
+	return _make_state("sun", dir, alt_deg, az_deg, -26.74, radius_deg, vis, status, weather_faint, telescope_ok)
 
 
 static func _sun_visibility(alt_deg: float, weather: String) -> float:
@@ -410,7 +431,10 @@ static func _eval_planet_layer(vmag: float, alt_deg: float, sun_sep: float, moon
 		return {"drawn": false, "alpha": 0.0}
 	var gate_rad := asin(clampf(sqrt(2.0) * SkyVisibility.planet_size_rad(vmag, float(p["planet_size_scale"])), 0.0, 1.0)) + SkyVisibility.PLANET_MAX_DRIFT_RAD
 	var moon_gate_deg := rad_to_deg(float(p["moon_radius_rad"]))
-	var sun_gate_deg := maxf(rad_to_deg(float(p["sun_radius_rad"]) * 1.5), 3.0)
+	# Glare gate on the TRUE Sun size: the drawn Sun disc is
+	# storybook-large (the Moon's size), but planet visibility
+	# must not change with the drawing.
+	var sun_gate_deg := maxf(rad_to_deg(SUN_REAL_RADIUS_RAD * 1.5), 3.0)
 	if alt_deg <= rad_to_deg(gate_rad) or moon_sep < moon_gate_deg or sun_sep < sun_gate_deg:
 		return {"drawn": false, "alpha": 0.0}
 	var alpha := SkyVisibility.object_alpha(vmag, alt_deg, sun_sep, moon_sep,

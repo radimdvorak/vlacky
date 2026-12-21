@@ -365,7 +365,7 @@ function Get-GodotProjectScan([string]$root) {
     $missingMetadata = [Collections.Generic.List[string]]::new()
     $bomFiles = [Collections.Generic.List[string]]::new()
     $importFiles = [Collections.Generic.List[string]]::new()
-    $assetExts = @('.svg', '.png', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
+    $assetExts = @('.svg', '.png', '.jpg', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
     $bomExts = @('.gd', '.md', '.json')
     $scanDirs = [Collections.Generic.Queue[string]]::new()
     $scanDirs.Enqueue($root)
@@ -398,12 +398,20 @@ function Get-GodotProjectScan([string]$root) {
 }
 
 # Returns the import-cache entries that are missing. dest_files may span several lines; an .import
-# without a readable dest_files is reported too (not skipped), so it cannot hide an incomplete cache.
+# without readable dest_files is reported unless it explicitly uses Keep File
+# (the exported source itself is required in that case).
 function Get-MissingImportCache([string[]]$importPaths, [string]$root) {
     $missing = [Collections.Generic.List[string]]::new()
     foreach ($importPath in $importPaths) {
         $relativeImport = $importPath.Substring($root.Length + 1).Replace('\', '/')
-        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?ms)^dest_files=\[(.*?)\]')
+        $importText = [IO.File]::ReadAllText($importPath)
+        if ($importText -match '(?m)^importer="keep"\r?$') {
+            if (-not [IO.File]::Exists($importPath.Substring(0, $importPath.Length - '.import'.Length))) {
+                $missing.Add($relativeImport + ' (missing kept source)')
+            }
+            continue
+        }
+        $destList = [regex]::Match($importText, '(?ms)^dest_files=\[(.*?)\]')
         if (-not $destList.Success) { $missing.Add($relativeImport + ' (no readable dest_files)'); continue }
         foreach ($dest in [regex]::Matches($destList.Groups[1].Value, '"res://([^"]+)"')) {
             $relative = $dest.Groups[1].Value
@@ -425,7 +433,9 @@ function Get-ImportCacheFingerprint([string[]]$importPaths, [string]$root) {
     $parts = [Collections.Generic.List[string]]::new()
     foreach ($importPath in $importPaths) {
         $relativeImport = $importPath.Substring($root.Length + 1).Replace('\', '/')
-        $destList = [regex]::Match([IO.File]::ReadAllText($importPath), '(?ms)^dest_files=\[(.*?)\]')
+        $importText = [IO.File]::ReadAllText($importPath)
+        if ($importText -match '(?m)^importer="keep"\r?$') { continue }
+        $destList = [regex]::Match($importText, '(?ms)^dest_files=\[(.*?)\]')
         if (-not $destList.Success) { $parts.Add($relativeImport + '|unreadable'); continue }
         foreach ($dest in [regex]::Matches($destList.Groups[1].Value, '"res://([^"]+)"')) {
             $relative = $dest.Groups[1].Value

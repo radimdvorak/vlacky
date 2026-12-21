@@ -11,9 +11,13 @@ const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
+const SunMoon := preload("res://scripts/astronomy/sun_moon.gd")
+const DayLight := preload("res://scripts/astronomy/day_light.gd")
+const VehiclePick := preload("res://scripts/view3d/vehicle_pick.gd")
 const SkyState := preload("res://scripts/astronomy/sky_state.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -796,6 +800,67 @@ static func _explorer_ui_checks(runner, check: Callable) -> void:
 	vm.set_mode(saved_cam_mode)
 	await runner.process_frame
 
+	# Review P2-1: with the Sun selected (warning card + eclipse
+	# button) at narrow portrait sizes, the shelf must not leave
+	# half-covered live controls peeking out from under it, and
+	# the warning must sit in its own row inside the strip, clear
+	# of the action buttons.
+	for sz in [Vector2i(360, 640), Vector2i(480, 800)]:
+		runner.root.size = sz
+		vm._resize()
+		await runner.process_frame
+		await runner.process_frame
+		await runner.process_frame
+		if ex.enter():
+			ex.select_target("sun", false)
+			vm._atlas_panel.open()
+			await runner.process_frame
+			await runner.process_frame
+			var card_s: Rect2 = vm._atlas_panel.card_rect()
+			var back_s: Rect2 = ex._rects.get("back", Rect2())
+			var atlas_s: Rect2 = ex._rects.get("atlas", Rect2())
+			check.call(not card_s.intersects(back_s) and not card_s.intersects(atlas_s),
+				"Atlas shelf with Sun card clears Back/Atlas at %dx%d (card %s)" % [sz.x, sz.y, str(card_s)])
+			for cname in ["constellations", "markers", "telescope"]:
+				var crect: Rect2 = ex._rects.get(cname, Rect2())
+				check.call(not card_s.intersects(crect) or ex._atlas_covers(crect),
+					"Shelf-covered %s is hidden at %dx%d (rect %s card %s)" % [cname, sz.x, sz.y, str(crect), str(card_s)])
+			var comp_s: Rect2 = ex._rects.get("compass", Rect2())
+			check.call(comp_s.size.x <= 0.0 or not card_s.intersects(comp_s),
+				"Atlas shelf clears the compass at %dx%d (compass %s)" % [sz.x, sz.y, str(comp_s)])
+			var tel_s: Rect2 = ex._rects.get("telescope", Rect2())
+			if ex._atlas_covers(tel_s):
+				check.call(ex._target_at(tel_s.get_center()) != "telescope",
+					"Covered telescope button is not tappable at %dx%d" % [sz.x, sz.y])
+			var warn_s: Rect2 = vm._atlas_panel.warning_rect()
+			var strip_s: Rect2 = vm._atlas_panel._strip_rect
+			check.call(warn_s.size.x > 0.0 and strip_s.encloses(warn_s),
+				"Sun warning row inside the strip at %dx%d (warn %s strip %s)" % [sz.x, sz.y, str(warn_s), str(strip_s)])
+			var act_clear := true
+			for arect in [vm._atlas_panel._find_rect, vm._atlas_panel._telescope_rect, vm._atlas_panel._good_time_rect, vm._atlas_panel._eclipse_rect]:
+				if (arect as Rect2).size.x > 0.0 and warn_s.intersects(arect):
+					act_clear = false
+			check.call(act_clear, "Sun warning row clear of the strip actions at %dx%d" % [sz.x, sz.y])
+			check.call(vm._atlas_panel._eclipse_rect.size.x > 0.0, "Eclipse button present on the Sun card at %dx%d" % [sz.x, sz.y])
+			var s_sc: float = vm._atlas_panel._scale
+			var strip_top_h_s: float = strip_s.size.y - vm._atlas_panel._warn_row_h
+			if sz.x == 360:
+				check.call(strip_top_h_s >= 116.0 * s_sc - 1.0,
+					"Narrow strip reserves the full-width fact row at 360x640 (top h %.1f scale %.2f)" % [strip_top_h_s, s_sc])
+				var fbtn: Rect2 = vm._atlas_panel._find_rect
+				check.call(fbtn.size.x > 0.0 and absf(fbtn.size.x - 48.0 * s_sc) < 1.5,
+					"Narrow strip actions shrink to the tile minimum at 360x640 (btn %s)" % str(fbtn))
+			else:
+				check.call(strip_top_h_s < 116.0 * s_sc,
+					"Wide strip keeps the compact height at 480x800 (top h %.1f)" % strip_top_h_s)
+			vm._atlas_panel.close()
+			ex.exit(true)
+	runner.root.size = prev_root_size
+	await runner.process_frame
+	await runner.process_frame
+	vm._resize()
+	await runner.process_frame
+
 	# Restore preference.
 	state.celestial_markers_mode = prev_markers
 	w.persistence_enabled = prev_persist
@@ -1523,6 +1588,113 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 ## Final-package regressions (P5 E): Sun safety surface, toggle
 ## gestures, time invariance, and cab/overview round trips through
 ## the atlas telescope. Restores the exit-check fixture at the end.
+static func _advance_solar_view(runner, telescope: SkyTelescope) -> void:
+	for i in 300:
+		telescope.prepare_aim(0.2)
+		if telescope.filter_state == "on" and telescope._solar_warm_stage == 5 \
+				and not telescope._warm_disc.visible and not telescope._warm_quad.visible:
+			return
+		await runner.process_frame
+
+
+static func _delayed_solar_image(gate: Semaphore, path: String) -> Image:
+	gate.wait()
+	return SkyTelescope._decode_image(path, true)
+
+
+static func _abandoned_sentinel(gate: Semaphore) -> Image:
+	gate.wait()
+	var image := Image.create_empty(8, 8, true, Image.FORMAT_RGBA8)
+	image.fill(Color.MAGENTA)
+	return image
+
+
+static func _image_hash(image: Image) -> PackedByteArray:
+	var sha := HashingContext.new()
+	sha.start(HashingContext.HASH_SHA256)
+	sha.update(image.get_data())
+	return sha.finish()
+
+
+static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTelescope) -> void:
+	var jobs := SkyTelescope.AssetJobs.of(runner)
+	var delayed_304 := Semaphore.new()
+	telescope._request_asset(SkyTelescope.SUN_304_PATH, _delayed_solar_image.bind(delayed_304, SkyTelescope.SUN_304_PATH))
+	check.call(telescope.open_solar(true), "Solar path opens before the 304 map arrives")
+	for i in 300:
+		telescope.prepare_aim(0.2)
+		if telescope.filter_state == "on":
+			break
+		await runner.process_frame
+	check.call(telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_304_tex == null and not telescope.solar_detail_toggle_available(),
+		"Pending 304 keeps the toggle disabled while filtered white light is visible")
+	delayed_304.post()
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope.solar_detail_toggle_available() and telescope._solar_304_tex.get_image().has_mipmaps(),
+		"Completed 304 enables the toggle with a mipmapped texture")
+	telescope.close()
+
+	# A missing optional file is a terminal result, even across a close.
+	var missing_path := SkyTelescope.SUN_304_PATH + ".missing.jpg"
+	telescope._request_asset(SkyTelescope.SUN_304_PATH, SkyTelescope._decode_image.bind(missing_path, false))
+	check.call(telescope.open_solar(true), "Solar path opens with a missing 304 map")
+	await _advance_solar_view(runner, telescope)
+	telescope.toggle_solar_detail()
+	check.call(telescope._asset_failures.has(SkyTelescope.SUN_304_PATH)
+			and not telescope.solar_detail_toggle_available() and not telescope.solar_detail_active
+			and telescope.filter_state == "on" and telescope._solar_disc.visible,
+		"A failed 304 load leaves white light showing and the detail toggle disabled")
+	telescope.close()
+	telescope.preload_solar_textures()
+	check.call(not telescope._asset_jobs.has(SkyTelescope.SUN_304_PATH),
+		"A failed optional map is not retried on another preload")
+	telescope.close()
+	telescope._asset_failures.erase(SkyTelescope.SUN_304_PATH)
+
+	var missing_hmi := SkyTelescope.SUN_HMI_PATH + ".missing.jpg"
+	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, SkyTelescope._decode_image.bind(missing_hmi, true))
+	check.call(telescope.open_solar(true), "Solar path opens with a missing HMI map")
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope._asset_failures.has(SkyTelescope.SUN_HMI_PATH)
+			and telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_tex.get_width() == 1024,
+		"Failed HMI resolves to the procedural white-light image")
+	telescope.close()
+	check.call(telescope.open_solar(true) and not telescope._asset_jobs.has(SkyTelescope.SUN_HMI_PATH),
+		"Reopening after a failed HMI does not retry the source map")
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_tex.get_width() == 1024,
+		"Reopening after a failed HMI still shows the fallback")
+	telescope.close()
+	telescope._asset_failures.erase(SkyTelescope.SUN_HMI_PATH)
+
+	# Abandon a blocked worker, reopen before releasing it, then check
+	# that only the new session gets a texture and the old IDs are reaped.
+	var delayed := Semaphore.new()
+	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, _abandoned_sentinel.bind(delayed))
+	var abandoned_id: int = telescope._asset_jobs[SkyTelescope.SUN_HMI_PATH]
+	check.call(telescope.open_solar(true), "Solar view opens with a pending job to abandon")
+	telescope.close()
+	check.call(not telescope.active and telescope._asset_jobs.is_empty()
+			and jobs._abandoned.has(abandoned_id) and jobs._results.has(abandoned_id),
+		"Closing hands unfinished work to the tree without waiting or adopting the result")
+	check.call(telescope.open_solar(true) and telescope._asset_jobs.get(SkyTelescope.SUN_HMI_PATH) != abandoned_id,
+		"Re-entering the telescope starts a fresh HMI job")
+	delayed.post()
+	await _advance_solar_view(runner, telescope)
+	for i in 300:
+		if jobs._results.is_empty():
+			break
+		await runner.process_frame
+	check.call(telescope._solar_disc.visible and telescope._asset_jobs.is_empty()
+			and telescope._solar_tex != null and telescope._solar_tex.get_width() == 2048
+			and jobs._results.is_empty() and jobs._abandoned.is_empty(),
+		"Re-entered view adopts HMI instead of the abandoned magenta sentinel and reaps all jobs")
+	telescope.close()
+
+
 static func _final_package_checks(runner, check: Callable, prev_mode: String) -> void:
 	var w = runner._world
 	var vm: ViewMode = w.view_mode
@@ -1542,6 +1714,22 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	w._apply_environment()
 	sky.snap_to(w.world_state)
 	await runner.process_frame
+	ex.select_target("sun", false)
+	var speculative: SkyTelescope = ex.telescope()
+	var speculative_ids := speculative._asset_jobs.values()
+	check.call(not speculative.active and speculative_ids.size() == 3,
+		"Day Planetarium starts speculative jobs with the telescope still closed")
+	ex.exit(true)
+	check.call(not ex.active and speculative._asset_jobs.is_empty(),
+		"Exiting the Planetarium abandons speculative work even with a closed telescope")
+	var jobs := SkyTelescope.AssetJobs.of(runner)
+	for i in 300:
+		if speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)):
+			break
+		await runner.process_frame
+	check.call(speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)),
+		"The tree reaps the abandoned daytime preloads")
+	check.call(ex.enter(), "Planetarium re-enters for solar checks after abandoned preloads")
 	guide.refresh(sky, true, true)
 	ex.select_target("sun", false)
 	guide.refresh(sky, true, true)
@@ -1550,8 +1738,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	vm._atlas_panel._process(0.0)
 	check.call(str(guide.state_of("sun").get("status", "")) == CelestialResolver.STATUS_VISIBLE,
 		"Sun fixture: Sun visible on 2026-07-15 20:35 CEST (got %s)" % str(guide.state_of("sun").get("status", "")))
-	check.call(vm._atlas_panel.telescope_rect().size.x <= 0.0,
-		"Sun has no telescope button in the atlas strip")
+	check.call(vm._atlas_panel.telescope_rect().size.x > 0.0,
+		"Sun has the filtered telescope button in the atlas strip")
 	var sun_aa: Dictionary = guide.state_of("sun")
 	guide.clear_target()
 	ex._clear_selection()
@@ -1569,6 +1757,545 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"enter_detail refused while the iris is closed")
 	ex.handle_go_back()
 	check.call(not ex._telescope_on(), "Telescope closes after the Sun safety checks")
+	# Filtered path (Stage B): the unfiltered open still strips the
+	# Sun, the iris offers the filter button, and only the slid-on
+	# filter draws the Sun sphere.
+	var tel_solar = ex.telescope()
+	check.call(tel_solar.open("sun") and tel_solar.target_id != "sun",
+		"Unfiltered open never targets the Sun")
+	check.call(tel_solar._descriptor_by_id("sun").is_empty(),
+		"Sun descriptor stays empty for unfiltered paths")
+	tel_solar.close()
+	tel_solar.free()
+	tel_solar = ex._ensure_telescope()
+	var env_before: Environment = vm.view.environment
+	var bg_mode_before: int = int(env_before.background_mode)
+	var bg_color_before: Color = env_before.background_color
+	check.call(tel_solar.open_solar(true), "Solar path opens the telescope on the Sun")
+	check.call(tel_solar.filter_state == "sliding", "Filter starts sliding before any Sun shows")
+	check.call(not tel_solar._solar_disc.visible, "No Sun disc while the filter slides")
+	# Review P3-10: one long frame (focus loss) advances the slide
+	# by at most the capped step - the filter is always seen
+	# travelling, never skipped instantly.
+	tel_solar.prepare_aim(5.0)
+	check.call(tel_solar.filter_state == "sliding" and tel_solar._filter_slide <= tel_solar.FILTER_STEP_MAX_SECONDS / tel_solar.FILTER_SLIDE_SECONDS + 0.001,
+		"One long frame advances the filter slide by at most the capped step")
+	await _advance_solar_view(runner, tel_solar)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Slid-on filter shows the filtered Sun sphere")
+	check.call(tel_solar._solar_warm_stage == 5 and not tel_solar._warm_disc.visible and not tel_solar._warm_quad.visible,
+		"Solar warm-up completes and hides both dummies")
+	check.call(not tel_solar._planet_content_ready,
+		"Opening the iris and sliding the filter build no planet content")
+	check.call(is_equal_approx(tel_solar.field_deg, 0.85),
+		"Filtered Sun opens near two-thirds of the eyepiece (field 0.85 deg)")
+	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.0, 0.0, 0.0),
+		"Filtered view blackens the sky background")
+	var moon_tex: Texture2D = tel_solar._solar_moon_tex
+	var moon_img := moon_tex.get_image() if moon_tex != null else Image.new()
+	check.call(not moon_img.is_empty() and moon_img.get_pixel(256, 256).a > 0.99
+		and moon_img.get_pixel(486, 256).a > 0.99 and moon_img.get_pixel(511, 511).a < 0.01,
+		"Moon silhouette is a crisp disc (hard edge, not the soft dot)")
+
+	tel_solar.close()
+	var delayed_hmi := Semaphore.new()
+	tel_solar._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed_hmi, SkyTelescope.SUN_HMI_PATH))
+	check.call(tel_solar.open_solar(true), "Solar path reopens while HMI is still decoding")
+	for i in 20:
+		tel_solar.prepare_aim(1.0)
+		await runner.process_frame
+	check.call(tel_solar.filter_state == "sliding" and is_equal_approx(tel_solar._filter_slide, 1.0)
+			and tel_solar._solar_tex == null and not tel_solar._solar_disc.visible,
+		"A certified late HMI result holds the eyepiece fully covered at the slide deadline")
+	delayed_hmi.post()
+	await _advance_solar_view(runner, tel_solar)
+	var reference := Image.new()
+	var reference_ok := reference.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SkyTelescope.SUN_HMI_PATH)) == OK
+	if reference_ok:
+		reference_ok = reference.generate_mipmaps() == OK
+	var hmi: Texture2D = tel_solar._solar_mat.albedo_texture
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible
+			and hmi != null and hmi == tel_solar._solar_tex
+			and reference_ok and _image_hash(hmi.get_image()) == _image_hash(reference),
+		"Late HMI shows the same image bytes as the synchronous reference")
+	var eye_geo: Dictionary = tel_solar.eyepiece_geometry()
+	var toggle_dist: float = tel_solar.solar_toggle_rect().get_center().distance_to(eye_geo["center"])
+	check.call(toggle_dist > float(eye_geo["radius"]) * 0.98,
+		"304 toggle sits outside the eyepiece disc area")
+	check.call(tel_solar.filter_button_rect().size.x >= 64.0, "Filter button is a large touch target")
+	var field_before_zoom: float = tel_solar.field_deg
+	tel_solar._zoom_by(0.4)
+	check.call(tel_solar.field_deg < field_before_zoom and tel_solar.field_deg >= tel_solar.SOLAR_FIELD_MIN_DEG,
+		"Pinch zooms the filtered Sun toward a full eyepiece")
+	# Stage C: the sphere basis is a proper rotation (no mirror),
+	# the 304 big picture toggles inside the filtered view, and
+	# Back steps out of it one level at a time.
+	var sun_basis: Basis = tel_solar._solar_disc.global_transform.basis
+	check.call(absf(sun_basis.determinant() - pow(sun_basis.x.length(), 3.0)) < 0.02 * pow(sun_basis.x.length(), 3.0),
+		"Sun sphere basis is a proper (unmirrored) rotation")
+	check.call(tel_solar.solar_detail_toggle_available(), "304 big-picture toggle offered in the filtered view")
+	tel_solar.toggle_solar_detail()
+	check.call(tel_solar.solar_detail_active, "Big picture opens inside the filtered view")
+	ex.update_camera(0.0)
+	check.call(tel_solar._solar_detail_root.visible and not tel_solar._solar_disc.visible,
+		"Big picture shows the 304 sphere without the white-light disc")
+	check.call(not tel_solar._solar_moon_disc.visible, "No Moon silhouette in the big picture")
+	ex.handle_go_back()
+	check.call(ex._telescope_on() and not tel_solar.solar_detail_active,
+		"Back leaves the big picture, still in the filtered view")
+	ex.handle_go_back()
+	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
+	check.call(int(env_before.background_mode) == bg_mode_before and env_before.background_color == bg_color_before,
+		"Sky background restored after leaving the filtered Sun")
+	ex.az_deg = fposmod(ex.az_deg + 180.0, 360.0)
+	check.call(tel_solar.open("moon"), "Telescope opens the Moon before switching to the Sun")
+	for i in 240:
+		tel_solar.prepare_aim(0.0)
+		if tel_solar._planet_textures.has("moon"):
+			break
+		await runner.process_frame
+	check.call(tel_solar._planet_textures.get("moon") is CompressedTexture2D,
+		"Moon texture is resident before the solar handover")
+	check.call(tel_solar.open_solar(false) and tel_solar._planet_textures.is_empty() and not sky._moon_hires_on,
+		"Opening the solar iris releases the planet textures and the Moon shader's reference")
+	tel_solar.close()
+	await _solar_job_lifetime_checks(runner, check, tel_solar)
+	env_before.background_mode = Environment.BG_COLOR
+	env_before.background_color = Color(0.2, 0.3, 0.4)
+	check.call(tel_solar.open_solar(true), "Solar path reopens over a flat background")
+	await _advance_solar_view(runner, tel_solar)
+	ex.handle_go_back()
+	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.2, 0.3, 0.4),
+		"A flat user background is respected and restored")
+	# Review P3-4: restoring a flat background invalidates the
+	# world view's environment cache, so the current sample
+	# colour is rewritten instead of the older saved one
+	# staying stale forever.
+	check.call(not vm.view._environment_set,
+		"Flat-background release invalidates the world environment cache")
+	vm.view._sync_environment()
+	check.call(env_before.background_color == vm.view._horizon_color,
+		"Current sky colour rewritten after the flat restore (not the stale saved one)")
+	env_before.background_mode = bg_mode_before
+	env_before.background_color = bg_color_before
+
+	# Review P2-1: stars come back after the filtered view in both
+	# renderers (the mesh child re-shows through the sky's solar
+	# suppression flag + live refresh, never a stranded poke).
+	var sky_solar = vm.view.astronomical_sky
+	for kind in ["standard", "shader"]:
+		sky_solar.set_renderer_kind(kind)
+		sky_solar.snap_to(w.world_state)
+		await runner.process_frame
+		check.call(tel_solar.open_solar(true), "Solar view opens (%s renderer)" % kind)
+		for i in 240:
+			if tel_solar.filter_state == "on":
+				break
+			tel_solar.prepare_aim(0.2)
+			await runner.process_frame
+		ex.update_camera(0.0)
+		check.call(sky_solar.solar_suppressed and not sky_solar.mesh_instance.visible,
+			"Sky dome/stars suppressed during the filtered view (%s)" % kind)
+		ex.handle_go_back()
+		ex.update_camera(0.0)
+		await runner.process_frame
+		check.call(sky_solar.mesh_instance.visible and not sky_solar.solar_suppressed,
+			"Stars mesh visible again after the filtered view (%s)" % kind)
+	state.set_custom_datetime(2026, 1, 16, 21, 0, 0.0, 60)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	ex.update_camera(0.0)
+	check.call(sky_solar.visible and sky_solar.mesh_instance.visible, "Clear night sky shows its stars after the solar view")
+	state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	# Review P3-11: at the eclipse instant the enlarged storybook
+	# new Moon would swallow the drawn Sun whole; only that Moon
+	# is not drawn (the Sun stays). A control instant with k<1%
+	# but the Moon clear of the Sun draws normally.
+	check.call(vm.view.astronomical_sky.sun_instance.visible and not vm.view.astronomical_sky.moon_instance.visible,
+		"Near-new Moon overlapping the drawn Sun is not drawn over it (eclipse instant)")
+	var control_jd := NAN
+	var scan_base := SkyMath.julian_date(2026, 8, 9, 18, 0, 0.0, 0)
+	for i in 145:
+		var cand_jd := scan_base + float(i) * 3600.0 / 86400.0
+		var cm: Dictionary = SunMoon.moon_state(cand_jd, 49.0, 16.0)
+		var cs: Dictionary = SunMoon.sun_state(cand_jd, 49.0, 16.0)
+		var csep := rad_to_deg((cm["dir"] as Vector3).normalized().angle_to((cs["dir"] as Vector3).normalized()))
+		if float(cm["k"]) < 0.01 and csep > 2.5 and float(cm["alt_deg"]) > 5.0:
+			control_jd = cand_jd
+			break
+	check.call(is_finite(control_jd), "Found a control instant (k<1%, Moon clear of the Sun)")
+	if is_finite(control_jd):
+		var cf := SkyMath.calendar_from_julian_date(control_jd + 120.0 / 1440.0)
+		state.set_custom_datetime(int(cf["year"]), int(cf["month"]), int(cf["day"]), int(cf["hour"]), int(cf["minute"]), float(cf["second"]), 120)
+		vm.view.astronomical_sky.snap_to(w.world_state)
+		await runner.process_frame
+		check.call(vm.view.astronomical_sky.moon_instance.visible, "Near-new Moon clear of the Sun draws normally")
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	# Review P3-8 (ray side): the landscape ray ignores
+	# shadow-only casters and hidden subtrees.
+	var ray_parent := Node3D.new()
+	vm.view.static_root.add_child(ray_parent)
+	var ray_box := MeshInstance3D.new()
+	var ray_mesh := BoxMesh.new()
+	ray_mesh.size = Vector3(2.0, 2.0, 2.0)
+	ray_box.mesh = ray_mesh
+	var eye_now: Vector3 = ex._eye
+	ray_box.position = eye_now + Vector3(0.0, 1.2, -6.0)
+	ray_parent.add_child(ray_box)
+	var ray_dir: Vector3 = (ray_box.position - eye_now).normalized()
+	var hit_vis: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	var hit_shadow: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	ray_parent.visible = false
+	var hit_hidden: float = VehiclePick.ray_static(vm.view, eye_now, ray_dir, 100.0)
+	ray_parent.visible = true
+	ray_parent.free()
+	check.call(hit_vis < 100.0 and hit_shadow >= 100.0 and hit_hidden >= 100.0,
+		"Landscape ray ignores shadow-only and hidden geometry (vis=%.2f shadow=%.2f hidden=%.2f)" % [hit_vis, hit_shadow, hit_hidden])
+
+	# Eclipse button + jump (review P2-2/P2-3, integration): the
+	# button shows wherever the eclipse overlaps (Reykjavik day
+	# totality included); fog/pause make it inactive with no
+	# clock change; a routed tap jumps, slides the filter and
+	# shows the filtered Sun; routed Back steps out with the
+	# sky restored; Undo returns the previous instant.
+	var jd_before_eclipse: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	var panel_e = vm._atlas_panel
+	ex.select_target("sun", false)
+	panel_e.open()
+	panel_e._sync_layout()
+	check.call(panel_e.eclipse_rect().size.x > 0.0 and bool(panel_e.eclipse_best().get("visible", false)),
+		"Eclipse button shown at the default place")
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible in clear weather")
+	w._set_weather("fog")
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	check.call(not panel_e.eclipse_active(), "Eclipse destination ineligible under fog")
+	vm._input(_touch(11, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(11, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_after_fog_tap: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_after_fog_tap - jd_before_eclipse) <= 2.0 / 86400.0 and not ex._telescope_on(),
+		"Fogged eclipse tap changes no clock and opens nothing")
+	w.set_simulation_paused(true)
+	check.call(not panel_e.eclipse_active(), "Eclipse destination ineligible while paused")
+	w.set_simulation_paused(false)
+	w._set_weather("clear")
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	await runner.process_frame
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible again in clear weather")
+	var lat_before_e := float(state.latitude_deg)
+	var lon_before_e := float(state.longitude_deg)
+	state.latitude_deg = 64.15
+	state.longitude_deg = -21.94
+	panel_e._sync_layout()
+	check.call(panel_e.eclipse_rect().size.x > 0.0 and bool(panel_e.eclipse_best().get("visible", false)),
+		"Eclipse button shown at Reykjavik (day-phase totality kept)")
+	check.call(panel_e.eclipse_active(), "Eclipse destination eligible at Reykjavik by day")
+	# Routed Reykjavik jump (review P3-6): the tap jumps in
+	# phase "day", the Moon covers the Sun at true size in the
+	# filtered view, and Undo returns both instant and phase.
+	var phase_at := func(jd: float, la: float, lo: float) -> String:
+		var ps0: Dictionary = SunMoon.sun_state(jd, la, lo)
+		var ps1: Dictionary = SunMoon.sun_state(jd + 240.0 / 86400.0, la, lo)
+		return DayLight.derive_phase(float(ps0["alt_deg"]), float(ps1["alt_deg"]) >= float(ps0["alt_deg"]))
+	var reyk_best2: Dictionary = panel_e.eclipse_best()
+	var reyk_jd: float = float(reyk_best2.get("jd_utc", NAN))
+	var phase_before_reyk: String = phase_at.call(jd_before_eclipse, 49.0, 16.0)
+	var record_before_reyk: bool = w.record_object_history
+	w.record_object_history = true
+	vm._input(_touch(13, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(13, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_reyk_after: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_reyk_after - reyk_jd) <= 2.0 / 86400.0,
+		"Reykjavik eclipse tap jumps to its best instant (diff %.2f s)" % ((jd_reyk_after - reyk_jd) * 86400.0))
+	check.call(phase_at.call(jd_reyk_after, 64.15, -21.94) == "day",
+		"Reykjavik jump lands in phase \"day\"")
+	check.call(ex._telescope_on() and tel_solar.filter_state == "sliding",
+		"Reykjavik tap opens the telescope with the filter sliding")
+	await _advance_solar_view(runner, tel_solar)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Filter slides on at Reykjavik; filtered Sun shows")
+	check.call(float(reyk_best2.get("separation_deg", 9.0)) < float(reyk_best2.get("sun_radius_deg", 0.0)) + float(reyk_best2.get("moon_radius_deg", 0.0)) and tel_solar._solar_moon_disc.visible,
+		"Moon silhouette overlaps the Sun at true size in the filtered view (sep %.3f)" % float(reyk_best2.get("separation_deg", -1.0)))
+	# Review P3-1: the silhouette quad is placed at 0.97x the disc
+	# radius, so it must be sized from that distance - its angular
+	# radius from the eye must match the true semidiameter.
+	var moon_eye_dist := vm.view.camera.global_position.distance_to(tel_solar._solar_moon_disc.global_position)
+	var moon_ang_deg := rad_to_deg(atan(tel_solar._solar_moon_disc.global_transform.basis.x.length() / moon_eye_dist))
+	var moon_true_deg := float(reyk_best2.get("moon_radius_deg", 0.26))
+	check.call(absf(moon_ang_deg - moon_true_deg) <= moon_true_deg * 0.02,
+		"Eclipse Moon silhouette angular radius matches true size (got %.4f vs %.4f deg)" % [moon_ang_deg, moon_true_deg])
+	vm._input(_key(KEY_ESCAPE))
+	await runner.process_frame
+	check.call(not ex._telescope_on(), "Back leaves the Reykjavik filtered view")
+	w._undo_last_track()
+	await runner.process_frame
+	var jd_reyk_undone: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_reyk_undone - jd_before_eclipse) <= 2.0 / 86400.0 and phase_at.call(jd_reyk_undone, 49.0, 16.0) == phase_before_reyk,
+		"Undo after the Reykjavik jump returns date and phase (diff %.2f s)" % ((jd_reyk_undone - jd_before_eclipse) * 86400.0))
+	w.record_object_history = record_before_reyk
+	state.latitude_deg = lat_before_e
+	state.longitude_deg = lon_before_e
+	panel_e._sync_layout()
+	# The jump must push its undo track (the fixture runs with
+	# history recording off in this section).
+	var record_before_e: bool = w.record_object_history
+	w.record_object_history = true
+	vm._input(_touch(12, panel_e.eclipse_rect().get_center(), true))
+	vm._input(_touch(12, panel_e.eclipse_rect().get_center(), false))
+	await runner.process_frame
+	var jd_after_eclipse: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	var best_ejd: float = float(panel_e.eclipse_best().get("jd_utc", NAN))
+	check.call(absf(jd_after_eclipse - best_ejd) <= 2.0 / 86400.0,
+		"Eclipse tap jumps to the best instant (diff %.2f s)" % ((jd_after_eclipse - best_ejd) * 86400.0))
+	check.call(ex._telescope_on() and tel_solar.filter_state == "sliding",
+		"Eclipse tap opens the telescope with the filter sliding")
+	# Environment state after the jump, before the slide blackens
+	# it: the Back restore must return exactly this (the jump
+	# itself legitimately re-lights the sky for the new instant).
+	var env_eclipse_mode := int(vm.view.environment.background_mode)
+	var env_eclipse_color: Color = vm.view.environment.background_color
+	await _advance_solar_view(runner, tel_solar)
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
+		"Filter slides on after the eclipse jump; filtered Sun shows")
+	vm._input(_key(KEY_ESCAPE))
+	await runner.process_frame
+	check.call(not ex._telescope_on(), "Back (routed Escape) leaves the filtered eclipse view")
+	check.call(int(vm.view.environment.background_mode) == env_eclipse_mode and vm.view.environment.background_color == env_eclipse_color,
+		"Sky background restored after the eclipse Back (mode %d==%d color %s==%s)" % [int(vm.view.environment.background_mode), env_eclipse_mode, str(vm.view.environment.background_color), str(env_eclipse_color)])
+	check.call(sky_solar.mesh_instance.visible, "Stars mesh visible after the eclipse Back")
+	var hist_dbg: Array = w.get("_history")
+	var kinds_dbg := ""
+	for hf in hist_dbg:
+		kinds_dbg += str((hf as Dictionary).get("kind", "?")) + ","
+	var top_kind := str(((hist_dbg.back() as Dictionary).get("kind", "?"))) if not hist_dbg.is_empty() else "<empty>"
+	var undo_result = w._undo_last_track()
+	await runner.process_frame
+	var jd_undone_e: float = state.resolve_jd_utc(w._season, w._season_auto, w._season_progress_for_sky())
+	check.call(absf(jd_undone_e - jd_before_eclipse) <= 2.0 / 86400.0,
+		"Undo after the eclipse returns the previous instant (and its phase) (undo=%s top=%s hist=%d kinds=%s rec=%s diff=%.2f s)" % [str(undo_result), top_kind, hist_dbg.size(), kinds_dbg, str(w.get("record_object_history")), (jd_undone_e - jd_before_eclipse) * 86400.0])
+	w.record_object_history = record_before_e
+
+	# Covered-Moon picking (review P2-2): at the eclipse
+	# conjunction the near-new Moon is covered by the drawn Sun -
+	# a centre tap on the Sun picks the Sun in moon styles A and
+	# C (never the hidden Moon), the atlas still tiles the Moon,
+	# and away from conjunction a tap on the Moon picks the Moon.
+	var sky_live3: Node = vm.view.astronomical_sky
+	var saved_moon_style := str(state.moon_style)
+	for mstyle in ["A", "C"]:
+		state.moon_style = mstyle
+		state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+		sky_live3.snap_to(w.world_state)
+		await runner.process_frame
+		await runner.process_frame
+		check.call(sky_live3.moon_covered_by_sun(),
+			"Eclipse conjunction Moon is covered (style %s)" % mstyle)
+		var sun_desc2 := {}
+		var moon_desc2 := {}
+		for entry2 in sky_live3.visible_sky_objects(true, 3.0):
+			if str(entry2.get("id", "")) == "sun":
+				sun_desc2 = entry2
+			elif str(entry2.get("id", "")) == "moon":
+				moon_desc2 = entry2
+		check.call(not sun_desc2.is_empty() and not moon_desc2.is_empty() and bool(moon_desc2.get("covered_by_sun", false)),
+			"Covered Moon stays in the sky list flagged (style %s)" % mstyle)
+		if not sun_desc2.is_empty():
+			ex.az_deg = float(sun_desc2.get("az_deg", 0.0))
+			ex.el_deg = clampf(float(sun_desc2.get("alt_deg", 0.0)), -80.0, 80.0)
+			ex.update_camera(0.0)
+			ex.tap_at(runner.root.get_visible_rect().size * 0.5)
+			await runner.process_frame
+			await runner.process_frame
+			check.call(str(ex.selected.get("id", "")) == "sun",
+				"Tap on the covered conjunction picks the Sun (style %s)" % mstyle)
+	var moon_ctrl_jds: Array = []
+	var moon_scan_base := SkyMath.julian_date(2026, 1, 10, 18, 0, 0.0, 0)
+	var last_ctrl_jd := -1.0
+	for i in 24 * 20:
+		var cand2 := moon_scan_base + float(i) * 3600.0 / 86400.0
+		var mm2: Dictionary = SunMoon.moon_state(cand2, 49.0, 16.0)
+		var ss2: Dictionary = SunMoon.sun_state(cand2, 49.0, 16.0)
+		var sep2 := rad_to_deg((mm2["dir"] as Vector3).normalized().angle_to((ss2["dir"] as Vector3).normalized()))
+		if float(mm2["k"]) > 0.15 and float(mm2["alt_deg"]) > 20.0 and sep2 > 12.0 and float(ss2["alt_deg"]) < -6.0 \
+				and cand2 - last_ctrl_jd >= 6.0 / 24.0:
+			moon_ctrl_jds.append(cand2)
+			last_ctrl_jd = cand2
+			if moon_ctrl_jds.size() >= 6:
+				break
+	check.call(not moon_ctrl_jds.is_empty(), "Found uncovered Moon instants for the tap control")
+	var moon_picked := false
+	for ctrl_jd in moon_ctrl_jds:
+		if moon_picked:
+			break
+		var mf := SkyMath.calendar_from_julian_date(float(ctrl_jd) + 120.0 / 1440.0)
+		state.set_custom_datetime(int(mf["year"]), int(mf["month"]), int(mf["day"]), int(mf["hour"]), int(mf["minute"]), float(mf["second"]), 120)
+		sky_live3.snap_to(w.world_state)
+		await runner.process_frame
+		await runner.process_frame
+		if sky_live3.moon_covered_by_sun():
+			continue
+		var moon_desc3 := {}
+		for entry3 in sky_live3.visible_sky_objects(true, 3.0):
+			if str(entry3.get("id", "")) == "moon":
+				moon_desc3 = entry3
+		if moon_desc3.is_empty():
+			continue
+		ex.az_deg = float(moon_desc3.get("az_deg", 0.0))
+		ex.el_deg = clampf(float(moon_desc3.get("alt_deg", 0.0)), -80.0, 80.0)
+		# Force the aim glide to completion (update_camera(0)
+		# would leave the camera at the previous orientation).
+		for glide_i in 12:
+			ex.update_camera(0.5)
+		# Tap-at cycles ranked candidates (a stale marker from
+		# the previous aim can take the first tap, and a low Moon
+		# can sit behind scenery); the Moon must be reachable by
+		# tapping its disc at some clear instant.
+		for tap_i in 6:
+			if str(ex.selected.get("id", "")) == "moon":
+				moon_picked = true
+				break
+			ex.tap_at(runner.root.get_visible_rect().size * 0.5)
+			await runner.process_frame
+			await runner.process_frame
+	check.call(moon_picked, "Tap on the uncovered Moon still picks the Moon (selected=%s)" % str(ex.selected.get("id", "<none>")))
+	state.set_custom_datetime(2026, 8, 12, 20, 0, 0.0, 120)
+	sky_live3.snap_to(w.world_state)
+	await runner.process_frame
+	ex.select_target("sun", false)
+	panel_e.open()
+	panel_e._sync_layout()
+	check.call(panel_e._tile_rects.has("moon") and (panel_e._tile_rects["moon"] as Rect2).size.x > 0.0,
+		"Atlas still tiles the covered Moon")
+	panel_e.close()
+
+	# Same-mode rebuild survival (review P2-4): a season-change
+	# static rebuild through the real async path keeps the
+	# planetarium, the selection and an open telescope; the
+	# balloon height follows the new geometry.
+	ex.select_target("mars", false)
+	check.call(tel_solar.open_solar(true), "Solar view open for the rebuild survival check")
+	await _advance_solar_view(runner, tel_solar)
+	var sel_before_rebuild := str(guide.target_id)
+	var season_before := str(w.get("_season"))
+	# Force the real async preparation path (ViewMode._process):
+	# with painted/hybrid shadows off and LOD off the rebuild
+	# would run synchronously and never exercise _prepare.
+	vm.view.model_lod_enabled = true
+	var scans_before_rebuild: int = ex.balloon_height_scans
+	w._set_season("winter" if season_before == "summer" else "summer")
+	w.world_state.notify_edited()
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	vm.view.astronomical_sky.snap_to(w.world_state)
+	var rebuild_start_guard := 0
+	while not vm.preparing and rebuild_start_guard < 180:
+		await runner.process_frame
+		rebuild_start_guard += 1
+	var rebuild_guard := 0
+	while vm.preparing and rebuild_guard < 900:
+		await runner.process_frame
+		rebuild_guard += 1
+	await runner.process_frame
+	ex.update_camera(0.0)
+	check.call(not vm.preparing, "Async rebuild finishes (guard=%d mode=%d)" % [rebuild_guard, int(vm.mode)])
+	check.call(ex.active, "Planetarium survives the async rebuild")
+	check.call(ex._telescope_on() and tel_solar.filter_state == "on", "Open telescope survives the rebuild")
+	check.call(str(guide.target_id) == sel_before_rebuild, "Sky selection survives the rebuild")
+	# Exactly one height scan per finished rebuild (review
+	# P2-1): the static MultiMesh visibility settles with the
+	# first completed ModelLOD pass after the build, and the
+	# height re-measures exactly once then - never polled.
+	# (The height comparison below scans once more, after
+	# these counts.)
+	var scan_settled := false
+	for i in 900:
+		await runner.process_frame
+		ex.update_camera(0.016)
+		if ex.balloon_height_scans == scans_before_rebuild + 1:
+			scan_settled = true
+			break
+	check.call(scan_settled,
+		"Balloon height re-measured once the finished build settled (scans %d -> %d)" % [scans_before_rebuild, ex.balloon_height_scans])
+	for i in 130:
+		ex.update_camera(0.016)
+	check.call(ex.balloon_height_scans == scans_before_rebuild + 1,
+		"No further height scans while stepping (no settle polling, scans %d)" % ex.balloon_height_scans)
+	check.call(is_equal_approx(ex._balloon_height, ex.compute_balloon_height()),
+		"Balloon height follows the rebuilt geometry (h=%s computed=%s seen=%s builds=%s flying=%s)" % [str(ex._balloon_height), str(ex.compute_balloon_height()), str(ex._static_builds_seen), str(ex._geometry_builds()), str(ex._balloon_flying)])
+	ex.handle_go_back()
+	w._set_season(season_before)
+	w.world_state.notify_edited()
+	state.set_custom_datetime(2026, 8, 12, 12, 0, 0.0, 120)
+	var rebuild_start_guard2 := 0
+	while not vm.preparing and rebuild_start_guard2 < 180:
+		await runner.process_frame
+		rebuild_start_guard2 += 1
+	var rebuild_guard2 := 0
+	while vm.preparing and rebuild_guard2 < 900:
+		await runner.process_frame
+		rebuild_guard2 += 1
+	vm.view.model_lod_enabled = false
+	panel_e.close()
+
+	# Teardown with a surviving sky (review P2-3): freeing the
+	# telescope while the filtered view is on runs the same
+	# guarded cleanup as close() - every flag lifted, Moon size
+	# and star pixel size restored, background restored - and
+	# the explorer reads the freed telescope as absent.
+	var mult_before_disposal: float = sky_solar.moon_size_multiplier
+	vm.view.environment.background_mode = Environment.BG_SKY
+	check.call(tel_solar.open_solar(true), "Solar view open for the disposal check")
+	await _advance_solar_view(runner, tel_solar)
+	check.call(tel_solar.filter_state == "on" and sky_solar.solar_suppressed,
+		"Filtered view armed for the disposal check")
+	var env_mode_disposal := Environment.BG_SKY
+	check.call(tel_solar._saved_bg_mode == env_mode_disposal and vm.view.environment.background_mode == Environment.BG_COLOR,
+		"Disposal fixture captured a sky background before the telescope blackened it")
+	var env_color_disposal: Color = tel_solar._saved_bg_color
+	tel_solar.free()
+	check.call(not ex._telescope_on() and ex.telescope() == null,
+		"Explorer reads a freed telescope as absent")
+	check.call(not sky_solar.sun_suppressed and not sky_solar.stars_suppressed and not sky_solar.solar_suppressed \
+			and not sky_solar.planets_suppressed and not sky_solar.constellation_art_suppressed \
+			and not sky_solar.constellation_lines_suppressed and not sky_solar.milkyway_suppressed \
+			and not sky_solar._moon_hires_on,
+		"Disposal lifts every sky suppression flag (incl. Moon telescope texture)")
+	check.call(is_equal_approx(sky_solar.moon_size_multiplier, mult_before_disposal) and not sky_solar.star_pixel_mode,
+		"Disposal restores Moon size multiplier and star pixel size")
+	check.call(int(vm.view.environment.background_mode) == env_mode_disposal and vm.view.environment.background_color == env_color_disposal,
+		"Disposal restores the sky background")
+	tel_solar = ex._ensure_telescope()
+	check.call(tel_solar != null and is_instance_valid(tel_solar), "Explorer rebuilds a fresh telescope after disposal")
+
+	# Live renderer switch with the filtered view on (review
+	# P2-3): the resource rebuild is separate from the exit
+	# cleanup - the filter stays on, suppression stays up and
+	# the Sun disc shows again on the new renderer.
+	var kind_other := "standard" if str(sky_solar.renderer_kind) == "shader" else "shader"
+	check.call(tel_solar.open_solar(true), "Solar view open for the live switch check")
+	for i in 240:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(0.2)
+		await runner.process_frame
+	sky_solar.set_renderer_kind(kind_other)
+	tel_solar._check_renderer()
+	for i in 240:
+		if tel_solar._solar_tex != null:
+			break
+		tel_solar.prepare_aim(0.2)
+		await runner.process_frame
+	ex.update_camera(0.0)
+	check.call(ex._telescope_on() and tel_solar.filter_state == "on" and tel_solar._solar_disc.visible and sky_solar.solar_suppressed,
+		"Live renderer switch keeps the filtered view on")
+	tel_solar.close()
 
 	# Destination guard (review item 1): enter_detail validates where
 	# the detail will aim, not the current camera aim. One scan finds

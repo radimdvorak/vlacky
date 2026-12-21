@@ -2,6 +2,7 @@ extends "res://tests/view_suite_base.gd"
 ## Astronomie, Planetárium, dalekohled a nebeské hodiny.
 
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
@@ -637,16 +638,19 @@ func _sky_date_bar_checks() -> void:
 	await process_frame
 	bar.refresh_entry()
 	_check(explorer.active and bar.entry_shown(), "Astronomical sky reopens the Planetarium with the Sky Date entry")
-	# Manual Day empties the sky: the Planetarium auto-exits
-	# (paused or not) and the Moon entry goes with it.
+	# Manual Day no longer empties the Planetarium (the Sun is up
+	# there): it stays open paused or not; the Sky Date Moon entry
+	# still hides by day.
 	var night_entry: Rect2 = bar.entry_rect()
 	_world.set_simulation_paused(true)
 	bar.refresh_entry()
 	_world._set_day_phase("day")
+	view.view.astronomical_sky.refresh(_world.world_state, 0.0, true)
 	await process_frame
 	explorer.refresh_entry()
 	bar.refresh_entry()
-	_check(not explorer.active and not bar.entry_shown() and not bar.opened, "Manual Day (paused) exits the Planetarium and hides the Moon entry")
+	_check(explorer.active and not bar.entry_shown() and not bar.opened, "Manual Day (paused) keeps the Planetarium and hides the Moon entry")
+	explorer.exit()
 	_world.set_simulation_paused(false)
 	_world._set_day_phase("night")
 	await process_frame
@@ -1523,9 +1527,13 @@ func _sky_explorer_checks() -> void:
 	_world._apply_sky_preference()
 	await process_frame
 	_world._set_day_phase("day")
-	await process_frame
-	await process_frame
-	_check(not explorer.entry_shown(), "Manual Day hides the entry star")
+	sky.refresh(_world.world_state, 0.0, true)
+	for i in 60:
+		await process_frame
+		explorer.refresh_entry()
+		if explorer.entry_shown():
+			break
+	_check(explorer.entry_shown() and explorer.entry_is_day(), "Manual Day shows the Sun entry button (day is open too)")
 	_world.set_day_auto(true, 20)
 	_world._refresh_day_light(true)
 	sky.refresh(_world.world_state, 0.0, true)
@@ -1600,7 +1608,9 @@ func _sky_explorer_checks() -> void:
 	explorer.update_camera(0.0)
 	_check(is_equal_approx(view.view.camera.fov, 30.0), "Observation FOV reaches the camera")
 	var eye: Vector3 = view.view.camera.position
-	_check(is_equal_approx(eye.x, focus0.x) and is_equal_approx(eye.z, focus0.z) and is_equal_approx(eye.y, focus0.y + 1.6), "Overview observer stands on the ground at the view centre at child eye height")
+	_check(is_equal_approx(eye.x, focus0.x) and is_equal_approx(eye.z, focus0.z) and is_equal_approx(eye.y, explorer._balloon_height), "Balloon floats above the view centre from the overview")
+	_check(eye.y >= SkyExplorer.static_top_y(view.view.static_root) + explorer.BALLOON_CLEARANCE - 0.001 and eye.y >= explorer.BALLOON_MIN_HEIGHT, "Balloon eye is above every static scenery top")
+
 	var az0: float = explorer.az_deg
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(740, 400), Vector2(100, 0))
@@ -1617,7 +1627,153 @@ func _sky_explorer_checks() -> void:
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(640, 500), Vector2(0, 5000))
 	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 500))
-	_check(is_equal_approx(explorer.el_deg, -15.0), "Drag downward stops just below the horizon")
+	_check(is_equal_approx(explorer.el_deg, -60.0), "Drag downward stops 60 degrees below the horizon (balloon look-down)")
+	# Balloon (Stage A): pure height/clamp math, an eased flight at
+	# constant height, a landscape tap that keeps the selection,
+	# and looking around during the flight.
+	var synth_root := Node3D.new()
+	var synth_box := MeshInstance3D.new()
+	var synth_mesh := BoxMesh.new()
+	synth_mesh.size = Vector3(1.0, 3.0, 1.0)
+	synth_box.mesh = synth_mesh
+	synth_box.position = Vector3(0.0, 2.0, 0.0)
+	synth_root.add_child(synth_box)
+	_check(is_equal_approx(SkyExplorer.static_top_y(synth_root), 3.5), "Static top scan finds the highest scenery top")
+	synth_root.free()
+	# Shadow-only casters (tunnel shells) and hidden ancestors are
+	# not scenery (review P3-8): the balloon must not climb for them.
+	var shadow_root := Node3D.new()
+	var vis_box := MeshInstance3D.new()
+	var vis_mesh := BoxMesh.new()
+	vis_mesh.size = Vector3(1.0, 2.0, 1.0)
+	vis_box.mesh = vis_mesh
+	vis_box.position = Vector3(0.0, 1.0, 0.0)
+	shadow_root.add_child(vis_box)
+	var shadow_box := MeshInstance3D.new()
+	var shadow_mesh := BoxMesh.new()
+	shadow_mesh.size = Vector3(1.0, 1.0, 1.0)
+	shadow_box.mesh = shadow_mesh
+	shadow_box.position = Vector3(0.0, 8.0, 0.0)
+	shadow_box.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	shadow_root.add_child(shadow_box)
+	var hidden_parent := Node3D.new()
+	hidden_parent.visible = false
+	var hidden_box := MeshInstance3D.new()
+	hidden_box.mesh = shadow_mesh
+	hidden_box.position = Vector3(0.0, 11.0, 0.0)
+	hidden_parent.add_child(hidden_box)
+	shadow_root.add_child(hidden_parent)
+	_check(is_equal_approx(SkyExplorer.static_top_y(shadow_root), 2.0), "Static top scan ignores shadow-only casters and hidden ancestors")
+	shadow_root.free()
+	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(0.0), explorer.BALLOON_MIN_HEIGHT), "Empty meadow keeps the minimum balloon height")
+	_check(is_equal_approx(SkyExplorer.balloon_height_for_top(2.72), 2.72 + explorer.BALLOON_CLEARANCE), "Balloon height is the static top plus the clearance")
+	_check(SkyExplorer.balloon_flight_duration(0.0) >= 1.0 and SkyExplorer.balloon_flight_duration(1000.0) <= 2.5, "Balloon flight lasts between 1 and 2.5 seconds")
+	var grown_bounds: Rect2 = explorer.world_bounds_3d().grow(explorer.BALLOON_MARGIN)
+	_check(grown_bounds.has_area(), "Balloon clamp area is the world ground plate plus margin")
+	var far_dest: Dictionary = explorer.landscape_destination(Vector3(1.0, -0.02, 0.3).normalized())
+	_check(bool(far_dest.get("ok", false)) and grown_bounds.grow(0.01).has_point(Vector2((far_dest["point"] as Vector3).x, (far_dest["point"] as Vector3).z)), "Near-horizon landscape tap clamps to the world bounds")
+	_check(not bool(explorer.landscape_destination(Vector3.UP).get("ok", false)), "Upward ray has no landscape destination")
+	var eye_before_flight: Vector3 = explorer._eye
+	explorer.start_balloon_flight(Vector3(eye_before_flight.x + 10.0, 0.0, eye_before_flight.z))
+	_check(explorer._balloon_flying, "Landscape destination starts the balloon flight")
+	var az_before_flight: float = explorer.az_deg
+	explorer._apply_drag(Vector2(40.0, 0.0))
+	_check(explorer._balloon_flying and absf(wrapf(explorer.az_deg - az_before_flight + 180.0, 0.0, 360.0) - 180.0) > 0.5, "Drag keeps looking around during the balloon flight")
+	explorer.update_camera(explorer._balloon_duration)
+	_check(not explorer._balloon_flying and is_equal_approx(explorer._eye.x, eye_before_flight.x + 10.0) and is_equal_approx(explorer._eye.y, explorer._balloon_height), "Balloon flight lands at the destination at constant height")
+	# Static hit: tapping a roof/tree sends the balloon to THAT
+	# place, not far behind it on the ground plane.
+	var tap_box := MeshInstance3D.new()
+	var tap_mesh := BoxMesh.new()
+	tap_mesh.size = Vector3(3.0, 3.0, 3.0)
+	tap_box.mesh = tap_mesh
+	tap_box.position = Vector3(explorer._eye.x + 6.0, 1.0, explorer._eye.z)
+	view.view.static_root.add_child(tap_box)
+	var tap_dir: Vector3 = (tap_box.position + Vector3(0.0, 1.0, 0.0) - explorer._eye).normalized()
+	var tap_dest: Dictionary = explorer.landscape_destination(tap_dir)
+	_check(bool(tap_dest.get("ok", false)) and absf((tap_dest["point"] as Vector3).x - tap_box.position.x) < 2.5 and absf((tap_dest["point"] as Vector3).z - tap_box.position.z) < 2.5,
+		"Landscape tap on a static object stops at the object, not beyond it")
+	view.view.static_root.remove_child(tap_box)
+	tap_box.free()
+	# Redirect mid-flight keeps the velocity (no stop-and-restart)
+	# and the moving-picture factor stays on during the flight.
+	explorer.start_balloon_flight(Vector3(explorer._eye.x + 30.0, 0.0, explorer._eye.z))
+	explorer.update_camera(0.35)
+	var vel_before: Vector3 = explorer._balloon_vel
+	explorer.start_balloon_flight(Vector3(explorer._eye.x + 30.0, 0.0, explorer._eye.z))
+	explorer.update_camera(0.05)
+	var vel_after: Vector3 = explorer._balloon_vel
+	_check(vel_before.length() > 0.5 and vel_after.length() > 0.3 * vel_before.length() and vel_after.normalized().dot(vel_before.normalized()) > 0.5,
+		"Balloon redirect keeps its velocity (continuous flight)")
+	_check(view.is_moving(), "Moving-picture factor applies during the balloon flight")
+	# Bounded redirect (review P2-5): an edge-parallel flight and a
+	# reverse redirect mid-flight; every stepped eye position
+	# stays inside the grown bounds (the Hermite entry tangent
+	# can overshoot the rect mid-flight otherwise).
+	var flight_bounds_ok := true
+	explorer._eye = Vector3(grown_bounds.position.x + 0.3, explorer._balloon_height, grown_bounds.position.y + 0.3)
+	explorer.start_balloon_flight(Vector3(grown_bounds.end.x - 0.3, 0.0, grown_bounds.position.y + 0.3))
+	for i in 50:
+		explorer.update_camera(0.02)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			flight_bounds_ok = false
+	explorer.start_balloon_flight(Vector3(grown_bounds.position.x + 0.2, 0.0, grown_bounds.end.y - 0.2))
+	for i in 240:
+		explorer.update_camera(0.02)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			flight_bounds_ok = false
+	_check(flight_bounds_ok, "Redirected balloon flight stays inside the grown bounds (edge-parallel + reverse)")
+	# Tangent-limited redirect (review P2-2): a fast outward
+	# velocity at the bound retargeted across the world. The
+	# tangent is limited before the curve runs (its Bezier
+	# control point clamped), so every step stays inside AND
+	# step lengths stay continuous - the old per-step clamp
+	# pinned the outward axis exactly on the bound while the
+	# velocity still pointed out.
+	explorer._eye = Vector3(grown_bounds.end.x - 1.0, explorer._balloon_height, grown_bounds.position.y + 1.0)
+	explorer._balloon_from = explorer._eye
+	explorer._balloon_to = explorer._eye
+	explorer._balloon_flying = true
+	explorer._balloon_vel = Vector3(80.0, 0.0, 0.0)
+	explorer.start_balloon_flight(Vector3(grown_bounds.position.x + 1.0, 0.0, grown_bounds.end.y - 1.0))
+	var tangent_ok := true
+	var prev_tangent_eye: Vector3 = explorer._eye
+	var prev_tangent_step := 0.0
+	for i in 170:
+		explorer.update_camera(1.0 / 60.0)
+		if not grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)):
+			tangent_ok = false
+		var tangent_step: float = explorer._eye.distance_to(prev_tangent_eye)
+		prev_tangent_eye = explorer._eye
+		var tangent_left: float = Vector2(explorer._balloon_to.x - explorer._eye.x, explorer._balloon_to.z - explorer._eye.z).length()
+		if explorer._balloon_flying and tangent_left > 5.0 and (tangent_step < 0.001 or absf(explorer._eye.x - grown_bounds.end.x) < 0.0001 or absf(explorer._eye.z - grown_bounds.position.y) < 0.0001):
+			tangent_ok = false
+		if prev_tangent_step > 0.001 and tangent_step > prev_tangent_step * 4.0 + 0.02:
+			tangent_ok = false
+		prev_tangent_step = tangent_step
+	_check(tangent_ok, "Tangent-limited redirect stays inside with continuous steps (no axis pinning)")
+	explorer.update_camera(explorer._balloon_duration + 0.5)
+	# Entry clamp (review P2-2): an overview focus outside the
+	# grown bounds still starts the balloon inside them; the
+	# saved camera (the exact return pose) is not clamped.
+	var focus_home: Vector3 = view._focus
+	view._focus = Vector3(grown_bounds.end.x + 500.0, 0.0, grown_bounds.position.y - 300.0)
+	explorer.exit()
+	explorer.enter()
+	_check(grown_bounds.grow(0.001).has_point(Vector2(explorer._eye.x, explorer._eye.z)),
+		"Balloon entry XZ clamps into the grown bounds from an outside focus")
+	explorer.exit()
+	view._focus = focus_home
+	explorer.enter()
+	explorer.update_camera(0.0)
+	explorer.selected = {"id": "moon", "kind": "moon", "dir": Vector3.UP}
+	explorer.el_deg = -45.0
+	explorer.update_camera(0.0)
+	explorer.tap_at(explorer._size * 0.5)
+	_check(str(explorer.selected.get("id", "")) == "moon", "Landscape tap keeps the sky selection")
+	explorer.selected = {}
+	explorer.el_deg = 35.0
+	explorer.update_camera(0.0)
 	explorer.fov_deg = 60.0
 	for i in 12:
 		_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 360))
@@ -1914,7 +2070,9 @@ func _sky_explorer_checks() -> void:
 	for az_step in 12:
 		if empty_found:
 			break
-		for el_value in [-15.0, 5.0, 25.0, 50.0, 75.0, 90.0]:
+		# Above-horizon taps only: below the horizon a tap now
+		# sends the balloon to the landscape instead of clearing.
+		for el_value in [5.0, 25.0, 50.0, 75.0, 90.0]:
 			explorer.az_deg = float(az_step * 30)
 			explorer.el_deg = el_value
 			explorer.fov_deg = 25.0
@@ -2007,7 +2165,7 @@ func _sky_explorer_checks() -> void:
 	_check(not explorer.active, "Android Back leaves observation instead of quitting")
 	_check(not _world.get_tree().auto_accept_quit, "auto_accept_quit stays false after Back")
 	_check(_world.get_tree().quit_on_go_back == go_back_before, "quit_on_go_back is restored after Back")
-	# P2 #13: classic sky or manual Day end the mode by themselves.
+	# P2 #13: the classic sky ends the mode by itself; manual Day does not (Sun up).
 	for i in 60:
 		await process_frame
 		if explorer.entry_shown():
@@ -2029,8 +2187,10 @@ func _sky_explorer_checks() -> void:
 	await process_frame
 	_check(explorer.active, "Re-entry for the manual-Day check")
 	_world._set_day_phase("day")
+	sky.refresh(_world.world_state, 0.0, true)
 	explorer.refresh_entry()
-	_check(not explorer.active, "Manual Day ends observation (the sky is empty)")
+	_check(explorer.active, "Manual Day keeps observation (the Sun is up there)")
+	explorer.exit()
 	_world.set_day_auto(true, 20)
 	_world._refresh_day_light(true)
 	sky.refresh(_world.world_state, 0.0, true)
@@ -2084,7 +2244,8 @@ func _sky_explorer_cab_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	var vehicle = view.current_vehicle()
 	var frame: Transform3D = view.view.pose_frame(vehicle)
-	_check(view.view.camera.position.distance_to(frame.origin + Vector3.UP * 1.25) < 0.05, "Cab observer rides at the locomotive eye")
+	_check(is_equal_approx(view.view.camera.position.x, frame.origin.x) and is_equal_approx(view.view.camera.position.z, frame.origin.z) and is_equal_approx(view.view.camera.position.y, explorer._balloon_height), "Cab entry puts the balloon above the subject (no ride-along eye)")
+	_check(is_equal_approx(view.view.camera.near, ViewMode.LANDSCAPE_NEAR), "Balloon eye uses the one landscape near plane")
 	var az0: float = explorer.az_deg
 	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 400))
 	_motion(Vector2(760, 400), Vector2(120, 0))
@@ -2659,9 +2820,9 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	var train = _world._trains[0]
 	_check(train.cars.size() > 0 and train.cars[0].get_instance_id() == subject0, "Stage: the followed vehicle is the fixture train")
-	# Hold the world still so the last vehicle eye is a fixed point:
-	# after the free, the observer must stay exactly there in X and Z
-	# (and drop to ground eye height in Y).
+	# Hold the world still so the balloon stay point is fixed:
+	# after the free, the balloon must stay exactly where it rose
+	# above the subject (it never followed it, and keeps its height).
 	_world.set_simulation_paused(true)
 	var last_eye: Vector3 = explorer._eye
 	_world._trains.erase(train)
@@ -2672,8 +2833,8 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 	explorer.update_camera(0.0)
 	_check(view.current_vehicle() == null, "Followed vehicle is gone while observing")
 	_check(explorer.active, "Observing stays open after the followed vehicle vanished")
-	_check(is_equal_approx(explorer._eye.x, last_eye.x) and is_equal_approx(explorer._eye.z, last_eye.z), "Observer X and Z stay fixed where the vehicle vanished")
-	_check(is_equal_approx(explorer._eye.y, view.camera_focus().y + explorer.EYE_HEIGHT), "Observer stays on the ground where the vehicle vanished")
+	_check(is_equal_approx(explorer._eye.x, last_eye.x) and is_equal_approx(explorer._eye.z, last_eye.z), "Balloon X and Z stay fixed where the vehicle vanished")
+	_check(is_equal_approx(explorer._eye.y, explorer._balloon_height), "Balloon keeps its float height where the vehicle vanished")
 	_world.set_simulation_paused(false)
 	explorer.exit()
 	await process_frame
@@ -2699,6 +2860,15 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 ## stars, the Sun iris block, horizon stop, a planet setting while
 ## its detail is open, pause and view-mode switch with the detail
 ## open, classic-sky exit and texture release on close.
+
+func _await_planet_textures(telescope: SkyTelescope, body: String, rings := false) -> void:
+	for i in 300:
+		if telescope._planet_textures.has(body) and (not rings or telescope._ring_tex != null) \
+				and telescope._asset_jobs.is_empty():
+			return
+		telescope.prepare_aim(0.0)
+		await process_frame
+
 
 func _telescope_checks() -> void:
 	var view = _world.view_mode
@@ -2749,6 +2919,25 @@ func _telescope_checks() -> void:
 	_check(not jupiter.is_empty() and not bright_star.is_empty(), "Deterministic night offers Jupiter and a bright star (telescope stage)")
 	if jupiter.is_empty():
 		return
+	_check(explorer.open_telescope("moon"), "Night telescope opens on the Moon")
+	var moon_telescope: SkyTelescope = explorer.telescope()
+	var moon_jobs := moon_telescope._asset_jobs.keys()
+	await _await_planet_textures(moon_telescope, "moon")
+	_check(moon_telescope.target_id == "moon" and not moon_jobs.is_empty()
+			and moon_jobs.all(func(key: String) -> bool: return key not in SkyTelescope.SOLAR_UPLOAD_ORDER)
+			and moon_telescope._asset_jobs.is_empty()
+			and moon_telescope._solar_disc == null and moon_telescope._solar_tex == null,
+		"A Moon-only night session never schedules solar work")
+	if sky.moon_material != null:
+		var moon_param: Texture2D = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(sky._moon_hires_texture != null and moon_param == sky._moon_hires_texture
+			and moon_param.get_width() == 2048,
+			"Moon shader and telescope share the on-demand compressed 2K map")
+	else:
+		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
+	_check(moon_telescope._planet_textures.keys() == ["moon"] and moon_telescope._ring_tex == null,
+		"Moon-only telescope keeps only the compressed Moon texture")
+	moon_telescope.close()
 	var jdir: Vector3 = jupiter["dir"]
 	explorer.az_deg = fposmod(rad_to_deg(atan2(jdir.x, -jdir.z)), 360.0)
 	explorer.el_deg = float(jupiter["alt_deg"])
@@ -2774,11 +2963,7 @@ func _telescope_checks() -> void:
 		if str(_ed.get("body_key")) == "jupiter":
 			_tel_jupiter_seen = true
 	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
-	if sky.moon_material != null:
-		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
-		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
-	else:
-		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
+	await _await_planet_textures(tel, "jupiter")
 	_check(absf(sky.moon_angular_radius_rad() - AstronomicalSky.MOON_REAL_RADIUS_RAD) < 0.00001, "Telescope Moon shows its TRUE angular size (storybook style scale cancelled)")
 	_check(absf(sky.moon_size_multiplier * AstronomicalSky.moon_style_scale(str(sky.state.moon_style)) - 1.0) < 0.00001, "Moon size multiplier cancels the style scale exactly")
 	explorer.update_camera(0.0)
@@ -2788,6 +2973,12 @@ func _telescope_checks() -> void:
 	# SubViewport (regression: discs parented in the main tree
 	# rendered for the wrong camera and the eyepiece stayed empty).
 	_check(tel.get_viewport() == explorer._vm.viewport, "Telescope 3D nodes live inside the SubViewport world")
+	_check(tel._planet_textures.get("jupiter") is CompressedTexture2D and tel._ring_tex == null,
+		"Jupiter loads as a compressed texture without requesting Saturn's ring")
+	tel._asset_failures[SkyTelescope.TEXTURE_PATHS["jupiter"]] = true
+	_check(tel.detail_toggle_body().is_empty() and not tel.enter_detail("jupiter"),
+		"A planet texture failure hides its detail toggle")
+	tel._asset_failures.erase(SkyTelescope.TEXTURE_PATHS["jupiter"])
 	var _jup_disc: MeshInstance3D = tel._discs["jupiter"]
 	_check(_jup_disc.visible and _jup_disc.is_inside_tree(), "Jupiter true-size disc is shown in the real view")
 	var _moons_shown := 0
@@ -2813,6 +3004,7 @@ func _telescope_checks() -> void:
 	_check(sky.constellation_layer.lines_instance == null or not sky.constellation_layer.lines_instance.visible, "Constellation line mesh hidden inside the telescope")
 	sky.set_constellation_lines_mode(_lines_before)
 	sky.refresh(_world.world_state, 0.0, true)
+	await _await_planet_textures(tel, "jupiter")
 	# Real-view screen offsets of the Galilean moons from Jupiter
 	# (the projection the detail must reproduce).
 	explorer.update_camera(0.0)
@@ -2881,6 +3073,10 @@ func _telescope_checks() -> void:
 	sky.refresh(_world.world_state, 0.0, true)
 	tel._refresh(true)
 	_check(tel.enter_detail("saturn"), "Saturn detail opens")
+	await _await_planet_textures(tel, "saturn")
+	_check(tel._planet_textures.has("saturn") and tel._ring_tex == null,
+		"Saturn's disc loads first without loading the ring in the same frame")
+	await _await_planet_textures(tel, "saturn", true)
 	explorer.update_camera(0.0)
 	var jd_sat: float = sky.telescope_jd()
 	var ds_sat: Dictionary = PlanetDisc.disc_state("saturn", jd_sat, float(state.latitude_deg), float(state.longitude_deg))
@@ -2936,12 +3132,29 @@ func _telescope_checks() -> void:
 	sky.set_renderer_kind("standard")
 	sky.refresh(_world.world_state, 0.0, true)
 	explorer.update_camera(0.0)
+	await _await_planet_textures(tel, "jupiter")
+	explorer.update_camera(0.0)
 	var _std_disc: MeshInstance3D = tel._discs["jupiter"]
 	_check(_std_disc.mesh is SphereMesh and _std_disc.visible and _std_disc.material_override is StandardMaterial3D \
 		and (_std_disc.material_override as StandardMaterial3D).albedo_texture != null, "Standard fallback draws Jupiter as a textured sphere, not a quad")
 	_check(tel.enter_detail("jupiter"), "Standard fallback opens the Jupiter detail")
 	explorer.update_camera(0.0)
 	_check(tel._detail_disc.mesh is SphereMesh and tel._detail_disc.visible, "Standard detail disc is a sphere")
+	var jupiter_tex: Texture2D = tel._planet_textures.get("jupiter")
+	var switch_kind := "shader" if str(sky.renderer_kind) == "standard" else "standard"
+	sky.set_renderer_kind(switch_kind)
+	explorer.update_camera(0.0)
+	var switched_material: Material = tel._detail_disc.material_override
+	var switched_texture: Texture2D = null
+	if switched_material is ShaderMaterial:
+		switched_texture = switched_material.get_shader_parameter("albedo_texture")
+	elif switched_material is StandardMaterial3D:
+		switched_texture = switched_material.albedo_texture
+	_check(tel.detail_active and tel._detail_disc.visible and jupiter_tex != null
+			and switched_texture == jupiter_tex and switched_material == tel._disc_mats["jupiter"],
+		"Switching the renderer with Jupiter detail open keeps the same uploaded texture")
+	sky.set_renderer_kind("standard")
+	explorer.update_camera(0.0)
 	var _std_expected: float = tel.north_screen_angle_deg(jdir, pole_world)
 	var _std_got: float = tel.detail_screen_angle_deg()
 	_check(absf(wrapf(_std_got - _std_expected + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Standard detail sphere pole follows the sky (+-2 deg)")
@@ -2950,6 +3163,7 @@ func _telescope_checks() -> void:
 	sky.refresh(_world.world_state, 0.0, true)
 	tel._refresh(true)
 	tel.enter_detail("saturn")
+	await _await_planet_textures(tel, "saturn", true)
 	explorer.update_camera(0.0)
 	_check(tel._detail_disc.mesh is SphereMesh and (tel._detail_ring_far as MeshInstance3D).visible, "Standard Saturn detail: sphere with rings")
 	tel.exit_detail()
@@ -3233,8 +3447,9 @@ func _telescope_checks() -> void:
 		var _sat_up: Vector3 = tel._planet_dir("saturn")
 		_check(_sat_up.y > 0.03, "Stage: Saturn is above the horizon before its detail (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_up.y, -1.0, 1.0)))])
 		_check(tel.enter_detail("saturn") and tel.detail_active, "Saturn detail opens above the horizon (%s)" % _kind)
+		await _await_planet_textures(tel, "saturn", true)
 		explorer.update_camera(0.0)
-		_check(tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
+		_check(tel._detail_root.visible and tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
 		state.set_custom_datetime(2025, 1, 16, 21, 30, 0.0, 60)
 		_world._refresh_day_light(true)
 		sky.refresh(_world.world_state, 0.0, true)

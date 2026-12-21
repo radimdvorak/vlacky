@@ -2071,6 +2071,21 @@ func _env_sample_key(sample: Dictionary) -> Array:
 		roundi(float(sample.get("shadow_strength", 0.0)) * 100.0)]
 
 
+## Drops the environment-apply cache so the next sync rewrites
+## every environment value from the current sample. Used after
+## the solar telescope blackened and restored the background
+## (review P3-4): a newer sample may have been applied and
+## cached while the telescope held the environment, and the
+## restore overwrote its colour with the older saved one - the
+## cache would otherwise skip the rewrite forever and the flat
+## background would stay stale.
+func invalidate_environment_cache() -> void:
+	_environment_set = false
+	_env_last_key = []
+	_env_pending_key = []
+	_env_last_revision = -1
+
+
 func _sync_environment() -> void:
 	# II-C sample path: Main's DayLight sample drives every parameter.
 	# The legacy phase branches below remain the fallback for sources

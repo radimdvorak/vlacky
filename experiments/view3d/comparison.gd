@@ -1495,6 +1495,16 @@ func _run_inner() -> Dictionary:
 					_sky_explorer_node.az_deg = fposmod(_sky_explorer_node.az_deg + step, 360.0)
 					_sky_explorer_rotated_deg += step
 					_sky_explorer_last_t = t_meas
+				elif sky_explorer_scenario == "telescope_jupiter" and t_meas >= 2.0 \
+						and not _sky_explorer_info.has("planet_tap_frame"):
+					_sky_explorer_info["planet_tap_frame"] = i
+					var rect: Rect2 = _sky_explorer_node._rects.get("telescope", Rect2())
+					_tap_explorer_control(experiment, rect.get_center())
+					var telescope = _sky_explorer_node.telescope()
+					if telescope != null and telescope.active:
+						telescope.field_deg = 0.8
+						telescope._refresh(true)
+						_sky_explorer_info["telescope"] = {"active": true}
 				elif sky_explorer_scenario == "reselect":
 					var t_now := (Time.get_ticks_usec() - measured_from) / 1000000.0
 					if t_now >= _sky_explorer_next_tick:
@@ -1509,6 +1519,80 @@ func _run_inner() -> Dictionary:
 					if t_glide >= _sky_explorer_next_tick and t_glide < hitch_seconds - 1.5:
 						_sky_explorer_next_tick = t_glide + 1.25
 						_atlas_glide_tick()
+				elif sky_explorer_scenario == "balloon_night":
+					var t_bn := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_bn >= 30.0 and not bool(_sky_explorer_info.get("looked_down", false)):
+						_sky_explorer_info["looked_down"] = true
+						_sky_explorer_info["look_down_t"] = snappedf(t_bn, 1)
+						_sky_explorer_node.el_deg = -60.0
+				elif sky_explorer_scenario == "balloon_flight":
+					var t_bf := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if t_bf >= float(_sky_explorer_info.get("next_flight_t", 2.0)) \
+							and not bool(_sky_explorer_node.snapshot().get("glide_active", false)):
+						var n_f := int(_sky_explorer_info.get("flights", 0))
+						var offs: Array = [Vector2(60, 0), Vector2(0, 60), Vector2(-60, 0), Vector2(0, -60), Vector2(45, 45), Vector2(-45, -45)]
+						var off: Vector2 = offs[n_f % offs.size()]
+						var eye_f: Vector3 = _sky_explorer_node._eye
+						_sky_explorer_node.start_balloon_flight(Vector3(eye_f.x + off.x, 0.0, eye_f.z + off.y))
+						_sky_explorer_info["flights"] = n_f + 1
+						_sky_explorer_info["next_flight_t"] = t_bf + 2.8
+				elif sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
+					var t_sf := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if not _sky_explorer_info.has("sun_selection_frame"):
+						_sky_explorer_info["sun_selection_frame"] = i
+						_sky_explorer_info["sun_selection_t"] = t_sf
+						_sky_explorer_node.select_target("sun", false)
+					if sky_explorer_scenario == "solar_eclipse" and t_sf >= 2.0 \
+							and not _sky_explorer_info.has("press_t"):
+						_sky_explorer_info["press_t"] = t_sf
+						_solar_eclipse_press(experiment)
+					var tel_a = _sky_explorer_node.telescope()
+					if tel_a != null:
+						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.0 \
+								and not bool(_sky_explorer_info.get("iris_opened", false)):
+							_sky_explorer_info["iris_opened"] = true
+							_sky_explorer_info["iris_t"] = snappedf(t_sf, 1)
+							tel_a.open_solar(false)
+						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.8 \
+								and bool(_sky_explorer_info.get("iris_opened", false)) \
+								and not bool(_sky_explorer_info.get("slide_started", false)):
+							_sky_explorer_info["slide_started"] = true
+							_sky_explorer_info["slide_t"] = snappedf(t_sf, 1)
+							_sky_explorer_info["press_t"] = snappedf(t_sf, 1)
+							tel_a.start_filter_slide()
+						if t_sf >= 30.0 and not bool(_sky_explorer_info.get("detail_toggled_on", false)) \
+								and tel_a.solar_detail_toggle_available():
+							_sky_explorer_info["detail_toggled_on"] = true
+							_sky_explorer_info["detail_on_t"] = snappedf(t_sf, 1)
+							tel_a.toggle_solar_detail()
+						if t_sf >= 48.0 and bool(_sky_explorer_info.get("detail_toggled_on", false)) \
+								and not bool(_sky_explorer_info.get("detail_toggled_off", false)) \
+								and bool(tel_a.solar_detail_active):
+							_sky_explorer_info["detail_toggled_off"] = true
+							tel_a.toggle_solar_detail()
+			if measuring and sky_explorer_scenario == "balloon_return" and _sky_explorer_node != null:
+				var t_br := (Time.get_ticks_usec() - measured_from) / 1000000.0
+				var node_r = _sky_explorer_node
+				if t_br >= 14.0 and not bool(_sky_explorer_info.get("exited_once", false)):
+					_sky_explorer_info["exited_once"] = true
+					_sky_explorer_info["exit_t"] = snappedf(t_br, 1)
+					node_r.exit()
+				elif bool(_sky_explorer_info.get("exited_once", false)) and not bool(_sky_explorer_info.get("reentered", false)) \
+						and t_br >= 16.0:
+					if node_r.enter():
+						_sky_explorer_info["reentered"] = true
+						_sky_explorer_info["reenter_t"] = snappedf(t_br, 1)
+						node_r.el_deg = -20.0
+				if bool(_sky_explorer_info.get("reentered", false)) and t_br >= 38.0 \
+						and not bool(_sky_explorer_info.get("season_flipped", false)):
+					_sky_explorer_info["season_flipped"] = true
+					_sky_explorer_info["rebuild_t"] = snappedf(t_br, 1)
+					if world.has_method("_set_season"):
+						world._set_season("winter")
+				if t_br >= 54.0 and not bool(_sky_explorer_info.get("exited_twice", false)):
+					_sky_explorer_info["exited_twice"] = true
+					_sky_explorer_info["exit2_t"] = snappedf(t_br, 1)
+					node_r.exit()
 			if clock == "fixed" and measuring and measured_from == 0:
 				measured_from = previous
 				video_memory_start = int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
@@ -1569,6 +1653,27 @@ func _run_inner() -> Dictionary:
 				times.append((now - previous) / 1000.0)
 				if activity != null: activity.tick((now - previous) / 1000000.0)
 				samples.append({"frame": i, "frame_ms": (now - previous) / 1000.0, "main_update_ms": maxf(0, (_pre_draw_usec - sim_started) / 1000.0), "render_phase_ms": maxf(0, (now - _pre_draw_usec) / 1000.0), "before_step_ms": (sim_started - previous) / 1000.0, "train_ms": (train_done - sim_started) / 1000.0, "features_ms": (features_done - train_done) / 1000.0, "traffic_ms": (traffic_done - features_done) / 1000.0, "simulation_ms": (sim_done - sim_started) / 1000.0, "draw_wait_ms": (now - sim_done) / 1000.0, "sync_camera_ms": experiment.controller.last_sync_ms})
+				if sky_explorer_scenario in ["solar_filter", "solar_eclipse"] \
+						and _sky_explorer_info.has("sun_selection_frame") \
+						and not _sky_explorer_info.has("filter_on_frame"):
+					var solar_tel = _sky_explorer_node.telescope()
+					if solar_tel != null and solar_tel.filter_state == "on" and solar_tel._solar_disc.visible:
+						_sky_explorer_info["filter_on_frame"] = i
+						_sky_explorer_info["filter_on_t"] = (now - measured_from) / 1000000.0
+						_sky_explorer_info["filter_on_seen"] = true
+						_sky_explorer_info["hmi_source"] = solar_tel._solar_tex.get_width() == 2048
+						if sky_explorer_scenario == "solar_eclipse":
+							_sky_explorer_info["eclipse_jd"] = float(experiment.view.astronomical_sky.telescope_jd())
+							_sky_explorer_info["eclipse_silhouette"] = solar_tel._solar_moon_disc.visible
+				if sky_explorer_scenario == "telescope_jupiter" \
+						and _sky_explorer_info.has("planet_tap_frame") \
+						and not _sky_explorer_info.has("planet_draw_frame"):
+					var telescope = _sky_explorer_node.telescope()
+					if telescope != null and telescope.active and telescope._disc_texture_ready("jupiter") \
+							and (telescope._discs["jupiter"] as MeshInstance3D).visible:
+						_sky_explorer_info["planet_draw_frame"] = i
+						_sky_explorer_info["planet_ctex_ms"] = Probe.total_us("telescope.ctex_load") / 1000.0
+						_sky_explorer_info["planet_compressed"] = telescope._planet_textures["jupiter"] is CompressedTexture2D
 				if live_boat_cases:
 					var sample: Dictionary = samples[-1]
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
@@ -1680,6 +1785,18 @@ func _run_inner() -> Dictionary:
 			i += 1
 		var video_memory_end := int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 		var memory_static_end := int(Performance.get_monitor(Performance.MEMORY_STATIC))
+		if _sky_explorer_info.has("filter_on_frame"):
+			var first: int = _sky_explorer_info["sun_selection_frame"]
+			var last: int = _sky_explorer_info["filter_on_frame"]
+			var solar_frames := samples.filter(func(sample: Dictionary) -> bool: return sample.frame >= first and sample.frame <= last)
+			var solar_stats := _sample_stats(solar_frames, "frame_ms")
+			solar_stats["over_100_ms"] = solar_frames.filter(func(sample: Dictionary) -> bool: return sample.frame_ms > 100.0).size()
+			_sky_explorer_info["selection_to_filter"] = solar_stats
+		if _sky_explorer_info.has("planet_draw_frame"):
+			var first: int = _sky_explorer_info["planet_tap_frame"]
+			var last: int = _sky_explorer_info["planet_draw_frame"]
+			var planet_frames := samples.filter(func(sample: Dictionary) -> bool: return sample.frame >= first and sample.frame <= last)
+			_sky_explorer_info["tap_to_textured_planet"] = _sample_stats(planet_frames, "frame_ms")
 		if not sky_explorer_scenario.is_empty():
 			_sky_explorer_finalize(experiment)
 		# Close the measured window before any failure return: the next profile
@@ -2591,14 +2708,17 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 				return false
 			await _sky_explorer_frames(10)
 			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			if sky_explorer_scenario == "telescope_jupiter":
+				# Open inside the measured window to include the cold texture.
+				_sky_explorer_info["ok"] = true
+				print("BENCH_SKY_EXPLORER ", JSON.stringify(_sky_explorer_info))
+				return true
 			if not explorer.open_telescope():
 				push_error("Telescope open refused")
 				return false
 			var tel = explorer.telescope()
 			if sky_explorer_scenario == "telescope_moon":
 				tel.field_deg = 1.2
-			elif sky_explorer_scenario == "telescope_jupiter":
-				tel.field_deg = 0.8
 			if tel.has_method("_refresh"):
 				tel._refresh(true)
 			if sky_explorer_scenario == "telescope_saturn_detail":
@@ -2671,11 +2791,76 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 				push_error("Free telescope scenario: unexpected telescope state (snap=%s)" % str(snap_free))
 				return false
 			_sky_explorer_info["ok"] = free_ok
+		"balloon_night":
+			explorer.el_deg = 20.0
+			explorer.update_camera(0.0)
+			_sky_explorer_info["balloon_eye_y"] = snappedf(float(explorer._eye.y), 0.1)
+			_sky_explorer_info["ok"] = explorer.active
+		"balloon_flight":
+			explorer.el_deg = -25.0
+			explorer.fov_deg = 60.0
+			_sky_explorer_info["flights"] = 0
+			_sky_explorer_info["next_flight_t"] = 2.0
+			_sky_explorer_info["ok"] = explorer.active
+		"sun_day":
+			var desc_sun := _sky_explorer_find(sky, "sun", "sun")
+			if desc_sun.is_empty():
+				push_error("sun_day scenario: Sun not visible at the pinned instant")
+				return false
+			explorer.select_target("sun", false)
+			_sky_explorer_aim(explorer, desc_sun, 60.0)
+			await _sky_explorer_frames(10)
+			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			_sky_explorer_info["sun_alt_deg"] = snappedf(float(desc_sun.get("alt_deg", 0.0)), 0.1)
+			_sky_explorer_info["ok"] = explorer.active and str(explorer.selected.get("id", "")) == "sun"
+		"balloon_return":
+			explorer.el_deg = -20.0
+			explorer.update_camera(0.0)
+			_sky_explorer_info["ok"] = explorer.active
+		"solar_filter", "solar_eclipse":
+			explorer._ensure_telescope()
+			# Selection, iris/filter open and the eclipse jump are all
+			# triggered from the measured loop.
+			if sky_explorer_scenario == "solar_eclipse":
+				experiment.world.set_simulation_paused(false)
+				var panel = explorer._atlas_panel
+				for i in 60:
+					if panel != null:
+						break
+					await get_tree().process_frame
+					panel = explorer._atlas_panel
+				if panel == null:
+					push_error("solar_eclipse scenario: atlas panel unavailable")
+					return false
+				panel.open()
+				if not panel.opened:
+					push_error("solar_eclipse scenario: atlas panel did not open")
+					return false
+			_sky_explorer_info["ok"] = explorer.active
 		_:
 			push_error("Unknown sky explorer scenario: " + sky_explorer_scenario)
 			return false
 	print("BENCH_SKY_EXPLORER ", JSON.stringify(_sky_explorer_info))
 	return bool(_sky_explorer_info.get("ok", false))
+
+
+func _solar_eclipse_press(experiment: Node) -> void:
+	var panel = _sky_explorer_node._atlas_panel
+	panel._sync_layout()
+	var rect: Rect2 = panel.eclipse_rect()
+	if rect.size.x <= 0.0:
+		push_error("solar_eclipse scenario: no eclipse button")
+		return
+	_tap_explorer_control(experiment, rect.get_center())
+
+
+func _tap_explorer_control(experiment: Node, point: Vector2) -> void:
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.index = 31
+		touch.position = point
+		touch.pressed = pressed
+		experiment.controller._input(touch)
 
 
 func _sky_explorer_reselect_tick(experiment: Node) -> void:
@@ -2800,6 +2985,11 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 			_sky_explorer_info["glide_count"] = _atlas_glide_count
 			_sky_explorer_info["glide_ids"] = _atlas_glide_ids.slice(0, 12)
 			_sky_explorer_info["ok"] = _atlas_glide_count >= 5 and not bool(_sky_explorer_info["glide_active_end"]) and explorer.active
+	if sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
+		_sky_explorer_info["ok"] = _sky_explorer_info.get("hmi_source", false) \
+			and (sky_explorer_scenario != "solar_eclipse" or _sky_explorer_info.get("eclipse_silhouette", false))
+	if sky_explorer_scenario == "telescope_jupiter":
+		_sky_explorer_info["ok"] = _sky_explorer_info.get("planet_compressed", false)
 	var end_line := JSON.stringify(_sky_explorer_info)
 	if end_line.to_utf8_buffer().size() > 900:
 		push_error("BENCH_SKY_EXPLORER_END line is %d bytes (limit 900): sky_explorer metadata must shrink before it truncates in logcat" % end_line.to_utf8_buffer().size())

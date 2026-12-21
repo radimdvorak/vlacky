@@ -82,6 +82,11 @@ var shape_ms := 0.0
 var variant_ms := 0.0
 var groves: Array = []
 var next_update := 0
+## Completed LOD passes (diagnostics/tests and the balloon
+## height gate in SkyExplorer): incremented once per pass that
+## ran to completion - grove switches and thin-batch instance
+## counts are final only from that moment.
+var passes_completed := 0
 ## Aktualizace hájů po částech: každý snímek nejvýš slice_us mikrosekund, aby se
 ## práce (na A7 ≈ 48 ms najednou každých 250 ms) nesložila do jednoho dlouhého snímku.
 ## `force` (skok kamery) jen začne nový průchod hned, části zůstávají.
@@ -1030,6 +1035,7 @@ func _update_pass(logical_height: float, force := false) -> void:
 		if sliced and Time.get_ticks_usec() - started > slice_us and _cursor < groves.size(): return
 	_cursor = 0
 	_forced = false
+	passes_completed += 1
 	levels = _acc
 	drawn_trees = _acc_trees[0] + _acc_trees[1] + _acc_trees[2]
 	var canopy := 0

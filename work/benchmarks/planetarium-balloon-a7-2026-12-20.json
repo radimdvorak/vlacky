@@ -1,0 +1,224 @@
+{
+  "title": "Planetarium from a balloon + safe Sun: Galaxy Tab A7 performance measurement",
+  "date": "2026-12-20",
+  "revisions": {
+    "branch": "feature/planetarium-balloon @ 315695b4 (measurement APK built from this commit; content commit under test 118c9689)",
+    "main": "aa2d4c5193d1982a60ff4ea0126fa6981f7d1372 (origin/main at brief time; origin/main has since moved to ebd32991)"
+  },
+  "devices": ["Galaxy Tab A7 (SM-T500, serial R9TR30LB53J), Adreno 610, Compatibility renderer (shader path in app logic; device profile)"],
+  "method": "harness hitch_gameplay, fixture stress, realtime clock, 60 s measured per run, frame guard on (settled level 2 in every run), recorder threshold 40 ms. B scenes and the night baseline run WITH probes (probe overhead included, same for baseline); A runs use -HitchNoProbes (production frame cost). Benchmark installed with -KeepInstalled, never uninstalled, no pm clear. Pins: night 2026-01-15T21:00:00 phase night; day Sun 2026-06-21T10:00:00 phase day; eclipse run starts 2026-08-12T15:00:00 and jumps through the real atlas eclipse button; A regression pin 2026-06-21T16:30:00 (Sun alt about 17 deg, phase day) clear weather, vehicles moving (train distance identical 18442 units in all four cab runs). Six new harness scenarios added under experiments/view3d (commits eb02d85a, 315695b4), tuned on PC first. Stats below are whole 60 s windows (mean/p95/p99/max in ms, frames >= 40 ms).",
+  "harness_switches_added": ["SkyExplorer scenarios balloon_night, balloon_flight, sun_day, solar_filter, solar_eclipse, balloon_return (experiments/view3d/comparison.gd, benchmark.gd, tablet_entry.gd, both experiment scripts)"],
+  "tab_a7_new_scenes_branch": {
+    "b1_night_balloon_steady_then_down": {"mean_ms": 41.3, "p95_ms": 54.0, "p99_ms": 64.7, "max_ms": 106.8, "frames": 1454, "frames_ge_40ms": 718, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, balloon_eye_y 4.2, look down to -60 deg at 30 s"},
+    "b2_balloon_flight": {"mean_ms": 41.9, "p95_ms": 55.6, "p99_ms": 61.3, "max_ms": 89.5, "frames": 1433, "frames_ge_40ms": 774, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, 21 flights in the window"},
+    "b3_day_planetarium_sun": {"mean_ms": 40.5, "p95_ms": 51.2, "p99_ms": 56.9, "max_ms": 66.3, "frames": 1483, "frames_ge_40ms": 726, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, Sun selected at alt 55.2 deg"},
+    "b4_solar_filter": {"mean_ms": 38.2, "p95_ms": 42.6, "p99_ms": 46.6, "max_ms": 560.4, "frames": 1570, "frames_ge_40ms": 337, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, filter slide at 2 s, 304 detail on at 30 s and off at 48 s; long frames at 3.5 s (560 ms, H4 train.process) and 30.6 s (543 ms, H4, right after the 304 toggle)"},
+    "b5_solar_eclipse": {"mean_ms": 37.4, "p95_ms": 42.3, "p99_ms": 44.9, "max_ms": 57.3, "frames": 1606, "frames_ge_40ms": 353, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, routed eclipse-button tap to JD 2461266.0, filter on, 304 toggles fired"},
+    "b6_balloon_return": {"mean_ms": 45.2, "p95_ms": 58.6, "p99_ms": 77.4, "max_ms": 1981.0, "frames": 1327, "frames_ge_40ms": 752, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false, "info": "ok, exit 14 s (window max 53.5 ms), re-enter 16 s (window max 73.4 ms), season flip 38 s, rebuild frame 1981 ms at about 40 s (H3 view.sync), windows 35-45 s elevated, exit2 54 s"}
+  },
+  "b4_rerun_after_warmup_fix": {
+    "note": "Same solar_filter scenario on the final merged build (commit 77fa110c, APK SHA-256 e157050528c9e98c48b51b77eeeffbb7687548835f2fc62093693c1cd4050925, provenance verified) after the first-draw warm-up fix (72fd7005): one subpixel warm-up draw per solar material during iris/slide frames.",
+    "before_fix": {"mean_ms": 38.2, "p95_ms": 42.6, "max_ms": 560.4, "reveal_frame_ms": 560.4, "toggle_frame_ms": 542.6},
+    "after_fix": {"mean_ms": 37.8, "p95_ms": 43.7, "p99_ms": 54.0, "max_ms": 63.7, "frames": 1588, "duration_s": 60, "reveal_window_max_ms": 45.2, "toggle_frame_ms": null, "note": "No frame >= 40 ms at the 304 toggle (30.0 s); reveal frames (2-6 s) all <= 45.2 ms with ~3 ms render. Both previous ~0.5 s stalls were first-draw texture upload + program compile (render-phase rows), not traffic."}
+  },
+  "main_season_flip_comparison": {
+    "note": "Main aa2d4c51 on the A7, old planetarium lookaround, night pin, season auto-flip at 38 s (production auto cycle), probes on, 60 s: mean 47.6 ms, P95 63.8, P99 79.4, max 1349.7 ms in the 35-40 s flip window, post-flip windows elevated like branch B6.",
+    "comparability": "NOT like-for-like: main flipped summer->autumn via the auto cycle in a rotating view; branch B6 flipped summer->winter via direct _set_season in a steady balloon view. Branch-added rebuild work from code audit: one balloon height scan (B6 camera probe bounds it to about 11 ms; no post-rebuild spike frame exists), one bool environment-cache reset (solar exit only, not season), no Sun/Moon material rebuild on season change (renderer-kind only). The 1981 ms vs 1350 ms delta is therefore not attributable to balloon code from available data; winter-vs-autumn rebuild weight is the remaining unquantified part (no like-for-like run made)."
+  },
+  "tab_a7_baseline_main_night": {
+    "note": "Approximate B1 comparable: main has no steady-view scenario, so the old planetarium at eye height ran the continuous lookaround scenario, same night pin, same probes.",
+    "lookaround": {"mean_ms": 41.4, "p95_ms": 54.3, "p99_ms": 58.2, "max_ms": 95.6, "frames": 1448, "frames_ge_40ms": 793, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false}
+  },
+  "tab_a7_regression_abba_cab_daylight_noprobes": {
+    "a1_main": {"mean_ms": 37.6, "p95_ms": 44.4, "p99_ms": 53.7, "max_ms": 108.1, "frames": 1598, "frames_ge_40ms": 321, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a2_branch": {"mean_ms": 38.3, "p95_ms": 48.1, "p99_ms": 58.2, "max_ms": 284.4, "frames": 1566, "frames_ge_40ms": 372, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a3_branch": {"mean_ms": 37.4, "p95_ms": 43.6, "p99_ms": 53.5, "max_ms": 91.6, "frames": 1604, "frames_ge_40ms": 306, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "a4_main": {"mean_ms": 37.1, "p95_ms": 43.5, "p99_ms": 53.5, "max_ms": 90.1, "frames": 1617, "frames_ge_40ms": 295, "duration_s": 60, "guard": [2, 2], "viewport_3d": [1120, 672], "shadows": true},
+    "near_main": {"mean_ms": 36.3, "p95_ms": 41.1, "p99_ms": 44.8, "max_ms": 83.3, "frames": 1652, "frames_ge_40ms": 153, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false},
+    "near_branch": {"mean_ms": 36.6, "p95_ms": 41.5, "p99_ms": 45.5, "max_ms": 98.0, "frames": 1639, "frames_ge_40ms": 195, "duration_s": 60, "guard": [2, 2], "viewport_3d": [896, 538], "shadows": false},
+    "verdict": "Within noise. Cab A/B/B/A: main mean of means 37.35 ms / P95 43.95 ms vs branch 37.85 / 45.85 (mean +1.3 %, P95 +4 %); the two branch runs alone span P95 43.6-48.1 ms, wider than the A-B delta. Near pair delta +0.3 ms mean. The branch's single 284 ms frame (A2, t=21.2 s) mirrors main's worst frame at the same deterministic sim moment (A1, 108 ms at t=21.0 s). Sun state: pinned daylight, Sun about 17 deg up in both revisions; whether it sat inside the cab frame varies with train heading and is not recorded per frame."
+  },
+  "longest_frames": [
+    "B6 season rebuild: 1981 ms at about 40 s (H3, view.sync dominant), 2 s after the in-window season flip at 38 s; the same rebuild class costs about 1128 ms on PC. Exit (14 s) and balloon re-entry (16 s) show no long frame (window maxima 53.5 ms and 73.4 ms).",
+    "B4 solar filter: 560 ms at 3.5 s (H4, train.process dominant; just after the filter slide) and 543 ms at 30.6 s (H4, right after the 304 detail toggle, texture switch).",
+    "A2 cab: 284 ms at 21.2 s, mirrored by main A1 108 ms at 21.0 s (same deterministic traffic event).",
+    "Steady planetarium/flight worst frames are traffic-simulation spikes (H1 traffic.process) of 57-107 ms, same class on the main baseline (95.6 ms)."
+  ],
+  "apk_sizes": {
+    "branch_315695b4": {"bytes": 140100059, "sha256": "bc18bba4d23ecae00118df97b9b5c2fe9a6ca138f10c95416301071855b530a0", "provenance": "verified (build record in run dir)"},
+    "main_aa2d4c51": {"bytes": 138105137, "sha256": "639e58dab1a1dd00c7abeca5366aeca09639c4338032ab99059ccbd251774752", "provenance": "verified (build record in run dir)"}
+  },
+  "limits": [
+    "The 40 ms P95 target is not met by the stress fixture on either revision (cab main P95 43.5-44.4 ms with NoProbes; planetarium scenes 42-59 ms with probes, guard already at level 2). The dominant cost is the live traffic simulation behind the view (H1 traffic.process), present before this branch; the branch adds no measurable cost on top (ABBA and near pair within noise, balloon night equals the main old-planetarium baseline). Reported as a finding; not fixed in this measurement stage.",
+    "B-scene absolute numbers include probe overhead; A runs are probe-free. Baseline-vs-B1 comparison is approximate (lookaround rotates continuously vs steady-then-down)."
+  ],
+  "gaps": [
+    "C smoke: benchmark app boots to its menu on the device and Android Back exits it to the launcher, but adb input tap/swipe did not activate the menu buttons in two attempts, so opening the planetarium, tapping a landscape destination and leaving via Back were not driven over adb. Real finger touch remains for the user.",
+    "PC tune viewport was the project window 1280x720 (frame guard 896x504), not 2000x1200; the PC runs only proved the scenarios execute. All numbers above are from the tablet.",
+    "Sun-in-frame during cab A runs not recorded per frame (identical daylight pin both revisions)."
+  ],
+  "round3_solar_filter_first_press_a7": {
+    "note": "Review round 3 (P3-2): solar_filter scenario adjusted to the player path - the iris opens inside the measured window at 2.0 s and the filter is pressed at 3.0 s as the first press (previously the scenario opened directly on the Sun and waited, so warm-up finished before the measured slide). One A7 rerun on the final round-3 build (commit 9f26783e, APK SHA-256 739941df6834190184d78c059be9e814093ca2c7d6fd321b3d85d683e011df88, 140125555 bytes, provenance verified, installed with -KeepInstalled, never uninstalled, no pm clear).",
+    "whole_window": {"mean_ms": 38.9, "p95_ms": 49.5, "p99_ms": 55.7, "max_ms": 625.1, "frames": 1544, "frames_ge_40ms": 451, "duration_s": 60, "guard": "2 2", "viewport_3d": "896 538", "shadows": false},
+    "press_to_first_filtered": {"press_t_s": 3.0, "filter_on_t_s": 4.0, "longest_frame_ms": 55.3, "longest_frame_excluding_boundary_frame_ms": 54.3, "window_frames": 20, "note": "All frames from press (3.0 s) to first filtered frame (4.0 s) are ordinary stress-fixture traffic frames (49.7-55.3 ms); no slide or reveal stall. The warm-up dummies now sit at z=-2.0 inside the frustum instead of on the near plane."},
+    "iris_open_frame": {"ms": 625.1, "at_s": 2.63, "note": "Finding: entering the solar view (open_solar at 2.0 s in this scenario) stalls one 625 ms frame (before_step 534 ms, draw_wait 91 ms; objects +86, nodes +32) - first build/decode of the solar telescope content. It lands before the press, so it is outside the press-to-filtered span above, but players will hit it on the first Sun telescope open. Not present in the earlier B4 rerun because that scenario opened the solar view before the measured window. Fixed in round 4; see round4 section below."}
+  },
+  "round4_threaded_solar_load_a7": {
+    "note": "Round 4 fix for the iris-open stall: all telescope texture decodes (sun maps, planet set, ring, and the sky's hi-res Moon swap), the limb-overlay and Moon-silhouette generations and the faint-star catalog parse now run on worker threads. Loads kick when the Sun is selected in the atlas/atlas card or the day planetarium opens; materials fill in as loads land, discs stay hidden until their texture arrives, and the filter slide holds at the covered plate until HMI+limb+Moon are ready (never a blank disc). Planet content, the 304 detail rig and the solar disc rig build lazily (first planet open, 304 toggle, filter press); the shared quad mesh defers to first use; the Sun sphere runs 48x24 in the telescope. Final build commit 1cd3ab57, APK SHA-256 30b46154c84805d41297d2a7df41d0dbb61e848dd7c7b889bf12d7d27b133885, 140130435 bytes, provenance verified, -KeepInstalled (no uninstall, no pm clear). Diagnosis from PC timings + run data: sun_hmi.jpg JPEG decode dominates (43 ms of 73 ms PC total), then planet PNG set, limb overlay (33 ms PC), Moon silhouette (61 ms PC), faint catalog (30 ms PC), all synchronous on the open frame before. Intermediate final-build candidates on the same path measured iris-open peaks of 121.5 ms (a74e7d3a) and 104.6 ms (df9a6257) before the rig/display splits and the threaded Moon swap landed.",
+    "solar_filter_first_press": {"whole_window": {"mean_ms": 38.2, "p95_ms": 43.8, "p99_ms": 52.7, "max_ms": 87.7, "frames": 1573, "frames_ge_40ms": 430, "duration_s": 60, "over_100_ms": 0}, "selection_window_max_ms": 87.7, "press_to_first_filtered_max_ms": 53.0, "press_t_s": 3.0, "filter_on_t_s": 4.0, "note": "Longest frame from Sun selection (scenario setup) through iris open (2.0 s) to first filtered frame (4.0 s) is 87.7 ms, inside the selection/iris window (0-3 s segment max); the press-to-filtered segment (3-5 s) peaks at 53.0 ms. Zero frames over 100 ms in the whole 60 s window (next largest 70.5 ms); down from 625.1 ms (round 3) via 121.5 and 104.6 ms intermediate builds. Segment maxima computed from the run's frame_times array."},
+    "solar_eclipse_reused_apk": {"whole_window": {"mean_ms": 37.6, "p95_ms": 42.7, "p99_ms": 45.7, "max_ms": 54.6, "frames": 1595, "frames_ge_40ms": 442}, "note": "Same installed APK at commit a74e7d3a (-ReuseInstalled): eclipse button path (jump + first slide) whole-run max 54.6 ms; the eclipse setup completes before the measured window, so this bounds the in-window slide/detail frames, not the pre-window open. Not rerun on the final build (the split only removes work from this path)."}
+  },
+  "round5_cpu_jobs_a7": {
+    "measured_date": "2026-12-21",
+    "revision": "1493c62c4c6ce95af81fcb523d5f5f03bb1ba69f",
+    "apk_sha256": "8a5cc29d9e32b68dcf199f4328fcb735f58d281f7c463e739c96c040f063655e",
+    "provenance": "verified",
+    "note": "One run per scenario, same APK. All 12 telescope JPG/PNG entries match the source files byte for byte. The benchmark remains installed. The launcher verified the installed APK hash before reusing it for the eclipse.",
+    "method": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Compatibility with shader sky, hitch_gameplay near, stress fixture, 60 s per run in real time, probes on, clear weather, shadows off, guard level 2 (896?538). Day pins: 2026-06-21T10:00:00 and 2026-08-12T15:00:00. Both windows include the Sun-selection frame and the first drawn HMI frame. The eclipse button and its clock/phase jump are now inside that window; round 4 ran the eclipse tap before measurement.",
+    "apk_bytes": 142405148,
+    "godot": "4.7.2.stable.official.ed1daf0bf",
+    "solar_filter": {
+      "whole_window": {
+        "mean_ms": 38.136,
+        "p95_ms": 44.235,
+        "p99_ms": 54.52,
+        "max_ms": 76.575,
+        "frames": 1574,
+        "frames_ge_40_ms": 418,
+        "over_100_ms": 0,
+        "duration_s": 60.026
+      },
+      "selection_to_first_filtered": {
+        "mean_ms": 47.202,
+        "p95_ms": 56.741,
+        "p99_ms": 76.575,
+        "max_ms": 76.575,
+        "frames": 82,
+        "over_100_ms": 0,
+        "meets_100_ms_target": true
+      },
+      "first_filtered_t_s": 3.871,
+      "worst_frame": {
+        "t": 2.88,
+        "frame": 157.0,
+        "frame_ms": 76.575,
+        "before_ms": 6.218,
+        "update_ms": 39.015,
+        "render_ms": 31.342,
+        "draw_wait_ms": 70.253
+      },
+      "train_distance_world": 17935.05,
+      "car_distance_world": 99359.6,
+      "304_toggle_on_and_off_observed": true,
+      "iris_open_t_s": 2.0
+    },
+    "solar_eclipse": {
+      "whole_window": {
+        "mean_ms": 38.612,
+        "p95_ms": 43.962,
+        "p99_ms": 56.488,
+        "max_ms": 453.202,
+        "frames": 1554,
+        "frames_ge_40_ms": 450,
+        "over_100_ms": 1,
+        "duration_s": 60.003
+      },
+      "selection_to_first_filtered": {
+        "mean_ms": 59.392,
+        "p95_ms": 77.452,
+        "p99_ms": 453.202,
+        "max_ms": 453.202,
+        "frames": 59,
+        "over_100_ms": 1,
+        "meets_100_ms_target": false
+      },
+      "first_filtered_t_s": 3.504,
+      "worst_frame": {
+        "t": 2.498,
+        "frame": 139.0,
+        "frame_ms": 453.202,
+        "before_ms": 135.56,
+        "update_ms": 272.621,
+        "render_ms": 45.021,
+        "draw_wait_ms": 317.544
+      },
+      "train_distance_world": 17935.49,
+      "car_distance_world": 98924.64,
+      "304_toggle_on_and_off_observed": true,
+      "eclipse_press_t_s": 2.047,
+      "eclipse_jd_at_filter_reveal": 2461265.25044852,
+      "eclipse_silhouette_visible": true,
+      "post_jump_to_reveal_max_ms": 77.452,
+      "note": "The 453.202 ms frame ends at 2.498 s, in the same frame as the day-to-evening transition following the eclipse tap at 2.047 s. The first filtered frame follows at 3.504 s. This is the only frame over 100 ms in the run. The trace does not isolate the costs of the clock/phase jump, the rig setup and the first main-thread texture upload on that frame."
+    }
+  },
+  "round5_review_followup_a7": {
+    "measured_date": "2026-12-21",
+    "revision": "dcec673ac4c26f6a720557f23c5165c2703d4e84",
+    "provenance": "verified",
+    "apk_sha256": "556290cb5141d6dbe79b8985f9680ffbe693025a4ec6ef65ed9fbc6d52422674",
+    "apk_bytes": 138549108,
+    "previous_round_apk_bytes": 142405148,
+    "apk_reduction_bytes": 3856040,
+    "export_verification": "All three solar source images match byte for byte. The nine planetary resources use ETC2 .ctex entries (3,102,636 bytes before ZIP compression), with no raw planetary PNG entries.",
+    "method": "One A7 run per scenario, same APK with verified installed hash for the second run. Compatibility with shader sky, near hitch_gameplay, stress fixture, real time, probes on, shadows off, clear weather, guard level 2 at 896?538. Solar day pin 2026-06-21T10:00:00 for 60 s. Jupiter night pin 2025-01-16T21:00:00 for 15 s.",
+    "pc_jupiter_smoke": {
+      "ctex_load_main_thread_ms": 2.444,
+      "max_tap_to_first_textured_frame_ms": 124.121,
+      "frames": 1
+    },
+    "estimated_gpu_texture_mib": {
+      "previous_planetary_set_rgba8": 23.5,
+      "on_demand_jupiter_etc2": 0.33,
+      "on_demand_moon_etc2": 1.33,
+      "on_demand_saturn_and_ring_etc2": 0.4,
+      "if_all_planetary_assets_are_visited_in_one_session_etc2": 2.96,
+      "previous_possible_planetary_plus_solar_rgba8": 36.0,
+      "solar_with_mipmaps_rgba8": 15.83,
+      "note": "Payload estimates from map dimensions and mip chains or the ETC2 entries. They exclude driver overhead. Planet textures are released on entry into the solar iris/filter path."
+    },
+    "solar_filter": {
+      "whole_window": {
+        "mean_ms": 37.98,
+        "p95_ms": 45.691,
+        "p99_ms": 55.952,
+        "max_ms": 77.806,
+        "frames": 1580,
+        "over_100_ms": 0
+      },
+      "train_distance_world": 17822.69,
+      "car_distance_world": 99140.76,
+      "selection_to_first_filtered": {
+        "max_ms": 77.806,
+        "mean_ms": 52.715,
+        "over_100_ms": 0,
+        "p95_ms": 73.104,
+        "p99_ms": 77.806,
+        "samples": 74
+      },
+      "meets_100_ms_target": true,
+      "304_toggle_on_and_off_observed": true
+    },
+    "telescope_jupiter": {
+      "whole_window": {
+        "mean_ms": 40.053,
+        "p95_ms": 56.136,
+        "p99_ms": 64.864,
+        "max_ms": 168.693,
+        "frames": 375,
+        "over_100_ms": 2
+      },
+      "train_distance_world": 1671.49,
+      "car_distance_world": 26879.01,
+      "tap_to_first_textured_disc": {
+        "frames": 1,
+        "max_ms": 168.693,
+        "ctex_load_main_thread_ms": 4.955,
+        "before_step_ms": 28.025,
+        "main_update_ms": 96.663,
+        "render_ms": 44.005
+      },
+      "note": "The cold disc is visible on the tap frame. The main-thread compressed texture load is under the roughly 50 ms budget; the whole tap frame still hitches."
+    }
+  }
+}

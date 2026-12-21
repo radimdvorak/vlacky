@@ -189,6 +189,11 @@ static func _candidate(unit: Vector3, descriptor: Dictionary, tolerance: float, 
 		return {}
 	if descriptor.has("visible") and not bool(descriptor["visible"]):
 		return {}
+	# A near-new Moon covered by the drawn Sun disc is not drawn
+	# and must not win a tap over the Sun (review P2-2; the flag
+	# comes from AstronomicalSky's shared cover decision).
+	if bool(descriptor.get("covered_by_sun", false)):
+		return {}
 	var dir_value = descriptor.get("dir", Vector3.ZERO)
 	if not dir_value is Vector3:
 		return {}

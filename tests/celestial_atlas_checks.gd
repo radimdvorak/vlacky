@@ -38,6 +38,7 @@ static func run(check: Callable) -> void:
 	_finder_checks(check, catalog)
 	_horizon_disc_checks(check, catalog)
 	_disc_strength_grid_checks(check)
+	_sun_core_checks(check)
 	_live_brightness_cutoff_checks(check)
 	_outer_planet_checks(check, catalog)
 	_outer_gate_agreement_checks(check)
@@ -83,7 +84,7 @@ static func _catalog_checks(check: Callable) -> void:
 			solar_orders.append(order)
 		if id == "sun":
 			check.call(not str(entry.get("warning_cs", "")).is_empty(), "Sun has safety warning_cs")
-			check.call(str(entry.get("telescope", "")) == "blocked", "Sun telescope is blocked")
+			check.call(str(entry.get("telescope", "")) == "solar", "Sun telescope is the filtered solar path")
 		else:
 			check.call(str(entry.get("warning_cs", "")).is_empty(), "Non-Sun entry %s has empty warning_cs" % id)
 		check.call(bool(entry.get("find", false)) == (id != "earth"), "Entry %s find flag matches spec" % id)
@@ -104,8 +105,8 @@ static func _catalog_checks(check: Callable) -> void:
 				check.call(str(entry["telescope"]) == "none" and str(entry["marker"]) == "none",
 					"Earth has no telescope and no marker")
 			"sun":
-				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.0),
-					"Sun telescope_field_deg stays 0.0 (blocked)")
+				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 1.5),
+					"Sun telescope_field_deg is the filtered-view field 1.5")
 			_:
 				check.call(str(entry["telescope"]) == "detail", "Bright planet %s telescope is detail" % id)
 				check.call(is_equal_approx(float(entry["telescope_field_deg"]), 0.8),
@@ -150,6 +151,24 @@ static func _parity_checks(check: Callable) -> void:
 	for k in ["A", "B", "C"]:
 		check.call(is_equal_approx(float(CelestialResolver.MOON_STYLE_SCALE[k]), float(AstronomicalSky.MOON_STYLE_SCALE[k])),
 			"Resolver Moon scale %s matches AstronomicalSky" % k)
+	# Drawn Sun = drawn Moon (user decision): the resolver
+	# context carries one shared drawn radius for both bodies,
+	# every style, at noon and near the horizon - while real
+	# planet visibility keeps the true Sun size (glare gate).
+	for k in ["A", "B", "C"]:
+		for jd_ctx in [SkyMath.julian_date(2026, 8, 12, 10, 0, 0.0, 0), SkyMath.julian_date(2026, 8, 12, 17, 45, 0.0, 0)]:
+			var styled_ctx := CelestialResolver.context_at(jd_ctx, LAT, LON, "clear", "day", true, "storybook", null, [], k, 1.0)
+			check.call(is_equal_approx(float(styled_ctx["sun_radius_rad"]), float(styled_ctx["moon_radius_rad"]))
+				and is_equal_approx(float(styled_ctx["sun_radius_rad"]), CelestialResolver.drawn_body_radius_rad(k, 1.0)),
+				"Resolver drawn Sun radius equals drawn Moon radius (style %s, jd %.2f)" % [k, jd_ctx])
+	var gate_p := {"astronomical": true, "planets_enabled": true, "planet_size_scale": 1.0,
+		"sun_radius_rad": CelestialResolver.drawn_body_radius_rad("C", 1.0),
+		"moon_radius_rad": 0.001, "moon_alt_vis": -20.0, "moon_k": 0.0}
+	var gate_vis := {"planet_visibility": 1.0, "planet_mag_limit": 6.0}
+	var near_gate: Dictionary = CelestialResolver._eval_planet_layer(-1.0, 20.0, 2.0, 90.0, gate_vis, gate_p)
+	var far_gate: Dictionary = CelestialResolver._eval_planet_layer(-1.0, 20.0, 4.0, 90.0, gate_vis, gate_p)
+	check.call(not bool(near_gate.get("drawn", true)) and bool(far_gate.get("drawn", false)),
+		"Planet glare gate uses the true Sun size, not the drawn disc (2 deg hidden, 4 deg shown)")
 	for preset in ["subtle", "storybook", "vivid"]:
 		check.call(is_equal_approx(float(CelestialResolver.STYLE_PLANET_SIZE[preset]), float(AstronomicalSky.STYLE_PARAMS[preset]["size"])),
 			"Resolver planet size scale %s matches AstronomicalSky" % preset)
@@ -214,21 +233,35 @@ static func _resolver_checks(check: Callable, catalog: StarCatalog) -> void:
 					check.call(str(map[pid]["status"]) in ["telescope_only", "faint"],
 						"Above-horizon %s is telescope_only or faint (got %s)" % [pid, str(map[pid]["status"])])
 		check.call(str(map["earth"]["status"]) == "home" and not bool(map["earth"]["telescope_ok"]), "Earth is home and not telescope_ok")
-		check.call(not bool(map["sun"]["telescope_ok"]), "Sun is never telescope_ok")
+		check.call(bool(map["sun"]["telescope_ok"]) == (float(map["sun"]["alt_deg"]) > 0.0), "Sun telescope_ok only above the horizon (filtered path)")
 	check.call(max_dir_err_deg <= 0.01, "Resolver directions match sources within 0.01 deg (max %.5f deg)" % max_dir_err_deg)
 
-	# Sun visible on clear day, faint with weather_faint under rain/snow/fog, never telescope_ok.
+	# Sun visible on clear day, faint with weather_faint under rain/snow/fog; telescope_ok offers only the filtered path.
 	var jd_day := SkyMath.julian_date(2026, 7, 15, 13, 0, 0.0, 120)
 	var day_clear := _by_id(CelestialResolver.resolve_all(
 		CelestialResolver.context_at(jd_day, LAT, LON, "clear", "day", true, "storybook", catalog)))
 	check.call(str(day_clear["sun"]["status"]) == "visible" and not bool(day_clear["sun"]["weather_faint"]),
 		"Clear daytime Sun is visible without weather_faint")
-	check.call(not bool(day_clear["sun"]["telescope_ok"]), "Clear daytime Sun is never telescope_ok")
+	check.call(bool(day_clear["sun"]["telescope_ok"]), "Clear daytime Sun offers the filtered telescope path")
 	for w in ["snow", "rain", "fog"]:
 		var day_w := _by_id(CelestialResolver.resolve_all(
 			CelestialResolver.context_at(jd_day, LAT, LON, w, "day", true, "storybook", catalog)))
 		check.call(str(day_w["sun"]["status"]) == "faint" and bool(day_w["sun"]["weather_faint"]),
 			"Daytime Sun under %s is faint with weather_faint = true" % w)
+		check.call(not bool(day_w["sun"]["telescope_ok"]),
+			"Sun under %s does not offer the filtered path (shared weather rule)" % w)
+	# The shared rule itself (SkyVisibility.sun_view_ok): the one
+	# gate behind both the atlas button above and the telescope's
+	# enter/end check, at the resolver's SUN_VISIBLE_MIN.
+	check.call(is_equal_approx(float(CelestialResolver.SUN_VISIBLE_MIN), float(SkyVisibility.SUN_VIEW_MIN)),
+		"Resolver SUN_VISIBLE_MIN is the shared SUN_VIEW_MIN")
+	check.call(SkyVisibility.sun_view_ok(30.0, "clear") and SkyVisibility.sun_view_ok(0.5, "clear"),
+		"Shared solar rule allows a clear Sun above the horizon (high and low)")
+	for w2 in ["snow", "rain", "fog"]:
+		check.call(not SkyVisibility.sun_view_ok(30.0, w2),
+			"Shared solar rule hides the Sun under %s" % w2)
+	check.call(not SkyVisibility.sun_view_ok(-1.0, "clear") and not SkyVisibility.sun_view_ok(0.0, "clear"),
+		"Shared solar rule hides the Sun at/below the horizon")
 
 	# Daylight Moon allowed: pick 2026-07-07 09:00 CEST (near last quarter, high in morning sky).
 	var jd_day_moon := SkyMath.julian_date(2026, 7, 7, 9, 0, 0.0, 120)
@@ -544,6 +577,56 @@ static func _disc_strength_grid_checks(check: Callable) -> void:
 		var fst := CelestialResolver.resolve_one(fid, fctx)
 		check.call(str(fst.get("status", "")) == str(fcase[2]),
 			"Fog %s at alt %.1f deg reads %s (got %s)" % [fid, falt, str(fcase[2]), str(fst.get("status", ""))])
+
+
+## Sun core (lemon-green fix): the drawn core is opaque in
+## clear daylight (no sky showing through) and golden
+## (red > green > blue after clamping) in BOTH the shader
+## constants and the fallback texture; fog/rain still
+## attenuate and the horizon fade still applies. The glow
+## and the resolver keep the softer sun_disc_strength.
+static func _sun_core_checks(check: Callable) -> void:
+	check.call(is_equal_approx(SkyVisibility.sun_core_strength(45.0, "clear"), 1.0),
+		"Clear-day Sun core strength is 1 (opaque)")
+	check.call(SkyVisibility.sun_core_strength(45.0, "fog") < 0.3
+		and SkyVisibility.sun_core_strength(45.0, "rain") < 0.3
+		and SkyVisibility.sun_core_strength(-1.0, "clear") < SkyVisibility.sun_core_strength(10.0, "clear"),
+		"Fog/rain attenuate the Sun core and the horizon fade applies")
+	check.call(is_equal_approx(SkyVisibility.sun_disc_strength(45.0, "clear", 1.0),
+		SkyVisibility.sun_core_strength(45.0, "clear") * clampf(1.05 - 0.35, 0.6, 1.0)),
+		"Glow strength keeps the daylight dimming on top of the core strength")
+	# Shader constants: both mix ends clamp to red > green > blue
+	# with no channel above 1 (a clipped green read lemon-green).
+	var shader_text := FileAccess.get_file_as_string("res://scripts/view3d/sun_disc.gdshader")
+	var core_line := ""
+	for line in shader_text.split("\n"):
+		if "core_color" in line and "vec3" in line:
+			core_line = line
+			break
+	var nums: Array = []
+	var token := ""
+	for ch in core_line.replace("vec3", "") + " ":
+		if (ch >= "0" and ch <= "9") or ch == ".":
+			token += ch
+		elif token != "":
+			nums.append(float(token))
+			token = ""
+	var shader_ok := nums.size() >= 6
+	if shader_ok:
+		for base in [0, 3]:
+			var r := clampf(float(nums[base]), 0.0, 1.0)
+			var g := clampf(float(nums[base + 1]), 0.0, 1.0)
+			var b := clampf(float(nums[base + 2]), 0.0, 1.0)
+			if not (float(nums[base]) <= 1.0 and float(nums[base + 1]) <= 1.0 and float(nums[base + 2]) <= 1.0 and r > g and g > b):
+				shader_ok = false
+	check.call(shader_ok, "Shader Sun core colours are golden (red>green>blue, no clipped channel): %s" % core_line.strip_edges())
+	# Fallback texture centre pixel: same golden family.
+	var fb_sky = AstronomicalSky.new()
+	var fb_img: Image = fb_sky._build_fallback_sun_image()
+	var fb_px: Color = fb_img.get_pixel(fb_img.get_width() / 2, fb_img.get_height() / 2)
+	fb_sky.free()
+	check.call(fb_px.r > fb_px.g and fb_px.g > fb_px.b and fb_px.a > 0.99,
+		"Fallback Sun texture centre is opaque golden (r %.2f g %.2f b %.2f a %.2f)" % [fb_px.r, fb_px.g, fb_px.b, fb_px.a])
 
 
 ## Live cutoff (review item 3): near the 0.015 threshold the resolver's

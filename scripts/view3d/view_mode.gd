@@ -571,11 +571,25 @@ func _prepare(value: int, vehicle_id := 0) -> void:
 	await view.ensure_built(world.world_state, true)
 	view.incremental_build = false
 	preparing = false
-	set_mode(_pending, _pending_subject)
-	if already_active:
-		viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
-		_refresh_cab_picker()
+	if _pending == mode and _pending_subject == subject_id and _explorer_on():
+		# Same-mode rebuild (season change, edit): stay in the
+		# planetarium. set_mode would exit the explorer; instead
+		# the rebuild lands around it - the balloon height follows
+		# the new geometry (the explorer re-measures on the build
+		# counter), the selection and an open telescope survive,
+		# and the sky re-snaps for the new world state (review P2-4).
+		if already_active:
+			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
+			_refresh_cab_picker()
+		if view != null and is_instance_valid(view) and view.astronomical_sky != null:
+			view.astronomical_sky.snap_to(world.world_state)
 		_update_camera(0)
+	else:
+		set_mode(_pending, _pending_subject)
+		if already_active:
+			viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active() else SubViewport.UPDATE_DISABLED
+			_refresh_cab_picker()
+			_update_camera(0)
 	for i in 3:
 		_set_notice_progress(0.98 + 0.02 * float(i + 1) / 3.0)
 		await get_tree().process_frame
@@ -993,19 +1007,6 @@ func has_open_popover() -> bool:
 ## The landscape overview focus (the observer stands below it).
 func camera_focus() -> Vector3:
 	return _focus
-
-
-## Observer eye for a followed subject, in the subject's pose frame:
-## a figure uses its own eye point, a boat the stern-bench eye of the
-## inside view, every other vehicle the cab eye height.
-func subject_eye_position(subject) -> Vector3:
-	var frame: Transform3D = view.pose_frame(subject)
-	if _is_figure_pose(subject):
-		return view.figure_eye_position(subject, frame)
-	if subject.kind == "boat":
-		return frame * Vector3(BOAT_EYE.x, BOAT_EYE.y, BOAT_EYE.z)
-	var eye_h := 1.25 if subject.kind == "locomotive" else (1.1 if subject.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
-	return frame.origin + Vector3.UP * eye_h
 
 
 ## Value-only copy of exactly the camera state a restore owns and

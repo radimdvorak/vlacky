@@ -171,6 +171,14 @@ var milkyway_suppressed := false
 ## and the mask hides the rest, so the starfield itself is hidden
 ## instead of drawing the bright catalog a second time.
 var stars_suppressed := false
+## Filtered-Sun view: the whole sky draw (star/dome mesh child and
+## the Sun/Moon discs) stays hidden behind the eyepiece black
+## through this flag alone, so refresh keeps it hidden and
+## clearing it (plus the next refresh) brings every live layer
+## back. Callers never poke the mesh child's visibility directly:
+## nothing re-shows that child, so a direct hide strands the
+## starfield hidden after the view (review P2-1).
+var solar_suppressed := false
 var star_pixel_mode := false
 var _star_px_viewport_h := 1200.0
 var _star_px_vfov_deg := 60.0
@@ -192,7 +200,12 @@ const SUN_REAL_RADIUS_RAD := 0.00463
 const MOON_STYLE_SCALE := {"A": 1.0, "B": 2.0, "C": 4.375}
 const MOON_STYLE_CONTRAST := {"A": 1.0, "B": 1.08, "C": 1.22}
 ## Sun glow quad half-angle as a multiple of the disc radius.
-const SUN_GLOW_EXTENT := 4.0
+## Kept tight (1.8x): the drawn disc is the Moon's storybook
+## size (~1.1 deg radius at style C), and a wider glow quad
+## read as a huge lamp around it. The disc edge itself is
+## unchanged - it sits at disc_frac = 1/extent of the quad in
+## both the shader and the fallback texture.
+const SUN_GLOW_EXTENT := 1.8
 ## Minimum lookahead bracket in JD (0.25 s of game time); under fast
 ## clock speeds the bracket widens to cover one real throttle interval.
 const BODY_SAMPLE_INTERVAL_JD := 0.25 / 86400.0
@@ -288,6 +301,7 @@ var _last_body_style := ""
 var _last_body_revision := -999
 var _last_body_multiplier := 1.0
 var _last_body_sun_suppressed := false
+var _last_body_solar_suppressed := false
 var _last_body_center := Vector3(1e9, 0, 0)
 var _last_body_weather := ""
 
@@ -564,29 +578,35 @@ func set_sun_suppressed(on: bool) -> void:
 		_place_bodies()
 
 
-## Telescope Moon texture: on swaps the disc shader to the lazy 2K
-## telescope surface (loaded on first use, released on off); off
-## restores the everyday texture. The standard fallback keeps its
-## baked phase texture either way.
-func set_moon_telescope_texture(on: bool) -> void:
-	_moon_hires_on = on
-	if moon_material == null:
+## Filtered-Sun view (review P2-1): on hides the star/dome mesh
+## child and both body discs at once and every refresh keeps
+## them hidden through the flag; off re-shows the mesh child and
+## re-places the bodies from the current state (the caller's
+## refresh/snap then brings the live layers back too).
+func set_solar_suppressed(on: bool) -> void:
+	if solar_suppressed == on:
 		return
+	solar_suppressed = on
+	if mesh_instance != null:
+		mesh_instance.visible = not on
 	if on:
-		if _moon_hires_texture == null:
-			_moon_hires_texture = ResourceLoader.load(
-				"res://data/astronomy/telescope/moon.png", "Texture2D",
-				ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
-		if _moon_hires_texture != null:
-			moon_material.set_shader_parameter("surface_texture", _moon_hires_texture)
-			# The SSS 2K surface is brighter than the everyday disc
-			# texture; pull the gain down so the telescope Moon does
-			# not blow out under the same shader pillar.
-			moon_material.set_shader_parameter("texture_gain", 0.72)
+		if is_instance_valid(moon_instance):
+			moon_instance.visible = false
+		if is_instance_valid(sun_instance):
+			sun_instance.visible = false
 	else:
-		moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
-		moon_material.set_shader_parameter("texture_gain", 1.0)
-		_moon_hires_texture = null
+		_place_bodies()
+
+
+## The telescope owns the asynchronous decode and supplies the texture.
+## The shader keeps the everyday surface while the 2K map is pending.
+func set_moon_telescope_texture(on: bool, texture: Texture2D = null) -> void:
+	_moon_hires_on = on
+	_moon_hires_texture = texture if on else null
+	if moon_material != null:
+		moon_material.set_shader_parameter("surface_texture", _moon_hires_texture if _moon_hires_texture != null else MoonSurfaceTexture)
+		# The SSS 2K surface is brighter than the everyday disc.
+		moon_material.set_shader_parameter("texture_gain", 0.72 if _moon_hires_texture != null else 1.0)
 
 
 func _build_mesh(max_mag: float) -> ArrayMesh:
@@ -827,6 +847,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			or _current_moon_style() != _last_body_style \
 			or not is_equal_approx(moon_size_multiplier, _last_body_multiplier) \
 			or sun_suppressed != _last_body_sun_suppressed \
+			or solar_suppressed != _last_body_solar_suppressed \
 			or (_fb_pending and renderer_kind == "standard") \
 			or absf(body_brightness - _body_sky_brightness) > 0.001
 		if need_bodies:
@@ -836,6 +857,7 @@ func refresh(source: State, delta: float, snap := false) -> void:
 			_last_body_style = _current_moon_style()
 			_last_body_multiplier = moon_size_multiplier
 			_last_body_sun_suppressed = sun_suppressed
+			_last_body_solar_suppressed = solar_suppressed
 			_bodies_center = center
 			_bodies_radius = radius
 			update_bodies(jd, state.latitude_deg, state.longitude_deg, body_brightness, source.weather, snap or jump_now, body_sky_top, body_sky_horizon)
@@ -884,6 +906,8 @@ func refresh(source: State, delta: float, snap := false) -> void:
 		return
 	transform = Transform3D(basis.scaled(Vector3.ONE * radius), center)
 	visible = _built and _visibility > 0.002 and not stars_suppressed
+	if mesh_instance != null:
+		mesh_instance.visible = not solar_suppressed
 	if not _built:
 		return
 	# Material handling separated from camera movement: the transform
@@ -1137,7 +1161,7 @@ func _update_deep_sky(source: State, jd: float, center: Vector3, radius: float, 
 			planet_layer.set_sphere(center, radius)
 			planet_layer.update_planets(jd, state.latitude_deg, state.longitude_deg, planet_env,
 				float(_sky_vis.get("planet_mag_limit", -30.0)), sun_dir, moon_dir,
-				moon_alt_deg, moon_k, sun_angular_radius_rad(), moon_angular_radius_rad(), snap_flag)
+				moon_alt_deg, moon_k, SUN_REAL_RADIUS_RAD, moon_angular_radius_rad(), snap_flag)
 			if planets_suppressed:
 				# Ephemeris stays live (descriptors for the
 				# telescope discs); only the stylized glow quads
@@ -1204,7 +1228,12 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 			out.append(_body_descriptor("sun", sun_dir, -26.74, Color(1.0, 0.95, 0.85)))
 		if moon_alt_deg > 0.0:
 			var moon_vmag := -12.6 + 2.5 * log(1.0 / maxf(moon_k, 0.015)) / log(10.0)
-			out.append(_body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97)))
+			var moon_desc := _body_descriptor("moon", moon_dir, moon_vmag, Color(0.92, 0.94, 0.97))
+			# The shared cover decision rides along so the picker can
+			# skip this Moon while the atlas keeps offering it
+			# (review P2-2).
+			moon_desc["covered_by_sun"] = moon_covered_by_sun()
+			out.append(moon_desc)
 		if catalog != null and catalog.star_count() > 0 and _visibility > 0.002:
 			var style: Dictionary = STYLE_PARAMS.get(state.style_preset, STYLE_PARAMS["storybook"])
 			var threshold := minf(max_star_mag, _star_mag_limit)
@@ -1241,14 +1270,15 @@ func visible_sky_objects(include_stars := false, max_star_mag := 2.5) -> Array:
 ## Whether the Sky Explorer entry may show (Etapa IV-C): the
 ## astronomical sky is on, the renderer can draw it and there is
 ## something to look at right now - star visibility past the fade
-## floor (the same 0.002 the descriptors use) or the Moon above the
-## horizon. The caller adds the day-phase rule (no entry in manual
-## Day); classic mode and the "off" renderer always refuse. Cheap
-## reads of already-sampled state: no ephemeris work, safe per frame.
+## floor (the same 0.002 the descriptors use), or the Moon or the
+## Sun above the horizon, so the Planetarium also opens by day
+## (astronomical sky only, Sun or Moon up). Classic mode and the
+## "off" renderer always refuse. Cheap reads of already-sampled
+## state: no ephemeris work, safe per frame.
 func explorer_available() -> bool:
 	if state == null or not state.is_astronomical() or renderer_kind == "off":
 		return false
-	return _visibility > 0.02 or moon_alt_deg > 0.0
+	return _visibility > 0.02 or moon_alt_deg > 0.0 or sun_alt_deg > 0.0
 
 
 ## Sun/Moon descriptor in the uniform shape: ra_deg/dec_deg are the
@@ -1387,6 +1417,8 @@ func _refresh_standard(source: State, jd: float, basis: Basis, center: Vector3, 
 		var fade := clampf(_visibility / maxf(_std_built_vis, 0.001), 0.0, 1.0) if _std_built else 1.0
 		standard_material.albedo_color = Color(style_brightness, style_brightness, style_brightness, fade)
 	visible = target_visible and _std_has_surface and not stars_suppressed
+	if mesh_instance != null:
+		mesh_instance.visible = not solar_suppressed
 
 
 ## Whether the built fallback mesh is stale enough to want a rebuild,
@@ -1502,11 +1534,15 @@ func moon_angular_radius_rad() -> float:
 	return MOON_REAL_RADIUS_RAD * moon_style_scale(style) * moon_size_multiplier
 
 
-## Apparent Sun semidiameter in radians: real size by day, swelling up to
-## 1.5x and warming as it nears the horizon.
+## Apparent Sun semidiameter in radians: exactly the drawn
+## Moon semidiameter at every altitude (user decision: the
+## Sun takes the Moon's storybook size in the ordinary sky so
+## a pre-reader finds it by day; same style scale, no horizon
+## swell - only the colour still warms near the horizon).
+## Real visibility and the solar telescope keep the true
+## angular sizes.
 func sun_angular_radius_rad() -> float:
-	var swell := clampf(1.0 - smoothstep(0.0, 15.0, sun_alt_deg), 0.0, 1.0)
-	return SUN_REAL_RADIUS_RAD * (1.0 + 0.5 * swell)
+	return moon_angular_radius_rad()
 
 
 ## Orthonormal tangent-frame Basis for a sky direction: local +X screen
@@ -1703,11 +1739,12 @@ func _apply_body_renderer() -> void:
 			moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
 			moon_material.render_priority = 2
 			if _moon_hires_on:
-				set_moon_telescope_texture(true)
+				set_moon_telescope_texture(true, _moon_hires_texture)
 		if sun_material == null:
 			sun_material = ShaderMaterial.new()
 			sun_material.shader = SunDiscShader
 			sun_material.render_priority = 2
+			_write_uniform(sun_material, "disc_frac", 1.0 / SUN_GLOW_EXTENT)
 		moon_instance.material_override = moon_material
 		sun_instance.material_override = sun_material
 	elif renderer_kind == "standard":
@@ -1751,6 +1788,25 @@ static func moon_illumination_at(p: Vector2, sun_local: Vector3) -> float:
 	return pow(clampf(n.dot(sun_local), 0.0, 1.0), 0.55) * 1.3
 
 
+## The one near-new-Moon cover decision (review P2-2): a Moon with
+## illuminated fraction under ~1% drawn at the enlarged storybook
+## size would swallow the whole Sun disc where the two overlap -
+## e.g. right after leaving the eclipse filtered view, where the
+## child would see no Sun at all. Only in that overlap is the Moon
+## hidden: not drawn here, not pickable by a sky tap, no marker.
+## The atlas still offers it. Sun strength is the same shared
+## SkyVisibility value the draw path uses.
+func moon_covered_by_sun() -> bool:
+	if moon_k >= 0.01 or sun_suppressed or solar_suppressed:
+		return false
+	if moon_dir.length_squared() <= 0.000001 or sun_dir.length_squared() <= 0.000001:
+		return false
+	if SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness) <= 0.015:
+		return false
+	var sep_rad := moon_dir.normalized().angle_to(sun_dir.normalized())
+	return sep_rad < moon_angular_radius_rad() + sun_angular_radius_rad()
+
+
 ## Places both discs on the camera-centred sky sphere (just inside the
 ## star radius, so terrain occludes them and the Moon still covers the
 ## stars), applies horizon extinction/warmth and the day fade, and feeds
@@ -1763,9 +1819,14 @@ func _place_bodies() -> void:
 	var center := _bodies_center
 	# Moon: faint by day (sky brightness), gone below the horizon, hazed
 	# by weather, warming and dimming toward the horizon line.
+	var sun_strength := SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness)
+	var sun_core_strength := SkyVisibility.sun_core_strength(sun_alt_deg, _body_weather)
 	var moon_alpha := SkyVisibility.moon_disc_strength(moon_alt_deg, _body_weather, _body_sky_brightness)
 	var moon_warm := clampf(1.0 - smoothstep(0.0, 16.0, moon_alt_deg), 0.0, 1.0)
-	moon_instance.visible = astronomical and moon_alpha > 0.015
+	# Review P3-11 + P2-2: the near-new Moon cover decision is
+	# shared (moon_covered_by_sun) by drawing, picking and markers.
+	var moon_new_cover := moon_covered_by_sun()
+	moon_instance.visible = astronomical and moon_alpha > 0.015 and not solar_suppressed and not moon_new_cover
 	if moon_instance.visible:
 		var dist := radius * 0.98
 		var half := tan(moon_angular_radius_rad()) * dist
@@ -1807,11 +1868,12 @@ func _place_bodies() -> void:
 		# flag so refresh does not force a body pass per frame until
 		# the Moon rises — the needs-regen check rebakes then anyway.
 		_fb_pending = false
-	# Sun: a cheap disc with a soft glow, warmer and larger at the horizon,
+	# Sun: a cheap disc with a soft glow, warmer at the horizon,
 	# hidden below it and under cloudy weather. It lights nothing.
+	# The core takes sun_core_strength (opaque in clear daylight);
+	# the glow keeps the softer sun_strength.
 	var sun_warm := clampf(1.0 - smoothstep(2.0, 18.0, sun_alt_deg), 0.0, 1.0)
-	var sun_strength := SkyVisibility.sun_disc_strength(sun_alt_deg, _body_weather, _body_sky_brightness)
-	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed
+	sun_instance.visible = astronomical and sun_strength > 0.015 and not sun_suppressed and not solar_suppressed
 	if sun_instance.visible:
 		var sdist := radius * 0.985
 		var shalf := tan(sun_angular_radius_rad() * SUN_GLOW_EXTENT) * sdist
@@ -1819,10 +1881,11 @@ func _place_bodies() -> void:
 		sun_instance.global_transform = Transform3D(sbasis, center + sun_dir * sdist)
 		if renderer_kind == "shader" and sun_material != null:
 			_write_uniform(sun_material, "strength", sun_strength)
+			_write_uniform(sun_material, "core_strength", sun_core_strength)
 			_write_uniform(sun_material, "horizon_warm", sun_warm)
 		elif renderer_kind == "standard" and _sun_std_material != null:
-			var stint := Color(1.0, 0.95, 0.85).lerp(Color(1.2, 0.8, 0.5), sun_warm)
-			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_strength))
+			var stint := Color(1, 1, 1).lerp(Color(1.2, 0.8, 0.5), sun_warm)
+			_write_uniform(_sun_std_material, "albedo_color", Color(stint.r, stint.g, stint.b, sun_core_strength))
 
 
 ## Shader-free Moon material: unshaded, alpha-blended over a CPU phase
@@ -1860,15 +1923,16 @@ func _make_sun_std_material() -> StandardMaterial3D:
 
 func _build_fallback_sun_image() -> Image:
 	var size := 128
+	var disc_frac := 1.0 / SUN_GLOW_EXTENT
 	var image := Image.create(size, size, false, Image.FORMAT_RGBA8)
 	for y in size:
 		for x in size:
 			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, (float(y) + 0.5) / float(size) * 2.0 - 1.0)
 			var d := p.length()
-			var core := 1.0 - smoothstep(0.235, 0.26, d)
+			var core := 1.0 - smoothstep(disc_frac * 0.93, disc_frac * 1.04, d)
 			var glow := pow(clampf(1.0 - d, 0.0, 1.0), 2.4) * 0.35
 			var a := clampf(core + glow * (1.0 - core), 0.0, 1.0)
-			image.set_pixel(x, y, Color(1.15, 1.05, 0.85, a))
+			image.set_pixel(x, y, Color(1.0, 0.80, 0.31, a))
 	return image
 
 
@@ -1982,7 +2046,12 @@ func build_fallback_moon_image(sun_local: Vector3, q_deg: float, contrast := 1.0
 			var p := Vector2((float(x) + 0.5) / float(size) * 2.0 - 1.0, 1.0 - (float(y) + 0.5) / float(size) * 2.0)
 			var r2 := p.dot(p)
 			if r2 > 1.0:
-				image.set_pixel(x, y, Color(0, 0, 0, 0))
+				# Sky-coloured RGB under alpha 0, NOT black: texture
+				# filtering at the disc rim would otherwise bleed
+				# transparent black into the edge texels and draw a
+				# dark ring around the (near-new, sky-melted) disc
+				# in the standard renderer (pre-existing on main).
+				image.set_pixel(x, y, Color(sky_color_value.r, sky_color_value.g, sky_color_value.b, 0.0))
 				continue
 			var n := Vector3(p.x, p.y, sqrt(1.0 - r2))
 			var cel := Vector2(n.y * sq - n.x * cq, n.x * sq + n.y * cq)

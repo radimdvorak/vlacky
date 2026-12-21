@@ -743,14 +743,22 @@ static func _body_checks(check: Callable) -> void:
 	classic_sky.refresh(classic_source, 0.0, true)
 	check.call(not classic_sky._bodies_built and classic_sky.moon_instance == null and classic_sky.body_samples == 0, "Classic refresh is lazy: no body nodes, no ephemeris")
 	classic_sky.free()
-	# Sun swell: real size high up, 1.5x at the horizon line.
-	var swell_sky = AstronomicalSky.new()
-	swell_sky.state = SkyState.new()
-	swell_sky.sun_alt_deg = 40.0
-	var high_radius := swell_sky.sun_angular_radius_rad()
-	swell_sky.sun_alt_deg = 0.0
-	check.call(is_equal_approx(high_radius, AstronomicalSky.SUN_REAL_RADIUS_RAD) and is_equal_approx(swell_sky.sun_angular_radius_rad(), AstronomicalSky.SUN_REAL_RADIUS_RAD * 1.5), "Sun disc swells by 1.5x at the horizon only")
-	swell_sky.free()
+	# Drawn Sun = drawn Moon (user decision): one shared radius
+	# for every Moon style, at noon and at the horizon alike -
+	# no separate Sun factor, no horizon swell.
+	var drawn_sky = AstronomicalSky.new()
+	drawn_sky.state = SkyState.new()
+	var drawn_ok := true
+	for style in ["A", "B", "C"]:
+		drawn_sky.state.moon_style = style
+		for alt in [55.0, 0.0]:
+			drawn_sky.sun_alt_deg = alt
+			var want_radius: float = AstronomicalSky.MOON_REAL_RADIUS_RAD * float(AstronomicalSky.MOON_STYLE_SCALE[style])
+			if not is_equal_approx(drawn_sky.sun_angular_radius_rad(), drawn_sky.moon_angular_radius_rad()) \
+					or not is_equal_approx(drawn_sky.sun_angular_radius_rad(), want_radius):
+				drawn_ok = false
+	check.call(drawn_ok, "Drawn Sun radius equals drawn Moon radius for styles A/B/C at noon and horizon")
+	drawn_sky.free()
 	# Moonlight hook: automatic law (k scaled by darkness), explicit set wins and clamps.
 	var light_sky = AstronomicalSky.new()
 	light_sky.state = SkyState.new()
@@ -1989,3 +1997,45 @@ static func _sky_date_checks(check: Callable) -> void:
 	var after_cancel_jd: float = pause_time.resolve_jd_utc("summer", false, 0.0)
 	check.call(absf(paused_authoritative - pre_drag_jd) < 1.0 / 86400.0 and absf(after_cancel_jd - pre_drag_jd) < 1.0 / 86400.0, "Drag -> pause -> cancel returns the exact pre-drag JD (got %.6f s off)" % (absf(after_cancel_jd - pre_drag_jd) * 86400.0))
 	pause_time.clock_paused = false
+	# Moon lit polygon dense sweep (port of the branch's stricter
+	# checks onto main's _moon_lit_polygon): over the whole phase
+	# range 0..1 (both waxing and waning) the lit polygon is
+	# either skipped (negligible crescent near new moon) or a
+	# valid, non-degenerate ring - no duplicated poles, positive
+	# area, no zero-length segments (the engine triangulation
+	# error).
+	for sweep_radius in [14.0, 40.0]:
+		var sweep_bad := ""
+		var sweep_empty_at_new := false
+		var sweep_full_ok := false
+		for step_i in 501:
+			var ph := float(step_i) / 500.0
+			for wax in [true, false]:
+				var pts: PackedVector2Array = SkyDateBar._moon_lit_polygon(Vector2(100.0, 100.0), sweep_radius, ph, wax)
+				if pts.is_empty():
+					if ph < 0.01 or ph > 0.99:
+						sweep_empty_at_new = true
+					continue
+				if pts.size() < 3:
+					sweep_bad = "too few points at phase %.3f" % ph
+					break
+				var area2 := 0.0
+				var dup := false
+				for pi in pts.size():
+					var pa: Vector2 = pts[pi]
+					var pb2: Vector2 = pts[(pi + 1) % pts.size()]
+					if pa.distance_squared_to(pb2) < 0.000001:
+						dup = true
+					area2 += pa.x * pb2.y - pb2.x * pa.y
+				if dup:
+					sweep_bad = "duplicated/zero-length segment at phase %.3f waxing=%s" % [ph, str(wax)]
+					break
+				if absf(area2) < 1.0:
+					sweep_bad = "degenerate area at phase %.3f" % ph
+					break
+				if absf(ph - 0.5) < 0.002:
+					sweep_full_ok = true
+			if not sweep_bad.is_empty():
+				break
+		check.call(sweep_bad.is_empty() and sweep_empty_at_new and sweep_full_ok,
+			"Moon lit polygon valid over phase 0..1 at radius %.0f (bad='%s' empty_at_new=%s full_ok=%s)" % [sweep_radius, sweep_bad, str(sweep_empty_at_new), str(sweep_full_ok)])
