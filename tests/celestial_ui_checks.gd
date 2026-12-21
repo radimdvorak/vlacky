@@ -1597,9 +1597,16 @@ static func _advance_solar_view(runner, telescope: SkyTelescope) -> void:
 		await runner.process_frame
 
 
-static func _delayed_solar_image(gate: Semaphore) -> Image:
+static func _delayed_solar_image(gate: Semaphore, path: String) -> Image:
 	gate.wait()
-	return SkyTelescope._decode_image(SkyTelescope.SUN_HMI_PATH, false)
+	return SkyTelescope._decode_image(path, true)
+
+
+static func _abandoned_sentinel(gate: Semaphore) -> Image:
+	gate.wait()
+	var image := Image.create_empty(8, 8, true, Image.FORMAT_RGBA8)
+	image.fill(Color.MAGENTA)
+	return image
 
 
 static func _image_hash(image: Image) -> PackedByteArray:
@@ -1611,6 +1618,23 @@ static func _image_hash(image: Image) -> PackedByteArray:
 
 static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTelescope) -> void:
 	var jobs := SkyTelescope.AssetJobs.of(runner)
+	var delayed_304 := Semaphore.new()
+	telescope._request_asset(SkyTelescope.SUN_304_PATH, _delayed_solar_image.bind(delayed_304, SkyTelescope.SUN_304_PATH))
+	check.call(telescope.open_solar(true), "Solar path opens before the 304 map arrives")
+	for i in 300:
+		telescope.prepare_aim(0.2)
+		if telescope.filter_state == "on":
+			break
+		await runner.process_frame
+	check.call(telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_304_tex == null and not telescope.solar_detail_toggle_available(),
+		"Pending 304 keeps the toggle disabled while filtered white light is visible")
+	delayed_304.post()
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope.solar_detail_toggle_available() and telescope._solar_304_tex.get_image().has_mipmaps(),
+		"Completed 304 enables the toggle with a mipmapped texture")
+	telescope.close()
+
 	# A missing optional file is a terminal result, even across a close.
 	var missing_path := SkyTelescope.SUN_304_PATH + ".missing.jpg"
 	telescope._request_asset(SkyTelescope.SUN_304_PATH, SkyTelescope._decode_image.bind(missing_path, false))
@@ -1628,10 +1652,28 @@ static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTe
 	telescope.close()
 	telescope._asset_failures.erase(SkyTelescope.SUN_304_PATH)
 
+	var missing_hmi := SkyTelescope.SUN_HMI_PATH + ".missing.jpg"
+	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, SkyTelescope._decode_image.bind(missing_hmi, true))
+	check.call(telescope.open_solar(true), "Solar path opens with a missing HMI map")
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope._asset_failures.has(SkyTelescope.SUN_HMI_PATH)
+			and telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_tex.get_width() == 1024,
+		"Failed HMI resolves to the procedural white-light image")
+	telescope.close()
+	check.call(telescope.open_solar(true) and not telescope._asset_jobs.has(SkyTelescope.SUN_HMI_PATH),
+		"Reopening after a failed HMI does not retry the source map")
+	await _advance_solar_view(runner, telescope)
+	check.call(telescope.filter_state == "on" and telescope._solar_disc.visible
+			and telescope._solar_tex.get_width() == 1024,
+		"Reopening after a failed HMI still shows the fallback")
+	telescope.close()
+	telescope._asset_failures.erase(SkyTelescope.SUN_HMI_PATH)
+
 	# Abandon a blocked worker, reopen before releasing it, then check
 	# that only the new session gets a texture and the old IDs are reaped.
 	var delayed := Semaphore.new()
-	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed))
+	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, _abandoned_sentinel.bind(delayed))
 	var abandoned_id: int = telescope._asset_jobs[SkyTelescope.SUN_HMI_PATH]
 	check.call(telescope.open_solar(true), "Solar view opens with a pending job to abandon")
 	telescope.close()
@@ -1647,8 +1689,9 @@ static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTe
 			break
 		await runner.process_frame
 	check.call(telescope._solar_disc.visible and telescope._asset_jobs.is_empty()
+			and telescope._solar_tex != null and telescope._solar_tex.get_width() == 2048
 			and jobs._results.is_empty() and jobs._abandoned.is_empty(),
-		"Re-entered view shows white light and all old job bookkeeping is reaped")
+		"Re-entered view adopts HMI instead of the abandoned magenta sentinel and reaps all jobs")
 	telescope.close()
 
 
@@ -1671,6 +1714,22 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	w._apply_environment()
 	sky.snap_to(w.world_state)
 	await runner.process_frame
+	ex.select_target("sun", false)
+	var speculative: SkyTelescope = ex.telescope()
+	var speculative_ids := speculative._asset_jobs.values()
+	check.call(not speculative.active and speculative_ids.size() == 3,
+		"Day Planetarium starts speculative jobs with the telescope still closed")
+	ex.exit(true)
+	check.call(not ex.active and speculative._asset_jobs.is_empty(),
+		"Exiting the Planetarium abandons speculative work even with a closed telescope")
+	var jobs := SkyTelescope.AssetJobs.of(runner)
+	for i in 300:
+		if speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)):
+			break
+		await runner.process_frame
+	check.call(speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)),
+		"The tree reaps the abandoned daytime preloads")
+	check.call(ex.enter(), "Planetarium re-enters for solar checks after abandoned preloads")
 	guide.refresh(sky, true, true)
 	ex.select_target("sun", false)
 	guide.refresh(sky, true, true)
@@ -1740,7 +1799,7 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 
 	tel_solar.close()
 	var delayed_hmi := Semaphore.new()
-	tel_solar._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed_hmi))
+	tel_solar._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed_hmi, SkyTelescope.SUN_HMI_PATH))
 	check.call(tel_solar.open_solar(true), "Solar path reopens while HMI is still decoding")
 	for i in 20:
 		tel_solar.prepare_aim(1.0)
@@ -1752,6 +1811,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	await _advance_solar_view(runner, tel_solar)
 	var reference := Image.new()
 	var reference_ok := reference.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SkyTelescope.SUN_HMI_PATH)) == OK
+	if reference_ok:
+		reference_ok = reference.generate_mipmaps() == OK
 	var hmi: Texture2D = tel_solar._solar_mat.albedo_texture
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible
 			and hmi != null and hmi == tel_solar._solar_tex
@@ -1786,6 +1847,18 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
 	check.call(int(env_before.background_mode) == bg_mode_before and env_before.background_color == bg_color_before,
 		"Sky background restored after leaving the filtered Sun")
+	ex.az_deg = fposmod(ex.az_deg + 180.0, 360.0)
+	check.call(tel_solar.open("moon"), "Telescope opens the Moon before switching to the Sun")
+	for i in 240:
+		tel_solar.prepare_aim(0.0)
+		if tel_solar._planet_textures.has("moon"):
+			break
+		await runner.process_frame
+	check.call(tel_solar._planet_textures.get("moon") is CompressedTexture2D,
+		"Moon texture is resident before the solar handover")
+	check.call(tel_solar.open_solar(false) and tel_solar._planet_textures.is_empty() and not sky._moon_hires_on,
+		"Opening the solar iris releases the planet textures and the Moon shader's reference")
+	tel_solar.close()
 	await _solar_job_lifetime_checks(runner, check, tel_solar)
 	env_before.background_mode = Environment.BG_COLOR
 	env_before.background_color = Color(0.2, 0.3, 0.4)
@@ -2177,11 +2250,14 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# and star pixel size restored, background restored - and
 	# the explorer reads the freed telescope as absent.
 	var mult_before_disposal: float = sky_solar.moon_size_multiplier
+	vm.view.environment.background_mode = Environment.BG_SKY
 	check.call(tel_solar.open_solar(true), "Solar view open for the disposal check")
 	await _advance_solar_view(runner, tel_solar)
 	check.call(tel_solar.filter_state == "on" and sky_solar.solar_suppressed,
 		"Filtered view armed for the disposal check")
-	var env_mode_disposal: int = tel_solar._saved_bg_mode
+	var env_mode_disposal := Environment.BG_SKY
+	check.call(tel_solar._saved_bg_mode == env_mode_disposal and vm.view.environment.background_mode == Environment.BG_COLOR,
+		"Disposal fixture captured a sky background before the telescope blackened it")
 	var env_color_disposal: Color = tel_solar._saved_bg_color
 	tel_solar.free()
 	check.call(not ex._telescope_on() and ex.telescope() == null,

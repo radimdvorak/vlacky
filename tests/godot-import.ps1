@@ -365,7 +365,7 @@ function Get-GodotProjectScan([string]$root) {
     $missingMetadata = [Collections.Generic.List[string]]::new()
     $bomFiles = [Collections.Generic.List[string]]::new()
     $importFiles = [Collections.Generic.List[string]]::new()
-    $assetExts = @('.svg', '.png', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
+    $assetExts = @('.svg', '.png', '.jpg', '.ogg', '.wav', '.ttf', '.otf', '.glb', '.gltf')
     $bomExts = @('.gd', '.md', '.json')
     $scanDirs = [Collections.Generic.Queue[string]]::new()
     $scanDirs.Enqueue($root)

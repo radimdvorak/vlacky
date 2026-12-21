@@ -658,8 +658,10 @@ exit 0
     New-Item -ItemType Directory -Path (Join-Path $metadataRoot 'assets') -Force | Out-Null
     [IO.File]::WriteAllText((Join-Path $metadataRoot 'scripts\main.gd'), 'extends Node')
     [IO.File]::WriteAllText((Join-Path $metadataRoot 'assets\pic.png'), 'png')
+    [IO.File]::WriteAllText((Join-Path $metadataRoot 'assets/photo.jpg'), 'jpg')
     $metadataScan = Get-GodotProjectScan $metadataRoot
     Assert-Import ($metadataScan.MissingMetadata -contains 'scripts/main.gd.uid' -and $metadataScan.MissingMetadata -contains 'assets/pic.png.import') 'Missing .uid / .import metadata was not reported.'
+    Assert-Import ($metadataScan.MissingMetadata -contains 'assets/photo.jpg.import') 'Missing JPG import metadata was not reported.'
     Assert-Import (-not [IO.Directory]::Exists((Join-Path $metadataRoot '.godot\imported'))) 'Metadata validation must run before an import creates .godot/imported.'
     Write-Output 'PASS 6: missing .uid / .import metadata fails before import'
 

@@ -676,7 +676,7 @@ func enter() -> bool:
 func exit(restore := true) -> void:
 	if not active:
 		return
-	if _telescope_on():
+	if _telescope != null and is_instance_valid(_telescope):
 		_telescope.close()
 	active = false
 	_touches.clear()

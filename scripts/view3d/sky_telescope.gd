@@ -46,6 +46,7 @@ extends Node
 ## directions of date are re-rotated every frame, so placement is
 ## per frame while the heavy work runs at most every REFRESH_MSEC.
 
+const Probe := preload("res://scripts/cpu_probe.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
 const SkyPicker := preload("res://scripts/astronomy/sky_picker.gd")
 const JupiterMoons := preload("res://scripts/astronomy/jupiter_moons.gd")
@@ -207,7 +208,6 @@ var _built_kind := ""
 ## rig) builds lazily on the first planet open, not with the
 ## solar rig - see _ensure_planet_content.
 var _planet_content_ready := false
-var _planet_assets_requested := false
 var _planet_shader: Shader
 var _ring_shader: Shader
 var _ring_tex: Texture2D
@@ -329,6 +329,13 @@ class AssetJobs extends RefCounted:
 		var owner := AssetJobs.new()
 		tree.set_meta(&"_telescope_asset_jobs", owner)
 		return owner
+
+	# The SceneTree keeps this owner until shutdown. At that point no
+	# future process_frame can reap the remaining tasks.
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_PREDELETE:
+			for id in _results:
+				WorkerThreadPool.wait_for_task_completion(id)
 
 	func start(producer: Callable) -> int:
 		var result := Result.new()
@@ -587,6 +594,7 @@ func open_solar(start_filter := true) -> bool:
 	detail_active = false
 	detail_body = ""
 	target_id = "sun"
+	_release_planet_textures()
 	preload_solar_textures()
 	# Opens with the disc filling about two thirds of the eyepiece
 	# (0.53 deg disc in a 0.85 deg field).
@@ -614,6 +622,7 @@ func start_filter_slide() -> bool:
 	filter_state = "sliding"
 	_filter_slide = 0.0
 	target_id = "sun"
+	_release_planet_textures()
 	preload_solar_textures()
 	_start_solar_generators()
 	_ensure_solar_rig()
@@ -888,12 +897,20 @@ func _hide_all(hide_warmup := true) -> void:
 		_warm_quad.visible = false
 
 
-func _release_textures() -> void:
-	for body in _disc_mats:
+func _release_planet_textures() -> void:
+	for body in _planet_textures:
 		_set_disc_texture(body, null)
+	if _planet_textures.has("moon"):
+		var sky = _sky()
+		if sky != null:
+			sky.set_moon_telescope_texture(false)
 	_planet_textures.clear()
-	_planet_assets_requested = false
-	_assign_texture(RING_TEXTURE_PATH, null)
+	_ring_tex = null
+	_set_ring_texture(null)
+
+
+func _release_textures() -> void:
+	_release_planet_textures()
 	for key in SOLAR_UPLOAD_ORDER:
 		_assign_texture(key, null)
 	_solar_warm_stage = 0
@@ -935,9 +952,9 @@ func _request_asset(key: String, producer: Callable) -> void:
 ## generated textures until the solar view is used.
 func preload_solar_textures() -> void:
 	if _solar_tex == null:
-		_request_asset(SUN_HMI_PATH, _decode_image.bind(SUN_HMI_PATH, false))
+		_request_asset(SUN_HMI_PATH, _decode_image.bind(SUN_HMI_PATH, true))
 	if _solar_304_tex == null:
-		_request_asset(SUN_304_PATH, _decode_image.bind(SUN_304_PATH, false))
+		_request_asset(SUN_304_PATH, _decode_image.bind(SUN_304_PATH, true))
 	if _solar_glow_tex == null:
 		_request_asset(SUN_GLOW_PATH, _decode_image.bind(SUN_GLOW_PATH, false))
 
@@ -951,24 +968,67 @@ func _start_solar_generators() -> void:
 		_request_asset(SOLAR_FALLBACK, _solar_fallback_image)
 
 
-func _request_planet_assets() -> void:
-	var aimed_body := target_id.trim_prefix("planet:")
-	if TEXTURE_PATHS.has(aimed_body):
-		_request_planet_texture(aimed_body)
-	if not _planet_textures.has("moon"):
-		_request_asset(MOON_PATH, _decode_image.bind(MOON_PATH, true))
-	if _ring_tex == null:
-		_request_asset(RING_TEXTURE_PATH, _decode_image.bind(RING_TEXTURE_PATH, true))
-	for body in TEXTURE_PATHS:
-		_request_planet_texture(body)
-	if _faint_catalog == null:
-		_request_asset(StarCatalog.FAINT_PATH, _parse_faint_catalog)
+## Only the tracked body or one near the aim can need a texture. Keep
+## the imported GPU compression and bind one resource per engine frame.
+func _load_planet_for_aim() -> void:
+	var frame := Engine.get_process_frames()
+	if _last_upload_frame == frame or not _planet_content_ready:
+		return
+	var body := target_id.trim_prefix("planet:")
+	var aim := SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)
+	if body == "moon":
+		_load_planet_texture("moon", MOON_PATH, frame)
+		return
+	if TEXTURE_PATHS.has(body):
+		if _load_planet_or_ring(body, frame) or detail_active:
+			return
+	var sky = _sky()
+	if sky != null:
+		var moon_dir: Vector3 = sky.moon_dir
+		if moon_dir.y > 0.0 and rad_to_deg(moon_dir.angle_to(aim)) <= field_deg + 1.0:
+			if _load_planet_texture("moon", MOON_PATH, frame):
+				return
+	for candidate: String in DISC_BODIES:
+		if not _visible_bodies.has(candidate):
+			continue
+		var dir := _planet_dir(candidate)
+		if dir != Vector3.ZERO and rad_to_deg(dir.angle_to(aim)) <= field_deg + 1.0:
+			if _load_planet_or_ring(candidate, frame):
+				return
 
 
-func _request_planet_texture(body: String) -> void:
-	if not _planet_textures.has(body):
-		var path: String = TEXTURE_PATHS[body]
-		_request_asset(path, _decode_image.bind(path, body != "uranus"))
+func _load_planet_or_ring(body: String, frame: int) -> bool:
+	if _load_planet_texture(body, TEXTURE_PATHS[body], frame):
+		return true
+	if body == "saturn" and _planet_textures.has(body):
+		return _load_planet_texture(body, RING_TEXTURE_PATH, frame)
+	return false
+
+
+func _load_planet_texture(body: String, path: String, frame: int) -> bool:
+	var ready := _ring_tex != null if path == RING_TEXTURE_PATH else _planet_textures.has(body)
+	if ready or _asset_failures.has(path):
+		return false
+	_last_upload_frame = frame
+	# Main thread only: loading a CompressedTexture2D creates a renderer RID.
+	var tex: Texture2D
+	if ResourceLoader.exists(path, "Texture2D"):
+		Probe.begin("telescope.ctex_load")
+		tex = ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+		Probe.end()
+	if tex == null:
+		_asset_failures[path] = true
+	elif path == RING_TEXTURE_PATH:
+		_ring_tex = tex
+		_set_ring_texture(tex)
+	else:
+		_planet_textures[body] = tex
+		_set_disc_texture(body, tex)
+		if body == "moon":
+			var sky = _sky()
+			if sky != null:
+				sky.set_moon_telescope_texture(true, tex)
+	return true
 
 
 ## Poll only the active view's assets, with one texture upload per engine
@@ -1024,21 +1084,6 @@ func _assign_texture(path: String, tex: Texture2D) -> void:
 			_solar_glow_tex = tex
 			if _solar_glow_mat != null:
 				_solar_glow_mat.albedo_texture = tex
-		RING_TEXTURE_PATH:
-			_ring_tex = tex
-			_set_ring_texture(tex)
-		MOON_PATH:
-			_planet_textures["moon"] = tex
-			_set_disc_texture("moon", tex)
-			var sky = _sky()
-			if sky != null:
-				sky.set_moon_telescope_texture(true, tex)
-		_:
-			for body in TEXTURE_PATHS:
-				if TEXTURE_PATHS[body] == path:
-					_planet_textures[body] = tex
-					_set_disc_texture(body, tex)
-					break
 
 
 func _set_disc_texture(body: String, tex: Texture2D) -> void:
@@ -1160,12 +1205,8 @@ func _ensure_built() -> void:
 
 ## Real-view content is built only when the eyepiece is unobstructed.
 func _ensure_planet_content() -> void:
-	if not _planet_assets_requested:
-		_planet_assets_requested = true
-		_request_planet_assets()
-		var sky = _sky()
-		if sky != null:
-			sky.set_moon_telescope_texture(true, _planet_textures.get("moon"))
+	if _faint_catalog == null:
+		_request_asset(StarCatalog.FAINT_PATH, _parse_faint_catalog)
 	if _planet_content_ready:
 		return
 	_planet_content_ready = true
@@ -1487,6 +1528,7 @@ static func _solar_fallback_image() -> Image:
 			# Far-side texels (mu clamped at 0) stay at limb colour;
 			# they are back-face culled and never seen.
 			img.set_pixel(x, y, Color(col.r * prof * grain, col.g * prof * grain, col.b * prof * grain))
+	img.generate_mipmaps()
 	return img
 
 
@@ -1606,6 +1648,8 @@ func prepare_aim(delta: float) -> void:
 	if sky0 != null:
 		sky0.set_star_pixel_size(true, float(_explorer._vm.viewport.size.y), _explorer.fov_deg)
 	_update_sun_block()
+	if target_id != "sun" and not _sun_blocked:
+		_load_planet_for_aim()
 	if not detail_active and faint_cone_outrun(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg)):
 		# A fast drag outran the cone's margin: rebuild in THIS frame,
 		# never leave a starless crescent at the eyepiece's leading edge.
@@ -2558,7 +2602,7 @@ func detail_toggle_body() -> String:
 		return detail_body if _planet_dir(detail_body).y > 0.0 else ""
 	if target_id.begins_with("planet:"):
 		var tracked := target_id.trim_prefix("planet:")
-		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0:
+		if tracked in DISC_BODIES and _planet_dir(tracked).y > 0.0 and not _asset_failures.has(TEXTURE_PATHS[tracked]):
 			# Outer planets are offered only while the shared rule
 			# shows them (the 5 Hz visibility cache); past the
 			# threshold the toggle stays hidden in the true view.
@@ -2573,7 +2617,7 @@ func detail_toggle_body() -> String:
 	var best := ""
 	var best_deg := field_deg * 0.5
 	for body in DISC_BODIES:
-		if not _visible_bodies.has(body):
+		if not _visible_bodies.has(body) or _asset_failures.has(TEXTURE_PATHS[body]):
 			continue
 		var dir := _planet_dir(body)
 		if dir == Vector3.ZERO or dir.y <= 0.0:

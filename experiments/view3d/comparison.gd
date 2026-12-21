@@ -1495,6 +1495,16 @@ func _run_inner() -> Dictionary:
 					_sky_explorer_node.az_deg = fposmod(_sky_explorer_node.az_deg + step, 360.0)
 					_sky_explorer_rotated_deg += step
 					_sky_explorer_last_t = t_meas
+				elif sky_explorer_scenario == "telescope_jupiter" and t_meas >= 2.0 \
+						and not _sky_explorer_info.has("planet_tap_frame"):
+					_sky_explorer_info["planet_tap_frame"] = i
+					var rect: Rect2 = _sky_explorer_node._rects.get("telescope", Rect2())
+					_tap_explorer_control(experiment, rect.get_center())
+					var telescope = _sky_explorer_node.telescope()
+					if telescope != null and telescope.active:
+						telescope.field_deg = 0.8
+						telescope._refresh(true)
+						_sky_explorer_info["telescope"] = {"active": true}
 				elif sky_explorer_scenario == "reselect":
 					var t_now := (Time.get_ticks_usec() - measured_from) / 1000000.0
 					if t_now >= _sky_explorer_next_tick:
@@ -1655,6 +1665,15 @@ func _run_inner() -> Dictionary:
 						if sky_explorer_scenario == "solar_eclipse":
 							_sky_explorer_info["eclipse_jd"] = float(experiment.view.astronomical_sky.telescope_jd())
 							_sky_explorer_info["eclipse_silhouette"] = solar_tel._solar_moon_disc.visible
+				if sky_explorer_scenario == "telescope_jupiter" \
+						and _sky_explorer_info.has("planet_tap_frame") \
+						and not _sky_explorer_info.has("planet_draw_frame"):
+					var telescope = _sky_explorer_node.telescope()
+					if telescope != null and telescope.active and telescope._disc_texture_ready("jupiter") \
+							and (telescope._discs["jupiter"] as MeshInstance3D).visible:
+						_sky_explorer_info["planet_draw_frame"] = i
+						_sky_explorer_info["planet_ctex_ms"] = Probe.total_us("telescope.ctex_load") / 1000.0
+						_sky_explorer_info["planet_compressed"] = telescope._planet_textures["jupiter"] is CompressedTexture2D
 				if live_boat_cases:
 					var sample: Dictionary = samples[-1]
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
@@ -1773,6 +1792,11 @@ func _run_inner() -> Dictionary:
 			var solar_stats := _sample_stats(solar_frames, "frame_ms")
 			solar_stats["over_100_ms"] = solar_frames.filter(func(sample: Dictionary) -> bool: return sample.frame_ms > 100.0).size()
 			_sky_explorer_info["selection_to_filter"] = solar_stats
+		if _sky_explorer_info.has("planet_draw_frame"):
+			var first: int = _sky_explorer_info["planet_tap_frame"]
+			var last: int = _sky_explorer_info["planet_draw_frame"]
+			var planet_frames := samples.filter(func(sample: Dictionary) -> bool: return sample.frame >= first and sample.frame <= last)
+			_sky_explorer_info["tap_to_textured_planet"] = _sample_stats(planet_frames, "frame_ms")
 		if not sky_explorer_scenario.is_empty():
 			_sky_explorer_finalize(experiment)
 		# Close the measured window before any failure return: the next profile
@@ -2684,14 +2708,17 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 				return false
 			await _sky_explorer_frames(10)
 			_sky_explorer_info["selected_id"] = str(explorer.selected.get("id", ""))
+			if sky_explorer_scenario == "telescope_jupiter":
+				# Open inside the measured window to include the cold texture.
+				_sky_explorer_info["ok"] = true
+				print("BENCH_SKY_EXPLORER ", JSON.stringify(_sky_explorer_info))
+				return true
 			if not explorer.open_telescope():
 				push_error("Telescope open refused")
 				return false
 			var tel = explorer.telescope()
 			if sky_explorer_scenario == "telescope_moon":
 				tel.field_deg = 1.2
-			elif sky_explorer_scenario == "telescope_jupiter":
-				tel.field_deg = 0.8
 			if tel.has_method("_refresh"):
 				tel._refresh(true)
 			if sky_explorer_scenario == "telescope_saturn_detail":
@@ -2824,10 +2851,14 @@ func _solar_eclipse_press(experiment: Node) -> void:
 	if rect.size.x <= 0.0:
 		push_error("solar_eclipse scenario: no eclipse button")
 		return
+	_tap_explorer_control(experiment, rect.get_center())
+
+
+func _tap_explorer_control(experiment: Node, point: Vector2) -> void:
 	for pressed: bool in [true, false]:
 		var touch := InputEventScreenTouch.new()
 		touch.index = 31
-		touch.position = rect.get_center()
+		touch.position = point
 		touch.pressed = pressed
 		experiment.controller._input(touch)
 
@@ -2957,6 +2988,8 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 	if sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
 		_sky_explorer_info["ok"] = _sky_explorer_info.get("hmi_source", false) \
 			and (sky_explorer_scenario != "solar_eclipse" or _sky_explorer_info.get("eclipse_silhouette", false))
+	if sky_explorer_scenario == "telescope_jupiter":
+		_sky_explorer_info["ok"] = _sky_explorer_info.get("planet_compressed", false)
 	var end_line := JSON.stringify(_sky_explorer_info)
 	if end_line.to_utf8_buffer().size() > 900:
 		push_error("BENCH_SKY_EXPLORER_END line is %d bytes (limit 900): sky_explorer metadata must shrink before it truncates in logcat" % end_line.to_utf8_buffer().size())
