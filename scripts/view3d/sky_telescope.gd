@@ -814,7 +814,8 @@ func _restore_textures() -> void:
 	# Threaded restore (round-4 perf): re-decode off the main
 	# thread; discs stay hidden until their texture arrives.
 	for body in _disc_mats:
-		_kick_texture_load(TEXTURE_PATHS[body])
+		if body != "moon":
+			_kick_texture_load(TEXTURE_PATHS[body])
 	_kick_texture_load(RING_TEXTURE_PATH)
 	if _solar_tex == null:
 		_kick_texture_load(SUN_HMI_PATH)
@@ -898,6 +899,12 @@ func _kick_faint_load() -> void:
 ## Collects finished threaded decodes/generations into their
 ## materials. Cheap no-op when nothing is outstanding.
 func _poll_texture_loads() -> void:
+	# Moon disc adopts the sky's own 2K texture once the sky's
+	# open-time load lands (see _ensure_built; no separate decode).
+	if _disc_mats.has("moon") and not _disc_texture_ready("moon"):
+		var sky_moon = _sky()
+		if sky_moon != null and sky_moon._moon_hires_texture != null:
+			_set_disc_texture("moon", sky_moon._moon_hires_texture)
 	if not _tex_pending.is_empty():
 		for path in _tex_pending.keys():
 			var st := ResourceLoader.load_threaded_get_status(path)
@@ -1039,7 +1046,14 @@ func _ensure_built() -> void:
 		var mat := _planet_material(body, 1)
 		inst.material_override = mat
 		_disc_mats[body] = mat
-		_kick_texture_load(TEXTURE_PATHS[body])
+		if body == "moon":
+			# The sky sync-loads the same 2K Moon surface for its
+			# own disc during open(); _poll_texture_loads adopts
+			# it for this disc - never a second concurrent decode
+			# of the same file (that raced into null textures).
+			pass
+		else:
+			_kick_texture_load(TEXTURE_PATHS[body])
 		inst.visible = false
 		add_child(inst)
 		_discs[body] = inst
