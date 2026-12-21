@@ -108,6 +108,15 @@ Práce vlády USA – public domain. Kredit: NASA/GSFC Scientific
 Visualization Studio. Úprava pro hru Vláčky: překódování 2048×1024 do PNG
 beze změny rozměrů. Podrobnosti: data/astronomy/telescope/TELESCOPE_MANIFEST.json.
 
+NASA Solar Dynamics Observatory (povrch Slunce pro dalekohled)
+data/astronomy/telescope/sun_hmi.jpg (bílé světlo, HMI) a sun_304.jpg (304 Å, AIA)
+jsou složené ze snímků NASA SDO z 30. 7. – 25. 8. 2026 (sdo.gsfc.nasa.gov/assets/img/browse);
+sun_glow.png je vlastní dílo. Práce vlády USA – public domain.
+Kredit: Courtesy of NASA/SDO and the AIA, EVE, and HMI science teams.
+Úpravy pro hru Vláčky: převod na válcovou mapu povrchu, odstranění popisků
+a zmenšení; zdroje, kontrolní součty a postup: data/astronomy/telescope/SUN_MANIFEST.json
+a tools/astronomy/build_sun_maps.py.
+
 Obrázky atlasu oblohy
 data/astronomy/atlas/mercury.png, venus.png, mars.png, jupiter.png a saturn.png
 jsou zmenšené odvozeniny výše uvedených map Solar System Scope (INOVE), CC BY 4.0.
