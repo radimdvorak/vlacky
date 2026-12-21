@@ -1159,7 +1159,8 @@ func _ensure_solar_rig() -> void:
 func _ensure_built() -> void:
 	var sky = _sky()
 	_built_kind = str(sky.renderer_kind) if sky != null else "shader"
-	_quad_mesh = _unit_quad_mesh()
+	# _quad_mesh builds lazily with its first consumer
+	# (_ensure_planet_content) - not on the open path.
 	# Planet discs/rings/dots/detail rig build lazily via
 	# _ensure_planet_content() on the first planet/Moon open, so
 	# a first solar open only builds the solar rig (round-4
