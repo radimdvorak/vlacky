@@ -1588,8 +1588,12 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 ## Final-package regressions (P5 E): Sun safety surface, toggle
 ## gestures, time invariance, and cab/overview round trips through
 ## the atlas telescope. Restores the exit-check fixture at the end.
+const SOLAR_WAIT_TIMEOUT_MSEC := 10000
+
+
 static func _advance_solar_view(runner, telescope: SkyTelescope) -> void:
-	for i in 300:
+	var deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < deadline:
 		telescope.prepare_aim(0.2)
 		if telescope.filter_state == "on" and telescope._solar_warm_stage == 5 \
 				and not telescope._warm_disc.visible and not telescope._warm_quad.visible:
@@ -1597,13 +1601,23 @@ static func _advance_solar_view(runner, telescope: SkyTelescope) -> void:
 		await runner.process_frame
 
 
-static func _delayed_solar_image(gate: Semaphore, path: String) -> Image:
-	gate.wait()
-	return SkyTelescope._decode_image(path, true)
+static func _request_delayed_asset(telescope: SkyTelescope, key: String, gate: Semaphore, producer: Callable) -> int:
+	# Run Semaphore-blocked test fixtures on a high-priority WorkerThreadPool
+	# slot so they cannot monopolize the lone low-priority thread on 2-6 vCPU
+	# machines (Godot caps max_low_priority_threads to CLAMP(n * 0.3, 1, n - 1),
+	# so 4-vCPU windows-latest has 1).
+	var jobs := SkyTelescope.AssetJobs.of(telescope.get_tree())
+	var result := SkyTelescope.AssetJobs.Result.new()
+	var task := func() -> void:
+		gate.wait()
+		result.value = producer.call()
+	var id := WorkerThreadPool.add_task(task, true)
+	jobs._results[id] = result
+	telescope._asset_jobs[key] = id
+	return id
 
 
-static func _abandoned_sentinel(gate: Semaphore) -> Image:
-	gate.wait()
+static func _magenta_sentinel() -> Image:
 	var image := Image.create_empty(8, 8, true, Image.FORMAT_RGBA8)
 	image.fill(Color.MAGENTA)
 	return image
@@ -1618,17 +1632,34 @@ static func _image_hash(image: Image) -> PackedByteArray:
 
 static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTelescope) -> void:
 	var jobs := SkyTelescope.AssetJobs.of(runner)
+	# Drain any abandoned work from earlier opens before installing a gated job.
+	var drain_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while (not jobs._abandoned.is_empty() or not jobs._results.is_empty()) and Time.get_ticks_msec() < drain_deadline:
+		await runner.process_frame
+	check.call(telescope._asset_jobs.is_empty() and telescope._solar_304_tex == null
+			and not telescope._asset_failures.has(SkyTelescope.SUN_304_PATH)
+			and jobs._abandoned.is_empty() and jobs._results.is_empty(),
+		"Solar job lifetime checks start with no stale jobs, failures, or 304 texture (jobs=%s failures=%s tex304=%s abandoned=%d results=%d)" % [
+			str(telescope._asset_jobs), str(telescope._asset_failures), str(telescope._solar_304_tex != null),
+			jobs._abandoned.size(), jobs._results.size()])
 	var delayed_304 := Semaphore.new()
-	telescope._request_asset(SkyTelescope.SUN_304_PATH, _delayed_solar_image.bind(delayed_304, SkyTelescope.SUN_304_PATH))
+	_request_delayed_asset(telescope, SkyTelescope.SUN_304_PATH, delayed_304,
+		SkyTelescope._decode_image.bind(SkyTelescope.SUN_304_PATH, true))
 	check.call(telescope.open_solar(true), "Solar path opens before the 304 map arrives")
-	for i in 300:
+	var wait_304_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < wait_304_deadline:
 		telescope.prepare_aim(0.2)
 		if telescope.filter_state == "on":
 			break
 		await runner.process_frame
-	check.call(telescope.filter_state == "on" and telescope._solar_disc.visible
-			and telescope._solar_304_tex == null and not telescope.solar_detail_toggle_available(),
-		"Pending 304 keeps the toggle disabled while filtered white light is visible")
+	check.call(telescope.filter_state == "on",
+		"Pending 304 reaches filtered state (filter=%s warm=%d)" % [telescope.filter_state, telescope._solar_warm_stage])
+	check.call(telescope._solar_disc.visible,
+		"Pending 304 shows filtered white light disc (tex=%s)" % str(telescope._solar_tex != null))
+	check.call(telescope._solar_304_tex == null,
+		"Pending 304 keeps _solar_304_tex null before release")
+	check.call(not telescope.solar_detail_toggle_available(),
+		"Pending 304 keeps the toggle disabled before release")
 	delayed_304.post()
 	await _advance_solar_view(runner, telescope)
 	check.call(telescope.solar_detail_toggle_available() and telescope._solar_304_tex.get_image().has_mipmaps(),
@@ -1673,8 +1704,7 @@ static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTe
 	# Abandon a blocked worker, reopen before releasing it, then check
 	# that only the new session gets a texture and the old IDs are reaped.
 	var delayed := Semaphore.new()
-	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, _abandoned_sentinel.bind(delayed))
-	var abandoned_id: int = telescope._asset_jobs[SkyTelescope.SUN_HMI_PATH]
+	var abandoned_id: int = _request_delayed_asset(telescope, SkyTelescope.SUN_HMI_PATH, delayed, _magenta_sentinel)
 	check.call(telescope.open_solar(true), "Solar view opens with a pending job to abandon")
 	telescope.close()
 	check.call(not telescope.active and telescope._asset_jobs.is_empty()
@@ -1684,9 +1714,8 @@ static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTe
 		"Re-entering the telescope starts a fresh HMI job")
 	delayed.post()
 	await _advance_solar_view(runner, telescope)
-	for i in 300:
-		if jobs._results.is_empty():
-			break
+	var reap_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while not jobs._results.is_empty() and Time.get_ticks_msec() < reap_deadline:
 		await runner.process_frame
 	check.call(telescope._solar_disc.visible and telescope._asset_jobs.is_empty()
 			and telescope._solar_tex != null and telescope._solar_tex.get_width() == 2048
@@ -1723,9 +1752,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(not ex.active and speculative._asset_jobs.is_empty(),
 		"Exiting the Planetarium abandons speculative work even with a closed telescope")
 	var jobs := SkyTelescope.AssetJobs.of(runner)
-	for i in 300:
-		if speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)):
-			break
+	var spec_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while not speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)) and Time.get_ticks_msec() < spec_deadline:
 		await runner.process_frame
 	check.call(speculative_ids.all(func(id: int) -> bool: return not jobs._results.has(id)),
 		"The tree reaps the abandoned daytime preloads")
@@ -1799,7 +1827,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 
 	tel_solar.close()
 	var delayed_hmi := Semaphore.new()
-	tel_solar._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed_hmi, SkyTelescope.SUN_HMI_PATH))
+	_request_delayed_asset(tel_solar, SkyTelescope.SUN_HMI_PATH, delayed_hmi,
+		SkyTelescope._decode_image.bind(SkyTelescope.SUN_HMI_PATH, true))
 	check.call(tel_solar.open_solar(true), "Solar path reopens while HMI is still decoding")
 	for i in 20:
 		tel_solar.prepare_aim(1.0)
@@ -1849,7 +1878,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"Sky background restored after leaving the filtered Sun")
 	ex.az_deg = fposmod(ex.az_deg + 180.0, 360.0)
 	check.call(tel_solar.open("moon"), "Telescope opens the Moon before switching to the Sun")
-	for i in 240:
+	var moon_tex_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < moon_tex_deadline:
 		tel_solar.prepare_aim(0.0)
 		if tel_solar._planet_textures.has("moon"):
 			break
@@ -1888,7 +1918,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		sky_solar.snap_to(w.world_state)
 		await runner.process_frame
 		check.call(tel_solar.open_solar(true), "Solar view opens (%s renderer)" % kind)
-		for i in 240:
+		var renderer_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+		while Time.get_ticks_msec() < renderer_deadline:
 			if tel_solar.filter_state == "on":
 				break
 			tel_solar.prepare_aim(0.2)
@@ -2280,14 +2311,16 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# the Sun disc shows again on the new renderer.
 	var kind_other := "standard" if str(sky_solar.renderer_kind) == "shader" else "shader"
 	check.call(tel_solar.open_solar(true), "Solar view open for the live switch check")
-	for i in 240:
+	var live_on_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < live_on_deadline:
 		if tel_solar.filter_state == "on":
 			break
 		tel_solar.prepare_aim(0.2)
 		await runner.process_frame
 	sky_solar.set_renderer_kind(kind_other)
 	tel_solar._check_renderer()
-	for i in 240:
+	var live_tex_deadline := Time.get_ticks_msec() + SOLAR_WAIT_TIMEOUT_MSEC
+	while Time.get_ticks_msec() < live_tex_deadline:
 		if tel_solar._solar_tex != null:
 			break
 		tel_solar.prepare_aim(0.2)
