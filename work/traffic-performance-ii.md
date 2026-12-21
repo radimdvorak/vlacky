@@ -53,6 +53,31 @@ Protocol 1 full rows (mean / P50 / P95 / P99 / max / share >40 ms) are in the JS
 
 In the PC timed per-class split a free step spends 30 % in `clear_pose` (spacing, must stay), 12 % `_crossing_limit`, 9 % `_cruise_speed`, 8 % `_ped_signal_limit`, 7 % `on_crossing`, 5 % `_junction_hold`, 3 % `_trim`, 2 % `_leader`, 1 % bus stop; about 24 % is the `_advance` body, `car.pose()` and `refresh_visual()` plus timer cost.
 
+## Stage 2: exact traffic optimisations (PC only)
+
+One change per commit on `perf/traffic-ii`, each behind a switch of `RoadTraffic` (`opt_*`, in the style of the `idx_*` flags) where it can be switched, each with the same answers as before. The A7 was not used in stage 2; stage 3 does the A7 A/B/B/A.
+
+**Parity.** `tools/diag/traffic-performance-ii/pc-replay.ps1` drives the frozen benchmark world with 3,000 seeded frames (1- and 2-pass deltas) and hashes the full traffic state (cars, owners, signal states, gates, trains, walkers) at the start and every 250 frames. The hashes of `stress_with_signals`, `regular_with_signals`, `stress_no_signals` and `regular_no_signals` are identical to the stage 1 base (`0f0f6d6b`) after every commit; the reference hashes are in `work/benchmarks/traffic-performance-ii-stage2-2026-12-21.json`. The replay is independent of the camera, so cab and overview give the same traffic time; one live pair of cab/overview runs was inconclusive (base-to-base drift 3.6 -> 4.7 ms is larger than the effect).
+
+**Per commit** (median of three interleaved rounds, traffic microseconds per frame, replay with mixed passes; the in-process column alternates the switch frame by frame at one pass per frame, which cancels machine noise):
+
+| Commit | Change | Replay stress | Replay regular | In-process on/off |
+|---|---|---:|---:|---:|
+| `0f0f6d6b` | base | 4,075 | 1,317 | - |
+| `ed4c3d85` c3 | position cells before `on_crossing` / `_crossing_obstacle`, range test before `_in_block` in `_crossing_limit`, zebra-link test before the aspect in `_ped_signal_limit` | 3,837 (-4.3 %) | 1,247 (-4.5 %) | -4.1 % (cells alone -1.2 %) |
+| `b3c04df9` b | far from the junction `_advance` stores the HOLD_NONE state itself; `_ped_signal_limit` asked only on edges that carry a link (set collected once per step) | 3,786 (-5.5 %) | 1,234 (-5.6 %) | -1.9 % |
+| `dbd6727c` grid | `_clear_cars_grid` works out lane and spacing only inside `near_sq`, inline detached test | 3,670 (-8.4 %) | 1,229 (-5.9 %) | about -2.5 % (temporary switch) |
+| `89d49637` c2 | `_trim` answers from its cache first; `_bend_speed` skipped on edges whose road heading stays within 0.005 rad (remembered per network serial) | 3,549 (-12.8 %) | 1,210 (-8.0 %) | -4.3 % |
+| `2861b078` infra | `signal_aspect` reads one arm without building the aspects array | 3,579 (-12.2 %, noise) | 1,222 (-7.5 %) | about -1.3 to -1.8 % |
+
+The series runs were taken in two sets of interleaved rounds (the base is the same checkout in both); the medians of the second set are used for the last two rows. Replay absolute numbers drift 5-20 % between sessions on this PC, so only same-set comparisons count. Expected effect on the A7: the saved work is GDScript call and lookup overhead, which scaled by 3.4-3.8x from PC to A7 in the stage 1 timed tables; a 12 % cut of the 13.35 ms traffic share would be about 1.6 ms of the 35.5 ms frame. That is an estimate until stage 3 measures it.
+
+**Why the position cells gain little.** The stress fixture holds 14 crossing blocks and 16 rail crossings on four long roads, so the block bounds and the 110-130 unit search disks cover about half of the road length; the cells still skip those calls, but in-zone cars (about a third of the steps) need the exact tests anyway.
+
+**New checks** (existing suites): `play_traffic` `_crossing_query_shortcuts` (first and second crossing, road removal, save and restore, a parked train at four offsets; position cells and zebra-link shortcut equal the full searches), `_static_geometry_memo` (remembered trims and bend speeds equal the freshly worked out ones across two layouts with stale values injected and across a traffic light; gentle 0.03 rad bend included), pose-level grid versus scan comparison inside `_traffic_index_equivalence`, whose two worlds now also switch `opt_crossing_queries`, `opt_free_fast_path` and `opt_static_memo`; `play_roads` `_free_fast_path_equivalence` (lit crossroads with a linked zebra, link removed and laid again, skips on and off give identical states) and `_signal_aspect_lookup`. Every new check was made to fail by mutating the code under test (stale cells, stale trim cache, wrong bend threshold, always-skip, wrong aspect).
+
+**Not done / dropped.** No candidate was dropped for parity or test failure. Left out on purpose: (a) hysteresis and (c1) Dictionary allocation (data say negligible), #4 signal-demand cadence (behaviour change, owner approval needed). Not attempted because they are not exact or not cheap: the per-substep pedestrian block rebuild (depends on walker positions every substep), `_publish_signal` (compares a freshly built state; its skip key is fragile), an `on_crossing` memo per car and substep (about 20 of 44 calls would hit; the key costs about as much as the cells path). What remains per PC timed frame after stage 2: `_step_signals` about 12 % (demand 8.5 %), `clear_pose` about 22 %, `on_crossing` about 10 %.
+
 ## Open and unverified
 
 - One A7 probe run only (cab, 30 s windows, one APK); the overview was measured on PC only. The per-class scope split is PC-only; A7 estimates apply PC shares to A7 class costs.
@@ -60,3 +85,4 @@ In the PC timed per-class split a free step spends 30 % in `clear_pose` (spacing
 - Protocol 2 B−A mean difference (+0.7 to +1.2 ms) is from two pairs; cause not investigated.
 - The instrument changed after the A7 APK was built (per-class scope split added to the timed level); the PC data used the final version.
 - Moto G73 and a regular fixture were not measured.
+- Stage 2 numbers are PC replay only; the A7 effect is an estimate until stage 3. The live PC pair was inconclusive because of machine drift.
