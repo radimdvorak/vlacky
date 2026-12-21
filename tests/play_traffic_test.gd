@@ -2428,6 +2428,9 @@ func _slow_frame_traffic() -> void:
 func _traffic_index_equivalence() -> void:
 	await _fresh()
 	var results: Array = []
+	var pose_probes := 0
+	var pose_refused := 0
+	var pose_mismatches := 0
 	for indexed in [false, true]:
 		await _fresh()
 		_world._traffic.set_process(false)
@@ -2471,7 +2474,27 @@ func _traffic_index_equivalence() -> void:
 		state.append(train.get("_head"))
 		state.append(_world._roads.crossings.map(func(c): return c.feature.barrier))
 		results.append(state)
+		# The grid query of the spacing test answers as the scan for poses around every car,
+		# turning cars included.
+		var traffic = _world._traffic
+		traffic._build_spacing_grid()
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 9
+		for car in _world._cars:
+			for k in 16:
+				var point: Vector2 = car.position + Vector2(rng.randf_range(-45.0, 45.0), rng.randf_range(-45.0, 45.0))
+				var heading := rng.randf_range(-PI, PI)
+				var answers: Array = []
+				for grid in [true, false]:
+					traffic.idx_candidates = grid
+					answers.append(traffic.clear_cars(car, point, heading, traffic.GAP, car.position, car.rotation, true, k % 2 == 0, k % 3 == 0))
+				traffic.idx_candidates = indexed
+				pose_probes += 1
+				pose_refused += int(not answers[0])
+				pose_mismatches += int(answers[0] != answers[1])
+		traffic._clear_spacing_grid()
 	_check(results[0].size() >= 12 + 2, "Index equivalence world holds enough cars for the spacing grid, a train and its crossings (%d entries)" % results[0].size())
+	_check(pose_mismatches == 0 and pose_refused > 20 and pose_refused < pose_probes - 20, "The spacing grid answers as the scan for random poses around the cars (%d probes, %d refused, %d differences)" % [pose_probes, pose_refused, pose_mismatches])
 	_check(results[0] == results[1], "Crossing, leader and candidate indexes and the shortcuts of the crossing queries and the free-flowing car leave the traffic state exactly as the full scans do")
 
 

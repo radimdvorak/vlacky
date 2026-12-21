@@ -1069,16 +1069,19 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	var check_oncoming: bool = ignore_oncoming and listed and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
 	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
 	for other in candidates:
-		if other == car or _detached(other): continue
+		# _detached(other), inline: a car a road erase left off the road is no obstacle.
+		if other == car or (other.road < 0 and other.parked_lot == null): continue
 		var other_turning: bool = not other.turn.is_empty()
 		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
 		var distance_sq := point.distance_squared_to(other.position)
-		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
-		var required := minf(spacing, TURN_GAP) if other_turning and not same_lane else spacing
-		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
-			Stats.car_exact += 1
-			var gap := _car_gap(point, angle, other, car)
-			if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
+		# near_sq bounds the spacing test, so the lane and the spacing of a far body are never worked out.
+		if distance_sq < near_sq:
+			var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+			var required := minf(spacing, TURN_GAP) if other_turning and not same_lane else spacing
+			if distance_sq < pow(own_half + other.body_half_length() - 8 + required, 2):
+				Stats.car_exact += 1
+				var gap := _car_gap(point, angle, other, car)
+				if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle): return false
 		if other_turning and moved:
 			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
