@@ -455,5 +455,376 @@
     }
    }
   }
+ },
+ "superseded_note": "The A/B in 'analysis' was measured on eb29a332 (straight-edge bend bypass in). Review round 3 dropped the bypass; 'final' below is the A7 re-run on the new HEAD and is the result of record.",
+ "final": {
+  "date": "2026-12-21",
+  "B_commit": "6b46da98 (production code; the APK was built from a local commit 8db5de51 = 6b46da98 + android-entry.patch)",
+  "A_commit": "0f0f6d6b (production code identical to ebd32991); same A.apk as the first series",
+  "A_apk_sha256": "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+  "B_apk_sha256": "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+  "protocol": "protocol 1: 1280x768, guard off, fresh fixture, 30 s windows, probes off, lit stress; A/B/B/A for cab and overview; regular view skipped",
+  "foreign_runs": "one foreign adb lock (pid 20092) held the device before the series started (waited 1 poll); none between windows",
+  "battery_c": "26.5 -> 28.0",
+  "full_suite": {
+   "checks": 19006,
+   "failed_suites": 0,
+   "commit": "6b46da9885314f7b2d46cab3a0e567f29c366347",
+   "dirty": false,
+   "provenance": "verified",
+   "seconds": 210
+  },
+  "targeted": {
+   "play_traffic": 1139,
+   "play_roads": 704,
+   "failed_suites": 0
+  },
+  "pc_bypass_removal": {
+   "in_process_opt_static_memo_stress": {
+    "trim_cache_only": [
+     -1.4,
+     -1.5
+    ],
+    "with_bypass_c3908255": [
+     -4.3,
+     -4.3
+    ]
+   },
+   "replay_ab_median_us": {
+    "with_bypass_stress": 3923,
+    "without_stress": 3773,
+    "with_bypass_regular": 1521,
+    "without_regular": 1423
+   }
+  },
+  "runs": [
+   {
+    "run": "s5-01-A-cab",
+    "side": "A",
+    "view": "cab",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:13:20",
+    "finished": "2026-12-21T03:14:24",
+    "apk_sha256": "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     26.5,
+     26.5
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 868,
+    "mean_ms": 34.6,
+    "p50_ms": 34.53,
+    "p95_ms": 40.34,
+    "p99_ms": 43.39,
+    "max_ms": 55.79,
+    "over_40_share": 0.0599,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30426.6,
+    "train_distance": 12221.0,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-02-A-overview",
+    "side": "A",
+    "view": "overview",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:14:24",
+    "finished": "2026-12-21T03:15:27",
+    "apk_sha256": "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     26.5,
+     27.0
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 883,
+    "mean_ms": 34.01,
+    "p50_ms": 34.03,
+    "p95_ms": 38.88,
+    "p99_ms": 51.19,
+    "max_ms": 72.86,
+    "over_40_share": 0.0328,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 29820.0,
+    "train_distance": 12144.7,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-03-B-cab",
+    "side": "B",
+    "view": "cab",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:15:28",
+    "finished": "2026-12-21T03:16:30",
+    "apk_sha256": "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     27.0,
+     27.0
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 895,
+    "mean_ms": 33.55,
+    "p50_ms": 33.56,
+    "p95_ms": 39.35,
+    "p99_ms": 42.09,
+    "max_ms": 53.08,
+    "over_40_share": 0.0302,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30093.0,
+    "train_distance": 12220.6,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-04-B-overview",
+    "side": "B",
+    "view": "overview",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:16:31",
+    "finished": "2026-12-21T03:17:33",
+    "apk_sha256": "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     27.0,
+     27.5
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 919,
+    "mean_ms": 32.67,
+    "p50_ms": 32.97,
+    "p95_ms": 36.92,
+    "p99_ms": 39.66,
+    "max_ms": 63.04,
+    "over_40_share": 0.0087,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30094.8,
+    "train_distance": 12101.5,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-05-B-cab",
+    "side": "B",
+    "view": "cab",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:17:34",
+    "finished": "2026-12-21T03:18:36",
+    "apk_sha256": "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     27.5,
+     27.5
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 894,
+    "mean_ms": 33.57,
+    "p50_ms": 33.59,
+    "p95_ms": 39.56,
+    "p99_ms": 46.82,
+    "max_ms": 69.62,
+    "over_40_share": 0.038,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 29829.5,
+    "train_distance": 12193.9,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-06-B-overview",
+    "side": "B",
+    "view": "overview",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:18:37",
+    "finished": "2026-12-21T03:19:40",
+    "apk_sha256": "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     27.5,
+     27.5
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 916,
+    "mean_ms": 32.78,
+    "p50_ms": 33.08,
+    "p95_ms": 37.12,
+    "p99_ms": 40.07,
+    "max_ms": 55.19,
+    "over_40_share": 0.012,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30056.9,
+    "train_distance": 12059.4,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-07-A-cab",
+    "side": "A",
+    "view": "cab",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:19:40",
+    "finished": "2026-12-21T03:20:42",
+    "apk_sha256": "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     27.5,
+     28.0
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 864,
+    "mean_ms": 34.74,
+    "p50_ms": 34.69,
+    "p95_ms": 40.36,
+    "p99_ms": 51.29,
+    "max_ms": 66.99,
+    "over_40_share": 0.0602,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30430.6,
+    "train_distance": 12236.9,
+    "signal_changes": 75,
+    "ped_changes": 20
+   },
+   {
+    "run": "s5-08-A-overview",
+    "side": "A",
+    "view": "overview",
+    "scenario": "stress_with_signals",
+    "started": "2026-12-21T03:20:42",
+    "finished": "2026-12-21T03:21:46",
+    "apk_sha256": "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "apk_match": true,
+    "battery_temp_c_before_after": [
+     28.0,
+     28.0
+    ],
+    "viewport_3d": [
+     1280,
+     768
+    ],
+    "guard_max": 0,
+    "frames": 884,
+    "mean_ms": 33.97,
+    "p50_ms": 34.37,
+    "p95_ms": 38.31,
+    "p99_ms": 42.34,
+    "max_ms": 55.61,
+    "over_40_share": 0.0158,
+    "vehicles": 24,
+    "vehicles_moving": 24,
+    "road_distance": 30058.9,
+    "train_distance": 12109.1,
+    "signal_changes": 75,
+    "ped_changes": 20
+   }
+  ],
+  "pairs": {
+   "stress_with_signals/cab": {
+    "A": {
+     "mean_ms": 34.67,
+     "p50_ms": 34.61,
+     "p95_ms": 40.35,
+     "p99_ms": 47.34,
+     "max_ms": 61.39,
+     "over_40_share": 0.06,
+     "runs": [
+      "s5-01-A-cab",
+      "s5-07-A-cab"
+     ],
+     "p95_each": [
+      40.34,
+      40.36
+     ]
+    },
+    "B": {
+     "mean_ms": 33.56,
+     "p50_ms": 33.58,
+     "p95_ms": 39.45,
+     "p99_ms": 44.45,
+     "max_ms": 61.35,
+     "over_40_share": 0.0341,
+     "runs": [
+      "s5-03-B-cab",
+      "s5-05-B-cab"
+     ],
+     "p95_each": [
+      39.35,
+      39.56
+     ]
+    }
+   },
+   "stress_with_signals/overview": {
+    "A": {
+     "mean_ms": 33.99,
+     "p50_ms": 34.2,
+     "p95_ms": 38.59,
+     "p99_ms": 46.77,
+     "max_ms": 64.23,
+     "over_40_share": 0.0243,
+     "runs": [
+      "s5-02-A-overview",
+      "s5-08-A-overview"
+     ],
+     "p95_each": [
+      38.88,
+      38.31
+     ]
+    },
+    "B": {
+     "mean_ms": 32.73,
+     "p50_ms": 33.02,
+     "p95_ms": 37.02,
+     "p99_ms": 39.86,
+     "max_ms": 59.11,
+     "over_40_share": 0.0103,
+     "runs": [
+      "s5-04-B-overview",
+      "s5-06-B-overview"
+     ],
+     "p95_each": [
+      36.92,
+      37.12
+     ]
+    }
+   }
+  },
+  "verdict": "stress cab P95 B 39.45 (windows 39.35, 39.56) met <= 40 by about 0.5 ms (A 40.35, not met); stress overview P95 B 37.02 met (A 38.59); regular not re-measured"
  }
 }

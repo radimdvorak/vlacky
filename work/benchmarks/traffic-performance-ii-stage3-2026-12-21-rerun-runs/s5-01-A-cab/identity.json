@@ -1,0 +1,10 @@
+{
+    "started":  "2026-12-21T03:13:20",
+    "apk":  "C:\\Users\\drad\\AppData\\Local\\Temp\\vlacky-traffic-ii-s5\\apk\\A.apk",
+    "installed_apk_sha256":  "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "match":  true,
+    "side":  "A",
+    "run":  "s5-01-A-cab",
+    "expected_apk_sha256":  "576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec",
+    "finished":  "2026-12-21T03:14:24"
+}

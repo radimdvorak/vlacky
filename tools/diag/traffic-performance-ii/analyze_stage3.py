@@ -1,7 +1,7 @@
 """Stage 3 analysis: A (0f0f6d6b) vs B (new HEAD) on the Galaxy Tab A7, protocol 1 (tl-style harness).
 
-Usage: python -I analyze_stage3.py <runs-dir> <out.json>
-Reads every finished s3-* run (result.json, identity.json, device-before/after.txt).
+Usage: python -I analyze_stage3.py <runs-dir> <out.json> [prefix, default s3-]
+Reads every finished run whose folder starts with the prefix (s3-: stage 3; s5-: review round 3 re-run) (result.json, identity.json, device-before/after.txt).
 Percentiles are nearest rank like the harness (sorted[ceil(n * p) - 1]).
 """
 import json
@@ -31,11 +31,11 @@ def temps(path):
     return [int(line.split(":")[1]) / 10.0 for line in text.splitlines() if "temperature" in line]
 
 
-def main(runs, out):
+def main(runs, out, prefix="s3-"):
     rows = []
     for name in sorted(os.listdir(runs)):
         folder = os.path.join(runs, name)
-        if not name.startswith("s3-") or not os.path.exists(os.path.join(folder, "done.json")):
+        if not name.startswith(prefix) or not os.path.exists(os.path.join(folder, "done.json")):
             continue
         identity = load(os.path.join(folder, "identity.json"))
         segment = load(os.path.join(folder, "result.json"))["segments"][0]
@@ -63,4 +63,4 @@ def main(runs, out):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1], sys.argv[2], *(sys.argv[3:4]))
