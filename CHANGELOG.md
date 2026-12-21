@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.46.0] – 2026-12-22
+
 Pozoruj oblohu z balónu ve dne i v noci a prohlédni si Slunce bezpečně přes sluneční filtr.
 
 - Oblohu teď pozoruješ z balónu těsně nad střechami, takže ve výhledu nepřekážejí domy ani stromy. Ťukni do krajiny a balón tam pomalu dopluje.
