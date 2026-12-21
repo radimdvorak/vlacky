@@ -141,6 +141,13 @@ var idx_grid_once := true
 ## Cheap exact tests in front of the crossing and zebra-signal searches (position cells, see
 ## _zone_cells; links of the car's edge, see _ped_signal_limit); same answers either way.
 var opt_crossing_queries := true
+## Skips, inside _advance, the checks that cannot change anything for the car's
+## position on its edge (see _advance); same answers either way.
+var opt_free_fast_path := true
+## Edges that carry a link of a pedestrian signal, collected once per step() (the
+## layout cannot change inside one); only valid while _ped_link_edges_ready.
+var _ped_link_edges: Dictionary = {}
+var _ped_link_edges_ready := false
 const _EMPTY: Array = []
 var _blocks_by_road: Dictionary = {}
 var _crossings_by_road: Dictionary = {}
@@ -233,6 +240,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 	if world.simulation_paused: return
 	var steps := maxi(1, ceili(minf(delta, 0.25) * 60)) if max_step == FINE_STEP else maxi(1, ceili(minf(delta, 0.25) / max_step - 0.0001))
 	Probe.count("traffic.frames_with_steps")
+	_collect_ped_link_edges()
 	for _substep in steps:
 		Probe.count("traffic.substeps")
 		var dt := minf(delta, 0.25) / steps
@@ -285,8 +293,18 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			if _lead_active: _index_lead_car(car)
 	_closed_memo = null
 	_snapshot = null
+	_ped_link_edges_ready = false
 	_clear_spacing_grid()
 	_clear_lead_index()
+
+
+func _collect_ped_link_edges() -> void:
+	_ped_link_edges.clear()
+	_ped_link_edges_ready = false
+	if not opt_free_fast_path or world == null or world.get("_roads") == null: return
+	for links in world._roads.ped_signal_by_node.values():
+		for link in links: _ped_link_edges[int(link.get("edge", -1))] = true
+	_ped_link_edges_ready = true
 
 
 ## A figure walking over a zebra has the right of way: the occupied crossings are
@@ -354,7 +372,17 @@ func _advance(car: Node2D, delta: float) -> void:
 		var turning_owner = _owners.get(ahead_node)
 		if is_instance_valid(turning_owner) and turning_owner != car and not turning_owner.turn.is_empty() and turning_owner.edge == car.edge and turning_owner.direction == car.direction and turning_owner.turn.distance < 48.0:
 			maximum = minf(maximum, _follow_speed(car, {"car": turning_owner, "distance": car.position.distance_to(turning_owner.position)}))
-	var hold := _junction_hold(car, lead.is_empty()) if car.turn.is_empty() else HOLD_NONE
+	var hold := HOLD_NONE
+	if car.turn.is_empty():
+		var hold_edge: Dictionary = network.edges[car.edge]
+		# Far from the junction ahead _junction_state answers HOLD_NONE before it looks at anything,
+		# and _junction_hold then only clears the car's right-of-way state.
+		if opt_free_fast_path and hold_edge.length - car.progress > maxf(PRIORITY_REACH, _trim(car.edge, hold_edge.to if car.direction > 0 else hold_edge.from) + 50.0):
+			car.junction_held = false
+			car.priority_since = -1.0
+			car.won_since = -1.0
+			car.signal_side = 0
+		else: hold = _junction_hold(car, lead.is_empty())
 	if hold == HOLD_OWNED or hold == HOLD_GIVE_WAY: maximum = minf(maximum, _hold_speed(car))
 	var pedestrian_limit := -1.0
 	if not _pedestrian_by_road.is_empty() and car.turn.is_empty() and car.edge >= 0:
@@ -366,7 +394,8 @@ func _advance(car: Node2D, delta: float) -> void:
 	# never on it, so the waiting cars stay clear of a green pedestrian
 	# crossing (see _ped_signal_limit).
 	var ped_signal_limit := -1.0
-	if car.turn.is_empty() and car.edge >= 0 and not world._roads.ped_signal_by_node.is_empty():
+	# An edge without a pedestrian signal link has nothing to ask (_ped_signal_limit answers -1).
+	if car.turn.is_empty() and car.edge >= 0 and not world._roads.ped_signal_by_node.is_empty() and not (_ped_link_edges_ready and not _ped_link_edges.has(car.edge)):
 		ped_signal_limit = _ped_signal_limit(car, lead.is_empty())
 		if ped_signal_limit >= 0.0:
 			if ped_signal_limit <= 0.5: maximum = 0.0

@@ -2436,6 +2436,7 @@ func _traffic_index_equivalence() -> void:
 		_world._traffic.idx_candidates = indexed
 		_world._traffic.idx_grid_once = indexed
 		_world._traffic.opt_crossing_queries = indexed
+		_world._traffic.opt_free_fast_path = indexed
 		for y in [300, 520]: _stroke([Vector2(150, y), Vector2(1150, y)])
 		_world._roads.replace([PackedVector2Array([Vector2(300, 100), Vector2(300, 620)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 620)]), PackedVector2Array([Vector2(1000, 100), Vector2(1000, 620)]), PackedVector2Array([Vector2(150, 420), Vector2(1150, 420)])])
 		seed(77)
@@ -2471,7 +2472,7 @@ func _traffic_index_equivalence() -> void:
 		state.append(_world._roads.crossings.map(func(c): return c.feature.barrier))
 		results.append(state)
 	_check(results[0].size() >= 12 + 2, "Index equivalence world holds enough cars for the spacing grid, a train and its crossings (%d entries)" % results[0].size())
-	_check(results[0] == results[1], "Crossing, leader and candidate indexes and the crossing shortcuts leave the traffic state exactly as the full scans do")
+	_check(results[0] == results[1], "Crossing, leader and candidate indexes and the shortcuts of the crossing queries and the free-flowing car leave the traffic state exactly as the full scans do")
 
 
 ## The leader search treats a vehicle at exactly LEAD_REACH as out of reach in

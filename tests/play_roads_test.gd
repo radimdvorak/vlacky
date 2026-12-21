@@ -10,14 +10,51 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence
 	]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
+	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
 	await _run_scenarios(scenarios)
 	await _finish()
+
+## The checks `_advance` skips for a car far from every junction, zebra link and crossing
+## (opt_free_fast_path) cannot change the course of the traffic: a signalized crossroads with a
+## linked zebra, driven with the skips on and off, ends in the same state, also after the link is
+## removed and laid again (the set of linked edges is collected afresh in every step).
+func _free_fast_path_equivalence() -> void:
+	var results: Array = []
+	var seen := {"limited": 0, "linked": 0, "unlinked": 0}
+	for fast in [false, true]:
+		var node := await _tl_ped_scene()
+		_world._traffic.opt_free_fast_path = fast
+		_world._traffic._sim_time = 0.0
+		_tl_ped_west_zebra()
+		seed(31)
+		for i in 6:
+			var spec: Array = [[100.0, 1, 0], [330.0, 1, 0], [700.0, -1, 0], [900.0, -1, 0], [60.0, 1, 1], [420.0, -1, 1]][i]
+			_spawn_road_car("car", spec[0], spec[1], 1.0, spec[2]).choice = 100 + i * 7919
+		var traffic = _world._traffic
+		var lengths := [1.0 / 60, 0.04, 1.0 / 60, 0.025, 0.05]
+		for phase in 3:
+			if phase == 1: _world._walkways.replace([])
+			if phase == 2: _tl_ped_west_zebra()
+			if not fast:
+				if phase == 1: seen.unlinked += int(_world._roads.ped_signal_by_node.is_empty())
+				else: seen.linked += int(not _world._roads.ped_signal_by_node.is_empty())
+			for i in 420:
+				traffic.step(lengths[i % lengths.size()])
+				if not fast and phase != 1:
+					for car in _world._cars:
+						if car.turn.is_empty() and traffic._ped_signal_limit(car, true) >= 0.0: seen.limited += 1
+			var state: Array = _world._cars.map(func(car): return [car.position, car.rotation, car.speed, car.edge, car.progress, car.offset, car.junction_held, car.waiting, car.priority_since])
+			state.append(traffic._signal_states.keys().map(func(key): return [traffic._signal_states[key].get("phase"), traffic._signal_states[key].get("state"), traffic._signal_states[key].get("elapsed")]))
+			results.append(state)
+	_check(results.size() == 6 and results.slice(0, 3) == results.slice(3, 6), "Skipping the checks of a free-flowing car leaves the traffic state exactly as the full checks do, also as the zebra link is removed and laid again")
+	_check(seen.linked == 2 and seen.unlinked == 1 and seen.limited > 0, "Fast-path test world links a zebra, loses and regains it, and a car is held before it (%d, %d, %d)" % [seen.linked, seen.unlinked, seen.limited])
+
 
 ## A loop touching a straight road at a 0° tangent (the layout of seed 202612043): its
 ## first and last lanes run alongside the road's lanes, so cars driving towards each
