@@ -565,6 +565,7 @@ func start_filter_slide() -> bool:
 	filter_state = "sliding"
 	_filter_slide = 0.0
 	target_id = "sun"
+	_ensure_solar_rig()
 	_explorer._overlay.queue_redraw()
 	return true
 
@@ -587,8 +588,8 @@ func _ensure_solar_detail() -> void:
 		_sphere_mesh = SphereMesh.new()
 		_sphere_mesh.radius = 1.0
 		_sphere_mesh.height = 2.0
-		_sphere_mesh.radial_segments = 64
-		_sphere_mesh.rings = 32
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
 	_solar_detail_root = Node3D.new()
 	_solar_detail_root.visible = false
 	_explorer._vm.view.camera.add_child(_solar_detail_root)
@@ -1073,35 +1074,20 @@ func _set_ring_texture(tex: Texture2D) -> void:
 			(mat as StandardMaterial3D).albedo_texture = tex
 
 
-## Lazy one-time build: disc/moon/ring nodes and materials, the
-## detail rig on the camera, the faint catalog. Nothing here runs
-## before the first open. Rebuilt (after _teardown) when the sky's
-## renderer kind changes.
-func _ensure_built() -> void:
-	var sky = _sky()
-	_built_kind = str(sky.renderer_kind) if sky != null else "shader"
-	_quad_mesh = _unit_quad_mesh()
-	# Planet discs/rings/dots/detail rig build lazily via
-	# _ensure_planet_content() on the first planet/Moon open, so
-	# a first solar open only builds the solar rig (round-4
-	# perf: the whole telescope build used to land in one frame).
-	# Filtered Sun (both renderer kinds): a textured sphere - the
-	# standard-material path on every device, so the PowerVR
-	# fallback and the shader sky draw the same sphere. The Moon
-	# silhouette is a soft black quad just in front of it.
+## Filtered-Sun rig (textured sphere, limb overlay, Moon
+## silhouette, warm-up dummies), built at the first filter press
+## via start_filter_slide - the closed iris needs none of it, so
+## the first solar open stays light (round-4 perf). Sphere
+## tessellation is 48x24 (silhouette error ~1 px at max zoom).
+func _ensure_solar_rig() -> void:
+	if _solar_disc != null:
+		return
 	if _sphere_mesh == null:
 		_sphere_mesh = SphereMesh.new()
 		_sphere_mesh.radius = 1.0
 		_sphere_mesh.height = 2.0
-		_sphere_mesh.radial_segments = 64
-		_sphere_mesh.rings = 32
-	# Threaded decodes (round-4 perf): materials below start
-	# textureless and _poll_texture_loads assigns on arrival;
-	# the filtered disc only shows once its map is ready.
-	_kick_texture_load(SUN_HMI_PATH)
-	_kick_texture_load(SUN_304_PATH)
-	_kick_texture_load(SUN_GLOW_PATH)
-	_kick_solar_gens()
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
 	_solar_disc = MeshInstance3D.new()
 	_solar_disc.mesh = _sphere_mesh
 	_solar_disc.top_level = true
@@ -1115,9 +1101,6 @@ func _ensure_built() -> void:
 	_solar_disc.material_override = _solar_mat
 	_solar_disc.visible = false
 	add_child(_solar_disc)
-	# Non-rotating limb-darkening overlay: multiplies the surface
-	# sphere by a centre-bright profile (its texture centre always
-	# faces the observer), so the real map keeps a soft limb.
 	_solar_limb = MeshInstance3D.new()
 	_solar_limb.mesh = _sphere_mesh
 	_solar_limb.top_level = true
@@ -1148,11 +1131,9 @@ func _ensure_built() -> void:
 	_solar_moon_disc.material_override = _solar_moon_mat
 	_solar_moon_disc.visible = false
 	add_child(_solar_moon_disc)
-	# Big-picture rig (304 A detail) builds lazily on first
-	# toggle via _ensure_solar_detail - not on the open path.
 	# Warm-up dummies (see _solar_warm_stage): subpixel camera-child
 	# instances that draw each solar material once during the
-	# iris/slide frames, so its first real draw never stalls.
+	# slide frames, so its first real draw never stalls.
 	_warm_disc = MeshInstance3D.new()
 	_warm_disc.mesh = _sphere_mesh
 	_warm_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -1169,6 +1150,30 @@ func _ensure_built() -> void:
 	_warm_quad.visible = false
 	_explorer._vm.view.camera.add_child(_warm_quad)
 	_solar_warm_stage = 0
+
+
+## Lazy one-time build: disc/moon/ring nodes and materials, the
+## detail rig on the camera, the faint catalog. Nothing here runs
+## before the first open. Rebuilt (after _teardown) when the sky's
+## renderer kind changes.
+func _ensure_built() -> void:
+	var sky = _sky()
+	_built_kind = str(sky.renderer_kind) if sky != null else "shader"
+	_quad_mesh = _unit_quad_mesh()
+	# Planet discs/rings/dots/detail rig build lazily via
+	# _ensure_planet_content() on the first planet/Moon open, so
+	# a first solar open only builds the solar rig (round-4
+	# perf: the whole telescope build used to land in one frame).
+	# Threaded decodes (round-4 perf): materials start
+	# textureless and _poll_texture_loads assigns on arrival;
+	# the filtered disc only shows once its map is ready.
+	_kick_texture_load(SUN_HMI_PATH)
+	_kick_texture_load(SUN_304_PATH)
+	_kick_texture_load(SUN_GLOW_PATH)
+	_kick_solar_gens()
+	# Filtered-Sun rig (sphere/disc/limb/Moon + warm dummies)
+	# builds at the first filter press via _ensure_solar_rig -
+	# the closed iris needs none of it (round-4 perf).
 	_built = true
 	# Anything the preload already decoded lands now; the rest
 	# streams in over the following frames (_poll_texture_loads).
@@ -1396,8 +1401,8 @@ func _disc_mesh() -> Mesh:
 		_sphere_mesh = SphereMesh.new()
 		_sphere_mesh.radius = 1.0
 		_sphere_mesh.height = 2.0
-		_sphere_mesh.radial_segments = 64
-		_sphere_mesh.rings = 32
+		_sphere_mesh.radial_segments = 48
+		_sphere_mesh.rings = 24
 	return _sphere_mesh
 
 
@@ -2164,7 +2169,10 @@ func _place_solar_detail(cam_basis: Basis) -> void:
 ## its true semidiameter, shown only where the discs overlap.
 func _place_solar(cam_basis: Basis, eye: Vector3) -> void:
 	var sky = _sky()
-	if sky == null or _solar_disc == null:
+	if sky == null:
+		return
+	_ensure_solar_rig()
+	if _solar_disc == null:
 		return
 	var sun_dir: Vector3 = sky.sun_dir
 	var moon_dir: Vector3 = sky.moon_dir
