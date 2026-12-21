@@ -79,6 +79,12 @@ const FINE_STEP := 1.0 / 60.0
 const SLOW_FRAME_STEP := 1.0 / 20.0
 ## A variable so benchmarks can compare other steps with the shipped one.
 var slow_frame_step := SLOW_FRAME_STEP
+## A bus that owns a junction and will swing through a bend of more than this
+## angle (radians) claims the whole sweep of that bend before it starts: nobody
+## else drives into it, so no one is left standing inside a bend the bus needs.
+const CLAIM_MIN_TURN := 0.35
+## Switch for the claim above, so a test can prove that it matters.
+var bus_claims := true
 const TRAIN_BODY_HALF := 15.0
 const CAR_BODY_HALF := 9.0
 const CROSSING_REVERSE_SPEED := 22.0
@@ -101,6 +107,11 @@ var world
 var dirty := false
 var _paths: Array = []
 var _owners: Dictionary = {}
+## Sweeps claimed by the buses that own a junction (see _refresh_claims), rebuilt
+## once per substep; empty (so free) while no bus waits to swing through a bend.
+## _claim_cache keeps each sweep while its bus keeps the same plan.
+var _claims: Array = []
+var _claim_cache: Dictionary = {}
 ## Live traffic light controllers by junction node (see sync_signals):
 ## {"phase", "next_phase", "state", "elapsed", "conflict_wait", "key"}.
 ## Empty while no junction carries signals, so signaling costs one check.
@@ -282,6 +293,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
 			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > _release_distance(car, node)):
 				_owners.erase(node)
+		if bus_claims: _refresh_claims()
 		if not world._roads.signal_nodes.is_empty(): _step_signals(dt)
 		_take_snapshot()
 		for car in world._cars:
@@ -296,6 +308,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			if _lead_active: _index_lead_car(car)
 	_closed_memo = null
 	_snapshot = null
+	_claims.clear()
 	_ped_link_edges_ready = false
 	_clear_spacing_grid()
 	_clear_lead_index()
@@ -487,7 +500,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			car.progress = minf(stop, car.progress + distance)
 			_update_lane(car, delta, edge)
 			car.pose()
-			if not clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true):
+			if not clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true) or (not _claims.is_empty() and _claim_blocks(car, car.position, car.rotation, old, old_angle)):
 				if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
 				car.progress = previous
 				car.offset = old_offset
@@ -1093,6 +1106,95 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 		if other_turning and moved:
 			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass): return false
 	return true
+
+
+## Collects, once per substep, the bend each waiting bus will swing through. A
+## bus is long, so in a tight bend or hairpin its body sweeps well outside its
+## own lane; a car that drives up to the next junction inside that sweep can
+## neither pass the bus nor leave, and the bus cannot start (see _claim_blocks).
+## The sweep is cached while the bus keeps the same plan and sampled exactly like
+## _maneuver_clear samples it, so whoever keeps out of the claim also leaves the
+## bus's own check clear. A bus already in its turn is protected by the live
+## reservation (_turn_reservation_blocks) instead.
+func _refresh_claims() -> void:
+	_claims.clear()
+	if _owners.is_empty():
+		_claim_cache.clear()
+		return
+	var live := {}
+	for node in _owners:
+		var owner = _owners[node]
+		if owner.kind != "bus" or live.has(owner) or not owner.turn.is_empty() or owner.plan.is_empty() or owner.plan.get("terminal", false): continue
+		var points: PackedVector2Array = owner.plan.points
+		var claim = _claim_cache.get(owner)
+		if claim == null or claim.points != points: claim = _build_claim(owner, points)
+		live[owner] = claim
+		if not claim.origins.is_empty(): _claims.append(claim)
+	_claim_cache = live
+
+
+func _build_claim(owner: Node2D, points: PackedVector2Array) -> Dictionary:
+	var claim := {"car": owner, "points": points, "origins": PackedVector2Array(), "angles": PackedFloat64Array(), "half": owner.body_half_length() - 8.0, "center": Vector2.ZERO, "reach_sq": 0.0}
+	if points.size() != 4: return claim
+	if absf(angle_difference((points[1] - points[0]).angle(), (points[3] - points[2]).angle())) < CLAIM_MIN_TURN: return claim
+	var curve := Car.curve_from(points)
+	var length := curve.get_baked_length()
+	var stride := 2.0 if length < 40.0 else 4.0
+	var steps := maxi(1, ceili(length / stride))
+	var origins := PackedVector2Array()
+	var angles := PackedFloat64Array()
+	var previous_s := 0.0
+	var previous_angle := 0.0
+	for i in steps + 1:
+		var s := length * i / steps
+		var at := curve.sample_baked_with_rotation(s)
+		var rotation := at.get_rotation()
+		if i > 0:
+			var turn_step := absf(angle_difference(previous_angle, rotation))
+			if turn_step > 0.25 and s - previous_s > 0.5:
+				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
+				for k in range(1, sub):
+					var between := curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
+					origins.append(between.origin)
+					angles.append(between.get_rotation())
+		origins.append(at.origin)
+		angles.append(rotation)
+		previous_s = s
+		previous_angle = rotation
+	var center := points[0]
+	var radius := 0.0
+	for origin in origins: radius = maxf(radius, center.distance_to(origin))
+	# Any vehicle's capsule half is at most a bus's (BUS_HALF_LENGTH - 8).
+	var reach: float = radius + claim.half + (Car.BUS_HALF_LENGTH - 8.0) + TURN_GAP + 1.0
+	claim.origins = origins
+	claim.angles = angles
+	claim.center = center
+	claim.reach_sq = reach * reach
+	return claim
+
+
+## Whether `car`, driving along its lane, would close in on a bus's claimed sweep
+## closer than the clearance the bus itself needs for its manoeuvre. Moving
+## away from the sweep, or staying where it is, is never refused, so a vehicle
+## already inside a claim keeps leaving it.
+func _claim_blocks(car: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float) -> bool:
+	var own_half: float = car.body_half_length() - 8.0
+	for claim in _claims:
+		var owner: Node2D = claim.car
+		if owner == car or not owner.turn.is_empty() or point.distance_squared_to(claim.center) > claim.reach_sq: continue
+		var gap := _claim_gap(claim, point, angle, own_half)
+		if gap >= TURN_GAP + 1.0 or gap >= _claim_gap(claim, previous, previous_angle, own_half) - 0.0001: continue
+		return true
+	return false
+
+
+func _claim_gap(claim: Dictionary, point: Vector2, angle: float, own_half: float) -> float:
+	var origins: PackedVector2Array = claim.origins
+	var angles: PackedFloat64Array = claim.angles
+	var half: float = claim.half
+	var gap := INF
+	for i in origins.size(): gap = minf(gap, capsule_gap(point, angle, origins[i], angles[i], own_half, half))
+	return gap
 
 
 func _turn_reservation_blocks(car: Node2D, other: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float, own_half: float, is_new: bool, allow_lane_pass: bool) -> bool:
