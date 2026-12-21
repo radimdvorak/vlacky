@@ -84,9 +84,7 @@ The benchmark must not install/overwrite the regular game or its user layout, no
 
 Maintenance VI (separating 2D and 3D rendering) is **completed** ([work/maintenance-vi.md](work/maintenance-vi.md#15-závěrečné-shrnutí)). The only production change is VI-B1; on A7 it sped up 3D worlds with playgrounds (S2 `near` P95 82 → 49 ms) and boats (S3 57 → 43 ms), the ordinary `stress` only slightly. Follow-up tasks, each separately and with approval (not started):
 
-- **`traffic.advance`:** the largest simulation item in 3D `stress` on A7 (P95 `near` 42, `cab` 44 ms at a limit of 40); first measure on A7, then save in a targeted way.
 - **`view.sync`, remaining costs:** the transfer already skips unchanged transforms. After making vehicle height cheaper, the costs of reading cargo DTOs and a detailed breakdown of active animations are open. See [Maintenance VII-D](work/maintenance-vii-d.md).
-- **Traffic substep hysteresis:** after one frame > 50 ms traffic switches to 2 substeps and a chain of slow frames arises (E5); a small simulation change, gain mainly in the initial transient.
 - **Drawing of active playgrounds in 2D** (below).
 
 **Drawing of active playgrounds in 2D:** active playgrounds are redrawn every frame in 2D (`Playground._draw` ≈ 1 ms/f on PC and ≈ 4.5 ms/f on A7 per playground); with six playgrounds the A7 2D map has P50 68 ms against 28 ms in `stress`. B1A does not address this (3D only). A separate future task (do not implement yet; first measure in 2D on A7 with scenario S2, do not worsen the appearance or the timing of the swing/merry-go-round). Possible directions:

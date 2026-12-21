@@ -1,4 +1,4 @@
-# Traffic performance II: stages 0 and 1
+# Traffic performance II: stages 0 to 3
 
 Branch `perf/traffic-ii` (base `ebd32991`). No production code changed in these stages; `scripts/` is untouched. Data: [stage 0](benchmarks/traffic-performance-ii-stage0-2026-12-20.json), [stage 1](benchmarks/traffic-performance-ii-stage1-2026-12-21.json). Harness: `tools/diag/traffic-performance-ii/` and `experiments/view3d/traffic_ii_bench.gd`, `traffic_instrument.gd`.
 
@@ -57,6 +57,8 @@ In the PC timed per-class split a free step spends 30 % in `clear_pose` (spacing
 
 One change per commit on `perf/traffic-ii`, each behind a switch of `RoadTraffic` (`opt_*`, in the style of the `idx_*` flags) where it can be switched, each with the same answers as before. The A7 was not used in stage 2; stage 3 does the A7 A/B/B/A.
 
+**Review fixes (`eb29a332`).** A read-only review found that the first `_edge_straight` sampled every 1 unit and could miss a sub-unit kink: baked points of a road curve include the original corners and are not evenly spaced. Counterexample road (100,300), (240.25,300), (240.25,300.25), (240.5,300.25), (500,300.25): at progress 84.5 the original `_bend_speed` caps at about 35.7 u/s, the memo returned INF. `_edge_straight` now checks the heading at the clipped edge end and at every baked point inside the edge, using cumulative baked chord length (verified against dense sampling with `Curve2D.sample_baked_with_rotation`). The bypass stayed; its PC effect is unchanged (in-process on/off -4.3 % and -4.2 % on the two stress fixtures). The same commit hardens the tests: the exact road above in `_static_geometry_memo` (old code fails with `inf against 35.68`), the pose-level grid check compares against a true full scan, a turning car whose body is outside `near_sq` but whose swept reservation rejects the pose, a positive occupied-again check for the restored crossing, the zebra-link shortcut compared in `play_roads`, and `_fast_path_stores_at_reach` (four stores asserted directly, stale right-of-way state, margins -30 to +30 around the reach, snapshots including `won_since`, `signal_side` and ownership). Hash parity on the 4 fixtures held after the fixes.
+
 **Parity.** `tools/diag/traffic-performance-ii/pc-replay.ps1` drives the frozen benchmark world with 3,000 seeded frames (1- and 2-pass deltas) and hashes the full traffic state (cars, owners, signal states, gates, trains, walkers) at the start and every 250 frames. The hashes of `stress_with_signals`, `regular_with_signals`, `stress_no_signals` and `regular_no_signals` are identical to the stage 1 base (`0f0f6d6b`) after every commit; the reference hashes are in `work/benchmarks/traffic-performance-ii-stage2-2026-12-21.json`. The replay is independent of the camera, so cab and overview give the same traffic time; one live pair of cab/overview runs was inconclusive (base-to-base drift 3.6 -> 4.7 ms is larger than the effect).
 
 **Per commit** (median of three interleaved rounds, traffic microseconds per frame, replay with mixed passes; the in-process column alternates the switch frame by frame at one pass per frame, which cancels machine noise):
@@ -67,7 +69,7 @@ One change per commit on `perf/traffic-ii`, each behind a switch of `RoadTraffic
 | `ed4c3d85` c3 | position cells before `on_crossing` / `_crossing_obstacle`, range test before `_in_block` in `_crossing_limit`, zebra-link test before the aspect in `_ped_signal_limit` | 3,837 (-4.3 %) | 1,247 (-4.5 %) | -4.1 % (cells alone -1.2 %) |
 | `b3c04df9` b | far from the junction `_advance` stores the HOLD_NONE state itself; `_ped_signal_limit` asked only on edges that carry a link (set collected once per step) | 3,786 (-5.5 %) | 1,234 (-5.6 %) | -1.9 % |
 | `dbd6727c` grid | `_clear_cars_grid` works out lane and spacing only inside `near_sq`, inline detached test | 3,670 (-8.4 %) | 1,229 (-5.9 %) | about -2.5 % (temporary switch) |
-| `89d49637` c2 | `_trim` answers from its cache first; `_bend_speed` skipped on edges whose road heading stays within 0.005 rad (remembered per network serial) | 3,549 (-12.8 %) | 1,210 (-8.0 %) | -4.3 % |
+| `89d49637` c2 | `_trim` answers from its cache first; `_bend_speed` skipped on edges whose road heading stays within 0.005 rad at the clipped end and at every baked point inside the edge (remembered per network serial) | 3,549 (-12.8 %) | 1,210 (-8.0 %) | -4.3 % |
 | `2861b078` infra | `signal_aspect` reads one arm without building the aspects array | 3,579 (-12.2 %, noise) | 1,222 (-7.5 %) | about -1.3 to -1.8 % |
 
 The series runs were taken in two sets of interleaved rounds (the base is the same checkout in both); the medians of the second set are used for the last two rows. Replay absolute numbers drift 5-20 % between sessions on this PC, so only same-set comparisons count. Expected effect on the A7: the saved work is GDScript call and lookup overhead, which scaled by 3.4-3.8x from PC to A7 in the stage 1 timed tables; a 12 % cut of the 13.35 ms traffic share would be about 1.6 ms of the 35.5 ms frame. That is an estimate until stage 3 measures it.
@@ -78,11 +80,47 @@ The series runs were taken in two sets of interleaved rounds (the base is the sa
 
 **Not done / dropped.** No candidate was dropped for parity or test failure. Left out on purpose: (a) hysteresis and (c1) Dictionary allocation (data say negligible), #4 signal-demand cadence (behaviour change, owner approval needed). Not attempted because they are not exact or not cheap: the per-substep pedestrian block rebuild (depends on walker positions every substep), `_publish_signal` (compares a freshly built state; its skip key is fragile), an `on_crossing` memo per car and substep (about 20 of 44 calls would hit; the key costs about as much as the cells path). What remains per PC timed frame after stage 2: `_step_signals` about 12 % (demand 8.5 %), `clear_pose` about 22 %, `on_crossing` about 10 %.
 
+## Stage 3: verification (HEAD `eb29a332`)
+
+**Full suite.** `tests/run.ps1 -Profile Full` once on `eb29a332`: 18,992 checks, 0 failed suites, 176 s, provenance verified (`Dirty=False`, `TreeChangedDuringRun=False`). An earlier green Full on `2a8a7ee5` (18,985 checks) is superseded by it.
+
+**A7 A/B/B/A** (Galaxy Tab A7, `R9TR30LB53J`, `-KeepInstalled`, SDK adb, adb lock respected). A = `0f0f6d6b` (production code identical to `ebd32991`), APK SHA-256 `576e71a0619c3dda96b89453db50973e4d7d62d0121efb88bf18439fcb2c7cec`; B = `eb29a332`, APK SHA-256 `4ba08871fff828314383fad8574bdd60a91f8102a9b2ee60f704f201aeadad6e`. Protocol 1: fixed 1280x768, guard off, fresh fixture, 30 s windows, probes off, lit. Battery 25.5 -> 28.0 C over the series; no foreign run on the device. Every window: APK hash equals the built one, all 24 road cars moved (regular: 7 of 8, the ego car stops), signal changes 74-75 (stress) and 36 (regular).
+
+| Window | Side | Mean | P50 | P95 | P99 | Max | > 40 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| stress cab 1 | A | 34.78 | 34.74 | 40.88 | 46.35 | 57.08 | 7.5 % |
+| stress cab 2 | B | 33.48 | 33.51 | 39.34 | 42.29 | 53.60 | 3.2 % |
+| stress cab 3 | B | 33.38 | 33.51 | 38.88 | 41.64 | 54.09 | 2.7 % |
+| stress cab 4 | A | 34.62 | 34.60 | 40.37 | 45.92 | 57.66 | 6.0 % |
+| stress overview 1 | A | 34.46 | 34.47 | 39.32 | 56.44 | 83.40 | 3.6 % |
+| stress overview 2 | B | 32.73 | 32.68 | 37.70 | 44.63 | 76.87 | 1.9 % |
+| stress overview 3 | B | 32.71 | 33.00 | 36.82 | 42.83 | 72.61 | 1.5 % |
+| stress overview 4 | A | 33.81 | 33.92 | 38.42 | 42.84 | 52.48 | 2.3 % |
+| regular overview | A | 27.11 | 27.37 | 31.00 | 32.28 | 41.74 | 0.1 % |
+| regular overview | B | 27.13 | 27.36 | 31.33 | 32.62 | 54.09 | 0.3 % |
+
+Per view (mean of the windows of a side):
+
+| View | A mean / P95 | B mean / P95 | Verdict against P95 <= 40 ms |
+|---|---:|---:|---|
+| stress cab | 34.70 / 40.62 | 33.43 / 39.11 | met, thin margin (about 0.9 ms; A did not meet it) |
+| stress overview | 34.14 / 38.87 | 32.72 / 37.26 | met, margin 2.7 ms |
+| regular overview | 27.11 / 31.00 | 27.13 / 31.33 | unchanged (difference below 1 ms, no B/A repeat), far below 40 |
+
+B lowers the mean by about 1.3-1.4 ms and P95 by about 1.5 ms in both stress views (PC estimate was about 1.6 ms of the frame), and the share of frames over 40 ms in the cab falls from 6.8 % to 3.0 %. Spread between the two windows of one side is up to 0.5 ms (cab B) and 0.6 ms (overview A), so the cab margin is within roughly one window of noise.
+
+**Moto G73.** Not measured: the SDK `adb devices` listed only the A7 (no `adb connect`). Its limit would be 33.3 ms.
+
+**Hysteresis.** Measured and dropped: on the A7 11 of 1,717 frames (0.64 %) were two-pass, all after a frame over 50 ms; about 0.09 ms mean effect, no P95 effect.
+
+Raw run JSON: `work/benchmarks/traffic-performance-ii-stage3-2026-12-21-runs/`, summary `work/benchmarks/traffic-performance-ii-stage3-2026-12-21.json`, analysis `tools/diag/traffic-performance-ii/analyze_stage3.py`.
+
 ## Open and unverified
 
-- One A7 probe run only (cab, 30 s windows, one APK); the overview was measured on PC only. The per-class scope split is PC-only; A7 estimates apply PC shares to A7 class costs.
+- Stage 0/1: one A7 probe run only (cab); the per-class scope split is PC-only; A7 estimates apply PC shares to A7 class costs.
 - PC numbers drift 1-3 ms between segments (noisy machine); only replay-based and share-based figures are used for conclusions.
 - Protocol 2 B−A mean difference (+0.7 to +1.2 ms) is from two pairs; cause not investigated.
 - The instrument changed after the A7 APK was built (per-class scope split added to the timed level); the PC data used the final version.
-- Moto G73 and a regular fixture were not measured.
-- Stage 2 numbers are PC replay only; the A7 effect is an estimate until stage 3. The live PC pair was inconclusive because of machine drift.
+- Moto G73 was not measured (not connected).
+- The live PC pair was inconclusive because of machine drift.
+- Stage 3: two windows per side per stress view, one per side for the regular view; the cab margin to 40 ms (about 0.9 ms) is thin and the device warmed by 2.5 C during the series. `_edge_straight` relies on a 0.005 rad threshold and on the baked-point model checked empirically.

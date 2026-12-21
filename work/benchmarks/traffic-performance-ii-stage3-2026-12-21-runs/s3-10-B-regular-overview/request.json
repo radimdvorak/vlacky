@@ -1,0 +1,1 @@
+{"scenario":"regular_with_signals","guard":false,"segments":[{"view":"overview","seconds":30,"probes":false}],"side":"B","run":"s3-10-B-regular-overview","picture":false}
