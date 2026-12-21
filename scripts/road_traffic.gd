@@ -85,6 +85,22 @@ var slow_frame_step := SLOW_FRAME_STEP
 const CLAIM_MIN_TURN := 0.35
 ## Switch for the claim above, so a test can prove that it matters.
 var bus_claims := true
+## After two vehicles have blocked only each other (no pedestrian, signal,
+## crossing, STOP, leader or third vehicle involved) for this long, that pair
+## stops testing spacing against each other until they clear.
+const MUTUAL_BLOCK_SECONDS := 3.0
+## Longest time one pair excuse stays active, even if the vehicles cannot separate.
+const PASS_THROUGH_MAX_SECONDS := 8.0
+## Distance each vehicle of an excused pair drives before the excuse can end
+## (unless they are already far apart).
+const PASS_THROUGH_CLEAR_MOVE := 4.0
+## Switch for mutual-block pass-through, so tests can prove that it matters.
+var pass_through_enabled := true
+## Cumulative pass-through diagnostics (kept across adopt_network for one world run).
+var pass_through_count := 0
+var pass_through_total_seconds := 0.0
+var pass_through_max_seconds := 0.0
+var pass_through_capped_count := 0
 const TRAIN_BODY_HALF := 15.0
 const CAR_BODY_HALF := 9.0
 const CROSSING_REVERSE_SPEED := 22.0
@@ -112,6 +128,12 @@ var _owners: Dictionary = {}
 ## _claim_cache keeps each sweep while its bus keeps the same plan.
 var _claims: Array = []
 var _claim_cache: Dictionary = {}
+## Active mutual-block pass-through pairs and sole-obstacle wait tracking.
+## Empty in ordinary traffic (one branch per substep / per spacing query).
+var _pass_pairs: Array = []
+var _pass_partner: Dictionary = {}
+var _block_target: Dictionary = {}
+var _block_since: Dictionary = {}
 ## Live traffic light controllers by junction node (see sync_signals):
 ## {"phase", "next_phase", "state", "elapsed", "conflict_wait", "key"}.
 ## Empty while no junction carries signals, so signaling costs one check.
@@ -293,6 +315,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
 			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > _release_distance(car, node)):
 				_owners.erase(node)
+		if pass_through_enabled or not _pass_pairs.is_empty(): _refresh_pass_pairs()
 		if bus_claims: _refresh_claims()
 		if not world._roads.signal_nodes.is_empty(): _step_signals(dt)
 		_take_snapshot()
@@ -362,6 +385,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	if car.crossing_retreat:
 		if not clearing: car.crossing_retreat = false
 		elif _reverse_from_crossing(car, delta):
+			_clear_block(car)
 			_forget_right_of_way(car)
 			return
 	if car.kind == "bus" and not clearing:
@@ -371,11 +395,13 @@ func _advance(car: Node2D, delta: float) -> void:
 		if car.loading_holds > 0 or (car.dwell_remaining > 0 and not car.stopped):
 			if car.loading_holds == 0: car.dwell_remaining = maxf(0, car.dwell_remaining - delta)
 			car.speed = 0
+			_clear_block(car)
 			_forget_right_of_way(car)
 			car.refresh_visual()
 			return
 	if car.stopped and not clearing:
 		car.speed = 0
+		_clear_block(car)
 		_forget_right_of_way(car)
 		return
 	# A passer far out in the oncoming lane no longer follows the car it overtakes.
@@ -429,6 +455,15 @@ func _advance(car: Node2D, delta: float) -> void:
 	var old_offset: float = car.offset
 	var obstructing_train: Node2D
 	var stalled_on_crossing: bool = clearing and car.wait_seconds >= YIELD_AFTER
+	var sole_blocker: Node2D = null
+	var block_ambiguous := false
+	var turn_rule_blocked := false
+	var non_turn_node := -1
+	var non_turn_trim := 0.0
+	var non_turn_stop := 0.0
+	var non_turn_limit := -1.0
+	var non_turn_distance := 0.0
+	var non_turn_owner: Node2D = null
 	if not car.turn.is_empty():
 		var previous: float = car.turn.distance
 		if car.kind == "bus" and car.turn.get("terminal", false) and not car.turn.served:
@@ -439,6 +474,11 @@ func _advance(car: Node2D, delta: float) -> void:
 		car.pose()
 		if not clear_pose(car, car.position, car.rotation, old, old_angle, false, true):
 			if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
+			elif _crossing_clear(car.position, car.rotation, car, old):
+				var hit := _sole_blocker(car, car.position, car.rotation, TURN_GAP, old, old_angle, true, false, true)
+				if hit == null: block_ambiguous = true
+				else: sole_blocker = hit
+			else: block_ambiguous = true
 			car.turn.distance = previous
 			car.position = old
 			car.rotation = old_angle
@@ -466,6 +506,10 @@ func _advance(car: Node2D, delta: float) -> void:
 		# The limit only shortens this move or gates the junction against 8 and
 		# trim, so closed groups beyond all three cannot change this step.
 		var limit := _crossing_limit(car, maxf(maxf(distance, trim), 8.0) + 1.0)
+		non_turn_node = node
+		non_turn_trim = trim
+		non_turn_stop = stop
+		non_turn_limit = limit
 		if limit >= 0: distance = minf(distance, limit)
 		if car.progress >= edge.length - _approach_reach(trim):
 			if lead.is_empty() and not _owners.has(node) and (limit < 0 or limit > 8) and hold != HOLD_GIVE_WAY:
@@ -478,30 +522,59 @@ func _advance(car: Node2D, delta: float) -> void:
 				car.plan = {}
 			else:
 				stop = car.plan.start_progress
+				non_turn_stop = stop
 		if car.progress + distance >= stop and not car.plan.is_empty():
 			# An early recovery starts before the line (`stop` rewritten above): judge a pedestrian
 			# and a bus stop by the whole remaining approach to the original line, not by the pose.
-			if lead.is_empty() and _owners.get(node) == car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (ped_signal_limit < 0.0 or ped_signal_limit > maxf(0.0, edge.length - trim - car.progress) + 0.01) and (bus_stop.is_empty() or float(bus_stop.distance) > maxf(0.0, edge.length - trim - car.progress) + 0.01) and not _turn_blocked(car) and not _entry_reserved(car.plan) and _maneuver_clear(car, car.plan):
-				car.progress = stop
-				car.pose()
-				car.turn = car.plan.duplicate(true)
-				for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
-				car.turn["distance"] = 0.0
-				car.turn_node = node
-				car.turn_curve = Car.curve_from(car.turn.points)
-				# Mix the saved choice state: incrementing at every turn traps
-				# cars in the same two exits after a dead-end round trip.
-				car.choice = (car.choice * 48271 + 1) % 2147483647
+			var approach_rem := maxf(0.0, edge.length - trim - car.progress)
+			var owner_is_car: bool = _owners.get(node) == car
+			var rules_ok: bool = lead.is_empty() and owner_is_car and (limit < 0 or limit > trim) and (pedestrian_limit < 0.0 or pedestrian_limit > approach_rem + 0.01) and (ped_signal_limit < 0.0 or ped_signal_limit > approach_rem + 0.01) and (bus_stop.is_empty() or float(bus_stop.distance) > approach_rem + 0.01)
+			if rules_ok and not _turn_blocked(car) and not _entry_reserved(car.plan):
+				if _maneuver_clear(car, car.plan):
+					car.progress = stop
+					car.pose()
+					car.turn = car.plan.duplicate(true)
+					for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
+					car.turn["distance"] = 0.0
+					car.turn_node = node
+					car.turn_curve = Car.curve_from(car.turn.points)
+					# Mix the saved choice state: incrementing at every turn traps
+					# cars in the same two exits after a dead-end round trip.
+					car.choice = (car.choice * 48271 + 1) % 2147483647
+				else:
+					var hit := _sole_plan_blocker(car, car.plan)
+					if hit == null: block_ambiguous = true
+					elif sole_blocker == null: sole_blocker = hit
+					elif sole_blocker != hit: block_ambiguous = true
+					if car.plan.has("start_progress"): car.plan = {}
+					distance = minf(distance, maxf(0, stop - car.progress))
 			else:
+				if lead.is_empty() and owner_is_car: turn_rule_blocked = true
 				if car.plan.has("start_progress"): car.plan = {}
 				distance = minf(distance, maxf(0, stop - car.progress))
+		non_turn_distance = distance
+		non_turn_owner = _owners.get(node)
 		if car.turn.is_empty():
 			var previous: float = car.progress
 			car.progress = minf(stop, car.progress + distance)
 			_update_lane(car, delta, edge)
 			car.pose()
-			if not clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true) or (not _claims.is_empty() and _claim_blocks(car, car.position, car.rotation, old, old_angle)):
+			var pose_ok := clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true)
+			var claim_hit := pose_ok and not _claims.is_empty() and _claim_blocks(car, car.position, car.rotation, old, old_angle)
+			if not pose_ok or claim_hit:
 				if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
+				elif not pose_ok:
+					if _crossing_clear(car.position, car.rotation, car, old):
+						var hit := _sole_blocker(car, car.position, car.rotation, GAP, old, old_angle, true, car.progress > previous, true)
+						if hit == null: block_ambiguous = true
+						elif sole_blocker == null: sole_blocker = hit
+						elif sole_blocker != hit: block_ambiguous = true
+					else: block_ambiguous = true
+				else:
+					var hit := _sole_claim_blocker(car, car.position, car.rotation, old, old_angle)
+					if hit == null: block_ambiguous = true
+					elif sole_blocker == null: sole_blocker = hit
+					elif sole_blocker != hit: block_ambiguous = true
 				car.progress = previous
 				car.offset = old_offset
 				car.position = old
@@ -523,6 +596,12 @@ func _advance(car: Node2D, delta: float) -> void:
 	# A pause request takes effect after clearing the crossing, even when
 	# reaching safety requires backing up first.
 	car.wait_seconds = car.wait_seconds + delta if stalled and (car.waiting or clearing) else 0.0
+	if not car.waiting or clearing or not lead.is_empty() or block_ambiguous or turn_rule_blocked:
+		_clear_block(car)
+	elif not car.turn.is_empty():
+		_record_block(car, sole_blocker)
+	else:
+		_update_non_turn_block(car, non_turn_node, non_turn_trim, non_turn_stop, non_turn_limit, non_turn_distance, pedestrian_limit, ped_signal_limit, bus_stop, hold, non_turn_owner, sole_blocker)
 	# A train held by a vehicle in the crossing can still block its way forward.
 	# Retrace the approach until the block clears.
 	if obstructing_train != null and not obstructing_train.is_stopped() and train_crossing_limit(obstructing_train) == 0:
@@ -1047,7 +1126,7 @@ func clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previ
 	Stats.car_queries += 1
 	Stats.car_candidates += candidates.size()
 	for other in candidates:
-		if other == car or _detached(other): continue
+		if other == car or _detached(other) or _pass_excused(car, other): continue
 		if ignore_oncoming and _oncoming(car, other): continue
 		var distance_sq := point.distance_squared_to(other.position)
 		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
@@ -1092,6 +1171,7 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	for other in candidates:
 		# _detached(other), inline: a car a road erase left off the road is no obstacle.
 		if other == car or (other.road < 0 and other.parked_lot == null): continue
+		if not _pass_partner.is_empty() and _pass_partner.get(car) == other: continue
 		var other_turning: bool = not other.turn.is_empty()
 		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
 		var distance_sq := point.distance_squared_to(other.position)
@@ -1182,7 +1262,7 @@ func _claim_blocks(car: Node2D, point: Vector2, angle: float, previous: Vector2,
 	var own_half: float = car.body_half_length() - 8.0
 	for claim in _claims:
 		var owner: Node2D = claim.car
-		if owner == car or not owner.turn.is_empty(): continue
+		if owner == car or not owner.turn.is_empty() or (not _pass_partner.is_empty() and _pass_partner.get(car) == owner): continue
 		var owner_reach: float = own_half + float(claim.half) + GAP
 		if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
 			var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
@@ -1193,6 +1273,243 @@ func _claim_blocks(car: Node2D, point: Vector2, angle: float, previous: Vector2,
 		if gap >= TURN_GAP + 1.0 or gap >= _claim_gap(claim, previous, previous_angle, own_half) - 0.0001: continue
 		return true
 	return false
+
+
+## Whether `car` and `other` currently share a mutual-block pass-through excuse.
+func _pass_excused(car: Node2D, other: Node2D) -> bool:
+	return not _pass_partner.is_empty() and car != null and _pass_partner.get(car) == other
+
+
+func _clear_block(car: Node2D) -> void:
+	if not _block_target.is_empty():
+		_block_target.erase(car)
+		_block_since.erase(car)
+
+
+func _record_block(car: Node2D, other: Node2D) -> void:
+	if other == null or not is_instance_valid(other) or other == car or other not in world._cars or _detached(other) or other.stopped or other.crossing_retreat or other.dwell_remaining > 0.0 or other.loading_holds > 0:
+		_clear_block(car)
+		return
+	if _block_target.get(car) != other:
+		_block_target[car] = other
+		_block_since[car] = _sim_time
+
+
+func _stop_pending_here(car: Node2D, node: int) -> bool:
+	var sign = _sign_at(node)
+	return sign != null and sign.stop and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not car.stop_done
+
+
+func _signal_not_green(car: Node2D, node: int) -> bool:
+	if world._roads.signal_nodes.is_empty() or not world._roads.signal_nodes.has(node): return false
+	var info: Dictionary = world._roads.signal_nodes[node]
+	var arm: int = info.lane_to_arm.get(car.edge * 2 + (1 if car.direction > 0 else 0), -1)
+	return signal_aspect(node, arm) != TrafficLights.ASPECT_GREEN
+
+
+func _update_non_turn_block(car: Node2D, node: int, trim: float, stop: float, limit: float, distance: float, pedestrian_limit: float, ped_signal_limit: float, bus_stop: Dictionary, hold: int, owner: Node2D, sole_blocker: Node2D) -> void:
+	var network = world._roads.network
+	if node < 0 or car.edge < 0 or car.edge >= network.edges.size():
+		_clear_block(car)
+		return
+	var rem_to_line := maxf(0.0, network.edges[car.edge].length - trim - car.progress)
+	if (pedestrian_limit >= 0.0 and pedestrian_limit <= rem_to_line + 0.5) or (ped_signal_limit >= 0.0 and ped_signal_limit <= rem_to_line + 0.5):
+		_clear_block(car)
+		return
+	if (limit >= 0.0 and limit <= maxf(rem_to_line, 8.0) + 0.5) or (not bus_stop.is_empty() and float(bus_stop.distance) <= rem_to_line + 0.5):
+		_clear_block(car)
+		return
+	if _signal_not_green(car, node) or _stop_pending_here(car, node):
+		_clear_block(car)
+		return
+	if sole_blocker == null and hold == HOLD_OWNED and owner != null and owner != car and car.progress + distance >= stop - 0.001:
+		sole_blocker = owner
+	_record_block(car, sole_blocker)
+
+
+## Maintains active pair pass-through excuses and opens one when two vehicles
+## have blocked only each other for MUTUAL_BLOCK_SECONDS with no rule holding them.
+func _refresh_pass_pairs() -> void:
+	for i in range(_pass_pairs.size() - 1, -1, -1):
+		var pair: Dictionary = _pass_pairs[i]
+		var a: Node2D = pair.a
+		var b: Node2D = pair.b
+		var reason := ""
+		if not is_instance_valid(a) or not is_instance_valid(b) or a not in world._cars or b not in world._cars or a.road < 0 or b.road < 0:
+			reason = "invalid"
+		elif a.stopped or b.stopped or a.crossing_retreat or b.crossing_retreat or a.dwell_remaining > 0.0 or b.dwell_remaining > 0.0 or a.loading_holds > 0 or b.loading_holds > 0:
+			reason = "stopped"
+		else:
+			pair.moved_a = float(pair.moved_a) + Vector2(pair.last_pos_a).distance_to(a.position)
+			pair.moved_b = float(pair.moved_b) + Vector2(pair.last_pos_b).distance_to(b.position)
+			pair.last_pos_a = a.position
+			pair.last_pos_b = b.position
+			var duration := _sim_time - float(pair.started)
+			var gap := _car_gap(a.position, a.rotation, b, a)
+			if duration >= PASS_THROUGH_MAX_SECONDS:
+				reason = "cap"
+			elif gap >= GAP and not _pair_turn_conflicts(a, b) and ((float(pair.moved_a) >= PASS_THROUGH_CLEAR_MOVE and float(pair.moved_b) >= PASS_THROUGH_CLEAR_MOVE) or gap >= GAP + 16.0):
+				reason = "clear"
+		if not reason.is_empty():
+			var elapsed := maxf(0.0, _sim_time - float(pair.started))
+			pass_through_total_seconds += elapsed
+			pass_through_max_seconds = maxf(pass_through_max_seconds, elapsed)
+			if reason == "cap": pass_through_capped_count += 1
+			_pass_partner.erase(a)
+			_pass_partner.erase(b)
+			_pass_pairs.remove_at(i)
+	if not pass_through_enabled or _block_target.size() < 2: return
+	for a in _block_target.keys():
+		if _pass_partner.has(a) or not is_instance_valid(a): continue
+		var b = _block_target[a]
+		if not is_instance_valid(b) or _block_target.get(b) != a or _pass_partner.has(b): continue
+		if _car_order(a) >= _car_order(b): continue
+		if a not in world._cars or b not in world._cars or a.road < 0 or b.road < 0: continue
+		if a.stopped or b.stopped or a.crossing_retreat or b.crossing_retreat or a.dwell_remaining > 0.0 or b.dwell_remaining > 0.0 or a.loading_holds > 0 or b.loading_holds > 0: continue
+		if on_crossing(a) or on_crossing(b): continue
+		if _sim_time - float(_block_since.get(a, _sim_time)) < MUTUAL_BLOCK_SECONDS: continue
+		if _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS: continue
+		if _pair_rule_held(a) or _pair_rule_held(b): continue
+		var winner := _pass_winner(a, b)
+		var yielder: Node2D = b if winner == a else a
+		_pass_pairs.append({"a": a, "b": b, "winner": winner, "yielder": yielder, "started": _sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": a.position, "last_pos_b": b.position})
+		_pass_partner[a] = b
+		_pass_partner[b] = a
+		pass_through_count += 1
+		_clear_block(a)
+		_clear_block(b)
+
+
+func _pair_rule_held(car: Node2D) -> bool:
+	if not car.turn.is_empty() or car.edge < 0: return false
+	var network = world._roads.network
+	if car.edge >= network.edges.size(): return false
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	return _signal_not_green(car, node) or _stop_pending_here(car, node)
+
+
+func _pair_turn_conflicts(a: Node2D, b: Node2D) -> bool:
+	if not a.turn.is_empty() and _remaining_gap(b.position, b.rotation, a, b.body_half_length() - 8.0) < TURN_GAP: return true
+	if not b.turn.is_empty() and _remaining_gap(a.position, a.rotation, b, a.body_half_length() - 8.0) < TURN_GAP: return true
+	return false
+
+
+func _on_main_road(car: Node2D) -> bool:
+	if not car.turn.is_empty() or car.edge < 0: return false
+	var network = world._roads.network
+	if car.edge >= network.edges.size(): return false
+	var edge: Dictionary = network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	var sign = _sign_at(node)
+	return sign != null and sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0))
+
+
+## Right of way for a mutual-block pair: main road by priority signs, else the
+## vehicle already in its turn, else the bus, else deterministic car list order.
+func _pass_winner(a: Node2D, b: Node2D) -> Node2D:
+	var a_main := _on_main_road(a)
+	var b_main := _on_main_road(b)
+	if a_main != b_main: return a if a_main else b
+	var a_turn: bool = not a.turn.is_empty()
+	var b_turn: bool = not b.turn.is_empty()
+	if a_turn != b_turn: return a if a_turn else b
+	var a_bus: bool = a.kind == "bus"
+	var b_bus: bool = b.kind == "bus"
+	if a_bus != b_bus: return a if a_bus else b
+	return a if _car_order(a) < _car_order(b) else b
+
+
+## Returns the single vehicle blocking `point`/`angle` under clear_cars, or null
+## when zero or two or more distinct vehicles block it. Called only after a refusal.
+func _sole_blocker(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> Node2D:
+	var is_new: bool = car == null or car not in world._cars
+	var own_half: float = car.body_half_length() - 8.0 if car != null else 8.0
+	var near_sq := pow(own_half + Car.BUS_HALF_LENGTH - 8.0 + spacing, 2)
+	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
+	var found: Node2D = null
+	for other in world._cars:
+		if other == car or _detached(other) or _pass_excused(car, other): continue
+		if ignore_oncoming and _oncoming(car, other): continue
+		var blocked := false
+		var distance_sq := point.distance_squared_to(other.position)
+		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+		var required := minf(spacing, TURN_GAP) if not other.turn.is_empty() and not same_lane else spacing
+		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8.0 + required, 2):
+			var gap := _car_gap(point, angle, other, car)
+			if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle):
+				blocked = true
+		if not blocked and not other.turn.is_empty() and moved:
+			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass):
+				blocked = true
+		if blocked:
+			if found == null: found = other
+			elif found != other: return null
+	return found
+
+
+func _sole_claim_blocker(car: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float) -> Node2D:
+	var own_half: float = car.body_half_length() - 8.0
+	var found: Node2D = null
+	for claim in _claims:
+		var owner: Node2D = claim.car
+		if owner == car or not owner.turn.is_empty() or _pass_excused(car, owner): continue
+		var blocked := false
+		var owner_reach: float = own_half + float(claim.half) + GAP
+		if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
+			var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
+			if owner_gap < GAP and owner_gap < capsule_gap(previous, previous_angle, owner.position, owner.rotation, own_half, claim.half) - 0.0001:
+				blocked = true
+		if not blocked and point.distance_squared_to(claim.center) <= claim.reach_sq:
+			var gap := _claim_gap(claim, point, angle, own_half)
+			if gap < TURN_GAP + 1.0 and gap < _claim_gap(claim, previous, previous_angle, own_half) - 0.0001:
+				blocked = true
+		if blocked:
+			if found == null: found = owner
+			elif found != owner: return null
+	return found
+
+
+## Mirrors _maneuver_clear to find the single vehicle blocking `plan`, or null
+## when a crossing or two or more distinct vehicles block it.
+func _sole_plan_blocker(car: Node2D, plan: Dictionary) -> Node2D:
+	var curve := Car.curve_from(plan.points)
+	var checked: float = minf(curve.get_baked_length(), TERMINAL_ENTRY_CHECK) if plan.get("terminal", false) else curve.get_baked_length()
+	var stride := 2.0 if checked < 40.0 else 4.0
+	var steps := maxi(1, ceili(checked / stride))
+	var previous: Vector2 = car.position
+	var previous_angle: float = car.rotation
+	var previous_s := 0.0
+	var sample_angle := car.rotation
+	var found: Node2D = null
+	for i in steps + 1:
+		var s := checked * i / steps
+		var at := curve.sample_baked_with_rotation(s)
+		var rotation := at.get_rotation()
+		if i > 0:
+			var turn_step := absf(angle_difference(sample_angle, rotation))
+			if turn_step > 0.25 and s - previous_s > 0.5:
+				var sub := mini(8, maxi(2, ceili(turn_step / 0.25)))
+				for k in range(1, sub):
+					var between := curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
+					if not _crossing_clear(between.origin, between.get_rotation(), car, car.position): return null
+					if not clear_cars(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle):
+						var hit := _sole_blocker(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle)
+						if hit == null or (found != null and found != hit): return null
+						found = hit
+					previous = between.origin
+					previous_angle = between.get_rotation()
+		if i != 0 or at.origin.distance_squared_to(previous) >= 0.000001 or absf(angle_difference(rotation, previous_angle)) >= 0.0001:
+			if not _crossing_clear(at.origin, rotation, car, car.position): return null
+			if not clear_cars(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle):
+				var hit := _sole_blocker(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle)
+				if hit == null or (found != null and found != hit): return null
+				found = hit
+			previous = at.origin
+			previous_angle = rotation
+		previous_s = s
+		sample_angle = rotation
+	return found
 
 
 func _claim_gap(claim: Dictionary, point: Vector2, angle: float, own_half: float) -> float:
@@ -3034,6 +3351,10 @@ func adopt_network() -> void:
 	_paths = world._roads.paths.duplicate()
 	_owners.clear()
 	_passers.clear()
+	_pass_pairs.clear()
+	_pass_partner.clear()
+	_block_target.clear()
+	_block_since.clear()
 	# Junction node ids may change with the network: pedestrian demand
 	# keyed by node is dropped (a waiting figure re-registers within 0.15 s).
 	_ped_demand.clear()
