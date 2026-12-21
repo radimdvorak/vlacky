@@ -141,6 +141,7 @@ Gradually, try each step before the next:
 
 - Reproduce with `tools/simulate_play.ps1 -Profile RoadsStress -Seeds 202612193 -Steps 30`. The nightly job reported `car_stalled` at step 20 with an active bus on road 8 held within 20 px for 40 s. A local replay at `783c0ad4` and a fresh run at `22457988` reached the same failure and vehicle states. The [nightly run](https://github.com/radimdvorak/vlacky/actions/runs/50426578097) retains the original replay and state.
 - The bus and a car on the short hairpin of road 2 block each other where their lanes pass close without a shared junction. A detached car nearby does not cause the blockage. The STOP rule prevents early recovery, and a diagnostic bypass showed a separate turn-clearance sampling issue. Design a recovery or geometry correction with a minimized regression, preserving the STOP checks and `TURN_GAP = 19`.
+- A second reproduction on [nightly 50708093283](https://github.com/radimdvorak/vlacky/actions/runs/50708093283) is seed `202612211`, step 23, also observed on `a64dc46b`, `ebd32991` and `bbc99ca4`. Artifact replay `nightly-play-logs/vlacky-play-ab6b124e21114ed480dcfa6f3f91a05d/seed-202612211-step-23-car_stalled.replay.json`. The road 2 bus and road 1 car have 21.004 px of mutual clearance against `GAP = 21`. Either next forward step would fall below that gap and neither turn plan clears (`scripts/road_traffic.gd:468–496, :1025–1051`). With the other vehicle lifted, the car moved 27.9 px and the bus 22.0 px in one second.
 
 ## Trucks and crates
 

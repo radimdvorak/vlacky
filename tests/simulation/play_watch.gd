@@ -1,6 +1,6 @@
 extends RefCounted
 ## Live-play invariants. Every function returns issue dictionaries and never edits the world; only
-## `_clear_with_lifted` lifts some cars off the road for one traffic query and puts them straight back.
+## the traffic probes temporarily lift cars or override one automatic crossing's closure.
 const DEADLOCK_LIMIT := 35.0
 ## A vehicle that stays inside a STALL_RADIUS circle for STALL_LIMIT seconds of active driving is stuck,
 ## even when it keeps resetting its own wait (for example by oscillating in a hairpin).
@@ -130,6 +130,7 @@ func tick(world, delta: float) -> Array:
 	var railway_closed := _railway_closed(world)
 	if _held_wait.size() > world._cars.size() or _anchored.size() > world._cars.size(): _forget_gone_cars(world)
 	var held_by_child: Dictionary = _held_set(world) if not world.simulation_paused else {}
+	var held_by_rail: Dictionary = _held_set(world, true) if not world.simulation_paused and not railway_closed else {}
 	for car in world._cars:
 		if not is_instance_valid(car): continue
 		_checks += 1
@@ -138,19 +139,21 @@ func tick(world, delta: float) -> Array:
 		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
 		var parked_queue: bool = active and held_by_child.has(car)
+		var rail_queue: bool = active and held_by_rail.has(car)
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
-		issues.append_array(_stall(car, id, active and not railway_closed and not boxed, delta, parked_queue or behind_stopped))
+		var rail_blocked: bool = railway_closed or rail_queue
+		issues.append_array(_stall(car, id, active and not rail_blocked and not boxed, delta, parked_queue or behind_stopped))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
 		# The traffic may skip a frame (catch-up limit, a busy pointer): only the wait it really added counts.
-		if parked_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
+		if parked_queue or rail_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
 		held.y = car.wait_seconds
 		if held == Vector2.ZERO: _held_wait.erase(id)
 		else: _held_wait[id] = held
 		if _reported.get(id, []).has("road_deadlock"): continue
 		var unexcused: float = car.wait_seconds - held.x
-		if active and unexcused > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
+		if active and unexcused > DEADLOCK_LIMIT and not rail_blocked and not boxed and not parked_queue and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % unexcused, false))
 	for item in world._cargo:
@@ -322,34 +325,37 @@ func _boxed_in_isolated_stub(world, car) -> bool:
 	return count >= 2 and needed > edge.length
 
 
-## The cars whose waiting the child causes by stopping cars, with the stopped cars themselves. It starts
-## from the cars the child has stopped and adds, round by round, every waiting car that the cars found
-## so far hold and nothing else does, judged by the traffic's own tests with those cars lifted off the
-## road (`_held_by`). A car in a cycle of waits that no stopped car feeds, a car that anything else
-## holds as well and a stopped car beside the way excuse nothing. Each round judges every car against
-## the set of the round before, so the order of `world._cars` does not matter; cars only join, so the
-## rounds end after at most one per candidate. The traffic's call counters are put back afterwards.
+## Grow a waiting chain from explicitly stopped cars or from cars denied entry
+## by an occupied automatic railway crossing. Each round uses the previous
+## round's set so vehicle order does not affect the result. A car joins only
+## when the traffic checks attribute its wait to that set.
 ##
-## Known limits: a car at a junction whose planned turn the held cars block may still find another
+## Known limits of the stopped-car chain: a car at a junction whose planned turn the held cars block may still find another
 ## free exit through `_free_exit` after a few seconds; until it does, its wait counts as held. And a
 ## car at its line that nobody's node it may take because a railway block starts within 8 px beyond
 ## the line, closed only by held cars on its far side, is not held (`_freed_by` needs an owner): its
 ## long wait is reported though the child causes it.
-func _held_set(world) -> Dictionary:
+func _held_set(world, automatic_rail := false) -> Dictionary:
 	var held := {}
+	if automatic_rail and (world._trains.is_empty() or world._traffic.blocks().is_empty()): return held
 	var candidates: Array = []
 	var edge_count: int = world._roads.network.edges.size()
+	var minimum_wait := 0.0 if automatic_rail else HELD_AFTER
 	for car in world._cars:
 		if not is_instance_valid(car) or car.road < 0: continue
-		if car.stopped: held[car] = true
+		if car.stopped:
+			if not automatic_rail: held[car] = true
 		# A bus that has finished its dwell at a stop drives on like any car and can join a queue.
-		elif car.wait_seconds > HELD_AFTER and car.edge >= 0 and car.edge < edge_count and car.loading_holds == 0 and (car.waiting_stop == null or car.dwell_remaining <= 0.0): candidates.append(car)
+		elif car.wait_seconds > minimum_wait and car.edge >= 0 and car.edge < edge_count and car.loading_holds == 0 and (car.waiting_stop == null or car.dwell_remaining <= 0.0):
+			if automatic_rail and _occupied_automatic_gate(world, car) != null: held[car] = true
+			else: candidates.append(car)
 	if held.is_empty() or candidates.is_empty(): return held
 	var counters: Dictionary = Stats.snapshot()
+	var caused_by := _held_by_rail if automatic_rail else _held_by
 	for _pass in candidates.size():
 		var joined: Array = []
 		for car in candidates:
-			if not held.has(car) and _held_by(world, car, held): joined.append(car)
+			if not held.has(car) and caused_by.call(world, car, held): joined.append(car)
 		if joined.is_empty(): break
 		for car in joined: held[car] = true
 	Stats.restore(counters)
@@ -359,6 +365,18 @@ func _held_set(world) -> Dictionary:
 ## Whether a child's stop holds `car`, directly or through other waiting cars (see `_held_set`).
 func _queued_behind_stopped(world, car) -> bool:
 	return not car.stopped and _held_set(world).has(car)
+
+
+## A queue from an automatic crossing extends only through the game's immediate
+## lane leader. Lift just that leader so other obstacles remain in the probe.
+func _held_by_rail(world, car, held: Dictionary) -> bool:
+	var traffic = world._traffic
+	var lead: Dictionary = traffic._leader(car)
+	if lead.is_empty() or not held.has(lead.car): return false
+	var leader: Node2D = lead.car
+	if lead.distance > _follow_gap(traffic, car, leader) + FOLLOW_SLACK: return false
+	if not _rail_lane_available(world, car, false) or traffic._crossing_limit(car, STEP_PROBE) >= 0.0: return false
+	return _clear_with_lifted(car, {leader: true}, func() -> bool: return _lane_step_free(world, car))
 
 
 ## Whether the held cars, and nothing else, keep `car` waiting. A car in a turn is held when its next
@@ -533,6 +551,56 @@ func _railway_closed(world) -> bool:
 	for feature in world._features:
 		if is_instance_valid(feature) and feature.kind == "crossing" and feature.barrier > BARRIER_CLOSED: return true
 	return false
+
+
+## Identify the automatic gate that alone denies this car entry to the railway.
+## The play step does not animate its arms. Use live rail occupancy and ask the
+## normal admission and lane checks with just this gate's closure removed.
+func _occupied_automatic_gate(world, car) -> Node2D:
+	var traffic = world._traffic
+	if not car.waiting or car.wait_seconds <= 0.0 or car.edge < 0 or car.edge >= world._roads.network.edges.size() or not car.turn.is_empty(): return null
+	if world._trains.is_empty() or traffic.blocks().is_empty(): return null
+	if car.speed_scale <= 0.0 or car.dwell_remaining > 0.0 or car.loading_holds > 0 or car.crossing_retreat: return null
+	var counters: Dictionary = Stats.snapshot()
+	var gate := _admission_gate(world, car)
+	Stats.restore(counters)
+	return gate
+
+
+func _admission_gate(world, car) -> Node2D:
+	var traffic = world._traffic
+	var entry: float = traffic._crossing_limit(car, STEP_PROBE)
+	if entry < 0.0 or entry > STEP_PROBE or not _rail_lane_available(world, car, traffic._leader(car).is_empty()): return null
+	for block in traffic.blocks():
+		if block.road != car.road: continue
+		for crossing in block.crossings:
+			var gate: Node2D = crossing.feature
+			if not is_instance_valid(gate) or not gate.automatic_crossing: continue
+			var occupying: Array = world._trains.filter(func(train): return is_instance_valid(train) and traffic._train_spans(train, crossing))
+			# is_stopped() also includes editing and loading holds.
+			if occupying.is_empty() or not occupying.all(func(train): return train.stopped and train._waiting_station == null and not train._end_waiting): continue
+			var original_memo = traffic._closed_memo
+			traffic._closed_memo = {gate: false}
+			var free := _lane_step_free(world, car)
+			traffic._closed_memo = original_memo
+			if free: return gate
+	return null
+
+
+## Reject an independent reason the car cannot take a forward lane step.
+func _rail_lane_available(world, car, first_in_lane: bool) -> bool:
+	if not car.waiting or not car.turn.is_empty() or car.lane_mix <= PASS_LANE or car.junction_held or car.crossing_retreat: return false
+	if car.speed_scale <= 0.0 or car.dwell_remaining > 0.0 or car.loading_holds > 0: return false
+	if car.progress >= _turn_start(world, car) - STOP_TOLERANCE: return false
+	var traffic = world._traffic
+	var walker: float = traffic._pedestrian_limit(car, 180.0)
+	if walker >= 0.0 and walker <= 0.5: return false
+	var zebra_signal: float = traffic._ped_signal_limit(car, first_in_lane)
+	if zebra_signal >= 0.0 and zebra_signal <= 0.5: return false
+	if car.kind == "bus":
+		var stop: Dictionary = traffic._next_bus_stop(car)
+		if not stop.is_empty() and stop.distance <= STEP_PROBE: return false
+	return true
 
 
 func _mark(id: int, code: String) -> void:
