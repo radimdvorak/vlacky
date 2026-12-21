@@ -14,7 +14,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -27,7 +27,7 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
-	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -919,6 +919,110 @@ func _mutual_block_pass_through() -> void:
 	_world._traffic.adopt_network()
 	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
 	_check(_world._traffic.pass_through_count == 0 and ccar.position.x < 570.0, "A closed level crossing never triggers pass-through (count %d, car x %.1f)" % [_world._traffic.pass_through_count, ccar.position.x])
+
+
+## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
+## its STOP line may take a clear exit in _free_exit (leaving the line early after
+## standing still), while a normal free approach or an obstacle that clears before
+## _free_exit must still perform the full STOP at the line.
+func _stop_early_rescue_checks() -> void:
+	var stop_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_stop.json"))
+	# 1. Seed-193 fixture: early rescue adopts the capsule-clear exit (note: OBB overlaps sbus by ~3.8 px, validated separately).
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, stop_data)
+	_world._traffic.set_process(false)
+	var bus: Node2D = _world._cars[0]
+	var car: Node2D = _world._cars[1]
+	bus.stopped = false
+	car.stopped = false
+	_world._traffic.adopt_network()
+	var rescued_at := -1.0
+	var rescued_plan := {}
+	for frame in 4 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if rescued_at < 0.0 and car.stop_done:
+			rescued_at = frame / 60.0
+			rescued_plan = car.plan.duplicate(true)
+			break
+	var rescue_capsule_ok := false
+	if not rescued_plan.is_empty():
+		var curve := Main.RoadCar.curve_from(rescued_plan.points)
+		var min_cap := INF
+		var length := curve.get_baked_length()
+		for k in ceili(length) + 1:
+			var at := curve.sample_baked_with_rotation(minf(length, float(k)))
+			min_cap = minf(min_cap, _world._traffic.capsule_gap(at.origin, at.get_rotation(), bus.position, bus.rotation, car.body_half_length() - 8.0, bus.body_half_length() - 8.0))
+		rescue_capsule_ok = min_cap >= HAIRPIN_BODY_FLOOR
+	_check(rescued_at >= _world._traffic.YIELD_AFTER - 0.1 and rescued_plan.has("start_progress") and rescue_capsule_ok, "Car held by spacing before its STOP line gets an early capsule-clear rescue exit (at %.2f s, start_progress %s, cap_ok %s)" % [rescued_at, str(rescued_plan.has("start_progress")), str(rescue_capsule_ok)])
+	# 2. If the spacing obstacle disappears after STOP_SECONDS but before _free_exit adopts an exit,
+	#    the car must STILL stop at the line for STOP_SECONDS before entering the junction.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, stop_data)
+	_world._traffic.set_process(false)
+	var b2: Node2D = _world._cars[0]
+	var c2: Node2D = _world._cars[1]
+	b2.stopped = false
+	c2.stopped = false
+	_world._traffic.adopt_network()
+	var net2 = _world._roads.network
+	var ed2: Dictionary = net2.edges[c2.edge]
+	var n2: int = ed2.to if c2.direction > 0 else ed2.from
+	var stop_pos2: float = ed2.length - _world._traffic._trim(c2.edge, n2)
+	for frame in roundi(1.3 * 60.0): _world._traffic.step(1.0 / 60.0)
+	var pre_done: bool = c2.stop_done
+	_world._cars.erase(b2)
+	b2.queue_free()
+	var entered_at := -1.0
+	var stood_at_line := 0.0
+	for frame in 4 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if c2.turn.is_empty() and stop_pos2 - c2.progress <= 0.5 and c2.speed <= 0.01: stood_at_line += 1.0 / 60.0
+		if not c2.turn.is_empty():
+			entered_at = frame / 60.0
+			break
+	_check(not pre_done and entered_at >= 0.0 and stood_at_line >= _world._traffic.STOP_SECONDS - 0.1, "Car released from spacing before rescue still stops at the STOP line (pre_done %s, stood %.2f s, entered %.2f s)" % [str(pre_done), stood_at_line, entered_at])
+	# 3. Free approach to a STOP sign never passes the line without waiting STOP_SECONDS.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
+	_world._traffic.adopt_network()
+	var snode := -1
+	for n in _world._roads.network.nodes.size():
+		if _world._roads.network.nodes[n].ports.size() == 4: snode = n
+	_world._roads.apply_sign(snode, "stop")
+	var scar := _junction_car(1, 200.0, 1, "car", 1)
+	scar.stopped = false
+	_world._traffic.adopt_network()
+	var snet = _world._roads.network
+	var sed: Dictionary = snet.edges[scar.edge]
+	var sline: float = sed.length - _world._traffic._trim(scar.edge, snode)
+	var line_wait := 0.0
+	var passed := false
+	for frame in 6 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if scar.turn.is_empty() and sline - scar.progress <= 0.5 and scar.speed <= 0.01: line_wait += 1.0 / 60.0
+		if not scar.turn.is_empty():
+			passed = true
+			break
+	_check(passed and line_wait >= _world._traffic.STOP_SECONDS - 0.1, "Car on a free STOP approach waits STOP_SECONDS at the line before entering (passed %s, waited %.2f s)" % [str(passed), line_wait])
+	# 4. A car held by a leader (not spacing) before a STOP line never skips the STOP.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
+	_world._traffic.adopt_network()
+	var lnode := -1
+	for n in _world._roads.network.nodes.size():
+		if _world._roads.network.nodes[n].ports.size() == 4: lnode = n
+	_world._roads.apply_sign(lnode, "stop")
+	var lfront := _junction_car(1, 240.0, 1, "car", 1)
+	var lback := _junction_car(1, 190.0, 1, "car", 2)
+	lfront.stopped = true
+	lback.stopped = false
+	_world._traffic.adopt_network()
+	for frame in 4 * 60: _world._traffic.step(1.0 / 60.0)
+	_check(not lback.stop_done and lback.turn.is_empty(), "Car held by a leader before a STOP line is never rescued early (stop_done %s)" % str(lback.stop_done))
 
 
 ## Drives two vehicles for `seconds` and reports how far each went, the smallest capsule gap

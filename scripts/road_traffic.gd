@@ -134,6 +134,9 @@ var _pass_pairs: Array = []
 var _pass_partner: Dictionary = {}
 var _block_target: Dictionary = {}
 var _block_since: Dictionary = {}
+## Cars continuously held by vehicle spacing 0.5..16 px before an uncompleted
+## STOP line (car -> _sim_time); empty in ordinary traffic.
+var _spacing_stop_since: Dictionary = {}
 ## Live traffic light controllers by junction node (see sync_signals):
 ## {"phase", "next_phase", "state", "elapsed", "conflict_wait", "key"}.
 ## Empty while no junction carries signals, so signaling costs one check.
@@ -1284,6 +1287,7 @@ func _clear_block(car: Node2D) -> void:
 	if not _block_target.is_empty():
 		_block_target.erase(car)
 		_block_since.erase(car)
+	if not _spacing_stop_since.is_empty(): _spacing_stop_since.erase(car)
 
 
 func _record_block(car: Node2D, other: Node2D) -> void:
@@ -1319,9 +1323,18 @@ func _update_non_turn_block(car: Node2D, node: int, trim: float, stop: float, li
 	if (limit >= 0.0 and limit <= maxf(rem_to_line, 8.0) + 0.5) or (not bus_stop.is_empty() and float(bus_stop.distance) <= rem_to_line + 0.5):
 		_clear_block(car)
 		return
-	if _signal_not_green(car, node) or _stop_pending_here(car, node):
+	if _signal_not_green(car, node):
 		_clear_block(car)
 		return
+	if _stop_pending_here(car, node):
+		if not _block_target.is_empty():
+			_block_target.erase(car)
+			_block_since.erase(car)
+		if rem_to_line > 0.5 and rem_to_line <= 16.0 and sole_blocker != null and is_instance_valid(sole_blocker) and sole_blocker != car and not _detached(sole_blocker):
+			if not _spacing_stop_since.has(car): _spacing_stop_since[car] = _sim_time
+		elif not _spacing_stop_since.is_empty(): _spacing_stop_since.erase(car)
+		return
+	if not _spacing_stop_since.is_empty(): _spacing_stop_since.erase(car)
 	if sole_blocker == null and hold == HOLD_OWNED and owner != null and owner != car and car.progress + distance >= stop - 0.001:
 		sole_blocker = owner
 	_record_block(car, sole_blocker)
@@ -1740,29 +1753,38 @@ func _free_exit(car: Node2D) -> void:
 	var stop: float = edge.length - trim
 	var before_line: bool = car.progress < stop - 0.001
 	var early: bool = car.progress < stop - 0.51
+	var spacing_stop_ok := false
 	if early:
 		if not car.waiting or car.wait_seconds < YIELD_AFTER or car.progress < edge.length - _approach_reach(trim) or stop - car.progress > 16.0: return
 		var sign = _sign_at(node)
 		var lane_key: int = car.edge * 2 + (1 if car.direction > 0 else 0)
-		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done: return
+		if sign != null and sign.stop and not sign.keys.has(lane_key) and not car.stop_done:
+			# Held by vehicle spacing before the STOP line for at least STOP_SECONDS:
+			# may take a clear early rescue exit, without clearing stop_done until adopted.
+			spacing_stop_ok = _spacing_stop_since.has(car) and _sim_time - float(_spacing_stop_since[car]) >= STOP_SECONDS - 0.0001
+			if not spacing_stop_ok: return
 	if before_line:
 		if not _leader(car).is_empty(): return
 		if not _pedestrian_by_road.is_empty() and _pedestrian_limit(car, stop - car.progress + 1.0) >= 0.0: return
+		if _crossing_limit(car, stop - car.progress + 1.0) >= 0.0: return
 		trim = edge.length - car.progress
 	var owner = _owners.get(node)
 	var yielding: bool = owner != car
 	if yielding:
-		# A car already inside a tiny connector may block the reservation holder
-		# outside it. Let a waiting driver with a safe exit clear the junction.
-		# Never override an active turn, a deliberate stop or bus boarding.
-		if not is_instance_valid(owner) or owner not in world._cars or owner.stopped or not owner.turn.is_empty(): return
-		if not owner.waiting or owner.wait_seconds < YIELD_AFTER or car.wait_seconds < YIELD_AFTER: return
-		if owner.dwell_remaining > 0 or owner.loading_holds > 0: return
-		# At a junction with signs a side car takes over only after its STOP and
-		# when the rules let it go, unless it is what blocks the holder's turn.
-		var sign = _sign_at(node)
-		if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
-			if (sign.stop and not car.stop_done) or _right_of_way(car, node) == 1: return
+		if owner == null and spacing_stop_ok:
+			if _right_of_way(car, node) == 1: return
+		else:
+			# A car already inside a tiny connector may block the reservation holder
+			# outside it. Let a waiting driver with a safe exit clear the junction.
+			# Never override an active turn, a deliberate stop or bus boarding.
+			if not is_instance_valid(owner) or owner not in world._cars or owner.stopped or not owner.turn.is_empty(): return
+			if not owner.waiting or owner.wait_seconds < YIELD_AFTER or car.wait_seconds < YIELD_AFTER: return
+			if owner.dwell_remaining > 0 or owner.loading_holds > 0: return
+			# At a junction with signs a side car takes over only after its STOP and
+			# when the rules let it go, unless it is what blocks the holder's turn.
+			var sign = _sign_at(node)
+			if sign != null and not sign.keys.has(car.edge * 2 + (1 if car.direction > 0 else 0)) and not _blocks_plan(owner, car):
+				if (sign.stop and not car.stop_done and not spacing_stop_ok) or _right_of_way(car, node) == 1: return
 	# 0 = no plan adopted, 1 = adopted, 2 = the car's own drawn exit is blocked by a vehicle.
 	var try_ports := func(ports: Array, indexed: bool) -> int:
 		var result := 0
@@ -1787,6 +1809,9 @@ func _free_exit(car: Node2D) -> void:
 				if yielding:
 					_owners[node] = car
 					car.held_node = node
+				if spacing_stop_ok:
+					car.stop_done = true
+					_spacing_stop_since.erase(car)
 				if before_line: plan["start_progress"] = car.progress
 				car.plan = plan
 				return 1
@@ -1975,6 +2000,7 @@ func _forget_right_of_way(car: Node2D) -> void:
 	car.signal_side = 0
 	car.stop_since = -1.0
 	car.stop_done = false
+	if not _spacing_stop_since.is_empty(): _spacing_stop_since.erase(car)
 
 
 ## 0 when no vehicle comes to the junction from the car's right (or, when it turns
@@ -3355,6 +3381,7 @@ func adopt_network() -> void:
 	_pass_partner.clear()
 	_block_target.clear()
 	_block_since.clear()
+	_spacing_stop_since.clear()
 	# Junction node ids may change with the network: pedestrian demand
 	# keyed by node is dropped (a waiting figure re-registers within 0.15 s).
 	_ped_demand.clear()
