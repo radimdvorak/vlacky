@@ -11,7 +11,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -914,28 +914,39 @@ func _stopped_car_at_crossing() -> void:
 	_check(not judge._held_set(_world).has(waiting) and _has_code(judge.tick(_world, 1.0 / 60.0), "road_deadlock"), "Waiting before the railway for a car standing there of its own is a deadlock")
 
 
-## A stopped train can occupy a generated crossing whose arms the fixed-step
-## play harness does not animate. Its closure holds a queue in one lane.
-func _car_held_by_automatic_crossing() -> void:
+func _automatic_crossing_train(diagonal := false) -> Node2D:
 	await _fresh()
-	var traffic = _world._traffic
-	traffic.set_process(false)
+	_world._traffic.set_process(false)
 	_stroke([Vector2(200, 400), Vector2(1100, 400)])
+	var road := PackedVector2Array([Vector2(535, 100), Vector2(700, 900)]) if diagonal else PackedVector2Array([Vector2(600, 100), Vector2(600, 900)])
 	_world._roads.replace([
-		PackedVector2Array([Vector2(600, 100), Vector2(600, 900)]),
+		road,
 		PackedVector2Array([Vector2(670, 130), Vector2(670, 360)]),
 	])
-	traffic.adopt_network()
+	_world._traffic.adopt_network()
 	_tool(Action.TRAIN)
 	_stroke([Vector2(480, 400)])
-	var train = _world._trains[0]
+	var train: Node2D = _world._trains[0]
 	train.set_process(false)
 	train.park_at(400.0)
-	train.set_stopped(true)
-	var crossing: Dictionary = _world._roads.rail_crossings[0]
-	var gate = crossing.feature
+	var gate: Node2D = _world._roads.rail_crossings[0].feature
 	gate.set_process(false)
 	gate._process(0.0)
+	return train
+
+
+## A parked train holds a queue even when the fixed-step harness leaves the
+## arms unanimated. Release it with real train motion and a stepped gate.
+func _car_held_by_automatic_crossing() -> void:
+	await _release_automatic_crossing_queue(false)
+	await _release_automatic_crossing_queue(true)
+
+
+func _release_automatic_crossing_queue(stick_follower: bool) -> void:
+	var train: Node2D = await _automatic_crossing_train()
+	var traffic = _world._traffic
+	var crossing: Dictionary = _world._roads.rail_crossings[0]
+	var gate = crossing.feature
 	var last := _junction_car(0, 48.0, 1)
 	var follower := _junction_car(0, 99.0, 1)
 	var car := _junction_car(0, 150.0, 1)
@@ -954,21 +965,90 @@ func _car_held_by_automatic_crossing() -> void:
 	var jam_reports: Array = watch._reported.get(jammed.get_instance_id(), [])
 	_check(traffic._leader(jammed).get("car") == blocker and jammed.position.distance_to(gate.position) < 140.0 and jam_reports.has("road_deadlock") and jam_reports.has("car_stalled"), "An independent queue %.0f px from the occupied crossing still reports both findings (%s)" % [jammed.position.distance_to(gate.position), jam_reports])
 
-	# If the car remains stuck as the train leaves, its waiting once again
-	# counts immediately. No new grace period begins when the gate reopens.
-	var release_watch := Watch.new()
-	release_watch.tick(_world, 0.0)
-	train.park_at(800.0)
-	gate._process(1.0)
-	car.speed_scale = 0.0
-	_check(not traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) < 0.0, "The same automatic crossing reopens when the stopped train moves away")
-	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "The same car reports a deadlock immediately if it remains stuck after the gate opens")
-	car.speed_scale = 1.0
-	follower.speed_scale = 0.0
-	var before: Vector2 = car.position
-	_advance_cars(2.0)
-	release_watch.tick(_world, 1.0 / 60.0)
-	_check(car.position.distance_to(before) > 60.0 and follower.wait_seconds > Watch.DEADLOCK_LIMIT and release_watch._reported.get(follower.get_instance_id(), []).has("road_deadlock"), "A follower stuck after its lead drives away is reported")
+	gate._process(0.5)
+	train.set_stopped(false)
+	if stick_follower: last.speed_scale = 0.0
+	var lifting := false
+	var crossed := {}
+	var step := 1.0 / 60.0
+	for _frame in 12 * 60:
+		train._process(step)
+		gate._process(step)
+		traffic.step(step)
+		watch.tick(_world, step)
+		if not gate.approaching and gate.barrier > 0.01 and gate.barrier < 1.0: lifting = true
+		for queued in [car, follower, last]:
+			if queued.direction > 0 and queued.offset > crossing.roads[0].offset: crossed[queued] = true
+	_check(lifting and gate.barrier < 0.01 and crossed.has(car) and crossed.has(follower), "The train drives away, the barrier lifts in steps and the front two cars cross")
+	_check([car, follower, last].all(func(queued): return not watch._reported.has(queued.get_instance_id())), "The released queue produces no finding before any new wait reaches the limit")
+	if not stick_follower:
+		_check(crossed.has(last), "The whole queue drives off normally after the gate reopens")
+		return
+	var last_id: int = last.get_instance_id()
+	var first_report_wait := INF
+	# The original wait never reset for this car. Its first report must reflect
+	# a fresh wait of its own since the train was released.
+	for frame in range(12 * 60 + 1, 38 * 60):
+		traffic.step(step)
+		watch.tick(_world, step)
+		if watch._reported.get(last_id, []).has("road_deadlock"):
+			first_report_wait = frame * step
+			break
+	_check(absf(first_report_wait - Watch.DEADLOCK_LIMIT) <= step, "The stuck follower reports after %.2f s of its own wait following release" % first_report_wait)
+
+
+func _automatic_crossing_attribution() -> void:
+	var train: Node2D = await _automatic_crossing_train(true)
+	var traffic = _world._traffic
+	var crossing: Dictionary = _world._roads.rail_crossings[0]
+	var gate = crossing.feature
+	var block: Dictionary = traffic.blocks()[0]
+	var car := _junction_car(0, float(block.start) - Watch.STEP_PROBE * 0.25, 1)
+	var opposite := _junction_car(0, block.end, -1)
+	traffic.adopt_network()
+	for queued in [car, opposite]:
+		queued.waiting = true
+		queued.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+	var watch := Watch.new()
+	var entry: float = traffic._crossing_limit(car, Watch.STEP_PROBE)
+	_check(entry > 0.0 and entry <= Watch.STEP_PROBE and watch._occupied_automatic_gate(_world, car) == gate, "A car a fraction of a step short of the diagonal entry is attributed to the gate (%.6f px short)" % entry)
+	_check(watch._occupied_automatic_gate(_world, opposite) == gate and traffic._leader(opposite).is_empty(), "The opposite lane is attributed through its own entry")
+	opposite.direction = 1
+	opposite.offset = block.end + 70.0
+	traffic.bind_car(opposite)
+	opposite.pose()
+	_check(traffic._crossing_limit(opposite, 1.0) < 0.0 and watch._occupied_automatic_gate(_world, opposite) == null, "A car already past the crossing gets no rail excuse")
+
+	car.offset = block.start
+	traffic.bind_car(car)
+	car.pose()
+	train.set_stopped(false)
+	train.hold_for_loading()
+	train._process(1.0 / 60.0)
+	gate._process(0.0)
+	_check(not train.stopped and train.is_stopped() and traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) == 0.0 and watch._occupied_automatic_gate(_world, car) == null, "A train held on the crossing by the game gives no excuse")
+	train.release_loading()
+	train.set_stopped(true)
+	_check(watch._occupied_automatic_gate(_world, car) == gate, "A deliberately stopped train at the same position gives an excuse")
+
+	opposite.offset = block.end
+	traffic.bind_car(opposite)
+	opposite.pose()
+	_check(not traffic._block_exit_clear(block, car.direction, car) and watch._occupied_automatic_gate(_world, car) == null, "An occupied road exit independently denies entry to the root car")
+	_world._cars.erase(opposite)
+	opposite.queue_free()
+
+	var follower := _junction_car(0, car.offset - 39.0, 1)
+	traffic.bind_car(follower)
+	follower.pose()
+	follower.waiting = true
+	follower.wait_seconds = Watch.DEADLOCK_LIMIT + 1.0
+	_check(watch._held_set(_world, true).has(follower), "With a clear lane the diagonal root holds its follower")
+	for queued in [car, follower]:
+		traffic._pedestrian_by_road[queued.road] = [{"offset": queued.offset + queued.body_half_length() + 2.0, "half": 0.0, "closed": false}]
+		var rail_held: Dictionary = watch._held_set(_world, true)
+		_check(is_zero_approx(traffic._pedestrian_limit(queued, 1.0)) and not rail_held.has(queued) and (queued == car or rail_held.has(car)), "A zebra walker independently holds the %s" % ("root" if queued == car else "follower"))
+	traffic._pedestrian_by_road.clear()
 
 
 ## A stopped car in its turn that owns the node at a dead end keeps the car waiting at the line there;

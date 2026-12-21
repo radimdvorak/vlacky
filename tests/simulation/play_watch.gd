@@ -139,14 +139,15 @@ func tick(world, delta: float) -> Array:
 		# A car boxed in on an isolated stub cannot physically turn round, so its wait is not a fault.
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
 		var parked_queue: bool = active and held_by_child.has(car)
+		var rail_queue: bool = active and held_by_rail.has(car)
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
-		var rail_blocked: bool = railway_closed or held_by_rail.has(car)
+		var rail_blocked: bool = railway_closed or rail_queue
 		issues.append_array(_stall(car, id, active and not rail_blocked and not boxed, delta, parked_queue or behind_stopped))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
 		# The traffic may skip a frame (catch-up limit, a busy pointer): only the wait it really added counts.
-		if parked_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
+		if parked_queue or rail_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
 		held.y = car.wait_seconds
 		if held == Vector2.ZERO: _held_wait.erase(id)
 		else: _held_wait[id] = held
@@ -568,13 +569,16 @@ func _occupied_automatic_gate(world, car) -> Node2D:
 
 func _admission_gate(world, car) -> Node2D:
 	var traffic = world._traffic
-	if traffic._crossing_limit(car, STEP_PROBE) != 0.0 or not _rail_lane_available(world, car, traffic._leader(car).is_empty()): return null
+	var entry: float = traffic._crossing_limit(car, STEP_PROBE)
+	if entry < 0.0 or entry > STEP_PROBE or not _rail_lane_available(world, car, traffic._leader(car).is_empty()): return null
 	for block in traffic.blocks():
 		if block.road != car.road: continue
 		for crossing in block.crossings:
 			var gate: Node2D = crossing.feature
 			if not is_instance_valid(gate) or not gate.automatic_crossing: continue
-			if not world._trains.any(func(train): return traffic._train_spans(train, crossing)): continue
+			var occupying: Array = world._trains.filter(func(train): return is_instance_valid(train) and traffic._train_spans(train, crossing))
+			# is_stopped() also includes editing and loading holds.
+			if occupying.is_empty() or not occupying.all(func(train): return train.stopped and train._waiting_station == null and not train._end_waiting): continue
 			var original_memo = traffic._closed_memo
 			traffic._closed_memo = {gate: false}
 			var free := _lane_step_free(world, car)

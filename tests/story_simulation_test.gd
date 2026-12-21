@@ -557,9 +557,10 @@ func _undo_midwalk() -> void:
 	_check(_world._features.any(func(feature): return feature.kind == "garden"), "A garden is built while the figure walks")
 	_world._undo_last_track()
 	_check(not _world._features.any(func(feature): return feature.kind == "garden"), "Undo removes the garden")
-	# Redo before arriving at the playground makes a separate history entry.
+	# The figure's arrival adds another history entry, so redo while it is walking.
 	await _simulate(1.0)
 	_check(_figures().size() == 1 and is_instance_valid(person) and person in _world._cargo, "The figure is still in the world after undo")
+	_check(is_instance_valid(person) and person.is_moving(), "The figure is still walking before redo")
 	_world._redo_last_action()
 	_check(_world._features.any(func(feature): return feature.kind == "garden"), "Redo restores the garden")
 	await _simulate(30.0)
