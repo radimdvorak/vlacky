@@ -1241,6 +1241,44 @@ func _mutual_block_pass_through() -> void:
 	fc_t.forget_car(fc_bus)
 	var pair_clean: bool = fc_t._pass_pairs.is_empty() and fc_t._pass_partner.is_empty() and fc_t._pass_active.is_empty() and not fc_t._claim_cache.has(fc_bus) and not fc_t._claim_spare.has(fc_bus)
 	_check(single_edge_clean and pair_clean, "forget_car purges single-edge _targeted_by, STOP timers, cooldowns, active pairs, and claim caches (single %s, pair %s)" % [str(single_edge_clean), str(pair_clean)])
+	# 12. Round 5: a closed crossing 5 px ahead of a winner needing ~12 px to clear must veto
+	#     the pair while advancing via step(), and a crossing beyond that distance must allow it.
+	for cross_gap in [5.0, 25.0]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(200, 514), Vector2(1000, 514)])])
+		_tool(Action.TRACK)
+		_stroke([Vector2(620, 380), Vector2(620, 580)])
+		for crossing in _world._roads.rail_crossings: crossing.feature.barrier = 1.0
+		var r5_bus := _junction_car(0, 100.0, 1, "bus", 1)
+		var r5_car := _junction_car(1, 200.0, -1, "car", 2)
+		r5_bus.stopped = false
+		r5_car.stopped = false
+		_world._traffic.adopt_network()
+		var r5_t := _world._traffic
+		# Keep only the road-0 crossing block so r5_car on road 1 is never on_crossing.
+		r5_t._blocks = r5_t._blocks.filter(func(blk): return blk.road == 0)
+		r5_t._index_blocks = -1
+		var r5_entry := -1.0
+		for blk in r5_t._blocks:
+			if blk.road == 0: r5_entry = float(blk.start)
+		r5_bus.offset = r5_entry - cross_gap
+		r5_t.bind_car(r5_bus)
+		r5_bus.pose()
+		r5_car.offset = r5_entry - cross_gap + 33.0
+		r5_t.bind_car(r5_car)
+		r5_car.pose()
+		var r5_init_lim: float = r5_t._crossing_limit(r5_bus, 60.0)
+		var r5_init_reach: float = r5_t._pair_clear_reach(r5_bus, r5_car, 200.0)
+		var r5_init_gap: float = r5_t._car_gap(r5_bus.position, r5_bus.rotation, r5_car, r5_bus)
+		var r5_min_gap := r5_init_gap
+		for frame in roundi(4.0 * 60.0):
+			r5_t.step(1.0 / 60.0)
+			r5_min_gap = minf(r5_min_gap, r5_t._car_gap(r5_bus.position, r5_bus.rotation, r5_car, r5_bus))
+		if cross_gap < 10.0:
+			_check(r5_entry > 0.0 and r5_init_lim >= 4.5 and r5_init_lim <= 5.5 and r5_init_reach >= 11.5 and r5_t.pass_through_count == 0 and r5_t._pass_pairs.is_empty() and r5_min_gap >= r5_init_gap - 0.01, "A closed crossing 5 px ahead vetoes a pair needing ~12 px to clear (lim %.1f, reach %.1f, count %d, gap %.1f->%.1f)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count, r5_init_gap, r5_min_gap])
+		else:
+			_check(r5_entry > 0.0 and r5_init_lim > r5_init_reach and r5_t.pass_through_count >= 1, "A closed crossing beyond the clearing distance allows the pair to open (lim %.1f, reach %.1f, count %d)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count])
 
 
 ## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
