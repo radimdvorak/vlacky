@@ -10,10 +10,10 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _signal_aspect_lookup
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup
 	]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
-	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _signal_aspect_lookup]
+	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
@@ -26,10 +26,11 @@ func _run() -> void:
 ## removed and laid again (the set of linked edges is collected afresh in every step).
 func _free_fast_path_equivalence() -> void:
 	var results: Array = []
-	var seen := {"limited": 0, "linked": 0, "unlinked": 0}
+	var seen := {"limited": 0, "linked": 0, "unlinked": 0, "link_mismatches": 0}
 	for fast in [false, true]:
 		var node := await _tl_ped_scene()
 		_world._traffic.opt_free_fast_path = fast
+		_world._traffic.opt_crossing_queries = fast
 		_world._traffic._sim_time = 0.0
 		_tl_ped_west_zebra()
 		seed(31)
@@ -46,14 +47,64 @@ func _free_fast_path_equivalence() -> void:
 				else: seen.linked += int(not _world._roads.ped_signal_by_node.is_empty())
 			for i in 420:
 				traffic.step(lengths[i % lengths.size()])
-				if not fast and phase != 1:
+				if not fast:
+					# The zebra-link shortcut of _ped_signal_limit, asked both ways for every car, linked or not.
 					for car in _world._cars:
-						if car.turn.is_empty() and traffic._ped_signal_limit(car, true) >= 0.0: seen.limited += 1
-			var state: Array = _world._cars.map(func(car): return [car.position, car.rotation, car.speed, car.edge, car.progress, car.offset, car.junction_held, car.waiting, car.priority_since])
+						if not car.turn.is_empty(): continue
+						traffic.opt_crossing_queries = true
+						var shortcut: float = traffic._ped_signal_limit(car, true)
+						traffic.opt_crossing_queries = false
+						var full: float = traffic._ped_signal_limit(car, true)
+						seen.link_mismatches += int(shortcut != full)
+						seen.limited += int(full >= 0.0)
+			var state: Array = _world._cars.map(func(car): return _right_of_way_snapshot(car))
+			state.append(traffic._owners.keys().map(func(owner_node): return [owner_node, _world._cars.find(traffic._owners[owner_node])]))
 			state.append(traffic._signal_states.keys().map(func(key): return [traffic._signal_states[key].get("phase"), traffic._signal_states[key].get("state"), traffic._signal_states[key].get("elapsed")]))
 			results.append(state)
 	_check(results.size() == 6 and results.slice(0, 3) == results.slice(3, 6), "Skipping the checks of a free-flowing car leaves the traffic state exactly as the full checks do, also as the zebra link is removed and laid again")
-	_check(seen.linked == 2 and seen.unlinked == 1 and seen.limited > 0, "Fast-path test world links a zebra, loses and regains it, and a car is held before it (%d, %d, %d)" % [seen.linked, seen.unlinked, seen.limited])
+	_check(seen.linked == 2 and seen.unlinked == 1 and seen.limited > 0 and seen.link_mismatches == 0, "Fast-path test world links a zebra, loses and regains it, a car is held before it, and the link shortcut answers as the full test (%d, %d, %d, %d differences)" % [seen.linked, seen.unlinked, seen.limited, seen.link_mismatches])
+
+
+## Everything a car remembers about its right of way, its place and its junction reservation.
+func _right_of_way_snapshot(car) -> Array:
+	return [car.position, car.rotation, car.speed, car.edge, car.progress, car.offset, car.junction_held, car.waiting, car.priority_since, car.won_since, car.signal_side, car.held_node, car.stop_since, car.stop_done, car.wait_seconds, car.turn.get("distance", -1.0)]
+
+
+## The four stores of the fast path in _advance (a car far from the junction ahead has no hold: it
+## forgets junction_held, priority_since, won_since and signal_side) are the same as what the full
+## _junction_hold leaves, also for stale right-of-way state, and at the boundary of the reach.
+func _fast_path_stores_at_reach() -> void:
+	var seen := {"far_cleared": 0, "inside_kept": 0}
+	var results: Dictionary = {}
+	for fast in [false, true]:
+		for margin in [-30.0, -0.05, 0.05, 30.0]:
+			await _tl_ped_scene(false)
+			var traffic = _world._traffic
+			traffic.opt_free_fast_path = fast
+			traffic._sim_time = 10.0
+			var car = _spawn_road_car("car", 100.0, 1, 1.0, 0)
+			traffic.step(0.0001)
+			var edge: Dictionary = _world._roads.network.edges[car.edge]
+			var node: int = edge.to if car.direction > 0 else edge.from
+			var reach: float = maxf(traffic.PRIORITY_REACH, traffic._trim(car.edge, node) + 50.0)
+			# margin > 0: farther from the junction than the reach, so no hold
+			car.progress = edge.length - reach - margin
+			car.speed = 0.0
+			car.pose()
+			car.junction_held = true
+			car.priority_since = 3.0
+			car.won_since = 4.0
+			car.signal_side = 1
+			traffic.step(0.0001)
+			results[[fast, margin]] = _right_of_way_snapshot(car)
+			if fast and margin > 0.0:
+				_check(not car.junction_held and car.priority_since == -1.0 and car.won_since == -1.0 and car.signal_side == 0, "Beyond the reach (%+.2f) the fast path clears the four right-of-way stores" % margin)
+				seen.far_cleared += 1
+			if fast and margin < 0.0 and (car.priority_since >= 0.0 or car.junction_held or car.won_since >= 0.0 or car.signal_side != 0): seen.inside_kept += 1
+	var same := true
+	for margin in [-30.0, -0.05, 0.05, 30.0]: same = same and results[[false, margin]] == results[[true, margin]]
+	_check(same, "At and around the edge of the junction reach the fast path leaves the same right-of-way and reservation state as the full hold")
+	_check(seen.far_cleared == 2, "Both far margins were checked directly")
 
 
 ## signal_aspect answers one arm without the array of all arms: the same aspect as that array

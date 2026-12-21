@@ -2476,10 +2476,11 @@ func _traffic_index_equivalence() -> void:
 		state.append(train.get("_head"))
 		state.append(_world._roads.crossings.map(func(c): return c.feature.barrier))
 		results.append(state)
-		# The grid query of the spacing test answers as the scan for poses around every car,
-		# turning cars included.
+		# The grid query of the spacing test answers as the full scan of every car for poses around
+		# every car, turning cars included (the scan: no grid in use, so every car is a candidate).
 		var traffic = _world._traffic
 		traffic._build_spacing_grid()
+		traffic.idx_candidates = true
 		var rng := RandomNumberGenerator.new()
 		rng.seed = 9
 		for car in _world._cars:
@@ -2488,9 +2489,9 @@ func _traffic_index_equivalence() -> void:
 				var heading := rng.randf_range(-PI, PI)
 				var answers: Array = []
 				for grid in [true, false]:
-					traffic.idx_candidates = grid
+					traffic._using_spacing_grid = grid
 					answers.append(traffic.clear_cars(car, point, heading, traffic.GAP, car.position, car.rotation, true, k % 2 == 0, k % 3 == 0))
-				traffic.idx_candidates = indexed
+				traffic._using_spacing_grid = true
 				pose_probes += 1
 				pose_refused += int(not answers[0])
 				pose_mismatches += int(answers[0] != answers[1])
@@ -2611,9 +2612,10 @@ func _presence_cache_external_changes() -> void:
 	_check(held_on, "Presence test places a car on the crossing so the train is held back (not a vacuous comparison)")
 
 
-## The position cells and the zebra-link shortcut in front of the crossing searches must
-## answer exactly as the searches do without them, and follow every edit of the layout:
-## a second crossing, its removal, and a saved world loaded back.
+## The position cells in front of on_crossing and _crossing_obstacle must answer exactly as the
+## searches do without them, and follow every edit of the layout: a second crossing, its removal,
+## and a saved world loaded back. (The zebra-link shortcut of _ped_signal_limit, the other half of
+## opt_crossing_queries, is covered in play_roads `_free_fast_path_equivalence`.)
 func _crossing_query_shortcuts() -> void:
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -2671,7 +2673,9 @@ func _crossing_query_shortcuts() -> void:
 	train = _world._trains[0]
 	train.set_process(false)
 	car = _world._cars[0]
+	var before_restore: int = seen.on
 	probe.call("restoring a saved world", [650, 900])
+	_check(seen.on - before_restore == after_second - first_on, "The restored second crossing is occupied again (%d positions, as with both crossings before)" % (seen.on - before_restore))
 	_check(seen.mismatches == 0, "Crossing shortcuts answer as the full searches after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
 
 
@@ -2685,15 +2689,15 @@ func _static_geometry_memo() -> void:
 	var probe_car = Main.RoadCar.new()
 	probe_car.world = _world
 	var seen := {"straight": 0, "bent": 0, "probes": 0, "mismatches": 0, "trims": 0}
-	var compare := func(label: String) -> void:
+	var compare := func(label: String, steps := 40) -> void:
 		var network = _world._roads.network
 		for edge in network.edges.size():
 			var length: float = network.edges[edge].length
 			for direction in [1, -1]:
-				for k in 41:
+				for k in steps + 1:
 					probe_car.edge = edge
 					probe_car.direction = direction
-					probe_car.progress = length * k / 40.0
+					probe_car.progress = length * k / float(steps)
 					traffic.opt_static_memo = true
 					var memo: float = traffic._bend_speed(probe_car)
 					traffic.opt_static_memo = false
@@ -2736,6 +2740,21 @@ func _static_geometry_memo() -> void:
 	traffic._trim(0, 0)
 	traffic._bend_speed(probe_car)
 	compare.call("the first layout")
+	# A kink shorter than a unit: no whole-unit sample sees the vertical hop between offsets 140.25 and 140.5,
+	# yet a car at forward progress 84.5 looks at the lane 90.5 and 140.5 along the road and must slow down for it.
+	_world._roads.replace([PackedVector2Array([Vector2(100, 300), Vector2(240.25, 300), Vector2(240.25, 300.25), Vector2(240.5, 300.25), Vector2(500, 300.25)])])
+	traffic.adopt_network()
+	probe_car.edge = 0
+	probe_car.direction = 1
+	probe_car.progress = 84.5
+	traffic.opt_static_memo = true
+	var kink_memo: float = traffic._bend_speed(probe_car)
+	traffic.opt_static_memo = false
+	var kink_plain: float = traffic._bend_speed(probe_car)
+	traffic.opt_static_memo = true
+	_check(is_finite(kink_plain) and kink_memo == kink_plain, "A kink inside one unit of road still slows the car that looks ahead across it (%s against %s)" % [kink_memo, kink_plain])
+	compare.call("a sub-unit kink", 1600)
+
 	# The same edge numbers with other geometry: stale answers would show here.
 	_world._roads.replace([PackedVector2Array([Vector2(150, 300), Vector2(500, 300), Vector2(600, 420), Vector2(800, 330)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 600)]), PackedVector2Array([Vector2(190, 100), Vector2(190, 600)]), PackedVector2Array([Vector2(300, 520), Vector2(1000, 520)]), PackedVector2Array([Vector2(650, 380), Vector2(650, 700)])])
 	traffic.adopt_network()
@@ -3147,6 +3166,20 @@ func _traffic_broadphase() -> void:
 	other.turn_curve = Main.RoadCar.curve_from(PackedVector2Array([Vector2(900, 500), Vector2(750, 500), Vector2(650, 500), Vector2(500, 500)]))
 	_world._traffic._index_spacing_car(other)
 	_check(not _world._traffic._clear_cars(null, Vector2(600, 500), 0, 21, Vector2(600, 500), 0), "A distant turning car still reserves the path it will drive through")
+	# The same poses against the full scan of every car: the turning car's body is far outside the spacing
+	# radius of each pose, only its swept reservation can refuse one.
+	var reserved_equal := true
+	var refused := 0
+	for x in range(520, 880, 20):
+		for y in [470.0, 500.0, 530.0]:
+			var pose := Vector2(x, y)
+			var with_grid: bool = _world._traffic._clear_cars(null, pose, 0, 21, pose, 0)
+			_world._traffic._using_spacing_grid = false
+			var scanned: bool = _world._traffic._clear_cars(null, pose, 0, 21, pose, 0)
+			_world._traffic._using_spacing_grid = true
+			reserved_equal = reserved_equal and with_grid == scanned
+			refused += int(not with_grid and pose.distance_to(other.position) > 60.0)
+	_check(reserved_equal and refused > 5, "The grid query and the full scan agree on poses only a far turning car's reservation refuses (%d refused)" % refused)
 	other.turn = {}
 	other.kind = "bus"
 	other.position = Vector2(-96.1, -0.1)

@@ -561,9 +561,12 @@ func _bend_speed(car: Node2D) -> float:
 
 
 ## Whether no two points of the edge's lane differ in heading by the 0.02 radians below which
-## _corner_speed gives no limit: then _bend_speed is INF wherever the car is. The headings along
-## the road centre (sampled every unit and at the end) stay within a quarter of that of the first,
-## and a lane runs parallel to its road. Remembered until the network is rebuilt.
+## _corner_speed gives no limit: then _bend_speed is INF wherever the car is. A baked road point
+## carries its own heading and the heading between two of them runs between theirs, so the
+## headings at the edge's two ends (clipped, interpolated) and at every baked point inside it
+## bound the heading anywhere on the edge; all of them must stay within 0.005 radians of the
+## first, which leaves every pair of points under 0.02. A lane runs parallel to its road.
+## Remembered until the network is rebuilt.
 func _edge_straight(network, edge_id: int) -> bool:
 	if network.serial != _straight_serial:
 		_straight_serial = network.serial
@@ -573,11 +576,17 @@ func _edge_straight(network, edge_id: int) -> bool:
 	var edge: Dictionary = network.edges[edge_id]
 	var curve: Curve2D = network.curves[edge.road]
 	var first: float = curve.sample_baked_with_rotation(edge.start).get_rotation()
-	var straight := true
-	var at: float = edge.start
-	while at < edge.end and straight:
-		at = minf(edge.end, at + 1.0)
-		straight = absf(angle_difference(first, curve.sample_baked_with_rotation(at).get_rotation())) < 0.005
+	var straight := absf(angle_difference(first, curve.sample_baked_with_rotation(edge.end).get_rotation())) < 0.005
+	if straight:
+		var points := curve.get_baked_points()
+		var at := 0.0
+		for i in range(1, points.size()):
+			at += points[i].distance_to(points[i - 1])
+			if at <= edge.start: continue
+			if at >= edge.end: break
+			if absf(angle_difference(first, curve.sample_baked_with_rotation(at).get_rotation())) >= 0.005:
+				straight = false
+				break
 	_straight_edges[edge_id] = straight
 	return straight
 
