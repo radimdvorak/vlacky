@@ -67,5 +67,89 @@
     "note": "Round 4 fix for the iris-open stall: all telescope texture decodes (sun maps, planet set, ring, and the sky's hi-res Moon swap), the limb-overlay and Moon-silhouette generations and the faint-star catalog parse now run on worker threads. Loads kick when the Sun is selected in the atlas/atlas card or the day planetarium opens; materials fill in as loads land, discs stay hidden until their texture arrives, and the filter slide holds at the covered plate until HMI+limb+Moon are ready (never a blank disc). Planet content, the 304 detail rig and the solar disc rig build lazily (first planet open, 304 toggle, filter press); the shared quad mesh defers to first use; the Sun sphere runs 48x24 in the telescope. Final build commit 1cd3ab57, APK SHA-256 30b46154c84805d41297d2a7df41d0dbb61e848dd7c7b889bf12d7d27b133885, 140130435 bytes, provenance verified, -KeepInstalled (no uninstall, no pm clear). Diagnosis from PC timings + run data: sun_hmi.jpg JPEG decode dominates (43 ms of 73 ms PC total), then planet PNG set, limb overlay (33 ms PC), Moon silhouette (61 ms PC), faint catalog (30 ms PC), all synchronous on the open frame before. Intermediate final-build candidates on the same path measured iris-open peaks of 121.5 ms (a74e7d3a) and 104.6 ms (df9a6257) before the rig/display splits and the threaded Moon swap landed.",
     "solar_filter_first_press": {"whole_window": {"mean_ms": 38.2, "p95_ms": 43.8, "p99_ms": 52.7, "max_ms": 87.7, "frames": 1573, "frames_ge_40ms": 430, "duration_s": 60, "over_100_ms": 0}, "selection_window_max_ms": 87.7, "press_to_first_filtered_max_ms": 53.0, "press_t_s": 3.0, "filter_on_t_s": 4.0, "note": "Longest frame from Sun selection (scenario setup) through iris open (2.0 s) to first filtered frame (4.0 s) is 87.7 ms, inside the selection/iris window (0-3 s segment max); the press-to-filtered segment (3-5 s) peaks at 53.0 ms. Zero frames over 100 ms in the whole 60 s window (next largest 70.5 ms); down from 625.1 ms (round 3) via 121.5 and 104.6 ms intermediate builds. Segment maxima computed from the run's frame_times array."},
     "solar_eclipse_reused_apk": {"whole_window": {"mean_ms": 37.6, "p95_ms": 42.7, "p99_ms": 45.7, "max_ms": 54.6, "frames": 1595, "frames_ge_40ms": 442}, "note": "Same installed APK at commit a74e7d3a (-ReuseInstalled): eclipse button path (jump + first slide) whole-run max 54.6 ms; the eclipse setup completes before the measured window, so this bounds the in-window slide/detail frames, not the pre-window open. Not rerun on the final build (the split only removes work from this path)."}
+  },
+  "round5_cpu_jobs_a7": {
+    "measured_date": "2026-12-21",
+    "revision": "1493c62c4c6ce95af81fcb523d5f5f03bb1ba69f",
+    "apk_sha256": "8a5cc29d9e32b68dcf199f4328fcb735f58d281f7c463e739c96c040f063655e",
+    "provenance": "verified",
+    "note": "One run per scenario, same APK. All 12 telescope JPG/PNG entries match the source files byte for byte. The benchmark remains installed. The launcher verified the installed APK hash before reusing it for the eclipse.",
+    "method": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Compatibility with shader sky, hitch_gameplay near, stress fixture, 60 s per run in real time, probes on, clear weather, shadows off, guard level 2 (896?538). Day pins: 2026-06-21T10:00:00 and 2026-08-12T15:00:00. Both windows include the Sun-selection frame and the first drawn HMI frame. The eclipse button and its clock/phase jump are now inside that window; round 4 ran the eclipse tap before measurement.",
+    "apk_bytes": 142405148,
+    "godot": "4.7.2.stable.official.ed1daf0bf",
+    "solar_filter": {
+      "whole_window": {
+        "mean_ms": 38.136,
+        "p95_ms": 44.235,
+        "p99_ms": 54.52,
+        "max_ms": 76.575,
+        "frames": 1574,
+        "frames_ge_40_ms": 418,
+        "over_100_ms": 0,
+        "duration_s": 60.026
+      },
+      "selection_to_first_filtered": {
+        "mean_ms": 47.202,
+        "p95_ms": 56.741,
+        "p99_ms": 76.575,
+        "max_ms": 76.575,
+        "frames": 82,
+        "over_100_ms": 0,
+        "meets_100_ms_target": true
+      },
+      "first_filtered_t_s": 3.871,
+      "worst_frame": {
+        "t": 2.88,
+        "frame": 157.0,
+        "frame_ms": 76.575,
+        "before_ms": 6.218,
+        "update_ms": 39.015,
+        "render_ms": 31.342,
+        "draw_wait_ms": 70.253
+      },
+      "train_distance_world": 17935.05,
+      "car_distance_world": 99359.6,
+      "304_toggle_on_and_off_observed": true,
+      "iris_open_t_s": 2.0
+    },
+    "solar_eclipse": {
+      "whole_window": {
+        "mean_ms": 38.612,
+        "p95_ms": 43.962,
+        "p99_ms": 56.488,
+        "max_ms": 453.202,
+        "frames": 1554,
+        "frames_ge_40_ms": 450,
+        "over_100_ms": 1,
+        "duration_s": 60.003
+      },
+      "selection_to_first_filtered": {
+        "mean_ms": 59.392,
+        "p95_ms": 77.452,
+        "p99_ms": 453.202,
+        "max_ms": 453.202,
+        "frames": 59,
+        "over_100_ms": 1,
+        "meets_100_ms_target": false
+      },
+      "first_filtered_t_s": 3.504,
+      "worst_frame": {
+        "t": 2.498,
+        "frame": 139.0,
+        "frame_ms": 453.202,
+        "before_ms": 135.56,
+        "update_ms": 272.621,
+        "render_ms": 45.021,
+        "draw_wait_ms": 317.544
+      },
+      "train_distance_world": 17935.49,
+      "car_distance_world": 98924.64,
+      "304_toggle_on_and_off_observed": true,
+      "eclipse_press_t_s": 2.047,
+      "eclipse_jd_at_filter_reveal": 2461265.25044852,
+      "eclipse_silhouette_visible": true,
+      "post_jump_to_reveal_max_ms": 77.452,
+      "note": "The 453.202 ms frame ends at 2.498 s, in the same frame as the day-to-evening transition following the eclipse tap at 2.047 s. The first filtered frame follows at 3.504 s. This is the only frame over 100 ms in the run. The trace does not isolate the costs of the clock/phase jump, the rig setup and the first main-thread texture upload on that frame."
+    }
   }
 }
