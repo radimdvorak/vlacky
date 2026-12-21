@@ -1168,16 +1168,25 @@ func _mutual_block_pass_through() -> void:
 	var p2a_far_limit: float = p2a_t._crossing_limit(p2a_car, p2a_stop - p2a_car.progress + 1.0)
 	p2a_t._update_non_turn_block(p2a_car, p2a_node, p2a_trim, p2a_stop, p2a_far_limit, 0.5, -1.0, -1.0, {}, p2a_t.HOLD_NONE, null, p2a_bus, true, false)
 	var kept_far_block: bool = p2a_t._blocks.size() >= 1 and p2a_far_limit > 0.0 and p2a_t._block_target.get(p2a_car) == p2a_bus and not p2a_car.stop_done
-	var far_not_vetoed: bool = not p2a_t._pair_rule_held(p2a_car, p2a_bus)
-	# Move the car cleanly before the closed crossing (at x=620, offset 420) so it lies strictly between car and bus.
-	p2a_car.offset = 340.0
+	var far_not_vetoed: bool = not p2a_t._pair_rule_held(p2a_car)
+	# Closed crossing ~30 px ahead while the blocker projects ~130 px ahead must NOT veto
+	# (car needs only a few px to separate and stops before the rails via _crossing_limit).
+	var p2a_block_entry: float = p2a_t._blocks[0].start
+	p2a_car.offset = p2a_block_entry - 30.0
 	p2a_t.bind_car(p2a_car)
 	p2a_car.pose()
-	p2a_bus.offset = 470.0
+	p2a_bus.offset = p2a_block_entry + 100.0
 	p2a_t.bind_car(p2a_bus)
 	p2a_bus.pose()
-	var near_vetoed: bool = p2a_t._pair_rule_held(p2a_car, p2a_bus)
-	_check(kept_far_block and far_not_vetoed and near_vetoed, "Downstream STOP (> 16 px) and crossing past the blocker allow tracking and recovery while a crossing before the blocker vetoes (kept %s, far_lim %.1f, far_ok %s, near_veto %s)" % [str(kept_far_block), p2a_far_limit, str(far_not_vetoed), str(near_vetoed)])
+	var mid_cross_limit: float = p2a_t._crossing_limit(p2a_car, 100.0)
+	var mid_not_vetoed: bool = mid_cross_limit > p2a_t.PASS_THROUGH_CLEAR_MOVE + 1.0 and not p2a_t._pair_rule_held(p2a_car)
+	# Crossing immediately ahead (within PASS_THROUGH_CLEAR_MOVE) MUST still veto.
+	p2a_car.offset = p2a_block_entry - 2.0
+	p2a_t.bind_car(p2a_car)
+	p2a_car.pose()
+	var near_lim: float = p2a_t._crossing_limit(p2a_car, 20.0)
+	var near_vetoed: bool = near_lim >= 0.0 and near_lim <= p2a_t.PASS_THROUGH_CLEAR_MOVE + 0.5 and p2a_t._pair_rule_held(p2a_car)
+	_check(kept_far_block and far_not_vetoed and mid_not_vetoed and near_vetoed, "Downstream STOP (> 16 px) and crossing beyond separation reach allow tracking and recovery while an immediate crossing vetoes (kept %s, far_ok %s, mid_lim %.1f mid_ok %s, near_lim %.1f near_veto %s)" % [str(kept_far_block), str(far_not_vetoed), mid_cross_limit, str(mid_not_vetoed), near_lim, str(near_vetoed)])
 	# 10. P2-B: a plan-conflict pair with body gap >= GAP + 16 stays open past frame 1 so the
 	#     stalled-winner fallback (PASS_THROUGH_WINNER_STALL) runs and excuses the yielder.
 	await _fresh()
@@ -1221,15 +1230,17 @@ func _mutual_block_pass_through() -> void:
 	fc_t._set_block_target(fc_car, fc_bus)
 	fc_t._spacing_stop_since[fc_car] = 1.0
 	fc_t._pass_cooldown[fc_t._pair_key(fc_car, fc_bus)] = {"until": 99.0, "count": 1}
+	fc_t._claim_cache[fc_bus] = {"dummy": true}
+	fc_t._claim_spare[fc_bus] = {"dummy": true}
 	fc_t.forget_car(fc_car)
 	var single_edge_clean: bool = fc_t._block_target.is_empty() and fc_t._targeted_by.is_empty() and fc_t._spacing_stop_since.is_empty() and fc_t._pass_cooldown.is_empty() and not fc_t._has_blocks
 	fc_t._pass_pairs.append({"a": fc_bus, "b": fc_car, "winner": fc_bus, "yielder": fc_car, "started": fc_t._sim_time, "last_time": fc_t._sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": fc_bus.position, "last_pos_b": fc_car.position, "yielder_excused": false, "winner_stall": 0.0})
 	fc_t._pass_active[fc_bus] = true
 	fc_t._pass_active[fc_car] = true
 	fc_t._pass_partner[fc_bus] = fc_car
-	fc_t.forget_car(fc_car)
-	var pair_clean: bool = fc_t._pass_pairs.is_empty() and fc_t._pass_partner.is_empty() and fc_t._pass_active.is_empty()
-	_check(single_edge_clean and pair_clean, "forget_car purges single-edge _targeted_by, STOP timers, cooldowns, and active pairs (single %s, pair %s)" % [str(single_edge_clean), str(pair_clean)])
+	fc_t.forget_car(fc_bus)
+	var pair_clean: bool = fc_t._pass_pairs.is_empty() and fc_t._pass_partner.is_empty() and fc_t._pass_active.is_empty() and not fc_t._claim_cache.has(fc_bus) and not fc_t._claim_spare.has(fc_bus)
+	_check(single_edge_clean and pair_clean, "forget_car purges single-edge _targeted_by, STOP timers, cooldowns, active pairs, and claim caches (single %s, pair %s)" % [str(single_edge_clean), str(pair_clean)])
 
 
 ## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
