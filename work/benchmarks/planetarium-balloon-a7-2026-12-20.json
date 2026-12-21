@@ -151,5 +151,74 @@
       "post_jump_to_reveal_max_ms": 77.452,
       "note": "The 453.202 ms frame ends at 2.498 s, in the same frame as the day-to-evening transition following the eclipse tap at 2.047 s. The first filtered frame follows at 3.504 s. This is the only frame over 100 ms in the run. The trace does not isolate the costs of the clock/phase jump, the rig setup and the first main-thread texture upload on that frame."
     }
+  },
+  "round5_review_followup_a7": {
+    "measured_date": "2026-12-21",
+    "revision": "dcec673ac4c26f6a720557f23c5165c2703d4e84",
+    "provenance": "verified",
+    "apk_sha256": "556290cb5141d6dbe79b8985f9680ffbe693025a4ec6ef65ed9fbc6d52422674",
+    "apk_bytes": 138549108,
+    "previous_round_apk_bytes": 142405148,
+    "apk_reduction_bytes": 3856040,
+    "export_verification": "All three solar source images match byte for byte. The nine planetary resources use ETC2 .ctex entries (3,102,636 bytes before ZIP compression), with no raw planetary PNG entries.",
+    "method": "One A7 run per scenario, same APK with verified installed hash for the second run. Compatibility with shader sky, near hitch_gameplay, stress fixture, real time, probes on, shadows off, clear weather, guard level 2 at 896?538. Solar day pin 2026-06-21T10:00:00 for 60 s. Jupiter night pin 2025-01-16T21:00:00 for 15 s.",
+    "pc_jupiter_smoke": {
+      "ctex_load_main_thread_ms": 2.444,
+      "max_tap_to_first_textured_frame_ms": 124.121,
+      "frames": 1
+    },
+    "estimated_gpu_texture_mib": {
+      "previous_planetary_set_rgba8": 23.5,
+      "on_demand_jupiter_etc2": 0.33,
+      "on_demand_moon_etc2": 1.33,
+      "on_demand_saturn_and_ring_etc2": 0.4,
+      "if_all_planetary_assets_are_visited_in_one_session_etc2": 2.96,
+      "previous_possible_planetary_plus_solar_rgba8": 36.0,
+      "solar_with_mipmaps_rgba8": 15.83,
+      "note": "Payload estimates from map dimensions and mip chains or the ETC2 entries. They exclude driver overhead. Planet textures are released on entry into the solar iris/filter path."
+    },
+    "solar_filter": {
+      "whole_window": {
+        "mean_ms": 37.98,
+        "p95_ms": 45.691,
+        "p99_ms": 55.952,
+        "max_ms": 77.806,
+        "frames": 1580,
+        "over_100_ms": 0
+      },
+      "train_distance_world": 17822.69,
+      "car_distance_world": 99140.76,
+      "selection_to_first_filtered": {
+        "max_ms": 77.806,
+        "mean_ms": 52.715,
+        "over_100_ms": 0,
+        "p95_ms": 73.104,
+        "p99_ms": 77.806,
+        "samples": 74
+      },
+      "meets_100_ms_target": true,
+      "304_toggle_on_and_off_observed": true
+    },
+    "telescope_jupiter": {
+      "whole_window": {
+        "mean_ms": 40.053,
+        "p95_ms": 56.136,
+        "p99_ms": 64.864,
+        "max_ms": 168.693,
+        "frames": 375,
+        "over_100_ms": 2
+      },
+      "train_distance_world": 1671.49,
+      "car_distance_world": 26879.01,
+      "tap_to_first_textured_disc": {
+        "frames": 1,
+        "max_ms": 168.693,
+        "ctex_load_main_thread_ms": 4.955,
+        "before_step_ms": 28.025,
+        "main_update_ms": 96.663,
+        "render_ms": 44.005
+      },
+      "note": "The cold disc is visible on the tap frame. The main-thread compressed texture load is under the roughly 50 ms budget; the whole tap frame still hitches."
+    }
   }
 }
