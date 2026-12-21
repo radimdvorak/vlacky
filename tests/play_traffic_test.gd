@@ -1,6 +1,8 @@
 extends "res://tests/play_suite_base.gd"
 const PersonLooks := preload("res://scripts/person_looks.gd")
 const Watch := preload("res://tests/simulation/play_watch.gd")
+## Capsule gap below which two vehicle bodies would overlap (two bodies of radius 8).
+const HAIRPIN_BODY_FLOOR := 16.0
 ## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
 
 func _run() -> void:
@@ -11,7 +13,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -24,6 +26,7 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -632,6 +635,67 @@ func _short_stub_bus_deadlock() -> void:
 		_check(longest_wait < 20.0, "Bus and car never stand locked at a junction with a stub shorter than the bus (choice %d, longest wait %.1f s)" % [choice, longest_wait])
 	_check(not bus_entered, "A bus never turns into a dead-end stub too short to turn round in clear of the junction")
 	_check(car_entered, "A car still turns into the short stub and back out of it")
+
+
+## RoadsStress seeds 202612211 and 202612193 (`car_stalled`): a bus at a junction and a car on a
+## different arm of a short hairpin, whose lanes pass close without a shared junction, stood
+## nose to nose at 21 px (`GAP`) for good. Either one's next pose closed the gap below `GAP`, and
+## neither one's turn plan was clear of the other's body. The fixtures are the two saved stalls
+## cut down to the roads, the two vehicles and the STOP sign (`hairpin_bus_car_lanes`: the bus
+## at the end of the hairpin, the car on the long road; `hairpin_bus_car_stop`: the car on the
+## hairpin held before a STOP line, the bus on a four-way junction). Both vehicles must get away
+## without their bodies ever overlapping; the arrival race over the same two roads must not
+## lock them either.
+func _hairpin_bus_car_mutual_block() -> void:
+	for name in ["hairpin_bus_car_lanes", "hairpin_bus_car_stop"]:
+		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/%s.json" % name))
+		await _fresh()
+		_world._traffic.set_process(false)
+		Main.WorldStore.restore(_world, data)
+		_world._traffic.set_process(false)
+		for vehicle in _world._cars: vehicle.stopped = false
+		var drive := _drive_pair(_world._cars[0], _world._cars[1], 25.0)
+		_check(drive.moved[0] > 100.0 and drive.moved[1] > 100.0, "Bus and car get away from the saved stall %s instead of standing nose to nose (moved %.0f and %.0f px in 25 s)" % [name, drive.moved[0], drive.moved[1]])
+		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR and drive.largest_step < 3.0, "Bus and car keep their bodies apart and move continuously while the saved stall %s clears (gap %.1f, step %.2f)" % [name, drive.smallest_gap, drive.largest_step])
+	var lanes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json"))
+	# Bus offset on the hairpin and car offset on the long road: arrivals that locked the pair on the base.
+	for race in [[2.0, 70.0], [2.0, 90.0], [6.0, 70.0], [10.0, 70.0], [18.0, 50.0]]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		Main.WorldStore.restore(_world, lanes)
+		_world._traffic.set_process(false)
+		for vehicle in _world._cars.duplicate():
+			_world._cars.erase(vehicle)
+			vehicle.queue_free()
+		var bus := _junction_car(1, race[0], 1, "bus", 1259211679)
+		var car := _junction_car(0, race[1], -1, "car", 452808975)
+		bus.stopped = false
+		car.stopped = false
+		_world._traffic.adopt_network()
+		var drive := _drive_pair(bus, car, 25.0)
+		_check(drive.still_at_end < 8.0, "Bus (hairpin offset %.0f) and car (offset %.0f) do not lock each other on arrival (both still %.1f s at the end)" % [race[0], race[1], drive.still_at_end])
+		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "Bus (hairpin offset %.0f) and car (offset %.0f) never overlap on arrival (smallest gap %.1f)" % [race[0], race[1], drive.smallest_gap])
+
+
+## Drives two vehicles for `seconds` and reports how far each went, the smallest capsule gap
+## between them, the longest single step and how long both had stood still at the end.
+func _drive_pair(first: Node2D, second: Node2D, seconds: float) -> Dictionary:
+	var moved := [0.0, 0.0]
+	var last := [first.position, second.position]
+	var still := [0.0, 0.0]
+	var smallest_gap := INF
+	var largest_step := 0.0
+	for frame in roundi(seconds * 60.0):
+		_world._traffic.step(1.0 / 60.0)
+		for i in 2:
+			var vehicle: Node2D = [first, second][i]
+			var step: float = vehicle.position.distance_to(last[i])
+			last[i] = vehicle.position
+			moved[i] += step
+			largest_step = maxf(largest_step, step)
+			still[i] = still[i] + 1.0 / 60.0 if step < 0.001 else 0.0
+		smallest_gap = minf(smallest_gap, _world._traffic._car_gap(first.position, first.rotation, second, first))
+	return {"moved": moved, "smallest_gap": smallest_gap, "largest_step": largest_step, "still_at_end": minf(still[0], still[1])}
 
 
 ## Town seed 202612083 (`road_deadlock`): a child stopped a car just past a dead end, and the next car
