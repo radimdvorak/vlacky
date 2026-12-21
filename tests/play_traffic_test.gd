@@ -11,7 +11,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -912,6 +912,50 @@ func _stopped_car_at_crossing() -> void:
 	blocker.speed_scale = 0.0
 	var judge := Watch.new()
 	_check(not judge._held_set(_world).has(waiting) and _has_code(judge.tick(_world, 1.0 / 60.0), "road_deadlock"), "Waiting before the railway for a car standing there of its own is a deadlock")
+
+
+## A stopped train can occupy a generated crossing whose arms the fixed-step
+## play harness does not animate. Its closure affects only the car it holds.
+func _car_held_by_automatic_crossing() -> void:
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	_stroke([Vector2(200, 400), Vector2(1100, 400)])
+	_world._roads.replace([
+		PackedVector2Array([Vector2(600, 100), Vector2(600, 900)]),
+		PackedVector2Array([Vector2(690, 130), Vector2(690, 350)]),
+	])
+	traffic.adopt_network()
+	_tool(Action.TRAIN)
+	_stroke([Vector2(480, 400)])
+	var train = _world._trains[0]
+	train.set_process(false)
+	train.park_at(400.0)
+	train.set_stopped(true)
+	var crossing: Dictionary = _world._roads.rail_crossings[0]
+	var gate = crossing.feature
+	gate.set_process(false)
+	gate._process(0.0)
+	var car := _junction_car(0, 150.0, 1)
+	var jammed := _junction_car(1, 180.0, 1)
+	jammed.speed_scale = 0.0
+	traffic.adopt_network()
+
+	var watch := Watch.new()
+	_watched_traffic(watch, 44.0)
+	_check(gate.automatic_crossing and gate not in _world._features and gate.barrier == 0.0 and train.is_stopped() and traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) == 0.0 and car.wait_seconds > Watch.STALL_LIMIT, "A stopped train holds the lead car at an automatic gate with unanimated arms")
+	var rail_reports: Array = watch._reported.get(car.get_instance_id(), [])
+	_check(rail_reports.is_empty(), "A car held by the automatic crossing has no traffic finding (%s)" % [rail_reports])
+	var jam_reports: Array = watch._reported.get(jammed.get_instance_id(), [])
+	_check(jammed.position.distance_to(gate.position) < 120.0 and jam_reports.has("road_deadlock") and jam_reports.has("car_stalled"), "An independent jam near the occupied crossing still reports both findings (%s)" % [jam_reports])
+
+	# If the car remains stuck as the train leaves, its waiting once again
+	# counts immediately. No new grace period begins when the gate reopens.
+	train.park_at(800.0)
+	gate._process(1.0)
+	car.speed_scale = 0.0
+	_check(not traffic._train_spans(train, crossing) and traffic._crossing_limit(car, 1.0) < 0.0, "The same automatic crossing reopens when the stopped train moves away")
+	_check(_has_code(watch.tick(_world, 1.0 / 60.0), "road_deadlock"), "The same car reports a deadlock immediately if it remains stuck after the gate opens")
 
 
 ## A stopped car in its turn that owns the node at a dead end keeps the car waiting at the line there;

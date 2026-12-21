@@ -1,6 +1,6 @@
 extends RefCounted
 ## Live-play invariants. Every function returns issue dictionaries and never edits the world; only
-## `_clear_with_lifted` lifts some cars off the road for one traffic query and puts them straight back.
+## the traffic probes temporarily lift cars or override one automatic crossing's closure.
 const DEADLOCK_LIMIT := 35.0
 ## A vehicle that stays inside a STALL_RADIUS circle for STALL_LIMIT seconds of active driving is stuck,
 ## even when it keeps resetting its own wait (for example by oscillating in a hairpin).
@@ -139,7 +139,8 @@ func tick(world, delta: float) -> Array:
 		var boxed: bool = active and _boxed_in_isolated_stub(world, car)
 		var parked_queue: bool = active and held_by_child.has(car)
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
-		issues.append_array(_stall(car, id, active and not railway_closed and not boxed, delta, parked_queue or behind_stopped))
+		var rail_blocked: bool = railway_closed or (active and not boxed and _occupied_automatic_gate(world, car) != null)
+		issues.append_array(_stall(car, id, active and not rail_blocked and not boxed, delta, parked_queue or behind_stopped))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
@@ -150,7 +151,7 @@ func tick(world, delta: float) -> Array:
 		else: _held_wait[id] = held
 		if _reported.get(id, []).has("road_deadlock"): continue
 		var unexcused: float = car.wait_seconds - held.x
-		if active and unexcused > DEADLOCK_LIMIT and not railway_closed and not boxed and not parked_queue and not world._traffic._on_crossing(car):
+		if active and unexcused > DEADLOCK_LIMIT and not rail_blocked and not boxed and not parked_queue and not world._traffic._on_crossing(car):
 			_mark(id, "road_deadlock")
 			issues.append(_bad("road_deadlock", "An active road car has waited %.1f s without a railway block" % unexcused, false))
 	for item in world._cargo:
@@ -533,6 +534,44 @@ func _railway_closed(world) -> bool:
 	for feature in world._features:
 		if is_instance_valid(feature) and feature.kind == "crossing" and feature.barrier > BARRIER_CLOSED: return true
 	return false
+
+
+## Identify the automatic gate that alone denies this car entry to the railway.
+## The play step does not animate its arms. Use live rail occupancy and ask the
+## normal admission and lane checks with just this gate's closure removed.
+func _occupied_automatic_gate(world, car) -> Node2D:
+	var traffic = world._traffic
+	if not car.waiting or car.wait_seconds <= 0.0 or car.edge < 0 or car.edge >= world._roads.network.edges.size() or not car.turn.is_empty(): return null
+	if world._trains.is_empty() or traffic.blocks().is_empty(): return null
+	if car.speed_scale <= 0.0 or car.dwell_remaining > 0.0 or car.loading_holds > 0 or car.crossing_retreat: return null
+	var counters: Dictionary = Stats.snapshot()
+	var gate := _admission_gate(world, car)
+	Stats.restore(counters)
+	return gate
+
+
+func _admission_gate(world, car) -> Node2D:
+	var traffic = world._traffic
+	if traffic._crossing_limit(car, STEP_PROBE) != 0.0 or car.progress >= _turn_start(world, car) - STOP_TOLERANCE: return null
+	var walker: float = traffic._pedestrian_limit(car, 180.0)
+	if walker >= 0.0 and walker <= 0.5: return null
+	var zebra_signal: float = traffic._ped_signal_limit(car, traffic._leader(car).is_empty())
+	if zebra_signal >= 0.0 and zebra_signal <= 0.5: return null
+	if car.kind == "bus":
+		var stop: Dictionary = traffic._next_bus_stop(car)
+		if not stop.is_empty() and stop.distance <= STEP_PROBE: return null
+	for block in traffic.blocks():
+		if block.road != car.road: continue
+		for crossing in block.crossings:
+			var gate: Node2D = crossing.feature
+			if not is_instance_valid(gate) or not gate.automatic_crossing: continue
+			if not world._trains.any(func(train): return traffic._train_spans(train, crossing)): continue
+			var original_memo = traffic._closed_memo
+			traffic._closed_memo = {gate: false}
+			var free := _lane_step_free(world, car)
+			traffic._closed_memo = original_memo
+			if free: return gate
+	return null
 
 
 func _mark(id: int, code: String) -> void:
