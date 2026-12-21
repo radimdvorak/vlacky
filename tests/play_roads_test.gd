@@ -72,9 +72,12 @@ func _right_of_way_snapshot(car) -> Array:
 
 ## The four stores of the fast path in _advance (a car far from the junction ahead has no hold: it
 ## forgets junction_held, priority_since, won_since and signal_side) are the same as what the full
-## _junction_hold leaves, also for stale right-of-way state, and at the boundary of the reach.
+## _junction_hold leaves, also for stale right-of-way state, at the boundary of the reach and with
+## the junction reserved by another car standing at it: the car inside the reach must keep giving
+## way to it (its hold stays), the car beyond the reach does not feel it (its hold is cleared), and
+## both paths leave the reservation itself alone.
 func _fast_path_stores_at_reach() -> void:
-	var seen := {"far_cleared": 0, "inside_kept": 0}
+	var seen := {"far_cleared": 0, "inside_held": 0, "reservations": 0}
 	var results: Dictionary = {}
 	for fast in [false, true]:
 		for margin in [-30.0, -0.05, 0.05, 30.0]:
@@ -83,9 +86,22 @@ func _fast_path_stores_at_reach() -> void:
 			traffic.opt_free_fast_path = fast
 			traffic._sim_time = 10.0
 			var car = _spawn_road_car("car", 100.0, 1, 1.0, 0)
+			var other = _spawn_road_car("car", 700.0, -1, 1.0, 0)
 			traffic.step(0.0001)
-			var edge: Dictionary = _world._roads.network.edges[car.edge]
+			var network = _world._roads.network
+			var edge: Dictionary = network.edges[car.edge]
 			var node: int = edge.to if car.direction > 0 else edge.from
+			# The owner stands 20 units before the same junction on another of its roads.
+			for candidate in network.edges.size():
+				if candidate == car.edge: continue
+				var arm: Dictionary = network.edges[candidate]
+				if arm.to != node and arm.from != node: continue
+				other.edge = candidate
+				other.direction = 1 if arm.to == node else -1
+				other.progress = arm.length - 20.0
+				other.speed = 0.0
+				other.pose()
+				break
 			var reach: float = maxf(traffic.PRIORITY_REACH, traffic._trim(car.edge, node) + 50.0)
 			# margin > 0: farther from the junction than the reach, so no hold
 			car.progress = edge.length - reach - margin
@@ -95,16 +111,26 @@ func _fast_path_stores_at_reach() -> void:
 			car.priority_since = 3.0
 			car.won_since = 4.0
 			car.signal_side = 1
+			traffic._owners[node] = other
+			other.held_node = node
 			traffic.step(0.0001)
-			results[[fast, margin]] = _right_of_way_snapshot(car)
-			if fast and margin > 0.0:
+			var reserved: bool = traffic._owners.get(node) == other and other.held_node == node
+			seen.reservations += int(reserved)
+			_check(reserved and other.edge != car.edge, "The junction stays reserved by the car standing at it (fast %s, margin %+.2f)" % [fast, margin])
+			var snapshot: Array = _right_of_way_snapshot(car)
+			snapshot.append(_right_of_way_snapshot(other))
+			snapshot.append(traffic._owners.keys().map(func(owner_node): return [owner_node, _world._cars.find(traffic._owners[owner_node])]))
+			results[[fast, margin]] = snapshot
+			if margin > 0.0 and fast:
 				_check(not car.junction_held and car.priority_since == -1.0 and car.won_since == -1.0 and car.signal_side == 0, "Beyond the reach (%+.2f) the fast path clears the four right-of-way stores" % margin)
 				seen.far_cleared += 1
-			if fast and margin < 0.0 and (car.priority_since >= 0.0 or car.junction_held or car.won_since >= 0.0 or car.signal_side != 0): seen.inside_kept += 1
+			if margin < 0.0:
+				_check(car.junction_held, "Inside the reach (%+.2f) a car still gives way to the car that owns the junction (fast %s)" % [margin, fast])
+				seen.inside_held += int(car.junction_held)
 	var same := true
 	for margin in [-30.0, -0.05, 0.05, 30.0]: same = same and results[[false, margin]] == results[[true, margin]]
-	_check(same, "At and around the edge of the junction reach the fast path leaves the same right-of-way and reservation state as the full hold")
-	_check(seen.far_cleared == 2, "Both far margins were checked directly")
+	_check(same, "At and around the edge of the junction reach the fast path leaves the same right-of-way and reservation state as the full hold, with the junction reserved")
+	_check(seen.far_cleared == 2 and seen.inside_held == 4 and seen.reservations == 8, "Far margins, held cars inside the reach and every reservation were checked directly (%s)" % [seen])
 
 
 ## signal_aspect answers one arm without the array of all arms: the same aspect as that array

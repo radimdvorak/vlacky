@@ -560,13 +560,16 @@ func _bend_speed(car: Node2D) -> float:
 	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
 
 
-## Whether no two points of the edge's lane differ in heading by the 0.02 radians below which
-## _corner_speed gives no limit: then _bend_speed is INF wherever the car is. A baked road point
-## carries its own heading and the heading between two of them runs between theirs, so the
-## headings at the edge's two ends (clipped, interpolated) and at every baked point inside it
-## bound the heading anywhere on the edge; all of them must stay within 0.005 radians of the
-## first, which leaves every pair of points under 0.02. A lane runs parallel to its road.
-## Remembered until the network is rebuilt.
+## Whether the road along the edge is straight enough that _bend_speed is INF wherever the car is
+## (no two headings differ by the 0.02 radians below which _corner_speed gives no limit). The
+## answer is conservative by construction: it never relies on where a baked point lies exactly
+## (Godot sums the distance cache in float32, so offsets rebuilt here can be off), only on the
+## direction of every baked segment that starts within a generous pad around the edge and on
+## one more segment each side. A sampled heading is a blend of the directions of the segments
+## next to it, so when all of those stay within 0.0025 radians of one reference direction, any
+## two headings on the edge differ by under 0.005. Anything doubtful (a missing or very short
+## segment, a heading that strays) says "not straight", which falls back to the full
+## computation. Remembered until the network is rebuilt.
 func _edge_straight(network, edge_id: int) -> bool:
 	if network.serial != _straight_serial:
 		_straight_serial = network.serial
@@ -574,19 +577,35 @@ func _edge_straight(network, edge_id: int) -> bool:
 	var known = _straight_edges.get(edge_id)
 	if known != null: return known
 	var edge: Dictionary = network.edges[edge_id]
-	var curve: Curve2D = network.curves[edge.road]
-	var first: float = curve.sample_baked_with_rotation(edge.start).get_rotation()
-	var straight := absf(angle_difference(first, curve.sample_baked_with_rotation(edge.end).get_rotation())) < 0.005
+	var points := (network.curves[edge.road] as Curve2D).get_baked_points()
+	var straight: bool = points.size() >= 3 and edge.end > edge.start
 	if straight:
-		var points := curve.get_baked_points()
+		var pad: float = 32.0 + 0.01 * float(edge.end)
+		var low: float = edge.start - pad
+		var high: float = edge.end + pad
 		var at := 0.0
+		var from := 1
 		for i in range(1, points.size()):
 			at += points[i].distance_to(points[i - 1])
-			if at <= edge.start: continue
-			if at >= edge.end: break
-			if absf(angle_difference(first, curve.sample_baked_with_rotation(at).get_rotation())) >= 0.005:
+			if at >= low:
+				from = maxi(1, i - 1)
+				break
+		var reference := 0.0
+		at = 0.0
+		for i in range(1, points.size()):
+			var step := points[i] - points[i - 1]
+			var length := step.length()
+			var begins := at
+			at += length
+			if i < from: continue
+			if length < 0.05 or not is_finite(length):
 				straight = false
 				break
+			if i == from: reference = step.angle()
+			elif absf(angle_difference(reference, step.angle())) >= 0.0025:
+				straight = false
+				break
+			if begins > high: break
 	_straight_edges[edge_id] = straight
 	return straight
 

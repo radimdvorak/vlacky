@@ -2754,6 +2754,32 @@ func _static_geometry_memo() -> void:
 	traffic.opt_static_memo = true
 	_check(is_finite(kink_plain) and kink_memo == kink_plain, "A kink inside one unit of road still slows the car that looks ahead across it (%s against %s)" % [kink_memo, kink_plain])
 	compare.call("a sub-unit kink", 1600)
+	# A narrow spike far along a long edge: Godot's distance cache adds up in float32, so offsets rebuilt in
+	# double precision drift past it (vertical heading at offset 2048.0 against a rebuilt 2046.004 -> 2048.004).
+	# A car at forward progress 1992.0 looks at 1998 and 2048 and must slow down for it.
+	var spike := PackedVector2Array()
+	for i in 512: spike.append(Vector2(100.0 + 2.0 * i, 300.0))
+	spike.append(Vector2(1123.996, 300.0))
+	var lift := 0.0
+	for i in 512:
+		lift += 0.008
+		spike.append(Vector2(1123.996 + 2.0 * (i + 1), 300.0 + lift))
+	spike.append(Vector2(2147.996, 304.1))
+	spike.append(Vector2(2147.998, 304.1))
+	spike.append(Vector2(2600.0, 304.1))
+	spike.append(Vector2(3200.0, 304.1))
+	_world._roads.replace([spike])
+	traffic.adopt_network()
+	probe_car.edge = 0
+	probe_car.direction = 1
+	probe_car.progress = 1992.0
+	traffic.opt_static_memo = true
+	var spike_memo: float = traffic._bend_speed(probe_car)
+	traffic.opt_static_memo = false
+	var spike_plain: float = traffic._bend_speed(probe_car)
+	traffic.opt_static_memo = true
+	_check(is_finite(spike_plain) and spike_memo == spike_plain, "A narrow spike far along a long edge still slows the car that looks ahead across it (%s against %s)" % [spike_memo, spike_plain])
+	compare.call("a far spike", 1500)
 
 	# The same edge numbers with other geometry: stale answers would show here.
 	_world._roads.replace([PackedVector2Array([Vector2(150, 300), Vector2(500, 300), Vector2(600, 420), Vector2(800, 330)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 600)]), PackedVector2Array([Vector2(190, 100), Vector2(190, 600)]), PackedVector2Array([Vector2(300, 520), Vector2(1000, 520)]), PackedVector2Array([Vector2(650, 380), Vector2(650, 700)])])

@@ -37,7 +37,7 @@ foreach ($name in ($Scenario -join "," -split ",")) {
 	$segment = (Get-Content $resultFile -Raw | ConvertFrom-Json).segments[0]
 	[ordered]@{
 		tag = $Tag; scenario = $name; instr = $Instr; root = (Split-Path $Root -Leaf)
-		initial = $segment.initial; hashes = ($segment.hashes -join ","); cars = $segment.cars; moving = $segment.cars_moving
+		initial = $segment.initial; hashes = ($segment.hashes -join ","); cars = $segment.cars; edges = $segment.edges; straight_edges = $segment.straight_edges; moving = $segment.cars_moving
 		signal_changes = $segment.signal_changes; toggle_on = $segment.toggle_on_us_per_frame; toggle_off = $segment.toggle_off_us_per_frame; distance = $segment.car_distance; us_per_frame = $segment.traffic_us_per_frame
 	} | ConvertTo-Json -Compress
 }
