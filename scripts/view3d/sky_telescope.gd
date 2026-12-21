@@ -1906,6 +1906,10 @@ static func SkyExplorer_basis_dir(az_deg: float, el_deg: float) -> Vector3:
 func _place_frame() -> void:
 	if not _built:
 		return
+	# The real view (any target, incl. faint stars on an empty
+	# field) needs the planet content; the solar/shutter paths
+	# never reach this branch, so they stay light.
+	_ensure_planet_content()
 	var sky = _sky()
 	if sky == null or not active:
 		_hide_all()
