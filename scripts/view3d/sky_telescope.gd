@@ -577,10 +577,56 @@ func solar_detail_toggle_available() -> bool:
 
 ## Enters/leaves the 304 A big picture (filter already on - the
 ## toggle only exists inside the filtered view).
+## Lazy big-picture rig (304 A detail): camera-fixed sphere with
+## the red map plus soft off-limb glow. Built on first toggle,
+## not at solar open (round-4 perf).
+func _ensure_solar_detail() -> void:
+	if _solar_detail_root != null:
+		return
+	if _sphere_mesh == null:
+		_sphere_mesh = SphereMesh.new()
+		_sphere_mesh.radius = 1.0
+		_sphere_mesh.height = 2.0
+		_sphere_mesh.radial_segments = 64
+		_sphere_mesh.rings = 32
+	_solar_detail_root = Node3D.new()
+	_solar_detail_root.visible = false
+	_explorer._vm.view.camera.add_child(_solar_detail_root)
+	_solar_detail_disc = MeshInstance3D.new()
+	_solar_detail_disc.mesh = _sphere_mesh
+	_solar_detail_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_304_mat = StandardMaterial3D.new()
+	_solar_304_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_304_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+	_solar_304_mat.cull_mode = BaseMaterial3D.CULL_BACK
+	_solar_304_mat.albedo_texture = _solar_304_tex
+	_solar_304_mat.render_priority = 1
+	_solar_detail_disc.material_override = _solar_304_mat
+	_solar_detail_root.add_child(_solar_detail_disc)
+	_solar_glow_quad = MeshInstance3D.new()
+	_solar_glow_quad.mesh = _unit_quad_mesh()
+	_solar_glow_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_solar_glow_mat = StandardMaterial3D.new()
+	_solar_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_solar_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_solar_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_solar_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	_solar_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_solar_glow_mat.albedo_texture = _solar_glow_tex
+	_solar_glow_mat.render_priority = 0
+	_solar_glow_quad.material_override = _solar_glow_mat
+	_solar_detail_root.add_child(_solar_glow_quad)
+	# Warm the two detail materials over the next frames (the
+	# slide warm-up already passed their stages with null mats).
+	_solar_warm_stage = mini(_solar_warm_stage, 3)
+
+
 func toggle_solar_detail() -> void:
 	if not solar_detail_toggle_available() and not solar_detail_active:
 		return
 	solar_detail_active = not solar_detail_active
+	if solar_detail_active:
+		_ensure_solar_detail()
 	_refresh(true)
 	_explorer._overlay.queue_redraw()
 
@@ -1102,35 +1148,8 @@ func _ensure_built() -> void:
 	_solar_moon_disc.material_override = _solar_moon_mat
 	_solar_moon_disc.visible = false
 	add_child(_solar_moon_disc)
-	# Big-picture rig (304 A detail): a camera-fixed sphere with
-	# the red map plus a soft off-limb glow quad behind it.
-	_solar_detail_root = Node3D.new()
-	_solar_detail_root.visible = false
-	_explorer._vm.view.camera.add_child(_solar_detail_root)
-	_solar_detail_disc = MeshInstance3D.new()
-	_solar_detail_disc.mesh = _sphere_mesh
-	_solar_detail_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_solar_304_mat = StandardMaterial3D.new()
-	_solar_304_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_solar_304_mat.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
-	_solar_304_mat.cull_mode = BaseMaterial3D.CULL_BACK
-	_solar_304_mat.albedo_texture = _solar_304_tex
-	_solar_304_mat.render_priority = 1
-	_solar_detail_disc.material_override = _solar_304_mat
-	_solar_detail_root.add_child(_solar_detail_disc)
-	_solar_glow_quad = MeshInstance3D.new()
-	_solar_glow_quad.mesh = _unit_quad_mesh()
-	_solar_glow_quad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_solar_glow_mat = StandardMaterial3D.new()
-	_solar_glow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_solar_glow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_solar_glow_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	_solar_glow_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	_solar_glow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_solar_glow_mat.albedo_texture = _solar_glow_tex
-	_solar_glow_mat.render_priority = 0
-	_solar_glow_quad.material_override = _solar_glow_mat
-	_solar_detail_root.add_child(_solar_glow_quad)
+	# Big-picture rig (304 A detail) builds lazily on first
+	# toggle via _ensure_solar_detail - not on the open path.
 	# Warm-up dummies (see _solar_warm_stage): subpixel camera-child
 	# instances that draw each solar material once during the
 	# iris/slide frames, so its first real draw never stalls.
@@ -1628,6 +1647,8 @@ func prepare_aim(delta: float) -> void:
 	# filter is off (iris) or sliding, spread over the slide.
 	if target_id == "sun" and filter_state in ["off", "sliding"]:
 		_advance_solar_warmup()
+	elif target_id == "sun" and solar_detail_active and _solar_warm_stage < 5:
+		_advance_solar_warmup()
 	if target_id == "sun" and not _solar_sun_visible():
 		filter_state = "off"
 		_filter_slide = 0.0
@@ -2110,6 +2131,7 @@ static func _sun_rotation_basis(pole_world: Vector3, toward: Vector3, l0_deg: fl
 ## silhouette never appears here (it belongs to the filtered
 ## white-light view only).
 func _place_solar_detail(cam_basis: Basis) -> void:
+	_ensure_solar_detail()
 	if _solar_detail_root == null or _solar_detail_disc == null:
 		return
 	var sky = _sky()
