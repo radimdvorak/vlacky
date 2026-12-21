@@ -10,10 +10,10 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _signal_aspect_lookup
 	]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
-	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence]
+	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
@@ -54,6 +54,34 @@ func _free_fast_path_equivalence() -> void:
 			results.append(state)
 	_check(results.size() == 6 and results.slice(0, 3) == results.slice(3, 6), "Skipping the checks of a free-flowing car leaves the traffic state exactly as the full checks do, also as the zebra link is removed and laid again")
 	_check(seen.linked == 2 and seen.unlinked == 1 and seen.limited > 0, "Fast-path test world links a zebra, loses and regains it, and a car is held before it (%d, %d, %d)" % [seen.linked, seen.unlinked, seen.limited])
+
+
+## signal_aspect answers one arm without the array of all arms: the same aspect as that array
+## holds, for every controller state, phase and arm, and -1 beyond the arms and for an unknown junction.
+func _signal_aspect_lookup() -> void:
+	var node := await _tl_ped_scene()
+	var traffic = _world._traffic
+	var info: Dictionary = _world._roads.signal_nodes[node]
+	var st: Dictionary = traffic._signal_states[node]
+	var arms: int = info.arm_group.size()
+	var groups: int = info.groups.size()
+	var compared := 0
+	var differences := 0
+	var distinct := {}
+	for state in [TrafficLights.STATE_GREEN, TrafficLights.STATE_YELLOW, TrafficLights.STATE_ALL_RED, TrafficLights.STATE_RED_YELLOW, 9]:
+		for phase in groups:
+			for next_phase in groups:
+				st.state = state
+				st.phase = phase
+				st.next_phase = next_phase
+				var all: PackedInt32Array = traffic.signal_aspects_for(node)
+				for arm in range(-1, arms + 2):
+					var expected: int = all[arm] if arm >= 0 and arm < all.size() else -1
+					compared += 1
+					if traffic.signal_aspect(node, arm) != expected: differences += 1
+					distinct[expected] = true
+	_check(traffic.signal_aspect(node + 1000, 0) == -1 and traffic.signal_aspects_for(node + 1000).is_empty(), "An unknown junction has no aspect")
+	_check(compared > 100 and distinct.size() >= 4 and differences == 0, "signal_aspect equals the aspects array for every state, phase and arm (%d compared, %d aspects seen, %d differences)" % [compared, distinct.size(), differences])
 
 
 ## A loop touching a straight road at a 0° tangent (the layout of seed 202612043): its

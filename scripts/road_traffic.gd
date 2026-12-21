@@ -2151,6 +2151,20 @@ func _signal_aspects_calc(info: Dictionary, st: Dictionary) -> PackedInt32Array:
 	return result
 
 
+## The aspect of one arm of the group `group` for a controller state: what _signal_aspects_calc
+## puts at that arm, without making the array of all of them.
+func _arm_aspect(group: int, st: Dictionary) -> int:
+	var phase := int(st.get("phase", 0))
+	match int(st.get("state", TrafficLights.STATE_GREEN)):
+		TrafficLights.STATE_GREEN:
+			return TrafficLights.ASPECT_GREEN if group == phase else TrafficLights.ASPECT_RED
+		TrafficLights.STATE_YELLOW:
+			return TrafficLights.ASPECT_YELLOW if group == phase else TrafficLights.ASPECT_RED
+		TrafficLights.STATE_RED_YELLOW:
+			return TrafficLights.ASPECT_RED_YELLOW if group == int(st.get("next_phase", phase)) else TrafficLights.ASPECT_RED
+	return TrafficLights.ASPECT_RED
+
+
 ## The pedestrian greens of one junction: a linked zebra is green only
 ## while the junction runs a conflicting vehicle phase in STATE_GREEN;
 ## during its own group's phase and during every transition (yellow,
@@ -2550,9 +2564,11 @@ func signal_aspects_for(node: int) -> PackedInt32Array:
 
 ## The current aspect of one arm, or -1 for an unknown junction or arm.
 func signal_aspect(node: int, arm: int) -> int:
-	var aspects := signal_aspects_for(node)
-	if arm < 0 or arm >= aspects.size(): return -1
-	return aspects[arm]
+	var nodes := _signal_map()
+	if not nodes.has(node) or not _signal_states.has(node): return -1
+	var groups = nodes[node].arm_group
+	if arm < 0 or arm >= groups.size(): return -1
+	return _arm_aspect(groups[arm], _signal_states[node])
 
 
 ## Whether an arm currently belongs to the green group of its junction.
