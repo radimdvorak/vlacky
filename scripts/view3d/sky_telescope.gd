@@ -966,9 +966,9 @@ func _poll_gen_tasks() -> void:
 			var cat = _gen_holder.get("faint")
 			if cat != null:
 				_faint_catalog = cat
+				# Invalidate the built cone; the regular rebuild
+				# logic picks the catalog up on the next refresh.
 				_faint_built_vfov = 0.0
-				if active and _explorer != null:
-					_maybe_rebuild_faint(SkyExplorer_basis_dir(_explorer.az_deg, _explorer.el_deg), true)
 
 
 func _assign_texture(path: String, tex: Texture2D) -> void:
