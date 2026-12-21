@@ -19,12 +19,14 @@ enum { S_STEP, S_ADVANCE, S_LEADER, S_JUNCTION_HOLD, S_JUNCTION_STATE, S_RIGHT_O
 	S_PEDESTRIAN_LIMIT, S_PED_SIGNAL_LIMIT, S_CROSSING_LIMIT, S_ON_CROSSING, S_CLEAR_POSE, S_CLEAR_CARS, S_CLEAR_CARS_GRID, S_CROSSING_CLEAR, S_NEXT_BUS_STOP, S_TRIM,
 	S_UPDATE_LANE, S_TURN_BLOCKED, S_MANEUVER_CLEAR, S_ENTRY_RESERVED, S_TRY_PASS, S_FREE_EXIT, S_STEP_SIGNALS, S_SIGNAL_DEMAND, S_PUBLISH_SIGNAL, S_PRUNE_PED,
 	S_TAKE_SNAPSHOT, S_BUILD_GRID, S_BUILD_LEAD, S_PREPARE_PED, S_INDEX_SPACING, S_INDEX_LEAD,
-	S_IN_BLOCK, S_BLOCK_CLOSED, S_USES_CROSSING, S_CROSSING_OBSTACLE, S_BLOCK_EXIT_CLEAR, S_CLOSEST, S_INDEX_OK, S_SIGNAL_ASPECT, S_COUNT }
+	S_IN_BLOCK, S_BLOCK_CLOSED, S_USES_CROSSING, S_CROSSING_OBSTACLE, S_BLOCK_EXIT_CLEAR, S_CLOSEST, S_INDEX_OK, S_SIGNAL_ASPECT,
+	S_LANE_DEMAND, S_BLOCK_ENTRY_DEMAND, S_BEFORE_RED_BLOCK, S_LANE_REACH, S_SIGNAL_EXIT_INFO, S_INCOMING, S_COUNT }
 const SCOPE_NAMES: Array[String] = ["step", "_advance", "_leader", "_junction_hold", "_junction_state", "_right_of_way", "_signal_junction_state", "_plan", "_plan_speed", "_bend_speed", "_cruise_speed",
 	"_pedestrian_limit", "_ped_signal_limit", "_crossing_limit", "on_crossing", "clear_pose", "clear_cars", "_clear_cars_grid", "_crossing_clear", "_next_bus_stop", "_trim",
 	"_update_lane", "_turn_blocked", "_maneuver_clear", "_entry_reserved", "_try_pass", "_free_exit", "_step_signals", "_signal_demand", "_publish_signal", "_prune_ped_demand",
 	"_take_snapshot", "_build_spacing_grid", "_build_lead_index", "_prepare_pedestrian_blocks", "_index_spacing_car", "_index_lead_car",
-	"_in_block", "_block_closed", "_uses_crossing", "_crossing_obstacle", "_block_exit_clear", "_closest", "_index_ok", "signal_aspect"]
+	"_in_block", "_block_closed", "_uses_crossing", "_crossing_obstacle", "_block_exit_clear", "_closest", "_index_ok", "signal_aspect",
+	"_lane_demand", "_block_entry_demand", "_before_red_block", "_lane_reach", "_signal_exit_info", "_incoming"]
 
 ## What happened inside one `_advance` call (bit mask, reset per call).
 const EV_CRUISE := 1  ## reached the speed computation (no early return)
@@ -394,6 +396,54 @@ func signal_aspect(node: int, arm: int) -> int:
 	var t := Time.get_ticks_usec() if timed else 0
 	var result: int = super.signal_aspect(node, arm)
 	if timed: _us[S_SIGNAL_ASPECT] += Time.get_ticks_usec() - t
+	return result
+
+
+func _lane_demand(key: int) -> bool:
+	_c[S_LANE_DEMAND] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._lane_demand(key)
+	if timed: _us[S_LANE_DEMAND] += Time.get_ticks_usec() - t
+	return result
+
+
+func _block_entry_demand(key: int) -> bool:
+	_c[S_BLOCK_ENTRY_DEMAND] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._block_entry_demand(key)
+	if timed: _us[S_BLOCK_ENTRY_DEMAND] += Time.get_ticks_usec() - t
+	return result
+
+
+func _before_red_block(key: int, car: Node2D) -> bool:
+	_c[S_BEFORE_RED_BLOCK] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: bool = super._before_red_block(key, car)
+	if timed: _us[S_BEFORE_RED_BLOCK] += Time.get_ticks_usec() - t
+	return result
+
+
+func _lane_reach(key: int) -> float:
+	_c[S_LANE_REACH] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: float = super._lane_reach(key)
+	if timed: _us[S_LANE_REACH] += Time.get_ticks_usec() - t
+	return result
+
+
+func _signal_exit_info(block: Dictionary, direction: int) -> Dictionary:
+	_c[S_SIGNAL_EXIT_INFO] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: Dictionary = super._signal_exit_info(block, direction)
+	if timed: _us[S_SIGNAL_EXIT_INFO] += Time.get_ticks_usec() - t
+	return result
+
+
+func _incoming(key: int) -> Array:
+	_c[S_INCOMING] += 1
+	var t := Time.get_ticks_usec() if timed else 0
+	var result: Array = super._incoming(key)
+	if timed: _us[S_INCOMING] += Time.get_ticks_usec() - t
 	return result
 
 
