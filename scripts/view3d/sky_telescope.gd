@@ -196,6 +196,10 @@ var _prev_moon_multiplier := 1.0
 var _sky_suppression_applied := false
 var _built := false
 var _built_kind := ""
+## Planet/Moon content (discs, rings, dots, faint stars, detail
+## rig) builds lazily on the first planet open, not with the
+## solar rig - see _ensure_planet_content.
+var _planet_content_ready := false
 var _planet_shader: Shader
 var _ring_shader: Shader
 var _ring_tex: Texture2D
@@ -460,6 +464,8 @@ func open(target_override := "", field_override := -1.0) -> bool:
 	# The Sun must never be reachable as a telescope target by any
 	# unfiltered path; the solar path goes through open_solar().
 	target_id = "" if desired == "sun" else desired
+	if target_id in DISC_BODIES:
+		_ensure_planet_content()
 	filter_state = "off"
 	_filter_slide = 0.0
 	solar_detail_active = false
@@ -1028,75 +1034,11 @@ func _set_ring_texture(tex: Texture2D) -> void:
 func _ensure_built() -> void:
 	var sky = _sky()
 	_built_kind = str(sky.renderer_kind) if sky != null else "shader"
-	if _built_kind == "shader":
-		if _planet_shader == null:
-			_planet_shader = load(PLANET_SHADER_PATH) as Shader
-		if _ring_shader == null:
-			_ring_shader = load(RING_SHADER_PATH) as Shader
 	_quad_mesh = _unit_quad_mesh()
-	var disc_mesh := _disc_mesh()
-	var dot_tex := _dot_texture()
-	_kick_texture_load(RING_TEXTURE_PATH)
-	# Real-view planet discs (true angular size, textured).
-	for body in DISC_BODIES:
-		var inst := MeshInstance3D.new()
-		inst.mesh = disc_mesh
-		inst.top_level = true
-		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var mat := _planet_material(body, 1)
-		inst.material_override = mat
-		_disc_mats[body] = mat
-		if body == "moon":
-			# The sky sync-loads the same 2K Moon surface for its
-			# own disc during open(); _poll_texture_loads adopts
-			# it for this disc - never a second concurrent decode
-			# of the same file (that raced into null textures).
-			pass
-		else:
-			_kick_texture_load(TEXTURE_PATHS[body])
-		inst.visible = false
-		add_child(inst)
-		_discs[body] = inst
-	# Saturn rings: far half (priority 0) and near half (priority 2)
-	# around the priority-1 disc, so depth-less layering reads right.
-	_ring_far = _make_ring_instance(true, 0)
-	_ring_near = _make_ring_instance(false, 2)
-	# Galilean moon points (real view), drawn after the disc.
-	for i in 4:
-		var moon_inst := MeshInstance3D.new()
-		moon_inst.mesh = _quad_mesh
-		moon_inst.top_level = true
-		moon_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var dot_mat := _dot_material(dot_tex, 3)
-		dot_mat.albedo_color = Color(1.0, 0.98, 0.92, 0.95)
-		moon_inst.material_override = dot_mat
-		moon_inst.visible = false
-		add_child(moon_inst)
-		_moon_dots.append(moon_inst)
-	# Outer-planet points (real view), drawn after the true-size disc.
-	for obody in OUTER_BODIES:
-		var outer_inst := MeshInstance3D.new()
-		outer_inst.mesh = _quad_mesh
-		outer_inst.top_level = true
-		outer_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var outer_mat := _dot_material(dot_tex, 3)
-		var tint: Color = OUTER_DOT_TINTS[obody]
-		outer_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.95)
-		outer_inst.material_override = outer_mat
-		outer_inst.visible = false
-		add_child(outer_inst)
-		_outer_dots[obody] = outer_inst
-	# Faint stars to mag 8 (one merged mesh in J2000 coordinates,
-	# turned with the sky every frame; rebuilt on aim moves).
-	_faint_instance = MeshInstance3D.new()
-	_faint_instance.top_level = true
-	_faint_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_faint_material = _faint_star_material(dot_tex)
-	_faint_instance.material_override = _faint_material
-	_faint_instance.visible = false
-	add_child(_faint_instance)
-	if _faint_catalog == null:
-		_kick_faint_load()
+	# Planet discs/rings/dots/detail rig build lazily via
+	# _ensure_planet_content() on the first planet/Moon open, so
+	# a first solar open only builds the solar rig (round-4
+	# perf: the whole telescope build used to land in one frame).
 	# Filtered Sun (both renderer kinds): a textured sphere - the
 	# standard-material path on every device, so the PowerVR
 	# fallback and the shader sky draw the same sphere. The Moon
@@ -1208,6 +1150,90 @@ func _ensure_built() -> void:
 	_warm_quad.visible = false
 	_explorer._vm.view.camera.add_child(_warm_quad)
 	_solar_warm_stage = 0
+	_built = true
+	# Anything the preload already decoded lands now; the rest
+	# streams in over the following frames (_poll_texture_loads).
+	_poll_texture_loads()
+
+
+## Lazy planet/Moon content: real-view discs, rings, moon dots,
+## faint stars and the detail rig, built on the first planet open
+## (not with the solar rig, so a first solar open stays light).
+## Textures still stream in threaded via _poll_texture_loads.
+func _ensure_planet_content() -> void:
+	if _planet_content_ready:
+		return
+	_planet_content_ready = true
+	if _built_kind == "shader":
+		if _planet_shader == null:
+			_planet_shader = load(PLANET_SHADER_PATH) as Shader
+		if _ring_shader == null:
+			_ring_shader = load(RING_SHADER_PATH) as Shader
+	if _quad_mesh == null:
+		_quad_mesh = _unit_quad_mesh()
+	var disc_mesh := _disc_mesh()
+	var dot_tex := _dot_texture()
+	_kick_texture_load(RING_TEXTURE_PATH)
+	# Real-view planet discs (true angular size, textured).
+	for body in DISC_BODIES:
+		var inst := MeshInstance3D.new()
+		inst.mesh = disc_mesh
+		inst.top_level = true
+		inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := _planet_material(body, 1)
+		inst.material_override = mat
+		_disc_mats[body] = mat
+		if body == "moon":
+			# The sky sync-loads the same 2K Moon surface for its
+			# own disc during open(); _poll_texture_loads adopts
+			# it for this disc - never a second concurrent decode
+			# of the same file (that raced into null textures).
+			pass
+		else:
+			_kick_texture_load(TEXTURE_PATHS[body])
+		inst.visible = false
+		add_child(inst)
+		_discs[body] = inst
+	# Saturn rings: far half (priority 0) and near half (priority 2)
+	# around the priority-1 disc, so depth-less layering reads right.
+	_ring_far = _make_ring_instance(true, 0)
+	_ring_near = _make_ring_instance(false, 2)
+	# Galilean moon points (real view), drawn after the disc.
+	for i in 4:
+		var moon_inst := MeshInstance3D.new()
+		moon_inst.mesh = _quad_mesh
+		moon_inst.top_level = true
+		moon_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var dot_mat := _dot_material(dot_tex, 3)
+		dot_mat.albedo_color = Color(1.0, 0.98, 0.92, 0.95)
+		moon_inst.material_override = dot_mat
+		moon_inst.visible = false
+		add_child(moon_inst)
+		_moon_dots.append(moon_inst)
+	# Outer-planet points (real view), drawn after the true-size disc.
+	for obody in OUTER_BODIES:
+		var outer_inst := MeshInstance3D.new()
+		outer_inst.mesh = _quad_mesh
+		outer_inst.top_level = true
+		outer_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var outer_mat := _dot_material(dot_tex, 3)
+		var tint: Color = OUTER_DOT_TINTS[obody]
+		outer_mat.albedo_color = Color(tint.r, tint.g, tint.b, 0.95)
+		outer_inst.material_override = outer_mat
+		outer_inst.visible = false
+		add_child(outer_inst)
+		_outer_dots[obody] = outer_inst
+	# Faint stars to mag 8 (one merged mesh in J2000 coordinates,
+	# turned with the sky every frame; rebuilt on aim moves).
+	_faint_instance = MeshInstance3D.new()
+	_faint_instance.top_level = true
+	_faint_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_faint_material = _faint_star_material(dot_tex)
+	_faint_instance.material_override = _faint_material
+	_faint_instance.visible = false
+	add_child(_faint_instance)
+	if _faint_catalog == null:
+		_kick_faint_load()
 	# Detail rig: camera-fixed nodes placed in camera-local space
 	# every frame from the pose the explorer is about to apply.
 	_detail_root = Node3D.new()
@@ -1235,9 +1261,6 @@ func _ensure_built() -> void:
 		dm.visible = false
 		_detail_root.add_child(dm)
 		_detail_moons.append(dm)
-	_built = true
-	# Anything the preload already decoded lands now; the rest
-	# streams in over the following frames (_poll_texture_loads).
 	_poll_texture_loads()
 
 
@@ -1315,6 +1338,7 @@ func _teardown() -> void:
 	_gen_holder.clear()
 	_built = false
 	_built_kind = ""
+	_planet_content_ready = false
 
 
 func _exit_tree() -> void:
@@ -1840,6 +1864,8 @@ func _fresh_faint(found: Dictionary) -> Dictionary:
 ## brightness; then this frame's placement.
 func _refresh(force: bool) -> void:
 	_poll_texture_loads()
+	if target_id in DISC_BODIES:
+		_ensure_planet_content()
 	_refresh_msec = Time.get_ticks_msec()
 	var sky = _sky()
 	var state = _state()
@@ -2474,6 +2500,7 @@ func _detail_half_world() -> float:
 ## real sky shows them (projection of their true offsets through
 ## the camera basis, scaled to the enlarged disc).
 func _place_detail(cam_basis: Basis, sun_dir: Vector3) -> void:
+	_ensure_planet_content()
 	var ds: Dictionary = _eph_discs.get(detail_body, {})
 	var dir := _planet_dir(detail_body)
 	if ds.is_empty() or dir == Vector3.ZERO or not _disc_texture_ready(detail_body):
