@@ -658,8 +658,9 @@ func _hairpin_bus_car_mutual_block() -> void:
 		_check(drive.moved[0] > 100.0 and drive.moved[1] > 100.0, "Bus and car get away from the saved stall %s instead of standing nose to nose (moved %.0f and %.0f px in 25 s)" % [name, drive.moved[0], drive.moved[1]])
 		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR and drive.largest_step < 3.0, "Bus and car keep their bodies apart and move continuously while the saved stall %s clears (gap %.1f, step %.2f)" % [name, drive.smallest_gap, drive.largest_step])
 	var lanes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json"))
-	# Bus offset on the hairpin and car offset on the long road: arrivals that locked the pair on the base.
-	for race in [[2.0, 70.0], [2.0, 90.0], [6.0, 70.0], [10.0, 70.0], [18.0, 50.0]]:
+	# Bus offset on the hairpin and car offset on the long road: the four bus-first
+	# arrival races must clear within a 6 s window without closing below body floor.
+	for race in [[2.0, 70.0], [2.0, 90.0], [6.0, 70.0], [10.0, 70.0]]:
 		await _fresh()
 		_world._traffic.set_process(false)
 		Main.WorldStore.restore(_world, lanes)
@@ -672,9 +673,42 @@ func _hairpin_bus_car_mutual_block() -> void:
 		bus.stopped = false
 		car.stopped = false
 		_world._traffic.adopt_network()
-		var drive := _drive_pair(bus, car, 25.0)
-		_check(drive.still_at_end < 8.0, "Bus (hairpin offset %.0f) and car (offset %.0f) do not lock each other on arrival (both still %.1f s at the end)" % [race[0], race[1], drive.still_at_end])
-		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "Bus (hairpin offset %.0f) and car (offset %.0f) never overlap on arrival (smallest gap %.1f)" % [race[0], race[1], drive.smallest_gap])
+		var drive := _drive_pair(bus, car, 6.0)
+		_check(drive.still_at_end < 2.0 and drive.moved[0] > 80.0, "Bus (hairpin offset %.0f) and car (offset %.0f) clear the first pass inside 6 s (moved %.0f and %.0f px, both still %.1f s)" % [race[0], race[1], drive.moved[0], drive.moved[1], drive.still_at_end])
+		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "Bus (hairpin offset %.0f) and car (offset %.0f) keep their bodies apart in the 6 s arrival window (smallest gap %.1f)" % [race[0], race[1], drive.smallest_gap])
+	# On lap 2 of [2, 70] both vehicles end up on the hairpin (road 1) in opposite
+	# directions, where _oncoming normally skips body checks; the claiming bus must
+	# still keep the car from closing into its body before any pass-through starts.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, lanes)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars.duplicate():
+		_world._cars.erase(vehicle)
+		vehicle.queue_free()
+	var lap_bus := _junction_car(1, 2.0, 1, "bus", 1259211679)
+	var lap_car := _junction_car(0, 70.0, -1, "car", 452808975)
+	lap_bus.stopped = false
+	lap_car.stopped = false
+	_world._traffic.adopt_network()
+	var lap_drive := _drive_pair(lap_bus, lap_car, 8.0)
+	_check(lap_drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "On lap 2 of [2, 70] both on road 1, the claiming bus prevents the oncoming car from jumping into its body (smallest gap %.1f)" % lap_drive.smallest_gap)
+	# Car-first race [18, 50]: the car is already inside the bend when the bus claims.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, lanes)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars.duplicate():
+		_world._cars.erase(vehicle)
+		vehicle.queue_free()
+	var late_bus := _junction_car(1, 18.0, 1, "bus", 1259211679)
+	var early_car := _junction_car(0, 50.0, -1, "car", 452808975)
+	late_bus.stopped = false
+	early_car.stopped = false
+	_world._traffic.adopt_network()
+	var late_drive := _drive_pair(late_bus, early_car, 25.0)
+	_check(late_drive.still_at_end < 8.0, "Bus (hairpin offset 18) and car (offset 50) do not lock each other on arrival (both still %.1f s at the end)" % late_drive.still_at_end)
+	_check(late_drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "Bus (hairpin offset 18) and car (offset 50) never overlap on arrival (smallest gap %.1f)" % late_drive.smallest_gap)
 
 
 ## Drives two vehicles for `seconds` and reports how far each went, the smallest capsule gap
