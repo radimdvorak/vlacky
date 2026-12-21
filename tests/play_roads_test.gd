@@ -75,7 +75,7 @@ func _right_of_way_snapshot(car) -> Array:
 ## _junction_hold leaves, also for stale right-of-way state, at the boundary of the reach and with
 ## the junction reserved by another car standing at it: the car inside the reach must keep giving
 ## way to it (its hold stays), the car beyond the reach does not feel it (its hold is cleared), and
-## both paths leave the reservation itself alone.
+## both paths leave the reservation itself alone (the approaching car is advanced last).
 func _fast_path_stores_at_reach() -> void:
 	var seen := {"far_cleared": 0, "inside_held": 0, "reservations": 0}
 	var results: Dictionary = {}
@@ -113,6 +113,10 @@ func _fast_path_stores_at_reach() -> void:
 			car.signal_side = 1
 			traffic._owners[node] = other
 			other.held_node = node
+			# The owner is advanced first, so it cannot take the reservation back after the approaching
+			# car (the last one moved) has been through the fast path or the full hold.
+			_world._cars.erase(other)
+			_world._cars.insert(0, other)
 			traffic.step(0.0001)
 			var reserved: bool = traffic._owners.get(node) == other and other.held_node == node
 			seen.reservations += int(reserved)

@@ -145,12 +145,8 @@ var opt_crossing_queries := true
 ## position on its edge (see _advance); same answers either way.
 var opt_free_fast_path := true
 ## Geometry that depends only on the road network is looked up before it is worked out (see
-## _trim) or remembered per network rebuild (see _edge_straight); same answers either way.
+## _trim); same answers either way.
 var opt_static_memo := true
-## Whether an edge's lane never bends enough for _bend_speed to slow a car, by edge, for the
-## network serial in _straight_serial.
-var _straight_edges: Dictionary = {}
-var _straight_serial := -1
 ## Edges that carry a link of a pedestrian signal, collected once per step() (the
 ## layout cannot change inside one); only valid while _ped_link_edges_ready.
 var _ped_link_edges: Dictionary = {}
@@ -550,7 +546,6 @@ func _corner_speed(angle: float, length: float) -> float:
 func _bend_speed(car: Node2D) -> float:
 	var network = world._roads.network
 	if car.edge >= network.edges.size(): return INF
-	if opt_static_memo and _edge_straight(network, car.edge): return INF
 	var length: float = network.edges[car.edge].length
 	var from_at: float = car.progress + 6.0
 	var to_at: float = minf(length, car.progress + 56.0)
@@ -558,56 +553,6 @@ func _bend_speed(car: Node2D) -> float:
 	var first: Transform2D = network.lane_frame(car.edge, car.direction, from_at)
 	var second: Transform2D = network.lane_frame(car.edge, car.direction, to_at)
 	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
-
-
-## Whether the road along the edge is straight enough that _bend_speed is INF wherever the car is
-## (no two headings differ by the 0.02 radians below which _corner_speed gives no limit). The
-## answer is conservative by construction: it never relies on where a baked point lies exactly
-## (Godot sums the distance cache in float32, so offsets rebuilt here can be off), only on the
-## direction of every baked segment that starts within a generous pad around the edge and on
-## one more segment each side. A sampled heading is a blend of the directions of the segments
-## next to it, so when all of those stay within 0.0025 radians of one reference direction, any
-## two headings on the edge differ by under 0.005. Anything doubtful (a missing or very short
-## segment, a heading that strays) says "not straight", which falls back to the full
-## computation. Remembered until the network is rebuilt.
-func _edge_straight(network, edge_id: int) -> bool:
-	if network.serial != _straight_serial:
-		_straight_serial = network.serial
-		_straight_edges.clear()
-	var known = _straight_edges.get(edge_id)
-	if known != null: return known
-	var edge: Dictionary = network.edges[edge_id]
-	var points := (network.curves[edge.road] as Curve2D).get_baked_points()
-	var straight: bool = points.size() >= 3 and edge.end > edge.start
-	if straight:
-		var pad: float = 32.0 + 0.01 * float(edge.end)
-		var low: float = edge.start - pad
-		var high: float = edge.end + pad
-		var at := 0.0
-		var from := 1
-		for i in range(1, points.size()):
-			at += points[i].distance_to(points[i - 1])
-			if at >= low:
-				from = maxi(1, i - 1)
-				break
-		var reference := 0.0
-		at = 0.0
-		for i in range(1, points.size()):
-			var step := points[i] - points[i - 1]
-			var length := step.length()
-			var begins := at
-			at += length
-			if i < from: continue
-			if length < 0.05 or not is_finite(length):
-				straight = false
-				break
-			if i == from: reference = step.angle()
-			elif absf(angle_difference(reference, step.angle())) >= 0.0025:
-				straight = false
-				break
-			if begins > high: break
-	_straight_edges[edge_id] = straight
-	return straight
 
 
 ## The turn the car is driving through, by its sharpness.

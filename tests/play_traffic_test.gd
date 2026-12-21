@@ -2679,9 +2679,9 @@ func _crossing_query_shortcuts() -> void:
 	_check(seen.mismatches == 0, "Crossing shortcuts answer as the full searches after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
 
 
-## What the traffic remembers about the road network (junction trims, edges whose lane never bends
-## enough to slow a car) must give what it works out afresh, before and after the layout is edited
-## and a traffic light changes the trims.
+## What the traffic remembers about the road network (junction trims) must give what it works out
+## afresh, before and after the layout is edited and a traffic light changes the trims; and the
+## bend limit of awkward geometry (sub-unit kink, narrow spike, float32-flattened chords) stays.
 func _static_geometry_memo() -> void:
 	await _fresh()
 	var traffic = _world._traffic
@@ -2740,23 +2740,18 @@ func _static_geometry_memo() -> void:
 	traffic._trim(0, 0)
 	traffic._bend_speed(probe_car)
 	compare.call("the first layout")
-	# A kink shorter than a unit: no whole-unit sample sees the vertical hop between offsets 140.25 and 140.5,
-	# yet a car at forward progress 84.5 looks at the lane 90.5 and 140.5 along the road and must slow down for it.
+	# Bends the lane ahead sees but sampled shortcuts could miss (there is no shortcut now): _bend_speed itself must slow the car.
+	# A kink shorter than a unit: a car at forward progress 84.5 looks at the lane 90.5 and 140.5 along the road.
 	_world._roads.replace([PackedVector2Array([Vector2(100, 300), Vector2(240.25, 300), Vector2(240.25, 300.25), Vector2(240.5, 300.25), Vector2(500, 300.25)])])
 	traffic.adopt_network()
 	probe_car.edge = 0
 	probe_car.direction = 1
 	probe_car.progress = 84.5
-	traffic.opt_static_memo = true
-	var kink_memo: float = traffic._bend_speed(probe_car)
-	traffic.opt_static_memo = false
-	var kink_plain: float = traffic._bend_speed(probe_car)
-	traffic.opt_static_memo = true
-	_check(is_finite(kink_plain) and kink_memo == kink_plain, "A kink inside one unit of road still slows the car that looks ahead across it (%s against %s)" % [kink_memo, kink_plain])
+	var kink_speed: float = traffic._bend_speed(probe_car)
+	_check(is_finite(kink_speed) and kink_speed < 36.0, "A kink inside one unit of road slows the car that looks ahead across it (%s)" % kink_speed)
 	compare.call("a sub-unit kink", 1600)
-	# A narrow spike far along a long edge: Godot's distance cache adds up in float32, so offsets rebuilt in
-	# double precision drift past it (vertical heading at offset 2048.0 against a rebuilt 2046.004 -> 2048.004).
-	# A car at forward progress 1992.0 looks at 1998 and 2048 and must slow down for it.
+	# A narrow spike far along a long edge (vertical heading at float32 offset 2048.0): a car at forward
+	# progress 1992.0 looks at 1998 and 2048 and must slow down for it.
 	var spike := PackedVector2Array()
 	for i in 512: spike.append(Vector2(100.0 + 2.0 * i, 300.0))
 	spike.append(Vector2(1123.996, 300.0))
@@ -2773,13 +2768,23 @@ func _static_geometry_memo() -> void:
 	probe_car.edge = 0
 	probe_car.direction = 1
 	probe_car.progress = 1992.0
-	traffic.opt_static_memo = true
-	var spike_memo: float = traffic._bend_speed(probe_car)
-	traffic.opt_static_memo = false
-	var spike_plain: float = traffic._bend_speed(probe_car)
-	traffic.opt_static_memo = true
-	_check(is_finite(spike_plain) and spike_memo == spike_plain, "A narrow spike far along a long edge still slows the car that looks ahead across it (%s against %s)" % [spike_memo, spike_plain])
+	var spike_speed: float = traffic._bend_speed(probe_car)
+	_check(is_finite(spike_speed) and spike_speed < 36.0, "A narrow spike far along a long edge slows the car that looks ahead across it (%s)" % spike_speed)
 	compare.call("a far spike", 1500)
+	# Float32-flattened chords at a huge coordinate: the lane of the clipped edge bends where the baked chords look flat.
+	var huge := 67108864.0
+	_world._roads.replace([PackedVector2Array([Vector2(0, huge - 8.0), Vector2(169, huge), Vector2(225, huge)]), PackedVector2Array([Vector2(169, huge - 60.0), Vector2(169, huge), Vector2(169, huge + 60.0)])])
+	traffic.adopt_network()
+	var clipped := 0
+	for edge in _world._roads.network.edges.size():
+		for direction in [1, -1]:
+			probe_car.edge = edge
+			probe_car.direction = direction
+			probe_car.progress = 0.0
+			var plain_speed: float = traffic._bend_speed(probe_car)
+			clipped += int(is_finite(plain_speed))
+	_check(clipped == 2, "The clipped edge far from the origin, whose chords the float32 bake flattens, still gets its bend limit in both directions (%d of 2)" % clipped)
+	compare.call("a clipped edge far from the origin", 20)
 
 	# The same edge numbers with other geometry: stale answers would show here.
 	_world._roads.replace([PackedVector2Array([Vector2(150, 300), Vector2(500, 300), Vector2(600, 420), Vector2(800, 330)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 600)]), PackedVector2Array([Vector2(190, 100), Vector2(190, 600)]), PackedVector2Array([Vector2(300, 520), Vector2(1000, 520)]), PackedVector2Array([Vector2(650, 380), Vector2(650, 700)])])

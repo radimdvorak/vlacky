@@ -200,12 +200,6 @@ func _replay(segment: Dictionary) -> Dictionary:
 		total += value
 		if value >= 20.0: moving += 1
 	var out := {"kind": "replay", "instr": _instr_mode, "initial": initial, "hashes": hashes, "frames": frames, "traffic_and_drivers_ms": snappedf(spent / 1000.0, 0.01), "cars": cars.size(), "cars_moving": moving, "car_distance": snappedf(total, 0.1), "signal_changes": signal_changes, "traffic_us_per_frame": snappedf(float(traffic_us) / frames, 0.01)}
-	var net = _world._roads.network
-	var straight := 0
-	for edge_id in net.edges.size():
-		if traffic._edge_straight(net, edge_id): straight += 1
-	out.edges = net.edges.size()
-	out.straight_edges = straight
 	if toggle != "":
 		traffic.set(toggle, true)
 		out.toggle = toggle
