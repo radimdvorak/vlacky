@@ -219,6 +219,7 @@ func _turn_in() -> void:
 func _start_in(car, lot, slot: int) -> void:
 	var curve := _curve(car.position, car.rotation, lot, slot)
 	car.road = -1
+	world._traffic.forget_car(car)
 	car.stopped = true
 	car.speed = 0.0
 	car.edge = -1

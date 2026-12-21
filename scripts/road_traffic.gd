@@ -1410,12 +1410,11 @@ func _signal_not_green(car: Node2D, node: int) -> bool:
 	return signal_aspect(node, arm) != TrafficLights.ASPECT_GREEN
 
 
-func _rule_reach(car: Node2D, other: Node2D, move_dist: float, rem_to_line: float) -> float:
-	var reach := maxf(move_dist, 0.5)
+func _rule_reach(move_dist: float, rem_to_line: float) -> float:
+	# Bound reach to the movement needed on this car's own lane to separate
+	# (never the other vehicle's forward projection across a hairpin or road).
+	var reach := maxf(move_dist, PASS_THROUGH_CLEAR_MOVE)
 	if rem_to_line <= 0.5: reach = maxf(reach, 8.0)
-	if other != null and is_instance_valid(other):
-		var along := (other.position - car.position).dot(Vector2.from_angle(car.rotation))
-		if along > 0.0: reach = maxf(reach, along)
 	return reach + 0.5
 
 
@@ -1425,8 +1424,7 @@ func _update_non_turn_block(car: Node2D, node: int, trim: float, stop: float, li
 		_clear_block(car)
 		return
 	var rem_to_line := maxf(0.0, network.edges[car.edge].length - trim - car.progress)
-	var blocker: Node2D = sole_blocker if sole_blocker != null else (owner if hold == HOLD_OWNED and owner != null and owner != car and car.progress + distance >= stop - 0.001 else null)
-	var rule_reach := _rule_reach(car, blocker, distance, rem_to_line)
+	var rule_reach := _rule_reach(distance, rem_to_line)
 	if (pedestrian_limit >= 0.0 and pedestrian_limit <= rule_reach) or (ped_signal_limit >= 0.0 and ped_signal_limit <= rule_reach):
 		_clear_block(car)
 		return
@@ -1471,6 +1469,7 @@ func _update_non_turn_block(car: Node2D, node: int, trim: float, stop: float, li
 func forget_car(car: Node2D) -> void:
 	if car == null: return
 	_claim_cache.erase(car)
+	_claim_spare.erase(car)
 	for node in _owners.keys():
 		if _owners[node] == car: _owners.erase(node)
 	if _has_blocks:
@@ -1543,7 +1542,7 @@ func _refresh_pass_pairs() -> void:
 			var may_close_by_gap: bool = winner_moved >= PASS_THROUGH_CLEAR_MOVE or yielder_moved >= PASS_THROUGH_CLEAR_MOVE
 			if duration >= PASS_THROUGH_MAX_SECONDS:
 				reason = "cap"
-			elif may_close_by_gap and gap >= GAP and not _pair_turn_conflicts(a, b) and ((float(pair.moved_a) >= PASS_THROUGH_CLEAR_MOVE and float(pair.moved_b) >= PASS_THROUGH_CLEAR_MOVE) or gap >= GAP + 16.0):
+			elif may_close_by_gap and gap >= GAP and ((float(pair.moved_a) >= PASS_THROUGH_CLEAR_MOVE and float(pair.moved_b) >= PASS_THROUGH_CLEAR_MOVE) or gap >= GAP + 16.0) and not _pair_turn_conflicts(a, b):
 				reason = "clear"
 		if not reason.is_empty():
 			var elapsed := maxf(0.0, _sim_time - float(pair.started))
@@ -1596,7 +1595,7 @@ func _refresh_pass_pairs() -> void:
 		if not _pass_cooldown.is_empty():
 			var cd: Dictionary = _pass_cooldown.get(_pair_key(a, b), {})
 			if not cd.is_empty() and _sim_time < float(cd.until): continue
-		if _pair_rule_held(a, b) or _pair_rule_held(b, a): continue
+		if _pair_rule_held(a) or _pair_rule_held(b): continue
 		var winner := _pass_winner(a, b)
 		var yielder: Node2D = b if winner == a else a
 		_pass_pairs.append({"a": a, "b": b, "winner": winner, "yielder": yielder, "started": _sim_time, "last_time": _sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": a.position, "last_pos_b": b.position, "yielder_excused": false, "winner_stall": 0.0})
@@ -1608,7 +1607,7 @@ func _refresh_pass_pairs() -> void:
 		_clear_block(b)
 
 
-func _pair_rule_held(car: Node2D, other: Node2D = null) -> bool:
+func _pair_rule_held(car: Node2D) -> bool:
 	if not car.turn.is_empty() or car.edge < 0: return false
 	var network = world._roads.network
 	if car.edge >= network.edges.size(): return false
@@ -1620,7 +1619,7 @@ func _pair_rule_held(car: Node2D, other: Node2D = null) -> bool:
 	# Downstream STOP / red signals beyond early-rescue range (16 px) do not constrain
 	# an upstream mutual block; the car still obeys them once freed.
 	if rem_to_line <= 16.0 and (_signal_not_green(car, node) or _stop_pending_here(car, node)): return true
-	var rule_reach := _rule_reach(car, other, 0.0, rem_to_line)
+	var rule_reach := _rule_reach(0.0, rem_to_line)
 	if not _pedestrian_by_road.is_empty():
 		var ped := _pedestrian_limit(car, rule_reach + 0.5)
 		if ped >= 0.0 and ped <= rule_reach: return true
