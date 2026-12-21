@@ -1680,6 +1680,32 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	var moon_outer_a: float = moon_img.get_pixel(256 + int(1.08 * 256.0), 256).a if 256 + int(1.08 * 256.0) < 512 else 0.0
 	check.call(moon_centre_a > 0.99 and moon_inner_a > 0.99 and moon_outer_a < 0.01,
 		"Moon silhouette is a crisp disc (hard edge, not the soft dot)")
+	# Round-4 perf: opening never decodes synchronously. A fresh
+	# preload leaves the HMI map pending on the same frame, the
+	# slide cannot complete before it (and the limb/Moon
+	# generations) land, and the late result is identical.
+	tel_solar.close()
+	tel_solar._solar_tex = null
+	tel_solar._solar_limb_tex = null
+	tel_solar._limb_ready = false
+	tel_solar._solar_moon_tex = null
+	tel_solar._moon_tex_ready = false
+	tel_solar.preload_solar_textures()
+	check.call(tel_solar._tex_pending.has(tel_solar.SUN_HMI_PATH),
+		"Solar preload starts the threaded HMI decode (still pending same-frame)")
+	check.call(tel_solar.open_solar(true), "Solar path reopens while the threaded load is pending")
+	check.call(tel_solar.filter_state == "sliding" and tel_solar._solar_tex == null,
+		"No synchronous decode on open: HMI pending, iris still sliding")
+	for i in 120:
+		if tel_solar.filter_state == "on":
+			break
+		tel_solar.prepare_aim(0.2)
+		await runner.process_frame
+	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible
+			and tel_solar._solar_tex != null and tel_solar._limb_ready and tel_solar._moon_tex_ready,
+		"Late-arriving threaded load completes the slide (disc shows)")
+	check.call(tel_solar._solar_mat.albedo_texture == tel_solar._solar_tex,
+		"Filtered disc material carries the threaded HMI texture")
 	var eye_geo: Dictionary = tel_solar.eyepiece_geometry()
 	var toggle_dist: float = tel_solar.solar_toggle_rect().get_center().distance_to(eye_geo["center"])
 	check.call(toggle_dist > float(eye_geo["radius"]) * 0.98,
