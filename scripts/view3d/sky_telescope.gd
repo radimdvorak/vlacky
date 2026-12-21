@@ -2102,8 +2102,12 @@ func _place_solar(cam_basis: Basis, eye: Vector3) -> void:
 		return
 	var sun_dir: Vector3 = sky.sun_dir
 	var moon_dir: Vector3 = sky.moon_dir
-	if sun_dir.length_squared() < 0.000001:
+	# Until the threaded HMI decode lands (first open, or a
+	# renderer-switch rebuild mid-view) the disc stays hidden -
+	# never an untextured sphere.
+	if sun_dir.length_squared() < 0.000001 or _solar_tex == null:
 		_solar_disc.visible = false
+		_solar_limb.visible = false
 		_solar_moon_disc.visible = false
 		return
 	_ensure_ephemeris()

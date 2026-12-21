@@ -1766,10 +1766,11 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		sky_solar.snap_to(w.world_state)
 		await runner.process_frame
 		check.call(tel_solar.open_solar(true), "Solar view opens (%s renderer)" % kind)
-		for i in 40:
+		for i in 240:
 			if tel_solar.filter_state == "on":
 				break
-			tel_solar.prepare_aim(1.0)
+			tel_solar.prepare_aim(0.2)
+			await runner.process_frame
 		ex.update_camera(0.0)
 		check.call(sky_solar.solar_suppressed and not sky_solar.mesh_instance.visible,
 			"Sky dome/stars suppressed during the filtered view (%s)" % kind)
@@ -2166,12 +2167,18 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# the Sun disc shows again on the new renderer.
 	var kind_other := "standard" if str(sky_solar.renderer_kind) == "shader" else "shader"
 	check.call(tel_solar.open_solar(true), "Solar view open for the live switch check")
-	for i in 40:
+	for i in 240:
 		if tel_solar.filter_state == "on":
 			break
-		tel_solar.prepare_aim(1.0)
+		tel_solar.prepare_aim(0.2)
+		await runner.process_frame
 	sky_solar.set_renderer_kind(kind_other)
 	tel_solar._check_renderer()
+	for i in 240:
+		if tel_solar._solar_tex != null:
+			break
+		tel_solar.prepare_aim(0.2)
+		await runner.process_frame
 	ex.update_camera(0.0)
 	check.call(ex._telescope_on() and tel_solar.filter_state == "on" and tel_solar._solar_disc.visible and sky_solar.solar_suppressed,
 		"Live renderer switch keeps the filtered view on")

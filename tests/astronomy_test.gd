@@ -3096,6 +3096,14 @@ func _telescope_checks() -> void:
 	sky.set_renderer_kind("standard")
 	sky.refresh(_world.world_state, 0.0, true)
 	explorer.update_camera(0.0)
+	# Round-4 perf: disc textures decode threaded; wait for
+	# Jupiter's to land before asserting the textured sphere.
+	for i in 240:
+		if tel._disc_texture_ready("jupiter"):
+			break
+		tel.prepare_aim(0.2)
+		await process_frame
+	explorer.update_camera(0.0)
 	var _std_disc: MeshInstance3D = tel._discs["jupiter"]
 	_check(_std_disc.mesh is SphereMesh and _std_disc.visible and _std_disc.material_override is StandardMaterial3D \
 		and (_std_disc.material_override as StandardMaterial3D).albedo_texture != null, "Standard fallback draws Jupiter as a textured sphere, not a quad")
