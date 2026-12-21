@@ -1143,6 +1143,93 @@ func _mutual_block_pass_through() -> void:
 	_world._traffic.rebuild_crossing_blocks()
 	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
 	_check(cross_held and _world._traffic.pass_through_count >= 1, "A level crossing on the would-be pair prevents pass-through until cleared (held %s, count after %d)" % [str(cross_held), _world._traffic.pass_through_count])
+	# 9. P2-A: a downstream STOP (> 16 px away) and a closed crossing past the blocker do not veto
+	#    blocker tracking or pair recovery; a closed crossing before the blocker still does.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(1000, 200), Vector2(1000, 760)])])
+	_tool(Action.TRACK)
+	_stroke([Vector2(620, 380), Vector2(620, 580)])
+	_world._traffic.adopt_network()
+	var p2a_node := -1
+	for n in _world._roads.network.nodes.size():
+		if _world._roads.network.nodes[n].ports.size() >= 3: p2a_node = n
+	_world._roads.apply_sign(p2a_node, "stop")
+	for crossing in _world._roads.rail_crossings: crossing.feature.barrier = 1.0
+	var p2a_car := _junction_car(0, 280.0, 1, "car", 1)
+	var p2a_bus := _junction_car(0, 320.0, 1, "bus", 2)
+	p2a_car.stopped = false
+	p2a_bus.stopped = false
+	_world._traffic.adopt_network()
+	var p2a_t := _world._traffic
+	var p2a_edge: Dictionary = _world._roads.network.edges[p2a_car.edge]
+	var p2a_trim: float = p2a_t._trim(p2a_car.edge, p2a_node)
+	var p2a_stop: float = p2a_edge.length - p2a_trim
+	var p2a_far_limit: float = p2a_t._crossing_limit(p2a_car, p2a_stop - p2a_car.progress + 1.0)
+	p2a_t._update_non_turn_block(p2a_car, p2a_node, p2a_trim, p2a_stop, p2a_far_limit, 0.5, -1.0, -1.0, {}, p2a_t.HOLD_NONE, null, p2a_bus, true, false)
+	var kept_far_block: bool = p2a_t._blocks.size() >= 1 and p2a_far_limit > 0.0 and p2a_t._block_target.get(p2a_car) == p2a_bus and not p2a_car.stop_done
+	var far_not_vetoed: bool = not p2a_t._pair_rule_held(p2a_car, p2a_bus)
+	# Move the car cleanly before the closed crossing (at x=620, offset 420) so it lies strictly between car and bus.
+	p2a_car.offset = 340.0
+	p2a_t.bind_car(p2a_car)
+	p2a_car.pose()
+	p2a_bus.offset = 470.0
+	p2a_t.bind_car(p2a_bus)
+	p2a_bus.pose()
+	var near_vetoed: bool = p2a_t._pair_rule_held(p2a_car, p2a_bus)
+	_check(kept_far_block and far_not_vetoed and near_vetoed, "Downstream STOP (> 16 px) and crossing past the blocker allow tracking and recovery while a crossing before the blocker vetoes (kept %s, far_lim %.1f, far_ok %s, near_veto %s)" % [str(kept_far_block), p2a_far_limit, str(far_not_vetoed), str(near_vetoed)])
+	# 10. P2-B: a plan-conflict pair with body gap >= GAP + 16 stays open past frame 1 so the
+	#     stalled-winner fallback (PASS_THROUGH_WINNER_STALL) runs and excuses the yielder.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
+	_world._traffic.adopt_network()
+	var p2b_t := _world._traffic
+	var p2b_a := _junction_car(0, 300.0, 1, "bus", 1)
+	var p2b_b := _junction_car(0, 300.0 + p2b_t.GAP + 70.0, -1, "car", 2)
+	p2b_a.stopped = false
+	p2b_b.stopped = false
+	_world._traffic.adopt_network()
+	var body_gap_p2b: float = p2b_t._car_gap(p2b_a.position, p2b_a.rotation, p2b_b, p2b_a)
+	p2b_a.plan = {"points": PackedVector2Array([p2b_a.position, p2b_a.position.lerp(p2b_b.position, 0.33), p2b_a.position.lerp(p2b_b.position, 0.66), p2b_b.position])}
+	p2b_b.plan = {"points": PackedVector2Array([p2b_b.position, p2b_b.position.lerp(p2b_a.position, 0.33), p2b_b.position.lerp(p2b_a.position, 0.66), p2b_a.position])}
+	var plan_conflict_detected: bool = p2b_t._pair_turn_conflicts(p2b_a, p2b_b)
+	p2b_t._pass_pairs.append({"a": p2b_a, "b": p2b_b, "winner": p2b_a, "yielder": p2b_b, "started": p2b_t._sim_time, "last_time": p2b_t._sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": p2b_a.position, "last_pos_b": p2b_b.position, "yielder_excused": false, "winner_stall": 0.0})
+	p2b_t._pass_active[p2b_a] = true
+	p2b_t._pass_active[p2b_b] = true
+	p2b_t._pass_partner[p2b_a] = p2b_b
+	for tick in roundi(0.2 * 60.0):
+		p2b_t._sim_time += 1.0 / 60.0
+		p2b_t._refresh_pass_pairs()
+	var stayed_open_early: bool = p2b_t._pass_pairs.size() == 1 and not bool(p2b_t._pass_pairs[0].yielder_excused)
+	for tick in roundi(0.45 * 60.0):
+		p2b_t._sim_time += 1.0 / 60.0
+		p2b_t._refresh_pass_pairs()
+	var fallback_excused: bool = p2b_t._pass_pairs.size() == 1 and bool(p2b_t._pass_pairs[0].yielder_excused) and p2b_t._pass_excused(p2b_b, p2b_a)
+	_check(body_gap_p2b >= p2b_t.GAP + 16.0 and plan_conflict_detected and stayed_open_early and fallback_excused, "A plan-conflict pair beyond GAP + 16 stays open until the stalled-winner fallback excuses the yielder (gap %.1f, conflict %s, early_open %s, fallback %s)" % [body_gap_p2b, str(plan_conflict_detected), str(stayed_open_early), str(fallback_excused)])
+	# 11. P3: forget_car purges single-edge _targeted_by, STOP timers, cooldowns, and active pairs.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, lanes)
+	_world._traffic.set_process(false)
+	var fc_t := _world._traffic
+	var fc_bus: Node2D = _world._cars[0]
+	var fc_car: Node2D = _world._cars[1]
+	fc_bus.stopped = false
+	fc_car.stopped = false
+	fc_t.adopt_network()
+	fc_t._set_block_target(fc_car, fc_bus)
+	fc_t._spacing_stop_since[fc_car] = 1.0
+	fc_t._pass_cooldown[fc_t._pair_key(fc_car, fc_bus)] = {"until": 99.0, "count": 1}
+	fc_t.forget_car(fc_car)
+	var single_edge_clean: bool = fc_t._block_target.is_empty() and fc_t._targeted_by.is_empty() and fc_t._spacing_stop_since.is_empty() and fc_t._pass_cooldown.is_empty() and not fc_t._has_blocks
+	fc_t._pass_pairs.append({"a": fc_bus, "b": fc_car, "winner": fc_bus, "yielder": fc_car, "started": fc_t._sim_time, "last_time": fc_t._sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": fc_bus.position, "last_pos_b": fc_car.position, "yielder_excused": false, "winner_stall": 0.0})
+	fc_t._pass_active[fc_bus] = true
+	fc_t._pass_active[fc_car] = true
+	fc_t._pass_partner[fc_bus] = fc_car
+	fc_t.forget_car(fc_car)
+	var pair_clean: bool = fc_t._pass_pairs.is_empty() and fc_t._pass_partner.is_empty() and fc_t._pass_active.is_empty()
+	_check(single_edge_clean and pair_clean, "forget_car purges single-edge _targeted_by, STOP timers, cooldowns, and active pairs (single %s, pair %s)" % [str(single_edge_clean), str(pair_clean)])
 
 
 ## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
