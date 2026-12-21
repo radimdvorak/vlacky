@@ -1258,19 +1258,20 @@ func _build_claim(owner: Node2D, points: PackedVector2Array) -> Dictionary:
 
 ## Whether `car`, driving along its lane, would close in on a bus's claimed sweep
 ## closer than the clearance the bus itself needs for its manoeuvre, or into the
-## claiming bus's own body (including on the same road, where _oncoming skips
-## lane-to-lane body checks). Moving away, or staying where it is, is never
-## refused, so a vehicle already inside a claim keeps leaving it.
+## claiming bus's own body when _oncoming skips lane-to-lane body checks. Moving
+## away, or staying where it is, is never refused, so a vehicle already inside a
+## claim keeps leaving it.
 func _claim_blocks(car: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float) -> bool:
 	var own_half: float = car.body_half_length() - 8.0
 	for claim in _claims:
 		var owner: Node2D = claim.car
 		if owner == car or not owner.turn.is_empty() or (not _pass_partner.is_empty() and _pass_partner.get(car) == owner): continue
-		var owner_reach: float = own_half + float(claim.half) + GAP
-		if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
-			var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
-			if owner_gap < GAP and owner_gap < capsule_gap(previous, previous_angle, owner.position, owner.rotation, own_half, claim.half) - 0.0001:
-				return true
+		if _oncoming(car, owner):
+			var owner_reach: float = own_half + float(claim.half) + GAP
+			if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
+				var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
+				if owner_gap < GAP and owner_gap < capsule_gap(previous, previous_angle, owner.position, owner.rotation, own_half, claim.half) - 0.0001:
+					return true
 		if point.distance_squared_to(claim.center) > claim.reach_sq: continue
 		var gap := _claim_gap(claim, point, angle, own_half)
 		if gap >= TURN_GAP + 1.0 or gap >= _claim_gap(claim, previous, previous_angle, own_half) - 0.0001: continue
@@ -1468,11 +1469,12 @@ func _sole_claim_blocker(car: Node2D, point: Vector2, angle: float, previous: Ve
 		var owner: Node2D = claim.car
 		if owner == car or not owner.turn.is_empty() or _pass_excused(car, owner): continue
 		var blocked := false
-		var owner_reach: float = own_half + float(claim.half) + GAP
-		if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
-			var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
-			if owner_gap < GAP and owner_gap < capsule_gap(previous, previous_angle, owner.position, owner.rotation, own_half, claim.half) - 0.0001:
-				blocked = true
+		if _oncoming(car, owner):
+			var owner_reach: float = own_half + float(claim.half) + GAP
+			if point.distance_squared_to(owner.position) < owner_reach * owner_reach:
+				var owner_gap := capsule_gap(point, angle, owner.position, owner.rotation, own_half, claim.half)
+				if owner_gap < GAP and owner_gap < capsule_gap(previous, previous_angle, owner.position, owner.rotation, own_half, claim.half) - 0.0001:
+					blocked = true
 		if not blocked and point.distance_squared_to(claim.center) <= claim.reach_sq:
 			var gap := _claim_gap(claim, point, angle, own_half)
 			if gap < TURN_GAP + 1.0 and gap < _claim_gap(claim, previous, previous_angle, own_half) - 0.0001:
