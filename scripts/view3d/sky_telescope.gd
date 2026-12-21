@@ -913,6 +913,13 @@ func _kick_texture_load(path: String) -> void:
 func preload_solar_textures() -> void:
 	for p in [SUN_HMI_PATH, SUN_304_PATH, SUN_GLOW_PATH]:
 		_kick_texture_load(str(p))
+	# The sky's own hi-res Moon swap at open adopts the same file;
+	# kick it here too so it is ready before the iris opens.
+	var moon_path := "res://data/astronomy/telescope/moon.png"
+	if ResourceLoader.load_threaded_get_status(moon_path) \
+			== ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+		ResourceLoader.load_threaded_request(
+			moon_path, "Texture2D", false, ResourceLoader.CACHE_MODE_IGNORE)
 	_kick_solar_gens()
 
 

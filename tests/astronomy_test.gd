@@ -2935,7 +2935,14 @@ func _telescope_checks() -> void:
 			_tel_jupiter_seen = true
 	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
 	if sky.moon_material != null:
+		# The hi-res swap loads threaded now; pump refresh until it lands.
 		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
+		var _moon_wait := 0
+		while str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png") \
+				and _moon_wait < 600:
+			sky.refresh(_world.world_state, 0.0, true)
+			moon_param = sky.moon_material.get_shader_parameter("surface_texture")
+			_moon_wait += 1
 		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
 	else:
 		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")

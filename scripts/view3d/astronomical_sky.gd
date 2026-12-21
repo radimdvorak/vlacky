@@ -186,6 +186,8 @@ var _std_px_mode_built := false
 var _std_px_vfov_built := 0.0
 var _moon_hires_on := false
 var _moon_hires_texture: Texture2D = null
+var _moon_hires_requested := false
+const _MOON_HIRES_PATH := "res://data/astronomy/telescope/moon.png"
 var _last_basis := Basis.IDENTITY
 var _has_basis := false
 ## --- Sun and Moon discs (II-B) ---
@@ -608,9 +610,22 @@ func set_moon_telescope_texture(on: bool) -> void:
 		return
 	if on:
 		if _moon_hires_texture == null:
-			_moon_hires_texture = ResourceLoader.load(
-				"res://data/astronomy/telescope/moon.png", "Texture2D",
-				ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+			# Threaded decode: this runs at telescope open, where a
+			# synchronous 2K load stalled the Galaxy Tab A7 frame.
+			# The everyday texture stays until refresh() polls the
+			# load in; kicked early by the telescope preload.
+			var load_status := ResourceLoader.load_threaded_get_status(_MOON_HIRES_PATH)
+			if load_status == ResourceLoader.THREAD_LOAD_LOADED:
+				_moon_hires_texture = ResourceLoader.load_threaded_get(
+					_MOON_HIRES_PATH) as Texture2D
+				_moon_hires_requested = false
+			elif load_status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+				ResourceLoader.load_threaded_request(
+					_MOON_HIRES_PATH, "Texture2D", false,
+					ResourceLoader.CACHE_MODE_IGNORE)
+				_moon_hires_requested = true
+			elif load_status == ResourceLoader.THREAD_LOAD_IN_PROGRESS:
+				_moon_hires_requested = true
 		if _moon_hires_texture != null:
 			moon_material.set_shader_parameter("surface_texture", _moon_hires_texture)
 			# The SSS 2K surface is brighter than the everyday disc
@@ -621,6 +636,7 @@ func set_moon_telescope_texture(on: bool) -> void:
 		moon_material.set_shader_parameter("surface_texture", MoonSurfaceTexture)
 		moon_material.set_shader_parameter("texture_gain", 1.0)
 		_moon_hires_texture = null
+		_moon_hires_requested = false
 
 
 func _build_mesh(max_mag: float) -> ArrayMesh:
@@ -764,6 +780,14 @@ func _write_uniform(mat: Material, key: String, value: Variant) -> void:
 func refresh(source: State, delta: float, snap := false) -> void:
 	if state == null or source == null:
 		return
+	if _moon_hires_on and _moon_hires_texture == null and _moon_hires_requested \
+			and moon_material != null:
+		var hires_status := ResourceLoader.load_threaded_get_status(_MOON_HIRES_PATH)
+		if hires_status == ResourceLoader.THREAD_LOAD_LOADED:
+			set_moon_telescope_texture(true)
+		elif hires_status == ResourceLoader.THREAD_LOAD_FAILED \
+				or hires_status == ResourceLoader.THREAD_LOAD_INVALID_RESOURCE:
+			_moon_hires_requested = false
 	if not snap and delta > 0.0:
 		state.advance(delta, source.paused)
 	var progress := 0.0
