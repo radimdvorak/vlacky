@@ -93,6 +93,7 @@ func _orphan(car) -> void:
 	var at: Dictionary = world._traffic.place(car.position, 160.0, car)
 	if at.is_empty():
 		world._cars.erase(car)
+		world._traffic.forget_car(car)
 		car.queue_free()
 		return
 	_join(car, at)
@@ -218,6 +219,7 @@ func _turn_in() -> void:
 func _start_in(car, lot, slot: int) -> void:
 	var curve := _curve(car.position, car.rotation, lot, slot)
 	car.road = -1
+	world._traffic.forget_car(car)
 	car.stopped = true
 	car.speed = 0.0
 	car.edge = -1

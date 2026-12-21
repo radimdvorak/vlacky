@@ -2163,6 +2163,7 @@ func _remove_carried() -> void:
 			if seat.load_item != null: _cargo.erase(seat.load_item)
 		target.hide()
 		_cars.erase(target)
+		_traffic.forget_car(target)
 		_dragged_car = null
 		_car_drag_before = {}
 		_car_drag_stall = {}
