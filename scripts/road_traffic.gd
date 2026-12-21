@@ -144,6 +144,13 @@ var opt_crossing_queries := true
 ## Skips, inside _advance, the checks that cannot change anything for the car's
 ## position on its edge (see _advance); same answers either way.
 var opt_free_fast_path := true
+## Geometry that depends only on the road network is looked up before it is worked out (see
+## _trim) or remembered per network rebuild (see _edge_straight); same answers either way.
+var opt_static_memo := true
+## Whether an edge's lane never bends enough for _bend_speed to slow a car, by edge, for the
+## network serial in _straight_serial.
+var _straight_edges: Dictionary = {}
+var _straight_serial := -1
 ## Edges that carry a link of a pedestrian signal, collected once per step() (the
 ## layout cannot change inside one); only valid while _ped_link_edges_ready.
 var _ped_link_edges: Dictionary = {}
@@ -543,6 +550,7 @@ func _corner_speed(angle: float, length: float) -> float:
 func _bend_speed(car: Node2D) -> float:
 	var network = world._roads.network
 	if car.edge >= network.edges.size(): return INF
+	if opt_static_memo and _edge_straight(network, car.edge): return INF
 	var length: float = network.edges[car.edge].length
 	var from_at: float = car.progress + 6.0
 	var to_at: float = minf(length, car.progress + 56.0)
@@ -550,6 +558,28 @@ func _bend_speed(car: Node2D) -> float:
 	var first: Transform2D = network.lane_frame(car.edge, car.direction, from_at)
 	var second: Transform2D = network.lane_frame(car.edge, car.direction, to_at)
 	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
+
+
+## Whether no two points of the edge's lane differ in heading by the 0.02 radians below which
+## _corner_speed gives no limit: then _bend_speed is INF wherever the car is. The headings along
+## the road centre (sampled every unit and at the end) stay within a quarter of that of the first,
+## and a lane runs parallel to its road. Remembered until the network is rebuilt.
+func _edge_straight(network, edge_id: int) -> bool:
+	if network.serial != _straight_serial:
+		_straight_serial = network.serial
+		_straight_edges.clear()
+	var known = _straight_edges.get(edge_id)
+	if known != null: return known
+	var edge: Dictionary = network.edges[edge_id]
+	var curve: Curve2D = network.curves[edge.road]
+	var first: float = curve.sample_baked_with_rotation(edge.start).get_rotation()
+	var straight := true
+	var at: float = edge.start
+	while at < edge.end and straight:
+		at = minf(edge.end, at + 1.0)
+		straight = absf(angle_difference(first, curve.sample_baked_with_rotation(at).get_rotation())) < 0.005
+	_straight_edges[edge_id] = straight
+	return straight
 
 
 ## The turn the car is driving through, by its sharpness.
@@ -773,6 +803,11 @@ func _forget_passers() -> void:
 ## turns through the cars waiting on the long arm.
 func _trim(edge_id: int, node: int, raised := true) -> float:
 	var network = world._roads.network
+	if opt_static_memo:
+		# The answer of an earlier call comes first: it is the same value the work below would store.
+		if network.serial == _trim_serial:
+			var known = (_trim_cache if raised else _trim_cache_unraised).get(Vector2i(edge_id, node))
+			if known != null: return known
 	var edge: Dictionary = network.edges[edge_id]
 	if network.nodes[node].ports.size() < 2: return minf(APPROACH, edge.length * 0.3)
 	var junction: bool = network.nodes[node].ports.size() > 2 or _arms_bend(node)

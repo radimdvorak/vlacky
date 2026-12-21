@@ -12,11 +12,12 @@ func _run() -> void:
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
 		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
-		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _lane_frame_equivalence, _parallel_road_traffic,
+		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
 	if "--crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_query_shortcuts]
+	if "--memo-only" in OS.get_cmdline_user_args(): scenarios = [_static_geometry_memo]
 	if "--lane-only" in OS.get_cmdline_user_args(): scenarios = [_lane_frame_equivalence]
 	if "--leader-only" in OS.get_cmdline_user_args(): scenarios = [_leader_reach_boundary]
 	if "--terminal-only" in OS.get_cmdline_user_args(): scenarios = [_bus_terminals]
@@ -2440,6 +2441,7 @@ func _traffic_index_equivalence() -> void:
 		_world._traffic.idx_grid_once = indexed
 		_world._traffic.opt_crossing_queries = indexed
 		_world._traffic.opt_free_fast_path = indexed
+		_world._traffic.opt_static_memo = indexed
 		for y in [300, 520]: _stroke([Vector2(150, y), Vector2(1150, y)])
 		_world._roads.replace([PackedVector2Array([Vector2(300, 100), Vector2(300, 620)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 620)]), PackedVector2Array([Vector2(1000, 100), Vector2(1000, 620)]), PackedVector2Array([Vector2(150, 420), Vector2(1150, 420)])])
 		seed(77)
@@ -2671,6 +2673,90 @@ func _crossing_query_shortcuts() -> void:
 	car = _world._cars[0]
 	probe.call("restoring a saved world", [650, 900])
 	_check(seen.mismatches == 0, "Crossing shortcuts answer as the full searches after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
+
+
+## What the traffic remembers about the road network (junction trims, edges whose lane never bends
+## enough to slow a car) must give what it works out afresh, before and after the layout is edited
+## and a traffic light changes the trims.
+func _static_geometry_memo() -> void:
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	var probe_car = Main.RoadCar.new()
+	probe_car.world = _world
+	var seen := {"straight": 0, "bent": 0, "probes": 0, "mismatches": 0, "trims": 0}
+	var compare := func(label: String) -> void:
+		var network = _world._roads.network
+		for edge in network.edges.size():
+			var length: float = network.edges[edge].length
+			for direction in [1, -1]:
+				for k in 41:
+					probe_car.edge = edge
+					probe_car.direction = direction
+					probe_car.progress = length * k / 40.0
+					traffic.opt_static_memo = true
+					var memo: float = traffic._bend_speed(probe_car)
+					traffic.opt_static_memo = false
+					var plain: float = traffic._bend_speed(probe_car)
+					seen.probes += 1
+					if memo != plain:
+						seen.mismatches += 1
+						push_error("Bend speed differs after %s on edge %d (%s), progress %.1f: %s against %s" % [label, edge, direction, probe_car.progress, memo, plain])
+					if is_inf(plain): seen.straight += 1
+					else: seen.bent += 1
+		# Trims asked for as the memo answers them (the cache may still hold an earlier layout), then
+		# worked out afresh: nothing remembered.
+		var asked: Array = []
+		for edge in network.edges.size():
+			for node in [network.edges[edge].from, network.edges[edge].to]:
+				for raised in [true, false]: asked.append([edge, node, raised])
+		traffic.opt_static_memo = true
+		var remembered: Array = asked.map(func(item): return traffic._trim(item[0], item[1], item[2]))
+		traffic._trim_cache.clear()
+		traffic._trim_cache_unraised.clear()
+		traffic.opt_static_memo = false
+		for i in asked.size():
+			var fresh_trim: float = traffic._trim(asked[i][0], asked[i][1], asked[i][2])
+			seen.trims += 1
+			if remembered[i] != fresh_trim:
+				seen.mismatches += 1
+				push_error("Trim differs after %s on edge %d, node %d: %s against %s" % [label, asked[i][0], asked[i][1], remembered[i], fresh_trim])
+		traffic.opt_static_memo = true
+	# Fills the trim caches with a wrong value for every junction end of the current network.
+	var poison := func() -> void:
+		var network = _world._roads.network
+		for edge in network.edges.size():
+			for node in [network.edges[edge].from, network.edges[edge].to]:
+				traffic._trim_cache[Vector2i(edge, node)] = 777.0
+				traffic._trim_cache_unraised[Vector2i(edge, node)] = 777.0
+	var ring := PackedVector2Array()
+	for i in 25: ring.append(Vector2(900, 400) + Vector2.from_angle(TAU * i / 24.0) * 120.0)
+	_world._roads.replace([PackedVector2Array([Vector2(150, 300), Vector2(800, 300)]), ring, PackedVector2Array([Vector2(300, 100), Vector2(300, 600)]), PackedVector2Array([Vector2(150, 520), Vector2(500, 520), Vector2(800, 529)])])
+	traffic.adopt_network()
+	traffic._trim(0, 0)
+	traffic._bend_speed(probe_car)
+	compare.call("the first layout")
+	# The same edge numbers with other geometry: stale answers would show here.
+	_world._roads.replace([PackedVector2Array([Vector2(150, 300), Vector2(500, 300), Vector2(600, 420), Vector2(800, 330)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 600)]), PackedVector2Array([Vector2(190, 100), Vector2(190, 600)]), PackedVector2Array([Vector2(300, 520), Vector2(1000, 520)]), PackedVector2Array([Vector2(650, 380), Vector2(650, 700)])])
+	traffic.adopt_network()
+	# Entries of the first layout, left in the caches, must be dropped with its network serial.
+	poison.call()
+	compare.call("a bent layout")
+	var lit := false
+	for id in _world._roads.network.nodes.size():
+		if _world._roads.network.nodes[id].ports.size() < 3: continue
+		poison.call()
+		if _world._roads.apply_traffic_light(id).changed:
+			lit = true
+			break
+		traffic._trim_cache.clear()
+		traffic._trim_cache_unraised.clear()
+	_check(lit, "Static memo test layout takes a traffic light")
+	traffic.adopt_network()
+	compare.call("a traffic light")
+	_check(seen.straight > 100 and seen.bent > 20 and seen.trims > 20, "Static memo test covers straight and bent lanes and junction trims (%d, %d, %d)" % [seen.straight, seen.bent, seen.trims])
+	probe_car.free()
+	_check(seen.mismatches == 0, "Remembered trims and bend speeds equal the ones worked out afresh after every edit (%d differences in %d probes)" % [seen.mismatches, seen.probes])
 
 
 ## RoadNetwork.lane_frame is the allocation-free twin of sample_lane: the same
