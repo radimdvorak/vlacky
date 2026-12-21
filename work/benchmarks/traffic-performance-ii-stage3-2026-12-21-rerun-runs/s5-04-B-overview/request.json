@@ -1,0 +1,1 @@
+{"scenario":"stress_with_signals","guard":false,"segments":[{"seconds":30,"view":"overview","probes":false}],"side":"B","run":"s5-04-B-overview","picture":false}

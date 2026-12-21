@@ -1,0 +1,108 @@
+﻿{
+    "ego_distance":  1694.6,
+    "frames":  894,
+    "guard":  false,
+    "guard_max":  0,
+    "instr":  "off",
+    "live_aspects":  6,
+    "lod":  {
+                "light_batches":  34,
+                "lights":  {
+                               "hidden":  0,
+                               "in_view":  22,
+                               "lod0":  26,
+                               "lod1":  8,
+                               "pedestrian":  12,
+                               "vehicle":  22
+                           },
+                "model_lod":  {
+                                  "0":  4,
+                                  "1":  8,
+                                  "2":  49
+                              }
+            },
+    "lod_on":  true,
+    "max_ms":  69.62,
+    "mean_ms":  33.57,
+    "p50_ms":  33.59,
+    "p95_ms":  39.56,
+    "p99_ms":  46.82,
+    "ped_changes":  20,
+    "ped_links":  6,
+    "probes":  false,
+    "run":  "s5-05-B-cab",
+    "scenario":  "stress_with_signals",
+    "side":  "B",
+    "signal_changes":  75,
+    "traffic_lights":  6,
+    "train_distance":  12193.9,
+    "trains":  5,
+    "vehicle_distance":  29829.5,
+    "vehicles":  24,
+    "vehicles_moving":  24,
+    "view":  "cab",
+    "viewport_3d":  [
+                        1280,
+                        768
+                    ],
+    "provenance":  {
+                       "Format":  "vlacky-benchmark-provenance/1",
+                       "Status":  "verified",
+                       "Reason":  null,
+                       "Kind":  "android-performance-probe",
+                       "Commit":  "8db5de5156c58efb35932330820daf56157f2378",
+                       "Dirty":  false,
+                       "DiffHash":  null,
+                       "StartedAt":  "2026-12-21T02:17:35.597Z",
+                       "FinishedAt":  "2026-12-21T02:18:35.768Z",
+                       "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                       "Launcher":  {
+                                        "Status":  "verified",
+                                        "Reason":  null,
+                                        "Commit":  "8db5de5156c58efb35932330820daf56157f2378",
+                                        "Dirty":  false,
+                                        "DiffHash":  null,
+                                        "GodotVersion":  "4.7.2.stable.official.ed1daf0bf"
+                                    },
+                       "Configuration":  {
+                                             "Script":  "tools/performance_android.ps1",
+                                             "ApkProvided":  true,
+                                             "ExpectedCases":  1,
+                                             "TimeoutSeconds":  300
+                                         },
+                       "Device":  {
+                                      "Status":  "verified",
+                                      "Reason":  null,
+                                      "Manufacturer":  "samsung",
+                                      "Model":  "SM-T500",
+                                      "Device":  "gta4lwifi",
+                                      "AndroidRelease":  "12",
+                                      "AndroidSdk":  "31",
+                                      "Abi":  "arm64-v8a",
+                                      "Hardware":  "qcom",
+                                      "GlesVendor":  "Qualcomm",
+                                      "Gpu":  "Adreno (TM) 610",
+                                      "GlesApi":  "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)"
+                                  },
+                       "Apk":  {
+                                   "Status":  "verified",
+                                   "Reason":  null,
+                                   "Sha256":  "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+                                   "Package":  "cz.vlacky.hra.benchmark",
+                                   "VersionCode":  "22001",
+                                   "VersionName":  "0.22.1",
+                                   "SizeBytes":  138174813,
+                                   "Build":  {
+                                                 "Format":  "vlacky-apk-build-record/1",
+                                                 "Status":  "verified",
+                                                 "Reason":  null,
+                                                 "ApkSha256":  "8da89bfba6eda616ed192cbb802d44cfadc2bc412eb50aeb20eaeb3c6b95ed74",
+                                                 "SourceCommit":  "8db5de5156c58efb35932330820daf56157f2378",
+                                                 "SourceDirty":  false,
+                                                 "SourceDiffHash":  null,
+                                                 "GodotVersion":  "4.7.2.stable.official.ed1daf0bf",
+                                                 "BuiltAt":  "2026-12-21T02:12:13.013Z"
+                                             }
+                               }
+                   }
+}

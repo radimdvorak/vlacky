@@ -1,0 +1,2518 @@
+{
+ "title": "Traffic performance II, stage 1: attribution of road traffic cost",
+ "date": "2026-12-21",
+ "revision": "perf/traffic-ii on ebd32991; instrument experiments/view3d/traffic_instrument.gd (subclass swapped in by the benchmark, scripts/ untouched)",
+ "a7_run": "one run, Galaxy Tab A7 R9TR30LB53J, tl-style stress_with_signals cab, 1280x768, guard off, shadows on, LOD on, segments off,count,timed,off x 30 s, APK C.apk (instrument version before the per-class scope split; class scope split measured on PC only)",
+ "pc_run": "RTX 4060 Laptop, 2000x1200 window and 3D viewport, stress_with_signals cab and overview, segments off,count,timed,timed,count,off x 30 s",
+ "a7": {
+  "label": "a7-cab",
+  "calibration": {
+   "clock_read_us": 0.662695,
+   "counter_increment_us": 0.111785,
+   "empty_dictionary_us": 0.27667,
+   "empty_loop_us": 0.065915,
+   "sink": 2508425236075
+  },
+  "levels": {
+   "off": {
+    "segments": [
+     {
+      "p95": 41.44,
+      "mean": 35.31,
+      "frames": 850,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 30198.0,
+      "train_distance": 12239.7,
+      "signal_changes": 75,
+      "viewport_3d": [
+       1280,
+       768
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 38.36,
+      "mean": 34.62,
+      "frames": 867,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 32120.1,
+      "train_distance": 10811.6,
+      "signal_changes": 69,
+      "viewport_3d": [
+       1280,
+       768
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 1717,
+    "whole_frame": {
+     "n": 1717,
+     "mean": 34.96,
+     "p50": 34.9,
+     "p95": 40.16,
+     "p99": 45.34,
+     "max": 69.32,
+     "over_40": 0.0536
+    }
+   },
+   "count": {
+    "segments": [
+     {
+      "p95": 39.45,
+      "mean": 35.45,
+      "frames": 847,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 31440.5,
+      "train_distance": 9862.9,
+      "signal_changes": 80,
+      "viewport_3d": [
+       1280,
+       768
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 847,
+    "whole_frame": {
+     "n": 847,
+     "mean": 35.45,
+     "p50": 35.46,
+     "p95": 39.45,
+     "p99": 40.86,
+     "max": 44.84,
+     "over_40": 0.0272
+    },
+    "passes_distribution": {
+     "1": 847
+    },
+    "traffic_ms_per_frame": {
+     "n": 847,
+     "mean": 13.35,
+     "p50": 13.19,
+     "p95": 15.55,
+     "p99": 16.88,
+     "max": 19.22,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 847,
+      "mean": 35.45,
+      "p50": 35.46,
+      "p95": 39.45,
+      "p99": 40.86,
+      "max": 44.84,
+      "over_40": 0.0272
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     "16.7-25": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     "25-50": {
+      "frames": 846,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 0,
+     "16.7-25 (2 passes)": 0,
+     "25-50 (1 pass)": 847,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 0
+    },
+    "tables": {
+     "frames": 847,
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 5.46,
+       "share": 0.2275,
+       "ms_per_frame": 2.7431,
+       "us_per_step": 502.36,
+       "speed_steady_share": 0.632,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 5.754,
+       "share": 0.2398,
+       "ms_per_frame": 1.9842,
+       "us_per_step": 344.82,
+       "speed_steady_share": 0.812,
+       "far_from_junction_share": 0.368
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 2.229,
+       "share": 0.0929,
+       "ms_per_frame": 1.6875,
+       "us_per_step": 757.05,
+       "speed_steady_share": 0.903,
+       "far_from_junction_share": 0.276
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 2.836,
+       "share": 0.1182,
+       "ms_per_frame": 1.3835,
+       "us_per_step": 487.87,
+       "speed_steady_share": 0.699,
+       "far_from_junction_share": 0.02
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.168,
+       "share": 0.132,
+       "ms_per_frame": 1.057,
+       "us_per_step": 333.68,
+       "speed_steady_share": 0.832,
+       "far_from_junction_share": 0.311
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.518,
+       "share": 0.1466,
+       "ms_per_frame": 0.7165,
+       "us_per_step": 203.66,
+       "speed_steady_share": 0.784,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.316,
+       "share": 0.0132,
+       "ms_per_frame": 0.244,
+       "us_per_step": 771.01,
+       "speed_steady_share": 0.963,
+       "far_from_junction_share": 0.056
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.718,
+       "share": 0.0299,
+       "ms_per_frame": 0.0364,
+       "us_per_step": 50.77,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 27.5,
+      "mean_size": 5.0,
+      "histogram": {
+       "<=0": 3,
+       "<=1": 57,
+       "<=1000": 0,
+       "<=12": 432,
+       "<=2": 520,
+       "<=24": 0,
+       "<=3": 3030,
+       "<=4": 5639,
+       "<=5": 6249,
+       "<=6": 4075,
+       "<=8": 3289
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.189,
+      "give_way": 3.486,
+      "none": 14.106,
+      "own": 0.263,
+      "owned": 1.719
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 20.49,
+      "empty_lead_literal": 3.52,
+      "next_bus_stop_results": 2.79,
+      "plan_dictionaries": 0.07
+     },
+     "stats_per_frame": {
+      "advance_calls": 24.0,
+      "car_candidates": 137.49,
+      "car_exact": 2.02,
+      "car_queries": 27.5,
+      "closest_offset": 45.49,
+      "crossing_exact": 37.77,
+      "crossing_visits": 351.23,
+      "junction_scans": 40.01,
+      "leader_visits": 35.72,
+      "rail_lookahead": 4.77,
+      "rail_walks": 29.57,
+      "turn_exact": 1.55,
+      "turn_queries": 68.47
+     }
+    }
+   },
+   "timed": {
+    "segments": [
+     {
+      "p95": 43.8,
+      "mean": 38.61,
+      "frames": 778,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 31676.4,
+      "train_distance": 13271.6,
+      "signal_changes": 80,
+      "viewport_3d": [
+       1280,
+       768
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 778,
+    "whole_frame": {
+     "n": 778,
+     "mean": 38.61,
+     "p50": 39.01,
+     "p95": 43.8,
+     "p99": 45.67,
+     "max": 49.07,
+     "over_40": 0.3689
+    },
+    "passes_distribution": {
+     "1": 778
+    },
+    "traffic_ms_per_frame": {
+     "n": 778,
+     "mean": 15.86,
+     "p50": 15.71,
+     "p95": 18.8,
+     "p99": 20.17,
+     "max": 23.05,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 778,
+      "mean": 38.61,
+      "p50": 39.01,
+      "p95": 43.8,
+      "p99": 45.67,
+      "max": 49.07,
+      "over_40": 0.3689
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     "16.7-25": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     "25-50": {
+      "frames": 777,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 0,
+     "16.7-25 (2 passes)": 0,
+     "25-50 (1 pass)": 778,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 0
+    },
+    "tables": {
+     "frames": 778,
+     "scopes": [
+      {
+       "scope": "step",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 15.8373,
+       "us_per_call": 15837.306
+      },
+      {
+       "scope": "_advance",
+       "calls_per_frame": 24.0,
+       "ms_per_frame": 11.8995,
+       "us_per_call": 495.811
+      },
+      {
+       "scope": "clear_pose",
+       "calls_per_frame": 26.1,
+       "ms_per_frame": 3.9095,
+       "us_per_call": 149.78
+      },
+      {
+       "scope": "clear_cars",
+       "calls_per_frame": 30.54,
+       "ms_per_frame": 2.4462,
+       "us_per_call": 80.094
+      },
+      {
+       "scope": "_clear_cars_grid",
+       "calls_per_frame": 30.54,
+       "ms_per_frame": 2.011,
+       "us_per_call": 65.842
+      },
+      {
+       "scope": "_step_signals",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 1.8433,
+       "us_per_call": 1843.33
+      },
+      {
+       "scope": "_crossing_clear",
+       "calls_per_frame": 30.18,
+       "ms_per_frame": 1.5484,
+       "us_per_call": 51.3
+      },
+      {
+       "scope": "on_crossing",
+       "calls_per_frame": 44.66,
+       "ms_per_frame": 1.5473,
+       "us_per_call": 34.643
+      },
+      {
+       "scope": "_signal_demand",
+       "calls_per_frame": 6.0,
+       "ms_per_frame": 1.4178,
+       "us_per_call": 236.306
+      },
+      {
+       "scope": "_crossing_limit",
+       "calls_per_frame": 20.4,
+       "ms_per_frame": 1.3998,
+       "us_per_call": 68.621
+      },
+      {
+       "scope": "_junction_hold",
+       "calls_per_frame": 20.4,
+       "ms_per_frame": 1.1191,
+       "us_per_call": 54.866
+      },
+      {
+       "scope": "_cruise_speed",
+       "calls_per_frame": 24.0,
+       "ms_per_frame": 0.8317,
+       "us_per_call": 34.656
+      },
+      {
+       "scope": "_ped_signal_limit",
+       "calls_per_frame": 20.41,
+       "ms_per_frame": 0.7532,
+       "us_per_call": 36.906
+      },
+      {
+       "scope": "_junction_state",
+       "calls_per_frame": 20.4,
+       "ms_per_frame": 0.7252,
+       "us_per_call": 35.555
+      },
+      {
+       "scope": "_maneuver_clear",
+       "calls_per_frame": 0.26,
+       "ms_per_frame": 0.4652,
+       "us_per_call": 1809.805
+      },
+      {
+       "scope": "_trim",
+       "calls_per_frame": 62.51,
+       "ms_per_frame": 0.4149,
+       "us_per_call": 6.638
+      },
+      {
+       "scope": "_bend_speed",
+       "calls_per_frame": 20.4,
+       "ms_per_frame": 0.4099,
+       "us_per_call": 20.097
+      },
+      {
+       "scope": "_signal_junction_state",
+       "calls_per_frame": 5.77,
+       "ms_per_frame": 0.405,
+       "us_per_call": 70.24
+      },
+      {
+       "scope": "_prepare_pedestrian_blocks",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.384,
+       "us_per_call": 384.032
+      },
+      {
+       "scope": "_index_spacing_car",
+       "calls_per_frame": 48.0,
+       "ms_per_frame": 0.2837,
+       "us_per_call": 5.911
+      },
+      {
+       "scope": "_index_lead_car",
+       "calls_per_frame": 48.0,
+       "ms_per_frame": 0.2524,
+       "us_per_call": 5.259
+      },
+      {
+       "scope": "_build_spacing_grid",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.2434,
+       "us_per_call": 243.423
+      },
+      {
+       "scope": "_publish_signal",
+       "calls_per_frame": 6.0,
+       "ms_per_frame": 0.2426,
+       "us_per_call": 40.431
+      },
+      {
+       "scope": "_build_lead_index",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.2164,
+       "us_per_call": 216.4
+      },
+      {
+       "scope": "_leader",
+       "calls_per_frame": 21.01,
+       "ms_per_frame": 0.1977,
+       "us_per_call": 9.406
+      },
+      {
+       "scope": "_turn_blocked",
+       "calls_per_frame": 0.26,
+       "ms_per_frame": 0.0841,
+       "us_per_call": 326.995
+      },
+      {
+       "scope": "_plan_speed",
+       "calls_per_frame": 4.62,
+       "ms_per_frame": 0.081,
+       "us_per_call": 17.553
+      },
+      {
+       "scope": "_next_bus_stop",
+       "calls_per_frame": 3.41,
+       "ms_per_frame": 0.0799,
+       "us_per_call": 23.419
+      },
+      {
+       "scope": "_pedestrian_limit",
+       "calls_per_frame": 12.74,
+       "ms_per_frame": 0.066,
+       "us_per_call": 5.18
+      },
+      {
+       "scope": "_update_lane",
+       "calls_per_frame": 20.32,
+       "ms_per_frame": 0.0558,
+       "us_per_call": 2.748
+      },
+      {
+       "scope": "_prune_ped_demand",
+       "calls_per_frame": 6.0,
+       "ms_per_frame": 0.0287,
+       "us_per_call": 4.776
+      },
+      {
+       "scope": "_take_snapshot",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.0268,
+       "us_per_call": 26.824
+      },
+      {
+       "scope": "_try_pass",
+       "calls_per_frame": 2.65,
+       "ms_per_frame": 0.0141,
+       "us_per_call": 5.323
+      },
+      {
+       "scope": "_plan",
+       "calls_per_frame": 0.07,
+       "ms_per_frame": 0.0117,
+       "us_per_call": 160.281
+      },
+      {
+       "scope": "_free_exit",
+       "calls_per_frame": 0.2,
+       "ms_per_frame": 0.0063,
+       "us_per_call": 31.449
+      },
+      {
+       "scope": "_entry_reserved",
+       "calls_per_frame": 0.26,
+       "ms_per_frame": 0.0009,
+       "us_per_call": 3.535
+      }
+     ],
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 5.328,
+       "share": 0.222,
+       "ms_per_frame": 3.0576,
+       "us_per_step": 573.9,
+       "speed_steady_share": 0.608,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.757,
+       "share": 0.1565,
+       "ms_per_frame": 2.2464,
+       "us_per_step": 597.9,
+       "speed_steady_share": 0.899,
+       "far_from_junction_share": 0.155
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 3.062,
+       "share": 0.1276,
+       "ms_per_frame": 2.2431,
+       "us_per_step": 732.65,
+       "speed_steady_share": 0.854,
+       "far_from_junction_share": 0.379
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 5.657,
+       "share": 0.2357,
+       "ms_per_frame": 2.2414,
+       "us_per_step": 396.23,
+       "speed_steady_share": 0.822,
+       "far_from_junction_share": 0.369
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 2.477,
+       "share": 0.1032,
+       "ms_per_frame": 1.1569,
+       "us_per_step": 467.07,
+       "speed_steady_share": 0.548,
+       "far_from_junction_share": 0.036
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.603,
+       "share": 0.1501,
+       "ms_per_frame": 0.8534,
+       "us_per_step": 236.86,
+       "speed_steady_share": 0.81,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.117,
+       "share": 0.0049,
+       "ms_per_frame": 0.1007,
+       "us_per_step": 861.04,
+       "speed_steady_share": 0.934,
+       "far_from_junction_share": 0.758
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 30.54,
+      "mean_size": 5.05,
+      "histogram": {
+       "<=0": 0,
+       "<=1": 48,
+       "<=1000": 0,
+       "<=12": 215,
+       "<=2": 959,
+       "<=24": 0,
+       "<=3": 2297,
+       "<=4": 5120,
+       "<=5": 6652,
+       "<=6": 4956,
+       "<=8": 3515
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.193,
+      "give_way": 3.843,
+      "none": 14.631,
+      "own": 0.35,
+      "owned": 1.38
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 20.59,
+      "empty_lead_literal": 3.6,
+      "next_bus_stop_results": 3.41,
+      "plan_dictionaries": 0.07
+     },
+     "stats_per_frame": {
+      "advance_calls": 24.0,
+      "car_candidates": 154.09,
+      "car_exact": 1.37,
+      "car_queries": 30.54,
+      "closest_offset": 63.2,
+      "crossing_exact": 53.23,
+      "crossing_visits": 411.16,
+      "junction_scans": 45.86,
+      "leader_visits": 35.48,
+      "rail_lookahead": 6.36,
+      "rail_walks": 32.71,
+      "turn_exact": 1.5,
+      "turn_queries": 81.54
+     }
+    }
+   }
+  }
+ },
+ "pc_cab": {
+  "label": "pc-cab",
+  "calibration": {
+   "clock_read_us": 0.056995,
+   "counter_increment_us": 0.02207,
+   "empty_dictionary_us": 0.115385,
+   "empty_loop_us": 0.01318,
+   "sink": 1838054547821
+  },
+  "levels": {
+   "off": {
+    "segments": [
+     {
+      "p95": 13.8,
+      "mean": 12.3,
+      "frames": 2440,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 29285.4,
+      "train_distance": 10917.9,
+      "signal_changes": 64,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 13.08,
+      "mean": 11.48,
+      "frames": 2614,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 28490.4,
+      "train_distance": 13993.1,
+      "signal_changes": 72,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 5054,
+    "whole_frame": {
+     "n": 5054,
+     "mean": 11.88,
+     "p50": 11.37,
+     "p95": 13.64,
+     "p99": 17.72,
+     "max": 518.93,
+     "over_40": 0.0008
+    }
+   },
+   "count": {
+    "segments": [
+     {
+      "p95": 18.16,
+      "mean": 12.52,
+      "frames": 2396,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 31312.3,
+      "train_distance": 9806.8,
+      "signal_changes": 71,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 19.82,
+      "mean": 13.45,
+      "frames": 2231,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 35502.5,
+      "train_distance": 10684.5,
+      "signal_changes": 77,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 4627,
+    "whole_frame": {
+     "n": 4627,
+     "mean": 12.97,
+     "p50": 12.13,
+     "p95": 18.77,
+     "p99": 20.98,
+     "max": 515.26,
+     "over_40": 0.0004
+    },
+    "passes_distribution": {
+     "1": 4229,
+     "2": 398
+    },
+    "traffic_ms_per_frame": {
+     "n": 4627,
+     "mean": 4.93,
+     "p50": 4.51,
+     "p95": 9.4,
+     "p99": 10.82,
+     "max": 15.01,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 4229,
+      "mean": 12.38,
+      "p50": 11.95,
+      "p95": 14.64,
+      "p99": 15.7,
+      "max": 515.26,
+      "over_40": 0.0005
+     },
+     "2": {
+      "n": 398,
+      "mean": 19.22,
+      "p50": 18.97,
+      "p95": 21.75,
+      "p99": 23.19,
+      "max": 26.18,
+      "over_40": 0.0
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 4217,
+      "two_or_more_passes": 1
+     },
+     "16.7-25": {
+      "frames": 405,
+      "two_or_more_passes": 395
+     },
+     "25-50": {
+      "frames": 1,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 2,
+      "two_or_more_passes": 2
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 4228,
+     "16.7-25 (2 passes)": 396,
+     "25-50 (1 pass)": 1,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 2
+    },
+    "tables": {
+     "frames": 4627,
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 5.588,
+       "share": 0.2144,
+       "ms_per_frame": 0.9804,
+       "us_per_step": 175.44,
+       "speed_steady_share": 0.606,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 7.49,
+       "share": 0.2874,
+       "ms_per_frame": 0.9253,
+       "us_per_step": 123.53,
+       "speed_steady_share": 0.844,
+       "far_from_junction_share": 0.36
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 2.467,
+       "share": 0.0947,
+       "ms_per_frame": 0.574,
+       "us_per_step": 232.64,
+       "speed_steady_share": 0.874,
+       "far_from_junction_share": 0.312
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.513,
+       "share": 0.1348,
+       "ms_per_frame": 0.5059,
+       "us_per_step": 144.02,
+       "speed_steady_share": 0.845,
+       "far_from_junction_share": 0.304
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 2.378,
+       "share": 0.0912,
+       "ms_per_frame": 0.3298,
+       "us_per_step": 138.72,
+       "speed_steady_share": 0.68,
+       "far_from_junction_share": 0.042
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.953,
+       "share": 0.1517,
+       "ms_per_frame": 0.2811,
+       "us_per_step": 71.1,
+       "speed_steady_share": 0.817,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.099,
+       "share": 0.0038,
+       "ms_per_frame": 0.0266,
+       "us_per_step": 269.49,
+       "speed_steady_share": 0.901,
+       "far_from_junction_share": 0.169
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.576,
+       "share": 0.0221,
+       "ms_per_frame": 0.0111,
+       "us_per_step": 19.34,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 29.78,
+      "mean_size": 5.21,
+      "histogram": {
+       "<=0": 3,
+       "<=1": 126,
+       "<=1000": 0,
+       "<=12": 6777,
+       "<=2": 2575,
+       "<=24": 0,
+       "<=3": 16750,
+       "<=4": 32644,
+       "<=5": 32460,
+       "<=6": 24656,
+       "<=8": 21795
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.21,
+      "give_way": 3.386,
+      "none": 15.725,
+      "own": 0.434,
+      "owned": 1.781
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 22.23,
+      "empty_lead_literal": 3.95,
+      "next_bus_stop_results": 3.25,
+      "plan_dictionaries": 0.03
+     },
+     "stats_per_frame": {
+      "advance_calls": 26.06,
+      "car_candidates": 155.22,
+      "car_exact": 1.14,
+      "car_queries": 29.78,
+      "closest_offset": 44.3,
+      "crossing_exact": 36.42,
+      "crossing_visits": 343.33,
+      "junction_scans": 40.18,
+      "leader_visits": 36.53,
+      "rail_lookahead": 4.81,
+      "rail_walks": 29.43,
+      "turn_exact": 1.44,
+      "turn_queries": 83.97
+     }
+    }
+   },
+   "timed": {
+    "segments": [
+     {
+      "p95": 21.03,
+      "mean": 15.23,
+      "frames": 1971,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 30405.8,
+      "train_distance": 12904.3,
+      "signal_changes": 81,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 14.8,
+      "mean": 13.35,
+      "frames": 2247,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 28369.1,
+      "train_distance": 11665.8,
+      "signal_changes": 69,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 4218,
+    "whole_frame": {
+     "n": 4218,
+     "mean": 14.23,
+     "p50": 13.25,
+     "p95": 20.32,
+     "p99": 21.57,
+     "max": 524.48,
+     "over_40": 0.0005
+    },
+    "passes_distribution": {
+     "1": 3499,
+     "2": 719
+    },
+    "traffic_ms_per_frame": {
+     "n": 4218,
+     "mean": 5.96,
+     "p50": 5.25,
+     "p95": 10.66,
+     "p99": 11.68,
+     "max": 13.85,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 3499,
+      "mean": 12.94,
+      "p50": 12.99,
+      "p95": 14.76,
+      "p99": 15.68,
+      "max": 520.49,
+      "over_40": 0.0003
+     },
+     "2": {
+      "n": 719,
+      "mean": 20.52,
+      "p50": 19.7,
+      "p95": 21.67,
+      "p99": 22.28,
+      "max": 524.48,
+      "over_40": 0.0014
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 3493,
+      "two_or_more_passes": 1
+     },
+     "16.7-25": {
+      "frames": 721,
+      "two_or_more_passes": 716
+     },
+     "25-50": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 2,
+      "two_or_more_passes": 2
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 3499,
+     "16.7-25 (2 passes)": 717,
+     "25-50 (1 pass)": 0,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 2
+    },
+    "tables": {
+     "frames": 4218,
+     "scopes": [
+      {
+       "scope": "step",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 5.9518,
+       "us_per_call": 5951.803
+      },
+      {
+       "scope": "_advance",
+       "calls_per_frame": 28.09,
+       "ms_per_frame": 4.3228,
+       "us_per_call": 153.884
+      },
+      {
+       "scope": "clear_pose",
+       "calls_per_frame": 29.72,
+       "ms_per_frame": 1.3775,
+       "us_per_call": 46.355
+      },
+      {
+       "scope": "clear_cars",
+       "calls_per_frame": 32.01,
+       "ms_per_frame": 0.8632,
+       "us_per_call": 26.97
+      },
+      {
+       "scope": "_clear_cars_grid",
+       "calls_per_frame": 32.01,
+       "ms_per_frame": 0.722,
+       "us_per_call": 22.558
+      },
+      {
+       "scope": "_step_signals",
+       "calls_per_frame": 1.17,
+       "ms_per_frame": 0.681,
+       "us_per_call": 581.803
+      },
+      {
+       "scope": "_signal_demand",
+       "calls_per_frame": 7.02,
+       "ms_per_frame": 0.5021,
+       "us_per_call": 71.489
+      },
+      {
+       "scope": "on_crossing",
+       "calls_per_frame": 52.91,
+       "ms_per_frame": 0.4897,
+       "us_per_call": 9.255
+      },
+      {
+       "scope": "_crossing_clear",
+       "calls_per_frame": 31.59,
+       "ms_per_frame": 0.4786,
+       "us_per_call": 15.153
+      },
+      {
+       "scope": "_junction_hold",
+       "calls_per_frame": 23.88,
+       "ms_per_frame": 0.4509,
+       "us_per_call": 18.882
+      },
+      {
+       "scope": "_crossing_limit",
+       "calls_per_frame": 24.05,
+       "ms_per_frame": 0.4335,
+       "us_per_call": 18.027
+      },
+      {
+       "scope": "_cruise_speed",
+       "calls_per_frame": 27.78,
+       "ms_per_frame": 0.3522,
+       "us_per_call": 12.679
+      },
+      {
+       "scope": "_ped_signal_limit",
+       "calls_per_frame": 23.89,
+       "ms_per_frame": 0.3112,
+       "us_per_call": 13.031
+      },
+      {
+       "scope": "_junction_state",
+       "calls_per_frame": 23.88,
+       "ms_per_frame": 0.279,
+       "us_per_call": 11.681
+      },
+      {
+       "scope": "_bend_speed",
+       "calls_per_frame": 23.88,
+       "ms_per_frame": 0.1784,
+       "us_per_call": 7.469
+      },
+      {
+       "scope": "_signal_junction_state",
+       "calls_per_frame": 7.42,
+       "ms_per_frame": 0.1633,
+       "us_per_call": 22.009
+      },
+      {
+       "scope": "_prepare_pedestrian_blocks",
+       "calls_per_frame": 1.17,
+       "ms_per_frame": 0.1573,
+       "us_per_call": 134.381
+      },
+      {
+       "scope": "_trim",
+       "calls_per_frame": 74.6,
+       "ms_per_frame": 0.1517,
+       "us_per_call": 2.034
+      },
+      {
+       "scope": "_publish_signal",
+       "calls_per_frame": 7.02,
+       "ms_per_frame": 0.1051,
+       "us_per_call": 14.967
+      },
+      {
+       "scope": "_index_spacing_car",
+       "calls_per_frame": 52.09,
+       "ms_per_frame": 0.0923,
+       "us_per_call": 1.772
+      },
+      {
+       "scope": "_index_lead_car",
+       "calls_per_frame": 52.09,
+       "ms_per_frame": 0.0869,
+       "us_per_call": 1.667
+      },
+      {
+       "scope": "_leader",
+       "calls_per_frame": 24.65,
+       "ms_per_frame": 0.0845,
+       "us_per_call": 3.428
+      },
+      {
+       "scope": "_take_snapshot",
+       "calls_per_frame": 1.17,
+       "ms_per_frame": 0.069,
+       "us_per_call": 58.915
+      },
+      {
+       "scope": "_build_spacing_grid",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.0687,
+       "us_per_call": 68.729
+      },
+      {
+       "scope": "_maneuver_clear",
+       "calls_per_frame": 0.13,
+       "ms_per_frame": 0.0622,
+       "us_per_call": 494.345
+      },
+      {
+       "scope": "_build_lead_index",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.0601,
+       "us_per_call": 60.073
+      },
+      {
+       "scope": "_turn_blocked",
+       "calls_per_frame": 0.29,
+       "ms_per_frame": 0.0396,
+       "us_per_call": 134.487
+      },
+      {
+       "scope": "_plan_speed",
+       "calls_per_frame": 5.65,
+       "ms_per_frame": 0.0369,
+       "us_per_call": 6.543
+      },
+      {
+       "scope": "_next_bus_stop",
+       "calls_per_frame": 3.73,
+       "ms_per_frame": 0.03,
+       "us_per_call": 8.048
+      },
+      {
+       "scope": "_pedestrian_limit",
+       "calls_per_frame": 16.01,
+       "ms_per_frame": 0.0279,
+       "us_per_call": 1.743
+      },
+      {
+       "scope": "_update_lane",
+       "calls_per_frame": 23.86,
+       "ms_per_frame": 0.0174,
+       "us_per_call": 0.73
+      },
+      {
+       "scope": "_prune_ped_demand",
+       "calls_per_frame": 7.02,
+       "ms_per_frame": 0.0103,
+       "us_per_call": 1.47
+      },
+      {
+       "scope": "_try_pass",
+       "calls_per_frame": 3.64,
+       "ms_per_frame": 0.005,
+       "us_per_call": 1.359
+      },
+      {
+       "scope": "_plan",
+       "calls_per_frame": 0.03,
+       "ms_per_frame": 0.0015,
+       "us_per_call": 57.991
+      },
+      {
+       "scope": "_free_exit",
+       "calls_per_frame": 0.09,
+       "ms_per_frame": 0.0014,
+       "us_per_call": 15.678
+      },
+      {
+       "scope": "_entry_reserved",
+       "calls_per_frame": 0.13,
+       "ms_per_frame": 0.0001,
+       "us_per_call": 1.028
+      }
+     ],
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 6.573,
+       "share": 0.234,
+       "ms_per_frame": 1.1846,
+       "us_per_step": 180.21,
+       "speed_steady_share": 0.677,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 7.132,
+       "share": 0.2539,
+       "ms_per_frame": 0.9429,
+       "us_per_step": 132.2,
+       "speed_steady_share": 0.849,
+       "far_from_junction_share": 0.374
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 2.95,
+       "share": 0.105,
+       "ms_per_frame": 0.6889,
+       "us_per_step": 233.54,
+       "speed_steady_share": 0.915,
+       "far_from_junction_share": 0.373
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.439,
+       "share": 0.1224,
+       "ms_per_frame": 0.6332,
+       "us_per_step": 184.12,
+       "speed_steady_share": 0.882,
+       "far_from_junction_share": 0.184
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 3.596,
+       "share": 0.128,
+       "ms_per_frame": 0.5144,
+       "us_per_step": 143.06,
+       "speed_steady_share": 0.716,
+       "far_from_junction_share": 0.034
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.898,
+       "share": 0.1388,
+       "ms_per_frame": 0.2982,
+       "us_per_step": 76.5,
+       "speed_steady_share": 0.814,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.191,
+       "share": 0.0068,
+       "ms_per_frame": 0.0542,
+       "us_per_step": 283.81,
+       "speed_steady_share": 0.935,
+       "far_from_junction_share": 0.306
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.312,
+       "share": 0.0111,
+       "ms_per_frame": 0.0063,
+       "us_per_step": 20.24,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 32.01,
+      "mean_size": 4.92,
+      "histogram": {
+       "<=0": 104,
+       "<=1": 1232,
+       "<=1000": 0,
+       "<=12": 4592,
+       "<=2": 6804,
+       "<=24": 0,
+       "<=3": 22497,
+       "<=4": 28311,
+       "<=5": 29256,
+       "<=6": 23310,
+       "<=8": 18900
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.242,
+      "give_way": 4.454,
+      "none": 16.463,
+      "own": 0.4,
+      "owned": 2.323
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 24.05,
+      "empty_lead_literal": 3.9,
+      "next_bus_stop_results": 3.73,
+      "plan_dictionaries": 0.03
+     },
+     "stats_per_frame": {
+      "advance_calls": 28.09,
+      "car_candidates": 157.4,
+      "car_exact": 1.42,
+      "car_queries": 32.01,
+      "closest_offset": 58.77,
+      "crossing_exact": 48.58,
+      "crossing_visits": 398.62,
+      "junction_scans": 43.36,
+      "leader_visits": 43.61,
+      "rail_lookahead": 5.66,
+      "rail_walks": 31.13,
+      "turn_exact": 1.86,
+      "turn_queries": 73.81
+     }
+    }
+   }
+  }
+ },
+ "pc_overview": {
+  "label": "pc-overview",
+  "calibration": null,
+  "levels": {
+   "off": {
+    "segments": [
+     {
+      "p95": 12.58,
+      "mean": 11.47,
+      "frames": 2617,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 30850.6,
+      "train_distance": 11068.2,
+      "signal_changes": 67,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 12.1,
+      "mean": 10.95,
+      "frames": 2741,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 28824.8,
+      "train_distance": 13374.2,
+      "signal_changes": 70,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 5358,
+    "whole_frame": {
+     "n": 5358,
+     "mean": 11.2,
+     "p50": 11.07,
+     "p95": 12.34,
+     "p99": 13.14,
+     "max": 527.03,
+     "over_40": 0.0002
+    }
+   },
+   "count": {
+    "segments": [
+     {
+      "p95": 12.6,
+      "mean": 11.31,
+      "frames": 2652,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 31269.2,
+      "train_distance": 10083.1,
+      "signal_changes": 70,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 12.94,
+      "mean": 11.4,
+      "frames": 2633,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 34364.3,
+      "train_distance": 12426.1,
+      "signal_changes": 76,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 5285,
+    "whole_frame": {
+     "n": 5285,
+     "mean": 11.36,
+     "p50": 11.26,
+     "p95": 12.81,
+     "p99": 13.81,
+     "max": 533.37,
+     "over_40": 0.0002
+    },
+    "passes_distribution": {
+     "1": 5283,
+     "2": 2
+    },
+    "traffic_ms_per_frame": {
+     "n": 5285,
+     "mean": 4.19,
+     "p50": 4.16,
+     "p95": 4.86,
+     "p99": 5.25,
+     "max": 6.84,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 5283,
+      "mean": 11.35,
+      "p50": 11.26,
+      "p95": 12.81,
+      "p99": 13.81,
+      "max": 533.37,
+      "over_40": 0.0002
+     },
+     "2": {
+      "n": 2,
+      "mean": 12.71,
+      "p50": 11.41,
+      "p95": 14.0,
+      "p99": 14.0,
+      "max": 14.0,
+      "over_40": 0.0
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 5282,
+      "two_or_more_passes": 1
+     },
+     "16.7-25": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     "25-50": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 1,
+      "two_or_more_passes": 1
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 5283,
+     "16.7-25 (2 passes)": 1,
+     "25-50 (1 pass)": 0,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 1
+    },
+    "tables": {
+     "frames": 5285,
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 4.925,
+       "share": 0.2051,
+       "ms_per_frame": 0.8097,
+       "us_per_step": 164.39,
+       "speed_steady_share": 0.601,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 6.897,
+       "share": 0.2873,
+       "ms_per_frame": 0.7702,
+       "us_per_step": 111.67,
+       "speed_steady_share": 0.844,
+       "far_from_junction_share": 0.358
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.469,
+       "share": 0.1445,
+       "ms_per_frame": 0.4669,
+       "us_per_step": 134.62,
+       "speed_steady_share": 0.881,
+       "far_from_junction_share": 0.282
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 2.151,
+       "share": 0.0896,
+       "ms_per_frame": 0.4612,
+       "us_per_step": 214.4,
+       "speed_steady_share": 0.861,
+       "far_from_junction_share": 0.305
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 2.441,
+       "share": 0.1017,
+       "ms_per_frame": 0.3051,
+       "us_per_step": 124.99,
+       "speed_steady_share": 0.673,
+       "far_from_junction_share": 0.001
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.555,
+       "share": 0.1481,
+       "ms_per_frame": 0.2326,
+       "us_per_step": 65.45,
+       "speed_steady_share": 0.823,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.199,
+       "share": 0.0083,
+       "ms_per_frame": 0.0578,
+       "us_per_step": 289.87,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.372,
+       "share": 0.0155,
+       "ms_per_frame": 0.0063,
+       "us_per_step": 16.87,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 27.58,
+      "mean_size": 5.09,
+      "histogram": {
+       "<=0": 8,
+       "<=1": 316,
+       "<=1000": 0,
+       "<=12": 5807,
+       "<=2": 6373,
+       "<=24": 0,
+       "<=3": 19804,
+       "<=4": 30849,
+       "<=5": 32467,
+       "<=6": 28176,
+       "<=8": 21982
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.173,
+      "give_way": 3.098,
+      "none": 14.825,
+      "own": 0.379,
+      "owned": 1.608
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 20.53,
+      "empty_lead_literal": 3.55,
+      "next_bus_stop_results": 3.11,
+      "plan_dictionaries": 0.02
+     },
+     "stats_per_frame": {
+      "advance_calls": 24.01,
+      "car_candidates": 140.54,
+      "car_exact": 1.23,
+      "car_queries": 27.58,
+      "closest_offset": 45.48,
+      "crossing_exact": 38.15,
+      "crossing_visits": 335.04,
+      "junction_scans": 42.93,
+      "leader_visits": 36.83,
+      "rail_lookahead": 5.45,
+      "rail_walks": 30.78,
+      "turn_exact": 1.23,
+      "turn_queries": 73.79
+     }
+    }
+   },
+   "timed": {
+    "segments": [
+     {
+      "p95": 13.49,
+      "mean": 11.91,
+      "frames": 2520,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 31779.7,
+      "train_distance": 13904.6,
+      "signal_changes": 83,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     },
+     {
+      "p95": 19.57,
+      "mean": 13.6,
+      "frames": 2207,
+      "vehicles_moving": 24,
+      "vehicles": 24,
+      "road_distance": 27829.7,
+      "train_distance": 10461.0,
+      "signal_changes": 72,
+      "viewport_3d": [
+       2000,
+       1200
+      ],
+      "shadows": true,
+      "guard_max": 0
+     }
+    ],
+    "scope_total": {},
+    "frames": 4727,
+    "whole_frame": {
+     "n": 4727,
+     "mean": 12.7,
+     "p50": 12.21,
+     "p95": 18.46,
+     "p99": 20.55,
+     "max": 26.71,
+     "over_40": 0.0
+    },
+    "passes_distribution": {
+     "1": 4358,
+     "2": 369
+    },
+    "traffic_ms_per_frame": {
+     "n": 4727,
+     "mean": 5.21,
+     "p50": 4.74,
+     "p95": 10.15,
+     "p99": 11.62,
+     "max": 16.27,
+     "over_40": 0.0
+    },
+    "frame_ms_by_passes": {
+     "1": {
+      "n": 4358,
+      "mean": 12.15,
+      "p50": 12.12,
+      "p95": 13.7,
+      "p99": 14.66,
+      "max": 19.33,
+      "over_40": 0.0
+     },
+     "2": {
+      "n": 369,
+      "mean": 19.13,
+      "p50": 18.86,
+      "p95": 22.09,
+      "p99": 23.87,
+      "max": 26.71,
+      "over_40": 0.0
+     }
+    },
+    "passes_by_previous_frame_ms": {
+     "<=16.7": {
+      "frames": 4352,
+      "two_or_more_passes": 2
+     },
+     "16.7-25": {
+      "frames": 372,
+      "two_or_more_passes": 367
+     },
+     "25-50": {
+      "frames": 1,
+      "two_or_more_passes": 0
+     },
+     ">50": {
+      "frames": 0,
+      "two_or_more_passes": 0
+     }
+    },
+    "delta_ms_buckets": {
+     "<=16.7 (1 pass)": 4358,
+     "16.7-25 (2 passes)": 368,
+     "25-50 (1 pass)": 1,
+     "50-66.7 (2 passes)": 0,
+     ">66.7 (capped, 2 passes)": 0
+    },
+    "tables": {
+     "frames": 4727,
+     "scopes": [
+      {
+       "scope": "step",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 5.2057,
+       "us_per_call": 5205.684
+      },
+      {
+       "scope": "_advance",
+       "calls_per_frame": 25.87,
+       "ms_per_frame": 3.8098,
+       "us_per_call": 147.247
+      },
+      {
+       "scope": "clear_pose",
+       "calls_per_frame": 27.31,
+       "ms_per_frame": 1.1618,
+       "us_per_call": 42.542
+      },
+      {
+       "scope": "clear_cars",
+       "calls_per_frame": 30.63,
+       "ms_per_frame": 0.747,
+       "us_per_call": 24.384
+      },
+      {
+       "scope": "_clear_cars_grid",
+       "calls_per_frame": 30.63,
+       "ms_per_frame": 0.6213,
+       "us_per_call": 20.283
+      },
+      {
+       "scope": "_step_signals",
+       "calls_per_frame": 1.08,
+       "ms_per_frame": 0.5694,
+       "us_per_call": 528.214
+      },
+      {
+       "scope": "on_crossing",
+       "calls_per_frame": 49.25,
+       "ms_per_frame": 0.4426,
+       "us_per_call": 8.988
+      },
+      {
+       "scope": "_signal_demand",
+       "calls_per_frame": 6.47,
+       "ms_per_frame": 0.4175,
+       "us_per_call": 64.542
+      },
+      {
+       "scope": "_crossing_clear",
+       "calls_per_frame": 29.99,
+       "ms_per_frame": 0.4153,
+       "us_per_call": 13.846
+      },
+      {
+       "scope": "_junction_hold",
+       "calls_per_frame": 22.16,
+       "ms_per_frame": 0.4093,
+       "us_per_call": 18.468
+      },
+      {
+       "scope": "_crossing_limit",
+       "calls_per_frame": 22.32,
+       "ms_per_frame": 0.3733,
+       "us_per_call": 16.726
+      },
+      {
+       "scope": "_cruise_speed",
+       "calls_per_frame": 25.64,
+       "ms_per_frame": 0.3043,
+       "us_per_call": 11.87
+      },
+      {
+       "scope": "_ped_signal_limit",
+       "calls_per_frame": 22.16,
+       "ms_per_frame": 0.2669,
+       "us_per_call": 12.043
+      },
+      {
+       "scope": "_junction_state",
+       "calls_per_frame": 22.16,
+       "ms_per_frame": 0.2534,
+       "us_per_call": 11.436
+      },
+      {
+       "scope": "_signal_junction_state",
+       "calls_per_frame": 7.32,
+       "ms_per_frame": 0.1529,
+       "us_per_call": 20.874
+      },
+      {
+       "scope": "_bend_speed",
+       "calls_per_frame": 22.16,
+       "ms_per_frame": 0.1528,
+       "us_per_call": 6.896
+      },
+      {
+       "scope": "_prepare_pedestrian_blocks",
+       "calls_per_frame": 1.08,
+       "ms_per_frame": 0.1357,
+       "us_per_call": 125.899
+      },
+      {
+       "scope": "_trim",
+       "calls_per_frame": 69.81,
+       "ms_per_frame": 0.1309,
+       "us_per_call": 1.875
+      },
+      {
+       "scope": "_maneuver_clear",
+       "calls_per_frame": 0.22,
+       "ms_per_frame": 0.091,
+       "us_per_call": 419.105
+      },
+      {
+       "scope": "_publish_signal",
+       "calls_per_frame": 6.47,
+       "ms_per_frame": 0.0893,
+       "us_per_call": 13.809
+      },
+      {
+       "scope": "_index_spacing_car",
+       "calls_per_frame": 49.87,
+       "ms_per_frame": 0.0808,
+       "us_per_call": 1.62
+      },
+      {
+       "scope": "_index_lead_car",
+       "calls_per_frame": 49.87,
+       "ms_per_frame": 0.0779,
+       "us_per_call": 1.562
+      },
+      {
+       "scope": "_leader",
+       "calls_per_frame": 22.91,
+       "ms_per_frame": 0.0732,
+       "us_per_call": 3.194
+      },
+      {
+       "scope": "_build_spacing_grid",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.0627,
+       "us_per_call": 62.738
+      },
+      {
+       "scope": "_take_snapshot",
+       "calls_per_frame": 1.08,
+       "ms_per_frame": 0.0603,
+       "us_per_call": 55.938
+      },
+      {
+       "scope": "_turn_blocked",
+       "calls_per_frame": 0.37,
+       "ms_per_frame": 0.0579,
+       "us_per_call": 154.374
+      },
+      {
+       "scope": "_build_lead_index",
+       "calls_per_frame": 1.0,
+       "ms_per_frame": 0.056,
+       "us_per_call": 55.982
+      },
+      {
+       "scope": "_plan_speed",
+       "calls_per_frame": 5.45,
+       "ms_per_frame": 0.0323,
+       "us_per_call": 5.928
+      },
+      {
+       "scope": "_next_bus_stop",
+       "calls_per_frame": 3.55,
+       "ms_per_frame": 0.026,
+       "us_per_call": 7.327
+      },
+      {
+       "scope": "_pedestrian_limit",
+       "calls_per_frame": 14.47,
+       "ms_per_frame": 0.0236,
+       "us_per_call": 1.627
+      },
+      {
+       "scope": "_update_lane",
+       "calls_per_frame": 22.14,
+       "ms_per_frame": 0.0151,
+       "us_per_call": 0.681
+      },
+      {
+       "scope": "_prune_ped_demand",
+       "calls_per_frame": 6.47,
+       "ms_per_frame": 0.0089,
+       "us_per_call": 1.369
+      },
+      {
+       "scope": "_try_pass",
+       "calls_per_frame": 3.55,
+       "ms_per_frame": 0.0045,
+       "us_per_call": 1.279
+      },
+      {
+       "scope": "_free_exit",
+       "calls_per_frame": 0.08,
+       "ms_per_frame": 0.0041,
+       "us_per_call": 49.199
+      },
+      {
+       "scope": "_plan",
+       "calls_per_frame": 0.03,
+       "ms_per_frame": 0.0014,
+       "us_per_call": 50.147
+      },
+      {
+       "scope": "_entry_reserved",
+       "calls_per_frame": 0.22,
+       "ms_per_frame": 0.0002,
+       "us_per_call": 0.943
+      }
+     ],
+     "classes": [
+      {
+       "class": "near junction",
+       "steps_per_frame": 6.284,
+       "share": 0.2429,
+       "ms_per_frame": 1.1321,
+       "us_per_step": 180.15,
+       "speed_steady_share": 0.684,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "free straight (fast-path candidate)",
+       "steps_per_frame": 6.556,
+       "share": 0.2534,
+       "ms_per_frame": 0.8069,
+       "us_per_step": 123.09,
+       "speed_steady_share": 0.848,
+       "far_from_junction_share": 0.376
+      },
+      {
+       "class": "on rail crossing",
+       "steps_per_frame": 2.638,
+       "share": 0.1019,
+       "ms_per_frame": 0.5827,
+       "us_per_step": 220.93,
+       "speed_steady_share": 0.914,
+       "far_from_junction_share": 0.405
+      },
+      {
+       "class": "zebra/signal/rail/bus-stop limit",
+       "steps_per_frame": 3.026,
+       "share": 0.117,
+       "ms_per_frame": 0.5118,
+       "us_per_step": 169.1,
+       "speed_steady_share": 0.874,
+       "far_from_junction_share": 0.198
+      },
+      {
+       "class": "leader within reach",
+       "steps_per_frame": 3.48,
+       "share": 0.1345,
+       "ms_per_frame": 0.4825,
+       "us_per_step": 138.66,
+       "speed_steady_share": 0.754,
+       "far_from_junction_share": 0.035
+      },
+      {
+       "class": "turning in junction",
+       "steps_per_frame": 3.475,
+       "share": 0.1343,
+       "ms_per_frame": 0.2461,
+       "us_per_step": 70.82,
+       "speed_steady_share": 0.82,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "pose refused (spacing)",
+       "steps_per_frame": 0.176,
+       "share": 0.0068,
+       "ms_per_frame": 0.043,
+       "us_per_step": 244.18,
+       "speed_steady_share": 0.916,
+       "far_from_junction_share": 0.305
+      },
+      {
+       "class": "idle (early return)",
+       "steps_per_frame": 0.238,
+       "share": 0.0092,
+       "ms_per_frame": 0.0046,
+       "us_per_step": 19.48,
+       "speed_steady_share": 1.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "bend ahead",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      },
+      {
+       "class": "overtaking",
+       "steps_per_frame": 0.0,
+       "share": 0.0,
+       "ms_per_frame": 0.0,
+       "us_per_step": 0.0,
+       "speed_steady_share": 0.0,
+       "far_from_junction_share": 0.0
+      }
+     ],
+     "candidate_sets": {
+      "queries_per_frame": 30.63,
+      "mean_size": 4.95,
+      "histogram": {
+       "<=0": 103,
+       "<=1": 1158,
+       "<=1000": 0,
+       "<=12": 5372,
+       "<=2": 8575,
+       "<=24": 12,
+       "<=3": 23029,
+       "<=4": 30280,
+       "<=5": 30803,
+       "<=6": 23685,
+       "<=8": 21788
+      }
+     },
+     "holds_per_frame": {
+      "free": 0.212,
+      "give_way": 4.491,
+      "none": 14.836,
+      "own": 0.463,
+      "owned": 2.159
+     },
+     "allocs_per_frame": {
+      "empty_bus_stop_literal": 22.09,
+      "empty_lead_literal": 3.47,
+      "next_bus_stop_results": 3.55,
+      "plan_dictionaries": 0.03
+     },
+     "stats_per_frame": {
+      "advance_calls": 25.87,
+      "car_candidates": 151.61,
+      "car_exact": 2.06,
+      "car_queries": 30.63,
+      "closest_offset": 59.09,
+      "crossing_exact": 48.87,
+      "crossing_visits": 394.78,
+      "junction_scans": 44.11,
+      "leader_visits": 40.66,
+      "rail_lookahead": 5.84,
+      "rail_walks": 31.64,
+      "turn_exact": 1.5,
+      "turn_queries": 67.57
+     }
+    }
+   }
+  }
+ },
+ "calibration": {
+  "a7": {
+   "clock_read_us": 0.662695,
+   "counter_increment_us": 0.111785,
+   "empty_dictionary_us": 0.27667,
+   "empty_loop_us": 0.065915,
+   "sink": 2508425236075
+  },
+  "pc": {
+   "clock_read_us": 0.056995,
+   "counter_increment_us": 0.02207,
+   "empty_dictionary_us": 0.115385,
+   "empty_loop_us": 0.01318,
+   "sink": 1838054547821
+  }
+ },
+ "overhead": {
+  "a7_live_whole_frame_mean_ms": {
+   "off": 34.96,
+   "count": 35.45,
+   "timed_old_instrument": 38.61,
+   "count_minus_off": 0.49,
+   "timed_minus_off": 3.65
+  },
+  "pc_replay_traffic_us_per_frame_one_pass_dt34ms": {
+   "off": 2718.7,
+   "count": 3281.1,
+   "timed": 3456.5,
+   "raw": {
+    "off": [
+     2755.74,
+     2719.54,
+     2779.36,
+     2620.35
+    ],
+    "count": [
+     3179.98,
+     3279.8,
+     3296.29,
+     3368.35
+    ],
+    "timed": [
+     3384.39,
+     3551.3,
+     3394.74,
+     3495.51
+    ]
+   }
+  },
+  "pc_replay_traffic_us_per_frame_dt16.7ms": {
+   "off": 6364.9,
+   "count": 6562.2,
+   "timed": 7561.1,
+   "raw": {
+    "off": [
+     6027.79,
+     5609.45,
+     7061.81,
+     6760.42
+    ],
+    "count": [
+     6634.56,
+     6767.86,
+     6072.32,
+     6774.21
+    ],
+    "timed": [
+     6852.96,
+     7290.76,
+     8049.35,
+     8051.33
+    ]
+   }
+  },
+  "note": "d16.7 uses delta 0.0167 which is just above 1/60 and so runs two passes; it is shown for completeness. Live whole-frame PC means drift by 1-3 ms between segments and are not used for overhead."
+ },
+ "inertness": {
+  "frames": 3000,
+  "checkpoints": 12,
+  "initial_hash": "4c448aa29a7b1a23240d",
+  "final_hash": "c89ca7d51076ae34ada0",
+  "all_equal": true,
+  "runs": {
+   "off": {
+    "initial": "4c448aa29a7b1a23240d",
+    "hashes": [
+     "8e6df2cf17a4c5265575",
+     "2e3035cd90326e8afd2a",
+     "54a0b725fd91454f11d3",
+     "6f76b3d351d9d0d7b6ff",
+     "d7918f8136fba4483460",
+     "96677bb8d99c2c45cf18",
+     "2f6f7f2ada95dd8bc666",
+     "bcbe89971da86461666f",
+     "93389a1e328e269ea156",
+     "c602f7b815b30938fd35",
+     "203cfda2b07451da8d3c",
+     "c89ca7d51076ae34ada0"
+    ],
+    "cars_moving": 24,
+    "car_distance": 100720.6,
+    "signal_changes": 203
+   },
+   "off2": {
+    "initial": "4c448aa29a7b1a23240d",
+    "hashes": [
+     "8e6df2cf17a4c5265575",
+     "2e3035cd90326e8afd2a",
+     "54a0b725fd91454f11d3",
+     "6f76b3d351d9d0d7b6ff",
+     "d7918f8136fba4483460",
+     "96677bb8d99c2c45cf18",
+     "2f6f7f2ada95dd8bc666",
+     "bcbe89971da86461666f",
+     "93389a1e328e269ea156",
+     "c602f7b815b30938fd35",
+     "203cfda2b07451da8d3c",
+     "c89ca7d51076ae34ada0"
+    ],
+    "cars_moving": 24,
+    "car_distance": 100720.6,
+    "signal_changes": 203
+   },
+   "count": {
+    "initial": "4c448aa29a7b1a23240d",
+    "hashes": [
+     "8e6df2cf17a4c5265575",
+     "2e3035cd90326e8afd2a",
+     "54a0b725fd91454f11d3",
+     "6f76b3d351d9d0d7b6ff",
+     "d7918f8136fba4483460",
+     "96677bb8d99c2c45cf18",
+     "2f6f7f2ada95dd8bc666",
+     "bcbe89971da86461666f",
+     "93389a1e328e269ea156",
+     "c602f7b815b30938fd35",
+     "203cfda2b07451da8d3c",
+     "c89ca7d51076ae34ada0"
+    ],
+    "cars_moving": 24,
+    "car_distance": 100720.6,
+    "signal_changes": 203
+   },
+   "timed": {
+    "initial": "4c448aa29a7b1a23240d",
+    "hashes": [
+     "8e6df2cf17a4c5265575",
+     "2e3035cd90326e8afd2a",
+     "54a0b725fd91454f11d3",
+     "6f76b3d351d9d0d7b6ff",
+     "d7918f8136fba4483460",
+     "96677bb8d99c2c45cf18",
+     "2f6f7f2ada95dd8bc666",
+     "bcbe89971da86461666f",
+     "93389a1e328e269ea156",
+     "c602f7b815b30938fd35",
+     "203cfda2b07451da8d3c",
+     "c89ca7d51076ae34ada0"
+    ],
+    "cars_moving": 24,
+    "car_distance": 100720.6,
+    "signal_changes": 203
+   }
+  },
+  "method": "Separate processes, same seeds, world frozen at ready, trains/crossings/walkers driven by hand, 3000 seeded-delta frames of RoadTraffic.run_frame in the tl_a7_bench stress_with_signals world (24 cars, 6 lit junctions); SHA-256 of all car state, junction owners, signal controllers, crossings, trains, walkers every 250 frames."
+ },
+ "estimates": {
+  "note": "Estimates, never added up and never used to adjust a measurement. Timed scope numbers include the timer cost; subtraction is shown separately. Savings of one candidate lower the mean frame by about the same ms in a CPU-bound game thread; P95 effect is not predicted.",
+  "candidates": [
+   {
+    "id": "b",
+    "name": "Fast path for free-flowing cars (skip leader/junction/crossing/zebra/signal/bus-stop checks that cannot apply)",
+    "a7_class_ms_per_frame": 1.98,
+    "pc_class_ms_per_frame": [
+     0.93,
+     0.77
+    ],
+    "population_share_of_car_steps": {
+     "a7": 0.24,
+     "pc_cab": 0.287,
+     "pc_overview": 0.287
+    },
+    "estimate_a7_ms": "0.6-0.9",
+    "estimate_pc_ms": "0.3-0.35",
+    "basis": "free class 24-29 % of car steps; in the PC timed per-class scope split 38-40 % of a free step is crossing_limit 12 %, ped_signal_limit 8 %, on_crossing 7 %, junction_hold 5 %, trim 3 %, leader 2 %, bus stop 1 %; clear_pose 30 % must stay (spacing)",
+    "risk": "needs an exact proof of 'no hazard' per edge (rail blocks, zebras, signals, stops, other cars); replay tests"
+   },
+   {
+    "id": "c3",
+    "name": "Crossing queries per road (on_crossing, _crossing_limit, _crossing_clear) by static per-edge precondition",
+    "a7_ms_timed": 4.5,
+    "pc_ms_timed": [
+     1.4,
+     1.23
+    ],
+    "estimate_a7_ms": "1.1-1.8 (overlaps b)",
+    "estimate_pc_ms": "0.35-0.55",
+    "basis": "95 calls and 351 block visits per frame on A7 (stats crossing_visits); 25-40 % of the scope time assumed avoidable",
+    "risk": "trains and barriers change over time; invalidation per topology revision plus per-substep train/barrier state"
+   },
+   {
+    "id": "c2",
+    "name": "Memoize static edge/lane geometry (_trim, _bend_speed, _plan_speed) per topology revision",
+    "a7_ms_timed": 0.91,
+    "pc_ms_timed": [
+     0.37,
+     0.32
+    ],
+    "estimate_a7_ms": "0.4-0.55",
+    "estimate_pc_ms": "0.15-0.2",
+    "basis": "87.5 calls per frame, about 1.3 \u00b5s timer cost per call already inside the number; 50-70 % assumed saved",
+    "risk": "low (pure geometry); bend lookahead depends on progress so a per-edge sampled table is needed"
+   },
+   {
+    "id": "c1",
+    "name": "Cut per-car Dictionary allocation",
+    "a7_ms": 0.01,
+    "pc_ms": 0.003,
+    "estimate_a7_ms": "<0.02",
+    "basis": "24 empty Dictionary literals + 3 results per frame, 0.277 \u00b5s each on A7 (calibrated), _plan 0.07 per frame",
+    "verdict": "not worth it"
+   },
+   {
+    "id": "a",
+    "name": "Substep hysteresis (RoadTraffic.run_frame)",
+    "a7_frames_two_passes": "11 of 1717 (0.64 %), all after a >50 ms frame; 0 frames of 16.7-25 ms; 0 of 1625 recorded in count/timed windows",
+    "pc_frames_two_passes": "0.04-9 % depending on segment (delta 16.7-25 ms, 60 FPS jitter)",
+    "estimate_a7_ms": "0.09 mean, no effect on P95",
+    "estimate_pc_ms": "0.1-0.4 mean",
+    "basis": "extra pass costs one traffic frame (13.4 ms A7, 4-5 ms PC)",
+    "verdict": "irrelevant for the A7 35 ms regime; matters at >45 FPS"
+   },
+   {
+    "id": "d",
+    "name": "Signal demand cadence (not in the brief, changes timing granularity)",
+    "a7_ms_timed": 1.84,
+    "pc_ms_timed": [
+     0.68,
+     0.57
+    ],
+    "estimate_a7_ms": "1.0-1.3",
+    "basis": "_signal_demand 1.42 ms (6 calls x 236 \u00b5s) of _step_signals",
+    "risk": "behaviour change, needs approval"
+   },
+   {
+    "id": "e",
+    "name": "Per-substep infrastructure (pedestrian blocks, spacing grid, lead index, car indexing, snapshot)",
+    "a7_ms_timed": 1.41,
+    "pc_ms_timed": [
+     0.47,
+     0.42
+    ],
+    "estimate_a7_ms": "0.3-0.6 (build once per frame instead of per pass is moot at 1 pass; only incremental indexing)",
+    "risk": "low-medium"
+   },
+   {
+    "id": "f",
+    "name": "_clear_cars_grid query cost (5.0 candidates per query)",
+    "a7_ms_timed": 2.01,
+    "pc_ms_timed": [
+     0.72,
+     0.62
+    ],
+    "estimate_a7_ms": "0.3-0.6",
+    "basis": "27.5 queries per frame, mean 5.0 candidates, 66 \u00b5s per query on A7: per-query overhead, not candidate count"
+   }
+  ]
+ }
+}

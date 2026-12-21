@@ -1,0 +1,397 @@
+{
+ "title": "Traffic performance II stage 2 (PC only, A7 not used)",
+ "date": "2026-12-21",
+ "branch": "perf/traffic-ii",
+ "base": "0f0f6d6b",
+ "commits": {
+  "ed4c3d85": "c3",
+  "b3c04df9": "b",
+  "dbd6727c": "grid",
+  "89d49637": "c2",
+  "2861b078": "infra signal_aspect"
+ },
+ "method": "tools/diag/traffic-performance-ii/pc-replay.ps1: 3000 seeded-delta frames (mixed 1- and 2-pass), frozen world, 2000x1200, instrument off; interleaved rounds over checkouts; hashes = SHA-256 of the full traffic state at the start and every 250 frames",
+ "reference_hashes": {
+  "stress_with_signals": {
+   "initial": "4c448aa29a7b1a23240d",
+   "checkpoints": [
+    "8e6df2cf17a4c5265575",
+    "2e3035cd90326e8afd2a",
+    "54a0b725fd91454f11d3",
+    "6f76b3d351d9d0d7b6ff",
+    "d7918f8136fba4483460",
+    "96677bb8d99c2c45cf18",
+    "2f6f7f2ada95dd8bc666",
+    "bcbe89971da86461666f",
+    "93389a1e328e269ea156",
+    "c602f7b815b30938fd35",
+    "203cfda2b07451da8d3c",
+    "c89ca7d51076ae34ada0"
+   ],
+   "cars": 24,
+   "moving": 24,
+   "signal_changes": 203,
+   "distance": 100720.6
+  },
+  "regular_with_signals": {
+   "initial": "90c45f56615abd964b45",
+   "checkpoints": [
+    "316240b7d6b6f3246277",
+    "59d3f7f55ab29a4687fb",
+    "866fdfbc21f45449637b",
+    "0a310e4361c9bfc59663",
+    "d597d317db2b035ec7a0",
+    "3c3d30df3bdae2a34dd8",
+    "76438bd326c19faeacc8",
+    "c0ebf46faee83de3c714",
+    "8f56764efb8956faac1c",
+    "2c235b1e8f170db2df73",
+    "18cb80d176954f9c69b6",
+    "88c60db136ee9db7a417"
+   ],
+   "cars": 8,
+   "moving": 7,
+   "signal_changes": 78,
+   "distance": 37835.2
+  },
+  "stress_no_signals": {
+   "initial": "7d8c2492450826a58ac0",
+   "checkpoints": [
+    "161f62f8f36340f07bf3",
+    "f7db88a8f7d02cffcb7b",
+    "6bf3efde82f9a2953f68",
+    "056cbb5bf12b11692a40",
+    "fb842c504da3b00f9d43",
+    "464ce2148b5e13900dba",
+    "6e64d90e6845c56fe4bb",
+    "db01f46cd88827d2722f",
+    "9f4a493c58533191fdf7",
+    "b188f93f0b7e2d4af04f",
+    "eaacb173f37cef7beced",
+    "2de9b6b13bedac4ec8cc"
+   ],
+   "cars": 24,
+   "moving": 24,
+   "signal_changes": 0,
+   "distance": 140613.9
+  }
+ },
+ "series": [
+  {
+   "commit": "0f0f6d6b",
+   "name": "base (stage 1)",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3936.6,
+    4117.0,
+    4008.6,
+    4051.3,
+    4074.6,
+    5112.3
+   ],
+   "median": 4063.0,
+   "min": 3936.6,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "0f0f6d6b",
+   "name": "base (stage 1)",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1261.3,
+    1316.2,
+    1306.3,
+    1320.6,
+    1317.4,
+    1481.8
+   ],
+   "median": 1316.8,
+   "min": 1261.3,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "ed4c3d85",
+   "name": "c3 crossing queries",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3719.0,
+    3859.2,
+    3836.6
+   ],
+   "median": 3836.6,
+   "min": 3719.0,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "ed4c3d85",
+   "name": "c3 crossing queries",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1226.6,
+    1252.1,
+    1247.2
+   ],
+   "median": 1247.2,
+   "min": 1226.6,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "b3c04df9",
+   "name": "b free-flowing skips",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3726.2,
+    3812.4,
+    3786.5
+   ],
+   "median": 3786.5,
+   "min": 3726.2,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "b3c04df9",
+   "name": "b free-flowing skips",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1226.7,
+    1233.7,
+    1313.1
+   ],
+   "median": 1233.7,
+   "min": 1226.7,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "dbd6727c",
+   "name": "grid query order",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3631.2,
+    3670.4,
+    4110.5
+   ],
+   "median": 3670.4,
+   "min": 3631.2,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "dbd6727c",
+   "name": "grid query order",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1229.1,
+    1227.7,
+    1318.1
+   ],
+   "median": 1229.1,
+   "min": 1227.7,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "89d49637",
+   "name": "c2 static memo",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3493.7,
+    3510.8,
+    4000.4,
+    3544.4,
+    3593.8,
+    3552.8
+   ],
+   "median": 3548.6,
+   "min": 3493.7,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "89d49637",
+   "name": "c2 static memo",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1182.7,
+    1177.1,
+    1385.3,
+    1214.8,
+    1205.5,
+    1224.0
+   ],
+   "median": 1210.2,
+   "min": 1177.1,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "0f0f6d6b",
+   "name": "base (stage 1)",
+   "scenario": "stress_no_signals",
+   "us_per_frame_runs": [
+    3316.6,
+    3258.1,
+    3356.6
+   ],
+   "median": 3316.6,
+   "min": 3258.1,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "89d49637",
+   "name": "c2 static memo",
+   "scenario": "stress_no_signals",
+   "us_per_frame_runs": [
+    2886.9,
+    2937.3,
+    2918.4
+   ],
+   "median": 2918.4,
+   "min": 2886.9,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "2861b078",
+   "name": "signal_aspect (infra)",
+   "scenario": "stress_with_signals",
+   "us_per_frame_runs": [
+    3586.2,
+    3579.1,
+    3575.3
+   ],
+   "median": 3579.1,
+   "min": 3575.3,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "2861b078",
+   "name": "signal_aspect (infra)",
+   "scenario": "regular_with_signals",
+   "us_per_frame_runs": [
+    1492.5,
+    1210.9,
+    1222.0
+   ],
+   "median": 1222.0,
+   "min": 1210.9,
+   "parity_all_hashes": true
+  },
+  {
+   "commit": "2861b078",
+   "name": "signal_aspect (infra)",
+   "scenario": "stress_no_signals",
+   "us_per_frame_runs": [
+    2921.3,
+    3573.2,
+    3508.1
+   ],
+   "median": 3508.1,
+   "min": 2921.3,
+   "parity_all_hashes": true
+  }
+ ],
+ "toggle_ab": [
+  {
+   "commit": "ed4c3d85",
+   "flag": "opt_crossing_queries",
+   "method": "in-process, frames alternate flag on/off, fixed delta 0.034 (1 pass), 6000 frames",
+   "on_us": 2554.1,
+   "off_us": 2663.3,
+   "saving_pct": 4.1,
+   "note": "position cells alone: 2707.7 vs 2739.7 (-1.2 %); the zebra-link early-out in _ped_signal_limit is the rest"
+  },
+  {
+   "commit": "b3c04df9",
+   "flag": "opt_free_fast_path",
+   "on_us": 2453.6,
+   "off_us": 2500.4,
+   "saving_pct": 1.9
+  },
+  {
+   "commit": "dbd6727c",
+   "flag": "temporary toggle (not kept) together with opt_free_fast_path",
+   "on_us": 2365.5,
+   "off_us": 2472.3,
+   "saving_pct": 4.3,
+   "note": "minus the 1.9 % of b: about 2.5 % (60 us) for the grid query order"
+  },
+  {
+   "commit": "89d49637",
+   "flag": "opt_static_memo",
+   "on_us": 2272.5,
+   "off_us": 2375.2,
+   "saving_pct": 4.3
+  },
+  {
+   "commit": "2861b078",
+   "flag": "opt_static_memo with a temporary signal_aspect toggle",
+   "on_us": [
+    2479.7,
+    2408.2
+   ],
+   "off_us": [
+    2630.3,
+    2552.9
+   ],
+   "saving_pct": [
+    5.7,
+    5.6
+   ],
+   "note": "about 1.3-1.8 % beyond the 4.3 % of c2"
+  }
+ ],
+ "no_signals_parity": {
+  "stress_with_signals": {
+   "base": [
+    "4c448aa29a7b1a23240d",
+    "c89ca7d51076ae34ada0",
+    3821.57
+   ],
+   "final-c5": [
+    "4c448aa29a7b1a23240d",
+    "c89ca7d51076ae34ada0",
+    3953.68
+   ]
+  },
+  "regular_with_signals": {
+   "base": [
+    "90c45f56615abd964b45",
+    "88c60db136ee9db7a417",
+    1258.78
+   ],
+   "final-c5": [
+    "90c45f56615abd964b45",
+    "88c60db136ee9db7a417",
+    1294.91
+   ]
+  },
+  "stress_no_signals": {
+   "base": [
+    "7d8c2492450826a58ac0",
+    "2de9b6b13bedac4ec8cc",
+    3117.13
+   ],
+   "final-c5": [
+    "7d8c2492450826a58ac0",
+    "2de9b6b13bedac4ec8cc",
+    2814.53
+   ]
+  },
+  "regular_no_signals": {
+   "base": [
+    "a9a6f92686aab1154264",
+    "0ef46f7dd000bbdbc44f",
+    854.35
+   ],
+   "final-c5": [
+    "a9a6f92686aab1154264",
+    "0ef46f7dd000bbdbc44f",
+    770.1
+   ]
+  }
+ },
+ "live_pc": "30 s cab and overview, count instrument, 2 interleaved pairs: base 3.61/3.51 and 4.70/4.61 ms traffic mean, final 3.76/3.96 and 4.17/4.03 ms; base-to-base drift (3.6 -> 4.7) exceeds the effect, so the live runs are inconclusive; replay is the measure",
+ "tests": {
+  "play_traffic": 1134,
+  "play_roads": 688,
+  "play_world": 1118,
+  "advanced_play": 1179,
+  "profile_Play_total": 4119,
+  "failed": 0
+ }
+}

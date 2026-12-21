@@ -1,0 +1,1 @@
+{"scenario":"stress_with_signals","guard":false,"segments":[{"view":"cab","seconds":30,"probes":false}],"side":"B","run":"s3-03-B-cab","picture":false}
