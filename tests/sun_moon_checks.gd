@@ -548,7 +548,8 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 	# Committed Sun map sanity (Stage C acceptance): no black or
 	# caption rows, no false latitude gradient (row medians,
 	# spots excluded, within 4%), hue stable across latitudes.
-	var hmi_img: Image = (load("res://data/astronomy/telescope/sun_hmi.jpg") as Texture2D).get_image()
+	var hmi_img := Image.new()
+	hmi_img.load_jpg_from_buffer(FileAccess.get_file_as_bytes("res://data/astronomy/telescope/sun_hmi.jpg"))
 	var hmi_med_min := INF
 	var hmi_med_max := 0.0
 	var hue_min := INF
@@ -575,7 +576,8 @@ static func _summary_and_tangent_checks(check: Callable) -> void:
 		"HMI map has no black rows or latitude gradient (median ratio %.3f)" % (hmi_med_max / maxf(hmi_med_min, 0.001)))
 	check.call(hue_max / maxf(hue_min, 0.001) <= 1.10,
 		"HMI map hue is stable across latitudes (ratio %.3f)" % (hue_max / maxf(hue_min, 0.001)))
-	var img304: Image = (load("res://data/astronomy/telescope/sun_304.jpg") as Texture2D).get_image()
+	var img304 := Image.new()
+	img304.load_jpg_from_buffer(FileAccess.get_file_as_bytes("res://data/astronomy/telescope/sun_304.jpg"))
 	var row304_ok := true
 	for yy in range(0, img304.get_height(), 4):
 		var black := 0

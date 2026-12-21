@@ -2,6 +2,7 @@ extends "res://tests/view_suite_base.gd"
 ## Astronomie, Planetárium, dalekohled a nebeské hodiny.
 
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
 const AstronomicalSky := preload("res://scripts/view3d/astronomical_sky.gd")
@@ -2860,6 +2861,14 @@ func _camera_snapshot_explorer_checks(view: ViewMode) -> void:
 ## its detail is open, pause and view-mode switch with the detail
 ## open, classic-sky exit and texture release on close.
 
+func _await_planet_textures(telescope: SkyTelescope) -> void:
+	for i in 600:
+		if telescope._asset_jobs.is_empty():
+			return
+		telescope.prepare_aim(0.0)
+		await process_frame
+
+
 func _telescope_checks() -> void:
 	var view = _world.view_mode
 	var explorer = view._explorer
@@ -2909,6 +2918,16 @@ func _telescope_checks() -> void:
 	_check(not jupiter.is_empty() and not bright_star.is_empty(), "Deterministic night offers Jupiter and a bright star (telescope stage)")
 	if jupiter.is_empty():
 		return
+	_check(explorer.open_telescope("moon"), "Night telescope opens on the Moon")
+	var moon_telescope: SkyTelescope = explorer.telescope()
+	var moon_jobs := moon_telescope._asset_jobs.keys()
+	await _await_planet_textures(moon_telescope)
+	_check(moon_telescope.target_id == "moon" and not moon_jobs.is_empty()
+			and moon_jobs.all(func(key: String) -> bool: return key not in SkyTelescope.SOLAR_UPLOAD_ORDER)
+			and moon_telescope._asset_jobs.is_empty()
+			and moon_telescope._solar_disc == null and moon_telescope._solar_tex == null,
+		"A Moon-only night session never schedules solar work")
+	moon_telescope.close()
 	var jdir: Vector3 = jupiter["dir"]
 	explorer.az_deg = fposmod(rad_to_deg(atan2(jdir.x, -jdir.z)), 360.0)
 	explorer.el_deg = float(jupiter["alt_deg"])
@@ -2934,16 +2953,12 @@ func _telescope_checks() -> void:
 		if str(_ed.get("body_key")) == "jupiter":
 			_tel_jupiter_seen = true
 	_check(_tel_jupiter_seen, "Planet descriptors stay live for telescope discs while glow quads are suppressed")
+	await _await_planet_textures(tel)
 	if sky.moon_material != null:
-		# The hi-res swap loads threaded now; pump refresh until it lands.
-		var moon_param = sky.moon_material.get_shader_parameter("surface_texture")
-		var _moon_wait := 0
-		while str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png") \
-				and _moon_wait < 600:
-			sky.refresh(_world.world_state, 0.0, true)
-			moon_param = sky.moon_material.get_shader_parameter("surface_texture")
-			_moon_wait += 1
-		_check(moon_param != null and not str((moon_param as Texture2D).resource_path).ends_with("moon_surface_512.png"), "Moon disc uses the lazy 2K telescope texture (dimmed runtime copy)")
+		var moon_param: Texture2D = sky.moon_material.get_shader_parameter("surface_texture")
+		_check(sky._moon_hires_texture != null and moon_param == sky._moon_hires_texture
+			and moon_param.get_width() == 2048,
+			"Moon shader and telescope share the asynchronously decoded 2K map")
 	else:
 		_check(sky._moon_hires_on, "Moon hi-res swap armed (standard fallback keeps the baked phase texture)")
 	_check(absf(sky.moon_angular_radius_rad() - AstronomicalSky.MOON_REAL_RADIUS_RAD) < 0.00001, "Telescope Moon shows its TRUE angular size (storybook style scale cancelled)")
@@ -2980,6 +2995,7 @@ func _telescope_checks() -> void:
 	_check(sky.constellation_layer.lines_instance == null or not sky.constellation_layer.lines_instance.visible, "Constellation line mesh hidden inside the telescope")
 	sky.set_constellation_lines_mode(_lines_before)
 	sky.refresh(_world.world_state, 0.0, true)
+	await _await_planet_textures(tel)
 	# Real-view screen offsets of the Galilean moons from Jupiter
 	# (the projection the detail must reproduce).
 	explorer.update_camera(0.0)
@@ -3103,13 +3119,7 @@ func _telescope_checks() -> void:
 	sky.set_renderer_kind("standard")
 	sky.refresh(_world.world_state, 0.0, true)
 	explorer.update_camera(0.0)
-	# Round-4 perf: disc textures decode threaded; wait for
-	# Jupiter's to land before asserting the textured sphere.
-	for i in 240:
-		if tel._disc_texture_ready("jupiter"):
-			break
-		tel.prepare_aim(0.2)
-		await process_frame
+	await _await_planet_textures(tel)
 	explorer.update_camera(0.0)
 	var _std_disc: MeshInstance3D = tel._discs["jupiter"]
 	_check(_std_disc.mesh is SphereMesh and _std_disc.visible and _std_disc.material_override is StandardMaterial3D \
@@ -3117,6 +3127,21 @@ func _telescope_checks() -> void:
 	_check(tel.enter_detail("jupiter"), "Standard fallback opens the Jupiter detail")
 	explorer.update_camera(0.0)
 	_check(tel._detail_disc.mesh is SphereMesh and tel._detail_disc.visible, "Standard detail disc is a sphere")
+	var jupiter_tex: Texture2D = tel._planet_textures.get("jupiter")
+	var switch_kind := "shader" if str(sky.renderer_kind) == "standard" else "standard"
+	sky.set_renderer_kind(switch_kind)
+	explorer.update_camera(0.0)
+	var switched_material: Material = tel._detail_disc.material_override
+	var switched_texture: Texture2D = null
+	if switched_material is ShaderMaterial:
+		switched_texture = switched_material.get_shader_parameter("albedo_texture")
+	elif switched_material is StandardMaterial3D:
+		switched_texture = switched_material.albedo_texture
+	_check(tel.detail_active and tel._detail_disc.visible and jupiter_tex != null
+			and switched_texture == jupiter_tex and switched_material == tel._disc_mats["jupiter"],
+		"Switching the renderer with Jupiter detail open keeps the same uploaded texture")
+	sky.set_renderer_kind("standard")
+	explorer.update_camera(0.0)
 	var _std_expected: float = tel.north_screen_angle_deg(jdir, pole_world)
 	var _std_got: float = tel.detail_screen_angle_deg()
 	_check(absf(wrapf(_std_got - _std_expected + 180.0, 0.0, 360.0) - 180.0) < 2.0, "Standard detail sphere pole follows the sky (+-2 deg)")
@@ -3408,8 +3433,9 @@ func _telescope_checks() -> void:
 		var _sat_up: Vector3 = tel._planet_dir("saturn")
 		_check(_sat_up.y > 0.03, "Stage: Saturn is above the horizon before its detail (%s, alt %.1f deg)" % [_kind, rad_to_deg(asin(clampf(_sat_up.y, -1.0, 1.0)))])
 		_check(tel.enter_detail("saturn") and tel.detail_active, "Saturn detail opens above the horizon (%s)" % _kind)
+		await _await_planet_textures(tel)
 		explorer.update_camera(0.0)
-		_check(tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
+		_check(tel._detail_root.visible and tel._detail_disc.visible, "Saturn detail disc is drawn above the horizon (%s)" % _kind)
 		state.set_custom_datetime(2025, 1, 16, 21, 30, 0.0, 60)
 		_world._refresh_day_light(true)
 		sky.refresh(_world.world_state, 0.0, true)

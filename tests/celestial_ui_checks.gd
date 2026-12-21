@@ -11,6 +11,7 @@ const CelestialGuide := preload("res://scripts/view3d/celestial_guide.gd")
 const CelestialMarkers := preload("res://scripts/view3d/celestial_markers.gd")
 const CelestialResolver := preload("res://scripts/astronomy/celestial_resolver.gd")
 const GraphicsSettings := preload("res://scripts/view3d/graphics_settings.gd")
+const SkyTelescope := preload("res://scripts/view3d/sky_telescope.gd")
 const SkyExplorer := preload("res://scripts/view3d/sky_explorer.gd")
 const TestSupport := preload("res://tests/test_support.gd")
 const SkyMath := preload("res://scripts/astronomy/sky_math.gd")
@@ -1587,6 +1588,70 @@ static func _review_fixes_checks(runner, check: Callable) -> void:
 ## Final-package regressions (P5 E): Sun safety surface, toggle
 ## gestures, time invariance, and cab/overview round trips through
 ## the atlas telescope. Restores the exit-check fixture at the end.
+static func _advance_solar_view(runner, telescope: SkyTelescope) -> void:
+	for i in 300:
+		telescope.prepare_aim(0.2)
+		if telescope.filter_state == "on" and telescope._solar_warm_stage == 5 \
+				and not telescope._warm_disc.visible and not telescope._warm_quad.visible:
+			return
+		await runner.process_frame
+
+
+static func _delayed_solar_image(gate: Semaphore) -> Image:
+	gate.wait()
+	return SkyTelescope._decode_image(SkyTelescope.SUN_HMI_PATH, false)
+
+
+static func _image_hash(image: Image) -> PackedByteArray:
+	var sha := HashingContext.new()
+	sha.start(HashingContext.HASH_SHA256)
+	sha.update(image.get_data())
+	return sha.finish()
+
+
+static func _solar_job_lifetime_checks(runner, check: Callable, telescope: SkyTelescope) -> void:
+	var jobs := SkyTelescope.AssetJobs.of(runner)
+	# A missing optional file is a terminal result, even across a close.
+	var missing_path := SkyTelescope.SUN_304_PATH + ".missing.jpg"
+	telescope._request_asset(SkyTelescope.SUN_304_PATH, SkyTelescope._decode_image.bind(missing_path, false))
+	check.call(telescope.open_solar(true), "Solar path opens with a missing 304 map")
+	await _advance_solar_view(runner, telescope)
+	telescope.toggle_solar_detail()
+	check.call(telescope._asset_failures.has(SkyTelescope.SUN_304_PATH)
+			and not telescope.solar_detail_toggle_available() and not telescope.solar_detail_active
+			and telescope.filter_state == "on" and telescope._solar_disc.visible,
+		"A failed 304 load leaves white light showing and the detail toggle disabled")
+	telescope.close()
+	telescope.preload_solar_textures()
+	check.call(not telescope._asset_jobs.has(SkyTelescope.SUN_304_PATH),
+		"A failed optional map is not retried on another preload")
+	telescope.close()
+	telescope._asset_failures.erase(SkyTelescope.SUN_304_PATH)
+
+	# Abandon a blocked worker, reopen before releasing it, then check
+	# that only the new session gets a texture and the old IDs are reaped.
+	var delayed := Semaphore.new()
+	telescope._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed))
+	var abandoned_id: int = telescope._asset_jobs[SkyTelescope.SUN_HMI_PATH]
+	check.call(telescope.open_solar(true), "Solar view opens with a pending job to abandon")
+	telescope.close()
+	check.call(not telescope.active and telescope._asset_jobs.is_empty()
+			and jobs._abandoned.has(abandoned_id) and jobs._results.has(abandoned_id),
+		"Closing hands unfinished work to the tree without waiting or adopting the result")
+	check.call(telescope.open_solar(true) and telescope._asset_jobs.get(SkyTelescope.SUN_HMI_PATH) != abandoned_id,
+		"Re-entering the telescope starts a fresh HMI job")
+	delayed.post()
+	await _advance_solar_view(runner, telescope)
+	for i in 300:
+		if jobs._results.is_empty():
+			break
+		await runner.process_frame
+	check.call(telescope._solar_disc.visible and telescope._asset_jobs.is_empty()
+			and jobs._results.is_empty() and jobs._abandoned.is_empty(),
+		"Re-entered view shows white light and all old job bookkeeping is reaped")
+	telescope.close()
+
+
 static func _final_package_checks(runner, check: Callable, prev_mode: String) -> void:
 	var w = runner._world
 	var vm: ViewMode = w.view_mode
@@ -1642,6 +1707,8 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(tel_solar._descriptor_by_id("sun").is_empty(),
 		"Sun descriptor stays empty for unfiltered paths")
 	tel_solar.close()
+	tel_solar.free()
+	tel_solar = ex._ensure_telescope()
 	var env_before: Environment = vm.view.environment
 	var bg_mode_before: int = int(env_before.background_mode)
 	var bg_color_before: Color = env_before.background_color
@@ -1654,58 +1721,42 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	tel_solar.prepare_aim(5.0)
 	check.call(tel_solar.filter_state == "sliding" and tel_solar._filter_slide <= tel_solar.FILTER_STEP_MAX_SECONDS / tel_solar.FILTER_SLIDE_SECONDS + 0.001,
 		"One long frame advances the filter slide by at most the capped step")
-	# First-draw warm-up: one solar material warms per prepare_aim
-	# while sliding, so the reveal and the 304 toggle draw
-	# already-uploaded textures (measured about 0.5 s stall per
-	# surface on the A7 before this existed).
-	for i in 6:
-		tel_solar.prepare_aim(0.05)
-	check.call(tel_solar._warm_disc != null and tel_solar._warm_quad != null
-			and tel_solar._solar_warm_stage == 5 and not tel_solar._warm_disc.visible and not tel_solar._warm_quad.visible,
-		"Solar warm-up completes during the slide; dummies hidden afterwards")
-	for i in 40:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Slid-on filter shows the filtered Sun sphere")
-	check.call(tel_solar._solar_warm_stage == 5, "Solar warm-up finished before the filter reveal")
+	check.call(tel_solar._solar_warm_stage == 5 and not tel_solar._warm_disc.visible and not tel_solar._warm_quad.visible,
+		"Solar warm-up completes and hides both dummies")
+	check.call(not tel_solar._planet_content_ready,
+		"Opening the iris and sliding the filter build no planet content")
 	check.call(is_equal_approx(tel_solar.field_deg, 0.85),
 		"Filtered Sun opens near two-thirds of the eyepiece (field 0.85 deg)")
 	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.0, 0.0, 0.0),
 		"Filtered view blackens the sky background")
-	var moon_img: Image = (tel_solar._solar_moon_tex as ImageTexture).get_image()
-	var moon_centre_a: float = moon_img.get_pixel(256, 256).a
-	var moon_inner_a: float = moon_img.get_pixel(256 + int(0.9 * 256.0), 256).a
-	var moon_outer_a: float = moon_img.get_pixel(256 + int(1.08 * 256.0), 256).a if 256 + int(1.08 * 256.0) < 512 else 0.0
-	check.call(moon_centre_a > 0.99 and moon_inner_a > 0.99 and moon_outer_a < 0.01,
+	var moon_tex: Texture2D = tel_solar._solar_moon_tex
+	var moon_img := moon_tex.get_image() if moon_tex != null else Image.new()
+	check.call(not moon_img.is_empty() and moon_img.get_pixel(256, 256).a > 0.99
+		and moon_img.get_pixel(486, 256).a > 0.99 and moon_img.get_pixel(511, 511).a < 0.01,
 		"Moon silhouette is a crisp disc (hard edge, not the soft dot)")
-	# Round-4 perf: opening never decodes synchronously. A fresh
-	# preload leaves the HMI map pending on the same frame, the
-	# slide cannot complete before it (and the limb/Moon
-	# generations) land, and the late result is identical.
+
 	tel_solar.close()
-	tel_solar._solar_tex = null
-	tel_solar._solar_limb_tex = null
-	tel_solar._limb_ready = false
-	tel_solar._solar_moon_tex = null
-	tel_solar._moon_tex_ready = false
-	tel_solar.preload_solar_textures()
-	check.call(tel_solar._tex_pending.has(tel_solar.SUN_HMI_PATH),
-		"Solar preload starts the threaded HMI decode (still pending same-frame)")
-	check.call(tel_solar.open_solar(true), "Solar path reopens while the threaded load is pending")
-	check.call(tel_solar.filter_state == "sliding" and tel_solar._solar_tex == null,
-		"No synchronous decode on open: HMI pending, iris still sliding")
-	for i in 120:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(0.2)
+	var delayed_hmi := Semaphore.new()
+	tel_solar._request_asset(SkyTelescope.SUN_HMI_PATH, _delayed_solar_image.bind(delayed_hmi))
+	check.call(tel_solar.open_solar(true), "Solar path reopens while HMI is still decoding")
+	for i in 20:
+		tel_solar.prepare_aim(1.0)
 		await runner.process_frame
+	check.call(tel_solar.filter_state == "sliding" and is_equal_approx(tel_solar._filter_slide, 1.0)
+			and tel_solar._solar_tex == null and not tel_solar._solar_disc.visible,
+		"A certified late HMI result holds the eyepiece fully covered at the slide deadline")
+	delayed_hmi.post()
+	await _advance_solar_view(runner, tel_solar)
+	var reference := Image.new()
+	var reference_ok := reference.load_jpg_from_buffer(FileAccess.get_file_as_bytes(SkyTelescope.SUN_HMI_PATH)) == OK
+	var hmi: Texture2D = tel_solar._solar_mat.albedo_texture
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible
-			and tel_solar._solar_tex != null and tel_solar._limb_ready and tel_solar._moon_tex_ready,
-		"Late-arriving threaded load completes the slide (disc shows)")
-	check.call(tel_solar._solar_mat.albedo_texture == tel_solar._solar_tex,
-		"Filtered disc material carries the threaded HMI texture")
+			and hmi != null and hmi == tel_solar._solar_tex
+			and reference_ok and _image_hash(hmi.get_image()) == _image_hash(reference),
+		"Late HMI shows the same image bytes as the synchronous reference")
 	var eye_geo: Dictionary = tel_solar.eyepiece_geometry()
 	var toggle_dist: float = tel_solar.solar_toggle_rect().get_center().distance_to(eye_geo["center"])
 	check.call(toggle_dist > float(eye_geo["radius"]) * 0.98,
@@ -1735,13 +1786,11 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	check.call(not ex._telescope_on(), "Back from the filtered Sun returns to observing")
 	check.call(int(env_before.background_mode) == bg_mode_before and env_before.background_color == bg_color_before,
 		"Sky background restored after leaving the filtered Sun")
+	await _solar_job_lifetime_checks(runner, check, tel_solar)
 	env_before.background_mode = Environment.BG_COLOR
 	env_before.background_color = Color(0.2, 0.3, 0.4)
 	check.call(tel_solar.open_solar(true), "Solar path reopens over a flat background")
-	for i in 40:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	ex.handle_go_back()
 	check.call(int(env_before.background_mode) == Environment.BG_COLOR and env_before.background_color == Color(0.2, 0.3, 0.4),
 		"A flat user background is respected and restored")
@@ -1897,10 +1946,7 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 		"Reykjavik jump lands in phase \"day\"")
 	check.call(ex._telescope_on() and tel_solar.filter_state == "sliding",
 		"Reykjavik tap opens the telescope with the filter sliding")
-	for i in 80:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Filter slides on at Reykjavik; filtered Sun shows")
 	check.call(float(reyk_best2.get("separation_deg", 9.0)) < float(reyk_best2.get("sun_radius_deg", 0.0)) + float(reyk_best2.get("moon_radius_deg", 0.0)) and tel_solar._solar_moon_disc.visible,
@@ -1943,10 +1989,7 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# itself legitimately re-lights the sky for the new instant).
 	var env_eclipse_mode := int(vm.view.environment.background_mode)
 	var env_eclipse_color: Color = vm.view.environment.background_color
-	for i in 80:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	check.call(tel_solar.filter_state == "on" and tel_solar._solar_disc.visible,
 		"Filter slides on after the eclipse jump; filtered Sun shows")
 	vm._input(_key(KEY_ESCAPE))
@@ -2066,10 +2109,7 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# balloon height follows the new geometry.
 	ex.select_target("mars", false)
 	check.call(tel_solar.open_solar(true), "Solar view open for the rebuild survival check")
-	for i in 40:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	var sel_before_rebuild := str(guide.target_id)
 	var season_before := str(w.get("_season"))
 	# Force the real async preparation path (ViewMode._process):
@@ -2137,15 +2177,12 @@ static func _final_package_checks(runner, check: Callable, prev_mode: String) ->
 	# and star pixel size restored, background restored - and
 	# the explorer reads the freed telescope as absent.
 	var mult_before_disposal: float = sky_solar.moon_size_multiplier
-	var env_mode_disposal := int(vm.view.environment.background_mode)
-	var env_color_disposal: Color = vm.view.environment.background_color
 	check.call(tel_solar.open_solar(true), "Solar view open for the disposal check")
-	for i in 40:
-		if tel_solar.filter_state == "on":
-			break
-		tel_solar.prepare_aim(1.0)
+	await _advance_solar_view(runner, tel_solar)
 	check.call(tel_solar.filter_state == "on" and sky_solar.solar_suppressed,
 		"Filtered view armed for the disposal check")
+	var env_mode_disposal: int = tel_solar._saved_bg_mode
+	var env_color_disposal: Color = tel_solar._saved_bg_color
 	tel_solar.free()
 	check.call(not ex._telescope_on() and ex.telescope() == null,
 		"Explorer reads a freed telescope as absent")

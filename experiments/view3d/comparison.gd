@@ -1528,6 +1528,14 @@ func _run_inner() -> Dictionary:
 						_sky_explorer_info["next_flight_t"] = t_bf + 2.8
 				elif sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
 					var t_sf := (Time.get_ticks_usec() - measured_from) / 1000000.0
+					if not _sky_explorer_info.has("sun_selection_frame"):
+						_sky_explorer_info["sun_selection_frame"] = i
+						_sky_explorer_info["sun_selection_t"] = t_sf
+						_sky_explorer_node.select_target("sun", false)
+					if sky_explorer_scenario == "solar_eclipse" and t_sf >= 2.0 \
+							and not _sky_explorer_info.has("press_t"):
+						_sky_explorer_info["press_t"] = t_sf
+						_solar_eclipse_press(experiment)
 					var tel_a = _sky_explorer_node.telescope()
 					if tel_a != null:
 						if sky_explorer_scenario == "solar_filter" and t_sf >= 2.0 \
@@ -1542,10 +1550,6 @@ func _run_inner() -> Dictionary:
 							_sky_explorer_info["slide_t"] = snappedf(t_sf, 1)
 							_sky_explorer_info["press_t"] = snappedf(t_sf, 1)
 							tel_a.start_filter_slide()
-						if str(tel_a.filter_state) == "on":
-							if not bool(_sky_explorer_info.get("filter_on_seen", false)):
-								_sky_explorer_info["filter_on_t"] = snappedf(t_sf, 1)
-							_sky_explorer_info["filter_on_seen"] = true
 						if t_sf >= 30.0 and not bool(_sky_explorer_info.get("detail_toggled_on", false)) \
 								and tel_a.solar_detail_toggle_available():
 							_sky_explorer_info["detail_toggled_on"] = true
@@ -1639,6 +1643,18 @@ func _run_inner() -> Dictionary:
 				times.append((now - previous) / 1000.0)
 				if activity != null: activity.tick((now - previous) / 1000000.0)
 				samples.append({"frame": i, "frame_ms": (now - previous) / 1000.0, "main_update_ms": maxf(0, (_pre_draw_usec - sim_started) / 1000.0), "render_phase_ms": maxf(0, (now - _pre_draw_usec) / 1000.0), "before_step_ms": (sim_started - previous) / 1000.0, "train_ms": (train_done - sim_started) / 1000.0, "features_ms": (features_done - train_done) / 1000.0, "traffic_ms": (traffic_done - features_done) / 1000.0, "simulation_ms": (sim_done - sim_started) / 1000.0, "draw_wait_ms": (now - sim_done) / 1000.0, "sync_camera_ms": experiment.controller.last_sync_ms})
+				if sky_explorer_scenario in ["solar_filter", "solar_eclipse"] \
+						and _sky_explorer_info.has("sun_selection_frame") \
+						and not _sky_explorer_info.has("filter_on_frame"):
+					var solar_tel = _sky_explorer_node.telescope()
+					if solar_tel != null and solar_tel.filter_state == "on" and solar_tel._solar_disc.visible:
+						_sky_explorer_info["filter_on_frame"] = i
+						_sky_explorer_info["filter_on_t"] = (now - measured_from) / 1000000.0
+						_sky_explorer_info["filter_on_seen"] = true
+						_sky_explorer_info["hmi_source"] = solar_tel._solar_tex.get_width() == 2048
+						if sky_explorer_scenario == "solar_eclipse":
+							_sky_explorer_info["eclipse_jd"] = float(experiment.view.astronomical_sky.telescope_jd())
+							_sky_explorer_info["eclipse_silhouette"] = solar_tel._solar_moon_disc.visible
 				if live_boat_cases:
 					var sample: Dictionary = samples[-1]
 					sample.viewport_cpu_ms = RenderingServer.viewport_get_measured_render_time_cpu(experiment.viewport_3d.get_viewport_rid())
@@ -1750,6 +1766,13 @@ func _run_inner() -> Dictionary:
 			i += 1
 		var video_memory_end := int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))
 		var memory_static_end := int(Performance.get_monitor(Performance.MEMORY_STATIC))
+		if _sky_explorer_info.has("filter_on_frame"):
+			var first: int = _sky_explorer_info["sun_selection_frame"]
+			var last: int = _sky_explorer_info["filter_on_frame"]
+			var solar_frames := samples.filter(func(sample: Dictionary) -> bool: return sample.frame >= first and sample.frame <= last)
+			var solar_stats := _sample_stats(solar_frames, "frame_ms")
+			solar_stats["over_100_ms"] = solar_frames.filter(func(sample: Dictionary) -> bool: return sample.frame_ms > 100.0).size()
+			_sky_explorer_info["selection_to_filter"] = solar_stats
 		if not sky_explorer_scenario.is_empty():
 			_sky_explorer_finalize(experiment)
 		# Close the measured window before any failure return: the next profile
@@ -2768,64 +2791,45 @@ func _sky_explorer_setup(experiment: Node) -> bool:
 			explorer.update_camera(0.0)
 			_sky_explorer_info["ok"] = explorer.active
 		"solar_filter", "solar_eclipse":
-			var tel_s = explorer._ensure_telescope()
-			if tel_s == null:
-				push_error("Solar scenario: no telescope")
-				return false
-			explorer.select_target("sun", false)
-			var sun_ok := false
-			if sky_explorer_scenario == "solar_filter":
-				# First-press path (review P3-2): the iris opens
-				# INSIDE the measured window (build/decode there),
-				# then the filter press slides it on - so the
-				# press-to-first-filtered span is what the window
-				# measures, like a player's first solar open.
-				sun_ok = explorer.active
-				_sky_explorer_info["open_filter_state"] = str(tel_s.filter_state)
-			else:
+			explorer._ensure_telescope()
+			# Selection, iris/filter open and the eclipse jump are all
+			# triggered from the measured loop.
+			if sky_explorer_scenario == "solar_eclipse":
 				experiment.world.set_simulation_paused(false)
 				var panel = explorer._atlas_panel
+				for i in 60:
+					if panel != null:
+						break
+					await get_tree().process_frame
+					panel = explorer._atlas_panel
 				if panel == null:
-					for i in 60:
-						await get_tree().process_frame
-						panel = explorer._atlas_panel
-						if panel != null:
-							break
-				if panel == null:
-					push_error("solar_eclipse scenario: atlas panel did not open")
+					push_error("solar_eclipse scenario: atlas panel unavailable")
 					return false
 				panel.open()
-				if not bool(panel.opened):
+				if not panel.opened:
 					push_error("solar_eclipse scenario: atlas panel did not open")
 					return false
-				panel._sync_layout()
-				await get_tree().process_frame
-				var rect_e: Rect2 = panel.eclipse_rect()
-				if rect_e.size.x <= 0.0:
-					push_error("solar_eclipse scenario: no eclipse button (rect=%s)" % str(rect_e))
-					return false
-				var centre_e := rect_e.get_center()
-				var touch_down := InputEventScreenTouch.new()
-				touch_down.index = 31
-				touch_down.position = centre_e
-				touch_down.pressed = true
-				var touch_up := InputEventScreenTouch.new()
-				touch_up.index = 31
-				touch_up.position = centre_e
-				touch_up.pressed = false
-				experiment.controller._input(touch_down)
-				experiment.controller._input(touch_up)
-				await _sky_explorer_frames(40)
-				var jd_ecl := float(sky.state.resolve_jd_utc()) if sky.state != null else 0.0
-				_sky_explorer_info["eclipse_jd"] = snappedf(jd_ecl, 3)
-				_sky_explorer_info["eclipse_filter_state"] = str(tel_s.filter_state)
-				sun_ok = bool(tel_s.snapshot().get("active", false)) or tel_s.filter_state in ["sliding", "on"]
-			_sky_explorer_info["ok"] = sun_ok
+			_sky_explorer_info["ok"] = explorer.active
 		_:
 			push_error("Unknown sky explorer scenario: " + sky_explorer_scenario)
 			return false
 	print("BENCH_SKY_EXPLORER ", JSON.stringify(_sky_explorer_info))
 	return bool(_sky_explorer_info.get("ok", false))
+
+
+func _solar_eclipse_press(experiment: Node) -> void:
+	var panel = _sky_explorer_node._atlas_panel
+	panel._sync_layout()
+	var rect: Rect2 = panel.eclipse_rect()
+	if rect.size.x <= 0.0:
+		push_error("solar_eclipse scenario: no eclipse button")
+		return
+	for pressed: bool in [true, false]:
+		var touch := InputEventScreenTouch.new()
+		touch.index = 31
+		touch.position = rect.get_center()
+		touch.pressed = pressed
+		experiment.controller._input(touch)
 
 
 func _sky_explorer_reselect_tick(experiment: Node) -> void:
@@ -2950,6 +2954,9 @@ func _sky_explorer_finalize(experiment: Node) -> void:
 			_sky_explorer_info["glide_count"] = _atlas_glide_count
 			_sky_explorer_info["glide_ids"] = _atlas_glide_ids.slice(0, 12)
 			_sky_explorer_info["ok"] = _atlas_glide_count >= 5 and not bool(_sky_explorer_info["glide_active_end"]) and explorer.active
+	if sky_explorer_scenario in ["solar_filter", "solar_eclipse"]:
+		_sky_explorer_info["ok"] = _sky_explorer_info.get("hmi_source", false) \
+			and (sky_explorer_scenario != "solar_eclipse" or _sky_explorer_info.get("eclipse_silhouette", false))
 	var end_line := JSON.stringify(_sky_explorer_info)
 	if end_line.to_utf8_buffer().size() > 900:
 		push_error("BENCH_SKY_EXPLORER_END line is %d bytes (limit 900): sky_explorer metadata must shrink before it truncates in logcat" % end_line.to_utf8_buffer().size())

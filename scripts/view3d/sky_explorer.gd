@@ -658,8 +658,7 @@ func enter() -> bool:
 	if sky.has_method("warm_up_constellation_art"):
 		sky.warm_up_constellation_art()
 	if sky.sun_dir.y > 0.0:
-		# Day entry with the Sun up: start the threaded solar
-		# decode now (same speculative-warm pattern as above).
+		# Day entry with the Sun up: decode the solar maps early.
 		_ensure_telescope().preload_solar_textures()
 	if _overlay != null:
 		_overlay.queue_redraw()
@@ -1956,8 +1955,7 @@ func select_target(id: String, glide := false) -> void:
 	var sky = _vm.view.astronomical_sky if _vm != null and _vm.view != null else null
 	_guide.set_target(id)
 	if id == "sun":
-		# Threaded solar-map preload: decoding starts now so the
-		# first Sun telescope open never stalls (round-4 perf).
+		# Decode the maps while the atlas is open.
 		_ensure_telescope().preload_solar_textures()
 	if sky != null:
 		_guide.refresh(sky, _atlas_open(), true)
