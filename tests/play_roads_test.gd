@@ -3494,10 +3494,44 @@ func _tl_ped_red_stop() -> void:
 	_check(_world._traffic._signal_demand(_world._roads.signal_nodes[node])[own], "A car held before the zebra still calls for green on its lane")
 
 
+## Folded-approach zebra guard for mutual-block recovery: on red the leader
+## stands at the linked zebra and its follower may record a source edge to it,
+## but no pair opens, because the leader holds no edge against the follower and
+## the shared rule walk vetoes the leader at the zebra line. On green the rule
+## walk clears and the queue recovers by driving on.
+func _tl_ped_folded_zebra() -> void:
+	var node := await _tl_ped_scene()
+	_tl_ped_west_zebra()
+	var link: Dictionary = _world._roads.ped_signal_by_crossing[0]
+	var own: int = link.group
+	var other: int = _world._roads.signal_nodes[node].groups.size() - 1 - own
+	_tl_ped_force(node, TrafficLights.STATE_GREEN, other, other)
+	var follower = _spawn_road_car("car", 275.0, 1, 1.0, 0)
+	var leader = _spawn_road_car("car", 340.0, 1, 1.0, 0)
+	var safe := true
+	for i in 60 * 10:
+		if i % 30 == 0: _tl_ped_force(node, TrafficLights.STATE_GREEN, other, other)
+		safe = _advance_cars(1.0 / 60) and safe
+		if i > 120 and leader.speed < 1.0 and follower.wait_seconds >= 2.0 and _world._traffic._ped_signal_limit(leader, true) >= 0.0 and _world._traffic._ped_signal_limit(leader, true) < 1.0: break
+	for i in 30: safe = _advance_cars(1.0 / 60) and safe
+	_check(safe, "Red-zebra queue keeps physical clearance")
+	_check(_world._traffic._ped_signal_limit(leader, true) >= 0.0 and _world._traffic._ped_signal_limit(leader, true) < 1.0, "Leader stands at the linked zebra line on red (limit %.1f)" % _world._traffic._ped_signal_limit(leader, true))
+	_check(_world._traffic._block_target.get(follower) == leader, "Follower records a source edge to its leader while queued at the red zebra")
+	_check(_world._traffic._pair_rule_held(leader, follower), "Pair rule walk holds the leader at the red zebra")
+	_check(_world._traffic.pass_through_count == 0 and _world._traffic._pass_pairs.is_empty(), "No pair opens at the red zebra while the leader is rule-held (count %d)" % _world._traffic.pass_through_count)
+	_tl_ped_force(node, TrafficLights.STATE_GREEN, own, own)
+	_check(not _world._traffic._pair_rule_held(leader, follower), "Pair rule walk clears on green")
+	var start_pos: Vector2 = leader.position
+	safe = _advance_cars(10.0) and safe
+	_check(safe, "Green-zebra recovery keeps physical clearance")
+	_check(leader.position.distance_to(start_pos) > 100.0, "Leader recovers and drives on after green (moved %.0f px)" % leader.position.distance_to(start_pos))
+
+
 func _tl_ped_turning() -> void:
 	await _tl_ped_turning_one("car")
 	await _tl_ped_turning_one("bus")
 	await _tl_ped_red_stop()
+	await _tl_ped_folded_zebra()
 
 
 ## A vehicle turning onto the south arm (zebra 80 px out) waits at the

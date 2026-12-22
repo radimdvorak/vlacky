@@ -14,7 +14,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -27,7 +27,7 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
-	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -1279,6 +1279,251 @@ func _mutual_block_pass_through() -> void:
 			_check(r5_entry > 0.0 and r5_init_lim >= 4.5 and r5_init_lim <= 5.5 and r5_init_reach >= 11.5 and r5_t.pass_through_count == 0 and r5_t._pass_pairs.is_empty() and r5_min_gap >= r5_init_gap - 0.01, "A closed crossing 5 px ahead vetoes a pair needing ~12 px to clear (lim %.1f, reach %.1f, count %d, gap %.1f->%.1f)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count, r5_init_gap, r5_min_gap])
 		else:
 			_check(r5_entry > 0.0 and r5_init_lim > r5_init_reach and r5_t.pass_through_count >= 1, "A closed crossing beyond the clearing distance allows the pair to open (lim %.1f, reach %.1f, count %d)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count])
+
+
+## Nightly 2026-12-22 (`car_stalled`, roads_stress seed 202612222 step 24): on a
+## hairpin fold the leader and an oncoming car are both sole-blocked by the
+## follower behind the leader, across the fold. The follower records no block
+## edge of its own (followers are cleared in _advance), so no exact two-vehicle
+## cycle formed and pass-through never fired. The leader-mutual pair through the
+## leader edge resolves the saved stall, with that single edge alone (no oncoming
+## car needed) and only when spacing behind the leader is what holds the follower
+## standing; with pass-through off it stays put.
+func _fold_follower_mutual_block() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/nightly_fold_stall.json"))
+	# Three cars: the first pair to open must be leader+follower, and neither of
+	# them may close on the oncoming car while that pair is active (the existing
+	# oncoming-lane separation keeps bodies apart; measured gaps are reported).
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var follower: Node2D = _world._cars[0]
+	var oncoming: Node2D = _world._cars[1]
+	var leader: Node2D = _world._cars[3]
+	var trio: Array = [follower, oncoming, leader]
+	var moved := [0.0, 0.0, 0.0]
+	var last: Array = [follower.position, oncoming.position, leader.position]
+	var first_pair_a: Node2D = null
+	var first_pair_b: Node2D = null
+	var first_pair_closed := false
+	var min_gap_leader_oncoming := INF
+	var min_gap_follower_oncoming := INF
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in trio.size():
+			moved[i] += last[i].distance_to(trio[i].position)
+			last[i] = trio[i].position
+		if first_pair_a == null and not _world._traffic._pass_pairs.is_empty():
+			first_pair_a = _world._traffic._pass_pairs[0].a
+			first_pair_b = _world._traffic._pass_pairs[0].b
+		if first_pair_a != null and not first_pair_closed:
+			min_gap_leader_oncoming = minf(min_gap_leader_oncoming, _world._traffic._car_gap(leader.position, leader.rotation, oncoming, leader))
+			min_gap_follower_oncoming = minf(min_gap_follower_oncoming, _world._traffic._car_gap(follower.position, follower.rotation, oncoming, follower))
+			if _world._traffic._pass_pairs.is_empty(): first_pair_closed = true
+	_check(moved[0] > 100.0 and moved[1] > 100.0 and moved[2] > 100.0, "Fold stall from nightly seed 202612222 clears (follower/oncoming/leader moved %.0f/%.0f/%.0f px in 25 s)" % [moved[0], moved[1], moved[2]])
+	_check(first_pair_a != null and ((first_pair_a == leader and first_pair_b == follower) or (first_pair_a == follower and first_pair_b == leader)), "The first fold pair is the leader and its follower (opened %s-%s)" % [_world._cars.find(first_pair_a), _world._cars.find(first_pair_b)])
+	_check(min_gap_leader_oncoming >= HAIRPIN_BODY_FLOOR and min_gap_follower_oncoming >= HAIRPIN_BODY_FLOOR, "Neither pair car closes on the oncoming car during recovery (min gaps leader %.1f px, follower %.1f px)" % [min_gap_leader_oncoming, min_gap_follower_oncoming])
+	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Fold stall resolves through pair pass-through and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	# Two cars only (leader + follower, the single-edge case): on the pre-fix
+	# gates this stood forever because one block edge never reached the branch.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var keep_follower: Node2D = _world._cars[0]
+	var keep_leader: Node2D = _world._cars[3]
+	for vehicle in _world._cars.duplicate():
+		if vehicle != keep_follower and vehicle != keep_leader:
+			_world._cars.erase(vehicle)
+			vehicle.queue_free()
+	_world._traffic.adopt_network()
+	var pair_moved := [0.0, 0.0]
+	var pair_last: Array = [keep_follower.position, keep_leader.position]
+	var pair_first_a: Node2D = null
+	var pair_first_b: Node2D = null
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in 2:
+			var vehicle: Node2D = [keep_follower, keep_leader][i]
+			pair_moved[i] += pair_last[i].distance_to(vehicle.position)
+			pair_last[i] = vehicle.position
+		if pair_first_a == null and not _world._traffic._pass_pairs.is_empty():
+			pair_first_a = _world._traffic._pass_pairs[0].a
+			pair_first_b = _world._traffic._pass_pairs[0].b
+	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0, "Two-car fold stall (leader + follower alone) clears on the follower source edge (moved %.0f/%.0f px in 25 s)" % [pair_moved[0], pair_moved[1]])
+	_check(pair_first_a != null and ((pair_first_a == keep_leader and pair_first_b == keep_follower) or (pair_first_a == keep_follower and pair_first_b == keep_leader)), "The two-car pair is the leader and its follower (opened %s)" % str(pair_first_a != null))
+	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Two-car fold stall opens through the leader edge and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	# Two cars again, but settled with the standing gap just above GAP (21 px):
+	# a refused step restores the previous pose, so the follower can stand there
+	# forever with follow room exhausted. The source evidence must still fire.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var gap_follower: Node2D = _world._cars[0]
+	var gap_leader: Node2D = _world._cars[3]
+	for vehicle in _world._cars.duplicate():
+		if vehicle != gap_follower and vehicle != gap_leader:
+			_world._cars.erase(vehicle)
+			vehicle.queue_free()
+	_world._traffic.adopt_network()
+	for frame in 6 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if gap_follower.wait_seconds >= 2.5 and gap_leader.wait_seconds >= 2.5: break
+	gap_follower.progress -= 2.5
+	gap_follower.pose()
+	var settled_gap: float = _world._traffic._car_gap(gap_follower.position, gap_follower.rotation, gap_leader, gap_follower)
+	_check(settled_gap > 21.0, "Two-car fold settles just above GAP for the resting-gap case (gap %.2f px)" % settled_gap)
+	var gap_moved := [0.0, 0.0]
+	var gap_last: Array = [gap_follower.position, gap_leader.position]
+	var gap_at_open := -1.0
+	var edge_at_open := false
+	var prev_gap: float = settled_gap
+	var prev_edge: bool = _world._traffic._block_target.get(gap_follower) == gap_leader
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in 2:
+			var vehicle: Node2D = [gap_follower, gap_leader][i]
+			gap_moved[i] += gap_last[i].distance_to(vehicle.position)
+			gap_last[i] = vehicle.position
+		if gap_at_open < 0.0 and not _world._traffic._pass_pairs.is_empty():
+			gap_at_open = prev_gap
+			edge_at_open = prev_edge
+		prev_gap = _world._traffic._car_gap(gap_follower.position, gap_follower.rotation, gap_leader, gap_follower)
+		prev_edge = _world._traffic._block_target.get(gap_follower) == gap_leader
+	_check(gap_at_open > 21.0, "The resting-gap pair opens while the gap is still above GAP (gap %.2f px at opening)" % gap_at_open)
+	_check(edge_at_open, "The follower source edge to its leader is recorded at the step the pair opens")
+	_check(gap_moved[0] > 100.0 and gap_moved[1] > 100.0 and _world._traffic.pass_through_count >= 1, "Two-car fold stall with resting gap above GAP still clears (moved %.0f/%.0f px, count %d)" % [gap_moved[0], gap_moved[1], _world._traffic.pass_through_count])
+	# Negative: the oncoming car is stopped by the child, so the follower is
+	# held by that stopped car as well as by its leader; no leader+follower
+	# pair may open and neither car may drive through the other.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var held_follower: Node2D = _world._cars[0]
+	var held_leader: Node2D = _world._cars[3]
+	_world._cars[1].stopped = true
+	_world._traffic.adopt_network()
+	var held_pair_opened := false
+	var held_last2: Array = [held_follower.position, held_leader.position]
+	var held_moved2 := [0.0, 0.0]
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == held_leader and pair.b == held_follower) or (pair.a == held_follower and pair.b == held_leader): held_pair_opened = true
+		for i in 2:
+			var vehicle: Node2D = [held_follower, held_leader][i]
+			held_moved2[i] += held_last2[i].distance_to(vehicle.position)
+			held_last2[i] = vehicle.position
+	_check(not held_pair_opened, "No leader+follower pair opens while a child-stopped car also holds the follower")
+	_check(held_moved2[0] < 10.0 and held_moved2[1] < 10.0, "Leader and follower stay put behind the child-stopped car (moved %.1f/%.1f px in 12 s)" % [held_moved2[0], held_moved2[1]])
+	# Stale co-blocker, pinned to the opening step: a first identical run finds
+	# the step at which the leader+follower pair opens; a second run stops the
+	# oncoming car one step earlier, so the very next refresh would open the
+	# pair on the stale stored co-blocker unless revalidation vetoes it. After
+	# release all three recover.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var pin_follower: Node2D = _world._cars[0]
+	var pin_leader: Node2D = _world._cars[3]
+	_world._traffic.adopt_network()
+	var opening_step := -1
+	for step_i in 600:
+		_world._traffic.step(1.0 / 60.0)
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == pin_leader and pair.b == pin_follower) or (pair.a == pin_follower and pair.b == pin_leader): opening_step = step_i
+		if opening_step >= 0: break
+	_check(opening_step > 0, "Fold pair opening step pinned for the stale-stop case (step %d)" % opening_step)
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var stale_follower: Node2D = _world._cars[0]
+	var stale_oncoming: Node2D = _world._cars[1]
+	var stale_leader: Node2D = _world._cars[3]
+	_world._traffic.adopt_network()
+	for step_i in opening_step:
+		_world._traffic.step(1.0 / 60.0)
+	var stale_cos = _world._traffic._follow_co_blockers.get(stale_follower)
+	_check(_world._traffic._block_target.get(stale_follower) == stale_leader and stale_cos != null and stale_cos.has(stale_oncoming), "Fold edges form with the oncoming car stored as co-blocker one step before opening")
+	# Bookkeeping: a same-target re-record drops the stored co-blocker list but
+	# keeps the edge age. Shown on the oncoming car's own edge, whose stored
+	# list is planted here and cleared by the re-record itself.
+	_world._traffic._follow_co_blockers[stale_oncoming] = [stale_leader]
+	var cos_since_before: float = _world._traffic._block_since.get(stale_oncoming, -1.0)
+	_world._traffic._set_block_target(stale_oncoming, stale_follower)
+	_check(not _world._traffic._follow_co_blockers.has(stale_oncoming) and is_equal_approx(float(_world._traffic._block_since.get(stale_oncoming, -2.0)), cos_since_before), "Same-target re-record clears stored co-blockers and keeps the edge age")
+	stale_oncoming.stopped = true
+	var stale_opened := false
+	for frame in 6 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == stale_leader and pair.b == stale_follower) or (pair.a == stale_follower and pair.b == stale_leader): stale_opened = true
+	_check(not stale_opened, "No leader+follower pair opens on the stale co-blocker edge after the child stop")
+	stale_oncoming.stopped = false
+	var stale_trio: Array = [stale_follower, stale_oncoming, stale_leader]
+	var stale_moved := [0.0, 0.0, 0.0]
+	var stale_last: Array = [stale_follower.position, stale_oncoming.position, stale_leader.position]
+	var stale_recovered := false
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in stale_trio.size():
+			stale_moved[i] += stale_last[i].distance_to(stale_trio[i].position)
+			stale_last[i] = stale_trio[i].position
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == stale_leader and pair.b == stale_follower) or (pair.a == stale_follower and pair.b == stale_leader): stale_recovered = true
+	_check(stale_recovered and stale_moved[0] > 100.0 and stale_moved[1] > 100.0 and stale_moved[2] > 100.0, "After release all three fold cars recover (moved %.0f/%.0f/%.0f px, pair reopened %s)" % [stale_moved[0], stale_moved[1], stale_moved[2], str(stale_recovered)])
+	# Negative: an ordinary same-lane queue waiting at a STOP rule must open no
+	# pair; the follower stands because of the line and its leader, and follows
+	# normally once the leader goes.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(650, 600), Vector2(650, 300)])])
+	_world._traffic.adopt_network()
+	var stop_node := Main.Roads.Signs.junction_at(_world._roads.network, Vector2(650, 600), 40.0)
+	_world._roads.apply_sign(stop_node, "stop")
+	for attempt in 7:
+		var sign = _world._roads.sign_nodes[stop_node]
+		var axes: PackedVector2Array = Main.Roads.Signs.arms(_world._roads.network, stop_node)
+		if sign != null and absf(axes[sign.main[0]].dot(Vector2.RIGHT)) > 0.9 and absf(axes[sign.main[1]].dot(Vector2.RIGHT)) > 0.9: break
+		_world._roads.apply_sign(stop_node, "main")
+	_world._traffic.adopt_network()
+	var queue_leader := _junction_car(1, 55.0, -1)
+	var queue_follower := _junction_car(1, 105.0, -1)
+	_world._traffic.adopt_network()
+	queue_leader.stopped = false
+	queue_follower.stopped = false
+	var queue_opened := 0
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		queue_opened = maxi(queue_opened, _world._traffic.pass_through_count)
+	_check(queue_opened == 0 and _world._traffic._pass_pairs.is_empty(), "An ordinary queue at a STOP line opens no pass-through pair (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	_world._traffic.pass_through_enabled = false
+	_world._traffic.adopt_network()
+	var held: Array = [_world._cars[0], _world._cars[1], _world._cars[3]]
+	var held_moved := [0.0, 0.0, 0.0]
+	var held_last: Array = [held[0].position, held[1].position, held[2].position]
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in held.size():
+			held_moved[i] += held_last[i].distance_to(held[i].position)
+			held_last[i] = held[i].position
+	_check(held_moved[0] < 10.0 and held_moved[1] < 10.0 and held_moved[2] < 10.0, "With pass-through off, the fold stall stays (moved %.1f/%.1f/%.1f px in 12 s)" % [held_moved[0], held_moved[1], held_moved[2]])
 
 
 ## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
