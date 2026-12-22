@@ -1406,8 +1406,11 @@ func _drop_early_plan(car: Node2D) -> void:
 
 func _set_block_target(car: Node2D, other: Node2D) -> void:
 	var prev = _block_target.get(car)
-	if prev == other: return
+	# Every successful record drops the co-blocker list the old evidence rested
+	# on; the recording caller stores a fresh one when it has one. The edge age
+	# below stays unchanged for a same-target re-record.
 	_follow_co_blockers.erase(car)
+	if prev == other: return
 	if prev != null: _dec_targeted(prev)
 	_block_target[car] = other
 	_block_since[car] = _sim_time

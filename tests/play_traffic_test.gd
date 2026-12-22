@@ -1423,10 +1423,26 @@ func _fold_follower_mutual_block() -> void:
 			held_last2[i] = vehicle.position
 	_check(not held_pair_opened, "No leader+follower pair opens while a child-stopped car also holds the follower")
 	_check(held_moved2[0] < 10.0 and held_moved2[1] < 10.0, "Leader and follower stay put behind the child-stopped car (moved %.1f/%.1f px in 12 s)" % [held_moved2[0], held_moved2[1]])
-	# Stale co-blocker: let the fold edges form (the follower edge rests on the
-	# oncoming car as co-blocker), then stop that car just before the pair would
-	# open. Stored edges still point at it, so opening must revalidate and stay
-	# closed; after release all three recover.
+	# Stale co-blocker, pinned to the opening step: a first identical run finds
+	# the step at which the leader+follower pair opens; a second run stops the
+	# oncoming car one step earlier, so the very next refresh would open the
+	# pair on the stale stored co-blocker unless revalidation vetoes it. After
+	# release all three recover.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var pin_follower: Node2D = _world._cars[0]
+	var pin_leader: Node2D = _world._cars[3]
+	_world._traffic.adopt_network()
+	var opening_step := -1
+	for step_i in 600:
+		_world._traffic.step(1.0 / 60.0)
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == pin_leader and pair.b == pin_follower) or (pair.a == pin_follower and pair.b == pin_leader): opening_step = step_i
+		if opening_step >= 0: break
+	_check(opening_step > 0, "Fold pair opening step pinned for the stale-stop case (step %d)" % opening_step)
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
@@ -1436,10 +1452,17 @@ func _fold_follower_mutual_block() -> void:
 	var stale_oncoming: Node2D = _world._cars[1]
 	var stale_leader: Node2D = _world._cars[3]
 	_world._traffic.adopt_network()
-	for frame in 150:
+	for step_i in opening_step:
 		_world._traffic.step(1.0 / 60.0)
 	var stale_cos = _world._traffic._follow_co_blockers.get(stale_follower)
-	_check(_world._traffic._block_target.get(stale_follower) == stale_leader and stale_cos != null and stale_cos.has(stale_oncoming), "Fold edges form with the oncoming car stored as co-blocker before the stale-stop case")
+	_check(_world._traffic._block_target.get(stale_follower) == stale_leader and stale_cos != null and stale_cos.has(stale_oncoming), "Fold edges form with the oncoming car stored as co-blocker one step before opening")
+	# Bookkeeping: a same-target re-record drops the stored co-blocker list but
+	# keeps the edge age. Shown on the oncoming car's own edge, whose stored
+	# list is planted here and cleared by the re-record itself.
+	_world._traffic._follow_co_blockers[stale_oncoming] = [stale_leader]
+	var cos_since_before: float = _world._traffic._block_since.get(stale_oncoming, -1.0)
+	_world._traffic._set_block_target(stale_oncoming, stale_follower)
+	_check(not _world._traffic._follow_co_blockers.has(stale_oncoming) and is_equal_approx(float(_world._traffic._block_since.get(stale_oncoming, -2.0)), cos_since_before), "Same-target re-record clears stored co-blockers and keeps the edge age")
 	stale_oncoming.stopped = true
 	var stale_opened := false
 	for frame in 6 * 60:
