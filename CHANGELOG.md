@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Když se na ostré zatáčce zastaví tři vozidla navzájem v cestě, po chvilce se také klidně minou a jedou dál.
+- Když se na ostré zatáčce zastaví vozidla navzájem v cestě, po chvilce se také klidně minou a jedou dál.
 
 ## [0.46.0] – 2026-12-22
 
