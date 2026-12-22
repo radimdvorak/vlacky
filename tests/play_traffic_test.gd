@@ -14,7 +14,7 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -27,7 +27,7 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
-	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _stop_early_rescue_checks]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -1279,6 +1279,47 @@ func _mutual_block_pass_through() -> void:
 			_check(r5_entry > 0.0 and r5_init_lim >= 4.5 and r5_init_lim <= 5.5 and r5_init_reach >= 11.5 and r5_t.pass_through_count == 0 and r5_t._pass_pairs.is_empty() and r5_min_gap >= r5_init_gap - 0.01, "A closed crossing 5 px ahead vetoes a pair needing ~12 px to clear (lim %.1f, reach %.1f, count %d, gap %.1f->%.1f)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count, r5_init_gap, r5_min_gap])
 		else:
 			_check(r5_entry > 0.0 and r5_init_lim > r5_init_reach and r5_t.pass_through_count >= 1, "A closed crossing beyond the clearing distance allows the pair to open (lim %.1f, reach %.1f, count %d)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count])
+
+
+## Nightly 2026-12-22 (`car_stalled`, roads_stress seed 202612222 step 24): on a
+## hairpin fold the leader and an oncoming car are both sole-blocked by the
+## follower behind the leader, across the fold. The follower records no block
+## edge of its own (followers are cleared in _advance), so no exact two-vehicle
+## cycle formed and pass-through never fired. The leader-mutual pair through the
+## leader edge resolves the saved stall; with pass-through off it stays put.
+func _fold_follower_mutual_block() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/nightly_fold_stall.json"))
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var trio: Array = [_world._cars[0], _world._cars[1], _world._cars[3]]
+	var moved := [0.0, 0.0, 0.0]
+	var last: Array = [trio[0].position, trio[1].position, trio[2].position]
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in trio.size():
+			moved[i] += last[i].distance_to(trio[i].position)
+			last[i] = trio[i].position
+	_check(moved[0] > 100.0 and moved[1] > 100.0 and moved[2] > 100.0, "Fold stall from nightly seed 202612222 clears (follower/oncoming/leader moved %.0f/%.0f/%.0f px in 25 s)" % [moved[0], moved[1], moved[2]])
+	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Fold stall resolves through pair pass-through and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	_world._traffic.pass_through_enabled = false
+	_world._traffic.adopt_network()
+	var held: Array = [_world._cars[0], _world._cars[1], _world._cars[3]]
+	var held_moved := [0.0, 0.0, 0.0]
+	var held_last: Array = [held[0].position, held[1].position, held[2].position]
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in held.size():
+			held_moved[i] += held_last[i].distance_to(held[i].position)
+			held_last[i] = held[i].position
+	_check(held_moved[0] < 10.0 and held_moved[1] < 10.0 and held_moved[2] < 10.0, "With pass-through off, the fold stall stays (moved %.1f/%.1f/%.1f px in 12 s)" % [held_moved[0], held_moved[1], held_moved[2]])
 
 
 ## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of

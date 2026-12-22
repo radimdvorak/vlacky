@@ -1518,6 +1518,9 @@ func forget_car(car: Node2D) -> void:
 
 ## Maintains active pair pass-through excuses and opens one when two vehicles
 ## have blocked only each other for MUTUAL_BLOCK_SECONDS with no rule holding them.
+## A follower waiting behind its leader records no block edge of its own, so a
+## leader sole-blocked by that follower (across a hairpin fold) also opens a pair
+## through the leader edge; the follower's wait must reach the same age first.
 ## Only the winner is excused at first; the yielder keeps normal spacing against
 ## the winner until the winner has moved PASS_THROUGH_CLEAR_MOVE or stalled for
 ## PASS_THROUGH_WINNER_STALL (so a yielder that is the only one able to move goes).
@@ -1602,13 +1605,22 @@ func _refresh_pass_pairs() -> void:
 			_erase_block_target(a)
 			continue
 		var b: Node2D = raw_b
-		if _block_target.get(b) != a or _pass_active.has(b): continue
-		if _car_order(a) >= _car_order(b): continue
+		var leader_pair := false
+		if _block_target.get(b) != a:
+			# The follower behind `a` has no block edge of its own (followers are
+			# cleared in _advance), so the mutual wait runs through the leader
+			# edge: `a` is sole-blocked by `b` and `b` waits behind `a`.
+			if _pass_active.has(b) or not b.turn.is_empty() or not b.waiting: continue
+			if b.wait_seconds < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
+			if _leader(b).get("car") != a: continue
+			leader_pair = true
+		elif _pass_active.has(b): continue
+		if not leader_pair and _car_order(a) >= _car_order(b): continue
 		if a not in world._cars or b not in world._cars or a.road < 0 or b.road < 0: continue
 		if a.stopped or b.stopped or a.crossing_retreat or b.crossing_retreat or a.dwell_remaining > 0.0 or b.dwell_remaining > 0.0 or a.loading_holds > 0 or b.loading_holds > 0: continue
 		if on_crossing(a) or on_crossing(b): continue
 		if _sim_time - float(_block_since.get(a, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
-		if _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
+		if not leader_pair and _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
 		if not _pass_cooldown.is_empty():
 			var cd: Dictionary = _pass_cooldown.get(_pair_key(a, b), {})
 			if not cd.is_empty() and _sim_time < float(cd.until): continue
