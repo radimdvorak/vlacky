@@ -23,6 +23,7 @@ const STATION_WAIT_SECONDS := 10.0
 ## Longest look ahead any crossing, bridge or road rule asks of a formation.
 const ROUTE_REACH := 250.0
 const RailNetwork := preload("res://scripts/rail_network.gd")
+const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const SmokeVariants := preload("res://scripts/smoke_variants.gd")
 
@@ -67,6 +68,7 @@ var _locations: Array = []
 var _locations_key: Array = []
 var _route: Array = []
 var _route_key: Array = []
+var _held_before_road_crossings: Array = []
 
 
 func setup(t, c: Color, wagons_override := -1) -> void:
@@ -144,6 +146,10 @@ func honk(direction := 0.0) -> void:
 
 func set_stopped(value: bool) -> void:
 	var was_standing := stopped
+	# The held-before list describes the previous position and direction;
+	# park_at, restore_motion and rebind_track all funnel through here, so no
+	# traffic step can read a stale gate state before the next train step.
+	_held_before_road_crossings.clear()
 	_clear_station_wait()
 	stopped = value
 	if stopped:
@@ -330,6 +336,7 @@ func restore_parked(offset: float, orientation: float, direction: float, spacing
 ## Reverses the direction of travel; a standing train keeps waiting for its start.
 func turn_around() -> void:
 	_clear_station_wait()
+	_held_before_road_crossings.clear()
 	_speed = 0.0
 	_dir = -_dir
 	_station_armed = true
@@ -393,7 +400,7 @@ func _run_process(delta: float) -> void:
 		return
 	_speed = move_toward(_speed, MAX_SPEED * speed_scale, ACCEL * delta)
 	if network != null and network.world._traffic != null:
-		var limit: float = network.world._traffic.train_crossing_limit(self)
+		var limit: float = network.world._traffic.train_crossing_limit(self, _held_before_road_crossings)
 		if limit >= 0: _speed = minf(_speed, limit / maxf(delta, 0.0001))
 	if garage != null and (not is_instance_valid(garage) or garage not in network.world._depots):
 		garage = null
@@ -609,6 +616,21 @@ func distance_ahead_to(rail_network, target, target_offset: float, budget: float
 		_route_key = _locations_key
 		_route = rail_network.route_ahead(front.track, front.offset, front.direction, ROUTE_REACH)
 	return rail_network.distance_on_route(_route, target, target_offset, budget)
+
+
+func approaches_road_crossing(feature: Node2D, target: Node2D, offset: float) -> bool:
+	if feature in _held_before_road_crossings: return false
+	# The gate window is capped at 150 px at flat crossing angles (see the
+	# occupancy window in rail_feature.gd); the approach look-ahead follows
+	# it there, otherwise the 200 px demand would eat the whole open arc of
+	# a short loop and the barrier could never finish opening. Clearances
+	# up to 150 px keep the usual 200 px look-ahead.
+	var budget := 200.0
+	var clearance := 72.5
+	for direction in feature.get("road_directions"):
+		clearance = maxf(clearance, CrossingGeometry.train_clearance(direction))
+	if clearance > 150.0: budget = 150.0
+	return distance_ahead_to(network, target, offset, budget) >= 0.0
 
 
 func _state_key() -> Array:

@@ -108,15 +108,33 @@ func _process(delta: float) -> void:
 	var moving := false
 	for train in world._trains:
 		if attached_track == null or kind == "animal": continue
+		# Occupancy window by train state, on either side of the crossing:
+		# a stopped train (parked by the child, waiting at a station or in a
+		# shed, held for editing/loading) keeps the plain 72 px window, so a
+		# crossing beside it stays open as before. A train that is moving or
+		# held by road traffic (speed limited to a standstill, but not
+		# stopped) uses the angle-derived clearance, capped at 150 px for the
+		# gate: below about 19 degrees a visual body overlap beside a held
+		# train is accepted instead of a closed arc longer than a short loop
+		# (which would never reopen). held_before keeps the uncapped
+		# clearance: a train standing clear by it leaves this gate open, and
+		# a train that cannot stand clear still approaches it (incoming)
+		# while within 200 px, so gate and train limit agree.
+		var occupied_window := 90.0
+		if kind == "crossing":
+			occupied_window = 72.0
+			if not train.is_stopped():
+				for direction in road_directions:
+					occupied_window = maxf(occupied_window, minf(CrossingGeometry.train_clearance(direction) - 0.5, 150.0))
 		var occupied := false
 		for at in train.car_locations():
 			if at.track != attached_track: continue
 			var distance := absf(at.offset - dock_offset)
 			if attached_track.closed: distance = minf(distance, attached_track.length() - distance)
-			occupied = occupied or distance < (72.0 if kind == "crossing" else 90.0)
+			occupied = occupied or distance < (occupied_window if kind == "crossing" else 90.0)
 		var incoming := false
 		if kind == "crossing" and not train.is_stopped():
-			incoming = train.distance_ahead_to(world._network, attached_track, dock_offset, 200.0) >= 0
+			incoming = train.approaches_road_crossing(self, attached_track, dock_offset)
 		approaching = approaching or occupied or incoming
 		moving = moving or (occupied and not train.is_stopped())
 	barrier = move_toward(barrier, 1.0 if approaching else 0.0, delta * 2.5)

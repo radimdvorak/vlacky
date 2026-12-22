@@ -47,7 +47,7 @@ $profiles = [ordered]@{
 # world_store 69-71 s, world_input 59-64 s (over the old 90/60/60 limits already before splitting).
 $defaultTimeout = 30
 $suiteTimeouts = @{
-    play_traffic = 300        # measured 218-227 s in Full/Play @3-4 on the slow PC; kept (under 300)
+    play_traffic = 600        # measured 311.8 s alone on the slow PC (2026-12-22, jams4)
     play_roads = 300          # measured ~150 s in Full/Play @3-4
     advanced_play = 90        # measured ~67 s in Full/Play @3-4
     play_world = 300          # 90 -> 300: baseline 102-105 s already over 90 s; ~3x measured

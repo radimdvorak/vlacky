@@ -16,6 +16,20 @@ static func sine(direction: Vector2) -> float:
 	return maxf(0.02, absf(direction.normalized().y))
 
 
+## Along-track centre distance a standing train must keep from a crossing
+## point before its nearest vehicle body clears the car corridor beside it:
+## the body segment end (18 px toward the crossing from the vehicle centre)
+## must stay at least train half 15 + car half 9 + lane offset 13 + margin 6
+## from the nearest car lane line, which happens at sine(angle) per px along
+## the track. At a right angle the plain 72.5 px window already covers it.
+## Deliberately uncapped (sine floors at 0.02): at very flat angles a train
+## may not fit this far from an earlier crossing, and then it simply cannot
+## stand clear there - callers keep that gate shut instead (see
+## train_crossing_limit), rather than pretending a capped window is clear.
+static func train_clearance(direction: Vector2) -> float:
+	return maxf(72.5, 18.0 + (15.0 + 9.0 + 13.0 + 6.0) / sine(direction))
+
+
 static func approach(direction: Vector2) -> float:
 	return Track.BED_HALF / sine(direction) + 24.0
 
