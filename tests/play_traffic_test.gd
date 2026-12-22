@@ -1353,9 +1353,65 @@ func _fold_follower_mutual_block() -> void:
 		if pair_first_a == null and not _world._traffic._pass_pairs.is_empty():
 			pair_first_a = _world._traffic._pass_pairs[0].a
 			pair_first_b = _world._traffic._pass_pairs[0].b
-	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0, "Two-car fold stall (leader + follower alone) clears on the single leader edge (moved %.0f/%.0f px in 25 s)" % [pair_moved[0], pair_moved[1]])
+	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0, "Two-car fold stall (leader + follower alone) clears on the follower source edge (moved %.0f/%.0f px in 25 s)" % [pair_moved[0], pair_moved[1]])
 	_check(pair_first_a != null and ((pair_first_a == keep_leader and pair_first_b == keep_follower) or (pair_first_a == keep_follower and pair_first_b == keep_leader)), "The two-car pair is the leader and its follower (opened %s)" % str(pair_first_a != null))
 	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Two-car fold stall opens through the leader edge and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	# Two cars again, but settled with the standing gap just above GAP (21 px):
+	# a refused step restores the previous pose, so the follower can stand there
+	# forever with follow room exhausted. The source evidence must still fire.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var gap_follower: Node2D = _world._cars[0]
+	var gap_leader: Node2D = _world._cars[3]
+	for vehicle in _world._cars.duplicate():
+		if vehicle != gap_follower and vehicle != gap_leader:
+			_world._cars.erase(vehicle)
+			vehicle.queue_free()
+	_world._traffic.adopt_network()
+	for frame in 6 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if gap_follower.wait_seconds >= 2.5 and gap_leader.wait_seconds >= 2.5: break
+	gap_follower.progress -= 2.5
+	gap_follower.pose()
+	var settled_gap: float = _world._traffic._car_gap(gap_follower.position, gap_follower.rotation, gap_leader, gap_follower)
+	_check(settled_gap > 21.0, "Two-car fold settles just above GAP for the resting-gap case (gap %.2f px)" % settled_gap)
+	var gap_moved := [0.0, 0.0]
+	var gap_last: Array = [gap_follower.position, gap_leader.position]
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in 2:
+			var vehicle: Node2D = [gap_follower, gap_leader][i]
+			gap_moved[i] += gap_last[i].distance_to(vehicle.position)
+			gap_last[i] = vehicle.position
+	_check(gap_moved[0] > 100.0 and gap_moved[1] > 100.0 and _world._traffic.pass_through_count >= 1, "Two-car fold stall with resting gap above GAP still clears (moved %.0f/%.0f px, count %d)" % [gap_moved[0], gap_moved[1], _world._traffic.pass_through_count])
+	# Negative: the oncoming car is stopped by the child, so the follower is
+	# held by that stopped car as well as by its leader; no leader+follower
+	# pair may open and neither car may drive through the other.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var held_follower: Node2D = _world._cars[0]
+	var held_leader: Node2D = _world._cars[3]
+	_world._cars[1].stopped = true
+	_world._traffic.adopt_network()
+	var held_pair_opened := false
+	var held_last2: Array = [held_follower.position, held_leader.position]
+	var held_moved2 := [0.0, 0.0]
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for pair in _world._traffic._pass_pairs:
+			if (pair.a == held_leader and pair.b == held_follower) or (pair.a == held_follower and pair.b == held_leader): held_pair_opened = true
+		for i in 2:
+			var vehicle: Node2D = [held_follower, held_leader][i]
+			held_moved2[i] += held_last2[i].distance_to(vehicle.position)
+			held_last2[i] = vehicle.position
+	_check(not held_pair_opened, "No leader+follower pair opens while a child-stopped car also holds the follower")
+	_check(held_moved2[0] < 10.0 and held_moved2[1] < 10.0, "Leader and follower stay put behind the child-stopped car (moved %.1f/%.1f px in 12 s)" % [held_moved2[0], held_moved2[1]])
 	# Negative: an ordinary same-lane queue waiting at a STOP rule must open no
 	# pair; the follower stands because of the line and its leader, and follows
 	# normally once the leader goes.

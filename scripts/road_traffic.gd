@@ -351,7 +351,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
 			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > _release_distance(car, node)):
 				_owners.erase(node)
-		if not _pass_pairs.is_empty() or (pass_through_enabled and _block_target.size() >= 1): _refresh_pass_pairs()
+		if not _pass_pairs.is_empty() or (pass_through_enabled and _block_target.size() >= 2): _refresh_pass_pairs()
 		if bus_claims and _saw_bus and not _owners.is_empty(): _refresh_claims()
 		elif not _claim_cache.is_empty(): _claim_cache.clear()
 		if not world._roads.signal_nodes.is_empty(): _step_signals(dt)
@@ -604,7 +604,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			var pose_ok := clear_pose(car, car.position, car.rotation, old, old_angle, car.progress > previous, true)
 			if not pose_ok or (not clearing and not _claims.is_empty() and _claim_blocks(car, car.position, car.rotation, old, old_angle)):
 				if stalled_on_crossing: obstructing_train = _crossing_obstacle(car.position, car.rotation, car, old)
-				elif probe_block and not clearing and lead.is_empty():
+				elif probe_block and not clearing:
 					_pb_probed = true
 					if not pose_ok:
 						if _crossing_clear(car.position, car.rotation, car, old):
@@ -645,8 +645,38 @@ func _advance(car: Node2D, delta: float) -> void:
 	# A pause request takes effect after clearing the crossing, even when
 	# reaching safety requires backing up first.
 	car.wait_seconds = car.wait_seconds + delta if stalled and (car.waiting or clearing) else 0.0
-	if not car.waiting or clearing or not lead.is_empty() or car.wait_seconds < MUTUAL_BLOCK_TRACK_AFTER:
+	if not car.waiting or clearing or car.wait_seconds < MUTUAL_BLOCK_TRACK_AFTER:
 		if _has_blocks: _clear_block(car)
+	elif not lead.is_empty() and car.turn.is_empty():
+		# A standing follower records a real edge to its leader only with evidence
+		# at the source: either the attempted move was just refused with the
+		# leader as sole blocker, or the following limit behind the standing
+		# leader is the binding limit with no smaller rule limit (pedestrian,
+		# linked zebra, crossing, bus stop, stop line, junction hold). When the
+		# refusal has several blockers, the leader still counts only if every
+		# other blocker is itself waiting on this follower (_leader_co_blocks).
+		# An ordinary queue then has only follower->leader edges and never a cycle,
+		# so it cannot open a pair. A junction hold also covers a reservation
+		# owned by the leader itself: that case keeps the old behaviour.
+		if probe_block:
+			var lead_car: Node2D = lead.car
+			var evidence := false
+			if not _pb_rule:
+				if _pb_probed and _pb_sole == lead_car:
+					evidence = true
+				elif _pb_probed and _pb_ambig:
+					evidence = _leader_co_blocks(car, lead_car, _pb_dist, pedestrian_limit, ped_signal_limit, _pb_limit, bus_stop, hold, _pb_stop - car.progress)
+				elif not _pb_probed and not _pb_ambig:
+					var minimal: float = GAP + car.body_half_length() - 8.0 + lead_car.body_half_length() - 8.0 + FOLLOW_MARGIN
+					var follow_room: float = float(lead.distance) - minimal
+					evidence = follow_room <= 1.0 and lead_car.speed < 0.01 and hold != HOLD_OWNED and hold != HOLD_GIVE_WAY \
+						and (pedestrian_limit < 0.0 or pedestrian_limit > follow_room) \
+						and (ped_signal_limit < 0.0 or ped_signal_limit > follow_room) \
+						and (_pb_limit < 0.0 or _pb_limit > follow_room) \
+						and (bus_stop.is_empty() or float(bus_stop.distance) > follow_room) \
+						and (_pb_stop - car.progress > follow_room)
+			if evidence: _record_block(car, lead_car)
+			elif _has_blocks: _clear_block(car)
 	elif probe_block:
 		if _pb_ambig or _pb_rule:
 			if _has_blocks: _clear_block(car)
@@ -1518,11 +1548,11 @@ func forget_car(car: Node2D) -> void:
 
 ## Maintains active pair pass-through excuses and opens one when two vehicles
 ## have blocked only each other for MUTUAL_BLOCK_SECONDS with no rule holding them.
-## A follower waiting behind its leader records no block edge of its own, so a
-## leader sole-blocked by that follower (across a hairpin fold) also opens a pair
-## through the leader edge: even a single such edge is enough, provided the
-## follower's wait reaches the same age and spacing behind the leader (not a
-## rule) is what holds it standing.
+## A follower standing behind its leader records a real edge to that leader in
+## _advance when spacing behind the leader is the binding limit, so a leader
+## sole-blocked by its follower (across a hairpin fold) forms the same exact
+## two-edge cycle here; an ordinary queue has only follower->leader edges and
+## never a cycle.
 ## Only the winner is excused at first; the yielder keeps normal spacing against
 ## the winner until the winner has moved PASS_THROUGH_CLEAR_MOVE or stalled for
 ## PASS_THROUGH_WINNER_STALL (so a yielder that is the only one able to move goes).
@@ -1595,7 +1625,7 @@ func _refresh_pass_pairs() -> void:
 				for key in _pass_active.keys():
 					if not is_instance_valid(key): _pass_active.erase(key)
 			_pass_pairs.remove_at(i)
-	if not pass_through_enabled or _block_target.is_empty(): return
+	if not pass_through_enabled or _block_target.size() < 2: return
 	for raw_a in _block_target.keys():
 		if not is_instance_valid(raw_a):
 			_erase_block_target(raw_a)
@@ -1607,32 +1637,16 @@ func _refresh_pass_pairs() -> void:
 			_erase_block_target(a)
 			continue
 		var b: Node2D = raw_b
-		if _pass_active.has(b): continue
+		if _block_target.get(b) != a or _pass_active.has(b): continue
+		if _car_order(a) >= _car_order(b): continue
 		if a not in world._cars or b not in world._cars or a.road < 0 or b.road < 0: continue
 		if a.stopped or b.stopped or a.crossing_retreat or b.crossing_retreat or a.dwell_remaining > 0.0 or b.dwell_remaining > 0.0 or a.loading_holds > 0 or b.loading_holds > 0: continue
-		# Cheap gates first: the leader lookup below scans b's lane bucket.
+		if on_crossing(a) or on_crossing(b): continue
 		if _sim_time - float(_block_since.get(a, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
+		if _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
 		if not _pass_cooldown.is_empty():
 			var cd: Dictionary = _pass_cooldown.get(_pair_key(a, b), {})
 			if not cd.is_empty() and _sim_time < float(cd.until): continue
-		if _block_target.get(b) != a:
-			# The follower behind `a` has no block edge of its own (followers are
-			# cleared in _advance), so the mutual wait runs through the leader
-			# edge: `a` is sole-blocked by `b` and `b` waits behind `a`. One such
-			# edge alone is enough, but only when spacing behind the leader is
-			# what holds `b` standing: no junction hold on either car (the flags
-			# _advance maintains), `a` is b's leader, and b's body is already
-			# within spacing of `a`. Rule limits for both cars are checked by
-			# _pair_rule_held below, linked zebras included.
-			if not b.turn.is_empty() or not b.waiting or not a.waiting: continue
-			if b.wait_seconds < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
-			if b.junction_held or a.junction_held: continue
-			if _leader(b).get("car") != a: continue
-			if _car_gap(b.position, b.rotation, a, b) >= GAP: continue
-		else:
-			if _car_order(a) >= _car_order(b): continue
-			if _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
-		if on_crossing(a) or on_crossing(b): continue
 		if _pair_rule_held(a, b) or _pair_rule_held(b, a): continue
 		var winner := _pass_winner(a, b)
 		var yielder: Node2D = b if winner == a else a
@@ -1769,6 +1783,62 @@ func _sole_blocker(car: Node2D, point: Vector2, angle: float, spacing: float, pr
 			if found == null: found = other
 			elif found != other: return null
 	return found
+
+
+## Every vehicle blocking `point`/`angle` under the _sole_blocker rules, without
+## the early exit on the second blocker. Used only by the follower evidence in
+## _advance, at the 2 Hz probe cadence.
+func _pose_blockers(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming := true, allow_lane_pass := false, allow_close_escape := false) -> Array:
+	var is_new: bool = car == null or car not in world._cars
+	var own_half: float = car.body_half_length() - 8.0 if car != null else 8.0
+	var near_sq := pow(own_half + Car.BUS_HALF_LENGTH - 8.0 + spacing, 2)
+	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
+	var found: Array = []
+	var candidates: Array = _spacing_candidates(point, sqrt(near_sq)) if _using_spacing_grid else world._cars
+	var pass_partner: Node2D = _pass_partner.get(car) if not _pass_partner.is_empty() and not is_new else null
+	var car_can_oncoming: bool = ignore_oncoming and not is_new and car.turn.is_empty() and car.edge >= 0 and car.lane_mix > 0.9
+	for other in candidates:
+		if other == car or _detached(other) or (pass_partner != null and other == pass_partner): continue
+		if car_can_oncoming and other.turn.is_empty() and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
+		var blocked := false
+		var distance_sq := point.distance_squared_to(other.position)
+		var same_lane: bool = car != null and car.turn.is_empty() and car.edge >= 0 and other.edge == car.edge and other.direction == car.direction
+		var required := minf(spacing, TURN_GAP) if not other.turn.is_empty() and not same_lane else spacing
+		if distance_sq < near_sq and distance_sq < pow(own_half + other.body_half_length() - 8.0 + required, 2):
+			var gap := _car_gap(point, angle, other, car)
+			if gap < required and not (not is_new and _leaving_turn_exit(car, other, point, previous)) and _spacing_blocks(car, other, gap, required, previous, previous_angle, is_new, allow_lane_pass, allow_close_escape, Vector2(INF, INF), INF):
+				blocked = true
+		if not blocked and not other.turn.is_empty() and moved:
+			if _turn_reservation_blocks(car, other, point, angle, previous, previous_angle, own_half, is_new, allow_lane_pass):
+				blocked = true
+		if blocked: found.append(other)
+	return found
+
+
+## Follower evidence for an ambiguous refusal (see _advance): the leader itself
+## blocks the attempted step, no rule limit capped that step, and every other
+## blocker is standing in wait on this follower (its recorded edge targets the
+## follower), so spacing behind the leader is what holds the follower standing.
+func _leader_co_blocks(car: Node2D, lead_car: Node2D, distance: float, pedestrian_limit: float, ped_signal_limit: float, limit: float, bus_stop: Dictionary, hold: int, stop_room: float) -> bool:
+	if car == null or lead_car == null or car.edge < 0 or car.turn.is_empty() == false: return false
+	if hold == HOLD_OWNED or hold == HOLD_GIVE_WAY: return false
+	if pedestrian_limit >= 0.0 and pedestrian_limit <= distance: return false
+	if ped_signal_limit >= 0.0 and ped_signal_limit <= distance: return false
+	if limit >= 0.0 and limit <= distance: return false
+	if not bus_stop.is_empty() and float(bus_stop.distance) <= distance: return false
+	if stop_room <= distance: return false
+	var network = world._roads.network
+	if car.edge >= network.edges.size(): return false
+	var frame: Transform2D = network.lane_frame(car.edge, car.direction, car.progress + distance)
+	var gap_next := _car_gap(frame.origin, frame.x.angle(), lead_car, car)
+	if gap_next >= GAP: return false
+	if not _spacing_blocks(car, lead_car, gap_next, GAP, car.position, car.rotation, false, distance > 0.0, true, Vector2(INF, INF), INF): return false
+	var blockers: Array = _pose_blockers(car, frame.origin, frame.x.angle(), GAP, car.position, car.rotation, true, distance > 0.0, true)
+	if not blockers.has(lead_car): return false
+	for other in blockers:
+		if other == lead_car: continue
+		if not other.waiting or _block_target.get(other) != car: return false
+	return true
 
 
 func _sole_claim_blocker(car: Node2D, point: Vector2, angle: float, previous: Vector2, previous_angle: float) -> Node2D:
