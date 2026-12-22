@@ -351,7 +351,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 			var inside_loop: bool = car.turn.get("terminal", false) and car.turn.distance > TERMINAL_RELEASE
 			if leaving or inside_loop or (car.turn.is_empty() and car.position.distance_to(world._roads.network.nodes[node].position) > _release_distance(car, node)):
 				_owners.erase(node)
-		if not _pass_pairs.is_empty() or (pass_through_enabled and _block_target.size() >= 2): _refresh_pass_pairs()
+		if not _pass_pairs.is_empty() or (pass_through_enabled and _block_target.size() >= 1): _refresh_pass_pairs()
 		if bus_claims and _saw_bus and not _owners.is_empty(): _refresh_claims()
 		elif not _claim_cache.is_empty(): _claim_cache.clear()
 		if not world._roads.signal_nodes.is_empty(): _step_signals(dt)
@@ -1520,7 +1520,9 @@ func forget_car(car: Node2D) -> void:
 ## have blocked only each other for MUTUAL_BLOCK_SECONDS with no rule holding them.
 ## A follower waiting behind its leader records no block edge of its own, so a
 ## leader sole-blocked by that follower (across a hairpin fold) also opens a pair
-## through the leader edge; the follower's wait must reach the same age first.
+## through the leader edge: even a single such edge is enough, provided the
+## follower's wait reaches the same age and spacing behind the leader (not a
+## rule) is what holds it standing.
 ## Only the winner is excused at first; the yielder keeps normal spacing against
 ## the winner until the winner has moved PASS_THROUGH_CLEAR_MOVE or stalled for
 ## PASS_THROUGH_WINNER_STALL (so a yielder that is the only one able to move goes).
@@ -1593,7 +1595,7 @@ func _refresh_pass_pairs() -> void:
 				for key in _pass_active.keys():
 					if not is_instance_valid(key): _pass_active.erase(key)
 			_pass_pairs.remove_at(i)
-	if not pass_through_enabled or _block_target.size() < 2: return
+	if not pass_through_enabled or _block_target.is_empty(): return
 	for raw_a in _block_target.keys():
 		if not is_instance_valid(raw_a):
 			_erase_block_target(raw_a)
@@ -1605,25 +1607,32 @@ func _refresh_pass_pairs() -> void:
 			_erase_block_target(a)
 			continue
 		var b: Node2D = raw_b
-		var leader_pair := false
-		if _block_target.get(b) != a:
-			# The follower behind `a` has no block edge of its own (followers are
-			# cleared in _advance), so the mutual wait runs through the leader
-			# edge: `a` is sole-blocked by `b` and `b` waits behind `a`.
-			if _pass_active.has(b) or not b.turn.is_empty() or not b.waiting: continue
-			if b.wait_seconds < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
-			if _leader(b).get("car") != a: continue
-			leader_pair = true
-		elif _pass_active.has(b): continue
-		if not leader_pair and _car_order(a) >= _car_order(b): continue
+		if _pass_active.has(b): continue
 		if a not in world._cars or b not in world._cars or a.road < 0 or b.road < 0: continue
 		if a.stopped or b.stopped or a.crossing_retreat or b.crossing_retreat or a.dwell_remaining > 0.0 or b.dwell_remaining > 0.0 or a.loading_holds > 0 or b.loading_holds > 0: continue
-		if on_crossing(a) or on_crossing(b): continue
+		# Cheap gates first: the leader lookup below scans b's lane bucket.
 		if _sim_time - float(_block_since.get(a, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
-		if not leader_pair and _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
 		if not _pass_cooldown.is_empty():
 			var cd: Dictionary = _pass_cooldown.get(_pair_key(a, b), {})
 			if not cd.is_empty() and _sim_time < float(cd.until): continue
+		if _block_target.get(b) != a:
+			# The follower behind `a` has no block edge of its own (followers are
+			# cleared in _advance), so the mutual wait runs through the leader
+			# edge: `a` is sole-blocked by `b` and `b` waits behind `a`. One such
+			# edge alone is enough, but only when spacing behind the leader is
+			# what holds `b` standing: no junction hold on either car (the flags
+			# _advance maintains), `a` is b's leader, and b's body is already
+			# within spacing of `a`. Rule limits for both cars are checked by
+			# _pair_rule_held below, linked zebras included.
+			if not b.turn.is_empty() or not b.waiting or not a.waiting: continue
+			if b.wait_seconds < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
+			if b.junction_held or a.junction_held: continue
+			if _leader(b).get("car") != a: continue
+			if _car_gap(b.position, b.rotation, a, b) >= GAP: continue
+		else:
+			if _car_order(a) >= _car_order(b): continue
+			if _sim_time - float(_block_since.get(b, _sim_time)) < MUTUAL_BLOCK_SECONDS - MUTUAL_BLOCK_TRACK_AFTER: continue
+		if on_crossing(a) or on_crossing(b): continue
 		if _pair_rule_held(a, b) or _pair_rule_held(b, a): continue
 		var winner := _pass_winner(a, b)
 		var yielder: Node2D = b if winner == a else a
@@ -1652,6 +1661,12 @@ func _pair_rule_held(car: Node2D, other: Node2D = null) -> bool:
 	if not _pedestrian_by_road.is_empty():
 		var ped := _pedestrian_limit(car, rule_reach + 0.5)
 		if ped >= 0.0 and ped <= rule_reach: return true
+	# A linked zebra stops the car at its own line, which can sit far beyond the
+	# 16 px signal gate above; a car standing there is held by the rule, not by
+	# the other vehicle of the pair.
+	if not world._roads.ped_signal_by_node.is_empty():
+		var ped_sig := _ped_signal_limit(car, false)
+		if ped_sig >= 0.0 and ped_sig <= rule_reach: return true
 	var cross := _crossing_limit(car, rule_reach + 0.5)
 	if cross >= 0.0 and cross <= rule_reach: return true
 	if car.kind == "bus":

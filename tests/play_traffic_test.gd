@@ -1286,24 +1286,101 @@ func _mutual_block_pass_through() -> void:
 ## follower behind the leader, across the fold. The follower records no block
 ## edge of its own (followers are cleared in _advance), so no exact two-vehicle
 ## cycle formed and pass-through never fired. The leader-mutual pair through the
-## leader edge resolves the saved stall; with pass-through off it stays put.
+## leader edge resolves the saved stall, with that single edge alone (no oncoming
+## car needed) and only when spacing behind the leader is what holds the follower
+## standing; with pass-through off it stays put.
 func _fold_follower_mutual_block() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/nightly_fold_stall.json"))
+	# Three cars: the first pair to open must be leader+follower, and neither of
+	# them may close on the oncoming car while that pair is active (the existing
+	# oncoming-lane separation keeps bodies apart; measured gaps are reported).
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
 	_world._traffic.set_process(false)
 	for vehicle in _world._cars: vehicle.stopped = false
-	var trio: Array = [_world._cars[0], _world._cars[1], _world._cars[3]]
+	var follower: Node2D = _world._cars[0]
+	var oncoming: Node2D = _world._cars[1]
+	var leader: Node2D = _world._cars[3]
+	var trio: Array = [follower, oncoming, leader]
 	var moved := [0.0, 0.0, 0.0]
-	var last: Array = [trio[0].position, trio[1].position, trio[2].position]
+	var last: Array = [follower.position, oncoming.position, leader.position]
+	var first_pair_a: Node2D = null
+	var first_pair_b: Node2D = null
+	var first_pair_closed := false
+	var min_gap_leader_oncoming := INF
+	var min_gap_follower_oncoming := INF
 	for frame in 25 * 60:
 		_world._traffic.step(1.0 / 60.0)
 		for i in trio.size():
 			moved[i] += last[i].distance_to(trio[i].position)
 			last[i] = trio[i].position
+		if first_pair_a == null and not _world._traffic._pass_pairs.is_empty():
+			first_pair_a = _world._traffic._pass_pairs[0].a
+			first_pair_b = _world._traffic._pass_pairs[0].b
+		if first_pair_a != null and not first_pair_closed:
+			min_gap_leader_oncoming = minf(min_gap_leader_oncoming, _world._traffic._car_gap(leader.position, leader.rotation, oncoming, leader))
+			min_gap_follower_oncoming = minf(min_gap_follower_oncoming, _world._traffic._car_gap(follower.position, follower.rotation, oncoming, follower))
+			if _world._traffic._pass_pairs.is_empty(): first_pair_closed = true
 	_check(moved[0] > 100.0 and moved[1] > 100.0 and moved[2] > 100.0, "Fold stall from nightly seed 202612222 clears (follower/oncoming/leader moved %.0f/%.0f/%.0f px in 25 s)" % [moved[0], moved[1], moved[2]])
+	_check(first_pair_a != null and ((first_pair_a == leader and first_pair_b == follower) or (first_pair_a == follower and first_pair_b == leader)), "The first fold pair is the leader and its follower (opened %s-%s)" % [_world._cars.find(first_pair_a), _world._cars.find(first_pair_b)])
+	_check(min_gap_leader_oncoming >= HAIRPIN_BODY_FLOOR and min_gap_follower_oncoming >= HAIRPIN_BODY_FLOOR, "Neither pair car closes on the oncoming car during recovery (min gaps leader %.1f px, follower %.1f px)" % [min_gap_leader_oncoming, min_gap_follower_oncoming])
 	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Fold stall resolves through pair pass-through and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	# Two cars only (leader + follower, the single-edge case): on the pre-fix
+	# gates this stood forever because one block edge never reached the branch.
+	await _fresh()
+	_world._traffic.set_process(false)
+	Main.WorldStore.restore(_world, data)
+	_world._traffic.set_process(false)
+	for vehicle in _world._cars: vehicle.stopped = false
+	var keep_follower: Node2D = _world._cars[0]
+	var keep_leader: Node2D = _world._cars[3]
+	for vehicle in _world._cars.duplicate():
+		if vehicle != keep_follower and vehicle != keep_leader:
+			_world._cars.erase(vehicle)
+			vehicle.queue_free()
+	_world._traffic.adopt_network()
+	var pair_moved := [0.0, 0.0]
+	var pair_last: Array = [keep_follower.position, keep_leader.position]
+	var pair_first_a: Node2D = null
+	var pair_first_b: Node2D = null
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		for i in 2:
+			var vehicle: Node2D = [keep_follower, keep_leader][i]
+			pair_moved[i] += pair_last[i].distance_to(vehicle.position)
+			pair_last[i] = vehicle.position
+		if pair_first_a == null and not _world._traffic._pass_pairs.is_empty():
+			pair_first_a = _world._traffic._pass_pairs[0].a
+			pair_first_b = _world._traffic._pass_pairs[0].b
+	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0, "Two-car fold stall (leader + follower alone) clears on the single leader edge (moved %.0f/%.0f px in 25 s)" % [pair_moved[0], pair_moved[1]])
+	_check(pair_first_a != null and ((pair_first_a == keep_leader and pair_first_b == keep_follower) or (pair_first_a == keep_follower and pair_first_b == keep_leader)), "The two-car pair is the leader and its follower (opened %s)" % str(pair_first_a != null))
+	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Two-car fold stall opens through the leader edge and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	# Negative: an ordinary same-lane queue waiting at a STOP rule must open no
+	# pair; the follower stands because of the line and its leader, and follows
+	# normally once the leader goes.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(650, 600), Vector2(650, 300)])])
+	_world._traffic.adopt_network()
+	var stop_node := Main.Roads.Signs.junction_at(_world._roads.network, Vector2(650, 600), 40.0)
+	_world._roads.apply_sign(stop_node, "stop")
+	for attempt in 7:
+		var sign = _world._roads.sign_nodes[stop_node]
+		var axes: PackedVector2Array = Main.Roads.Signs.arms(_world._roads.network, stop_node)
+		if sign != null and absf(axes[sign.main[0]].dot(Vector2.RIGHT)) > 0.9 and absf(axes[sign.main[1]].dot(Vector2.RIGHT)) > 0.9: break
+		_world._roads.apply_sign(stop_node, "main")
+	_world._traffic.adopt_network()
+	var queue_leader := _junction_car(1, 55.0, -1)
+	var queue_follower := _junction_car(1, 105.0, -1)
+	_world._traffic.adopt_network()
+	queue_leader.stopped = false
+	queue_follower.stopped = false
+	var queue_opened := 0
+	for frame in 12 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		queue_opened = maxi(queue_opened, _world._traffic.pass_through_count)
+	_check(queue_opened == 0 and _world._traffic._pass_pairs.is_empty(), "An ordinary queue at a STOP line opens no pass-through pair (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
