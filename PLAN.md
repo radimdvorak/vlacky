@@ -147,6 +147,36 @@ Gradually, try each step before the next:
 - **Trains and turning vehicles**. A vehicle turning beside the track is held by neither the gates nor the train, so their bodies can touch. This predates the patience rule and happens about as often as before it: 233 episodes against 231 on 24 measured starts.
 - **Cars placed right in front of a held train**. Two cars put on the rails just before a train that is held from the first frame can shuffle back and forth there for good (one measured start; it also jams without the patience rule). Accepted, no rule for it.
 
+## Driving road vehicles
+
+Idea of the user and their child (2026-12-22): the child drives a car, a bus and later the truck directly. **Status: proposal, not approved for implementation.** Work out the details in a separate thread; the open decisions below belong to the user.
+
+**What already exists:** the 3D cab bar starts and stops the vehicle, turns it round (`RoadTraffic.turn_around`) and changes its pace (`speed_scale`). At a junction the vehicle draws a random exit (`_plan`, seeded by `car.choice`), but `_plan` already accepts a given exit. What is missing is choosing the way and a feeling of holding the wheel.
+
+**Stages, each playable on its own:**
+
+1. **Choose the way.** The vehicle keeps its lane and all rules. Before a junction, large arrows show the exits that really exist; a tap picks one, without a tap the vehicle draws as today. The indicator confirms the choice. Smallest change: one wished exit per vehicle.
+2. **Pedal and horn.** Hold to go, release to slow down gently and stop; a horn button. The lane still steers the vehicle. Other traffic reacts as to any slow vehicle.
+3. **Free steering (experiment only).** A wheel or tilting the tablet, short trips off the road, a soft return to the lane. The traffic only knows vehicles bound to a road, so this needs its own movement and collision rules. Decide after trying stages 1 and 2 with the child.
+
+**Proposed rules:**
+
+- One driven vehicle at a time. Leaving the cab, or a longer time without a touch, hands the vehicle back to the automatic driver. Nothing can be failed or crashed.
+- Trains, closed gates, red lights and occupied zebras always stop a driven vehicle too.
+- A driven vehicle must never jam the world. When it merely stands, others treat it as an ordinary standing vehicle and pass it after `PATIENCE_SECONDS`. Only the existing stop by tapping makes it a solid obstacle. On a level crossing the automatic driver helps it off the rails.
+- The recovery that swaps a blocked exit (`_free_exit`) must not silently override the child's choice, except to clear a level crossing.
+- Driving is not saved: after loading, the vehicle drives by itself. No change of `WorldStore.VERSION` expected in stages 1 and 2.
+- In `_advance`, keep apart what the vehicle wants (wished exit and speed), what is a hard obstacle, and what is only another vehicle's body.
+
+**Open decisions:**
+
+1. Start with stage 1 alone, or with stages 1 and 2 together?
+2. Only in the 3D cab and the view from behind, or in the 2D map as well?
+3. Does a driven bus still stop at stops by itself, or does the child open the doors?
+4. What happens at a junction without a choice: random exit (proposed), straight on, or wait?
+
+**Verification:** scenarios for a wished exit that is blocked, changes, or disappears when the road is edited; a driven vehicle left standing in a junction, on a zebra and on a level crossing; `simulate_play` with a random driver and no permanent jam; the cab on Galaxy Tab A7, which has no headroom (P95 just over 40 ms, see [Mutual-block recovery follow-ups](#mutual-block-recovery-follow-ups)); then play with the child: are the arrows understood without reading?
+
 ## Trucks and crates
 
 1. **Truck with a flatbed** (Silnice (Road) menu): 2–3 crates, the child loads and unloads them by hand into a standing vehicle. Longer and slower, does not overtake, does not drive into car parks; counts toward the limit of 32 vehicles. Spacing and bends according to length, selection in the 3D cab, crates visible on the bed, seasons and LOD.
