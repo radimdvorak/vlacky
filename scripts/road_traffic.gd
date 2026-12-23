@@ -2508,28 +2508,38 @@ func _step_signals(dt: float) -> void:
 			_signal_states[node] = st
 		var group_count: int = info.groups.size()
 		if group_count <= 0: continue
-		var phase := int(st.get("phase", 0))
+		var prev_phase := int(st.get("phase", 0))
+		var phase := prev_phase
 		if phase < 0 or phase >= group_count:
 			phase = 0
 			st.phase = 0
-		var demand := _signal_demand(info)
-		# A waiting pedestrian whose zebra is red under the running phase
-		# demands every conflicting group: the phase must switch away even
-		# when no vehicle on the conflicting arms asks for it, within
-		# MAX_GREEN (anti-starvation against a continuous car stream).
-		_prune_ped_demand(node)
-		if _ped_demand.has(node) and _ped_demand[node].has(phase):
-			for g in group_count:
-				if g != phase: demand[g] = true
-		var conflict := false
-		for g in group_count:
-			if g != phase and demand[g]:
-				conflict = true
-				break
-		var conflict_wait := float(st.get("conflict_wait", 0.0)) + dt if conflict else 0.0
-		st.conflict_wait = conflict_wait
+		var prev_state := int(st.get("state", TrafficLights.STATE_GREEN))
+		var prev_next := int(st.get("next_phase", phase))
 		var elapsed := float(st.get("elapsed", 0.0))
-		match int(st.get("state", TrafficLights.STATE_GREEN)):
+		_prune_ped_demand(node)
+		# Demand can move the outcome only in GREEN, and a switch there
+		# needs elapsed >= MIN_GREEN with conflict_wait >= GAP_SWITCH
+		# (or MAX_GREEN): evaluating from MIN_GREEN - GAP_SWITCH - 0.3 s
+		# (a margin of several substeps, more than the largest 1/20 s
+		# step) accumulates the same GAP_SWITCH by MIN_GREEN. Outside,
+		# conflict_wait restarts at 0, as on green entry. A waiting
+		# pedestrian demands every conflicting group (anti-starvation
+		# within MAX_GREEN).
+		var demand: Array = []
+		var conflict := false
+		var conflict_wait := 0.0
+		if prev_state == TrafficLights.STATE_GREEN and elapsed >= TrafficLights.MIN_GREEN - TrafficLights.GAP_SWITCH - 0.3:
+			demand = _signal_demand(info)
+			if _ped_demand.has(node) and _ped_demand[node].has(phase):
+				for g in group_count:
+					if g != phase: demand[g] = true
+			for g in group_count:
+				if g != phase and demand[g]:
+					conflict = true
+					break
+			conflict_wait = float(st.get("conflict_wait", 0.0)) + dt if conflict else 0.0
+		st.conflict_wait = conflict_wait
+		match prev_state:
 			TrafficLights.STATE_GREEN:
 				elapsed = minf(elapsed + dt, TrafficLights.MAX_GREEN)
 				st.elapsed = elapsed
@@ -2568,7 +2578,12 @@ func _step_signals(dt: float) -> void:
 			_:
 				st.state = TrafficLights.STATE_GREEN
 				st.elapsed = 0.0
-		if _publish_signal(node): changed = true
+		# Aspects and pedestrian greens depend only on state/phase/next
+		# phase (the junction layout and zebra links cannot change inside
+		# this step), so an unchanged triple with a published entry needs
+		# no republish.
+		var unchanged: bool = int(st.get("state", TrafficLights.STATE_GREEN)) == prev_state and int(st.get("phase", 0)) == prev_phase and int(st.get("next_phase", prev_next)) == prev_next and world != null and world.get("world_state") != null and world.world_state.traffic_light_aspects.has(node)
+		if not unchanged and _publish_signal(node): changed = true
 	if changed and world != null and world.get("world_state") != null:
 		world.world_state.traffic_light_revision += 1
 		_refresh_signal_visuals()

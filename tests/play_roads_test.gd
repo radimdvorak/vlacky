@@ -2603,6 +2603,7 @@ func _traffic_lights() -> void:
 	await _tl_mid_turn()
 	await _tl_blocked_exit()
 	await _tl_pause()
+	await _tl_demand_window()
 	var trace_a: Array = await _tl_trace()
 	var trace_b: Array = await _tl_trace()
 	_check(trace_a == trace_b, "Identical signalized runs are bit-for-bit deterministic")
@@ -3009,6 +3010,77 @@ func _tl_pause() -> void:
 	_check(_world.world_state.traffic_light_revision == revision, "Paused traffic lights never bump the revision")
 	_check([west.position, north.position] == positions, "Paused cars do not move")
 	_world.set_simulation_paused(false)
+
+
+## Demand is evaluated only inside the green window (from
+## MIN_GREEN - GAP_SWITCH minus a margin): a conflicting arrival inside
+## the window still takes the green at MIN_GREEN, and a pedestrian
+## waiting alone still switches the phase away. Ignoring demand in the
+## window leaves the late car at red and starves the pedestrian. An
+## out-of-range phase is clamped and the correction republished.
+func _tl_demand_window() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var node := _tl_crossroads()
+	_tl_signalize(node)
+	var arms := _junction_arms(Vector2(640, 360))
+	var west_group: int = _world._roads.signal_nodes[node].arm_group[_tl_arm_of_edge(node, arms["west_0"])]
+	var conflict_group: int = _world._roads.signal_nodes[node].groups.size() - 1 - west_group
+	_tl_force_green(node, _world._roads.signal_nodes[node].groups.size() - 1)
+	_world._traffic._signal_states[node].phase = 99
+	_advance_cars(1.0 / 60)
+	_check(int(_world.world_state.traffic_light_aspects[node].phase) == 0, "An out-of-range phase is clamped to 0 and republished (published %d)" % int(_world.world_state.traffic_light_aspects[node].phase))
+	_tl_force_green(node, west_group)
+	var safe := true
+	for i in 60 * 4:
+		safe = _advance_cars(1.0 / 60) and safe
+	# The empty green is already inside the demand window when the
+	# conflicting car arrives; it calls for green at once.
+	var north = _spawn_road_car("car", 150.0, 1, 1.0, 1)
+	_tl_choice_for(north, node, arms["south_1"])
+	var yellow_at := -1.0
+	var green_at := -1.0
+	var passed := false
+	for i in 60 * 14:
+		safe = _advance_cars(1.0 / 60) and safe
+		var st: Dictionary = _world._traffic.signal_state(node)
+		var t := 4.0 + float(i + 1) / 60.0
+		if yellow_at < 0.0 and st.state == TrafficLights.STATE_YELLOW:
+			yellow_at = t
+			_check(int(st.next_phase) == conflict_group, "The late arrival's group is prepared next (next phase %d)" % int(st.next_phase))
+		if green_at < 0.0 and st.state == TrafficLights.STATE_GREEN and int(st.phase) == conflict_group:
+			green_at = t
+		if north.position.distance_to(Vector2(640, 360)) < 60.0:
+			passed = true
+		if green_at >= 0.0 and passed:
+			break
+	_check(safe, "Late-arrival traffic keeps physical clearance")
+	_check(yellow_at >= TrafficLights.MIN_GREEN - 0.05 and yellow_at <= TrafficLights.MIN_GREEN + 0.35, "A conflicting arrival inside the demand window takes the green at MIN_GREEN (yellow at %.2f s)" % yellow_at)
+	_check(green_at >= 0.0 and passed, "The late conflicting car gets its green and passes the junction")
+	# A pedestrian waiting alone, with no vehicle demanding the
+	# conflicting phase, still switches the phase away: only the
+	# pedestrian demand can do it, so ignoring it in the window leaves
+	# the phase where it is. (The continuous-stream case is covered by
+	# _tl_ped_starvation.)
+	var ped_node := await _tl_ped_scene()
+	_tl_ped_west_zebra()
+	var link: Dictionary = _world._roads.ped_signal_by_crossing[0]
+	var own: int = link.group
+	_tl_ped_force(ped_node, TrafficLights.STATE_GREEN, own, own)
+	_world._walkways.pedestrian_signal_wait(Vector2(540, 320), Vector2(540, 470))
+	_check(_world._traffic._ped_demand.get(ped_node, {}).has(own), "Waiting at the red pedestrian signal registers pedestrian demand")
+	var ped_green_at := -1.0
+	for i in 60 * 16:
+		if i % 9 == 0:
+			_world._walkways.pedestrian_signal_wait(Vector2(540, 320), Vector2(540, 470))
+		_advance_cars(1.0 / 60)
+		var st2: Dictionary = _world._traffic.signal_state(ped_node)
+		if st2.state == TrafficLights.STATE_GREEN and int(st2.phase) != own:
+			ped_green_at = float(i + 1) / 60.0
+			break
+	var bound := TrafficLights.MIN_GREEN + TrafficLights.YELLOW_TIME + TrafficLights.ALL_RED_MIN + TrafficLights.RED_YELLOW_TIME + 1.0
+	_check(ped_green_at >= 0.0 and ped_green_at <= bound, "A lone waiting pedestrian switches the phase within the bound (at %.1f s, bound %.1f s)" % [ped_green_at, bound])
+	_check(_world._traffic.pedestrian_signal_green(0) and _world.world_state.traffic_light_aspects[ped_node].ped_green.get(0, false), "After the switch the published pedestrian signal is green")
 
 
 ## One deterministic signalized run: the phase trace and final positions.
