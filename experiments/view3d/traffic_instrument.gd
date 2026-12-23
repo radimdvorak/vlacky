@@ -327,10 +327,10 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	return result
 
 
-func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> bool:
+func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF, target_road := -1) -> bool:
 	_c[S_CROSSING_CLEAR] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: bool = super._crossing_clear(point, angle, car, previous, previous_angle)
+	var result: bool = super._crossing_clear(point, angle, car, previous, previous_angle, target_road)
 	if timed: _us[S_CROSSING_CLEAR] += Time.get_ticks_usec() - t
 	return result
 
@@ -359,10 +359,10 @@ func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_ro
 	return result
 
 
-func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> Node2D:
+func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF, target_road := -1) -> Node2D:
 	_c[S_CROSSING_OBSTACLE] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: Node2D = super._crossing_obstacle(point, angle, car, previous, previous_angle)
+	var result: Node2D = super._crossing_obstacle(point, angle, car, previous, previous_angle, target_road)
 	if timed: _us[S_CROSSING_OBSTACLE] += Time.get_ticks_usec() - t
 	return result
 

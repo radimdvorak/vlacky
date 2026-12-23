@@ -18,7 +18,7 @@ func _run() -> void:
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
 		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
-		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _stop_held_short_by_a_vehicle, _patience_rule_checks,
+		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -41,6 +41,7 @@ func _run() -> void:
 	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks]
 	if "--open-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_open_mutual_block]
 	if "--touching-train-only" in OS.get_cmdline_user_args(): scenarios = [_car_touching_held_train]
+	if "--standing-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse]
 	if "--rules-only" in OS.get_cmdline_user_args(): scenarios = [_patience_rule_checks]
 	if "--stop-short-only" in OS.get_cmdline_user_args(): scenarios = [_stop_held_short_by_a_vehicle]
 	await _run_scenarios(scenarios)
@@ -1806,6 +1807,379 @@ func _car_touching_held_train() -> void:
 		_check(not traffic._crossing_body_clear(wagon.global_position + out * 23.5, yaw, train, car, wagon.global_position + out * 24.5, yaw), "A vehicle apart from a train cannot move into touching it (side %d)" % int(side))
 
 
+## Vehicles already on a crossing clear the block and let the train pass: with a
+## held train the car clears the block (forward or by retreating), with a
+## child-stopped train it may wait until the train is released, and at a
+## T-junction beside a crossing the bus leaves via its clear east exit both when
+## drawing east and when drawing west.
+func _standing_train_crossing_clears() -> void:
+	# 1. Car inside the block with old_gap >= reach: with a held train it clears
+	#    the block (forward or by retreating) and the train passes after release;
+	#    with a child-stopped train it may wait, and both clear after release.
+	for hold_train in [false, true]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		var train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+		var roads: Array = [PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])]
+		if hold_train: roads.append(PackedVector2Array([Vector2(200, 560), Vector2(1000, 560)]))
+		_world._roads.replace(roads)
+		var crossing: Dictionary = _world._roads.rail_crossings[0]
+		var gate: Node2D = crossing.feature
+		gate.set_process(false)
+		gate.barrier = 1.0
+		var port := float(crossing.roads[0].offset)
+		var car := _junction_car(0, port - 42.0, 1, "car", 1)
+		var holder: Node2D = null
+		if hold_train:
+			var downstream: Dictionary = _world._roads.rail_crossings[1]
+			downstream.feature.set_process(false)
+			holder = _junction_car(1, float(downstream.roads[0].offset), 1, "car", 2)
+			holder.speed_scale = 0.0
+			holder.stopped = true
+		traffic.adopt_network()
+		train.park_at(float(crossing.track_offset) - 55.0)
+		if hold_train: train.set_stopped(false)
+		car.stopped = false
+		var started_on: bool = traffic.on_crossing(car)
+		var spans: bool = traffic._train_spans(train, crossing)
+		var held_at_zero: bool = not hold_train or is_zero_approx(traffic.train_crossing_limit(train))
+		var dt := 1.0 / 60.0
+		var body_clear := true
+		var cleared_while_standing := false
+		for frame in 12 * 60:
+			train._process(dt)
+			traffic.step(dt)
+			body_clear = body_clear and traffic._crossing_body_clear(car.position, car.rotation, train, car)
+			if not traffic.on_crossing(car):
+				cleared_while_standing = true
+				break
+		if hold_train:
+			holder.speed_scale = 1.0
+			holder.stopped = false
+		else:
+			train.set_stopped(false)
+		var train_passed := false
+		var cleared_after_release: bool = not traffic.on_crossing(car)
+		for frame in 20 * 60:
+			train._process(dt)
+			gate._process(dt)
+			traffic.step(dt)
+			body_clear = body_clear and traffic._crossing_body_clear(car.position, car.rotation, train, car)
+			cleared_after_release = cleared_after_release or not traffic.on_crossing(car)
+			if train._head > float(crossing.track_offset) + 120.0:
+				train_passed = true
+			if train_passed and cleared_after_release: break
+		if hold_train:
+			_check(started_on and spans and held_at_zero and cleared_while_standing and body_clear and train_passed, "Car inside crossing block clears (forward or retreating) before held train and train passes (on %s, spans %s, held0 %s, cleared %s, clear %s, passed %s, off %.1f)" % [started_on, spans, held_at_zero, cleared_while_standing, body_clear, train_passed, car.offset])
+		else:
+			_check(started_on and spans and body_clear and cleared_after_release and train_passed, "Car inside crossing block never touches child-stopped train and both clear after release (on %s, spans %s, clear %s, cleared_after %s, passed %s, off %.1f)" % [started_on, spans, body_clear, cleared_after_release, train_passed, car.offset])
+	# 2. T-junction beside a crossing (shape of Town seed 202612231): bus on a
+	#    short shallow-crossing stub leaves via its clear east exit both when
+	#    it draws east and when it draws west (into the held locomotive, while
+	#    the car blocks the east exit calmly).
+	for draw_west in [false, true]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		var train := _crossing_test_train(Vector2(617, 250), Vector2(620, 850))
+		_world._roads.replace([
+			PackedVector2Array([Vector2(619, 601), Vector2(619, 691)]),
+			PackedVector2Array([Vector2(200, 601), Vector2(1050, 601)]),
+		])
+		if _world._roads.rail_crossings.size() != 2:
+			_check(false, "T-junction beside crossing fixture registers two crossings (got %d)" % _world._roads.rail_crossings.size())
+			return
+		var x0: Dictionary = _world._roads.rail_crossings[0]
+		var x1: Dictionary = _world._roads.rail_crossings[1]
+		if x0.track_offset > x1.track_offset:
+			var tmp := x0
+			x0 = x1
+			x1 = tmp
+		var network = _world._roads.network
+		var node := -1
+		var e_stub := -1
+		var e_east := -1
+		var e_west := -1
+		for i in network.nodes.size():
+			if network.nodes[i].ports.size() == 3: node = i
+		for i in network.edges.size():
+			var edge: Dictionary = network.edges[i]
+			if edge.road == 0: e_stub = i
+			elif edge.road == 1 and (edge.from == node or edge.to == node):
+				var far: Vector2 = network.nodes[edge.to if edge.from == node else edge.from].position
+				if far.x > 800.0: e_east = i
+				else: e_west = i
+		var bus := _junction_car(0, 40.0, -1, "bus", 1)
+		var car := _junction_car(1, float(network.edges[e_east].start) + 40.0, -1, "car", 2)
+		traffic.adopt_network()
+		var trim_stub: float = traffic._trim(e_stub, node)
+		var trim_east: float = traffic._trim(e_east, node)
+		bus.progress = float(network.edges[e_stub].length) - trim_stub
+		bus.pose()
+		car.progress = float(network.edges[e_east].length) - trim_east
+		car.pose()
+		var west_key: int = e_west * 2 + (0 if network.edges[e_west].from == node else 1)
+		if draw_west:
+			for c in range(1, 50):
+				bus.choice = c
+				if traffic._plan(bus, node, trim_stub).get("exit", -1) == west_key: break
+		bus.plan = traffic._plan(bus, node, trim_stub)
+		bus.stopped = false
+		car.stopped = false
+		for gate in [x0.feature, x1.feature]: gate.set_process(false)
+		train.park_at(float(x0.track_offset) - 45.0)
+		train.set_stopped(false)
+		var dt := 1.0 / 60.0
+		var bus_on: bool = traffic.on_crossing(bus)
+		var held_zero: bool = is_zero_approx(traffic.train_crossing_limit(train))
+		var drawn_west: bool = bus.plan.get("exit", -1) == west_key
+		var west_plan: Dictionary = traffic._plan(bus, node, trim_stub, -1, 1.0, {"edge": e_west, "direction": -1})
+		var west_refused: bool = not traffic._maneuver_clear(bus, west_plan)
+		var west_sample: Transform2D = Main.RoadCar.curve_from(west_plan.points).sample_baked_with_rotation(36.0)
+		var west_obs_with_target: bool = traffic._crossing_obstacle(west_sample.origin, west_sample.get_rotation(), bus, bus.position, bus.rotation, west_plan.road) == train
+		var west_obs_no_target: bool = traffic._crossing_obstacle(west_sample.origin, west_sample.get_rotation(), bus, bus.position, bus.rotation, -1) == null
+		var body_clear := true
+		var both_left := false
+		var train_passed := false
+		for frame in 60 * 60:
+			train._process(dt)
+			traffic.step(dt)
+			body_clear = body_clear and traffic._crossing_body_clear(bus.position, bus.rotation, train, bus) and traffic._crossing_body_clear(car.position, car.rotation, train, car)
+			both_left = both_left or (not traffic.on_crossing(bus) and not traffic.on_crossing(car))
+			if both_left and train._head > float(x1.track_offset) + 120.0:
+				train_passed = true
+				break
+		var draw_label := "west" if draw_west else "east"
+		if not draw_west:
+			_check(bus_on and held_zero and west_refused, "Turn planning refuses the west exit into the standing locomotive (bus_on %s, held0 %s, refused %s)" % [bus_on, held_zero, west_refused])
+			_check(west_obs_with_target and west_obs_no_target, "West-exit sample flags the train only with target_road (with %s, without_null %s)" % [west_obs_with_target, west_obs_no_target])
+		_check((not draw_west or drawn_west) and both_left and train_passed and body_clear, "Bus drawing %s takes the clear east exit, car clears and the held train drives on (drawn_west %s, left %s, passed %s, clear %s)" % [draw_label, drawn_west, both_left, train_passed, body_clear])
+
+
+## Guards accompanying the standing-train crossing rule: a vehicle never touches
+## a standing train across its lane, a vehicle before a closed gate waits, and a
+## vehicle inside a block still refuses entering rails in front of a moving train.
+func _standing_train_crossing_guards() -> void:
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	var train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+	_world._roads.replace([
+		PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)]),
+		PackedVector2Array([Vector2(200, 560), Vector2(1000, 560)]),
+	])
+	var crossing: Dictionary = _world._roads.rail_crossings[0]
+	var downstream: Dictionary = _world._roads.rail_crossings[1]
+	var gate: Node2D = crossing.feature
+	gate.set_process(false)
+	gate.barrier = 1.0
+	downstream.feature.set_process(false)
+	var port := float(crossing.roads[0].offset)
+	var blocker := _junction_car(1, float(downstream.roads[0].offset), 1, "car", 3)
+	blocker.speed_scale = 0.0
+	blocker.stopped = true
+	var inside := _junction_car(0, port - 48.0, 1, "car", 1)
+	var outside := _junction_car(0, port - 160.0, 1, "car", 2)
+	traffic.adopt_network()
+	# Park the locomotive right across road 0's eastbound lane (y = 463).
+	train.park_at(float(crossing.track_offset) + 13.0)
+	train.set_stopped(false)
+	inside.stopped = false
+	outside.stopped = false
+	var start_clear: bool = traffic._crossing_body_clear(inside.position, inside.rotation, train, inside)
+	var body_clear := start_clear
+	var outside_stayed := true
+	var dt := 1.0 / 60.0
+	for frame in 10 * 60:
+		train._process(dt)
+		traffic.step(dt)
+		body_clear = body_clear and traffic._crossing_body_clear(inside.position, inside.rotation, train, inside) and traffic._crossing_body_clear(outside.position, outside.rotation, train, outside)
+		if traffic.on_crossing(outside) or outside.offset >= port - 60.0: outside_stayed = false
+	_check(start_clear and body_clear, "A vehicle on a crossing never drives into a standing train across its lane")
+	_check(outside_stayed, "A vehicle outside a closed crossing stays behind the gate (offset %.1f, port %.1f)" % [outside.offset, port])
+	# Moving train spanning the crossing: old_gap >= reach still refuses entry.
+	blocker.speed_scale = 1.0
+	blocker.stopped = false
+	inside.turn = {}
+	inside.offset = port - 42.0
+	traffic.bind_car(inside)
+	inside.pose()
+	train.park_at(float(crossing.track_offset) - 55.0)
+	train.set_stopped(false)
+	train._speed = 60.0
+	var moving_on: bool = traffic.on_crossing(inside)
+	var moving_spans: bool = traffic._train_spans(train, crossing)
+	var moving_refused: bool = traffic._crossing_obstacle(Vector2(600.0 - 35.0, inside.position.y), inside.rotation, inside, inside.position, inside.rotation) == train
+	_check(moving_on and moving_spans and moving_refused, "A vehicle inside the block still refuses entering rails in front of a moving train (on %s, spans %s, refused %s)" % [moving_on, moving_spans, moving_refused])
+	# 1. A car inside crossing block A must still be refused entry into a separate
+	#    crossing block B spanned by a standing train (even with body clear).
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_crossing_test_train(Vector2(500, 150), Vector2(500, 750)).park_at(80.0)
+	var train_b := _crossing_test_train(Vector2(700, 150), Vector2(700, 750))
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var x_a: Dictionary = _world._roads.rail_crossings[0]
+	var x_b: Dictionary = _world._roads.rail_crossings[1]
+	if x_a.position.x > x_b.position.x:
+		var tmp := x_a
+		x_a = x_b
+		x_b = tmp
+	var car_a := _junction_car(0, float(x_a.roads[0].offset), 1, "car", 1)
+	traffic.adopt_network()
+	train_b.park_at(float(x_b.track_offset) - 55.0)
+	var in_a: bool = traffic._in_crossing_block(car_a, x_a)
+	var in_b: bool = traffic._in_crossing_block(car_a, x_b)
+	var sep_entry := Vector2(x_b.position.x - 30.0, car_a.position.y)
+	var sep_body_ok: bool = traffic._crossing_body_clear(sep_entry, car_a.rotation, train_b, car_a, car_a.position, car_a.rotation)
+	var sep_refused: bool = traffic._crossing_obstacle(sep_entry, car_a.rotation, car_a, car_a.position, car_a.rotation) == train_b
+	_check(in_a and not in_b and sep_body_ok and sep_refused, "A car in block A is refused entry into separate block B spanned by a standing train (in_a %s, in_b %s, body_ok %s, refused %s)" % [in_a, in_b, sep_body_ok, sep_refused])
+	# 2. Same-crossing queue: leader at the held train's body boundary and a
+	#    follower behind it, both inside the same oblique crossing block. After
+	#    the downstream holder is released, both vehicles and the train clear.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	var q_train := _crossing_test_train(Vector2(600, 100), Vector2(600, 1050))
+	_world._roads.replace([
+		PackedVector2Array([Vector2(490, 740), Vector2(710, 160)]),
+		PackedVector2Array([Vector2(200, 820), Vector2(1000, 820)]),
+	])
+	var qx: Dictionary = _world._roads.rail_crossings[0]
+	var qdown: Dictionary = _world._roads.rail_crossings[1]
+	if qx.track_offset > qdown.track_offset:
+		var tmp := qx
+		qx = qdown
+		qdown = tmp
+	qx.feature.set_process(false)
+	qx.feature.barrier = 1.0
+	qdown.feature.set_process(false)
+	var qport := float(qx.roads[0].offset)
+	var qholder := _junction_car(1, float(qdown.roads[0].offset), 1, "car", 3)
+	qholder.speed_scale = 0.0
+	qholder.stopped = true
+	var qleader := _junction_car(0, qport - 10.0, 1, "car", 1)
+	var qfollower := _junction_car(0, qport - 60.0, 1, "car", 2)
+	traffic.adopt_network()
+	q_train.park_at(float(qx.track_offset) + 18.0)
+	q_train.set_stopped(false)
+	var qoff := qport - 10.0
+	while qoff > qport - 120.0:
+		qleader.offset = qoff
+		traffic.bind_car(qleader)
+		qleader.pose()
+		if traffic._crossing_body_clear(qleader.position, qleader.rotation, q_train, qleader): break
+		qoff -= 1.0
+	qfollower.offset = qoff - 40.0
+	traffic.bind_car(qfollower)
+	qfollower.pose()
+	qleader.stopped = false
+	qfollower.stopped = false
+	var q_in_block: bool = traffic._in_crossing_block(qleader, qx) and traffic._in_crossing_block(qfollower, qx)
+	var q_follow_ok: bool = traffic._leader(qfollower).get("car") == qleader
+	var q_held0: bool = is_zero_approx(traffic.train_crossing_limit(q_train))
+	var q_clear := true
+	dt = 1.0 / 60.0
+	for frame in 10 * 60:
+		q_train._process(dt)
+		qx.feature._process(dt)
+		qdown.feature._process(dt)
+		traffic.step(dt)
+		q_clear = q_clear and traffic._crossing_body_clear(qleader.position, qleader.rotation, q_train, qleader) and traffic._crossing_body_clear(qfollower.position, qfollower.rotation, q_train, qfollower)
+	qholder.speed_scale = 1.0
+	qholder.stopped = false
+	var q_done := false
+	for frame in 40 * 60:
+		q_train._process(dt)
+		qx.feature._process(dt)
+		qdown.feature._process(dt)
+		traffic.step(dt)
+		if not traffic.on_crossing(qleader) and not traffic.on_crossing(qfollower) and qleader.offset > qport and qfollower.offset > qport and q_train._head > float(qdown.track_offset) + 120.0:
+			q_done = true
+			break
+	_check(q_in_block and q_follow_ok and q_held0 and q_clear and q_done, "Same-crossing queue at held train body clears after downstream release (in_block %s, follow %s, held0 %s, clear %s, done %s, l=%.0f, f=%.0f, port=%.0f, th=%.0f, down=%.0f)" % [q_in_block, q_follow_ok, q_held0, q_clear, q_done, qleader.offset, qfollower.offset, qport, q_train._head, float(qdown.track_offset)])
+
+
+## Live-play watch excuses a vehicle whose next forward step is physically
+## refused solely by a child-stopped train's body, never a held/station/end
+## train, a car with another obstacle, or a car at a junction stop line.
+func _stopped_train_body_excuse() -> void:
+	for mode in ["child", "held", "station", "end_wait", "car_also"]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		var train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+		var roads: Array = [PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])]
+		if mode == "held": roads.append(PackedVector2Array([Vector2(200, 560), Vector2(1000, 560)]))
+		_world._roads.replace(roads)
+		var crossing: Dictionary = _world._roads.rail_crossings[0]
+		crossing.feature.set_process(false)
+		var port := float(crossing.roads[0].offset)
+		var car := _junction_car(0, port - 30.0, 1, "car", 1)
+		if mode == "held":
+			var downstream: Dictionary = _world._roads.rail_crossings[1]
+			downstream.feature.set_process(false)
+			var blocker := _junction_car(1, float(downstream.roads[0].offset), 1, "car", 2)
+			blocker.speed_scale = 0.0
+			blocker.stopped = true
+		var extra: Node2D = null
+		if mode == "car_also":
+			extra = _junction_car(0, port + 4.0, 1, "car", 3)
+			extra.stopped = true
+		traffic.adopt_network()
+		# Place the car just outside the train's body (train_gap = 24.0 px: 32 - 8)
+		# so its next forward step hits the locomotive body directly.
+		train.park_at(float(crossing.track_offset) + 13.0)
+		var dummy_station := Node2D.new()
+		if mode == "held": train.set_stopped(false)
+		elif mode == "station": train._waiting_station = dummy_station
+		elif mode == "end_wait": train._end_waiting = true
+		car.offset = port - 32.0
+		traffic.bind_car(car)
+		car.pose()
+		car.stopped = false
+		car.wait_seconds = 5.0
+		var watch := Watch.new()
+		var excused: bool = watch._blocked_by_stopped_train(_world, car)
+		if mode == "child":
+			var codes := _watched_traffic(watch, 45.0)
+			_check(excused and codes.is_empty(), "A car blocked solely by a child-stopped train body is excused (excused %s, codes %s)" % [excused, codes.keys()])
+		else:
+			_check(not excused, "Watch does not excuse train mode '%s'" % mode)
+		dummy_station.free()
+	# A car at a junction stop line (even with one exit hitting a child-stopped
+	# train) is not excused because another exit may be clear.
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	var train := _crossing_test_train(Vector2(617, 250), Vector2(620, 850))
+	_world._roads.replace([
+		PackedVector2Array([Vector2(619, 601), Vector2(619, 691)]),
+		PackedVector2Array([Vector2(200, 601), Vector2(1050, 601)]),
+	])
+	var x0: Dictionary = _world._roads.rail_crossings[0]
+	var x1: Dictionary = _world._roads.rail_crossings[1]
+	if x0.track_offset > x1.track_offset: x0 = x1
+	var network = _world._roads.network
+	var node := -1
+	var e_stub := -1
+	for i in network.nodes.size():
+		if network.nodes[i].ports.size() == 3: node = i
+	for i in network.edges.size():
+		if network.edges[i].road == 0: e_stub = i
+	var bus := _junction_car(0, 40.0, -1, "bus", 1)
+	traffic.adopt_network()
+	bus.progress = float(network.edges[e_stub].length) - traffic._trim(e_stub, node)
+	bus.pose()
+	bus.stopped = false
+	bus.wait_seconds = 5.0
+	for gate in [x0.feature, x1.feature]: gate.set_process(false)
+	train.park_at(float(x0.track_offset) - 45.0)
+	var watch := Watch.new()
+	_check(not watch._blocked_by_stopped_train(_world, bus), "Watch does not excuse a bus at a junction stop line beside a child-stopped train")
+
+
 ## A car on a STOP road stands short of its line, held there by the body of a
 ## bus that owns the junction. Its STOP cannot count, so it does not wait for a
 ## rule: the two must not lock.
@@ -1868,15 +2242,18 @@ func _multi_vehicle_junction_stall() -> void:
 		first.stopped = stopped_waiter
 		_check(not traffic._maneuver_clear(owner, owner.plan) and traffic._blocks_plan(owner, first) and traffic._blocks_plan(owner, second), "Two buses obstruct the reserved turn")
 		var owner_impatient := false
+		var min_first_gap: float = traffic._car_gap(owner.position, owner.rotation, first, owner)
+		var original_exit: int = owner.plan.get("exit", -1)
 		var separated := false
 		for frame in 12 * 60:
 			traffic.step(1.0 / 60.0)
 			owner_impatient = owner_impatient or owner.impatient
-			if owner.position.distance_to(start) > 85.0 and first.position.distance_to(first_start) > 25.0 and second.position.distance_to(second_start) > 25.0 and not owner.impatient and not first.impatient and not second.impatient:
+			min_first_gap = minf(min_first_gap, traffic._car_gap(owner.position, owner.rotation, first, owner))
+			if not stopped_waiter and owner.position.distance_to(start) > 85.0 and first.position.distance_to(first_start) > 25.0 and second.position.distance_to(second_start) > 25.0 and not owner.impatient and not first.impatient and not second.impatient:
 				separated = true
 				break
 		if stopped_waiter:
-			_check(not owner_impatient and first.position.is_equal_approx(first_start), "A bus stopped by the player rules out owner impatience")
+			_check(first.position.is_equal_approx(first_start) and min_first_gap >= traffic.TURN_GAP and (not owner_impatient or (owner.plan.get("exit", -1) != original_exit and not owner.impatient)), "A bus stopped by the player is never moved or entered; owner may take another exit around it (min gap %.1f, imp_end %s)" % [min_first_gap, owner.impatient])
 		else:
 			_check(owner_impatient, "Owner blocked by several vehicles becomes impatient and leaves")
 			_check(separated, "The owner and both waiters clear the multi-vehicle stall cleanly")

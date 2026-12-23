@@ -592,6 +592,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	if car.trying:
 		# Standing again before that: a rule or a solid body holds it.
 		if stalled and (had_turn or car.turn.is_empty()):
+			if car.waiting and not car.crossing_retreat and car.turn.is_empty(): _free_exit(car)
 			_end_patience(car)
 			car.patience_from = car.position
 			car.held = _solid_near(car)
@@ -1488,12 +1489,12 @@ func _maneuver_clear(car: Node2D, plan: Dictionary) -> bool:
 				for k in range(1, sub):
 					var between := curve.sample_baked_with_rotation(lerpf(previous_s, s, float(k) / sub))
 					if not clear_cars(car, between.origin, between.get_rotation(), TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
-					if not _crossing_clear(between.origin, between.get_rotation(), car, car.position): return false
+					if not _crossing_clear(between.origin, between.get_rotation(), car, car.position, INF, plan.get("road", -1)): return false
 					previous = between.origin
 					previous_angle = between.get_rotation()
 		if i != 0 or at.origin.distance_squared_to(previous) >= 0.000001 or absf(angle_difference(rotation, previous_angle)) >= 0.0001:
 			if not clear_cars(car, at.origin, rotation, TURN_GAP + 1, car.position, car.rotation, false, false, true, previous, previous_angle): return false
-			if not _crossing_clear(at.origin, rotation, car, car.position): return false
+			if not _crossing_clear(at.origin, rotation, car, car.position, INF, plan.get("road", -1)): return false
 			previous = at.origin
 			previous_angle = rotation
 		previous_s = s
@@ -2923,7 +2924,7 @@ func _hold_speed(car: Node2D) -> float:
 	return sqrt(2.0 * Car.ACCEL * HOLD_BRAKE * maxf(0.0, remaining - 1.0)) + 3.0
 
 
-func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> bool:
+func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF, target_road := -1) -> bool:
 	# Patience cannot admit a vehicle onto closed rails. One already on rails
 	# (holding a train) drives on to get off them, under the train body check below.
 	if car != null and car.impatient and not on_crossing(car):
@@ -2936,7 +2937,7 @@ func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector
 			var old_angle: float = previous_angle if is_finite(previous_angle) else car.rotation
 			if _closed(crossing) and _occupies_at(car, crossing, point, angle) and not _occupies_at(car, crossing, previous, old_angle) and not _in_crossing_block(car, crossing):
 				return false
-	return _crossing_obstacle(point, angle, car, previous, previous_angle if is_finite(previous_angle) else car.rotation) == null
+	return _crossing_obstacle(point, angle, car, previous, previous_angle if is_finite(previous_angle) else car.rotation, target_road) == null
 
 
 func _in_crossing_block(car: Node2D, crossing: Dictionary) -> bool:
@@ -2949,19 +2950,19 @@ func _in_crossing_block(car: Node2D, crossing: Dictionary) -> bool:
 	return false
 
 
-func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> Node2D:
+func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF, target_road := -1) -> Node2D:
 	# Only a real, connected crossing can obstruct a car. Trains on adjacent
 	# rails and cars detached by road editing do not participate in traffic.
 	var visit: Array = world._roads.rail_crossings
 	if _index_ok():
 		if car == null: return null
 		if opt_crossing_queries and _zone_ok and not _disk_cells.has(floori(point.x * CROSSING_CELL_INV) * CROSSING_CELL_ROW + floori(point.y * CROSSING_CELL_INV)): return null
-		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else -1
+		var turn_road: int = car.turn.get("road", -1) if not car.turn.is_empty() else target_road
 		visit = _crossings_by_road.get(car.road, _EMPTY) if turn_road < 0 or turn_road == car.road else _crossings_for(car.road, turn_road, -1)
 	Stats.crossing_visits += visit.size()
 	for crossing in visit:
 		if point.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
-		if not _uses_crossing(car, crossing, point): continue
+		if not _uses_crossing(car, crossing, point, target_road): continue
 		var track = crossing.track
 		var at: float = _closest(track.curve, track.to_local(point))
 		var gap: float = track.to_global(track.curve.sample_baked(at)).distance_to(point)

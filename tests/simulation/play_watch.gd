@@ -141,13 +141,14 @@ func tick(world, delta: float) -> Array:
 		var parked_queue: bool = active and held_by_child.has(car)
 		var rail_queue: bool = active and held_by_rail.has(car)
 		var behind_stopped: bool = active and _stopped_car_near(world, car)
+		var child_train_block: bool = active and car.wait_seconds > HELD_AFTER and _blocked_by_stopped_train(world, car)
 		var rail_blocked: bool = railway_closed or rail_queue
-		issues.append_array(_stall(car, id, active and not rail_blocked and not boxed, delta, parked_queue or behind_stopped))
+		issues.append_array(_stall(car, id, active and not rail_blocked and not boxed, delta, parked_queue or behind_stopped or child_train_block))
 		if active: longest_wait = maxf(longest_wait, car.wait_seconds)
 		var held: Vector2 = _held_wait.get(id, Vector2.ZERO)
 		if car.wait_seconds <= 0.0 or car.wait_seconds < held.y: held = Vector2.ZERO
 		# The traffic may skip a frame (catch-up limit, a busy pointer): only the wait it really added counts.
-		if parked_queue or rail_queue: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
+		if parked_queue or rail_queue or child_train_block: held.x = minf(car.wait_seconds, held.x + minf(delta, maxf(0.0, car.wait_seconds - held.y)))
 		held.y = car.wait_seconds
 		if held == Vector2.ZERO: _held_wait.erase(id)
 		else: _held_wait[id] = held
@@ -585,6 +586,40 @@ func _admission_gate(world, car) -> Node2D:
 			traffic._closed_memo = original_memo
 			if free: return gate
 	return null
+
+
+## Whether `car`'s next forward step is refused solely by the body of a train
+## stopped by the child (no station wait, no end wait). Never excuses a vehicle
+## at a junction stop line (which may have another exit), one blocked by another
+## vehicle, or one blocked by a moving/held/station/end-waiting train.
+func _blocked_by_stopped_train(world, car) -> bool:
+	if world._trains.is_empty() or car.edge < 0 or car.edge >= world._roads.network.edges.size(): return false
+	if car.speed_scale <= 0.0 or car.dwell_remaining > 0.0 or car.loading_holds > 0 or car.crossing_retreat: return false
+	var traffic = world._traffic
+	var next_pos: Vector2
+	var next_rot: float
+	if not car.turn.is_empty():
+		if car.turn_curve == null: return false
+		var at: Transform2D = car.turn_curve.sample_baked_with_rotation(minf(car.turn_curve.get_baked_length(), float(car.turn.get("distance", 0.0)) + STEP_PROBE))
+		next_pos = at.origin
+		next_rot = at.get_rotation()
+	else:
+		if car.progress >= _turn_start(world, car) - STOP_TOLERANCE: return false
+		next_pos = car.position + Vector2.from_angle(car.rotation) * STEP_PROBE
+		next_rot = car.rotation
+	var counters: Dictionary = Stats.snapshot()
+	var gap: float = traffic.TURN_GAP if not car.turn.is_empty() else traffic.GAP
+	var blocked := false
+	if traffic.clear_cars(car, next_pos, next_rot, gap, car.position, car.rotation, true, car.turn.is_empty(), true):
+		for train in world._trains:
+			if not is_instance_valid(train): continue
+			if traffic._crossing_body_clear(next_pos, next_rot, train, car, car.position, car.rotation): continue
+			if not (train.stopped and train._waiting_station == null and not train._end_waiting):
+				blocked = false
+				break
+			blocked = true
+	Stats.restore(counters)
+	return blocked
 
 
 ## Reject an independent reason the car cannot take a forward lane step.
