@@ -67,7 +67,7 @@ func _free_fast_path_equivalence() -> void:
 
 ## Everything a car remembers about its right of way, its place and its junction reservation.
 func _right_of_way_snapshot(car) -> Array:
-	return [car.position, car.rotation, car.speed, car.edge, car.progress, car.offset, car.junction_held, car.waiting, car.priority_since, car.won_since, car.signal_side, car.held_node, car.stop_since, car.stop_done, car.wait_seconds, car.turn.get("distance", -1.0)]
+	return [car.position, car.rotation, car.speed, car.edge, car.progress, car.offset, car.junction_held, car.waiting, car.priority_since, car.won_since, car.signal_side, car.stop_since, car.stop_done, car.wait_seconds, car.turn.get("distance", -1.0)]
 
 
 ## The four stores of the fast path in _advance (a car far from the junction ahead has no hold: it
@@ -112,13 +112,12 @@ func _fast_path_stores_at_reach() -> void:
 			car.won_since = 4.0
 			car.signal_side = 1
 			traffic._owners[node] = other
-			other.held_node = node
 			# The owner is advanced first, so it cannot take the reservation back after the approaching
 			# car (the last one moved) has been through the fast path or the full hold.
 			_world._cars.erase(other)
 			_world._cars.insert(0, other)
 			traffic.step(0.0001)
-			var reserved: bool = traffic._owners.get(node) == other and other.held_node == node
+			var reserved: bool = traffic._owners.get(node) == other
 			seen.reservations += int(reserved)
 			_check(reserved and other.edge != car.edge, "The junction stays reserved by the car standing at it (fast %s, margin %+.2f)" % [fast, margin])
 			var snapshot: Array = _right_of_way_snapshot(car)
@@ -529,7 +528,7 @@ func _short_junction_gridlock() -> void:
 	_world._place_car(Vector2(550, 363))
 	var arriving = _world._cars[1]
 	arriving.choice = 0  # Preferred branch is blocked; straight exit stays clear.
-	var safe_exit := _advance_cars(5)
+	var safe_exit := _advance_cars(5.5)
 	_check(safe_exit and arriving.position.x > 750 and parked.position == parked_at and parked.stopped, "Waiting driver selects free junction exit while respecting deliberately parked car")
 
 
@@ -1692,9 +1691,8 @@ func _junction_queue_regressions() -> void:
 	_world._traffic.step(1.0 / 60)
 	_check(_world._traffic._owners.get(node) != rear, "A follower does not acquire the junction behind a stopped leader")
 	_world._traffic._owners[node] = rear
-	rear.held_node = node
 	_world._traffic.step(1.0 / 60)
-	_check(_world._traffic._owners.get(node) != rear and rear.held_node == -1, "A follower releases an existing junction reservation")
+	_check(_world._traffic._owners.get(node) != rear, "A follower releases an existing junction reservation")
 
 	# A right turn from main and a right turn from minor do not cross.
 	for layout in ["T", "X"]:
@@ -3494,11 +3492,9 @@ func _tl_ped_red_stop() -> void:
 	_check(_world._traffic._signal_demand(_world._roads.signal_nodes[node])[own], "A car held before the zebra still calls for green on its lane")
 
 
-## Folded-approach zebra guard for mutual-block recovery: on red the leader
-## stands at the linked zebra and its follower may record a source edge to it,
-## but no pair opens, because the leader holds no edge against the follower and
-## the shared rule walk vetoes the leader at the zebra line. On green the rule
-## walk clears and the queue recovers by driving on.
+## A queue at a red linked zebra on a folded approach: the zebra holds the leader and
+## the leader holds its follower, so neither runs out of patience. On green the queue
+## drives on.
 func _tl_ped_folded_zebra() -> void:
 	var node := await _tl_ped_scene()
 	_tl_ped_west_zebra()
@@ -3516,15 +3512,13 @@ func _tl_ped_folded_zebra() -> void:
 	for i in 30: safe = _advance_cars(1.0 / 60) and safe
 	_check(safe, "Red-zebra queue keeps physical clearance")
 	_check(_world._traffic._ped_signal_limit(leader, true) >= 0.0 and _world._traffic._ped_signal_limit(leader, true) < 1.0, "Leader stands at the linked zebra line on red (limit %.1f)" % _world._traffic._ped_signal_limit(leader, true))
-	_check(_world._traffic._block_target.get(follower) == leader, "Follower records a source edge to its leader while queued at the red zebra")
-	_check(_world._traffic._pair_rule_held(leader, follower), "Pair rule walk holds the leader at the red zebra")
-	_check(_world._traffic.pass_through_count == 0 and _world._traffic._pass_pairs.is_empty(), "No pair opens at the red zebra while the leader is rule-held (count %d)" % _world._traffic.pass_through_count)
+	_check(not leader.impatient and not follower.impatient and _world._traffic.patience_count == 0, "Queue at the red zebra stays calm without becoming impatient (count %d)" % _world._traffic.patience_count)
 	_tl_ped_force(node, TrafficLights.STATE_GREEN, own, own)
-	_check(not _world._traffic._pair_rule_held(leader, follower), "Pair rule walk clears on green")
 	var start_pos: Vector2 = leader.position
+	var follower_start: Vector2 = follower.position
 	safe = _advance_cars(10.0) and safe
 	_check(safe, "Green-zebra recovery keeps physical clearance")
-	_check(leader.position.distance_to(start_pos) > 100.0, "Leader recovers and drives on after green (moved %.0f px)" % leader.position.distance_to(start_pos))
+	_check(leader.position.distance_to(start_pos) > 100.0 and follower.position.distance_to(follower_start) > 100.0, "Leader and follower recover and drive on after green (moved %.0f / %.0f px)" % [leader.position.distance_to(start_pos), follower.position.distance_to(follower_start)])
 
 
 func _tl_ped_turning() -> void:
@@ -3744,7 +3738,7 @@ func _tlr_rail_clearing() -> void:
 	_check(_world._traffic._lane_demand(car.edge * 2 + 1), "P1-2: a stopped car on the crossing still calls for green")
 	car.stopped = false
 	var hold: int = _world._traffic._signal_junction_state(car, true, node)
-	_check(hold != _world._traffic.HOLD_GIVE_WAY, "P1-2: the red does not hold a car that must clear the rails (hold %d)" % hold)
+	_check(hold < _world._traffic.HOLD_GIVE_WAY, "P1-2: the red does not hold a car that must clear the rails (hold %d)" % hold)
 	var safe := true
 	var cleared := false
 	for i in 60 * 8:

@@ -94,7 +94,7 @@ func reset() -> void:
 	_cls_scope_us = PackedInt64Array()
 	_cls_scope_us.resize(C_COUNT * S_COUNT)
 	_hold_hist = PackedInt64Array()
-	_hold_hist.resize(5)
+	_hold_hist.resize(6)
 	_cand_hist = PackedInt64Array()
 	_cand_hist.resize(CAND_EDGES.size())
 	_cand_sum = 0
@@ -178,10 +178,10 @@ func _advance(car: Node2D, delta: float) -> void:
 		if not (is_bus and not turning): _allocs[1] += 1
 
 
-func _leader(car: Node2D) -> Dictionary:
+func _leader(car: Node2D, ignore: Array = _EMPTY) -> Dictionary:
 	_c[S_LEADER] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: Dictionary = super._leader(car)
+	var result: Dictionary = super._leader(car, ignore)
 	if timed: _us[S_LEADER] += Time.get_ticks_usec() - t
 	if car == _cur: _ev |= EV_LEADER | (EV_LEAD_FOUND if not result.is_empty() else 0)
 	return result
@@ -195,7 +195,7 @@ func _junction_hold(car: Node2D, first_in_lane: bool) -> int:
 	_hold_hist[result] += 1
 	if car == _cur:
 		if result != HOLD_NONE: _ev |= EV_JUNCTION
-		if result == HOLD_OWNED or result == HOLD_GIVE_WAY: _ev |= EV_HOLD
+		if result >= HOLD_OWNED: _ev |= EV_HOLD
 	return result
 
 
@@ -277,10 +277,10 @@ func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
 	return result
 
 
-func _crossing_limit(car: Node2D, horizon := INF) -> float:
+func _crossing_limit(car: Node2D, horizon := INF, vehicles := true) -> float:
 	_c[S_CROSSING_LIMIT] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: float = super._crossing_limit(car, horizon)
+	var result: float = super._crossing_limit(car, horizon, vehicles)
 	if timed: _us[S_CROSSING_LIMIT] += Time.get_ticks_usec() - t
 	if result >= 0.0 and car == _cur: _ev |= EV_CROSSING
 	return result
@@ -312,10 +312,10 @@ func clear_cars(car: Node2D, point: Vector2, angle: float, spacing: float, previ
 	return result
 
 
-func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming: bool, listed: bool, own_half: float, near_sq: float, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF) -> bool:
+func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float, previous: Vector2, previous_angle: float, ignore_oncoming: bool, listed: bool, own_half: float, near_sq: float, allow_lane_pass := false, allow_close_escape := false, close_previous := Vector2(INF, INF), close_previous_angle := INF, skip_bodies := false) -> bool:
 	_c[S_CLEAR_CARS_GRID] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: bool = super._clear_cars_grid(car, point, angle, spacing, previous, previous_angle, ignore_oncoming, listed, own_half, near_sq, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle)
+	var result: bool = super._clear_cars_grid(car, point, angle, spacing, previous, previous_angle, ignore_oncoming, listed, own_half, near_sq, allow_lane_pass, allow_close_escape, close_previous, close_previous_angle, skip_bodies)
 	if timed: _us[S_CLEAR_CARS_GRID] += Time.get_ticks_usec() - t
 	if classify:
 		var size := _candidates.size()
@@ -327,10 +327,10 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	return result
 
 
-func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> bool:
+func _crossing_clear(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> bool:
 	_c[S_CROSSING_CLEAR] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: bool = super._crossing_clear(point, angle, car, previous)
+	var result: bool = super._crossing_clear(point, angle, car, previous, previous_angle)
 	if timed: _us[S_CROSSING_CLEAR] += Time.get_ticks_usec() - t
 	return result
 
@@ -343,10 +343,10 @@ func _in_block(car: Node2D, block: Dictionary) -> bool:
 	return result
 
 
-func _block_closed(block: Dictionary, direction: int, car: Node2D) -> bool:
+func _block_closed(block: Dictionary, direction: int, car: Node2D, vehicles := true) -> bool:
 	_c[S_BLOCK_CLOSED] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: bool = super._block_closed(block, direction, car)
+	var result: bool = super._block_closed(block, direction, car, vehicles)
 	if timed: _us[S_BLOCK_CLOSED] += Time.get_ticks_usec() - t
 	return result
 
@@ -359,10 +359,10 @@ func _uses_crossing(car: Node2D, crossing: Dictionary, point: Vector2, target_ro
 	return result
 
 
-func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2) -> Node2D:
+func _crossing_obstacle(point: Vector2, angle: float, car: Node2D, previous: Vector2, previous_angle := INF) -> Node2D:
 	_c[S_CROSSING_OBSTACLE] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: Node2D = super._crossing_obstacle(point, angle, car, previous)
+	var result: Node2D = super._crossing_obstacle(point, angle, car, previous, previous_angle)
 	if timed: _us[S_CROSSING_OBSTACLE] += Time.get_ticks_usec() - t
 	return result
 
@@ -472,10 +472,10 @@ func _update_lane(car: Node2D, delta: float, edge: Dictionary) -> void:
 	if timed: _us[S_UPDATE_LANE] += Time.get_ticks_usec() - t
 
 
-func _turn_blocked(car: Node2D, plan: Dictionary = {}) -> bool:
+func _turn_blocked(car: Node2D, plan: Dictionary = {}, vehicles := true) -> bool:
 	_c[S_TURN_BLOCKED] += 1
 	var t := Time.get_ticks_usec() if timed else 0
-	var result: bool = super._turn_blocked(car, plan)
+	var result: bool = super._turn_blocked(car, plan, vehicles)
 	if timed: _us[S_TURN_BLOCKED] += Time.get_ticks_usec() - t
 	return result
 

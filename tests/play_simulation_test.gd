@@ -197,7 +197,10 @@ func _run_seed(seed_value: int) -> void:
 	entry["longest_wait_s"] = snappedf(maxf(_longest_wait, _watch.longest_wait), 0.1)
 	if _world != null and _world._traffic != null:
 		var tf = _world._traffic
-		entry["pass_through"] = {"count": tf.pass_through_count, "total_s": snappedf(tf.pass_through_total_seconds, 0.01), "max_s": snappedf(tf.pass_through_max_seconds, 0.01), "capped": tf.pass_through_capped_count, "active_at_end": tf._pass_pairs.size()}
+		var active_imp := 0
+		for car in _world._cars:
+			if car.impatient: active_imp += 1
+		entry["patience"] = {"count": tf.patience_count, "total_s": snappedf(tf.patience_total_seconds, 0.01), "max_s": snappedf(tf.patience_max_seconds, 0.01), "active_at_end": active_imp}
 	entry["wall_ms"] = Time.get_ticks_msec() - started
 	_report.seeds.append(entry)
 	_write("report.json", _report)

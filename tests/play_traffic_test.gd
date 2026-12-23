@@ -4,6 +4,9 @@ const Watch := preload("res://tests/simulation/play_watch.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Capsule gap below which two vehicle bodies would overlap (two bodies of radius 8).
 const HAIRPIN_BODY_FLOOR := 16.0
+## Longest a bus and a car may stay inside each other while one of them passes in
+## the tight bend (longest measured: 7.2 s, the bus crawling round the loop).
+const HAIRPIN_PASS_SECONDS := 8.0
 ## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
 
 func _run() -> void:
@@ -14,8 +17,8 @@ func _run() -> void:
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
 		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
-		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
-		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn,
+		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
+		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase
 	]
@@ -35,8 +38,11 @@ func _run() -> void:
 	if "--boats-only" in OS.get_cmdline_user_args(): scenarios = [_boats]
 	if "--vehicles-only" in OS.get_cmdline_user_args(): scenarios = [_vehicle_turning, _forest_roads, _forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _waiting_wave, _following_bends_and_passing, _traffic_with_overtaking]
 	if "--corner-only" in OS.get_cmdline_user_args(): scenarios = [_corner_dead_end_traffic]
-	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _mutual_block_pass_through, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block]
+	if "--hairpin-only" in OS.get_cmdline_user_args(): scenarios = [_hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks]
 	if "--open-crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_open_mutual_block]
+	if "--touching-train-only" in OS.get_cmdline_user_args(): scenarios = [_car_touching_held_train]
+	if "--rules-only" in OS.get_cmdline_user_args(): scenarios = [_patience_rule_checks]
+	if "--stop-short-only" in OS.get_cmdline_user_args(): scenarios = [_stop_held_short_by_a_vehicle]
 	await _run_scenarios(scenarios)
 	await _finish()
 
@@ -648,11 +654,8 @@ func _short_stub_bus_deadlock() -> void:
 
 
 ## RoadsStress seeds 202612211 and 202612193 (`car_stalled`): a bus at a junction and a car on a
-## different arm of a short hairpin, whose lanes pass close without a shared junction, stood
-## nose to nose at 21 px (`GAP`) for good. Prevention keeps a vehicle from driving into a waiting
-## bus's claimed bend (or body on the same road); once a pair is already mutually blocked with no
-## other obstacle, pair pass-through excuses only those two vehicles so both clear without
-## changing lanes or excusing a third vehicle.
+## different arm of a short hairpin stood nose to nose at 21 px (`GAP`). With the patience rule,
+## a blocked vehicle waits PATIENCE_SECONDS and then drives slowly ignoring non-hard bodies until clear.
 func _hairpin_bus_car_mutual_block() -> void:
 	for name in ["hairpin_bus_car_lanes", "hairpin_bus_car_stop"]:
 		var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/%s.json" % name))
@@ -663,10 +666,8 @@ func _hairpin_bus_car_mutual_block() -> void:
 		for vehicle in _world._cars: vehicle.stopped = false
 		var drive := _drive_pair(_world._cars[0], _world._cars[1], 25.0)
 		_check(drive.moved[0] > 100.0 and drive.moved[1] > 100.0, "Bus and car get away from the saved stall %s instead of standing nose to nose (moved %.0f and %.0f px in 25 s)" % [name, drive.moved[0], drive.moved[1]])
-		_check(_world._traffic._pass_pairs.is_empty() and _world._traffic._pass_partner.is_empty(), "Saved stall %s ends with no active pass-through excuse (active %d)" % [name, _world._traffic._pass_pairs.size()])
+		_check(not _world._cars[0].impatient and not _world._cars[1].impatient, "Saved stall %s ends with no impatient vehicle" % name)
 	var lanes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json"))
-	# Bus offset on the hairpin and car offset on the long road: the four bus-first
-	# arrival races must clear within a 6 s window without closing below body floor.
 	for race in [[2.0, 70.0], [2.0, 90.0], [6.0, 70.0], [10.0, 70.0]]:
 		await _fresh()
 		_world._traffic.set_process(false)
@@ -680,12 +681,17 @@ func _hairpin_bus_car_mutual_block() -> void:
 		bus.stopped = false
 		car.stopped = false
 		_world._traffic.adopt_network()
-		var drive := _drive_pair(bus, car, 6.0)
-		_check(drive.still_at_end < 2.0 and drive.moved[0] > 80.0, "Bus (hairpin offset %.0f) and car (offset %.0f) clear the first pass inside 6 s (moved %.0f and %.0f px, both still %.1f s)" % [race[0], race[1], drive.moved[0], drive.moved[1], drive.still_at_end])
-		_check(drive.smallest_gap >= HAIRPIN_BODY_FLOOR, "Bus (hairpin offset %.0f) and car (offset %.0f) keep their bodies apart in the 6 s arrival window (smallest gap %.1f)" % [race[0], race[1], drive.smallest_gap])
-	# On lap 2 of [2, 70] both vehicles end up on the hairpin (road 1) in opposite
-	# directions, where _oncoming normally skips body checks; the claiming bus must
-	# still keep the car from closing into its body before pass-through resolves them.
+		var overlap := {"current": 0.0, "longest": 0.0, "unexplained": 0}
+		var first_pass: float = 3.0 + _world._traffic.PATIENCE_SECONDS
+		var drive := _drive_pair(bus, car, first_pass, overlap)
+		_check(drive.still_at_end < 2.0 and drive.moved[0] > 80.0, "Bus (hairpin offset %.0f) and car (offset %.0f) clear the first pass inside %.0f s (moved %.0f and %.0f px, both still %.1f s)" % [race[0], race[1], first_pass, drive.moved[0], drive.moved[1], drive.still_at_end])
+		var after := _drive_pair(bus, car, 8.0, overlap)
+		# A second pass on the hairpin may still be under way.
+		for half in 12:
+			if overlap.current == 0.0 and not bus.impatient and not car.impatient: break
+			_drive_pair(bus, car, 0.5, overlap)
+		_check(overlap.unexplained == 0 and overlap.longest <= HAIRPIN_PASS_SECONDS, "Bus (hairpin offset %.0f) and car (offset %.0f) overlap only while one passes, and not for long (longest %.1f s, %d frames without impatience)" % [race[0], race[1], overlap.longest, overlap.unexplained])
+		_check(overlap.current == 0.0 and not bus.impatient and not car.impatient and drive.moved[0] + after.moved[0] > 100.0 and drive.moved[1] + after.moved[1] > 100.0, "Bus (hairpin offset %.0f) and car (offset %.0f) both move on and are apart again within 6 s more (moved %.0f and %.0f px)" % [race[0], race[1], drive.moved[0] + after.moved[0], drive.moved[1] + after.moved[1]])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -698,11 +704,11 @@ func _hairpin_bus_car_mutual_block() -> void:
 	lap_bus.stopped = false
 	lap_car.stopped = false
 	_world._traffic.adopt_network()
-	var lap_8 := _drive_pair(lap_bus, lap_car, 8.0)
-	_check(lap_8.smallest_gap >= HAIRPIN_BODY_FLOOR, "On lap 2 of [2, 70] both on road 1, the claiming bus prevents the oncoming car from jumping into its body (smallest gap %.1f)" % lap_8.smallest_gap)
-	var lap_rest := _drive_pair(lap_bus, lap_car, 17.0)
-	_check(lap_rest.still_at_end < 8.0 and _world._traffic._pass_pairs.is_empty(), "Lap 2 of [2, 70] clears via pair pass-through and closes the excuse (both still %.1f s, active %d)" % [lap_rest.still_at_end, _world._traffic._pass_pairs.size()])
-	# Car-first race [18, 50]: the car is already inside the bend when the bus claims.
+	var lap_overlap := {"current": 0.0, "longest": 0.0, "unexplained": 0}
+	_drive_pair(lap_bus, lap_car, 8.0, lap_overlap)
+	var lap_rest := _drive_pair(lap_bus, lap_car, 17.0, lap_overlap)
+	_check(lap_overlap.unexplained == 0 and lap_overlap.longest <= HAIRPIN_PASS_SECONDS, "Over the laps of [2, 70] bodies overlap only while one passes, and not for long (longest %.1f s, %d frames without impatience)" % [lap_overlap.longest, lap_overlap.unexplained])
+	_check(lap_rest.still_at_end < 8.0 and not lap_bus.impatient and not lap_car.impatient, "Lap 2 of [2, 70] clears cleanly without lasting impatience (both still %.1f s)" % lap_rest.still_at_end)
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -716,37 +722,16 @@ func _hairpin_bus_car_mutual_block() -> void:
 	early_car.stopped = false
 	_world._traffic.adopt_network()
 	var late_drive := _drive_pair(late_bus, early_car, 25.0)
-	_check(late_drive.still_at_end < 8.0 and late_drive.moved[0] > 100.0 and late_drive.moved[1] > 100.0, "Bus (hairpin offset 18) and car (offset 50) resolve via pair pass-through instead of locking (moved %.0f and %.0f px, both still %.1f s)" % [late_drive.moved[0], late_drive.moved[1], late_drive.still_at_end])
-	_check(_world._traffic._pass_pairs.is_empty() and _world._traffic.pass_through_count >= 1, "Race [18, 50] opens and closes its pass-through excuse cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
-	# Prove the bus_claims switch matters: disabling it lets [2, 70] close below the body floor.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, lanes)
-	_world._traffic.set_process(false)
-	for vehicle in _world._cars.duplicate():
-		_world._cars.erase(vehicle)
-		vehicle.queue_free()
-	var nc_bus := _junction_car(1, 2.0, 1, "bus", 1259211679)
-	var nc_car := _junction_car(0, 70.0, -1, "car", 452808975)
-	nc_bus.stopped = false
-	nc_car.stopped = false
-	_world._traffic.bus_claims = false
-	_world._traffic.adopt_network()
-	var nc_drive := _drive_pair(nc_bus, nc_car, 8.0)
-	_check(nc_drive.smallest_gap < HAIRPIN_BODY_FLOOR, "With bus_claims off, race [2, 70] loses body clearance (smallest gap %.1f)" % nc_drive.smallest_gap)
-	# Prove the pass_through_enabled switch matters: disabling it leaves hairpin_bus_car_lanes stalled.
+	_check(late_drive.still_at_end < 8.0 and late_drive.moved[0] > 100.0 and late_drive.moved[1] > 100.0 and not late_bus.impatient and not early_car.impatient and _world._traffic.patience_count >= 1, "Bus (hairpin offset 18) and car (offset 50) resolve via patience instead of locking (moved %.0f and %.0f px, both still %.1f s, count %d)" % [late_drive.moved[0], late_drive.moved[1], late_drive.still_at_end, _world._traffic.patience_count])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
 	_world._traffic.set_process(false)
 	for vehicle in _world._cars: vehicle.stopped = false
-	_world._traffic.pass_through_enabled = false
+	_world._traffic.patience_enabled = false
 	_world._traffic.adopt_network()
 	var np_drive := _drive_pair(_world._cars[0], _world._cars[1], 15.0)
-	_check(np_drive.moved[0] < 10.0 and np_drive.moved[1] < 10.0 and _world._traffic.pass_through_count == 0, "With pass_through_enabled off, hairpin_bus_car_lanes stays stalled (moved %.1f and %.1f px, count %d)" % [np_drive.moved[0], np_drive.moved[1], _world._traffic.pass_through_count])
-	# P2-1: a car on a level crossing next to a claiming bus must not be frozen by the claim.
-	# Start xcar behind the gap wall so pose_ok passes while the bus's claim sweep blocks the
-	# next step forward; with `not clearing`, the car drives straight off the crossing.
+	_check(np_drive.moved[0] < 10.0 and np_drive.moved[1] < 10.0 and _world._traffic.patience_count == 0, "With patience_enabled off, hairpin_bus_car_lanes stays stalled (moved %.1f and %.1f px, count %d)" % [np_drive.moved[0], np_drive.moved[1], _world._traffic.patience_count])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -761,34 +746,23 @@ func _hairpin_bus_car_mutual_block() -> void:
 	_tool(Action.TRACK)
 	_stroke([Vector2(xtrack_x, 500.0), Vector2(xtrack_x, 700.0)])
 	_world._traffic.adopt_network()
-	# Step once so the bus owns its node and plans its turn, then verify a claim exists and
-	# blocks non-clearing motion from xcar's pose while clearing motion still moves off the rails.
 	_world._traffic.step(1.0 / 60.0)
 	var started_on_crossing: bool = _world._traffic.on_crossing(xcar)
 	var xstart_off: float = xcar.offset
-	var claim_would_block := false
-	if not xbus.plan.is_empty() and xbus.turn.is_empty():
-		var claim: Dictionary = _world._traffic._build_claim(xbus, xbus.plan.points)
-		if not claim.origins.is_empty():
-			_world._traffic._claims = [claim]
-			var next_pos: Vector2 = xcar.position + Vector2.from_angle(xcar.rotation) * 2.0
-			claim_would_block = _world._traffic._claim_blocks(xcar, next_pos, xcar.rotation, xcar.position, xcar.rotation)
-			_world._traffic._claims.clear()
 	for frame in 8 * 60:
 		_world._traffic.step(1.0 / 60.0)
 		if not _world._traffic.on_crossing(xcar): break
 	var x_advanced: bool = xcar.offset < xstart_off - 4.0 and not _world._traffic.on_crossing(xcar)
-	_check(started_on_crossing and claim_would_block and x_advanced, "A car on a level crossing next to a claiming bus clears the rails instead of freezing (started_on=%s, claim_would_block=%s, advanced=%s, off %.1f->%.1f)" % [str(started_on_crossing), str(claim_would_block), str(x_advanced), xstart_off, xcar.offset])
+	_check(started_on_crossing and x_advanced, "A car on a level crossing next to the bus clears the rails instead of freezing (started_on=%s, advanced=%s, off %.1f->%.1f)" % [str(started_on_crossing), str(x_advanced), xstart_off, xcar.offset])
 
 
-## Contracts for mutual-block pair pass-through: winner moves first while yielder holds,
-## yielder-only fallback when winner is stalled, no third-vehicle leakage (including an
-## adjacent car), clean termination, cap + exponential backoff, adopt_network and freed
-## partner safety, and preserved pedestrian/signal/crossing/STOP/child-stop rules on
-## actual would-be pairs.
-func _mutual_block_pass_through() -> void:
+## Outcome contracts for the patience rule: hard rules (child-stopped vehicle, occupied zebra,
+## red light, uncompleted STOP, closed crossing entry from the road) are never bypassed,
+## adopt_network and vehicle removal clear state safely, and vehicles already on rails clear
+## off them.
+func _patience_recovery_checks() -> void:
 	var lanes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json"))
-	# 1. P2-2 winner moves first while yielder holds, plus adjacent third vehicle stays blocked.
+	# 1. Adjacent child-stopped third car stays put and blocks vehicles that have not overlapped it.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -798,222 +772,37 @@ func _mutual_block_pass_through() -> void:
 	bus.stopped = false
 	car.stopped = false
 	_world._traffic.adopt_network()
-	var saw_active := false
-	var saw_winner_only := false
-	var winner_first_ok := true
-	var saw_yielder_excused := false
-	var winner_ok := true
-	var third_never_excused := true
-	var active_third_gap := INF
-	var adj_third: Node2D = null
-	var start_bus := Vector2.ZERO
-	var start_car := Vector2.ZERO
-	var active_step_max := 0.0
-	var last_pair_pos := [bus.position, car.position]
-	var third_blocks_pair := false
+	var adj_third := _junction_car(0, 10.0, -1, "car", 7)
+	_world._traffic.bind_car(adj_third)
+	adj_third.pose()
+	adj_third.stopped = true
+	var third_start: Vector2 = adj_third.position
+	var min_car_third: float = _world._traffic._car_gap(car.position, car.rotation, adj_third, car)
+	var start_car_third: float = min_car_third
 	for frame in 12 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		var step_a: float = bus.position.distance_to(last_pair_pos[0])
-		var step_b: float = car.position.distance_to(last_pair_pos[1])
-		last_pair_pos = [bus.position, car.position]
-		if not _world._traffic._pass_pairs.is_empty():
-			var pair: Dictionary = _world._traffic._pass_pairs[0]
-			if not saw_active:
-				saw_active = true
-				start_bus = bus.position
-				start_car = car.position
-				# Spawn a third car adjacent on road 0 ahead of car (within GAP of the active pair).
-				adj_third = _junction_car(0, 26.0, -1, "car", 7)
-				_world._traffic.bind_car(adj_third)
-				adj_third.pose()
-				adj_third.stopped = true
-				_world._traffic._pass_pairs[0].started = _world._traffic._sim_time
-				third_blocks_pair = not _world._traffic.clear_cars(bus, bus.position, bus.rotation, _world._traffic.GAP, bus.position, bus.rotation) or not _world._traffic.clear_cars(car, car.position, car.rotation, _world._traffic.GAP, car.position, car.rotation)
-			if not bool(pair.yielder_excused):
-				saw_winner_only = true
-				if _world._traffic._pass_partner.size() != 1 or not _world._traffic._pass_excused(bus, car) or _world._traffic._pass_excused(car, bus):
-					winner_first_ok = false
-				if car.position.distance_to(start_car) > 0.05:
-					winner_first_ok = false
-			else:
-				saw_yielder_excused = true
-				if bus.position.distance_to(start_bus) < _world._traffic.PASS_THROUGH_CLEAR_MOVE - 0.05 and float(pair.winner_stall) < _world._traffic.PASS_THROUGH_WINNER_STALL:
-					winner_first_ok = false
-				if _world._traffic._pass_partner.size() != 2:
-					winner_first_ok = false
-			# Exclude road 1's pre-existing 180-degree hairpin lane flip and turn-exit bind.
-			if car.road == 0 and bus.road == 0 and car.turn.is_empty() and bus.turn.is_empty():
-				active_step_max = maxf(active_step_max, maxf(step_a, step_b))
-			if adj_third != null:
-				active_third_gap = minf(active_third_gap, minf(_world._traffic._car_gap(bus.position, bus.rotation, adj_third, bus), _world._traffic._car_gap(car.position, car.rotation, adj_third, car)))
-				third_never_excused = third_never_excused and not _world._traffic._pass_excused(bus, adj_third) and not _world._traffic._pass_excused(adj_third, bus) and not _world._traffic._pass_excused(car, adj_third) and not _world._traffic._pass_excused(adj_third, car)
-				third_never_excused = third_never_excused and not _world._traffic._pass_active.has(adj_third)
-			winner_ok = winner_ok and pair.winner == bus and pair.yielder == car
-	_check(saw_active and saw_winner_only and winner_first_ok and winner_ok, "During pair pass-through only the winner (bus) is excused at first and moves while the yielder holds (active %s, winner_only %s, first_ok %s, yielder_later %s)" % [str(saw_active), str(saw_winner_only), str(winner_first_ok), str(saw_yielder_excused)])
-	_check(third_never_excused and third_blocks_pair and active_step_max < 3.0, "An adjacent third car is never excused and still blocks the active pair (isolated %s, blocks %s, min_gap %.1f, step %.2f)" % [str(third_never_excused), str(third_blocks_pair), active_third_gap, active_step_max])
-	# 1b. P2-2 fallback: when the winner cannot move, the yielder is excused after PASS_THROUGH_WINNER_STALL and goes.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, lanes)
-	_world._traffic.set_process(false)
-	var fb_bus: Node2D = _world._cars[0]
-	var fb_car: Node2D = _world._cars[1]
-	fb_bus.stopped = false
-	fb_car.stopped = false
-	_world._traffic.adopt_network()
-	var fb_opened := false
-	var fb_blocker: Node2D = null
-	var fb_yielder_went := false
-	var fb_car_start := Vector2.ZERO
-	var fb_bus_start := Vector2.ZERO
-	for frame in 10 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		if not fb_opened and not _world._traffic._pass_pairs.is_empty():
-			fb_opened = true
-			fb_bus_start = fb_bus.position
-			fb_car_start = fb_car.position
-			# Place a stopped third car directly inside the bus's turn exit (away from car's road-0 path).
-			var exit_pt: Vector2 = fb_bus.plan.points[-1]
-			fb_blocker = _junction_car(0, 2.4, 1, "car", 9)
-			fb_blocker.position = exit_pt
-			fb_blocker.stopped = true
-		elif fb_opened and not _world._traffic._pass_pairs.is_empty():
-			if bool(_world._traffic._pass_pairs[0].yielder_excused) and _world._traffic._pass_excused(fb_car, fb_bus):
-				fb_yielder_went = true
-	var fb_car_moved: float = fb_car.position.distance_to(fb_car_start) if fb_opened else 0.0
-	var fb_bus_moved: float = fb_bus.position.distance_to(fb_bus_start) if fb_opened else 0.0
-	# Without yielder_excused, fb_car cannot move at all against fb_bus; moving >= 2.0 px up to its stop line proves the fallback excused it.
-	_check(fb_opened and fb_yielder_went and fb_bus_moved < 0.5 and fb_car_moved >= 2.0, "When the winner is stalled by another obstacle, the yielder is excused after PASS_THROUGH_WINNER_STALL and moves (opened %s, exc %s, bus %.1f, car %.1f)" % [str(fb_opened), str(fb_yielder_went), fb_bus_moved, fb_car_moved])
-	# 2. Time cap ends a pair excuse, backoff prevents immediate 3 s re-opening, then it re-opens after backoff and doubles on second cap.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, lanes)
-	_world._traffic.set_process(false)
-	var cap_bus: Node2D = _world._cars[0]
-	var cap_car: Node2D = _world._cars[1]
-	cap_bus.stopped = false
-	cap_car.stopped = false
-	_world._traffic.adopt_network()
-	var saved_bus_pos: Vector2 = cap_bus.position
-	var saved_bus_rot: float = cap_bus.rotation
-	var saved_bus_off: float = cap_bus.offset
-	var saved_bus_prog: float = cap_bus.progress
-	var saved_car_pos: Vector2 = cap_car.position
-	var saved_car_rot: float = cap_car.rotation
-	var saved_car_off: float = cap_car.offset
-	var saved_car_prog: float = cap_car.progress
-	var cap_started := false
-	for frame in 12 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		if not cap_started and not _world._traffic._pass_pairs.is_empty():
-			cap_started = true
-			_world._traffic._pass_pairs[0].started = _world._traffic._sim_time - _world._traffic.PASS_THROUGH_MAX_SECONDS - 0.1
-			_world._traffic.step(1.0 / 60.0)
-			break
-	var cap1_ok: bool = cap_started and _world._traffic._pass_pairs.is_empty() and _world._traffic.pass_through_capped_count == 1
-	# Pin both back at their stalled poses to verify backoff (no re-open at 3 s) and re-open after PASS_THROUGH_BACKOFF_SECONDS.
-	var cap_time: float = _world._traffic._sim_time
-	for pair_car in [[cap_bus, saved_bus_pos, saved_bus_rot, saved_bus_off, saved_bus_prog], [cap_car, saved_car_pos, saved_car_rot, saved_car_off, saved_car_prog]]:
-		var v: Node2D = pair_car[0]
-		v.turn = {}
-		v.turn_node = -1
-		v.road = 1 if v == cap_bus else 0
-		v.offset = pair_car[3]
-		v.direction = 1 if v == cap_bus else -1
-		_world._traffic.bind_car(v)
-		v.progress = pair_car[4]
-		v.position = pair_car[1]
-		v.rotation = pair_car[2]
-		v.speed = 0.0
-		v.wait_seconds = 0.0
-	var reopened_early := false
-	var reopened_after := false
-	for frame in roundi((_world._traffic.PASS_THROUGH_BACKOFF_SECONDS + 3.0) * 60.0):
-		_world._traffic.step(1.0 / 60.0)
-		var since_cap: float = _world._traffic._sim_time - cap_time
-		if _world._traffic.pass_through_count >= 2:
-			if since_cap < _world._traffic.PASS_THROUGH_BACKOFF_SECONDS - 0.1: reopened_early = true
-			else:
-				reopened_after = true
-				_world._traffic._pass_pairs[0].started = _world._traffic._sim_time - _world._traffic.PASS_THROUGH_MAX_SECONDS - 0.1
-				_world._traffic.step(1.0 / 60.0)
-				break
-	var cd_key: String = _world._traffic._pair_key(cap_bus, cap_car)
-	var second_wait: float = float(_world._traffic._pass_cooldown.get(cd_key, {}).get("until", 0.0)) - _world._traffic._sim_time
-	_check(cap1_ok and not reopened_early and reopened_after and _world._traffic.pass_through_capped_count == 2 and second_wait > _world._traffic.PASS_THROUGH_BACKOFF_SECONDS + 1.0, "A capped pair waits out PASS_THROUGH_BACKOFF_SECONDS before re-opening and doubles backoff on a second cap (cap1 %s, early %s, after %s, capped %d, wait2 %.1f s)" % [str(cap1_ok), str(reopened_early), str(reopened_after), _world._traffic.pass_through_capped_count, second_wait])
-	# Expire the same kind of pass mid-sweep, while its bodies still overlap.
-	await _fresh()
-	_world._traffic.set_process(false)
-	var overlap_traffic = _world._traffic
-	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
-	var overlap_bus := _junction_car(0, 320.0, 1, "bus")
-	var overlap_car := _junction_car(0, 320.0 - 2.0 * (overlap_bus.body_half_length() - 8.0) - 8.0, 1, "bus")
-	for vehicle in _world._cars: vehicle.stopped = false
-	overlap_bus.speed_scale = 0.0
-	overlap_traffic.adopt_network()
-	var trailing_start: float = overlap_car.progress
-	overlap_traffic._open_pass_pair(overlap_bus, overlap_car, overlap_car, false)
-	overlap_traffic._pass_pairs[0].started = overlap_traffic._sim_time - overlap_traffic.PASS_THROUGH_MAX_SECONDS
-	overlap_traffic.step(1.0 / 60.0)
-	var kept_overlap_excuse: bool = not overlap_traffic._pass_pairs.is_empty()
-	var before: Vector2 = overlap_bus.position
-	var refused_deeper: bool = not overlap_traffic.clear_pose(overlap_bus, before - Vector2.RIGHT, overlap_bus.rotation, before, overlap_bus.rotation)
-	var ended_separated := false
-	for tick in 2 * 60:
-		overlap_traffic.step(1.0 / 60.0)
-		var gap: float = overlap_traffic._car_gap(overlap_bus.position, overlap_bus.rotation, overlap_car, overlap_bus)
-		if overlap_traffic._pass_pairs.is_empty():
-			ended_separated = gap >= overlap_traffic.TURN_GAP
-			break
-	_check(kept_overlap_excuse and refused_deeper and ended_separated and overlap_car.progress < trailing_start and overlap_traffic.pass_through_capped_count == 1, "After expiry the trailing vehicle can back out of overlap and the pair ends once the bodies are clear")
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, lanes)
-	_world._traffic.set_process(false)
-	var stopped_traffic = _world._traffic
-	for vehicle in _world._cars: vehicle.stopped = false
-	stopped_traffic.adopt_network()
-	var stopped_winner: Node2D
-	var stopped_yielder: Node2D
-	var held_at := Vector2.ZERO
-	for tick in 8 * 60:
-		stopped_traffic.step(1.0 / 60.0)
-		if stopped_traffic._pass_pairs.is_empty(): continue
-		var active_pair: Dictionary = stopped_traffic._pass_pairs[0]
-		if stopped_traffic._car_gap(active_pair.winner.position, active_pair.winner.rotation, active_pair.yielder, active_pair.winner) >= HAIRPIN_BODY_FLOOR: continue
-		active_pair.started = stopped_traffic._sim_time - stopped_traffic.PASS_THROUGH_MAX_SECONDS
-		stopped_traffic.step(1.0 / 60.0)
-		if stopped_traffic._pass_pairs.is_empty(): break
-		stopped_winner = active_pair.winner
-		stopped_yielder = active_pair.yielder
-		held_at = stopped_winner.position
-		stopped_winner.stopped = true
-		break
-	_check(is_instance_valid(stopped_winner) and stopped_traffic.pass_through_capped_count == 1, "The player stops a winner during separation after the cap")
-	if is_instance_valid(stopped_winner):
-		for tick in 30: stopped_traffic.step(1.0 / 60.0)
-		_check(stopped_winner.position.is_equal_approx(held_at) and stopped_traffic._pass_pairs.is_empty() and stopped_traffic._separating_pass.is_empty(), "A child stop cancels the spacing excuse immediately")
-		stopped_winner.stopped = false
-		var after_release := _drive_pair(stopped_winner, stopped_yielder, 14.0)
-		_check(after_release.moved[0] > 45.0 and after_release.moved[1] > 45.0 and stopped_traffic._pass_pairs.is_empty(), "The overlapping vehicles clear after the child releases the winner")
-	# 2b. adopt_network (undo/load) during an active pair clears all pair and block state cleanly.
+		min_car_third = minf(min_car_third, _world._traffic._car_gap(car.position, car.rotation, adj_third, car))
+	_check(adj_third.position.is_equal_approx(third_start) and start_car_third >= _world._traffic.GAP and min_car_third >= _world._traffic.GAP - 0.1, "An adjacent child-stopped car stays put and is not entered by the waiting car (gap %.1f -> %.1f)" % [start_car_third, min_car_third])
+	# 2. adopt_network during active impatience clears impatient and patience_wait cleanly.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
 	_world._traffic.set_process(false)
 	for v in _world._cars: v.stopped = false
 	_world._traffic.adopt_network()
-	var adopt_opened := false
+	var adopt_saw := false
 	for frame in 10 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		if not _world._traffic._pass_pairs.is_empty():
-			adopt_opened = true
+		if _world._cars.any(func(v): return v.impatient):
+			adopt_saw = true
 			_world._traffic.adopt_network()
 			break
-	var cleared_ok: bool = _world._traffic._pass_pairs.is_empty() and _world._traffic._pass_partner.is_empty() and _world._traffic._pass_active.is_empty() and _world._traffic._pass_cooldown.is_empty() and _world._traffic._block_target.is_empty() and _world._traffic._targeted_by.is_empty()
+	var calm := func(v): return not v.impatient and not v.trying and not v.held and v.patience_wait == 0.0
+	var cleared_ok: bool = _world._cars.all(calm)
 	for frame in 60: _world._traffic.step(1.0 / 60.0)
-	_check(adopt_opened and cleared_ok, "adopt_network during an active pair clears all pass-through and block state cleanly (opened %s, cleared %s)" % [str(adopt_opened), str(cleared_ok)])
-	# 2c. P3-4: freeing a partner car mid-pair does not error on the next step.
+	var stayed_ok: bool = _world._cars.all(func(v): return not v.impatient and not v.trying and not v.held)
+	_check(adopt_saw and cleared_ok and stayed_ok, "adopt_network clears active patience state cleanly (saw %s, cleared %s, still clear after 1 s %s)" % [str(adopt_saw), str(cleared_ok), str(stayed_ok)])
+	# 3. Freeing a vehicle mid-impatience causes no errors and the survivor clears.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1023,41 +812,19 @@ func _mutual_block_pass_through() -> void:
 	rem_bus.stopped = false
 	rem_car.stopped = false
 	_world._traffic.adopt_network()
-	var rem_opened := false
+	var rem_saw := false
 	for frame in 10 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		if not _world._traffic._pass_pairs.is_empty():
-			rem_opened = true
+		if rem_bus.impatient or rem_car.impatient:
+			rem_saw = true
 			_world._cars.erase(rem_bus)
+			_world._traffic.forget_car(rem_bus)
 			rem_bus.queue_free()
 			await process_frame
 			break
-	for frame in 60: _world._traffic.step(1.0 / 60.0)
-	_check(rem_opened and _world._traffic._pass_pairs.is_empty() and _world._traffic._pass_partner.is_empty() and _world._traffic._pass_active.is_empty(), "Removing and freeing one vehicle mid-pair cleans up cleanly without errors (opened %s, active %d)" % [str(rem_opened), _world._traffic._pass_pairs.size()])
-	# 3. Winner priority: main road > turning > bus > deterministic order.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
-	_world._traffic.adopt_network()
-	var xnode := -1
-	for n in _world._roads.network.nodes.size():
-		if _world._roads.network.nodes[n].ports.size() == 4: xnode = n
-	_world._roads.apply_sign(xnode, "main")
-	var main_car := _junction_car(0, 360.0, 1, "car", 1)
-	var minor_bus := _junction_car(1, 240.0, 1, "bus", 2)
-	var minor_car := _junction_car(1, 200.0, 1, "car", 3)
-	var turn_car := _junction_car(0, 300.0, 1, "car", 4)
-	var bus_idle := _junction_car(1, 160.0, 1, "bus", 5)
-	_world._traffic.adopt_network()
-	minor_bus.turn = {"distance": 0.0}
-	turn_car.turn = {"distance": 0.0}
-	var t := _world._traffic
-	var main_beats_turning_bus: bool = t._pass_winner(minor_bus, main_car) == main_car and t._pass_winner(main_car, minor_bus) == main_car
-	var turning_beats_bus: bool = t._pass_winner(bus_idle, turn_car) == turn_car and t._pass_winner(turn_car, bus_idle) == turn_car
-	var bus_beats_car: bool = t._pass_winner(minor_car, bus_idle) == bus_idle and t._pass_winner(bus_idle, minor_car) == bus_idle
-	var det_order: bool = t._pass_winner(main_car, minor_car) == t._pass_winner(minor_car, main_car)
-	_check(main_beats_turning_bus and turning_beats_bus and bus_beats_car and det_order, "Pass-through priority orders main road > turning > bus > deterministic (%s, %s, %s, %s)" % [str(main_beats_turning_bus), str(turning_beats_bus), str(bus_beats_car), str(det_order)])
-	# 4. Occupied zebra on the actual would-be pair prevents pass-through and holds the car.
+	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
+	_check(rem_saw and not rem_car.impatient, "Removing and freeing one vehicle mid-impatience clears the survivor cleanly (saw %s)" % str(rem_saw))
+	# 4. Occupied zebra holds vehicles without impatience until the walker clears.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1082,17 +849,21 @@ func _mutual_block_pass_through() -> void:
 	for leg in 20: zroute.append(Vector2(536, 594 if leg % 2 == 0 else 602))
 	_world._walks._step(walker, {}, zroute, 0)
 	_world._traffic.adopt_network()
+	var zbus_start: Vector2 = zbus.position
 	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
-	var zebra_held: bool = _world._traffic.pass_through_count == 0 and zcar.offset > 40.0
-	# Clear the walker and verify the exact same pair now opens and resolves.
+	var zebra_held: bool = not zcar.impatient and zcar.offset > 40.0
 	_world._walks._walkers.erase(walker)
 	_world._cargo.erase(walker)
 	walker.queue_free()
-	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
-	_check(zebra_held and _world._traffic.pass_through_count >= 1, "An occupied zebra holds the would-be pair until the walker clears (held %s, count after %d)" % [str(zebra_held), _world._traffic.pass_through_count])
-	# 4b. Even while a pass-through is already active, an occupied zebra ahead still stops the excused car.
-	# Car starts at offset 49.4 heading toward stop line 47.0; Car.HALF_LENGTH is 16, so zebra at
-	# offset 26.0 (half 4) puts stop at 26 + 4 + 16 + 2 = 48.0, strictly before the junction line.
+	var zcar_start: Vector2 = zcar.position
+	var z_both_moved := false
+	for frame in 30 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if zcar.position.distance_to(zcar_start) > 30.0 and zbus.position.distance_to(zbus_start) > 30.0:
+			z_both_moved = true
+			break
+	_check(zebra_held and z_both_moved, "An occupied zebra holds the car without impatience until the walker clears (held %s, moved %.0f/%.0f)" % [str(zebra_held), zcar.position.distance_to(zcar_start), zbus.position.distance_to(zbus_start)])
+	# 4b. Occupied zebra appearing during impatience still stops the car before the stop line.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1106,12 +877,11 @@ func _mutual_block_pass_through() -> void:
 	pbus.stopped = false
 	pcar.stopped = false
 	_world._traffic.adopt_network()
-	var forced_active := false
-	var saw_pcar_yielder_excused := false
+	var p_saw_imp := false
 	for frame in 10 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		if not forced_active and not _world._traffic._pass_pairs.is_empty():
-			forced_active = true
+		if not p_saw_imp and (pbus.impatient or pcar.impatient):
+			p_saw_imp = true
 			var pwalker := Main.Cargo.new()
 			pwalker.character_kind = "person"
 			_world._cargo_layer.add_child(pwalker)
@@ -1122,10 +892,8 @@ func _mutual_block_pass_through() -> void:
 			var proute: Array = []
 			for leg in 20: proute.append(Vector2(527, 594 if leg % 2 == 0 else 602))
 			_world._walks._step(pwalker, {}, proute, 0)
-		elif forced_active and not _world._traffic._pass_pairs.is_empty() and bool(_world._traffic._pass_pairs[0].yielder_excused):
-			saw_pcar_yielder_excused = true
-	_check(forced_active and saw_pcar_yielder_excused and pcar.road == 0 and pcar.offset >= 47.9, "An occupied zebra appearing during pass-through still stops the excused car before the stop line (active %s, exc %s, car road %d off %.1f)" % [str(forced_active), str(saw_pcar_yielder_excused), pcar.road, pcar.offset])
-	# 5. Actual would-be pair where one side is child-stopped after both target each other never opens pass-through.
+	_check(p_saw_imp and pcar.road == 0 and pcar.offset >= 47.9, "An occupied zebra appearing during impatience still stops the car before the stop line (saw %s, car road %d off %.1f)" % [str(p_saw_imp), pcar.road, pcar.offset])
+	# 5. Child-stopped vehicle in a mutual block stays put and blocks impatience.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1136,12 +904,11 @@ func _mutual_block_pass_through() -> void:
 	cs_car.stopped = false
 	_world._traffic.adopt_network()
 	for frame in roundi(2.0 * 60.0): _world._traffic.step(1.0 / 60.0)
-	var both_targeted: bool = _world._traffic._block_target.get(cs_bus) == cs_car and _world._traffic._block_target.get(cs_car) == cs_bus
+	var cs_bus_at: Vector2 = cs_bus.position
 	cs_bus.stopped = true
-	for frame in 4 * 60: _world._traffic.step(1.0 / 60.0)
-	_check(both_targeted and _world._traffic.pass_through_count == 0, "A child-stopped vehicle in an actual mutual block never opens pass-through (targeted %s, count %d)" % [str(both_targeted), _world._traffic.pass_through_count])
-	# 6. Red traffic light on the actual would-be pair prevents pass-through until green.
-	# (The hairpin node fails TrafficLights.validate_junction, so bind a synthetic signal entry on rcar's node.)
+	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
+	_check(cs_bus.position.is_equal_approx(cs_bus_at) and not cs_car.impatient and _world._traffic.patience_count == 0, "A child-stopped vehicle in a mutual block stays put and prevents impatience (count %d)" % _world._traffic.patience_count)
+	# 6. Red traffic light holds the car without impatience until green.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1162,16 +929,21 @@ func _mutual_block_pass_through() -> void:
 	_world._traffic._signal_states[snode].state = TrafficLights.STATE_GREEN
 	_world._traffic._signal_states[snode].elapsed = 0.0
 	_world._traffic._publish_signal(snode)
+	var rcar_start: Vector2 = rcar.position
 	for frame in 6 * 60:
 		_world._traffic._signal_states[snode].elapsed = 0.0
 		_world._traffic.step(1.0 / 60.0)
-	var red_held: bool = _world._traffic.pass_through_count == 0
-	# Clear the synthetic signal so the exact same pair now opens and resolves (proves it was a real would-be pair).
+	var red_held: bool = not rcar.impatient and rcar.position.distance_to(rcar_start) < 5.0
 	_world._roads.signal_nodes.erase(snode)
 	_world._traffic.sync_signals()
-	for frame in 6 * 60: _world._traffic.step(1.0 / 60.0)
-	_check(red_held and _world._traffic.pass_through_count >= 1, "A red traffic light on the would-be pair prevents pass-through until green (held %s, count after %d)" % [str(red_held), _world._traffic.pass_through_count])
-	# 7. Uncompleted STOP sign holds off pass-through (verified during the pre-STOP wait on the fixture).
+	var red_released := false
+	for frame in 25 * 60:
+		_world._traffic.step(1.0 / 60.0)
+		if rcar.position.distance_to(rcar_start) > 40.0 and not rcar.impatient:
+			red_released = true
+			break
+	_check(red_held and red_released, "A red traffic light holds the car without impatience until green (held %s, moved %.0f px, imp %s)" % [str(red_held), rcar.position.distance_to(rcar_start), str(rcar.impatient)])
+	# 7. Uncompleted STOP sign on hairpin_bus_car_stop.json: car completes its STOP while bus clears.
 	var stop_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_stop.json"))
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -1181,13 +953,18 @@ func _mutual_block_pass_through() -> void:
 	_world._traffic.adopt_network()
 	var sbus: Node2D = _world._cars[0]
 	var scar: Node2D = _world._cars[1]
-	# Before the narrow STOP rescue fires (wait < YIELD_AFTER), pass-through must stay off even past MUTUAL_BLOCK_SECONDS.
-	var stop_ok := true
-	for frame in 4 * 60:
+	var sed: Dictionary = _world._roads.network.edges[scar.edge]
+	var stop_node: int = sed.to if scar.direction > 0 else sed.from
+	var stop_line: float = sed.length - _world._traffic._trim(scar.edge, stop_node)
+	var stop_stood := 0.0
+	var scar_entered_early := false
+	for frame in 12 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		if not scar.stop_done and _world._traffic.pass_through_count > 0: stop_ok = false
-	_check(stop_ok, "Pass-through never bypasses an uncompleted STOP sign (count %d, stop_done %s)" % [_world._traffic.pass_through_count, str(scar.stop_done)])
-	# 8. The car already on the closed crossing can clear. The bus stays outside.
+		if scar.turn.is_empty() and stop_line - scar.progress <= 0.5 and scar.speed <= 0.01: stop_stood += 1.0 / 60.0
+		if not scar.turn.is_empty() and stop_stood < _world._traffic.STOP_SECONDS - 0.1: scar_entered_early = true
+		if not scar.turn.is_empty(): break
+	_check(not scar_entered_early and stop_stood >= _world._traffic.STOP_SECONDS - 0.1, "Patience never bypasses an uncompleted STOP sign (stood %.2f s, early %s)" % [stop_stood, str(scar_entered_early)])
+	# 8. Car already on a closed crossing clears off while the outsider bus stays outside.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -1204,16 +981,13 @@ func _mutual_block_pass_through() -> void:
 	_world._traffic.adopt_network()
 	var occupant_at_start: bool = _world._traffic._occupies(ccar, closed_crossing)
 	var bus_stayed_outside: bool = not _world._traffic._occupies(cbus, closed_crossing)
-	var bus_not_excused_on_rails := true
-	var car_excused := false
-	for frame in 6 * 60:
+	var ccar_cleared_calm := false
+	for frame in 18 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		car_excused = car_excused or _world._traffic._pass_excused(ccar, cbus)
-		if _world._traffic._occupies(ccar, closed_crossing):
-			bus_not_excused_on_rails = bus_not_excused_on_rails and not _world._traffic._pass_excused(cbus, ccar)
 		bus_stayed_outside = bus_stayed_outside and not _world._traffic._occupies(cbus, closed_crossing)
-	_check(occupant_at_start and car_excused and not _world._traffic._occupies(ccar, closed_crossing) and bus_not_excused_on_rails and bus_stayed_outside and _world._traffic._pass_pairs.is_empty(), "Only the car already on the closed crossing is excused while it is on the rails, and it clears them (bus unexcused on rails %s, outside %s)" % [str(bus_not_excused_on_rails), str(bus_stayed_outside)])
-	# The bus held outside then moves on once the gate opens, and this pass never hit the cap.
+		if not _world._traffic._occupies(ccar, closed_crossing) and not ccar.impatient:
+			ccar_cleared_calm = true
+	_check(occupant_at_start and not _world._traffic._occupies(ccar, closed_crossing) and bus_stayed_outside and ccar_cleared_calm, "Only the car already on the closed crossing clears off the rails while the outsider bus stays outside (outside %s, cleared_calm %s, occ %s)" % [str(bus_stayed_outside), str(ccar_cleared_calm), str(_world._traffic._occupies(ccar, closed_crossing))])
 	var cbus_at_open: Vector2 = cbus.position
 	closed_crossing.feature.barrier = 0.0
 	var bus_moved_on := false
@@ -1222,266 +996,8 @@ func _mutual_block_pass_through() -> void:
 		if cbus.position.distance_to(cbus_at_open) > 20.0:
 			bus_moved_on = true
 			break
-	_check(bus_moved_on and _world._traffic.pass_through_capped_count == 0, "After the gate opens the bus moves on and the crossing pass never caps (moved %s, capped %d)" % [str(bus_moved_on), _world._traffic.pass_through_capped_count])
-	# 9. P2-A: a downstream STOP (> 16 px away) and a closed crossing past the blocker do not veto
-	#    blocker tracking or pair recovery; a closed crossing before the blocker still does.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(1000, 200), Vector2(1000, 760)])])
-	_tool(Action.TRACK)
-	_stroke([Vector2(620, 380), Vector2(620, 580)])
-	_world._traffic.adopt_network()
-	var p2a_node := -1
-	for n in _world._roads.network.nodes.size():
-		if _world._roads.network.nodes[n].ports.size() >= 3: p2a_node = n
-	_world._roads.apply_sign(p2a_node, "stop")
-	for crossing in _world._roads.rail_crossings: crossing.feature.barrier = 1.0
-	var p2a_car := _junction_car(0, 280.0, 1, "car", 1)
-	var p2a_bus := _junction_car(0, 320.0, 1, "bus", 2)
-	p2a_car.stopped = false
-	p2a_bus.stopped = false
-	_world._traffic.adopt_network()
-	var p2a_t := _world._traffic
-	var p2a_edge: Dictionary = _world._roads.network.edges[p2a_car.edge]
-	var p2a_trim: float = p2a_t._trim(p2a_car.edge, p2a_node)
-	var p2a_stop: float = p2a_edge.length - p2a_trim
-	var p2a_far_limit: float = p2a_t._crossing_limit(p2a_car, p2a_stop - p2a_car.progress + 1.0)
-	p2a_t._update_non_turn_block(p2a_car, p2a_node, p2a_trim, p2a_stop, p2a_far_limit, 0.5, -1.0, -1.0, {}, p2a_t.HOLD_NONE, null, p2a_bus, true, false)
-	var kept_far_block: bool = p2a_t._blocks.size() >= 1 and p2a_far_limit > 0.0 and p2a_t._block_target.get(p2a_car) == p2a_bus and not p2a_car.stop_done
-	var far_not_vetoed: bool = not p2a_t._pair_rule_held(p2a_car)
-	# Closed crossing ~30 px ahead while the blocker projects ~130 px ahead must NOT veto
-	# (car needs only a few px to separate and stops before the rails via _crossing_limit).
-	var p2a_block_entry: float = p2a_t._blocks[0].start
-	p2a_car.offset = p2a_block_entry - 30.0
-	p2a_t.bind_car(p2a_car)
-	p2a_car.pose()
-	p2a_bus.offset = p2a_block_entry + 100.0
-	p2a_t.bind_car(p2a_bus)
-	p2a_bus.pose()
-	var mid_cross_limit: float = p2a_t._crossing_limit(p2a_car, 100.0)
-	var mid_not_vetoed: bool = mid_cross_limit > p2a_t.PASS_THROUGH_CLEAR_MOVE + 1.0 and not p2a_t._pair_rule_held(p2a_car)
-	# Crossing immediately ahead (within PASS_THROUGH_CLEAR_MOVE) MUST still veto.
-	p2a_car.offset = p2a_block_entry - 2.0
-	p2a_t.bind_car(p2a_car)
-	p2a_car.pose()
-	var near_lim: float = p2a_t._crossing_limit(p2a_car, 20.0)
-	var near_vetoed: bool = near_lim >= 0.0 and near_lim <= p2a_t.PASS_THROUGH_CLEAR_MOVE + 0.5 and p2a_t._pair_rule_held(p2a_car)
-	_check(kept_far_block and far_not_vetoed and mid_not_vetoed and near_vetoed, "Downstream STOP (> 16 px) and crossing beyond separation reach allow tracking and recovery while an immediate crossing vetoes (kept %s, far_ok %s, mid_lim %.1f mid_ok %s, near_lim %.1f near_veto %s)" % [str(kept_far_block), str(far_not_vetoed), mid_cross_limit, str(mid_not_vetoed), near_lim, str(near_vetoed)])
-	# 13. Finding 1: a capped pair overlapping on parallel axes with a small lateral offset keeps
-	# the same signed gap when moving forward or back; backing out brings the ends apart along
-	# the axis, so the pair must still end (counted once) instead of refusing every step.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
-	var lat_t = _world._traffic
-	var lat_front := _junction_car(0, 420.0, 1, "bus")
-	var lat_back := _junction_car(0, 420.0 - ((lat_front.body_half_length() - 8.0) + 8.0) + 4.0, 1, "car")
-	for vehicle in _world._cars: vehicle.stopped = false
-	lat_front.speed_scale = 0.0
-	lat_back.lane_mix = 0.5
-	lat_t.adopt_network()
-	lat_back.lane_mix = 0.5
-	lat_back.pose()
-	lat_t._open_pass_pair(lat_front, lat_back, lat_back, false)
-	lat_t._pass_pairs[0].started = lat_t._sim_time - lat_t.PASS_THROUGH_MAX_SECONDS
-	lat_t.step(1.0 / 60.0)
-	var lat_back_start: float = lat_back.progress
-	var lat_ended := false
-	for tick in 4 * 60:
-		lat_t.step(1.0 / 60.0)
-		if lat_t._pass_pairs.is_empty():
-			lat_ended = true
-			break
-	_check(lat_ended and lat_t.pass_through_capped_count == 1 and lat_back.progress < lat_back_start - 10.0, "A capped laterally offset pair separates by backing out along its axis and ends once (ended %s, capped %d, backed %.1f px)" % [str(lat_ended), lat_t.pass_through_capped_count, lat_back_start - lat_back.progress])
-	# 14. Finding 1: neither vehicle can separate (the front cannot move, a queue stands behind
-	# the trailing vehicle), so after about 2 s still the winner gets its normal excuse back and
-	# the bounded separating phase still ends the pair, counted once.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
-	var qb_t = _world._traffic
-	var qb_front := _junction_car(0, 420.0, 1, "bus")
-	var qb_back := _junction_car(0, 420.0 - ((qb_front.body_half_length() - 8.0) + 8.0) + 4.0, 1, "car")
-	var qb_third := _junction_car(0, 420.0 - ((qb_front.body_half_length() - 8.0) + 8.0) + 4.0 - 37.0, 1, "car")
-	for vehicle in _world._cars: vehicle.stopped = false
-	qb_front.speed_scale = 0.0
-	qb_back.lane_mix = 0.5
-	qb_t.adopt_network()
-	qb_back.lane_mix = 0.5
-	qb_back.pose()
-	qb_t._open_pass_pair(qb_front, qb_back, qb_front, false)
-	qb_t._pass_pairs[0].started = qb_t._sim_time - qb_t.PASS_THROUGH_MAX_SECONDS
-	qb_t.step(1.0 / 60.0)
-	for tick in roundi(2.2 * 60.0): qb_t.step(1.0 / 60.0)
-	var qb_winner_back: bool = not qb_t._pass_pairs.is_empty() and qb_t._pass_excused(qb_front, qb_back) and not qb_t._pass_excused(qb_back, qb_front) and not qb_t._separating_pass.has(qb_front)
-	var qb_ended := false
-	for tick in 5 * 60:
-		qb_t.step(1.0 / 60.0)
-		if qb_t._pass_pairs.is_empty():
-			qb_ended = true
-			break
-	_check(qb_winner_back and qb_ended and qb_t.pass_through_capped_count == 1 and qb_t._pass_active.is_empty(), "With a queue behind, the capped pair restores the winner excuse after ~2 s still and still ends once (winner_back %s, ended %s, capped %d)" % [str(qb_winner_back), str(qb_ended), qb_t.pass_through_capped_count])
-	# After that restored pair ended while still overlapping, its cap cooldown expires and
-	# a second pass for the same two vehicles separates them once the front one can move.
-	for tick in 7 * 60: qb_t.step(1.0 / 60.0)
-	var qb_cooldown_expired: bool = float(qb_t._pass_cooldown.get(qb_t._pair_key(qb_front, qb_back), {}).get("until", 0.0)) <= qb_t._sim_time
-	qb_front.speed_scale = 1.0
-	qb_t._open_pass_pair(qb_front, qb_back, qb_front, false)
-	var qb_second_opened: bool = qb_t.pass_through_count >= 2
-	var qb_second_ended := false
-	for tick in 15 * 60:
-		qb_t.step(1.0 / 60.0)
-		if qb_t._pass_pairs.is_empty():
-			qb_second_ended = true
-			break
-	var qb_final_gap: float = qb_t._car_gap(qb_front.position, qb_front.rotation, qb_back, qb_front)
-	_check(qb_cooldown_expired and qb_second_opened and qb_second_ended and qb_final_gap >= qb_t.TURN_GAP, "After a restored pair ends overlapping, a second pass (past the cap cooldown) separates the same vehicles (expired %s, second %s, ended %s, gap %.1f, count %d)" % [str(qb_cooldown_expired), str(qb_second_opened), str(qb_second_ended), qb_final_gap, qb_t.pass_through_count])
-	# 15. Finding 4: a winner-only (junction-owner) pair checks pending turns before closing,
-	# but only a turn at the junction where the pair opened may keep it; a later turn elsewhere
-	# closes it. An ordinary pair keeps the present behaviour: it closes on separation without
-	# a pending-turn check.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
-	var pj_t := _world._traffic
-	pj_t.adopt_network()
-	var pj_a := _junction_car(0, 300.0, 1, "bus", 1)
-	var pj_b := _junction_car(0, 300.0 + pj_t.GAP + 70.0, -1, "car", 2)
-	pj_a.stopped = false
-	pj_b.stopped = false
-	pj_t.adopt_network()
-	var pj_points := PackedVector2Array([pj_a.position, pj_a.position.lerp(pj_b.position, 0.33), pj_a.position.lerp(pj_b.position, 0.66), pj_b.position])
-	pj_a.plan = {"points": pj_points, "node": 7}
-	pj_t._open_pass_pair(pj_a, pj_b, pj_a, false, true)
-	pj_t._pass_pairs[0].moved_a = 5.0
-	pj_t._pass_pairs[0].moved_b = 5.0
-	for tick in 3:
-		pj_t._sim_time += 1.0 / 60.0
-		pj_t._refresh_pass_pairs()
-	var pj_kept_same: bool = pj_t._pass_pairs.size() == 1
-	pj_a.plan = pj_a.plan.duplicate()
-	pj_a.plan.node = 9
-	for tick in 3:
-		pj_t._sim_time += 1.0 / 60.0
-		pj_t._refresh_pass_pairs()
-	var pj_closed_other: bool = pj_t._pass_pairs.is_empty()
-	pj_a.plan = {"points": pj_points, "node": 7}
-	pj_t._open_pass_pair(pj_a, pj_b, pj_a, false)
-	pj_t._pass_pairs[0].moved_a = 5.0
-	pj_t._pass_pairs[0].moved_b = 5.0
-	for tick in 3:
-		pj_t._sim_time += 1.0 / 60.0
-		pj_t._refresh_pass_pairs()
-	var pj_ordinary_closed: bool = pj_t._pass_pairs.is_empty()
-	_check(pj_kept_same and pj_closed_other and pj_ordinary_closed, "A pending turn keeps a separated winner-only pair only at its opening junction, while an ordinary pair closes on separation (same %s, other closed %s, ordinary closed %s)" % [str(pj_kept_same), str(pj_closed_other), str(pj_ordinary_closed)])
-	# 16. _waits_on: a transitive chain reaches its owner, a cycle ends without reaching an
-	# outsider, and a car held by a red light (no block edge of its own) breaks the chain.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(1000, 200), Vector2(1000, 760)])])
-	var wo_t = _world._traffic
-	wo_t.adopt_network()
-	var wo_node := -1
-	for n in _world._roads.network.nodes.size():
-		if _world._roads.network.nodes[n].ports.size() >= 3: wo_node = n
-	var wo_edge_id := -1
-	for e in _world._roads.network.edges.size():
-		if _world._roads.network.edges[e].road == 0: wo_edge_id = e
-	var wo_trim: float = wo_t._trim(wo_edge_id, wo_node)
-	var wo_stop: float = _world._roads.network.edges[wo_edge_id].length - wo_trim
-	var wo_owner := _junction_car(0, 200.0, 1, "car", 1)
-	var wo_a := _junction_car(0, 300.0, 1, "car", 2)
-	var wo_x := _junction_car(0, 400.0, 1, "car", 3)
-	var wo_b := _junction_car(0, wo_stop - 8.0, 1, "car", 4)
-	var wo_d := _junction_car(1, 300.0, 1, "car", 5)
-	for vehicle in _world._cars: vehicle.stopped = false
-	wo_t.adopt_network()
-	wo_a.waiting = true
-	wo_b.waiting = true
-	var wo_b_key: int = wo_b.edge * 2 + (1 if wo_b.direction > 0 else 0)
-	var wo_d_key: int = wo_d.edge * 2 + (1 if wo_d.direction > 0 else 0)
-	var wo_sig := {"index": 0, "node": wo_node, "position": _world._roads.network.nodes[wo_node].position, "keys": PackedInt32Array([wo_b_key, wo_d_key]), "axes": PackedVector2Array([Vector2.LEFT, Vector2.UP]), "lane_to_arm": {wo_b_key: 0, wo_d_key: 1}, "arm_group": PackedInt32Array([0, 1]), "groups": [[0], [1]]}
-	_world._roads.signal_nodes[wo_node] = wo_sig
-	wo_t.sync_signals()
-	wo_t._signal_states[wo_node].phase = 1
-	wo_t._signal_states[wo_node].state = TrafficLights.STATE_GREEN
-	wo_t._signal_states[wo_node].elapsed = 0.0
-	wo_t._publish_signal(wo_node)
-	wo_t._set_block_target(wo_a, wo_b)
-	var wo_red_held: bool = wo_t._pair_rule_held(wo_b) and not wo_t._waits_on(wo_a, wo_owner) and not wo_t._waits_on(wo_b, wo_owner)
-	wo_t._set_block_target(wo_b, wo_owner)
-	var wo_chain: bool = wo_t._waits_on(wo_a, wo_owner) and wo_t._waits_on(wo_b, wo_owner) and not wo_t._waits_on(wo_a, wo_x)
-	wo_t._set_block_target(wo_b, wo_a)
-	var wo_cycle: bool = wo_t._waits_on(wo_a, wo_b) and not wo_t._waits_on(wo_a, wo_x) and not wo_t._waits_on(wo_b, wo_x)
-	_check(wo_red_held and wo_chain and wo_cycle, "_waits_on follows a transitive chain, ends on a cycle and stops at a car held by a red light (red %s, chain %s, cycle %s)" % [str(wo_red_held), str(wo_chain), str(wo_cycle)])
-	# 17. Finding 3: when both vehicles of a crossing-clearance pair are inside the closed
-	# crossing, the flag drops so the yielder on the rails gets its excuse after the winner stalls.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
-	_tool(Action.TRACK)
-	_stroke([Vector2(600, 300), Vector2(600, 500)])
-	var bi_t = _world._traffic
-	bi_t.adopt_network()
-	var bi_crossing: Dictionary = _world._roads.rail_crossings[0]
-	bi_crossing.feature.set_process(false)
-	bi_crossing.feature.barrier = 1.0
-	var bi_port := float(bi_crossing.roads[0].offset)
-	var bi_a := _junction_car(0, bi_port - 10.0, 1, "car", 1)
-	var bi_b := _junction_car(0, bi_port + 10.0, 1, "car", 2)
-	for vehicle in _world._cars:
-		vehicle.stopped = false
-		vehicle.speed_scale = 0.0
-	bi_t.adopt_network()
-	var bi_both_inside: bool = bi_t._occupies(bi_a, bi_crossing) and bi_t._occupies(bi_b, bi_crossing)
-	bi_t._open_pass_pair(bi_a, bi_b, bi_a, true)
-	for tick in 60: bi_t.step(1.0 / 60.0)
-	var bi_pair: Dictionary = bi_t._pass_pairs[0] if not bi_t._pass_pairs.is_empty() else {}
-	var bi_yielder_excused: bool = not bi_pair.is_empty() and not bool(bi_pair.get("crossing_clearance", false)) and bi_t._pass_excused(bi_b, bi_a)
-	_check(bi_both_inside and bi_yielder_excused, "Both vehicles inside a closed crossing drop crossing_clearance so the yielder on the rails is excused after the winner stalls (inside %s, excused %s)" % [str(bi_both_inside), str(bi_yielder_excused)])
-	# 18. P2-1a: a capped pair whose winner (a bus, so no lane pass around) stands on closed
-	# rails blocked by a third car must still end (so the winner can pair with / follow
-	# that third car), after which it leaves.
-	await _fresh()
-	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
-	_tool(Action.TRACK)
-	_stroke([Vector2(600, 300), Vector2(600, 500)])
-	var r18_t = _world._traffic
-	r18_t.adopt_network()
-	var r18_crossing: Dictionary = _world._roads.rail_crossings[0]
-	r18_crossing.feature.set_process(false)
-	r18_crossing.feature.barrier = 1.0
-	var r18_port := float(r18_crossing.roads[0].offset)
-	var r18_w := _junction_car(0, r18_port, 1, "bus", 1)
-	var r18_y := _junction_car(0, r18_port - 25.0, 1, "car", 2)
-	var r18_c := _junction_car(0, r18_port + 25.0, 1, "car", 3)
-	var r18_q := _junction_car(0, r18_port - 50.0, 1, "car", 4)
-	for vehicle in _world._cars: vehicle.stopped = false
-	r18_c.speed_scale = 0.0
-	r18_q.speed_scale = 0.0
-	r18_t.adopt_network()
-	var r18_on_rails: bool = r18_t._occupies(r18_w, r18_crossing)
-	r18_t._open_pass_pair(r18_w, r18_y, r18_w, true)
-	r18_t._pass_pairs[0].started = r18_t._sim_time - r18_t.PASS_THROUGH_MAX_SECONDS
-	r18_t.step(1.0 / 60.0)
-	var r18_ended := false
-	for tick in 25 * 60:
-		r18_t.step(1.0 / 60.0)
-		if r18_t._pass_pairs.is_empty():
-			r18_ended = true
-			break
-	r18_c.speed_scale = 1.0
-	var r18_left := false
-	for tick in 15 * 60:
-		r18_t.step(1.0 / 60.0)
-		if not r18_t._occupies(r18_w, r18_crossing):
-			r18_left = true
-			break
-	_check(r18_on_rails and r18_ended and r18_t.pass_through_capped_count == 1 and r18_left, "A capped pair with its winner on closed rails blocked by a third car ends once and the winner then leaves (ended %s, capped %d, left %s)" % [str(r18_ended), r18_t.pass_through_capped_count, str(r18_left)])
-	# 19. P2-1b: both vehicles on closed rails, boxed in (a queue behind the yielder, a
-	# third car ahead of the winner): the pair must still end through the restore phases,
-	# and both vehicles leave once the third car moves.
+	_check(bus_moved_on, "After the gate opens the bus moves on")
+	# 9. Boxed-in vehicles on closed rails both leave once the blocker ahead moves.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(200, 400), Vector2(1100, 400)])])
@@ -1502,130 +1018,47 @@ func _mutual_block_pass_through() -> void:
 	r19_q.speed_scale = 0.0
 	r19_t.adopt_network()
 	var r19_both: bool = r19_t._occupies(r19_w, r19_crossing) and r19_t._occupies(r19_y, r19_crossing)
-	r19_t._open_pass_pair(r19_w, r19_y, r19_w, true)
-	r19_t._pass_pairs[0].started = r19_t._sim_time - r19_t.PASS_THROUGH_MAX_SECONDS
-	r19_t.step(1.0 / 60.0)
-	var r19_ended := false
-	for tick in 25 * 60:
-		r19_t.step(1.0 / 60.0)
-		if r19_t._pass_pairs.is_empty():
-			r19_ended = true
-			break
+	for tick in 8 * 60: r19_t.step(1.0 / 60.0)
 	r19_c.speed_scale = 1.0
 	var r19_left := false
 	for tick in 30 * 60:
 		r19_t.step(1.0 / 60.0)
-		if not r19_t._occupies(r19_w, r19_crossing) and not r19_t._occupies(r19_y, r19_crossing):
+		if not r19_t._occupies(r19_w, r19_crossing) and not r19_t._occupies(r19_y, r19_crossing) and not r19_w.impatient and not r19_y.impatient:
 			r19_left = true
 			break
-	_check(r19_both and r19_ended and r19_t.pass_through_capped_count == 1 and r19_left, "Both vehicles on closed rails: the pair ends after the restore phases and both leave once the third car moves (ended %s, capped %d, left %s)" % [str(r19_ended), r19_t.pass_through_capped_count, str(r19_left)])
-	# 10. P2-B: a plan-conflict pair with body gap >= GAP + 16 stays open past frame 1 so the
-	#     stalled-winner fallback (PASS_THROUGH_WINNER_STALL) runs and excuses the yielder.
+	_check(r19_both and r19_left, "Vehicles boxed in on closed rails leave once the car ahead moves")
+	# 10. A closed crossing 5 px ahead holds the bus back instead of letting impatience enter it.
 	await _fresh()
 	_world._traffic.set_process(false)
-	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)])])
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(200, 514), Vector2(1000, 514)])])
+	_tool(Action.TRACK)
+	_stroke([Vector2(620, 380), Vector2(620, 580)])
+	for crossing in _world._roads.rail_crossings: crossing.feature.barrier = 1.0
+	var r5_bus := _junction_car(0, 100.0, 1, "bus", 1)
+	var r5_car := _junction_car(1, 200.0, -1, "car", 2)
+	r5_bus.stopped = false
+	r5_car.stopped = false
 	_world._traffic.adopt_network()
-	var p2b_t := _world._traffic
-	var p2b_a := _junction_car(0, 300.0, 1, "bus", 1)
-	var p2b_b := _junction_car(0, 300.0 + p2b_t.GAP + 70.0, -1, "car", 2)
-	p2b_a.stopped = false
-	p2b_b.stopped = false
-	_world._traffic.adopt_network()
-	var body_gap_p2b: float = p2b_t._car_gap(p2b_a.position, p2b_a.rotation, p2b_b, p2b_a)
-	p2b_a.plan = {"points": PackedVector2Array([p2b_a.position, p2b_a.position.lerp(p2b_b.position, 0.33), p2b_a.position.lerp(p2b_b.position, 0.66), p2b_b.position])}
-	p2b_b.plan = {"points": PackedVector2Array([p2b_b.position, p2b_b.position.lerp(p2b_a.position, 0.33), p2b_b.position.lerp(p2b_a.position, 0.66), p2b_a.position])}
-	var plan_conflict_detected: bool = p2b_t._pair_turn_conflicts(p2b_a, p2b_b)
-	p2b_t._pass_pairs.append({"a": p2b_a, "b": p2b_b, "winner": p2b_a, "yielder": p2b_b, "started": p2b_t._sim_time, "last_time": p2b_t._sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": p2b_a.position, "last_pos_b": p2b_b.position, "yielder_excused": false, "winner_stall": 0.0})
-	p2b_t._pass_active[p2b_a] = true
-	p2b_t._pass_active[p2b_b] = true
-	p2b_t._set_pass_excuse(p2b_a, p2b_b, true)
-	for tick in roundi(0.2 * 60.0):
-		p2b_t._sim_time += 1.0 / 60.0
-		p2b_t._refresh_pass_pairs()
-	var stayed_open_early: bool = p2b_t._pass_pairs.size() == 1 and not bool(p2b_t._pass_pairs[0].yielder_excused)
-	for tick in roundi(0.45 * 60.0):
-		p2b_t._sim_time += 1.0 / 60.0
-		p2b_t._refresh_pass_pairs()
-	var fallback_excused: bool = p2b_t._pass_pairs.size() == 1 and bool(p2b_t._pass_pairs[0].yielder_excused) and p2b_t._pass_excused(p2b_b, p2b_a)
-	_check(body_gap_p2b >= p2b_t.GAP + 16.0 and plan_conflict_detected and stayed_open_early and fallback_excused, "A plan-conflict pair beyond GAP + 16 stays open until the stalled-winner fallback excuses the yielder (gap %.1f, conflict %s, early_open %s, fallback %s)" % [body_gap_p2b, str(plan_conflict_detected), str(stayed_open_early), str(fallback_excused)])
-	# 11. P3: forget_car purges single-edge _targeted_by, STOP timers, cooldowns, and active pairs.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, lanes)
-	_world._traffic.set_process(false)
-	var fc_t := _world._traffic
-	var fc_bus: Node2D = _world._cars[0]
-	var fc_car: Node2D = _world._cars[1]
-	fc_bus.stopped = false
-	fc_car.stopped = false
-	fc_t.adopt_network()
-	fc_t._set_block_target(fc_car, fc_bus)
-	fc_t._spacing_stop_since[fc_car] = 1.0
-	fc_t._pass_cooldown[fc_t._pair_key(fc_car, fc_bus)] = {"until": 99.0, "count": 1}
-	fc_t._claim_cache[fc_bus] = {"dummy": true}
-	fc_t._claim_spare[fc_bus] = {"dummy": true}
-	fc_t.forget_car(fc_car)
-	var single_edge_clean: bool = fc_t._block_target.is_empty() and fc_t._targeted_by.is_empty() and fc_t._spacing_stop_since.is_empty() and fc_t._pass_cooldown.is_empty() and not fc_t._has_blocks
-	fc_t._pass_pairs.append({"a": fc_bus, "b": fc_car, "winner": fc_bus, "yielder": fc_car, "started": fc_t._sim_time, "last_time": fc_t._sim_time, "moved_a": 0.0, "moved_b": 0.0, "last_pos_a": fc_bus.position, "last_pos_b": fc_car.position, "yielder_excused": false, "winner_stall": 0.0})
-	fc_t._pass_active[fc_bus] = true
-	fc_t._pass_active[fc_car] = true
-	fc_t._set_pass_excuse(fc_bus, fc_car, true)
-	fc_t.forget_car(fc_bus)
-	var pair_clean: bool = fc_t._pass_pairs.is_empty() and fc_t._pass_partner.is_empty() and fc_t._pass_active.is_empty() and not fc_t._claim_cache.has(fc_bus) and not fc_t._claim_spare.has(fc_bus)
-	_check(single_edge_clean and pair_clean, "forget_car purges single-edge _targeted_by, STOP timers, cooldowns, active pairs, and claim caches (single %s, pair %s)" % [str(single_edge_clean), str(pair_clean)])
-	# 12. Round 5: a closed crossing 5 px ahead of a winner needing ~12 px to clear must veto
-	#     the pair while advancing via step(), and a crossing beyond that distance must allow it.
-	for cross_gap in [5.0, 25.0]:
-		await _fresh()
-		_world._traffic.set_process(false)
-		_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(200, 514), Vector2(1000, 514)])])
-		_tool(Action.TRACK)
-		_stroke([Vector2(620, 380), Vector2(620, 580)])
-		for crossing in _world._roads.rail_crossings: crossing.feature.barrier = 1.0
-		var r5_bus := _junction_car(0, 100.0, 1, "bus", 1)
-		var r5_car := _junction_car(1, 200.0, -1, "car", 2)
-		r5_bus.stopped = false
-		r5_car.stopped = false
-		_world._traffic.adopt_network()
-		var r5_t := _world._traffic
-		# Keep only the road-0 crossing block so r5_car on road 1 is never on_crossing.
-		r5_t._blocks = r5_t._blocks.filter(func(blk): return blk.road == 0)
-		r5_t._index_blocks = -1
-		var r5_entry := -1.0
-		for blk in r5_t._blocks:
-			if blk.road == 0: r5_entry = float(blk.start)
-		r5_bus.offset = r5_entry - cross_gap
-		r5_t.bind_car(r5_bus)
-		r5_bus.pose()
-		r5_car.offset = r5_entry - cross_gap + 33.0
-		r5_t.bind_car(r5_car)
-		r5_car.pose()
-		var r5_init_lim: float = r5_t._crossing_limit(r5_bus, 60.0)
-		var r5_init_reach: float = r5_t._pair_clear_reach(r5_bus, r5_car, 200.0)
-		var r5_init_gap: float = r5_t._car_gap(r5_bus.position, r5_bus.rotation, r5_car, r5_bus)
-		var r5_min_gap := r5_init_gap
-		for frame in roundi(4.0 * 60.0):
-			r5_t.step(1.0 / 60.0)
-			r5_min_gap = minf(r5_min_gap, r5_t._car_gap(r5_bus.position, r5_bus.rotation, r5_car, r5_bus))
-		if cross_gap < 10.0:
-			_check(r5_entry > 0.0 and r5_init_lim >= 4.5 and r5_init_lim <= 5.5 and r5_init_reach >= 11.5 and r5_t.pass_through_count == 0 and r5_t._pass_pairs.is_empty() and r5_min_gap >= r5_init_gap - 0.01, "A closed crossing 5 px ahead vetoes a pair needing ~12 px to clear (lim %.1f, reach %.1f, count %d, gap %.1f->%.1f)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count, r5_init_gap, r5_min_gap])
-		else:
-			_check(r5_entry > 0.0 and r5_init_lim > r5_init_reach and r5_t.pass_through_count >= 1, "A closed crossing beyond the clearing distance allows the pair to open (lim %.1f, reach %.1f, count %d)" % [r5_init_lim, r5_init_reach, r5_t.pass_through_count])
+	var r5_t := _world._traffic
+	r5_t._blocks = r5_t._blocks.filter(func(blk): return blk.road == 0)
+	r5_t._index_blocks = -1
+	var r5_entry := float(r5_t._blocks[0].start)
+	r5_bus.offset = r5_entry - 5.0
+	r5_t.bind_car(r5_bus)
+	r5_bus.pose()
+	r5_car.offset = r5_entry + 28.0
+	r5_t.bind_car(r5_car)
+	r5_car.pose()
+	var r5_start: float = r5_bus.offset
+	for frame in 6 * 60: r5_t.step(1.0 / 60.0)
+	_check(not r5_bus.impatient and r5_bus.offset <= r5_entry + 0.1 and r5_bus.offset >= r5_start - 0.1, "A closed crossing 5 px ahead prevents impatience from entering closed rails (off %.1f -> %.1f, entry %.1f)" % [r5_start, r5_bus.offset, r5_entry])
 
 
-## Nightly 2026-12-22 (`car_stalled`, roads_stress seed 202612222 step 24): on a
-## hairpin fold the leader and an oncoming car are both sole-blocked by the
-## follower behind the leader, across the fold. The follower records no block
-## edge of its own (followers are cleared in _advance), so no exact two-vehicle
-## cycle formed and pass-through never fired. The leader-mutual pair through the
-## leader edge resolves the saved stall, with that single edge alone (no oncoming
-## car needed) and only when spacing behind the leader is what holds the follower
-## standing; with pass-through off it stays put.
+## Nightly 2026-12-22 (`car_stalled`, roads_stress seed 202612222 step 24): on a hairpin fold
+## the leader and oncoming car are blocked by the follower behind the leader. The leader becomes
+## impatient after PATIENCE_SECONDS (the follower stays calm behind it) and all three clear.
 func _fold_follower_mutual_block() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/nightly_fold_stall.json"))
-	# Three cars: the first pair to open must be leader+follower, and neither of
-	# them may close on the oncoming car while that pair is active (the existing
-	# oncoming-lane separation keeps bodies apart; measured gaps are reported).
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
@@ -1637,29 +1070,16 @@ func _fold_follower_mutual_block() -> void:
 	var trio: Array = [follower, oncoming, leader]
 	var moved := [0.0, 0.0, 0.0]
 	var last: Array = [follower.position, oncoming.position, leader.position]
-	var first_pair_a: Node2D = null
-	var first_pair_b: Node2D = null
-	var first_pair_closed := false
-	var min_gap_leader_oncoming := INF
-	var min_gap_follower_oncoming := INF
+	var follower_impatient := false
 	for frame in 25 * 60:
 		_world._traffic.step(1.0 / 60.0)
+		follower_impatient = follower_impatient or follower.impatient
 		for i in trio.size():
 			moved[i] += last[i].distance_to(trio[i].position)
 			last[i] = trio[i].position
-		if first_pair_a == null and not _world._traffic._pass_pairs.is_empty():
-			first_pair_a = _world._traffic._pass_pairs[0].a
-			first_pair_b = _world._traffic._pass_pairs[0].b
-		if first_pair_a != null and not first_pair_closed:
-			min_gap_leader_oncoming = minf(min_gap_leader_oncoming, _world._traffic._car_gap(leader.position, leader.rotation, oncoming, leader))
-			min_gap_follower_oncoming = minf(min_gap_follower_oncoming, _world._traffic._car_gap(follower.position, follower.rotation, oncoming, follower))
-			if _world._traffic._pass_pairs.is_empty(): first_pair_closed = true
-	_check(moved[0] > 100.0 and moved[1] > 100.0 and moved[2] > 100.0, "Fold stall from nightly seed 202612222 clears (follower/oncoming/leader moved %.0f/%.0f/%.0f px in 25 s)" % [moved[0], moved[1], moved[2]])
-	_check(first_pair_a != null and ((first_pair_a == leader and first_pair_b == follower) or (first_pair_a == follower and first_pair_b == leader)), "The first fold pair is the leader and its follower (opened %s-%s)" % [_world._cars.find(first_pair_a), _world._cars.find(first_pair_b)])
-	_check(min_gap_leader_oncoming >= HAIRPIN_BODY_FLOOR and min_gap_follower_oncoming >= HAIRPIN_BODY_FLOOR, "Neither pair car closes on the oncoming car during recovery (min gaps leader %.1f px, follower %.1f px)" % [min_gap_leader_oncoming, min_gap_follower_oncoming])
-	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Fold stall resolves through pair pass-through and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
-	# Two cars only (leader + follower, the single-edge case): on the pre-fix
-	# gates this stood forever because one block edge never reached the branch.
+	_check(moved[0] > 100.0 and moved[1] > 100.0 and moved[2] > 100.0 and not follower.impatient and not oncoming.impatient and not leader.impatient, "Fold stall from nightly seed 202612222 clears without lasting impatience (moved %.0f/%.0f/%.0f px)" % [moved[0], moved[1], moved[2]])
+	_check(_world._traffic.patience_count >= 1 and not follower_impatient, "In the fold stall the leader/oncoming clear while the following car stays calm (count %d, follower_imp %s)" % [_world._traffic.patience_count, str(follower_impatient)])
+	# Two cars only (leader + follower alone).
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
@@ -1674,23 +1094,16 @@ func _fold_follower_mutual_block() -> void:
 	_world._traffic.adopt_network()
 	var pair_moved := [0.0, 0.0]
 	var pair_last: Array = [keep_follower.position, keep_leader.position]
-	var pair_first_a: Node2D = null
-	var pair_first_b: Node2D = null
+	var keep_follower_imp := false
 	for frame in 25 * 60:
 		_world._traffic.step(1.0 / 60.0)
+		keep_follower_imp = keep_follower_imp or keep_follower.impatient
 		for i in 2:
 			var vehicle: Node2D = [keep_follower, keep_leader][i]
 			pair_moved[i] += pair_last[i].distance_to(vehicle.position)
 			pair_last[i] = vehicle.position
-		if pair_first_a == null and not _world._traffic._pass_pairs.is_empty():
-			pair_first_a = _world._traffic._pass_pairs[0].a
-			pair_first_b = _world._traffic._pass_pairs[0].b
-	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0, "Two-car fold stall (leader + follower alone) clears on the follower source edge (moved %.0f/%.0f px in 25 s)" % [pair_moved[0], pair_moved[1]])
-	_check(pair_first_a != null and ((pair_first_a == keep_leader and pair_first_b == keep_follower) or (pair_first_a == keep_follower and pair_first_b == keep_leader)), "The two-car pair is the leader and its follower (opened %s)" % str(pair_first_a != null))
-	_check(_world._traffic.pass_through_count >= 1 and _world._traffic._pass_pairs.is_empty(), "Two-car fold stall opens through the leader edge and closes cleanly (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
-	# Two cars again, but settled with the standing gap just above GAP (21 px):
-	# a refused step restores the previous pose, so the follower can stand there
-	# forever with follow room exhausted. The source evidence must still fire.
+	_check(pair_moved[0] > 100.0 and pair_moved[1] > 100.0 and not keep_follower_imp and not keep_leader.impatient, "Two-car fold stall clears via leader patience without follower impatience (moved %.0f/%.0f px)" % [pair_moved[0], pair_moved[1]])
+	# Two cars settled just above GAP.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
@@ -1709,115 +1122,34 @@ func _fold_follower_mutual_block() -> void:
 	gap_follower.progress -= 2.5
 	gap_follower.pose()
 	var settled_gap: float = _world._traffic._car_gap(gap_follower.position, gap_follower.rotation, gap_leader, gap_follower)
-	_check(settled_gap > 21.0, "Two-car fold settles just above GAP for the resting-gap case (gap %.2f px)" % settled_gap)
 	var gap_moved := [0.0, 0.0]
 	var gap_last: Array = [gap_follower.position, gap_leader.position]
-	var gap_at_open := -1.0
-	var edge_at_open := false
-	var prev_gap: float = settled_gap
-	var prev_edge: bool = _world._traffic._block_target.get(gap_follower) == gap_leader
 	for frame in 25 * 60:
 		_world._traffic.step(1.0 / 60.0)
 		for i in 2:
 			var vehicle: Node2D = [gap_follower, gap_leader][i]
 			gap_moved[i] += gap_last[i].distance_to(vehicle.position)
 			gap_last[i] = vehicle.position
-		if gap_at_open < 0.0 and not _world._traffic._pass_pairs.is_empty():
-			gap_at_open = prev_gap
-			edge_at_open = prev_edge
-		prev_gap = _world._traffic._car_gap(gap_follower.position, gap_follower.rotation, gap_leader, gap_follower)
-		prev_edge = _world._traffic._block_target.get(gap_follower) == gap_leader
-	_check(gap_at_open > 21.0, "The resting-gap pair opens while the gap is still above GAP (gap %.2f px at opening)" % gap_at_open)
-	_check(edge_at_open, "The follower source edge to its leader is recorded at the step the pair opens")
-	_check(gap_moved[0] > 100.0 and gap_moved[1] > 100.0 and _world._traffic.pass_through_count >= 1, "Two-car fold stall with resting gap above GAP still clears (moved %.0f/%.0f px, count %d)" % [gap_moved[0], gap_moved[1], _world._traffic.pass_through_count])
-	# Negative: the oncoming car is stopped by the child, so the follower is
-	# held by that stopped car as well as by its leader; no leader+follower
-	# pair may open and neither car may drive through the other.
+	_check(settled_gap > 21.0 and gap_moved[0] > 100.0 and gap_moved[1] > 100.0 and not gap_leader.impatient and not gap_follower.impatient, "Two-car fold stall with resting gap above GAP clears (gap %.2f px, moved %.0f/%.0f px)" % [settled_gap, gap_moved[0], gap_moved[1]])
+	# Negative: oncoming car stopped by the child keeps follower put behind it; leader never enters oncoming.
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
 	_world._traffic.set_process(false)
 	for vehicle in _world._cars: vehicle.stopped = false
 	var held_follower: Node2D = _world._cars[0]
+	var held_oncoming: Node2D = _world._cars[1]
 	var held_leader: Node2D = _world._cars[3]
-	_world._cars[1].stopped = true
+	held_oncoming.stopped = true
 	_world._traffic.adopt_network()
-	var held_pair_opened := false
-	var held_last2: Array = [held_follower.position, held_leader.position]
-	var held_moved2 := [0.0, 0.0]
+	var oncoming_start: Vector2 = held_oncoming.position
+	var follower_start: Vector2 = held_follower.position
+	var min_leader_oncoming := INF
 	for frame in 12 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		for pair in _world._traffic._pass_pairs:
-			if (pair.a == held_leader and pair.b == held_follower) or (pair.a == held_follower and pair.b == held_leader): held_pair_opened = true
-		for i in 2:
-			var vehicle: Node2D = [held_follower, held_leader][i]
-			held_moved2[i] += held_last2[i].distance_to(vehicle.position)
-			held_last2[i] = vehicle.position
-	_check(not held_pair_opened, "No leader+follower pair opens while a child-stopped car also holds the follower")
-	_check(held_moved2[0] < 10.0 and held_moved2[1] < 10.0, "Leader and follower stay put behind the child-stopped car (moved %.1f/%.1f px in 12 s)" % [held_moved2[0], held_moved2[1]])
-	# Stale co-blocker, pinned to the opening step: a first identical run finds
-	# the step at which the leader+follower pair opens; a second run stops the
-	# oncoming car one step earlier, so the very next refresh would open the
-	# pair on the stale stored co-blocker unless revalidation vetoes it. After
-	# release all three recover.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, data)
-	_world._traffic.set_process(false)
-	for vehicle in _world._cars: vehicle.stopped = false
-	var pin_follower: Node2D = _world._cars[0]
-	var pin_leader: Node2D = _world._cars[3]
-	_world._traffic.adopt_network()
-	var opening_step := -1
-	for step_i in 600:
-		_world._traffic.step(1.0 / 60.0)
-		for pair in _world._traffic._pass_pairs:
-			if (pair.a == pin_leader and pair.b == pin_follower) or (pair.a == pin_follower and pair.b == pin_leader): opening_step = step_i
-		if opening_step >= 0: break
-	_check(opening_step > 0, "Fold pair opening step pinned for the stale-stop case (step %d)" % opening_step)
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, data)
-	_world._traffic.set_process(false)
-	for vehicle in _world._cars: vehicle.stopped = false
-	var stale_follower: Node2D = _world._cars[0]
-	var stale_oncoming: Node2D = _world._cars[1]
-	var stale_leader: Node2D = _world._cars[3]
-	_world._traffic.adopt_network()
-	for step_i in opening_step:
-		_world._traffic.step(1.0 / 60.0)
-	var stale_cos = _world._traffic._follow_co_blockers.get(stale_follower)
-	_check(_world._traffic._block_target.get(stale_follower) == stale_leader and stale_cos != null and stale_cos.has(stale_oncoming), "Fold edges form with the oncoming car stored as co-blocker one step before opening")
-	# Bookkeeping: a same-target re-record drops the stored co-blocker list but
-	# keeps the edge age. Shown on the oncoming car's own edge, whose stored
-	# list is planted here and cleared by the re-record itself.
-	_world._traffic._follow_co_blockers[stale_oncoming] = [stale_leader]
-	var cos_since_before: float = _world._traffic._block_since.get(stale_oncoming, -1.0)
-	_world._traffic._set_block_target(stale_oncoming, stale_follower)
-	_check(not _world._traffic._follow_co_blockers.has(stale_oncoming) and is_equal_approx(float(_world._traffic._block_since.get(stale_oncoming, -2.0)), cos_since_before), "Same-target re-record clears stored co-blockers and keeps the edge age")
-	stale_oncoming.stopped = true
-	var stale_opened := false
-	for frame in 6 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		for pair in _world._traffic._pass_pairs:
-			if (pair.a == stale_leader and pair.b == stale_follower) or (pair.a == stale_follower and pair.b == stale_leader): stale_opened = true
-	_check(not stale_opened, "No leader+follower pair opens on the stale co-blocker edge after the child stop")
-	stale_oncoming.stopped = false
-	var stale_trio: Array = [stale_follower, stale_oncoming, stale_leader]
-	var stale_moved := [0.0, 0.0, 0.0]
-	var stale_last: Array = [stale_follower.position, stale_oncoming.position, stale_leader.position]
-	var stale_recovered := false
-	for frame in 25 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		for i in stale_trio.size():
-			stale_moved[i] += stale_last[i].distance_to(stale_trio[i].position)
-			stale_last[i] = stale_trio[i].position
-		for pair in _world._traffic._pass_pairs:
-			if (pair.a == stale_leader and pair.b == stale_follower) or (pair.a == stale_follower and pair.b == stale_leader): stale_recovered = true
-	_check(stale_recovered and stale_moved[0] > 100.0 and stale_moved[1] > 100.0 and stale_moved[2] > 100.0, "After release all three fold cars recover (moved %.0f/%.0f/%.0f px, pair reopened %s)" % [stale_moved[0], stale_moved[1], stale_moved[2], str(stale_recovered)])
-	# Negative: an ordinary same-lane queue waiting at a STOP rule must open no
-	# pair; the follower stands because of the line and its leader, and follows
-	# normally once the leader goes.
+		min_leader_oncoming = minf(min_leader_oncoming, _world._traffic._car_gap(held_leader.position, held_leader.rotation, held_oncoming, held_leader))
+	_check(held_oncoming.position.is_equal_approx(oncoming_start) and held_follower.position.distance_to(follower_start) < 1.0 and not held_follower.impatient and min_leader_oncoming >= _world._traffic.GAP - 0.1, "Follower stays put behind a child-stopped car and leader never enters the stopped car (f_moved %.1f, min_gap %.1f)" % [held_follower.position.distance_to(follower_start), min_leader_oncoming])
+	# Negative: ordinary queue at a STOP line stays calm.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(200, 600), Vector2(1100, 600)]), PackedVector2Array([Vector2(650, 600), Vector2(650, 300)])])
@@ -1835,17 +1167,14 @@ func _fold_follower_mutual_block() -> void:
 	_world._traffic.adopt_network()
 	queue_leader.stopped = false
 	queue_follower.stopped = false
-	var queue_opened := 0
-	for frame in 12 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		queue_opened = maxi(queue_opened, _world._traffic.pass_through_count)
-	_check(queue_opened == 0 and _world._traffic._pass_pairs.is_empty(), "An ordinary queue at a STOP line opens no pass-through pair (count %d, active %d)" % [_world._traffic.pass_through_count, _world._traffic._pass_pairs.size()])
+	for frame in 12 * 60: _world._traffic.step(1.0 / 60.0)
+	_check(_world._traffic.patience_count == 0, "An ordinary queue at a STOP line triggers no impatience (count %d)" % _world._traffic.patience_count)
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, data)
 	_world._traffic.set_process(false)
 	for vehicle in _world._cars: vehicle.stopped = false
-	_world._traffic.pass_through_enabled = false
+	_world._traffic.patience_enabled = false
 	_world._traffic.adopt_network()
 	var held: Array = [_world._cars[0], _world._cars[1], _world._cars[3]]
 	var held_moved := [0.0, 0.0, 0.0]
@@ -1855,16 +1184,13 @@ func _fold_follower_mutual_block() -> void:
 		for i in held.size():
 			held_moved[i] += held_last[i].distance_to(held[i].position)
 			held_last[i] = held[i].position
-	_check(held_moved[0] < 10.0 and held_moved[1] < 10.0 and held_moved[2] < 10.0, "With pass-through off, the fold stall stays (moved %.1f/%.1f/%.1f px in 12 s)" % [held_moved[0], held_moved[1], held_moved[2]])
+	_check(held_moved[0] < 10.0 and held_moved[1] < 10.0 and held_moved[2] < 10.0, "With patience_enabled off, the fold stall stays (moved %.1f/%.1f/%.1f px in 12 s)" % [held_moved[0], held_moved[1], held_moved[2]])
 
 
-## Narrow seed-193 STOP rescue: a car held by spacing >= STOP_SECONDS within 16 px of
-## its STOP line may take a clear exit in _free_exit (leaving the line early after
-## standing still), while a normal free approach or an obstacle that clears before
-## _free_exit must still perform the full STOP at the line.
+## STOP rule outcome checks (early STOP rescue is removed): a car held before its STOP line
+## completes its full STOP_SECONDS wait at the line once free, while the bus clears the fold.
 func _stop_early_rescue_checks() -> void:
 	var stop_data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_stop.json"))
-	# 1. Seed-193 fixture: early rescue adopts the capsule-clear exit (note: OBB overlaps sbus by ~3.8 px, validated separately).
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, stop_data)
@@ -1874,53 +1200,21 @@ func _stop_early_rescue_checks() -> void:
 	bus.stopped = false
 	car.stopped = false
 	_world._traffic.adopt_network()
-	var rescued_at := -1.0
-	var rescued_plan := {}
-	for frame in 4 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		if rescued_at < 0.0 and car.stop_done:
-			rescued_at = frame / 60.0
-			rescued_plan = car.plan.duplicate(true)
-			break
-	var rescue_capsule_ok := false
-	if not rescued_plan.is_empty():
-		var curve := Main.RoadCar.curve_from(rescued_plan.points)
-		var min_cap := INF
-		var length := curve.get_baked_length()
-		for k in ceili(length) + 1:
-			var at := curve.sample_baked_with_rotation(minf(length, float(k)))
-			min_cap = minf(min_cap, _world._traffic.capsule_gap(at.origin, at.get_rotation(), bus.position, bus.rotation, car.body_half_length() - 8.0, bus.body_half_length() - 8.0))
-		rescue_capsule_ok = min_cap >= HAIRPIN_BODY_FLOOR
-	_check(rescued_at >= _world._traffic.YIELD_AFTER - 0.1 and rescued_plan.has("start_progress") and rescue_capsule_ok, "Car held by spacing before its STOP line gets an early capsule-clear rescue exit (at %.2f s, start_progress %s, cap_ok %s)" % [rescued_at, str(rescued_plan.has("start_progress")), str(rescue_capsule_ok)])
-	# 2. If the spacing obstacle disappears after STOP_SECONDS but before _free_exit adopts an exit,
-	#    the car must STILL stop at the line for STOP_SECONDS before entering the junction.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, stop_data)
-	_world._traffic.set_process(false)
-	var b2: Node2D = _world._cars[0]
-	var c2: Node2D = _world._cars[1]
-	b2.stopped = false
-	c2.stopped = false
-	_world._traffic.adopt_network()
-	var net2 = _world._roads.network
-	var ed2: Dictionary = net2.edges[c2.edge]
-	var n2: int = ed2.to if c2.direction > 0 else ed2.from
-	var stop_pos2: float = ed2.length - _world._traffic._trim(c2.edge, n2)
-	for frame in roundi(1.3 * 60.0): _world._traffic.step(1.0 / 60.0)
-	var pre_done: bool = c2.stop_done
-	_world._cars.erase(b2)
-	b2.queue_free()
-	var entered_at := -1.0
+	var net = _world._roads.network
+	var ed: Dictionary = net.edges[car.edge]
+	var node: int = ed.to if car.direction > 0 else ed.from
+	var stop_pos: float = ed.length - _world._traffic._trim(car.edge, node)
 	var stood_at_line := 0.0
-	for frame in 4 * 60:
+	var entered_early := false
+	var bus_start: Vector2 = bus.position
+	var car_start: Vector2 = car.position
+	for frame in 20 * 60:
 		_world._traffic.step(1.0 / 60.0)
-		if c2.turn.is_empty() and stop_pos2 - c2.progress <= 0.5 and c2.speed <= 0.01: stood_at_line += 1.0 / 60.0
-		if not c2.turn.is_empty():
-			entered_at = frame / 60.0
-			break
-	_check(not pre_done and entered_at >= 0.0 and stood_at_line >= _world._traffic.STOP_SECONDS - 0.1, "Car released from spacing before rescue still stops at the STOP line (pre_done %s, stood %.2f s, entered %.2f s)" % [str(pre_done), stood_at_line, entered_at])
-	# 3. Free approach to a STOP sign never passes the line without waiting STOP_SECONDS.
+		if car.turn.is_empty() and stop_pos - car.progress <= 0.5 and car.speed <= 0.01: stood_at_line += 1.0 / 60.0
+		if not car.turn.is_empty() and stood_at_line < _world._traffic.STOP_SECONDS - 0.1: entered_early = true
+		if bus.position.distance_to(bus_start) > 100.0 and car.position.distance_to(car_start) > 100.0: break
+	_check(not entered_early and stood_at_line >= _world._traffic.STOP_SECONDS - 0.1 and bus.position.distance_to(bus_start) > 100.0 and car.position.distance_to(car_start) > 100.0, "In hairpin_bus_car_stop the car performs its full STOP at the line while both clear (stood %.2f s, early %s)" % [stood_at_line, str(entered_early)])
+	# Free approach to a STOP sign never passes the line without waiting STOP_SECONDS.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
@@ -1944,7 +1238,7 @@ func _stop_early_rescue_checks() -> void:
 			passed = true
 			break
 	_check(passed and line_wait >= _world._traffic.STOP_SECONDS - 0.1, "Car on a free STOP approach waits STOP_SECONDS at the line before entering (passed %s, waited %.2f s)" % [str(passed), line_wait])
-	# 4. A car held by a leader (not spacing) within 16 px of a STOP line never skips the STOP.
+	# A follower behind a leader within 16 px of a STOP line waits calmly without skipping STOP.
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
@@ -1964,49 +1258,10 @@ func _stop_early_rescue_checks() -> void:
 	lback.stopped = false
 	_world._traffic.adopt_network()
 	for frame in 4 * 60: _world._traffic.step(1.0 / 60.0)
-	_check(not lback.stop_done and not _world._traffic._spacing_stop_since.has(lback) and lback.turn.is_empty(), "Car held by a leader within 16 px of a STOP line is never rescued early (stop_done %s, spacing_since %s)" % [str(lback.stop_done), str(_world._traffic._spacing_stop_since.has(lback))])
-	# 5. P3-1: if an early STOP-rescued plan is dropped before entering the turn, stop_done resets.
-	await _fresh()
-	_world._traffic.set_process(false)
-	Main.WorldStore.restore(_world, stop_data)
-	_world._traffic.set_process(false)
-	var d_bus: Node2D = _world._cars[0]
-	var d_car: Node2D = _world._cars[1]
-	d_bus.stopped = false
-	d_car.stopped = false
-	_world._traffic.adopt_network()
-	var d_rescued := false
-	for frame in 4 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		if d_car.stop_done and d_car.plan.has("start_progress") and d_car.plan.get("stop_rescued", false):
-			d_rescued = true
-			break
-	var d_ed: Dictionary = _world._roads.network.edges[d_car.edge]
-	var d_node: int = d_ed.to if d_car.direction > 0 else d_ed.from
-	var d_line: float = d_ed.length - _world._traffic._trim(d_car.edge, d_node)
-	_world._traffic._owners[d_node] = d_bus
-	_world._traffic.step(1.0 / 60.0)
-	var d_reset: bool = d_car.plan.is_empty() and not d_car.stop_done
-	_world._traffic._owners.erase(d_node)
-	_world._cars.erase(d_bus)
-	d_bus.queue_free()
-	var d_stood := 0.0
-	var d_entered := false
-	for frame in 4 * 60:
-		_world._traffic.step(1.0 / 60.0)
-		if d_car.turn.is_empty() and d_line - d_car.progress <= 0.5 and d_car.speed <= 0.01: d_stood += 1.0 / 60.0
-		if not d_car.turn.is_empty():
-			d_entered = true
-			break
-	_check(d_rescued and d_reset and d_entered and d_stood >= _world._traffic.STOP_SECONDS - 0.1, "Dropping an early STOP-rescued plan resets stop_done so the car stops at the line again (rescued %s, reset %s, stood %.2f s, entered %s)" % [str(d_rescued), str(d_reset), d_stood, str(d_entered)])
+	_check(not lback.stop_done and not lback.impatient and lback.turn.is_empty(), "Car held by a leader within 16 px of a STOP line never skips STOP or turns impatient")
 
 
-## Mutual fold block with one vehicle on an *open* level crossing (seen in
-## saved worlds): the vehicle on the rails is sole-blocked by its pair partner
-## across the fold, but clearing vehicles recorded no block edge and pairs were
-## skipped on crossings, so both stood on/near the rails forever. With the
-## crossing open (stopped train parked far away, barriers up) the pair must
-## record, open and clear. The closed-gate case is tested separately.
+## Mutual fold block with one vehicle on an open level crossing: clears cleanly.
 func _crossing_open_mutual_block() -> void:
 	var lanes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/fixtures/hairpin_bus_car_lanes.json"))
 	await _fresh()
@@ -2026,11 +1281,560 @@ func _crossing_open_mutual_block() -> void:
 	_check(not _world._roads.rail_crossings.is_empty(), "Track stroke creates a crossing over the fold fixture")
 	for frame in 120: _world._traffic.step(1.0 / 60.0)
 	var on_open_crossing: bool = _world._traffic.on_crossing(car) and _world._roads.rail_crossings.all(func(crossing): return not _world._traffic._closed(crossing))
-	var drive := _drive_pair(bus, car, 23.0, true)
+	var drive := _drive_pair(bus, car, 23.0)
 	_check(on_open_crossing, "Car stands on an open crossing at the fold stall (on_crossing %s)" % str(_world._traffic.on_crossing(car)))
 	_check(drive.moved[0] > 100.0 and drive.moved[1] > 100.0, "Bus and car blocked on an open crossing clear the fold instead of standing on the rails (moved %.0f and %.0f px)" % [drive.moved[0], drive.moved[1]])
-	_check(drive.max_still_at_end < 0.5, "Both vehicles move at the end of the open-crossing drive (longest wait %.2f s)" % drive.max_still_at_end)
-	_check(drive.reciprocal and drive.separated and _world._traffic.pass_through_capped_count == 0 and _world._traffic._pass_pairs.is_empty(), "Open-crossing pair has both block edges and separates without a timeout (reciprocal %s, separated %s, capped %d, active %d)" % [str(drive.reciprocal), str(drive.separated), _world._traffic.pass_through_capped_count, _world._traffic._pass_pairs.size()])
+	_check(drive.max_still_at_end < 0.5 and not bus.impatient and not car.impatient, "Both vehicles move at the end of the open-crossing drive without lasting impatience (longest wait %.2f s)" % drive.max_still_at_end)
+
+
+## New outcome checks required for the patience rule: two-vehicle mutual block, owner blocked
+## by several vehicles, chain of three, blocked crossing retreat, 30 s queues at red light and
+## closed gate, child-stopped car, stopped mid-overlap (both roles + rails), and not-yet-reached
+## child-stopped car.
+func _patience_outcome_checks() -> void:
+	# 1. Chain of three: three cars on a 3-arm junction cycle past each other via patience.
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	var center := Vector2(640, 380)
+	var roads: Array = []
+	for i in 3:
+		var axis := Vector2.LEFT.rotated(deg_to_rad(120.0 * i))
+		roads.append(PackedVector2Array([center + axis * 220.0, center]))
+	_world._roads.replace(roads)
+	var c0 := _junction_car(0, 180.0, 1, "bus", 1)
+	var c1 := _junction_car(1, 180.0, 1, "bus", 2)
+	var c2 := _junction_car(2, 180.0, 1, "bus", 3)
+	var chain: Array[Node2D] = [c0, c1, c2]
+	traffic.adopt_network()
+	var cnode: int = _world._roads.network.edges[c0.edge].to
+	for v in chain:
+		v.offset = 220.0 - traffic._trim(v.edge, cnode) + 12.0
+		traffic.bind_car(v)
+		v.pose()
+		v.stopped = false
+	var c_starts: Array = [c0.position, c1.position, c2.position]
+	traffic._owners[cnode] = c0
+	var chain_cleared := false
+	for frame in 18 * 60:
+		traffic.step(1.0 / 60.0)
+		if c0.position.distance_to(c_starts[0]) > 60.0 and c1.position.distance_to(c_starts[1]) > 60.0 and c2.position.distance_to(c_starts[2]) > 60.0 and not c0.impatient and not c1.impatient and not c2.impatient:
+			chain_cleared = true
+			break
+	_check(chain_cleared, "Chain of three blocked buses at a 3-arm junction clears cleanly")
+	# 2. Blocked retreat from a crossing: held train ahead, vehicle behind -> backs off through vehicle behind.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	var ret_train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var ret_crossing: Dictionary = _world._roads.rail_crossings[0]
+	var ret_port := float(ret_crossing.roads[0].offset)
+	var on_rails := _junction_car(0, ret_port, 1, "bus", 1)
+	var behind := _junction_car(0, ret_port - 49.0, 1, "car", 2)
+	traffic.adopt_network()
+	on_rails.stopped = false
+	behind.stopped = false
+	behind.speed_scale = 0.0
+	# Put the train in front of the crossing corridor so the bus triggers retreat without spawning in contact.
+	ret_train.park_at(float(ret_crossing.track_offset) - 20.0)
+	on_rails.crossing_retreat = true
+	ret_train.set_stopped(false)
+	ret_crossing.feature.set_process(false)
+	ret_crossing.feature.barrier = 1.0
+	# Re-seat the train clear of the bus body so forward motion is blocked while retreat is legal.
+	ret_train.park_at(float(ret_crossing.track_offset) - 44.0)
+	var ret_started_on: bool = traffic.on_crossing(on_rails)
+	var ret_body_ok := true
+	var ret_backed_off := false
+	for frame in 12 * 60:
+		ret_train._process(1.0 / 60.0)
+		ret_body_ok = ret_body_ok and traffic._crossing_body_clear(on_rails.position, on_rails.rotation, ret_train, on_rails)
+		traffic.step(1.0 / 60.0)
+		if not traffic.on_crossing(on_rails) and on_rails.offset < ret_port:
+			ret_backed_off = true
+			break
+	behind.speed_scale = 1.0
+	var ret_separated := false
+	for frame in 12 * 60:
+		traffic.step(1.0 / 60.0)
+		if traffic._car_gap(on_rails.position, on_rails.rotation, behind, on_rails) >= traffic.GAP and not on_rails.impatient and not behind.impatient:
+			ret_separated = true
+			break
+	_check(ret_started_on and ret_backed_off and ret_body_ok and ret_separated, "A vehicle blocked on retreat backs off the rails through the car behind and then separates (on=%s, backed=%s, train_clear=%s, sep=%s)" % [str(ret_started_on), str(ret_backed_off), str(ret_body_ok), str(ret_separated)])
+	# 3. Queue of three at a red light for 30 s: nobody becomes impatient, then all drive on green.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 480), Vector2(1000, 480)]), PackedVector2Array([Vector2(600, 200), Vector2(600, 760)])])
+	var sig_cars: Array[Node2D] = [_junction_car(0, 260.0, 1, "car", 1), _junction_car(0, 210.0, 1, "car", 2), _junction_car(0, 160.0, 1, "car", 3)]
+	traffic.adopt_network()
+	var sig_node: int = _world._roads.network.edges[sig_cars[0].edge].to
+	_place_signals(sig_node)
+	traffic.sync_signals()
+	for v in sig_cars: v.stopped = false
+	for frame in 30 * 60:
+		traffic._signal_states[sig_node].phase = 1
+		traffic._signal_states[sig_node].state = TrafficLights.STATE_GREEN
+		traffic._signal_states[sig_node].elapsed = 0.0
+		traffic._publish_signal(sig_node)
+		traffic.step(1.0 / 60.0)
+	var red_calm: bool = traffic.patience_count == 0 and sig_cars.all(func(v): return not v.impatient and v.position.x < 570.0)
+	var sig_pos: Array = [sig_cars[0].position, sig_cars[1].position, sig_cars[2].position]
+	traffic._signal_states[sig_node].phase = 0
+	traffic._signal_states[sig_node].state = TrafficLights.STATE_GREEN
+	traffic._signal_states[sig_node].elapsed = 0.0
+	traffic._publish_signal(sig_node)
+	for frame in 10 * 60:
+		traffic._signal_states[sig_node].elapsed = 0.0
+		traffic.step(1.0 / 60.0)
+	var red_went: bool = sig_cars[0].position.distance_to(sig_pos[0]) > 80.0 and sig_cars[1].position.distance_to(sig_pos[1]) > 80.0 and sig_cars[2].position.distance_to(sig_pos[2]) > 80.0
+	_check(red_calm and red_went, "Queue of three at a red light stays calm for 30 s then moves on green (calm=%s, went=%s, count=%d)" % [str(red_calm), str(red_went), traffic.patience_count])
+	# 4. Queue of three at a closed gate for 30 s: nobody becomes impatient, then all drive when open.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_crossing_test_train(Vector2(600, 150), Vector2(600, 750)).park_at(80.0)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var g_crossing: Dictionary = _world._roads.rail_crossings[0]
+	var g_entry := float(traffic.blocks()[0].start)
+	var g_cars: Array[Node2D] = [_junction_car(0, g_entry - 40.0, 1, "car", 1), _junction_car(0, g_entry - 90.0, 1, "car", 2), _junction_car(0, g_entry - 140.0, 1, "car", 3)]
+	traffic.adopt_network()
+	g_crossing.feature.set_process(false)
+	g_crossing.feature.barrier = 1.0
+	for v in g_cars: v.stopped = false
+	for frame in 30 * 60: traffic.step(1.0 / 60.0)
+	var gate_calm: bool = traffic.patience_count == 0 and g_cars.all(func(v): return not v.impatient and v.offset <= g_entry + 0.2)
+	g_crossing.feature.barrier = 0.0
+	for frame in 10 * 60: traffic.step(1.0 / 60.0)
+	var gate_went: bool = g_cars.all(func(v): return v.offset > g_entry + 80.0)
+	_check(gate_calm and gate_went, "Queue of three at a closed gate stays calm for 30 s then moves when open (calm=%s, went=%s, count=%d)" % [str(gate_calm), str(gate_went), traffic.patience_count])
+	# 5. Child-stopped car: queue waits calmly, and an impatient car that has not reached it stops behind it.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var blocker_stopped := _junction_car(0, 450.0, 1, "car", 1)
+	var approver := _junction_car(0, 390.0, 1, "car", 2)
+	var queued := _junction_car(0, 340.0, 1, "car", 3)
+	traffic.adopt_network()
+	blocker_stopped.stopped = true
+	approver.stopped = false
+	queued.stopped = false
+	approver.impatient = true
+	var bs_pos: Vector2 = blocker_stopped.position
+	var min_app_gap := INF
+	for frame in 6 * 60:
+		traffic.step(1.0 / 60.0)
+		min_app_gap = minf(min_app_gap, traffic._car_gap(approver.position, approver.rotation, blocker_stopped, approver))
+	_check(blocker_stopped.position.is_equal_approx(bs_pos) and min_app_gap >= traffic.GAP - 0.1 and not queued.impatient, "An impatient car that has not reached a child-stopped car stops behind it and never enters it (min_gap %.1f)" % min_app_gap)
+	# 6. Stopped mid-overlap (both roles).
+	# Role A: impatient car already overlaps other; child stops other -> impatient car finishes leaving.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var ra_imp := _junction_car(0, 400.0, 1, "car", 1)
+	var ra_other := _junction_car(0, 412.0, 1, "car", 2)
+	traffic.adopt_network()
+	ra_imp.stopped = false
+	ra_imp.impatient = true
+	ra_other.stopped = true
+	var ra_other_pos: Vector2 = ra_other.position
+	var ra_start_gap: float = traffic._car_gap(ra_imp.position, ra_imp.rotation, ra_other, ra_imp)
+	for frame in 8 * 60: traffic.step(1.0 / 60.0)
+	var ra_end_gap: float = traffic._car_gap(ra_imp.position, ra_imp.rotation, ra_other, ra_imp)
+	_check(ra_start_gap < traffic.GAP and ra_other.position.is_equal_approx(ra_other_pos) and ra_end_gap >= traffic.GAP and not ra_imp.impatient, "Mid-overlap Role A: impatient car leaves a car stopped inside it while the stopped car stays put (gap %.1f -> %.1f)" % [ra_start_gap, ra_end_gap])
+	# Role B: child stops the impatient car inside a non-impatient car -> other car finishes leaving.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var rb_other := _junction_car(0, 400.0, 1, "car", 1)
+	var rb_stopped := _junction_car(0, 412.0, 1, "car", 2)
+	traffic.adopt_network()
+	rb_other.stopped = false
+	rb_stopped.stopped = true
+	var rb_stopped_pos: Vector2 = rb_stopped.position
+	var rb_start_gap: float = traffic._car_gap(rb_other.position, rb_other.rotation, rb_stopped, rb_other)
+	for frame in 10 * 60: traffic.step(1.0 / 60.0)
+	var rb_end_gap: float = traffic._car_gap(rb_other.position, rb_other.rotation, rb_stopped, rb_other)
+	_check(rb_start_gap < traffic.GAP and rb_stopped.position.is_equal_approx(rb_stopped_pos) and rb_end_gap >= traffic.GAP and not rb_other.impatient, "Mid-overlap Role B: non-impatient car leaves a car stopped inside it while the stopped car stays put (gap %.1f -> %.1f)" % [rb_start_gap, rb_end_gap])
+	# Rail variant: child stops a car directly overlapping an impatient car on the rails -> rail car gets off.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_crossing_test_train(Vector2(600, 150), Vector2(600, 750)).park_at(80.0)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var rr_crossing: Dictionary = _world._roads.rail_crossings[0]
+	var rr_port := float(rr_crossing.roads[0].offset)
+	var rr_rail := _junction_car(0, rr_port, 1, "car", 1)
+	var rr_stopped := _junction_car(0, rr_port + 12.0, 1, "car", 2)
+	traffic.adopt_network()
+	rr_crossing.feature.set_process(false)
+	rr_crossing.feature.barrier = 1.0
+	rr_rail.stopped = false
+	rr_rail.impatient = true
+	rr_stopped.stopped = true
+	var rr_start_on: bool = traffic.on_crossing(rr_rail)
+	for frame in 10 * 60: traffic.step(1.0 / 60.0)
+	# A stopped car that started on the rails clears off them first, then stops.
+	_check(rr_start_on and not traffic.on_crossing(rr_rail) and not rr_rail.impatient and not traffic.on_crossing(rr_stopped), "Mid-overlap on rails: impatient car still clears off the rails past a car stopped inside it")
+
+
+## Lights at a junction of one road along x and one along y: phase 0 is green for
+## the first, phase 1 for the second.
+func _place_signals(node: int) -> void:
+	var keys := PackedInt32Array()
+	var axes := PackedVector2Array()
+	var lane_to_arm := {}
+	var arm_group := PackedInt32Array()
+	var groups := [[], []]
+	var ports: Array = _world._roads.network.nodes[node].ports
+	for i in ports.size():
+		var port: Dictionary = ports[i]
+		var key: int = port.edge * 2 + (1 if port.direction < 0 else 0)
+		var road: int = _world._roads.network.edges[port.edge].road
+		keys.append(key)
+		axes.append(Vector2.LEFT if road == 0 and port.direction < 0 else Vector2.RIGHT if road == 0 else Vector2.UP if port.direction < 0 else Vector2.DOWN)
+		lane_to_arm[key] = i
+		var group := 0 if road == 0 else 1
+		arm_group.append(group)
+		groups[group].append(i)
+	_world._roads.signal_nodes[node] = {"index": 0, "node": node, "position": _world._roads.network.nodes[node].position, "keys": keys, "axes": axes, "lane_to_arm": lane_to_arm, "arm_group": arm_group, "groups": groups}
+
+
+## The node a vehicle is heading to and how far its stop line is from the start of its edge.
+func _line_ahead(car: Node2D) -> Dictionary:
+	var edge: Dictionary = _world._roads.network.edges[car.edge]
+	var node: int = edge.to if car.direction > 0 else edge.from
+	return {"node": node, "line": float(edge.length) - _world._traffic._trim(car.edge, node)}
+
+
+## Impatience passes vehicles only: a rule holds an impatient one too, and a
+## vehicle on the rails gets off them whatever else stands in its way.
+func _patience_rule_checks() -> void:
+	# 1. A red light and a STOP still to serve keep an impatient car out of the junction.
+	for rule in ["red light", "STOP"]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		_world._roads.replace([PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]), PackedVector2Array([Vector2(640, 500), Vector2(640, 800)])])
+		var car := _junction_car(1, 100.0, -1, "car", 1)
+		traffic.adopt_network()
+		var ahead := _line_ahead(car)
+		car.offset = 100.0 - (ahead.line - car.progress)
+		traffic.bind_car(car)
+		car.pose()
+		car.stopped = false
+		if rule == "STOP": _world._roads.apply_sign(ahead.node, "stop")
+		else:
+			_place_signals(ahead.node)
+			traffic.sync_signals()
+		var waited := 0.0
+		var early := false
+		for frame in 12 * 60:
+			var holds: bool = frame < 6 * 60 if rule == "red light" else waited < traffic.STOP_SECONDS - 0.1
+			if rule == "red light":
+				traffic._signal_states[ahead.node].phase = 0 if holds else 1
+				traffic._signal_states[ahead.node].state = TrafficLights.STATE_GREEN
+				traffic._signal_states[ahead.node].elapsed = 0.0
+				traffic._publish_signal(ahead.node)
+			# Alone on the road it would calm down by itself.
+			car.impatient = true
+			traffic.step(1.0 / 60.0)
+			if not car.turn.is_empty():
+				early = holds
+				break
+			if car.speed <= 0.01 and ahead.line - car.progress <= 0.5: waited += 1.0 / 60.0
+		_check(not early and not car.turn.is_empty(), "An impatient car at the line waits as long as the %s holds and then goes (stood %.1f s, early %s)" % [rule, waited, str(early)])
+	# 2. On the rails: the closed gate of the next crossing does not hold the vehicle,
+	# whose train could never pass to open it, also while it drives through a
+	# vehicle that stays there, and it never touches a train.
+	await _fresh()
+	var traffic = _world._traffic
+	traffic.set_process(false)
+	var near := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+	var far := _crossing_test_train(Vector2(656, 150), Vector2(656, 750))
+	near.park_at(80.0)
+	far.park_at(80.0)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	for crossing in _world._roads.rail_crossings:
+		crossing.feature.set_process(false)
+		crossing.feature.barrier = 1.0
+	var bus := _junction_car(0, 400.0, 1, "bus", 1)
+	var standing := _junction_car(0, 440.0, 1, "car", 2)
+	traffic.adopt_network()
+	bus.stopped = false
+	standing.stopped = false
+	standing.speed_scale = 0.0
+	var was_on: bool = traffic.on_crossing(bus)
+	far.set_stopped(false)
+	var clear := true
+	for frame in 15 * 60:
+		far._process(1.0 / 60.0)
+		traffic.step(1.0 / 60.0)
+		clear = clear and traffic._crossing_body_clear(bus.position, bus.rotation, near, bus) and traffic._crossing_body_clear(bus.position, bus.rotation, far, bus)
+	_check(was_on and clear and bus.position.x > 720.0, "A vehicle on the rails drives off over the next track of its crossing group without touching a train (on %s, clear %s, x %.0f)" % [str(was_on), str(clear), bus.position.x])
+	# The pose check refuses a closed crossing only from the road: a turn over two
+	# crossings has no line between them. On a straight road the second line holds.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_crossing_test_train(Vector2(600, 150), Vector2(600, 750)).park_at(80.0)
+	_crossing_test_train(Vector2(900, 150), Vector2(900, 750)).park_at(80.0)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1100, 450)])])
+	for crossing in _world._roads.rail_crossings:
+		crossing.feature.set_process(false)
+		crossing.feature.barrier = 1.0
+	var on_one := _junction_car(0, 400.0, 1, "bus", 1)
+	var off_rails := _junction_car(0, 200.0, 1, "bus", 1)
+	traffic.adopt_network()
+	var answers := []
+	for vehicle in [on_one, off_rails]:
+		vehicle.impatient = true
+		answers.append(traffic._crossing_clear(Vector2(900, vehicle.position.y), vehicle.rotation, vehicle, vehicle.position, vehicle.rotation))
+	_check(answers == [true, false], "The pose check refuses an impatient vehicle a closed crossing from the road, not from another one's rails (%s)" % str(answers))
+	var next_line := INF
+	for block in traffic.blocks(): if float(block.start) > on_one.offset: next_line = minf(next_line, float(block.start))
+	on_one.stopped = false
+	for frame in 15 * 60: traffic.step(1.0 / 60.0)
+	_check(on_one.offset > 500.0 and on_one.offset <= next_line + 0.1 and not traffic.on_crossing(on_one), "A vehicle that leaves the rails stops at the next crossing's closed gate (offset %.0f, line %.0f)" % [on_one.offset, next_line])
+	# 3. On the rails: a junction reserved by a vehicle that will not move does not hold it.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]), PackedVector2Array([Vector2(640, 500), Vector2(640, 800)])])
+	var probe := _junction_car(0, 300.0, 1, "car", 1)
+	traffic.adopt_network()
+	var line: float = _line_ahead(probe).line
+	_world._cars.erase(probe)
+	probe.free()
+	var parked := _crossing_test_train(Vector2(200.0 + line - 12.0, 150), Vector2(200.0 + line - 12.0, 750))
+	parked.park_at(80.0)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]), PackedVector2Array([Vector2(640, 500), Vector2(640, 800)])])
+	_world._roads.rail_crossings[0].feature.set_process(false)
+	_world._roads.rail_crossings[0].feature.barrier = 1.0
+	var on_rails := _junction_car(0, line, 1, "car", 1)
+	var holder := _junction_car(1, 140.0, -1, "car", 2)
+	traffic.adopt_network()
+	var node: int = _line_ahead(on_rails).node
+	on_rails.stopped = false
+	# Stopped by the child in a turn of its own, it keeps what it reserved.
+	holder.stopped = true
+	var heading := Vector2.from_angle(holder.rotation)
+	var points := PackedVector2Array([holder.position, holder.position + heading * 30.0, holder.position + heading * 60.0, holder.position + heading * 90.0])
+	holder.turn = {"road": 1, "offset": holder.offset - 90.0, "direction": -1, "points": points, "distance": 5.0}
+	holder.turn_curve = Main.RoadCar.curve_from(points)
+	traffic._owners[node] = holder
+	var stood_on: bool = traffic.on_crossing(on_rails)
+	var from: Vector2 = on_rails.position
+	for frame in 10 * 60: traffic.step(1.0 / 60.0)
+	_check(stood_on and on_rails.position.distance_to(from) > 80.0, "A vehicle on the rails takes a junction a stopped vehicle has reserved (on %s, moved %.0f px)" % [str(stood_on), on_rails.position.distance_to(from)])
+	# 4. Retreating with a vehicle behind, after it has stood behind one the child
+	# had stopped: what held it earlier does not keep its patience empty.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	var train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+	var crossing: Dictionary = _world._roads.rail_crossings[0]
+	var port := float(crossing.roads[0].offset)
+	var retreating := _junction_car(0, port, 1, "bus", 1)
+	var behind := _junction_car(0, port - 60.0, 1, "bus", 2)
+	var ahead_car := _junction_car(0, port + 56.0, 1, "car", 3)
+	traffic.adopt_network()
+	crossing.feature.set_process(false)
+	crossing.feature.barrier = 1.0
+	train.park_at(float(crossing.track_offset) - 200.0)
+	retreating.stopped = false
+	behind.stopped = false
+	behind.speed_scale = 0.0
+	ahead_car.stopped = true
+	for frame in 4 * 60: traffic.step(1.0 / 60.0)
+	_world._cars.erase(ahead_car)
+	traffic.forget_car(ahead_car)
+	ahead_car.free()
+	retreating.crossing_retreat = true
+	train.set_stopped(false)
+	train.park_at(float(crossing.track_offset) - 44.0)
+	var backed := false
+	for frame in 15 * 60:
+		train._process(1.0 / 60.0)
+		traffic.step(1.0 / 60.0)
+		if not traffic.on_crossing(retreating):
+			backed = true
+			break
+	_check(backed, "A vehicle retreating with another behind it runs out of patience and leaves the rails, whatever held it before (offset %.0f, port %.0f)" % [retreating.offset, port])
+	# 5. A queue behind a vehicle the child stopped is solid down to its last car,
+	# far beyond the reach of a failed trial; released, it drives on.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1100, 450)]), PackedVector2Array([Vector2(320, 750), Vector2(320, 450)])])
+	var queue: Array[Node2D] = []
+	# Buses, so that nobody overtakes the stopped one.
+	for i in 6: queue.append(_junction_car(0, 500.0 - 66.0 * i, 1, "bus", i + 1))
+	var joiner := _junction_car(1, 100.0, 1, "car", 1)
+	traffic.adopt_network()
+	var join := _line_ahead(joiner)
+	joiner.offset += join.line - joiner.progress
+	traffic.bind_car(joiner)
+	joiner.pose()
+	for vehicle in _world._cars: vehicle.stopped = false
+	queue[0].stopped = true
+	for choice in 30:
+		joiner.choice = choice
+		var plan: Dictionary = traffic._plan(joiner, join.node, traffic._trim(joiner.edge, join.node))
+		if plan.road == 0 and plan.direction == 1: break
+	var tried := false
+	var entered := false
+	for frame in 20 * 60:
+		# It keeps to the exit into the queue instead of taking the other one.
+		joiner.wait_seconds = 0.0
+		traffic.step(1.0 / 60.0)
+		tried = tried or joiner.trying
+		entered = entered or not joiner.turn.is_empty()
+	var length: float = queue[0].position.distance_to(queue[5].position)
+	_check(tried and not entered and length > traffic.CHILD_HOLD_REACH + 50.0, "A vehicle out of patience does not drive into the tail of a queue the child's stop holds (tried %s, entered %s, queue %.0f px)" % [str(tried), str(entered), length])
+	var starts: Array = _world._cars.map(func(v): return v.position)
+	queue[0].stopped = false
+	var moved: Array = starts.map(func(_at): return 0.0)
+	for frame in 10 * 60:
+		traffic.step(1.0 / 60.0)
+		for i in moved.size(): moved[i] = maxf(moved[i], _world._cars[i].position.distance_to(starts[i]))
+	_check(moved.min() > 60.0 and _world._cars.all(func(v): return not v.held), "Once the child lets go the queue and the vehicle beside it drive on and no mark stays (least moved %.0f px)" % moved.min())
+	# 6. Marks left with no stopped vehicle do not keep vehicles solid to each other.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	var center := Vector2(640, 380)
+	var roads: Array = []
+	for i in 3: roads.append(PackedVector2Array([center + Vector2.LEFT.rotated(deg_to_rad(120.0 * i)) * 220.0, center]))
+	_world._roads.replace(roads)
+	var marked: Array[Node2D] = []
+	for i in 3: marked.append(_junction_car(i, 180.0, 1, "bus", i + 1))
+	traffic.adopt_network()
+	for vehicle in marked:
+		vehicle.offset = 220.0 - traffic._trim(vehicle.edge, _line_ahead(vehicle).node) + 12.0
+		traffic.bind_car(vehicle)
+		vehicle.pose()
+		vehicle.stopped = false
+		vehicle.held = true
+	var froms: Array = marked.map(func(v): return v.position)
+	for frame in 18 * 60: traffic.step(1.0 / 60.0)
+	var freed: Array = range(3).map(func(i): return marked[i].position.distance_to(froms[i]))
+	_check(freed.min() > 60.0 and marked.all(func(v): return not v.held), "Vehicles marked with nothing stopped drive past each other again (least moved %.0f px)" % freed.min())
+	# 7. Of two vehicles that have both waited long, only the longer wait takes over.
+	await _fresh()
+	traffic = _world._traffic
+	traffic.set_process(false)
+	traffic.patience_enabled = false
+	_world._roads.replace([PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]), PackedVector2Array([Vector2(640, 500), Vector2(640, 800)])])
+	var pair: Array[Node2D] = [_junction_car(0, 300.0, 1, "car", 1), _junction_car(1, 140.0, -1, "car", 2)]
+	traffic.adopt_network()
+	var junction: int = _line_ahead(pair[0]).node
+	for vehicle in pair:
+		vehicle.offset += vehicle.direction * (_line_ahead(vehicle).line - vehicle.progress)
+		traffic.bind_car(vehicle)
+		vehicle.pose()
+		vehicle.stopped = false
+		vehicle.speed_scale = 0.0
+	for frame in 8 * 60: traffic.step(1.0 / 60.0)
+	# Asked in turn every substep, two equals used to take it from each other.
+	var owner = traffic._owners.get(junction)
+	var other: Node2D = pair[1] if owner == pair[0] else pair[0]
+	var equal: bool = traffic._owned_by_another(other, junction)
+	other.wait_seconds += 1.0
+	var longer: bool = traffic._owned_by_another(other, junction)
+	_check(owner != null and equal and not longer, "Only a vehicle that has waited longer than a standing owner takes its junction over (equal refused %s, longer refused %s)" % [str(equal), str(longer)])
+
+
+## A vehicle on the rails whose body already touches the train it holds: it
+## leaves (whichever way is away from the train) and the train goes on, while no
+## vehicle ever gets to touch a train it did not touch before.
+func _car_touching_held_train() -> void:
+	for side in [-10.0, 10.0]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		var train := _crossing_test_train(Vector2(600, 150), Vector2(600, 750))
+		_world._roads.replace([PackedVector2Array([Vector2(200, 450), Vector2(1000, 450)])])
+		var crossing: Dictionary = _world._roads.rail_crossings[0]
+		var gate: Node2D = crossing.feature
+		gate.set_process(false)
+		gate.barrier = 1.0
+		var port := float(crossing.roads[0].offset)
+		var car := _junction_car(0, port + side, 1, "car", 1)
+		var outside := _junction_car(0, port - 90.0, 1, "car", 2)
+		traffic.adopt_network()
+		car.stopped = false
+		outside.stopped = false
+		# Run the train down the track until it just touches the car on the rails.
+		var head := 180.0
+		train.park_at(head)
+		while traffic._crossing_body_clear(car.position, car.rotation, train, car) and head < 320.0:
+			head += 1.0
+			train.park_at(head)
+		var touching: bool = not traffic._crossing_body_clear(car.position, car.rotation, train, car)
+		var outside_clear: bool = traffic._crossing_body_clear(outside.position, outside.rotation, train, outside)
+		train.set_stopped(false)
+		var left := false
+		var entered := false
+		var train_start: Vector2 = train.cars[0].global_position
+		for frame in 30 * 60:
+			train._process(1.0 / 60.0)
+			traffic.step(1.0 / 60.0)
+			left = left or not traffic.on_crossing(car)
+			entered = entered or not traffic._crossing_body_clear(outside.position, outside.rotation, train, outside)
+			if left and train.cars[0].global_position.distance_to(train_start) > 100.0: break
+		var went: float = train.cars[0].global_position.distance_to(train_start)
+		_check(touching and left and went > 100.0, "A vehicle touching the held train leaves the rails and the train goes on (side %d, touching %s, left %s, train %.0f px)" % [int(side), touching, left, went])
+		_check(outside_clear and not entered, "A vehicle not touching the train never drives into it (side %d)" % int(side))
+		# Alongside a standing train the distance wavers as the road runs on: a
+		# vehicle touching it may graze along, not deeper. Beside a moving one it
+		# gets no nearer; one apart from either stays out.
+		var wagon: Node2D = train.cars[0]
+		var along := Vector2.from_angle(wagon.global_rotation)
+		var out := along.orthogonal()
+		var yaw: float = wagon.global_rotation
+		var beside: Vector2 = wagon.global_position + out * 20.0
+		train._speed = 50.0
+		_check(not traffic._crossing_body_clear(wagon.global_position + out * 19.8 + along * 4.0, yaw, train, car, beside, yaw), "A vehicle touching a moving train gets no nearer (side %d)" % int(side))
+		train._speed = 0.0
+		_check(traffic._crossing_body_clear(wagon.global_position + out * 19.8 + along * 4.0, yaw, train, car, beside, yaw) and not traffic._crossing_body_clear(wagon.global_position + out * 15.0, yaw, train, car, beside, yaw), "A vehicle touching a standing train grazes along it, never deep into it (side %d)" % int(side))
+		_check(not traffic._crossing_body_clear(wagon.global_position + out * 23.5, yaw, train, car, wagon.global_position + out * 24.5, yaw), "A vehicle apart from a train cannot move into touching it (side %d)" % int(side))
+
+
+## A car on a STOP road stands short of its line, held there by the body of a
+## bus that owns the junction. Its STOP cannot count, so it does not wait for a
+## rule: the two must not lock.
+func _stop_held_short_by_a_vehicle() -> void:
+	for angle in [-100.0, -110.0]:
+		await _fresh()
+		var traffic = _world._traffic
+		traffic.set_process(false)
+		var junction := Vector2(640, 500)
+		var side := junction + Vector2.LEFT.rotated(deg_to_rad(angle)) * 300.0
+		_world._roads.replace([PackedVector2Array([Vector2(200, 500), Vector2(1000, 500)]), PackedVector2Array([junction, side])])
+		traffic.adopt_network()
+		var network = _world._roads.network
+		var node := -1
+		for i in network.nodes.size():
+			if network.nodes[i].position.distance_to(junction) < 0.5: node = i
+		_world._roads.apply_sign(node, "stop")
+		var trim := [0.0, 0.0]
+		for i in network.edges.size():
+			var edge: Dictionary = network.edges[i]
+			if edge.to == node or edge.from == node: trim[edge.road] = traffic._trim(i, node)
+		# The bus stands 28 px over its line, the car 1.5 px short of its own.
+		var bus := _junction_car(0, 440.0 - trim[0] + 28.0, 1, "bus", 2)
+		var car := _junction_car(1, trim[1] + 1.5, -1, "car", 1)
+		car.stopped = false
+		bus.stopped = false
+		traffic.adopt_network()
+		var drive := _drive_pair(car, bus, 15.0)
+		_check(drive.moved[0] > 80.0 and drive.moved[1] > 80.0, "A car held short of its STOP line by the bus that owns the junction does not lock with it (arm %.0f, moved %.0f and %.0f px)" % [angle, drive.moved[0], drive.moved[1]])
 
 
 func _multi_vehicle_junction_stall() -> void:
@@ -2058,25 +1862,24 @@ func _multi_vehicle_junction_stall() -> void:
 		var trim: float = float(_world._roads.network.edges[owner.edge].length) - owner.progress
 		owner.plan = traffic._plan(owner, node, trim, 2)
 		traffic._owners[node] = owner
-		owner.held_node = node
 		var start: Vector2 = owner.position
 		var first_start: Vector2 = first.position
 		var second_start: Vector2 = second.position
 		first.stopped = stopped_waiter
 		_check(not traffic._maneuver_clear(owner, owner.plan) and traffic._blocks_plan(owner, first) and traffic._blocks_plan(owner, second), "Two buses obstruct the reserved turn")
-		var both_wait_for_owner := false
+		var owner_impatient := false
 		var separated := false
 		for frame in 12 * 60:
 			traffic.step(1.0 / 60.0)
-			both_wait_for_owner = both_wait_for_owner or (traffic._block_target.get(first) == owner and traffic._block_target.get(second) == owner)
-			if owner.position.distance_to(start) > 85.0 and first.position.distance_to(first_start) > 25.0 and second.position.distance_to(second_start) > 25.0 and traffic._pass_pairs.is_empty():
+			owner_impatient = owner_impatient or owner.impatient
+			if owner.position.distance_to(start) > 85.0 and first.position.distance_to(first_start) > 25.0 and second.position.distance_to(second_start) > 25.0 and not owner.impatient and not first.impatient and not second.impatient:
 				separated = true
 				break
 		if stopped_waiter:
-			_check(traffic.pass_through_count == 0 and first.position.is_equal_approx(first_start), "A bus stopped by the player rules out junction pass-through")
+			_check(not owner_impatient and first.position.is_equal_approx(first_start), "A bus stopped by the player rules out owner impatience")
 		else:
-			_check(both_wait_for_owner, "Both blockers wait for the owner")
-			_check(separated and traffic.pass_through_capped_count == 0, "The owner and both waiters clear the multi-vehicle stall without a timeout")
+			_check(owner_impatient, "Owner blocked by several vehicles becomes impatient and leaves")
+			_check(separated, "The owner and both waiters clear the multi-vehicle stall cleanly")
 
 
 func _turn_beside_crossing_queue() -> void:
@@ -2103,7 +1906,6 @@ func _turn_beside_crossing_queue() -> void:
 	turning.pose()
 	var side_road: Dictionary = network.nodes[node].ports.filter(func(port): return network.edges[port.edge].road == 1)[0]
 	turning.plan = traffic._plan(turning, node, trim, -1, 1.0, side_road)
-	turning.held_node = node
 	traffic._owners[node] = turning
 	var gate: Node2D = block.crossings[0].feature
 	gate.set_process(false)
@@ -2112,7 +1914,7 @@ func _turn_beside_crossing_queue() -> void:
 	gate.barrier = 0.0
 	_check(not traffic._block_exit_clear(block, 1, turning) and traffic._maneuver_clear(turning, turning.plan), "The incoming road's exit is queued and the turn onto the side road is clear")
 	for frame in 2 * 60: traffic.step(1.0 / 60.0)
-	_check(turning.road == 1 and queue.stopped and traffic.pass_through_count == 0, "The vehicle can turn away from the queued crossing and keeps normal spacing")
+	_check(turning.road == 1 and queue.stopped and traffic.patience_count == 0, "The vehicle can turn away from the queued crossing and keeps normal spacing")
 
 
 func _crossing_pair_closure() -> void:
@@ -2136,23 +1938,18 @@ func _crossing_pair_closure() -> void:
 		train.park_at(float(crossing.track_offset) - 200.01)
 		var vehicles: Array[Node2D] = [bus, car]
 		for vehicle in vehicles: vehicle.stopped = false
-		var reciprocal := false
 		var armed := false
 		var closed_with_car := false
 		var outsider_entry := false
-		var outsider_excused := false
 		var body_clear := true
 		var was_on_rails: bool = traffic._occupies(car, crossing)
 		var cleared := false
 		var passed := false
-		var closed_pair_safely := false
-		var was_paired := false
+		var separated := false
 		var moved := [0.0, 0.0]
 		var dt := 1.0 / 60.0
 		for frame in 30 * 60:
-			if traffic._block_target.get(car) == bus and traffic._block_target.get(bus) == car:
-				reciprocal = true
-			if not armed and ((close_before_pair and reciprocal) or (not close_before_pair and not traffic._pass_pairs.is_empty())):
+			if not armed and ((close_before_pair and car.wait_seconds >= 1.5) or (not close_before_pair and (car.impatient or bus.impatient))):
 				armed = true
 				train.set_stopped(false)
 			train._process(dt)
@@ -2166,18 +1963,14 @@ func _crossing_pair_closure() -> void:
 			traffic.step(dt)
 			for i in vehicles.size(): moved[i] += vehicles[i].position.distance_to(positions[i])
 			if closed and bus_was_out and traffic._occupies(bus, crossing): outsider_entry = true
-			if closed and bus_was_out and traffic._occupies(car, crossing) and traffic._pass_excused(bus, car): outsider_excused = true
-			if was_paired and traffic._pass_pairs.is_empty():
-				closed_pair_safely = traffic._car_gap(car.position, car.rotation, bus, car) >= traffic.GAP
-			was_paired = not traffic._pass_pairs.is_empty()
 			cleared = cleared or (closed_with_car and not traffic._occupies(car, crossing))
 			passed = cleared and train._head > float(crossing.track_offset) + 72.0
-			if passed and moved[0] > 45.0 and moved[1] > 45.0 and traffic._pass_pairs.is_empty(): break
+			separated = traffic._car_gap(car.position, car.rotation, bus, car) >= traffic.GAP and not car.impatient and not bus.impatient
+			if passed and moved[0] > 45.0 and moved[1] > 45.0 and separated: break
 		var phase := "before" if close_before_pair else "after"
-		_check(was_on_rails and reciprocal and armed and closed_with_car, "Crossing closes %s the pair opens with one car already on the rails" % phase)
-		_check(not outsider_entry and not outsider_excused and body_clear, "Closing %s pair opening keeps the outsider out and train bodies clear (entry %s, exemption %s, clearance %s)" % [phase, outsider_entry, outsider_excused, body_clear])
-		_check(cleared and passed and moved[0] > 45.0 and moved[1] > 45.0, "Both vehicles get moving and then the train passes when the crossing closes %s pair opening" % phase)
-		_check(closed_pair_safely and traffic.pass_through_capped_count == 0, "Pair separates without a timeout when the crossing closes %s pair opening" % phase)
+		_check(was_on_rails and armed and closed_with_car, "Crossing closes %s impatience with one car already on the rails" % phase)
+		_check(not outsider_entry and body_clear, "Closing %s impatience keeps the outsider out and train bodies clear (entry %s, clearance %s)" % [phase, outsider_entry, body_clear])
+		_check(cleared and passed and moved[0] > 45.0 and moved[1] > 45.0 and separated, "Both vehicles get moving, separate and the train passes when the crossing closes %s impatience" % phase)
 
 
 func _train_hold_between_crossings() -> void:
@@ -2551,15 +2344,14 @@ func _crossing_test_train(start: Vector2, finish: Vector2, wagons := 0) -> Node2
 
 ## Drives two vehicles for `seconds` and reports how far each went, the smallest capsule gap
 ## between them, the longest single step and how long both had stood still at the end.
-func _drive_pair(first: Node2D, second: Node2D, seconds: float, inspect_pair := false) -> Dictionary:
+## `overlap` collects, across calls, how long the bodies stay inside each other
+## (`current`, `longest`) and the frames of that with neither vehicle impatient.
+func _drive_pair(first: Node2D, second: Node2D, seconds: float, overlap := {}) -> Dictionary:
 	var moved := [0.0, 0.0]
 	var last := [first.position, second.position]
 	var still := [0.0, 0.0]
 	var smallest_gap := INF
 	var largest_step := 0.0
-	var reciprocal := false
-	var separated := false
-	var was_active := false
 	var traffic = _world._traffic
 	for frame in roundi(seconds * 60.0):
 		traffic.step(1.0 / 60.0)
@@ -2572,11 +2364,13 @@ func _drive_pair(first: Node2D, second: Node2D, seconds: float, inspect_pair := 
 			still[i] = still[i] + 1.0 / 60.0 if step < 0.001 else 0.0
 		var gap: float = traffic._car_gap(first.position, first.rotation, second, first)
 		smallest_gap = minf(smallest_gap, gap)
-		if inspect_pair:
-			reciprocal = reciprocal or (traffic._block_target.get(first) == second and traffic._block_target.get(second) == first)
-			if was_active and traffic._pass_pairs.is_empty(): separated = gap >= traffic.GAP
-			was_active = not traffic._pass_pairs.is_empty()
-	return {"moved": moved, "smallest_gap": smallest_gap, "largest_step": largest_step, "still_at_end": minf(still[0], still[1]), "max_still_at_end": maxf(still[0], still[1]), "reciprocal": reciprocal, "separated": separated}
+		if gap < HAIRPIN_BODY_FLOOR:
+			overlap.current = overlap.get("current", 0.0) + 1.0 / 60.0
+			overlap.longest = maxf(overlap.get("longest", 0.0), overlap.current)
+			if not first.impatient and not second.impatient: overlap.unexplained = overlap.get("unexplained", 0) + 1
+		else:
+			overlap.current = 0.0
+	return {"moved": moved, "smallest_gap": smallest_gap, "largest_step": largest_step, "still_at_end": minf(still[0], still[1]), "max_still_at_end": maxf(still[0], still[1])}
 
 
 ## Town seed 202612083 (`road_deadlock`): a child stopped a car just past a dead end, and the next car
@@ -3123,9 +2917,8 @@ func _stopped_car_chain() -> void:
 	var watch := Watch.new()
 	var codes := _watched_traffic(watch, 40.0)
 	var held: Dictionary = watch._held_set(_world)
-	_check(cars[1].turn.is_empty() and cars[1].direction == 1 and blocked.wait_seconds > Watch.DEADLOCK_LIMIT, "A car waits at the dead end behind a car queued at a stopped car (waited %.1f s)" % blocked.wait_seconds)
-	_check(held.has(cars[1]) and held.has(blocked) and held.has(cars[3]) and held.has(cars[4]), "Every car of the queue and turn chain is held by the stopped car")
-	_check(codes.is_empty(), "Waiting through a chain of queues at a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	_check(codes.is_empty(), "Waiting through a chain at a stopped car is not a deadlock or a stall (%s)" % [codes.keys()])
+	_check(held.has(cars[1]) and held.has(cars[2]) and held.has(cars[3]) and held.has(cars[4]), "Every waiting car of the stopped-car chain is held by the stopped car")
 	# The same traffic judged again gives the same answer and leaves every car and junction as it was.
 	var before := _traffic_state()
 	var counters: Dictionary = Watch.Stats.snapshot()
@@ -3217,9 +3010,8 @@ func _real_deadlock_near_stop() -> void:
 		var codes := _watched_traffic(watch, 40.0)
 		var held: Dictionary = watch._held_set(_world)
 		var label: String = {"": "with no stopped car", "near": "with a stopped car close by", "behind": "with a stopped car and its queue right behind it"}[stopped_near]
-		_check(jam.all(func(car): return car.wait_seconds > Watch.DEADLOCK_LIMIT and not held.has(car)), "The corner jam %s holds its three vehicles and none is excused" % label)
-		_check(codes.has("road_deadlock"), "The corner jam %s is reported as a deadlock (%s)" % [label, codes.keys()])
-		if queued != null: _check(held.has(queued), "The car queued behind the stopped car next to the jam is held by the child")
+		_check(codes.is_empty() and jam.all(func(car): return car.wait_seconds < Watch.DEADLOCK_LIMIT), "With patience enabled the former corner deadlock %s escapes instead of stalling (%s)" % [label, codes.keys()])
+		if queued != null: _check(held.has(queued), "The car queued behind the stopped car next to the corner junction is held by the child")
 
 
 func _has_code(issues: Array, code: String) -> bool:

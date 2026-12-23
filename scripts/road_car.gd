@@ -47,9 +47,20 @@ var lane_mix := 1.0
 var lane_yaw := 0.0
 var turn_curve: Curve2D
 var plan: Dictionary = {}
-var held_node := -1
 var waiting := false
 var wait_seconds := 0.0
+## Patience rule (never saved): whether the car drives through other vehicles and
+## their junction reservations until it is clear (never through a stopped or
+## boarding one, or one the child's stop holds), and seconds waited or elapsed.
+var impatient := false
+var patience_wait := 0.0
+## Where the car last got somewhere, the time since it was last looked at, whether
+## its patience is on trial and whether the child's stop holds it (never saved,
+## see RoadTraffic._weigh_patience).
+var patience_from := Vector2.INF
+var patience_clock := 0.0
+var trying := false
+var held := false
 ## Right of way at a junction (never saved): traffic time when the car, first in
 ## its lane, started giving way to a car from the right (-1 when it does not), and
 ## whether the car is held there by the junction rules.
@@ -163,10 +174,15 @@ func restore_motion(state: Dictionary) -> void:
 	pass_leader = null
 	lane_mix = 1.0
 	lane_yaw = 0.0
-	held_node = -1
 	speed = 0
 	waiting = false
 	wait_seconds = 0
+	impatient = false
+	patience_wait = 0.0
+	patience_from = Vector2.INF
+	patience_clock = 0.0
+	trying = false
+	held = false
 	priority_since = -1.0
 	won_since = -1.0
 	junction_held = false

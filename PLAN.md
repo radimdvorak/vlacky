@@ -140,12 +140,12 @@ Gradually, try each step before the next:
 
 ### Mutual-block recovery follow-ups
 
-- **Off-road sidestep**. Let the yielder pull over during a mutual block where a verge is clear of buildings and figures. Keep the existing recovery on bridges.
-- **Separation distance**. Base `_pair_clear_reach` on the lane geometry. Its heading projection can underestimate parallel clearance or overestimate it where lanes diverge. Test that the pair separates and both vehicles respect a nearby closed crossing.
-- **Device verification**. Recheck cab P95 on Galaxy Tab A7 and Moto G73. The earlier Tab A7 run measured 39.97 ms with the hairpin fix and 41.03 ms on its baseline.
-- **Overlap of oncoming vehicles in tight bends**. The `_oncoming` spacing exception lets bodies overlap for a few seconds, and a turn may start from that overlap (up to about 3 s with both vehicles standing). It clears by itself. Free-flowing traffic reaches it more often than jammed traffic did. Idea: check the first turn step before committing a turn from an inherited overlap. A veto on overlapping turn endpoints was tried and left one start permanently stuck, so revalidate with random starts.
-- **Blocked retreat from a crossing**. A vehicle on the rails backs away from a held train (`crossing_retreat`), the car behind it owns the junction and waits for that vehicle to move, and the train waits for both. Retreating vehicles are excluded from block edges and passes, so nothing resolves it. Seen in 1 of 24 further random starts of a dense bus world; the same start also jams without this fix, in a different state. Idea: let a retreat that has been refused for a few seconds by a vehicle waiting on it open a one-way pass, with the train still held.
-- **Linked zebra on a hairpin**. Add a full mutual-block scene with a red linked zebra. The existing `play_roads` case covers queue release after green.
+- **Device verification**. Galaxy Tab A7, stress cab, A/B/B/A on 2026-12-23: P95 40.68 ms with the patience rule against 40.61 ms before it, so both are just over the 40 ms limit. Bring the cab back under it (candidate: evaluate signal demand less often). Moto G73 is not measured.
+- **Overlap of oncoming vehicles in tight bends**. The `_oncoming` spacing exception lets bodies overlap briefly, and a turn may start from that overlap. It clears by itself; revalidate if tight-bend overlaps feel frequent in play.
+- **Linked zebra on a hairpin**. Add a full patience-recovery scene with a red linked zebra. The existing `play_roads` case covers queue release after green.
+- **Long overlaps while passing**. A passing vehicle must still complete its STOP, so it can stand inside a vehicle waiting at the same line, and a bus crawls slowly through a tight bend: up to 5.5 s on 24 measured starts and 3.6 s in the `hairpin_bus_car_lanes` scene; most are under 3 s. Two impatient vehicles going the same way can also travel on top of each other until their ways part (21 s once in 146 starts); looks only.
+- **Trains and turning vehicles**. A vehicle turning beside the track is held by neither the gates nor the train, so their bodies can touch. This predates the patience rule and happens about as often as before it: 233 episodes against 231 on 24 measured starts.
+- **Cars placed right in front of a held train**. Two cars put on the rails just before a train that is held from the first frame can shuffle back and forth there for good (one measured start; it also jams without the patience rule). Accepted, no rule for it.
 
 ## Trucks and crates
 

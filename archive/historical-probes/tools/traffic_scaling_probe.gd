@@ -262,7 +262,7 @@ func _state_hash() -> String:
 	var state: Array = []
 	for car in cars:
 		state.append([car.position, car.rotation, car.speed, car.road, car.offset, car.direction, car.edge, car.progress, car.turn.get("distance", -1.0), car.turn.get("road", -1), car.plan.get("road", -1),
-			car.choice, car.waiting, car.wait_seconds, car.stopped, car.pass_phase, car.lane_mix, car.crossing_retreat, car.held_node, car.dwell_remaining, car.lane_yaw])
+			car.choice, car.waiting, car.wait_seconds, car.stopped, car.pass_phase, car.lane_mix, car.crossing_retreat, car.dwell_remaining, car.lane_yaw])
 	var owners: Array = []
 	for node in traffic._owners: owners.append([node, cars.find(traffic._owners[node])])
 	owners.sort()
