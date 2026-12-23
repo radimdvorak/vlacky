@@ -287,7 +287,8 @@ func _ready() -> void:
 	_cab_picker.selected.connect(_select_cab)
 	_cab_picker.drive_requested.connect(_drive_vehicle)
 	_cab_picker.opened_changed.connect(func(_opened):
-		cancel_input(false))
+		cancel_input(false)
+		_sync_quit_on_go_back())
 	_controls.add_child(_cab_picker)
 	_driving_hud = DrivingHUD.new()
 	_driving_hud.horn_requested.connect(_free_drive_horn)
@@ -974,6 +975,7 @@ func _close_env_panel() -> void:
 	_env_panel.hide()
 	_env_button.chosen = false
 	_env_button.queue_redraw()
+	_sync_quit_on_go_back()
 
 
 func _env_now_pressed() -> void:

@@ -20,7 +20,7 @@ func _process(delta: float) -> void:
 	var elapsed := _clock
 	_clock = 0.0
 	_busy_figures = _busy_figures.filter(func(item) -> bool: return is_instance_valid(item) and item.is_moving())
-	if world.simulation_paused or _busy():
+	if world.simulation_paused or _busy() or _driving():
 		_lying.clear()
 		return
 	var live: Dictionary = {}
@@ -37,6 +37,13 @@ func _process(delta: float) -> void:
 
 func _busy() -> bool:
 	return world.is_editing()
+
+
+## While the child drives a toy car, no background pickup may capture history
+## (that would end the drive mid-hold): the crate simply waits, calmly, and
+## the pickup happens after the handback instead.
+func _driving() -> bool:
+	return world != null and world.has_method("is_free_drive_active") and world.is_free_drive_active()
 
 
 ## A crate with a harvest that lies on a platform. On the meadow it is left alone, so that
@@ -78,9 +85,10 @@ func _take(figure, crate) -> void:
 	_busy_figures.erase(figure)
 	if not is_instance_valid(figure) or not is_instance_valid(crate): return
 	if crate not in world._cargo or crate.get_parent() != figure.get_parent(): return
-	# The child began something while the figure walked: leave the crate and do not
-	# touch the history of that action; the figure tries again later.
-	if _busy(): return
+	# The child began something (or started driving) while the figure walked:
+	# leave the crate and do not touch the history of that action; the figure
+	# tries again later.
+	if _busy() or _driving(): return
 	# Taking the crate is a change of the world, so that Zpět brings it back.
 	world._action_before = world._capture_history_state() if world.record_object_history else {}
 	world._cargo.erase(crate)

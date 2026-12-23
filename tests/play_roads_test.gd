@@ -4740,7 +4740,7 @@ func _free_drive_stage1() -> void:
 	_world._traffic.adopt_network()
 	# Transient Chase preference: with persistence on, entering Free Drive
 	# must not overwrite the saved chase choice on disk.
-	var chase_path := OS.get_environment("TEMP") + "/vlacky-freedrive-chase.cfg"
+	var chase_path := "%s/vlacky-freedrive-chase-%d-%d.cfg" % [OS.get_environment("TEMP"), OS.get_process_id(), Time.get_ticks_msec()]
 	DirAccess.remove_absolute(chase_path)
 	_check(Main.GraphicsSettings.save_chase(chase_path, false) == OK, "Chase fixture writes the saved preference")
 	_world.graphics_settings_path = chase_path
@@ -4749,8 +4749,11 @@ func _free_drive_stage1() -> void:
 	var start_ok: bool = _world.request_free_drive_start(driven.get_instance_id())
 	_check(_world.chase_camera and Main.GraphicsSettings.load_chase(chase_path) == false, "Entering Free Drive switches Chase in memory only; the saved preference on disk stays untouched")
 	_world.set_chase_camera(false)
-	_check(Main.GraphicsSettings.load_chase(chase_path) == false, "Toggling the camera mid-drive does not persist either")
+	_world.set_chase_camera(true)
+	_check(_world.chase_camera and Main.GraphicsSettings.load_chase(chase_path) == false, "Toggling the camera mid-drive to the other value does not persist either")
 	_world.persistence_enabled = false
+	DirAccess.remove_absolute(chase_path)
+	_check(not FileAccess.file_exists(chase_path), "Chase fixture file is cleaned up")
 	_check(start_ok and driven.free_drive and driven.road == -1 and driven.edge == -1 and driven.stopped and driven in _world._cars and driven.kind == "car" and not driven.last_road_state.is_empty(), "Free Drive start detaches the same car node (road -1, still in road_cars, road pose saved)")
 	_check(not _world.request_free_drive_start(999999), "Free Drive start refuses an unknown vehicle")
 	_check(is_nan(_world.world_state.read_heading_ahead(driven.get_instance_id(), 0.4)), "Free Drive heading ahead reports NAN (3D camera follows the live toy heading)")
@@ -4987,6 +4990,41 @@ func _free_drive_stage1() -> void:
 	_check(_world._season == season_before and season_car.road >= 0 and not season_car.free_drive, "Season Undo restores the bound car, never the detached pose")
 	_world._redo_last_action()
 	_check(_world._season == season_target and season_car.road >= 0, "Season Redo keeps the bound car on the lane")
+	# --- Background produce pickup waits out the drive -----------------------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(600, 320)])
+	var produce_station = _world._station
+	var takers = _world._takers
+	takers.set_process(false)
+	_world._action_before = _world._capture_history_state()
+	var crate := Main.Cargo.new()
+	crate.produce = "apple"
+	produce_station.add_child(crate)
+	crate.place(produce_station, Vector2(-100, -52), false)
+	_world._cargo.append(crate)
+	_world._commit_object_action()
+	_world._action_before = {}
+	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
+	var driven_far := _junction_car(0, 1400.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	_check(_world.request_free_drive_start(driven_far.get_instance_id()), "Produce fixture: Free Drive starts beside the station scene")
+	drive.gas_held = true
+	_fd_steps(drive, 10)
+	var depth_before_pickup := _world._history.size()
+	for i in 10: takers._process(0.5)
+	Support.advance_animations(self, 2.0)
+	_check(_world.is_free_drive_active() and drive.gas_held and crate.visible and crate in _world._cargo, "An NPC arriving at a produce crate during Free Drive does not end the session; the crate waits")
+	_check(_world._history.size() == depth_before_pickup, "No history entry is written while the drive is active")
+	drive.gas_held = false
+	_world.request_free_drive_stop(false)
+	for i in 12: takers._process(0.5)
+	Support.advance_animations(self, 4.0)
+	_check(not crate.visible and crate not in _world._cargo, "The pickup proceeds calmly after the handback")
 	# --- Meadow parking, Play return, save/load ------------------------------
 	await _fresh()
 	_world._traffic.set_process(false)

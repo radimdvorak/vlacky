@@ -471,6 +471,7 @@ func _cab_heading_checks(view: ViewMode) -> void:
 func _free_key_event(code: Key, pressed: bool) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = code
+	event.keycode = code
 	event.pressed = pressed
 	root.push_input(event, true)
 
@@ -792,6 +793,47 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(not _world.is_free_drive_active() and car.free_drive == false, "Back with no popovers open exits Free Drive directly")
 	await _settle()
 	_check(quit_on_go_back, "Android Back ownership releases after the drive ends")
+	# Dismissing popovers outside Free Drive also releases Back ownership:
+	# the fleet shelf via its x, Escape and an outside tap, and the
+	# Environment popover via an outside tap and via opening the shelf.
+	view._toggle_cab_picker()
+	await process_frame
+	_check(view._cab_picker.opened and not quit_on_go_back, "The fleet shelf alone claims Back while open")
+	_tap(view._cab_picker._close.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with x releases Back ownership")
+	view._toggle_cab_picker()
+	await process_frame
+	_free_key_event(KEY_ESCAPE, true)
+	_free_key_event(KEY_ESCAPE, false)
+	await process_frame
+	await process_frame
+	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with Escape releases Back ownership")
+	view._toggle_cab_picker()
+	await process_frame
+	_tap(Vector2(1200, 650))
+	await process_frame
+	await process_frame
+	_check(not view._cab_picker.opened and quit_on_go_back, "Dismissing the fleet shelf with an outside tap releases Back ownership")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(view._env_open and not quit_on_go_back, "The Environment popover alone claims Back while open")
+	_tap(Vector2(640, 180))
+	await process_frame
+	await process_frame
+	_check(not view._env_open and quit_on_go_back, "Dismissing Environment with an outside tap releases Back ownership")
+	_tap(view._env_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	view._toggle_cab_picker()
+	await process_frame
+	_check(not view._env_open and view._cab_picker.opened and not quit_on_go_back, "Opening the shelf closes Environment; Back stays claimed by the shelf")
+	_tap(view._cab_picker._close.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(not view._cab_picker.opened and quit_on_go_back, "Closing the shelf after Environment releases Back ownership")
 	# Restore the state the following checks expect (cab on the locomotive).
 	if loco_id != 0: view.set_mode(ViewMode.CAB, loco_id)
 	await _settle()
