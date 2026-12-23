@@ -220,7 +220,7 @@ func close() -> void:
 var _panel_top_limit := -1.0
 
 
-func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float, panel_top_limit := -1.0) -> void:
+func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float, panel_top_limit := -1.0, below_anchor := false) -> void:
 	_viewport_size = viewport_size
 	size = viewport_size
 	_anchor = anchor
@@ -234,8 +234,10 @@ func layout(viewport_size: Vector2, anchor: Rect2, ui_scale: float, panel_top_li
 	_grid.columns = maxi(1, mini(4, floori((width - 32 * ui_scale) / (96 * ui_scale))))
 	var rows := ceili(float(maxi(1, _buttons.size())) / _grid.columns)
 	var limit_y := anchor.position.y if panel_top_limit < 0.0 else panel_top_limit
-	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, limit_y - 84 * ui_scale))
-	_panel.position = Vector2((viewport_size.x - width) * 0.5, maxf(8.0 * ui_scale, limit_y - height - 12 * ui_scale))
+	# Free Drive moves the pill to the top-left; its shelf then opens below
+	# that row instead of above an anchor at the screen bottom.
+	var height := minf((64 + rows * 84) * ui_scale, minf(300 * ui_scale, (viewport_size.y - anchor.end.y - 24 * ui_scale) if below_anchor else (limit_y - 84 * ui_scale)))
+	_panel.position = Vector2((viewport_size.x - width) * 0.5, (anchor.end.y + 12 * ui_scale) if below_anchor else maxf(8.0 * ui_scale, limit_y - height - 12 * ui_scale))
 	_panel.size = Vector2(maxf(1, width), maxf(1, height))
 	_plate.set_corner_radius_all(roundi(16 * ui_scale))
 	_plate.set_content_margin_all(12 * ui_scale)
@@ -415,6 +417,7 @@ class ToyButton extends Button:
 			Icons.SLOWER: Icons.draw_turtle_icon(self, center, size.y * 0.34, ink, dark)
 			Icons.FASTER: Icons.draw_hare_icon(self, center, size.y * 0.34, ink, dark)
 			Icons.AUTO_DRIVE: Icons.draw_auto_loop_icon(self, center, size.y * 0.34, ink, chosen, dark)
+			Icons.STEERING_WHEEL: Icons.draw_steering_wheel_icon(self, center, size.y * 0.36, ink, chosen, dark)
 			Icons.ENVIRONMENT:
 				var inset := size.y * 0.12
 				Icons.draw_now_window_scaled(self, Rect2(Vector2(inset, inset), size - Vector2.ONE * inset * 2.0), env_season, env_phase, env_moon_phase, env_moon_waxing, ink)

@@ -13,6 +13,7 @@ const CelestialAtlasPanel := preload("res://scripts/view3d/celestial_atlas_panel
 const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
+const DrivingHUD := preload("res://scripts/view3d/driving_hud.gd")
 const MAP := 0
 const LANDSCAPE := 1
 const CAB := 2
@@ -105,6 +106,12 @@ var _turn_button: Button
 var _slower_button: Button
 var _faster_button: Button
 var _auto_button: Button
+## Free Drive entry (ordinary cars only, right after the speed buttons).
+var _wheel_button: Button
+## Toy-car driving HUD while a Free Drive session is active.
+var _driving_hud
+var _free_drive_shown := false
+var _free_keys: Dictionary = {}
 ## Quick switch between the bird's-eye view and the cab, big and always at the bottom.
 var _bird_button: Button
 var _cab_button: Button
@@ -270,6 +277,7 @@ func _ready() -> void:
 	_slower_button = _toy_button(Icons.SLOWER, "Pomaleji", _change_speed.bind(-1))
 	_faster_button = _toy_button(Icons.FASTER, "Rychleji", _change_speed.bind(1))
 	_auto_button = _toy_button(Icons.AUTO_DRIVE, "Jede sám", _toggle_auto)
+	_wheel_button = _toy_button(Icons.STEERING_WHEEL, "Volant – jezdit sám", _toggle_free_drive)
 	_bird_button = _toy_button(Icons.VIEW_LANDSCAPE, "Ptačí pohled", func(): set_mode(LANDSCAPE))
 	_bird_button.plate_visible = false
 	_cab_button = _toy_button(Icons.VIEW_CAB, "Sledovat zblízka", _open_cab)
@@ -281,6 +289,11 @@ func _ready() -> void:
 	_cab_picker.opened_changed.connect(func(_opened):
 		cancel_input(false))
 	_controls.add_child(_cab_picker)
+	_driving_hud = DrivingHUD.new()
+	_driving_hud.horn_requested.connect(_free_drive_horn)
+	_driving_hud.exit_requested.connect(func(): world.request_free_drive_stop(false))
+	_controls.add_child(_driving_hud)
+	_driving_hud.visible = false
 	_notice = PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.13, 0.23, 0.21, 0.94)
@@ -328,6 +341,7 @@ func _ready() -> void:
 	_slower_button.hide()
 	_faster_button.hide()
 	_auto_button.hide()
+	_wheel_button.hide()
 	_bird_button.hide()
 	_cab_button.hide()
 	_explorer = SkyExplorer.new(self)
@@ -376,6 +390,8 @@ func input_state_snapshot() -> Dictionary:
 		"sky_date_bar_pointer": int(bar_snap.get("pointer", -2)),
 		"sky_date_bar_scrubbing": bool(bar_snap.get("scrubbing", false)),
 		"atlas_open": _atlas_open(),
+		"free_active": _free_drive_active(),
+		"free_drive": _driving_hud.snapshot() if _driving_hud != null else {},
 		"drag_mouse": _drag_mouse,
 		"touches": _touches.duplicate(),
 	}
@@ -488,6 +504,10 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 		# show 3D only after its first frames have compiled their shaders.
 		_prepare(value, vehicle_id)
 		return
+	# Leaving the cab (or switching its subject) hands the toy car back; a
+	# same-subject rebuild keeps the session (its inputs were cleared).
+	if _free_drive_active() and (value != CAB or (vehicle_id != 0 and vehicle_id != subject_id)):
+		world.request_free_drive_stop(false)
 	var before_mode := mode
 	var before_subject := subject_id
 	if value == CAB:
@@ -749,9 +769,11 @@ func _refresh_cab_picker() -> void:
 		_cab_button.is_figure = false
 		_cab_button.icon_name = Icons.VIEW_CAB
 	_sync_env_preview()
-	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button]:
+	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button]:
 		button.dark = world._appearance.dark
 		button.queue_redraw()
+	_wheel_button.chosen = _free_drive_active()
+	if _driving_hud != null: _driving_hud.set_dark(bool(world._appearance.dark))
 	_auto_button.chosen = world.vehicle_auto_state(subject_id) == 1
 	_auto_button.visible = _slower_button.visible and world.vehicle_auto_state(subject_id) >= 0
 	# At either end of the range the speed button fades.
@@ -989,6 +1011,8 @@ func _clear_local_input() -> void:
 	_tap_snapshot.clear()
 	_hud_pointer = -2
 	_hud_button = null
+	_free_keys.clear()
+	if _driving_hud != null: _driving_hud.cancel_all()
 	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.cancel_pointer()
 
@@ -1098,8 +1122,9 @@ func begin_camera_override() -> Dictionary:
 	_claim_quit_on_go_back()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
-	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _env_button]:
+	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button]:
 		if button != null: button.hide()
+	_sync_free_drive_hud()
 	# The pill capsule backdrop belongs to the 3D HUD row: it must
 	# not linger behind the override (Planetarium/Telescope) until
 	# the next resize.
@@ -1131,6 +1156,7 @@ func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
 	# the mode directly; _resize re-shows the other buttons, not this one.
 	_look_reset.visible = mode == CAB
 	_refresh_cab_picker()
+	_sync_free_drive_hud()
 	_resize()
 	if restore_camera:
 		_update_env_panel(0.0)
@@ -1232,6 +1258,77 @@ func _toggle_auto() -> void:
 	_refresh_cab_picker()
 
 
+## Whether a Free Drive session is running in the simulation (the HUD and
+## the moved top-left pill follow it; toggling Chase/Cab never ends it).
+func _free_drive_active() -> bool:
+	return world != null and world.has_method("is_free_drive_active") and world.is_free_drive_active()
+
+
+## Main calls this after a Free Drive start/stop from any surface: the
+## driving HUD, the pill row and the normal cab buttons re-layout at once.
+func notify_free_drive_changed() -> void:
+	_sync_free_drive_hud()
+	_refresh_cab_picker()
+
+
+func _sync_free_drive_hud() -> void:
+	var active_now := _free_drive_active()
+	if _driving_hud != null:
+		if active_now and not _driving_hud.driving_active:
+			_driving_hud.set_active(true, world._free_drive)
+		elif not active_now and _driving_hud.driving_active:
+			_driving_hud.set_active(false)
+		_driving_hud.visible = active_now and not _explorer_on()
+		_driving_hud.set_dark(bool(world._appearance.dark))
+	_free_drive_shown = active_now
+
+
+func _toggle_free_drive() -> void:
+	if mode != CAB or preparing: return
+	if _free_drive_active():
+		world.request_free_drive_stop(false)
+	else:
+		world.request_free_drive_start(subject_id)
+	_refresh_cab_picker()
+
+
+func _free_drive_horn() -> void:
+	var driven = world.free_drive_car() if world.has_method("free_drive_car") else null
+	if driven != null: driven.honk()
+
+
+## PC keys, scoped to the active Free Drive only (never the landscape WASD):
+## W/Up gas, S/Down brake-or-reverse, Space brake-only, A/D steer, H horn,
+## C chase/cab, Esc exit once open popovers above have had their claim.
+func _handle_free_drive_key(event: InputEventKey) -> bool:
+	var code := event.physical_keycode
+	if code == KEY_ESCAPE:
+		if not event.pressed or event.echo: return false
+		if world._toolbar.picker_open(): return false
+		world.request_free_drive_stop(false)
+		_driving_hud.show_key_hints()
+		return true
+	match code:
+		KEY_W, KEY_UP:
+			_driving_hud.set_key_gas(event.pressed)
+		KEY_S, KEY_DOWN:
+			_driving_hud.set_key_brake(event.pressed)
+		KEY_SPACE:
+			_driving_hud.set_key_space(event.pressed)
+		KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT:
+			if event.pressed: _free_keys[code] = true
+			else: _free_keys.erase(code)
+			_driving_hud.set_key_steer(_free_keys.has(KEY_A) or _free_keys.has(KEY_LEFT), _free_keys.has(KEY_D) or _free_keys.has(KEY_RIGHT))
+		KEY_H:
+			if event.pressed and not event.echo: _free_drive_horn()
+		KEY_C:
+			if event.pressed and not event.echo: toggle_chase()
+		_:
+			return false
+	_driving_hud.show_key_hints()
+	return true
+
+
 func _change_speed(direction: int) -> void:
 	if mode != CAB or preparing or _subject_is_figure(): return
 	world.request_vehicle_speed(subject_id, direction)
@@ -1245,6 +1342,8 @@ func _turn_vehicle() -> void:
 
 
 func _select_cab(vehicle_id: int) -> void:
+	if _free_drive_active() and vehicle_id != subject_id:
+		world.request_free_drive_stop(false)
 	for pose in world.world_state.read_vehicles():
 		if pose.id == vehicle_id and pose.kind in ["car", "bus", "locomotive"]:
 			set_mode(CAB, vehicle_id)
@@ -1261,7 +1360,7 @@ func _select_cab(vehicle_id: int) -> void:
 
 func _sync_drive_button() -> bool:
 	var action := ""
-	if subject_id != 0 and active() and not preparing and not _subject_is_figure():
+	if subject_id != 0 and active() and not preparing and not _subject_is_figure() and not _free_drive_active():
 		action = world.vehicle_drive_action(subject_id)
 	return _cab_picker.sync_drive(subject_id, action, world._appearance.dark)
 
@@ -1274,6 +1373,9 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 
 func _process(delta: float) -> void:
+	if _free_drive_active() != _free_drive_shown:
+		_sync_free_drive_hud()
+		_refresh_cab_picker()
 	_update_env_panel(delta)
 	_env_preview_clock += delta
 	if _env_preview_clock >= 1.0:
@@ -1587,6 +1689,20 @@ func _input(event: InputEvent) -> void:
 			if not world._toolbar.contains(point):
 				get_viewport().set_input_as_handled()
 				return
+	# Free Drive: its pointers (wheel, pedals, exit) and scoped keys claim
+	# before the ordinary HUD buttons, the planetarium entry star and the
+	# camera, but only behind the modal/pause locks, the planetarium
+	# surfaces, toolbar hits and any open cab-picker shelf or Environment
+	# popover handled above. Esc here exits the drive (popovers first);
+	# outside Free Drive the generic Esc-to-MAP below still applies.
+	if _free_drive_active() and _driving_hud != null and not _explorer_on():
+		if event is InputEventKey:
+			if _handle_free_drive_key(event):
+				get_viewport().set_input_as_handled()
+				return
+		elif _driving_hud.handle(event):
+			get_viewport().set_input_as_handled()
+			return
 	# The Sky Explorer entry star (inactive): only reached when no
 	# popover above claimed the event (review P1 #3).
 	if _explorer != null and _explorer.handle_input(event):
@@ -1654,7 +1770,7 @@ func _hud_buttons() -> Array:
 			buttons.append(_env_now_button)
 		buttons.append_array(_env_phase_buttons.values())
 		buttons.append_array(_env_season_buttons.values())
-	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button])
+	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button])
 	return buttons
 
 
@@ -1824,7 +1940,8 @@ func _blocked(position: Vector2) -> bool:
 	if input_blocker.is_valid() and input_blocker.call(position): return true
 	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
 	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
-	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _bird_button, _cab_button, _env_button].any(func(button): return button.visible and button.get_global_rect().has_point(position))
+	if _driving_hud != null and _driving_hud.hit_test(position): return true
+	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
 
 
 func _pan(movement: Vector2) -> void:
@@ -2034,10 +2151,16 @@ func _resize() -> void:
 	container.scale = Vector2(size.x / viewport.size.x, size.y / viewport.size.y)
 	var scale := maxf(1.0, size.x / maxf(1, get_window().size.x))
 	var together: bool = _cab_picker.visible and mode == CAB
+	# Free Drive parks the ordinary cab controls: the pill row moves to the
+	# top-left (below), its drive button hides, and the driving HUD owns the
+	# bottom corners instead.
+	var free_active := _free_drive_active()
 	# A boat or a figure has no speed, turn or auto choices: the camera choice and the look reset stay beside it.
-	var controls := together and not _subject_is_boat() and not _subject_is_figure()
-	var has_drive := _cab_picker.has_drive()
+	var controls := together and not free_active and not _subject_is_boat() and not _subject_is_figure()
+	var has_drive := false if free_active else _cab_picker.has_drive()
 	var show_auto: bool = controls and world.vehicle_auto_state(subject_id) >= 0
+	# The steering wheel joins ordinary cars right after the faster button.
+	var show_wheel: bool = controls and _subject_kind == "car" and not _explorer_on()
 	# Single bottom row (Variant B): the mode pill at the bottom
 	# left, then on the same row the drive button, the driving
 	# controls and the camera group. Everything scales down
@@ -2053,6 +2176,7 @@ func _resize() -> void:
 	if has_drive: total0 += drive_gap0 + btn0
 	if controls:
 		total0 += (gap0 + btn0) * 3.0
+		if show_wheel: total0 += gap0 + btn0
 		if show_auto: total0 += gap0 + btn0
 	if together: total0 += group0 + btn0 + gap0 + btn0
 	# Very narrow phones (full train controls need k < 0.55 for one
@@ -2061,6 +2185,7 @@ func _resize() -> void:
 	# on the bottom row. Normal phones/tablets stay single-row.
 	var avail0 := size.x / scale - margin0 * 2.0
 	var wrapped := avail0 / maxf(total0, 1.0) < 0.55
+	if free_active: wrapped = false ## The compact top row always fits.
 	var top0 := 0.0
 	var bottom0 := pill_w0
 	if wrapped:
@@ -2068,6 +2193,7 @@ func _resize() -> void:
 		if has_drive: seq0.append(btn0)
 		if controls:
 			seq0.append_array([btn0, btn0, btn0])
+			if show_wheel: seq0.append(btn0)
 			if show_auto: seq0.append(btn0)
 		for w_part in seq0: top0 += w_part
 		if seq0.size() > 1: top0 += gap0 * float(seq0.size() - 1)
@@ -2079,9 +2205,12 @@ func _resize() -> void:
 	var margin := margin0 * scale
 	var bottom_row_y := size.y - unit - margin
 	var row_y := bottom_row_y - unit - gap if wrapped else bottom_row_y
-	var pill := Rect2(margin, bottom_row_y, pill_w0 * k * scale, unit)
+	# While Free Drive runs, the whole pill row sits compactly at the top-left
+	# under the game toolbar, mirroring the Environment button at the top-right.
+	var top_y: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
+	var pill := Rect2(margin, top_y, pill_w0 * k * scale, unit) if free_active else Rect2(margin, bottom_row_y, pill_w0 * k * scale, unit)
 	_pill_rect = pill
-	_hud_bottom_top = row_y
+	_hud_bottom_top = pill.end.y + 8.0 * scale if free_active else row_y
 	if _pill_backdrop != null:
 		_pill_backdrop.position = Vector2.ZERO
 		_pill_backdrop.size = size
@@ -2117,18 +2246,19 @@ func _resize() -> void:
 	_cab_button.visible = active() and not _explorer_on()
 	# The fleet shelf anchors above the topmost HUD row (the
 	# wrapped upper row on very narrow phones), never over _drive.
-	_cab_picker.layout(size, sel_rect, scale * k, _hud_bottom_top)
+	_cab_picker.layout(size, sel_rect, scale * k, _hud_bottom_top, free_active)
 	# Right of the pill on the same row: drive, driving controls,
 	# then (after a group gap) the camera group. Wrapped (very
 	# narrow): drive + driving controls form a centred top row,
 	# the camera group stays on the pill's bottom row.
-	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button]:
+	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button, _wheel_button]:
 		button.custom_minimum_size = Vector2(unit, unit)
 		button.size = Vector2(unit, unit)
 	_turn_button.visible = controls
 	_slower_button.visible = controls
 	_faster_button.visible = controls
 	_auto_button.visible = show_auto
+	_wheel_button.visible = show_wheel
 	_chase_button.visible = together
 	_look_reset.visible = mode == CAB and together
 	if wrapped:
@@ -2136,6 +2266,7 @@ func _resize() -> void:
 		if has_drive: seq_buttons.append(_cab_picker._drive)
 		if controls:
 			seq_buttons.append_array([_turn_button, _slower_button, _faster_button])
+			if show_wheel: seq_buttons.append(_wheel_button)
 			if show_auto: seq_buttons.append(_auto_button)
 		var sx := (size.x - top0 * k * scale) * 0.5
 		for button in seq_buttons:
@@ -2162,6 +2293,9 @@ func _resize() -> void:
 			x += unit + gap
 			_faster_button.position = Vector2(x, row_y)
 			x += unit + gap
+			if show_wheel:
+				_wheel_button.position = Vector2(x, row_y)
+				x += unit + gap
 			if show_auto:
 				_auto_button.position = Vector2(x, row_y)
 				x += unit
@@ -2170,6 +2304,12 @@ func _resize() -> void:
 			_chase_button.position = Vector2(x, row_y)
 			x += unit + gap
 			_look_reset.position = Vector2(x, row_y)
+	# Free Drive: the camera group rides beside the moved pill on its top row.
+	if free_active and together:
+		var fx := pill.end.x + gap
+		_chase_button.position = Vector2(fx, pill.position.y)
+		fx += unit + gap
+		_look_reset.position = Vector2(fx, pill.position.y)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
 	if _env_button != null:
 		var env_unit := 62.0 * scale
@@ -2202,6 +2342,23 @@ func _resize() -> void:
 		_sky_date_bar.layout(size, scale)
 	if is_instance_valid(_atlas_panel):
 		_atlas_panel.layout(size, scale)
+	if _driving_hud != null:
+		_driving_hud.layout(size, scale * k, _safe_bottom_margin(size, scale))
+
+
+## Bottom safe-area inset in logical pixels (Android gesture bar), with a
+## guaranteed minimum so the pedals never sit under the system gesture zone.
+func _safe_bottom_margin(size: Vector2, ui_scale: float) -> float:
+	var fallback := 20.0 * ui_scale
+	var area := DisplayServer.get_display_safe_area()
+	var win := get_window().size
+	if area.size.x > 0.0 and area.size.y > 0.0 and win.x > 0 and area.end.x <= float(win.x) + 1.0 and area.end.y <= float(win.y) + 1.0:
+		var logical := get_viewport().get_visible_rect().size
+		var ratio := float(win.x) / logical.x if logical.x > 0.0 else 1.0
+		if ratio > 0.0:
+			var inset := (float(win.y) - float(area.end.y)) / ratio
+			return maxf(fallback, minf(inset, size.y * 0.12))
+	return fallback
 
 
 func _mark_overlay(node: Node) -> void:

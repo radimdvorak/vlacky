@@ -33,6 +33,7 @@ const TURN_AROUND := "turn_around"
 const FASTER := "faster"
 const SLOWER := "slower"
 const AUTO_DRIVE := "auto_drive"
+const STEERING_WHEEL := "steering_wheel"
 const UPLOAD := "upload"
 const MUSIC := "music"
 const MUSIC_OFF := "music_off"
@@ -92,6 +93,9 @@ const TEXTURES := {
 	FASTER: preload("res://assets/icons/custom/faster.svg"),
 	SLOWER: preload("res://assets/icons/custom/slower.svg"),
 	AUTO_DRIVE: preload("res://assets/icons/custom/auto-drive.svg"),
+	# Story-drawn (V1'); the texture only satisfies the catalog invariant and
+	# is the fallback artwork if ever drawn generically.
+	STEERING_WHEEL: preload("res://assets/icons/tabler/steering-wheel.svg"),
 	UPLOAD: preload("res://assets/icons/custom/upload.svg"),
 	MUSIC: preload("res://assets/icons/tabler/music.svg"),
 	MUSIC_OFF: preload("res://assets/icons/tabler/music-off.svg"),
@@ -523,6 +527,31 @@ static func draw_auto_loop_icon(canvas: CanvasItem, c: Vector2, r: float, ink: C
 	bsb.bg_color = _alpha(Color("d85a44") if active else col, fade if active else 1.0)
 	bsb.set_corner_radius_all(roundi(r * 0.12))
 	canvas.draw_style_box(bsb, bead)
+
+
+## Free Drive entry (V1'): a clean three-spoke steering wheel in the theme
+## ink, with a terracotta-red horn hub on an opaque pale-cream collar so the
+## contrast stays sharp in the dark theme too. While `active` the wheel sits
+## on the chosen sage plate with a heavier border and a gentle -14 degree
+## tilt. Thick rim and spokes keep it readable down to 35 px.
+static func draw_steering_wheel_icon(canvas: CanvasItem, center: Vector2, r: float, ink: Color, active := false, dark := false) -> void:
+	if active:
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("4c665a") if dark else Color("d5e5ba")
+		plate.border_color = Color("a4c58a") if dark else Color("608450")
+		plate.set_border_width_all(maxi(2, roundi(r * 0.16)))
+		plate.set_corner_radius_all(roundi(r * 0.42))
+		canvas.draw_style_box(plate, Rect2(center - Vector2.ONE * r * 1.12, Vector2.ONE * r * 2.24))
+	var tilt := deg_to_rad(-14.0) if active else 0.0
+	var w := maxf(2.2, r * 0.20)
+	canvas.draw_arc(center, r * 0.88, 0.0, TAU, 40, ink, w, true)
+	canvas.draw_arc(center, r * 0.88, 0.0, TAU, 40, Color(1, 1, 1, 0.18), maxf(1.2, w * 0.32), true)
+	for spoke_deg in [0.0, 180.0, 90.0]:
+		var dir := Vector2.from_angle(deg_to_rad(spoke_deg) + tilt)
+		canvas.draw_line(center + dir * r * 0.30, center + dir * r * 0.82, ink, w * 0.82, true)
+	canvas.draw_circle(center, r * 0.36, Color("fff6df"))
+	canvas.draw_circle(center, r * 0.27, Color("d85a44"))
+	canvas.draw_circle(center, r * 0.09, Color("fff6df"))
 
 
 ## `draw_now_window` scaled into an arbitrary rect (the 3D

@@ -107,12 +107,17 @@ const StreamTraffic := preload("res://scripts/stream_traffic.gd")
 const STREAM_PLACE_REACH := 16.0
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RoadTraffic := preload("res://scripts/road_traffic.gd")
+const FreeDrive := preload("res://scripts/free_drive.gd")
 const StationHelpers := preload("res://scripts/station_helpers.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
 const ProduceTakers := preload("res://scripts/produce_takers.gd")
 const WaitingInvitations := preload("res://scripts/waiting_invitations.gd")
 var _traffic: Node
+## Free Drive session (Stage 1): one ordinary car driven directly by the
+## child; see `scripts/free_drive.gd`. Transient, never saved.
+var _free_drive: FreeDrive
+var _free_chase_before := false
 var _helpers: Node
 var _invitations: Node
 var _walks: Node
@@ -599,6 +604,8 @@ func _ready() -> void:
 	_traffic = RoadTraffic.new()
 	_traffic.world = self
 	add_child(_traffic)
+	_free_drive = FreeDrive.new()
+	_free_drive.world = self
 	_helpers = StationHelpers.new()
 	_helpers.world = self
 	add_child(_helpers)
@@ -1050,6 +1057,7 @@ func _close_and_save() -> void:
 
 func set_simulation_paused(value: bool) -> void:
 	simulation_paused = value
+	if value and _free_drive != null: _free_drive.clear_inputs()
 	# Review P1.2: the day clock freezes with the simulation in every
 	# source (the `real` source included) — SkyTime resolves the frozen
 	# JD and `_refresh_day_light` does not sample while paused.
@@ -1105,6 +1113,10 @@ func _process(delta: float) -> void:
 		if _placement_refresh >= 0.1:
 			if _dragged_train != null: _update_train_drag(_placement_point)
 			else: _update_placement_preview(_placement_point)
+	# The toy car drives beside the AI traffic (which skips it while detached);
+	# a held finger is a busy pointer, so this never waits for traffic's loop.
+	if _free_drive != null and _free_drive.active and not simulation_paused:
+		_free_drive.step(minf(delta, 0.05))
 	# Remember motion through its final stopped pose. Once dirty, avoid
 	# scanning vehicles again until a snapshot has actually been started.
 	if persistence_enabled and _persistence_ready and not _motion_dirty and not simulation_paused:
@@ -6361,6 +6373,7 @@ func _all_stations() -> Array:
 # --- Historie Zpět a Znovu ----------------------------------------------------
 
 func _push_history(frame: Dictionary) -> void:
+	_end_free_drive_session()
 	_history.append(frame)
 	_redo_stack.clear()
 	_update_history_buttons()
@@ -6403,6 +6416,7 @@ func _update_history_buttons() -> void:
 ## its length restarts the countdown. The countdown itself is never restored
 ## from a snapshot. A world reset (`full_environment`) restores everything.
 func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clock := false) -> void:
+	_end_free_drive_session()
 	cancel_sky_date_scrub()
 	var before: Dictionary = frame.get("before", {})
 	var after: Dictionary = frame.get("after", {})
@@ -6507,6 +6521,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 
 
 func _redo_last_action() -> void:
+	_end_free_drive_session()
 	if _active_index != -1 or _drawing != null or _erasing:
 		_cancel_interaction()
 		return
@@ -6955,6 +6970,7 @@ func _upload_current_world(reason: String) -> void:
 
 
 func _reset_world(generated := false) -> void:
+	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
 	var before := HistoryState.capture(self)
@@ -7664,6 +7680,7 @@ func _train_space_available(train: Train, occupied: Array[Dictionary]) -> bool:
 # --- Vracení, opravy a odbočky trati ------------------------------------------
 
 func _undo_last_track() -> void:
+	_end_free_drive_session()
 	if _drawing != null or _erasing or _dragged_train != null or _painting or _streaming or _walking_draw or _road_drawing or _dragged_car != null or _pressed_car != null or _placing_car or _house_rotation.rotating:
 		_cancel_interaction()
 		return
@@ -8063,7 +8080,11 @@ func vehicle_drive_action(vehicle_id: int) -> String:
 		return "depart" if train.stopped else "stop"
 	for car in world_state.road_cars:
 		if car.get_instance_id() != vehicle_id: continue
-		if car.road < 0: return ""
+		# A car the child parked in the meadow by Free Drive can be sent back
+		# to the nearest free lane with the same Play tap.
+		if car.road < 0:
+			if car.free_drive or car.kind != "car" or car.last_road_state.is_empty(): return ""
+			return "depart"
 		return "depart" if car.stopped or car.dwell_remaining > 0 else "stop"
 	for boat in world_state.boats:
 		if not is_instance_valid(boat) or boat.get_instance_id() != vehicle_id: continue
@@ -8071,6 +8092,81 @@ func vehicle_drive_action(vehicle_id: int) -> String:
 		if not boat.autonomous or not boat.on_water or boat.frozen or boat.held: return ""
 		return "depart" if boat.mode == Boat.MODE_WAIT else "stop"
 	return ""
+
+
+## Whether the child is driving a car directly right now (Free Drive, Stage 1).
+func is_free_drive_active() -> bool:
+	return _free_drive != null and _free_drive.active
+
+
+func free_drive_car() -> Node2D:
+	if _free_drive == null or not _free_drive.active: return null
+	var driven = _free_drive.car
+	return driven if is_instance_valid(driven) else null
+
+
+## Starts Free Drive for an ordinary car: the same node detaches from AI
+## traffic (never duplicated, never removed from `road_cars`), the chase
+## camera takes over (the pre-drive choice is remembered for the handback),
+## and there is no idle timeout. A previously driven car hands back first.
+func request_free_drive_start(vehicle_id: int) -> bool:
+	if simulation_paused or _active_index != -1: return false
+	var car: Node2D = null
+	for candidate in world_state.road_cars:
+		if candidate.get_instance_id() == vehicle_id:
+			car = candidate
+			break
+	if car == null or car.kind != "car": return false
+	if _free_drive.active:
+		if _free_drive.car == car: return true
+		request_free_drive_stop(false)
+	_free_chase_before = chase_camera
+	if not _free_drive.start(car): return false
+	set_chase_camera(true)
+	_request_save()
+	if view_mode != null: view_mode.notify_free_drive_changed()
+	return true
+
+
+func request_free_drive_toggle(vehicle_id: int) -> bool:
+	if is_free_drive_active():
+		var driven := free_drive_car()
+		if driven != null and driven.get_instance_id() == vehicle_id:
+			return request_free_drive_stop(false)
+	return request_free_drive_start(vehicle_id)
+
+
+## Ends Free Drive and hands the car back: a nearby free lane resumes AI
+## driving, a car far out in the meadow stays parked exactly where the child
+## left it. `return_to_road` widens the lane search. Never pushes history.
+func request_free_drive_stop(return_to_road := false) -> bool:
+	if _free_drive == null or not _free_drive.active: return false
+	var driven = _free_drive.car
+	var ok := _free_drive.stop(return_to_road)
+	set_chase_camera(_free_chase_before)
+	if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
+	if is_instance_valid(driven): _request_save()
+	return ok
+
+
+## Puts a meadow-parked ordinary car back on the nearest free road lane.
+func return_car_to_road(vehicle_id: int) -> bool:
+	if simulation_paused or _free_drive == null: return false
+	for car in world_state.road_cars:
+		if car.get_instance_id() != vehicle_id or car.kind != "car": continue
+		var ok := _free_drive.try_return_to_road(car)
+		if ok:
+			_request_save()
+			if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
+		return ok
+	return false
+
+
+## Clean session end before a world edit, Undo/Redo, load or reset: the car
+## hands back (or stays parked in the meadow) without an extra history step.
+func _end_free_drive_session() -> void:
+	if _free_drive != null and _free_drive.active:
+		request_free_drive_stop(false)
 
 
 func request_vehicle_drive(vehicle_id: int, action: String) -> bool:
@@ -8345,6 +8441,16 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 			car.honk()
 			return true
 		if action not in ["toggle_stop", "depart", "stop"]: return false
+		if car.free_drive: return false
+		# A meadow-parked car has no lane to depart from: Play tries the
+		# nearest free road lane instead (see `vehicle_drive_action`).
+		if car.road < 0:
+			if action != "depart" or car.kind != "car": return false
+			_action_before = HistoryState.capture(self) if record_object_history else {}
+			var returned: bool = return_car_to_road(id)
+			if returned: _commit_object_action()
+			_action_before = {}
+			return returned
 		var departing: bool = car.dwell_remaining > 0
 		car.stopped = true if action == "stop" else (false if action == "depart" or departing else not car.stopped)
 		if departing:

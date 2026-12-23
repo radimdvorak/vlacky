@@ -87,6 +87,14 @@ var parked_lot: Node2D
 var parked_slot := -1
 ## Parked by itself (and will drive off again), not put there by hand.
 var auto_parked := false
+## Free Drive (Stage 1, transient, never saved): the child drives this car
+## directly off-road; AI traffic treats it as absent. `free_braking` drives
+## the brake lights while `free_drive` holds.
+var free_drive := false
+var free_braking := false
+## Road pose saved when Free Drive started (or left the car in the meadow);
+## empty for a car that never free-drove. Never saved itself.
+var last_road_state: Dictionary = {}
 var _visual: Array = []
 var _horn := AudioSettings.sfx_player()
 # The planned junction turn as a curve, rebuilt only when the plan changes.
@@ -190,6 +198,9 @@ func restore_motion(state: Dictionary) -> void:
 	stop_since = -1.0
 	stop_done = false
 	crossing_retreat = false
+	free_drive = false
+	free_braking = false
+	last_road_state = {}
 	_visual = []
 	refresh_visual()
 
@@ -264,20 +275,23 @@ const BLINK_PERIOD := 0.8
 const BLINK_ON := 0.55
 
 
-## Brake lights: standing still or held at a junction to give way.
+## Brake lights: standing still or held at a junction to give way. In Free
+## Drive the pedal the child holds decides instead.
 func braking() -> bool:
+	if free_drive: return free_braking
 	return (stopped or waiting or dwell_remaining > 0 or junction_held) and parked_lot == null
 
 
 ## Side whose blinker is lit at this moment (-1 left, 1 right, 0 none). Blinks
 ## only while the car is held at a junction and will turn there.
 func blinker_lit() -> int:
+	if free_drive: return 0
 	if not junction_held or signal_side == 0 or parked_lot != null or stopped: return 0
 	return signal_side if fposmod(world._traffic.sim_time(), BLINK_PERIOD) < BLINK_PERIOD * BLINK_ON else 0
 
 
 func refresh_visual() -> void:
-	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit()]
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false]
 	if state != _visual:
 		_visual = state
 		queue_redraw()

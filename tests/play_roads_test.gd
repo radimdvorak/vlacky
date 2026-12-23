@@ -10,8 +10,9 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1
 	]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -4694,3 +4695,166 @@ func _tlr_heavy_stress() -> void:
 	for car in cars:
 		all_driving = all_driving and car.road >= 0
 	_check(all_driving and _world._cars.size() == cars.size(), "Stress: every car is still driving on the network at the end")
+
+
+## Free Drive Stage 1: toy-car kinematics (accel, coast, brake wins, two-step
+## reverse, steering sign), full AI isolation, handback to a free lane and
+## meadow parking through a WorldStore round-trip at VERSION 43.
+func _fd_steps(drive, count: int) -> void:
+	for i in count: drive.step(1.0 / 60.0)
+
+
+func _free_drive_stage1() -> void:
+	var FreeDriveScript := preload("res://scripts/free_drive.gd")
+	_check(is_equal_approx(FreeDriveScript.curved_steer(1.0), 1.0) and is_equal_approx(FreeDriveScript.curved_steer(-1.0), -1.0) and is_equal_approx(FreeDriveScript.curved_steer(0.04), 0.0) and absf(FreeDriveScript.curved_steer(0.5) - pow(0.5, 1.25)) < 0.000001, "FreeDrive steering curve: dead zone, full lock and progressive curve")
+	# --- Kinematics on one detached car -------------------------------------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
+	var driven := _junction_car(0, 1400.0, 1)
+	_world._traffic.adopt_network()
+	var drive = _world._free_drive
+	var start_ok: bool = _world.request_free_drive_start(driven.get_instance_id())
+	_check(start_ok and driven.free_drive and driven.road == -1 and driven.edge == -1 and driven.stopped and driven in _world._cars and driven.kind == "car" and not driven.last_road_state.is_empty(), "Free Drive start detaches the same car node (road -1, still in road_cars, road pose saved)")
+	_check(not _world.request_free_drive_start(999999), "Free Drive start refuses an unknown vehicle")
+	_check(is_nan(_world.world_state.read_heading_ahead(driven.get_instance_id(), 0.4)), "Free Drive heading ahead reports NAN (3D camera follows the live toy heading)")
+	drive.brake_held = true
+	drive.reverse_held = true
+	drive.step(1.0 / 60.0)
+	_check(driven.braking() and driven.blinker_lit() == 0, "Free Drive brake lights follow the pedal and the blinker stays dark")
+	drive.brake_held = false
+	drive.reverse_held = false
+	var start_pos := driven.position
+	drive.gas_held = true
+	_fd_steps(drive, 150)
+	_check(is_equal_approx(drive.drive_speed, 72.0) and driven.position.x > start_pos.x + 100.0, "Gas accelerates to the capped toy top speed (%.1f)" % drive.drive_speed)
+	# Steering sign: positive steer (wheel/D key, right) turns clockwise.
+	var rot_before := driven.rotation
+	drive.steer_input = 1.0
+	_fd_steps(drive, 30)
+	_check(angle_difference(rot_before, driven.rotation) > 0.15, "Positive steer turns the car clockwise = RIGHT (%0.2f -> %0.2f)" % [rot_before, driven.rotation])
+	drive.steer_input = 0.0
+	# Brake wins over gas and never crosses into reverse while held.
+	drive.reverse_held = true
+	var min_speed: float = drive.drive_speed
+	for i in 150:
+		drive.step(1.0 / 60.0)
+		min_speed = minf(min_speed, drive.drive_speed)
+	_check(is_equal_approx(drive.drive_speed, 0.0) and min_speed >= -0.001, "Holding brake from forward speed stops at zero without reversing (min %.2f)" % min_speed)
+	# Release arms the reverse; pressing brake again reverses to the cap.
+	drive.reverse_held = false
+	drive.gas_held = false
+	_fd_steps(drive, 6)
+	drive.reverse_held = true
+	_fd_steps(drive, 90)
+	_check(is_equal_approx(drive.drive_speed, -26.0), "Two-step reverse: release at a standstill arms, re-press reverses to the cap (%0.1f)" % drive.drive_speed)
+	# Reversing with the wheel right swings the rear right (rotation falls).
+	rot_before = driven.rotation
+	drive.steer_input = 1.0
+	_fd_steps(drive, 20)
+	_check(angle_difference(rot_before, driven.rotation) < -0.05, "Reversing with a right wheel turns the heading counter-clockwise (rear swings right)")
+	drive.steer_input = 0.0
+	drive.reverse_held = false
+	_fd_steps(drive, 120)
+	_check(is_equal_approx(drive.drive_speed, 0.0), "Coasting in reverse settles to a stop")
+	# No spinning in place, and the dead zone swallows tiny steer inputs.
+	rot_before = driven.rotation
+	drive.steer_input = 1.0
+	_fd_steps(drive, 30)
+	_check(is_equal_approx(driven.rotation, rot_before), "At a standstill the car does not spin in place")
+	drive.steer_input = 0.04
+	drive.gas_held = true
+	_fd_steps(drive, 30)
+	_check(is_equal_approx(driven.rotation, rot_before), "A steer inside the dead zone does not turn the moving car")
+	# Coast to stop after gas.
+	drive.steer_input = 0.0
+	drive.gas_held = false
+	var coast_from := driven.position
+	for i in 300:
+		if is_equal_approx(drive.drive_speed, 0.0): break
+		drive.step(1.0 / 60.0)
+	_check(is_equal_approx(drive.drive_speed, 0.0) and driven.position.distance_to(coast_from) > 12.0, "Releasing gas coasts gently to a stop")
+	# Brake-only (Space) never reverses, even after the release arm.
+	drive.gas_held = true
+	_fd_steps(drive, 60)
+	drive.gas_held = false
+	drive.brake_held = true
+	_fd_steps(drive, 120)
+	_check(is_equal_approx(drive.drive_speed, 0.0), "Space braking stops the car")
+	drive.brake_held = false
+	_fd_steps(drive, 6)
+	drive.brake_held = true
+	_fd_steps(drive, 60)
+	_check(is_equal_approx(drive.drive_speed, 0.0), "Space alone never reverses after arming (two-step is the pedal only)")
+	drive.brake_held = false
+	# Soft world boundary: practise bounds clamp the toy inside.
+	drive._bounds = Rect2(Vector2(-100, -100), Vector2(200, 200))
+	driven.position = Vector2.ZERO
+	driven.rotation = 0.0
+	drive.gas_held = true
+	_fd_steps(drive, 600)
+	_check(driven.position.x <= 180.01 and driven.position.y >= -100.0 and driven.position.y <= 180.01, "The soft world boundary keeps the toy car inside (%s)" % str(driven.position))
+	drive.gas_held = false
+	# Handback near a road rejoins a lane and resumes AI driving.
+	driven.position = Vector2(100, 412)
+	driven.rotation = 0.0
+	var history_depth := _world._history.size()
+	_check(_world.request_free_drive_stop(false) and not driven.free_drive and driven.road >= 0 and not driven.stopped, "Handback near the road rejoins a lane and resumes driving")
+	_check(_world._history.size() == history_depth, "Free Drive start/stop pushes no undo entries for the movement itself")
+	for i in 120: _world._traffic.step(1.0 / 60.0)
+	_check(driven.speed > 1.0, "The handed-back car drives on by itself (speed %.1f)" % driven.speed)
+	# --- Full AI isolation ----------------------------------------------------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
+	var ai := _junction_car(0, 800.0, 1)
+	var toy := _junction_car(0, 1100.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	_check(_world.request_free_drive_start(toy.get_instance_id()), "Isolation fixture: the toy car detaches ahead of the AI car")
+	var toy_pos := toy.position
+	_check(not _world._traffic._solid_near(ai), "A detached toy car is never a solid patience hold for AI traffic")
+	_check(_world._traffic.clear_pose(ai, toy.position, toy.rotation), "A detached toy car never blocks an AI lane pose")
+	_check(_world._traffic._leader(ai).is_empty(), "A detached toy car is never the AI leader")
+	for i in 480: _world._traffic.step(1.0 / 60.0)
+	_check(ai.position.x > toy_pos.x + 60.0 and toy.position == toy_pos, "AI car passes cleanly through the detached toy car's place without stalling (ai x %.0f, toy x %.0f)" % [ai.position.x, toy_pos.x])
+	_check(not ai.held and not ai.impatient, "AI car stays calm (no held/impatient) behind a detached toy car")
+	# Occupied handback: the toy sits on the AI lane pose; stop must refuse
+	# that lane and take the free opposite lane instead.
+	toy.position = ai.position
+	toy.rotation = ai.rotation
+	_check(_world.request_free_drive_stop(false) and toy.road >= 0 and toy.direction == -ai.direction, "Handback rejects the occupied lane and takes the free opposite lane")
+	# --- Meadow parking, Play return, save/load ------------------------------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
+	var meadow := _junction_car(0, 1500.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	_check(_world.request_free_drive_start(meadow.get_instance_id()), "Meadow fixture: the toy car detaches on the road")
+	meadow.rotation = PI * 0.5
+	drive.gas_held = true
+	_fd_steps(drive, 180)
+	drive.gas_held = false
+	var drove_south := meadow.position.y > 520.0
+	_check(drove_south and _world.request_free_drive_stop(false) and meadow.road == -1 and meadow.stopped and not meadow.free_drive, "Far out in the meadow the car stays parked where the child left it (y %.0f)" % meadow.position.y)
+	var parked_pos := meadow.position
+	for i in 120: _world._traffic.step(1.0 / 60.0)
+	_check(meadow.position == parked_pos and meadow.road == -1, "A meadow-parked toy car is untouched by AI traffic steps")
+	_check(_world.vehicle_drive_action(meadow.get_instance_id()) == "depart", "A meadow-parked toy car offers Play again")
+	_check(_world.request_vehicle_drive(meadow.get_instance_id(), "depart") and meadow.road >= 0 and not meadow.stopped, "Play on a meadow car rejoins the nearest free road lane within reach")
+	# Park south again and round-trip the world through WorldStore.
+	_check(_world.request_free_drive_start(meadow.get_instance_id()), "Meadow fixture: the toy car detaches again for the save check")
+	meadow.rotation = PI * 0.5
+	drive.gas_held = true
+	_fd_steps(drive, 180)
+	drive.gas_held = false
+	_world.request_free_drive_stop(false)
+	var parked_again := meadow.position
+	var data: Dictionary = Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.VERSION == 43 and data.cars.size() == 1 and int(data.cars[0].road) == -1 and bool(data.cars[0].stopped), "WorldStore capture keeps VERSION 43 and writes the meadow car detached and stopped")
+	var saved_pos := Vector2(float(data.cars[0].position[0]), float(data.cars[0].position[1]))
+	_check(saved_pos.distance_to(parked_again) < 2.0, "The saved record carries the meadow position (%s vs %s)" % [str(saved_pos), str(parked_again)])
+	_world = await Support.fresh_world(self, _world, true, true)
+	Main.WorldStore.restore(_world, data)
+	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and not _world._cars[0].free_drive and _world._cars[0].position.distance_to(parked_again) < 2.0, "Save/load restores the meadow-parked toy car at its place with no transient session")

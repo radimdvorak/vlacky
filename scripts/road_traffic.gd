@@ -317,7 +317,7 @@ func step(delta: float, max_step := FINE_STEP) -> void:
 		if not world._roads.signal_nodes.is_empty(): _step_signals(dt)
 		_take_snapshot()
 		for car in world._cars:
-			if car.road < 0: continue
+			if car.road < 0 or car.free_drive: continue
 			Probe.begin("traffic.advance")
 			_advance(car, dt)
 			Probe.end()
@@ -370,6 +370,7 @@ func _pedestrian_limit(car: Node2D, horizon: float) -> float:
 
 
 func _advance(car: Node2D, delta: float) -> void:
+	if car.free_drive: return
 	Stats.advance_calls += 1
 	# Where the car stood when this substep began, for drivers judged after it.
 	car.step_from = car.progress
@@ -678,7 +679,7 @@ func _leader(car: Node2D, ignore: Array = _EMPTY) -> Dictionary:
 	var nearest := LEAD_REACH
 	Stats.leader_visits += world._cars.size()
 	for other in world._cars:
-		if other == car or other.road < 0 or other.edge != car.edge or other.direction != car.direction or not other.turn.is_empty(): continue
+		if other == car or other.free_drive or other.road < 0 or other.edge != car.edge or other.direction != car.direction or not other.turn.is_empty(): continue
 		if other.lane_mix <= -0.6: continue
 		var distance: float = other.progress - car.progress
 		if distance <= 0.0 or distance >= nearest: continue
@@ -1184,7 +1185,7 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 	var moved: bool = is_new or point.distance_squared_to(previous) > 0.000001 or absf(angle_difference(angle, previous_angle)) > 0.0001
 	for other in candidates:
 		# _detached(other), inline: a car a road erase left off the road is no obstacle.
-		if other == car or (other.road < 0 and other.parked_lot == null): continue
+		if other == car or other.free_drive or (other.road < 0 and other.parked_lot == null): continue
 		var other_turning: bool = not other.turn.is_empty()
 		if check_oncoming and not other_turning and car.road == other.road and absf(car.offset - other.offset) < ONCOMING_REACH and car.direction != other.direction and other.lane_mix > 0.9: continue
 		if skip_bodies and _drives_through(car, other, spacing, previous, previous_angle): continue
@@ -1203,13 +1204,14 @@ func _clear_cars_grid(car: Node2D, point: Vector2, angle: float, spacing: float,
 
 
 ## Solid even to an impatient vehicle: stopped by the child, or boarding.
+## A Free Drive car is never solid: AI traffic behaves as if it were absent.
 static func _is_hard_body(other: Node2D) -> bool:
-	return other.stopped or other.dwell_remaining > 0.0 or other.loading_holds > 0
+	return not other.free_drive and (other.stopped or other.dwell_remaining > 0.0 or other.loading_holds > 0)
 
 
 ## A solid vehicle close enough to be what the car is waiting for.
 func _solid_near(car: Node2D) -> bool:
-	return world._cars.any(func(other): return _is_hard_body(other) and car.position.distance_squared_to(other.position) < CHILD_HOLD_REACH * CHILD_HOLD_REACH)
+	return world._cars.any(func(other): return other != car and not _detached(other) and _is_hard_body(other) and car.position.distance_squared_to(other.position) < CHILD_HOLD_REACH * CHILD_HOLD_REACH)
 
 
 func _end_patience(car: Node2D) -> void:
@@ -1293,6 +1295,7 @@ func _stop_pending_here(car: Node2D, node: int) -> bool:
 ## or orphaned off-road).
 func forget_car(car: Node2D) -> void:
 	if car == null: return
+	_end_pass(car)
 	_end_patience(car)
 	for node in _owners.keys():
 		if _owners[node] == car: _owners.erase(node)
@@ -1408,9 +1411,10 @@ func _clear_spacing_grid() -> void:
 
 
 ## A car that a road erase left off the road (no road, no parking lot) is not an obstacle; the
-## parked and the leaving cars keep their lot and still count.
+## parked and the leaving cars keep their lot and still count. A Free Drive car
+## is detached by definition, whatever lane fields it still carries mid-handback.
 static func _detached(other: Node2D) -> bool:
-	return other.road < 0 and other.parked_lot == null
+	return other.free_drive or (other.road < 0 and other.parked_lot == null)
 
 
 func _index_spacing_car(car: Node2D) -> void:

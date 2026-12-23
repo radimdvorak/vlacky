@@ -105,6 +105,9 @@ func _run() -> void:
 	_check(view.mode == ViewMode.LANDSCAPE and view._bird_button.chosen and not view._cab_button.chosen, "The bottom bird's-eye button leaves the cab")
 	view._cab_button.pressed.emit()
 	_check(view.mode == ViewMode.CAB and view._cab_button.chosen, "The bottom cab button returns to the cab")
+	_group_begin("_free_drive_checks")
+	await _free_drive_checks(view)
+	_group_end()
 	_group_begin("_env_panel_3d_checks")
 	await _env_panel_3d_checks()
 	_group_end()
@@ -463,6 +466,217 @@ func _cab_heading_checks(view: ViewMode) -> void:
 	_check(absf(coarse.x - fine.x) < 0.01 and absf(coarse.y - fine.y) < 0.05, "The spring gives the same result for one long and many short steps")
 	var still: Vector2 = view._spring(0.4, 1.0, 0.2, 0.0, true, response)
 	_check(still == Vector2(0.4, 0.2), "A zero-length step changes nothing")
+
+
+func _free_key_event(code: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = pressed
+	root.push_input(event, true)
+
+
+func _rects_overlap(a: Rect2, b: Rect2) -> bool:
+	var both := a.intersection(b)
+	return both.size.x > 0.0 and both.size.y > 0.0
+
+
+## Free Drive Stage 1 in the 3D cab: the V1' wheel button for ordinary cars
+## only, the top-left pill row and driving HUD, simultaneous wheel + gas +
+## look pointers, hub-vs-rim horn rules, scoped keyboard, focus-loss cancel,
+## and clean handback on Esc / subject switch / leaving the cab.
+func _free_drive_checks(view: ViewMode) -> void:
+	var old_size := root.size
+	var old_chase := _world.chase_camera
+	var car = null
+	for candidate in _world._cars:
+		if candidate.kind == "car":
+			car = candidate
+			break
+	_check(car != null, "Free Drive fixture has an ordinary car")
+	if car == null: return
+	var car_id: int = car.get_instance_id()
+	var loco_id: int = _world._trains[0].cars[0].get_instance_id() if not _world._trains.is_empty() and not _world._trains[0].cars.is_empty() else 0
+	view.set_mode(ViewMode.CAB, car_id)
+	await _settle()
+	_check(view._wheel_button.visible and view._wheel_button.icon_name == "steering_wheel", "The steering-wheel button shows for an ordinary car in the cab")
+	_check(view._wheel_button.get_global_rect().position.x >= view._faster_button.get_global_rect().end.x - 1.0, "The wheel button sits right after the faster button")
+	if loco_id != 0:
+		view.set_mode(ViewMode.CAB, loco_id)
+		await _settle()
+		_check(not view._wheel_button.visible, "The wheel button hides for a locomotive")
+	if not _world._boats.is_empty():
+		for boat in _world._boats:
+			if is_instance_valid(boat) and not boat.held:
+				view.set_mode(ViewMode.CAB, boat.get_instance_id())
+				await _settle()
+				_check(not view._wheel_button.visible, "The wheel button hides for a boat")
+				break
+	view.set_mode(ViewMode.CAB, car_id)
+	await _settle()
+	# Narrow phones in the ordinary cab: the wheel fits the row, no overlap.
+	for w in [360, 412, 430, 448]:
+		root.size = Vector2i(w, 640)
+		await process_frame
+		await process_frame
+		view._resize()
+		var wheel_rect := view._wheel_button.get_global_rect()
+		var clash := _rects_overlap(wheel_rect, view._pill_rect) or _rects_overlap(wheel_rect, view._chase_button.get_global_rect()) or _rects_overlap(wheel_rect, view._faster_button.get_global_rect())
+		_check(view._wheel_button.visible and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(wheel_rect) and not clash, "Narrow %dpx cab: wheel button inside the screen with no overlap (rect %s)" % [w, str(wheel_rect)])
+	root.size = old_size
+	await process_frame
+	await process_frame
+	view._resize()
+	await _settle()
+	# Enter Free Drive through the wheel button.
+	var horns: Array = [0]
+	var hud = view._driving_hud
+	hud.horn_requested.connect(func(): horns[0] += 1)
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active() and car.free_drive and _world.chase_camera, "Wheel tap starts Free Drive in the chase view")
+	_check(hud.visible and hud.driving_active and hud.drive == _world._free_drive, "The driving HUD shows and binds to the session")
+	_check(not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._wheel_button.visible and not view._cab_picker.has_drive(), "Normal cab drive controls hide while Free Drive runs")
+	_check(view._pill_rect.position.y < 160.0 and view._chase_button.visible and absf(view._chase_button.get_global_rect().position.y - view._pill_rect.position.y) < 2.0, "The pill row moves to the top-left with the chase toggle beside it (y %.0f)" % view._pill_rect.position.y)
+	_check(is_nan(_world.world_state.read_heading_ahead(car_id, 0.4)), "The 3D camera gets no stale look-ahead heading from the toy car")
+	# Simultaneous pointers: look (2), gas (1), wheel rim drag (0).
+	var center: Vector2 = hud.wheel_center()
+	var radius: float = hud.wheel_radius()
+	_touch(2, true, Vector2(640, 180))
+	await process_frame
+	_check(view._touches.has(2), "An empty-sky finger owns the camera look")
+	_touch(1, true, hud.gas_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(hud._gas_pointer == 1 and hud.gas_held and _world._free_drive.gas_held, "A second finger holds Gas through the HUD")
+	_touch(0, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._wheel_pointer == 0 and hud._gas_pointer == 1 and view._touches.has(2), "Wheel, gas and look pointers coexist without stealing")
+	var rot_before: float = car.rotation
+	var prev_point: Vector2 = center + Vector2(0, -radius * 0.9)
+	for i in range(1, 7):
+		var ang := deg_to_rad(-90.0 + 10.0 * float(i))
+		var point: Vector2 = center + Vector2.from_angle(ang) * radius * 0.9
+		_drag(0, point, point - prev_point)
+		prev_point = point
+	await process_frame
+	await process_frame
+	_check(hud.steer_value > 0.25 and hud._wheel_pointer == 0 and hud._gas_pointer == 1 and view._touches.has(2), "Dragging the rim clockwise steers right while gas and look stay held (steer %.2f)" % hud.steer_value)
+	for i in 30: _world._free_drive.step(1.0 / 60.0)
+	_check(angle_difference(rot_before, car.rotation) > 0.03, "The toy car turns clockwise (RIGHT) under the dragged wheel (%0.2f -> %0.2f)" % [rot_before, car.rotation])
+	_touch(1, false, hud.gas_rect.get_center())
+	_touch(0, false, prev_point)
+	_touch(2, false, Vector2(640, 180))
+	await process_frame
+	_check(hud._gas_pointer == -2 and hud._wheel_pointer == -2 and horns[0] == 0, "Releasing gas and rim frees both pointers without a horn")
+	# Hub tap honks; drag through the hub from the rim does not.
+	_touch(3, true, center)
+	_touch(3, false, center)
+	await process_frame
+	_check(horns[0] == 1, "A short hub tap honks")
+	_touch(4, true, center + Vector2(-radius * 0.9, 0))
+	_drag(4, center, Vector2(radius * 0.9, 0))
+	_drag(4, center + Vector2(radius * 0.9, 0), Vector2(radius * 0.9, 0))
+	_touch(4, false, center + Vector2(radius * 0.9, 0))
+	await process_frame
+	_check(horns[0] == 1, "A rim drag through the hub never honks")
+	# Scoped keyboard.
+	_free_key_event(KEY_W, true)
+	await process_frame
+	_check(hud.gas_held and hud._gas_hint.visible, "W holds gas and reveals the keycap hints")
+	_free_key_event(KEY_W, false)
+	_free_key_event(KEY_A, true)
+	await create_timer(0.45).timeout
+	_check(hud.steer_value < -0.5, "A ramps the wheel smoothly left (steer %.2f)" % hud.steer_value)
+	_free_key_event(KEY_A, false)
+	await create_timer(0.5).timeout
+	_check(absf(hud.steer_value) < 0.2, "Releasing A springs the wheel back (steer %.2f)" % hud.steer_value)
+	_free_key_event(KEY_S, true)
+	await process_frame
+	_check(hud.brake_held and hud.reverse_held, "S is brake with the deliberate reverse")
+	_free_key_event(KEY_S, false)
+	_free_key_event(KEY_SPACE, true)
+	await process_frame
+	_check(hud.brake_held and not hud.reverse_held, "Space brakes only and can never reverse")
+	_free_key_event(KEY_SPACE, false)
+	var chase_now := _world.chase_camera
+	_free_key_event(KEY_C, true)
+	_free_key_event(KEY_C, false)
+	await process_frame
+	_check(_world.chase_camera != chase_now and _world.is_free_drive_active(), "C toggles chase/cab without leaving Free Drive")
+	_free_key_event(KEY_H, true)
+	_free_key_event(KEY_H, false)
+	await process_frame
+	_check(car._horn.playing, "H honks the toy car")
+	_free_key_event(KEY_ESCAPE, true)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and not car.free_drive and _world.chase_camera == old_chase and view._wheel_button.visible, "Esc exits Free Drive, restores the chase choice and brings the wheel button back")
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active() and car.free_drive, "Free Drive re-enters from the wheel button after Esc")
+	_touch(6, true, hud.exit_rect.get_center())
+	_touch(6, false, hud.exit_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and not car.free_drive, "The [wheel x] exit button ends Free Drive cleanly")
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active() and car.free_drive, "Free Drive re-enters once more for the remaining checks")
+	# Focus loss clears every held input but keeps the session calm.
+	_touch(5, true, hud.gas_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(hud.gas_held, "Gas is held again before the focus-loss check")
+	view.cancel_input(true)
+	await process_frame
+	_check(hud._gas_pointer == -2 and hud._wheel_pointer == -2 and not hud.gas_held and not _world._free_drive.gas_held and _world.is_free_drive_active(), "Cancel/focus loss clears all held driving inputs, session parked calm")
+	_touch(5, false, hud.gas_rect.get_center())
+	await process_frame
+	# Narrow phones while driving: touch zones fit and stay disjoint.
+	root.size = Vector2i(360, 640)
+	await process_frame
+	await process_frame
+	view._resize()
+	await process_frame
+	var narrow_bounds := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+	var zones_ok: bool = hud.wheel_rect.size.x > 0.0 and narrow_bounds.encloses(hud.gas_rect) and narrow_bounds.encloses(hud.brake_rect) and narrow_bounds.encloses(hud.exit_rect)
+	zones_ok = zones_ok and not _rects_overlap(hud.exit_rect, hud.gas_rect) and not _rects_overlap(hud.exit_rect, hud.brake_rect) and not _rects_overlap(hud.gas_rect, hud.brake_rect) and not _rects_overlap(hud.wheel_rect, hud.gas_rect) and not _rects_overlap(hud.wheel_rect, hud.brake_rect)
+	_check(zones_ok, "Narrow 360px Free Drive: wheel, exit and pedals fit disjoint (bounds %s wheel %s gas %s brake %s)" % [str(narrow_bounds), str(hud.wheel_rect), str(hud.gas_rect), str(hud.brake_rect)])
+	root.size = old_size
+	await process_frame
+	await process_frame
+	view._resize()
+	await process_frame
+	# Switching the cab subject hands the car back.
+	view._select_cab(loco_id if loco_id != 0 else car_id)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and not car.free_drive, "Switching the cab subject ends Free Drive cleanly")
+	# Re-enter, then leave 3D: also a clean handback, no idle timeout between.
+	view.set_mode(ViewMode.CAB, car_id)
+	await _settle()
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active(), "Free Drive re-enters from the wheel button")
+	for i in 30: _world._free_drive.step(1.0 / 60.0)
+	_check(_world.is_free_drive_active(), "Free Drive has no idle timeout while standing")
+	view.set_mode(ViewMode.LANDSCAPE)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and not car.free_drive, "Leaving the cab to the landscape ends Free Drive cleanly")
+	# Restore the state the following checks expect (cab on the locomotive).
+	if loco_id != 0: view.set_mode(ViewMode.CAB, loco_id)
+	await _settle()
+	root.size = old_size
+	await process_frame
+	await process_frame
+	view._resize()
+	_check(_world.chase_camera == old_chase, "The chase preference is restored after the final handback")
 
 func _env_panel_3d_checks() -> void:
 	var view = _world.view_mode

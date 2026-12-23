@@ -1,0 +1,579 @@
+extends Control
+## Free Drive HUD (Stage 1): a lightweight 2D Control tree for the toy car,
+## built for the Galaxy Tab A7. Nothing redraws per frame: the halo, horn hub,
+## pedals, exit button and pips paint once (layout/theme/state changes only),
+## and steering is a plain Control rotation of the rim layer. Pointers are
+## tracked independently per control, so the wheel can be dragged with one
+## finger while another holds Gas and a third looks around on empty sky.
+## Routing lives in `ViewMode._input`; this control only claims touches in
+## its own zones and never touches the camera.
+signal horn_requested
+signal exit_requested
+
+const Icons := preload("res://scripts/ui/icons.gd")
+
+## Mirrors `FreeDrive.MAX_FORWARD_SPEED` for the speed pips.
+const MAX_FORWARD_SPEED := 72.0
+const FULL_LOCK_RAD := 1.2217 ## ~70 degrees of finger travel.
+
+var drive ## The active FreeDrive session, bound by ViewMode (`world._free_drive`).
+var dark := false
+var driving_active := false
+var key_hints_shown := false
+## Effective driving inputs (pointer or keyboard), mirrored into `drive`.
+var steer_value := 0.0
+var gas_held := false
+var brake_held := false
+var reverse_held := false
+
+var wheel_rect := Rect2()
+var exit_rect := Rect2()
+var gas_rect := Rect2()
+var brake_rect := Rect2()
+var pips_rect := Rect2()
+
+var _scale := 1.0
+var _safe_bottom := 0.0
+var _wheel_pointer := -2
+var _gas_pointer := -2
+var _brake_pointer := -2
+var _exit_pointer := -2
+var _key_gas := false
+var _key_brake := false
+var _key_space := false
+var _key_left := false
+var _key_right := false
+var _horn_candidate := false
+var _horn_start := Vector2.ZERO
+var _prev_vec := Vector2.ZERO
+var _suspended := false
+var _brake_shows_reverse := false
+
+var _halo
+var _rotator
+var _hub
+var _pips
+var _gas_pedal
+var _brake_pedal
+var _exit_button
+var _gas_hint: Label
+var _brake_hint: Label
+var _exit_hint: Label
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	visibility_layer = 2
+	_ensure_controls()
+
+
+func _ensure_controls() -> void:
+	if _halo != null: return
+	_halo = Halo.new()
+	_rotator = WheelRim.new()
+	_hub = HornHub.new()
+	_pips = Pips.new()
+	_gas_pedal = Pedal.new()
+	_gas_pedal.set("is_gas", true)
+	_brake_pedal = Pedal.new()
+	_brake_pedal.set("is_gas", false)
+	_exit_button = ExitButton.new()
+	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		control.visibility_layer = 2
+		add_child(control)
+	_gas_hint = _make_hint("W")
+	_brake_hint = _make_hint("S")
+	_exit_hint = _make_hint("Esc")
+
+
+func _make_hint(text: String) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.visibility_layer = 2
+	label.add_theme_color_override("font_color", Color("fff6df"))
+	label.visible = false
+	add_child(label)
+	return label
+
+
+func wheel_center() -> Vector2:
+	return wheel_rect.get_center()
+
+
+func wheel_radius() -> float:
+	return wheel_rect.size.x * 0.5
+
+
+## Places every zone for the current viewport. Draws happen only here (and on
+## theme/state changes), never while steering.
+func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void:
+	_scale = maxf(0.5, ui_scale)
+	_safe_bottom = maxf(0.0, safe_bottom)
+	size = viewport_size
+	position = Vector2.ZERO
+	_ensure_controls()
+	var usable_h := viewport_size.y - _safe_bottom
+	var diameter := clampf(usable_h * 0.28, 112.0 * _scale, 164.0 * _scale)
+	diameter = minf(diameter, viewport_size.x * 0.32)
+	diameter = maxf(diameter, 64.0 * _scale)
+	var margin := 16.0 * _scale
+	var center := Vector2(margin + diameter * 0.5, viewport_size.y - _safe_bottom - margin - diameter * 0.5)
+	wheel_rect = Rect2(center - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter)
+	var exit_w := 70.0 * _scale
+	var exit_h := 52.0 * _scale
+	exit_rect = Rect2(center.x + diameter * 0.5 + 12.0 * _scale, center.y + diameter * 0.16 - exit_h * 0.5, exit_w, exit_h)
+	var gas_w := 78.0 * _scale
+	var gas_h := minf(150.0 * _scale, usable_h * 0.55)
+	var brake_w := 70.0 * _scale
+	var brake_h := minf(118.0 * _scale, usable_h * 0.45)
+	gas_rect = Rect2(viewport_size.x - margin - gas_w, viewport_size.y - _safe_bottom - margin - gas_h, gas_w, gas_h)
+	brake_rect = Rect2(gas_rect.position.x - 12.0 * _scale - brake_w, viewport_size.y - _safe_bottom - margin - brake_h, brake_w, brake_h)
+	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, viewport_size.y - _safe_bottom - 30.0 * _scale, 96.0 * _scale, 20.0 * _scale)
+	_place(_halo, wheel_rect)
+	_place(_rotator, wheel_rect)
+	_rotator.pivot_offset = wheel_rect.size * 0.5
+	var hub_size := diameter * 0.42
+	_place(_hub, Rect2(center - Vector2.ONE * hub_size * 0.5, Vector2.ONE * hub_size))
+	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
+	_place(_pips, pips_rect)
+	_place(_gas_pedal, gas_rect)
+	_place(_brake_pedal, brake_rect)
+	_place(_exit_button, exit_rect)
+	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+		control.set("dark", dark)
+		control.set("ui_scale", _scale)
+		control.queue_redraw()
+	_place_hint(_gas_hint, gas_rect)
+	_place_hint(_brake_hint, brake_rect)
+	_place_hint(_exit_hint, exit_rect)
+	_apply_wheel_rotation()
+
+
+func _place(control: Control, rect: Rect2) -> void:
+	control.position = rect.position
+	control.size = rect.size
+	control.custom_minimum_size = rect.size
+
+
+func _place_hint(label: Label, rect: Rect2) -> void:
+	if label == null: return
+	label.add_theme_font_size_override("font_size", roundi(12.0 * _scale))
+	label.position = rect.position + Vector2(0, 5.0 * _scale)
+	label.size = Vector2(rect.size.x, 16.0 * _scale)
+	label.custom_minimum_size = label.size
+	label.visible = key_hints_shown and driving_active
+
+
+func set_active(value: bool, for_drive = null) -> void:
+	driving_active = value
+	if for_drive != null: drive = for_drive
+	visible = value
+	if not value:
+		cancel_all()
+	else:
+		_ensure_controls()
+		_sync_inputs()
+		for label in [_gas_hint, _brake_hint, _exit_hint]:
+			if label != null: label.visible = key_hints_shown
+
+
+## Drops every held pointer and key state (focus loss, pause, modal, exit).
+## The wheel itself springs back in `step`; inputs read as released at once.
+func cancel_all() -> void:
+	_wheel_pointer = -2
+	_gas_pointer = -2
+	_brake_pointer = -2
+	_exit_pointer = -2
+	_key_gas = false
+	_key_brake = false
+	_key_space = false
+	_key_left = false
+	_key_right = false
+	_horn_candidate = false
+	_suspended = false
+	if _hub != null: _hub.scale = Vector2.ONE
+	_sync_inputs()
+	if not driving_active:
+		steer_value = 0.0
+		_apply_wheel_rotation()
+
+
+func show_key_hints() -> void:
+	if key_hints_shown: return
+	key_hints_shown = true
+	for label in [_gas_hint, _brake_hint, _exit_hint]:
+		if label != null: label.visible = driving_active
+
+
+func set_dark(value: bool) -> void:
+	if dark == value: return
+	dark = value
+	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+		if control != null:
+			control.set("dark", dark)
+			control.queue_redraw()
+
+
+func hit_test(point: Vector2) -> bool:
+	if not driving_active or not visible: return false
+	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
+	if gas_rect.size.x > 0.0 and gas_rect.has_point(point): return true
+	if brake_rect.size.x > 0.0 and brake_rect.has_point(point): return true
+	return wheel_rect.size.x > 0.0 and point.distance_to(wheel_center()) <= wheel_radius() * 1.35
+
+
+func snapshot() -> Dictionary:
+	return {
+		"active": driving_active,
+		"wheel_pointer": _wheel_pointer,
+		"gas_pointer": _gas_pointer,
+		"brake_pointer": _brake_pointer,
+		"exit_pointer": _exit_pointer,
+		"steer": steer_value,
+		"gas": gas_held,
+		"brake": brake_held,
+		"reverse": reverse_held,
+		"wheel_rect": wheel_rect,
+		"gas_rect": gas_rect,
+		"brake_rect": brake_rect,
+		"exit_rect": exit_rect,
+	}
+
+
+## Keyboard state, written by ViewMode while Free Drive is active. Space is
+## brake-only (`brake_held` without `reverse_held`) and can never reverse.
+func set_key_gas(value: bool) -> void:
+	_key_gas = value
+	_sync_inputs()
+
+
+func set_key_brake(value: bool) -> void:
+	_key_brake = value
+	_sync_inputs()
+
+
+func set_key_space(value: bool) -> void:
+	_key_space = value
+	_sync_inputs()
+
+
+func set_key_steer(left: bool, right: bool) -> void:
+	_key_left = left
+	_key_right = right
+
+
+func _sync_inputs() -> void:
+	gas_held = _gas_pointer != -2 or _key_gas
+	var pedal_brake := _brake_pointer != -2 or _key_brake
+	brake_held = pedal_brake or _key_space
+	reverse_held = pedal_brake
+	if _gas_pedal != null: _gas_pedal.set_state(gas_held, false)
+	if _brake_pedal != null: _brake_pedal.set_state(brake_held, _brake_shows_reverse)
+	if drive != null and is_instance_valid(drive):
+		drive.gas_held = gas_held
+		drive.brake_held = brake_held
+		drive.reverse_held = reverse_held
+
+
+func _apply_wheel_rotation() -> void:
+	if _rotator != null:
+		_rotator.rotation = deg_to_rad(steer_value * 85.0)
+
+
+## The per-frame half: keyboard steering ramps, a released wheel springs
+## back over roughly 0.3 s, inputs mirror into the session, pips refresh.
+## Steering itself is only a Control rotation here — never a `_draw`.
+func _process(delta: float) -> void:
+	step(delta)
+
+
+func step(delta: float) -> void:
+	if not driving_active or delta <= 0.0: return
+	if _wheel_pointer == -2:
+		var target := 0.0
+		if _key_left and not _key_right: target = -1.0
+		elif _key_right and not _key_left: target = 1.0
+		if target != 0.0 or _key_left or _key_right:
+			steer_value = move_toward(steer_value, target, delta * 3.0)
+		else:
+			steer_value *= exp(-8.0 * delta)
+			if absf(steer_value) < 0.001: steer_value = 0.0
+		_apply_wheel_rotation()
+	if drive != null and is_instance_valid(drive):
+		drive.steer_input = steer_value
+		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
+		_sync_inputs()
+		var speed := absf(float(drive.drive_speed))
+		var lit := 0 if speed < 1.0 else clampi(roundi(speed / MAX_FORWARD_SPEED * 4.0), 0, 4)
+		if _pips != null: _pips.set_state(lit, drive.drive_speed < -0.5)
+
+
+## Claims one pointer for one zone; anything else falls through to the
+## camera look-around, so a third finger on empty sky still steers the view.
+func handle(event: InputEvent) -> bool:
+	if not driving_active or event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	var pointer := -2
+	var pressed := false
+	var released := false
+	var canceled := false
+	var point := Vector2.ZERO
+	var relative := Vector2.ZERO
+	if event is InputEventScreenTouch:
+		pointer = event.index
+		pressed = event.pressed and not event.canceled
+		released = not event.pressed
+		canceled = event.canceled
+		point = event.position
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		pointer = -1
+		pressed = event.pressed
+		released = not event.pressed
+		point = event.position
+	elif event is InputEventScreenDrag:
+		pointer = event.index
+		point = event.position
+		relative = event.relative
+	elif event is InputEventMouseMotion:
+		pointer = -1
+		point = event.position
+		relative = event.relative
+	else:
+		return false
+	if pressed:
+		if exit_rect.size.x > 0.0 and exit_rect.has_point(point):
+			_exit_pointer = pointer
+			return true
+		if gas_rect.size.x > 0.0 and gas_rect.has_point(point):
+			if _gas_pointer == -2: _gas_pointer = pointer
+			_sync_inputs()
+			return true
+		if brake_rect.size.x > 0.0 and brake_rect.has_point(point):
+			if _brake_pointer == -2: _brake_pointer = pointer
+			_sync_inputs()
+			return true
+		if wheel_rect.size.x > 0.0:
+			var offset := point - wheel_center()
+			var radius := wheel_radius()
+			if offset.length() <= radius * 1.35:
+				_wheel_pointer = pointer
+				_horn_candidate = offset.length() <= radius * 0.34
+				_horn_start = point
+				_prev_vec = offset
+				_suspended = false
+				if _horn_candidate and _hub != null: _hub.scale = Vector2.ONE * 1.12
+				return true
+		return false
+	if released:
+		var claimed := false
+		if pointer == _gas_pointer:
+			_gas_pointer = -2
+			_sync_inputs()
+			claimed = true
+		elif pointer == _brake_pointer:
+			_brake_pointer = -2
+			_sync_inputs()
+			claimed = true
+		elif pointer == _exit_pointer:
+			_exit_pointer = -2
+			claimed = true
+			if not canceled and exit_rect.has_point(point): exit_requested.emit()
+		elif pointer == _wheel_pointer:
+			_wheel_pointer = -2
+			claimed = true
+			if _horn_candidate and not canceled and point.distance_to(_horn_start) <= 10.0 * _scale:
+				horn_requested.emit()
+			_horn_candidate = false
+			_suspended = false
+			if _hub != null: _hub.scale = Vector2.ONE
+		return claimed
+	# Dragging / mouse motion: only the pointer that owns a zone acts.
+	if pointer == _gas_pointer or pointer == _brake_pointer or pointer == _exit_pointer:
+		return true
+	if pointer != _wheel_pointer: return false
+	var center := wheel_center()
+	var radius := wheel_radius()
+	var cur := point - center
+	if _horn_candidate:
+		if point.distance_to(_horn_start) > 10.0 * _scale:
+			_horn_candidate = false
+			_prev_vec = cur
+			_suspended = cur.length() < radius * 0.45
+			if _hub != null: _hub.scale = Vector2.ONE
+		return true
+	if cur.length() < radius * 0.45:
+		# Inside the hub the angle would flip 180 degrees: suspend and
+		# rebase once outside instead of accumulating a jump.
+		_suspended = true
+		return true
+	if _suspended:
+		_prev_vec = cur
+		_suspended = false
+		return true
+	# Godot 2D cross is positive for clockwise motion (right turn), and the
+	# blend along the top arc makes a sideways sweep of a small finger feel
+	# like the rim itself.
+	var delta_angle := atan2(_prev_vec.cross(cur), _prev_vec.dot(cur))
+	if cur.y < -radius * 0.15:
+		var horiz := clampf(relative.x / maxf(radius, 1.0), -0.35, 0.35)
+		delta_angle = lerpf(delta_angle, horiz, 0.35)
+	steer_value = clampf(steer_value + delta_angle / FULL_LOCK_RAD, -1.0, 1.0)
+	_prev_vec = cur
+	_apply_wheel_rotation()
+	if drive != null and is_instance_valid(drive): drive.steer_input = steer_value
+	return true
+
+
+## Soft circular plate under the wheel, painted once per layout/theme.
+class Halo extends Control:
+	var dark := false
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := size.x * 0.5
+		draw_circle(c, r, Color("fff6df", 0.16 if dark else 0.30))
+		draw_arc(c, r - 2.0 * ui_scale, 0.0, TAU, 48, Color("dce5d2", 0.45) if dark else Color("4d6343", 0.35), maxf(1.5, 2.5 * ui_scale), true)
+
+
+## The rotating rim and three wooden spokes. Steering sets only `rotation`
+## on this control (pivot at its centre); `_draw` never runs while steering.
+class WheelRim extends Control:
+	var dark := false
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var radius := size.x * 0.5
+		var rim_r := radius * 0.90
+		var w := maxf(2.5, radius * 0.17)
+		var wood := Color("9c7350") if dark else Color("8a6242")
+		draw_arc(c, rim_r, 0.0, TAU, 48, wood, w, true)
+		draw_arc(c, rim_r - w * 0.30, -2.4, -0.7, 24, Color(1.0, 0.95, 0.85, 0.35), maxf(1.2, w * 0.28), true)
+		for spoke_deg in [0.0, 180.0, 90.0]:
+			var dir := Vector2.from_angle(deg_to_rad(spoke_deg))
+			draw_line(c + dir * radius * 0.28, c + dir * (rim_r - w * 0.30), wood.darkened(0.08), w * 0.78, true)
+		draw_circle(c, radius * 0.30, wood)
+
+
+## Stationary terracotta horn hub with its cream collar, painted once.
+class HornHub extends Control:
+	var dark := false
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var u := size.x / 80.0
+		draw_circle(c, size.x * 0.46, Color("fff6df"))
+		draw_circle(c, size.x * 0.37, Color("d85a44"))
+		var cream := Color("fff6df")
+		draw_colored_polygon(PackedVector2Array([
+			c + Vector2(-9.0, -3.0) * u, c + Vector2(1.0, -7.0) * u,
+			c + Vector2(9.0, -11.0) * u, c + Vector2(9.0, 11.0) * u,
+			c + Vector2(1.0, 7.0) * u, c + Vector2(-9.0, 3.0) * u]), cream)
+		draw_line(c + Vector2(-14.0, 0.0) * u, c + Vector2(-9.0, 0.0) * u, cream, 4.0 * u, true)
+
+
+## Four quiet speed pips; repainted only when the lit count or the reverse
+## state changes (the caller compares, `set_state` guards again).
+class Pips extends Control:
+	var dark := false
+	var ui_scale := 1.0
+	var _lit := -1
+	var _reverse := false
+
+	func set_state(lit: int, reverse: bool) -> void:
+		if lit == _lit and reverse == _reverse: return
+		_lit = lit
+		_reverse = reverse
+		queue_redraw()
+
+	func _draw() -> void:
+		var s := ui_scale
+		var ink := Color("dce5d2") if dark else Color("4d6343")
+		var on := Color("d85a44") if _reverse else (Color("a4c58a") if dark else Color("6da34e"))
+		var step := 24.0 * s
+		var r := 5.5 * s
+		var start_x := size.x * 0.5 - step * 1.5
+		for i in 4:
+			var c := Vector2(start_x + step * float(i), size.y * 0.5)
+			draw_circle(c, r, Color(on, 0.92) if i < _lit else Color(ink, 0.28))
+
+
+## One tall pedal. Gas shows rising chevrons; the brake pedal shows stop bars
+## while moving or braking and a downward reverse arrow once stopped (the
+## two-step reverse). Repainted only when its state changes.
+class Pedal extends Control:
+	var is_gas := true
+	var pressed_flag := false
+	var reversing := false
+	var dark := false
+	var ui_scale := 1.0
+
+	func set_state(pressed: bool, show_reverse: bool) -> void:
+		if pressed == pressed_flag and show_reverse == reversing: return
+		pressed_flag = pressed
+		reversing = show_reverse
+		queue_redraw()
+
+	func _draw() -> void:
+		var s := ui_scale
+		var base := (Color("4e8a3c") if is_gas else Color("b04a38")) if dark else (Color("5d9c46") if is_gas else Color("c2503e"))
+		if pressed_flag: base = base.darkened(0.18)
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = base
+		plate.border_color = Color(0.16, 0.20, 0.15, 0.55)
+		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
+		plate.set_corner_radius_all(roundi(14.0 * s))
+		var rect := Rect2(Vector2(0, 2.0 * s) if pressed_flag else Vector2.ZERO, size - Vector2(0, 2.0 * s) if pressed_flag else size)
+		draw_style_box(plate, rect)
+		var cream := Color("fff6df")
+		var cx := size.x * 0.5
+		if is_gas:
+			for i in 2:
+				var y := size.y * (0.42 + 0.18 * float(i))
+				var half := 15.0 * s
+				var lift := 8.0 * s
+				draw_line(Vector2(cx - half, y + lift), Vector2(cx, y - lift), cream, maxf(2.0, 4.5 * s), true)
+				draw_line(Vector2(cx, y - lift), Vector2(cx + half, y + lift), cream, maxf(2.0, 4.5 * s), true)
+		elif reversing:
+			draw_line(Vector2(cx, size.y * 0.26), Vector2(cx, size.y * 0.58), cream, maxf(2.5, 6.0 * s), true)
+			var tip_y := size.y * 0.78
+			draw_colored_polygon(PackedVector2Array([
+				Vector2(cx - 15.0 * s, size.y * 0.56), Vector2(cx + 15.0 * s, size.y * 0.56),
+				Vector2(cx, tip_y)]), cream)
+		else:
+			for i in 2:
+				var y := size.y * (0.36 + 0.17 * float(i))
+				draw_rect(Rect2(Vector2(cx - 16.0 * s, y - 3.5 * s), Vector2(32.0 * s, 7.0 * s)), cream)
+
+
+## The `[wheel x]` exit: chosen sage plate, a small wheel glyph and a red
+## close badge in the corner. Painted once per layout/theme.
+class ExitButton extends Control:
+	var dark := false
+	var ui_scale := 1.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		visibility_layer = 2
+
+	func _draw() -> void:
+		var s := ui_scale
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("4c665a") if dark else Color("d5e5ba")
+		plate.border_color = Color("a4c58a") if dark else Color("608450")
+		plate.set_border_width_all(maxi(2, roundi(3.0 * s)))
+		plate.set_corner_radius_all(roundi(size.y * 0.24))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		var ink := Color("dce5d2") if dark else Color("4d6343")
+		Icons.draw_steering_wheel_icon(self, Vector2(size.x * 0.36, size.y * 0.5), size.y * 0.30, ink, false, dark)
+		var badge := Vector2(size.x - 11.0 * s, 11.0 * s)
+		draw_circle(badge, 9.0 * s, Color("d85a44"))
+		var x := 4.0 * s
+		draw_line(badge + Vector2(-x, -x), badge + Vector2(x, x), Color("fff6df"), maxf(1.5, 2.2 * s), true)
+		draw_line(badge + Vector2(x, -x), badge + Vector2(-x, x), Color("fff6df"), maxf(1.5, 2.2 * s), true)
+
+

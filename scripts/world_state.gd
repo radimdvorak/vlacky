@@ -488,7 +488,10 @@ func read_boats() -> Array[BoatPose]:
 ## presentations ease into bends; the simulation is not changed.
 func read_heading_ahead(id: int, seconds: float) -> float:
 	for car in road_cars:
-		if is_instance_valid(car) and car.get_instance_id() == id: return car.heading_ahead(car.speed * seconds)
+		if is_instance_valid(car) and car.get_instance_id() == id:
+			# Free Drive follows the live toy heading, never a stale road curve.
+			if car.free_drive: return NAN
+			return car.heading_ahead(car.speed * seconds)
 	return NAN
 
 
