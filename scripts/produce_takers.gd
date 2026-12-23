@@ -82,7 +82,7 @@ func _take(figure, crate) -> void:
 	# touch the history of that action; the figure tries again later.
 	if _busy(): return
 	# Taking the crate is a change of the world, so that Zpět brings it back.
-	world._action_before = HistoryState.capture(world) if world.record_object_history else {}
+	world._action_before = world._capture_history_state() if world.record_object_history else {}
 	world._cargo.erase(crate)
 	crate.hide()
 	figure.react()

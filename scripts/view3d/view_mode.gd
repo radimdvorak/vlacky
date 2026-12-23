@@ -834,12 +834,14 @@ func _toggle_cab_picker() -> void:
 	if not active() or preparing or (world.simulation_paused and not allow_paused_navigation): return
 	if _cab_picker.opened:
 		_cab_picker.close()
+		_sync_quit_on_go_back()
 		return
 	world._toolbar.close_menus()
 	_close_env_panel()
 	_close_sky_date_bar()
 	_refresh_cab_picker()
 	_cab_picker.open()
+	_sync_quit_on_go_back()
 
 
 func _toy_button(icon: String, tip: String, action: Callable) -> Button:
@@ -961,6 +963,7 @@ func _toggle_env_panel() -> void:
 			_env_now_button.refresh_now_preview()
 	else:
 		_env_panel.hide()
+	_sync_quit_on_go_back()
 
 
 func _close_env_panel() -> void:
@@ -1268,6 +1271,7 @@ func _free_drive_active() -> bool:
 ## driving HUD, the pill row and the normal cab buttons re-layout at once.
 func notify_free_drive_changed() -> void:
 	_sync_free_drive_hud()
+	_sync_quit_on_go_back()
 	_refresh_cab_picker()
 
 
@@ -1308,17 +1312,18 @@ func _handle_free_drive_key(event: InputEventKey) -> bool:
 		world.request_free_drive_stop(false)
 		_driving_hud.show_key_hints()
 		return true
+	# Drive keys are tracked per physical key and combined, so releasing W
+	# while Up is still held (or A while Left is held) keeps the action.
+	if code in [KEY_W, KEY_UP, KEY_S, KEY_DOWN, KEY_SPACE, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT]:
+		if event.pressed: _free_keys[code] = true
+		else: _free_keys.erase(code)
+		_driving_hud.set_key_gas(_free_keys.has(KEY_W) or _free_keys.has(KEY_UP))
+		_driving_hud.set_key_brake(_free_keys.has(KEY_S) or _free_keys.has(KEY_DOWN))
+		_driving_hud.set_key_space(_free_keys.has(KEY_SPACE))
+		_driving_hud.set_key_steer(_free_keys.has(KEY_A) or _free_keys.has(KEY_LEFT), _free_keys.has(KEY_D) or _free_keys.has(KEY_RIGHT))
+		_driving_hud.show_key_hints()
+		return true
 	match code:
-		KEY_W, KEY_UP:
-			_driving_hud.set_key_gas(event.pressed)
-		KEY_S, KEY_DOWN:
-			_driving_hud.set_key_brake(event.pressed)
-		KEY_SPACE:
-			_driving_hud.set_key_space(event.pressed)
-		KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT:
-			if event.pressed: _free_keys[code] = true
-			else: _free_keys.erase(code)
-			_driving_hud.set_key_steer(_free_keys.has(KEY_A) or _free_keys.has(KEY_LEFT), _free_keys.has(KEY_D) or _free_keys.has(KEY_RIGHT))
 		KEY_H:
 			if event.pressed and not event.echo: _free_drive_horn()
 		KEY_C:
@@ -1375,6 +1380,7 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 func _process(delta: float) -> void:
 	if _free_drive_active() != _free_drive_shown:
 		_sync_free_drive_hud()
+		_sync_quit_on_go_back()
 		_refresh_cab_picker()
 	_update_env_panel(delta)
 	_env_preview_clock += delta
@@ -1627,6 +1633,20 @@ func _input(event: InputEvent) -> void:
 	if not allow_paused_navigation and (world.simulation_paused or not world._resume_pointers.is_empty()):
 		cancel_input(true)
 		return
+	# A fresh press reusing a pointer index whose release was lost (cancelled
+	# by the OS, delivered outside) must not inherit the old claim: clear
+	# that index from the driving controls and the camera touches first,
+	# whatever this press turns out to hit. Other fingers keep their claims.
+	if (event is InputEventScreenTouch and event.pressed and not event.canceled) or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed):
+		var fresh_pointer: int = event.index if event is InputEventScreenTouch else -1
+		if _driving_hud != null: _driving_hud.clear_pointer(fresh_pointer)
+		if _touches.has(fresh_pointer):
+			_touches.erase(fresh_pointer)
+			_tap_possible = false
+			_tap_snapshot.clear()
+		if _hud_pointer == fresh_pointer:
+			_hud_pointer = -2
+			_hud_button = null
 	# Sky Explorer active (IV-C): it owns every gesture in the mode -
 	# the toolbar is hidden then, so nothing else may claim the sky.
 	# Behind the modal/pause locks above. The inactive entry star is
@@ -1978,9 +1998,23 @@ func _notification(what: int) -> void:
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _atlas_open():
 		get_viewport().set_input_as_handled()
 		_atlas_panel.close()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _cab_picker != null and _cab_picker.opened:
+		get_viewport().set_input_as_handled()
+		_cab_picker.close()
+		_sync_quit_on_go_back()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _env_open:
+		get_viewport().set_input_as_handled()
+		_toggle_env_panel()
+		_sync_quit_on_go_back()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _explorer_on():
 		get_viewport().set_input_as_handled()
 		_explorer.handle_go_back()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _free_drive_active():
+		# Never quit the app mid-drive: one Back ends the toy session
+		# cleanly (handback), the next Back quits as usual.
+		get_viewport().set_input_as_handled()
+		world.request_free_drive_stop(false)
+		_sync_quit_on_go_back()
 
 
 ## Claims Back ownership for the Planetarium / Sky Date card: the
@@ -2003,7 +2037,7 @@ func _claim_quit_on_go_back() -> void:
 ## the Planetarium is on or the Sky Date card is open, released
 ## (deferred, token-guarded) when the last owner lets go.
 func _sync_quit_on_go_back() -> void:
-	if _explorer_on() or _sky_date_bar_open() or _atlas_open():
+	if _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open:
 		_claim_quit_on_go_back()
 	elif _go_back_held:
 		_go_back_held = false
@@ -2198,7 +2232,12 @@ func _resize() -> void:
 		for w_part in seq0: top0 += w_part
 		if seq0.size() > 1: top0 += gap0 * float(seq0.size() - 1)
 		if together: bottom0 += group0 + btn0 + gap0 + btn0
-	var k: float = minf(1.0, avail0 / maxf(maxf(top0, bottom0), 1.0)) if wrapped else clampf(avail0 / maxf(total0, 1.0), 0.55, 1.0)
+	# While Free Drive runs, the top-left row shares its line with the
+	# Environment button at the top-right: reserve that button (62), its
+	# right margin (12) and a gap in the row budget so the shrink-to-fit
+	# scale never slides the camera group underneath it on narrow phones.
+	var row_avail := avail0 - 84.0 if free_active else avail0
+	var k: float = minf(1.0, row_avail / maxf(maxf(top0, bottom0), 1.0)) if wrapped else clampf(row_avail / maxf(total0, 1.0), 0.55, 1.0)
 	var unit := btn0 * k * scale
 	var gap := gap0 * k * scale
 	var group_gap := group0 * k * scale

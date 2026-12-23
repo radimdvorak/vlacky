@@ -291,7 +291,10 @@ func blinker_lit() -> int:
 
 
 func refresh_visual() -> void:
-	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false]
+	# Rotation belongs to the signature only for a car standing by itself:
+	# a free-driving car is always `stopped`, and including its turning
+	# heading would queue a 2D redraw every frame of the drive.
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false]
 	if state != _visual:
 		_visual = state
 		queue_redraw()

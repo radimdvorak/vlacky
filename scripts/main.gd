@@ -1120,7 +1120,7 @@ func _process(delta: float) -> void:
 	# Remember motion through its final stopped pose. Once dirty, avoid
 	# scanning vehicles again until a snapshot has actually been started.
 	if persistence_enabled and _persistence_ready and not _motion_dirty and not simulation_paused:
-		_motion_dirty = _trains.any(func(train): return not train.is_stopped()) or _cars.any(func(car): return car.road >= 0 and not car.stopped) or _boats.any(func(boat): return boat.sailing() or boat.speed > 0.0)
+		_motion_dirty = _trains.any(func(train): return not train.is_stopped()) or _cars.any(func(car): return car.road >= 0 and not car.stopped) or _cars.any(func(car): return car.free_drive and car.speed > 0.0) or _boats.any(func(boat): return boat.sailing() or boat.speed > 0.0)
 	_hint_clock += delta
 	if performance_info:
 		_performance_clock += delta
@@ -1451,7 +1451,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	_vehicle_controls.clear()
 	_toolbar.zoom_control().dismiss()
 	var world_pos := _screen_to_world(screen_pos)
-	_action_before = HistoryState.capture(self) if record_object_history else {}
+	_action_before = _capture_history_state() if record_object_history else {}
 	# A boat on the water comes first: its tap switches the mode and its drag carries it.
 	var boat := _boat_at(world_pos)
 	if boat != null and _tool in [Toolbar.Action.HAND, Toolbar.Action.ERASE]:
@@ -2937,7 +2937,7 @@ func _finish_deck_edit(build: Callable) -> void:
 	var history_size := _history.size()
 	var redo := _redo_stack.duplicate()
 	# Pointer input already recorded the state used by the ordinary undo step.
-	var before := _action_before if not _action_before.is_empty() else HistoryState.capture(self)
+	var before := _action_before if not _action_before.is_empty() else _capture_history_state()
 	build.call()
 	_waterway_revisions = Vector2i(-1, -1)
 	var candidate := stream_network() if previous != null else null
@@ -4480,7 +4480,7 @@ func go_to_sky_instant(jd_utc: float, allow_day_phase := false) -> bool:
 	if (target_phase == "day" and not allow_day_phase) or target_phase not in WorldState.DAY_PHASES:
 		return false
 	_flush_pending_fresh_sky_save()
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	_clear_sky_date_preview()
 	_commit_hybrid_date_offset(offset_days)
 	_day_auto = false
@@ -4493,7 +4493,7 @@ func go_to_sky_instant(jd_utc: float, allow_day_phase := false) -> bool:
 	if view_mode != null and is_instance_valid(view_mode) and view_mode.has_method("apply_sky_mode"):
 		view_mode.apply_sky_mode()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+		_push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 	_request_save()
 	return true
 
@@ -4514,7 +4514,7 @@ func activate_real_now(record_history := true) -> void:
 		# An explicit tap is an explicit sky change: flush any deferred
 		# fresh-install save before switching modes below.
 		_flush_pending_fresh_sky_save()
-	var before: Dictionary = HistoryState.capture(self) if record_history else {}
+	var before: Dictionary = _capture_history_state() if record_history else {}
 	var time := sky_state.time
 	_season = time.real_local_season()
 	_season_auto = false
@@ -4537,7 +4537,7 @@ func activate_real_now(record_history := true) -> void:
 	_apply_environment()
 	if record_history:
 		if record_object_history:
-			_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+			_push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 		_request_save()
 
 
@@ -4720,7 +4720,7 @@ func _set_day_phase(phase: String) -> void:
 	# tap then still leaves "real" for today's real date (below).
 	if not _day_auto and _day_phase == phase and sky_state.time_mode != "real": return
 	cancel_sky_date_scrub()
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	# Capture the real instant BEFORE leaving "real": resolving after
 	# the switch (hybrid source) near local midnight can land ~a day
 	# off — 00:15 CEST is still yesterday in the game-date source.
@@ -4761,7 +4761,7 @@ func _set_day_phase(phase: String) -> void:
 	sky_state.time.set_clock_progress(_day_progress)
 	_apply_environment()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+		_push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -4812,7 +4812,7 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 	var new_minutes := minutes if minutes >= 0 else _day_auto_minutes
 	if enabled == _day_auto and new_minutes == _day_auto_minutes: return
 	cancel_sky_date_scrub()
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	# Switching the cycle off by hand leaves "real" for today's real
 	# date at game time (the current instant is kept by the landing).
 	# Capture that instant while still in "real" first — resolving
@@ -4863,7 +4863,7 @@ func set_day_auto(enabled: bool, minutes := -1) -> void:
 			_land_manual_on_jd(jd_before)
 	_apply_environment()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+		_push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -5281,11 +5281,11 @@ func _on_train_departed() -> void:
 
 func _set_christmas(value: bool) -> void:
 	if _christmas == value: return
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	_christmas = value
 	_apply_environment()
 	if record_object_history:
-		_push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+		_push_history({"kind": "state", "before": before, "after": _capture_history_state()})
 	_request_save()
 
 
@@ -5308,7 +5308,7 @@ func set_calendar_month(month: int) -> void:
 
 func _set_weather(value: String) -> void:
 	if value not in Weather.KINDS or _weather == value: return
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	_weather = value
 	# The DayLight sample depends on the weather: refresh it at once so
 	# views never apply a stale-weather sample (shadow fog/strength).
@@ -5316,7 +5316,7 @@ func _set_weather(value: String) -> void:
 	# Screen decoration does not invalidate terrain, vehicles or bridge art.
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": _capture_history_state()})
 	_request_save()
 
 
@@ -5394,7 +5394,7 @@ func advance_season_cycle(seconds: float) -> void:
 func _set_season_auto(value: bool) -> void:
 	if _season_auto == value: return
 	cancel_sky_date_scrub()
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	# Toggling the season cycle also returns the sky to the game
 	# source (ground and sky follow the cycling season together).
 	_enter_game_season_source()
@@ -5406,13 +5406,13 @@ func _set_season_auto(value: bool) -> void:
 	# carrying the flowing date into the next wrap.
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 	_request_save()
 
 
 func _set_season_auto_minutes(value: int) -> void:
 	if value not in Appearance.SEASON_AUTO_INTERVALS or _season_auto_minutes == value: return
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	_season_auto_minutes = value
 	# A new length starts a full interval from the season that is running now.
 	_season_auto_remaining = season_auto_interval_seconds()
@@ -5420,7 +5420,7 @@ func _set_season_auto_minutes(value: int) -> void:
 	# start: reset the day-clock floor to match (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self)})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": _capture_history_state()})
 	_request_save()
 
 
@@ -5432,7 +5432,7 @@ func _set_season(value: String) -> void:
 	# Planetarium date the pick still returns the sky to "game".
 	if _season == value and not _season_auto and sky_state.time_mode == "game" and sky_state.time.date_offset_days == 0: return
 	cancel_sky_date_scrub()
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	_enter_game_season_source()
 	_season = value
 	_season_auto = false
@@ -5441,7 +5441,7 @@ func _set_season(value: String) -> void:
 	# floor to the new season's date (fix3 point 2).
 	sky_state.time.reset_cycle_floor(_season, _season_auto, _season_progress_for_sky())
 	_apply_environment()
-	if record_object_history: _push_history({"kind": "state", "before": before, "after": HistoryState.capture(self), "restore_sky_clock": true})
+	if record_object_history: _push_history({"kind": "state", "before": before, "after": _capture_history_state(), "restore_sky_clock": true})
 	_request_save()
 
 
@@ -5507,7 +5507,11 @@ func _refresh_performance_text() -> void:
 func set_chase_camera(value: bool) -> void:
 	if value == chase_camera: return
 	chase_camera = value
-	if persistence_enabled: GraphicsSettings.save_chase(graphics_settings_path, value)
+	# The Free Drive chase default is transient: entering (or toggling
+	# during) a drive never overwrites the player's saved preference on
+	# disk, and leaving restores that preference in memory.
+	if persistence_enabled and not (_free_drive != null and _free_drive.active):
+		GraphicsSettings.save_chase(graphics_settings_path, value)
 	if view_mode != null: view_mode.apply_chase()
 
 
@@ -6385,7 +6389,7 @@ func _commit_object_action() -> void:
 	_refresh_wishes()
 	_request_save()
 	if not _action_before.is_empty():
-		var after := HistoryState.capture(self)
+		var after := _capture_history_state()
 		# The history-only day-clock keys advance with time alone;
 		# they must never turn a no-op action into an undoable frame.
 		var before_cmp := _action_before.duplicate()
@@ -6973,7 +6977,7 @@ func _reset_world(generated := false) -> void:
 	_end_free_drive_session()
 	_cancel_interaction()
 	_upload_current_world("generated" if generated else "reset")
-	var before := HistoryState.capture(self)
+	var before := _capture_history_state()
 	before["view"] = {"position": _camera.position, "zoom": _camera.zoom}
 	var empty := {"tracks": [], "trains": [], "stations": [], "cargo": [], "loose": [], "switches": [], "features": [], "evening": false, "day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES, "season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES, "color": 0, "landscape": {},
 		"view": {"position": Vector2.ZERO, "zoom": Vector2.ONE}}
@@ -7500,7 +7504,7 @@ func _select_tool(tool: int) -> void:
 func _begin_train_drag() -> void:
 	_dragged_train = _pressed_train
 	_pressed_train = null
-	if record_object_history: _action_before = HistoryState.capture(self)
+	if record_object_history: _action_before = _capture_history_state()
 	_train_drag_before = _dragged_train.capture_motion()
 	_train_drag_offset = _dragged_train.cars[0].global_position - _screen_to_world(_press_origin)
 	_train_drag_processing = _dragged_train.is_processing()
@@ -7690,7 +7694,7 @@ func _undo_last_track() -> void:
 	_request_save()
 	var frame: Dictionary = _history.pop_back()
 	if record_object_history:
-		frame["redo_state"] = HistoryState.capture(self)
+		frame["redo_state"] = _capture_history_state()
 		_redo_stack.append(frame)
 	if frame.kind == "train_move":
 		frame.train.restore_motion(frame.before, true)
@@ -8080,10 +8084,12 @@ func vehicle_drive_action(vehicle_id: int) -> String:
 		return "depart" if train.stopped else "stop"
 	for car in world_state.road_cars:
 		if car.get_instance_id() != vehicle_id: continue
-		# A car the child parked in the meadow by Free Drive can be sent back
-		# to the nearest free lane with the same Play tap.
+		# An ordinary car parked off-road (left in the meadow by Free Drive,
+		# or restored there from a save) can be sent back to the nearest free
+		# lane with the same Play tap. No transient state is consulted, so
+		# this also works right after a reload.
 		if car.road < 0:
-			if car.free_drive or car.kind != "car" or car.last_road_state.is_empty(): return ""
+			if car.free_drive or car.kind != "car" or car.parked_lot != null: return ""
 			return "depart"
 		return "depart" if car.stopped or car.dwell_remaining > 0 else "stop"
 	for boat in world_state.boats:
@@ -8160,6 +8166,16 @@ func return_car_to_road(vehicle_id: int) -> bool:
 			if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
 		return ok
 	return false
+
+
+## History capture that ends a Free Drive session first: a `before` state
+## taken while the toy car is still detached would restore that detached
+## pose on Undo even though the handback rejoined a lane, and an `after`
+## state taken mid-drive would bake the transient into Redo. Ending first
+## keeps both sides of every frame clean (and pushes no extra step).
+func _capture_history_state() -> Dictionary:
+	_end_free_drive_session()
+	return HistoryState.capture(self)
 
 
 ## Clean session end before a world edit, Undo/Redo, load or reset: the car
@@ -8271,7 +8287,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
 			if not sailing_piers().has(park): return false
 			var waiting: Vector2 = park.free_waiting_spot(item)
 			if waiting == Vector2.INF: return false
-			_action_before = HistoryState.capture(self) if record_object_history else {}
+			_action_before = _capture_history_state() if record_object_history else {}
 			item.arrived = false
 			item.trip_to = null
 			item.journey_wish = ""
@@ -8282,7 +8298,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
 			_commit_object_action()
 			_action_before = {}
 			return true
-		_action_before = HistoryState.capture(self) if record_object_history else {}
+		_action_before = _capture_history_state() if record_object_history else {}
 		if slot == "door":
 			# A free house: the figure walks in through the door and stays inside.
 			if park.resident() != null:
@@ -8303,7 +8319,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
 
 
 func _push_swing(park: Node2D) -> bool:
-	_action_before = HistoryState.capture(self) if record_object_history else {}
+	_action_before = _capture_history_state() if record_object_history else {}
 	park.begin_swing()
 	park.finish_swing(true)
 	_commit_object_action()
@@ -8316,7 +8332,7 @@ func _push_swing(park: Node2D) -> bool:
 func _harvest_garden(garden, point: Vector2) -> bool:
 	var slot: String = garden.ripe_at(point)
 	if slot.is_empty(): return false
-	_action_before = HistoryState.capture(self) if record_object_history else {}
+	_action_before = _capture_history_state() if record_object_history else {}
 	var crate := Cargo.new()
 	crate.produce = garden.Art.produce_of(slot)
 	_cargo_layer.add_child(crate)
@@ -8390,7 +8406,7 @@ func request_vehicle_turn(vehicle_id: int) -> bool:
 	for train in world_state.trains:
 		if train.cars.is_empty() or train.cars[0].get_instance_id() != vehicle_id: continue
 		if train.editing: return false
-		_action_before = HistoryState.capture(self) if record_object_history else {}
+		_action_before = _capture_history_state() if record_object_history else {}
 		train.turn_around()
 		_commit_object_action()
 		_action_before = {}
@@ -8398,7 +8414,7 @@ func request_vehicle_turn(vehicle_id: int) -> bool:
 		return true
 	for car in world_state.road_cars:
 		if car.get_instance_id() != vehicle_id: continue
-		_action_before = HistoryState.capture(self) if record_object_history else {}
+		_action_before = _capture_history_state() if record_object_history else {}
 		var turned: bool = _traffic.turn_around(car)
 		if turned: _commit_object_action()
 		_action_before = {}
@@ -8425,7 +8441,7 @@ func request_switch_toggle(id: int) -> bool:
 	for junction in world_state.switches:
 		if junction.get_instance_id() != id: continue
 		if not junction.active or _network.locked(junction): return false
-		_action_before = HistoryState.capture(self) if record_object_history else {}
+		_action_before = _capture_history_state() if record_object_history else {}
 		junction.toggle()
 		_commit_object_action()
 		_action_before = {}
@@ -8446,7 +8462,7 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 		# nearest free road lane instead (see `vehicle_drive_action`).
 		if car.road < 0:
 			if action != "depart" or car.kind != "car": return false
-			_action_before = HistoryState.capture(self) if record_object_history else {}
+			_action_before = _capture_history_state() if record_object_history else {}
 			var returned: bool = return_car_to_road(id)
 			if returned: _commit_object_action()
 			_action_before = {}

@@ -581,6 +581,41 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_touch(4, false, center + Vector2(radius * 0.9, 0))
 	await process_frame
 	_check(horns[0] == 1, "A rim drag through the hub never honks")
+	# A long hub press is not a tap, and a cancelled release never honks.
+	_touch(10, true, center)
+	await create_timer(0.45).timeout
+	_touch(10, false, center)
+	await process_frame
+	_check(horns[0] == 1, "Holding the hub past the tap window does not honk on release")
+	_touch(7, true, center)
+	await process_frame
+	var cancel_touch := InputEventScreenTouch.new()
+	cancel_touch.index = 7
+	cancel_touch.pressed = false
+	cancel_touch.canceled = true
+	cancel_touch.position = center
+	root.push_input(cancel_touch, true)
+	await process_frame
+	_check(hud._wheel_pointer == -2 and horns[0] == 1, "A cancelled hub touch clears the wheel claim without honking")
+	# Reused pointer indices: a fresh press drops the stale claim for that
+	# index (gas, then wheel) while other fingers keep theirs.
+	_touch(8, true, hud.gas_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(hud._gas_pointer == 8 and hud.gas_held, "Reused-index fixture: pointer 8 holds gas")
+	_touch(8, true, Vector2(640, 180))
+	await process_frame
+	await process_frame
+	_check(hud._gas_pointer == -2 and not hud.gas_held and view._touches.has(8), "Fresh press reusing index 8 drops the stale gas claim and the camera owns the press")
+	_touch(8, false, Vector2(640, 180))
+	_touch(9, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._wheel_pointer == 9, "Reused-index fixture: pointer 9 holds the wheel")
+	_touch(9, true, hud.gas_rect.get_center())
+	await process_frame
+	_check(hud._wheel_pointer == -2 and hud._gas_pointer == 9 and hud.gas_held, "Fresh press reusing index 9 moves the claim from wheel to gas")
+	_touch(9, false, hud.gas_rect.get_center())
+	await process_frame
 	# Scoped keyboard.
 	_free_key_event(KEY_W, true)
 	await process_frame
@@ -592,6 +627,23 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_free_key_event(KEY_A, false)
 	await create_timer(0.5).timeout
 	_check(absf(hud.steer_value) < 0.2, "Releasing A springs the wheel back (steer %.2f)" % hud.steer_value)
+	# Physical keys are tracked independently: releasing W while Up is held
+	# (or A while Left is held) must not drop the action.
+	_free_key_event(KEY_W, true)
+	_free_key_event(KEY_UP, true)
+	_free_key_event(KEY_W, false)
+	await process_frame
+	_check(hud.gas_held, "Releasing W keeps gas while Up is still held")
+	_free_key_event(KEY_UP, false)
+	await process_frame
+	_check(not hud.gas_held, "Releasing both gas aliases releases gas")
+	_free_key_event(KEY_A, true)
+	_free_key_event(KEY_LEFT, true)
+	_free_key_event(KEY_A, false)
+	await create_timer(0.45).timeout
+	_check(hud.steer_value < -0.5, "Releasing A keeps left steer while Left is still held (steer %.2f)" % hud.steer_value)
+	_free_key_event(KEY_LEFT, false)
+	await create_timer(0.5).timeout
 	_free_key_event(KEY_S, true)
 	await process_frame
 	_check(hud.brake_held and hud.reverse_held, "S is brake with the deliberate reverse")
@@ -626,6 +678,21 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	_check(_world.is_free_drive_active() and car.free_drive, "Free Drive re-enters once more for the remaining checks")
+	# 3D steering sign: holding W+D turns the actual chase camera forward
+	# vector to the RIGHT of where it started.
+	await process_frame
+	await process_frame
+	await _settle()
+	var cam_right0: Vector3 = view.view.camera.global_transform.basis.x
+	var cam_fwd0: Vector3 = -view.view.camera.global_transform.basis.z
+	_free_key_event(KEY_W, true)
+	_free_key_event(KEY_D, true)
+	await create_timer(0.6).timeout
+	_free_key_event(KEY_W, false)
+	_free_key_event(KEY_D, false)
+	var cam_fwd1: Vector3 = -view.view.camera.global_transform.basis.z
+	_check(cam_right0.dot(cam_fwd1) > 0.02 and cam_fwd0.dot(cam_fwd1) < 0.999, "W+D rotates the 3D chase camera forward to the RIGHT (right-forward dot %.3f)" % cam_right0.dot(cam_fwd1))
+	await create_timer(0.4).timeout
 	# Focus loss clears every held input but keeps the session calm.
 	_touch(5, true, hud.gas_rect.get_center())
 	await process_frame
@@ -636,16 +703,33 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(hud._gas_pointer == -2 and hud._wheel_pointer == -2 and not hud.gas_held and not _world._free_drive.gas_held and _world.is_free_drive_active(), "Cancel/focus loss clears all held driving inputs, session parked calm")
 	_touch(5, false, hud.gas_rect.get_center())
 	await process_frame
-	# Narrow phones while driving: touch zones fit and stay disjoint.
-	root.size = Vector2i(360, 640)
-	await process_frame
-	await process_frame
-	view._resize()
-	await process_frame
-	var narrow_bounds := Rect2(Vector2.ZERO, root.get_visible_rect().size)
-	var zones_ok: bool = hud.wheel_rect.size.x > 0.0 and narrow_bounds.encloses(hud.gas_rect) and narrow_bounds.encloses(hud.brake_rect) and narrow_bounds.encloses(hud.exit_rect)
-	zones_ok = zones_ok and not _rects_overlap(hud.exit_rect, hud.gas_rect) and not _rects_overlap(hud.exit_rect, hud.brake_rect) and not _rects_overlap(hud.gas_rect, hud.brake_rect) and not _rects_overlap(hud.wheel_rect, hud.gas_rect) and not _rects_overlap(hud.wheel_rect, hud.brake_rect)
-	_check(zones_ok, "Narrow 360px Free Drive: wheel, exit and pedals fit disjoint (bounds %s wheel %s gas %s brake %s)" % [str(narrow_bounds), str(hud.wheel_rect), str(hud.gas_rect), str(hud.brake_rect)])
+	# Narrow phones while driving: touch zones fit and stay disjoint, the
+	# top-left row never reaches the Environment button, and both buttons
+	# stay hit-testable with the fleet shelf closed and open.
+	for w in [360, 412, 430, 448]:
+		root.size = Vector2i(w, 640)
+		await process_frame
+		await process_frame
+		view._resize()
+		await process_frame
+		var narrow_bounds := Rect2(Vector2.ZERO, root.get_visible_rect().size)
+		var zones_ok: bool = hud.wheel_rect.size.x > 0.0 and narrow_bounds.encloses(hud.gas_rect) and narrow_bounds.encloses(hud.brake_rect) and narrow_bounds.encloses(hud.exit_rect)
+		zones_ok = zones_ok and not _rects_overlap(hud.exit_rect, hud.gas_rect) and not _rects_overlap(hud.exit_rect, hud.brake_rect) and not _rects_overlap(hud.gas_rect, hud.brake_rect) and not _rects_overlap(hud.wheel_rect, hud.gas_rect) and not _rects_overlap(hud.wheel_rect, hud.brake_rect)
+		_check(zones_ok, "Narrow %dpx Free Drive: wheel, exit and pedals fit disjoint (bounds %s wheel %s gas %s brake %s)" % [w, str(narrow_bounds), str(hud.wheel_rect), str(hud.gas_rect), str(hud.brake_rect)])
+		for shelf_open in [false, true]:
+			if shelf_open: view._toggle_cab_picker()
+			else: view._cab_picker.close()
+			view._resize()
+			await process_frame
+			var env_rect := view._env_button.get_global_rect()
+			var look_rect := view._look_reset.get_global_rect()
+			var chase_rect := view._chase_button.get_global_rect()
+			var row_ok: bool = view._env_button.visible and view._look_reset.visible and narrow_bounds.encloses(env_rect) and narrow_bounds.encloses(look_rect)
+			row_ok = row_ok and not _rects_overlap(env_rect, view._pill_rect) and not _rects_overlap(env_rect, chase_rect) and not _rects_overlap(env_rect, look_rect)
+			row_ok = row_ok and not _rects_overlap(look_rect, view._pill_rect) and not _rects_overlap(look_rect, chase_rect)
+			row_ok = row_ok and view._hud_button_at(env_rect.get_center()) == view._env_button and view._hud_button_at(look_rect.get_center()) == view._look_reset
+			_check(row_ok, "Narrow %dpx Free Drive (shelf %s): env and look-reset neither overlap nor lose hit-testing" % [w, "open" if shelf_open else "closed"])
+		view._cab_picker.close()
 	root.size = old_size
 	await process_frame
 	await process_frame
@@ -669,6 +753,45 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	await process_frame
 	_check(not _world.is_free_drive_active() and not car.free_drive, "Leaving the cab to the landscape ends Free Drive cleanly")
+	# Android Back: popovers first, then a clean Free Drive exit; the app
+	# never quits mid-drive (quit_on_go_back stays claimed throughout).
+	view.set_mode(ViewMode.CAB, car_id)
+	await _settle()
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active() and not quit_on_go_back, "Back fixture: Free Drive claims Android Back")
+	view._toggle_cab_picker()
+	await process_frame
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(not view._cab_picker.opened and _world.is_free_drive_active(), "Back closes the fleet shelf first and keeps driving")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and view.mode == ViewMode.CAB, "The next Back exits Free Drive cleanly instead of quitting")
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active(), "Back fixture re-enters for the Environment case")
+	view._toggle_env_panel()
+	await process_frame
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	_check(not view._env_open and _world.is_free_drive_active(), "Back closes the Environment popover first and keeps driving")
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active(), "The next Back exits Free Drive after Environment")
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	view._notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+	await process_frame
+	await process_frame
+	_check(not _world.is_free_drive_active() and car.free_drive == false, "Back with no popovers open exits Free Drive directly")
+	await _settle()
+	_check(quit_on_go_back, "Android Back ownership releases after the drive ends")
 	# Restore the state the following checks expect (cab on the locomotive).
 	if loco_id != 0: view.set_mode(ViewMode.CAB, loco_id)
 	await _settle()

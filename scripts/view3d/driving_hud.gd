@@ -45,6 +45,7 @@ var _key_left := false
 var _key_right := false
 var _horn_candidate := false
 var _horn_start := Vector2.ZERO
+var _horn_press_msec := 0
 var _prev_vec := Vector2.ZERO
 var _suspended := false
 var _brake_shows_reverse := false
@@ -199,6 +200,29 @@ func cancel_all() -> void:
 	if not driving_active:
 		steer_value = 0.0
 		_apply_wheel_rotation()
+
+
+## Drops a stale claim for one pointer index (its release was lost and the
+## OS reused the index): the control reads as released, no horn or exit
+## fires, and every other finger keeps its claim.
+func clear_pointer(pointer: int) -> void:
+	var had := false
+	if _wheel_pointer == pointer:
+		_wheel_pointer = -2
+		_horn_candidate = false
+		_suspended = false
+		if _hub != null: _hub.scale = Vector2.ONE
+		had = true
+	if _gas_pointer == pointer:
+		_gas_pointer = -2
+		had = true
+	if _brake_pointer == pointer:
+		_brake_pointer = -2
+		had = true
+	if _exit_pointer == pointer:
+		_exit_pointer = -2
+		had = true
+	if had: _sync_inputs()
 
 
 func show_key_hints() -> void:
@@ -360,6 +384,7 @@ func handle(event: InputEvent) -> bool:
 			if offset.length() <= radius * 1.35:
 				_wheel_pointer = pointer
 				_horn_candidate = offset.length() <= radius * 0.34
+				_horn_press_msec = Time.get_ticks_msec()
 				_horn_start = point
 				_prev_vec = offset
 				_suspended = false
@@ -383,7 +408,7 @@ func handle(event: InputEvent) -> bool:
 		elif pointer == _wheel_pointer:
 			_wheel_pointer = -2
 			claimed = true
-			if _horn_candidate and not canceled and point.distance_to(_horn_start) <= 10.0 * _scale:
+			if _horn_candidate and not canceled and point.distance_to(_horn_start) <= 10.0 * _scale and Time.get_ticks_msec() - _horn_press_msec <= 350:
 				horn_requested.emit()
 			_horn_candidate = false
 			_suspended = false
@@ -575,5 +600,3 @@ class ExitButton extends Control:
 		var x := 4.0 * s
 		draw_line(badge + Vector2(-x, -x), badge + Vector2(x, x), Color("fff6df"), maxf(1.5, 2.2 * s), true)
 		draw_line(badge + Vector2(x, -x), badge + Vector2(-x, x), Color("fff6df"), maxf(1.5, 2.2 * s), true)
-
-

@@ -51,9 +51,15 @@ func start(for_car: Node2D) -> bool:
 	saved_state = {"road": for_car.road, "offset": for_car.offset, "direction": for_car.direction, "position": for_car.position, "rotation": for_car.rotation}
 	for_car.last_road_state = saved_state.duplicate()
 	if world != null and world._traffic != null: world._traffic.forget_car(for_car)
+	# A car taken over mid-park (driving in, staying, driving out, or leaving
+	# a pump) must leave every CarParking plan before the stall fields clear,
+	# or the parking driver would keep writing its pose and re-binding it.
+	var taken_lot = for_car.parked_lot
+	if world != null and world.get("_parking") != null: world._parking.detach_car(for_car)
 	for_car.parked_lot = null
 	for_car.parked_slot = -1
 	for_car.auto_parked = false
+	if taken_lot != null and is_instance_valid(taken_lot): taken_lot.refresh()
 	for_car.turn = {}
 	for_car.turn_node = -1
 	for_car.turn_curve = null
@@ -267,12 +273,8 @@ func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Diction
 				blocked = true
 				break
 		if blocked: continue
-		for crossing in world._roads.rail_crossings:
-			for port in crossing.roads:
-				if int(port.road) == int(candidate.road) and absf(float(port.offset) - float(candidate.offset)) < traffic.crossing_reach(crossing, port):
-					blocked = true
-					break
-			if blocked: break
-		if blocked: continue
-		if traffic.clear_pose(for_car, pose, float(candidate.rotation)): return candidate
+		# Cars, merged crossing blocks (wrapped on closed roads) and trains on
+		# the candidate road — `clear_pose` alone cannot see the last two
+		# while this car still has no road.
+		if traffic.candidate_pose_clear(for_car, int(candidate.road), float(candidate.offset), pose, float(candidate.rotation)): return candidate
 	return {}

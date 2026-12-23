@@ -63,6 +63,16 @@ func _on_hand(car) -> bool:
 	return car == world._dragged_car or car == world._pressed_car
 
 
+## Drops a taken-over car from every parking plan at once (Free Drive):
+## neither `_move` nor `_leave` may write its pose or bind it back afterwards.
+## The stall itself frees when the caller clears `parked_lot`/`parked_slot`.
+func detach_car(car) -> void:
+	if car == null: return
+	for drive in _drives.duplicate():
+		if drive.car == car: _drives.erase(drive)
+	_stays.erase(car)
+
+
 ## Forgets cars that were taken away, and frees cars whose lot disappeared.
 func _tidy() -> void:
 	for drive in _drives.duplicate():

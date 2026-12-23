@@ -4697,6 +4697,31 @@ func _tlr_heavy_stress() -> void:
 	_check(all_driving and _world._cars.size() == cars.size(), "Stress: every car is still driving on the network at the end")
 
 
+## Builds the road + parking lot scene of the parking tests (play_traffic
+## pattern) and returns the lot, or null when placement failed.
+func _fd_place_parking() -> Node2D:
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 350), Vector2(1100, 350)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.PARKING, true)
+	_stroke([Vector2(600, 430)])
+	var lots: Array = _world._features.filter(func(feature): return feature.kind == "parking")
+	return lots[0] if lots.size() == 1 else null
+
+
+## Builds the road + filling station scene and returns the station, or null.
+func _fd_place_fuel() -> Node2D:
+	_tool(Action.ROAD)
+	_stroke([Vector2(150, 250), Vector2(1100, 250)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.FUEL, true)
+	_stroke([Vector2(600, 285)])
+	var stations: Array = _world._features.filter(func(feature): return feature.kind == "fuel")
+	return stations[0] if stations.size() == 1 else null
+
+
 ## Free Drive Stage 1: toy-car kinematics (accel, coast, brake wins, two-step
 ## reverse, steering sign), full AI isolation, handback to a free lane and
 ## meadow parking through a WorldStore round-trip at VERSION 43.
@@ -4713,8 +4738,19 @@ func _free_drive_stage1() -> void:
 	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
 	var driven := _junction_car(0, 1400.0, 1)
 	_world._traffic.adopt_network()
+	# Transient Chase preference: with persistence on, entering Free Drive
+	# must not overwrite the saved chase choice on disk.
+	var chase_path := OS.get_environment("TEMP") + "/vlacky-freedrive-chase.cfg"
+	DirAccess.remove_absolute(chase_path)
+	_check(Main.GraphicsSettings.save_chase(chase_path, false) == OK, "Chase fixture writes the saved preference")
+	_world.graphics_settings_path = chase_path
+	_world.persistence_enabled = true
 	var drive = _world._free_drive
 	var start_ok: bool = _world.request_free_drive_start(driven.get_instance_id())
+	_check(_world.chase_camera and Main.GraphicsSettings.load_chase(chase_path) == false, "Entering Free Drive switches Chase in memory only; the saved preference on disk stays untouched")
+	_world.set_chase_camera(false)
+	_check(Main.GraphicsSettings.load_chase(chase_path) == false, "Toggling the camera mid-drive does not persist either")
+	_world.persistence_enabled = false
 	_check(start_ok and driven.free_drive and driven.road == -1 and driven.edge == -1 and driven.stopped and driven in _world._cars and driven.kind == "car" and not driven.last_road_state.is_empty(), "Free Drive start detaches the same car node (road -1, still in road_cars, road pose saved)")
 	_check(not _world.request_free_drive_start(999999), "Free Drive start refuses an unknown vehicle")
 	_check(is_nan(_world.world_state.read_heading_ahead(driven.get_instance_id(), 0.4)), "Free Drive heading ahead reports NAN (3D camera follows the live toy heading)")
@@ -4728,6 +4764,15 @@ func _free_drive_stage1() -> void:
 	drive.gas_held = true
 	_fd_steps(drive, 150)
 	_check(is_equal_approx(drive.drive_speed, 72.0) and driven.position.x > start_pos.x + 100.0, "Gas accelerates to the capped toy top speed (%.1f)" % drive.drive_speed)
+	# Autosave: a moving toy car marks motion dirty even off-road.
+	_world.persistence_enabled = true
+	_world._persistence_ready = true
+	_world._motion_dirty = false
+	_world._process(1.0 / 60.0)
+	_check(_world._motion_dirty, "A moving Free Drive car marks _motion_dirty so periodic autosave captures meadow driving")
+	_world._persistence_ready = false
+	_world.persistence_enabled = false
+	_world._motion_dirty = false
 	# Steering sign: positive steer (wheel/D key, right) turns clockwise.
 	var rot_before := driven.rotation
 	drive.steer_input = 1.0
@@ -4824,6 +4869,124 @@ func _free_drive_stage1() -> void:
 	toy.position = ai.position
 	toy.rotation = ai.rotation
 	_check(_world.request_free_drive_stop(false) and toy.road >= 0 and toy.direction == -ai.direction, "Handback rejects the occupied lane and takes the free opposite lane")
+	# --- CarParking takeover (entry, exit, fuel) ------------------------------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	var lot = await _fd_place_parking()
+	_check(lot != null, "Parking takeover fixture places the lot")
+	if lot != null:
+		_world._place_car(Vector2(400, 363))
+		var pcar = _world._cars[0]
+		_world._parking._start_in(pcar, lot, 0)
+		_check(_world._parking._drives.any(func(drive): return drive.car == pcar) and pcar.parked_lot == lot, "Parking entry fixture: the car drives in")
+		_check(_world.request_free_drive_start(pcar.get_instance_id()) and pcar.free_drive, "Free Drive takes over mid parking entry")
+		_check(not _world._parking._drives.any(func(drive): return drive.car == pcar) and not _world._parking._stays.has(pcar) and pcar.parked_lot == null, "Takeover removes the car from parking plans and frees the stall")
+		var entry_pos: Vector2 = pcar.position
+		for i in 120:
+			_world._parking._process(1.0 / 60.0)
+			_world._free_drive.step(1.0 / 60.0)
+		_check(pcar.position == entry_pos and pcar.road == -1 and pcar.free_drive, "CarParking never moves or re-binds the taken-over car during parking entry")
+		_world.request_free_drive_stop(false)
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	lot = await _fd_place_parking()
+	if lot != null:
+		_world._place_car(Vector2(400, 363))
+		var xcar = _world._cars[0]
+		_world._parking._start_in(xcar, lot, 0)
+		for i in 60 * 20:
+			if _world._parking._drives.is_empty(): break
+			_world._parking._move(1.0 / 60.0)
+		_check(_world._parking._stays.has(xcar), "Parking exit fixture: the car stands on the stall")
+		_world._parking._stays[xcar] = 0.0
+		_world._parking._leave(0.5)
+		_check(_world._parking._drives.any(func(drive): return drive.car == xcar and not drive.forward), "Parking exit fixture: the car drives out")
+		_check(_world.request_free_drive_start(xcar.get_instance_id()) and xcar.free_drive, "Free Drive takes over mid parking exit")
+		_check(not _world._parking._drives.any(func(drive): return drive.car == xcar) and not _world._parking._stays.has(xcar), "Exit takeover leaves no parking plan behind")
+		var exit_pos: Vector2 = xcar.position
+		for i in 120:
+			_world._parking._process(1.0 / 60.0)
+			_world._free_drive.step(1.0 / 60.0)
+		_check(xcar.position == exit_pos and xcar.road == -1 and xcar.free_drive, "CarParking never moves or re-binds the taken-over car during parking exit")
+		_world.request_free_drive_stop(false)
+	# Fuel-station exit takeover: stand at the pump, leave, take over.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._parking.set_process(false)
+	var station = await _fd_place_fuel()
+	_check(station != null, "Fuel takeover fixture places the station")
+	if station != null:
+		_tool(Action.CAR)
+		_stroke([Vector2(300, 263)])
+		var fcar = _world._cars[0]
+		_world._parking._start_in(fcar, station, 0)
+		for i in 60 * 20:
+			if _world._parking._stays.has(fcar): break
+			_world._parking._move(1.0 / 60.0)
+		_check(_world._parking._stays.has(fcar), "Fuel fixture: the car stands at the pump")
+		_world._parking._stays[fcar] = 0.0
+		_world._parking._leave(0.5)
+		_check(_world._parking._drives.any(func(drive): return drive.car == fcar and drive.get("leave", false)), "Fuel fixture: the car pulls out")
+		_check(_world.request_free_drive_start(fcar.get_instance_id()) and fcar.free_drive, "Free Drive takes over the fuel-station exit")
+		_check(not _world._parking._drives.any(func(drive): return drive.car == fcar) and not _world._parking._stays.has(fcar) and fcar.parked_lot == null, "Fuel takeover leaves no parking plan behind")
+		var fuel_pos: Vector2 = fcar.position
+		for i in 120:
+			_world._parking._process(1.0 / 60.0)
+			_world._free_drive.step(1.0 / 60.0)
+		_check(fcar.position == fuel_pos and fcar.road == -1 and fcar.free_drive, "CarParking never moves or re-binds the car leaving the pump")
+		_world.request_free_drive_stop(false)
+	# --- Handback at a merged crossing group on a closed-road seam -----------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(750, 150), Vector2(750, 900)])
+	_stroke([Vector2(790, 150), Vector2(790, 900)])
+	var loop := PackedVector2Array([Vector2(750, 300), Vector2(1150, 300), Vector2(1150, 700), Vector2(350, 700), Vector2(350, 300), Vector2(750, 300)])
+	_world._roads.replace([loop])
+	_world._traffic.adopt_network()
+	_world._traffic.rebuild_crossing_blocks()
+	_check(not _world._traffic._blocks.is_empty(), "Crossing seam fixture rebuilds merged crossing blocks")
+	var parked_train = Main.Train.new()
+	parked_train.network = _world._network
+	parked_train.setup(_world._tracks[0], Color.RED, 0)
+	_world._train_layer.add_child(parked_train)
+	_world._trains.append(parked_train)
+	parked_train.park_at(150.0)
+	parked_train.set_stopped(true)
+	parked_train.set_process(false)
+	var seam_toy := _junction_car(0, 30.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	var network = _world._roads.network
+	var seam_at: Dictionary = network.locate(0, 30.0, 1)
+	var seam_pose: Dictionary = network.sample_lane(int(seam_at.edge), 1, float(seam_at.progress))
+	var far_at: Dictionary = network.locate(0, 900.0, 1)
+	var far_pose: Dictionary = network.sample_lane(int(far_at.edge), 1, float(far_at.progress))
+	_check(_world.request_free_drive_start(seam_toy.get_instance_id()), "Crossing seam fixture: the toy car detaches beside the crossing")
+	_check(not _world._traffic.candidate_pose_clear(seam_toy, 0, 30.0, seam_pose.position, float(seam_pose.direction.angle())), "Candidate inside the merged seam block (closed-road wrap) is refused")
+	_check(_world._traffic.candidate_pose_clear(seam_toy, 0, 900.0, far_pose.position, float(far_pose.direction.angle())), "Candidate outside every block and clear of the stopped train is accepted")
+	var seam_pos := seam_toy.position
+	_check(_world.request_free_drive_stop(false) and seam_toy.road == -1 and seam_toy.stopped, "Handback beside the stopped train at the seam stays parked; it never binds into the crossing block")
+	for i in 120: _world._traffic.step(1.0 / 60.0)
+	_check(seam_toy.position == seam_pos and seam_toy.road == -1, "The seam-parked toy car is untouched while the train stands")
+	# --- Season edit ordering (session ends before the before-capture) -------
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-1500, 400), Vector2(1500, 400)])])
+	var season_car := _junction_car(0, 1400.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	var season_before: String = _world._season
+	var season_target := "winter" if season_before != "winter" else "summer"
+	_check(_world.request_free_drive_start(season_car.get_instance_id()) and season_car.free_drive, "Season fixture: the toy car detaches beside a free lane")
+	_world._set_season(season_target)
+	_check(not _world.is_free_drive_active() and season_car.road >= 0 and not season_car.stopped and _world._season == season_target, "Setting the season ends Free Drive first and hands back to the lane")
+	_world._undo_last_track()
+	_check(_world._season == season_before and season_car.road >= 0 and not season_car.free_drive, "Season Undo restores the bound car, never the detached pose")
+	_world._redo_last_action()
+	_check(_world._season == season_target and season_car.road >= 0, "Season Redo keeps the bound car on the lane")
 	# --- Meadow parking, Play return, save/load ------------------------------
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -4858,3 +5021,5 @@ func _free_drive_stage1() -> void:
 	_world = await Support.fresh_world(self, _world, true, true)
 	Main.WorldStore.restore(_world, data)
 	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and not _world._cars[0].free_drive and _world._cars[0].position.distance_to(parked_again) < 2.0, "Save/load restores the meadow-parked toy car at its place with no transient session")
+	_check(_world._cars[0].last_road_state.is_empty() and _world.vehicle_drive_action(_world._cars[0].get_instance_id()) == "depart", "A restored off-road car offers Play after reload without any transient state")
+	_check(_world.request_vehicle_drive(_world._cars[0].get_instance_id(), "depart") and _world._cars[0].road >= 0, "Play rejoins the lane after reload")

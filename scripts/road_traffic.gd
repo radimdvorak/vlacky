@@ -3097,6 +3097,42 @@ func place(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 	return result
 
 
+## Whether a detached car (Free Drive handback) may be placed at a candidate
+## lane pose on `road`/`offset`. `clear_pose` alone is not enough there: with
+## `car.road == -1` the indexed crossing visit sees no crossings on the
+## candidate road, so trains would never be checked, and per-port offsets miss
+## the gaps inside merged crossing groups and the seam of a closed road. This
+## check reuses the merged blocks (wrapped offsets), the train body gap and
+## the spacing rules, in that order.
+func candidate_pose_clear(car: Node2D, road: int, offset: float, point: Vector2, angle: float) -> bool:
+	if not clear_cars(car, point, angle, GAP, car.position, car.rotation, true): return false
+	var margin: float = car.body_half_length() + 8.0
+	for block in _blocks:
+		if int(block.road) != road: continue
+		var wrapped := block_offset(offset, block)
+		if wrapped > float(block.start) - margin and wrapped < float(block.end) + margin: return false
+	for train in world._trains:
+		if _train_gap(point, angle, train, car) < TURN_GAP: return false
+	for crossing in world._roads.rail_crossings:
+		var on_road := false
+		for port in crossing.roads:
+			if int(port.road) == road:
+				on_road = true
+				break
+		if not on_road: continue
+		if point.distance_squared_to(crossing.position) > crossing.get("radius_sq", INF): continue
+		if not _uses_crossing(car, crossing, point, road): continue
+		var track = crossing.track
+		var at: float = _closest(track.curve, track.to_local(point))
+		var gap: float = track.to_global(track.curve.sample_baked(at)).distance_to(point)
+		var reach: float = 37 + car.body_half_length() - Car.HALF_LENGTH
+		if gap >= reach: continue
+		if world._streams.near_water(point, 19) or world._features.any(func(feature): return feature.bridge_covers(point)): continue
+		for train in world._trains:
+			if _train_spans(train, crossing): return false
+	return true
+
+
 func bind_car(car: Node2D) -> void:
 	_end_pass(car)
 	_forget_right_of_way(car)
