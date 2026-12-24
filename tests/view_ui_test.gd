@@ -214,7 +214,9 @@ func _run() -> void:
 
 
 func _truck_cab() -> void:
-	_world = await TestSupport.fresh_world(self, _world)
+	# Use game history so a manual season change notifies the live view.
+	_world = await TestSupport.fresh_world(self, _world, true)
+	_world._set_season("summer")
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1200, 400)])])
 	_world._select_tool(Main.Toolbar.Action.TRUCK)
@@ -238,6 +240,19 @@ func _truck_cab() -> void:
 		var mesh: Mesh = view.model_lod.mesh(truck.kind, truck.color, lod).mesh
 		levels.append(mesh.surface_get_array_len(0))
 	_check(levels[0] > levels[1] and levels[1] > levels[2], "Each truck LOD simplifies the shared road model")
+	var summer: Mesh = view.model_lod.mesh(truck.kind, truck.color, 0).mesh
+	_world._set_season("winter")
+	await process_frame # Let ViewMode start the sliced rebuild.
+	await _settle()
+	model = view.models[id]
+	var snowy: Mesh = view.model_lod.mesh(truck.kind, truck.color, 0).mesh
+	_check(view.season == "winter" and snowy.get_aabb().end.y > summer.get_aabb().end.y and model.get_child(0).mesh == view.model_lod.mesh(truck.kind, truck.color, model.get_meta("lod_level")).mesh, "Winter replaces the live truck with its snow-capped LOD")
+	var cab := model.to_global(Vector3(0.33, 0.8, 0))
+	var screen := view.camera.unproject_position(cab) * (mode.container.size * mode.container.scale) / Vector2(mode.viewport.size)
+	_tap(mode.container.position + screen)
+	_check(mode.mode == ViewMode.CAB and mode.subject_id == id, "A landscape tap on the rendered cab selects the loaded truck")
+	mode.set_mode(ViewMode.LANDSCAPE)
+	await _settle()
 	var builds := view.geometry_builds
 	for i in 2:
 		var load_model: Node3D = view.payloads[_world._cargo[i].get_instance_id()]

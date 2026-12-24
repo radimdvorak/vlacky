@@ -4728,7 +4728,7 @@ func _fd_place_fuel() -> Node2D:
 
 ## Free Drive Stage 1: toy-car kinematics (accel, coast, brake wins, two-step
 ## reverse, steering sign), full AI isolation, handback to a free lane and
-## meadow parking through a WorldStore round-trip at VERSION 43.
+## meadow parking through a WorldStore round-trip.
 func _fd_steps(drive, count: int) -> void:
 	for i in count: drive.step(1.0 / 60.0)
 
@@ -5058,7 +5058,7 @@ func _free_drive_stage1() -> void:
 	_world.request_free_drive_stop(false)
 	var parked_again := meadow.position
 	var data: Dictionary = Main.WorldStore.capture(_world)
-	_check(Main.WorldStore.VERSION == 43 and data.cars.size() == 1 and int(data.cars[0].road) == -1 and bool(data.cars[0].stopped), "WorldStore capture keeps VERSION 43 and writes the meadow car detached and stopped")
+	_check(data.version == Main.WorldStore.VERSION and data.cars.size() == 1 and int(data.cars[0].road) == -1 and bool(data.cars[0].stopped), "WorldStore capture uses the current format and writes the meadow car detached and stopped")
 	var saved_pos := Vector2(float(data.cars[0].position[0]), float(data.cars[0].position[1]))
 	_check(saved_pos.distance_to(parked_again) < 2.0, "The saved record carries the meadow position (%s vs %s)" % [str(saved_pos), str(parked_again)])
 	_world = await Support.fresh_world(self, _world, true, true)
@@ -6175,6 +6175,12 @@ func _flatbed() -> void:
 		_world._cargo_layer.add_child(crate)
 		crate.place(_world._cargo_layer, Vector2(310 + i * 120, 550), false)
 		_world._cargo.append(crate)
+		if i == 0:
+			var beside: Vector2 = truck.seats[0].global_position + Vector2(0, 32)
+			crate.place(_world._cargo_layer, beside, false)
+			_tap_world(beside, true)
+			Support.settle_animations(self)
+			_check(crate.get_parent() == _world._cargo_layer and crate.position.is_equal_approx(beside) and truck.seats[0].load_item == null, "Tapping a crate within snap range does not load it")
 		_stroke([crate.position, truck.seats[i % 2].global_position])
 		Support.settle_animations(self)
 	var first := _world._cargo[0]
@@ -6253,6 +6259,11 @@ func _drive_truck() -> void:
 	_check(truck.direction == -1 and truck.position.x < 800 and _world._cargo[0].global_position.is_equal_approx(truck.to_global(Vector2(Main.RoadKind.BED_SLOTS[0], 0))), "AI turns the bed and its crates at the road end")
 	var fixture: Dictionary = await _connected_rail_world()
 	_world.request_free_drive_stop()
+	fixture.record.feature.approaching = true
+	_world._select_tool(Action.TRUCK)
+	_check(_world._traffic.crossing_blocked(fixture.record) and not _world._car_placement(Vector2(587, 81)).valid and _world._car_placement(Vector2(587, 69)).valid, "First truck respects closed gate at 69 units and fits at 81")
+	_world._select_tool(Action.CAR)
+	_check(_world._car_placement(Vector2(587, 81)).valid, "Checking the long prototype leaves the car clearance unchanged")
 	truck = _junction_car(-1, 0, 1, Main.RoadKind.TRUCK)
 	truck.stopped = true
 	truck.position = Vector2(587, 30)

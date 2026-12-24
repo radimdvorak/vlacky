@@ -2012,7 +2012,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 		_place_pond(_screen_to_world(screen_pos))
 	elif _dragged_cargo != null:
 		_move_interaction(index, screen_pos)
-		_drop_cargo()
+		_drop_cargo(screen_pos.distance_to(_press_origin) > TAP_SLOP)
 	elif is_instance_valid(_pressed_train):
 		if not _hold_done:
 			_honk_train(_pressed_train, _pressed_train_direction)
@@ -4181,7 +4181,10 @@ func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
 	_update_door_hints()
 
 
-func _drop_cargo() -> void:
+func _drop_cargo(dragged := true) -> void:
+	if not dragged and _drag_source_bus != null and _drag_source_bus.kind == RoadKind.TRUCK:
+		_cancel_interaction()
+		return
 	var playground_target: Node2D
 	var playground_slot := {}
 	if not _dragged_cargo.character_kind.is_empty():
@@ -4218,7 +4221,12 @@ func _drop_cargo() -> void:
 			wagon = loose
 			best = distance
 	var seat := _bus_seat_at(_dragged_cargo.global_position, _dragged_cargo.character_kind.is_empty())
-	if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best: wagon = seat
+	if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best:
+		# A tap can lift a nearby crate for feedback, never load the bed.
+		if not dragged and _dragged_cargo.character_kind.is_empty():
+			_cancel_interaction()
+			return
+		wagon = seat
 	if home != null: wagon = null
 	var bus := _road_car_at(_dragged_cargo.global_position)
 	if home == null and wagon == null and (_train_at(_dragged_cargo.global_position, 30.0) != null or bus != null):

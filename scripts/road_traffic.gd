@@ -3090,9 +3090,11 @@ func nearest(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 func place(point: Vector2, radius: float, car: Node2D = null) -> Dictionary:
 	var result := nearest(point, radius)
 	if result.is_empty() or not clear_pose(car, result.position, result.rotation): return {}
+	# A placement prototype is not yet in the fleet used by adopt_network.
+	var candidate_half: float = car.body_half_length() if car != null else Car.HALF_LENGTH
 	for crossing in world._roads.rail_crossings:
 		for port in crossing.roads:
-			if port.road == result.road and absf(port.offset - result.offset) < crossing_reach(crossing, port): return {}
+			if port.road == result.road and absf(port.offset - result.offset) < crossing_reach(crossing, port, candidate_half): return {}
 	for node in world._roads.network.nodes:
 		if node.ports.size() > 2 and node.position.distance_to(result.position) < 48: return {}
 	return result
@@ -3302,14 +3304,14 @@ func remap_geometry(previous: Array) -> void:
 	_arm_cache.clear()
 
 
-func crossing_reach(crossing: Dictionary, port: Dictionary) -> float:
+func crossing_reach(crossing: Dictionary, port: Dictionary, candidate_half := 0.0) -> float:
 	var at: Transform2D = world._roads.network.curves[port.road].sample_baked_with_rotation(port.offset)
 	var rail: Transform2D = crossing.track.global_transform * crossing.track.curve.sample_baked_with_rotation(crossing.track_offset)
 	var axis := at.x.rotated(-rail.get_rotation()).normalized()
 	# A rail-parallel gate meets the two lanes at different road offsets.
 	# Keep the whole body (including the outer front corner of a bus) behind it.
 	var lane_reach: float = (world._roads.network.LANE_OFFSET + CAR_BODY_HALF) * absf(axis.x) / CrossingGeometry.sine(axis)
-	return CrossingGeometry.approach(axis) + lane_reach + _body_half + 8
+	return CrossingGeometry.approach(axis) + lane_reach + maxf(_body_half, candidate_half) + 8
 
 
 func on_crossing(car: Node2D) -> bool:
