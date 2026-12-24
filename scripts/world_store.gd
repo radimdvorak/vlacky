@@ -176,6 +176,10 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var cars: Array = []
 	for car in world._cars:
 		var record: Dictionary = car.capture_motion()
+		# The deck under a Free Drive car is session state, never saved.
+		record.erase("support_road")
+		record.erase("support_offset")
+		record.erase("support_at")
 		record.position = _v(record.position)
 		record.color = [car.color.r, car.color.g, car.color.b, car.color.a]
 		if not record.turn.is_empty():

@@ -5546,6 +5546,8 @@ func _connected_bridges() -> void:
 	_check(drive.support != null and drive.support.height > 0.4 and car.position == on_deck and car.road == -1 and car.live_support(),
 		"A car taken over on the bridge stays on its deck over the water")
 	_check(not drive.car_overlaps(car), "The carried car is clear of the water below")
+	var saved: Dictionary = Main.WorldStore.capture(_world).cars[0]
+	_check(not saved.keys().any(func(key): return str(key).begins_with("support")), "The deck under the car never reaches the saved world")
 	_world.request_free_drive_stop()
 	_check(car.road == 0 and car.position.distance_to(on_deck) < 48 and car.support_road == -1,
 		"A car stopped on a clear bridge lane rejoins it there")
