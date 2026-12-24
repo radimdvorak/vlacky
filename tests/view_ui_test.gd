@@ -201,6 +201,9 @@ func _run() -> void:
 	_group_begin("_input_stress_checks")
 	await _input_stress_checks(_world.view_mode)
 	_group_end()
+	_group_begin("_truck_cab")
+	await _truck_cab()
+	_group_end()
 	_group_begin("_free_drive_bus_controls")
 	await _free_drive_bus_controls()
 	_group_end()
@@ -208,6 +211,50 @@ func _run() -> void:
 	await _free_drive_bridge_camera_checks()
 	_group_end()
 	await _finish()
+
+
+func _truck_cab() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1200, 400)])])
+	_world._select_tool(Main.Toolbar.Action.TRUCK)
+	_world._place_car(Vector2(500, 413))
+	var truck := _world._cars[0]
+	var id := truck.get_instance_id()
+	truck.stopped = true
+	for slot in truck.seats:
+		var crate := Main.Cargo.new()
+		slot.add_child(crate)
+		slot.load_item = crate
+		_world._cargo.append(crate)
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var mode: ViewMode = _world.view_mode
+	var view := mode.view
+	var model: Node3D = view.models[id]
+	_check(view.model_lod_enabled and model.has_meta("lod_level") and mode._cab_picker._buttons.has(id), "The truck appears in the cab picker with LOD on")
+	var levels := []
+	for lod in 3:
+		var mesh: Mesh = view.model_lod.mesh(truck.kind, truck.color, lod).mesh
+		levels.append(mesh.surface_get_array_len(0))
+	_check(levels[0] > levels[1] and levels[1] > levels[2], "Each truck LOD simplifies the shared road model")
+	var builds := view.geometry_builds
+	for i in 2:
+		var load_model: Node3D = view.payloads[_world._cargo[i].get_instance_id()]
+		var local := model.to_local(load_model.global_position)
+		_check(load_model.visible and absf(local.y - WorldView.Actors.BED_HEIGHT) < 0.001 and absf(local.x - truck.seats[i].position.x * WorldView.SCALE) < 0.001, "Live crate %d sits on the bed" % i)
+	var item := _world._cargo[0]
+	truck.seats[0].load_item = null
+	item.place(_world._cargo_layer, Vector2(400, 500), false)
+	view.sync()
+	_check(view.geometry_builds == builds and view.models[id] == model and view.payloads[item.get_instance_id()].position.y < 0.1, "Unloading updates the crate without rebuilding the scene or truck")
+	mode._cab_picker._choose(id)
+	await _settle()
+	_check(mode.subject_id == id and mode._wheel_button.visible, "Selecting a truck offers the Free Drive wheel")
+	_tap(mode._wheel_button.get_global_rect().get_center())
+	await _settle()
+	_check(truck.free_drive and not mode._driving_hud._door_button.visible, "The truck HUD has no bus doors")
+	_world.request_free_drive_stop()
 
 
 func _free_drive_bus_controls() -> void:

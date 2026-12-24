@@ -1,5 +1,6 @@
 extends Node
 ## Bounded per-world atlas. Original vectors also cover first-frame/new-colour misses.
+const RoadKind := preload("res://scripts/road_kind.gd")
 const RoadArt := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
@@ -24,7 +25,7 @@ static func find(canvas: Node) -> Node:
 		node = node.get_parent()
 	return null
 
-func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lights := false) -> bool:
+func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lights := false, winter := false) -> bool:
 	# Per-primitive fading is not equivalent to fading a flattened picture.
 	# Preserve the original compositing while carrying/fading an object.
 	var parent: Node = canvas
@@ -34,6 +35,7 @@ func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lig
 			return false
 		parent = parent.get_parent()
 	var key := [kind, color, braking, lights]
+	if kind == RoadKind.TRUCK: key.append(winter)
 	if not _slots.has(key):
 		if _slots.size() >= MAX_PAGES * PAGE_SLOTS:
 			canvas.material = null
@@ -92,6 +94,7 @@ class Sheet extends Node2D:
 			draw_set_transform(Vector2(i % COLUMNS, i / COLUMNS) * CELL + CELL * 0.5)
 			if entry[0] == "car": RoadArt.draw_car(self, entry[1], entry[2], entry[3], false)
 			elif entry[0] == "bus": BusArt.draw_bus(self, entry[1], entry[2], entry[3])
+			elif entry[0] == RoadKind.TRUCK: RoadArt.draw_truck(self, entry[1], entry[4], entry[2], entry[3])
 			elif entry[0] == "loco": TrainArt.locomotive(self, entry[1])
 			else: TrainArt.wagon(self, entry[1])
 		rendered = items.size()

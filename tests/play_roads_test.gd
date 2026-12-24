@@ -14,9 +14,9 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -6154,6 +6154,119 @@ func _drive_switch_opening() -> void:
 	fixture.drive.ensure_obstacles(true)
 	_check(_world._switches.size() == 1 and grid.pose_clear(Vector2(613, 150), PI * 0.5),
 		"Undoing switch removal restores the branch opening")
+
+
+func _flatbed() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(2200, 400)])])
+	_world._traffic.adopt_network()
+	await Support.select_tool(self, _world, Action.TRUCK, true)
+	_tap_world(Vector2(420, 413), true)
+	_check(_world._cars.size() == 1 and _world._cars[0].kind == Main.RoadKind.TRUCK, "Silnice places a truck")
+	if _world._cars.size() != 1: return
+	var truck := _world._cars[0]
+	var cab: Vector2 = truck.to_global(Vector2(18, 0))
+	_tap_world(cab)
+	_check(truck.stopped and truck.seats.size() == 2 and truck.body_half_length() > Main.RoadCar.HALF_LENGTH, "Tap the long truck cab to stop for two crates")
+	_check(not _world._person_placement(truck.position).valid, "A truck has no passenger seats")
+	for i in 3:
+		var crate := Main.Cargo.new()
+		_world._cargo_layer.add_child(crate)
+		crate.place(_world._cargo_layer, Vector2(310 + i * 120, 550), false)
+		_world._cargo.append(crate)
+		_stroke([crate.position, truck.seats[i % 2].global_position])
+		Support.settle_animations(self)
+	var first := _world._cargo[0]
+	var second := _world._cargo[1]
+	var third := _world._cargo[2]
+	_check(truck.seats[0].load_item == first and truck.seats[1].load_item == second and third.get_parent() == _world._cargo_layer and third.position == Vector2(550, 550), "Only two crates fit, the third returns")
+	_mouse(true, _screen(first.global_position))
+	_motion_world(Vector2(800, 550))
+	_check(truck.loading_holds == 1 and truck.seats[0].load_item == null, "Picking up a crate holds the truck")
+	_world._cancel_interaction()
+	Support.settle_animations(self)
+	_check(truck.loading_holds == 0 and truck.seats[0].load_item == first and first.get_parent() == truck.seats[0], "Cancelling returns the exact crate and releases the hold")
+	_stroke([second.global_position, Vector2(800, 550)])
+	Support.settle_animations(self)
+	_check(second.get_parent() == _world._cargo_layer and truck.seats[1].load_item == null, "Drag a crate off a stopped truck")
+	_world._undo_last_track()
+	_check(truck.seats[1].load_item == second and second.get_parent() == truck.seats[1], "Undo unload restores ownership")
+	_world._redo_last_action()
+	_check(truck.seats[1].load_item == null and second.get_parent() == _world._cargo_layer, "Redo unload releases the slot")
+	_world._undo_last_track()
+	_mouse(true, _screen(cab))
+	_motion_world(Vector2(740, 410))
+	_check(_world._dragged_car == truck and first.get_parent() == truck.seats[0], "The cab carries the whole loaded truck")
+	_world._cancel_interaction()
+	_check(truck.to_global(Vector2(18, 0)).is_equal_approx(cab) and second.get_parent() == truck.seats[1], "Cancelling a truck drag preserves its cargo")
+	var bin := _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_stroke([cab, Vector2(750, 413), bin])
+	_check(_world._cars.is_empty() and _world._cargo.size() == 1 and third in _world._cargo, "Deleting a loaded truck takes only its crates")
+	_world._undo_last_track()
+	_check(truck in _world._cars and _world._cargo.size() == 3 and truck.seats[0].load_item == first and truck.seats[1].load_item == second, "Undo brings back truck and both crates")
+	truck.stopped = false
+	_advance_cars(2.0)
+	_check(truck.position.x > 490 and is_equal_approx(truck.speed, Main.RoadKind.TRUCK_SPEED) and truck.speed < Main.RoadCar.MAX_SPEED and first.global_position.is_equal_approx(truck.seats[0].global_position), "AI carries the load at truck speed")
+	_check(_world._cargo_at(first.global_position) == null, "Moving cargo cannot be picked up")
+	# Leave a slot open so motion alone prevents loading.
+	truck.seats[0].load_item = null
+	first.place(_world._cargo_layer, Vector2(940, 550), false)
+	_stroke([third.position, truck.seats[0].global_position])
+	Support.settle_animations(self)
+	_check(third.position == Vector2(550, 550) and truck.seats[0].load_item == null, "A moving truck refuses loading")
+	var leader := _spawn_road_car("car", truck.offset + 120.0, 1, 0.5)
+	var safe := true
+	for i in 420:
+		_world._traffic.step(1.0 / 60.0)
+		safe = safe and truck.pass_phase == 0 and truck.position.x + truck.body_half_length() + leader.body_half_length() <= leader.position.x
+	_check(safe and truck.position.x > 750, "A truck follows a slower car at body distance without overtaking")
+	_tool(Action.PARKING)
+	_stroke([Vector2(650, 485)])
+	_check(_world._features.size() == 1, "Parking lot for the stall check")
+	if not _world._features.is_empty():
+		var stall: Vector2 = _world._features[0].to_global(Main.ParkingLot.stall_center(1))
+		_check(not _world._stall_for(stall, leader).is_empty() and _world._stall_for(stall, truck).is_empty(), "The same stall takes a car but refuses the truck")
+	for i in range(2, Main.RoadTraffic.MAX_CARS): _junction_car(-1, 0, 1)
+	_world._select_tool(Action.TRUCK)
+	_check(_world._car_placement(Vector2(300, 413)).reason == "limit_world", "Truck shares the 32-vehicle cap")
+
+
+func _drive_truck() -> void:
+	await _stream_bridge_world()
+	var truck := _spawn_road_car(Main.RoadKind.TRUCK, 100, 1)
+	for slot in truck.seats:
+		var crate := Main.Cargo.new()
+		slot.add_child(crate)
+		slot.load_item = crate
+		_world._cargo.append(crate)
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(truck.get_instance_id()) and not _world.request_bus_doors(), "Truck has steering but no bus doors")
+	drive.gas_held = true
+	_fd_steps(drive, 254)
+	_check(truck.live_support() and truck.position.x > 480 and drive.drive_speed < drive.MAX_FORWARD_SPEED, "A loaded truck climbs the bridge at reduced speed")
+	_fd_steps(drive, 190)
+	_check(not truck.live_support() and truck.position.x > 700, "The loaded truck leaves the other ramp")
+	_world.request_free_drive_stop()
+	_check(truck.road == 0 and not truck.free_drive and not truck.stopped and truck.seats[1].load_item == _world._cargo[1], "Loaded handback rejoins the lane")
+	_advance_cars(6.0)
+	_check(truck.direction == -1 and truck.position.x < 800 and _world._cargo[0].global_position.is_equal_approx(truck.to_global(Vector2(Main.RoadKind.BED_SLOTS[0], 0))), "AI turns the bed and its crates at the road end")
+	var fixture: Dictionary = await _connected_rail_world()
+	_world.request_free_drive_stop()
+	truck = _junction_car(-1, 0, 1, Main.RoadKind.TRUCK)
+	truck.stopped = true
+	truck.position = Vector2(587, 30)
+	truck.rotation = PI * 0.5
+	_world.request_free_drive_start(truck.get_instance_id())
+	drive = _world._free_drive
+	fixture.record.feature.approaching = true
+	drive.gas_held = true
+	_fd_steps(drive, 150)
+	_check(truck.position.y > 70 and truck.position.y < 79, "A closed crossing holds the truck by its long nose")
+	fixture.record.feature.approaching = false
+	_fd_steps(drive, 210)
+	_check(truck.position.y > 220, "The truck clears the reopened crossing")
+	_world.request_free_drive_stop()
 
 
 func _drive_bus_motion() -> void:

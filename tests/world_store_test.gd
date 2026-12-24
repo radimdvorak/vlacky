@@ -687,6 +687,7 @@ func _run() -> void:
 	await _shortened_switch_save()
 	await _bus_save()
 	await _manual_bus_autosave()
+	await _flatbed_save()
 	await _terminal_save()
 	await _playground_save()
 	await _christmas_save()
@@ -992,6 +993,50 @@ func _train_transfer_save() -> void:
 	_check(_world._trains.is_empty() and _world._cargo.is_empty() and _world._save_world() == OK, "Deleted whole train and passenger save without orphaned references")
 	await _fresh_world(path)
 	_check(_world._trains.is_empty() and _world._cargo.is_empty(), "Actual restart keeps removed train and passenger deleted")
+
+
+func _flatbed_save() -> void:
+	var path := _directory.path_join("flatbed.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 350), Vector2(1100, 350)])])
+	_world._tool = Action.TRUCK
+	_world._place_car(Vector2(400, 363))
+	var truck := _world._cars[0]
+	truck.stopped = true
+	for i in 2:
+		var crate := Main.Cargo.new()
+		crate.produce = ["apple", "carrot"][i]
+		_world._cargo_layer.add_child(crate)
+		crate.place(_world._cargo_layer, Vector2(300 + i * 150, 500), false)
+		_world._cargo.append(crate)
+		_stroke([crate.position, truck.seats[i].global_position])
+	if not _check(_world._save_world() == OK, "Save immediately after loading the second crate"): return
+	var snapshot: Dictionary = Store.load_world(path).data
+	_check(snapshot.cargo.size() == 2 and snapshot.cargo.all(func(item): return item.parent == "bus" and item.car == 0 and item.position == [0.0, 0.0]), "Truck uses the two existing road slots even during snap")
+	var invalid := snapshot.duplicate(true)
+	invalid.cargo[1].seat = invalid.cargo[0].seat
+	_check(not Store.validate(invalid), "Reject two crates in one truck slot")
+	invalid.cargo[1].seat = 2
+	_check(not Store.validate(invalid), "Reject a third truck slot")
+	invalid = snapshot.duplicate(true)
+	invalid.cargo[1].character = "cat"
+	invalid.cargo[1].produce = ""
+	_check(not Store.validate(invalid), "Reject a passenger in a truck")
+	invalid = snapshot.duplicate(true)
+	invalid.cars[0].kind = "bus"
+	_check(not Store.validate(invalid), "Reject crates in passenger seats")
+	await _fresh_world(path)
+	truck = _world._cars[0]
+	_check(truck.kind == Main.RoadKind.TRUCK and truck.stopped and truck.seats[0].load_item == _world._cargo[0] and truck.seats[1].load_item == _world._cargo[1] and _world._cargo[0].produce == "apple" and _world._cargo[1].produce == "carrot", "Reload restores both harvests to the stopped truck")
+	_world.request_free_drive_start(truck.get_instance_id())
+	_world._free_drive.gas_held = true
+	for i in 80: _world._free_drive.step(1.0 / 60.0)
+	var pos: Vector2 = truck.position
+	_check(pos.x > 430 and _world._save_world() == OK, "Save a driving loaded truck")
+	await _fresh_world(path)
+	truck = _world._cars[0]
+	_check(truck.stopped and truck.road == -1 and truck.position.distance_to(pos) < 0.1 and truck.seats[1].load_item == _world._cargo[1] and _world.return_car_to_road(truck.get_instance_id()), "Detached truck reloads parked and rejoins with its cargo")
 
 
 func _manual_bus_autosave() -> void:
