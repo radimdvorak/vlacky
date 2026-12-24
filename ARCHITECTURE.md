@@ -30,7 +30,7 @@ An orientation map for people and agents. Maintained by hand: a commit that chan
 
 ## Free Drive
 
-`Main` owns the temporary car or bus session (`free_drive.gd`) and invalidates its
+`Main` owns the temporary road vehicle session (`free_drive.gd`) and invalidates its
 128-unit static obstacle grid (`free_drive_obstacles.gd`) on confirmed geometry
 edits, geometry restores, and changes to layout-affecting render options. The grid is built on demand from detached `WorldState.Geometry` and
 the confirmed stream pool banks. `tree_layout.gd` provides the forest and grove
@@ -83,6 +83,14 @@ a fork where the route can miss the main-track projection.
 The grid retains the cut rail segments for parking, recovery and handback.
 While driving across them the vehicle holds incoming trains on their selected
 route via `RoadTraffic.train_crossing_limit`, independently of AI road lookup.
+
+**Flatbed trucks.** `road_kind.gd` defines the truck kind and two fixed bed slots.
+They use the existing `RoadCar.Seat` parent and version 43 JSON record
+(`"bus"`, car index, seat index). Only crates can occupy truck slots and
+only characters can occupy car and bus slots. The live Cargo nodes follow
+the bed through traffic, drag, history and Free Drive. The truck shares
+the bus capsule, bridge clearance and steering radius, without doors,
+passenger service, parking manoeuvres or overtaking.
 
 **Manual buses.** The same grid accepts a 58 × 26 bus capsule and a 1.0-high
 roof. Its turning radius is 1.5 times the car's. `DrivingHUD` emits a door

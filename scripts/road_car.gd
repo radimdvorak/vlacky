@@ -1,4 +1,5 @@
 extends Node2D
+const RoadKind := preload("res://scripts/road_kind.gd")
 const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## A small car; RoadTraffic owns movement, lane binding and collision checks.
 const Art := preload("res://scripts/road_car_art.gd")
@@ -116,29 +117,39 @@ func _ready() -> void:
 	_horn.volume_db = -10
 	_horn.pitch_scale = 0.97 + color.g * 0.06
 	# A bus seats two passengers; a car two smaller ones, upright whatever its heading.
-	for x in ([-12, 12] if kind == "bus" else [-7, 5]):
+	var slots := [-12, 12] if kind == "bus" else [-7, 5]
+	if kind == RoadKind.TRUCK: slots = RoadKind.BED_SLOTS
+	for x in slots:
 		var seat := Seat.new()
 		seat.position = Vector2(x, 0)
-		seat.scale = Vector2.ONE * (0.65 if kind == "bus" else 0.42)
+		seat.scale = Vector2.ONE * (0.65 if kind == "bus" else 0.44 if kind == RoadKind.TRUCK else 0.42)
 		add_child(seat)
 		seats.append(seat)
 
 
 func _process(_delta: float) -> void:
+	align_seats()
+
+
+func align_seats() -> void:
+	# Crates turn with the bed. Passengers stay upright on the map.
+	if kind == RoadKind.TRUCK: return
 	for seat in seats: seat.rotation = -rotation
 
 
 func body_half_length() -> float:
-	return BUS_HALF_LENGTH if kind == "bus" else HALF_LENGTH
+	return BUS_HALF_LENGTH if kind in RoadKind.LONG else HALF_LENGTH
 
 
 func can_board() -> bool:
+	if kind == RoadKind.TRUCK:
+		return not free_drive and (stopped or world.simulation_paused or speed == 0.0) and not world._traffic.on_crossing(self)
 	if free_drive: return kind == "bus" and waiting_stop != null and speed == 0.0
 	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic.on_crossing(self)
 
 
-func empty_seat_at(point: Vector2, radius: float) -> Node2D:
-	if not can_board(): return null
+func empty_seat_at(point: Vector2, radius: float, crate := false) -> Node2D:
+	if crate != (kind == RoadKind.TRUCK) or not can_board(): return null
 	var result: Node2D
 	for seat in seats:
 		var distance := point.distance_to(seat.global_position)
@@ -245,7 +256,7 @@ func pose() -> void:
 		var segment: Dictionary = network.edges[edge]
 		road = segment.road
 		offset = segment.start + progress if direction > 0 else segment.end - progress
-	for seat in seats: seat.rotation = -rotation
+	align_seats()
 
 
 ## Heading (radians) the car will have `distance` units further along its

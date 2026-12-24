@@ -1,4 +1,5 @@
 extends Node2D
+const RoadKind := preload("res://scripts/road_kind.gd")
 
 const WorldState := preload("res://scripts/world_state.gd")
 var world_state := WorldState.new()
@@ -3622,7 +3623,7 @@ func _cargo_outranked(item: Cargo, pos: Vector2) -> bool:
 		for feature in _features:
 			if feature.kind == "playground" and feature.swing_hit(pos) and feature.to_global(feature.Art.project(feature.Art.SWING_PIVOT)).distance_to(pos) < own - 0.5: return true
 	for car in _cars:
-		var nose := Rect2(16, -14, 16, 28) if car.kind == "bus" else Rect2(9, -10, 9, 20)
+		var nose := Rect2(8, -14, 22, 28) if car.kind == RoadKind.TRUCK else Rect2(16, -14, 16, 28) if car.kind == "bus" else Rect2(9, -10, 9, 20)
 		if nose.has_point(car.to_local(pos)): return true
 	for train in _trains:
 		for car in train.cars:
@@ -4214,9 +4215,8 @@ func _drop_cargo() -> void:
 		if loose.load_item == null and distance < best:
 			wagon = loose
 			best = distance
-	if not _dragged_cargo.character_kind.is_empty():
-		var seat := _bus_seat_at(_dragged_cargo.global_position)
-		if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best: wagon = seat
+	var seat := _bus_seat_at(_dragged_cargo.global_position, _dragged_cargo.character_kind.is_empty())
+	if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best: wagon = seat
 	if home != null: wagon = null
 	var bus := _road_car_at(_dragged_cargo.global_position)
 	if home == null and wagon == null and (_train_at(_dragged_cargo.global_position, 30.0) != null or bus != null):
@@ -6324,11 +6324,11 @@ func _finish_wagon_drag(pos: Vector2) -> void:
 	_commit_object_action()
 
 
-func _bus_seat_at(pos: Vector2) -> Node2D:
+func _bus_seat_at(pos: Vector2, crate := false) -> Node2D:
 	var best := _screen_radius(LOAD_RADIUS)
 	var result: Node2D
 	for car in _cars:
-		var seat: Node2D = car.empty_seat_at(pos, best)
+		var seat: Node2D = car.empty_seat_at(pos, best, crate)
 		if seat != null:
 			best = seat.global_position.distance_to(pos)
 			result = seat
@@ -8117,7 +8117,7 @@ func vehicle_drive_action(vehicle_id: int) -> String:
 		# lane with the same Play tap. No transient state is consulted, so
 		# this also works right after a reload.
 		if car.road < 0:
-			if car.free_drive or car.kind not in ["car", "bus"] or car.parked_lot != null: return ""
+			if car.free_drive or car.kind not in RoadKind.ALL or car.parked_lot != null: return ""
 			return "depart"
 		return "depart" if car.stopped or car.dwell_remaining > 0 else "stop"
 	for boat in world_state.boats:
@@ -8139,7 +8139,7 @@ func free_drive_car() -> Node2D:
 	return driven if is_instance_valid(driven) else null
 
 
-## Starts Free Drive for a car or bus: the same node detaches from AI
+## Starts Free Drive for a road vehicle: the same node detaches from AI
 ## traffic (never duplicated, never removed from `road_cars`), the chase
 ## camera takes over (the pre-drive choice is remembered for the handback),
 ## and there is no idle timeout. A previously driven car hands back first.
@@ -8150,7 +8150,7 @@ func request_free_drive_start(vehicle_id: int) -> bool:
 		if candidate.get_instance_id() == vehicle_id:
 			car = candidate
 			break
-	if car == null or car.kind not in ["car", "bus"]: return false
+	if car == null or car.kind not in RoadKind.ALL: return false
 	if _free_drive.active:
 		if _free_drive.car == car: return true
 		request_free_drive_stop(false)
@@ -8193,7 +8193,7 @@ func request_bus_doors() -> bool:
 func return_car_to_road(vehicle_id: int) -> bool:
 	if simulation_paused or _free_drive == null: return false
 	for car in world_state.road_cars:
-		if car.get_instance_id() != vehicle_id or car.kind not in ["car", "bus"]: continue
+		if car.get_instance_id() != vehicle_id or car.kind not in RoadKind.ALL: continue
 		var ok := _free_drive.try_return_to_road(car)
 		if ok:
 			_request_save()
@@ -8240,7 +8240,7 @@ func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:
 func recover_free_drive_parking(previous = null, clearance_only := false) -> void:
 	if _free_drive == null: return
 	for car in _cars:
-		if car.kind not in ["car", "bus"] or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
+		if car.kind not in RoadKind.ALL or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
 		if clearance_only and car.support_road < 0 and world_state.road_bridges.is_empty() \
 				and not _forest_near_parking(car.position) and not _rail_near_parking(car.position): continue
 		var before: Dictionary = car.capture_motion()
@@ -8277,7 +8277,7 @@ func _restore_free_drive_parking(poses: Dictionary) -> void:
 		car.restore_motion(poses[car])
 		if car.road >= 0: _traffic.bind_car(car)
 		else: car.edge = -1
-		for seat in car.seats: seat.rotation = -car.rotation
+		car.align_seats()
 
 
 ## Clean session end before a world edit, Undo/Redo, load or reset: the car
@@ -8563,7 +8563,7 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 		# A meadow-parked car has no lane to depart from: Play tries the
 		# nearest free road lane instead (see `vehicle_drive_action`).
 		if car.road < 0:
-			if action != "depart" or car.kind not in ["car", "bus"]: return false
+			if action != "depart" or car.kind not in RoadKind.ALL: return false
 			_action_before = _capture_history_state() if record_object_history else {}
 			var returned: bool = return_car_to_road(id)
 			if returned: _commit_object_action()

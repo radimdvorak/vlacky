@@ -1,5 +1,6 @@
 extends RefCounted
-## Free Drive: the child drives a car or bus directly
+const RoadKind := preload("res://scripts/road_kind.gd")
+## Free Drive: the child drives a road vehicle directly
 ## with calm bicycle kinematics, on and off the road. Owned by Main
 ## (`Main._free_drive`); the real RoadCar node keeps its id, color, seats and
 ## `WorldState.road_cars` membership the whole time. While active the car is
@@ -43,6 +44,7 @@ var world: Node
 var car: Node2D
 var active := false
 var bus := false
+var long_body := false
 var doors_open := false
 var service_road := -1
 ## Inputs, written by the driving HUD / keyboard (-1..1, positive = right).
@@ -77,11 +79,12 @@ var _speed_factor := MEADOW_SPEED_FACTOR
 ## previous session, the chase-camera switch and saving.
 func start(for_car: Node2D) -> bool:
 	if active or for_car == null or not is_instance_valid(for_car): return false
-	if for_car.kind not in ["car", "bus"]: return false
+	if for_car.kind not in RoadKind.ALL: return false
 	car = for_car
 	doors_open = false
 	bus = car.kind == "bus"
-	crossings.bus = bus
+	long_body = car.kind in RoadKind.LONG
+	crossings.long_body = long_body
 	service_road = car.road
 	if bus:
 		world._helpers.cancel_bus_visit(car)
@@ -184,7 +187,7 @@ func stop(return_to_road := false) -> bool:
 ## Puts a meadow-parked vehicle back on the nearest free lane within
 ## `RETURN_RADIUS` and lets it drive on by itself. False when there is none.
 func try_return_to_road(for_car: Node2D) -> bool:
-	if for_car == null or not is_instance_valid(for_car) or for_car.kind not in ["car", "bus"]: return false
+	if for_car == null or not is_instance_valid(for_car) or for_car.kind not in RoadKind.ALL: return false
 	if active and car == for_car:
 		stop(true)
 		return is_instance_valid(for_car) and for_car.road >= 0
@@ -237,14 +240,14 @@ func step(delta: float) -> void:
 	crossings.update(delta, car.position, world._traffic if world != null else null)
 	_update_surface(delta)
 	if doors_open:
-		if crossings.gates.is_empty() or obstacles.pose_clear(car.position, car.rotation, support, crossings.gates, bus): return
+		if crossings.gates.is_empty() or obstacles.pose_clear(car.position, car.rotation, support, crossings.gates, long_body): return
 		_close_doors()
 	if _escape(delta): return
 	_step_speed(delta)
 	var steer := curved_steer(steer_input)
 	if drive_speed != 0.0:
 		var share := clampf(absf(drive_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
-		var radius := lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (1.5 if bus else 1.0)
+		var radius := lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (1.5 if long_body else 1.0)
 		var travel := drive_speed * delta
 		var steps := maxi(1, ceili(absf(travel) / MAX_SUBSTEP))
 		var turn := travel / radius * steer / steps
@@ -258,7 +261,7 @@ func step(delta: float) -> void:
 	if braking != car.free_braking:
 		car.free_braking = braking
 		car.refresh_visual()
-	for seat in car.seats: seat.rotation = -car.rotation
+	car.align_seats()
 
 
 func _update_surface(delta: float) -> void:
@@ -319,11 +322,11 @@ func _move_substep(distance: float, turn: float) -> bool:
 
 
 func _contact(position: Vector2, angle: float) -> Vector2:
-	return obstacles.contact(position, angle, support, crossings.gates, bus)
+	return obstacles.contact(position, angle, support, crossings.gates, long_body)
 
 
 func _penetration(position: Vector2, angle: float) -> float:
-	return obstacles.penetration(position, angle, support, crossings.gates, bus)
+	return obstacles.penetration(position, angle, support, crossings.gates, long_body)
 
 
 func _move_to(position: Vector2, angle: float) -> void:
@@ -331,14 +334,14 @@ func _move_to(position: Vector2, angle: float) -> void:
 	car.rotation = angle
 	if support == null: return
 	var center := _center_of(position, angle)
-	var spine := Vector2.from_angle(angle) * (Obstacles.BUS_HALF_SPINE if bus else Obstacles.BODY_HALF_SPINE)
+	var spine := Vector2.from_angle(angle) * (Obstacles.BUS_HALF_SPINE if long_body else Obstacles.BODY_HALF_SPINE)
 	obstacles.bridges.update(support, center)
 	if obstacles.bridges.grounded(center - spine, center, center + spine, support): support = null
 	_carry(car, support)
 
 
 func _center_of(position: Vector2, angle: float) -> Vector2:
-	if bus: return position
+	if long_body: return position
 	var heading := Vector2.from_angle(angle)
 	return position + Vector2(-heading.y, heading.x) * Obstacles.BODY_SIDE_OFFSET
 
@@ -348,14 +351,14 @@ func _ramp_ahead(position: Vector2, angle: float, travel: float) -> Bridges.Supp
 	if obstacles.bridges.is_empty(): return null
 	var center := _center_of(position, angle)
 	var motion := Vector2.from_angle(angle) * travel
-	# Test a bus's leading axle before the long nose meets the bank. The
+	# Test the leading axle of a long vehicle before the long nose meets the bank. The
 	# whole body must still fit, and the deck then follows the actual centre.
-	var ahead := Obstacles.BUS_HALF_SPINE - Obstacles.BODY_HALF_SPINE if bus else 0.0
+	var ahead := Obstacles.BUS_HALF_SPINE - Obstacles.BODY_HALF_SPINE if long_body else 0.0
 	var previous := _center_of(car.position, car.rotation) + Vector2.from_angle(car.rotation) * travel * ahead
 	var deck := obstacles.bridges.entry(previous, center + motion * ahead,
-		center + motion * (Obstacles.BUS_HALF_SPINE if bus else Obstacles.BODY_HALF_SPINE), motion,
-		Bridges.DECK_HALF - (Obstacles.BUS_RADIUS if bus else Obstacles.BODY_RADIUS))
-	if deck == null or not obstacles.pose_clear(position, angle, deck, crossings.gates, bus): return null
+		center + motion * (Obstacles.BUS_HALF_SPINE if long_body else Obstacles.BODY_HALF_SPINE), motion,
+		Bridges.DECK_HALF - (Obstacles.BUS_RADIUS if long_body else Obstacles.BODY_RADIUS))
+	if deck == null or not obstacles.pose_clear(position, angle, deck, crossings.gates, long_body): return null
 	return deck
 
 
@@ -375,7 +378,7 @@ func restore_deck(for_car: Node2D, road: int, offset: float) -> void:
 	if offset > obstacles.infrastructure.road_curves[road].get_baked_length(): return
 	var deck := obstacles.bridges.support_at(for_car.position, -1.0, road)
 	if deck == null or absf(deck.offset - offset) > 2.0: return
-	if obstacles.pose_clear(for_car.position, for_car.rotation, deck, [], for_car.kind == "bus"): _carry(for_car, deck)
+	if obstacles.pose_clear(for_car.position, for_car.rotation, deck, [], for_car.kind in RoadKind.LONG): _carry(for_car, deck)
 
 
 ## After a world edit under a parked car: road indexes may have moved, or the
@@ -421,15 +424,15 @@ func _escape(delta: float) -> bool:
 	if car.free_braking:
 		car.free_braking = false
 		car.refresh_visual()
-	for seat in car.seats: seat.rotation = -car.rotation
+	car.align_seats()
 	return true
 
 
 ## Something solid, or another closed gate, stands in the way off.
 func _blocks_escape(next: Vector2) -> bool:
 	if crossings.leads_into_gate(car.position, next, car.rotation): return true
-	if obstacles.contact(next, car.rotation, support, [], bus) == Vector2.ZERO: return false
-	return obstacles.penetration(next, car.rotation, support, [], bus) >= obstacles.penetration(car.position, car.rotation, support, [], bus)
+	if obstacles.contact(next, car.rotation, support, [], long_body) == Vector2.ZERO: return false
+	return obstacles.penetration(next, car.rotation, support, [], long_body) >= obstacles.penetration(car.position, car.rotation, support, [], long_body)
 
 
 func _clear_fraction(start: Vector2, motion: Vector2, angle: float) -> float:
@@ -479,7 +482,7 @@ func ensure_obstacles(confirmed := false) -> void:
 
 func car_overlaps(for_car: Node2D) -> bool:
 	var rails := [] if for_car.free_drive else obstacles.crossing_rails
-	return obstacles.ready and not obstacles.pose_clear(for_car.position, for_car.rotation, _deck_of(for_car), rails, for_car.kind == "bus")
+	return obstacles.ready and not obstacles.pose_clear(for_car.position, for_car.rotation, _deck_of(for_car), rails, for_car.kind in RoadKind.LONG)
 
 
 ## Called on attachment or on a confirmed world change. Search once and
@@ -492,7 +495,7 @@ func recover_car(for_car: Node2D, allow_bind := true) -> void:
 	# the water below. The driven car only gets there by a ramp.
 	if deck == null and not driven and not obstacles.bridges.is_empty():
 		deck = obstacles.bridges.support_at(for_car.position)
-		if deck != null and obstacles.pose_clear(for_car.position, for_car.rotation, deck, obstacles.crossing_rails, for_car.kind == "bus"):
+		if deck != null and obstacles.pose_clear(for_car.position, for_car.rotation, deck, obstacles.crossing_rails, for_car.kind in RoadKind.LONG):
 			_carry(for_car, deck)
 			for_car.refresh_visual()
 			return
@@ -520,12 +523,12 @@ func recover_car(for_car: Node2D, allow_bind := true) -> void:
 				for_car.rotation = road.rotation
 				_carry(for_car, road.deck)
 				if driven: support = road.deck
-				for seat in for_car.seats: seat.rotation = -for_car.rotation
+				for_car.align_seats()
 			return
 		# A large lake can contain no road and no shore in the nearby rings.
 		clear = _nearby_clear(origin, for_car, 192, 12288, 32)
 	if clear.is_finite(): for_car.position = clear
-	for seat in for_car.seats: seat.rotation = -for_car.rotation
+	for_car.align_seats()
 	for_car.refresh_visual()
 
 
@@ -534,7 +537,7 @@ func _nearby_clear(origin: Vector2, for_car: Node2D, first: int, last: int, spac
 	for distance in range(first, last + 1, spacing):
 		for i in 16:
 			var candidate := origin + Vector2.from_angle(TAU * i / 16.0) * distance
-			if obstacles.pose_clear(candidate, for_car.rotation, deck, obstacles.crossing_rails, for_car.kind == "bus"): return candidate
+			if obstacles.pose_clear(candidate, for_car.rotation, deck, obstacles.crossing_rails, for_car.kind in RoadKind.LONG): return candidate
 	return Vector2.INF
 
 
@@ -591,6 +594,7 @@ func _step_speed(delta: float) -> void:
 		_reverse_armed = false
 		var share := lerpf(MIN_THROTTLE_SHARE, 1.0, clampf(gas_throttle, 0.0, 1.0))
 		var target := MAX_FORWARD_SPEED * _speed_factor * share
+		if car.kind == RoadKind.TRUCK: target *= RoadKind.TRUCK_SPEED / car.MAX_SPEED
 		var rate := ACCEL if drive_speed < target else THROTTLE_DECEL
 		drive_speed = move_toward(drive_speed, target, rate * delta)
 	elif braking:
@@ -676,7 +680,7 @@ func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Diction
 		if obstacles.ready and not obstacles.bridges.is_empty():
 			deck = obstacles.bridges.support_at(pose, obstacles.infrastructure.road_height(candidate.road, candidate.offset))
 		if absf((deck.height if deck != null else 0.0) - from_height) > LEVEL_REACH: continue
-		if obstacles.ready and not obstacles.pose_clear(pose, candidate.rotation, deck, obstacles.crossing_rails, for_car.kind == "bus"): continue
+		if obstacles.ready and not obstacles.pose_clear(pose, candidate.rotation, deck, obstacles.crossing_rails, for_car.kind in RoadKind.LONG): continue
 		candidate["deck"] = deck
 		# Cars, merged crossing blocks (wrapped on closed roads) and trains on
 		# the candidate road — `clear_pose` alone cannot see the last two

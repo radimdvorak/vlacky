@@ -1,4 +1,5 @@
 extends Node
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Small fixed steps, exclusive junctions and capsule spacing keep traffic calm.
 const Car := preload("res://scripts/road_car.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
@@ -409,7 +410,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			_forget_right_of_way(car)
 			car.refresh_visual()
 			return
-	if car.stopped and not clearing:
+	if (car.stopped or (car.kind == RoadKind.TRUCK and car.loading_holds > 0)) and not clearing:
 		car.speed = 0
 		_end_patience(car)
 		_forget_right_of_way(car)
@@ -615,7 +616,7 @@ func _advance(car: Node2D, delta: float) -> void:
 ## Speed the vehicle may keep now: its own pace, slower on a rough track, in a bend
 ## and behind a slower vehicle in front.
 func _cruise_speed(car: Node2D, lead: Dictionary) -> float:
-	var maximum: float = (65.0 if car.kind == "bus" else Car.MAX_SPEED) * car.speed_scale
+	var maximum: float = (RoadKind.TRUCK_SPEED if car.kind == RoadKind.TRUCK else 65.0 if car.kind == "bus" else Car.MAX_SPEED) * car.speed_scale
 	if car.pass_phase >= 1 and car.pass_phase <= 3: maximum *= PASS_BOOST
 	if world._roads.rough_at(car.position): maximum *= ForestRoad.PACE
 	if not car.turn.is_empty():
@@ -774,7 +775,7 @@ func _try_pass(car: Node2D, delta: float, lead: Dictionary) -> void:
 func _can_pass(car: Node2D, lead: Dictionary) -> bool:
 	var other: Node2D = lead.car
 	if car.stopped or car.waiting_stop != null or car.edge < 0 or _passers.has(car.edge): return false
-	if other.kind == "bus" and other.loading_holds > 0: return false
+	if other.kind in RoadKind.LONG and other.loading_holds > 0: return false
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
 	var target: float = Car.MAX_SPEED * car.speed_scale * (ForestRoad.PACE if world._roads.rough_at(car.position) else 1.0)
@@ -1580,7 +1581,7 @@ func _free_exit(car: Node2D) -> void:
 	# through the junction while turning round in a short stub, see `_stub_holds`)
 	# may clear the junction into such a stub and turn round there once the
 	# junction is empty (Town seed 202612143).
-	if roomy_result == 2 and car.kind != "bus" and car.wait_seconds >= PRIORITY_GIVE_UP:
+	if roomy_result == 2 and car.kind == "car" and car.wait_seconds >= PRIORITY_GIVE_UP:
 		var ports: Array = _exit_ports(car, node)
 		var stub_ports: Array = network.nodes[node].ports.filter(func(port): return (port.edge != car.edge or port.direction != -car.direction) and not (port in ports))
 		try_ports.call(stub_ports, false)

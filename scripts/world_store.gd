@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Datový snímek dokončeného světa a zápis přes dočasný soubor s platnou zálohou.
 
 const Track := preload("res://scripts/track.gd")
@@ -928,7 +929,9 @@ static func validate(data: Dictionary) -> bool:
 					if occupied.has(garden_slot): return false
 					occupied[garden_slot] = true
 			"bus":
-				if record.character.is_empty() or not _index(record.get("car"), 0, data.cars.size() - 1) or not _index(record.get("seat"), 0, 1): return false
+				if not _index(record.get("car"), 0, data.cars.size() - 1) or not _index(record.get("seat"), 0, 1): return false
+				# The historical "bus" parent covers every road vehicle slot.
+				if record.character.is_empty() != (data.cars[int(record.car)].kind == RoadKind.TRUCK): return false
 				var slot := "bus:%d:%d" % [int(record.car), int(record.seat)]
 				if occupied.has(slot): return false
 				occupied[slot] = true
@@ -1059,7 +1062,7 @@ static func _valid_cars(data: Dictionary) -> bool:
 	var stalls := {}
 	for car in data.cars:
 		if not car is Dictionary or not _index(car.get("road"), -1, data.roads.size() - 1): return false
-		if car.get("kind") not in ["car", "bus"]: return false
+		if car.get("kind") not in RoadKind.ALL: return false
 		if not _index(car.get("direction"), -1, 1) or car.direction == 0: return false
 		if not _number(car.get("offset")) or car.offset < 0: return false
 		if car.road >= 0 and car.offset > lengths[int(car.road)] + 0.01: return false

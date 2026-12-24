@@ -51,7 +51,7 @@ class Opening extends RefCounted:
 var crossings: Array[Crossing] = []
 ## Gate zones closed right now, for the obstacle queries.
 var gates: Array = []
-var bus := false
+var long_body := false
 ## The zone the car is being led out of, and towards which side of the rails.
 var escaping: Obstacles.Shape
 var _escape_crossing: Crossing
@@ -195,7 +195,7 @@ func _stands_in(place: int, position: Vector2, angle: float) -> bool:
 	for crossing in crossings:
 		if crossing.place != place or not crossing.closed: continue
 		for zone: Obstacles.Shape in crossing.zones:
-			if Obstacles.depth_in(zone, position, angle, bus) > 0.0: return true
+			if Obstacles.depth_in(zone, position, angle, long_body) > 0.0: return true
 	return false
 
 
@@ -214,7 +214,7 @@ func begin_escape(position: Vector2, angle: float, speed: float) -> bool:
 		if not crossing.closed: continue
 		var away := _from_rails(crossing, position)
 		for i in crossing.zones.size():
-			if away >= nearest or Obstacles.depth_in(crossing.zones[i], position, angle, bus) <= INSIDE: continue
+			if away >= nearest or Obstacles.depth_in(crossing.zones[i], position, angle, long_body) <= INSIDE: continue
 			nearest = away
 			_escape_crossing = crossing
 			index = i
@@ -223,7 +223,7 @@ func begin_escape(position: Vector2, angle: float, speed: float) -> bool:
 	_escape_axis = _escape_crossing.axes[index]
 	var normal := _escape_crossing.rail.orthogonal()
 	var side := (position - _escape_crossing.center).dot(normal)
-	if absf(side) < Track.BED_HALF + (Obstacles.BUS_RADIUS if bus else Obstacles.BODY_RADIUS):
+	if absf(side) < Track.BED_HALF + (Obstacles.BUS_RADIUS if long_body else Obstacles.BODY_RADIUS):
 		var heading := Vector2.from_angle(angle) * (-1.0 if speed < -0.5 else 1.0)
 		side = heading.dot(normal)
 	_escape_side = 1.0 if side >= 0.0 else -1.0
@@ -237,7 +237,7 @@ func leads_into_gate(from: Vector2, to: Vector2, angle: float) -> bool:
 	for crossing in crossings:
 		if not crossing.closed or _leaving(crossing) or _from_rails(crossing, to) > _from_rails(crossing, from) - 0.001: continue
 		for zone: Obstacles.Shape in crossing.zones:
-			if Obstacles.depth_in(zone, to, angle, bus) > 0.0: return true
+			if Obstacles.depth_in(zone, to, angle, long_body) > 0.0: return true
 	return false
 
 

@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Derived static scene for the toy-car capsule and Chase arm. Grid coordinates
 ## are map units. Height intervals are in the 3D view's units.
 const TreeLayout := preload("res://scripts/tree_layout.gd")
@@ -442,7 +443,7 @@ func train_limit(train: Node2D, car: Node2D, support: Bridges.Support, margin: f
 				if piece.seen == _stamp or not is_instance_valid(piece.crossing_track): continue
 				piece.seen = _stamp
 				if support != null and support.height > piece.height.y + 0.02: continue
-				if depth_in(piece, car.position, car.rotation, car.kind == "bus") <= 0.0: continue
+				if depth_in(piece, car.position, car.rotation, car.kind in RoadKind.LONG) <= 0.0: continue
 				var distance: float = train.distance_ahead_to(train.network, piece.crossing_track, piece.crossing_offset, 250.0)
 				if distance >= 0.0: limit = minf(limit, maxf(0.0, distance - margin))
 	return limit
