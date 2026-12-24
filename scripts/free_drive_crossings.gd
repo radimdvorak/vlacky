@@ -28,6 +28,18 @@ class Crossing extends RefCounted:
 	var closed := false
 
 
+## One gap in the rail corridor, for one track only.
+class Opening extends RefCounted:
+	var track := 0
+	## Where along that track the road meets it.
+	var offset := 0.0
+	## Of the angle between road and rails.
+	var sine := 1.0
+	var center := Vector2.ZERO
+	## Across the road.
+	var side := Vector2.RIGHT
+
+
 var crossings: Array[Crossing] = []
 ## Gate zones closed right now, for the obstacle queries.
 var gates: Array = []
@@ -47,11 +59,21 @@ func clear() -> void:
 	_clock = 0.0
 
 
+## Forgets which gates are closed, so the next update reads them afresh. A
+## session that ends or starts keeps nothing live.
+func reset() -> void:
+	for crossing in crossings: crossing.closed = false
+	gates.clear()
+	escaping = null
+	_escape_crossing = null
+	_clock = 0.0
+
+
 ## Road level crossings, and hand-placed ones standing on their own road stub.
-## Returns centre/axis pairs: where the rail corridor has to stay open.
-func rebuild(world: Node) -> PackedVector2Array:
+## Returns where the rail corridor has to stay open.
+func rebuild(world: Node) -> Array[Opening]:
 	clear()
-	var openings := PackedVector2Array()
+	var openings: Array[Opening] = []
 	if world == null or world.get("_roads") == null: return openings
 	var records: Array = []
 	for entry: Dictionary in world._roads.rail_crossings: records.append(entry)
@@ -75,8 +97,14 @@ func rebuild(world: Node) -> PackedVector2Array:
 			crossing.axes.append(axis)
 			crossing.zones.append(Obstacles.polygon_shape(PackedVector2Array([c - along - across,
 				c + along - across, c + along + across, c - along + across]), GATE_HEIGHT))
-			openings.append(crossing.center)
-			openings.append(axis)
+			if not is_instance_valid(record.track): continue
+			var opening := Opening.new()
+			opening.track = record.track.get_instance_id()
+			opening.offset = float(record.track_offset)
+			opening.sine = CrossingGeometry.sine(local)
+			opening.center = crossing.center
+			opening.side = axis.orthogonal()
+			openings.append(opening)
 		crossings.append(crossing)
 	return openings
 
@@ -104,32 +132,50 @@ func _collect() -> void:
 			if zone != escaping: gates.append(zone)
 
 
-## Chooses the way off when a gate has closed around the car. The car keeps to
-## its own side while it has not reached the rails, otherwise carries on the
-## way it is heading.
+## Chooses the way off when a gate has closed around the car: off the nearest
+## closed rails. The car keeps to its own side while it has not reached them,
+## otherwise carries on the way it is heading.
 func begin_escape(position: Vector2, angle: float, speed: float) -> bool:
 	if escaping != null:
 		if _escape_crossing.closed and Obstacles.depth_in(escaping, position, angle) > 0.0: return true
 		escaping = null
 		_escape_crossing = null
 		_collect()
+	var nearest := INF
+	var index := -1
 	for crossing in crossings:
 		if not crossing.closed: continue
+		var away := _from_rails(crossing, position)
 		for i in crossing.zones.size():
-			var zone: Obstacles.Shape = crossing.zones[i]
-			if Obstacles.depth_in(zone, position, angle) <= INSIDE: continue
-			escaping = zone
+			if away >= nearest or Obstacles.depth_in(crossing.zones[i], position, angle) <= INSIDE: continue
+			nearest = away
 			_escape_crossing = crossing
-			_escape_axis = crossing.axes[i]
-			var normal := crossing.rail.orthogonal()
-			var side := (position - crossing.center).dot(normal)
-			if absf(side) < Track.BED_HALF + Obstacles.BODY_RADIUS:
-				var heading := Vector2.from_angle(angle) * (-1.0 if speed < -0.5 else 1.0)
-				side = heading.dot(normal)
-			_escape_side = 1.0 if side >= 0.0 else -1.0
-			_collect()
-			return true
+			index = i
+	if index < 0: return false
+	escaping = _escape_crossing.zones[index]
+	_escape_axis = _escape_crossing.axes[index]
+	var normal := _escape_crossing.rail.orthogonal()
+	var side := (position - _escape_crossing.center).dot(normal)
+	if absf(side) < Track.BED_HALF + Obstacles.BODY_RADIUS:
+		var heading := Vector2.from_angle(angle) * (-1.0 if speed < -0.5 else 1.0)
+		side = heading.dot(normal)
+	_escape_side = 1.0 if side >= 0.0 else -1.0
+	_collect()
+	return true
+
+
+## Whether this move takes the car further towards the rails of another closed
+## crossing whose gate zone it stands in or enters.
+func leads_into_gate(from: Vector2, to: Vector2, angle: float) -> bool:
+	for crossing in crossings:
+		if not crossing.closed or _from_rails(crossing, to) > _from_rails(crossing, from) - 0.001: continue
+		for zone: Obstacles.Shape in crossing.zones:
+			if zone != escaping and Obstacles.depth_in(zone, to, angle) > 0.0: return true
 	return false
+
+
+static func _from_rails(crossing: Crossing, position: Vector2) -> float:
+	return absf((position - crossing.center).dot(crossing.rail.orthogonal()))
 
 
 ## The other way off, when something stands in the first one.

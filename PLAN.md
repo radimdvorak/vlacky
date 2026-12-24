@@ -157,8 +157,6 @@ The child drives an ordinary car with Free Drive (3D wheel and pedals, off-road,
 2. **Verification on devices:** drive near and on bridges and level crossings in 3D on Galaxy Tab A7 (frame P95 ≤ 40 ms, no headroom in the cab) and Moto G73 (≤ 33.3 ms); then play with the child: are the pedals, the wheel, the rails and the gates understood without reading?
 3. **Choose the way** (not started, separate from Free Drive): a vehicle driving by itself shows large arrows before a junction, a tap picks the exit, without a tap it draws as today. One wished exit per vehicle; `_plan` already accepts a given exit. `_free_exit` must not silently override the choice, except to clear a level crossing.
 
-**Known limits:** the deck under a parked car is not saved, so after loading, a car left on a high and dry part of a bridge is drawn on the ground below it; trains do not see a Free Drive car and one left on a level crossing is passed through.
-
 ## Trucks and crates
 
 1. **Truck with a flatbed** (Silnice (Road) menu): 2–3 crates, the child loads and unloads them by hand into a standing vehicle. Longer and slower, does not overtake, does not drive into car parks; counts toward the limit of 32 vehicles. Spacing and bends according to length, selection in the 3D cab, crates visible on the bed, seasons and LOD.

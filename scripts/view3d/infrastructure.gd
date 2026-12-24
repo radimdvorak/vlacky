@@ -1074,12 +1074,17 @@ static func deck_range(span: Dictionary, length: float, closed: bool) -> Vector2
 	return Vector2(low, high)
 
 
+## How far the beam of a rail deck hangs below its travel surface.
+static func rail_beam_depth(span: Dictionary) -> float:
+	return BridgeProfile.DECK_BEAM.rail if bool(span.get("stream", false)) else BridgeProfile.RAIL_BEAM
+
+
 func _rail_bridge(id: int, span: Dictionary) -> void:
 	bridge_count += 1
 	var track = tracks[id]
 	var deck := deck_range(span, track.length(), track.closed)
 	var steps := maxi(1, ceili((deck.y - deck.x) / 16))
-	var depth: float = BridgeProfile.DECK_BEAM.rail if bool(span.get("stream", false)) else BridgeProfile.RAIL_BEAM
+	var depth := rail_beam_depth(span)
 	for i in steps:
 		var a_offset: float = lerpf(deck.x, deck.y, float(i) / steps)
 		var b_offset: float = lerpf(deck.x, deck.y, float(i + 1) / steps)

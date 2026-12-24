@@ -44,19 +44,31 @@ ignored by AI traffic. The world format stays at version 43.
 from the same `Infrastructure` that renders them (configured without a
 renderer; its piers, from `road_pier_offsets`/`rail_pier_offsets`, are
 obstacles). A car is carried by a deck (`FreeDrive.support`: road, offset,
-height) only after driving up from the foot, when taken over on a bridge, or
-when recovery finds a parked car standing on one. While carried it ignores what
-lies below the deck and is held between the side rails; otherwise a ramp is a
-bank and a deck of 0.42 3D units or more can be driven under. The car stays
-unbound (`road = -1`); `RoadCar.support_road/support_offset` (kept by history
-snapshots, never saved) reach the view as `VehiclePose.support_road/
+height) only by driving up a ramp along the road (its middle crosses the low
+boundary within the same road before and after), when taken over on a bridge or
+on a ramp foot, or when recovery finds a parked car standing on one. While
+carried it ignores what lies below the deck and is held between the side rails;
+otherwise a ramp is a bank and a deck of 0.42 3D units or more can be driven
+under. The car stays unbound (`road = -1`);
+`RoadCar.support_road/support_offset` (kept by history snapshots, never written
+to or read from the world file) reach the view as `VehiclePose.support_road/
 support_offset`, from which `Infrastructure.pose_frame` takes height and pitch.
+The Chase arm also stops at deck beams, ramp banks and side rails from above.
 
 **Railway:** the grid holds the rails as a soft corridor, open at level
-crossings, over tunnels and under high rail decks. `free_drive_crossings.gd`
-adds a gate zone across the road while `RoadTraffic.crossing_blocked` says the
-crossing is closed or occupied; a car inside a zone that closes is guided off
-the rails along the road until it is clear.
+crossings (each opening cuts only its own track, longer at a shallower angle),
+over tunnels and under rail decks whose beam clears the car roof.
+`free_drive_crossings.gd` adds a gate zone across the road while
+`RoadTraffic.crossing_blocked` says the crossing is closed or occupied; a car
+inside a zone that closes is guided off the nearest closed rails along the road,
+never further towards another closed track, until it is clear. A new session
+reads the gates afresh.
+
+**Known limits:** the deck under a parked car is not saved, so after loading, a
+car left on a high and dry part of a bridge is drawn on the ground below it;
+trains do not see a Free Drive car, and one left on a level crossing is passed
+through. A track that begins inside a crossed road without meeting its middle
+line (a switch right on a crossing) stays closed there.
 
 ## Planetarium and telescope (orientation)
 

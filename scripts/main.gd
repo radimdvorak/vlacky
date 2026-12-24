@@ -8229,18 +8229,19 @@ func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:
 
 ## Confirmed geometry wins over meadow parking. For full history frames the
 ## caller captures the resulting poses in its usual "after" state. Track and
-## landscape frames can also retain the previous poses of just the moved cars.
+## landscape frames can also retain the previous poses of just the cars whose
+## place or carrying deck changed.
 func recover_free_drive_parking(previous = null, clearance_only := false) -> void:
 	if _free_drive == null: return
 	for car in _cars:
 		if car.kind != "car" or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
 		if clearance_only and car.support_road < 0 and world_state.road_bridges.is_empty() \
 				and not _forest_near_parking(car.position) and not _rail_near_parking(car.position): continue
+		var before: Dictionary = car.capture_motion()
 		_free_drive.ensure_obstacles(true)
 		_free_drive.settle_parked(car)
-		if not _free_drive.car_overlaps(car): continue
-		if previous != null: previous[car] = car.capture_motion()
-		_free_drive.recover_car(car)
+		if _free_drive.car_overlaps(car): _free_drive.recover_car(car)
+		if previous != null and car.capture_motion() != before: previous[car] = before
 
 
 ## The grove can move a landmark up to 31 map units away from its site.

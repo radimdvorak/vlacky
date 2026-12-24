@@ -120,10 +120,15 @@ func start(for_car: Node2D) -> bool:
 	_reverse_armed = false
 	_refresh_bounds()
 	ensure_obstacles(true)
+	crossings.reset()
 	# A car taken over on a bridge stays up on its deck.
 	var deck := _deck_of(for_car)
 	if int(saved_state.road) >= 0 and not obstacles.bridges.is_empty():
 		deck = obstacles.bridges.support_at(for_car.position, obstacles.infrastructure.road_height(saved_state.road, saved_state.offset))
+	elif deck == null and not obstacles.bridges.is_empty():
+		# Left on the foot of a ramp, below what would stop it: it is on the ramp.
+		var foot := obstacles.bridges.support_at(for_car.position)
+		if foot != null and foot.height < Bridges.BANK: deck = foot
 	_carry(for_car, deck)
 	recover_car(for_car, false)
 	support = _deck_of(for_car)
@@ -144,8 +149,7 @@ func stop(return_to_road := false) -> bool:
 	drive_speed = 0.0
 	_reverse_armed = false
 	support = null
-	crossings.escaping = null
-	crossings.gates.clear()
+	crossings.reset()
 	if driven == null or not is_instance_valid(driven):
 		car = null
 		return true
@@ -249,7 +253,12 @@ func _move_substep(distance: float, turn: float) -> bool:
 	var start := car.position
 	var angle := wrapf(car.rotation + turn, -PI, PI)
 	var motion := Vector2.from_angle(angle) * distance
-	if support == null: _try_ramp(start + motion, angle, signf(distance))
+	if support == null:
+		var ramp := _ramp_ahead(start + motion, angle, signf(distance))
+		if ramp != null:
+			support = ramp
+			_move_to(start + motion, angle)
+			return true
 	var normal := _contact(start + motion, angle)
 	if normal == Vector2.ZERO:
 		_move_to(start + motion, angle)
@@ -314,14 +323,15 @@ static func _center_of(position: Vector2, angle: float) -> Vector2:
 	return position + Vector2(-heading.y, heading.x) * Obstacles.BODY_SIDE_OFFSET
 
 
-## Attaches the car to a ramp it is about to drive up.
-func _try_ramp(position: Vector2, angle: float, travel: float) -> void:
-	if obstacles.bridges.is_empty(): return
+## The ramp the car drives up with this move to a clear pose, or null.
+func _ramp_ahead(position: Vector2, angle: float, travel: float) -> Bridges.Support:
+	if obstacles.bridges.is_empty(): return null
 	var center := _center_of(position, angle)
 	var motion := Vector2.from_angle(angle) * travel
-	var deck := obstacles.bridges.entry(center, center + motion * Obstacles.BODY_HALF_SPINE, motion,
-		Bridges.DECK_HALF - Obstacles.BODY_RADIUS)
-	if deck != null and obstacles.pose_clear(position, angle, deck, crossings.gates): support = deck
+	var deck := obstacles.bridges.entry(_center_of(car.position, car.rotation), center,
+		center + motion * Obstacles.BODY_HALF_SPINE, motion, Bridges.DECK_HALF - Obstacles.BODY_RADIUS)
+	if deck == null or not obstacles.pose_clear(position, angle, deck, crossings.gates): return null
+	return deck
 
 
 ## The deck under a car: the driven one's, or the one a parked car was left on.
@@ -368,7 +378,7 @@ func _escape(delta: float) -> bool:
 	var target := crossings.escape_direction().angle()
 	if absf(angle_difference(car.rotation, target)) > PI * 0.5: target += PI
 	var turned := wrapf(rotate_toward(car.rotation, target, Crossings.ESCAPE_TURN * delta), -PI, PI)
-	if obstacles.contact(next, turned, support) != Vector2.ZERO: turned = car.rotation
+	if _contact(next, turned) != Vector2.ZERO: turned = car.rotation
 	_move_to(next, turned)
 	car.speed = Crossings.ESCAPE_SPEED
 	if car.free_braking:
@@ -378,8 +388,9 @@ func _escape(delta: float) -> bool:
 	return true
 
 
-## Something solid other than the gate stands in the way off.
+## Something solid, or another closed gate, stands in the way off.
 func _blocks_escape(next: Vector2) -> bool:
+	if crossings.leads_into_gate(car.position, next, car.rotation): return true
 	if obstacles.contact(next, car.rotation, support) == Vector2.ZERO: return false
 	return obstacles.penetration(next, car.rotation, support) >= obstacles.penetration(car.position, car.rotation, support)
 

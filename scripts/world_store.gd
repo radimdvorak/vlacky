@@ -348,6 +348,8 @@ static func restore(world, data: Dictionary) -> void:
 		if shed >= 0: world._trains[i].enter_garage(world._features[shed])
 	for record in data.cars:
 		var state: Dictionary = record.duplicate(true)
+		# The deck under a car is never read from a file, only from live history.
+		for key in ["support_road", "support_offset", "support_at"]: state.erase(key)
 		state.position = _point(record.position)
 		state.color = Color(record.color[0], record.color[1], record.color[2], record.color[3])
 		if original_roads != world._roads.paths and state.road >= 0:

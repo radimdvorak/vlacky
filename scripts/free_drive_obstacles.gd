@@ -16,12 +16,15 @@ const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const Bridges := preload("res://scripts/free_drive_bridges.gd")
 const Track := preload("res://scripts/track.gd")
+const RoadArt := preload("res://scripts/road_art.gd")
 const SCALE := WorldScale.SCALE
 const CELL := 128.0
 const BODY_RADIUS := RoadCarArt.BODY_BOUNDS.size.y * 0.5
 const BODY_HALF_SPINE := RoadCarArt.BODY_BOUNDS.size.x * 0.5 - BODY_RADIUS
 const BODY_SIDE_OFFSET := RoadCarArt.BODY_BOUNDS.position.y + BODY_RADIUS
 const CAR_HEIGHT := 0.29
+## The least room under a rail beam the car drives through.
+const HEADROOM := CAR_HEIGHT + 0.01
 const SKIN := 0.15
 ## Float32 rounding after a grazing contact leaves a hair of overlap; it must
 ## not stall a car sliding along the obstacle.
@@ -68,9 +71,10 @@ func invalidate() -> void:
 ## Rebuilt once from the same detached data used by the renderer. The caller
 ## provides confirmed pool banks from Streams' existing derived cache.
 ## `crossings` are the live records for the gate geometry of the renderer and
-## `openings` centre/axis pairs where a road crosses the rail corridor.
+## `openings` where a road crosses the rail corridor, each for its own track
+## (`FreeDriveCrossings.Opening`).
 func build(data, pond_banks: Array, lake_style: int, trunk_style: int,
-		crossings: Array = [], openings := PackedVector2Array()) -> void:
+		crossings: Array = [], openings: Array = []) -> void:
 	_shapes.clear()
 	_cells.clear()
 	bridges.clear()
@@ -315,7 +319,7 @@ func _piers() -> void:
 	for id: int in infrastructure.rail_spans:
 		if not infrastructure.tracks.has(id): continue
 		for span: Dictionary in infrastructure.rail_spans[id]:
-			var depth: float = BridgeProfile.DECK_BEAM.rail if bool(span.get("stream", false)) else BridgeProfile.RAIL_BEAM
+			var depth := Infrastructure.rail_beam_depth(span)
 			for offset in infrastructure.rail_pier_offsets(id, span):
 				_pier(infrastructure.sample(id, offset), RAIL_PIER_ALONG, infrastructure.rail_height(id, offset) - depth)
 
@@ -325,8 +329,8 @@ func _pier(at: Transform2D, along: float, top: float) -> void:
 
 
 ## The rails stop a car like a low soft edge, except inside level crossings,
-## over a tunnel and under a deck high enough to drive beneath.
-func _rail_corridor(data, openings: PackedVector2Array) -> void:
+## over a tunnel and under a deck whose beam clears the car's roof.
+func _rail_corridor(data, openings: Array) -> void:
 	for track in data.tracks:
 		var length: float = track.length()
 		if length < 1.0: continue
@@ -334,6 +338,7 @@ func _rail_corridor(data, openings: PackedVector2Array) -> void:
 		for feature in data.features:
 			if feature.kind == "tunnel" and feature.track_id == track.id:
 				tunnels.append(Vector2(feature.offset, feature.half_length))
+		var own := openings.filter(func(opening): return opening.track == track.id)
 		var steps := maxi(1, ceili(length / RAIL_STEP))
 		var from: Vector2 = track.sample(0.0).origin
 		for i in steps:
@@ -351,27 +356,44 @@ func _rail_corridor(data, openings: PackedVector2Array) -> void:
 			var radius := Track.BED_HALF
 			if _raised and infrastructure.rail_spans.has(track.id) or _raised and infrastructure.supports.has(track.id):
 				height = infrastructure.rail_height(track.id, middle)
-				if height >= Bridges.UNDERPASS \
-						and infrastructure._under_deck(infrastructure.rail_spans.get(track.id, []), middle, length, track.closed): continue
+				if _clears_car(infrastructure.rail_spans.get(track.id, []), height, middle, length, track.closed): continue
 				if height > 0.1: radius = RAIL_BANK_HALF
-			_rail_piece(start, to, radius, Vector2(height - 0.12, height + 0.06), openings, 0)
+			_rail_piece(start, to, Vector2(length * i / steps, length * (i + 1) / steps),
+				length if track.closed else 0.0, radius, Vector2(height - 0.12, height + 0.06), own, 0)
 
 
-## One stretch of corridor with the road crossings cut out of it.
-func _rail_piece(a: Vector2, b: Vector2, radius: float, height: Vector2, openings: PackedVector2Array, first: int) -> void:
-	for i in range(first, openings.size(), 2):
-		var center := openings[i]
-		var axis := openings[i + 1]
-		var side := axis.orthogonal()
+## Whether every deck over this piece of track hangs above the car's roof.
+func _clears_car(spans: Array, height: float, offset: float, length: float, closed: bool) -> bool:
+	var depth := -1.0
+	for span: Dictionary in spans:
+		if infrastructure._under_deck([span], offset, length, closed):
+			depth = maxf(depth, Infrastructure.rail_beam_depth(span))
+	return depth >= 0.0 and height - depth >= HEADROOM
+
+
+## One stretch of corridor with the road crossings of its track cut out of it.
+## `along` holds the track offsets of `a` and `b`, `loop` the length of a closed
+## track (0 for an open one).
+func _rail_piece(a: Vector2, b: Vector2, along: Vector2, loop: float, radius: float, height: Vector2,
+		openings: Array, first: int) -> void:
+	for i in range(first, openings.size()):
+		var opening = openings[i]
 		# The rounded ends reach `radius` past a cut, so cut that much wider.
-		var cut := RoadCarArt.BODY_BOUNDS.size.y * 0.5 + 16.5 + radius
-		var across := _clip_axis((a - center).dot(side), (b - a).dot(side), -cut, cut)
-		var along := _clip_axis((a - center).dot(axis), (b - a).dot(axis), -90.0, 90.0)
-		var low := maxf(0.0, maxf(across.x, along.x))
-		var high := minf(1.0, minf(across.y, along.y))
+		var cut := RoadArt.WIDTH * 0.5 + radius
+		# A straight track leaves the road after `cut / sine`; a curved one may stay
+		# on it a little longer. Further along is another pass of the same track.
+		var reach: float = cut / opening.sine * 1.5
+		var middle: float = opening.offset
+		if loop > 0.0: middle += roundf(((along.x + along.y) * 0.5 - middle) / loop) * loop
+		var across := Bridges.clip_axis((a - opening.center).dot(opening.side), (b - a).dot(opening.side), -cut, cut)
+		var near := Bridges.clip_axis(along.x - middle, along.y - along.x, -reach, reach)
+		var low := maxf(0.0, maxf(across.x, near.x))
+		var high := minf(1.0, minf(across.y, near.y))
 		if low >= high: continue
-		if low > 0.001: _rail_piece(a, a.lerp(b, low), radius, height, openings, i + 2)
-		if high < 0.999: _rail_piece(a.lerp(b, high), b, radius, height, openings, i + 2)
+		if low > 0.001:
+			_rail_piece(a, a.lerp(b, low), Vector2(along.x, lerpf(along.x, along.y, low)), loop, radius, height, openings, i + 1)
+		if high < 0.999:
+			_rail_piece(a.lerp(b, high), b, Vector2(lerpf(along.x, along.y, high), along.y), loop, radius, height, openings, i + 1)
 		return
 	var shape := _round(a, b, radius, height)
 	shape.camera = false
@@ -558,12 +580,13 @@ func camera_fraction(from: Vector3, to: Vector3, margin: float) -> float:
 				if shape.seen == _stamp or not shape.camera: continue
 				shape.seen = _stamp
 				if not shape.bounds.intersects(bounds, true): continue
-				var slab := _clip_axis(from.y, to.y - from.y, shape.height.x - margin, shape.height.y + margin)
+				var slab := Bridges.clip_axis(from.y, to.y - from.y, shape.height.x - margin, shape.height.y + margin)
 				var first := maxf(slab.x, 0.0)
 				var last := minf(slab.y, hit)
 				if first > last: continue
 				var local := _ray_shape(shape, a.lerp(b, first), a.lerp(b, last), reach)
 				if local < INF: hit = minf(hit, lerpf(first, last, local))
+	if not bridges.is_empty(): hit = bridges.camera_fraction(from, to, margin, hit)
 	return hit
 
 
@@ -584,8 +607,8 @@ static func _ray_round(a: Vector2, b: Vector2, p: Vector2, q: Vector2, radius: f
 	hit = minf(hit, _ray_circle(a - q, dir, radius))
 	var axis := (q - p).normalized()
 	var side := axis.orthogonal()
-	var x := _clip_axis((a - p).dot(axis), dir.dot(axis), 0.0, p.distance_to(q))
-	var y := _clip_axis((a - p).dot(side), dir.dot(side), -radius, radius)
+	var x := Bridges.clip_axis((a - p).dot(axis), dir.dot(axis), 0.0, p.distance_to(q))
+	var y := Bridges.clip_axis((a - p).dot(side), dir.dot(side), -radius, radius)
 	var enter := maxf(0.0, maxf(x.x, y.x))
 	if enter <= minf(1.0, minf(x.y, y.y)): return minf(hit, enter)
 	return hit
@@ -600,11 +623,3 @@ static func _ray_circle(p: Vector2, dir: Vector2, radius: float) -> float:
 	if along >= 0.0 or length <= 0.000001 or determinant < 0.0: return INF
 	var hit := (-along - sqrt(determinant)) / length
 	return hit if hit <= 1.0 else INF
-
-
-static func _clip_axis(start: float, delta: float, low: float, high: float) -> Vector2:
-	if absf(delta) < 0.000001:
-		return Vector2(-INF, INF) if start >= low and start <= high else Vector2(INF, -INF)
-	var a := (low - start) / delta
-	var b := (high - start) / delta
-	return Vector2(minf(a, b), maxf(a, b))

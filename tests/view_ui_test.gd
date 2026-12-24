@@ -238,6 +238,24 @@ func _free_drive_bridge_camera_checks() -> void:
 		"The driven car's model rides the deck height (%.2f, %.2f)" % [deck, model.position.y])
 	_check(camera.y > deck + 0.2 and Vector2(camera.x, camera.z).distance_to(Vector2(model.position.x, model.position.z)) > 0.5,
 		"Chase follows the car at its elevation instead of from the ground (%s)" % camera)
+	# Orbiting downwards, behind the car and over the side rails, stays above the deck.
+	for yaw in [0.0, PI * 0.5, -PI * 0.5]:
+		view._look_yaw = yaw
+		view._look_pitch = deg_to_rad(-60)
+		view._free_chase_arm = INF
+		for i in 20: await process_frame
+		camera = view.view.camera.position
+		var across: float = absf(camera.z / view.view.SCALE - 400.0)
+		_check(camera.y > deck + view.CAB_NEAR and across < 30.0,
+			"A downward orbit cannot sink the Chase eye through the deck (yaw %.1f, height %.2f over %.2f, %.0f across)" % [yaw, camera.y, deck, across])
+	view._look_yaw = 0.0
+	view._look_pitch = 0.0
+	# From below, a ray over a deck stays as it was: the camera looks down past it.
+	var grid = _world._free_drive.obstacles
+	var scale: float = view.view.SCALE
+	_check(grid.camera_fraction(Vector3(480, 0, 425) * Vector3(scale, 1, scale) + Vector3.UP * 0.2,
+		Vector3(480, 0, 425) * Vector3(scale, 1, scale) + Vector3.UP * 1.4, view.CAB_NEAR) == 1.0,
+		"Passing under a deck does not pull the Chase camera in")
 	_world.request_free_drive_stop()
 
 

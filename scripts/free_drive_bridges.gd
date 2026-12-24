@@ -6,6 +6,7 @@ extends RefCounted
 ## Nothing here is saved, and the queries allocate nothing while driving.
 
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const SCALE := preload("res://scripts/world_scale.gd").SCALE
 
 ## Heights are 3D view units, distances map units.
 const GROUND := 0.03
@@ -17,8 +18,19 @@ const UNDERPASS := 0.42
 const DECK_HALF := 27.5
 ## Half the width of the rendered ramp bank.
 const BANK_HALF := 26.0
-## The highest point a car may pick up a ramp at.
-const ENTRY_MAX := 0.2
+## A car picks a ramp up by crossing this height on its way up the road; past it
+## nothing lifts a car that slanted in from the side.
+const ENTRY_LOW := 0.05
+## The deck beam below the road surface and the side rails above it, as
+## `Infrastructure` renders them.
+const BEAM_DEPTH := 0.13
+const BEAM_HALF := 30.0
+const RAIL_OFFSET := 29.0
+const RAIL_HALF := 1.5
+const RAIL_TOP := 0.32
+## The Chase eye stays this much further off a surface than its near plane, as
+## it does off the ground.
+const SURFACE_CLEAR := 0.02
 ## Cosine of the widest angle between the motion and the uphill direction.
 const ENTRY_ALIGN := 0.6
 ## Heights this close belong to the same deck under one car.
@@ -50,6 +62,9 @@ var _deck := PackedByteArray()
 ## Bit 1: the deck stops in the air at `a`; bit 2: at `b`.
 var _open := PackedByteArray()
 var _cells: Dictionary = {}
+## Marks the segments one camera ray has already tested.
+var _seen := PackedInt32Array()
+var _stamp := 0
 
 ## Result of the last `_project`: position along the segment (map units past `a`,
 ## unclamped), distance to the clamped closest point, and the height there.
@@ -72,6 +87,7 @@ func clear() -> void:
 	_deck.clear()
 	_open.clear()
 	_cells.clear()
+	_seen.clear()
 
 
 func is_empty() -> bool:
@@ -118,6 +134,7 @@ func _add(road: int, from: float, to: float, a: Vector2, b: Vector2, low: float,
 	_hb.append(high)
 	_deck.append(1 if deck else 0)
 	_open.append(open)
+	_seen.append(0)
 	var bounds := Rect2(a, b - a).abs().grow(REACH)
 	var first := Vector2i((bounds.position / CELL).floor())
 	var last := Vector2i((bounds.end / CELL).floor())
@@ -187,20 +204,81 @@ func update(support: Support, center: Vector2) -> void:
 	else: support.height = 0.0
 
 
-## Picking up a ramp: the leading end of the car is just on it, the middle is
-## still within the road at the low end, and the car moves uphill. A car coming
-## from the side or from under the deck never satisfies all three.
-func entry(center: Vector2, lead: Vector2, motion: Vector2, half_width: float) -> Support:
+## Picking up a ramp: the middle of the car crosses the low boundary uphill,
+## within the same road before and after, with the leading end further up. A car
+## coming from the side or from under the deck never satisfies all of that.
+func entry(from: Vector2, center: Vector2, lead: Vector2, motion: Vector2, half_width: float) -> Support:
 	if _nearest(lead, -1.0) < 0 or _distance > half_width or _height <= GROUND: return null
 	var lead_height := _height
 	var lead_point := _closest
-	var index := _nearest(center, -1.0)
-	if index < 0 or _distance > DECK_HALF or _height > ENTRY_MAX or lead_height <= _height + 0.002: return null
+	var index := _nearest(from, -1.0)
+	if index < 0 or _distance > half_width or _height > ENTRY_LOW: return null
+	var road := _road[index]
+	index = _nearest(center, -1.0)
+	if index < 0 or _road[index] != road or _distance > half_width or _height <= ENTRY_LOW or lead_height <= _height + 0.002: return null
 	var uphill := lead_point - _closest
 	if uphill.length_squared() < 1.0 or motion.dot(uphill.normalized()) < ENTRY_ALIGN: return null
 	var support := Support.new()
 	_take(support, index)
 	return support
+
+
+## Deck beams, earth ramps and side rails as the Chase arm meets them: the first
+## hit along the ray as a length fraction, at most `hit`. A ray going up from
+## below a deck to look over it is left alone, as passing under always was.
+func camera_fraction(from: Vector3, to: Vector3, margin: float, hit: float) -> float:
+	var a := Vector2(from.x, from.z) / SCALE
+	var b := Vector2(to.x, to.z) / SCALE
+	var reach := margin / SCALE
+	var low := Vector2i((a.min(b) / CELL).floor())
+	var high := Vector2i((a.max(b) / CELL).floor())
+	var lowest := minf(from.y, to.y) - margin
+	var highest := maxf(from.y, to.y) + margin
+	_stamp += 1
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _cells.get(Vector2i(x, y))
+			if bucket == null: continue
+			for index: int in bucket:
+				if _seen[index] == _stamp: continue
+				_seen[index] = _stamp
+				var top := maxf(_ha[index], _hb[index]) + SURFACE_CLEAR
+				# An earth ramp is solid down to the ground, a deck is only its beam.
+				var bottom := minf(_ha[index], _hb[index]) - BEAM_DEPTH if _deck[index] == 1 else 0.0
+				if bottom > highest or top + RAIL_TOP < lowest: continue
+				var start := _a[index]
+				var span := _b[index] - start
+				var length := span.length()
+				var axis := span / maxf(length, 0.001)
+				var side := axis.orthogonal()
+				var along := clip_axis((a - start).dot(axis), (b - a).dot(axis), -reach - 2.0, length + reach + 2.0)
+				var across := (a - start).dot(side)
+				var drift := (b - a).dot(side)
+				hit = _slab(from.y, to.y, bottom - margin, top + margin, along,
+					clip_axis(across, drift, -BEAM_HALF - reach, BEAM_HALF + reach), hit)
+				if _deck[index] == 0: continue
+				for rail in 2:
+					var offset := RAIL_OFFSET if rail == 0 else -RAIL_OFFSET
+					hit = _slab(from.y, to.y, bottom - margin, top - SURFACE_CLEAR + RAIL_TOP + margin, along,
+						clip_axis(across, drift, offset - RAIL_HALF - reach, offset + RAIL_HALF + reach), hit)
+	return hit
+
+
+static func _slab(from_y: float, to_y: float, bottom: float, top: float, along: Vector2, across: Vector2, hit: float) -> float:
+	if from_y < bottom and to_y > top: return hit
+	var height := clip_axis(from_y, to_y - from_y, bottom, top)
+	var first := maxf(0.0, maxf(height.x, maxf(along.x, across.x)))
+	var last := minf(hit, minf(height.y, minf(along.y, across.y)))
+	return first if first <= last else hit
+
+
+## The part of a line `start + delta * t` within [low, high], as a range of `t`.
+static func clip_axis(start: float, delta: float, low: float, high: float) -> Vector2:
+	if absf(delta) < 0.000001:
+		return Vector2(-INF, INF) if start >= low and start <= high else Vector2(INF, -INF)
+	var a := (low - start) / delta
+	var b := (high - start) / delta
+	return Vector2(minf(a, b), maxf(a, b))
 
 
 ## Whether the whole car has come down to level ground.
