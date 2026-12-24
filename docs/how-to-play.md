@@ -118,6 +118,7 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 
 - **From above:** drag to move, pinch or use the wheel to zoom, and drag with the right mouse button to turn.
 - **From the cab:** tap a train, a car, a bus or a boat, or choose one from the picture menu at the bottom. You can look out of the cab or ride behind the vehicle, stop it, turn it round and change its speed.
+- **Drive a car:** in the cab of an ordinary car tap the steering wheel button. Turn the wheel, hold the green pedal (higher up is faster) and use the red one to brake; once stopped, press it again to reverse. The car only nudges against houses, trees and water, climbs road bridges, drives under high ones, and crosses the railway at level crossings, waiting when they are closed. The wheel with a cross ends driving.
 - **With a figure:** choose a person or an animal and watch from behind or through its eyes.
 - **Send somebody somewhere:** tap a figure, then one of the gold rings in a playground, a garden or on a pier.
 - Building tools are hidden in 3D. The **2D** button returns to the map.

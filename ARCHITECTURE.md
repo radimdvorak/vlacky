@@ -40,6 +40,24 @@ When a confirmed edit displaces a meadow-parked car, both changes belong to
 that edit's Undo step. Detached cars remain in `WorldState.road_cars` and are
 ignored by AI traffic. The world format stays at version 43.
 
+**Bridges** (`free_drive_bridges.gd`) are the raised road sections, with heights
+from the same `Infrastructure` that renders them (configured without a
+renderer; its piers, from `road_pier_offsets`/`rail_pier_offsets`, are
+obstacles). A car is carried by a deck (`FreeDrive.support`: road, offset,
+height) only after driving up from the foot, when taken over on a bridge, or
+when recovery finds a parked car standing on one. While carried it ignores what
+lies below the deck and is held between the side rails; otherwise a ramp is a
+bank and a deck of 0.42 3D units or more can be driven under. The car stays
+unbound (`road = -1`); `RoadCar.support_road/support_offset` (kept by history
+snapshots, never saved) reach the view as `VehiclePose.support_road/
+support_offset`, from which `Infrastructure.pose_frame` takes height and pitch.
+
+**Railway:** the grid holds the rails as a soft corridor, open at level
+crossings, over tunnels and under high rail decks. `free_drive_crossings.gd`
+adds a gate zone across the road while `RoadTraffic.crossing_blocked` says the
+crossing is closed or occupied; a car inside a zone that closes is guided off
+the rails along the road until it is clear.
+
 ## Planetarium and telescope (orientation)
 
 The detailed contract is in the “Astronomical sky and Noc (Night) mode” row above; here only where to look:

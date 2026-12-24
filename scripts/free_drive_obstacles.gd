@@ -12,6 +12,10 @@ const Terminal := preload("res://scripts/bus_terminal_art.gd")
 const Playground := preload("res://scripts/playground_art.gd")
 const Garden := preload("res://scripts/garden_art.gd")
 const RoadCarArt := preload("res://scripts/road_car_art.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const Bridges := preload("res://scripts/free_drive_bridges.gd")
+const Track := preload("res://scripts/track.gd")
 const SCALE := WorldScale.SCALE
 const CELL := 128.0
 const BODY_RADIUS := RoadCarArt.BODY_BOUNDS.size.y * 0.5
@@ -19,22 +23,17 @@ const BODY_HALF_SPINE := RoadCarArt.BODY_BOUNDS.size.x * 0.5 - BODY_RADIUS
 const BODY_SIDE_OFFSET := RoadCarArt.BODY_BOUNDS.position.y + BODY_RADIUS
 const CAR_HEIGHT := 0.29
 const SKIN := 0.15
+## Float32 rounding after a grazing contact leaves a hair of overlap; it must
+## not stall a car sliding along the obstacle.
+const OVERLAP_NOISE := 0.001
 const WATER_HEIGHT := Vector2(-0.15, 0.02)
-
-## Stage 3 will provide this only after entering a confirmed bridge from its
-## ramp. The deck must carry the entire capsule. Stage 2 passes null.
-class WaterSupport extends RefCounted:
-	var road := -1
-	var interval := Vector2.ZERO
-	var entered_from_ramp := false
-	var deck_half_width := 0.0
-	var centerline: Curve2D
-
-	func carries(point: Vector2, radius: float) -> bool:
-		var offset := centerline.get_closest_offset(point)
-		return offset >= interval.x - radius and offset <= interval.y + radius \
-			and centerline.sample_baked(offset).distance_to(point) + radius <= deck_half_width
-
+## The rail corridor is sampled this finely; wider on an earth bank.
+const RAIL_STEP := 16.0
+const RAIL_BANK_HALF := 22.0
+## Across and along the pier boxes of the renderer, in map units.
+const PIER_ACROSS := 0.6 / SCALE
+const RAIL_PIER_ALONG := 0.25 / SCALE
+const ROAD_PIER_ALONG := 0.3 / SCALE
 
 class Shape extends RefCounted:
 	# A polygon, or a segment dilated by radius (a disk when a == b).
@@ -46,14 +45,20 @@ class Shape extends RefCounted:
 	var height: Vector2
 	var solid := true
 	var water := false
+	## Chase ignores what is low and flat enough to look over.
+	var camera := true
 	var seen := 0
 
 
 var _shapes: Array[Shape] = []
 var _cells: Dictionary = {}
-var _bridges: Array = []
 var _stamp := 0
 var ready := false
+## Raised road decks and ramps of this world.
+var bridges := Bridges.new()
+## Only for heights: never renders.
+var infrastructure := Infrastructure.new()
+var _raised := false
 
 
 func invalidate() -> void:
@@ -62,10 +67,21 @@ func invalidate() -> void:
 
 ## Rebuilt once from the same detached data used by the renderer. The caller
 ## provides confirmed pool banks from Streams' existing derived cache.
-func build(data, pond_banks: Array, lake_style: int, trunk_style: int) -> void:
+## `crossings` are the live records for the gate geometry of the renderer and
+## `openings` centre/axis pairs where a road crosses the rail corridor.
+func build(data, pond_banks: Array, lake_style: int, trunk_style: int,
+		crossings: Array = [], openings := PackedVector2Array()) -> void:
 	_shapes.clear()
 	_cells.clear()
-	_bridges = data.road_bridges
+	bridges.clear()
+	_raised = not data.road_bridges.is_empty()
+	for feature in data.features:
+		if feature.kind == "bridge": _raised = true
+	if _raised:
+		infrastructure.configure(null, data, crossings)
+		bridges.build(infrastructure)
+		_piers()
+	_rail_corridor(data, openings)
 	var layout := TreeLayout.new()
 	layout.prepare(data, lake_style)
 	for profile in layout.lake_profiles:
@@ -88,6 +104,7 @@ func build(data, pond_banks: Array, lake_style: int, trunk_style: int) -> void:
 		var look := TreeLayout.cell_look(cell)
 		# The forest tile consumes these values before its first type roll.
 		TreeLayout.vary(Color.WHITE, look, 0.012, 0.04, 0.05)
+		# Chase uses trunks only: with crowns it pulled in 521 times instead of 156.
 		for tree in layout.forest_cell(cell, corner + size * 0.5, layout.is_open(Rect2(corner, size)), look):
 			if tree.kind == TreeLayout.BUSH: continue
 			var width := TreeLayout.CONIFER_TRUNK if tree.kind == TreeLayout.CONIFER else TreeLayout.BROADLEAF_TRUNK
@@ -141,15 +158,15 @@ func _lamp(frame: Transform2D, winter: bool) -> void:
 	var position := frame.origin
 	_round(position, position, LampModel.FOOT_RADIUS / SCALE, Vector2(0, LampModel.FOOT_HEIGHT))
 	_round(position, position, LampModel.POST_RADIUS / SCALE, Vector2(LampModel.FOOT_HEIGHT, LampModel.POST_HEIGHT))
-	# The bracket faces the local minus-X direction, as in WorldView.
-	var arm_end := frame * Vector2(-0.33 / SCALE, 0)
+	# LampLighting turns the model so its bracket points along the lamp's plus X.
+	var arm_end := frame * Vector2(0.33 / SCALE, 0)
 	_round(position, arm_end, 0.035 / SCALE, Vector2(1.425, 1.495), false)
 	_lamp_head(frame, LampModel.HEAD_CENTER, LampModel.HEAD_SIZE)
 	if winter: _lamp_head(frame, LampModel.WINTER_HEAD_CENTER, LampModel.WINTER_HEAD_SIZE)
 
 
 func _lamp_head(frame: Transform2D, center: Vector3, size: Vector3) -> void:
-	_model_box(frame, Vector2(-center.x, center.z), Vector2(size.x, size.z),
+	_model_box(frame, Vector2(center.x, center.z), Vector2(size.x, size.z),
 		Vector2(center.y - size.y * 0.5, center.y + size.y * 0.5), false)
 
 
@@ -262,7 +279,7 @@ func _polygon(points: PackedVector2Array, height: Vector2, water := false, solid
 	_add(shape)
 
 
-func _round(a: Vector2, b: Vector2, radius: float, height: Vector2, solid := true, water := false) -> void:
+func _round(a: Vector2, b: Vector2, radius: float, height: Vector2, solid := true, water := false) -> Shape:
 	var shape := Shape.new()
 	shape.a = a
 	shape.b = b
@@ -272,6 +289,7 @@ func _round(a: Vector2, b: Vector2, radius: float, height: Vector2, solid := tru
 	shape.solid = solid
 	shape.water = water
 	_add(shape)
+	return shape
 
 
 func _add(shape: Shape) -> void:
@@ -285,24 +303,118 @@ func _add(shape: Shape) -> void:
 			_cells[key].append(shape)
 
 
-func pose_clear(position: Vector2, angle: float, support: WaterSupport = null) -> bool:
-	return contact(position, angle, support) == Vector2.ZERO
+## Heights under a raised deck and its piers. Rebuilding is cheap: unchanged
+## structures are reused by Infrastructure's own signature.
+func _piers() -> void:
+	for id: int in infrastructure.road_spans:
+		var curve: Curve2D = infrastructure.road_curves[id]
+		for span: Dictionary in infrastructure.road_spans[id]:
+			for offset in infrastructure.road_pier_offsets(id, span):
+				var at := curve.sample_baked_with_rotation(offset)
+				_pier(at, ROAD_PIER_ALONG, infrastructure.road_height(id, offset) - 0.12)
+	for id: int in infrastructure.rail_spans:
+		if not infrastructure.tracks.has(id): continue
+		for span: Dictionary in infrastructure.rail_spans[id]:
+			var depth: float = BridgeProfile.DECK_BEAM.rail if bool(span.get("stream", false)) else BridgeProfile.RAIL_BEAM
+			for offset in infrastructure.rail_pier_offsets(id, span):
+				_pier(infrastructure.sample(id, offset), RAIL_PIER_ALONG, infrastructure.rail_height(id, offset) - depth)
+
+
+func _pier(at: Transform2D, along: float, top: float) -> void:
+	_box(Transform2D(at.get_rotation(), at.origin), Rect2(-along * 0.5, -PIER_ACROSS * 0.5, along, PIER_ACROSS), Vector2(0, top))
+
+
+## The rails stop a car like a low soft edge, except inside level crossings,
+## over a tunnel and under a deck high enough to drive beneath.
+func _rail_corridor(data, openings: PackedVector2Array) -> void:
+	for track in data.tracks:
+		var length: float = track.length()
+		if length < 1.0: continue
+		var tunnels: Array = []
+		for feature in data.features:
+			if feature.kind == "tunnel" and feature.track_id == track.id:
+				tunnels.append(Vector2(feature.offset, feature.half_length))
+		var steps := maxi(1, ceili(length / RAIL_STEP))
+		var from: Vector2 = track.sample(0.0).origin
+		for i in steps:
+			var middle := length * (i + 0.5) / steps
+			var to: Vector2 = track.sample(length * (i + 1) / steps).origin
+			var start := from
+			from = to
+			var covered := false
+			for tunnel: Vector2 in tunnels:
+				var distance := absf(middle - tunnel.x)
+				if track.closed: distance = minf(distance, length - distance)
+				if distance < tunnel.y: covered = true
+			if covered: continue
+			var height := 0.0
+			var radius := Track.BED_HALF
+			if _raised and infrastructure.rail_spans.has(track.id) or _raised and infrastructure.supports.has(track.id):
+				height = infrastructure.rail_height(track.id, middle)
+				if height >= Bridges.UNDERPASS \
+						and infrastructure._under_deck(infrastructure.rail_spans.get(track.id, []), middle, length, track.closed): continue
+				if height > 0.1: radius = RAIL_BANK_HALF
+			_rail_piece(start, to, radius, Vector2(height - 0.12, height + 0.06), openings, 0)
+
+
+## One stretch of corridor with the road crossings cut out of it.
+func _rail_piece(a: Vector2, b: Vector2, radius: float, height: Vector2, openings: PackedVector2Array, first: int) -> void:
+	for i in range(first, openings.size(), 2):
+		var center := openings[i]
+		var axis := openings[i + 1]
+		var side := axis.orthogonal()
+		# The rounded ends reach `radius` past a cut, so cut that much wider.
+		var cut := RoadCarArt.BODY_BOUNDS.size.y * 0.5 + 16.5 + radius
+		var across := _clip_axis((a - center).dot(side), (b - a).dot(side), -cut, cut)
+		var along := _clip_axis((a - center).dot(axis), (b - a).dot(axis), -90.0, 90.0)
+		var low := maxf(0.0, maxf(across.x, along.x))
+		var high := minf(1.0, minf(across.y, along.y))
+		if low >= high: continue
+		if low > 0.001: _rail_piece(a, a.lerp(b, low), radius, height, openings, i + 2)
+		if high < 0.999: _rail_piece(a.lerp(b, high), b, radius, height, openings, i + 2)
+		return
+	var shape := _round(a, b, radius, height)
+	shape.camera = false
+
+
+func pose_clear(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> bool:
+	return contact(position, angle, support, gates) == Vector2.ZERO
 
 
 ## Outward normal of the first overlapping obstacle with the small stable
 ## clearance included. The caller projects inward movement away from it.
-func contact(position: Vector2, angle: float, support: WaterSupport = null) -> Vector2:
-	var hit := _query_contact(position, angle, support, false)
+## `support` is the deck carrying the car, `gates` the closed crossing zones.
+func contact(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> Vector2:
+	var hit := _query_contact(position, angle, support, gates, false)
 	return Vector2(hit.x, hit.y)
 
 
 ## Aggregate depth gives an overlapping pose a way out even when no single
 ## bounded substep can clear all obstacles. Ordinary steering takes the first hit.
-func penetration(position: Vector2, angle: float) -> float:
-	return _query_contact(position, angle, null, true).z
+func penetration(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> float:
+	return _query_contact(position, angle, support, gates, true).z
 
 
-func _query_contact(position: Vector2, angle: float, support: WaterSupport, total_depth: bool) -> Vector3:
+## How deep a car at this pose reaches into one gate zone.
+static func depth_in(shape: Shape, position: Vector2, angle: float) -> float:
+	var heading := Vector2.from_angle(angle)
+	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
+	var spine := heading * BODY_HALF_SPINE
+	var bounds := Rect2(center - spine, spine * 2.0).abs().grow(BODY_RADIUS + SKIN)
+	if not shape.bounds.intersects(bounds, true): return 0.0
+	return _contact_shape(shape, center - spine, center + spine, BODY_RADIUS + SKIN, false).z
+
+
+static func polygon_shape(points: PackedVector2Array, height: Vector2) -> Shape:
+	var shape := Shape.new()
+	shape.polygon = points
+	shape.bounds = Rect2(points[0], Vector2.ZERO)
+	for point in points: shape.bounds = shape.bounds.expand(point)
+	shape.height = height
+	return shape
+
+
+func _query_contact(position: Vector2, angle: float, support: Bridges.Support, gates: Array, total_depth: bool) -> Vector3:
 	var heading := Vector2.from_angle(angle)
 	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
 	var spine := heading * BODY_HALF_SPINE
@@ -312,9 +424,15 @@ func _query_contact(position: Vector2, angle: float, support: WaterSupport, tota
 	var bounds := Rect2(a, b - a).abs().grow(radius)
 	var low := Vector2i((bounds.position / CELL).floor())
 	var high := Vector2i((bounds.end / CELL).floor())
-	var water_checked := support == null
-	var water_supported := false
+	# A carried car passes over everything below its deck and under what hangs
+	# above its roof; on the ground every solid footprint counts as before.
+	var floor_height := -INF
+	var roof_height := INF
+	if support != null and support.height > 0.04:
+		floor_height = support.height - 0.02
+		roof_height = support.height + CAR_HEIGHT
 	var depth := 0.0
+	var least := 0.0 if total_depth else OVERLAP_NOISE
 	_stamp += 1
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
@@ -324,24 +442,26 @@ func _query_contact(position: Vector2, angle: float, support: WaterSupport, tota
 				if shape.seen == _stamp or not shape.solid: continue
 				shape.seen = _stamp
 				if not shape.bounds.intersects(bounds, true): continue
-				if shape.water:
-					if not water_checked:
-						water_supported = _water_supported(a, b, radius, support)
-						water_checked = true
-					if water_supported: continue
+				if shape.height.y < floor_height or shape.height.x > roof_height: continue
 				var hit := _contact_shape(shape, a, b, radius, total_depth)
-				if hit.z <= 0.0: continue
+				if hit.z <= least: continue
 				if not total_depth: return hit
 				depth += hit.z
+	for shape: Shape in gates:
+		if not shape.bounds.intersects(bounds, true): continue
+		if shape.height.y < floor_height or shape.height.x > roof_height: continue
+		var hit := _contact_shape(shape, a, b, radius, total_depth)
+		if hit.z <= least: continue
+		if not total_depth: return hit
+		depth += hit.z
+	if not bridges.is_empty():
+		var over := 0.0
+		if support != null: over = bridges.guard(a, center, b, support, BODY_RADIUS)
+		else: over = bridges.bank(a, center, b, radius)
+		if over > least:
+			if not total_depth: return Vector3(bridges.normal.x, bridges.normal.y, over)
+			depth += over
 	return Vector3(0, 0, depth)
-
-
-func _water_supported(a: Vector2, b: Vector2, radius: float, support: WaterSupport) -> bool:
-	if not support.entered_from_ramp or support.centerline == null or support.deck_half_width < radius: return false
-	for bridge in _bridges:
-		if bridge.road == support.road and bridge.interval == support.interval:
-			return support.carries(a, radius) and support.carries(b, radius) and support.carries((a + b) * 0.5, radius)
-	return false
 
 
 static func _contact_shape(shape: Shape, a: Vector2, b: Vector2, radius: float, need_depth: bool) -> Vector3:
@@ -435,7 +555,7 @@ func camera_fraction(from: Vector3, to: Vector3, margin: float) -> float:
 			var bucket = _cells.get(Vector2i(x, y))
 			if bucket == null: continue
 			for shape: Shape in bucket:
-				if shape.seen == _stamp: continue
+				if shape.seen == _stamp or not shape.camera: continue
 				shape.seen = _stamp
 				if not shape.bounds.intersects(bounds, true): continue
 				var slab := _clip_axis(from.y, to.y - from.y, shape.height.x - margin, shape.height.y + margin)

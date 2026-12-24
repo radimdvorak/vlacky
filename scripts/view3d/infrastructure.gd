@@ -900,9 +900,21 @@ func pose_frame(pose) -> Transform3D:
 	var direction := Vector2.from_angle(pose.transform.get_rotation())
 	var y := 0.0
 	var slope := 0.0
+	# A Free Drive car carried by a raised road: it is not bound to that road
+	# (`road` stays -1), so its heading may be at any angle to it.
+	var supported: bool = pose.road < 0 and pose.support_road >= 0 and pose.support_road < road_curves.size()
 	# Rails and roads without spans or supports stay at ground level.
 	var raised: bool = (rail_spans.has(pose.track_id) or supports.has(pose.track_id)) if tracks.has(pose.track_id) else (road_spans.has(pose.road) or road_supports.has(pose.road))
-	if not raised: pass
+	if supported:
+		var tangent: Vector2 = road_curves[pose.support_road].sample_baked_with_rotation(pose.support_offset).x.normalized()
+		var along := tangent.dot(direction)
+		var reach: float = ROAD_AXLE_HALF.get(pose.kind, ROAD_AXLE_HALF.car) * along
+		var support_length := _road_lengths[pose.support_road] if _road_calc_ready else road_curves[pose.support_road].get_baked_length()
+		var frame := _axle_frame(false, pose.support_road, pose.support_offset, reach, support_length, _road_closed(pose.support_road))
+		y = frame.x
+		# A slanted car climbs only the share of the ramp it heads up.
+		slope = frame.y * absf(along)
+	elif not raised: pass
 	elif tracks.has(pose.track_id):
 		# A rigid car rests on its two axles: its height and pitch come from the
 		# rail under both wheel sets, so no end hangs above or sinks into a ramp.
@@ -1067,7 +1079,6 @@ func _rail_bridge(id: int, span: Dictionary) -> void:
 	var track = tracks[id]
 	var deck := deck_range(span, track.length(), track.closed)
 	var steps := maxi(1, ceili((deck.y - deck.x) / 16))
-	var pier_step: int = 9 if bool(span.get("lake", false)) else 4
 	var depth: float = BridgeProfile.DECK_BEAM.rail if bool(span.get("stream", false)) else BridgeProfile.RAIL_BEAM
 	for i in steps:
 		var a_offset: float = lerpf(deck.x, deck.y, float(i) / steps)
@@ -1082,15 +1093,28 @@ func _rail_bridge(id: int, span: Dictionary) -> void:
 			var vb: Vector3 = Vector3(-b.x.y, 0, b.x.x).normalized() * side * 0.48
 			_beam(pa + va + Vector3.UP * 0.35, pb + vb + Vector3.UP * 0.35, 0.06, 0.06)
 			if i % 2 == 0: _beam(pa + va, pa + va + Vector3.UP * 0.4, 0.065, 0.065)
-		if i % pier_step == 0 and _pier_clear(a.origin, id, a_offset):
-			var across := Vector3(-a.x.y, 0, a.x.x).normalized()
-			_pier(view.point(a.origin, 0), pa - Vector3.UP * depth, across, 0.6, 0.25)
+	for offset in rail_pier_offsets(id, span):
+		var at: Transform2D = sample(id, offset)
+		var top: Vector3 = view.point(at.origin, rail_height(id, offset)) - Vector3.UP * depth
+		_pier(view.point(at.origin, 0), top, Vector3(-at.x.y, 0, at.x.x).normalized(), 0.6, 0.25)
+
+
+## Where the piers of one rail span stand, shared by the 3D build and the Free
+## Drive obstacles.
+func rail_pier_offsets(id: int, span: Dictionary) -> PackedFloat32Array:
+	var track = tracks[id]
+	var deck := deck_range(span, track.length(), track.closed)
+	var steps := maxi(1, ceili((deck.y - deck.x) / 16))
+	var pier_step: int = 9 if bool(span.get("lake", false)) else 4
+	var result := PackedFloat32Array()
+	for i in steps:
+		if i % pier_step != 0: continue
+		var offset: float = lerpf(deck.x, deck.y, float(i) / steps)
+		if _pier_clear(sample(id, offset).origin, id, offset): result.append(offset)
 	# A deck kept level to an open end rests on a pier under that end.
 	if deck.y >= track.length() - 0.01 and deck.y > float(span.center) + float(span.half) + 0.01:
-		var end: Transform2D = sample(id, deck.y)
-		if _pier_clear(end.origin, id, deck.y):
-			var top: Vector3 = view.point(end.origin, rail_height(id, deck.y)) - Vector3.UP * depth
-			_pier(view.point(end.origin, 0), top, Vector3(-end.x.y, 0, end.x.x).normalized(), 0.6, 0.25)
+		if _pier_clear(sample(id, deck.y).origin, id, deck.y): result.append(deck.y)
+	return result
 
 ## A pier may stand only where its footing keeps a road, a footpath or another
 ## rail clear. Only the bridge's own local piece is ignored: the other arm of a
@@ -1151,8 +1175,6 @@ func _road_bridge(id: int, span: Dictionary) -> void:
 	var length := curve.get_baked_length()
 	var deck := deck_range(span, length, closed)
 	var steps := maxi(1, ceili((deck.y - deck.x) / 16))
-	var pier_step: int = 9 if bool(span.get("lake", false)) else 4
-	var flat_high: bool = deck.y > float(span.center) + float(span.half) + 0.01
 	for i in steps:
 		var oa: float = lerpf(deck.x, deck.y, float(i) / steps)
 		var ob: float = lerpf(deck.x, deck.y, float(i + 1) / steps)
@@ -1167,22 +1189,41 @@ func _road_bridge(id: int, span: Dictionary) -> void:
 		var beam_offset := Vector3.UP * (depth - 0.06)
 		_beam(pa - beam_offset, pb - beam_offset, 1.2, 0.12)
 		if not road_guard_clear(id, oa) or not road_guard_clear(id, ob): continue
-		# A raised deck over a lake would float without simple stone piers.
-		if float(span.height) > ROAD_HEIGHT + 0.01 and i % pier_step == 0 and _pier_clear(a.origin, -1, -1.0, id, oa):
-			var across := Vector3(-a.x.y, 0, a.x.x).normalized()
-			_pier(view.point(a.origin, 0), pa - Vector3.UP * 0.12, across, 0.6, 0.3)
-			road_pier_count += 1
 		for side in [-1, 1]:
 			var va: Vector3 = Vector3(-a.x.y, 0, a.x.x) * side * 0.58
 			var vb: Vector3 = Vector3(-b.x.y, 0, b.x.x) * side * 0.58
 			_beam(pa + va + Vector3.UP * 0.28, pb + vb + Vector3.UP * 0.28, 0.04, 0.04)
 			if i % 2 == 0: _beam(pa + va, pa + va + Vector3.UP * 0.32, 0.055, 0.055)
-	if flat_high and road_guard_clear(id, deck.y):
-		var end := curve.sample_baked_with_rotation(deck.y)
-		if _pier_clear(end.origin, -1, -1.0, id, deck.y):
-			_pier(view.point(end.origin, 0), view.point(end.origin, road_height(id, deck.y)) - Vector3.UP * 0.12,
-				Vector3(-end.x.y, 0, end.x.x).normalized(), 0.6, 0.3)
-			road_pier_count += 1
+	for offset in road_pier_offsets(id, span):
+		var at := curve.sample_baked_with_rotation(offset)
+		_pier(view.point(at.origin, 0), view.point(at.origin, road_height(id, offset)) - Vector3.UP * 0.12,
+			Vector3(-at.x.y, 0, at.x.x).normalized(), 0.6, 0.3)
+		road_pier_count += 1
+
+
+## Where the piers of one road span stand, shared by the 3D build and the Free
+## Drive obstacles.
+func road_pier_offsets(id: int, span: Dictionary) -> PackedFloat32Array:
+	var curve := road_curves[id]
+	var closed := _road_closed(id)
+	var length := curve.get_baked_length()
+	var deck := deck_range(span, length, closed)
+	var steps := maxi(1, ceili((deck.y - deck.x) / 16))
+	var pier_step: int = 9 if bool(span.get("lake", false)) else 4
+	var result := PackedFloat32Array()
+	# A raised deck over a lake would float without simple stone piers.
+	if float(span.height) > ROAD_HEIGHT + 0.01:
+		for i in range(0, steps, pier_step):
+			var oa: float = lerpf(deck.x, deck.y, float(i) / steps)
+			var ob: float = lerpf(deck.x, deck.y, float(i + 1) / steps)
+			if closed:
+				oa = fposmod(oa, length)
+				ob = fposmod(ob, length)
+			if not road_guard_clear(id, oa) or not road_guard_clear(id, ob): continue
+			if _pier_clear(curve.sample_baked(oa), -1, -1.0, id, oa): result.append(oa)
+	if deck.y > float(span.center) + float(span.half) + 0.01 and road_guard_clear(id, deck.y):
+		if _pier_clear(curve.sample_baked(deck.y), -1, -1.0, id, deck.y): result.append(deck.y)
+	return result
 
 
 ## Whether `offset` lies under a rendered deck rather than on an earth bank.

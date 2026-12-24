@@ -201,7 +201,44 @@ func _run() -> void:
 	_group_begin("_input_stress_checks")
 	await _input_stress_checks(_world.view_mode)
 	_group_end()
+	_group_begin("_free_drive_bridge_camera_checks")
+	await _free_drive_bridge_camera_checks()
+	_group_end()
 	await _finish()
+
+
+## Its own world: the car under the Chase camera drives a bridge over a stream.
+func _free_drive_bridge_camera_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._streams.replace([PackedVector2Array([Vector2(500, 150), Vector2(500, 650)])])
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	_world._traffic.adopt_network()
+	_world._traffic.set_process(false)
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 400.0
+	car.direction = 1
+	car.color = Color.RED
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	view.view.model_lod_enabled = true
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	await _settle()
+	_check(_world.request_free_drive_start(car.get_instance_id()) and car.live_support(), "Bridge camera fixture: Free Drive starts on the deck")
+	for i in 40: await process_frame
+	var deck: float = view.view.pose_frame(view.current_vehicle()).origin.y
+	var camera: Vector3 = view.view.camera.position
+	var model: Node3D = view.view.models[car.get_instance_id()]
+	_check(_world.chase_camera and deck > 0.4 and is_equal_approx(model.position.y, deck),
+		"The driven car's model rides the deck height (%.2f, %.2f)" % [deck, model.position.y])
+	_check(camera.y > deck + 0.2 and Vector2(camera.x, camera.z).distance_to(Vector2(model.position.x, model.position.z)) > 0.5,
+		"Chase follows the car at its elevation instead of from the ground (%s)" % camera)
+	_world.request_free_drive_stop()
 
 
 func _palette_layer_checks() -> void:
@@ -862,12 +899,16 @@ func _free_drive_checks(view: ViewMode) -> void:
 func _free_drive_gas_slider_checks(hud) -> void:
 	var drive := _world._free_drive
 	var pedal: Control = hud._gas_pedal
-	var marker: Polygon2D = hud._throttle_marker
-	var draws := [0, 0]
-	var pedal_draw := func(): draws[0] += 1
-	var marker_draw := func(): draws[1] += 1
-	pedal.draw.connect(pedal_draw)
-	marker.draw.connect(marker_draw)
+	var fill: Polygon2D = hud._gas_fill
+	var upper: Line2D = hud._upper_chevron
+	var lower: Line2D = hud._lower_chevron
+	var draws := [0, 0, 0, 0]
+	var shapes: Array = [pedal, fill, upper, lower]
+	var counters: Array = []
+	for i in shapes.size():
+		var counter := func(): draws[i] += 1
+		counters.append(counter)
+		shapes[i].draw.connect(counter)
 	var rect: Rect2 = hud.gas_rect
 	var bottom := Vector2(rect.get_center().x, rect.end.y - 2.0)
 	var top := Vector2(rect.end.x + 5.0, rect.position.y - 5.0)
@@ -877,25 +918,38 @@ func _free_drive_gas_slider_checks(hud) -> void:
 	await process_frame
 	await process_frame
 	_check(hud._gas_pointer == 11 and hud.gas_held and drive.gas_held and hud.snapshot().gas_throttle == 0.0
-		and drive.gas_throttle == 0.0 and marker.visible, "Touching the bottom holds Gas at its minimum throttle")
-	var mark_bottom := marker.position.y
+		and drive.gas_throttle == 0.0 and fill.visible, "Touching the bottom holds Gas at its minimum throttle")
+	var low_height := fill.scale.y
+	var low_color := fill.modulate
+	_check(is_equal_approx(low_height, hud.GAS_FILL_MIN) and upper.modulate.a < 0.5 and upper.scale == Vector2.ONE
+		and lower.modulate.a == 1.0, "At minimum throttle the fill is low and only the lower chevron is lit")
 	var initial_draws := draws.duplicate()
 	_drag(11, top, top - bottom)
 	await process_frame
-	_check(hud._gas_pointer == 11 and drive.gas_throttle == 1.0 and marker.position.y < mark_bottom,
+	_check(hud._gas_pointer == 11 and drive.gas_throttle == 1.0 and fill.scale.y == 1.0,
 		"The held finger reaches full throttle just above and beside the pedal")
+	_check(fill.modulate.r > low_color.r + 0.2 and upper.modulate.a == 1.0 and is_equal_approx(upper.scale.x, 1.18),
+		"Full throttle fills the pedal, warms its colour and grows the upper chevron")
 	_drag(11, middle, middle - top)
 	await process_frame
-	_check(is_equal_approx(drive.gas_throttle, 0.5), "Dragging through the middle selects a continuous intermediate throttle")
+	_check(is_equal_approx(drive.gas_throttle, 0.5) and is_equal_approx(fill.scale.y, 0.65) and is_equal_approx(upper.scale.x, 1.09),
+		"Dragging through the middle selects a continuous intermediate throttle and fill")
+	var writes: int = hud.indicator_updates
+	for i in 5: hud.step(1.0 / 60.0)
+	await process_frame
+	_check(hud.indicator_updates == writes, "A steadily held pedal writes no new indicator state (%d -> %d)" % [writes, hud.indicator_updates])
 	_drag(11, outside_bottom, outside_bottom - middle)
 	await process_frame
 	await process_frame
-	_check(hud._gas_pointer == 11 and drive.gas_throttle == 0.0 and is_equal_approx(marker.position.y, mark_bottom),
+	_check(hud._gas_pointer == 11 and drive.gas_throttle == 0.0 and is_equal_approx(fill.scale.y, low_height),
 		"Dragging below the pedal returns to minimum without releasing Gas")
-	_check(initial_draws[0] > 0 and initial_draws[1] > 0 and draws == initial_draws,
-		"Gas drag keeps both the pedal and level marker draw commands cached (%s -> %s)" % [str(initial_draws), str(draws)])
-	pedal.draw.disconnect(pedal_draw)
-	marker.draw.disconnect(marker_draw)
+	_check(initial_draws[0] > 0 and draws == initial_draws,
+		"Gas drag keeps the pedal, fill and chevron draw commands cached (%s -> %s)" % [str(initial_draws), str(draws)])
+	for i in shapes.size(): shapes[i].draw.disconnect(counters[i])
+	var light := fill.modulate
+	hud.set_dark(not hud.dark)
+	_check(fill.modulate != light and fill.visible, "The other theme tints the held fill for itself")
+	hud.set_dark(not hud.dark)
 	_free_key_event(KEY_W, true)
 	await process_frame
 	_check(drive.gas_throttle == 1.0, "W applies full throttle even while the finger holds the bottom")
@@ -905,7 +959,8 @@ func _free_drive_gas_slider_checks(hud) -> void:
 	_touch(11, false, outside_bottom)
 	await process_frame
 	_check(hud._gas_pointer == -2 and not drive.gas_held and not hud.gas_held and hud.snapshot().gas_throttle == 1.0
-		and drive.gas_throttle == 1.0 and not marker.visible, "Releasing outside clears the pointer, throttle and marker")
+		and drive.gas_throttle == 1.0 and not fill.visible and upper.modulate.a == 1.0 and upper.scale == Vector2.ONE,
+		"Releasing outside clears the pointer, throttle, fill and chevron emphasis")
 
 	var old_speed := drive.drive_speed
 	drive.drive_speed = 55.0

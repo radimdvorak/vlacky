@@ -14,6 +14,14 @@ const Icons := preload("res://scripts/ui/icons.gd")
 
 const FreeDrive := preload("res://scripts/free_drive.gd")
 const GAS_END_PADDING := 0.12
+## The fill never shrinks below this share: a held pedal always shows it.
+const GAS_FILL_MIN := 0.30
+## Gentle throttle to full throttle: meadow green to warm lime gold.
+const GAS_FILL_LOW := Color("8cc063")
+const GAS_FILL_HIGH := Color("e3dc4c")
+const GAS_FILL_LOW_DARK := Color("76a854")
+const GAS_FILL_HIGH_DARK := Color("ccc444")
+const UPPER_CHEVRON_GROW := 0.18
 const FULL_LOCK_RAD := 1.2217 ## ~70 degrees of finger travel.
 
 var drive ## The active FreeDrive session, bound by ViewMode (`world._free_drive`).
@@ -59,7 +67,18 @@ var _layout_valid := false
 var _hub
 var _pips
 var _gas_pedal
-var _throttle_marker: Polygon2D
+## The rising fill and the two chevrons above it: cached shapes, only moved,
+## scaled and tinted.
+var _gas_fill: Polygon2D
+var _upper_chevron: Line2D
+var _lower_chevron: Line2D
+## What the indicator shows now, and how often it had to change.
+var indicator_updates := 0
+var _shown_held := false
+var _shown_throttle := -1.0
+var _shown_scale := 0.0
+var _shown_dark := false
+var _shown_size := Vector2.ZERO
 var _brake_pedal
 var _exit_button
 var _gas_hint: Label
@@ -86,15 +105,14 @@ func _ensure_controls() -> void:
 	_pips = Pips.new()
 	_gas_pedal = Pedal.new()
 	_gas_pedal.set("is_gas", true)
-	# Paint the marker once. Node2D's position changes leave its polygon cached.
-	_throttle_marker = Polygon2D.new()
-	_throttle_marker.polygon = PackedVector2Array([
-		Vector2(-2, -4), Vector2(2, -4), Vector2(3, -2), Vector2(3, 2),
-		Vector2(2, 4), Vector2(-2, 4), Vector2(-3, 2), Vector2(-3, -2)])
-	_throttle_marker.color = Color("fff6df", 0.68)
-	_throttle_marker.visibility_layer = 2
-	_throttle_marker.hide()
-	_gas_pedal.add_child(_throttle_marker)
+	# Shapes are built at layout; a Node2D keeps them cached while it moves.
+	_gas_fill = Polygon2D.new()
+	_gas_fill.antialiased = true
+	_gas_fill.visibility_layer = 2
+	_gas_fill.hide()
+	_gas_pedal.add_child(_gas_fill)
+	_upper_chevron = _make_chevron()
+	_lower_chevron = _make_chevron()
 	_brake_pedal = Pedal.new()
 	_brake_pedal.set("is_gas", false)
 	_exit_button = ExitButton.new()
@@ -105,6 +123,43 @@ func _ensure_controls() -> void:
 	_gas_hint = _make_hint("W")
 	_brake_hint = _make_hint("S")
 	_exit_hint = _make_hint("Esc")
+
+
+func _make_chevron() -> Line2D:
+	var chevron := Line2D.new()
+	chevron.default_color = Color("fff6df")
+	chevron.antialiased = true
+	chevron.joint_mode = Line2D.LINE_JOINT_ROUND
+	chevron.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	chevron.end_cap_mode = Line2D.LINE_CAP_ROUND
+	chevron.visibility_layer = 2
+	_gas_pedal.add_child(chevron)
+	return chevron
+
+
+## The indicator's shapes for the pedal's size: the fill hangs from its own
+## bottom edge, so scaling it raises it; each chevron scales about its middle.
+func _build_gas_indicator() -> void:
+	var s := _scale
+	var inset := 6.0 * s
+	var width := gas_rect.size.x - inset * 2.0
+	var height := gas_rect.size.y - inset * 2.0 - 2.0 * s
+	var radius := minf(10.0 * s, minf(width, height) * 0.4)
+	var outline := PackedVector2Array()
+	var corners := [Vector2(width - radius, -radius), Vector2(radius, -radius),
+		Vector2(radius, -height + radius), Vector2(width - radius, -height + radius)]
+	for i in 4:
+		for step in 5: outline.append(corners[i] + Vector2.from_angle(PI * 0.5 * (i + step / 4.0)) * radius)
+	_gas_fill.polygon = outline
+	_gas_fill.position = Vector2(inset, gas_rect.size.y - inset)
+	var half := 15.0 * s
+	var lift := 8.0 * s
+	var chevrons := [_upper_chevron, _lower_chevron]
+	for i in 2:
+		var chevron: Line2D = chevrons[i]
+		chevron.width = maxf(2.0, 4.5 * s)
+		chevron.points = PackedVector2Array([Vector2(-half, lift), Vector2(0, -lift), Vector2(half, lift)])
+		chevron.position = Vector2(gas_rect.size.x * 0.5, gas_rect.size.y * (0.42 + 0.18 * i))
 
 
 func _make_hint(text: String) -> Label:
@@ -172,8 +227,8 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
 	_place(_pips, pips_rect)
 	_place(_gas_pedal, gas_rect)
-	_throttle_marker.scale = Vector2.ONE * _scale
-	_update_throttle_marker()
+	_build_gas_indicator()
+	_update_gas_indicator()
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
 	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
@@ -272,6 +327,7 @@ func set_dark(value: bool) -> void:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
+	if _gas_fill != null: _update_gas_indicator()
 
 
 func hit_test(point: Vector2) -> bool:
@@ -331,7 +387,7 @@ func _sync_inputs() -> void:
 	reverse_held = pedal_brake
 	if _gas_pedal != null:
 		_gas_pedal.set_state(gas_held, false)
-		_update_throttle_marker()
+		_update_gas_indicator()
 	if _brake_pedal != null: _brake_pedal.set_state(brake_held, _brake_shows_reverse)
 	if drive != null and is_instance_valid(drive):
 		drive.gas_held = gas_held
@@ -340,10 +396,23 @@ func _sync_inputs() -> void:
 		drive.reverse_held = reverse_held
 
 
-func _update_throttle_marker() -> void:
-	_throttle_marker.visible = gas_held
-	var marker_y := gas_rect.size.y * lerpf(1.0 - GAS_END_PADDING, GAS_END_PADDING, gas_throttle)
-	_throttle_marker.position = Vector2(gas_rect.size.x - 12.0 * _scale, marker_y)
+## Fill height and warmth follow the throttle; the upper chevron wakes with it.
+## Called every frame, writes only when something shown actually changed.
+func _update_gas_indicator() -> void:
+	if gas_held == _shown_held and gas_throttle == _shown_throttle and _scale == _shown_scale \
+			and dark == _shown_dark and gas_rect.size == _shown_size: return
+	_shown_held = gas_held
+	_shown_throttle = gas_throttle
+	_shown_scale = _scale
+	_shown_dark = dark
+	_shown_size = gas_rect.size
+	indicator_updates += 1
+	var share := clampf(gas_throttle, 0.0, 1.0) if gas_held else 0.0
+	_gas_fill.visible = gas_held
+	_gas_fill.scale = Vector2(1.0, lerpf(GAS_FILL_MIN, 1.0, share))
+	_gas_fill.modulate = GAS_FILL_LOW_DARK.lerp(GAS_FILL_HIGH_DARK, share) if dark else GAS_FILL_LOW.lerp(GAS_FILL_HIGH, share)
+	_upper_chevron.modulate.a = lerpf(0.35, 1.0, share) if gas_held else 1.0
+	_upper_chevron.scale = Vector2.ONE * (1.0 + UPPER_CHEVRON_GROW * share)
 
 
 func _set_pointer_throttle(y: float) -> void:
@@ -589,9 +658,10 @@ class Pips extends Control:
 			draw_circle(c, r, Color(on, 0.92) if i < _lit else Color(ink, 0.28))
 
 
-## One tall pedal. Gas shows rising chevrons; the brake pedal shows stop bars
-## while moving or braking and a downward reverse arrow once stopped (the
-## two-step reverse). Repainted only when its state changes.
+## One tall pedal. The gas plate carries the fill and chevrons as child shapes;
+## the brake pedal shows stop bars while moving or braking and a downward
+## reverse arrow once stopped (the two-step reverse). Repainted only when its
+## state changes.
 class Pedal extends Control:
 	var is_gas := true
 	var pressed_flag := false
@@ -618,14 +688,8 @@ class Pedal extends Control:
 		draw_style_box(plate, rect)
 		var cream := Color("fff6df")
 		var cx := size.x * 0.5
-		if is_gas:
-			for i in 2:
-				var y := size.y * (0.42 + 0.18 * float(i))
-				var half := 15.0 * s
-				var lift := 8.0 * s
-				draw_line(Vector2(cx - half, y + lift), Vector2(cx, y - lift), cream, maxf(2.0, 4.5 * s), true)
-				draw_line(Vector2(cx, y - lift), Vector2(cx + half, y + lift), cream, maxf(2.0, 4.5 * s), true)
-		elif reversing:
+		if is_gas: return
+		if reversing:
 			draw_line(Vector2(cx, size.y * 0.26), Vector2(cx, size.y * 0.58), cream, maxf(2.5, 6.0 * s), true)
 			var tip_y := size.y * 0.78
 			draw_colored_polygon(PackedVector2Array([

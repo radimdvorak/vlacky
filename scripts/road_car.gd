@@ -95,6 +95,11 @@ var free_braking := false
 ## Road pose saved when Free Drive started (or left the car in the meadow);
 ## empty for a car that never free-drove. Never saved itself.
 var last_road_state: Dictionary = {}
+## The raised road deck Free Drive drives or left this unbound car on, for the
+## 3D height. Never saved; it counts only while the car is where it was written.
+var support_road := -1
+var support_offset := 0.0
+var support_at := Vector2.INF
 var _visual: Array = []
 var _horn := AudioSettings.sfx_player()
 # The planned junction turn as a curve, rebuilt only when the plan changes.
@@ -150,13 +155,18 @@ func release_loading() -> void:
 	loading_holds = maxi(0, loading_holds - 1)
 
 
+func live_support() -> bool:
+	return road < 0 and support_road >= 0 and position.distance_squared_to(support_at) < 1.0
+
+
 func honk() -> void:
 	if not _horn.playing: _horn.play()
 
 
 func capture_motion() -> Dictionary:
 	return {"kind": kind, "road": road, "offset": offset, "direction": direction, "stopped": stopped, "choice": choice,
-		"position": position, "rotation": rotation, "color": color, "turn": turn.duplicate(true), "speed_scale": speed_scale}
+		"position": position, "rotation": rotation, "color": color, "turn": turn.duplicate(true), "speed_scale": speed_scale,
+		"support_road": support_road, "support_offset": support_offset, "support_at": support_at}
 
 
 func restore_motion(state: Dictionary) -> void:
@@ -201,6 +211,9 @@ func restore_motion(state: Dictionary) -> void:
 	free_drive = false
 	free_braking = false
 	last_road_state = {}
+	support_road = state.get("support_road", -1)
+	support_offset = state.get("support_offset", 0.0)
+	support_at = state.get("support_at", Vector2.INF)
 	_visual = []
 	refresh_visual()
 

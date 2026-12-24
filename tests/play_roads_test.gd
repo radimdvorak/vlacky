@@ -1,6 +1,7 @@
 extends "res://tests/play_suite_base.gd"
 const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const DriveView := preload("res://scripts/view3d/world_view.gd")
+const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Silnice a křižovatky: přechody, mosty přes silnici, kontakty silnic a provoz na křižovatkách (přednost, odbočování, značky).
 
@@ -12,9 +13,10 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5276,9 +5278,9 @@ func _protected_drive_geometry() -> void:
 	_world._streams.pools = state.pools.duplicate()
 	_world._streams.replace(state.streams)
 	var grid := Obstacles.new()
-	var deck := Curve2D.new()
-	for point in state.streams[0]: deck.add_point(point)
-	state.road_bridges = [{"road": 0, "interval": Vector2(90, 270)}]
+	# A road bridge over the stream, clear of the pond.
+	state.roads = [PackedVector2Array([Vector2(2600, -120), Vector2(3000, -120)])]
+	state.road_bridges = [{"road": 0, "interval": Vector2(170, 230)}]
 	grid.build(state, _world._streams.pond_banks(), 1, 2)
 	_check(grid.pose_clear(Vector2(0, 0), 0) and not grid.pose_clear(Vector2(106, 30), 0), "The fuel forecourt is drivable and its booth is solid")
 	_check(not grid.pose_clear(Vector2(22, 15), 0) and not grid.pose_clear(Vector2(-66, -2), 0), "Fuel pumps and canopy pillars have individual footprints")
@@ -5300,15 +5302,12 @@ func _protected_drive_geometry() -> void:
 	_check(not grid.pose_clear(Vector2(2816, 90), PI * 0.5), "A confirmed stream blocks its strip")
 	_check(not grid.pose_clear(Vector2(2843, 0), PI * 0.5) and grid.pose_clear(Vector2(2843, 147), PI * 0.5),
 		"The pond bank blocks beyond the stream strip and tapers back to its normal width")
-	var support := Obstacles.WaterSupport.new()
-	support.centerline = deck
-	support.deck_half_width = 16.0
-	support.interval = Vector2(90, 270)
-	_check(not grid.pose_clear(Vector2(2800, 0), PI * 0.5, support), "Water clearance requires entry from a confirmed ramp")
-	support.road = 0
-	support.entered_from_ramp = true
-	_check(grid.pose_clear(Vector2(2800, 0), PI * 0.5, support) and not grid.pose_clear(Vector2(2810, 0), PI * 0.5, support),
-		"The optional bridge exemption requires the confirmed interval and a fully supported capsule")
+	var over := Vector2(2800, -120)
+	var deck := grid.bridges.support_at(over)
+	_check(deck != null and deck.road == 0 and not grid.pose_clear(over, 0.0),
+		"The stream under a bridge stays closed to a car that is not carried by the deck")
+	_check(deck != null and grid.pose_clear(over, 0.0, deck) and not grid.pose_clear(over + Vector2(0, 24), 0.0, deck),
+		"A carried car ignores the water and meets the side rail of the deck")
 
 	var lamp := Vector2(3550, 0)
 	var snowman := Vector2(3650, 0)
@@ -5466,3 +5465,327 @@ func _protected_drive_invalidation() -> void:
 	_check(not grid.ready and grid._shapes.has(marker), "A confirmed track edit dirties clearance lazily around a meadow-parked car")
 	drive.ensure_obstacles()
 	_check(grid.ready and not grid._shapes.has(marker), "The next obstacle query builds from the confirmed track change")
+
+
+## Stage 3: a road over a stream, with its automatic bridge.
+func _stream_bridge_world() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._streams.replace([PackedVector2Array([Vector2(500, 150), Vector2(500, 650)])])
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	_world._traffic.adopt_network()
+
+
+## Puts the driven car somewhere on open ground, standing still.
+func _place_driven(drive, at: Vector2, angle: float) -> void:
+	drive.car.position = at
+	drive.car.rotation = angle
+	drive.car.support_road = -1
+	drive.support = null
+	drive.drive_speed = 0.0
+	drive.steer_input = 0.0
+
+
+func _connected_bridges() -> void:
+	await _stream_bridge_world()
+	_check(_world.world_state.road_bridges.size() == 1, "Stage 3 fixture: the road over the stream has a bridge")
+	var car := _junction_car(0, 100.0, 1)
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()) and drive.support == null, "A car taken over on level road is not carried")
+	drive.gas_held = true
+	var peak := 0.0
+	var unbound := true
+	var drift := 0.0
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		drift = maxf(drift, absf(car.position.y - 413.0))
+		if drive.support != null:
+			peak = maxf(peak, drive.support.height)
+			unbound = unbound and car.road == -1 and car.live_support()
+		if car.position.x > 700: break
+	_check(peak > 0.4 and unbound, "Driving up the ramp carries the still unbound car onto the deck (peak %.2f)" % peak)
+	_check(car.position.x > 700 and drive.support == null and not car.live_support() and drift < 1.0,
+		"The deck lets the car down on the far side without pushing it aside")
+
+	# Soft side rails on both sides of the deck.
+	for side in [1.0, -1.0]:
+		_place_driven(drive, Vector2(250, 400 + side * 10), 0.0)
+		for i in 600:
+			drive.step(1.0 / 60.0)
+			if car.position.x >= 455: break
+		car.rotation = side * 0.35
+		var widest := 0.0
+		var carried := true
+		var from := car.position.x
+		for i in 45:
+			drive.step(1.0 / 60.0)
+			widest = maxf(widest, (car.position.y - 400.0) * side)
+			carried = carried and drive.support != null
+		_check(carried and widest > 14.0 and widest < 19.0 and car.position.x > from + 30,
+			"The side rail holds the car on the deck while it slides along (side %d, widest %.1f)" % [int(side), widest])
+
+	# Heading for the ramp from the side or for the water beside the bridge.
+	for start in [[Vector2(420, 320), PI * 0.5], [Vector2(420, 480), -PI * 0.5], [Vector2(400, 340), 0.0]]:
+		_place_driven(drive, start[0], start[1])
+		var attached := false
+		for i in 240:
+			drive.step(1.0 / 60.0)
+			attached = attached or drive.support != null
+		_check(not attached and drive.obstacles.pose_clear(car.position, car.rotation)
+			and (absf(car.position.y - 400.0) > 32.0 or car.position.x < 462.0),
+			"Neither a ramp side nor the water lifts the car onto the bridge (%v)" % car.position)
+
+	# Taking over a car that stands on the deck, and handing it back there.
+	await _stream_bridge_world()
+	car = _junction_car(0, 400.0, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	var on_deck := car.position
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a car on the bridge starts Free Drive")
+	_check(drive.support != null and drive.support.height > 0.4 and car.position == on_deck and car.road == -1 and car.live_support(),
+		"A car taken over on the bridge stays on its deck over the water")
+	_check(not drive.car_overlaps(car), "The carried car is clear of the water below")
+	_world.request_free_drive_stop()
+	_check(car.road == 0 and car.position.distance_to(on_deck) < 48 and car.support_road == -1,
+		"A car stopped on a clear bridge lane rejoins it there")
+
+
+func _connected_bridge_elevation() -> void:
+	await _stream_bridge_world()
+	var car := _junction_car(0, 200.0, 1)
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: the elevation car starts")
+	drive.gas_held = true
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		if car.position.x >= 415: break
+	var infrastructure := Infrastructure.new()
+	# Only the static scale and projection of the view are needed.
+	infrastructure.configure(DriveView, _world.world_state.read_geometry(), _world.world_state.read_crossings())
+	var pose = _world.world_state.read_vehicles().filter(func(item): return item.id == car.get_instance_id())[0]
+	_check(pose.road == -1 and pose.support_road == 0, "The pose names the carrying road while the car stays unbound")
+	var up := infrastructure.pose_frame(pose)
+	_check(up.origin.y > 0.1 and up.basis.x.y > 0.02, "The car rides the ramp and pitches its nose up (%.2f, %.3f)" % [up.origin.y, up.basis.x.y])
+	pose.transform = Transform2D(PI, car.position)
+	_check(infrastructure.pose_frame(pose).basis.x.y < -0.02, "Reversed on the ramp it pitches nose down")
+	pose.transform = Transform2D(PI * 0.5, car.position)
+	var across := infrastructure.pose_frame(pose)
+	_check(absf(across.basis.x.y) < 0.002 and across.origin.y > 0.1, "Standing across the ramp it stays level at the ramp height")
+	pose.support_road = -1
+	_check(infrastructure.pose_frame(pose).origin.y == 0.0, "Without a carrying road the unbound car is drawn on the ground")
+
+
+func _connected_bridge_edits() -> void:
+	await _stream_bridge_world()
+	var car := _junction_car(0, 400.0, 1)
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()) and drive.support != null, "Stage 3 fixture: driving on the deck")
+	_world._roads.replace([])
+	_world._traffic.adopt_network()
+	_world.invalidate_free_drive_obstacles()
+	drive.step(1.0 / 60.0)
+	_check(drive.active and drive.support == null and not car.live_support() and absf(car.position.x - 500.0) > 34.0
+		and drive.obstacles.pose_clear(car.position, car.rotation), "Removing the bridge under the driven car drops it onto clear dry ground")
+	_world.request_free_drive_stop()
+
+	# A car parked on the deck without a remembered deck, as after loading.
+	await _stream_bridge_world()
+	car = _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(500, 413)
+	car.rotation = 0.0
+	drive = _world._free_drive
+	_world.recover_free_drive_parking()
+	_check(car.position == Vector2(500, 413) and car.live_support() and not drive.car_overlaps(car),
+		"A car found standing on a bridge is left on its deck")
+	_world._roads.replace([])
+	_world._traffic.adopt_network()
+	_world.invalidate_free_drive_obstacles()
+	_world.recover_free_drive_parking()
+	_check(car.support_road == -1 and absf(car.position.x - 500.0) > 34.0 and not drive.car_overlaps(car),
+		"Erasing the bridge under a parked car moves it to the bank")
+
+
+## A long deck with dry ground below it, built directly into the drive's grid.
+func _underpass_geometry():
+	var state := Main.WorldState.Geometry.new()
+	state.roads = [PackedVector2Array([Vector2(0, 0), Vector2(800, 0)])]
+	state.streams = [PackedVector2Array([Vector2(400, -220), Vector2(400, 220)])]
+	state.road_bridges = [{"road": 0, "interval": Vector2(200, 600)}]
+	return state
+
+
+func _synthetic_drive(state):
+	await _fresh()
+	_world._traffic.set_process(false)
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(100, 300)
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a drive over prepared geometry")
+	drive.obstacles.build(state, [], drive._obstacle_styles.x, drive._obstacle_styles.y)
+	drive._bounds = Rect2(-3000, -3000, 6000, 6000)
+	return drive
+
+
+func _connected_underpass() -> void:
+	var drive = await _synthetic_drive(_underpass_geometry())
+	var car = drive.car
+	drive.gas_held = true
+	_place_driven(drive, Vector2(296, -90), PI * 0.5)
+	var attached := false
+	for i in 300:
+		drive.step(1.0 / 60.0)
+		attached = attached or drive.support != null
+		if car.position.y > 50: break
+	_check(not attached and car.position.y > 50, "A car passes straight under the deck without snapping onto it (%v)" % car.position)
+	_place_driven(drive, Vector2(282, -4), 0.2)
+	attached = false
+	for i in 90:
+		drive.step(1.0 / 60.0)
+		attached = attached or drive.support != null
+	_check(not attached and car.position.x > 292, "Driving along below the deck never lifts the car onto it (%v)" % car.position)
+	_check(not drive.obstacles.pose_clear(Vector2(264, 0), PI * 0.5), "A pier under the deck stays solid")
+	_place_driven(drive, Vector2(180, -90), PI * 0.5)
+	attached = false
+	for i in 120:
+		drive.step(1.0 / 60.0)
+		attached = attached or drive.support != null
+	_check(not attached and car.position.y < -30, "The raised ramp side is a bank that neither lifts nor lets the car through")
+
+
+func _connected_rail_world() -> Dictionary:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(350, 150), Vector2(850, 150)])
+	_world._roads.replace([PackedVector2Array([Vector2(600, -100), Vector2(600, 500)])])
+	_world._traffic.adopt_network()
+	_check(_world._roads.rail_crossings.size() == 1, "Stage 3 fixture: the road meets the railway at one level crossing")
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(450, 60)
+	car.rotation = PI * 0.5
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a car beside the railway starts")
+	return {"car": car, "drive": drive, "record": _world._roads.rail_crossings[0]}
+
+
+func _connected_crossings() -> void:
+	var fixture: Dictionary = await _connected_rail_world()
+	var car: Node2D = fixture.car
+	var drive = fixture.drive
+	var gate: Node2D = fixture.record.feature
+	drive.gas_held = true
+	_fd_steps(drive, 150)
+	_check(car.position.y > 90 and car.position.y < 126, "The rails are a soft barrier away from the crossing (%.1f)" % car.position.y)
+	_place_driven(drive, Vector2(587, 40), PI * 0.5)
+	_fd_steps(drive, 200)
+	_check(car.position.y > 260, "An open crossing lets the car drive over the rails (%.1f)" % car.position.y)
+
+	gate.approaching = true
+	_place_driven(drive, Vector2(587, 30), PI * 0.5)
+	drive.crossings.update(1.0, car.position, _world._traffic)
+	_fd_steps(drive, 200)
+	_check(car.position.y > 75 and car.position.y < 92 and drive.drive_speed < 12.0,
+		"A closed gate stops the car before the crossing (%.1f)" % car.position.y)
+	gate.approaching = false
+	_fd_steps(drive, 200)
+	_check(car.position.y > 230, "The opened crossing lets the waiting car through")
+
+	# Already inside when the gates start closing.
+	for start in [[136.0, 1.0, "carries on across"], [100.0, -1.0, "backs out to its own side"]]:
+		_place_driven(drive, Vector2(590, start[0]), PI * 0.5)
+		gate.approaching = true
+		drive.crossings.update(1.0, car.position, _world._traffic)
+		drive.gas_held = false
+		var clipped := false
+		for i in 180:
+			drive.step(1.0 / 60.0)
+			if not drive.obstacles.pose_clear(car.position, car.rotation): clipped = true
+		var gone: bool = car.position.y > 208.0 if start[1] > 0 else car.position.y < 92.0
+		_check(gone and not clipped and absf(car.position.x - 600.0) < 17.0 and drive.crossings.escaping == null,
+			"A car caught by the closing gates %s (%v)" % [start[2], car.position])
+		gate.approaching = false
+		drive.crossings.update(1.0, car.position, _world._traffic)
+
+	# A train standing on the crossing counts the same as closed gates.
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(_world._tracks[0], Color.RED, 0)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.park_at(250.0)
+	train.set_process(false)
+	drive.gas_held = true
+	_place_driven(drive, Vector2(587, 30), PI * 0.5)
+	drive.crossings.update(1.0, car.position, _world._traffic)
+	_fd_steps(drive, 200)
+	_check(_world._traffic.crossing_blocked(fixture.record) and car.position.y < 92,
+		"A train on the crossing holds the car back (%.1f)" % car.position.y)
+
+
+func _connected_rail_clearance() -> void:
+	var state := Main.WorldState.Geometry.new()
+	var track := Main.WorldState.TrackData.new()
+	track.id = 7
+	track.curve = Curve2D.new()
+	track.curve.add_point(Vector2.ZERO)
+	track.curve.add_point(Vector2(1200, 0))
+	state.tracks.append(track)
+	state.streams = [PackedVector2Array([Vector2(700, -220), Vector2(700, 220)])]
+	for spec in [["tunnel", 200.0, 80.0], ["bridge", 700.0, 150.0]]:
+		var feature := Main.WorldState.FeatureData.new()
+		feature.kind = spec[0]
+		feature.track_id = 7
+		feature.offset = spec[1]
+		feature.half_length = spec[2]
+		feature.transform = Transform2D(0.0, Vector2(spec[1], 0))
+		state.features.append(feature)
+	var grid := Obstacles.new()
+	grid.build(state, [], 1, 2)
+	var crosses := func(x: float) -> bool:
+		for y in range(-60, 61, 2):
+			if not grid.pose_clear(Vector2(x, y), PI * 0.5): return false
+		return true
+	_check(crosses.call(200.0), "Ground over a tunnel has no invisible wall")
+	_check(grid.infrastructure.rail_height(7, 582.0) >= 0.42 and crosses.call(582.0),
+		"A car passes under a raised rail bridge (%.2f)" % grid.infrastructure.rail_height(7, 582.0))
+	_check(not crosses.call(60.0) and not crosses.call(340.0), "Rails on the ground outside tunnels and bridges still block")
+	var ramp := 550.0
+	while ramp > 300.0 and grid.infrastructure.rail_height(7, ramp) > 0.25: ramp -= 4.0
+	_check(grid.infrastructure.rail_height(7, ramp) > 0.1 and not crosses.call(ramp), "A rail embankment ramp stays closed")
+
+
+func _connected_obstacle_details() -> void:
+	var state := Main.WorldState.Geometry.new()
+	var lamp := Main.WorldState.FeatureData.new()
+	lamp.kind = "lamp"
+	lamp.transform = Transform2D(1.1, Vector2(100, 100))
+	state.features.append(lamp)
+	var grid := Obstacles.new()
+	grid.build(state, [], 1, 2)
+	# The same placement as WorldView's lamp entry and LampLighting's pose.
+	var inward: Vector2 = lamp.transform.x.normalized()
+	var post := DriveView.point(lamp.transform.origin, 0.0)
+	var head := Transform3D(Basis(Vector3.UP, -inward.angle()), post) * Vector3(0.34, 1.45, 0)
+	var mirrored := Vector3(2.0 * post.x - head.x, head.y, 2.0 * post.z - head.z)
+	var across := Vector3(-inward.y, 0, inward.x) * 0.5
+	_check(grid.camera_fraction(head - across, head + across, 0.02) < 1.0
+		and grid.camera_fraction(mirrored - across, mirrored + across, 0.02) == 1.0,
+		"The lamp arm and head sit where the rendered lamp has them")
+
+	var wall := Main.WorldState.Geometry.new()
+	var drive = await _synthetic_drive(wall)
+	var car = drive.car
+	drive.obstacles._box(Transform2D.IDENTITY, Rect2(0, 0, 400, 40), Vector2(0, 1))
+	var touch: float = 40.0 + Obstacles.BODY_RADIUS + Obstacles.SKIN - Obstacles.BODY_SIDE_OFFSET
+	_check(drive.obstacles.pose_clear(Vector2(100, touch - 0.0005), 0.0) and not drive.obstacles.pose_clear(Vector2(100, touch - 0.01), 0.0),
+		"A hair of rounding overlap counts as clear, a real overlap does not")
+	_place_driven(drive, Vector2(100, touch - 0.0005), 0.0)
+	drive.gas_held = true
+	_fd_steps(drive, 60)
+	_check(car.position.x > 125 and absf(car.position.y - touch) < 0.1, "A grazing car keeps sliding along the wall")

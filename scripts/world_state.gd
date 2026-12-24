@@ -191,6 +191,9 @@ class VehiclePose extends RefCounted:
 	var track_offset := 0.0
 	var road := -1
 	var road_offset := 0.0
+	## A Free Drive car riding a raised road it is not bound to (`road` is -1).
+	var support_road := -1
+	var support_offset := 0.0
 	var id: int
 	var owner_id: int
 	var kind := "wagon"
@@ -456,6 +459,9 @@ func read_vehicles_run() -> Array[VehiclePose]:
 		var pose := _pose(car, car.get_instance_id(), car.kind, car.stopped)
 		pose.road = car.road
 		pose.road_offset = car.offset
+		if car.live_support():
+			pose.support_road = car.support_road
+			pose.support_offset = car.support_offset
 		pose.brake = car.braking()
 		pose.blinker = car.blinker_lit()
 		result.append(pose)

@@ -310,6 +310,8 @@ class PoseKey extends RefCounted:
 	var track_offset := 0.0
 	var road := -1
 	var road_offset := 0.0
+	var support_road := -1
+	var support_offset := 0.0
 
 
 ## The appearance fields that decide which payload model is built.
@@ -1946,7 +1948,8 @@ func sync(delta := 0.0) -> void:
 			_apply_subject()
 		if pose.kind == "car" or pose.kind == "bus": actors.road_lamps(self, models[pose.id], pose)
 		var key: PoseKey = _pose_keys.get(pose.id)
-		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset:
+		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
+				and key.support_road == pose.support_road and key.support_offset == pose.support_offset:
 			continue
 		if key == null:
 			key = PoseKey.new()
@@ -1956,6 +1959,8 @@ func sync(delta := 0.0) -> void:
 		key.track_offset = pose.track_offset
 		key.road = pose.road
 		key.road_offset = pose.road_offset
+		key.support_road = pose.support_road
+		key.support_offset = pose.support_offset
 		models[pose.id].transform = pose_frame(pose)
 		if not forest_index.is_empty() and pose.kind in ["car", "bus"]:
 			models[pose.id].transform = ForestRoad.shake(forest_index, models[pose.id].transform, SCALE)

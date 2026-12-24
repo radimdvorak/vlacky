@@ -3709,6 +3709,15 @@ func _closed_now(crossing: Dictionary) -> bool:
 	return false
 
 
+## For a car outside the traffic (Free Drive): the gate state AI cars read,
+## or a train standing on the crossing.
+func crossing_blocked(crossing: Dictionary) -> bool:
+	if _closed_now(crossing): return true
+	for train in world._trains:
+		if _train_spans(train, crossing): return true
+	return false
+
+
 ## Whether the zebra on the exit arm of `plan` is occupied and this vehicle
 ## (a long bus above all) would reach it as it leaves the junction: it waits
 ## at the line until the pedestrian has cleared the crossing. Scoped strictly

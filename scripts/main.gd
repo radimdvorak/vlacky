@@ -8207,9 +8207,10 @@ func _capture_history_state() -> Dictionary:
 
 
 func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
-	if kind == "tunnel": return ObstacleEdit.CLEARANCE
-	if kind == "bridge":
-		return ObstacleEdit.GEOMETRY if creates_water else ObstacleEdit.NONE
+	# Both open or close the rail corridor.
+	if kind == "tunnel" or kind == "crossing": return ObstacleEdit.CLEARANCE
+	# A rail bridge changes heights and piers, with its own water or without.
+	if kind == "bridge": return ObstacleEdit.GEOMETRY
 	if kind in ["cottage", "townhouse", "farm", "depot", "parking", "fuel", "bus_terminal",
 			"bus_stop", "playground", "garden", "lamp", "snowman", "rocks"]:
 		return ObstacleEdit.GEOMETRY
@@ -8233,8 +8234,10 @@ func recover_free_drive_parking(previous = null, clearance_only := false) -> voi
 	if _free_drive == null: return
 	for car in _cars:
 		if car.kind != "car" or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
-		if clearance_only and not _forest_near_parking(car.position): continue
+		if clearance_only and car.support_road < 0 and world_state.road_bridges.is_empty() \
+				and not _forest_near_parking(car.position) and not _rail_near_parking(car.position): continue
 		_free_drive.ensure_obstacles(true)
+		_free_drive.settle_parked(car)
 		if not _free_drive.car_overlaps(car): continue
 		if previous != null: previous[car] = car.capture_motion()
 		_free_drive.recover_car(car)
@@ -8249,6 +8252,14 @@ func _forest_near_parking(position: Vector2) -> bool:
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
 			if _landscape.cells.get(Vector2i(x, y), "") == "forest": return true
+	return false
+
+
+## A new or moved rail within reach of the parked car's body.
+func _rail_near_parking(position: Vector2) -> bool:
+	for track in _tracks:
+		var local: Vector2 = track.to_local(position)
+		if track.curve.get_closest_point(local).distance_squared_to(local) < 48.0 * 48.0: return true
 	return false
 
 
