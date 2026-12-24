@@ -154,7 +154,7 @@ The child drives an ordinary car with Free Drive (3D wheel and pedals, off-road,
 **Upcoming:**
 
 1. **Stage 4: buses, later trucks.** Longer body and wider turning; decide whether a driven bus still stops at stops by itself or the child opens the doors. The capsule, the deck entry and the gate zones are sized for the toy car.
-2. **Verification on devices:** drive near and on bridges and level crossings in 3D on Galaxy Tab A7 (frame P95 ≤ 40 ms, no headroom in the cab) and Moto G73 (≤ 33.3 ms); then play with the child: are the pedals, the wheel, the rails and the gates understood without reading?
+2. **Verify active Free Drive on devices.** Drive near and on bridges and level crossings in 3D on Galaxy Tab A7 (frame P95 ≤ 40 ms, no headroom in the cab) and Moto G73 (≤ 33.3 ms). The [Moto G73 comparison](work/benchmarks/free-drive-moto-g73-2026-12-24.json) met the target with AI traffic, with only 0.170 ms to spare in one cab run. Check the cost of rebuilding the obstacle grid in dense forests. Then play with the child and check whether the pedals, the wheel, the rails and the gates are understood without reading.
 3. **Choose the way** (not started, separate from Free Drive): a vehicle driving by itself shows large arrows before a junction, a tap picks the exit, without a tap it draws as today. One wished exit per vehicle; `_plan` already accepts a given exit. `_free_exit` must not silently override the choice, except to clear a level crossing.
 
 ## Trucks and crates
