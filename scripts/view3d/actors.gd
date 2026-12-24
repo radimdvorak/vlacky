@@ -3,6 +3,7 @@ const RoadKind := preload("res://scripts/road_kind.gd")
 ## Toy actors built only from WorldState poses.
 var view
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const RoadVehicleModels := preload("res://scripts/view3d/road_vehicle_models.gd")
 ## Shared lamp meshes (by model look) and the two bright lamp materials.
 var _lamp_meshes: Dictionary = {}
 var _lamp_materials: Dictionary = {}
@@ -23,6 +24,13 @@ func sphere(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshIns
 
 func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	view = renderer
+	if pose.kind == RoadKind.TRUCK:
+		# The flatbed truck is built by the rounded-toy road vehicle builder;
+		# the bus keeps the shared boxes below until its own step.
+		var truck := Node3D.new()
+		view.vehicle_root.add_child(truck)
+		RoadVehicleModels.new(view).build_truck(truck, pose.color, lod)
+		return truck
 	var model := Node3D.new()
 	view.vehicle_root.add_child(model)
 	var long_body: bool = pose.kind in RoadKind.LONG
@@ -35,9 +43,7 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 			wheel.rotation.x = PI * 0.5
 			if long_body: wheel.mesh.radial_segments = [12, 8, 4][lod]
 	view.box(model, Vector3(length, 0.22, 0.49), Vector3(0, 0.35, 0), color)
-	if pose.kind == RoadKind.TRUCK:
-		_flatbed(model, color, lod)
-	elif pose.kind == "bus":
+	if pose.kind == "bus":
 		view.box(model, Vector3(length, 0.1, 0.52), Vector3(0, 0.95, 0), color)
 		for x in ([-0.53, -0.2, 0.2, 0.53] if lod == 0 else [-0.53, 0.53]):
 			for z in [-0.23, 0.23]: view.box(model, Vector3(0.045, 0.5, 0.04), Vector3(x, 0.68, z), color)
@@ -52,35 +58,10 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	return model
 
 
-## Shared road chassis, wheels and lamps above. A low wooden deck behind
-## the cab leaves both live Cargo models readable from the chase camera.
+## Deck top of the flatbed truck (road_vehicle_models.gd builds the truck
+## itself): a low wooden deck behind the cab leaves both live Cargo models
+## readable from the chase camera.
 const BED_HEIGHT := 0.48
-
-
-func _flatbed(model: Node3D, color: Color, lod: int) -> void:
-	var trim := color.darkened(0.25)
-	view.box(model, Vector3(0.71, 0.03, 0.46), Vector3(-0.21, BED_HEIGHT - 0.015, 0), Color("ce9b68"))
-	for side in [-1, 1]:
-		view.box(model, Vector3(0.74, 0.095, 0.03), Vector3(-0.21, 0.505, side * 0.23), trim)
-		if lod == 0:
-			for x in [-0.55, -0.21, 0.13]:
-				view.box(model, Vector3(0.035, 0.15, 0.04), Vector3(x, 0.49, side * 0.23), color)
-	view.box(model, Vector3(0.04, 0.11, 0.47), Vector3(-0.56, 0.51, 0), color)
-	view.box(model, Vector3(0.41, 0.12, 0.48), Vector3(0.37, 0.51, 0), color)
-	view.box(model, Vector3(0.31, 0.24, 0.43), Vector3(0.33, 0.68, 0), Color("88b6c4"))
-	view.box(model, Vector3(0.35, 0.07, 0.49), Vector3(0.33, 0.835, 0), color)
-	if view.season == "winter":
-		view.box(model, Vector3(0.34, 0.055, 0.47), Vector3(0.33, 0.895, 0), Color("f5fcff"))
-	if lod == 2: return
-	for x in [0.19, 0.46]:
-		for z in [-0.21, 0.21]:
-			view.box(model, Vector3(0.045, 0.25, 0.045), Vector3(x, 0.68, z), color)
-	view.box(model, Vector3(0.035, 0.115, 0.23), Vector3(0.58, 0.415, 0), Color("475c63"))
-	if lod == 0:
-		for y in [0.39, 0.435]:
-			view.box(model, Vector3(0.025, 0.018, 0.19), Vector3(0.59, y, 0), Color("c2d5ce"))
-		for z in [-0.13, 0.0, 0.13]:
-			view.box(model, Vector3(0.68, 0.005, 0.01), Vector3(-0.21, BED_HEIGHT, z), Color("ad794d"))
 
 
 func payload(renderer, pose) -> Node3D:
@@ -150,6 +131,14 @@ func road_lamps(renderer, model: Node3D, pose) -> void:
 const LAMP_LOOKS := {
 	"car:false": {"rear": -0.325, "front": 0.325, "brake_y": 0.4, "brake_z": 0.165, "brake": Vector3(0.06, 0.11, 0.1), "blink_y": 0.44, "side": 0.245, "blink": 0.09},
 	"bus:false": {"rear": -0.58, "front": 0.58, "brake_y": 0.38, "brake_z": 0.17, "brake": Vector3(0.06, 0.13, 0.11), "blink_y": 0.45, "side": 0.245, "blink": 0.1},
+	# The truck shared the bus:false look until the rounded remodel; this entry
+	# freezes those exact effective positions so lamps never follow bumpers.
+	"truck:false": {"rear": -0.58, "front": 0.58, "brake_y": 0.38, "brake_z": 0.17, "brake": Vector3(0.06, 0.13, 0.11), "blink_y": 0.45, "side": 0.245, "blink": 0.1},
+	# The bus LOD look was derived from its baked outline (_baked_lamps):
+	# body box X -0.58..0.595, Y 0.02..1.0, Z +-0.265 at shares 0.3/0.36.
+	# Frozen here (measured on the pre-remodel bus) so the coming bus
+	# remodel cannot move its lamps either.
+	"bus:true": {"rear": -0.58, "front": 0.595, "brake_y": 0.314, "brake_z": 0.190800011158, "brake": Vector3(0.0752840936, 0.1279829592, 0.1053977311), "blink_y": 0.3728, "side": 0.265000015497, "blink": 0.0978693217},
 }
 ## On the baked LOD models the lamps follow the model's own outline (its coarsest
 ## level, whose body every finer level shares): heights as shares of the model
@@ -175,7 +164,8 @@ func lamp_layers(model: Node3D, layers: int) -> void:
 ## still tens of pixels long and a lamp a few, and only waiting cars have them lit.
 ## Left of the driver is -Z, as -Y in 2D.
 func _build_lamps(model: Node3D, kind: String) -> Node3D:
-	var look := "%s:%s" % ["bus" if kind in RoadKind.LONG else "car", model.has_meta("lod_level") and kind != RoadKind.TRUCK]
+	var look_kind := "truck" if kind == RoadKind.TRUCK else "bus" if kind == "bus" else "car"
+	var look := "%s:%s" % [look_kind, model.has_meta("lod_level") and kind != RoadKind.TRUCK]
 	if not _lamp_looks.has(look): _lamp_looks[look] = LAMP_LOOKS[look] if LAMP_LOOKS.has(look) else _baked_lamps(model, kind)
 	var size: Dictionary = _lamp_looks[look]
 	if not _lamp_meshes.has(look):
