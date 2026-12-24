@@ -329,14 +329,15 @@ func _draw() -> void:
 	var atlas := Atlas.find(self)
 	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
 	var brake := braking()
-	var cached: bool = atlas != null and atlas.paint(self, kind, color, brake, lights)
+	var cached: bool = kind != RoadKind.TRUCK and atlas != null and atlas.paint(self, kind, color, brake, lights)
 	if not cached:
-		if kind == "bus": BusArt.draw_bus(self, color, brake, lights)
+		if kind == RoadKind.TRUCK: Art.draw_truck(self, color, world._season == "winter", brake, lights)
+		elif kind == "bus": BusArt.draw_bus(self, color, brake, lights)
 		else: Art.draw_car(self, color, brake, lights, false)
 	var blinker := blinker_lit()
-	if blinker != 0: Art.draw_blinker(self, blinker, kind == "bus", cached)
+	if blinker != 0: Art.draw_blinker(self, blinker, kind in RoadKind.LONG, cached)
 	if lights:
-		draw_set_transform(Vector2(12, 0) if kind == "bus" else Vector2.ZERO)
+		draw_set_transform(Vector2(12, 0) if kind in RoadKind.LONG else Vector2.ZERO)
 		Art.draw_beams(self, cached)
 		draw_set_transform(Vector2.ZERO)
 	if dwell_remaining > 0:

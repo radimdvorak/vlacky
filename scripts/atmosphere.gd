@@ -1,4 +1,5 @@
 extends CanvasLayer
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## 2D evening/night light: a palette veil (scripts/day_palette_2d.gd) over
 ## the world canvas plus warm pools above it (lamps, house windows, train
 ## headlight, station light, car rear lights). The veil layer (15) sits above
@@ -74,7 +75,7 @@ var car_core_color := Color(0, 0, 0, 0)
 
 
 static func rear_light_offsets(kind: String) -> Array[Vector2]:
-	return BUS_REAR_LIGHTS if kind == "bus" else CAR_REAR_LIGHTS
+	return BUS_REAR_LIGHTS if kind in RoadKind.LONG else CAR_REAR_LIGHTS
 
 
 func _ready() -> void:
@@ -267,7 +268,7 @@ class EveningPaint extends Node2D:
 		for car in world._cars:
 			if car.parked_lot != null: continue
 			var braking: bool = car.braking()
-			for offset in (BUS_REAR_LIGHTS if car.kind == "bus" else CAR_REAR_LIGHTS):
+			for offset in (BUS_REAR_LIGHTS if car.kind in RoadKind.LONG else CAR_REAR_LIGHTS):
 				var lamp: Vector2 = car.to_global(offset)
 				if world._features.any(func(feature): return feature.covers(lamp) or feature.bridge_covers(lamp)): continue
 				if world._streams.bridges.any(func(bridge): return bridge.bridge_covers(lamp)): continue

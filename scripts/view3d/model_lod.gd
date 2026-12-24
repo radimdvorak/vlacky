@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Shared meshes, stable gameplay anchors and three spatial foliage batches.
 const NEAR := 160.0
 const MEDIUM := 60.0
@@ -277,6 +278,7 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 		_sync_variant()
 	# Only people carry a look; the snowman keeps one look.
 	if kind == "person": key.append(person_look)
+	if kind == RoadKind.TRUCK: key.append(_view_season() == "winter")
 	if kind in ["person", "snowman"]:
 		if kind == "person":
 			if not templates.has(key):
@@ -314,9 +316,9 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 			view.payload_root.remove_child(model)
 			model.queue_free()
 		return templates[key]
-	if kind == "bus":
+	if kind in RoadKind.LONG:
 		if not templates.has(key):
-			var model: Node3D = view.actors.road_vehicle(view, {"kind": "bus", "color": color}, lod)
+			var model: Node3D = view.actors.road_vehicle(view, {"kind": kind, "color": color}, lod)
 			view.pack_meshes(model)
 			var part: MeshInstance3D = model.get_child(0)
 			templates[key] = {"mesh": part.mesh, "material": part.material_override}
@@ -722,9 +724,9 @@ func vehicle(kind: String, color: Color) -> Node3D:
 	view.vehicle_root.add_child(model)
 	var part := MeshInstance3D.new()
 	# The same transform at every level: do not stretch each mesh to its own AABB.
-	part.scale = Vector3.ONE if kind == "bus" else (Vector3.ONE * 0.4 if kind == "car" else Vector3(0.5, 0.9, 0.55))
+	part.scale = Vector3.ONE if kind in RoadKind.LONG else (Vector3.ONE * 0.4 if kind == "car" else Vector3(0.5, 0.9, 0.55))
 	# Wheels meet the existing road/rail plane; the wagon floor meets payload y=.63.
-	part.position.y = 0 if kind == "bus" else (0.02 if kind == "car" else 0.1)
+	part.position.y = 0 if kind in RoadKind.LONG else (0.02 if kind == "car" else 0.1)
 	model.add_child(part)
 	model.set_meta("lod_color", color)
 	model.set_meta("lod_level", 2)
@@ -1150,9 +1152,9 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if not model.has_meta("lod_color"): continue
 		var kind: String = model.get_meta("kind")
 		var bounds := AABB(Vector3(-0.5, 0, -0.3), Vector3(1, 0.95 if kind == "wagon" else 0.35, 0.6))
-		if kind == "bus": bounds = AABB(Vector3(-0.6, 0, -0.3), Vector3(1.2, 1.0, 0.6))
+		if kind in RoadKind.LONG: bounds = AABB(Vector3(-0.6, 0, -0.3), Vector3(1.2, 1.0, 0.6))
 		var previous: int = model.get_meta("lod_level")
-		var lod := level(view.camera, logical_height, model.global_transform * bounds.get_center(), 1.2 if kind == "bus" else (1.1 if kind == "wagon" else 0.8), previous, NEAR, MEDIUM, pixel_scale)
+		var lod := level(view.camera, logical_height, model.global_transform * bounds.get_center(), 1.2 if kind in RoadKind.LONG else (1.1 if kind == "wagon" else 0.8), previous, NEAR, MEDIUM, pixel_scale)
 		_acc[lod] += 1
 		if lod == previous: continue
 		changes += 1

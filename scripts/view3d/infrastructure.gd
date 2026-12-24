@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Derived presentation heights. Never changes routes or 2D simulation data.
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
@@ -35,7 +36,7 @@ const MAX_BRIDGE_BASE := 4.5
 ## wagon's wheels 0.72 x 0.5 (18), the locomotive's -0.34..0.32 (16.5), the
 ## car's 0.576 x 0.4 (11.5) and the bus's 1.16 x 0.32 (18.56).
 const RAIL_AXLE_HALF := {"wagon": 18.0, "locomotive": 16.5}
-const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56}
+const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56, RoadKind.TRUCK: 18.56}
 const DEPOT_LENGTH := 70.0
 var view
 var geometry

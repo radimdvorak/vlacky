@@ -1,4 +1,5 @@
 extends Node2D
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Transient artwork only: never joins world arrays, history or saved cargo.
 const TrainArt := preload("res://scripts/train_art.gd")
 const CarArt := preload("res://scripts/road_car_art.gd")
@@ -73,6 +74,7 @@ func _draw() -> void:
 			else: TrainArt.wagon(self, Color(color.lightened(0.35), alpha))
 		elif kind == "car": CarArt.draw_car(self, color)
 		elif kind == "bus": BusArt.draw_bus(self, color)
+		elif kind == RoadKind.TRUCK: CarArt.draw_truck(self, color, world._season == "winter")
 		elif kind == "boat": BoatArt.draw_hull(self, world._season == "winter")
 		elif kind == "pond":
 			if plan.has("pond_bank"):
@@ -89,7 +91,7 @@ func _draw() -> void:
 	if plan.valid:
 		draw_polyline(PackedVector2Array([badge + Vector2(-8, 0) * unit, badge + Vector2(-2, 6) * unit, badge + Vector2(9, -7) * unit]), Color(ink, alpha), 3 * unit, true)
 	else:
-		var icon := Icons.TRACK if kind == "train" else (Icons.ROAD if kind in ["car", "bus"] else (Icons.BOAT if kind == "boat" else (Icons.POND if kind == "pond" else Icons.WAGON)))
+		var icon := Icons.TRACK if kind == "train" else (Icons.ROAD if kind in RoadKind.ALL else (Icons.BOAT if kind == "boat" else (Icons.POND if kind == "pond" else Icons.WAGON)))
 		Icons.draw_icon(self, icon, Rect2(badge - Vector2.ONE * 13 * unit, Vector2.ONE * 26 * unit), Color(ink, alpha))
 		if plan.reason in ["occupied", "full", "short"]:
 			draw_line(badge + Vector2(-13, 13) * unit, badge + Vector2(13, -13) * unit, Color(ink, alpha), 3 * unit, true)

@@ -1,4 +1,5 @@
 extends Node
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## In-game 3D views over the one shared simulation: the 2D map, a 3D overview
 ## of the landscape and the cab of a chosen vehicle. Built on first use; the
 ## 2D world keeps running and owns every edit, the top toolbar stays usable.
@@ -130,14 +131,14 @@ var _env_dark_cached := false
 var _env_phase_buttons: Dictionary = {}
 var _env_season_buttons: Dictionary = {}
 var _env_now_button: Button
-const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, "locomotive": 4.4, "boat": 2.3}
-const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, "locomotive": 1.1, "boat": 0.85}
+const CHASE_DISTANCE := {"car": 2.1, "bus": 3.2, RoadKind.TRUCK: 3.2, "locomotive": 4.4, "boat": 2.3}
+const CHASE_HEIGHT := {"car": 0.5, "bus": 0.9, RoadKind.TRUCK: 0.9, "locomotive": 1.1, "boat": 0.85}
 ## A figure is smaller than a vehicle: the camera stands closer and lower behind it.
 const FIGURE_CHASE_DISTANCE := 1.4
 const FIGURE_CHASE_HEIGHT := 0.65
 const FIGURE_CHASE_AIM_HEIGHT := 0.32
 ## Kinds that are vehicles or boats, not figures. A future figure kind needs no change.
-const VEHICLE_KINDS := ["car", "bus", "locomotive", "wagon", "boat"]
+const VEHICLE_KINDS := ["car", "bus", RoadKind.TRUCK, "locomotive", "wagon", "boat"]
 ## The view aims this far below the boat's pivot, so the hull clears the vehicle row.
 ## The camera stands straight behind the stern, as behind every vehicle; the sail then
 ## lies in the line of sight and is seen edge-on.
@@ -1365,7 +1366,7 @@ func _select_cab(vehicle_id: int) -> void:
 	if _free_drive_active() and vehicle_id != subject_id:
 		world.request_free_drive_stop(false)
 	for pose in world.world_state.read_vehicles():
-		if pose.id == vehicle_id and pose.kind in ["car", "bus", "locomotive"]:
+		if pose.id == vehicle_id and pose.kind in ["car", "bus", RoadKind.TRUCK, "locomotive"]:
 			set_mode(CAB, vehicle_id)
 			return
 	if _boat_pose(vehicle_id) != null:
@@ -1518,7 +1519,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 				var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
 				desired_position.y = lerpf(desired_position.y, 0.19, under)
 				aim.y = lerpf(aim.y, 0.15, under)
-				if kind in ["car", "bus"] and _free_drive_shown:
+				if kind in RoadKind.ALL and _free_drive_shown:
 					desired_position.y = maxf(desired_position.y, CAB_NEAR + 0.02)
 					desired_position = _protect_free_chase(pivot, desired_position, delta)
 				_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
@@ -1528,7 +1529,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 				var desired_position := view.figure_eye_position(vehicle, frame)
 				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
 			else:
-				var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind == "bus" else (0.34 if view.model_lod_enabled else 0.72))
+				var eye := 1.25 if vehicle.kind == "locomotive" else (1.1 if vehicle.kind in RoadKind.LONG else (0.34 if view.model_lod_enabled else 0.72))
 				var desired_position: Vector3 = frame.origin + Vector3.UP * eye
 				if vehicle.kind == "boat":
 					# The eye sits on the stern bench and sinks before any part of the hull
@@ -2239,7 +2240,7 @@ func _resize() -> void:
 	var has_drive := false if free_active else _cab_picker.has_drive()
 	var show_auto: bool = controls and world.vehicle_auto_state(subject_id) >= 0
 	# The steering wheel joins cars and buses right after the faster button.
-	var show_wheel: bool = controls and _subject_kind in ["car", "bus"] and not _explorer_on()
+	var show_wheel: bool = controls and _subject_kind in RoadKind.ALL and not _explorer_on()
 	# Single bottom row (Variant B): the mode pill at the bottom
 	# left, then on the same row the drive button, the driving
 	# controls and the camera group. Everything scales down

@@ -1,4 +1,5 @@
 extends Node3D
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Read-only projection of the existing 2D simulation. No independent movement.
 const StationFlags := preload("res://scripts/station_flags.gd")
 const WishArt := preload("res://scripts/wish_art.gd")
@@ -696,6 +697,11 @@ func rebuild(state: State, cold := false) -> void:
 	var geometry := source.read_geometry()
 	var crossings := source.read_crossings()
 	christmas = geometry.christmas
+	if (season == "winter") != (geometry.season == "winter"):
+		for id in models.keys():
+			if models[id].get_meta("kind") == RoadKind.TRUCK:
+				models[id].queue_free()
+				models.erase(id)
 	season = geometry.season
 	_dress_snapshot_valid = false
 	_dress_settled = -999
@@ -881,7 +887,7 @@ func rebuild(state: State, cold := false) -> void:
 		await _phase("lamps")
 	if model_lod_enabled:
 		for pose in source.read_vehicles():
-			if pose.kind not in ["car", "wagon", "bus"]: continue
+			if pose.kind not in ["car", "wagon", "bus", RoadKind.TRUCK]: continue
 			for lod in 3:
 				model_lod.mesh(pose.kind, pose.color, lod)
 				await yield_if_due()
@@ -1721,7 +1727,7 @@ func _batch_boxes(transforms: Array[Transform3D], size: Vector3, color: Color) -
 
 
 func _vehicle(car: State.VehiclePose) -> Node3D:
-	if car.kind in ["car", "bus"]: return actors.road_vehicle(self, car)
+	if car.kind in RoadKind.ALL: return actors.road_vehicle(self, car)
 	var model := Node3D.new()
 	vehicle_root.add_child(model)
 	var loco: bool = car.kind == "locomotive"
@@ -1939,14 +1945,14 @@ func sync(delta := 0.0) -> void:
 		live[pose.id] = true
 		_live_poses[pose.id] = pose
 		if not models.has(pose.id):
-			models[pose.id] = model_lod.vehicle(pose.kind, pose.color) if model_lod_enabled and pose.kind in ["car", "wagon", "bus"] else _shared_model(vehicle_root, "vehicle", pose.kind, pose.color, func(color: Color):
+			models[pose.id] = model_lod.vehicle(pose.kind, pose.color) if model_lod_enabled and pose.kind in ["car", "wagon", "bus", RoadKind.TRUCK] else _shared_model(vehicle_root, "snow_truck" if pose.kind == RoadKind.TRUCK and season == "winter" else "vehicle", pose.kind, pose.color, func(color: Color):
 				var look := State.VehiclePose.new()
 				look.kind = pose.kind
 				look.color = color
 				return _vehicle(look))
 			models[pose.id].set_meta("kind", pose.kind)
 			_apply_subject()
-		if pose.kind == "car" or pose.kind == "bus": actors.road_lamps(self, models[pose.id], pose)
+		if pose.kind in RoadKind.ALL: actors.road_lamps(self, models[pose.id], pose)
 		var key: PoseKey = _pose_keys.get(pose.id)
 		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
 				and key.support_road == pose.support_road and key.support_offset == pose.support_offset:
@@ -1962,7 +1968,7 @@ func sync(delta := 0.0) -> void:
 		key.support_road = pose.support_road
 		key.support_offset = pose.support_offset
 		models[pose.id].transform = pose_frame(pose)
-		if not forest_index.is_empty() and pose.kind in ["car", "bus"]:
+		if not forest_index.is_empty() and pose.kind in RoadKind.ALL:
 			models[pose.id].transform = ForestRoad.shake(forest_index, models[pose.id].transform, SCALE)
 	for id in models.keys():
 		if not live.has(id):
@@ -2044,6 +2050,7 @@ static func detail_range_for(distance: float) -> float:
 
 ## Height of a passenger above the ground for each vehicle kind.
 static func _seat_height(kind: String) -> float:
+	if kind == RoadKind.TRUCK: return Actors.BED_HEIGHT
 	return 0.38 if kind == "bus" else (0.105 if kind == "car" else 0.63)
 
 
@@ -2827,6 +2834,7 @@ func _sync_payloads() -> void:
 				if walk_corr > 0.0:
 					frame.origin.y = maxf(frame.origin.y - walk_corr, pose.height)
 			var factor: float = absf(pose.transform.get_scale().x) * (look.car_scale if in_car else 1.0)
+			if owner != null and owner.get_meta("kind") == RoadKind.TRUCK: factor = 0.70
 			model.transform = frame.scaled_local(Vector3.ONE * factor)
 			# Passengers in a car are seen through its transparent windows, near enough for the glass.
 			model.visible = not in_car or owner_glass

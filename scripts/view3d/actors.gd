@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Toy actors built only from WorldState poses.
 var view
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
@@ -24,17 +25,19 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	view = renderer
 	var model := Node3D.new()
 	view.vehicle_root.add_child(model)
-	var bus: bool = pose.kind == "bus"
-	var length := 1.16 if bus else 0.65
+	var long_body: bool = pose.kind in RoadKind.LONG
+	var length := 1.16 if long_body else 0.65
 	var color: Color = pose.color
 	view.box(model, Vector3(length, 0.12, 0.48), Vector3(0, 0.18, 0), color.darkened(0.25))
 	for x in [-length * 0.32, length * 0.32]:
 		for z in [-0.23, 0.23]:
 			var wheel = view.cylinder(model, 0.11, 0.07, Vector3(x, 0.13, z), Color("444d4b"))
 			wheel.rotation.x = PI * 0.5
-			if bus: wheel.mesh.radial_segments = [12, 8, 4][lod]
+			if long_body: wheel.mesh.radial_segments = [12, 8, 4][lod]
 	view.box(model, Vector3(length, 0.22, 0.49), Vector3(0, 0.35, 0), color)
-	if bus:
+	if pose.kind == RoadKind.TRUCK:
+		_flatbed(model, color, lod)
+	elif pose.kind == "bus":
 		view.box(model, Vector3(length, 0.1, 0.52), Vector3(0, 0.95, 0), color)
 		for x in ([-0.53, -0.2, 0.2, 0.53] if lod == 0 else [-0.53, 0.53]):
 			for z in [-0.23, 0.23]: view.box(model, Vector3(0.045, 0.5, 0.04), Vector3(x, 0.68, z), color)
@@ -47,6 +50,38 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 		view.box(model, Vector3(0.025, 0.075, 0.1), Vector3(length * 0.5 + 0.01, 0.37, z), Color("fff1c0"))
 		view.box(model, Vector3(0.025, 0.07, 0.09), Vector3(-length * 0.5 - 0.01, 0.36, z), Color("cf6153"))
 	return model
+
+
+## Shared road chassis, wheels and lamps above. A low wooden deck behind
+## the cab leaves both live Cargo models readable from the chase camera.
+const BED_HEIGHT := 0.48
+
+
+func _flatbed(model: Node3D, color: Color, lod: int) -> void:
+	var trim := color.darkened(0.25)
+	view.box(model, Vector3(0.71, 0.03, 0.46), Vector3(-0.21, BED_HEIGHT - 0.015, 0), Color("ce9b68"))
+	for side in [-1, 1]:
+		view.box(model, Vector3(0.74, 0.095, 0.03), Vector3(-0.21, 0.505, side * 0.23), trim)
+		if lod == 0:
+			for x in [-0.55, -0.21, 0.13]:
+				view.box(model, Vector3(0.035, 0.15, 0.04), Vector3(x, 0.49, side * 0.23), color)
+	view.box(model, Vector3(0.04, 0.11, 0.47), Vector3(-0.56, 0.51, 0), color)
+	view.box(model, Vector3(0.41, 0.12, 0.48), Vector3(0.37, 0.51, 0), color)
+	view.box(model, Vector3(0.31, 0.24, 0.43), Vector3(0.33, 0.68, 0), Color("88b6c4"))
+	view.box(model, Vector3(0.35, 0.07, 0.49), Vector3(0.33, 0.835, 0), color)
+	if view.season == "winter":
+		view.box(model, Vector3(0.34, 0.055, 0.47), Vector3(0.33, 0.895, 0), Color("f5fcff"))
+	if lod == 2: return
+	for x in [0.19, 0.46]:
+		for z in [-0.21, 0.21]:
+			view.box(model, Vector3(0.045, 0.25, 0.045), Vector3(x, 0.68, z), color)
+	view.box(model, Vector3(0.035, 0.115, 0.23), Vector3(0.58, 0.415, 0), Color("475c63"))
+	if lod == 0:
+		for y in [0.39, 0.435]:
+			view.box(model, Vector3(0.025, 0.018, 0.19), Vector3(0.59, y, 0), Color("c2d5ce"))
+		for z in [-0.13, 0.0, 0.13]:
+			view.box(model, Vector3(0.68, 0.005, 0.01), Vector3(-0.21, BED_HEIGHT, z), Color("ad794d"))
+
 
 func payload(renderer, pose) -> Node3D:
 	view = renderer
@@ -140,9 +175,8 @@ func lamp_layers(model: Node3D, layers: int) -> void:
 ## still tens of pixels long and a lamp a few, and only waiting cars have them lit.
 ## Left of the driver is -Z, as -Y in 2D.
 func _build_lamps(model: Node3D, kind: String) -> Node3D:
-	var bus := kind == "bus"
-	var look := "%s:%s" % ["bus" if bus else "car", model.has_meta("lod_level")]
-	if not _lamp_looks.has(look): _lamp_looks[look] = _baked_lamps(model, kind) if model.has_meta("lod_level") else LAMP_LOOKS[look]
+	var look := "%s:%s" % ["bus" if kind in RoadKind.LONG else "car", model.has_meta("lod_level") and kind != RoadKind.TRUCK]
+	if not _lamp_looks.has(look): _lamp_looks[look] = LAMP_LOOKS[look] if LAMP_LOOKS.has(look) else _baked_lamps(model, kind)
 	var size: Dictionary = _lamp_looks[look]
 	if not _lamp_meshes.has(look):
 		var meshes: Array = []

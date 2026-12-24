@@ -1476,7 +1476,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 		_pending_sign = true
 		if _tool == Toolbar.Action.TRAFFIC_LIGHT: _update_traffic_light_preview(world_pos)
 		return
-	if _tool in [Toolbar.Action.CAR, Toolbar.Action.BUS]:
+	if _tool in Toolbar.ROAD_VEHICLES:
 		_pressed_car = _road_car_at(world_pos)
 		_placing_car = _pressed_car == null
 		if _placing_car: _update_placement_preview(world_pos)
@@ -2680,7 +2680,9 @@ func _road_car_at(point: Vector2) -> Node2D:
 	var best := INF
 	for car in _cars:
 		var distance: float = car.position.distance_to(point)
-		if distance < best and distance < _screen_radius(24) + car.body_half_length() - RoadCar.HALF_LENGTH:
+		var hit: bool = distance < _screen_radius(24) + car.body_half_length() - RoadCar.HALF_LENGTH
+		if car.kind == RoadKind.TRUCK: hit = hit or Rect2(-29, -13, 58, 26).has_point(car.to_local(point))
+		if distance < best and hit:
 			best = distance
 			nearest = car
 	return nearest
@@ -2695,7 +2697,7 @@ func _place_car(point: Vector2) -> void:
 		return
 	var at: Dictionary = plan.destination
 	var car := RoadCar.new()
-	car.kind = "bus" if _tool == Toolbar.Action.BUS else "car"
+	car.kind = Toolbar.ROAD_VEHICLES.get(_tool, "car")
 	car.world = self
 	car.color = TRAIN_COLORS[_cars.size() % TRAIN_COLORS.size()]
 	car.road = at.road
@@ -5734,6 +5736,8 @@ func _apply_environment() -> void:
 	_toolbar.set_real_now_active(is_real_now_active())
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
 	for item in _cargo: item.queue_redraw()
+	for car in _cars:
+		if car.kind == RoadKind.TRUCK: car.queue_redraw()
 	_toolbar.set_weather(_weather)
 	_weather_effects.set_weather(_weather)
 	_apply_appearance()
@@ -7632,9 +7636,10 @@ func _train_placement(point: Vector2, keep_node := false) -> Dictionary:
 
 func _car_placement(point: Vector2) -> Dictionary:
 	var prototype: Node2D
-	if _tool == Toolbar.Action.BUS:
+	var kind: String = Toolbar.ROAD_VEHICLES.get(_tool, "car")
+	if kind in RoadKind.LONG:
 		prototype = RoadCar.new()
-		prototype.kind = "bus"
+		prototype.kind = kind
 		prototype.position = point
 	var at: Dictionary = _traffic.place(point, _screen_radius(48), prototype)
 	if prototype != null: prototype.free()
@@ -7649,8 +7654,8 @@ func _update_placement_preview(point: Vector2) -> void:
 	_placement_refresh = 0.0
 	if _tool == Toolbar.Action.TRAIN:
 		_placement_preview.present("train", _train_placement(point), TRAIN_COLORS[_color_i % TRAIN_COLORS.size()])
-	elif _tool in [Toolbar.Action.CAR, Toolbar.Action.BUS]:
-		_placement_preview.present("bus" if _tool == Toolbar.Action.BUS else "car", _car_placement(point), TRAIN_COLORS[_cars.size() % TRAIN_COLORS.size()])
+	elif _tool in Toolbar.ROAD_VEHICLES:
+		_placement_preview.present(Toolbar.ROAD_VEHICLES.get(_tool, "car"), _car_placement(point), TRAIN_COLORS[_cars.size() % TRAIN_COLORS.size()])
 	elif _tool == Toolbar.Action.BOAT:
 		_placement_preview.present("boat", _boat_placement(point), Color.WHITE)
 	elif _tool == Toolbar.Action.POND:

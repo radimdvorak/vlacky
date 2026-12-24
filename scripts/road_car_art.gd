@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Elevated top view, shared by the toy and its menu miniature; front is +X.
 const BODY_BOUNDS := Rect2(-16, -9, 32, 19)
 
@@ -26,6 +27,38 @@ static func draw_car(canvas, color: Color, braking := false, lights := false, be
 		if braking: draw_brake_lamp(canvas, Vector2(-15, y), 1.0)
 		else: canvas.draw_line(Vector2(-15, y - 1), Vector2(-15, y + 1), Color("ed5149") if lights else Color("a75944"), 2, true)
 	if lights and beams: draw_beams(canvas)
+
+
+static func draw_truck(canvas, color: Color, winter := false, braking := false, lights := false) -> void:
+	box(canvas, Rect2(-27, -8, 58, 24), Color(0, 0, 0, 0.16), 5)
+	for x in [-19, 19]:
+		for y in [-13, 9]: box(canvas, Rect2(x - 5, y, 10, 4), Color("414d50"), 2)
+	var trim := color.darkened(0.25)
+	box(canvas, Rect2(-29, -12, 58, 24), trim, 4)
+	# Planked bed and low painted rails. Real crates draw as children.
+	box(canvas, Rect2(-27, -10, 34, 20), Color("ce9b68"), 1)
+	for y in [-5, 0, 5]:
+		canvas.draw_line(Vector2(-27, y), Vector2(7, y), Color("ad794d"), 1, true)
+	for y in [-12, 9]:
+		box(canvas, Rect2(-29, y, 37, 3), color.lightened(0.15), 1)
+		for x in [-27, -11, 5]: box(canvas, Rect2(x, y, 2, 3), trim, 1)
+	box(canvas, Rect2(8, -12, 21, 23), color, 4)
+	box(canvas, Rect2(10, -11, 15, 20), Color("426373"), 3)
+	box(canvas, Rect2(9, -9, 12, 16), color.lightened(0.2), 3)
+	canvas.draw_line(Vector2(23, -8), Vector2(23, 3), Color("adcfd4"), 2, true)
+	if winter: box(canvas, Rect2(9, -9, 12, 15), Color("f5fcff"), 3)
+	for y in [-8, 8]:
+		box(canvas, Rect2(26, y - 2, 3, 4), Color("fff0bc"), 1)
+		if braking: draw_brake_lamp(canvas, Vector2(-28, y), 1.0)
+		else: box(canvas, Rect2(-29, y - 2, 2, 4), Color("ff5345") if lights else Color("ac4733"), 1)
+
+
+static func draw_truck_icon(canvas, color: Color) -> void:
+	draw_truck(canvas, color)
+	for x in RoadKind.BED_SLOTS:
+		box(canvas, Rect2(x - 7, -7, 14, 14), Color("f2ce86"), 2)
+		for side in [-1, 1]:
+			canvas.draw_line(Vector2(x - 5, -5 * side), Vector2(x + 5, 5 * side), Color("af773e"), 2, true)
 
 
 ## A lit brake lamp readable in daylight: a bright red block with a soft red glow

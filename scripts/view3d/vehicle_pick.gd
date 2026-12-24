@@ -1,4 +1,5 @@
 extends RefCounted
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## Physics-free picking of the displayed meshes, only when a tap ends.
 
 ## Capture cheap transforms on press, not triangle hits: a moving car must
@@ -47,7 +48,7 @@ static func pick(view, screen: Vector2, snapshot: Dictionary = {}) -> int:
 		else: distance = _hit(view.models[pose.id], origin, direction, nearest, shift)
 		if distance >= nearest: continue
 		nearest = distance
-		selected = pose.id if pose.kind in ["locomotive", "car", "bus"] else 0
+		selected = pose.id if pose.kind in ["locomotive", "car", "bus", RoadKind.TRUCK] else 0
 		if pose.kind == "wagon" and pose.owner_id != 0:
 			for head in poses:
 				if head.kind == "locomotive" and head.owner_id == pose.owner_id: selected = head.id

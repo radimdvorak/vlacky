@@ -1,4 +1,5 @@
 extends Control
+const RoadKind := preload("res://scripts/road_kind.gd")
 ## One lightweight popover over the 3D picture; thumbnails reuse the 2D toys.
 ## Touch is owned explicitly because the game disables emulated mouse input.
 const Icons := preload("res://scripts/ui/icons.gd")
@@ -8,7 +9,7 @@ const BoatArt := preload("res://scripts/boat_art.gd")
 const CharacterArt := preload("res://scripts/character_art.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 ## Vehicles the picker offers; every other non-crate payload is a figure.
-const VEHICLE_KINDS := ["car", "bus", "locomotive", "boat", "wagon"]
+const VEHICLE_KINDS := ["car", "bus", RoadKind.TRUCK, "locomotive", "boat", "wagon"]
 const FIGURE_NAMES := {"person": "Postavička", "cat": "Kočka", "dog": "Pes", "turtle": "Želva", "deer": "Srna", "rabbit": "Králík", "snowman": "Sněhošlápek"}
 signal toggle_requested
 signal selected(vehicle_id: int)
@@ -93,8 +94,8 @@ func _ready() -> void:
 
 
 func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> void:
-	var vehicles := poses.filter(func(pose): return pose.kind in ["car", "bus", "locomotive", "boat"])
-	var rank := {"car": 0, "bus": 1, "locomotive": 2, "boat": 3}
+	var vehicles := poses.filter(func(pose): return pose.kind in ["car", "bus", RoadKind.TRUCK, "locomotive", "boat"])
+	var rank := {"car": 0, "bus": 1, RoadKind.TRUCK: 2, "locomotive": 3, "boat": 4}
 	vehicles.sort_custom(func(a, b): return a.id < b.id if a.kind == b.kind else rank[a.kind] < rank[b.kind])
 	# Figures follow the vehicles and boats, grouped by kind so the row stays calm.
 	var figures := poses.filter(func(pose): return _is_figure(pose))
@@ -123,7 +124,7 @@ func sync(poses: Array, subject: int, dark_theme: bool, christmas := false) -> v
 			button.figure_look = PersonLookAssign.display_look(int(pose.get("look")) if _is_figure(pose) else 0)
 			button.figure_christmas = christmas
 			button.is_figure = _is_figure(pose)
-			button.tooltip_text = FIGURE_NAMES.get(pose.kind, "Postavička") if button.is_figure else {"car": "Auto", "bus": "Autobus", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
+			button.tooltip_text = FIGURE_NAMES.get(pose.kind, "Postavička") if button.is_figure else {"car": "Auto", "bus": "Autobus", RoadKind.TRUCK: "Náklaďák", "locomotive": "Lokomotiva", "boat": "Plachetnice"}[pose.kind]
 			button.pressed.connect(_choose.bind(pose.id))
 			_grid.add_child(button)
 			_buttons[pose.id] = button
@@ -452,6 +453,7 @@ class ToyButton extends Button:
 					draw_set_transform(center, 0, Vector2.ONE * unit * 1.5)
 					CarArt.draw_car(self, vehicle_color)
 				"bus": BusArt.draw_bus(self, vehicle_color)
+				RoadKind.TRUCK: CarArt.draw_truck_icon(self, vehicle_color)
 				"locomotive": Icons.draw_icon(self, Icons.TRAIN, Rect2(-29, -20, 58, 40), vehicle_color)
 				"boat":
 					# The hull is about BoatArt.LENGTH map units long; the thumbnail keeps it inside the plate.
