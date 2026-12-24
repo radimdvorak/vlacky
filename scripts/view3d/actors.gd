@@ -24,33 +24,24 @@ func sphere(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshIns
 
 func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	view = renderer
-	if pose.kind == RoadKind.TRUCK:
-		# The flatbed truck is built by the rounded-toy road vehicle builder;
-		# the bus keeps the shared boxes below until its own step.
-		var truck := Node3D.new()
-		view.vehicle_root.add_child(truck)
-		RoadVehicleModels.new(view).build_truck(truck, pose.color, lod)
-		return truck
 	var model := Node3D.new()
 	view.vehicle_root.add_child(model)
-	var long_body: bool = pose.kind in RoadKind.LONG
-	var length := 1.16 if long_body else 0.65
 	var color: Color = pose.color
+	if pose.kind in RoadKind.LONG:
+		# The truck and the bus are rounded wooden toys from their own builder.
+		var builder := RoadVehicleModels.new(view)
+		if pose.kind == RoadKind.TRUCK: builder.build_truck(model, color, lod)
+		else: builder.build_bus(model, color, lod)
+		return model
+	var length := 0.65
 	view.box(model, Vector3(length, 0.12, 0.48), Vector3(0, 0.18, 0), color.darkened(0.25))
 	for x in [-length * 0.32, length * 0.32]:
 		for z in [-0.23, 0.23]:
 			var wheel = view.cylinder(model, 0.11, 0.07, Vector3(x, 0.13, z), Color("444d4b"))
 			wheel.rotation.x = PI * 0.5
-			if long_body: wheel.mesh.radial_segments = [12, 8, 4][lod]
 	view.box(model, Vector3(length, 0.22, 0.49), Vector3(0, 0.35, 0), color)
-	if pose.kind == "bus":
-		view.box(model, Vector3(length, 0.1, 0.52), Vector3(0, 0.95, 0), color)
-		for x in ([-0.53, -0.2, 0.2, 0.53] if lod == 0 else [-0.53, 0.53]):
-			for z in [-0.23, 0.23]: view.box(model, Vector3(0.045, 0.5, 0.04), Vector3(x, 0.68, z), color)
-		view.box(model, Vector3(0.03, 0.37, 0.42), Vector3(length * 0.5, 0.7, 0), Color("8fb8c4"))
-	else:
-		view.box(model, Vector3(length * 0.56, 0.28, 0.4), Vector3(-0.035, 0.58, 0), Color("8fb8c4"))
-		view.box(model, Vector3(length * 0.61, 0.055, 0.45), Vector3(-0.035, 0.75, 0), color)
+	view.box(model, Vector3(length * 0.56, 0.28, 0.4), Vector3(-0.035, 0.58, 0), Color("8fb8c4"))
+	view.box(model, Vector3(length * 0.61, 0.055, 0.45), Vector3(-0.035, 0.75, 0), color)
 	for z in [-0.17, 0.17]:
 		if lod == 2: continue
 		view.box(model, Vector3(0.025, 0.075, 0.1), Vector3(length * 0.5 + 0.01, 0.37, z), Color("fff1c0"))
@@ -136,8 +127,8 @@ const LAMP_LOOKS := {
 	"truck:false": {"rear": -0.58, "front": 0.58, "brake_y": 0.38, "brake_z": 0.17, "brake": Vector3(0.06, 0.13, 0.11), "blink_y": 0.45, "side": 0.245, "blink": 0.1},
 	# The bus LOD look was derived from its baked outline (_baked_lamps):
 	# body box X -0.58..0.595, Y 0.02..1.0, Z +-0.265 at shares 0.3/0.36.
-	# Frozen here (measured on the pre-remodel bus) so the coming bus
-	# remodel cannot move its lamps either.
+	# Frozen here (measured on the pre-remodel bus), so the rounded bus
+	# keeps its lamps where they were.
 	"bus:true": {"rear": -0.58, "front": 0.595, "brake_y": 0.314, "brake_z": 0.190800011158, "brake": Vector3(0.0752840936, 0.1279829592, 0.1053977311), "blink_y": 0.3728, "side": 0.265000015497, "blink": 0.0978693217},
 }
 ## On the baked LOD models the lamps follow the model's own outline (its coarsest

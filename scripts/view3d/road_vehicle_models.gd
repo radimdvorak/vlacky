@@ -1,16 +1,47 @@
 extends RefCounted
-## Rounded wooden-toy builders for the long road vehicles (truck now, bus
-## next). Bodies are painted beechwood toys: bevelled matte boxes, a cab
-## extruded from its side profile with a bevelled perimeter, round
-## headlights and dark wheel arches. Colours are only the player colour,
-## its darkened(0.25) trim and fixed colours, so world_view._recoloured
-## keeps one shared template per vehicle kind.
+## Rounded wooden-toy builders for the long road vehicles (truck and bus).
+## Bodies are painted beechwood toys: one side profile with cut-out wheel
+## arches, extruded across the vehicle with an elliptical fillet, so nose,
+## tail and roof are pillowy and shade without seams.
+##
+## All geometry goes through `_tri`, which orders every triangle to be
+## front-facing (clockwise from outside, so its cross product points inward)
+## against its outward normals. That matters here: the shared vertex material
+## has CULL_DISABLED and Godot flips the normal of a back-facing triangle,
+## which turns a wrongly wound face dark and gives it shadow acne.
+##
+## Only the player colour, its darkened(0.25) trim and fixed colours are
+## used, so world_view._recoloured keeps one shared template per kind.
 ## Fixed anchors (model units, +X front): body X +-0.58, lamps to +-0.595,
-## Z +-0.265 including mirrors, truck top 0.87 (winter snow 0.92), wheels
-## radius 0.11 at X +-0.371, Y 0.13, Z +-0.23, deck top (BED_HEIGHT) 0.48
-## with both crate footprints clear above it and rails at most 0.57.
+## Z +-0.265 including mirrors, truck top 0.87 (winter snow 0.92), bus top
+## 1.0, wheels radius 0.11 at X +-0.371, Y 0.13, Z +-0.23, truck deck 0.48
+## with both crate footprints clear above it and rails at most 0.57, bus
+## floor 0.38 with seats at X +-0.24 behind open window bays.
 const BED_HEIGHT := 0.48
+const AXLE_X := 0.371
+const AXLE_Y := 0.13
+const ARCH_RADIUS := 0.14
+## Half width of the painted bodies; trim and hubcaps reach Z +-0.265.
+const HALF := 0.245
+const FLOOR := 0.38
+const DARK := Color("333d3a")
+const TYRE := Color("444d4b")
+const CREAM := Color("eee7cb")
+const FRAME := Color("3a4a52")
+const GLASS := Color("88b6c4")
+const WOOD := Color("ce9b68")
+const GROOVE := Color("ad794d")
+const LIGHT := Color("fff1c0")
+const TAIL := Color("cf6153")
+const SNOW := Color("f5fcff")
+## Cosine of the sharpest turn that is still shaded as one smooth surface.
+const CREASE := 0.62
+## Body edges up to this deep are a single bevel.
+const CRISP := 0.012
 var view
+var _lod := 0
+## Triangles collected per colour until `_flush`: [vertices, normals].
+var _batches: Dictionary = {}
 
 
 func _init(renderer = null) -> void:
@@ -21,284 +52,617 @@ func _season_winter() -> bool:
 	return view != null and String(view.get("season")) == "winter"
 
 
-## A box with rounded edges and corners (the detail_models._box mapping,
-## with a configurable radius and grid density). steps=1 is a chamfered
-## box for the coarsest LOD.
-func _rounded_box(parent: Node3D, centre: Vector3, size: Vector3, color: Color, radius: float, steps: int) -> MeshInstance3D:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+# --- Mesh building blocks -------------------------------------------------
+
+func _tri(color: Color, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vector3, nc: Vector3) -> void:
+	var cross := (b - a).cross(c - a)
+	if cross.length_squared() < 1e-14: return
+	if not _batches.has(color): _batches[color] = [PackedVector3Array(), PackedVector3Array()]
+	var batch: Array = _batches[color]
+	var inward := cross.dot(na + nb + nc) < 0.0
+	batch[0].append_array([a, b, c] if inward else [a, c, b])
+	batch[1].append_array([na, nb, nc] if inward else [na, nc, nb])
+
+
+func _quad(color: Color, points: Array, normals: Array) -> void:
+	_tri(color, points[0], points[1], points[2], normals[0], normals[1], normals[2])
+	_tri(color, points[0], points[2], points[3], normals[0], normals[2], normals[3])
+
+
+## One MeshInstance3D per colour; `pack_meshes` merges them with the wheels.
+func _flush(parent: Node3D) -> void:
+	for color in _batches:
+		var surface := SurfaceTool.new()
+		surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var batch: Array = _batches[color]
+		for i in batch[0].size():
+			surface.set_normal(batch[1][i])
+			surface.add_vertex(batch[0][i])
+		surface.index()
+		var node := MeshInstance3D.new()
+		node.mesh = surface.commit()
+		node.material_override = view.material(color)
+		parent.add_child(node)
+	_batches.clear()
+
+
+## A box with one bevel. Normals stay flat on the faces and turn only over the
+## bevel, which reads as a rounded edge for 44 triangles. Slivers and the far
+## levels skip the bevel (12 triangles).
+func _soft_box(centre: Vector3, size: Vector3, bevel: float, color: Color) -> void:
 	var half := size * 0.5
-	radius = minf(radius, minf(size.x, minf(size.y, size.z)) * 0.45)
-	var inner := half - Vector3.ONE * radius
+	if _lod > 0: bevel = 0.0
+	bevel = minf(bevel, minf(half.x, minf(half.y, half.z)) * 0.9)
+	var inner := half - Vector3.ONE * bevel
+	# The corner of the face along `axis` in the octant `signs`.
+	var at := func(axis: int, signs: Vector3) -> Vector3:
+		var point := inner * signs
+		point[axis] = half[axis] * signs[axis]
+		return centre + point
 	for axis in 3:
 		var u := (axis + 1) % 3
 		var v := (axis + 2) % 3
-		for side in [-1, 1]:
-			for row in steps:
-				for column in steps:
-					var points: Array[Vector3] = []
-					for offset in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
-						var point := Vector3.ZERO
-						point[axis] = half[axis] * side
-						point[u] = lerpf(-half[u], half[u], (column + offset.x) / steps)
-						point[v] = lerpf(-half[v], half[v], (row + offset.y) / steps)
-						points.append(point)
-					for index in ([0, 2, 1, 0, 3, 2] if side > 0 else [0, 1, 2, 0, 2, 3]):
-						var point: Vector3 = points[index]
-						var closest := point.clamp(-inner, inner)
-						var normal := (point - closest).normalized()
-						surface.set_normal(normal)
-						surface.add_vertex(closest + normal * radius)
-	var node := MeshInstance3D.new()
-	node.mesh = surface.commit()
-	node.position = centre
-	node.material_override = view.material(color)
-	parent.add_child(node)
-	return node
+		for side in [-1.0, 1.0]:
+			var normal := Vector3.ZERO
+			normal[axis] = side
+			var face: Array = []
+			for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var signs := Vector3.ZERO
+				signs[axis] = side
+				signs[u] = corner.x
+				signs[v] = corner.y
+				face.append(at.call(axis, signs))
+			_quad(color, face, [normal, normal, normal, normal])
+			if bevel <= 0.0: continue
+			# The four bevels along `v`, between the faces of `axis` and `u`.
+			for other in [-1.0, 1.0]:
+				var turned := Vector3.ZERO
+				turned[u] = other
+				var low := normal + turned
+				var high := low
+				low[v] = -1.0
+				high[v] = 1.0
+				_quad(color, [at.call(axis, low), at.call(axis, high), at.call(u, high), at.call(u, low)], [normal, normal, turned, turned])
+	if bevel <= 0.0: return
+	for x in [-1.0, 1.0]:
+		for y in [-1.0, 1.0]:
+			for z in [-1.0, 1.0]:
+				var signs := Vector3(x, y, z)
+				_tri(color, at.call(0, signs), at.call(1, signs), at.call(2, signs), Vector3(x, 0, 0), Vector3(0, y, 0), Vector3(0, 0, z))
 
 
-func _box(parent: Node3D, centre: Vector3, size: Vector3, color: Color) -> MeshInstance3D:
-	return view.box(parent, size, centre, color)
+## A turned (lathe) shape around `axis`: `profile` lists (radius, height) from
+## the outer edge to the middle, facing along +axis.
+func _lathe(centre: Vector3, axis: Vector3, profile: Array, segments: int, color: Color) -> void:
+	# Starts at the top like a CylinderMesh laid on its side, so a turned tyre
+	# shoulder meets its tyre vertex to vertex. The axis is horizontal.
+	var u := Vector3.UP
+	var v := axis.cross(u)
+	var slopes: Array[Vector2] = []
+	for i in profile.size() - 1:
+		var step: Vector2 = profile[i + 1] - profile[i]
+		slopes.append(Vector2(step.y, -step.x).normalized())
+	for i in slopes.size():
+		var start := slopes[i]
+		var end := slopes[i]
+		if i > 0 and slopes[i].dot(slopes[i - 1]) > CREASE: start = (slopes[i] + slopes[i - 1]).normalized()
+		if i + 1 < slopes.size() and slopes[i].dot(slopes[i + 1]) > CREASE: end = (slopes[i] + slopes[i + 1]).normalized()
+		if profile[i + 1].x < 0.0001: end = Vector2(0, 1)
+		for s in segments:
+			var points: Array = []
+			var normals: Array = []
+			for corner in [[s, 0], [s + 1, 0], [s + 1, 1], [s, 1]]:
+				var angle: float = TAU * corner[0] / segments
+				var radial := u * cos(angle) + v * sin(angle)
+				var ring: Vector2 = profile[i + corner[1]]
+				var slope: Vector2 = start if corner[1] == 0 else end
+				points.append(centre + radial * ring.x + axis * ring.y)
+				normals.append((radial * slope.x + axis * slope.y).normalized())
+			_quad(color, points, normals)
 
 
-func _cylinder(parent: Node3D, centre: Vector3, radius: float, height: float, segments: int, color: Color, rotation: Vector3) -> MeshInstance3D:
-	var node: MeshInstance3D = view.cylinder(parent, radius, height, centre, color)
-	node.mesh.radial_segments = segments
-	node.rotation = rotation
-	return node
+## A skin over parallel rows of points (all the same length), smooth except at
+## sharp turns. `up` is an outward direction at the middle of row `up_row`.
+func _skin(rows: Array, closed: bool, color: Color, up_row: int, up: Vector3) -> void:
+	var count: int = rows[0].size()
+	var last := count if closed else count - 1
+	var along := func(row: int, i: int, segment: int) -> Vector3:
+		var line: PackedVector3Array = rows[row]
+		var own := (line[(segment + 1) % count] - line[segment]).normalized()
+		var other := segment - 1 if i == segment else segment + 1
+		if closed: other = posmod(other, count)
+		elif other < 0 or other >= last: return own
+		var next := (line[(other + 1) % count] - line[other]).normalized()
+		return (own + next).normalized() if own.dot(next) > CREASE else own
+	var across := func(row: int, i: int, band: int) -> Vector3:
+		var own: Vector3 = (rows[band + 1][i] - rows[band][i]).normalized()
+		var other := band - 1 if row == band else band + 1
+		if other < 0 or other >= rows.size() - 1: return own
+		var next: Vector3 = (rows[other + 1][i] - rows[other][i]).normalized()
+		return (own + next).normalized() if own.dot(next) > CREASE else own
+	var middle := last / 2
+	var up_band := mini(up_row, rows.size() - 2)
+	var way := 1.0 if along.call(up_row, middle, middle).cross(across.call(up_row, middle, up_band)).dot(up) > 0.0 else -1.0
+	for band in rows.size() - 1:
+		for segment in last:
+			var next := (segment + 1) % count
+			var points: Array = []
+			var normals: Array = []
+			for corner in [[band, segment, segment], [band, next, segment + 1], [band + 1, next, segment + 1], [band + 1, segment, segment]]:
+				points.append(rows[corner[0]][corner[1]])
+				normals.append(way * along.call(corner[0], corner[2], segment).cross(across.call(corner[0], corner[1], band)).normalized())
+			_quad(color, points, normals)
 
 
-func _signed_area(profile: PackedVector2Array) -> float:
-	var area := 0.0
-	for i in profile.size():
-		var a := profile[i]
-		var b := profile[(i + 1) % profile.size()]
-		area += a.x * b.y - b.x * a.y
-	return area * 0.5
+# --- Profiles -------------------------------------------------------------
+
+## Rounds a polygon: every entry is [x, y, reach, ...], where `reach` is how far
+## along both edges the corner is cut. Further values are copied to its points;
+## a body's inset and depth blend towards those of a neighbouring sharp point.
+func _rounded(corners: Array, quality: int) -> Array:
+	var result: Array = []
+	for i in corners.size():
+		var entry: Array = corners[i]
+		var at := Vector2(entry[0], entry[1])
+		if entry[2] <= 0.0:
+			result.append([at] + entry.slice(3))
+			continue
+		var before: Array = corners[i - 1]
+		var after: Array = corners[(i + 1) % corners.size()]
+		var start: Vector2 = at.move_toward(Vector2(before[0], before[1]), entry[2])
+		var end: Vector2 = at.move_toward(Vector2(after[0], after[1]), entry[2])
+		# A true arc: its even radius leaves the most room for the inset.
+		var turn := (at - start).angle_to(end - at)
+		var centre := start + (at - start).orthogonal() * (-1.0 / tan(turn * 0.5))
+		var steps := maxi(1, ceili(absf(turn) / (PI * 0.5) * quality - 0.01))
+		if entry[2] > 0.08: steps = quality  # A wide shallow crown would show its few facets.
+		for step in steps + 1:
+			var t := float(step) / steps
+			var point: Array = [centre + (start - centre).rotated(turn * t)] + entry.slice(3)
+			for value in ([1, 2] if point.size() > 2 else []):
+				var first: float = before[value + 2] if before[2] <= 0.0 else entry[value + 2]
+				var second: float = after[value + 2] if after[2] <= 0.0 else entry[value + 2]
+				point[value] = lerpf(lerpf(first, entry[value + 2], t), lerpf(entry[value + 2], second, t), t)
+			result.append(point)
+	return result
 
 
-## Extrudes a (possibly concave) XY side profile along Z. Caps are
-## triangulated with Geometry2D.triangulate_polygon (never a fan); with a
-## bevel, the outer layers shrink toward the profile interior so the
-## perimeter catches a soft wooden highlight. Wall normals are smoothed
-## along the profile, cap normals stay flat.
-func _extrude(parent: Node3D, profile: PackedVector2Array, width: float, bevel: float, color: Color, z_centre := 0.0) -> MeshInstance3D:
-	var full := profile.duplicate()
-	if _signed_area(full) < 0.0:
-		full.reverse()
-	var inset := full.duplicate()
-	if bevel > 0.0001:
-		for i in full.size():
-			var a := full[(i + full.size() - 1) % full.size()]
-			var b := full[i]
-			var c := full[(i + 1) % full.size()]
-			var n_prev := Vector2(b.y - a.y, a.x - b.x).normalized()
-			var n_next := Vector2(c.y - b.y, b.x - c.x).normalized()
-			var miter := (n_prev + n_next)
-			if miter.length() < 0.001:
-				miter = n_prev
-			else:
-				miter = miter.normalized()
-			var reach := bevel / maxf(0.35, miter.dot(n_prev))
-			inset[i] = b - miter * reach
-	var half := width * 0.5
+func _outline(corners: Array, reach: float, quality: int) -> PackedVector2Array:
+	var entries: Array = []
+	for corner in corners: entries.append([corner[0], corner[1], reach])
+	var result := PackedVector2Array()
+	for point in _rounded(entries, quality): result.append(point[0])
+	return result
+
+
+func _rect(x0: float, x1: float, y0: float, y1: float, reach: float, quality: int) -> PackedVector2Array:
+	return _outline([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], reach, quality)
+
+
+## Moves a counter-clockwise outline outward (or inward for a negative reach).
+func _offset(polygon: PackedVector2Array, reach: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for i in polygon.size():
+		result.append(polygon[i] + _miter(polygon, i) * reach)
+	return result
+
+
+func _edge_normal(polygon: PackedVector2Array, i: int) -> Vector2:
+	var edge := polygon[(i + 1) % polygon.size()] - polygon[posmod(i, polygon.size())]
+	return Vector2(edge.y, -edge.x).normalized()
+
+
+func _miter(polygon: PackedVector2Array, i: int) -> Vector2:
+	var before := _edge_normal(polygon, i - 1)
+	var sum := (before + _edge_normal(polygon, i)).normalized()
+	return sum / maxf(0.5, sum.dot(before))
+
+
+## Fills an outline with holes. The outline is cut into strips through the
+## middle of every hole, so each strip is a plain (concave) polygon that
+## Geometry2D.triangulate_polygon handles; never a fan.
+func _fill(outline: PackedVector2Array, holes: Array) -> PackedVector2Array:
+	var pieces: Array = [outline]
+	if not holes.is_empty():
+		pieces = []
+		var cuts := [-9.0]
+		for hole in holes:
+			var box := Rect2(hole[0], Vector2.ZERO)
+			for point in hole: box = box.expand(point)
+			cuts.append(box.get_center().x)
+		cuts.append(9.0)
+		cuts.sort()
+		for i in cuts.size() - 1:
+			var strip := PackedVector2Array([Vector2(cuts[i], -9), Vector2(cuts[i + 1], -9), Vector2(cuts[i + 1], 9), Vector2(cuts[i], 9)])
+			var parts: Array = Geometry2D.intersect_polygons(outline, strip)
+			for hole in holes:
+				var rest: Array = []
+				for part in parts: rest.append_array(Geometry2D.clip_polygons(part, hole))
+				parts = rest
+			pieces.append_array(parts)
+	var result := PackedVector2Array()
+	for piece in pieces:
+		var indices := Geometry2D.triangulate_polygon(piece)
+		if indices.is_empty(): push_error("A road vehicle outline crosses itself.")
+		for index in indices: result.append(piece[index])
+	return result
+
+
+## Flat faces from `_fill` on the plane origin + u, v with a constant normal.
+func _plate(triangles: PackedVector2Array, origin: Vector3, u: Vector3, v: Vector3, normal: Vector3, color: Color) -> void:
+	for i in range(0, triangles.size(), 3):
+		_tri(color, origin + u * triangles[i].x + v * triangles[i].y, origin + u * triangles[i + 1].x + v * triangles[i + 1].y, origin + u * triangles[i + 2].x + v * triangles[i + 2].y, normal, normal, normal)
+
+
+## Extrudes a counter-clockwise XY profile to Z +-half. Every profile point is
+## [position, inset, depth, colour]: over the last `depth` of the width the
+## outline draws in by `inset` (less than the radius of a rounded corner, or
+## the side would cross itself) along a quarter ellipse, so one body can have a
+## domed roof, a rounded nose and crisp wheel arches. The colour is that of the
+## band to the next point. `holes` are cut into both flat sides.
+func _body(profile: Array, half: float, steps: int, side_color: Color, holes: Array = []) -> void:
+	var count := profile.size()
+	var outline := PackedVector2Array()
+	for point in profile: outline.append(point[0])
+	var inset := PackedVector2Array()
+	# The far level cuts its corners straight, which leaves less room.
+	var reach := 0.5 if _lod == 2 else 1.0
+	for i in count: inset.append(outline[i] - _miter(outline, i) * profile[i][1] * reach)
 	var layers: Array = []
-	if bevel > 0.0001:
-		layers = [[-half, inset], [-half + bevel, full], [half - bevel, full], [half, inset]]
-	else:
-		layers = [[-half, full], [half, full]]
-	var vertices: Array[Vector3] = []
-	var normals: Array[Vector3] = []
-	var wall: Array[bool] = []
-	for layer in layers.size() - 1:
-		var z0: float = layers[layer][0]
-		var p0: PackedVector2Array = layers[layer][1]
-		var z1: float = layers[layer + 1][0]
-		var p1: PackedVector2Array = layers[layer + 1][1]
-		for i in p0.size():
-			var j := (i + 1) % p0.size()
-			var quad := [Vector3(p0[i].x, p0[i].y, z0), Vector3(p0[j].x, p0[j].y, z0), Vector3(p1[j].x, p1[j].y, z1), Vector3(p1[i].x, p1[i].y, z1)]
-			var normal: Vector3 = (quad[1] - quad[0]).cross(quad[3] - quad[0]).normalized()
-			for index in [0, 1, 2, 0, 2, 3]:
-				vertices.append(quad[index])
-				normals.append(normal)
-				wall.append(true)
-	for cap in [0, layers.size() - 1]:
-		var z: float = layers[cap][0]
-		var cap_profile: PackedVector2Array = layers[cap][1]
-		var indices := Geometry2D.triangulate_polygon(cap_profile)
-		for t in indices.size() / 3:
-			var tri := [Vector3(cap_profile[indices[t * 3]].x, cap_profile[indices[t * 3]].y, z), Vector3(cap_profile[indices[t * 3 + 1]].x, cap_profile[indices[t * 3 + 1]].y, z), Vector3(cap_profile[indices[t * 3 + 2]].x, cap_profile[indices[t * 3 + 2]].y, z)]
-			if cap == 0:
-				var swap: Vector3 = tri[1]
-				tri[1] = tri[2]
-				tri[2] = swap
-			var normal: Vector3 = (tri[1] - tri[0]).cross(tri[2] - tri[0]).normalized()
-			for point in tri:
-				vertices.append(point)
-				normals.append(normal)
-				wall.append(false)
-	# Smooth the wall normals along the profile (shared positions), caps stay flat.
-	var groups := {}
-	for i in vertices.size():
-		if not wall[i]:
-			continue
-		var key := Vector3i(roundi(vertices[i].x * 4096.0), roundi(vertices[i].y * 4096.0), roundi(vertices[i].z * 4096.0))
-		if not groups.has(key):
-			groups[key] = []
-		groups[key].append(i)
-	for key in groups:
-		var sum := Vector3.ZERO
-		for i in groups[key]:
-			sum += normals[i]
-		if sum.length() < 0.001:
-			continue
-		var smoothed := sum.normalized()
-		for i in groups[key]:
-			normals[i] = smoothed
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in vertices.size():
-		surface.set_normal(normals[i])
-		surface.add_vertex(vertices[i])
-	var node := MeshInstance3D.new()
-	node.mesh = surface.commit()
-	node.position = Vector3(0.0, 0.0, z_centre)
-	node.material_override = view.material(color)
-	parent.add_child(node)
-	return node
+	for i in steps + 1: layers.append([-1.0, PI * 0.5 * (steps - i) / steps])
+	for i in steps + 1: layers.append([1.0, PI * 0.5 * i / steps])
+	var place := func(layer: Array, i: int) -> Vector3:
+		var flat := outline[i].lerp(inset[i], 1.0 - cos(layer[1]))
+		return Vector3(flat.x, flat.y, layer[0] * (half - profile[i][2] * (1.0 - sin(layer[1]))))
+	var facing := func(layer: Array, i: int, edge: int) -> Vector3:
+		var own := _edge_normal(outline, edge)
+		var other := _edge_normal(outline, edge - 1 if i == edge else edge + 1)
+		if own.dot(other) > CREASE: own = (own + other).normalized()
+		var entry: Array = profile[i % count]
+		var out := own * cos(layer[1]) * maxf(entry[2], 0.001)
+		return Vector3(out.x, out.y, layer[0] * sin(layer[1]) * maxf(entry[1], 0.001)).normalized()
+	# Crisp edges (wheel arches, the deck) get one bevel step instead of all.
+	var crisp := [layers[0], layers[steps], layers[steps + 1], layers[-1]]
+	for i in count:
+		var next := (i + 1) % count
+		var used: Array = crisp if maxf(profile[i][2], profile[next][2]) <= CRISP else layers
+		for band in used.size() - 1:
+			var a: Array = used[band]
+			var b: Array = used[band + 1]
+			_quad(profile[i][3], [place.call(a, i), place.call(a, next), place.call(b, next), place.call(b, i)],
+				[facing.call(a, i, i), facing.call(a, i + 1, i), facing.call(b, i + 1, i), facing.call(b, i, i)])
+	var side := _fill(inset, holes)
+	for z in [-1.0, 1.0]: _plate(side, Vector3(0, 0, z * half), Vector3.RIGHT, Vector3.UP, Vector3(0, 0, z), side_color)
 
 
-## A plain cylinder along local Y (side quads plus cap fans, 4 tris per
-## segment). CylinderMesh costs 12 tris per segment, so trim discs that no
-## check needs to find as CylinderMesh (hubcaps, headlights) use this.
-func _custom_cylinder(parent: Node3D, centre: Vector3, radius: float, height: float, segments: int, color: Color, rotation: Vector3) -> MeshInstance3D:
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half_h := height * 0.5
-	for i in segments:
-		var a0 := TAU * float(i) / float(segments)
-		var a1 := TAU * float(i + 1) / float(segments)
-		var d0 := Vector3(cos(a0), 0, sin(a0))
-		var d1 := Vector3(cos(a1), 0, sin(a1))
-		var b0 := Vector3(d0.x * radius, -half_h, d0.z * radius)
-		var b1 := Vector3(d1.x * radius, -half_h, d1.z * radius)
-		var t0 := Vector3(d0.x * radius, half_h, d0.z * radius)
-		var t1 := Vector3(d1.x * radius, half_h, d1.z * radius)
-		for vert in [[b0, d0], [t0, d0], [t1, d1], [b0, d0], [t1, d1], [b1, d1]]:
-			surface.set_normal(vert[1])
-			surface.add_vertex(vert[0])
-		var top_c := Vector3(0, half_h, 0)
-		var bot_c := Vector3(0, -half_h, 0)
-		for vert in [[top_c, Vector3.UP], [t1, Vector3.UP], [t0, Vector3.UP], [bot_c, Vector3.DOWN], [b0, Vector3.DOWN], [b1, Vector3.DOWN]]:
-			surface.set_normal(vert[1])
-			surface.add_vertex(vert[0])
-	var node := MeshInstance3D.new()
-	node.mesh = surface.commit()
-	node.position = centre
-	node.rotation = rotation
-	node.material_override = view.material(color)
-	parent.add_child(node)
-	return node
+## An outline on the side `z` as seen from outside (its X axis runs forward on
+## the platform side +Z and backward on the street side).
+func _facing_side(polygon: PackedVector2Array, z: float) -> PackedVector2Array:
+	if z > 0.0: return polygon
+	var result := PackedVector2Array()
+	for i in polygon.size(): result.append(polygon[polygon.size() - 1 - i] * Vector2(-1, 1))
+	return result
 
 
-## One wheel: a smooth dark tyre cylinder (kept as a CylinderMesh child at
-## Y 0.13 before packing, so bridge-height checks still find the axles)
-## with a cream hubcap disc proud of its outer face (still inside Z +-0.265).
-func _wheel(parent: Node3D, centre: Vector3, lod: int) -> void:
-	var segments: int = [14, 10, 8][lod]
-	_cylinder(parent, centre, 0.11, 0.062, segments, Color("444d4b"), Vector3(PI * 0.5, 0, 0))
-	if lod < 2:
-		var hub_segments: int = [12, 10, 8][lod]
-		_custom_cylinder(parent, centre, 0.055, 0.070, hub_segments, Color("ede6cc"), Vector3(PI * 0.5, 0, 0))
+## Rows of an outline at given [outline offset, height above the plane].
+func _rings(polygon: PackedVector2Array, steps: Array, origin: Vector3, u: Vector3, v: Vector3) -> Array:
+	var normal := u.cross(v)
+	var rows: Array = []
+	for step in steps:
+		var row := PackedVector3Array()
+		for point in _offset(polygon, step[0]): row.append(origin + u * point.x + v * point.y + normal * step[1])
+		rows.append(row)
+	return rows
 
 
-## The dark half-round arch plate behind a wheel on the body side.
-func _arch(parent: Node3D, axle_x: float, z_centre: float, lod: int) -> void:
-	var profile := PackedVector2Array()
-	var steps: int = [8, 6, 5][lod]
+## Inset glass (or a grille plate): a raised rounded lip around a sunk pane.
+func _panel(polygon: PackedVector2Array, origin: Vector3, u: Vector3, v: Vector3, frame: Color, pane: Color, lip := 0.011, height := 0.007) -> void:
+	var normal := u.cross(v)
+	if _lod == 2:
+		_plate(_fill(polygon, []), origin + normal * 0.003, u, v, normal, pane)
+		return
+	var steps := [[lip, -0.003], [lip * 0.35, height], [-0.002, 0.0025]]
+	_skin(_rings(polygon, steps, origin, u, v), true, frame, 1, normal)
+	_plate(_fill(_offset(polygon, -0.002), []), origin + normal * 0.0025, u, v, normal, pane)
+
+
+# --- Shared vehicle parts -------------------------------------------------
+
+func _quality(values: Array) -> int:
+	return values[_lod]
+
+
+## One wheel. The tyre stays a CylinderMesh child at Y 0.13 before packing, so
+## the bridge-height checks still find the axles; a turned shoulder and a domed
+## cream hubcap finish its outer face inside Z +-0.265.
+func _wheel(parent: Node3D, x: float, side: float) -> void:
+	var segments := _quality([14, 10, 8])
+	var tyre: MeshInstance3D = view.cylinder(parent, 0.11, 0.046, Vector3(x, AXLE_Y, side * 0.23), TYRE)
+	tyre.mesh.radial_segments = segments
+	tyre.mesh.rings = 0
+	# The turned shoulder covers the outer end and the body hides the inner one.
+	tyre.mesh.cap_top = _lod == 2
+	tyre.mesh.cap_bottom = _lod == 2
+	tyre.rotation.x = PI * 0.5
+	if _lod == 2: return
+	var centre := Vector3(x, AXLE_Y, 0.0)
+	var axis := Vector3(0, 0, side)
+	_lathe(centre, axis, [Vector2(0.11, 0.253), Vector2(0.100, 0.2595), Vector2(0.056, 0.2595)], segments, TYRE)
+	var hub := [Vector2(0.058, 0.258), Vector2(0.050, 0.2625), Vector2(0.0, 0.2645)]
+	_lathe(centre, axis, hub, _quality([10, 8, 6]), CREAM)
+
+
+## Body profile entries of the underside with both wheel arches, from the rear
+## to the front. The arch bands are the dark wheel wells.
+func _underside(y: float, color: Color) -> Array:
+	var result: Array = []
+	if _lod == 2: return result
+	var steps := _quality([9, 5, 0])
+	for x in [-AXLE_X, AXLE_X]:
+		var first := asin((y - AXLE_Y) / ARCH_RADIUS)
+		for i in steps + 1:
+			var angle := lerpf(PI - first, first, float(i) / steps)
+			result.append([x + cos(angle) * ARCH_RADIUS, AXLE_Y + sin(angle) * ARCH_RADIUS, 0.0, 0.01, 0.01, DARK if i < steps else color])
+	return result
+
+
+## The raised mudguard lip around a wheel arch.
+func _mudguard(x: float, side: float, color: Color) -> void:
+	var steps := _quality([9, 5, 0])
+	var rows: Array = []
+	for step in [[0.168, HALF - 0.003], [0.163, 0.2545], [0.143, 0.2545], [0.138, HALF - 0.008]]:
+		var row := PackedVector3Array()
+		for i in steps + 1:
+			var angle := lerpf(PI + 0.06, -0.06, float(i) / steps)
+			row.append(Vector3(x + cos(angle) * step[0], AXLE_Y + sin(angle) * step[0], side * step[1]))
+		rows.append(row)
+	_skin(rows, false, color, 1, Vector3(0, 0, side))
+
+
+func _running_gear(parent: Node3D, trim: Color) -> void:
+	_soft_box(Vector3(0, 0.185, 0), Vector3(1.02, 0.20, 0.38), 0.0, DARK)
+	for x in [-AXLE_X, AXLE_X]:
+		for side in [-1.0, 1.0]:
+			_wheel(parent, x, side)
+			if _lod < 2: _mudguard(x, side, trim)
+
+
+## A band along the plan outline of the body: `path` holds [position (x, z),
+## outward direction, scale], `section` [reach outward, height].
+func _band(path: Array, y: float, section: Array, color: Color) -> void:
+	var rows: Array = []
+	for step in section:
+		var row := PackedVector3Array()
+		for point in path:
+			var flat: Vector2 = point[0] + point[1] * (step[0] * point[2] - 0.003)
+			row.append(Vector3(flat.x, y + step[1] * lerpf(0.55, 1.0, point[2]), flat.y))
+		rows.append(row)
+	var middle: Array = path[(path.size() - 1) / 2]
+	_skin(rows, false, color, section.size() / 2, Vector3(middle[1].x, 0, middle[1].y))
+
+
+## Quarter turns of the plan outline round the body corner towards (sx, sz).
+func _plan_corner(nose: float, radius: float, sx: float, sz: float, steps: int, from_side: bool) -> Array:
+	var result: Array = []
 	for i in steps + 1:
-		var angle := PI * float(i) / float(steps)
-		profile.append(Vector2(axle_x + 0.165 * cos(angle), 0.13 + 0.165 * sin(angle)))
-	_extrude(parent, profile, 0.025, 0.0, Color("333d3a"), z_centre)
+		var angle := PI * 0.5 * i / steps
+		if from_side: angle = PI * 0.5 - angle
+		var out := Vector2(cos(angle) * sx, sin(angle) * sz)
+		result.append([Vector2(sx * (nose - radius), sz * (HALF - radius)) + out * radius, out, 1.0])
+	return result
 
 
-## The flatbed truck: a short tall rounded cab with a visible step down to
-## a low planked open deck. Both live crate slots (X -0.38 and -0.04, base
+## A cream bumper hugging the nose (+1) or tail (-1) and both corners, thinning
+## out where it meets the wheel arch.
+func _bumper(nose: float, radius: float, sx: float) -> void:
+	var steps := _quality([5, 3, 1])
+	var path := _plan_corner(nose, radius, sx, 1.0, steps, true) + _plan_corner(nose, radius, sx, -1.0, steps, false)
+	path[0][2] = 0.0
+	path[-1][2] = 0.0
+	var section: Array = []
+	var parts := _quality([3, 2, 2])
+	for i in parts + 1:
+		var angle := lerpf(-PI * 0.5, PI * 0.5, float(i) / parts)
+		section.append([cos(angle) * 0.017, sin(angle) * 0.031])
+	_band(path, 0.198, section, CREAM)
+
+
+func _lamps(nose: float) -> void:
+	if _lod == 2: return
+	var segments := _quality([10, 8, 6])
+	for z in [-0.17, 0.17]:
+		_lathe(Vector3(nose, 0.37, z), Vector3.RIGHT, [Vector2(0.047, -0.012), Vector2(0.047, 0.008), Vector2(0.036, 0.013)], segments, FRAME)
+		_lathe(Vector3(nose, 0.37, z), Vector3.RIGHT, [Vector2(0.037, 0.008), Vector2(0.026, 0.018), Vector2(0.0, 0.023)], segments, LIGHT)
+		_soft_box(Vector3(-nose - 0.006, 0.36, z), Vector3(0.03, 0.07, 0.075), 0.01, TAIL)
+
+
+## Dark radiator with light slats on the nose.
+func _grille(nose: float, y: float, size: Vector2) -> void:
+	if _lod == 2: return
+	var plate := _rect(-size.x, size.x, y - size.y, y + size.y, minf(0.025, size.y * 0.8), _quality([3, 1, 1]))
+	_panel(plate, Vector3(nose, 0, 0), Vector3(0, 0, -1), Vector3.UP, FRAME, DARK, 0.008, 0.007)
+	if _lod == 0:
+		for step in [-0.45, 0.0, 0.45]:
+			_soft_box(Vector3(nose + 0.004, y + step * size.y, 0), Vector3(0.009, size.y * 0.2, size.x * 1.75), 0.0, Color("c2d5ce"))
+
+
+# --- Truck ----------------------------------------------------------------
+
+## The flatbed truck: a short tall cab and a low body carved from one block,
+## with an open planked deck. Both live crate slots (X -0.38 and -0.04, base
 ## Y 0.48) stay clear: nothing rises above the bed inside their footprints.
 func build_truck(parent: Node3D, color: Color, lod: int) -> void:
+	_lod = lod
 	var trim := color.darkened(0.25)
-	var main_steps: int = [3, 2, 1][lod]
-	var small_steps: int = [2, 2, 1][lod]
-	var segments: int = [12, 10, 8][lod]
-	# Chassis shadow mass and the long rounded lower body.
-	_rounded_box(parent, Vector3(0, 0.15, 0), Vector3(1.02, 0.11, 0.42), trim, 0.03, small_steps)
-	_rounded_box(parent, Vector3(0, 0.295, 0), Vector3(1.16, 0.33, 0.49), color, 0.045, main_steps)
-	for x in [-0.371, 0.371]:
-		for z in [-0.23, 0.23]:
-			_wheel(parent, Vector3(x, 0.13, z), lod)
-		for side in [-1, 1]:
-			_arch(parent, x, side * 0.2425, lod)
-	# Planked deck at BED_HEIGHT, low drop sides with stakes, tailgate.
-	_rounded_box(parent, Vector3(-0.20, BED_HEIGHT - 0.0175, 0), Vector3(0.72, 0.035, 0.46), Color("ce9b68"), 0.012, small_steps)
-	if lod == 0:
-		for z in [-0.115, 0.0, 0.115]:
-			_box(parent, Vector3(-0.20, BED_HEIGHT + 0.0005, z), Vector3(0.68, 0.003, 0.012), Color("ad794d"))
-	for side in [-1, 1]:
-		_rounded_box(parent, Vector3(-0.20, 0.5225, side * 0.231), Vector3(0.74, 0.085, 0.028), trim, 0.012, small_steps)
-		if lod == 0:
-			for x in [-0.53, -0.20, 0.13]:
-				_rounded_box(parent, Vector3(x, 0.50, side * 0.231), Vector3(0.04, 0.13, 0.04), color, 0.012, 1)
-	_rounded_box(parent, Vector3(-0.56, 0.5125, 0), Vector3(0.04, 0.115, 0.46), color, 0.015, small_steps)
-	if lod == 0:
-		_box(parent, Vector3(-0.582, 0.5125, 0), Vector3(0.006, 0.07, 0.38), Color("ce9b68"))
-	# Headboard behind the cab, clear of the front crate (ends X +0.111).
-	_rounded_box(parent, Vector3(0.145, 0.55, 0), Vector3(0.03, 0.14, 0.46), trim, 0.012, small_steps)
-	_rounded_box(parent, Vector3(0.145, 0.62, 0), Vector3(0.04, 0.03, 0.47), color, 0.012, 1)
-	# The cab: raked windscreen profile extruded across, domed roof cap.
-	var cab := PackedVector2Array([
-		Vector2(0.170, 0.440), Vector2(0.575, 0.440), Vector2(0.575, 0.575),
-		Vector2(0.465, 0.775), Vector2(0.435, 0.812), Vector2(0.360, 0.838),
-		Vector2(0.270, 0.845), Vector2(0.205, 0.830), Vector2(0.170, 0.785)])
-	_extrude(parent, cab, 0.47, 0.028, color)
-	_rounded_box(parent, Vector3(0.325, 0.833, 0), Vector3(0.34, 0.074, 0.46), color, 0.03, main_steps)
+	var corner := _quality([3, 2, 1])
+	const NOSE := 0.565
+	# [x, y, corner reach, inset, depth, colour], counter-clockwise from the
+	# rear bottom. The windscreen is the straight run from (NOSE, 0.555) on.
+	var profile: Array = [[-NOSE, 0.145, 0.0, 0.03, 0.045, color], [0.025 - NOSE, 0.12, 0.0, 0.015, 0.03, color]]
+	profile.append_array(_underside(0.12, color))
+	profile.append_array([
+		[NOSE - 0.025, 0.12, 0.0, 0.015, 0.03, color],
+		[NOSE, 0.145, 0.0, 0.03, 0.05, color],
+		[NOSE, 0.215, 0.0, 0.05, 0.05, color],
+		[NOSE, 0.555, 0.035, 0.05, 0.05, color],
+		[0.490, 0.780, 0.0, 0.05, 0.05, color],
+		[0.468, 0.846, 0.055, 0.050, 0.15, color],
+		[0.320, 0.878, 0.081, 0.050, 0.17, color],
+		[0.165, 0.848, 0.055, 0.050, 0.15, color],
+		[0.165, 0.775, 0.0, 0.04, 0.04, color],
+		[0.165, 0.445, 0.0, 0.012, 0.012, color],
+		[0.015 - NOSE, 0.445, 0.0, 0.012, 0.03, color],
+		[-NOSE, 0.40, 0.0, 0.045, 0.045, color],
+		[-NOSE, 0.215, 0.0, 0.045, 0.045, color]])
+	_body(_rounded(profile, corner), HALF, _quality([4, 2, 1]), color)
+	_running_gear(parent, trim)
+	_truck_deck(color, trim)
+	# Glass: raked windscreen, side windows and a rear window over the headboard.
+	var round_glass := _quality([3, 2, 1])
+	var foot := Vector3(NOSE, 0.555, 0)
+	var slope := (Vector3(0.490, 0.780, 0) - foot).normalized()
+	_panel(_rect(-0.178, 0.178, 0.045, 0.232, 0.04, round_glass), foot, Vector3(0, 0, -1), slope, FRAME, GLASS)
+	var window := _outline([[0.222, 0.592], [0.470, 0.592], [0.418, 0.768], [0.222, 0.768]], 0.035, round_glass)
+	for side in [-1.0, 1.0]:
+		_panel(_facing_side(window, side), Vector3(0, 0, side * HALF), Vector3(side, 0, 0), Vector3.UP, FRAME, GLASS)
+		if _lod == 0:
+			_soft_box(Vector3(0.262, 0.545, side * 0.248), Vector3(0.05, 0.014, 0.012), 0.0, CREAM)
+			_soft_box(Vector3(0.500, 0.672, side * 0.2520), Vector3(0.026, 0.066, 0.025), 0.009, trim)
+	_panel(_rect(-0.145, 0.145, 0.640, 0.765, 0.03, _quality([2, 2, 1])), Vector3(0.165, 0, 0), Vector3(0, 0, 1), Vector3.UP, FRAME, GLASS)
+	_grille(NOSE, 0.375, Vector2(0.095, 0.048))
+	_lamps(NOSE)
+	for direction in [-1.0, 1.0]: _bumper(NOSE, 0.05 if direction > 0.0 else 0.045, direction)
 	if _season_winter():
-		_rounded_box(parent, Vector3(0.325, 0.885, 0), Vector3(0.33, 0.054, 0.44), Color("f5fcff"), 0.024, small_steps)
-	# Glass: dark-framed opaque windscreen on the rake, side windows, rear window.
-	var glass_color := Color("88b6c4")
-	var frame_color := Color("3a4a52")
-	var rake := atan2(0.11, 0.20)
-	var wind_frame := _box(parent, Vector3(0.523, 0.677, 0), Vector3(0.010, 0.205, 0.405), frame_color)
-	wind_frame.rotation.z = rake
-	var wind_glass := _box(parent, Vector3(0.526, 0.678, 0), Vector3(0.012, 0.185, 0.375), glass_color)
-	wind_glass.rotation.z = rake
-	for side in [-1, 1]:
-		if lod < 2:
-			_box(parent, Vector3(0.325, 0.685, side * 0.2365), Vector3(0.24, 0.185, 0.009), frame_color)
-		_box(parent, Vector3(0.325, 0.685, side * 0.2405), Vector3(0.215, 0.16, 0.008), glass_color)
-		if lod == 0:
-			_box(parent, Vector3(0.475, 0.745, side * 0.227), Vector3(0.016, 0.016, 0.045), frame_color)
-			_rounded_box(parent, Vector3(0.475, 0.73, side * 0.25), Vector3(0.035, 0.11, 0.03), Color("3c4a4f"), 0.012, 1)
-		if lod < 2:
-			_rounded_box(parent, Vector3(0.36, 0.305, side * 0.24), Vector3(0.24, 0.028, 0.05), trim, 0.01, 1)
-	if lod < 2:
-		_box(parent, Vector3(0.1665, 0.71, 0), Vector3(0.009, 0.165, 0.32), frame_color)
-	_box(parent, Vector3(0.1625, 0.71, 0), Vector3(0.007, 0.145, 0.29), glass_color)
-	# Front grille with slats, round headlights, painted tail lamps.
-	_rounded_box(parent, Vector3(0.5775, 0.40, 0), Vector3(0.025, 0.105, 0.24), Color("475c63"), 0.01, 1)
-	if lod == 0:
-		for y in [0.385, 0.42]:
-			_box(parent, Vector3(0.591, y, 0), Vector3(0.006, 0.016, 0.19), Color("c2d5ce"))
-	if lod < 2:
-		for z in [-0.17, 0.17]:
-			_custom_cylinder(parent, Vector3(0.580, 0.37, z), 0.047, 0.012, segments, Color("3c4a4f"), Vector3(0, 0, PI * 0.5))
-			_custom_cylinder(parent, Vector3(0.585, 0.37, z), 0.038, 0.014, segments, Color("fff1c0"), Vector3(0, 0, PI * 0.5))
-			_rounded_box(parent, Vector3(-0.586, 0.36, z), Vector3(0.018, 0.07, 0.09), Color("cf6153"), 0.006, 1)
-	# Wrap-around bumpers and rear mudflaps behind the rear wheels.
-	for direction in [1, -1]:
-		_rounded_box(parent, Vector3(direction * 0.575, 0.24, 0), Vector3(0.035, 0.055, 0.50), Color("d9d5bd"), 0.016, small_steps)
-		for side in [-1, 1]:
-			_box(parent, Vector3(direction * 0.525, 0.24, side * 0.2525), Vector3(0.13, 0.05, 0.025), Color("d9d5bd"))
-	if lod == 0:
-		for side in [-1, 1]:
-			_rounded_box(parent, Vector3(-0.512, 0.095, side * 0.2275), Vector3(0.024, 0.11, 0.07), trim, 0.008, 1)
+		var snow := [
+			[0.195, 0.800, 0.0, 0.005, 0.02, SNOW], [0.462, 0.800, 0.0, 0.005, 0.02, SNOW],
+			[0.452, 0.880, 0.035, 0.03, 0.10, SNOW], [0.320, 0.922, 0.081, 0.030, 0.16, SNOW], [0.185, 0.884, 0.035, 0.03, 0.10, SNOW]]
+		_body(_rounded(snow, _quality([2, 2, 1])), 0.205, _quality([2, 2, 1]), SNOW)
+	_flush(parent)
+
+
+## Planks at BED_HEIGHT, low boarded sides with stakes, tailgate and headboard.
+func _truck_deck(color: Color, trim: Color) -> void:
+	const REAR := -0.562
+	const FRONT := 0.160
+	var middle := (REAR + FRONT) * 0.5
+	var length := FRONT - REAR
+	_soft_box(Vector3(middle, 0.456, 0), Vector3(length - 0.006, 0.036, 0.468), 0.0, GROOVE)
+	if _lod == 2:
+		_soft_box(Vector3(middle, BED_HEIGHT - 0.01, 0), Vector3(length - 0.03, 0.02, 0.42), 0.0, WOOD)
+	else:
+		for i in 4:
+			_soft_box(Vector3(middle, BED_HEIGHT - 0.01, (i - 1.5) * 0.106), Vector3(length - 0.03, 0.02, 0.0995), 0.0, WOOD)
+	var boards := [[0.502, 0.0445], [0.5465, 0.0445]] if _lod == 0 else [[0.525, 0.086]]
+	for board in boards:
+		for side in [-1.0, 1.0]: _soft_box(Vector3(middle, board[0], side * 0.2265), Vector3(length - 0.02, board[1], 0.020), 0.007, WOOD)
+		_soft_box(Vector3(REAR + 0.012, board[0], 0), Vector3(0.020, board[1], 0.43), 0.007, WOOD)
+	if _lod < 2:
+		for side in [-1.0, 1.0]:
+			for x in [REAR + 0.016, -0.210, 0.135]:
+				_soft_box(Vector3(x, 0.508, side * 0.2415), Vector3(0.030, 0.122, 0.018), 0.006, color)
+	# Headboard between the front crate (ends X 0.111) and the cab.
+	_soft_box(Vector3(0.140, 0.540, 0), Vector3(0.022, 0.118, 0.43), 0.0, WOOD)
+	_soft_box(Vector3(0.140, 0.607, 0), Vector3(0.028, 0.024, 0.462), 0.009, trim)
+
+
+# --- Bus ------------------------------------------------------------------
+
+## The bus: one long loaf with a domed cream roof and two open window bays per
+## side, each centred on a seat (X +-0.24, floor Y 0.38). The bays have no panes
+## (one surface, one draw call), so the passengers stay visible.
+func build_bus(parent: Node3D, color: Color, lod: int) -> void:
+	_lod = lod
+	var trim := color.darkened(0.25)
+	var corner := _quality([3, 2, 1])
+	const NOSE := 0.565
+	# Riders are up to 0.58 tall on the 0.38 floor, so the roof stays above
+	# 0.96 over both seats (a lower dome would let their hair through).
+	var profile: Array = [[-NOSE, 0.145, 0.0, 0.03, 0.06, color], [0.025 - NOSE, 0.12, 0.0, 0.015, 0.03, color]]
+	profile.append_array(_underside(0.12, color))
+	profile.append_array([
+		[NOSE - 0.025, 0.12, 0.0, 0.015, 0.03, color],
+		[NOSE, 0.145, 0.0, 0.03, 0.06, color],
+		[NOSE, 0.215, 0.0, 0.06, 0.06, color],
+		[NOSE, 0.520, 0.045, 0.06, 0.06, color],
+		[0.527, 0.890, 0.0, 0.05, 0.06, CREAM],
+		[0.520, 0.953, 0.055, 0.055, 0.16, CREAM],
+		[0.0, 0.987, 0.40, 0.055, 0.17, CREAM],
+		[-0.545, 0.953, 0.055, 0.055, 0.16, CREAM],
+		[-0.5515, 0.890, 0.0, 0.05, 0.06, color],
+		[-NOSE, 0.520, 0.045, 0.06, 0.06, color],
+		[-NOSE, 0.215, 0.0, 0.06, 0.06, color]])
+	var bays: Array = []
+	for x in [-0.24, 0.24]: bays.append(_rect(x - 0.195, x + 0.195, 0.488, 0.866, 0.065, _quality([4, 2, 1])))
+	var holes: Array = []
+	for bay in bays: holes.append(_offset(bay, 0.004) if _lod < 2 else bay)
+	_body(_rounded(profile, corner), HALF, _quality([4, 2, 1]), color, holes)
+	_running_gear(parent, trim)
+	_bus_cabin(bays)
+	var round_glass := _quality([3, 2, 1])
+	var foot := Vector3(NOSE, 0.520, 0)
+	var slope := (Vector3(0.527, 0.890, 0) - foot).normalized()
+	_panel(_rect(-0.176, 0.176, 0.055, 0.335, 0.05, round_glass), foot, Vector3(0, 0, -1), slope, FRAME, GLASS)
+	foot.x = -NOSE
+	slope = (Vector3(-0.5515, 0.890, 0) - foot).normalized()
+	_panel(_rect(-0.160, 0.160, 0.075, 0.315, 0.05, round_glass), foot, Vector3(0, 0, 1), slope, FRAME, GLASS)
+	_grille(NOSE, 0.355, Vector2(0.085, 0.036))
+	_lamps(NOSE)
+	for direction in [-1.0, 1.0]: _bumper(NOSE, 0.06, direction)
+	if _lod == 2:
+		_flush(parent)
+		return
+	# Cream waist stripe round the whole body, open where the door is.
+	const DOOR := 0.108
+	var turns := _quality([3, 2, 1])
+	var path: Array = [[Vector2(DOOR, HALF), Vector2(0, 1), 1.0]]
+	path.append_array(_plan_corner(NOSE, 0.06, 1.0, 1.0, turns, true))
+	path.append_array(_plan_corner(NOSE, 0.06, 1.0, -1.0, turns, false))
+	path.append_array(_plan_corner(NOSE, 0.06, -1.0, -1.0, turns, true))
+	path.append_array(_plan_corner(NOSE, 0.06, -1.0, 1.0, turns, false))
+	path.append([Vector2(-DOOR, HALF), Vector2(0, 1), 1.0])
+	_band(path, 0.440, [[0.0, -0.016], [0.008, -0.011], [0.008, 0.011], [0.0, 0.016]], CREAM)
+	if _lod == 0:
+		_bus_door(color, trim)
+		_soft_box(Vector3(0, 0.966, 0), Vector3(0.166, 0.014, 0.166), 0.0, trim)
+		_soft_box(Vector3(0, 0.968, 0), Vector3(0.15, 0.022, 0.15), 0.009, CREAM)
+	_flush(parent)
+
+
+## Bevelled window frames that run through the wall, and the inside of the cabin.
+func _bus_cabin(bays: Array) -> void:
+	const INNER := 0.215
+	const REAR := -0.492
+	const FRONT := 0.472
+	const CEILING := 0.890
+	var room := PackedVector2Array([Vector2(REAR, FLOOR), Vector2(FRONT, FLOOR), Vector2(FRONT, CEILING), Vector2(REAR, CEILING)])
+	var wall := _fill(room, bays)
+	for side in [-1.0, 1.0]:
+		var origin := Vector3(0, 0, side * HALF)
+		_plate(wall, Vector3(0, 0, side * INNER), Vector3.RIGHT, Vector3.UP, Vector3(0, 0, -side), CREAM)
+		for bay in bays:
+			var steps := [[0.012, -0.003], [0.008, 0.007], [0.0, 0.006], [0.0, INNER - HALF]] if _lod == 0 else [[0.008, 0.0], [0.0, 0.004], [0.0, INNER - HALF]]
+			if _lod == 2: steps = [[0.0, 0.0], [0.0, INNER - HALF]]
+			var shape := _facing_side(bay, side)
+			var rows := _rings(shape, steps, origin, Vector3(side, 0, 0), Vector3.UP)
+			# Inside the opening the skin faces the middle of the bay.
+			var last := rows.size() - 1
+			var middle: Vector3 = rows[last][shape.size() / 2]
+			var centre := Vector3((bay[0].x + bay[bay.size() / 2].x) * 0.5, 0.677, middle.z)
+			_skin(rows, true, CREAM, last, centre - middle)
+	var centre_x := (FRONT + REAR) * 0.5
+	_plate(_fill(_rect(REAR, FRONT, -INNER, INNER, 0.0, 1), []), Vector3(0, FLOOR - 0.001, 0), Vector3.RIGHT, Vector3.BACK, Vector3.UP, WOOD)
+	_plate(_fill(_rect(REAR, FRONT, -INNER, INNER, 0.0, 1), []), Vector3(0, CEILING, 0), Vector3.RIGHT, Vector3.BACK, Vector3.DOWN, CREAM)
+	for x in [REAR, FRONT]:
+		var inward := Vector3(signf(centre_x - x), 0, 0)
+		_plate(_fill(_rect(-INNER, INNER, FLOOR, CEILING, 0.0, 1), []), Vector3(x, 0, 0), Vector3.BACK, Vector3.UP, inward, CREAM)
+		if _lod == 0:
+			_plate(_fill(_rect(-0.15, 0.15, 0.57, 0.84, 0.04, 2), []), Vector3(x, 0, 0) + inward * 0.002, Vector3.BACK, Vector3.UP, inward, GLASS)
+
+
+## The static double door on the platform side, below the centre pillar.
+func _bus_door(color: Color, trim: Color) -> void:
+	var origin := Vector3(0, 0, HALF)
+	_panel(_rect(-0.092, 0.092, 0.150, 0.458, 0.028, 2), origin, Vector3.RIGHT, Vector3.UP, trim, color, 0.010, 0.006)
+	_soft_box(Vector3(0, 0.304, 0.2475), Vector3(0.007, 0.300, 0.006), 0.0, trim)
+	for x in [-0.022, 0.022]: _soft_box(Vector3(x, 0.325, 0.250), Vector3(0.011, 0.060, 0.012), 0.0, CREAM)
+	_soft_box(Vector3(0, 0.127, 0.246), Vector3(0.200, 0.022, 0.034), 0.008, CREAM)
