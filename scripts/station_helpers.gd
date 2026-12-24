@@ -18,7 +18,11 @@ var _counter := 0
 func arrive_bus(bus: Node2D, stop: Node2D) -> void:
 	if not _has_trip_business(bus, stop): return
 	for visit in _visits.duplicate():
-		if visit.station == stop: _finish(visit)
+		if visit.station != stop: continue
+		# A detached bus does not take part in lane spacing. Keep its
+		# platform until the child's exchange finishes or the doors close.
+		if is_instance_valid(visit.train) and visit.train.free_drive: return
+		_finish(visit)
 	_counter += 1
 	_visits.append({"train": bus, "station": stop, "phase": "alight", "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "boarding": {}, "held": false, "full": false})
 
@@ -162,6 +166,9 @@ func _alight(visit: Dictionary, wagon: Node2D) -> bool:
 	var from: Vector2 = item.position
 	item.walk_to(spot, clampf(from.distance_to(spot) / WALK_SPEED, 0.5, 1.6), func() -> void:
 		if is_instance_valid(item): item.hop())
+	# The platform already owns the passenger and the walk has a saved
+	# destination. A parked manual bus may never trigger a motion save.
+	if _is_bus(visit.train) and visit.train.free_drive: world._request_save()
 	visit.walkers.append(item)
 	return true
 
@@ -221,6 +228,7 @@ func _board(visit: Dictionary, item: Node2D, wagon: Node2D) -> void:
 		if is_instance_valid(train) and is_instance_valid(wagon) and wagon in _carriers(train) and wagon.load_item == null and item.global_position.distance_to(wagon.global_position) < 40.0:
 			wagon.load_item = item
 			item.place(wagon, Vector2.ZERO)
+			if _is_bus(train) and train.free_drive: world._request_save()
 		else:
 			# The train has moved on: the figure stays on the platform.
 			item.place(station, item.position, false))

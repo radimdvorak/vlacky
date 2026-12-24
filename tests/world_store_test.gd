@@ -686,6 +686,7 @@ func _run() -> void:
 	await _autosave_frequency()
 	await _shortened_switch_save()
 	await _bus_save()
+	await _manual_bus_autosave()
 	await _terminal_save()
 	await _playground_save()
 	await _christmas_save()
@@ -991,6 +992,53 @@ func _train_transfer_save() -> void:
 	_check(_world._trains.is_empty() and _world._cargo.is_empty() and _world._save_world() == OK, "Deleted whole train and passenger save without orphaned references")
 	await _fresh_world(path)
 	_check(_world._trains.is_empty() and _world._cargo.is_empty(), "Actual restart keeps removed train and passenger deleted")
+
+
+func _manual_bus_autosave() -> void:
+	var path := _directory.path_join("bus-transfers.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._checkpoint_timer.stop()
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1100, 350)])])
+	for x in [450, 850]:
+		_world._tool = Action.BUS_STOP
+		_world._begin_feature(Vector2(x, 410))
+		_world._finish_feature()
+		_world._cancel_feature()
+	_world._tool = Action.BUS
+	_world._place_car(Vector2(450, 363))
+	var bus: Node2D = _world._cars[0]
+	if not _check(_world.request_free_drive_start(bus.get_instance_id()) and _world.request_bus_doors()
+			and bus.waiting_stop == _world._features[0], "Manual autosave fixture opens at its first platform"): return
+	_world._helpers._process(0.8)
+	_world._helpers._process(1.0)
+	_world._autosave_world()
+	_world.finish_save_job()
+	var before := Store.load_world(path)
+	_check(not _world._save_dirty and _world._helpers.bus_walking(bus)
+		and before.data.cargo.all(func(item): return item.parent == "bus_stop"), "An in-flight boarding save still belongs to the platform")
+	TestSupport.advance_animations(self, 2.0)
+	_check(_world._save_dirty and not _world._save_timer.is_stopped() and _world._free_drive.doors_open and bus.speed == 0.0,
+		"Completed boarding schedules a new save while the doors stay open")
+	_world._scheduled_autosave()
+	_world.finish_save_job()
+	var boarded := Store.load_world(path)
+	_check(boarded.data.cargo.filter(func(item): return item.parent == "bus").size() == 1, "The next autosave records the occupied seat")
+	TestSupport.settle_animations(self) # The short seat snap follows the walk.
+	_check(_world.request_bus_doors(), "The first transfer completes before driving on")
+	bus.position = _world._features[1].to_global(Vector2(0, -Main.BusStop.SIDE))
+	_check(_world.request_bus_doors() and bus.waiting_stop == _world._features[1], "The parked bus opens at the destination")
+	_world._autosave_world()
+	_world.finish_save_job()
+	_world._helpers._process(0.8)
+	TestSupport.advance_animations(self, 2.0)
+	_check(_world._save_dirty and not _world._save_timer.is_stopped(), "Alighting schedules a save with no further driving")
+	_world._scheduled_autosave()
+	_world.finish_save_job()
+	var arrived := Store.load_world(path)
+	_check(arrived.data.cargo.filter(func(item): return item.parent == "bus_stop" and item.feature == 1).size() == 3,
+		"The destination autosave includes the passenger who got off")
 
 
 func _bus_save() -> void:

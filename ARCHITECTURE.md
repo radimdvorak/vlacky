@@ -89,7 +89,10 @@ of a bound stop or terminal. Only on opening there does it call the existing
 detached, starting with the takeover road and changing at a served stop.
 Closing waits for walkers. Takeover and handback cancel the visit, release
 its hold and return pending boarders to their platform. World saves also use
-their platform positions until boarding completes. Doors are session state.
+their platform positions until boarding completes. While a manual visit is
+active, another bus arriving there skips the exchange for that stop. Each
+successful seat or platform transfer requests an autosave even if the driver
+stays parked with the doors open. Doors are session state.
 
 ## Planetarium and telescope (orientation)
 

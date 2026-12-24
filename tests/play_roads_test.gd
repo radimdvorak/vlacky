@@ -6235,7 +6235,21 @@ func _drive_bus_doors() -> void:
 		"Taking over cancels pending AI boarding and releases its hold")
 	_place_driven(drive, at, 0)
 	_world.request_bus_doors()
+	_world._helpers._process(0.8)
+	_world._helpers._process(1.0)
+	var manual_visit: int = _world._helpers._visits[0].id
+	var ai := _junction_car(0, stop.dock_offset - 12.0, 1, "bus")
+	_world._traffic.bind_car(ai)
+	ai.pose()
+	for i in 90:
+		_world._traffic.step(1.0 / 60)
+		if ai.waiting_stop == stop: break
+	_check(ai.waiting_stop == stop and waiting.any(func(item): return item.is_moving())
+		and _world._helpers._visits.any(func(visit): return visit.id == manual_visit and visit.train == bus),
+		"An AI arrival preserves the open bus's visit and its walking passenger")
 	_run_helpers()
+	_check(ai.seats.all(func(seat): return seat.load_item == null) and waiting.all(func(item): return item.get_parent() in bus.seats),
+		"Both passengers board only the manual bus despite the second arrival")
 	_check(bus.seats.all(func(seat): return seat.load_item in waiting) and _world.request_bus_doors(), "Both passengers board and the doors close")
 	var occupied := Main.WorldStore.capture(_world)
 	_check(Main.WorldStore.validate(occupied) and occupied.cargo.filter(func(item): return item.parent == "bus").size() == 2,
