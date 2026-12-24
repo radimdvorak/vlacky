@@ -3706,7 +3706,7 @@ func _closed_now(crossing: Dictionary) -> bool:
 		if train.is_stopped(): continue
 		# Once admitted, cars reserve the group and incoming trains yield.
 		# Looking a whole block traversal ahead starves cars on small loops.
-		if train.approaches_road_crossing(crossing.feature, crossing.track, crossing.track_offset): return true
+		if crossing.feature.train_incoming(train): return true
 	return false
 
 
@@ -3962,12 +3962,7 @@ func _crossing_presence_indexed() -> Dictionary:
 
 
 func _train_spans(train: Node2D, crossing: Dictionary) -> bool:
-	for at in train.car_locations():
-		if at.track != crossing.track: continue
-		var gap: float = absf(at.offset - crossing.track_offset)
-		if at.track.closed: gap = minf(gap, at.track.length() - gap)
-		if gap < TRAIN_CROSSING_WINDOW: return true
-	return false
+	return crossing.feature.train_occupies(train, TRAIN_CROSSING_WINDOW)
 
 
 ## Along-track clearance a standing train needs at this crossing (see

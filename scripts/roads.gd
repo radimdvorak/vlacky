@@ -1723,6 +1723,7 @@ func _register_crossing(track: Node2D, rail_at: float, road: int, road_at: float
 		crossing.dock_offset = rail_at
 		crossing.transform = track.global_transform * track.curve.sample_baked_with_rotation(rail_at)
 	crossing.road_connected = true
+	crossing.road_track_offset = rail_at
 	crossing.road_origin = crossing.to_local(at)
 	crossing.road_direction = tangent.normalized().rotated(-crossing.global_rotation)
 	crossing.road_directions.assign([crossing.road_direction])

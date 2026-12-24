@@ -6056,6 +6056,7 @@ func _drive_switch_opening() -> void:
 	_world.add_child(branch)
 	_world._tracks.append(branch)
 	_world._create_junction({"track": main, "position": fork, "offset": 262.0}, branch, 0, 1)
+	_world._network.refresh()
 	_world.invalidate_free_drive_obstacles()
 	fixture.drive.ensure_obstacles(true)
 	var grid = fixture.drive.obstacles
@@ -6071,10 +6072,54 @@ func _drive_switch_opening() -> void:
 	train.set_process(false)
 	fixture.drive.crossings.update(1.0, fork, _world._traffic)
 	_check(not fixture.drive.crossings.gates.is_empty(), "A train on the branch also blocks the crossing")
+	var gate: Node2D = fixture.record.feature
+	var traffic := _world._traffic
+	# Keep the arms unanimated first. The train body must block even before
+	# the feature gets a process tick, on the lane nearest the branch.
+	var ai := _junction_car(0, 425.0, -1)
+	traffic.bind_car(ai)
+	ai.pose()
+	_check(traffic._train_spans(train, fixture.record) and traffic.crossing_blocked(fixture.record),
+		"AI and Free Drive both see the branch occupant before the arms animate")
+	var closest := INF
+	for i in 300:
+		traffic.step(1.0 / 60.0)
+		closest = minf(closest, ai.position.y)
+	_check(closest > 185.0 and closest < 300.0, "A near-lane AI car waits clear of the branch train (%.1f)" % closest)
+	gate._process(0.5)
+	_check(gate.approaching and gate.barrier == 1.0 and _world.world_state.read_crossings()[0].barrier == 1.0,
+		"The visible arms and 3D crossing pose close over the branch")
+	train.park_at(165)
+	gate._process(0.5)
+	_check(not gate.approaching and gate.barrier == 0.0, "A parked train well up the branch leaves the gate open")
+	train._dir = -1.0
+	train.set_stopped(false)
+	_check(traffic.crossing_blocked(fixture.record), "A branch approach is detected before its first gate animation")
+	gate._process(0.5)
+	_check(gate.approaching and gate.barrier == 1.0, "The same branch approach lowers the visible arms")
+	train.set_stopped(true)
+	train.park_at(36)
 	_world._switches[0].active = false
 	_world.invalidate_free_drive_obstacles()
 	fixture.drive.ensure_obstacles(true)
 	_check(not grid.pose_clear(Vector2(613, 150), PI * 0.5), "An unrelated endpoint inside the road remains solid")
+	gate._process(0.5)
+	_check(not gate.approaching and not traffic.crossing_blocked(fixture.record), "Disconnecting the branch releases the gate")
+	_world._switches[0].active = true
+	train.park_at(165)
+	_world.request_free_drive_stop()
+	_world.invalidate_free_drive_obstacles()
+	fixture.drive.ensure_obstacles(true)
+	_tool(Action.ERASE)
+	_tap_world(fork)
+	fixture.drive.ensure_obstacles(true)
+	_check(_world._switches.is_empty() and _world._tracks.size() == 2, "Erasing a free switch leaves both tracks")
+	_check(not grid.pose_clear(Vector2(613, 150), PI * 0.5),
+		"Erasing just the switch closes the previous branch opening")
+	_world._undo_last_track()
+	fixture.drive.ensure_obstacles(true)
+	_check(_world._switches.size() == 1 and grid.pose_clear(Vector2(613, 150), PI * 0.5),
+		"Undoing switch removal restores the branch opening")
 
 
 func _drive_bus_motion() -> void:

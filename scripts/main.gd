@@ -1921,7 +1921,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			_switches.erase(_pending_switch)
 			_network.refresh()
 			_clack.play()
-			_commit_object_action()
+			_commit_object_action(ObstacleEdit.CLEARANCE)
 		else:
 			_pending_switch.toggle()
 			_commit_object_action()

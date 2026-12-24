@@ -1,6 +1,7 @@
 extends Node2D
 const AudioSettings := preload("res://scripts/audio_settings.gd")
 ## Small open-ended scenery toys; all positions are part of the editable world.
+const RailNetwork := preload("res://scripts/rail_network.gd")
 const Track := preload("res://scripts/track.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const StreamArt := preload("res://scripts/stream_art.gd")
@@ -21,6 +22,9 @@ var automatic_crossing := false
 var road_connected := false
 var road_direction := Vector2.DOWN
 var road_origin := Vector2.ZERO
+var road_track_offset := 0.0
+var _branch_revision := -1
+var _branches: Array[Dictionary] = []
 var road_directions: Array[Vector2] = []
 var crossing_suppressed := false
 var world
@@ -126,15 +130,8 @@ func _process(delta: float) -> void:
 			if not train.is_stopped():
 				for direction in road_directions:
 					occupied_window = maxf(occupied_window, minf(CrossingGeometry.train_clearance(direction) - 0.5, 150.0))
-		var occupied := false
-		for at in train.car_locations():
-			if at.track != attached_track: continue
-			var distance := absf(at.offset - dock_offset)
-			if attached_track.closed: distance = minf(distance, attached_track.length() - distance)
-			occupied = occupied or distance < (occupied_window if kind == "crossing" else 90.0)
-		var incoming := false
-		if kind == "crossing" and not train.is_stopped():
-			incoming = train.approaches_road_crossing(self, attached_track, dock_offset)
+		var occupied := train_occupies(train, occupied_window)
+		var incoming: bool = kind == "crossing" and not train.is_stopped() and train_incoming(train)
 		approaching = approaching or occupied or incoming
 		moving = moving or (occupied and not train.is_stopped())
 	barrier = move_toward(barrier, 1.0 if approaching else 0.0, delta * 2.5)
@@ -149,7 +146,67 @@ func _process(delta: float) -> void:
 	elif kind != "bridge": refresh()
 
 
+## A hand-placed gate may be offset from the road that later connected to it.
+## Use the same rail contact as RoadTraffic for both the gate and its branches.
+func _rail_contact() -> float:
+	return road_track_offset if road_connected else dock_offset
+
+
+## A switch can start a branch inside the road without itself crossing the
+## centreline. Only real ports on this pass count, never nearby loose ends.
+## The gate, traffic and Free Drive cuts all read the same list. Road edits
+## refresh the feature, while switch edits advance the rail network revision.
+func crossing_branches() -> Array[Dictionary]:
+	if _branch_revision == RailNetwork.revision: return _branches
+	_branch_revision = RailNetwork.revision
+	_branches.clear()
+	if kind != "crossing" or world._switches.is_empty(): return _branches
+	var center := global_transform * road_origin
+	var directions: Array = road_directions if not road_directions.is_empty() else [road_direction]
+	for junction in world._switches:
+		if not junction.active: continue
+		var gap := INF
+		for port in junction.ports:
+			if port.track != attached_track: continue
+			var distance := absf(port.offset - _rail_contact())
+			if attached_track.closed: distance = minf(distance, attached_track.length() - distance)
+			gap = minf(gap, distance)
+		if gap == INF: continue
+		for local: Vector2 in directions:
+			var side := local.rotated(global_rotation).normalized().orthogonal()
+			if absf((junction.global_position - center).dot(side)) > RoadArt.WIDTH * 0.5: continue
+			if gap > RoadArt.WIDTH * 0.5 / CrossingGeometry.sine(local) + 1.0: continue
+			for port in junction.ports:
+				if port.track == attached_track or not is_instance_valid(port.track) or port.track.closed: continue
+				if minf(port.offset, port.track.length() - port.offset) > 0.1: continue
+				# Cut at the endpoint, but query the route just inside the branch.
+				_branches.append({"track": port.track, "offset": port.offset, "local": local,
+					"track_offset": clampf(port.offset + port.direction, 0.0, port.track.length())})
+	return _branches
+
+
+func train_occupies(train: Node2D, window: float) -> bool:
+	var branches := crossing_branches()
+	for at in train.car_locations():
+		if at.track == attached_track:
+			var distance := absf(at.offset - _rail_contact())
+			if attached_track.closed: distance = minf(distance, attached_track.length() - distance)
+			if distance < window: return true
+		else:
+			for branch in branches:
+				if at.track == branch.track and absf(at.offset - branch.track_offset) < window: return true
+	return false
+
+
+func train_incoming(train: Node2D) -> bool:
+	if train.approaches_road_crossing(self, attached_track, _rail_contact()): return true
+	for branch in crossing_branches():
+		if train.approaches_road_crossing(self, branch.track, branch.track_offset): return true
+	return false
+
+
 func refresh() -> void:
+	_branch_revision = -1
 	queue_redraw()
 	if _floor != null: _floor.queue_redraw()
 
