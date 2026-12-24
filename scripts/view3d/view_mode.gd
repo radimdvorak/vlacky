@@ -106,7 +106,7 @@ var _turn_button: Button
 var _slower_button: Button
 var _faster_button: Button
 var _auto_button: Button
-## Free Drive entry (ordinary cars only, right after the speed buttons).
+## Free Drive entry (cars and buses, right after the speed buttons).
 var _wheel_button: Button
 ## Toy-car driving HUD while a Free Drive session is active.
 var _driving_hud
@@ -303,6 +303,7 @@ func _ready() -> void:
 	_controls.add_child(_cab_picker)
 	_driving_hud = DrivingHUD.new()
 	_driving_hud.horn_requested.connect(_free_drive_horn)
+	_driving_hud.doors_requested.connect(func(): world.request_bus_doors())
 	_driving_hud.exit_requested.connect(func(): world.request_free_drive_stop(false))
 	_controls.add_child(_driving_hud)
 	_driving_hud.visible = false
@@ -1517,7 +1518,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 				var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
 				desired_position.y = lerpf(desired_position.y, 0.19, under)
 				aim.y = lerpf(aim.y, 0.15, under)
-				if kind == "car" and _free_drive_shown:
+				if kind in ["car", "bus"] and _free_drive_shown:
 					desired_position.y = maxf(desired_position.y, CAB_NEAR + 0.02)
 					desired_position = _protect_free_chase(pivot, desired_position, delta)
 				_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
@@ -2237,8 +2238,8 @@ func _resize() -> void:
 	var controls := together and not free_active and not _subject_is_boat() and not _subject_is_figure()
 	var has_drive := false if free_active else _cab_picker.has_drive()
 	var show_auto: bool = controls and world.vehicle_auto_state(subject_id) >= 0
-	# The steering wheel joins ordinary cars right after the faster button.
-	var show_wheel: bool = controls and _subject_kind == "car" and not _explorer_on()
+	# The steering wheel joins cars and buses right after the faster button.
+	var show_wheel: bool = controls and _subject_kind in ["car", "bus"] and not _explorer_on()
 	# Single bottom row (Variant B): the mode pill at the bottom
 	# left, then on the same row the drive button, the driving
 	# controls and the camera group. Everything scales down

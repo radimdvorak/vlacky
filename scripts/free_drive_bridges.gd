@@ -211,12 +211,15 @@ func update(support: Support, center: Vector2) -> void:
 ## within the same road before and after, with the leading end further up. A car
 ## coming from the side or from under the deck never satisfies all of that.
 func entry(from: Vector2, center: Vector2, lead: Vector2, motion: Vector2, half_width: float) -> Support:
-	if _nearest(lead, -1.0) < 0 or _distance > half_width or _height <= GROUND: return null
+	var lead_index := _nearest(lead, -1.0)
+	if lead_index < 0 or _distance > half_width or _height <= GROUND: return null
+	var lead_road := _road[lead_index]
 	var lead_height := _height
 	var lead_point := _closest
 	var index := _nearest(from, -1.0)
 	if index < 0 or _distance > half_width or _height > ENTRY_LOW: return null
 	var road := _road[index]
+	if lead_road != road: return null
 	index = _nearest(center, -1.0)
 	if index < 0 or _road[index] != road or _distance > half_width or _height <= ENTRY_LOW or lead_height <= _height + 0.002: return null
 	var uphill := lead_point - _closest
@@ -326,7 +329,7 @@ func guard(a: Vector2, center: Vector2, b: Vector2, support: Support, radius: fl
 
 ## How far an unsupported car reaches into a ramp bank or a deck too low to
 ## pass under. `normal` points away from it.
-func bank(a: Vector2, center: Vector2, b: Vector2, radius: float) -> float:
+func bank(a: Vector2, center: Vector2, b: Vector2, radius: float, headroom := UNDERPASS) -> float:
 	var deepest := 0.0
 	for i in 3:
 		var point := a if i == 0 else (center if i == 1 else b)
@@ -334,7 +337,7 @@ func bank(a: Vector2, center: Vector2, b: Vector2, radius: float) -> float:
 		if bucket == null: continue
 		for index: int in bucket:
 			_project(index, point)
-			if _height < BANK or (_deck[index] == 1 and _height >= UNDERPASS): continue
+			if _height < BANK or (_deck[index] == 1 and _height >= headroom): continue
 			var length := _a[index].distance_to(_b[index])
 			if _along < -ALONG_SLACK or _along > length + ALONG_SLACK: continue
 			var over := BANK_HALF + radius - _distance

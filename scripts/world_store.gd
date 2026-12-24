@@ -92,6 +92,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent() is BusStop or item.get_parent() is BusTerminal:
 			record.parent = "bus_stop"
+			record.position = _v(world._helpers.platform_position(item))
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent().has_method("is_house") and item.get_parent().is_house():
 			record.parent = "house"

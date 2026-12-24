@@ -30,7 +30,7 @@ An orientation map for people and agents. Maintained by hand: a commit that chan
 
 ## Free Drive
 
-`Main` owns the temporary toy-car session (`free_drive.gd`) and invalidates its
+`Main` owns the temporary car or bus session (`free_drive.gd`) and invalidates its
 128-unit static obstacle grid (`free_drive_obstacles.gd`) on confirmed geometry
 edits, geometry restores, and changes to layout-affecting render options. The grid is built on demand from detached `WorldState.Geometry` and
 the confirmed stream pool banks. `tree_layout.gd` provides the forest and grove
@@ -45,11 +45,12 @@ from the same `Infrastructure` that renders them (configured without a
 renderer; its piers, from `road_pier_offsets`/`rail_pier_offsets`, are
 obstacles). A car is carried by a deck (`FreeDrive.support`: road, offset,
 height) only by driving up a ramp along the road (its middle crosses the low
-boundary within the same road before and after), when taken over on a bridge or
+boundary within the same road before and after, using a forward probe for
+the longer bus), when taken over on a bridge or
 on a ramp foot, or when recovery finds a parked car standing on one. While
 carried it ignores what lies below the deck and is held between the side rails;
-otherwise a ramp is a bank and a deck of 0.42 3D units or more can be driven
-under. The car stays unbound (`road = -1`);
+otherwise a ramp is a bank. Underpasses require room for the roof and the
+beam (0.42 road deck height for a car, 1.13 for a bus). The car stays unbound (`road = -1`);
 `RoadCar.support_road/support_offset` (kept by history snapshots and stored
 as an optional `deck` hint in world JSON for detached vehicles only) reach the view as `VehiclePose.support_road/
 support_offset`, from which `Infrastructure.pose_frame` takes height and pitch.
@@ -75,6 +76,17 @@ inside the crossing extends its opening to a connected branch endpoint.
 The grid retains the cut rail segments for parking, recovery and handback.
 While driving across them the vehicle holds incoming trains on their selected
 route via `RoadTraffic.train_crossing_limit`, independently of AI road lookup.
+
+**Manual buses.** The same grid accepts a 58 × 26 bus capsule and a 1.0-high
+roof. Its turning radius is 1.5 times the car's. `DrivingHUD` emits a door
+request through `Main.request_bus_doors`. A stationary bus with open doors
+ignores pedals. `FreeDrive.platform` checks the lane side, heading and bay
+of a bound stop or terminal. Only on opening there does it call the existing
+`StationHelpers.arrive_bus`. `service_road` preserves trip connectivity while
+detached, starting with the takeover road and changing at a served stop.
+Closing waits for walkers. Takeover and handback cancel the visit, release
+its hold and return pending boarders to their platform. World saves also use
+their platform positions until boarding completes. Doors are session state.
 
 ## Planetarium and telescope (orientation)
 

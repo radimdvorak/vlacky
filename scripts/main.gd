@@ -8112,12 +8112,12 @@ func vehicle_drive_action(vehicle_id: int) -> String:
 		return "depart" if train.stopped else "stop"
 	for car in world_state.road_cars:
 		if car.get_instance_id() != vehicle_id: continue
-		# An ordinary car parked off-road (left in the meadow by Free Drive,
+		# A vehicle parked off-road (left in the meadow by Free Drive,
 		# or restored there from a save) can be sent back to the nearest free
 		# lane with the same Play tap. No transient state is consulted, so
 		# this also works right after a reload.
 		if car.road < 0:
-			if car.free_drive or car.kind != "car" or car.parked_lot != null: return ""
+			if car.free_drive or car.kind not in ["car", "bus"] or car.parked_lot != null: return ""
 			return "depart"
 		return "depart" if car.stopped or car.dwell_remaining > 0 else "stop"
 	for boat in world_state.boats:
@@ -8139,7 +8139,7 @@ func free_drive_car() -> Node2D:
 	return driven if is_instance_valid(driven) else null
 
 
-## Starts Free Drive for an ordinary car: the same node detaches from AI
+## Starts Free Drive for a car or bus: the same node detaches from AI
 ## traffic (never duplicated, never removed from `road_cars`), the chase
 ## camera takes over (the pre-drive choice is remembered for the handback),
 ## and there is no idle timeout. A previously driven car hands back first.
@@ -8150,7 +8150,7 @@ func request_free_drive_start(vehicle_id: int) -> bool:
 		if candidate.get_instance_id() == vehicle_id:
 			car = candidate
 			break
-	if car == null or car.kind != "car": return false
+	if car == null or car.kind not in ["car", "bus"]: return false
 	if _free_drive.active:
 		if _free_drive.car == car: return true
 		request_free_drive_stop(false)
@@ -8183,11 +8183,17 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 	return ok
 
 
-## Puts a meadow-parked ordinary car back on the nearest free road lane.
+func request_bus_doors() -> bool:
+	if simulation_paused or _active_index != -1 or not _free_drive.toggle_doors(): return false
+	_request_save()
+	return true
+
+
+## Puts a meadow-parked vehicle back on the nearest free road lane.
 func return_car_to_road(vehicle_id: int) -> bool:
 	if simulation_paused or _free_drive == null: return false
 	for car in world_state.road_cars:
-		if car.get_instance_id() != vehicle_id or car.kind != "car": continue
+		if car.get_instance_id() != vehicle_id or car.kind not in ["car", "bus"]: continue
 		var ok := _free_drive.try_return_to_road(car)
 		if ok:
 			_request_save()
@@ -8234,7 +8240,7 @@ func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:
 func recover_free_drive_parking(previous = null, clearance_only := false) -> void:
 	if _free_drive == null: return
 	for car in _cars:
-		if car.kind != "car" or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
+		if car.kind not in ["car", "bus"] or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
 		if clearance_only and car.support_road < 0 and world_state.road_bridges.is_empty() \
 				and not _forest_near_parking(car.position) and not _rail_near_parking(car.position): continue
 		var before: Dictionary = car.capture_motion()
@@ -8557,7 +8563,7 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 		# A meadow-parked car has no lane to depart from: Play tries the
 		# nearest free road lane instead (see `vehicle_drive_action`).
 		if car.road < 0:
-			if action != "depart" or car.kind != "car": return false
+			if action != "depart" or car.kind not in ["car", "bus"]: return false
 			_action_before = _capture_history_state() if record_object_history else {}
 			var returned: bool = return_car_to_road(id)
 			if returned: _commit_object_action()

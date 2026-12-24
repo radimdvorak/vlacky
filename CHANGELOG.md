@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Ve 3D můžeš řídit i autobus. Zastav u přístřešku a otevři cestujícím dveře.
+
+- Tlačítko dveří nad brzdou se u zastávky i na konečné zlatě orámuje. Až všichni nastoupí a vystoupí, zavři dveře a můžeš jet dál.
 - Auto si po načtení pamatuje, jestli stálo na mostě, nebo pod ním. Přes přejezd s výhybkou projede a při ukončení řízení uvolní koleje vlaku.
 
 ## [0.47.0] – 2026-12-24

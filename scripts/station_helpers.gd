@@ -20,7 +20,31 @@ func arrive_bus(bus: Node2D, stop: Node2D) -> void:
 	for visit in _visits.duplicate():
 		if visit.station == stop: _finish(visit)
 	_counter += 1
-	_visits.append({"train": bus, "station": stop, "phase": "alight", "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "held": false, "full": false})
+	_visits.append({"train": bus, "station": stop, "phase": "alight", "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "boarding": {}, "held": false, "full": false})
+
+
+## A pending boarder still belongs to the platform until the seat accepts
+## them. In particular a save must not put them at the moving seat's target.
+func platform_position(item: Node2D) -> Vector2:
+	for visit in _visits:
+		if visit.station == item.get_parent() and visit.has("boarding") and visit.boarding.has(item):
+			return visit.boarding[item]
+	return item.saved_position()
+
+
+func bus_walking(bus: Node2D) -> bool:
+	for visit in _visits:
+		if visit.train != bus: continue
+		for item in visit.walkers:
+			if is_instance_valid(item) and item.is_moving(): return true
+	return false
+
+
+## A takeover or handback cannot wait for the next helper tick. Cancel
+## unfinished boarding tweens before the bus moves or a snapshot is taken.
+func cancel_bus_visit(bus: Node2D) -> void:
+	for visit in _visits.duplicate():
+		if visit.train == bus: _finish(visit)
 
 
 ## A train has just stopped at `station`: starts a visit.
@@ -41,6 +65,10 @@ func _process(delta: float) -> void:
 
 ## Ends a visit and lets the train go on if it was kept waiting for it.
 func _finish(visit: Dictionary) -> void:
+	if visit.has("boarding") and is_instance_valid(visit.station):
+		for item in visit.boarding:
+			if is_instance_valid(item) and item.get_parent() == visit.station and item.is_moving():
+				item.place(visit.station, visit.boarding[item], false)
 	_visits.erase(visit)
 	if visit.held and is_instance_valid(visit.train): visit.train.release_loading()
 	visit.held = false
@@ -183,10 +211,13 @@ func _board(visit: Dictionary, item: Node2D, wagon: Node2D) -> void:
 	var station: Node2D = visit.station
 	var train: Node2D = visit.train
 	visit.reserved.append(wagon)
+	var boarding: Dictionary = visit.get("boarding", {})
+	if _is_bus(train): boarding[item] = item.position
 	item.arrived = false
 	var target: Vector2 = station.to_local(wagon.global_position)
 	item.walk_to(target, clampf(item.position.distance_to(target) / WALK_SPEED, 0.5, 1.8), func() -> void:
 		if not is_instance_valid(item) or not is_instance_valid(station): return
+		boarding.erase(item)
 		if is_instance_valid(train) and is_instance_valid(wagon) and wagon in _carriers(train) and wagon.load_item == null and item.global_position.distance_to(wagon.global_position) < 40.0:
 			wagon.load_item = item
 			item.place(wagon, Vector2.ZERO)

@@ -23,6 +23,10 @@ const BODY_RADIUS := RoadCarArt.BODY_BOUNDS.size.y * 0.5
 const BODY_HALF_SPINE := RoadCarArt.BODY_BOUNDS.size.x * 0.5 - BODY_RADIUS
 const BODY_SIDE_OFFSET := RoadCarArt.BODY_BOUNDS.position.y + BODY_RADIUS
 const CAR_HEIGHT := 0.29
+## 58 x 26 in BusArt, roof at 1.0 in Actors. Both bodies share the grid.
+const BUS_RADIUS := 13.0
+const BUS_HALF_SPINE := 16.0
+const BUS_HEIGHT := 1.0
 ## The least room under a rail beam the car drives through.
 const HEADROOM := CAR_HEIGHT + 0.01
 const SKIN := 0.15
@@ -47,6 +51,9 @@ class Shape extends RefCounted:
 	var bounds: Rect2
 	var height: Vector2
 	var solid := true
+	var bus_only := false
+	var pier_road := -1
+	var pier_offset := 0.0
 	var water := false
 	## Chase ignores what is low and flat enough to look over.
 	var camera := true
@@ -322,6 +329,8 @@ func _piers() -> void:
 			for offset in infrastructure.road_pier_offsets(id, span):
 				var at := curve.sample_baked_with_rotation(offset)
 				_pier(at, ROAD_PIER_ALONG, infrastructure.road_height(id, offset) - 0.12)
+				_shapes.back().pier_road = id
+				_shapes.back().pier_offset = offset
 	for id: int in infrastructure.rail_spans:
 		if not infrastructure.tracks.has(id): continue
 		for span: Dictionary in infrastructure.rail_spans[id]:
@@ -362,19 +371,25 @@ func _rail_corridor(data, openings: Array) -> void:
 			var radius := Track.BED_HALF
 			if _raised and infrastructure.rail_spans.has(track.id) or _raised and infrastructure.supports.has(track.id):
 				height = infrastructure.rail_height(track.id, middle)
-				if _clears_car(infrastructure.rail_spans.get(track.id, []), height, middle, length, track.closed): continue
+				var underside := _beam_bottom(infrastructure.rail_spans.get(track.id, []), height, middle, length, track.closed)
+				if underside >= HEADROOM:
+					if underside < BUS_HEIGHT + 0.01:
+						var beam := _round(start, to, radius, Vector2(underside, height))
+						beam.bus_only = true
+						beam.camera = false
+					continue
 				if height > 0.1: radius = RAIL_BANK_HALF
 			_rail_piece(start, to, Vector2(length * i / steps, length * (i + 1) / steps),
 				length if track.closed else 0.0, radius, Vector2(height - 0.12, height + 0.06), own, 0)
 
 
-## Whether every deck over this piece of track hangs above the car's roof.
-func _clears_car(spans: Array, height: float, offset: float, length: float, closed: bool) -> bool:
+## Lowest beam over this piece of track, or no underpass.
+func _beam_bottom(spans: Array, height: float, offset: float, length: float, closed: bool) -> float:
 	var depth := -1.0
 	for span: Dictionary in spans:
 		if infrastructure._under_deck([span], offset, length, closed):
 			depth = maxf(depth, Infrastructure.rail_beam_depth(span))
-	return depth >= 0.0 and height - depth >= HEADROOM
+	return height - depth if depth >= 0.0 else -INF
 
 
 ## One stretch of corridor with the road crossings of its track cut out of it.
@@ -385,7 +400,7 @@ func _rail_piece(a: Vector2, b: Vector2, along: Vector2, loop: float, radius: fl
 	for i in range(first, openings.size()):
 		var opening = openings[i]
 		# The rounded ends reach `radius` past a cut, so cut that much wider.
-		var cut := RoadArt.WIDTH * 0.5 + radius
+		var cut := RoadArt.WIDTH * 0.5 + radius + SKIN
 		# A straight track leaves the road after `cut / sine`; a curved one may stay
 		# on it a little longer. Further along is another pass of the same track.
 		var reach: float = cut / opening.sine * 1.5
@@ -427,38 +442,39 @@ func train_limit(train: Node2D, car: Node2D, support: Bridges.Support, margin: f
 				if piece.seen == _stamp or not is_instance_valid(piece.crossing_track): continue
 				piece.seen = _stamp
 				if support != null and support.height > piece.height.y + 0.02: continue
-				if depth_in(piece, car.position, car.rotation) <= 0.0: continue
+				if depth_in(piece, car.position, car.rotation, car.kind == "bus") <= 0.0: continue
 				var distance: float = train.distance_ahead_to(train.network, piece.crossing_track, piece.crossing_offset, 250.0)
 				if distance >= 0.0: limit = minf(limit, maxf(0.0, distance - margin))
 	return limit
 
 
-func pose_clear(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> bool:
-	return contact(position, angle, support, gates) == Vector2.ZERO
+func pose_clear(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = [], bus := false) -> bool:
+	return contact(position, angle, support, gates, bus) == Vector2.ZERO
 
 
 ## Outward normal of the first overlapping obstacle with the small stable
 ## clearance included. The caller projects inward movement away from it.
 ## `support` is the deck carrying the car, `gates` the closed crossing zones.
-func contact(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> Vector2:
-	var hit := _query_contact(position, angle, support, gates, false)
+func contact(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = [], bus := false) -> Vector2:
+	var hit := _query_contact(position, angle, support, gates, false, bus)
 	return Vector2(hit.x, hit.y)
 
 
 ## Aggregate depth gives an overlapping pose a way out even when no single
 ## bounded substep can clear all obstacles. Ordinary steering takes the first hit.
-func penetration(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> float:
-	return _query_contact(position, angle, support, gates, true).z
+func penetration(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = [], bus := false) -> float:
+	return _query_contact(position, angle, support, gates, true, bus).z
 
 
 ## How deep a car at this pose reaches into one gate zone.
-static func depth_in(shape: Shape, position: Vector2, angle: float) -> float:
+static func depth_in(shape: Shape, position: Vector2, angle: float, bus := false) -> float:
 	var heading := Vector2.from_angle(angle)
-	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
-	var spine := heading * BODY_HALF_SPINE
-	var bounds := Rect2(center - spine, spine * 2.0).abs().grow(BODY_RADIUS + SKIN)
+	var center := position if bus else position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
+	var spine := heading * (BUS_HALF_SPINE if bus else BODY_HALF_SPINE)
+	var radius := (BUS_RADIUS if bus else BODY_RADIUS) + SKIN
+	var bounds := Rect2(center - spine, spine * 2.0).abs().grow(radius)
 	if not shape.bounds.intersects(bounds, true): return 0.0
-	return _contact_shape(shape, center - spine, center + spine, BODY_RADIUS + SKIN, false).z
+	return _contact_shape(shape, center - spine, center + spine, radius, false).z
 
 
 static func polygon_shape(points: PackedVector2Array, height: Vector2) -> Shape:
@@ -470,13 +486,13 @@ static func polygon_shape(points: PackedVector2Array, height: Vector2) -> Shape:
 	return shape
 
 
-func _query_contact(position: Vector2, angle: float, support: Bridges.Support, gates: Array, total_depth: bool) -> Vector3:
+func _query_contact(position: Vector2, angle: float, support: Bridges.Support, gates: Array, total_depth: bool, bus: bool) -> Vector3:
 	var heading := Vector2.from_angle(angle)
-	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
-	var spine := heading * BODY_HALF_SPINE
+	var center := position if bus else position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
+	var spine := heading * (BUS_HALF_SPINE if bus else BODY_HALF_SPINE)
+	var radius := (BUS_RADIUS if bus else BODY_RADIUS) + SKIN
 	var a := center - spine
 	var b := center + spine
-	var radius := BODY_RADIUS + SKIN
 	var bounds := Rect2(a, b - a).abs().grow(radius)
 	var low := Vector2i((bounds.position / CELL).floor())
 	var high := Vector2i((bounds.end / CELL).floor())
@@ -486,7 +502,7 @@ func _query_contact(position: Vector2, angle: float, support: Bridges.Support, g
 	var roof_height := INF
 	if support != null and support.height > 0.04:
 		floor_height = support.height - 0.02
-		roof_height = support.height + CAR_HEIGHT
+		roof_height = support.height + (BUS_HEIGHT if bus else CAR_HEIGHT)
 	var depth := 0.0
 	var least := 0.0 if total_depth else OVERLAP_NOISE
 	_stamp += 1
@@ -495,10 +511,13 @@ func _query_contact(position: Vector2, angle: float, support: Bridges.Support, g
 			var bucket = _cells.get(Vector2i(x, y))
 			if bucket == null: continue
 			for shape: Shape in bucket:
-				if shape.seen == _stamp or not shape.solid: continue
+				if shape.seen == _stamp or (shape.bus_only and not bus): continue
+				if not shape.solid and not (bus and shape.height.x > CAR_HEIGHT and shape.height.x <= BUS_HEIGHT): continue
 				shape.seen = _stamp
 				if not shape.bounds.intersects(bounds, true): continue
 				if shape.height.y < floor_height or shape.height.x > roof_height: continue
+				# At the ramp crest a long nose is higher than the body centre.
+				if support != null and shape.pier_road == support.road and absf(shape.pier_offset - support.offset) < 40.0: continue
 				var hit := _contact_shape(shape, a, b, radius, total_depth)
 				if hit.z <= least: continue
 				if not total_depth: return hit
@@ -512,8 +531,8 @@ func _query_contact(position: Vector2, angle: float, support: Bridges.Support, g
 		depth += hit.z
 	if not bridges.is_empty():
 		var over := 0.0
-		if support != null: over = bridges.guard(a, center, b, support, BODY_RADIUS)
-		else: over = bridges.bank(a, center, b, radius)
+		if support != null: over = bridges.guard(a, center, b, support, radius - SKIN)
+		else: over = bridges.bank(a, center, b, radius, BUS_HEIGHT + Bridges.BEAM_DEPTH if bus else Bridges.UNDERPASS)
 		if over > least:
 			if not total_depth: return Vector3(bridges.normal.x, bridges.normal.y, over)
 			depth += over

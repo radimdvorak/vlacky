@@ -9,6 +9,7 @@ extends Control
 ## its own zones and never touches the camera.
 signal horn_requested
 signal exit_requested
+signal doors_requested
 
 const Icons := preload("res://scripts/ui/icons.gd")
 
@@ -37,6 +38,10 @@ var reverse_held := false
 
 var wheel_rect := Rect2()
 var exit_rect := Rect2()
+var door_rect := Rect2()
+var _door_pointer := -2
+var _door_button: DoorButton
+var _last_parked := Vector2.INF
 var gas_rect := Rect2()
 var brake_rect := Rect2()
 var pips_rect := Rect2()
@@ -116,7 +121,9 @@ func _ensure_controls() -> void:
 	_brake_pedal = Pedal.new()
 	_brake_pedal.set("is_gas", false)
 	_exit_button = ExitButton.new()
-	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+	_door_button = DoorButton.new()
+	_door_button.hide()
+	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		control.visibility_layer = 2
 		add_child(control)
@@ -225,13 +232,17 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	var hub_size := diameter * 0.39
 	_place(_hub, Rect2(center - Vector2.ONE * hub_size * 0.5, Vector2.ONE * hub_size))
 	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
+	door_rect = Rect2(brake_rect.position.x, brake_rect.position.y - gap - exit_size.y, brake_w, exit_size.y)
+	if pips_rect.intersects(door_rect):
+		pips_rect.position.y = door_rect.position.y - gap - pips_rect.size.y
 	_place(_pips, pips_rect)
 	_place(_gas_pedal, gas_rect)
 	_build_gas_indicator()
 	_update_gas_indicator()
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+	_place(_door_button, door_rect)
+	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -264,6 +275,9 @@ func set_active(value: bool, for_drive = null) -> void:
 		cancel_all()
 	else:
 		_ensure_controls()
+		_door_button.visible = drive != null and drive.bus
+		_last_parked = Vector2.INF
+		_sync_doors()
 		_sync_inputs()
 		for label in [_gas_hint, _brake_hint, _exit_hint]:
 			if label != null: label.visible = key_hints_shown
@@ -276,6 +290,7 @@ func cancel_all() -> void:
 	_gas_pointer = -2
 	_brake_pointer = -2
 	_exit_pointer = -2
+	_door_pointer = -2
 	_key_gas = false
 	_key_brake = false
 	_key_space = false
@@ -307,6 +322,9 @@ func clear_pointer(pointer: int) -> void:
 	if _brake_pointer == pointer:
 		_brake_pointer = -2
 		had = true
+	if _door_pointer == pointer:
+		_door_pointer = -2
+		had = true
 	if _exit_pointer == pointer:
 		_exit_pointer = -2
 		had = true
@@ -323,7 +341,7 @@ func show_key_hints() -> void:
 func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
@@ -332,6 +350,7 @@ func set_dark(value: bool) -> void:
 
 func hit_test(point: Vector2) -> bool:
 	if not driving_active or not visible: return false
+	if _door_button.visible and door_rect.has_point(point): return true
 	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
 	if gas_rect.size.x > 0.0 and gas_rect.has_point(point): return true
 	if brake_rect.size.x > 0.0 and brake_rect.has_point(point): return true
@@ -345,6 +364,7 @@ func snapshot() -> Dictionary:
 		"gas_pointer": _gas_pointer,
 		"brake_pointer": _brake_pointer,
 		"exit_pointer": _exit_pointer,
+		"door_pointer": _door_pointer,
 		"steer": steer_value,
 		"gas": gas_held,
 		"gas_throttle": gas_throttle,
@@ -447,11 +467,23 @@ func step(delta: float) -> void:
 		_apply_wheel_rotation()
 	if drive != null and is_instance_valid(drive):
 		drive.steer_input = steer_value
+		_sync_doors()
 		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
 		_sync_inputs()
 		var speed := absf(float(drive.drive_speed))
 		var lit := 0 if speed < 1.0 else clampi(roundi(speed / FreeDrive.MAX_FORWARD_SPEED * 4.0), 0, 4)
 		if _pips != null: _pips.set_state(lit, drive.drive_speed < -0.5)
+
+
+func _sync_doors() -> void:
+	if not _door_button.visible or not is_instance_valid(drive.car): return
+	var stopped: bool = drive.drive_speed == 0.0 and drive.car.speed == 0.0
+	if not stopped: _last_parked = Vector2.INF
+	if stopped and _last_parked != drive.car.position:
+		_last_parked = drive.car.position
+		_door_button.at_stop = drive.platform() != null
+		_door_button.queue_redraw()
+	_door_button.show_state(stopped, drive.doors_open)
 
 
 ## Claims one pointer for one zone; anything else falls through to the
@@ -486,6 +518,9 @@ func handle(event: InputEvent) -> bool:
 	else:
 		return false
 	if pressed:
+		if _door_button.visible and door_rect.has_point(point):
+			if _door_pointer == -2: _door_pointer = pointer
+			return true
 		if exit_rect.size.x > 0.0 and exit_rect.has_point(point):
 			_exit_pointer = pointer
 			return true
@@ -521,6 +556,10 @@ func handle(event: InputEvent) -> bool:
 			_brake_pointer = -2
 			_sync_inputs()
 			claimed = true
+		elif pointer == _door_pointer:
+			_door_pointer = -2
+			claimed = true
+			if not canceled and door_rect.has_point(point): doors_requested.emit()
 		elif pointer == _exit_pointer:
 			_exit_pointer = -2
 			claimed = true
@@ -538,7 +577,7 @@ func handle(event: InputEvent) -> bool:
 	if pointer == _gas_pointer:
 		_set_pointer_throttle(point.y)
 		return true
-	if pointer == _brake_pointer or pointer == _exit_pointer: return true
+	if pointer == _brake_pointer or pointer == _exit_pointer or pointer == _door_pointer: return true
 	if pointer != _wheel_pointer: return false
 	var center := wheel_center()
 	var radius := wheel_radius()
@@ -699,6 +738,40 @@ class Pedal extends Control:
 			for i in 2:
 				var y := size.y * (0.36 + 0.17 * float(i))
 				draw_rect(Rect2(Vector2(cx - 16.0 * s, y - 3.5 * s), Vector2(32.0 * s, 7.0 * s)), cream)
+
+
+## The two leaves part when open. A gold rim marks a nearby platform.
+class DoorButton extends Control:
+	var dark := false
+	var ui_scale := 1.0
+	var at_stop := false
+	var stopped := false
+	var opened := false
+
+	func show_state(can_open: bool, is_open: bool) -> void:
+		if stopped == can_open and opened == is_open: return
+		stopped = can_open
+		opened = is_open
+		queue_redraw()
+
+	func _draw() -> void:
+		var s := ui_scale
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("528844") if opened else Color("367891")
+		if not stopped: plate.bg_color = Color("647272", 0.75)
+		if dark: plate.bg_color = plate.bg_color.darkened(0.16)
+		plate.border_color = Color("f6c451") if stopped and at_stop else Color("294c50")
+		plate.set_border_width_all(maxi(1, roundi((4 if stopped and at_stop else 2) * s)))
+		plate.set_corner_radius_all(roundi(14.0 * s))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		var cream := Color("fff6df") if stopped else Color("dce5d2", 0.65)
+		for side in [-1, 1]:
+			var center := size * 0.5 + Vector2(side * (18 if opened else 8), 0) * s
+			draw_rect(Rect2(center - Vector2(6.5, 16) * s, Vector2(13, 32) * s), cream)
+			draw_rect(Rect2(center - Vector2(4, 13) * s, Vector2(8, 16) * s), plate.bg_color)
+			var tip := size * 0.5 + Vector2(side * (3 if opened else 26), 0) * s
+			var dx: float = side * (5 if opened else -5) * s
+			draw_polyline(PackedVector2Array([tip + Vector2(dx, -6 * s), tip, tip + Vector2(dx, 6 * s)]), cream, 3 * s, true)
 
 
 ## The `[wheel x]` exit: chosen sage plate, a small wheel glyph and a red

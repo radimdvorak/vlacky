@@ -3180,7 +3180,8 @@ func stops_connected(a: Node2D, b: Node2D) -> bool:
 	if a.road < 0 or b.road < 0: return false
 	var roads: Dictionary = _road_component(a.road)
 	if not roads.has(b.road): return false
-	return world._cars.any(func(car): return car.kind == "bus" and roads.has(car.road))
+	return world._cars.any(func(car): return car.kind == "bus" and roads.has(
+		world._free_drive.service_road if car.free_drive else car.road))
 
 
 ## The roads joined to `start` through junctions and seams (cached until the network changes).

@@ -14,9 +14,9 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5645,6 +5645,7 @@ func _connected_underpass() -> void:
 		attached = attached or drive.support != null
 		if car.position.y > 50: break
 	_check(not attached and car.position.y > 50, "A car passes straight under the deck without snapping onto it (%v)" % car.position)
+	_check(not drive.obstacles.pose_clear(Vector2(296, 0), PI * 0.5, null, [], true), "The taller bus cannot pass under the same road deck")
 	_place_driven(drive, Vector2(282, -4), 0.2)
 	attached = false
 	for i in 90:
@@ -6060,10 +6061,149 @@ func _drive_switch_opening() -> void:
 	var grid = fixture.drive.obstacles
 	_check(grid.pose_clear(Vector2(613, 150), PI * 0.5), "A branch starting inside the crossing leaves both lanes open")
 	_check(not grid.pose_clear(Vector2(727, 185), PI * 0.5), "The branch closes again beyond the crossing")
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(branch, Color.RED, 0)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.park_at(36)
+	train.set_stopped(true)
+	train.set_process(false)
+	fixture.drive.crossings.update(1.0, fork, _world._traffic)
+	_check(not fixture.drive.crossings.gates.is_empty(), "A train on the branch also blocks the crossing")
 	_world._switches[0].active = false
 	_world.invalidate_free_drive_obstacles()
 	fixture.drive.ensure_obstacles(true)
 	_check(not grid.pose_clear(Vector2(613, 150), PI * 0.5), "An unrelated endpoint inside the road remains solid")
+
+
+func _drive_bus_motion() -> void:
+	await _stream_bridge_world()
+	var bus := _junction_car(0, 100, 1, "bus")
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(bus.get_instance_id()), "The bus can be driven by hand")
+	if not drive.active: return
+	drive.gas_held = true
+	var peak := 0.0
+	for i in 300:
+		drive.step(1.0 / 60.0)
+		if drive.support != null: peak = maxf(peak, drive.support.height)
+		if bus.position.x >= 500: break
+	_check(bus.position.x >= 500 and peak > 0.4 and bus.live_support(), "The longer bus climbs the ramp in its lane (%v, %.2f)" % [bus.position, peak])
+	drive.steer_input = 1.0
+	_fd_steps(drive, 20)
+	_check(bus.live_support() and bus.position.y < 415, "The bus stays inside the deck rails")
+	drive.steer_input = 0.0
+	bus.position = Vector2(500, 413)
+	bus.rotation = 0.0
+	_fd_steps(drive, 220)
+	_check(bus.position.x > 700 and drive.support == null, "The whole bus comes down the other ramp")
+	_place_driven(drive, Vector2(300, 180), 0)
+	drive.steer_input = 1.0
+	_fd_steps(drive, 60)
+	_check(bus.rotation > 0.1 and bus.rotation < 0.55, "The bus makes a wider turn than a car")
+	_place_driven(drive, Vector2(300, 160), 0)
+	drive.obstacles._box(Transform2D.IDENTITY, Rect2(360, 100, 20, 120), Vector2(0, 1))
+	_fd_steps(drive, 100)
+	_check(bus.position.x > 320 and bus.position.x < 332, "A wall stops the nose of the longer bus")
+	_world.request_free_drive_stop()
+	_check(bus.road < 0 and _world.vehicle_drive_action(bus.get_instance_id()) == "depart"
+		and _world.request_road_vehicle_action(bus.get_instance_id(), "depart") and bus.road == 0,
+		"Play returns a parked bus to AI traffic")
+	var fixture: Dictionary = await _connected_rail_world()
+	_world.request_free_drive_stop()
+	bus = _junction_car(-1, 0, 1, "bus")
+	bus.stopped = true
+	bus.position = Vector2(587, 30)
+	bus.rotation = PI * 0.5
+	_world.request_free_drive_start(bus.get_instance_id())
+	drive = _world._free_drive
+	fixture.record.feature.approaching = true
+	drive.gas_held = true
+	_fd_steps(drive, 150)
+	_check(bus.position.y > 70 and bus.position.y < 79, "A closed crossing stops the bus by its nose")
+	fixture.record.feature.approaching = false
+	_fd_steps(drive, 160)
+	_check(bus.position.y > 220, "The bus fits through the open crossing (%v)" % bus.position)
+	_place_driven(drive, Vector2(587, 172), PI * 0.5)
+	_world.request_free_drive_stop()
+	_check(bus.road < 0 and absf(bus.position.y - 150) > 47, "Parking clears even the tail of a bus from the track")
+
+
+func _drive_bus_doors() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(120, 360), Vector2(850, 360)])
+	_control_tap(Action.ROADS, true)
+	await process_frame
+	_control_tap(Action.BUS_STOP, true)
+	_stroke([Vector2(330, 410)])
+	_tool(Action.BUS_TERMINAL)
+	_stroke([Vector2(850, 360)])
+	var stop = _world._features.filter(func(f): return f.kind == "bus_stop")[0]
+	var terminal = _world._features.filter(func(f): return f.kind == "bus_terminal")[0]
+	var bus := _junction_car(0, 120, 1, "bus")
+	_world._traffic.adopt_network()
+	_world._refresh_wishes()
+	var waiting: Array = stop.get_children().filter(func(child): return "character_kind" in child)
+	var count: int = _world._cargo.size()
+	var id := bus.get_instance_id()
+	var drive = _world._free_drive
+	_check(_world.request_free_drive_start(id), "Free Drive accepts a bus with waiting passengers")
+	if not drive.active: return
+	_world._refresh_wishes()
+	_check(waiting.size() == 2 and waiting.all(func(item): return item.trip_to == terminal), "The only bus still serves its stops during Free Drive")
+	drive.gas_held = true
+	_fd_steps(drive, 120)
+	_check(bus.position.x > 330 and bus.waiting_stop == null and not _world.request_bus_doors(), "No auto-stop or door opening on the move")
+	drive.clear_inputs()
+	var at: Vector2 = stop.to_global(Vector2(0, -Main.BusStop.SIDE))
+	_place_driven(drive, at, PI)
+	bus.speed = 0.0
+	_check(_world.request_bus_doors() and bus.waiting_stop == null, "Wrong-way doors cannot exchange passengers")
+	_world.request_bus_doors()
+	_place_driven(drive, at, 0)
+	_check(_world.request_bus_doors() and bus.waiting_stop == stop, "Opening beside a platform starts a visit")
+	drive.gas_held = true
+	_fd_steps(drive, 30)
+	_check(bus.position == at and drive.drive_speed == 0.0, "Pedals cannot move an open bus")
+	drive.clear_inputs()
+	_world._helpers._process(0.8)
+	_world._helpers._process(1.0)
+	_check(waiting.any(func(item): return item.is_moving()) and not _world.request_bus_doors(), "Doors stay open for a boarding passenger")
+	var snapshot := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(snapshot) and snapshot.cargo.size() == count, "Saving during boarding preserves all passengers")
+	_world.request_free_drive_stop()
+	Support.advance_animations(self, 2.0)
+	_check(bus.road == 0 and bus.loading_holds == 0 and bus.waiting_stop == null and waiting.all(func(item): return item.get_parent() == stop and stop.platform_hit_test(item.global_position)), "Handback returns pending walkers to the platform without late boarding")
+	# Take over an AI visit after a helper has already acquired its hold.
+	bus.waiting_stop = stop
+	bus.dwell_remaining = 4.0
+	_world._helpers.arrive_bus(bus, stop)
+	for dt in [0.8, 1.0, 0.1]: _world._helpers._process(dt)
+	_check(bus.loading_holds > 0, "AI visit is boarding before takeover")
+	_world.request_free_drive_start(id)
+	Support.advance_animations(self, 2.0)
+	_check(bus.loading_holds == 0 and bus.waiting_stop == null and bus.seats.all(func(seat): return seat.load_item == null),
+		"Taking over cancels pending AI boarding and releases its hold")
+	_place_driven(drive, at, 0)
+	_world.request_bus_doors()
+	_run_helpers()
+	_check(bus.seats.all(func(seat): return seat.load_item in waiting) and _world.request_bus_doors(), "Both passengers board and the doors close")
+	var occupied := Main.WorldStore.capture(_world)
+	_check(Main.WorldStore.validate(occupied) and occupied.cargo.filter(func(item): return item.parent == "bus").size() == 2,
+		"Seated passengers save on the detached bus")
+	_place_driven(drive, terminal.to_global(Vector2(210, 0)), -PI * 0.5)
+	_check(_world.request_bus_doors() and bus.waiting_stop == terminal, "A manual bus serves the terminal bay")
+	_run_helpers()
+	_check(waiting.all(func(item): return item.get_parent() == terminal and item.arrived) and _world._cargo.size() == count, "The same passengers alight once at their destination")
+	_world.request_free_drive_stop()
+	await _fresh()
+	Main.WorldStore.restore(_world, JSON.parse_string(JSON.stringify(snapshot)))
+	var restored: Node2D = _world._cars[0]
+	_check(_world._cargo.size() == count and restored.seats.all(func(seat): return seat.load_item == null) and _world._cargo.all(func(item): return item.get_parent().platform_hit_test(item.global_position)), "Reload during boarding keeps people on their original platforms")
 
 
 func _connected_rail_headroom() -> void:
@@ -6094,6 +6234,7 @@ func _connected_rail_headroom() -> void:
 	_check(low > 0.42 and low < 0.46 and high > 0.5, "Stage 3 fixture: one low and one high rail deck (%.2f, %.2f)" % [low, high])
 	_check(not crosses.call(212.0), "A deck whose beam hangs below the car roof keeps the way closed (%.2f)" % low)
 	_check(crosses.call(708.0), "A high enough deck lets the car under (%.2f)" % high)
+	_check(not grid.pose_clear(Vector2(708, 0), PI * 0.5, null, [], true), "The bus roof cannot clear that rail beam")
 
 
 func _connected_shallow_gate() -> void:

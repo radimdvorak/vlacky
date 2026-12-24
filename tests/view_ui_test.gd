@@ -201,10 +201,67 @@ func _run() -> void:
 	_group_begin("_input_stress_checks")
 	await _input_stress_checks(_world.view_mode)
 	_group_end()
+	_group_begin("_free_drive_bus_controls")
+	await _free_drive_bus_controls()
+	_group_end()
 	_group_begin("_free_drive_bridge_camera_checks")
 	await _free_drive_bridge_camera_checks()
 	_group_end()
 	await _finish()
+
+
+func _free_drive_bus_controls() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)])])
+	_world._traffic.adopt_network()
+	for x in [480, 900]:
+		var stop := Main.BusStop.new()
+		stop.world = _world
+		_world.add_child(stop)
+		_check(stop.place_near(Vector2(x, 430)), "Bus control fixture places a platform")
+		stop.flag = _world._features.size()
+		_world._features.append(stop)
+		_world._place_person(stop.to_global(Vector2(11, 21)))
+	var bus := Main.RoadCar.new()
+	bus.kind = "bus"
+	bus.world = _world
+	bus.road = 0
+	bus.offset = 380.0
+	bus.direction = 1
+	bus.color = Color("e6a543")
+	_world.add_child(bus)
+	_world._cars.append(bus)
+	_world._traffic.adopt_network()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	view.view.model_lod_enabled = true
+	view.set_mode(ViewMode.CAB, bus.get_instance_id())
+	await _settle()
+	_check(view._wheel_button.visible, "A bus cab offers a steering wheel")
+	_tap(view._wheel_button.get_global_rect().get_center())
+	await _settle()
+	var hud = view._driving_hud
+	_check(bus.free_drive and hud._door_button.visible and hud._door_button.at_stop, "The doors light up beside a platform")
+	var button: Vector2 = hud.door_rect.get_center()
+	_touch(1, true, button)
+	_touch(1, false, button, true)
+	_check(not _world._free_drive.doors_open and hud._door_pointer == -2, "A cancelled door tap releases the finger")
+	_touch_tap(1, button)
+	await process_frame
+	await process_frame
+	_check(_world._free_drive.doors_open and hud._door_button.opened and bus.waiting_stop != null, "A door tap starts the platform visit")
+	for width in [360, 640, 1280]:
+		hud.layout(Vector2(width, 420), 1.0, 12.0)
+		var fits := Rect2(0, 0, width, 408).encloses(hud.door_rect)
+		for zone in [hud.gas_rect, hud.brake_rect, hud.exit_rect, hud.wheel_rect, hud.pips_rect]:
+			if hud.door_rect.intersects(zone): fits = false
+		_check(fits, "Door control clears the other buttons at width %d" % width)
+	view._resize()
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	_check(not bus.free_drive and bus.waiting_stop == null and not _world._free_drive.doors_open, "Changing view closes bus doors and ends the visit")
 
 
 ## Its own world: the car under the Chase camera drives a bridge over a stream.
