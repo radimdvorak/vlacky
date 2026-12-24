@@ -663,7 +663,8 @@ static func terrain_ground_checks(tree, check: Callable) -> void:
 	tree.root.add_child(edge_view)
 	var edge := preload("res://scripts/view3d/scenery.gd").new()
 	edge.view = edge_view
-	edge.geometry = {"landscape": {Vector2i(15, 0): "forest"}, "season": "summer"}
+	edge.geometry = {"landscape": {Vector2i(15, 0): "forest"}, "season": "summer", "lakes": []}
+	edge._tree_layout.begin(edge.geometry)
 	await edge._terrain()
 	var edge_batch: Dictionary = edge._batches["groundtile"][Vector2i(0, 0)]
 	check.call(_normal_count(edge_batch, Vector3.RIGHT) == 1, "A forest cell at the chunk edge builds its east side")

@@ -846,12 +846,12 @@ func _free_drive_checks(view: ViewMode) -> void:
 
 func _free_drive_protection_checks(view: ViewMode, hud) -> void:
 	await _settle()
-	var rim: Control = hud._rotator
-	var stripe: Rect2 = hud._rotator.alignment_stripe()
+	var rim: Control = hud._rim
+	var stripe: Rect2 = hud._rim.alignment_stripe()
 	var local_center := rim.size * 0.5
 	var marker := stripe.get_center()
 	_check(is_equal_approx(marker.x, local_center.x) and marker.y < local_center.y - rim.size.x * 0.4
-		and hud._rotator.ALIGNMENT_GOLD == Color("efbd60"), "The wooden rim has a gold alignment stripe at twelve o'clock")
+		and hud._rim.ALIGNMENT_GOLD == Color("efbd60"), "The wooden rim has a gold alignment stripe at twelve o'clock")
 	var draws := [0]
 	var draw_probe := func(): draws[0] += 1
 	rim.draw.connect(draw_probe)
@@ -860,7 +860,7 @@ func _free_drive_protection_checks(view: ViewMode, hud) -> void:
 	await process_frame
 	var initial_draws: int = draws[0]
 	var original_marker := rim.get_global_transform() * marker
-	var original_angle := rim.rotation
+	var original_angle: float = hud._rotator.rotation
 	hud.steer_value = 0.65
 	hud._apply_wheel_rotation()
 	var turned_marker := rim.get_global_transform() * marker
@@ -871,7 +871,7 @@ func _free_drive_protection_checks(view: ViewMode, hud) -> void:
 		"The alignment stripe travels with the rim transform without queueing redraws while steering (%.1f px, draws %d → %d)" % [turned_marker.distance_to(original_marker), initial_draws, draws[0]])
 	rim.draw.disconnect(draw_probe)
 	hud.steer_value = 0.0
-	rim.rotation = original_angle
+	hud._rotator.rotation = original_angle
 
 	var drive := _world._free_drive
 	var data := Main.WorldState.Geometry.new()

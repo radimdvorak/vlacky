@@ -51,7 +51,8 @@ var _suspended := false
 var _brake_shows_reverse := false
 
 var _halo
-var _rotator
+var _rotator: Control
+var _rim: WheelRim
 var _layout_valid := false
 var _hub
 var _pips
@@ -72,7 +73,12 @@ func _ready() -> void:
 func _ensure_controls() -> void:
 	if _halo != null: return
 	_halo = Halo.new()
-	_rotator = WheelRim.new()
+	_rotator = Control.new()
+	_rim = WheelRim.new()
+	_rim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rim.visibility_layer = 2
+	_rotator.add_child(_rim)
+	_rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hub = HornHub.new()
 	_pips = Pips.new()
 	_gas_pedal = Pedal.new()
@@ -148,7 +154,7 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place(_gas_pedal, gas_rect)
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
-	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -240,7 +246,7 @@ func show_key_hints() -> void:
 func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
-	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
+	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
@@ -469,7 +475,8 @@ class Halo extends Control:
 
 
 ## The rotating rim and three wooden spokes. Steering sets only `rotation`
-## on this control (pivot at its centre); `_draw` never runs while steering.
+## on the parent Control. Godot invalidates the rotating Control itself, but
+## the child retains its draw commands under that transform.
 class WheelRim extends Control:
 	const ALIGNMENT_GOLD := Color("efbd60")
 

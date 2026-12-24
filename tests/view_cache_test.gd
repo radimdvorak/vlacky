@@ -5,7 +5,7 @@ const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
 const State := preload("res://scripts/world_state.gd")
 const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
-const Scenery := preload("res://scripts/view3d/scenery.gd")
+const TreeLayout := preload("res://scripts/tree_layout.gd")
 const RailsideBlockers := preload("res://scripts/railside_blockers.gd")
 
 
@@ -90,11 +90,11 @@ func _run() -> void:
 		if multi_pieces.any(func(polygon): return Geometry2D.is_point_in_polygon(Vector2(200.0 + idx * 170.0, 400.0), polygon)):
 			holes_open = false
 	_check(multi_triangulated and holes_open, "A dense multi-loop footpath splits all holes into triangulable pieces")
-	var scenery_probe = Scenery.new()
+	var scenery_probe := TreeLayout.new()
 	scenery_probe._index(Vector2(1, 65), Vector2(100000000, 64), 26.0)
 	var blockers_probe = RailsideBlockers.new(State.Geometry.new())
 	blockers_probe._index(Vector2(1, 65), Vector2(100000000, 64), "walkway")
-	_check(scenery_probe._index_cells <= Scenery.MAX_INDEX_CELLS and blockers_probe._index_cells <= RailsideBlockers.MAX_INDEX_CELLS,
+	_check(scenery_probe._index_cells <= TreeLayout.MAX_INDEX_CELLS and blockers_probe._index_cells <= RailsideBlockers.MAX_INDEX_CELLS,
 		"Long footpaths in 3D and railside indexes keep their cell budget")
 	_check(root.canvas_cull_mask == ViewMode.OVERLAY_BIT and not toolbar._panel.visible and toolbar._view_3d.visible, "3D hides the 2D map and building tools but keeps the top buttons")
 	_check(toolbar._view_3d.selected and not toolbar._view_map.selected, "The 3D button is highlighted while in 3D")
@@ -680,7 +680,7 @@ func _grove_cache_checks() -> void:
 	_check(neighbour == scenery._cell_signature(Vector2i.ZERO), "A distant forest edit leaves the terrain chunk cached")
 	for y in range(-4, 8):
 		for x in range(-4, 8): scenery.geometry.landscape[Vector2i(x, y)] = "forest"
-	var layout := preload("res://scripts/tree_layout.gd").new()
+	var layout := TreeLayout.new()
 	layout.begin(scenery.geometry)
 	var at := Vector2(60, 60)
 	var candidate: Vector2 = layout.grove_position(at)
