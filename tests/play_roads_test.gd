@@ -14,9 +14,9 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -4974,8 +4974,9 @@ func _free_drive_stage1() -> void:
 	_check(_world.request_free_drive_start(seam_toy.get_instance_id()), "Crossing seam fixture: the toy car detaches beside the crossing")
 	_check(not _world._traffic.candidate_pose_clear(seam_toy, 0, 30.0, seam_pose.position, float(seam_pose.direction.angle())), "Candidate inside the merged seam block (closed-road wrap) is refused")
 	_check(_world._traffic.candidate_pose_clear(seam_toy, 0, 900.0, far_pose.position, float(far_pose.direction.angle())), "Candidate outside every block and clear of the stopped train is accepted")
-	var seam_pos := seam_toy.position
 	_check(_world.request_free_drive_stop(false) and seam_toy.road == -1 and seam_toy.stopped, "Handback beside the stopped train at the seam stays parked; it never binds into the crossing block")
+	var seam_pos := seam_toy.position
+	_check(absf(seam_pos.x - 750) > 34 and absf(seam_pos.x - 790) > 34, "Parking clears both tracks at the seam")
 	for i in 120: _world._traffic.step(1.0 / 60.0)
 	_check(seam_toy.position == seam_pos and seam_toy.road == -1, "The seam-parked toy car is untouched while the train stands")
 	# --- Season edit ordering (session ends before the before-capture) -------
@@ -5984,6 +5985,85 @@ func _connected_restore_strip() -> void:
 	var loaded: Node2D = _world._cars[0]
 	_check(loaded.support_road == -1 and loaded.support_offset == 0.0 and loaded.support_at == Vector2.INF and not loaded.live_support(),
 		"Extra keys in a world file cannot put a car on a deck")
+
+
+func _drive_deck_reload() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	# A long bridge beside water has dry ground directly below it.
+	_world._streams.replace([PackedVector2Array([Vector2(300, 360), Vector2(700, 360)])])
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	drive.ensure_obstacles(true)
+	var at := Vector2(500, 413)
+	for x in range(420, 580):
+		at.x = x
+		if drive.obstacles.pose_clear(at, 0.0): break
+	var deck = drive.obstacles.bridges.support_at(at)
+	_check(deck != null and drive.obstacles.pose_clear(at, 0.0), "Dry bridge fixture has room underneath")
+	if deck == null: return
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = at
+	drive._carry(car, deck)
+	var data: Dictionary = JSON.parse_string(JSON.stringify(Main.WorldStore.capture(_world)))
+	await _fresh()
+	Main.WorldStore.restore(_world, data)
+	car = _world._cars[0]
+	_check(car.live_support() and car.support_road == 0 and absf(car.support_offset - deck.offset) < 1 and car.position == at,
+		"Reload keeps the parked car on the high, dry deck")
+	for hint in [null, {"road": 0, "offset": 22}, {"road": 20, "offset": deck.offset}, "bad"]:
+		if hint == null: data.cars[0].erase("deck")
+		else: data.cars[0].deck = hint
+		await _fresh()
+		Main.WorldStore.restore(_world, data)
+		car = _world._cars[0]
+		_check(not car.live_support() and car.position == at, "Without a valid deck reference the car stays underneath")
+
+
+func _drive_crossing_clearance() -> void:
+	var fixture: Dictionary = await _connected_rail_world()
+	var drive = fixture.drive
+	var at := Vector2(587, 150)
+	_place_driven(drive, at, PI * 0.5)
+	var data: Dictionary = JSON.parse_string(JSON.stringify(Main.WorldStore.capture(_world)))
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(_world._tracks[0], Color.RED, 0)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.park_at(145.0)
+	train.set_process(false)
+	_check(_world._traffic.train_crossing_limit(train) == 0.0, "An active driver on the rails holds an approaching train")
+	_world.request_free_drive_stop()
+	_check(fixture.car.road == -1 and absf(fixture.car.position.y - at.y) > 34.0 and _world._traffic.train_crossing_limit(train) < 0,
+		"Blocked handback parks clear of the track and releases the train")
+	await _fresh()
+	Main.WorldStore.restore(_world, data)
+	_check(_world._cars[0].road == -1 and absf(_world._cars[0].position.y - at.y) > 34.0,
+		"A car saved mid-crossing loads clear of the rails")
+
+
+func _drive_switch_opening() -> void:
+	var fixture: Dictionary = await _connected_rail_world()
+	var main: Node2D = _world._tracks[0]
+	var fork := Vector2(612, 150)
+	var branch := Main.Track.new()
+	branch.points = PackedVector2Array([fork, Vector2(845, 220)])
+	branch.finalize(false)
+	_world.add_child(branch)
+	_world._tracks.append(branch)
+	_world._create_junction({"track": main, "position": fork, "offset": 262.0}, branch, 0, 1)
+	_world.invalidate_free_drive_obstacles()
+	fixture.drive.ensure_obstacles(true)
+	var grid = fixture.drive.obstacles
+	_check(grid.pose_clear(Vector2(613, 150), PI * 0.5), "A branch starting inside the crossing leaves both lanes open")
+	_check(not grid.pose_clear(Vector2(727, 185), PI * 0.5), "The branch closes again beyond the crossing")
+	_world._switches[0].active = false
+	_world.invalidate_free_drive_obstacles()
+	fixture.drive.ensure_obstacles(true)
+	_check(not grid.pose_clear(Vector2(613, 150), PI * 0.5), "An unrelated endpoint inside the road remains solid")
 
 
 func _connected_rail_headroom() -> void:

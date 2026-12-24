@@ -96,7 +96,7 @@ var free_braking := false
 ## empty for a car that never free-drove. Never saved itself.
 var last_road_state: Dictionary = {}
 ## The raised road deck Free Drive drives or left this unbound car on, for the
-## 3D height. Never saved; it counts only while the car is where it was written.
+## 3D height. Only a live support can supply a deck hint to the world file.
 var support_road := -1
 var support_offset := 0.0
 var support_at := Vector2.INF

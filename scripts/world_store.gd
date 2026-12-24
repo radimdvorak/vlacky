@@ -176,7 +176,8 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var cars: Array = []
 	for car in world._cars:
 		var record: Dictionary = car.capture_motion()
-		# The deck under a Free Drive car is session state, never saved.
+		# Keep just a hint. The derived deck and its height are rebuilt on load.
+		if car.live_support(): record["deck"] = {"road": car.support_road, "offset": car.support_offset}
 		record.erase("support_road")
 		record.erase("support_offset")
 		record.erase("support_at")
@@ -348,7 +349,7 @@ static func restore(world, data: Dictionary) -> void:
 		if shed >= 0: world._trains[i].enter_garage(world._features[shed])
 	for record in data.cars:
 		var state: Dictionary = record.duplicate(true)
-		# The deck under a car is never read from a file, only from live history.
+		# Never pass raw history fields to restore_motion.
 		for key in ["support_road", "support_offset", "support_at"]: state.erase(key)
 		state.position = _point(record.position)
 		state.color = Color(record.color[0], record.color[1], record.color[2], record.color[3])
@@ -425,6 +426,12 @@ static func restore(world, data: Dictionary) -> void:
 	world._toolbar.set_can_undo(false)
 	world.world_state.notify_edited()
 	world.invalidate_free_drive_obstacles()
+	for i in data.cars.size():
+		var car = world._cars[i]
+		var deck = data.cars[i].get("deck")
+		if car.road >= 0 or car.parked_lot != null or not deck is Dictionary: continue
+		if not _index(deck.get("road"), 0, world._roads.paths.size() - 1) or not _number(deck.get("offset")): continue
+		world._free_drive.restore_deck(car, int(deck.road), float(deck.offset))
 	world.recover_free_drive_parking()
 	world.queue_redraw()
 

@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Auto si po načtení pamatuje, jestli stálo na mostě, nebo pod ním. Přes přejezd s výhybkou projede a při ukončení řízení uvolní koleje vlaku.
+
 ## [0.47.0] – 2026-12-24
 
 Ve 3D teď můžeš řídit auto sám volantem a posuvným plynem – po silnici, louce, mostech i přes železniční přejezdy.

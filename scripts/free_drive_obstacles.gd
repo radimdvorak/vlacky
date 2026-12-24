@@ -51,8 +51,13 @@ class Shape extends RefCounted:
 	## Chase ignores what is low and flat enough to look over.
 	var camera := true
 	var seen := 0
+	var crossing_track: Node2D
+	var crossing_offset := 0.0
 
 
+## The missing pieces of the rail corridor still count for parking and
+## for an approaching train. Only these short pieces need route lookups.
+var crossing_rails: Array[Shape] = []
 var _shapes: Array[Shape] = []
 var _cells: Dictionary = {}
 var _stamp := 0
@@ -76,6 +81,7 @@ func invalidate() -> void:
 func build(data, pond_banks: Array, lake_style: int, trunk_style: int,
 		crossings: Array = [], openings: Array = []) -> void:
 	_shapes.clear()
+	crossing_rails.clear()
 	_cells.clear()
 	bridges.clear()
 	_raised = not data.road_bridges.is_empty()
@@ -338,7 +344,7 @@ func _rail_corridor(data, openings: Array) -> void:
 		for feature in data.features:
 			if feature.kind == "tunnel" and feature.track_id == track.id:
 				tunnels.append(Vector2(feature.offset, feature.half_length))
-		var own := openings.filter(func(opening): return opening.track == track.id)
+		var own := openings.filter(func(opening): return opening.track.get_instance_id() == track.id)
 		var steps := maxi(1, ceili(length / RAIL_STEP))
 		var from: Vector2 = track.sample(0.0).origin
 		for i in steps:
@@ -390,6 +396,11 @@ func _rail_piece(a: Vector2, b: Vector2, along: Vector2, loop: float, radius: fl
 		var low := maxf(0.0, maxf(across.x, near.x))
 		var high := minf(1.0, minf(across.y, near.y))
 		if low >= high: continue
+		var cut_piece := _round(a.lerp(b, low), a.lerp(b, high), radius, height, false)
+		cut_piece.camera = false
+		crossing_rails.append(cut_piece)
+		cut_piece.crossing_track = opening.track
+		cut_piece.crossing_offset = lerpf(along.x, along.y, (low + high) * 0.5)
 		if low > 0.001:
 			_rail_piece(a, a.lerp(b, low), Vector2(along.x, lerpf(along.x, along.y, low)), loop, radius, height, openings, i + 1)
 		if high < 0.999:
@@ -397,6 +408,29 @@ func _rail_piece(a: Vector2, b: Vector2, along: Vector2, loop: float, radius: fl
 		return
 	var shape := _round(a, b, radius, height)
 	shape.camera = false
+
+
+## Include hand-placed crossings and the selected leg of a switch, even
+## when the driven car has no road id for RoadTraffic's indexed lookup.
+func train_limit(train: Node2D, car: Node2D, support: Bridges.Support, margin: float) -> float:
+	var limit := INF
+	if crossing_rails.is_empty(): return limit
+	var reach: Vector2 = Vector2.ONE * (car.body_half_length() + 2.0)
+	var low := Vector2i(((car.position - reach) / CELL).floor())
+	var high := Vector2i(((car.position + reach) / CELL).floor())
+	_stamp += 1
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _cells.get(Vector2i(x, y))
+			if bucket == null: continue
+			for piece: Shape in bucket:
+				if piece.seen == _stamp or not is_instance_valid(piece.crossing_track): continue
+				piece.seen = _stamp
+				if support != null and support.height > piece.height.y + 0.02: continue
+				if depth_in(piece, car.position, car.rotation) <= 0.0: continue
+				var distance: float = train.distance_ahead_to(train.network, piece.crossing_track, piece.crossing_offset, 250.0)
+				if distance >= 0.0: limit = minf(limit, maxf(0.0, distance - margin))
+	return limit
 
 
 func pose_clear(position: Vector2, angle: float, support: Bridges.Support = null, gates: Array = []) -> bool:

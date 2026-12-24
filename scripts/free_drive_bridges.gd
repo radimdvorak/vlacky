@@ -165,12 +165,13 @@ func _project(index: int, point: Vector2) -> void:
 ## `near_height` (any height when it is negative) or which continues
 ## `near_road` around `near_offset`; -1 when there is none. Leaves `_project`'s
 ## results for the returned segment.
-func _nearest(point: Vector2, near_height: float, near_road := -1, near_offset := 0.0) -> int:
+func _nearest(point: Vector2, near_height: float, near_road := -1, near_offset := 0.0, required_road := -1) -> int:
 	var bucket = _cells.get(Vector2i((point / CELL).floor()))
 	if bucket == null: return -1
 	var best := -1
 	var best_distance := INF
 	for index: int in bucket:
+		if required_road >= 0 and _road[index] != required_road: continue
 		_project(index, point)
 		if near_height >= 0.0 and absf(_height - near_height) > SAME_DECK \
 			and (_road[index] != near_road or absf(_from[index] - near_offset) > FOLLOW): continue
@@ -184,8 +185,8 @@ func _nearest(point: Vector2, near_height: float, near_road := -1, near_offset :
 ## The raised deck a car standing at `point` is on, or null. `near_height`
 ## picks between decks crossing above one another; `height` is what the caller
 ## already knows from the road the car stood on.
-func support_at(point: Vector2, near_height := -1.0) -> Support:
-	var index := _nearest(point, near_height)
+func support_at(point: Vector2, near_height := -1.0, required_road := -1) -> Support:
+	var index := _nearest(point, near_height, -1, 0.0, required_road)
 	if index < 0 or _distance > DECK_HALF or _height <= GROUND: return null
 	var support := Support.new()
 	_take(support, index)

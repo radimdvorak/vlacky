@@ -163,6 +163,7 @@ func stop(return_to_road := false) -> bool:
 		_bind_spot(driven, spot)
 	else:
 		driven.stopped = true
+		recover_car(driven)
 	car = null
 	driven.refresh_visual()
 	return true
@@ -344,13 +345,25 @@ func _deck_of(for_car: Node2D) -> Bridges.Support:
 		obstacles.infrastructure.road_height(for_car.support_road, for_car.support_offset))
 
 
+## Verify a world-file hint against the rebuilt deck, not just the road id.
+## The saved offset can refer to the body centre or the node origin.
+func restore_deck(for_car: Node2D, road: int, offset: float) -> void:
+	ensure_obstacles(true)
+	if obstacles.bridges.is_empty() or offset < 0.0: return
+	if offset > obstacles.infrastructure.road_curves[road].get_baked_length(): return
+	var deck := obstacles.bridges.support_at(for_car.position, -1.0, road)
+	if deck == null or absf(deck.offset - offset) > 2.0: return
+	if obstacles.pose_clear(for_car.position, for_car.rotation, deck): _carry(for_car, deck)
+
+
 ## After a world edit under a parked car: road indexes may have moved, or the
 ## bridge it stands on is gone.
 func settle_parked(for_car: Node2D) -> void:
 	if not for_car.live_support() or obstacles.bridges.is_empty():
 		for_car.support_road = -1
 		return
-	_carry(for_car, obstacles.bridges.support_at(for_car.position))
+	var deck := obstacles.bridges.support_at(for_car.position, -1.0, for_car.support_road)
+	_carry(for_car, deck if deck != null else obstacles.bridges.support_at(for_car.position))
 
 
 ## Writes where the car rides, for the 3D view and for stopping on a deck.
@@ -443,7 +456,8 @@ func ensure_obstacles(confirmed := false) -> void:
 
 
 func car_overlaps(for_car: Node2D) -> bool:
-	return obstacles.ready and not obstacles.pose_clear(for_car.position, for_car.rotation, _deck_of(for_car))
+	var rails := [] if for_car.free_drive else obstacles.crossing_rails
+	return obstacles.ready and not obstacles.pose_clear(for_car.position, for_car.rotation, _deck_of(for_car), rails)
 
 
 ## Called on attachment or on a confirmed world change. Search once and
@@ -456,7 +470,7 @@ func recover_car(for_car: Node2D, allow_bind := true) -> void:
 	# the water below. The driven car only gets there by a ramp.
 	if deck == null and not driven and not obstacles.bridges.is_empty():
 		deck = obstacles.bridges.support_at(for_car.position)
-		if deck != null and obstacles.pose_clear(for_car.position, for_car.rotation, deck):
+		if deck != null and obstacles.pose_clear(for_car.position, for_car.rotation, deck, obstacles.crossing_rails):
 			_carry(for_car, deck)
 			for_car.refresh_visual()
 			return
@@ -498,7 +512,7 @@ func _nearby_clear(origin: Vector2, angle: float, first: int, last: int, spacing
 	for distance in range(first, last + 1, spacing):
 		for i in 16:
 			var candidate := origin + Vector2.from_angle(TAU * i / 16.0) * distance
-			if obstacles.pose_clear(candidate, angle, deck): return candidate
+			if obstacles.pose_clear(candidate, angle, deck, obstacles.crossing_rails): return candidate
 	return Vector2.INF
 
 
@@ -599,7 +613,7 @@ func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Diction
 		if obstacles.ready and not obstacles.bridges.is_empty():
 			deck = obstacles.bridges.support_at(pose, obstacles.infrastructure.road_height(candidate.road, candidate.offset))
 		if absf((deck.height if deck != null else 0.0) - from_height) > LEVEL_REACH: continue
-		if obstacles.ready and not obstacles.pose_clear(pose, candidate.rotation, deck): continue
+		if obstacles.ready and not obstacles.pose_clear(pose, candidate.rotation, deck, obstacles.crossing_rails): continue
 		candidate["deck"] = deck
 		# Cars, merged crossing blocks (wrapped on closed roads) and trains on
 		# the candidate road — `clear_pose` alone cannot see the last two

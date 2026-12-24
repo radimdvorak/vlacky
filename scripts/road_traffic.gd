@@ -3788,6 +3788,15 @@ func _turn_blocked(car: Node2D, plan: Dictionary = {}, vehicles := true) -> bool
 
 
 func train_crossing_limit(train: Node2D, held_before: Array = []) -> float:
+	var limit := _road_crossing_limit(train, held_before)
+	var drive = world.get("_free_drive")
+	if drive != null and drive.active and is_instance_valid(drive.car):
+		var clearance: float = drive.obstacles.train_limit(train, drive.car, drive.support, TRAIN_HOLD_MARGIN)
+		if is_finite(clearance): return clearance if limit < 0 else minf(limit, clearance)
+	return limit
+
+
+func _road_crossing_limit(train: Node2D, held_before: Array) -> float:
 	held_before.clear()
 	if world._cars.is_empty() or world._roads.rail_crossings.is_empty(): return -1
 	var nearest := INF

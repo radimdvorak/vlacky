@@ -25,6 +25,7 @@ class Crossing extends RefCounted:
 	var axes := PackedVector2Array()
 	var zones: Array = []
 	var closed := false
+	var branches: Array[Dictionary] = []
 	## Only a car this close to the centre is asked for: from further it cannot
 	## reach a gate zone before the next look.
 	var watch := 0.0
@@ -38,7 +39,7 @@ class Crossing extends RefCounted:
 
 ## One gap in the rail corridor, for one track only.
 class Opening extends RefCounted:
-	var track := 0
+	var track: Node2D
 	## Where along that track the road meets it.
 	var offset := 0.0
 	## Of the angle between road and rails.
@@ -109,16 +110,45 @@ func rebuild(world: Node, travel: float) -> Array[Opening]:
 				c + along - across, c + along + across, c - along + across]), GATE_HEIGHT))
 			if not is_instance_valid(record.track): continue
 			var opening := Opening.new()
-			opening.track = record.track.get_instance_id()
+			opening.track = record.track
 			opening.offset = float(record.track_offset)
 			opening.sine = CrossingGeometry.sine(local)
 			opening.center = crossing.center
 			opening.side = axis.orthogonal()
 			openings.append(opening)
+			_branch_openings(world, crossing, opening, openings)
 		crossing.watch = _extent(crossing) + travel
 		crossings.append(crossing)
 	_group_places()
 	return openings
+
+
+## A switch can start a branch inside the road without that branch itself
+## intersecting its centreline. Follow only a real shared port on this pass.
+static func _branch_openings(world: Node, crossing: Crossing, source: Opening, openings: Array[Opening]) -> void:
+	for junction in world._switches:
+		if not junction.active: continue
+		var point: Vector2 = junction.global_position
+		if absf((point - source.center).dot(source.side)) > RoadArt.WIDTH * 0.5: continue
+		var connected := false
+		for port in junction.ports:
+			if port.track != source.track: continue
+			var gap := absf(port.offset - source.offset)
+			if source.track.closed: gap = minf(gap, source.track.length() - gap)
+			if gap <= RoadArt.WIDTH * 0.5 / source.sine + 1.0: connected = true
+		if not connected: continue
+		for port in junction.ports:
+			if port.track == source.track or not is_instance_valid(port.track) or port.track.closed: continue
+			if minf(port.offset, port.track.length() - port.offset) > 0.1: continue
+			var branch := Opening.new()
+			branch.track = port.track
+			branch.offset = port.offset
+			branch.center = source.center
+			branch.side = source.side
+			branch.sine = source.sine
+			openings.append(branch)
+			crossing.branches.append({"feature": crossing.record.feature, "track": port.track,
+				"track_offset": clampf(port.offset + port.direction, 0.0, port.track.length())})
 
 
 ## How far from the centre the car's position can be while its body touches a zone.
@@ -163,11 +193,18 @@ func update(delta: float, car_position: Vector2, traffic) -> void:
 	for crossing in crossings:
 		var closed: bool = is_instance_valid(crossing.record.feature) and is_instance_valid(crossing.record.track) \
 			and crossing.center.distance_squared_to(car_position) < crossing.watch * crossing.watch \
-			and traffic.crossing_blocked(crossing.record)
+			and _blocked(crossing, traffic)
 		if closed != crossing.closed:
 			crossing.closed = closed
 			changed = true
 	if changed: _collect()
+
+
+static func _blocked(crossing: Crossing, traffic) -> bool:
+	if traffic.crossing_blocked(crossing.record): return true
+	for branch in crossing.branches:
+		if is_instance_valid(branch.track) and traffic.crossing_blocked(branch): return true
+	return false
 
 
 func _collect() -> void:

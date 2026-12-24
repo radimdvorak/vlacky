@@ -50,8 +50,8 @@ on a ramp foot, or when recovery finds a parked car standing on one. While
 carried it ignores what lies below the deck and is held between the side rails;
 otherwise a ramp is a bank and a deck of 0.42 3D units or more can be driven
 under. The car stays unbound (`road = -1`);
-`RoadCar.support_road/support_offset` (kept by history snapshots, never written
-to or read from the world file) reach the view as `VehiclePose.support_road/
+`RoadCar.support_road/support_offset` (kept by history snapshots and stored
+as an optional `deck` hint in world JSON for detached vehicles only) reach the view as `VehiclePose.support_road/
 support_offset`, from which `Infrastructure.pose_frame` takes height and pitch.
 The Chase arm also stops at deck beams, ramp banks and side rails from above.
 
@@ -68,11 +68,13 @@ their local rail tangents point in the same general direction (positive dot
 product). Opposing legs of a tight loop stay separate. A new session reads the
 gates afresh.
 
-**Known limits:** the deck under a parked car is not saved, so after loading, a
-car left on a high and dry part of a bridge is drawn on the ground below it;
-trains do not see a Free Drive car, and one left on a level crossing is passed
-through. A track that begins inside a crossed road without meeting its middle
-line (a switch right on a crossing) stays closed there.
+On load, `FreeDrive.restore_deck` checks the hinted road and offset against
+the rebuilt deck and capsule clearance. Missing or stale hints leave the
+vehicle on the ground unless normal obstacle recovery is needed. A switch
+inside the crossing extends its opening to a connected branch endpoint.
+The grid retains the cut rail segments for parking, recovery and handback.
+While driving across them the vehicle holds incoming trains on their selected
+route via `RoadTraffic.train_crossing_limit`, independently of AI road lookup.
 
 ## Planetarium and telescope (orientation)
 
