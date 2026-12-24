@@ -6238,7 +6238,45 @@ func _flatbed() -> void:
 	_check(_world._car_placement(Vector2(300, 413)).reason == "limit_world", "Truck shares the 32-vehicle cap")
 
 
+func _truck_gate_queue() -> void:
+	for state in ["queued", "stopped", "clearing", "merged"]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_tool(Action.TRACK)
+		_stroke([Vector2(350, 150), Vector2(850, 150)])
+		var rail := 350 if state == "merged" else 150
+		if state == "merged": _stroke([Vector2(350, rail), Vector2(850, rail)])
+		_world._roads.replace([PackedVector2Array([Vector2(600, -100), Vector2(600, 550)]),
+			PackedVector2Array([Vector2(100, 600), Vector2(1100, 600)])])
+		var gate: Node2D
+		for crossing in _world._roads.rail_crossings:
+			if is_equal_approx(crossing.position.y, rail): gate = crossing.feature
+		gate.approaching = true
+		var direction := -1 if state == "stopped" else 1
+		var car := _spawn_road_car("car", 250 if state == "clearing" else 250 - direction * 150, direction)
+		if state != "clearing":
+			_advance_cars(5.0)
+			_check(car.waiting and not _world._traffic.on_crossing(car) and is_equal_approx(absf(car.position.y - rail), 67), "%s car reaches the original gate" % state)
+		else:
+			_check(_world._traffic.on_crossing(car), "The clearing car starts on the rails")
+		car.stopped = state in ["stopped", "clearing"]
+		var before: Vector2 = car.position
+		_world._select_tool(Action.TRUCK)
+		_world._place_car(Vector2(400, 613))
+		_check(_world._cars.size() == 2 and _world._cars.back().kind == Main.RoadKind.TRUCK, "First truck placed on a distant road")
+		if state == "merged": _check(_world._traffic._blocks.size() == 1, "The first truck joins the two gates into one block")
+		_advance_cars(2.0)
+		if state == "clearing":
+			_check(car.position.y > 210 and not _world._traffic.on_crossing(car) and car.stopped, "A stop request still lets a car already on the rails clear the gate")
+		else:
+			_check(car.position.is_equal_approx(before) and not _world._traffic.on_crossing(car), "First truck keeps the %s car outside the closed gate (%v to %v)" % [state, before, car.position])
+			gate.approaching = false
+			_advance_cars(2.0)
+			_check(car.position.is_equal_approx(before) if state == "stopped" else car.position.y > rail, "Opening the gate releases only the queued car (%s)" % state)
+
+
 func _drive_truck() -> void:
+	await _truck_gate_queue()
 	await _stream_bridge_world()
 	var truck := _spawn_road_car(Main.RoadKind.TRUCK, 100, 1)
 	for slot in truck.seats:

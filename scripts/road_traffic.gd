@@ -2636,8 +2636,7 @@ func _lane_demand(key: int) -> bool:
 func _before_red_block(key: int, car: Node2D) -> bool:
 	var direction := 1 if key & 1 else -1
 	for block in _blocks_by_road.get(car.road, _EMPTY):
-		var entry: float = block.start if direction > 0 else block.end
-		if (entry - block_offset(car.offset, block)) * direction < -0.01: continue
+		if _block_entry_gap(car, block) < -0.01: continue
 		var info := _signal_exit_info(block, direction)
 		if info.is_empty() or int(info.edge) != key >> 1: continue
 		if _signal_traps(block, direction, car.body_half_length(), info): return true
@@ -2657,18 +2656,17 @@ func _block_entry_demand(key: int) -> bool:
 	for block in _blocks_by_road.get(edge.road, _EMPTY):
 		var info := _signal_exit_info(block, direction)
 		if info.is_empty() or int(info.edge) != key >> 1: continue
-		var entry: float = block.start if direction > 0 else block.end
 		var front: Node2D = null
 		var nearest := INF
 		for feeder in info.feeders:
 			for car in _incoming(feeder):
 				# Negative once the vehicle has passed the entry.
-				var ahead: float = (entry - block_offset(car.offset, block)) * direction
+				var ahead := _block_entry_gap(car, block)
 				if ahead < nearest:
 					nearest = ahead
 					front = car
 		for car in _incoming(key):
-			var ahead: float = (entry - block_offset(car.offset, block)) * direction
+			var ahead := _block_entry_gap(car, block)
 			# The same tolerance as _crossing_limit, which holds it there.
 			if ahead >= -0.01 and ahead < nearest:
 				nearest = ahead
@@ -3390,14 +3388,25 @@ func _crossing_limit(car: Node2D, horizon := INF, vehicles := true) -> float:
 	Stats.crossing_visits += visit.size()
 	for block in visit:
 		if block.road != car.road: continue
-		var offset := block_offset(car.offset, block)
-		var entry: float = block.start if car.direction > 0 else block.end
-		var ahead: float = (entry - offset) * car.direction
-		if block.closed: ahead = fposmod(ahead, block.length)
+		var ahead := _block_entry_gap(car, block)
+		if block.closed and ahead < -0.01: ahead = fposmod(ahead, block.length)
 		# The cheap range test first: _in_block only decides which blocks count.
 		if ahead < -0.01 or ahead > horizon or _in_block(car, block): continue
 		if _block_closed(block, car.direction, car, vehicles): nearest = minf(nearest, maxf(0, ahead))
 	return nearest if is_finite(nearest) else -1.0
+
+
+## A longer vehicle can join two formerly separate blocks around a
+## waiting car. Keep the gaps where a short car still fits, including
+## those carried across the seam when joining the first and last blocks.
+func _merge_crossing_blocks(block: Dictionary, other: Dictionary, shift := 0.0) -> void:
+	var extra := _body_half - Car.HALF_LENGTH
+	if extra > 0.0:
+		var gap := Vector2(block.end - extra, other.start + shift + extra)
+		if gap.y - gap.x > Car.HALF_LENGTH * 2 + 8: block.car_gaps.append(gap)
+		for next in other.car_gaps: block.car_gaps.append(next + Vector2(shift, shift))
+	block.end = maxf(block.end, other.end + shift)
+	block.crossings.append_array(other.crossings)
 
 
 func rebuild_crossing_blocks() -> void:
@@ -3418,18 +3427,16 @@ func rebuild_crossing_blocks() -> void:
 				port.reach = reach
 				port.at = curve.sample_baked(port.offset)
 				intervals.append({"road": road, "start": port.offset - reach, "end": port.offset + reach,
-					"crossings": [crossing], "closed": closed, "length": length})
+					"crossings": [crossing], "closed": closed, "length": length, "car_gaps": []})
 		intervals.sort_custom(func(a, b): return a.start < b.start)
 		var merged: Array = []
 		for interval in intervals:
 			# A gap must fit a whole waiting car with some margin.
 			if not merged.is_empty() and interval.start <= merged[-1].end + _body_half * 2 + 8:
-				merged[-1].end = maxf(merged[-1].end, interval.end)
-				merged[-1].crossings.append_array(interval.crossings)
+				_merge_crossing_blocks(merged[-1], interval)
 			else: merged.append(interval)
 		if closed and merged.size() > 1 and merged[-1].end + _body_half * 2 + 8 >= merged[0].start + length:
-			merged[-1].end = merged[0].end + length
-			merged[-1].crossings.append_array(merged[0].crossings)
+			_merge_crossing_blocks(merged[-1], merged[0], length)
 			merged.pop_front()
 		for block in merged: block.bounds = _block_bounds(curve, block)
 		_blocks.append_array(merged)
@@ -3556,6 +3563,22 @@ func block_offset(offset: float, block: Dictionary) -> float:
 	return (block.start + block.end) * 0.5 + wrapf(offset - (block.start + block.end) * 0.5, -block.length * 0.5, block.length * 0.5)
 
 
+## The fleet's longest vehicle sets the shared stop line. A shorter car may
+## already be waiting beyond it when the first truck or bus arrives. Keep it
+## at rest through that extra margin, without reversing into a follower.
+func _block_entry_gap(car: Node2D, block: Dictionary, offset := INF) -> float:
+	if offset == INF: offset = block_offset(car.offset, block)
+	var ahead: float = block.start - offset if car.direction > 0 else offset - block.end
+	if ahead >= 0.0: return ahead
+	var extra: float = _body_half - car.body_half_length()
+	if extra <= 0.0: return ahead
+	if ahead >= -extra - 8: return minf(0.0, ahead + extra)
+	for gap in block.car_gaps:
+		if offset >= gap.x - 8 and offset <= gap.y + 8:
+			return gap.y - offset if car.direction > 0 else offset - gap.x
+	return ahead
+
+
 func _in_block(car: Node2D, block: Dictionary) -> bool:
 	if car.road != block.road and (car.turn.is_empty() or car.turn.road != block.road): return false
 	if block.has("bounds") and not block.bounds.has_point(car.position): return false
@@ -3563,7 +3586,9 @@ func _in_block(car: Node2D, block: Dictionary) -> bool:
 	var curve: Curve2D = world._roads.network.curves[block.road]
 	var offset := block_offset(_closest(curve, car.position), block)
 	if curve.sample_baked(fposmod(offset, block.length) if block.closed else offset).distance_to(car.position) > 40: return false
-	return offset > block.start + 8 and offset < block.end - 8
+	if offset <= block.start + 8 or offset >= block.end - 8: return false
+	# A turn can enter from another road. Keep its full sweep and the far exit.
+	return not car.turn.is_empty() or _block_entry_gap(car, block, offset) < -8.0
 
 
 ## Whether `car` would fit right beyond a crossing block's exit.

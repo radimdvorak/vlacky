@@ -7,6 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 Ve 3D můžeš řídit autobus i náklaďák. Svez cestující nebo nalož na korbu dvě bedýnky.
 
 - V nabídce Silnice najdeš náklaďák. Na mapě ho zastav ťuknutím na kabinu a Rukou přetáhni bedýnky na korbu nebo z ní.
+- Když přidáš první autobus nebo náklaďák, auta čekající u zavřených závor zůstanou stát.
 - Starší světy se převedou automaticky. Po uložení je starší hra bez náklaďáků už neotevře.
 - Tlačítko dveří nad brzdou se u zastávky i na konečné zlatě orámuje. Až všichni nastoupí a vystoupí, zavři dveře a můžeš jet dál.
 - Příjezd dalšího autobusu nepřeruší nástup do tvého autobusu. Hra si cestující uloží, i když ještě stojíš s otevřenými dveřmi.
