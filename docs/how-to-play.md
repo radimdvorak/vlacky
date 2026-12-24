@@ -73,7 +73,8 @@ A small panel above Undo and Redo:
 
 - **Roads** form one network. A stroke that leaves a road makes a turning, and a stroke across it makes a junction. A road over a track gets a level crossing with barriers; a road over water gets a bridge.
 - **Forest road** is brown and bumpy, and cars drive on it at about half speed.
-- **Cars and buses:** up to 32 vehicles in total. They drive on the right, keep their distance, slow down in bends, indicate, and wait for trains and pedestrians. Tap one to stop it or start it.
+- **Cars, buses and trucks** share a limit of 32 vehicles. They drive on the right, keep their distance, slow down in bends, indicate, and wait for trains and pedestrians. Tap one to stop it or start it.
+- Choose **Náklaďák** (flatbed truck) in **Silnice**. Tap the cab on the map to stop away from level crossings, then drag up to two crates onto the bed or take them off. The truck carries crates only. Drag the cab to move it with its load. Deleting the truck removes its crates too. The truck takes wider turns and drives more slowly than a car. It never overtakes or pulls into a car park.
 - **Bus stops:** a bus waits 10 seconds at stops on its side of the road. The **turning loop** lets a bus turn round at the end of a road.
 - **Car park and petrol station:** passing cars sometimes park or fill up by themselves, or you can put a car there by hand.
 - **Main road and STOP signs** are in **Doprava** (Traffic). Tap a junction to place them; tap the main road again to turn it. Without signs, traffic from the right goes first.
@@ -91,7 +92,7 @@ A small panel above Undo and Redo:
 
 - **Houses:** cottage, town house and farm. Drag to move one, and use the round arrow to turn it. Carry a figure to the door and it moves in; tap the house and it comes out.
 - **Playground:** a slide, a swing, a roundabout and a bench. Put figures on them, or tap the swing and the roundabout.
-- **Garden:** carrots and fruit grow by themselves and faster with watering. Tap ripe ones to get a crate that you can send by train, car or bus.
+- **Garden:** carrots and fruit grow by themselves and faster with watering. Tap ripe ones to get a crate that you can send by train or truck.
 - **Lamps** light up in the evening. Tap for one, or drag along a road or a track for a whole row.
 - **Snowman:** you can build one in winter. Tap it and it leans over and jingles. In spring only a puddle, a hat and a carrot are left.
 
@@ -117,8 +118,8 @@ Everything is under **Prostředí** (Environment), both on the map and in the 3D
 ## 3D view
 
 - **From above:** drag to move, pinch or use the wheel to zoom, and drag with the right mouse button to turn.
-- **From the cab:** tap a train, a car, a bus or a boat, or choose one from the picture menu at the bottom. You can look out of the cab or ride behind the vehicle, stop it, turn it round and change its speed.
-- **Drive a car or bus.** In the cab, tap the steering wheel button. Turn the wheel, hold the green pedal (higher up is faster) and use the red one to brake; once stopped, press it again to reverse. The car only nudges against houses, trees and water, climbs road bridges, drives under high ones, and crosses the railway at level crossings, waiting when they are closed. The wheel with a cross ends driving. Your vehicle rejoins a free lane or parks clear of the tracks. Tap ▶ to try returning it to the road.
+- **From the cab:** tap a train, a car, a truck, a bus or a boat, or choose one from the picture menu at the bottom. You can look out of the cab or ride behind the vehicle, stop it, turn it round and change its speed.
+- **Drive a car, truck or bus.** In the cab, tap the steering wheel button. Turn the wheel, hold the green pedal (higher up is faster) and use the red one to brake; once stopped, press it again to reverse. The car only nudges against houses, trees and water, climbs road bridges, drives under high ones, and crosses the railway at level crossings, waiting when they are closed. The wheel with a cross ends driving. Your vehicle rejoins a free lane or parks clear of the tracks. Tap ▶ to try returning it to the road.
 - **Bus doors.** Take wider turns and watch for low bridges. Stop with the shelter on your right at a stop or terminal. A gold rim around the door button above the brake shows you’re in place. Tap to open, wait for people to get off and on, then tap again to close before driving away.
 - **With a figure:** choose a person or an animal and watch from behind or through its eyes.
 - **Send somebody somewhere:** tap a figure, then one of the gold rings in a playground, a garden or on a pier.

@@ -20,10 +20,10 @@
 
 - **Živý svět.** Postavičky a zvířátka mají svá přání: chtějí na hřiště, do zahrady, na loďku nebo domů. Dojdou tam samy po chodnících nebo se svezou vlakem, autobusem či plachetnicí, i s přestupem. Můžeš jim pomoct, nebo se jen dívat.
 - **Volné stavění.** Koleje, silnice, chodníky, potoky a jezírka kreslíš prstem a provoz při tom jede dál. Mosty a přejezdy vznikají samy. Mřížka a Magnet pomohou s rovnými ulicemi a domky u cest a každou úpravu vrátí Zpět.
-- **Doprava.** Vlaky s vagony, nákladem a cestujícími, výhybky, tunely a depo; auta, autobusy, parkoviště a čerpací stanice. Na křižovatkách fungují značky i automatické semafory pro auta a chodce.
+- **Doprava.** Vlaky s vagony, nákladem a cestujícími, výhybky, tunely a depo; auta, náklaďáky na dvě bedýnky, autobusy, parkoviště a čerpací stanice. Na křižovatkách fungují značky i automatické semafory pro auta a chodce.
 - **Domečky, zahrady a hřiště.** V domcích se bydlí, v zahradě roste mrkev a jablka a na hřišti je skluzavka, houpačka a kolotoč.
 - **Roční období, počasí a denní doba.** Jaro, léto, podzim a zima mění krajinu, oblečení i hudbu. Den může sám plynout od rána do noci a tlačítko „Teď“ nastaví hru podle skutečného dne venku. V prosinci se dá zapnout vánoční výzdoba.
-- **3D krajina.** Svůj svět si prohlédneš z nadhledu, z kabiny vlaku, auta i loďky nebo očima postavičky – a osobní auto i autobus můžeš ve 3D sám řídit volantem a pedály.
+- **3D krajina.** Svůj svět si prohlédneš z nadhledu, z kabiny vlaku, auta i loďky nebo očima postavičky – a osobní auto, náklaďák i autobus můžeš ve 3D sám řídit volantem a pedály.
 - **Planetárium.** Z balónu těsně nad střechami vidíš ve dne i v noci skutečnou oblohu: hvězdy, Mléčnou dráhu, planety, Slunce a Měsíc s fázemi. Ťuknutím do krajiny balón přeletí jinam, ťuknutím na souhvězdí se na hvězdách objeví jeho obrázek. Vše funguje bez internetu.
 - **Dalekohled.** Krátery na Měsíci, čtyři Jupiterovy měsíce, Plejády i velké obrázky planet. Slunce ukáže jen přes sluneční filtr, s povrchem ze snímků NASA.
 - **Obrázkový atlas.** Slunce, osm planet, Měsíc, Polárka a Plejády: atlas objekt na obloze sám najde, ukáže, jestli je právě vidět, a poradí vhodnou chvíli.
@@ -223,10 +223,10 @@ Kód, grafika a původní hudba jsou pod licencí [MIT](LICENSE). Převzaté skl
 
 - **A living world.** People and animals have wishes: a playground, a garden, a boat trip or home. They walk there along the paths or take the train, the bus or the sailing boat, changing on the way if needed. Help them, or just watch.
 - **Free building.** Draw tracks, roads, paths, streams and lakes with a finger while the traffic keeps moving. Bridges and level crossings appear by themselves. Grid and Magnet help with straight streets and houses along roads, and Undo takes back any edit.
-- **Traffic.** Trains with wagons, cargo and passengers, switches, tunnels and a depot; cars, buses, car parks and petrol stations. Junctions work with road signs or with automatic traffic lights for cars and pedestrians.
+- **Traffic.** Trains with wagons, cargo and passengers, switches, tunnels and a depot; cars, flatbed trucks with room for two crates, buses, car parks and petrol stations. Junctions work with road signs or with automatic traffic lights for cars and pedestrians.
 - **Houses, gardens and playgrounds.** Figures live in the houses, carrots and apples grow in the garden, and the playground has a slide, a swing and a roundabout.
 - **Seasons, weather and time of day.** Spring, summer, autumn and winter change the landscape, the clothes and the music. The day can pass by itself from morning to night, and the "Teď" (Now) button matches the game to the real day outside. In December you can turn on Christmas decorations.
-- **3D landscape.** See your world from above, from the cab of a train or a car, from a boat or through the eyes of a figure – and drive cars and buses yourself in 3D with a steering wheel and pedals.
+- **3D landscape.** See your world from above, from the cab of a train or a car, from a boat or through the eyes of a figure – and drive cars, trucks and buses yourself in 3D with a steering wheel and pedals.
 - **Planetarium.** From a balloon just above the roofs you see the real sky by day and night: stars, the Milky Way, planets, the Sun and the Moon with its phases. Tap the landscape and the balloon floats there; tap a constellation and its picture appears on the stars. It all works offline.
 - **Telescope.** Craters on the Moon, Jupiter's four largest moons, the Pleiades and large pictures of the planets. It shows the Sun only through a solar filter, with a surface built from NASA images.
 - **Picture atlas.** The Sun, eight planets, the Moon, Polaris and the Pleiades: the atlas finds an object in the sky for you, shows whether it is visible now and suggests a good time to look.
