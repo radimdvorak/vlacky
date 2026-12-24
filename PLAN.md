@@ -162,6 +162,57 @@ The current Free Drive contract is in [ARCHITECTURE.md](ARCHITECTURE.md#free-dri
 2. **Transshipment point train ↔ warehouse ↔ truck** with little helpers as at stations.
 3. **Wishes with a little crate** at houses, the garden and the playground as an invitation, not a task.
 
+## Smoother 3D bus and flatbed truck
+
+Status: planned, not started. 3D looks only: no change to 2D art, gameplay, saving, sizes or clearances. The user approves the look at stage 1 before the rest is built. Geometry work is delegated and reviewed.
+
+**Today.** Both vehicles are hand-made boxes from `scripts/view3d/actors.gd` (`road_vehicle`, `_flatbed`), also with model LOD on: `model_lod.gd::_base_mesh` packs the same boxes per kind, colour, LOD (and winter for the truck). The `"bus"` branch of `detail_models.gd` is not used by the game. There are no baked bus or truck `.res` files.
+
+### Design: rounded wooden toys
+
+Shared: bevelled, matte bodies; dark half-round wheel arches; cream hubcaps; inset dark-framed glass; round headlights, wrap-around bumpers. Player colour stays the dominant colour. No textures or new assets.
+
+- **Bus, one long loaf-shaped silhouette:** side profile with rounded nose and tail, raked windscreen, shallow domed cream roof with one small hatch, waist stripe, two large rounded window bays per side centred on the seats, painted door on the platform side (verify which side; the door stays static).
+- **Truck, short tall cab plus low open deck:** rounded cab with raked windscreen and domed roof in the player colour, small mirrors within the envelope, grille; a visible step down to a planked deck with headboard, low rounded drop sides with stakes, tailgate and rear mudguards.
+
+Glass stays opaque on the windscreen, rear window and truck cab. Bus side bays stay open so passengers remain visible; transparent panes (one more draw call per bus) are not part of this plan.
+
+### Fixed anchors (model units, +X is front)
+
+| Item | Keep |
+|---|---|
+| Envelope | body X ±0.58, lamps ±0.595, Z ±0.265 (mirrors included), bus top ≤ 1.0 with snow, truck top ≤ 0.87 (snow ≤ 0.92) |
+| Wheels | radius 0.11, centres X ±0.371, Y 0.13, Z ±0.23; matches `ROAD_AXLE_HALF` in `infrastructure.gd` |
+| Bus passengers | seats X ±0.24, floor Y 0.38 (`road_car.gd`, `_seat_height`); window sill ≤ 0.50, header ≥ 0.86, no pillar in front of a face |
+| Truck crates | exactly two live crates at X −0.38 and −0.04, base `BED_HEIGHT` 0.48, scale 0.70; nothing solid above Y 0.48 inside their footprint, rails ≤ 0.57; no painted or baked extra crates |
+| Lamps | current brake and blinker positions; headlights and tail lamps at the current Y/Z |
+| Interaction | cab-picker tap point (0.33, 0.8, 0) stays on the truck cab; camera heights in `view_mode.gd` unchanged |
+
+### Implementation
+
+- New `scripts/view3d/road_vehicle_models.gd` builds both bodies at runtime for LOD 0–2. `actors.road_vehicle` keeps its signature and delegates the two long kinds to it; the car is untouched. Both the LOD path (`model_lod`) and the no-LOD path (`world_view._vehicle`) keep using it.
+- Profiles with arch cut-outs are concave: triangulate with `Geometry2D.triangulate_polygon`, not the fan in `detail_models._prism` (the rounded-box code in `_box` can be reused). Confirm that `pack_meshes` merges the result into one surface and one draw call.
+- Use only the player colour, its `darkened(0.25)` and fixed colours. `world_view._recoloured` rejects other derived colours and falls back to a separate build per model.
+- Lamps: LOD bus lamps are derived from the mesh bounds (`actors._baked_lamps`), so mirrors or bumpers would move them. Give bus and truck explicit `LAMP_LOOKS` entries with today's effective positions.
+- Keep wheels detectable for `tests/bridge_height_view_checks.gd` (cylinders at Y 0.13 before packing), or update the measurement together with the model.
+- On completion update `ARCHITECTURE.md` (new module) and `CHANGELOG.md`.
+
+### Stages
+
+1. **Look, LOD 0 only.** Add `tools/road_vehicle_capture.gd` (real window, `view.model_lod_enabled = true`, output in `%TEMP%\vlacky-*`). Capture before, then after, from identical cameras: three-quarter front and rear, side, top, normal play distance, two player colours, bus with two passengers, truck empty and with two crates. Record triangles per vehicle. Show the pairs and wait for approval (at most three visual rounds).
+2. **LOD and seasons.** LOD 1 keeps silhouette, arches and glass, drops mirrors, stakes and trim; LOD 2 keeps body, roof, cab/deck split and wheels. Proposed triangle ceilings per vehicle: 3000 / 900 / 250. Check there is no visible popping when zooming.
+   - Winter: snow on both roofs. The bus has none today, so add the season to its template key and extend the winter rebuild and `"snow_truck"` look in `world_view.gd` to the bus.
+   - Spring, summer, autumn: identical by design. 2D is unchanged; the 2D bus has no winter variant (existing gap, out of scope).
+   - Render 3D and 2D in all four seasons, plus evening with brake lamps and blinkers, bridge underpass, forest road and terminal.
+3. **Verification.** Run `tests/run.ps1 -Profile UI`; extend existing view suites only: both kinds simplify at each LOD, envelope and top height hold, bus winter swaps live, passengers and crates stay on their anchors, lamps keep position, Free Drive and cab picking work.
+4. **Performance.** Paired before/after runs on one fixture with at least two buses and two loaded trucks actually moving (current fixtures have buses only, so add trucks for both revisions). Limits for whole-frame P95: Galaxy Tab A7 ≤ 40 ms, Moto G73 and PC ≤ 33.3 ms. A7 `stress` already exceeds its limit, so require no measurable regression there. Use `-KeepInstalled`; report unmeasured devices.
+
+### Risks
+
+- A7 headroom is small: rounded geometry may cost more than expected, especially in shadows. Lower LOD 0/1 segment counts first.
+- Arches and rounded corners can take room from crates, passengers or the clearance envelope.
+- Small details may vanish or shimmer at play distance; judge the look there, not only in close-ups.
+
 ## Seasonal themes
 
 An optional festive layer tied to the season and calendar, without changing game rules and without burdening the readability of tracks or performance on the tablet (shared models and layers in 2D and 3D, verify in both views and in Večer (Evening)).
