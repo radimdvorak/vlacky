@@ -3833,10 +3833,17 @@ func _road_crossing_limit(train: Node2D, held_before: Array) -> float:
 				nearest = distance
 				held_crossing = crossing
 	for occupant in presence.occupants:
-		var distance := _train_distance_on(route, train, occupant[0].track, occupant[1], budget)
+		var crossing: Dictionary = occupant[0]
+		var distance := _train_distance_on(route, train, crossing.track, occupant[1], budget)
+		# The car's main-rail projection can lie just beyond a fork that
+		# the train takes in either direction. Also protect the shared
+		# branch contact, but only if it lies ahead on the selected route.
+		for branch in crossing.feature.crossing_branches():
+			var ahead := _train_distance_on(route, train, branch.track, branch.track_offset, budget)
+			if ahead >= 0 and (distance < 0 or ahead < distance): distance = ahead
 		if distance >= 0 and distance < nearest:
 			nearest = distance
-			held_crossing = occupant[0]
+			held_crossing = crossing
 	if held_crossing.is_empty(): return -1.0
 	var limit := maxf(0.0, nearest - TRAIN_HOLD_MARGIN)
 	if world._roads.rail_crossings.size() == 1: return limit

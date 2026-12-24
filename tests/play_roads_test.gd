@@ -6097,6 +6097,40 @@ func _drive_switch_opening() -> void:
 	_check(traffic.crossing_blocked(fixture.record), "A branch approach is detected before its first gate animation")
 	gate._process(0.5)
 	_check(gate.approaching and gate.barrier == 1.0, "The same branch approach lowers the visible arms")
+	_world._switches[0].selected = 2
+	# The near lane projects onto the main track one pixel beyond the fork.
+	# Neither direction through the selected branch visits that projection.
+	for from_branch in [true, false]:
+		var approach := "from the branch" if from_branch else "onto the branch"
+		ai.offset = 250.0
+		traffic.bind_car(ai)
+		ai.pose()
+		_check(ai.position.is_equal_approx(Vector2(613, 150)) and traffic._occupies(ai, fixture.record),
+			"The near lane is already occupied for the approach " + approach)
+		var start := 65.0 if from_branch else 197.0
+		train.rebind_track(branch if from_branch else main, start, false)
+		train._dir = 1.0 if from_branch else -1.0
+		train.set_stopped(false)
+		_check(traffic.train_crossing_limit(train) < 0.0, "A train heading away has no hold behind it " + approach)
+		train._dir = -train._dir
+		for indexed in [false, true]:
+			traffic.idx_crossings = indexed
+			var limit: float = traffic.train_crossing_limit(train)
+			_check(is_zero_approx(limit), "Occupied lane stops a train %s (index %s, limit %.2f)" % [approach, indexed, limit])
+		for i in 30: train._process(1.0 / 60.0)
+		_check(is_equal_approx(train._head, start), "The train waits for the car " + approach)
+		for i in 180:
+			traffic.step(1.0 / 60.0)
+			if ai.position.y < 70.0: break
+		for indexed in [false, true]:
+			traffic.idx_crossings = indexed
+			_check(ai.position.y < 70.0 and traffic.train_crossing_limit(train) < 0.0,
+				"The car clears and releases the train %s (index %s)" % [approach, indexed])
+		var target := main if from_branch else branch
+		for i in 150:
+			train._process(1.0 / 60.0)
+			if train.track == target: break
+		_check(train.track == target, "The freed locomotive travels " + approach)
 	train.set_stopped(true)
 	train.park_at(36)
 	_world._switches[0].active = false

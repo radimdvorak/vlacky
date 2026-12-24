@@ -76,6 +76,10 @@ inside the crossing extends its opening to a connected branch endpoint.
 `RailFeature.crossing_branches` shares those ports with the visible barrier,
 AI traffic and Free Drive. Road edits and rail network revisions invalidate
 the list. Removing a switch also invalidates the grid.
+For an AI car already on the crossing, the train stops before the nearest
+point ahead on its selected route among the car's main-track projection
+and the crossing's branch contacts. This protects both directions through
+a fork where the route can miss the main-track projection.
 The grid retains the cut rail segments for parking, recovery and handback.
 While driving across them the vehicle holds incoming trains on their selected
 route via `RoadTraffic.train_crossing_limit`, independently of AI road lookup.

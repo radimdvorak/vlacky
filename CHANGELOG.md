@@ -9,7 +9,7 @@ Ve 3D můžeš řídit i autobus. Zastav u přístřešku a otevři cestujícím
 - Tlačítko dveří nad brzdou se u zastávky i na konečné zlatě orámuje. Až všichni nastoupí a vystoupí, zavři dveře a můžeš jet dál.
 - Příjezd dalšího autobusu nepřeruší nástup do tvého autobusu. Hra si cestující uloží, i když ještě stojíš s otevřenými dveřmi.
 - Auto si po načtení pamatuje, jestli stálo na mostě, nebo pod ním. Při ukončení řízení uvolní koleje vlaku.
-- Projedeš i přes přejezd s výhybkou. Závory a ostatní auta počkají také na vlak na odbočce.
+- Projedeš i přes přejezd s výhybkou. Závory a ostatní auta počkají také na vlak na odbočce. Když už je auto na kolejích, vlak ho nechá přejet.
 
 ## [0.47.0] – 2026-12-24
 
