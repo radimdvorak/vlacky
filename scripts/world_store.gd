@@ -34,7 +34,7 @@ const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
-const VERSION := 43
+const VERSION := 44
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -694,6 +694,10 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 		data["day_auto_minutes"] = 20
 		var phase: String = data.get("day_phase", "day") if data.get("day_phase", "day") in ["morning", "day", "evening", "night"] else "day"
 		data["day_progress"] = SkyTime.ANCHOR_PROGRESS.get(phase, SkyTime.ANCHOR_PROGRESS["day"])
+	if data.get("version") == 43:
+		# Truck slots reuse the road seat record. A v43 reader rejects the
+		# new vehicle kind, so mark the file newer before backup recovery.
+		data.version = 44
 	return data
 
 

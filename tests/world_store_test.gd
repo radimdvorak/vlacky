@@ -161,8 +161,8 @@ func _run() -> void:
 	_check(_world._day_phase == "morning" and _world._evening and _world.world_state.lights_on, "Manual Morning keeps lamps burning like Evening")
 	_check(not _world._day_auto, "Manual Morning leaves automatic mode off")
 	var morning_saved := Store.capture(_world)
-	_check(int(morning_saved.version) == 43 and morning_saved.day_phase == "morning" and morning_saved.evening == true
-		and morning_saved.day_auto == false and int(morning_saved.day_auto_minutes) == 20 and morning_saved.has("day_progress"), "Version-43 snapshot carries the day choice fields and day_progress")
+	_check(int(morning_saved.version) == Store.VERSION and morning_saved.day_phase == "morning" and morning_saved.evening == true
+		and morning_saved.day_auto == false and int(morning_saved.day_auto_minutes) == 20 and morning_saved.has("day_progress"), "Current snapshot carries the day choice fields and day_progress")
 	var history_snapshot := Main.HistoryState.capture(_world)
 	_check(not history_snapshot.has("day_progress"), "Undo snapshots never carry day_progress")
 	var v42_world := morning_saved.duplicate(true)
@@ -171,7 +171,7 @@ func _run() -> void:
 	v42_world.erase("day_auto_minutes")
 	v42_world.erase("day_progress")
 	v42_world = Store._upgrade(v42_world)
-	_check(Store.validate(v42_world) and int(v42_world.version) == 43 and v42_world.day_auto == false
+	_check(Store.validate(v42_world) and int(v42_world.version) == Store.VERSION and v42_world.day_auto == false
 		and int(v42_world.day_auto_minutes) == 20 and is_equal_approx(float(v42_world.day_progress), 0.176), "Version-42 Morning migrates to v43 defaults with the phase anchor progress")
 	var v42_night := morning_saved.duplicate(true)
 	v42_night.version = 42
@@ -1000,6 +1000,8 @@ func _flatbed_save() -> void:
 	await _fresh_world(path)
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(100, 350), Vector2(1100, 350)])])
+	var before := Store.capture(_world)
+	before.version = 43
 	_world._tool = Action.TRUCK
 	_world._place_car(Vector2(400, 363))
 	var truck := _world._cars[0]
@@ -1013,6 +1015,12 @@ func _flatbed_save() -> void:
 		_stroke([crate.position, truck.seats[i].global_position])
 	if not _check(_world._save_world() == OK, "Save immediately after loading the second crate"): return
 	var snapshot: Dictionary = Store.load_world(path).data
+	# A v43 reader must see a newer primary before it considers recovery
+	# from a valid, pre-truck backup. Older readers reject the truck kind.
+	_write_text(path + ".bak", Store.encode(before))
+	var migrated := Store.load_world(path + ".bak")
+	_check(migrated.status == "loaded" and migrated.data.version == Store.VERSION and _same(migrated.data.roads, before.roads) and migrated.data.cars.is_empty(), "A v43 backup migrates without changing the layout")
+	_check(snapshot.version > before.version and snapshot.cars[0].kind == Main.RoadKind.TRUCK and not Store.load_world(path).recovered, "The truck primary is explicitly newer than its valid v43 backup")
 	_check(snapshot.cargo.size() == 2 and snapshot.cargo.all(func(item): return item.parent == "bus" and item.car == 0 and item.position == [0.0, 0.0]), "Truck uses the two existing road slots even during snap")
 	var invalid := snapshot.duplicate(true)
 	invalid.cargo[1].seat = invalid.cargo[0].seat
@@ -1029,6 +1037,20 @@ func _flatbed_save() -> void:
 	await _fresh_world(path)
 	truck = _world._cars[0]
 	_check(truck.kind == Main.RoadKind.TRUCK and truck.stopped and truck.seats[0].load_item == _world._cargo[0] and truck.seats[1].load_item == _world._cargo[1] and _world._cargo[0].produce == "apple" and _world._cargo[1].produce == "carrot", "Reload restores both harvests to the stopped truck")
+	_world.record_object_history = true
+	_world._select_tool(Action.HAND)
+	var cab: Vector2 = truck.to_global(Vector2(18, 0))
+	var bin := _world._screen_to_world(_world._toolbar._remove.get_global_rect().get_center())
+	_stroke([cab, Vector2(650, 400), bin])
+	_world._undo_last_track()
+	_check(_world._cars.size() == 1 and _world._cargo.size() == 2, "Undo before testing deletion persistence")
+	_world._redo_last_action()
+	var deleted := _directory.path_join("deleted-truck.json")
+	_check(_world._cars.is_empty() and _world._cargo.is_empty() and Store.save_world(deleted, Store.capture(_world)) == OK, "Redo deletes the loaded truck and both crates")
+	await _fresh_world(deleted)
+	_check(_world._cars.is_empty() and _world._cargo.is_empty() and not _world._save_blocked, "Reload after Redo leaves neither truck nor orphan crates")
+	await _fresh_world(path)
+	truck = _world._cars[0]
 	_world.request_free_drive_start(truck.get_instance_id())
 	_world._free_drive.gas_held = true
 	for i in 80: _world._free_drive.step(1.0 / 60.0)
@@ -1815,7 +1837,7 @@ func _season_auto_save() -> void:
 	old.erase("season_auto_minutes")
 	old.erase("season_auto_remaining")
 	old = Store._upgrade(old)
-	_check(Store.validate(old) and old.version == 43 and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
+	_check(Store.validate(old) and old.version == Store.VERSION and old.season == "spring" and old.season_auto == false and int(old.season_auto_minutes) == 10 and is_equal_approx(float(old.season_auto_remaining), 600.0), "Version 40 worlds migrate to the cycle off at ten minutes and keep their season")
 
 
 ## A figure walking to a playground or to a station is saved with its goal. The station list is typed,

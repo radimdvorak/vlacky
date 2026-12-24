@@ -49,7 +49,7 @@ Přenosná varianta: rozbal celý `Vlacky-<verze>-windows-x64.zip` a spusť `Vla
 
 ## Ukládání
 
-Hra ukládá změny na pozadí po 2 s klidu, nejvýše jednou za 10 s. Samotný pohyb vozidel a kamery zachytí přibližně každých 30 s; nezměněná stojící scéna snímek nevytváří. Svět je v `user://world.json` se zálohou `world.json.bak`. Před uspáním, zavřením nebo instalací aktualizace se poslední dokončená úprava uloží ihned. Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne. Starší uložené světy se automaticky převedou. Poškozený soubor bez platné zálohy hra nepřepíše a oznámí, že se změny zatím neukládají.
+Hra ukládá změny na pozadí po 2 s klidu, nejvýše jednou za 10 s. Samotný pohyb vozidel a kamery zachytí přibližně každých 30 s; nezměněná stojící scéna snímek nevytváří. Svět je v `user://world.json` se zálohou `world.json.bak`. Před uspáním, zavřením nebo instalací aktualizace se poslední dokončená úprava uloží ihned. Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne. Starší uložené světy se automaticky převedou. Po uložení ve formátu 44 už svět ve starší hře bez náklaďáků neotevřeš. Poškozený soubor bez platné zálohy hra nepřepíše a oznámí, že se změny zatím neukládají.
 
 ## Hlášení chyb
 
@@ -252,7 +252,7 @@ Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `
 
 ### Saving
 
-The game saves changes in the background after 2 s of quiet, at most once every 10 s. Movement of vehicles and the camera alone is captured about every 30 s; an unchanged, standing scene creates no snapshot. The world is in `user://world.json`, with a backup `world.json.bak`. Before sleep, closing or installing an update, the last completed edit is saved immediately. After launch, trains and cars stand still until the child taps them. Older saved worlds are converted automatically. If the file is damaged and has no valid backup, the game does not overwrite it and reports that changes are not being saved for now.
+The game saves changes in the background after 2 s of quiet, at most once every 10 s. Movement of vehicles and the camera alone is captured about every 30 s; an unchanged, standing scene creates no snapshot. The world is in `user://world.json`, with a backup `world.json.bak`. Before sleep, closing or installing an update, the last completed edit is saved immediately. After launch, trains and cars stand still until the child taps them. Older saved worlds are converted automatically. Once saved in format 44, a world cannot be opened in an older build without trucks. If the file is damaged and has no valid backup, the game does not overwrite it and reports that changes are not being saved for now.
 
 ### Error reporting
 
