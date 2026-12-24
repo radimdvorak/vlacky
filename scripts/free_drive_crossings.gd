@@ -7,6 +7,7 @@ extends RefCounted
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const Track := preload("res://scripts/track.gd")
+const RoadArt := preload("res://scripts/road_art.gd")
 
 const REFRESH := 0.1
 const ESCAPE_SPEED := 70.0
@@ -27,8 +28,11 @@ class Crossing extends RefCounted:
 	## Only a car this close to the centre is asked for: from further it cannot
 	## reach a gate zone before the next look.
 	var watch := 0.0
-	## The same for crossings of one track whose gate zones overlap: to a car
-	## caught there they are one crossing.
+	## How far along its track the road takes it up, either side of the crossing
+	## point.
+	var cut := 0.0
+	## The same for crossings close together along one track whose gate zones
+	## overlap: to a car caught there they are one crossing.
 	var place := 0
 
 
@@ -100,6 +104,7 @@ func rebuild(world: Node, travel: float) -> Array[Opening]:
 			var across := crossing.rail * CrossingGeometry.WIDTH * 0.5 / CrossingGeometry.sine(local)
 			var c := crossing.center
 			crossing.axes.append(axis)
+			crossing.cut = maxf(crossing.cut, (RoadArt.WIDTH * 0.5 + Track.BED_HALF) / CrossingGeometry.sine(local))
 			crossing.zones.append(Obstacles.polygon_shape(PackedVector2Array([c - along - across,
 				c + along - across, c + along + across, c - along + across]), GATE_HEIGHT))
 			if not is_instance_valid(record.track): continue
@@ -128,14 +133,20 @@ func _group_places() -> void:
 	for i in crossings.size(): crossings[i].place = i
 	for i in crossings.size():
 		for j in i:
-			if crossings[i].place == crossings[j].place or not _overlap(crossings[i], crossings[j]): continue
+			if crossings[i].place == crossings[j].place or not _one_place(crossings[i], crossings[j]): continue
 			var joined := crossings[i].place
 			for crossing in crossings:
 				if crossing.place == joined: crossing.place = crossings[j].place
 
 
-static func _overlap(a: Crossing, b: Crossing) -> bool:
-	if a.record.track != b.record.track: return false
+## Two legs of one loop can have overlapping zones too: they are far apart
+## along the track and stay two crossings.
+static func _one_place(a: Crossing, b: Crossing) -> bool:
+	var track = a.record.track
+	if not is_instance_valid(track) or track != b.record.track: return false
+	var apart := absf(float(a.record.track_offset) - float(b.record.track_offset))
+	if track.closed: apart = minf(apart, track.length() - apart)
+	if apart > a.cut + b.cut: return false
 	for first: Obstacles.Shape in a.zones:
 		for second: Obstacles.Shape in b.zones:
 			if first.bounds.intersects(second.bounds) \

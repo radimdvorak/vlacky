@@ -63,7 +63,8 @@ over tunnels and under rail decks whose beam clears the car roof.
 only for crossings whose zones the car could reach before the next look. A car
 inside a zone that closes is guided off the nearest closed rails along the road,
 never further towards another closed track, until it is clear; overlapping zones
-of one track count as one crossing. A new session reads the gates afresh.
+of crossings close together along one track count as one crossing. A new session
+reads the gates afresh.
 
 **Known limits:** the deck under a parked car is not saved, so after loading, a
 car left on a high and dry part of a bridge is drawn on the ground below it;

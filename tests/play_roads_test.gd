@@ -14,9 +14,9 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -6080,3 +6080,71 @@ func _connected_merged_crossing() -> void:
 			back = maxf(back, 110.0 - car.position.y)
 		_check(car.position.y > 205.0 and back < 0.5 and drive.crossings.escaping == null,
 			"With the way back blocked a caught car leaves across a shared crossing (%d, %v)" % [other[1], car.position])
+
+
+## A closed oval whose legs run 60 apart, starting on the upper leg at `seam`.
+func _connected_oval(seam: float, roads: Array) -> Dictionary:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(350, 150), Vector2(850, 150)])
+	var bend := 30.0 * 0.5523
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(seam, 150))
+	curve.add_point(Vector2(850, 150), Vector2.ZERO, Vector2(bend, 0))
+	curve.add_point(Vector2(880, 180), Vector2(0, -bend), Vector2(0, bend))
+	curve.add_point(Vector2(850, 210), Vector2(bend, 0))
+	curve.add_point(Vector2(350, 210), Vector2.ZERO, Vector2(-bend, 0))
+	curve.add_point(Vector2(320, 180), Vector2(0, bend), Vector2(0, -bend))
+	curve.add_point(Vector2(350, 150), Vector2(-bend, 0))
+	curve.add_point(Vector2(seam, 150))
+	_world._tracks[0].use_curve(curve, true)
+	_world._roads.replace(roads)
+	_world._traffic.adopt_network()
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(450, 60)
+	var drive := _world._free_drive
+	_check(_world._tracks.size() == 1 and _world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: an oval railway")
+	return {"car": car, "drive": drive}
+
+
+func _connected_loop_gates() -> void:
+	# One road over both legs: one track, but two crossings.
+	var fixture: Dictionary = await _connected_oval(400.0, [PackedVector2Array([Vector2(600, -100), Vector2(600, 500)])])
+	var car: Node2D = fixture.car
+	var drive = fixture.drive
+	var records: Array = _world._roads.rail_crossings
+	_check(records.size() == 2 and records[0].track == records[1].track, "Stage 3 fixture: the road crosses the oval twice")
+	for start in [[165.0, PI * 0.5, 1.0], [195.0, -PI * 0.5, -1.0]]:
+		_place_driven(drive, Vector2(590, start[0]), start[1])
+		for record in records: record.feature.approaching = true
+		drive.crossings.update(1.0, car.position, _world._traffic)
+		var onward := 0.0
+		for i in 240:
+			drive.step(1.0 / 60.0)
+			onward = maxf(onward, (car.position.y - start[0]) * start[2])
+		var clear: bool = car.position.y < 95.0 if start[2] > 0 else car.position.y > 262.0
+		_check(onward < 0.5 and clear and drive.crossings.escaping == null,
+			"A caught car never escapes across the other closed leg of a loop (%v, onward %.1f)" % [car.position, onward])
+		for record in records: record.feature.approaching = false
+		drive.crossings.update(1.0, car.position, _world._traffic)
+
+	# Two roads either side of the loop's start still share one crossing.
+	fixture = await _connected_oval(600.0, [PackedVector2Array([Vector2(590, -100), Vector2(590, 500)]),
+		PackedVector2Array([Vector2(610, -100), Vector2(610, 500)])])
+	car = fixture.car
+	drive = fixture.drive
+	records = _world._roads.rail_crossings.filter(func(record): return record.position.y < 180.0)
+	_check(records.size() == 2 and absf(records[0].track_offset - records[1].track_offset) > 500.0,
+		"Stage 3 fixture: the two crossings lie either side of the seam")
+	drive.obstacles._box(Transform2D.IDENTITY, Rect2(560, 70, 90, 23.5), Vector2(0, 1))
+	_place_driven(drive, Vector2(590, 110), PI * 0.5)
+	for record in records: record.feature.approaching = true
+	drive.crossings.update(1.0, car.position, _world._traffic)
+	var back := 0.0
+	for i in 240:
+		drive.step(1.0 / 60.0)
+		back = maxf(back, 110.0 - car.position.y)
+	_check(car.position.y > 205.0 and back < 0.5 and drive.crossings.escaping == null,
+		"A crossing shared across the seam is left across it (%v)" % car.position)
