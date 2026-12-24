@@ -226,7 +226,13 @@ var _tap_possible := false
 var _tap_snapshot: Dictionary = {}
 ## Press tracked by the manual HUD routing (touch and mouse alike); -2 = none.
 var _hud_pointer := -2
-var _hud_button: Button
+var _hud_button: Button:
+	set(value):
+		if _hud_button != null and _hud_button == _wheel_button:
+			_wheel_button.accent_state = BaseButton.DRAW_NORMAL
+		_hud_button = value
+		if value != null and value == _wheel_button:
+			_wheel_button.accent_state = BaseButton.DRAW_PRESSED
 
 
 func _init(owner_world: Node2D) -> void:
@@ -282,6 +288,7 @@ func _ready() -> void:
 	_faster_button = _toy_button(Icons.FASTER, "Rychleji", _change_speed.bind(1))
 	_auto_button = _toy_button(Icons.AUTO_DRIVE, "Jede sám", _toggle_auto)
 	_wheel_button = _toy_button(Icons.STEERING_WHEEL, "Volant – jezdit sám", _toggle_free_drive)
+	_wheel_button.accent = true
 	_bird_button = _toy_button(Icons.VIEW_LANDSCAPE, "Ptačí pohled", func(): set_mode(LANDSCAPE))
 	_bird_button.plate_visible = false
 	_cab_button = _toy_button(Icons.VIEW_CAB, "Sledovat zblízka", _open_cab)
@@ -1781,6 +1788,8 @@ func _input(event: InputEvent) -> void:
 ## claims the pointer; the release over the same button emits `pressed`.
 func _handle_hud_button(event: InputEvent) -> bool:
 	if event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	if event is InputEventMouseMotion and _wheel_button.visible and _hud_button == null:
+		_wheel_button.accent_state = BaseButton.DRAW_HOVER if _wheel_button.get_global_rect().has_point(event.position) else BaseButton.DRAW_NORMAL
 	var pointer := -2
 	var pressed := false
 	var canceled := false
@@ -2241,13 +2250,18 @@ func _resize() -> void:
 	var pill_w0 := 212.0
 	var margin0 := 18.0
 	var drive_gap0 := 12.0
-	var total0 := pill_w0
-	if has_drive: total0 += drive_gap0 + btn0
+	# Measure the same sequence we place, with no trailing gap.
+	var drive_buttons: Array[Button] = []
+	if has_drive: drive_buttons.append(_cab_picker._drive)
 	if controls:
-		total0 += (gap0 + btn0) * 3.0
-		if show_wheel: total0 += gap0 + btn0
-		if show_auto: total0 += gap0 + btn0
-	if together: total0 += group0 + btn0 + gap0 + btn0
+		drive_buttons.append_array([_turn_button, _slower_button, _faster_button])
+		if show_auto: drive_buttons.append(_auto_button)
+	var wheel0 := btn0 * 1.16
+	var top0 := drive_buttons.size() * (btn0 + gap0) - gap0 if not drive_buttons.is_empty() else 0.0
+	if show_wheel: top0 += group0 + wheel0
+	var bottom0 := pill_w0
+	if together: bottom0 += group0 + btn0 + gap0 + btn0
+	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
 	# clipping - drive/drive-controls on top, pill + camera group
@@ -2255,18 +2269,7 @@ func _resize() -> void:
 	var avail0 := size.x / scale - margin0 * 2.0
 	var wrapped := avail0 / maxf(total0, 1.0) < 0.55
 	if free_active: wrapped = false ## The compact top row always fits.
-	var top0 := 0.0
-	var bottom0 := pill_w0
-	if wrapped:
-		var seq0: Array = []
-		if has_drive: seq0.append(btn0)
-		if controls:
-			seq0.append_array([btn0, btn0, btn0])
-			if show_wheel: seq0.append(btn0)
-			if show_auto: seq0.append(btn0)
-		for w_part in seq0: top0 += w_part
-		if seq0.size() > 1: top0 += gap0 * float(seq0.size() - 1)
-		if together: bottom0 += group0 + btn0 + gap0 + btn0
+
 	# While Free Drive runs, the top-left row shares its line with the
 	# Environment button at the top-right: reserve that button (62), its
 	# right margin (12) and a gap in the row budget so the shrink-to-fit
@@ -2284,7 +2287,10 @@ func _resize() -> void:
 	var top_y: float = world._toolbar.home_rect().end.y + 12.0 * scale if show_game_toolbar else 12.0 * scale
 	var pill := Rect2(margin, top_y, pill_w0 * k * scale, unit) if free_active else Rect2(margin, bottom_row_y, pill_w0 * k * scale, unit)
 	_pill_rect = pill
-	_hud_bottom_top = pill.end.y + 8.0 * scale if free_active else row_y
+	var wheel_unit := wheel0 * k * scale
+	var wheel_y := row_y + unit - wheel_unit
+	_hud_bottom_top = wheel_y if show_wheel else row_y
+	if free_active: _hud_bottom_top = pill.end.y + 8.0 * scale
 	if _pill_backdrop != null:
 		_pill_backdrop.position = Vector2.ZERO
 		_pill_backdrop.size = size
@@ -2325,65 +2331,35 @@ func _resize() -> void:
 	# then (after a group gap) the camera group. Wrapped (very
 	# narrow): drive + driving controls form a centred top row,
 	# the camera group stays on the pill's bottom row.
-	for button in [_look_reset, _turn_button, _chase_button, _slower_button, _faster_button, _auto_button, _wheel_button]:
-		button.custom_minimum_size = Vector2(unit, unit)
-		button.size = Vector2(unit, unit)
 	_turn_button.visible = controls
 	_slower_button.visible = controls
 	_faster_button.visible = controls
 	_auto_button.visible = show_auto
 	_wheel_button.visible = show_wheel
 	_chase_button.visible = together
-	_look_reset.visible = mode == CAB and together
-	if wrapped:
-		var seq_buttons: Array = []
-		if has_drive: seq_buttons.append(_cab_picker._drive)
-		if controls:
-			seq_buttons.append_array([_turn_button, _slower_button, _faster_button])
-			if show_wheel: seq_buttons.append(_wheel_button)
-			if show_auto: seq_buttons.append(_auto_button)
-		var sx := (size.x - top0 * k * scale) * 0.5
-		for button in seq_buttons:
+	_look_reset.visible = together
+	var x := (size.x - top0 * k * scale) * 0.5 if wrapped else pill.end.x
+	for button in drive_buttons:
+		if button != drive_buttons.front(): x += gap
+		elif not wrapped: x += drive_gap0 * k * scale
+		button.custom_minimum_size = Vector2(unit, unit)
+		button.size = Vector2(unit, unit)
+		button.position = Vector2(x, row_y)
+		x += unit
+	if show_wheel:
+		x += group_gap
+		_wheel_button.custom_minimum_size = Vector2(wheel_unit, wheel_unit)
+		_wheel_button.size = Vector2(wheel_unit, wheel_unit)
+		_wheel_button.position = Vector2(x, wheel_y)
+		x += wheel_unit
+	if together:
+		if wrapped: x = pill.end.x
+		x += gap if free_active else group_gap
+		for button in [_chase_button, _look_reset]:
 			button.custom_minimum_size = Vector2(unit, unit)
 			button.size = Vector2(unit, unit)
-			button.position = Vector2(sx, row_y)
-			sx += unit + gap
-		if together:
-			var cx := pill.end.x + group_gap
-			_chase_button.position = Vector2(cx, bottom_row_y)
-			cx += unit + gap
-			_look_reset.position = Vector2(cx, bottom_row_y)
-	else:
-		var x := pill.end.x + drive_gap0 * k * scale
-		if has_drive:
-			_cab_picker._drive.position = Vector2(x, row_y)
-			_cab_picker._drive.custom_minimum_size = Vector2(unit, unit)
-			_cab_picker._drive.size = Vector2(unit, unit)
+			button.position = Vector2(x, pill.position.y)
 			x += unit + gap
-		if controls:
-			_turn_button.position = Vector2(x, row_y)
-			x += unit + gap
-			_slower_button.position = Vector2(x, row_y)
-			x += unit + gap
-			_faster_button.position = Vector2(x, row_y)
-			x += unit + gap
-			if show_wheel:
-				_wheel_button.position = Vector2(x, row_y)
-				x += unit + gap
-			if show_auto:
-				_auto_button.position = Vector2(x, row_y)
-				x += unit
-		if together:
-			x += group_gap
-			_chase_button.position = Vector2(x, row_y)
-			x += unit + gap
-			_look_reset.position = Vector2(x, row_y)
-	# Free Drive: the camera group rides beside the moved pill on its top row.
-	if free_active and together:
-		var fx := pill.end.x + gap
-		_chase_button.position = Vector2(fx, pill.position.y)
-		fx += unit + gap
-		_look_reset.position = Vector2(fx, pill.position.y)
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
 	if _env_button != null:
 		var env_unit := 62.0 * scale

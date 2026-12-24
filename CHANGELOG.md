@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Ve 3D můžeš řídit auto sám: v kabině auta ťukni na volant. Plyn je posuvný (čím výš prst, tím rychleji), vedle je brzda a couvání. Auto jezdí i po louce, o domy a stromy se jen jemně opře, přejede most nad vodou, podjede vysoký most a přes koleje jede jen po přejezdu. Když se závory zavřou kolem něj, samo popojede pryč.
+- Ve 3D můžeš řídit auto sám: v kabině auta ťukni na větší tlačítko s volantem na zeleném pozadí. Plyn je posuvný (čím výš prst, tím rychleji), vedle je brzda a couvání. Auto jezdí i po louce, o domy a stromy se jen jemně opře, přejede most nad vodou, podjede vysoký most a přes koleje jede jen po přejezdu. Když se závory zavřou kolem něj, samo popojede pryč.
 - Když si auta nebo autobusy stojí v cestě, po chvilce se pomalu minou a jedou dál.
 - Auta a autobusy teď lépe uvolňují přejezd, takže kvůli nim nezůstane stát vlak.
 

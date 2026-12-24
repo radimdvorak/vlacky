@@ -350,6 +350,12 @@ class ToyButton extends Button:
 	var figure_christmas := false
 	var is_figure := false
 	var chosen := false
+	var accent := false
+	var accent_state := DRAW_NORMAL:
+		set(value):
+			if accent_state == value: return
+			accent_state = value
+			queue_redraw()
 	var dark := false
 	var dropdown := false
 	var expanded := false
@@ -384,6 +390,12 @@ class ToyButton extends Button:
 			plate.set_corner_radius_all(roundi(size.y * 0.2))
 			plate.set_border_width_all(maxi(1, roundi(unit)))
 			plate.border_color = Color("60736a") if dark else Color("dfd6be")
+			if accent and not chosen:
+				plate.bg_color = Color("2a3a2b") if dark else Color("e4eed8")
+				plate.border_color = Color("7ea664") if dark else Color("6e9258")
+				plate.set_border_width_all(maxi(1, roundi(2 * unit)))
+				if accent_state == DRAW_HOVER: plate.bg_color = plate.bg_color.lightened(0.08)
+				if accent_state == DRAW_PRESSED: plate.bg_color = plate.bg_color.darkened(0.08)
 			if chosen or has_focus():
 				plate.set_border_width_all(maxi(1, roundi(3 * unit)))
 				plate.border_color = Color("a4c58a") if dark else Color("608450")

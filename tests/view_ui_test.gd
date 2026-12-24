@@ -552,10 +552,24 @@ func _free_drive_checks(view: ViewMode) -> void:
 	if car == null: return
 	var car_id: int = car.get_instance_id()
 	var loco_id: int = _world._trains[0].cars[0].get_instance_id() if not _world._trains.is_empty() and not _world._trains[0].cars.is_empty() else 0
+	root.size = Vector2i(1280, 800)
 	view.set_mode(ViewMode.CAB, car_id)
 	await _settle()
 	_check(view._wheel_button.visible and view._wheel_button.icon_name == "steering_wheel", "The steering-wheel button shows for an ordinary car in the cab")
-	_check(view._wheel_button.get_global_rect().position.x >= view._faster_button.get_global_rect().end.x - 1.0, "The wheel button sits right after the faster button")
+	var wheel := view._wheel_button.get_global_rect()
+	var faster := view._faster_button.get_global_rect()
+	var chase := view._chase_button.get_global_rect()
+	var gap := faster.position.x - view._slower_button.get_global_rect().end.x
+	var ratio := wheel.size.x / faster.size.x
+	_check(ratio >= 1.14 and ratio <= 1.18 and is_equal_approx(wheel.size.x, wheel.size.y), "The Free Drive wheel is a slightly larger square")
+	_check(wheel.position.x - faster.end.x > gap * 1.5 and chase.position.x - wheel.end.x > gap * 1.5, "Group gaps separate both sides of the wheel")
+	_check(is_equal_approx(wheel.end.y, faster.end.y) and is_equal_approx(wheel.end.y, chase.end.y), "The wheel rises above the row with its bottom aligned")
+	var old_theme: String = _world._appearance.mode
+	for theme in ["light", "dark"]:
+		_world._appearance.set_mode(theme)
+		await _settle()
+		_check(view._wheel_button.accent and view._wheel_button.dark == (theme == "dark"), "The wheel keeps its accent in the %s theme" % theme)
+	_world._appearance.set_mode(old_theme)
 	if loco_id != 0:
 		view.set_mode(ViewMode.CAB, loco_id)
 		await _settle()
@@ -576,8 +590,17 @@ func _free_drive_checks(view: ViewMode) -> void:
 		await process_frame
 		view._resize()
 		var wheel_rect := view._wheel_button.get_global_rect()
-		var clash := _rects_overlap(wheel_rect, view._pill_rect) or _rects_overlap(wheel_rect, view._chase_button.get_global_rect()) or _rects_overlap(wheel_rect, view._faster_button.get_global_rect())
+		var clash := _rects_overlap(wheel_rect, view._pill_rect)
+		for button in view._hud_buttons() + [view._cab_picker._drive, view._cab_picker._selector]:
+			if button.visible and button != view._wheel_button:
+				clash = clash or _rects_overlap(wheel_rect, button.get_global_rect())
 		_check(view._wheel_button.visible and Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(wheel_rect) and not clash, "Narrow %dpx cab: wheel button inside the screen with no overlap (rect %s)" % [w, str(wheel_rect)])
+		if w == 360:
+			view._toggle_cab_picker()
+			await _settle()
+			var picker := view._cab_picker
+			_check(picker.opened and picker._panel.get_global_rect().end.y <= wheel_rect.position.y and is_equal_approx(picker._panel_top_limit, wheel_rect.position.y), "The open fleet shelf clears the raised wheel on the wrapped row")
+			view._toggle_cab_picker()
 	root.size = old_size
 	await process_frame
 	await process_frame
