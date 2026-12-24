@@ -139,11 +139,12 @@ func _group_places() -> void:
 				if crossing.place == joined: crossing.place = crossings[j].place
 
 
-## Two legs of one loop can have overlapping zones too: they are far apart
-## along the track and stay two crossings.
+## Even the cuts along the track can overlap at a tight hairpin. Compare
+## directed rail tangents so a gentle bend counts but opposing legs do not.
 static func _one_place(a: Crossing, b: Crossing) -> bool:
 	var track = a.record.track
 	if not is_instance_valid(track) or track != b.record.track: return false
+	if a.rail.dot(b.rail) <= 0.0: return false
 	var apart := absf(float(a.record.track_offset) - float(b.record.track_offset))
 	if track.closed: apart = minf(apart, track.length() - apart)
 	if apart > a.cut + b.cut: return false

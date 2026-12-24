@@ -6109,15 +6109,14 @@ func _connected_oval(seam: float, roads: Array) -> Dictionary:
 	return {"car": car, "drive": drive}
 
 
-func _connected_loop_gates() -> void:
-	# One road over both legs: one track, but two crossings.
-	var fixture: Dictionary = await _connected_oval(400.0, [PackedVector2Array([Vector2(600, -100), Vector2(600, 500)])])
+func _escape_between_loop_legs(road_x: float) -> void:
+	var fixture: Dictionary = await _connected_oval(400.0, [PackedVector2Array([Vector2(road_x, -100), Vector2(road_x, 500)])])
 	var car: Node2D = fixture.car
 	var drive = fixture.drive
 	var records: Array = _world._roads.rail_crossings
 	_check(records.size() == 2 and records[0].track == records[1].track, "Stage 3 fixture: the road crosses the oval twice")
 	for start in [[165.0, PI * 0.5, 1.0], [195.0, -PI * 0.5, -1.0]]:
-		_place_driven(drive, Vector2(590, start[0]), start[1])
+		_place_driven(drive, Vector2(road_x - 10.0, start[0]), start[1])
 		for record in records: record.feature.approaching = true
 		drive.crossings.update(1.0, car.position, _world._traffic)
 		var onward := 0.0
@@ -6126,16 +6125,22 @@ func _connected_loop_gates() -> void:
 			onward = maxf(onward, (car.position.y - start[0]) * start[2])
 		var clear: bool = car.position.y < 95.0 if start[2] > 0 else car.position.y > 262.0
 		_check(onward < 0.5 and clear and drive.crossings.escaping == null,
-			"A caught car never escapes across the other closed leg of a loop (%v, onward %.1f)" % [car.position, onward])
+			"A caught car never escapes across the other closed leg of a loop (road x=%.0f, %v, onward %.1f)" % [road_x, car.position, onward])
 		for record in records: record.feature.approaching = false
 		drive.crossings.update(1.0, car.position, _world._traffic)
 
+
+func _connected_loop_gates() -> void:
+	await _escape_between_loop_legs(600.0)
+	# At the tip the cuts overlap even along the rail, but the legs oppose each other.
+	await _escape_between_loop_legs(860.0)
+
 	# Two roads either side of the loop's start still share one crossing.
-	fixture = await _connected_oval(600.0, [PackedVector2Array([Vector2(590, -100), Vector2(590, 500)]),
+	var fixture: Dictionary = await _connected_oval(600.0, [PackedVector2Array([Vector2(590, -100), Vector2(590, 500)]),
 		PackedVector2Array([Vector2(610, -100), Vector2(610, 500)])])
-	car = fixture.car
-	drive = fixture.drive
-	records = _world._roads.rail_crossings.filter(func(record): return record.position.y < 180.0)
+	var car: Node2D = fixture.car
+	var drive = fixture.drive
+	var records: Array = _world._roads.rail_crossings.filter(func(record): return record.position.y < 180.0)
 	_check(records.size() == 2 and absf(records[0].track_offset - records[1].track_offset) > 500.0,
 		"Stage 3 fixture: the two crossings lie either side of the seam")
 	drive.obstacles._box(Transform2D.IDENTITY, Rect2(560, 70, 90, 23.5), Vector2(0, 1))
