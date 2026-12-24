@@ -12,9 +12,9 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5121,6 +5121,35 @@ func _protected_drive_motion() -> void:
 	for i in 12: drive.step(0.1)
 	_check(car.position.x < -57 and grid.pose_clear(car.position, car.rotation), "Long frames cannot tunnel through a narrow trunk")
 
+	# Force overlap after attachment so the one-shot recovery cannot move the fixture.
+	car.position = Vector2(-40, 20)
+	car.rotation = 0.0
+	drive.drive_speed = 0.0
+	drive.gas_held = false
+	drive.step(1.0 / 60.0)
+	var previous_depth := grid.penetration(car.position, car.rotation)
+	drive.reverse_held = true
+	var backed_out := previous_depth > 0.0
+	for i in 65:
+		drive.step(1.0 / 60.0)
+		var depth := grid.penetration(car.position, car.rotation)
+		backed_out = backed_out and (previous_depth == 0.0 or depth < previous_depth)
+		previous_depth = depth
+	_check(backed_out and previous_depth == 0.0 and car.position.x < -57.0,
+		"Each deliberate reverse substep reduces a forced trunk overlap until the car clears it")
+
+	car.position = Vector2(85, 0)
+	car.rotation = 0.0
+	drive.drive_speed = 0.0
+	_fd_steps(drive, 95)
+	_check(car.position.x < 64.0 and grid.pose_clear(car.position, car.rotation), "A car forced partway through a wall can still reverse out")
+
+	car.position = Vector2(125, 320)
+	var before_clamp := car.position
+	drive._bounds = Rect2(-80, -80, 80, 160)
+	drive._clamp_to_bounds(0.05)
+	_check(car.position == before_clamp and grid.pose_clear(car.position, car.rotation), "The soft world bounds do not clamp a clear pose into a wall")
+
 	await _fresh()
 	_world._traffic.set_process(false)
 	_world._roads.replace([PackedVector2Array([Vector2(-900, 0), Vector2(900, 0)])])
@@ -5165,8 +5194,10 @@ func _protected_drive_motion() -> void:
 
 
 func _protected_drive_geometry() -> void:
+	await _fresh()
 	var state := Main.WorldState.Geometry.new()
-	var locations := {"fuel": Vector2.ZERO, "bus_terminal": Vector2(500, 0), "playground": Vector2(1000, 0), "garden": Vector2(1500, 0), "rocks": Vector2(1950, 0), "depot": Vector2(2200, 0)}
+	state.season = "winter"
+	var locations := {"fuel": Vector2.ZERO, "bus_terminal": Vector2(500, 0), "playground": Vector2(1000, 0), "garden": Vector2(1500, 0), "rocks": Vector2(1950, 0), "depot": Vector2(2200, 0), "lamp": Vector2(3550, 0), "snowman": Vector2(3650, 0)}
 	for kind in locations:
 		var feature := Main.WorldState.FeatureData.new()
 		feature.kind = kind
@@ -5216,6 +5247,28 @@ func _protected_drive_geometry() -> void:
 	support.entered_from_ramp = true
 	_check(grid.pose_clear(Vector2(2800, 0), PI * 0.5, support) and not grid.pose_clear(Vector2(2810, 0), PI * 0.5, support),
 		"The optional bridge exemption requires the confirmed interval and a fully supported capsule")
+
+	var lamp := Vector2(3550, 0)
+	var snowman := Vector2(3650, 0)
+	_check(not grid.pose_clear(lamp, 0.0) and grid.pose_clear(lamp + Vector2(0, 17), 0.0),
+		"The lamp foot and post block locally without turning the overhanging head into a wall")
+	_check(not grid.pose_clear(snowman, 0.0) and grid.pose_clear(snowman + Vector2(0, 20), 0.0),
+		"The standing snowman's round base blocks only its footprint")
+	var lamp_from := DriveView.point(lamp - Vector2(0, 32), 1.4)
+	var lamp_to := DriveView.point(lamp + Vector2(0, 32), 1.4)
+	_check(grid.camera_fraction(lamp_from, lamp_to, 0.05) < 1.0 and grid.camera_fraction(lamp_from + Vector3.UP, lamp_to + Vector3.UP, 0.05) == 1.0,
+		"Chase sees the lamp post up to its model height")
+	var snow_from := DriveView.point(snowman - Vector2(0, 32), 0.7)
+	var snow_to := DriveView.point(snowman + Vector2(0, 32), 0.7)
+	_check(grid.camera_fraction(snow_from, snow_to, 0.05) < 1.0 and grid.camera_fraction(snow_from + Vector3.UP, snow_to + Vector3.UP, 0.05) == 1.0,
+		"Chase sees the winter snowman's model height")
+	state.season = "summer"
+	grid.build(state, _world._streams.pond_banks(), 1, 2)
+	_check(grid.pose_clear(snowman, 0.0), "The snowman's low summer remains stay pass-through")
+
+	var p := Vector2(3800, 0)
+	grid._polygon(PackedVector2Array([p, p, p + Vector2(40, 0), p + Vector2(40, 40), p + Vector2(0, 40)]), Vector2(0, 1))
+	_check(not grid.pose_clear(p, 0.0), "Duplicate polygon vertices cannot erase a contact normal")
 
 	await _protected_tree_parity()
 
@@ -5303,3 +5356,51 @@ func _protected_drive_history() -> void:
 	_world._redo_last_action()
 	drive.ensure_obstacles()
 	_check(drive.obstacles._shapes.size() == shape_count, "Forest Redo restores its derived trunks")
+
+
+func _protected_drive_invalidation() -> void:
+	await _fresh()
+	_tool(Action.TRACK)
+	_stroke([Vector2(350, 150), Vector2(850, 150)])
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.setup(_world._tracks[0], Color.RED, 0)
+	_world._train_layer.add_child(train)
+	_world._trains.append(train)
+	train.park_at(150.0)
+	train.set_process(false)
+	var car := _junction_car(-1, 0, 1)
+	car.position = Vector2(430, 300)
+	car.stopped = true
+	_check(_world.request_free_drive_start(car.get_instance_id()), "The grid reuse fixture starts Free Drive")
+	var drive := _world._free_drive
+	var grid := drive.obstacles
+	var pin := Vector2(600, 400)
+	grid._round(pin, pin, 5.0, Vector2(0, 0.8))
+	var marker: Obstacles.Shape = grid._shapes.back()
+	var train_id := train.get_instance_id()
+	var locomotive_id: int = train.cars[0].get_instance_id()
+	var accepted := _world.request_vehicle_speed(locomotive_id, 1)
+	accepted = _world.request_train_action(train_id, "honk") and accepted
+	accepted = _world.request_train_auto(locomotive_id) and accepted
+	accepted = _world.request_train_action(train_id, "stop") and accepted
+	var ready_after_notifications := grid.ready
+	drive.step(1.0 / 60.0)
+	_check(accepted and ready_after_notifications and drive.active and grid._shapes.has(marker),
+		"Train speed, horn, auto-drive and stop preserve the ready grid during Free Drive")
+
+	_world.request_free_drive_stop()
+	_check(_world.request_vehicle_turn(locomotive_id) and car.road == -1 and grid.ready and grid._shapes.has(marker),
+		"A committed train action skips parked-car recovery and preserves the grid")
+	_world._undo_last_track()
+	drive.ensure_obstacles()
+	_check(grid._shapes.has(marker), "Undo of a train action preserves the obstacle grid")
+	_world._redo_last_action()
+	drive.ensure_obstacles()
+	_check(grid._shapes.has(marker), "Redo of a train action preserves the obstacle grid")
+
+	_tool(Action.TRACK)
+	_stroke([Vector2(440, 470), Vector2(840, 470)])
+	_check(not grid.ready and grid._shapes.has(marker), "A confirmed track edit dirties clearance lazily around a meadow-parked car")
+	drive.ensure_obstacles()
+	_check(grid.ready and not grid._shapes.has(marker), "The next obstacle query builds from the confirmed track change")

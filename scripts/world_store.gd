@@ -418,6 +418,7 @@ static func restore(world, data: Dictionary) -> void:
 		if feature.kind in ["playground", "garden"]: feature.refresh()
 	world._toolbar.set_can_undo(false)
 	world.world_state.notify_edited()
+	world.invalidate_free_drive_obstacles()
 	world.recover_free_drive_parking()
 	world.queue_redraw()
 

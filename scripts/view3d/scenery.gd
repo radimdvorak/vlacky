@@ -399,10 +399,12 @@ func _hedge(chunk: Vector2i, a: Vector2, b: Vector2, look: RandomNumberGenerator
 		var height := look.randf_range(0.2, 0.3)
 		_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, height, width)), view.point(at, height * 0.4)), _foliage(look, true).darkened(0.1))
 
+## Colour with a small random shift of hue, saturation and value (all relative).
 static func _vary(color: Color, rng: RandomNumberGenerator, hue := 0.02, saturation := 0.06, value := 0.08) -> Color:
 	return TreeLayout.vary(color, rng, hue, saturation, value)
 
 
+## Foliage colour of a broadleaf tree or bush for the season.
 func _foliage(rng: RandomNumberGenerator, bush := false, palette := Color.TRANSPARENT) -> Color:
 	return TreeLayout.foliage(geometry.season, rng, bush, palette)
 

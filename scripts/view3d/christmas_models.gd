@@ -13,6 +13,8 @@ const RIBBON_COLOR := Color("c94a3e")
 const GOLD := Color("f2c14e")
 ## The snowman is about 18 % smaller than its first model so it stays under the cottage door's height.
 const SNOWMAN_SCALE := 0.82
+const SNOWMAN_BASE_RADIUS := 0.2 * SNOWMAN_SCALE
+const SNOWMAN_HEIGHT := 0.95 * SNOWMAN_SCALE
 const TIERS := [[0.12, 0.42, 0.36], [0.34, 0.66, 0.27], [0.56, 0.92, 0.19]]  # base, apex, radius (fractions of the height)
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
 
@@ -255,7 +257,7 @@ static func snowman() -> ArrayMesh:
 	for side in [-1.0, 1.0]: _ball(st, Vector3(side * 0.04, 0.745, 0.095) * k, 0.018 * k, Color("3b4248"))
 	_spike(st, Vector3(0, 0.73, 0.105) * k, Vector3(0, 0.725, 0.19) * k, 0.02 * k, Color("e8833a"))
 	_prism(st, Vector3(0, 0.82, 0) * k, Vector3(0, 0.83, 0) * k, 0.15 * k, Color("2d3440"))
-	_prism(st, Vector3(0, 0.83, 0) * k, Vector3(0, 0.95, 0) * k, 0.085 * k, Color("2d3440"))
+	_prism(st, Vector3(0, 0.83, 0) * k, Vector3.UP * SNOWMAN_HEIGHT, 0.085 * k, Color("2d3440"))
 	st.generate_normals()
 	_snowman = st.commit()
 	_snowman.surface_set_material(0, painted())

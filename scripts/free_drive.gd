@@ -49,6 +49,9 @@ var saved_state: Dictionary = {}
 var _reverse_armed := false
 var _bounds := Rect2()
 var obstacles := Obstacles.new()
+var _obstacle_winter := false
+var _obstacle_christmas := false
+var _obstacle_styles := Vector2i(-1, -1)
 var _on_asphalt := false
 var _speed_factor := MEADOW_SPEED_FACTOR
 
@@ -226,6 +229,19 @@ func _move_substep(distance: float, turn: float) -> bool:
 		car.position = start + motion
 		car.rotation = angle
 		return true
+	var start_hit := obstacles.contact(start, car.rotation)
+	if start_hit != Vector2.ZERO:
+		var depth := obstacles.penetration(start, car.rotation)
+		if obstacles.penetration(start + motion, angle) < depth - 0.00001:
+			car.position = start + motion
+			car.rotation = angle
+			return true
+		if turn != 0.0:
+			var straight := Vector2.from_angle(car.rotation) * distance
+			if obstacles.penetration(start + straight, car.rotation) < depth - 0.00001:
+				car.position = start + straight
+				return true
+		return false
 	# Keep turning when the whole rotated body fits. At a wall, try the old
 	# heading so a steering input cannot pin a car that can back straight out.
 	if turn != 0.0 and not obstacles.pose_clear(start, angle):
@@ -261,19 +277,32 @@ func _clear_fraction(start: Vector2, motion: Vector2, angle: float) -> float:
 	return low
 
 
-func invalidate_obstacles(_revision := 0) -> void:
+func invalidate_obstacles() -> void:
 	obstacles.invalidate()
 
 
+## Season changes affect standing snowmen and Christmas tree variants.
+## Main calls this during environment application, outside the driving loop.
+func sync_obstacle_environment(winter: bool, christmas: bool) -> void:
+	if winter == _obstacle_winter and christmas == _obstacle_christmas: return
+	_obstacle_winter = winter
+	_obstacle_christmas = christmas
+	invalidate_obstacles()
+
+
 func ensure_obstacles(confirmed := false) -> void:
-	if obstacles.ready or world == null: return
-	if not confirmed and world.is_editing(): return
-	var lake_style := RenderOptions.DEFAULT_LAKE_STYLE
-	var trunk_style := RenderOptions.DEFAULT_TRUNK_STYLE
+	if world == null: return
+	var styles := Vector2i(RenderOptions.DEFAULT_LAKE_STYLE, RenderOptions.DEFAULT_TRUNK_STYLE)
 	if world.view_mode != null:
-		lake_style = world.view_mode.render_options.lake_style
-		trunk_style = world.view_mode.render_options.trunk_style
-	obstacles.build(world.world_state.read_geometry(), world._streams.pond_banks(), lake_style, trunk_style)
+		var options: RenderOptions = world.view_mode.render_options
+		styles = Vector2i(options.lake_style, options.trunk_style)
+	if obstacles.ready and styles == _obstacle_styles: return
+	if not confirmed and world.is_editing(): return
+	var geometry = world.world_state.read_geometry()
+	_obstacle_winter = geometry.season == "winter"
+	_obstacle_christmas = geometry.christmas
+	_obstacle_styles = styles
+	obstacles.build(geometry, world._streams.pond_banks(), styles.x, styles.y)
 
 
 func car_overlaps(for_car: Node2D) -> bool:
@@ -362,7 +391,7 @@ func _clamp_to_bounds(delta: float) -> void:
 	var soft := _bounds.grow(80.0)
 	var clamped := Vector2(clampf(car.position.x, soft.position.x, soft.end.x), clampf(car.position.y, soft.position.y, soft.end.y))
 	if clamped != car.position:
-		car.position = clamped
+		if obstacles.pose_clear(clamped, car.rotation): car.position = clamped
 		drive_speed *= exp(-3.0 * delta)
 		if absf(drive_speed) < STOPPED_EPSILON: drive_speed = 0.0
 

@@ -129,7 +129,7 @@ func commit() -> void:
 	nodes.clear()
 	marker = {}
 	world._feature_preview = null
-	world._commit_object_action()
+	world._commit_object_action(world.ObstacleEdit.GEOMETRY)
 	world._landscape.invalidate_clearance()
 	world._return_to_hand()
 	if is_instance_valid(last): world._house_rotation.select_house(last)

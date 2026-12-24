@@ -108,6 +108,8 @@ const STREAM_PLACE_REACH := 16.0
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RoadTraffic := preload("res://scripts/road_traffic.gd")
 const FreeDrive := preload("res://scripts/free_drive.gd")
+## CLEARANCE edits can change forest trunks, but leave the built solids alone.
+enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
@@ -606,7 +608,6 @@ func _ready() -> void:
 	add_child(_traffic)
 	_free_drive = FreeDrive.new()
 	_free_drive.world = self
-	world_state.edited.connect(_free_drive.invalidate_obstacles)
 	_helpers = StationHelpers.new()
 	_helpers.world = self
 	add_child(_helpers)
@@ -1452,7 +1453,6 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	_vehicle_controls.clear()
 	_toolbar.zoom_control().dismiss()
 	var world_pos := _screen_to_world(screen_pos)
-	_end_free_drive_session()
 	_action_before = _capture_history_state() if record_object_history else {}
 	# A boat on the water comes first: its tap switches the mode and its drag carries it.
 	var boat := _boat_at(world_pos)
@@ -2160,6 +2160,12 @@ func _remove_carried() -> void:
 		_cancel_feature()
 		_clear_press()
 		return
+	var obstacle_edit := ObstacleEdit.NONE
+	if target != null:
+		if target == _moving_station:
+			obstacle_edit = ObstacleEdit.GEOMETRY
+		elif target == _feature_original:
+			obstacle_edit = _feature_obstacle_edit(target.kind, target.creates_water)
 	if target == _dragged_train:
 		for car in target.cars:
 			if car.load_item != null: _cargo.erase(car.load_item)
@@ -2231,7 +2237,7 @@ func _remove_carried() -> void:
 		if _walks != null: _walks.reroute_feature(target)
 		_cancel_station_placement()
 	_refresh_station_stops()
-	_commit_object_action()
+	_commit_object_action(obstacle_edit)
 	_pop.play()
 	_clear_press()
 
@@ -2617,7 +2623,7 @@ func _finish_road_stroke() -> void:
 	if valid:
 		_roads.clear_blockers()
 		# Nothing new laid (a stroke that rides a road with footpaths already there) is no step to undo.
-		if road_changed or not sidewalks.is_empty(): _commit_object_action()
+		if road_changed or not sidewalks.is_empty(): _commit_object_action(ObstacleEdit.CLEARANCE)
 	elif over_pond:
 		_toolbar.show_play_notice(ROAD_POND_NOTICE)
 	else:
@@ -2947,6 +2953,8 @@ func _finish_deck_edit(build: Callable) -> void:
 	var pond_conflict := candidate != null and candidate.barriers.any(func(barrier): return barrier.kind == "pond" and barrier not in previous.barriers)
 	if not ramp_conflict and not pond_conflict and (candidate == null or not _new_barrier_over_boat(previous, candidate)): return
 	var frame: Dictionary = _history.pop_back() if _history.size() > history_size else {}
+	_restore_free_drive_parking(frame.get("parked_before", {}))
+	invalidate_free_drive_obstacles()
 	if frame.get("kind") == "draw":
 		_tracks.erase(frame.track)
 		frame.track.queue_free()
@@ -3315,7 +3323,7 @@ func _place_pond(point: Vector2) -> void:
 	_streams.pools = _streams.pools + [plan.position]
 	_streams.refresh()
 	_pop.play()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.GEOMETRY)
 	_return_to_hand()
 
 
@@ -3460,7 +3468,7 @@ func _finish_tapped_crossing() -> void:
 	_walkways.paths.append(path)
 	_walkways.refresh()
 	_pop.play()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.CLEARANCE)
 
 
 func _finish_walkway_stroke() -> void:
@@ -3495,8 +3503,8 @@ func _finish_walkway_stroke() -> void:
 	_walk_erase_changed = false
 	_walks_before = []
 	if _tool == Toolbar.Action.WALKWAY_ERASE:
-		if changed: _commit_object_action()
-	elif valid and changed: _commit_object_action()
+		if changed: _commit_object_action(ObstacleEdit.CLEARANCE)
+	elif valid and changed: _commit_object_action(ObstacleEdit.CLEARANCE)
 	elif over_pond: _toolbar.show_play_notice(POND_BRIDGE_NOTICE)
 	elif over_fence: _toolbar.show_play_notice("Přes plot zahrady nebo hřiště chodník nevede. Obejdi ho ke brance.")
 	elif over_lake: _toolbar.show_play_notice("Přes hluboké jezero chodník nevede. Přejdi po břehu nebo po molu.")
@@ -3576,11 +3584,12 @@ func _finish_stream() -> void:
 	if lake_changed and _walkways != null: _walkways.refresh()
 	if lake_changed and _walks != null: _walks.reroute_all()
 	_settle_boats()
+	var changed: bool = _streams.paths != _streams_before or _streams.lakes != _lakes_before or _streams.pools != _pools_before
 	_stream_points = PackedVector2Array()
 	_streams_before = []
 	_lakes_before = []
 	_pools_before = []
-	if notice.is_empty(): _commit_object_action()
+	if notice.is_empty(): _commit_object_action(ObstacleEdit.GEOMETRY if changed else ObstacleEdit.NONE)
 	else: _toolbar.show_play_notice(notice)
 
 
@@ -5692,6 +5701,7 @@ func _apply_appearance() -> void:
 
 
 func _apply_environment() -> void:
+	if _free_drive != null: _free_drive.sync_obstacle_environment(_season == "winter", christmas_active())
 	full_environment_applies += 1
 	_light_dirty_2d = false
 	# Keep the live twilight/star derivations in step with the phase, also
@@ -6167,7 +6177,7 @@ func _finish_feature_placement() -> void:
 			_walkways.paths.append(entrance)
 			walkways_changed = true
 		if walkways_changed: _walkways.refresh()
-	_commit_object_action()
+	_commit_object_action(_feature_obstacle_edit(_feature_original.kind, _feature_original.creates_water))
 	# Figures walking across the placed or moved object keep stale world points; send them anew.
 	if (was_new or not old_xform.is_equal_approx(_feature_original.transform)) and _walks != null:
 		_walks.reroute_feature(_feature_original)
@@ -6382,7 +6392,8 @@ func _push_history(frame: Dictionary) -> void:
 	_end_free_drive_session()
 	if frame.kind in ["landscape", "draw", "join", "erase"]:
 		var parked_before := {}
-		recover_free_drive_parking(parked_before)
+		var change := ObstacleEdit.GEOMETRY if frame.kind == "landscape" else ObstacleEdit.CLEARANCE
+		_apply_free_drive_edit(change, parked_before)
 		if not parked_before.is_empty():
 			frame["parked_before"] = parked_before
 			if frame.kind == "landscape":
@@ -6395,9 +6406,9 @@ func _push_history(frame: Dictionary) -> void:
 	_request_save()
 
 
-func _commit_object_action() -> void:
+func _commit_object_action(obstacle_edit := ObstacleEdit.NONE) -> void:
 	_end_free_drive_session()
-	recover_free_drive_parking()
+	_apply_free_drive_edit(obstacle_edit)
 	world_state.notify_edited()
 	_refresh_wishes()
 	_request_save()
@@ -6416,7 +6427,7 @@ func _commit_object_action() -> void:
 		after_cmp.erase("sky_cycle_floor")
 		after_cmp.erase("sky_day_date_offset")
 		if before_cmp != after_cmp:
-			_push_history({"kind": "state", "before": _action_before, "after": after})
+			_push_history({"kind": "state", "before": _action_before, "after": after, "obstacle_edit": obstacle_edit})
 
 
 func _update_history_buttons() -> void:
@@ -6469,7 +6480,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	# on their history pushes); undoing an ordinary building, track
 	# or object edit leaves the clock completely alone — even when
 	# an automatic phase transition landed mid-action.
-	HistoryState.apply(self, merged, true)
+	HistoryState.apply(self, merged, true, full or frame.get("obstacle_edit", ObstacleEdit.NONE) != ObstacleEdit.NONE)
 	# Undo/redo of a source switch (e.g. a "Teď" tap) persists the
 	# restored mode like any other preference change; the session
 	# date offset itself is never written.
@@ -6552,6 +6563,7 @@ func _redo_last_action() -> void:
 	elif frame.kind == "landscape":
 		_landscape.cells = frame.after.duplicate()
 		_landscape.queue_redraw()
+		invalidate_free_drive_obstacles()
 		_restore_free_drive_parking(frame.get("parked_after", {}))
 	elif frame.kind == "state":
 		_apply_history_state(frame, frame.after, bool(frame.get("restore_sky_clock", false)))
@@ -6741,7 +6753,7 @@ func _finish_station_placement() -> void:
 	_refresh_station_stops()
 	_clack.play()
 	_return_to_hand()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.GEOMETRY)
 
 
 func _cancel_station_placement() -> void:
@@ -7333,7 +7345,7 @@ func _finish_drawing_to_track(track: Track) -> void:
 	result.use_curve(curve, false)
 	_create_junction(mid, result, result.length(), -1.0)
 	_refresh_station_stops()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.CLEARANCE)
 	_toolbar.set_can_undo(not _history.is_empty())
 
 
@@ -7720,6 +7732,7 @@ func _undo_last_track() -> void:
 		_update_history_buttons()
 		return
 	_restore_free_drive_parking(frame.get("parked_before", {}))
+	invalidate_free_drive_obstacles()
 	if frame.kind == "landscape":
 		_landscape.cells = frame.before.duplicate()
 		_landscape.queue_redraw()
@@ -7849,7 +7862,7 @@ func _finish_repair() -> void:
 			if source.curve.sample_baked(station.dock_offset).distance_to(station.position) > Station.DOCK_RADIUS:
 				station.attached_track = null
 	_refresh_station_stops()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.CLEARANCE)
 	_cancel_drawing()
 
 
@@ -7932,7 +7945,7 @@ func _finish_branch() -> void:
 	_reset_draw_snaps()
 	_repair_start = {}
 	_refresh_station_stops()
-	_commit_object_action()
+	_commit_object_action(ObstacleEdit.CLEARANCE)
 
 
 ## Eased start/end junction points for a branch stroke (callers move the path ends).
@@ -8193,18 +8206,50 @@ func _capture_history_state() -> Dictionary:
 	return HistoryState.capture(self)
 
 
+func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
+	if kind == "tunnel": return ObstacleEdit.CLEARANCE
+	if kind == "bridge":
+		return ObstacleEdit.GEOMETRY if creates_water else ObstacleEdit.NONE
+	if kind in ["cottage", "townhouse", "farm", "depot", "parking", "fuel", "bus_terminal",
+			"bus_stop", "playground", "garden", "lamp", "snowman", "rocks"]:
+		return ObstacleEdit.GEOMETRY
+	return ObstacleEdit.NONE
+
+
+func invalidate_free_drive_obstacles() -> void:
+	if _free_drive != null: _free_drive.invalidate_obstacles()
+
+
+func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:
+	if change == ObstacleEdit.NONE: return
+	invalidate_free_drive_obstacles()
+	recover_free_drive_parking(previous, change == ObstacleEdit.CLEARANCE)
+
+
 ## Confirmed geometry wins over meadow parking. For full history frames the
 ## caller captures the resulting poses in its usual "after" state. Track and
 ## landscape frames can also retain the previous poses of just the moved cars.
-func recover_free_drive_parking(previous = null) -> void:
+func recover_free_drive_parking(previous = null, clearance_only := false) -> void:
 	if _free_drive == null: return
-	_free_drive.invalidate_obstacles()
 	for car in _cars:
 		if car.kind != "car" or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
+		if clearance_only and not _forest_near_parking(car.position): continue
 		_free_drive.ensure_obstacles(true)
 		if not _free_drive.car_overlaps(car): continue
 		if previous != null: previous[car] = car.capture_motion()
 		_free_drive.recover_car(car)
+
+
+## The grove can move a landmark up to 31 map units away from its site.
+## Allow that plus the capsule and trunk radii when checking nearby forest.
+func _forest_near_parking(position: Vector2) -> bool:
+	var reach := Vector2.ONE * 56.0
+	var low := Vector2i(((position - reach) / Landscape.CELL).floor())
+	var high := Vector2i(((position + reach) / Landscape.CELL).floor())
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			if _landscape.cells.get(Vector2i(x, y), "") == "forest": return true
+	return false
 
 
 func _restore_free_drive_parking(poses: Dictionary) -> void:

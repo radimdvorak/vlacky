@@ -2,6 +2,8 @@ extends RefCounted
 ## Derived static scene for the toy-car capsule and Chase arm. Grid coordinates
 ## are map units. Height intervals are in the 3D view's units.
 const TreeLayout := preload("res://scripts/tree_layout.gd")
+const LampModel := preload("res://scripts/view3d/lamp_lighting.gd")
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const Depot := preload("res://scripts/depot.gd")
@@ -123,10 +125,32 @@ func _feature(feature, layout: TreeLayout, trunk_style: int) -> void:
 				_landmark(layout, frame * point, Garden.TREE_HEIGHT, trunk_style)
 		"parking":
 			_landmark(layout, frame * Vector2(-77, -10), 0.9, trunk_style)
+		"lamp":
+			_lamp(frame, layout.geometry.season == "winter")
+		"snowman":
+			# Outside winter the puddle, side-lying hat and carrot are low decorations.
+			if layout.geometry.season == "winter":
+				_round(frame.origin, frame.origin, ChristmasModels.SNOWMAN_BASE_RADIUS / SCALE, Vector2(0, ChristmasModels.SNOWMAN_HEIGHT))
 		"rocks":
 			for stone in feature.stones:
 				var p: Vector2 = frame * stone.center
 				_round(p, p, maxf(stone.radius.x, stone.radius.y), Vector2(0, 0.01 + stone.height * SCALE))
+
+
+func _lamp(frame: Transform2D, winter: bool) -> void:
+	var position := frame.origin
+	_round(position, position, LampModel.FOOT_RADIUS / SCALE, Vector2(0, LampModel.FOOT_HEIGHT))
+	_round(position, position, LampModel.POST_RADIUS / SCALE, Vector2(LampModel.FOOT_HEIGHT, LampModel.POST_HEIGHT))
+	# The bracket faces the local minus-X direction, as in WorldView.
+	var arm_end := frame * Vector2(-0.33 / SCALE, 0)
+	_round(position, arm_end, 0.035 / SCALE, Vector2(1.425, 1.495), false)
+	_lamp_head(frame, LampModel.HEAD_CENTER, LampModel.HEAD_SIZE)
+	if winter: _lamp_head(frame, LampModel.WINTER_HEAD_CENTER, LampModel.WINTER_HEAD_SIZE)
+
+
+func _lamp_head(frame: Transform2D, center: Vector3, size: Vector3) -> void:
+	_model_box(frame, Vector2(-center.x, center.z), Vector2(size.x, size.z),
+		Vector2(center.y - size.y * 0.5, center.y + size.y * 0.5), false)
 
 
 func _depot(frame: Transform2D) -> void:
@@ -268,6 +292,17 @@ func pose_clear(position: Vector2, angle: float, support: WaterSupport = null) -
 ## Outward normal of the first overlapping obstacle with the small stable
 ## clearance included. The caller projects inward movement away from it.
 func contact(position: Vector2, angle: float, support: WaterSupport = null) -> Vector2:
+	var hit := _query_contact(position, angle, support, false)
+	return Vector2(hit.x, hit.y)
+
+
+## Aggregate depth gives an overlapping pose a way out even when no single
+## bounded substep can clear all obstacles. Ordinary steering takes the first hit.
+func penetration(position: Vector2, angle: float) -> float:
+	return _query_contact(position, angle, null, true).z
+
+
+func _query_contact(position: Vector2, angle: float, support: WaterSupport, total_depth: bool) -> Vector3:
 	var heading := Vector2.from_angle(angle)
 	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
 	var spine := heading * BODY_HALF_SPINE
@@ -277,19 +312,28 @@ func contact(position: Vector2, angle: float, support: WaterSupport = null) -> V
 	var bounds := Rect2(a, b - a).abs().grow(radius)
 	var low := Vector2i((bounds.position / CELL).floor())
 	var high := Vector2i((bounds.end / CELL).floor())
-	var water_supported := support != null and _water_supported(a, b, radius, support)
+	var water_checked := support == null
+	var water_supported := false
+	var depth := 0.0
 	_stamp += 1
 	for y in range(low.y, high.y + 1):
 		for x in range(low.x, high.x + 1):
 			var bucket = _cells.get(Vector2i(x, y))
 			if bucket == null: continue
 			for shape: Shape in bucket:
-				if shape.seen == _stamp or not shape.solid or (shape.water and water_supported): continue
+				if shape.seen == _stamp or not shape.solid: continue
 				shape.seen = _stamp
 				if not shape.bounds.intersects(bounds, true): continue
-				var normal := _contact_shape(shape, a, b, radius)
-				if normal != Vector2.ZERO: return normal
-	return Vector2.ZERO
+				if shape.water:
+					if not water_checked:
+						water_supported = _water_supported(a, b, radius, support)
+						water_checked = true
+					if water_supported: continue
+				var hit := _contact_shape(shape, a, b, radius, total_depth)
+				if hit.z <= 0.0: continue
+				if not total_depth: return hit
+				depth += hit.z
+	return Vector3(0, 0, depth)
 
 
 func _water_supported(a: Vector2, b: Vector2, radius: float, support: WaterSupport) -> bool:
@@ -300,31 +344,64 @@ func _water_supported(a: Vector2, b: Vector2, radius: float, support: WaterSuppo
 	return false
 
 
-static func _contact_shape(shape: Shape, a: Vector2, b: Vector2, radius: float) -> Vector2:
+static func _contact_shape(shape: Shape, a: Vector2, b: Vector2, radius: float, need_depth: bool) -> Vector3:
 	var polygon := shape.polygon
 	if polygon.is_empty():
 		var delta := _closest_delta(a, b, shape.a, shape.b)
-		if delta.length_squared() >= pow(radius + shape.radius, 2): return Vector2.ZERO
-		if delta != Vector2.ZERO: return delta.normalized()
-		var outward := (a + b - shape.a - shape.b).normalized()
-		return Vector2.RIGHT if outward == Vector2.ZERO else outward
+		var reach := radius + shape.radius
+		if delta.length_squared() >= reach * reach: return Vector3.ZERO
+		var distance := delta.length()
+		var center := (a + b) * 0.5
+		var depth := reach - distance
+		if need_depth and shape.a == shape.b:
+			# Track progress towards either rounded end even while the obstacle
+			# sits beside the straight part of the spine at a constant distance.
+			var along := absf((center - shape.a).dot((b - a).normalized()))
+			depth += maxf(0.0, a.distance_to(b) * 0.5 - along)
+		if distance > 0.0:
+			var normal := delta / distance
+			return Vector3(normal.x, normal.y, depth)
+		var nearest := shape.a if shape.a == shape.b else Geometry2D.get_closest_point_to_segment(center, shape.a, shape.b)
+		var outward := (center - nearest).normalized()
+		if outward == Vector2.ZERO:
+			var axis := shape.b - shape.a if shape.a != shape.b else b - a
+			outward = axis.normalized()
+			if shape.a != shape.b: outward = outward.orthogonal()
+			if outward == Vector2.ZERO: outward = Vector2.RIGHT
+		# When the spine crosses the obstacle, the closest pair alone would
+		# report a constant depth as the car reverses past the same point.
+		if need_depth and shape.a != shape.b:
+			depth += absf((b - a).dot(outward)) * 0.5 - (center - nearest).dot(outward)
+		return Vector3(outward.x, outward.y, depth)
 	var best := INF
 	var normal := Vector2.ZERO
 	var face := Vector2.ZERO
+	var edge_point := Vector2.ZERO
 	var clockwise := Geometry2D.is_polygon_clockwise(polygon)
 	for i in polygon.size():
 		var p := polygon[i]
 		var q := polygon[(i + 1) % polygon.size()]
+		var edge := q - p
+		if edge.length_squared() <= 0.00000001: continue
 		var offset := _closest_delta(a, b, p, q)
 		var dist := offset.length_squared()
 		if dist >= best: continue
 		best = dist
 		normal = offset
-		var edge := q - p
 		face = Vector2(edge.y, -edge.x).normalized() * (-1 if clockwise else 1)
-	if Geometry2D.is_point_in_polygon((a + b) * 0.5, polygon): return face
-	if best >= radius * radius: return Vector2.ZERO
-	return face if normal == Vector2.ZERO else normal.normalized()
+		edge_point = p
+	if best == INF: return Vector3.ZERO
+	var center := (a + b) * 0.5
+	var inside := Geometry2D.is_point_in_polygon(center, polygon)
+	if inside or best == 0.0:
+		var escape := radius
+		if need_depth:
+			escape += absf((b - a).dot(face)) * 0.5 - (center - edge_point).dot(face)
+		return Vector3(face.x, face.y, maxf(0.000001, escape))
+	if best >= radius * radius: return Vector3.ZERO
+	var distance := sqrt(best)
+	normal /= distance
+	return Vector3(normal.x, normal.y, radius - distance)
 
 
 ## Displacement from the closest point of cd to the closest point of ab.

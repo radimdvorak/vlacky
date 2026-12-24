@@ -1556,8 +1556,6 @@ func _finish_camera(delta: float) -> void:
 	_snap = false
 
 
-## Moves the camera only when its pose really changes; a still view just keeps
-## the existing transform. Near and far are cheap scalar assignments.
 ## Immediate pull-in, eased release. At an extreme corner use the clear
 ## space above the car instead of extending the arm through the obstruction.
 func _protect_free_chase(pivot: Vector3, desired: Vector3, delta: float) -> Vector3:
@@ -1582,6 +1580,8 @@ func _protect_free_chase(pivot: Vector3, desired: Vector3, delta: float) -> Vect
 	return pivot.lerp(vertical, above)
 
 
+## Moves the camera only when its pose really changes; a still view just keeps
+## the existing transform. Near and far are cheap scalar assignments.
 func _place_camera(position: Vector3, target: Vector3, up: Vector3, near: float, far: float) -> void:
 	if view.camera.near != near: view.camera.near = near
 	if view.camera.far != far: view.camera.far = far

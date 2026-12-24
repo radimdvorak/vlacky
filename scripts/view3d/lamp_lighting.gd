@@ -1,5 +1,14 @@
 extends Node3D
 ## Shared lamps: batched bodies, cached static illumination, bounded live lights.
+const POST_RADIUS := 0.045
+const POST_HEIGHT := 1.48
+const FOOT_RADIUS := 0.09
+const FOOT_HEIGHT := 0.10
+const HEAD_CENTER := Vector3(0.34, 1.45, 0)
+const HEAD_SIZE := Vector3(0.25, 0.08, 0.22)
+const WINTER_HEAD_CENTER := Vector3(0.34, 1.51, 0)
+const WINTER_HEAD_SIZE := Vector3(0.27, 0.04, 0.24)
+
 var view
 var entries: Array = []
 var light_limit := 0
@@ -82,12 +91,12 @@ func _body_mesh() -> Mesh:
 	if not _bodies.has(key):
 		var template := Node3D.new()
 		add_child(template)
-		view.cylinder(template, 0.045, 1.48, Vector3(0, 0.74, 0), Color("59686b"))
-		view.cylinder(template, 0.09, 0.10, Vector3(0, 0.05, 0), Color("6f7c78"))
+		view.cylinder(template, POST_RADIUS, POST_HEIGHT, Vector3.UP * (POST_HEIGHT * 0.5), Color("59686b"))
+		view.cylinder(template, FOOT_RADIUS, FOOT_HEIGHT, Vector3.UP * (FOOT_HEIGHT * 0.5), Color("6f7c78"))
 		var arm: Node3D = view.cylinder(template, 0.035, 0.34, Vector3(0.16, 1.46, 0), Color("59686b"))
 		arm.rotation.z = PI * 0.5
-		view.box(template, Vector3(0.25, 0.08, 0.22), Vector3(0.34, 1.45, 0), Color("63716e"))
-		if winter: view.box(template, Vector3(0.27, 0.04, 0.24), Vector3(0.34, 1.51, 0), Color("eff2e9"))
+		view.box(template, HEAD_SIZE, HEAD_CENTER, Color("63716e"))
+		if winter: view.box(template, WINTER_HEAD_SIZE, WINTER_HEAD_CENTER, Color("eff2e9"))
 		view.pack_meshes(template)
 		var body: MeshInstance3D = template.get_child(0)
 		_bodies[key] = body.mesh

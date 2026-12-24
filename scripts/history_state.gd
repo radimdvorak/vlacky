@@ -70,7 +70,7 @@ static func capture(world) -> Dictionary:
 	return state
 
 
-static func apply(world, state: Dictionary, restore_sky := false) -> void:
+static func apply(world, state: Dictionary, restore_sky := false, obstacle_geometry_changed := true) -> void:
 	for car in world._cars: car.hide()
 	world._cars.clear()
 	for boat in world._boats:
@@ -242,5 +242,6 @@ static func apply(world, state: Dictionary, restore_sky := false) -> void:
 	world._walks.resume_all()
 	world._traffic.adopt_network()
 	world._parking.adopt()
+	if obstacle_geometry_changed: world.invalidate_free_drive_obstacles()
 	world.world_state.notify_edited()
 	world.queue_redraw()

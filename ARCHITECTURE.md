@@ -31,8 +31,8 @@ An orientation map for people and agents. Maintained by hand: a commit that chan
 ## Free Drive
 
 `Main` owns the temporary toy-car session (`free_drive.gd`) and invalidates its
-128-unit static obstacle grid (`free_drive_obstacles.gd`) on world edits and
-restores. The grid is built on demand from detached `WorldState.Geometry` and
+128-unit static obstacle grid (`free_drive_obstacles.gd`) on confirmed geometry
+edits, geometry restores, and changes to layout-affecting render options. The grid is built on demand from detached `WorldState.Geometry` and
 the confirmed stream pool banks. `tree_layout.gd` provides the forest and grove
 placement used by both the grid and 3D `Scenery`. The capsule and Chase arm
 query the same grid in map coordinates, with height intervals for the camera.
