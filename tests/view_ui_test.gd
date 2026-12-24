@@ -538,6 +538,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(_world.is_free_drive_active() and car.free_drive and _world.chase_camera, "Wheel tap starts Free Drive in the chase view")
 	_check(hud.visible and hud.driving_active and hud.drive == _world._free_drive, "The driving HUD shows and binds to the session")
+	await _free_drive_protection_checks(view, hud)
 	_check(not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._wheel_button.visible and not view._cab_picker.has_drive(), "Normal cab drive controls hide while Free Drive runs")
 	_check(view._pill_rect.position.y < 160.0 and view._chase_button.visible and absf(view._chase_button.get_global_rect().position.y - view._pill_rect.position.y) < 2.0, "The pill row moves to the top-left with the chase toggle beside it (y %.0f)" % view._pill_rect.position.y)
 	_check(is_nan(_world.world_state.read_heading_ahead(car_id, 0.4)), "The 3D camera gets no stale look-ahead heading from the toy car")
@@ -842,6 +843,86 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	view._resize()
 	_check(_world.chase_camera == old_chase, "The chase preference is restored after the final handback")
+
+func _free_drive_protection_checks(view: ViewMode, hud) -> void:
+	await _settle()
+	var rim: Control = hud._rotator
+	var stripe: Rect2 = hud._rotator.alignment_stripe()
+	var local_center := rim.size * 0.5
+	var marker := stripe.get_center()
+	_check(is_equal_approx(marker.x, local_center.x) and marker.y < local_center.y - rim.size.x * 0.4
+		and hud._rotator.ALIGNMENT_GOLD == Color("efbd60"), "The wooden rim has a gold alignment stripe at twelve o'clock")
+	var draws := [0]
+	var draw_probe := func(): draws[0] += 1
+	rim.draw.connect(draw_probe)
+	rim.queue_redraw()
+	await process_frame
+	await process_frame
+	var initial_draws: int = draws[0]
+	var original_marker := rim.get_global_transform() * marker
+	var original_angle := rim.rotation
+	hud.steer_value = 0.65
+	hud._apply_wheel_rotation()
+	var turned_marker := rim.get_global_transform() * marker
+	for i in 12:
+		hud.step(1.0 / 60.0)
+		await process_frame
+	_check(turned_marker.distance_to(original_marker) > 8 and initial_draws > 0 and draws[0] == initial_draws,
+		"The alignment stripe travels with the rim transform without queueing redraws while steering (%.1f px, draws %d → %d)" % [turned_marker.distance_to(original_marker), initial_draws, draws[0]])
+	rim.draw.disconnect(draw_probe)
+	hud.steer_value = 0.0
+	rim.rotation = original_angle
+
+	var drive := _world._free_drive
+	var data := Main.WorldState.Geometry.new()
+	var house := Main.WorldState.FeatureData.new()
+	house.kind = "cottage"
+	house.transform = Transform2D(0.0, Vector2(-85, -13))
+	data.features.append(house)
+	var grid = drive.obstacles
+	grid.build(data, [], 1, 2)
+	view._free_chase_arm = INF
+	var pivot := Vector3(0, 0.24, 0)
+	var desired := Vector3(-2.2, 0.68, 0)
+	var wall := view._protect_free_chase(pivot, desired, 1.0 / 60.0)
+	_check(wall.x > -1.02 and wall.x < -0.91, "Free Drive Chase pulls in before the house wall on the first frame (%s)" % wall)
+	var over: float = grid.camera_fraction(pivot + Vector3.UP * 3, desired + Vector3.UP * 3, view.CAB_NEAR)
+	_check(over == 1.0, "A Chase ray above the house clears its height interval")
+
+	# Use an actual forest trunk and direct the ray across its low section.
+	data.features.clear()
+	for y in range(-1, 2):
+		for x in range(-2, 1): data.landscape[Vector2i(x, y)] = "forest"
+	grid.build(data, [], 1, 2)
+	var trunk = grid._shapes[0]
+	var tree_at := WorldView.point(trunk.a, trunk.height.y * 0.5)
+	var tree_start := tree_at + Vector3(0.65, 0, 0)
+	var tree_end := tree_at - Vector3(0.75, 0, 0)
+	view._free_chase_arm = INF
+	var tree := view._protect_free_chase(tree_start, tree_end, 1.0 / 60.0)
+	_check(tree.x > tree_at.x + 0.07 and tree.x < tree_start.x - 0.3, "The Chase arm also pulls in before a rendered forest trunk")
+	grid.build(Main.WorldState.Geometry.new(), [], 1, 2)
+	var released := view._protect_free_chase(tree_start, tree_end, 1.0 / 60.0)
+	_check(released.x < tree.x and released.x > tree_end.x + 0.5, "Losing the trunk starts a gradual Chase release")
+	var previous := released
+	var monotonic := true
+	for i in 90:
+		var step := view._protect_free_chase(tree_start, tree_end, 1.0 / 60.0)
+		monotonic = monotonic and step.x <= previous.x
+		previous = step
+	_check(monotonic and previous.distance_to(tree_end) < 0.005, "Chase release converges smoothly without overshoot")
+
+	data.landscape.clear()
+	house.transform = Transform2D(0.0, Vector2(-52, -13))
+	data.features.append(house)
+	grid.build(data, [], 1, 2)
+	view._free_chase_arm = INF
+	var close := view._protect_free_chase(pivot, desired, 1.0 / 60.0)
+	_check(close.y > pivot.y + 0.07 and grid.camera_fraction(pivot, close, view.CAB_NEAR * 0.98) == 1.0,
+		"At a tight wall Chase lifts inside the available camera clearance")
+	drive.invalidate_obstacles()
+	view._free_chase_arm = INF
+
 
 func _env_panel_3d_checks() -> void:
 	var view = _world.view_mode

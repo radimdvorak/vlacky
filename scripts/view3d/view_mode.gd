@@ -111,6 +111,7 @@ var _wheel_button: Button
 ## Toy-car driving HUD while a Free Drive session is active.
 var _driving_hud
 var _free_drive_shown := false
+var _free_chase_arm := INF
 var _free_keys: Dictionary = {}
 ## Quick switch between the bird's-eye view and the cab, big and always at the bottom.
 var _bird_button: Button
@@ -155,6 +156,9 @@ const BOAT_EYE_UNDER := 0.2
 ## still clips nothing; the cab keeps 0.05 for the vehicle body right in front of the eye.
 const LANDSCAPE_NEAR := 0.5
 const CAB_NEAR := 0.05
+const FREE_CHASE_RELEASE := 5.0
+const FREE_CHASE_MIN_ARM := 0.43
+const FREE_CHASE_LIFT := 0.15
 var _cab_picker: CabPicker
 ## Single-row bottom bar ("thumb zones"): capsule backdrop behind
 ## the mode pill, its rect for input blocking and the row top used
@@ -1272,6 +1276,7 @@ func _free_drive_active() -> bool:
 ## Main calls this after a Free Drive start/stop from any surface: the
 ## driving HUD, the pill row and the normal cab buttons re-layout at once.
 func notify_free_drive_changed() -> void:
+	_free_chase_arm = INF
 	_sync_free_drive_hud()
 	_sync_quit_on_go_back()
 	_refresh_cab_picker()
@@ -1505,8 +1510,12 @@ func _update_camera(delta: float, vehicle = null) -> void:
 				var aim: Vector3 = pivot + orbit_forward * back * 0.5 - chase_basis.y * CHASE_AIM_DROP.get(kind, 0.0)
 				desired_position.y = lerpf(desired_position.y, 0.19, under)
 				aim.y = lerpf(aim.y, 0.15, under)
+				if kind == "car" and _free_drive_shown:
+					desired_position.y = maxf(desired_position.y, CAB_NEAR + 0.02)
+					desired_position = _protect_free_chase(pivot, desired_position, delta)
 				_place_camera(desired_position, aim, chase_basis.y, CAB_NEAR, 250.0)
 		else:
+			_free_chase_arm = INF
 			if figure:
 				var desired_position := view.figure_eye_position(vehicle, frame)
 				_place_camera(desired_position, desired_position + forward, Vector3.UP, CAB_NEAR, 250.0)
@@ -1549,6 +1558,30 @@ func _finish_camera(delta: float) -> void:
 
 ## Moves the camera only when its pose really changes; a still view just keeps
 ## the existing transform. Near and far are cheap scalar assignments.
+## Immediate pull-in, eased release. At an extreme corner use the clear
+## space above the car instead of extending the arm through the obstruction.
+func _protect_free_chase(pivot: Vector3, desired: Vector3, delta: float) -> Vector3:
+	var drive = world._free_drive
+	drive.ensure_obstacles()
+	var arm := desired - pivot
+	var length := arm.length()
+	if length < 0.00001: return desired
+	var limit: float = drive.obstacles.camera_fraction(pivot, desired, CAB_NEAR) * length
+	if limit <= _free_chase_arm:
+		_free_chase_arm = limit
+	else:
+		_free_chase_arm = lerpf(_free_chase_arm, limit, 1.0 - exp(-delta * FREE_CHASE_RELEASE))
+	var position := pivot + arm * (_free_chase_arm / length)
+	if _free_chase_arm >= FREE_CHASE_MIN_ARM: return position
+	var lift := FREE_CHASE_LIFT * (1.0 - _free_chase_arm / FREE_CHASE_MIN_ARM)
+	var raised := position + Vector3.UP * lift
+	var open: float = drive.obstacles.camera_fraction(pivot, raised, CAB_NEAR)
+	if open >= 1.0: return raised
+	var vertical := pivot + Vector3.UP * FREE_CHASE_LIFT
+	var above: float = drive.obstacles.camera_fraction(pivot, vertical, CAB_NEAR)
+	return pivot.lerp(vertical, above)
+
+
 func _place_camera(position: Vector3, target: Vector3, up: Vector3, near: float, far: float) -> void:
 	if view.camera.near != near: view.camera.near = near
 	if view.camera.far != far: view.camera.far = far

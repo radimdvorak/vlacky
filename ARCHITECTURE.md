@@ -28,6 +28,18 @@ An orientation map for people and agents. Maintained by hand: a commit that chan
 
 **Definition of the `world._*` metrics** (updated 2026-12-16 in VIII-C at revision `23f070e9` via `tools/audit/`): the number of occurrences of `world._<identifikátor>` in `scripts/**/*.gd` after removing comments and string literals = **1,139 in 48 files** (in `tests/**/*.gd`: 2,204 in 37 files). General `._*` in `scripts/` = **1,553 occurrences** (228 calls in 68 files; down from 1,593 / 235 calls in 69 files). Production `world._a._b` chains = **0** (down from 3); `SkyExplorer` accesses to private `ViewMode` members = **0** (down from 36, of which 12 writes); dependency graph = **0 cycles and 0 self-loads** (removed `animal_model.gd:119`).
 
+## Free Drive
+
+`Main` owns the temporary toy-car session (`free_drive.gd`) and invalidates its
+128-unit static obstacle grid (`free_drive_obstacles.gd`) on world edits and
+restores. The grid is built on demand from detached `WorldState.Geometry` and
+the confirmed stream pool banks. `tree_layout.gd` provides the forest and grove
+placement used by both the grid and 3D `Scenery`. The capsule and Chase arm
+query the same grid in map coordinates, with height intervals for the camera.
+When a confirmed edit displaces a meadow-parked car, both changes belong to
+that edit's Undo step. Detached cars remain in `WorldState.road_cars` and are
+ignored by AI traffic. The world format stays at version 43.
+
 ## Planetarium and telescope (orientation)
 
 The detailed contract is in the “Astronomical sky and Noc (Night) mode” row above; here only where to look:

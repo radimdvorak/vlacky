@@ -1,0 +1,413 @@
+extends RefCounted
+## Derived static scene for the toy-car capsule and Chase arm. Grid coordinates
+## are map units. Height intervals are in the 3D view's units.
+const TreeLayout := preload("res://scripts/tree_layout.gd")
+const WorldScale := preload("res://scripts/world_scale.gd")
+const HouseArt := preload("res://scripts/house_art.gd")
+const Depot := preload("res://scripts/depot.gd")
+const Fuel := preload("res://scripts/fuel_station.gd")
+const Terminal := preload("res://scripts/bus_terminal_art.gd")
+const Playground := preload("res://scripts/playground_art.gd")
+const Garden := preload("res://scripts/garden_art.gd")
+const RoadCarArt := preload("res://scripts/road_car_art.gd")
+const SCALE := WorldScale.SCALE
+const CELL := 128.0
+const BODY_RADIUS := RoadCarArt.BODY_BOUNDS.size.y * 0.5
+const BODY_HALF_SPINE := RoadCarArt.BODY_BOUNDS.size.x * 0.5 - BODY_RADIUS
+const BODY_SIDE_OFFSET := RoadCarArt.BODY_BOUNDS.position.y + BODY_RADIUS
+const CAR_HEIGHT := 0.29
+const SKIN := 0.15
+const WATER_HEIGHT := Vector2(-0.15, 0.02)
+
+## Stage 3 will provide this only after entering a confirmed bridge from its
+## ramp. The deck must carry the entire capsule. Stage 2 passes null.
+class WaterSupport extends RefCounted:
+	var road := -1
+	var interval := Vector2.ZERO
+	var entered_from_ramp := false
+	var deck_half_width := 0.0
+	var centerline: Curve2D
+
+	func carries(point: Vector2, radius: float) -> bool:
+		var offset := centerline.get_closest_offset(point)
+		return offset >= interval.x - radius and offset <= interval.y + radius \
+			and centerline.sample_baked(offset).distance_to(point) + radius <= deck_half_width
+
+
+class Shape extends RefCounted:
+	# A polygon, or a segment dilated by radius (a disk when a == b).
+	var polygon: PackedVector2Array
+	var a := Vector2.ZERO
+	var b := Vector2.ZERO
+	var radius := 0.0
+	var bounds: Rect2
+	var height: Vector2
+	var solid := true
+	var water := false
+	var seen := 0
+
+
+var _shapes: Array[Shape] = []
+var _cells: Dictionary = {}
+var _bridges: Array = []
+var _stamp := 0
+var ready := false
+
+
+func invalidate() -> void:
+	ready = false
+
+
+## Rebuilt once from the same detached data used by the renderer. The caller
+## provides confirmed pool banks from Streams' existing derived cache.
+func build(data, pond_banks: Array, lake_style: int, trunk_style: int) -> void:
+	_shapes.clear()
+	_cells.clear()
+	_bridges = data.road_bridges
+	var layout := TreeLayout.new()
+	layout.prepare(data, lake_style)
+	for profile in layout.lake_profiles:
+		if profile.bank.is_empty():
+			_polygon(profile.water, WATER_HEIGHT, true)
+		else:
+			for bank in profile.bank: _polygon(bank, WATER_HEIGHT, true)
+	for bank in pond_banks: _polygon(bank.bank, WATER_HEIGHT, true)
+	for path in data.streams: _stream(path)
+	for path in layout.bridge_streams: _stream(path)
+	for station in data.stations:
+		var width := 1.7 if station.small else 2.5
+		_model_box(station.transform, Vector2(0, -2.1), Vector2(width, 1.15), Vector2(0, 1.325))
+		_model_box(station.transform, Vector2(0, -2.1), Vector2(width + 0.18, 1.35), Vector2(1.31, 1.49), false)
+	for feature in data.features: _feature(feature, layout, trunk_style)
+	for cell: Vector2i in data.landscape:
+		if data.landscape[cell] != "forest": continue
+		var size := Vector2.ONE * TreeLayout.CELL
+		var corner := Vector2(cell) * TreeLayout.CELL
+		var look := TreeLayout.cell_look(cell)
+		# The forest tile consumes these values before its first type roll.
+		TreeLayout.vary(Color.WHITE, look, 0.012, 0.04, 0.05)
+		for tree in layout.forest_cell(cell, corner + size * 0.5, layout.is_open(Rect2(corner, size)), look):
+			if tree.kind == TreeLayout.BUSH: continue
+			var width := TreeLayout.CONIFER_TRUNK if tree.kind == TreeLayout.CONIFER else TreeLayout.BROADLEAF_TRUNK
+			_trunk(tree.at, width, tree.trunk, trunk_style)
+	ready = true
+
+
+func _feature(feature, layout: TreeLayout, trunk_style: int) -> void:
+	var frame: Transform2D = feature.transform
+	match feature.kind:
+		"cottage", "townhouse", "farm":
+			var wall := HouseArt.wall_footprint_3d(feature.kind)
+			var height := HouseArt.wall_height_3d(feature.kind)
+			_box(frame, wall, Vector2(0, height))
+			_box(frame, wall.grow_individual(4.5, 5, 4.5, 5), Vector2(height, height + 0.5), false)
+		"depot":
+			_depot(frame)
+		"fuel":
+			_fuel(frame)
+			_landmark(layout, frame * Vector2(-96, 40), 0.9, trunk_style)
+		"bus_terminal":
+			_polygon(frame * Terminal.island(), Vector2(0, 0.04))
+			_shelter(frame * Terminal.STOP)
+			_landmark(layout, frame * Terminal.CENTER, 1.35, trunk_style, layout.geometry.christmas)
+		"bus_stop":
+			_shelter(frame)
+		"playground":
+			_equipment(frame, Playground.parts(layout.geometry.season))
+			for point in Playground.TREE_SITES:
+				_landmark(layout, frame * point, Playground.TREE_HEIGHT, trunk_style, layout.geometry.christmas)
+		"garden":
+			_fence(frame, Garden.FENCE, 0.6)
+			_equipment(frame, Garden.parts("winter"))
+			for point in Garden.TREE_SITES:
+				_landmark(layout, frame * point, Garden.TREE_HEIGHT, trunk_style)
+		"parking":
+			_landmark(layout, frame * Vector2(-77, -10), 0.9, trunk_style)
+		"rocks":
+			for stone in feature.stones:
+				var p: Vector2 = frame * stone.center
+				_round(p, p, maxf(stone.radius.x, stone.radius.y), Vector2(0, 0.01 + stone.height * SCALE))
+
+
+func _depot(frame: Transform2D) -> void:
+	var span := Depot.LENGTH + Depot.END_PAD
+	for side in [-1, 1]:
+		var y := -Depot.HALF_WIDTH if side < 0 else Depot.HALF_WIDTH - 3.0
+		_box(frame, Rect2(-Depot.LENGTH, y, span, 3), Vector2(0, 1.05))
+		var front := -Depot.HALF_WIDTH if side < 0 else Depot.DOOR_HALF
+		_box(frame, Rect2(-Depot.LENGTH - 4, front, 14, Depot.HALF_WIDTH - Depot.DOOR_HALF), Vector2(0, 1.05))
+	_box(frame, Rect2(Depot.END_PAD - 3, -Depot.HALF_WIDTH, 3, Depot.HALF_WIDTH * 2), Vector2(0, 1.05))
+	_box(frame, Rect2(-Depot.LENGTH - 4, -Depot.DOOR_HALF, 14, Depot.DOOR_HALF * 2), Vector2(0.87, 1.05), false)
+	_box(frame, Rect2(-Depot.LENGTH + 16, -Depot.HALF_WIDTH - 4, span - 16, (Depot.HALF_WIDTH + 4) * 2), Vector2(1.10, 1.28), false)
+
+
+func _fuel(frame: Transform2D) -> void:
+	var height: float = Fuel.BOOTH_HEIGHT * SCALE * 1.25
+	_box(frame, Fuel.BOOTH, Vector2(0, height))
+	_box(frame, Fuel.BOOTH.grow(5), Vector2(height, height + 0.2), false)
+	var canopy: Rect2 = Fuel.CANOPY
+	var roof: float = Fuel.CANOPY_HEIGHT * SCALE * 1.2
+	_box(frame, canopy, Vector2(roof - 0.04, roof + 0.07), false)
+	for x in [canopy.position.x + 4, canopy.end.x - 4]:
+		for y in [canopy.position.y + 4, canopy.end.y - 4]:
+			_model_box(frame, Vector2(x, y) * SCALE, Vector2(0.05, 0.05), Vector2(0, roof))
+	for x in Fuel.STALL_X:
+		_model_box(frame, Vector2(x, 15) * SCALE, Vector2(0.17, 0.13), Vector2(0, 0.34))
+
+
+func _shelter(frame: Transform2D) -> void:
+	_model_box(frame, Vector2.ZERO, Vector2(1.4, 0.8), Vector2(1.26, 1.34), false)
+	for x in [-0.55, 0.55]:
+		_model_box(frame, Vector2(x, -0.22), Vector2(0.06, 0.06), Vector2(0.025, 1.275))
+	_model_box(frame, Vector2(-0.08, 0.25), Vector2(0.86, 0.16), Vector2(0.19, 0.44))
+	_model_box(frame, Vector2(0.74, 0), Vector2(0.045, 0.045), Vector2(0.025, 1.075))
+
+
+func _fence(frame: Transform2D, points: Array, height: float) -> void:
+	# The path is deliberately open between its first and last posts.
+	for i in range(1, points.size()):
+		_round(frame * points[i - 1], frame * points[i], 2.5, Vector2(0, height))
+
+
+func _equipment(frame: Transform2D, parts: Array) -> void:
+	for part in parts:
+		if part.get("produce", false) or part.get("unripe", false): continue
+		if part.has("a"):
+			var a: Vector3 = part.a
+			var b: Vector3 = part.b
+			var half: float = part.get("width", 4.0) * 0.5
+			var start := Vector2(a.x, a.y)
+			var end := Vector2(b.x, b.y)
+			var high := Vector2(minf(a.z, b.z) - 2, maxf(a.z, b.z) + 2) * SCALE
+			var across := (end - start).orthogonal().normalized() * half
+			if across != Vector2.ZERO:
+				_polygon(frame * PackedVector2Array([start - across, end - across, end + across, start + across]), high, false, high.x <= CAR_HEIGHT)
+			continue
+		var at: Vector3 = part.at
+		var size: Vector3 = part.size
+		var y_min := at.z if part.get("roof", false) else at.z - size.z * 0.5
+		var y_max := y_min + size.z
+		if y_max <= 4.0: continue  # Painted ground and stepping stones.
+		var height := Vector2(y_min, y_max) * SCALE
+		if part.get("disc", false) or part.get("shape", "") == "disc":
+			var point := frame * Vector2(at.x, at.y)
+			_round(point, point, size.x * 0.5, height, height.x <= CAR_HEIGHT)
+		else:
+			_box(frame, Rect2(Vector2(at.x, at.y) - Vector2(size.x, size.y) * 0.5, Vector2(size.x, size.y)), height, height.x <= CAR_HEIGHT)
+
+
+func _landmark(layout: TreeLayout, point: Vector2, height: float, style: int, christmas := false) -> void:
+	var at := point if christmas else layout.grove_position(point)
+	_trunk(at, TreeLayout.BROADLEAF_TRUNK, height * 0.6, style)
+
+
+func _trunk(at: Vector2, width: float, height: float, style: int) -> void:
+	_round(at, at, TreeLayout.trunk_radius(at, width, style), Vector2(0, height))
+
+
+func _stream(path: PackedVector2Array) -> void:
+	for i in range(1, path.size()):
+		var a := path[i - 1]
+		var b := path[i]
+		var across := (b - a).orthogonal().normalized() * 26.0
+		if across == Vector2.ZERO: continue
+		_polygon(PackedVector2Array([a - across, b - across, b + across, a + across]), WATER_HEIGHT, true)
+		# Close the outside of the joint between adjacent rendered strips.
+		if i + 1 < path.size(): _round(b, b, 26.0, WATER_HEIGHT, true, true)
+
+
+func _model_box(frame: Transform2D, center: Vector2, size: Vector2, height: Vector2, solid := true) -> void:
+	_box(frame, Rect2((center - size * 0.5) / SCALE, size / SCALE), height, solid)
+
+
+func _box(frame: Transform2D, rect: Rect2, height: Vector2, solid := true) -> void:
+	var a := rect.position
+	var b := rect.end
+	_polygon(frame * PackedVector2Array([a, Vector2(b.x, a.y), b, Vector2(a.x, b.y)]), height, false, solid)
+
+
+func _polygon(points: PackedVector2Array, height: Vector2, water := false, solid := true) -> void:
+	if points.size() < 3: return
+	var shape := Shape.new()
+	shape.polygon = points
+	shape.bounds = Rect2(points[0], Vector2.ZERO)
+	for point in points: shape.bounds = shape.bounds.expand(point)
+	shape.height = height
+	shape.water = water
+	shape.solid = solid
+	_add(shape)
+
+
+func _round(a: Vector2, b: Vector2, radius: float, height: Vector2, solid := true, water := false) -> void:
+	var shape := Shape.new()
+	shape.a = a
+	shape.b = b
+	shape.radius = radius
+	shape.bounds = Rect2(a, b - a).abs().grow(radius)
+	shape.height = height
+	shape.solid = solid
+	shape.water = water
+	_add(shape)
+
+
+func _add(shape: Shape) -> void:
+	_shapes.append(shape)
+	var low := Vector2i((shape.bounds.position / CELL).floor())
+	var high := Vector2i((shape.bounds.end / CELL).floor())
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var key := Vector2i(x, y)
+			if not _cells.has(key): _cells[key] = []
+			_cells[key].append(shape)
+
+
+func pose_clear(position: Vector2, angle: float, support: WaterSupport = null) -> bool:
+	return contact(position, angle, support) == Vector2.ZERO
+
+
+## Outward normal of the first overlapping obstacle with the small stable
+## clearance included. The caller projects inward movement away from it.
+func contact(position: Vector2, angle: float, support: WaterSupport = null) -> Vector2:
+	var heading := Vector2.from_angle(angle)
+	var center := position + Vector2(-heading.y, heading.x) * BODY_SIDE_OFFSET
+	var spine := heading * BODY_HALF_SPINE
+	var a := center - spine
+	var b := center + spine
+	var radius := BODY_RADIUS + SKIN
+	var bounds := Rect2(a, b - a).abs().grow(radius)
+	var low := Vector2i((bounds.position / CELL).floor())
+	var high := Vector2i((bounds.end / CELL).floor())
+	var water_supported := support != null and _water_supported(a, b, radius, support)
+	_stamp += 1
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _cells.get(Vector2i(x, y))
+			if bucket == null: continue
+			for shape: Shape in bucket:
+				if shape.seen == _stamp or not shape.solid or (shape.water and water_supported): continue
+				shape.seen = _stamp
+				if not shape.bounds.intersects(bounds, true): continue
+				var normal := _contact_shape(shape, a, b, radius)
+				if normal != Vector2.ZERO: return normal
+	return Vector2.ZERO
+
+
+func _water_supported(a: Vector2, b: Vector2, radius: float, support: WaterSupport) -> bool:
+	if not support.entered_from_ramp or support.centerline == null or support.deck_half_width < radius: return false
+	for bridge in _bridges:
+		if bridge.road == support.road and bridge.interval == support.interval:
+			return support.carries(a, radius) and support.carries(b, radius) and support.carries((a + b) * 0.5, radius)
+	return false
+
+
+static func _contact_shape(shape: Shape, a: Vector2, b: Vector2, radius: float) -> Vector2:
+	var polygon := shape.polygon
+	if polygon.is_empty():
+		var delta := _closest_delta(a, b, shape.a, shape.b)
+		if delta.length_squared() >= pow(radius + shape.radius, 2): return Vector2.ZERO
+		if delta != Vector2.ZERO: return delta.normalized()
+		var outward := (a + b - shape.a - shape.b).normalized()
+		return Vector2.RIGHT if outward == Vector2.ZERO else outward
+	var best := INF
+	var normal := Vector2.ZERO
+	var face := Vector2.ZERO
+	var clockwise := Geometry2D.is_polygon_clockwise(polygon)
+	for i in polygon.size():
+		var p := polygon[i]
+		var q := polygon[(i + 1) % polygon.size()]
+		var offset := _closest_delta(a, b, p, q)
+		var dist := offset.length_squared()
+		if dist >= best: continue
+		best = dist
+		normal = offset
+		var edge := q - p
+		face = Vector2(edge.y, -edge.x).normalized() * (-1 if clockwise else 1)
+	if Geometry2D.is_point_in_polygon((a + b) * 0.5, polygon): return face
+	if best >= radius * radius: return Vector2.ZERO
+	return face if normal == Vector2.ZERO else normal.normalized()
+
+
+## Displacement from the closest point of cd to the closest point of ab.
+## Endpoint tests cover disjoint 2D segments and avoid constructing a pair array.
+static func _closest_delta(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> Vector2:
+	if c == d: return Geometry2D.get_closest_point_to_segment(c, a, b) - c
+	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return Vector2.ZERO
+	var best := a - Geometry2D.get_closest_point_to_segment(a, c, d)
+	var second := b - Geometry2D.get_closest_point_to_segment(b, c, d)
+	if second.length_squared() < best.length_squared(): best = second
+	second = Geometry2D.get_closest_point_to_segment(c, a, b) - c
+	if second.length_squared() < best.length_squared(): best = second
+	second = Geometry2D.get_closest_point_to_segment(d, a, b) - d
+	return second if second.length_squared() < best.length_squared() else best
+
+
+## First intersection along a 3D segment, as a length fraction. Clip against
+## the height interval first, then test the resulting span against the map
+## footprint expanded by the camera's near-plane margin.
+func camera_fraction(from: Vector3, to: Vector3, margin: float) -> float:
+	var a := Vector2(from.x, from.z) / SCALE
+	var b := Vector2(to.x, to.z) / SCALE
+	var reach := margin / SCALE
+	var bounds := Rect2(a, b - a).abs().grow(reach)
+	var low := Vector2i((bounds.position / CELL).floor())
+	var high := Vector2i((bounds.end / CELL).floor())
+	var hit := 1.0
+	_stamp += 1
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _cells.get(Vector2i(x, y))
+			if bucket == null: continue
+			for shape: Shape in bucket:
+				if shape.seen == _stamp: continue
+				shape.seen = _stamp
+				if not shape.bounds.intersects(bounds, true): continue
+				var slab := _clip_axis(from.y, to.y - from.y, shape.height.x - margin, shape.height.y + margin)
+				var first := maxf(slab.x, 0.0)
+				var last := minf(slab.y, hit)
+				if first > last: continue
+				var local := _ray_shape(shape, a.lerp(b, first), a.lerp(b, last), reach)
+				if local < INF: hit = minf(hit, lerpf(first, last, local))
+	return hit
+
+
+static func _ray_shape(shape: Shape, a: Vector2, b: Vector2, margin: float) -> float:
+	var polygon := shape.polygon
+	if polygon.is_empty(): return _ray_round(a, b, shape.a, shape.b, shape.radius + margin)
+	if Geometry2D.is_point_in_polygon(a, polygon): return 0.0
+	var hit := INF
+	for i in polygon.size():
+		hit = minf(hit, _ray_round(a, b, polygon[i], polygon[(i + 1) % polygon.size()], margin))
+	return hit
+
+
+static func _ray_round(a: Vector2, b: Vector2, p: Vector2, q: Vector2, radius: float) -> float:
+	var dir := b - a
+	var hit := _ray_circle(a - p, dir, radius)
+	if p == q: return hit
+	hit = minf(hit, _ray_circle(a - q, dir, radius))
+	var axis := (q - p).normalized()
+	var side := axis.orthogonal()
+	var x := _clip_axis((a - p).dot(axis), dir.dot(axis), 0.0, p.distance_to(q))
+	var y := _clip_axis((a - p).dot(side), dir.dot(side), -radius, radius)
+	var enter := maxf(0.0, maxf(x.x, y.x))
+	if enter <= minf(1.0, minf(x.y, y.y)): return minf(hit, enter)
+	return hit
+
+
+static func _ray_circle(p: Vector2, dir: Vector2, radius: float) -> float:
+	var c := p.length_squared() - radius * radius
+	if c <= 0.0: return 0.0
+	var along := p.dot(dir)
+	var length := dir.length_squared()
+	var determinant := along * along - length * c
+	if along >= 0.0 or length <= 0.000001 or determinant < 0.0: return INF
+	var hit := (-along - sqrt(determinant)) / length
+	return hit if hit <= 1.0 else INF
+
+
+static func _clip_axis(start: float, delta: float, low: float, high: float) -> Vector2:
+	if absf(delta) < 0.000001:
+		return Vector2(-INF, INF) if start >= low and start <= high else Vector2(INF, -INF)
+	var a := (low - start) / delta
+	var b := (high - start) / delta
+	return Vector2(minf(a, b), maxf(a, b))

@@ -606,6 +606,7 @@ func _ready() -> void:
 	add_child(_traffic)
 	_free_drive = FreeDrive.new()
 	_free_drive.world = self
+	world_state.edited.connect(_free_drive.invalidate_obstacles)
 	_helpers = StationHelpers.new()
 	_helpers.world = self
 	add_child(_helpers)
@@ -1451,6 +1452,7 @@ func _begin_interaction(index: int, screen_pos: Vector2) -> void:
 	_vehicle_controls.clear()
 	_toolbar.zoom_control().dismiss()
 	var world_pos := _screen_to_world(screen_pos)
+	_end_free_drive_session()
 	_action_before = _capture_history_state() if record_object_history else {}
 	# A boat on the water comes first: its tap switches the mode and its drag carries it.
 	var boat := _boat_at(world_pos)
@@ -6378,6 +6380,15 @@ func _all_stations() -> Array:
 
 func _push_history(frame: Dictionary) -> void:
 	_end_free_drive_session()
+	if frame.kind in ["landscape", "draw", "join", "erase"]:
+		var parked_before := {}
+		recover_free_drive_parking(parked_before)
+		if not parked_before.is_empty():
+			frame["parked_before"] = parked_before
+			if frame.kind == "landscape":
+				var parked_after := {}
+				for car in parked_before: parked_after[car] = car.capture_motion()
+				frame["parked_after"] = parked_after
 	_history.append(frame)
 	_redo_stack.clear()
 	_update_history_buttons()
@@ -6385,6 +6396,8 @@ func _push_history(frame: Dictionary) -> void:
 
 
 func _commit_object_action() -> void:
+	_end_free_drive_session()
+	recover_free_drive_parking()
 	world_state.notify_edited()
 	_refresh_wishes()
 	_request_save()
@@ -6539,6 +6552,7 @@ func _redo_last_action() -> void:
 	elif frame.kind == "landscape":
 		_landscape.cells = frame.after.duplicate()
 		_landscape.queue_redraw()
+		_restore_free_drive_parking(frame.get("parked_after", {}))
 	elif frame.kind == "state":
 		_apply_history_state(frame, frame.after, bool(frame.get("restore_sky_clock", false)))
 	else:
@@ -7705,6 +7719,7 @@ func _undo_last_track() -> void:
 		_apply_history_state(frame, frame.before, bool(frame.get("restore_sky_clock", false)))
 		_update_history_buttons()
 		return
+	_restore_free_drive_parking(frame.get("parked_before", {}))
 	if frame.kind == "landscape":
 		_landscape.cells = frame.before.duplicate()
 		_landscape.queue_redraw()
@@ -8176,6 +8191,30 @@ func return_car_to_road(vehicle_id: int) -> bool:
 func _capture_history_state() -> Dictionary:
 	_end_free_drive_session()
 	return HistoryState.capture(self)
+
+
+## Confirmed geometry wins over meadow parking. For full history frames the
+## caller captures the resulting poses in its usual "after" state. Track and
+## landscape frames can also retain the previous poses of just the moved cars.
+func recover_free_drive_parking(previous = null) -> void:
+	if _free_drive == null: return
+	_free_drive.invalidate_obstacles()
+	for car in _cars:
+		if car.kind != "car" or car.road >= 0 or car.parked_lot != null or not car.stopped: continue
+		_free_drive.ensure_obstacles(true)
+		if not _free_drive.car_overlaps(car): continue
+		if previous != null: previous[car] = car.capture_motion()
+		_free_drive.recover_car(car)
+
+
+func _restore_free_drive_parking(poses: Dictionary) -> void:
+	for car in poses:
+		if not is_instance_valid(car) or car not in _cars: continue
+		_traffic.forget_car(car)
+		car.restore_motion(poses[car])
+		if car.road >= 0: _traffic.bind_car(car)
+		else: car.edge = -1
+		for seat in car.seats: seat.rotation = -car.rotation
 
 
 ## Clean session end before a world edit, Undo/Redo, load or reset: the car

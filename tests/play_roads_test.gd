@@ -1,4 +1,6 @@
 extends "res://tests/play_suite_base.gd"
+const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
+const DriveView := preload("res://scripts/view3d/world_view.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Silnice a křižovatky: přechody, mosty přes silnici, kontakty silnic a provoz na křižovatkách (přednost, odbočování, značky).
 
@@ -10,9 +12,9 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5061,3 +5063,243 @@ func _free_drive_stage1() -> void:
 	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and not _world._cars[0].free_drive and _world._cars[0].position.distance_to(parked_again) < 2.0, "Save/load restores the meadow-parked toy car at its place with no transient session")
 	_check(_world._cars[0].last_road_state.is_empty() and _world.vehicle_drive_action(_world._cars[0].get_instance_id()) == "depart", "A restored off-road car offers Play after reload without any transient state")
 	_check(_world.request_vehicle_drive(_world._cars[0].get_instance_id(), "depart") and _world._cars[0].road >= 0, "Play rejoins the lane after reload")
+
+
+func _protected_drive_motion() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Protected movement starts in clear meadow")
+	var grid := drive.obstacles
+	grid._box(Transform2D.IDENTITY, Rect2(80, -400, 18, 800), Vector2(0, 1.4))
+	drive.gas_held = true
+	_fd_steps(drive, 180)
+	var stopped := car.position
+	_check(stopped.x > 62 and stopped.x < 64 and absf(stopped.y) < 0.1 and drive.drive_speed < 1 and grid.pose_clear(stopped, car.rotation), "Head-on contact stops on the clear side of a wall (%s)" % stopped)
+	_fd_steps(drive, 60)
+	_check(car.position.distance_to(stopped) < 0.1, "Holding Gas at a wall neither creeps through nor bounces")
+	drive.gas_held = false
+	drive.step(1.0 / 60.0)
+	drive.reverse_held = true
+	_fd_steps(drive, 60)
+	_check(car.position.x < stopped.x - 10, "The car backs away immediately after the deliberate reverse gesture")
+
+	drive.reverse_held = false
+	drive.gas_held = true
+	drive.drive_speed = 0.0
+	car.position = Vector2.ZERO
+	car.rotation = PI * 0.25
+	_fd_steps(drive, 180)
+	_check(car.position.x > 64 and car.position.x < 68 and car.position.y > 105 and drive.drive_speed > 45 and grid.pose_clear(car.position, car.rotation),
+		"Glancing contact keeps the tangent, heading and a clear capsule (%s)" % car.position)
+
+	grid._box(Transform2D.IDENTITY, Rect2(-400, 115, 480, 18), Vector2(0, 1.4))
+	car.position = Vector2.ZERO
+	drive.drive_speed = 0.0
+	_fd_steps(drive, 180)
+	var corner := car.position
+	_fd_steps(drive, 60)
+	_check(corner.x > 64 and corner.x < 68 and corner.y > 99 and corner.y < 103 and car.position.distance_to(corner) < 0.2
+		and drive.drive_speed < 1 and grid.pose_clear(car.position, car.rotation), "Two walls stop a glancing car in the corner without jitter (%s)" % corner)
+	drive.gas_held = false
+	drive.step(1.0 / 60.0)
+	drive.reverse_held = true
+	drive.steer_input = 1.0
+	_fd_steps(drive, 60)
+	_check(car.position.x < corner.x - 7 and car.position.y < corner.y - 7 and grid.pose_clear(car.position, car.rotation), "Reverse with steering clears the two-wall corner")
+
+	# Both loop seams and narrow features remain covered by bounded substeps.
+	grid._round(Vector2(-40, 20), Vector2(-40, 20), 2, Vector2(0, 0.7))
+	car.position = Vector2(-75, 20)
+	car.rotation = 0
+	drive.reverse_held = false
+	drive.steer_input = 0
+	drive.gas_held = true
+	drive.drive_speed = 72.0
+	for i in 12: drive.step(0.1)
+	_check(car.position.x < -57 and grid.pose_clear(car.position, car.rotation), "Long frames cannot tunnel through a narrow trunk")
+
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-900, 0), Vector2(900, 0)])])
+	car = _junction_car(0, 900, 1)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	_world.request_free_drive_start(car.get_instance_id())
+	var highway_speed := 72.0
+	drive.gas_held = true
+	_fd_steps(drive, 110)
+	_check(is_equal_approx(drive.drive_speed, highway_speed), "The confirmed asphalt reaches full forward speed")
+	car.position.y = 27.0
+	drive.step(1.0 / 60.0)
+	_check(drive._on_asphalt, "Road classification stays on inside the outside hysteresis band")
+	car.position.y = 29.0
+	drive.step(1.0 / 60.0)
+	_check(not drive._on_asphalt and drive.drive_speed < highway_speed and drive.drive_speed > 71.0, "Leaving asphalt begins a gradual speed transition")
+	car.position.y = 25.0
+	_fd_steps(drive, 170)
+	_check(not drive._on_asphalt and absf(drive.drive_speed - highway_speed * drive.MEADOW_SPEED_FACTOR) < 0.1, "Meadow speed settles below road speed through the inside hysteresis band")
+	car.position.y = 23.0
+	drive.step(1.0 / 60.0)
+	_check(drive._on_asphalt and drive.drive_speed < 62.0, "Re-entering the road blends speed back without a jump")
+
+	# Give the detached car a stationary overlap while an AI car traverses it.
+	var ai := _junction_car(0, 830, 1)
+	_world._traffic.adopt_network()
+	ai.stopped = false
+	car.position = Vector2(0, ai.position.y)
+	car.rotation = 0.0
+	var parked := car.position
+	var overlapped := false
+	for i in 300:
+		_world._traffic.step(1.0 / 60.0)
+		if ai.position.distance_to(parked) < 6: overlapped = true
+	_check(overlapped and ai.position.x > 60 and car.position == parked, "AI passes through the detached body without moving it")
+
+	var lane := Vector2(450, 0)
+	drive.obstacles._box(Transform2D.IDENTITY, Rect2(lane - Vector2(30, 25), Vector2(60, 50)), Vector2(0, 1.4))
+	_check(drive.find_rejoin_pose(lane, 65.0, car).is_empty(), "Handback refuses the nearest lanes when their capsules are obstructed")
+	_check(not drive.find_rejoin_pose(Vector2(590, 0), 65.0, car).is_empty(), "Handback still offers an unobstructed nearby lane")
+
+
+func _protected_drive_geometry() -> void:
+	var state := Main.WorldState.Geometry.new()
+	var locations := {"fuel": Vector2.ZERO, "bus_terminal": Vector2(500, 0), "playground": Vector2(1000, 0), "garden": Vector2(1500, 0), "rocks": Vector2(1950, 0), "depot": Vector2(2200, 0)}
+	for kind in locations:
+		var feature := Main.WorldState.FeatureData.new()
+		feature.kind = kind
+		feature.transform = Transform2D(0.0, locations[kind])
+		if kind == "rocks": feature.stones = [{"center": Vector2.ZERO, "radius": Vector2(12, 9), "height": 18.0}]
+		state.features.append(feature)
+	var station := Main.WorldState.FeatureData.new()
+	station.transform = Transform2D(0.0, Vector2(2500, 0))
+	state.stations.append(station)
+	state.streams = [PackedVector2Array([Vector2(2800, -180), Vector2(2800, 180)])]
+	state.pools = [Vector2(2800, 0)]
+	state.lakes = [PackedVector2Array([Vector2(3150, 0), Vector2(3370, 0), Vector2(3370, 220), Vector2(3150, 220)])]
+	_world._streams.lakes = state.lakes.duplicate()
+	_world._streams.pools = state.pools.duplicate()
+	_world._streams.replace(state.streams)
+	var grid := Obstacles.new()
+	var deck := Curve2D.new()
+	for point in state.streams[0]: deck.add_point(point)
+	state.road_bridges = [{"road": 0, "interval": Vector2(90, 270)}]
+	grid.build(state, _world._streams.pond_banks(), 1, 2)
+	_check(grid.pose_clear(Vector2(0, 0), 0) and not grid.pose_clear(Vector2(106, 30), 0), "The fuel forecourt is drivable and its booth is solid")
+	_check(not grid.pose_clear(Vector2(22, 15), 0) and not grid.pose_clear(Vector2(-66, -2), 0), "Fuel pumps and canopy pillars have individual footprints")
+	_check(grid.pose_clear(Vector2(626, 81), 0) and not grid.pose_clear(Vector2(626, 0), 0) and not grid.pose_clear(Vector2(746, 28), PI * 0.5),
+		"The terminal loop remains clear around the island and shelter")
+	_check(grid.pose_clear(Vector2(1000, 115), PI * 0.5) and grid.pose_clear(Vector2(1070, 115), PI * 0.5)
+		and grid.pose_clear(Vector2(1190, -40), 0), "The unfenced playground perimeter stays drivable")
+	_check(not grid.pose_clear(Vector2(1002, 46), 0) and not grid.pose_clear(Vector2(872, -65), 0)
+		and not grid.pose_clear(Vector2(1146, -70), 0) and not grid.pose_clear(Vector2(1037, -42), 0)
+		and not grid.pose_clear(Vector2(1113, 8), 0) and not grid.pose_clear(Vector2(868, 94), 0),
+		"Visible playground equipment and both tree trunks block the car")
+	_check(grid.pose_clear(Vector2(1500, 104), PI * 0.5) and not grid.pose_clear(Vector2(1580, 104), PI * 0.5)
+		and not grid.pose_clear(Vector2(1463, -5), 0), "The garden entrance stays open alongside the fence and beds")
+	_check(not grid.pose_clear(Vector2(1950, 0), 0) and grid.pose_clear(Vector2(1950, 28), 0), "A visible rock blocks its own footprint only")
+	_check(grid.pose_clear(Vector2(2128, 0), 0) and not grid.pose_clear(Vector2(2170, 38), 0), "Depot checks the side walls and leaves the hall entry open")
+	_check(grid.pose_clear(Vector2(2500, 0), 0) and not grid.pose_clear(Vector2(2500, -105), 0), "Station walls block and the open platform remains drivable")
+	_check(not grid.pose_clear(Vector2(3220, 80), 0) and not grid.pose_clear(Vector2(3140, 90), 0)
+		and grid.pose_clear(Vector2(3130, -20), 0), "Lake interior and shore block, with open ground at the rounded outside corner")
+	_check(not grid.pose_clear(Vector2(2816, 90), PI * 0.5), "A confirmed stream blocks its strip")
+	_check(not grid.pose_clear(Vector2(2843, 0), PI * 0.5) and grid.pose_clear(Vector2(2843, 147), PI * 0.5),
+		"The pond bank blocks beyond the stream strip and tapers back to its normal width")
+	var support := Obstacles.WaterSupport.new()
+	support.centerline = deck
+	support.deck_half_width = 16.0
+	support.interval = Vector2(90, 270)
+	_check(not grid.pose_clear(Vector2(2800, 0), PI * 0.5, support), "Water clearance requires entry from a confirmed ramp")
+	support.road = 0
+	support.entered_from_ramp = true
+	_check(grid.pose_clear(Vector2(2800, 0), PI * 0.5, support) and not grid.pose_clear(Vector2(2810, 0), PI * 0.5, support),
+		"The optional bridge exemption requires the confirmed interval and a fully supported capsule")
+
+	await _protected_tree_parity()
+
+
+func _protected_tree_parity() -> void:
+	# Fixture signatures recorded on Stage 1 before extraction, including a
+	# rejected candidate, two forest varieties, bushes and negative chunks.
+	var state := Main.WorldState.Geometry.new()
+	state.season = "autumn"
+	for y in range(-4, 5):
+		for x in range(-5, 6):
+			state.landscape[Vector2i(x, y)] = "field" if x == 4 else "forest"
+	state.roads = [PackedVector2Array([Vector2(-300, -24), Vector2(280, 46)])]
+	state.walkways = [PackedVector2Array([Vector2(-108, -250), Vector2(-80, 260)])]
+	state.lakes = [PackedVector2Array([Vector2(45, 80), Vector2(148, 77), Vector2(155, 175), Vector2(60, 200)])]
+	var house := Main.WorldState.FeatureData.new()
+	house.kind = "cottage"
+	house.transform = Transform2D(0.7, Vector2(0, -104))
+	state.features.append(house)
+	var renderer := DriveView.new()
+	renderer.model_lod_enabled = true
+	root.add_child(renderer)
+	renderer.model_lod.configure(renderer)
+	await renderer.scenery.build(renderer, state)
+	var baseline := {"trunk": [91, 856505459], "cone": [108, 3451213267], "crown": [55, 3777349680], "shrub": [10, 1522788436]}
+	var grid := Obstacles.new()
+	grid.build(state, [], renderer.options.lake_style, renderer.options.trunk_style)
+	var trunks := {}
+	for shape in grid._shapes:
+		if shape.polygon.is_empty() and not shape.water:
+			var at := DriveView.point(shape.a, shape.height.y * 0.5)
+			trunks[Vector3i((at * 10000).round())] = true
+	for kind in baseline:
+		var poses := []
+		for batch in renderer.scenery._batches.get(kind, {}).values():
+			for pose in batch.poses:
+				var at: Vector3 = pose.origin
+				poses.append(Vector3i((at * 10000).round()))
+		_check([poses.size(), hash(poses)] == baseline[kind], "%s placement preserves the Stage 1 world and random sequence" % kind)
+		if kind == "trunk":
+			_check(poses.size() == trunks.size() and poses.all(func(at): return trunks.has(at)), "Every rendered trunk matches one indexed obstacle, with bushes excluded")
+	renderer.queue_free()
+
+
+func _protected_drive_history() -> void:
+	await _fresh()
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(330, 300)
+	var original := car.position
+	var drive := _world._free_drive
+	drive.ensure_obstacles()
+	var built_before := _world._features.size()
+	_world._select_tool(Action.COTTAGE)
+	_mouse(true, _screen(original))
+	_check(not drive.car_overlaps(car) and car.position == original and _world._features.size() == built_before, "The live cottage preview cannot displace or block a parked car")
+	_mouse(false, _screen(original))
+	drive.ensure_obstacles()
+	var pushed := car.position
+	_check(_world._features.size() == built_before + 1 and pushed.distance_to(original) > 10
+		and not drive.car_overlaps(car) and not drive.obstacles.pose_clear(original, car.rotation), "A confirmed cottage takes priority and nudges the parked car clear")
+	_world._undo_last_track()
+	drive.ensure_obstacles()
+	_check(_world._features.size() == built_before and car.position == original and not drive.car_overlaps(car), "One Undo removes the cottage and restores the original parking pose")
+	_world._redo_last_action()
+	drive.ensure_obstacles()
+	_check(_world._features.size() == built_before + 1 and car.position == pushed and not drive.car_overlaps(car), "One Redo restores both the cottage and the recovered parking pose")
+
+	var snapshot := Main.WorldStore.capture(_world)
+	snapshot.cars[0].position = [original.x, original.y]
+	await _fresh()
+	drive = _world._free_drive
+	Main.WorldStore.restore(_world, snapshot)
+	var restored: Node2D = _world._cars[0]
+	_check(restored.position.distance_to(original) > 10 and not drive.car_overlaps(restored) and restored.road == -1, "Loading an overlapping parked pose recovers once without changing the saved schema")
+
+	var forest_at := Vector2(554, 344)
+	_world._select_tool(Action.FOREST)
+	_tap_world(forest_at)
+	drive.ensure_obstacles()
+	var shape_count := drive.obstacles._shapes.size()
+	_world._undo_last_track()
+	drive.ensure_obstacles()
+	_check(drive.obstacles._shapes.size() < shape_count, "Forest Undo removes its derived trunks")
+	_world._redo_last_action()
+	drive.ensure_obstacles()
+	_check(drive.obstacles._shapes.size() == shape_count, "Forest Redo restores its derived trunks")

@@ -680,11 +680,13 @@ func _grove_cache_checks() -> void:
 	_check(neighbour == scenery._cell_signature(Vector2i.ZERO), "A distant forest edit leaves the terrain chunk cached")
 	for y in range(-4, 8):
 		for x in range(-4, 8): scenery.geometry.landscape[Vector2i(x, y)] = "forest"
+	var layout := preload("res://scripts/tree_layout.gd").new()
+	layout.begin(scenery.geometry)
 	var at := Vector2(60, 60)
-	var candidate: Vector2 = scenery._grove_position(at)
-	_check(candidate != at and candidate == scenery._grove_position(at), "Grove placement is deterministic for an unchanged forest")
-	scenery._areas.append({"transform": Transform2D.IDENTITY, "rect": Rect2(candidate - Vector2.ONE, Vector2.ONE * 2)})
-	_check(scenery._grove_position(at) == at, "A blocked grove target preserves the original clear tree position")
+	var candidate: Vector2 = layout.grove_position(at)
+	_check(candidate != at and candidate == layout.grove_position(at), "Grove placement is deterministic for an unchanged forest")
+	layout._areas.append({"transform": Transform2D.IDENTITY, "rect": Rect2(candidate - Vector2.ONE, Vector2.ONE * 2)})
+	_check(layout.grove_position(at) == at, "A blocked grove target preserves the original clear tree position")
 
 func _crowding_parity_checks() -> void:
 	var rng := RandomNumberGenerator.new()

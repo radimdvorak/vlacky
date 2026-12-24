@@ -14,12 +14,8 @@ const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 ## Procedural scenery from detached WorldState data; no simulation access.
-const CELL := 48.0
-const BUCKET := 128.0
-## Footpaths keep grass, trees and flowers at least this far from their centre in 3D.
-const WALKWAY_CLEARANCE := 26.0
-const MAX_INDEX_CELLS := 131072
-const MAX_SEGMENT_CELLS := 8192
+const TreeLayout := preload("res://scripts/tree_layout.gd")
+const CELL := TreeLayout.CELL
 ## Meadow decoration cell of the 2D map, in world units.
 const MEADOW_CELL := 256.0
 ## Share of meadow cells that carry a large painted wash of colour.
@@ -74,18 +70,12 @@ var cache_misses := 0
 ## CPU of the far-canopy tree lists built next to the tree batches (only with HLOD).
 var hlod_far_parts_ms := 0.0
 const COUNTERS := ["tree_count", "conifer_count", "bush_count", "border_count", "shadow_blob_count", "meadow_count"]
-var _segments: Dictionary = {}
-var _index_cells := 0
-var _areas: Array = []
+var _tree_layout := TreeLayout.new()
 var _batches: Dictionary = {}
 var _meshes: Dictionary = {}
-var _lake_bounds: Array[Rect2] = []
-var _lake_profiles: Array[Dictionary] = []
 var _depot_doors: Dictionary = {}  # feature id -> [left leaf, right leaf]
 var _playground_swings: Dictionary = {}
 var _playground_carousels: Dictionary = {}
-var _area_bounds: Array[Rect2] = []
-var _grove_anchors := {}
 ## Gardens: the grove of their bed plants, the mesh of the ripe carrots and
 ## the root of the plot, which never hides its own carrots.
 var _garden_groves: Dictionary = {}
@@ -143,67 +133,19 @@ func build(renderer, data) -> void:
 	_window_transforms.clear()
 	water_count = 0
 	hlod_far_parts_ms = 0.0
-	_segments.clear()
-	_index_cells = 0
-	_areas.clear()
 	_batches.clear()
 	_meshes.clear()
-	_lake_bounds.clear()
-	_lake_profiles.clear()
 	_depot_doors.clear()
-	_grove_anchors.clear()
 	_playground_swings.clear()
 	_playground_carousels.clear()
 	_garden_groves.clear()
 	_garden_carrots.clear()
 	_garden_roots.clear()
+	_tree_layout.begin(data)
 	for lake in data.lakes:
-		var profile := lake_profile(lake, _opts.lake_style)
-		_lake_profiles.append(profile)
-		var box := Rect2(lake[0], Vector2.ZERO) if not lake.is_empty() else Rect2()
-		for p in lake: box = box.expand(p)
-		for p in profile.water: box = box.expand(p)
-		profile["rounded"] = profile.water != lake
-		_lake_bounds.append(box)
+		_tree_layout.add_lake(lake, _opts.lake_style)
 		await view.yield_if_due()
-	for track in data.tracks:
-		var previous: Vector2 = track.sample(0).origin
-		for i in range(1, ceili(track.length() / 16.0) + 1):
-			var p: Vector2 = track.sample(minf(track.length(), i * 16.0)).origin
-			_index(previous, p, 33)
-			previous = p
-	for path in data.roads: _index_path(path, 42)
-	for path in data.streams: _index_path(path, 36)
-	for path in data.walkways: _index_path(path, WALKWAY_CLEARANCE)
-	for station in data.stations:
-		_areas.append({"transform": station.transform.affine_inverse(), "rect": Rect2(-145, -170, 290, 150)})
-	for feature in data.features:
-		if feature.kind in ["cottage", "townhouse", "farm"]:
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-55, -65, 110, 100)})
-		elif feature.kind == "depot":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-136, -46, 186, 92)})
-		elif feature.kind == "parking":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-86, -38, 172, 62)})
-		elif feature.kind == "fuel":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-96, -24, 232, 78)})
-		elif feature.kind == "bus_terminal":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": TerminalArt.BOUNDS})
-		elif feature.kind == "playground":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": PlaygroundModel.Art.FOOTPRINT})
-		elif feature.kind == "lamp" or feature.kind == "snowman":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": Rect2(-12, -12, 24, 24)})
-		elif feature.kind == "garden":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": GardenModel.Art.FOOTPRINT})
-		elif feature.kind == "rocks":
-			_areas.append({"transform": feature.transform.affine_inverse(), "rect": RockArt.FOOTPRINT})
-		elif feature.kind == "tunnel":
-			for track in data.tracks:
-				if track.id != feature.track_id: continue
-				var previous: Vector2 = track.sample(feature.offset - feature.half_length).origin
-				for i in range(1, ceili(feature.half_length * 2 / 12) + 1):
-					var p: Vector2 = track.sample(minf(track.length(), feature.offset - feature.half_length + i * 12)).origin
-					_index(previous, p, 90)
-					previous = p
+	_tree_layout.index_geometry()
 	await view._phase("scenery_index")
 	_water()
 	await view._phase("scenery_water")
@@ -239,97 +181,11 @@ func build(renderer, data) -> void:
 			await view._phase("ground_shadows")
 	_prune_cache()
 
-func _index_path(path: PackedVector2Array, radius: float) -> void:
-	for i in range(1, path.size()): _index(path[i - 1], path[i], radius)
+func clear_at(at: Vector2) -> bool:
+	return _tree_layout.clear_at(at)
 
-func _index(a: Vector2, b: Vector2, radius: float) -> void:
-	var cells := _segment_cells(a, b)
-	var leeway := ceili(radius / BUCKET)
-	var seen: Dictionary = {}
-	for cell in cells:
-		for dy in range(-leeway, leeway + 1):
-			for dx in range(-leeway, leeway + 1):
-				var key := Vector2i(cell.x + dx, cell.y + dy)
-				if seen.has(key): continue
-				seen[key] = true
-				if _index_cells >= MAX_INDEX_CELLS: return
-				if not _segments.has(key): _segments[key] = []
-				_segments[key].append([a, b, radius])
-				_index_cells += 1
-
-
-## The cells a segment really crosses (DDA), including the end cell on a boundary.
-func _segment_cells(a: Vector2, b: Vector2) -> Array:
-	var cells: Array = []
-	var delta := b - a
-	var cell := Vector2i((a / BUCKET).floor())
-	var end := Vector2i((b / BUCKET).floor())
-	cells.append(cell)
-	if delta.length_squared() <= 0.0000001:
-		if end != cell: cells.append(end)
-		return cells
-	var step := Vector2i(1 if delta.x > 0.0 else -1, 1 if delta.y > 0.0 else -1)
-	var t_delta_x := INF
-	var t_delta_y := INF
-	var t_max_x := INF
-	var t_max_y := INF
-	if absf(delta.x) > 0.0000001:
-		t_delta_x = absf(BUCKET / delta.x)
-		t_max_x = ((cell.x + (1 if step.x > 0 else 0)) * BUCKET - a.x) / delta.x
-	if absf(delta.y) > 0.0000001:
-		t_delta_y = absf(BUCKET / delta.y)
-		t_max_y = ((cell.y + (1 if step.y > 0 else 0)) * BUCKET - a.y) / delta.y
-	var guard := 0
-	while guard < MAX_SEGMENT_CELLS:
-		if cell == end: break
-		var next_t := minf(t_max_x, t_max_y)
-		if next_t >= 1.0 - 0.000001: break
-		if t_max_x < t_max_y - 0.000001:
-			cell.x += step.x
-			t_max_x += t_delta_x
-			cells.append(cell)
-		elif t_max_y < t_max_x - 0.000001:
-			cell.y += step.y
-			t_max_y += t_delta_y
-			cells.append(cell)
-		else:
-			cell.x += step.x
-			cell.y += step.y
-			t_max_x += t_delta_x
-			t_max_y += t_delta_y
-			cells.append(cell)
-		guard += 1
-	if cells.is_empty() or cells[-1] != end: cells.append(end)
-	return cells
-
-func clear_at(p: Vector2) -> bool:
-	for segment in _segments.get(Vector2i((p / BUCKET).floor()), []):
-		if Geometry2D.get_closest_point_to_segment(p, segment[0], segment[1]).distance_squared_to(p) < segment[2] * segment[2]: return false
-	for area in _areas:
-		if area.rect.has_point(area.transform * p): return false
-	for i in geometry.lakes.size():
-		if not _lake_bounds[i].has_point(p): continue
-		if Geometry2D.is_point_in_polygon(p, geometry.lakes[i]): return false
-		if _lake_profiles[i].rounded and Geometry2D.is_point_in_polygon(p, _lake_profiles[i].water): return false
-	return true
-
-## Whether nothing indexed, no building area and no lake can touch this
-## world rectangle, so clear_at() would accept every point inside it.
-func _open(area: Rect2) -> bool:
-	var low := Vector2i((area.position / BUCKET).floor())
-	var high := Vector2i((area.end / BUCKET).floor())
-	for y in range(low.y, high.y + 1):
-		for x in range(low.x, high.x + 1):
-			if _segments.has(Vector2i(x, y)): return false
-	for bounds in _area_bounds:
-		if bounds.intersects(area, true): return false
-	for bounds in _lake_bounds:
-		if bounds.intersects(area, true): return false
-	return true
 
 func _terrain() -> void:
-	_area_bounds.clear()
-	for area in _areas: _area_bounds.append(area.transform.affine_inverse() * area.rect)
 	var winter: bool = geometry.season == "winter"
 	var forest: Color = view.Palette.forest(geometry.season)
 	var field: Color = view.Palette.field(geometry.season)
@@ -360,8 +216,7 @@ func _terrain() -> void:
 			if kind != "forest" and kind != "field": continue
 			var center := (Vector2(cell) + Vector2.ONE * 0.5) * CELL
 			# A separate stream keeps tree positions and heights as they were.
-			var look := RandomNumberGenerator.new()
-			look.seed = absi(cell.x * 19349663 ^ cell.y * 83492791) + 9001
+			var look := TreeLayout.cell_look(cell)
 			var tile_color := _vary(forest if kind == "forest" else field, look, 0.012, 0.04, 0.05)
 			var opts: RenderOptions = _opts
 			if kind == "field" and opts.field_style > 0:
@@ -371,28 +226,20 @@ func _terrain() -> void:
 				var at: Vector3 = view.point(center, -0.014)
 				_add("groundtile", chunk, Transform3D(tile, at), tile_color)
 				_ground_skirt(chunk, cell, tile, at, tile_color)
-			var open := _open(Rect2(center - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL))
+			var open := _tree_layout.is_open(Rect2(center - Vector2.ONE * CELL * 0.5, Vector2.ONE * CELL))
 			if kind == "forest":
-				var rng := RandomNumberGenerator.new()
-				rng.seed = absi(cell.x * 73856093 ^ cell.y * 19349663) + 731
-				# Slow waves across the map make groves of conifers among broadleaves.
-				var conifer_chance := clampf(0.3 + sin(cell.x * 0.31) * cos(cell.y * 0.27) * 0.55, 0.05, 0.85)
 				var trees_far := _hlod_trees()
 				var inner: bool = opts.far_thin > 0.0 and _forest_inside(cell)
 				var inside_far: bool = trees_far and (inner or _forest_inside(cell, opts.hlod_neighbors))
-				for i in 2:
-					var at := center + Vector2(rng.randf_range(-17, 17), rng.randf_range(-17, 17))
-					if not open and not clear_at(at): continue
-					var height := rng.randf_range(0.9, 1.5)
-					var roll := look.randf()
-					# Only the instance flags change: which trees go is fixed by the cell and the tree.
-					var tree_roll := float(posmod(hash(Vector3i(cell.x, cell.y, i + 4099)), 1000)) / 1000.0
+				for plant in _tree_layout.forest_cell(cell, center, open, look):
+					var tree_roll := float(posmod(hash(Vector3i(cell.x, cell.y, plant.index + 4099)), 1000)) / 1000.0
 					_thin_now = inner and tree_roll < opts.far_thin
 					_inner_now = inside_far
 					_rep_now = _inner_now and tree_roll >= opts.hlod_drop
-					if roll < conifer_chance: _conifer(chunk, at, height, look, shade)
-					elif roll > 0.9: _bush(chunk, at, height, look, shade)
-					else: _broadleaf(chunk, at, height, look, shade)
+					match plant.kind:
+						TreeLayout.CONIFER: _conifer(chunk, plant.at, plant, shade)
+						TreeLayout.BUSH: _bush(chunk, plant.at, plant, shade)
+						_: _draw_broadleaf(chunk, plant.at, plant, shade)
 					_thin_now = false
 					_inner_now = false
 					_rep_now = false
@@ -552,42 +399,27 @@ func _hedge(chunk: Vector2i, a: Vector2, b: Vector2, look: RandomNumberGenerator
 		var height := look.randf_range(0.2, 0.3)
 		_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, height, width)), view.point(at, height * 0.4)), _foliage(look, true).darkened(0.1))
 
-## Colour with a small random shift of hue, saturation and value (all relative).
 static func _vary(color: Color, rng: RandomNumberGenerator, hue := 0.02, saturation := 0.06, value := 0.08) -> Color:
-	return Color.from_hsv(wrapf(color.h + rng.randf_range(-hue, hue), 0.0, 1.0), clampf(color.s * (1.0 + rng.randf_range(-saturation, saturation)), 0.0, 1.0), clampf(color.v * (1.0 + rng.randf_range(-value, value)), 0.0, 1.0))
+	return TreeLayout.vary(color, rng, hue, saturation, value)
 
-## Foliage colour of a broadleaf tree or bush for the season.
+
 func _foliage(rng: RandomNumberGenerator, bush := false, palette := Color.TRANSPARENT) -> Color:
-	if palette.a > 0: return palette  # A planted landmark matches its fixed 2D palette.
-	var season: String = geometry.season
-	var roll := rng.randf()
-	var base: Color
-	if season == "spring":
-		if roll < 0.14: base = Color("e8b4c8")
-		elif roll < 0.2: base = Color("f1dde5")
-		else: base = Color("80ae65") if roll < 0.6 else Color("93bc6c")
-	elif season == "autumn":
-		if roll < 0.35: base = Color("c58d4d")
-		elif roll < 0.6: base = Color("b8563b")
-		elif roll < 0.85: base = Color("d4a843")
-		else: base = Color("8c8b45")
-	elif season == "winter": base = Color("aabcb0")
-	else:
-		if roll < 0.45: base = Color("57835c")
-		elif roll < 0.75: base = Color("6a9560")
-		else: base = Color("466f4f")
-	if bush and season == "summer": base = base.lightened(0.08)
-	return _vary(base, rng, 0.015, 0.06, 0.07)
+	return TreeLayout.foliage(geometry.season, rng, bush, palette)
+
 
 func _broadleaf(chunk: Vector2i, at: Vector2, height: float, rng: RandomNumberGenerator, shade: Color, palette := Color.TRANSPARENT, crown_width := 0.0) -> void:
-	at = _grove_position(at)
+	var plant := TreeLayout.broadleaf_look(geometry.season, height, rng, palette, crown_width)
+	_draw_broadleaf(chunk, _tree_layout.grove_position(at), plant, shade)
+
+
+func _draw_broadleaf(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> void:
 	var origin: Vector3 = view.point(at)
-	var width := crown_width if crown_width > 0 else (1.12 if palette.a > 0 else rng.randf_range(0.55, 0.78))
-	var crown := height * rng.randf_range(0.72, 0.9)
-	var crown_y := height * 0.75
-	_contact(chunk, at, width * 1.08, height * 1.15, shade)
-	_trunk(chunk, at, origin, 0.08, height * 0.6, _vary(Color("85694e"), rng, 0.01, 0.05, 0.1), false)
-	_add("crown", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, crown, width)), origin + Vector3(0, crown_y, 0)), _foliage(rng, false, palette))
+	var width: float = plant.width
+	var crown: float = plant.crown
+	var crown_y: float = plant.height * 0.75
+	_contact(chunk, at, width * 1.08, plant.height * 1.15, shade)
+	_trunk(chunk, at, origin, TreeLayout.BROADLEAF_TRUNK, plant.trunk, plant.bark, false)
+	_add("crown", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, crown, width)), origin + Vector3(0, crown_y, 0)), plant.color)
 	if geometry.season == "winter":
 		_add("ball", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width * 0.9, 0.25, width * 0.9)), origin + Vector3(0, crown_y + crown * 0.5 - crown * 0.14, 0)), Color("edf1e8"))
 
@@ -613,7 +445,7 @@ func _trunk(chunk: Vector2i, at: Vector2, origin: Vector3, width: float, trunk_h
 	var key := hash(Vector2i(roundi(at.x), roundi(at.y)))
 	var a := float(posmod(key, 1009)) / 1009.0
 	var b := float(posmod(key / 1009, 1013)) / 1013.0
-	var girth := width * (1.0 + (b - 0.5) * 0.24)
+	var girth := TreeLayout.trunk_girth(at, width)
 	var basis := Basis(Vector3.UP, a * TAU) * Basis.IDENTITY.scaled(Vector3(girth, trunk_height, girth))
 	var shade := 1.0 + (a - 0.5) * 0.14
 	color = Color(clampf(color.r * shade * (1.0 + (b - 0.5) * 0.06), 0, 1), clampf(color.g * shade, 0, 1), clampf(color.b * shade * (1.0 - (b - 0.5) * 0.06), 0, 1))
@@ -682,29 +514,26 @@ static func _trunk_mesh(bark: bool) -> ArrayMesh:
 
 
 ## Three stacked cones on a short trunk; taller and darker than a broadleaf.
-func _conifer(chunk: Vector2i, at: Vector2, height: float, rng: RandomNumberGenerator, shade: Color) -> void:
-	at = _grove_position(at)
+func _conifer(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> void:
 	conifer_count += 1
 	var origin: Vector3 = view.point(at)
-	var tall := height * rng.randf_range(1.15, 1.4)
-	var width := rng.randf_range(0.55, 0.72)
-	var winter: bool = geometry.season == "winter"
-	var color := _vary(Color("9fb8ab") if winter else Color("3f6d5a"), rng, 0.015, 0.06, 0.08)
+	var tall: float = plant.height
+	var width: float = plant.width
+	var color: Color = plant.color
 	_contact(chunk, at, width, tall, shade)
-	_trunk(chunk, at, origin, 0.07, tall * 0.3, _vary(Color("85694e"), rng, 0.01, 0.05, 0.1), true)
+	_trunk(chunk, at, origin, TreeLayout.CONIFER_TRUNK, plant.trunk, plant.bark, true)
 	# [start, end, width] in units of height and of the full width.
 	for layer in [[0.15, 0.55, 1.0], [0.38, 0.78, 0.74], [0.62, 1.0, 0.5]]:
 		var span: float = (layer[1] - layer[0]) * tall
 		var middle: float = (layer[0] + layer[1]) * 0.5 * tall
 		_add("cone", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width * layer[2], span, width * layer[2])), origin + Vector3(0, middle, 0)), color.lightened(0.05 * (layer[0] / 0.62)))
 
-func _bush(chunk: Vector2i, at: Vector2, height: float, rng: RandomNumberGenerator, shade: Color) -> void:
-	at = _grove_position(at)
+func _bush(chunk: Vector2i, at: Vector2, plant: Dictionary, shade: Color) -> void:
 	bush_count += 1
-	var size := height * rng.randf_range(0.3, 0.45)
-	var width := size * rng.randf_range(1.5, 1.9)
+	var size: float = plant.height
+	var width: float = plant.width
 	_contact(chunk, at, width * 1.1, 0.0, shade)
-	_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, size, width)), view.point(at, size * 0.4)), _foliage(rng, true))
+	_add("shrub", chunk, Transform3D(Basis.IDENTITY.scaled(Vector3(width, size, width)), view.point(at, size * 0.4)), plant.color)
 
 ## Grass tufts, flowers and soft colour patches on the open meadow. Layout of
 ## tufts and flowers repeats the 2D map (same cells, same seed); blocks of 8 x 8
@@ -970,16 +799,9 @@ func _bloom(block: Vector2i, at: Vector2, color: Color, rng: RandomNumberGenerat
 ## station or house area, lake) within reach of it.
 func _region_key(tag: String, rect: Rect2, extra) -> int:
 	var reach := rect.grow(CELL)
-	var low := Vector2i((reach.position / BUCKET).floor())
-	var high := Vector2i((reach.end / BUCKET).floor())
 	var opts: RenderOptions = _opts
 	var parts: Array = [tag, geometry.season, view.fake_shadows, view.painted_shadows, view.distance_details, opts.trunk_style, opts.meadow_style, opts.field_style, opts.grove_chunk_cells, opts.far_thin, opts.inner_neighbors, _hlod_trees(), opts.hlod_drop, opts.hlod_neighbors, extra]
-	for y in range(low.y, high.y + 1):
-		for x in range(low.x, high.x + 1): parts.append(_segments.get(Vector2i(x, y), []))
-	for i in _area_bounds.size():
-		if _area_bounds[i].intersects(reach, true): parts.append([_areas[i].transform, _areas[i].rect])
-	for i in _lake_bounds.size():
-		if _lake_bounds[i].intersects(reach, true): parts.append([geometry.lakes[i], _lake_profiles[i].water])
+	_tree_layout.append_clearance_signature(parts, reach)
 	return hash(parts)
 
 ## The neighbouring four-cell grove blocks can supply a forest anchor.
@@ -1046,33 +868,6 @@ func _merge_entry(entry: Dictionary, add_counts: bool) -> void:
 func _prune_cache() -> void:
 	for key in _chunk_cache.keys():
 		if not _used_keys.has(key): _chunk_cache.erase(key)
-
-## A nearby forest anchor gathers trees loosely without changing their count.
-func _grove_position(at: Vector2) -> Vector2:
-	# Independent jittered anchors preserve the simulation's random sequence.
-	var span := CELL * 4.0
-	var block := Vector2i((at / span).floor())
-	var closest := at
-	var best := INF
-	for y in range(block.y - 1, block.y + 2):
-		for x in range(block.x - 1, block.x + 2):
-			var key := Vector2i(x, y)
-			if not _grove_anchors.has(key):
-				var rng := RandomNumberGenerator.new()
-				rng.seed = absi(x * 73856093 ^ y * 19349663) + 104729
-				_grove_anchors[key] = (Vector2(key) + Vector2(rng.randf_range(0.12, 0.88), rng.randf_range(0.12, 0.88))) * span
-			var anchor: Vector2 = _grove_anchors[key]
-			if geometry.landscape.get(Vector2i((anchor / CELL).floor()), "") != "forest": continue
-			var distance := at.distance_squared_to(anchor)
-			if distance < best:
-				best = distance
-				closest = anchor
-	var strength := 0.15 + 0.17 * (0.5 + 0.5 * sin(at.x * 0.017 + cos(at.y * 0.013)))
-	var candidate := at + (closest - at).limit_length(CELL * 2.0) * strength
-	if candidate.distance_squared_to(at) < 0.01: return at
-	if geometry.landscape.get(Vector2i((candidate / CELL).floor()), "") != "forest" or not clear_at(candidate): return at
-	return candidate
-
 
 func _vegetation_chunk(kind: String, chunk: Vector2i, pose: Transform3D) -> Vector2i:
 	if kind not in ["crown", "cone", "trunk", "shrub", "blob"]: return chunk
@@ -1450,12 +1245,7 @@ func _flush_batch(kind: String, batch: Dictionary) -> Variant:
 
 func _water() -> void:
 	var streams: Array = geometry.streams.duplicate()
-	for feature in geometry.features:
-		if feature.kind != "bridge" or not feature.creates_water or feature.automatic: continue
-		var path := PackedVector2Array()
-		for y in range(-155, 156, 10): path.append(feature.transform * Vector2(sin(y * 0.018) * 8, y))
-		streams.append(path)
-		_index_path(path, 36)
+	streams.append_array(_tree_layout.bridge_streams)
 	var bank_color := Color("bfb88c")
 	var shallow_color := Color("8fc4c4")
 	var deep_color := Color("5f9fb2")
@@ -1481,7 +1271,7 @@ func _water() -> void:
 		view._surface_water(deep, deep_color)
 		water_count += 1
 	_pools_water(bank_color, shallow_color, deep_color)
-	for profile in _lake_profiles:
+	for profile in _tree_layout.lake_profiles:
 		for shore in profile.bank: _polygon(shore, bank_color, heights[0])
 		_polygon(profile.water, shallow_color, heights[1])
 		for middle in profile.deep: _polygon(middle, deep_color, heights[2], true)
@@ -1514,68 +1304,12 @@ func _pools_water(bank_color: Color, shallow_color: Color, deep_color: Color) ->
 			_add("tuft", chunk, reed_pose, PondArt.REED_TIP if autumn else PondArt.REED)
 
 
-## Cut corners by the same distance on both sides, bounded by the shorter edge.
-static func lake_profile(lake: PackedVector2Array, passes: int = RenderOptions.DEFAULT_LAKE_STYLE) -> Dictionary:
-	var profile := _lake_layers(lake)
-	if passes <= 0 or lake.size() < 3: return profile
-	var original_area := lake_area(lake)
-	if original_area <= 0.01: return profile
-	for pass_index in mini(passes, 2):
-		var source: PackedVector2Array = profile.water
-		var candidate := PackedVector2Array()
-		for i in source.size():
-			var corner := source[i]
-			var before := source[posmod(i - 1, source.size())] - corner
-			var after := source[(i + 1) % source.size()] - corner
-			var reach := minf(48.0, 0.19 * minf(before.length(), after.length()))
-			if reach < 1.0 or absf(before.normalized().cross(after.normalized())) < 0.025:
-				candidate.append(corner)
-				continue
-			candidate.append(corner + before.normalized() * reach)
-			candidate.append(corner + after.normalized() * reach)
-		if absf(lake_area(candidate) - original_area) > original_area * 0.06: break
-		if not _simple_lake(candidate): break
-		var next := _lake_layers(candidate)
-		# Keep narrow inlets and the same number of deep pools. All layers
-		# use this outline and retain their distinct original heights.
-		if next.bank.size() != 1 or next.deep.size() != profile.deep.size(): break
-		var valid := not Geometry2D.triangulate_polygon(next.bank[0]).is_empty()
-		for middle in next.deep:
-			valid = valid and not Geometry2D.triangulate_polygon(middle).is_empty()
-		if not valid: break
-		profile = next
-	return profile
-
-
-static func _lake_layers(outline: PackedVector2Array) -> Dictionary:
-	return {"water": outline, "bank": Geometry2D.offset_polygon(outline, 9), "deep": Geometry2D.offset_polygon(outline, -7)}
+static func lake_profile(lake: PackedVector2Array, passes: int = TreeLayout.DEFAULT_LAKE_STYLE) -> Dictionary:
+	return TreeLayout.lake_profile(lake, passes)
 
 
 static func lake_area(outline: PackedVector2Array) -> float:
-	var twice_area := 0.0
-	for i in range(1, outline.size() - 1):
-		twice_area += (outline[i] - outline[0]).cross(outline[i + 1] - outline[0])
-	return absf(twice_area) * 0.5
-
-
-static func _simple_lake(outline: PackedVector2Array) -> bool:
-	if Geometry2D.triangulate_polygon(outline).is_empty(): return false
-	for i in outline.size():
-		var a := outline[i]
-		var b := outline[(i + 1) % outline.size()]
-		if a.is_equal_approx(b): return false
-		var bounds := Rect2(a, b - a).abs()
-		for j in range(i + 2, outline.size() - (1 if i == 0 else 0)):
-			var c := outline[j]
-			var d := outline[(j + 1) % outline.size()]
-			if not bounds.intersects(Rect2(c, d - c).abs(), true): continue
-			if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return false
-			# Collinear overlaps and non-adjacent endpoint touches.
-			for p in [a, b]:
-				if Geometry2D.get_closest_point_to_segment(p, c, d).distance_squared_to(p) < 0.000001: return false
-			for p in [c, d]:
-				if Geometry2D.get_closest_point_to_segment(p, a, b).distance_squared_to(p) < 0.000001: return false
-	return true
+	return TreeLayout.lake_area(outline)
 
 
 func _polygon(points: PackedVector2Array, color: Color, y: float, glossy := false) -> void:
@@ -1627,8 +1361,8 @@ func _house(feature) -> void:
 	view.static_root.add_child(house)
 	house.position = view.point(feature.transform.origin)
 	house.rotation.y = -feature.transform.get_rotation()
-	var width := 1.75 if feature.kind == "farm" else 1.3
-	var height := 2.05 if feature.kind == "townhouse" else 1.2
+	var width: float = view.HouseArt.wall_footprint_3d(feature.kind).size.x * view.SCALE
+	var height: float = view.HouseArt.wall_height_3d(feature.kind)
 	var tones: Dictionary = view.HouseArt.shift(feature.kind, view.HouseArt.variant(feature.transform.origin))
 	var wall: Color = (Color("e5c59d") if feature.kind != "farm" else Color("dfdbc0")) * tones.wall
 	var roof_tone: Color = Color("a6664c") * tones.roof

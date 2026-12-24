@@ -1,15 +1,23 @@
 extends RefCounted
-## Free Drive, Stage 1 ("toy car"): the child drives one ordinary car directly
+## Free Drive: the child drives one ordinary car directly
 ## with calm bicycle kinematics, on and off the road. Owned by Main
 ## (`Main._free_drive`); the real RoadCar node keeps its id, color, seats and
 ## `WorldState.road_cars` membership the whole time. While active the car is
 ## detached (`road = -1`, `stopped = true`, `free_drive = true`, never saved),
 ## so saving and reloading simply keep it parked where the child left it and
 ## `WorldStore.VERSION` never changes. AI traffic ignores the car completely
-## (see `RoadTraffic._detached`); buses, trucks, bridges and obstacle
-## collisions are later stages and deliberately not here.
+## (see `RoadTraffic._detached`). Static clearance is derived from the world
+## geometry and is shared with the Chase arm.
+const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
+const RoadArt := preload("res://scripts/road_art.gd")
+const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const MAX_FORWARD_SPEED := 72.0
 const MAX_REVERSE_SPEED := 26.0
+const MEADOW_SPEED_FACTOR := 0.83
+const ROAD_EDGE_HYSTERESIS := 2.0
+const SURFACE_BLEND_RATE := 2.4
+const MAX_SUBSTEP := 1.5
+const CONTACT_BISECTIONS := 5
 const ACCEL := 68.0
 const COAST_DECEL := 32.0
 const BRAKE_DECEL := 135.0
@@ -40,6 +48,9 @@ var drive_speed := 0.0
 var saved_state: Dictionary = {}
 var _reverse_armed := false
 var _bounds := Rect2()
+var obstacles := Obstacles.new()
+var _on_asphalt := false
+var _speed_factor := MEADOW_SPEED_FACTOR
 
 
 ## Detaches `for_car` cleanly for direct driving. The caller (Main) owns the
@@ -93,6 +104,10 @@ func start(for_car: Node2D) -> bool:
 	clear_inputs()
 	_reverse_armed = false
 	_refresh_bounds()
+	ensure_obstacles(true)
+	recover_car(for_car, false)
+	_on_asphalt = false
+	_update_surface(INF)
 	active = true
 	for_car.refresh_visual()
 	return true
@@ -171,19 +186,128 @@ func step(delta: float) -> void:
 		active = false
 		car = null
 		return
+	delta = minf(delta, 0.12)
+	ensure_obstacles()
+	_update_surface(delta)
 	_step_speed(delta)
 	var steer := curved_steer(steer_input)
-	if steer != 0.0 and drive_speed != 0.0:
+	if drive_speed != 0.0:
 		var share := clampf(absf(drive_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
 		var radius := lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share)
-		car.rotation = wrapf(car.rotation + drive_speed / radius * steer * delta, -PI, PI)
-	if drive_speed != 0.0:
-		car.position += Vector2.from_angle(car.rotation) * drive_speed * delta
+		var travel := drive_speed * delta
+		var steps := maxi(1, ceili(absf(travel) / MAX_SUBSTEP))
+		var turn := travel / radius * steer / steps
+		for i in steps:
+			if not _move_substep(travel / steps, turn):
+				drive_speed = 0.0
+				break
 		_clamp_to_bounds(delta)
 	car.speed = absf(drive_speed)
-	car.free_braking = brake_held or reverse_held
+	var braking := brake_held or reverse_held
+	if braking != car.free_braking:
+		car.free_braking = braking
+		car.refresh_visual()
 	for seat in car.seats: seat.rotation = -car.rotation
-	car.refresh_visual()
+
+
+func _update_surface(delta: float) -> void:
+	var edge := RoadArt.WIDTH * 0.5
+	var threshold := edge + (ROAD_EDGE_HYSTERESIS if _on_asphalt else -ROAD_EDGE_HYSTERESIS)
+	_on_asphalt = world != null and world._roads.network.near(car.position, threshold)
+	_speed_factor = lerpf(_speed_factor, 1.0 if _on_asphalt else MEADOW_SPEED_FACTOR, 1.0 - exp(-delta * SURFACE_BLEND_RATE))
+
+
+func _move_substep(distance: float, turn: float) -> bool:
+	var start := car.position
+	var angle := wrapf(car.rotation + turn, -PI, PI)
+	var motion := Vector2.from_angle(angle) * distance
+	var normal := obstacles.contact(start + motion, angle)
+	if normal == Vector2.ZERO:
+		car.position = start + motion
+		car.rotation = angle
+		return true
+	# Keep turning when the whole rotated body fits. At a wall, try the old
+	# heading so a steering input cannot pin a car that can back straight out.
+	if turn != 0.0 and not obstacles.pose_clear(start, angle):
+		angle = car.rotation
+		motion = Vector2.from_angle(angle) * distance
+		normal = obstacles.contact(start + motion, angle)
+		if normal == Vector2.ZERO:
+			car.position = start + motion
+			return true
+	car.rotation = angle
+	var fraction := _clear_fraction(start, motion, angle)
+	car.position = start + motion * fraction
+	var remaining := motion * (1.0 - fraction)
+	var slide := remaining - normal * minf(0.0, remaining.dot(normal))
+	if slide.length_squared() < 0.000001: return absf(motion.dot(normal)) < absf(distance) * 0.98
+	var next: Vector2 = car.position + slide
+	if obstacles.pose_clear(next, angle):
+		car.position = next
+		return true
+	# The projected remainder met a second obstacle. Keep the last clear
+	# fraction and stop, without alternating between the two surfaces.
+	car.position += slide * _clear_fraction(car.position, slide, angle)
+	return false
+
+
+func _clear_fraction(start: Vector2, motion: Vector2, angle: float) -> float:
+	var low := 0.0
+	var high := 1.0
+	for i in CONTACT_BISECTIONS:
+		var mid := (low + high) * 0.5
+		if obstacles.pose_clear(start + motion * mid, angle): low = mid
+		else: high = mid
+	return low
+
+
+func invalidate_obstacles(_revision := 0) -> void:
+	obstacles.invalidate()
+
+
+func ensure_obstacles(confirmed := false) -> void:
+	if obstacles.ready or world == null: return
+	if not confirmed and world.is_editing(): return
+	var lake_style := RenderOptions.DEFAULT_LAKE_STYLE
+	var trunk_style := RenderOptions.DEFAULT_TRUNK_STYLE
+	if world.view_mode != null:
+		lake_style = world.view_mode.render_options.lake_style
+		trunk_style = world.view_mode.render_options.trunk_style
+	obstacles.build(world.world_state.read_geometry(), world._streams.pond_banks(), lake_style, trunk_style)
+
+
+func car_overlaps(for_car: Node2D) -> bool:
+	return obstacles.ready and not obstacles.pose_clear(for_car.position, for_car.rotation)
+
+
+## Called on attachment or on a confirmed world change. Search once and
+## preserve the heading. A road pose is also verified against traffic.
+func recover_car(for_car: Node2D, allow_bind := true) -> void:
+	if not car_overlaps(for_car): return
+	var origin := for_car.position
+	var clear := _nearby_clear(origin, for_car.rotation, 8, 160, 8)
+	if not clear.is_finite():
+		var road := find_rejoin_pose(origin, RETURN_RADIUS, for_car)
+		if not road.is_empty():
+			if allow_bind: _bind_spot(for_car, road)
+			else:
+				for_car.position = road.position
+				for_car.rotation = road.rotation
+				for seat in for_car.seats: seat.rotation = -for_car.rotation
+			return
+		# A large lake can contain no road and no shore in the nearby rings.
+		clear = _nearby_clear(origin, for_car.rotation, 192, 12288, 32)
+	if clear.is_finite(): for_car.position = clear
+	for seat in for_car.seats: seat.rotation = -for_car.rotation
+	for_car.refresh_visual()
+
+
+func _nearby_clear(origin: Vector2, angle: float, first: int, last: int, spacing: int) -> Vector2:
+	for distance in range(first, last + 1, spacing):
+		for i in 16:
+			var candidate := origin + Vector2.from_angle(TAU * i / 16.0) * distance
+			if obstacles.pose_clear(candidate, angle): return candidate
+	return Vector2.INF
 
 
 ## Longitudinal control. Brake wins over gas. Holding the brake from forward
@@ -196,7 +320,7 @@ func _step_speed(delta: float) -> void:
 		drive_speed = move_toward(drive_speed, 0.0, BRAKE_DECEL * delta)
 	elif gas_held:
 		_reverse_armed = false
-		drive_speed = move_toward(drive_speed, MAX_FORWARD_SPEED, ACCEL * delta)
+		drive_speed = move_toward(drive_speed, MAX_FORWARD_SPEED * _speed_factor, ACCEL * delta)
 	elif braking:
 		if drive_speed < -STOPPED_EPSILON and reverse_held and _reverse_armed:
 			# Already reversing on the deliberate pedal: keep going (the
@@ -249,6 +373,7 @@ func _clamp_to_bounds(delta: float) -> void:
 ## this does not stop at the single nearest lane.
 func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Dictionary:
 	if world == null or world.get("_roads") == null or world.get("_traffic") == null: return {}
+	ensure_obstacles()
 	var network = world._roads.network
 	if network == null or network.edges.is_empty(): return {}
 	var traffic = world._traffic
@@ -272,7 +397,7 @@ func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Diction
 			if node.ports.size() > 2 and node.position.distance_to(pose) < 48.0:
 				blocked = true
 				break
-		if blocked: continue
+		if blocked or (obstacles.ready and not obstacles.pose_clear(pose, candidate.rotation)): continue
 		# Cars, merged crossing blocks (wrapped on closed roads) and trains on
 		# the candidate road — `clear_pose` alone cannot see the last two
 		# while this car still has no road.

@@ -52,6 +52,7 @@ var _brake_shows_reverse := false
 
 var _halo
 var _rotator
+var _layout_valid := false
 var _hub
 var _pips
 var _gas_pedal
@@ -111,8 +112,12 @@ func wheel_radius() -> float:
 ## Places every zone for the current viewport. Draws happen only here (and on
 ## theme/state changes), never while steering.
 func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void:
-	_scale = maxf(0.5, ui_scale)
-	_safe_bottom = maxf(0.0, safe_bottom)
+	var layout_scale := maxf(0.5, ui_scale)
+	var layout_bottom := maxf(0.0, safe_bottom)
+	if _layout_valid and size == viewport_size and _scale == layout_scale and _safe_bottom == layout_bottom: return
+	_layout_valid = true
+	_scale = layout_scale
+	_safe_bottom = layout_bottom
 	size = viewport_size
 	position = Vector2.ZERO
 	_ensure_controls()
@@ -466,6 +471,8 @@ class Halo extends Control:
 ## The rotating rim and three wooden spokes. Steering sets only `rotation`
 ## on this control (pivot at its centre); `_draw` never runs while steering.
 class WheelRim extends Control:
+	const ALIGNMENT_GOLD := Color("efbd60")
+
 	var dark := false
 	var ui_scale := 1.0
 
@@ -481,6 +488,12 @@ class WheelRim extends Control:
 			var dir := Vector2.from_angle(deg_to_rad(spoke_deg))
 			draw_line(c + dir * radius * 0.28, c + dir * (rim_r - w * 0.30), wood.darkened(0.08), w * 0.78, true)
 		draw_circle(c, radius * 0.30, wood)
+		var stripe := alignment_stripe()
+		draw_line(stripe.position, stripe.end, ALIGNMENT_GOLD, w * 0.42, true)
+
+	func alignment_stripe() -> Rect2:
+		var r := size.x * 0.5
+		return Rect2(size * 0.5 - Vector2(0, r * 0.96), Vector2(0, r * 0.12))
 
 
 ## Stationary terracotta horn hub with its cream collar, painted once.

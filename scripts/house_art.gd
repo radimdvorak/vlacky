@@ -1,5 +1,6 @@
 extends RefCounted
 ## Shared elevated view for buildings in the landscape and their picker.
+const WorldScale := preload("res://scripts/world_scale.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
 const KINDS := ["cottage", "townhouse", "farm"]
 ## Wall and roof colours per kind and variant; variant 0 is the original look. The
@@ -53,6 +54,17 @@ static func footprint(kind: String) -> Rect2:
 	# Ground contact, separate from the roof and the height of the facade.
 	var half := 46.0 if kind == "farm" else 29.0
 	return Rect2(-half, -2, half * 2 + 12, 30)
+
+
+## The 3D wall is centred on the physical ground contact. The 2D
+## footprint above includes the drawn facade's side projection.
+static func wall_footprint_3d(kind: String) -> Rect2:
+	var width := (1.75 if kind == "farm" else 1.3) / WorldScale.SCALE
+	return Rect2(-width * 0.5, (0.26 - 0.3) / WorldScale.SCALE, width, footprint(kind).size.y)
+
+
+static func wall_height_3d(kind: String) -> float:
+	return 2.05 if kind == "townhouse" else 1.2
 
 
 static func draw_house(canvas, kind: String, ground: Color, winter := false, lit := false, variant_index := 0, christmas := false) -> void:

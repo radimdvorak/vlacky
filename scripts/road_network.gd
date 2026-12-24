@@ -157,7 +157,9 @@ func _node_at(point: Vector2) -> int:
 
 
 func near(point: Vector2, radius: float, exclude_road := -1, road_limit := 2147483647) -> bool:
-	for id in buckets.get(Vector2i((point / CELL).floor()), []):
+	var bucket = buckets.get(Vector2i((point / CELL).floor()))
+	if bucket == null: return false
+	for id in bucket:
 		var segment: Dictionary = segments[id]
 		if segment.road == exclude_road or segment.road >= road_limit: continue
 		if Geometry2D.get_closest_point_to_segment(point, segment.a, segment.b).distance_to(point) <= radius: return true

@@ -612,7 +612,8 @@ static func terrain_ground_checks(tree, check: Callable) -> void:
 	tree.root.add_child(view)
 	var scenery := preload("res://scripts/view3d/scenery.gd").new()
 	scenery.view = view
-	scenery.geometry = {"landscape": {Vector2i(8, 8): "forest"}, "season": "summer"}
+	scenery.geometry = {"landscape": {Vector2i(8, 8): "forest"}, "season": "summer", "lakes": []}
+	scenery._tree_layout.begin(scenery.geometry)
 	await scenery._terrain()
 	var batch: Dictionary = scenery._batches["groundtile"][Vector2i(0, 0)]
 	check.call(batch.poses.size() == 5 and _normal_count(batch, Vector3.UP) == 1
