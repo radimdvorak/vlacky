@@ -1,5 +1,5 @@
 extends Control
-## Free Drive HUD (Stage 1): a lightweight 2D Control tree for the toy car,
+## Free Drive HUD: a lightweight 2D Control tree for the toy car,
 ## built for the Galaxy Tab A7. Nothing redraws per frame: the halo, horn hub,
 ## pedals, exit button and pips paint once (layout/theme/state changes only),
 ## and steering is a plain Control rotation of the rim layer. Pointers are
@@ -12,8 +12,8 @@ signal exit_requested
 
 const Icons := preload("res://scripts/ui/icons.gd")
 
-## Mirrors `FreeDrive.MAX_FORWARD_SPEED` for the speed pips.
-const MAX_FORWARD_SPEED := 72.0
+const FreeDrive := preload("res://scripts/free_drive.gd")
+const GAS_END_PADDING := 0.12
 const FULL_LOCK_RAD := 1.2217 ## ~70 degrees of finger travel.
 
 var drive ## The active FreeDrive session, bound by ViewMode (`world._free_drive`).
@@ -23,6 +23,7 @@ var key_hints_shown := false
 ## Effective driving inputs (pointer or keyboard), mirrored into `drive`.
 var steer_value := 0.0
 var gas_held := false
+var gas_throttle := 1.0
 var brake_held := false
 var reverse_held := false
 
@@ -36,6 +37,7 @@ var _scale := 1.0
 var _safe_bottom := 0.0
 var _wheel_pointer := -2
 var _gas_pointer := -2
+var _pointer_throttle := 1.0
 var _brake_pointer := -2
 var _exit_pointer := -2
 var _key_gas := false
@@ -57,6 +59,7 @@ var _layout_valid := false
 var _hub
 var _pips
 var _gas_pedal
+var _throttle_marker: Polygon2D
 var _brake_pedal
 var _exit_button
 var _gas_hint: Label
@@ -83,6 +86,15 @@ func _ensure_controls() -> void:
 	_pips = Pips.new()
 	_gas_pedal = Pedal.new()
 	_gas_pedal.set("is_gas", true)
+	# Paint the marker once. Node2D's position changes leave its polygon cached.
+	_throttle_marker = Polygon2D.new()
+	_throttle_marker.polygon = PackedVector2Array([
+		Vector2(-2, -4), Vector2(2, -4), Vector2(3, -2), Vector2(3, 2),
+		Vector2(2, 4), Vector2(-2, 4), Vector2(-3, 2), Vector2(-3, -2)])
+	_throttle_marker.color = Color("fff6df", 0.68)
+	_throttle_marker.visibility_layer = 2
+	_throttle_marker.hide()
+	_gas_pedal.add_child(_throttle_marker)
 	_brake_pedal = Pedal.new()
 	_brake_pedal.set("is_gas", false)
 	_exit_button = ExitButton.new()
@@ -118,7 +130,7 @@ func wheel_radius() -> float:
 ## Places every zone for the current viewport. Draws happen only here (and on
 ## theme/state changes), never while steering.
 func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void:
-	var layout_scale := maxf(0.5, ui_scale)
+	var layout_scale := minf(maxf(0.5, ui_scale), viewport_size.x / 360.0)
 	var layout_bottom := maxf(0.0, safe_bottom)
 	if _layout_valid and size == viewport_size and _scale == layout_scale and _safe_bottom == layout_bottom: return
 	_layout_valid = true
@@ -128,30 +140,40 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	position = Vector2.ZERO
 	_ensure_controls()
 	var usable_h := viewport_size.y - _safe_bottom
-	var diameter := clampf(usable_h * 0.28, 112.0 * _scale, 164.0 * _scale)
-	diameter = minf(diameter, viewport_size.x * 0.32)
-	diameter = maxf(diameter, 64.0 * _scale)
 	var margin := 16.0 * _scale
-	var center := Vector2(margin + diameter * 0.5, viewport_size.y - _safe_bottom - margin - diameter * 0.5)
-	wheel_rect = Rect2(center - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter)
-	var exit_w := 70.0 * _scale
-	var exit_h := 52.0 * _scale
-	exit_rect = Rect2(center.x + diameter * 0.5 + 12.0 * _scale, center.y + diameter * 0.16 - exit_h * 0.5, exit_w, exit_h)
+	var gap := 12.0 * _scale
+	var bottom := viewport_size.y - _safe_bottom - margin
 	var gas_w := 78.0 * _scale
 	var gas_h := minf(150.0 * _scale, usable_h * 0.55)
 	var brake_w := 70.0 * _scale
 	var brake_h := minf(118.0 * _scale, usable_h * 0.45)
-	gas_rect = Rect2(viewport_size.x - margin - gas_w, viewport_size.y - _safe_bottom - margin - gas_h, gas_w, gas_h)
-	brake_rect = Rect2(gas_rect.position.x - 12.0 * _scale - brake_w, viewport_size.y - _safe_bottom - margin - brake_h, brake_w, brake_h)
-	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, viewport_size.y - _safe_bottom - 30.0 * _scale, 96.0 * _scale, 20.0 * _scale)
+	gas_rect = Rect2(viewport_size.x - margin - gas_w, bottom - gas_h, gas_w, gas_h)
+	brake_rect = Rect2(gas_rect.position.x - gap - brake_w, bottom - brake_h, brake_w, brake_h)
+	var exit_size := Vector2(70.0, 52.0) * _scale
+	var wheel_space := brake_rect.position.x - margin - gap
+	var diameter := minf(clampf(usable_h * 0.36, 148.0 * _scale, 212.0 * _scale), wheel_space)
+	var exit_beside := diameter + gap + exit_size.x <= wheel_space
+	if not exit_beside:
+		diameter = minf(diameter, bottom - margin - gap - exit_size.y)
+	var center := Vector2(margin + diameter * 0.5, bottom - diameter * 0.5)
+	wheel_rect = Rect2(center - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter)
+	if exit_beside:
+		exit_rect = Rect2(Vector2(wheel_rect.end.x + gap, center.y + diameter * 0.16 - exit_size.y * 0.5), exit_size)
+	else:
+		exit_rect = Rect2(Vector2(margin, wheel_rect.position.y - gap - exit_size.y), exit_size)
+	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, bottom - 14.0 * _scale, 96.0 * _scale, 20.0 * _scale)
+	if pips_rect.intersects(wheel_rect) or pips_rect.intersects(exit_rect) or pips_rect.intersects(brake_rect) or pips_rect.intersects(gas_rect):
+		pips_rect.position = Vector2(gas_rect.end.x - pips_rect.size.x, gas_rect.position.y - gap - pips_rect.size.y)
 	_place(_halo, wheel_rect)
 	_place(_rotator, wheel_rect)
 	_rotator.pivot_offset = wheel_rect.size * 0.5
-	var hub_size := diameter * 0.42
+	var hub_size := diameter * 0.39
 	_place(_hub, Rect2(center - Vector2.ONE * hub_size * 0.5, Vector2.ONE * hub_size))
 	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
 	_place(_pips, pips_rect)
 	_place(_gas_pedal, gas_rect)
+	_throttle_marker.scale = Vector2.ONE * _scale
+	_update_throttle_marker()
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
 	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button]:
@@ -166,8 +188,8 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 
 func _place(control: Control, rect: Rect2) -> void:
 	control.position = rect.position
-	control.size = rect.size
 	control.custom_minimum_size = rect.size
+	control.size = rect.size
 
 
 func _place_hint(label: Label, rect: Rect2) -> void:
@@ -269,6 +291,7 @@ func snapshot() -> Dictionary:
 		"exit_pointer": _exit_pointer,
 		"steer": steer_value,
 		"gas": gas_held,
+		"gas_throttle": gas_throttle,
 		"brake": brake_held,
 		"reverse": reverse_held,
 		"wheel_rect": wheel_rect,
@@ -302,15 +325,31 @@ func set_key_steer(left: bool, right: bool) -> void:
 
 func _sync_inputs() -> void:
 	gas_held = _gas_pointer != -2 or _key_gas
+	gas_throttle = 1.0 if _key_gas or not gas_held else _pointer_throttle
 	var pedal_brake := _brake_pointer != -2 or _key_brake
 	brake_held = pedal_brake or _key_space
 	reverse_held = pedal_brake
-	if _gas_pedal != null: _gas_pedal.set_state(gas_held, false)
+	if _gas_pedal != null:
+		_gas_pedal.set_state(gas_held, false)
+		_update_throttle_marker()
 	if _brake_pedal != null: _brake_pedal.set_state(brake_held, _brake_shows_reverse)
 	if drive != null and is_instance_valid(drive):
 		drive.gas_held = gas_held
+		drive.gas_throttle = gas_throttle
 		drive.brake_held = brake_held
 		drive.reverse_held = reverse_held
+
+
+func _update_throttle_marker() -> void:
+	_throttle_marker.visible = gas_held
+	var marker_y := gas_rect.size.y * lerpf(1.0 - GAS_END_PADDING, GAS_END_PADDING, gas_throttle)
+	_throttle_marker.position = Vector2(gas_rect.size.x - 12.0 * _scale, marker_y)
+
+
+func _set_pointer_throttle(y: float) -> void:
+	var pad := gas_rect.size.y * GAS_END_PADDING
+	_pointer_throttle = clampf(inverse_lerp(gas_rect.end.y - pad, gas_rect.position.y + pad, y), 0.0, 1.0)
+	_sync_inputs()
 
 
 func _apply_wheel_rotation() -> void:
@@ -342,7 +381,7 @@ func step(delta: float) -> void:
 		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
 		_sync_inputs()
 		var speed := absf(float(drive.drive_speed))
-		var lit := 0 if speed < 1.0 else clampi(roundi(speed / MAX_FORWARD_SPEED * 4.0), 0, 4)
+		var lit := 0 if speed < 1.0 else clampi(roundi(speed / FreeDrive.MAX_FORWARD_SPEED * 4.0), 0, 4)
 		if _pips != null: _pips.set_state(lit, drive.drive_speed < -0.5)
 
 
@@ -382,8 +421,9 @@ func handle(event: InputEvent) -> bool:
 			_exit_pointer = pointer
 			return true
 		if gas_rect.size.x > 0.0 and gas_rect.has_point(point):
-			if _gas_pointer == -2: _gas_pointer = pointer
-			_sync_inputs()
+			if _gas_pointer == -2:
+				_gas_pointer = pointer
+				_set_pointer_throttle(point.y)
 			return true
 		if brake_rect.size.x > 0.0 and brake_rect.has_point(point):
 			if _brake_pointer == -2: _brake_pointer = pointer
@@ -426,8 +466,10 @@ func handle(event: InputEvent) -> bool:
 			if _hub != null: _hub.scale = Vector2.ONE
 		return claimed
 	# Dragging / mouse motion: only the pointer that owns a zone acts.
-	if pointer == _gas_pointer or pointer == _brake_pointer or pointer == _exit_pointer:
+	if pointer == _gas_pointer:
+		_set_pointer_throttle(point.y)
 		return true
+	if pointer == _brake_pointer or pointer == _exit_pointer: return true
 	if pointer != _wheel_pointer: return false
 	var center := wheel_center()
 	var radius := wheel_radius()

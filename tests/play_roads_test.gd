@@ -12,9 +12,9 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -4768,7 +4768,7 @@ func _free_drive_stage1() -> void:
 	var start_pos := driven.position
 	drive.gas_held = true
 	_fd_steps(drive, 150)
-	_check(is_equal_approx(drive.drive_speed, 72.0) and driven.position.x > start_pos.x + 100.0, "Gas accelerates to the capped toy top speed (%.1f)" % drive.drive_speed)
+	_check(is_equal_approx(drive.drive_speed, 110.0) and driven.position.x > start_pos.x + 100.0, "Gas accelerates to the capped toy top speed (%.1f)" % drive.drive_speed)
 	# Autosave: a moving toy car marks motion dirty even off-road.
 	_world.persistence_enabled = true
 	_world._persistence_ready = true
@@ -5065,6 +5065,68 @@ func _free_drive_stage1() -> void:
 	_check(_world.request_vehicle_drive(_world._cars[0].get_instance_id(), "depart") and _world._cars[0].road >= 0, "Play rejoins the lane after reload")
 
 
+func _free_drive_throttle_and_inertia() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(-2600, 0), Vector2(2600, 0)])])
+	var car := _junction_car(0, 1600.0, 1)
+	_world._traffic.adopt_network()
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "The throttle fixture starts Free Drive")
+	var tick := 1.0 / 60.0
+
+	drive.gas_held = true
+	drive.gas_throttle = 0.0
+	_fd_steps(drive, 95)
+	_check(is_equal_approx(drive.drive_speed, 55.0), "Bottom of Gas drives forward at 55 on asphalt")
+	drive.gas_throttle = 0.5
+	_fd_steps(drive, 45)
+	_check(is_equal_approx(drive.drive_speed, 82.5), "The middle of Gas gives an intermediate asphalt speed")
+	drive.gas_throttle = 1.0
+	_fd_steps(drive, 45)
+	_check(is_equal_approx(drive.drive_speed, 110.0), "Top of Gas reaches 110 on asphalt")
+	drive.gas_throttle = 0.0
+	drive.step(tick)
+	var smooth: bool = absf(drive.drive_speed - (110.0 - 17.0 * 1.4 * tick)) < 0.001 and not car.braking()
+	for i in 145:
+		var before := drive.drive_speed
+		drive.step(tick)
+		smooth = smooth and drive.drive_speed <= before and drive.drive_speed >= 55.0 and not car.braking()
+	_check(smooth and is_equal_approx(drive.drive_speed, 55.0), "Sliding Gas down eases to 55 without lighting the brakes")
+
+	car.position.y = 70.0
+	_fd_steps(drive, 220)
+	_check(absf(drive.drive_speed - 44.0) < 0.01, "Bottom of Gas settles at 44 on meadow")
+	drive.gas_throttle = 1.0
+	_fd_steps(drive, 90)
+	_check(absf(drive.drive_speed - 88.0) < 0.01, "Top of Gas settles at 88 on meadow")
+
+	car.position.y = 0.0
+	_fd_steps(drive, 240)
+	drive.gas_held = false
+	_fd_steps(drive, 60)
+	_check(absf(drive.drive_speed - 93.0) < 0.01 and not car.braking(), "Coasting from 110 loses just 17 in the first second")
+	_fd_steps(drive, 300)
+	_check(absf(drive.drive_speed - 8.0) < 0.01, "After six seconds of coasting the car is still gliding at speed 8")
+	_fd_steps(drive, 30)
+	_check(is_zero_approx(drive.drive_speed), "Coasting comes to rest after about six and a half seconds")
+
+	drive.gas_held = true
+	_fd_steps(drive, 90)
+	_check(absf(drive.drive_speed - 108.0) < 0.01, "Full Gas accelerates by 72 per second")
+	_fd_steps(drive, 2)
+	drive.steer_input = 1.0
+	drive.step(tick)
+	_check(absf(car.rotation - 110.0 / 76.0 * tick) < 0.001, "Full-speed steering uses the wider 76-unit turn radius")
+	drive.steer_input = 0.0
+	drive.gas_held = false
+	drive.brake_held = true
+	_fd_steps(drive, 39)
+	_check(absf(drive.drive_speed - 2.75) < 0.01 and car.braking(), "The brake sheds 165 per second and lights the brake lamps")
+	drive.step(tick)
+	_check(is_zero_approx(drive.drive_speed), "A brake from 110 stops in 40 ticks at 60 Hz")
+
+
 func _protected_drive_motion() -> void:
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -5117,7 +5179,7 @@ func _protected_drive_motion() -> void:
 	drive.reverse_held = false
 	drive.steer_input = 0
 	drive.gas_held = true
-	drive.drive_speed = 72.0
+	drive.drive_speed = 110.0
 	for i in 12: drive.step(0.1)
 	_check(car.position.x < -57 and grid.pose_clear(car.position, car.rotation), "Long frames cannot tunnel through a narrow trunk")
 
@@ -5157,7 +5219,7 @@ func _protected_drive_motion() -> void:
 	_world._traffic.adopt_network()
 	drive = _world._free_drive
 	_world.request_free_drive_start(car.get_instance_id())
-	var highway_speed := 72.0
+	var highway_speed := 110.0
 	drive.gas_held = true
 	_fd_steps(drive, 110)
 	_check(is_equal_approx(drive.drive_speed, highway_speed), "The confirmed asphalt reaches full forward speed")
@@ -5166,13 +5228,13 @@ func _protected_drive_motion() -> void:
 	_check(drive._on_asphalt, "Road classification stays on inside the outside hysteresis band")
 	car.position.y = 29.0
 	drive.step(1.0 / 60.0)
-	_check(not drive._on_asphalt and drive.drive_speed < highway_speed and drive.drive_speed > 71.0, "Leaving asphalt begins a gradual speed transition")
+	_check(not drive._on_asphalt and drive.drive_speed < highway_speed and drive.drive_speed > highway_speed - 1.0, "Leaving asphalt begins a gradual speed transition")
 	car.position.y = 25.0
 	_fd_steps(drive, 170)
 	_check(not drive._on_asphalt and absf(drive.drive_speed - highway_speed * drive.MEADOW_SPEED_FACTOR) < 0.1, "Meadow speed settles below road speed through the inside hysteresis band")
 	car.position.y = 23.0
 	drive.step(1.0 / 60.0)
-	_check(drive._on_asphalt and drive.drive_speed < 62.0, "Re-entering the road blends speed back without a jump")
+	_check(drive._on_asphalt and drive.drive_speed < highway_speed * drive.MEADOW_SPEED_FACTOR + 1.0, "Re-entering the road blends speed back without a jump")
 
 	# Give the detached car a stationary overlap while an AI car traverses it.
 	var ai := _junction_car(0, 830, 1)

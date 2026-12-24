@@ -11,20 +11,22 @@ extends RefCounted
 const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
-const MAX_FORWARD_SPEED := 72.0
+const MAX_FORWARD_SPEED := 110.0
 const MAX_REVERSE_SPEED := 26.0
-const MEADOW_SPEED_FACTOR := 0.83
+const MEADOW_SPEED_FACTOR := 0.80
+const MIN_THROTTLE_SHARE := 0.50
 const ROAD_EDGE_HYSTERESIS := 2.0
 const SURFACE_BLEND_RATE := 2.4
 const MAX_SUBSTEP := 1.5
 const CONTACT_BISECTIONS := 5
-const ACCEL := 68.0
-const COAST_DECEL := 32.0
-const BRAKE_DECEL := 135.0
+const ACCEL := 72.0
+const COAST_DECEL := 17.0
+const THROTTLE_DECEL := COAST_DECEL * 1.4
+const BRAKE_DECEL := 165.0
 const STEER_DEAD_ZONE := 0.05
 const STEER_CURVE := 1.25
 const MIN_TURN_RADIUS := 42.0
-const MAX_TURN_RADIUS := 62.0
+const MAX_TURN_RADIUS := 76.0
 ## Handback searches this far for a free lane; an explicit return asks wider.
 const REJOIN_RADIUS := 120.0
 const RETURN_RADIUS := 400.0
@@ -37,6 +39,8 @@ var active := false
 ## Inputs, written by the driving HUD / keyboard (-1..1, positive = right).
 var steer_input := 0.0
 var gas_held := false
+## 0 at the bottom of the pedal, 1 at the top. Only used while held.
+var gas_throttle := 1.0
 ## Any brake source (pedal, S/Down or Space).
 var brake_held := false
 ## The deliberate-reverse source only (pedal, S/Down): reversing needs this
@@ -173,6 +177,7 @@ func _bind_spot(for_car: Node2D, spot: Dictionary) -> void:
 func clear_inputs() -> void:
 	steer_input = 0.0
 	gas_held = false
+	gas_throttle = 1.0
 	brake_held = false
 	reverse_held = false
 
@@ -349,7 +354,10 @@ func _step_speed(delta: float) -> void:
 		drive_speed = move_toward(drive_speed, 0.0, BRAKE_DECEL * delta)
 	elif gas_held:
 		_reverse_armed = false
-		drive_speed = move_toward(drive_speed, MAX_FORWARD_SPEED * _speed_factor, ACCEL * delta)
+		var share := lerpf(MIN_THROTTLE_SHARE, 1.0, clampf(gas_throttle, 0.0, 1.0))
+		var target := MAX_FORWARD_SPEED * _speed_factor * share
+		var rate := ACCEL if drive_speed < target else THROTTLE_DECEL
+		drive_speed = move_toward(drive_speed, target, rate * delta)
 	elif braking:
 		if drive_speed < -STOPPED_EPSILON and reverse_held and _reverse_armed:
 			# Already reversing on the deliberate pedal: keep going (the

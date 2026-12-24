@@ -539,6 +539,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active() and car.free_drive and _world.chase_camera, "Wheel tap starts Free Drive in the chase view")
 	_check(hud.visible and hud.driving_active and hud.drive == _world._free_drive, "The driving HUD shows and binds to the session")
 	await _free_drive_protection_checks(view, hud)
+	await _free_drive_gas_slider_checks(hud)
 	_check(not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._wheel_button.visible and not view._cab_picker.has_drive(), "Normal cab drive controls hide while Free Drive runs")
 	_check(view._pill_rect.position.y < 160.0 and view._chase_button.visible and absf(view._chase_button.get_global_rect().position.y - view._pill_rect.position.y) < 2.0, "The pill row moves to the top-left with the chase toggle beside it (y %.0f)" % view._pill_rect.position.y)
 	_check(is_nan(_world.world_state.read_heading_ahead(car_id, 0.4)), "The 3D camera gets no stale look-ahead heading from the toy car")
@@ -708,16 +709,30 @@ func _free_drive_checks(view: ViewMode) -> void:
 	# Narrow phones while driving: touch zones fit and stay disjoint, the
 	# top-left row never reaches the Environment button, and both buttons
 	# stay hit-testable with the fleet shelf closed and open.
-	for w in [360, 412, 430, 448]:
-		root.size = Vector2i(w, 640)
+	for viewport in [Vector2i(1280, 800), Vector2i(360, 640), Vector2i(412, 640), Vector2i(430, 640), Vector2i(448, 640)]:
+		var w: int = viewport.x
+		root.size = viewport
 		await process_frame
 		await process_frame
 		view._resize()
 		await process_frame
 		var narrow_bounds := Rect2(Vector2.ZERO, root.get_visible_rect().size)
-		var zones_ok: bool = hud.wheel_rect.size.x > 0.0 and narrow_bounds.encloses(hud.gas_rect) and narrow_bounds.encloses(hud.brake_rect) and narrow_bounds.encloses(hud.exit_rect)
-		zones_ok = zones_ok and not _rects_overlap(hud.exit_rect, hud.gas_rect) and not _rects_overlap(hud.exit_rect, hud.brake_rect) and not _rects_overlap(hud.gas_rect, hud.brake_rect) and not _rects_overlap(hud.wheel_rect, hud.gas_rect) and not _rects_overlap(hud.wheel_rect, hud.brake_rect)
-		_check(zones_ok, "Narrow %dpx Free Drive: wheel, exit and pedals fit disjoint (bounds %s wheel %s gas %s brake %s)" % [w, str(narrow_bounds), str(hud.wheel_rect), str(hud.gas_rect), str(hud.brake_rect)])
+		var zones: Array[Rect2] = [hud.wheel_rect, hud.exit_rect, hud.brake_rect, hud.gas_rect]
+		var zones_ok := true
+		for i in zones.size():
+			zones_ok = zones_ok and zones[i].has_area() and narrow_bounds.encloses(zones[i])
+			for j in range(i + 1, zones.size()):
+				zones_ok = zones_ok and not _rects_overlap(zones[i], zones[j])
+		zones_ok = zones_ok and hud._rotator.size.is_equal_approx(hud.wheel_rect.size) and hud._exit_button.size.is_equal_approx(hud.exit_rect.size)
+		zones_ok = zones_ok and hud._gas_pedal.size.is_equal_approx(hud.gas_rect.size) and hud._brake_pedal.size.is_equal_approx(hud.brake_rect.size)
+		_check(zones_ok, "Free Drive at %dx%d: all four controls fit, draw at their hit sizes, and stay pairwise disjoint" % [w, viewport.y])
+		if w in [360, 1280]:
+			var scale: float = hud._scale
+			var usable: float = narrow_bounds.size.y - hud._safe_bottom
+			var previous_diameter := minf(clampf(usable * 0.28, 112.0 * scale, 164.0 * scale), narrow_bounds.size.x * 0.32)
+			_check(hud.wheel_rect.size.x >= 1.24 * previous_diameter and is_equal_approx(hud._hub.size.x, hud.wheel_rect.size.x * 0.39),
+				"The larger rim and smaller horn ratio fit at %dx%d" % [w, viewport.y])
+		if w >= 1280: continue
 		for shelf_open in [false, true]:
 			if shelf_open: view._toggle_cab_picker()
 			else: view._cab_picker.close()
@@ -843,6 +858,65 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	view._resize()
 	_check(_world.chase_camera == old_chase, "The chase preference is restored after the final handback")
+
+func _free_drive_gas_slider_checks(hud) -> void:
+	var drive := _world._free_drive
+	var pedal: Control = hud._gas_pedal
+	var marker: Polygon2D = hud._throttle_marker
+	var draws := [0, 0]
+	var pedal_draw := func(): draws[0] += 1
+	var marker_draw := func(): draws[1] += 1
+	pedal.draw.connect(pedal_draw)
+	marker.draw.connect(marker_draw)
+	var rect: Rect2 = hud.gas_rect
+	var bottom := Vector2(rect.get_center().x, rect.end.y - 2.0)
+	var top := Vector2(rect.end.x + 5.0, rect.position.y - 5.0)
+	var middle := rect.get_center()
+	var outside_bottom := bottom + Vector2(0, 7.0)
+	_touch(11, true, bottom)
+	await process_frame
+	await process_frame
+	_check(hud._gas_pointer == 11 and hud.gas_held and drive.gas_held and hud.snapshot().gas_throttle == 0.0
+		and drive.gas_throttle == 0.0 and marker.visible, "Touching the bottom holds Gas at its minimum throttle")
+	var mark_bottom := marker.position.y
+	var initial_draws := draws.duplicate()
+	_drag(11, top, top - bottom)
+	await process_frame
+	_check(hud._gas_pointer == 11 and drive.gas_throttle == 1.0 and marker.position.y < mark_bottom,
+		"The held finger reaches full throttle just above and beside the pedal")
+	_drag(11, middle, middle - top)
+	await process_frame
+	_check(is_equal_approx(drive.gas_throttle, 0.5), "Dragging through the middle selects a continuous intermediate throttle")
+	_drag(11, outside_bottom, outside_bottom - middle)
+	await process_frame
+	await process_frame
+	_check(hud._gas_pointer == 11 and drive.gas_throttle == 0.0 and is_equal_approx(marker.position.y, mark_bottom),
+		"Dragging below the pedal returns to minimum without releasing Gas")
+	_check(initial_draws[0] > 0 and initial_draws[1] > 0 and draws == initial_draws,
+		"Gas drag keeps both the pedal and level marker draw commands cached (%s -> %s)" % [str(initial_draws), str(draws)])
+	pedal.draw.disconnect(pedal_draw)
+	marker.draw.disconnect(marker_draw)
+	_free_key_event(KEY_W, true)
+	await process_frame
+	_check(drive.gas_throttle == 1.0, "W applies full throttle even while the finger holds the bottom")
+	_free_key_event(KEY_W, false)
+	await process_frame
+	_check(drive.gas_throttle == 0.0 and drive.gas_held, "Releasing W returns to the held touch throttle")
+	_touch(11, false, outside_bottom)
+	await process_frame
+	_check(hud._gas_pointer == -2 and not drive.gas_held and not hud.gas_held and hud.snapshot().gas_throttle == 1.0
+		and drive.gas_throttle == 1.0 and not marker.visible, "Releasing outside clears the pointer, throttle and marker")
+
+	var old_speed := drive.drive_speed
+	drive.drive_speed = 55.0
+	hud.step(1.0 / 60.0)
+	var halfway: bool = hud._pips._lit == 2
+	drive.drive_speed = 110.0
+	hud.step(1.0 / 60.0)
+	_check(halfway and hud._pips._lit == 4, "The speed pips show two at 55 and all four at 110")
+	drive.drive_speed = old_speed
+	hud.step(1.0 / 60.0)
+
 
 func _free_drive_protection_checks(view: ViewMode, hud) -> void:
 	await _settle()
