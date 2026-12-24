@@ -8,8 +8,6 @@ const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const Track := preload("res://scripts/track.gd")
 
-## Only crossings this close to the car are asked whether they are closed.
-const WATCH := 220.0
 const REFRESH := 0.1
 const ESCAPE_SPEED := 70.0
 const ESCAPE_TURN := 1.6
@@ -26,6 +24,12 @@ class Crossing extends RefCounted:
 	var axes := PackedVector2Array()
 	var zones: Array = []
 	var closed := false
+	## Only a car this close to the centre is asked for: from further it cannot
+	## reach a gate zone before the next look.
+	var watch := 0.0
+	## The same for crossings of one track whose gate zones overlap: to a car
+	## caught there they are one crossing.
+	var place := 0
 
 
 ## One gap in the rail corridor, for one track only.
@@ -70,8 +74,9 @@ func reset() -> void:
 
 
 ## Road level crossings, and hand-placed ones standing on their own road stub.
-## Returns where the rail corridor has to stay open.
-func rebuild(world: Node) -> Array[Opening]:
+## Returns where the rail corridor has to stay open. `travel` is the furthest
+## the car gets between two looks at the gates.
+func rebuild(world: Node, travel: float) -> Array[Opening]:
 	clear()
 	var openings: Array[Opening] = []
 	if world == null or world.get("_roads") == null: return openings
@@ -105,8 +110,37 @@ func rebuild(world: Node) -> Array[Opening]:
 			opening.center = crossing.center
 			opening.side = axis.orthogonal()
 			openings.append(opening)
+		crossing.watch = _extent(crossing) + travel
 		crossings.append(crossing)
+	_group_places()
 	return openings
+
+
+## How far from the centre the car's position can be while its body touches a zone.
+static func _extent(crossing: Crossing) -> float:
+	var extent := 0.0
+	for zone: Obstacles.Shape in crossing.zones:
+		for point in zone.polygon: extent = maxf(extent, point.distance_to(crossing.center))
+	return extent + Obstacles.BODY_HALF_SPINE + absf(Obstacles.BODY_SIDE_OFFSET) + Obstacles.BODY_RADIUS + Obstacles.SKIN
+
+
+func _group_places() -> void:
+	for i in crossings.size(): crossings[i].place = i
+	for i in crossings.size():
+		for j in i:
+			if crossings[i].place == crossings[j].place or not _overlap(crossings[i], crossings[j]): continue
+			var joined := crossings[i].place
+			for crossing in crossings:
+				if crossing.place == joined: crossing.place = crossings[j].place
+
+
+static func _overlap(a: Crossing, b: Crossing) -> bool:
+	if a.record.track != b.record.track: return false
+	for first: Obstacles.Shape in a.zones:
+		for second: Obstacles.Shape in b.zones:
+			if first.bounds.intersects(second.bounds) \
+					and not Geometry2D.intersect_polygons(first.polygon, second.polygon).is_empty(): return true
+	return false
 
 
 func update(delta: float, car_position: Vector2, traffic) -> void:
@@ -116,7 +150,7 @@ func update(delta: float, car_position: Vector2, traffic) -> void:
 	var changed := false
 	for crossing in crossings:
 		var closed: bool = is_instance_valid(crossing.record.feature) and is_instance_valid(crossing.record.track) \
-			and crossing.center.distance_squared_to(car_position) < WATCH * WATCH \
+			and crossing.center.distance_squared_to(car_position) < crossing.watch * crossing.watch \
 			and traffic.crossing_blocked(crossing.record)
 		if closed != crossing.closed:
 			crossing.closed = closed
@@ -127,9 +161,20 @@ func update(delta: float, car_position: Vector2, traffic) -> void:
 func _collect() -> void:
 	gates.clear()
 	for crossing in crossings:
-		if not crossing.closed: continue
+		if crossing.closed and not _leaving(crossing): gates.append_array(crossing.zones)
+
+
+## Whether the car is being led out of this crossing.
+func _leaving(crossing: Crossing) -> bool:
+	return escaping != null and crossing.place == _escape_crossing.place
+
+
+func _stands_in(place: int, position: Vector2, angle: float) -> bool:
+	for crossing in crossings:
+		if crossing.place != place or not crossing.closed: continue
 		for zone: Obstacles.Shape in crossing.zones:
-			if zone != escaping: gates.append(zone)
+			if Obstacles.depth_in(zone, position, angle) > 0.0: return true
+	return false
 
 
 ## Chooses the way off when a gate has closed around the car: off the nearest
@@ -137,7 +182,7 @@ func _collect() -> void:
 ## otherwise carries on the way it is heading.
 func begin_escape(position: Vector2, angle: float, speed: float) -> bool:
 	if escaping != null:
-		if _escape_crossing.closed and Obstacles.depth_in(escaping, position, angle) > 0.0: return true
+		if _escape_crossing.closed and _stands_in(_escape_crossing.place, position, angle): return true
 		escaping = null
 		_escape_crossing = null
 		_collect()
@@ -165,12 +210,12 @@ func begin_escape(position: Vector2, angle: float, speed: float) -> bool:
 
 
 ## Whether this move takes the car further towards the rails of another closed
-## crossing whose gate zone it stands in or enters.
+## crossing whose gate zone it stands in or enters. The one being left does not count.
 func leads_into_gate(from: Vector2, to: Vector2, angle: float) -> bool:
 	for crossing in crossings:
-		if not crossing.closed or _from_rails(crossing, to) > _from_rails(crossing, from) - 0.001: continue
+		if not crossing.closed or _leaving(crossing) or _from_rails(crossing, to) > _from_rails(crossing, from) - 0.001: continue
 		for zone: Obstacles.Shape in crossing.zones:
-			if zone != escaping and Obstacles.depth_in(zone, to, angle) > 0.0: return true
+			if Obstacles.depth_in(zone, to, angle) > 0.0: return true
 	return false
 
 

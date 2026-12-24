@@ -20,6 +20,8 @@ const MIN_THROTTLE_SHARE := 0.50
 const ROAD_EDGE_HYSTERESIS := 2.0
 const SURFACE_BLEND_RATE := 2.4
 const MAX_SUBSTEP := 1.5
+## A longer frame moves the car only this much time.
+const MAX_STEP := 0.12
 const CONTACT_BISECTIONS := 5
 const ACCEL := 72.0
 const COAST_DECEL := 17.0
@@ -216,7 +218,7 @@ func step(delta: float) -> void:
 		active = false
 		car = null
 		return
-	delta = minf(delta, 0.12)
+	delta = minf(delta, MAX_STEP)
 	ensure_obstacles()
 	crossings.update(delta, car.position, world._traffic if world != null else null)
 	_update_surface(delta)
@@ -430,7 +432,7 @@ func ensure_obstacles(confirmed := false) -> void:
 	_obstacle_winter = geometry.season == "winter"
 	_obstacle_christmas = geometry.christmas
 	_obstacle_styles = styles
-	var openings := crossings.rebuild(world)
+	var openings := crossings.rebuild(world, MAX_FORWARD_SPEED * (Crossings.REFRESH + MAX_STEP))
 	obstacles.build(geometry, world._streams.pond_banks(), styles.x, styles.y, world.world_state.read_crossings(), openings)
 	if not active or car == null or not is_instance_valid(car) or support == null: return
 	# The bridge may have changed or gone under the car.

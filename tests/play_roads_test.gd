@@ -14,9 +14,9 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing
 	]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5780,6 +5780,18 @@ func _connected_obstacle_details() -> void:
 		and grid.camera_fraction(mirrored - across, mirrored + across, 0.02) == 1.0,
 		"The lamp arm and head sit where the rendered lamp has them")
 
+	# A road joining on the deck: the renderer leaves the side rail out there.
+	var joined = _underpass_geometry()
+	joined.roads.append(PackedVector2Array([Vector2(320, -200), Vector2(320, 200)]))
+	var raised := Obstacles.new()
+	raised.build(joined, [], 1, 2)
+	var rail_height: float = raised.infrastructure.road_height(0, 500.0)
+	var sideways := func(x: float) -> float:
+		var from: Vector3 = Vector3(x, 0, 0) * Obstacles.SCALE + Vector3.UP * (rail_height + 0.2)
+		return raised.bridges.camera_fraction(from, from + Vector3(0, 0, 60) * Obstacles.SCALE, 0.05, 1.0)
+	_check(rail_height > 0.4 and sideways.call(500.0) < 1.0 and sideways.call(320.0) == 1.0,
+		"The Chase arm meets side rails only where the bridge has them (%.2f, %.2f)" % [sideways.call(500.0), sideways.call(320.0)])
+
 	var wall := Main.WorldState.Geometry.new()
 	var drive = await _synthetic_drive(wall)
 	var car = drive.car
@@ -6002,3 +6014,69 @@ func _connected_rail_headroom() -> void:
 	_check(low > 0.42 and low < 0.46 and high > 0.5, "Stage 3 fixture: one low and one high rail deck (%.2f, %.2f)" % [low, high])
 	_check(not crosses.call(212.0), "A deck whose beam hangs below the car roof keeps the way closed (%.2f)" % low)
 	_check(crosses.call(708.0), "A high enough deck lets the car under (%.2f)" % high)
+
+
+func _connected_shallow_gate() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(100, 300), Vector2(1500, 300)])
+	var along := Vector2.from_angle(deg_to_rad(5))
+	var middle := Vector2(800, 300)
+	_world._roads.replace([PackedVector2Array([middle - along * 500, middle + along * 500])])
+	_world._traffic.adopt_network()
+	_check(_world._roads.rail_crossings.size() == 1, "Stage 3 fixture: a road meets the railway at five degrees")
+	var car := _junction_car(-1, 0, 1)
+	car.stopped = true
+	car.position = Vector2(400, 500)
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a car near the very shallow crossing")
+	_world._roads.rail_crossings[0].feature.approaching = true
+	var zones: Array = drive.crossings.crossings[0].zones
+	_place_driven(drive, middle - along * 375, along.angle())
+	drive.crossings.update(1.0, car.position, _world._traffic)
+	_check(not drive.crossings.gates.is_empty() and drive.obstacles.pose_clear(car.position, car.rotation, null, zones),
+		"A very shallow gate closes before the car can reach it")
+	drive.crossings.reset()
+	_place_driven(drive, middle - along * 430, along.angle())
+	drive.gas_held = true
+	var entered := 0
+	var lowest := car.position.y
+	for i in 420:
+		drive.step(1.0 / 60.0)
+		if not drive.obstacles.pose_clear(car.position, car.rotation, null, zones): entered += 1
+		lowest = maxf(lowest, car.position.y)
+	_check(entered == 0 and lowest < 280.0 and car.position.x > middle.x - 340.0,
+		"Driving up to a very shallow closed gate never gets into it (%d steps inside, %v)" % [entered, car.position])
+
+
+## Two roads meeting on the rails, and two roads crossing them side by side:
+## either way one crossing to a car caught with something behind it.
+func _connected_merged_crossing() -> void:
+	var straight := PackedVector2Array([Vector2(600, -100), Vector2(600, 500)])
+	for other in [[PackedVector2Array([Vector2(450, 0), Vector2(750, 300)]), 1],
+			[PackedVector2Array([Vector2(620, -100), Vector2(620, 500)]), 2]]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_tool(Action.TRACK)
+		_stroke([Vector2(350, 150), Vector2(850, 150)])
+		_world._roads.replace([straight, other[0]])
+		_world._traffic.adopt_network()
+		var records: Array = _world._roads.rail_crossings
+		_check(records.size() == other[1] and records[0].feature.road_directions.size() == (2 if other[1] == 1 else 1),
+			"Stage 3 fixture: a crossing shared by two roads (%d)" % records.size())
+		var car := _junction_car(-1, 0, 1)
+		car.stopped = true
+		car.position = Vector2(450, 60)
+		var drive := _world._free_drive
+		_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a car at the shared crossing")
+		drive.obstacles._box(Transform2D.IDENTITY, Rect2(560, 70, 90, 23.5), Vector2(0, 1))
+		_place_driven(drive, Vector2(590, 110), PI * 0.5)
+		for record in records: record.feature.approaching = true
+		drive.crossings.update(1.0, car.position, _world._traffic)
+		var back := 0.0
+		for i in 240:
+			drive.step(1.0 / 60.0)
+			back = maxf(back, 110.0 - car.position.y)
+		_check(car.position.y > 205.0 and back < 0.5 and drive.crossings.escaping == null,
+			"With the way back blocked a caught car leaves across a shared crossing (%d, %v)" % [other[1], car.position])

@@ -59,7 +59,8 @@ var _ha := PackedFloat32Array()
 var _hb := PackedFloat32Array()
 ## The segment is a rendered deck, not an earth bank.
 var _deck := PackedByteArray()
-## Bit 1: the deck stops in the air at `a`; bit 2: at `b`.
+## Bit 1: the deck stops in the air at `a`; bit 2: at `b`. Bit 4: the renderer
+## leaves the side rails out here.
 var _open := PackedByteArray()
 var _cells: Dictionary = {}
 ## Marks the segments one camera ray has already tested.
@@ -119,6 +120,7 @@ func build(infrastructure: Infrastructure) -> void:
 			var open := 0
 			if not closed and from <= 0.01 and low > GROUND: open |= 1
 			if not closed and to >= length - 0.01 and high > GROUND: open |= 2
+			if not (infrastructure.road_guard_clear(id, from) and infrastructure.road_guard_clear(id, to)): open |= 4
 			_add(id, from, to, curve.sample_baked(from), curve.sample_baked(to), low, high,
 				infrastructure._under_deck(spans, (from + to) * 0.5, length, closed), open)
 
@@ -256,7 +258,7 @@ func camera_fraction(from: Vector3, to: Vector3, margin: float, hit: float) -> f
 				var drift := (b - a).dot(side)
 				hit = _slab(from.y, to.y, bottom - margin, top + margin, along,
 					clip_axis(across, drift, -BEAM_HALF - reach, BEAM_HALF + reach), hit)
-				if _deck[index] == 0: continue
+				if _deck[index] == 0 or _open[index] & 4: continue
 				for rail in 2:
 					var offset := RAIL_OFFSET if rail == 0 else -RAIL_OFFSET
 					hit = _slab(from.y, to.y, bottom - margin, top - SURFACE_CLEAR + RAIL_TOP + margin, along,
