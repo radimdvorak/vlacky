@@ -137,7 +137,7 @@ func place_near(point: Vector2) -> bool:
 				if zone.has_point(to_local(path[i].lerp(path[i + 1], float(j) / steps))): return false
 	for feature in world._features:
 		if feature == world._feature_original: continue
-		if feature.kind in ["bus_terminal", "playground"] and feature.overlaps(self, BOUNDS): return false
+		if feature.kind in ["bus_terminal", "playground", "warehouse"] and feature.overlaps(self, BOUNDS): return false
 		if feature.kind in ["bus_stop", "parking", "fuel"] and feature.position.distance_to(position) < 210: return false
 		if feature.is_house() and feature.HouseArt.bounds(feature.kind).grow(40).has_point(feature.to_local(position)): return false
 	return true

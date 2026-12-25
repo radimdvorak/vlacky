@@ -688,6 +688,7 @@ func _run() -> void:
 	await _bus_save()
 	await _manual_bus_autosave()
 	await _flatbed_save()
+	await _warehouse_save()
 	await _terminal_save()
 	await _playground_save()
 	await _christmas_save()
@@ -1059,6 +1060,49 @@ func _flatbed_save() -> void:
 	await _fresh_world(path)
 	truck = _world._cars[0]
 	_check(truck.stopped and truck.road == -1 and truck.position.distance_to(pos) < 0.1 and truck.seats[1].load_item == _world._cargo[1] and _world.return_car_to_road(truck.get_instance_id()), "Detached truck reloads parked and rejoins with its cargo")
+
+
+func _warehouse_save() -> void:
+	var path := _directory.path_join("warehouse.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 350), Vector2(1100, 350)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var before := Store.capture(_world)
+	before.version = 44
+	var warehouse := Main.Warehouse.new()
+	warehouse.world = _world
+	if not _check(warehouse.place_near(Vector2(500, 398)), "Warehouse snaps beside road for save test"): return
+	_world.add_child(warehouse)
+	_world._features.append(warehouse)
+	for i in 2:
+		var crate := Main.Cargo.new()
+		crate.produce = ["apple", "carrot"][i]
+		warehouse.add_child(crate)
+		crate.place(warehouse, warehouse.SLOTS[i], false)
+		_world._cargo.append(crate)
+	if not _check(_world._save_world() == OK, "Save world with warehouse and ramp crates"): return
+	var snapshot: Dictionary = Store.load_world(path).data
+	_write_text(path + ".bak", Store.encode(before))
+	var migrated := Store.load_world(path + ".bak")
+	_check(migrated.status == "loaded" and migrated.data.version == 45 and _same(migrated.data.roads, before.roads), "A v44 backup migrates cleanly to v45")
+	_check(snapshot.version == 45 and snapshot.features.size() == 1 and snapshot.features[0].kind == "warehouse", "Warehouse saves at version 45")
+	_check(snapshot.cargo.size() == 2 and snapshot.cargo.all(func(item): return item.parent == "warehouse" and item.feature == 0), "Warehouse crates save with warehouse parent record")
+	var invalid := snapshot.duplicate(true)
+	invalid.cargo[0].character = "person"
+	invalid.cargo[0].person = true
+	invalid.cargo[0].produce = ""
+	_check(not Store.validate(invalid), "Reject character parented to a warehouse")
+	invalid = snapshot.duplicate(true)
+	invalid.cargo[0].feature = 99
+	_check(not Store.validate(invalid), "Reject warehouse crate pointing to missing feature")
+	invalid = snapshot.duplicate(true)
+	invalid.features[0].kind = "bus_stop"
+	_check(not Store.validate(invalid), "Reject warehouse crate pointing to a bus stop")
+	await _fresh_world(path)
+	_check(_world._features.size() == 1 and _world._features[0].kind == "warehouse" and _world._cargo.size() == 2 and _world._cargo.all(func(c): return c.get_parent() == _world._features[0]), "Reload restores warehouse and its ramp crates")
+	_check(_world._cargo[0].produce == "apple" and _world._cargo[1].produce == "carrot", "Reload preserves produce on warehouse crates")
 
 
 func _manual_bus_autosave() -> void:

@@ -676,6 +676,9 @@ func read_payloads_run() -> Array[PayloadPose]:
 		if "kind" in parent and parent.kind == "pier":
 			pose.support_kind = "pier"
 			pose.height = 0.198
+		if "kind" in parent and parent.kind == "warehouse":
+			pose.support_kind = "warehouse"
+			pose.height = parent.RAMP_HEIGHT_3D
 		if parent is Boat:
 			if parent.held: continue
 			pose.owner_id = parent.get_instance_id()

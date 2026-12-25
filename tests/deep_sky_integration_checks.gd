@@ -201,7 +201,7 @@ static func _preference_checks(check: Callable) -> void:
 	var defaults := GraphicsSettings.load_sky(directory.path_join("missing.cfg"))
 	check.call(defaults.get("milky_way_enabled") == true and defaults.get("planets_enabled") == true and defaults.get("milky_way_style") == "", "A missing preferences file defaults the deep-sky toggles on")
 	DirAccess.remove_absolute(path)
-	check.call(WorldStore.VERSION == 44, "WorldStore.VERSION stays 44 (device preferences only)")
+	check.call(WorldStore.VERSION == 45, "WorldStore.VERSION stays 45 (device preferences only)")
 	var saved_world: Dictionary = {"version": WorldStore.VERSION}
 	check.call(not saved_world.has("milky_way_enabled") and not saved_world.has("sky_state"), "No sky preference leaks into the saved-world shape")
 

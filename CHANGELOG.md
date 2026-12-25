@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- V nabídce Silnice přibyl sklad s nakládací rampou pro náklaďák. Po položení má na rampě dvě bedýnky; náklaďák u něj zastaví a klidně si bedýnky naloží nebo vyloží. Autobusy sklad míjejí. Bedýnky můžeš Rukou přetáhnout na volné místo na rampě i zpět. Starší světy se převedou automaticky.
+
 ## [0.48.0] – 2026-12-25
 
 Ve 3D můžeš řídit autobus i náklaďák. Svez cestující nebo nalož na korbu dvě bedýnky.

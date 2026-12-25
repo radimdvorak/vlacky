@@ -9,6 +9,7 @@ const WorldScale := preload("res://scripts/world_scale.gd")
 const HouseArt := preload("res://scripts/house_art.gd")
 const Depot := preload("res://scripts/depot.gd")
 const Fuel := preload("res://scripts/fuel_station.gd")
+const WarehouseArt := preload("res://scripts/warehouse_art.gd")
 const Terminal := preload("res://scripts/bus_terminal_art.gd")
 const Playground := preload("res://scripts/playground_art.gd")
 const Garden := preload("res://scripts/garden_art.gd")
@@ -149,6 +150,8 @@ func _feature(feature, layout: TreeLayout, trunk_style: int) -> void:
 			_landmark(layout, frame * Terminal.CENTER, 1.35, trunk_style, layout.geometry.christmas)
 		"bus_stop":
 			_shelter(frame)
+		"warehouse":
+			_warehouse(frame)
 		"playground":
 			_equipment(frame, Playground.parts(layout.geometry.season))
 			for point in Playground.TREE_SITES:
@@ -220,6 +223,16 @@ func _shelter(frame: Transform2D) -> void:
 		_model_box(frame, Vector2(x, -0.22), Vector2(0.06, 0.06), Vector2(0.025, 1.275))
 	_model_box(frame, Vector2(-0.08, 0.25), Vector2(0.86, 0.16), Vector2(0.19, 0.44))
 	_model_box(frame, Vector2(0.74, 0), Vector2(0.045, 0.045), Vector2(0.025, 1.075))
+
+
+func _warehouse(frame: Transform2D) -> void:
+	var shed: Rect2 = WarehouseArt.SHED_RECT
+	var ramp: Rect2 = WarehouseArt.RAMP_RECT
+	_box(frame, shed, Vector2(0, 1.10))
+	_box(frame, shed.grow_individual(4, 3, 4, 4), Vector2(1.10, 1.52), false)
+	_box(frame, ramp, Vector2(0, WarehouseArt.RAMP_HEIGHT_3D))
+	for x in [-51.0, -27.3, 27.3, 51.0]:
+		_model_box(frame, Vector2(x, -5.5) * SCALE, Vector2(0.05, 0.05), Vector2(WarehouseArt.RAMP_HEIGHT_3D, 1.06))
 
 
 func _fence(frame: Transform2D, points: Array, height: float) -> void:

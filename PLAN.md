@@ -158,9 +158,8 @@ The current Free Drive contract is in [ARCHITECTURE.md](ARCHITECTURE.md#free-dri
 
 ## Trucks and crates
 
-1. **Ramp / warehouse by the road** with a pile of crates, where the truck stops like a bus.
-2. **Transshipment point train ↔ warehouse ↔ truck** with little helpers as at stations.
-3. **Wishes with a little crate** at houses, the garden and the playground as an invitation, not a task.
+1. **Transshipment point train ↔ warehouse ↔ truck** with little helpers as at stations.
+2. **Wishes with a little crate** at houses, the garden and the playground as an invitation, not a task.
 
 ## Seasonal themes
 

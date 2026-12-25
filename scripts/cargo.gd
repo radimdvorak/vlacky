@@ -343,6 +343,22 @@ func inside() -> bool:
 	return play_slot == HOME
 
 
+## Smoothly slides a crate across a loading ramp or onto a truck bed without
+## walking bob or walk heading. Reuses `_settle` so dragging/placing cancels it.
+func slide_to(target: Vector2, duration: float, done := Callable()) -> void:
+	_route_walk = false
+	if _settle != null: _settle.kill()
+	_walk_generation += 1
+	var generation := _walk_generation
+	_settle_target = target
+	_settle = create_tween()
+	_settle.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_settle.tween_property(self, "position", target, maxf(0.05, duration))
+	_settle.tween_callback(func() -> void:
+		if generation != _walk_generation: return
+		if done.is_valid(): done.call())
+
+
 ## A short, even walk to a point in the parent's frame; saving mid-walk stores
 ## the goal. The position moves smoothly; the step bounce is only in hop_height()
 ## and in _draw(). `done` runs on arrival.
@@ -511,7 +527,9 @@ func _rest_rotation(parent: Node) -> float:
 
 
 func _rest_scale(parent: Node) -> Vector2:
-	return Vector2.ONE * Boat.SEAT_FIGURE_SCALE if parent is Boat else Vector2.ONE
+	if parent is Boat: return Vector2.ONE * Boat.SEAT_FIGURE_SCALE
+	if character_kind.is_empty() and "kind" in parent and parent.kind == "warehouse": return Vector2.ONE * 0.70
+	return Vector2.ONE
 
 func saved_position() -> Vector2:
 	# Ukládat místo položení, nikoli mezisnímek krátké animace přichycení.

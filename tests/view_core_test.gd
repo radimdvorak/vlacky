@@ -131,6 +131,9 @@ func _run() -> void:
 	_group_begin("_traffic_light_lod_checks")
 	await _traffic_light_lod_checks()
 	_group_end()
+	_group_begin("_warehouse_view_checks")
+	await _warehouse_view_checks()
+	_group_end()
 	await _finish()
 
 
@@ -177,7 +180,7 @@ func _shared_constant_checks() -> void:
 		and ViewMode.ANDROID_GPU_FACTORS == {"BXM8256": 1.25} and ViewMode.ANDROID_STILL_FACTORS == {"ADRENO(TM)610": 1.25, "BXM8256": 1.5},
 		"The Adreno (TM) spelling keeps its still factor and the view keeps its public factor tables")
 	var kinds := preload("res://scripts/feature_kinds.gd")
-	_check(kinds.ROAD_BUILDINGS == ["parking", "fuel", "depot", "bus_stop", "bus_terminal"] and kinds.BUS_STOPS == ["bus_stop", "bus_terminal"]
+	_check(kinds.ROAD_BUILDINGS == ["parking", "fuel", "depot", "bus_stop", "bus_terminal", "warehouse"] and kinds.BUS_STOPS == ["bus_stop", "bus_terminal"]
 		and kinds.LANDSCAPE_BUILDINGS == kinds.ROAD_BUILDINGS + ["playground", "garden"] and preload("res://scripts/road_sidewalks.gd").BUILDING_KINDS == kinds.ROAD_BUILDINGS,
 		"Shared feature kind groups keep their members")
 	var icons := preload("res://scripts/ui/icons.gd")
@@ -967,3 +970,45 @@ func _tl_mesh_vertices(mesh) -> int:
 	var total := 0
 	for s in mesh.get_surface_count(): total += mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX].size()
 	return total
+
+
+func _warehouse_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1100, 400)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var wh := Main.Warehouse.new()
+	wh.world = _world
+	_check(wh.place_near(Vector2(550, 450)), "Warehouse snaps beside road for 3D check")
+	_world.add_child(wh)
+	_world._features.append(wh)
+	var crate := Main.Cargo.new()
+	wh.add_child(crate)
+	crate.place(wh, wh.SLOTS[0], false)
+	_world._cargo.append(crate)
+	# Verify Free Drive obstacles block driving through the warehouse shed and ramp,
+	# while the lane right beside the ramp remains completely clear for trucks.
+	_world._free_drive.ensure_obstacles(true)
+	var obstacles = _world._free_drive.obstacles
+	_check(not obstacles.pose_clear(wh.to_global(wh.SHED_RECT.get_center()), wh.rotation, null, [], true), "Free Drive obstacle blocks driving through warehouse shed")
+	_check(not obstacles.pose_clear(wh.to_global(wh.RAMP_RECT.get_center()), wh.rotation, null, [], true), "Free Drive obstacle blocks driving through warehouse ramp")
+	_check(obstacles.pose_clear(wh.to_global(Vector2(0, -wh.SIDE)), wh.rotation, null, [], true), "Road lane beside warehouse ramp stays clear for trucks")
+	# Build 3D view across all four seasons and verify crate ramp seating height.
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	root.add_child(view)
+	for season in ["winter", "spring", "summer", "autumn"]:
+		_world._set_season(season)
+		await view.rebuild(_world.world_state)
+		view.sync()
+		var poses := _world.world_state.read_payloads()
+		var found := false
+		for p in poses:
+			if p.id == crate.get_instance_id():
+				found = p.support_kind == "warehouse" and is_equal_approx(p.height, Main.Warehouse.RAMP_HEIGHT_3D)
+		_check(found, "Warehouse crate pose uses exact ramp deck height in %s" % season)
+		var model: Node3D = view.payloads.get(crate.get_instance_id())
+		_check(model != null and is_equal_approx(model.position.y, Main.Warehouse.RAMP_HEIGHT_3D), "3D warehouse crate rests at ramp deck height in %s" % season)
+	view.queue_free()
+	await process_frame

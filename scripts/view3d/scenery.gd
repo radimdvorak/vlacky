@@ -5,6 +5,7 @@ const StreamNetwork := preload("res://scripts/stream_network.gd")
 const StationFlags := preload("res://scripts/station_flags.gd")
 const RockArt := preload("res://scripts/rock_art.gd")
 const TerminalArt := preload("res://scripts/bus_terminal_art.gd")
+const WarehouseArt := preload("res://scripts/warehouse_art.gd")
 const PlaygroundModel := preload("res://scripts/view3d/playground.gd")
 const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
 const Christmas := preload("res://scripts/christmas.gd")
@@ -157,6 +158,7 @@ func build(renderer, data) -> void:
 	for feature in data.features:
 		if feature.kind in ["cottage", "townhouse", "farm"]: _house(feature)
 		elif feature.kind == "bus_stop": _bus_stop(feature)
+		elif feature.kind == "warehouse": _warehouse(feature)
 		elif feature.kind == "pier": view.add_pier(feature, data.season == "winter")
 		elif feature.kind == "bus_terminal": _bus_terminal(feature)
 		elif feature.kind == "playground": _playground(feature)
@@ -1818,3 +1820,77 @@ func _bus_stop(feature) -> void:
 		view.box(stop, Vector3(0.04, 0.5, 0.04), Vector3(-0.62, 1.59, -0.3), Color("66594b"))
 		view.box(stop, Vector3(0.3, 0.18, 0.03), Vector3(-0.47, 1.76, -0.3), StationFlags.color(feature.flag))
 	view.pack_meshes(stop)
+
+
+func _warehouse(feature) -> void:
+	var k: float = view.SCALE
+	var winter: bool = geometry.season == "winter"
+	var apron_color := Color("dce3d8") if winter else Color("cfc5ab")
+	var wood_dark := Color("7d5939")
+	var wood_mid := Color("a6794d")
+	var wood_light := Color("c89d6b")
+	var wall_color := Color("ebe6d8") if winter else Color("e2d3b5")
+	var roof_color := Color("edf0e8") if winter else Color("a95b45")
+	var canopy_color := Color("edf0e8") if winter else Color("b86d52")
+	var shell := Node3D.new()
+	view.static_root.add_child(shell)
+	shell.position = view.point(feature.transform.origin)
+	shell.rotation.y = -feature.transform.get_rotation()
+	# Ground apron under shed and loading ramp.
+	view.box(shell, Vector3(118.0 * k, 0.04, 65.0 * k), Vector3(0.0, 0.02, 3.5 * k), apron_color)
+	# Raised wooden loading ramp: top sits EXACTLY at WarehouseArt.RAMP_HEIGHT_3D (0.32 m).
+	var ramp: Rect2 = WarehouseArt.RAMP_RECT
+	var ramp_top: float = WarehouseArt.RAMP_HEIGHT_3D
+	var ramp_thick := 0.07
+	var ramp_center := Vector3((ramp.position.x + ramp.size.x * 0.5) * k, ramp_top - ramp_thick * 0.5, (ramp.position.y + ramp.size.y * 0.5) * k)
+	var deck: MeshInstance3D = view.box(shell, Vector3(ramp.size.x * k, ramp_thick, ramp.size.y * k), ramp_center, wood_light)
+	deck.set_meta("detail_style", "wood")
+	# Front bumper beam just below the deck edge and timber pilings grounded to y=0.
+	view.box(shell, Vector3((ramp.size.x + 1.0) * k, 0.06, 0.04), Vector3(0.0, ramp_top - 0.05, ramp.position.y * k - 0.01), wood_dark)
+	if winter:
+		# Subtle snow strips along the outer edge of the deck so crates still rest flush on 0.32.
+		view.box(shell, Vector3(ramp.size.x * k, 0.02, 0.045), Vector3(0.0, ramp_top - 0.008, ramp.position.y * k + 0.022), Color("eef3ee"))
+	for px in [-50.0, -17.0, 17.0, 50.0]:
+		for pz in [ramp.position.y + 4.0, ramp.end.y - 4.0]:
+			view.box(shell, Vector3(0.08, ramp_top - ramp_thick, 0.08), Vector3(px * k, (ramp_top - ramp_thick) * 0.5, pz * k), wood_dark)
+	# Main timber warehouse shed set back behind the ramp (+Z).
+	var shed: Rect2 = WarehouseArt.SHED_RECT
+	var wall_h := 1.10
+	var shed_center := Vector3((shed.position.x + shed.size.x * 0.5) * k, 0.0, (shed.position.y + shed.size.y * 0.5) * k)
+	view.paint_walls(view.box(shell, Vector3(shed.size.x * k, wall_h, shed.size.y * k), shed_center + Vector3(0.0, wall_h * 0.5, 0.0), wall_color))
+	# Pitched gable roof along X with overhanging eaves.
+	_gable(shell, shed_center + Vector3(0.0, wall_h, 0.0), Vector3((shed.size.x + 10.0) * k, 0.42, (shed.size.y + 10.0) * k), roof_color)
+	# Overhanging canopy shading the rear half of the ramp, keeping crates well-lit and visible.
+	var canopy_z := -8.0 * k
+	var canopy_y := 1.04
+	view.box(shell, Vector3(110.0 * k, 0.055, 16.0 * k), Vector3(0.0, canopy_y, canopy_z), wood_dark)
+	view.box(shell, Vector3(112.0 * k, 0.04, 18.0 * k), Vector3(0.0, canopy_y + 0.045, canopy_z), canopy_color)
+	for post_x in [-51.0, -27.3, 27.3, 51.0]:
+		view.box(shell, Vector3(0.055, canopy_y - ramp_top, 0.055), Vector3(post_x * k, ramp_top + (canopy_y - ramp_top) * 0.5, -5.5 * k), wood_dark)
+	# Double wooden cargo doors facing the ramp (-Z) with seam and bracing.
+	var door_z := shed.position.y * k - 0.02
+	var door: MeshInstance3D = view.box(shell, Vector3(0.72, 0.68, 0.04), Vector3(0.0, ramp_top + 0.34, door_z), wood_mid)
+	door.set_meta("detail_style", "wood")
+	view.box(shell, Vector3(0.03, 0.68, 0.05), Vector3(0.0, ramp_top + 0.34, door_z - 0.006), wood_dark)
+	# Shared windows batch: glows warm amber smoothly in evening/night without extra draw calls.
+	_window_transforms.append(shell.transform * Transform3D(Basis.IDENTITY, Vector3(33.0 * k, 0.72, shed.position.y * k - 0.015)))
+	_window_transforms.append(shell.transform * Transform3D(Basis.IDENTITY, Vector3(-33.0 * k, 0.72, shed.position.y * k - 0.015)))
+	# Small seasonal corner planters matching 2D PLANTER_FOLIAGE / PLANTER_ACCENT.
+	var leaf: Color = WarehouseArt.PLANTER_FOLIAGE.get(geometry.season, WarehouseArt.PLANTER_FOLIAGE["summer"])
+	var accent: Color = WarehouseArt.PLANTER_ACCENT.get(geometry.season, WarehouseArt.PLANTER_ACCENT["summer"])
+	for sx in [-56.0, 56.0]:
+		view.box(shell, Vector3(0.16, 0.14, 0.16), Vector3(sx * k, 0.07, 26.0 * k), wood_dark)
+		view.box(shell, Vector3(0.14, 0.15, 0.14), Vector3(sx * k, 0.215, 26.0 * k), leaf)
+		view.box(shell, Vector3(0.08, 0.07, 0.08), Vector3((sx - 1.2) * k, 0.30, 24.8 * k), accent)
+	# Single merged static mesh (no per-building LOD).
+	view.pack_meshes(shell, view.textured_details)
+	if view.painted_shadows:
+		var points := PackedVector3Array()
+		for part in shell.get_children():
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var vertices: PackedVector3Array = part.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+			for vertex in vertices: points.append(shell.transform * part.transform * vertex)
+		house_shadows.append(points)
+	if geometry.christmas:
+		var cord := ChristmasModels.garland(Vector3(-48.0 * k, canopy_y + 0.01, -17.0 * k), Vector3(48.0 * k, canopy_y + 0.01, -17.0 * k), 0.04, 9, null, geometry.evening)
+		view.add_christmas_decor(ChristmasModels.wreath(Vector3(0.0, ramp_top + 0.56, door_z - 0.05), 0.11, cord), shell.transform)

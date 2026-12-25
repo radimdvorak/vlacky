@@ -42,7 +42,7 @@ func _targets() -> Array:
 	if node != null:
 		var bounds := Rect2(-42, -42, 84, 84)
 		if node.is_house(): bounds = node.HouseArt.bounds(node.kind).grow(4)
-		elif node.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "playground", "garden", "pier"]: bounds = node.BOUNDS.grow(4)
+		elif node.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "warehouse", "playground", "garden", "pier"]: bounds = node.BOUNDS.grow(4)
 		elif node.kind in ["bridge", "tunnel"]:
 			bounds = Rect2(node.spine()[0], Vector2.ZERO)
 			for point in node.spine(): bounds = bounds.expand(point)

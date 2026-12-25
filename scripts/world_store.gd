@@ -21,6 +21,7 @@ const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
+const Warehouse := preload("res://scripts/warehouse.gd")
 const Lamp := preload("res://scripts/lamp.gd")
 const Snowman := preload("res://scripts/snowman.gd")
 const Garden := preload("res://scripts/garden.gd")
@@ -34,7 +35,7 @@ const Soundscape := preload("res://scripts/soundscape.gd")
 const EntityState := preload("res://scripts/entity_state.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const SkyTime := preload("res://scripts/astronomy/sky_time.gd")
-const VERSION := 44
+const VERSION := 45
 ## Passing pools (tůňky) a stream may hold; each is a centre point on the stream.
 const MAX_POOLS := 16
 const MAX_FILE_BYTES := 64 * 1024 * 1024
@@ -93,6 +94,10 @@ static func capture(world, include_landscape := true) -> Dictionary:
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent() is BusStop or item.get_parent() is BusTerminal:
 			record.parent = "bus_stop"
+			record.position = _v(world._helpers.platform_position(item))
+			record["feature"] = world._features.find(item.get_parent())
+		elif item.get_parent() is Warehouse:
+			record.parent = "warehouse"
 			record.position = _v(world._helpers.platform_position(item))
 			record["feature"] = world._features.find(item.get_parent())
 		elif item.get_parent().has_method("is_house") and item.get_parent().is_house():
@@ -316,7 +321,7 @@ static func restore(world, data: Dictionary) -> void:
 		wagon.loose_offset = record.offset
 		world._loose_wagons.append(wagon)
 	for record in data.features:
-		var feature := Pier.new() if record.kind == "pier" else Garden.new() if record.kind == "garden" else Lamp.new() if record.kind == "lamp" else Snowman.new() if record.kind == "snowman" else Playground.new() if record.kind == "playground" else RockCluster.new() if record.kind == "rocks" else (BusTerminal.new() if record.kind == "bus_terminal" else (BusStop.new() if record.kind == "bus_stop" else (FuelStation.new() if record.kind == "fuel" else (ParkingLot.new() if record.kind == "parking" else (Depot.new() if record.kind == "depot" else RailFeature.new())))))
+		var feature := Pier.new() if record.kind == "pier" else Garden.new() if record.kind == "garden" else Lamp.new() if record.kind == "lamp" else Snowman.new() if record.kind == "snowman" else Playground.new() if record.kind == "playground" else RockCluster.new() if record.kind == "rocks" else (Warehouse.new() if record.kind == "warehouse" else (BusTerminal.new() if record.kind == "bus_terminal" else (BusStop.new() if record.kind == "bus_stop" else (FuelStation.new() if record.kind == "fuel" else (ParkingLot.new() if record.kind == "parking" else (Depot.new() if record.kind == "depot" else RailFeature.new()))))))
 		feature.kind = record.kind
 		feature.world = world
 		feature.position = _point(record.position)
@@ -395,7 +400,7 @@ static func restore(world, data: Dictionary) -> void:
 			parent = world._cars[int(record.car)].seats[int(record.seat)]
 		elif record.parent == "boat" and _boat_seat(record) >= 0:
 			parent = world._boats[int(record.boat)]
-		elif record.parent in ["bus_stop", "pier", "playground", "garden", "house"]:
+		elif record.parent in ["bus_stop", "warehouse", "pier", "playground", "garden", "house"]:
 			parent = world._features[int(record.feature)]
 		var item := Cargo.new()
 		item.is_person = record.person
@@ -698,6 +703,9 @@ static func _upgrade(data: Dictionary) -> Dictionary:
 		# Truck slots reuse the road seat record. A v43 reader rejects the
 		# new vehicle kind, so mark the file newer before backup recovery.
 		data.version = 44
+	if data.get("version") == 44:
+		# Roadside warehouse building and warehouse-parented crates.
+		data.version = 45
 	return data
 
 
@@ -880,7 +888,7 @@ static func validate(data: Dictionary) -> bool:
 	var occupied: Dictionary = {}
 	for feature in data.features:
 		if not feature is Dictionary: return false
-		if feature.get("kind") not in ["animal", "crossing", "bridge", "tunnel", "bus_stop", "parking", "fuel", "depot", "rocks", "bus_terminal", "playground", "lamp", "garden", "pier", "snowman"] and feature.get("kind") not in RailFeature.HouseArt.KINDS: return false
+		if feature.get("kind") not in ["animal", "crossing", "bridge", "tunnel", "bus_stop", "warehouse", "parking", "fuel", "depot", "rocks", "bus_terminal", "playground", "lamp", "garden", "pier", "snowman"] and feature.get("kind") not in RailFeature.HouseArt.KINDS: return false
 		if not EntityState.validate_feature(feature): return false
 		if not _vector(feature.get("position")) or not _number(feature.get("rotation")) or not _number(feature.get("offset")): return false
 		if feature.kind == "pier" and (feature.get("track") != -1 or feature.offset not in [-1.0, 1.0] or not _index(feature.get("flag"), 0, Pier.Flags.COLORS.size() - 1)): return false
@@ -949,6 +957,10 @@ static func validate(data: Dictionary) -> bool:
 			"bus_stop":
 				if not _index(record.get("feature"), 0, data.features.size() - 1): return false
 				if data.features[int(record.feature)].kind not in FeatureKinds.BUS_STOPS: return false
+			"warehouse":
+				if not record.character.is_empty(): return false
+				if not _index(record.get("feature"), 0, data.features.size() - 1): return false
+				if data.features[int(record.feature)].kind != "warehouse": return false
 			"ground":
 				pass
 			"station":

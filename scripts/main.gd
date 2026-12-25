@@ -31,6 +31,7 @@ const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Pier := preload("res://scripts/pier.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
+const Warehouse := preload("res://scripts/warehouse.gd")
 const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
 const Snowman := preload("res://scripts/snowman.gd")
@@ -4246,13 +4247,22 @@ func _drop_cargo(dragged := true) -> void:
 				break
 		for feature in _features:
 			if feature.kind in FeatureKinds.BUS_STOPS and feature.platform_hit_test(_dragged_cargo.global_position): parent = feature
+			elif feature.kind == "warehouse" and _dragged_cargo.character_kind.is_empty() and feature.platform_hit_test(_dragged_cargo.global_position):
+				parent = feature
 			if feature.kind == "pier" and not _dragged_cargo.character_kind.is_empty() and feature.platform_hit_test(_dragged_cargo.global_position):
 				parent = feature
 				# Putting a figure on a pier by hand is a new journey, even if it
 				# has just arrived from another one.
 				_dragged_cargo.arrived = false
 				_dragged_cargo.trip_to = null
-		_dragged_cargo.place(parent, parent.to_local(_dragged_cargo.global_position))
+		var drop_local: Vector2 = parent.to_local(_dragged_cargo.global_position)
+		if "kind" in parent and parent.kind == "warehouse":
+			var free_slot = parent.nearest_free_slot(_dragged_cargo.global_position)
+			if free_slot == null:
+				_cancel_interaction()
+				return
+			drop_local = free_slot
+		_dragged_cargo.place(parent, drop_local)
 		if playground_target != null: playground_target.attach(_dragged_cargo, playground_slot.slot)
 	if _drag_source_train != null:
 		_drag_source_train.release_loading()
@@ -5856,10 +5866,10 @@ func _begin_feature(pos: Vector2, existing: RailFeature = null) -> void:
 				break
 	if _feature_original == null:
 		for feature in _features:
-			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
+			if feature.kind == kind and (feature.house_hit(pos) if feature.can_rotate() else (feature.BOUNDS.has_point(feature.to_local(pos)) if kind in ["parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] else feature.position.distance_to(pos) < _screen_radius(40))):
 				_feature_original = feature
 				break
-	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new())))))
+	_feature_preview = Pier.new() if kind == "pier" else Garden.new() if kind == "garden" else Lamp.new() if kind == "lamp" else Snowman.new() if kind == "snowman" else Playground.new() if kind == "playground" else RockCluster.new() if kind == "rocks" else (Warehouse.new() if kind == "warehouse" else (BusTerminal.new() if kind == "bus_terminal" else (BusStop.new() if kind == "bus_stop" else (FuelStation.new() if kind == "fuel" else (ParkingLot.new() if kind == "parking" else (Depot.new() if kind == "depot" else RailFeature.new()))))))
 	if kind == "rocks": _feature_preview.variant = _feature_original.variant if _feature_original != null else _features.filter(func(feature): return feature.kind == "rocks").size() % 3
 	if kind == "snowman" and _feature_original != null: _feature_preview.variant = _feature_original.variant
 	_feature_preview.kind = kind
@@ -5979,7 +5989,7 @@ func _update_feature(pos: Vector2) -> void:
 		pos = _grid_point(pos)
 		_feature_preview.rotation = _aid_base_rotation
 	_feature_preview.position = pos
-	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"]:
+	if _feature_preview.kind in ["bus_stop", "parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"]:
 		_feature_valid = _feature_preview.place_near(pos)
 		if _feature_original != null and _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars(_feature_preview.transform)
 	if _feature_preview.kind == "lamp":
@@ -5992,7 +6002,7 @@ func _update_feature(pos: Vector2) -> void:
 			_feature_valid = BuildingAids.house_placement_valid(self, _feature_preview, true)
 		else:
 			_feature_valid = not _streams.footprint_wet(_feature_preview, _feature_preview.placement_footprint()) and not _roads.footprint_blocked(_feature_preview, _feature_preview.placement_footprint())
-	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "pier"] and not _feature_preview.can_rotate():
+	if _feature_preview.kind not in ["animal", "bus_stop", "parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"] and not _feature_preview.can_rotate():
 		var snap := _point_on_track(pos)
 		_feature_valid = not snap.is_empty()
 		if _feature_valid:
@@ -6156,6 +6166,12 @@ func _finish_feature_placement() -> void:
 				person.position = point
 				person.z_index = 1
 				_cargo.append(person)
+		elif _feature_original.kind == "warehouse":
+			for i in 2:
+				var crate := Cargo.new()
+				_feature_original.add_child(crate)
+				crate.place(_feature_original, _feature_original.SLOTS[i], false)
+				_cargo.append(crate)
 	else:
 		_feature_original.transform = _feature_preview.transform
 		_feature_original.attached_track = _feature_preview.attached_track
@@ -6170,7 +6186,7 @@ func _finish_feature_placement() -> void:
 	_feature_original.refresh()
 	if _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars()
 	if _feature_original.kind == "depot": _refresh_station_stops()
-	if _feature_original.kind in ["bus_stop", "bus_terminal", "pier"]: _feature_original.rebind(_tracks)
+	if _feature_original.kind in ["bus_stop", "bus_terminal", "warehouse", "pier"]: _feature_original.rebind(_tracks)
 	_update_socket_hints()
 	# The entrance footpath joins the same history step as the object: one Undo removes both, one Redo restores both.
 	if was_new:
@@ -6207,7 +6223,7 @@ func _finish_feature_placement() -> void:
 		_aid_magnet_snap = {}
 		_snap_hints.queue_redraw()
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
-	if _feature_original.kind in FeatureKinds.BUS_STOPS: _traffic.adopt_network()
+	if _feature_original.kind in FeatureKinds.BUS_STOPS or _feature_original.kind == "warehouse": _traffic.adopt_network()
 
 
 func _cancel_feature() -> void:
@@ -6291,7 +6307,7 @@ func _feature_at(pos: Vector2) -> RailFeature:
 			if feature.house_hit(pos): return feature
 		elif feature.kind in ["tunnel", "bridge"]:
 			if (feature.covers(pos) if feature.kind == "tunnel" else feature._spine_distance(feature.to_local(pos)) < 35) or [-1, 1].any(func(side): return feature.mouth(side).position.distance_to(pos) < _screen_radius(36)): return feature
-		elif feature.kind in ["parking", "fuel", "depot", "bus_terminal", "pier"]:
+		elif feature.kind in ["parking", "fuel", "depot", "bus_terminal", "warehouse", "pier"]:
 			if feature.BOUNDS.has_point(feature.to_local(pos)): return feature
 		elif feature.position.distance_to(pos) < _screen_radius(40): return feature
 	return null
@@ -8231,7 +8247,7 @@ func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
 	# A rail bridge changes heights and piers, with its own water or without.
 	if kind == "bridge": return ObstacleEdit.GEOMETRY
 	if kind in ["cottage", "townhouse", "farm", "depot", "parking", "fuel", "bus_terminal",
-			"bus_stop", "playground", "garden", "lamp", "snowman", "rocks"]:
+			"bus_stop", "warehouse", "playground", "garden", "lamp", "snowman", "rocks"]:
 		return ObstacleEdit.GEOMETRY
 	return ObstacleEdit.NONE
 

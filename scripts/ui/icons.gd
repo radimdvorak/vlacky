@@ -752,3 +752,25 @@ static func draw_crosshair_icon(canvas: CanvasItem, c: Vector2, r: float, ink: C
 	canvas.draw_arc(c, r * 0.72, 0.0, TAU, 28, ink, w, true)
 	canvas.draw_line(c + Vector2(-r * 1.12, 0), c + Vector2(r * 1.12, 0), ink, w * 0.9, true)
 	canvas.draw_line(c + Vector2(0, -r * 1.12), c + Vector2(0, r * 1.12), ink, w * 0.9, true)
+
+
+## Discoverable menu miniature for the roadside warehouse: warm shed, pitched
+## roof, raised loading ramp and two wooden crates.
+static func draw_warehouse_icon(canvas: CanvasItem) -> void:
+	var draw_box := func(rect: Rect2, color: Color, radius: int) -> void:
+		var style := StyleBoxFlat.new()
+		style.bg_color = color
+		style.set_corner_radius_all(radius)
+		canvas.draw_style_box(style, rect)
+	draw_box.call(Rect2(-60, -40, 120, 84), Color("cfc5ab"), 10)
+	draw_box.call(Rect2(-48, -16, 96, 48), Color("e2d3b5"), 5)
+	draw_box.call(Rect2(-54, -42, 108, 32), Color("a95b45"), 6)
+	canvas.draw_line(Vector2(-50, -26), Vector2(50, -26), Color("7d5939"), 4.0, true)
+	draw_box.call(Rect2(-18, -4, 36, 26), Color("9b6f47"), 3)
+	canvas.draw_line(Vector2(0, -4), Vector2(0, 22), Color("6b492c"), 3.0, true)
+	draw_box.call(Rect2(-56, 18, 112, 24), Color("7d5939"), 4)
+	draw_box.call(Rect2(-54, 14, 108, 18), Color("c89d6b"), 3)
+	for x in [-32, 10]:
+		draw_box.call(Rect2(x, -2, 24, 22), Color("f2ce86"), 3)
+		canvas.draw_line(Vector2(x + 3, 1), Vector2(x + 21, 19), Color("af773e"), 2.5, true)
+		canvas.draw_line(Vector2(x + 21, 1), Vector2(x + 3, 19), Color("af773e"), 2.5, true)

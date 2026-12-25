@@ -14,7 +14,7 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _warehouse_play, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
@@ -6273,6 +6273,81 @@ func _truck_gate_queue() -> void:
 			gate.approaching = false
 			_advance_cars(2.0)
 			_check(car.position.is_equal_approx(before) if state == "stopped" else car.position.y > rail, "Opening the gate releases only the queued car (%s)" % state)
+
+
+func _warehouse_play() -> void:
+	await _fresh()
+	_world.record_object_history = true
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1200, 400)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	# Place warehouse via real stroke action (spawns 2 starter crates, records Undo).
+	_world._select_tool(Action.WAREHOUSE)
+	_stroke([Vector2(560, 450)])
+	_check(_world._features.size() == 1 and _world._features[0].kind == "warehouse", "Warehouse tool places a warehouse beside the road")
+	var wh: Node2D = _world._features[0]
+	_check(wh.road == 0 and _world._cargo.size() == 2 and _world._cargo.all(func(c): return c.get_parent() == wh and c.character_kind.is_empty()), "New warehouse spawns 2 starter crates on its ramp")
+	_check(wh.kind not in Main.FeatureKinds.BUS_STOPS and _world.riding_bus_stops().is_empty(), "Warehouse is never treated as a bus stop")
+	# Undo removes warehouse and crates; Redo restores them.
+	_world._undo_last_track()
+	_check(_world._features.is_empty() and _world._cargo.is_empty(), "Undo removes newly placed warehouse and its crates")
+	_world._redo_last_action()
+	_check(_world._features.size() == 1 and _world._cargo.size() == 2, "Redo restores warehouse and its crates")
+	wh = _world._features[0]
+	# Also place a bus stop further down the same road.
+	_world._select_tool(Action.BUS_STOP)
+	_world._begin_feature(Vector2(920, 440))
+	_world._finish_feature()
+	var stop: Node2D = _world._features.filter(func(f): return f.kind == "bus_stop")[0]
+	_world._traffic.adopt_network()
+	# AI truck stops at warehouse and loads 2 starter crates.
+	var truck := _spawn_road_car(Main.RoadKind.TRUCK, 260, 1)
+	var bus := _spawn_road_car("bus", 160, 1)
+	for _i in 360:
+		_world._traffic.step(1.0 / 60.0)
+		_world._helpers._process(1.0 / 60.0)
+		if truck.waiting_stop == wh: break
+	_check(truck.waiting_stop == wh and truck.dwell_remaining > 0.0, "Empty truck stops at the warehouse ramp")
+	# Advance helper visits until both crates finish loading.
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+		if truck.seats[0].load_item != null and truck.seats[1].load_item != null: break
+	_check(truck.seats[0].load_item != null and truck.seats[1].load_item != null, "Empty truck loads both crates from the warehouse ramp")
+	# Advance traffic until bus passes the warehouse without stopping.
+	var bus_stopped_at_wh := false
+	for _i in 480:
+		_world._traffic.step(1.0 / 60.0)
+		_world._helpers._process(1.0 / 60.0)
+		if bus.waiting_stop == wh: bus_stopped_at_wh = true
+		if bus.position.x > wh.position.x + 80: break
+	_check(not bus_stopped_at_wh, "Bus drives past warehouse without stopping")
+	# Move truck past warehouse toward bus stop; truck must ignore the bus stop.
+	var truck_stopped_at_bus_stop := false
+	for _i in 720:
+		_world._traffic.step(1.0 / 60.0)
+		_world._helpers._process(1.0 / 60.0)
+		if truck.waiting_stop == stop: truck_stopped_at_bus_stop = true
+		if truck.position.x > stop.position.x + 60: break
+	_check(not truck_stopped_at_bus_stop, "Truck ignores bus stop")
+	# Full truck arriving back at an empty warehouse ramp unloads both crates.
+	truck.direction = 1
+	truck.road = wh.road
+	truck.offset = wh.dock_offset
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	truck.speed = 0.0
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+		if truck.seats[0].load_item == null and truck.seats[1].load_item == null: break
+	_check(truck.seats[0].load_item == null and truck.seats[1].load_item == null and wh.crate_spots().size() == 4, "Full truck unloads crates onto empty warehouse ramp")
+	_check(_world._cargo.filter(func(c): return c.get_parent() == wh).size() == 2, "Unloaded crates become children of the warehouse")
 
 
 func _drive_truck() -> void:

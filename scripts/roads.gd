@@ -1190,7 +1190,7 @@ func _crowds_stop(anchor: Dictionary) -> bool:
 	var kind: String = anchor.get("kind", "")
 	if kind != "join" and kind != "end": return false
 	for feature in world._features:
-		if feature.kind != "bus_stop" or feature.road < 0: continue
+		if feature.kind not in ["bus_stop", "warehouse"] or feature.road < 0: continue
 		var lane: Vector2 = feature.position + Vector2.from_angle(feature.rotation).orthogonal() * feature.SIDE
 		if anchor.position.distance_to(lane) < (85.0 if kind == "join" else 40.0): return true
 	return false
@@ -1244,8 +1244,8 @@ func can_plan(pieces: Array) -> bool:
 ## The zone around a building or object that a road may not enter, in its own coordinates; no area when it has none.
 static func blocking_rect(feature: Node2D) -> Rect2:
 	if feature.kind == "lamp" or feature.kind == "snowman": return feature.FOOT.grow(Art.WIDTH * 0.5 + 2)
-	if feature.kind == "bus_stop":
-		# The road the stop stands beside is not in its way: only the platform and its sides are.
+	if feature.kind in ["bus_stop", "warehouse"]:
+		# The road the stop or warehouse stands beside is not in its way: only the building and its sides are.
 		var margin := Art.WIDTH * 0.5 + 2
 		var block: Rect2 = feature.BLOCK
 		return Rect2(block.position.x - margin, block.position.y, block.size.x + margin * 2, block.size.y + margin)

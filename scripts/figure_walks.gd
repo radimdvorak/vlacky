@@ -433,7 +433,7 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 			if feature == parent or feature == start_yard or not is_instance_valid(feature): continue
 			var start_bounds := Rect2()
 			if feature.is_house(): start_bounds = feature.HouseArt.footprint(feature.kind)
-			elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: start_bounds = feature.BOUNDS
+			elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: start_bounds = feature.BOUNDS
 			elif feature.kind == "rocks": start_bounds = feature.placement_footprint()
 			if start_bounds.has_area() and start_bounds.has_point(feature.to_local(from)):
 				start_bounds_feature = feature
@@ -475,7 +475,7 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 			if feature == parent or feature == start_yard: continue
 			var bounds := Rect2()
 			if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
-			elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+			elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
 			elif feature.kind == "rocks": bounds = feature.placement_footprint()
 			if feature == destination and bounds.has_point(feature.to_local(to)): continue
 			if bounds.has_area() and bounds.has_point(feature.to_local(point)):
@@ -1012,7 +1012,7 @@ func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true) 
 		if feature == parent or feature == start_yard or feature == candidate_yard or not is_instance_valid(feature): continue
 		var bounds := Rect2()
 		if feature.is_house(): bounds = feature.HouseArt.footprint(feature.kind)
-		elif feature.kind in ["bus_stop", "bus_terminal", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
+		elif feature.kind in ["bus_stop", "bus_terminal", "warehouse", "parking", "fuel", "depot", "garden", "playground", "pier"]: bounds = feature.BOUNDS
 		elif feature.kind == "rocks": bounds = feature.placement_footprint()
 		if bounds.has_area() and bounds.has_point(feature.to_local(at)): return false
 	for station in world._all_stations():

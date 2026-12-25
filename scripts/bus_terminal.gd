@@ -61,7 +61,7 @@ func place_near(point: Vector2) -> bool:
 				if (index != road or p.x > 3) and BOUNDS.grow(28).has_point(p): return false
 	for feature in world._features:
 		if feature == world._feature_original: continue
-		var bounds: Rect2 = feature.art_bounds() if feature.can_rotate() else (feature.BOUNDS if feature.kind in ["parking", "depot", "bus_stop", "bus_terminal", "playground"] else Rect2(-45, -45, 90, 90))
+		var bounds: Rect2 = feature.art_bounds() if feature.can_rotate() else (feature.BOUNDS if feature.kind in ["parking", "depot", "bus_stop", "bus_terminal", "warehouse", "playground"] else Rect2(-45, -45, 90, 90))
 		if overlaps(feature, bounds.grow(18)): return false
 	for station in world._all_stations():
 		if overlaps(station, station.bounds_rect().grow(18)): return false

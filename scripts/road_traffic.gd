@@ -152,6 +152,7 @@ var _signal_serial := 0
 var _ped_demand: Dictionary = {}
 var _blocks: Array = []
 var _stops: Array = []
+var _warehouses: Array = []
 var _body_half := Car.HALF_LENGTH
 var _blocks_serial := 0
 # Where cars hold crossing groups, shared by every train until a car moves.
@@ -399,7 +400,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			# train again. With no way back (or a solid body there) it goes on.
 			held_back = retreat_result == -1 and not car.impatient
 			car.crossing_retreat = held_back
-	if car.kind == "bus" and not clearing:
+	if car.kind in ["bus", RoadKind.TRUCK] and not clearing:
 		if car.waiting_stop != null and (not is_instance_valid(car.waiting_stop) or car.waiting_stop not in world._features or (not car.turn.get("terminal", false) and (car.waiting_stop.road != car.road or car.waiting_stop.direction != car.direction or absf(car.waiting_stop.dock_offset - car.offset) > 3))):
 			car.dwell_remaining = 0
 			car.waiting_stop = null
@@ -410,7 +411,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			_forget_right_of_way(car)
 			car.refresh_visual()
 			return
-	if (car.stopped or (car.kind == RoadKind.TRUCK and car.loading_holds > 0)) and not clearing:
+	if car.stopped and not clearing:
 		car.speed = 0
 		_end_patience(car)
 		_forget_right_of_way(car)
@@ -465,7 +466,7 @@ func _advance(car: Node2D, delta: float) -> void:
 	var distance: float = car.speed * delta
 	if pedestrian_limit >= 0.0: distance = minf(distance, pedestrian_limit)
 	if ped_signal_limit >= 0.0: distance = minf(distance, ped_signal_limit)
-	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and car.turn.is_empty() else {}
+	var bus_stop: Dictionary = _next_bus_stop(car) if car.kind == "bus" and car.turn.is_empty() else (_next_warehouse(car) if car.kind == RoadKind.TRUCK and car.turn.is_empty() else {})
 	if not bus_stop.is_empty():
 		car.speed = minf(car.speed, sqrt(2 * Car.ACCEL * bus_stop.distance) + 8)
 		distance = minf(distance, bus_stop.distance)
@@ -571,7 +572,7 @@ func _advance(car: Node2D, delta: float) -> void:
 				car.position = old
 				car.rotation = old_angle
 				car.speed = 0
-	if car.kind == "bus":
+	if car.kind in ["bus", RoadKind.TRUCK]:
 		car.since_stop += old.distance_to(car.position)
 		if car.since_stop > 80: car.last_stop = null
 		if not bus_stop.is_empty() and car.turn.is_empty() and absf(car.offset - bus_stop.stop.dock_offset) < 0.1 and not clearing:
@@ -580,7 +581,9 @@ func _advance(car: Node2D, delta: float) -> void:
 			car.since_stop = 0
 			car.dwell_remaining = Car.STOP_SECONDS
 			car.speed = 0
-			if world.get("_helpers") != null: world._helpers.arrive_bus(car, bus_stop.stop)
+			if world.get("_helpers") != null:
+				if car.kind == RoadKind.TRUCK: world._helpers.arrive_truck(car, bus_stop.stop)
+				else: world._helpers.arrive_bus(car, bus_stop.stop)
 	var stalled := old.distance_to(car.position) < 0.001
 	car.waiting = stalled and not car.stopped
 	var previous_wait: float = car.wait_seconds
@@ -1074,10 +1077,18 @@ func terminal_for(road: int, direction: int):
 
 
 func _next_bus_stop(car: Node2D) -> Dictionary:
+	return _next_stop_in(car, _stops)
+
+
+func _next_warehouse(car: Node2D) -> Dictionary:
+	return _next_stop_in(car, _warehouses)
+
+
+func _next_stop_in(car: Node2D, list: Array) -> Dictionary:
 	var result: Dictionary = {}
 	var best := INF
 	var edge: Dictionary = world._roads.network.edges[car.edge]
-	for stop in _stops:
+	for stop in list:
 		if not is_instance_valid(stop) or stop not in world._features or stop == car.last_stop: continue
 		if stop.road != car.road or stop.direction != car.direction: continue
 		if stop.dock_offset < edge.start or stop.dock_offset > edge.end: continue
@@ -3213,6 +3224,8 @@ func adopt_network() -> void:
 		if feature.kind == "bus_terminal": feature.rebind([])
 	_stops = world._features.filter(func(feature): return feature.kind == "bus_stop")
 	for stop in _stops: stop.rebind([])
+	_warehouses = world._features.filter(func(feature): return feature.kind == "warehouse")
+	for warehouse in _warehouses: warehouse.rebind([])
 	var max_half := Car.HALF_LENGTH
 	for car in world._cars: max_half = maxf(max_half, car.body_half_length())
 	if max_half != _body_half:

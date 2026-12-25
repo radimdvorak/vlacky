@@ -39,7 +39,7 @@ func place_near(point: Vector2) -> bool:
 	if world._streams.footprint_wet(self, BOUNDS): return false
 	for feature in world._features:
 		if feature == world._feature_original: continue
-		if feature.kind in ["bus_terminal", "playground"] and feature.overlaps(self, BOUNDS): return false
+		if feature.kind in ["bus_terminal", "playground", "warehouse"] and feature.overlaps(self, BOUNDS): return false
 		if feature.kind == "bus_stop" and feature.road == road and feature.direction == direction and feature.position.distance_to(position) < 100: return false
 		if feature.is_house() and feature.HouseArt.bounds(feature.kind).grow(35).has_point(feature.to_local(position)): return false
 	return true
