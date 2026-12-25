@@ -324,6 +324,29 @@ func _free_drive_bus_controls() -> void:
 	view.set_mode(ViewMode.LANDSCAPE)
 	await _settle()
 	_check(not bus.free_drive and bus.waiting_stop == null and not _world._free_drive.doors_open, "Changing view closes bus doors and ends the visit")
+	bus.stopped = true
+	for seat in bus.seats:
+		if seat.load_item != null: continue
+		var rider := Main.Cargo.new()
+		rider.character_kind = "person"
+		seat.add_child(rider)
+		seat.load_item = rider
+		_world._cargo.append(rider)
+	view.view.sync()
+	await _settle()
+	var id := bus.get_instance_id()
+	var model: Node3D = view.view.models[id]
+	for i in bus.seats.size():
+		var seat = bus.seats[i]
+		var figure: Node3D = view.view.payloads[seat.load_item.get_instance_id()]
+		var local := model.to_local(figure.global_position)
+		_check(figure.visible and absf(local.y - 0.38) < 0.001 and absf(local.x - seat.position.x * WorldView.SCALE) < 0.001 and absf(local.z) < 0.001, "Bus passenger %d stays on its seat %s" % [i, local])
+	# From across the road: the platform shelter covers the bus on its own side.
+	view._yaw = PI
+	view._update_camera(0)
+	var screen := view.view.camera.unproject_position(model.to_global(Vector3(0, 0.9, 0))) * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
+	_tap(view.container.position + screen)
+	_check(view.mode == ViewMode.CAB and view.subject_id == id, "A landscape tap on the rendered bus selects its cab")
 
 
 ## Its own world: the car under the Chase camera drives a bridge over a stream.

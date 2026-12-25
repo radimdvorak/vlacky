@@ -1,6 +1,20 @@
 extends RefCounted
 const Main := preload("res://scripts/main.gd")
 const Support := preload("res://tests/test_support.gd")
+const State := preload("res://scripts/world_state.gd")
+const TRIANGLE_CEILINGS := [3000, 900, 250]
+## Lamp centres measured before the rounded models (brake pair, left blinkers,
+## right blinkers). Written out here, so editing LAMP_LOOKS cannot move them.
+const PLAIN_LAMPS := [
+	[Vector3(-0.58, 0.38, -0.17), Vector3(-0.58, 0.38, 0.17)],
+	[Vector3(0.55, 0.45, -0.245), Vector3(-0.55, 0.45, -0.245)],
+	[Vector3(0.55, 0.45, 0.245), Vector3(-0.55, 0.45, 0.245)],
+]
+const BUS_LOD_LAMPS := [
+	[Vector3(-0.58, 0.314, -0.1908), Vector3(-0.58, 0.314, 0.1908)],
+	[Vector3(0.56564, 0.3728, -0.265), Vector3(-0.55064, 0.3728, -0.265)],
+	[Vector3(0.56564, 0.3728, 0.265), Vector3(-0.55064, 0.3728, 0.265)],
+]
 
 
 static func run(t) -> void:
@@ -64,12 +78,8 @@ static func run(t) -> void:
 		if season == "spring": bare_top = top
 		var live: Node3D = view.models[bus.get_instance_id()]
 		var current: bool = live.get_child(0).mesh == view.model_lod.mesh("bus", bus.color, live.get_meta("lod_level")).mesh
-		t._check(current and top <= 1.0 and (top > bare_top) == (season == "winter"), "The live bus wears the roof of %s inside its envelope" % season)
-		for kind in ["bus", "truck"]:
-			var within := true
-			for lod in 3:
-				within = within and view.model_lod.mesh(kind, bus.color, lod).mesh.surface_get_array_index_len(0) / 3 <= [3000, 900, 250][lod]
-			t._check(within, "The %s keeps its triangle ceilings in %s" % [kind, season])
+		t._check(current and (top > bare_top) == (season == "winter"), "The live bus wears the roof of %s" % season)
+		for kind in ["bus", "truck"]: _long_vehicle_meshes(t, view, kind, season)
 		var builds: int = view.geometry_builds
 		world._traffic.step(1.0 / 60)
 		view.sync()
@@ -79,3 +89,63 @@ static func run(t) -> void:
 			await t.process_frame
 			await RenderingServer.frame_post_draw
 			t.root.get_texture().get_image().save_png(output.path_join("terminal-3d-%s.png" % season))
+	for kind in ["bus", "truck"]:
+		for lod_model in [false, true]:
+			var expected: Array = BUS_LOD_LAMPS if kind == "bus" and lod_model else PLAIN_LAMPS
+			t._check(_lamps_match(world.view_mode.view, kind, lod_model, expected), "The %s %s lamps keep their frozen positions" % ["LOD" if lod_model else "plain", kind])
+
+
+## Every level of a long road vehicle in the season the view shows.
+static func _long_vehicle_meshes(t, view, kind: String, season: String) -> void:
+	var color := Color("4f86b8")
+	var triangles := []
+	var single := true
+	var inside := true
+	var top := 1.0 if kind == "bus" else (0.92 if season == "winter" else 0.87)
+	for lod in 3:
+		var mesh: Mesh = view.model_lod.mesh(kind, color, lod).mesh
+		var box := mesh.get_aabb()
+		single = single and mesh.get_surface_count() == 1
+		triangles.append(mesh.surface_get_array_index_len(0) / 3)
+		inside = inside and box.position.x >= -0.595 and box.end.x <= 0.595 and box.position.z >= -0.265 and box.end.z <= 0.265 and box.end.y <= top
+	t._check(single, "Every %s level is a single surface in %s" % [kind, season])
+	t._check(triangles[0] > triangles[1] and triangles[1] > triangles[2] and triangles[0] <= TRIANGLE_CEILINGS[0] and triangles[1] <= TRIANGLE_CEILINGS[1] and triangles[2] <= TRIANGLE_CEILINGS[2], "The %s simplifies at each level within its ceilings in %s %s" % [kind, season, triangles])
+	t._check(inside, "Every %s level stays inside the vehicle envelope in %s" % [kind, season])
+	if season not in ["summer", "winter"]: return
+	# The look names of the live view, so a wrong season would also show here.
+	var look := "snow_vehicle" if season == "winter" else "vehicle"
+	var shared: Array = []
+	for paint in [color, Color("e6a543")]:
+		shared.append(view._recoloured(look, kind, paint, func(probe: Color) -> Node3D: return view._vehicle(_pose(kind, probe))))
+	var valid: bool = shared[0] != null and shared[1] != null
+	if valid:
+		var first: Array = shared[0].surface_get_arrays(0)
+		var second: Array = shared[1].surface_get_arrays(0)
+		valid = first[Mesh.ARRAY_VERTEX] == second[Mesh.ARRAY_VERTEX] and first[Mesh.ARRAY_COLOR] != second[Mesh.ARRAY_COLOR] and is_equal_approx(shared[0].get_aabb().end.y, view.model_lod.mesh(kind, color, 0).mesh.get_aabb().end.y)
+	t._check(valid, "The %s shares one recoloured template in %s" % [kind, season])
+
+
+static func _pose(kind: String, color: Color):
+	var pose := State.VehiclePose.new()
+	pose.kind = kind
+	pose.color = color
+	return pose
+
+
+## Lamp centres as the game builds them on a plain or a baked LOD model.
+static func _lamps_match(view, kind: String, lod_model: bool, expected: Array) -> bool:
+	var pose = _pose(kind, Color("4f86b8"))
+	pose.brake = true
+	var model: Node3D = view.model_lod.vehicle(kind, pose.color) if lod_model else view._vehicle(pose)
+	view.actors.road_lamps(view, model, pose)
+	var groups: Array = model.get_meta("lamp_groups")
+	var matches := groups.size() == expected.size()
+	for i in mini(groups.size(), expected.size()):
+		var lamps: Array = groups[i].get_children()
+		matches = matches and lamps.size() == expected[i].size()
+		for j in mini(lamps.size(), expected[i].size()):
+			var off: Vector3 = (lamps[j].position - expected[i][j]).abs()
+			matches = matches and maxf(off.x, maxf(off.y, off.z)) < 0.001
+	model.get_parent().remove_child(model)
+	model.queue_free()
+	return matches
