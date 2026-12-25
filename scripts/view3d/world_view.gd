@@ -1951,8 +1951,11 @@ func sync(delta := 0.0) -> void:
 				look.color = color
 				return _vehicle(look))
 			models[pose.id].set_meta("kind", pose.kind)
+			# A bus first shown at its stop already stands open.
+			if pose.doors_open: model_lod.set_bus_doors(models[pose.id], pose.color, 1.0)
 			_apply_subject()
 		if pose.kind in RoadKind.ALL: actors.road_lamps(self, models[pose.id], pose)
+		if pose.kind == "bus": _sync_bus_doors(models[pose.id], pose, delta)
 		var key: PoseKey = _pose_keys.get(pose.id)
 		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
 				and key.support_road == pose.support_road and key.support_offset == pose.support_offset:
@@ -2011,6 +2014,19 @@ func sync(delta := 0.0) -> void:
 		_sync_traffic_lights()
 		Probe.end()
 	Probe.end()
+
+
+## Seconds the bus doors take from shut to open.
+const DOOR_SECONDS := 0.45
+
+
+## Moves the doors of one bus towards its live state. A bus with shut (or fully
+## open) doors costs one comparison; a pause holds the leaves where they are.
+func _sync_bus_doors(model: Node3D, pose: State.VehiclePose, delta: float) -> void:
+	var progress: float = model.get_meta("door_progress", 0.0)
+	var wanted := 1.0 if pose.doors_open else 0.0
+	if progress == wanted or delta <= 0.0 or source.paused: return
+	model_lod.set_bus_doors(model, pose.color, move_toward(progress, wanted, delta / DOOR_SECONDS))
 
 
 ## Shows the live traffic light aspects (traffic_light_models.gd). Without

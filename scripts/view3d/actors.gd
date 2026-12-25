@@ -49,6 +49,23 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	return model
 
 
+## The bus body with an open doorway, and one of its two door leaves.
+func bus_open(renderer, color: Color, lod: int) -> Node3D:
+	return _bus_part(renderer, func(builder, model: Node3D) -> void: builder.build_bus_open(model, color, lod))
+
+
+func bus_door_leaf(renderer, color: Color, lod: int, leaf_side: float) -> Node3D:
+	return _bus_part(renderer, func(builder, model: Node3D) -> void: builder.build_bus_door_leaf(model, color, lod, leaf_side))
+
+
+func _bus_part(renderer, build: Callable) -> Node3D:
+	view = renderer
+	var model := Node3D.new()
+	view.vehicle_root.add_child(model)
+	build.call(RoadVehicleModels.new(view), model)
+	return model
+
+
 ## Deck top of the flatbed truck (road_vehicle_models.gd builds the truck
 ## itself): a low wooden deck behind the cab leaves both live Cargo models
 ## readable from the chase camera.

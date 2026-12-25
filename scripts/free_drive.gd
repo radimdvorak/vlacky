@@ -81,7 +81,7 @@ func start(for_car: Node2D) -> bool:
 	if active or for_car == null or not is_instance_valid(for_car): return false
 	if for_car.kind not in RoadKind.ALL: return false
 	car = for_car
-	doors_open = false
+	_show_doors(false)
 	bus = car.kind == "bus"
 	long_body = car.kind in RoadKind.LONG
 	crossings.long_body = long_body
@@ -166,7 +166,7 @@ func stop(return_to_road := false) -> bool:
 	support = null
 	crossings.reset()
 	if driven == null or not is_instance_valid(driven):
-		doors_open = false
+		_show_doors(false)
 		car = null
 		return true
 	if bus: _close_doors()
@@ -232,7 +232,7 @@ func step(delta: float) -> void:
 	if not active or delta <= 0.0: return
 	if car == null or not is_instance_valid(car):
 		active = false
-		doors_open = false
+		_show_doors(false)
 		car = null
 		return
 	delta = minf(delta, MAX_STEP)
@@ -564,7 +564,7 @@ func toggle_doors() -> bool:
 		return true
 	if drive_speed != 0.0 or car.speed != 0.0 or gas_held: return false
 	if not obstacles.pose_clear(car.position, car.rotation, support, obstacles.crossing_rails, true): return false
-	doors_open = true
+	_show_doors(true)
 	_reverse_armed = false
 	car.waiting_stop = platform()
 	if car.waiting_stop != null:
@@ -579,7 +579,13 @@ func toggle_doors() -> bool:
 func _close_doors() -> void:
 	world._helpers.cancel_bus_visit(car)
 	car.waiting_stop = null
-	doors_open = false
+	_show_doors(false)
+
+
+## The door state and its copy on the car, which the views read.
+func _show_doors(open: bool) -> void:
+	doors_open = open
+	if is_instance_valid(car): car.manual_doors_open = open
 
 
 ## Longitudinal control. Brake wins over gas. Holding the brake from forward

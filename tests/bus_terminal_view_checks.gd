@@ -77,9 +77,13 @@ static func run(t) -> void:
 		var top: float = view.model_lod.mesh("bus", bus.color, 0).mesh.get_aabb().end.y
 		if season == "spring": bare_top = top
 		var live: Node3D = view.models[bus.get_instance_id()]
-		var current: bool = live.get_child(0).mesh == view.model_lod.mesh("bus", bus.color, live.get_meta("lod_level")).mesh
+		# The bus waits at its terminal, so it stands open in every season.
+		var level: int = live.get_meta("lod_level")
+		var worn: Dictionary = view.model_lod.bus_open_mesh(bus.color, level) if level < 2 else view.model_lod.mesh("bus", bus.color, 2)
+		var current: bool = live.get_child(0).mesh == worn.mesh and live.get_meta("door_progress", 0.0) == 1.0
 		t._check(current and (top > bare_top) == (season == "winter"), "The live bus wears the roof of %s" % season)
 		for kind in ["bus", "truck"]: _long_vehicle_meshes(t, view, kind, season)
+		if season in ["summer", "winter"]: _door_meshes(t, view, season)
 		var builds: int = view.geometry_builds
 		world._traffic.step(1.0 / 60)
 		view.sync()
@@ -89,6 +93,8 @@ static func run(t) -> void:
 			await t.process_frame
 			await RenderingServer.frame_post_draw
 			t.root.get_texture().get_image().save_png(output.path_join("terminal-3d-%s.png" % season))
+	_live_doors(t, world, bus)
+	_plain_doors(t, world.view_mode.view)
 	for kind in ["bus", "truck"]:
 		for lod_model in [false, true]:
 			var expected: Array = BUS_LOD_LAMPS if kind == "bus" and lod_model else PLAIN_LAMPS
@@ -123,6 +129,88 @@ static func _long_vehicle_meshes(t, view, kind: String, season: String) -> void:
 		var second: Array = shared[1].surface_get_arrays(0)
 		valid = first[Mesh.ARRAY_VERTEX] == second[Mesh.ARRAY_VERTEX] and first[Mesh.ARRAY_COLOR] != second[Mesh.ARRAY_COLOR] and is_equal_approx(shared[0].get_aabb().end.y, view.model_lod.mesh(kind, color, 0).mesh.get_aabb().end.y)
 	t._check(valid, "The %s shares one recoloured template in %s" % [kind, season])
+
+
+## The open body and the door leaves: one surface each, recoloured templates,
+## the body within the ceilings of the closed bus.
+static func _door_meshes(t, view, season: String) -> void:
+	var color := Color("4f86b8")
+	var single := true
+	var valid := true
+	var triangles := []
+	for lod in 2:
+		var parts := [view.model_lod.bus_open_mesh(color, lod).mesh]
+		var builds := [func(probe: Color) -> Node3D: return view.actors.bus_open(view, probe, lod)]
+		for side in [-1.0, 1.0]:
+			parts.append(view.model_lod.bus_door_leaf_mesh(color, lod, side).mesh)
+			builds.append(func(probe: Color) -> Node3D: return view.actors.bus_door_leaf(view, probe, lod, side))
+		for i in parts.size():
+			single = single and parts[i].get_surface_count() == 1
+			triangles.append(parts[i].surface_get_array_index_len(0) / 3)
+			valid = valid and view._recoloured("test_door_%s_%d_%d" % [season, lod, i], "bus", color, builds[i]) != null
+	t._check(single and valid, "Open bus parts are single recoloured surfaces in %s" % season)
+	t._check(triangles[0] <= TRIANGLE_CEILINGS[0] and triangles[3] <= TRIANGLE_CEILINGS[1] and maxi(triangles[1], triangles[2]) <= 120 and maxi(triangles[4], triangles[5]) <= 45, "Open bus parts stay lean in %s %s" % [season, triangles])
+	var closed: float = view.model_lod.mesh("bus", color, 0).mesh.get_aabb().end.y
+	t._check(is_equal_approx(view.model_lod.bus_open_mesh(color, 0).mesh.get_aabb().end.y, closed), "The open bus keeps its roof in %s" % season)
+
+
+## The doors of the bus waiting at the terminal, stepped by hand.
+static func _live_doors(t, world, bus) -> void:
+	var view = world.view_mode.view
+	var model: Node3D = view.models[bus.get_instance_id()]
+	var body: MeshInstance3D = model.get_child(0)
+	var aim: Vector3 = model.global_position + Vector3(0, 0.45, 0)
+	var builds: int = view.geometry_builds
+	view.camera.look_at_from_position(aim + Vector3(1.5, 0.8, 2.0), aim)
+	view.model_lod.update(720.0, true)
+	view.sync(1.0)
+	var leaves: Array = model.get_meta("door_leaves", [])
+	var closed: Mesh = view.model_lod.mesh("bus", bus.color, 0).mesh
+	var open: Mesh = view.model_lod.bus_open_mesh(bus.color, 0).mesh
+	t._check(bus.doors_open() and view.pose_for(bus.get_instance_id()).doors_open and body.mesh == open and leaves.size() == 2, "A bus waiting at the terminal shows its open doorway")
+	if leaves.size() != 2: return
+	t._check(leaves.all(func(leaf): return leaf.visible and leaf.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		and leaves[0].position.is_equal_approx(Vector3(-0.105, 0, 0.018)) and leaves[1].position.is_equal_approx(Vector3(0.105, 0, 0.018)), "Both leaves stand apart beside the doorway without shadows")
+	# Far away the plain bus is enough; the doors come back with the distance.
+	view.camera.look_at_from_position(aim + Vector3(30, 20, 30), aim)
+	view.model_lod.update(720.0, true)
+	t._check(model.get_meta("lod_level") == 2 and body.mesh == view.model_lod.mesh("bus", bus.color, 2).mesh and leaves.all(func(leaf): return not leaf.visible), "The far open bus is the closed one-mesh model")
+	view.camera.look_at_from_position(aim + Vector3(1.5, 0.8, 2.0), aim)
+	view.model_lod.update(720.0, true)
+	t._check(body.mesh == open and leaves.all(func(leaf): return leaf.visible), "The doors return with the near level")
+	var dwell: float = bus.dwell_remaining
+	bus.dwell_remaining = 0.0
+	view.sync(0.2)
+	var part: float = model.get_meta("door_progress")
+	t._check(part > 0.4 and part < 0.7 and body.mesh == open and leaves[1].position.x > 0.0 and leaves[1].position.x < 0.105, "The doors close gradually")
+	world.set_simulation_paused(true)
+	view.sync(1.0)
+	t._check(model.get_meta("door_progress") == part, "A pause holds the doors")
+	world.set_simulation_paused(false)
+	view.sync(1.0)
+	t._check(body.mesh == closed and leaves.all(func(leaf): return not leaf.visible), "The closed bus is one plain mesh again")
+	bus.dwell_remaining = dwell
+	view.sync(1.0)
+	t._check(body.mesh == open and model.get_meta("door_leaves") == leaves and view.geometry_builds == builds, "Opening again reuses the leaves without rebuilding the scene")
+	world.view_mode._update_camera(0)
+
+
+## Doors on a model without LOD levels, and none built before the first opening.
+static func _plain_doors(t, view) -> void:
+	var fresh := Color("7a5ab8")
+	var lod_model: Node3D = view.model_lod.vehicle("bus", fresh)
+	var early: bool = view.model_lod.templates.keys().any(func(key): return key[0] in ["bus_open", "bus_door"] and fresh in key)
+	t._check(not early and lod_model.get_child_count() == 1, "A bus that never opened has no door parts")
+	var plain: Node3D = view._shared_model(view.vehicle_root, "snow_vehicle" if view.season == "winter" else "vehicle", "bus", fresh, func(probe: Color) -> Node3D: return view._vehicle(_pose("bus", probe)))
+	var body: MeshInstance3D = plain.get_child(0)
+	var closed := body.mesh
+	view.model_lod.set_bus_doors(plain, fresh, 1.0)
+	var opened: bool = body.mesh == view.model_lod.bus_open_mesh(fresh, 0).mesh and plain.get_child_count() == 3
+	view.model_lod.set_bus_doors(plain, fresh, 0.0)
+	t._check(opened and body.mesh == closed and not plain.get_child(1).visible and not plain.get_child(2).visible, "Doors also work on a bus without LOD models")
+	for model in [lod_model, plain]:
+		model.get_parent().remove_child(model)
+		model.queue_free()
 
 
 static func _pose(kind: String, color: Color):

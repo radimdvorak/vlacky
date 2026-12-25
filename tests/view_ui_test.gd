@@ -314,6 +314,10 @@ func _free_drive_bus_controls() -> void:
 	await process_frame
 	await process_frame
 	_check(_world._free_drive.doors_open and hud._door_button.opened and bus.waiting_stop != null, "A door tap starts the platform visit")
+	view.view.sync(1.0)
+	var door_model: Node3D = view.view.models[bus.get_instance_id()]
+	var leaves: Array = door_model.get_meta("door_leaves", [])
+	_check(bus.manual_doors_open and door_model.get_meta("door_progress", 0.0) == 1.0 and leaves.size() == 2, "The door button opens the 3D doors")
 	for width in [360, 640, 1280]:
 		hud.layout(Vector2(width, 420), 1.0, 12.0)
 		var fits := Rect2(0, 0, width, 408).encloses(hud.door_rect)
@@ -324,6 +328,19 @@ func _free_drive_bus_controls() -> void:
 	view.set_mode(ViewMode.LANDSCAPE)
 	await _settle()
 	_check(not bus.free_drive and bus.waiting_stop == null and not _world._free_drive.doors_open, "Changing view closes bus doors and ends the visit")
+	view.view.sync(1.0)
+	_check(not bus.manual_doors_open and door_model.get_meta("door_progress") == 0.0 and leaves.all(func(leaf): return not leaf.visible), "Ending Free Drive shuts the 3D doors")
+	# The button alone, away from any platform: open, then shut.
+	_check(_world.request_free_drive_start(bus.get_instance_id()), "The bus can be driven again")
+	bus.position = Vector2(690, 520)
+	_check(_world.request_bus_doors() and bus.manual_doors_open, "The doors open away from a platform")
+	view.view.sync(1.0)
+	var opened: bool = door_model.get_meta("door_progress") == 1.0
+	_check(_world.request_bus_doors() and not bus.manual_doors_open, "The second press shuts them")
+	view.view.sync(1.0)
+	_check(opened and door_model.get_meta("door_progress") == 0.0, "The 3D doors follow both presses")
+	_world.request_free_drive_stop()
+	await _settle()
 	bus.stopped = true
 	for seat in bus.seats:
 		if seat.load_item != null: continue

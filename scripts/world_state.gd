@@ -204,6 +204,8 @@ class VehiclePose extends RefCounted:
 	## Road vehicles: brake lights on and the blinker lit now (-1 left, 1 right).
 	var brake := false
 	var blinker := 0
+	## Bus: the platform doors stand open (live, never in the 3D rebuild signature).
+	var doors_open := false
 
 
 class BoatPose extends RefCounted:
@@ -464,6 +466,7 @@ func read_vehicles_run() -> Array[VehiclePose]:
 			pose.support_offset = car.support_offset
 		pose.brake = car.braking()
 		pose.blinker = car.blinker_lit()
+		pose.doors_open = car.doors_open()
 		result.append(pose)
 	return result
 

@@ -93,6 +93,9 @@ var auto_parked := false
 ## the brake lights while `free_drive` holds.
 var free_drive := false
 var free_braking := false
+## Doors the child opened in Free Drive (never saved, not in Undo). FreeDrive
+## keeps it in step with its own `doors_open`.
+var manual_doors_open := false
 ## Road pose saved when Free Drive started (or left the car in the meadow);
 ## empty for a car that never free-drove. Never saved itself.
 var last_road_state: Dictionary = {}
@@ -222,6 +225,7 @@ func restore_motion(state: Dictionary) -> void:
 	crossing_retreat = false
 	free_drive = false
 	free_braking = false
+	manual_doors_open = false
 	last_road_state = {}
 	support_road = state.get("support_road", -1)
 	support_offset = state.get("support_offset", 0.0)
@@ -305,6 +309,14 @@ const BLINK_ON := 0.55
 func braking() -> bool:
 	if free_drive: return free_braking
 	return (stopped or waiting or dwell_remaining > 0 or junction_held) and parked_lot == null
+
+
+## Whether the bus doors stand open for the views: at a stop or while a figure
+## boards; in Free Drive the child's door button decides.
+func doors_open() -> bool:
+	if kind != "bus": return false
+	if free_drive: return manual_doors_open
+	return dwell_remaining > 0.0 or loading_holds > 0
 
 
 ## Side whose blinker is lit at this moment (-1 left, 1 right, 0 none). Blinks

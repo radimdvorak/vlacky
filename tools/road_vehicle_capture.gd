@@ -11,6 +11,10 @@ extends SceneTree
 ## all four seasons in 2D and 3D and the vehicles in real surroundings, built
 ## with the game's own tools, and writes stage2_summary.json:
 ##   godot --path . --script res://tools/road_vehicle_capture.gd -- --phase=stage2 --out=C:/temp/vlacky-road-veh-stage2
+## --phase=bus_doors captures the plug-sliding bus doors at a real stop, in
+## winter, in Free Drive and at the reduced levels, and writes
+## door_summary.json:
+##   godot --path . --script res://tools/road_vehicle_capture.gd -- --phase=bus_doors --out=%TEMP%/vlacky-bus-doors
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const State := preload("res://scripts/world_state.gd")
@@ -58,8 +62,8 @@ func _run() -> void:
 	_out = _argument("--out")
 	_phase = _argument("--phase", "before")
 	_kind = _argument("--kind", "both")
-	if DisplayServer.get_name() == "headless" or _out.is_empty() or _phase not in ["before", "after", "stage2"] or _kind not in ["both", "truck", "bus"]:
-		push_error("A real window, --out=<dir>, --phase=before|after|stage2 and --kind=both|truck|bus are required.")
+	if DisplayServer.get_name() == "headless" or _out.is_empty() or _phase not in ["before", "after", "stage2", "bus_doors"] or _kind not in ["both", "truck", "bus"]:
+		push_error("A real window, --out=<dir>, --phase=before|after|stage2|bus_doors and --kind=both|truck|bus are required.")
 		quit(1)
 		return
 	if DirAccess.make_dir_recursive_absolute(_out) != OK:
@@ -77,6 +81,12 @@ func _run() -> void:
 	_world._set_weather("clear")
 	_world._set_season("summer")
 	_world._roads.replace([PackedVector2Array([Vector2(80, 600), Vector2(1420, 600)])])
+	if _phase == "bus_doors":
+		await _bus_doors()
+		if is_instance_valid(_world): await Support.dispose_world(self, _world)
+		await process_frame
+		quit(1 if _failed else 0)
+		return
 	_world.hide()
 	_viewport = SubViewport.new()
 	_viewport.size = SIZE
@@ -611,3 +621,221 @@ func _surroundings(summary: Dictionary) -> void:
 	if lit.truck != 5 or lit.bus != 5:
 		push_error("The evening picture does not show brake lamps and blinkers: %s" % lit)
 		_failed = true
+
+
+# --- Bus doors ---------------------------------------------------------------
+
+const DOOR_VIEWS := {"": Vector3(1.05, 0.6, 1.6), "_side": Vector3(0.0, 0.25, 1.95)}
+
+
+func _expect(ok: bool, message: String) -> void:
+	if ok: return
+	push_error(message)
+	_failed = true
+
+
+## The game's own 3D picture from a fixed camera. The controller stands still,
+## so the doors keep the progress set by the caller.
+func _door_image(at: Vector2, offset: Vector3, fov := 42.0) -> Image:
+	var mode = _world.view_mode
+	var aim: Vector3 = mode.View.point(at) + Vector3(0, 0.48, 0)
+	mode.view.camera.fov = fov
+	mode.view.camera.near = 0.05
+	mode.view.camera.global_position = aim + offset
+	mode.view.camera.look_at(aim, Vector3.UP)
+	await _frames(3)
+	return mode.viewport.get_texture().get_image()
+
+
+## Moves the doors by `seconds` of the view's time.
+func _door_step(seconds: float) -> void:
+	_world.view_mode.view.sync(seconds)
+
+
+func _door_state(model: Node3D) -> Dictionary:
+	var leaves: Array = model.get_meta("door_leaves", [])
+	var rows: Array = []
+	for leaf in leaves: rows.append({"position": [leaf.position.x, leaf.position.y, leaf.position.z], "visible": leaf.visible, "cast_shadow_off": leaf.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "triangles": _triangles(leaf.mesh)})
+	return {"progress": model.get_meta("door_progress", 0.0), "lod": model.get_meta("lod_level"), "body_triangles": _triangles(model.get_child(0).mesh), "leaves": rows}
+
+
+func _door_metrics(view) -> Dictionary:
+	var result := {}
+	var season: String = view.season
+	for look in ["summer", "winter"]:
+		view.season = look
+		var rows := {"closed": [], "open": [], "leaf_rear": [], "leaf_front": []}
+		for lod in 3: rows.closed.append(_part(view.model_lod.mesh("bus", BUS_C1, lod).mesh))
+		for lod in 2:
+			rows.open.append(_part(view.model_lod.bus_open_mesh(BUS_C1, lod).mesh))
+			rows.leaf_rear.append(_part(view.model_lod.bus_door_leaf_mesh(BUS_C1, lod, -1.0).mesh))
+			rows.leaf_front.append(_part(view.model_lod.bus_door_leaf_mesh(BUS_C1, lod, 1.0).mesh))
+			var name := "%s_lod%d" % [look, lod]
+			rows["recoloured_open_%d" % lod] = view._recoloured("capture_open_" + name, "bus", BUS_C1, func(c: Color): return view.actors.bus_open(view, c, lod)) != null
+			for side in [-1.0, 1.0]:
+				rows["recoloured_leaf_%d_%d" % [side, lod]] = view._recoloured("capture_leaf_%d_%s" % [side, name], "bus", BUS_C1, func(c: Color): return view.actors.bus_door_leaf(view, c, lod, side)) != null
+		for key in rows:
+			if rows[key] is bool: _expect(rows[key], "%s does not recolour in %s" % [key, look])
+			else:
+				for part in rows[key]: _expect(part.surfaces == 1, "%s has more surfaces in %s" % [key, look])
+		result[look] = rows
+	view.season = season
+	return result
+
+
+func _part(mesh: Mesh) -> Dictionary:
+	return {"triangles": _triangles(mesh), "surfaces": mesh.get_surface_count(), "aabb": _aabb(mesh.get_aabb())}
+
+
+func _bus_doors() -> void:
+	const FREE := {"grid": false, "magnet": false, "sidewalk": 0}
+	var summary := {"positions": {}}
+	_world = await Support.fresh_world(self, _world, true, true)
+	_world.automatic_updates_enabled = false
+	_world._soundscape.set_enabled(false)
+	_world._set_appearance("light")
+	_world._set_season("summer")
+	_world._set_weather("clear")
+	_world._set_evening(false)
+	_world.set_calendar_month(6)
+	await _stroke(Action.ROAD, [Vector2(120, 360), Vector2(1560, 360)], FREE)
+	await _stroke(Action.BUS_STOP, [Vector2(420, 410)])
+	_world._select_tool(Action.HAND)
+	_world._traffic.set_process(false)
+	_world._traffic.adopt_network()
+	var bus := _spawn(Action.BUS, Vector2(220, 373), BUS_C1)
+	bus.stopped = false
+	for i in 1500:
+		_world._traffic.step(1.0 / 60)
+		if bus.dwell_remaining > 0.0: break
+	var dwell: float = bus.dwell_remaining
+	_expect(bus.doors_open(), "The bus did not open at its stop.")
+	_world._helpers.cancel_bus_visit(bus)  # Both riders stay on board.
+	await _open_3d()
+	var mode = _world.view_mode
+	var view = mode.view
+	await create_timer(0.7).timeout
+	mode.set_process(false)
+	await _door_image(bus.global_position, Vector3(0.25, 0.75, 2.5))
+	view.model_lod.update(720.0, true)
+	_save(await _door_image(bus.global_position, Vector3(0.25, 0.75, 2.5)), "door_stop_open")
+	mode.set_process(true)
+	# Past the shelter nothing stands in front of the doors.
+	bus.dwell_remaining = 0.0
+	for i in 1500:
+		_world._traffic.step(1.0 / 60)
+		if bus.position.x > 700.0: break
+	bus.stopped = true
+	bus.speed = 0.0
+	await create_timer(0.7).timeout
+	mode.set_process(false)
+	# Leaves, body and state as a bus that has never opened.
+	view.models[bus.get_instance_id()].free()
+	view.models.erase(bus.get_instance_id())
+	view._pose_keys.erase(bus.get_instance_id())
+	view.sync()
+	var model: Node3D = view.models[bus.get_instance_id()]
+	var at: Vector2 = bus.global_position
+	var builds: int = view.geometry_builds
+	await _door_image(at, DOOR_VIEWS[""])
+	view.model_lod.update(720.0, true)
+	summary["never_opened_children"] = model.get_child_count()
+	_expect(model.get_meta("lod_level") == 0 and not model.has_meta("door_leaves"), "The closed bus is not the plain LOD 0 model.")
+	# The swap to the open body itself must not show: the leaves cover the doorway.
+	summary["swap_changed_share"] = {}
+	var began := Time.get_ticks_usec()
+	for lod in 2:
+		view.model_lod.bus_open_mesh(Color("7a5ab8"), lod)
+		for side in [-1.0, 1.0]: view.model_lod.bus_door_leaf_mesh(Color("7a5ab8"), lod, side)
+		summary["first_open_build_ms_lod%d" % lod] = (Time.get_ticks_usec() - began) / 1000.0
+		began = Time.get_ticks_usec()
+	for level in 2:
+		model.set_meta("lod_level", level)
+		view.model_lod.set_bus_doors(model, bus.color, 0.0)
+		var shut := await _door_image(at, DOOR_VIEWS[""])
+		view.model_lod.set_bus_doors(model, bus.color, 0.0001)
+		var swapped := await _door_image(at, DOOR_VIEWS[""])
+		var changed := 0
+		for y in SIZE.y:
+			for x in SIZE.x:
+				var a := shut.get_pixel(x, y)
+				var b := swapped.get_pixel(x, y)
+				if maxf(absf(a.r - b.r), maxf(absf(a.g - b.g), absf(a.b - b.b))) > 0.06: changed += 1
+		summary.swap_changed_share["lod%d" % level] = float(changed) / (SIZE.x * SIZE.y)
+	model.set_meta("lod_level", 0)
+	view.model_lod.set_bus_doors(model, bus.color, 0.0)
+	for stage in [["closed", 0.0], ["half", 0.5], ["open", 1.0]]:
+		bus.dwell_remaining = dwell if stage[1] > 0.0 else 0.0
+		if stage[1] > 0.0: _door_step(view.DOOR_SECONDS * 0.5)
+		for name in DOOR_VIEWS: _save(await _door_image(at, DOOR_VIEWS[name]), "door_" + stage[0] + name)
+		summary.positions[stage[0]] = _door_state(model)
+	# The whole travel close up, from the side and along the wall.
+	var sheet := Image.create_empty(320 * 6, 400 * 2, false, Image.FORMAT_RGB8)
+	for i in 12:
+		view.model_lod.set_bus_doors(model, bus.color, [0.0, 0.05, 0.12, 0.2, 0.25, 0.3, 0.4, 0.5, 0.6, 0.75, 0.9, 1.0][i])
+		var image := await _door_image(at, Vector3(0.75, 0.35, 1.2), 42.0)
+		image.convert(Image.FORMAT_RGB8)
+		image = image.get_region(Rect2i(380, 40, 512, 640))
+		image.resize(320, 400, Image.INTERPOLATE_LANCZOS)
+		sheet.blit_rect(image, Rect2i(0, 0, 320, 400), Vector2i(i % 6 * 320, i / 6 * 400))
+	_save(sheet, "door_sequence")
+	_save(await _door_image(at, Vector3(0.12, 0.12, 0.95)), "door_open_close_up")
+	# Reduced levels: the level forced close up, and as the game shows it.
+	for level in [1, 2]:
+		await _door_image(at, Vector3(1.0, 0.55, 1.0).normalized() * [9.0, 24.0][level - 1])
+		view.model_lod.update(720.0, true)
+		_expect(model.get_meta("lod_level") == level, "The open bus did not reach LOD %d." % level)
+		summary.positions["lod%d" % level] = _door_state(model)
+		_save(await _door_image(at, Vector3(1.0, 0.55, 1.0).normalized() * [9.0, 24.0][level - 1]), "door_lod%d_distance" % level)
+		_save(await _door_image(at, DOOR_VIEWS[""]), ["door_lod1_open", "door_lod2_closed"][level - 1])
+	summary["geometry_builds_delta"] = view.geometry_builds - builds
+	_expect(view.geometry_builds == builds, "Doors rebuilt the static scene.")
+	view.model_lod.update(720.0, true)
+	summary["lod0_again"] = _door_state(model)
+	bus.dwell_remaining = 0.0
+	_door_step(view.DOOR_SECONDS)
+	summary.positions["closed_again"] = _door_state(model)
+	_expect(model.get_child(0).mesh == view.model_lod.mesh("bus", bus.color, 0).mesh, "The closed bus did not get its plain mesh back.")
+	summary["levels"] = _door_metrics(view)
+	mode.set_process(true)
+	# Winter comes while the doors stand open.
+	bus.dwell_remaining = dwell
+	await create_timer(0.7).timeout
+	_world._set_season("winter")
+	for i in 1800:
+		await process_frame
+		if view.season == "winter" and not mode.preparing: break
+	await create_timer(0.5).timeout
+	mode.set_process(false)
+	model = view.models[bus.get_instance_id()]
+	await _door_image(at, DOOR_VIEWS[""])
+	view.model_lod.update(720.0, true)
+	summary["winter_live"] = _door_state(model)
+	_expect(model.get_meta("door_progress", 0.0) == 1.0 and model.get_child(0).mesh == view.model_lod.bus_open_mesh(bus.color, 0).mesh, "The winter bus is not open.")
+	_save(await _door_image(at, DOOR_VIEWS[""]), "door_winter_open")
+	_save(await _door_image(at, DOOR_VIEWS["_side"]), "door_winter_open_side")
+	mode.set_process(true)
+	_world._set_season("summer")
+	for i in 1800:
+		await process_frame
+		if view.season == "summer" and not mode.preparing: break
+	# Free Drive, as the child sees it: the chase camera and the door button.
+	bus.dwell_remaining = 0.0
+	_world.set_chase_camera(true)
+	mode.set_mode(mode.CAB, bus.get_instance_id())
+	await _frames(5)
+	_expect(_world.request_free_drive_start(bus.get_instance_id()), "Free Drive did not start.")
+	await create_timer(1.5).timeout
+	await _frames(2)
+	_save(root.get_texture().get_image(), "door_freedrive_closed")
+	_expect(_world.request_bus_doors(), "The door button did not open the bus.")
+	await create_timer(0.9).timeout
+	await _frames(2)
+	model = view.models[bus.get_instance_id()]
+	summary["free_drive_open"] = _door_state(model)
+	_expect(model.get_meta("door_progress", 0.0) == 1.0, "The Free Drive doors did not open.")
+	_save(root.get_texture().get_image(), "door_freedrive_open")
+	_world.request_free_drive_stop()
+	await create_timer(0.9).timeout
+	_expect(not bus.manual_doors_open, "Free Drive left the doors open.")
+	_write_summary(summary, "door_summary.json")

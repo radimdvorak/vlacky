@@ -318,12 +318,7 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 		return templates[key]
 	if kind in RoadKind.LONG:
 		if not templates.has(key):
-			var model: Node3D = view.actors.road_vehicle(view, {"kind": kind, "color": color}, lod)
-			view.pack_meshes(model)
-			var part: MeshInstance3D = model.get_child(0)
-			templates[key] = {"mesh": part.mesh, "material": part.material_override}
-			view.vehicle_root.remove_child(model)
-			model.queue_free()
+			templates[key] = _packed_template(view.actors.road_vehicle(view, {"kind": kind, "color": color}, lod))
 		return templates[key]
 	if not templates.has(key):
 		var base_key := [kind, lod]
@@ -346,6 +341,85 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 			result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		templates[key] = {"mesh": result, "material": atlas_material}
 	return templates[key]
+
+## Packs a road vehicle model into one shared mesh and drops the model.
+func _packed_template(model: Node3D) -> Dictionary:
+	view.pack_meshes(model)
+	var part: MeshInstance3D = model.get_child(0)
+	var template := {"mesh": part.mesh, "material": part.material_override}
+	view.vehicle_root.remove_child(model)
+	model.queue_free()
+	return template
+
+
+## The bus body with an open doorway. Built when a bus first opens its doors,
+## never while a world loads; the far level has no open variant.
+func bus_open_mesh(color: Color, lod: int) -> Dictionary:
+	lod = clampi(lod, 0, 1)
+	var key := ["bus_open", color, lod, _view_season() == "winter"]
+	if not templates.has(key): templates[key] = _packed_template(view.actors.bus_open(view, color, lod))
+	return templates[key]
+
+
+## One leaf of the bus door (-1 rear, +1 front), as lazy as the open body.
+func bus_door_leaf_mesh(color: Color, lod: int, leaf_side: float) -> Dictionary:
+	lod = clampi(lod, 0, 1)
+	var key := ["bus_door", leaf_side, color, lod]
+	if not templates.has(key): templates[key] = _packed_template(view.actors.bus_door_leaf(view, color, lod, leaf_side))
+	return templates[key]
+
+
+## Plug-sliding leaves: first out of the wall, then apart along it.
+const DOOR_OUT := 0.018
+const DOOR_SLIDE := 0.105
+
+
+static func bus_leaf_offset(leaf_side: float, progress: float) -> Vector3:
+	return Vector3(leaf_side * DOOR_SLIDE * smoothstep(0.18, 1.0, progress), 0.0, DOOR_OUT * smoothstep(0.0, 0.30, progress))
+
+
+## Shows the doors of a live bus at `progress` (0 closed, 1 open). A bus that
+## never opened them has no leaves, and a closed or far bus is its plain mesh.
+func set_bus_doors(model: Node3D, color: Color, progress: float) -> void:
+	model.set_meta("door_progress", progress)
+	model.set_meta("door_color", color)
+	_refresh_bus_doors(model)
+
+
+func _refresh_bus_doors(model: Node3D) -> void:
+	var progress: float = model.get_meta("door_progress", 0.0)
+	var level: int = model.get_meta("lod_level", 0)  # Without LOD models: always the full one.
+	var shown := level if progress > 0.0 and level < 2 else -1
+	var body: MeshInstance3D = model.get_child(0)
+	var color: Color = model.get_meta("door_color")
+	if shown >= 0 and not model.has_meta("door_leaves"):
+		model.set_meta("door_closed_mesh", body.mesh)  # The way back without LOD models.
+		var leaves: Array[MeshInstance3D] = []
+		for i in 2:
+			var leaf := MeshInstance3D.new()
+			leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			leaf.layers = body.layers  # Hidden from its own cab like the body.
+			model.add_child(leaf)
+			leaves.append(leaf)
+		model.set_meta("door_leaves", leaves)
+	var leaves: Array = model.get_meta("door_leaves", [])
+	if shown < 0:
+		if model.has_meta("lod_color"): _set_mesh(body, "bus", color, level)
+		elif not leaves.is_empty(): body.mesh = model.get_meta("door_closed_mesh")
+	elif int(model.get_meta("door_shown", -1)) != shown:
+		body.mesh = bus_open_mesh(color, shown).mesh
+	for i in leaves.size():
+		var leaf: MeshInstance3D = leaves[i]
+		var side := i * 2.0 - 1.0
+		leaf.visible = shown >= 0
+		if shown < 0: continue
+		if int(model.get_meta("door_shown", -1)) != shown:
+			var template := bus_door_leaf_mesh(color, shown, side)
+			leaf.mesh = template.mesh
+			leaf.material_override = template.material
+		leaf.position = bus_leaf_offset(side, progress)
+	model.set_meta("door_shown", shown)
+
 
 func _walk_on() -> bool:
 	return _walk_request_on("person_walk_request")
@@ -1159,7 +1233,8 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		_set_mesh(model.get_child(0), kind, model.get_meta("lod_color"), lod)
+		if model.get_meta("door_progress", 0.0) > 0.0: _refresh_bus_doors(model)
+		else: _set_mesh(model.get_child(0), kind, model.get_meta("lod_color"), lod)
 		if model.has_meta("glass"): model.get_meta("glass").visible = lod < 2
 
 ## The nearest point of the grove's box is so far that even its tallest tree stays below

@@ -17,6 +17,8 @@ extends RefCounted
 ## 1.0, wheels radius 0.11 at X +-0.371, Y 0.13, Z +-0.23, truck deck 0.48
 ## with both crate footprints clear above it and rails at most 0.57, bus
 ## floor 0.38 with seats at X +-0.24 behind open window bays.
+## The bus has a second body with an open doorway (`build_bus_open`) and two
+## separate door leaves, used only while its doors move or stand open.
 ## Triangle ceilings per vehicle, snow included: 3000 / 900 / 250 at LOD 0-2.
 ## LOD 1 keeps the silhouette, arches and glass with flat trim; LOD 2 has its
 ## own few-point bodies (`_truck_far`, `_bus_far`).
@@ -26,6 +28,8 @@ const AXLE_Y := 0.13
 const ARCH_RADIUS := 0.14
 ## Half width of the painted bodies; trim and hubcaps reach Z +-0.265.
 const HALF := 0.245
+## Inner face of the bus side walls.
+const INNER := 0.215
 ## Front of the painted bodies; the tail is at -NOSE.
 const NOSE := 0.565
 const FLOOR := 0.38
@@ -637,9 +641,18 @@ func _at(entry: Array) -> Array:
 ## (one surface, one draw call), so the passengers stay visible.
 func build_bus(parent: Node3D, color: Color, lod: int) -> void:
 	_lod = lod
-	if lod == 2:
-		_bus_far(parent, color)
-		return
+	if lod == 2: _bus_far(parent, color)
+	else: _bus_near(parent, color, false)
+
+
+## The same bus with a real doorway on the platform side instead of the closed
+## door; the leaves are separate models. Only LOD 0 and 1.
+func build_bus_open(parent: Node3D, color: Color, lod: int) -> void:
+	_lod = clampi(lod, 0, 1)
+	_bus_near(parent, color, true)
+
+
+func _bus_near(parent: Node3D, color: Color, open: bool) -> void:
 	var trim := color.darkened(0.25)
 	var corner := _quality([3, 2, 0])
 	# Riders are up to 0.58 tall on the 0.38 floor, so the roof stays above
@@ -664,9 +677,10 @@ func build_bus(parent: Node3D, color: Color, lod: int) -> void:
 		var row: Array = []
 		for bay in side: row.append(_offset(bay, 0.004) if _lod == 0 else bay)
 		holes.append(row)
+	if open: holes[1].append(_offset(_doorway(), JAMB_BEVEL))
 	_body(_rounded(profile, corner), HALF, _quality([4, 1, 0]), color, holes)
 	_running_gear(parent, trim)
-	_bus_cabin(bays)
+	_bus_cabin(bays, open)
 	var round_glass := _quality([3, 1, 0])
 	var foot := Vector3(NOSE, 0.520, 0)
 	var slope := (Vector3(0.527, 0.890, 0) - foot).normalized()
@@ -687,7 +701,8 @@ func build_bus(parent: Node3D, color: Color, lod: int) -> void:
 	path.append_array(_plan_corner(NOSE, 0.06, -1.0, 1.0, turns, false))
 	path.append([Vector2(-DOOR, HALF), Vector2(0, 1), 1.0])
 	_band(path, 0.440, [[0.0, -0.016], [0.008, -0.011], [0.008, 0.011], [0.0, 0.016]] if _lod == 0 else [[0.008, -0.014], [0.008, 0.014]], CREAM)
-	_bus_door(color, trim)
+	if open: _bus_entry(trim)
+	else: _bus_door(color, trim)
 	if _season_winter():
 		# The snow lies over the hatch; its top stays under the 1.0 envelope.
 		var snow := [
@@ -741,8 +756,7 @@ func _bus_far(parent: Node3D, color: Color) -> void:
 
 
 ## Bevelled window frames that run through the wall, and the inside of the cabin.
-func _bus_cabin(bays: Array) -> void:
-	const INNER := 0.215
+func _bus_cabin(bays: Array, open: bool) -> void:
 	const REAR := -0.492
 	const FRONT := 0.472
 	const CEILING := 0.890
@@ -750,13 +764,24 @@ func _bus_cabin(bays: Array) -> void:
 	for index in 2:
 		var side := index * 2.0 - 1.0
 		var origin := Vector3(0, 0, side * HALF)
-		if _lod == 0: _plate(_fill(room, bays[index]), Vector3(0, 0, side * INNER), Vector3.RIGHT, Vector3.UP, Vector3(0, 0, -side), CREAM)
+		var door: bool = open and side > 0.0
+		if _lod == 0: _plate(_fill(room, bays[index] + ([_doorway()] if door else [])), Vector3(0, 0, side * INNER), Vector3.RIGHT, Vector3.UP, Vector3(0, 0, -side), CREAM)
 		else:
 			# The parts of the inner wall that show: below the sills and between the bays.
 			var inner: float = bays[index][1][0].x
 			var u := Vector3(-side, 0, 0)
-			_mark(minf(-side * REAR, -side * FRONT), maxf(-side * REAR, -side * FRONT), FLOOR, 0.488, Vector3(0, 0, side * INNER), u, Vector3.UP, CREAM)
-			_mark(-inner, inner, 0.488, CEILING, Vector3(0, 0, side * INNER), u, Vector3.UP, CREAM)
+			var wall := Vector3(0, 0, side * INNER)
+			var ends := [minf(-side * REAR, -side * FRONT), maxf(-side * REAR, -side * FRONT)]
+			if door:
+				# The same parts, on both sides of the doorway and above it.
+				_mark(ends[0], -DOORWAY.x, FLOOR, 0.488, wall, u, Vector3.UP, CREAM)
+				_mark(DOORWAY.x, ends[1], FLOOR, 0.488, wall, u, Vector3.UP, CREAM)
+				_mark(-inner, -DOORWAY.x, 0.488, CEILING, wall, u, Vector3.UP, CREAM)
+				_mark(DOORWAY.x, inner, 0.488, CEILING, wall, u, Vector3.UP, CREAM)
+				_mark(-DOORWAY.x, DOORWAY.x, DOORWAY.z, CEILING, wall, u, Vector3.UP, CREAM)
+			else:
+				_mark(ends[0], ends[1], FLOOR, 0.488, wall, u, Vector3.UP, CREAM)
+				_mark(-inner, inner, 0.488, CEILING, wall, u, Vector3.UP, CREAM)
 		for bay in bays[index]:
 			var steps := [[0.012, -0.003], [0.008, 0.007], [0.0, 0.006], [0.0, INNER - HALF]] if _lod == 0 else [[0.010, 0.003], [0.0, 0.003], [0.0, INNER - HALF]]
 			var shape := _facing_side(bay, side)
@@ -793,3 +818,75 @@ func _bus_door(color: Color, trim: Color) -> void:
 	_soft_box(Vector3(0, 0.508, 0.2475), Vector3(0.007, 0.710, 0.007), 0.0, trim)
 	for x in [-0.018, 0.018]: _soft_box(Vector3(x, 0.400, 0.250), Vector3(0.010, 0.060, 0.012), 0.0, CREAM)
 	_soft_box(Vector3(0, 0.127, 0.246), Vector3(0.184, 0.022, 0.034), 0.008, CREAM)
+
+
+# --- Open bus doors -------------------------------------------------------
+
+## The doorway: half width, bottom and top. The leaves overlap its edge by about
+## a centimetre, so the swap from the closed bus shows no seam and a leaf
+## standing just off the wall does not let the light through at its side.
+const DOORWAY := Vector3(0.0745, 0.153, 0.866)
+const JAMB_BEVEL := 0.003
+## A leaf reaches this far behind the wall face (its front is the closed door).
+const LEAF_BACK := 0.006
+
+
+func _doorway() -> PackedVector2Array:
+	var foot := 0.014 if _lod == 0 else 0.0
+	return _outline([[-DOORWAY.x, DOORWAY.y, foot], [DOORWAY.x, DOORWAY.y, foot], [DOORWAY.x, DOORWAY.z, 0.040], [-DOORWAY.x, DOORWAY.z, 0.040]], 0.0, _quality([2, 1, 0]))
+
+
+## The doorway through the wall and the stepwell under the cabin floor: painted
+## jambs, a dark riser and a wooden step below the edge of the floor.
+func _bus_entry(trim: Color) -> void:
+	var origin := Vector3(0, 0, HALF)
+	var shape := _doorway()
+	var steps := [[JAMB_BEVEL, 0.0], [0.0, -0.004], [0.0, INNER - HALF]] if _lod == 0 else [[JAMB_BEVEL, 0.0], [0.0, INNER - HALF]]
+	var rows := _rings(shape, steps, origin, Vector3.RIGHT, Vector3.UP)
+	# The skin faces the middle of the doorway, like the window frames.
+	var last := rows.size() - 1
+	var middle: Vector3 = rows[last][shape.size() / 2]
+	_skin(rows, true, trim, last, Vector3(0, (DOORWAY.y + DOORWAY.z) * 0.5, middle.z) - middle)
+	_plate(_fill(_rect(-DOORWAY.x, DOORWAY.x, DOORWAY.y, FLOOR - 0.001, 0.0, 1), []), Vector3(0, 0, INNER), Vector3.RIGHT, Vector3.UP, Vector3.BACK, DARK)
+	if _lod == 1:
+		_mark(-DOORWAY.x, DOORWAY.x, 0.254, 0.270, Vector3(0, 0, INNER), Vector3.RIGHT, Vector3.UP, WOOD)
+		_mark(-0.100, 0.100, 0.116, 0.138, origin + Vector3(0, 0, 0.012), Vector3.RIGHT, Vector3.UP, CREAM)
+		return
+	for y in [0.262, FLOOR - 0.009]: _soft_box(Vector3(0, y, INNER + 0.009), Vector3(DOORWAY.x * 2.0, 0.016, 0.018), 0.0, WOOD)
+	_soft_box(Vector3(0, 0.127, 0.246), Vector3(0.184, 0.022, 0.034), 0.008, CREAM)
+
+
+## One door leaf (`leaf_side` -1 rear, +1 front), closed when it stands at the
+## bus origin. Its front repeats that half of `_bus_door`; it is a thin solid
+## slab with a plain inner face, so a leaf slid outward has no hollow back.
+func build_bus_door_leaf(parent: Node3D, color: Color, lod: int, leaf_side: float) -> void:
+	_lod = clampi(lod, 0, 1)
+	var trim := color.darkened(0.25)
+	var origin := Vector3(0, 0, HALF)
+	var side := signf(leaf_side)
+	# The edge at the middle stays at X 0 in every ring: there the leaves meet.
+	var corners := [[side * 0.0015, 0.150, 0.0], [side * 0.076, 0.150, 0.014], [side * 0.076, 0.866, 0.040], [side * 0.0015, 0.866, 0.0]]
+	if side < 0.0: corners.reverse()
+	var shape := _outline(corners, 0.0, _quality([2, 1, 0]))
+	var steps := [[0.0078, -LEAF_BACK], [0.0078, 0.0], [0.0035, 0.006], [-0.002, 0.0025]] if _lod == 0 else [[0.007, -LEAF_BACK], [0.007, 0.003]]
+	var rows := _rings(shape, steps, origin, Vector3.RIGHT, Vector3.UP)
+	for row in rows:
+		for i in row.size(): row[i].x = side * maxf(0.0, side * row[i].x)
+	_skin(rows, true, trim, 0, Vector3(shape[shape.size() / 2].x - side * 0.038, shape[shape.size() / 2].y - 0.508, 0))
+	var pane_origin := origin + Vector3(0, 0, 0.0025 if _lod == 0 else 0.006)
+	if _lod == 1: _leaf_face(rows[1], Vector3.BACK, trim)
+	_plate(_fill(_offset(shape, -0.002 if _lod == 0 else 0.0), []), pane_origin, Vector3.RIGHT, Vector3.UP, Vector3.BACK, color)
+	var middle := side * 0.040
+	_panel(_rect(middle - 0.023, middle + 0.023, 0.508, 0.838, 0.014 if _lod == 0 else 0.0, 1), pane_origin, Vector3.RIGHT, Vector3.UP, FRAME, GLASS, 0.007, 0.005)
+	if _lod == 1: _mark(minf(0.0, side * 0.004), maxf(0.0, side * 0.004), 0.153, 0.863, pane_origin, Vector3.RIGHT, Vector3.UP, trim)
+	else: _soft_box(Vector3(side * 0.018, 0.400, 0.250), Vector3(0.010, 0.060, 0.012), 0.0, CREAM)
+	_leaf_face(rows[0], Vector3.FORWARD, CREAM)
+	_plate(_fill(_rect(middle - 0.023, middle + 0.023, 0.508, 0.838, 0.0, 1), []), origin - Vector3(0, 0, LEAF_BACK + 0.0015), Vector3.RIGHT, Vector3.UP, Vector3.FORWARD, GLASS)
+	_flush(parent)
+
+
+## Closes a ring of the leaf with a flat face towards `normal`.
+func _leaf_face(row: PackedVector3Array, normal: Vector3, color: Color) -> void:
+	var flat := PackedVector2Array()
+	for point in row: flat.append(Vector2(point.x, point.y))
+	_plate(_fill(flat, []), Vector3(0, 0, row[0].z), Vector3.RIGHT, Vector3.UP, normal, color)
