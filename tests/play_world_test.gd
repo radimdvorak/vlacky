@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
+		_transit_journeys, _transit_interchange, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -2049,6 +2049,123 @@ func _bus_fingerprint_stability() -> void:
 	_walk_clock(walks, 0.5)
 	_check(int(walks._fail_count.get(id, 0)) == 1 and float(walks._retry.get(id, 0.0)) > 2.5, "Free Drive state wakes the figure once, without crashing")
 	_world.request_free_drive_stop(false)
+
+
+## Availability-only retry fingerprints: ordinary boarding or alighting at a
+## partially-empty bus stop does not reset a backed-off figure's retry timer,
+## while a full station platform freeing a spot wakes a backed-off trip figure
+## immediately without any walkway edit.
+func _fingerprint_availability() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._walks.set_process(false)
+	_tool(Action.ROAD)
+	_stroke([Vector2(200, 260), Vector2(1000, 260)])
+	_tool(Action.BUS_STOP)
+	_stroke([Vector2(500, 210)])
+	var stop = _world._features.filter(func(f): return f.kind == "bus_stop")[0]
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(1050, 620)])
+	var person = _walker_at(Vector2(260, 620))
+	person.wish = "playground"
+	var walks = _world._walks
+	_world._walkways.paths.append(PackedVector2Array([person.global_position, person.global_position + Vector2(200, 0)]))
+	_world._walkways.refresh()
+	var id: int = person.get_instance_id()
+	_walk_clock(walks, 4.0)
+	_check(int(walks._fail_count.get(id, 0)) == 1, "Playground figure fails once and enters backoff")
+	var bystander := Main.Cargo.new()
+	bystander.character_kind = "person"
+	stop.add_child(bystander)
+	bystander.place(stop, stop.helper_spots()[0], false)
+	_world._cargo.append(bystander)
+	_check(_world._helpers.free_spot(stop) != null, "Bus stop remains partially empty with a passenger present")
+	var retry_before := float(walks._retry.get(id, 0.0))
+	_walk_clock(walks, 0.5)
+	_check(int(walks._fail_count.get(id, 0)) == 1 and is_equal_approx(float(walks._retry.get(id, 0.0)), retry_before - 0.5), "A passenger arriving at a partially-empty bus stop does not reset backoff")
+	retry_before = float(walks._retry.get(id, 0.0))
+	bystander.place(_world._cargo_layer, _world._cargo_layer.to_local(Vector2(520, 120)), false)
+	_walk_clock(walks, 0.5)
+	_check(int(walks._fail_count.get(id, 0)) == 1 and is_equal_approx(float(walks._retry.get(id, 0.0)), retry_before - 0.5), "A passenger leaving a partially-empty bus stop does not reset backoff")
+
+	# Full station platform freeing a spot wakes a backed-off trip figure.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._walks.set_process(false)
+	walks = _world._walks
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 480), Vector2(1000, 480)])
+	_tool(Action.STATION)
+	_stroke([Vector2(360, 380)])
+	_tool(Action.STATION)
+	_stroke([Vector2(760, 380)])
+	var dest_station = _world._stations[1]
+	dest_station.flag = 1
+	var fillers: Array = []
+	while true:
+		var free_pt = _world._helpers.free_spot(dest_station)
+		if free_pt == null or fillers.size() >= 64: break
+		var filler := Main.Cargo.new()
+		filler.character_kind = "person"
+		dest_station.add_child(filler)
+		filler.place(dest_station, free_pt, false)
+		_world._cargo.append(filler)
+		fillers.append(filler)
+	_check(_world._helpers.free_spot(dest_station) == null, "Target station platform is completely full")
+	var tripper = _walker_at(Vector2(360, 560))
+	tripper.wish = "trip1"
+	tripper.trip_to = dest_station
+	_world._walkways.paths.append(PackedVector2Array([tripper.global_position, dest_station.to_global(dest_station.helper_spots()[0])]))
+	_world._walkways.refresh()
+	var tid: int = tripper.get_instance_id()
+	_walk_clock(walks, 8.5)
+	_check(int(walks._fail_count.get(tid, 0)) == 1 and float(walks._retry.get(tid, 0.0)) > 0.0, "Trip figure fails once while target station is full")
+	var removed = fillers.pop_back()
+	removed.place(_world._cargo_layer, _world._cargo_layer.to_local(Vector2(900, 560)), false)
+	_check(_world._helpers.free_spot(dest_station) != null, "Freeing one occupant makes a spot available on the station platform")
+	_walk_clock(walks, 0.5)
+	_check(walks._walkers.has(tripper) and int(walks._fail_count.get(tid, 0)) == 0, "Freeing a spot on a full station platform wakes the backed-off trip figure at once")
+
+
+## Non-vacuous I2 regression: a nested planning call for figure B (different
+## parent, reach and obstacle exclusion) inside figure A's active session
+## keeps figure A's approach cache isolated and yields exact results for both.
+func _session_isolation() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._walks.set_process(false)
+	_stroke([Vector2(200, 400), Vector2(1000, 400)])
+	_tool(Action.STATION)
+	_stroke([Vector2(500, 300)])
+	var station = _world._stations[0]
+	var spot_local: Vector2 = station.helper_spots()[0]
+	var fig_a := Main.Cargo.new()
+	fig_a.character_kind = "person"
+	station.add_child(fig_a)
+	fig_a.place(station, spot_local, false)
+	_world._cargo.append(fig_a)
+	var fig_b = _walker_at(fig_a.global_position)
+	var target: Vector2 = fig_a.global_position + Vector2(96, 0)
+	_check(station.bounds_rect().has_point(station.to_local(target)) or fig_a.global_position.distance_to(target) > 48.0, "Probe point lies beyond REACH_START within platform reach")
+	var walks = _world._walks
+	walks._begin_session_for(fig_a.get_instance_id())
+	var a_approaches: Dictionary = walks._session["approaches"]
+	var a_clear: bool = walks._cached_approach(fig_a.global_position, target, fig_a, a_approaches, null)
+	_check(a_clear, "Figure A on the station platform clears the platform-reach approach")
+	# Nested session for figure B at the same coordinates, standing on cargo_layer.
+	walks._begin_session_for(fig_b.get_instance_id())
+	var b_approaches: Dictionary = walks._session["approaches"]
+	_check(b_approaches.is_empty(), "Nested session for figure B starts with an empty approach cache")
+	var b_clear: bool = walks._cached_approach(fig_a.global_position, target, fig_b, b_approaches, null)
+	_check(not b_clear, "Figure B on the cargo layer is blocked across the station at the same coordinates")
+	walks._end_session_for(fig_b.get_instance_id())
+	# Also verify nested start()/plan_transit() for figure B preserves A's session.
+	walks.plan_transit(fig_b, "playground")
+	walks.start(fig_b)
+	_check(int(walks._session.get("item_id", 0)) == fig_a.get_instance_id(), "Figure A's active session is restored after nested calls for figure B")
+	_check(walks._session["approaches"] == a_approaches and walks._cached_approach(fig_a.global_position, target, fig_a, walks._session["approaches"], null), "Figure A's cached clear verdict stays isolated and intact")
+	walks._end_session_for(fig_a.get_instance_id())
+	_check(walks._session.is_empty(), "Session stack is clean after closing figure A's session")
 
 
 ## A figure that arrived at a hub mid-journey (the arrived flag is also set

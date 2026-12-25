@@ -37,6 +37,7 @@ const END_JOIN_BEND := 0.2
 ## A spatial hash of the drawn segments, so vegetation and the finger snap do not
 ## walk every footpath in the world.
 const BUCKET := 64.0
+const ROUTE_NODE_CELL := 128.0
 const EPSILON := 0.00001
 var world
 var model := preload("res://scripts/world_state.gd").new()
@@ -76,6 +77,7 @@ var graph_cuts := 0
 var graph_intersection_checks := 0
 var _nodes := PackedVector2Array()
 var _node_grid: Dictionary = {}
+var _route_node_buckets: Dictionary = {}
 var _links: Array = []
 var _components := PackedInt32Array()
 ## Segment geometry and its spatial hash, shared by the graph, the T snap and the
@@ -702,6 +704,7 @@ func _build_graph() -> void:
 	_ensure_index()
 	_nodes = PackedVector2Array()
 	_node_grid.clear()
+	_route_node_buckets.clear()
 	_links = []
 	var segment_count := _segment_paths.size()
 	var cuts: Array = []
@@ -920,6 +923,11 @@ func _build_graph() -> void:
 				_components[neighbour] = component
 				pending_nodes.append(neighbour)
 		component += 1
+	for i in _nodes.size():
+		var at := _nodes[i]
+		var cell := Vector2i(floori(at.x / ROUTE_NODE_CELL), floori(at.y / ROUTE_NODE_CELL))
+		if not _route_node_buckets.has(cell): _route_node_buckets[cell] = PackedInt32Array()
+		_route_node_buckets[cell].append(i)
 	graph_version += 1
 
 
@@ -987,12 +995,30 @@ func _connect(a: int, b: int) -> void:
 	if a not in _links[b]: _links[b].append(a)
 
 
+## All graph node indices whose bucket can overlap the circle `(point, reach)`.
+func _nodes_near_buckets(point: Vector2, reach: float) -> PackedInt32Array:
+	if reach < 0.0 or _nodes.is_empty(): return PackedInt32Array()
+	var low := Vector2i(floori((point.x - reach) / ROUTE_NODE_CELL), floori((point.y - reach) / ROUTE_NODE_CELL))
+	var high := Vector2i(floori((point.x + reach) / ROUTE_NODE_CELL), floori((point.y + reach) / ROUTE_NODE_CELL))
+	if (high.x - low.x + 1) * (high.y - low.y + 1) > 64:
+		var all := PackedInt32Array()
+		all.resize(_nodes.size())
+		for i in _nodes.size(): all[i] = i
+		return all
+	var result := PackedInt32Array()
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _route_node_buckets.get(Vector2i(x, y))
+			if bucket != null: result.append_array(bucket)
+	return result
+
+
 ## The graph node closest to `point` within `reach`, or -1.
 func nearest_node(point: Vector2, reach: float) -> int:
 	if reach < 0.0: return -1
 	var best := -1
 	var nearest := reach * reach
-	for i in _nodes.size():
+	for i in _nodes_near_buckets(point, reach):
 		var distance_sq := _nodes[i].distance_squared_to(point)
 		if distance_sq <= nearest:
 			nearest = distance_sq
@@ -1014,7 +1040,7 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 	if reach_to < 0.0: return PackedVector2Array()
 	var goals := {}
 	var reach_to_sq := reach_to * reach_to
-	for i in _nodes.size():
+	for i in _nodes_near_buckets(to, reach_to):
 		var gap_sq := to.distance_squared_to(_nodes[i])
 		var component: int = _components[i]
 		if gap_sq > reach_to_sq: continue
@@ -1024,26 +1050,27 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 	for component in goals:
 		goals[component].sort_custom(func(a, b): return a.distance < b.distance)
 	var candidates: Array = []
-	for i in _nodes.size():
+	var reach_from_sq := reach_from * reach_from
+	for i in _nodes_near_buckets(from, reach_from):
 		var component: int = _components[i]
 		if not goals.has(component): continue
 		var gap := from.distance_squared_to(_nodes[i])
-		if gap > reach_from * reach_from: continue
+		if gap > reach_from_sq: continue
 		candidates.append({"node": i, "distance": gap})
 	candidates.sort_custom(func(a, b): return a.distance < b.distance)
 	# Each start is searched towards the whole set of goal nodes of its
 	# component (nearest first): filtering edges can strand the nearest
 	# goal, and another start may still reach a farther one. Goal verdicts
-	# are evaluated lazily in that order: a goal node is checked only when
-	# the search reaches it (plus its nearer neighbours, whose verdicts the
-	# preference rule needs), so a search that succeeds near its start does
-	# not pay for every distant goal link. The pick is unchanged: the
-	# nearest admissible goal the search reaches, taken as soon as the
-	# nearest admissible overall is done. Predicate results are memoised
-	# for this search, and a start inside an already exhausted part of the
-	# graph is not searched again.
+	# are evaluated only once a goal is actually reached (plus nearer
+	# un-done neighbours when an admissible goal is found, to allow early
+	# exit without changing the nearest-first pick). Unreachable goals are
+	# never evaluated when no reached goal is admissible. Edge verdicts use
+	# packed integer node-pair keys scoped to the current graph_version.
 	var goal_memo: Dictionary = {}
 	var edge_memo: Dictionary = edge_memo_in if edge_memo_in is Dictionary else {}
+	if int(edge_memo.get(-1, -1)) != graph_version:
+		edge_memo.clear()
+		edge_memo[-1] = graph_version
 	var exhausted_set: Dictionary = {}
 	var heur: Dictionary = {}
 	var comp_ranks: Dictionary = {}
@@ -1051,17 +1078,16 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 		var start: int = candidate.node
 		if exhausted_set.has(start): continue
 		if approach.is_valid() and not approach.call(from, _nodes[start]): continue
-		var comp_goals: Array = goals[_components[start]]
-		if comp_goals.is_empty(): continue
 		var comp_key: int = _components[start]
+		var comp_goals: Array = goals[comp_key]
+		if comp_goals.is_empty(): continue
 		if not comp_ranks.has(comp_key):
 			var ranks: Dictionary = {}
 			for k in comp_goals.size(): ranks[int(comp_goals[k].node)] = k
 			comp_ranks[comp_key] = ranks
 		var goal_rank: Dictionary = comp_ranks[comp_key]
-		var evaluated := 0
-		var pending := 0
-		var first_pending := comp_goals.size()
+		var best_goal := -1
+		var best_rank := comp_goals.size()
 		var cost: Dictionary = {start: 0.0}
 		var came: Dictionary = {}
 		var open: Array = [start]
@@ -1069,7 +1095,6 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 		var done: Dictionary = {}
 		var goal := -1
 		while not open.is_empty():
-			if not any_goal and evaluated >= comp_goals.size() and pending == 0: break
 			var best := 0
 			for i in open.size():
 				var node_at: int = open[i]
@@ -1085,35 +1110,34 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 				if not goal_memo.has(current):
 					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
 				if goal_memo[current]: goal = current; break
-			elif rank >= 0:
-				while evaluated <= rank:
-					var goal_node: int = int(comp_goals[evaluated].node)
-					if not goal_memo.has(goal_node):
-						goal_memo[goal_node] = goal_ok.call(_nodes[goal_node]) if goal_ok.is_valid() else true
-					if goal_memo[goal_node]:
-						pending += 1
-						if evaluated < first_pending and not done.has(goal_node): first_pending = evaluated
-					evaluated += 1
+			elif rank >= 0 and rank < best_rank:
+				if not goal_memo.has(current):
+					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
 				if goal_memo[current]:
-					pending -= 1
-					# Once every admissible goal ranked ahead of this one is
-					# done, this node is the pick: no need to explore on for
-					# the stranded ones. (Farther goals already evaluated do
-					# not count here — only strictly lower ranks.)
-					if first_pending == rank:
-						first_pending = rank + 1
-						while first_pending < evaluated:
-							var next_goal: int = int(comp_goals[first_pending].node)
-							if goal_memo[next_goal] and not done.has(next_goal): break
-							first_pending += 1
-					if first_pending > rank: goal = current; break
+					best_goal = current
+					best_rank = rank
+					# Once every strictly nearer goal is either already done
+					# (hence inadmissible) or known inadmissible, this reached
+					# goal is guaranteed to be the nearest admissible pick.
+					var closer_possible := false
+					for k in best_rank:
+						var lower_node: int = int(comp_goals[k].node)
+						if done.has(lower_node): continue
+						if not goal_memo.has(lower_node):
+							goal_memo[lower_node] = goal_ok.call(_nodes[lower_node]) if goal_ok.is_valid() else true
+						if goal_memo[lower_node]:
+							closer_possible = true
+							break
+					if not closer_possible:
+						goal = best_goal
+						break
 			for next in _links[current]:
 				if done.has(next): continue
 				if edge_ok.is_valid():
-					var edge_key := [_nodes[current], _nodes[next]]
-					if not edge_memo.has(edge_key) and not edge_memo.has([edge_key[1], edge_key[0]]):
+					var edge_key: int = (mini(current, next) << 20) | maxi(current, next)
+					if not edge_memo.has(edge_key):
 						edge_memo[edge_key] = edge_ok.call(_nodes[current], _nodes[next])
-					if not edge_memo.get(edge_key, edge_memo.get([edge_key[1], edge_key[0]], true)): continue
+					if not edge_memo[edge_key]: continue
 				var through: float = cost[current] + _nodes[current].distance_to(_nodes[next])
 				if not cost.has(next) or through < cost[next]:
 					cost[next] = through
@@ -1121,16 +1145,8 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 					if not in_open.has(next):
 						in_open[next] = true
 						open.append(next)
-		if goal < 0 and not any_goal:
-			# The nearest admissible goal the search reached (evaluating the
-			# remaining verdicts in order only until the pick is known).
-			for entry_goal in comp_goals:
-				var scan_node: int = int(entry_goal.node)
-				if not goal_memo.has(scan_node):
-					goal_memo[scan_node] = goal_ok.call(_nodes[scan_node]) if goal_ok.is_valid() else true
-				if goal_memo[scan_node] and (done.has(scan_node) or scan_node == start):
-					goal = scan_node
-					break
+		if goal < 0 and best_goal >= 0:
+			goal = best_goal
 		if goal < 0:
 			for done_node in done: exhausted_set[done_node] = true
 			continue
@@ -1154,7 +1170,7 @@ func near(point: Vector2, reach: float) -> bool:
 func components_near(point: Vector2, reach: float) -> Array[int]:
 	var result: Array[int] = []
 	var limit := reach * reach
-	for i in _nodes.size():
+	for i in _nodes_near_buckets(point, reach):
 		if point.distance_squared_to(_nodes[i]) > limit: continue
 		var component: int = _components[i]
 		if component not in result: result.append(component)
