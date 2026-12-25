@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -2152,6 +2152,17 @@ func _session_isolation() -> void:
 	var a_approaches: Dictionary = walks._session["approaches"]
 	var a_clear: bool = walks._cached_approach(fig_a.global_position, target, fig_a, a_approaches, null)
 	_check(a_clear, "Figure A on the station platform clears the platform-reach approach")
+	var a_snapshot: Dictionary = a_approaches.duplicate(true)
+	var a_size := a_approaches.size()
+	# Add a playground and footpath so nested plan_transit()/start() for figure B
+	# genuinely execute route/approach checks and populate B's own cache.
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 120)])
+	var park = _world._features.filter(func(f): return f.kind == "playground")[0]
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	var b_start: Vector2 = fig_a.global_position + Vector2(0, -130)
+	_world._walkways.paths.append(PackedVector2Array([b_start, Vector2(b_start.x, gate.y), gate]))
+	_world._walkways.refresh()
 	# Nested session for figure B at the same coordinates, standing on cargo_layer.
 	walks._begin_session_for(fig_b.get_instance_id())
 	var b_approaches: Dictionary = walks._session["approaches"]
@@ -2159,13 +2170,90 @@ func _session_isolation() -> void:
 	var b_clear: bool = walks._cached_approach(fig_a.global_position, target, fig_b, b_approaches, null)
 	_check(not b_clear, "Figure B on the cargo layer is blocked across the station at the same coordinates")
 	walks._end_session_for(fig_b.get_instance_id())
-	# Also verify nested start()/plan_transit() for figure B preserves A's session.
+	# Move figure B onto open grass by the footpath with a live wish and run
+	# nested plan_transit()/start() so B populates its own session cache.
+	fig_b.place(_world._cargo_layer, _world._cargo_layer.to_local(b_start), false)
+	fig_b.wish = "playground"
 	walks.plan_transit(fig_b, "playground")
-	walks.start(fig_b)
+	var b_started: bool = walks.start(fig_b)
+	_check(b_started and walks._walkers.has(fig_b), "Nested start() for figure B genuinely runs and sets off along the footpath")
 	_check(int(walks._session.get("item_id", 0)) == fig_a.get_instance_id(), "Figure A's active session is restored after nested calls for figure B")
-	_check(walks._session["approaches"] == a_approaches and walks._cached_approach(fig_a.global_position, target, fig_a, walks._session["approaches"], null), "Figure A's cached clear verdict stays isolated and intact")
+	_check(walks._session["approaches"].size() == a_size and walks._session["approaches"] == a_snapshot, "Figure A's approach cache size and entries are completely unchanged")
+	_check(walks._cached_approach(fig_a.global_position, target, fig_a, walks._session["approaches"], null), "Figure A's cached clear verdict stays isolated and intact")
 	walks._end_session_for(fig_a.get_instance_id())
 	_check(walks._session.is_empty(), "Session stack is clean after closing figure A's session")
+
+
+## A temporarily full transfer platform must not make `plan_transit` drop a
+## figure's `journey_wish`: the figure keeps its `walk_hub` goal until a spot
+## opens up on that transfer station.
+func _full_transfer_preserves_journey() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._walks.set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(180, 180), Vector2(720, 180)])
+	_tool(Action.STATION)
+	_stroke([Vector2(280, 100)])
+	_tool(Action.STATION)
+	_stroke([Vector2(620, 100)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(240, 180)])
+	_world._trains[0].set_process(false)
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 420), Vector2(1150, 420)])
+	_tool(Action.STATION)
+	_stroke([Vector2(360, 320)])
+	_tool(Action.STATION)
+	_stroke([Vector2(880, 320)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(300, 420)])
+	_world._trains[1].set_process(false)
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(880, 600)])
+	var upper_a = _world._stations[0]
+	var upper_b = _world._stations[1]
+	var station_a = _world._stations[2]
+	var station_b = _world._stations[3]
+	# Split into two independent lines so the only way from upper_a to the
+	# playground is walking to station_a and riding to station_b.
+	_world._trains[0]._stations = [upper_a, upper_b]
+	_world._trains[1]._stations = [station_a, station_b]
+	var park = _world._features.filter(func(f): return f.kind == "playground")[0]
+	var u_pt: Vector2 = upper_a.to_global(upper_a.helper_spots()[0])
+	var st_a_pt: Vector2 = station_a.to_global(station_a.helper_spots()[0])
+	var st_b_pt: Vector2 = station_b.to_global(station_b.helper_spots()[0])
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([u_pt, st_a_pt]))
+	_world._walkways.paths.append(PackedVector2Array([st_b_pt + Vector2(0, 20), Vector2(park.global_position.x + 210, st_b_pt.y + 40), Vector2(park.global_position.x + 210, gate.y + 10), gate]))
+	_world._walkways.refresh()
+	# Fill every spot on the transfer station so `_hub_walk_spot` returns empty.
+	var fillers: Array = []
+	while true:
+		var free_pt = _world._helpers.free_spot(station_a)
+		if free_pt == null or fillers.size() >= 64: break
+		var filler := Main.Cargo.new()
+		filler.character_kind = "person"
+		station_a.add_child(filler)
+		filler.place(station_a, free_pt, false)
+		_world._cargo.append(filler)
+		fillers.append(filler)
+	_check(_world._helpers.free_spot(station_a) == null, "Transfer station platform is completely full")
+	var person := Main.Cargo.new()
+	person.character_kind = "person"
+	upper_a.add_child(person)
+	person.place(upper_a, upper_a.helper_spots()[0], false)
+	person.journey_wish = "playground"
+	person.arrived = false
+	_world._cargo.append(person)
+	var walks = _world._walks
+	var plan: Dictionary = walks.plan_transit(person, "playground")
+	_check(plan.get("action", "") == "walk_hub" and plan.get("hub") == station_a, "plan_transit still returns walk_hub through a full transfer station")
+	var wished: String = _world._journey_wish_for(person, ["playground"], [], "trip")
+	_check(wished == "playground" and person.journey_wish == "playground", "_journey_wish_for keeps journey_wish while the transfer station is full")
+	person.journey_wish = ""
+	var plan_fresh: Dictionary = walks.plan_transit(person, "playground")
+	_check(plan_fresh.get("action", "") == "walk_hub" and plan_fresh.get("hub") == station_a, "plan_transit without an active journey_wish still routes through a full transfer station")
 
 
 ## A figure that arrived at a hub mid-journey (the arrived flag is also set

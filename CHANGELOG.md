@@ -6,7 +6,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 Rozsáhlejší světy teď běží hladčeji: chodníky a postavičky hledají cestu rychleji a obraz se vykresluje úsporněji.
 
-- Ve větších světech s více chodníky, přáními postaviček a poli teď hra běží plynuleji a méně škube; vzdálené řádky polí se ve 3D vykreslují jednodušeji.
+- Ve větších světech s více chodníky, přáními postaviček a poli teď hra běží plynuleji a méně škube; drobné řádky na vzdálených polích se ve 3D z velké dálky skrývají.
 
 ## [0.49.0] – 2026-12-25
 

@@ -271,11 +271,13 @@ func _doors(item, doors: Array) -> Array:
 func _begin_session_for(item_id: int) -> void:
 	_session_stack.append([_session, _session_yards_token])
 	var gv: int = world._walkways.graph_version if world != null and world._walkways != null else -1
+	var edge_memo: Dictionary = {}
+	if gv >= 0: edge_memo[-1] = gv
 	_session = {
 		"item_id": item_id,
 		"approaches": {},
 		"gate_routes": {},
-		"edge_memo": {},
+		"edge_memo": edge_memo,
 		"edge_memo_version": gv,
 		"hub_data": {},
 		"comps": {},
@@ -312,7 +314,9 @@ func _edge_memo() -> Dictionary:
 	if _session.is_empty(): return {}
 	var gv: int = world._walkways.graph_version if world != null and world._walkways != null else -1
 	if int(_session.get("edge_memo_version", -1)) != gv:
-		_session["edge_memo"] = {}
+		var fresh_memo: Dictionary = {}
+		if gv >= 0: fresh_memo[-1] = gv
+		_session["edge_memo"] = fresh_memo
 		_session["edge_memo_version"] = gv
 	return _session["edge_memo"]
 
@@ -499,11 +503,13 @@ func _plan_transit_inner(item, goal_wish: String, piers = null) -> Dictionary:
 				reach_queue.append(nxt0)
 				continue
 			if _shares_component(hub_comps[cur0], hub_comps[nxt0]):
-				if cur0 == parent_idx:
-					var next_spot := _hub_walk_spot(item, hubs[nxt0], null)
-					if next_spot.is_empty(): continue
-					var next_pt: Vector2 = next_spot.get("approach", next_spot.point)
-					if not _fence_reach_has_node_near(start_from, REACH_APPROACH, next_pt, _reach_goal(next_spot), item, approaches, hubs[nxt0]):
+				# Do not drop a hub just because its platform is temporarily
+				# full (`_hub_walk_spot` empty): `_journey_wish_for` relies on
+				# `walk_hub` to keep the journey goal until a spot frees up.
+				# Active journeys skip the start-walk pre-filter entirely so
+				# mid-walk positions after alighting never lose their wish.
+				if cur0 == parent_idx and item.journey_wish.is_empty():
+					if not _fence_reach_has_node_near(start_from, REACH_APPROACH, hub_points[nxt0], _hub_reach(hubs[nxt0]), item, approaches, hubs[nxt0]):
 						continue
 				reachable[nxt0] = true
 				reach_queue.append(nxt0)
@@ -859,19 +865,19 @@ func _approach_clear(from: Vector2, to: Vector2, item, destination = null, full 
 		var seg: Dictionary = road_network.segments[id]
 		var sa: Vector2 = seg.a
 		var sb: Vector2 = seg.b
-		if Rect2(sa, sb - sa).abs().grow(road_reach).intersects(link_rect):
+		if Rect2(sa, sb - sa).abs().grow(road_reach).intersects(link_rect, true):
 			active_road_segs.append([sa, sb])
 	for axis in crossing_axes:
-		if Rect2(axis[0], axis[1] - axis[0]).abs().grow(road_reach).intersects(link_rect):
+		if Rect2(axis[0], axis[1] - axis[0]).abs().grow(road_reach).intersects(link_rect, true):
 			active_road_segs.append(axis)
 	var check_road: bool = not active_road_segs.is_empty()
 	var active_obstacles: Array = []
 	var active_station_bounds: Array = []
 	if not short_pier_link:
 		for entry in obstacles:
-			if (entry[3] as Rect2).intersects(link_rect): active_obstacles.append(entry)
+			if (entry[3] as Rect2).intersects(link_rect, true): active_obstacles.append(entry)
 		for entry in station_bounds:
-			if (entry[3] as Rect2).intersects(link_rect): active_station_bounds.append(entry)
+			if (entry[3] as Rect2).intersects(link_rect, true): active_station_bounds.append(entry)
 	for i in range(1, steps + 1):
 		var point := from.lerp(to, float(i) / steps)
 		if check_water and world._streams.near_water(point): return false
