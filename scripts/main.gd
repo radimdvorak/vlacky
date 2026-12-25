@@ -4215,6 +4215,45 @@ func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
 	_update_door_hints()
 
 
+const DOOR_CRATE_OFFSETS := [
+	Vector2(0, 22), Vector2(-34, 22), Vector2(34, 22),
+	Vector2(0, 50), Vector2(-34, 50), Vector2(34, 50),
+]
+
+
+func _door_spot_clear_of_infra(point: Vector2) -> bool:
+	if _roads != null and _roads.near_road(point, 10.0):
+		return false
+	for track in _tracks:
+		if is_instance_valid(track) and track.curve != null:
+			if track.curve.get_closest_point(point).distance_to(point) < 28.0:
+				return false
+	return true
+
+
+func _pick_house_crate_spot(house: Node2D, exclude: Node2D) -> Vector2:
+	var door: Vector2 = house.door_local()
+	var fallback := Vector2.INF
+	for offset in DOOR_CRATE_OFFSETS:
+		var cand: Vector2 = house.to_global(door + offset)
+		var occupied := false
+		for item in _cargo:
+			if item == exclude or not is_instance_valid(item) or not item.character_kind.is_empty() or not item.visible:
+				continue
+			if item.global_position.distance_to(cand) < 26.0:
+				occupied = true
+				break
+		if occupied:
+			continue
+		if _door_spot_clear_of_infra(cand):
+			return _cargo_layer.to_local(cand)
+		if not fallback.is_finite():
+			fallback = cand
+	if fallback.is_finite():
+		return _cargo_layer.to_local(fallback)
+	return _cargo_layer.to_local(house.to_global(door + DOOR_CRATE_OFFSETS[0]))
+
+
 func _drop_cargo(dragged := true) -> void:
 	if not dragged and _drag_source_bus != null and _drag_source_bus.kind == RoadKind.TRUCK:
 		_cancel_interaction()
@@ -4306,10 +4345,10 @@ func _drop_cargo(dragged := true) -> void:
 				_dragged_cargo.arrived = false
 				_dragged_cargo.trip_to = null
 		var drop_local: Vector2 = parent.to_local(_dragged_cargo.global_position)
-		if _dragged_cargo.character_kind.is_empty() and parent == _cargo_layer:
+		if dragged and _dragged_cargo.character_kind.is_empty() and parent == _cargo_layer:
 			for feature in _features:
 				if feature.is_house() and feature.house_hit(_dragged_cargo.global_position):
-					drop_local = _cargo_layer.to_local(feature.to_global(feature.door_local() + Vector2(0, 22.0)))
+					drop_local = _pick_house_crate_spot(feature, _dragged_cargo)
 					break
 		if "kind" in parent and parent.kind == "warehouse":
 			var free_slot = parent.nearest_free_slot(_dragged_cargo.global_position)

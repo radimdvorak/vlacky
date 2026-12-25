@@ -1136,14 +1136,19 @@ func _crate_wish_view_checks() -> void:
 	state.crate_wish_revision += 1
 	view.sync()
 	_check(view._crate_wish_nodes.is_empty() and view.geometry_builds == builds_before, "Clearing 3D crate wish cleans up nodes with zero static rebuilds")
-	# Rebuild cleans up stale crate wish nodes.
-	state.crate_wishes = [{"id": 102, "position": Vector2(100, 80), "height": 1.65, "spec": "crate", "celebration": -1.0}]
+	# Rebuild while a live crate wish is STILL active replaces the old node cleanly without duplicates.
+	state.crate_wishes = [{"id": 102, "position": Vector2(100, 80), "height": 1.75, "spec": "crate", "celebration": -1.0}]
 	state.crate_wish_revision += 1
 	view.sync()
-	_check(view._crate_wish_nodes.size() == 1, "Second crate wish created before rebuild")
+	var node_before: Node3D = view._crate_wish_nodes.get("w:102")
+	_check(view._crate_wish_nodes.size() == 1 and view._crate_wish_root.get_child_count() == 1 and node_before != null, "Live crate wish created before rebuild")
+	await view.rebuild(state, false)
+	var node_after: Node3D = view._crate_wish_nodes.get("w:102")
+	_check(view._crate_wish_nodes.size() == 1 and view._crate_wish_root.get_child_count() == 1 and node_after != null and node_after != node_before,
+		"WorldView rebuild replaces live crate wish node cleanly without leaks or duplicates")
 	state.crate_wishes = []
 	state.crate_wish_revision += 1
-	await view.rebuild(state, false)
-	_check(view._crate_wish_nodes.is_empty(), "WorldView rebuild clears stale crate wish nodes cleanly")
+	view.sync()
+	_check(view._crate_wish_nodes.is_empty() and view._crate_wish_root.get_child_count() == 0, "Clearing crate wish after rebuild removes all nodes")
 	view.queue_free()
 	await process_frame

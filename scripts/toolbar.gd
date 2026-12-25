@@ -577,7 +577,7 @@ func _layout() -> void:
 				elif child is HBoxContainer:
 					for item in child.get_children():
 						if item is Label:
-							var base_size := (11 if compact else 13) if item == _version_label else (13 if compact else 15)
+							var base_size := (12 if compact else 14) if item == _version_label else (13 if compact else 15)
 							item.add_theme_font_size_override("font_size", roundi(base_size * scale))
 				elif child is GridContainer:
 					child.columns = mini(child.get_child_count(), widest)
@@ -926,7 +926,7 @@ func _build_world_panel(root: Control) -> PanelContainer:
 			_version_label.visible = not version.is_empty()
 			_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 			_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			_version_label.add_theme_color_override("font_color", Color("6f8266"))
+			_version_label.add_theme_color_override("font_color", Color("5a6f51"))
 			header.add_child(_version_label)
 			column.add_child(header)
 		else:
@@ -1368,7 +1368,7 @@ func set_appearance(mode: String, dark: bool) -> void:
 	var ink := Color("dce5d2") if dark else Color("4d6343")
 	for label in _environment_labels + [_reset_message]: label.add_theme_color_override("font_color", ink)
 	if _version_label != null:
-		_version_label.add_theme_color_override("font_color", Color("a6b99c") if dark else Color("6f8266"))
+		_version_label.add_theme_color_override("font_color", Color("b6c9ad") if dark else Color("5a6f51"))
 	for label in [_save_notice, _play_notice]:
 		label.add_theme_color_override("font_color", Color("f1d3ad") if dark else Color("6b4937"))
 	_play_notice.add_theme_color_override("font_shadow_color", Color("253131") if dark else Color("fff3d4"))

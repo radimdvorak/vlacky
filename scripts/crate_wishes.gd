@@ -6,8 +6,6 @@ extends Node
 ## Live ephemeral state only: never saved in world.json and never pushed to Undo.
 const WishArt := preload("res://scripts/wish_art.gd")
 const AudioSettings := preload("res://scripts/audio_settings.gd")
-const Train := preload("res://scripts/train.gd")
-const Boat := preload("res://scripts/boat.gd")
 const POP_SOUND := preload("res://sounds/pop.wav")
 
 const MAX_ACTIVE := 1
@@ -17,6 +15,8 @@ const PLACE_COOLDOWN := 90.0
 const CELEBRATION_SECONDS := 2.2
 const DELIVERY_RADIUS := 125.0
 const FIGURE_REACT_RADIUS := 180.0
+const MAX_CHEERING_FIGURES := 3
+const MAX_CHEERING_AUDIO := 1
 const CHECK_EVERY := 0.25
 
 const HOUSE_HEIGHT_TOWNHOUSE := 3.15
@@ -181,6 +181,14 @@ func step(delta: float, advance_celebrations := false) -> void:
 			_redraw_if_needed()
 		return
 
+	# Free Drive keeps any existing wish visible calmly without spawning or
+	# popping celebrations mid-drive (fulfillment happens after handback).
+	if world.has_method("is_free_drive_active") and world.is_free_drive_active():
+		if dirty:
+			_publish_state()
+			_redraw_if_needed()
+		return
+
 	# Check fulfillment of the active wish.
 	if _active_place != null:
 		if _place_has_resting_crate(_active_place):
@@ -245,19 +253,16 @@ func _has_visible_crate() -> bool:
 	return false
 
 
-func _is_eligible_place(feature) -> bool:
+func _is_eligible_place(feature, check_membership := true) -> bool:
 	if not is_instance_valid(feature) or not feature.visible or feature.preview: return false
-	if feature not in world._features: return false
+	if check_membership and feature not in world._features: return false
 	return feature.is_house() or feature.kind in ["garden", "playground"]
 
 
 func _is_resting_crate(item) -> bool:
 	if not is_instance_valid(item) or not item.character_kind.is_empty() or not item.visible: return false
 	if item == world._dragged_cargo or item.is_moving(): return false
-	var parent = item.get_parent()
-	if parent == null: return false
-	if parent is Train.Car or parent is Boat or "load_item" in parent: return false
-	return true
+	return item.get_parent() == world._cargo_layer
 
 
 func _delivery_anchor(feature: Node2D) -> Vector2:
@@ -273,8 +278,10 @@ func _delivery_anchor(feature: Node2D) -> Vector2:
 func _place_has_resting_crate(feature: Node2D) -> bool:
 	var anchor := _delivery_anchor(feature)
 	var bounds: Rect2 = feature.art_bounds()
+	var plain_only: bool = feature.kind == "garden"
 	for item in world._cargo:
 		if not _is_resting_crate(item): continue
+		if plain_only and not item.produce.is_empty(): continue
 		var pos: Vector2 = item.global_position
 		if pos.distance_to(anchor) <= DELIVERY_RADIUS:
 			return true
@@ -286,7 +293,7 @@ func _place_has_resting_crate(feature: Node2D) -> bool:
 func _pick_next_place() -> Node2D:
 	var candidates: Array[Node2D] = []
 	for feature in world._features:
-		if not _is_eligible_place(feature): continue
+		if not _is_eligible_place(feature, false): continue
 		var id: int = feature.get_instance_id()
 		if _cooldowns.has(id): continue
 		if _place_has_resting_crate(feature): continue
@@ -363,14 +370,24 @@ func _cheer_nearby_figures(feature: Node2D) -> void:
 	var center: Vector2 = feature.global_position
 	var anchor := _delivery_anchor(feature)
 	var bounds: Rect2 = feature.art_bounds().grow(40.0)
+	var nearby: Array = []
 	for item in world._cargo:
 		if not is_instance_valid(item) or item.character_kind.is_empty() or not item.visible or item.inside(): continue
 		if item == world._dragged_cargo: continue
 		var pos: Vector2 = item.global_position
 		if pos.distance_to(center) <= FIGURE_REACT_RADIUS or pos.distance_to(anchor) <= FIGURE_REACT_RADIUS or bounds.has_point(feature.to_local(pos)):
+			nearby.append(item)
+	nearby.sort_custom(func(a, b) -> bool: return a.global_position.distance_to(anchor) < b.global_position.distance_to(anchor))
+	var cheered := 0
+	var sounded := 0
+	for item in nearby:
+		if cheered >= MAX_CHEERING_FIGURES: break
+		if sounded < MAX_CHEERING_AUDIO:
 			item.react()
-			if not item.hop():
-				item.wave()
+			sounded += 1
+		if not item.hop():
+			item.wave()
+		cheered += 1
 
 
 func _spec_now() -> String:

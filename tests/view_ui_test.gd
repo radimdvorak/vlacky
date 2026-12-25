@@ -23,8 +23,14 @@ func _run() -> void:
 	await process_frame
 	var expected_version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
 	var version_label: Label = toolbar._version_label
+	var world_panel: PanelContainer = toolbar._group_panels[Action.WORLD]
+	var world_scroll: ScrollContainer = world_panel.get_child(0)
+	var world_header: HBoxContainer = world_scroll.get_child(0).get_child(0)
+	var world_caption: Label = world_header.get_child(0)
 	_check(version_label != null and version_label.is_visible_in_tree() and version_label.text == "Verze %s" % expected_version, "World menu displays current application version directly in the header")
-	_check(toolbar._group_panels[Action.WORLD].get_global_rect().encloses(version_label.get_global_rect()), "Version label fits inside the world menu panel")
+	_check(version_label.size.x > 10.0 and version_label.size.y > 6.0, "Version label has non-trivial rendered size")
+	_check(world_scroll.get_global_rect().encloses(version_label.get_global_rect()), "Version label fits inside the world menu scroll viewport")
+	_check(not version_label.get_global_rect().intersects(world_caption.get_global_rect()), "Version label does not overlap the New World caption")
 	var shadows_button: Control = toolbar._buttons[Action.SHADOWS_3D]
 	_check(shadows_button.is_visible_in_tree() and shadows_button.selected, "Game menu exposes enabled 3D shadows before the first 3D view")
 	_tap(shadows_button.get_global_rect().get_center())

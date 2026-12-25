@@ -284,8 +284,11 @@ func _environment_and_appearance() -> void:
 	toolbar.close_menus()
 	_control_tap(Action.WORLD, true)
 	await process_frame
-	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(toolbar._group_panels[Action.WORLD].get_global_rect()), "Main menu with appearance fits narrow window")
-	_check(toolbar._version_label != null and toolbar._version_label.is_visible_in_tree() and toolbar._group_panels[Action.WORLD].get_global_rect().encloses(toolbar._version_label.get_global_rect()), "Version label remains visible inside narrow world menu")
+	var narrow_panel: PanelContainer = toolbar._group_panels[Action.WORLD]
+	var narrow_scroll: ScrollContainer = narrow_panel.get_child(0)
+	var narrow_caption: Label = narrow_scroll.get_child(0).get_child(0).get_child(0)
+	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(narrow_panel.get_global_rect()), "Main menu with appearance fits narrow window")
+	_check(toolbar._version_label != null and toolbar._version_label.is_visible_in_tree() and toolbar._version_label.size.x > 10.0 and toolbar._version_label.size.y > 6.0 and narrow_scroll.get_global_rect().encloses(toolbar._version_label.get_global_rect()) and not toolbar._version_label.get_global_rect().intersects(narrow_caption.get_global_rect()), "Version label remains visible without overlap inside narrow world menu")
 	_control_tap(Action.DARK_APPEARANCE, true)
 	_check(_world._appearance.dark, "Appearance is usable by touch in the main menu on narrow screen")
 	toolbar.close_menus()
@@ -4328,14 +4331,14 @@ func _crate_wishes_checks() -> void:
 	_world._cargo.append(crate)
 	cw.step(1.0)
 	_check(cw.active_place() == null, "Crate wish waits calmly during initial lead-in")
+	# Pause during INITIAL_DELAY freezes spawn completely; unpausing lets it appear.
+	_world.simulation_paused = true
+	cw.step(30.0, true)
+	_check(cw.active_place() == null, "Pause during initial lead-in never spawns a crate wish")
+	_world.simulation_paused = false
 	cw.step(4.0)
 	var first_place: Node2D = cw.active_place()
 	_check(first_place != null and cw.active_spec() == "crate" and _world.world_state.read_crate_wishes().size() == 1, "At most one crate wish appears when a crate exists")
-	# Pause freezes timers and celebrations.
-	_world.simulation_paused = true
-	cw.step(30.0, true)
-	_check(cw.active_place() == first_place, "Simulation pause keeps active crate wish frozen")
-	_world.simulation_paused = false
 	# Christmas (winter + December) switches spec to crate_gift.
 	var prev_month: int = _world.world_state.calendar_month
 	_world.world_state.calendar_month = 12
@@ -4348,55 +4351,148 @@ func _crate_wishes_checks() -> void:
 	_world.world_state.calendar_month = prev_month
 	cw.step(0.05)
 	_check(cw.active_spec() == "crate", "Turning Christmas off switches crate wish bubble back to crate")
-	# Drop a crate directly on a house -> snaps neatly in front of the door (not on the roof).
-	var person := Main.Cargo.new()
-	person.character_kind = "person"
-	_world._cargo_layer.add_child(person)
-	person.place(_world._cargo_layer, cottage.to_global(cottage.door_local() + Vector2(0, 56)), false)
-	_world._cargo.append(person)
+	# Add 4 nearby figures at cottage to verify audio cap (at most 1 react(), max 3 cheered).
+	var figures: Array = []
+	for i in 4:
+		var person := Main.Cargo.new()
+		person.character_kind = "person"
+		_world._cargo_layer.add_child(person)
+		person.place(_world._cargo_layer, cottage.to_global(cottage.door_local() + Vector2(-45 + i * 30, 56)), false)
+		_world._cargo.append(person)
+		figures.append(person)
 	# Ensure active wish is on the cottage for fulfillment test.
 	if cw.active_place() != cottage:
 		cw.reset()
 		cw.step(5.0)
 	_check(cw.active_place() == cottage, "First eligible place selected is the cottage")
+	# A crate resting on a station platform (not ground) must NOT fulfill the cottage wish.
+	var fake_station := Main.Station.new()
+	_world.add_child(fake_station)
+	crate.place(fake_station, cottage.to_global(cottage.door_local() + Vector2(0, 22.0)), false)
+	cw.step(0.5)
+	_check(cw.active_place() == cottage and not cw.has_celebration(), "Crate on a station platform does not fulfill a house wish")
+	crate.place(_world._cargo_layer, Vector2(560, 520), false)
+	fake_station.queue_free()
+	# Plain tap on a crate already resting inside house bounds must NOT relocate it.
+	var tap_crate := Main.Cargo.new()
+	_world._cargo_layer.add_child(tap_crate)
+	var tap_pos: Vector2 = cottage.global_position + Vector2(10, -10)
+	tap_crate.place(_world._cargo_layer, tap_pos, false)
+	_world._cargo.append(tap_crate)
+	_world._select_tool(Action.HAND)
+	_mouse(true, _screen(tap_pos))
+	_mouse(false, _screen(tap_pos))
+	Support.settle_animations(self)
+	_check(tap_crate.global_position.distance_to(tap_pos) < 1.5, "Plain tap on a crate inside house bounds leaves it in place")
+	_world._cargo.erase(tap_crate)
+	tap_crate.queue_free()
+	# Editing guard with an UNRELATED preview (not dragging the crate itself).
+	crate.place(_world._cargo_layer, cottage.to_global(cottage.door_local() + Vector2(0, 22.0)), false)
+	_world._tool = Action.TRACK
+	_world._erasing = true
+	_check(_world.is_editing(), "Active unrelated track edit marks world as editing")
+	cw.step(0.5)
+	_check(cw.active_place() == cottage and not cw.has_celebration(), "Resting crate does not fulfill wish while an unrelated edit is active")
+	_world._erasing = false
+	_world._tool = Action.HAND
+	# Free Drive calm guard: wish stays quiet mid-drive, fulfills after handback.
+	_world._free_drive.active = true
+	cw.step(0.5)
+	_check(cw.active_place() == cottage and not cw.has_celebration(), "Free Drive keeps existing crate wish quiet without fulfilling mid-drive")
+	_world._free_drive.active = false
+	# Move crate back away and test real drag-drop snap onto the house (including 2nd non-overlapping crate).
+	crate.place(_world._cargo_layer, Vector2(560, 520), false)
 	var history_before: int = _world._history.size()
 	_world._select_tool(Action.HAND)
 	_mouse(true, _screen(crate.global_position))
 	_motion_world(cottage.global_position + Vector2(0, -18))
-	_check(_world.is_editing(), "Dragging a crate marks the world as editing")
-	var rev_during_edit: int = _world.world_state.crate_wish_revision
-	cw.step(0.5)
-	_check(cw.active_place() == cottage and not cw.has_celebration() and _world.world_state.crate_wish_revision == rev_during_edit, "Crate wish does not fulfill while dragging")
 	_mouse(false, _screen(cottage.global_position + Vector2(0, -18)))
 	Support.settle_animations(self)
 	var expected_door_spot: Vector2 = cottage.to_global(cottage.door_local() + Vector2(0, 22.0))
 	_check(crate.global_position.distance_to(expected_door_spot) < 1.5, "Dropping a crate on a house snaps it neatly in front of the door (got %s vs %s)" % [str(crate.global_position), str(expected_door_spot)])
+	var crate2 := Main.Cargo.new()
+	_world._cargo_layer.add_child(crate2)
+	crate2.place(_world._cargo_layer, Vector2(620, 520), false)
+	_world._cargo.append(crate2)
+	_mouse(true, _screen(crate2.global_position))
+	_motion_world(cottage.global_position + Vector2(0, -18))
+	_mouse(false, _screen(cottage.global_position + Vector2(0, -18)))
+	Support.settle_animations(self)
+	_check(crate2.global_position.distance_to(crate.global_position) >= 26.0 and crate2.global_position.distance_to(cottage.to_global(cottage.door_local())) < 75.0,
+		"Dropping a second crate onto the same house places it at a distinct non-overlapping door spot")
 	var history_after_drop: int = _world._history.size()
-	_check(history_after_drop == history_before + 1, "Dropping the crate records one Undo entry for the drop itself")
+	_check(history_after_drop == history_before + 2, "Dropping two crates records one Undo entry per drop")
 	cw.step(0.25)
 	_check(cw.active_place() == null and cw.has_celebration(), "Resting crate by the wishing door fulfills the wish and starts gentle celebration")
 	_check(crate.visible and crate in _world._cargo, "Fulfilled crate stays visible in the world")
 	_check(_world._history.size() == history_after_drop, "Crate wish fulfillment never pollutes the Undo stack")
-	_check(person.hop_left > 0.0 and person.react_time > 0.0, "Nearby figure reacts joyfully when crate wish is fulfilled")
+	var reacted := 0
+	var hopped := 0
+	for fig in figures:
+		if fig.react_time > 0.0: reacted += 1
+		if fig.hop_left > 0.0 or fig.wave_left > 0.0: hopped += 1
+	_check(reacted == 1 and hopped == 3, "At most one nearby figure plays react() audio while up to three cheer silently (reacted=%d hopped=%d)" % [reacted, hopped])
 	_check(Main.WorldStore.validate(Main.WorldStore.capture(_world)), "World with live crate wish celebration validates for saving")
-	# Celebration finishes and clears.
+	# Pause during active celebration freezes it; unpausing lets it finish.
+	_world.simulation_paused = true
+	cw.step(30.0, true)
+	_check(cw.has_celebration(), "Pause freezes an active crate wish celebration")
+	_world.simulation_paused = false
 	cw.step(2.5, true)
-	_check(not cw.has_celebration(), "Crate wish celebration clears after its duration")
-	# Rotation skips cottage (cooldown + resting crate) and invites a different place (garden or playground).
-	cw.step(15.5)
-	var second_place: Node2D = cw.active_place()
-	_check(second_place != null and second_place != cottage, "Next crate wish rotates to another place instead of repeating the house")
-	# Hiding/removing the wishing feature clears cleanly (mirrors trash-bin delete).
-	second_place.hide()
-	_world._features.erase(second_place)
+	_check(not cw.has_celebration(), "Crate wish celebration clears after its duration once unpaused")
+	# Fair rotation across 3 eligible places with NO nearby crates and NO cooldowns blocking the first one.
+	crate.place(_world._cargo_layer, Vector2(560, 560), false)
+	crate2.place(_world._cargo_layer, Vector2(610, 560), false)
+	cw.reset()
+	var seen_places: Array = []
+	for step_i in 3:
+		cw.step(20.0)
+		var p: Node2D = cw.active_place()
+		_check(p != null and p not in seen_places, "Fair rotation picks distinct eligible place #%d" % (step_i + 1))
+		if p != null: seen_places.append(p)
+		cw._cooldowns.clear()
+		cw._clear_active()
+	_check(seen_places.size() == 3, "Fair rotation visits cottage, garden and playground without repeating")
+	# Garden wish must NOT self-fulfill from a produce crate (carrot/apple), only from a plain crate.
+	cw.reset()
+	cw._visit_order[cottage.get_instance_id()] = 10
+	cw._visit_order[playground.get_instance_id()] = 10
+	cw.step(5.0)
+	_check(cw.active_place() == garden, "Garden can be selected for crate wish")
+	var carrot := Main.Cargo.new()
+	carrot.produce = "carrot"
+	_world._cargo_layer.add_child(carrot)
+	carrot.place(_world._cargo_layer, garden.global_position, false)
+	_world._cargo.append(carrot)
+	cw.step(0.5)
+	_check(cw.active_place() == garden and not cw.has_celebration(), "Produce crate inside garden does not self-fulfill the garden wish")
+	crate.place(_world._cargo_layer, garden.to_global(Vector2(0, 118.0)), false)
+	cw.step(0.5)
+	_check(cw.active_place() == null and cw.has_celebration(), "Plain crate at garden gate fulfills the garden wish")
+	crate.place(_world._cargo_layer, Vector2(560, 560), false)
+	_world._cargo.erase(carrot)
+	carrot.queue_free()
+	# Activate a live wish, then remove its place -> clears cleanly with no freed-instance errors.
+	cw.reset()
+	cw.step(5.0)
+	var active_before_remove: Node2D = cw.active_place()
+	_check(active_before_remove != null, "Live wish active before place removal test")
+	active_before_remove.hide()
+	_world._features.erase(active_before_remove)
 	cw.step(0.25)
 	_check(cw.active_place() == null, "Removing the wishing place clears the active crate wish cleanly")
-	# Undo restores history cleanly and calls CrateWishes.reset().
+	# Activate a live wish BEFORE Undo -> Undo must clear it via HistoryState.apply -> reset().
+	cw.reset()
+	cw.step(5.0)
+	_check(cw.active_place() != null and not _world.world_state.read_crate_wishes().is_empty(), "Live wish active before Undo test")
 	_world._undo_last_track()
-	_check(cw.active_place() == null and not cw.has_celebration(), "Undo resets crate wish state cleanly")
-	# World reset clears crate wishes cleanly.
+	_check(cw.active_place() == null and not cw.has_celebration() and _world.world_state.read_crate_wishes().is_empty(), "Undo clears an active crate wish cleanly")
+	# Activate a live wish BEFORE _reset_world() -> reset must clear it cleanly.
+	cw.reset()
+	cw.step(5.0)
+	_check(cw.active_place() != null and not _world.world_state.read_crate_wishes().is_empty(), "Live wish active before world reset test")
 	_world._reset_world()
-	_check(cw.active_place() == null and not cw.has_celebration() and _world.world_state.read_crate_wishes().is_empty(), "Reset world clears crate wishes and celebrations")
+	_check(cw.active_place() == null and not cw.has_celebration() and _world.world_state.read_crate_wishes().is_empty(), "Reset world clears an active crate wish and celebrations")
 	cw.set_process(true)
 
 
