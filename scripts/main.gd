@@ -4212,6 +4212,9 @@ func _drop_cargo(dragged := true) -> void:
 	if not dragged and _drag_source_bus != null and _drag_source_bus.kind == RoadKind.TRUCK:
 		_cancel_interaction()
 		return
+	if not dragged and _drag_parent != null and _drag_parent.get("kind") == "warehouse":
+		_cancel_interaction()
+		return
 	var playground_target: Node2D
 	var playground_slot := {}
 	if not _dragged_cargo.character_kind.is_empty():

@@ -167,6 +167,7 @@ var _walk_distance_step := 0.0
 var _slide_progress := 0.0
 var _slide_height_from := NAN
 var _slide_height_to := NAN
+var _slide_prev_z := -1
 var _walk_generation := 0
 var _last_bob := 0.0
 ## Look and colour of the last drawn figure (tests check that 3D never left it stale).
@@ -355,6 +356,7 @@ func slide_height_now() -> float:
 
 ## Smoothly slides a crate across a loading ramp, onto a truck bed, or between
 ## a wagon and a warehouse ramp without walking bob or walk heading.
+## Raises z_index above trains (z=5) while sliding and restores it on finish.
 ## Reuses `_settle` so dragging/placing cancels it.
 func slide_to(target: Vector2, duration: float, done := Callable(), height_from := NAN, height_to := NAN) -> void:
 	_route_walk = false
@@ -366,6 +368,8 @@ func slide_to(target: Vector2, duration: float, done := Callable(), height_from 
 	_slide_progress = 0.0
 	_slide_height_from = height_from
 	_slide_height_to = height_to
+	if _slide_prev_z < 0: _slide_prev_z = z_index
+	z_index = 6
 	_settle = create_tween()
 	_settle.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_settle.tween_method(func(t: float) -> void:
@@ -377,6 +381,9 @@ func slide_to(target: Vector2, duration: float, done := Callable(), height_from 
 		_slide_progress = 1.0
 		_slide_height_from = NAN
 		_slide_height_to = NAN
+		if _slide_prev_z >= 0:
+			z_index = _slide_prev_z
+			_slide_prev_z = -1
 		if done.is_valid(): done.call())
 
 
@@ -397,6 +404,9 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 	_slide_progress = 0.0
 	_slide_height_from = NAN
 	_slide_height_to = NAN
+	if _slide_prev_z >= 0:
+		z_index = _slide_prev_z
+		_slide_prev_z = -1
 	_walk_generation += 1
 	var from := position
 	_settle_target = target
@@ -491,6 +501,7 @@ func lift() -> void:
 	_slide_progress = 0.0
 	_slide_height_from = NAN
 	_slide_height_to = NAN
+	_slide_prev_z = -1
 	set_wish("")
 	z_index = 30
 	scale = Vector2.ONE * 1.12
@@ -519,6 +530,7 @@ func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	_slide_progress = 0.0
 	_slide_height_from = NAN
 	_slide_height_to = NAN
+	_slide_prev_z = -1
 	if not ("kind" in parent and parent.kind in ["playground", "garden"]):
 		play_slot = ""
 		play_progress = 0.0

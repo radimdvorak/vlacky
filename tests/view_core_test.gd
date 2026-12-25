@@ -1010,31 +1010,85 @@ func _warehouse_view_checks() -> void:
 		_check(found, "Warehouse crate pose uses exact ramp deck height in %s" % season)
 		var model: Node3D = view.payloads.get(crate.get_instance_id())
 		_check(model != null and is_equal_approx(model.position.y, Main.Warehouse.RAMP_HEIGHT_3D), "3D warehouse crate rests at ramp deck height in %s" % season)
-	# Verify smooth 3D height interpolation during a wagon <-> warehouse transshipment slide
-	# without triggering any static rebuilds.
+	# Verify smooth 3D height interpolation driven through a REAL StationHelpers
+	# train transshipment slide (both wagon -> ramp and ramp -> wagon), with zero
+	# static rebuilds.
+	_world._helpers.set_process(false)
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(100, 240))
+	curve.add_point(Vector2(1100, 240))
+	var track := preload("res://scripts/track.gd").new()
+	track.use_curve(curve, false)
+	_world.add_child(track)
+	_world._tracks.append(track)
+	var station := Main.Station.new()
+	station.small = true
+	station.snap_to(track, track.length() * 0.45, false)
+	station.automatic_departure = true
+	station.helpers = true
+	_world.add_child(station)
+	_world._stations.append(station)
+	_world._station = station
+	var train := Main.Train.new()
+	train.network = _world._network
+	train.track = track
+	train.add_to_group("trains")
+	_world.add_child(train)
+	train.setup(track, Color("528b80"), 1)
+	var stop_off: float = station.stop_offset_for(train)
+	train.restore_parked(stop_off, 1.0, 1.0, train._car_spacing)
+	train.stopped = true
+	train._waiting_station = station
+	train.set_process(false)
+	_world._trains.append(train)
+	_world._refresh_station_stops()
+	await view.rebuild(_world.world_state)
+	view.sync()
 	var builds_before: int = view.geometry_builds
-	crate.slide_to(wh.SLOTS[1], 1.0, Callable(), Main.StationHelpers.WAGON_HEIGHT_3D, Main.Warehouse.RAMP_HEIGHT_3D)
+	# Unload direction: wagon (0.63 m) -> warehouse ramp (0.32 m) via StationHelpers.arrive().
+	crate.place(train.cars[1], Vector2.ZERO, false)
+	train.cars[1].load_item = crate
+	_world._helpers.arrive(train, station)
+	for _i in 120:
+		_world._helpers._process(1.0 / 60.0)
+		if crate.is_moving(): break
+	_check(crate.is_moving() and crate.get_parent() == wh, "Real StationHelpers unload starts sliding crate from wagon to ramp")
 	crate._settle.custom_step(0.0)
 	view.sync()
 	var h_start: float = _pose_height_for(crate)
-	_check(is_equal_approx(h_start, Main.StationHelpers.WAGON_HEIGHT_3D), "Transship slide starts at wagon height 0.63 m (got %.3f)" % h_start)
+	_check(is_equal_approx(h_start, Main.StationHelpers.WAGON_HEIGHT_3D), "Transship unload starts at wagon height 0.63 m (got %.3f)" % h_start)
 	crate._settle.custom_step(0.5)
 	view.sync()
 	var h_mid: float = _pose_height_for(crate)
 	var mid_model: Node3D = view.payloads.get(crate.get_instance_id())
-	_check(h_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Transship slide interpolates PayloadPose.height smoothly mid-slide (got %.3f)" % h_mid)
-	_check(mid_model != null and is_equal_approx(mid_model.position.y, h_mid), "3D crate model glides at interpolated height mid-slide")
-	crate._settle.custom_step(0.6)
+	_check(h_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Transship unload interpolates PayloadPose.height smoothly mid-slide (got %.3f)" % h_mid)
+	_check(mid_model != null and is_equal_approx(mid_model.position.y, h_mid), "3D crate model glides at interpolated height mid-unload")
+	for _i in 120:
+		_world._helpers._process(1.0 / 60.0)
+		if crate.is_moving(): crate._settle.custom_step(1.0)
 	view.sync()
 	var h_end: float = _pose_height_for(crate)
-	_check(is_equal_approx(h_end, Main.Warehouse.RAMP_HEIGHT_3D), "Transship slide lands at warehouse ramp height 0.32 m (got %.3f)" % h_end)
+	_check(crate.get_parent() == wh and is_equal_approx(h_end, Main.Warehouse.RAMP_HEIGHT_3D), "Transship unload lands at warehouse ramp height 0.32 m (got %.3f)" % h_end)
 	_check(not view.needs_build(_world.world_state) and view.geometry_builds == builds_before, "Transship height slide triggers zero static 3D rebuilds")
-	# Reverse direction: ramp (0.32) -> wagon (0.63).
-	crate.slide_to(wh.SLOTS[0], 1.0, Callable(), Main.Warehouse.RAMP_HEIGHT_3D, Main.StationHelpers.WAGON_HEIGHT_3D)
-	crate._settle.custom_step(0.5)
+	# Load direction: warehouse ramp (0.32 m) -> wagon (0.63 m) via StationHelpers.arrive().
+	_world._helpers.arrive(train, station)
+	for _i in 120:
+		_world._helpers._process(1.0 / 60.0)
+		if crate.is_moving(): break
+	_check(crate.is_moving() and crate.get_parent() == wh, "Real StationHelpers load starts sliding crate from ramp to wagon")
+	crate._settle.custom_step(0.0)
+	view.sync()
+	var h_rev_start: float = _pose_height_for(crate)
+	_check(is_equal_approx(h_rev_start, Main.Warehouse.RAMP_HEIGHT_3D), "Transship load starts at ramp height 0.32 m (got %.3f)" % h_rev_start)
+	crate._settle.custom_step(0.65)
 	view.sync()
 	var h_rev_mid: float = _pose_height_for(crate)
-	_check(h_rev_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_rev_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Reverse transship slide interpolates height smoothly mid-slide (got %.3f)" % h_rev_mid)
+	_check(h_rev_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_rev_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Transship load interpolates height smoothly mid-slide (got %.3f)" % h_rev_mid)
+	for _i in 120:
+		_world._helpers._process(1.0 / 60.0)
+		if crate.is_moving(): crate._settle.custom_step(1.0)
+	_check(crate.get_parent() == train.cars[1], "Real StationHelpers load seats crate in train wagon")
+	_check(not view.needs_build(_world.world_state) and view.geometry_builds == builds_before, "Reverse transship height slide triggers zero static 3D rebuilds")
 	view.queue_free()
 	await process_frame
 

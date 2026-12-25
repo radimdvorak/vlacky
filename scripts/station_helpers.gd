@@ -134,14 +134,46 @@ func cancel_bus_visit(bus: Node2D) -> void:
 		if visit.train == bus: _finish(visit)
 
 
-## Synchronously cancels any active visit attached to a station/warehouse
-## (e.g. when the player moves or deletes the warehouse or station).
+## Synchronously cancels any active visit whose primary station/warehouse matches
+## `station`. When `station` is a warehouse linked to an active train visit,
+## detaches the warehouse and restores its mid-slide crates while keeping the
+## station's passenger visit alive.
 func cancel_station_visits(station: Node2D) -> void:
 	for visit in _visits.duplicate():
-		if visit.station == station or visit.get("warehouse") == station: _finish(visit)
+		if visit.station == station:
+			_finish(visit)
+		elif visit.get("warehouse") == station:
+			_release_warehouse_boarding(visit, station)
+			visit.warehouse = null
+			visit.walkers = visit.walkers.filter(func(item) -> bool:
+				return is_instance_valid(item) and item != world._dragged_cargo and item.is_moving())
+			if visit.walkers.is_empty() and visit.held and is_instance_valid(visit.train):
+				visit.train.release_loading()
+				visit.held = false
 
 
-## Synchronously cancels every active visit (e.g. on Undo/Redo restore).
+## Resets pending in-flight boarding/slide tracking across every active visit
+## before HistoryState restores snapshot positions, releasing loading holds
+## while keeping active visits alive so unrelated Undo/Redo edits do not kill
+## ongoing passenger, bus or truck exchanges.
+func reset_pending_visits() -> void:
+	for visit in _visits:
+		if visit.has("boarding"):
+			for item in visit.boarding:
+				if not is_instance_valid(item) or not item.is_moving(): continue
+				var parent = item.get_parent()
+				if is_instance_valid(parent) and _visit_owns_parent(visit, parent):
+					item.place(parent, visit.boarding[item], false)
+			visit.boarding.clear()
+		if visit.has("seat_for"): visit.seat_for.clear()
+		if visit.has("reserved"): visit.reserved.clear()
+		if visit.has("walkers"): visit.walkers.clear()
+		if visit.held and is_instance_valid(visit.train):
+			visit.train.release_loading()
+		visit.held = false
+
+
+## Synchronously cancels every active visit (e.g. test reset).
 func cancel_all_visits() -> void:
 	for visit in _visits.duplicate():
 		_finish(visit)
@@ -253,6 +285,12 @@ func _release_warehouse_boarding(visit: Dictionary, wh: Node2D) -> void:
 			if visit.has("seat_for") and visit.seat_for.has(item):
 				visit.reserved.erase(visit.seat_for[item])
 				visit.seat_for.erase(item)
+	# Also stop any phase-1 unload crate that is still sliding onto this warehouse.
+	if is_instance_valid(wh):
+		for item in visit.walkers.duplicate():
+			if is_instance_valid(item) and item.get_parent() == wh and item.is_moving():
+				item.place(wh, item.saved_position(), false)
+				visit.walkers.erase(item)
 
 
 func _is_bus(vehicle) -> bool:

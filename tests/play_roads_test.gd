@@ -6507,17 +6507,40 @@ func _transship_play() -> void:
 	crate_out.place(train.cars[1], Vector2.ZERO, false)
 	train.cars[1].load_item = crate_out
 	_world._cargo.append(crate_out)
-	# Helpers OFF: station does NOT auto-transship crates.
+	# Helpers OFF: a real non-full passenger visit starts, the passenger boards, and crates STILL do not move.
+	var station_b := Main.Station.new()
+	station_b.small = true
+	station_b.snap_to(track, track.length() * 0.85, false)
+	_world.add_child(station_b)
+	_world._stations.append(station_b)
+	_world._refresh_station_stops()
+	var trip_pax := Main.Cargo.new()
+	trip_pax.character_kind = "person"
+	station.add_child(trip_pax)
+	trip_pax.place(station, station.helper_spots()[0], false)
+	trip_pax.trip_to = station_b
+	_world._cargo.append(trip_pax)
 	var stop_off: float = station.stop_offset_for(train)
 	train.restore_parked(stop_off, 1.0, 1.0, train._car_spacing)
 	train.stopped = true
 	train._waiting_station = station
 	_world._helpers.arrive(train, station)
-	for _i in 120:
+	_check(_world._helpers._visits.size() == 1, "Helpers-off station starts a real non-full visit for a waiting trip passenger")
+	for _i in 180:
 		_world._helpers._process(1.0 / 60.0)
 		for c in _world._cargo:
 			if c.is_moving(): c._settle.custom_step(1.0)
-	_check(train.cars[1].load_item == crate_out and _world._cargo.filter(func(c): return c.get_parent() == wh).is_empty(), "Station with helpers=false does not auto-transship crates")
+	_check(trip_pax.get_parent() == train.cars[2], "Trip passenger boards the empty wagon during the non-full visit")
+	_check(train.cars[1].load_item == crate_out and _world._cargo.filter(func(c): return c.get_parent() == wh).is_empty(), "Station with helpers=false does not auto-transship crates during a real visit")
+	# Remove temporary trip passenger and second station synchronously so they don't affect later visits.
+	train.cars[2].load_item = null
+	_world._cargo.erase(trip_pax)
+	trip_pax.get_parent().remove_child(trip_pax)
+	trip_pax.free()
+	_world._stations.erase(station_b)
+	_world.remove_child(station_b)
+	station_b.free()
+	_world._refresh_station_stops()
 	# Helpers ON + automatic departure: train carrying ONLY crates starts visit, unloads onto warehouse ramp, and does NOT ping-pong it back!
 	station.helpers = true
 	_world._refresh_station_stops()
@@ -6567,7 +6590,7 @@ func _transship_play() -> void:
 			if c.is_moving(): c._settle.custom_step(1.0)
 	_check(crate_out.get_parent() in train.cars.slice(1), "Next train visit loads the crate left by the truck")
 	_check(train._loading_holds == 0, "Train loading hold is released after crate load completes")
-	# Simultaneous train + truck at the same warehouse: zero duplicate claims, zero duplicate seats, valid save!
+	# Simultaneous train + truck at the same warehouse: both take >= 1 crate, zero duplicate claims/seats, valid save, holds clear!
 	var crate_b := Main.Cargo.new()
 	var crate_c := Main.Cargo.new()
 	for idx_c in [[crate_out, wh.SLOTS[0]], [crate_b, wh.SLOTS[1]], [crate_c, wh.SLOTS[2]]]:
@@ -6590,12 +6613,28 @@ func _transship_play() -> void:
 			if c.is_moving(): c._settle.custom_step(0.2)
 	var all_owners: Dictionary = {}
 	var dup_owner := false
+	var train_taken := 0
+	var truck_taken := 0
+	var backlinks_ok := true
+	var ramp_left: Array = []
 	for cr in [crate_out, crate_b, crate_c]:
 		var parent = cr.get_parent()
-		if parent != wh:
+		if parent == wh:
+			ramp_left.append(cr)
+		else:
 			if all_owners.has(parent): dup_owner = true
 			all_owners[parent] = cr
-	_check(not dup_owner and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Simultaneous train and truck at same warehouse never duplicate claims or seats")
+			if not ("load_item" in parent and parent.load_item == cr): backlinks_ok = false
+			if parent in train.cars.slice(1): train_taken += 1
+			elif parent in truck.seats: truck_taken += 1
+	var ramp_distinct := true
+	for i in ramp_left.size():
+		for j in range(i + 1, ramp_left.size()):
+			if ramp_left[i].saved_position().distance_to(ramp_left[j].saved_position()) < 14.0:
+				ramp_distinct = false
+	_check(train_taken >= 1 and truck_taken >= 1, "Simultaneous train and truck both claim at least one crate (train=%d truck=%d)" % [train_taken, truck_taken])
+	_check(not dup_owner and backlinks_ok and ramp_distinct, "Simultaneous train and truck keep unique seats, valid load_item backlinks and distinct ramp slots")
+	_check(train._loading_holds == 0 and truck.loading_holds == 0 and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Simultaneous train and truck release all loading holds and keep save valid")
 	# Regression: holding a wagon's crate while train is at transshipment station never duplicates a wagon slot!
 	_world._helpers.cancel_all_visits()
 	for car in train.cars.slice(1): car.load_item = null
@@ -6612,7 +6651,7 @@ func _transship_play() -> void:
 			if c.is_moving(): c._settle.custom_step(1.0)
 	_world._cancel_interaction()
 	_check(train.cars[1].load_item == crate_c and train.cars[2].load_item != crate_c and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Holding a wagon's crate during transshipment never duplicates the wagon slot")
-	# Regression: mid-slide drag-cancel & Undo return crate to its ramp slot and clear loading_holds!
+	# Regression: mid-slide drag-cancel, plain tap, z-order & unrelated Undo!
 	var reset_transship_slide := func() -> Node2D:
 		_world._helpers.cancel_all_visits()
 		for car in train.cars.slice(1): car.load_item = null
@@ -6634,39 +6673,75 @@ func _transship_play() -> void:
 		return null
 	var sliding_crate: Node2D = reset_transship_slide.call()
 	_check(sliding_crate != null and train._loading_holds > 0, "Crate starts sliding from warehouse ramp to train wagon")
-	if sliding_crate != null:
-		var ramp_home: Vector2 = _world._helpers.platform_position(sliding_crate)
-		var h_snap := Main.HistoryState.capture(_world)
-		var h_rec: Dictionary = h_snap.cargo.filter(func(r): return r.node == sliding_crate)[0]
-		_check(h_rec.parent == wh and h_rec.position.distance_to(ramp_home) < 0.1, "History snapshot mid-transship slide records warehouse ramp slot, not wagon")
-		# Drag-cancel mid-slide returns crate to ramp slot.
-		_world._pick_up_cargo(sliding_crate, sliding_crate.global_position)
-		_world._cancel_interaction()
-		_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Drag-cancel mid-transship slide returns crate to its ramp slot")
-		# Undo mid-slide restores crate to ramp slot and clears loading_holds.
-		sliding_crate = reset_transship_slide.call()
-		if sliding_crate != null:
-			var before_undo := Main.HistoryState.capture(_world)
-			Main.HistoryState.apply(_world, before_undo)
-			_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Undo mid-transship slide clears visits and loading_holds")
-			_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(wh.SLOTS[0]) < 50.0, "Undo mid-transship slide keeps crate safely on warehouse ramp")
-	# Cancel visit checks: departing train, helpers switched off, warehouse deleted mid-slide.
+	_check(sliding_crate != null and sliding_crate.z_index > train.z_index, "Sliding crate renders above train z_index in 2D")
+	var ramp_home: Vector2 = _world._helpers.platform_position(sliding_crate)
+	var h_snap := Main.HistoryState.capture(_world)
+	var h_rec: Dictionary = h_snap.cargo.filter(func(r): return r.node == sliding_crate)[0]
+	_check(h_rec.parent == wh and h_rec.position.distance_to(ramp_home) < 0.1, "History snapshot mid-transship slide records warehouse ramp slot, not wagon")
+	# Plain tap (dragged=false) on a sliding crate returns it cleanly to its ramp slot instead of dropping on meadow/platform.
+	sliding_crate._settle.custom_step(0.5)
+	_world._pick_up_cargo(sliding_crate, sliding_crate.global_position)
+	_world._drop_cargo(false)
+	_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Plain tap on a sliding crate returns it to its ramp slot")
+	# Drag-cancel mid-slide returns crate to ramp slot.
+	sliding_crate = reset_transship_slide.call()
+	_check(sliding_crate != null, "Crate starts sliding before drag-cancel check")
+	ramp_home = _world._helpers.platform_position(sliding_crate)
+	_world._pick_up_cargo(sliding_crate, sliding_crate.global_position)
+	_world._cancel_interaction()
+	_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Drag-cancel mid-transship slide returns crate to its ramp slot")
+	# Unrelated Undo mid-slide resets pending boarding safely while keeping the active visit alive to finish!
+	sliding_crate = reset_transship_slide.call()
+	_check(sliding_crate != null, "Crate starts sliding before unrelated Undo check")
+	ramp_home = _world._helpers.platform_position(sliding_crate)
+	var before_unrelated := Main.HistoryState.capture(_world)
+	var unrelated_rock := Main.RockCluster.new()
+	unrelated_rock.world = _world
+	unrelated_rock.position = Vector2(200, 120)
+	_world.add_child(unrelated_rock)
+	_world._features.append(unrelated_rock)
+	Main.HistoryState.apply(_world, before_unrelated)
+	_check(unrelated_rock not in _world._features, "Unrelated rock edit is undone by HistoryState.apply")
+	_check(train._loading_holds == 0 and _world._helpers._visits.size() == 1, "Unrelated Undo resets loading_holds while keeping active visit alive")
+	_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Unrelated Undo mid-transship slide returns crate to its ramp slot")
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(_world._helpers._visits.is_empty() and train._loading_holds == 0, "Visit kept across unrelated Undo completes cleanly with zero holds")
+	_check([crate_out, crate_b, crate_c].any(func(cr): return cr.get_parent() in train.cars.slice(1)), "Resumed visit after unrelated Undo finishes loading crates")
+	# Cancel visit checks: departing train, helpers switched off, warehouse detached/deleted mid-slide.
 	sliding_crate = reset_transship_slide.call()
 	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before departure cancel")
+	ramp_home = _world._helpers.platform_position(sliding_crate)
 	train.stopped = false
 	_world._helpers._process(1.0 / 60.0)
 	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Train departing mid-slide cancels visit and clears loading_holds")
+	_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Train departing mid-slide returns crate to its warehouse ramp slot")
 	sliding_crate = reset_transship_slide.call()
 	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before helpers-off cancel")
 	station.helpers = false
 	_world._helpers._process(1.0 / 60.0)
 	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Switching helpers off mid-slide cancels visit and clears loading_holds")
+	# Moving/deleting a linked warehouse detaches the crate part and clears holds while keeping the station's passenger visit alive!
 	sliding_crate = reset_transship_slide.call()
-	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before warehouse-delete cancel")
+	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before warehouse-detach cancel")
+	ramp_home = _world._helpers.platform_position(sliding_crate)
+	var keep_pax := Main.Cargo.new()
+	keep_pax.character_kind = "person"
+	station.add_child(keep_pax)
+	keep_pax.place(station, station.helper_spots()[0], false)
+	_world._cargo.append(keep_pax)
 	_world._helpers.cancel_station_visits(wh)
 	_world._features.erase(wh)
 	_world._refresh_station_stops()
-	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Deleting warehouse mid-slide cancels visit and clears loading_holds")
+	_check(train._loading_holds == 0 and sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Detaching warehouse mid-slide releases hold and returns crate to ramp")
+	_check(_world._helpers._visits.size() == 1 and _world._helpers._visits[0].get("warehouse") == null, "Detaching warehouse keeps the station visit alive with warehouse=null")
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(keep_pax.get_parent() in train.cars.slice(1) and _world._helpers._visits.is_empty() and train._loading_holds == 0, "Station passenger still boards cleanly after linked warehouse is detached")
 
 
 func _drive_truck() -> void:
