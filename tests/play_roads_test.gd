@@ -6742,6 +6742,54 @@ func _transship_play() -> void:
 		for c in _world._cargo:
 			if c.is_moving(): c._settle.custom_step(1.0)
 	_check(keep_pax.get_parent() in train.cars.slice(1) and _world._helpers._visits.is_empty() and train._loading_holds == 0, "Station passenger still boards cleanly after linked warehouse is detached")
+	# Regression: Undo that removes the train or truck ends its visit without boarding figures or crates onto the hidden removed vehicle.
+	if wh not in _world._features:
+		wh.show()
+		_world._features.append(wh)
+	_world._refresh_station_stops()
+	for car in train.cars.slice(1): car.load_item = null
+	keep_pax.place(station, station.helper_spots()[0], false)
+	crate_out.place(wh, wh.SLOTS[0], false)
+	crate_b.place(wh, wh.SLOTS[1], false)
+	crate_c.place(wh, wh.SLOTS[2], false)
+	_world._trains.erase(train)
+	train.hide()
+	_world._cars.erase(truck)
+	truck.hide()
+	var before_vehicles := Main.HistoryState.capture(_world)
+	# Restore train, start a visit, then undo back to before the train existed.
+	_world._trains.append(train)
+	train.show()
+	train.stopped = true
+	train._waiting_station = station
+	station.helpers = true
+	_world._helpers.arrive(train, station)
+	_check(_world._helpers._visits.size() == 1, "Train visit starts before Undo removes train")
+	Main.HistoryState.apply(_world, before_vehicles)
+	_check(train not in _world._trains and not train.visible and train._waiting_station == station, "Undo hides removed train and leaves _waiting_station set")
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(_world._helpers._visits.is_empty(), "Visit ends when Undo removes its train")
+	_check(keep_pax.get_parent() == station and crate_out.get_parent() == wh and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Removed train receives neither platform figures nor ramp crates and save stays valid")
+	# Same check for a truck visit whose truck is removed by Undo.
+	_world._cars.append(truck)
+	truck.show()
+	truck.stopped = false
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	truck.speed = 0.0
+	_world._helpers.arrive_truck(truck, wh)
+	_check(_world._helpers._visits.size() == 1, "Truck visit starts before Undo removes truck")
+	Main.HistoryState.apply(_world, before_vehicles)
+	_check(truck not in _world._cars and not truck.visible and truck.waiting_stop == wh, "Undo hides removed truck and leaves waiting_stop set")
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(_world._helpers._visits.is_empty(), "Visit ends when Undo removes its truck")
+	_check(crate_out.get_parent() == wh and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Removed truck receives no ramp crates and save stays valid")
 
 
 func _drive_truck() -> void:

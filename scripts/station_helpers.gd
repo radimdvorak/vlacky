@@ -231,10 +231,10 @@ func _step(visit: Dictionary, delta: float) -> bool:
 	# Rail stations and bus stops live in differently typed lists; looking one up in the
 	# other's list is an engine error.
 	if station not in (world._all_stations() if station is Station else world._features): return false
-	# A stop by hand, or a vehicle that has left, ends the visit.
+	# A stop by hand, or a vehicle that has left or been undone, ends the visit.
 	if _is_bus(train):
-		if train.waiting_stop != station: return false
-	elif not train.stopped or train._waiting_station != station or (visit.full and not station.helpers): return false
+		if train not in world._cars or train.waiting_stop != station: return false
+	elif train not in world._trains or not train.stopped or train._waiting_station != station or (visit.full and not station.helpers): return false
 	var wh: Node2D = visit.get("warehouse")
 	if wh != null and (not is_instance_valid(wh) or wh not in world._features or wh.global_position.distance_to(station.global_position) > TRANSSHIP_REACH):
 		_release_warehouse_boarding(visit, wh)
@@ -527,7 +527,7 @@ func _step_truck(visit: Dictionary, delta: float) -> bool:
 	var truck: Node2D = visit.train
 	var warehouse: Node2D = visit.station
 	if not is_instance_valid(truck) or not is_instance_valid(warehouse): return false
-	if warehouse not in world._features: return false
+	if truck not in world._cars or warehouse not in world._features: return false
 	if truck.stopped or truck.waiting_stop != warehouse: return false
 	# Drop any crate the child grabbed or that finished sliding.
 	visit.walkers = visit.walkers.filter(func(item) -> bool:
