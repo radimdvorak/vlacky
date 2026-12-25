@@ -222,6 +222,12 @@ var _look_pitch := 0.0
 var _snap := true
 var _touches: Dictionary = {}
 var _drag_mouse := MOUSE_BUTTON_NONE
+## Pointers `_gesture` swallowed while the Free Drive chase camera was
+## locked (see the locked branch there): tracked separately so their
+## drags and releases stay consumed, while a press that started on the
+## toolbar or HUD keeps its release for `Main`.
+var _swallowed_touches: Dictionary = {}
+var _swallowed_mouse := MOUSE_BUTTON_NONE
 var _tap_start := Vector2.ZERO
 var _tap_possible := false
 var _tap_snapshot: Dictionary = {}
@@ -1025,6 +1031,8 @@ func _explorer_on() -> bool:
 func _clear_local_input() -> void:
 	_touches.clear()
 	_drag_mouse = MOUSE_BUTTON_NONE
+	_swallowed_touches.clear()
+	_swallowed_mouse = MOUSE_BUTTON_NONE
 	_tap_possible = false
 	_tap_snapshot.clear()
 	_hud_pointer = -2
@@ -1292,6 +1300,8 @@ func _free_drive_chase_locked() -> bool:
 ## driving HUD, the pill row and the normal cab buttons re-layout at once.
 func notify_free_drive_changed() -> void:
 	_free_chase_arm = INF
+	_swallowed_touches.clear()
+	_swallowed_mouse = MOUSE_BUTTON_NONE
 	if _free_drive_active():
 		# Snap straight behind the car even when Chase was already on
 		# before the drive started (set_chase_camera then early-returns
@@ -1501,7 +1511,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 			# Follow the orientation smoothly: rail joints, bends and sudden turns of a
 			# walking figure would otherwise jerk the view. The camera swings like an arm.
 			var target := frame.basis.get_rotation_quaternion()
-			if _snap or chase_turn_rate <= 0.0 or _free_drive_chase_locked() or (vehicle.kind in RoadKind.ALL and _free_drive_shown): _chase_rotation = target
+			if _snap or chase_turn_rate <= 0.0 or _free_drive_chase_locked(): _chase_rotation = target
 			else: _chase_rotation = _chase_rotation.slerp(target, 1.0 - exp(-delta * chase_turn_rate))
 			var chase_basis := Basis(_chase_rotation)
 			if figure:
@@ -1642,6 +1652,8 @@ func reset_look() -> void:
 	_tap_possible = false
 	_tap_snapshot.clear()
 	_drag_mouse = MOUSE_BUTTON_NONE
+	_swallowed_touches.clear()
+	_swallowed_mouse = MOUSE_BUTTON_NONE
 	_hud_pointer = -2
 	_hud_button = null
 	if mode == CAB: _update_camera(0)
@@ -1706,6 +1718,7 @@ func _input(event: InputEvent) -> void:
 			_touches.erase(fresh_pointer)
 			_tap_possible = false
 			_tap_snapshot.clear()
+		_swallowed_touches.erase(fresh_pointer)
 		if _hud_pointer == fresh_pointer:
 			_hud_pointer = -2
 			_hud_button = null
@@ -1881,18 +1894,41 @@ func _gesture(event: InputEvent) -> bool:
 	if _free_drive_chase_locked():
 		# The camera stays locked behind the driven vehicle: empty-sky
 		# touches and mouse drags never look around, yet they are still
-		# consumed here so they never leak through to the 2D map.
-		# Blocked points (HUD buttons, toolbar, popovers) keep their
-		# usual routing; the mouse wheel is always swallowed, as below.
-		if event is InputEventScreenTouch or event is InputEventScreenDrag:
-			return not _blocked(event.position)
+		# consumed here so they never leak through to the 2D map. Only
+		# pointers this branch actually claimed are swallowed through
+		# their drag and release (`_swallowed_touches`/`_swallowed_mouse`,
+		# never `_touches`/`_drag_mouse`): a press that started on the
+		# toolbar or another blocked surface keeps its drag and release
+		# for `Main`, even when it ends over empty sky. The mouse wheel
+		# is always swallowed in 3D, as in the normal path below.
+		if event is InputEventScreenTouch:
+			if event.pressed and not event.canceled:
+				if _blocked(event.position): return false
+				_swallowed_touches[event.index] = true
+				return true
+			if _swallowed_touches.has(event.index):
+				_swallowed_touches.erase(event.index)
+				return true
+			return false
+		if event is InputEventScreenDrag:
+			return _swallowed_touches.has(event.index)
 		if event is InputEventMouseButton:
 			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: return true
 			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-				return not _blocked(event.position)
+				if event.pressed:
+					if _blocked(event.position): return false
+					if _swallowed_mouse == MOUSE_BUTTON_NONE: _swallowed_mouse = event.button_index
+					return true
+				if _swallowed_mouse == event.button_index:
+					_swallowed_mouse = MOUSE_BUTTON_NONE
+					return true
+				return false
 			return false
-		if event is InputEventMouseMotion and event.button_mask != 0:
-			return not _blocked(event.position)
+		if event is InputEventMouseMotion and _swallowed_mouse != MOUSE_BUTTON_NONE:
+			if not event.button_mask & (1 << (_swallowed_mouse - 1)):
+				_swallowed_mouse = MOUSE_BUTTON_NONE
+				return false
+			return true
 		return false
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:

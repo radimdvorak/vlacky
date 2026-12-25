@@ -2600,6 +2600,7 @@ func _traffic_lights() -> void:
 	preload("res://tests/traffic_lights_checks.gd").run(_check)
 	await _tl_sequence()
 	await _tl_one_way()
+	await _tl_fan_red_wait()
 	await _tl_simultaneous()
 	await _tl_queues()
 	await _tl_asymmetric()
@@ -2777,6 +2778,42 @@ func _tl_one_way() -> void:
 		east_passed = east_passed or east.position.distance_to(center) < 60.0
 	_check(saw_home_green and saw_other_green and transitions >= 4, "One-way traffic flows while the junction cycles cleanly through its phases (%d transitions)" % transitions)
 	_check(safe and west_passed and east_passed, "One-way cars pass the junction safely")
+
+
+## A 3-phase fan (three single-arm groups at 0, 50 and 100 degrees): an
+## empty junction idle-cycles, and the measured hold from an arm's red
+## onset (all-red, just after its yellow) to its next green stays
+## within 15 s, as `tests/traffic_lights_checks.gd` bounds it.
+func _tl_fan_red_wait() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var center := Vector2(640, 360)
+	var fan_roads: Array = []
+	for ang in [0.0, deg_to_rad(50.0), deg_to_rad(100.0)]:
+		fan_roads.append(PackedVector2Array([center, center + Vector2.from_angle(float(ang)) * 450.0]))
+	_world._roads.replace(fan_roads)
+	var node := _tl_node_at(center)
+	var placed := _tl_signalize(node)
+	var info: Dictionary = _world._roads.signal_nodes.get(node, {})
+	_check(placed.changed and info.groups.size() == 3 and info.groups.all(func(group): return group.size() == 1), "3-phase fan junction forms three single-arm phases")
+	if info.is_empty(): return
+	var arm := 0
+	var red_since := -1.0
+	var measured_red := -1.0
+	var prev_aspect: int = _world._traffic.signal_aspect(node, arm)
+	var safe := true
+	for i in 60 * 60:
+		safe = _advance_cars(1.0 / 60) and safe
+		var aspect: int = _world._traffic.signal_aspect(node, arm)
+		var t := float(i + 1) / 60.0
+		if aspect == TrafficLights.ASPECT_RED and prev_aspect == TrafficLights.ASPECT_YELLOW:
+			red_since = t
+		elif aspect == TrafficLights.ASPECT_GREEN and red_since >= 0.0:
+			measured_red = t - red_since
+			break
+		prev_aspect = aspect
+	_check(safe, "3-phase fan idle cycling keeps physical clearance")
+	_check(measured_red >= 0.0 and measured_red <= 15.0, "3-phase fan red-onset-to-next-green hold stays within 15 s (measured %.2f s)" % measured_red)
 
 
 func _tl_simultaneous() -> void:

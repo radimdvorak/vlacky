@@ -29,7 +29,7 @@ const STATE_ALL_RED := 2
 const STATE_RED_YELLOW := 3
 ## Stage A timings in seconds, tuned to the road speeds.
 const MIN_GREEN := 2.5
-const MAX_GREEN := 5.0
+const MAX_GREEN := 4.5
 const GAP_SWITCH := 0.4
 const YELLOW_TIME := 1.0
 const ALL_RED_MIN := 0.4

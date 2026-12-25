@@ -849,15 +849,42 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._drag_mouse == MOUSE_BUTTON_NONE and view._touches.is_empty() and _world._drawing == null and _world._active_index == -1, "A left mouse drag on empty sky neither rotates the locked camera nor leaks to the 2D map")
 	_mouse(MOUSE_BUTTON_RIGHT, true, Vector2(640, 180))
-	_motion(Vector2(760, 220), Vector2(120, 40))
+	var right_motion := InputEventMouseMotion.new()
+	right_motion.position = Vector2(760, 220)
+	right_motion.relative = Vector2(120, 40)
+	right_motion.button_mask = MOUSE_BUTTON_MASK_RIGHT
+	root.push_input(right_motion, true)
 	_mouse(MOUSE_BUTTON_RIGHT, false, Vector2(760, 220))
 	await process_frame
-	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._drag_mouse == MOUSE_BUTTON_NONE, "A right mouse drag on empty sky neither rotates nor leaks from the locked camera")
+	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._drag_mouse == MOUSE_BUTTON_NONE and view._swallowed_mouse == MOUSE_BUTTON_NONE, "A right mouse drag on empty sky neither rotates nor leaks from the locked camera")
 	var distance_before_wheel: float = view._distance
 	var zoom_before_wheel: Vector2 = _world._camera.zoom
 	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 180))
 	await process_frame
 	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and is_equal_approx(view._distance, distance_before_wheel) and _world._camera.zoom == zoom_before_wheel, "The mouse wheel on empty sky is swallowed without rotating the locked camera or zooming the 2D map")
+	# A touch that starts on the game toolbar and ends over empty sky
+	# must give its drag and release back to Main (which clears its
+	# active touch), not be swallowed by the locked camera.
+	var paused_before: bool = _world.simulation_paused
+	var pause_point: Vector2 = _world._toolbar._pause.get_global_rect().get_center()
+	_touch(12, true, pause_point)
+	await process_frame
+	_check(_world._touches.has(12) and _world._active_index == 12 and not view._swallowed_touches.has(12) and not view._touches.has(12), "Toolbar touch fixture: Main tracks the press while the locked camera does not claim it")
+	_drag(12, Vector2(640, 180), Vector2(640, 180) - pause_point)
+	await process_frame
+	_touch(12, false, Vector2(640, 180))
+	await process_frame
+	await process_frame
+	_check(_world._active_index == -1 and not _world._touches.has(12) and _world.simulation_paused == paused_before and view._look_yaw == 0.0 and view._look_pitch == 0.0 and not view._touches.has(12) and not view._swallowed_touches.has(12), "A toolbar touch released over empty sky returns its release to Main and never rotates the locked camera")
+	# The same for a left mouse press that starts on the toolbar.
+	_mouse(MOUSE_BUTTON_LEFT, true, pause_point)
+	await process_frame
+	_motion(Vector2(640, 180), Vector2(640, 180) - pause_point)
+	await process_frame
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 180))
+	await process_frame
+	await process_frame
+	_check(_world._touches.is_empty() and _world._mouse_pan_buttons == 0 and _world.simulation_paused == paused_before and view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._swallowed_mouse == MOUSE_BUTTON_NONE, "A toolbar mouse press released over empty sky returns its release to Main and never rotates the locked camera")
 	# Hub tap honks; drag through the hub from the rim does not.
 	_touch(3, true, center)
 	_touch(3, false, center)
