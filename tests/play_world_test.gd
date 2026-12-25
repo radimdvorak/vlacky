@@ -4469,7 +4469,25 @@ func _crate_wishes_checks() -> void:
 	crate.place(_world._cargo_layer, garden.to_global(Vector2(0, 118.0)), false)
 	cw.step(0.5)
 	_check(cw.active_place() == null and cw.has_celebration(), "Plain crate at garden gate fulfills the garden wish")
+	# Active garden wish clears when the last plain crate is removed (leaving only harvest crates).
 	crate.place(_world._cargo_layer, Vector2(560, 560), false)
+	cw.reset()
+	cw._visit_order[cottage.get_instance_id()] = 10
+	cw._visit_order[playground.get_instance_id()] = 10
+	cw.step(5.0)
+	_check(cw.active_place() == garden, "Garden wish active before hiding last plain crates")
+	crate.hide()
+	crate2.hide()
+	cw.step(0.25)
+	_check(cw.active_place() == null, "Garden wish clears immediately when only harvest crates remain")
+	# Harvest-only world: garden must NOT receive a wish, while cottage DOES.
+	cw.reset()
+	cw._visit_order[cottage.get_instance_id()] = 10
+	cw._visit_order[playground.get_instance_id()] = 10
+	cw.step(5.0)
+	_check(cw.active_place() != null and cw.active_place() != garden, "Harvest-only world skips garden and invites a house or playground instead")
+	crate.show()
+	crate2.show()
 	_world._cargo.erase(carrot)
 	carrot.queue_free()
 	# Activate a live wish, then remove its place -> clears cleanly with no freed-instance errors.

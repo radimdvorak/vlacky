@@ -123,7 +123,9 @@ func reset() -> void:
 
 
 func active_place() -> Node2D:
-	return _active_place if _is_eligible_place(_active_place) else null
+	if _active_place == null: return null
+	var plain_ok: bool = _active_place.kind != "garden" or _has_visible_plain_crate()
+	return _active_place if _is_eligible_place(_active_place, true, plain_ok) else null
 
 
 func active_spec() -> String:
@@ -158,8 +160,9 @@ func step(delta: float, advance_celebrations := false) -> void:
 
 	# Validate existing active wish against live world state.
 	var has_crates := _has_visible_crate()
+	var has_plain_crates := _has_visible_plain_crate() if has_crates else false
 	if _active_place != null:
-		if not has_crates or not _is_eligible_place(_active_place):
+		if not has_crates or not _is_eligible_place(_active_place, true, has_plain_crates):
 			_clear_active()
 			if _delay <= 0.0:
 				_delay = NEXT_WISH_DELAY
@@ -210,7 +213,7 @@ func step(delta: float, advance_celebrations := false) -> void:
 	if _delay > 0.0:
 		return
 
-	var next_place := _pick_next_place()
+	var next_place := _pick_next_place(has_plain_crates)
 	if next_place != null:
 		_activate(next_place)
 
@@ -253,10 +256,19 @@ func _has_visible_crate() -> bool:
 	return false
 
 
-func _is_eligible_place(feature, check_membership := true) -> bool:
+func _has_visible_plain_crate() -> bool:
+	for item in world._cargo:
+		if is_instance_valid(item) and item.character_kind.is_empty() and item.visible and item.produce.is_empty():
+			return true
+	return false
+
+
+func _is_eligible_place(feature, check_membership := true, has_plain_crate := true) -> bool:
 	if not is_instance_valid(feature) or not feature.visible or feature.preview: return false
 	if check_membership and feature not in world._features: return false
-	return feature.is_house() or feature.kind in ["garden", "playground"]
+	if feature.kind == "garden":
+		return has_plain_crate
+	return feature.is_house() or feature.kind == "playground"
 
 
 func _is_resting_crate(item) -> bool:
@@ -290,10 +302,10 @@ func _place_has_resting_crate(feature: Node2D) -> bool:
 	return false
 
 
-func _pick_next_place() -> Node2D:
+func _pick_next_place(has_plain_crates := true) -> Node2D:
 	var candidates: Array[Node2D] = []
 	for feature in world._features:
-		if not _is_eligible_place(feature, false): continue
+		if not _is_eligible_place(feature, false, has_plain_crates): continue
 		var id: int = feature.get_instance_id()
 		if _cooldowns.has(id): continue
 		if _place_has_resting_crate(feature): continue
@@ -382,10 +394,13 @@ func _cheer_nearby_figures(feature: Node2D) -> void:
 	var sounded := 0
 	for item in nearby:
 		if cheered >= MAX_CHEERING_FIGURES: break
-		if sounded < MAX_CHEERING_AUDIO:
+		var make_sound := sounded < MAX_CHEERING_AUDIO
+		if make_sound:
 			item.react()
 			sounded += 1
-		if not item.hop():
+		if not make_sound and item.character_kind == "rabbit":
+			item.wave()
+		elif not item.hop():
 			item.wave()
 		cheered += 1
 
