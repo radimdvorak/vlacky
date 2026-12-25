@@ -775,6 +775,20 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	view._resize()
 	await _settle()
+	# Entering Free Drive from an already-rotated chase view resets the
+	# look and snaps straight behind the car, even though Chase was
+	# already on (set_chase_camera early-returns in that case).
+	_world.set_chase_camera(true)
+	view._turn(Vector2(140, -60))
+	_check(_world.chase_camera and view._look_yaw != 0.0 and view._look_pitch != 0.0, "Locked-chase fixture starts from a rotated chase view (yaw %.2f, pitch %.2f)" % [view._look_yaw, view._look_pitch])
+	view._wheel_button.pressed.emit()
+	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._snap, "Entering Free Drive resets the rotated look and snaps behind the car")
+	_world.request_free_drive_stop(false)
+	await process_frame
+	await process_frame
+	_world.set_chase_camera(old_chase)
+	view._resize()
+	await process_frame
 	# Enter Free Drive through the wheel button.
 	var horns: Array = [0]
 	var hud = view._driving_hud
@@ -785,24 +799,31 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	_check(_world.is_free_drive_active() and car.free_drive and _world.chase_camera, "Wheel tap starts Free Drive in the chase view")
 	_check(hud.visible and hud.driving_active and hud.drive == _world._free_drive, "The driving HUD shows and binds to the session")
+	_check(view._free_drive_chase_locked() and not view._look_reset.visible, "The forward-look button hides while the Free Drive chase camera is locked")
 	await _free_drive_protection_checks(view, hud)
 	await _free_drive_gas_slider_checks(hud)
 	_check(not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._wheel_button.visible and not view._cab_picker.has_drive(), "Normal cab drive controls hide while Free Drive runs")
 	_check(view._pill_rect.position.y < 160.0 and view._chase_button.visible and absf(view._chase_button.get_global_rect().position.y - view._pill_rect.position.y) < 2.0, "The pill row moves to the top-left with the chase toggle beside it (y %.0f)" % view._pill_rect.position.y)
 	_check(is_nan(_world.world_state.read_heading_ahead(car_id, 0.4)), "The 3D camera gets no stale look-ahead heading from the toy car")
-	# Simultaneous pointers: look (2), gas (1), wheel rim drag (0).
+	# Simultaneous pointers: sky finger (2), gas (1), wheel rim drag (0).
+	# The chase camera is locked, so the sky finger never looks around
+	# and never leaks through to the 2D map underneath.
 	var center: Vector2 = hud.wheel_center()
 	var radius: float = hud.wheel_radius()
+	var map_camera_before: Vector2 = _world._camera.position
 	_touch(2, true, Vector2(640, 180))
 	await process_frame
-	_check(view._touches.has(2), "An empty-sky finger owns the camera look")
+	_check(not view._touches.has(2) and view._look_yaw == 0.0 and view._look_pitch == 0.0, "An empty-sky finger is swallowed by the locked chase camera without looking around")
+	_drag(2, Vector2(760, 220), Vector2(120, 40))
+	await process_frame
+	_check(not view._touches.has(2) and view._look_yaw == 0.0 and view._look_pitch == 0.0 and _world._drawing == null and _world._active_index == -1 and _world._camera.position == map_camera_before, "Dragging on empty sky neither rotates the locked camera nor leaks to the 2D map")
 	_touch(1, true, hud.gas_rect.get_center())
 	await process_frame
 	await process_frame
 	_check(hud._gas_pointer == 1 and hud.gas_held and _world._free_drive.gas_held, "A second finger holds Gas through the HUD")
 	_touch(0, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
-	_check(hud._wheel_pointer == 0 and hud._gas_pointer == 1 and view._touches.has(2), "Wheel, gas and look pointers coexist without stealing")
+	_check(hud._wheel_pointer == 0 and hud._gas_pointer == 1 and not view._touches.has(2), "Wheel and gas pointers coexist while the sky finger stays out of the camera")
 	var rot_before: float = car.rotation
 	var prev_point: Vector2 = center + Vector2(0, -radius * 0.9)
 	for i in range(1, 7):
@@ -812,7 +833,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 		prev_point = point
 	await process_frame
 	await process_frame
-	_check(hud.steer_value > 0.25 and hud._wheel_pointer == 0 and hud._gas_pointer == 1 and view._touches.has(2), "Dragging the rim clockwise steers right while gas and look stay held (steer %.2f)" % hud.steer_value)
+	_check(hud.steer_value > 0.25 and hud._wheel_pointer == 0 and hud._gas_pointer == 1 and not view._touches.has(2) and view._look_yaw == 0.0 and view._look_pitch == 0.0, "Dragging the rim clockwise steers right while gas stays held and the sky finger never looks around (steer %.2f)" % hud.steer_value)
 	for i in 30: _world._free_drive.step(1.0 / 60.0)
 	_check(angle_difference(rot_before, car.rotation) > 0.03, "The toy car turns clockwise (RIGHT) under the dragged wheel (%0.2f -> %0.2f)" % [rot_before, car.rotation])
 	_touch(1, false, hud.gas_rect.get_center())
@@ -820,6 +841,23 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_touch(2, false, Vector2(640, 180))
 	await process_frame
 	_check(hud._gas_pointer == -2 and hud._wheel_pointer == -2 and horns[0] == 0, "Releasing gas and rim frees both pointers without a horn")
+	# Mouse and wheel on empty sky are swallowed the same way: the
+	# locked camera never rotates and the 2D map never sees the drag.
+	_mouse(MOUSE_BUTTON_LEFT, true, Vector2(640, 180))
+	_motion(Vector2(760, 220), Vector2(120, 40))
+	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(760, 220))
+	await process_frame
+	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._drag_mouse == MOUSE_BUTTON_NONE and view._touches.is_empty() and _world._drawing == null and _world._active_index == -1, "A left mouse drag on empty sky neither rotates the locked camera nor leaks to the 2D map")
+	_mouse(MOUSE_BUTTON_RIGHT, true, Vector2(640, 180))
+	_motion(Vector2(760, 220), Vector2(120, 40))
+	_mouse(MOUSE_BUTTON_RIGHT, false, Vector2(760, 220))
+	await process_frame
+	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._drag_mouse == MOUSE_BUTTON_NONE, "A right mouse drag on empty sky neither rotates nor leaks from the locked camera")
+	var distance_before_wheel: float = view._distance
+	var zoom_before_wheel: Vector2 = _world._camera.zoom
+	_mouse(MOUSE_BUTTON_WHEEL_UP, true, Vector2(640, 180))
+	await process_frame
+	_check(view._look_yaw == 0.0 and view._look_pitch == 0.0 and is_equal_approx(view._distance, distance_before_wheel) and _world._camera.zoom == zoom_before_wheel, "The mouse wheel on empty sky is swallowed without rotating the locked camera or zooming the 2D map")
 	# Hub tap honks; drag through the hub from the rim does not.
 	_touch(3, true, center)
 	_touch(3, false, center)
@@ -856,7 +894,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_touch(8, true, Vector2(640, 180))
 	await process_frame
 	await process_frame
-	_check(hud._gas_pointer == -2 and not hud.gas_held and view._touches.has(8), "Fresh press reusing index 8 drops the stale gas claim and the camera owns the press")
+	_check(hud._gas_pointer == -2 and not hud.gas_held and not view._touches.has(8) and view._look_yaw == 0.0 and view._look_pitch == 0.0, "Fresh press reusing index 8 drops the stale gas claim and is swallowed by the locked chase camera")
 	_touch(8, false, Vector2(640, 180))
 	_touch(9, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
@@ -907,6 +945,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_free_key_event(KEY_C, false)
 	await process_frame
 	_check(_world.chase_camera != chase_now and _world.is_free_drive_active(), "C toggles chase/cab without leaving Free Drive")
+	_check(not _world.chase_camera and view._look_reset.visible, "The forward-look button returns when C toggles Free Drive to the cab view")
 	_free_key_event(KEY_H, true)
 	_free_key_event(KEY_H, false)
 	await process_frame
@@ -942,6 +981,11 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_free_key_event(KEY_D, false)
 	var cam_fwd1: Vector3 = -view.view.camera.global_transform.basis.z
 	_check(cam_right0.dot(cam_fwd1) > 0.02 and cam_fwd0.dot(cam_fwd1) < 0.999, "W+D rotates the 3D chase camera forward to the RIGHT (right-forward dot %.3f)" % cam_right0.dot(cam_fwd1))
+	var pose_frame: Transform3D = view.view.pose_frame(view.current_vehicle())
+	var car_fwd_h := Vector3(pose_frame.basis.x.x, 0.0, pose_frame.basis.x.z).normalized()
+	var cam_fwd_h := Vector3(cam_fwd1.x, 0.0, cam_fwd1.z).normalized()
+	var behind_angle: float = car_fwd_h.angle_to(cam_fwd_h)
+	_check(behind_angle < 0.02, "Steering tightly keeps the chase camera locked directly behind the car heading (%.4f rad behind car rotation %.3f)" % [behind_angle, car.rotation])
 	await create_timer(0.4).timeout
 	# Focus loss clears every held input but keeps the session calm.
 	_touch(5, true, hud.gas_rect.get_center())
@@ -986,13 +1030,11 @@ func _free_drive_checks(view: ViewMode) -> void:
 			view._resize()
 			await process_frame
 			var env_rect := view._env_button.get_global_rect()
-			var look_rect := view._look_reset.get_global_rect()
 			var chase_rect := view._chase_button.get_global_rect()
-			var row_ok: bool = view._env_button.visible and view._look_reset.visible and narrow_bounds.encloses(env_rect) and narrow_bounds.encloses(look_rect)
-			row_ok = row_ok and not _rects_overlap(env_rect, view._pill_rect) and not _rects_overlap(env_rect, chase_rect) and not _rects_overlap(env_rect, look_rect)
-			row_ok = row_ok and not _rects_overlap(look_rect, view._pill_rect) and not _rects_overlap(look_rect, chase_rect)
-			row_ok = row_ok and view._hud_button_at(env_rect.get_center()) == view._env_button and view._hud_button_at(look_rect.get_center()) == view._look_reset
-			_check(row_ok, "Narrow %dpx Free Drive (shelf %s): env and look-reset neither overlap nor lose hit-testing" % [w, "open" if shelf_open else "closed"])
+			var row_ok: bool = view._env_button.visible and view._chase_button.visible and not view._look_reset.visible and narrow_bounds.encloses(env_rect) and narrow_bounds.encloses(chase_rect)
+			row_ok = row_ok and not _rects_overlap(env_rect, view._pill_rect) and not _rects_overlap(env_rect, chase_rect)
+			row_ok = row_ok and view._hud_button_at(env_rect.get_center()) == view._env_button and view._hud_button_at(chase_rect.get_center()) == view._chase_button
+			_check(row_ok, "Narrow %dpx Free Drive (shelf %s): env and chase buttons neither overlap nor lose hit-testing while look-reset stays hidden in the locked chase" % [w, "open" if shelf_open else "closed"])
 		view._cab_picker.close()
 	root.size = old_size
 	await process_frame

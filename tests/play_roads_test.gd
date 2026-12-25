@@ -2680,12 +2680,38 @@ func _tl_sequence() -> void:
 	var info: Dictionary = _world._roads.signal_nodes[node]
 	_check(info.groups.size() == 2 and info.groups.all(func(group): return group.size() == 2), "Four-arm junction forms two 2-arm phases")
 	_check(_world.world_state.traffic_light_aspects.has(node) and _world.world_state.traffic_light_aspects[node].aspects.size() == 4 and _world.world_state.traffic_light_aspects[node].ped_green.is_empty(), "Placing publishes the initial aspects with no pedestrian greens yet")
-	# An empty junction stays calmly on green and the revision never moves.
-	_advance_cars(2)
-	var calm_revision: int = _world.world_state.traffic_light_revision
-	_advance_cars(8)
-	var calm: Dictionary = _world._traffic.signal_state(node)
-	_check(calm.state == TrafficLights.STATE_GREEN and _world.world_state.traffic_light_revision == calm_revision, "Empty signalized junction stays on green without switching")
+	# An empty junction cycles its phases by itself: it runs the full
+	# sequence to the next phase within MAX_GREEN plus one transition,
+	# and frames without a state change never bump the revision.
+	var first_phase: int = int(_world._traffic.signal_state(node).phase)
+	_tl_force_green(node, first_phase)
+	var empty_sequence: Array = [TrafficLights.STATE_GREEN]
+	var empty_last_state: int = TrafficLights.STATE_GREEN
+	var empty_last_phase: int = first_phase
+	var empty_last_next: int = first_phase
+	var empty_prev_revision: int = _world.world_state.traffic_light_revision
+	var empty_revision_ok := true
+	var transition_s: float = TrafficLights.YELLOW_TIME + TrafficLights.ALL_RED_MIN + TrafficLights.RED_YELLOW_TIME
+	var empty_limit: float = TrafficLights.MAX_GREEN + transition_s
+	var second_green_at := -1.0
+	for step_i in roundi(empty_limit * 60) + 120:
+		_advance_cars(1.0 / 60)
+		var st_empty: Dictionary = _world._traffic.signal_state(node)
+		var revision_now: int = _world.world_state.traffic_light_revision
+		if int(st_empty.state) == empty_last_state and int(st_empty.phase) == empty_last_phase and int(st_empty.next_phase) == empty_last_next and revision_now != empty_prev_revision:
+			empty_revision_ok = false
+		empty_prev_revision = revision_now
+		empty_last_state = int(st_empty.state)
+		empty_last_phase = int(st_empty.phase)
+		empty_last_next = int(st_empty.next_phase)
+		if int(st_empty.state) != empty_sequence.back():
+			empty_sequence.append(int(st_empty.state))
+		if int(st_empty.state) == TrafficLights.STATE_GREEN and int(st_empty.phase) != first_phase:
+			second_green_at = float(step_i + 1) / 60.0
+			break
+	_check(empty_sequence.slice(0, 5) == [TrafficLights.STATE_GREEN, TrafficLights.STATE_YELLOW, TrafficLights.STATE_ALL_RED, TrafficLights.STATE_RED_YELLOW, TrafficLights.STATE_GREEN], "Empty signalized junction cycles GREEN, YELLOW, ALL_RED, RED_YELLOW, GREEN by itself")
+	_check(second_green_at >= 0.0 and second_green_at <= empty_limit + 0.05, "Empty junction reaches the next green within MAX_GREEN plus transition (at %.2f s of %.2f s)" % [second_green_at, empty_limit])
+	_check(empty_revision_ok, "Unchanged signal frames never bump the published revision")
 	# Conflicting arrivals run the full Czech sequence in order.
 	var west = _spawn_road_car("car", 430.0, 1, 1.0, 0)
 	var north = _spawn_road_car("car", 180.0, 1, 1.0, 1)
@@ -2732,18 +2758,24 @@ func _tl_one_way() -> void:
 	_tl_choice_for(west, node, arms["east_0"])
 	var east = _spawn_road_car("car", 570.0, -1, 1.0, 0)
 	_tl_choice_for(east, node, arms["west_0"])
-	var settled := true
+	var saw_home_green := false
+	var saw_other_green := false
+	var transitions := 0
+	var last_state := -1
 	var safe := true
 	var west_passed := false
 	var east_passed := false
 	for i in 60 * 30:
 		safe = _advance_cars(1.0 / 60) and safe
-		if i >= 540:
-			var st: Dictionary = _world._traffic.signal_state(node)
-			settled = settled and st.state == TrafficLights.STATE_GREEN and st.phase == home_group
+		var st: Dictionary = _world._traffic.signal_state(node)
+		if st.state == TrafficLights.STATE_GREEN:
+			if int(st.phase) == home_group: saw_home_green = true
+			else: saw_other_green = true
+		if last_state >= 0 and int(st.state) != last_state: transitions += 1
+		last_state = int(st.state)
 		west_passed = west_passed or west.position.distance_to(center) < 60.0
 		east_passed = east_passed or east.position.distance_to(center) < 60.0
-	_check(settled, "One-way traffic keeps its green without switching")
+	_check(saw_home_green and saw_other_green and transitions >= 4, "One-way traffic flows while the junction cycles cleanly through its phases (%d transitions)" % transitions)
 	_check(safe and west_passed and east_passed, "One-way cars pass the junction safely")
 
 
@@ -3037,7 +3069,8 @@ func _tl_demand_window() -> void:
 	_check(int(_world.world_state.traffic_light_aspects[node].phase) == 0, "An out-of-range phase is clamped to 0 and republished (published %d)" % int(_world.world_state.traffic_light_aspects[node].phase))
 	_tl_force_green(node, west_group)
 	var safe := true
-	for i in 60 * 4:
+	var pre_arrival: float = TrafficLights.MIN_GREEN - 0.5
+	for i in roundi(pre_arrival * 60):
 		safe = _advance_cars(1.0 / 60) and safe
 	# The empty green is already inside the demand window when the
 	# conflicting car arrives; it calls for green at once.
@@ -3049,7 +3082,7 @@ func _tl_demand_window() -> void:
 	for i in 60 * 14:
 		safe = _advance_cars(1.0 / 60) and safe
 		var st: Dictionary = _world._traffic.signal_state(node)
-		var t := 4.0 + float(i + 1) / 60.0
+		var t := pre_arrival + float(i + 1) / 60.0
 		if yellow_at < 0.0 and st.state == TrafficLights.STATE_YELLOW:
 			yellow_at = t
 			_check(int(st.next_phase) == conflict_group, "The late arrival's group is prepared next (next phase %d)" % int(st.next_phase))
@@ -3557,10 +3590,11 @@ func _tl_ped_red_stop() -> void:
 	var crossing: Dictionary = link.crossing
 	_tl_ped_force(node, TrafficLights.STATE_GREEN, other, other)
 	var car = _spawn_road_car("car", 200.0, 1, 1.0, 0)
-	# Drive only until the car stands at the zebra: shortly afterwards
-	# its own green comes (MIN_GREEN) and it rightly drives on.
+	# Drive only until the car stands at the zebra, re-forcing the
+	# conflicting green every half second so the red holds meanwhile.
 	var safe := true
 	for i in 60 * 6:
+		if i % 30 == 0: _tl_ped_force(node, TrafficLights.STATE_GREEN, other, other)
 		safe = _advance_cars(1.0 / 60) and safe
 		if car.speed < 1.0 and car.position.x > crossing.point.x - crossing.stop_half - 40.0: break
 	for i in 30: safe = _advance_cars(1.0 / 60) and safe
@@ -3780,6 +3814,7 @@ func _tlr_rail_trap() -> void:
 	_check(_world._traffic._block_closed(block, 1, car), "P1-2: on red the block reads closed before the car reaches it")
 	var safe := true
 	for i in 60 * 5:
+		if i % 30 == 0: _tl_force_green(node, road_group)
 		safe = _advance_cars(1.0 / 60) and safe
 	_check(safe, "P1-2: waiting before the rails keeps physical clearance")
 	_check(not _world._traffic.on_crossing(car) and car.offset <= float(block.start) + 1.0, "P1-2: on red the car waits before the railway block (offset %.0f, block %.0f..%.0f)" % [car.offset, float(block.start), float(block.end)])
@@ -3947,7 +3982,8 @@ func _tlr_rail_demand_same_edge() -> void:
 		var arms: Dictionary = scene.arms
 		var info: Dictionary = _world._roads.signal_nodes[node]
 		var own: int = info.arm_group[_tl_arm_of_edge(node, arms["north_0"])]
-		_tl_force_green(node, info.arm_group[_tl_arm_of_edge(node, arms["east_1"])])
+		var other: int = info.arm_group[_tl_arm_of_edge(node, arms["east_1"])]
+		_tl_force_green(node, other)
 		var bus = _spawn_road_car("bus", 60.0, 1, 1.0, 0)
 		_tl_choice_for(bus, node, arms["south_0"])
 		# A bus lengthens the block on the first step.
@@ -3967,13 +4003,19 @@ func _tlr_rail_demand_same_edge() -> void:
 		var home: Vector2 = blocker.position
 		blocker.position = block.exits[1].position
 		var called := false
-		var greened := false
+		var demand_seen := false
+		var entry_demand_seen := false
+		var early_switch := false
 		for i in 60 * 20:
 			_advance_cars(1.0 / 60)
 			called = called or traffic._lane_demand(key)
-			greened = greened or int(traffic._signal_states[node].phase) == own
+			demand_seen = demand_seen or traffic._signal_demand(info)[own]
+			entry_demand_seen = entry_demand_seen or traffic._block_entry_demand(key)
+			if i < roundi((TrafficLights.MIN_GREEN + 0.5) * 60):
+				var st_now: Dictionary = traffic._signal_states[node]
+				early_switch = early_switch or int(st_now.state) != TrafficLights.STATE_GREEN or int(st_now.phase) != other
 		_check(bus.edge == arms["north_0"] and absf(bus.offset - float(block.start)) < 2.0 and not traffic.on_crossing(bus), "%s: the bus waits at the block entry (offset %.1f, entry %.1f)" % [label, bus.offset, float(block.start)])
-		_check(not traffic._block_exit_clear(block, 1, bus) and not called and not greened, "%s: with the exit occupied the bus calls for nothing and gets no green" % label)
+		_check(not traffic._block_exit_clear(block, 1, bus) and not called and not demand_seen and not entry_demand_seen and not early_switch, "%s: with the exit occupied the bus registers no demand (lane, group or block entry) and triggers no early switch at MIN_GREEN, even as the phases idle-cycle around" % label)
 		blocker.position = home
 		_check(traffic._block_exit_clear(block, 1, bus) and traffic._lane_demand(key), "%s: once the exit clears the bus calls for green" % label)
 		var safe := true

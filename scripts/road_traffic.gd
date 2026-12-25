@@ -2507,9 +2507,10 @@ func _ped_signal_limit(car: Node2D, first_in_lane: bool) -> float:
 
 
 ## Advances every junction controller by one substep. Demand comes from the
-## leader index buckets only; a group with no eligible vehicle near the
-## junction never takes the green away, and round-robin selection bounds
-## every wait. Nothing changes while the traffic is paused (step returns).
+## leader index buckets only; waiting traffic triggers an early switch at
+## MIN_GREEN, and the phases also cycle automatically at MAX_GREEN even
+## when nobody waits, so round-robin bounds every wait. Nothing changes
+## while the traffic is paused (step returns).
 func _step_signals(dt: float) -> void:
 	var nodes := _signal_map()
 	if nodes.is_empty(): return
@@ -2561,6 +2562,10 @@ func _step_signals(dt: float) -> void:
 				st.elapsed = elapsed
 				if conflict and elapsed >= TrafficLights.MIN_GREEN and (elapsed >= TrafficLights.MAX_GREEN or (not demand[phase] and conflict_wait >= TrafficLights.GAP_SWITCH) or conflict_wait >= TrafficLights.MAX_GREEN):
 					st.next_phase = _signal_next_phase(phase, demand)
+					st.state = TrafficLights.STATE_YELLOW
+					st.elapsed = 0.0
+				elif group_count > 1 and elapsed >= TrafficLights.MAX_GREEN:
+					st.next_phase = (phase + 1) % group_count
 					st.state = TrafficLights.STATE_YELLOW
 					st.elapsed = 0.0
 			TrafficLights.STATE_YELLOW:

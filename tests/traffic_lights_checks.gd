@@ -50,6 +50,15 @@ static func run(check: Callable) -> void:
 	check.call(TrafficLights.phase_groups(_axes([0.0, 0.87, 1.75])) == [[0], [1], [2]], "Fan junction without a straight pair splits into single arms")
 	# Grouping is deterministic: the same axes always give the same groups.
 	check.call(TrafficLights.phase_groups(cross) == TrafficLights.phase_groups(cross), "Phase grouping is deterministic")
+	# Worst red wait: every intervening phase costs one full green plus
+	# one transition (yellow, all-red, red+yellow). A 2-phase X waits
+	# through one such cycle and a 3-phase fan through two, both ≤ 15 s.
+	var transition_s: float = TrafficLights.YELLOW_TIME + TrafficLights.ALL_RED_MIN + TrafficLights.RED_YELLOW_TIME
+	var fan_groups: Array = TrafficLights.phase_groups(_axes([0.0, 0.87, 1.75]))
+	var max_red_x: float = float(TrafficLights.phase_groups(cross).size() - 1) * (TrafficLights.MAX_GREEN + transition_s)
+	var max_red_fan: float = float(fan_groups.size() - 1) * (TrafficLights.MAX_GREEN + transition_s)
+	check.call(max_red_x <= 15.0, "2-phase X red wait stays within 15 s (%.1f s)" % max_red_x)
+	check.call(max_red_fan <= 15.0, "3-phase fan red wait stays within 15 s (%.1f s)" % max_red_fan)
 	# Post placement (P2-3): a razor-sharp 21-degree fork can never place
 	# every post clear of the neighbouring roads within the slide limit,
 	# so the junction is degenerate; ordinary junctions stay valid.

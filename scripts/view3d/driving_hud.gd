@@ -4,7 +4,8 @@ extends Control
 ## pedals, exit button and pips paint once (layout/theme/state changes only),
 ## and steering is a plain Control rotation of the rim layer. Pointers are
 ## tracked independently per control, so the wheel can be dragged with one
-## finger while another holds Gas and a third looks around on empty sky.
+## finger while another holds Gas; a further finger on empty sky is
+## swallowed by the locked chase camera without looking around.
 ## Routing lives in `ViewMode._input`; this control only claims touches in
 ## its own zones and never touches the camera.
 signal horn_requested

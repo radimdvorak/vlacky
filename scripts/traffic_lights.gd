@@ -28,12 +28,12 @@ const STATE_YELLOW := 1
 const STATE_ALL_RED := 2
 const STATE_RED_YELLOW := 3
 ## Stage A timings in seconds, tuned to the road speeds.
-const MIN_GREEN := 4.5
-const MAX_GREEN := 8.5
+const MIN_GREEN := 2.5
+const MAX_GREEN := 5.0
 const GAP_SWITCH := 0.4
-const YELLOW_TIME := 1.4
-const ALL_RED_MIN := 0.6
-const RED_YELLOW_TIME := 1.0
+const YELLOW_TIME := 1.0
+const ALL_RED_MIN := 0.4
+const RED_YELLOW_TIME := 0.7
 ## Stage D: an existing zebra within this distance along an arm of a
 ## signalized junction (zebras sit at least 74 px from junctions) gets
 ## pedestrian signals; the posts stand this far beside the road edge, and

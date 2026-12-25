@@ -543,7 +543,7 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	var shown := mode != MAP
 	world._weather_effects.set_spatial_view(shown, _layer.layer + 1)
 	container.visible = shown
-	_look_reset.visible = mode == CAB
+	_look_reset.visible = mode == CAB and not _free_drive_chase_locked()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
 	if shown and show_game_toolbar:
 		_mark_overlay(world._toolbar)
@@ -1172,7 +1172,7 @@ func end_camera_override(snapshot: Dictionary, restore_camera := true) -> void:
 	_sync_quit_on_go_back()
 	# set_mode would set this, but a plain override return restores
 	# the mode directly; _resize re-shows the other buttons, not this one.
-	_look_reset.visible = mode == CAB
+	_look_reset.visible = mode == CAB and not _free_drive_chase_locked()
 	_refresh_cab_picker()
 	_sync_free_drive_hud()
 	_resize()
@@ -1282,10 +1282,28 @@ func _free_drive_active() -> bool:
 	return world != null and world.has_method("is_free_drive_active") and world.is_free_drive_active()
 
 
+## While the child drives by hand, the chase camera stays locked steadily
+## behind the vehicle: no look-around orbit and no smoothed lag.
+func _free_drive_chase_locked() -> bool:
+	return mode == CAB and _free_drive_active() and world != null and world.chase_camera
+
+
 ## Main calls this after a Free Drive start/stop from any surface: the
 ## driving HUD, the pill row and the normal cab buttons re-layout at once.
 func notify_free_drive_changed() -> void:
 	_free_chase_arm = INF
+	if _free_drive_active():
+		# Snap straight behind the car even when Chase was already on
+		# before the drive started (set_chase_camera then early-returns
+		# and apply_chase never runs).
+		_look_yaw = 0.0
+		_look_pitch = 0.0
+		_sync_look_reset_alpha()
+		_touches.clear()
+		_drag_mouse = MOUSE_BUTTON_NONE
+		_tap_possible = false
+		_tap_snapshot.clear()
+		_snap = true
 	_sync_free_drive_hud()
 	_sync_quit_on_go_back()
 	_refresh_cab_picker()
@@ -1483,7 +1501,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 			# Follow the orientation smoothly: rail joints, bends and sudden turns of a
 			# walking figure would otherwise jerk the view. The camera swings like an arm.
 			var target := frame.basis.get_rotation_quaternion()
-			if _snap or chase_turn_rate <= 0.0: _chase_rotation = target
+			if _snap or chase_turn_rate <= 0.0 or _free_drive_chase_locked() or (vehicle.kind in RoadKind.ALL and _free_drive_shown): _chase_rotation = target
 			else: _chase_rotation = _chase_rotation.slerp(target, 1.0 - exp(-delta * chase_turn_rate))
 			var chase_basis := Basis(_chase_rotation)
 			if figure:
@@ -1860,6 +1878,22 @@ func _hud_button_at(point: Vector2) -> Button:
 func _gesture(event: InputEvent) -> bool:
 	# Native touch owns its gesture; its emulated mouse must not act twice.
 	if event.device == InputEvent.DEVICE_ID_EMULATION: return false
+	if _free_drive_chase_locked():
+		# The camera stays locked behind the driven vehicle: empty-sky
+		# touches and mouse drags never look around, yet they are still
+		# consumed here so they never leak through to the 2D map.
+		# Blocked points (HUD buttons, toolbar, popovers) keep their
+		# usual routing; the mouse wheel is always swallowed, as below.
+		if event is InputEventScreenTouch or event is InputEventScreenDrag:
+			return not _blocked(event.position)
+		if event is InputEventMouseButton:
+			if event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]: return true
+			if event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+				return not _blocked(event.position)
+			return false
+		if event is InputEventMouseMotion and event.button_mask != 0:
+			return not _blocked(event.position)
+		return false
 	if event is InputEventScreenTouch:
 		if event.pressed and not event.canceled:
 			if _blocked(event.position): return false
@@ -2017,6 +2051,7 @@ func _pan(movement: Vector2) -> void:
 
 
 func _turn(movement: Vector2) -> void:
+	if _free_drive_chase_locked(): return
 	# Scaled by the logical screen so a swipe feels alike on PC and tablet.
 	var size := get_viewport().get_visible_rect().size
 	var sensitivity := 3.0 / maxf(1, minf(size.x, size.y))
@@ -2262,7 +2297,7 @@ func _resize() -> void:
 	var top0 := drive_buttons.size() * (btn0 + gap0) - gap0 if not drive_buttons.is_empty() else 0.0
 	if show_wheel: top0 += group0 + wheel0
 	var bottom0 := pill_w0
-	if together: bottom0 += group0 + btn0 + gap0 + btn0
+	if together: bottom0 += group0 + btn0 + (0.0 if _free_drive_chase_locked() else gap0 + btn0)
 	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
@@ -2339,7 +2374,7 @@ func _resize() -> void:
 	_auto_button.visible = show_auto
 	_wheel_button.visible = show_wheel
 	_chase_button.visible = together
-	_look_reset.visible = together
+	_look_reset.visible = together and not _free_drive_chase_locked()
 	var x := (size.x - top0 * k * scale) * 0.5 if wrapped else pill.end.x
 	for button in drive_buttons:
 		if button != drive_buttons.front(): x += gap
