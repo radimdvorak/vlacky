@@ -21,7 +21,11 @@ func _init(canvas: CanvasItem) -> void:
 ## Paints everything recorded so far. Call once at the end of _draw().
 func finish() -> void:
 	if _indices.is_empty(): return
-	RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), _indices, _points, _colors)
+	# A target that collects triangles itself (test doubles, nested batches)
+	# receives them directly, like `DrawBatch.paint`; canvas items take the
+	# server array.
+	if target.has_method("add_triangles"): target.add_triangles(_indices, _points, _colors)
+	else: RenderingServer.canvas_item_add_triangle_array(target.get_canvas_item(), _indices, _points, _colors)
 	_points = PackedVector2Array()
 	_colors = PackedColorArray()
 	_indices = PackedInt32Array()

@@ -361,27 +361,31 @@ func _draw_signals() -> void:
 	if get_viewport().canvas_cull_mask & _signal_overlay.visibility_layer == 0: return
 	var winter: bool = world != null and world._season == "winter"
 	var night := model.lights_on
+	# Signals are pure polygons, circles and lines: batch them into one draw
+	# call (in their original order) instead of one call per lens and post.
+	var canvas := BatchCanvas.new(_signal_overlay)
 	for mark in model.traffic_light_marks:
 		var entry = model.traffic_light_aspects.get(mark.node)
 		if String(mark.get("kind", "vehicle")) == "pedestrian":
 			var ped_green := false
 			if entry != null and entry.has("ped_green"): ped_green = bool(entry.ped_green.get(int(mark.get("crossing_index", -1)), false))
-			TrafficLightArt.draw_pedestrian_signal(_signal_overlay, mark, ped_green, winter, night)
+			TrafficLightArt.draw_pedestrian_signal(canvas, mark, ped_green, winter, night)
 			continue
 		var aspect := TrafficLights.ASPECT_RED
 		if entry != null and mark.arm >= 0 and mark.arm < entry.aspects.size(): aspect = int(entry.aspects[mark.arm])
-		TrafficLightArt.draw_signal(_signal_overlay, mark, aspect, winter, night)
+		TrafficLightArt.draw_signal(canvas, mark, aspect, winter, night)
 	if traffic_lights_shown:
 		var hovered_valid: bool = traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and bool(TrafficLights.validate_junction(network, traffic_light_preview_node).valid)
 		for id in network.nodes.size():
 			if TrafficLights.validate_junction(network, id).valid:
-				TrafficLightArt.draw_spot(_signal_overlay, network.nodes[id].position, true, id == traffic_light_preview_node)
+				TrafficLightArt.draw_spot(canvas, network.nodes[id].position, true, id == traffic_light_preview_node)
 		if traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and not hovered_valid:
-			TrafficLightArt.draw_spot(_signal_overlay, network.nodes[traffic_light_preview_node].position, false, true)
+			TrafficLightArt.draw_spot(canvas, network.nodes[traffic_light_preview_node].position, false, true)
 		if hovered_valid and not traffic_light_preview_marks.is_empty():
-			TrafficLightArt.draw_preview(_signal_overlay, traffic_light_preview_marks, true, winter)
+			TrafficLightArt.draw_preview(canvas, traffic_light_preview_marks, true, winter)
 	if _rejection_active:
-		TrafficLightArt.draw_rejection(_signal_overlay, _rejection_at, 1.0 - _rejection_elapsed / _rejection_duration)
+		TrafficLightArt.draw_rejection(canvas, _rejection_at, 1.0 - _rejection_elapsed / _rejection_duration)
+	canvas.finish()
 
 
 ## Taps of the traffic light tool at a junction node: places the signals, or

@@ -5,6 +5,7 @@ extends Node2D
 const Stroke := preload("res://scripts/stream_art.gd")
 const Crossings := preload("res://scripts/walkway_crossings.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const WIDTH := 20.0
 ## Derived crossing layers: a zebra sits just above the road centre line but
 ## below painted shadows, lamp pools and wheels; a board deck just under the
@@ -36,6 +37,7 @@ const END_JOIN_BEND := 0.2
 ## A spatial hash of the drawn segments, so vegetation and the finger snap do not
 ## walk every footpath in the world.
 const BUCKET := 64.0
+const ROUTE_NODE_CELL := 128.0
 const EPSILON := 0.00001
 var world
 var model := preload("res://scripts/world_state.gd").new()
@@ -75,6 +77,7 @@ var graph_cuts := 0
 var graph_intersection_checks := 0
 var _nodes := PackedVector2Array()
 var _node_grid: Dictionary = {}
+var _route_node_buckets: Dictionary = {}
 var _links: Array = []
 var _components := PackedInt32Array()
 ## Segment geometry and its spatial hash, shared by the graph, the T snap and the
@@ -91,6 +94,9 @@ var _segment_lake_spans: Array = []
 var _buckets: Dictionary = {}
 var _index_cells := 0
 var _index_built := false
+## Bumped at every graph rebuild, so walk planning can tell whether the
+## footpath graph changed since a failed search (see FigureWalks backoff).
+var graph_version := 0
 
 
 func _ready() -> void:
@@ -698,6 +704,7 @@ func _build_graph() -> void:
 	_ensure_index()
 	_nodes = PackedVector2Array()
 	_node_grid.clear()
+	_route_node_buckets.clear()
 	_links = []
 	var segment_count := _segment_paths.size()
 	var cuts: Array = []
@@ -916,6 +923,12 @@ func _build_graph() -> void:
 				_components[neighbour] = component
 				pending_nodes.append(neighbour)
 		component += 1
+	for i in _nodes.size():
+		var at := _nodes[i]
+		var cell := Vector2i(floori(at.x / ROUTE_NODE_CELL), floori(at.y / ROUTE_NODE_CELL))
+		if not _route_node_buckets.has(cell): _route_node_buckets[cell] = PackedInt32Array()
+		_route_node_buckets[cell].append(i)
+	graph_version += 1
 
 
 func _add_node(at: Vector2) -> int:
@@ -982,14 +995,33 @@ func _connect(a: int, b: int) -> void:
 	if a not in _links[b]: _links[b].append(a)
 
 
+## All graph node indices whose bucket can overlap the circle `(point, reach)`.
+func _nodes_near_buckets(point: Vector2, reach: float) -> PackedInt32Array:
+	if reach < 0.0 or _nodes.is_empty(): return PackedInt32Array()
+	var low := Vector2i(floori((point.x - reach) / ROUTE_NODE_CELL), floori((point.y - reach) / ROUTE_NODE_CELL))
+	var high := Vector2i(floori((point.x + reach) / ROUTE_NODE_CELL), floori((point.y + reach) / ROUTE_NODE_CELL))
+	if (high.x - low.x + 1) * (high.y - low.y + 1) > 64:
+		var all := PackedInt32Array()
+		all.resize(_nodes.size())
+		for i in _nodes.size(): all[i] = i
+		return all
+	var result := PackedInt32Array()
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			var bucket = _route_node_buckets.get(Vector2i(x, y))
+			if bucket != null: result.append_array(bucket)
+	return result
+
+
 ## The graph node closest to `point` within `reach`, or -1.
 func nearest_node(point: Vector2, reach: float) -> int:
+	if reach < 0.0: return -1
 	var best := -1
-	var nearest := reach
-	for i in _nodes.size():
-		var distance := _nodes[i].distance_to(point)
-		if distance <= nearest:
-			nearest = distance
+	var nearest := reach * reach
+	for i in _nodes_near_buckets(point, reach):
+		var distance_sq := _nodes[i].distance_squared_to(point)
+		if distance_sq <= nearest:
+			nearest = distance_sq
 			best = i
 	return best
 
@@ -999,89 +1031,124 @@ func nearest_node(point: Vector2, reach: float) -> int:
 ## predicates filter the start link (`approach`), the graph edges (`edge_ok`,
 ## called with both node points) and the goal nodes (`goal_ok`, called with the
 ## node point): the search runs towards every admissible goal node of a start's
-## component and, when none is reachable there, on to the next start.
-func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), edge_ok := Callable(), goal_ok := Callable()) -> PackedVector2Array:
+## component and, when none is reachable there, on to the next start. A caller
+## planning several routes with the same `edge_ok` may pass a shared
+## `edge_memo_in` dictionary to reuse its edge verdicts across the calls.
+## With `any_goal` the search stops at the first admissible goal reached
+## (existence only; the usual nearest-first pick is unchanged otherwise).
+func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, approach := Callable(), edge_ok := Callable(), goal_ok := Callable(), edge_memo_in = null, any_goal := false) -> PackedVector2Array:
+	if reach_to < 0.0: return PackedVector2Array()
 	var goals := {}
-	for i in _nodes.size():
-		var gap := to.distance_to(_nodes[i])
+	var reach_to_sq := reach_to * reach_to
+	for i in _nodes_near_buckets(to, reach_to):
+		var gap_sq := to.distance_squared_to(_nodes[i])
 		var component: int = _components[i]
-		if gap > reach_to: continue
+		if gap_sq > reach_to_sq: continue
 		if not goals.has(component): goals[component] = []
-		goals[component].append({"node": i, "distance": gap})
+		goals[component].append({"node": i, "distance": gap_sq})
+	if goals.is_empty(): return PackedVector2Array()
 	for component in goals:
 		goals[component].sort_custom(func(a, b): return a.distance < b.distance)
 	var candidates: Array = []
-	for i in _nodes.size():
+	var reach_from_sq := reach_from * reach_from
+	for i in _nodes_near_buckets(from, reach_from):
 		var component: int = _components[i]
 		if not goals.has(component): continue
 		var gap := from.distance_squared_to(_nodes[i])
-		if gap > reach_from * reach_from: continue
+		if gap > reach_from_sq: continue
 		candidates.append({"node": i, "distance": gap})
 	candidates.sort_custom(func(a, b): return a.distance < b.distance)
-	# Each start is searched towards the whole set of admissible goal nodes of
-	# its component (nearest first): filtering edges can strand the nearest
-	# goal, and another start may still reach a farther one. Predicate results
-	# are memoised for this search, and a start inside an already exhausted
-	# part of the graph is not searched again.
+	# Each start is searched towards the whole set of goal nodes of its
+	# component (nearest first): filtering edges can strand the nearest
+	# goal, and another start may still reach a farther one. Goal verdicts
+	# are evaluated only once a goal is actually reached (plus nearer
+	# un-done neighbours when an admissible goal is found, to allow early
+	# exit without changing the nearest-first pick). Unreachable goals are
+	# never evaluated when no reached goal is admissible. Edge verdicts use
+	# packed integer node-pair keys scoped to the current graph_version.
 	var goal_memo: Dictionary = {}
-	var edge_memo: Dictionary = {}
-	var exhausted: Array = []
+	var edge_memo: Dictionary = edge_memo_in if edge_memo_in is Dictionary else {}
+	if int(edge_memo.get(-1, -1)) != graph_version:
+		edge_memo.clear()
+		edge_memo[-1] = graph_version
+	var exhausted_set: Dictionary = {}
+	var heur: Dictionary = {}
+	var comp_ranks: Dictionary = {}
 	for candidate in candidates:
 		var start: int = candidate.node
-		if exhausted.any(func(done_set: Dictionary) -> bool: return done_set.has(start)): continue
+		if exhausted_set.has(start): continue
 		if approach.is_valid() and not approach.call(from, _nodes[start]): continue
-		var admissible: Array = []
-		for entry in goals[_components[start]]:
-			var node_at: int = entry.node
-			if goal_ok.is_valid():
-				if not goal_memo.has(node_at): goal_memo[node_at] = goal_ok.call(_nodes[node_at])
-				if not goal_memo[node_at]: continue
-			admissible.append(node_at)
-		if admissible.is_empty(): continue
-		var remaining: Dictionary = {}
-		var admissible_index: Dictionary = {}
-		for k in admissible.size():
-			remaining[admissible[k]] = true
-			admissible_index[admissible[k]] = k
+		var comp_key: int = _components[start]
+		var comp_goals: Array = goals[comp_key]
+		if comp_goals.is_empty(): continue
+		if not comp_ranks.has(comp_key):
+			var ranks: Dictionary = {}
+			for k in comp_goals.size(): ranks[int(comp_goals[k].node)] = k
+			comp_ranks[comp_key] = ranks
+		var goal_rank: Dictionary = comp_ranks[comp_key]
+		var best_goal := -1
+		var best_rank := comp_goals.size()
 		var cost: Dictionary = {start: 0.0}
 		var came: Dictionary = {}
 		var open: Array = [start]
+		var in_open: Dictionary = {start: true}
 		var done: Dictionary = {}
-		while not open.is_empty() and not remaining.is_empty():
+		var goal := -1
+		while not open.is_empty():
 			var best := 0
 			for i in open.size():
-				if cost[open[i]] + _nodes[open[i]].distance_to(to) < cost[open[best]] + _nodes[open[best]].distance_to(to): best = i
+				var node_at: int = open[i]
+				if not heur.has(node_at): heur[node_at] = _nodes[node_at].distance_to(to)
+				var best_node: int = open[best]
+				if not heur.has(best_node): heur[best_node] = _nodes[best_node].distance_to(to)
+				if cost[node_at] + heur[node_at] < cost[best_node] + heur[best_node]: best = i
 			var current: int = open.pop_at(best)
+			in_open.erase(current)
 			done[current] = true
-			remaining.erase(current)
-			# Once the best-ranked admissible goal not yet done is itself done,
-			# it is the pick: no need to explore on for the stranded ones.
-			if admissible_index.has(current):
-				var preferred := true
-				for k in admissible_index[current]:
-					if not done.has(admissible[k]):
-						preferred = false
+			var rank: int = goal_rank.get(current, -1)
+			if rank >= 0 and any_goal:
+				if not goal_memo.has(current):
+					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
+				if goal_memo[current]: goal = current; break
+			elif rank >= 0 and rank < best_rank:
+				if not goal_memo.has(current):
+					goal_memo[current] = goal_ok.call(_nodes[current]) if goal_ok.is_valid() else true
+				if goal_memo[current]:
+					best_goal = current
+					best_rank = rank
+					# Once every strictly nearer goal is either already done
+					# (hence inadmissible) or known inadmissible, this reached
+					# goal is guaranteed to be the nearest admissible pick.
+					var closer_possible := false
+					for k in best_rank:
+						var lower_node: int = int(comp_goals[k].node)
+						if done.has(lower_node): continue
+						if not goal_memo.has(lower_node):
+							goal_memo[lower_node] = goal_ok.call(_nodes[lower_node]) if goal_ok.is_valid() else true
+						if goal_memo[lower_node]:
+							closer_possible = true
+							break
+					if not closer_possible:
+						goal = best_goal
 						break
-				if preferred: break
 			for next in _links[current]:
 				if done.has(next): continue
 				if edge_ok.is_valid():
-					var edge_key := [_nodes[current], _nodes[next]]
-					if not edge_memo.has(edge_key) and not edge_memo.has([edge_key[1], edge_key[0]]):
+					var edge_key: int = (mini(current, next) << 20) | maxi(current, next)
+					if not edge_memo.has(edge_key):
 						edge_memo[edge_key] = edge_ok.call(_nodes[current], _nodes[next])
-					if not edge_memo.get(edge_key, edge_memo.get([edge_key[1], edge_key[0]], true)): continue
+					if not edge_memo[edge_key]: continue
 				var through: float = cost[current] + _nodes[current].distance_to(_nodes[next])
 				if not cost.has(next) or through < cost[next]:
 					cost[next] = through
 					came[next] = current
-					if next not in open: open.append(next)
-		var goal := -1
-		for node_at in admissible:
-			if done.has(node_at) or node_at == start:
-				goal = node_at
-				break
+					if not in_open.has(next):
+						in_open[next] = true
+						open.append(next)
+		if goal < 0 and best_goal >= 0:
+			goal = best_goal
 		if goal < 0:
-			exhausted.append(done)
+			for done_node in done: exhausted_set[done_node] = true
 			continue
 		var result := PackedVector2Array()
 		var step := goal
@@ -1103,7 +1170,7 @@ func near(point: Vector2, reach: float) -> bool:
 func components_near(point: Vector2, reach: float) -> Array[int]:
 	var result: Array[int] = []
 	var limit := reach * reach
-	for i in _nodes.size():
+	for i in _nodes_near_buckets(point, reach):
 		if point.distance_squared_to(_nodes[i]) > limit: continue
 		var component: int = _components[i]
 		if component not in result: result.append(component)
@@ -1114,37 +1181,42 @@ func _draw() -> void:
 	var winter: bool = world != null and world._season == "winter"
 	var edge := Color("dfe6e0") if winter else Color("c7b48f")
 	var body := Color("f3f6f1") if winter else Color("e2d4b3")
+	var canvas := BatchCanvas.new(self)
 	# Two passes: every outline first, then every body. A later stroke then joins
 	# the earlier one without cutting it with its dark edge.
 	for points in paths:
 		if points.size() < 2: continue
-		Stroke.ribbon(self, points, WIDTH + 4.0, edge)
+		Stroke.ribbon(canvas, points, WIDTH + 4.0, edge)
 	for points in paths:
 		if points.size() < 2: continue
-		Stroke.ribbon(self, points, WIDTH, body)
+		Stroke.ribbon(canvas, points, WIDTH, body)
 	var tint := Color(0.55, 0.45, 0.3, 0.45) if preview_valid else Color(0.85, 0.3, 0.25, 0.5)
 	if preview.size() >= 2:
-		Stroke.ribbon(self, preview, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
-		Stroke.ribbon(self, preview, WIDTH, tint)
+		Stroke.ribbon(canvas, preview, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
+		Stroke.ribbon(canvas, preview, WIDTH, tint)
 	for points in preview_paths:
-		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
+		if points.size() >= 2: Stroke.ribbon(canvas, points, WIDTH + 4.0, Color(tint.r, tint.g, tint.b, tint.a * 0.55))
 	for points in preview_paths:
-		if points.size() >= 2: Stroke.ribbon(self, points, WIDTH, tint)
+		if points.size() >= 2: Stroke.ribbon(canvas, points, WIDTH, tint)
+	canvas.finish()
 
 
 func _draw_crossings() -> void:
 	var winter: bool = world != null and world._season == "winter"
+	var canvas := BatchCanvas.new(_crossing_overlay)
 	# The footbridge first, then the board deck, then the zebra; they do not share
 	# a place, but the water layer must stay under every deck.
-	for bridge in pedestrian_crossings.bridges: _draw_footbridge(bridge, winter)
-	for crossing in pedestrian_crossings.rails: _draw_rail_deck(crossing, winter)
-	for crossing in pedestrian_crossings.roads: _draw_zebra(crossing, winter)
-	if not preview_crossing.is_empty(): _draw_zebra(preview_crossing, winter, true)
+	for bridge in pedestrian_crossings.bridges: _draw_footbridge(bridge, winter, canvas)
+	for crossing in pedestrian_crossings.rails: _draw_rail_deck(crossing, winter, canvas)
+	for crossing in pedestrian_crossings.roads: _draw_zebra(crossing, winter, false, canvas)
+	if not preview_crossing.is_empty(): _draw_zebra(preview_crossing, winter, true, canvas)
+	canvas.finish()
 
 
 ## White bars along the driving direction, repeated across the roadway within the
 ## footpath. A matching asphalt patch hides the centre line in the gaps.
-func _draw_zebra(crossing: Dictionary, winter: bool, preview_only := false) -> void:
+func _draw_zebra(crossing: Dictionary, winter: bool, preview_only := false, canvas = null) -> void:
+	var c = canvas if canvas != null else _crossing_overlay
 	var axis: Vector2 = crossing.axis
 	var normal := axis.orthogonal()
 	var shift: float = crossing.get("shift", 0.0)
@@ -1166,20 +1238,21 @@ func _draw_zebra(crossing: Dictionary, winter: bool, preview_only := false) -> v
 		asphalt.a = 0.8
 		ink = Color("fff3c9") if not winter else Color("fff7dc")
 		ink.a = 0.9
-	_crossing_overlay.draw_colored_polygon(patch, asphalt)
+	c.draw_colored_polygon(patch, asphalt)
 	if preview_only:
 		patch.append(patch[0])
-		_crossing_overlay.draw_polyline(patch, Color(0.78, 0.55, 0.22, 0.85), 2.0, true)
+		c.draw_polyline(patch, Color(0.78, 0.55, 0.22, 0.85), 2.0, true)
 	for i in count:
 		var across: float = i * (stripe + gap) - span * 0.5
 		var center: Vector2 = crossing.point + normal * across + axis * (across * shift)
 		var a: Vector2 = center - axis * half_along
 		var b: Vector2 = center + axis * half_along
-		_crossing_overlay.draw_line(a, b, ink, stripe, true)
+		c.draw_line(a, b, ink, stripe, true)
 
 
 ## Timber boards between the rails and just beside them, across the footpath.
-func _draw_rail_deck(crossing: Dictionary, winter: bool) -> void:
+func _draw_rail_deck(crossing: Dictionary, winter: bool, canvas = null) -> void:
+	var c = canvas if canvas != null else _crossing_overlay
 	var axis: Vector2 = crossing.axis
 	var across := axis.orthogonal()
 	var deck: float = crossing.deck_half
@@ -1193,27 +1266,28 @@ func _draw_rail_deck(crossing: Dictionary, winter: bool) -> void:
 		crossing.point + axis * (deck * shift - half) + across * deck,
 		crossing.point + axis * (-deck * shift - half) - across * deck,
 		crossing.point + axis * (-deck * shift + half) - across * deck])
-	_crossing_overlay.draw_colored_polygon(corners, base)
+	c.draw_colored_polygon(corners, base)
 	corners.append(corners[0])
-	_crossing_overlay.draw_polyline(corners, edge, 2.4, true)
+	c.draw_polyline(corners, edge, 2.4, true)
 	var at := -deck + 4.0
 	while at < deck - 1.0:
 		var center: Vector2 = crossing.point + axis * (at * shift) + across * at
-		_crossing_overlay.draw_line(center - axis * half, center + axis * half, seam, 1.2, true)
+		c.draw_line(center - axis * half, center + axis * half, seam, 1.2, true)
 		at += 4.6
 
 
 ## A low wooden walkway over a stream: planks, a slim rail and posts on both sides.
-func _draw_footbridge(bridge: Dictionary, winter: bool) -> void:
+func _draw_footbridge(bridge: Dictionary, winter: bool, canvas = null) -> void:
+	var c = canvas if canvas != null else _crossing_overlay
 	var points: PackedVector2Array = bridge.points
 	if points.size() < 2: return
 	var half: float = bridge.width * 0.5
 	var deck := Color("e7ece9") if winter else Color("c49a67")
 	var edge := Color("b4c0bf") if winter else Color("8f6a44")
 	var rail := Color("d8e2df") if winter else Color("a37b50")
-	Stroke.ribbon(_crossing_overlay, points, bridge.width + 5.0, Color(0.18, 0.16, 0.12, 0.16))
-	Stroke.ribbon(_crossing_overlay, points, bridge.width, edge)
-	Stroke.ribbon(_crossing_overlay, points, bridge.width - 3.0, deck)
+	Stroke.ribbon(c, points, bridge.width + 5.0, Color(0.18, 0.16, 0.12, 0.16))
+	Stroke.ribbon(c, points, bridge.width, edge)
+	Stroke.ribbon(c, points, bridge.width - 3.0, deck)
 	# Plank seams follow the width of the deck.
 	var walked := 0.0
 	var next := 4.0
@@ -1226,7 +1300,7 @@ func _draw_footbridge(bridge: Dictionary, winter: bool) -> void:
 		var side := direction.orthogonal()
 		while next <= walked + span:
 			var center := a.lerp(b, (next - walked) / span)
-			_crossing_overlay.draw_line(center - side * (half - 2.0), center + side * (half - 2.0), edge, 1.4, true)
+			c.draw_line(center - side * (half - 2.0), center + side * (half - 2.0), edge, 1.4, true)
 			next += 5.0
 		walked += span
 	# Side rails and posts, visibly above the planks.
@@ -1237,8 +1311,8 @@ func _draw_footbridge(bridge: Dictionary, winter: bool) -> void:
 		var side := direction.orthogonal() * (half - 1.5)
 		left.append(points[i] + side)
 		right.append(points[i] - side)
-	_crossing_overlay.draw_polyline(left, rail, 2.2, true)
-	_crossing_overlay.draw_polyline(right, rail, 2.2, true)
+	c.draw_polyline(left, rail, 2.2, true)
+	c.draw_polyline(right, rail, 2.2, true)
 	var at := 0.0
 	var next_post := 8.0
 	for i in points.size() - 1:
@@ -1251,8 +1325,8 @@ func _draw_footbridge(bridge: Dictionary, winter: bool) -> void:
 		while next_post <= at + span:
 			var center := a.lerp(b, (next_post - at) / span)
 			for end in [center + side, center - side]:
-				_crossing_overlay.draw_circle(end, 3.4 if not winter else 3.8, edge)
-				_crossing_overlay.draw_circle(end, 2.3 if not winter else 2.7, rail if not winter else Color("eef4f2"))
+				c.draw_circle(end, 3.4 if not winter else 3.8, edge)
+				c.draw_circle(end, 2.3 if not winter else 2.7, rail if not winter else Color("eef4f2"))
 			next_post += 22.0
 		at += span
 

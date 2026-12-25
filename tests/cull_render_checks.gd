@@ -23,11 +23,23 @@ const Action := Main.Toolbar.Action
 
 
 ## Stands in for the signal overlay and records the discs painted by its last draw.
+## Signals now paint through a BatchCanvas, so discs arrive as triangle fans:
+## the fan centre is the one vertex of its colour repeated at every segment,
+## which `painted` recovers (rim vertices repeat at most twice per fan).
 class SignalCanvas extends Node2D:
 	var discs: Array = []
+	var tri_points := PackedVector2Array()
+	var tri_colors := PackedColorArray()
+	var tri_indices := PackedInt32Array()
 
 	func _init() -> void:
-		draw.connect(func(): discs.clear())
+		draw.connect(func(): discs.clear(); tri_points.clear(); tri_colors.clear(); tri_indices.clear())
+
+	func add_triangles(indices: PackedInt32Array, points: PackedVector2Array, colors: PackedColorArray) -> void:
+		var base := tri_points.size()
+		for index in indices: tri_indices.append(base + index)
+		tri_points.append_array(points)
+		tri_colors.append_array(colors)
 
 	@warning_ignore("native_method_override")
 	func draw_circle(at: Vector2, radius: float, color: Color, filled := true, width := -1.0, antialiased := false) -> void:
@@ -36,6 +48,15 @@ class SignalCanvas extends Node2D:
 
 	func painted(color: Color) -> Array:
 		var found: Array = discs.filter(func(disc): return disc.color.is_equal_approx(color)).map(func(disc): return disc.at.round())
+		var counts: Dictionary = {}
+		for index in tri_indices:
+			if tri_colors[index].is_equal_approx(color):
+				var key: Vector2 = tri_points[index].round()
+				counts[key] = int(counts.get(key, 0)) + 1
+		for key in counts:
+			# Fan centres repeat once per segment (at least 8); rim, polygon
+			# and antialiased-stroke vertices stay below that.
+			if int(counts[key]) >= 8: found.append(key)
 		found.sort()
 		return found
 
