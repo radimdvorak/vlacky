@@ -2340,10 +2340,10 @@ func _cancel_interaction(close_menus := true) -> void:
 		elif "load_item" in _drag_parent and _drag_parent.load_item != null:
 			# Original seat/wagon became occupied during drag: never overwrite it.
 			var placed_safe := false
-			var owner = _drag_parent.get_parent()
-			if owner is RoadCar:
-				for alt in owner.seats:
-					if alt.load_item == null and (_dragged_cargo.character_kind.is_empty() == (owner.kind == RoadKind.TRUCK)):
+			var vehicle = _drag_parent.get_parent()
+			if vehicle is RoadCar:
+				for alt in vehicle.seats:
+					if alt.load_item == null and (_dragged_cargo.character_kind.is_empty() == (vehicle.kind == RoadKind.TRUCK)):
 						alt.load_item = _dragged_cargo
 						_dragged_cargo.place(alt, Vector2.ZERO, false)
 						placed_safe = true

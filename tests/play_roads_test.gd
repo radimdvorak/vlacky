@@ -6362,6 +6362,7 @@ func _warehouse_play() -> void:
 	_stroke([truck.seats[0].global_position, slot_2_world])
 	_check(drag_crate.get_parent() == wh and drag_crate.saved_position().distance_to(wh.SLOTS[2]) < 1.0 and truck.seats[0].load_item == null, "Dragging a crate from stopped truck onto ramp at zoom 1.0 lands on ramp")
 	# Blocking regression: lifting a truck's crate while dwelling with ramp crates must not duplicate a seat.
+	_world._helpers.cancel_station_visits(wh)
 	truck.stopped = false
 	truck.waiting_stop = wh
 	truck.dwell_remaining = truck.STOP_SECONDS
@@ -6374,8 +6375,9 @@ func _warehouse_play() -> void:
 		for c in _world._cargo:
 			if c.is_moving(): c._settle.custom_step(1.0)
 	_world._cancel_interaction()
-	_check(truck.seats[0].load_item != truck.seats[1].load_item and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Cancelling held truck crate never duplicates a seat and keeps save valid")
+	_check(truck.seats[0].load_item == drag_crate and truck.seats[1].load_item != null and truck.seats[1].load_item != drag_crate and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Cancelling held truck crate never duplicates a seat and keeps save valid")
 	# Important regression: Undo and touch-cancel mid-slide keep the crate on the ramp (never in the road).
+	_world._helpers.cancel_station_visits(wh)
 	for seat in truck.seats:
 		if seat.load_item != null:
 			var item: Node2D = seat.load_item
@@ -6402,26 +6404,34 @@ func _warehouse_play() -> void:
 		_world._pick_up_cargo(sliding, sliding.global_position)
 		_world._cancel_interaction()
 		_check(sliding.get_parent() == wh and sliding.saved_position().distance_to(home_slot) < 0.1, "Touch-cancel mid-slide returns crate to its ramp slot")
-	# Cancel visit checks: stopping truck, moving warehouse, Free Drive, deleting warehouse leave loading_holds == 0.
-	truck.waiting_stop = wh
-	truck.stopped = false
-	truck.dwell_remaining = truck.STOP_SECONDS
-	_world._helpers.arrive_truck(truck, wh)
-	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	# Cancel visit checks: each starts from a live loading hold (loading_holds > 0) and clears to 0.
+	var reset_for_cancel := func() -> void:
+		_world._helpers.cancel_station_visits(wh)
+		for seat in truck.seats:
+			if seat.load_item != null:
+				var item: Node2D = seat.load_item
+				seat.load_item = null
+				item.place(wh, wh.SLOTS[0] if item == ramp_crates[0] else wh.SLOTS[1], false)
+		for i in ramp_crates.size():
+			ramp_crates[i].place(wh, wh.SLOTS[i], false)
+		truck.stopped = false
+		truck.waiting_stop = wh
+		truck.dwell_remaining = truck.STOP_SECONDS
+		_world._helpers.arrive_truck(truck, wh)
+		for _i in 90:
+			_world._helpers._process(1.0 / 60.0)
+			if truck.loading_holds > 0: break
+	reset_for_cancel.call()
+	_check(truck.loading_holds > 0, "Truck holds during active load before stop cancel")
 	truck.stopped = true
 	_world._helpers._process(1.0 / 60.0)
 	_check(truck.loading_holds == 0, "Stopping truck cancels visit and clears loading_holds")
-	truck.stopped = false
-	truck.waiting_stop = wh
-	truck.dwell_remaining = truck.STOP_SECONDS
-	_world._helpers.arrive_truck(truck, wh)
-	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	reset_for_cancel.call()
+	_check(truck.loading_holds > 0, "Truck holds during active load before warehouse cancel")
 	_world._helpers.cancel_station_visits(wh)
 	_check(truck.loading_holds == 0, "Cancelling warehouse visit clears loading_holds")
-	truck.waiting_stop = wh
-	truck.dwell_remaining = truck.STOP_SECONDS
-	_world._helpers.arrive_truck(truck, wh)
-	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	reset_for_cancel.call()
+	_check(truck.loading_holds > 0, "Truck holds during active load before Free Drive cancel")
 	_world.request_free_drive_start(truck.get_instance_id())
 	_check(truck.loading_holds == 0, "Entering Free Drive cancels truck visit and clears loading_holds")
 	_world.request_free_drive_stop()
