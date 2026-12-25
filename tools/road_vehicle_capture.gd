@@ -1,15 +1,24 @@
 extends SceneTree
 ## Deterministic before/after pictures of the long road vehicles (truck, bus)
-## for the "smoother 3D bus and flatbed truck" plan, stage 1. Real window only
+## for the "smoother 3D bus and flatbed truck" plan. Real window only
 ## (not --headless): a real Main world with persistence off and the simulation
 ## paused feeds a WorldView with model_lod_enabled = true in a 1280x720
 ## SubViewport; four display rigs stand on a straight road and identical
 ## cameras capture them for the before and after phases. Also prints and
 ## writes summary.json (triangles, AABBs, lamp placements, template sharing).
 ##   godot --path . --script res://tools/road_vehicle_capture.gd -- --phase=before --kind=both --out=C:/temp/vlacky-road-veh-stage1/before
+## --phase=stage2 captures the reduced levels with their switching distances,
+## all four seasons in 2D and 3D and the vehicles in real surroundings, built
+## with the game's own tools, and writes stage2_summary.json:
+##   godot --path . --script res://tools/road_vehicle_capture.gd -- --phase=stage2 --out=C:/temp/vlacky-road-veh-stage2
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const State := preload("res://scripts/world_state.gd")
+const Main := preload("res://scripts/main.gd")
+const Gesture := preload("res://tests/simulation/play_gesture.gd")
+const Action := Main.Toolbar.Action
+const CEILINGS := [3000, 900, 250]
+const SEASONS := ["winter", "spring", "summer", "autumn"]
 const SIZE := Vector2i(1280, 720)
 ## Map road centre line y and the 3D z of the vehicles on it (600 * 0.02).
 const ROAD_Z := 12.0
@@ -49,8 +58,8 @@ func _run() -> void:
 	_out = _argument("--out")
 	_phase = _argument("--phase", "before")
 	_kind = _argument("--kind", "both")
-	if DisplayServer.get_name() == "headless" or _out.is_empty() or _phase not in ["before", "after"] or _kind not in ["both", "truck", "bus"]:
-		push_error("A real window, --out=<dir>, --phase=before|after and --kind=both|truck|bus are required.")
+	if DisplayServer.get_name() == "headless" or _out.is_empty() or _phase not in ["before", "after", "stage2"] or _kind not in ["both", "truck", "bus"]:
+		push_error("A real window, --out=<dir>, --phase=before|after|stage2 and --kind=both|truck|bus are required.")
 		quit(1)
 		return
 	if DirAccess.make_dir_recursive_absolute(_out) != OK:
@@ -90,10 +99,18 @@ func _run() -> void:
 	await RenderingServer.frame_post_draw
 	_build_rigs()
 	var summary := _metrics()
-	_write_summary(summary)
-	await _capture_all()
-	_viewport.queue_free()
-	_world.queue_free()
+	if _phase == "stage2":
+		summary["zoom"] = {}
+		for kind in ["truck", "bus"]: summary.zoom[kind] = await _lod_sheet(kind)
+		_viewport.queue_free()
+		display.queue_free()  # It would cover the 2D ground.
+		await _surroundings(summary)
+		_write_summary(summary, "stage2_summary.json")
+	else:
+		_write_summary(summary)
+		await _capture_all()
+		_viewport.queue_free()
+	if is_instance_valid(_world): await Support.dispose_world(self, _world)
 	await process_frame
 	quit(1 if _failed else 0)
 
@@ -187,8 +204,8 @@ func _recoloured_ok(look: String, kind: String, color: Color) -> bool:
 	return _view._recoloured(look, kind, color, build) != null
 
 
-func _wheel_centres(kind: String, color: Color) -> Array:
-	var model: Node3D = _view.actors.road_vehicle(_view, {"kind": kind, "color": color}, 0)
+func _wheel_centres(kind: String, color: Color, lod := 0) -> Array:
+	var model: Node3D = _view.actors.road_vehicle(_view, {"kind": kind, "color": color}, lod)
 	var centres: Array = []
 	for child in model.get_children():
 		if not (child is MeshInstance3D and child.mesh is CylinderMesh):
@@ -258,10 +275,26 @@ func _metrics() -> Dictionary:
 	var bus_mesh: Mesh = _view.model_lod.mesh("bus", BUS_C1, 0).mesh
 	var aabbs := {"truck_summer": _aabb(truck_mesh.get_aabb()), "bus": _aabb(bus_mesh.get_aabb())}
 	var recoloured := {"truck_vehicle": _recoloured_ok("vehicle", "truck", TRUCK_C1), "bus_vehicle": _recoloured_ok("vehicle", "bus", BUS_C1)}
+	var levels := {}
+	for kind in ["truck", "bus"]:
+		levels[kind] = {}
+		for season in ["summer", "winter"]:
+			_view.season = season
+			var rows: Array = []
+			for lod in 3:
+				var mesh: Mesh = _view.model_lod.mesh(kind, TRUCK_C1 if kind == "truck" else BUS_C1, lod).mesh
+				var count := _triangles(mesh)
+				rows.append({"triangles": count, "surfaces": mesh.get_surface_count(), "aabb": _aabb(mesh.get_aabb()), "wheels": _wheel_centres(kind, TRUCK_C1, lod)})
+				if count > CEILINGS[lod] or mesh.get_surface_count() != 1:
+					push_error("%s %s LOD %d is over its limit: %d triangles" % [kind, season, lod, count])
+					_failed = true
+			levels[kind][season] = rows
 	_view.season = "winter"
 	var winter_mesh: Mesh = _view.model_lod.mesh("truck", TRUCK_C1, 0).mesh
 	aabbs["truck_winter"] = _aabb(winter_mesh.get_aabb())
-	recoloured["truck_snow_truck"] = _recoloured_ok("snow_truck", "truck", TRUCK_C1)
+	aabbs["bus_winter"] = _aabb(_view.model_lod.mesh("bus", BUS_C1, 0).mesh.get_aabb())
+	recoloured["truck_winter"] = _recoloured_ok("snow_vehicle", "truck", TRUCK_C1)
+	recoloured["bus_winter"] = _recoloured_ok("snow_vehicle", "bus", BUS_C1)
 	_view.season = "summer"
 	var summary := {
 		"phase": _phase,
@@ -270,6 +303,7 @@ func _metrics() -> Dictionary:
 		"triangles_lod0": {"truck": _triangles(truck_mesh), "bus": _triangles(bus_mesh)},
 		"surfaces_lod0": {"truck": truck_mesh.get_surface_count(), "bus": bus_mesh.get_surface_count()},
 		"aabb_lod0": aabbs,
+		"levels": levels,
 		"recoloured_non_null": recoloured,
 		"effective_lamps": {
 			"truck_plain": _lamp_looks("truck", TRUCK_C1, false),
@@ -285,10 +319,10 @@ func _metrics() -> Dictionary:
 	return summary
 
 
-func _write_summary(summary: Dictionary) -> void:
-	var file := FileAccess.open(_out.path_join("summary.json"), FileAccess.WRITE)
+func _write_summary(summary: Dictionary, name := "summary.json") -> void:
+	var file := FileAccess.open(_out.path_join(name), FileAccess.WRITE)
 	if file == null:
-		push_error("Could not write summary.json in " + _out)
+		push_error("Could not write %s in %s" % [name, _out])
 		_failed = true
 		return
 	file.store_string(JSON.stringify(summary, "  "))
@@ -342,3 +376,238 @@ func _capture_all() -> void:
 		midpoint = Vector3(21.0, 0.0, ROAD_Z)
 	await _shot("play_distance", midpoint, Vector3(7.5, 6.5, 7.5), 55.0)
 
+
+# --- Stage 2: levels of detail, seasons and surroundings --------------------
+
+func _save(image: Image, name: String) -> void:
+	if image.save_png(_out.path_join(name + ".png")) != OK:
+		push_error("Could not save " + name)
+		_failed = true
+	print("SHOT ", name)
+
+
+## One vehicle of the rig alone, `level` forced (or -1 for the game's choice).
+func _lod_view(model: Node3D, distance: float, level: int) -> Image:
+	var kind: String = model.get_meta("kind")
+	var aim := model.position + Vector3(0.0, 0.45, 0.0)
+	_view.camera.fov = 42.0
+	_view.camera.global_position = aim + Vector3(1.0, 0.55, 1.0).normalized() * distance
+	_view.camera.look_at(aim, Vector3.UP)
+	_view.model_lod.update(720.0, true)
+	if level >= 0: model.get_child(0).mesh = _view.model_lod.mesh(kind, model.get_meta("lod_color"), level).mesh
+	else: level = model.get_meta("lod_level")
+	for i in 2: await process_frame
+	await RenderingServer.frame_post_draw
+	if level != int(model.get_meta("lod_level")): model.set_meta("lod_level", -1)
+	var image := _viewport.get_texture().get_image()
+	image.convert(Image.FORMAT_RGB8)
+	return image
+
+
+## Top row: LOD 0, 1 and 2 close up. Then the two switching distances of the
+## game, each with the finer level, the coarser level and both enlarged.
+## Returns the levels the game chose while zooming out and back in.
+func _lod_sheet(kind: String) -> Dictionary:
+	var at := TRUCK_LOADED_AT if kind == "truck" else BUS_C1_AT
+	var model: Node3D
+	for candidate in _view.models.values():
+		if candidate.position.is_equal_approx(at): model = candidate
+	var cell := Vector2i(426, 360)
+	var sheet := Image.create_empty(cell.x * 3, cell.y * 3, false, Image.FORMAT_RGB8)
+	for level in 3:
+		var close := await _lod_view(model, 2.6, level)
+		var part := close.get_region(Rect2i(Vector2i(SIZE - Vector2i(780, 660)) / 2, Vector2i(780, 660)))
+		part.resize(cell.x, cell.y, Image.INTERPOLATE_LANCZOS)
+		sheet.blit_rect(part, Rect2i(Vector2i.ZERO, cell), Vector2i(level * cell.x, 0))
+	var scale := 720.0 / (2.0 * tan(deg_to_rad(21.0)))
+	var report := {"switches": [], "zoom_out": [], "zoom_in": []}
+	for step in 2:
+		# Zooming out, the level drops at 0.85 of the limit in pixels.
+		var pixels: float = [160.0, 60.0][step] * 0.85
+		var distance := 1.2 * scale / pixels
+		var fine := await _lod_view(model, distance, step)
+		var coarse := await _lod_view(model, distance, step + 1)
+		var side := int(pixels * 1.5)
+		var region := Rect2i(Vector2i(SIZE.x - side, SIZE.y - side * cell.y / cell.x) / 2, Vector2i(side, side * cell.y / cell.x))
+		var changed := 0
+		for y in region.size.y:
+			for x in region.size.x:
+				var a := fine.get_pixelv(region.position + Vector2i(x, y))
+				var b := coarse.get_pixelv(region.position + Vector2i(x, y))
+				if maxf(absf(a.r - b.r), maxf(absf(a.g - b.g), absf(a.b - b.b))) > 0.2: changed += 1
+		report.switches.append({"from": step, "to": step + 1, "distance": distance, "vehicle_pixels": pixels, "strongly_changed_share": float(changed) / (region.size.x * region.size.y)})
+		var row := (step + 1) * cell.y
+		for i in 2:
+			var part: Image = [fine, coarse][i].get_region(region)
+			# The true size on screen sits in the left cell, one above the other.
+			var small := part.duplicate()
+			sheet.blit_rect(small, Rect2i(Vector2i.ZERO, small.get_size()), Vector2i((cell.x - small.get_width()) / 2, row + 6 + i * cell.y / 2))
+			part.resize(cell.x, cell.y, Image.INTERPOLATE_NEAREST)
+			sheet.blit_rect(part, Rect2i(Vector2i.ZERO, cell), Vector2i((i + 1) * cell.x, row))
+	for direction in ["zoom_out", "zoom_in"]:
+		var distances := [3.0, 5.0, 6.5, 7.5, 9.0, 12.0, 16.0, 19.0, 23.0, 30.0]
+		if direction == "zoom_in": distances.reverse()
+		for distance in distances:
+			await _lod_view(model, distance, -1)
+			report[direction].append({"distance": distance, "lod": model.get_meta("lod_level")})
+	_save(sheet, "lod_" + kind)
+	return report
+
+
+func _stroke(action: int, points: Array, aids := {}) -> void:
+	if not aids.is_empty(): await Gesture.aids(self, _world, action, aids)
+	await Gesture.select(self, _world, action)
+	var op := {"points": Gesture.encode(points), "input": "mouse", "zoom": 1.0}
+	op["view"] = Gesture.view_for(op.points, 1.0)
+	Gesture.frame(_world, op)
+	Gesture.gesture(self, _world, op)
+	Support.settle_animations(self)
+	await Gesture.idle(self)
+
+
+## A vehicle with a full load, placed in the lane below the road centre (+X).
+func _spawn(action: int, at: Vector2, color: Color) -> Node2D:
+	_world._select_tool(action)
+	var before: int = _world._cars.size()
+	_world._place_car(at)
+	if _world._cars.size() == before:
+		push_error("Could not place a vehicle at %s" % at)
+		_failed = true
+		return null
+	var car: Node2D = _world._cars[-1]
+	car.color = color
+	car.stopped = true
+	for slot in car.seats:
+		var item := Main.Cargo.new()
+		if action == Action.BUS: item.character_kind = "person"
+		slot.add_child(item)
+		slot.load_item = item
+		_world._cargo.append(item)
+	return car
+
+
+func _frames(count: int) -> void:
+	for i in count:
+		await process_frame
+		await RenderingServer.frame_post_draw
+
+
+func _open_3d() -> void:
+	_world.set_view_mode(1)
+	for i in 1800:
+		await process_frame
+		if _world.view_mode.active() and not _world.view_mode.preparing: break
+	_world.view_mode.view.model_lod_enabled = true
+	await _frames(5)
+
+
+## A picture of the game's own 3D view from a free camera, without controls.
+func _view_shot(name: String, at: Vector2, offset: Vector3, fov := 42.0) -> void:
+	var mode = _world.view_mode
+	mode._focus = mode.View.point(at)
+	mode._distance = 9.0
+	mode._update_camera(0)
+	mode.view.sync()
+	await create_timer(1.2).timeout
+	mode.set_process(false)
+	var aim: Vector3 = mode.View.point(at) + Vector3(0, 0.45, 0)
+	mode.view.camera.fov = fov
+	mode.view.camera.near = 0.05
+	mode.view.camera.global_position = aim + offset
+	mode.view.camera.look_at(aim, Vector3.UP)
+	for i in 8:
+		mode.view.model_lod.update(720.0, true)
+		await _frames(1)
+	_save(mode.viewport.get_texture().get_image(), name)
+	mode.set_process(true)
+
+
+func _surroundings(summary: Dictionary) -> void:
+	_world = await Support.fresh_world(self, _world, true, true)
+	_world.automatic_updates_enabled = false
+	_world._soundscape.set_enabled(false)
+	_world._set_appearance("light")
+	_world._set_season("summer")
+	_world._set_weather("clear")
+	_world._set_evening(false)
+	_world.set_calendar_month(6)
+	const FREE := {"grid": false, "magnet": false, "sidewalk": 0}
+	await _stroke(Action.TRACK, [Vector2(1100, 60), Vector2(1100, 200), Vector2(1100, 360), Vector2(1100, 520), Vector2(1100, 760)], FREE)
+	await _stroke(Action.BRIDGE, [Vector2(1100, 360)])
+	await _stroke(Action.ROAD, [Vector2(120, 360), Vector2(1560, 360)], FREE)
+	await _stroke(Action.FOREST_ROAD, [Vector2(120, 640), Vector2(900, 640)], FREE)
+	await _stroke(Action.BUS_STOP, [Vector2(420, 410)])
+	for spot in [[Action.COTTAGE, 640, 270], [Action.TOWNHOUSE, 780, 270]]: await _stroke(spot[0], [Vector2(spot[1], spot[2])], FREE)
+	await _stroke(Action.LAMP, [Vector2(710, 300)], FREE)
+	await _stroke(Action.FOREST, [Vector2(560, 230), Vector2(540, 160), Vector2(700, 150), Vector2(880, 170), Vector2(890, 250)])
+	# Trees on both sides of the forest road, open towards the camera.
+	await _stroke(Action.FOREST, [Vector2(180, 570), Vector2(340, 560), Vector2(500, 570), Vector2(680, 565)])
+	await _stroke(Action.FOREST, [Vector2(180, 720), Vector2(330, 730)])
+	_world._select_tool(Action.HAND)
+	_world._traffic.set_process(false)
+	_world._traffic.adopt_network()
+	# The bus really drives to its stop, so the door side is the game's own.
+	var stop_bus := _spawn(Action.BUS, Vector2(220, 373), BUS_C2)
+	stop_bus.stopped = false
+	for i in 1500:
+		_world._traffic.step(1.0 / 60)
+		if stop_bus.dwell_remaining > 0.0: break
+	var stop: Node2D
+	for feature in _world._features:
+		if feature.kind == "bus_stop": stop = feature
+	var platform: Vector2 = stop_bus.to_local(stop.to_global(stop.BOUNDS.get_center()))
+	summary["terminal"] = {"arrived": stop_bus.dwell_remaining > 0.0, "platform_in_bus_space": [platform.x, platform.y], "door_side_positive": platform.y > 0.0}
+	if not summary.terminal.arrived or platform.y <= 0.0:
+		push_error("The bus did not stop with its door at the platform.")
+		_failed = true
+	stop_bus.stopped = true
+	var truck := _spawn(Action.TRUCK, Vector2(665, 373), TRUCK_C1)
+	var bus := _spawn(Action.BUS, Vector2(745, 373), BUS_C1)
+	_spawn(Action.TRUCK, Vector2(1085, 373), TRUCK_C2)
+	_spawn(Action.BUS, Vector2(1165, 373), BUS_C1)
+	_spawn(Action.TRUCK, Vector2(420, 653), TRUCK_C1)
+	_spawn(Action.BUS, Vector2(500, 653), BUS_C2)
+	var centre := Vector2(705, 373)
+	summary["season_checks"] = {}
+	for season in SEASONS:
+		_world._set_season(season)
+		_world.set_view_mode(0)
+		await _frames(5)
+		_world._set_view_anchor(centre, Vector2(640, 380), 2.5)
+		_world._toolbar.hide()
+		await _frames(8)
+		_save(root.get_texture().get_image(), "season_2d_" + season)
+		_world._toolbar.show()
+		await _open_3d()
+		await _view_shot("season_3d_" + season, centre, Vector3(2.0, 1.35, 2.9))
+		var view = _world.view_mode.view
+		var tops := {}
+		for car in [truck, bus]:
+			var model: Node3D = view.models[car.get_instance_id()]
+			tops[car.kind] = {"lod": model.get_meta("lod_level"), "live_top": model.get_child(0).mesh.get_aabb().end.y}
+		summary.season_checks[season] = tops
+	_world._set_season("summer")
+	await _frames(5)
+	await _open_3d()
+	await _view_shot("ctx_bridge", Vector2(1125, 373), Vector3(1.9, 0.75, 3.1))
+	await _view_shot("ctx_forest", Vector2(460, 653), Vector3(2.0, 1.2, 2.9))
+	await _view_shot("ctx_terminal", stop_bus.global_position + Vector2(0, 8), Vector3(0.9, 1.0, 2.6))
+	_world._set_evening(true)
+	# Waiting at a junction is what lights both lamps in the game.
+	for car in [truck, bus]:
+		car.stopped = false
+		car.junction_held = true
+		car.signal_side = 1
+	for i in 60:
+		if bus.blinker_lit() != 0: break
+		_world._traffic.step(1.0 / 60)
+		for car in [truck, bus]:
+			car.junction_held = true
+			car.signal_side = 1
+	await _view_shot("ctx_evening", centre, Vector3(-2.3, 1.1, 2.7))
+	var lit := {}
+	for car in [truck, bus]: lit[car.kind] = _world.view_mode.view.models[car.get_instance_id()].get_meta("lamp_state", 0)
+	summary["evening_lamp_state"] = lit
+	if lit.truck != 5 or lit.bus != 5:
+		push_error("The evening picture does not show brake lamps and blinkers: %s" % lit)
+		_failed = true

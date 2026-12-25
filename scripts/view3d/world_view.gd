@@ -699,7 +699,7 @@ func rebuild(state: State, cold := false) -> void:
 	christmas = geometry.christmas
 	if (season == "winter") != (geometry.season == "winter"):
 		for id in models.keys():
-			if models[id].get_meta("kind") == RoadKind.TRUCK:
+			if models[id].get_meta("kind") in RoadKind.LONG:
 				models[id].queue_free()
 				models.erase(id)
 	season = geometry.season
@@ -1945,7 +1945,7 @@ func sync(delta := 0.0) -> void:
 		live[pose.id] = true
 		_live_poses[pose.id] = pose
 		if not models.has(pose.id):
-			models[pose.id] = model_lod.vehicle(pose.kind, pose.color) if model_lod_enabled and pose.kind in ["car", "wagon", "bus", RoadKind.TRUCK] else _shared_model(vehicle_root, "snow_truck" if pose.kind == RoadKind.TRUCK and season == "winter" else "vehicle", pose.kind, pose.color, func(color: Color):
+			models[pose.id] = model_lod.vehicle(pose.kind, pose.color) if model_lod_enabled and pose.kind in ["car", "wagon", "bus", RoadKind.TRUCK] else _shared_model(vehicle_root, "snow_vehicle" if pose.kind in RoadKind.LONG and season == "winter" else "vehicle", pose.kind, pose.color, func(color: Color):
 				var look := State.VehiclePose.new()
 				look.kind = pose.kind
 				look.color = color

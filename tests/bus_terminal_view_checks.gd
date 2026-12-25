@@ -35,6 +35,7 @@ static func run(t) -> void:
 	var output := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--terminal-renders="): output = arg.trim_prefix("--terminal-renders=")
+	var bare_top := 0.0
 	for season in ["spring", "summer", "autumn", "winter"]:
 		if world.view_mode != null: world.view_mode.set_mode(0)
 		world._set_season(season)
@@ -59,6 +60,16 @@ static func run(t) -> void:
 			var template: Dictionary = view.model_lod.mesh("bus", bus.color, lod)
 			count.append(template.mesh.surface_get_array_len(0))
 		t._check(count[0] > count[1] and count[1] > count[2] and view.models[bus.get_instance_id()].has_meta("lod_color"), "Shared bus models have three decreasing LODs in %s" % season)
+		var top: float = view.model_lod.mesh("bus", bus.color, 0).mesh.get_aabb().end.y
+		if season == "spring": bare_top = top
+		var live: Node3D = view.models[bus.get_instance_id()]
+		var current: bool = live.get_child(0).mesh == view.model_lod.mesh("bus", bus.color, live.get_meta("lod_level")).mesh
+		t._check(current and top <= 1.0 and (top > bare_top) == (season == "winter"), "The live bus wears the roof of %s inside its envelope" % season)
+		for kind in ["bus", "truck"]:
+			var within := true
+			for lod in 3:
+				within = within and view.model_lod.mesh(kind, bus.color, lod).mesh.surface_get_array_index_len(0) / 3 <= [3000, 900, 250][lod]
+			t._check(within, "The %s keeps its triangle ceilings in %s" % [kind, season])
 		var builds: int = view.geometry_builds
 		world._traffic.step(1.0 / 60)
 		view.sync()

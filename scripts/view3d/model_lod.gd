@@ -278,7 +278,7 @@ func _base_mesh(kind: String, color: Color, lod: int, look: int, dress: int) -> 
 		_sync_variant()
 	# Only people carry a look; the snowman keeps one look.
 	if kind == "person": key.append(person_look)
-	if kind == RoadKind.TRUCK: key.append(_view_season() == "winter")
+	if kind in RoadKind.LONG: key.append(_view_season() == "winter")  # Snow on the roof.
 	if kind in ["person", "snowman"]:
 		if kind == "person":
 			if not templates.has(key):
