@@ -913,6 +913,146 @@ func _free_drive_checks(view: ViewMode) -> void:
 	root.push_input(cancel_touch, true)
 	await process_frame
 	_check(hud._wheel_pointer == -2 and horns[0] == 1, "A cancelled hub touch clears the wheel claim without honking")
+	# Stage A: a rolling preschool finger still honks within the widened
+	# tolerance, but rolling clearly away cancels the tap.
+	var horns_before_wobble: int = horns[0]
+	var wobble: Vector2 = Vector2(13.0, 0.0) * hud._scale
+	_touch(52, true, center)
+	_drag(52, center + wobble, wobble)
+	_touch(52, false, center + wobble)
+	await process_frame
+	_check(horns[0] == horns_before_wobble + 1, "A hub tap with a 13x-scale finger wobble still honks")
+	var too_far: Vector2 = Vector2(20.0, 0.0) * hud._scale
+	_touch(53, true, center)
+	_drag(53, center + too_far, too_far)
+	_touch(53, false, center + too_far)
+	await process_frame
+	_check(horns[0] == horns_before_wobble + 1, "Rolling past the horn tolerance does not honk")
+	# Stage A: a horizontal sweep steers the same way on the upper, middle
+	# and lower arcs of the wheel; the lower arc must never invert.
+	var sweep_cases := [
+		[Vector2(0.0, -0.85), 1.0, "upper"],
+		[Vector2(0.0, -0.85), -1.0, "upper"],
+		[Vector2(-0.85, 0.0), 1.0, "middle"],
+		[Vector2(0.85, 0.0), -1.0, "middle"],
+		[Vector2(-0.65, 0.65), 1.0, "lower"],
+		[Vector2(0.65, 0.65), -1.0, "lower"],
+	]
+	var sweep_index := 20
+	for sweep_case in sweep_cases:
+		var start_offset: Vector2 = sweep_case[0]
+		var direction: float = sweep_case[1]
+		var zone_name: String = sweep_case[2]
+		hud.steer_value = 0.0
+		hud._regrip_grace = 0.0
+		var start_point := center + start_offset * radius
+		_touch(sweep_index, true, start_point)
+		await process_frame
+		var point := start_point
+		for step_i in 4:
+			var next_point := point + Vector2(direction * radius * 0.3, 0.0)
+			_drag(sweep_index, next_point, Vector2(direction * radius * 0.3, 0.0))
+			point = next_point
+		await process_frame
+		_check(direction * hud.steer_value > 0.05, "Horizontal %s sweep steers %s (steer %.2f)" % [zone_name, "right" if direction > 0.0 else "left", hud.steer_value])
+		_touch(sweep_index, false, point)
+		await process_frame
+		hud.steer_value = 0.0
+		hud._regrip_grace = 0.0
+		sweep_index += 1
+	# Stage A: releasing a turned wheel holds the lock briefly for a
+	# re-grip, then springs back; cancel paths bypass the grace.
+	_touch(40, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	_touch(40, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._regrip_grace > 0.0, "Releasing a turned wheel arms the re-grip grace")
+	for i in 12: hud.step(0.01)
+	_check(hud.steer_value >= 0.8 * 0.65, "120 ms after release at 0.8 the lock is still mostly held for a re-grip (steer %.2f)" % hud.steer_value)
+	for i in 48: hud.step(0.01)
+	_check(absf(hud.steer_value) < 0.05, "Left released, the wheel centers shortly after the grace (steer %.2f)" % hud.steer_value)
+	for i in 60: hud.step(0.01)
+	_check(is_zero_approx(hud.steer_value) and hud._regrip_grace <= 0.0, "Left released, the wheel settles to exactly zero")
+	_touch(41, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	_touch(41, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.cancel_all()
+	for i in 12: hud.step(0.01)
+	_check(hud._regrip_grace == 0.0 and hud.steer_value < 0.8 * 0.65, "cancel_all clears the grace so the wheel springs back at once (steer %.2f)" % hud.steer_value)
+	hud.steer_value = 0.8
+	_touch(42, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	hud.clear_pointer(42)
+	for i in 12: hud.step(0.01)
+	_check(hud._wheel_pointer == -2 and hud._regrip_grace == 0.0 and hud.steer_value < 0.8 * 0.65, "clear_pointer drops the wheel without arming a grace (steer %.2f)" % hud.steer_value)
+	_touch(42, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	hud._regrip_grace = 0.0
+	hud.set_key_steer(false, true)
+	hud.set_key_steer(false, false)
+	for i in 12: hud.step(0.01)
+	_check(hud._regrip_grace == 0.0 and hud.steer_value < 0.8 * 0.65, "A keyboard release arms no grace (steer %.2f)" % hud.steer_value)
+	hud.steer_value = 0.1
+	_touch(44, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.1
+	_touch(44, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._regrip_grace == 0.0, "Releasing near straight arms no grace")
+	hud.steer_value = 0.0
+	# Stage A: the bottom-left apron grabs the wheel without stealing
+	# Exit, pedal hit-slop stops at the shared midpoint, and a second
+	# finger never hijacks an active wheel drag.
+	var corner_point := Vector2(maxf(2.0, hud.wheel_rect.position.x - 6.0 * hud._scale), hud.wheel_rect.end.y - 2.0)
+	_touch(45, true, corner_point)
+	await process_frame
+	_check(hud._wheel_pointer == 45 and hud._exit_pointer == -2 and _world.is_free_drive_active(), "Bottom-left corner touch grabs the wheel apron without stealing Exit")
+	_touch(45, false, corner_point)
+	await process_frame
+	_touch(46, true, hud.exit_rect.get_center())
+	await process_frame
+	_check(hud._exit_pointer == 46 and hud._wheel_pointer == -2, "Exit press claims Exit ahead of the wheel zone")
+	_touch(46, false, center)
+	await process_frame
+	_check(_world.is_free_drive_active(), "Releasing an Exit press outside its rect does not exit")
+	var pedal_mid_x: float = (hud.brake_rect.end.x + hud.gas_rect.position.x) * 0.5
+	var pedal_mid_y := maxf(hud.brake_rect.position.y, hud.gas_rect.position.y) + 10.0
+	_check(hud._brake_hit_rect().has_point(Vector2(pedal_mid_x - 1.0, pedal_mid_y)) and not hud._gas_hit_rect().has_point(Vector2(pedal_mid_x - 1.0, pedal_mid_y)), "Just left of the pedal midpoint belongs to Brake alone")
+	_check(hud._gas_hit_rect().has_point(Vector2(pedal_mid_x + 1.0, pedal_mid_y)) and not hud._brake_hit_rect().has_point(Vector2(pedal_mid_x + 1.0, pedal_mid_y)), "Just right of the pedal midpoint belongs to Gas alone")
+	_touch(47, true, Vector2(hud.gas_rect.position.x - 4.0 * hud._scale, hud.gas_rect.get_center().y))
+	await process_frame
+	_check(hud._gas_pointer == 47 and hud._brake_pointer == -2, "A near-miss touch left of Gas still grabs Gas, not Brake")
+	_touch(47, false, Vector2(hud.gas_rect.position.x - 4.0 * hud._scale, hud.gas_rect.get_center().y))
+	await process_frame
+	_touch(48, true, Vector2(hud.brake_rect.position.x + 4.0 * hud._scale, hud.brake_rect.position.y - 4.0 * hud._scale))
+	await process_frame
+	_check(hud._brake_pointer == 48 and hud._door_pointer == -2, "A near-miss touch above Brake grabs Brake, not Door")
+	_touch(48, false, Vector2(hud.brake_rect.position.x + 4.0 * hud._scale, hud.brake_rect.position.y - 4.0 * hud._scale))
+	await process_frame
+	_touch(50, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._wheel_pointer == 50, "Second-finger fixture: pointer 50 holds the wheel")
+	_touch(51, true, center + Vector2(radius * 0.9, 0))
+	await process_frame
+	_check(hud._wheel_pointer == 50, "A second finger on the wheel halo does not steal the drag")
+	var steer_before_hijack: float = hud.steer_value
+	_drag(51, center + Vector2(radius * 0.9, 10.0), Vector2(0, 10.0))
+	await process_frame
+	_check(hud._wheel_pointer == 50 and is_equal_approx(hud.steer_value, steer_before_hijack), "Dragging with the second finger does not steer")
+	_touch(51, false, center + Vector2(radius * 0.9, 10.0))
+	await process_frame
+	_drag(50, center + Vector2(radius * 0.3, -radius * 0.9), Vector2(radius * 0.3, 0.0))
+	await process_frame
+	_check(hud._wheel_pointer == 50 and hud.steer_value > 0.05, "The owning finger still steers after the second finger lifts")
+	_touch(50, false, center + Vector2(radius * 0.3, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
 	# Reused pointer indices: a fresh press drops the stale claim for that
 	# index (gas, then wheel) while other fingers keep theirs.
 	_touch(8, true, hud.gas_rect.get_center())
@@ -1028,7 +1168,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	# Narrow phones while driving: touch zones fit and stay disjoint, the
 	# top-left row never reaches the Environment button, and both buttons
 	# stay hit-testable with the fleet shelf closed and open.
-	for viewport in [Vector2i(1280, 800), Vector2i(360, 640), Vector2i(412, 640), Vector2i(430, 640), Vector2i(448, 640)]:
+	for viewport in [Vector2i(1280, 800), Vector2i(360, 640), Vector2i(412, 640), Vector2i(430, 640), Vector2i(448, 640), Vector2i(2000, 1200), Vector2i(2400, 1080)]:
 		var w: int = viewport.x
 		root.size = viewport
 		await process_frame
@@ -1201,7 +1341,7 @@ func _free_drive_gas_slider_checks(hud) -> void:
 		and drive.gas_throttle == 0.0 and fill.visible, "Touching the bottom holds Gas at its minimum throttle")
 	var low_height := fill.scale.y
 	var low_color := fill.modulate
-	_check(is_equal_approx(low_height, hud.GAS_FILL_MIN) and upper.modulate.a < 0.5 and upper.scale == Vector2.ONE
+	_check(is_equal_approx(hud.GAS_FILL_MIN, 0.20) and is_equal_approx(low_height, hud.GAS_FILL_MIN) and upper.modulate.a < 0.5 and upper.scale == Vector2.ONE
 		and lower.modulate.a == 1.0, "At minimum throttle the fill is low and only the lower chevron is lit")
 	var initial_draws := draws.duplicate()
 	_drag(11, top, top - bottom)
@@ -1212,7 +1352,7 @@ func _free_drive_gas_slider_checks(hud) -> void:
 		"Full throttle fills the pedal, warms its colour and grows the upper chevron")
 	_drag(11, middle, middle - top)
 	await process_frame
-	_check(is_equal_approx(drive.gas_throttle, 0.5) and is_equal_approx(fill.scale.y, 0.65) and is_equal_approx(upper.scale.x, 1.09),
+	_check(is_equal_approx(drive.gas_throttle, 0.5) and is_equal_approx(fill.scale.y, 0.60) and is_equal_approx(upper.scale.x, 1.09),
 		"Dragging through the middle selects a continuous intermediate throttle and fill")
 	var writes: int = hud.indicator_updates
 	for i in 5: hud.step(1.0 / 60.0)

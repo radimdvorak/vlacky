@@ -5206,28 +5206,35 @@ func _free_drive_throttle_and_inertia() -> void:
 	_check(_world.request_free_drive_start(car.get_instance_id()), "The throttle fixture starts Free Drive")
 	var tick := 1.0 / 60.0
 
+	var throttle_script := preload("res://scripts/free_drive.gd")
+	_check(is_equal_approx(throttle_script.MIN_THROTTLE_SHARE, 0.22) and is_equal_approx(throttle_script.THROTTLE_CURVE, 1.35)
+		and is_equal_approx(throttle_script.throttle_share(0.0), 0.22) and is_equal_approx(throttle_script.throttle_share(1.0), 1.0)
+		and is_equal_approx(throttle_script.throttle_share(0.5), lerpf(0.22, 1.0, pow(0.5, 1.35)))
+		and is_equal_approx(throttle_script.throttle_share(-1.0), 0.22) and is_equal_approx(throttle_script.throttle_share(2.0), 1.0),
+		"Throttle share: bottom crawls at 0.22, top reaches 1, middle follows the progressive curve")
+
 	drive.gas_held = true
 	drive.gas_throttle = 0.0
 	_fd_steps(drive, 95)
-	_check(is_equal_approx(drive.drive_speed, 55.0), "Bottom of Gas drives forward at 55 on asphalt")
+	_check(absf(drive.drive_speed - 24.2) < 0.01, "Bottom of Gas drives forward at 24.2 on asphalt")
 	drive.gas_throttle = 0.5
 	_fd_steps(drive, 45)
-	_check(is_equal_approx(drive.drive_speed, 82.5), "The middle of Gas gives an intermediate asphalt speed")
+	_check(absf(drive.drive_speed - 110.0 * throttle_script.throttle_share(0.5)) < 0.01, "The middle of Gas gives the curved intermediate asphalt speed")
 	drive.gas_throttle = 1.0
 	_fd_steps(drive, 45)
 	_check(is_equal_approx(drive.drive_speed, 110.0), "Top of Gas reaches 110 on asphalt")
 	drive.gas_throttle = 0.0
 	drive.step(tick)
 	var smooth: bool = absf(drive.drive_speed - (110.0 - 17.0 * 1.4 * tick)) < 0.001 and not car.braking()
-	for i in 145:
+	for i in 230:
 		var before := drive.drive_speed
 		drive.step(tick)
-		smooth = smooth and drive.drive_speed <= before and drive.drive_speed >= 55.0 and not car.braking()
-	_check(smooth and is_equal_approx(drive.drive_speed, 55.0), "Sliding Gas down eases to 55 without lighting the brakes")
+		smooth = smooth and drive.drive_speed <= before and drive.drive_speed >= 24.2 - 0.001 and not car.braking()
+	_check(smooth and absf(drive.drive_speed - 24.2) < 0.01, "Sliding Gas down eases to the 24.2 crawl without lighting the brakes")
 
 	car.position.y = 70.0
 	_fd_steps(drive, 220)
-	_check(absf(drive.drive_speed - 44.0) < 0.01, "Bottom of Gas settles at 44 on meadow")
+	_check(absf(drive.drive_speed - 19.36) < 0.01, "Bottom of Gas settles at 19.36 on meadow")
 	drive.gas_throttle = 1.0
 	_fd_steps(drive, 90)
 	_check(absf(drive.drive_speed - 88.0) < 0.01, "Top of Gas settles at 88 on meadow")
