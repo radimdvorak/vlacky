@@ -285,6 +285,7 @@ func _environment_and_appearance() -> void:
 	_control_tap(Action.WORLD, true)
 	await process_frame
 	_check(Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(toolbar._group_panels[Action.WORLD].get_global_rect()), "Main menu with appearance fits narrow window")
+	_check(toolbar._version_label != null and toolbar._version_label.is_visible_in_tree() and toolbar._group_panels[Action.WORLD].get_global_rect().encloses(toolbar._version_label.get_global_rect()), "Version label remains visible inside narrow world menu")
 	_control_tap(Action.DARK_APPEARANCE, true)
 	_check(_world._appearance.dark, "Appearance is usable by touch in the main menu on narrow screen")
 	toolbar.close_menus()

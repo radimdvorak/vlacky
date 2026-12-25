@@ -225,6 +225,7 @@ var _season_speed_row: HBoxContainer
 ## II-F day row grid (Ráno, Den, Večer, Noc, Automaticky in one row).
 var _day_phase_grid: GridContainer
 var _environment_labels: Array[Label] = []
+var _version_label: Label
 var _group_panels: Dictionary = {}
 var _hand_panel: PanelContainer
 ## Vánoční tlačítko v levém horním rohu: vidět jen v zimě v prosinci, připluje po zobrazení.
@@ -573,6 +574,11 @@ func _layout() -> void:
 			var widest := 3
 			for child in column.get_children():
 				if child is Label: child.add_theme_font_size_override("font_size", roundi((13 if compact else 15) * scale))
+				elif child is HBoxContainer:
+					for item in child.get_children():
+						if item is Label:
+							var base_size := (11 if compact else 13) if item == _version_label else (13 if compact else 15)
+							item.add_theme_font_size_override("font_size", roundi(base_size * scale))
 				elif child is GridContainer:
 					child.columns = mini(child.get_child_count(), widest)
 					child.add_theme_constant_override("h_separation", roundi(picker_gap * scale))
@@ -902,12 +908,29 @@ func _build_world_panel(root: Control) -> PanelContainer:
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroll.add_child(column)
-	for section in WORLD_SECTIONS:
+	for i in WORLD_SECTIONS.size():
+		var section: Array = WORLD_SECTIONS[i]
 		var caption := Label.new()
 		caption.text = section[0]
 		caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		caption.add_theme_color_override("font_color", Color("7f9276"))
-		column.add_child(caption)
+		if i == 0:
+			var header := HBoxContainer.new()
+			header.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			header.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			header.add_child(caption)
+			_version_label = Label.new()
+			var version := str(ProjectSettings.get_setting("application/config/version", "")).strip_edges()
+			_version_label.text = "Verze %s" % version if not version.is_empty() else ""
+			_version_label.visible = not version.is_empty()
+			_version_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_version_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_version_label.add_theme_color_override("font_color", Color("6f8266"))
+			header.add_child(_version_label)
+			column.add_child(header)
+		else:
+			column.add_child(caption)
 		var row := GridContainer.new()
 		row.columns = section[1].size()
 		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1344,6 +1367,8 @@ func set_appearance(mode: String, dark: bool) -> void:
 	_remove.dark = dark
 	var ink := Color("dce5d2") if dark else Color("4d6343")
 	for label in _environment_labels + [_reset_message]: label.add_theme_color_override("font_color", ink)
+	if _version_label != null:
+		_version_label.add_theme_color_override("font_color", Color("a6b99c") if dark else Color("6f8266"))
 	for label in [_save_notice, _play_notice]:
 		label.add_theme_color_override("font_color", Color("f1d3ad") if dark else Color("6b4937"))
 	_play_notice.add_theme_color_override("font_shadow_color", Color("253131") if dark else Color("fff3d4"))
