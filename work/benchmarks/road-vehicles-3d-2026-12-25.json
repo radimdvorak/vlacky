@@ -1,0 +1,2305 @@
+{
+  "date": "2026-12-25",
+  "feature": "Smoother 3D bus and flatbed truck",
+  "revisions": {
+    "before": "b0613e722964552abb3cc7d3f230ac9c43185485",
+    "after": "9f4617c5195dee0acb41d195172bc5b1dabfc66d"
+  },
+  "summary": [
+    "PC ABBA (8 runs, gameplay profile on shared regular and stress worlds with 2 moving buses and 2 moving loaded trucks): regular P95 was 8.5 ms before and after in all 7 views (limit <= 33.3 ms); stress P95 was 10.5-12.6 ms after vs 10.4-13.1 ms before with identical draw calls and no regression.",
+    "Moto G73 5G (4 paired runs, large_world profile on the same regular and stress worlds, provenance verified): regular P95 met the <= 33.3 ms limit in all 4 views (map 21.1 vs 22.2 ms, wide 19.5 vs 20.0 ms, close 20.1 vs 20.7 ms, cab 30.3 vs 30.9 ms); stress P95 showed no regression (map 29.2 vs 29.9 ms, wide 28.6 vs 28.8 ms, close 28.7 vs 28.7 ms, cab 37.1 vs 37.3 ms).",
+    "Galaxy Tab A7 was not connected and remains unmeasured."
+  ],
+  "motion_proof": {
+    "regular_before": {
+      "bus": 2511.01011519879,
+      "car": 8633.02219317155,
+      "truck": 2449.61146442592
+    },
+    "regular_after": {
+      "bus": 2510.11176370829,
+      "car": 9216.53238898376,
+      "truck": 2449.54969997704
+    },
+    "stress_before": {
+      "bus": 2278.63282546401,
+      "car": 38180.354333597,
+      "truck": 1834.28225146234
+    },
+    "stress_after": {
+      "bus": 2277.77690850198,
+      "car": 38140.1205105756,
+      "truck": 1830.6907316763
+    }
+  },
+  "pc_abba": {
+    "before_regular_1": {
+      "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+      "commit_ok": true,
+      "fixture": "regular",
+      "modes": {
+        "map": {
+          "mean_ms": 8.33323933402707,
+          "p50_ms": 8.329,
+          "p95_ms": 8.478,
+          "p99_ms": 8.555,
+          "max_ms": 9.35,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3809.27605667524,
+          "train_distance_world": 1549.81582159828,
+          "draw_calls_mean": 551.877211238293,
+          "primitives_mean": 107671.746097815,
+          "spawn_ms": 712.731,
+          "geometry_build_ms": 440.942,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 440.9,
+            "mode": "map",
+            "shape_ms": 93.5,
+            "shapes": 39,
+            "spawn_ms": 712.7,
+            "spawn_worst_ms": 521.1,
+            "static_mem": 131843105,
+            "variant_ms": 8.9,
+            "variants": 63,
+            "video_mem": 74960727.0,
+            "warmup_max_ms": 225.5
+          }
+        },
+        "parking": {
+          "mean_ms": 8.33320707596254,
+          "p50_ms": 8.333,
+          "p95_ms": 8.484,
+          "p99_ms": 8.655,
+          "max_ms": 12.858,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3818.40933826379,
+          "train_distance_world": 1549.81617684057,
+          "draw_calls_mean": 505.5098855359,
+          "primitives_mean": 547831.884495317,
+          "spawn_ms": 723.169,
+          "geometry_build_ms": 448.539,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 448.5,
+            "mode": "parking",
+            "shape_ms": 94.4,
+            "shapes": 39,
+            "spawn_ms": 723.2,
+            "spawn_worst_ms": 530.1,
+            "static_mem": 134646356,
+            "variant_ms": 9.1,
+            "variants": 63,
+            "video_mem": 137192495.0,
+            "warmup_max_ms": 319.8
+          }
+        },
+        "depot": {
+          "mean_ms": 8.33322580645161,
+          "p50_ms": 8.333,
+          "p95_ms": 8.508,
+          "p99_ms": 8.624,
+          "max_ms": 9.845,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44267633744,
+          "train_distance_world": 1549.81614412228,
+          "draw_calls_mean": 654.648283038502,
+          "primitives_mean": 537148.33194589,
+          "spawn_ms": 699.08,
+          "geometry_build_ms": 440.738,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 440.7,
+            "mode": "depot",
+            "shape_ms": 100.8,
+            "shapes": 39,
+            "spawn_ms": 699.1,
+            "spawn_worst_ms": 517.0,
+            "static_mem": 136126374,
+            "variant_ms": 9.6,
+            "variants": 63,
+            "video_mem": 137192495.0,
+            "warmup_max_ms": 296.0
+          }
+        },
+        "near": {
+          "mean_ms": 8.33310197710717,
+          "p50_ms": 8.33,
+          "p95_ms": 8.496,
+          "p99_ms": 8.616,
+          "max_ms": 13.547,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.47865924798,
+          "train_distance_world": 1549.81616938626,
+          "draw_calls_mean": 624.351716961498,
+          "primitives_mean": 435093.835587929,
+          "spawn_ms": 747.71,
+          "geometry_build_ms": 466.835,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 466.8,
+            "mode": "near",
+            "shape_ms": 100.8,
+            "shapes": 39,
+            "spawn_ms": 747.7,
+            "spawn_worst_ms": 547.6,
+            "static_mem": 137616896,
+            "variant_ms": 9.5,
+            "variants": 63,
+            "video_mem": 137192495.0,
+            "warmup_max_ms": 282.8
+          }
+        },
+        "cab": {
+          "mean_ms": 8.33316441207075,
+          "p50_ms": 8.332,
+          "p95_ms": 8.494,
+          "p99_ms": 8.748,
+          "max_ms": 26.236,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3817.81263615191,
+          "train_distance_world": 1549.81616909197,
+          "draw_calls_mean": 242.826222684703,
+          "primitives_mean": 222948.787721124,
+          "spawn_ms": 696.157,
+          "geometry_build_ms": 441.261,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 441.3,
+            "mode": "cab",
+            "shape_ms": 98.5,
+            "shapes": 39,
+            "spawn_ms": 696.2,
+            "spawn_worst_ms": 515.6,
+            "static_mem": 139172873,
+            "variant_ms": 9.3,
+            "variants": 63,
+            "video_mem": 137359003.0,
+            "warmup_max_ms": 269.2
+          }
+        },
+        "driver": {
+          "mean_ms": 8.33309781477627,
+          "p50_ms": 8.332,
+          "p95_ms": 8.494,
+          "p99_ms": 8.623,
+          "max_ms": 29.733,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.4524081964,
+          "train_distance_world": 1549.81614089059,
+          "draw_calls_mean": 196.259105098855,
+          "primitives_mean": 170858.092611863,
+          "spawn_ms": 695.288,
+          "geometry_build_ms": 438.645,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 438.6,
+            "mode": "driver",
+            "shape_ms": 98.0,
+            "shapes": 39,
+            "spawn_ms": 695.3,
+            "spawn_worst_ms": 514.8,
+            "static_mem": 140627627,
+            "variant_ms": 9.2,
+            "variants": 63,
+            "video_mem": 137406295.0,
+            "warmup_max_ms": 272.6
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 8.33663666666667,
+          "p50_ms": 8.331,
+          "p95_ms": 8.497,
+          "p99_ms": 8.671,
+          "max_ms": 22.566,
+          "frames": 2400,
+          "over_33_3": 0,
+          "car_distance_world": 11403.199284764,
+          "train_distance_world": 1821.6143071251,
+          "draw_calls_mean": 296.97625,
+          "primitives_mean": 245323.45375,
+          "spawn_ms": 749.532,
+          "geometry_build_ms": 467.692,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 467.7,
+            "mode": "driver_fog",
+            "shape_ms": 101.5,
+            "shapes": 39,
+            "spawn_ms": 749.5,
+            "spawn_worst_ms": 551.1,
+            "static_mem": 145038205,
+            "variant_ms": 9.5,
+            "variants": 63,
+            "video_mem": 137593815.0,
+            "warmup_max_ms": 336.6
+          }
+        }
+      }
+    },
+    "after_regular_1": {
+      "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+      "commit_ok": true,
+      "fixture": "regular",
+      "modes": {
+        "map": {
+          "mean_ms": 8.35077870563673,
+          "p50_ms": 8.329,
+          "p95_ms": 8.506,
+          "p99_ms": 8.589,
+          "max_ms": 45.424,
+          "frames": 958,
+          "over_33_3": 1,
+          "car_distance_world": 3804.48735575937,
+          "train_distance_world": 1549.81609220477,
+          "draw_calls_mean": 551.845511482255,
+          "primitives_mean": 107669.5782881,
+          "spawn_ms": 806.252,
+          "geometry_build_ms": 532.659,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 532.7,
+            "mode": "map",
+            "shape_ms": 94.7,
+            "shapes": 39,
+            "spawn_ms": 806.3,
+            "spawn_worst_ms": 609.0,
+            "static_mem": 130920785,
+            "variant_ms": 9.6,
+            "variants": 63,
+            "video_mem": 98612727.0,
+            "warmup_max_ms": 238.6
+          }
+        },
+        "parking": {
+          "mean_ms": 8.3332330905307,
+          "p50_ms": 8.332,
+          "p95_ms": 8.504,
+          "p99_ms": 9.184,
+          "max_ms": 12.569,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44285969622,
+          "train_distance_world": 1549.81613174686,
+          "draw_calls_mean": 505.515088449532,
+          "primitives_mean": 549346.758584808,
+          "spawn_ms": 825.98,
+          "geometry_build_ms": 550.575,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 550.6,
+            "mode": "parking",
+            "shape_ms": 101.6,
+            "shapes": 39,
+            "spawn_ms": 826.0,
+            "spawn_worst_ms": 626.0,
+            "static_mem": 133856092,
+            "variant_ms": 9.9,
+            "variants": 63,
+            "video_mem": 137412383.0,
+            "warmup_max_ms": 341.2
+          }
+        },
+        "depot": {
+          "mean_ms": 8.33335275754422,
+          "p50_ms": 8.334,
+          "p95_ms": 8.48,
+          "p99_ms": 8.631,
+          "max_ms": 11.915,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44340923615,
+          "train_distance_world": 1549.81614535907,
+          "draw_calls_mean": 654.648283038502,
+          "primitives_mean": 536303.936524454,
+          "spawn_ms": 827.345,
+          "geometry_build_ms": 552.194,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 552.2,
+            "mode": "depot",
+            "shape_ms": 91.7,
+            "shapes": 39,
+            "spawn_ms": 827.3,
+            "spawn_worst_ms": 636.3,
+            "static_mem": 135335926,
+            "variant_ms": 9.1,
+            "variants": 63,
+            "video_mem": 137412383.0,
+            "warmup_max_ms": 307.8
+          }
+        },
+        "near": {
+          "mean_ms": 8.33316857440167,
+          "p50_ms": 8.331,
+          "p95_ms": 8.503,
+          "p99_ms": 8.655,
+          "max_ms": 14.207,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44114650972,
+          "train_distance_world": 1549.81614652509,
+          "draw_calls_mean": 624.349635796046,
+          "primitives_mean": 434075.810613944,
+          "spawn_ms": 841.612,
+          "geometry_build_ms": 557.599,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 557.6,
+            "mode": "near",
+            "shape_ms": 91.0,
+            "shapes": 39,
+            "spawn_ms": 841.6,
+            "spawn_worst_ms": 640.5,
+            "static_mem": 136826624,
+            "variant_ms": 9.1,
+            "variants": 63,
+            "video_mem": 137412383.0,
+            "warmup_max_ms": 310.8
+          }
+        },
+        "cab": {
+          "mean_ms": 8.33313527575441,
+          "p50_ms": 8.332,
+          "p95_ms": 8.498,
+          "p99_ms": 8.854,
+          "max_ms": 16.126,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.50826669298,
+          "train_distance_world": 1549.81616936019,
+          "draw_calls_mean": 242.606659729448,
+          "primitives_mean": 223129.711758585,
+          "spawn_ms": 849.205,
+          "geometry_build_ms": 565.432,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 565.4,
+            "mode": "cab",
+            "shape_ms": 102.5,
+            "shapes": 39,
+            "spawn_ms": 849.2,
+            "spawn_worst_ms": 647.6,
+            "static_mem": 138381861,
+            "variant_ms": 10.2,
+            "variants": 63,
+            "video_mem": 137578891.0,
+            "warmup_max_ms": 282.8
+          }
+        },
+        "driver": {
+          "mean_ms": 8.33334999999999,
+          "p50_ms": 8.332,
+          "p95_ms": 8.495,
+          "p99_ms": 8.588,
+          "max_ms": 10.174,
+          "frames": 960,
+          "over_33_3": 0,
+          "car_distance_world": 3801.99437265284,
+          "train_distance_world": 1549.8161182669,
+          "draw_calls_mean": 196.261458333333,
+          "primitives_mean": 171484.345833333,
+          "spawn_ms": 814.497,
+          "geometry_build_ms": 556.944,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 556.9,
+            "mode": "driver",
+            "shape_ms": 104.2,
+            "shapes": 39,
+            "spawn_ms": 814.5,
+            "spawn_worst_ms": 632.5,
+            "static_mem": 139835303,
+            "variant_ms": 10.3,
+            "variants": 63,
+            "video_mem": 137626183.0,
+            "warmup_max_ms": 286.8
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 8.33314119117035,
+          "p50_ms": 8.333,
+          "p95_ms": 8.502,
+          "p99_ms": 8.674,
+          "max_ms": 15.574,
+          "frames": 2401,
+          "over_33_3": 0,
+          "car_distance_world": 11407.9928579349,
+          "train_distance_world": 1823.14551938325,
+          "draw_calls_mean": 297.037484381508,
+          "primitives_mean": 245506.697209496,
+          "spawn_ms": 846.419,
+          "geometry_build_ms": 559.18,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 559.2,
+            "mode": "driver_fog",
+            "shape_ms": 96.3,
+            "shapes": 39,
+            "spawn_ms": 846.4,
+            "spawn_worst_ms": 644.1,
+            "static_mem": 144245549,
+            "variant_ms": 9.5,
+            "variants": 63,
+            "video_mem": 137813703.0,
+            "warmup_max_ms": 299.8
+          }
+        }
+      }
+    },
+    "after_regular_2": {
+      "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+      "commit_ok": true,
+      "fixture": "regular",
+      "modes": {
+        "map": {
+          "mean_ms": 8.34185416666667,
+          "p50_ms": 8.337,
+          "p95_ms": 8.49,
+          "p99_ms": 8.582,
+          "max_ms": 38.945,
+          "frames": 960,
+          "over_33_3": 1,
+          "car_distance_world": 3828.2474253308,
+          "train_distance_world": 1549.81607732456,
+          "draw_calls_mean": 551.922916666667,
+          "primitives_mean": 107675.025,
+          "spawn_ms": 806.398,
+          "geometry_build_ms": 543.244,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 543.2,
+            "mode": "map",
+            "shape_ms": 99.3,
+            "shapes": 39,
+            "spawn_ms": 806.4,
+            "spawn_worst_ms": 621.8,
+            "static_mem": 130923241,
+            "variant_ms": 9.9,
+            "variants": 63,
+            "video_mem": 87961767.0,
+            "warmup_max_ms": 226.2
+          }
+        },
+        "parking": {
+          "mean_ms": 8.33341041666666,
+          "p50_ms": 8.334,
+          "p95_ms": 8.501,
+          "p99_ms": 8.72,
+          "max_ms": 14.848,
+          "frames": 960,
+          "over_33_3": 0,
+          "car_distance_world": 3801.99932113476,
+          "train_distance_world": 1549.81614715839,
+          "draw_calls_mean": 505.519791666667,
+          "primitives_mean": 549346.254166667,
+          "spawn_ms": 871.169,
+          "geometry_build_ms": 590.214,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 590.2,
+            "mode": "parking",
+            "shape_ms": 102.7,
+            "shapes": 39,
+            "spawn_ms": 871.2,
+            "spawn_worst_ms": 674.4,
+            "static_mem": 133857936,
+            "variant_ms": 10.2,
+            "variants": 63,
+            "video_mem": 143802959.0,
+            "warmup_max_ms": 341.5
+          }
+        },
+        "depot": {
+          "mean_ms": 8.33327471383974,
+          "p50_ms": 8.33,
+          "p95_ms": 8.507,
+          "p99_ms": 9.17,
+          "max_ms": 11.64,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44731712528,
+          "train_distance_world": 1549.81614499213,
+          "draw_calls_mean": 654.648283038502,
+          "primitives_mean": 536196.798126951,
+          "spawn_ms": 807.254,
+          "geometry_build_ms": 536.975,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 537.0,
+            "mode": "depot",
+            "shape_ms": 91.4,
+            "shapes": 39,
+            "spawn_ms": 807.3,
+            "spawn_worst_ms": 619.0,
+            "static_mem": 135337770,
+            "variant_ms": 9.1,
+            "variants": 63,
+            "video_mem": 143802959.0,
+            "warmup_max_ms": 324.1
+          }
+        },
+        "near": {
+          "mean_ms": 8.33331041666667,
+          "p50_ms": 8.334,
+          "p95_ms": 8.492,
+          "p99_ms": 8.63,
+          "max_ms": 12.083,
+          "frames": 960,
+          "over_33_3": 0,
+          "car_distance_world": 3802.01293117739,
+          "train_distance_world": 1549.8161686114,
+          "draw_calls_mean": 624.35,
+          "primitives_mean": 434073.8125,
+          "spawn_ms": 833.189,
+          "geometry_build_ms": 551.562,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 551.6,
+            "mode": "near",
+            "shape_ms": 92.8,
+            "shapes": 39,
+            "spawn_ms": 833.2,
+            "spawn_worst_ms": 626.7,
+            "static_mem": 136826960,
+            "variant_ms": 9.8,
+            "variants": 63,
+            "video_mem": 143802959.0,
+            "warmup_max_ms": 303.2
+          }
+        },
+        "cab": {
+          "mean_ms": 8.33311550468262,
+          "p50_ms": 8.332,
+          "p95_ms": 8.513,
+          "p99_ms": 8.732,
+          "max_ms": 15.408,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44267784245,
+          "train_distance_world": 1549.81615256378,
+          "draw_calls_mean": 242.602497398543,
+          "primitives_mean": 222926.606659729,
+          "spawn_ms": 815.925,
+          "geometry_build_ms": 547.619,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 547.6,
+            "mode": "cab",
+            "shape_ms": 92.4,
+            "shapes": 39,
+            "spawn_ms": 815.9,
+            "spawn_worst_ms": 624.7,
+            "static_mem": 138382197,
+            "variant_ms": 9.1,
+            "variants": 63,
+            "video_mem": 143969467.0,
+            "warmup_max_ms": 320.1
+          }
+        },
+        "driver": {
+          "mean_ms": 8.33326118626431,
+          "p50_ms": 8.333,
+          "p95_ms": 8.501,
+          "p99_ms": 8.891,
+          "max_ms": 12.492,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.463494597,
+          "train_distance_world": 1549.81617016112,
+          "draw_calls_mean": 196.258064516129,
+          "primitives_mean": 171465.014568158,
+          "spawn_ms": 802.61,
+          "geometry_build_ms": 538.094,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 538.1,
+            "mode": "driver",
+            "shape_ms": 92.4,
+            "shapes": 39,
+            "spawn_ms": 802.6,
+            "spawn_worst_ms": 615.0,
+            "static_mem": 139837147,
+            "variant_ms": 9.2,
+            "variants": 63,
+            "video_mem": 144016759.0,
+            "warmup_max_ms": 285.2
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 8.33314577259475,
+          "p50_ms": 8.332,
+          "p95_ms": 8.518,
+          "p99_ms": 9.326,
+          "max_ms": 15.653,
+          "frames": 2401,
+          "over_33_3": 0,
+          "car_distance_world": 11407.9965367224,
+          "train_distance_world": 1823.14554323722,
+          "draw_calls_mean": 297.061640982924,
+          "primitives_mean": 245564.432319867,
+          "spawn_ms": 896.859,
+          "geometry_build_ms": 597.263,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 597.3,
+            "mode": "driver_fog",
+            "shape_ms": 109.1,
+            "shapes": 39,
+            "spawn_ms": 896.9,
+            "spawn_worst_ms": 681.3,
+            "static_mem": 144247393,
+            "variant_ms": 11.0,
+            "variants": 63,
+            "video_mem": 144204279.0,
+            "warmup_max_ms": 288.4
+          }
+        }
+      }
+    },
+    "before_regular_2": {
+      "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+      "commit_ok": true,
+      "fixture": "regular",
+      "modes": {
+        "map": {
+          "mean_ms": 8.35928601252608,
+          "p50_ms": 8.332,
+          "p95_ms": 8.494,
+          "p99_ms": 8.577,
+          "max_ms": 59.674,
+          "frames": 958,
+          "over_33_3": 1,
+          "car_distance_world": 3828.2281000372,
+          "train_distance_world": 1549.81596773537,
+          "draw_calls_mean": 551.927974947808,
+          "primitives_mean": 107675.342379958,
+          "spawn_ms": 745.831,
+          "geometry_build_ms": 483.101,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 483.1,
+            "mode": "map",
+            "shape_ms": 109.0,
+            "shapes": 39,
+            "spawn_ms": 745.8,
+            "spawn_worst_ms": 561.6,
+            "static_mem": 131839613,
+            "variant_ms": 11.1,
+            "variants": 63,
+            "video_mem": 87741879.0,
+            "warmup_max_ms": 229.6
+          }
+        },
+        "parking": {
+          "mean_ms": 8.33314151925078,
+          "p50_ms": 8.332,
+          "p95_ms": 8.5,
+          "p99_ms": 8.995,
+          "max_ms": 12.931,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.50826669298,
+          "train_distance_world": 1549.81616936019,
+          "draw_calls_mean": 505.520291363163,
+          "primitives_mean": 547838.629552549,
+          "spawn_ms": 751.552,
+          "geometry_build_ms": 463.085,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 463.1,
+            "mode": "parking",
+            "shape_ms": 101.6,
+            "shapes": 39,
+            "spawn_ms": 751.6,
+            "spawn_worst_ms": 548.8,
+            "static_mem": 134644744,
+            "variant_ms": 9.6,
+            "variants": 63,
+            "video_mem": 143583071.0,
+            "warmup_max_ms": 356.8
+          }
+        },
+        "depot": {
+          "mean_ms": 8.33331145833332,
+          "p50_ms": 8.331,
+          "p95_ms": 8.504,
+          "p99_ms": 9.001,
+          "max_ms": 12.08,
+          "frames": 960,
+          "over_33_3": 0,
+          "car_distance_world": 3802.06369188987,
+          "train_distance_world": 1549.81616936019,
+          "draw_calls_mean": 654.64375,
+          "primitives_mean": 537253.9375,
+          "spawn_ms": 733.361,
+          "geometry_build_ms": 462.092,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 462.1,
+            "mode": "depot",
+            "shape_ms": 100.7,
+            "shapes": 39,
+            "spawn_ms": 733.4,
+            "spawn_worst_ms": 541.8,
+            "static_mem": 136123070,
+            "variant_ms": 9.6,
+            "variants": 63,
+            "video_mem": 143583071.0,
+            "warmup_max_ms": 330.9
+          }
+        },
+        "near": {
+          "mean_ms": 8.33319979188343,
+          "p50_ms": 8.333,
+          "p95_ms": 8.495,
+          "p99_ms": 8.626,
+          "max_ms": 14.207,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.4409023989,
+          "train_distance_world": 1549.81614822848,
+          "draw_calls_mean": 624.349635796046,
+          "primitives_mean": 435093.810613944,
+          "spawn_ms": 772.592,
+          "geometry_build_ms": 474.582,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 474.6,
+            "mode": "near",
+            "shape_ms": 107.6,
+            "shapes": 39,
+            "spawn_ms": 772.6,
+            "spawn_worst_ms": 561.4,
+            "static_mem": 137613776,
+            "variant_ms": 10.2,
+            "variants": 63,
+            "video_mem": 143583071.0,
+            "warmup_max_ms": 348.7
+          }
+        },
+        "cab": {
+          "mean_ms": 8.33340416666667,
+          "p50_ms": 8.329,
+          "p95_ms": 8.497,
+          "p99_ms": 9.174,
+          "max_ms": 15.568,
+          "frames": 960,
+          "over_33_3": 0,
+          "car_distance_world": 3801.99727802165,
+          "train_distance_world": 1549.81614297116,
+          "draw_calls_mean": 242.433333333333,
+          "primitives_mean": 222754.345833333,
+          "spawn_ms": 768.14,
+          "geometry_build_ms": 476.619,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 476.6,
+            "mode": "cab",
+            "shape_ms": 104.6,
+            "shapes": 39,
+            "spawn_ms": 768.1,
+            "spawn_worst_ms": 561.6,
+            "static_mem": 139168429,
+            "variant_ms": 10.1,
+            "variants": 63,
+            "video_mem": 143749579.0,
+            "warmup_max_ms": 300.9
+          }
+        },
+        "driver": {
+          "mean_ms": 8.333,
+          "p50_ms": 8.332,
+          "p95_ms": 8.513,
+          "p99_ms": 8.616,
+          "max_ms": 9.954,
+          "frames": 961,
+          "over_33_3": 0,
+          "car_distance_world": 3807.44292058237,
+          "train_distance_world": 1549.81613987545,
+          "draw_calls_mean": 196.260145681582,
+          "primitives_mean": 170851.728407908,
+          "spawn_ms": 741.199,
+          "geometry_build_ms": 470.679,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 470.7,
+            "mode": "driver",
+            "shape_ms": 100.2,
+            "shapes": 39,
+            "spawn_ms": 741.2,
+            "spawn_worst_ms": 554.8,
+            "static_mem": 140622447,
+            "variant_ms": 9.4,
+            "variants": 63,
+            "video_mem": 143796871.0,
+            "warmup_max_ms": 286.1
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 8.33670458333334,
+          "p50_ms": 8.333,
+          "p95_ms": 8.488,
+          "p99_ms": 8.615,
+          "max_ms": 25.675,
+          "frames": 2400,
+          "over_33_3": 0,
+          "car_distance_world": 11403.2841343805,
+          "train_distance_world": 1821.63050304074,
+          "draw_calls_mean": 296.976666666667,
+          "primitives_mean": 245339.989583333,
+          "spawn_ms": 745.03,
+          "geometry_build_ms": 469.152,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 10,
+          "prep": {
+            "build_ms": 469.2,
+            "mode": "driver_fog",
+            "shape_ms": 99.6,
+            "shapes": 39,
+            "spawn_ms": 745.0,
+            "spawn_worst_ms": 554.0,
+            "static_mem": 145031185,
+            "variant_ms": 9.3,
+            "variants": 63,
+            "video_mem": 143984391.0,
+            "warmup_max_ms": 310.7
+          }
+        }
+      }
+    },
+    "before_stress_1": {
+      "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+      "commit_ok": true,
+      "fixture": "stress",
+      "modes": {
+        "map": {
+          "mean_ms": 8.98528058361392,
+          "p50_ms": 8.878,
+          "p95_ms": 10.415,
+          "p99_ms": 11.259,
+          "max_ms": 42.98,
+          "frames": 891,
+          "over_33_3": 1,
+          "car_distance_world": 13893.778102573,
+          "train_distance_world": 2753.62259374047,
+          "draw_calls_mean": 610.87317620651,
+          "primitives_mean": 146272.792368126,
+          "spawn_ms": 865.021,
+          "geometry_build_ms": 548.641,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 548.6,
+            "mode": "map",
+            "shape_ms": 133.7,
+            "shapes": 51,
+            "spawn_ms": 865.0,
+            "spawn_worst_ms": 647.9,
+            "static_mem": 139684181,
+            "variant_ms": 21.7,
+            "variants": 141,
+            "video_mem": 91670921.0,
+            "warmup_max_ms": 243.3
+          }
+        },
+        "parking": {
+          "mean_ms": 11.4549799713877,
+          "p50_ms": 11.484,
+          "p95_ms": 12.652,
+          "p99_ms": 15.58,
+          "max_ms": 20.39,
+          "frames": 699,
+          "over_33_3": 0,
+          "car_distance_world": 13960.6775538232,
+          "train_distance_world": 2753.61269452795,
+          "draw_calls_mean": 584.849785407725,
+          "primitives_mean": 565137.932761087,
+          "spawn_ms": 862.037,
+          "geometry_build_ms": 549.764,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 549.8,
+            "mode": "parking",
+            "shape_ms": 131.9,
+            "shapes": 51,
+            "spawn_ms": 862.0,
+            "spawn_worst_ms": 651.5,
+            "static_mem": 142207100,
+            "variant_ms": 20.8,
+            "variants": 141,
+            "video_mem": 154616225.0,
+            "warmup_max_ms": 351.8
+          }
+        },
+        "depot": {
+          "mean_ms": 11.6547088791849,
+          "p50_ms": 11.634,
+          "p95_ms": 13.045,
+          "p99_ms": 15.474,
+          "max_ms": 18.06,
+          "frames": 687,
+          "over_33_3": 0,
+          "car_distance_world": 13963.0361671411,
+          "train_distance_world": 2753.61243402027,
+          "draw_calls_mean": 756.346433770015,
+          "primitives_mean": 566562.251819505,
+          "spawn_ms": 865.975,
+          "geometry_build_ms": 546.249,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 546.2,
+            "mode": "depot",
+            "shape_ms": 126.8,
+            "shapes": 51,
+            "spawn_ms": 866.0,
+            "spawn_worst_ms": 650.9,
+            "static_mem": 143277846,
+            "variant_ms": 20.4,
+            "variants": 141,
+            "video_mem": 154616225.0,
+            "warmup_max_ms": 342.2
+          }
+        },
+        "near": {
+          "mean_ms": 11.42227532097,
+          "p50_ms": 11.419,
+          "p95_ms": 13.068,
+          "p99_ms": 16.348,
+          "max_ms": 20.229,
+          "frames": 701,
+          "over_33_3": 0,
+          "car_distance_world": 13976.0882159825,
+          "train_distance_world": 2753.61416270351,
+          "draw_calls_mean": 737.386590584879,
+          "primitives_mean": 460148.650499287,
+          "spawn_ms": 832.529,
+          "geometry_build_ms": 524.692,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 524.7,
+            "mode": "near",
+            "shape_ms": 127.0,
+            "shapes": 51,
+            "spawn_ms": 832.5,
+            "spawn_worst_ms": 620.3,
+            "static_mem": 144364628,
+            "variant_ms": 20.1,
+            "variants": 141,
+            "video_mem": 154616225.0,
+            "warmup_max_ms": 340.8
+          }
+        },
+        "cab": {
+          "mean_ms": 10.6993823529412,
+          "p50_ms": 10.643,
+          "p95_ms": 11.845,
+          "p99_ms": 15.321,
+          "max_ms": 19.504,
+          "frames": 748,
+          "over_33_3": 0,
+          "car_distance_world": 13828.2349694148,
+          "train_distance_world": 2718.12726738025,
+          "draw_calls_mean": 255.307486631016,
+          "primitives_mean": 225132.017379679,
+          "spawn_ms": 827.459,
+          "geometry_build_ms": 532.998,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 533.0,
+            "mode": "cab",
+            "shape_ms": 127.2,
+            "shapes": 51,
+            "spawn_ms": 827.5,
+            "spawn_worst_ms": 626.8,
+            "static_mem": 145616529,
+            "variant_ms": 20.1,
+            "variants": 141,
+            "video_mem": 154782733.0,
+            "warmup_max_ms": 288.2
+          }
+        },
+        "driver": {
+          "mean_ms": 10.971198630137,
+          "p50_ms": 10.657,
+          "p95_ms": 13.03,
+          "p99_ms": 15.2,
+          "max_ms": 26.126,
+          "frames": 730,
+          "over_33_3": 0,
+          "car_distance_world": 13900.4714307077,
+          "train_distance_world": 2753.62254114356,
+          "draw_calls_mean": 198.372602739726,
+          "primitives_mean": 171051.101369863,
+          "spawn_ms": 843.656,
+          "geometry_build_ms": 536.051,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 536.1,
+            "mode": "driver",
+            "shape_ms": 126.2,
+            "shapes": 51,
+            "spawn_ms": 843.7,
+            "spawn_worst_ms": 631.6,
+            "static_mem": 146714739,
+            "variant_ms": 20.5,
+            "variants": 141,
+            "video_mem": 154830025.0,
+            "warmup_max_ms": 331.6
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 11.0623161967938,
+          "p50_ms": 10.973,
+          "p95_ms": 12.622,
+          "p99_ms": 13.905,
+          "max_ms": 29.278,
+          "frames": 1809,
+          "over_33_3": 0,
+          "car_distance_world": 34782.1281332597,
+          "train_distance_world": 3574.86174367601,
+          "draw_calls_mean": 314.211166390271,
+          "primitives_mean": 250267.175787728,
+          "spawn_ms": 857.176,
+          "geometry_build_ms": 543.231,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 543.2,
+            "mode": "driver_fog",
+            "shape_ms": 129.0,
+            "shapes": 51,
+            "spawn_ms": 857.2,
+            "spawn_worst_ms": 650.3,
+            "static_mem": 150439105,
+            "variant_ms": 20.5,
+            "variants": 141,
+            "video_mem": 154910657.0,
+            "warmup_max_ms": 301.5
+          }
+        }
+      }
+    },
+    "after_stress_1": {
+      "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+      "commit_ok": true,
+      "fixture": "stress",
+      "modes": {
+        "map": {
+          "mean_ms": 9.09611363636364,
+          "p50_ms": 9.019,
+          "p95_ms": 10.477,
+          "p99_ms": 11.174,
+          "max_ms": 45.837,
+          "frames": 880,
+          "over_33_3": 1,
+          "car_distance_world": 13948.1566311326,
+          "train_distance_world": 2753.62527411018,
+          "draw_calls_mean": 610.918181818182,
+          "primitives_mean": 146277.925,
+          "spawn_ms": 910.097,
+          "geometry_build_ms": 605.604,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 605.6,
+            "mode": "map",
+            "shape_ms": 117.8,
+            "shapes": 51,
+            "spawn_ms": 910.1,
+            "spawn_worst_ms": 708.0,
+            "static_mem": 138942033,
+            "variant_ms": 19.0,
+            "variants": 141,
+            "video_mem": 104671961.0,
+            "warmup_max_ms": 239.5
+          }
+        },
+        "parking": {
+          "mean_ms": 10.9565417236662,
+          "p50_ms": 11.039,
+          "p95_ms": 12.334,
+          "p99_ms": 13.205,
+          "max_ms": 18.399,
+          "frames": 731,
+          "over_33_3": 0,
+          "car_distance_world": 13909.4900718573,
+          "train_distance_world": 2753.61479457701,
+          "draw_calls_mean": 584.645690834473,
+          "primitives_mean": 566641.073871409,
+          "spawn_ms": 922.905,
+          "geometry_build_ms": 611.152,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 611.2,
+            "mode": "parking",
+            "shape_ms": 118.9,
+            "shapes": 51,
+            "spawn_ms": 922.9,
+            "spawn_worst_ms": 713.3,
+            "static_mem": 141538380,
+            "variant_ms": 19.5,
+            "variants": 141,
+            "video_mem": 139924769.0,
+            "warmup_max_ms": 357.0
+          }
+        },
+        "depot": {
+          "mean_ms": 11.0638784530387,
+          "p50_ms": 11.092,
+          "p95_ms": 12.528,
+          "p99_ms": 14.473,
+          "max_ms": 17.392,
+          "frames": 724,
+          "over_33_3": 0,
+          "car_distance_world": 13900.0344699435,
+          "train_distance_world": 2753.61644915398,
+          "draw_calls_mean": 756.180939226519,
+          "primitives_mean": 565616.776243094,
+          "spawn_ms": 964.551,
+          "geometry_build_ms": 647.298,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 647.3,
+            "mode": "depot",
+            "shape_ms": 133.4,
+            "shapes": 51,
+            "spawn_ms": 964.6,
+            "spawn_worst_ms": 750.8,
+            "static_mem": 142671798,
+            "variant_ms": 21.8,
+            "variants": 141,
+            "video_mem": 139924769.0,
+            "warmup_max_ms": 332.4
+          }
+        },
+        "near": {
+          "mean_ms": 10.6853377837116,
+          "p50_ms": 10.723,
+          "p95_ms": 11.926,
+          "p99_ms": 13.527,
+          "max_ms": 19.23,
+          "frames": 749,
+          "over_33_3": 0,
+          "car_distance_world": 13957.2629372552,
+          "train_distance_world": 2753.61786647886,
+          "draw_calls_mean": 737.11481975968,
+          "primitives_mean": 459074.547396529,
+          "spawn_ms": 967.067,
+          "geometry_build_ms": 667.699,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 667.7,
+            "mode": "near",
+            "shape_ms": 131.6,
+            "shapes": 51,
+            "spawn_ms": 967.1,
+            "spawn_worst_ms": 772.2,
+            "static_mem": 143838592,
+            "variant_ms": 21.8,
+            "variants": 141,
+            "video_mem": 139924769.0,
+            "warmup_max_ms": 329.1
+          }
+        },
+        "cab": {
+          "mean_ms": 10.765872311828,
+          "p50_ms": 10.663,
+          "p95_ms": 12.242,
+          "p99_ms": 15.217,
+          "max_ms": 26.951,
+          "frames": 744,
+          "over_33_3": 0,
+          "car_distance_world": 13838.1870515575,
+          "train_distance_world": 2718.26756893005,
+          "draw_calls_mean": 256.924731182796,
+          "primitives_mean": 226344.864247312,
+          "spawn_ms": 955.526,
+          "geometry_build_ms": 644.847,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 644.8,
+            "mode": "cab",
+            "shape_ms": 131.2,
+            "shapes": 51,
+            "spawn_ms": 955.5,
+            "spawn_worst_ms": 745.6,
+            "static_mem": 145068685,
+            "variant_ms": 21.1,
+            "variants": 141,
+            "video_mem": 140091277.0,
+            "warmup_max_ms": 298.9
+          }
+        },
+        "driver": {
+          "mean_ms": 10.5645488126649,
+          "p50_ms": 10.453,
+          "p95_ms": 12.132,
+          "p99_ms": 13.553,
+          "max_ms": 17.768,
+          "frames": 758,
+          "over_33_3": 0,
+          "car_distance_world": 13897.3483615406,
+          "train_distance_world": 2753.61314320844,
+          "draw_calls_mean": 198.218997361478,
+          "primitives_mean": 171632.881266491,
+          "spawn_ms": 937.451,
+          "geometry_build_ms": 635.096,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 635.1,
+            "mode": "driver",
+            "shape_ms": 128.8,
+            "shapes": 51,
+            "spawn_ms": 937.5,
+            "spawn_worst_ms": 728.1,
+            "static_mem": 146210011,
+            "variant_ms": 20.9,
+            "variants": 141,
+            "video_mem": 140138569.0,
+            "warmup_max_ms": 296.3
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 10.523503419253,
+          "p50_ms": 10.461,
+          "p95_ms": 12.245,
+          "p99_ms": 13.66,
+          "max_ms": 19.461,
+          "frames": 1901,
+          "over_33_3": 0,
+          "car_distance_world": 34390.8694922943,
+          "train_distance_world": 3305.37042196188,
+          "draw_calls_mean": 315.601262493424,
+          "primitives_mean": 250844.499736981,
+          "spawn_ms": 918.352,
+          "geometry_build_ms": 618.018,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 618.0,
+            "mode": "driver_fog",
+            "shape_ms": 120.7,
+            "shapes": 51,
+            "spawn_ms": 918.4,
+            "spawn_worst_ms": 715.3,
+            "static_mem": 150058881,
+            "variant_ms": 19.8,
+            "variants": 141,
+            "video_mem": 140229569.0,
+            "warmup_max_ms": 294.1
+          }
+        }
+      }
+    },
+    "after_stress_2": {
+      "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+      "commit_ok": true,
+      "fixture": "stress",
+      "modes": {
+        "map": {
+          "mean_ms": 9.36308888888889,
+          "p50_ms": 9.248,
+          "p95_ms": 10.963,
+          "p99_ms": 12.128,
+          "max_ms": 48.886,
+          "frames": 855,
+          "over_33_3": 1,
+          "car_distance_world": 13914.3425447615,
+          "train_distance_world": 2753.62336185668,
+          "draw_calls_mean": 610.956725146199,
+          "primitives_mean": 146282.416374269,
+          "spawn_ms": 931.17,
+          "geometry_build_ms": 625.684,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 625.7,
+            "mode": "map",
+            "shape_ms": 121.5,
+            "shapes": 51,
+            "spawn_ms": 931.2,
+            "spawn_worst_ms": 730.4,
+            "static_mem": 138904165,
+            "variant_ms": 20.8,
+            "variants": 141,
+            "video_mem": 104671961.0,
+            "warmup_max_ms": 249.3
+          }
+        },
+        "parking": {
+          "mean_ms": 11.2529507735584,
+          "p50_ms": 11.289,
+          "p95_ms": 12.606,
+          "p99_ms": 14.914,
+          "max_ms": 17.785,
+          "frames": 711,
+          "over_33_3": 0,
+          "car_distance_world": 13952.8475507535,
+          "train_distance_world": 2753.6133996807,
+          "draw_calls_mean": 584.74964838256,
+          "primitives_mean": 566640.127988748,
+          "spawn_ms": 945.965,
+          "geometry_build_ms": 636.322,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 636.3,
+            "mode": "parking",
+            "shape_ms": 129.8,
+            "shapes": 51,
+            "spawn_ms": 946.0,
+            "spawn_worst_ms": 737.0,
+            "static_mem": 141471152,
+            "variant_ms": 21.5,
+            "variants": 141,
+            "video_mem": 142054961.0,
+            "warmup_max_ms": 349.8
+          }
+        },
+        "depot": {
+          "mean_ms": 10.6757066666667,
+          "p50_ms": 10.641,
+          "p95_ms": 11.639,
+          "p99_ms": 15.111,
+          "max_ms": 19.87,
+          "frames": 750,
+          "over_33_3": 0,
+          "car_distance_world": 13903.7569232117,
+          "train_distance_world": 2753.61423110776,
+          "draw_calls_mean": 756.16,
+          "primitives_mean": 565843.328,
+          "spawn_ms": 935.346,
+          "geometry_build_ms": 624.34,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 624.3,
+            "mode": "depot",
+            "shape_ms": 119.8,
+            "shapes": 51,
+            "spawn_ms": 935.3,
+            "spawn_worst_ms": 723.6,
+            "static_mem": 142643414,
+            "variant_ms": 19.2,
+            "variants": 141,
+            "video_mem": 142054961.0,
+            "warmup_max_ms": 329.0
+          }
+        },
+        "near": {
+          "mean_ms": 10.5324210526316,
+          "p50_ms": 10.544,
+          "p95_ms": 11.58,
+          "p99_ms": 13.531,
+          "max_ms": 17.966,
+          "frames": 760,
+          "over_33_3": 0,
+          "car_distance_world": 13972.1454256512,
+          "train_distance_world": 2753.61696289014,
+          "draw_calls_mean": 737.031578947368,
+          "primitives_mean": 459129.244736842,
+          "spawn_ms": 911.241,
+          "geometry_build_ms": 608.285,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 608.3,
+            "mode": "near",
+            "shape_ms": 118.6,
+            "shapes": 51,
+            "spawn_ms": 911.2,
+            "spawn_worst_ms": 701.4,
+            "static_mem": 143826640,
+            "variant_ms": 19.9,
+            "variants": 141,
+            "video_mem": 142054961.0,
+            "warmup_max_ms": 307.3
+          }
+        },
+        "cab": {
+          "mean_ms": 10.4877785058978,
+          "p50_ms": 10.439,
+          "p95_ms": 11.589,
+          "p99_ms": 14.758,
+          "max_ms": 18.828,
+          "frames": 763,
+          "over_33_3": 0,
+          "car_distance_world": 13896.0891831554,
+          "train_distance_world": 2753.61289958656,
+          "draw_calls_mean": 257.284403669725,
+          "primitives_mean": 227000.325032765,
+          "spawn_ms": 924.142,
+          "geometry_build_ms": 611.338,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 611.3,
+            "mode": "cab",
+            "shape_ms": 119.9,
+            "shapes": 51,
+            "spawn_ms": 924.1,
+            "spawn_worst_ms": 702.2,
+            "static_mem": 145099101,
+            "variant_ms": 20.0,
+            "variants": 141,
+            "video_mem": 142221469.0,
+            "warmup_max_ms": 292.4
+          }
+        },
+        "driver": {
+          "mean_ms": 11.1118430555556,
+          "p50_ms": 11.175,
+          "p95_ms": 12.278,
+          "p99_ms": 13.917,
+          "max_ms": 17.302,
+          "frames": 720,
+          "over_33_3": 0,
+          "car_distance_world": 13958.7555714436,
+          "train_distance_world": 2753.61582592176,
+          "draw_calls_mean": 198.370833333333,
+          "primitives_mean": 171733.141666667,
+          "spawn_ms": 915.953,
+          "geometry_build_ms": 615.117,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 615.1,
+            "mode": "driver",
+            "shape_ms": 117.3,
+            "shapes": 51,
+            "spawn_ms": 916.0,
+            "spawn_worst_ms": 707.8,
+            "static_mem": 146169783,
+            "variant_ms": 19.6,
+            "variants": 141,
+            "video_mem": 142268761.0,
+            "warmup_max_ms": 313.6
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 10.859282844734,
+          "p50_ms": 10.825,
+          "p95_ms": 12.238,
+          "p99_ms": 13.216,
+          "max_ms": 24.943,
+          "frames": 1842,
+          "over_33_3": 0,
+          "car_distance_world": 34378.2486207616,
+          "train_distance_world": 3300.57701827586,
+          "draw_calls_mean": 320.538002171553,
+          "primitives_mean": 253950.285016287,
+          "spawn_ms": 933.747,
+          "geometry_build_ms": 621.6,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 621.6,
+            "mode": "driver_fog",
+            "shape_ms": 116.8,
+            "shapes": 51,
+            "spawn_ms": 933.7,
+            "spawn_worst_ms": 723.3,
+            "static_mem": 149932201,
+            "variant_ms": 19.3,
+            "variants": 141,
+            "video_mem": 142359761.0,
+            "warmup_max_ms": 314.0
+          }
+        }
+      }
+    },
+    "before_stress_2": {
+      "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+      "commit_ok": true,
+      "fixture": "stress",
+      "modes": {
+        "map": {
+          "mean_ms": 9.15582036613273,
+          "p50_ms": 9.03,
+          "p95_ms": 10.877,
+          "p99_ms": 11.589,
+          "max_ms": 41.622,
+          "frames": 874,
+          "over_33_3": 1,
+          "car_distance_world": 13947.8795156765,
+          "train_distance_world": 2753.62591735646,
+          "draw_calls_mean": 610.822654462243,
+          "primitives_mean": 146271.23798627,
+          "spawn_ms": 827.045,
+          "geometry_build_ms": 534.001,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 534.0,
+            "mode": "map",
+            "shape_ms": 125.7,
+            "shapes": 51,
+            "spawn_ms": 827.0,
+            "spawn_worst_ms": 628.3,
+            "static_mem": 139660409,
+            "variant_ms": 19.7,
+            "variants": 141,
+            "video_mem": 104452073.0,
+            "warmup_max_ms": 261.4
+          }
+        },
+        "parking": {
+          "mean_ms": 10.8893142857143,
+          "p50_ms": 10.973,
+          "p95_ms": 12.209,
+          "p99_ms": 14.777,
+          "max_ms": 20.02,
+          "frames": 735,
+          "over_33_3": 0,
+          "car_distance_world": 13884.8833959308,
+          "train_distance_world": 2753.61675265152,
+          "draw_calls_mean": 584.648979591837,
+          "primitives_mean": 565129.832653061,
+          "spawn_ms": 865.236,
+          "geometry_build_ms": 540.758,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 540.8,
+            "mode": "parking",
+            "shape_ms": 128.6,
+            "shapes": 51,
+            "spawn_ms": 865.2,
+            "spawn_worst_ms": 643.9,
+            "static_mem": 142261888,
+            "variant_ms": 21.0,
+            "variants": 141,
+            "video_mem": 141835073.0,
+            "warmup_max_ms": 340.5
+          }
+        },
+        "depot": {
+          "mean_ms": 10.6604886817577,
+          "p50_ms": 10.626,
+          "p95_ms": 11.962,
+          "p99_ms": 14.092,
+          "max_ms": 17.309,
+          "frames": 751,
+          "over_33_3": 0,
+          "car_distance_world": 13896.6075366773,
+          "train_distance_world": 2753.6175647825,
+          "draw_calls_mean": 756.063914780293,
+          "primitives_mean": 566573.96138482,
+          "spawn_ms": 844.505,
+          "geometry_build_ms": 534.369,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 534.4,
+            "mode": "depot",
+            "shape_ms": 135.4,
+            "shapes": 51,
+            "spawn_ms": 844.5,
+            "spawn_worst_ms": 625.2,
+            "static_mem": 143436110,
+            "variant_ms": 21.1,
+            "variants": 141,
+            "video_mem": 141835073.0,
+            "warmup_max_ms": 322.5
+          }
+        },
+        "near": {
+          "mean_ms": 10.7210093708166,
+          "p50_ms": 10.659,
+          "p95_ms": 12.178,
+          "p99_ms": 14.85,
+          "max_ms": 19.596,
+          "frames": 747,
+          "over_33_3": 0,
+          "car_distance_world": 13974.580545105,
+          "train_distance_world": 2753.61600829894,
+          "draw_calls_mean": 737.0187416332,
+          "primitives_mean": 460093.09772423,
+          "spawn_ms": 849.647,
+          "geometry_build_ms": 545.738,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 545.7,
+            "mode": "near",
+            "shape_ms": 135.7,
+            "shapes": 51,
+            "spawn_ms": 849.6,
+            "spawn_worst_ms": 638.7,
+            "static_mem": 144600824,
+            "variant_ms": 21.2,
+            "variants": 141,
+            "video_mem": 141835073.0,
+            "warmup_max_ms": 317.6
+          }
+        },
+        "cab": {
+          "mean_ms": 10.7580282258065,
+          "p50_ms": 10.664,
+          "p95_ms": 12.425,
+          "p99_ms": 15.437,
+          "max_ms": 20.196,
+          "frames": 744,
+          "over_33_3": 0,
+          "car_distance_world": 13970.4373743646,
+          "train_distance_world": 2753.61539460206,
+          "draw_calls_mean": 255.931451612903,
+          "primitives_mean": 225606.592741935,
+          "spawn_ms": 843.944,
+          "geometry_build_ms": 540.501,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 540.5,
+            "mode": "cab",
+            "shape_ms": 123.0,
+            "shapes": 51,
+            "spawn_ms": 843.9,
+            "spawn_worst_ms": 638.1,
+            "static_mem": 145843705,
+            "variant_ms": 19.9,
+            "variants": 141,
+            "video_mem": 142001581.0,
+            "warmup_max_ms": 321.5
+          }
+        },
+        "driver": {
+          "mean_ms": 10.8630244233379,
+          "p50_ms": 10.768,
+          "p95_ms": 12.507,
+          "p99_ms": 14.125,
+          "max_ms": 17.697,
+          "frames": 737,
+          "over_33_3": 0,
+          "car_distance_world": 13977.1696873195,
+          "train_distance_world": 2753.61721746065,
+          "draw_calls_mean": 198.29986431479,
+          "primitives_mean": 171073.925373134,
+          "spawn_ms": 838.735,
+          "geometry_build_ms": 541.001,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 541.0,
+            "mode": "driver",
+            "shape_ms": 130.8,
+            "shapes": 51,
+            "spawn_ms": 838.7,
+            "spawn_worst_ms": 637.2,
+            "static_mem": 146939591,
+            "variant_ms": 20.3,
+            "variants": 141,
+            "video_mem": 142048873.0,
+            "warmup_max_ms": 301.1
+          }
+        },
+        "driver_fog": {
+          "mean_ms": 10.4680722135008,
+          "p50_ms": 10.363,
+          "p95_ms": 12.398,
+          "p99_ms": 13.734,
+          "max_ms": 27.02,
+          "frames": 1911,
+          "over_33_3": 0,
+          "car_distance_world": 34757.1432443778,
+          "train_distance_world": 3573.45885944832,
+          "draw_calls_mean": 313.986394557823,
+          "primitives_mean": 250285.614861329,
+          "spawn_ms": 853.44,
+          "geometry_build_ms": 554.532,
+          "guard": [
+            0,
+            0
+          ],
+          "cars": 32,
+          "prep": {
+            "build_ms": 554.5,
+            "mode": "driver_fog",
+            "shape_ms": 126.3,
+            "shapes": 51,
+            "spawn_ms": 853.4,
+            "spawn_worst_ms": 650.5,
+            "static_mem": 150818513,
+            "variant_ms": 20.4,
+            "variants": 141,
+            "video_mem": 142129505.0,
+            "warmup_max_ms": 299.0
+          }
+        }
+      }
+    }
+  },
+  "moto_g73": {
+    "device": {
+      "Status": "verified",
+      "Reason": null,
+      "Manufacturer": "motorola",
+      "Model": "moto g73 5G",
+      "Device": "devonf",
+      "AndroidRelease": "14",
+      "AndroidSdk": "34",
+      "Abi": "arm64-v8a",
+      "Hardware": "mt6855",
+      "GlesVendor": "Imagination Technologies",
+      "Gpu": "PowerVR B-Series BXM-8-256",
+      "GlesApi": "OpenGL ES 3.2 build 1.15@6133110",
+      "Renderer": "gl_compatibility/OpenGL ES",
+      "GodotOs": "Android",
+      "GodotModel": "moto g73 5G",
+      "Viewport": [
+        1600.0,
+        720.0
+      ]
+    },
+    "runs": {
+      "before_regular": {
+        "provenance_status": "verified",
+        "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+        "dirty": false,
+        "started_at": "2026-12-25T08:11:32.954Z",
+        "finished_at": "2026-12-25T08:15:46.648Z",
+        "apk_sha256": "b947b5e171ae7d179b1acb441b56d80e014a9d0ae798d894025e359b5e2f62fb",
+        "apk_build_commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+        "apk_build_status": "verified",
+        "reuse_action": "installed",
+        "fixture": "regular",
+        "supplied_world": true,
+        "snapshot_sha256": "84b09cd11cab998c36934d9b68c6494d49c6476dbef8d2388dbc5c1d126d7307",
+        "results": [
+          {
+            "mode": "map",
+            "frames": 1156,
+            "mean_ms": 17.3113460207613,
+            "p50_ms": 16.694,
+            "p95_ms": 22.163,
+            "p99_ms": 29.078,
+            "max_ms": 81.8,
+            "car_distance_world": 11906.1386926835,
+            "train_distance_world": 2615.59407267533,
+            "draw_calls_mean": 479.017301038062,
+            "primitives_mean": 90643.0527681661,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "wide",
+            "frames": 1181,
+            "mean_ms": 16.9459729043184,
+            "p50_ms": 16.671,
+            "p95_ms": 20.008,
+            "p99_ms": 23.286,
+            "max_ms": 55.075,
+            "car_distance_world": 12088.1426973678,
+            "train_distance_world": 2348.12433157302,
+            "draw_calls_mean": 306.583403895004,
+            "primitives_mean": 156211.99407282,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "close",
+            "frames": 1172,
+            "mean_ms": 17.074337883959,
+            "p50_ms": 16.76,
+            "p95_ms": 20.68,
+            "p99_ms": 23.749,
+            "max_ms": 50.177,
+            "car_distance_world": 11887.5439495761,
+            "train_distance_world": 2604.39146766253,
+            "draw_calls_mean": 276.377986348123,
+            "primitives_mean": 146992.046075085,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "cab",
+            "frames": 1011,
+            "mean_ms": 19.7976369930761,
+            "p50_ms": 18.319,
+            "p95_ms": 30.852,
+            "p99_ms": 45.877,
+            "max_ms": 68.488,
+            "car_distance_world": 12089.338898614,
+            "train_distance_world": 2354.4792659767,
+            "draw_calls_mean": 304.232443125618,
+            "primitives_mean": 151066.78239367,
+            "guard": [
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      "after_regular": {
+        "provenance_status": "verified",
+        "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+        "dirty": false,
+        "started_at": "2026-12-25T08:18:03.137Z",
+        "finished_at": "2026-12-25T08:22:07.063Z",
+        "apk_sha256": "29e122711eb9a6c6f102a7600062a97622744446205e02600526c772cabd51d8",
+        "apk_build_commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+        "apk_build_status": "verified",
+        "reuse_action": "installed",
+        "fixture": "regular",
+        "supplied_world": true,
+        "snapshot_sha256": "84b09cd11cab998c36934d9b68c6494d49c6476dbef8d2388dbc5c1d126d7307",
+        "results": [
+          {
+            "mode": "map",
+            "frames": 1163,
+            "mean_ms": 17.2091539122958,
+            "p50_ms": 16.746,
+            "p95_ms": 21.122,
+            "p99_ms": 26.289,
+            "max_ms": 81.709,
+            "car_distance_world": 11908.6363220327,
+            "train_distance_world": 2620.19554975256,
+            "draw_calls_mean": 477.196044711952,
+            "primitives_mean": 90457.1117798796,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "wide",
+            "frames": 1186,
+            "mean_ms": 16.8763549747049,
+            "p50_ms": 16.631,
+            "p95_ms": 19.545,
+            "p99_ms": 22.943,
+            "max_ms": 52.394,
+            "car_distance_world": 11909.6990181431,
+            "train_distance_world": 2612.09532664297,
+            "draw_calls_mean": 306.908094435076,
+            "primitives_mean": 155908.306913997,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "close",
+            "frames": 1185,
+            "mean_ms": 16.8818573839663,
+            "p50_ms": 16.682,
+            "p95_ms": 20.142,
+            "p99_ms": 22.524,
+            "max_ms": 47.532,
+            "car_distance_world": 11895.376881741,
+            "train_distance_world": 2609.75154832006,
+            "draw_calls_mean": 276.369620253165,
+            "primitives_mean": 146696.172995781,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "cab",
+            "frames": 1015,
+            "mean_ms": 19.7207320197044,
+            "p50_ms": 18.422,
+            "p95_ms": 30.349,
+            "p99_ms": 47.75,
+            "max_ms": 65.316,
+            "car_distance_world": 12091.619100526,
+            "train_distance_world": 2353.12455020472,
+            "draw_calls_mean": 304.103448275862,
+            "primitives_mean": 151236.274876847,
+            "guard": [
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      "before_stress": {
+        "provenance_status": "verified",
+        "commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+        "dirty": false,
+        "started_at": "2026-12-25T08:16:00.617Z",
+        "finished_at": "2026-12-25T08:17:49.214Z",
+        "apk_sha256": "b947b5e171ae7d179b1acb441b56d80e014a9d0ae798d894025e359b5e2f62fb",
+        "apk_build_commit": "b0613e722964552abb3cc7d3f230ac9c43185485",
+        "apk_build_status": "verified",
+        "reuse_action": "reused",
+        "fixture": "stress",
+        "supplied_world": true,
+        "snapshot_sha256": "222b41304dede178525e19664720a36e19d9f0cb5402f3e641e469cf3d4fead4",
+        "results": [
+          {
+            "mode": "map",
+            "frames": 842,
+            "mean_ms": 23.7589014251781,
+            "p50_ms": 23.062,
+            "p95_ms": 29.873,
+            "p99_ms": 45.128,
+            "max_ms": 89.703,
+            "car_distance_world": 34573.8238115367,
+            "train_distance_world": 4927.9426605273,
+            "draw_calls_mean": 472.836104513064,
+            "primitives_mean": 89337.809976247,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "wide",
+            "frames": 800,
+            "mean_ms": 25.01502375,
+            "p50_ms": 25.319,
+            "p95_ms": 28.751,
+            "p99_ms": 42.605,
+            "max_ms": 56.898,
+            "car_distance_world": 33855.45356014,
+            "train_distance_world": 4751.93767130934,
+            "draw_calls_mean": 355.50375,
+            "primitives_mean": 164013.8175,
+            "guard": [
+              1,
+              1
+            ]
+          },
+          {
+            "mode": "close",
+            "frames": 800,
+            "mean_ms": 25.0215375,
+            "p50_ms": 25.286,
+            "p95_ms": 28.679,
+            "p99_ms": 43.745,
+            "max_ms": 59.571,
+            "car_distance_world": 33866.9175121328,
+            "train_distance_world": 4741.38825923018,
+            "draw_calls_mean": 322.48,
+            "primitives_mean": 154439.165,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "cab",
+            "frames": 754,
+            "mean_ms": 26.5404854111406,
+            "p50_ms": 26.114,
+            "p95_ms": 37.283,
+            "p99_ms": 53.855,
+            "max_ms": 65.501,
+            "car_distance_world": 34350.1387090012,
+            "train_distance_world": 4753.72868094966,
+            "draw_calls_mean": 337.035809018568,
+            "primitives_mean": 160643.641909814,
+            "guard": [
+              1,
+              1
+            ]
+          }
+        ]
+      },
+      "after_stress": {
+        "provenance_status": "verified",
+        "commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+        "dirty": false,
+        "started_at": "2026-12-25T08:22:21.058Z",
+        "finished_at": "2026-12-25T08:24:09.340Z",
+        "apk_sha256": "29e122711eb9a6c6f102a7600062a97622744446205e02600526c772cabd51d8",
+        "apk_build_commit": "9f4617c5195dee0acb41d195172bc5b1dabfc66d",
+        "apk_build_status": "verified",
+        "reuse_action": "reused",
+        "fixture": "stress",
+        "supplied_world": true,
+        "snapshot_sha256": "222b41304dede178525e19664720a36e19d9f0cb5402f3e641e469cf3d4fead4",
+        "results": [
+          {
+            "mode": "map",
+            "frames": 859,
+            "mean_ms": 23.2906426076834,
+            "p50_ms": 22.645,
+            "p95_ms": 29.226,
+            "p99_ms": 41.794,
+            "max_ms": 81.907,
+            "car_distance_world": 34247.7211509384,
+            "train_distance_world": 5002.7513334807,
+            "draw_calls_mean": 474.490104772992,
+            "primitives_mean": 89470.4784633294,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "wide",
+            "frames": 800,
+            "mean_ms": 25.00241875,
+            "p50_ms": 25.136,
+            "p95_ms": 28.59,
+            "p99_ms": 41.167,
+            "max_ms": 54.415,
+            "car_distance_world": 33971.036270136,
+            "train_distance_world": 4735.91212357394,
+            "draw_calls_mean": 355.33125,
+            "primitives_mean": 163703.7475,
+            "guard": [
+              1,
+              1
+            ]
+          },
+          {
+            "mode": "close",
+            "frames": 796,
+            "mean_ms": 25.1467788944724,
+            "p50_ms": 25.182,
+            "p95_ms": 28.688,
+            "p99_ms": 46.393,
+            "max_ms": 57.119,
+            "car_distance_world": 34028.9931373801,
+            "train_distance_world": 4757.47030236386,
+            "draw_calls_mean": 322.192211055276,
+            "primitives_mean": 154140.831658291,
+            "guard": [
+              0,
+              0
+            ]
+          },
+          {
+            "mode": "cab",
+            "frames": 760,
+            "mean_ms": 26.3331789473684,
+            "p50_ms": 25.992,
+            "p95_ms": 37.147,
+            "p99_ms": 51.726,
+            "max_ms": 69.627,
+            "car_distance_world": 34323.6995854573,
+            "train_distance_world": 4745.98875726759,
+            "draw_calls_mean": 336.742105263158,
+            "primitives_mean": 160906.019736842,
+            "guard": [
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "unmeasured_devices": [
+    "Galaxy Tab A7"
+  ]
+}
