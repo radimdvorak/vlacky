@@ -276,6 +276,12 @@ var static_root := Node3D.new()
 var vehicle_root := Node3D.new()
 ## Boats live outside the static build: a sailing toy must never rebuild the world.
 var boat_root := Node3D.new()
+## Live crate wishes at houses, garden, and playground (outside static_root).
+var _crate_wish_root := Node3D.new()
+var _crate_wish_nodes: Dictionary = {}
+var _crate_wish_spark_tex: ImageTexture
+var _crate_wish_celebrating := false
+var _synced_crate_wish_revision := -1
 var _boat_art: BoatModels
 var _boat_meshes: Dictionary = {}
 var _boat_rigs: Dictionary = {}
@@ -475,6 +481,7 @@ func _ready() -> void:
 	add_child(vehicle_root)
 	add_child(payload_root)
 	add_child(boat_root)
+	add_child(_crate_wish_root)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
 	astronomical_sky = AstronomicalSky.new()
@@ -725,6 +732,7 @@ func rebuild(state: State, cold := false) -> void:
 	_switches.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
+	_clear_crate_wishes()
 	_glint_arrays.clear()
 	_glint_instance = null
 	var paths: Array = []
@@ -859,6 +867,7 @@ func rebuild(state: State, cold := false) -> void:
 	if not geometry.traffic_light_marks.is_empty():
 		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled)
 		_sync_traffic_lights(true)
+	_sync_crate_wishes(true)
 	await _phase("markings")
 	for junction in geometry.switches:
 		var marker := Node3D.new()
@@ -2013,6 +2022,7 @@ func sync(delta := 0.0) -> void:
 		Probe.begin("view.traffic_lights")
 		_sync_traffic_lights()
 		Probe.end()
+	_sync_crate_wishes()
 	Probe.end()
 
 
@@ -2037,6 +2047,130 @@ func _sync_traffic_lights(force := false) -> void:
 	if not force and source.traffic_light_revision == _synced_traffic_light_revision: return
 	TrafficLightModels.sync_lights(_traffic_light_rig, source.traffic_light_aspects)
 	_synced_traffic_light_revision = source.traffic_light_revision
+
+
+func _clear_crate_wishes() -> void:
+	for child in _crate_wish_root.get_children():
+		_crate_wish_root.remove_child(child)
+		child.queue_free()
+	_crate_wish_nodes.clear()
+	_crate_wish_celebrating = false
+	_synced_crate_wish_revision = -1
+
+
+func _sparkle_texture() -> ImageTexture:
+	if _crate_wish_spark_tex != null: return _crate_wish_spark_tex
+	var size := 24
+	var img := Image.create(size, size, false, Image.FORMAT_RGBA8)
+	var center := (size - 1) * 0.5
+	for y in size:
+		for x in size:
+			var dx := absf(x - center) / center
+			var dy := absf(y - center) / center
+			var dist := sqrt(dx * dx + dy * dy)
+			var star := maxf(0.0, 1.0 - (dx * 0.9 + dy * 3.2)) + maxf(0.0, 1.0 - (dy * 0.9 + dx * 3.2))
+			var core := maxf(0.0, 1.0 - dist * 2.1)
+			var alpha := clampf(maxf(star * 0.95, core), 0.0, 1.0)
+			if alpha <= 0.01:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+			else:
+				var col := Color(1.0, 0.92, 0.56).lerp(Color(1.0, 0.99, 0.88), core)
+				col.a = alpha
+				img.set_pixel(x, y, col)
+	_crate_wish_spark_tex = ImageTexture.create_from_image(img)
+	return _crate_wish_spark_tex
+
+
+func _sync_crate_wishes(force := false) -> void:
+	if source == null: return
+	if not force and source.crate_wish_revision == _synced_crate_wish_revision and not _crate_wish_celebrating:
+		return
+	_synced_crate_wish_revision = source.crate_wish_revision
+	var items: Array[Dictionary] = source.read_crate_wishes()
+	var seen: Dictionary = {}
+	var celebrating := false
+	for item in items:
+		var id := int(item.get("id", 0))
+		var spec := str(item.get("spec", ""))
+		var cel := float(item.get("celebration", -1.0))
+		var key := ("c:" if cel >= 0.0 else "w:") + str(id)
+		seen[key] = true
+		var base := point(Vector2(item.get("position", Vector2.ZERO)), float(item.get("height", 2.25)))
+		if cel >= 0.0:
+			celebrating = true
+			var node: Node3D = _crate_wish_nodes.get(key)
+			if node == null or not is_instance_valid(node):
+				node = Node3D.new()
+				node.set_meta("crate_wish_celebration", true)
+				var tex := _sparkle_texture()
+				for i in 7:
+					var star := Sprite3D.new()
+					star.texture = tex
+					star.pixel_size = 0.026
+					star.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+					star.shaded = false
+					star.transparent = true
+					star.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					star.visibility_range_end = 28.0
+					star.visibility_range_end_margin = 4.0
+					star.render_priority = 2
+					node.add_child(star)
+				_crate_wish_root.add_child(node)
+				_crate_wish_nodes[key] = node
+			node.position = base
+			var alpha := sin(cel * PI) if cel > 0.2 else clampf(cel / 0.2, 0.0, 1.0)
+			for i in node.get_child_count():
+				var star := node.get_child(i) as Sprite3D
+				var angle := i * TAU / 7.0 + cel * 1.1
+				var spread := 0.24 + (i % 3) * 0.14 + cel * 0.42
+				var lift := 0.15 + cel * 1.05 + (i % 3) * 0.18
+				star.position = Vector3(cos(angle) * spread, lift, sin(angle) * spread)
+				star.scale = Vector3.ONE * ((0.85 + (i % 2) * 0.3) * (1.0 - cel * 0.3))
+				star.modulate = Color(1.0, 0.80, 0.28, alpha)
+		elif not spec.is_empty():
+			var node: Node3D = _crate_wish_nodes.get(key)
+			if node != null and is_instance_valid(node) and str(node.get_meta("crate_wish_spec", "")) != spec:
+				_crate_wish_root.remove_child(node)
+				node.queue_free()
+				node = null
+				_crate_wish_nodes.erase(key)
+			if node == null or not is_instance_valid(node):
+				var slot := _wish_slot(spec)
+				if slot < 0: continue
+				var sprite := Sprite3D.new()
+				sprite.texture = _wish_viewport.get_texture()
+				sprite.region_enabled = true
+				var col := slot % WISH_ATLAS_COLS
+				var row := slot / WISH_ATLAS_COLS
+				sprite.region_rect = Rect2(col * WISH_ATLAS_W, row * WISH_ATLAS_H, WISH_ATLAS_W, WISH_ATLAS_H)
+				sprite.pixel_size = 0.0068
+				sprite.offset = Vector2(0.0, WISH_ATLAS_H * 0.5 - 12.0)
+				sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				sprite.shaded = false
+				sprite.transparent = true
+				sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+				sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+				sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				sprite.visibility_range_end = 28.0
+				sprite.visibility_range_end_margin = 4.0
+				sprite.render_priority = 1
+				sprite.set_meta("crate_wish_bubble", true)
+				sprite.set_meta("crate_wish_spec", spec)
+				_crate_wish_root.add_child(sprite)
+				_crate_wish_nodes[key] = sprite
+				node = sprite
+			node.position = base
+	var stale: Array = []
+	for key in _crate_wish_nodes:
+		if not seen.has(key):
+			stale.append(key)
+	for key in stale:
+		var node: Node3D = _crate_wish_nodes[key]
+		if is_instance_valid(node):
+			_crate_wish_root.remove_child(node)
+			node.queue_free()
+		_crate_wish_nodes.erase(key)
+	_crate_wish_celebrating = celebrating
 
 
 ## Compatibility lights a directional light with a shadow about 3.5 times

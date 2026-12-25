@@ -66,7 +66,7 @@ A small panel above Undo and Redo:
 - **Wagons:** tap a track to add one. Bring it to the rear coupling of a standing train to connect it, up to 3 per train. Drag a wagon away to uncouple it.
 - **Speed and automatic running:** tap a train to show the slower and faster buttons and a loop button. With the loop on, the train continues by itself from stations and turns back at the end of the track.
 - **Stations:** a small stop or a large station. Tap the building to switch between departure by hand and automatic departure after 10 seconds. With automatic departure, tap the small figure badge and helpers let passengers on and off.
-- **Crates** can go on a platform, in a wagon or on the grass. There is no required destination.
+- **Crates** can go on a platform, in a wagon, on a truck bed, on a warehouse ramp or on the grass. There is no required destination. When crates exist in the world, one house, garden or playground may calmly show a crate wish bubble (a gift box at Christmas) as a gentle invitation; setting a crate by the door or gate brings soft golden sparkles and happy nearby figures while leaving the crate in place to keep playing.
 - **Level crossing, tunnel, bridge and depot** are in the same menu. Barriers close for the train. Stretch a tunnel or a bridge by its ends. Tap the depot to open or close its gate; a train can stay inside.
 
 ## Roads and traffic

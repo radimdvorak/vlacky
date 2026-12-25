@@ -117,6 +117,7 @@ const StationHelpers := preload("res://scripts/station_helpers.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
 const ProduceTakers := preload("res://scripts/produce_takers.gd")
+const CrateWishes := preload("res://scripts/crate_wishes.gd")
 const WaitingInvitations := preload("res://scripts/waiting_invitations.gd")
 var _traffic: Node
 ## Free Drive session (Stage 1): one ordinary car driven directly by the
@@ -128,6 +129,7 @@ var _invitations: Node
 var _walks: Node
 var _parking: Node
 var _takers: Node
+var _crate_wishes: Node
 var _cars: Array[Node2D]:
 	get: return world_state.road_cars
 	set(value): world_state.road_cars = value
@@ -618,6 +620,9 @@ func _ready() -> void:
 	_takers = ProduceTakers.new()
 	_takers.world = self
 	add_child(_takers)
+	_crate_wishes = CrateWishes.new()
+	_crate_wishes.world = self
+	add_child(_crate_wishes)
 	_parking = CarParking.new()
 	_parking.world = self
 	add_child(_parking)
@@ -3690,6 +3695,8 @@ func _refresh_wishes() -> void:
 		ctx["house"] = house
 		item.set_wish(_wish_for(item, places, piers, ctx), size)
 	_refresh_wish_crowding()
+	if _crate_wishes != null:
+		_crate_wishes.set_view(_wish_zoom, christmas_active())
 
 
 ## Retain proximity per pair, so entering and leaving a group is symmetric.
@@ -4299,6 +4306,11 @@ func _drop_cargo(dragged := true) -> void:
 				_dragged_cargo.arrived = false
 				_dragged_cargo.trip_to = null
 		var drop_local: Vector2 = parent.to_local(_dragged_cargo.global_position)
+		if _dragged_cargo.character_kind.is_empty() and parent == _cargo_layer:
+			for feature in _features:
+				if feature.is_house() and feature.house_hit(_dragged_cargo.global_position):
+					drop_local = _cargo_layer.to_local(feature.to_global(feature.door_local() + Vector2(0, 22.0)))
+					break
 		if "kind" in parent and parent.kind == "warehouse":
 			var free_slot = parent.nearest_free_slot(_dragged_cargo.global_position)
 			if free_slot == null:
@@ -5796,6 +5808,8 @@ func _apply_environment() -> void:
 	# button refreshes its artwork only while a menu is open.
 	_toolbar.set_real_now_active(is_real_now_active())
 	_toolbar.set_christmas(christmas_offered(), christmas_active())
+	if _crate_wishes != null:
+		_crate_wishes.set_view(_wish_zoom, christmas_active())
 	for item in _cargo: item.queue_redraw()
 	for car in _cars:
 		if car.kind == RoadKind.TRUCK: car.queue_redraw()
@@ -7104,6 +7118,7 @@ func _reset_world(generated := false) -> void:
 	for player in find_children("*", "AudioStreamPlayer", true, false):
 		if player.get_parent() != _soundscape: player.stop()
 	_smoke.clear()
+	if _crate_wishes != null: _crate_wishes.reset()
 	_select_tool(Toolbar.Action.HAND)
 	_request_save()
 

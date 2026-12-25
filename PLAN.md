@@ -156,10 +156,6 @@ The current Free Drive contract is in [ARCHITECTURE.md](ARCHITECTURE.md#free-dri
 1. **Verify active Free Drive on devices.** Drive cars, buses and loaded trucks near and on bridges and level crossings in 3D on Galaxy Tab A7 (frame P95 ≤ 40 ms, no headroom in the cab) and Moto G73 (≤ 33.3 ms). The [Moto G73 comparison](work/benchmarks/free-drive-moto-g73-2026-12-24.json) met the target with AI traffic, with only 0.170 ms to spare in one cab run. Check the cost of rebuilding the obstacle grid in dense forests. Then play with the child and check whether the pedals, the wheel, bus doors, the rails and the gates are understood without reading.
 2. **Choose the way** (not started, separate from Free Drive): a vehicle driving by itself shows large arrows before a junction, a tap picks the exit, without a tap it draws as today. One wished exit per vehicle; `_plan` already accepts a given exit. `_free_exit` must not silently override the choice, except to clear a level crossing.
 
-## Trucks and crates
-
-1. **Wishes with a little crate** at houses, the garden and the playground as an invitation, not a task.
-
 ## Seasonal themes
 
 An optional festive layer tied to the season and calendar, without changing game rules and without burdening the readability of tracks or performance on the tablet (shared models and layers in 2D and 3D, verify in both views and in Večer (Evening)).

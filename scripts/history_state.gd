@@ -72,6 +72,7 @@ static func capture(world) -> Dictionary:
 
 static func apply(world, state: Dictionary, restore_sky := false, obstacle_geometry_changed := true) -> void:
 	if world._helpers != null: world._helpers.reset_pending_visits()
+	if world._crate_wishes != null: world._crate_wishes.reset()
 	for car in world._cars: car.hide()
 	world._cars.clear()
 	for boat in world._boats:

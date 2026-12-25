@@ -134,6 +134,9 @@ func _run() -> void:
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
 	_group_end()
+	_group_begin("_crate_wish_view_checks")
+	await _crate_wish_view_checks()
+	_group_end()
 	await _finish()
 
 
@@ -1097,3 +1100,50 @@ func _pose_height_for(item: Node2D) -> float:
 	for p in _world.world_state.read_payloads():
 		if p.id == item.get_instance_id(): return p.height
 	return -1.0
+
+
+func _crate_wish_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	root.add_child(view)
+	var state := _world.world_state
+	await view.rebuild(state, true)
+	var builds_before: int = view.geometry_builds
+	var sig_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	# Appear with "crate".
+	state.crate_wishes = [{"id": 101, "position": Vector2(200, 120), "height": 2.25, "spec": "crate", "celebration": -1.0}]
+	state.crate_wish_revision += 1
+	view.sync()
+	_check(view._crate_wish_nodes.size() == 1 and view._wish_slots.has("crate"), "3D crate wish bubble uses shared wish atlas slot for crate")
+	_check(view.geometry_builds == builds_before and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == sig_before,
+		"Showing 3D crate wish triggers zero static rebuilds")
+	# Switch to Christmas "crate_gift".
+	state.crate_wishes = [{"id": 101, "position": Vector2(200, 120), "height": 2.25, "spec": "crate_gift", "celebration": -1.0}]
+	state.crate_wish_revision += 1
+	view.sync()
+	_check(view._crate_wish_nodes.size() == 1 and view._wish_slots.has("crate_gift"), "3D Christmas crate wish bubble uses shared wish atlas slot for crate_gift")
+	_check(view.geometry_builds == builds_before, "Switching crate wish to crate_gift triggers zero static rebuilds")
+	# Switch to celebration.
+	state.crate_wishes = [{"id": 101, "position": Vector2(200, 120), "height": 2.25, "spec": "", "celebration": 0.4}]
+	state.crate_wish_revision += 1
+	view.sync()
+	var cel_node: Node3D = view._crate_wish_nodes.get("c:101")
+	_check(cel_node != null and cel_node.get_child_count() > 0, "3D crate wish celebration spawns rising golden sparkles")
+	_check(view.geometry_builds == builds_before, "3D crate wish celebration triggers zero static rebuilds")
+	# Clear.
+	state.crate_wishes = []
+	state.crate_wish_revision += 1
+	view.sync()
+	_check(view._crate_wish_nodes.is_empty() and view.geometry_builds == builds_before, "Clearing 3D crate wish cleans up nodes with zero static rebuilds")
+	# Rebuild cleans up stale crate wish nodes.
+	state.crate_wishes = [{"id": 102, "position": Vector2(100, 80), "height": 1.65, "spec": "crate", "celebration": -1.0}]
+	state.crate_wish_revision += 1
+	view.sync()
+	_check(view._crate_wish_nodes.size() == 1, "Second crate wish created before rebuild")
+	state.crate_wishes = []
+	state.crate_wish_revision += 1
+	await view.rebuild(state, false)
+	_check(view._crate_wish_nodes.is_empty(), "WorldView rebuild clears stale crate wish nodes cleanly")
+	view.queue_free()
+	await process_frame

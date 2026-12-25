@@ -48,6 +48,10 @@ var traffic_light_marks: Array = []
 var traffic_light_aspects: Dictionary = {}
 ## Bumped only when the live traffic light aspects actually change.
 var traffic_light_revision := 0
+## Live crate wishes at houses, garden, and playground (derived ephemeral
+## state, never saved and never in the 3D rebuild signature).
+var crate_wishes: Array[Dictionary] = []
+var crate_wish_revision := 0
 var stream_paths: Array = []
 var walkway_paths: Array = []  # Footpaths drawn by the child (saved).
 ## Derived from the footpaths and never serialized: zebra strips, board crossings
@@ -632,6 +636,19 @@ func read_gardens() -> Array:
 	for feature in features:
 		if is_instance_valid(feature) and feature.kind == "garden":
 			result.append({"id": feature.get_instance_id(), "growth": feature.growth.duplicate()})
+	return result
+
+
+func read_crate_wishes() -> Array[Dictionary]:
+	var result: Array[Dictionary] = []
+	for entry in crate_wishes:
+		result.append({
+			"id": int(entry.get("id", 0)),
+			"position": Vector2(entry.get("position", Vector2.ZERO)),
+			"height": float(entry.get("height", 2.25)),
+			"spec": str(entry.get("spec", "")),
+			"celebration": float(entry.get("celebration", -1.0)),
+		})
 	return result
 
 

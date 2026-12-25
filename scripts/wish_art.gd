@@ -1,7 +1,7 @@
 extends RefCounted
 ## Shared 2D drawing of thought-cloud bubbles above figures (used both on the 2D
 ## map and baked into the 3D billboard atlas). Supports single wishes ("garden",
-## "house", "playground", "boat"), transit rides with destination pennant
+## "house", "playground", "boat", "crate", "crate_gift"), transit rides with destination pennant
 ## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden") and compact
 ## crowd variants ("...|c") that stack paired icons vertically.
 const StationFlags := preload("res://scripts/station_flags.gd")
@@ -161,8 +161,47 @@ static func _icon(canvas: CanvasItem, kind: String, at: Vector2, s: float, fade:
 		_house(canvas, at, s, fade)
 	elif kind == "playground":
 		_slide(canvas, at, s, fade)
+	elif kind == "crate":
+		_crate(canvas, at, s, fade)
+	elif kind == "crate_gift":
+		_crate_gift(canvas, at, s, fade)
 	else:
 		_vehicle(canvas, at, s, kind, fade)
+
+
+static func _crate(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+	var frame := _c(Color("9f6a3b"), fade)
+	var plank := _c(Color("d6a468"), fade)
+	var shade := _c(Color("b67f4a"), fade)
+	# Warm wooden toy crate body with bevelled outer frame and cross-bracing.
+	_icon_tile(canvas, at, s, Rect2(-9.2, -8.2, 18.4, 16.4), frame, 2)
+	_icon_tile(canvas, at, s, Rect2(-7.0, -6.0, 14.0, 12.0), plank, 1)
+	_stroke(canvas, at + Vector2(-7.0, -2.0) * s, at + Vector2(7.0, -2.0) * s, shade, 1.0 * s)
+	_stroke(canvas, at + Vector2(-7.0, 2.0) * s, at + Vector2(7.0, 2.0) * s, shade, 1.0 * s)
+	_stroke(canvas, at + Vector2(-6.5, 5.5) * s, at + Vector2(6.5, -5.5) * s, frame, 2.1 * s)
+	_stroke(canvas, at + Vector2(-6.5, -5.5) * s, at + Vector2(6.5, 5.5) * s, frame, 1.3 * s)
+	# Subtle highlight rim along the top plank.
+	_stroke(canvas, at + Vector2(-7.4, -7.0) * s, at + Vector2(7.4, -7.0) * s, _c(Color("e8bf84"), fade), 1.0 * s)
+
+
+static func _crate_gift(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+	var red := _c(Color("c2433d"), fade)
+	var lid := _c(Color("d6554d"), fade)
+	var gold := _c(Color("f1c368"), fade)
+	var gold_edge := _c(Color("c99235"), fade)
+	# Festive red gift box with golden ribbon and two-loop bow.
+	_icon_tile(canvas, at, s, Rect2(-8.6, -4.4, 17.2, 12.8), red, 2)
+	_icon_tile(canvas, at, s, Rect2(-9.6, -8.2, 19.2, 4.8), lid, 2)
+	# Golden ribbon cross.
+	_icon_tile(canvas, at, s, Rect2(-1.8, -8.2, 3.6, 16.6), gold, 1)
+	_icon_tile(canvas, at, s, Rect2(-8.6, 0.8, 17.2, 3.0), gold, 1)
+	_stroke(canvas, at + Vector2(-1.8, -8.2) * s, at + Vector2(-1.8, 8.2) * s, gold_edge, 0.7 * s)
+	_stroke(canvas, at + Vector2(1.8, -8.2) * s, at + Vector2(1.8, 8.2) * s, gold_edge, 0.7 * s)
+	# Bow loops on top of the lid.
+	_stroke(canvas, at + Vector2(-0.5, -8.2) * s, at + Vector2(-5.4, -11.4) * s, gold, 2.5 * s)
+	_stroke(canvas, at + Vector2(0.5, -8.2) * s, at + Vector2(5.4, -11.4) * s, gold, 2.5 * s)
+	canvas.draw_circle(at + Vector2(0, -8.6) * s, 2.1 * s, gold, true, -1, true)
+	canvas.draw_circle(at + Vector2(0, -8.6) * s, 0.9 * s, gold_edge, true, -1, true)
 
 
 static func _garden(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
