@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.50.0] – 2026-12-25
+
+Rychlejší semafory, pevná kamera za vozidlem při ručním řízení a plynulejší chod větších světů s chodníky a poli.
+
 - Semafory teď střídají barvy rychleji a po chvíli samy přejdou na další ramena i tehdy, když u křižovatky nikdo nečeká. Kde auto nebo postavička čeká, dostane zelenou bez dlouhého stání.
 - Při ručním řízení auta, náklaďáku nebo autobusu ve 3D teď kamera pevně zůstává rovnou za vozidlem. Do pohledu z kabiny a zpět ji přepneš tlačítkem pohledu nebo klávesou C.
 - Ve větších světech s více chodníky, přáními postaviček a poli teď hra běží plynuleji a méně škube; drobné řádky na vzdálených polích se ve 3D z velké dálky skrývají.
