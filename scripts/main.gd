@@ -2201,6 +2201,7 @@ func _remove_carried() -> void:
 		_boat_drag_before = {}
 		_settle_boats()
 	elif target == _feature_original:
+		if target.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(target)
 		if target.kind in ["playground", "garden", "pier"] or target.is_house(): target.release_passengers()
 		for item in _cargo.duplicate():
 			if item.get_parent() == target: _cargo.erase(item)
@@ -2336,6 +2337,27 @@ func _cancel_interaction(close_menus := true) -> void:
 		if _drag_parent is Boat:
 			# The seat may be taken meanwhile: another free one, or else the pier or the ground.
 			_drag_parent.return_passenger(_dragged_cargo, _drag_seat)
+		elif "load_item" in _drag_parent and _drag_parent.load_item != null:
+			# Original seat/wagon became occupied during drag: never overwrite it.
+			var placed_safe := false
+			var owner = _drag_parent.get_parent()
+			if owner is RoadCar:
+				for alt in owner.seats:
+					if alt.load_item == null and (_dragged_cargo.character_kind.is_empty() == (owner.kind == RoadKind.TRUCK)):
+						alt.load_item = _dragged_cargo
+						_dragged_cargo.place(alt, Vector2.ZERO, false)
+						placed_safe = true
+						break
+			if not placed_safe and _dragged_cargo.character_kind.is_empty():
+				for feature in _features:
+					if feature.kind != "warehouse": continue
+					var slot = feature.nearest_free_slot(_dragged_cargo.global_position)
+					if slot != null and feature.to_global(slot).distance_to(_drag_parent.global_position) < 140.0:
+						_dragged_cargo.place(feature, slot, false)
+						placed_safe = true
+						break
+			if not placed_safe:
+				_dragged_cargo.place(_cargo_layer, _cargo_layer.to_local(_dragged_cargo.global_position), false)
 		else:
 			var from_playground: bool = "kind" in _drag_parent and _drag_parent.kind in ["playground", "garden"]
 			_dragged_cargo.place(_drag_parent, _drag_local_pos, not from_playground)
@@ -4162,7 +4184,8 @@ func _clear_door_hints() -> void:
 func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
 	_dragged_cargo = item
 	_drag_parent = item.get_parent() as Node2D
-	_drag_local_pos = item.saved_position()
+	_drag_local_pos = _helpers.platform_position(item) if _helpers != null else item.saved_position()
+	if _helpers != null: _helpers.cancel_item_boarding(item)
 	_drag_source_train = _drag_parent.get_parent() as Train
 	_drag_source_bus = _drag_parent.get_parent() as RoadCar
 	if _drag_source_bus != null: _drag_source_bus.loading_holds += 1
@@ -4209,6 +4232,12 @@ func _drop_cargo(dragged := true) -> void:
 				return
 			home = feature
 			break
+	var on_warehouse_ramp: Node2D = null
+	if _dragged_cargo.character_kind.is_empty():
+		for feature in _features:
+			if feature.kind == "warehouse" and feature.platform_hit_test(_dragged_cargo.global_position):
+				on_warehouse_ramp = feature
+				break
 	var wagon: Node2D = null
 	var best := _screen_radius(LOAD_RADIUS)
 	for train in _trains:
@@ -4222,6 +4251,12 @@ func _drop_cargo(dragged := true) -> void:
 			wagon = loose
 			best = distance
 	var seat := _bus_seat_at(_dragged_cargo.global_position, _dragged_cargo.character_kind.is_empty())
+	if seat != null and on_warehouse_ramp != null:
+		# A docked truck sits right beside the ramp; let the ramp win unless the
+		# crate is dropped genuinely onto the truck's body/bed.
+		var truck_node := seat.get_parent() as Node2D
+		if truck_node == null or not Rect2(-29, -13, 58, 26).has_point(truck_node.to_local(_dragged_cargo.global_position)):
+			seat = null
 	if seat != null and seat.global_position.distance_to(_dragged_cargo.global_position) < best:
 		# A tap can lift a nearby crate for feedback, never load the bed.
 		if not dragged and _dragged_cargo.character_kind.is_empty():
@@ -4230,6 +4265,8 @@ func _drop_cargo(dragged := true) -> void:
 		wagon = seat
 	if home != null: wagon = null
 	var bus := _road_car_at(_dragged_cargo.global_position)
+	if bus != null and on_warehouse_ramp != null and not Rect2(-29, -13, 58, 26).has_point(bus.to_local(_dragged_cargo.global_position)):
+		bus = null
 	if home == null and wagon == null and (_train_at(_dragged_cargo.global_position, 30.0) != null or bus != null):
 		# Bedna nad lokomotivou ÄŤi nepĹ™Ă­stupnĂ˝m vagonem nesmĂ­ vypadat jako naloĹľenĂˇ.
 		_cancel_interaction()
@@ -6223,6 +6260,7 @@ func _finish_feature_placement() -> void:
 		_aid_magnet_snap = {}
 		_snap_hints.queue_redraw()
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
+	if _feature_original.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(_feature_original)
 	if _feature_original.kind in FeatureKinds.BUS_STOPS or _feature_original.kind == "warehouse": _traffic.adopt_network()
 
 

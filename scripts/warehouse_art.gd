@@ -115,8 +115,3 @@ static func draw_warehouse(canvas, season := "summer", bound := true, evening :=
 	if christmas:
 		ChristmasArt.garland(canvas, Vector2(-46, -2), Vector2(46, -2), 2.5, 9, evening)
 		ChristmasArt.wreath(canvas, Vector2(0, 8), 5.5, evening)
-
-
-## Discoverable menu miniature: warm shed, raised ramp and two crates.
-static func draw_icon(canvas) -> void:
-	preload("res://scripts/ui/icons.gd").draw_warehouse_icon(canvas)

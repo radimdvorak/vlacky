@@ -35,7 +35,9 @@ func arrive_truck(truck: Node2D, warehouse: Node2D) -> void:
 			if visit.train == truck: return
 			_finish(visit)
 	_counter += 1
-	_visits.append({"mode": "truck", "action": action, "train": truck, "station": warehouse, "wait": 0.7, "id": _counter, "reserved": [], "walkers": [], "boarding": {}, "held": false, "full": false, "done_count": 0})
+	_visits.append({"mode": "truck", "action": action, "train": truck, "station": warehouse, "wait": 0.7, "id": _counter, "reserved": [], "seat_for": {}, "walkers": [], "boarding": {}, "held": false, "full": false})
+
+
 ## A bus has stopped at a bus stop: people waiting there who wish to ride to another
 ## stop board it, and passengers whose goal this is get off.
 func arrive_bus(bus: Node2D, stop: Node2D) -> void:
@@ -72,6 +74,26 @@ func bus_walking(bus: Node2D) -> bool:
 func cancel_bus_visit(bus: Node2D) -> void:
 	for visit in _visits.duplicate():
 		if visit.train == bus: _finish(visit)
+
+
+## Synchronously cancels any active visit attached to a station/warehouse
+## (e.g. when the player moves or deletes the warehouse).
+func cancel_station_visits(station: Node2D) -> void:
+	for visit in _visits.duplicate():
+		if visit.station == station: _finish(visit)
+
+
+## Called when the child picks up a crate or figure directly: drops it from
+## any pending boarding/walker tracking so a slide tween or stale reservation
+## cannot fight the child's drag or overwrite the ramp position.
+func cancel_item_boarding(item: Node2D) -> void:
+	for visit in _visits:
+		if visit.has("boarding"): visit.boarding.erase(item)
+		visit.walkers.erase(item)
+		if visit.has("seat_for") and visit.seat_for.has(item):
+			var seat = visit.seat_for[item]
+			visit.seat_for.erase(item)
+			visit.reserved.erase(seat)
 
 
 ## A train has just stopped at `station`: starts a visit.
@@ -280,7 +302,13 @@ func _warehouse_free_slots(warehouse: Node2D) -> Array:
 	var taken: Array[Vector2] = []
 	for child in warehouse.get_children():
 		if "character_kind" in child and child.character_kind.is_empty() and child.visible:
-			taken.append(child.saved_position())
+			taken.append(platform_position(child))
+	if world._dragged_cargo != null and world._drag_parent == warehouse and world._dragged_cargo.character_kind.is_empty():
+		taken.append(world._drag_local_pos)
+	for visit in _visits:
+		if visit.station == warehouse and visit.has("boarding"):
+			for pos in visit.boarding.values():
+				taken.append(pos)
 	var free: Array = []
 	for slot in warehouse.crate_spots():
 		if taken.all(func(other: Vector2) -> bool: return other.distance_to(slot) >= 14.0):
@@ -307,6 +335,7 @@ func _step_truck(visit: Dictionary, delta: float) -> bool:
 	if visit.action == "load":
 		var empty_seat: Node2D = null
 		for seat in truck.seats:
+			if seat == world._drag_parent and world._dragged_cargo != null: continue
 			if seat.load_item == null and seat not in visit.reserved:
 				empty_seat = seat
 				break
@@ -317,6 +346,7 @@ func _step_truck(visit: Dictionary, delta: float) -> bool:
 			return a.global_position.distance_squared_to(empty_seat.global_position) < b.global_position.distance_squared_to(empty_seat.global_position))
 		var item: Node2D = crates[0]
 		visit.reserved.append(empty_seat)
+		if visit.has("seat_for"): visit.seat_for[item] = empty_seat
 		var boarding: Dictionary = visit.get("boarding", {})
 		boarding[item] = item.position
 		var target: Vector2 = warehouse.to_local(empty_seat.global_position)
@@ -324,8 +354,9 @@ func _step_truck(visit: Dictionary, delta: float) -> bool:
 			if not is_instance_valid(item) or not is_instance_valid(warehouse): return
 			var home_pos = boarding.get(item)
 			boarding.erase(item)
+			if visit.has("seat_for"): visit.seat_for.erase(item)
 			if item == world._dragged_cargo or item.get_parent() != warehouse: return
-			if is_instance_valid(truck) and is_instance_valid(empty_seat) and not truck.stopped and truck.waiting_stop == warehouse and empty_seat.load_item == null and item.global_position.distance_to(empty_seat.global_position) < 48.0:
+			if is_instance_valid(truck) and is_instance_valid(empty_seat) and not truck.stopped and truck.waiting_stop == warehouse and empty_seat.load_item == null and not (empty_seat == world._drag_parent and world._dragged_cargo != null) and item.global_position.distance_to(empty_seat.global_position) < 48.0:
 				empty_seat.load_item = item
 				item.place(empty_seat, Vector2.ZERO, false)
 			elif home_pos != null:
@@ -338,6 +369,7 @@ func _step_truck(visit: Dictionary, delta: float) -> bool:
 	var free_slots := _warehouse_free_slots(warehouse)
 	if loaded.is_empty() or free_slots.is_empty(): return false
 	var seat: Node2D = loaded[0]
+	if seat == world._drag_parent and world._dragged_cargo != null: return true
 	var crate: Node2D = seat.load_item
 	var spot: Vector2 = free_slots[0]
 	seat.load_item = null

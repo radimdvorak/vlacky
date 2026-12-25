@@ -6304,7 +6304,6 @@ func _warehouse_play() -> void:
 	_world._traffic.adopt_network()
 	# AI truck stops at warehouse and loads 2 starter crates.
 	var truck := _spawn_road_car(Main.RoadKind.TRUCK, 260, 1)
-	var bus := _spawn_road_car("bus", 160, 1)
 	for _i in 360:
 		_world._traffic.step(1.0 / 60.0)
 		_world._helpers._process(1.0 / 60.0)
@@ -6317,26 +6316,28 @@ func _warehouse_play() -> void:
 			if c.is_moving(): c._settle.custom_step(1.0)
 		if truck.seats[0].load_item != null and truck.seats[1].load_item != null: break
 	_check(truck.seats[0].load_item != null and truck.seats[1].load_item != null, "Empty truck loads both crates from the warehouse ramp")
-	# Advance traffic until bus passes the warehouse without stopping.
-	var bus_stopped_at_wh := false
-	for _i in 480:
-		_world._traffic.step(1.0 / 60.0)
-		_world._helpers._process(1.0 / 60.0)
-		if bus.waiting_stop == wh: bus_stopped_at_wh = true
-		if bus.position.x > wh.position.x + 80: break
-	_check(not bus_stopped_at_wh, "Bus drives past warehouse without stopping")
-	# Move truck past warehouse toward bus stop; truck must ignore the bus stop.
+	# Drive truck past the bus stop; it must genuinely pass without dwelling.
 	var truck_stopped_at_bus_stop := false
-	for _i in 720:
+	for _i in 900:
 		_world._traffic.step(1.0 / 60.0)
 		_world._helpers._process(1.0 / 60.0)
 		if truck.waiting_stop == stop: truck_stopped_at_bus_stop = true
 		if truck.position.x > stop.position.x + 60: break
-	_check(not truck_stopped_at_bus_stop, "Truck ignores bus stop")
-	# Full truck arriving back at an empty warehouse ramp unloads both crates.
+	_check(not truck_stopped_at_bus_stop and truck.position.x > stop.position.x + 60, "Truck genuinely drives past bus stop without stopping")
+	# Run a bus on a clear road past the warehouse (no dwelling truck blocking it).
+	var bus := _spawn_road_car("bus", 260, 1)
+	var bus_stopped_at_wh := false
+	for _i in 720:
+		_world._traffic.step(1.0 / 60.0)
+		_world._helpers._process(1.0 / 60.0)
+		if bus.waiting_stop == wh: bus_stopped_at_wh = true
+		if bus.position.x > wh.position.x + 80: break
+	_check(not bus_stopped_at_wh and bus.position.x > wh.position.x + 80, "Bus genuinely drives past warehouse without stopping")
+	# Full truck arriving back at an empty warehouse ramp unloads both crates onto distinct slots.
 	truck.direction = 1
 	truck.road = wh.road
 	truck.offset = wh.dock_offset
+	truck.pose()
 	truck.waiting_stop = wh
 	truck.dwell_remaining = truck.STOP_SECONDS
 	truck.speed = 0.0
@@ -6346,8 +6347,84 @@ func _warehouse_play() -> void:
 		for c in _world._cargo:
 			if c.is_moving(): c._settle.custom_step(1.0)
 		if truck.seats[0].load_item == null and truck.seats[1].load_item == null: break
-	_check(truck.seats[0].load_item == null and truck.seats[1].load_item == null and wh.crate_spots().size() == 4, "Full truck unloads crates onto empty warehouse ramp")
-	_check(_world._cargo.filter(func(c): return c.get_parent() == wh).size() == 2, "Unloaded crates become children of the warehouse")
+	var ramp_crates: Array = _world._cargo.filter(func(c): return c.get_parent() == wh)
+	_check(truck.seats[0].load_item == null and truck.seats[1].load_item == null and ramp_crates.size() == 2, "Full truck unloads both crates onto empty warehouse ramp")
+	_check(ramp_crates[0].saved_position().distance_to(ramp_crates[1].saved_position()) >= 14.0, "Unloaded crates occupy distinct ramp slots")
+	# Test dragging a crate from a stopped docked truck onto a warehouse ramp slot at zoom 1.0.
+	_world._camera.zoom = Vector2.ONE
+	_world._camera.force_update_scroll()
+	var drag_crate: Node2D = ramp_crates[0]
+	var slot_2_world: Vector2 = wh.to_global(wh.SLOTS[2])
+	truck.seats[0].load_item = drag_crate
+	drag_crate.place(truck.seats[0], Vector2.ZERO, false)
+	truck.stopped = true
+	_world._select_tool(Action.HAND)
+	_stroke([truck.seats[0].global_position, slot_2_world])
+	_check(drag_crate.get_parent() == wh and drag_crate.saved_position().distance_to(wh.SLOTS[2]) < 1.0 and truck.seats[0].load_item == null, "Dragging a crate from stopped truck onto ramp at zoom 1.0 lands on ramp")
+	# Blocking regression: lifting a truck's crate while dwelling with ramp crates must not duplicate a seat.
+	truck.stopped = false
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	truck.seats[0].load_item = drag_crate
+	drag_crate.place(truck.seats[0], Vector2.ZERO, false)
+	_world._pick_up_cargo(drag_crate, drag_crate.global_position)
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 150:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_world._cancel_interaction()
+	_check(truck.seats[0].load_item != truck.seats[1].load_item and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Cancelling held truck crate never duplicates a seat and keeps save valid")
+	# Important regression: Undo and touch-cancel mid-slide keep the crate on the ramp (never in the road).
+	for seat in truck.seats:
+		if seat.load_item != null:
+			var item: Node2D = seat.load_item
+			seat.load_item = null
+			item.place(wh, wh.SLOTS[0] if item == ramp_crates[0] else wh.SLOTS[1], false)
+	truck.waiting_stop = wh
+	truck.stopped = false
+	truck.dwell_remaining = truck.STOP_SECONDS
+	_world._helpers.arrive_truck(truck, wh)
+	var sliding: Node2D = null
+	for _i in 80:
+		_world._helpers._process(1.0 / 60.0)
+		for c in ramp_crates:
+			if c.is_moving():
+				sliding = c
+				break
+		if sliding != null: break
+	_check(sliding != null, "Crate starts sliding from ramp toward truck")
+	if sliding != null:
+		var home_slot: Vector2 = _world._helpers.platform_position(sliding)
+		var snap := Main.HistoryState.capture(_world)
+		var rec: Dictionary = snap.cargo.filter(func(r): return r.node == sliding)[0]
+		_check(rec.parent == wh and rec.position.distance_to(home_slot) < 0.1, "History snapshot mid-slide records the ramp position, not truck bed")
+		_world._pick_up_cargo(sliding, sliding.global_position)
+		_world._cancel_interaction()
+		_check(sliding.get_parent() == wh and sliding.saved_position().distance_to(home_slot) < 0.1, "Touch-cancel mid-slide returns crate to its ramp slot")
+	# Cancel visit checks: stopping truck, moving warehouse, Free Drive, deleting warehouse leave loading_holds == 0.
+	truck.waiting_stop = wh
+	truck.stopped = false
+	truck.dwell_remaining = truck.STOP_SECONDS
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	truck.stopped = true
+	_world._helpers._process(1.0 / 60.0)
+	_check(truck.loading_holds == 0, "Stopping truck cancels visit and clears loading_holds")
+	truck.stopped = false
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	_world._helpers.cancel_station_visits(wh)
+	_check(truck.loading_holds == 0, "Cancelling warehouse visit clears loading_holds")
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 60: _world._helpers._process(1.0 / 60.0)
+	_world.request_free_drive_start(truck.get_instance_id())
+	_check(truck.loading_holds == 0, "Entering Free Drive cancels truck visit and clears loading_holds")
+	_world.request_free_drive_stop()
 
 
 func _drive_truck() -> void:

@@ -146,6 +146,10 @@ func _run() -> void:
 	await _capture_3d("warehouse_3d_evening.png", "summer", "evening", false, cam_pos, target)
 	await _capture_3d("warehouse_3d_night.png", "summer", "night", false, cam_pos, target)
 	await _capture_3d("warehouse_3d_christmas.png", "winter", "evening", true, cam_pos, target)
+	# Close-up shot where the stopped truck renders at LOD 0 right beside the ramp.
+	var close_target: Vector3 = _view.point(_warehouse.position + Vector2(0, -24), 0.42)
+	var close_cam: Vector3 = close_target + Vector3(1.55, 1.05, -2.05)
+	await _capture_3d("warehouse_3d_closeup.png", "summer", "day", false, close_cam, close_target)
 
 	if is_instance_valid(_world): await Support.dispose_world(self, _world)
 	await process_frame

@@ -23,7 +23,7 @@ static func capture(world) -> Dictionary:
 	for item in world._cargo:
 		# A figure that only lies on a boat is no passenger: it is kept on the ground.
 		var parent = item.get_parent()
-		var position: Vector2 = item.saved_position()
+		var position: Vector2 = world._helpers.platform_position(item) if world._helpers != null else item.saved_position()
 		var seat: int = parent.seat_index_of(item) if parent is Boat else -1
 		if parent is Boat and seat < 0:
 			parent = world._cargo_layer

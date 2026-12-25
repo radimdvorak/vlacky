@@ -43,6 +43,13 @@ func place_near(point: Vector2) -> bool:
 			var offset: float = world._traffic.block_offset(dock_offset, block)
 			if offset > block.start - 24 and offset < block.end + 24: return false
 	if world._streams.footprint_wet(self, BOUNDS): return false
+	# Keep clear of railway tracks and stations.
+	var rail_clearance := BOUNDS.grow(Track.BED_HALF + 4.0)
+	for track in world._tracks:
+		for sample in track.curve.get_baked_points():
+			if rail_clearance.has_point(to_local(track.to_global(sample))): return false
+	for station in world._all_stations():
+		if overlaps(station, station.bounds_rect().grow(18.0)): return false
 	# Keep clear of every road except the host lane in front.
 	var zone := BLOCK.grow(26.0)
 	for index in world._roads.paths.size():
@@ -90,22 +97,12 @@ func crate_spots() -> Array:
 	return SLOTS.duplicate()
 
 
-func empty_crate_spot():
-	var taken: Array[Vector2] = []
-	for child in get_children():
-		if "character_kind" in child and child.character_kind.is_empty() and child.visible:
-			taken.append(child.saved_position())
-	for slot in SLOTS:
-		if taken.all(func(other: Vector2) -> bool: return other.distance_to(slot) >= 14.0):
-			return slot
-	return null
-
-
 func nearest_free_slot(global_point: Vector2):
 	var taken: Array[Vector2] = []
 	for child in get_children():
 		if "character_kind" in child and child.character_kind.is_empty() and child.visible:
-			taken.append(child.saved_position())
+			var pos: Vector2 = world._helpers.platform_position(child) if world != null and world._helpers != null else child.saved_position()
+			taken.append(pos)
 	var local := to_local(global_point)
 	var best = null
 	var best_dist := INF
