@@ -960,6 +960,35 @@ func _free_drive_checks(view: ViewMode) -> void:
 		hud.steer_value = 0.0
 		hud._regrip_grace = 0.0
 		sweep_index += 1
+	# Stage A review: a lower-center diagonal and a fast hub-crossing step
+	# must never invert the steering sign on any drag step.
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
+	_touch(62, true, center + Vector2(0, radius * 0.8))
+	await process_frame
+	var diag_point := center + Vector2(0, radius * 0.8)
+	var diag_ok := true
+	for diag_next in [Vector2(0.1, 0.6), Vector2(0.2, 0.45), Vector2(0.3, 0.35)]:
+		var steer_step_before: float = hud.steer_value
+		var diag_target: Vector2 = center + diag_next * radius
+		_drag(62, diag_target, diag_target - diag_point)
+		await process_frame
+		diag_ok = diag_ok and hud.steer_value > steer_step_before
+		diag_point = diag_target
+	_check(diag_ok and hud.steer_value > 0.05, "Lower-center diagonal drag right steers right on every step (steer %.2f)" % hud.steer_value)
+	_touch(62, false, diag_point)
+	await process_frame
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
+	_touch(63, true, center + Vector2(-radius * 0.5, radius * 0.05))
+	await process_frame
+	_drag(63, center + Vector2(radius * 0.5, radius * 0.05), Vector2(radius, 0))
+	await process_frame
+	_check(hud.steer_value > 0.05, "Fast step across the hub steers right, never wraps left (steer %.2f)" % hud.steer_value)
+	_touch(63, false, center + Vector2(radius * 0.5, radius * 0.05))
+	await process_frame
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
 	# Stage A: releasing a turned wheel holds the lock briefly for a
 	# re-grip, then springs back; cancel paths bypass the grace.
 	_touch(40, true, center + Vector2(0, -radius * 0.9))
@@ -971,9 +1000,24 @@ func _free_drive_checks(view: ViewMode) -> void:
 	for i in 12: hud.step(0.01)
 	_check(hud.steer_value >= 0.8 * 0.65, "120 ms after release at 0.8 the lock is still mostly held for a re-grip (steer %.2f)" % hud.steer_value)
 	for i in 48: hud.step(0.01)
-	_check(absf(hud.steer_value) < 0.05, "Left released, the wheel centers shortly after the grace (steer %.2f)" % hud.steer_value)
-	for i in 60: hud.step(0.01)
-	_check(is_zero_approx(hud.steer_value) and hud._regrip_grace <= 0.0, "Left released, the wheel settles to exactly zero")
+	_check(hud.steer_value == 0.0 and hud._regrip_grace <= 0.0, "Left released, the wheel settles to exact zero within 0.6 s (steer %.4f)" % hud.steer_value)
+	# A Gas press with the other hand must not cancel the re-grip grace:
+	# ViewMode clears only the pressed pointer's stale claim.
+	hud.steer_value = 0.8
+	_touch(60, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	_touch(60, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_touch(61, true, hud.gas_rect.get_center())
+	await process_frame
+	_check(hud._gas_pointer == 61 and hud._regrip_grace > 0.0, "Pressing Gas with another finger keeps the wheel re-grip grace")
+	for i in 12: hud.step(0.01)
+	_check(hud.steer_value >= 0.8 * 0.65, "120 ms after wheel release, with Gas held, the lock is still mostly held (steer %.2f)" % hud.steer_value)
+	_touch(61, false, hud.gas_rect.get_center())
+	await process_frame
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
 	_touch(41, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
 	hud.steer_value = 0.8
@@ -997,6 +1041,22 @@ func _free_drive_checks(view: ViewMode) -> void:
 	hud.set_key_steer(false, false)
 	for i in 12: hud.step(0.01)
 	_check(hud._regrip_grace == 0.0 and hud.steer_value < 0.8 * 0.65, "A keyboard release arms no grace (steer %.2f)" % hud.steer_value)
+	# Releasing the wheel while D is held must not defer a grace to the
+	# moment the key is released.
+	_free_key_event(KEY_D, true)
+	await process_frame
+	_touch(43, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	hud.steer_value = 0.8
+	_touch(43, false, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	_check(hud._regrip_grace == 0.0, "Releasing the wheel while D is held arms no grace")
+	_free_key_event(KEY_D, false)
+	await process_frame
+	_check(hud._regrip_grace == 0.0, "Releasing D afterwards still arms no deferred grace")
+	for i in 12: hud.step(0.01)
+	_check(hud.steer_value < 0.8 * 0.65, "After D release the wheel springs back at once (steer %.2f)" % hud.steer_value)
+	hud.steer_value = 0.0
 	hud.steer_value = 0.1
 	_touch(44, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
@@ -1022,8 +1082,9 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(_world.is_free_drive_active(), "Releasing an Exit press outside its rect does not exit")
 	var pedal_mid_x: float = (hud.brake_rect.end.x + hud.gas_rect.position.x) * 0.5
 	var pedal_mid_y := maxf(hud.brake_rect.position.y, hud.gas_rect.position.y) + 10.0
-	_check(hud._brake_hit_rect().has_point(Vector2(pedal_mid_x - 1.0, pedal_mid_y)) and not hud._gas_hit_rect().has_point(Vector2(pedal_mid_x - 1.0, pedal_mid_y)), "Just left of the pedal midpoint belongs to Brake alone")
-	_check(hud._gas_hit_rect().has_point(Vector2(pedal_mid_x + 1.0, pedal_mid_y)) and not hud._brake_hit_rect().has_point(Vector2(pedal_mid_x + 1.0, pedal_mid_y)), "Just right of the pedal midpoint belongs to Gas alone")
+	_check(hud._brake_hit_rect().has_point(Vector2(pedal_mid_x - 2.5 * hud._scale, pedal_mid_y)) and not hud._gas_hit_rect().has_point(Vector2(pedal_mid_x - 2.5 * hud._scale, pedal_mid_y)), "Just left of the pedal dead gap belongs to Brake alone")
+	_check(hud._gas_hit_rect().has_point(Vector2(pedal_mid_x + 2.5 * hud._scale, pedal_mid_y)) and not hud._brake_hit_rect().has_point(Vector2(pedal_mid_x + 2.5 * hud._scale, pedal_mid_y)), "Just right of the pedal dead gap belongs to Gas alone")
+	_check(not hud._brake_hit_rect().has_point(Vector2(pedal_mid_x, pedal_mid_y)) and not hud._gas_hit_rect().has_point(Vector2(pedal_mid_x, pedal_mid_y)), "The midpoint between Brake and Gas stays neutral")
 	_touch(47, true, Vector2(hud.gas_rect.position.x - 4.0 * hud._scale, hud.gas_rect.get_center().y))
 	await process_frame
 	_check(hud._gas_pointer == 47 and hud._brake_pointer == -2, "A near-miss touch left of Gas still grabs Gas, not Brake")
@@ -1039,18 +1100,48 @@ func _free_drive_checks(view: ViewMode) -> void:
 	_check(hud._wheel_pointer == 50, "Second-finger fixture: pointer 50 holds the wheel")
 	_touch(51, true, center + Vector2(radius * 0.9, 0))
 	await process_frame
-	_check(hud._wheel_pointer == 50, "A second finger on the wheel halo does not steal the drag")
+	_check(hud._wheel_pointer == 50 and hud._swallowed_pointers.has(51), "A second finger on the wheel halo does not steal the drag")
 	var steer_before_hijack: float = hud.steer_value
 	_drag(51, center + Vector2(radius * 0.9, 10.0), Vector2(0, 10.0))
 	await process_frame
-	_check(hud._wheel_pointer == 50 and is_equal_approx(hud.steer_value, steer_before_hijack), "Dragging with the second finger does not steer")
+	_check(hud._wheel_pointer == 50 and hud._swallowed_pointers.has(51) and not view._touches.has(51) and is_equal_approx(hud.steer_value, steer_before_hijack), "Dragging with the second finger does not steer or leak to the camera")
 	_touch(51, false, center + Vector2(radius * 0.9, 10.0))
 	await process_frame
+	_check(not hud._swallowed_pointers.has(51) and not view._touches.has(51), "Releasing the rejected finger leaks nothing to the camera or Main")
 	_drag(50, center + Vector2(radius * 0.3, -radius * 0.9), Vector2(radius * 0.3, 0.0))
 	await process_frame
 	_check(hud._wheel_pointer == 50 and hud.steer_value > 0.05, "The owning finger still steers after the second finger lifts")
 	_touch(50, false, center + Vector2(radius * 0.3, -radius * 0.9))
 	await process_frame
+	hud.steer_value = 0.0
+	hud._regrip_grace = 0.0
+	# The rejected finger is also swallowed whole in the unlocked cab view:
+	# its press, drag and release reach neither the camera nor Main.
+	_free_key_event(KEY_C, true)
+	_free_key_event(KEY_C, false)
+	await process_frame
+	await process_frame
+	_check(not _world.chase_camera, "Cab fixture for the second-finger leak check")
+	_touch(54, true, center + Vector2(0, -radius * 0.9))
+	await process_frame
+	var cab_yaw: float = view._look_yaw
+	var cab_pitch: float = view._look_pitch
+	_touch(55, true, center + Vector2(radius * 0.9, 0))
+	await process_frame
+	_drag(55, center + Vector2(radius * 0.9, 40.0), Vector2(0, 40.0))
+	await process_frame
+	_check(hud._wheel_pointer == 54 and hud._swallowed_pointers.has(55) and not view._touches.has(55) and is_equal_approx(view._look_yaw, cab_yaw) and is_equal_approx(view._look_pitch, cab_pitch), "In cab, a second finger on the wheel neither steals nor rotates the camera")
+	_touch(55, false, center + Vector2(radius * 0.9, 40.0))
+	await process_frame
+	_check(not hud._swallowed_pointers.has(55) and not view._touches.has(55) and is_equal_approx(view._look_yaw, cab_yaw) and is_equal_approx(view._look_pitch, cab_pitch), "In cab, releasing the rejected finger leaks nothing")
+	_touch(54, false, center + Vector2(radius * 0.9, 40.0))
+	await process_frame
+	_check(_world._active_index == -1 and not view._touches.has(54) and not view._touches.has(55), "No leaked touch remains in Main or the 3D view after the cab cycle")
+	_free_key_event(KEY_C, true)
+	_free_key_event(KEY_C, false)
+	await process_frame
+	await process_frame
+	_check(_world.chase_camera, "Chase view restored after the cab leak check")
 	hud.steer_value = 0.0
 	hud._regrip_grace = 0.0
 	# Reused pointer indices: a fresh press drops the stale claim for that
@@ -1185,6 +1276,35 @@ func _free_drive_checks(view: ViewMode) -> void:
 		zones_ok = zones_ok and hud._rotator.size.is_equal_approx(hud.wheel_rect.size) and hud._exit_button.size.is_equal_approx(hud.exit_rect.size)
 		zones_ok = zones_ok and hud._gas_pedal.size.is_equal_approx(hud.gas_rect.size) and hud._brake_pedal.size.is_equal_approx(hud.brake_rect.size)
 		_check(zones_ok, "Free Drive at %dx%d: all four controls fit, draw at their hit sizes, and stay pairwise disjoint" % [w, viewport.y])
+		# Effective hit zones (pedal slop and the wheel halo/apron predicate
+		# included, Door shown) stay pairwise disjoint, not just drawn rects.
+		hud._door_button.visible = true
+		var brake_hit: Rect2 = hud._brake_hit_rect()
+		var gas_hit: Rect2 = hud._gas_hit_rect()
+		var eff_ok: bool = not _rects_overlap(brake_hit, gas_hit) \
+			and not _rects_overlap(brake_hit, hud.door_rect) \
+			and not _rects_overlap(gas_hit, hud.door_rect) \
+			and not _rects_overlap(brake_hit, hud.exit_rect) \
+			and not _rects_overlap(gas_hit, hud.exit_rect) \
+			and not _rects_overlap(hud.door_rect, hud.exit_rect) \
+			and not hud._wheel_hit(hud.exit_rect.get_center()) \
+			and not hud._wheel_hit(hud.door_rect.get_center()) \
+			and not hud._wheel_hit(hud.brake_rect.get_center()) \
+			and not hud._wheel_hit(hud.gas_rect.get_center())
+		var probe_step: float = maxf(2.0, hud._scale * 2.0)
+		var halo_r: float = hud.wheel_radius() * 1.35
+		var probe_max_x: float = hud.wheel_center().x + halo_r + 4.0
+		var probe_x := 0.0
+		while eff_ok and probe_x <= probe_max_x:
+			var probe_y: float = maxf(0.0, hud.wheel_center().y - halo_r - 4.0)
+			while eff_ok and probe_y < narrow_bounds.size.y:
+				var probe := Vector2(probe_x, probe_y)
+				if hud._wheel_hit(probe) and (hud.exit_rect.grow(4.0 * hud._scale).has_point(probe) or brake_hit.has_point(probe) or gas_hit.has_point(probe) or hud.door_rect.has_point(probe)):
+					eff_ok = false
+				probe_y += probe_step
+			probe_x += probe_step
+		_check(eff_ok, "Free Drive at %dx%d: effective hit zones (wheel halo/apron, pedal slop, Exit, Door) stay pairwise disjoint" % [w, viewport.y])
+		hud._door_button.visible = false
 		if w in [360, 1280]:
 			var scale: float = hud._scale
 			var usable: float = narrow_bounds.size.y - hud._safe_bottom
