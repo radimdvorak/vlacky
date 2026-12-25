@@ -879,12 +879,13 @@ func _free_drive_checks(view: ViewMode) -> void:
 	# The same for a left mouse press that starts on the toolbar.
 	_mouse(MOUSE_BUTTON_LEFT, true, pause_point)
 	await process_frame
+	_check(_world._active_index == _world.MOUSE_POINTER and view._swallowed_mouse == MOUSE_BUTTON_NONE, "Toolbar mouse fixture: Main owns the press as its mouse pointer while the locked camera does not claim it")
 	_motion(Vector2(640, 180), Vector2(640, 180) - pause_point)
 	await process_frame
 	_mouse(MOUSE_BUTTON_LEFT, false, Vector2(640, 180))
 	await process_frame
 	await process_frame
-	_check(_world._touches.is_empty() and _world._mouse_pan_buttons == 0 and _world.simulation_paused == paused_before and view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._swallowed_mouse == MOUSE_BUTTON_NONE, "A toolbar mouse press released over empty sky returns its release to Main and never rotates the locked camera")
+	_check(_world._active_index == -1 and _world._touches.is_empty() and _world._mouse_pan_buttons == 0 and _world.simulation_paused == paused_before and view._look_yaw == 0.0 and view._look_pitch == 0.0 and view._swallowed_mouse == MOUSE_BUTTON_NONE, "A toolbar mouse press released over empty sky returns its release to Main and never rotates the locked camera")
 	# Hub tap honks; drag through the hub from the rim does not.
 	_touch(3, true, center)
 	_touch(3, false, center)

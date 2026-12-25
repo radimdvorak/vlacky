@@ -1654,7 +1654,12 @@ func _lead_incoming(key: int, length: float) -> Node2D:
 
 
 ## Whether a vehicle coming towards `car` goes straight on or turns right, near
-## the junction and able to use its right of way.
+## the junction and able to use its right of way. At a signalized junction
+## only arms of the green phase count, and also a vehicle turning left
+## whose path geometrically conflicts with `car`'s on a skewed pair: two
+## such left-turners still need a winner between them (see
+## `_signal_right_of_way`), while at a straight opposite pair they pass
+## side by side and neither counts as oncoming through traffic.
 func _oncoming_through(car: Node2D, node: int, arms: Dictionary) -> bool:
 	var keys: PackedInt32Array = arms.keys
 	var own := keys.find(car.edge * 2 + (1 if car.direction > 0 else 0))
@@ -1662,11 +1667,18 @@ func _oncoming_through(car: Node2D, node: int, arms: Dictionary) -> bool:
 	var heading: Vector2 = -arms.axes[own]
 	var sign = _sign_at(node)
 	var edges: Array = world._roads.network.edges
+	var signalized: bool = world._roads.signal_nodes.has(node)
+	var info: Dictionary = world._roads.signal_nodes.get(node, {})
 	for i in keys.size():
-		if not _is_ahead(own, i, heading, arms, sign, node): continue
+		if signalized:
+			if i == own or not _signal_green_arm(node, i): continue
+			if int(info.arm_group[i]) != int(info.arm_group[own]): continue
+		elif not _is_ahead(own, i, heading, arms, sign, node): continue
 		var length: float = edges[keys[i] >> 1].length
 		var other := _lead_incoming(keys[i], length)
-		if other != null and other != car and _turn_side(other, node, arms) >= 0: return true
+		if other == null or other == car: continue
+		if _turn_side(other, node, arms) >= 0: return true
+		if signalized and _paths_conflict(own, _exit_arm(car, node), i, _exit_arm(other, node), arms): return true
 	return false
 
 
@@ -1956,8 +1968,12 @@ func _junction_winners(node: int, in_step: bool) -> Dictionary:
 				if not _ready_at_line(other, node, keys[i], sign): continue
 				# Waiting for something besides oncoming traffic (a car on its right,
 				# the main road, an older driver): the oncoming road does not stop for it.
-				var row := _signal_right_of_way(other, node) if signalized else _right_of_way(other, node, true)
-				if row == 1: continue
+				# At a signalized junction on green there is no right-hand or main-road
+				# rule - only oncoming traffic, checked above - so a signalized
+				# left-turner is never held back here by its own oncoming answer
+				# (which reads this very winner and would block it until the
+				# give-up time, by when the yellow may already reset its wait).
+				if not signalized and _right_of_way(other, node, true) == 1: continue
 				best = other
 		entry.left = best
 	return entry

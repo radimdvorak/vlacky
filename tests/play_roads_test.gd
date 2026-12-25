@@ -2605,6 +2605,7 @@ func _traffic_lights() -> void:
 	await _tl_queues()
 	await _tl_asymmetric()
 	await _tl_left_turn()
+	await _tl_left_stream()
 	await _tl_bus()
 	await _tl_mid_turn()
 	await _tl_blocked_exit()
@@ -2947,6 +2948,54 @@ func _tl_left_turn() -> void:
 	_check(east_start >= 0 and east_end >= 0, "The oncoming straight car passes first")
 	_check(west_start > east_end, "The left-turning car yields to oncoming green traffic (starts at %d, oncoming clears at %d)" % [west_start, east_end])
 	_check(west_min_y < 250.0, "The left-turning car completes its turn north")
+
+
+## A left-turner facing a sustained stream of oncoming straight cars on
+## green must not starve: after the patience wait it becomes the
+## oncoming junction's left-turn winner and turns, while the stream
+## still has cars to come. (With the signal answer read back into the
+## winner pick, the winner could never be assigned before the yellow
+## reset the wait, and the turner starved across cycles.)
+func _tl_left_stream() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var node := _tl_crossroads()
+	_tl_signalize(node)
+	var center := Vector2(640, 360)
+	var arms := _junction_arms(center)
+	var west_group: int = _world._roads.signal_nodes[node].arm_group[_tl_arm_of_edge(node, arms["west_0"])]
+	_tl_force_green(node, west_group)
+	var stream: Array = []
+	for offset in [590.0, 690.0, 790.0, 890.0, 990.0]:
+		var streamer = _spawn_road_car("car", offset, -1, 1.0, 0)
+		_tl_choice_for(streamer, node, arms["west_0"])
+		stream.append(streamer)
+	# The turner starts far enough back that the stream's leader is
+	# already coming towards it when it first reaches the junction's
+	# judgement reach, so it gives way (and counts its wait) instead of
+	# reserving the junction before any oncoming car is near.
+	var west = _spawn_road_car("car", 300.0, 1, 1.0, 0)
+	_tl_choice_for(west, node, arms["north_1"])
+	var winner_seen := false
+	var winner_at := -1.0
+	var passed_count := 0
+	var passed_flags: Dictionary = {}
+	var west_min_y := INF
+	var safe := true
+	for i in 60 * 35:
+		safe = _advance_cars(1.0 / 60) and safe
+		for index in stream.size():
+			if not passed_flags.get(index, false) and stream[index].position.distance_to(center) < 60.0:
+				passed_flags[index] = true
+				passed_count += 1
+		if not winner_seen and passed_count < stream.size() and _world._traffic._left_turn_winner(node) == west:
+			winner_seen = true
+			winner_at = float(i + 1) / 60.0
+		west_min_y = minf(west_min_y, west.position.y)
+		if not west.turn.is_empty() and west.position.y < 250.0: break
+	_check(safe, "Sustained-stream left turn keeps physical clearance")
+	_check(winner_seen and winner_at <= TrafficLights.MAX_GREEN + TrafficLights.YELLOW_TIME + TrafficLights.ALL_RED_MIN + TrafficLights.RED_YELLOW_TIME + 1.0, "The left-turner becomes the left-turn winner while the opposing stream is still coming (at %.2f s)" % winner_at)
+	_check(west_min_y < 250.0, "The sustained-stream left-turner completes its turn north without starving")
 
 
 func _tl_bus() -> void:
