@@ -20,8 +20,8 @@
 
 - **Živý svět.** Postavičky a zvířátka mají svá přání: chtějí na hřiště, do zahrady, na loďku nebo domů. Dojdou tam samy po chodnících nebo se svezou vlakem, autobusem či plachetnicí, i s přestupem. Můžeš jim pomoct, nebo se jen dívat.
 - **Volné stavění.** Koleje, silnice, chodníky, potoky a jezírka kreslíš prstem a provoz při tom jede dál. Mosty a přejezdy vznikají samy. Mřížka a Magnet pomohou s rovnými ulicemi a domky u cest a každou úpravu vrátí Zpět.
-- **Doprava.** Vlaky s vagony, nákladem a cestujícími, výhybky, tunely a depo; auta, náklaďáky na dvě bedýnky, autobusy, parkoviště a čerpací stanice. Na křižovatkách fungují značky i automatické semafory pro auta a chodce.
-- **Domečky, zahrady a hřiště.** V domcích se bydlí, v zahradě roste mrkev a jablka a na hřišti je skluzavka, houpačka a kolotoč.
+- **Doprava.** Vlaky s vagony, nákladem a cestujícími, výhybky, tunely a depo; auta, náklaďáky na dvě bedýnky, sklady s nakládací rampou a překladištěm u stanice, autobusy, parkoviště a čerpací stanice. Na křižovatkách fungují značky i automatické semafory pro auta a chodce.
+- **Domečky, zahrady a hřiště.** V domcích se bydlí, v zahradě roste mrkev a jablka, na hřišti je skluzavka, houpačka a kolotoč a místa se občas klidně ozvou přáním s bedýnkou.
 - **Roční období, počasí a denní doba.** Jaro, léto, podzim a zima mění krajinu, oblečení i hudbu. Den může sám plynout od rána do noci a tlačítko „Teď“ nastaví hru podle skutečného dne venku. V prosinci se dá zapnout vánoční výzdoba.
 - **3D krajina.** Svůj svět si prohlédneš z nadhledu, z kabiny vlaku, auta i loďky nebo očima postavičky – a osobní auto, náklaďák i autobus můžeš ve 3D sám řídit volantem a pedály.
 - **Planetárium.** Z balónu těsně nad střechami vidíš ve dne i v noci skutečnou oblohu: hvězdy, Mléčnou dráhu, planety, Slunce a Měsíc s fázemi. Ťuknutím do krajiny balón přeletí jinam, ťuknutím na souhvězdí se na hvězdách objeví jeho obrázek. Vše funguje bez internetu.
@@ -49,7 +49,7 @@ Přenosná varianta: rozbal celý `Vlacky-<verze>-windows-x64.zip` a spusť `Vla
 
 ## Ukládání
 
-Hra ukládá změny na pozadí po 2 s klidu, nejvýše jednou za 10 s. Samotný pohyb vozidel a kamery zachytí přibližně každých 30 s; nezměněná stojící scéna snímek nevytváří. Svět je v `user://world.json` se zálohou `world.json.bak`. Před uspáním, zavřením nebo instalací aktualizace se poslední dokončená úprava uloží ihned. Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne. Starší uložené světy se automaticky převedou. Po uložení ve formátu 44 už svět ve starší hře bez náklaďáků neotevřeš. Poškozený soubor bez platné zálohy hra nepřepíše a oznámí, že se změny zatím neukládají.
+Hra ukládá změny na pozadí po 2 s klidu, nejvýše jednou za 10 s. Samotný pohyb vozidel a kamery zachytí přibližně každých 30 s; nezměněná stojící scéna snímek nevytváří. Svět je v `user://world.json` se zálohou `world.json.bak`. Před uspáním, zavřením nebo instalací aktualizace se poslední dokončená úprava uloží ihned. Po spuštění vlaky a auta stojí, dokud na ně dítě neťukne. Starší uložené světy se automaticky převedou. Po uložení ve formátu 45 už svět ve starší hře bez skladů neotevřeš. Poškozený soubor bez platné zálohy hra nepřepíše a oznámí, že se změny zatím neukládají.
 
 ## Hlášení chyb
 
@@ -223,8 +223,8 @@ Kód, grafika a původní hudba jsou pod licencí [MIT](LICENSE). Převzaté skl
 
 - **A living world.** People and animals have wishes: a playground, a garden, a boat trip or home. They walk there along the paths or take the train, the bus or the sailing boat, changing on the way if needed. Help them, or just watch.
 - **Free building.** Draw tracks, roads, paths, streams and lakes with a finger while the traffic keeps moving. Bridges and level crossings appear by themselves. Grid and Magnet help with straight streets and houses along roads, and Undo takes back any edit.
-- **Traffic.** Trains with wagons, cargo and passengers, switches, tunnels and a depot; cars, flatbed trucks with room for two crates, buses, car parks and petrol stations. Junctions work with road signs or with automatic traffic lights for cars and pedestrians.
-- **Houses, gardens and playgrounds.** Figures live in the houses, carrots and apples grow in the garden, and the playground has a slide, a swing and a roundabout.
+- **Traffic.** Trains with wagons, cargo and passengers, switches, tunnels and a depot; cars, flatbed trucks with room for two crates, roadside warehouses with a loading ramp and station transshipment, buses, car parks and petrol stations. Junctions work with road signs or with automatic traffic lights for cars and pedestrians.
+- **Houses, gardens and playgrounds.** Figures live in the houses, carrots and apples grow in the garden, the playground has a slide, a swing and a roundabout, and places occasionally show a calm wish with a little crate.
 - **Seasons, weather and time of day.** Spring, summer, autumn and winter change the landscape, the clothes and the music. The day can pass by itself from morning to night, and the "Teď" (Now) button matches the game to the real day outside. In December you can turn on Christmas decorations.
 - **3D landscape.** See your world from above, from the cab of a train or a car, from a boat or through the eyes of a figure – and drive cars, trucks and buses yourself in 3D with a steering wheel and pedals.
 - **Planetarium.** From a balloon just above the roofs you see the real sky by day and night: stars, the Milky Way, planets, the Sun and the Moon with its phases. Tap the landscape and the balloon floats there; tap a constellation and its picture appears on the stars. It all works offline.
@@ -252,7 +252,7 @@ Portable variant: extract the whole `Vlacky-<version>-windows-x64.zip` and run `
 
 ### Saving
 
-The game saves changes in the background after 2 s of quiet, at most once every 10 s. Movement of vehicles and the camera alone is captured about every 30 s; an unchanged, standing scene creates no snapshot. The world is in `user://world.json`, with a backup `world.json.bak`. Before sleep, closing or installing an update, the last completed edit is saved immediately. After launch, trains and cars stand still until the child taps them. Older saved worlds are converted automatically. Once saved in format 44, a world cannot be opened in an older build without trucks. If the file is damaged and has no valid backup, the game does not overwrite it and reports that changes are not being saved for now.
+The game saves changes in the background after 2 s of quiet, at most once every 10 s. Movement of vehicles and the camera alone is captured about every 30 s; an unchanged, standing scene creates no snapshot. The world is in `user://world.json`, with a backup `world.json.bak`. Before sleep, closing or installing an update, the last completed edit is saved immediately. After launch, trains and cars stand still until the child taps them. Older saved worlds are converted automatically. Once saved in format 45, a world cannot be opened in an older build without warehouses. If the file is damaged and has no valid backup, the game does not overwrite it and reports that changes are not being saved for now.
 
 ### Error reporting
 
