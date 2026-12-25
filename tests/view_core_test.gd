@@ -1010,5 +1010,36 @@ func _warehouse_view_checks() -> void:
 		_check(found, "Warehouse crate pose uses exact ramp deck height in %s" % season)
 		var model: Node3D = view.payloads.get(crate.get_instance_id())
 		_check(model != null and is_equal_approx(model.position.y, Main.Warehouse.RAMP_HEIGHT_3D), "3D warehouse crate rests at ramp deck height in %s" % season)
+	# Verify smooth 3D height interpolation during a wagon <-> warehouse transshipment slide
+	# without triggering any static rebuilds.
+	var builds_before: int = view.geometry_builds
+	crate.slide_to(wh.SLOTS[1], 1.0, Callable(), Main.StationHelpers.WAGON_HEIGHT_3D, Main.Warehouse.RAMP_HEIGHT_3D)
+	crate._settle.custom_step(0.0)
+	view.sync()
+	var h_start: float = _pose_height_for(crate)
+	_check(is_equal_approx(h_start, Main.StationHelpers.WAGON_HEIGHT_3D), "Transship slide starts at wagon height 0.63 m (got %.3f)" % h_start)
+	crate._settle.custom_step(0.5)
+	view.sync()
+	var h_mid: float = _pose_height_for(crate)
+	var mid_model: Node3D = view.payloads.get(crate.get_instance_id())
+	_check(h_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Transship slide interpolates PayloadPose.height smoothly mid-slide (got %.3f)" % h_mid)
+	_check(mid_model != null and is_equal_approx(mid_model.position.y, h_mid), "3D crate model glides at interpolated height mid-slide")
+	crate._settle.custom_step(0.6)
+	view.sync()
+	var h_end: float = _pose_height_for(crate)
+	_check(is_equal_approx(h_end, Main.Warehouse.RAMP_HEIGHT_3D), "Transship slide lands at warehouse ramp height 0.32 m (got %.3f)" % h_end)
+	_check(not view.needs_build(_world.world_state) and view.geometry_builds == builds_before, "Transship height slide triggers zero static 3D rebuilds")
+	# Reverse direction: ramp (0.32) -> wagon (0.63).
+	crate.slide_to(wh.SLOTS[0], 1.0, Callable(), Main.Warehouse.RAMP_HEIGHT_3D, Main.StationHelpers.WAGON_HEIGHT_3D)
+	crate._settle.custom_step(0.5)
+	view.sync()
+	var h_rev_mid: float = _pose_height_for(crate)
+	_check(h_rev_mid > Main.Warehouse.RAMP_HEIGHT_3D + 0.05 and h_rev_mid < Main.StationHelpers.WAGON_HEIGHT_3D - 0.05, "Reverse transship slide interpolates height smoothly mid-slide (got %.3f)" % h_rev_mid)
 	view.queue_free()
 	await process_frame
+
+
+func _pose_height_for(item: Node2D) -> float:
+	for p in _world.world_state.read_payloads():
+		if p.id == item.get_instance_id(): return p.height
+	return -1.0

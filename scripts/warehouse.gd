@@ -3,6 +3,7 @@ extends "res://scripts/rail_feature.gd"
 ## stop and calmly exchange crates. Local +X runs with the host lane; the road
 ## lies toward -Y and the shed toward +Y.
 const Art := preload("res://scripts/warehouse_art.gd")
+const StationHelpers := preload("res://scripts/station_helpers.gd")
 const SIDE := 48.0
 const RAMP_RECT := Art.RAMP_RECT
 const SHED_RECT := Art.SHED_RECT
@@ -13,6 +14,9 @@ const RAMP_HEIGHT_3D := Art.RAMP_HEIGHT_3D
 const CRATE_SCALE := Art.CRATE_SCALE
 var road := -1
 var direction := 1
+var _linked_station := false
+var _linked_helpers_active := false
+var _linked_pos_local := Vector2.INF
 
 
 func _init() -> void: kind = "warehouse"
@@ -83,10 +87,32 @@ func rebind(_tracks: Array) -> void:
 	if road >= 0:
 		dock_offset = at.offset
 		direction = at.direction
+	update_transship_link()
 	queue_redraw()
 
 
-func refresh() -> void: queue_redraw()
+func refresh() -> void:
+	update_transship_link()
+	queue_redraw()
+
+
+## Refreshes cached linkage to the nearest station within TRANSSHIP_REACH;
+## redraws only when the link status, helpers state, or relative position changes.
+func update_transship_link() -> void:
+	var station: Node2D = StationHelpers.find_linked_station(world, global_position) if world != null and not preview and self in world._features else null
+	var new_linked := is_instance_valid(station)
+	var new_active: bool = new_linked and station.helpers and station.automatic_departure
+	var new_local := to_local(station.global_position) if new_linked else Vector2.INF
+	if new_linked == _linked_station and new_active == _linked_helpers_active and (not new_linked or new_local.distance_to(_linked_pos_local) <= 0.5):
+		return
+	_linked_station = new_linked
+	_linked_helpers_active = new_active
+	_linked_pos_local = new_local
+	queue_redraw()
+
+
+func linked_station() -> bool:
+	return _linked_station
 
 
 func platform_hit_test(point: Vector2) -> bool:
@@ -117,8 +143,10 @@ func nearest_free_slot(global_point: Vector2):
 
 func _draw() -> void:
 	var canvas := BatchCanvas.new(self)
+	if _linked_station and not preview:
+		Art.draw_transship_dots(canvas, Vector2.ZERO, _linked_pos_local, _linked_helpers_active)
 	var season: String = world._season if world != null else "summer"
 	var evening: bool = world != null and world._evening
 	var christmas: bool = world != null and world.christmas_active()
-	Art.draw_warehouse(canvas, season, road >= 0, evening, christmas)
+	Art.draw_warehouse(canvas, season, road >= 0, evening, christmas, _linked_station, _linked_helpers_active)
 	canvas.finish()

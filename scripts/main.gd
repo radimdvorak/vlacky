@@ -32,6 +32,7 @@ const Pier := preload("res://scripts/pier.gd")
 const BusStop := preload("res://scripts/bus_stop.gd")
 const BusTerminal := preload("res://scripts/bus_terminal.gd")
 const Warehouse := preload("res://scripts/warehouse.gd")
+const WarehouseArt := preload("res://scripts/warehouse_art.gd")
 const Lamp := preload("res://scripts/lamp.gd")
 const LampStroke := preload("res://scripts/lamp_stroke.gd")
 const Snowman := preload("res://scripts/snowman.gd")
@@ -193,6 +194,7 @@ var _aid_raw_start := Vector2.ZERO
 var _aid_raw_points := PackedVector2Array()
 ## Footpath from the entrance of the new house, garden or playground being placed; empty when none.
 var _aid_entrance_walkway := PackedVector2Array()
+var _transship_hint_active := false
 var _road_points := PackedVector2Array()
 var _roads_before: Array = []
 var _forest_before: Array = []
@@ -2231,6 +2233,7 @@ func _remove_carried() -> void:
 		target.hide()
 		_wagon_drag = null
 	elif target == _moving_station:
+		if _helpers != null: _helpers.cancel_station_visits(target)
 		for item in _cargo.duplicate():
 			if item.get_parent() == target: _cargo.erase(item)
 		_stations.erase(target)
@@ -6054,6 +6057,8 @@ func _update_feature(pos: Vector2) -> void:
 				_feature_valid = not _streams.near_water(snap.position, Track.BED_HALF + 18)
 	_feature_preview.modulate = Color(1, 1, 1, 0.6) if _feature_valid else Color(1, 0.5, 0.4, 0.5)
 	_feature_preview.refresh()
+	if _feature_preview.kind == "warehouse" or _transship_hint_active:
+		_snap_hints.queue_redraw()
 
 
 func _tunnel_clear(tunnel: Node2D) -> bool:
@@ -6183,6 +6188,7 @@ func _finish_feature_placement() -> void:
 		_update_socket_hints()
 		return
 	if _feature_original != null and _feature_original.kind != _feature_preview.kind:
+		if _feature_original.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(_feature_original)
 		_feature_original.modulate = Color.WHITE
 		_feature_original.hide()
 		_features.erase(_feature_original)
@@ -6210,6 +6216,7 @@ func _finish_feature_placement() -> void:
 				crate.place(_feature_original, _feature_original.SLOTS[i], false)
 				_cargo.append(crate)
 	else:
+		if _feature_original.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(_feature_original)
 		_feature_original.transform = _feature_preview.transform
 		_feature_original.attached_track = _feature_preview.attached_track
 		_feature_original.dock_offset = _feature_preview.dock_offset
@@ -6262,6 +6269,7 @@ func _finish_feature_placement() -> void:
 	if _feature_original.can_rotate(): _house_rotation.select_house(_feature_original)
 	if _feature_original.kind == "warehouse" and _helpers != null: _helpers.cancel_station_visits(_feature_original)
 	if _feature_original.kind in FeatureKinds.BUS_STOPS or _feature_original.kind == "warehouse": _traffic.adopt_network()
+	if _transship_hint_active: _snap_hints.queue_redraw()
 
 
 func _cancel_feature() -> void:
@@ -6272,6 +6280,7 @@ func _cancel_feature() -> void:
 	if _feature_preview != null:
 		_feature_preview.queue_free()
 		_feature_preview = null
+	if _transship_hint_active: _snap_hints.queue_redraw()
 	if _feature_original != null:
 		_feature_original.modulate = Color.WHITE
 		if _feature_original.kind in ["parking", "fuel"]: _feature_original.pose_cars()
@@ -6784,6 +6793,7 @@ func _update_station_preview(world_pos: Vector2) -> void:
 		_station_preview.rotation = 0.0
 		_station_preview.modulate = Color(1, 0.55, 0.45, 0.5)
 	_station_preview.z_index = 12
+	_snap_hints.queue_redraw()
 
 
 func _finish_station_placement() -> void:
@@ -6810,6 +6820,7 @@ func _finish_station_placement() -> void:
 			_cargo.append(person)
 	else:
 		_station = _moving_station
+		if _helpers != null: _helpers.cancel_station_visits(_station)
 		_station.global_transform = _station_preview.global_transform
 		_station.attached_track = _station_preview.attached_track
 		_station.dock_offset = _station_preview.dock_offset
@@ -6832,6 +6843,7 @@ func _cancel_station_placement() -> void:
 	_moving_station = null
 	_station_preview_valid = false
 	_station_drag_offset = Vector2.ZERO
+	if _transship_hint_active: _snap_hints.queue_redraw()
 
 
 func _unload_train(train: Train) -> void:
@@ -8139,8 +8151,19 @@ func _draw_grid_aid() -> void:
 
 
 func _draw_snap_hints() -> void:
+	_transship_hint_active = false
 	if not _aid_magnet_snap.is_empty() and _feature_preview != null and not _cinema:
 		BuildingAids.draw_magnet_hint(_snap_hints, _aid_magnet_snap, _screen_radius(1.0))
+	if not _cinema and is_instance_valid(_feature_preview) and _feature_preview.kind == "warehouse":
+		var linked_st: Node2D = StationHelpers.find_linked_station(self, _feature_preview.global_position)
+		if is_instance_valid(linked_st):
+			_transship_hint_active = true
+			WarehouseArt.draw_transship_preview(_snap_hints, _feature_preview.global_position, linked_st.global_position, _screen_radius(1.0), linked_st.helpers and linked_st.automatic_departure)
+	if not _cinema and is_instance_valid(_station_preview):
+		var linked_wh: Node2D = StationHelpers.find_linked_warehouse(self, _station_preview.global_position)
+		if is_instance_valid(linked_wh):
+			_transship_hint_active = true
+			WarehouseArt.draw_transship_preview(_snap_hints, _station_preview.global_position, linked_wh.global_position, _screen_radius(1.0), _station_preview.helpers and _station_preview.automatic_departure)
 	if not _drawing_plain_track(): return
 	var marked: Array = []
 	for snap in [_snap_start, _snap_end, _snap_mid, _repair_start if _branching else {}]:

@@ -164,6 +164,9 @@ var _walk_phase_step := 0.0
 var _walk_distance := 0.0
 var _walk_distance_start := 0.0
 var _walk_distance_step := 0.0
+var _slide_progress := 0.0
+var _slide_height_from := NAN
+var _slide_height_to := NAN
 var _walk_generation := 0
 var _last_bob := 0.0
 ## Look and colour of the last drawn figure (tests check that 3D never left it stale).
@@ -343,19 +346,37 @@ func inside() -> bool:
 	return play_slot == HOME
 
 
-## Smoothly slides a crate across a loading ramp or onto a truck bed without
-## walking bob or walk heading. Reuses `_settle` so dragging/placing cancels it.
-func slide_to(target: Vector2, duration: float, done := Callable()) -> void:
+## Interpolated 3D height in metres while sliding between two heights (e.g.
+## wagon 0.63 <-> warehouse ramp 0.32); returns NAN when not in a height slide.
+func slide_height_now() -> float:
+	if is_nan(_slide_height_from) or is_nan(_slide_height_to): return NAN
+	return lerpf(_slide_height_from, _slide_height_to, _slide_progress)
+
+
+## Smoothly slides a crate across a loading ramp, onto a truck bed, or between
+## a wagon and a warehouse ramp without walking bob or walk heading.
+## Reuses `_settle` so dragging/placing cancels it.
+func slide_to(target: Vector2, duration: float, done := Callable(), height_from := NAN, height_to := NAN) -> void:
 	_route_walk = false
 	if _settle != null: _settle.kill()
 	_walk_generation += 1
 	var generation := _walk_generation
+	var from := position
 	_settle_target = target
+	_slide_progress = 0.0
+	_slide_height_from = height_from
+	_slide_height_to = height_to
 	_settle = create_tween()
 	_settle.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	_settle.tween_property(self, "position", target, maxf(0.05, duration))
+	_settle.tween_method(func(t: float) -> void:
+		_slide_progress = t
+		position = from.lerp(target, t), 0.0, 1.0, maxf(0.05, duration))
 	_settle.tween_callback(func() -> void:
 		if generation != _walk_generation: return
+		position = target
+		_slide_progress = 1.0
+		_slide_height_from = NAN
+		_slide_height_to = NAN
 		if done.is_valid(): done.call())
 
 
@@ -373,6 +394,9 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		_walk_stop_tween = null
 	_walk_stop_bob = 0.0
 	if _settle != null: _settle.kill()
+	_slide_progress = 0.0
+	_slide_height_from = NAN
+	_slide_height_to = NAN
 	_walk_generation += 1
 	var from := position
 	_settle_target = target
@@ -464,6 +488,9 @@ func lift() -> void:
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0
 	_walk_heading = NAN
+	_slide_progress = 0.0
+	_slide_height_from = NAN
+	_slide_height_to = NAN
 	set_wish("")
 	z_index = 30
 	scale = Vector2.ONE * 1.12
@@ -489,6 +516,9 @@ func place(parent: Node2D, local_pos: Vector2, animate := true) -> void:
 	_last_drawn_bob = 0.0
 	_walk_stop_bob = 0.0
 	_walk_heading = NAN
+	_slide_progress = 0.0
+	_slide_height_from = NAN
+	_slide_height_to = NAN
 	if not ("kind" in parent and parent.kind in ["playground", "garden"]):
 		play_slot = ""
 		play_progress = 0.0

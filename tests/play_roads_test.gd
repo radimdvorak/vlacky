@@ -14,7 +14,7 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _warehouse_play, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _drive_bus_motion, _drive_bus_doors, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
@@ -6435,6 +6435,238 @@ func _warehouse_play() -> void:
 	_world.request_free_drive_start(truck.get_instance_id())
 	_check(truck.loading_holds == 0, "Entering Free Drive cancels truck visit and clears loading_holds")
 	_world.request_free_drive_stop()
+
+
+func _transship_play() -> void:
+	await _fresh()
+	_world.record_object_history = true
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._takers.set_process(false)
+	# Straight horizontal track above a straight horizontal road.
+	_tool(Action.TRACK)
+	_stroke([Vector2(120, 320), Vector2(1180, 320)])
+	_world._roads.replace([PackedVector2Array([Vector2(120, 560), Vector2(1180, 560)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var track: Node2D = _world._tracks[0]
+	var station := Main.Station.new()
+	station.small = true
+	station.snap_to(track, track.length() * 0.5, false)
+	station.automatic_departure = true
+	station.helpers = false
+	_world.add_child(station)
+	_world._stations.append(station)
+	_world._station = station
+	_world._refresh_station_stops()
+	# Place a road-bound warehouse within TRANSSHIP_REACH (280) of the station.
+	var wh := Main.Warehouse.new()
+	wh.world = _world
+	_check(wh.place_near(Vector2(650, 515)), "Transship warehouse snaps beside road near station")
+	_world.add_child(wh)
+	_world._features.append(wh)
+	_world._refresh_station_stops()
+	var dist_st_wh: float = station.global_position.distance_to(wh.global_position)
+	_check(dist_st_wh <= Main.StationHelpers.TRANSSHIP_REACH, "Station and warehouse are within TRANSSHIP_REACH (%.1f)" % dist_st_wh)
+	_check(_world._helpers.linked_warehouse(station) == wh and _world._helpers.linked_station(wh) == station, "Proximity helpers link station and warehouse symmetrically")
+	_check(wh.linked_station(), "Placed warehouse caches linked_station visual cue")
+	# Prefer a road-bound warehouse over a slightly closer unbound one.
+	var unbound := Main.Warehouse.new()
+	unbound.world = _world
+	unbound.position = station.global_position + Vector2(0, 90)
+	unbound.road = -1
+	_world.add_child(unbound)
+	_world._features.append(unbound)
+	_check(_world._helpers.linked_warehouse(station) == wh, "linked_warehouse prefers road-bound warehouse over closer unbound one")
+	_world._features.erase(unbound)
+	unbound.queue_free()
+	# Far warehouse beyond TRANSSHIP_REACH is not linked.
+	var far_wh := Main.Warehouse.new()
+	far_wh.world = _world
+	far_wh.position = station.global_position + Vector2(Main.StationHelpers.TRANSSHIP_REACH + 40.0, 0)
+	far_wh.road = 0
+	_world.add_child(far_wh)
+	_world._features.append(far_wh)
+	far_wh.refresh()
+	_check(_world._helpers.linked_station(far_wh) == null and not far_wh.linked_station(), "Warehouse beyond TRANSSHIP_REACH is not linked")
+	_world._features.erase(far_wh)
+	far_wh.queue_free()
+	# Spawn a train with 2 empty wagons and stop it at the station.
+	_tool(Action.TRAIN)
+	_tap_world(track.to_global(track.curve.sample_baked(260)))
+	var train: Node2D = _world._trains[0]
+	train.set_process(false)
+	while train.cars.size() < 3:
+		_tool(Action.WAGON)
+		_tap_world(track.to_global(track.curve.sample_baked(220)))
+	_world._refresh_station_stops()
+	# Add one crate on wagon 1 (no passengers!).
+	var crate_out := Main.Cargo.new()
+	crate_out.produce = "carrot"
+	train.cars[1].add_child(crate_out)
+	crate_out.place(train.cars[1], Vector2.ZERO, false)
+	train.cars[1].load_item = crate_out
+	_world._cargo.append(crate_out)
+	# Helpers OFF: station does NOT auto-transship crates.
+	var stop_off: float = station.stop_offset_for(train)
+	train.restore_parked(stop_off, 1.0, 1.0, train._car_spacing)
+	train.stopped = true
+	train._waiting_station = station
+	_world._helpers.arrive(train, station)
+	for _i in 120:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(train.cars[1].load_item == crate_out and _world._cargo.filter(func(c): return c.get_parent() == wh).is_empty(), "Station with helpers=false does not auto-transship crates")
+	# Helpers ON + automatic departure: train carrying ONLY crates starts visit, unloads onto warehouse ramp, and does NOT ping-pong it back!
+	station.helpers = true
+	_world._refresh_station_stops()
+	_world._helpers.arrive(train, station)
+	_check(_world._helpers._visits.size() == 1, "Helpers-on station starts visit even when train carries only crates")
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(crate_out.get_parent() == wh and train.cars[1].load_item == null, "Train unloads crate onto warehouse ramp and does NOT ping-pong it back in the same visit")
+	_check(train._loading_holds == 0, "Train loading hold is released after crate unload completes")
+	# Check produce_takers ignores a crate sitting on the warehouse ramp (even with a figure on the station platform).
+	var platform_fig := Main.Cargo.new()
+	platform_fig.character_kind = "person"
+	station.add_child(platform_fig)
+	platform_fig.place(station, station.helper_spots()[0], false)
+	_world._cargo.append(platform_fig)
+	_check(_world._takers._nearest_figure(crate_out) == null, "Station platform figure never eats a crate owned by the warehouse")
+	_world._cargo.erase(platform_fig)
+	station.remove_child(platform_fig)
+	platform_fig.free()
+	# Forward leg completion: flatbed truck picks up the crate unloaded by the train!
+	var truck := _spawn_road_car(Main.RoadKind.TRUCK, wh.dock_offset, wh.direction)
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	truck.speed = 0.0
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 200:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(crate_out.get_parent() in truck.seats, "Flatbed truck picks up the crate unloaded by the train")
+	# Reverse leg: truck unloads crate onto warehouse ramp, then next train visit loads it!
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	truck.speed = 0.0
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 200:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(crate_out.get_parent() == wh, "Truck unloads crate back onto warehouse ramp")
+	_world._helpers.arrive(train, station)
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_check(crate_out.get_parent() in train.cars.slice(1), "Next train visit loads the crate left by the truck")
+	_check(train._loading_holds == 0, "Train loading hold is released after crate load completes")
+	# Simultaneous train + truck at the same warehouse: zero duplicate claims, zero duplicate seats, valid save!
+	var crate_b := Main.Cargo.new()
+	var crate_c := Main.Cargo.new()
+	for idx_c in [[crate_out, wh.SLOTS[0]], [crate_b, wh.SLOTS[1]], [crate_c, wh.SLOTS[2]]]:
+		var cr: Node2D = idx_c[0]
+		if cr.get_parent() == null: wh.add_child(cr)
+		if cr not in _world._cargo: _world._cargo.append(cr)
+		var p_old = cr.get_parent()
+		if p_old != null and "load_item" in p_old and p_old.load_item == cr: p_old.load_item = null
+		cr.place(wh, idx_c[1], false)
+	for car in train.cars.slice(1): car.load_item = null
+	for seat in truck.seats: seat.load_item = null
+	truck.stopped = false
+	truck.waiting_stop = wh
+	truck.dwell_remaining = truck.STOP_SECONDS
+	_world._helpers.arrive(train, station)
+	_world._helpers.arrive_truck(truck, wh)
+	for _i in 300:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(0.2)
+	var all_owners: Dictionary = {}
+	var dup_owner := false
+	for cr in [crate_out, crate_b, crate_c]:
+		var parent = cr.get_parent()
+		if parent != wh:
+			if all_owners.has(parent): dup_owner = true
+			all_owners[parent] = cr
+	_check(not dup_owner and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Simultaneous train and truck at same warehouse never duplicate claims or seats")
+	# Regression: holding a wagon's crate while train is at transshipment station never duplicates a wagon slot!
+	_world._helpers.cancel_all_visits()
+	for car in train.cars.slice(1): car.load_item = null
+	for seat in truck.seats: seat.load_item = null
+	crate_out.place(wh, wh.SLOTS[0], false)
+	crate_b.place(wh, wh.SLOTS[1], false)
+	train.cars[1].load_item = crate_c
+	crate_c.place(train.cars[1], Vector2.ZERO, false)
+	_world._pick_up_cargo(crate_c, crate_c.global_position)
+	_world._helpers.arrive(train, station)
+	for _i in 240:
+		_world._helpers._process(1.0 / 60.0)
+		for c in _world._cargo:
+			if c.is_moving(): c._settle.custom_step(1.0)
+	_world._cancel_interaction()
+	_check(train.cars[1].load_item == crate_c and train.cars[2].load_item != crate_c and Main.WorldStore.validate(Main.WorldStore.capture(_world)), "Holding a wagon's crate during transshipment never duplicates the wagon slot")
+	# Regression: mid-slide drag-cancel & Undo return crate to its ramp slot and clear loading_holds!
+	var reset_transship_slide := func() -> Node2D:
+		_world._helpers.cancel_all_visits()
+		for car in train.cars.slice(1): car.load_item = null
+		crate_out.place(wh, wh.SLOTS[0], false)
+		crate_b.place(wh, wh.SLOTS[1], false)
+		crate_c.place(wh, wh.SLOTS[2], false)
+		train.stopped = true
+		train._waiting_station = station
+		station.helpers = true
+		if wh not in _world._features:
+			wh.show()
+			_world._features.append(wh)
+		_world._helpers.arrive(train, station)
+		for _i in 120:
+			_world._helpers._process(1.0 / 60.0)
+			if train._loading_holds > 0:
+				for cr in [crate_out, crate_b, crate_c]:
+					if cr.is_moving(): return cr
+		return null
+	var sliding_crate: Node2D = reset_transship_slide.call()
+	_check(sliding_crate != null and train._loading_holds > 0, "Crate starts sliding from warehouse ramp to train wagon")
+	if sliding_crate != null:
+		var ramp_home: Vector2 = _world._helpers.platform_position(sliding_crate)
+		var h_snap := Main.HistoryState.capture(_world)
+		var h_rec: Dictionary = h_snap.cargo.filter(func(r): return r.node == sliding_crate)[0]
+		_check(h_rec.parent == wh and h_rec.position.distance_to(ramp_home) < 0.1, "History snapshot mid-transship slide records warehouse ramp slot, not wagon")
+		# Drag-cancel mid-slide returns crate to ramp slot.
+		_world._pick_up_cargo(sliding_crate, sliding_crate.global_position)
+		_world._cancel_interaction()
+		_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(ramp_home) < 0.1, "Drag-cancel mid-transship slide returns crate to its ramp slot")
+		# Undo mid-slide restores crate to ramp slot and clears loading_holds.
+		sliding_crate = reset_transship_slide.call()
+		if sliding_crate != null:
+			var before_undo := Main.HistoryState.capture(_world)
+			Main.HistoryState.apply(_world, before_undo)
+			_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Undo mid-transship slide clears visits and loading_holds")
+			_check(sliding_crate.get_parent() == wh and sliding_crate.saved_position().distance_to(wh.SLOTS[0]) < 50.0, "Undo mid-transship slide keeps crate safely on warehouse ramp")
+	# Cancel visit checks: departing train, helpers switched off, warehouse deleted mid-slide.
+	sliding_crate = reset_transship_slide.call()
+	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before departure cancel")
+	train.stopped = false
+	_world._helpers._process(1.0 / 60.0)
+	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Train departing mid-slide cancels visit and clears loading_holds")
+	sliding_crate = reset_transship_slide.call()
+	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before helpers-off cancel")
+	station.helpers = false
+	_world._helpers._process(1.0 / 60.0)
+	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Switching helpers off mid-slide cancels visit and clears loading_holds")
+	sliding_crate = reset_transship_slide.call()
+	_check(sliding_crate != null and train._loading_holds > 0, "Train holds while crate slides before warehouse-delete cancel")
+	_world._helpers.cancel_station_visits(wh)
+	_world._features.erase(wh)
+	_world._refresh_station_stops()
+	_check(train._loading_holds == 0 and _world._helpers._visits.is_empty(), "Deleting warehouse mid-slide cancels visit and clears loading_holds")
 
 
 func _drive_truck() -> void:

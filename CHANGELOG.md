@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Sklad blízko stanice se sám propojí jako překladiště (ukážou to jemné tečky na zemi i kroužek na značce skladu). Při zapnutých pomocníčcích u stanice si vlak a sklad klidně předávají bedýnky mezi vagony a rampou, odkud je odváží náklaďák i zpět.
 - V nabídce Silnice přibyl sklad s nakládací rampou pro náklaďák. Po položení má na rampě dvě bedýnky; náklaďák u něj zastaví a klidně si bedýnky naloží nebo vyloží. Autobusy sklad míjejí. Bedýnky můžeš Rukou přetáhnout na volné místo na rampě i zpět. Starší světy se převedou automaticky.
 
 ## [0.48.0] – 2026-12-25

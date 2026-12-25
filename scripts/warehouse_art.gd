@@ -26,7 +26,7 @@ const PLANTER_ACCENT := {
 }
 
 
-static func draw_warehouse(canvas, season := "summer", bound := true, evening := false, christmas := false) -> void:
+static func draw_warehouse(canvas, season := "summer", bound := true, evening := false, christmas := false, linked := false, helpers_on := false) -> void:
 	var winter := season == "winter"
 	var apron := Color("dce3d8") if winter else Color("cfc5ab")
 	var wood_dark := Color("7d5939")
@@ -107,6 +107,9 @@ static func draw_warehouse(canvas, season := "summer", bound := true, evening :=
 
 	# Small road-side cargo sign post (muted grey when unbound), clear of crate slot 0.
 	canvas.draw_line(Vector2(-55, -25), Vector2(-55, -21), wood_dark, 2.2, true)
+	if linked:
+		var ring_color := Color("528b80") if helpers_on else Color("d8b27c")
+		canvas.draw_circle(Vector2(-55, -26.5), 6.8, ring_color)
 	canvas.draw_circle(Vector2(-55, -26.5), 5.0, Color("b87a3d") if bound else Color("9e9d93"))
 	CarArt.box(canvas, Rect2(-57.8, -28.8, 5.6, 4.6), Color("f2ce86") if bound else Color("d5d3ca"), 1)
 	canvas.draw_line(Vector2(-57.0, -28.0), Vector2(-53.0, -25.0), Color("8c5d32") if bound else Color("8b8a82"), 1.0, true)
@@ -115,3 +118,45 @@ static func draw_warehouse(canvas, season := "summer", bound := true, evening :=
 	if christmas:
 		ChristmasArt.garland(canvas, Vector2(-46, -2), Vector2(46, -2), 2.5, 9, evening)
 		ChristmasArt.wreath(canvas, Vector2(0, 8), 5.5, evening)
+
+
+## Subtle warm plank-coloured ground dots between a placed warehouse and its
+## linked station (drawn into the warehouse's own cached canvas batch).
+static func draw_transship_dots(canvas, from_local: Vector2, to_local: Vector2, helpers_on := false) -> void:
+	var delta := to_local - from_local
+	var dist := delta.length()
+	if dist < 105.0: return
+	var dir := delta / dist
+	var start := from_local + dir * 48.0
+	var end := to_local - dir * 58.0
+	var span := start.distance_to(end)
+	if span < 12.0: return
+	var count := clampi(int(round(span / 20.0)) + 1, 2, 10)
+	var outer := Color("528b80", 0.42) if helpers_on else Color("b38b59", 0.34)
+	var core := Color("fff3d4", 0.65) if helpers_on else Color("f2d9b1", 0.48)
+	for i in count:
+		var pt := start.lerp(end, float(i) / maxf(1.0, float(count - 1)))
+		canvas.draw_circle(pt, 3.6, outer)
+		canvas.draw_circle(pt, 1.8, core)
+
+
+## Soft warm dotted/dashed connector line drawn in world space while dragging a
+## warehouse near a station or a station near a warehouse.
+static func draw_transship_preview(canvas: CanvasItem, from_world: Vector2, to_world: Vector2, unit: float, helpers_on := false) -> void:
+	var delta := to_world - from_world
+	var dist := delta.length()
+	if dist < 4.0: return
+	var dir := delta / dist
+	var line_color := Color("528b80", 0.68) if helpers_on else Color("c89d6b", 0.68)
+	var glow_color := Color("fff3d4", 0.55) if helpers_on else Color("f2d9b1", 0.45)
+	var dash := 10.0 * unit
+	var gap := 8.0 * unit
+	var pos := 0.0
+	while pos < dist:
+		var seg_end := minf(dist, pos + dash)
+		canvas.draw_line(from_world + dir * pos, from_world + dir * seg_end, glow_color, 5.5 * unit, true)
+		canvas.draw_line(from_world + dir * pos, from_world + dir * seg_end, line_color, 3.0 * unit, true)
+		pos += dash + gap
+	for end_pt in [from_world, to_world]:
+		canvas.draw_circle(end_pt, 8.0 * unit, glow_color)
+		canvas.draw_arc(end_pt, 8.0 * unit, 0.0, TAU, 24, line_color, 2.5 * unit, true)
