@@ -180,6 +180,26 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	view.rebuild(world.world_state)
 	await tree.create_timer(0.3).timeout
 	check.call(trees_painted == trees_plain, "The field and road styles change neither the number nor the placement of trees (%s vs. %s)" % [trees_painted, trees_plain])
+	# Crop strips are far-field detail: they batch apart from the field fences
+	# (which always draw) and hide beyond a season's range when the far
+	# details are on, while the field tile underneath stays.
+	for x in range(60, 66):
+		for y in range(40, 46): world.world_state.landscape_cells[Vector2i(x, y)] = "field"
+	var previous_details: bool = view.distance_details
+	view.distance_details = true
+	view.options.field_style = 0
+	view.rebuild(world.world_state)
+	await tree.create_timer(0.3).timeout
+	var crop_range := 28.0 if world.world_state.season == "winter" else 42.0
+	var scenery_nodes: Array = view.static_root.find_children("*", "MultiMeshInstance3D", true, false)
+	var crop_nodes: Array = scenery_nodes.filter(func(node): return node.get_meta("scenery_kind", "") == "crop")
+	var slab_nodes: Array = scenery_nodes.filter(func(node): return node.get_meta("scenery_kind", "") == "slab")
+	check.call(not crop_nodes.is_empty() and crop_nodes.all(func(node): return node.get_meta("distance_detail", false) and is_equal_approx(node.visibility_range_end, crop_range)), "Field crop strips batch as distance details with the season range")
+	check.call(not slab_nodes.is_empty() and slab_nodes.all(func(node): return not node.get_meta("distance_detail", false)), "Field fences and other slabs always draw")
+	view.distance_details = previous_details
+	view.options.field_style = previous_field
+	view.rebuild(world.world_state)
+	await tree.create_timer(0.3).timeout
 	# Far forests leave out part of their inner trees and every tree is back when the camera comes near:
 	# the number of drawn trunks is the same close up, and smaller far away only with thinning on.
 	for x in range(60, 70):

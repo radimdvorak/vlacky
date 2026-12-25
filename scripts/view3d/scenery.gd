@@ -29,6 +29,8 @@ var _opts: RenderOptions = _fallback_options
 var _thin_now := false
 var _inner_now := false
 var _rep_now := false
+## Kept for diagnostic compatibility: crop strips always batch as "crop" now
+## (with a distance cutoff); the flag no longer changes the kind.
 var probe_crop_batches := false
 var view
 var geometry
@@ -254,7 +256,7 @@ func _terrain() -> void:
 						var at := center + Vector2(-18 + row * 7, -16 + part * 16)
 						if not (open or clear_at(at)): continue
 						if opts.field_style == 0:
-							_add("slab", chunk, Transform3D(crop, view.point(at, 0.025)), row_color)
+							_add("crop", chunk, Transform3D(crop, view.point(at, 0.025)), row_color)
 						else:
 							_crop_part(chunk, cell, row, part, at, row_color, crop, winter)
 		_store_capture(key)
@@ -295,7 +297,7 @@ func _crop_part(chunk: Vector2i, cell: Vector2i, row: int, part: int, at: Vector
 		scale.y *= 1.0 + (c - 0.5) * 0.5
 		scale.z *= 0.85 + b * 0.3
 		shift = Vector2((a - 0.5) * 3.0, (b - 0.5) * 4.0)
-	_add("crop" if probe_crop_batches else "slab", chunk, Transform3D(Basis.IDENTITY.scaled(scale), view.point(at + shift, 0.025)), color)
+	_add("crop", chunk, Transform3D(Basis.IDENTITY.scaled(scale), view.point(at + shift, 0.025)), color)
 
 
 ## Unit top quad for a ground tile: two triangles instead of the box's twelve. The tile is a
@@ -890,8 +892,11 @@ func _add(kind: String, chunk: Vector2i, pose: Transform3D, color: Color) -> voi
 	chunk = _vegetation_chunk(kind, chunk, pose)
 	color = _foliage_tint(kind, pose, color)
 	if view.distance_details and kind in ["tuft", "bloom", "pebble", "blossom", "leaf", "lily"]:
-		# About 10 units wide instead of 41; range checks use the batch AABB.
-		chunk = Vector2i(floori(pose.origin.x / 10.0), floori(pose.origin.z / 10.0))
+		# Sparse kinds get wide chunks (few nodes, still range-culled by the
+		# batch AABB); tufts are dense, so theirs stay smaller. Without
+		# distance details the caller's terrain/meadow chunk stands.
+		var width := 20.0 if kind == "tuft" else 24.0
+		chunk = Vector2i(floori(pose.origin.x / width), floori(pose.origin.z / width))
 	var target: Dictionary = _sink if _capturing else _batches
 	if not target.has(kind): target[kind] = {}
 	var chunks: Dictionary = target[kind]
@@ -1233,6 +1238,14 @@ func _flush_batch(kind: String, batch: Dictionary) -> Variant:
 	if view.distance_details and kind in ["tuft", "bloom", "pebble", "blossom", "leaf", "lily"]:
 		node.visibility_range_end = view.detail_range
 		node.visibility_range_end_margin = 3.0
+		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+		node.set_meta("distance_detail", true)
+	if view.distance_details and kind == "crop":
+		# Field crop strips are visible detail only near the camera; the
+		# field tile and its fence (slab) always draw. Winter crops are pale
+		# and low, so they cut earlier.
+		node.visibility_range_end = 28.0 if geometry.season == "winter" else 42.0
+		node.visibility_range_end_margin = 4.0
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		node.set_meta("distance_detail", true)
 	# Flat ground tiles, low crops and contact patches cast no visible shadow.

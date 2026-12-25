@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+Rozsáhlejší světy teď běží hladčeji: chodníky a postavičky hledají cestu rychleji a obraz se vykresluje úsporněji.
+
+- Ve větších světech teď obraz působí plynuleji a hra méně škube, zejména tam, kde je hodně chodníků, přání postaviček a polí.
+
 ## [0.49.0] – 2026-12-25
 
 Přibyl sklad s rampou pro náklaďáky, překladiště u stanice a klidná přání s bedýnkou u domů, zahrady i hřiště.

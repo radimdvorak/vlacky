@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
+		_transit_journeys, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -1964,6 +1964,40 @@ func _play_waits_for_footpath_home() -> void:
 		Support.advance_animations(self, 0.5)
 		if person.inside(): break
 	_check(person.inside() and person.get_parent() == house, "The figure walks home from the playground and goes inside")
+
+
+## A figure whose wish cannot be reached does not re-run the whole search
+## every few seconds on an unchanged world: failures back off exponentially,
+## and any change its route depends on (the footpath graph, the wish) wakes
+## it at once instead.
+func _walk_retry_backoff() -> void:
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	var park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var person = _walker_at(Vector2(300, 400))
+	person.wish = "playground"
+	var walks = _world._walks
+	walks.set_process(false)
+	var start_at: Vector2 = person.global_position
+	_world._walkways.paths.append(PackedVector2Array([start_at, start_at + Vector2(240, 0)]))
+	_world._walkways.refresh()
+	var id: int = person.get_instance_id()
+	_walk_clock(walks, 4.0)
+	_check(int(walks._fail_count.get(id, 0)) == 1 and float(walks._retry.get(id, 0.0)) <= walks.RETRY_AFTER and float(walks._retry.get(id, 0.0)) > walks.RETRY_AFTER - 1.5, "The first failed search retries after the base wait")
+	_walk_clock(walks, 3.0)
+	_check(int(walks._fail_count.get(id, 0)) == 2 and float(walks._retry.get(id, 0.0)) <= walks.RETRY_AFTER * 2.0 and float(walks._retry.get(id, 0.0)) > walks.RETRY_AFTER * 2.0 - 1.5, "On an unchanged world the retry wait doubles instead of searching again every few seconds")
+	_walk_clock(walks, 3.0)
+	_check(int(walks._fail_count.get(id, 0)) == 2, "No new search runs while the backoff runs")
+	person.wish = "garden"
+	_walk_clock(walks, 0.5)
+	_check(int(walks._fail_count.get(id, 0)) == 1, "A changed wish wakes the figure inside its backoff")
+	person.wish = "playground"
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([start_at + Vector2(240, 0), Vector2(600, 340), gate + Vector2(-260, 140), gate]))
+	_world._walkways.refresh()
+	_walk_clock(walks, 1.0)
+	_check(walks._walkers.has(person) and int(walks._fail_count.get(id, 0)) == 0, "A changed footpath graph wakes the figure at once and starting clears the backoff")
 
 
 func _walker_at(at: Vector2):

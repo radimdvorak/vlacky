@@ -15,7 +15,7 @@ const SHADE := Color(0.32, 0.22, 0.12, 0.15)
 ## Draws the R2 thought cloud (or its compact vertical O3 variant when `wish_spec`
 ## ends with "|c") centred horizontally over `canvas` origin (0, 0), with two
 ## small thought dots rising directly above the head crown.
-static func draw_bubble(canvas: CanvasItem, wish_spec: String, fade := 1.0, with_dots := true) -> void:
+static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := true) -> void:
 	if wish_spec.is_empty(): return
 	var compact := wish_spec.ends_with("|c")
 	var side := -1.0 if wish_spec.ends_with("|l") else (1.0 if wish_spec.ends_with("|r") else 0.0)
@@ -80,7 +80,7 @@ static func draw_bubble(canvas: CanvasItem, wish_spec: String, fade := 1.0, with
 
 
 ## Thought dots are shared by the map and the separate 3D billboard.
-static func draw_dots(canvas: CanvasItem, side: float, fade := 1.0) -> void:
+static func draw_dots(canvas, side: float, fade := 1.0) -> void:
 	_thought_dot(canvas, Vector2(side * 32.0, -12.0), 3.25, fade)
 	_thought_dot(canvas, Vector2(side * 16.0, -4.5), 1.9, fade)
 
@@ -98,7 +98,7 @@ static func _c(color: Color, fade: float) -> Color:
 	return Color(color.r, color.g, color.b, color.a * fade)
 
 
-static func _panel(canvas: CanvasItem, points: PackedVector2Array, fill: Color, fade: float) -> void:
+static func _panel(canvas, points: PackedVector2Array, fill: Color, fade: float) -> void:
 	var shadow := PackedVector2Array()
 	for point in points:
 		shadow.append(point + Vector2(0, 1.65))
@@ -110,13 +110,13 @@ static func _panel(canvas: CanvasItem, points: PackedVector2Array, fill: Color, 
 	canvas.draw_polyline(outline, _c(EDGE, fade), 1.15, true)
 
 
-static func _thought_dot(canvas: CanvasItem, at: Vector2, radius: float, fade: float) -> void:
+static func _thought_dot(canvas, at: Vector2, radius: float, fade: float) -> void:
 	canvas.draw_circle(at + Vector2(0, 1.05), radius, _c(SHADE, fade), true, -1, true)
 	canvas.draw_circle(at, radius, _c(EDGE, fade), true, -1, true)
 	canvas.draw_circle(at, radius - 0.85, _c(CLOUD, fade), true, -1, true)
 
 
-static func _pennant(canvas: CanvasItem, base: Vector2, flag: int, fade: float) -> void:
+static func _pennant(canvas, base: Vector2, flag: int, fade: float) -> void:
 	_tile(canvas, Rect2(-3.6, -1.8, 7.2, 2.75), _c(Color("d3b392"), fade), 2, Color.TRANSPARENT, base)
 	_stroke(canvas, base, base + Vector2(0, -16.0), _c(INK, fade), 1.65)
 	var cloth := _c(StationFlags.color(flag), fade)
@@ -128,7 +128,7 @@ static func _pennant(canvas: CanvasItem, base: Vector2, flag: int, fade: float) 
 	canvas.draw_polyline(triangle, _c(StationFlags.color(flag).darkened(0.20), fade), 0.68, true)
 
 
-static func _compact_pennant(canvas: CanvasItem, base: Vector2, flag: int, fade: float) -> void:
+static func _compact_pennant(canvas, base: Vector2, flag: int, fade: float) -> void:
 	var top := base + Vector2(0, -13.0)
 	var cloth := _c(StationFlags.color(flag), fade)
 	_stroke(canvas, base, top, _c(INK, fade), 1.35)
@@ -138,7 +138,7 @@ static func _compact_pennant(canvas: CanvasItem, base: Vector2, flag: int, fade:
 	canvas.draw_polyline(points, _c(StationFlags.color(flag).darkened(0.20), fade), 0.65, true)
 
 
-static func _arrow(canvas: CanvasItem, center: Vector2, axis: Vector2, fade: float, half_len := 5.8) -> void:
+static func _arrow(canvas, center: Vector2, axis: Vector2, fade: float, half_len := 5.8) -> void:
 	var tip := center + axis * half_len
 	var elbow := tip - axis * (half_len * 0.76)
 	var across := axis.orthogonal() * (half_len * 0.69)
@@ -148,13 +148,13 @@ static func _arrow(canvas: CanvasItem, center: Vector2, axis: Vector2, fade: flo
 	_stroke(canvas, elbow - across, tip, ink, 2.0)
 
 
-static func _stroke(canvas: CanvasItem, from: Vector2, to: Vector2, color: Color, width: float) -> void:
+static func _stroke(canvas, from: Vector2, to: Vector2, color: Color, width: float) -> void:
 	canvas.draw_line(from, to, color, width, true)
 	canvas.draw_circle(from, width / 2.0, color, true, -1, true)
 	canvas.draw_circle(to, width / 2.0, color, true, -1, true)
 
 
-static func _icon(canvas: CanvasItem, kind: String, at: Vector2, s: float, fade: float) -> void:
+static func _icon(canvas, kind: String, at: Vector2, s: float, fade: float) -> void:
 	if kind == "garden":
 		_garden(canvas, at, s, fade)
 	elif kind == "house":
@@ -169,7 +169,7 @@ static func _icon(canvas: CanvasItem, kind: String, at: Vector2, s: float, fade:
 		_vehicle(canvas, at, s, kind, fade)
 
 
-static func _crate(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+static func _crate(canvas, at: Vector2, s: float, fade: float) -> void:
 	var frame := _c(Color("9f6a3b"), fade)
 	var plank := _c(Color("d6a468"), fade)
 	var shade := _c(Color("b67f4a"), fade)
@@ -184,7 +184,7 @@ static func _crate(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> vo
 	_stroke(canvas, at + Vector2(-7.4, -7.0) * s, at + Vector2(7.4, -7.0) * s, _c(Color("e8bf84"), fade), 1.0 * s)
 
 
-static func _crate_gift(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+static func _crate_gift(canvas, at: Vector2, s: float, fade: float) -> void:
 	var red := _c(Color("c2433d"), fade)
 	var lid := _c(Color("d6554d"), fade)
 	var gold := _c(Color("f1c368"), fade)
@@ -204,7 +204,7 @@ static func _crate_gift(canvas: CanvasItem, at: Vector2, s: float, fade: float) 
 	canvas.draw_circle(at + Vector2(0, -8.6) * s, 0.9 * s, gold_edge, true, -1, true)
 
 
-static func _garden(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+static func _garden(canvas, at: Vector2, s: float, fade: float) -> void:
 	_stroke(canvas, at + Vector2(0, 9) * s, at, _c(Color("628449"), fade), 2.2 * s)
 	_shape(canvas, at, s, [Vector2(0, 6), Vector2(8, 1), Vector2(6, 7), Vector2(1, 8)], _c(Color("78a35a"), fade))
 	for i in 5:
@@ -212,14 +212,14 @@ static func _garden(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> v
 	canvas.draw_circle(at + Vector2(0, -4) * s, 2.5 * s, _c(Color("f8d17b"), fade), true, -1, true)
 
 
-static func _house(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+static func _house(canvas, at: Vector2, s: float, fade: float) -> void:
 	_icon_tile(canvas, at, s, Rect2(-8.5, -2.5, 17, 11.8), _c(Color("e5b782"), fade), 1)
 	_shape(canvas, at, s, [Vector2(-10.8, -2), Vector2(0, -11), Vector2(10.8, -2)], _c(Color("b76450"), fade))
 	_icon_tile(canvas, at, s, Rect2(-2.8, 2, 5.6, 7.4), _c(Color("90654e"), fade), 1)
 	_icon_tile(canvas, at, s, Rect2(3.8, 0.6, 3.4, 3.4), _c(Color("6e969e"), fade), 1)
 
 
-static func _slide(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> void:
+static func _slide(canvas, at: Vector2, s: float, fade: float) -> void:
 	var wood := _c(Color("87674f"), fade)
 	for x in [-8, -4]:
 		_stroke(canvas, at + Vector2(x, -3) * s, at + Vector2(x, 8) * s, wood, 1.5 * s)
@@ -231,7 +231,7 @@ static func _slide(canvas: CanvasItem, at: Vector2, s: float, fade: float) -> vo
 	canvas.draw_polyline(slide, _c(Color("f1c368"), fade), 2.45 * s, true)
 
 
-static func _vehicle(canvas: CanvasItem, at: Vector2, s: float, kind: String, fade: float) -> void:
+static func _vehicle(canvas, at: Vector2, s: float, kind: String, fade: float) -> void:
 	if kind.begins_with("bus"):
 		_icon_tile(canvas, at, s, Rect2(-11, -8, 22, 15), _c(Color("965c44"), fade), 4)
 		_icon_tile(canvas, at, s, Rect2(-10, -7, 20, 11), _c(Color("cd925e"), fade), 3)
@@ -255,12 +255,12 @@ static func _vehicle(canvas: CanvasItem, at: Vector2, s: float, kind: String, fa
 		_shape(canvas, at, s, [Vector2(-3.5, -4.9), Vector2(-3.5, 2.3), Vector2(-9.5, 2.3)], _c(Color("e9c387"), fade))
 
 
-static func _wheel(canvas: CanvasItem, at: Vector2, radius: float, fade: float) -> void:
+static func _wheel(canvas, at: Vector2, radius: float, fade: float) -> void:
 	canvas.draw_circle(at, radius, _c(Color("59463d"), fade), true, -1, true)
 	canvas.draw_circle(at, radius * 0.43, _c(Color("d8b994"), fade), true, -1, true)
 
 
-static func _tile(canvas: CanvasItem, rect: Rect2, fill: Color, radius: int, edge := Color.TRANSPARENT, offset := Vector2.ZERO) -> void:
+static func _tile(canvas, rect: Rect2, fill: Color, radius: int, edge := Color.TRANSPARENT, offset := Vector2.ZERO) -> void:
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
 	style.set_corner_radius_all(radius)
@@ -272,11 +272,11 @@ static func _tile(canvas: CanvasItem, rect: Rect2, fill: Color, radius: int, edg
 	canvas.draw_style_box(style, Rect2(rect.position + offset, rect.size))
 
 
-static func _icon_tile(canvas: CanvasItem, at: Vector2, s: float, rect: Rect2, fill: Color, radius: int) -> void:
+static func _icon_tile(canvas, at: Vector2, s: float, rect: Rect2, fill: Color, radius: int) -> void:
 	_tile(canvas, Rect2(at + rect.position * s, rect.size * s), fill, radius)
 
 
-static func _shape(canvas: CanvasItem, at: Vector2, s: float, points: Array, fill: Color) -> void:
+static func _shape(canvas, at: Vector2, s: float, points: Array, fill: Color) -> void:
 	var scaled := PackedVector2Array()
 	for point: Vector2 in points:
 		scaled.append(at + point * s)

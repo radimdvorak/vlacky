@@ -249,6 +249,22 @@ func _build_clearance_index() -> void:
 		if feature.is_house(): _areas.append({"inverse": feature.global_transform.affine_inverse(), "bounds": feature.HouseArt.bounds(feature.kind)})
 
 
+## Conservative broad phase for `near_rail` over a rectangle: false means no
+## sample point inside `rect` can be near a rail at `clearance` (segments are
+## registered in every bucket their grown bounds touch, and a point's own
+## bucket is among the rectangle's cells), so per-point queries there would
+## all answer false. True is only a maybe; `near_rail` still decides.
+func rail_near_rect(rect: Rect2, clearance: float) -> bool:
+	if clearance > INDEX_MARGIN: return true
+	if _index_dirty: _build_clearance_index()
+	var low := Vector2i((rect.position / BUCKET).floor())
+	var high := Vector2i((rect.end / BUCKET).floor())
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			if _rail_buckets.has(Vector2i(x, y)): return true
+	return false
+
+
 func near_rail(point: Vector2, clearance: float) -> bool:
 	if _index_dirty: _build_clearance_index()
 	var segments: PackedInt32Array = _rail_buckets.get(Vector2i((point / BUCKET).floor()), PackedInt32Array())

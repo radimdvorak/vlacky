@@ -352,6 +352,33 @@ func _index_path(points: PackedVector2Array) -> void:
 				_buckets[key].append(id)
 
 
+## Conservative broad phase for `near_water` over a rectangle: false means no
+## sample point inside `rect` can be near water at `margin` (lake bounds and
+## stream segments are registered in every bucket their grown bounds touch,
+## and a point's own bucket is among the rectangle's cells), so per-point
+## queries there would all answer false. True is only a maybe.
+func water_near_rect(rect: Rect2, margin := 0.0) -> bool:
+	ensure_index()
+	var low := Vector2i((rect.position / BUCKET).floor())
+	var high := Vector2i((rect.end / BUCKET).floor())
+	if margin + 6.0 > INDEX_MARGIN:
+		for id in lakes.size():
+			if _lake_bounds[id].grow(margin + 6.0).intersects(rect): return true
+	else:
+		for y in range(low.y, high.y + 1):
+			for x in range(low.x, high.x + 1):
+				if _lake_buckets.has(Vector2i(x, y)): return true
+	var bank_reach := Art.BANK_WIDTH * 0.5 + margin
+	if bank_reach > INDEX_MARGIN:
+		for i in range(0, _segments.size(), 2):
+			if Rect2(_segments[i], _segments[i + 1] - _segments[i]).abs().grow(bank_reach).intersects(rect): return true
+		return false
+	for y in range(low.y, high.y + 1):
+		for x in range(low.x, high.x + 1):
+			if _buckets.has(Vector2i(x, y)): return true
+	return false
+
+
 func near_water(point: Vector2, margin := 0.0) -> bool:
 	return near_lake(point, margin) or near_stream_bank(point, Art.BANK_WIDTH * 0.5 + margin)
 

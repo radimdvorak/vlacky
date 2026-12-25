@@ -680,12 +680,15 @@ func wish_spec() -> String:
 ## A small thought cloud centred above the head with a picture of where it would like to go.
 func _draw_wish() -> void:
 	# Grow around the crown of the head, so the thought dots stay attached.
+	# The bubble is pure polygons, circles and lines (no text), so it batches
+	# into one draw call like the figure itself.
 	var fade := wish_alpha()
 	var crown := Vector2(0, -22)
 	var scale_draw := wish_scale * 0.85
-	draw_set_transform(crown, 0.0, Vector2.ONE * scale_draw)
-	WishArt.draw_bubble(self, wish_spec(), fade)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	var canvas := BatchCanvas.new(self)
+	canvas.draw_set_transform(crown, 0.0, Vector2.ONE * scale_draw)
+	WishArt.draw_bubble(canvas, wish_spec(), fade)
+	canvas.finish()
 
 
 func _box(rect: Rect2, color: Color, radius: int) -> void:
