@@ -6318,7 +6318,7 @@ func _warehouse_play() -> void:
 	_check(truck.seats[0].load_item != null and truck.seats[1].load_item != null, "Empty truck loads both crates from the warehouse ramp")
 	# Drive truck past the bus stop; it must genuinely pass without dwelling.
 	var truck_stopped_at_bus_stop := false
-	for _i in 900:
+	for _i in 1200:
 		_world._traffic.step(1.0 / 60.0)
 		_world._helpers._process(1.0 / 60.0)
 		if truck.waiting_stop == stop: truck_stopped_at_bus_stop = true

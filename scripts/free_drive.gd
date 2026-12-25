@@ -86,7 +86,7 @@ func start(for_car: Node2D) -> bool:
 	long_body = car.kind in RoadKind.LONG
 	crossings.long_body = long_body
 	service_road = car.road
-	if bus:
+	if long_body:
 		world._helpers.cancel_bus_visit(car)
 		car.last_stop = null
 	saved_state = {"road": for_car.road, "offset": for_car.offset, "direction": for_car.direction, "position": for_car.position, "rotation": for_car.rotation}
