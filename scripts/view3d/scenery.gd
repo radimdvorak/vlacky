@@ -1243,11 +1243,14 @@ func _flush_batch(kind: String, batch: Dictionary) -> Variant:
 	if view.distance_details and kind == "crop":
 		# Field crop strips are visible detail only near the camera; the
 		# field tile and its fence (slab) always draw. Winter crops are pale
-		# and low, so they cut earlier.
+		# and low, so they cut earlier. The crop_detail marker keeps
+		# `set_detail_zoom` from collapsing this fixed range to the zoom's
+		# detail range.
 		node.visibility_range_end = 28.0 if geometry.season == "winter" else 42.0
 		node.visibility_range_end_margin = 4.0
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		node.set_meta("distance_detail", true)
+		node.set_meta("crop_detail", true)
 	# Flat ground tiles, low crops and contact patches cast no visible shadow.
 	# Weak GPUs: crowns shade the ground, so trunks and bushes need no shadow pass.
 	if view.painted_shadows and kind in ["crown", "cone", "trunk", "shrub", "ball"]:

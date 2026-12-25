@@ -1061,6 +1061,7 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 		var goal_rank: Dictionary = comp_ranks[comp_key]
 		var evaluated := 0
 		var pending := 0
+		var first_pending := comp_goals.size()
 		var cost: Dictionary = {start: 0.0}
 		var came: Dictionary = {}
 		var open: Array = [start]
@@ -1089,14 +1090,23 @@ func route(from: Vector2, to: Vector2, reach_from: float, reach_to: float, appro
 					var goal_node: int = int(comp_goals[evaluated].node)
 					if not goal_memo.has(goal_node):
 						goal_memo[goal_node] = goal_ok.call(_nodes[goal_node]) if goal_ok.is_valid() else true
-					if goal_memo[goal_node]: pending += 1
+					if goal_memo[goal_node]:
+						pending += 1
+						if evaluated < first_pending and not done.has(goal_node): first_pending = evaluated
 					evaluated += 1
 				if goal_memo[current]:
 					pending -= 1
-					# Once the best-ranked admissible goal not yet done is
-					# itself done, it is the pick: no need to explore on for
-					# the stranded ones.
-					if pending == 0: goal = current; break
+					# Once every admissible goal ranked ahead of this one is
+					# done, this node is the pick: no need to explore on for
+					# the stranded ones. (Farther goals already evaluated do
+					# not count here — only strictly lower ranks.)
+					if first_pending == rank:
+						first_pending = rank + 1
+						while first_pending < evaluated:
+							var next_goal: int = int(comp_goals[first_pending].node)
+							if goal_memo[next_goal] and not done.has(next_goal): break
+							first_pending += 1
+					if first_pending > rank: goal = current; break
 			for next in _links[current]:
 				if done.has(next): continue
 				if edge_ok.is_valid():

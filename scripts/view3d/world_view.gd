@@ -2209,7 +2209,9 @@ func set_detail_zoom(distance: float) -> void:
 	if is_equal_approx(wanted, detail_range): return
 	detail_range = wanted
 	for child in static_root.get_children():
-		if child.get_meta("distance_detail", false): child.visibility_range_end = wanted
+		# Crop strips keep their own fixed season range; only the zoomed
+		# detail range follows the camera distance.
+		if child.get_meta("distance_detail", false) and not child.get_meta("crop_detail", false): child.visibility_range_end = wanted
 
 
 func refresh_sun() -> void:

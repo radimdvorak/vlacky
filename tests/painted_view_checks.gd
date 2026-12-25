@@ -194,8 +194,11 @@ static func run(tree: SceneTree, original, check: Callable) -> void:
 	var scenery_nodes: Array = view.static_root.find_children("*", "MultiMeshInstance3D", true, false)
 	var crop_nodes: Array = scenery_nodes.filter(func(node): return node.get_meta("scenery_kind", "") == "crop")
 	var slab_nodes: Array = scenery_nodes.filter(func(node): return node.get_meta("scenery_kind", "") == "slab")
-	check.call(not crop_nodes.is_empty() and crop_nodes.all(func(node): return node.get_meta("distance_detail", false) and is_equal_approx(node.visibility_range_end, crop_range)), "Field crop strips batch as distance details with the season range")
+	check.call(not crop_nodes.is_empty() and crop_nodes.all(func(node): return node.get_meta("distance_detail", false) and node.get_meta("crop_detail", false) and is_equal_approx(node.visibility_range_end, crop_range)), "Field crop strips batch as distance details with the season range")
 	check.call(not slab_nodes.is_empty() and slab_nodes.all(func(node): return not node.get_meta("distance_detail", false)), "Field fences and other slabs always draw")
+	view.set_detail_zoom(10.0)
+	check.call(crop_nodes.all(func(node): return is_equal_approx(node.visibility_range_end, crop_range)), "Crop strips keep their season range when the detail zoom changes")
+	view.set_detail_zoom(0.0)
 	view.distance_details = previous_details
 	view.options.field_style = previous_field
 	view.rebuild(world.world_state)
