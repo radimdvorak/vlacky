@@ -2708,7 +2708,9 @@ func _apply_sign(point: Vector2) -> void:
 	if node < 0:
 		_toolbar.show_play_notice("Značku dej na křižovatku – ťukni na světlé kolečko.")
 		return
-	if not _roads.apply_sign(node, Toolbar.SIGN_ACTIONS[_tool]): return
+	if not _roads.apply_sign(node, Toolbar.SIGN_ACTIONS[_tool]):
+		if _roads.sign_rejection == "no_room": _toolbar.show_play_notice("Na mostě tu pro značku není místo.")
+		return
 	_commit_object_action()
 
 
@@ -2726,6 +2728,7 @@ func _apply_traffic_light(point: Vector2) -> void:
 	var notices := {
 		"not_junction": "Semafor dej na tříramennou nebo čtyřramennou křižovatku.",
 		"too_many_arms": "Na křižovatku s více než čtyřmi rameny semafor nepatří.",
+		"no_room": "Na mostě tu pro semafor není místo.",
 		"degenerate": "Silnice v této křižovatce jsou příliš blízko u sebe pro semafor.",
 		"already_present": "Na téhle křižovatce už semafor je.",
 		"limit": "V krajině už je nejvyšší počet semaforů.",

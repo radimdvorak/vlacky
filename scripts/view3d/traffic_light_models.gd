@@ -6,6 +6,10 @@ extends RefCounted
 ## are rewritten only when the live aspects change.
 const SCALE := 0.02
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
+const PostMounts := preload("res://scripts/view3d/post_mounts.gd")
+## Where the posts stand behind the housing centre (local Z).
+const POST_Z := -0.018
+const PED_POST_Z := -0.015
 ## Batches are split by square cells of this size (3D units), like the signs.
 const CELL := 4.0
 ## How far a post standing on a cell edge may reach past its cell: more than
@@ -57,13 +61,30 @@ const PED_UNLIT := [Color("63322d"), Color("2c4a34")]
 ## "ped_*") keys aggregate every cell for tools. The pedestrian live
 ## batches (two figure MultiMeshes per cell) are allocated only in cells
 ## with pedestrian marks, so a world without them pays no extra draw
-## calls at all.
-static func build(parent: Node3D, marks: Array, winter: bool, material: Material, cache: Dictionary, lod_enabled: bool) -> Dictionary:
+## calls at all. With `infrastructure` the posts follow the road height onto
+## bridges and ramps, and only then are deck brackets or footings added.
+static func build(parent: Node3D, marks: Array, winter: bool, material: Material, cache: Dictionary, lod_enabled: bool, infrastructure = null) -> Dictionary:
 	var vehicle_marks: Array = []
 	var pedestrian_marks: Array = []
 	for mark in marks:
 		if String(mark.get("kind", "vehicle")) == "pedestrian": pedestrian_marks.append(mark)
 		else: vehicle_marks.append(mark)
+	# Each post's transform is made once and shared by its static models and
+	# its live lenses; the cells' heights bound their AABBs.
+	var frames: Dictionary = {}
+	var heights: Dictionary = {}
+	var supports: Dictionary = {}
+	for mark in marks:
+		var anchor := PostMounts.anchor(mark, infrastructure)
+		var cell := Vector2i((mark.position * SCALE / CELL).floor())
+		frames[mark] = frame(mark, anchor.y)
+		var range_y: Vector2 = heights.get(cell, Vector2(0.0, 1.0))
+		range_y.y = maxf(range_y.y, anchor.y + 1.0)
+		if anchor.mount != PostMounts.GROUND:
+			range_y.x = minf(range_y.x, PostMounts.bottom(anchor))
+			var z := PED_POST_Z if String(mark.get("kind", "vehicle")) == "pedestrian" else POST_Z
+			PostMounts.add(supports, cell, mark, frames[mark], anchor.mount, z, 0.0)
+		heights[cell] = range_y
 	for kind in ["vehicle", "pedestrian"]:
 		var kind_marks: Array = pedestrian_marks if kind == "pedestrian" else vehicle_marks
 		if kind_marks.is_empty(): continue
@@ -83,7 +104,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				batch.transform_format = MultiMesh.TRANSFORM_3D
 				batch.mesh = cache[mesh_key]
 				batch.instance_count = group.size()
-				for i in group.size(): batch.set_instance_transform(i, frame(group[i]))
+				for i in group.size(): batch.set_instance_transform(i, frames[group[i]])
 				var instance := MultiMeshInstance3D.new()
 				instance.multimesh = batch
 				instance.material_override = material
@@ -93,7 +114,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				# LOD off the single level covers the whole range.
 				instance.visibility_range_begin = LOD1_BEGIN if lod == 1 else 0.0
 				instance.visibility_range_end = LOD1_BEGIN if lod == 0 and lod_enabled else SIGNAL_RANGE
-				instance.custom_aabb = _cell_aabb(cell)
+				instance.custom_aabb = _cell_aabb(cell, heights[cell])
 				instance.set_meta("traffic_lights_lod", lod)
 				instance.set_meta("traffic_lights_kind", kind)
 				parent.add_child(instance)
@@ -144,7 +165,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				instance.visibility_range_begin = 0.0
 				instance.visibility_range_end = SIGNAL_RANGE
-				instance.custom_aabb = _cell_aabb(cell)
+				instance.custom_aabb = _cell_aabb(cell, heights[cell])
 				instance.set_meta("traffic_lights_lens", color)
 				parent.add_child(instance)
 				cell_rig.meshes.append(batch)
@@ -152,7 +173,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				meshes.append(batch)
 				nodes.append(instance)
 			for mark in cell_vehicle:
-				var base := frame(mark)
+				var base: Transform3D = frames[mark]
 				var xforms: Array = []
 				for color in 3:
 					# The lit dome stands a little proud of its unlit disc (scaled up
@@ -179,7 +200,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				instance.visibility_range_begin = 0.0
 				instance.visibility_range_end = SIGNAL_RANGE
-				instance.custom_aabb = _cell_aabb(cell)
+				instance.custom_aabb = _cell_aabb(cell, heights[cell])
 				instance.set_meta("traffic_lights_ped_lens", color)
 				parent.add_child(instance)
 				cell_rig.ped_meshes.append(batch)
@@ -187,7 +208,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				ped_meshes.append(batch)
 				ped_nodes.append(instance)
 			for mark in cell_ped:
-				var base := frame(mark)
+				var base: Transform3D = frames[mark]
 				var xforms: Array = []
 				for color in 2:
 					xforms.append(base * Transform3D(Basis.IDENTITY.scaled(Vector3(1.45, 1.45, 1.0)), Vector3(0.0, PED_LENS_Y[color], PED_FRONT_Z + 0.004)))
@@ -195,13 +216,16 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 				cell_rig.ped_entries.append(entry)
 				ped_entries.append(entry)
 		cells.append(cell_rig)
+	for instance in PostMounts.build(parent, supports, material, cache, SIGNAL_RANGE):
+		instance.set_meta("traffic_lights_supports", instance.get_meta("post_support"))
 	return {"cells": cells, "entries": entries, "meshes": meshes, "nodes": nodes, "ped_entries": ped_entries, "ped_meshes": ped_meshes, "ped_nodes": ped_nodes}
 
 
 ## The AABB of one spatial cell batch: the CELL square holding the post
-## bases, widened by the part of a post that overhangs it, post height tall.
-static func _cell_aabb(cell: Vector2i) -> AABB:
-	return AABB(Vector3(cell.x * CELL - MODEL_PAD, 0.0, cell.y * CELL - MODEL_PAD), Vector3(CELL + MODEL_PAD * 2.0, 1.0, CELL + MODEL_PAD * 2.0))
+## bases, widened by the part of a post that overhangs it, from the lowest
+## footing to the highest post head of the cell (`range_y`).
+static func _cell_aabb(cell: Vector2i, range_y := Vector2(0.0, 1.0)) -> AABB:
+	return AABB(Vector3(cell.x * CELL - MODEL_PAD, range_y.x, cell.y * CELL - MODEL_PAD), Vector3(CELL + MODEL_PAD * 2.0, range_y.y - range_y.x, CELL + MODEL_PAD * 2.0))
 
 
 ## Rewrites the lit lens instances from the live aspects. `aspects_by_node`
@@ -272,10 +296,10 @@ static func sync_lights(rig: Dictionary, aspects_by_node: Dictionary) -> void:
 
 
 ## Stands at the mark; the housing front (+Z) looks out along the arm.
-static func frame(mark: Dictionary) -> Transform3D:
+static func frame(mark: Dictionary, height := 0.0) -> Transform3D:
 	var facing := Vector3(mark.facing.x, 0.0, mark.facing.y).normalized()
 	var side := Vector3.UP.cross(facing).normalized()
-	return Transform3D(Basis(side, Vector3.UP, facing), Vector3(mark.position.x * SCALE, 0.0, mark.position.y * SCALE))
+	return Transform3D(Basis(side, Vector3.UP, facing), Vector3(mark.position.x * SCALE, height, mark.position.y * SCALE))
 
 
 ## The static post of one LOD level. LOD 0 adds the stepped base collar, the

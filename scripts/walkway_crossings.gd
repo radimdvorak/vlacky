@@ -53,6 +53,8 @@ const MAX_SUPPORT_LINKS := 4096
 ## layer because the line is skipped across its whole footprint.
 const RAIL_PLANK_HEIGHT := 0.138
 const ZEBRA_HEIGHT := 0.012
+## Above this road height the 3D view paints no stripes.
+const ZEBRA_MAX_LIFT := 0.02
 ## White zebra bars along the road: repeated across the roadway and stepped
 ## along the driving direction when the footpath meets the road obliquely.
 const ZEBRA_STRIPE := 4.8
@@ -201,6 +203,7 @@ static func _road_crossings(world, paths: Array, width: float) -> Array:
 	var bounds_list := _path_bounds_list(world._roads.paths)
 	if bounds_list.is_empty(): return result
 	var road_ramps := _road_bridge_profiles(world, paths)
+	var supports := _road_supports(world, road_ramps)
 	for path_index in paths.size():
 		if result.size() >= MAX_ROAD_CROSSINGS: break
 		var points: PackedVector2Array = paths[path_index]
@@ -227,7 +230,7 @@ static func _road_crossings(world, paths: Array, width: float) -> Array:
 						if sine < MIN_SINE: continue
 						var shift: float = walk_axis.dot(road_axis) / across_walk if absf(across_walk) > 0.001 else 0.0
 						var offset: float = segment.start + segment.a.distance_to(hit)
-						if not _zebra_ok(world, segment.road, offset, hit, result, road_ramps): continue
+						if not _zebra_ok(world, segment.road, offset, hit, result, road_ramps, supports): continue
 						var length: float = network.curves[segment.road].get_baked_length()
 						var closed: bool = network.curves[segment.road].get_point_position(0).is_equal_approx(network.curves[segment.road].get_point_position(network.curves[segment.road].point_count - 1))
 						var half: float = width * 0.5 / maxf(sine, MIN_SINE)
@@ -239,7 +242,7 @@ static func _road_crossings(world, paths: Array, width: float) -> Array:
 
 
 static func _zebra_ok(world, road: int, offset: float, at: Vector2, found: Array,
-		road_ramps: Dictionary) -> bool:
+		road_ramps: Dictionary, supports = null) -> bool:
 	var roads = world._roads
 	# A forest track has no asphalt to paint; the same goes for a road raised
 	# onto a bridge over water.
@@ -256,12 +259,15 @@ static func _zebra_ok(world, road: int, offset: float, at: Vector2, found: Array
 		var gap := absf(offset - float(bridge.center))
 		if closed: gap = minf(gap, absf(length - gap))
 		if gap <= float(bridge.half) + float(bridge.ramp): return false
+	# Nor on a road lifted by a raised junction: 3D hides stripes above 0.02.
+	if supports == null: supports = _road_supports(world, road_ramps)
+	if _road_lift(world, road, offset, road_ramps, supports) > ZEBRA_MAX_LIFT: return false
 	# Junctions have their own paving and the child needs the crossing set back.
 	for junction in roads.network.junctions:
 		if junction.distance_to(at) < ROAD_JUNCTION_CLEAR: return false
 		# A junction on a stream deck or its ramp is raised; the road leaving it
 		# eases down over the longer stream ramp.
-		if junction.distance_to(at) < ROAD_JUNCTION_CLEAR + BridgeProfile.STREAM_ROAD_RAMP - BridgeProfile.ROAD_RAMP and _raised_junction(world, junction, road_ramps):
+		if junction.distance_to(at) < ROAD_JUNCTION_CLEAR + BridgeProfile.STREAM_ROAD_RAMP - BridgeProfile.ROAD_RAMP and _raised_junction(world, junction, road_ramps, supports):
 			return false
 	# A level crossing with gates is a road crossing already; a zebra there would
 	# paint over the gates and the rails. The 3D road stays raised for the
@@ -469,28 +475,93 @@ static func _feature_profile(surfaces: Dictionary, feature: Dictionary, crossing
 		"stream": profile.stream}
 
 
-## Whether a map point lies on the deck or ramp of a road bridge over a stream.
-## A junction raised by a stream deck: on the deck or its ramp, or one step
-## further, at a junction within a stream ramp of such a raised junction.
-static func _raised_junction(world, junction: Vector2, road_ramps: Dictionary) -> bool:
-	if _on_stream_road_deck(world, junction, road_ramps): return true
-	for other in world._roads.network.junctions:
-		if other == junction or other.distance_to(junction) > BridgeProfile.STREAM_ROAD_RAMP: continue
-		if _on_stream_road_deck(world, other, road_ramps): return true
-	return false
-
-
-static func _on_stream_road_deck(world, point: Vector2, road_ramps: Dictionary) -> bool:
-	for road in road_ramps:
+## A junction raised by a road deck over a stream or a lake, directly or
+## through a chain of raised junctions.
+static func _raised_junction(world, junction: Vector2, road_ramps: Dictionary, supports: Dictionary) -> bool:
+	for road in world._roads.network.curves.size():
 		var curve: Curve2D = world._roads.network.curves[road]
-		var offset := curve.get_closest_offset(point)
-		if curve.sample_baked(offset).distance_to(point) > 2.0: continue
-		for bridge in road_ramps[road]:
-			if not bool(bridge.get("stream", false)): continue
-			var gap := absf(offset - float(bridge.center))
-			if bool(bridge.closed): gap = minf(gap, absf(float(bridge.length) - gap))
-			if gap <= float(bridge.half) + float(bridge.ramp): return true
+		var offset := curve.get_closest_offset(junction)
+		if curve.sample_baked(offset).distance_to(junction) > 2.0: continue
+		if _road_lift(world, road, offset, road_ramps, supports) > ZEBRA_MAX_LIFT: return true
 	return false
+
+
+## The road height of the 3D profile: its own decks and the raised junctions.
+## Level crossings only lower it, and a zebra keeps off them anyway.
+static func _road_lift(world, road: int, offset: float, road_ramps: Dictionary, supports: Dictionary) -> float:
+	var spans: Array = road_ramps.get(road, [])
+	var raised: Array = supports.get(road, [])
+	if spans.is_empty() and raised.is_empty(): return 0.0
+	var curve: Curve2D = world._roads.network.curves[road]
+	var length := curve.get_baked_length()
+	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+	var height := BridgeProfile.span_height(spans, offset, length, closed)
+	for support in raised:
+		var gap := BridgeProfile._arc_distance(offset, support.offset, length, closed)
+		height = maxf(height, support.height * (1.0 - smoothstep(0, support.ramp, gap)))
+	return height
+
+
+## Heights a junction hands to every road through it, like the 3D build's
+## road supports: road -> [{"offset", "height", "ramp"}].
+static func _road_supports(world, road_ramps: Dictionary) -> Dictionary:
+	var supports: Dictionary = {}
+	if road_ramps.is_empty(): return supports
+	var network = world._roads.network
+	var links: Array = []
+	for node in network.nodes:
+		var first: Array = []
+		for port in node.ports:
+			var edge: Dictionary = network.edges[port.edge]
+			var here := [edge.road, edge.start if port.direction > 0 else edge.end]
+			if first.is_empty(): first = here
+			elif here[0] != first[0]: links.append([first, here])
+		if links.size() >= MAX_SUPPORT_LINKS: break
+	for iteration in 16:
+		var changed := false
+		for link in links:
+			var height := 0.0
+			var ramp := BridgeProfile.ROAD_RAMP
+			for end in link:
+				height = maxf(height, _road_lift(world, end[0], end[1], road_ramps, supports))
+				ramp = maxf(ramp, _support_ramp(world, end[0], end[1], road_ramps, supports))
+			if height < 0.001: continue
+			for end in link:
+				if not supports.has(end[0]): supports[end[0]] = []
+				var found := false
+				for support in supports[end[0]]:
+					if absf(support.offset - end[1]) > 0.1: continue
+					if height > support.height + 0.0001:
+						support.height = height
+						changed = true
+					if ramp > support.ramp + 0.01:
+						support.ramp = ramp
+						changed = true
+					found = true
+					break
+				if not found:
+					supports[end[0]].append({"offset": end[1], "height": height, "ramp": ramp})
+					changed = true
+		if not changed: break
+	return supports
+
+
+## A junction raised by a stream deck eases down at that deck's gentle slope.
+static func _support_ramp(world, road: int, offset: float, road_ramps: Dictionary, supports: Dictionary) -> float:
+	var curve: Curve2D = world._roads.network.curves[road]
+	var length := curve.get_baked_length()
+	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+	for span in road_ramps.get(road, []):
+		if not bool(span.get("stream", false)): continue
+		var delta: float = offset - float(span.center)
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		var before := delta < 0.0
+		if absf(delta) <= float(span.half) + BridgeProfile.side_ramp(span, before) or BridgeProfile.flat_end(span, before, length, closed):
+			return BridgeProfile.STREAM_ROAD_RAMP
+	for support in supports.get(road, []):
+		if support.ramp > BridgeProfile.ROAD_RAMP and BridgeProfile._arc_distance(offset, support.offset, length, closed) < support.ramp:
+			return support.ramp
+	return BridgeProfile.ROAD_RAMP
 
 
 ## The zebra and rail ramp decisions use the same water profiles as the 3D road.

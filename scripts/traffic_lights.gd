@@ -300,7 +300,10 @@ static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {})
 			var placed := _post_at(network, id, i)
 			var frame: Transform2D = placed.frame
 			var outward: Vector2 = frame.x.normalized() * ports[i].direction
-			result.append({"id": result.size(), "node": id, "arm": i, "group": info.arm_group[i], "kind": "vehicle", "position": placed.position, "facing": outward, "junction": network.nodes[id].position})
+			var edge: Dictionary = network.edges[ports[i].edge]
+			var at: float = edge.start + placed.along if ports[i].direction > 0 else edge.end - placed.along
+			result.append({"id": result.size(), "node": id, "arm": i, "group": info.arm_group[i], "kind": "vehicle", "position": placed.position, "facing": outward, "junction": network.nodes[id].position,
+				"edge": ports[i].edge, "direction": ports[i].direction, "road": edge.road, "offset": at, "along": placed.along, "side": SIDE})
 	var by_crossing: Dictionary = ped_links.get("by_crossing", {}) if not ped_links.is_empty() else {}
 	if not by_crossing.is_empty():
 		var ordered: Array = []
@@ -317,9 +320,19 @@ static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {})
 			axis = axis.normalized()
 			var across := axis.orthogonal()
 			var sign_offset := float(crossing.get("stop_half", crossing.get("half", 10.0))) + 4.0
+			# Each post stands beside its own road point, which may be higher or
+			# lower than the zebra's.
+			var road := int(crossing.get("road", -1))
+			var offset := float(crossing.get("offset", 0.0)) + sign_offset
+			if road >= 0 and road < network.curves.size():
+				var curve: Curve2D = network.curves[road]
+				var length := curve.get_baked_length()
+				var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+				offset = fposmod(offset, length) if closed else clampf(offset, 0.0, length)
 			for side_sign in [1.0, -1.0]:
 				var pos: Vector2 = crossing.point + across * PED_SIDE * side_sign + axis * sign_offset
-				result.append({"id": result.size(), "node": entry.node, "arm": entry.arm, "group": int(link.get("group", -1)), "crossing_index": entry.crossing_index, "kind": "pedestrian", "position": pos, "facing": -across * side_sign, "junction": network.nodes[entry.node].position})
+				result.append({"id": result.size(), "node": entry.node, "arm": entry.arm, "group": int(link.get("group", -1)), "crossing_index": entry.crossing_index, "kind": "pedestrian", "position": pos, "facing": -across * side_sign, "junction": network.nodes[entry.node].position,
+					"road": road, "offset": offset, "side": PED_SIDE})
 	return result
 
 

@@ -706,6 +706,7 @@ func _run() -> void:
 	await _canonical_road_save()
 	await _road_sign_save()
 	await _traffic_light_save()
+	await _bridge_post_save()
 	await _audio_config_checks()
 	await _audio_recovery_checks()
 	await _building_aids_config_checks()
@@ -888,6 +889,29 @@ func _road_sign_save() -> void:
 	many.road_signs = []
 	for i in Main.Roads.Signs.MAX_SIGNS + 1: many.road_signs.append({"at": [i, 0], "main": [[1, 0], [-1, 0]], "stop": false})
 	_check(not Store.validate(many), "The number of saved junction signs is bounded")
+
+
+## Signs and signals beside water and on a deck keep their records through
+## Save and Load, which derive the same post places again.
+func _bridge_post_save() -> void:
+	var path := _directory.path_join("bridge-posts.json")
+	await _fresh_world(path)
+	var roads = _world._roads
+	roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(500, 100), Vector2(500, 660)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 660)])])
+	roads.apply_sign(roads.Signs.junction_at(roads.network, Vector2(500, 360), 5), "stop")
+	roads.apply_traffic_light(roads.TrafficLights.junction_at(roads.network, Vector2(900, 360), 5))
+	var dry: Array = (_world.world_state.road_sign_marks + _world.world_state.traffic_light_marks).map(func(mark): return mark.position)
+	_world._streams.replace([PackedVector2Array([Vector2(534, 100), Vector2(534, 660)]), PackedVector2Array([Vector2(900, 100), Vector2(900, 660)])])
+	var signs: Array = roads.signs.duplicate(true)
+	var lights: Array = roads.traffic_lights.duplicate(true)
+	var sign_marks: Array = _world.world_state.road_sign_marks.duplicate(true)
+	var light_marks: Array = _world.world_state.traffic_light_marks.duplicate(true)
+	_check((sign_marks + light_marks).map(func(mark): return mark.position) != dry and light_marks.any(func(mark): return mark.on_bridge), "Water moves posts and carries a junction's signals on a deck")
+	_check(Store.save_world(path, Store.capture(_world)) == OK, "A world with controls beside water is written")
+	await _fresh_world(path)
+	_check(_same(_world._roads.signs, signs) and _same(_world._roads.traffic_lights, lights), "Loading keeps the sign and signal records beside water")
+	# Network indices of the loaded roads are the same, so every mark is too.
+	_check(_same(_world.world_state.road_sign_marks, sign_marks) and _same(_world.world_state.traffic_light_marks, light_marks), "Loading derives the same bridge-aware post places")
 
 
 ## Traffic lights survive saving and loading by junction place; worlds

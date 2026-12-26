@@ -4,6 +4,11 @@ extends RefCounted
 ## beyond SIGN_RANGE like the other small roadside details.
 const SCALE := 0.02
 const SignArt := preload("res://scripts/road_sign_art.gd")
+const PostMounts := preload("res://scripts/view3d/post_mounts.gd")
+## Behind the plate, where the post stands (local Z), and how much a post on a
+## deck is lifted so the plate clears the guard rail.
+const POST_Z := -DEPTH
+const DECK_RISE := 0.06
 ## Plate centre above the ground, plate radius, plate and post thickness.
 const HEIGHT := 0.4
 const RADIUS := 0.085
@@ -27,7 +32,9 @@ const CELL := 4.0
 ## Adds the signs of `marks` (road_signs.gd) under `parent`: one MultiMesh per
 ## kind and cell, sharing one mesh per kind and season. The meshes are cached;
 ## the few small batches are made again with the static scene.
-static func build(parent: Node3D, marks: Array, winter: bool, material: Material, cache: Dictionary) -> Array[MultiMeshInstance3D]:
+## With `infrastructure` the posts follow the road height onto bridges and
+## ramps; without it they stand on the flat ground.
+static func build(parent: Node3D, marks: Array, winter: bool, material: Material, cache: Dictionary, infrastructure = null) -> Array[MultiMeshInstance3D]:
 	var groups: Dictionary = {}
 	for mark in marks:
 		var key := [mark.kind, Vector2i((mark.position * SCALE / CELL).floor())]
@@ -45,7 +52,10 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.mesh = cache[mesh_key]
 		batch.instance_count = group.size()
-		for i in group.size(): batch.set_instance_transform(i, frame(group[i]))
+		for i in group.size():
+			var anchor := PostMounts.anchor(group[i], infrastructure)
+			var rise := DECK_RISE if anchor.mount == PostMounts.DECK else 0.0
+			batch.set_instance_transform(i, frame(group[i], anchor.y + rise))
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = batch
 		instance.material_override = material
@@ -54,14 +64,23 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 		instance.set_meta("road_signs", kind)
 		parent.add_child(instance)
 		result.append(instance)
+	var supports: Dictionary = {}
+	for mark in marks:
+		var anchor := PostMounts.anchor(mark, infrastructure)
+		if anchor.mount == PostMounts.GROUND: continue
+		var cell := Vector2i((mark.position * SCALE / CELL).floor())
+		PostMounts.add(supports, cell, mark, frame(mark, anchor.y), anchor.mount, POST_Z, DECK_RISE)
+	for instance in PostMounts.build(parent, supports, material, cache, SIGN_RANGE):
+		instance.set_meta("road_sign_supports", instance.get_meta("post_support"))
+		result.append(instance)
 	return result
 
 
 ## Stands at the mark; the plate's front (+Z) looks out along the arm.
-static func frame(mark: Dictionary) -> Transform3D:
+static func frame(mark: Dictionary, height := 0.0) -> Transform3D:
 	var facing := Vector3(mark.facing.x, 0.0, mark.facing.y).normalized()
 	var side := Vector3.UP.cross(facing).normalized()
-	return Transform3D(Basis(side, Vector3.UP, facing), Vector3(mark.position.x * SCALE, 0.0, mark.position.y * SCALE))
+	return Transform3D(Basis(side, Vector3.UP, facing), Vector3(mark.position.x * SCALE, height, mark.position.y * SCALE))
 
 
 static func mesh(kind: String, winter: bool) -> ArrayMesh:

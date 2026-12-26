@@ -131,6 +131,9 @@ func _run() -> void:
 	_group_begin("_traffic_light_lod_checks")
 	await _traffic_light_lod_checks()
 	_group_end()
+	_group_begin("_bridge_post_view_checks")
+	await _bridge_post_view_checks()
+	_group_end()
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
 	_group_end()
@@ -848,6 +851,148 @@ func _traffic_light_lod_checks() -> void:
 	_world._set_season(saved_season)
 	_world._traffic.set_process(true)
 	await process_frame
+
+
+## 3D posts on bridges and ramps: road height, deck brackets, footings into
+## the banks, boxes that hold them, four seasons, and no zebra on a lifted road.
+## Uses its own world.
+func _bridge_post_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var state = _world.world_state
+	var mounts := preload("res://scripts/view3d/post_mounts.gd")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	var cross := func(at: Vector2) -> int: return TrafficLights.junction_at(_world._roads.network, at, 12.0)
+	var supports := func(shown: Node, meta: String, kind: String) -> int:
+		var total := 0
+		for instance in shown.static_root.find_children("*", "MultiMeshInstance3D", true, false):
+			if instance.has_meta(meta) and instance.get_meta(meta) == kind: total += instance.multimesh.instance_count
+		return total
+	# A flat crossroads pays nothing extra.
+	_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1140, 360)]), PackedVector2Array([Vector2(640, 100), Vector2(640, 660)])])
+	_world._roads.apply_traffic_light(cross.call(Vector2(640, 360)))
+	await view.rebuild(state)
+	var flat_boxes: bool = view._traffic_light_rig.cells.all(func(cell): return cell.nodes.all(func(node): return node.custom_aabb.position.y == 0.0 and node.custom_aabb.size.y == 1.0))
+	_check(supports.call(view, "traffic_lights_supports", "bracket") == 0 and supports.call(view, "traffic_lights_supports", "footing") == 0 and flat_boxes, "Signals on flat ground stand as before, with no supports")
+	# A stream bridge with a junction on its ramp, and a junction on a lake deck.
+	for layout in ["stream", "lake"]:
+		_world = await TestSupport.fresh_world(self, _world)
+		_world._traffic.set_process(false)
+		state = _world.world_state
+		view = WorldView.new()
+		view.model_lod_enabled = true
+		_world.add_child(view)
+		var center := Vector2(700, 360)
+		if layout == "stream":
+			_world._streams.replace([PackedVector2Array([Vector2(760, 0), Vector2(760, 720)])])
+			_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([center, center + Vector2(0, 300)])])
+		else:
+			center = Vector2(690, 360)
+			_world._streams.lakes = [PackedVector2Array([Vector2(520, 270), Vector2(640, 270), Vector2(640, 450), Vector2(520, 450)])]
+			_world._streams.refresh()
+			_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(690, 160), Vector2(690, 660)])])
+		_world._roads.apply_traffic_light(cross.call(center))
+		await view.rebuild(state)
+		view.sync()
+		var heights: Array = []
+		var decks := 0
+		var ramps := 0
+		for mark in state.traffic_light_marks:
+			var anchor: Dictionary = mounts.anchor(mark, view.infrastructure)
+			heights.append(anchor.y)
+			if anchor.mount == mounts.DECK: decks += 1
+			elif anchor.mount == mounts.RAMP: ramps += 1
+		_check(decks > 0 and ramps > 0 and heights.all(func(y): return y > 0.02), "%s junction: posts stand at road height on the deck (%d) and the ramps (%d)" % [layout, decks, ramps])
+		var entries: Array = view._traffic_light_rig.entries
+		var seated: bool = entries.size() == state.traffic_light_marks.size()
+		for entry in entries:
+			var base: float = entry.xforms[0].origin.y - 0.69
+			seated = seated and heights.any(func(y): return absf(y - base) < 0.001)
+		_check(seated, "%s junction: the live lenses rise with their posts" % layout)
+		_check(supports.call(view, "traffic_lights_supports", "bracket") == decks and supports.call(view, "traffic_lights_supports", "footing") == ramps, "%s junction: one bracket per deck post and one footing per ramp post" % layout)
+		var held := true
+		for mark in state.traffic_light_marks:
+			var anchor: Dictionary = mounts.anchor(mark, view.infrastructure)
+			var groups: Dictionary = {}
+			mounts.add(groups, Vector2i.ZERO, mark, preload("res://scripts/view3d/traffic_light_models.gd").frame(mark, anchor.y), anchor.mount, -0.018, 0.0)
+			for key in groups:
+				var box: AABB = groups[key][0] * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+				if anchor.mount == mounts.DECK: held = held and box.position.y >= anchor.y - 0.13 and box.end.y <= anchor.y + 0.001
+				else: held = held and absf(box.position.y + 0.02) < 0.001 and absf(box.end.y - anchor.y) < 0.001
+		_check(held, "%s junction: brackets stay within the deck beam and footings reach into the ground" % layout)
+		var boxes := true
+		for cell_rig in view._traffic_light_rig.cells:
+			for node in cell_rig.nodes:
+				var bounds: AABB = node.custom_aabb
+				for entry in cell_rig.entries:
+					for xform in entry.xforms: boxes = boxes and bounds.has_point(xform.origin)
+		_check(boxes and view._traffic_light_rig.cells.any(func(cell): return cell.nodes.any(func(node): return node.custom_aabb.end.y >= heights.min() + 0.8)), "%s junction: the culling boxes grow with the raised posts" % layout)
+		_world._roads.apply_traffic_light(cross.call(center), true)
+		_world._roads.apply_sign(cross.call(center), "stop")
+		var sign_vertices: Array = []
+		for season in ["spring", "summer", "autumn", "winter"]:
+			_world._set_season(season)
+			await view.rebuild(state)
+			var on_deck := 0
+			var on_ramp := 0
+			for mark in state.road_sign_marks:
+				var mount: int = mounts.anchor(mark, view.infrastructure).mount
+				if mount == mounts.DECK: on_deck += 1
+				elif mount == mounts.RAMP: on_ramp += 1
+			# A deck sign has a bracket and a short riser that lifts its plate over the rail.
+			_check(on_deck > 0 and on_ramp > 0 and supports.call(view, "road_sign_supports", "bracket") == on_deck * 2 and supports.call(view, "road_sign_supports", "footing") == on_ramp, "%s junction in %s: raised signs keep their supports" % [layout, season])
+			sign_vertices.append(_tl_mesh_vertices(view._sign_meshes["stop/%s" % (season == "winter")]))
+		_check(sign_vertices[3] > sign_vertices[1], "%s junction: the winter sign keeps its snow cap" % layout)
+		_world._set_season("summer")
+		view.queue_free()
+	await _bridge_zebra_checks()
+	_world = await TestSupport.fresh_world(self, _world)
+
+
+## A chain of junctions raised from a stream deck lifts the road beyond the
+## junction clearance: no zebra there, so no pedestrian signal on stripes the
+## 3D view would not paint. Each pedestrian post has its own road point.
+func _bridge_zebra_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var state = _world.world_state
+	var x := 500.0
+	_world._streams.replace([PackedVector2Array([Vector2(x, 0), Vector2(x, 330)]), PackedVector2Array([Vector2(x, 330), Vector2(x, 720)])])
+	var roads: Array = [PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)])]
+	for i in 3: roads.append(PackedVector2Array([Vector2(x + 60 * i, 360), Vector2(x + 60 * i, 660)]))
+	_world._roads.replace(roads)
+	var node := TrafficLights.junction_at(_world._roads.network, Vector2(x + 120, 360), 12.0)
+	_world._roads.apply_traffic_light(node)
+	var lifted_x := x + 120.0 + 76.0
+	var walks: Array = []
+	for at in [lifted_x, lifted_x + 90.0]: walks.append(PackedVector2Array([Vector2(at, 280), Vector2(at, 440)]))
+	_world._walkways.replace([walks[0]])
+	var view := WorldView.new()
+	_world.add_child(view)
+	await view.rebuild(state)
+	var lift: float = view.infrastructure.road_height(0, lifted_x - 140.0)
+	_check(lift > 0.02 and state.walkway_road_crossings.is_empty() and state.traffic_light_marks.all(func(mark): return mark.kind == "vehicle"),
+		"A road lifted by the junction chain (%.3f) gets no zebra and no pedestrian signal" % lift)
+	_world._walkways.replace(walks)
+	await view.rebuild(state)
+	_check(not state.walkway_road_crossings.is_empty() and state.walkway_road_crossings.all(func(crossing): return view.infrastructure.road_height(crossing.road, crossing.offset) <= 0.02),
+		"Every zebra lies on road the 3D view paints it on")
+	view.queue_free()
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	state = _world.world_state
+	_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(620, 100), Vector2(620, 660)])])
+	_world._roads.apply_traffic_light(TrafficLights.junction_at(_world._roads.network, Vector2(620, 360), 12.0))
+	_world._walkways.replace([PackedVector2Array([Vector2(700, 280), Vector2(700, 440)])])
+	var posts: Array = state.traffic_light_marks.filter(func(mark): return mark.kind == "pedestrian")
+	var own := posts.size() == 2
+	for mark in posts:
+		var crossing: Dictionary = state.walkway_road_crossings[mark.crossing_index]
+		var curve: Curve2D = _world._roads.network.curves[mark.road]
+		own = own and mark.offset > crossing.offset + 5.0 and absf(curve.sample_baked(mark.offset).distance_to(mark.position) - 33.0) < 0.5
+	_check(own, "Each pedestrian post stands at its own road offset beside the zebra")
 
 
 ## A post standing right on a cell edge reaches into the next cell: the

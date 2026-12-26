@@ -14,6 +14,7 @@ const Signs := preload("res://scripts/road_signs.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const SignArt := preload("res://scripts/road_sign_art.gd")
 const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
+const ControlPosts := preload("res://scripts/control_posts.gd")
 const MAX_PATHS := 256
 const MAX_POINTS := 4096
 const MAX_TOTAL_POINTS := 32768
@@ -98,6 +99,11 @@ var signs: Array:
 var sign_nodes: Dictionary = {}
 ## Junctions that can take a sign are lit while the sign tool is chosen.
 var signs_shown := false
+## Why the last sign tap was refused: "" or "no_room".
+var sign_rejection := ""
+## Above zero while a network or bridge rebuild is under way: the post marks are
+## then built once, after it.
+var _marks_held := 0
 ## Saved junction traffic lights (see traffic_lights.gd) and their resolved
 ## junctions in the current network. Rebuilt with the network.
 var traffic_lights: Array:
@@ -243,8 +249,11 @@ func prepare_network() -> void:
 		_art_cache = null
 	# A preview stroke only changes the junctions for a moment: its signs are
 	# matched, but none is dropped until the road is really built or erased.
+	_marks_held += 1
 	resolve_signs(preview.is_empty() or not preview_valid)
 	resolve_traffic_lights(preview.is_empty() or not preview_valid)
+	_marks_held -= 1
+	rebuild_control_marks()
 	if previous != paths and world._traffic != null:
 		world._traffic.remap_geometry(previous)
 	_collect_free_ends()
@@ -259,7 +268,35 @@ func resolve_signs(commit := true) -> void:
 	var found := Signs.resolve(network, signs)
 	sign_nodes = found.nodes
 	if commit and found.records != signs: signs = found.records
-	model.road_sign_marks = Signs.marks(network, sign_nodes)
+	rebuild_control_marks()
+
+
+## Where the posts stand, derived from the resolved junctions, the road and
+## rail bridges and the water. Runs after those are rebuilt; drawing only reads
+## the result.
+func rebuild_control_marks() -> void:
+	if _marks_held > 0: return
+	if sign_nodes.is_empty() and signal_nodes.is_empty() and model.road_sign_marks.is_empty() and model.traffic_light_marks.is_empty():
+		_recompute_preview_marks()
+		return
+	var context := ControlPosts.context(world)
+	model.road_sign_marks = ControlPosts.place(context, network, Signs.marks(network, sign_nodes))
+	model.traffic_light_marks = ControlPosts.place(context, network, TrafficLights.marks(network, signal_nodes, {"by_crossing": ped_signal_by_crossing}))
+	_recompute_preview_marks()
+	queue_redraw()
+	refresh_signal_visuals()
+
+
+## Whether a new sign or signal at `node` has room for every post. Only a
+## junction on a bridge deck can run out of it; saved ones are never dropped.
+func _control_room(node: int, signals: bool) -> bool:
+	var context := ControlPosts.context(world)
+	if not ControlPosts.deck_junction(context, network, node): return true
+	var marks: Array
+	if signals: marks = TrafficLights.marks(network, TrafficLights.resolve(network, [TrafficLights.record(network, node)]).nodes)
+	else: marks = Signs.marks(network, {node: {"main": Signs.pairs(Signs.arms(network, node))[0], "stop": false}})
+	var others: Array = (model.road_sign_marks + model.traffic_light_marks).filter(func(mark): return mark.node != node)
+	return ControlPosts.place(context, network, marks, others).all(func(mark): return mark.clear)
 
 
 ## Matches the saved traffic lights to the junctions of the network. `commit`
@@ -281,11 +318,12 @@ func resolve_traffic_lights(commit := true) -> void:
 	var found := TrafficLights.resolve(network, traffic_lights)
 	signal_nodes = found.nodes
 	if commit and found.records != traffic_lights: traffic_lights = found.records
-	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes)
-	if traffic_light_preview_node >= 0: _recompute_preview_marks()
+	_marks_held += 1
 	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
-	refresh_signal_visuals()
 	refresh_pedestrian_signals(commit)
+	_marks_held -= 1
+	rebuild_control_marks()
+	refresh_signal_visuals()
 
 
 ## Re-links the existing zebras to the signalized junctions and rebuilds
@@ -300,7 +338,7 @@ func refresh_pedestrian_signals(commit := true) -> void:
 		ped_links = TrafficLights.attach_pedestrian_crossings(network, signal_nodes, world._walkways.pedestrian_crossings.roads)
 	ped_signal_by_crossing = ped_links.get("by_crossing", {})
 	ped_signal_by_node = ped_links.get("by_node", {})
-	model.traffic_light_marks = TrafficLights.marks(network, signal_nodes, ped_links)
+	rebuild_control_marks()
 	if world != null and world._traffic != null: world._traffic.sync_signals(commit)
 	refresh_signal_visuals()
 
@@ -328,7 +366,9 @@ func _recompute_preview_marks() -> void:
 	if signal_nodes.has(node): return
 	if not TrafficLights.validate_junction(network, node).valid: return
 	var found := TrafficLights.resolve(network, [TrafficLights.record(network, node)])
-	traffic_light_preview_marks = TrafficLights.marks(network, found.nodes)
+	# Placing replaces the junction's signs, so they do not take any spot.
+	var others: Array = (model.road_sign_marks + model.traffic_light_marks).filter(func(mark): return mark.node != node)
+	traffic_light_preview_marks = ControlPosts.place(ControlPosts.context(world), network, TrafficLights.marks(network, found.nodes), others)
 
 
 ## A brief rejection pulse at `at`; `_process` runs only while it fades.
@@ -406,6 +446,7 @@ func apply_traffic_light(node: int, erase := false) -> Dictionary:
 	if not check.valid: return {"changed": false, "reason": check.reason}
 	if signal_nodes.has(node): return {"changed": false, "reason": "already_present"}
 	if traffic_lights.size() >= TrafficLights.MAX_TRAFFIC_LIGHTS: return {"changed": false, "reason": "limit"}
+	if not _control_room(node, true): return {"changed": false, "reason": "no_room"}
 	var next := traffic_lights.duplicate(true)
 	next.append(TrafficLights.record(network, node))
 	traffic_lights = next
@@ -423,12 +464,16 @@ func apply_traffic_light(node: int, erase := false) -> Dictionary:
 
 ## A tap of the sign tool at a junction node. Returns whether anything changed.
 func apply_sign(node: int, kind: String) -> bool:
+	sign_rejection = ""
 	if node < 0 or node >= network.nodes.size() or network.nodes[node].ports.size() < 3: return false
 	var next := signs.duplicate(true)
 	var current = sign_nodes.get(node)
 	# Validate before mutating anything: a rejected placement at the sign
 	# limit must not erase the traffic lights of this junction either.
 	if current == null and kind in ["main", "stop"] and next.size() >= Signs.MAX_SIGNS: return false
+	if current == null and kind in ["main", "stop"] and not _control_room(node, false):
+		sign_rejection = "no_room"
+		return false
 	# Priority signs and traffic lights never coexist at a junction: placing
 	# (or erasing with the sign eraser) removes the signals there.
 	var removed_signal := false
@@ -464,6 +509,7 @@ func apply_sign(node: int, kind: String) -> bool:
 
 func refresh(rebuild_network := true, refresh_walkways := true, road_preview := false) -> void:
 	if not road_preview: _preview_bridge_cache.clear()
+	_marks_held += 1
 	if rebuild_network: prepare_network()
 	_rebuild_bridges(road_preview and rebuild_network)
 	_rebuild_crossings()
@@ -476,6 +522,9 @@ func refresh(rebuild_network := true, refresh_walkways := true, road_preview := 
 	# stroke is not worth a full crossing rebuild on every finger move.
 	if refresh_walkways and world._walkways != null: world._walkways.refresh_crossings()
 	_signal_commit = true
+	# Water and rail bridges move posts even when the road network stays.
+	_marks_held -= 1
+	rebuild_control_marks()
 	queue_redraw()
 
 

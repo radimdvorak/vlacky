@@ -142,7 +142,8 @@ static func _best_pair(axes: PackedVector2Array, main) -> Dictionary:
 
 
 ## Where each sign of the resolved junctions stands: {"position", "facing" (out
-## along its arm, towards the approaching driver), "kind": main/yield/stop, "junction"}.
+## along its arm, towards the approaching driver), "kind": main/yield/stop, "junction"}
+## and its anchor on the road, which control_posts.gd may move near bridges.
 static func marks(network, nodes: Dictionary) -> Array:
 	var result: Array = []
 	var ids: Array = nodes.keys()
@@ -160,5 +161,6 @@ static func marks(network, nodes: Dictionary) -> Array:
 			# The approaching driver heads against `outward`; its right side:
 			var right := Vector2(outward.y, -outward.x)
 			var kind := "main" if i in sign.main else ("stop" if sign.stop else "yield")
-			result.append({"position": frame.origin + right * SIDE, "facing": outward, "kind": kind, "junction": network.nodes[id].position})
+			result.append({"position": frame.origin + right * SIDE, "facing": outward, "kind": kind, "junction": network.nodes[id].position,
+				"node": id, "arm": i, "edge": port.edge, "direction": port.direction, "road": edge.road, "offset": at, "along": along, "side": SIDE})
 	return result

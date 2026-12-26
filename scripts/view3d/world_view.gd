@@ -893,9 +893,9 @@ func rebuild(state: State, cold := false) -> void:
 	await infrastructure.build()
 	await _phase("infrastructure")
 	_road_markings(geometry)
-	if not geometry.road_sign_marks.is_empty(): SignModels.build(static_root, geometry.road_sign_marks, geometry.season == "winter", vertex_material(), _sign_meshes)
+	if not geometry.road_sign_marks.is_empty(): SignModels.build(static_root, geometry.road_sign_marks, geometry.season == "winter", vertex_material(), _sign_meshes, infrastructure)
 	if not geometry.traffic_light_marks.is_empty():
-		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled)
+		_traffic_light_rig = TrafficLightModels.build(static_root, geometry.traffic_light_marks, geometry.season == "winter", vertex_material(), _traffic_light_meshes, model_lod_enabled, infrastructure)
 		_sync_traffic_lights(true)
 	_sync_crate_wishes(true)
 	await _phase("markings")
@@ -1024,7 +1024,7 @@ func _walkway_crossing_surfaces(geometry: State.Geometry) -> void:
 		var at: float = clampf(crossing.offset, 0.0, curve.get_baked_length())
 		var lift: float = infrastructure.road_height(road, at)
 		# Only flat asphalt carries a zebra; a raised bridge deck does not.
-		if lift > 0.02: continue
+		if lift > Walkways.Crossings.ZEBRA_MAX_LIFT: continue
 		var frame := curve.sample_baked_with_rotation(at)
 		var axis := frame.x.normalized()
 		var normal := axis.orthogonal()

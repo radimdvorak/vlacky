@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Semafory a značky na silničních mostech a jejich nájezdech teď stojí ve výšce silnice: netopí se ve vodě ani se neztrácejí v náspu a na mostě je drží konzola vedle zábradlí. U vody a železničního mostu si sloupek popojede na lepší místo; kde na mostě žádné není, hra to napíše.
+- Na zvednuté silnici u mostu už nevznikne přechod pro chodce, který by ve 3D nebyl vidět.
 - Okna Aktualizace, Zvuk a Hlášení chyb se teď správně zobrazí i po otevření z 3D pohledu (dřív zůstala neviditelná a nešlo hru ovládat).
 
 ## [0.52.0] – 2026-12-26

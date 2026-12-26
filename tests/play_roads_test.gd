@@ -17,7 +17,7 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
 		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
@@ -3380,6 +3380,192 @@ func _traffic_light_editing() -> void:
 	_check(_world._roads.traffic_lights.is_empty() and _world.world_state.traffic_light_marks.is_empty(), "A new world has no traffic lights")
 	_world._undo_last_track()
 	_check(_world._roads.traffic_lights.size() == 1, "Undo of the new world returns the traffic lights")
+
+
+## Where every sign and signal post of the world stands, as comparable values.
+func _post_spots() -> Array:
+	return (_world.world_state.road_sign_marks + _world.world_state.traffic_light_marks).map(func(mark): return [mark.kind, mark.position, mark.road, mark.offset, mark.side, mark.on_bridge])
+
+
+## Distance of the nearest post to the deck centre line of any rail bridge.
+func _post_rail_gap() -> float:
+	var best := INF
+	for bridge in _world._features.filter(func(feature): return feature.kind == "bridge") + _world._streams.bridges:
+		var track = bridge.attached_track
+		for mark in _world.world_state.road_sign_marks + _world.world_state.traffic_light_marks:
+			var at: float = track.curve.get_closest_offset(track.to_local(mark.position))
+			if absf(at - bridge.dock_offset) > bridge.half_length: continue
+			best = minf(best, mark.position.distance_to(track.to_global(track.curve.sample_baked(at))))
+	return best
+
+
+func _post_track(from: Vector2, to: Vector2):
+	var track := Main.Track.new()
+	var curve := Curve2D.new()
+	curve.add_point(from)
+	curve.add_point(to)
+	track.use_curve(curve, false)
+	_world._track_layer.add_child(track)
+	_world._tracks.append(track)
+	return track
+
+
+## Posts slide clear of manual and stream-made rail bridges near a junction;
+## the records and the rail piers stay as they were.
+func _bridge_post_rail() -> void:
+	const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
+	var center := Vector2(640, 360)
+	for stream_made in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		var node := _tl_crossroads(center)
+		_world._roads.apply_sign(node, "main")
+		var usual := _post_spots()
+		var records: Array = _world._roads.signs.duplicate(true)
+		var track = _post_track(center + Vector2(72, -300), center + Vector2(72, 300))
+		if stream_made:
+			_world._streams.replace([PackedVector2Array([center + Vector2(52, -90), center + Vector2(200, -90)])])
+			_check(_world._streams.bridges.size() == 1 and _world._streams.bridges[0].attached_track == track, "A stream under the rail gives a stream-made rail bridge")
+		else:
+			var bridge := Main.RailFeature.new()
+			bridge.world = _world
+			bridge.kind = "bridge"
+			bridge.creates_water = false
+			bridge.attached_track = track
+			bridge.dock_offset = 260.0
+			bridge.half_length = 70.0
+			_world.add_child(bridge)
+			_world._features.append(bridge)
+			_world._streams.refresh()
+		var label := "stream-made" if stream_made else "manual"
+		_check(_post_spots() != usual and _post_rail_gap() >= 37.9, "Sign posts slide clear of the %s rail bridge (gap %.1f)" % [label, _post_rail_gap()])
+		_check(_world.world_state.road_sign_marks.all(func(mark): return mark.clear and mark.along <= 50.0 and mark.along >= 28.0), "Slid sign posts stay between the junction and their usual spot beside the %s rail bridge" % label)
+		_check(_world._roads.signs == records, "A %s rail bridge never changes the saved sign records" % label)
+		var state = _world.world_state
+		var key := Infrastructure._configure_key(state.read_geometry(), state.read_crossings())
+		_world._roads.apply_sign(node, "erase")
+		_check(Infrastructure._configure_key(state.read_geometry(), state.read_crossings()) == key, "Rail piers and heights do not depend on the signs beside a %s bridge" % label)
+
+
+## Water drawn over and removed around a signed and a signalized junction:
+## records stay, posts follow, and Undo/Redo and a cancelled preview are exact.
+func _bridge_post_water_edits() -> void:
+	for signals in [false, true]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		var center := Vector2(640, 360)
+		var node := _tl_crossroads(center)
+		if signals: _tl_signalize(node)
+		else: _world._roads.apply_sign(node, "stop")
+		var records: Array = (_world._roads.traffic_lights if signals else _world._roads.signs).duplicate(true)
+		var dry := _post_spots()
+		var label := "signalized" if signals else "signed"
+		var stroke := PackedVector2Array([center + Vector2(34, -200), center + Vector2(34, 200)])
+		_world._streams.set_preview(stroke)
+		var wet := _post_spots()
+		_check(wet != dry and (_world._roads.traffic_lights if signals else _world._roads.signs) == records, "A water preview moves the posts of the %s junction but not its record" % label)
+		_world._streams.set_preview(PackedVector2Array())
+		_check(_post_spots() == dry, "A cancelled water stroke restores the %s posts exactly" % label)
+		_world._history.clear()
+		_world._redo_stack.clear()
+		_world.record_object_history = true
+		_tool(Action.STREAM)
+		_stroke([stroke[0], stroke[0].lerp(stroke[1], 0.5), stroke[1]])
+		var built := _post_spots()
+		_check(_world._streams.paths.size() == 1 and built != dry and (_world._roads.traffic_lights if signals else _world._roads.signs) == records
+			and _world.world_state.road_sign_marks.size() + _world.world_state.traffic_light_marks.size() == 4, "A committed stream keeps every %s post and its record" % label)
+		_check((_world.world_state.road_sign_marks + _world.world_state.traffic_light_marks).all(func(mark): return mark.on_bridge or not _world._streams.near_water(mark.position)), "No %s post stands in the water without a deck" % label)
+		_world._undo_last_track()
+		_check(_world._streams.paths.is_empty() and _post_spots() == dry, "Undo of the stream restores the %s posts" % label)
+		_world._redo_last_action()
+		_check(_post_spots() == built, "Redo of the stream moves the %s posts again" % label)
+		if signals: _check(_world._traffic._signal_states.has(_tl_node_at(center)), "The live signal controller survives the water edits")
+
+
+## Distance from `point` to the body of a bus whose middle follows `pose`.
+func _bus_gap(point: Vector2, pose: Transform2D) -> float:
+	var local := pose.affine_inverse() * point
+	return Vector2(maxf(absf(local.x) - 29.0, 0.0), maxf(absf(local.y) - 13.25, 0.0)).length()
+
+
+## Junctions on a lake deck and on a stream ramp: every post is visible from
+## the stop line and no bus sweeping any turn touches it.
+func _bridge_post_clearance() -> void:
+	for layout in ["lake deck", "stream ramp"]:
+		for signals in [false, true]:
+			await _fresh()
+			_world._traffic.set_process(false)
+			var center := Vector2(650, 360)
+			if layout == "lake deck":
+				_world._streams.lakes = [PackedVector2Array([Vector2(540, 250), Vector2(760, 250), Vector2(760, 470), Vector2(540, 470)])]
+				_world._streams.refresh()
+				_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 660)])])
+			else:
+				center = Vector2(700, 360)
+				_world._streams.replace([PackedVector2Array([Vector2(760, 0), Vector2(760, 720)])])
+				_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([center, center + Vector2(0, 300)])])
+			var node := _tl_node_at(center)
+			if signals: _tl_signalize(node)
+			else: _world._roads.apply_sign(node, "stop")
+			_world._traffic.adopt_network()
+			var marks: Array = _world.world_state.traffic_light_marks if signals else _world.world_state.road_sign_marks
+			var ports: Array = _world._roads.network.nodes[node].ports
+			var label := "%s %s" % [layout, "signals" if signals else "signs"]
+			_check(marks.size() == ports.size() and marks.all(func(mark): return mark.clear) and marks.any(func(mark): return mark.on_bridge and mark.side == 33.0), "A new %s junction gets every post, deck posts just outside the guard rail" % label)
+			_check(marks.all(func(mark): return mark.along <= (maxf(_world._traffic.stop_line_trim(mark.edge, node) - 16.0, 36.0) if signals else 50.0) + 0.01), "Every %s post is visible from its stop line" % label)
+			var gap := INF
+			var car := Main.RoadCar.new()
+			car.kind = "bus"
+			car.world = _world
+			for incoming in ports:
+				var network = _world._roads.network
+				car.edge = incoming.edge
+				car.direction = -incoming.direction
+				car.road = network.edges[incoming.edge].road
+				var trim: float = _world._traffic.stop_line_trim(incoming.edge, node)
+				car.progress = network.edges[incoming.edge].length - trim
+				for outgoing in ports:
+					if outgoing == incoming: continue
+					var points: PackedVector2Array = _world._traffic._plan(car, node, trim, -1, 1.0, outgoing).points
+					for i in 41:
+						var t := i / 40.0
+						var at := points[0].bezier_interpolate(points[1], points[2], points[3], t)
+						var heading := points[0].bezier_derivative(points[1], points[2], points[3], clampf(t, 0.02, 0.98))
+						for mark in marks: gap = minf(gap, _bus_gap(mark.position, Transform2D(heading.angle(), at)))
+					# The straight lanes before and after the turn.
+					for s in range(0, 101, 4):
+						for lane in [network.sample_lane(incoming.edge, -incoming.direction, network.edges[incoming.edge].length - s), network.sample_lane(outgoing.edge, outgoing.direction, s)]:
+							for mark in marks: gap = minf(gap, _bus_gap(mark.position, Transform2D(lane.direction.angle(), lane.position)))
+			car.free()
+			# Half the post and its collar is just over 2 px.
+			_check(gap >= 3.0, "A bus on every turn keeps clear of the %s posts (%.1f px)" % [label, gap])
+
+
+## A junction on a deck with no room refuses new controls with a reason, while
+## saved ones stay with a visible fallback.
+func _bridge_post_room() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var center := Vector2(650, 360)
+	var fork: Array = [PackedVector2Array([Vector2(140, 360), Vector2(1140, 360)]), PackedVector2Array([center, center + Vector2.from_angle(-0.6) * 300.0])]
+	var lake := PackedVector2Array([Vector2(520, 200), Vector2(800, 200), Vector2(800, 440), Vector2(520, 440)])
+	_world._streams.lakes = [lake]
+	_world._streams.refresh()
+	_world._roads.replace(fork)
+	var node := _tl_node_at(center)
+	_check(not _world._roads.apply_sign(node, "main") and _world._roads.sign_rejection == "no_room" and _world._roads.signs.is_empty(), "A sharp fork on a deck refuses new signs for lack of room")
+	_tool(Action.SIGNS)
+	_tool(Action.SIGN_MAIN)
+	_tap_world(center)
+	_check(_world._toolbar._play_notice.visible and _world._roads.signs.is_empty(), "A tap there explains the refusal")
+	_world._streams.lakes = []
+	_world._streams.refresh()
+	_check(_world._roads.apply_sign(_tl_node_at(center), "main") and _world._roads.sign_rejection == "", "The same fork on dry ground takes signs")
+	var records: Array = _world._roads.signs.duplicate(true)
+	_world._streams.lakes = [lake]
+	_world._streams.refresh()
+	_check(_world._roads.signs == records and _world.world_state.road_sign_marks.size() == 3 and _world.world_state.road_sign_marks.any(func(mark): return not mark.clear), "Water under an existing signed fork keeps every post in a visible fallback")
+	_check(_world._roads.apply_sign(_tl_node_at(center), "stop") and _world._roads.signs.size() == 1, "Saved signs on a deck can still be edited")
 
 
 ## Stage B road-edit lifecycle: arms added or removed under a committed
