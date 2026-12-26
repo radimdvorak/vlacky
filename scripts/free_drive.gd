@@ -17,7 +17,8 @@ const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const MAX_FORWARD_SPEED := 110.0
 const MAX_REVERSE_SPEED := 26.0
 const MEADOW_SPEED_FACTOR := 0.80
-const MIN_THROTTLE_SHARE := 0.50
+const MIN_THROTTLE_SHARE := 0.22
+const THROTTLE_CURVE := 1.35
 const ROAD_EDGE_HYSTERESIS := 2.0
 const SURFACE_BLEND_RATE := 2.4
 const MAX_SUBSTEP := 1.5
@@ -598,7 +599,7 @@ func _step_speed(delta: float) -> void:
 		drive_speed = move_toward(drive_speed, 0.0, BRAKE_DECEL * delta)
 	elif gas_held:
 		_reverse_armed = false
-		var share := lerpf(MIN_THROTTLE_SHARE, 1.0, clampf(gas_throttle, 0.0, 1.0))
+		var share := throttle_share(gas_throttle)
 		var target := MAX_FORWARD_SPEED * _speed_factor * share
 		if car.kind == RoadKind.TRUCK: target *= RoadKind.TRUCK_SPEED / car.MAX_SPEED
 		var rate := ACCEL if drive_speed < target else THROTTLE_DECEL
@@ -619,6 +620,12 @@ func _step_speed(delta: float) -> void:
 		if absf(drive_speed) <= STOPPED_EPSILON:
 			drive_speed = 0.0
 			_reverse_armed = true
+
+
+## Bottom of Gas still creeps (never zero), top reaches full speed; the
+## curve spreads the gentle crawl over the lower part of the pedal.
+static func throttle_share(value: float) -> float:
+	return lerpf(MIN_THROTTLE_SHARE, 1.0, pow(clampf(value, 0.0, 1.0), THROTTLE_CURVE))
 
 
 ## Central dead-zone plus the progressive curve: full lock still reaches 1.

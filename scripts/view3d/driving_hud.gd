@@ -17,7 +17,10 @@ const Icons := preload("res://scripts/ui/icons.gd")
 const FreeDrive := preload("res://scripts/free_drive.gd")
 const GAS_END_PADDING := 0.12
 ## The fill never shrinks below this share: a held pedal always shows it.
-const GAS_FILL_MIN := 0.30
+const GAS_FILL_MIN := 0.20
+## How long a released wheel distinctly remembers its lock while a small
+## hand re-grips for another hold, before the usual spring-back resumes.
+const REGRIP_HOLD_SECONDS := 0.16
 ## Gentle throttle to full throttle: meadow green to warm lime gold.
 const GAS_FILL_LOW := Color("8cc063")
 const GAS_FILL_HIGH := Color("e3dc4c")
@@ -49,6 +52,9 @@ var pips_rect := Rect2()
 
 var _scale := 1.0
 var _safe_bottom := 0.0
+## Extra fingers rejected by an already-owned control: their whole
+## press-drag-release cycle is swallowed here instead of leaking on.
+var _swallowed_pointers: Dictionary = {}
 var _wheel_pointer := -2
 var _gas_pointer := -2
 var _pointer_throttle := 1.0
@@ -59,6 +65,7 @@ var _key_brake := false
 var _key_space := false
 var _key_left := false
 var _key_right := false
+var _regrip_grace := 0.0
 var _horn_candidate := false
 var _horn_start := Vector2.ZERO
 var _horn_press_msec := 0
@@ -205,25 +212,27 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	var usable_h := viewport_size.y - _safe_bottom
 	var margin := 16.0 * _scale
 	var gap := 12.0 * _scale
+	var pedal_gap := 16.0 * _scale
+	var exit_gap := 18.0 * _scale
 	var bottom := viewport_size.y - _safe_bottom - margin
 	var gas_w := 78.0 * _scale
 	var gas_h := minf(150.0 * _scale, usable_h * 0.55)
 	var brake_w := 70.0 * _scale
 	var brake_h := minf(118.0 * _scale, usable_h * 0.45)
 	gas_rect = Rect2(viewport_size.x - margin - gas_w, bottom - gas_h, gas_w, gas_h)
-	brake_rect = Rect2(gas_rect.position.x - gap - brake_w, bottom - brake_h, brake_w, brake_h)
+	brake_rect = Rect2(gas_rect.position.x - pedal_gap - brake_w, bottom - brake_h, brake_w, brake_h)
 	var exit_size := Vector2(70.0, 52.0) * _scale
 	var wheel_space := brake_rect.position.x - margin - gap
 	var diameter := minf(clampf(usable_h * 0.36, 148.0 * _scale, 212.0 * _scale), wheel_space)
-	var exit_beside := diameter + gap + exit_size.x <= wheel_space
+	var exit_beside := diameter + exit_gap + exit_size.x <= wheel_space
 	if not exit_beside:
-		diameter = minf(diameter, bottom - margin - gap - exit_size.y)
+		diameter = minf(diameter, bottom - margin - exit_gap - exit_size.y)
 	var center := Vector2(margin + diameter * 0.5, bottom - diameter * 0.5)
 	wheel_rect = Rect2(center - Vector2.ONE * diameter * 0.5, Vector2.ONE * diameter)
 	if exit_beside:
-		exit_rect = Rect2(Vector2(wheel_rect.end.x + gap, center.y + diameter * 0.16 - exit_size.y * 0.5), exit_size)
+		exit_rect = Rect2(Vector2(wheel_rect.end.x + exit_gap, center.y + diameter * 0.16 - exit_size.y * 0.5), exit_size)
 	else:
-		exit_rect = Rect2(Vector2(margin, wheel_rect.position.y - gap - exit_size.y), exit_size)
+		exit_rect = Rect2(Vector2(margin, wheel_rect.position.y - exit_gap - exit_size.y), exit_size)
 	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, bottom - 14.0 * _scale, 96.0 * _scale, 20.0 * _scale)
 	if pips_rect.intersects(wheel_rect) or pips_rect.intersects(exit_rect) or pips_rect.intersects(brake_rect) or pips_rect.intersects(gas_rect):
 		pips_rect.position = Vector2(gas_rect.end.x - pips_rect.size.x, gas_rect.position.y - gap - pips_rect.size.y)
@@ -297,11 +306,16 @@ func cancel_all() -> void:
 	_key_space = false
 	_key_left = false
 	_key_right = false
+	_regrip_grace = 0.0
 	_horn_candidate = false
 	_suspended = false
 	if _hub != null: _hub.scale = Vector2.ONE
 	_sync_inputs()
 	if not driving_active:
+		# Rejected fingers stay tracked while the drive continues, so a
+		# still-held extra finger cannot leak after a mid-drive cancel;
+		# leaving Free Drive ends their cycle for good.
+		_swallowed_pointers.clear()
 		steer_value = 0.0
 		_apply_wheel_rotation()
 
@@ -310,9 +324,11 @@ func cancel_all() -> void:
 ## OS reused the index): the control reads as released, no horn or exit
 ## fires, and every other finger keeps its claim.
 func clear_pointer(pointer: int) -> void:
+	_swallowed_pointers.erase(pointer)
 	var had := false
 	if _wheel_pointer == pointer:
 		_wheel_pointer = -2
+		_regrip_grace = 0.0
 		_horn_candidate = false
 		_suspended = false
 		if _hub != null: _hub.scale = Vector2.ONE
@@ -349,13 +365,50 @@ func set_dark(value: bool) -> void:
 	if _gas_fill != null: _update_gas_indicator()
 
 
+## Pedal touches forgive a near miss, but the slop keeps a neutral dead
+## gap at the midpoint to the neighbouring pedal (and clearance below the
+## Door button), so no pedal can ever steal another control's touch.
+func _gas_hit_rect() -> Rect2:
+	var rect := gas_rect.grow(6.0 * _scale)
+	if brake_rect.size.x > 0.0 and gas_rect.size.x > 0.0:
+		var mid_x := (brake_rect.end.x + gas_rect.position.x) * 0.5
+		rect.position.x = maxf(rect.position.x, mid_x + 2.0 * _scale)
+	return rect
+
+
+func _brake_hit_rect() -> Rect2:
+	var rect := brake_rect.grow(6.0 * _scale)
+	if gas_rect.size.x > 0.0 and brake_rect.size.x > 0.0:
+		var mid_x := (brake_rect.end.x + gas_rect.position.x) * 0.5
+		rect.end.x = minf(rect.end.x, mid_x - 2.0 * _scale)
+	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0:
+		rect.position.y = maxf(rect.position.y, door_rect.end.y + 2.0 * _scale)
+	return rect
+
+
+## The wheel halo, plus a bottom-left corner apron for a thumb that lands
+## near the bezel. Every other control's effective zone, padded by the
+## same margin, is excluded for both, so a neutral strip always separates
+## the wheel zone from Exit, the pedals and the Door button.
+func _wheel_hit(point: Vector2) -> bool:
+	if wheel_rect.size.x <= 0.0: return false
+	var pad := 4.0 * _scale
+	if exit_rect.size.x > 0.0 and exit_rect.grow(pad).has_point(point): return false
+	if gas_rect.size.x > 0.0 and _gas_hit_rect().grow(pad).has_point(point): return false
+	if brake_rect.size.x > 0.0 and _brake_hit_rect().grow(pad).has_point(point): return false
+	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0 and door_rect.grow(pad).has_point(point): return false
+	if point.distance_to(wheel_center()) <= wheel_radius() * 1.35: return true
+	if point.x > wheel_rect.end.x + 12.0 * _scale or point.y < wheel_rect.position.y - 12.0 * _scale: return false
+	return true
+
+
 func hit_test(point: Vector2) -> bool:
 	if not driving_active or not visible: return false
 	if _door_button.visible and door_rect.has_point(point): return true
 	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
-	if gas_rect.size.x > 0.0 and gas_rect.has_point(point): return true
-	if brake_rect.size.x > 0.0 and brake_rect.has_point(point): return true
-	return wheel_rect.size.x > 0.0 and point.distance_to(wheel_center()) <= wheel_radius() * 1.35
+	if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point): return true
+	if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point): return true
+	return _wheel_hit(point)
 
 
 func snapshot() -> Dictionary:
@@ -398,6 +451,7 @@ func set_key_space(value: bool) -> void:
 func set_key_steer(left: bool, right: bool) -> void:
 	_key_left = left
 	_key_right = right
+	if left or right: _regrip_grace = 0.0
 
 
 func _sync_inputs() -> void:
@@ -457,14 +511,24 @@ func _process(delta: float) -> void:
 func step(delta: float) -> void:
 	if not driving_active or delta <= 0.0: return
 	if _wheel_pointer == -2:
+		if _key_left or _key_right: _regrip_grace = 0.0
 		var target := 0.0
 		if _key_left and not _key_right: target = -1.0
 		elif _key_right and not _key_left: target = 1.0
 		if target != 0.0 or _key_left or _key_right:
 			steer_value = move_toward(steer_value, target, delta * 3.0)
 		else:
-			steer_value *= exp(-8.0 * delta)
-			if absf(steer_value) < 0.001: steer_value = 0.0
+			# Split the step at grace expiry: the slow hold rate applies
+			# only until the grace ends, the fast spring-back after it.
+			var rest := delta
+			if _regrip_grace > 0.0:
+				var hold := minf(rest, _regrip_grace)
+				_regrip_grace -= hold
+				steer_value *= exp(-1.5 * hold)
+				rest -= hold
+			if rest > 0.0:
+				steer_value *= exp(-10.0 * rest)
+				if absf(steer_value) < 0.01: steer_value = 0.0
 		_apply_wheel_rotation()
 	if drive != null and is_instance_valid(drive):
 		drive.steer_input = steer_value
@@ -521,33 +585,45 @@ func handle(event: InputEvent) -> bool:
 	if pressed:
 		if _door_button.visible and door_rect.has_point(point):
 			if _door_pointer == -2: _door_pointer = pointer
+			elif _door_pointer != pointer: _swallowed_pointers[pointer] = true
 			return true
 		if exit_rect.size.x > 0.0 and exit_rect.has_point(point):
-			_exit_pointer = pointer
+			if _exit_pointer == -2: _exit_pointer = pointer
+			elif _exit_pointer != pointer: _swallowed_pointers[pointer] = true
 			return true
-		if gas_rect.size.x > 0.0 and gas_rect.has_point(point):
+		if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point):
 			if _gas_pointer == -2:
 				_gas_pointer = pointer
 				_set_pointer_throttle(point.y)
+			elif _gas_pointer != pointer: _swallowed_pointers[pointer] = true
 			return true
-		if brake_rect.size.x > 0.0 and brake_rect.has_point(point):
+		if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point):
 			if _brake_pointer == -2: _brake_pointer = pointer
+			elif _brake_pointer != pointer: _swallowed_pointers[pointer] = true
 			_sync_inputs()
 			return true
-		if wheel_rect.size.x > 0.0:
+		if wheel_rect.size.x > 0.0 and _wheel_hit(point):
+			# A second finger on the halo or apron never hijacks a drag
+			# already owned by another pointer; it is swallowed whole.
+			if _wheel_pointer != -2:
+				if _wheel_pointer != pointer: _swallowed_pointers[pointer] = true
+				return true
 			var offset := point - wheel_center()
 			var radius := wheel_radius()
-			if offset.length() <= radius * 1.35:
-				_wheel_pointer = pointer
-				_horn_candidate = offset.length() <= radius * 0.34
-				_horn_press_msec = Time.get_ticks_msec()
-				_horn_start = point
-				_prev_vec = offset
-				_suspended = false
-				if _horn_candidate and _hub != null: _hub.scale = Vector2.ONE * 1.12
-				return true
+			_regrip_grace = 0.0
+			_wheel_pointer = pointer
+			_horn_candidate = offset.length() <= radius * 0.36
+			_horn_press_msec = Time.get_ticks_msec()
+			_horn_start = point
+			_prev_vec = offset
+			_suspended = false
+			if _horn_candidate and _hub != null: _hub.scale = Vector2.ONE * 1.12
+			return true
 		return false
 	if released:
+		if _swallowed_pointers.has(pointer):
+			_swallowed_pointers.erase(pointer)
+			return true
 		var claimed := false
 		if pointer == _gas_pointer:
 			_gas_pointer = -2
@@ -568,13 +644,15 @@ func handle(event: InputEvent) -> bool:
 		elif pointer == _wheel_pointer:
 			_wheel_pointer = -2
 			claimed = true
-			if _horn_candidate and not canceled and point.distance_to(_horn_start) <= 10.0 * _scale and Time.get_ticks_msec() - _horn_press_msec <= 350:
+			if not canceled and not _key_left and not _key_right and absf(steer_value) > 0.15: _regrip_grace = REGRIP_HOLD_SECONDS
+			if _horn_candidate and not canceled and point.distance_to(_horn_start) <= 16.0 * _scale and Time.get_ticks_msec() - _horn_press_msec <= 350:
 				horn_requested.emit()
 			_horn_candidate = false
 			_suspended = false
 			if _hub != null: _hub.scale = Vector2.ONE
 		return claimed
 	# Dragging / mouse motion: only the pointer that owns a zone acts.
+	if _swallowed_pointers.has(pointer): return true
 	if pointer == _gas_pointer:
 		_set_pointer_throttle(point.y)
 		return true
@@ -584,13 +662,13 @@ func handle(event: InputEvent) -> bool:
 	var radius := wheel_radius()
 	var cur := point - center
 	if _horn_candidate:
-		if point.distance_to(_horn_start) > 10.0 * _scale:
+		if point.distance_to(_horn_start) > 16.0 * _scale:
 			_horn_candidate = false
 			_prev_vec = cur
-			_suspended = cur.length() < radius * 0.45
+			_suspended = cur.length() < radius * 0.40
 			if _hub != null: _hub.scale = Vector2.ONE
 		return true
-	if cur.length() < radius * 0.45:
+	if cur.length() < radius * 0.40:
 		# Inside the hub the angle would flip 180 degrees: suspend and
 		# rebase once outside instead of accumulating a jump.
 		_suspended = true
@@ -599,13 +677,32 @@ func handle(event: InputEvent) -> bool:
 		_prev_vec = cur
 		_suspended = false
 		return true
-	# Godot 2D cross is positive for clockwise motion (right turn), and the
-	# blend along the top arc makes a sideways sweep of a small finger feel
-	# like the rim itself.
-	var delta_angle := atan2(_prev_vec.cross(cur), _prev_vec.dot(cur))
-	if cur.y < -radius * 0.15:
-		var horiz := clampf(relative.x / maxf(radius, 1.0), -0.35, 0.35)
-		delta_angle = lerpf(delta_angle, horiz, 0.35)
+	# Godot 2D cross is positive for clockwise motion (right turn). On the
+	# top arc a sideways sweep blends with the rim turning; below it a
+	# sweep must still steer the same way, so everywhere except a vertical
+	# arc traced along the left or right edge the sideways motion drives.
+	# A fast step clean across the hub skips the suspension zone above and
+	# would wrap the angle by ~180 degrees; the segment check catches it
+	# and uses the sideways motion alone.
+	var circular := atan2(_prev_vec.cross(cur), _prev_vec.dot(cur))
+	var horiz := clampf(relative.x / maxf(radius, 1.0), -0.35, 0.35)
+	var upper := cur.y <= -radius * 0.15
+	var crossed_hub := cur.length() >= radius * 0.40 \
+			and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, _prev_vec, cur).length() < radius * 0.40
+	var delta_angle := circular
+	var outer_trace := absf(cur.x) >= radius * 0.72 and cur.length() >= radius * 0.75 \
+			and absf(relative.y) >= absf(relative.x) * 1.5
+	if crossed_hub:
+		delta_angle = horiz
+	elif outer_trace:
+		delta_angle = circular
+	elif upper:
+		delta_angle = lerpf(circular, horiz, 0.6) if circular * horiz >= 0.0 else horiz
+	elif cur.y >= radius * 0.25:
+		delta_angle = horiz
+	else:
+		delta_angle = lerpf(lerpf(circular, horiz, 0.6), horiz, inverse_lerp(-radius * 0.15, radius * 0.25, cur.y))
+		if delta_angle * horiz < 0.0: delta_angle = horiz
 	steer_value = clampf(steer_value + delta_angle / FULL_LOCK_RAD, -1.0, 1.0)
 	_prev_vec = cur
 	_apply_wheel_rotation()
