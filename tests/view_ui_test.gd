@@ -1872,6 +1872,16 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(flip_tilt.neutral_rad() == 0.0, "Tilt: a reversal after a 300 ms gap does not re-baseline neutral")
 	for i in 60: flip_tilt.step(1.0 / 60.0)
 	_check(flip_tilt.output() < -0.3, "Tilt: after the gap the reversed hold steers through the filter, no flip capture (%.3f)" % flip_tilt.output())
+	# A 240 ms invalid gap plus a 20 ms returning frame crosses 250 ms (260 ms total).
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	flip_sample[0] = {"gravity": Vector3.ZERO, "accel": Vector3.ZERO, "orientation": 1}
+	for i in 6: flip_tilt.step(0.04)
+	flip_sample[0] = {"gravity": gap_reversed, "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.step(0.02)
+	_check(flip_tilt.neutral_rad() == 0.0, "Tilt: a 240 ms gap plus 20 ms valid step crosses 250 ms and skips flip capture")
 	flip_sample[0] = {"gravity": Vector3.ZERO, "accel": Vector3.ZERO, "orientation": 2}
 	for i in 6: flip_tilt.step(0.05)
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
@@ -1956,10 +1966,15 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	# Modal suspension goes through the same unified condition.
 	hud_sample[0] = {"gravity": _tilt_gravity(18.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: hud.step(1.0 / 60.0)
+	_world._free_drive.gas_held = true
+	_world._free_drive.brake_held = true
+	_world._free_drive.drive_speed = 42.0
+	_world._free_drive._reverse_armed = true
 	_check(hud.steer_value > 0.3, "Modal fixture: tilt steering is live before the modal opens")
 	_world._sky_panel.open(_world)
 	await process_frame
-	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0, "Opening a modal suspends tilt and clears steering")
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0 and not _world._free_drive.gas_held and not _world._free_drive.brake_held, "Opening a modal suspends tilt and clears steering and pedal flags")
+	_check(_world._free_drive.drive_speed > 0.0 and _world._free_drive._reverse_armed, "Opening a modal preserves drive speed and reverse arming")
 	for i in 10: hud.step(1.0 / 60.0)
 	_check(hud.steer_value == 0.0, "Steering stays cleared while the modal owns input")
 	_world._sky_panel.close()
@@ -1972,10 +1987,15 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	# Focus loss and return use the same unified suspension.
 	hud_sample[0] = {"gravity": _tilt_gravity(18.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: hud.step(1.0 / 60.0)
+	_world._free_drive.gas_held = true
+	_world._free_drive.brake_held = true
+	_world._free_drive.drive_speed = 36.0
+	_world._free_drive._reverse_armed = true
 	_check(hud.steer_value > 0.3, "Focus fixture: tilt steering is live before focus is lost")
 	_world._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await process_frame
-	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0, "Losing focus suspends tilt and clears steering")
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0 and not _world._free_drive.gas_held and not _world._free_drive.brake_held, "Losing focus suspends tilt and clears steering and pedal flags")
+	_check(_world._free_drive.drive_speed > 0.0 and _world._free_drive._reverse_armed, "Losing focus preserves drive speed and reverse arming")
 	_world._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	await process_frame
 	for i in 10: hud.step(1.0 / 60.0)

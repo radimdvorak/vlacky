@@ -234,7 +234,7 @@ func step(delta: float) -> float:
 		# one-frame vector reversal triggers the same guard.
 		if _has_prev_sample and _last_orientation != -1 and orientation != -1 and orientation != _last_orientation:
 			flipped = true
-		if _has_prev_sample and _since_last_valid <= FLIP_GUARD_SECONDS:
+		if _has_prev_sample and _since_last_valid + delta <= FLIP_GUARD_SECONDS:
 			var dir: Vector3 = sample.vector.normalized()
 			var prev_dir: Vector3 = _prev_gravity_vec.normalized()
 			if dir.dot(prev_dir) < -0.25 or absf(raw - _prev_raw_rad) > FLIP_JUMP_RAD:
