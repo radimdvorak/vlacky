@@ -5233,6 +5233,16 @@ func _free_drive_throttle_and_inertia() -> void:
 	drive.drive_speed = 0.0
 	_check(is_equal_approx(car_share, 0.75) and is_equal_approx(bus_share, 0.75) and is_equal_approx(truck_share, 1.0),
 		"The speedometer ratio follows the driven vehicle's own top speed")
+	var still := true
+	for speed in [0.0, 0.4, 0.5, -0.5]:
+		drive.drive_speed = speed
+		still = still and drive.speedometer_ratio() == 0.0 and not drive.is_reversing()
+	drive.drive_speed = -0.6
+	var creeping := drive.speedometer_ratio() > 0.0 and drive.is_reversing()
+	drive.drive_speed = -INF
+	_check(still and creeping and drive.speedometer_ratio() == 0.0 and not drive.is_reversing(),
+		"Standing within the stop threshold shows no bar, and a broken speed never reads as reversing")
+	drive.drive_speed = 0.0
 
 	drive.gas_held = true
 	drive.gas_throttle = 0.0

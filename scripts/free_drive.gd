@@ -665,12 +665,12 @@ func max_forward_speed() -> float:
 ## The actual speed (never the pedal) as a share of the vehicle's own top
 ## speed; the meadow does not rescale it.
 func speedometer_ratio() -> float:
-	if not is_finite(drive_speed): return 0.0
+	if not is_finite(drive_speed) or absf(drive_speed) <= STOPPED_EPSILON: return 0.0
 	return clampf(absf(drive_speed) / maxf(max_forward_speed(), 1.0), 0.0, 1.0)
 
 
 func is_reversing() -> bool:
-	return drive_speed < -STOPPED_EPSILON
+	return is_finite(drive_speed) and drive_speed < -STOPPED_EPSILON
 
 
 ## The soft play bounds, refreshed on start: the built scene grown generously,

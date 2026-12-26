@@ -2234,6 +2234,27 @@ func _free_drive_speedometer_checks(view: ViewMode, hud) -> void:
 	_check(not hud.speedometer_reversing() and not meter._reverse_arrow.visible and hud.displayed_kmh() == 0,
 		"Stopping hides the reverse arrow")
 
+	meter.show_speed(30, 0.6, false)
+	meter.show_speed(-5, NAN, false)
+	_check(meter.displayed_kmh() == 0 and meter._kmh_label.text == "0" and meter.speedometer_ratio() == 0.0 and meter._bar_clip.size.x == 0.0,
+		"A negative number and a NaN share show as a plain zero")
+	meter.show_speed(20, 2.5, false)
+	_check(meter.displayed_kmh() == 20 and meter.speedometer_ratio() == 1.0 and is_equal_approx(meter._bar_clip.size.x, track),
+		"An overshooting share stops at the full bar")
+	show.call(0.0)
+
+	# A theme change before the first layout, then a viewport too short for any free spot.
+	var bare = preload("res://scripts/view3d/driving_hud.gd").new()
+	bare._ensure_controls()
+	bare.set_dark(true)
+	var unplaced = bare._speedometer
+	_check(unplaced._track.size.x == 0.0 and unplaced._bar.size.x >= 0.0 and unplaced._bar_clip.size.x >= 0.0,
+		"A theme change before layout leaves no negative track or bar width (%.1f)" % unplaced._track.size.x)
+	bare.layout(Vector2(360, 200), 1.0, 0.0)
+	_check(is_equal_approx(bare.speedometer_rect.position.y, 16.0) and unplaced._track.size.x > 0.0,
+		"On a very short screen the raised speedometer stops at the top margin (y %.1f)" % bare.speedometer_rect.position.y)
+	bare.free()
+
 	# Suspended (pause or modal) and after a mode switch: still the true speed.
 	hud.set_suspended(true)
 	show.call(55.0)

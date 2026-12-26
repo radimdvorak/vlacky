@@ -328,7 +328,7 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	var tilt_h := 48.0 * _scale
 	tilt_rect = Rect2(margin, bottom - tilt_h, tilt_w, tilt_h)
 	horn_rect = _horn_rect_for_mode()
-	speedometer_rect = _speedometer_slot(bottom, margin)
+	speedometer_rect = _speedometer_slot(viewport_size, bottom, margin)
 	pips_rect = speedometer_rect
 	_place(_speedometer, speedometer_rect)
 	_speedometer.restyle(dark, _scale)
@@ -382,14 +382,14 @@ func _horn_rect_for(mode: String) -> Rect2:
 ## (the Door slot always counts), so it never jumps. Preference: bottom centre,
 ## the bottom gap between steering and Brake, above the pedals and Door, and
 ## last centred above everything low.
-func _speedometer_slot(bottom: float, margin: float) -> Rect2:
+func _speedometer_slot(viewport_size: Vector2, bottom: float, margin: float) -> Rect2:
 	var slot := Vector2(136.0, 42.0) * _scale
 	var clearance := 8.0 * _scale
 	var left: Array[Rect2] = [wheel_rect, arrows_rect, tilt_rect, _horn_rect_for("arrows"), _horn_rect_for("tilt"), exit_rect]
 	var zones: Array[Rect2] = left.duplicate()
 	zones.append_array([brake_rect, gas_rect, door_rect])
-	var centred := Vector2((size.x - slot.x) * 0.5, bottom - slot.y)
-	if _slot_clear(Rect2(centred, slot), zones, clearance): return Rect2(centred, slot)
+	var centred := Vector2((viewport_size.x - slot.x) * 0.5, bottom - slot.y)
+	if _slot_clear(viewport_size, Rect2(centred, slot), zones, clearance): return Rect2(centred, slot)
 	# Only controls reaching down into the bottom strip bound the gap.
 	var gap_left := margin
 	for zone in left:
@@ -397,21 +397,22 @@ func _speedometer_slot(bottom: float, margin: float) -> Rect2:
 	var gap_right := brake_rect.position.x - clearance
 	if gap_right - gap_left >= slot.x:
 		var between := Rect2(Vector2((gap_left + gap_right - slot.x) * 0.5, centred.y), slot)
-		if _slot_clear(between, zones, clearance): return between
-	var above_pedals := Rect2(Vector2(gas_rect.end.x - slot.x, door_rect.position.y - clearance - slot.y), slot)
-	if _slot_clear(above_pedals, zones, clearance): return above_pedals
+		if _slot_clear(viewport_size, between, zones, clearance): return between
+	var pedals_top := minf(door_rect.position.y, gas_rect.position.y)
+	var above_pedals := Rect2(Vector2(gas_rect.end.x - slot.x, pedals_top - clearance - slot.y), slot)
+	if _slot_clear(viewport_size, above_pedals, zones, clearance): return above_pedals
 	var raised := Rect2(centred, slot)
 	# Each pass lifts the slot above one more blocking control.
 	for i in zones.size():
 		for zone in zones:
 			if raised.intersects(zone.grow(clearance - 0.01)):
 				raised.position.y = zone.position.y - clearance - slot.y
-	raised.position.y = maxf(0.0, raised.position.y)
+	raised.position.y = maxf(margin, raised.position.y)
 	return raised
 
 
-func _slot_clear(slot: Rect2, zones: Array[Rect2], clearance: float) -> bool:
-	if not Rect2(Vector2.ZERO, size).encloses(slot): return false
+func _slot_clear(viewport_size: Vector2, slot: Rect2, zones: Array[Rect2], clearance: float) -> bool:
+	if not Rect2(Vector2.ZERO, viewport_size).encloses(slot): return false
 	for zone in zones:
 		if slot.intersects(zone.grow(clearance - 0.01)): return false
 	return true
@@ -1291,7 +1292,9 @@ class Speedometer extends Control:
 		_reverse_arrow.position = Vector2(middle - 44.0 * s, 9.0 * s)
 		_reverse_arrow.size = Vector2(17.0 * s, 14.0 * s)
 		_reverse_arrow.ui_scale = s
-		_track = Rect2(12.0 * s, 29.0 * s, size.x - 24.0 * s, 8.5 * s)
+		# `set_dark` may restyle before the first layout, while size is zero.
+		var track_w := maxf(0.0, size.x - 24.0 * s)
+		_track = Rect2(12.0 * s, 29.0 * s, track_w, 8.5 * s)
 		_bar_clip.position = _track.position
 		_bar_clip.size = Vector2(_track.size.x * _ratio, _track.size.y)
 		_bar.size = _track.size
@@ -1300,6 +1303,8 @@ class Speedometer extends Control:
 		_reverse_arrow.queue_redraw()
 
 	func show_speed(kmh: int, ratio: float, reversing: bool) -> void:
+		kmh = maxi(0, kmh)
+		ratio = clampf(ratio, 0.0, 1.0) if is_finite(ratio) else 0.0
 		if kmh != _displayed_kmh:
 			_displayed_kmh = kmh
 			_kmh_label.text = str(kmh)
@@ -1326,6 +1331,7 @@ class Speedometer extends Control:
 		return gradient.sample(clampf(ratio, 0.0, 1.0))
 
 	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0: return
 		var s := ui_scale
 		var plate := StyleBoxFlat.new()
 		plate.bg_color = Color("23282c", 0.84) if dark else Color("fff6df", 0.92)
@@ -1333,11 +1339,12 @@ class Speedometer extends Control:
 		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
 		plate.set_corner_radius_all(roundi(size.y * 0.42))
 		draw_style_box(plate, Rect2(Vector2.ZERO, size))
-		var slot := StyleBoxFlat.new()
-		slot.bg_color = Color(0.0, 0.0, 0.0, 0.45) if dark else Color("4d6343", 0.24)
-		var rim := 1.5 * s
-		slot.set_corner_radius_all(roundi(_track.size.y * 0.5 + rim))
-		draw_style_box(slot, _track.grow(rim))
+		if _track.size.x > 0.0:
+			var slot := StyleBoxFlat.new()
+			slot.bg_color = Color(0.0, 0.0, 0.0, 0.45) if dark else Color("4d6343", 0.24)
+			var rim := 1.5 * s
+			slot.set_corner_radius_all(roundi(_track.size.y * 0.5 + rim))
+			draw_style_box(slot, _track.grow(rim))
 
 
 ## The full-width gradient capsule inside the track, painted once; the clip
@@ -1346,6 +1353,7 @@ class SpeedBar extends Control:
 	var gradient: Gradient
 
 	func _draw() -> void:
+		if gradient == null: return
 		var radius := size.y * 0.5
 		if radius <= 0.0 or size.x <= size.y: return
 		# Samples follow both round ends and hit every gradient stop exactly.
@@ -1373,7 +1381,8 @@ class SpeedBar extends Control:
 			if ha > 0.01:
 				points.append(Vector2(a, radius + ha))
 				colors.append(ca)
-			draw_polygon(points, colors)
+			if points.size() >= 3:
+				draw_polygon(points, colors)
 
 	func _half_height(x: float, radius: float) -> float:
 		var from_end := minf(x, size.x - x)
