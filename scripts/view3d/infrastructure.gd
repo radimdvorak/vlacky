@@ -1167,12 +1167,18 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 		var best := inverse_lerp(top_width, default_foot, reach)
 		for i in cuts.size() - 1:
 			# Read just inside the piece: the profile may step at a cut. A sliver
-			# too thin for that is not read at all and counts as low.
+			# too thin for that is read in its middle, and counts as low when no
+			# middle lies strictly between its ends.
 			var h0 := -INF
 			var h1 := -INF
 			if cuts[i + 1] - cuts[i] > EMBANKMENT_LOW_PIECE:
 				h0 = road_height(road, cuts[i] + 0.001)
 				h1 = road_height(road, cuts[i + 1] - 0.001)
+			else:
+				var middle: float = (cuts[i] + cuts[i + 1]) * 0.5
+				if middle > cuts[i] and middle < cuts[i + 1]:
+					h0 = road_height(road, middle)
+					h1 = h0
 			best = _low_part_hit(segment, cuts[i], cuts[i + 1], h0, h1, limit, from, to, best)
 		reach = lerpf(top_width, default_foot, best)
 	return maxf(reach, wall)
@@ -1198,7 +1204,8 @@ func _profile_cuts(id: int, start: float, end: float) -> Array[float]:
 		for span in road_spans.get(id, []): points.append(fposmod(float(span.center) + length * 0.5, length))
 	var cuts: Array[float] = [start, end]
 	for at in points:
-		if at > start and at < end: cuts.append(at)
+		# Two steps often share a point; a piece of no width would count as low.
+		if at > start and at < end and not cuts.has(at): cuts.append(at)
 	cuts.sort()
 	return cuts
 

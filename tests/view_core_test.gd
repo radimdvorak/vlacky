@@ -2350,7 +2350,7 @@ func _descending_road_checks() -> void:
 
 ## Crossings on opposite sides of a piece: one eases the junction lift, falling
 ## along it, the other the deck, rising. The road is high at both ends and dips
-## where the two meet. Also two cuts too close to read between.
+## where the two meet. Also pieces too short to read at both ends.
 func _two_crossing_dip_checks() -> void:
 	var infra = Infrastructure.new()
 	var curve := Curve2D.new()
@@ -2376,19 +2376,23 @@ func _two_crossing_dip_checks() -> void:
 	# Below 0.2 from 5.7 units along, at 55.7 across the ramp.
 	var dipped: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.22)
 	_check(dipped <= 26.75 and dipped > 26.2, "An embankment tucks before a dip between two level crossings (%.2f)" % dipped)
-	# Two loop decks whose opposite points are 0.001 apart, 10 units along.
-	var square := Curve2D.new()
-	for p in [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100), Vector2(0, 100), Vector2(0, 0)]: square.add_point(p)
-	infra.road_curves.assign([square])
+	# A short indexed piece of a raised road is high in its middle too.
 	infra.road_levels.clear()
 	infra._road_calc.clear()
-	infra._road_closed_flags.assign([true])
 	infra.road_supports.clear()
-	infra.road_spans[0] = [{"center": 310.0, "half": 200.0, "height": 0.5, "ramp": 70.0},
-		{"center": 310.001, "half": 200.0, "height": 0.5, "ramp": 70.0}]
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 0.04, "a": Vector2(0, 60), "b": Vector2(0, 60.04)}])
+	var short: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(short, 55.0), "A short raised road piece leaves the foot full (%.2f)" % short)
+	# A crossing with no room drops the deck on 0.001 units, 10 units along.
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 24.0, "a": Vector2(0, 50), "b": Vector2(0, 74)}])
+	infra.road_levels[0] = [{"offset": 110.0, "half": 34.0}]
+	infra._road_calc[0] = [{"offset": 110.0, "half": 34.0, "nearest": INF, "deck_edge": 0.0005, "covered": false, "support_radius": 70.0}]
+	var cuts: Array[float] = infra._profile_cuts(0, 100.0, 124.0)
+	_check(cuts.size() == 4 and cuts[2] - cuts[1] <= 0.001 + 0.000001 and infra.road_height(0, 110.0) < 0.48
+		and infra.road_height(0, cuts[1] - 0.001) > 0.48 and infra.road_height(0, cuts[2] + 0.001) > 0.48,
+		"A level crossing leaves a low sliver between two high sides")
 	var sliver: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
-	_check(infra._profile_cuts(0, 100.0, 124.0).size() == 4 and absf(sliver - 31.0) < 0.01,
-		"A sliver between two cuts is counted low without reading past it (%.2f)" % sliver)
+	_check(absf(sliver - 31.0) < 0.01, "An embankment tucks before a low sliver between two cuts (%.2f)" % sliver)
 
 
 func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:
