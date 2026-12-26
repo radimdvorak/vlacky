@@ -1967,7 +1967,8 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	var tilt_curved := func(deg: float) -> float: return _world._free_drive.curved_steer(tilt._output_for(deg_to_rad(deg)))
 	_check(tilt.output() > 0.45 and tilt.output() < 0.60 and absf(_world._free_drive.curved_steer(tilt.output()) - tilt_curved.call(10.0)) < 0.01, "Tilt: 10 degrees right already steers clearly right (%.3f)" % tilt.output())
 	_check(tilt_curved.call(3.0) == 0.0 and tilt_curved.call(-3.0) == 0.0 and tilt_curved.call(10.0) >= 0.40 and tilt_curved.call(10.0) <= 0.48 and tilt_curved.call(15.0) >= 0.70 and tilt_curved.call(15.0) <= 0.80 and tilt_curved.call(19.0) < 1.0 and is_equal_approx(tilt_curved.call(19.6), 1.0) and is_equal_approx(tilt_curved.call(-19.6), -1.0), "Tilt: what steers the car grows evenly from 3 degrees to full lock at 19.5 (10: %.2f, 15: %.2f)" % [tilt_curved.call(10.0), tilt_curved.call(15.0)])
-	# Just outside the dead zone steering sets in from nothing, whatever the sensitivity.
+	# Right at the edge of the dead zone, and just outside it, steering sets in from nothing.
+	var tilt_edge: float = TiltSteering.DEAD_ZONE_RAD + 0.0001
 	for sens in [0.6, 1.0, 1.6]:
 		tilt.sensitivity = sens
 		var tilt_before := 0.0
@@ -1977,6 +1978,8 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 			tilt_hop = maxf(tilt_hop, absf(now - tilt_before) if now >= tilt_before else 1.0)
 			tilt_before = now
 		_check(tilt_hop < 0.012 and tilt_curved.call(3.02) < 0.005 and tilt_curved.call(3.2) > 0.0 and tilt_curved.call(3.2) < 0.05 and tilt_curved.call(3.5) > tilt_curved.call(3.2) and tilt_curved.call(3.5) < 0.09 and is_equal_approx(tilt_curved.call(-3.5), -tilt_curved.call(3.5)), "Tilt: no hop at the edge of the dead zone, sensitivity %.1f (3.2: %.3f, 3.5: %.3f, largest step %.4f)" % [sens, tilt_curved.call(3.2), tilt_curved.call(3.5), tilt_hop])
+		var edge_out: float = _world._free_drive.curved_steer(tilt._output_for(tilt_edge + 0.0000001))
+		_check(tilt._output_for(tilt_edge - 0.0000001) == 0.0 and edge_out >= 0.0 and edge_out < 0.0001 and tilt._output_for(tilt_edge + 0.0000001) - TiltSteering.STEER_FLOOR < 0.0002, "Tilt: steering is continuous right at the edge of the dead zone, sensitivity %.1f (%.6f)" % [sens, edge_out])
 	tilt.sensitivity = 0.6
 	var tilt_dull: float = tilt_curved.call(10.0)
 	tilt.sensitivity = 1.6

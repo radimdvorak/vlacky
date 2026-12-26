@@ -90,6 +90,8 @@ func update(drive, delta: float) -> int:
 		if drive.active_bay_ready: _served = drive.active_bay_feature
 		_quiet()
 		return side
+	# Steering back firmly calls the turn off at once, not only when the wheels have followed.
+	if _cause == &"junction" and drive.curved_steer(drive.steer_input) * side <= -drive.Assist.AGAINST_FULL: _quiet()
 	if not drive.on_road():
 		if not _cuts_corner(drive): _quiet()
 		return side
@@ -121,6 +123,8 @@ func _wish(drive) -> int:
 	_road = -1
 	if steered >= CURB_STEER or _cause == &"curb": _find_road(drive)
 	if steered >= PLACE_OFF: _look_around(drive)
+	# The wheels lag behind the hand: turned against it they show no intention.
+	if own * way < 0.0: steered = 0.0
 	# An assistant on the road knows its turns: what it steers besides them is no signal.
 	if not drive.assist_enabled or not drive.assist.leads(own):
 		if _at_junction(drive, way, steered):

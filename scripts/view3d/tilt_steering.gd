@@ -321,11 +321,12 @@ func _capture_from(raw: float) -> void:
 
 
 func _output_for(relative: float) -> float:
-	if absf(relative) <= DEAD_ZONE_RAD + 0.0001:
+	var dead := DEAD_ZONE_RAD + 0.0001
+	if absf(relative) <= dead:
 		return 0.0
 	var sens := clampf(sensitivity, 0.6, 1.6) if is_finite(sensitivity) else 1.0
 	var full := FULL_LOCK_RAD / sens
-	var mag := clampf((absf(relative) - DEAD_ZONE_RAD) / full, 0.0, 1.0)
+	var mag := clampf((absf(relative) - dead) / full, 0.0, 1.0)
 	var value := signf(relative) * lerpf(STEER_FLOOR, 1.0, pow(mag, RESPONSE))
 	return value if is_finite(value) else 0.0
 

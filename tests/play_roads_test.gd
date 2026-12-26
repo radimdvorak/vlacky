@@ -8232,17 +8232,45 @@ func _assist_reversal() -> void:
 				var against := 0.0
 				drive.steer_input = -lean * back
 				var led := false
+				var lit := 0
 				for i in 30:
 					drive.step(1.0 / 60.0)
 					# From the next step on it may help the child into the road on the other side.
-					if i == 0: led = drive.assist.leads(drive.curved_steer(drive.steer_input))
+					if i == 0:
+						led = drive.assist.leads(drive.curved_steer(drive.steer_input))
+						lit = car.signal_side
 					against = maxf(against, drive.assist.steer_nudge * lean)
 					most = maxf(most, car.rotation * lean)
 				_check(against <= 0.0001 and not led, "Steering back at %.1f the wheel is the child's at once (%s, %.0f: %.3f against it, still led %s)" % [back, kind, lean, against, led])
+				_check(lit != int(lean), "The blinker of the turn goes out in the first step of steering back at %.1f (%s, %.0f: %d)" % [back, kind, lean, lit])
 				_check(most < 0.56 and car.rotation * lean < most - 0.1 and car.signal_side != int(lean), "The %s turns back right away and stops signalling the turn (%.0f: %.2f, at most %.2f, blinker %d)" % [kind, lean, car.rotation * lean, most, car.signal_side])
-	# Letting go is no change of mind: the turn is finished.
+	# Without the assistant as well, though the wheels still point into the turn.
 	var car := await _assist_world(cross)
 	var drive = _world._free_drive
+	_world.request_free_drive_assist(false)
+	for lean in [1.0, -1.0]:
+		_place_driven(drive, Vector2(420, 613), 0.0)
+		drive.signals.reset()
+		car.steer_visual = 0.0
+		drive.drive_speed = 60.0
+		drive.gas_held = true
+		for i in 300:
+			drive.steer_input = lean if car.position.x > 530 else 0.0
+			drive.step(1.0 / 60.0)
+			if car.rotation * lean > 0.5: break
+		var before: int = car.signal_side
+		var again := 0
+		drive.steer_input = -lean
+		for i in 10:
+			drive.step(1.0 / 60.0)
+			if i == 0: _check(before == int(lean) and car.signal_side != int(lean) and car.steer_visual * lean > drive.signals.STEER_ON, "Steering back by hand puts the blinker out in the first step (%.0f: %d, then %d, wheels %.2f)" % [lean, before, car.signal_side, car.steer_visual])
+			again += int(car.signal_side == int(lean))
+		_check(again == 0, "The wheels turning after the hand do not light it again (%.0f: %d steps)" % [lean, again])
+	drive.clear_inputs()
+	_world.request_free_drive_assist(true)
+	# Letting go is no change of mind: the turn is finished.
+	car = await _assist_world(cross)
+	drive = _world._free_drive
 	_place_driven(drive, Vector2(300, 613), 0.0)
 	drive.gas_held = true
 	var let_go := false
@@ -9330,6 +9358,19 @@ func _signals_at_curb() -> void:
 					first = drive.drive_speed
 					break
 			_check(car.signal_side == way and first > drive.signals.CURB_SPEED and first < drive.signals.CURB_EASING_SPEED and first > minf(speed, 85.0) - 25.0, "Braking to the kerb from %.0f blinks only below %.0f (%d: from %.0f)" % [speed, drive.signals.CURB_EASING_SPEED, way, first])
+			drive.clear_inputs()
+	# Everything else about pulling over already holds, so that the speed alone decides.
+	for way in [1, -1]:
+		for speed in [85.0, 82.0]:
+			_place_driven(drive, Vector2(400, 400 + 22 * way), 0.2 * way)
+			drive.signals.reset()
+			car.steer_visual = 0.2 * way
+			drive.accel_feel = -1.0
+			drive.brake_held = true
+			drive.steer_input = 0.5 * way
+			drive.drive_speed = speed + drive.BRAKE_DECEL / 60.0
+			drive.step(1.0 / 60.0)
+			_check(is_equal_approx(drive.drive_speed, speed) and car.signal_side == (way if speed < drive.signals.CURB_EASING_SPEED else 0), "Braking at the kerb at %.0f %s (%d: %d at %.2f)" % [speed, "blinks" if speed < drive.signals.CURB_EASING_SPEED else "does not blink yet", way, car.signal_side, drive.drive_speed])
 			drive.clear_inputs()
 	# At full speed the same little swerve is no stop.
 	_place_driven(drive, Vector2(400, 407), 0.0)
