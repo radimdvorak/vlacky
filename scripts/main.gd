@@ -115,6 +115,7 @@ const FreeDrive := preload("res://scripts/free_drive.gd")
 ## CLEARANCE edits can change forest trunks, but leave the built solids alone.
 enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
+const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
 const ProduceTakers := preload("res://scripts/produce_takers.gd")
@@ -561,6 +562,8 @@ var _camera: Camera2D
 var _track_layer: Node2D
 var _crossings: Node2D
 var _snap_hints: Node2D
+var _bay_glow: Node2D
+var _bay_glow_revision := 0
 var _preview_layer: CanvasLayer
 var _hint_clock := 0.0
 var _train_layer: Node2D
@@ -609,6 +612,10 @@ func _ready() -> void:
 	_roads.model = world_state
 	_roads.z_index = -1
 	add_child(_roads)
+	# The Free Drive bay glows on the road, under every building and vehicle.
+	_bay_glow = Node2D.new()
+	_bay_glow.draw.connect(_draw_bay_glow)
+	add_child(_bay_glow)
 	assert(_landscape.model == world_state and _streams.model == world_state and _walkways.model == world_state and _roads.model == world_state)
 	_traffic = RoadTraffic.new()
 	_traffic.world = self
@@ -1137,6 +1144,9 @@ func _process(delta: float) -> void:
 	# a held finger is a busy pointer, so this never waits for traffic's loop.
 	if _free_drive != null and _free_drive.active and not simulation_paused:
 		_free_drive.step(minf(delta, 0.05))
+	if _bay_glow_revision != world_state.service_bay_revision:
+		_bay_glow_revision = world_state.service_bay_revision
+		_bay_glow.queue_redraw()
 	# Remember motion through its final stopped pose. Once dirty, avoid
 	# scanning vehicles again until a snapshot has actually been started.
 	if persistence_enabled and _persistence_ready and not _motion_dirty and not simulation_paused:
@@ -8377,8 +8387,20 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 	return ok
 
 
+func _draw_bay_glow() -> void:
+	var bay := world_state.read_service_bay()
+	if bay != null: ServiceBayArt.draw(_bay_glow, bay.transform, bay.ready)
+
+
 func request_bus_doors() -> bool:
 	if simulation_paused or _active_index != -1 or not _free_drive.toggle_doors(): return false
+	_request_save()
+	return true
+
+
+## The same for the crates of a truck standing (or creeping) at a warehouse ramp.
+func request_truck_cargo() -> bool:
+	if simulation_paused or _active_index != -1 or not is_free_drive_active() or not _free_drive.trigger_truck_cargo(): return false
 	_request_save()
 	return true
 

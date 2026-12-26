@@ -146,7 +146,9 @@ func body_half_length() -> float:
 
 func can_board() -> bool:
 	if kind == RoadKind.TRUCK:
-		return not free_drive and (stopped or world.simulation_paused or speed == 0.0) and not world._traffic.on_crossing(self)
+		# In Free Drive only while it stands at a warehouse ramp.
+		if free_drive: return waiting_stop != null and speed == 0.0
+		return (stopped or world.simulation_paused or speed == 0.0) and not world._traffic.on_crossing(self)
 	if free_drive: return kind == "bus" and waiting_stop != null and speed == 0.0
 	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic.on_crossing(self)
 

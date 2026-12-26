@@ -14,6 +14,7 @@ const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const Bridges := preload("res://scripts/free_drive_bridges.gd")
 const Crossings := preload("res://scripts/free_drive_crossings.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
+const WorldState := preload("res://scripts/world_state.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const MAX_FORWARD_SPEED := 110.0
 const MAX_REVERSE_SPEED := 26.0
@@ -39,6 +40,27 @@ const REJOIN_RADIUS := 120.0
 const RETURN_RADIUS := 400.0
 ## Speed at (or below) which a released brake arms the deliberate reverse.
 const STOPPED_EPSILON := 0.5
+## Service bays (bus stop, terminal, warehouse ramp): how near one starts to
+## glow, and how far off its centre a child may still stop. X runs along the
+## bay, Y across it.
+const BAY_APPROACH := 160.0
+const PLATFORM_REACH := Vector2(60.0, 34.0)
+const PLATFORM_ANGLE := 0.95
+## A bus stop also serves a bus that pulled up close from the other direction.
+const PLATFORM_OPPOSITE_REACH := Vector2(48.0, 28.0)
+const PLATFORM_OPPOSITE_ANGLE := 0.85
+const WAREHOUSE_REACH := Vector2(64.0, 38.0)
+const WAREHOUSE_ANGLE := 0.95
+## A tap on Doors or Cargo also stops a vehicle that is still creeping.
+const CREEP_SPEED := 18.0
+## Gas held this long shuts the open doors; a brush of the pedal does not.
+const GAS_CLOSE_SECONDS := 0.15
+## A truck standing this long at a ramp starts its exchange by itself.
+const CARGO_AUTO_SECONDS := 0.45
+## ... once per arrival: the ramp counts as left beyond this distance.
+const CARGO_LEAVE_DISTANCE := 80.0
+## The terminal's bay in its own frame.
+const TERMINAL_BAY := Vector2(210.0, 0.0)
 ## A rejoin lane this far above or below the car is another level.
 const LEVEL_REACH := 0.3
 ## Toy scale of the speedometer: 32 map units are about 4 m.
@@ -55,6 +77,18 @@ var bus := false
 var long_body := false
 var doors_open := false
 var service_road := -1
+## The stop, terminal or warehouse this vehicle is near, or null, and whether
+## the vehicle already stands (or rolls) inside its stopping box. Live state for
+## the HUD and the glowing bay on the ground; never saved.
+var active_bay_feature: Node2D
+var active_bay_ready := false
+var _gas_while_doors_open := 0.0
+var _close_when_boarded := false
+## Truck at a ramp: how long it has stood, the ramp already served since
+## arriving there, and the direction of the last exchange at it.
+var _cargo_still := 0.0
+var _warehouse_served_once: Node2D
+var _cargo_last_action := ""
 ## Inputs, written by the driving HUD / keyboard (-1..1, positive = right).
 var steer_input := 0.0
 var gas_held := false
@@ -97,6 +131,7 @@ func start(for_car: Node2D) -> bool:
 	if long_body:
 		world._helpers.cancel_bus_visit(car)
 		car.last_stop = null
+	_reset_service()
 	saved_state = {"road": for_car.road, "offset": for_car.offset, "direction": for_car.direction, "position": for_car.position, "rotation": for_car.rotation}
 	for_car.last_road_state = saved_state.duplicate()
 	if world != null and world._traffic != null: world._traffic.forget_car(for_car)
@@ -158,6 +193,7 @@ func start(for_car: Node2D) -> bool:
 	_on_asphalt = false
 	_update_surface(INF)
 	active = true
+	_refresh_bay()
 	for_car.refresh_visual()
 	return true
 
@@ -175,9 +211,12 @@ func stop(return_to_road := false) -> bool:
 	crossings.reset()
 	if driven == null or not is_instance_valid(driven):
 		_show_doors(false)
+		_reset_service()
 		car = null
 		return true
 	if bus: _close_doors()
+	elif driven.kind == RoadKind.TRUCK: _leave_ramp()
+	_reset_service()
 	var spot := find_rejoin_pose(driven.position, RETURN_RADIUS if return_to_road else REJOIN_RADIUS, driven)
 	driven.free_drive = false
 	driven.free_braking = false
@@ -241,14 +280,23 @@ func step(delta: float) -> void:
 	if car == null or not is_instance_valid(car):
 		active = false
 		_show_doors(false)
+		_reset_service()
 		car = null
 		return
 	delta = minf(delta, MAX_STEP)
+	var from := car.position
+	_drive(delta)
+	_refresh_bay()
+	if car.kind == RoadKind.TRUCK: _step_cargo(delta, car.position != from)
+
+
+func _drive(delta: float) -> void:
 	ensure_obstacles()
 	crossings.update(delta, car.position, world._traffic if world != null else null)
 	_update_surface(delta)
 	if doors_open:
-		if crossings.gates.is_empty() or obstacles.pose_clear(car.position, car.rotation, support, crossings.gates, long_body): return
+		var gated := not crossings.gates.is_empty() and not obstacles.pose_clear(car.position, car.rotation, support, crossings.gates, long_body)
+		if not gated and not _gas_shuts_doors(delta): return
 		_close_doors()
 	if _escape(delta): return
 	_step_speed(delta)
@@ -549,19 +597,125 @@ func _nearby_clear(origin: Vector2, for_car: Node2D, first: int, last: int, spac
 	return Vector2.INF
 
 
-## A bus serves the platform beside its doors. A terminal's bay faces
-## across the road end, opposite to the local STOP artwork.
-func platform() -> Node2D:
-	if not active or not bus or drive_speed != 0.0 or car.speed != 0.0 or support != null: return null
-	for stop in world._features:
-		if stop.kind not in ["bus_stop", "bus_terminal"] or stop.road < 0: continue
-		var terminal: bool = stop.kind == "bus_terminal"
-		var bay := Vector2(210, 0) if terminal else Vector2(0, -stop.SIDE)
-		var heading: float = stop.rotation - (PI * 0.5 if terminal else 0.0)
-		if absf(angle_difference(heading, car.rotation)) > 0.6: continue
-		var error: Vector2 = (car.position - stop.to_global(bay)).rotated(-heading)
-		if absf(error.x) <= 32.0 and absf(error.y) <= 16.0: return stop
-	return null
+## Forgets everything about bays and exchanges of the previous session.
+func _reset_service() -> void:
+	_show_bay(null, false)
+	_gas_while_doors_open = 0.0
+	_close_when_boarded = false
+	_cargo_still = 0.0
+	_warehouse_served_once = null
+	_cargo_last_action = ""
+
+
+## Where the vehicle should stand at a stop, terminal or warehouse: the centre
+## of the lane beside it. A terminal's bay faces across the road end, opposite
+## to the local STOP artwork.
+static func bay_pose(feature: Node2D) -> Transform2D:
+	if feature.kind == "bus_terminal": return Transform2D(feature.rotation - PI * 0.5, feature.to_global(TERMINAL_BAY))
+	return Transform2D(feature.rotation, feature.to_global(Vector2(0, -feature.SIDE)))
+
+
+## Whether this feature serves the driven vehicle's kind and can be reached.
+func _serves(feature: Node2D) -> bool:
+	if bus: return feature.kind in ["bus_stop", "bus_terminal"] and feature.road >= 0
+	if car.kind != RoadKind.TRUCK or feature.kind != "warehouse": return false
+	return feature.road >= 0 or world._roads.network.near(bay_pose(feature).origin, RoadArt.WIDTH * 0.5)
+
+
+## How well the vehicle stands in the bay of `feature`: 0 is perfect, INF is
+## outside its stopping box. Doors towards the platform always beat a bus that
+## came from the other direction, so of two facing stops its own one wins.
+func _bay_fit(feature: Node2D) -> float:
+	var bay := bay_pose(feature)
+	var error := (car.position - bay.origin).rotated(-bay.get_rotation()).abs()
+	var turned := absf(angle_difference(bay.get_rotation(), car.rotation))
+	if feature.kind == "warehouse":
+		# The open bed is loaded equally well from either side.
+		if error.x > WAREHOUSE_REACH.x or error.y > WAREHOUSE_REACH.y: return INF
+		return error.length() if turned <= WAREHOUSE_ANGLE or turned >= PI - WAREHOUSE_ANGLE else INF
+	if turned <= PLATFORM_ANGLE and error.x <= PLATFORM_REACH.x and error.y <= PLATFORM_REACH.y: return error.length()
+	if feature.kind == "bus_stop" and turned >= PI - PLATFORM_OPPOSITE_ANGLE \
+			and error.x <= PLATFORM_OPPOSITE_REACH.x and error.y <= PLATFORM_OPPOSITE_REACH.y: return 1000.0 + error.length()
+	return INF
+
+
+## The bay to show for the driven vehicle: `{feature, ready}`. A bay the vehicle
+## stands in wins; otherwise the nearest one within `BAY_APPROACH`, with a small
+## preference for the side of the road the bus is driving on.
+func nearby_service_bay() -> Dictionary:
+	var result := {"feature": null, "ready": false}
+	if not active or not is_instance_valid(car) or not long_body or support != null: return result
+	var best := INF
+	var nearest := INF
+	for feature in world._features:
+		if not _serves(feature): continue
+		var bay := bay_pose(feature)
+		var distance := car.position.distance_to(bay.origin)
+		if distance > BAY_APPROACH: continue
+		var fit := _bay_fit(feature)
+		if fit < best:
+			best = fit
+			result = {"feature": feature, "ready": true}
+		if best < INF: continue
+		if bus and absf(angle_difference(bay.get_rotation(), car.rotation)) > PI * 0.5: distance += 40.0
+		if distance < nearest:
+			nearest = distance
+			result.feature = feature
+	return result
+
+
+func _refresh_bay() -> void:
+	var bay := nearby_service_bay()
+	if bay.feature != active_bay_feature or bay.ready != active_bay_ready: _show_bay(bay.feature, bay.ready)
+
+
+## Remembers the bay and hands its glow to the views.
+func _show_bay(feature: Node2D, ready: bool) -> void:
+	active_bay_feature = feature
+	active_bay_ready = ready
+	if world == null: return
+	var glow: WorldState.ServiceBay = null
+	if feature != null:
+		glow = WorldState.ServiceBay.new()
+		glow.transform = bay_pose(feature)
+		# A terminal's bay lies beyond the end of its road, on level ground.
+		if feature.kind != "bus_terminal":
+			glow.road = feature.road
+			glow.road_offset = feature.dock_offset
+		glow.ready = ready
+	world.world_state.publish_service_bay(glow)
+
+
+## Standing still; on an explicit tap also creeping slowly enough to stop at
+## once. A car being guided off the rails is neither.
+func can_serve(allow_creeping := false) -> bool:
+	if not active or not is_instance_valid(car) or crossings.escaping != null: return false
+	var limit := CREEP_SPEED if allow_creeping else STOPPED_EPSILON
+	return absf(drive_speed) <= limit and car.speed <= limit
+
+
+## The platform a bus serves here, or null.
+func platform(allow_creeping := false) -> Node2D:
+	if not bus or not can_serve(allow_creeping): return null
+	return _bay_here()
+
+
+## The warehouse a truck serves here, or null.
+func warehouse(allow_creeping := false) -> Node2D:
+	if not can_serve(allow_creeping) or car.kind != RoadKind.TRUCK: return null
+	return _bay_here()
+
+
+func _bay_here() -> Node2D:
+	var bay := nearby_service_bay()
+	return bay.feature if bay.ready else null
+
+
+## The calm stop of a creeping vehicle before its doors or cargo.
+func _snap_stop() -> void:
+	drive_speed = 0.0
+	car.speed = 0.0
+	_reverse_armed = false
 
 
 func toggle_doors() -> bool:
@@ -570,10 +724,10 @@ func toggle_doors() -> bool:
 		if world._helpers.bus_walking(car): return false
 		_close_doors()
 		return true
-	if drive_speed != 0.0 or car.speed != 0.0 or gas_held: return false
+	if not can_serve(true) or gas_held: return false
 	if not obstacles.pose_clear(car.position, car.rotation, support, obstacles.crossing_rails, true): return false
+	_snap_stop()
 	_show_doors(true)
-	_reverse_armed = false
 	car.waiting_stop = platform()
 	if car.waiting_stop != null:
 		service_road = car.waiting_stop.road
@@ -584,9 +738,30 @@ func toggle_doors() -> bool:
 	return true
 
 
+## Gas with the doors open means "drive on": they shut by themselves, after
+## whoever is on the way has finished walking.
+func _gas_shuts_doors(delta: float) -> bool:
+	if not gas_held:
+		_gas_while_doors_open = 0.0
+		_close_when_boarded = false
+		return false
+	_gas_while_doors_open += delta
+	if _gas_while_doors_open < GAS_CLOSE_SECONDS: return false
+	_close_when_boarded = world._helpers.bus_walking(car)
+	return not _close_when_boarded
+
+
+## The driver wants to leave as soon as the current walker is done, so nobody
+## else should set off.
+func leaving_platform(vehicle: Node2D) -> bool:
+	return active and vehicle == car and _close_when_boarded
+
+
 func _close_doors() -> void:
 	world._helpers.cancel_bus_visit(car)
 	car.waiting_stop = null
+	_gas_while_doors_open = 0.0
+	_close_when_boarded = false
 	_show_doors(false)
 
 
@@ -594,6 +769,55 @@ func _close_doors() -> void:
 func _show_doors(open: bool) -> void:
 	doors_open = open
 	if is_instance_valid(car): car.manual_doors_open = open
+
+
+## Cargo button: starts an exchange at the ramp. After a finished one it goes the
+## other way (load, then unload); a running one is left to finish.
+func trigger_truck_cargo() -> bool:
+	if gas_held or world._helpers.vehicle_visit_active(car): return false
+	var here := warehouse(true)
+	if here == null: return false
+	_snap_stop()
+	return _start_cargo(here, "unload" if _cargo_last_action == "load" else "load" if _cargo_last_action == "unload" else "")
+
+
+func _start_cargo(ramp: Node2D, preferred: String) -> bool:
+	car.waiting_stop = ramp
+	car.last_stop = ramp
+	car.since_stop = 0.0
+	_warehouse_served_once = ramp
+	var action: String = world._helpers.arrive_truck(car, ramp, preferred)
+	# Nothing to move that way: the other direction may still make sense.
+	if action.is_empty() and not preferred.is_empty(): action = world._helpers.arrive_truck(car, ramp)
+	if action.is_empty(): return false
+	_cargo_last_action = action
+	return true
+
+
+## The truck at a ramp after each step: moving ends the exchange, standing makes
+## the ramp available and after a moment starts the exchange once per arrival.
+func _step_cargo(delta: float, moved: bool) -> void:
+	if _warehouse_served_once != null and (not is_instance_valid(_warehouse_served_once)
+			or car.position.distance_to(bay_pose(_warehouse_served_once).origin) > CARGO_LEAVE_DISTANCE):
+		_warehouse_served_once = null
+		_cargo_last_action = ""
+	var here := active_bay_feature if active_bay_ready and not moved and drive_speed == 0.0 and car.speed == 0.0 else null
+	if here != car.waiting_stop: _leave_ramp()
+	if here == null: return
+	car.waiting_stop = here
+	if gas_held or brake_held or reverse_held or world._dragged_cargo != null:
+		_cargo_still = 0.0
+		return
+	_cargo_still += delta
+	if _cargo_still >= CARGO_AUTO_SECONDS and _warehouse_served_once != here and not world._helpers.vehicle_visit_active(car):
+		_start_cargo(here, "")
+
+
+func _leave_ramp() -> void:
+	_cargo_still = 0.0
+	if car == null or not is_instance_valid(car) or car.waiting_stop == null: return
+	world._helpers.cancel_vehicle_visit(car)
+	car.waiting_stop = null
 
 
 ## Longitudinal control. Brake wins over gas. Holding the brake from forward

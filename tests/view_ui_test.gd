@@ -279,7 +279,7 @@ func _truck_cab() -> void:
 	_check(mode.subject_id == id and mode._wheel_button.visible, "Selecting a truck offers the Free Drive wheel")
 	_tap(mode._wheel_button.get_global_rect().get_center())
 	await _settle()
-	_check(truck.free_drive and not mode._driving_hud._door_button.visible, "The truck HUD has no bus doors")
+	_check(truck.free_drive and not mode._driving_hud._door_button.visible and mode._driving_hud._cargo_button.visible, "The truck HUD has Cargo instead of bus doors")
 	_world.request_free_drive_stop()
 
 
@@ -352,8 +352,24 @@ func _free_drive_bus_controls() -> void:
 	_check(_world.request_bus_doors() and not bus.manual_doors_open, "The second press shuts them")
 	view.view.sync(1.0)
 	_check(opened and door_model.get_meta("door_progress") == 0.0, "The 3D doors follow both presses")
+	_check(not hud._cargo_button.visible, "A bus never shows the Cargo button")
+	# Rolling into the bay: the gold rim comes before the bus stands.
+	var bay: Vector2 = _world._features[0].to_global(Vector2(0, -Main.BusStop.SIDE))
+	bus.position = bay - Vector2(100, 0)
+	bus.rotation = 0.0
+	_world._free_drive.drive_speed = 0.0
+	_world._free_drive.step(1.0 / 60.0)
+	hud.step(1.0 / 60.0)
+	var far_rim: bool = hud._door_button.at_stop
+	bus.position = bay - Vector2(40, 0)
+	_world._free_drive.drive_speed = 60.0
+	_world._free_drive.step(1.0 / 60.0)
+	hud.step(1.0 / 60.0)
+	_check(not far_rim and hud._door_button.at_stop and not hud._door_button.stopped, "The Doors rim turns gold while the bus still rolls into the bay")
+	_world._free_drive.drive_speed = 0.0
 	_world.request_free_drive_stop()
 	await _settle()
+	await _free_drive_cargo_button(view, hud)
 	bus.stopped = true
 	for seat in bus.seats:
 		if seat.load_item != null: continue
@@ -377,6 +393,92 @@ func _free_drive_bus_controls() -> void:
 	var screen := view.view.camera.unproject_position(model.to_global(Vector3(0, 0.9, 0))) * (view.container.size * view.container.scale) / Vector2(view.viewport.size)
 	_tap(view.container.position + screen)
 	_check(view.mode == ViewMode.CAB and view.subject_id == id, "A landscape tap on the rendered bus selects its cab")
+
+
+## The Cargo button of a truck takes the place of the bus doors; a car has neither.
+func _free_drive_cargo_button(view: ViewMode, hud) -> void:
+	var drive = _world._free_drive
+	var ramp := Main.Warehouse.new()
+	ramp.world = _world
+	_world.add_child(ramp)
+	_check(ramp.place_near(Vector2(1120, 430)), "Cargo fixture places a warehouse")
+	_world._features.append(ramp)
+	for i in 2:
+		var crate := Main.Cargo.new()
+		ramp.add_child(crate)
+		crate.place(ramp, ramp.SLOTS[i], false)
+		_world._cargo.append(crate)
+	var made: Array = []
+	for kind in [Main.RoadKind.TRUCK, "car"]:
+		var vehicle := Main.RoadCar.new()
+		vehicle.kind = kind
+		vehicle.world = _world
+		vehicle.road = 0
+		vehicle.offset = 640.0 if kind == "car" else 560.0
+		_world.add_child(vehicle)
+		_world._cars.append(vehicle)
+		made.append(vehicle)
+	_world._traffic.adopt_network()
+	view.view.sync()
+	view.set_mode(ViewMode.CAB, made[0].get_instance_id())
+	await _settle()
+	_check(_world.request_free_drive_start(made[0].get_instance_id()), "The truck can be driven")
+	view._sync_free_drive_hud()
+	_check(hud._cargo_button.visible and not hud._door_button.visible, "A truck shows Cargo and never the bus doors")
+	_check(hud._cargo_button.get_rect() == hud._door_button.get_rect() and hud._cargo_button.get_rect().is_equal_approx(hud.door_rect), "Cargo sits exactly in the Doors slot")
+	for width in [360, 640, 1280]:
+		hud.layout(Vector2(width, 420), 1.0, 12.0)
+		var fits := Rect2(0, 0, width, 408).encloses(hud._cargo_button.get_rect())
+		for zone in [hud.gas_rect, hud.brake_rect, hud.exit_rect, hud.wheel_rect, hud.arrows_rect, hud.tilt_rect, hud.speedometer_rect]:
+			if hud._cargo_button.get_rect().intersects(zone): fits = false
+		_check(fits, "Cargo control clears the other buttons at width %d" % width)
+	view._resize()
+	var bay := ramp.to_global(Vector2(0, -ramp.SIDE))
+	var truck: Node2D = made[0]
+	truck.rotation = 0.0
+	truck.position = bay - Vector2(120, 0)
+	drive.drive_speed = 0.0
+	drive.step(1.0 / 60.0)
+	hud.step(1.0 / 60.0)
+	_check(drive.active_bay_feature == ramp and not hud._cargo_button.at_ramp, "Approaching a warehouse keeps the plain rim")
+	truck.position = bay - Vector2(50, 0)
+	drive.drive_speed = 60.0
+	drive.step(1.0 / 60.0)
+	hud.step(1.0 / 60.0)
+	_check(hud._cargo_button.at_ramp and not hud._cargo_button.enabled, "The Cargo rim turns gold while the truck still rolls in")
+	# Painted on a change only: a quiet stretch of driving repaints nothing.
+	await process_frame
+	await process_frame
+	var paints := [0]
+	var count := func() -> void: paints[0] += 1
+	hud._cargo_button.draw.connect(count)
+	truck.position = bay
+	for i in 8:
+		drive.drive_speed = 60.0
+		hud._sync_doors()
+		await process_frame
+		truck.position = bay
+	_check(paints[0] == 0, "The Cargo button does not repaint per frame (%d)" % paints[0])
+	hud._cargo_button.draw.disconnect(count)
+	drive.drive_speed = 0.0
+	truck.speed = 0.0
+	drive.step(1.0 / 60.0)
+	hud.step(1.0 / 60.0)
+	_touch_tap(1, hud.door_rect.get_center())
+	_check(_world._helpers.vehicle_visit_active(truck) and not drive.doors_open, "A tap on Cargo starts the exchange")
+	_world.request_free_drive_stop()
+	view.set_mode(ViewMode.CAB, made[1].get_instance_id())
+	await _settle()
+	_check(_world.request_free_drive_start(made[1].get_instance_id()), "The car can be driven")
+	view._sync_free_drive_hud()
+	_check(not hud._cargo_button.visible and not hud._door_button.visible and not hud.hit_test(hud.door_rect.get_center()), "A car keeps the slot empty")
+	_world.request_free_drive_stop()
+	view.set_mode(ViewMode.LANDSCAPE)
+	await _settle()
+	for vehicle in made:
+		_world._cars.erase(vehicle)
+		vehicle.queue_free()
+	view.view.sync()
 
 
 ## Its own world: the car under the Chase camera drives a bridge over a stream.

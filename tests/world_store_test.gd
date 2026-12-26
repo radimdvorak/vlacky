@@ -31,6 +31,11 @@ func _run() -> void:
 		push_error("Cannot create isolated save test directory")
 		quit(1)
 		return
+	if "--service-bays-only" in OS.get_cmdline_user_args():
+		await _manual_bus_autosave()
+		await _service_bay_saves()
+		await _finish()
+		return
 	var path := _directory.path_join("world.json")
 	_check(Store.load_world(path).status == "missing", "Missing save starts fresh")
 	await _fresh_world(path)
@@ -687,6 +692,7 @@ func _run() -> void:
 	await _shortened_switch_save()
 	await _bus_save()
 	await _manual_bus_autosave()
+	await _service_bay_saves()
 	await _flatbed_save()
 	await _warehouse_save()
 	await _terminal_save()
@@ -1193,6 +1199,122 @@ func _manual_bus_autosave() -> void:
 	var arrived := Store.load_world(path)
 	_check(arrived.data.cargo.filter(func(item): return item.parent == "bus_stop" and item.feature == 1).size() == 3,
 		"The destination autosave includes the passenger who got off")
+
+
+## Saving, reloading, Undo and Redo in the middle of a manual crate slide and of
+## a ride without a destination: nothing gets lost, doubled or into the file.
+func _service_bay_saves() -> void:
+	var path := _directory.path_join("service-bays.json")
+	await _fresh_world(path)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._checkpoint_timer.stop()
+	_world._roads.replace([PackedVector2Array([Vector2(200, 350), Vector2(1200, 350)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	_world._tool = Action.BUS_STOP
+	_world._begin_feature(Vector2(400, 410))
+	_world._finish_feature()
+	_world._cancel_feature()
+	var stop: Node2D = _world._features[0]
+	var ramp := Main.Warehouse.new()
+	ramp.world = _world
+	if not _check(ramp.place_near(Vector2(900, 398)), "Service fixture places a warehouse"): return
+	_world.add_child(ramp)
+	_world._features.append(ramp)
+	for i in 2:
+		var crate := Main.Cargo.new()
+		crate.produce = ["apple", "carrot"][i]
+		ramp.add_child(crate)
+		crate.place(ramp, ramp.SLOTS[i], false)
+		_world._cargo.append(crate)
+	for kind in [Action.TRUCK, Action.BUS]:
+		_world._tool = kind
+		_world._place_car(Vector2(700 if kind == Action.TRUCK else 550, 363))
+	var truck: Node2D = _world._cars[0]
+	var bus: Node2D = _world._cars[1]
+	# One ordinary step to undo and redo while an exchange is under way.
+	_world.record_object_history = true
+	_world._action_before = _world._capture_history_state()
+	_world._place_person(Vector2(650, 600))
+	_world._action_before = {}
+	TestSupport.settle_animations(self)
+	_check(_world._history.size() == 1, "Service fixture records one step")
+	var people: int = _world._cargo.size() - 2
+	var drive = _world._free_drive
+	for round_name in ["load", "unload"]:
+		_drive_to_bay(truck, ramp)
+		for i in 30: drive.step(1.0 / 60.0)
+		if round_name == "unload":
+			for i in 8:
+				_world._helpers._process(0.6)
+				TestSupport.advance_animations(self, 1.0)
+			_check(truck.seats.all(func(seat): return seat.load_item != null) and _world._save_dirty, "A finished manual load asks for a save")
+			_check(_world.request_truck_cargo(), "Cargo starts unloading")
+		for i in 12:
+			_world._helpers._process(0.2)
+			if _world._cargo.any(func(item): return item.is_moving()): break
+		TestSupport.advance_animations(self, 0.3)
+		_check(_world._cargo.filter(func(item): return item.is_moving()).size() == 1, "A crate is sliding (%s)" % round_name)
+		_world._autosave_world()
+		_world.finish_save_job()
+		var saved := Store.load_world(path)
+		var crates: Array = saved.data.cargo.filter(func(item): return item.character.is_empty())
+		_check(saved.status == "loaded" and saved.data.version == 45 and crates.size() == 2 and saved.data.cargo.size() == people + 2, "A save during %s holds every crate once" % round_name)
+		_check(crates.filter(func(item): return item.parent == "warehouse").size() == (2 if round_name == "load" else 1)
+			and crates.filter(func(item): return item.parent == "warehouse").all(func(item): return ramp.SLOTS.any(func(slot): return slot.distance_to(Vector2(item.position[0], item.position[1])) < 0.1)),
+			"A crate sliding during %s is saved on a ramp place" % round_name)
+		_world._undo_last_track()
+		_check(_crates_whole(truck, ramp, 2) and _world._cargo.size() == people + 1, "Undo during %s keeps both crates" % round_name)
+		_world._redo_last_action()
+		_check(_crates_whole(truck, ramp, 2) and _world._cargo.size() == people + 2, "Redo after %s keeps both crates" % round_name)
+		_check(truck.loading_holds == 0 and not truck.free_drive and truck.waiting_stop == null, "Undo and Redo release the truck (%s)" % round_name)
+	# The lone stop: a ride without any destination.
+	var waiting: Array = stop.get_children().filter(func(child): return "character_kind" in child)
+	_drive_to_bay(bus, stop)
+	_check(waiting.size() == 2 and _world.request_bus_doors(), "The bus opens at a lone stop")
+	for i in 12:
+		_world._helpers._process(0.2)
+		if _world._helpers.bus_walking(bus): break
+	TestSupport.advance_animations(self, 0.2)
+	_world._autosave_world()
+	_world.finish_save_job()
+	var walking := Store.load_world(path)
+	_check(_world._helpers.bus_walking(bus) and walking.status == "loaded" and walking.data.cargo.filter(func(item): return item.parent == "bus_stop").size() == 2, "A save during a ride's boarding keeps both on the platform")
+	_check(not FileAccess.get_file_as_string(path).contains("boarded_stop"), "The place of boarding never gets into the saved world")
+	_world._undo_last_track()
+	_check(waiting.all(func(item): return item.get_parent() == stop and stop.platform_hit_test(item.global_position)) and bus.seats.all(func(seat): return seat.load_item == null) and _world._cargo.size() == people + 1,
+		"Undo during boarding puts the walker back on the platform")
+	_world._redo_last_action()
+	_check(waiting.all(func(item): return item.get_parent() == stop) and _world._cargo.size() == people + 2, "Redo after boarding keeps everybody")
+	_drive_to_bay(bus, stop)
+	_world.request_bus_doors()
+	for i in 20:
+		_world._helpers._process(0.6)
+		TestSupport.advance_animations(self, 1.0)
+	_check(waiting.all(func(item): return item.get_parent() in bus.seats and item.has_meta("boarded_stop")), "Both come along for a ride")
+	_world._autosave_world()
+	_world.finish_save_job()
+	_check(not FileAccess.get_file_as_string(path).contains("boarded_stop"), "Riders are saved without their place of boarding")
+	_world.request_free_drive_stop()
+	await _fresh_world(path)
+	_check(_world._cargo.size() == people + 2 and _world._cars[1].seats.all(func(seat): return seat.load_item != null and not seat.load_item.has_meta("boarded_stop")), "Riders reload on their seats")
+
+
+func _drive_to_bay(vehicle: Node2D, place: Node2D) -> void:
+	_check(_world.request_free_drive_start(vehicle.get_instance_id()), "The %s can be driven" % vehicle.kind)
+	vehicle.position = place.to_global(Vector2(0, -place.SIDE))
+	vehicle.rotation = place.rotation
+	_world._free_drive.step(1.0 / 60.0)
+
+
+## Every crate exists once, at rest, on the ramp or on the seat that knows it.
+func _crates_whole(truck: Node2D, ramp: Node2D, count: int) -> bool:
+	var crates: Array = _world._cargo.filter(func(item): return item.character_kind.is_empty())
+	if crates.size() != count or not _world._helpers._visits.is_empty(): return false
+	for seat in truck.seats:
+		if seat.load_item != null and (seat.load_item not in crates or seat.load_item.get_parent() != seat): return false
+	return crates.all(func(item): return item.visible and not item.is_moving() and (item.get_parent() == ramp or (item.get_parent() in truck.seats and item.get_parent().load_item == item)))
 
 
 func _bus_save() -> void:

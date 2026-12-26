@@ -66,7 +66,16 @@ func helper_spots() -> Array:
 
 
 func platform_hit_test(point: Vector2) -> bool:
-	return BOUNDS.has_point(to_local(point))
+	return near_platform(point, 0.0)
+
+
+func near_platform(point: Vector2, margin: float) -> bool:
+	return BOUNDS.grow(margin).has_point(to_local(point))
+
+
+## The closest place on the platform, in the stop's own frame.
+func clamp_to_platform(local: Vector2) -> Vector2:
+	return local.clamp(BOUNDS.position, BOUNDS.end - Vector2.ONE)
 
 
 func _draw() -> void:

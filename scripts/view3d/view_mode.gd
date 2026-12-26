@@ -326,6 +326,7 @@ func _ready() -> void:
 	_driving_hud = DrivingHUD.new()
 	_driving_hud.horn_requested.connect(_free_drive_horn)
 	_driving_hud.doors_requested.connect(func(): world.request_bus_doors())
+	_driving_hud.cargo_requested.connect(func(): world.request_truck_cargo())
 	_driving_hud.exit_requested.connect(func(): world.request_free_drive_stop(false))
 	_controls.add_child(_driving_hud)
 	_driving_hud.visible = false

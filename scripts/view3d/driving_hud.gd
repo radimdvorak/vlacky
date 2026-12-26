@@ -12,10 +12,12 @@ extends Control
 signal horn_requested
 signal exit_requested
 signal doors_requested
+signal cargo_requested
 
 const Icons := preload("res://scripts/ui/icons.gd")
 
 const FreeDrive := preload("res://scripts/free_drive.gd")
+const RoadKind := preload("res://scripts/road_kind.gd")
 const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
 const GAS_END_PADDING := 0.12
 ## The fill never shrinks below this share: a held pedal always shows it.
@@ -63,7 +65,8 @@ var exit_rect := Rect2()
 var door_rect := Rect2()
 var _door_pointer := -2
 var _door_button: DoorButton
-var _last_parked := Vector2.INF
+## Truck only, in the same place as the bus doors (`door_rect`).
+var _cargo_button: CargoButton
 var gas_rect := Rect2()
 var brake_rect := Rect2()
 var speedometer_rect := Rect2()
@@ -168,6 +171,8 @@ func _ensure_controls() -> void:
 	_exit_button = ExitButton.new()
 	_door_button = DoorButton.new()
 	_door_button.hide()
+	_cargo_button = CargoButton.new()
+	_cargo_button.hide()
 	_arrow_left_pad = ArrowPad.new()
 	_arrow_left_pad.set("pad_side", -1)
 	_arrow_right_pad = ArrowPad.new()
@@ -181,7 +186,7 @@ func _ensure_controls() -> void:
 	_tilt_puck_gold.add_child(puck_dot)
 	_tilt_bar.add_child(_tilt_puck)
 	if tilt == null: tilt = TiltSteering.new()
-	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		control.visibility_layer = 2
 		add_child(control)
@@ -310,6 +315,7 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
 	_place(_door_button, door_rect)
+	_place(_cargo_button, door_rect)
 	# Alternative steering footprints share the wheel's bottom-left
 	# zone: dual arrow pads with a crisp groove, and the tilt level
 	# bar. The round Horn button sits above whichever pad is showing,
@@ -337,7 +343,7 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place(_horn_button, horn_rect)
 	_place(_tilt_bar, tilt_rect)
 	_update_tilt_puck()
-	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -579,8 +585,9 @@ func set_active(value: bool, for_drive = null) -> void:
 		if steering_mode == "tilt" and tilt != null and not tilt.is_available() and not tilt.is_unavailable():
 			tilt.activate()
 		_apply_mode_visibility()
-		_door_button.visible = drive != null and drive.bus
-		_last_parked = Vector2.INF
+		var kind: String = drive.car.kind if drive != null and is_instance_valid(drive.car) else ""
+		_door_button.visible = kind == "bus"
+		_cargo_button.visible = kind == RoadKind.TRUCK
 		_sync_doors()
 		_sync_inputs()
 		for label in [_gas_hint, _brake_hint, _exit_hint]:
@@ -676,7 +683,7 @@ func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
 	if _speedometer != null: _speedometer.restyle(dark, _scale)
-	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
@@ -701,7 +708,7 @@ func _brake_hit_rect() -> Rect2:
 	if gas_rect.size.x > 0.0 and brake_rect.size.x > 0.0:
 		var mid_x := (brake_rect.end.x + gas_rect.position.x) * 0.5
 		rect.end.x = minf(rect.end.x, mid_x - 2.0 * _scale)
-	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0:
+	if _vehicle_button_shown() and door_rect.size.x > 0.0:
 		rect.position.y = maxf(rect.position.y, door_rect.end.y + 2.0 * _scale)
 	return rect
 
@@ -716,7 +723,7 @@ func _wheel_hit(point: Vector2) -> bool:
 	if exit_rect.size.x > 0.0 and exit_rect.grow(pad).has_point(point): return false
 	if gas_rect.size.x > 0.0 and _gas_hit_rect().grow(pad).has_point(point): return false
 	if brake_rect.size.x > 0.0 and _brake_hit_rect().grow(pad).has_point(point): return false
-	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0 and door_rect.grow(pad).has_point(point): return false
+	if _vehicle_button_shown() and door_rect.size.x > 0.0 and door_rect.grow(pad).has_point(point): return false
 	if point.distance_to(wheel_center()) <= wheel_radius() * 1.35: return true
 	if point.x > wheel_rect.end.x + 12.0 * _scale or point.y < wheel_rect.position.y - 12.0 * _scale: return false
 	return true
@@ -724,7 +731,7 @@ func _wheel_hit(point: Vector2) -> bool:
 
 func hit_test(point: Vector2) -> bool:
 	if not driving_active or not visible: return false
-	if _door_button.visible and door_rect.has_point(point): return true
+	if _vehicle_button_shown() and door_rect.has_point(point): return true
 	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
 	if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point): return true
 	if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point): return true
@@ -933,15 +940,17 @@ func step(delta: float) -> void:
 	_update_speedometer()
 
 
+## Whether the one contextual button above Brake is there: bus doors or truck
+## cargo, never both and nothing for a car.
+func _vehicle_button_shown() -> bool:
+	return _door_button != null and (_door_button.visible or _cargo_button.visible)
+
+
 func _sync_doors() -> void:
-	if not _door_button.visible or not is_instance_valid(drive.car): return
-	var stopped: bool = drive.drive_speed == 0.0 and drive.car.speed == 0.0
-	if not stopped: _last_parked = Vector2.INF
-	if stopped and _last_parked != drive.car.position:
-		_last_parked = drive.car.position
-		_door_button.at_stop = drive.platform() != null
-		_door_button.queue_redraw()
-	_door_button.show_state(stopped, drive.doors_open)
+	if not _vehicle_button_shown() or not is_instance_valid(drive.car): return
+	var slow: bool = drive.can_serve(true)
+	if _cargo_button.visible: _cargo_button.show_state(slow and drive.active_bay_ready, drive.active_bay_ready)
+	else: _door_button.show_state(slow, drive.doors_open, drive.active_bay_ready)
 
 
 ## Claims one pointer for one zone; anything else falls through to the
@@ -976,7 +985,7 @@ func handle(event: InputEvent) -> bool:
 	else:
 		return false
 	if pressed:
-		if _door_button.visible and door_rect.has_point(point):
+		if _vehicle_button_shown() and door_rect.has_point(point):
 			if _door_pointer == -2: _door_pointer = pointer
 			elif _door_pointer != pointer: _swallowed_pointers[pointer] = true
 			return true
@@ -1059,7 +1068,9 @@ func handle(event: InputEvent) -> bool:
 		elif pointer == _door_pointer:
 			_door_pointer = -2
 			claimed = true
-			if not canceled and door_rect.has_point(point): doors_requested.emit()
+			if not canceled and door_rect.has_point(point):
+				if _cargo_button.visible: cargo_requested.emit()
+				else: doors_requested.emit()
 		elif pointer == _exit_pointer:
 			_exit_pointer = -2
 			claimed = true
@@ -1445,7 +1456,8 @@ class Pedal extends Control:
 				draw_rect(Rect2(Vector2(cx - 16.0 * s, y - 3.5 * s), Vector2(32.0 * s, 7.0 * s)), cream)
 
 
-## The two leaves part when open. A gold rim marks a nearby platform.
+## The two leaves part when open. A gold rim marks a platform the bus can serve,
+## already while it rolls in. Repainted on a state change only.
 class DoorButton extends Control:
 	var dark := false
 	var ui_scale := 1.0
@@ -1453,10 +1465,11 @@ class DoorButton extends Control:
 	var stopped := false
 	var opened := false
 
-	func show_state(can_open: bool, is_open: bool) -> void:
-		if stopped == can_open and opened == is_open: return
+	func show_state(can_open: bool, is_open: bool, near_stop: bool) -> void:
+		if stopped == can_open and opened == is_open and at_stop == near_stop: return
 		stopped = can_open
 		opened = is_open
+		at_stop = near_stop
 		queue_redraw()
 
 	func _draw() -> void:
@@ -1465,8 +1478,8 @@ class DoorButton extends Control:
 		plate.bg_color = Color("528844") if opened else Color("367891")
 		if not stopped: plate.bg_color = Color("647272", 0.75)
 		if dark: plate.bg_color = plate.bg_color.darkened(0.16)
-		plate.border_color = Color("f6c451") if stopped and at_stop else Color("294c50")
-		plate.set_border_width_all(maxi(1, roundi((4 if stopped and at_stop else 2) * s)))
+		plate.border_color = Color("f6c451") if at_stop else Color("294c50")
+		plate.set_border_width_all(maxi(1, roundi((4 if at_stop else 2) * s)))
 		plate.set_corner_radius_all(roundi(14.0 * s))
 		draw_style_box(plate, Rect2(Vector2.ZERO, size))
 		var cream := Color("fff6df") if stopped else Color("dce5d2", 0.65)
@@ -1477,6 +1490,46 @@ class DoorButton extends Control:
 			var tip := size * 0.5 + Vector2(side * (3 if opened else 26), 0) * s
 			var dx: float = side * (5 if opened else -5) * s
 			draw_polyline(PackedVector2Array([tip + Vector2(dx, -6 * s), tip, tip + Vector2(dx, 6 * s)]), cream, 3 * s, true)
+
+
+## Truck cargo: a wooden crate over the ramp edge, with an arrow each way (onto
+## the bed and off it). The gold rim marks a warehouse ramp within reach.
+## Repainted on a state change only.
+class CargoButton extends Control:
+	var dark := false
+	var ui_scale := 1.0
+	var enabled := false
+	var at_ramp := false
+
+	func show_state(can_load: bool, near_ramp: bool) -> void:
+		if enabled == can_load and at_ramp == near_ramp: return
+		enabled = can_load
+		at_ramp = near_ramp
+		queue_redraw()
+
+	func _draw() -> void:
+		var s := ui_scale
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("367891") if enabled else Color("647272", 0.75)
+		if dark: plate.bg_color = plate.bg_color.darkened(0.16)
+		plate.border_color = Color("f6c451") if at_ramp else Color("294c50")
+		plate.set_border_width_all(maxi(1, roundi((4 if at_ramp else 2) * s)))
+		plate.set_corner_radius_all(roundi(14.0 * s))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		var fade := 1.0 if enabled else 0.65
+		var cream := Color("fff6df") if enabled else Color("dce5d2", fade)
+		var center := size * 0.5
+		# Crate with a frame and one diagonal board.
+		var crate := Rect2(center + Vector2(-11, -16) * s, Vector2(22, 22) * s)
+		draw_rect(crate, Color("8a5f3a", fade))
+		draw_rect(crate.grow(-3.0 * s), Color("d9a866", fade))
+		draw_line(crate.position + Vector2(4, 18) * s, crate.position + Vector2(18, 4) * s, Color("8a5f3a", fade), maxf(1.5, 3.0 * s), true)
+		# The ramp edge it stands on.
+		draw_line(center + Vector2(-26, 11) * s, center + Vector2(26, 11) * s, cream, maxf(2.0, 3.5 * s), true)
+		for side in [-1.0, 1.0]:
+			var tip := center + Vector2(side * 27.0, -5.0) * s
+			draw_line(tip - Vector2(side * 11.0, 0) * s, tip, cream, maxf(1.5, 3.0 * s), true)
+			draw_polyline(PackedVector2Array([tip + Vector2(side * -5.0, -5.0) * s, tip, tip + Vector2(side * -5.0, 5.0) * s]), cream, maxf(1.5, 3.0 * s), true)
 
 
 ## One tactile arrow pad of Arrows mode. Repainted only when its

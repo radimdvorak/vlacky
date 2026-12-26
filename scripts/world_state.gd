@@ -52,6 +52,10 @@ var traffic_light_revision := 0
 ## state, never saved and never in the 3D rebuild signature).
 var crate_wishes: Array[Dictionary] = []
 var crate_wish_revision := 0
+## The glowing bay in front of a bus or truck in Free Drive, or null. Written by
+## FreeDrive on a change only; never saved and never in the 3D rebuild signature.
+var service_bay: ServiceBay
+var service_bay_revision := 0
 var stream_paths: Array = []
 var walkway_paths: Array = []  # Footpaths drawn by the child (saved).
 ## Derived from the footpaths and never serialized: zebra strips, board crossings
@@ -210,6 +214,16 @@ class VehiclePose extends RefCounted:
 	var blinker := 0
 	## Bus: the platform doors stand open (live, never in the 3D rebuild signature).
 	var doors_open := false
+
+
+class ServiceBay extends RefCounted:
+	## Centre and heading of the place to stop at, on the map.
+	var transform := Transform2D.IDENTITY
+	## The host road, for the height in 3D (-1: level ground).
+	var road := -1
+	var road_offset := 0.0
+	## The vehicle already is inside the stopping box.
+	var ready := false
 
 
 class BoatPose extends RefCounted:
@@ -650,6 +664,16 @@ func read_crate_wishes() -> Array[Dictionary]:
 			"celebration": float(entry.get("celebration", -1.0)),
 		})
 	return result
+
+
+func read_service_bay() -> ServiceBay:
+	return service_bay
+
+
+func publish_service_bay(bay: ServiceBay) -> void:
+	if bay == null and service_bay == null: return
+	service_bay = bay
+	service_bay_revision += 1
 
 
 func read_payloads() -> Array[PayloadPose]:

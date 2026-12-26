@@ -134,6 +134,9 @@ func _run() -> void:
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
 	_group_end()
+	_group_begin("_service_bay_view_checks")
+	await _service_bay_view_checks()
+	_group_end()
 	_group_begin("_crate_wish_view_checks")
 	await _crate_wish_view_checks()
 	_group_end()
@@ -1092,6 +1095,91 @@ func _warehouse_view_checks() -> void:
 		if crate.is_moving(): crate._settle.custom_step(1.0)
 	_check(crate.get_parent() == train.cars[1], "Real StationHelpers load seats crate in train wagon")
 	_check(not view.needs_build(_world.world_state) and view.geometry_builds == builds_before, "Reverse transship height slide triggers zero static 3D rebuilds")
+	view.queue_free()
+	await process_frame
+
+
+## The glowing Free Drive bay: one live mesh, never a reason to rebuild.
+func _service_bay_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var stop := Main.BusStop.new()
+	var ramp := Main.Warehouse.new()
+	for feature in [stop, ramp]:
+		feature.world = _world
+		_world.add_child(feature)
+		_check(feature.place_near(Vector2(400 if feature == stop else 1000, 440)), "Bay fixture places a %s" % feature.kind)
+		_world._features.append(feature)
+	var vehicles := {}
+	for kind in ["bus", Main.RoadKind.TRUCK, "car"]:
+		var vehicle := Main.RoadCar.new()
+		vehicle.kind = kind
+		vehicle.world = _world
+		vehicle.road = 0
+		vehicle.offset = 100.0 + 150.0 * vehicles.size()
+		_world.add_child(vehicle)
+		_world._cars.append(vehicle)
+		vehicles[kind] = vehicle
+	_world._traffic.adopt_network()
+	var state := _world.world_state
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	root.add_child(view)
+	await view.rebuild(state)
+	view.sync()
+	var builds := view.geometry_builds
+	var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	_check(view.service_bay_pad == null, "Without Free Drive there is no bay mesh at all")
+	var near_box := WorldView.ServiceBayArt.mesh(false, WorldView.SCALE).get_aabb()
+	var ready_box := WorldView.ServiceBayArt.mesh(true, WorldView.SCALE).get_aabb()
+	# The driven bus hides the lane ahead, so its approach needs a mark over the roof.
+	_check(near_box.end.y > Main.FreeDrive.Obstacles.BUS_HEIGHT and is_zero_approx(ready_box.size.y), "Only an approached bay has an arrow above the bus roof: %s, %s" % [near_box, ready_box])
+	var drive = _world._free_drive
+	for kind in ["bus", Main.RoadKind.TRUCK]:
+		var place: Node2D = stop if kind == "bus" else ramp
+		var wrong: Node2D = ramp if kind == "bus" else stop
+		var bay := place.to_global(Vector2(0, -place.SIDE))
+		_world.request_free_drive_start(vehicles[kind].get_instance_id())
+		var looks: Array = []
+		for ahead in [220.0, 110.0, 30.0]:
+			vehicles[kind].position = bay - Vector2(ahead, 0)
+			vehicles[kind].rotation = 0.0
+			drive.drive_speed = 0.0
+			drive.step(1.0 / 60.0)
+			view.sync()
+			var pad: MeshInstance3D = view.service_bay_pad
+			if pad == null or not pad.visible: looks.append("")
+			else:
+				looks.append("ready" if pad.mesh == WorldView.ServiceBayArt.mesh(true, WorldView.SCALE) else "near")
+				_check(pad.position.is_equal_approx(WorldView.point(bay, WorldView.SERVICE_BAY_HEIGHT)) and pad.mesh.get_surface_count() == 1
+					and pad.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and pad.mesh.surface_get_material(0).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED,
+					"The %s bay is one flat unshaded surface on the lane" % kind)
+		_check(looks == ["", "near", "ready"], "The %s bay appears, then turns ready: %s" % [kind, looks])
+		vehicles[kind].position = wrong.to_global(Vector2(0, -wrong.SIDE))
+		drive.step(1.0 / 60.0)
+		view.sync()
+		_check(not view.service_bay_pad.visible, "A %s sees no bay at a %s" % [kind, wrong.kind])
+		vehicles[kind].position = bay
+		drive.step(1.0 / 60.0)
+		view.sync()
+		_check(view.service_bay_pad.visible, "The %s bay shows again" % kind)
+		_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before and not view.needs_build(state), "The %s bay stays out of the rebuild signature" % kind)
+		_world.request_free_drive_stop()
+		view.sync()
+		_check(not view.service_bay_pad.visible, "The bay goes out with the end of Free Drive (%s)" % kind)
+	_world.request_free_drive_start(vehicles.car.get_instance_id())
+	for place in [stop, ramp]:
+		vehicles.car.position = place.to_global(Vector2(0, -place.SIDE))
+		drive.step(1.0 / 60.0)
+		view.sync()
+		_check(not view.service_bay_pad.visible, "A car sees no bay at a %s" % place.kind)
+	_world.request_free_drive_stop()
+	view.sync()
+	_check(view.geometry_builds == builds, "The live bay causes no static rebuild")
 	view.queue_free()
 	await process_frame
 

@@ -100,17 +100,53 @@ passenger service, parking manoeuvres or overtaking.
 **Manual buses.** The same grid accepts a 58 × 26 bus capsule and a 1.0-high
 roof. Its turning radius is 1.5 times the car's. `DrivingHUD` emits a door
 request through `Main.request_bus_doors`. A stationary bus with open doors
-ignores pedals. `FreeDrive.platform` checks the lane side, heading and bay
-of a bound stop or terminal. Only on opening there does it call the existing
-`StationHelpers.arrive_bus`. `service_road` preserves trip connectivity while
+stays put. `FreeDrive.platform` looks for the bay of a bound stop or terminal
+(see Service bays). Only on opening there does it call the existing
+`StationHelpers.arrive_bus`. A Door tap at up to `CREEP_SPEED` (18 u/s) first
+stops the bus. Gas held for 0.15 s shuts the doors and drives on; while someone
+is walking, `leaving_platform` lets nobody else set off and the doors shut after
+the walker. Releasing the pedal forgets the wish. `service_road` preserves trip connectivity while
 detached, starting with the takeover road and changing at a served stop.
-Closing waits for walkers. Takeover and handback cancel the visit, release
+Closing by the button waits for walkers. Takeover and handback cancel the visit, release
 its hold and return pending boarders to their platform. World saves also use
 their platform positions until boarding completes. While a manual visit is
 active, another bus arriving there skips the exchange for that stop. Each
 successful seat or platform transfer requests an autosave even if the driver
 stays parked with the doors open. Doors are session state;
 `FreeDrive` mirrors them to the transient `RoadCar.manual_doors_open` for the views.
+
+**Joyriders.** Only for a bus with `free_drive` does `StationHelpers` relax its
+boarding: after the real trips (`_trip_ready`), idle figures on the platform or
+within `PLATFORM_MARGIN` (14 units) of it take the free seats, also with a single
+stop or disconnected roads. A rider without `trip_to` carries the transient
+`boarded_stop` meta, so it stays aboard at that stop and gets off at any other
+one; it is never saved. A figure from beside the shelter becomes a child of the
+stop before it walks, so an interrupted walk or a save leaves it on the
+platform. Buses driven by the traffic keep to real trips.
+
+**Service bays (Free Drive II, Stage C).** `FreeDrive.nearby_service_bay` returns
+`{feature, ready}` for the driven kind within 160 units: stops and terminals for
+a bus, warehouses for a truck, nothing for a car or on a bridge deck. `ready`
+means inside the stopping box (platform ±60 × ±34 and ±0.95 rad, a stop from
+the opposite direction ±48 × ±28, a ramp ±64 × ±38 either way round); a bus's
+own side beats a facing stop. `step` refreshes `active_bay_feature`/`active_bay_ready`,
+from which the HUD draws the gold rim even while rolling, and on a change only
+publishes `WorldState.ServiceBay` (`service_bay_revision`). It is live state outside
+`WorldView.signature()`: `WorldView._sync_service_bay` moves one lazy, unshaded,
+shadowless mesh (one draw call, no rebuild) and `Main._bay_glow` draws the same
+shape from `service_bay_art.gd` on the 2D road. In 3D an approached bay also has an
+arrow above it in the same mesh, because the driven vehicle hides the lane ahead.
+
+**Manual truck at a ramp.** Standing 0.45 s in the bay without pedals starts
+`StationHelpers.arrive_truck` once per arrival (`_warehouse_served_once`, forgotten
+beyond 80 units or in a new session). The Cargo button, in the Doors slot, emits
+`cargo_requested` → `Main.request_truck_cargo` and after a finished exchange asks for
+the other direction (`preferred_action`); a running one is left to finish. Any
+movement calls `cancel_vehicle_visit` (`cancel_bus_visit` is its alias): a sliding
+crate returns to where it came from, ramp or bed, and the hold is released.
+An AI truck never takes over a manual exchange. While the truck stands at the ramp,
+`RoadCar.can_board` also lets the child move its crates by hand. Each landed crate
+requests an autosave. The world format is unchanged.
 
 **Speedometer.** The bottom HUD slot holds a non-interactive digital
 speedometer (whole km/h, horizontal bar, reverse arrow). `FreeDrive` owns the

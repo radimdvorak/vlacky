@@ -129,6 +129,7 @@ var _models_lod := false
 var _animal_eyes: Dictionary = {}
 const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
+const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -153,6 +154,7 @@ const ROAD_SHOULDER_HEIGHT := 0.004
 const ROAD_ASPHALT_HEIGHT := 0.008
 const ROAD_MARK_HEIGHT := 0.012
 const FOREST_ROAD_HEIGHT := 0.014
+const SERVICE_BAY_HEIGHT := 0.03
 const RAIL_BED_HEIGHT := 0.020
 ## Top of the rail a board crossing has to stay just under.
 const RAIL_HEAD_HEIGHT := 0.145
@@ -470,6 +472,8 @@ var _sign_meshes: Dictionary = {}
 var _traffic_light_meshes: Dictionary = {}
 var _traffic_light_rig: Dictionary = {}
 var _synced_traffic_light_revision := -1
+var service_bay_pad: MeshInstance3D
+var _synced_service_bay_revision := -1
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -732,6 +736,7 @@ func rebuild(state: State, cold := false) -> void:
 	_switches.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
+	_synced_service_bay_revision = -1
 	_clear_crate_wishes()
 	_glint_arrays.clear()
 	_glint_instance = null
@@ -2023,6 +2028,7 @@ func sync(delta := 0.0) -> void:
 		_sync_traffic_lights()
 		Probe.end()
 	_sync_crate_wishes()
+	_sync_service_bay()
 	Probe.end()
 
 
@@ -2047,6 +2053,31 @@ func _sync_traffic_lights(force := false) -> void:
 	if not force and source.traffic_light_revision == _synced_traffic_light_revision: return
 	TrafficLightModels.sync_lights(_traffic_light_rig, source.traffic_light_aspects)
 	_synced_traffic_light_revision = source.traffic_light_revision
+
+
+## The glowing bay in front of a bus or truck in Free Drive: one flat live mesh,
+## created for the first bay and then only moved, swapped or hidden. Without a
+## change this is one integer compare.
+func _sync_service_bay() -> void:
+	if source.service_bay_revision == _synced_service_bay_revision: return
+	_synced_service_bay_revision = source.service_bay_revision
+	var bay := source.read_service_bay()
+	if bay == null:
+		if service_bay_pad != null: service_bay_pad.hide()
+		return
+	if service_bay_pad == null:
+		service_bay_pad = MeshInstance3D.new()
+		service_bay_pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(service_bay_pad)
+	service_bay_pad.mesh = ServiceBayArt.mesh(bay.ready, SCALE)
+	# On the slope and height of its road, like a vehicle standing there.
+	var pose := State.VehiclePose.new()
+	pose.kind = "bus"
+	pose.transform = bay.transform
+	pose.road = bay.road
+	pose.road_offset = bay.road_offset
+	service_bay_pad.transform = infrastructure.pose_frame(pose).translated_local(Vector3(0, SERVICE_BAY_HEIGHT, 0))
+	service_bay_pad.show()
 
 
 func _clear_crate_wishes() -> void:

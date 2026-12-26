@@ -5,6 +5,8 @@ const BLOCK := BOUNDS
 # Upright portraits need clearance from the lane and from one another at any rotation.
 const SEATS := [Vector2(258, -28), Vector2(258, 28)]
 const LEGACY_SEATS := [Vector2(225, -16), Vector2(225, 11)]
+## The platform in the frame of the STOP artwork.
+const PLATFORM := Rect2(-38, -25, 80, 61)
 var road := -1
 var direction := 1
 
@@ -118,7 +120,16 @@ func manoeuvre(start: Vector2, end: Vector2) -> Dictionary:
 
 
 func platform_hit_test(point: Vector2) -> bool:
-	return Rect2(-38, -25, 80, 61).has_point(Art.STOP.affine_inverse() * to_local(point))
+	return near_platform(point, 0.0)
+
+
+func near_platform(point: Vector2, margin: float) -> bool:
+	return PLATFORM.grow(margin).has_point(Art.STOP.affine_inverse() * to_local(point))
+
+
+## The closest place on the platform, in the terminal's own frame.
+func clamp_to_platform(local: Vector2) -> Vector2:
+	return Art.STOP * (Art.STOP.affine_inverse() * local).clamp(PLATFORM.position, PLATFORM.end - Vector2.ONE)
 
 
 func refresh() -> void: queue_redraw()

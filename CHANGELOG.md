@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Když řídíš autobus nebo náklaďák, místo k zastavení u zastávky, konečné nebo skladu se na silnici rozsvítí: cestou k němu oranžově (ve 3D i se šipkou), a když stojíš dobře, zeleně. Zastavit teď stačí přibližně a u zastávky i z protisměru.
+- Do autobusu, který řídíš, nastoupí i postavičky, které jen tak stojí u zastávky, třeba když je ve světě jediná. Vystoupí zase u jiné zastávky. Dveře jdou otevřít i při pomalém dojíždění a po přidání plynu se samy zavřou, jakmile všichni dojdou.
+- S náklaďákem si teď u skladu naložíš i vyložíš bedýnky sám: stačí u rampy chvilku stát, nebo ťuknout na nové tlačítko s bedýnkou nad brzdou. Dalším ťuknutím jedou bedýnky opačným směrem. Když odjedeš dřív, rozjetá bedýnka se vrátí na své místo.
+
 ## [0.51.0] – 2026-12-26
 
 Příjemnější ruční řízení: volant, šipky i naklánění za jízdy a nový tachometr v km/h s barevným proužkem.
