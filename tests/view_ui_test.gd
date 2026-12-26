@@ -1022,7 +1022,10 @@ func _free_drive_checks(view: ViewMode) -> void:
 	hud.steer_value = 0.0
 	hud._regrip_grace = 0.0
 	# Stage A: releasing a turned wheel holds the lock briefly for a
-	# re-grip, then springs back; cancel paths bypass the grace.
+	# re-grip, then springs back; cancel paths bypass the grace. Freeze
+	# automatic HUD _process around the synthetic step loops so stray
+	# frame ticks cannot distort the exact 10 ms / 50 ms timing checks.
+	hud.set_process(false)
 	_touch(40, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
 	hud.steer_value = 0.8
@@ -1065,6 +1068,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await process_frame
 	hud.steer_value = 0.0
 	hud._regrip_grace = 0.0
+	hud.set_process(true)
 	_touch(41, true, center + Vector2(0, -radius * 0.9))
 	await process_frame
 	hud.steer_value = 0.8
