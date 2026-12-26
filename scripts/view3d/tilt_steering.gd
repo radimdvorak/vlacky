@@ -44,7 +44,7 @@ var _valid_samples := 0
 var _zero_elapsed := 0.0
 var _flip_guard := 0.0
 var _last_orientation := -1
-var _prev_gravity_dir := Vector3.ZERO
+var _prev_gravity_vec := Vector3.ZERO
 var _prev_raw_rad := 0.0
 var _has_prev_sample := false
 
@@ -94,6 +94,17 @@ func is_unavailable() -> bool:
 
 func is_suspended() -> bool:
 	return _suspended
+
+
+func is_active() -> bool:
+	return _active
+
+
+## Arms recalibration on the next valid sample without touching
+## suspension (owned by the HUD's set_suspended): used by cancel_all
+## so an interrupted hold never steers on a stale neutral.
+func arm_recalibration() -> void:
+	_pending_recalibrate = true
 
 
 func output() -> float:
@@ -217,14 +228,23 @@ func step(delta: float) -> float:
 			flipped = true
 		if _has_prev_sample and delta <= FLIP_GUARD_SECONDS:
 			var dir: Vector3 = sample.vector.normalized()
-			if dir.dot(_prev_gravity_dir) < -0.25 or absf(raw - _prev_raw_rad) > FLIP_JUMP_RAD:
+			var prev_dir: Vector3 = _prev_gravity_vec.normalized()
+			if dir.dot(prev_dir) < -0.25 or absf(raw - _prev_raw_rad) > FLIP_JUMP_RAD:
+				flipped = true
+			# Near-flat, a 180-degree screen-plane flip keeps gravity
+			# mostly along -Z, so the 3D dot stays positive and the
+			# raw jump stays under the threshold; the (x, y)
+			# projection reversal is the reliable signature there.
+			var prev_xy := Vector2(_prev_gravity_vec.x, _prev_gravity_vec.y)
+			var cur_xy := Vector2(sample.vector.x, sample.vector.y)
+			if prev_xy.length() >= 1.5 and cur_xy.length() >= 1.5 and prev_xy.normalized().dot(cur_xy.normalized()) < -0.70:
 				flipped = true
 	if flipped:
 		_flip_guard = FLIP_GUARD_SECONDS
 		_pending_recalibrate = true
-	var guard_active := _flip_guard > 0.0
+	var guard_at_start := _flip_guard > 0.0
 	var damp_delta := 0.0
-	if guard_active:
+	if guard_at_start:
 		# Split the step at guard expiry and damp the old output
 		# smoothly toward zero instead of snapping it in one frame.
 		damp_delta = minf(delta, _flip_guard)
@@ -243,15 +263,20 @@ func step(delta: float) -> float:
 			# samples never reach here, so they cannot clear this.
 			_capture_from(raw)
 		elif _has_filter:
-			var alpha := 1.0 - exp(-delta / TAU_SEC)
-			_filtered_rad += (raw - _filtered_rad) * alpha
+			var ema_delta := rest_delta if guard_at_start else delta
+			if ema_delta > 0.0:
+				var alpha := 1.0 - exp(-ema_delta / TAU_SEC)
+				_filtered_rad += (raw - _filtered_rad) * alpha
 		else:
 			_capture_from(raw)
-		if not guard_active:
+		# The expiry frame still processes its remainder: with the
+		# guard spent mid-step, output settles from the recalibrated
+		# neutral in this same frame instead of lingering a frame.
+		if not guard_at_start or rest_delta > 0.0:
 			_output = _output_for(_filtered_rad - _neutral_rad)
 	else:
 		_zero_elapsed += delta
-		var decay_delta := rest_delta if guard_active else delta
+		var decay_delta := rest_delta if guard_at_start else delta
 		if decay_delta > 0.0:
 			_output *= exp(-8.0 * decay_delta)
 			if absf(_output) < 0.001:
@@ -269,7 +294,7 @@ func _remember_valid(sample: Dictionary) -> void:
 	var orientation := int(sample.orientation)
 	if orientation != -1:
 		_last_orientation = orientation
-	_prev_gravity_dir = (sample.vector as Vector3).normalized()
+	_prev_gravity_vec = sample.vector
 	_prev_raw_rad = raw_angle_rad(sample.vector, orientation)
 	_has_prev_sample = true
 

@@ -1715,13 +1715,39 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	await process_frame
 	_touch(41, true, Vector2(640, 180))
 	await process_frame
-	_check(not view._steer_open and view._steer_dismiss_pointer == 41 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "Outside dismissal closes the popover and swallows only that finger")
+	_check(not view._steer_open and view._steer_dismiss_pointers.has(41) and hud._gas_pointer == 31 and hud._brake_pointer == 40, "Outside dismissal closes the popover and swallows only that finger")
+	_touch_tap(32, view._steer_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(view._steer_open and view._steer_dismiss_pointers.has(41) and hud._gas_pointer == 31, "The popover reopens while the dismissing finger is still down")
+	_touch(42, true, Vector2(820, 180))
+	await process_frame
+	_check(not view._steer_open and view._steer_dismiss_pointers.has(41) and view._steer_dismiss_pointers.has(42), "A second dismissal while the first finger is down keeps both swallowed")
 	_drag(41, Vector2(760, 220), Vector2(120, 40))
 	await process_frame
-	_check(not view._touches.has(41) and view._look_yaw == 0.0 and view._look_pitch == 0.0 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "The dismissing finger's drag reaches neither camera nor pedals")
+	_check(not view._touches.has(41) and view._look_yaw == 0.0 and view._look_pitch == 0.0 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "The first dismissing finger's drag still reaches neither camera nor pedals")
 	_touch(41, false, Vector2(760, 220))
 	await process_frame
-	_check(view._steer_dismiss_pointer == -2 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "The dismissing finger lifts clean with pedals still held")
+	_check(not view._steer_dismiss_pointers.has(41) and view._steer_dismiss_pointers.has(42) and hud._gas_pointer == 31, "Lifting the first finger clears only its own dismissal")
+	_drag(42, Vector2(900, 220), Vector2(80, 40))
+	await process_frame
+	_check(not view._touches.has(42) and view._look_yaw == 0.0, "The second dismissing finger's drag stays swallowed")
+	_touch_tap(32, view._steer_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_touch(43, true, Vector2(640, 180))
+	await process_frame
+	_touch(43, false, Vector2(640, 180), true)
+	await process_frame
+	_check(not view._steer_open and not view._steer_dismiss_pointers.has(43) and view._steer_dismiss_pointers.has(42), "A canceled dismissal release clears only its own entry")
+	_touch(42, false, Vector2(900, 220))
+	await process_frame
+	_touch(41, true, hud.gas_rect.get_center())
+	await process_frame
+	_check(hud._gas_pointer == 31 and view._steer_dismiss_pointers.is_empty(), "Reusing a lifted index routes fresh and Gas stays with its first finger")
+	_touch(41, false, hud.gas_rect.get_center())
+	await process_frame
+	_check(view._steer_dismiss_pointers.is_empty() and hud._gas_pointer == 31 and hud._brake_pointer == 40, "All dismissals end clean with pedals still held")
 	_touch(31, false, hud.gas_rect.get_center())
 	_touch(40, false, hud.brake_rect.get_center())
 	await process_frame
@@ -1797,6 +1823,10 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
 	tilt.step(1.0 / 60.0)
 	_check(pre_flip > 0.25 and tilt.output() > 0.2 and tilt.output() < pre_flip, "Tilt: a 180-degree orientation flip damps steering smoothly instead of snapping (%.3f -> %.3f)" % [pre_flip, tilt.output()])
+	for i in 14: tilt.step(1.0 / 60.0)
+	_check(tilt.output() > 0.0, "Tilt: the last guard frame still damps instead of computing early (%.3f)" % tilt.output())
+	tilt.step(1.0 / 60.0)
+	_check(tilt.output() == 0.0, "Tilt: the expiry frame itself settles to the recalibrated zero")
 	sample[0] = {"gravity": _tilt_gravity(28.0), "accel": Vector3.ZERO, "orientation": 2}
 	for i in 60: tilt.step(1.0 / 60.0)
 	_check(tilt.output() > 0.2, "Tilt: steering works again right after the flip guard (%.3f)" % tilt.output())
@@ -1819,6 +1849,16 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(-15.0)) and flip_tilt.output() == 0.0, "Tilt: after a vector flip the neutral re-baselines to the flipped angle")
 	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	flip_tilt.activate()
+	flip_sample[0] = {"gravity": Vector3(2.5, -1.0, -9.4), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	var flat_before: float = flip_tilt.output()
+	flip_sample[0] = {"gravity": Vector3(-2.5, 1.0, -9.4), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.step(1.0 / 60.0)
+	_check(flat_before > 0.25 and flip_tilt.output() > 0.2 and flip_tilt.output() < flat_before, "Tilt: a near-flat screen-plane reversal fires the guard at constant orientation (%.3f -> %.3f)" % [flat_before, flip_tilt.output()])
+	for i in 60: flip_tilt.step(1.0 / 60.0)
+	_check(flip_tilt.neutral_rad() < deg_to_rad(-14.0) and flip_tilt.output() == 0.0, "Tilt: after a near-flat flip the neutral re-baselines to the flipped side")
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: flip_tilt.step(1.0 / 60.0)
 	var coarse_before: float = flip_tilt.output()
@@ -1829,6 +1869,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	var coarse_mid: float = flip_tilt.output()
 	flip_tilt.step(0.10)
 	_check(coarse_mid < coarse_before and absf(flip_tilt.output()) < coarse_mid, "Tilt: the flip guard keeps decaying across coarse steps (%0.3f -> %0.3f)" % [coarse_mid, flip_tilt.output()])
+	_check(flip_tilt.output() == 0.0, "Tilt: the coarse expiry frame settles to the recalibrated zero in the same step")
 	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	flip_tilt.activate()
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
@@ -1837,8 +1878,10 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	for i in 3: flip_tilt.step(0.05)
 	_check(is_equal_approx(flip_tilt.neutral_rad(), 0.0), "Tilt: zero samples after a flip do not clear the pending recalibration")
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
-	for i in 40: flip_tilt.step(1.0 / 60.0)
-	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(15.0)) and flip_tilt.output() == 0.0, "Tilt: old-valid -> zero -> new-valid still re-baselines neutral at the new angle")
+	for i in 16: flip_tilt.step(1.0 / 60.0)
+	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(15.0)) and flip_tilt.output() == 0.0, "Tilt: after a zero gap the expiry frame settles to the new neutral zero")
+	for i in 24: flip_tilt.step(1.0 / 60.0)
+	_check(flip_tilt.output() == 0.0, "Tilt: old-valid -> zero -> new-valid keeps the new neutral afterwards")
 	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	flip_tilt.activate()
 	flip_sample[0] = {"gravity": _tilt_gravity(20.0), "accel": Vector3.ZERO, "orientation": 1}
@@ -1873,6 +1916,36 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_world.set_simulation_paused(false)
 	for i in 10: hud.step(1.0 / 60.0)
 	_check(hud.steer_value == 0.0 and is_equal_approx(hud.tilt.neutral_rad(), deg_to_rad(20.0)), "Resuming re-calibrates neutral to the new holding angle instead of steering on stale zero")
+	hud_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	hud.tilt.calibrate_now()
+	for i in 10: hud.step(1.0 / 60.0)
+	# Modal suspension goes through the same unified condition.
+	hud_sample[0] = {"gravity": _tilt_gravity(18.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: hud.step(1.0 / 60.0)
+	_check(hud.steer_value > 0.3, "Modal fixture: tilt steering is live before the modal opens")
+	_world._sky_panel.open(_world)
+	await process_frame
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0, "Opening a modal suspends tilt and clears steering")
+	for i in 10: hud.step(1.0 / 60.0)
+	_check(hud.steer_value == 0.0, "Steering stays cleared while the modal owns input")
+	_world._sky_panel.close()
+	await process_frame
+	for i in 10: hud.step(1.0 / 60.0)
+	_check(hud.steer_value == 0.0 and is_equal_approx(hud.tilt.neutral_rad(), deg_to_rad(18.0)), "Closing the modal resumes tilt recalibrated at the holding angle")
+	hud_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	hud.tilt.calibrate_now()
+	for i in 10: hud.step(1.0 / 60.0)
+	# Focus loss and return use the same unified suspension.
+	hud_sample[0] = {"gravity": _tilt_gravity(18.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: hud.step(1.0 / 60.0)
+	_check(hud.steer_value > 0.3, "Focus fixture: tilt steering is live before focus is lost")
+	_world._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await process_frame
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0, "Losing focus suspends tilt and clears steering")
+	_world._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	await process_frame
+	for i in 10: hud.step(1.0 / 60.0)
+	_check(hud.steer_value == 0.0 and is_equal_approx(hud.tilt.neutral_rad(), deg_to_rad(18.0)), "Regaining focus resumes tilt recalibrated at the holding angle")
 	hud_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	hud.tilt.calibrate_now()
 	for i in 10: hud.step(1.0 / 60.0)

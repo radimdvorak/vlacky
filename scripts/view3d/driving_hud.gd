@@ -458,6 +458,10 @@ func is_tilt_selectable() -> bool:
 func set_suspended(value: bool) -> void:
 	_input_suspended = value
 	_ensure_controls()
+	if value:
+		steer_value = 0.0
+		_apply_wheel_rotation()
+		_update_tilt_puck()
 	if tilt == null: return
 	if value:
 		tilt.suspend()
@@ -532,7 +536,10 @@ func set_active(value: bool, for_drive = null) -> void:
 ## Drops every held pointer and key state (focus loss, pause, modal, exit).
 ## The wheel itself springs back in `step`; inputs read as released at once.
 func cancel_all() -> void:
-	if tilt != null: tilt.suspend()
+	# Tilt suspension is owned solely by set_suspended (driven from
+	# Main's unified condition); a cancel only arms recalibration so
+	# the next valid sample after resuming becomes the neutral.
+	if tilt != null and tilt.is_active(): tilt.arm_recalibration()
 	_wheel_pointer = -2
 	_arrow_pointer = -2
 	_arrow_side = 0
