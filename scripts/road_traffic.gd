@@ -120,6 +120,15 @@ const CROSSING_REVERSE_SPEED := 22.0
 ## Sideways acceleration a vehicle accepts in a bend: speed = sqrt(this / curvature).
 const LATERAL_ACCEL := 40.0
 const MIN_CORNER_SPEED := 24.0
+## The sharpest place of a junction turn is short, so more is accepted there, but it may
+## be taken slower. It is looked for in steps of TURN_LOOK and braked for in advance.
+const PEAK_LATERAL := 72.0
+const MIN_PEAK_SPEED := 20.0
+const TURN_LOOK := 8.0
+const TURN_BRAKE := Car.ACCEL * 0.6
+## A junction turn that would bend more tightly than this anywhere (into a short stub,
+## or back beside its own road) gets rounder handles (see _round_handles).
+const ROUND_ENOUGH := 14.0
 ## Extra room kept behind the vehicle in front, beyond the spacing rule.
 const FOLLOW_MARGIN := 6.0
 const LEAD_REACH := 140.0
@@ -230,6 +239,9 @@ var _arm_cache: Dictionary = {}
 ## Junction trims (see _trim) for the network serial in _trim_serial, raised and unraised.
 var _trim_cache: Dictionary = {}
 var _trim_cache_unraised: Dictionary = {}
+## Handle lengths of the turns _round_handles was asked for, per network.
+var _round_cache: Dictionary = {}
+var _round_serial := -1
 var _trim_serial := -1
 ## Road time driven so far (never saved). A vehicle giving way remembers when it
 ## started, so all drivers compare the same waits within a step.
@@ -545,7 +557,7 @@ func _advance(car: Node2D, delta: float) -> void:
 					car.progress = stop
 					car.pose()
 					car.turn = car.plan.duplicate(true)
-					for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
+					for key in ["angle", "node", "exit", "start_progress", "pace"]: car.turn.erase(key)
 					car.turn["distance"] = 0.0
 					car.turn_node = node
 					car.turn_curve = Car.curve_from(car.turn.points)
@@ -651,27 +663,94 @@ func _bend_speed(car: Node2D) -> float:
 	return _corner_speed(absf(angle_difference(first.x.angle(), second.x.angle())), to_at - from_at)
 
 
-## The turn the car is driving through, by its sharpness.
+## The turn the car is driving through, by its sharpness as a whole and by the
+## sharpest place still ahead.
 func _turn_speed(car: Node2D) -> float:
 	if car.turn_curve == null: return INF
-	var length: float = car.turn_curve.get_baked_length()
-	var start: float = car.turn_curve.sample_baked_with_rotation(0.0).get_rotation()
-	var end: float = car.turn_curve.sample_baked_with_rotation(length).get_rotation()
-	return _corner_speed(absf(angle_difference(start, end)), length)
+	var curve: Curve2D = car.turn_curve
+	var length: float = curve.get_baked_length()
+	var start: float = curve.sample_baked_with_rotation(0.0).get_rotation()
+	var end: float = curve.sample_baked_with_rotation(length).get_rotation()
+	var result := _corner_speed(absf(angle_difference(start, end)), length)
+	var at: float = car.turn.distance
+	var heading: float = curve.sample_baked_with_rotation(at).get_rotation()
+	for i in 4:
+		var next := minf(length, at + TURN_LOOK)
+		if next - at < 1.0: break
+		var turned: float = curve.sample_baked_with_rotation(next).get_rotation()
+		result = minf(result, _peak_speed(absf(angle_difference(heading, turned)), next - at, TURN_LOOK * i))
+		at = next
+		heading = turned
+	return result
+
+
+## The speed now from which a place this sharp, `distance` ahead, is still taken calmly.
+static func _peak_speed(angle: float, length: float, distance: float) -> float:
+	if angle < 0.02: return INF
+	var peak := maxf(MIN_PEAK_SPEED, sqrt(PEAK_LATERAL * length / angle))
+	return sqrt(peak * peak + 2.0 * TURN_BRAKE * distance)
 
 
 ## Slows down before a planned junction turn so the car enters it at turning speed.
 func _plan_speed(car: Node2D) -> float:
 	if not car.plan.has("points") or car.plan.points.size() != 4: return INF
-	var points: PackedVector2Array = car.plan.points
-	var angle := absf((points[1] - points[0]).angle_to(points[3] - points[2]))
-	var turn := _corner_speed(angle, points[0].distance_to(points[3]) * 1.15)
+	# Worked out once per plan; like the plan itself it is never saved.
+	if not car.plan.has("pace"): car.plan["pace"] = _plan_pace(car.plan.points)
+	var turn: float = car.plan.pace
 	if turn == INF: return INF
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
 	var node: int = edge.to if car.direction > 0 else edge.from
 	var remaining := maxf(0.0, edge.length - _trim(car.edge, node) - car.progress)
 	return sqrt(turn * turn + 2.0 * Car.ACCEL * 0.4 * remaining)
+
+
+## The speed to enter a turn with: the one for the whole of it, or less when its
+## sharpest place comes too soon to brake for it inside.
+func _plan_pace(points: PackedVector2Array) -> float:
+	var angle := absf((points[1] - points[0]).angle_to(points[3] - points[2]))
+	var result := _corner_speed(angle, points[0].distance_to(points[3]) * 1.15)
+	var before := points[0]
+	var heading := points[1] - points[0]
+	var distance := 0.0
+	for i in range(1, 9):
+		var t := i / 8.0
+		var point := points[0].bezier_interpolate(points[1], points[2], points[3], t)
+		var next := points[0].bezier_derivative(points[1], points[2], points[3], t)
+		var span := before.distance_to(point)
+		if span > 0.1: result = minf(result, _peak_speed(absf(heading.angle_to(next)), span, distance))
+		distance += span
+		before = point
+		heading = next
+	return result
+
+
+## The smallest radius of a cubic turn from `a` to `d`.
+static func _least_radius(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> float:
+	var sharpest := 0.0
+	for i in 21:
+		var t := i / 20.0
+		var first := a.bezier_derivative(b, c, d, t)
+		var second := (c - 2.0 * b + a).lerp(d - 2.0 * c + b, t) * 6.0
+		sharpest = maxf(sharpest, absf(first.cross(second)) / maxf(pow(first.length_squared(), 1.5), 0.001))
+	return 1.0 / maxf(sharpest, 0.0001)
+
+
+## Handle lengths (x at the start, y at the end) that leave the widest smallest radius,
+## for a turn whose usual ones, `handles`, would bend it almost into a corner.
+static func _round_handles(from: Vector2, heading: Vector2, to: Vector2, leaving: Vector2, handles: Vector2) -> Vector2:
+	var result := handles
+	var best := _least_radius(from, from + heading * handles.x, to - leaving * handles.y, to)
+	if best >= ROUND_ENOUGH: return result
+	var chord := from.distance_to(to)
+	for i in range(1, 7):
+		for k in range(1, 7):
+			var tried := Vector2(i, k) * chord * 0.15
+			var radius := _least_radius(from, from + heading * tried.x, to - leaving * tried.y, to)
+			if radius > best:
+				best = radius
+				result = tried
+	return result
 
 
 ## The nearest vehicle in front in the same lane: {"car", "distance"} (between
@@ -1064,6 +1143,16 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 			r1 = r0
 	r0 = maxf(r0, 2.0)
 	r1 = maxf(r1, 2.0)
+	# A recovery starts elsewhere than from the line and wants the tightest way out.
+	if not dead_end and bend_scale == 1.0 and is_equal_approx(trim, _trim(car.edge, node)):
+		if network.serial != _round_serial:
+			_round_serial = network.serial
+			_round_cache.clear()
+		var key := Vector2i(car.edge * 2 + (1 if car.direction > 0 else 0), port.edge * 2 + (1 if port.direction > 0 else 0))
+		if not _round_cache.has(key): _round_cache[key] = _round_handles(start.position, start.direction, end.position, end.direction, Vector2(r0, r1))
+		var handles: Vector2 = _round_cache[key]
+		r0 = handles.x
+		r1 = handles.y
 	return {"road": target.road, "offset": target.start + outgoing if port.direction > 0 else target.end - outgoing, "direction": port.direction,
 		"points": PackedVector2Array([start.position, start.position + start.direction * r0, end.position - end.direction * r1, end.position]), "angle": end.direction.angle(),
 		"node": node, "exit": port.edge * 2 + (1 if port.direction < 0 else 0)}

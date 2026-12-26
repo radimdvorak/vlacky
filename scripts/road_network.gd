@@ -2,6 +2,15 @@ extends RefCounted
 ## Derived centreline graph. Each edge has two directed, right-hand lane ports.
 const CELL := 128.0
 const LANE_OFFSET := 13.0
+## Roads are polylines. The heading of a lane is the chord of its road this far to both
+## sides, so that it turns gradually through a corner and the lane beside it neither
+## jumps nor runs backwards there. A little more than LANE_OFFSET keeps it so also at
+## sharp corners.
+const HEADING_REACH := 14.0
+## Where a road folds back onto itself the chord collapses and says nothing: between
+## these shares of its full length the heading of the drawn line takes over.
+const FOLD_CHORD := 0.7
+const FULL_CHORD := 0.9
 const CONTACT_EPSILON := 0.001  # Floating point precision, never a road connection.
 var curves: Array[Curve2D] = []
 var nodes: Array = []
@@ -10,6 +19,8 @@ var junctions: Array[Vector2] = []
 var segments: Array = []
 var road_segments: Array = []
 var road_lengths := PackedFloat32Array()
+## Roads that end where they begin: the heading runs on over their seam.
+var closed_roads := PackedByteArray()
 var buckets: Dictionary = {}
 var _node_cells: Dictionary = {}
 var _previous_paths: Array = []
@@ -33,6 +44,7 @@ func rebuild(paths: Array) -> void:
 	segments.clear()
 	road_segments.clear()
 	road_lengths = PackedFloat32Array()
+	closed_roads = PackedByteArray()
 	buckets.clear()
 	_node_cells.clear()
 	var cuts: Array = []
@@ -54,6 +66,7 @@ func rebuild(paths: Array) -> void:
 			offset += span
 		road_segments.append(per_road)
 		road_lengths.append(offset)
+		closed_roads.append(1 if points.size() > 3 and points[0] == points[-1] and offset > HEADING_REACH * 4.0 else 0)
 		cuts.append([Vector2(0, _node_at(points[0])), Vector2(offset, _node_at(points[-1]))])
 	for id in segments.size():
 		var a: Dictionary = segments[id]
@@ -183,25 +196,41 @@ func snap(point: Vector2, radius: float, road_limit := 2147483647) -> Vector2:
 
 ## The lane point as a frame without building a dictionary: `x` is the heading
 ## (what sample_lane calls "direction"), `origin` the position. The edge must
-## exist and the direction must be 1 or -1.
+## exist and the direction must be 1 or -1. The offsets along the road stay those of
+## the drawn polyline, only the heading is smoothed (see HEADING_REACH).
 func lane_frame(edge_id: int, direction: int, distance: float) -> Transform2D:
 	var edge: Dictionary = edges[edge_id]
+	var road: int = edge.road
+	var curve := curves[road]
 	var progress := clampf(distance, 0, edge.length)
 	var offset: float = edge.start + progress if direction > 0 else edge.end - progress
-	var at: Transform2D = curves[edge.road].sample_baked_with_rotation(offset)
-	var tangent := at.x * direction
-	return Transform2D(tangent, Vector2.ZERO, at.origin + Vector2(-tangent.y, tangent.x) * LANE_OFFSET)
+	var before := offset - HEADING_REACH
+	var after := offset + HEADING_REACH
+	var reach := HEADING_REACH * 2.0
+	var length := road_lengths[road]
+	if before < 0.0 or after > length:
+		if closed_roads[road]:
+			if before < 0.0: before += length
+			if after > length: after -= length
+		else:
+			before = maxf(before, 0.0)
+			after = minf(after, length)
+			reach = after - before
+	var chord := curve.sample_baked(after) - curve.sample_baked(before)
+	var span := chord.length()
+	var tangent: Vector2
+	if span >= reach * FULL_CHORD and span > 0.001: tangent = chord * (direction / span)
+	else:
+		var drawn := curve.sample_baked_with_rotation(offset).x
+		tangent = drawn.lerp(chord / maxf(span, 0.001), smoothstep(FOLD_CHORD, FULL_CHORD, span / maxf(reach, 0.001))).normalized() * direction
+		if tangent == Vector2.ZERO: tangent = drawn * direction
+	return Transform2D(tangent, Vector2.ZERO, curve.sample_baked(offset) + Vector2(-tangent.y, tangent.x) * LANE_OFFSET)
 
 
 func sample_lane(edge_id: int, direction: int, distance: float) -> Dictionary:
 	if edge_id < 0 or edge_id >= edges.size() or direction not in [-1, 1]: return {}
-	var edge: Dictionary = edges[edge_id]
-	var curve := curves[edge.road]
-	var progress := clampf(distance, 0, edge.length)
-	var offset: float = edge.start + progress if direction > 0 else edge.end - progress
-	var at := curve.sample_baked_with_rotation(offset)
-	var tangent := at.x * direction
-	return {"position": at.origin + Vector2(-tangent.y, tangent.x) * LANE_OFFSET, "direction": tangent, "node": edge.to if direction > 0 else edge.from}
+	var frame := lane_frame(edge_id, direction, distance)
+	return {"position": frame.origin, "direction": frame.x, "node": edges[edge_id].to if direction > 0 else edges[edge_id].from}
 
 
 func outgoing(node: int, incoming_edge := -1) -> Array:

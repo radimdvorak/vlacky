@@ -224,8 +224,9 @@ func _tangent_loop_junction_traffic() -> void:
 		for car in cars:
 			travelled[car] += car.position.distance_to(last[car])
 			last[car] = car.position
-			# Turns across the junction pass its centre at up to the usual trim away.
-			passed[car] = passed[car] or car.position.distance_to(Vector2(1000, 600)) < Main.RoadTraffic.JUNCTION_APPROACH
+			# A turn between the loop and the road may pass the centre farther than the usual trim away.
+			passed[car] = passed[car] or car.position.distance_to(Vector2(1000, 600)) < Main.RoadTraffic.JUNCTION_APPROACH \
+				or (not car.turn.is_empty() and car.turn_node >= 0 and _world._roads.network.nodes[car.turn_node].position.distance_to(Vector2(1000, 600)) < 1.0)
 			longest_wait = maxf(longest_wait, car.wait_seconds)
 	var least_travelled := INF
 	for car in cars: least_travelled = minf(least_travelled, travelled[car])
@@ -5565,7 +5566,7 @@ func _free_drive_throttle_and_inertia() -> void:
 	_fd_steps(drive, 2)
 	drive.steer_input = 1.0
 	drive.step(tick)
-	_check(absf(car.rotation - 110.0 / 76.0 * tick) < 0.001, "Full-speed steering uses the wider 76-unit turn radius")
+	_check(absf(car.rotation - 110.0 / 56.0 * tick) < 0.001, "Full-speed steering uses the wider 56-unit turn radius")
 	drive.steer_input = 0.0
 	drive.gas_held = false
 	drive.brake_held = true
@@ -7340,7 +7341,13 @@ func _drive_bus_motion() -> void:
 	_place_driven(drive, Vector2(300, 180), 0)
 	drive.steer_input = 1.0
 	_fd_steps(drive, 60)
-	_check(bus.rotation > 0.1 and bus.rotation < 0.55, "The bus makes a wider turn than a car")
+	var bus_turn: float = bus.rotation
+	_place_driven(drive, Vector2(300, 180), 0)
+	drive.steer_input = 1.0
+	drive.long_body = false
+	_fd_steps(drive, 60)
+	_check(bus_turn > 0.1 and bus_turn < bus.rotation * 0.8, "The bus makes a wider turn than a car (%.2f against %.2f)" % [bus_turn, bus.rotation])
+	drive.long_body = true
 	_place_driven(drive, Vector2(300, 160), 0)
 	drive.obstacles._box(Transform2D.IDENTITY, Rect2(360, 100, 20, 120), Vector2(0, 1))
 	_fd_steps(drive, 100)
@@ -7629,7 +7636,7 @@ func _manual_bus_destinations() -> void:
 
 ## The Driving Assistant (Free Drive II, Stage D), driven through real steps.
 func _free_drive_assist_checks() -> void:
-	var parts := {"roads": _assist_roads, "authority": _assist_authority, "junction": _assist_junction, "obstacles": _assist_obstacles,
+	var parts := {"roads": _assist_roads, "corner": _assist_tight_corner, "lanes": _lane_through_corner, "authority": _assist_authority, "junction": _assist_junction, "obstacles": _assist_obstacles,
 		"signals": _assist_signals, "traffic": _assist_traffic, "bays": _assist_bays, "levels": _assist_levels, "memory": _assist_memory}
 	for part in parts:
 		if not _assist_only.is_empty() and part != _assist_only: continue
@@ -7742,6 +7749,90 @@ func _assist_roads() -> void:
 	_check(car.position.y > 480 and car.position.x <= 600 and widest < 30.0, "A hairpin is driven through hands-light (%v, %.1f off the middle)" % [car.position, widest])
 	_check(slowest < drive.MAX_FORWARD_SPEED * 0.66 and slowest > 25.0 and drive.drive_speed > 100.0, "It is taken slower and the speed comes back after it (%.0f, then %.0f)" % [slowest, drive.drive_speed])
 	_check(drive.cue_state == drive.Assist.Cue.LANE, "Slowing for a bend is no yielding")
+
+
+## A right-angled bend as sharp as children draw them (34 units in the middle of the road),
+## both lanes, hands off the wheel and with full gas.
+func _tight_corner() -> PackedVector2Array:
+	var corner := PackedVector2Array([Vector2(0, 300)])
+	corner.append_array(_assist_arc(Vector2(700, 334), 34.0, -PI * 0.5, 0.0))
+	corner.append(Vector2(734, 1100))
+	return corner
+
+
+func _assist_tight_corner() -> void:
+	for kind in ["car", "bus"]:
+		for direction in [1, -1]:
+			var car := await _assist_world([_tight_corner()], kind)
+			var drive = _world._free_drive
+			_world.request_free_drive_stop()
+			car.direction = direction
+			car.offset = 400.0 if direction > 0 else 1100.0
+			_world._traffic.bind_car(car)
+			car.pose()
+			_world.request_free_drive_start(car.get_instance_id())
+			drive.gas_held = true
+			var off := 0
+			var lost := 0
+			var widest := 0.0
+			var slowest := INF
+			var goal := Vector2(734, 700) if direction > 0 else Vector2(350, 300)
+			for i in 900:
+				drive.step(1.0 / 60.0)
+				off += int(not drive.on_road())
+				lost += int(not drive.assist.engaged)
+				widest = maxf(widest, _assist_off_road(car.position))
+				if i > 60: slowest = minf(slowest, drive.drive_speed)
+				if car.position.distance_to(goal) < 30.0: break
+			_check(car.position.distance_to(goal) < 30.0 and off == 0 and lost == 0 and widest < 26.0 and slowest > 20.0, "A %s holds a tight right angle by itself, %s lane (%d steps off the road, %d lost, %.1f off the middle, slowest %.0f)" % [kind, "inner" if direction > 0 else "outer", off, lost, widest, slowest])
+
+
+## Vehicles run through the corners of the drawn line without a jerk or a step back.
+func _lane_through_corner() -> void:
+	var loop := _assist_arc(Vector2(1500, 700), 40.0, 0.0, TAU)
+	loop[-1] = loop[0]
+	await _assist_world([_tight_corner(), loop])
+	_world.request_free_drive_stop()
+	var network = _world._roads.network
+	var backward := 0
+	var sharpest := 0.0
+	for edge in network.edges.size():
+		for direction in [1, -1]:
+			var before: Transform2D = network.lane_frame(edge, direction, 0.0)
+			var at := 0.5
+			while at <= network.edges[edge].length:
+				var frame: Transform2D = network.lane_frame(edge, direction, at)
+				if (frame.origin - before.origin).dot(before.x) <= 0.0: backward += 1
+				sharpest = maxf(sharpest, absf(before.x.angle_to(frame.x)) / 0.5)
+				before = frame
+				at += 0.5
+	_check(backward == 0 and sharpest < deg_to_rad(3.0), "Lanes never run backwards and turn gradually in a tight bend (%d steps back, %.1f degrees a unit)" % [backward, rad_to_deg(sharpest)])
+	var length: float = network.edges[1].length
+	var seam: float = absf(network.lane_frame(1, 1, length).x.angle_to(network.lane_frame(1, 1, 0.0).x))
+	_check(network.edges.size() == 2 and seam < 0.001, "The heading runs on over the seam of a closed road (%.4f)" % seam)
+	for direction in [1, -1]:
+		var car := _junction_car(0, 550.0 if direction > 0 else 900.0, direction)
+		car.stopped = false
+		_world._traffic.adopt_network()
+		var steps_back := 0
+		var most := 0.0
+		for i in 600:
+			var from := car.transform
+			_world._traffic.step(1.0 / 60.0)
+			if from.origin.distance_to(car.position) > 0.01 and (car.position - from.origin).dot(from.x) < 0.0: steps_back += 1
+			most = maxf(most, absf(angle_difference(from.get_rotation(), car.rotation)))
+			if (car.position.y > 480.0) if direction > 0 else (car.position.x < 550.0): break
+		_check(((car.position.y > 480.0) if direction > 0 else (car.position.x < 550.0)) and steps_back == 0 and most < deg_to_rad(4.0), "Traffic drives through a tight bend smoothly, direction %d (%d steps back, %.1f degrees a frame)" % [direction, steps_back, rad_to_deg(most)])
+	# The turn into a short stub: its lanes cross just before the end.
+	var from := Vector2.ZERO
+	var to := Vector2(39, 9)
+	var leaving := Vector2.from_angle(deg_to_rad(81.0))
+	var usual := Vector2(22, 7.4)
+	var traffic = _world._traffic
+	var rounded: Vector2 = traffic._round_handles(from, Vector2.RIGHT, to, leaving, usual)
+	var radius: float = traffic._least_radius(from, from + Vector2.RIGHT * rounded.x, to - leaving * rounded.y, to)
+	_check(radius > 10.0 and radius > traffic._least_radius(from, from + Vector2.RIGHT * usual.x, to - leaving * usual.y, to) * 1.5, "A turn into a short stub is rounded off (radius %.1f)" % radius)
+	_check(traffic._plan_pace(PackedVector2Array([Vector2.ZERO, Vector2(8, 0), Vector2(20, 12), Vector2(20, 20)])) < traffic._plan_pace(PackedVector2Array([Vector2.ZERO, Vector2(22, 0), Vector2(40, 18), Vector2(40, 40)])), "The sharper turn is entered slower")
 
 
 ## What the assistant remembers between steps never outlives its reason.
@@ -7906,7 +7997,17 @@ func _assist_authority() -> void:
 
 	# The override curve.
 	var share := func(own: float, nudge: float) -> float: return drive.Assist.nudge_share(own, nudge)
-	_check(share.call(0.0, 0.4) == 1.0 and share.call(0.2, 0.4) == 1.0 and share.call(0.4, 0.4) < 0.5 and share.call(-0.4, 0.4) < 0.5 and share.call(0.55, 0.4) == 0.0 and share.call(-0.6, 0.4) == 0.0, "The child's steering fades the nudge out, completely from 55 percent")
+	_check(share.call(0.0, 0.4) == 1.0 and share.call(-0.1, 0.4) < 0.95 and share.call(-0.2, 0.4) < 0.5 and share.call(-0.32, 0.4) == 0.0 and share.call(-1.0, 0.4) == 0.0, "Steering against the nudge fades it out from the first touch, completely from a third")
+	var rising := true
+	for nudge in [0.1, 0.48, drive.Assist.MAX_ASSIST_STEER]:
+		for side in [1.0, -1.0]:
+			var before := 0.0
+			for i in 101:
+				var own: float = drive.curved_steer(i / 100.0) * side
+				var total: float = (own + side * nudge * share.call(own, side * nudge)) * side
+				rising = rising and total >= nudge - 0.0001 and total <= 1.0001 and total >= before - 0.0001 and (i < 10 or total > before)
+				before = total
+	_check(rising, "Steering with the nudge always turns more, never less than the nudge alone")
 
 	# Deliberately off the road: no resistance and no pull back.
 	for side in [1.0, -1.0]:
@@ -8009,6 +8110,22 @@ func _assist_junction() -> void:
 		var expected := Vector2.RIGHT if lean == 0.0 else Vector2.DOWN * signf(lean)
 		_check(Vector2.from_angle(car.rotation).dot(expected) > 0.97 and (car.position - Vector2(600, 600)).dot(expected) > 250.0 and drive.assist.engaged, "Leaning %.1f before a crossroads goes %s (%v, %.2f)" % [lean, expected, car.position, car.rotation])
 		_check(nearest < 40.0, "The way through the junction stays near the roads (%.0f)" % nearest)
+	# However firmly the wheel is held towards a side road, it picks that road and stays on it.
+	for kind in ["car", "bus"]:
+		for lean in [1.0, -1.0]:
+			car = await _assist_world(cross, kind)
+			drive = _world._free_drive
+			_place_driven(drive, Vector2(300, 613), 0.0)
+			drive.gas_held = true
+			var off := 0
+			var lost := 0
+			for i in 700:
+				drive.steer_input = lean if car.position.x > 500 and absf(car.rotation) < 1.3 else 0.0
+				drive.step(1.0 / 60.0)
+				off += int(not drive.on_road())
+				lost += int(not drive.assist.engaged)
+				if car.position.distance_to(Vector2(600, 600)) > 330 and i > 100: break
+			_check((car.position - Vector2(600, 600)).dot(Vector2.DOWN * lean) > 250.0 and off == 0 and lost == 0, "A firmly held wheel turns a %s into the side road, %.0f (%v, %d steps off the road, %d lost)" % [kind, lean, car.position, off, lost])
 	# A road drawn in two pieces, meeting end to end in a slight bend.
 	car = await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(600, 400)]), PackedVector2Array([Vector2(600, 400), Vector2(1400, 480)])])
 	drive = _world._free_drive
@@ -8904,6 +9021,7 @@ func _driving_feel_signals() -> void:
 	await _signals_at_bays()
 	await _signals_at_places()
 	await _signals_at_curb()
+	await _signals_in_the_lane()
 	await _signals_past_a_side_road()
 	await _signals_on_their_level()
 
@@ -9073,8 +9191,8 @@ func _signals_at_curb() -> void:
 			drive.gas_throttle = 1.0
 			_fd_steps(drive, 60)
 			drive.gas_held = false
-			drive.brake_held = true
-			var seen: Array = _signals_while(drive, 240, func(i): return 0.0 if not pull or i > 24 else 0.5 * way, func(): return drive.drive_speed == 0.0)
+			drive.brake_held = not pull
+			var seen: Array = _signals_while(drive, 240, _to_the_kerb.bind(drive, 400.0, way if pull else 0), func(): return drive.drive_speed == 0.0)
 			drive.brake_held = false
 			_check(seen == ([way] if pull else []) and car.blinker_lit() == 0 and absf(car.position.y - 400.0) < 28.0, "Braking blinks only when pulling over, until the car stands (%d, %s: %s, %v)" % [way, pull, seen, car.position])
 	# At a border of the road grid, whichever side of it the lane is on.
@@ -9082,9 +9200,8 @@ func _signals_at_curb() -> void:
 	_world._traffic.adopt_network()
 	for way in [1, -1]:
 		_place_driven(drive, Vector2(490, 384 + 13 * way), 0.0)
-		drive.drive_speed = 100.0
-		drive.brake_held = true
-		var seen: Array = _signals_while(drive, 240, func(i): return 0.5 * way if i < 24 else 0.0, func(): return drive.drive_speed == 0.0)
+		drive.drive_speed = 70.0
+		var seen: Array = _signals_while(drive, 240, _to_the_kerb.bind(drive, 384.0, way), func(): return drive.drive_speed == 0.0)
 		drive.brake_held = false
 		_check(seen == [way] and absf(car.position.y - 384.0) < 28.0, "Pulling over blinks across the borders of the road grid (%d: %s, %v)" % [way, seen, car.position])
 	_world._roads.replace([PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])])
@@ -9095,6 +9212,40 @@ func _signals_at_curb() -> void:
 	_fd_steps(drive, 120)
 	var swerve: Array = _signals_while(drive, 30, func(i): return 0.3 if i < 10 else -0.3)
 	_check(swerve.is_empty(), "A swerve at speed does not blink: %s" % [swerve])
+	_world.request_free_drive_stop()
+
+
+## Steering out to the kerb of a level road, braking once there; `way` 0 stays in the lane.
+func _to_the_kerb(_step: int, drive, middle: float, way: int) -> float:
+	if way == 0: return 0.0
+	if absf(drive.car.position.y - middle) > 20.0: drive.brake_held = true
+	return 0.0 if drive.brake_held else 0.5 * way
+
+
+## Small corrections within the lane of a straight road, by any pedal, are no manoeuvre.
+func _signals_in_the_lane() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(2400, 400)])])
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	var lit := 0
+	var cases := 0
+	for speed in [30.0, 41.0, 50.0, 75.0, 105.0]:
+		for pedal in ["gas", "coast", "brake"]:
+			for way in [1.0, -1.0]:
+				_place_driven(drive, Vector2(400, 413), 0.0)
+				drive.signals.reset()
+				drive.drive_speed = speed
+				drive.gas_held = pedal == "gas"
+				drive.gas_throttle = pow(clampf((speed / drive.MAX_FORWARD_SPEED - drive.MIN_THROTTLE_SHARE) / (1.0 - drive.MIN_THROTTLE_SHARE), 0.0, 1.0), 1.0 / drive.THROTTLE_CURVE)
+				drive.brake_held = pedal == "brake"
+				cases += 1
+				# A tap on the arrow, then the other one to straighten up again.
+				for i in 90:
+					drive.steer_input = 0.45 * way if i < 15 else -0.45 * way if i >= 30 and i < 45 else 0.0
+					drive.step(1.0 / 60.0)
+					lit += int(car.signal_side != 0)
+	drive.clear_inputs()
+	_check(cases == 30 and lit == 0, "Keeping to the lane of a straight road never blinks (%d steps of %d drives)" % [lit, cases])
 	_world.request_free_drive_stop()
 
 
@@ -9120,7 +9271,7 @@ func _signals_past_a_side_road() -> void:
 				var seen: Array = _signals_while(drive, 2000, func(_i):
 					most[0] = maxf(most[0], absf(car.steer_visual))
 					return _lane_steer(drive), func(): return absf(car.position.y - 600.0) > 300.0)
-				_check(seen.is_empty() and absf(car.position.y - 600.0) > 300.0 and most[0] > 0.28, "Passing a side road in a bend does not blink (%.0f, %.2f, assistant %s: %s, wheels to %.2f, %v)" % [way, throttle, assisted, seen, most[0], car.position])
+				_check(seen.is_empty() and absf(car.position.y - 600.0) > 300.0 and most[0] > 0.18, "Passing a side road in a bend does not blink (%.0f, %.2f, assistant %s: %s, wheels to %.2f, %v)" % [way, throttle, assisted, seen, most[0], car.position])
 		_world.request_free_drive_stop()
 
 

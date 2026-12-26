@@ -36,8 +36,10 @@ const THROTTLE_DECEL := COAST_DECEL * 1.4
 const BRAKE_DECEL := 165.0
 const STEER_DEAD_ZONE := 0.05
 const STEER_CURVE := 1.25
-const MIN_TURN_RADIUS := 42.0
-const MAX_TURN_RADIUS := 76.0
+## The inner lane of a drawn right-angled corner has a radius of 20 to 25 units.
+const MIN_TURN_RADIUS := 25.0
+const MAX_TURN_RADIUS := 56.0
+const LONG_TURN := 1.35
 ## Handback searches this far for a free lane; an explicit return asks wider.
 const REJOIN_RADIUS := 120.0
 const RETURN_RADIUS := 400.0
@@ -393,7 +395,7 @@ func _drive(delta: float) -> void:
 ## The turning radius at full steering: tighter when slow, wider for a long body.
 func turn_radius() -> float:
 	var share := clampf(absf(drive_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
-	return lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (1.5 if long_body else 1.0)
+	return lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (LONG_TURN if long_body else 1.0)
 
 
 func _update_surface(delta: float) -> void:

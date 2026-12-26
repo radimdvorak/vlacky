@@ -171,8 +171,10 @@ pedals, keyboard throttle/brake, `drive_speed` or `_reverse_armed`, and no
 mode redraws per frame. The pure `TiltSteering` processor
 (`scripts/view3d/tilt_steering.gd`, injectable sensor/platform seams)
 prefers gravity over the accelerometer, rejects NaN/Inf and zero vectors,
-EMA-filters a lap-and-upright `asin` roll angle (τ = 0.08 s), applies a
-±4.5° dead zone remapped over `FreeDrive`'s own 0.05 floor, auto-calibrates
+EMA-filters a lap-and-upright `asin` roll angle (τ = 0.055 s), applies a
+±3° dead zone remapped over `FreeDrive`'s own 0.05 floor with full lock at 19.5°
+(sensitivity 1.0), undoes `FreeDrive.STEER_CURVE` so that the car's steering grows
+evenly with the tilt (10° ≈ 0.45, 15° ≈ 0.74), auto-calibrates
 (±25° clamp) on entry and on a bar tap, damps 180° orientation flips for
 0.25 s, and reports unavailable after 0.6 s without samples so the HUD
 falls back to `wheel`. Godot 4.7.2 already rotates Android sensor vectors
@@ -198,17 +200,22 @@ step only while `assist_enabled`; off, driving is exactly the manual one. It ret
 `_step_speed`, never throttle, never touching the brake or reverse) and a discrete
 `cue_state` (`IDLE`/`LANE`/`YIELD`). It only reads the road network, obstacle
 grid, gates, signals, walkers and cars; AI traffic keeps ignoring the driven vehicle.
-The child always wins: the nudge is at most 0.48 of full steering, slew limited
-only on its way in, and fades out between 0.20 and 0.55 of the child's own steering
-(`nudge_share`). Firm steering away from the lane for 0.25 s, or any firm steering
+The child always wins: the nudge is at most 0.85 of full steering and slew limited
+only on its way in. Steering against it fades it out between 0.04 and 0.32 of the child's own
+steering; in the same direction both add up monotonically to `nudge + own * (1 - nudge)`
+(`nudge_share`). Leaning, however firmly, towards a road that turns off within the known
+route picks that exit: the assistant then steers the turn itself, up to 0.5 s after it is done
+(`_picks_way`, `_choice`). Anywhere else firm steering away from the lane for 0.25 s, or any firm steering
 for 0.8 s while held at a light or zebra, lets go of the road until it was really
 left or the vehicle runs along it again. The road is taken up within 0.55 of its
 width and 40°, and let go beyond 0.85 and 55° (wider while turning at a junction).
 - *Road and bends:* the followed edge is a hint moved along each step; only a lost
   hint searches the network. The route covers 150 units, picks junction exits by the
-  heading and the child's lean, and a pure pursuit steers towards the lane. Bends cap the
-  speed so that the nudge can hold them. Below the smallest radius the nudge can hold (about 100
-  units for a car, 1.5 times that for a bus or truck) the vehicle runs wide unless the child steers too.
+  heading and the child's lean. The guide (`_build_guide`) is a cached `Curve2D` of the lanes
+  along it with corners at junctions rounded off (a long body swings out before a right turn);
+  a pure pursuit follows it, looking 22–46 units ahead and less in tight bends. The real curvature
+  of the next 140 units caps the speed so that the nudge can hold every bend, never below 0.28 of
+  the top speed. A right-angled bend of a 34-unit centre radius is held in both lanes, also by a bus.
 - *Obstacles:* capsule probes up to 84 units ahead along the lane (or the present arc
   off the road), including closed gates and bridge rails; also on the meadow.
 - *Stops and ramps:* easing to 42 u/s from 115 units, then none for that place until
@@ -228,7 +235,8 @@ second row under the view pill.
 **Driving feel (Free Drive II, Stage E).** `FreeDrive._step_feel` runs after the vehicle
 has moved and only writes results: `RoadCar.steer_visual` (at most ±0.44 rad), `susp_pitch`,
 `susp_roll`, `susp_bounce`, `surface_kind` and `signal_side`. They never change how the
-vehicle drives, are zeroed by `start` and `stop`, and live neither in `world.json`,
+vehicle drives (its turning radius at full steering is 25 units when slow to 56 at top speed, 1.35
+times that for a long body), are zeroed by `start` and `stop`, and live neither in `world.json`,
 `HistoryState` nor the 3D rebuild signature. `VehiclePose` carries them for the driven
 vehicle only (`driven`).
 - *Ground:* deck, then level crossing, forest track, asphalt, field or meadow; in winter
@@ -249,7 +257,10 @@ vehicle only (`driven`).
   a turn at a junction with a road on that side (or `FreeDriveAssist.turn_side`), a stop or ramp
   ahead beside the road (until the vehicle has stood there), turning in to a car park, fuel
   station or depot, and slowly pulling over to the edge. Steering is compared with what the bend
-  of the road itself needs, so following a curve never blinks. Once begun, a junction signal may cross
+  of the road itself needs, so following a curve never blinks; pulling over means at least 19 units
+  off the middle of the road (the lane runs at 13), 8° outwards and below 38 u/s or braking, so
+  corrections within the lane do not blink either. While the assistant steers, only its own turns
+  signal a junction. Once begun, a junction signal may cross
   the 12 units of grass inside the corner. Nearby junctions and buildings are cached
   at 4 Hz and forgotten with the obstacle grid, a new `RoadNetwork.serial` or on the way up or
   down a bridge; roads on another level are ignored. A bus terminal

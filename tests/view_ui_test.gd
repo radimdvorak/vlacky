@@ -1961,10 +1961,17 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(tilt.is_supported() and tilt.is_available() and tilt.output() == 0.0, "Tilt: an injected upright sensor activates and stays centred")
 	sample[0] = {"gravity": _tilt_gravity(3.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 30: tilt.step(1.0 / 60.0)
-	_check(tilt.output() == 0.0, "Tilt: inside the 4.5-degree dead zone the output is exactly zero")
+	_check(tilt.output() == 0.0, "Tilt: inside the 3-degree dead zone the output is exactly zero")
 	sample[0] = {"gravity": _tilt_gravity(10.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: tilt.step(1.0 / 60.0)
-	_check(tilt.output() > 0.18 and tilt.output() < 0.32, "Tilt: 10 degrees right steers gently right (%.3f)" % tilt.output())
+	var tilt_curved := func(deg: float) -> float: return _world._free_drive.curved_steer(tilt._output_for(deg_to_rad(deg)))
+	_check(tilt.output() > 0.45 and tilt.output() < 0.60 and absf(_world._free_drive.curved_steer(tilt.output()) - tilt_curved.call(10.0)) < 0.01, "Tilt: 10 degrees right already steers clearly right (%.3f)" % tilt.output())
+	_check(tilt_curved.call(3.0) == 0.0 and tilt_curved.call(-3.0) == 0.0 and tilt_curved.call(10.0) >= 0.40 and tilt_curved.call(10.0) <= 0.48 and tilt_curved.call(15.0) >= 0.70 and tilt_curved.call(15.0) <= 0.80 and tilt_curved.call(19.0) < 1.0 and is_equal_approx(tilt_curved.call(19.6), 1.0) and is_equal_approx(tilt_curved.call(-19.6), -1.0), "Tilt: what steers the car grows evenly from 3 degrees to full lock at 19.5 (10: %.2f, 15: %.2f)" % [tilt_curved.call(10.0), tilt_curved.call(15.0)])
+	tilt.sensitivity = 0.6
+	var tilt_dull: float = tilt_curved.call(10.0)
+	tilt.sensitivity = 1.6
+	_check(tilt_dull > 0.2 and tilt_dull < 0.35 and tilt_curved.call(10.0) > 0.6 and tilt_curved.call(10.0) < 0.8 and tilt_curved.call(3.0) == 0.0, "Tilt: sensitivity scales the same angle, the dead zone stays (%.2f, %.2f)" % [tilt_dull, tilt_curved.call(10.0)])
+	tilt.sensitivity = 1.0
 	sample[0] = {"gravity": _tilt_gravity(-20.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: tilt.step(1.0 / 60.0)
 	_check(tilt.output() < -0.5, "Tilt: 20 degrees left steers left (%.3f)" % tilt.output())
@@ -1972,7 +1979,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	for i in 40: tilt.step(1.0 / 60.0)
 	sample[0] = {"gravity": _tilt_gravity(30.0), "accel": Vector3.ZERO, "orientation": 1}
 	tilt.step(1.0 / 60.0)
-	_check(tilt.filtered_rad() < deg_to_rad(10.0) and absf(tilt.output()) < 0.2, "Tilt: the EMA filter softens a sudden jump instead of snapping (filtered %.1f deg)" % rad_to_deg(tilt.filtered_rad()))
+	_check(tilt.filtered_rad() < deg_to_rad(10.0) and absf(tilt.output()) < 0.5, "Tilt: the EMA filter softens a sudden jump instead of snapping (filtered %.1f deg)" % rad_to_deg(tilt.filtered_rad()))
 	for i in 60: tilt.step(1.0 / 60.0)
 	_check(tilt.output() > 0.9, "Tilt: sustained 30 degrees reaches near full lock after filtering (%.3f)" % tilt.output())
 	var low_out: float = tilt.output()
@@ -2100,7 +2107,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	ema_tilt.step(0.10)
 	ema_tilt.step(0.10)
 	var ema_deg := rad_to_deg(ema_tilt.filtered_rad())
-	_check(ema_deg > 20.0 and ema_deg < 24.0 and ema_tilt.output() > 0.03 and ema_tilt.output() < 0.3, "Tilt: the expiry frame EMA-weights only its remainder (filtered %.1f deg, output %.3f)" % [ema_deg, ema_tilt.output()])
+	_check(ema_deg > 22.0 and ema_deg < 25.5 and ema_tilt.output() > 0.03 and ema_tilt.output() < 0.55, "Tilt: the expiry frame EMA-weights only its remainder (filtered %.1f deg, output %.3f)" % [ema_deg, ema_tilt.output()])
 	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	flip_tilt.activate()
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}

@@ -687,12 +687,12 @@ func _hairpin_bus_car_mutual_block() -> void:
 		var drive := _drive_pair(bus, car, first_pass, overlap)
 		_check(drive.still_at_end < 2.0 and drive.moved[0] > 80.0, "Bus (hairpin offset %.0f) and car (offset %.0f) clear the first pass inside %.0f s (moved %.0f and %.0f px, both still %.1f s)" % [race[0], race[1], first_pass, drive.moved[0], drive.moved[1], drive.still_at_end])
 		var after := _drive_pair(bus, car, 8.0, overlap)
-		# A second pass on the hairpin may still be under way.
-		for half in 12:
+		# A second pass on the hairpin may still be under way; its corners are taken slowly.
+		for half in 20:
 			if overlap.current == 0.0 and not bus.impatient and not car.impatient: break
 			_drive_pair(bus, car, 0.5, overlap)
 		_check(overlap.unexplained == 0 and overlap.longest <= HAIRPIN_PASS_SECONDS, "Bus (hairpin offset %.0f) and car (offset %.0f) overlap only while one passes, and not for long (longest %.1f s, %d frames without impatience)" % [race[0], race[1], overlap.longest, overlap.unexplained])
-		_check(overlap.current == 0.0 and not bus.impatient and not car.impatient and drive.moved[0] + after.moved[0] > 100.0 and drive.moved[1] + after.moved[1] > 100.0, "Bus (hairpin offset %.0f) and car (offset %.0f) both move on and are apart again within 6 s more (moved %.0f and %.0f px)" % [race[0], race[1], drive.moved[0] + after.moved[0], drive.moved[1] + after.moved[1]])
+		_check(overlap.current == 0.0 and not bus.impatient and not car.impatient and drive.moved[0] + after.moved[0] > 100.0 and drive.moved[1] + after.moved[1] > 100.0, "Bus (hairpin offset %.0f) and car (offset %.0f) both move on and are apart again within 10 s more (moved %.0f and %.0f px)" % [race[0], race[1], drive.moved[0] + after.moved[0], drive.moved[1] + after.moved[1]])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -5040,7 +5040,8 @@ func _static_geometry_memo() -> void:
 	traffic._trim(0, 0)
 	traffic._bend_speed(probe_car)
 	compare.call("the first layout")
-	# Bends the lane ahead sees but sampled shortcuts could miss (there is no shortcut now): _bend_speed itself must slow the car.
+	# Bends in the drawn line too short for a vehicle to feel: the lane runs over them without a jerk,
+	# so nothing slows the car either (RoadNetwork.HEADING_REACH).
 	# A kink shorter than a unit: a car at forward progress 84.5 looks at the lane 90.5 and 140.5 along the road.
 	_world._roads.replace([PackedVector2Array([Vector2(100, 300), Vector2(240.25, 300), Vector2(240.25, 300.25), Vector2(240.5, 300.25), Vector2(500, 300.25)])])
 	traffic.adopt_network()
@@ -5048,10 +5049,10 @@ func _static_geometry_memo() -> void:
 	probe_car.direction = 1
 	probe_car.progress = 84.5
 	var kink_speed: float = traffic._bend_speed(probe_car)
-	_check(is_finite(kink_speed) and kink_speed < 36.0, "A kink inside one unit of road slows the car that looks ahead across it (%s)" % kink_speed)
+	_check(is_inf(kink_speed) and _lane_twist(0, 100.0, 180.0) < deg_to_rad(2.0), "A kink inside one unit of road neither slows nor turns the car (%s, %.3f rad)" % [kink_speed, _lane_twist(0, 100.0, 180.0)])
 	compare.call("a sub-unit kink", 1600)
 	# A narrow spike far along a long edge (vertical heading at float32 offset 2048.0): a car at forward
-	# progress 1992.0 looks at 1998 and 2048 and must slow down for it.
+	# progress 1992.0 looks at 1998 and 2048.
 	var spike := PackedVector2Array()
 	for i in 512: spike.append(Vector2(100.0 + 2.0 * i, 300.0))
 	spike.append(Vector2(1123.996, 300.0))
@@ -5069,7 +5070,7 @@ func _static_geometry_memo() -> void:
 	probe_car.direction = 1
 	probe_car.progress = 1992.0
 	var spike_speed: float = traffic._bend_speed(probe_car)
-	_check(is_finite(spike_speed) and spike_speed < 36.0, "A narrow spike far along a long edge slows the car that looks ahead across it (%s)" % spike_speed)
+	_check(is_inf(spike_speed) and _lane_twist(0, 2000.0, 2100.0) < deg_to_rad(2.0), "A narrow spike far along a long edge neither slows nor turns the car (%s, %.3f rad)" % [spike_speed, _lane_twist(0, 2000.0, 2100.0)])
 	compare.call("a far spike", 1500)
 	# Float32-flattened chords at a huge coordinate: the lane of the clipped edge bends where the baked chords look flat.
 	var huge := 67108864.0
@@ -5141,6 +5142,18 @@ func _lane_frame_equivalence() -> void:
 				if frame.origin != old.position or frame.x != old.direction: identical = false
 	_check(compared > 200 and network.edges.size() >= 6, "Lane frame comparison covers many edges, both directions and the closed road (%d samples on %d edges)" % [compared, network.edges.size()])
 	_check(identical, "lane_frame gives exactly the position and heading of sample_lane")
+
+
+## The most the lane heading turns away from its start between two places of an edge.
+func _lane_twist(edge: int, from: float, to: float) -> float:
+	var network = _world._roads.network
+	var heading: float = network.lane_frame(edge, 1, from).x.angle()
+	var most := 0.0
+	var at := from
+	while at <= to:
+		most = maxf(most, absf(angle_difference(heading, network.lane_frame(edge, 1, at).x.angle())))
+		at += 0.5
+	return most
 
 
 func _car_traffic() -> void:

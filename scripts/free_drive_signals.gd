@@ -12,8 +12,8 @@ const LOOK_SECONDS := 0.25
 const LOOK_AHEAD := 40.0
 ## A turn at a junction: how near it is, and how far the front wheels turn (rad).
 const JUNCTION_REACH := 95.0
-const STEER_ON := 0.28
-const STEER_OFF := 0.20
+const STEER_ON := 0.24
+const STEER_OFF := 0.17
 ## The junction may start a signal until the vehicle is this far past its middle.
 const JUNCTION_PAST := 15.0
 ## A corner may be cut this far beside the road.
@@ -30,14 +30,17 @@ const PLACE_OFF := 0.10
 const BAY_PAST := 10.0
 const BAY_ANGLE := deg_to_rad(50.0)
 const BAY_LATERAL := 60.0
-## Pulling over: slowly, outwards over the middle of the lane.
-const CURB_SPEED := 55.0
+## Pulling over: slowly, outwards well past the middle of the lane (13 units) towards the
+## edge of the asphalt (26). Keeping to the lane, however clumsily, is not pulling over.
+const CURB_SPEED := 38.0
 const CURB_EASING := 0.15
-const CURB_LATERAL := 10.0
-const CURB_ANGLE := deg_to_rad(4.0)
+## Braking from faster than this is no pulling over yet.
+const CURB_EASING_SPEED := 85.0
+const CURB_LATERAL := 19.0
+const CURB_ANGLE := deg_to_rad(8.0)
 const CURB_ANGLE_OFF := deg_to_rad(1.0)
 const CURB_ANGLE_MOST := deg_to_rad(60.0)
-const CURB_STEER := 0.05
+const CURB_STEER := 0.10
 ## Steering beyond the bend of the road, as a share of full steering.
 const BEYOND_BEND := 0.12
 ## Where the bend is measured: 25 units of road ending this far ahead.
@@ -116,9 +119,11 @@ func _wish(drive) -> int:
 	_road = -1
 	if steered >= CURB_STEER or _cause == &"curb": _find_road(drive)
 	if steered >= PLACE_OFF: _look_around(drive)
-	if _at_junction(drive, way, steered):
-		_cause = &"junction"
-		return way
+	# An assistant on the road knows its turns: what it steers besides them is no signal.
+	if not drive.assist_enabled or not drive.assist.leads(drive.curved_steer(drive.steer_input)):
+		if _at_junction(drive, way, steered):
+			_cause = &"junction"
+			return way
 	var bay := _bay_side(drive)
 	if bay != 0:
 		_cause = &"bay"
@@ -210,7 +215,7 @@ func _at_place(drive, way: int, steered: float) -> bool:
 func _curb_side(drive, way: int, steered: float) -> int:
 	if _road < 0 or drive.support != null or drive.accel_feel > CURB_EASING: return 0
 	var easing: bool = drive.brake_held or drive.accel_feel < -CURB_EASING
-	if not easing and drive.drive_speed >= CURB_SPEED: return 0
+	if drive.drive_speed >= (CURB_EASING_SPEED if easing else CURB_SPEED): return 0
 	if _cause == &"curb" and _road_lateral * side >= CURB_LATERAL:
 		var out := _road_angle * side
 		if out > CURB_ANGLE_OFF or (easing and out > -CURB_ANGLE_OFF): return side

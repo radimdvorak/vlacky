@@ -6,6 +6,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 - Semafory a značky na silničních mostech a jejich nájezdech teď stojí ve výšce silnice: netopí se ve vodě ani se neztrácejí v náspu a na mostě je drží konzola vedle zábradlí. U vody a železničního mostu si sloupek popojede na lepší místo; kde na mostě žádné není, hra to napíše.
 - Na zvednuté silnici u mostu už nevznikne přechod pro chodce, který by ve 3D nebyl vidět.
+- Ruční řízení je obratnější: auta, autobusy i náklaďáky se vejdou do ostřejších zatáček a naklánění mobilu nebo tabletu reaguje dřív a výrazněji.
+- Asistent řízení projede i ostrou zatáčku a křižovatku ve svém pruhu, také s autobusem. Když se před křižovatkou natočíš k boční silnici, odbočí na ni, i když volant držíš naplno.
+- Blinkr už při ručním řízení nebliká na rovné silnici, když jen srovnáváš auto v pruhu.
+- Auta a autobusy, které jezdí samy, projíždějí ostré zatáčky a křižovatky plynule, bez cukání a poskakování.
 - Okna Aktualizace, Zvuk a Hlášení chyb se teď správně zobrazí i po otevření z 3D pohledu (dřív zůstala neviditelná a nešlo hru ovládat).
 
 ## [0.52.0] – 2026-12-26

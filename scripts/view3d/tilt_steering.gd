@@ -11,9 +11,10 @@ extends RefCounted
 ## gives g.x > 0. `screen_right_component` stays the single isolated
 ## hook for any future device quirk.
 
-const TAU_SEC := 0.08
-const DEAD_ZONE_RAD := 4.5 * PI / 180.0
-const FULL_LOCK_RAD := 26.0 * PI / 180.0
+const TAU_SEC := 0.055
+const DEAD_ZONE_RAD := 3.0 * PI / 180.0
+## Full lock this far past the dead zone, at 19.5 degrees with the default sensitivity.
+const FULL_LOCK_RAD := 16.5 * PI / 180.0
 const NEUTRAL_LIMIT_RAD := 25.0 * PI / 180.0
 const FLIP_GUARD_SECONDS := 0.25
 const UNAVAILABLE_AFTER_SECONDS := 0.6
@@ -24,6 +25,9 @@ const FLIP_JUMP_RAD := 55.0 * PI / 180.0
 ## Post-dead-zone output starts here so FreeDrive.curved_steer (which
 ## itself dead-zones at 0.05) responds right outside our dead zone.
 const STEER_FLOOR := 0.05
+## The inverse of FreeDrive.STEER_CURVE: that curve is meant for the wheel, where it calms
+## small turns; a hand tilts far less, so what steers the car grows evenly with the tilt.
+const RESPONSE := 1.0 / 1.25
 
 var sensor_source: Callable
 var platform_supported: Callable
@@ -317,12 +321,12 @@ func _capture_from(raw: float) -> void:
 
 
 func _output_for(relative: float) -> float:
-	if absf(relative) <= DEAD_ZONE_RAD:
+	if absf(relative) <= DEAD_ZONE_RAD + 0.0001:
 		return 0.0
 	var sens := clampf(sensitivity, 0.6, 1.6) if is_finite(sensitivity) else 1.0
 	var full := FULL_LOCK_RAD / sens
 	var mag := clampf((absf(relative) - DEAD_ZONE_RAD) / full, 0.0, 1.0)
-	var value := signf(relative) * lerpf(STEER_FLOOR, 1.0, mag)
+	var value := signf(relative) * lerpf(STEER_FLOOR, 1.0, pow(mag, RESPONSE))
 	return value if is_finite(value) else 0.0
 
 
