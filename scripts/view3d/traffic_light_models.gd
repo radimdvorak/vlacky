@@ -442,7 +442,7 @@ static func _disc(surface: SurfaceTool, center: Vector3, radius: float, color: C
 	for i in 8:
 		var a := TAU * float(i) / 8.0
 		var b := TAU * float(i + 1) / 8.0
-		_quad(surface, [center, center + Vector3(cos(a) * radius, sin(a) * radius, 0), center + Vector3(cos(b) * radius, sin(b) * radius, 0)], color)
+		_quad(surface, [center, center + Vector3(cos(b) * radius, sin(b) * radius, 0), center + Vector3(cos(a) * radius, sin(a) * radius, 0)], color)
 
 
 ## The shared lit lens: a slightly convex 8-sided dome proud of the housing
@@ -487,10 +487,10 @@ static func _rbox(surface: SurfaceTool, center: Vector3, size: Vector3, basis: B
 	var h := size * 0.5
 	var c := func(x: int, y: int, z: int) -> Vector3: return center + basis * Vector3(h.x * x, h.y * y, h.z * z)
 	var faces := [
-		[c.call(-1, -1, 1), c.call(1, -1, 1), c.call(1, 1, 1), c.call(-1, 1, 1)],
-		[c.call(1, -1, -1), c.call(-1, -1, -1), c.call(-1, 1, -1), c.call(1, 1, -1)],
+		[c.call(-1, -1, 1), c.call(-1, 1, 1), c.call(1, 1, 1), c.call(1, -1, 1)],
+		[c.call(1, -1, -1), c.call(1, 1, -1), c.call(-1, 1, -1), c.call(-1, -1, -1)],
 		[c.call(1, -1, 1), c.call(1, 1, 1), c.call(1, 1, -1), c.call(1, -1, -1)],
 		[c.call(-1, -1, -1), c.call(-1, 1, -1), c.call(-1, 1, 1), c.call(-1, -1, 1)],
-		[c.call(-1, 1, 1), c.call(1, 1, 1), c.call(1, 1, -1), c.call(-1, 1, -1)],
+		[c.call(-1, 1, 1), c.call(-1, 1, -1), c.call(1, 1, -1), c.call(1, 1, 1)],
 	]
 	for face in faces: _quad(surface, face, color)

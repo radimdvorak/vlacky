@@ -101,8 +101,8 @@ static func _cone(st: SurfaceTool, base: Vector3, tip: Vector3, radius: float, c
 	for i in range(1, SIDES + 1):
 		var angle := i * TAU / SIDES
 		var point := base + (u * cos(angle) + v * sin(angle)) * radius
-		_tri(st, previous, point, tip, color)
-		_tri(st, base, point, previous, color)
+		_tri(st, previous, tip, point, color)
+		_tri(st, base, previous, point, color)
 		previous = point
 
 
