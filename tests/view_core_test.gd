@@ -46,6 +46,19 @@ class _StraightInfra extends Infrastructure:
 		return 0.5
 
 
+## Curved track (arc of radius 600 map units) for the tunnel lining diagonal check.
+class _CurvedInfra extends Infrastructure:
+	func sample(id: int, offset: float) -> Transform2D:
+		var angle := offset / 600.0
+		return Transform2D(angle, Vector2(sin(angle) * 600.0, (1.0 - cos(angle)) * 600.0))
+
+	func rail_height(id: int, offset: float) -> float:
+		return 0.5
+
+	func road_height(id: int, offset: float) -> float:
+		return 0.5
+
+
 func _run() -> void:
 	_start_suite("View core")
 	_group_begin("bridge_height_view_checks.run_quick")
@@ -172,8 +185,6 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
-	_group_end()
-	_group_begin("_winding_checks")
 	_winding_checks()
 	_group_end()
 	_group_begin("_service_bay_view_checks")
@@ -2059,6 +2070,28 @@ func _wind_radial_ok(verts: PackedVector3Array, sign: float) -> bool:
 	return checked > 0
 
 
+## Curved-track version of _wind_radial_ok for the radius-600 test arc.
+func _wind_radial_curved_ok(verts: PackedVector3Array, sign: float) -> bool:
+	var checked := 0
+	var radius := 600.0
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		var g := _wind_geo(a, b, c)
+		if g.length_squared() <= 1e-18:
+			continue
+		checked += 1
+		var cen := (a + b + c) / 3.0
+		var map_x := cen.x / WorldView.SCALE
+		var map_y := cen.z / WorldView.SCALE
+		var angle := atan2(map_x, radius - map_y)
+		var axis_point := Vector3(sin(angle) * radius * WorldView.SCALE, 0.5, (1.0 - cos(angle)) * radius * WorldView.SCALE)
+		if g.dot(cen - axis_point) * sign <= 0.0:
+			return false
+	return checked > 0
+
+
 func _wind_vkey(v: Vector3) -> Vector3i:
 	return Vector3i(int(round(v.x * 10000.0)), int(round(v.y * 10000.0)), int(round(v.z * 10000.0)))
 
@@ -2226,6 +2259,33 @@ func _winding_checks() -> void:
 	_check(_wind_radial_ok(inner_verts, -1.0), "Tunnel lining faces into the cavity")
 	_check(_wind_axis_ok(portal_first, Vector3(-1, 0, 0)), "Tunnel start portal faces along -tangent")
 	_check(_wind_axis_ok(portal_second, Vector3(1, 0, 0)), "Tunnel end portal faces along +tangent")
+	# Curved-track tunnel lining: inward winding with the original diagonal kept.
+	var curved_view = WorldView.new()
+	root.add_child(curved_view)
+	var curved_infra = _CurvedInfra.new()
+	curved_infra.view = curved_view
+	curved_infra.geometry = _StubGeom.new()
+	curved_infra.tracks = {7: _FakeTrack.new()}
+	var curved_feature = _FakeTunnelFeature.new()
+	curved_infra._tunnel(curved_feature)
+	var curved_merged: PackedVector3Array = curved_view._surface_vertices
+	var curved_inner := PackedVector3Array()
+	curved_inner.append_array(curved_merged.slice(0, maxi(0, curved_merged.size() - 144)))
+	_check(_wind_radial_curved_ok(curved_inner, -1.0), "Curved tunnel lining faces into the cavity")
+	var curved_lo: float = maxf(0.0, curved_feature.offset - curved_feature.half_length)
+	var curved_hi: float = minf(240.0, curved_feature.offset + curved_feature.half_length)
+	var curved_steps: int = maxi(2, ceili((curved_hi - curved_lo) / 10.0))
+	var curved_profiles: Array = []
+	for ci in curved_steps + 1:
+		curved_profiles.append(curved_infra._arch_profile(7, lerpf(curved_lo, curved_hi, float(ci) / curved_steps)))
+	var diagonal_ok: bool = curved_inner.size() == curved_steps * 72
+	if diagonal_ok:
+		for step_i in curved_steps:
+			for ring_i in 12:
+				var quad_base := (step_i * 12 + ring_i) * 6
+				if curved_inner[quad_base] != curved_profiles[step_i][1][ring_i + 1] or curved_inner[quad_base + 2] != curved_profiles[step_i + 1][1][ring_i]:
+					diagonal_ok = false
+	_check(diagonal_ok, "Curved tunnel lining retains the original a[ring+1] to b[ring] diagonal")
 	# House roof and booth gable shells.
 	var scenery = Scenery.new()
 	scenery.view = WorldView.new()

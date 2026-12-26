@@ -1212,7 +1212,7 @@ func _tunnel(feature) -> void:
 		var b: Array = profiles[i + 1]
 		for ring in 12:
 			_quad(outer, a[0][ring], a[0][ring + 1], b[0][ring + 1], b[0][ring])
-			_quad(inner, a[1][ring], b[1][ring], b[1][ring + 1], a[1][ring + 1])
+			_quad(inner, a[1][ring + 1], a[1][ring], b[1][ring], b[1][ring + 1])
 	outer.generate_normals()
 	inner.generate_normals()
 	_tunnel_shell(outer, Color("e0e8e4") if geometry.season == "winter" else Color("8fa676"), track.id, start, end, steps)
