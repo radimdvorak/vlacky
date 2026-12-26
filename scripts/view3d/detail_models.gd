@@ -119,35 +119,49 @@ func _cylinder(parent: Node3D, at: Vector3, radius: float, height: float, color:
 	node.rotation = rotation
 	return node
 
+## Signed 2D area (shoelace sum) of a prism profile; negative for a clockwise profile.
+static func _signed_area2(profile: PackedVector2Array) -> float:
+	var area := 0.0
+	for i in profile.size():
+		var a := profile[i]
+		var b := profile[(i + 1) % profile.size()]
+		area += a.x * b.y - b.x * a.y
+	return area
+
+
 ## Cabin glass of a car as one closed prism, for a transparent material.
 static func glass_mesh() -> ArrayMesh:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var profile := PackedVector2Array(CABIN)
 	var width := 0.64
+	var cw := _signed_area2(profile) < 0.0
 	for side in [-1, 1]:
 		for i in range(1, profile.size() - 1):
-			for index in ([0, i, i + 1] if side > 0 else [0, i + 1, i]):
+			for index in ([0, i, i + 1] if (side > 0) == cw else [0, i + 1, i]):
 				surface.add_vertex(Vector3(profile[index].x, profile[index].y, width * 0.5 * side))
 	for i in profile.size():
 		var a := profile[i]
 		var b := profile[(i + 1) % profile.size()]
-		for point in [Vector3(a.x, a.y, -width * 0.5), Vector3(a.x, a.y, width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(b.x, b.y, -width * 0.5)]: surface.add_vertex(point)
+		var points := [Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, width * 0.5)] if cw else [Vector3(a.x, a.y, -width * 0.5), Vector3(a.x, a.y, width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(b.x, b.y, -width * 0.5)]
+		for point in points: surface.add_vertex(point)
 	surface.generate_normals()
 	return surface.commit()
 
 func _prism(parent: Node3D, profile: PackedVector2Array, width: float, color: String) -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cw := _signed_area2(profile) < 0.0
 	for side in [-1, 1]:
 		for i in range(1, profile.size() - 1):
-			for index in ([0, i, i + 1] if side > 0 else [0, i + 1, i]):
+			for index in ([0, i, i + 1] if (side > 0) == cw else [0, i + 1, i]):
 				var point := profile[index]
 				surface.add_vertex(Vector3(point.x, point.y, width * 0.5 * side))
 	for i in profile.size():
 		var a := profile[i]
 		var b := profile[(i + 1) % profile.size()]
-		for point in [Vector3(a.x, a.y, -width * 0.5), Vector3(a.x, a.y, width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(b.x, b.y, -width * 0.5)]: surface.add_vertex(point)
+		var points := [Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, width * 0.5)] if cw else [Vector3(a.x, a.y, -width * 0.5), Vector3(a.x, a.y, width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(a.x, a.y, -width * 0.5), Vector3(b.x, b.y, width * 0.5), Vector3(b.x, b.y, -width * 0.5)]
+		for point in points: surface.add_vertex(point)
 	surface.generate_normals()
 	_mesh(parent, surface.commit(), Vector3.ZERO, color)
 

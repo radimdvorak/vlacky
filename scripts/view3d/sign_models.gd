@@ -125,7 +125,7 @@ static func _shape(radius: float, sides: int, start: float) -> PackedVector2Arra
 static func _stroke(surface: SurfaceTool, center: Vector3, a: Vector2, b: Vector2, width: float, color: Color) -> void:
 	var along := (b - a).normalized() * width * 0.5
 	var side := Vector2(-along.y, along.x)
-	var corners := [a - along - side, b + along - side, b + along + side, a - along + side]
+	var corners := [a - along - side, a - along + side, b + along + side, b + along - side]
 	_quad(surface, corners.map(func(point): return center + Vector3(point.x, point.y, 0)), color)
 
 
@@ -138,7 +138,7 @@ static func _plate(surface: SurfaceTool, center: Vector3, outline: PackedVector2
 	for i in rim.size():
 		var a := rim[i]
 		var b := rim[(i + 1) % rim.size()]
-		var quad := [center + Vector3(a.x, a.y, DEPTH * 0.5), center + Vector3(b.x, b.y, DEPTH * 0.5), center + Vector3(b.x, b.y, -DEPTH * 0.5), center + Vector3(a.x, a.y, -DEPTH * 0.5)]
+		var quad := [center + Vector3(a.x, a.y, DEPTH * 0.5), center + Vector3(a.x, a.y, -DEPTH * 0.5), center + Vector3(b.x, b.y, -DEPTH * 0.5), center + Vector3(b.x, b.y, DEPTH * 0.5)]
 		_quad(surface, quad, BACK)
 	for i in layers.size(): _flat(surface, center + Vector3(0, 0, DEPTH * 0.5 + 0.0015 * (i + 1)), layers[i][0], layers[i][1], 1)
 
@@ -166,10 +166,10 @@ static func _box(surface: SurfaceTool, center: Vector3, size: Vector3, color: Co
 	var h := size * 0.5
 	var c := func(x: int, y: int, z: int) -> Vector3: return center + Vector3(h.x * x, h.y * y, h.z * z)
 	var faces := [
-		[c.call(-1, -1, 1), c.call(1, -1, 1), c.call(1, 1, 1), c.call(-1, 1, 1)],
-		[c.call(1, -1, -1), c.call(-1, -1, -1), c.call(-1, 1, -1), c.call(1, 1, -1)],
-		[c.call(1, -1, 1), c.call(1, -1, -1), c.call(1, 1, -1), c.call(1, 1, 1)],
-		[c.call(-1, -1, -1), c.call(-1, -1, 1), c.call(-1, 1, 1), c.call(-1, 1, -1)],
-		[c.call(-1, 1, 1), c.call(1, 1, 1), c.call(1, 1, -1), c.call(-1, 1, -1)],
+		[c.call(-1, -1, 1), c.call(-1, 1, 1), c.call(1, 1, 1), c.call(1, -1, 1)],
+		[c.call(1, -1, -1), c.call(1, 1, -1), c.call(-1, 1, -1), c.call(-1, -1, -1)],
+		[c.call(1, -1, 1), c.call(1, 1, 1), c.call(1, 1, -1), c.call(1, -1, -1)],
+		[c.call(-1, -1, -1), c.call(-1, 1, -1), c.call(-1, 1, 1), c.call(-1, -1, 1)],
+		[c.call(-1, 1, 1), c.call(-1, 1, -1), c.call(1, 1, -1), c.call(1, 1, 1)],
 	]
 	for face in faces: _quad(surface, face, color)

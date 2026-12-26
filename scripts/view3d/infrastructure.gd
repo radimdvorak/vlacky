@@ -1147,7 +1147,14 @@ func _embankments() -> void:
 			for side in [-1, 1]:
 				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
 				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				_quad(surface, view.point(va.origin + aa * 22, ha - 0.01), view.point(vb.origin + ab * 22, hb - 0.01), view.point(vb.origin + ab * 55, -0.02), view.point(va.origin + aa * 55, -0.02))
+				var top_a: Vector3 = view.point(va.origin + aa * 22, ha - 0.01)
+				var top_b: Vector3 = view.point(vb.origin + ab * 22, hb - 0.01)
+				var bot_b: Vector3 = view.point(vb.origin + ab * 55, -0.02)
+				var bot_a: Vector3 = view.point(va.origin + aa * 55, -0.02)
+				if side < 0:
+					_quad(surface, top_a, bot_a, bot_b, top_b)
+				else:
+					_quad(surface, top_a, top_b, bot_b, bot_a)
 				count += 1
 	for id in road_curves.size():
 		var curve := road_curves[id]
@@ -1167,7 +1174,14 @@ func _embankments() -> void:
 			for side in [-1, 1]:
 				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
 				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				_quad(surface, view.point(va.origin + aa * 28, ha - 0.01), view.point(vb.origin + ab * 28, hb - 0.01), view.point(vb.origin + ab * 45, -0.02), view.point(va.origin + aa * 45, -0.02))
+				var top_a: Vector3 = view.point(va.origin + aa * 28, ha - 0.01)
+				var top_b: Vector3 = view.point(vb.origin + ab * 28, hb - 0.01)
+				var bot_b: Vector3 = view.point(vb.origin + ab * 45, -0.02)
+				var bot_a: Vector3 = view.point(va.origin + aa * 45, -0.02)
+				if side < 0:
+					_quad(surface, top_a, bot_a, bot_b, top_b)
+				else:
+					_quad(surface, top_a, top_b, bot_b, bot_a)
 				count += 1
 	if count > 0:
 		surface.generate_normals()
@@ -1197,17 +1211,21 @@ func _tunnel(feature) -> void:
 		var a: Array = profiles[i]
 		var b: Array = profiles[i + 1]
 		for ring in 12:
-			_quad(outer, a[0][ring], b[0][ring], b[0][ring + 1], a[0][ring + 1])
-			_quad(inner, a[1][ring + 1], b[1][ring + 1], b[1][ring], a[1][ring])
+			_quad(outer, a[0][ring], a[0][ring + 1], b[0][ring + 1], b[0][ring])
+			_quad(inner, a[1][ring + 1], a[1][ring], b[1][ring], b[1][ring + 1])
 	outer.generate_normals()
 	inner.generate_normals()
 	_tunnel_shell(outer, Color("e0e8e4") if geometry.season == "winter" else Color("8fa676"), track.id, start, end, steps)
 	view._surface(inner, Color("9a907e"))
 	var portal := SurfaceTool.new()
 	portal.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for profile in [profiles[0], profiles[-1]]:
+	for end_i in 2:
+		var profile: Array = profiles[0] if end_i == 0 else profiles[-1]
 		for ring in 12:
-			_quad(portal, profile[1][ring], profile[1][ring + 1], profile[0][ring + 1], profile[0][ring])
+			if end_i == 0:
+				_quad(portal, profile[1][ring], profile[1][ring + 1], profile[0][ring + 1], profile[0][ring])
+			else:
+				_quad(portal, profile[1][ring], profile[0][ring], profile[0][ring + 1], profile[1][ring + 1])
 	portal.generate_normals()
 	view._surface(portal, Color("c5bda9"))
 
@@ -1237,7 +1255,7 @@ func _tunnel_shell(outer: SurfaceTool, color: Color, id: int, start: float, end:
 		for k in 13: ring.append(_arch_point(at, height, k * PI / 12, false, TUNNEL_SHADOW_INSET))
 		rings.append(ring)
 	for i in steps:
-		for k in 12: _quad(caster, rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1])
+		for k in 12: _quad(caster, rings[i][k], rings[i][k + 1], rings[i + 1][k + 1], rings[i + 1][k])
 	caster.generate_normals()
 	var shadow := MeshInstance3D.new()
 	shadow.mesh = caster.commit()
