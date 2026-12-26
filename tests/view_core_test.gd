@@ -916,7 +916,7 @@ func _bridge_post_view_checks() -> void:
 		for mark in state.traffic_light_marks:
 			var anchor: Dictionary = mounts.anchor(mark, view.infrastructure)
 			var groups: Dictionary = {}
-			mounts.add(groups, Vector2i.ZERO, mark, preload("res://scripts/view3d/traffic_light_models.gd").frame(mark, anchor.y), anchor.mount, -0.018, 0.0)
+			mounts.add(groups, Vector2i.ZERO, anchor, preload("res://scripts/view3d/traffic_light_models.gd").frame(mark, anchor.y), -0.018, 0.0)
 			for key in groups:
 				var box: AABB = groups[key][0] * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
 				if anchor.mount == mounts.DECK: held = held and box.position.y >= anchor.y - 0.13 and box.end.y <= anchor.y + 0.001
@@ -948,6 +948,9 @@ func _bridge_post_view_checks() -> void:
 		_world._set_season("summer")
 		view.queue_free()
 	await _bridge_zebra_checks()
+	await _bridge_near_contact_zebra_checks()
+	await _bridge_deck_extent_checks()
+	await _bridge_curve_mount_checks()
 	_world = await TestSupport.fresh_world(self, _world)
 
 
@@ -993,6 +996,196 @@ func _bridge_zebra_checks() -> void:
 		var curve: Curve2D = _world._roads.network.curves[mark.road]
 		own = own and mark.offset > crossing.offset + 5.0 and absf(curve.sample_baked(mark.offset).distance_to(mark.position) - 33.0) < 0.5
 	_check(own, "Each pedestrian post stands at its own road offset beside the zebra")
+
+
+## A shallow branch starting 0.05 px off a stream ramp stays unconnected in the
+## network but touches the road in 3D, which lifts it: no zebra there either.
+## The same branch 5 px off is flat and takes one.
+func _bridge_near_contact_zebra_checks() -> void:
+	for gap in [0.05, 5.0]:
+		_world = await TestSupport.fresh_world(self, _world)
+		_world._traffic.set_process(false)
+		var state = _world.world_state
+		_world._streams.replace([PackedVector2Array([Vector2(500, 0), Vector2(500, 720)])])
+		_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(600, 360.0 + gap), Vector2(900, 440)])])
+		var at := Vector2(670, 360.0 + gap + (80.0 - gap) * 70.0 / 300.0)
+		_world._walkways.replace([PackedVector2Array([at + Vector2(0, -9), at + Vector2(0, 50)])])
+		var view := WorldView.new()
+		_world.add_child(view)
+		await view.rebuild(state)
+		var lift: float = view.infrastructure.road_height(1, _world._roads.network.curves[1].get_closest_offset(at))
+		if gap < 0.1:
+			_check(_world._roads.network.junctions.is_empty() and lift > 0.02 and state.walkway_road_crossings.is_empty(),
+				"A branch touching a stream ramp without a junction is lifted (%.3f) and gets no zebra" % lift)
+		else:
+			_check(lift == 0.0 and state.walkway_road_crossings.size() == 1, "The same branch a little off stays flat and takes a zebra")
+		view.queue_free()
+
+
+## Deck ends used for posts match the 3D build: an engine shed and an older
+## level crossing keep a stream deck from reaching a near open end.
+func _bridge_deck_extent_checks() -> void:
+	const Posts := preload("res://scripts/control_posts.gd")
+	for grounded in [false, true]:
+		_world = await TestSupport.fresh_world(self, _world)
+		_world._traffic.set_process(false)
+		var state = _world.world_state
+		_world._streams.replace([PackedVector2Array([Vector2(250, 0), Vector2(250, 720)])])
+		_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(900, 360)])])
+		var rail_ends: Array = [[Vector2(140, 200), Vector2(900, 200)]]
+		if grounded: rail_ends.append([Vector2(165, 280), Vector2(165, 480)])
+		var tracks: Array = []
+		for ends in rail_ends:
+			var track := Main.Track.new()
+			var curve := Curve2D.new()
+			curve.add_point(ends[0])
+			curve.add_point(ends[1])
+			track.use_curve(curve, false)
+			_world._track_layer.add_child(track)
+			_world._tracks.append(track)
+			tracks.append(track)
+		if grounded:
+			var shed := Main.Depot.new()
+			shed.world = _world
+			shed.kind = "depot"
+			shed.attached_track = tracks[0]
+			shed.position = Vector2(140, 200)
+			_world.add_child(shed)
+			_world._features.append(shed)
+		_world._streams.refresh()
+		var view := WorldView.new()
+		_world.add_child(view)
+		await view.rebuild(state)
+		var infrastructure = view.infrastructure
+		var context = Posts.context(_world)
+		var label := "grounded" if grounded else "level"
+		var roads_match: bool = context.spans.has(0) and context.spans[0].size() == infrastructure.road_spans.get(0, []).size()
+		var road_low := INF
+		if roads_match:
+			var road_curve: Curve2D = infrastructure.road_curves[0]
+			for i in context.spans[0].size():
+				var deck: Vector2 = Infrastructure.deck_range(infrastructure.road_spans[0][i], road_curve.get_baked_length(), false)
+				roads_match = roads_match and absf(context.spans[0][i].low - deck.x) < 1.0 and absf(context.spans[0][i].high - deck.y) < 1.0
+				road_low = minf(road_low, deck.x)
+		_check(roads_match and (road_low > 1.0) == grounded, "A %s road deck ends where the 3D deck ends (from %.1f)" % [label, road_low])
+		var rails_match: bool = not context.rail_decks.is_empty()
+		var rail_low := INF
+		for record in context.rail_decks:
+			var id: int = record.track.get_instance_id()
+			var found := false
+			for span in infrastructure.rail_spans.get(id, []):
+				if absf(span.center - record.center) > 0.1: continue
+				var deck: Vector2 = Infrastructure.deck_range(span, record.track.length(), false)
+				found = absf(record.low - (deck.x - 8.0)) < 1.0 and absf(record.high - (deck.y + 8.0)) < 1.0
+				if record.track == tracks[0]: rail_low = deck.x
+			rails_match = rails_match and found
+		_check(rails_match and (rail_low > 1.0) == grounded, "A %s rail deck ends where the 3D deck ends (from %.1f)" % [label, rail_low])
+		view.queue_free()
+
+
+## Footprint of a unit box instance on the ground plane, in map units.
+func _bridge_footprint(xform: Transform3D) -> PackedVector2Array:
+	var x := Vector2(xform.basis.x.x, xform.basis.x.z) * 25.0
+	var z := Vector2(xform.basis.z.x, xform.basis.z.z) * 25.0
+	var c := Vector2(xform.origin.x, xform.origin.z) * 50.0
+	return PackedVector2Array([c - x - z, c + x - z, c + x + z, c - x + z])
+
+
+func _bridge_area(points: PackedVector2Array) -> float:
+	var area := 0.0
+	for i in points.size(): area += points[i].cross(points[(i + 1) % points.size()])
+	return absf(area) * 0.5
+
+
+## On a curved deck every bracket stays in the deck beam and runs straight
+## across the road, and the signal culling boxes hold every winter model. A
+## headless MultiMesh keeps no transforms, so they come from the same functions
+## the build uses.
+func _bridge_curve_mount_checks() -> void:
+	const TrafficModels := preload("res://scripts/view3d/traffic_light_models.gd")
+	const Mounts := preload("res://scripts/view3d/post_mounts.gd")
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var state = _world.world_state
+	_world._streams.lakes = [PackedVector2Array([Vector2(520, 370), Vector2(780, 370), Vector2(780, 580), Vector2(520, 580)])]
+	_world._streams.refresh()
+	var arc := PackedVector2Array()
+	for angle in range(200, 341, 5): arc.append(Vector2(650, 650) + Vector2.from_angle(deg_to_rad(angle)) * 170.0)
+	_world._roads.replace([arc, PackedVector2Array([Vector2(650, 480), Vector2(650, 220)])])
+	var node := TrafficLights.junction_at(_world._roads.network, Vector2(650, 480), 14.0)
+	_world._roads.apply_traffic_light(node)
+	_world._set_season("winter")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	_world.add_child(view)
+	await view.rebuild(state)
+	# A winter pedestrian post beside the deck, facing across the road: no zebra
+	# can lie on a bridge, so its mark is made by hand.
+	var frame: Transform2D = (_world._roads.network.curves[1] as Curve2D).sample_baked_with_rotation(80.0)
+	var normal := frame.x.normalized().orthogonal()
+	var walker := {"kind": "pedestrian", "position": frame.origin + normal * 33.0, "facing": -normal, "road": 1, "offset": 80.0,
+		"node": node, "arm": 0, "group": 0, "crossing_index": 0, "side": 33.0, "junction": frame.origin}
+	var marks: Array = state.traffic_light_marks + [walker]
+	var beams: Array = view.infrastructure._boxes.get("a98957", []).filter(func(xform): return absf(xform.basis.y.length() - 0.12) < 0.001 and absf(xform.basis.z.length() - 1.2) < 0.001)
+	var held := not beams.is_empty()
+	var square := true
+	var least := INF
+	var decks := 0
+	var groups_of: Array = []
+	for mark in marks:
+		var anchor: Dictionary = Mounts.anchor(mark, view.infrastructure)
+		var groups: Dictionary = {}
+		if anchor.mount != Mounts.GROUND: Mounts.add(groups, Vector2i.ZERO, anchor, TrafficModels.frame(mark, anchor.y), TrafficModels.PED_POST_Z if mark.kind == "pedestrian" else TrafficModels.POST_Z, 0.0)
+		groups_of.append(groups)
+		if anchor.mount != Mounts.DECK: continue
+		decks += 1
+		var road: Curve2D = _world._roads.network.curves[mark.road]
+		var tangent: Vector2 = road.sample_baked_with_rotation(mark.offset).x.normalized()
+		for key in groups:
+			for bracket in groups[key]:
+				square = square and absf(Vector2(bracket.basis.x.x, bracket.basis.x.z).normalized().dot(tangent)) < 0.01
+				var footprint := _bridge_footprint(bracket)
+				var low: float = bracket.origin.y - bracket.basis.y.length() * 0.5
+				var high: float = bracket.origin.y + bracket.basis.y.length() * 0.5
+				var shared := 0.0
+				for beam in beams:
+					if high < beam.origin.y - 0.06 or low > beam.origin.y + 0.06: continue
+					for part in Geometry2D.intersect_polygons(footprint, _bridge_footprint(beam)): shared += _bridge_area(part)
+				least = minf(least, shared)
+				held = held and low >= anchor.y - 0.13
+	_check(held and decks >= 3 and least > 30.0, "Every bracket on the bent deck sits well inside the deck beam (%d posts, %.0f square px at least)" % [decks, least])
+	_check(square, "Every bracket runs straight across its road, also beside a pedestrian post")
+	var host := Node3D.new()
+	view.add_child(host)
+	var cache: Dictionary = {}
+	var rig := TrafficModels.build(host, marks, true, StandardMaterial3D.new(), cache, true, view.infrastructure)
+	var boxes := {}
+	for child in host.get_children():
+		if child.has_meta("traffic_lights_supports"): continue
+		var box: AABB = child.custom_aabb
+		boxes[Vector2i(((Vector2(box.position.x, box.position.z) + Vector2.ONE * TrafficModels.MODEL_PAD) / TrafficModels.CELL).round())] = box.grow(0.001)
+	var contained := true
+	var supported := true
+	for i in marks.size():
+		var mark: Dictionary = marks[i]
+		var box: AABB = boxes[Vector2i((mark.position * 0.02 / TrafficModels.CELL).floor())]
+		var xform := TrafficModels.frame(mark, Mounts.anchor(mark, view.infrastructure).y)
+		for lod in 2:
+			var model: AABB = cache["%s/%d/true" % [mark.kind, lod]].get_aabb()
+			contained = contained and model.size.y > 0.3 and box.encloses(xform * model)
+		for key in groups_of[i]:
+			for support in groups_of[i][key]:
+				var part: AABB = support * AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+				supported = supported and part.position.y >= box.position.y and part.end.y <= box.end.y
+	for cell_rig in rig.cells:
+		for lenses in [[cell_rig.entries, cell_rig.meshes, cell_rig.nodes], [cell_rig.ped_entries, cell_rig.ped_meshes, cell_rig.ped_nodes]]:
+			for entry in lenses[0]:
+				for xform in entry.xforms:
+					for k in lenses[2].size(): contained = contained and lenses[2][k].custom_aabb.grow(0.001).encloses(xform * lenses[1][k].mesh.get_aabb())
+	_check(contained and not rig.cells.is_empty(), "The culling boxes hold every winter vehicle and pedestrian signal in both detail levels, lenses included")
+	_check(supported, "Every bracket and footing lies within the height of its culling boxes")
+	_world._set_season("summer")
+	view.queue_free()
 
 
 ## A post standing right on a cell edge reaches into the next cell: the

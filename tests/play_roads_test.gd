@@ -17,7 +17,7 @@ func _run() -> void:
 		_tangent_loop_junction_traffic, _crossing_gate_alignment, _close_crossing_traffic, _short_junction_gridlock, _junction_yield_recovery,
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
-		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
+		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
 		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
@@ -3566,6 +3566,80 @@ func _bridge_post_room() -> void:
 	_world._streams.refresh()
 	_check(_world._roads.signs == records and _world.world_state.road_sign_marks.size() == 3 and _world.world_state.road_sign_marks.any(func(mark): return not mark.clear), "Water under an existing signed fork keeps every post in a visible fallback")
 	_check(_world._roads.apply_sign(_tl_node_at(center), "stop") and _world._roads.signs.size() == 1, "Saved signs on a deck can still be edited")
+
+
+## Signals on a lake deck junction: with a rail bridge crossing beside one arm
+## the hover already shows there is no room and the tap refuses with a reason;
+## without it the preview shows exactly the posts the tap places.
+func _bridge_post_deck_signals() -> void:
+	var center := Vector2(650, 360)
+	for blocked in [true, false]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._streams.lakes = [PackedVector2Array([Vector2(540, 250), Vector2(760, 250), Vector2(760, 470), Vector2(540, 470)])]
+		_world._streams.refresh()
+		_world._roads.replace([PackedVector2Array([Vector2(140, 360), Vector2(1240, 360)]), PackedVector2Array([Vector2(650, 100), Vector2(650, 660)])])
+		if blocked:
+			var bridge := Main.RailFeature.new()
+			bridge.world = _world
+			bridge.kind = "bridge"
+			bridge.creates_water = false
+			bridge.attached_track = _post_track(Vector2(716, 60), Vector2(716, 660))
+			bridge.dock_offset = 300.0
+			bridge.half_length = 70.0
+			_world.add_child(bridge)
+			_world._features.append(bridge)
+			_world._streams.refresh()
+		var node := _tl_node_at(center)
+		_tool(Action.TRAFFIC_LIGHT)
+		await process_frame
+		_motion_world(center)
+		var shown: Array = _world._roads.traffic_light_preview_marks.map(func(mark): return mark.position)
+		if blocked:
+			_check(_world._roads.traffic_light_preview_node == node and not _world._roads.traffic_light_preview_room and shown.is_empty(),
+				"Hovering a deck junction with no room previews no posts and marks the spot")
+			_tap_world(center)
+			_check(_world._roads.signal_nodes.is_empty() and _world._roads.traffic_lights.is_empty() and _world._toolbar._play_notice.visible,
+				"Tapping it refuses the signals with a notice")
+			_check(_world._roads.apply_traffic_light(node).reason == "no_room" and not _world._roads.apply_sign(node, "main") and _world._roads.sign_rejection == "no_room",
+				"Signals and signs are refused there for the same lack of room")
+		else:
+			_check(_world._roads.traffic_light_preview_room and shown.size() == 4, "Hovering a deck junction with room previews its four posts")
+			_tap_world(center)
+			var placed: Array = _world.world_state.traffic_light_marks.map(func(mark): return mark.position)
+			_check(_world._roads.signal_nodes.has(node) and placed == shown and _world.world_state.traffic_light_marks.all(func(mark): return mark.clear and mark.on_bridge),
+				"The tap places the signals exactly where the preview showed them")
+
+
+## A pedestrian post stands on the road frame at its own offset on a bend,
+## across the seam of a loop and at an open end.
+func _bridge_post_pedestrian_frames() -> void:
+	const TrafficLights := preload("res://scripts/traffic_lights.gd")
+	await _fresh()
+	_world._traffic.set_process(false)
+	var bend := PackedVector2Array()
+	for angle in range(180, 361, 5): bend.append(Vector2(360, 420) + Vector2.from_angle(deg_to_rad(angle)) * 150.0)
+	var loop := PackedVector2Array()
+	for angle in range(0, 361, 10): loop.append(Vector2(900, 320) + Vector2.from_angle(deg_to_rad(angle % 360)) * 110.0)
+	_world._roads.replace([bend, loop, PackedVector2Array([Vector2(140, 640), Vector2(600, 640)])])
+	var network = _world._roads.network
+	for case in [["bend", Vector2(360, 270), 0.0], ["loop seam", Vector2(1010, 320), -6.0], ["open end", Vector2(600, 640), -4.0]]:
+		var road := -1
+		for i in network.curves.size():
+			if network.curves[i].get_closest_point(case[1]).distance_to(case[1]) < 3.0: road = i
+		var curve: Curve2D = network.curves[road]
+		var length := curve.get_baked_length()
+		var at: float = length * 0.5 if case[0] == "bend" else (length + case[2] if case[0] == "loop seam" else curve.get_closest_offset(case[1]) + case[2])
+		var crossing := {"point": curve.sample_baked(at), "road": road, "offset": at, "axis": curve.sample_baked_with_rotation(at).x, "half": 10.0, "stop_half": 12.0}
+		var posts: Array = TrafficLights.marks(network, {}, {"by_crossing": {0: {"node": 0, "arm": 0, "group": 0, "crossing": crossing}}})
+		var expected: float = fposmod(at + 16.0, length) if case[0] == "loop seam" else minf(at + 16.0, length)
+		var frame := curve.sample_baked_with_rotation(expected)
+		var good := posts.size() == 2
+		for mark in posts:
+			var beside: Vector2 = mark.position - frame.origin
+			good = good and absf(mark.offset - expected) < 0.01 and absf(beside.length() - 33.0) < 0.05 and absf(beside.dot(frame.x.normalized())) < 0.05 \
+				and mark.facing.distance_to(-beside.normalized()) < 0.01
+		_check(good and posts[0].position.distance_to(posts[1].position) > 60.0, "Pedestrian posts stand square to the road at their own offset on the %s" % case[0])
 
 
 ## Stage B road-edit lifecycle: arms added or removed under a committed

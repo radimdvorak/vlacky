@@ -83,7 +83,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 		if anchor.mount != PostMounts.GROUND:
 			range_y.x = minf(range_y.x, PostMounts.bottom(anchor))
 			var z := PED_POST_Z if String(mark.get("kind", "vehicle")) == "pedestrian" else POST_Z
-			PostMounts.add(supports, cell, mark, frames[mark], anchor.mount, z, 0.0)
+			PostMounts.add(supports, cell, anchor, frames[mark], z, 0.0)
 		heights[cell] = range_y
 	for kind in ["vehicle", "pedestrian"]:
 		var kind_marks: Array = pedestrian_marks if kind == "pedestrian" else vehicle_marks

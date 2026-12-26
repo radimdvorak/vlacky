@@ -1,0 +1,209 @@
+extends RefCounted
+## How high a road lies, shared by the 3D build and the 2D decisions that must
+## agree with it (zebras): where roads touch, how a raised junction lifts every
+## road through it and how a level crossing eases a road down. No view code.
+const Network := preload("res://scripts/road_network.gd")
+const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const INDEX_STEP := 24.0
+const MAX_INDEX_SEGMENTS := 20000
+const MAX_INDEX_ENTRIES := 240000
+const MAX_CONTACT_CHECKS := 200000
+const MAX_CONTACTS := 2048
+## Ends this close to another road touch it, though the network leaves them apart.
+const CONTACT_GAP := 0.1
+
+
+## Short bucketed pieces of the road paths: {"segments", "buckets", "complete"}.
+static func index(paths: Array) -> Dictionary:
+	var segments: Array = []
+	var buckets: Dictionary = {}
+	var entries := 0
+	for id in paths.size():
+		var points: PackedVector2Array = paths[id]
+		if points.size() < 2: continue
+		var offset := 0.0
+		for i in range(1, points.size()):
+			var a: Vector2 = points[i - 1]
+			var b: Vector2 = points[i]
+			var span := a.distance_to(b)
+			if span < 0.001: continue
+			var chunks := maxi(1, ceili(span / INDEX_STEP))
+			for chunk in chunks:
+				if segments.size() >= MAX_INDEX_SEGMENTS: return {"segments": segments, "buckets": buckets, "complete": false}
+				var chunk_a: Vector2 = a.lerp(b, float(chunk) / chunks)
+				var chunk_b: Vector2 = a.lerp(b, float(chunk + 1) / chunks)
+				var segment := segments.size()
+				segments.append({"road": id, "offset": offset + span * chunk / chunks,
+					"length": span / chunks, "a": chunk_a, "b": chunk_b})
+				for cell in Network.cells(chunk_a, chunk_b):
+					if not buckets.has(cell): buckets[cell] = []
+					buckets[cell].append(segment)
+					entries += 1
+					if entries > MAX_INDEX_ENTRIES: return {"segments": segments, "buckets": buckets, "complete": false}
+			offset += span
+	return {"segments": segments, "buckets": buckets, "complete": true}
+
+
+## Where two different roads cross or touch: {"pairs": {key: [points]}, "checks"}.
+static func contacts(segments: Array, buckets: Dictionary) -> Dictionary:
+	var checks := 0
+	var by_pair: Dictionary = {}
+	var seen_pairs := {}
+	var count := 0
+	var exhausted := false
+	for id in segments.size():
+		if exhausted: break
+		var first: Dictionary = segments[id]
+		for cell in Network.cells(first.a, first.b):
+			if exhausted: break
+			for other_id in buckets.get(cell, []):
+				checks += 1
+				if checks > MAX_CONTACT_CHECKS:
+					exhausted = true
+					break
+				if other_id == id: continue
+				var second: Dictionary = segments[other_id]
+				if int(first.road) == int(second.road): continue
+				var low := mini(id, other_id)
+				var high := maxi(id, other_id)
+				var pair_key := low * 100000 + high
+				if seen_pairs.has(pair_key): continue
+				seen_pairs[pair_key] = true
+				var hit = Geometry2D.segment_intersects_segment(first.a, first.b, second.a, second.b)
+				if hit == null:
+					for end in [first.a, first.b]:
+						if Geometry2D.get_closest_point_to_segment(end, second.a, second.b).distance_to(end) < CONTACT_GAP:
+							hit = end
+							break
+				if hit == null:
+					# The pair is deduplicated, so test the second segment's ends
+					# as well; otherwise a 0.05 gap at a T junction is lost.
+					for end in [second.a, second.b]:
+						if Geometry2D.get_closest_point_to_segment(end, first.a, first.b).distance_to(end) < CONTACT_GAP:
+							hit = end
+							break
+				if hit == null: continue
+				if count >= MAX_CONTACTS:
+					exhausted = true
+					break
+				var road_low := mini(int(first.road), int(second.road))
+				var road_high := maxi(int(first.road), int(second.road))
+				var key := road_low * 100000 + road_high
+				if not by_pair.has(key): by_pair[key] = []
+				var pair_contacts: Array = by_pair[key]
+				if not pair_contacts.any(func(p): return p.distance_to(hit) < 1):
+					pair_contacts.append(hit)
+					count += 1
+	return {"pairs": by_pair, "checks": checks}
+
+
+## The contacts as [road, offset, road, offset] links.
+static func links(pairs: Dictionary, curves: Array) -> Array:
+	var result: Array = []
+	for key in pairs:
+		var low := int(key / 100000)
+		var high := int(key % 100000)
+		for at in pairs[key]:
+			result.append([low, curves[low].get_closest_offset(at), high, curves[high].get_closest_offset(at)])
+	return result
+
+
+## Spreads the height of every linked road point to both roads, through chains
+## of junctions. `supports` (road -> [{"offset", "height", "ramp"}]) is filled
+## in place; `height` and `ramp` take (road, offset) and read it back.
+static func spread(road_links: Array, supports: Dictionary, height: Callable, ramp: Callable) -> void:
+	for iteration in 16:
+		var changed := false
+		for link in road_links:
+			var lift := maxf(height.call(link[0], link[1]), height.call(link[2], link[3]))
+			if lift < 0.001: continue
+			var slope := maxf(ramp.call(link[0], link[1]), ramp.call(link[2], link[3]))
+			for pair in [[link[0], link[1]], [link[2], link[3]]]:
+				if not supports.has(pair[0]): supports[pair[0]] = []
+				var found := false
+				for support in supports[pair[0]]:
+					if absf(support.offset - pair[1]) > 0.1: continue
+					if lift > support.height + 0.0001:
+						support.height = lift
+						changed = true
+					if slope > float(support.ramp) + 0.01:
+						support.ramp = slope
+						changed = true
+					found = true
+					break
+				if not found:
+					supports[pair[0]].append({"offset": pair[1], "height": lift, "ramp": slope})
+					changed = true
+		if not changed: break
+
+
+## A junction raised by a stream road deck (on the deck or its ramp) eases down
+## at the same gentle slope as that deck; any other raised junction keeps the
+## original 70 units.
+static func support_ramp(offset: float, spans: Array, supports: Array, length: float, closed: bool) -> float:
+	for span in spans:
+		if not bool(span.get("stream", false)): continue
+		var delta: float = offset - float(span.center)
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		var before := delta < 0.0
+		if absf(delta) <= float(span.half) + BridgeProfile.side_ramp(span, before) or BridgeProfile.flat_end(span, before, length, closed):
+			return BridgeProfile.STREAM_ROAD_RAMP
+	for support in supports:
+		if float(support.get("ramp", BridgeProfile.ROAD_RAMP)) > BridgeProfile.ROAD_RAMP \
+				and BridgeProfile._arc_distance(offset, support.offset, length, closed) < float(support.ramp):
+			return float(support.ramp)
+	return BridgeProfile.ROAD_RAMP
+
+
+## The road height at `offset` from its own decks `spans`, the raised junctions
+## `supports` and its level crossings `levels` ([{"offset", "half"}]).
+static func height(offset: float, spans: Array, supports: Array, levels: Array, length: float, closed: bool) -> float:
+	var deck := BridgeProfile.span_height(spans, offset, length, closed)
+	var lifted := 0.0
+	var support_reach := BridgeProfile.ROAD_RAMP
+	for support in supports:
+		var ramp: float = support.get("ramp", BridgeProfile.ROAD_RAMP)
+		support_reach = maxf(support_reach, ramp)
+		lifted = maxf(lifted, support.height * (1 - smoothstep(0, ramp, BridgeProfile._arc_distance(offset, support.offset, length, closed))))
+	for crossing in levels:
+		# The deck keeps its full height to its edge. Outside the deck the road
+		# eases down over the real free room; if the crossing footprint reaches
+		# the deck edge, the last available sliver steps down at that edge. The
+		# crossing itself always stays at the common zero level. A ramp that ends
+		# before the crossing, or was shortened toward it, is not eased again.
+		var deck_edge := INF
+		var nearest := INF
+		var covered := false
+		for span in spans:
+			var d_center := BridgeProfile._arc_distance(span.center, crossing.offset, length, closed)
+			if d_center <= span.half:
+				covered = true
+				break
+			var edge: float = d_center - span.half
+			nearest = minf(nearest, edge)
+			var delta := float(crossing.offset) - float(span.center)
+			if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+			var before := delta < 0.0
+			var side := "ramp_before" if before else "ramp_after"
+			var clear: float = edge - float(crossing.half)
+			if span.has(side) and clear > 0.0 and clear < float(span.ramp) + BridgeProfile.LEVEL_MARGIN: continue
+			if clear >= BridgeProfile.side_ramp(span, before) + BridgeProfile.LEVEL_MARGIN and \
+					not BridgeProfile.flat_end(span, before, length, closed): continue
+			deck_edge = minf(deck_edge, edge)
+		if covered: continue
+		var d := BridgeProfile._arc_distance(offset, crossing.offset, length, closed)
+		var support_radius := support_reach if not is_finite(nearest) else clampf(nearest - float(crossing.half), 0.0, support_reach)
+		if support_radius > 0.0 and d < crossing.half + support_radius:
+			lifted *= smoothstep(crossing.half, crossing.half + support_radius, d)
+		elif support_radius <= 0.0 and d < nearest:
+			lifted = 0.0
+		if not is_finite(deck_edge): continue
+		var room: float = deck_edge - float(crossing.half)
+		if room <= 0.0:
+			if d < deck_edge:
+				deck = 0.0
+			continue
+		var radius := minf(BridgeProfile.ROAD_RAMP, room)
+		if d >= crossing.half + radius: continue
+		deck *= smoothstep(crossing.half, crossing.half + radius, d)
+	return maxf(deck, lifted)

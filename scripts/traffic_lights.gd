@@ -324,13 +324,19 @@ static func marks(network, signal_nodes: Dictionary, ped_links: Dictionary = {})
 			# lower than the zebra's.
 			var road := int(crossing.get("road", -1))
 			var offset := float(crossing.get("offset", 0.0)) + sign_offset
+			var beside: Vector2 = crossing.point + axis * sign_offset
+			# The road frame at the final offset, so the post, its height and
+			# its facing agree on a bend, across a loop seam and at an open end.
 			if road >= 0 and road < network.curves.size():
 				var curve: Curve2D = network.curves[road]
 				var length := curve.get_baked_length()
 				var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
 				offset = fposmod(offset, length) if closed else clampf(offset, 0.0, length)
+				var frame := curve.sample_baked_with_rotation(offset)
+				beside = frame.origin
+				across = frame.x.normalized().orthogonal()
 			for side_sign in [1.0, -1.0]:
-				var pos: Vector2 = crossing.point + across * PED_SIDE * side_sign + axis * sign_offset
+				var pos: Vector2 = beside + across * PED_SIDE * side_sign
 				result.append({"id": result.size(), "node": entry.node, "arm": entry.arm, "group": int(link.get("group", -1)), "crossing_index": entry.crossing_index, "kind": "pedestrian", "position": pos, "facing": -across * side_sign, "junction": network.nodes[entry.node].position,
 					"road": road, "offset": offset, "side": PED_SIDE})
 	return result

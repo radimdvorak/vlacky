@@ -122,6 +122,8 @@ var ped_signal_by_node: Dictionary = {}
 var traffic_lights_shown := false
 var traffic_light_preview_node := -1
 var traffic_light_preview_marks: Array = []
+## False while the hovered junction on a bridge has no room for its posts.
+var traffic_light_preview_room := true
 var _signal_overlay: Node2D
 var _rejection_at := Vector2.ZERO
 var _rejection_elapsed := 0.0
@@ -280,23 +282,40 @@ func rebuild_control_marks() -> void:
 		_recompute_preview_marks()
 		return
 	var context := ControlPosts.context(world)
-	model.road_sign_marks = ControlPosts.place(context, network, Signs.marks(network, sign_nodes))
-	model.traffic_light_marks = ControlPosts.place(context, network, TrafficLights.marks(network, signal_nodes, {"by_crossing": ped_signal_by_crossing}))
-	_recompute_preview_marks()
+	var laid := _lay_out(context, sign_nodes, signal_nodes, {"by_crossing": ped_signal_by_crossing})
+	model.road_sign_marks = laid.signs
+	model.traffic_light_marks = laid.signals
+	_recompute_preview_marks(context)
 	queue_redraw()
 	refresh_signal_visuals()
 
 
-## Whether a new sign or signal at `node` has room for every post. Only a
-## junction on a bridge deck can run out of it; saved ones are never dropped.
-func _control_room(node: int, signals: bool) -> bool:
-	var context := ControlPosts.context(world)
-	if not ControlPosts.deck_junction(context, network, node): return true
-	var marks: Array
-	if signals: marks = TrafficLights.marks(network, TrafficLights.resolve(network, [TrafficLights.record(network, node)]).nodes)
-	else: marks = Signs.marks(network, {node: {"main": Signs.pairs(Signs.arms(network, node))[0], "stop": false}})
-	var others: Array = (model.road_sign_marks + model.traffic_light_marks).filter(func(mark): return mark.node != node)
-	return ControlPosts.place(context, network, marks, others).all(func(mark): return mark.clear)
+## The one placement pass for the signs and signals of the given junctions, in
+## junction order, so the hover preview, the tap check and the committed marks
+## agree. Pedestrian posts come last; they never slide.
+func _lay_out(context, signs_at: Dictionary, signals_at: Dictionary, ped_links: Dictionary = {}) -> Dictionary:
+	var sign_marks := Signs.marks(network, signs_at)
+	var signal_marks := TrafficLights.marks(network, signals_at, ped_links)
+	var posts: Array = sign_marks + signal_marks.filter(func(mark): return mark.kind != "pedestrian")
+	posts.sort_custom(func(a, b): return a.node < b.node or (a.node == b.node and a.arm < b.arm))
+	ControlPosts.place(context, network, posts + signal_marks.filter(func(mark): return mark.kind == "pedestrian"))
+	return {"signs": sign_marks, "signals": signal_marks}
+
+
+## What placing signals (or priority signs) at `node` would commit: its marks,
+## and whether every post has room. Only a junction on a bridge deck can run out
+## of it; saved controls are never dropped.
+func _proposal(node: int, signals: bool, context = null) -> Dictionary:
+	if context == null: context = ControlPosts.context(world)
+	var signs_at := sign_nodes.duplicate()
+	var signals_at := signal_nodes.duplicate()
+	signs_at.erase(node)
+	signals_at.erase(node)
+	if signals: signals_at.merge(TrafficLights.resolve(network, [TrafficLights.record(network, node)]).nodes, true)
+	else: signs_at[node] = {"main": Signs.pairs(Signs.arms(network, node))[0], "stop": false}
+	var laid := _lay_out(context, signs_at, signals_at)
+	var marks: Array = (laid.signals if signals else laid.signs).filter(func(mark): return mark.node == node)
+	return {"marks": marks, "room": not ControlPosts.deck_junction(context, network, node) or marks.all(func(mark): return mark.clear)}
 
 
 ## Matches the saved traffic lights to the junctions of the network. `commit`
@@ -359,16 +378,16 @@ func set_traffic_light_preview(node: int) -> void:
 	refresh_signal_visuals()
 
 
-func _recompute_preview_marks() -> void:
+func _recompute_preview_marks(context = null) -> void:
 	traffic_light_preview_marks = []
+	traffic_light_preview_room = true
 	var node := traffic_light_preview_node
 	if node < 0 or node >= network.nodes.size(): return
 	if signal_nodes.has(node): return
 	if not TrafficLights.validate_junction(network, node).valid: return
-	var found := TrafficLights.resolve(network, [TrafficLights.record(network, node)])
-	# Placing replaces the junction's signs, so they do not take any spot.
-	var others: Array = (model.road_sign_marks + model.traffic_light_marks).filter(func(mark): return mark.node != node)
-	traffic_light_preview_marks = ControlPosts.place(ControlPosts.context(world), network, TrafficLights.marks(network, found.nodes), others)
+	var proposal := _proposal(node, true, context)
+	traffic_light_preview_room = proposal.room
+	if proposal.room: traffic_light_preview_marks = proposal.marks
 
 
 ## A brief rejection pulse at `at`; `_process` runs only while it fades.
@@ -415,9 +434,9 @@ func _draw_signals() -> void:
 		if entry != null and mark.arm >= 0 and mark.arm < entry.aspects.size(): aspect = int(entry.aspects[mark.arm])
 		TrafficLightArt.draw_signal(canvas, mark, aspect, winter, night)
 	if traffic_lights_shown:
-		var hovered_valid: bool = traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and bool(TrafficLights.validate_junction(network, traffic_light_preview_node).valid)
+		var hovered_valid: bool = traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and bool(TrafficLights.validate_junction(network, traffic_light_preview_node).valid) and traffic_light_preview_room
 		for id in network.nodes.size():
-			if TrafficLights.validate_junction(network, id).valid:
+			if (id != traffic_light_preview_node or traffic_light_preview_room) and TrafficLights.validate_junction(network, id).valid:
 				TrafficLightArt.draw_spot(canvas, network.nodes[id].position, true, id == traffic_light_preview_node)
 		if traffic_light_preview_node >= 0 and traffic_light_preview_node < network.nodes.size() and not hovered_valid:
 			TrafficLightArt.draw_spot(canvas, network.nodes[traffic_light_preview_node].position, false, true)
@@ -446,7 +465,7 @@ func apply_traffic_light(node: int, erase := false) -> Dictionary:
 	if not check.valid: return {"changed": false, "reason": check.reason}
 	if signal_nodes.has(node): return {"changed": false, "reason": "already_present"}
 	if traffic_lights.size() >= TrafficLights.MAX_TRAFFIC_LIGHTS: return {"changed": false, "reason": "limit"}
-	if not _control_room(node, true): return {"changed": false, "reason": "no_room"}
+	if not _proposal(node, true).room: return {"changed": false, "reason": "no_room"}
 	var next := traffic_lights.duplicate(true)
 	next.append(TrafficLights.record(network, node))
 	traffic_lights = next
@@ -471,7 +490,7 @@ func apply_sign(node: int, kind: String) -> bool:
 	# Validate before mutating anything: a rejected placement at the sign
 	# limit must not erase the traffic lights of this junction either.
 	if current == null and kind in ["main", "stop"] and next.size() >= Signs.MAX_SIGNS: return false
-	if current == null and kind in ["main", "stop"] and not _control_room(node, false):
+	if current == null and kind in ["main", "stop"] and not _proposal(node, false).room:
 		sign_rejection = "no_room"
 		return false
 	# Priority signs and traffic lights never coexist at a junction: placing

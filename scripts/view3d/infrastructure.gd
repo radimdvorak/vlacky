@@ -3,6 +3,7 @@ const RoadKind := preload("res://scripts/road_kind.gd")
 ## Derived presentation heights. Never changes routes or 2D simulation data.
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const RoadLift := preload("res://scripts/road_lift.gd")
 const Network := preload("res://scripts/road_network.gd")
 const PondArt := preload("res://scripts/pond_art.gd")
 const RAIL_HEIGHT := 2.1
@@ -22,22 +23,21 @@ const PIER_LOCAL_CLEAR := 68.0
 ## contacts and the surfaces under a bridge; one long road chord cannot hide
 ## a distant part of itself under a pier.
 const RAIL_INDEX_STEP := 24.0
-const ROAD_INDEX_STEP := 24.0
+const ROAD_INDEX_STEP := RoadLift.INDEX_STEP
 ## Path indexes stay bounded on huge saved worlds. When an index is truncated,
 ## no pier is placed and an uncertain bridge keeps the conservative height.
 const MAX_INDEX_SEGMENTS := 20000
 const MAX_INDEX_ENTRIES := 240000
 const MAX_PIER_CHECKS := 4096
 const MAX_BASE_CHECKS := 4096
-const MAX_CONNECT_CHECKS := 200000
-const MAX_CONNECT_CONTACTS := 2048
+const MAX_CONNECT_CHECKS := RoadLift.MAX_CONTACT_CHECKS
 const MAX_BRIDGE_BASE := 4.5
 ## Half the wheelbase in map units, measured on the rendered models: the
 ## wagon's wheels 0.72 x 0.5 (18), the locomotive's -0.34..0.32 (16.5), the
 ## car's 0.576 x 0.4 (11.5) and the bus's 1.16 x 0.32 (18.56).
 const RAIL_AXLE_HALF := {"wagon": 18.0, "locomotive": 16.5}
 const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56, RoadKind.TRUCK: 18.56}
-const DEPOT_LENGTH := 70.0
+const DEPOT_LENGTH := BridgeProfile.SHED_LENGTH
 var view
 var geometry
 var tracks: Dictionary = {}
@@ -295,34 +295,16 @@ func _rail_span(id: int, center: float, half: float) -> Dictionary:
 		"ramp": profile.ramp, "under": under, "lake": bool(survey.lake) or not survey.complete,
 		"stream": profile.stream}
 	if profile.stream:
-		# Older worlds can have a crossing in this approach. The ramp ends
-		# before the crossing asphalt and stays down beyond it. A taller deck
-		# over a road, rail or lake keeps the ordinary crossing easing.
+		var levels: Array = []
 		for crossing in crossings:
-			if crossing.track_id != id: continue
-			var delta := float(crossing.offset) - center
-			if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
-			var gap := absf(delta) - half
-			if gap <= 0.0 or gap >= float(profile.ramp) + BridgeProfile.LEVEL_MARGIN: continue
-			var side := "ramp_before" if delta < 0.0 else "ramp_after"
-			result[side] = minf(float(result.get(side, profile.ramp)),
-				BridgeProfile.legacy_level_ramp(profile.ramp, gap, BridgeProfile.LEVEL_ROAD_HALF))
-			result[BridgeProfile.grounded_key(delta < 0.0)] = true
-	if profile.stream and not closed:
-		for before in [true, false]:
-			var end := 0.0 if before else length
-			var room := BridgeProfile.end_room(result, before, length, closed)
-			var side := "ramp_before" if before else "ramp_after"
-			if _depot_at(sample(id, end).origin):
-				# An engine shed stands on the ground: the ramp reaches the ground
-				# at its doors instead of staying level into the shed.
-				result[side] = minf(float(result.get(side, profile.ramp)), maxf(1.0, room - DEPOT_LENGTH))
-				result[BridgeProfile.grounded_key(before)] = true
-			elif _mid_joined(id, before):
-				# A branch leaving a switch: a level deck would ride over the
-				# main line, so the ramp reaches the ground at the switch.
-				result[side] = minf(float(result.get(side, profile.ramp)), maxf(1.0, room))
-				result[BridgeProfile.grounded_key(before)] = true
+			if crossing.track_id == id: levels.append(float(crossing.offset))
+		var sheds: Array = [false, false]
+		var joins: Array = [false, false]
+		if not closed:
+			for i in 2:
+				sheds[i] = _depot_at(sample(id, 0.0 if i == 0 else length).origin)
+				joins[i] = _mid_joined(id, i == 0)
+		BridgeProfile.ground_rail_span(result, levels, length, closed, sheds, joins)
 	return result
 
 
@@ -344,7 +326,7 @@ func _index_mid_joins() -> void:
 					if int(segment.track_id) == int(track.id) or Geometry2D.get_closest_point_to_segment(p, segment.a, segment.b).distance_to(p) > 2: continue
 					var other = tracks[segment.track_id]
 					var offset: float = other.curve.get_closest_offset(other.transform.affine_inverse() * p)
-					if other.closed or (offset > 4.0 and offset < other.length() - 4.0):
+					if BridgeProfile.joins_mid(offset, other.length(), other.closed):
 						if not _mid_joins.has(track.id): _mid_joins[track.id] = [false, false]
 						_mid_joins[track.id][index] = true
 
@@ -379,20 +361,7 @@ func _road_span(span: Dictionary) -> Dictionary:
 	var result := {"center": center, "half": half, "height": profile.height,
 		"ramp": profile.ramp, "lake": over_lake, "stream": profile.stream}
 	if profile.stream:
-		# An older world's level crossing in the longer stream ramp: the ramp
-		# ends before the crossing footprint instead of being cut by its easing.
-		for level in road_levels.get(id, []):
-			var delta := float(level.offset) - center
-			if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
-			if absf(delta) <= half: continue
-			var room := absf(delta) - half - float(level.half)
-			if room >= float(profile.ramp) + BridgeProfile.LEVEL_MARGIN: continue
-			var side := "ramp_before" if delta < 0.0 else "ramp_after"
-			# A crossing touching the deck edge ends the deck there: no level deck
-			# may continue past it toward an open end.
-			var ramp := 1.0 if room <= 0.0 else BridgeProfile.legacy_level_ramp(profile.ramp, room)
-			result[side] = minf(float(result.get(side, profile.ramp)), ramp)
-			result[BridgeProfile.grounded_key(delta < 0.0)] = true
+		BridgeProfile.ground_road_span(result, road_levels.get(id, []), center, half, length, closed)
 	return result
 
 ## The highest road deck crossing below a rail deck. `road_height` already has
@@ -554,38 +523,10 @@ func _index_rails() -> void:
 ## Roads and footpaths in the same bounded cells, so piers and road contacts
 ## never walk every stroke of an extreme saved world.
 func _index_roads() -> void:
-	_road_segments.clear()
-	_road_buckets.clear()
-	_road_index_complete = true
-	var entries := 0
-	for id in geometry.roads.size():
-		var points: PackedVector2Array = geometry.roads[id]
-		if points.size() < 2: continue
-		var offset := 0.0
-		for i in range(1, points.size()):
-			var a: Vector2 = points[i - 1]
-			var b: Vector2 = points[i]
-			var span := a.distance_to(b)
-			if span < 0.001: continue
-			var chunks := maxi(1, ceili(span / ROAD_INDEX_STEP))
-			for chunk in chunks:
-				if _road_segments.size() >= MAX_INDEX_SEGMENTS:
-					_road_index_complete = false
-					return
-				var chunk_a: Vector2 = a.lerp(b, float(chunk) / chunks)
-				var chunk_b: Vector2 = a.lerp(b, float(chunk + 1) / chunks)
-				var chunk_length := span / chunks
-				var segment := _road_segments.size()
-				_road_segments.append({"road": id, "offset": offset + span * chunk / chunks,
-					"length": chunk_length, "a": chunk_a, "b": chunk_b})
-				for cell in Network.cells(chunk_a, chunk_b):
-					if not _road_buckets.has(cell): _road_buckets[cell] = []
-					_road_buckets[cell].append(segment)
-					entries += 1
-					if entries > MAX_INDEX_ENTRIES:
-						_road_index_complete = false
-						return
-			offset += span
+	var found := RoadLift.index(geometry.roads)
+	_road_segments.assign(found.segments)
+	_road_buckets = found.buckets
+	_road_index_complete = found.complete
 
 func _index_walkways() -> void:
 	_walkway_segments.clear()
@@ -759,48 +700,7 @@ func road_height(id: int, offset: float) -> float:
 			if d >= crossing.half + radius: continue
 			deck *= smoothstep(crossing.half, crossing.half + radius, d)
 		return maxf(deck, lifted)
-	for crossing in road_levels.get(id, []):
-		# The deck keeps its full height to its edge. Outside the deck the road
-		# eases down over the real free room; if the crossing footprint reaches
-		# the deck edge, the last available sliver steps down at that edge. The
-		# crossing itself always stays at the common zero level. A ramp that ends
-		# before the crossing, or was shortened toward it, is not eased again.
-		var deck_edge := INF
-		var nearest := INF
-		var covered := false
-		for span in road_spans.get(id, []):
-			var d_center := _distance(span.center, crossing.offset, length, closed)
-			if d_center <= span.half:
-				covered = true
-				break
-			var edge: float = d_center - span.half
-			nearest = minf(nearest, edge)
-			var delta := float(crossing.offset) - float(span.center)
-			if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
-			var before := delta < 0.0
-			var side := "ramp_before" if before else "ramp_after"
-			var clear: float = edge - float(crossing.half)
-			if span.has(side) and clear > 0.0 and clear < float(span.ramp) + BridgeProfile.LEVEL_MARGIN: continue
-			if clear >= BridgeProfile.side_ramp(span, before) + BridgeProfile.LEVEL_MARGIN and \
-					not BridgeProfile.flat_end(span, before, length, closed): continue
-			deck_edge = minf(deck_edge, edge)
-		if covered: continue
-		var d := _distance(offset, crossing.offset, length, closed)
-		var support_radius := support_reach if not is_finite(nearest) else clampf(nearest - float(crossing.half), 0.0, support_reach)
-		if support_radius > 0.0 and d < crossing.half + support_radius:
-			lifted *= smoothstep(crossing.half, crossing.half + support_radius, d)
-		elif support_radius <= 0.0 and d < nearest:
-			lifted = 0.0
-		if not is_finite(deck_edge): continue
-		var room: float = deck_edge - float(crossing.half)
-		if room <= 0.0:
-			if d < deck_edge:
-				deck = 0.0
-			continue
-		var radius := minf(ROAD_RAMP, room)
-		if d >= crossing.half + radius: continue
-		deck *= smoothstep(crossing.half, crossing.half + radius, d)
-	return maxf(deck, lifted)
+	return RoadLift.height(offset, road_spans.get(id, []), road_supports.get(id, []), road_levels.get(id, []), length, closed)
 
 
 ## Height and slope (3D units per map unit along the track) of the rail a
@@ -839,24 +739,10 @@ func rail_offsets(id: int, step: float) -> PackedFloat32Array:
 	return result
 
 
-## A junction raised by a stream road deck (on the deck or its ramp) eases down
-## at the same gentle slope as that deck; any other raised junction keeps the
-## original 70 units.
+## How far a raised junction at `offset` eases down (RoadLift.support_ramp).
 func road_support_ramp(id: int, offset: float) -> float:
-	var curve := road_curves[id]
-	var length := curve.get_baked_length()
-	var closed := _road_closed(id)
-	for span in road_spans.get(id, []):
-		if not bool(span.get("stream", false)): continue
-		var delta: float = offset - float(span.center)
-		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
-		var before := delta < 0.0
-		if absf(delta) <= float(span.half) + BridgeProfile.side_ramp(span, before) or BridgeProfile.flat_end(span, before, length, closed):
-			return BridgeProfile.STREAM_ROAD_RAMP
-	for support in road_supports.get(id, []):
-		if float(support.get("ramp", ROAD_RAMP)) > ROAD_RAMP and _distance(offset, support.offset, length, closed) < float(support.ramp):
-			return float(support.ramp)
-	return ROAD_RAMP
+	return RoadLift.support_ramp(offset, road_spans.get(id, []), road_supports.get(id, []),
+		road_curves[id].get_baked_length(), _road_closed(id))
 
 ## Sample offsets for a road strip, bank or profile. Bridge edges and level
 ## crossing edges are explicit breaks, so a tight crossing is not interpolated
@@ -1461,88 +1347,13 @@ func road_guard_clear(id: int, offset: float) -> bool:
 
 
 func _connect_roads() -> void:
-	road_contact_checks = 0
-	var contacts_by_pair: Dictionary = {}
-	var seen_pairs := {}
-	var contact_count := 0
-	var exhausted := false
-	for id in _road_segments.size():
-		if exhausted: break
-		var first: Dictionary = _road_segments[id]
-		for cell in Network.cells(first.a, first.b):
-			if exhausted: break
-			for other_id in _road_buckets.get(cell, []):
-				road_contact_checks += 1
-				if road_contact_checks > MAX_CONNECT_CHECKS:
-					exhausted = true
-					break
-				if other_id == id: continue
-				var second: Dictionary = _road_segments[other_id]
-				if int(first.road) == int(second.road): continue
-				var low := mini(id, other_id)
-				var high := maxi(id, other_id)
-				var pair_key := low * 100000 + high
-				if seen_pairs.has(pair_key): continue
-				seen_pairs[pair_key] = true
-				var hit = Geometry2D.segment_intersects_segment(first.a, first.b, second.a, second.b)
-				if hit == null:
-					for end in [first.a, first.b]:
-						if Geometry2D.get_closest_point_to_segment(end, second.a, second.b).distance_to(end) < 0.1:
-							hit = end
-							break
-				if hit == null:
-					# The pair is deduplicated, so test the second segment's ends
-					# as well; otherwise a 0.05 gap at a T junction is lost.
-					for end in [second.a, second.b]:
-						if Geometry2D.get_closest_point_to_segment(end, first.a, first.b).distance_to(end) < 0.1:
-							hit = end
-							break
-				if hit == null: continue
-				if contact_count >= MAX_CONNECT_CONTACTS:
-					exhausted = true
-					break
-				var road_low := mini(int(first.road), int(second.road))
-				var road_high := maxi(int(first.road), int(second.road))
-				var key := road_low * 100000 + road_high
-				if not contacts_by_pair.has(key): contacts_by_pair[key] = []
-				var pair_contacts: Array = contacts_by_pair[key]
-				if not pair_contacts.any(func(p): return p.distance_to(hit) < 1):
-					pair_contacts.append(hit)
-					contact_count += 1
-	var links: Array = []
-	for key in contacts_by_pair:
-		var pair_contacts: Array = contacts_by_pair[key]
-		var low := int(key / 100000)
-		var high := int(key % 100000)
-		for at in pair_contacts:
-			var oa := road_curves[low].get_closest_offset(at)
-			var ob := road_curves[high].get_closest_offset(at)
-			links.append([low, oa, high, ob])
-			var angle := absf(road_curves[low].sample_baked_with_rotation(oa).x.normalized().cross(road_curves[high].sample_baked_with_rotation(ob).x.normalized()))
-			if angle < 0.15: continue
-			for pair in [[low, oa], [high, ob]]:
-				if not road_junctions.has(pair[0]): road_junctions[pair[0]] = []
-				road_junctions[pair[0]].append({"offset": pair[1], "half": 35.0 / angle})
-	for iteration in 16:
-		var changed := false
-		for link in links:
-			var height := maxf(road_height(link[0], link[1]), road_height(link[2], link[3]))
-			if height < 0.001: continue
-			var ramp := maxf(road_support_ramp(link[0], link[1]), road_support_ramp(link[2], link[3]))
-			for pair in [[link[0], link[1]], [link[2], link[3]]]:
-				if not road_supports.has(pair[0]): road_supports[pair[0]] = []
-				var found := false
-				for support in road_supports[pair[0]]:
-					if absf(support.offset - pair[1]) > 0.1: continue
-					if height > support.height + 0.0001:
-						support.height = height
-						changed = true
-					if ramp > float(support.ramp) + 0.01:
-						support.ramp = ramp
-						changed = true
-					found = true
-					break
-				if not found:
-					road_supports[pair[0]].append({"offset": pair[1], "height": height, "ramp": ramp})
-					changed = true
-		if not changed: break
+	var found := RoadLift.contacts(_road_segments, _road_buckets)
+	road_contact_checks = found.checks
+	var links := RoadLift.links(found.pairs, road_curves)
+	for link in links:
+		var angle := absf(road_curves[link[0]].sample_baked_with_rotation(link[1]).x.normalized().cross(road_curves[link[2]].sample_baked_with_rotation(link[3]).x.normalized()))
+		if angle < 0.15: continue
+		for pair in [[link[0], link[1]], [link[2], link[3]]]:
+			if not road_junctions.has(pair[0]): road_junctions[pair[0]] = []
+			road_junctions[pair[0]].append({"offset": pair[1], "half": 35.0 / angle})
+	RoadLift.spread(links, road_supports, road_height, road_support_ramp)

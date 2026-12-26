@@ -163,6 +163,66 @@ static func grounded_key(before: bool) -> String:
 	return "grounded_before" if before else "grounded_after"
 
 
+## Grounds a stream road deck the way an older world needs: a level crossing
+## ({"offset", "half"}) in the longer stream ramp ends the ramp before its
+## footprint instead of the ramp being cut by the crossing's easing.
+static func ground_road_span(span: Dictionary, levels: Array, center: float, half: float, length: float, closed: bool) -> void:
+	for level in levels:
+		var delta := float(level.offset) - center
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		if absf(delta) <= half: continue
+		var room := absf(delta) - half - float(level.half)
+		if room >= float(span.ramp) + LEVEL_MARGIN: continue
+		var side := "ramp_before" if delta < 0.0 else "ramp_after"
+		# A crossing touching the deck edge ends the deck there: no level deck
+		# may continue past it toward an open end.
+		var ramp := 1.0 if room <= 0.0 else legacy_level_ramp(span.ramp, room)
+		span[side] = minf(float(span.get(side, span.ramp)), ramp)
+		span[grounded_key(delta < 0.0)] = true
+
+
+## Grounds a stream rail deck: a level crossing at one of `levels` (offsets on
+## its track) in the approach, an engine shed at an open end or a switch there.
+## `sheds` and `joins` are [start, end].
+static func ground_rail_span(span: Dictionary, levels: Array, length: float, closed: bool, sheds: Array, joins: Array) -> void:
+	# Older worlds can have a crossing in this approach. The ramp ends before the
+	# crossing asphalt and stays down beyond it. A taller deck over a road, rail
+	# or lake keeps the ordinary crossing easing.
+	for offset in levels:
+		var delta := float(offset) - float(span.center)
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		var gap := absf(delta) - float(span.half)
+		if gap <= 0.0 or gap >= float(span.ramp) + LEVEL_MARGIN: continue
+		var side := "ramp_before" if delta < 0.0 else "ramp_after"
+		span[side] = minf(float(span.get(side, span.ramp)), legacy_level_ramp(span.ramp, gap, LEVEL_ROAD_HALF))
+		span[grounded_key(delta < 0.0)] = true
+	if closed: return
+	for i in 2:
+		var before := i == 0
+		var room := end_room(span, before, length, closed)
+		var side := "ramp_before" if before else "ramp_after"
+		if sheds[i]:
+			# An engine shed stands on the ground: the ramp reaches the ground
+			# at its doors instead of staying level into the shed.
+			span[side] = minf(float(span.get(side, span.ramp)), maxf(1.0, room - SHED_LENGTH))
+			span[grounded_key(before)] = true
+		elif joins[i]:
+			# A branch leaving a switch: a level deck would ride over the main
+			# line, so the ramp reaches the ground at the switch.
+			span[side] = minf(float(span.get(side, span.ramp)), maxf(1.0, room))
+			span[grounded_key(before)] = true
+
+
+## Whether a track end at `point` joins another track away from its ends (a
+## switch), where `other_offset` is the nearest point of that other track.
+static func joins_mid(other_offset: float, other_length: float, other_closed: bool) -> bool:
+	return other_closed or (other_offset > 4.0 and other_offset < other_length - 4.0)
+
+
+## Length of an engine shed: a ramp ends at its doors.
+const SHED_LENGTH := 70.0
+
+
 ## Streams clear the folded rig; a lake still clears the full mast and its
 ## passengers (see LAKE_RAIL_HEIGHT).
 static func road_profile(over_lake: bool, available: float, over_stream := false) -> Dictionary:

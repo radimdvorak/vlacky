@@ -46,9 +46,7 @@ static func context(world) -> Context:
 	if world == null or world._roads == null or world._streams == null: return result
 	result.streams = world._streams
 	_road_decks(world, result)
-	for feature in world._features:
-		if feature.kind == "bridge": _rail_deck(result, feature)
-	for feature in world._streams.bridges: _rail_deck(result, feature)
+	_rail_decks(world, result)
 	return result
 
 
@@ -76,24 +74,68 @@ static func _road_decks(world, result: Context) -> void:
 
 
 ## Manual and stream-made rail bridges alike.
-static func _rail_deck(result: Context, feature) -> void:
-	var track = feature.attached_track
-	if track == null or not is_instance_valid(track): return
+static func _rail_decks(world, result: Context) -> void:
+	var features: Array = world._features.filter(func(feature): return feature.kind == "bridge") + world._streams.bridges
+	if features.is_empty(): return
+	var walkways: Array = world._walkways.paths if world._walkways != null else []
+	var surfaces := Crossings.bridge_surfaces(world, walkways)
+	var crossings: Array = world.world_state.read_crossings()
+	var profiled := 0
+	for feature in features:
+		var track = feature.attached_track
+		if track == null or not is_instance_valid(track): continue
+		var length: float = track.length()
+		var closed: bool = track.closed
+		var low: float = feature.dock_offset - feature.half_length
+		var high: float = feature.dock_offset + feature.half_length
+		profiled += 1
+		if not closed and profiled <= BridgeProfile.MAX_PROFILE_BRIDGES:
+			# The same deck range as the 3D build: level to a near open end.
+			var span := _stream_rail_span(world, surfaces, crossings, track, feature.dock_offset, feature.half_length)
+			if not span.is_empty():
+				if BridgeProfile.flat_end(span, true, length, closed): low = 0.0
+				if BridgeProfile.flat_end(span, false, length, closed): high = length
+		low -= RAIL_END
+		high += RAIL_END
+		var points := PackedVector2Array()
+		var steps := maxi(1, ceili((high - low) / SAMPLE))
+		for i in steps + 1:
+			var at := lerpf(low, high, float(i) / steps)
+			points.append(track.to_global(track.curve.sample_baked(fposmod(at, length) if closed else clampf(at, 0.0, length))))
+		result.rail_decks.append({"points": points, "box": BridgeProfile.bounds(points), "track": track, "center": feature.dock_offset, "low": low, "high": high})
+
+
+## The profile of a rail deck over nothing but a stream, grounded as the 3D
+## build grounds it, or {} for any other deck (its ramps always reach the ground).
+static func _stream_rail_span(world, surfaces: Dictionary, crossings: Array, track, center: float, half: float) -> Dictionary:
 	var length: float = track.length()
 	var closed: bool = track.closed
-	var low: float = feature.dock_offset - feature.half_length - RAIL_END
-	var high: float = feature.dock_offset + feature.half_length + RAIL_END
-	# A stream deck may stay level up to a near open end.
-	if not closed and (feature.stream_managed or feature.automatic_bridge):
-		var flat := BridgeProfile.STREAM_RAIL_RAMP * BridgeProfile.FLAT_END_SHARE
-		if low < flat: low = 0.0
-		if length - high < flat: high = length
-	var points := PackedVector2Array()
-	var steps := maxi(1, ceili((high - low) / SAMPLE))
-	for i in steps + 1:
-		var at := lerpf(low, high, float(i) / steps)
-		points.append(track.to_global(track.curve.sample_baked(fposmod(at, length) if closed else clampf(at, 0.0, length))))
-	result.rail_decks.append({"points": points, "box": BridgeProfile.bounds(points)})
+	var id: int = track.get_instance_id()
+	var sampler := func(offset: float) -> Vector2: return track.to_global(track.curve.sample_baked(offset))
+	var points := BridgeProfile.sample_span(sampler, length, closed, center, half)
+	surfaces["work"] = 0
+	surfaces["complete"] = true
+	var survey := BridgeProfile.rail_survey(surfaces, points, id, center, half, length, closed)
+	if not survey.stream or not survey.complete or survey.road or survey.rail or survey.lake or survey.walkway: return {}
+	var profile := BridgeProfile.rail_profile_for(BridgeProfile.meadow_rail_target(true), BridgeProfile.meadow_rail_minimum(true),
+		BridgeProfile.rail_available(length, closed, center, half, crossings, id), BridgeProfile.Under.MEADOW, 0.0, BridgeProfile.STREAM_RAIL_RAMP)
+	var span := {"center": center, "half": half, "height": profile.height, "ramp": profile.ramp, "stream": true}
+	var levels: Array = []
+	for crossing in crossings:
+		if crossing.track_id == id: levels.append(float(crossing.offset))
+	var sheds: Array = [false, false]
+	var joins: Array = [false, false]
+	var rails: Dictionary = world._roads.rail_index()
+	for i in 2:
+		var end: Vector2 = sampler.call(0.0 if i == 0 else length)
+		sheds[i] = world._features.any(func(feature): return feature.kind == "depot" and feature.global_position.distance_to(end) < 4.0)
+		for segment_id in world._roads.rail_ids_at_index(rails, end):
+			var segment: Dictionary = rails.segments[segment_id]
+			if segment.track == track or Geometry2D.get_closest_point_to_segment(end, segment.a, segment.b).distance_to(end) > 2.0: continue
+			var other = segment.track
+			if BridgeProfile.joins_mid(other.curve.get_closest_offset(other.to_local(end)), other.length(), other.closed): joins[i] = true
+	BridgeProfile.ground_rail_span(span, levels, length, closed, sheds, joins)
+	return span
 
 
 ## Whether the road point `offset` of `road` lies on a road bridge deck.

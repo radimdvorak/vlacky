@@ -69,7 +69,7 @@ static func build(parent: Node3D, marks: Array, winter: bool, material: Material
 		var anchor := PostMounts.anchor(mark, infrastructure)
 		if anchor.mount == PostMounts.GROUND: continue
 		var cell := Vector2i((mark.position * SCALE / CELL).floor())
-		PostMounts.add(supports, cell, mark, frame(mark, anchor.y), anchor.mount, POST_Z, DECK_RISE)
+		PostMounts.add(supports, cell, anchor, frame(mark, anchor.y), POST_Z, DECK_RISE)
 	for instance in PostMounts.build(parent, supports, material, cache, SIGN_RANGE):
 		instance.set_meta("road_sign_supports", instance.get_meta("post_support"))
 		result.append(instance)

@@ -6,6 +6,7 @@ const Network := preload("res://scripts/road_network.gd")
 const FeatureKinds := preload("res://scripts/feature_kinds.gd")
 const Track := preload("res://scripts/track.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
+const RoadLift := preload("res://scripts/road_lift.gd")
 ## A crossing must be reasonably square: the sine of the angle between the two
 ## courses. A path running along a road or a rail is not a crossing.
 const MIN_SINE := 0.5
@@ -335,13 +336,18 @@ static func _rail_crossings(world, paths: Array, width: float, roads: Array) -> 
 ## How far each real bridge ramp reaches along its own rail. The 3D view uses
 ## the same profile, so a board crossing stays off the slope even on a low deck.
 static func bridge_limits(world, paths: Array) -> Array:
+	return _bridge_limits(world, bridge_surfaces(world, paths), paths)
+
+
+## What a rail deck can cross: roads, footpaths, water and other rails.
+static func bridge_surfaces(world, paths: Array) -> Dictionary:
 	var surfaces := BridgeProfile.surfaces()
 	for path in paths: BridgeProfile.add_path(surfaces, "walkways", path)
 	for path in world._roads.paths: BridgeProfile.add_path(surfaces, "roads", path)
 	for lake in world._streams.lakes: BridgeProfile.add_path(surfaces, "lakes", lake)
 	for path in world._streams.paths: BridgeProfile.add_path(surfaces, "streams", path)
 	world._roads.configure_bridge_rails(surfaces)
-	return _bridge_limits(world, surfaces, paths)
+	return surfaces
 
 
 static func _bridge_limits(world, surfaces: Dictionary, walkways: Array) -> Array:
@@ -486,8 +492,8 @@ static func _raised_junction(world, junction: Vector2, road_ramps: Dictionary, s
 	return false
 
 
-## The road height of the 3D profile: its own decks and the raised junctions.
-## Level crossings only lower it, and a zebra keeps off them anyway.
+## The road height of the 3D profile: its own decks, the raised junctions and
+## the easing at level crossings.
 static func _road_lift(world, road: int, offset: float, road_ramps: Dictionary, supports: Dictionary) -> float:
 	var spans: Array = road_ramps.get(road, [])
 	var raised: Array = supports.get(road, [])
@@ -495,73 +501,23 @@ static func _road_lift(world, road: int, offset: float, road_ramps: Dictionary, 
 	var curve: Curve2D = world._roads.network.curves[road]
 	var length := curve.get_baked_length()
 	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-	var height := BridgeProfile.span_height(spans, offset, length, closed)
-	for support in raised:
-		var gap := BridgeProfile._arc_distance(offset, support.offset, length, closed)
-		height = maxf(height, support.height * (1.0 - smoothstep(0, support.ramp, gap)))
-	return height
+	return RoadLift.height(offset, spans, raised, _road_levels(world, road), length, closed)
 
 
-## Heights a junction hands to every road through it, like the 3D build's
-## road supports: road -> [{"offset", "height", "ramp"}].
+## Heights a junction hands to every road through it, found from the same road
+## contacts as the 3D build's road supports.
 static func _road_supports(world, road_ramps: Dictionary) -> Dictionary:
 	var supports: Dictionary = {}
 	if road_ramps.is_empty(): return supports
-	var network = world._roads.network
-	var links: Array = []
-	for node in network.nodes:
-		var first: Array = []
-		for port in node.ports:
-			var edge: Dictionary = network.edges[port.edge]
-			var here := [edge.road, edge.start if port.direction > 0 else edge.end]
-			if first.is_empty(): first = here
-			elif here[0] != first[0]: links.append([first, here])
-		if links.size() >= MAX_SUPPORT_LINKS: break
-	for iteration in 16:
-		var changed := false
-		for link in links:
-			var height := 0.0
-			var ramp := BridgeProfile.ROAD_RAMP
-			for end in link:
-				height = maxf(height, _road_lift(world, end[0], end[1], road_ramps, supports))
-				ramp = maxf(ramp, _support_ramp(world, end[0], end[1], road_ramps, supports))
-			if height < 0.001: continue
-			for end in link:
-				if not supports.has(end[0]): supports[end[0]] = []
-				var found := false
-				for support in supports[end[0]]:
-					if absf(support.offset - end[1]) > 0.1: continue
-					if height > support.height + 0.0001:
-						support.height = height
-						changed = true
-					if ramp > support.ramp + 0.01:
-						support.ramp = ramp
-						changed = true
-					found = true
-					break
-				if not found:
-					supports[end[0]].append({"offset": end[1], "height": height, "ramp": ramp})
-					changed = true
-		if not changed: break
+	var found := RoadLift.index(world._roads.paths)
+	var links := RoadLift.links(RoadLift.contacts(found.segments, found.buckets).pairs, world._roads.network.curves)
+	RoadLift.spread(links, supports,
+		func(road: int, offset: float) -> float: return _road_lift(world, road, offset, road_ramps, supports),
+		func(road: int, offset: float) -> float:
+			var curve: Curve2D = world._roads.network.curves[road]
+			var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
+			return RoadLift.support_ramp(offset, road_ramps.get(road, []), supports.get(road, []), curve.get_baked_length(), closed))
 	return supports
-
-
-## A junction raised by a stream deck eases down at that deck's gentle slope.
-static func _support_ramp(world, road: int, offset: float, road_ramps: Dictionary, supports: Dictionary) -> float:
-	var curve: Curve2D = world._roads.network.curves[road]
-	var length := curve.get_baked_length()
-	var closed := curve.get_point_position(0).is_equal_approx(curve.get_point_position(curve.point_count - 1))
-	for span in road_ramps.get(road, []):
-		if not bool(span.get("stream", false)): continue
-		var delta: float = offset - float(span.center)
-		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
-		var before := delta < 0.0
-		if absf(delta) <= float(span.half) + BridgeProfile.side_ramp(span, before) or BridgeProfile.flat_end(span, before, length, closed):
-			return BridgeProfile.STREAM_ROAD_RAMP
-	for support in supports.get(road, []):
-		if support.ramp > BridgeProfile.ROAD_RAMP and BridgeProfile._arc_distance(offset, support.offset, length, closed) < support.ramp:
-			return support.ramp
-	return BridgeProfile.ROAD_RAMP
 
 
 ## The zebra and rail ramp decisions use the same water profiles as the 3D road.
@@ -603,6 +559,7 @@ static func _road_bridge_profiles(world, paths: Array) -> Dictionary:
 		if not profiles.has(road): profiles[road] = []
 		profiles[road].append({"center": center, "half": half, "height": profile.height,
 			"ramp": profile.ramp, "lake": over_lake, "stream": profile.stream, "points": points, "length": length, "closed": closed})
+		if profile.stream: BridgeProfile.ground_road_span(profiles[road][-1], _road_levels(world, road), center, half, length, closed)
 	return profiles
 
 
