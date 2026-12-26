@@ -190,6 +190,40 @@ applied via `Main.request_free_drive_steering_mode`; a runtime tilt
 fallback never overwrites the saved preference. `WorldStore.VERSION`
 stays 45 and `world.json` is untouched.
 
+**Driving Assistant (Free Drive II, Stage D).** `free_drive_assist.gd`
+(`FreeDrive.assist`) is an optional co-pilot. `FreeDrive.step` asks it once per
+step only while `assist_enabled`; off, driving is exactly the manual one. It returns
+`steer_nudge` (added to the child's curved steering while rolling forward),
+`speed_cap` with `cap_decel` (an upper limit in the gas and coast branches of
+`_step_speed`, never throttle, never touching the brake or reverse) and a discrete
+`cue_state` (`IDLE`/`LANE`/`YIELD`). It only reads the road network, obstacle
+grid, gates, signals, walkers and cars; AI traffic keeps ignoring the driven vehicle.
+The child always wins: the nudge is at most 0.48 of full steering, slew limited
+only on its way in, and fades out between 0.20 and 0.55 of the child's own steering
+(`nudge_share`). Firm steering away from the lane for 0.25 s, or any firm steering
+for 0.8 s while held at a light or zebra, lets go of the road until it was really
+left or the vehicle runs along it again. The road is taken up within 0.55 of its
+width and 40°, and let go beyond 0.85 and 55° (wider while turning at a junction).
+- *Road and bends:* the followed edge is a hint moved along each step; only a lost
+  hint searches the network. The route covers 150 units, picks junction exits by the
+  heading and the child's lean, and a pure pursuit steers towards the lane. Bends cap the
+  speed so that the nudge can hold them. Below the smallest radius the nudge can hold (about 100
+  units for a car, 1.5 times that for a bus or truck) the vehicle runs wide unless the child steers too.
+- *Obstacles:* capsule probes up to 84 units ahead along the lane (or the present arc
+  off the road), including closed gates and bridge rails; also on the meadow.
+- *Stops and ramps:* easing to 42 u/s from 115 units, then none for that place until
+  the vehicle is 100 units away (`last_departed`).
+- *Traffic:* the stop line of AI traffic (`RoadTraffic.stop_line_trim`), occupied zebras
+  and vehicles ahead on the same level.
+- *Cost:* gates, walkers, bays and nearby cars are collected at 10 Hz; bend, obstacles
+  and stop lines take turns, one per step, and their distances shrink in between.
+
+The preference is `[free_drive] assist_enabled` in `user://graphics.cfg` (default off),
+applied live via `Main.request_free_drive_assist`; live state is reset by `start`, `stop`
+and the toggle and is never saved. `ViewMode._assist_button` repaints only when on/off,
+easing or the theme changes. On narrow phones it and the steering-mode button take a
+second row under the view pill.
+
 ## Planetarium and telescope (orientation)
 
 The detailed contract is in the “Astronomical sky and Noc (Night) mode” row above; here only where to look:

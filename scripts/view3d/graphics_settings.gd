@@ -169,12 +169,13 @@ static func save_sky(path: String, values: Dictionary) -> Error:
 	return _save_config(path, config)
 
 
-## Free Drive steering preferences (section [free_drive]): a device
+## Free Drive preferences (section [free_drive]): a device
 ## preference like [sky], never part of a saved world. The steering
 ## mode is one of "wheel" / "arrows" / "tilt"; anything else sanitizes
-## to "wheel". Tilt sensitivity is clamped to 0.6..1.6.
+## to "wheel". Tilt sensitivity is clamped to 0.6..1.6. The Driving
+## Assistant is off until the player switches it on.
 static func free_drive_defaults() -> Dictionary:
-	return {"steering_mode": "wheel", "tilt_sensitivity": 1.0}
+	return {"steering_mode": "wheel", "tilt_sensitivity": 1.0, "assist_enabled": false}
 
 
 static func sanitize_free_drive(values: Dictionary) -> Dictionary:
@@ -187,6 +188,8 @@ static func sanitize_free_drive(values: Dictionary) -> Dictionary:
 	# them through, so finiteness must be checked explicitly.
 	if (sensitivity is float or sensitivity is int) and is_finite(float(sensitivity)):
 		out.tilt_sensitivity = clampf(float(sensitivity), 0.6, 1.6)
+	var assist = values.get("assist_enabled", false)
+	if assist is bool: out.assist_enabled = assist
 	return out
 
 

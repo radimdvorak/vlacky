@@ -893,6 +893,12 @@ func _trim(edge_id: int, node: int, raised := true) -> float:
 	return cache[key]
 
 
+## For a car outside the traffic (Free Drive): how far before `node` the middle of
+## a vehicle waits on this edge.
+func stop_line_trim(edge_id: int, node: int) -> float:
+	return _trim(edge_id, node)
+
+
 ## Whether the two arms of a two-port node bend into a corner rather than run on straight.
 func _arms_bend(node: int) -> bool:
 	var axes: PackedVector2Array = _arms(node).axes

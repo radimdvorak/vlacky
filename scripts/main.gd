@@ -754,6 +754,7 @@ func _ready() -> void:
 		var free_drive_prefs := GraphicsSettings.load_free_drive(graphics_settings_path)
 		free_drive_steering_mode = str(free_drive_prefs.steering_mode)
 		free_drive_tilt_sensitivity = float(free_drive_prefs.tilt_sensitivity)
+		_free_drive.assist_enabled = bool(free_drive_prefs.assist_enabled)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
 	_toolbar.music_controls().enabled_requested.connect(_set_music)
@@ -5682,8 +5683,23 @@ func request_free_drive_steering_mode(mode: String) -> void:
 		view_mode._driving_hud.set_tilt_sensitivity(free_drive_tilt_sensitivity)
 		view_mode._driving_hud.set_steering_mode(free_drive_steering_mode)
 		view_mode._sync_steering_button()
-	if persistence_enabled:
-		GraphicsSettings.save_free_drive(graphics_settings_path, {"steering_mode": free_drive_steering_mode, "tilt_sensitivity": free_drive_tilt_sensitivity})
+	_save_free_drive_settings()
+
+
+## Switches the Driving Assistant, also mid-drive: the session, the held pedals
+## and the speed stay as they are. The choice lives in `FreeDrive` for the whole
+## run and is remembered as a device preference.
+func request_free_drive_assist(enabled: bool) -> void:
+	if _free_drive == null or enabled == _free_drive.assist_enabled: return
+	_free_drive.assist_enabled = enabled
+	if view_mode != null and is_instance_valid(view_mode): view_mode._sync_assist_button()
+	_save_free_drive_settings()
+
+
+func _save_free_drive_settings() -> void:
+	if not persistence_enabled: return
+	GraphicsSettings.save_free_drive(graphics_settings_path, {"steering_mode": free_drive_steering_mode,
+		"tilt_sensitivity": free_drive_tilt_sensitivity, "assist_enabled": _free_drive.assist_enabled})
 
 
 func _on_aids_changed() -> void:

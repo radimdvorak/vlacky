@@ -921,6 +921,7 @@ func _free_drive_checks(view: ViewMode) -> void:
 	await _free_drive_gas_slider_checks(hud)
 	await _free_drive_speedometer_checks(view, hud)
 	await _free_drive_steering_checks(view, hud)
+	await _free_drive_assist_button_checks(view, hud)
 	_check(not view._turn_button.visible and not view._slower_button.visible and not view._faster_button.visible and not view._auto_button.visible and not view._wheel_button.visible and not view._cab_picker.has_drive(), "Normal cab drive controls hide while Free Drive runs")
 	_check(view._pill_rect.position.y < 160.0 and view._chase_button.visible and absf(view._chase_button.get_global_rect().position.y - view._pill_rect.position.y) < 2.0, "The pill row moves to the top-left with the chase toggle beside it (y %.0f)" % view._pill_rect.position.y)
 	_check(is_nan(_world.world_state.read_heading_ahead(car_id, 0.4)), "The 3D camera gets no stale look-ahead heading from the toy car")
@@ -1639,6 +1640,79 @@ func _tilt_gravity(deg: float, flat := false) -> Vector3:
 	if flat:
 		return Vector3(sin(a), 0.0, -cos(a)) * 9.81
 	return Vector3(sin(a), -cos(a), 0.0) * 9.81
+
+
+## The Driving Assistant button (Free Drive II, Stage D): place, one tap, the
+## amber rim while it eases off, and no repaints in between.
+func _free_drive_assist_button_checks(view: ViewMode, hud) -> void:
+	var drive = _world._free_drive
+	var button = view._assist_button
+	var old_size := root.size
+	_check(not drive.assist_enabled and button.visible and not button.chosen and not button.easing and button.tooltip_text == "Asistent řízení", "The assistant button is there in Free Drive and starts off")
+	for dims in [Vector2i(360, 640), Vector2i(430, 900), Vector2i(1280, 720), Vector2i(2000, 1200), Vector2i(2400, 1080)]:
+		root.size = dims
+		await process_frame
+		await process_frame
+		view._resize()
+		hud.step(1.0 / 60.0)
+		var rect: Rect2 = button.get_global_rect()
+		var problems: Array[String] = []
+		if not Rect2(Vector2.ZERO, root.get_visible_rect().size).encloses(rect): problems.append("off screen")
+		for other in [view._bird_button, view._cab_button, view._chase_button, view._steer_button, view._env_button]:
+			if other.visible and _rects_overlap(rect, other.get_global_rect()): problems.append(other.tooltip_text)
+		for zone in [hud.wheel_rect, hud.arrows_rect, hud.tilt_rect, hud.horn_rect, hud.exit_rect, hud.brake_rect, hud.gas_rect, hud.speedometer_rect]:
+			if _rects_overlap(rect, zone): problems.append("driving control %s" % zone)
+		view._toggle_steering_popover()
+		await process_frame
+		await process_frame
+		if not view._steer_panel.visible or _rects_overlap(rect, view._steer_panel.get_global_rect()): problems.append("steering popover")
+		view._toggle_steering_popover()
+		_check(problems.is_empty() and is_equal_approx(rect.size.x, view._steer_button.get_global_rect().size.x) and rect.size.x >= 40.0 * hud._scale, "Assistant button %dx%d: inside the screen and clear of everything (%s, %s)" % [dims.x, dims.y, rect, problems])
+	root.size = old_size
+	await process_frame
+	await process_frame
+	view._resize()
+	await _settle()
+	# One tap beside held Gas: the drive, the pedal and the speed stay.
+	var spot: Vector2 = button.get_global_rect().get_center()
+	_check(view._blocked(spot), "The assistant button keeps its touches from the camera")
+	_touch(51, true, hud.gas_rect.get_center())
+	for i in 10: await process_frame
+	var before: Array = [view._look_yaw, view._look_pitch, hud.steer_value]
+	for expected in [true, false, true]:
+		var speed: float = drive.drive_speed
+		_touch_tap(52, spot)
+		await process_frame
+		await process_frame
+		_check(drive.assist_enabled == expected and button.chosen == expected and not view._steer_open, "One tap switches the assistant %s" % ("on" if expected else "off"))
+		_check(_world.is_free_drive_active() and hud._gas_pointer == 51 and hud.gas_held and drive.gas_held and drive.drive_speed >= speed - 12.0 and before == [view._look_yaw, view._look_pitch, hud.steer_value], "The switch mid-drive keeps the session, the pedal, the wheel and the camera (%.1f -> %.1f)" % [speed, drive.drive_speed])
+	_touch(51, false, hud.gas_rect.get_center())
+	await process_frame
+	# The rim follows the discrete cue alone.
+	var was_paused: bool = _world.simulation_paused
+	_world.simulation_paused = true
+	drive.assist.cue_state = drive.Assist.Cue.LANE
+	for i in 3: await process_frame
+	var draws := [0]
+	var probe := func(): draws[0] += 1
+	button.draw.connect(probe)
+	for i in 20:
+		drive.assist.cue_state = drive.Assist.Cue.LANE if i % 2 else drive.Assist.Cue.IDLE
+		drive.assist.steer_nudge = 0.02 * i
+		await process_frame
+	_check(draws[0] == 0 and button.chosen and not button.easing, "Following a road repaints nothing (%d draws)" % draws[0])
+	drive.assist.cue_state = drive.Assist.Cue.YIELD
+	for i in 20:
+		drive.assist.speed_cap = 60.0 - i
+		await process_frame
+	_check(draws[0] == 1 and button.easing, "Easing off lights the amber rim with a single repaint (%d draws)" % draws[0])
+	drive.assist.cue_state = drive.Assist.Cue.LANE
+	for i in 5: await process_frame
+	_check(draws[0] == 2 and not button.easing, "The rim goes out with one more repaint (%d draws)" % draws[0])
+	button.draw.disconnect(probe)
+	_world.simulation_paused = was_paused
+	_world.request_free_drive_assist(false)
+	_check(not button.chosen and not button.easing, "Switched off from elsewhere, the button follows at once")
 
 
 func _free_drive_steering_checks(view: ViewMode, hud) -> void:
@@ -2427,7 +2501,7 @@ func _speedometer_layout_checks(view: ViewMode, hud, label: String) -> void:
 				hud.set_steering_mode(mode)
 				_speedometer_clashes(hud, "%s %s" % [mode, dark], problems)
 				if hud.speedometer_rect != placed or not hud._speedometer.visible: problems.append("moved or hidden in %s" % mode)
-				for button in [view._bird_button, view._cab_button, view._chase_button, view._steer_button, view._env_button]:
+				for button in [view._bird_button, view._cab_button, view._chase_button, view._steer_button, view._assist_button, view._env_button]:
 					if button.visible and _rects_overlap(hud.speedometer_rect, button.get_global_rect()): problems.append("covers a top button")
 		_check(problems.is_empty(), "Speedometer %s %dx%d: clear of every control (%s at %s)" % [label, dims.x, dims.y, str(problems), str(placed)])
 	# Real device densities, short landscape and the bus-door fixture height.

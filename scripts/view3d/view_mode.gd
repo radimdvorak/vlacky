@@ -135,6 +135,9 @@ var _steer_buttons: Dictionary = {}
 ## (several fingers can overlap dismissals at once).
 var _steer_dismiss_pointers: Dictionary = {}
 var _steer_sig := ""
+## Driving Assistant toggle beside the steering-mode button (Stage D).
+var _assist_button: Button
+var _assist_sig := -1
 var _env_button: Button
 var _env_panel: PanelContainer
 var _env_plate: StyleBoxFlat
@@ -1036,6 +1039,9 @@ func _build_steering_popover() -> void:
 	_controls.add_child(_steer_button)
 	_steer_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_steer_button.hide()
+	_assist_button = _toy_button(Icons.DRIVE_ASSIST, "Asistent řízení", _toggle_assist)
+	_assist_button.mouse_force_pass_scroll_events = false
+	_assist_button.hide()
 	_steer_panel = PanelContainer.new()
 	_steer_panel.mouse_force_pass_scroll_events = false
 	_steer_plate = StyleBoxFlat.new()
@@ -1120,6 +1126,28 @@ func _sync_steering_button() -> void:
 		_steer_plate.bg_color = Color("303d3d") if dark_theme else Color("fff6df")
 	if _steer_panel != null:
 		_steer_panel.visible = _steer_open and _free_drive_active() and not _explorer_on()
+
+
+func _toggle_assist() -> void:
+	if not _free_drive_active() or preparing or _explorer_on(): return
+	world.request_free_drive_assist(not world._free_drive.assist_enabled)
+
+
+## Repainted only when the assistant is switched, starts or stops easing the
+## vehicle off, or the theme changes; called every frame.
+func _sync_assist_button() -> void:
+	if _assist_button == null or world == null or world._free_drive == null: return
+	var drive = world._free_drive
+	var on: bool = drive.assist_enabled
+	var easing: bool = on and drive.active and drive.cue_state == drive.Assist.Cue.YIELD
+	var dark_theme: bool = world._appearance.dark
+	var sig := int(on) | int(easing) << 1 | int(dark_theme) << 2
+	if sig == _assist_sig: return
+	_assist_sig = sig
+	_assist_button.chosen = on
+	_assist_button.easing = easing
+	_assist_button.dark = dark_theme
+	_assist_button.queue_redraw()
 
 
 func _env_now_pressed() -> void:
@@ -1279,7 +1307,7 @@ func begin_camera_override() -> Dictionary:
 	_claim_quit_on_go_back()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
-	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button, _steer_button]:
+	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button, _steer_button, _assist_button]:
 		if button != null: button.hide()
 	if _steer_panel != null: _steer_panel.visible = false
 	_sync_free_drive_hud()
@@ -1341,6 +1369,7 @@ func apply_sky_mode() -> void:
 
 func _update_env_panel(delta: float) -> void:
 	_sync_steering_button()
+	_sync_assist_button()
 	var show: bool = active() and not preparing and not _explorer_on()
 	var became_visible := show and not _env_was_visible
 	_env_button.visible = show
@@ -1478,6 +1507,7 @@ func _sync_free_drive_hud() -> void:
 				suspended_now = bool(world.call("free_drive_input_suspended"))
 			_driving_hud.set_suspended(suspended_now)
 	_sync_steering_button()
+	_sync_assist_button()
 	_free_drive_shown = active_now
 
 
@@ -2065,7 +2095,7 @@ func _hud_buttons() -> Array:
 			buttons.append(_env_now_button)
 		buttons.append_array(_env_phase_buttons.values())
 		buttons.append_array(_env_season_buttons.values())
-	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button])
+	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button, _assist_button])
 	return buttons
 
 
@@ -2281,7 +2311,7 @@ func _blocked(position: Vector2) -> bool:
 	if _steer_button != null and _steer_button.visible and _steer_button.get_global_rect().has_point(position): return true
 	if _steer_panel != null and _steer_panel.visible and _steer_panel.get_global_rect().has_point(position): return true
 	if _driving_hud != null and _driving_hud.hit_test(position): return true
-	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
+	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button, _assist_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
 
 
 func _pan(movement: Vector2) -> void:
@@ -2542,10 +2572,14 @@ func _resize() -> void:
 	if show_wheel: top0 += group0 + wheel0
 	var bottom0 := pill_w0
 	if together: bottom0 += group0 + btn0 + (0.0 if _free_drive_chase_locked() else gap0 + btn0)
-	# The steering-mode button joins the Free Drive top row right after
-	# the visible chase/look group so the row shrinks via `k` and never
-	# reaches the Environment button at the top-right.
-	if free_active: bottom0 += gap0 + btn0
+	# The steering-mode and assistant buttons join the Free Drive top row
+	# right after the visible chase/look group so the row shrinks via `k`
+	# and never reaches the Environment button at the top-right. Where that
+	# would shrink it (and the pedals with it) too much, on a narrow phone,
+	# they take a second row under the pill instead.
+	var options0 := 2.0 * (gap0 + btn0)
+	var options_below := free_active and (size.x / scale - margin0 * 2.0 - 84.0) / (bottom0 + options0) < 0.8
+	if free_active and not options_below: bottom0 += options0
 	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
@@ -2575,7 +2609,7 @@ func _resize() -> void:
 	var wheel_unit := wheel0 * k * scale
 	var wheel_y := row_y + unit - wheel_unit
 	_hud_bottom_top = wheel_y if show_wheel else row_y
-	if free_active: _hud_bottom_top = pill.end.y + 8.0 * scale
+	if free_active: _hud_bottom_top = pill.end.y + (gap + unit if options_below else 0.0) + 8.0 * scale
 	if _pill_backdrop != null:
 		_pill_backdrop.position = Vector2.ZERO
 		_pill_backdrop.size = size
@@ -2645,13 +2679,15 @@ func _resize() -> void:
 			button.size = Vector2(unit, unit)
 			button.position = Vector2(x, pill.position.y)
 			if button.visible: x += unit + gap
-		if free_active and _steer_button != null:
-			_steer_button.custom_minimum_size = Vector2(unit, unit)
-			_steer_button.size = Vector2(unit, unit)
-			_steer_button.position = Vector2(x, pill.position.y)
-			x += unit
-	if _steer_button != null:
-		_steer_button.visible = free_active and together and not _explorer_on()
+		if free_active:
+			if options_below: x = pill.position.x
+			for button in [_steer_button, _assist_button]:
+				button.custom_minimum_size = Vector2(unit, unit)
+				button.size = Vector2(unit, unit)
+				button.position = Vector2(x, pill.position.y + (unit + gap if options_below else 0.0))
+				x += unit + gap
+	_steer_button.visible = free_active and together and not _explorer_on()
+	_assist_button.visible = _steer_button.visible
 	if _steer_panel != null:
 		for tile_mode in _steer_buttons:
 			var tile: Button = _steer_buttons[tile_mode]

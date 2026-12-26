@@ -36,6 +36,7 @@ const AUTO_DRIVE := "auto_drive"
 const STEERING_WHEEL := "steering_wheel"
 const STEER_ARROWS := "steer_arrows"
 const STEER_TILT := "steer_tilt"
+const DRIVE_ASSIST := "drive_assist"
 const UPLOAD := "upload"
 const MUSIC := "music"
 const MUSIC_OFF := "music_off"
@@ -100,6 +101,7 @@ const TEXTURES := {
 	STEERING_WHEEL: preload("res://assets/icons/tabler/steering-wheel.svg"),
 	STEER_ARROWS: preload("res://assets/icons/custom/steer-arrows.svg"),
 	STEER_TILT: preload("res://assets/icons/custom/steer-tilt.svg"),
+	DRIVE_ASSIST: preload("res://assets/icons/custom/drive-assist.svg"),
 	UPLOAD: preload("res://assets/icons/custom/upload.svg"),
 	MUSIC: preload("res://assets/icons/tabler/music.svg"),
 	MUSIC_OFF: preload("res://assets/icons/tabler/music-off.svg"),

@@ -13,6 +13,7 @@ const RoadCar := preload("res://scripts/road_car.gd")
 const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const Bridges := preload("res://scripts/free_drive_bridges.gd")
 const Crossings := preload("res://scripts/free_drive_crossings.gd")
+const Assist := preload("res://scripts/free_drive_assist.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
@@ -117,6 +118,17 @@ var _obstacle_christmas := false
 var _obstacle_styles := Vector2i(-1, -1)
 var _on_asphalt := false
 var _speed_factor := MEADOW_SPEED_FACTOR
+## The optional Driving Assistant (a device preference, set by Main). While it is
+## off, `assist` is never asked and driving is exactly the manual one.
+var assist := Assist.new()
+var assist_enabled := false:
+	set(value):
+		if value == assist_enabled: return
+		assist_enabled = value
+		assist.reset()
+## `Assist.Cue`: what the HUD button of the assistant shows.
+var cue_state: int:
+	get: return assist.cue_state
 
 
 ## Detaches `for_car` cleanly for direct driving. The caller (Main) owns the
@@ -179,6 +191,7 @@ func start(for_car: Node2D) -> bool:
 	drive_speed = 0.0
 	clear_inputs()
 	_reverse_armed = false
+	assist.reset()
 	_refresh_bounds()
 	ensure_obstacles(true)
 	crossings.reset()
@@ -212,6 +225,7 @@ func stop(return_to_road := false) -> bool:
 	_reverse_armed = false
 	support = null
 	crossings.reset()
+	assist.reset()
 	if driven == null or not is_instance_valid(driven):
 		_show_doors(false)
 		_reset_service()
@@ -284,6 +298,7 @@ func step(delta: float) -> void:
 		active = false
 		_show_doors(false)
 		_reset_service()
+		assist.reset()
 		car = null
 		return
 	delta = minf(delta, MAX_STEP)
@@ -299,14 +314,19 @@ func _drive(delta: float) -> void:
 	_update_surface(delta)
 	if doors_open:
 		var gated := not crossings.gates.is_empty() and not obstacles.pose_clear(car.position, car.rotation, support, crossings.gates, long_body)
-		if not gated and not _gas_shuts_doors(delta): return
+		if not gated and not _gas_shuts_doors(delta):
+			if assist_enabled: assist.rest()
+			return
 		_close_doors()
-	if _escape(delta): return
+	if _escape(delta):
+		if assist_enabled: assist.rest()
+		return
+	if assist_enabled: assist.update(self, delta)
 	_step_speed(delta)
 	var steer := curved_steer(steer_input)
+	if assist_enabled and drive_speed > 0.0: steer = clampf(steer + assist.steer_nudge, -1.0, 1.0)
 	if drive_speed != 0.0:
-		var share := clampf(absf(drive_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
-		var radius := lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (1.5 if long_body else 1.0)
+		var radius := turn_radius()
 		var travel := drive_speed * delta
 		var steps := maxi(1, ceili(absf(travel) / MAX_SUBSTEP))
 		var turn := travel / radius * steer / steps
@@ -321,6 +341,12 @@ func _drive(delta: float) -> void:
 		car.free_braking = braking
 		car.refresh_visual()
 	car.align_seats()
+
+
+## The turning radius at full steering: tighter when slow, wider for a long body.
+func turn_radius() -> float:
+	var share := clampf(absf(drive_speed) / MAX_FORWARD_SPEED, 0.0, 1.0)
+	return lerpf(MIN_TURN_RADIUS, MAX_TURN_RADIUS, share) * (1.5 if long_body else 1.0)
 
 
 func _update_surface(delta: float) -> void:
@@ -797,6 +823,7 @@ func leaving_platform(vehicle: Node2D) -> bool:
 
 
 func _close_doors() -> void:
+	if assist_enabled and _at_platform: assist.depart(car.waiting_stop)
 	world._helpers.cancel_vehicle_visit(car)
 	car.waiting_stop = null
 	_at_platform = false
@@ -859,24 +886,32 @@ func _step_cargo(delta: float, moved: bool) -> void:
 func _leave_ramp() -> void:
 	_cargo_still = 0.0
 	if car == null or not is_instance_valid(car) or car.waiting_stop == null: return
+	if assist_enabled: assist.depart(car.waiting_stop)
 	world._helpers.cancel_vehicle_visit(car)
 	car.waiting_stop = null
+
+
+## The speed the held Gas pedal asks for on this surface.
+func gas_target() -> float:
+	var target := MAX_FORWARD_SPEED * _speed_factor * throttle_share(gas_throttle)
+	if car.kind == RoadKind.TRUCK: target *= RoadKind.TRUCK_SPEED / car.MAX_SPEED
+	return target
 
 
 ## Longitudinal control. Brake wins over gas. Holding the brake from forward
 ## speed stops at exactly zero and stays there; only releasing the brake at a
 ## standstill arms the reverse, and pressing it again (without gas) reverses.
+## The assistant's speed limit only ever takes speed away, never from the brake.
 func _step_speed(delta: float) -> void:
 	var braking := brake_held or reverse_held
+	var limit := assist.speed_cap if assist_enabled else INF
 	if gas_held and braking:
 		_reverse_armed = false
 		drive_speed = move_toward(drive_speed, 0.0, BRAKE_DECEL * delta)
 	elif gas_held:
 		_reverse_armed = false
-		var share := throttle_share(gas_throttle)
-		var target := MAX_FORWARD_SPEED * _speed_factor * share
-		if car.kind == RoadKind.TRUCK: target *= RoadKind.TRUCK_SPEED / car.MAX_SPEED
-		var rate := ACCEL if drive_speed < target else THROTTLE_DECEL
+		var target := minf(gas_target(), limit)
+		var rate := ACCEL if drive_speed < target else assist.cap_decel if drive_speed > limit else THROTTLE_DECEL
 		drive_speed = move_toward(drive_speed, target, rate * delta)
 	elif braking:
 		if drive_speed < -STOPPED_EPSILON and reverse_held and _reverse_armed:
@@ -891,6 +926,7 @@ func _step_speed(delta: float) -> void:
 			drive_speed = 0.0
 	else:
 		drive_speed = move_toward(drive_speed, 0.0, COAST_DECEL * delta)
+		if drive_speed > limit: drive_speed = move_toward(drive_speed, limit, assist.cap_decel * delta)
 		if absf(drive_speed) <= STOPPED_EPSILON:
 			drive_speed = 0.0
 			_reverse_armed = true

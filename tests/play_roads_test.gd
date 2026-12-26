@@ -5,6 +5,10 @@ const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 ## Silnice a křižovatky: přechody, mosty přes silnici, kontakty silnic a provoz na křižovatkách (přednost, odbočování, značky).
 
+## `--assist-only=<part>` runs one part of `_free_drive_assist_checks`.
+var _assist_only := ""
+
+
 func _run() -> void:
 	_saved_buses = _bus_levels()
 	_suite_label = "Play roads"
@@ -14,10 +18,14 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	for arg in OS.get_cmdline_user_args():
+		if not arg.begins_with("--assist-only"): continue
+		scenarios = [_free_drive_assist_checks]
+		_assist_only = arg.trim_prefix("--assist-only").trim_prefix("=")
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -7349,6 +7357,575 @@ func _manual_bus_destinations() -> void:
 		stop.rotation = angle
 		for corner in [Vector2(-999, -999), Vector2(999, -999), Vector2(999, 999), Vector2(-999, 999)]:
 			_check(stop.platform_hit_test(stop.to_global(stop.clamp_to_platform(corner))), "A clamped figure stands on the platform at %.1f rad" % angle)
+
+
+## The Driving Assistant (Free Drive II, Stage D), driven through real steps.
+func _free_drive_assist_checks() -> void:
+	var parts := {"roads": _assist_roads, "authority": _assist_authority, "junction": _assist_junction, "obstacles": _assist_obstacles,
+		"signals": _assist_signals, "traffic": _assist_traffic, "bays": _assist_bays, "levels": _assist_levels}
+	for part in parts:
+		if not _assist_only.is_empty() and part != _assist_only: continue
+		await parts[part].call()
+
+
+## A fresh world with these roads and one driven vehicle, the assistant on.
+func _assist_world(paths: Array, kind := "car", offset := 100.0) -> Node2D:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace(paths)
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	return _assist_vehicle(kind, offset)
+
+
+func _assist_vehicle(kind := "car", offset := 100.0) -> Node2D:
+	var car := _junction_car(0, offset, 1, kind)
+	_world._traffic.adopt_network()
+	_world.request_free_drive_assist(true)
+	_check(_world.request_free_drive_start(car.get_instance_id()) and _world._free_drive.assist_enabled, "Assistant fixture: a driven %s" % kind)
+	return car
+
+
+## Distance from the middle of the nearest road.
+func _assist_off_road(at: Vector2) -> float:
+	var best := INF
+	for curve in _world._roads.network.curves: best = minf(best, at.distance_to(curve.get_closest_point(at)))
+	return best
+
+
+static func _assist_arc(center: Vector2, radius: float, from: float, to: float) -> PackedVector2Array:
+	var points := PackedVector2Array()
+	var steps := maxi(2, ceili(absf(to - from) * radius / 12.0))
+	for i in steps + 1: points.append(center + Vector2.from_angle(lerpf(from, to, float(i) / steps)) * radius)
+	return points
+
+
+func _assist_roads() -> void:
+	# Straight: no weaving in the lane, and back to it from the wrong side.
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(2600, 400)])])
+	var drive = _world._free_drive
+	drive.gas_held = true
+	var steered := 0.0
+	for i in 300:
+		drive.step(1.0 / 60.0)
+		steered = maxf(steered, absf(drive.assist.steer_nudge))
+	_check(steered == 0.0 and is_equal_approx(car.position.y, 413.0) and is_equal_approx(drive.drive_speed, drive.MAX_FORWARD_SPEED), "Centred on a straight road the assistant leaves the wheel and the speed alone (%.3f, %.1f)" % [steered, car.position.y])
+	_check(drive.cue_state == drive.Assist.Cue.LANE, "Following a road shows the lane cue")
+	_place_driven(drive, Vector2(300, 389), 0.12)
+	drive.assist.reset()
+	var crossings := 0
+	var last := -1.0
+	var largest := 0.0
+	var twitch := 0.0
+	var before := 0.0
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		largest = maxf(largest, absf(drive.assist.steer_nudge))
+		twitch = maxf(twitch, absf(drive.assist.steer_nudge - before))
+		before = drive.assist.steer_nudge
+		var side := signf(car.position.y - 413.0) if absf(car.position.y - 413.0) > 3.5 else 0.0
+		if side != 0.0 and side != last:
+			crossings += 1
+			last = side
+	_check(absf(car.position.y - 413.0) < 3.5 and absf(car.rotation) < 0.06 and crossings <= 1, "From the other lane it eases into the right-hand one without weaving (%.1f, %d swings)" % [car.position.y, crossings])
+	_check(largest <= drive.Assist.MAX_ASSIST_STEER and twitch <= drive.Assist.STEER_SLEW / 60.0 + 0.0001, "The nudge keeps its bound and its slew rate (%.2f, %.3f)" % [largest, twitch])
+
+	# A closed loop, both ways round, hands off the wheel.
+	var loop := _assist_arc(Vector2(700, 700), 260.0, 0.0, TAU)
+	loop[-1] = loop[0]
+	for kind in ["car", "bus", Main.RoadKind.TRUCK]:
+		for direction in [1, -1]:
+			await _assist_world([loop], kind)
+			car = _world._cars[0]
+			drive = _world._free_drive
+			_world.request_free_drive_stop()
+			car.direction = direction
+			car.offset = 400.0
+			_world._traffic.bind_car(car)
+			car.pose()
+			_world.request_free_drive_start(car.get_instance_id())
+			drive.gas_held = true
+			var worst := 0.0
+			var turned := 0.0
+			var previous := (car.position - Vector2(700, 700)).angle()
+			for i in 1800:
+				drive.step(1.0 / 60.0)
+				worst = maxf(worst, _assist_off_road(car.position))
+				var now := (car.position - Vector2(700, 700)).angle()
+				turned += absf(angle_difference(previous, now))
+				previous = now
+			_check(worst < 26.0 and turned > TAU and drive.assist.engaged, "A %s follows a round road by itself, direction %d (%.1f off the middle, %.1f turns)" % [kind, direction, worst, turned / TAU])
+
+	# A hairpin of radius 110 between two straights.
+	var hairpin := PackedVector2Array([Vector2(0, 300), Vector2(900, 300)])
+	hairpin.append_array(_assist_arc(Vector2(900, 410), 110.0, -PI * 0.5, PI * 0.5))
+	hairpin.append(Vector2(0, 520))
+	car = await _assist_world([hairpin], "car", 200.0)
+	drive = _world._free_drive
+	drive.gas_held = true
+	var slowest := INF
+	var widest := 0.0
+	for i in 1500:
+		drive.step(1.0 / 60.0)
+		if car.position.x > 900: slowest = minf(slowest, drive.drive_speed)
+		widest = maxf(widest, _assist_off_road(car.position))
+		if car.position.y > 480 and car.position.x < 600: break
+	_check(car.position.y > 480 and car.position.x <= 600 and widest < 30.0, "A hairpin is driven through hands-light (%v, %.1f off the middle)" % [car.position, widest])
+	_check(slowest < drive.MAX_FORWARD_SPEED * 0.66 and slowest > 25.0 and drive.drive_speed > 100.0, "It is taken slower and the speed comes back after it (%.0f, then %.0f)" % [slowest, drive.drive_speed])
+	_check(drive.cue_state == drive.Assist.Cue.LANE, "Slowing for a bend is no yielding")
+
+
+func _assist_authority() -> void:
+	# Off: the assistant is never asked and nothing changes.
+	var bend := PackedVector2Array([Vector2(0, 400), Vector2(500, 400)])
+	bend.append_array(_assist_arc(Vector2(500, 700), 300.0, -PI * 0.5, 0.0))
+	var results: Array = []
+	for used in [false, true]:
+		await _assist_world([bend])
+		var drive = _world._free_drive
+		if used:
+			_fd_steps(drive, 1)
+			drive.assist.speed_cap = 0.0
+			drive.assist.steer_nudge = 0.4
+		_world.request_free_drive_assist(false)
+		_check(drive.assist.speed_cap == INF and drive.assist.steer_nudge == 0.0 and not drive.assist.engaged and drive.cue_state == drive.Assist.Cue.IDLE, "Switching off forgets everything live")
+		drive.assist.speed_cap = 0.0
+		drive.assist.steer_nudge = 0.4
+		drive.gas_held = true
+		for i in 240:
+			drive.steer_input = 0.3 if i > 120 else 0.0
+			drive.step(1.0 / 60.0)
+		_check(drive.assist.hint_edge == -1 and drive.assist.speed_cap == 0.0, "Switched off, the assistant is not even asked")
+		results.append([_world._cars[0].position, _world._cars[0].rotation, drive.drive_speed])
+	_check(results[0] == results[1] and results[0][2] > 80.0 and results[0][0].x > 400.0, "Driving with the assistant off is the manual driving (%s)" % [results[0]])
+
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(2600, 400)])])
+	var drive = _world._free_drive
+	_fd_steps(drive, 120)
+	_check(drive.drive_speed == 0.0 and is_equal_approx(car.position.x, 100.0), "Without Gas the assistant never sets off")
+	drive.drive_speed = 80.0
+	var faster := false
+	for i in 400:
+		var was: float = drive.drive_speed
+		drive.step(1.0 / 60.0)
+		faster = faster or drive.drive_speed > was
+	_check(not faster and drive.drive_speed == 0.0, "Rolling out only ever gets slower")
+	# Brake and reverse belong to the child alone.
+	drive.drive_speed = 100.0
+	drive.brake_held = true
+	drive.step(1.0 / 60.0)
+	_check(is_equal_approx(drive.drive_speed, 100.0 - drive.BRAKE_DECEL / 60.0), "Braking is as strong as without the assistant")
+	_fd_steps(drive, 60)
+	drive.brake_held = false
+	_fd_steps(drive, 2)
+	drive.brake_held = true
+	drive.reverse_held = true
+	car.rotation = 0.3
+	_fd_steps(drive, 60)
+	_check(is_equal_approx(drive.drive_speed, -drive.MAX_REVERSE_SPEED) and drive.assist.steer_nudge == 0.0 and drive.assist.speed_cap == INF and is_equal_approx(car.rotation, 0.3), "Reversing is neither steered nor slowed")
+	drive.clear_inputs()
+
+	# The override curve.
+	var share := func(own: float, nudge: float) -> float: return drive.Assist.nudge_share(own, nudge)
+	_check(share.call(0.0, 0.4) == 1.0 and share.call(0.2, 0.4) == 1.0 and share.call(0.4, 0.4) < 0.5 and share.call(-0.4, 0.4) < 0.5 and share.call(0.55, 0.4) == 0.0 and share.call(-0.6, 0.4) == 0.0, "The child's steering fades the nudge out, completely from 55 percent")
+
+	# Deliberately off the road: no resistance and no pull back.
+	for side in [1.0, -1.0]:
+		for input in [0.6, 1.0]:
+			_place_driven(drive, Vector2(300, 413), 0.0)
+			drive.assist.reset()
+			drive.gas_held = true
+			_fd_steps(drive, 60)
+			var resisted := 0.0
+			drive.steer_input = side * input
+			for i in 45:
+				drive.step(1.0 / 60.0)
+				if absf(drive.curved_steer(drive.steer_input)) >= 0.55: resisted = maxf(resisted, absf(drive.assist.steer_nudge))
+			drive.steer_input = 0.0
+			var heading: float = car.rotation
+			var pulled := 0.0
+			for i in 90:
+				drive.step(1.0 / 60.0)
+				pulled = maxf(pulled, absf(angle_difference(heading, car.rotation)))
+			_check(_assist_off_road(car.position) > 60.0 and pulled < 0.02 and resisted < 0.001 and not drive.assist.engaged, "Steering %.1f leaves for the meadow for good (%.0f off, pulled %.3f, resisted %.3f)" % [side * input, _assist_off_road(car.position), pulled, resisted])
+			_check(drive.assist.steer_nudge == 0.0 and drive.cue_state == drive.Assist.Cue.IDLE, "On the meadow the assistant has nothing to steer")
+	# A short firm steer released at a shallow angle must not snap back either.
+	_place_driven(drive, Vector2(300, 413), 0.0)
+	drive.assist.reset()
+	_fd_steps(drive, 60)
+	drive.steer_input = 1.0
+	_fd_steps(drive, 20)
+	drive.steer_input = 0.0
+	var released: float = car.rotation
+	_fd_steps(drive, 60)
+	_check(released > 0.2 and is_equal_approx(car.rotation, released), "A short firm turn off the road is respected after the wheel is released (%.2f)" % released)
+	# Coming back at an ordinary angle takes the road up again.
+	_place_driven(drive, Vector2(300, 520), -0.5)
+	_fd_steps(drive, 400)
+	_check(drive.assist.engaged and absf(car.position.y - 413.0) < 4.0, "Driving back onto the road is followed again (%.1f)" % car.position.y)
+	# Hysteresis: between the two bands nothing changes.
+	for held in [true, false]:
+		_place_driven(drive, Vector2(300, 413 if held else 440), 0.0)
+		drive.assist.reset()
+		drive.gas_held = false
+		_fd_steps(drive, 12)
+		car.position.y = 438.0
+		_fd_steps(drive, 12)
+		_check(drive.assist.engaged == held, "Between the bands the road %s" % ("is kept" if held else "is not taken up"))
+	car.position.y = 450.0
+	_fd_steps(drive, 1)
+	_check(not drive.assist.engaged, "Beyond the wider band the road is let go")
+	# Toggling mid-drive.
+	_place_driven(drive, Vector2(300, 405), 0.0)
+	drive.gas_held = true
+	drive.gas_throttle = 0.7
+	_fd_steps(drive, 60)
+	var kept: float = drive.drive_speed
+	_world.request_free_drive_assist(false)
+	_world.request_free_drive_assist(true)
+	_check(drive.active and drive.gas_held and drive.gas_throttle == 0.7 and drive.drive_speed == kept, "The toggle keeps the drive, the pedal and the speed")
+	drive.step(1.0 / 60.0)
+	_check(absf(drive.assist.steer_nudge) <= drive.Assist.STEER_SLEW / 60.0 + 0.0001 and absf(drive.drive_speed - kept) < 2.0, "Switching on starts gently")
+	_world.request_free_drive_stop()
+	_check(drive.assist_enabled and not drive.assist.engaged and drive.cue_state == drive.Assist.Cue.IDLE, "Ending the drive keeps only the preference")
+	# Editing the roads under the wheels.
+	_world.request_free_drive_start(car.get_instance_id())
+	_place_driven(drive, Vector2(500, 413), 0.0)
+	drive.gas_held = true
+	_fd_steps(drive, 5)
+	_world._roads.replace([PackedVector2Array([Vector2(0, 100), Vector2(900, 100)]), PackedVector2Array([Vector2(0, 400), Vector2(2600, 400)])])
+	_world._roads.prepare_network()
+	_fd_steps(drive, 1)
+	_check(drive.assist.engaged and _world._roads.network.edges[drive.assist.hint_edge].road == 1, "A renumbered road is found again at once")
+	_world._roads.replace([])
+	_world._roads.prepare_network()
+	_fd_steps(drive, 5)
+	_check(not drive.assist.engaged, "A removed road is let go")
+	# A dead end leads out onto the meadow.
+	_world._roads.replace([PackedVector2Array([Vector2(0, 400), Vector2(900, 400)])])
+	_world._roads.prepare_network()
+	_place_driven(drive, Vector2(700, 413), 0.0)
+	_fd_steps(drive, 240)
+	_check(car.position.x > 1000 and absf(car.rotation) < 0.01 and not drive.assist.engaged, "Past a dead end the vehicle rolls straight on (%v)" % car.position)
+
+
+func _assist_junction() -> void:
+	# A crossroads: straight on hands-light, a slight lean picks a side.
+	var cross := [PackedVector2Array([Vector2(0, 600), Vector2(1200, 600)]), PackedVector2Array([Vector2(600, 0), Vector2(600, 1200)])]
+	await _assist_world(cross)
+	var drive = _world._free_drive
+	var car: Node2D = _world._cars[0]
+	for lean in [0.0, 0.3, -0.3]:
+		_place_driven(drive, Vector2(300, 613), 0.0)
+		drive.assist.reset()
+		drive.gas_held = true
+		drive.gas_throttle = 0.6
+		var nearest := 0.0
+		for i in 700:
+			# The child leans before the junction and lets go behind it.
+			drive.steer_input = lean if car.position.x > 510 and absf(car.rotation) < 1.2 else 0.0
+			drive.step(1.0 / 60.0)
+			nearest = maxf(nearest, _assist_off_road(car.position))
+			if car.position.distance_to(Vector2(600, 600)) > 330 and i > 100: break
+		var expected := Vector2.RIGHT if lean == 0.0 else Vector2.DOWN * signf(lean)
+		_check(Vector2.from_angle(car.rotation).dot(expected) > 0.97 and (car.position - Vector2(600, 600)).dot(expected) > 250.0 and drive.assist.engaged, "Leaning %.1f before a crossroads goes %s (%v, %.2f)" % [lean, expected, car.position, car.rotation])
+		_check(nearest < 40.0, "The way through the junction stays near the roads (%.0f)" % nearest)
+	# A road drawn in two pieces, meeting end to end in a slight bend.
+	car = await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(600, 400)]), PackedVector2Array([Vector2(600, 400), Vector2(1400, 480)])])
+	drive = _world._free_drive
+	drive.gas_held = true
+	var worst := 0.0
+	for i in 720:
+		drive.step(1.0 / 60.0)
+		worst = maxf(worst, absf(_assist_off_road(car.position) - 13.0))
+		if car.position.x > 1250: break
+	_check(car.position.x > 1250 and worst < 6.0, "The seam of two roads is driven over smoothly (%.1f)" % worst)
+	# The end of a side road: right, which crosses nobody.
+	car = await _assist_world([PackedVector2Array([Vector2(600, 0), Vector2(600, 600)]), PackedVector2Array([Vector2(0, 600), Vector2(1200, 600)])])
+	drive = _world._free_drive
+	drive.gas_held = true
+	for i in 900:
+		drive.step(1.0 / 60.0)
+		if car.position.x < 380: break
+	_check(car.position.x < 380 and absf(_assist_off_road(car.position)) < 26.0, "A T junction ends in one of its roads (%v)" % car.position)
+
+
+func _assist_obstacles() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 100), Vector2(1200, 100)])])
+	var drive = _world._free_drive
+	# A wall on the open meadow.
+	_place_driven(drive, Vector2(300, 600), 0.0)
+	drive.obstacles._box(Transform2D.IDENTITY, Rect2(700, 400, 40, 400), Vector2(0, 1))
+	drive.gas_held = true
+	var hardest := 0.0
+	for i in 400:
+		var was: float = drive.drive_speed
+		drive.step(1.0 / 60.0)
+		hardest = maxf(hardest, was - drive.drive_speed)
+	var gap: float = 700.0 - car.position.x - Obstacles.BODY_HALF_SPINE - Obstacles.BODY_RADIUS
+	_check(drive.drive_speed < 1.0 and gap > 6.0 and gap < 20.0 and hardest <= drive.Assist.HARD_DECEL / 60.0 + 0.01, "The car eases to a soft stop before a wall (%.1f away, %.2f a step)" % [gap, hardest])
+	_check(drive.cue_state == drive.Assist.Cue.YIELD and not drive.assist.engaged, "Easing off shows on the meadow as well")
+	drive.steer_input = 1.0
+	_fd_steps(drive, 240)
+	_check(car.position.distance_to(Vector2(700 - gap, 600)) > 60.0, "Steering away from the wall drives on (%v)" % car.position)
+	drive.steer_input = 0.0
+	# A gap beside the wall is no reason to slow down.
+	_place_driven(drive, Vector2(300, 850), 0.0)
+	_fd_steps(drive, 200)
+	_check(drive.drive_speed > 85.0 and car.position.x > 500, "A free way past the wall is not slowed")
+	# Backing out of a tight corner.
+	_place_driven(drive, Vector2(683, 600), 0.0)
+	drive.gas_held = false
+	_fd_steps(drive, 2)
+	drive.brake_held = true
+	drive.reverse_held = true
+	_fd_steps(drive, 120)
+	_check(car.position.x < 650, "The child backs away from the wall (%.0f)" % car.position.x)
+	drive.clear_inputs()
+
+	# A closed railway gate, approached at full speed.
+	for kind in ["car", "bus"]:
+		var fixture: Dictionary = await _connected_rail_world()
+		_world.request_free_drive_stop()
+		_world._roads.replace([PackedVector2Array([Vector2(600, -500), Vector2(600, 700)])])
+		_world._roads.prepare_network()
+		_world._traffic.adopt_network()
+		var gate: Node2D = _world._roads.rail_crossings[0].feature
+		car = _assist_vehicle(kind, 60.0)
+		drive = _world._free_drive
+		gate.approaching = true
+		drive.gas_held = true
+		hardest = 0.0
+		var top := 0.0
+		for i in 500:
+			var was: float = drive.drive_speed
+			drive.step(1.0 / 60.0)
+			top = maxf(top, was)
+			hardest = maxf(hardest, was - drive.drive_speed)
+		_check(top > 105.0 and drive.drive_speed < 1.0 and car.position.y < 100.0 and car.position.y > 20.0 and hardest <= drive.Assist.HARD_DECEL / 60.0 + 0.01, "A %s eases to a stop before a closed gate (%.0f, %.2f a step)" % [kind, car.position.y, hardest])
+		_check(drive.crossings.escaping == null and drive.cue_state == drive.Assist.Cue.YIELD, "It waits clear of the gate")
+		gate.approaching = false
+		_fd_steps(drive, 200)
+		_check(car.position.y > 230, "The opened gate lets it go on by itself (%.0f)" % car.position.y)
+
+
+func _assist_signals() -> void:
+	for kind in ["car", "bus"]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		var node := _tl_crossroads()
+		_tl_signalize(node)
+		var west: int = _world._roads.signal_nodes[node].arm_group[_tl_arm_of_edge(node, _junction_arms(Vector2(640, 360))["west_0"])]
+		_tl_force_green(node, 1 - west)
+		var car := _assist_vehicle(kind, 60.0)
+		var drive = _world._free_drive
+		drive.gas_held = true
+		var hardest := 0.0
+		for i in 500:
+			var was: float = drive.drive_speed
+			drive.step(1.0 / 60.0)
+			hardest = maxf(hardest, was - drive.drive_speed)
+		var line: float = 640.0 - _world._traffic.stop_line_trim(_junction_arms(Vector2(640, 360))["west_0"], node)
+		_check(drive.drive_speed < 1.0 and car.position.x <= line + 0.5 and car.position.x > line - 8.0 and hardest <= drive.Assist.HARD_DECEL / 60.0 + 0.01, "A %s stops softly at the line on red (%.1f of %.1f)" % [kind, car.position.x, line])
+		_check(drive.cue_state == drive.Assist.Cue.YIELD, "Waiting at a red light shows on the button")
+		var st: Dictionary = _world._traffic._signal_states[node]
+		st.state = TrafficLights.STATE_RED_YELLOW
+		st.next_phase = west
+		_fd_steps(drive, 20)
+		_check(car.position.x <= line + 0.5, "Red with yellow still waits")
+		_tl_force_green(node, west)
+		_fd_steps(drive, 240)
+		_check(car.position.x > 760 and drive.cue_state == drive.Assist.Cue.LANE, "Green lets it drive on (%.0f)" % car.position.x)
+		# Red with the wheel turned firmly away: the meadow is free.
+		_tl_force_green(node, 1 - west)
+		_place_driven(drive, Vector2(line - 2.0, 373), 0.0)
+		drive.assist.reset()
+		_fd_steps(drive, 60)
+		var stood: float = car.position.x
+		drive.steer_input = 1.0
+		_fd_steps(drive, 150)
+		_check(stood < line + 0.5 and car.position.distance_to(Vector2(stood, 373)) > 25.0, "Turning away from a red light drives off")
+		# Yellow: far away it waits, close by it goes.
+		st.state = TrafficLights.STATE_YELLOW
+		st.phase = west
+		for case in [[60.0, true], [25.0, false]]:
+			_place_driven(drive, Vector2(line - case[0], 373), 0.0)
+			drive.assist.reset()
+			drive.drive_speed = 40.0
+			drive.steer_input = 0.0
+			_fd_steps(drive, 150)
+			_check((car.position.x <= line + 0.5) == case[1], "Yellow %.0f before the line %s" % [case[0], "stops" if case[1] else "goes"])
+
+	# A walker on a zebra away from any light.
+	await _tl_ped_scene(false)
+	_tl_ped_west_zebra()
+	var walker := _tl_ped_walking_figure(Vector2(540, 360), Vector2(540, 470))
+	_check(_world._walkways.occupied_road_crossings().size() == 1, "Fixture: somebody walks over the zebra")
+	var car := _assist_vehicle("car", 60.0)
+	var drive = _world._free_drive
+	drive.gas_held = true
+	_fd_steps(drive, 400)
+	_check(drive.drive_speed < 1.0 and car.position.x + car.body_half_length() < 540 and car.position.x > 440 and drive.cue_state == drive.Assist.Cue.YIELD, "The car waits before a walker on the zebra (%.0f)" % car.position.x)
+	walker.place(_world._cargo_layer, Vector2(540, 560), false)
+	_fd_steps(drive, 200)
+	_check(car.position.x > 600, "The free zebra lets it go on (%.0f)" % car.position.x)
+
+
+func _assist_traffic() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(3000, 400)])])
+	var drive = _world._free_drive
+	var leader := _junction_car(0, 700.0, 1)
+	var oncoming := _junction_car(0, 400.0, -1)
+	_world._traffic.adopt_network()
+	leader.stopped = true
+	oncoming.stopped = true
+	var state := [leader.position, leader.speed, leader.waiting, leader.wait_seconds, leader.held]
+	drive.gas_held = true
+	var top := 0.0
+	for i in 500:
+		drive.step(1.0 / 60.0)
+		top = maxf(top, drive.drive_speed)
+	var gap: float = leader.position.x - car.position.x - leader.body_half_length() - car.body_half_length()
+	_check(top > 105.0 and drive.drive_speed < 1.0 and gap > 8.0 and gap < 24.0 and drive.cue_state == drive.Assist.Cue.YIELD, "The car queues behind a standing one and ignores the oncoming lane (gap %.1f)" % gap)
+	_check(state == [leader.position, leader.speed, leader.waiting, leader.wait_seconds, leader.held] and drive.car.road == -1, "The other vehicle is only looked at")
+	leader.stopped = false
+	var closest := INF
+	for i in 600:
+		_world._traffic.step(1.0 / 60.0)
+		drive.step(1.0 / 60.0)
+		closest = minf(closest, leader.position.distance_to(car.position))
+	_check(closest > 32.0 and absf(drive.drive_speed - leader.speed) < 6.0 and leader.speed > 60.0, "Then it follows at the leader's pace (%.0f and %.0f, %.0f apart)" % [drive.drive_speed, leader.speed, closest])
+	leader.free_drive = true
+	_fd_steps(drive, 60)
+	_check(drive.drive_speed > 100.0, "A detached vehicle is no leader")
+	leader.free_drive = false
+	# Pulling out round a standing vehicle.
+	leader.stopped = true
+	leader.speed = 0.0
+	_place_driven(drive, leader.position - Vector2(50, 0), 0.0)
+	drive.assist.reset()
+	_fd_steps(drive, 60)
+	var waited: bool = drive.drive_speed < 1.0
+	drive.steer_input = -1.0
+	_fd_steps(drive, 50)
+	_check(waited and car.position.distance_to(leader.position - Vector2(50, 0)) > 15.0, "The child can still pull out round it")
+
+
+func _assist_bays() -> void:
+	var road := [PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])]
+	for kind in ["bus", Main.RoadKind.TRUCK]:
+		var car := await _assist_world(road, kind, 100.0)
+		var drive = _world._free_drive
+		var place: Node2D = _placed_stop(Vector2(800, 450)) if kind == "bus" else _stocked_ramp(Vector2(800, 450))
+		drive.invalidate_obstacles()
+		drive.gas_held = true
+		var fastest_far := 0.0
+		var at_bay := 0.0
+		var kept := true
+		for i in 900:
+			drive.step(1.0 / 60.0)
+			if car.position.x < 680: fastest_far = maxf(fastest_far, drive.drive_speed)
+			if car.position.x < 800: at_bay = drive.drive_speed
+			kept = kept and absf(car.position.y - 413.0) < 6.0
+			if car.position.x > 1000: break
+		_check(fastest_far > 80.0 and absf(at_bay - 42.0) < 3.0 and kept, "A %s eases towards its bay (%.0f, then %.0f)" % [kind, fastest_far, at_bay])
+		_check(car.position.x > 1000 and drive.drive_speed > 80.0, "Past the bay it is free again (%.0f)" % drive.drive_speed)
+		_check(drive.assist.last_departed == null, "Well away the bay counts as new again")
+		# Stop there, serve, and leave without being held.
+		_place_driven(drive, Vector2(790, 413), 0.0)
+		drive.assist.reset()
+		drive.gas_held = false
+		_fd_steps(drive, 40)
+		if kind == "bus": _check(_world.request_bus_doors() and _world.request_bus_doors() and not drive.doors_open, "The bus served its stop")
+		else: _check(car.waiting_stop == place, "The truck stands at the ramp")
+		drive.gas_held = true
+		_fd_steps(drive, 1)
+		_check(drive.assist.last_departed == place, "Leaving the bay is remembered (%s)" % kind)
+		_fd_steps(drive, 55)
+		_check(drive.drive_speed > 55.0 and car.position.x < 860.0, "The %s leaves briskly (%.0f at %.0f)" % [kind, drive.drive_speed, car.position.x])
+		# From the other side only a truck is served.
+		_place_driven(drive, Vector2(1000, 387), PI)
+		drive.assist.reset()
+		at_bay = 0.0
+		for i in 400:
+			drive.step(1.0 / 60.0)
+			if car.position.x > 805: at_bay = drive.drive_speed
+		_check((absf(at_bay - 42.0) < 3.0) == (kind != "bus"), "From the opposite direction a %s passes at %.0f" % [kind, at_bay])
+		# Steering away lets go at once.
+		_place_driven(drive, Vector2(700, 413), 0.0)
+		drive.assist.reset()
+		drive.drive_speed = 42.0
+		drive.steer_input = -0.8
+		_fd_steps(drive, 30)
+		_check(drive.drive_speed > 60.0, "Steering away from the bay is not slowed (%s)" % kind)
+	# A car has no business at a stop.
+	var car := await _assist_world(road, "car", 500.0)
+	_placed_stop(Vector2(800, 450))
+	_world._free_drive.gas_held = true
+	_fd_steps(_world._free_drive, 200)
+	_check(car.position.x > 760 and _world._free_drive.drive_speed > 105.0, "A car passes a bus stop at full speed")
+	# The terminal: slow through the loop, free once past the stand.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(0, 400), Vector2(900, 400)])])
+	_world._roads.prepare_network()
+	var terminal := Main.BusTerminal.new()
+	terminal.world = _world
+	_world.add_child(terminal)
+	_check(terminal.place_near(Vector2(900, 400)), "Fixture places a terminal")
+	_world._features.append(terminal)
+	var bus := _assist_vehicle("bus", 300.0)
+	var drive = _world._free_drive
+	drive.gas_held = true
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		if bus.position.x > 880: break
+	_check(drive.drive_speed < 48.0, "A bus eases towards the end of the road with its terminal (%.0f)" % drive.drive_speed)
+	var bay: Transform2D = drive.bay_pose(terminal)
+	_place_driven(drive, bay.origin - bay.x * 50.0, bay.get_rotation())
+	_fd_steps(drive, 60)
+	_check(drive.drive_speed < 48.0, "And within the loop (%.0f)" % drive.drive_speed)
+	_fd_steps(drive, 45)
+	_check(drive.assist.last_departed == terminal and drive.assist._terminal == null, "Past the stand it lets go")
+
+
+func _assist_levels() -> void:
+	# Over the bridge and down again, the ramps are no obstacle.
+	for kind in ["car", "bus"]:
+		await _stream_bridge_world()
+		var car := _assist_vehicle(kind, 60.0)
+		var drive = _world._free_drive
+		drive.gas_held = true
+		var peak := 0.0
+		var slowest := INF
+		for i in 700:
+			drive.step(1.0 / 60.0)
+			if drive.support != null: peak = maxf(peak, drive.support.height)
+			if car.position.x > 250: slowest = minf(slowest, drive.drive_speed)
+			if car.position.x > 760: break
+		_check(peak > 0.4 and car.position.x > 760 and slowest > 100.0 and absf(car.position.y - 413.0) < 3.0, "A %s crosses the bridge at full speed (%.2f high, %.0f)" % [kind, peak, slowest])
+	# Dry ground under a deck: the road above is not this vehicle's road.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._streams.replace([PackedVector2Array([Vector2(300, 360), Vector2(700, 360)])])
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	var car := _assist_vehicle("car", 60.0)
+	var drive = _world._free_drive
+	var leader := _junction_car(0, 420.0, 1)
+	_world._traffic.adopt_network()
+	leader.stopped = true
+	_place_driven(drive, Vector2(440, 413), 0.0)
+	drive.assist.reset()
+	_fd_steps(drive, 2)
+	_check(drive.support == null and not drive.assist.engaged, "Under the bridge the road above is not followed")
+	_check(drive.assist._leader_cap(drive, 0.0, 0.0) == INF, "Nor does a car on the deck stop one below")
+	var deck = drive.obstacles.bridges.support_at(car.position)
+	drive.support = deck
+	drive._carry(car, deck)
+	drive.assist.reset()
+	_fd_steps(drive, 2)
+	_check(drive.support != null and drive.assist.engaged and drive.assist._leader_cap(drive, 0.0, 0.0) < 110.0, "On the deck both count")
 
 
 ## Moving or removing the stop or warehouse under a waiting vehicle.

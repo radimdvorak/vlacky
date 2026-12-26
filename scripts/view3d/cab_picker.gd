@@ -352,6 +352,8 @@ class ToyButton extends Button:
 	var is_figure := false
 	var chosen := false
 	var accent := false
+	## A calm amber rim: the Driving Assistant is easing the vehicle off.
+	var easing := false
 	var accent_state := DRAW_NORMAL:
 		set(value):
 			if accent_state == value: return
@@ -400,6 +402,9 @@ class ToyButton extends Button:
 			if chosen or has_focus():
 				plate.set_border_width_all(maxi(1, roundi(3 * unit)))
 				plate.border_color = Color("a4c58a") if dark else Color("608450")
+			if easing:
+				plate.set_border_width_all(maxi(1, roundi(4 * unit)))
+				plate.border_color = Color("e9b44c") if dark else Color("e0a030")
 			draw_style_box(plate, Rect2(Vector2.ZERO, size))
 		elif chosen or has_focus():
 			# Pill half highlight over the shared capsule backdrop.
