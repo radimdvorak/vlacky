@@ -1178,9 +1178,7 @@ func _process(delta: float) -> void:
 		_roads.ends_shown = drawing_road
 		_roads.queue_redraw()
 	var placing_sign := _tool in [Toolbar.Action.SIGN_MAIN, Toolbar.Action.SIGN_STOP, Toolbar.Action.SIGN_ERASE]
-	if _roads.signs_shown != placing_sign:
-		_roads.signs_shown = placing_sign
-		_roads.queue_redraw()
+	_roads.set_sign_tool(placing_sign, _tool == Toolbar.Action.SIGN_ERASE)
 	var placing_traffic_light := _tool == Toolbar.Action.TRAFFIC_LIGHT
 	if _roads.traffic_lights_shown != placing_traffic_light:
 		_roads.traffic_lights_shown = placing_traffic_light

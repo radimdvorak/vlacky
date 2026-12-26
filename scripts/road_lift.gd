@@ -11,6 +11,11 @@ const MAX_CONTACT_CHECKS := 200000
 const MAX_CONTACTS := 2048
 ## Ends this close to another road touch it, though the network leaves them apart.
 const CONTACT_GAP := 0.1
+## A road this close to the road point of a level crossing runs through it.
+const LEVEL_REACH := 2.0
+## Half the railway footprint, ties and rolling stock included, that such a road
+## keeps level when it crosses at a right angle.
+const LEVEL_FOOTPRINT := 34.0
 
 
 ## Short bucketed pieces of the road paths: {"segments", "buckets", "complete"}.
@@ -135,6 +140,26 @@ static func spread(road_links: Array, supports: Dictionary, height: Callable, ra
 					supports[pair[0]].append({"offset": pair[1], "height": lift, "ramp": slope})
 					changed = true
 		if not changed: break
+
+
+## The stretches of road that level crossings hold at ground level, as
+## road -> [{"offset", "half"}]. `crossings` are the active crossing records
+## (`transform` and `road_origin`), `curves` the road centre lines. An oblique
+## crossing clears more of the road.
+static func levels(crossings: Array, curves: Array) -> Dictionary:
+	var result: Dictionary = {}
+	for crossing in crossings:
+		var position: Vector2 = crossing.transform * crossing.road_origin
+		var rail: Vector2 = crossing.transform.x.normalized()
+		for id in curves.size():
+			var curve: Curve2D = curves[id]
+			var offset := curve.get_closest_offset(position)
+			var at := curve.sample_baked_with_rotation(offset)
+			if at.origin.distance_to(position) > LEVEL_REACH: continue
+			var angle := maxf(0.15, absf(at.x.normalized().cross(rail)))
+			if not result.has(id): result[id] = []
+			result[id].append({"offset": offset, "half": LEVEL_FOOTPRINT / angle})
+	return result
 
 
 ## A junction raised by a stream road deck (on the deck or its ramp) eases down

@@ -129,11 +129,13 @@ static func _stream_rail_span(world, surfaces: Dictionary, crossings: Array, tra
 	for i in 2:
 		var end: Vector2 = sampler.call(0.0 if i == 0 else length)
 		sheds[i] = world._features.any(func(feature): return feature.kind == "depot" and feature.global_position.distance_to(end) < 4.0)
-		for segment_id in world._roads.rail_ids_at_index(rails, end):
-			var segment: Dictionary = rails.segments[segment_id]
-			if segment.track == track or Geometry2D.get_closest_point_to_segment(end, segment.a, segment.b).distance_to(end) > 2.0: continue
-			var other = segment.track
-			if BridgeProfile.joins_mid(other.curve.get_closest_offset(other.to_local(end)), other.length(), other.closed): joins[i] = true
+		var seen := {track: true}
+		for corner in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+			for segment_id in world._roads.rail_ids_at_index(rails, end + corner * BridgeProfile.JOIN_SEARCH):
+				var other = rails.segments[segment_id].track
+				if seen.has(other): continue
+				seen[other] = true
+				if BridgeProfile.end_joins_mid(end, other.curve, other.global_transform, other.closed): joins[i] = true
 	BridgeProfile.ground_rail_span(span, levels, length, closed, sheds, joins)
 	return span
 

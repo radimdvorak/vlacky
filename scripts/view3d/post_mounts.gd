@@ -80,9 +80,16 @@ static func build(parent: Node3D, groups: Dictionary, material: Material, cache:
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.mesh = cache[mesh_key]
 		batch.instance_count = groups[key].size()
-		for i in batch.instance_count: batch.set_instance_transform(i, groups[key][i])
+		var bounds := AABB()
+		for i in batch.instance_count:
+			batch.set_instance_transform(i, groups[key][i])
+			var part: AABB = groups[key][i] * AABB(Vector3.ONE * -0.5, Vector3.ONE)
+			bounds = part if i == 0 else bounds.merge(part)
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = batch
+		# A bracket reaches in from past its cell, so the box follows the parts.
+		instance.custom_aabb = bounds
+		instance.set_meta("post_cell", key[1])
 		instance.material_override = material
 		instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		instance.visibility_range_end = range_end

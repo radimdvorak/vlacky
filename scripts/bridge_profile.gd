@@ -213,10 +213,21 @@ static func ground_rail_span(span: Dictionary, levels: Array, length: float, clo
 			span[grounded_key(before)] = true
 
 
-## Whether a track end at `point` joins another track away from its ends (a
-## switch), where `other_offset` is the nearest point of that other track.
-static func joins_mid(other_offset: float, other_length: float, other_closed: bool) -> bool:
-	return other_closed or (other_offset > 4.0 and other_offset < other_length - 4.0)
+## A track end this close to another track runs into it.
+const JOIN_REACH := 2.0
+## How far around a track end to look for candidate tracks: farther than any
+## straight piece of a rail index strays from its curve.
+const JOIN_SEARCH := 16.0
+
+
+## Whether an open track end at `end` joins the track `curve` away from its ends
+## (a switch). Read from the curve itself, so the 3D build and the 2D posts agree
+## whatever pieces their own indexes cut the rails into.
+static func end_joins_mid(end: Vector2, curve: Curve2D, transform: Transform2D, closed: bool) -> bool:
+	var local := transform.affine_inverse() * end
+	var offset := curve.get_closest_offset(local)
+	if curve.sample_baked(offset).distance_to(local) > JOIN_REACH: return false
+	return closed or (offset > 4.0 and offset < curve.get_baked_length() - 4.0)
 
 
 ## Length of an engine shed: a ramp ends at its doors.

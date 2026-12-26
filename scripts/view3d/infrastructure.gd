@@ -317,16 +317,14 @@ func _index_mid_joins() -> void:
 		if track.closed: continue
 		for index in 2:
 			var p: Vector2 = sample(track.id, 0.0 if index == 0 else track.length()).origin
-			var seen := {}
-			for cell in _query_cells(Rect2(p, Vector2.ZERO).grow(2.0)):
+			var seen := {track.id: true}
+			for cell in _query_cells(Rect2(p, Vector2.ZERO).grow(BridgeProfile.JOIN_SEARCH)):
 				for id in _rail_buckets.get(cell, []):
-					if seen.has(id): continue
-					seen[id] = true
-					var segment: Dictionary = _rail_segments[id]
-					if int(segment.track_id) == int(track.id) or Geometry2D.get_closest_point_to_segment(p, segment.a, segment.b).distance_to(p) > 2: continue
-					var other = tracks[segment.track_id]
-					var offset: float = other.curve.get_closest_offset(other.transform.affine_inverse() * p)
-					if BridgeProfile.joins_mid(offset, other.length(), other.closed):
+					var other_id: int = _rail_segments[id].track_id
+					if seen.has(other_id): continue
+					seen[other_id] = true
+					var other = tracks[other_id]
+					if BridgeProfile.end_joins_mid(p, other.curve, other.transform, other.closed):
 						if not _mid_joins.has(track.id): _mid_joins[track.id] = [false, false]
 						_mid_joins[track.id][index] = true
 
@@ -1325,18 +1323,7 @@ func sync_gates(crossings: Array = []) -> void:
 
 
 func _index_road_levels() -> void:
-	for crossing in crossings:
-		var position: Vector2 = crossing.transform * crossing.road_origin
-		var rail: Vector2 = crossing.transform.x.normalized()
-		for id in road_curves.size():
-			var curve := road_curves[id]
-			var offset := curve.get_closest_offset(position)
-			var at := curve.sample_baked_with_rotation(offset)
-			if at.origin.distance_to(position) > 2: continue
-			var angle := maxf(0.15, absf(at.x.normalized().cross(rail)))
-			if not road_levels.has(id): road_levels[id] = []
-			# Clear the full railway footprint, including ties and rolling stock.
-			road_levels[id].append({"offset": offset, "half": 34.0 / angle})
+	road_levels = RoadLift.levels(crossings, road_curves)
 
 
 func road_guard_clear(id: int, offset: float) -> bool:

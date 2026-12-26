@@ -3609,6 +3609,13 @@ func _bridge_post_deck_signals() -> void:
 			var placed: Array = _world.world_state.traffic_light_marks.map(func(mark): return mark.position)
 			_check(_world._roads.signal_nodes.has(node) and placed == shown and _world.world_state.traffic_light_marks.all(func(mark): return mark.clear and mark.on_bridge),
 				"The tap places the signals exactly where the preview showed them")
+		var at: Vector2 = _world._roads.network.nodes[node].position
+		_tool(Action.SIGN_STOP)
+		await process_frame
+		_check(_world._roads.sign_spots().has(at) != blocked, "The sign tool lights a deck junction only where its signs fit (blocked: %s)" % blocked)
+		_tool(Action.SIGN_ERASE)
+		await process_frame
+		_check(_world._roads.sign_spots().has(at), "The sign eraser lights every junction")
 
 
 ## A pedestrian post stands on the road frame at its own offset on a bend,

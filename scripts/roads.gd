@@ -99,6 +99,10 @@ var signs: Array:
 var sign_nodes: Dictionary = {}
 ## Junctions that can take a sign are lit while the sign tool is chosen.
 var signs_shown := false
+## The sign eraser places nothing, so every junction keeps its spot with it.
+var sign_erasing := false
+## Unsigned junctions on a bridge with no room for signs: no spot is drawn there.
+var _sign_full: Dictionary = {}
 ## Why the last sign tap was refused: "" or "no_room".
 var sign_rejection := ""
 ## Above zero while a network or bridge rebuild is under way: the post marks are
@@ -279,15 +283,45 @@ func resolve_signs(commit := true) -> void:
 func rebuild_control_marks() -> void:
 	if _marks_held > 0: return
 	if sign_nodes.is_empty() and signal_nodes.is_empty() and model.road_sign_marks.is_empty() and model.traffic_light_marks.is_empty():
+		_recompute_sign_room()
 		_recompute_preview_marks()
 		return
 	var context := ControlPosts.context(world)
 	var laid := _lay_out(context, sign_nodes, signal_nodes, {"by_crossing": ped_signal_by_crossing})
 	model.road_sign_marks = laid.signs
 	model.traffic_light_marks = laid.signals
+	_recompute_sign_room(context)
 	_recompute_preview_marks(context)
 	queue_redraw()
 	refresh_signal_visuals()
+
+
+## Which sign tool is in the hand, if any.
+func set_sign_tool(shown: bool, erasing: bool) -> void:
+	if shown == signs_shown and erasing == sign_erasing: return
+	signs_shown = shown
+	sign_erasing = erasing
+	_recompute_sign_room()
+	queue_redraw()
+
+
+## Where the sign tool draws its spots.
+func sign_spots() -> PackedVector2Array:
+	var result := PackedVector2Array()
+	for node in network.nodes.size():
+		if network.nodes[node].ports.size() >= 3 and not _sign_full.has(node): result.append(network.nodes[node].position)
+	return result
+
+
+## The junctions whose first sign `apply_sign` would refuse with "no_room".
+func _recompute_sign_room(context = null) -> void:
+	_sign_full.clear()
+	if not signs_shown or sign_erasing or bridges.is_empty(): return
+	if context == null: context = ControlPosts.context(world)
+	for node in network.nodes.size():
+		if network.nodes[node].ports.size() < 3 or sign_nodes.has(node): continue
+		if not ControlPosts.deck_junction(context, network, node): continue
+		if not _proposal(node, false, context).room: _sign_full[node] = true
 
 
 ## The one placement pass for the signs and signals of the given junctions, in
@@ -1838,7 +1872,7 @@ func _draw_into() -> void:
 	Art.draw_roads(_canvas, network, bridges, world._season == "winter", road_art_cache())
 	if not model.road_forest_active.is_empty(): ForestRoad.draw(_canvas, model.road_forest_active, world._season == "winter")
 	if signs_shown:
-		for at in Signs.junctions(network): SignArt.draw_spot(_canvas, at)
+		for at in sign_spots(): SignArt.draw_spot(_canvas, at)
 	for mark in model.road_sign_marks: SignArt.draw_mark(_canvas, mark, world._season == "winter")
 	if not preview_valid:
 		for piece in preview:
