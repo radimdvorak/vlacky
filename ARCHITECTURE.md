@@ -118,7 +118,8 @@ stays parked with the doors open. Doors are session state;
 **Joyriders.** Only for a bus with `free_drive` does `StationHelpers` relax its
 boarding: after the real trips (`_trip_ready`), idle figures on the platform or
 within `PLATFORM_MARGIN` (14 units) of it take the free seats, also with a single
-stop or disconnected roads. A rider without `trip_to` carries the transient
+stop or disconnected roads. Whoever wishes for another bus stop may come along even
+when no road leads there; whoever waits for a train stays. A rider without `trip_to` carries the transient
 `boarded_stop` meta, so it stays aboard at that stop and gets off at any other
 one; it is never saved. A figure from beside the shelter becomes a child of the
 stop before it walks, so an interrupted walk or a save leaves it on the
@@ -129,7 +130,10 @@ platform. Buses driven by the traffic keep to real trips.
 a bus, warehouses for a truck, nothing for a car or on a bridge deck. `ready`
 means inside the stopping box (platform ±60 × ±34 and ±0.95 rad, a stop from
 the opposite direction ±48 × ±28, a ramp ±64 × ±38 either way round); a bus's
-own side beats a facing stop. `step` refreshes `active_bay_feature`/`active_bay_ready`,
+own side beats a facing stop, and a vehicle across the rails of a level crossing
+(`on_rails`) is never ready. `refresh_service`, called by `step` and by `Main` while
+paused, refreshes `active_bay_feature`/`active_bay_ready`, ends the service of a stop
+or ramp that was moved away or removed (then `service_road` is -1),
 from which the HUD draws the gold rim even while rolling, and on a change only
 publishes `WorldState.ServiceBay` (`service_bay_revision`). It is live state outside
 `WorldView.signature()`: `WorldView._sync_service_bay` moves one lazy, unshaded,
@@ -139,7 +143,7 @@ arrow above it in the same mesh, because the driven vehicle hides the lane ahead
 
 **Manual truck at a ramp.** Standing 0.45 s in the bay without pedals starts
 `StationHelpers.arrive_truck` once per arrival (`_warehouse_served_once`, forgotten
-beyond 80 units or in a new session). The Cargo button, in the Doors slot, emits
+beyond 80 units or in a new session; also set when the child drags a crate there). The Cargo button, in the Doors slot, emits
 `cargo_requested` → `Main.request_truck_cargo` and after a finished exchange asks for
 the other direction (`preferred_action`); a running one is left to finish. Any
 movement calls `cancel_vehicle_visit` (`cancel_bus_visit` is its alias): a sliding

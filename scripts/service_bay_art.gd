@@ -22,11 +22,14 @@ const BAND := 4.5
 const ARROW: Array[Vector2] = [Vector2(0, 40), Vector2(15, 56), Vector2(6.5, 56), Vector2(6.5, 72), Vector2(-6.5, 72), Vector2(-6.5, 56), Vector2(-15, 56)]
 const ARROW_RIM := 2.4
 
-static var _meshes: Dictionary = {}
+static var _shapes: Dictionary = {}  # By ready.
+static var _meshes: Dictionary = {}  # By ready and scale.
 
 
-## Triangles of the frame: `{points, colors}`, three entries per triangle.
+## Triangles of the frame: `{points, colors, indices}`, three entries per triangle.
+## Built once per state and shared: callers must not change the arrays.
 static func shape(ready: bool) -> Dictionary:
+	if _shapes.has(ready): return _shapes[ready]
 	var tint := READY if ready else APPROACH
 	var out := {"points": PackedVector2Array(), "colors": PackedColorArray()}
 	var inner := RIM_WIDTH * 2.0 + BAND
@@ -37,24 +40,26 @@ static func shape(ready: bool) -> Dictionary:
 	_strip(out, 0.0, RIM_WIDTH, Color(RIM, 0.85), Color(RIM, 0.85), ready)
 	_strip(out, RIM_WIDTH, RIM_WIDTH + BAND, tint, tint, ready)
 	_strip(out, RIM_WIDTH + BAND, inner, Color(RIM, 0.7), Color(RIM, 0.7), ready)
+	out.indices = PackedInt32Array(range(out.points.size()))
+	_shapes[ready] = out
 	return out
 
 
 static func draw(canvas: CanvasItem, bay: Transform2D, ready: bool) -> void:
 	var frame := shape(ready)
 	var points: PackedVector2Array = bay * (frame.points as PackedVector2Array)
-	var indices := PackedInt32Array(range(points.size()))
-	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), indices, points, frame.colors)
+	RenderingServer.canvas_item_add_triangle_array(canvas.get_canvas_item(), frame.indices, points, frame.colors)
 
 
 ## The same frame lying flat in 3D, with the arrow above an approached bay.
-## Built once per state; `scale` is metres per map unit.
+## Built once per state and `scale` (metres per map unit).
 static func mesh(ready: bool, scale: float) -> ArrayMesh:
-	if _meshes.has(ready): return _meshes[ready]
+	var key := Vector2(1.0 if ready else 0.0, scale)
+	if _meshes.has(key): return _meshes[key]
 	var frame := shape(ready)
 	var points := PackedVector3Array()
 	for p in frame.points: points.append(Vector3(p.x * scale, 0.0, p.y * scale))
-	var colors: PackedColorArray = frame.colors
+	var colors: PackedColorArray = frame.colors.duplicate()
 	if not ready:
 		var arrow := PackedVector2Array(ARROW)
 		# The rim first: one unlit, unsorted surface paints in this order.
@@ -77,7 +82,7 @@ static func mesh(ready: bool, scale: float) -> ArrayMesh:
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	material.render_priority = -1  # Vehicle shadows and other blends lie on top.
 	result.surface_set_material(0, material)
-	_meshes[ready] = result
+	_meshes[key] = result
 	return result
 
 

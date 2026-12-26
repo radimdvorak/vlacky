@@ -75,7 +75,7 @@ func near_platform(point: Vector2, margin: float) -> bool:
 
 ## The closest place on the platform, in the stop's own frame.
 func clamp_to_platform(local: Vector2) -> Vector2:
-	return local.clamp(BOUNDS.position, BOUNDS.end - Vector2.ONE)
+	return local.clamp(BOUNDS.position + Vector2.ONE, BOUNDS.end - Vector2.ONE)
 
 
 func _draw() -> void:

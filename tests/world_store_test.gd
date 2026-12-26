@@ -1269,6 +1269,23 @@ func _service_bay_saves() -> void:
 		_world._redo_last_action()
 		_check(_crates_whole(truck, ramp, 2) and _world._cargo.size() == people + 2, "Redo after %s keeps both crates" % round_name)
 		_check(truck.loading_holds == 0 and not truck.free_drive and truck.waiting_stop == null, "Undo and Redo release the truck (%s)" % round_name)
+	# History resets pending slides but keeps the visit: the crate goes back to its bed slot.
+	_drive_to_bay(truck, ramp)
+	if not truck.seats.all(func(seat): return seat.load_item != null):
+		_world.request_truck_cargo()
+		for i in 8:
+			_world._helpers._process(0.6)
+			TestSupport.advance_animations(self, 1.0)
+	_check(_world.request_truck_cargo(), "Cargo starts one more unloading")
+	for i in 12:
+		_world._helpers._process(0.2)
+		if _world._cargo.any(func(item): return item.is_moving()): break
+	TestSupport.advance_animations(self, 0.3)
+	_check(_world._cargo.any(func(item): return item.is_moving()), "A crate slides off the truck")
+	_world._helpers.reset_pending_visits()
+	_check(truck.seats.all(func(seat): return seat.load_item != null and seat.load_item.get_parent() == seat and seat.load_item.position == Vector2.ZERO) and not _world._cargo.any(func(item): return item.is_moving())
+		and truck.loading_holds == 0 and _world._helpers.vehicle_visit_active(truck), "Resetting pending visits returns a sliding crate to the bed")
+	_world.request_free_drive_stop()
 	# The lone stop: a ride without any destination.
 	var waiting: Array = stop.get_children().filter(func(child): return "character_kind" in child)
 	_drive_to_bay(bus, stop)

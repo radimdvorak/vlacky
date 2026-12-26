@@ -129,7 +129,7 @@ func near_platform(point: Vector2, margin: float) -> bool:
 
 ## The closest place on the platform, in the terminal's own frame.
 func clamp_to_platform(local: Vector2) -> Vector2:
-	return Art.STOP * (Art.STOP.affine_inverse() * local).clamp(PLATFORM.position, PLATFORM.end - Vector2.ONE)
+	return Art.STOP * (Art.STOP.affine_inverse() * local).clamp(PLATFORM.position + Vector2.ONE, PLATFORM.end - Vector2.ONE)
 
 
 func refresh() -> void: queue_redraw()

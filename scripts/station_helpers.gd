@@ -193,7 +193,7 @@ func reset_pending_visits() -> void:
 				if is_instance_valid(parent) and _visit_owns_parent(visit, parent):
 					item.place(parent, visit.boarding[item], false)
 			visit.boarding.clear()
-		if visit.has("unloading"): visit.unloading.clear()
+		if visit.has("unloading"): _return_unloading(visit)
 		if visit.has("seat_for"): visit.seat_for.clear()
 		if visit.has("reserved"): visit.reserved.clear()
 		if visit.has("walkers"): visit.walkers.clear()
@@ -255,16 +255,19 @@ func _finish(visit: Dictionary) -> void:
 
 
 ## Crates still sliding off a truck the child drives go back to their bed slots.
-## A slot taken meanwhile leaves the crate on the ramp place it was heading for.
+## When its slot is taken or the truck is going away, the crate stays on the ramp
+## place it was heading for.
 func _return_unloading(visit: Dictionary) -> void:
+	var truck_stays: bool = is_instance_valid(visit.train) and not visit.train.is_queued_for_deletion() and visit.train in world._cars
+	var ramp_stays: bool = is_instance_valid(visit.station) and not visit.station.is_queued_for_deletion()
 	for item in visit.unloading:
 		if not is_instance_valid(item) or not item.is_moving() or item == world._dragged_cargo: continue
 		if item.get_parent() != visit.station: continue
 		var seat = visit.unloading[item]
-		if is_instance_valid(seat) and seat.load_item == null and not (seat == world._drag_parent and world._dragged_cargo != null):
+		if truck_stays and is_instance_valid(seat) and not seat.is_queued_for_deletion() and seat.load_item == null and not (seat == world._drag_parent and world._dragged_cargo != null):
 			seat.load_item = item
 			item.place(seat, Vector2.ZERO, false)
-		else:
+		elif ramp_stays:
 			item.place(visit.station, item.saved_position(), false)
 	visit.unloading.clear()
 
@@ -379,8 +382,13 @@ func _gets_off(item: Node2D, train: Node2D, station: Node2D) -> bool:
 ## A figure on the platform that wishes to ride to a station this train serves.
 func _trip_ready(item, train: Node2D, station: Node2D) -> bool:
 	if not _is_character(item) or not is_instance_valid(item.trip_to) or item.trip_to == station: return false
-	if _is_bus(train): return item.trip_to.kind in FeatureKinds.BUS_STOPS and world._traffic.stops_connected(station, item.trip_to)
+	if _is_bus(train): return _is_bus_stop(item.trip_to) and world._traffic.stops_connected(station, item.trip_to)
 	return item.trip_to in train._stations
+
+
+## Train stations have no `kind`.
+func _is_bus_stop(place: Node2D) -> bool:
+	return "kind" in place and place.kind in FeatureKinds.BUS_STOPS
 
 
 ## Whether somebody arrives here or waits to ride, so a visit is worth starting.
@@ -395,12 +403,15 @@ func _has_trip_business(train: Node2D, station: Node2D) -> bool:
 
 
 ## Figures standing at the shelter who may come along for a ride: on the
-## platform or a few steps around it, idle and not on the way elsewhere.
+## platform or a few steps around it, idle and not on the way elsewhere. Whoever
+## wishes for another bus stop may come even without a road there; whoever waits
+## for a train, or is already where it wanted to be, stays.
 func _riders_around(stop: Node2D, visit_id := -1) -> Array:
 	return world._cargo.filter(func(item) -> bool:
 		if not _is_character(item) or not item.visible or item.is_moving() or item == world._dragged_cargo: return false
 		if item.get_parent() != stop and item.get_parent() != world._cargo_layer: return false
 		if not item.play_slot.is_empty() or not item.walk_goal.is_empty() or item.helper_visit == visit_id: return false
+		if is_instance_valid(item.trip_to) and (item.trip_to == stop or not _is_bus_stop(item.trip_to)): return false
 		return stop.near_platform(item.global_position, PLATFORM_MARGIN))
 
 
@@ -488,9 +499,6 @@ func _board(visit: Dictionary, item: Node2D, wagon: Node2D) -> void:
 		# From beside the shelter: the platform owns the walk from here on, and an
 		# interrupted one (or a save) leaves the figure standing on it.
 		if item.get_parent() != station: item.place(station, station.to_local(item.global_position), false)
-		if is_instance_valid(item.trip_to):
-			if item.has_meta(BOARDED_STOP): item.remove_meta(BOARDED_STOP)
-		else: item.set_meta(BOARDED_STOP, station)
 	if _is_bus(train): boarding[item] = station.clamp_to_platform(item.position) if manual else item.position
 	item.arrived = false
 	var target: Vector2 = station.to_local(wagon.global_position)
@@ -501,6 +509,8 @@ func _board(visit: Dictionary, item: Node2D, wagon: Node2D) -> void:
 		if is_instance_valid(train) and is_instance_valid(wagon) and wagon in _carriers(train) and wagon.load_item == null and item.global_position.distance_to(wagon.global_position) < (MANUAL_BOARD_REACH if manual else BOARD_REACH):
 			wagon.load_item = item
 			item.place(wagon, Vector2.ZERO)
+			if manual and not is_instance_valid(item.trip_to): item.set_meta(BOARDED_STOP, station)
+			elif item.has_meta(BOARDED_STOP): item.remove_meta(BOARDED_STOP)
 			if _is_bus(train) and train.free_drive: world._request_save()
 		else:
 			# The train has moved on: the figure stays on the platform.

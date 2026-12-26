@@ -147,10 +147,16 @@ func body_half_length() -> float:
 func can_board() -> bool:
 	if kind == RoadKind.TRUCK:
 		# In Free Drive only while it stands at a warehouse ramp.
-		if free_drive: return waiting_stop != null and speed == 0.0
+		if free_drive: return _served_by_driver()
 		return (stopped or world.simulation_paused or speed == 0.0) and not world._traffic.on_crossing(self)
-	if free_drive: return kind == "bus" and waiting_stop != null and speed == 0.0
+	if free_drive: return kind == "bus" and _served_by_driver()
 	return (turn.is_empty() or turn.get("terminal", false)) and (world.simulation_paused or stopped or dwell_remaining > 0 or speed < 0.01) and not world._traffic.on_crossing(self)
+
+
+## Standing at a stop or ramp in Free Drive, off the rails. The driven vehicle has
+## no road, so `RoadTraffic.on_crossing` cannot see it.
+func _served_by_driver() -> bool:
+	return is_instance_valid(waiting_stop) and speed == 0.0 and not world._free_drive.on_rails()
 
 
 func empty_seat_at(point: Vector2, radius: float, crate := false) -> Node2D:

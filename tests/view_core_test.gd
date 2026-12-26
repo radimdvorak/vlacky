@@ -1180,6 +1180,34 @@ func _service_bay_view_checks() -> void:
 	_world.request_free_drive_stop()
 	view.sync()
 	_check(view.geometry_builds == builds, "The live bay causes no static rebuild")
+	# A rebuild from another reason, with the bay shown and with it gone since.
+	var old_bay := stop.to_global(Vector2(0, -stop.SIDE))
+	_world.request_free_drive_start(vehicles.bus.get_instance_id())
+	vehicles.bus.position = old_bay
+	vehicles.bus.rotation = 0.0
+	drive.step(1.0 / 60.0)
+	view.sync()
+	await view.rebuild(state)
+	view.sync()
+	await process_frame
+	var pads := func() -> Array: return view.get_children().filter(func(child): return child is MeshInstance3D and child.mesh in [WorldView.ServiceBayArt.mesh(true, WorldView.SCALE), WorldView.ServiceBayArt.mesh(false, WorldView.SCALE)])
+	_check(is_instance_valid(view.service_bay_pad) and view.service_bay_pad.visible and pads.call() == [view.service_bay_pad], "A rebuild keeps exactly one shown bay")
+	await view.rebuild(state)
+	_world.request_free_drive_stop()
+	view.sync()
+	await process_frame
+	_check(pads.call().all(func(pad): return not pad.visible), "No bay stays behind when the drive ended during a rebuild")
+	_world.request_free_drive_start(vehicles.bus.get_instance_id())
+	vehicles.bus.position = old_bay
+	drive.step(1.0 / 60.0)
+	view.sync()
+	_check(is_instance_valid(view.service_bay_pad) and view.service_bay_pad.visible, "The next drive shows the bay again")
+	_world.request_free_drive_stop()
+	# The shared shape is cached: neither the arrow nor another scale may leak into it.
+	var art := WorldView.ServiceBayArt
+	var points: int = art.shape(false).points.size()
+	_check(points == art.shape(false).colors.size() and is_equal_approx(art.mesh(false, 1.0).get_aabb().size.x * WorldView.SCALE, art.mesh(false, WorldView.SCALE).get_aabb().size.x) and art.shape(false).points.size() == points,
+		"Bay meshes of two scales differ and leave the flat shape alone")
 	view.queue_free()
 	await process_frame
 

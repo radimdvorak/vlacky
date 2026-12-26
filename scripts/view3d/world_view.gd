@@ -736,6 +736,8 @@ func rebuild(state: State, cold := false) -> void:
 	_switches.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
+	if is_instance_valid(service_bay_pad): service_bay_pad.queue_free()
+	service_bay_pad = null
 	_synced_service_bay_revision = -1
 	_clear_crate_wishes()
 	_glint_arrays.clear()
@@ -2063,9 +2065,9 @@ func _sync_service_bay() -> void:
 	_synced_service_bay_revision = source.service_bay_revision
 	var bay := source.read_service_bay()
 	if bay == null:
-		if service_bay_pad != null: service_bay_pad.hide()
+		if is_instance_valid(service_bay_pad): service_bay_pad.hide()
 		return
-	if service_bay_pad == null:
+	if not is_instance_valid(service_bay_pad):
 		service_bay_pad = MeshInstance3D.new()
 		service_bay_pad.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(service_bay_pad)

@@ -1142,8 +1142,9 @@ func _process(delta: float) -> void:
 			else: _update_placement_preview(_placement_point)
 	# The toy car drives beside the AI traffic (which skips it while detached);
 	# a held finger is a busy pointer, so this never waits for traffic's loop.
-	if _free_drive != null and _free_drive.active and not simulation_paused:
-		_free_drive.step(minf(delta, 0.05))
+	if _free_drive != null and _free_drive.active:
+		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
+		else: _free_drive.refresh_service() # Building goes on while paused.
 	if _bay_glow_revision != world_state.service_bay_revision:
 		_bay_glow_revision = world_state.service_bay_revision
 		_bay_glow.queue_redraw()

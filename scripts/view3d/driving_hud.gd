@@ -579,6 +579,8 @@ func set_active(value: bool, for_drive = null) -> void:
 	_update_speedometer()
 	if not value:
 		cancel_all()
+		_door_button.hide()
+		_cargo_button.hide()
 	else:
 		_ensure_controls()
 		if tilt != null: tilt.reset_runtime_availability()
@@ -943,11 +945,11 @@ func step(delta: float) -> void:
 ## Whether the one contextual button above Brake is there: bus doors or truck
 ## cargo, never both and nothing for a car.
 func _vehicle_button_shown() -> bool:
-	return _door_button != null and (_door_button.visible or _cargo_button.visible)
+	return _door_button != null and _cargo_button != null and (_door_button.visible or _cargo_button.visible)
 
 
 func _sync_doors() -> void:
-	if not _vehicle_button_shown() or not is_instance_valid(drive.car): return
+	if not _vehicle_button_shown() or drive == null or not is_instance_valid(drive.car): return
 	var slow: bool = drive.can_serve(true)
 	if _cargo_button.visible: _cargo_button.show_state(slow and drive.active_bay_ready, drive.active_bay_ready)
 	else: _door_button.show_state(slow, drive.doors_open, drive.active_bay_ready)
@@ -1070,7 +1072,7 @@ func handle(event: InputEvent) -> bool:
 			claimed = true
 			if not canceled and door_rect.has_point(point):
 				if _cargo_button.visible: cargo_requested.emit()
-				else: doors_requested.emit()
+				elif _door_button.visible: doors_requested.emit()
 		elif pointer == _exit_pointer:
 			_exit_pointer = -2
 			claimed = true

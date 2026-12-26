@@ -14,10 +14,10 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
-	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -7287,6 +7287,208 @@ func _manual_bus_rides() -> void:
 	var own: bool = drive.platform() == stop
 	_place_driven(drive, facing.to_global(Vector2(0, -facing.SIDE)) + Vector2(0, 12), PI)
 	_check(facing.direction == -stop.direction and own and drive.platform() == facing, "Of two facing stops the bus serves the one on its side")
+	_world.request_free_drive_stop()
+
+
+## Who may board the child's bus: anybody without a goal or bound for another bus
+## stop, but nobody bound for a train station or for this very stop.
+func _manual_bus_destinations() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1100, 400)]), PackedVector2Array([Vector2(100, 900), Vector2(1100, 900)])])
+	_world._roads.prepare_network()
+	var stop := _placed_stop(Vector2(500, 450))
+	var other := _placed_stop(Vector2(700, 950))
+	var bus := _junction_car(0, 200.0, 1, "bus")
+	_world._traffic.adopt_network()
+	var station := Main.Station.new()
+	_world.add_child(station)
+	var to_train := _standing_person(stop, stop.SEATS[0])
+	var to_here := _standing_person(stop, stop.SEATS[1])
+	var across := _standing_person(stop, Vector2.ZERO)
+	_check(not _world._traffic.stops_connected(stop, other), "Fixture: no road joins the two stops")
+	_world.request_free_drive_start(bus.get_instance_id())
+	var drive = _world._free_drive
+	_place_driven(drive, stop.to_global(Vector2(0, -stop.SIDE)), 0.0)
+	_check(_world.request_bus_doors(), "The doors open for three different wishes")
+	# Set only now: opening refreshes the wishes and drops those without a road there.
+	to_train.trip_to = station
+	to_here.trip_to = stop
+	across.trip_to = other
+	_check(not _world._helpers._trip_ready(to_train, bus, stop), "A trip to a train station is no business for a bus")
+	_run_helpers()
+	_check(to_train.get_parent() == stop and to_train.trip_to == station and to_here.get_parent() == stop, "Figures bound for a train station or for this stop stay")
+	_check(across.get_parent() in bus.seats and across.trip_to == other and not across.has_meta("boarded_stop"), "A figure bound for a disconnected bus stop boards")
+	# Brake wins over Gas also with the doors open.
+	drive.gas_held = true
+	drive.brake_held = true
+	_fd_steps(drive, 30)
+	_check(drive.doors_open, "Gas together with the brake keeps the doors open")
+	drive.clear_inputs()
+	_world.request_bus_doors()
+	_place_driven(drive, other.to_global(Vector2(0, -other.SIDE)), 0.0)
+	_world.request_bus_doors()
+	_run_helpers()
+	_check(across.get_parent() == other and across.arrived and across.trip_to == null and bus.seats.all(func(seat): return seat.load_item == null), "It gets off at the stop it wished for")
+	# An interrupted walk leaves no trace of a ride.
+	across.arrived = false
+	_world.request_bus_doors()
+	_place_driven(drive, stop.to_global(Vector2(0, -stop.SIDE)), 0.0)
+	_world.request_bus_doors()
+	to_train.trip_to = station
+	for i in 12:
+		_world._helpers._process(0.2)
+		if to_here.is_moving(): break
+	Support.advance_animations(self, 0.2)
+	_check(to_here.is_moving(), "A figure without a goal sets off")
+	_world.request_free_drive_stop()
+	_check(to_here.get_parent() == stop and not to_here.is_moving() and not to_here.has_meta("boarded_stop"), "An interrupted boarding leaves no place of boarding behind")
+	# The edges of a platform survive the way there and back at any rotation.
+	for angle in [0.0, 0.4, 1.9, -2.6]:
+		stop.rotation = angle
+		for corner in [Vector2(-999, -999), Vector2(999, -999), Vector2(999, 999), Vector2(-999, 999)]:
+			_check(stop.platform_hit_test(stop.to_global(stop.clamp_to_platform(corner))), "A clamped figure stands on the platform at %.1f rad" % angle)
+
+
+## Moving or removing the stop or warehouse under a waiting vehicle.
+func _service_bay_edits() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)])])
+	_world._roads.prepare_network()
+	var stop := _placed_stop(Vector2(500, 450))
+	var ramp := _stocked_ramp(Vector2(900, 450))
+	var bus := _junction_car(0, 200.0, 1, "bus")
+	var truck := _junction_car(0, 300.0, 1, Main.RoadKind.TRUCK)
+	_world._traffic.adopt_network()
+	for spot in stop.SEATS: _standing_person(stop, spot)
+	var drive = _world._free_drive
+	var state = _world.world_state
+	for paused in [false, true]:
+		for vehicle in [bus, truck]:
+			var place: Node2D = stop if vehicle == bus else ramp
+			var label := "%s, paused %s" % [vehicle.kind, paused]
+			var update := func() -> void:
+				if paused: _world._process(1.0 / 60.0)
+				else: drive.step(1.0 / 60.0)
+			_world.request_free_drive_start(vehicle.get_instance_id())
+			_place_driven(drive, place.to_global(Vector2(0, -place.SIDE)), 0.0)
+			_fd_steps(drive, 2)
+			if vehicle == bus: _check(_world.request_bus_doors(), "The bus opens (%s)" % label)
+			_check(vehicle.can_board() and vehicle.waiting_stop == place, "Fixture: standing in the bay (%s)" % label)
+			_world.simulation_paused = paused
+			var revision: int = state.service_bay_revision
+			for i in 5: update.call()
+			_check(state.service_bay_revision == revision, "An unchanged bay is not published again (%s)" % label)
+			# A small move keeps the vehicle inside: the glow follows.
+			place.position.x += 20.0
+			place.dock_offset += 20.0
+			update.call()
+			var glow = state.read_service_bay()
+			_check(state.service_bay_revision == revision + 1 and glow != null and glow.transform.origin.is_equal_approx(place.to_global(Vector2(0, -place.SIDE))) and is_equal_approx(glow.road_offset, place.dock_offset),
+				"The glow follows a moved bay (%s)" % label)
+			_check(vehicle.waiting_stop == place, "A small move keeps the vehicle there (%s)" % label)
+			_world._features.erase(place)
+			update.call()
+			_check(state.read_service_bay() == null and drive.active_bay_feature == null and not drive.active_bay_ready, "A removed bay stops glowing (%s)" % label)
+			_check(vehicle.waiting_stop == null and not vehicle.can_board() and not _world._helpers.vehicle_visit_active(vehicle) and (vehicle != bus or drive.service_road == -1), "Nothing is served at a removed bay (%s)" % label)
+			_world.simulation_paused = false
+			_world._features.append(place)
+			place.position.x -= 20.0
+			place.dock_offset -= 20.0
+			_world.request_free_drive_stop()
+
+
+func _stocked_ramp(at: Vector2) -> Node2D:
+	var ramp := Main.Warehouse.new()
+	ramp.world = _world
+	_world.add_child(ramp)
+	_check(ramp.place_near(at), "Fixture places a warehouse at %s" % at)
+	_world._features.append(ramp)
+	for i in 2:
+		var crate := Main.Cargo.new()
+		ramp.add_child(crate)
+		crate.place(ramp, ramp.SLOTS[i], false)
+		_world._cargo.append(crate)
+	return ramp
+
+
+## What keeps a truck's exchange from starting, and a crate from getting lost.
+func _manual_truck_guards() -> void:
+	# A ramp right behind a level crossing: standing across the rails serves nothing.
+	var fixture: Dictionary = await _connected_rail_world()
+	_world.request_free_drive_stop()
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	var ramp := _stocked_ramp(Vector2(640, 254))
+	var truck := _junction_car(0, 40.0, 1, Main.RoadKind.TRUCK)
+	_world._traffic.adopt_network()
+	var drive = _world._free_drive
+	var helpers = _world._helpers
+	_world.request_free_drive_start(truck.get_instance_id())
+	var bay := ramp.to_global(Vector2(0, -ramp.SIDE))
+	var on_rails := Vector2(bay.x, bay.y - 62.0)
+	_place_driven(drive, on_rails, PI * 0.5)
+	_check(not drive.obstacles.pose_clear(on_rails, PI * 0.5, null, drive.obstacles.crossing_rails, true) and drive._bay_fit(ramp) < INF, "Fixture: inside the bay but across the rails")
+	_fd_steps(drive, 60)
+	_check(drive.active_bay_feature == ramp and not drive.active_bay_ready and helpers._visits.is_empty() and not truck.can_board() and not _world.request_truck_cargo(), "A truck across the rails exchanges nothing")
+	truck.waiting_stop = ramp
+	_check(not truck.can_board(), "Nor does it take crates by hand there")
+	truck.waiting_stop = null
+	_place_driven(drive, bay, PI * 0.5)
+	_fd_steps(drive, 1)
+	_check(drive.active_bay_ready and _world.request_truck_cargo(), "Clear of the rails the same ramp works")
+	_run_helpers()
+	_check(_bed_crates(truck) == 2, "Both crates are loaded beside the crossing")
+	# The truck is deleted while a crate slides off it.
+	_check(_world.request_truck_cargo(), "Unloading starts")
+	for i in 12:
+		helpers._process(0.2)
+		if _world._cargo.any(func(item): return item.is_moving()): break
+	var sliding: Node2D = _world._cargo.filter(func(item): return item.is_moving())[0]
+	_world._cars.erase(truck)
+	for seat in truck.seats: _world._cargo.erase(seat.load_item)
+	truck.queue_free()
+	helpers.cancel_vehicle_visit(truck)
+	_check(sliding.get_parent() == ramp and not sliding.is_moving() and ramp.SLOTS.any(func(slot): return slot.distance_to(sliding.position) < 0.1), "A crate sliding off a deleted truck stays on the ramp")
+	drive.stop()
+	await process_frame
+	_check(is_instance_valid(sliding), "The crate outlives the deleted truck")
+	# Nothing to move: the tap leaves a creeping truck alone.
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)])])
+	_world._roads.prepare_network()
+	ramp = _stocked_ramp(Vector2(600, 450))
+	truck = _junction_car(0, 200.0, 1, Main.RoadKind.TRUCK)
+	_world._traffic.adopt_network()
+	drive = _world._free_drive
+	helpers = _world._helpers
+	_world.request_free_drive_start(truck.get_instance_id())
+	bay = ramp.to_global(Vector2(0, -ramp.SIDE))
+	var crates: Array = _world._cargo.filter(func(item): return item.get_parent() == ramp)
+	for crate in crates: ramp.remove_child(crate)
+	_place_driven(drive, bay, 0.0)
+	drive.drive_speed = 12.0
+	truck.speed = 12.0
+	_check(not _world.request_truck_cargo() and drive.drive_speed == 12.0 and truck.waiting_stop == null and drive._warehouse_served_once == null, "With no crate anywhere Cargo does not stop the truck")
+	for crate in crates: ramp.add_child(crate)
+	drive.reverse_held = true
+	_check(not _world.request_truck_cargo(), "Cargo waits for a released reverse")
+	drive.reverse_held = false
+	# Crates moved by hand are not followed by an automatic exchange.
+	_place_driven(drive, bay, 0.0)
+	truck.speed = 0.0
+	_fd_steps(drive, 2)
+	_world._dragged_cargo = crates[0]
+	_fd_steps(drive, 2)
+	_world._dragged_cargo = null
+	_fd_steps(drive, 90)
+	_check(helpers._visits.is_empty(), "After a crate was moved by hand the truck waits for Cargo")
+	_check(_world.request_truck_cargo() and helpers._visits.size() == 1, "Cargo still starts it")
 	_world.request_free_drive_stop()
 
 

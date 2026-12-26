@@ -84,6 +84,8 @@ var active_bay_feature: Node2D
 var active_bay_ready := false
 var _gas_while_doors_open := 0.0
 var _close_when_boarded := false
+## The doors were opened at a platform, which `car.waiting_stop` still has to be.
+var _at_platform := false
 ## Truck at a ramp: how long it has stood, the ramp already served since
 ## arriving there, and the direction of the last exchange at it.
 var _cargo_still := 0.0
@@ -129,7 +131,8 @@ func start(for_car: Node2D) -> bool:
 	crossings.long_body = long_body
 	service_road = car.road
 	if long_body:
-		world._helpers.cancel_bus_visit(car)
+		world._helpers.cancel_vehicle_visit(car)
+		car.waiting_stop = null
 		car.last_stop = null
 	_reset_service()
 	saved_state = {"road": for_car.road, "offset": for_car.offset, "direction": for_car.direction, "position": for_car.position, "rotation": for_car.rotation}
@@ -286,7 +289,7 @@ func step(delta: float) -> void:
 	delta = minf(delta, MAX_STEP)
 	var from := car.position
 	_drive(delta)
-	_refresh_bay()
+	refresh_service()
 	if car.kind == RoadKind.TRUCK: _step_cargo(delta, car.position != from)
 
 
@@ -600,6 +603,7 @@ func _nearby_clear(origin: Vector2, for_car: Node2D, first: int, last: int, spac
 ## Forgets everything about bays and exchanges of the previous session.
 func _reset_service() -> void:
 	_show_bay(null, false)
+	_at_platform = false
 	_gas_while_doors_open = 0.0
 	_close_when_boarded = false
 	_cargo_still = 0.0
@@ -661,12 +665,48 @@ func nearby_service_bay() -> Dictionary:
 		if distance < nearest:
 			nearest = distance
 			result.feature = feature
+	# Nobody boards or loads across the rails of a level crossing.
+	if result.ready and on_rails(): result.ready = false
 	return result
 
 
+## Whether the driven vehicle stands over the rails of a level crossing.
+func on_rails() -> bool:
+	if not active or not is_instance_valid(car): return false
+	return obstacles.crossing_rails.any(func(rail): return Obstacles.depth_in(rail, car.position, car.rotation, long_body) > 0.0)
+
+
+## The bay and the stop being served, checked after every step and, because the
+## child may move or remove either of them then, also while the game is paused.
+func refresh_service() -> void:
+	if not active or not is_instance_valid(car): return
+	_refresh_bay()
+	if _at_platform:
+		var stop = car.waiting_stop
+		if is_instance_valid(stop) and stop in world._features and _serves(stop) and _bay_fit(stop) < INF: return
+		_at_platform = false
+		world._helpers.cancel_vehicle_visit(car)
+		car.waiting_stop = null
+		service_road = -1
+	elif car.kind == RoadKind.TRUCK and car.waiting_stop != null and not (active_bay_ready and car.waiting_stop == active_bay_feature):
+		_leave_ramp()
+
+
+## Published on a change only, including a bay that was moved.
 func _refresh_bay() -> void:
 	var bay := nearby_service_bay()
-	if bay.feature != active_bay_feature or bay.ready != active_bay_ready: _show_bay(bay.feature, bay.ready)
+	var feature: Node2D = bay.feature
+	var glow: WorldState.ServiceBay = world.world_state.read_service_bay()
+	if feature == null:
+		if glow == null and active_bay_feature == null: return
+	elif glow != null and feature == active_bay_feature and glow.ready == bay.ready \
+			and glow.transform == bay_pose(feature) and glow.road == _bay_road(feature) and (glow.road < 0 or glow.road_offset == feature.dock_offset): return
+	_show_bay(feature, bay.ready)
+
+
+## A terminal's bay lies beyond the end of its road, on level ground.
+static func _bay_road(feature: Node2D) -> int:
+	return -1 if feature.kind == "bus_terminal" else feature.road
 
 
 ## Remembers the bay and hands its glow to the views.
@@ -678,10 +718,8 @@ func _show_bay(feature: Node2D, ready: bool) -> void:
 	if feature != null:
 		glow = WorldState.ServiceBay.new()
 		glow.transform = bay_pose(feature)
-		# A terminal's bay lies beyond the end of its road, on level ground.
-		if feature.kind != "bus_terminal":
-			glow.road = feature.road
-			glow.road_offset = feature.dock_offset
+		glow.road = _bay_road(feature)
+		if glow.road >= 0: glow.road_offset = feature.dock_offset
 		glow.ready = ready
 	world.world_state.publish_service_bay(glow)
 
@@ -729,7 +767,8 @@ func toggle_doors() -> bool:
 	_snap_stop()
 	_show_doors(true)
 	car.waiting_stop = platform()
-	if car.waiting_stop != null:
+	_at_platform = car.waiting_stop != null
+	if _at_platform:
 		service_road = car.waiting_stop.road
 		car.last_stop = car.waiting_stop
 		car.since_stop = 0.0
@@ -739,9 +778,9 @@ func toggle_doors() -> bool:
 
 
 ## Gas with the doors open means "drive on": they shut by themselves, after
-## whoever is on the way has finished walking.
+## whoever is on the way has finished walking. Brake wins over Gas here too.
 func _gas_shuts_doors(delta: float) -> bool:
-	if not gas_held:
+	if not gas_held or brake_held or reverse_held:
 		_gas_while_doors_open = 0.0
 		_close_when_boarded = false
 		return false
@@ -758,8 +797,9 @@ func leaving_platform(vehicle: Node2D) -> bool:
 
 
 func _close_doors() -> void:
-	world._helpers.cancel_bus_visit(car)
+	world._helpers.cancel_vehicle_visit(car)
 	car.waiting_stop = null
+	_at_platform = false
 	_gas_while_doors_open = 0.0
 	_close_when_boarded = false
 	_show_doors(false)
@@ -772,24 +812,25 @@ func _show_doors(open: bool) -> void:
 
 
 ## Cargo button: starts an exchange at the ramp. After a finished one it goes the
-## other way (load, then unload); a running one is left to finish.
+## other way (load, then unload); a running one is left to finish. With nothing to
+## move, a creeping truck just rolls on.
 func trigger_truck_cargo() -> bool:
-	if gas_held or world._helpers.vehicle_visit_active(car): return false
 	var here := warehouse(true)
-	if here == null: return false
+	if here == null or gas_held or reverse_held or world._helpers.vehicle_visit_active(car): return false
+	if not _start_cargo(here, "unload" if _cargo_last_action == "load" else "load" if _cargo_last_action == "unload" else ""): return false
 	_snap_stop()
-	return _start_cargo(here, "unload" if _cargo_last_action == "load" else "load" if _cargo_last_action == "unload" else "")
+	return true
 
 
 func _start_cargo(ramp: Node2D, preferred: String) -> bool:
-	car.waiting_stop = ramp
-	car.last_stop = ramp
-	car.since_stop = 0.0
-	_warehouse_served_once = ramp
 	var action: String = world._helpers.arrive_truck(car, ramp, preferred)
 	# Nothing to move that way: the other direction may still make sense.
 	if action.is_empty() and not preferred.is_empty(): action = world._helpers.arrive_truck(car, ramp)
 	if action.is_empty(): return false
+	car.waiting_stop = ramp
+	car.last_stop = ramp
+	car.since_stop = 0.0
+	_warehouse_served_once = ramp
 	_cargo_last_action = action
 	return true
 
@@ -805,12 +846,14 @@ func _step_cargo(delta: float, moved: bool) -> void:
 	if here != car.waiting_stop: _leave_ramp()
 	if here == null: return
 	car.waiting_stop = here
+	# Whoever moves the crates by hand does not want them moved back.
+	if world._dragged_cargo != null: _warehouse_served_once = here
 	if gas_held or brake_held or reverse_held or world._dragged_cargo != null:
 		_cargo_still = 0.0
 		return
 	_cargo_still += delta
 	if _cargo_still >= CARGO_AUTO_SECONDS and _warehouse_served_once != here and not world._helpers.vehicle_visit_active(car):
-		_start_cargo(here, "")
+		if not _start_cargo(here, ""): _cargo_still = 0.0 # Nothing to move yet; look again later.
 
 
 func _leave_ramp() -> void:
