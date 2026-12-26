@@ -2342,9 +2342,53 @@ func _descending_road_checks() -> void:
 	infra.road_supports[0].append({"offset": 6.0, "height": 0.5, "ramp": 70.0})
 	var held: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
 	_check(is_equal_approx(held, 55.0), "A road held at the crown height leaves the foot full (%.2f)" % held)
+	_two_crossing_dip_checks()
 	var no_steps: Array[bool] = []
 	var single: PackedFloat32Array = infra._embankment_feet(Callable(), PackedFloat32Array([0.5]), no_steps, false, 1, 28.0, 45.0)
 	_check(single.size() == 1 and is_equal_approx(single[0], 45.0), "A road with a single height sample has no slope to narrow")
+
+
+## Crossings on opposite sides of a piece: one eases the junction lift, falling
+## along it, the other the deck, rising. The road is high at both ends and dips
+## where the two meet. Also two cuts too close to read between.
+func _two_crossing_dip_checks() -> void:
+	var infra = Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(0, 0))
+	curve.add_point(Vector2(400, 0))
+	infra.road_curves.append(curve)
+	# The indexed piece runs across the ramp, road offsets 100..124 at 50..74.
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 24.0, "a": Vector2(0, 50), "b": Vector2(0, 74)}])
+	infra._road_buckets = {Vector2i(0, 0): [0]}
+	infra.road_spans[0] = [{"center": 112.0, "half": 40.0, "height": 0.5, "ramp": 70.0}]
+	infra.road_supports[0] = [{"offset": 112.0, "height": 0.5, "ramp": 100000.0}]
+	infra.road_levels[0] = [{"offset": 50.0, "half": 34.0}, {"offset": 170.0, "half": 34.0}]
+	infra._road_lengths = PackedFloat32Array([400.0])
+	infra._road_closed_flags.assign([false])
+	infra._road_calc[0] = [
+		{"offset": 50.0, "half": 34.0, "nearest": 0.0, "deck_edge": 104.0, "covered": false, "support_radius": 0.0},
+		{"offset": 170.0, "half": 34.0, "nearest": INF, "deck_edge": INF, "covered": false, "support_radius": 70.0}]
+	infra._road_calc_ready = true
+	var lowest := INF
+	for i in 241: lowest = minf(lowest, infra.road_height(0, 100.0 + i * 0.1))
+	_check(infra.road_height(0, 100.0) > 0.25 and infra.road_height(0, 124.0) > 0.25 and lowest < 0.17,
+		"The two crossings leave a dip between the ends of the piece (lowest %.3f)" % lowest)
+	# Below 0.2 from 5.7 units along, at 55.7 across the ramp.
+	var dipped: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.22)
+	_check(dipped <= 26.75 and dipped > 26.2, "An embankment tucks before a dip between two level crossings (%.2f)" % dipped)
+	# Two loop decks whose opposite points are 0.001 apart, 10 units along.
+	var square := Curve2D.new()
+	for p in [Vector2(0, 0), Vector2(100, 0), Vector2(100, 100), Vector2(0, 100), Vector2(0, 0)]: square.add_point(p)
+	infra.road_curves.assign([square])
+	infra.road_levels.clear()
+	infra._road_calc.clear()
+	infra._road_closed_flags.assign([true])
+	infra.road_supports.clear()
+	infra.road_spans[0] = [{"center": 310.0, "half": 200.0, "height": 0.5, "ramp": 70.0},
+		{"center": 310.001, "half": 200.0, "height": 0.5, "ramp": 70.0}]
+	var sliver: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(infra._profile_cuts(0, 100.0, 124.0).size() == 4 and absf(sliver - 31.0) < 0.01,
+		"A sliver between two cuts is counted low without reading past it (%.2f)" % sliver)
 
 
 func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:

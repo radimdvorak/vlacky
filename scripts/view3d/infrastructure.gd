@@ -1166,46 +1166,71 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 		var cuts := _profile_cuts(road, float(segment.offset), float(segment.offset) + float(segment.length))
 		var best := inverse_lerp(top_width, default_foot, reach)
 		for i in cuts.size() - 1:
-			# Read just inside the piece: a loop's profile may jump at a cut.
-			best = _low_part_hit(segment, cuts[i], cuts[i + 1], road_height(road, cuts[i] + 0.001),
-				road_height(road, cuts[i + 1] - 0.001), limit, from, to, best)
+			# Read just inside the piece: the profile may step at a cut. A sliver
+			# too thin for that is not read at all and counts as low.
+			var h0 := -INF
+			var h1 := -INF
+			if cuts[i + 1] - cuts[i] > EMBANKMENT_LOW_PIECE:
+				h0 = road_height(road, cuts[i] + 0.001)
+				h1 = road_height(road, cuts[i + 1] - 0.001)
+			best = _low_part_hit(segment, cuts[i], cuts[i + 1], h0, h1, limit, from, to, best)
 		reach = lerpf(top_width, default_foot, best)
 	return maxf(reach, wall)
 
 
 ## The offsets from `start` to `end` with every point between where the road
-## profile turns sharply: level crossings, and opposite each deck of a loop,
+## profile may step: where a level crossing with no room left for easing drops
+## the deck or the junction lift to zero, and opposite each deck of a loop,
 ## where the deck's two ramps meet and may differ.
 func _profile_cuts(id: int, start: float, end: float) -> Array[float]:
+	var closed := _road_closed(id)
+	var length := road_curves[id].get_baked_length()
+	var points: Array[float] = []
+	for crossing in _road_calc.get(id, []):
+		if crossing.covered: continue
+		var steps: Array[float] = []
+		if crossing.support_radius <= 0.0: steps.append(float(crossing.nearest))
+		if is_finite(crossing.deck_edge) and crossing.deck_edge <= crossing.half: steps.append(float(crossing.deck_edge))
+		for reach in steps:
+			for at in [crossing.offset - reach, crossing.offset + reach]:
+				points.append(fposmod(at, length) if closed else at)
+	if closed:
+		for span in road_spans.get(id, []): points.append(fposmod(float(span.center) + length * 0.5, length))
 	var cuts: Array[float] = [start, end]
-	for level in road_levels.get(id, []):
-		if level.offset > start and level.offset < end: cuts.append(float(level.offset))
-	if _road_closed(id):
-		var length := road_curves[id].get_baked_length()
-		for span in road_spans.get(id, []):
-			var opposite := fposmod(float(span.center) + length * 0.5, length)
-			if opposite > start and opposite < end: cuts.append(opposite)
+	for at in points:
+		if at > start and at < end: cuts.append(at)
 	cuts.sort()
 	return cuts
 
 
-## The steepest slope of road_height() between two neighbouring cuts, level
-## crossings aside: a smoothstep ramp changes by at most 1.5 x height / ramp
-## length. Only the ramps that reach into the stretch count.
+## A bound on how fast road_height() changes between two neighbouring cuts. The
+## height is the larger of the eased deck and the eased junction lift, so the
+## steeper of the two bounds it. Each is a ramp S, at most `peak` high and
+## sloping at most 1.5 x height / ramp length, times crossing easings E within
+## 0..1, each sloping at most 1.5 / its radius, and
+## |(S E1 E2)'| <= |S'| + peak (|E1'| + |E2'|).
+## Only the ramps and easings that reach into the stretch count.
 func _road_slope(id: int, start: float, end: float) -> float:
-	var steepest := 0.0
+	# Without the built crossing records nothing about their easing is known.
+	if not _road_calc_ready and not road_levels.get(id, []).is_empty(): return INF
 	var closed := _road_closed(id)
 	var length := road_curves[id].get_baked_length()
 	var middle := (start + end) * 0.5
 	var spread := (end - start) * 0.5
+	var lift := 0.0
+	var lift_peak := 0.0
 	for support in road_supports.get(id, []):
 		var ramp := float(support.get("ramp", ROAD_RAMP))
+		lift_peak = maxf(lift_peak, float(support.height))
 		if _distance(middle, support.offset, length, closed) - spread < ramp:
-			steepest = maxf(steepest, float(support.height) / ramp)
+			lift = maxf(lift, 1.5 * float(support.height) / ramp)
+	var deck := 0.0
+	var deck_peak := 0.0
 	for span in road_spans.get(id, []):
 		var half := float(span.half)
 		var delta := middle - float(span.center)
 		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		deck_peak = maxf(deck_peak, float(span.height))
 		for before in [true, false]:
 			# How far the stretch reaches from the deck centre toward this side.
 			var toward := -delta if before else delta
@@ -1214,8 +1239,20 @@ func _road_slope(id: int, start: float, end: float) -> float:
 				if BridgeProfile.flat_end(span, before, length, closed): continue
 				ramp = maxf(1.0, minf(ramp, BridgeProfile.end_room(span, before, length, closed)))
 			if toward + spread > half and toward - spread < half + ramp:
-				steepest = maxf(steepest, float(span.height) / ramp)
-	return 1.5 * steepest
+				deck = maxf(deck, 1.5 * float(span.height) / ramp)
+	for crossing in _road_calc.get(id, []):
+		if crossing.covered: continue
+		var half: float = crossing.half
+		var distance := _distance(middle, crossing.offset, length, closed)
+		var radius: float = crossing.support_radius
+		if radius > 0.0 and distance + spread > half and distance - spread < half + radius:
+			lift += lift_peak * 1.5 / radius
+		# No room for easing is a step, which _profile_cuts() cuts at.
+		if not is_finite(crossing.deck_edge) or crossing.deck_edge <= half: continue
+		radius = minf(ROAD_RAMP, float(crossing.deck_edge) - half)
+		if distance + spread > half and distance - spread < half + radius:
+			deck += deck_peak * 1.5 / radius
+	return maxf(lift, deck)
 
 
 ## `best` (a fraction of from..to) lowered to where the part of a road piece
@@ -1224,7 +1261,6 @@ func _road_slope(id: int, start: float, end: float) -> float:
 ## A piece is left out only when it cannot come closer than `best`, or when
 ## falling at its steepest slope over its whole length from the lower end stays
 ## at or above `limit`. Otherwise it is halved; a short rest counts as low.
-## (The crossing easing only rises away from its point, so it keeps this bound.)
 func _low_part_hit(segment: Dictionary, start: float, end: float, h0: float, h1: float,
 		limit: float, from: Vector2, to: Vector2, best: float) -> float:
 	var a: Vector2 = segment.a.lerp(segment.b, (start - segment.offset) / segment.length)
