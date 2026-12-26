@@ -46,6 +46,14 @@ class _StraightInfra extends Infrastructure:
 		return 0.5
 
 
+## The straight ramp beside a ground road: road `low_road` lies at height 0.
+class _BesideInfra extends _StraightInfra:
+	var low_road := 0
+
+	func road_height(id: int, offset: float) -> float:
+		return 0.0 if id == low_road else 0.5
+
+
 ## Curved track (arc of radius 600 map units) for the tunnel lining diagonal check.
 class _CurvedInfra extends Infrastructure:
 	func sample(id: int, offset: float) -> Transform2D:
@@ -186,6 +194,7 @@ func _run() -> void:
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
 	_winding_checks()
+	_road_visibility_checks()
 	_group_end()
 	_group_begin("_service_bay_view_checks")
 	await _service_bay_view_checks()
@@ -2188,6 +2197,96 @@ func _wind_open_hint_ok(verts: PackedVector3Array, hint: Vector3) -> bool:
 			if g.dot((a + b + c) / 3.0 - hint) <= 0.0:
 				return false
 	return any
+
+
+## Embankment triangles beside the straight ramp along +X: the rail on track 7,
+## or road 0, with `lower` ground roads indexed around it.
+func _embankment_beside(root: Node3D, rail: bool, lower: Array) -> Array:
+	var view = WorldView.new()
+	root.add_child(view)
+	var infra = _BesideInfra.new()
+	infra.view = view
+	infra.geometry = _StubGeom.new()
+	var paths: Array = []
+	if rail: infra.tracks = {7: _FakeTrack.new()}
+	else: paths.append(PackedVector2Array([Vector2(0, 0), Vector2(240, 0)]))
+	infra.low_road = paths.size()
+	paths.append_array(lower)
+	for path in paths:
+		var curve := Curve2D.new()
+		for p in path: curve.add_point(p)
+		infra.road_curves.append(curve)
+	var found := Infrastructure.RoadLift.index(paths)
+	infra._road_segments.assign(found.segments)
+	infra._road_buckets = found.buckets
+	infra._embankments()
+	return [view._surface_vertices.duplicate(), view._surface_normals.duplicate()]
+
+
+## Extents across the ramp, in map units, of the slope feet (the lowest vertices)
+## whose x lies in [from, to].
+func _foot_range(verts: PackedVector3Array, from: float, to: float) -> Vector2:
+	var result := Vector2(INF, -INF)
+	for v in verts:
+		if v.y > -0.015 or v.x / WorldView.SCALE < from - 0.01 or v.x / WorldView.SCALE > to + 0.01: continue
+		result.x = minf(result.x, v.z / WorldView.SCALE)
+		result.y = maxf(result.y, v.z / WorldView.SCALE)
+	return result
+
+
+## Earth slopes stop before a lower road, and bridge decks hide no shoulder.
+func _road_visibility_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for rail in [true, false]:
+		var label := "Rail" if rail else "Road"
+		var top := 22.0 if rail else 28.0
+		var foot := 55.0 if rail else 45.0
+		var open: Array = _embankment_beside(root, rail, [])
+		var open_feet := _foot_range(open[0], 0, 240)
+		_check(absf(open_feet.x + foot) < 0.01 and absf(open_feet.y - foot) < 0.01, "%s embankment keeps its full foot in open terrain" % label)
+		var road_at := top + 38.0
+		var beside: Array = _embankment_beside(root, rail, [PackedVector2Array([Vector2(-150, road_at), Vector2(390, road_at)])])
+		var reach := -INF
+		for v in beside[0]: reach = maxf(reach, v.z / WorldView.SCALE)
+		var feet := _foot_range(beside[0], 0, 240)
+		_check(absf(feet.x + foot) < 0.01 and absf(feet.y - (road_at - 29.0)) < 0.01 and reach <= road_at - 28.0,
+			"%s embankment tucks beside a parallel lower road on that side only (%s)" % [label, feet])
+		var across: Array = _embankment_beside(root, rail, [PackedVector2Array([Vector2(120, -200), Vector2(120, 200)])])
+		var under := _foot_range(across[0], 92, 148)
+		var away := _foot_range(across[0], 0, 48)
+		_check(absf(under.x + top + 2.0) < 0.01 and absf(under.y - top - 2.0) < 0.01 and absf(away.y - foot) < 0.01,
+			"%s embankment turns into a wall over a road passing underneath (%s)" % [label, under])
+		for built in [beside, across]:
+			_check(_wind_axis_ok(built[0], Vector3.UP) and _wind_norm_axis_ok(built[0], built[1], Vector3.UP) and _wind_dot_ok(built[0], built[1]), "%s embankment narrowed beside a road still faces up and out" % label)
+	var view = WorldView.new()
+	root.add_child(view)
+	view.options.road_style = 1
+	var path := PackedVector2Array()
+	for i in 11: path.append(Vector2(i * 10, 0))
+	var shoulder := _shoulder_vertices(view, path, PackedFloat32Array([0, 0, 0, 0.2, 0.35, 0.35, 0.35, 0.2, 0, 0, 0]))
+	var hidden := 0
+	var grounded := {}
+	for v in shoulder:
+		var x: float = v.x / WorldView.SCALE
+		if x > 30.01 and x < 69.99: hidden += 1
+		if v.y < 0.01: grounded[roundi(x)] = true
+	_check(hidden == 0 and grounded.has_all([0, 10, 20, 80, 90, 100]), "A raised bridge span has no shoulder under its deck while the ground keeps it")
+	var loop := PackedVector2Array([Vector2(0, 0), Vector2(200, 0), Vector2(200, 200), Vector2(100, 200), Vector2(0, 200), Vector2(0, 0)])
+	var cut := _shoulder_vertices(view, loop, PackedFloat32Array([0, 0, 0.35, 0.35, 0, 0]))
+	var corner := Vector2(-20, -25) * WorldView.SCALE
+	var covered := false
+	for t in range(0, cut.size(), 3):
+		covered = covered or Geometry2D.point_is_inside_triangle(corner, Vector2(cut[t].x, cut[t].z), Vector2(cut[t + 1].x, cut[t + 1].z), Vector2(cut[t + 2].x, cut[t + 2].z))
+	_check(covered, "A closed road with a bridge keeps the shoulder join at its closing point")
+	root.free()
+
+
+func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	view._shoulder_strip(surface, path, heights, 0)
+	return surface.commit_to_arrays()[Mesh.ARRAY_VERTEX]
 
 
 ## Regression checks for the Stage 1 winding audit: every generator must emit

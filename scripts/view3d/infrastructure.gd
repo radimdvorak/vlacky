@@ -38,6 +38,8 @@ const MAX_BRIDGE_BASE := 4.5
 const RAIL_AXLE_HALF := {"wagon": 18.0, "locomotive": 16.5}
 const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56, RoadKind.TRUCK: 18.56}
 const DEPOT_LENGTH := BridgeProfile.SHED_LENGTH
+## Asphalt half width of a road plus a margin an earth slope keeps clear.
+const EMBANKMENT_ROAD_CLEAR := 29.0
 var view
 var geometry
 var tracks: Dictionary = {}
@@ -1125,6 +1127,79 @@ func _under_deck(spans: Array, offset: float, length: float, closed: bool) -> bo
 		elif offset >= deck.x and offset <= deck.y: return true
 	return false
 
+## How far the earth slope beside a ramp may reach sideways: `default_foot` in
+## open terrain, less where it would spill over a lower road. It stops at the
+## first point of the cross-section within EMBANKMENT_ROAD_CLEAR of that road,
+## but never closer than a nearly vertical wall just outside the top. A road
+## about as high as the crown (a joined one on the same ramp) does not count.
+## An incomplete index or a spent budget keeps the wall: never silently clear.
+func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, default_foot: float,
+		crown_height: float, exclude_road := -1, exclude_road_offset := -1.0) -> float:
+	var wall := top_width + 2.0
+	if not _road_index_complete: return wall
+	var from := origin + side_dir * top_width
+	var to := origin + side_dir * default_foot
+	var reach := default_foot
+	var checks := 0
+	# Index buckets already carry a one-cell margin, so the cell in the middle
+	# holds every road within reach of this short cross-section.
+	for index in _road_buckets.get(Vector2i(((from + to) * 0.5 / Network.CELL).floor()), []):
+		var segment: Dictionary = _road_segments[index]
+		var road := int(segment.road)
+		if road == exclude_road and _segment_local(segment.offset, segment.length, exclude_road_offset,
+				road_curves[road].get_baked_length(), _road_closed(road)):
+			continue
+		checks += 1
+		if checks > MAX_PIER_CHECKS: return wall
+		var hit := _first_within(from, to, segment.a, segment.b, EMBANKMENT_ROAD_CLEAR)
+		if hit < 0.0: continue
+		var distance := lerpf(top_width, default_foot, hit)
+		if distance >= reach: continue
+		var closest := Geometry2D.get_closest_point_to_segment(origin + side_dir * distance, segment.a, segment.b)
+		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) >= crown_height - 0.02: continue
+		reach = distance
+	return maxf(reach, wall)
+
+
+## The fraction of from..to where it first comes within `radius` of a..b, or -1.
+static func _first_within(from: Vector2, to: Vector2, a: Vector2, b: Vector2, radius: float) -> float:
+	if Geometry2D.get_closest_point_to_segment(from, a, b).distance_to(from) < radius: return 0.0
+	var best := INF
+	for end in [a, b]:
+		var at := Geometry2D.segment_intersects_circle(from, to, end, radius)
+		if at >= 0.0: best = minf(best, at)
+	var edge := (b - a).orthogonal().normalized() * radius
+	for shift in [edge, -edge]:
+		var hit = Geometry2D.segment_intersects_segment(from, to, a + shift, b + shift)
+		if hit != null: best = minf(best, from.distance_to(hit) / from.distance_to(to))
+	return best if is_finite(best) else -1.0
+
+
+## Foot reach at every sample along one side of a ramp. Neighbouring quads share
+## a sample, so the slope has no cracks; each sample also takes its neighbours'
+## limits, so both ends of a quad that would reach over a road are pulled in.
+## `frame` returns the Transform2D of sample i; `road` and `offsets` name the
+## embankment's own road, whose local piece does not count.
+func _embankment_feet(frame: Callable, heights: PackedFloat32Array, closed: bool, side: int,
+		top_width: float, default_foot: float, road := -1, offsets := PackedFloat32Array()) -> PackedFloat32Array:
+	var count := heights.size()
+	var raw := PackedFloat32Array()
+	raw.resize(count)
+	raw.fill(default_foot)
+	for i in count:
+		# No road lies meaningfully below a crown this low.
+		if heights[i] <= 0.02: continue
+		var at: Transform2D = frame.call(i)
+		raw[i] = _embankment_foot(at.origin, Vector2(-at.x.y, at.x.x).normalized() * side, top_width,
+			default_foot, heights[i], road, offsets[i] if road >= 0 else -1.0)
+	var result := raw.duplicate()
+	for i in count:
+		var before := i - 1 if i > 0 else (count - 2 if closed else 0)
+		var after := i + 1 if i < count - 1 else (1 if closed else i)
+		result[i] = minf(raw[i], minf(raw[before], raw[after]))
+	return result
+
+
 func _embankments() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1134,6 +1209,9 @@ func _embankments() -> void:
 		# Each boundary height is shared by two neighbouring steps.
 		var heights := PackedFloat32Array()
 		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
+		var frame := func(i: int) -> Transform2D: return sample(track.id, track.length() * i / steps)
+		var left := _embankment_feet(frame, heights, track.closed, -1, 22.0, 55.0)
+		var right := _embankment_feet(frame, heights, track.closed, 1, 22.0, 55.0)
 		for i in steps:
 			var a: float = track.length() * i / steps
 			var b: float = track.length() * (i + 1) / steps
@@ -1149,8 +1227,9 @@ func _embankments() -> void:
 				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
 				var top_a: Vector3 = view.point(va.origin + aa * 22, ha - 0.01)
 				var top_b: Vector3 = view.point(vb.origin + ab * 22, hb - 0.01)
-				var bot_b: Vector3 = view.point(vb.origin + ab * 55, -0.02)
-				var bot_a: Vector3 = view.point(va.origin + aa * 55, -0.02)
+				var feet := left if side < 0 else right
+				var bot_b: Vector3 = view.point(vb.origin + ab * feet[i + 1], -0.02)
+				var bot_a: Vector3 = view.point(va.origin + aa * feet[i], -0.02)
 				if side < 0:
 					_quad(surface, top_a, bot_a, bot_b, top_b)
 				else:
@@ -1161,12 +1240,17 @@ func _embankments() -> void:
 		var closed := _road_closed(id)
 		var length := curve.get_baked_length()
 		var offsets := road_offsets(id, 12.0)
+		var heights := PackedFloat32Array()
+		for at in offsets: heights.append(road_height(id, at))
+		var frame := func(i: int) -> Transform2D: return curve.sample_baked_with_rotation(offsets[i])
+		var left := _embankment_feet(frame, heights, closed, -1, 28.0, 45.0, id, offsets)
+		var right := _embankment_feet(frame, heights, closed, 1, 28.0, 45.0, id, offsets)
 		for i in offsets.size() - 1:
 			var a: float = offsets[i]
 			var b: float = offsets[i + 1]
 			var deck := _under_deck(road_spans.get(id, []), (a + b) * 0.5, length, closed)
-			var ha := road_height(id, a)
-			var hb := road_height(id, b)
+			var ha: float = heights[i]
+			var hb: float = heights[i + 1]
 			if deck or maxf(ha, hb) < 0.02: continue
 			var va := curve.sample_baked_with_rotation(a)
 			var vb := curve.sample_baked_with_rotation(b)
@@ -1176,8 +1260,9 @@ func _embankments() -> void:
 				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
 				var top_a: Vector3 = view.point(va.origin + aa * 28, ha - 0.01)
 				var top_b: Vector3 = view.point(vb.origin + ab * 28, hb - 0.01)
-				var bot_b: Vector3 = view.point(vb.origin + ab * 45, -0.02)
-				var bot_a: Vector3 = view.point(va.origin + aa * 45, -0.02)
+				var feet := left if side < 0 else right
+				var bot_b: Vector3 = view.point(vb.origin + ab * feet[i + 1], -0.02)
+				var bot_a: Vector3 = view.point(va.origin + aa * feet[i], -0.02)
 				if side < 0:
 					_quad(surface, top_a, bot_a, bot_b, top_b)
 				else:

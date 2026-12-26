@@ -1549,6 +1549,8 @@ func _road_lift(at: Vector2, bounds_of: Array[Rect2]) -> float:
 ## (so crossings and junctions hide it where roads meet), shrinks to nothing where the road
 ## is lifted onto a bridge or a ramp, and in style 2 breathes in width along the road. The
 ## width follows the position on the road, so it is the same after every rebuild.
+## A stretch raised along its whole length gets no shoulder: it would only lie
+## hidden just under the deck and flicker through it at a distance.
 func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: PackedFloat32Array, id: int) -> void:
 	var points := PackedVector3Array()
 	var widths := PackedFloat32Array()
@@ -1561,8 +1563,24 @@ func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: Pa
 			width += (sin(at * 0.045 + id * 1.7) * 3.0 + sin(at * 0.11 + id * 0.9) * 1.8) * SCALE * taper
 		points.append(point(path[i], ROAD_SHOULDER_HEIGHT + h))
 		widths.append(width)
-	# The same joins as the asphalt, so no wedge is left open on the outside of a bend.
-	RoadSurface.append_tapered(surface, points, widths)
+	var runs: Array[Vector2i] = []
+	for i in range(1, path.size()):
+		if heights[i - 1] >= 0.04 and heights[i] >= 0.04: continue
+		if not runs.is_empty() and runs[-1].y == i - 1: runs[-1].y = i
+		else: runs.append(Vector2i(i - 1, i))
+	# A closed road cut elsewhere keeps its seam: the last run continues into the
+	# first, so the join at the closing point is still made.
+	var wrap := runs.size() > 1 and runs[0].x == 0 and runs[-1].y == path.size() - 1 \
+		and path[0].is_equal_approx(path[-1])
+	for k in runs.size():
+		if wrap and k == 0: continue
+		var run := points.slice(runs[k].x, runs[k].y + 1)
+		var run_widths := widths.slice(runs[k].x, runs[k].y + 1)
+		if wrap and k == runs.size() - 1:
+			run.append_array(points.slice(1, runs[0].y + 1))
+			run_widths.append_array(widths.slice(1, runs[0].y + 1))
+		# The same joins as the asphalt, so no wedge is left open on the outside of a bend.
+		RoadSurface.append_tapered(surface, run, run_widths)
 
 
 static func _road_strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, heights := PackedFloat32Array()) -> void:

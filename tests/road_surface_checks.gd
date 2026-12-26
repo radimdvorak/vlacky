@@ -25,6 +25,24 @@ static func run(check: Callable) -> void:
 	# Two decks, then the joint: every joint vertex has the shared ramp height.
 	for i in range(12, vertices.size()): heights_match = heights_match and is_equal_approx(vertices[i].y, 1.0)
 	check.call(heights_match and _faces_up(raised), "Bridge ramp joints meet their decks at the original shared height")
+	# A climbing bend: the two decks take 12 vertices, the rest is the join.
+	var climb := PackedVector3Array([Vector3(-2, 0, 0), Vector3(0, 1, 0), Vector3(0, 1.5, 2)])
+	var flat := PackedVector3Array([Vector3(-2, 0, 0), Vector3.ZERO, Vector3(0, 0, 2)])
+	var tapered := SurfaceTool.new()
+	tapered.begin(Mesh.PRIMITIVE_TRIANGLES)
+	Surface.append_tapered(tapered, climb, PackedFloat32Array([1.0, 0.8, 0.6]))
+	for sloped in [["append", _mesh(climb)], ["append_tapered", tapered.commit_to_arrays()]]:
+		var normals: PackedVector3Array = sloped[1][Mesh.ARRAY_NORMAL]
+		var average := (normals[0] + normals[6]).normalized()
+		var follows := normals.size() > 12
+		for i in range(12, normals.size()):
+			follows = follows and normals[i].y > 0.0 and normals[i].distance_to(average) < 0.01 \
+				and normals[i].distance_to(Vector3.UP) > 0.1
+		check.call(follows and _faces_up(sloped[1]), "A join on a curved ramp takes the average slope normal (%s)" % sloped[0])
+	var level: PackedVector3Array = _mesh(flat)[Mesh.ARRAY_NORMAL]
+	var upright := level.size() > 12
+	for normal in level: upright = upright and normal.distance_to(Vector3.UP) < 0.001
+	check.call(upright, "A join on a flat bend keeps the upward normal")
 	for junction in ["T", "X"]:
 		var surface := SurfaceTool.new()
 		surface.begin(Mesh.PRIMITIVE_TRIANGLES)

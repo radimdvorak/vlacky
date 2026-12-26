@@ -12,6 +12,7 @@ static func append(surface: SurfaceTool, samples: PackedVector3Array, half_width
 		else: points.append(p)
 	if points.size() < 2 or half_width <= 0.0: return
 	var directions := PackedVector3Array()
+	var normals := PackedVector3Array()
 	for i in range(1, points.size()):
 		var a := points[i - 1]
 		var b := points[i]
@@ -20,13 +21,14 @@ static func append(surface: SurfaceTool, samples: PackedVector3Array, half_width
 		var across := Vector3(-direction.z, 0, direction.x)
 		var side := across * half_width
 		var normal := across.cross(b - a).normalized()
+		normals.append(normal)
 		for v in [a - side, b - side, b + side, a - side, b + side, a + side]:
 			surface.set_normal(normal)
 			surface.add_vertex(v)
 	for i in range(1, points.size() - 1):
-		_join(surface, points[i], directions[i - 1], directions[i], half_width)
+		_join(surface, points[i], directions[i - 1], directions[i], half_width, _join_normal(normals[i - 1], normals[i]))
 	if points[0].is_equal_approx(points[-1]):
-		_join(surface, points[0], directions[-1], directions[0], half_width)
+		_join(surface, points[0], directions[-1], directions[0], half_width, _join_normal(normals[-1], normals[0]))
 
 
 ## The same stroke with its own half width at every sample (a shoulder that narrows to
@@ -46,6 +48,7 @@ static func append_tapered(surface: SurfaceTool, samples: PackedVector3Array, ha
 			widths.append(half_widths[i])
 	if points.size() < 2: return
 	var directions := PackedVector3Array()
+	var normals := PackedVector3Array()
 	for i in range(1, points.size()):
 		var a := points[i - 1]
 		var b := points[i]
@@ -53,18 +56,26 @@ static func append_tapered(surface: SurfaceTool, samples: PackedVector3Array, ha
 		directions.append(direction)
 		var across := Vector3(-direction.z, 0, direction.x)
 		var normal := across.cross(b - a).normalized()
+		normals.append(normal)
 		var wa := widths[i - 1]
 		var wb := widths[i]
 		for v in [a - across * wa, b - across * wb, b + across * wb, a - across * wa, b + across * wb, a + across * wa]:
 			surface.set_normal(normal)
 			surface.add_vertex(v)
 	for i in range(1, points.size() - 1):
-		_join(surface, points[i], directions[i - 1], directions[i], widths[i])
+		_join(surface, points[i], directions[i - 1], directions[i], widths[i], _join_normal(normals[i - 1], normals[i]))
 	if points[0].is_equal_approx(points[-1]):
-		_join(surface, points[0], directions[-1], directions[0], widths[0])
+		_join(surface, points[0], directions[-1], directions[0], widths[0], _join_normal(normals[-1], normals[0]))
 
 
-static func _join(surface: SurfaceTool, center: Vector3, incoming: Vector3, outgoing: Vector3, width: float) -> void:
+## A join on a ramp shades like the decks it connects: their average normal.
+static func _join_normal(incoming: Vector3, outgoing: Vector3) -> Vector3:
+	var sum := incoming + outgoing
+	return sum.normalized() if sum.length_squared() > 0.000001 else Vector3.UP
+
+
+static func _join(surface: SurfaceTool, center: Vector3, incoming: Vector3, outgoing: Vector3, width: float,
+		normal := Vector3.UP) -> void:
 	var a := Vector2(incoming.x, incoming.z)
 	var b := Vector2(outgoing.x, outgoing.z)
 	var turn := atan2(a.cross(b), a.dot(b))
@@ -79,5 +90,5 @@ static func _join(surface: SurfaceTool, center: Vector3, incoming: Vector3, outg
 		var second := center + Vector3(right.x, 0, right.y)
 		# Godot's upward-facing winding, also when the road turns right.
 		for v in [center, first if turn > 0 else second, second if turn > 0 else first]:
-			surface.set_normal(Vector3.UP)
+			surface.set_normal(normal)
 			surface.add_vertex(v)
