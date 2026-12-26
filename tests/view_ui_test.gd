@@ -4070,7 +4070,11 @@ func _figure_camera_checks(view: ViewMode) -> void:
 	# A car seat uses the same frame with tighter cabin offsets and a lower seat.
 	world.set_chase_camera(true)
 	world._select_tool(Main.Toolbar.Action.CAR)
-	world._place_car(Vector2(300, 633))
+	# The bus drove here in real time, so it can still stand on the first place.
+	var cars_before: int = world._cars.size()
+	for x in [300, 500, 700]:
+		if world._cars.size() == cars_before: world._place_car(Vector2(x, 633))
+	_check(world._cars.size() == cars_before + 1, "Fixture: a car joins the bus on the road")
 	var car = world._cars[-1]
 	car.stopped = true
 	var car_seat = car.seats[0]
