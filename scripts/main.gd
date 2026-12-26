@@ -86,6 +86,7 @@ var simulation_paused: bool:
 	get: return world_state.paused
 	set(value): world_state.paused = value
 var _in_background := false
+var _window_focused := true
 var _application_platform := OS.get_name()
 var _resume_pointers: Dictionary = {}
 var automatic_updates_enabled := true
@@ -742,6 +743,10 @@ func _ready() -> void:
 		_toolbar.magnet_enabled = aids.magnet
 		_toolbar.sidewalk_mode = aids.sidewalk
 		_toolbar.set_tool(_tool)
+	if persistence_enabled:
+		var free_drive_prefs := GraphicsSettings.load_free_drive(graphics_settings_path)
+		free_drive_steering_mode = str(free_drive_prefs.steering_mode)
+		free_drive_tilt_sensitivity = float(free_drive_prefs.tilt_sensitivity)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
 	_toolbar.music_controls().enabled_requested.connect(_set_music)
@@ -760,6 +765,7 @@ func _ready() -> void:
 	_sky_panel = SkySettingsPanel.new()
 	add_child(_sky_panel)
 	_sky_panel.preference_changed.connect(_apply_sky_preference)
+	_sky_panel.closed.connect(_on_sky_panel_closed)
 	_apply_audio_settings()
 	_appearance.changed.connect(_apply_appearance)
 	_toolbar.reset_requested.connect(_request_world_reset)
@@ -1076,6 +1082,9 @@ func set_simulation_paused(value: bool) -> void:
 	if _toolbar != null: _toolbar.set_simulation_paused(value)
 	if _soundscape != null: _soundscape.set_paused(value)
 	_sync_screen_awake()
+	# Suspends the driving HUD's tilt sampling in the same call stack,
+	# before its next frame can step stale steering (Stage B review).
+	if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
 func _sync_screen_awake() -> void:
@@ -4421,6 +4430,11 @@ func _set_evening(value: bool) -> void:
 
 func _open_sky_settings() -> void:
 	_sky_panel.open(self, _toolbar.ui_scale())
+	if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
+
+
+func _on_sky_panel_closed() -> void:
+	if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
 ## II-F advanced sky panel: a device preference changed in `sky_state`
@@ -5581,6 +5595,12 @@ var view_mode: ViewMode
 var shadows_3d := true
 ## Cab view from behind the vehicle (third person) instead of from inside.
 var chase_camera := false
+## Free Drive steering preference (Stage B): a device setting in
+## GraphicsSettings [free_drive], never part of the saved world. A
+## runtime tilt fallback switches only the HUD's effective mode and
+## never overwrites these.
+var free_drive_steering_mode := "wheel"
+var free_drive_tilt_sensitivity := 1.0
 var graphics_settings_path := "user://graphics.cfg"
 ## The FPS and picture size readout in the top left corner (a device setting).
 var performance_info := false
@@ -5640,6 +5660,21 @@ func set_chase_camera(value: bool) -> void:
 	if view_mode != null: view_mode.apply_chase()
 
 
+## Live-switches the Free Drive steering mode (wheel/arrows/tilt),
+## applies it to the driving HUD at once and persists it as a device
+## preference. Switching never touches pedals, speed or reverse state.
+func request_free_drive_steering_mode(mode: String) -> void:
+	var clean := GraphicsSettings.sanitize_free_drive({"steering_mode": mode, "tilt_sensitivity": free_drive_tilt_sensitivity})
+	free_drive_steering_mode = str(clean.steering_mode)
+	free_drive_tilt_sensitivity = float(clean.tilt_sensitivity)
+	if view_mode != null and view_mode._driving_hud != null:
+		view_mode._driving_hud.set_tilt_sensitivity(free_drive_tilt_sensitivity)
+		view_mode._driving_hud.set_steering_mode(free_drive_steering_mode)
+		view_mode._sync_steering_button()
+	if persistence_enabled:
+		GraphicsSettings.save_free_drive(graphics_settings_path, {"steering_mode": free_drive_steering_mode, "tilt_sensitivity": free_drive_tilt_sensitivity})
+
+
 func _on_aids_changed() -> void:
 	queue_redraw()
 	if persistence_enabled and GraphicsSettings.save_building_aids(graphics_settings_path, _toolbar.grid_mode, _toolbar.magnet_enabled, _toolbar.sidewalk_mode) != OK:
@@ -5661,6 +5696,14 @@ func set_view_mode(value: int) -> void:
 
 ## Any modal panel is open (Obloha, Zvuk, Aktualizace, Hlášení chyb). While
 ## one is open it owns all input; the 3D camera must not see any event.
+## The one suspension condition for Free Drive inputs (Stage B
+## review): paused simulation, an open modal panel, or a window/app
+## that lost focus. ViewMode syncs it into the driving HUD both on
+## transitions and per frame, so tilt suspends and resumes cleanly.
+func free_drive_input_suspended() -> bool:
+	return simulation_paused or has_modal_open() or not _window_focused
+
+
 func has_modal_open() -> bool:
 	if _sky_panel != null and _sky_panel.opened: return true
 	if _audio_panel != null and _audio_panel.opened: return true
@@ -7095,11 +7138,14 @@ func _scene_bounds(include_nature := true) -> Rect2:
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN, NOTIFICATION_APPLICATION_RESUMED]:
 		_in_background = false
+		_window_focused = true
 		_sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(false)
 		if _updater != null: _updater.resumed()
+		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_APPLICATION_PAUSED]:
 		_in_background = true
+		_window_focused = false
 		var suspend := _application_platform != "Windows" or what == NOTIFICATION_APPLICATION_PAUSED
 		if suspend: set_simulation_paused(true)
 		else: _sync_screen_awake()
@@ -7109,6 +7155,7 @@ func _notification(what: int) -> void:
 		if _toolbar != null: _toolbar.cancel_reset()
 		_save_world()
 		_flush_audio()
+		if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
 func _request_world_reset(generated := false) -> void:

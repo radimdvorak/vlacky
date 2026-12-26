@@ -2095,6 +2095,43 @@ func _building_aids_config_checks() -> void:
 	_check(reloaded.grid and reloaded.magnet, "persistence_enabled=false skips saving building aids to config")
 	await TestSupport.dispose_world(self, isolated, 0.0)
 
+	# Free Drive steering preference ([free_drive]): defaults, round-trip,
+	# sanitization, corrupt-file preservation and Main wiring.
+	var fd_missing := _directory.path_join("freedrive-missing.cfg")
+	_check(Main.GraphicsSettings.load_free_drive(fd_missing) == {"steering_mode": "wheel", "tilt_sensitivity": 1.0}, "Missing graphics.cfg defaults Free Drive steering to the wheel at sensitivity 1")
+	var fd_file := _directory.path_join("freedrive.cfg")
+	_write_text(fd_file, "[graphics]\nshadows_3d=false\n[other]\nnote=\"keep\"\n")
+	_check(Main.GraphicsSettings.save_free_drive(fd_file, {"steering_mode": "tilt", "tilt_sensitivity": 1.4}) == OK and Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "tilt", "tilt_sensitivity": 1.4}, "Free Drive steering preference round-trips through graphics.cfg")
+	var fd_config := ConfigFile.new()
+	fd_config.load(fd_file)
+	_check(fd_config.get_value("graphics", "shadows_3d", null) == false and fd_config.get_value("other", "note", "") == "keep", "Saving Free Drive steering keeps the other graphics settings")
+	_check(Main.GraphicsSettings.save_free_drive(fd_file, {"steering_mode": "bogus", "tilt_sensitivity": 9.0}) == OK and Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "wheel", "tilt_sensitivity": 1.6}, "An unknown steering mode sanitizes to the wheel and high sensitivity clamps to 1.6 on save")
+	_check(Main.GraphicsSettings.save_free_drive(fd_file, {"steering_mode": "arrows", "tilt_sensitivity": 0.1}) == OK and Main.GraphicsSettings.load_free_drive(fd_file).tilt_sensitivity == 0.6, "Low tilt sensitivity clamps to 0.6 on save")
+	_write_text(fd_file, "[free_drive]\nsteering_mode=\"tilt\"\ntilt_sensitivity=nan\n")
+	_check(Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "tilt", "tilt_sensitivity": 1.0}, "A nan tilt sensitivity in graphics.cfg falls back to 1.0 instead of poisoning steering")
+	_write_text(fd_file, "[free_drive]\nsteering_mode=\"tilt\"\ntilt_sensitivity=inf\n")
+	_check(Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "tilt", "tilt_sensitivity": 1.0}, "An infinite tilt sensitivity in graphics.cfg falls back to 1.0")
+	_check(Main.GraphicsSettings.save_free_drive(fd_file, {"steering_mode": "tilt", "tilt_sensitivity": NAN}) == OK and Main.GraphicsSettings.load_free_drive(fd_file).tilt_sensitivity == 1.0, "Saving a NaN tilt sensitivity sanitizes it to 1.0")
+	_write_text(fd_file, "[free_drive]\nsteering_mode=\"arrows\"\ntilt_sensitivity=\"fast\"\n")
+	_check(Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "arrows", "tilt_sensitivity": 1.0}, "A non-numeric tilt sensitivity falls back to 1 while a valid mode survives")
+	_write_text(fd_file, "[free_drive]\nsteering_mode=42\ntilt_sensitivity=1.25\n")
+	_check(Main.GraphicsSettings.load_free_drive(fd_file) == {"steering_mode": "wheel", "tilt_sensitivity": 1.25}, "A non-string steering mode falls back to the wheel while a valid sensitivity survives")
+	var fd_corrupt := _directory.path_join("freedrive-corrupt.cfg")
+	_write_text(fd_corrupt, "[free_drive]\nsteering_mode=\"tilt\"\nbroken=???\n")
+	var fd_corrupt_bytes := FileAccess.get_file_as_bytes(fd_corrupt)
+	Engine.print_error_messages = false
+	var fd_corrupt_save := Main.GraphicsSettings.save_free_drive(fd_corrupt, {"steering_mode": "arrows", "tilt_sensitivity": 1.0})
+	Engine.print_error_messages = true
+	_check(fd_corrupt_save != OK and FileAccess.get_file_as_bytes(fd_corrupt) == fd_corrupt_bytes and not FileAccess.file_exists(fd_corrupt + ".tmp"), "Saving Free Drive steering over a corrupt graphics.cfg fails and keeps its bytes")
+	_write_text(fd_file, "[free_drive]\nsteering_mode=\"arrows\"\ntilt_sensitivity=1.3\n")
+	await _fresh_world(world_file, true, "", "", fd_file)
+	_check(_world.free_drive_steering_mode == "arrows" and is_equal_approx(_world.free_drive_tilt_sensitivity, 1.3), "Restarting loads the saved Free Drive steering preference into Main")
+	_world.request_free_drive_steering_mode("tilt")
+	_check(_world.free_drive_steering_mode == "tilt" and Main.GraphicsSettings.load_free_drive(fd_file).steering_mode == "tilt", "Requesting a steering mode updates Main and persists it at once")
+	_world.request_free_drive_steering_mode("bogus")
+	_check(_world.free_drive_steering_mode == "wheel" and Main.GraphicsSettings.load_free_drive(fd_file).steering_mode == "wheel", "Requesting an unknown steering mode sanitizes to the wheel")
+	_world.request_free_drive_steering_mode("wheel")
+
 
 ## Character Art III: look is saved only with people, new looks come from the world
 ## counter, old records migrate from their saved content, and the A/B reference

@@ -5,6 +5,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 ## [Nevydáno]
 
 - Volant při ručním řízení je teď shovívavější: tah prstu do strany spolehlivě zatáčí stejným směrem i ve spodní části volantu, po puštění na chvíli podrží natočení pro pohodlné přiložení ruky a spodní část plynového pedálu jezdí pomaleji pro jemné popojíždění.
+- Řídit se teď dá i bez volantu: šipkami vlevo a vpravo, které při držení plynule přidávají zatáčení a prst po nich může přejet z jedné na druhou, nebo na mobilu a tabletu nakláněním zařízení. Ťuknutím na tlačítko režimu řízení nahoře vpravo od pohledu se mezi volantem, šipkami a nakláněním přepíná i za jízdy a volba se pamatuje; u naklánění stačí ťuknout na lištu a nula se nastaví podle držení.
+- Místo čtyř teček ukazuje při ručním řízení nový tachometr rychlost v km/h s barevným proužkem (červený jen skoro v plné rychlosti) a při couvání šipku.
 
 ## [0.50.0] – 2026-12-25
 

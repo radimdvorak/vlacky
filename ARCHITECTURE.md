@@ -112,6 +112,44 @@ successful seat or platform transfer requests an autosave even if the driver
 stays parked with the doors open. Doors are session state;
 `FreeDrive` mirrors them to the transient `RoadCar.manual_doors_open` for the views.
 
+**Speedometer.** The bottom HUD slot holds a non-interactive digital
+speedometer (whole km/h, horizontal bar, reverse arrow). `FreeDrive` owns the
+toy scale (`METERS_PER_MAP_UNIT`, 32 units ≈ 4 m), `display_kmh`, the per-kind
+`max_forward_speed_for` and `speedometer_ratio`, all read from the actual
+`drive_speed`, never the pedal; the meadow factor does not rescale them.
+`DrivingHUD` places it once per layout, clear of every control in all modes
+(falling back above the pedals on narrow screens). Its plate, fixed gradient
+bar and arrow paint only on layout/theme changes; a new speed resizes the bar's
+clip and rewrites the number only when the whole km/h changes.
+
+**Steering modes (Free Drive II, Stage B).** `DrivingHUD` has three equal,
+live-switchable modes: `wheel` (default), `arrows` (two tactile pads with a
+progressive ramp, single-pointer slide across the groove, and a round Horn
+button) and `tilt` (a wooden level bar whose puck moves by transform only).
+`DrivingHUD.set_steering_mode` releases only steering/horn pointers, never
+pedals, keyboard throttle/brake, `drive_speed` or `_reverse_armed`, and no
+mode redraws per frame. The pure `TiltSteering` processor
+(`scripts/view3d/tilt_steering.gd`, injectable sensor/platform seams)
+prefers gravity over the accelerometer, rejects NaN/Inf and zero vectors,
+EMA-filters a lap-and-upright `asin` roll angle (τ = 0.08 s), applies a
+±4.5° dead zone remapped over `FreeDrive`'s own 0.05 floor, auto-calibrates
+(±25° clamp) on entry and on a bar tap, damps 180° orientation flips for
+0.25 s, and reports unavailable after 0.6 s without samples so the HUD
+falls back to `wheel`. Godot 4.7.2 already rotates Android sensor vectors
+into screen coordinates, so screen-right is `vec.x` in both landscape
+orientations (`screen_right_component` is the single isolated hook);
+`input_devices/sensors/enable_gravity` and `enable_accelerometer` are on
+in `project.godot`, without which Android never registers the sensors.
+The top-left Free Drive row carries one steering-mode button (mode
+pictogram) opening a 3-icon popover in `ViewMode` (mutually exclusive with
+the Environment panel and cab picker, dimmed tilt tile while unsupported);
+its taps claim only their own pointer. The choice and `tilt_sensitivity`
+(0.6–1.6) are device preferences in `user://graphics.cfg` (`[free_drive]`
+in `GraphicsSettings`, sanitized on load/save), loaded by `Main` and
+applied via `Main.request_free_drive_steering_mode`; a runtime tilt
+fallback never overwrites the saved preference. `WorldStore.VERSION`
+stays 45 and `world.json` is untouched.
+
 ## Planetarium and telescope (orientation)
 
 The detailed contract is in the “Astronomical sky and Noc (Night) mode” row above; here only where to look:

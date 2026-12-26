@@ -1,7 +1,8 @@
 extends Control
 ## Free Drive HUD: a lightweight 2D Control tree for the toy car,
 ## built for the Galaxy Tab A7. Nothing redraws per frame: the halo, horn hub,
-## pedals, exit button and pips paint once (layout/theme/state changes only),
+## pedals, exit button and speedometer paint once (layout/theme changes and
+## discrete state flips only),
 ## and steering is a plain Control rotation of the rim layer. Pointers are
 ## tracked independently per control, so the wheel can be dragged with one
 ## finger while another holds Gas; a further finger on empty sky is
@@ -15,6 +16,7 @@ signal doors_requested
 const Icons := preload("res://scripts/ui/icons.gd")
 
 const FreeDrive := preload("res://scripts/free_drive.gd")
+const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
 const GAS_END_PADDING := 0.12
 ## The fill never shrinks below this share: a held pedal always shows it.
 const GAS_FILL_MIN := 0.20
@@ -33,6 +35,14 @@ var drive ## The active FreeDrive session, bound by ViewMode (`world._free_drive
 var dark := false
 var driving_active := false
 var key_hints_shown := false
+## One of "wheel" / "arrows" / "tilt" (live-switchable, see
+## `set_steering_mode`); a runtime tilt fallback may switch the
+## effective mode back to "wheel" without touching the saved
+## device preference held by Main.
+var steering_mode := "wheel"
+## Pure tilt processor (created in `_ensure_controls`); tests inject
+## `tilt.sensor_source` for deterministic sensor samples.
+var tilt
 ## Effective driving inputs (pointer or keyboard), mirrored into `drive`.
 var steer_value := 0.0
 var gas_held := false
@@ -41,6 +51,14 @@ var brake_held := false
 var reverse_held := false
 
 var wheel_rect := Rect2()
+## Bottom-left steering footprints of the alternatives: the dual
+## arrow pads (one combined hit area, groove included), the shared
+## round Horn button of arrows/tilt, and the tilt level bar.
+var arrow_left_rect := Rect2()
+var arrow_right_rect := Rect2()
+var arrows_rect := Rect2()
+var horn_rect := Rect2()
+var tilt_rect := Rect2()
 var exit_rect := Rect2()
 var door_rect := Rect2()
 var _door_pointer := -2
@@ -48,6 +66,9 @@ var _door_button: DoorButton
 var _last_parked := Vector2.INF
 var gas_rect := Rect2()
 var brake_rect := Rect2()
+var speedometer_rect := Rect2()
+## The speedometer took the former speed pips' slot; kept equal to
+## `speedometer_rect` for existing layout checks.
 var pips_rect := Rect2()
 
 var _scale := 1.0
@@ -56,6 +77,11 @@ var _safe_bottom := 0.0
 ## press-drag-release cycle is swallowed here instead of leaking on.
 var _swallowed_pointers: Dictionary = {}
 var _wheel_pointer := -2
+var _arrow_pointer := -2
+var _arrow_side := 0
+var _horn_pointer := -2
+var _tilt_pointer := -2
+var _puck_pop := 0.0
 var _gas_pointer := -2
 var _pointer_throttle := 1.0
 var _brake_pointer := -2
@@ -71,6 +97,9 @@ var _horn_start := Vector2.ZERO
 var _horn_press_msec := 0
 var _prev_vec := Vector2.ZERO
 var _suspended := false
+## Set by ViewMode while the game is paused or a modal owns input:
+## `step` then neither samples tilt nor writes steering at all.
+var _input_suspended := false
 var _brake_shows_reverse := false
 
 var _halo
@@ -78,7 +107,7 @@ var _rotator: Control
 var _rim: WheelRim
 var _layout_valid := false
 var _hub
-var _pips
+var _speedometer: Speedometer
 var _gas_pedal
 ## The rising fill and the two chevrons above it: cached shapes, only moved,
 ## scaled and tinted.
@@ -93,6 +122,14 @@ var _shown_scale := 0.0
 var _shown_dark := false
 var _shown_size := Vector2.ZERO
 var _brake_pedal
+var _arrow_left_pad: ArrowPad
+var _arrow_right_pad: ArrowPad
+var _horn_button: HornButton
+var _tilt_bar: TiltBar
+## Polygon2D puck (like the gas fill): transform-only motion, its
+## cached polygon never repaints while it rides the bar.
+var _tilt_puck: Polygon2D
+var _tilt_puck_gold: Polygon2D
 var _exit_button
 var _gas_hint: Label
 var _brake_hint: Label
@@ -115,7 +152,7 @@ func _ensure_controls() -> void:
 	_rotator.add_child(_rim)
 	_rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hub = HornHub.new()
-	_pips = Pips.new()
+	_speedometer = Speedometer.new()
 	_gas_pedal = Pedal.new()
 	_gas_pedal.set("is_gas", true)
 	# Shapes are built at layout; a Node2D keeps them cached while it moves.
@@ -131,13 +168,40 @@ func _ensure_controls() -> void:
 	_exit_button = ExitButton.new()
 	_door_button = DoorButton.new()
 	_door_button.hide()
-	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
+	_arrow_left_pad = ArrowPad.new()
+	_arrow_left_pad.set("pad_side", -1)
+	_arrow_right_pad = ArrowPad.new()
+	_arrow_right_pad.set("pad_side", 1)
+	_horn_button = HornButton.new()
+	_tilt_bar = TiltBar.new()
+	_tilt_puck = _make_disc(1.0, Color("fff6df"))
+	_tilt_puck_gold = _make_disc(0.78, Color("efbd60"))
+	_tilt_puck.add_child(_tilt_puck_gold)
+	var puck_dot := _make_disc(0.30, Color("fff6df"))
+	_tilt_puck_gold.add_child(puck_dot)
+	_tilt_bar.add_child(_tilt_puck)
+	if tilt == null: tilt = TiltSteering.new()
+	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		control.visibility_layer = 2
 		add_child(control)
 	_gas_hint = _make_hint("W")
 	_brake_hint = _make_hint("S")
 	_exit_hint = _make_hint("Esc")
+
+
+## A unit disc Polygon2D (radius 1, scaled by its owner): the tilt
+## puck and its gold inset, moved purely by transform.
+func _make_disc(radius: float, color: Color) -> Polygon2D:
+	var disc := Polygon2D.new()
+	disc.antialiased = true
+	disc.visibility_layer = 2
+	disc.color = color
+	var points := PackedVector2Array()
+	for i in 24:
+		points.append(Vector2.from_angle(TAU * float(i) / 24.0) * radius)
+	disc.polygon = points
+	return disc
 
 
 func _make_chevron() -> Line2D:
@@ -233,9 +297,6 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 		exit_rect = Rect2(Vector2(wheel_rect.end.x + exit_gap, center.y + diameter * 0.16 - exit_size.y * 0.5), exit_size)
 	else:
 		exit_rect = Rect2(Vector2(margin, wheel_rect.position.y - exit_gap - exit_size.y), exit_size)
-	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, bottom - 14.0 * _scale, 96.0 * _scale, 20.0 * _scale)
-	if pips_rect.intersects(wheel_rect) or pips_rect.intersects(exit_rect) or pips_rect.intersects(brake_rect) or pips_rect.intersects(gas_rect):
-		pips_rect.position = Vector2(gas_rect.end.x - pips_rect.size.x, gas_rect.position.y - gap - pips_rect.size.y)
 	_place(_halo, wheel_rect)
 	_place(_rotator, wheel_rect)
 	_rotator.pivot_offset = wheel_rect.size * 0.5
@@ -243,16 +304,40 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place(_hub, Rect2(center - Vector2.ONE * hub_size * 0.5, Vector2.ONE * hub_size))
 	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
 	door_rect = Rect2(brake_rect.position.x, brake_rect.position.y - gap - exit_size.y, brake_w, exit_size.y)
-	if pips_rect.intersects(door_rect):
-		pips_rect.position.y = door_rect.position.y - gap - pips_rect.size.y
-	_place(_pips, pips_rect)
 	_place(_gas_pedal, gas_rect)
 	_build_gas_indicator()
 	_update_gas_indicator()
 	_place(_brake_pedal, brake_rect)
 	_place(_exit_button, exit_rect)
 	_place(_door_button, door_rect)
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
+	# Alternative steering footprints share the wheel's bottom-left
+	# zone: dual arrow pads with a crisp groove, and the tilt level
+	# bar. The round Horn button sits above whichever pad is showing,
+	# always inside the wheel footprint width so it can never reach
+	# the Exit button beside it or the pedals across the screen.
+	var groove := 10.0 * _scale
+	var pad_h := minf(clampf(diameter * 0.52, 68.0 * _scale, 104.0 * _scale), maxf(44.0 * _scale, usable_h * 0.30))
+	var arrows_w := minf(diameter, 2.0 * 92.0 * _scale + groove)
+	# Keep a neutral thumb gap to the Brake pedal at every size.
+	arrows_w = minf(arrows_w, maxf(brake_rect.position.x - margin - 18.0 * _scale, 88.0 * _scale))
+	var pad_w := maxf(1.0, (arrows_w - groove) * 0.5)
+	arrows_rect = Rect2(margin, bottom - pad_h, arrows_w, pad_h)
+	arrow_left_rect = Rect2(arrows_rect.position, Vector2(pad_w, pad_h))
+	arrow_right_rect = Rect2(arrows_rect.position + Vector2(pad_w + groove, 0.0), Vector2(pad_w, pad_h))
+	var tilt_w := minf(150.0 * _scale, diameter)
+	var tilt_h := 48.0 * _scale
+	tilt_rect = Rect2(margin, bottom - tilt_h, tilt_w, tilt_h)
+	horn_rect = _horn_rect_for_mode()
+	speedometer_rect = _speedometer_slot(viewport_size, bottom, margin)
+	pips_rect = speedometer_rect
+	_place(_speedometer, speedometer_rect)
+	_speedometer.restyle(dark, _scale)
+	_place(_arrow_left_pad, arrow_left_rect)
+	_place(_arrow_right_pad, arrow_right_rect)
+	_place(_horn_button, horn_rect)
+	_place(_tilt_bar, tilt_rect)
+	_update_tilt_puck()
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -260,6 +345,7 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place_hint(_brake_hint, brake_rect)
 	_place_hint(_exit_hint, exit_rect)
 	_apply_wheel_rotation()
+	_apply_mode_visibility()
 
 
 func _place(control: Control, rect: Rect2) -> void:
@@ -277,14 +363,222 @@ func _place_hint(label: Label, rect: Rect2) -> void:
 	label.visible = key_hints_shown and driving_active
 
 
+## Where the shared round Horn button sits for the current mode
+## (above the left arrow pad, or above the tilt bar).
+func _horn_rect_for_mode() -> Rect2:
+	return _horn_rect_for(steering_mode)
+
+
+func _horn_rect_for(mode: String) -> Rect2:
+	var horn_size := 48.0 * _scale
+	if mode == "tilt" and tilt_rect.size.x > 0.0:
+		return Rect2(tilt_rect.get_center().x - horn_size * 0.5, tilt_rect.position.y - 12.0 * _scale - horn_size, horn_size, horn_size)
+	if arrows_rect.size.x > 0.0:
+		return Rect2(arrows_rect.position.x + arrow_left_rect.size.x * 0.5 - horn_size * 0.5, arrows_rect.position.y - 12.0 * _scale - horn_size, horn_size, horn_size)
+	return Rect2(16.0 * _scale, 16.0 * _scale, horn_size, horn_size)
+
+
+## One speedometer spot for all steering modes and for cars and buses alike
+## (the Door slot always counts), so it never jumps. Preference: bottom centre,
+## the bottom gap between steering and Brake, above the pedals and Door, and
+## last centred above everything low.
+func _speedometer_slot(viewport_size: Vector2, bottom: float, margin: float) -> Rect2:
+	var slot := Vector2(158.0, 49.0) * _scale
+	var clearance := 8.0 * _scale
+	var left: Array[Rect2] = [wheel_rect, arrows_rect, tilt_rect, _horn_rect_for("arrows"), _horn_rect_for("tilt"), exit_rect]
+	var zones: Array[Rect2] = left.duplicate()
+	zones.append_array([brake_rect, gas_rect, door_rect])
+	var centred := Vector2((viewport_size.x - slot.x) * 0.5, bottom - slot.y)
+	if _slot_clear(viewport_size, Rect2(centred, slot), zones, clearance): return Rect2(centred, slot)
+	# Only controls reaching down into the bottom strip bound the gap.
+	var gap_left := margin
+	for zone in left:
+		if zone.end.y + clearance > centred.y: gap_left = maxf(gap_left, zone.end.x + clearance)
+	var gap_right := brake_rect.position.x - clearance
+	if gap_right - gap_left >= slot.x:
+		var between := Rect2(Vector2((gap_left + gap_right - slot.x) * 0.5, centred.y), slot)
+		if _slot_clear(viewport_size, between, zones, clearance): return between
+	var pedals_top := minf(door_rect.position.y, gas_rect.position.y)
+	var above_pedals := Rect2(Vector2(gas_rect.end.x - slot.x, pedals_top - clearance - slot.y), slot)
+	if _slot_clear(viewport_size, above_pedals, zones, clearance): return above_pedals
+	var raised := Rect2(centred, slot)
+	# Each pass lifts the slot above one more blocking control.
+	for i in zones.size():
+		for zone in zones:
+			if raised.intersects(zone.grow(clearance - 0.01)):
+				raised.position.y = zone.position.y - clearance - slot.y
+	raised.position.y = maxf(margin, raised.position.y)
+	return raised
+
+
+func _slot_clear(viewport_size: Vector2, slot: Rect2, zones: Array[Rect2], clearance: float) -> bool:
+	if not Rect2(Vector2.ZERO, viewport_size).encloses(slot): return false
+	for zone in zones:
+		if slot.intersects(zone.grow(clearance - 0.01)): return false
+	return true
+
+
+func _apply_mode_visibility() -> void:
+	var wheel_vis := steering_mode == "wheel"
+	if _halo != null: _halo.visible = wheel_vis
+	if _rotator != null: _rotator.visible = wheel_vis
+	if _hub != null: _hub.visible = wheel_vis
+	if _arrow_left_pad != null: _arrow_left_pad.visible = steering_mode == "arrows"
+	if _arrow_right_pad != null: _arrow_right_pad.visible = steering_mode == "arrows"
+	if _horn_button != null: _horn_button.visible = steering_mode != "wheel"
+	if _tilt_bar != null: _tilt_bar.visible = steering_mode == "tilt"
+
+
+## Releases only the steering-owned pointers (wheel/arrows/horn/tilt
+## and the re-grip grace). Pedals, keyboard throttle/brake keys and
+## the session's speed and reverse state are never touched, so a
+## live mode switch mid-cruise cannot brake, reverse or stick.
+func _release_steering_pointers() -> void:
+	# A finger still down on the old steering control keeps its whole
+	# drag/release cycle swallowed, so the switch can never leak it
+	# into the new mode, the camera or Main.
+	if driving_active:
+		for released_pointer in [_wheel_pointer, _arrow_pointer, _horn_pointer, _tilt_pointer]:
+			if released_pointer != -2:
+				_swallowed_pointers[released_pointer] = true
+	_wheel_pointer = -2
+	_arrow_pointer = -2
+	_arrow_side = 0
+	_horn_pointer = -2
+	_tilt_pointer = -2
+	_regrip_grace = 0.0
+	_horn_candidate = false
+	_suspended = false
+	if _hub != null: _hub.scale = Vector2.ONE
+	if _arrow_left_pad != null: _arrow_left_pad.set_pressed(false)
+	if _arrow_right_pad != null: _arrow_right_pad.set_pressed(false)
+	if _horn_button != null: _horn_button.set_pressed(false)
+
+
+## Live-switches the steering mode. Entering tilt calibrates neutral
+## from the current holding angle at once.
+func set_steering_mode(mode: String) -> void:
+	_ensure_controls()
+	var clean := mode if mode in ["wheel", "arrows", "tilt"] else "wheel"
+	steering_mode = clean
+	_release_steering_pointers()
+	if tilt != null:
+		if clean == "tilt":
+			tilt.activate()
+		else:
+			tilt.deactivate()
+	horn_rect = _horn_rect_for_mode()
+	if _horn_button != null: _place(_horn_button, horn_rect)
+	_apply_mode_visibility()
+	_apply_wheel_rotation()
+	_update_tilt_puck()
+	for control in [_arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar, _tilt_puck]:
+		if control != null: control.queue_redraw()
+	_update_speedometer()
+
+
+func set_tilt_sensitivity(value: float) -> void:
+	_ensure_controls()
+	if tilt != null: tilt.sensitivity = value
+
+
+func set_tilt_sensor_source(source: Callable) -> void:
+	_ensure_controls()
+	if tilt != null: tilt.sensor_source = source
+
+
+func is_tilt_supported() -> bool:
+	_ensure_controls()
+	return tilt != null and tilt.is_supported()
+
+
+## Platform support plus runtime sensor health: false after a tilt
+## fallback in this session, true again on Free Drive re-entry.
+func is_tilt_selectable() -> bool:
+	_ensure_controls()
+	return tilt != null and tilt.is_tilt_selectable()
+
+
+## Pause/modal suspension: tilt stops sampling at once and `step`
+## writes nothing; resuming re-arms tilt recalibration so the
+## holding posture after the pause becomes the fresh neutral.
+func set_suspended(value: bool) -> void:
+	_input_suspended = value
+	_ensure_controls()
+	if value:
+		steer_value = 0.0
+		_apply_wheel_rotation()
+		_update_tilt_puck()
+		# Step is skipped while suspended, so the session would keep
+		# its last inputs and coast on turning; clear them at entry.
+		# clear_inputs leaves drive_speed and _reverse_armed intact.
+		if drive != null: drive.clear_inputs()
+	_update_speedometer()
+	if tilt == null: return
+	if value:
+		tilt.suspend()
+	else:
+		tilt.resume()
+
+
+## Tilt sensors died mid-drive: fall back to the wheel (the saved
+## preference in Main is untouched) and let the wheel spring-back
+## decay steering calmly to zero.
+func _fallback_from_tilt() -> void:
+	if steering_mode != "tilt": return
+	steering_mode = "wheel"
+	_release_steering_pointers()
+	if tilt != null: tilt.deactivate()
+	horn_rect = _horn_rect_for_mode()
+	if _horn_button != null: _place(_horn_button, horn_rect)
+	_apply_mode_visibility()
+	_apply_wheel_rotation()
+	_update_tilt_puck()
+	for control in [_arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar, _tilt_puck]:
+		if control != null: control.queue_redraw()
+
+
+func _sync_arrow_pads() -> void:
+	var side := _arrow_side if _arrow_pointer != -2 else 0
+	if _arrow_left_pad != null: _arrow_left_pad.set_pressed(side == -1)
+	if _arrow_right_pad != null: _arrow_right_pad.set_pressed(side == 1)
+
+
+func _update_arrow_side(point: Vector2) -> void:
+	if arrow_left_rect.size.x <= 0.0 or arrow_right_rect.size.x <= 0.0:
+		_arrow_side = 0
+		return
+	var mid_x := (arrow_left_rect.end.x + arrow_right_rect.position.x) * 0.5
+	_arrow_side = -1 if point.x < mid_x else 1
+
+
+## Moves the tilt puck by transform only (never a redraw): its centre
+## follows steer_value along the bar, and a tap-to-calibrate pops it
+## briefly via scale. The puck is a unit-disc Polygon2D, so neither
+## motion nor the pop ever repaints it.
+func _update_tilt_puck() -> void:
+	if _tilt_bar == null or _tilt_puck == null: return
+	var puck_r := 15.0 * _scale
+	var travel := maxf(0.0, _tilt_bar.size.x * 0.5 - puck_r - 6.0 * _scale)
+	var cx := _tilt_bar.size.x * 0.5 + steer_value * travel
+	_tilt_puck.position = Vector2(cx, _tilt_bar.size.y * 0.5)
+	_tilt_puck.scale = Vector2.ONE * puck_r * (1.0 + 0.30 * _puck_pop)
+
+
 func set_active(value: bool, for_drive = null) -> void:
 	driving_active = value
 	if for_drive != null: drive = for_drive
 	visible = value
+	_ensure_controls()
+	_update_speedometer()
 	if not value:
 		cancel_all()
 	else:
 		_ensure_controls()
+		if tilt != null: tilt.reset_runtime_availability()
+		if steering_mode == "tilt" and tilt != null and not tilt.is_available() and not tilt.is_unavailable():
+			tilt.activate()
+		_apply_mode_visibility()
 		_door_button.visible = drive != null and drive.bus
 		_last_parked = Vector2.INF
 		_sync_doors()
@@ -296,7 +590,18 @@ func set_active(value: bool, for_drive = null) -> void:
 ## Drops every held pointer and key state (focus loss, pause, modal, exit).
 ## The wheel itself springs back in `step`; inputs read as released at once.
 func cancel_all() -> void:
+	# Tilt suspension is owned solely by set_suspended (driven from
+	# Main's unified condition); a cancel only arms recalibration so
+	# the next valid sample after resuming becomes the neutral.
+	if tilt != null and tilt.is_active(): tilt.arm_recalibration()
 	_wheel_pointer = -2
+	_arrow_pointer = -2
+	_arrow_side = 0
+	_horn_pointer = -2
+	_tilt_pointer = -2
+	if _arrow_left_pad != null: _arrow_left_pad.set_pressed(false)
+	if _arrow_right_pad != null: _arrow_right_pad.set_pressed(false)
+	if _horn_button != null: _horn_button.set_pressed(false)
 	_gas_pointer = -2
 	_brake_pointer = -2
 	_exit_pointer = -2
@@ -345,6 +650,18 @@ func clear_pointer(pointer: int) -> void:
 	if _exit_pointer == pointer:
 		_exit_pointer = -2
 		had = true
+	if _arrow_pointer == pointer:
+		_arrow_pointer = -2
+		_arrow_side = 0
+		_sync_arrow_pads()
+		had = true
+	if _horn_pointer == pointer:
+		_horn_pointer = -2
+		if _horn_button != null: _horn_button.set_pressed(false)
+		had = true
+	if _tilt_pointer == pointer:
+		_tilt_pointer = -2
+		had = true
 	if had: _sync_inputs()
 
 
@@ -358,10 +675,13 @@ func show_key_hints() -> void:
 func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button]:
+	if _speedometer != null: _speedometer.restyle(dark, _scale)
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
+	if _tilt_puck_gold != null:
+		_tilt_puck_gold.color = Color("d9a84a") if dark else Color("efbd60")
 	if _gas_fill != null: _update_gas_indicator()
 
 
@@ -408,13 +728,28 @@ func hit_test(point: Vector2) -> bool:
 	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
 	if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point): return true
 	if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point): return true
+	match steering_mode:
+		"arrows":
+			if _horn_button != null and _horn_button.visible and horn_rect.has_point(point): return true
+			return arrows_rect.size.x > 0.0 and arrows_rect.has_point(point)
+		"tilt":
+			if _horn_button != null and _horn_button.visible and horn_rect.has_point(point): return true
+			return tilt_rect.size.x > 0.0 and tilt_rect.has_point(point)
 	return _wheel_hit(point)
 
 
 func snapshot() -> Dictionary:
 	return {
 		"active": driving_active,
+		"steering_mode": steering_mode,
 		"wheel_pointer": _wheel_pointer,
+		"arrow_pointer": _arrow_pointer,
+		"arrow_side": _arrow_side,
+		"horn_pointer": _horn_pointer,
+		"tilt_pointer": _tilt_pointer,
+		"tilt_supported": is_tilt_supported(),
+		"tilt_selectable": is_tilt_selectable(),
+		"tilt_unavailable": tilt != null and tilt.is_unavailable(),
 		"gas_pointer": _gas_pointer,
 		"brake_pointer": _brake_pointer,
 		"exit_pointer": _exit_pointer,
@@ -425,10 +760,41 @@ func snapshot() -> Dictionary:
 		"brake": brake_held,
 		"reverse": reverse_held,
 		"wheel_rect": wheel_rect,
+		"arrow_left_rect": arrow_left_rect,
+		"arrow_right_rect": arrow_right_rect,
+		"arrows_rect": arrows_rect,
+		"horn_rect": horn_rect,
+		"tilt_rect": tilt_rect,
 		"gas_rect": gas_rect,
 		"brake_rect": brake_rect,
 		"exit_rect": exit_rect,
+		"speed_kmh": displayed_kmh(),
+		"speed_ratio": speedometer_ratio(),
+		"speed_reversing": speedometer_reversing(),
 	}
+
+
+## What the speedometer shows right now.
+func displayed_kmh() -> int:
+	return _speedometer.displayed_kmh() if _speedometer != null else 0
+
+
+func speedometer_ratio() -> float:
+	return _speedometer.speedometer_ratio() if _speedometer != null else 0.0
+
+
+func speedometer_reversing() -> bool:
+	return _speedometer != null and _speedometer.speedometer_reversing()
+
+
+## Reads the session's actual speed (never the pedal), also while suspended.
+## Costs nothing while the shown values stay the same.
+func _update_speedometer() -> void:
+	if _speedometer == null: return
+	if driving_active and drive != null and is_instance_valid(drive):
+		_speedometer.show_speed(FreeDrive.display_kmh(drive.drive_speed), drive.speedometer_ratio(), drive.is_reversing())
+	else:
+		_speedometer.show_speed(0, 0.0, false)
 
 
 ## Keyboard state, written by ViewMode while Free Drive is active. Space is
@@ -502,7 +868,8 @@ func _apply_wheel_rotation() -> void:
 
 
 ## The per-frame half: keyboard steering ramps, a released wheel springs
-## back over roughly 0.3 s, inputs mirror into the session, pips refresh.
+## back over roughly 0.3 s, inputs mirror into the session, the speedometer
+## refreshes.
 ## Steering itself is only a Control rotation here — never a `_draw`.
 func _process(delta: float) -> void:
 	step(delta)
@@ -510,34 +877,60 @@ func _process(delta: float) -> void:
 
 func step(delta: float) -> void:
 	if not driving_active or delta <= 0.0: return
-	if _wheel_pointer == -2:
-		if _key_left or _key_right: _regrip_grace = 0.0
-		var target := 0.0
-		if _key_left and not _key_right: target = -1.0
-		elif _key_right and not _key_left: target = 1.0
-		if target != 0.0 or _key_left or _key_right:
-			steer_value = move_toward(steer_value, target, delta * 3.0)
-		else:
-			# Split the step at grace expiry: the slow hold rate applies
-			# only until the grace ends, the fast spring-back after it.
-			var rest := delta
-			if _regrip_grace > 0.0:
-				var hold := minf(rest, _regrip_grace)
-				_regrip_grace -= hold
-				steer_value *= exp(-1.5 * hold)
-				rest -= hold
-			if rest > 0.0:
-				steer_value *= exp(-10.0 * rest)
+	if _input_suspended:
+		_update_speedometer()
+		return
+	var key_target := 0.0
+	if _key_left and not _key_right: key_target = -1.0
+	elif _key_right and not _key_left: key_target = 1.0
+	match steering_mode:
+		"arrows":
+			# Keyboard steering always overrides the pads; otherwise a
+			# held pad ramps in gently then firmly, release re-centres.
+			if key_target != 0.0:
+				steer_value = move_toward(steer_value, key_target, delta * 3.0)
+			elif _arrow_pointer != -2:
+				var rate := 1.8 if absf(steer_value) < 0.35 else 3.2
+				steer_value = move_toward(steer_value, float(_arrow_side), delta * rate)
+			else:
+				steer_value *= exp(-8.0 * delta)
 				if absf(steer_value) < 0.01: steer_value = 0.0
-		_apply_wheel_rotation()
+		"tilt":
+			if tilt != null:
+				var tilt_out: float = tilt.step(delta)
+				if tilt.is_unavailable():
+					_fallback_from_tilt()
+				elif key_target != 0.0:
+					steer_value = move_toward(steer_value, key_target, delta * 3.0)
+				else:
+					steer_value = tilt_out
+			if _puck_pop > 0.0:
+				_puck_pop = maxf(0.0, _puck_pop - delta * 3.0)
+			_update_tilt_puck()
+		_:
+			if _wheel_pointer == -2:
+				if _key_left or _key_right: _regrip_grace = 0.0
+				if key_target != 0.0 or _key_left or _key_right:
+					steer_value = move_toward(steer_value, key_target, delta * 3.0)
+				else:
+					# Split the step at grace expiry: the slow hold rate applies
+					# only until the grace ends, the fast spring-back after it.
+					var rest := delta
+					if _regrip_grace > 0.0:
+						var hold := minf(rest, _regrip_grace)
+						_regrip_grace -= hold
+						steer_value *= exp(-1.5 * hold)
+						rest -= hold
+					if rest > 0.0:
+						steer_value *= exp(-10.0 * rest)
+						if absf(steer_value) < 0.01: steer_value = 0.0
+				_apply_wheel_rotation()
 	if drive != null and is_instance_valid(drive):
 		drive.steer_input = steer_value
 		_sync_doors()
 		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
 		_sync_inputs()
-		var speed := absf(float(drive.drive_speed))
-		var lit := 0 if speed < 1.0 else clampi(roundi(speed / FreeDrive.MAX_FORWARD_SPEED * 4.0), 0, 4)
-		if _pips != null: _pips.set_state(lit, drive.drive_speed < -0.5)
+	_update_speedometer()
 
 
 func _sync_doors() -> void:
@@ -602,7 +995,37 @@ func handle(event: InputEvent) -> bool:
 			elif _brake_pointer != pointer: _swallowed_pointers[pointer] = true
 			_sync_inputs()
 			return true
-		if wheel_rect.size.x > 0.0 and _wheel_hit(point):
+		if steering_mode == "arrows":
+			if _horn_button != null and _horn_button.visible and horn_rect.size.x > 0.0 and horn_rect.has_point(point):
+				if _horn_pointer == -2:
+					_horn_pointer = pointer
+					_horn_button.set_pressed(true)
+				elif _horn_pointer != pointer: _swallowed_pointers[pointer] = true
+				return true
+			if arrows_rect.size.x > 0.0 and arrows_rect.has_point(point):
+				# One pointer owns the whole dual-pad area, groove
+				# included; a second finger is swallowed whole.
+				if _arrow_pointer != -2:
+					if _arrow_pointer != pointer: _swallowed_pointers[pointer] = true
+					return true
+				_arrow_pointer = pointer
+				_update_arrow_side(point)
+				_sync_arrow_pads()
+				return true
+		elif steering_mode == "tilt":
+			if _horn_button != null and _horn_button.visible and horn_rect.size.x > 0.0 and horn_rect.has_point(point):
+				if _horn_pointer == -2:
+					_horn_pointer = pointer
+					_horn_button.set_pressed(true)
+				elif _horn_pointer != pointer: _swallowed_pointers[pointer] = true
+				return true
+			if tilt_rect.size.x > 0.0 and tilt_rect.has_point(point):
+				if _tilt_pointer != -2:
+					if _tilt_pointer != pointer: _swallowed_pointers[pointer] = true
+					return true
+				_tilt_pointer = pointer
+				return true
+		if steering_mode == "wheel" and wheel_rect.size.x > 0.0 and _wheel_hit(point):
 			# A second finger on the halo or apron never hijacks a drag
 			# already owned by another pointer; it is swallowed whole.
 			if _wheel_pointer != -2:
@@ -641,6 +1064,23 @@ func handle(event: InputEvent) -> bool:
 			_exit_pointer = -2
 			claimed = true
 			if not canceled and exit_rect.has_point(point): exit_requested.emit()
+		elif pointer == _arrow_pointer:
+			_arrow_pointer = -2
+			_arrow_side = 0
+			_sync_arrow_pads()
+			claimed = true
+		elif pointer == _horn_pointer:
+			_horn_pointer = -2
+			if _horn_button != null: _horn_button.set_pressed(false)
+			claimed = true
+			if not canceled and horn_rect.has_point(point): horn_requested.emit()
+		elif pointer == _tilt_pointer:
+			_tilt_pointer = -2
+			claimed = true
+			if not canceled and tilt_rect.has_point(point):
+				if tilt != null: tilt.calibrate_now()
+				_puck_pop = 1.0
+				_update_tilt_puck()
 		elif pointer == _wheel_pointer:
 			_wheel_pointer = -2
 			claimed = true
@@ -657,6 +1097,12 @@ func handle(event: InputEvent) -> bool:
 		_set_pointer_throttle(point.y)
 		return true
 	if pointer == _brake_pointer or pointer == _exit_pointer or pointer == _door_pointer: return true
+	if pointer == _arrow_pointer:
+		# Sliding across the groove switches direction in place.
+		_update_arrow_side(point)
+		_sync_arrow_pads()
+		return true
+	if pointer == _horn_pointer or pointer == _tilt_pointer: return true
 	if pointer != _wheel_pointer: return false
 	var center := wheel_center()
 	var radius := wheel_radius()
@@ -769,30 +1215,191 @@ class HornHub extends Control:
 		draw_line(c + Vector2(-14.0, 0.0) * u, c + Vector2(-9.0, 0.0) * u, cream, 4.0 * u, true)
 
 
-## Four quiet speed pips; repainted only when the lit count or the reverse
-## state changes (the caller compares, `set_state` guards again).
-class Pips extends Control:
+## The painterly digital speedometer: whole km/h over a horizontal speed bar,
+## with a small arrow while reversing. The plate, track, gradient bar and arrow
+## paint on layout and theme changes only. A new speed just resizes the clip
+## over the static bar and swaps the label text when the whole number changes.
+class Speedometer extends Control:
+	const BAR_STEP_PX := 0.25
+	const GREEN := Color("579e4e")
+	const YELLOW := Color("e5c149")
+	const ORANGE := Color("e0853a")
+	const RED := Color("c45448")
+	const DEEP_RED := Color("b4423a")
+
 	var dark := false
 	var ui_scale := 1.0
-	var _lit := -1
-	var _reverse := false
+	## Fixed along the whole bar; the clip only reveals more of it. Orange
+	## holds up to 0.80 (a car's full meadow speed), red begins above that.
+	var gradient := Gradient.new()
+	var _displayed_kmh := 0
+	var _ratio := 0.0
+	var _reversing := false
+	var _track := Rect2()
+	var _kmh_label: Label
+	var _unit_label: Label
+	var _reverse_arrow: ReverseArrow
+	var _bar_clip: Control
+	var _bar: SpeedBar
 
-	func set_state(lit: int, reverse: bool) -> void:
-		if lit == _lit and reverse == _reverse: return
-		_lit = lit
-		_reverse = reverse
+	func _init() -> void:
+		gradient.offsets = PackedFloat32Array([0.0, 0.42, 0.72, 0.80, 0.86, 1.0])
+		gradient.colors = PackedColorArray([GREEN, YELLOW, ORANGE, ORANGE, RED, DEEP_RED])
+		_kmh_label = _make_label("0", HORIZONTAL_ALIGNMENT_RIGHT)
+		_unit_label = _make_label("km/h", HORIZONTAL_ALIGNMENT_LEFT)
+		_reverse_arrow = ReverseArrow.new()
+		_reverse_arrow.hide()
+		_bar_clip = Control.new()
+		_bar_clip.clip_contents = true
+		_bar = SpeedBar.new()
+		_bar.gradient = gradient
+		_bar_clip.add_child(_bar)
+		for control in [_reverse_arrow, _bar_clip, _bar]:
+			control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			control.visibility_layer = 2
+		add_child(_reverse_arrow)
+		add_child(_bar_clip)
+
+	func _make_label(text: String, alignment: HorizontalAlignment) -> Label:
+		var label := Label.new()
+		label.text = text
+		label.horizontal_alignment = alignment
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.visibility_layer = 2
+		add_child(label)
+		return label
+
+	## Places the parts for the current size and repaints the static layers.
+	func restyle(for_dark: bool, for_scale: float) -> void:
+		dark = for_dark
+		ui_scale = for_scale
+		var s := ui_scale
+		var ink := Color("fff2d6") if dark else Color("2f3b2c")
+		var digits := maxi(8, roundi(26.0 * s))
+		var unit := maxi(6, roundi(14.0 * s))
+		var middle := size.x * 0.5
+		for label in [_kmh_label, _unit_label]:
+			label.add_theme_color_override("font_color", ink)
+		_kmh_label.add_theme_font_size_override("font_size", digits)
+		_unit_label.add_theme_font_size_override("font_size", unit)
+		# Digits and the small unit stand on one shared baseline.
+		var font := _kmh_label.get_theme_font("font")
+		var baseline := 27.0 * s
+		_kmh_label.position = Vector2(middle - 39.0 * s, baseline - font.get_ascent(digits))
+		_kmh_label.size = Vector2(46.0 * s, font.get_height(digits))
+		_unit_label.position = Vector2(middle + 11.0 * s, baseline - font.get_ascent(unit))
+		_unit_label.size = Vector2(50.0 * s, font.get_height(unit))
+		_reverse_arrow.position = Vector2(middle - 51.0 * s, 10.5 * s)
+		_reverse_arrow.size = Vector2(19.0 * s, 16.0 * s)
+		_reverse_arrow.ui_scale = s
+		# `set_dark` may restyle before the first layout, while size is zero.
+		var track_w := maxf(0.0, size.x - 28.0 * s)
+		_track = Rect2(14.0 * s, 33.5 * s, track_w, 10.0 * s)
+		_bar_clip.position = _track.position
+		_bar_clip.size = Vector2(_track.size.x * _ratio, _track.size.y)
+		_bar.size = _track.size
 		queue_redraw()
+		_bar.queue_redraw()
+		_reverse_arrow.queue_redraw()
+
+	func show_speed(kmh: int, ratio: float, reversing: bool) -> void:
+		kmh = maxi(0, kmh)
+		ratio = clampf(ratio, 0.0, 1.0) if is_finite(ratio) else 0.0
+		if kmh != _displayed_kmh:
+			_displayed_kmh = kmh
+			_kmh_label.text = str(kmh)
+		if reversing != _reversing:
+			_reversing = reversing
+			_reverse_arrow.visible = reversing
+		_ratio = ratio
+		var width := _track.size.x * ratio
+		var change := absf(width - _bar_clip.size.x)
+		# Both ends land exactly; in between skip sub-pixel changes.
+		if change >= BAR_STEP_PX or (change > 0.0 and (ratio <= 0.0 or ratio >= 1.0)):
+			_bar_clip.size.x = width
+
+	func displayed_kmh() -> int:
+		return _displayed_kmh
+
+	func speedometer_ratio() -> float:
+		return _ratio
+
+	func speedometer_reversing() -> bool:
+		return _reversing
+
+	func gradient_color_at(ratio: float) -> Color:
+		return gradient.sample(clampf(ratio, 0.0, 1.0))
 
 	func _draw() -> void:
+		if size.x <= 0.0 or size.y <= 0.0: return
 		var s := ui_scale
-		var ink := Color("dce5d2") if dark else Color("4d6343")
-		var on := Color("d85a44") if _reverse else (Color("a4c58a") if dark else Color("6da34e"))
-		var step := 24.0 * s
-		var r := 5.5 * s
-		var start_x := size.x * 0.5 - step * 1.5
-		for i in 4:
-			var c := Vector2(start_x + step * float(i), size.y * 0.5)
-			draw_circle(c, r, Color(on, 0.92) if i < _lit else Color(ink, 0.28))
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("23282c", 0.84) if dark else Color("fff6df", 0.92)
+		plate.border_color = Color("dce5d2", 0.35) if dark else Color("9c7350", 0.80)
+		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
+		plate.set_corner_radius_all(roundi(size.y * 0.42))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		if _track.size.x > 0.0:
+			var slot := StyleBoxFlat.new()
+			slot.bg_color = Color(0.0, 0.0, 0.0, 0.45) if dark else Color("4d6343", 0.24)
+			var rim := 1.5 * s
+			slot.set_corner_radius_all(roundi(_track.size.y * 0.5 + rim))
+			draw_style_box(slot, _track.grow(rim))
+
+
+## The full-width gradient capsule inside the track, painted once; the clip
+## above it decides how much shows.
+class SpeedBar extends Control:
+	var gradient: Gradient
+
+	func _draw() -> void:
+		if gradient == null: return
+		var radius := size.y * 0.5
+		if radius <= 0.0 or size.x <= size.y: return
+		# Samples follow both round ends and hit every gradient stop exactly.
+		var xs: Array[float] = []
+		for i in 7:
+			var bend := radius * (1.0 - cos(PI * 0.5 * i / 6.0))
+			xs.append(bend)
+			xs.append(size.x - bend)
+		for offset in gradient.offsets:
+			if offset * size.x > radius and offset * size.x < size.x - radius: xs.append(offset * size.x)
+		xs.sort()
+		for i in xs.size() - 1:
+			var a := xs[i]
+			var b := xs[i + 1]
+			if b - a < 0.01: continue
+			var ha := _half_height(a, radius)
+			var hb := _half_height(b, radius)
+			var ca := gradient.sample(a / size.x)
+			var cb := gradient.sample(b / size.x)
+			var points := PackedVector2Array([Vector2(a, radius - ha), Vector2(b, radius - hb)])
+			var colors := PackedColorArray([ca, cb])
+			if hb > 0.01:
+				points.append(Vector2(b, radius + hb))
+				colors.append(cb)
+			if ha > 0.01:
+				points.append(Vector2(a, radius + ha))
+				colors.append(ca)
+			if points.size() >= 3:
+				draw_polygon(points, colors)
+
+	func _half_height(x: float, radius: float) -> float:
+		var from_end := minf(x, size.x - x)
+		if from_end >= radius: return radius
+		return sqrt(maxf(0.0, radius * radius - (radius - from_end) * (radius - from_end)))
+
+
+## A small drawn "backwards" arrow (no font glyph), shown only while reversing.
+class ReverseArrow extends Control:
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var cy := size.y * 0.5
+		var color := Color("d85a44")
+		draw_line(Vector2(size.x * 0.40, cy), Vector2(size.x, cy), color, maxf(2.0, 4.0 * ui_scale), true)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0.0, cy), Vector2(size.x * 0.52, 0.0), Vector2(size.x * 0.52, size.y)]), color)
 
 
 ## One tall pedal. The gas plate carries the fill and chevrons as child shapes;
@@ -870,6 +1477,92 @@ class DoorButton extends Control:
 			var tip := size * 0.5 + Vector2(side * (3 if opened else 26), 0) * s
 			var dx: float = side * (5 if opened else -5) * s
 			draw_polyline(PackedVector2Array([tip + Vector2(dx, -6 * s), tip, tip + Vector2(dx, 6 * s)]), cream, 3 * s, true)
+
+
+## One tactile arrow pad of Arrows mode. Repainted only when its
+## pressed state flips; the pressed pad sinks slightly and darkens.
+class ArrowPad extends Control:
+	var dark := false
+	var ui_scale := 1.0
+	var pad_side := -1
+	var pressed_flag := false
+
+	func set_pressed(value: bool) -> void:
+		if pressed_flag == value: return
+		pressed_flag = value
+		queue_redraw()
+
+	func _draw() -> void:
+		var s := ui_scale
+		var base := Color("7d9b6a") if dark else Color("a5c48b")
+		if pressed_flag: base = base.darkened(0.20)
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = base
+		plate.border_color = Color("a4c58a") if dark else Color("608450")
+		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
+		plate.set_corner_radius_all(roundi(14.0 * s))
+		var rect := Rect2(Vector2(0, 2.0 * s) if pressed_flag else Vector2.ZERO, size - Vector2(0, 2.0 * s) if pressed_flag else size)
+		draw_style_box(plate, rect)
+		var side := 1.0 if pad_side >= 0 else -1.0
+		var c := rect.get_center()
+		var half_w := size.x * 0.20
+		var half_h := size.y * 0.26
+		var tip := c + Vector2(side * half_w, 0.0)
+		var arm_x := c.x - side * half_w * 0.65
+		var cream := Color("fff6df")
+		draw_polyline(PackedVector2Array([
+			Vector2(arm_x, c.y - half_h), tip, Vector2(arm_x, c.y + half_h)]), cream, maxf(2.5, 5.0 * s), true)
+
+
+## The round terracotta Horn button shared by Arrows and Tilt modes:
+## the wheel hub's look, standalone. Repainted on press changes only.
+class HornButton extends Control:
+	var dark := false
+	var ui_scale := 1.0
+	var pressed_flag := false
+
+	func set_pressed(value: bool) -> void:
+		if pressed_flag == value: return
+		pressed_flag = value
+		queue_redraw()
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := size.x * 0.5
+		var press_offset := Vector2(0, 2.0 * ui_scale) if pressed_flag else Vector2.ZERO
+		draw_circle(c + press_offset + Vector2(0, 2.5 * ui_scale), r, Color(0.02, 0.04, 0.08, 0.35))
+		draw_circle(c + press_offset, r, Color("fff6df"))
+		var red := Color("c94a36") if pressed_flag else Color("d85a44")
+		draw_circle(c + press_offset, r * 0.82, red.darkened(0.16) if dark else red)
+		var u := size.x / 80.0
+		var cream := Color("fff6df")
+		var o := c + press_offset
+		draw_colored_polygon(PackedVector2Array([
+			o + Vector2(-9.0, -3.0) * u, o + Vector2(1.0, -7.0) * u,
+			o + Vector2(9.0, -11.0) * u, o + Vector2(9.0, 11.0) * u,
+			o + Vector2(1.0, 7.0) * u, o + Vector2(-9.0, 3.0) * u]), cream)
+		draw_line(o + Vector2(-14.0, 0.0) * u, o + Vector2(-9.0, 0.0) * u, cream, 4.0 * u, true)
+
+
+## The calm wooden level bar of Tilt mode: painted once per
+## layout/theme; the puck (a child) moves by transform only.
+class TiltBar extends Control:
+	var dark := false
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var s := ui_scale
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("6e5138") if dark else Color("9c7350")
+		plate.border_color = Color("dce5d2", 0.5) if dark else Color("4d6343", 0.45)
+		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
+		plate.set_corner_radius_all(roundi(size.y * 0.48))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		var cream := Color("fff6df")
+		var cy := size.y * 0.5
+		draw_line(Vector2(size.x * 0.5, size.y * 0.18), Vector2(size.x * 0.5, size.y * 0.82), Color("efbd60"), maxf(2.0, 3.5 * s), true)
+		for tick_x in [size.x * 0.22, size.x * 0.78]:
+			draw_line(Vector2(tick_x, cy - 6.0 * s), Vector2(tick_x, cy + 6.0 * s), Color(cream, 0.75), maxf(1.5, 2.5 * s), true)
 
 
 ## The `[wheel x]` exit: chosen sage plate, a small wheel glyph and a red
