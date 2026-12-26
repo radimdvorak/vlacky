@@ -2541,11 +2541,10 @@ func _resize() -> void:
 	if show_wheel: top0 += group0 + wheel0
 	var bottom0 := pill_w0
 	if together: bottom0 += group0 + btn0 + (0.0 if _free_drive_chase_locked() else gap0 + btn0)
-	# The steering-mode button joins the Free Drive top row after the
-	# chase/look group (the look slot is placed even while hidden, so
-	# count it too): the row shrinks via `k` and never reaches the
-	# Environment button at the top-right.
-	if free_active: bottom0 += gap0 + btn0 + gap0 + btn0
+	# The steering-mode button joins the Free Drive top row right after
+	# the visible chase/look group so the row shrinks via `k` and never
+	# reaches the Environment button at the top-right.
+	if free_active: bottom0 += gap0 + btn0
 	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
@@ -2644,9 +2643,8 @@ func _resize() -> void:
 			button.custom_minimum_size = Vector2(unit, unit)
 			button.size = Vector2(unit, unit)
 			button.position = Vector2(x, pill.position.y)
-			x += unit + gap
+			if button.visible: x += unit + gap
 		if free_active and _steer_button != null:
-			x -= gap
 			_steer_button.custom_minimum_size = Vector2(unit, unit)
 			_steer_button.size = Vector2(unit, unit)
 			_steer_button.position = Vector2(x, pill.position.y)
