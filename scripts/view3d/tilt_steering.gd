@@ -42,6 +42,12 @@ var _neutral_rad := 0.0
 var _output := 0.0
 var _valid_samples := 0
 var _zero_elapsed := 0.0
+## Seconds since the last valid sample (invalid steps accumulate,
+## valid samples reset): the vector-flip check only trusts reversals
+## seen within this window, so a reversal after a long sensor gap is
+## treated as fresh motion, not a flip (orientation changes still
+## count across gaps).
+var _since_last_valid := 0.0
 var _flip_guard := 0.0
 var _last_orientation := -1
 var _prev_gravity_vec := Vector3.ZERO
@@ -137,6 +143,7 @@ func activate() -> void:
 	_unavailable = false
 	_runtime_failed = false
 	_zero_elapsed = 0.0
+	_since_last_valid = 0.0
 	_valid_samples = 0
 	_flip_guard = 0.0
 	_output = 0.0
@@ -186,6 +193,7 @@ func calibrate_now() -> void:
 	if bool(sample.valid):
 		_valid_samples += 1
 		_zero_elapsed = 0.0
+		_since_last_valid = 0.0
 		_remember_valid(sample)
 		_capture_from(raw_angle_rad(sample.vector, _last_orientation))
 		_output = 0.0
@@ -226,7 +234,7 @@ func step(delta: float) -> float:
 		# one-frame vector reversal triggers the same guard.
 		if _has_prev_sample and _last_orientation != -1 and orientation != -1 and orientation != _last_orientation:
 			flipped = true
-		if _has_prev_sample and delta <= FLIP_GUARD_SECONDS:
+		if _has_prev_sample and _since_last_valid <= FLIP_GUARD_SECONDS:
 			var dir: Vector3 = sample.vector.normalized()
 			var prev_dir: Vector3 = _prev_gravity_vec.normalized()
 			if dir.dot(prev_dir) < -0.25 or absf(raw - _prev_raw_rad) > FLIP_JUMP_RAD:
@@ -274,8 +282,10 @@ func step(delta: float) -> float:
 		# neutral in this same frame instead of lingering a frame.
 		if not guard_at_start or rest_delta > 0.0:
 			_output = _output_for(_filtered_rad - _neutral_rad)
+		_since_last_valid = 0.0
 	else:
 		_zero_elapsed += delta
+		_since_last_valid += delta
 		var decay_delta := rest_delta if guard_at_start else delta
 		if decay_delta > 0.0:
 			_output *= exp(-8.0 * decay_delta)

@@ -462,6 +462,10 @@ func set_suspended(value: bool) -> void:
 		steer_value = 0.0
 		_apply_wheel_rotation()
 		_update_tilt_puck()
+		# Step is skipped while suspended, so the session would keep
+		# its last inputs and coast on turning; clear them at entry.
+		# clear_inputs leaves drive_speed and _reverse_armed intact.
+		if drive != null: drive.clear_inputs()
 	if tilt == null: return
 	if value:
 		tilt.suspend()

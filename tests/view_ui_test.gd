@@ -1857,6 +1857,40 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(flat_before > 0.25 and flip_tilt.output() > 0.2 and flip_tilt.output() < flat_before, "Tilt: a near-flat screen-plane reversal fires the guard at constant orientation (%.3f -> %.3f)" % [flat_before, flip_tilt.output()])
 	for i in 60: flip_tilt.step(1.0 / 60.0)
 	_check(flip_tilt.neutral_rad() < deg_to_rad(-14.0) and flip_tilt.output() == 0.0, "Tilt: after a near-flat flip the neutral re-baselines to the flipped side")
+	# A reversal arriving after a >250 ms invalid gap is new motion,
+	# not a flip; an orientation change across a gap still counts.
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	flip_sample[0] = {"gravity": Vector3.ZERO, "accel": Vector3.ZERO, "orientation": 1}
+	for i in 6: flip_tilt.step(0.05)
+	var gap_reversed: Vector3 = _tilt_gravity(15.0)
+	gap_reversed = Vector3(-gap_reversed.x, -gap_reversed.y, gap_reversed.z)
+	flip_sample[0] = {"gravity": gap_reversed, "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.step(1.0 / 60.0)
+	_check(flip_tilt.neutral_rad() == 0.0, "Tilt: a reversal after a 300 ms gap does not re-baseline neutral")
+	for i in 60: flip_tilt.step(1.0 / 60.0)
+	_check(flip_tilt.output() < -0.3, "Tilt: after the gap the reversed hold steers through the filter, no flip capture (%.3f)" % flip_tilt.output())
+	flip_sample[0] = {"gravity": Vector3.ZERO, "accel": Vector3.ZERO, "orientation": 2}
+	for i in 6: flip_tilt.step(0.05)
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(15.0)) and flip_tilt.output() == 0.0, "Tilt: an explicit orientation change across a gap still recalibrates")
+	# The expiry frame EMA-weights only the remainder past the guard.
+	var ema_sample := [{"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}]
+	var ema_tilt = TiltSteering.new()
+	ema_tilt.sensor_source = func(): return ema_sample[0]
+	ema_tilt.activate()
+	ema_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: ema_tilt.step(1.0 / 60.0)
+	ema_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
+	ema_tilt.step(0.10)
+	ema_sample[0] = {"gravity": _tilt_gravity(30.0), "accel": Vector3.ZERO, "orientation": 2}
+	ema_tilt.step(0.10)
+	ema_tilt.step(0.10)
+	var ema_deg := rad_to_deg(ema_tilt.filtered_rad())
+	_check(ema_deg > 20.0 and ema_deg < 24.0 and ema_tilt.output() > 0.03 and ema_tilt.output() < 0.3, "Tilt: the expiry frame EMA-weights only its remainder (filtered %.1f deg, output %.3f)" % [ema_deg, ema_tilt.output()])
 	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
 	flip_tilt.activate()
 	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
@@ -1925,7 +1959,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(hud.steer_value > 0.3, "Modal fixture: tilt steering is live before the modal opens")
 	_world._sky_panel.open(_world)
 	await process_frame
-	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0, "Opening a modal suspends tilt and clears steering")
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0, "Opening a modal suspends tilt and clears steering")
 	for i in 10: hud.step(1.0 / 60.0)
 	_check(hud.steer_value == 0.0, "Steering stays cleared while the modal owns input")
 	_world._sky_panel.close()
@@ -1941,7 +1975,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(hud.steer_value > 0.3, "Focus fixture: tilt steering is live before focus is lost")
 	_world._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	await process_frame
-	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0, "Losing focus suspends tilt and clears steering")
+	_check(hud.tilt.is_suspended() and hud.steer_value == 0.0 and _world._free_drive.steer_input == 0.0, "Losing focus suspends tilt and clears steering")
 	_world._notification(NOTIFICATION_APPLICATION_FOCUS_IN)
 	await process_frame
 	for i in 10: hud.step(1.0 / 60.0)
