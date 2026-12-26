@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Okna Aktualizace, Zvuk a Hlášení chyb se teď správně zobrazí i po otevření z 3D pohledu (dřív zůstala neviditelná a nešlo hru ovládat).
+
 ## [0.52.0] – 2026-12-26
 
 Živější ruční řízení: Asistent řízení, snadné zastavování u zastávek a skladů, natáčení kol, jemné propružení, blinkry a zvuky jízdy.

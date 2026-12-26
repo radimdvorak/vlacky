@@ -574,12 +574,16 @@ func set_mode(value: int, vehicle_id := 0) -> void:
 	container.visible = shown
 	_look_reset.visible = mode == CAB and not _free_drive_chase_locked()
 	viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS if shown else SubViewport.UPDATE_DISABLED
-	if shown and show_game_toolbar:
-		_mark_overlay(world._toolbar)
-		# The parent sky panel (CanvasLayer 30) must survive the
-		# 3D canvas cull mask too, or Obloha opened from the 3D
-		# toolbar would be invisible while still consuming taps.
-		if world.get("_sky_panel") != null:
+	if shown:
+		if show_game_toolbar:
+			_mark_overlay(world._toolbar)
+		# Every modal panel (CanvasLayer 30) must survive the 3D canvas
+		# cull mask too, or opening it from 3D leaves it invisible while
+		# still consuming every tap and click.
+		if world.has_method("modal_panels"):
+			for panel in world.modal_panels():
+				_mark_overlay(panel)
+		elif world.get("_sky_panel") != null:
 			_mark_overlay(world._sky_panel)
 	if not show_game_toolbar: world._toolbar.visible = not shown
 	# The 2D world keeps simulating; only its drawing is culled in 3D.
@@ -2755,7 +2759,7 @@ func _safe_bottom_margin(size: Vector2, ui_scale: float) -> float:
 
 func _mark_overlay(node: Node) -> void:
 	if node is CanvasItem: node.visibility_layer |= OVERLAY_BIT
-	for child in node.get_children(): _mark_overlay(child)
+	for child in node.get_children(true): _mark_overlay(child)
 
 
 ## Capsule backdrop of the bottom mode pill (Variant B): one clean

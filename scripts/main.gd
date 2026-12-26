@@ -5737,11 +5737,21 @@ func free_drive_input_suspended() -> bool:
 	return simulation_paused or has_modal_open() or not _window_focused
 
 
+## Every modal panel (CanvasLayer 30) that owns all input while open.
+## Shared by `has_modal_open()` and 3D overlay marking so no modal panel
+## can ever swallow input while culled invisible in 3D.
+func modal_panels() -> Array:
+	var panels: Array = []
+	if _sky_panel != null: panels.append(_sky_panel)
+	if _audio_panel != null: panels.append(_audio_panel)
+	if _updater != null and is_instance_valid(_updater.panel): panels.append(_updater.panel)
+	if _crash_reports != null and is_instance_valid(_crash_reports.panel): panels.append(_crash_reports.panel)
+	return panels
+
+
 func has_modal_open() -> bool:
-	if _sky_panel != null and _sky_panel.opened: return true
-	if _audio_panel != null and _audio_panel.opened: return true
-	if _updater != null and is_instance_valid(_updater.panel) and _updater.panel.opened: return true
-	if _crash_reports != null and is_instance_valid(_crash_reports.panel) and _crash_reports.panel.opened: return true
+	for panel in modal_panels():
+		if panel.opened: return true
 	return false
 
 

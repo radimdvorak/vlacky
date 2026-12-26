@@ -2755,6 +2755,19 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	var real_fetcher = _world._updater.fetcher
 	_world._updater.fetcher = func(_url): return OK
 	_check(view.get_index() == tb.get_index() + 1, "ViewMode sits right behind the toolbar in tree order, ahead of the modals")
+	# Every modal panel (Zvuk, Obloha, Aktualizace, Hlášení chyb) must carry
+	# OVERLAY_BIT on all its CanvasItem descendants; otherwise it is culled
+	# invisible in 3D while still swallowing every tap and click.
+	_check(root.canvas_cull_mask == ViewMode.OVERLAY_BIT, "3D view culls the 2D canvas to OVERLAY_BIT")
+	var modal_specs := [
+		[_world._audio_panel, "Audio"],
+		[_world._sky_panel, "Sky"],
+		[_world._updater.panel, "Update"],
+		[_world._crash_reports.panel, "Crash reports"],
+	]
+	_check(_world.modal_panels().size() == modal_specs.size(), "Main.modal_panels() exposes every modal panel")
+	for mspec in modal_specs:
+		_check(_all_canvas_items_have_overlay(mspec[0]), "%s panel CanvasItems carry OVERLAY_BIT in 3D (visible, not culled)" % mspec[1])
 	var yaw0: float = view._look_yaw
 	var focus0: Vector3 = view._focus
 	# Zvuk: mouse inside, drag over the dimmed background, Escape, reopen, Zavřít.
@@ -2857,6 +2870,19 @@ func _modal_input_lock_checks(view: ViewMode) -> void:
 	await process_frame
 	_world._updater.fetcher = real_fetcher
 	_check(is_equal_approx(view._look_yaw, yaw0) and view._focus == focus0, "Modal checks never move the 3D camera")
+
+func _all_canvas_items_have_overlay(node: Node) -> bool:
+	var found := 0
+	var stack: Array[Node] = [node]
+	while not stack.is_empty():
+		var current: Node = stack.pop_back()
+		if current is CanvasItem:
+			found += 1
+			if (current.visibility_layer & ViewMode.OVERLAY_BIT) == 0:
+				return false
+		for child in current.get_children(true):
+			stack.append(child)
+	return found > 0
 
 func _open_world_action(action: int) -> void:
 	var tb = _world._toolbar
