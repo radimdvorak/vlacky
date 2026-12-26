@@ -7362,7 +7362,7 @@ func _manual_bus_destinations() -> void:
 ## The Driving Assistant (Free Drive II, Stage D), driven through real steps.
 func _free_drive_assist_checks() -> void:
 	var parts := {"roads": _assist_roads, "authority": _assist_authority, "junction": _assist_junction, "obstacles": _assist_obstacles,
-		"signals": _assist_signals, "traffic": _assist_traffic, "bays": _assist_bays, "levels": _assist_levels}
+		"signals": _assist_signals, "traffic": _assist_traffic, "bays": _assist_bays, "levels": _assist_levels, "memory": _assist_memory}
 	for part in parts:
 		if not _assist_only.is_empty() and part != _assist_only: continue
 		await parts[part].call()
@@ -7474,6 +7474,116 @@ func _assist_roads() -> void:
 	_check(car.position.y > 480 and car.position.x <= 600 and widest < 30.0, "A hairpin is driven through hands-light (%v, %.1f off the middle)" % [car.position, widest])
 	_check(slowest < drive.MAX_FORWARD_SPEED * 0.66 and slowest > 25.0 and drive.drive_speed > 100.0, "It is taken slower and the speed comes back after it (%.0f, then %.0f)" % [slowest, drive.drive_speed])
 	_check(drive.cue_state == drive.Assist.Cue.LANE, "Slowing for a bend is no yielding")
+
+
+## What the assistant remembers between steps never outlives its reason.
+func _assist_memory() -> void:
+	var straight := PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])
+	var car := await _assist_world([straight])
+	var drive = _world._free_drive
+	var assist = drive.assist
+	drive.gas_held = true
+	_fd_steps(drive, 30)
+	# The roads are rebuilt under the wheels, with everything still remembered.
+	assist._held_signal = 0
+	assist._corner = car.position
+	assist._outward = 0.2
+	assist._held = 0.7
+	assist._waiting = true
+	assist._clear = 5.0
+	assist._line = 3.0
+	assist._bend_ahead = 1.2
+	assist._bay_shift = 2.5
+	assist._look = 0.09
+	_world._roads.replace([PackedVector2Array([Vector2(0, 100), Vector2(900, 100)]), straight])
+	_world._roads.prepare_network()
+	_fd_steps(drive, 1)
+	_check(assist.engaged and assist._held_signal == -1 and not assist._corner.is_finite() and assist._outward == 0.0 and assist._held == 0.0 and not assist._waiting, "Rebuilt roads forget the light, the corner and the child's push")
+	_check(assist._clear == INF and assist._line == INF and assist._bend_ahead == 0.0 and assist._bay_shift == 0.0 and assist._look == assist.LOOK_SECONDS and assist.speed_cap == INF and drive.cue_state == assist.Cue.LANE, "Rebuilt roads are measured afresh in the same step")
+	# Backing up drops what was seen ahead.
+	assist._clear = 1.0
+	assist._line = 1.0
+	assist._waiting = true
+	drive.gas_held = false
+	drive.drive_speed = -20.0
+	_fd_steps(drive, 1)
+	_check(assist._clear == INF and assist._line == INF and not assist._waiting and assist.steer_nudge == 0.0, "Reversing forgets the obstacle and the line ahead")
+	drive.drive_speed = 0.0
+	drive.gas_held = true
+	_fd_steps(drive, 1)
+	_check(assist.speed_cap == INF and drive.cue_state == assist.Cue.LANE and drive.drive_speed > 0.0, "Driving on after reversing is not held back")
+	# Out over the start of the road backwards: let go once, not again and again.
+	_place_driven(drive, Vector2(12, 413), 0.0)
+	assist.reset()
+	drive.gas_held = false
+	_fd_steps(drive, 1)
+	var taken := 0
+	var was: bool = assist.engaged
+	_check(was, "Fixture: the start of the road is followed")
+	for i in 60:
+		drive.drive_speed = -30.0
+		drive.step(1.0 / 60.0)
+		if assist.engaged and not was: taken += 1
+		was = assist.engaged
+	_check(car.position.x < -10.0 and taken == 0 and not was, "Backing off the end of a road lets go of it once (%d)" % taken)
+	# Rolling out above the limit: the stronger deceleration, not the sum.
+	for case in [[20.0, 79.0], [79.9, 80.0 - drive.COAST_DECEL / 60.0], [INF, 80.0 - drive.COAST_DECEL / 60.0]]:
+		drive.drive_speed = 80.0
+		assist.speed_cap = case[0]
+		assist.cap_decel = 60.0
+		drive._step_speed(1.0 / 60.0)
+		_check(is_equal_approx(drive.drive_speed, case[1]), "Coasting above a limit of %s slows to %.3f (%.3f)" % [case[0], case[1], drive.drive_speed])
+	# A junction beyond a corner of two roads keeps its picked way; a road without one has none.
+	car = await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(520, 400)]), PackedVector2Array([Vector2(520, 400), Vector2(520, 1400)]), PackedVector2Array([Vector2(200, 500), Vector2(900, 500)])])
+	drive = _world._free_drive
+	assist = drive.assist
+	_place_driven(drive, Vector2(490, 413), 0.0)
+	assist.reset()
+	_fd_steps(drive, 1)
+	var picked: int = assist._picked
+	var first: int = assist.hint_edge
+	_check(assist._edges.size() == 3 and picked != -1, "The way at a junction behind a corner is remembered (%s)" % assist._edges)
+	drive.gas_held = true
+	var kept := true
+	for i in 120:
+		drive.step(1.0 / 60.0)
+		kept = kept and assist._picked == picked
+		if assist.hint_edge != first: break
+	_check(assist.engaged and assist.hint_edge != first and kept, "Also over the corner (%d of %d)" % [assist._picked, picked])
+	drive.gas_held = false
+	_place_driven(drive, Vector2(520 - 13, 900), PI * 0.5)
+	_fd_steps(drive, 1)
+	assist._picked = 3
+	_fd_steps(drive, 1)
+	_check(assist.engaged and assist._picked == -1, "Without a junction ahead no way is remembered")
+	# A light left behind no longer counts as the one waited for.
+	await _fresh()
+	_world._traffic.set_process(false)
+	var node := _tl_crossroads()
+	_tl_signalize(node)
+	_assist_vehicle("car", 60.0)
+	drive = _world._free_drive
+	assist = drive.assist
+	_place_driven(drive, Vector2(800, 373), 0.0)
+	assist.reset()
+	_fd_steps(drive, 3)
+	assist._held_signal = node
+	_fd_steps(drive, 3)
+	_check(assist.engaged and assist._held_signal == -1, "A light behind the vehicle is not waited for any more")
+	# A straight road: the shift to the kerb is really driven.
+	car = await _assist_world([straight], "bus", 300.0)
+	drive = _world._free_drive
+	_placed_stop(Vector2(800, 450))
+	drive.invalidate_obstacles()
+	drive.gas_held = true
+	var before := 0.0
+	var closest := 0.0
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		if car.position.x < 680.0: before = maxf(before, absf(car.position.y - 413.0))
+		elif car.position.x < 800.0: closest = maxf(closest, car.position.y - 413.0)
+		else: break
+	_check(before < 0.01 and closest > 1.5 and closest < 4.0, "A bus in its lane pulls over to the stop (%.2f, before it %.2f)" % [closest, before])
 
 
 func _assist_authority() -> void:
@@ -7728,6 +7838,7 @@ func _assist_signals() -> void:
 			hardest = maxf(hardest, was - drive.drive_speed)
 		var line: float = 640.0 - _world._traffic.stop_line_trim(_junction_arms(Vector2(640, 360))["west_0"], node)
 		_check(drive.drive_speed < 1.0 and car.position.x <= line + 0.5 and car.position.x > line - 8.0 and hardest <= drive.Assist.HARD_DECEL / 60.0 + 0.01, "A %s stops softly at the line on red (%.1f of %.1f)" % [kind, car.position.x, line])
+		_check(car.position.x + car.body_half_length() <= 640.0 - 26.0, "The nose of a %s stays off the crossing road (%.1f)" % [kind, car.position.x + car.body_half_length()])
 		_check(drive.cue_state == drive.Assist.Cue.YIELD, "Waiting at a red light shows on the button")
 		var st: Dictionary = _world._traffic._signal_states[node]
 		st.state = TrafficLights.STATE_RED_YELLOW
@@ -7919,6 +8030,10 @@ func _assist_levels() -> void:
 	drive.assist.reset()
 	_fd_steps(drive, 2)
 	_check(drive.support == null and not drive.assist.engaged, "Under the bridge the road above is not followed")
+	drive.assist._left_road = true
+	drive.assist._seek = 0.0
+	_fd_steps(drive, 1)
+	_check(not drive.assist._left_road, "A road overhead does not count as the road just left")
 	_check(drive.assist._leader_cap(drive, 0.0, 0.0) == INF, "Nor does a car on the deck stop one below")
 	var deck = drive.obstacles.bridges.support_at(car.position)
 	drive.support = deck

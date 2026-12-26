@@ -5699,7 +5699,7 @@ func request_free_drive_assist(enabled: bool) -> void:
 func _save_free_drive_settings() -> void:
 	if not persistence_enabled: return
 	GraphicsSettings.save_free_drive(graphics_settings_path, {"steering_mode": free_drive_steering_mode,
-		"tilt_sensitivity": free_drive_tilt_sensitivity, "assist_enabled": _free_drive.assist_enabled})
+		"tilt_sensitivity": free_drive_tilt_sensitivity, "assist_enabled": _free_drive.assist_enabled if _free_drive != null else false})
 
 
 func _on_aids_changed() -> void:

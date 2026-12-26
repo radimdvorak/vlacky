@@ -925,8 +925,10 @@ func _step_speed(delta: float) -> void:
 		else:
 			drive_speed = 0.0
 	else:
-		drive_speed = move_toward(drive_speed, 0.0, COAST_DECEL * delta)
-		if drive_speed > limit: drive_speed = move_toward(drive_speed, limit, assist.cap_decel * delta)
+		var before := drive_speed
+		drive_speed = move_toward(before, 0.0, COAST_DECEL * delta)
+		# The stronger of the two, not their sum.
+		if before > limit: drive_speed = minf(drive_speed, move_toward(before, limit, assist.cap_decel * delta))
 		if absf(drive_speed) <= STOPPED_EPSILON:
 			drive_speed = 0.0
 			_reverse_armed = true

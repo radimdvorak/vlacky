@@ -212,8 +212,9 @@ width and 40°, and let go beyond 0.85 and 55° (wider while turning at a juncti
 - *Obstacles:* capsule probes up to 84 units ahead along the lane (or the present arc
   off the road), including closed gates and bridge rails; also on the meadow.
 - *Stops and ramps:* easing to 42 u/s from 115 units, then none for that place until
-  the vehicle is 100 units away (`last_departed`).
-- *Traffic:* the stop line of AI traffic (`RoadTraffic.stop_line_trim`), occupied zebras
+  the vehicle is 125 units away (`last_departed`).
+- *Traffic:* the stop line of AI traffic (`RoadTraffic.stop_line_trim`, up to 6 units
+  earlier for a bus or truck so its nose stays off the crossing road), occupied zebras
   and vehicles ahead on the same level.
 - *Cost:* gates, walkers, bays and nearby cars are collected at 10 Hz; bend, obstacles
   and stop lines take turns, one per step, and their distances shrink in between.

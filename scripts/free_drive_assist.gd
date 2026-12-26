@@ -46,6 +46,7 @@ const TURNS := 3
 const ROUTE_REACH := 150.0
 const ROUTE_EDGES := 6
 const DEAD_LATERAL := 3.0
+const DEAD_LATERAL_BAY := 0.5
 const DEAD_ANGLE := deg_to_rad(3.0)
 const CURVE_SPEED := 0.58
 ## A bend too tight for the nudge at that speed is taken slower, but never crawling.
@@ -61,6 +62,10 @@ const SOFT_DECEL := 60.0
 const CREEP := 22.0
 const SIGNAL_REACH := 95.0
 const YELLOW_GO := 35.0
+## The line is made for cars; a long nose waits up to LONG_LINE earlier, so that it
+## stays off the crossing road (half its width and a bit).
+const JUNCTION_CLEAR := RoadArt.WIDTH * 0.5 + 2.0
+const LONG_LINE := 6.0
 const ZEBRA_REACH := 70.0
 const LEADER_REACH := 95.0
 const LEADER_LATERAL := 22.0
@@ -72,7 +77,8 @@ const BAY_REACH := 115.0
 const BAY_SPEED := 42.0
 const BAY_SETTLE := 30.0
 const BAY_SHIFT := 2.5
-const BAY_COOLDOWN := 100.0
+## Longer than BAY_REACH, so a bay just left never eases the vehicle off again.
+const BAY_COOLDOWN := 125.0
 const CUE_SECONDS := 0.4
 
 ## Results of the last `update`.
@@ -145,6 +151,7 @@ func reset() -> void:
 func rest() -> void:
 	steer_nudge = 0.0
 	speed_cap = INF
+	cap_decel = SOFT_DECEL
 	cue_state = Cue.LANE if engaged else Cue.IDLE
 	_aim = 0.0
 	_outward = 0.0
@@ -200,7 +207,7 @@ func update(drive, delta: float) -> void:
 	var all := _turn < 0 or engaged != _was_engaged
 	_was_engaged = engaged
 	_turn = (_turn + 1) % TURNS
-	if all or _turn == 0: _bend_ahead = _bend(network) if engaged else 0.0
+	if all or _turn == 0: _bend_ahead = _bend(network) if engaged and forward else 0.0
 	var bend := _bend_ahead
 	_aim = _lane_steer(drive, network, bend) if engaged and forward else 0.0
 	# In reverse the same steering would swing the vehicle the other way.
@@ -210,7 +217,14 @@ func update(drive, delta: float) -> void:
 		# The child's hand takes over at once, the nudge comes back slowly.
 		var bound := MAX_ASSIST_STEER * nudge_share(own, steer_nudge)
 		steer_nudge = clampf(steer_nudge, -bound, bound)
-	else: steer_nudge = 0.0
+	else:
+		steer_nudge = 0.0
+		# What was measured before backing up is no longer true; ask afresh.
+		_turn = -1
+		_clear = INF
+		_line = INF
+		_waiting = false
+		_held_signal = -1
 	speed_cap = INF
 	cap_decel = SOFT_DECEL
 	var curvature: float = clampf(own + steer_nudge, -1.0, 1.0) / drive.turn_radius()
@@ -242,10 +256,14 @@ func _follow(drive, network, own: float, delta: float) -> void:
 	if network.serial != _serial:
 		# Edited roads renumber their edges; look again right now.
 		_serial = network.serial
-		engaged = false
-		_picked = -1
-		_seek = 0.0
+		_let_go()
 		_clear_route()
+		_look = 0.0
+		_gates.clear()
+		_zebras.clear()
+		_bay = null
+		_terminal = null
+		_bay_shift = 0.0
 	if engaged:
 		var firm := absf(own) >= OVERRIDE_FULL - 0.05
 		var outward := firm and own * _aim <= 0.0
@@ -256,7 +274,8 @@ func _follow(drive, network, own: float, delta: float) -> void:
 			_let_go()
 			_left_road = true
 		elif not _track(drive, network): _let_go()
-	if engaged: return
+	# Backing out needs no road: nothing is steered or slowed in reverse.
+	if engaged or drive.drive_speed < 0.0: return
 	_seek -= delta
 	if _seek > 0.0: return
 	_seek = SEEK_SECONDS
@@ -265,6 +284,7 @@ func _follow(drive, network, own: float, delta: float) -> void:
 
 func _let_go() -> void:
 	engaged = false
+	_turn = -1
 	_outward = 0.0
 	_held = 0.0
 	_waiting = false
@@ -295,13 +315,14 @@ func _track(drive, network) -> bool:
 			hint_edge = _edges[1]
 			hint_direction = _directions[1]
 			hint_progress = -maxf(remaining, 0.0)
-			_picked = -1
+			# Past a mere seam the picked junction is still ahead.
+			if network.nodes[node].ports.size() > 2: _picked = -1
 			_project(network, car.position)
 		elif corner > 0.4:
 			_corner = car.position
 	elif _edges.size() < 2 and remaining <= 0.0: return false # A dead end: the meadow begins.
 	if hint_progress < -2.0 and drive.drive_speed < 0.0: return false
-	if not _same_level(drive, hint_edge, _offset(network)): return false
+	if not _same_level(drive, network.edges[hint_edge].road, _offset(network)): return false
 	var at: Transform2D = network.lane_frame(hint_edge, hint_direction, hint_progress)
 	var turning: bool = _corner.is_finite() and car.position.distance_to(_corner) < JUNCTION_REACH
 	if not turning: _corner = Vector2.INF
@@ -336,9 +357,9 @@ func _offset(network) -> float:
 
 ## A ground vehicle never follows the road on the bridge above it, nor the
 ## other way round.
-func _same_level(drive, edge: int, offset: float) -> bool:
+func _same_level(drive, road: int, offset: float) -> bool:
 	if drive.obstacles.bridges.is_empty(): return true
-	var height: float = drive.obstacles.infrastructure.road_height(drive.world._roads.network.edges[edge].road, offset)
+	var height: float = drive.obstacles.infrastructure.road_height(road, offset)
 	return absf(height - _own_level(drive)) <= drive.LEVEL_REACH
 
 
@@ -359,15 +380,16 @@ func _seek_road(drive, network, own: float) -> void:
 		var closest := Geometry2D.get_closest_point_to_segment(at, segment.a, segment.b)
 		var gap := at.distance_to(closest)
 		if gap > DISENGAGE_BAND: continue
+		var offset: float = segment.start + segment.a.distance_to(closest)
+		if not _same_level(drive, segment.road, offset): continue
 		beside = true
 		if gap > ENGAGE_BAND: continue
 		var along: Vector2 = (segment.b - segment.a) / segment.span
 		var direction := 1 if along.dot(Vector2.from_angle(car.rotation)) >= 0.0 else -1
 		var angle := absf(angle_difference((along * direction).angle(), car.rotation))
 		if angle > ENGAGE_ANGLE or gap + angle * 20.0 >= best: continue
-		var offset: float = segment.start + segment.a.distance_to(closest)
 		var edge := _edge_at(network, segment.road, offset, direction)
-		if edge < 0 or not _same_level(drive, edge, offset): continue
+		if edge < 0: continue
 		# Past a dead end there is no road to follow any more.
 		var section: Dictionary = network.edges[edge]
 		var ending: float = section.end - offset if direction > 0 else offset - section.start
@@ -417,6 +439,7 @@ func _plan_route(drive, network) -> void:
 	var base := -hint_progress
 	var steer: float = drive.steer_input
 	var turned: float = 0.0
+	var first_junction := true
 	if hint_progress > network.edges[edge].length - 90.0:
 		turned = angle_difference(network.lane_frame(edge, direction, hint_progress).x.angle(), drive.car.rotation)
 	while true:
@@ -425,28 +448,30 @@ func _plan_route(drive, network) -> void:
 		_bases.append(base)
 		var section: Dictionary = network.edges[edge]
 		_reach = base + section.length
-		if _reach >= ROUTE_REACH or _edges.size() >= ROUTE_EDGES: return
+		if _reach >= ROUTE_REACH or _edges.size() >= ROUTE_EDGES: break
 		var node: int = section.to if direction > 0 else section.from
 		var ports: Array = network.nodes[node].ports
-		if ports.size() < 2: return
+		if ports.size() < 2: break
 		var port: Dictionary
 		if ports.size() == 2: port = ports[1] if ports[0].edge == edge and ports[0].direction == -direction else ports[0]
 		else:
-			port = _exit(network, edge, direction, node, turned, steer)
+			port = _exit(network, edge, direction, node, turned, steer, first_junction)
 			# The child's lean picks at the first junction only.
 			steer = 0.0
 			turned = 0.0
+			first_junction = false
 		edge = port.edge
 		direction = port.direction
 		base = _reach
+	if first_junction: _picked = -1
 
 
 ## The way on at a junction: straight ahead, or the side the child leans to.
-func _exit(network, edge: int, direction: int, node: int, turned: float, steer: float) -> Dictionary:
+func _exit(network, edge: int, direction: int, node: int, turned: float, steer: float, first_junction: bool) -> Dictionary:
 	var arrival: float = network.lane_frame(edge, direction, network.edges[edge].length).x.angle()
 	var wish := arrival + clampf(turned, -0.6, 0.6) + steer * 0.9
 	var lean := smoothstep(0.12, 0.35, absf(steer))
-	var first := _picked if _edges.size() == 1 else -1
+	var first := _picked if first_junction else -1
 	var best := -INF
 	var result := {}
 	for port in network.nodes[node].ports:
@@ -464,7 +489,7 @@ func _exit(network, edge: int, direction: int, node: int, turned: float, steer: 
 		if score > best:
 			best = score
 			result = port
-	if _edges.size() == 1: _picked = _key(result)
+	if first_junction: _picked = _key(result)
 	return result
 
 
@@ -476,7 +501,7 @@ static func _key(port: Dictionary) -> int:
 func _ahead(network, distance: float) -> Transform2D:
 	var i := _bases.size() - 1
 	while i > 0 and _bases[i] > distance: i -= 1
-	var frame: Transform2D = network.lane_frame(_edges[i], _directions[i], distance - _bases[i])
+	var frame: Transform2D = network.lane_frame(_edges[i], _directions[i], minf(distance, _reach) - _bases[i])
 	if distance > _reach: frame.origin += frame.x * (distance - _reach)
 	return frame
 
@@ -510,7 +535,9 @@ func _lane_steer(drive, network, bend: float) -> float:
 	var car: Node2D = drive.car
 	var here := _ahead(network, 0.0)
 	var error := _lateral(here, car.position) - _bay_shift
-	if bend < 0.06 and absf(error) < DEAD_LATERAL and absf(angle_difference(here.x.angle(), car.rotation)) < DEAD_ANGLE: return 0.0
+	# The shift towards a kerb is smaller than the ordinary dead band.
+	var dead := DEAD_LATERAL if _bay_shift == 0.0 else DEAD_LATERAL_BAY
+	if bend < 0.06 and absf(error) < dead and absf(angle_difference(here.x.angle(), car.rotation)) < DEAD_ANGLE: return 0.0
 	var look := clampf(26.0 + 0.42 * absf(drive.drive_speed), 26.0, 68.0)
 	# The nudge turns wider than the child could, so it starts a sharp bend early.
 	look = maxf(look, lerpf(look, 140.0 if drive.long_body else 125.0, smoothstep(0.5, 1.4, bend)))
@@ -553,7 +580,9 @@ func _obstacle_distance(drive, network, own: float, curvature: float) -> float:
 			for step in 4:
 				var middle := (clear + high) * 0.5
 				if _blocked(drive, _pose_ahead(network, car, middle, curvature, guided, error), level): high = middle
-				else: clear = middle
+				else:
+					clear = middle
+					level = _level
 			return clear
 		clear = reach
 		level = _level
@@ -633,7 +662,7 @@ func _bay_cap(drive, network, own: float) -> float:
 		elif local.length() < BAY_REACH: cap = eased(local.length() - BAY_SETTLE, BAY_SPEED, SOFT_DECEL)
 	if not engaged or not is_instance_valid(_bay): return cap
 	var right: bool = _bay.kind != "warehouse" or _along(network, _bay.road, _bay.dock_offset, _bay.direction) < INF
-	var distance := _along(network, _bay.road, _bay.dock_offset)
+	var distance := _along(network, _bay.road, _bay.dock_offset, 0 if _bay.kind == "warehouse" else _bay.direction)
 	if distance <= 0.0:
 		if _bay.kind != "bus_terminal": depart(_bay)
 		return cap
@@ -652,6 +681,9 @@ static func _can_stop(drive, distance: float) -> bool:
 ## The same stop line as AI traffic; past it, or too late to stop, drive on.
 func _signal_line(drive, network) -> float:
 	var roads = drive.world._roads
+	# Only a light still on the way keeps holding.
+	var held_before := _held_signal
+	_held_signal = -1
 	if roads.signal_nodes.is_empty(): return INF
 	for i in _edges.size():
 		if _bases[i] > SIGNAL_REACH: break
@@ -661,10 +693,10 @@ func _signal_line(drive, network) -> float:
 		if info == null: continue
 		var arm: int = info.lane_to_arm.get(_edges[i] * 2 + (1 if _directions[i] > 0 else 0), -1)
 		var aspect: int = drive.world._traffic.signal_aspect(node, arm)
-		var held := node == _held_signal
-		if held: _held_signal = -1
+		var held := node == held_before
 		if aspect < 0 or aspect == TrafficLights.ASPECT_GREEN: continue
-		var line: float = _bases[i] + edge.length - drive.world._traffic.stop_line_trim(_edges[i], node)
+		var trim: float = drive.world._traffic.stop_line_trim(_edges[i], node)
+		var line: float = _bases[i] + edge.length - trim - clampf(drive.car.body_half_length() + JUNCTION_CLEAR - trim, 0.0, LONG_LINE)
 		# A zebra linked to the light has its own line before it.
 		for link in roads.ped_signal_by_node.get(node, []):
 			if int(link.get("edge", -1)) != _edges[i]: continue

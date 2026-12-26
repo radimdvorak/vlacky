@@ -1040,8 +1040,6 @@ func _build_steering_popover() -> void:
 	_steer_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_steer_button.hide()
 	_assist_button = _toy_button(Icons.DRIVE_ASSIST, "Asistent řízení", _toggle_assist)
-	_assist_button.mouse_force_pass_scroll_events = false
-	_assist_button.hide()
 	_steer_panel = PanelContainer.new()
 	_steer_panel.mouse_force_pass_scroll_events = false
 	_steer_plate = StyleBoxFlat.new()
@@ -2578,8 +2576,9 @@ func _resize() -> void:
 	# would shrink it (and the pedals with it) too much, on a narrow phone,
 	# they take a second row under the pill instead.
 	var options0 := 2.0 * (gap0 + btn0)
-	var options_below := free_active and (size.x / scale - margin0 * 2.0 - 84.0) / (bottom0 + options0) < 0.8
-	if free_active and not options_below: bottom0 += options0
+	var show_options := free_active and together and not _explorer_on()
+	var options_below := show_options and (size.x / scale - margin0 * 2.0 - 84.0) / (bottom0 + options0) < 0.8
+	if show_options and not options_below: bottom0 += options0
 	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
@@ -2679,15 +2678,16 @@ func _resize() -> void:
 			button.size = Vector2(unit, unit)
 			button.position = Vector2(x, pill.position.y)
 			if button.visible: x += unit + gap
-		if free_active:
+		if show_options:
 			if options_below: x = pill.position.x
 			for button in [_steer_button, _assist_button]:
+				if button == null: continue
 				button.custom_minimum_size = Vector2(unit, unit)
 				button.size = Vector2(unit, unit)
 				button.position = Vector2(x, pill.position.y + (unit + gap if options_below else 0.0))
 				x += unit + gap
-	_steer_button.visible = free_active and together and not _explorer_on()
-	_assist_button.visible = _steer_button.visible
+	if _steer_button != null: _steer_button.visible = show_options
+	if _assist_button != null: _assist_button.visible = show_options
 	if _steer_panel != null:
 		for tile_mode in _steer_buttons:
 			var tile: Button = _steer_buttons[tile_mode]
