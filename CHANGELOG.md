@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Volant při ručním řízení je teď shovívavější: posun prstu do strany spolehlivě zatáčí stejným směrem po celém volantu, po puštění volantu na chvíli podrží natočení pro pohodlné přiložení ruky a spodní část plynového pedálu jezdí pomaleji pro jemné popojíždění.
+- Volant při ručním řízení je teď shovívavější: tah prstu do strany spolehlivě zatáčí stejným směrem i ve spodní části volantu, po puštění na chvíli podrží natočení pro pohodlné přiložení ruky a spodní část plynového pedálu jezdí pomaleji pro jemné popojíždění.
 
 ## [0.50.0] – 2026-12-25
 

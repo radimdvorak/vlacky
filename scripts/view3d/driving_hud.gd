@@ -307,12 +307,15 @@ func cancel_all() -> void:
 	_key_left = false
 	_key_right = false
 	_regrip_grace = 0.0
-	_swallowed_pointers.clear()
 	_horn_candidate = false
 	_suspended = false
 	if _hub != null: _hub.scale = Vector2.ONE
 	_sync_inputs()
 	if not driving_active:
+		# Rejected fingers stay tracked while the drive continues, so a
+		# still-held extra finger cannot leak after a mid-drive cancel;
+		# leaving Free Drive ends their cycle for good.
+		_swallowed_pointers.clear()
 		steer_value = 0.0
 		_apply_wheel_rotation()
 
@@ -384,15 +387,16 @@ func _brake_hit_rect() -> Rect2:
 
 
 ## The wheel halo, plus a bottom-left corner apron for a thumb that lands
-## near the bezel. Every other control's effective zone is excluded for
-## both, so the wheel can never claim a touch meant for Exit, a pedal
-## (slop included), or the Door button.
+## near the bezel. Every other control's effective zone, padded by the
+## same margin, is excluded for both, so a neutral strip always separates
+## the wheel zone from Exit, the pedals and the Door button.
 func _wheel_hit(point: Vector2) -> bool:
 	if wheel_rect.size.x <= 0.0: return false
-	if exit_rect.size.x > 0.0 and exit_rect.grow(4.0 * _scale).has_point(point): return false
-	if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point): return false
-	if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point): return false
-	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0 and door_rect.has_point(point): return false
+	var pad := 4.0 * _scale
+	if exit_rect.size.x > 0.0 and exit_rect.grow(pad).has_point(point): return false
+	if gas_rect.size.x > 0.0 and _gas_hit_rect().grow(pad).has_point(point): return false
+	if brake_rect.size.x > 0.0 and _brake_hit_rect().grow(pad).has_point(point): return false
+	if _door_button != null and _door_button.visible and door_rect.size.x > 0.0 and door_rect.grow(pad).has_point(point): return false
 	if point.distance_to(wheel_center()) <= wheel_radius() * 1.35: return true
 	if point.x > wheel_rect.end.x + 12.0 * _scale or point.y < wheel_rect.position.y - 12.0 * _scale: return false
 	return true
@@ -513,12 +517,18 @@ func step(delta: float) -> void:
 		elif _key_right and not _key_left: target = 1.0
 		if target != 0.0 or _key_left or _key_right:
 			steer_value = move_toward(steer_value, target, delta * 3.0)
-		elif _regrip_grace > 0.0:
-			_regrip_grace -= delta
-			steer_value *= exp(-1.5 * delta)
 		else:
-			steer_value *= exp(-10.0 * delta)
-			if absf(steer_value) < 0.01: steer_value = 0.0
+			# Split the step at grace expiry: the slow hold rate applies
+			# only until the grace ends, the fast spring-back after it.
+			var rest := delta
+			if _regrip_grace > 0.0:
+				var hold := minf(rest, _regrip_grace)
+				_regrip_grace -= hold
+				steer_value *= exp(-1.5 * hold)
+				rest -= hold
+			if rest > 0.0:
+				steer_value *= exp(-10.0 * rest)
+				if absf(steer_value) < 0.01: steer_value = 0.0
 		_apply_wheel_rotation()
 	if drive != null and is_instance_valid(drive):
 		drive.steer_input = steer_value
@@ -680,12 +690,14 @@ func handle(event: InputEvent) -> bool:
 	var crossed_hub := cur.length() >= radius * 0.40 \
 			and Geometry2D.get_closest_point_to_segment(Vector2.ZERO, _prev_vec, cur).length() < radius * 0.40
 	var delta_angle := circular
+	var outer_trace := absf(cur.x) >= radius * 0.72 and cur.length() >= radius * 0.75 \
+			and absf(relative.y) >= absf(relative.x) * 1.5
 	if crossed_hub:
 		delta_angle = horiz
-	elif upper:
-		delta_angle = lerpf(circular, horiz, 0.6)
-	elif absf(cur.x) > radius * 0.55 and absf(relative.x) < absf(relative.y) * 1.2:
+	elif outer_trace:
 		delta_angle = circular
+	elif upper:
+		delta_angle = lerpf(circular, horiz, 0.6) if circular * horiz >= 0.0 else horiz
 	elif cur.y >= radius * 0.25:
 		delta_angle = horiz
 	else:
