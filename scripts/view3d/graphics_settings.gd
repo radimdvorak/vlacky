@@ -169,6 +169,48 @@ static func save_sky(path: String, values: Dictionary) -> Error:
 	return _save_config(path, config)
 
 
+## Free Drive steering preferences (section [free_drive]): a device
+## preference like [sky], never part of a saved world. The steering
+## mode is one of "wheel" / "arrows" / "tilt"; anything else sanitizes
+## to "wheel". Tilt sensitivity is clamped to 0.6..1.6.
+static func free_drive_defaults() -> Dictionary:
+	return {"steering_mode": "wheel", "tilt_sensitivity": 1.0}
+
+
+static func sanitize_free_drive(values: Dictionary) -> Dictionary:
+	var out := free_drive_defaults()
+	var mode = values.get("steering_mode", "wheel")
+	if mode is String and mode in ["wheel", "arrows", "tilt"]:
+		out.steering_mode = mode
+	var sensitivity = values.get("tilt_sensitivity", 1.0)
+	if sensitivity is float or sensitivity is int:
+		out.tilt_sensitivity = clampf(float(sensitivity), 0.6, 1.6)
+	return out
+
+
+static func load_free_drive(path: String) -> Dictionary:
+	var config := ConfigFile.new()
+	if config.load(path) != OK: return free_drive_defaults()
+	var raw := {}
+	for key in free_drive_defaults():
+		if config.has_section_key("free_drive", key):
+			raw[key] = config.get_value("free_drive", key, null)
+	return sanitize_free_drive(raw)
+
+
+## Stores only the known [free_drive] keys, through the same atomic
+## tmp+rename write as every other device preference in this file.
+static func save_free_drive(path: String, values: Dictionary) -> Error:
+	var config := ConfigFile.new()
+	var load_error := config.load(path)
+	# A file that exists but cannot be parsed keeps its content; only a missing file starts empty.
+	if load_error != OK and load_error != ERR_FILE_NOT_FOUND: return load_error
+	var clean := sanitize_free_drive(values)
+	for key in clean:
+		config.set_value("free_drive", key, clean[key])
+	return _save_config(path, config)
+
+
 static func _save_config(path: String, config: ConfigFile) -> Error:
 	var temporary := path + ".tmp"
 	var error := config.save(temporary)

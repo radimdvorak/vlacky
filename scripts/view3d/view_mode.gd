@@ -120,6 +120,17 @@ var _cab_button: Button
 ## Quick Environment popover in 3D (II-F follow-up): one always-visible
 ## sun/moon button and a compact panel with the same day-phase and season
 ## rows as the 2D Environment menu. Replaces the Etapa I star panel.
+## Free Drive steering-mode selector (Stage B): one top-bar button
+## showing the active mode's pictogram and a compact 3-icon popover
+## (wheel / arrows / tilt) beneath it. Routed like the Environment
+## popover; opening, tapping or closing it claims only its own
+## pointer and never touches held pedals.
+var _steer_button: Button
+var _steer_panel: PanelContainer
+var _steer_plate: StyleBoxFlat
+var _steer_open := false
+var _steer_buttons: Dictionary = {}
+var _steer_sig := ""
 var _env_button: Button
 var _env_panel: PanelContainer
 var _env_plate: StyleBoxFlat
@@ -314,6 +325,7 @@ func _ready() -> void:
 	_driving_hud.exit_requested.connect(func(): world.request_free_drive_stop(false))
 	_controls.add_child(_driving_hud)
 	_driving_hud.visible = false
+	_build_steering_popover()
 	_notice = PanelContainer.new()
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.13, 0.23, 0.21, 0.94)
@@ -390,6 +402,7 @@ func cancel_input(close_popovers := true) -> void:
 	if is_instance_valid(_atlas_panel): _atlas_panel.cancel_pointer()
 	if close_popovers:
 		if is_instance_valid(_cab_picker): _cab_picker.close()
+		_close_steering_popover()
 		_close_env_panel()
 		_close_sky_date_bar()
 		_close_atlas_panel()
@@ -402,6 +415,8 @@ func input_state_snapshot() -> Dictionary:
 		"mode": mode,
 		"preparing": preparing,
 		"env_open": _env_open,
+		"steering_mode": str(_driving_hud.steering_mode) if _driving_hud != null else "wheel",
+		"steering_popover_open": _steer_open,
 		"cab_picker_open": _cab_picker.opened if is_instance_valid(_cab_picker) else false,
 		"cab_pointer": _cab_picker._pointer if is_instance_valid(_cab_picker) else -2,
 		"hud_pointer": _hud_pointer,
@@ -792,6 +807,7 @@ func _refresh_cab_picker() -> void:
 	for button in [_chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button]:
 		button.dark = world._appearance.dark
 		button.queue_redraw()
+	_sync_steering_button()
 	_wheel_button.chosen = _free_drive_active()
 	if _driving_hud != null: _driving_hud.set_dark(bool(world._appearance.dark))
 	_auto_button.chosen = world.vehicle_auto_state(subject_id) == 1
@@ -857,6 +873,7 @@ func _toggle_cab_picker() -> void:
 		_sync_quit_on_go_back()
 		return
 	world._toolbar.close_menus()
+	_close_steering_popover()
 	_close_env_panel()
 	_close_sky_date_bar()
 	_refresh_cab_picker()
@@ -975,6 +992,7 @@ func _toggle_env_panel() -> void:
 	if _env_now_button != null:
 		_env_now_button.set_process(_env_open)
 	if _env_open:
+		_close_steering_popover()
 		_close_sky_date_bar()
 		_cab_picker.close()
 		_env_clock = 1.0
@@ -995,6 +1013,108 @@ func _close_env_panel() -> void:
 	_env_button.chosen = false
 	_env_button.queue_redraw()
 	_sync_quit_on_go_back()
+
+
+## Steering-mode selector (Stage B): the top-bar button and its
+## compact 3-icon popover, built once and routed manually like the
+## Environment popover. None of these helpers touches the driving
+## HUD's pointers: opening, tapping or closing claims only the
+## tapping finger and can never cancel held Gas/Brake pedals.
+func _build_steering_popover() -> void:
+	_steer_button = CabPicker.ToyButton.new()
+	_steer_button.icon_name = Icons.STEERING_WHEEL
+	_steer_button.tooltip_text = "Režim řízení"
+	_steer_button.focus_mode = Control.FOCUS_NONE
+	_steer_button.custom_minimum_size = Vector2(52, 52)
+	_steer_button.pressed.connect(_toggle_steering_popover)
+	_steer_button.mouse_force_pass_scroll_events = false
+	_controls.add_child(_steer_button)
+	_steer_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_steer_button.hide()
+	_steer_panel = PanelContainer.new()
+	_steer_panel.mouse_force_pass_scroll_events = false
+	_steer_plate = StyleBoxFlat.new()
+	_steer_plate.set_corner_radius_all(14)
+	_steer_plate.set_content_margin_all(10)
+	_steer_panel.add_theme_stylebox_override("panel", _steer_plate)
+	_controls.add_child(_steer_panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	_steer_panel.add_child(row)
+	var tiles := {
+		"wheel": [Icons.STEERING_WHEEL, "Volant"],
+		"arrows": [Icons.STEER_ARROWS, "Šipky"],
+		"tilt": [Icons.STEER_TILT, "Naklánění"],
+	}
+	for mode in tiles:
+		var tile := CabPicker.ToyButton.new()
+		tile.icon_name = tiles[mode][0]
+		tile.tooltip_text = tiles[mode][1]
+		tile.focus_mode = Control.FOCUS_NONE
+		tile.custom_minimum_size = Vector2(58, 58)
+		tile.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tile.pressed.connect(_select_steering_mode.bind(mode))
+		row.add_child(tile)
+		_steer_buttons[mode] = tile
+	_steer_panel.hide()
+
+
+func _toggle_steering_popover() -> void:
+	if not _free_drive_active() or preparing or _explorer_on(): return
+	if _steer_open:
+		_close_steering_popover()
+		return
+	_close_env_panel()
+	if is_instance_valid(_cab_picker): _cab_picker.close()
+	_steer_open = true
+	_resize()
+	_sync_steering_button()
+	_sync_quit_on_go_back()
+
+
+func _close_steering_popover() -> void:
+	if not _steer_open: return
+	_steer_open = false
+	if _steer_panel != null: _steer_panel.hide()
+	_sync_steering_button()
+	_sync_quit_on_go_back()
+
+
+func _select_steering_mode(mode: String) -> void:
+	if mode == "tilt" and _driving_hud != null and not _driving_hud.is_tilt_supported():
+		return
+	if world != null and world.has_method("request_free_drive_steering_mode"):
+		world.request_free_drive_steering_mode(mode)
+	elif _driving_hud != null:
+		_driving_hud.set_steering_mode(mode)
+	_close_steering_popover()
+	_sync_steering_button()
+
+
+## Button pictogram, tile highlights and the dimmed unsupported tilt
+## tile, refreshed only when the shown signature actually changes.
+func _sync_steering_button() -> void:
+	if _steer_button == null or _driving_hud == null: return
+	var dark_theme: bool = world._appearance.dark if world != null else false
+	var mode := str(_driving_hud.steering_mode)
+	var tilt_ok: bool = _driving_hud.is_tilt_supported()
+	var sig := "%s|%s|%s|%s" % [mode, _steer_open, dark_theme, tilt_ok]
+	if sig == _steer_sig: return
+	_steer_sig = sig
+	_steer_button.icon_name = {"wheel": Icons.STEERING_WHEEL, "arrows": Icons.STEER_ARROWS, "tilt": Icons.STEER_TILT}.get(mode, Icons.STEERING_WHEEL)
+	_steer_button.dark = dark_theme
+	_steer_button.chosen = _steer_open
+	_steer_button.queue_redraw()
+	for tile_mode in _steer_buttons:
+		var tile: Button = _steer_buttons[tile_mode]
+		tile.dark = dark_theme
+		tile.chosen = tile_mode == mode
+		tile.modulate.a = 0.35 if tile_mode == "tilt" and not tilt_ok else 1.0
+		tile.queue_redraw()
+	if _steer_plate != null:
+		_steer_plate.bg_color = Color("303d3d") if dark_theme else Color("fff6df")
+	if _steer_panel != null:
+		_steer_panel.visible = _steer_open and _free_drive_active() and not _explorer_on()
 
 
 func _env_now_pressed() -> void:
@@ -1047,6 +1167,7 @@ func _clear_local_input() -> void:
 ## popover, the cab subject picker, the cinema letterbox and the game
 ## toolbar's menus. The Sky Explorer entry star stays away from all.
 func has_open_popover() -> bool:
+	if _steer_open: return true
 	if _env_open: return true
 	if is_instance_valid(_cab_picker) and _cab_picker.opened: return true
 	if world != null and world._cinema: return true
@@ -1139,6 +1260,7 @@ func begin_camera_override() -> Dictionary:
 		world._toolbar.close_menus()
 	if world != null and world._cinema:
 		world._stop_cinema()
+	_close_steering_popover()
 	_close_env_panel()
 	_close_sky_date_bar()
 	if is_instance_valid(_cab_picker):
@@ -1148,8 +1270,9 @@ func begin_camera_override() -> Dictionary:
 	_claim_quit_on_go_back()
 	if world != null and world._toolbar != null:
 		world._toolbar.visible = false
-	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button]:
+	for button in [_look_reset, _bird_button, _cab_button, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _env_button, _steer_button]:
 		if button != null: button.hide()
+	if _steer_panel != null: _steer_panel.visible = false
 	_sync_free_drive_hud()
 	# The pill capsule backdrop belongs to the 3D HUD row: it must
 	# not linger behind the override (Planetarium/Telescope) until
@@ -1208,6 +1331,7 @@ func apply_sky_mode() -> void:
 
 
 func _update_env_panel(delta: float) -> void:
+	_sync_steering_button()
 	var show: bool = active() and not preparing and not _explorer_on()
 	var became_visible := show and not _env_was_visible
 	_env_button.visible = show
@@ -1323,11 +1447,18 @@ func _sync_free_drive_hud() -> void:
 	var active_now := _free_drive_active()
 	if _driving_hud != null:
 		if active_now and not _driving_hud.driving_active:
+			# Re-apply the saved device preference on every entry (a
+			# runtime tilt fallback never overwrote it in Main).
+			if world != null and world.get("free_drive_steering_mode") != null:
+				_driving_hud.set_tilt_sensitivity(float(world.get("free_drive_tilt_sensitivity")))
+				_driving_hud.set_steering_mode(str(world.get("free_drive_steering_mode")))
 			_driving_hud.set_active(true, world._free_drive)
 		elif not active_now and _driving_hud.driving_active:
+			_close_steering_popover()
 			_driving_hud.set_active(false)
 		_driving_hud.visible = active_now and not _explorer_on()
 		_driving_hud.set_dark(bool(world._appearance.dark))
+	_sync_steering_button()
 	_free_drive_shown = active_now
 
 
@@ -1752,6 +1883,7 @@ func _input(event: InputEvent) -> void:
 		var under_menu: bool = world._toolbar.picker_open() and _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(toolbar_point)
 		if world._toolbar.contains(toolbar_point) or under_menu:
 			if _cab_picker.opened: _cab_picker.close()
+			_close_steering_popover()
 			_close_env_panel()
 			_close_sky_date_bar()
 			cancel_input(false)
@@ -1769,6 +1901,21 @@ func _input(event: InputEvent) -> void:
 			_cab_picker.close()
 			get_viewport().set_input_as_handled()
 		return
+	# Steering popover (Free Drive): Escape or a press outside it (and
+	# outside its button) closes it whole, claiming only that finger;
+	# presses inside fall through to the mode tiles below. Closing
+	# never cancels the driving HUD, so held pedals keep rolling.
+	if _steer_open and event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
+		_close_steering_popover()
+		get_viewport().set_input_as_handled()
+		return
+	if _steer_open and (event is InputEventScreenTouch or (event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT)) and event.pressed:
+		var steer_point: Vector2 = event.position
+		if not _steer_panel.get_global_rect().has_point(steer_point) and not (_steer_button.visible and _steer_button.get_global_rect().has_point(steer_point)):
+			_close_steering_popover()
+			if not world._toolbar.contains(steer_point):
+				get_viewport().set_input_as_handled()
+				return
 	# Environment popover: Escape or a press outside it closes it whole, so
 	# the tap never reaches the camera; presses inside fall through to its
 	# buttons (_blocked keeps them off the camera). A press on the game
@@ -1862,16 +2009,22 @@ func _handle_hud_button(event: InputEvent) -> bool:
 func _hud_buttons() -> Array:
 	# The Environment popover draws above the HUD row, so it routes first.
 	var buttons: Array = []
+	if _steer_open:
+		buttons.append_array(_steer_buttons.values())
 	if _env_open:
 		if _env_now_button != null:
 			buttons.append(_env_now_button)
 		buttons.append_array(_env_phase_buttons.values())
 		buttons.append_array(_env_season_buttons.values())
-	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button])
+	buttons.append_array([_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button])
 	return buttons
 
 
 func _hud_button_at(point: Vector2) -> Button:
+	if _steer_open and _steer_panel != null and _steer_panel.visible and _steer_panel.get_global_rect().has_point(point):
+		for button in _steer_buttons.values():
+			if button.is_visible_in_tree() and button.get_global_rect().has_point(point): return button
+		return null
 	if _env_open and _env_panel.visible and _env_panel.get_global_rect().has_point(point):
 		# Inside the popover: only its own buttons route; the covered HUD
 		# row underneath must not activate through it.
@@ -2076,8 +2229,10 @@ func _blocked(position: Vector2) -> bool:
 	if input_blocker.is_valid() and input_blocker.call(position): return true
 	if _env_button != null and _env_button.visible and _env_button.get_global_rect().has_point(position): return true
 	if _env_panel != null and _env_panel.visible and _env_panel.get_global_rect().has_point(position): return true
+	if _steer_button != null and _steer_button.visible and _steer_button.get_global_rect().has_point(position): return true
+	if _steer_panel != null and _steer_panel.visible and _steer_panel.get_global_rect().has_point(position): return true
 	if _driving_hud != null and _driving_hud.hit_test(position): return true
-	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
+	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
 
 
 func _pan(movement: Vector2) -> void:
@@ -2119,6 +2274,10 @@ func _notification(what: int) -> void:
 		get_viewport().set_input_as_handled()
 		_cab_picker.close()
 		_sync_quit_on_go_back()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _steer_open:
+		get_viewport().set_input_as_handled()
+		_close_steering_popover()
+		_sync_quit_on_go_back()
 	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and _env_open:
 		get_viewport().set_input_as_handled()
 		_toggle_env_panel()
@@ -2154,7 +2313,7 @@ func _claim_quit_on_go_back() -> void:
 ## the Planetarium is on or the Sky Date card is open, released
 ## (deferred, token-guarded) when the last owner lets go.
 func _sync_quit_on_go_back() -> void:
-	if _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open:
+	if _explorer_on() or _sky_date_bar_open() or _atlas_open() or _free_drive_active() or (_cab_picker != null and _cab_picker.opened) or _env_open or _steer_open:
 		_claim_quit_on_go_back()
 	elif _go_back_held:
 		_go_back_held = false
@@ -2334,6 +2493,11 @@ func _resize() -> void:
 	if show_wheel: top0 += group0 + wheel0
 	var bottom0 := pill_w0
 	if together: bottom0 += group0 + btn0 + (0.0 if _free_drive_chase_locked() else gap0 + btn0)
+	# The steering-mode button joins the Free Drive top row after the
+	# chase/look group (the look slot is placed even while hidden, so
+	# count it too): the row shrinks via `k` and never reaches the
+	# Environment button at the top-right.
+	if free_active: bottom0 += gap0 + btn0 + gap0 + btn0
 	var total0 := bottom0 + (drive_gap0 + top0 if top0 > 0 else 0.0)
 	# Very narrow phones (full train controls need k < 0.55 for one
 	# row): wrap cleanly into two compact centred rows instead of
@@ -2433,6 +2597,26 @@ func _resize() -> void:
 			button.size = Vector2(unit, unit)
 			button.position = Vector2(x, pill.position.y)
 			x += unit + gap
+		if free_active and _steer_button != null:
+			x -= gap
+			_steer_button.custom_minimum_size = Vector2(unit, unit)
+			_steer_button.size = Vector2(unit, unit)
+			_steer_button.position = Vector2(x, pill.position.y)
+			x += unit
+	if _steer_button != null:
+		_steer_button.visible = free_active and together and not _explorer_on()
+	if _steer_panel != null:
+		for tile_mode in _steer_buttons:
+			var tile: Button = _steer_buttons[tile_mode]
+			var tile_w := 58.0 * scale * k
+			tile.custom_minimum_size = Vector2(tile_w, tile_w)
+		var steer_panel_size := _steer_panel.get_combined_minimum_size()
+		_steer_panel.size = steer_panel_size
+		if _steer_button != null and _steer_button.visible:
+			_steer_panel.position = Vector2(
+				clampf(_steer_button.position.x, 8.0 * scale, maxf(8.0 * scale, size.x - steer_panel_size.x - 8.0 * scale)),
+				clampf(_steer_button.position.y + unit + 8.0 * scale, 8.0 * scale, maxf(8.0 * scale, size.y - steer_panel_size.y - 8.0 * scale)))
+		_steer_panel.visible = _steer_open and free_active and not _explorer_on()
 	if _notice != null: _notice.position = (size - _notice.get_combined_minimum_size()) * 0.5
 	if _env_button != null:
 		var env_unit := 62.0 * scale

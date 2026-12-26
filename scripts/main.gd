@@ -742,6 +742,10 @@ func _ready() -> void:
 		_toolbar.magnet_enabled = aids.magnet
 		_toolbar.sidewalk_mode = aids.sidewalk
 		_toolbar.set_tool(_tool)
+	if persistence_enabled:
+		var free_drive_prefs := GraphicsSettings.load_free_drive(graphics_settings_path)
+		free_drive_steering_mode = str(free_drive_prefs.steering_mode)
+		free_drive_tilt_sensitivity = float(free_drive_prefs.tilt_sensitivity)
 	_toolbar.view_requested.connect(set_view_mode)
 	_toolbar.bind_music(_soundscape)
 	_toolbar.music_controls().enabled_requested.connect(_set_music)
@@ -5581,6 +5585,12 @@ var view_mode: ViewMode
 var shadows_3d := true
 ## Cab view from behind the vehicle (third person) instead of from inside.
 var chase_camera := false
+## Free Drive steering preference (Stage B): a device setting in
+## GraphicsSettings [free_drive], never part of the saved world. A
+## runtime tilt fallback switches only the HUD's effective mode and
+## never overwrites these.
+var free_drive_steering_mode := "wheel"
+var free_drive_tilt_sensitivity := 1.0
 var graphics_settings_path := "user://graphics.cfg"
 ## The FPS and picture size readout in the top left corner (a device setting).
 var performance_info := false
@@ -5638,6 +5648,21 @@ func set_chase_camera(value: bool) -> void:
 	if persistence_enabled and not (_free_drive != null and _free_drive.active):
 		GraphicsSettings.save_chase(graphics_settings_path, value)
 	if view_mode != null: view_mode.apply_chase()
+
+
+## Live-switches the Free Drive steering mode (wheel/arrows/tilt),
+## applies it to the driving HUD at once and persists it as a device
+## preference. Switching never touches pedals, speed or reverse state.
+func request_free_drive_steering_mode(mode: String) -> void:
+	var clean := GraphicsSettings.sanitize_free_drive({"steering_mode": mode, "tilt_sensitivity": free_drive_tilt_sensitivity})
+	free_drive_steering_mode = str(clean.steering_mode)
+	free_drive_tilt_sensitivity = float(clean.tilt_sensitivity)
+	if view_mode != null and view_mode._driving_hud != null:
+		view_mode._driving_hud.set_tilt_sensitivity(free_drive_tilt_sensitivity)
+		view_mode._driving_hud.set_steering_mode(free_drive_steering_mode)
+		view_mode._sync_steering_button()
+	if persistence_enabled:
+		GraphicsSettings.save_free_drive(graphics_settings_path, {"steering_mode": free_drive_steering_mode, "tilt_sensitivity": free_drive_tilt_sensitivity})
 
 
 func _on_aids_changed() -> void:

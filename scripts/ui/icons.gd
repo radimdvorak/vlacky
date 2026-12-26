@@ -34,6 +34,8 @@ const FASTER := "faster"
 const SLOWER := "slower"
 const AUTO_DRIVE := "auto_drive"
 const STEERING_WHEEL := "steering_wheel"
+const STEER_ARROWS := "steer_arrows"
+const STEER_TILT := "steer_tilt"
 const UPLOAD := "upload"
 const MUSIC := "music"
 const MUSIC_OFF := "music_off"
@@ -96,6 +98,8 @@ const TEXTURES := {
 	# Story-drawn (V1'); the texture only satisfies the catalog invariant and
 	# is the fallback artwork if ever drawn generically.
 	STEERING_WHEEL: preload("res://assets/icons/tabler/steering-wheel.svg"),
+	STEER_ARROWS: preload("res://assets/icons/custom/steer-arrows.svg"),
+	STEER_TILT: preload("res://assets/icons/custom/steer-tilt.svg"),
 	UPLOAD: preload("res://assets/icons/custom/upload.svg"),
 	MUSIC: preload("res://assets/icons/tabler/music.svg"),
 	MUSIC_OFF: preload("res://assets/icons/tabler/music-off.svg"),
@@ -552,6 +556,41 @@ static func draw_steering_wheel_icon(canvas: CanvasItem, center: Vector2, r: flo
 	canvas.draw_circle(center, r * 0.36, Color("fff6df"))
 	canvas.draw_circle(center, r * 0.27, Color("d85a44"))
 	canvas.draw_circle(center, r * 0.09, Color("fff6df"))
+
+
+## Arrows steering mode: a bold rounded left/right chevron pair.
+static func draw_steer_arrows_icon(canvas: CanvasItem, center: Vector2, r: float, ink: Color, _dark := false) -> void:
+	var w := maxf(2.4, r * 0.24)
+	for side in [-1.0, 1.0]:
+		var tip := center + Vector2(side * r * 0.82, 0.0)
+		var top := center + Vector2(side * r * 0.34, -r * 0.66)
+		var bottom := center + Vector2(side * r * 0.34, r * 0.66)
+		canvas.draw_polyline(PackedVector2Array([top, tip, bottom]), ink, w, true)
+
+
+## Tilt steering mode: a small tablet tilted sideways with a gentle
+## curved arrow underneath, hinting the rocking motion. Corners are
+## rotated by hand so the caller's transform is left untouched.
+static func draw_steer_tilt_icon(canvas: CanvasItem, center: Vector2, r: float, ink: Color, _dark := false) -> void:
+	var w := maxf(2.0, r * 0.16)
+	var tilt := deg_to_rad(-14.0)
+	var corners := PackedVector2Array()
+	for corner in [Vector2(-0.55, -0.72), Vector2(0.55, -0.72), Vector2(0.55, 0.72), Vector2(-0.55, 0.72)]:
+		corners.append(center + Vector2(corner.x * r, corner.y * r).rotated(tilt))
+	corners.append(corners[0])
+	canvas.draw_polyline(corners, ink, w, true)
+	var home := center + Vector2(0.0, r * 0.52).rotated(tilt)
+	canvas.draw_circle(home, maxf(1.4, r * 0.07), ink)
+	var arc_center := center + Vector2(0.0, r * 0.18)
+	var arc := PackedVector2Array()
+	for i in 13:
+		var a := lerpf(PI, 0.0, float(i) / 12.0)
+		arc.append(arc_center + Vector2(cos(a) * r * 0.92, sin(a) * r * 0.52))
+	canvas.draw_polyline(arc, ink, w, true)
+	var tip := arc[arc.size() - 1]
+	canvas.draw_colored_polygon(PackedVector2Array([
+		tip + Vector2(r * 0.30, -r * 0.16), tip + Vector2(-r * 0.06, -r * 0.30),
+		tip + Vector2(-r * 0.02, r * 0.18)]), ink)
 
 
 ## `draw_now_window` scaled into an arbitrary rect (the 3D

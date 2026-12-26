@@ -5264,6 +5264,41 @@ func _free_drive_throttle_and_inertia() -> void:
 	drive.step(tick)
 	_check(is_zero_approx(drive.drive_speed), "A brake from 110 stops in 40 ticks at 60 Hz")
 
+	# Stage B: live steering-mode switches through the real HUD keep
+	# the held Gas finger, the speed and the two-step reverse arm.
+	var DrivingHUDScript := preload("res://scripts/view3d/driving_hud.gd")
+	var hud = DrivingHUDScript.new()
+	_world.add_child(hud)
+	hud.set_process(false)
+	hud.set_active(true, drive)
+	hud.layout(Vector2(1280, 720), 1.0, 0.0)
+	drive.drive_speed = 60.0
+	drive._reverse_armed = true
+	var gas_press := InputEventScreenTouch.new()
+	gas_press.device = 0
+	gas_press.index = 5
+	gas_press.pressed = true
+	gas_press.position = hud.gas_rect.get_center()
+	_check(hud.handle(gas_press) and hud._gas_pointer == 5 and drive.gas_held, "Stage B fixture: a finger holds Gas through the HUD")
+	for switch_mode in ["arrows", "tilt", "wheel"]:
+		hud.set_steering_mode(switch_mode)
+		_check(hud._gas_pointer == 5 and hud.gas_held and drive.gas_held and is_equal_approx(drive.drive_speed, 60.0) and drive._reverse_armed and hud._wheel_pointer == -2 and hud._arrow_pointer == -2 and hud._horn_pointer == -2, "Switching steering to %s keeps Gas held, speed 60 and the reverse arm" % switch_mode)
+	var gas_release := InputEventScreenTouch.new()
+	gas_release.device = 0
+	gas_release.index = 5
+	gas_release.pressed = false
+	gas_release.position = hud.gas_rect.get_center()
+	hud.handle(gas_release)
+	drive.drive_speed = 0.0
+	drive.gas_held = false
+	drive.brake_held = false
+	drive.reverse_held = true
+	_fd_steps(drive, 60)
+	_check(drive.drive_speed < -10.0, "The two-step reverse still engages after live mode switches")
+	hud.set_active(false)
+	_world.remove_child(hud)
+	hud.queue_free()
+
 
 func _protected_drive_motion() -> void:
 	await _fresh()

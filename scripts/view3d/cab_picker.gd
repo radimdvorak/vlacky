@@ -431,6 +431,8 @@ class ToyButton extends Button:
 			Icons.FASTER: Icons.draw_hare_icon(self, center, size.y * 0.34, ink, dark)
 			Icons.AUTO_DRIVE: Icons.draw_auto_loop_icon(self, center, size.y * 0.34, ink, chosen, dark)
 			Icons.STEERING_WHEEL: Icons.draw_steering_wheel_icon(self, center, size.y * 0.36, ink, chosen, dark)
+			Icons.STEER_ARROWS: Icons.draw_steer_arrows_icon(self, center, size.y * 0.36, ink, dark)
+			Icons.STEER_TILT: Icons.draw_steer_tilt_icon(self, center, size.y * 0.36, ink, dark)
 			Icons.ENVIRONMENT:
 				var inset := size.y * 0.12
 				Icons.draw_now_window_scaled(self, Rect2(Vector2(inset, inset), size - Vector2.ONE * inset * 2.0), env_season, env_phase, env_moon_phase, env_moon_waxing, ink)
