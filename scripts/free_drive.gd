@@ -16,6 +16,7 @@ const Crossings := preload("res://scripts/free_drive_crossings.gd")
 const Assist := preload("res://scripts/free_drive_assist.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const WorldState := preload("res://scripts/world_state.gd")
+const Landscape := preload("res://scripts/landscape.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const MAX_FORWARD_SPEED := 110.0
 const MAX_REVERSE_SPEED := 26.0
@@ -64,6 +65,33 @@ const CARGO_LEAVE_DISTANCE := 80.0
 const TERMINAL_BAY := Vector2(210.0, 0.0)
 ## A rejoin lane this far above or below the car is another level.
 const LEVEL_REACH := 0.3
+## Driving feel (Stage E). The front wheels follow the steering at this rate (1/s);
+## from SIGNAL_ON radians the blinker joins in, until they are nearly straight again.
+const STEER_FOLLOW := 11.0
+const SIGNAL_ON := 0.28
+const SIGNAL_OFF := 0.20
+## The body on its springs: how far it squats, dives and leans, and how the springs answer.
+const SQUAT := deg_to_rad(2.2)
+const DIVE := deg_to_rad(3.2)
+const LEAN := deg_to_rad(2.5)
+const LEAN_LONG := deg_to_rad(3.8)
+const SPRING := 10.0
+const SPRING_DAMPING := 0.6
+const HOP_SPRING := 24.0
+const HOP_DAMPING := 0.3
+const SPRING_STEP := 0.02
+## Lift in 3D units: the soft waves of the meadow and the knock of a rail.
+const BOB := 0.009
+const HOP_KICK := 0.22
+const BOUNCE_LOW := -0.005
+const BOUNCE_HIGH := 0.02
+const WAVY := [&"meadow", &"field"]
+const SNOWED_UNDER := [&"meadow", &"field", &"forest"]
+## Rails this near are the ones to look at until the next look around.
+const RAIL_WATCH := 80.0
+const RAIL_LOOK_SECONDS := 0.25
+## Slower than this the ground makes no sound and the rails do not knock.
+const ROLLING := 4.0
 ## Toy scale of the speedometer: 32 map units are about 4 m.
 const METERS_PER_MAP_UNIT := 4.0 / 32.0
 const KMH_PER_MAP_UNIT := METERS_PER_MAP_UNIT * 3.6
@@ -118,6 +146,21 @@ var _obstacle_christmas := false
 var _obstacle_styles := Vector2i(-1, -1)
 var _on_asphalt := false
 var _speed_factor := MEADOW_SPEED_FACTOR
+## Acceleration of the last step as a share of full gas (-1..1), smoothed.
+var accel_feel := 0.0
+## The ground under the vehicle without the winter's snow, and the live springs.
+var _ground: StringName = &"asphalt"
+var _pitch_speed := 0.0
+var _roll_speed := 0.0
+var _hop := 0.0
+var _hop_speed := 0.0
+var _bob := 0.0
+var _travelled := 0.0
+var _felt_speed := 0.0
+var _rails_near: Array = []
+var _rails_left := 0.0
+var _shown_step := 0
+var _shown_blinker := 0
 ## The optional Driving Assistant (a device preference, set by Main). While it is
 ## off, `assist` is never asked and driving is exactly the manual one.
 var assist := Assist.new()
@@ -207,6 +250,7 @@ func start(for_car: Node2D) -> bool:
 	recover_car(for_car, false)
 	support = _deck_of(for_car)
 	_on_asphalt = false
+	_reset_feel()
 	_update_surface(INF)
 	active = true
 	_refresh_bay()
@@ -226,6 +270,7 @@ func stop(return_to_road := false) -> bool:
 	support = null
 	crossings.reset()
 	assist.reset()
+	_reset_feel()
 	if driven == null or not is_instance_valid(driven):
 		_show_doors(false)
 		_reset_service()
@@ -304,6 +349,7 @@ func step(delta: float) -> void:
 	delta = minf(delta, MAX_STEP)
 	var from := car.position
 	_drive(delta)
+	_step_feel(delta, car.position.distance_to(from))
 	refresh_service()
 	if car.kind == RoadKind.TRUCK: _step_cargo(delta, car.position != from)
 
@@ -354,6 +400,112 @@ func _update_surface(delta: float) -> void:
 	var threshold := edge + (ROAD_EDGE_HYSTERESIS if _on_asphalt else -ROAD_EDGE_HYSTERESIS)
 	_on_asphalt = world != null and world._roads.network.near(car.position, threshold)
 	_speed_factor = lerpf(_speed_factor, 1.0 if _on_asphalt else MEADOW_SPEED_FACTOR, 1.0 - exp(-delta * SURFACE_BLEND_RATE))
+	_rails_left -= delta
+	var before := _ground
+	_ground = _ground_kind()
+	car.surface_kind = &"snow" if _ground in SNOWED_UNDER and world != null and world._season == "winter" else _ground
+	# The front wheels meet the first rail.
+	if _ground == &"crossing" and before != &"crossing" and absf(drive_speed) >= ROLLING: _hop_speed += HOP_KICK
+
+
+## What the vehicle rolls on. A deck wins over everything below it, rails over the
+## road they cross and a forest track over the asphalt it was laid on.
+func _ground_kind() -> StringName:
+	if support != null: return &"bridge"
+	if _over_rails(): return &"crossing"
+	if world == null: return &"meadow"
+	if world._roads.rough_at(car.position): return &"forest"
+	if _on_asphalt: return &"asphalt"
+	return &"field" if world._landscape.cells.get(Vector2i((car.position / Landscape.CELL).floor())) == "field" else &"meadow"
+
+
+## `on_rails` for every step: only the rails that were near a moment ago.
+func _over_rails() -> bool:
+	if _rails_left <= 0.0:
+		_rails_left = RAIL_LOOK_SECONDS
+		_rails_near.clear()
+		for rail in obstacles.crossing_rails:
+			if rail.bounds.grow(RAIL_WATCH).has_point(car.position): _rails_near.append(rail)
+	for rail in _rails_near:
+		if Obstacles.depth_in(rail, car.position, car.rotation, long_body) > 0.0: return true
+	return false
+
+
+func _reset_feel() -> void:
+	accel_feel = 0.0
+	_ground = &"asphalt"
+	_pitch_speed = 0.0
+	_roll_speed = 0.0
+	_hop = 0.0
+	_hop_speed = 0.0
+	_bob = 0.0
+	_travelled = 0.0
+	_felt_speed = 0.0
+	_rails_near.clear()
+	_rails_left = 0.0
+	_shown_step = 0
+	_shown_blinker = 0
+	if is_instance_valid(car): car.clear_feel()
+
+
+## Wheels, springs and blinker after the vehicle has moved. Nothing here changes
+## how it drives; the views and the sound only read the result.
+func _step_feel(delta: float, moved: float) -> void:
+	var steer := curved_steer(steer_input)
+	if assist_enabled and drive_speed > 0.0: steer = clampf(steer + assist.steer_nudge, -1.0, 1.0)
+	var angle: float = steer * RoadCar.MAX_STEER_VISUAL
+	car.steer_visual = lerpf(car.steer_visual, angle, 1.0 - exp(-STEER_FOLLOW * delta))
+	if absf(car.steer_visual - angle) < 0.0005: car.steer_visual = angle
+	var push := (drive_speed - _felt_speed) / delta
+	_felt_speed = drive_speed
+	accel_feel = lerpf(accel_feel, clampf(push / ACCEL, -1.0, 1.0), 1.0 - exp(-8.0 * delta))
+	var pitch := minf(push / ACCEL, 1.0) * SQUAT if push > 0.0 else maxf(push / BRAKE_DECEL, -1.0) * DIVE
+	# Outwards on either side, also when backing round the same circle.
+	var most := LEAN_LONG if long_body else LEAN
+	var roll: float = clampf(absf(drive_speed) * car.steer_visual / (max_forward_speed() * RoadCar.MAX_STEER_VISUAL * 0.7), -1.0, 1.0) * most
+	var spring := _spring(car.susp_pitch, _pitch_speed, pitch, SPRING, SPRING_DAMPING, delta)
+	car.susp_pitch = clampf(spring.x, -DIVE, SQUAT)
+	_pitch_speed = spring.y
+	spring = _spring(car.susp_roll, _roll_speed, roll, SPRING, SPRING_DAMPING, delta)
+	car.susp_roll = clampf(spring.x, -most, most)
+	_roll_speed = spring.y
+	spring = _spring(_hop, _hop_speed, 0.0, HOP_SPRING, HOP_DAMPING, delta)
+	_hop = spring.x
+	_hop_speed = spring.y
+	# A forest track already shakes the vehicle by its real bumps (ForestRoad.shake).
+	_travelled += moved
+	var share := absf(drive_speed) / MAX_FORWARD_SPEED if _ground in WAVY else 0.0
+	_bob = lerpf(_bob, share, 1.0 - exp(-6.0 * delta))
+	if share == 0.0 and _bob < 0.001: _bob = 0.0
+	var wave := 0.5 + 0.32 * sin(_travelled * 0.13) + 0.18 * sin(_travelled * 0.31 + 1.3)
+	car.susp_bounce = clampf(_hop + _bob * wave * BOB, BOUNCE_LOW, BOUNCE_HIGH)
+	_step_signal()
+	if car.steer_step() != _shown_step or car.blinker_lit() != _shown_blinker:
+		_shown_step = car.steer_step()
+		_shown_blinker = car.blinker_lit()
+		car.refresh_visual()
+
+
+## Rolling forward the blinker shows where the front wheels, or the assistant at a
+## junction, are turning to.
+func _step_signal() -> void:
+	if drive_speed <= STOPPED_EPSILON:
+		car.signal_side = 0
+		return
+	var side := 1 if car.steer_visual > 0.0 else -1
+	if absf(car.steer_visual) >= (SIGNAL_OFF if car.signal_side == side else SIGNAL_ON): car.signal_side = side
+	else: car.signal_side = assist.turn_side if assist_enabled else 0
+
+
+## A damped spring towards `target` in short steps, stable for the longest frame.
+## Returns (value, velocity), and exactly the target once it has settled there.
+static func _spring(value: float, velocity: float, target: float, stiffness: float, damping: float, delta: float) -> Vector2:
+	var steps := maxi(1, ceili(delta / SPRING_STEP))
+	var dt := delta / steps
+	for i in steps:
+		velocity += ((target - value) * stiffness - velocity * 2.0 * damping) * stiffness * dt
+		value += velocity * dt
+	return Vector2(target, 0.0) if absf(value - target) < 0.00005 and absf(velocity) < 0.001 else Vector2(value, velocity)
 
 
 func _move_substep(distance: float, turn: float) -> bool:

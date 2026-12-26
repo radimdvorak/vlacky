@@ -18,14 +18,15 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
 		_assist_only = arg.trim_prefix("--assist-only").trim_prefix("=")
+	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -8491,3 +8492,203 @@ func _connected_loop_gates() -> void:
 		back = maxf(back, 110.0 - car.position.y)
 	_check(car.position.y > 205.0 and back < 0.5 and drive.crossings.escaping == null,
 		"A crossing shared across the seam is left across it (%v)" % car.position)
+
+
+# --- Driving feel (Free Drive II, Stage E) ----------------------------------------
+
+## Wheels and springs of the driven vehicle: bounded, live only while driving, and
+## never part of a save or of the history.
+func _driving_feel() -> void:
+	for kind in ["car", "bus", Main.RoadKind.TRUCK]:
+		var car := await _assist_world([PackedVector2Array([Vector2(-1500, 400), Vector2(3000, 400)])], kind, 1600.0)
+		_world.request_free_drive_assist(false)
+		var drive = _world._free_drive
+		var most := deg_to_rad(3.8 if kind != "car" else 2.5) + 0.0001
+		var bounded := true
+		var squat := 0.0
+		var dive := 0.0
+		_place_driven(drive, Vector2(200, 600), 0.0)
+		drive.gas_held = true
+		for i in 90:
+			drive.step(1.0 / 60.0)
+			squat = maxf(squat, car.susp_pitch)
+		for side in [1.0, -1.0]:
+			var peak := 0.0
+			drive.steer_input = 0.0
+			car.position = Vector2(200, 600)
+			car.rotation = 0.0
+			_fd_steps(drive, 90)
+			drive.steer_input = side
+			for i in 60:
+				drive.step(1.0 / 60.0)
+				peak = maxf(peak, car.susp_roll * side)
+				bounded = bounded and absf(car.susp_roll) <= most and absf(car.steer_visual) <= 0.4401 and car.susp_bounce <= 0.0201 and car.susp_bounce >= -0.0051
+			_check(car.steer_visual * side > 0.4 and peak > most * 0.8 and car.susp_roll * side > 0.0, "A driven %s turns its wheels and leans outwards (%.0f: %.2f, %.3f at %.0f)" % [kind, side, car.steer_visual, peak, drive.drive_speed])
+		var pose = _world.world_state.read_vehicles().filter(func(item): return item.id == car.get_instance_id())[0]
+		_check(pose.driven and pose.steer_visual == car.steer_visual and pose.susp_roll == car.susp_roll and pose.surface_kind == car.surface_kind, "The pose carries the feel of the driven %s" % kind)
+		var written := str(car.capture_motion()) + str(preload("res://scripts/world_store.gd").capture(_world)) + str(preload("res://scripts/history_state.gd").capture(_world))
+		_check(not written.contains("susp_") and not written.contains("steer_visual") and not written.contains("surface_kind"), "Nothing of it is saved or kept in the history (%s)" % kind)
+		drive.steer_input = 0.0
+		drive.gas_held = false
+		drive.brake_held = true
+		for i in 40:
+			drive.step(1.0 / 60.0)
+			dive = minf(dive, car.susp_pitch)
+		drive.brake_held = false
+		for i in 240: drive.step(1.0 / 60.0)
+		_check(bounded and squat > deg_to_rad(0.8) and squat <= deg_to_rad(2.2) + 0.0001 and dive < -deg_to_rad(1.0) and dive >= -deg_to_rad(3.2) - 0.0001, "The %s squats, dives and leans within its limits (%.1f, %.1f)" % [kind, rad_to_deg(squat), rad_to_deg(dive)])
+		_check(car.steer_visual == 0.0 and car.susp_pitch == 0.0 and car.susp_roll == 0.0 and absf(car.susp_bounce) < 0.0001, "A standing %s settles level with straight wheels" % kind)
+		# A long frame must not blow the springs up.
+		drive.gas_held = true
+		drive.steer_input = 1.0
+		for i in 60: drive.step(0.1)
+		_check(is_finite(car.susp_roll) and absf(car.susp_roll) <= most, "Slow frames keep the springs calm (%s)" % kind)
+		_world.request_free_drive_stop()
+		_check(car.steer_visual == 0.0 and car.susp_pitch == 0.0 and car.susp_roll == 0.0 and car.susp_bounce == 0.0 and car.surface_kind == &"asphalt" and car.blinker_lit() == 0, "Leaving the %s clears its feel" % kind)
+		pose = _world.world_state.read_vehicles().filter(func(item): return item.id == car.get_instance_id())[0]
+		_check(not pose.driven and pose.steer_visual == 0.0 and pose.susp_roll == 0.0, "And its pose is plain again (%s)" % kind)
+
+
+func _driving_feel_grounds() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1500, 400)]), PackedVector2Array([Vector2(100, 800), Vector2(1500, 800)])])
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	_world._roads.set_forest([PackedVector2Array([Vector2(100, 800), Vector2(1500, 800)])])
+	_world._landscape.cells[Vector2i((Vector2(900, 1200) / _world._landscape.CELL).floor())] = "field"
+	for season in ["summer", "winter"]:
+		_world.request_free_drive_stop()
+		_world._set_season(season)
+		_world.request_free_drive_start(car.get_instance_id())
+		var seen: Array = []
+		for at in [Vector2(600, 408), Vector2(600, 808), Vector2(900, 1200), Vector2(300, 1200)]:
+			_place_driven(drive, at, 0.0)
+			drive.step(1.0 / 60.0)
+			seen.append(car.surface_kind)
+		_check(seen == ([&"asphalt", &"forest", &"field", &"meadow"] if season == "summer" else [&"asphalt", &"snow", &"snow", &"snow"]), "The ground under the wheels in %s: %s" % [season, seen])
+	_world._set_season("summer")
+	await _stream_bridge_world()
+	car = _junction_car(0, 100.0, 1)
+	_world._traffic.adopt_network()
+	_world.request_free_drive_start(car.get_instance_id())
+	drive = _world._free_drive
+	drive.gas_held = true
+	var order: Array = []
+	for i in 600:
+		drive.step(1.0 / 60.0)
+		if order.is_empty() or order[-1] != car.surface_kind: order.append(car.surface_kind)
+		if car.position.x > 860: break
+	_check(order == [&"asphalt", &"bridge", &"asphalt"], "A deck is felt once on the way over: %s" % [order])
+	_world.request_free_drive_stop()
+	var fixture: Dictionary = await _connected_rail_world()
+	car = fixture.car
+	drive = fixture.drive
+	_place_driven(drive, Vector2(587, 0), PI * 0.5)
+	drive.gas_held = true
+	order.clear()
+	var hop := 0.0
+	for i in 400:
+		drive.step(1.0 / 60.0)
+		if order.is_empty() or order[-1] != car.surface_kind: order.append(car.surface_kind)
+		hop = maxf(hop, car.susp_bounce)
+		if car.position.y > 300: break
+	_check(order == [&"asphalt", &"crossing", &"asphalt"] and hop > 0.002 and hop <= 0.02, "Rails are felt once with one small hop: %s, %.4f" % [order, hop])
+	_world.request_free_drive_stop()
+
+
+## The blinker follows the wheels only when rolling forward, and at a junction the
+## assistant's choice.
+func _driving_feel_signals() -> void:
+	var cross := [PackedVector2Array([Vector2(0, 600), Vector2(1200, 600)]), PackedVector2Array([Vector2(600, 0), Vector2(600, 1200)])]
+	var car := await _assist_world(cross)
+	var drive = _world._free_drive
+	_world.request_free_drive_assist(false)
+	for side in [1, -1]:
+		_place_driven(drive, Vector2(200, 900), 0.0)
+		drive.gas_held = true
+		drive.steer_input = 0.3 * side
+		_fd_steps(drive, 40)
+		_check(car.blinker_lit() == 0, "A gentle curve does not blink (%d)" % side)
+		drive.steer_input = side
+		_fd_steps(drive, 40)
+		_check(car.blinker_lit() == side, "Full lock blinks to its side (%d)" % side)
+		drive.steer_input = 0.0
+		_fd_steps(drive, 40)
+		_check(car.blinker_lit() == 0, "Straight again, the blinker goes out (%d)" % side)
+	drive.gas_held = false
+	drive.brake_held = true
+	drive.steer_input = 1.0
+	_fd_steps(drive, 300)
+	_check(drive.drive_speed <= 0.0 and car.blinker_lit() == 0, "Standing or backing does not blink")
+	drive.brake_held = false
+	drive.steer_input = 0.0
+	_fd_steps(drive, 60)
+	_world.request_free_drive_assist(true)
+	for lean in [0.0, 0.3, -0.3]:
+		_place_driven(drive, Vector2(300, 613), 0.0)
+		drive.assist.reset()
+		drive.gas_held = true
+		drive.gas_throttle = 0.6
+		var sides := {}
+		var late := 0
+		for i in 700:
+			drive.steer_input = lean if car.position.x > 510 and absf(car.rotation) < 1.2 else 0.0
+			drive.step(1.0 / 60.0)
+			if car.blinker_lit() != 0: sides[car.blinker_lit()] = true
+			if car.position.distance_to(Vector2(600, 600)) > 330 and i > 100:
+				late = car.blinker_lit()
+				break
+		_check(sides.keys() == ([] if lean == 0.0 else [int(signf(lean))]) and late == 0, "The assistant blinks only for a turn at the junction, and stops behind it (%.1f: %s, %d)" % [lean, sides.keys(), late])
+	_world.request_free_drive_stop()
+
+
+func _driving_sounds() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1500, 400)])], Main.RoadKind.TRUCK)
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	var sound = _world._free_drive_audio
+	_world.set_process(false)
+	drive.gas_held = true
+	drive.step(1.0 / 60.0)
+	sound.update(drive, 1.0 / 60.0, true)
+	sound._collect(true)
+	var tick := func(count: int, audible := true):
+		for i in count:
+			drive.step(1.0 / 60.0)
+			sound.update(drive, 1.0 / 60.0, audible)
+	tick.call(60)
+	_check(sound.is_running() and sound.engine.playing and sound.surface.playing, "Driving hums and rustles")
+	_check([sound.engine, sound.surface, sound.one_shot].all(func(player): return player.bus == &"SFX") and maxf(sound.engine.volume_db, sound.surface.volume_db) < -10.0, "Every driving sound is quiet and obeys the sound effects")
+	var streams: Array = [sound.engine.stream, sound.surface.stream]
+	tick.call(1, false)
+	_check(not sound.is_running() and not sound.engine.playing and not sound.surface.playing, "A pause or the background is silence at once")
+	tick.call(60)
+	_check(sound.engine.playing and sound.engine.stream == streams[0] and sound.surface.stream == streams[1], "Afterwards the same finished sounds go on")
+	var bus := AudioServer.get_bus_index(&"SFX")
+	var muted := AudioServer.is_bus_mute(bus)
+	AudioServer.set_bus_mute(bus, true)
+	tick.call(1)
+	_check(not sound.is_running(), "Muted sound effects do not even play")
+	AudioServer.set_bus_mute(bus, muted)
+	_place_driven(drive, Vector2(700, 900), 0.0)
+	drive.gas_held = false
+	drive.brake_held = true
+	tick.call(120)
+	drive.brake_held = false
+	tick.call(5)
+	drive.reverse_held = true
+	var before: int = sound.shots
+	tick.call(240)
+	_check(drive.drive_speed < -2.0 and sound.last_shot == &"chime" and sound.shots > before, "A backing truck chimes")
+	drive.reverse_held = false
+	tick.call(400)
+	_check(drive.drive_speed == 0.0 and not sound.engine.playing and not sound.surface.playing and sound.is_running(), "A vehicle left standing falls quiet")
+	drive.gas_held = true
+	tick.call(60)
+	_world.request_free_drive_stop()
+	_check(not sound.is_running() and not sound.engine.playing, "Leaving the vehicle ends its sounds")
+	sound.update(drive, 1.0 / 60.0, true)
+	_check(not sound.is_running(), "Without a driven vehicle nothing sounds")
+	for name in ["engine_car", "engine_bus", "engine_" + Main.RoadKind.TRUCK, "asphalt", "grass", "dirt", "snow"]:
+		var stream: AudioStreamWAV = sound.make(name)
+		_check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.data.size() < 65536 and stream.mix_rate == 22050, "The %s loop is short" % name)
+	_world.set_process(true)

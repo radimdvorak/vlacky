@@ -25,6 +25,7 @@ extends RefCounted
 const BED_HEIGHT := 0.48
 const AXLE_X := 0.371
 const AXLE_Y := 0.13
+const WHEEL_Z := 0.23
 const ARCH_RADIUS := 0.14
 ## Half width of the painted bodies; trim and hubcaps reach Z +-0.265.
 const HALF := 0.245
@@ -49,6 +50,8 @@ const CREASE := 0.62
 const CRISP := 0.012
 var view
 var _lod := 0
+## The driven vehicle: a body without its front wheels, which are separate models.
+var steerable := false
 ## Triangles collected per colour until `_flush`: [vertices, normals].
 var _batches: Dictionary = {}
 
@@ -393,14 +396,14 @@ func _quality(values: Array) -> int:
 ## One wheel. The tyre stays a CylinderMesh child at Y 0.13 before packing, so
 ## the bridge-height checks still find the axles; a turned shoulder and a domed
 ## cream hubcap finish its outer face inside Z +-0.265.
-func _wheel(parent: Node3D, x: float, side: float) -> void:
+func _wheel(parent: Node3D, x: float, side: float, closed := false) -> void:
 	var segments := _quality([14, 10, 6])
-	var tyre: MeshInstance3D = view.cylinder(parent, 0.11, 0.046, Vector3(x, AXLE_Y, side * 0.23), TYRE)
+	var tyre: MeshInstance3D = view.cylinder(parent, 0.11, 0.046, Vector3(x, AXLE_Y, side * WHEEL_Z), TYRE)
 	tyre.mesh.radial_segments = segments
 	tyre.mesh.rings = 0
 	# The turned shoulder covers the outer end and the body hides the inner one.
-	tyre.mesh.cap_top = _lod == 2 and side > 0.0
-	tyre.mesh.cap_bottom = _lod == 2 and side < 0.0
+	tyre.mesh.cap_top = _lod == 2 and side > 0.0 or closed and side < 0.0
+	tyre.mesh.cap_bottom = _lod == 2 and side < 0.0 or closed and side > 0.0
 	tyre.rotation.x = PI * 0.5
 	var centre := Vector3(x, AXLE_Y, 0.0)
 	var axis := Vector3(0, 0, side)
@@ -414,6 +417,15 @@ func _wheel(parent: Node3D, x: float, side: float) -> void:
 		hub.remove_at(1)
 	_lathe(centre, axis, shoulder, segments, TYRE)
 	_lathe(centre, axis, hub, _quality([10, 8, 0]), CREAM)
+
+
+## The right front wheel about its own middle, for steering; half a turn makes it
+## the left one. Turned out of its arch it also shows its inner face.
+func build_front_wheel(parent: Node3D, lod: int) -> void:
+	_lod = clampi(lod, 0, 1)
+	_wheel(parent, 0.0, 1.0, true)
+	_flush(parent)
+	for part in parent.get_children(): part.position -= Vector3(0, AXLE_Y, WHEEL_Z)
 
 
 ## Body profile entries of the underside with both wheel arches, from the rear
@@ -449,7 +461,7 @@ func _running_gear(parent: Node3D, trim: Color) -> void:
 	_soft_box(Vector3(0, 0.185, 0), Vector3(1.02, 0.20, 0.38), 0.0, DARK)
 	for x in [-AXLE_X, AXLE_X]:
 		for side in [-1.0, 1.0]:
-			_wheel(parent, x, side)
+			if x < 0.0 or not steerable: _wheel(parent, x, side)
 			_mudguard(x, side, trim)
 
 

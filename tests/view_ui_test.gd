@@ -534,6 +534,23 @@ func _free_drive_bridge_camera_checks() -> void:
 	_check(grid.camera_fraction(Vector3(480, 0, 425) * Vector3(scale, 1, scale) + Vector3.UP * 0.2,
 		Vector3(480, 0, 425) * Vector3(scale, 1, scale) + Vector3.UP * 1.4, view.CAB_NEAR) == 1.0,
 		"Passing under a deck does not pull the Chase camera in")
+	# The springs move the body only: the camera and its horizon stay where they were.
+	_world.set_process(false)
+	for chase in [true, false]:
+		_world.chase_camera = chase
+		var still := Transform3D()
+		for i in 240: # Until the camera has come to rest by itself.
+			still = view.view.camera.global_transform
+			await process_frame
+			if i > 20 and view.view.camera.global_transform.is_equal_approx(still): break
+		car.susp_pitch = deg_to_rad(2.2)
+		car.susp_roll = deg_to_rad(2.5)
+		car.susp_bounce = 0.02
+		for i in 3: await process_frame
+		_check(model.transform.basis.y.angle_to(Vector3.UP) > deg_to_rad(2.0) and view.view.camera.global_position.distance_to(still.origin) < 0.001 and view.view.camera.global_basis.is_equal_approx(still.basis),
+			"A leaning body leaves the %s camera still (%.4f, %.4f)" % ["Chase" if chase else "Cab", view.view.camera.global_position.distance_to(still.origin), model.transform.basis.y.angle_to(Vector3.UP)])
+		car.clear_feel()
+	_world.set_process(true)
 	_world.request_free_drive_stop()
 
 

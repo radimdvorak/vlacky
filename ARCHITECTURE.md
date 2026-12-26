@@ -225,6 +225,34 @@ and the toggle and is never saved. `ViewMode._assist_button` repaints only when 
 easing or the theme changes. On narrow phones it and the steering-mode button take a
 second row under the view pill.
 
+**Driving feel (Free Drive II, Stage E).** `FreeDrive._step_feel` runs after the vehicle
+has moved and only writes results: `RoadCar.steer_visual` (at most ±0.44 rad), `susp_pitch`,
+`susp_roll`, `susp_bounce`, `surface_kind` and `signal_side`. They never change how the
+vehicle drives, are zeroed by `start` and `stop`, and live neither in `world.json`,
+`HistoryState` nor the 3D rebuild signature. `VehiclePose` carries them for the driven
+vehicle only (`driven`).
+- *Ground:* deck, then level crossing, forest track, asphalt, field or meadow; in winter
+  everything soft is `snow`. Rails are looked up at 4 Hz.
+- *Wheels, 2D:* a driven vehicle with turned wheels is drawn directly (steps of 3°);
+  every other one keeps the shared `VehicleAtlas`.
+- *Wheels, 3D:* `ModelLOD.set_steering` swaps the driven vehicle to a body without front
+  wheels plus two wheel meshes at LOD 0–1 (two more draw calls); `release_steering` restores
+  the plain mesh and frees them. The baked car is split by whole triangles
+  (`CAR_WHEEL_BOX`), which relies on its tyres and hubcaps being closed separate pieces;
+  a new car model must keep that. Bus doors share the same live-body path.
+- *Springs:* `WorldView.sprung` tilts only the model, about the axle height. Cameras follow
+  `pose_frame`, which knows nothing of it, so the horizon stays still in Chase and Cab.
+- *Puffs:* one pooled `MultiMesh` of at most eight opaque shapes without a shadow, hidden
+  whenever none is in the air; not raised on asphalt, a deck or rails, when slow, or at LOD 2.
+- *Blinkers:* the wheels past 0.28 rad when rolling forward, or `FreeDriveAssist.turn_side`
+  at a junction, through the ordinary `RoadCar.blinker_lit`.
+- *Sound:* `free_drive_audio.gd` (owned by `Main`) has three players on the SFX bus: engine,
+  ground, one-shots. Loops are synthesised once per vehicle kind on a worker thread and
+  shared. Pause, background, muted effects and the end of the drive are silence.
+
+`tools/driving_feel_capture.gd` renders all of it in four seasons;
+`play_roads_test.gd -- --feel-only` runs just its checks.
+
 ## Planetarium and telescope (orientation)
 
 The detailed contract is in the “Astronomical sky and Noc (Night) mode” row above; here only where to look:

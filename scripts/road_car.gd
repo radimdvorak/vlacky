@@ -5,6 +5,8 @@ const AudioSettings := preload("res://scripts/audio_settings.gd")
 const Art := preload("res://scripts/road_car_art.gd")
 const BusArt := preload("res://scripts/bus_art.gd")
 const Atlas := preload("res://scripts/vehicle_atlas.gd")
+const DriveAudio := preload("res://scripts/free_drive_audio.gd")
+const CAR_HORN := preload("res://sounds/effects/car-horn.wav")
 const HALF_LENGTH := 16.0
 const MAX_SPEED := 80.0
 const ACCEL := 65.0
@@ -76,7 +78,8 @@ var step_from := 0.0
 var step_lane := -1
 var step_serial := -1
 ## Way the car will turn at the junction that holds it (never saved): -1 left,
-## 1 right, 0 straight on or not held. Its blinker shows it while it waits.
+## 1 right, 0 straight on or not held. Its blinker shows it while it waits. In Free
+## Drive the side the child (or the assistant) is turning to.
 var signal_side := 0
 ## STOP sign ahead (never saved): traffic time the car came to stand at the line
 ## (-1 while it has not), and whether it has stood there long enough.
@@ -96,6 +99,18 @@ var free_braking := false
 ## Doors the child opened in Free Drive (never saved, not in Undo). FreeDrive
 ## keeps it in step with its own `doors_open`.
 var manual_doors_open := false
+## How the vehicle the child drives feels (Free Drive only, written by FreeDrive;
+## never saved, not in Undo, not in the 3D rebuild signature). Front wheel angle in
+## radians, positive to the right; body pitch (positive: nose up), roll (positive:
+## leaning left, so outwards in a right turn) and lift in 3D units; and the ground.
+const MAX_STEER_VISUAL := 0.44
+## The map redraws the turned wheels only in steps this large.
+const STEER_STEP := PI / 60.0
+var steer_visual := 0.0
+var susp_pitch := 0.0
+var susp_roll := 0.0
+var susp_bounce := 0.0
+var surface_kind: StringName = &"asphalt"
 ## Road pose saved when Free Drive started (or left the car in the meadow);
 ## empty for a car that never free-drove. Never saved itself.
 var last_road_state: Dictionary = {}
@@ -116,7 +131,7 @@ func _init() -> void: add_child(_horn)
 
 func _ready() -> void:
 	z_index = 1  # Under railway bridges (2), above the road and ordinary rails.
-	_horn.stream = preload("res://sounds/effects/car-horn.wav")
+	_horn.stream = CAR_HORN
 	_horn.volume_db = -10
 	_horn.pitch_scale = 0.97 + color.g * 0.06
 	# A bus seats two passengers; a car two smaller ones, upright whatever its heading.
@@ -183,7 +198,11 @@ func live_support() -> bool:
 
 
 func honk() -> void:
-	if not _horn.playing: _horn.play()
+	if _horn.playing: return
+	if kind != "car" and _horn.stream == CAR_HORN:
+		_horn.stream = DriveAudio.horn(kind)
+		_horn.volume_db = -11
+	_horn.play()
 
 
 func capture_motion() -> Dictionary:
@@ -234,6 +253,7 @@ func restore_motion(state: Dictionary) -> void:
 	free_drive = false
 	free_braking = false
 	manual_doors_open = false
+	clear_feel()
 	last_road_state = {}
 	support_road = state.get("support_road", -1)
 	support_offset = state.get("support_offset", 0.0)
@@ -328,18 +348,34 @@ func doors_open() -> bool:
 
 
 ## Side whose blinker is lit at this moment (-1 left, 1 right, 0 none). Blinks
-## only while the car is held at a junction and will turn there.
+## only while the car is held at a junction and will turn there; in Free Drive
+## while it turns (see `FreeDrive._step_signal`).
 func blinker_lit() -> int:
-	if free_drive: return 0
-	if not junction_held or signal_side == 0 or parked_lot != null or stopped: return 0
+	if signal_side == 0: return 0
+	if not free_drive and (not junction_held or parked_lot != null or stopped): return 0
 	return signal_side if fposmod(world._traffic.sim_time(), BLINK_PERIOD) < BLINK_PERIOD * BLINK_ON else 0
+
+
+## Back to a plain vehicle: wheels straight, body level, no blinker.
+func clear_feel() -> void:
+	steer_visual = 0.0
+	susp_pitch = 0.0
+	susp_roll = 0.0
+	susp_bounce = 0.0
+	surface_kind = &"asphalt"
+	signal_side = 0
+
+
+## The front wheel angle as the map draws it, in whole steps.
+func steer_step() -> int:
+	return roundi(steer_visual / STEER_STEP) if free_drive else 0
 
 
 func refresh_visual() -> void:
 	# Rotation belongs to the signature only for a car standing by itself:
 	# a free-driving car is always `stopped`, and including its turning
 	# heading would queue a 2D redraw every frame of the drive.
-	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false]
+	var state := [kind, color, stopped, waiting, dwell_remaining, world._evening, rotation if stopped and not free_drive else 0.0, parked_lot != null, junction_held, blinker_lit(), free_braking if free_drive else false, steer_step()]
 	if state != _visual:
 		_visual = state
 		queue_redraw()
@@ -350,11 +386,14 @@ func _draw() -> void:
 	var lights: bool = world._evening and parked_lot == null  # Parked cars switch off.
 	var brake := braking()
 	var winter: bool = kind == RoadKind.TRUCK and world._season == "winter"
-	var cached: bool = atlas != null and atlas.paint(self, kind, color, brake, lights, winter)
+	# Only the driven vehicle ever turns its wheels, so the atlas keeps no such pictures.
+	var steer := steer_step() * STEER_STEP
+	var cached: bool = steer == 0.0 and atlas != null and atlas.paint(self, kind, color, brake, lights, winter)
 	if not cached:
-		if kind == RoadKind.TRUCK: Art.draw_truck(self, color, winter, brake, lights)
-		elif kind == "bus": BusArt.draw_bus(self, color, brake, lights)
-		else: Art.draw_car(self, color, brake, lights, false)
+		material = null  # The atlas leaves its own premultiplied one here.
+		if kind == RoadKind.TRUCK: Art.draw_truck(self, color, winter, brake, lights, steer)
+		elif kind == "bus": BusArt.draw_bus(self, color, brake, lights, steer)
+		else: Art.draw_car(self, color, brake, lights, false, steer)
 	var blinker := blinker_lit()
 	if blinker != 0: Art.draw_blinker(self, blinker, kind in RoadKind.LONG, cached)
 	if lights:

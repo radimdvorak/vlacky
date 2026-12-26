@@ -1,0 +1,321 @@
+extends Node
+## The sounds of the vehicle the child drives (Free Drive II, Stage E): a soft hum
+## of the engine, the rustle of the ground under the wheels, and small one-shots
+## (a bridge deck, rails, a reversing truck). Owned by Main, which calls `update`
+## every frame; anything but a running drive in the foreground is silence.
+## Every loop is synthesised once, off the main thread, when a kind of vehicle is
+## first driven, and shared from then on. Nothing is computed per sample while driving.
+const AudioSettings := preload("res://scripts/audio_settings.gd")
+const RoadKind := preload("res://scripts/road_kind.gd")
+const RATE := 22050
+const LOOP_SECONDS := 0.8
+const LOOP_RMS := 0.16
+const SILENT_DB := -60.0
+const ENGINE_IDLE_DB := -32.0
+const ENGINE_CRUISE_DB := -16.0
+## A vehicle standing this long without gas goes quiet.
+const PARKED_SECONDS := 2.5
+const SURFACE_DB := {&"asphalt": -31.0, &"grass": -25.0, &"dirt": -23.0, &"snow": -25.0}
+const SURFACE_VOICES := {&"asphalt": &"asphalt", &"bridge": &"asphalt", &"crossing": &"asphalt",
+	&"meadow": &"grass", &"field": &"grass", &"forest": &"dirt", &"snow": &"snow"}
+## Slower than this the ground is silent.
+const ROLLING := 4.0
+## A deck edge or a rail sounds at most this often.
+const KNOCK_SECONDS := 0.5
+const CHIME_SECONDS := 0.7
+const REVERSING := -2.0
+## Engine notes: whole cycles per loop, so that the loop has no seam, the strength of
+## the harmonics, and the slow purr (cycles per loop, depth).
+const ENGINES := {
+	"car": {"cycles": 84, "harmonics": [1.0, 0.55, 0.26, 0.12, 0.05], "purr": 9, "depth": 0.16},
+	"bus": {"cycles": 60, "harmonics": [1.0, 0.62, 0.38, 0.2, 0.1, 0.05], "purr": 6, "depth": 0.14},
+	RoadKind.TRUCK: {"cycles": 50, "harmonics": [0.9, 0.7, 0.5, 0.3, 0.17, 0.09, 0.05], "purr": 7, "depth": 0.24},
+}
+
+## Finished sounds by name, shared by every world of this run.
+static var _streams: Dictionary = {}
+
+var engine := AudioSettings.sfx_player()
+var surface := AudioSettings.sfx_player()
+var one_shot := AudioSettings.sfx_player()
+## The last discrete sound and how many there were (the checks read them).
+var last_shot: StringName = &""
+var shots := 0
+var _running := false
+var _vehicle := 0
+var _pitch := 0.78
+var _engine_db := SILENT_DB
+var _surface_db := SILENT_DB
+var _voice: StringName = &""
+var _ground: StringName = &""
+var _parked := 0.0
+var _knock_wait := 0.0
+var _chime_wait := 0.0
+## The kind whose sounds were not asked for yet, and the worker making some.
+var _unprepared := ""
+var _task := -1
+var _made: Dictionary = {}
+
+
+func _ready() -> void:
+	for player in [engine, surface, one_shot]: add_child(player)
+
+
+func _exit_tree() -> void:
+	silence()
+	_collect(true)
+
+
+## One frame. `audible` is false while the game is paused or in the background.
+func update(drive, delta: float, audible: bool) -> void:
+	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():
+		silence()
+		return
+	var kind: String = drive.car.kind
+	if not _running or _vehicle != drive.car.get_instance_id():
+		silence()
+		_running = true
+		_vehicle = drive.car.get_instance_id()
+		_ground = drive.car.surface_kind
+		_chime_wait = 0.0
+		_unprepared = kind
+	_collect()
+	if not _unprepared.is_empty() and _task < 0:
+		_prepare(_unprepared)
+		_unprepared = ""
+	_knock_wait = maxf(0.0, _knock_wait - delta)
+	_step_engine(drive, kind, delta)
+	_step_surface(drive, delta)
+	_step_shots(drive, kind, delta)
+
+
+## Everything quiet at once; the next `update` fades in again from silence.
+func silence() -> void:
+	if not _running: return
+	_running = false
+	for player in [engine, surface, one_shot]: player.stop()
+	_engine_db = SILENT_DB
+	_surface_db = SILENT_DB
+	_voice = &""
+	_parked = 0.0
+
+
+func is_running() -> bool:
+	return _running
+
+
+func _muted() -> bool:
+	var bus := AudioServer.get_bus_index(&"SFX")
+	return bus >= 0 and (AudioServer.is_bus_mute(bus) or AudioServer.get_bus_volume_db(bus) <= -79.0)
+
+
+func _step_engine(drive, kind: String, delta: float) -> void:
+	var share := clampf(absf(drive.drive_speed) / drive.max_forward_speed(), 0.0, 1.0)
+	_parked = 0.0 if share > 0.005 or drive.gas_held else _parked + delta
+	_pitch = lerpf(_pitch, 0.78 + 0.55 * share + 0.14 * drive.accel_feel, 1.0 - exp(-6.0 * delta))
+	var wanted := lerpf(ENGINE_IDLE_DB, ENGINE_CRUISE_DB, sqrt(share)) if _parked < PARKED_SECONDS else SILENT_DB
+	_engine_db = _voice_level(engine, StringName("engine_" + kind), _engine_db, wanted, delta)
+	engine.pitch_scale = _pitch
+
+
+func _step_surface(drive, delta: float) -> void:
+	var speed := absf(drive.drive_speed)
+	var wish: StringName = SURFACE_VOICES[drive.car.surface_kind]
+	# One player: the old ground fades out before the new one fades in.
+	if wish != _voice and _surface_db <= SILENT_DB + 6.0:
+		surface.stop()
+		_voice = wish
+	var wanted := SILENT_DB
+	if wish == _voice and speed >= ROLLING:
+		var share := clampf(speed / drive.max_forward_speed(), 0.0, 1.0)
+		wanted = SURFACE_DB[_voice] - 16.0 * (1.0 - sqrt(share))
+		surface.pitch_scale = 0.85 + 0.3 * share
+	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0)
+
+
+## Moves one looping voice towards its level; it plays only while it can be heard.
+func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0) -> float:
+	level = lerpf(level, wanted, 1.0 - exp(-rate * delta))
+	if wanted <= SILENT_DB and level < SILENT_DB + 3.0:
+		if player.playing: player.stop()
+		return SILENT_DB
+	if not _streams.has(sound): return SILENT_DB # Still being made; it will fade in.
+	if player.stream != _streams[sound]: player.stream = _streams[sound]
+	player.volume_db = level
+	if not player.playing: player.play()
+	return level
+
+
+func _step_shots(drive, kind: String, delta: float) -> void:
+	var ground: StringName = drive.car.surface_kind
+	if ground != _ground:
+		if absf(drive.drive_speed) >= ROLLING and _knock_wait <= 0.0:
+			if ground == &"bridge" or _ground == &"bridge": _shoot(&"plank", -15.0)
+			elif ground == &"crossing": _shoot(&"rails", -16.0)
+		_ground = ground
+	if kind != RoadKind.TRUCK or drive.drive_speed >= REVERSING:
+		_chime_wait = 0.0
+		return
+	_chime_wait -= delta
+	if _chime_wait <= 0.0:
+		_chime_wait += CHIME_SECONDS
+		if not one_shot.playing: _shoot(&"chime", -20.0)
+
+
+func _shoot(sound: StringName, volume: float) -> void:
+	if not _streams.has(sound): return
+	if sound != &"chime": _knock_wait = KNOCK_SECONDS
+	last_shot = sound
+	shots += 1
+	one_shot.stream = _streams[sound]
+	one_shot.volume_db = volume
+	one_shot.play()
+
+
+# --- Making the sounds ----------------------------------------------------------
+
+## Starts making what driving this kind needs and is not there yet.
+func _prepare(kind: String) -> void:
+	var missing: Array[StringName] = []
+	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails"]
+	if kind != "car": wanted.append(StringName("horn_" + kind))
+	if kind == RoadKind.TRUCK: wanted.append(&"chime")
+	for sound in wanted:
+		if not _streams.has(sound): missing.append(sound)
+	if missing.is_empty(): return
+	_made = {}
+	_task = WorkerThreadPool.add_task(_synthesise.bind(missing, _made), false, "Free Drive sounds")
+
+
+## Takes over what the worker has made; `wait` finishes it now.
+func _collect(wait := false) -> void:
+	if _task < 0 or not wait and not WorkerThreadPool.is_task_completed(_task): return
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	for sound in _made:
+		if not _streams.has(sound): _streams[sound] = _made[sound]
+	_made = {}
+
+
+static func _synthesise(sounds: Array[StringName], into: Dictionary) -> void:
+	for sound in sounds: into[sound] = make(sound)
+
+
+## The horn of a bus or truck; a car keeps its recorded one. Usually made together
+## with the engine, at the latest when the horn is first pressed.
+static func horn(kind: String) -> AudioStream:
+	var sound := StringName("horn_" + kind)
+	if not _streams.has(sound): _streams[sound] = make(sound)
+	return _streams[sound]
+
+
+static func make(sound: StringName) -> AudioStreamWAV:
+	match sound:
+		&"asphalt": return _noise(1, 260.0, 60.0, 0.0, 0)
+		&"grass": return _noise(2, 2600.0, 700.0, 0.35, 0)
+		&"dirt": return _noise(3, 1300.0, 180.0, 0.2, 46)
+		&"snow": return _noise(4, 1900.0, 420.0, 0.3, 24)
+		# A wooden knock, the double knock of a rail, a small bell.
+		&"plank": return _strikes(0.34, [[0.0, 128.0, 17.0, 1.0], [0.0, 207.0, 26.0, 0.5], [0.0, 391.0, 48.0, 0.22]])
+		&"rails": return _strikes(0.42, [[0.0, 168.0, 24.0, 0.8], [0.0, 412.0, 42.0, 0.3], [0.15, 146.0, 19.0, 1.0], [0.15, 372.0, 38.0, 0.34]])
+		&"chime": return _strikes(0.42, [[0.0, 784.0, 11.0, 0.8], [0.0, 1568.0, 17.0, 0.18]])
+		&"horn_bus": return _toot(0.62, [[0.0, 0.27, 262.0], [0.25, 0.62, 220.0]])
+		&"horn_truck": return _toot(0.55, [[0.0, 0.17, 175.0], [0.22, 0.55, 175.0]])
+	return _engine(ENGINES[String(sound).trim_prefix("engine_")])
+
+
+## A warm hum of a few whole harmonics under a slow purr.
+static func _engine(note: Dictionary) -> AudioStreamWAV:
+	var count := int(LOOP_SECONDS * RATE)
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	var harmonics: Array = note.harmonics
+	for i in count:
+		var turn := TAU * i / count
+		var value := 0.0
+		for h in harmonics.size(): value += float(harmonics[h]) * sin(turn * note.cycles * (h + 1) + h * 0.7)
+		samples[i] = value * (1.0 + note.depth * sin(turn * note.purr))
+	return _stream(samples, 0.9, true)
+
+
+## A loop of filtered noise between two corner frequencies, breathing slowly by
+## `swell`, with `grains` soft crunches. The filters run round the loop twice, so
+## its end meets its start.
+static func _noise(random_seed: int, low_pass: float, high_pass: float, swell: float, grains: int) -> AudioStreamWAV:
+	var count := int(LOOP_SECONDS * RATE)
+	var random := RandomNumberGenerator.new()
+	random.seed = random_seed
+	var samples := PackedFloat32Array()
+	samples.resize(count)
+	for i in count: samples[i] = random.randf_range(-1.0, 1.0) * (1.0 + swell * sin(TAU * 2.0 * i / count))
+	for grain in grains:
+		var at := random.randi_range(0, count - 1)
+		var strength := random.randf_range(0.5, 1.5)
+		for i in 260: samples[(at + i) % count] *= 1.0 + strength * (1.0 - i / 260.0)
+	var smooth := 1.0 - exp(-TAU * low_pass / RATE)
+	var slow := 1.0 - exp(-TAU * high_pass / RATE)
+	var first := 0.0
+	var second := 0.0
+	var base := 0.0
+	var result := PackedFloat32Array()
+	result.resize(count)
+	for lap in 2:
+		for i in count:
+			first += (samples[i] - first) * smooth
+			second += (first - second) * smooth
+			base += (second - base) * slow
+			result[i] = second - base
+	return _stream(result, 0.9, true)
+
+
+## Struck wood or metal: each `[start, frequency, decay, strength]`.
+static func _strikes(seconds: float, strikes: Array) -> AudioStreamWAV:
+	var samples := PackedFloat32Array()
+	samples.resize(int(seconds * RATE))
+	for i in samples.size():
+		var time := float(i) / RATE
+		var value := 0.0
+		for strike in strikes:
+			var since: float = time - strike[0]
+			if since >= 0.0: value += sin(TAU * strike[1] * since) * exp(-since * strike[2]) * minf(1.0, since * 250.0) * strike[3]
+		samples[i] = value * minf(1.0, (seconds - time) * 40.0)
+	return _stream(samples, 0.6, false)
+
+
+## A round friendly toot: `[from, to, frequency]`, each swelling in and out softly.
+static func _toot(seconds: float, notes: Array) -> AudioStreamWAV:
+	var samples := PackedFloat32Array()
+	samples.resize(int(seconds * RATE))
+	for i in samples.size():
+		var time := float(i) / RATE
+		var value := 0.0
+		for note in notes:
+			if time < note[0] or time > note[1]: continue
+			var turn: float = TAU * note[2] * (time - note[0])
+			var level := smoothstep(0.0, 0.03, time - note[0]) * smoothstep(0.0, 0.09, note[1] - time)
+			value += level * (sin(turn) + 0.5 * sin(turn * 2.0) + 0.3 * sin(turn * 3.0) + 0.12 * sin(turn * 4.0) + 0.35 * sin(turn * 1.5))
+		samples[i] = value
+	return _stream(samples, 0.7, false)
+
+
+static func _stream(samples: PackedFloat32Array, peak: float, loop: bool) -> AudioStreamWAV:
+	var loudest := 0.0001
+	var power := 0.0
+	for value in samples:
+		loudest = maxf(loudest, absf(value))
+		power += value * value
+	# Loops are matched by loudness, not by their sharpest grain.
+	if loop: peak = minf(0.9, LOOP_RMS * loudest / maxf(sqrt(power / samples.size()), 0.0001))
+	var data := PackedByteArray()
+	data.resize(samples.size() * 2)
+	for i in samples.size(): data.encode_s16(i * 2, roundi(samples[i] / loudest * peak * 32767.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = RATE
+	stream.stereo = false
+	stream.data = data
+	if loop:
+		stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		stream.loop_begin = 0
+		stream.loop_end = samples.size()
+	return stream

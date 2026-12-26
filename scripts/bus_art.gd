@@ -3,10 +3,10 @@ extends RefCounted
 const CarArt := preload("res://scripts/road_car_art.gd")
 
 
-static func draw_bus(canvas, color: Color, braking := false, lights := false) -> void:
+static func draw_bus(canvas, color: Color, braking := false, lights := false, steer := 0.0) -> void:
 	CarArt.box(canvas, Rect2(-29, -11, 60, 26), Color(0, 0, 0, 0.16), 7)
 	for x in [-20, 20]:
-		for y in [-13, 10]: CarArt.box(canvas, Rect2(x - 4, y, 8, 5), Color("4e5351"), 2)
+		for y in [-13, 10]: CarArt.tyre(canvas, Rect2(x - 4, y, 8, 5), Color("4e5351"), 2, steer if x > 0 else 0.0)
 	CarArt.box(canvas, Rect2(-29, -13, 58, 26), color, 6)
 	CarArt.box(canvas, Rect2(-22, -10, 39, 20), color.lightened(0.25), 4)
 	CarArt.box(canvas, Rect2(18, -10, 7, 20), Color("9bc4ca"), 3)

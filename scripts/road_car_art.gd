@@ -11,10 +11,26 @@ static func box(canvas, rect: Rect2, color: Color, radius: int) -> void:
 	canvas.draw_style_box(style, rect)
 
 
-static func draw_car(canvas, color: Color, braking := false, lights := false, beams := true) -> void:
+## One tyre seen from above. A steered front one turns about its own middle under
+## the body (positive to the right, like the vehicle's rotation); it is drawn a bit
+## larger, so its toe and heel show beside the body.
+static func tyre(canvas, rect: Rect2, color: Color, radius: int, steer := 0.0) -> void:
+	if steer == 0.0:
+		box(canvas, rect, color, radius)
+		return
+	var size := rect.size + TURNED_TYRE
+	canvas.draw_set_transform(rect.get_center() + Vector2(0, signf(rect.get_center().y)), steer)
+	box(canvas, Rect2(-size * 0.5, size), color, radius)
+	canvas.draw_set_transform(Vector2.ZERO)
+
+
+const TURNED_TYRE := Vector2(2.5, 1.0)
+
+
+static func draw_car(canvas, color: Color, braking := false, lights := false, beams := true, steer := 0.0) -> void:
 	box(canvas, Rect2(-15, -5, 33, 17), Color(0, 0, 0, 0.15), 6)
 	for x in [-10, 10]:
-		for y in [-9, 7]: box(canvas, Rect2(x - 3, y, 6, 3), Color("4e5351"), 1)
+		for y in [-9, 7]: tyre(canvas, Rect2(x - 3, y, 6, 3), Color("4e5351"), 1, steer if x > 0 else 0.0)
 	box(canvas, Rect2(-16, -8, 32, 16), color.darkened(0.15), 5)
 	box(canvas, Rect2(-15, -9, 31, 14), color.lightened(0.12), 5)
 	box(canvas, Rect2(-8, -7, 18, 11), Color("48676d"), 3)
@@ -29,10 +45,10 @@ static func draw_car(canvas, color: Color, braking := false, lights := false, be
 	if lights and beams: draw_beams(canvas)
 
 
-static func draw_truck(canvas, color: Color, winter := false, braking := false, lights := false) -> void:
+static func draw_truck(canvas, color: Color, winter := false, braking := false, lights := false, steer := 0.0) -> void:
 	box(canvas, Rect2(-27, -8, 58, 24), Color(0, 0, 0, 0.16), 5)
 	for x in [-19, 19]:
-		for y in [-13, 9]: box(canvas, Rect2(x - 5, y, 10, 4), Color("414d50"), 2)
+		for y in [-13, 9]: tyre(canvas, Rect2(x - 5, y, 10, 4), Color("414d50"), 2, steer if x > 0 else 0.0)
 	var trim := color.darkened(0.25)
 	box(canvas, Rect2(-29, -12, 58, 24), trim, 4)
 	# Planked bed and low painted rails. Real crates draw as children.

@@ -137,6 +137,9 @@ func _run() -> void:
 	_group_begin("_service_bay_view_checks")
 	await _service_bay_view_checks()
 	_group_end()
+	_group_begin("_driving_feel_view_checks")
+	await _driving_feel_view_checks()
+	_group_end()
 	_group_begin("_crate_wish_view_checks")
 	await _crate_wish_view_checks()
 	_group_end()
@@ -1100,6 +1103,140 @@ func _warehouse_view_checks() -> void:
 
 
 ## The glowing Free Drive bay: one live mesh, never a reason to rebuild.
+## The driven vehicle alone turns its front wheels, leans and raises puffs; every
+## other vehicle, and the driven one after the drive, is one plain mesh.
+func _driving_feel_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)])])
+	_world._roads.prepare_network()
+	_world._traffic.adopt_network()
+	var vehicles := {}
+	for kind in ["car", "bus", Main.RoadKind.TRUCK, "other"]:
+		var vehicle := Main.RoadCar.new()
+		vehicle.kind = "car" if kind == "other" else kind
+		vehicle.world = _world
+		vehicle.road = 0
+		vehicle.offset = 100.0 + 150.0 * vehicles.size()
+		_world.add_child(vehicle)
+		_world._cars.append(vehicle)
+		vehicles[kind] = vehicle
+	_world._traffic.adopt_network()
+	var state := _world.world_state
+	var drive = _world._free_drive
+	for season in ["summer", "winter"]:
+		_world._set_season(season)
+		for baked in [true, false]:
+			var view := WorldView.new()
+			view.model_lod_enabled = baked
+			root.add_child(view)
+			await view.rebuild(state)
+			view.sync(1.0 / 60.0)
+			var builds := view.geometry_builds
+			var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+			for kind in ["car", "bus", Main.RoadKind.TRUCK]:
+				await _driving_feel_vehicle(view, drive, vehicles, kind, "%s, %s, %s" % [kind, season, "LOD" if baked else "no LOD"], season, baked)
+			_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before,
+				"Driving with live wheels, springs and puffs rebuilds nothing (%s, %s)" % [season, baked])
+			view.queue_free()
+			await process_frame
+
+
+func _driving_feel_vehicle(view: WorldView, drive, vehicles: Dictionary, kind: String, label: String, season: String, baked: bool) -> void:
+	var car: Node2D = vehicles[kind]
+	var id := car.get_instance_id()
+	var model: Node3D = view.models[id]
+	var body: MeshInstance3D = model.get_child(0)
+	var other: Node3D = view.models[vehicles.other.get_instance_id()]
+	if baked: view.model_lod._set_mesh(body, kind, car.color, 0)
+	var plain: Mesh = body.mesh
+	var plain_transform := body.transform
+	# The lamps are a node of their own, made when first lit.
+	var meshes := func() -> int: return model.get_children().filter(func(child): return child is MeshInstance3D).size()
+	var children: int = meshes.call()
+	var other_children := other.get_child_count()
+	var levels: Array = [0, 1, 2] if baked else [0]
+	var parts := func() -> Array: return model.get_children().filter(func(child): return child is MeshInstance3D and child.visible)
+	var triangles := func(mesh: Mesh) -> int: return mesh.surface_get_array_index_len(0) / 3 if mesh.surface_get_array_index_len(0) > 0 else mesh.surface_get_array_len(0) / 3
+	_check(parts.call().size() == 1, "A vehicle nobody drives is one mesh (%s)" % label)
+	# Near the camera, where the wheels and the puffs are shown.
+	if baked: model.set_meta("lod_level", 0)
+	_world.request_free_drive_start(id)
+	car.position = Vector2(500, 620)
+	car.rotation = 0.0
+	drive.gas_held = true
+	for i in 100:
+		drive.steer_input = 1.0 if i > 75 else 0.0
+		drive.step(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+	_check(car.steer_visual > 0.4 and car.susp_roll > deg_to_rad(1.5), "Fixture: the vehicle turns right (%s, %.2f, %.3f at %.0f)" % [label, car.steer_visual, car.susp_roll, drive.drive_speed])
+	for level in levels:
+		if baked:
+			model.set_meta("lod_level", level)
+			view.model_lod._refresh_live_parts(model)
+		var shown: Array = parts.call()
+		if level == 2:
+			_check(shown.size() == 1, "Far away the driven vehicle is one mesh too (%s)" % label)
+			continue
+		_check(shown.size() == 3 and shown[1].mesh == shown[2].mesh and shown[1].cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "The driven vehicle has a body and two wheels at LOD %d (%s)" % [level, label])
+		var ahead: Array = []
+		for wheel in shown.slice(1):
+			# The tyre rolls along the wheel's own X axis; the left one is turned about.
+			var along: Vector3 = wheel.transform.basis.x.normalized() * signf(wheel.transform.basis.x.x)
+			ahead.append(along)
+			_check(wheel.position.x > 0.1 and absf(wheel.position.y - 0.13) < 0.07, "A front wheel sits on the front axle (%s, %v)" % [label, wheel.position])
+		_check(ahead[0].z > 0.3 and ahead[0].is_equal_approx(ahead[1]) and shown[1].position.z < -0.1 and shown[2].position.z > 0.1, "Steering right turns the front of both tyres right at LOD %d (%s, %v)" % [level, label, ahead[0]])
+		var wheel_box: AABB = shown[2].mesh.get_aabb()
+		_check(wheel_box.get_center().length() < 0.05 and wheel_box.size.x > wheel_box.size.z * 1.5, "The wheel turns about its own middle at LOD %d (%s, %s)" % [level, label, wheel_box])
+		if kind == "car" and baked:
+			var whole: Mesh = view.model_lod._base_mesh(kind, car.color, level, 0, -1).mesh
+			_check(triangles.call(whole) == triangles.call(shown[0].mesh) + 2 * triangles.call(shown[1].mesh), "Cutting the wheels off the car loses no triangle at LOD %d" % level)
+	model.set_meta("lod_level", 0)
+	view.model_lod._refresh_live_parts(model)
+	if season == "winter" and kind != "car":
+		var arrays: Array = body.mesh.surface_get_arrays(0)
+		var top := -INF
+		var brightest := 0.0
+		for i in arrays[Mesh.ARRAY_VERTEX].size(): top = maxf(top, arrays[Mesh.ARRAY_VERTEX][i].y)
+		for i in arrays[Mesh.ARRAY_VERTEX].size():
+			if arrays[Mesh.ARRAY_VERTEX][i].y > top - 0.03: brightest = maxf(brightest, arrays[Mesh.ARRAY_COLOR][i].b)
+		_check(brightest > 0.85, "The roof keeps its snow while driven (%s, %.2f)" % [label, brightest])
+	if kind == "bus":
+		view.model_lod.set_bus_doors(model, car.color, 0.5)
+		var open_parts: Array = parts.call()
+		_check(open_parts.size() == 5 and body.mesh == view.model_lod.bus_open_mesh(car.color, 0, true).mesh, "A driven bus opens its doors with the wheels still turned (%s)" % label)
+		view.model_lod.set_bus_doors(model, car.color, 0.0)
+		_check(parts.call().size() == 3, "Shut doors leave the body and the wheels (%s)" % label)
+	# The body leans, the camera's frame does not.
+	var pose = view.pose_for(id)
+	var steady: Transform3D = view.pose_frame(pose)
+	_check(steady.basis.y.is_equal_approx(Vector3.UP) and model.transform.basis.y.angle_to(Vector3.UP) > deg_to_rad(1.4)
+		and model.transform.basis.y.dot(steady.basis.z) < 0.0, "In a right turn the body leans left while the pose stays upright (%s)" % label)
+	_check((model.transform * Vector3(0, WorldView.AXLE_HEIGHT, 0)).distance_to(steady * Vector3(0, WorldView.AXLE_HEIGHT, 0)) < 0.025, "The body leans about the height of its axles (%s)" % label)
+	_check(view.puffs != null and view.puffs.visible and view.puffs.multimesh.instance_count <= 8 and view.puffs.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Soft ground raises at most eight puffs without a shadow (%s)" % label)
+	_check(other.get_child_count() == other_children and other.transform.basis.y.is_equal_approx(Vector3.UP), "The other cars stay plain and level (%s, %d)" % [label, other.get_child_count()])
+	drive.steer_input = 0.0
+	car.position = Vector2(900, 413)
+	car.rotation = 0.0
+	for i in 40:
+		drive.step(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+	_check(car.surface_kind == &"asphalt" and not view.puffs.visible, "Asphalt raises none (%s, %s, %v)" % [label, car.surface_kind, car.position])
+	car.position = Vector2(500, 620)
+	for i in 40:
+		drive.step(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+	_check(view.puffs.visible, "Back on soft ground they fly again (%s)" % label)
+	_world.request_free_drive_stop()
+	view.sync(1.0 / 60.0)
+	await process_frame
+	if baked: view.model_lod._set_mesh(body, kind, car.color, 0)
+	_check(not view.puffs.visible and meshes.call() == children + (2 if kind == "bus" else 0) and parts.call().size() == 1 and body.mesh == plain and body.transform == plain_transform,
+		"After the drive the plain vehicle is back and the puffs are gone (%s, %d of %d)" % [label, meshes.call(), children])
+	_check(model.transform.basis.y.is_equal_approx(Vector3.UP), "And it stands level (%s)" % label)
+
+
 func _service_bay_view_checks() -> void:
 	_world = await TestSupport.fresh_world(self, _world)
 	_world._traffic.set_process(false)

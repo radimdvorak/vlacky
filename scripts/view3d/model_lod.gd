@@ -10,6 +10,8 @@ const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const PersonLookAssign := preload("res://scripts/person_look_assign.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const PersonWalk := preload("res://scripts/view3d/person_walk.gd")
+const RoadVehicleModels := preload("res://scripts/view3d/road_vehicle_models.gd")
+const LONG_WHEEL := Vector3(RoadVehicleModels.AXLE_X, RoadVehicleModels.AXLE_Y, RoadVehicleModels.WHEEL_Z)
 const CHARACTER_NEAR := 70.0
 const CHARACTER_MEDIUM := 25.0
 var view
@@ -354,10 +356,10 @@ func _packed_template(model: Node3D) -> Dictionary:
 
 ## The bus body with an open doorway. Built when a bus first opens its doors,
 ## never while a world loads; the far level has no open variant.
-func bus_open_mesh(color: Color, lod: int) -> Dictionary:
+func bus_open_mesh(color: Color, lod: int, steerable := false) -> Dictionary:
 	lod = clampi(lod, 0, 1)
-	var key := ["bus_open", color, lod, _view_season() == "winter"]
-	if not templates.has(key): templates[key] = _packed_template(view.actors.bus_open(view, color, lod))
+	var key := ["bus_open_steer" if steerable else "bus_open", color, lod, _view_season() == "winter"]
+	if not templates.has(key): templates[key] = _packed_template(view.actors.bus_open(view, color, lod, steerable))
 	return templates[key]
 
 
@@ -383,31 +385,43 @@ static func bus_leaf_offset(leaf_side: float, progress: float) -> Vector3:
 func set_bus_doors(model: Node3D, color: Color, progress: float) -> void:
 	model.set_meta("door_progress", progress)
 	model.set_meta("door_color", color)
-	_refresh_bus_doors(model)
+	_refresh_live_parts(model)
 
 
-func _refresh_bus_doors(model: Node3D) -> void:
-	var progress: float = model.get_meta("door_progress", 0.0)
+## The body and the moving parts of a vehicle whose doors or front wheels are live.
+## Everything else, the far level included, is the plain mesh in one draw call.
+func _refresh_live_parts(model: Node3D) -> void:
 	var level: int = model.get_meta("lod_level", 0)  # Without LOD models: always the full one.
-	var shown := level if progress > 0.0 and level < 2 else -1
+	var progress: float = model.get_meta("door_progress", 0.0)
+	var open := progress > 0.0 and level < 2
+	var steer: bool = model.get_meta("steer_on", false) and level < 2
+	_refresh_live_body(model, level, open, steer)
+	if open or model.has_meta("door_leaves"): _refresh_door_leaves(model, progress, level if open else -1)
+	if steer or model.has_meta("steer_wheels"): _refresh_front_wheels(model, level if steer else -1)
+
+
+func _refresh_live_body(model: Node3D, level: int, open: bool, steer: bool) -> void:
 	var body: MeshInstance3D = model.get_child(0)
+	var baked := model.has_meta("lod_color")
+	var kind: String = model.get_meta("kind", "bus")
+	if not open and not steer:
+		if baked: _set_mesh(body, kind, model.get_meta("lod_color"), level)
+		elif model.has_meta("plain_mesh"): body.mesh = model.get_meta("plain_mesh")
+		model.set_meta("live_body", -1)
+		return
+	if not baked and not model.has_meta("plain_mesh"): model.set_meta("plain_mesh", body.mesh)  # The way back without LOD models.
+	var look := level * 4 + (1 if open else 0) + (2 if steer else 0)
+	if int(model.get_meta("live_body", -1)) == look: return
+	model.set_meta("live_body", look)
+	var color: Color = model.get_meta("steer_color") if steer else model.get_meta("door_color")
+	body.mesh = (bus_open_mesh(color, level, steer) if open else steer_body_mesh(kind, color, level, baked)).mesh
+
+
+func _refresh_door_leaves(model: Node3D, progress: float, shown: int) -> void:
 	var color: Color = model.get_meta("door_color")
-	if shown >= 0 and not model.has_meta("door_leaves"):
-		model.set_meta("door_closed_mesh", body.mesh)  # The way back without LOD models.
-		var leaves: Array[MeshInstance3D] = []
-		for i in 2:
-			var leaf := MeshInstance3D.new()
-			leaf.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			leaf.layers = body.layers  # Hidden from its own cab like the body.
-			model.add_child(leaf)
-			leaves.append(leaf)
-		model.set_meta("door_leaves", leaves)
-	var leaves: Array = model.get_meta("door_leaves", [])
-	if shown < 0:
-		if model.has_meta("lod_color"): _set_mesh(body, "bus", color, level)
-		elif not leaves.is_empty(): body.mesh = model.get_meta("door_closed_mesh")
-	elif int(model.get_meta("door_shown", -1)) != shown:
-		body.mesh = bus_open_mesh(color, shown).mesh
+	if not model.has_meta("door_leaves"):
+		model.set_meta("door_leaves", [_live_part(model), _live_part(model)])
+	var leaves: Array = model.get_meta("door_leaves")
 	for i in leaves.size():
 		var leaf: MeshInstance3D = leaves[i]
 		var side := i * 2.0 - 1.0
@@ -419,6 +433,148 @@ func _refresh_bus_doors(model: Node3D) -> void:
 			leaf.material_override = template.material
 		leaf.position = bus_leaf_offset(side, progress)
 	model.set_meta("door_shown", shown)
+
+
+## A moving part beside the packed body: no shadow of its own, and hidden from its
+## own cab like the body.
+func _live_part(model: Node3D) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.layers = (model.get_child(0) as MeshInstance3D).layers
+	model.add_child(part)
+	return part
+
+
+## --- Front wheels of the driven vehicle --------------------------------------
+
+## The front wheels of the baked car in its own units: both lie wholly inside this
+## box (mirrored for the left one) and nothing else has a corner in it.
+const CAR_WHEEL_BOX := AABB(Vector3(0.39, -0.01, 0.31), Vector3(0.37, 0.36, 0.16))
+const CAR_WHEEL := Vector3(0.576, 0.17, 0.38)
+
+
+## Turns the front wheels of the vehicle the child drives to `angle` (radians,
+## positive to the right). The first call swaps in a body without them and adds the
+## two wheels: two more draw calls, for this one vehicle and only at LOD 0 and 1.
+func set_steering(model: Node3D, color: Color, angle: float) -> void:
+	var fresh: bool = not model.get_meta("steer_on", false)
+	if not fresh and model.get_meta("steer_angle") == angle: return
+	model.set_meta("steer_angle", angle)
+	if fresh:
+		model.set_meta("steer_on", true)
+		model.set_meta("steer_color", color)
+		_refresh_live_parts(model)
+	elif model.has_meta("steer_wheels"): _turn_front_wheels(model)
+
+
+## The plain vehicle again, without any wheel nodes.
+func release_steering(model: Node3D) -> void:
+	if not model.get_meta("steer_on", false): return
+	model.set_meta("steer_on", false)
+	_refresh_live_parts(model)
+	for wheel in model.get_meta("steer_wheels", []):
+		model.remove_child(wheel)
+		wheel.queue_free()
+	for key in ["steer_wheels", "steer_shown"]:
+		if model.has_meta(key): model.remove_meta(key)
+
+
+func _refresh_front_wheels(model: Node3D, shown: int) -> void:
+	if not model.has_meta("steer_wheels"): model.set_meta("steer_wheels", [_live_part(model), _live_part(model)])
+	for wheel in model.get_meta("steer_wheels"):
+		wheel.visible = shown >= 0
+		if shown < 0 or int(model.get_meta("steer_shown", -1)) == shown: continue
+		var template := front_wheel_mesh(model.get_meta("kind"), shown, model.has_meta("lod_color"))
+		wheel.mesh = template.mesh
+		wheel.material_override = template.material
+	model.set_meta("steer_shown", shown)
+	_turn_front_wheels(model)
+
+
+## The left wheel is the right one turned about, so its hubcap faces outwards too.
+func _turn_front_wheels(model: Node3D) -> void:
+	var body: MeshInstance3D = model.get_child(0)
+	var at: Vector3 = CAR_WHEEL if model.has_meta("lod_color") else view.actors.BOX_CAR_WHEEL
+	if model.get_meta("kind") in RoadKind.LONG: at = LONG_WHEEL
+	var wheels: Array = model.get_meta("steer_wheels")
+	for i in 2:
+		var side := i * 2.0 - 1.0
+		var turned := Basis(Vector3.UP, -float(model.get_meta("steer_angle")) + (0.0 if side > 0.0 else PI))
+		wheels[i].transform = Transform3D(turned.scaled(body.scale), body.transform * Vector3(at.x, at.y, at.z * side))
+
+
+## The body without its front wheels. Built when a vehicle is first driven.
+func steer_body_mesh(kind: String, color: Color, lod: int, baked: bool) -> Dictionary:
+	lod = clampi(lod, 0, 1)
+	var key := [kind + "_steer", color, lod, kind in RoadKind.LONG and _view_season() == "winter"]
+	if kind == "car": key.append(baked)
+	if not templates.has(key):
+		if kind == "car" and baked:
+			var whole := _base_mesh(kind, color, lod, 0, -1)
+			templates[key] = {"mesh": _split_front_wheels(whole.mesh, false), "material": whole.material}
+		else: templates[key] = _packed_template(view.actors.road_vehicle(view, {"kind": kind, "color": color}, lod, true))
+	return templates[key]
+
+
+## One front wheel, shared by both sides and by every colour.
+func front_wheel_mesh(kind: String, lod: int, baked: bool) -> Dictionary:
+	lod = clampi(lod, 0, 1)
+	var from_car := kind == "car" and baked
+	var key := ["front_wheel", "car" if from_car else "long" if kind in RoadKind.LONG else "box", lod]
+	if not templates.has(key):
+		if from_car:
+			var whole := _base_mesh("car", Color.WHITE, lod, 0, -1)
+			templates[key] = {"mesh": _split_front_wheels(whole.mesh, true), "material": whole.material}
+		else: templates[key] = _packed_template(view.actors.front_wheel(view, kind, lod))
+	return templates[key]
+
+
+## Cuts the baked car by whole triangles: its right front wheel about its own middle,
+## or everything but both front wheels. Tyres and hubcaps are closed pieces of their
+## own in the model, so the cut leaves no hole and changes no vertex.
+func _split_front_wheels(source: ArrayMesh, wheel: bool) -> ArrayMesh:
+	var arrays: Array = source.surface_get_arrays(0)
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var kept := PackedInt32Array()
+	for i in range(0, indices.size(), 3):
+		var inside := true
+		for corner in 3:
+			var at := vertices[indices[i + corner]]
+			if not CAR_WHEEL_BOX.has_point(Vector3(at.x, at.y, at.z if wheel else absf(at.z))):
+				inside = false
+				break
+		if inside == wheel: kept.append_array(indices.slice(i, i + 3))
+	arrays[Mesh.ARRAY_INDEX] = kept
+	if wheel: _compact(arrays, CAR_WHEEL)
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
+
+
+## Keeps only the vertices the triangles use, moved so that `middle` is the origin.
+static func _compact(arrays: Array, middle: Vector3) -> void:
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var places := {}
+	var used := PackedInt32Array()
+	for i in indices.size():
+		var old := indices[i]
+		if not places.has(old):
+			places[old] = used.size()
+			used.append(old)
+		indices[i] = places[old]
+	var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+	arrays[Mesh.ARRAY_INDEX] = indices
+	for channel in arrays.size():
+		if channel == Mesh.ARRAY_INDEX or arrays[channel] == null: continue
+		var width: int = arrays[channel].size() / count
+		var values = arrays[channel].duplicate()
+		values.resize(used.size() * width)
+		for i in used.size():
+			for part in width: values[i * width + part] = arrays[channel][used[i] * width + part]
+		if channel == Mesh.ARRAY_VERTEX:
+			for i in used.size(): values[i] -= middle
+		arrays[channel] = values
 
 
 func _walk_on() -> bool:
@@ -1233,7 +1389,7 @@ func _head(logical_height: float, pixel_scale := -1.0) -> void:
 		if lod == previous: continue
 		changes += 1
 		model.set_meta("lod_level", lod)
-		if model.get_meta("door_progress", 0.0) > 0.0: _refresh_bus_doors(model)
+		if model.get_meta("door_progress", 0.0) > 0.0 or model.get_meta("steer_on", false): _refresh_live_parts(model)
 		else: _set_mesh(model.get_child(0), kind, model.get_meta("lod_color"), lod)
 		if model.has_meta("glass"): model.get_meta("glass").visible = lod < 2
 

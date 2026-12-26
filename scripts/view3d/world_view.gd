@@ -321,6 +321,10 @@ class PoseKey extends RefCounted:
 	var road_offset := 0.0
 	var support_road := -1
 	var support_offset := 0.0
+	# Only the vehicle the child drives leans and hops; all others stay at zero.
+	var susp_pitch := 0.0
+	var susp_roll := 0.0
+	var susp_bounce := 0.0
 
 
 ## The appearance fields that decide which payload model is built.
@@ -473,6 +477,16 @@ var _traffic_light_meshes: Dictionary = {}
 var _traffic_light_rig: Dictionary = {}
 var _synced_traffic_light_revision := -1
 var service_bay_pad: MeshInstance3D
+## The vehicle the child drove in the last sync (0: none), and the pooled puffs
+## behind it, made for the first soft ground (see _sync_puffs).
+var _driven_id := 0
+var puffs: MultiMeshInstance3D
+var _puff_at := PackedVector3Array()
+var _puff_age := PackedFloat32Array()  # From 0 to 1; 1 is gone.
+var _puff_next := 0
+var _puff_side := 1.0
+var _puff_gap := 0.0
+var _puff_from := Vector3.ZERO
 var _synced_service_bay_revision := -1
 
 
@@ -1957,6 +1971,7 @@ func sync(delta := 0.0) -> void:
 	var live: Dictionary = _live_vehicle_ids
 	live.clear()
 	_live_poses.clear()
+	var driven: State.VehiclePose = null
 	for pose in source.read_vehicles():
 		live[pose.id] = true
 		_live_poses[pose.id] = pose
@@ -1972,9 +1987,14 @@ func sync(delta := 0.0) -> void:
 			_apply_subject()
 		if pose.kind in RoadKind.ALL: actors.road_lamps(self, models[pose.id], pose)
 		if pose.kind == "bus": _sync_bus_doors(models[pose.id], pose, delta)
+		if pose.driven:
+			driven = pose
+			model_lod.set_steering(models[pose.id], pose.color, pose.steer_visual)
+		elif pose.id == _driven_id: model_lod.release_steering(models[pose.id])
 		var key: PoseKey = _pose_keys.get(pose.id)
 		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
-				and key.support_road == pose.support_road and key.support_offset == pose.support_offset:
+				and key.support_road == pose.support_road and key.support_offset == pose.support_offset \
+				and key.susp_pitch == pose.susp_pitch and key.susp_roll == pose.susp_roll and key.susp_bounce == pose.susp_bounce:
 			continue
 		if key == null:
 			key = PoseKey.new()
@@ -1986,9 +2006,15 @@ func sync(delta := 0.0) -> void:
 		key.road_offset = pose.road_offset
 		key.support_road = pose.support_road
 		key.support_offset = pose.support_offset
+		key.susp_pitch = pose.susp_pitch
+		key.susp_roll = pose.susp_roll
+		key.susp_bounce = pose.susp_bounce
 		models[pose.id].transform = pose_frame(pose)
 		if not forest_index.is_empty() and pose.kind in RoadKind.ALL:
 			models[pose.id].transform = ForestRoad.shake(forest_index, models[pose.id].transform, SCALE)
+		if pose.driven: models[pose.id].transform = sprung(models[pose.id].transform, pose)
+	_driven_id = driven.id if driven != null else 0
+	_sync_puffs(driven, delta)
 	for id in models.keys():
 		if not live.has(id):
 			models[id].queue_free()
@@ -2032,6 +2058,117 @@ func sync(delta := 0.0) -> void:
 	_sync_crate_wishes()
 	_sync_service_bay()
 	Probe.end()
+
+
+## The driven vehicle's frame with its body squatting, leaning and hopping about the
+## middle of its axles, so that the tyres stay on the ground. Only the model (and
+## who rides in it) moves: cameras follow `pose_frame`, which knows none of this,
+## and the horizon stays still.
+static func sprung(frame: Transform3D, pose: State.VehiclePose) -> Transform3D:
+	if pose.susp_pitch == 0.0 and pose.susp_roll == 0.0 and pose.susp_bounce == 0.0: return frame
+	var lean := Basis(Vector3.BACK, pose.susp_pitch) * Basis(Vector3.RIGHT, -pose.susp_roll)
+	var axle := Vector3(0, AXLE_HEIGHT, 0)
+	return frame * Transform3D(lean, axle - lean * axle + Vector3(0, pose.susp_bounce, 0))
+
+
+const AXLE_HEIGHT := 0.13
+## Puffs of dust, grass or snow behind the driven vehicle: how many there are at
+## most, how long one lasts, how far apart they leave the tyres (3D units), and the
+## speed (map units per second) they need.
+const PUFFS := 8
+const PUFF_SECONDS := 0.7
+const PUFF_SPACING := 0.2
+const PUFF_SIZE := 0.065
+const PUFF_SPEED := 22.0
+const PUFF_HURRY := 5.0
+const PUFF_GROUNDS := [&"forest", &"meadow", &"field", &"snow"]
+## Rear tyres of the car and of the long vehicles: behind, and to the side.
+const PUFF_TYRES := {"car": Vector2(0.25, 0.15), "bus": Vector2(0.40, 0.21), RoadKind.TRUCK: Vector2(0.40, 0.21)}
+const PUFF_COLORS := {
+	"forest": {"spring": [Color("d9c4a0"), Color("cfb893")], "summer": [Color("e0cba6"), Color("d6be98")], "autumn": [Color("d3a878"), Color("dfb074")]},
+	"meadow": {"spring": [Color("dbe5bd"), Color("e6e6c6")], "summer": [Color("e2e2b8"), Color("eae0ba")], "autumn": [Color("e6bd84"), Color("dcab74")]},
+	"field": {"spring": [Color("e0d0a8"), Color("d6c69c")], "summer": [Color("ecdaa6"), Color("e2cc98")], "autumn": [Color("dab486"), Color("cda274")]},
+}
+const PUFF_SNOW := [Color("fbfdff"), Color("dbe8f4")]
+
+
+## Lets go of small puffs behind the rear tyres on soft ground, and lets the ones in
+## the air grow, rise and shrink away. One pooled batch of at most `PUFFS` opaque
+## shapes, without a shadow; hidden, and free, whenever none is in the air. Off the
+## soft ground, or when slow, the last ones shrink away in a moment.
+func _sync_puffs(pose: State.VehiclePose, delta: float) -> void:
+	if pose == null:
+		if puffs != null and puffs.visible: _clear_puffs()
+		return
+	if delta <= 0.0 or source.paused: return
+	var model: Node3D = models[pose.id]
+	var dusty: bool = pose.speed > PUFF_SPEED and pose.surface_kind in PUFF_GROUNDS and int(model.get_meta("lod_level", 0)) < 2
+	if not dusty and (puffs == null or not puffs.visible):
+		_puff_from = model.position
+		return
+	if puffs == null: _make_puffs()
+	_puff_gap += minf(model.position.distance_to(_puff_from), PUFF_SPACING * 2.0)
+	_puff_from = model.position
+	if dusty and _puff_gap >= PUFF_SPACING:
+		_puff_gap = fmod(_puff_gap, PUFF_SPACING)
+		_puff_side = -_puff_side
+		var tyre: Vector2 = PUFF_TYRES[pose.kind]
+		_puff_next = (_puff_next + 1) % PUFFS
+		_puff_at[_puff_next] = model.transform * Vector3(-tyre.x, 0.03, tyre.y * _puff_side)
+		_puff_age[_puff_next] = 0.0
+		var colors: Array = PUFF_SNOW if pose.surface_kind == &"snow" else PUFF_COLORS[String(pose.surface_kind)].get(season, PUFF_COLORS.meadow.summer)
+		puffs.multimesh.set_instance_color(_puff_next, colors[(_puff_next / 2) % 2])
+	var flying := dusty
+	for i in PUFFS:
+		var age := minf(_puff_age[i] + delta / PUFF_SECONDS * (1.0 if dusty else PUFF_HURRY), 1.0)
+		_puff_age[i] = age
+		flying = flying or age < 1.0
+		var size := PUFF_SIZE * smoothstep(0.0, 0.25, age) * (1.0 - smoothstep(0.35, 1.0, age))
+		puffs.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * maxf(size, 0.00001)), _puff_at[i] + Vector3(0, 0.11 * age, 0)))
+	puffs.custom_aabb = AABB(model.position - Vector3.ONE * 2.0, Vector3.ONE * 4.0)
+	if flying: puffs.visible = true
+	else: _clear_puffs()
+
+
+func _clear_puffs() -> void:
+	puffs.visible = false
+	_puff_age.fill(1.0)
+	_puff_gap = 0.0
+
+
+func _make_puffs() -> void:
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.use_colors = true
+	batch.mesh = _puff_mesh()
+	batch.instance_count = PUFFS
+	puffs = MultiMeshInstance3D.new()
+	puffs.multimesh = batch
+	puffs.material_override = vertex_material()
+	puffs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(puffs)
+	_puff_at.resize(PUFFS)
+	_puff_age.resize(PUFFS)
+	_clear_puffs()
+
+
+## A soft round puff, radius 1, coloured by its instance. Its normals lean up, so
+## the light washes over it evenly by day and night: a shaded lower half would make
+## a stone of it.
+static func _puff_mesh() -> ArrayMesh:
+	var mesh := SphereMesh.new()
+	mesh.radius = 1.0
+	mesh.height = 1.7
+	mesh.radial_segments = 10
+	mesh.rings = 4
+	var arrays := mesh.get_mesh_arrays()
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	for i in normals.size():
+		normals[i] = normals[i].lerp(Vector3.UP, 0.85).normalized()
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	var result := ArrayMesh.new()
+	result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return result
 
 
 ## Seconds the bus doors take from shut to open.

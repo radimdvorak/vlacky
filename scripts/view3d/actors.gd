@@ -22,7 +22,8 @@ func sphere(parent: Node3D, at: Vector3, size: Vector3, color: Color) -> MeshIns
 	parent.add_child(node)
 	return node
 
-func road_vehicle(renderer, pose, lod := 0) -> Node3D:
+## `steerable` leaves the front wheels out (see `front_wheel`).
+func road_vehicle(renderer, pose, lod := 0, steerable := false) -> Node3D:
 	view = renderer
 	var model := Node3D.new()
 	view.vehicle_root.add_child(model)
@@ -30,15 +31,15 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	if pose.kind in RoadKind.LONG:
 		# The truck and the bus are rounded wooden toys from their own builder.
 		var builder := RoadVehicleModels.new(view)
+		builder.steerable = steerable
 		if pose.kind == RoadKind.TRUCK: builder.build_truck(model, color, lod)
 		else: builder.build_bus(model, color, lod)
 		return model
 	var length := 0.65
 	view.box(model, Vector3(length, 0.12, 0.48), Vector3(0, 0.18, 0), color.darkened(0.25))
-	for x in [-length * 0.32, length * 0.32]:
-		for z in [-0.23, 0.23]:
-			var wheel = view.cylinder(model, 0.11, 0.07, Vector3(x, 0.13, z), Color("444d4b"))
-			wheel.rotation.x = PI * 0.5
+	for x in [-BOX_CAR_WHEEL.x, BOX_CAR_WHEEL.x]:
+		if steerable and x > 0.0: continue
+		for z in [-BOX_CAR_WHEEL.z, BOX_CAR_WHEEL.z]: _box_car_wheel(model, Vector3(x, BOX_CAR_WHEEL.y, z))
 	view.box(model, Vector3(length, 0.22, 0.49), Vector3(0, 0.35, 0), color)
 	view.box(model, Vector3(length * 0.56, 0.28, 0.4), Vector3(-0.035, 0.58, 0), Color("8fb8c4"))
 	view.box(model, Vector3(length * 0.61, 0.055, 0.45), Vector3(-0.035, 0.75, 0), color)
@@ -49,9 +50,30 @@ func road_vehicle(renderer, pose, lod := 0) -> Node3D:
 	return model
 
 
+## The right front wheel of the box car, up to the simple actor boxes.
+const BOX_CAR_WHEEL := Vector3(0.208, 0.13, 0.23)
+
+
+func _box_car_wheel(model: Node3D, at: Vector3) -> void:
+	var wheel = view.cylinder(model, 0.11, 0.07, at, Color("444d4b"))
+	wheel.rotation.x = PI * 0.5
+
+
+## One front wheel about its own middle, its outer face to the right.
+func front_wheel(renderer, kind: String, lod: int) -> Node3D:
+	if kind in RoadKind.LONG: return _bus_part(renderer, func(builder, model: Node3D) -> void: builder.build_front_wheel(model, lod))
+	view = renderer
+	var model := Node3D.new()
+	view.vehicle_root.add_child(model)
+	_box_car_wheel(model, Vector3.ZERO)
+	return model
+
+
 ## The bus body with an open doorway, and one of its two door leaves.
-func bus_open(renderer, color: Color, lod: int) -> Node3D:
-	return _bus_part(renderer, func(builder, model: Node3D) -> void: builder.build_bus_open(model, color, lod))
+func bus_open(renderer, color: Color, lod: int, steerable := false) -> Node3D:
+	return _bus_part(renderer, func(builder, model: Node3D) -> void:
+		builder.steerable = steerable
+		builder.build_bus_open(model, color, lod))
 
 
 func bus_door_leaf(renderer, color: Color, lod: int, leaf_side: float) -> Node3D:

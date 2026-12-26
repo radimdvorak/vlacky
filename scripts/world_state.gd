@@ -214,6 +214,15 @@ class VehiclePose extends RefCounted:
 	var blinker := 0
 	## Bus: the platform doors stand open (live, never in the 3D rebuild signature).
 	var doors_open := false
+	## The one vehicle the child drives in Free Drive, and how it feels (see
+	## RoadCar.steer_visual). Every other vehicle keeps these defaults.
+	var driven := false
+	var steer_visual := 0.0
+	var susp_pitch := 0.0
+	var susp_roll := 0.0
+	var susp_bounce := 0.0
+	var surface_kind: StringName = &"asphalt"
+	var speed := 0.0
 
 
 class ServiceBay extends RefCounted:
@@ -485,6 +494,14 @@ func read_vehicles_run() -> Array[VehiclePose]:
 		pose.brake = car.braking()
 		pose.blinker = car.blinker_lit()
 		pose.doors_open = car.doors_open()
+		if car.free_drive:
+			pose.driven = true
+			pose.steer_visual = car.steer_visual
+			pose.susp_pitch = car.susp_pitch
+			pose.susp_roll = car.susp_roll
+			pose.susp_bounce = car.susp_bounce
+			pose.surface_kind = car.surface_kind
+			pose.speed = car.speed
 		result.append(pose)
 	return result
 

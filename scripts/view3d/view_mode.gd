@@ -1661,6 +1661,8 @@ func _update_camera(delta: float, vehicle = null) -> void:
 			# The followed vehicle or figure left the world: fall back to the overview.
 			set_mode(LANDSCAPE)
 			return
+		# The still frame of the chassis. The driven body squats and leans only in its
+		# model (`WorldView.sprung`), so neither Chase nor Cab ever rocks the horizon.
 		var frame: Transform3D = view.pose_frame(vehicle)
 		var figure := _is_figure_pose(vehicle)
 		var pitch := asin(clampf(frame.basis.x.y, -1, 1))

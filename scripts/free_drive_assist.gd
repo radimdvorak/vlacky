@@ -29,6 +29,8 @@ const DISENGAGE_ANGLE := deg_to_rad(55.0)
 const JUNCTION_REACH := 80.0
 const JUNCTION_BAND := 75.0
 const JUNCTION_ANGLE := deg_to_rad(85.0)
+## Along the new road again: the turn, and its blinker, are over.
+const TURN_DONE_ANGLE := deg_to_rad(12.0)
 ## Steering firmly off the road this long lets go of it.
 const LET_GO_SECONDS := 0.25
 const LET_GO_HELD_SECONDS := 0.8
@@ -87,6 +89,8 @@ var speed_cap := INF
 ## How hard the vehicle brakes down to `speed_cap`.
 var cap_decel := SOFT_DECEL
 var cue_state := Cue.IDLE
+## The side of the junction turn being taken (-1 left, 1 right, 0 none), for the blinker.
+var turn_side := 0
 ## The road being followed: network edge, travel direction and distance along it.
 var engaged := false
 var hint_edge := -1
@@ -105,6 +109,8 @@ var _reach := 0.0
 ## The exit picked at the first real junction ahead, kept unless another is clearly better.
 var _picked := -1
 var _corner := Vector2.INF
+## The turn already leads along the new road.
+var _turned_in := false
 var _aim := 0.0
 var _outward := 0.0
 var _held := 0.0
@@ -133,6 +139,7 @@ var _level := 0.0
 func reset() -> void:
 	rest()
 	engaged = false
+	turn_side = 0
 	hint_edge = -1
 	hint_progress = 0.0
 	last_departed = null
@@ -284,6 +291,7 @@ func _follow(drive, network, own: float, delta: float) -> void:
 
 func _let_go() -> void:
 	engaged = false
+	turn_side = 0
 	_turn = -1
 	_outward = 0.0
 	_held = 0.0
@@ -305,13 +313,19 @@ func _track(drive, network) -> bool:
 		var end: Vector2 = network.lane_frame(hint_edge, hint_direction, length).x
 		var next: Vector2 = network.lane_frame(_edges[1], _directions[1], 0.0).x
 		var corner := absf(end.angle_to(next))
+		var node: int = network.edges[hint_edge].to if hint_direction > 0 else network.edges[hint_edge].from
+		# A bend where two roads merely meet is no turn to announce.
+		if corner > 0.4 and network.nodes[node].ports.size() > 2:
+			turn_side = 1 if end.angle_to(next) > 0.0 else -1
+			_turned_in = false
+		elif not _corner.is_finite(): turn_side = 0
 		# Cutting a corner never reaches the end of the old road, so there the
 		# heading decides which of the two the vehicle is on.
 		var turned: bool = corner > 0.6 and remaining < 60.0 \
 			and absf(angle_difference(car.rotation, next.angle())) < absf(angle_difference(car.rotation, end.angle()))
 		if remaining <= 0.0 or turned:
-			var node: int = network.edges[hint_edge].to if hint_direction > 0 else network.edges[hint_edge].from
 			_corner = network.nodes[node].position if corner > 0.4 else Vector2.INF
+			_turned_in = true
 			hint_edge = _edges[1]
 			hint_direction = _directions[1]
 			hint_progress = -maxf(remaining, 0.0)
@@ -328,6 +342,8 @@ func _track(drive, network) -> bool:
 	if not turning: _corner = Vector2.INF
 	var lateral := _lateral(at, car.position) + RoadNetwork.LANE_OFFSET
 	var turned_away := absf(angle_difference(at.x.angle(), car.rotation))
+	# The turn is over once the vehicle runs along the new road.
+	if not turning or _turned_in and turned_away < TURN_DONE_ANGLE: turn_side = 0
 	return absf(lateral) <= (JUNCTION_BAND if turning else DISENGAGE_BAND) \
 		and turned_away <= (JUNCTION_ANGLE if turning else DISENGAGE_ANGLE)
 

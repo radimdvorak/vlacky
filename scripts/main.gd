@@ -112,6 +112,7 @@ const STREAM_PLACE_REACH := 16.0
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 const RoadTraffic := preload("res://scripts/road_traffic.gd")
 const FreeDrive := preload("res://scripts/free_drive.gd")
+const FreeDriveAudio := preload("res://scripts/free_drive_audio.gd")
 ## CLEARANCE edits can change forest trunks, but leave the built solids alone.
 enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
@@ -125,6 +126,7 @@ var _traffic: Node
 ## Free Drive session (Stage 1): one ordinary car driven directly by the
 ## child; see `scripts/free_drive.gd`. Transient, never saved.
 var _free_drive: FreeDrive
+var _free_drive_audio: FreeDriveAudio
 var _free_chase_before := false
 var _helpers: Node
 var _invitations: Node
@@ -622,6 +624,8 @@ func _ready() -> void:
 	add_child(_traffic)
 	_free_drive = FreeDrive.new()
 	_free_drive.world = self
+	_free_drive_audio = FreeDriveAudio.new()
+	add_child(_free_drive_audio)
 	_helpers = StationHelpers.new()
 	_helpers.world = self
 	add_child(_helpers)
@@ -1083,6 +1087,7 @@ func _close_and_save() -> void:
 func set_simulation_paused(value: bool) -> void:
 	simulation_paused = value
 	if value and _free_drive != null: _free_drive.clear_inputs()
+	if value and _free_drive_audio != null: _free_drive_audio.silence()
 	# Review P1.2: the day clock freezes with the simulation in every
 	# source (the `real` source included) — SkyTime resolves the frozen
 	# JD and `_refresh_day_light` does not sample while paused.
@@ -1146,6 +1151,7 @@ func _process(delta: float) -> void:
 	if _free_drive != null and _free_drive.active:
 		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
 		else: _free_drive.refresh_service() # Building goes on while paused.
+	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background)
 	if _bay_glow_revision != world_state.service_bay_revision:
 		_bay_glow_revision = world_state.service_bay_revision
 		_bay_glow.queue_redraw()
@@ -7177,6 +7183,7 @@ func _notification(what: int) -> void:
 		if suspend: set_simulation_paused(true)
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
+		if _free_drive_audio != null: _free_drive_audio.silence()
 		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()
@@ -8398,6 +8405,7 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 	if _free_drive == null or not _free_drive.active: return false
 	var driven = _free_drive.car
 	var ok := _free_drive.stop(return_to_road)
+	if _free_drive_audio != null: _free_drive_audio.silence()
 	set_chase_camera(_free_chase_before)
 	if view_mode != null and is_instance_valid(view_mode): view_mode.notify_free_drive_changed()
 	if is_instance_valid(driven): _request_save()
