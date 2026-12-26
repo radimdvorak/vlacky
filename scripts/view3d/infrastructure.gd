@@ -1140,6 +1140,7 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 	var from := origin + side_dir * top_width
 	var to := origin + side_dir * default_foot
 	var reach := default_foot
+	var limit := crown_height - 0.02
 	var checks := 0
 	# Index buckets already carry a one-cell margin, so the cell in the middle
 	# holds every road within reach of this short cross-section.
@@ -1156,22 +1157,61 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 		var distance := lerpf(top_width, default_foot, hit)
 		if distance >= reach: continue
 		var closest := Geometry2D.get_closest_point_to_segment(origin + side_dir * distance, segment.a, segment.b)
-		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) >= crown_height - 0.02: continue
+		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) >= limit:
+			# The nearest point is high, but the piece may drop further along:
+			# measure again against its low part alone.
+			hit = -1.0
+			for piece in _below_pieces(segment, limit):
+				var part := _first_within(from, to, piece[0], piece[1], EMBANKMENT_ROAD_CLEAR)
+				if part >= 0.0 and (hit < 0.0 or part < hit): hit = part
+			if hit < 0.0: continue
+			distance = lerpf(top_width, default_foot, hit)
+			if distance >= reach: continue
 		reach = distance
 	return maxf(reach, wall)
+
+
+## The parts of an indexed road segment lower than `limit`, as [from, to] pairs.
+## The height is read at both ends and the middle; where a half passes the limit,
+## the passing point is bisected.
+func _below_pieces(segment: Dictionary, limit: float) -> Array:
+	var road := int(segment.road)
+	var start := float(segment.offset)
+	var length := float(segment.length)
+	var low: Array[bool] = []
+	for i in 3: low.append(road_height(road, start + length * i * 0.5) < limit)
+	var result: Array = []
+	for i in 2:
+		if not low[i] and not low[i + 1]: continue
+		var first := i * 0.5
+		var last := first + 0.5
+		if low[i] != low[i + 1]:
+			var inside := first if low[i] else last
+			var outside := last if low[i] else first
+			for step in 6:
+				var middle := (inside + outside) * 0.5
+				if road_height(road, start + length * middle) < limit: inside = middle
+				else: outside = middle
+			if low[i]: last = inside
+			else: first = inside
+		result.append([segment.a.lerp(segment.b, first), segment.a.lerp(segment.b, last)])
+	return result
 
 
 ## The fraction of from..to where it first comes within `radius` of a..b, or -1.
 static func _first_within(from: Vector2, to: Vector2, a: Vector2, b: Vector2, radius: float) -> float:
 	if Geometry2D.get_closest_point_to_segment(from, a, b).distance_to(from) < radius: return 0.0
+	if from.is_equal_approx(to): return -1.0
 	var best := INF
 	for end in [a, b]:
 		var at := Geometry2D.segment_intersects_circle(from, to, end, radius)
 		if at >= 0.0: best = minf(best, at)
-	var edge := (b - a).orthogonal().normalized() * radius
-	for shift in [edge, -edge]:
-		var hit = Geometry2D.segment_intersects_segment(from, to, a + shift, b + shift)
-		if hit != null: best = minf(best, from.distance_to(hit) / from.distance_to(to))
+	# A point-like piece is the circle alone.
+	if not a.is_equal_approx(b):
+		var edge := (b - a).orthogonal().normalized() * radius
+		for shift in [edge, -edge]:
+			var hit = Geometry2D.segment_intersects_segment(from, to, a + shift, b + shift)
+			if hit != null: best = minf(best, from.distance_to(hit) / from.distance_to(to))
 	return best if is_finite(best) else -1.0
 
 
@@ -1179,8 +1219,9 @@ static func _first_within(from: Vector2, to: Vector2, a: Vector2, b: Vector2, ra
 ## a sample, so the slope has no cracks; each sample also takes its neighbours'
 ## limits, so both ends of a quad that would reach over a road are pulled in.
 ## `frame` returns the Transform2D of sample i; `road` and `offsets` name the
-## embankment's own road, whose local piece does not count.
-func _embankment_feet(frame: Callable, heights: PackedFloat32Array, closed: bool, side: int,
+## embankment's own road, whose local piece does not count. `decks` marks the
+## steps under a bridge deck, which have no slope.
+func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array[bool], closed: bool, side: int,
 		top_width: float, default_foot: float, road := -1, offsets := PackedFloat32Array()) -> PackedFloat32Array:
 	var count := heights.size()
 	var raw := PackedFloat32Array()
@@ -1189,6 +1230,9 @@ func _embankment_feet(frame: Callable, heights: PackedFloat32Array, closed: bool
 	for i in count:
 		# No road lies meaningfully below a crown this low.
 		if heights[i] <= 0.02: continue
+		var before := i - 1 if i > 0 else (count - 2 if closed else 0)
+		var after := i if i < count - 1 else (0 if closed else count - 2)
+		if decks[before] and decks[after]: continue
 		var at: Transform2D = frame.call(i)
 		raw[i] = _embankment_foot(at.origin, Vector2(-at.x.y, at.x.x).normalized() * side, top_width,
 			default_foot, heights[i], road, offsets[i] if road >= 0 else -1.0)
@@ -1210,15 +1254,17 @@ func _embankments() -> void:
 		var heights := PackedFloat32Array()
 		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
 		var frame := func(i: int) -> Transform2D: return sample(track.id, track.length() * i / steps)
-		var left := _embankment_feet(frame, heights, track.closed, -1, 22.0, 55.0)
-		var right := _embankment_feet(frame, heights, track.closed, 1, 22.0, 55.0)
+		var decks: Array[bool] = []
+		for i in steps:
+			decks.append(_under_deck(rail_spans.get(track.id, []), track.length() * (i + 0.5) / steps, track.length(), track.closed))
+		var left := _embankment_feet(frame, heights, decks, track.closed, -1, 22.0, 55.0)
+		var right := _embankment_feet(frame, heights, decks, track.closed, 1, 22.0, 55.0)
 		for i in steps:
 			var a: float = track.length() * i / steps
 			var b: float = track.length() * (i + 1) / steps
-			var deck := _under_deck(rail_spans.get(track.id, []), (a + b) * 0.5, track.length(), track.closed)
 			var ha: float = heights[i]
 			var hb: float = heights[i + 1]
-			if deck or maxf(ha, hb) < 0.02: continue
+			if decks[i] or maxf(ha, hb) < 0.02: continue
 			var va: Transform2D = sample(track.id, a)
 			var vb: Transform2D = sample(track.id, b)
 			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 22 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))
@@ -1243,15 +1289,17 @@ func _embankments() -> void:
 		var heights := PackedFloat32Array()
 		for at in offsets: heights.append(road_height(id, at))
 		var frame := func(i: int) -> Transform2D: return curve.sample_baked_with_rotation(offsets[i])
-		var left := _embankment_feet(frame, heights, closed, -1, 28.0, 45.0, id, offsets)
-		var right := _embankment_feet(frame, heights, closed, 1, 28.0, 45.0, id, offsets)
+		var decks: Array[bool] = []
+		for i in offsets.size() - 1:
+			decks.append(_under_deck(road_spans.get(id, []), (offsets[i] + offsets[i + 1]) * 0.5, length, closed))
+		var left := _embankment_feet(frame, heights, decks, closed, -1, 28.0, 45.0, id, offsets)
+		var right := _embankment_feet(frame, heights, decks, closed, 1, 28.0, 45.0, id, offsets)
 		for i in offsets.size() - 1:
 			var a: float = offsets[i]
 			var b: float = offsets[i + 1]
-			var deck := _under_deck(road_spans.get(id, []), (a + b) * 0.5, length, closed)
 			var ha: float = heights[i]
 			var hb: float = heights[i + 1]
-			if deck or maxf(ha, hb) < 0.02: continue
+			if decks[i] or maxf(ha, hb) < 0.02: continue
 			var va := curve.sample_baked_with_rotation(a)
 			var vb := curve.sample_baked_with_rotation(b)
 			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 28 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))

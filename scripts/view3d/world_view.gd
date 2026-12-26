@@ -1072,6 +1072,7 @@ func _walkway_crossing_surfaces(geometry: State.Geometry) -> void:
 ## build can be checked and the layer stays one draw call.
 func _crossing_surface(surface: SurfaceTool, color: Color, kind: String) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	if arrays[Mesh.ARRAY_NORMAL] == null:
@@ -1563,6 +1564,9 @@ func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: Pa
 			width += (sin(at * 0.045 + id * 1.7) * 3.0 + sin(at * 0.11 + id * 0.9) * 1.8) * SCALE * taper
 		points.append(point(path[i], ROAD_SHOULDER_HEIGHT + h))
 		widths.append(width)
+	var closed := path.size() > 2 and path[0].is_equal_approx(path[-1])
+	# The breathing width has another phase at the far end of a loop: no step there.
+	if closed: widths[-1] = widths[0]
 	var runs: Array[Vector2i] = []
 	for i in range(1, path.size()):
 		if heights[i - 1] >= 0.04 and heights[i] >= 0.04: continue
@@ -1570,8 +1574,7 @@ func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: Pa
 		else: runs.append(Vector2i(i - 1, i))
 	# A closed road cut elsewhere keeps its seam: the last run continues into the
 	# first, so the join at the closing point is still made.
-	var wrap := runs.size() > 1 and runs[0].x == 0 and runs[-1].y == path.size() - 1 \
-		and path[0].is_equal_approx(path[-1])
+	var wrap := closed and runs.size() > 1 and runs[0].x == 0 and runs[-1].y == path.size() - 1
 	for k in runs.size():
 		if wrap and k == 0: continue
 		var run := points.slice(runs[k].x, runs[k].y + 1)
@@ -1669,6 +1672,7 @@ func _strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height
 ## the static merge would walk vertex by vertex again.
 func _surface(surface: SurfaceTool, color: Color) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	if arrays[Mesh.ARRAY_INDEX] != null:
@@ -1708,6 +1712,7 @@ func water_material(color: Color) -> StandardMaterial3D:
 ## Flat water triangles with the glossy material; never merged, no shadow.
 func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	var up := PackedVector3Array()
