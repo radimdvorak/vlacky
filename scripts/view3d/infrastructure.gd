@@ -40,6 +40,8 @@ const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56, RoadKind.TRUCK: 18.56}
 const DEPOT_LENGTH := BridgeProfile.SHED_LENGTH
 ## Asphalt half width of a road plus a margin an earth slope keeps clear.
 const EMBANKMENT_ROAD_CLEAR := 29.0
+## A road piece this short that cannot be proven high counts as low.
+const EMBANKMENT_LOW_PIECE := 0.05
 var view
 var geometry
 var tracks: Dictionary = {}
@@ -1157,45 +1159,85 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 		var distance := lerpf(top_width, default_foot, hit)
 		if distance >= reach: continue
 		var closest := Geometry2D.get_closest_point_to_segment(origin + side_dir * distance, segment.a, segment.b)
-		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) >= limit:
-			# The nearest point is high, but the piece may drop further along:
-			# measure again against its low part alone.
-			hit = -1.0
-			for piece in _below_pieces(segment, limit):
-				var part := _first_within(from, to, piece[0], piece[1], EMBANKMENT_ROAD_CLEAR)
-				if part >= 0.0 and (hit < 0.0 or part < hit): hit = part
-			if hit < 0.0: continue
-			distance = lerpf(top_width, default_foot, hit)
-			if distance >= reach: continue
-		reach = distance
+		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) < limit:
+			reach = distance
+			continue
+		# The nearest point is high, but the piece may drop further along.
+		var cuts := _profile_cuts(road, float(segment.offset), float(segment.offset) + float(segment.length))
+		var best := inverse_lerp(top_width, default_foot, reach)
+		for i in cuts.size() - 1:
+			# Read just inside the piece: a loop's profile may jump at a cut.
+			best = _low_part_hit(segment, cuts[i], cuts[i + 1], road_height(road, cuts[i] + 0.001),
+				road_height(road, cuts[i + 1] - 0.001), limit, from, to, best)
+		reach = lerpf(top_width, default_foot, best)
 	return maxf(reach, wall)
 
 
-## The parts of an indexed road segment lower than `limit`, as [from, to] pairs.
-## The height is read at both ends and the middle; where a half passes the limit,
-## the passing point is bisected.
-func _below_pieces(segment: Dictionary, limit: float) -> Array:
-	var road := int(segment.road)
-	var start := float(segment.offset)
-	var length := float(segment.length)
-	var low: Array[bool] = []
-	for i in 3: low.append(road_height(road, start + length * i * 0.5) < limit)
-	var result: Array = []
-	for i in 2:
-		if not low[i] and not low[i + 1]: continue
-		var first := i * 0.5
-		var last := first + 0.5
-		if low[i] != low[i + 1]:
-			var inside := first if low[i] else last
-			var outside := last if low[i] else first
-			for step in 6:
-				var middle := (inside + outside) * 0.5
-				if road_height(road, start + length * middle) < limit: inside = middle
-				else: outside = middle
-			if low[i]: last = inside
-			else: first = inside
-		result.append([segment.a.lerp(segment.b, first), segment.a.lerp(segment.b, last)])
-	return result
+## The offsets from `start` to `end` with every point between where the road
+## profile turns sharply: level crossings, and opposite each deck of a loop,
+## where the deck's two ramps meet and may differ.
+func _profile_cuts(id: int, start: float, end: float) -> Array[float]:
+	var cuts: Array[float] = [start, end]
+	for level in road_levels.get(id, []):
+		if level.offset > start and level.offset < end: cuts.append(float(level.offset))
+	if _road_closed(id):
+		var length := road_curves[id].get_baked_length()
+		for span in road_spans.get(id, []):
+			var opposite := fposmod(float(span.center) + length * 0.5, length)
+			if opposite > start and opposite < end: cuts.append(opposite)
+	cuts.sort()
+	return cuts
+
+
+## The steepest slope of road_height() between two neighbouring cuts, level
+## crossings aside: a smoothstep ramp changes by at most 1.5 x height / ramp
+## length. Only the ramps that reach into the stretch count.
+func _road_slope(id: int, start: float, end: float) -> float:
+	var steepest := 0.0
+	var closed := _road_closed(id)
+	var length := road_curves[id].get_baked_length()
+	var middle := (start + end) * 0.5
+	var spread := (end - start) * 0.5
+	for support in road_supports.get(id, []):
+		var ramp := float(support.get("ramp", ROAD_RAMP))
+		if _distance(middle, support.offset, length, closed) - spread < ramp:
+			steepest = maxf(steepest, float(support.height) / ramp)
+	for span in road_spans.get(id, []):
+		var half := float(span.half)
+		var delta := middle - float(span.center)
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		for before in [true, false]:
+			# How far the stretch reaches from the deck centre toward this side.
+			var toward := -delta if before else delta
+			var ramp := BridgeProfile.side_ramp(span, before)
+			if not closed:
+				if BridgeProfile.flat_end(span, before, length, closed): continue
+				ramp = maxf(1.0, minf(ramp, BridgeProfile.end_room(span, before, length, closed)))
+			if toward + spread > half and toward - spread < half + ramp:
+				steepest = maxf(steepest, float(span.height) / ramp)
+	return 1.5 * steepest
+
+
+## `best` (a fraction of from..to) lowered to where the part of a road piece
+## below `limit` comes within reach. `start`..`end` are road offsets on
+## `segment` with no profile cut between, `h0` and `h1` the heights there.
+## A piece is left out only when it cannot come closer than `best`, or when
+## falling at its steepest slope over its whole length from the lower end stays
+## at or above `limit`. Otherwise it is halved; a short rest counts as low.
+## (The crossing easing only rises away from its point, so it keeps this bound.)
+func _low_part_hit(segment: Dictionary, start: float, end: float, h0: float, h1: float,
+		limit: float, from: Vector2, to: Vector2, best: float) -> float:
+	var a: Vector2 = segment.a.lerp(segment.b, (start - segment.offset) / segment.length)
+	var b: Vector2 = segment.a.lerp(segment.b, (end - segment.offset) / segment.length)
+	var hit := _first_within(from, to, a, b, EMBANKMENT_ROAD_CLEAR)
+	if hit < 0.0 or hit >= best: return best
+	var lowest := minf(h0, h1)
+	if lowest >= limit and lowest - _road_slope(int(segment.road), start, end) * (end - start) >= limit: return best
+	if end - start <= EMBANKMENT_LOW_PIECE: return hit
+	var middle := (start + end) * 0.5
+	var height := road_height(int(segment.road), middle)
+	best = _low_part_hit(segment, start, middle, h0, height, limit, from, to, best)
+	return _low_part_hit(segment, middle, end, height, h1, limit, from, to, best)
 
 
 ## The fraction of from..to where it first comes within `radius` of a..b, or -1.
@@ -1227,6 +1269,8 @@ func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array
 	var raw := PackedFloat32Array()
 	raw.resize(count)
 	raw.fill(default_foot)
+	# A road shorter than the offset tolerance has one sample and no step.
+	if count < 2 or decks.is_empty(): return raw
 	for i in count:
 		# No road lies meaningfully below a crown this low.
 		if heights[i] <= 0.02: continue

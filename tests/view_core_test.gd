@@ -2268,6 +2268,7 @@ func _road_visibility_checks() -> void:
 			"%s embankment tucks before the low part of a descending road (%s)" % [label, tucked])
 		for built in [beside, across, falling]:
 			_check(_wind_axis_ok(built[0], Vector3.UP) and _wind_norm_axis_ok(built[0], built[1], Vector3.UP) and _wind_dot_ok(built[0], built[1]), "%s embankment narrowed beside a road still faces up and out" % label)
+	_descending_road_checks()
 	var view = WorldView.new()
 	root.add_child(view)
 	view.options.road_style = 1
@@ -2315,6 +2316,35 @@ func _road_visibility_checks() -> void:
 	_check(not view.build_running and lowest >= 0.04 and _shoulder_vertices(view, deck_path, deck_heights).is_empty(),
 		"A world whose only road is wholly raised rebuilds with no shoulder (lowest %.2f)" % lowest)
 	root.free()
+
+
+## A real road_height() profile that dips below the crown only between the
+## ends and middle of one indexed piece.
+func _descending_road_checks() -> void:
+	var infra = Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(0, 50))
+	curve.add_point(Vector2(0, 74))
+	infra.road_curves.append(curve)
+	var found := Infrastructure.RoadLift.index([PackedVector2Array([Vector2(0, 50), Vector2(0, 74)])])
+	infra._road_segments.assign(found.segments)
+	infra._road_buckets = found.buckets
+	infra.road_supports[0] = [{"offset": 0.0, "height": 0.5, "ramp": 70.0}, {"offset": 18.0, "height": 0.5, "ramp": 70.0}]
+	var limit := 0.48
+	_check(found.segments.size() == 1 and infra.road_height(0, 0.0) >= limit and infra.road_height(0, 12.0) >= limit
+		and infra.road_height(0, 24.0) >= limit and infra.road_height(0, 9.0) < limit,
+		"The two-support road dips only between the ends and middle of its piece")
+	# The low part starts 8.4 units along, at 58.4 across the ramp.
+	var dipped: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(dipped <= 29.5 and dipped > 27.5, "An embankment tucks before a dip between two road supports (%.2f)" % dipped)
+	infra.road_supports[0].append({"offset": 12.0, "height": 0.5, "ramp": 70.0})
+	infra.road_supports[0].append({"offset": 24.0, "height": 0.5, "ramp": 70.0})
+	infra.road_supports[0].append({"offset": 6.0, "height": 0.5, "ramp": 70.0})
+	var held: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(held, 55.0), "A road held at the crown height leaves the foot full (%.2f)" % held)
+	var no_steps: Array[bool] = []
+	var single: PackedFloat32Array = infra._embankment_feet(Callable(), PackedFloat32Array([0.5]), no_steps, false, 1, 28.0, 45.0)
+	_check(single.size() == 1 and is_equal_approx(single[0], 45.0), "A road with a single height sample has no slope to narrow")
 
 
 func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:
