@@ -8592,6 +8592,19 @@ func _driving_feel_grounds() -> void:
 		hop = maxf(hop, car.susp_bounce)
 		if car.position.y > 300: break
 	_check(order == [&"asphalt", &"crossing", &"asphalt"] and hop > 0.002 and hop <= 0.02, "Rails are felt once with one small hop: %s, %.4f" % [order, hop])
+	_place_driven(drive, Vector2(587, 120), PI * 0.5)
+	drive._rails_left = 0.0
+	drive.step(1.0 / 60.0)
+	_check(not drive._rails_near.is_empty() and drive._rails_left > 0.0, "Fixture: the rails near the car are remembered")
+	drive.obstacles.ready = false
+	drive.ensure_obstacles(true)
+	_check(drive._rails_near.is_empty() and drive._rails_left == 0.0, "A rebuilt obstacle grid forgets the old rails")
+	drive.gas_held = true
+	_fd_steps(drive, 10)
+	var felt := [car.susp_pitch, car.susp_roll, car.susp_bounce, car.steer_visual, drive.accel_feel]
+	drive._felt_speed = 0.0
+	drive._step_feel(0.0, 0.0)
+	_check([car.susp_pitch, car.susp_roll, car.susp_bounce, car.steer_visual, drive.accel_feel] == felt and felt.all(func(value): return is_finite(value)), "A step without time changes nothing: %s" % [felt])
 	_world.request_free_drive_stop()
 
 
@@ -8682,8 +8695,27 @@ func _driving_sounds() -> void:
 	drive.reverse_held = false
 	tick.call(400)
 	_check(drive.drive_speed == 0.0 and not sound.engine.playing and not sound.surface.playing and sound.is_running(), "A vehicle left standing falls quiet")
+	# Stopped in the middle of a change of ground: the old voice must not start again.
+	sound._voice = &"grass"
+	sound._surface_db = -54.5
+	car.surface_kind = &"asphalt"
+	sound._step_surface(drive, 1.0 / 60.0)
+	_check(not sound.surface.playing and sound._surface_db == sound.SILENT_DB, "A ground faded out while stopping stays silent")
+	car.surface_kind = &"moon"
+	sound._step_surface(drive, 1.0 / 60.0)
+	_check(sound._voice == &"asphalt" and sound.make(&"moon") == null and sound.horn("car") == null and sound.horn("moon") == null, "Unknown grounds, sounds and vehicles are harmless")
+	sound._streams.erase(&"chime")
+	sound._prepare(Main.RoadKind.TRUCK)
+	var made := false
+	for i in 500:
+		made = WorkerThreadPool.is_task_completed(sound._task)
+		if made: break
+		OS.delay_msec(10)
+	sound.update(drive, 1.0 / 60.0, false)
+	_check(made and sound._task == -1 and sound._streams.has(&"chime"), "Sounds finished during a pause are taken over at once")
 	drive.gas_held = true
 	tick.call(60)
+	_check(sound.engine.pitch_scale >= 0.5 and sound.engine.pitch_scale <= 1.8, "The engine note stays in its range")
 	_world.request_free_drive_stop()
 	_check(not sound.is_running() and not sound.engine.playing, "Leaving the vehicle ends its sounds")
 	sound.update(drive, 1.0 / 60.0, true)

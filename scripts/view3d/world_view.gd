@@ -753,6 +753,15 @@ func rebuild(state: State, cold := false) -> void:
 	if is_instance_valid(service_bay_pad): service_bay_pad.queue_free()
 	service_bay_pad = null
 	_synced_service_bay_revision = -1
+	# Made anew for the next soft ground, with the material of this build.
+	if is_instance_valid(puffs): puffs.queue_free()
+	puffs = null
+	_puff_age.fill(1.0)
+	_puff_gap = 0.0
+	_puff_from = Vector3.ZERO
+	# A kept model may still have its live wheels: its id stays, so that the next sync
+	# puts the wheels away when the drive ended during this build.
+	if not models.has(_driven_id): _driven_id = 0
 	_clear_crate_wishes()
 	_glint_arrays.clear()
 	_glint_instance = null
@@ -2097,6 +2106,7 @@ const PUFF_SNOW := [Color("fbfdff"), Color("dbe8f4")]
 ## shapes, without a shadow; hidden, and free, whenever none is in the air. Off the
 ## soft ground, or when slow, the last ones shrink away in a moment.
 func _sync_puffs(pose: State.VehiclePose, delta: float) -> void:
+	if not is_instance_valid(puffs): puffs = null
 	if pose == null:
 		if puffs != null and puffs.visible: _clear_puffs()
 		return
@@ -2106,28 +2116,30 @@ func _sync_puffs(pose: State.VehiclePose, delta: float) -> void:
 	if not dusty and (puffs == null or not puffs.visible):
 		_puff_from = model.position
 		return
-	if puffs == null: _make_puffs()
+	if puffs == null:
+		_make_puffs()
+		_puff_from = model.position
 	_puff_gap += minf(model.position.distance_to(_puff_from), PUFF_SPACING * 2.0)
 	_puff_from = model.position
 	if dusty and _puff_gap >= PUFF_SPACING:
 		_puff_gap = fmod(_puff_gap, PUFF_SPACING)
 		_puff_side = -_puff_side
-		var tyre: Vector2 = PUFF_TYRES[pose.kind]
+		var tyre: Vector2 = PUFF_TYRES.get(pose.kind, PUFF_TYRES.car)
 		_puff_next = (_puff_next + 1) % PUFFS
 		_puff_at[_puff_next] = model.transform * Vector3(-tyre.x, 0.03, tyre.y * _puff_side)
 		_puff_age[_puff_next] = 0.0
 		var colors: Array = PUFF_SNOW if pose.surface_kind == &"snow" else PUFF_COLORS[String(pose.surface_kind)].get(season, PUFF_COLORS.meadow.summer)
-		puffs.multimesh.set_instance_color(_puff_next, colors[(_puff_next / 2) % 2])
-	var flying := dusty
+		puffs.multimesh.set_instance_color(_puff_next, colors[(_puff_next >> 1) & 1])
+	var alive := false
 	for i in PUFFS:
 		var age := minf(_puff_age[i] + delta / PUFF_SECONDS * (1.0 if dusty else PUFF_HURRY), 1.0)
 		_puff_age[i] = age
-		flying = flying or age < 1.0
+		alive = alive or age < 1.0
 		var size := PUFF_SIZE * smoothstep(0.0, 0.25, age) * (1.0 - smoothstep(0.35, 1.0, age))
 		puffs.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * maxf(size, 0.00001)), _puff_at[i] + Vector3(0, 0.11 * age, 0)))
 	puffs.custom_aabb = AABB(model.position - Vector3.ONE * 2.0, Vector3.ONE * 4.0)
-	if flying: puffs.visible = true
-	else: _clear_puffs()
+	puffs.visible = alive
+	if not alive and not dusty: _clear_puffs()
 
 
 func _clear_puffs() -> void:

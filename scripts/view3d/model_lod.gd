@@ -406,15 +406,22 @@ func _refresh_live_body(model: Node3D, level: int, open: bool, steer: bool) -> v
 	var kind: String = model.get_meta("kind", "bus")
 	if not open and not steer:
 		if baked: _set_mesh(body, kind, model.get_meta("lod_color"), level)
-		elif model.has_meta("plain_mesh"): body.mesh = model.get_meta("plain_mesh")
+		elif model.has_meta("plain_mesh"):
+			body.mesh = model.get_meta("plain_mesh")
+			body.material_override = model.get_meta("plain_material")
 		model.set_meta("live_body", -1)
 		return
-	if not baked and not model.has_meta("plain_mesh"): model.set_meta("plain_mesh", body.mesh)  # The way back without LOD models.
-	var look := level * 4 + (1 if open else 0) + (2 if steer else 0)
+	if not baked and int(model.get_meta("live_body", -1)) < 0:  # The way back without LOD models.
+		model.set_meta("plain_mesh", body.mesh)
+		model.set_meta("plain_material", body.material_override)
+	var snowy := kind in RoadKind.LONG and _view_season() == "winter"
+	var look := level * 8 + (1 if open else 0) + (2 if steer else 0) + (4 if snowy else 0)
 	if int(model.get_meta("live_body", -1)) == look: return
 	model.set_meta("live_body", look)
 	var color: Color = model.get_meta("steer_color") if steer else model.get_meta("door_color")
-	body.mesh = (bus_open_mesh(color, level, steer) if open else steer_body_mesh(kind, color, level, baked)).mesh
+	var template := bus_open_mesh(color, level, steer) if open else steer_body_mesh(kind, color, level, baked)
+	body.mesh = template.mesh
+	body.material_override = template.material
 
 
 func _refresh_door_leaves(model: Node3D, progress: float, shown: int) -> void:
@@ -426,6 +433,7 @@ func _refresh_door_leaves(model: Node3D, progress: float, shown: int) -> void:
 		var leaf: MeshInstance3D = leaves[i]
 		var side := i * 2.0 - 1.0
 		leaf.visible = shown >= 0
+		leaf.layers = model.get_child(0).layers
 		if shown < 0: continue
 		if int(model.get_meta("door_shown", -1)) != shown:
 			var template := bus_door_leaf_mesh(color, shown, side)
@@ -483,12 +491,13 @@ func _refresh_front_wheels(model: Node3D, shown: int) -> void:
 	if not model.has_meta("steer_wheels"): model.set_meta("steer_wheels", [_live_part(model), _live_part(model)])
 	for wheel in model.get_meta("steer_wheels"):
 		wheel.visible = shown >= 0
+		wheel.layers = model.get_child(0).layers
 		if shown < 0 or int(model.get_meta("steer_shown", -1)) == shown: continue
 		var template := front_wheel_mesh(model.get_meta("kind"), shown, model.has_meta("lod_color"))
 		wheel.mesh = template.mesh
 		wheel.material_override = template.material
 	model.set_meta("steer_shown", shown)
-	_turn_front_wheels(model)
+	if shown >= 0: _turn_front_wheels(model)
 
 
 ## The left wheel is the right one turned about, so its hubcap faces outwards too.
@@ -497,10 +506,12 @@ func _turn_front_wheels(model: Node3D) -> void:
 	var at: Vector3 = CAR_WHEEL if model.has_meta("lod_color") else view.actors.BOX_CAR_WHEEL
 	if model.get_meta("kind") in RoadKind.LONG: at = LONG_WHEEL
 	var wheels: Array = model.get_meta("steer_wheels")
+	# Scaled with the body first and turned after that, so that no wheel is skewed.
+	var turned := Basis(Vector3.UP, -float(model.get_meta("steer_angle"))) * body.transform.basis
 	for i in 2:
 		var side := i * 2.0 - 1.0
-		var turned := Basis(Vector3.UP, -float(model.get_meta("steer_angle")) + (0.0 if side > 0.0 else PI))
-		wheels[i].transform = Transform3D(turned.scaled(body.scale), body.transform * Vector3(at.x, at.y, at.z * side))
+		var about := Basis.IDENTITY if side > 0.0 else Basis(Vector3.UP, PI)
+		wheels[i].transform = Transform3D(turned * about, body.transform * Vector3(at.x, at.y, at.z * side))
 
 
 ## The body without its front wheels. Built when a vehicle is first driven.
@@ -535,6 +546,9 @@ func front_wheel_mesh(kind: String, lod: int, baked: bool) -> Dictionary:
 func _split_front_wheels(source: ArrayMesh, wheel: bool) -> ArrayMesh:
 	var arrays: Array = source.surface_get_arrays(0)
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	if vertices.is_empty() or arrays[Mesh.ARRAY_INDEX] == null:
+		push_warning("The car model has no indexed triangles; its front wheels stay fixed.")
+		return ArrayMesh.new() if wheel else source
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var kept := PackedInt32Array()
 	for i in range(0, indices.size(), 3):
@@ -545,6 +559,9 @@ func _split_front_wheels(source: ArrayMesh, wheel: bool) -> ArrayMesh:
 				inside = false
 				break
 		if inside == wheel: kept.append_array(indices.slice(i, i + 3))
+	if kept.is_empty():
+		push_warning("The car model has no separate front wheels; they stay fixed.")
+		return ArrayMesh.new() if wheel else source
 	arrays[Mesh.ARRAY_INDEX] = kept
 	if wheel: _compact(arrays, CAR_WHEEL)
 	var result := ArrayMesh.new()
@@ -564,9 +581,11 @@ static func _compact(arrays: Array, middle: Vector3) -> void:
 			used.append(old)
 		indices[i] = places[old]
 	var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+	if count == 0 or used.is_empty(): return
 	arrays[Mesh.ARRAY_INDEX] = indices
 	for channel in arrays.size():
 		if channel == Mesh.ARRAY_INDEX or arrays[channel] == null: continue
+		@warning_ignore("integer_division")
 		var width: int = arrays[channel].size() / count
 		var values = arrays[channel].duplicate()
 		values.resize(used.size() * width)

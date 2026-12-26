@@ -11,6 +11,7 @@ const RATE := 22050
 const LOOP_SECONDS := 0.8
 const LOOP_RMS := 0.16
 const SILENT_DB := -60.0
+const PITCH_IDLE := 0.78
 const ENGINE_IDLE_DB := -32.0
 const ENGINE_CRUISE_DB := -16.0
 ## A vehicle standing this long without gas goes quiet.
@@ -43,7 +44,7 @@ var last_shot: StringName = &""
 var shots := 0
 var _running := false
 var _vehicle := 0
-var _pitch := 0.78
+var _pitch := PITCH_IDLE
 var _engine_db := SILENT_DB
 var _surface_db := SILENT_DB
 var _voice: StringName = &""
@@ -68,6 +69,7 @@ func _exit_tree() -> void:
 
 ## One frame. `audible` is false while the game is paused or in the background.
 func update(drive, delta: float, audible: bool) -> void:
+	_collect() # Also in silence: finished sounds wait for the next drive.
 	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():
 		silence()
 		return
@@ -79,7 +81,6 @@ func update(drive, delta: float, audible: bool) -> void:
 		_ground = drive.car.surface_kind
 		_chime_wait = 0.0
 		_unprepared = kind
-	_collect()
 	if not _unprepared.is_empty() and _task < 0:
 		_prepare(_unprepared)
 		_unprepared = ""
@@ -97,6 +98,7 @@ func silence() -> void:
 	_engine_db = SILENT_DB
 	_surface_db = SILENT_DB
 	_voice = &""
+	_pitch = PITCH_IDLE
 	_parked = 0.0
 
 
@@ -105,30 +107,33 @@ func is_running() -> bool:
 
 
 func _muted() -> bool:
+	var master := AudioServer.get_bus_index(&"Master")
+	if master >= 0 and AudioServer.is_bus_mute(master): return true
 	var bus := AudioServer.get_bus_index(&"SFX")
 	return bus >= 0 and (AudioServer.is_bus_mute(bus) or AudioServer.get_bus_volume_db(bus) <= -79.0)
 
 
 func _step_engine(drive, kind: String, delta: float) -> void:
-	var share := clampf(absf(drive.drive_speed) / drive.max_forward_speed(), 0.0, 1.0)
+	var share := clampf(absf(drive.drive_speed) / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
 	_parked = 0.0 if share > 0.005 or drive.gas_held else _parked + delta
-	_pitch = lerpf(_pitch, 0.78 + 0.55 * share + 0.14 * drive.accel_feel, 1.0 - exp(-6.0 * delta))
+	_pitch = lerpf(_pitch, clampf(PITCH_IDLE + 0.55 * share + 0.14 * drive.accel_feel, 0.5, 1.8), 1.0 - exp(-6.0 * delta))
 	var wanted := lerpf(ENGINE_IDLE_DB, ENGINE_CRUISE_DB, sqrt(share)) if _parked < PARKED_SECONDS else SILENT_DB
 	_engine_db = _voice_level(engine, StringName("engine_" + kind), _engine_db, wanted, delta)
-	engine.pitch_scale = _pitch
+	engine.pitch_scale = maxf(0.1, _pitch)
 
 
 func _step_surface(drive, delta: float) -> void:
 	var speed := absf(drive.drive_speed)
-	var wish: StringName = SURFACE_VOICES[drive.car.surface_kind]
+	var wish: StringName = SURFACE_VOICES.get(drive.car.surface_kind, &"asphalt")
 	# One player: the old ground fades out before the new one fades in.
 	if wish != _voice and _surface_db <= SILENT_DB + 6.0:
 		surface.stop()
+		_surface_db = SILENT_DB
 		_voice = wish
 	var wanted := SILENT_DB
 	if wish == _voice and speed >= ROLLING:
-		var share := clampf(speed / drive.max_forward_speed(), 0.0, 1.0)
-		wanted = SURFACE_DB[_voice] - 16.0 * (1.0 - sqrt(share))
+		var share := clampf(speed / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
+		wanted = SURFACE_DB.get(_voice, -25.0) - 16.0 * (1.0 - sqrt(share))
 		surface.pitch_scale = 0.85 + 0.3 * share
 	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0)
 
@@ -136,7 +141,7 @@ func _step_surface(drive, delta: float) -> void:
 ## Moves one looping voice towards its level; it plays only while it can be heard.
 func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0) -> float:
 	level = lerpf(level, wanted, 1.0 - exp(-rate * delta))
-	if wanted <= SILENT_DB and level < SILENT_DB + 3.0:
+	if wanted <= SILENT_DB and (not player.playing or level < SILENT_DB + 3.0):
 		if player.playing: player.stop()
 		return SILENT_DB
 	if not _streams.has(sound): return SILENT_DB # Still being made; it will fade in.
@@ -158,7 +163,7 @@ func _step_shots(drive, kind: String, delta: float) -> void:
 		return
 	_chime_wait -= delta
 	if _chime_wait <= 0.0:
-		_chime_wait += CHIME_SECONDS
+		_chime_wait = CHIME_SECONDS
 		if not one_shot.playing: _shoot(&"chime", -20.0)
 
 
@@ -178,7 +183,7 @@ func _shoot(sound: StringName, volume: float) -> void:
 func _prepare(kind: String) -> void:
 	var missing: Array[StringName] = []
 	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails"]
-	if kind != "car": wanted.append(StringName("horn_" + kind))
+	if kind in RoadKind.LONG: wanted.append(StringName("horn_" + kind))
 	if kind == RoadKind.TRUCK: wanted.append(&"chime")
 	for sound in wanted:
 		if not _streams.has(sound): missing.append(sound)
@@ -189,7 +194,7 @@ func _prepare(kind: String) -> void:
 
 ## Takes over what the worker has made; `wait` finishes it now.
 func _collect(wait := false) -> void:
-	if _task < 0 or not wait and not WorkerThreadPool.is_task_completed(_task): return
+	if _task < 0 or (not wait and not WorkerThreadPool.is_task_completed(_task)): return
 	WorkerThreadPool.wait_for_task_completion(_task)
 	_task = -1
 	for sound in _made:
@@ -198,17 +203,21 @@ func _collect(wait := false) -> void:
 
 
 static func _synthesise(sounds: Array[StringName], into: Dictionary) -> void:
-	for sound in sounds: into[sound] = make(sound)
+	for sound in sounds:
+		var stream := make(sound)
+		if stream != null: into[sound] = stream
 
 
-## The horn of a bus or truck; a car keeps its recorded one. Usually made together
+## The horn of a bus or truck, null for a car, which keeps its recorded one. Usually made together
 ## with the engine, at the latest when the horn is first pressed.
 static func horn(kind: String) -> AudioStream:
+	if kind not in RoadKind.LONG: return null
 	var sound := StringName("horn_" + kind)
 	if not _streams.has(sound): _streams[sound] = make(sound)
 	return _streams[sound]
 
 
+## The sound of this name, or null for an unknown one.
 static func make(sound: StringName) -> AudioStreamWAV:
 	match sound:
 		&"asphalt": return _noise(1, 260.0, 60.0, 0.0, 0)
@@ -221,7 +230,8 @@ static func make(sound: StringName) -> AudioStreamWAV:
 		&"chime": return _strikes(0.42, [[0.0, 784.0, 11.0, 0.8], [0.0, 1568.0, 17.0, 0.18]])
 		&"horn_bus": return _toot(0.62, [[0.0, 0.27, 262.0], [0.25, 0.62, 220.0]])
 		&"horn_truck": return _toot(0.55, [[0.0, 0.17, 175.0], [0.22, 0.55, 175.0]])
-	return _engine(ENGINES[String(sound).trim_prefix("engine_")])
+	if not String(sound).begins_with("engine_"): return null
+	return _engine(ENGINES.get(String(sound).trim_prefix("engine_"), ENGINES.car))
 
 
 ## A warm hum of a few whole harmonics under a slow purr.
@@ -308,7 +318,7 @@ static func _stream(samples: PackedFloat32Array, peak: float, loop: bool) -> Aud
 	if loop: peak = minf(0.9, LOOP_RMS * loudest / maxf(sqrt(power / samples.size()), 0.0001))
 	var data := PackedByteArray()
 	data.resize(samples.size() * 2)
-	for i in samples.size(): data.encode_s16(i * 2, roundi(samples[i] / loudest * peak * 32767.0))
+	for i in samples.size(): data.encode_s16(i * 2, clampi(roundi(samples[i] / loudest * peak * 32767.0), -32768, 32767))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = RATE

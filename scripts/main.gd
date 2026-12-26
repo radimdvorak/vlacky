@@ -7183,7 +7183,7 @@ func _notification(what: int) -> void:
 		if suspend: set_simulation_paused(true)
 		else: _sync_screen_awake()
 		if _soundscape != null: _soundscape.set_background(suspend)
-		if _free_drive_audio != null: _free_drive_audio.silence()
+		if suspend and _free_drive_audio != null: _free_drive_audio.silence()
 		_reset_pointer_state(true)
 		_toolbar.music_controls().dismiss()
 		if _toolbar != null: _toolbar.cancel_reset()

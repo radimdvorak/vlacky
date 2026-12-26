@@ -140,6 +140,7 @@ func reset() -> void:
 	rest()
 	engaged = false
 	turn_side = 0
+	_turned_in = false
 	hint_edge = -1
 	hint_progress = 0.0
 	last_departed = null
@@ -292,6 +293,7 @@ func _follow(drive, network, own: float, delta: float) -> void:
 func _let_go() -> void:
 	engaged = false
 	turn_side = 0
+	_turned_in = false
 	_turn = -1
 	_outward = 0.0
 	_held = 0.0

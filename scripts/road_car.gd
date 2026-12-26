@@ -200,8 +200,10 @@ func live_support() -> bool:
 func honk() -> void:
 	if _horn.playing: return
 	if kind != "car" and _horn.stream == CAR_HORN:
-		_horn.stream = DriveAudio.horn(kind)
-		_horn.volume_db = -11
+		var own: AudioStream = DriveAudio.horn(kind)
+		if own != null:
+			_horn.stream = own
+			_horn.volume_db = -11
 	_horn.play()
 
 

@@ -345,6 +345,7 @@ func step(delta: float) -> void:
 		_reset_service()
 		assist.reset()
 		car = null
+		_reset_feel()
 		return
 	delta = minf(delta, MAX_STEP)
 	var from := car.position
@@ -405,7 +406,7 @@ func _update_surface(delta: float) -> void:
 	_ground = _ground_kind()
 	car.surface_kind = &"snow" if _ground in SNOWED_UNDER and world != null and world._season == "winter" else _ground
 	# The front wheels meet the first rail.
-	if _ground == &"crossing" and before != &"crossing" and absf(drive_speed) >= ROLLING: _hop_speed += HOP_KICK
+	if is_finite(delta) and _ground == &"crossing" and before != &"crossing" and absf(drive_speed) >= ROLLING: _hop_speed += HOP_KICK
 
 
 ## What the vehicle rolls on. A deck wins over everything below it, rails over the
@@ -440,7 +441,7 @@ func _reset_feel() -> void:
 	_hop_speed = 0.0
 	_bob = 0.0
 	_travelled = 0.0
-	_felt_speed = 0.0
+	_felt_speed = drive_speed
 	_rails_near.clear()
 	_rails_left = 0.0
 	_shown_step = 0
@@ -451,6 +452,7 @@ func _reset_feel() -> void:
 ## Wheels, springs and blinker after the vehicle has moved. Nothing here changes
 ## how it drives; the views and the sound only read the result.
 func _step_feel(delta: float, moved: float) -> void:
+	if delta <= 0.0001: return # Nothing moves, and nothing may be divided by it.
 	var steer := curved_steer(steer_input)
 	if assist_enabled and drive_speed > 0.0: steer = clampf(steer + assist.steer_nudge, -1.0, 1.0)
 	var angle: float = steer * RoadCar.MAX_STEER_VISUAL
@@ -709,6 +711,9 @@ func ensure_obstacles(confirmed := false) -> void:
 	_obstacle_styles = styles
 	var openings := crossings.rebuild(world, MAX_FORWARD_SPEED * (Crossings.REFRESH + MAX_STEP))
 	obstacles.build(geometry, world._streams.pond_banks(), styles.x, styles.y, world.world_state.read_crossings(), openings)
+	# The rails kept from the last look around belong to the old grid.
+	_rails_near.clear()
+	_rails_left = 0.0
 	if not active or car == null or not is_instance_valid(car) or support == null: return
 	# The bridge may have changed or gone under the car.
 	var deck := obstacles.bridges.support_at(car.position, support.height)

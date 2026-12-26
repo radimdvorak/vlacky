@@ -1139,8 +1139,74 @@ func _driving_feel_view_checks() -> void:
 				await _driving_feel_vehicle(view, drive, vehicles, kind, "%s, %s, %s" % [kind, season, "LOD" if baked else "no LOD"], season, baked)
 			_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before,
 				"Driving with live wheels, springs and puffs rebuilds nothing (%s, %s)" % [season, baked])
+			if season == "summer": await _driving_feel_rebuild(view, drive, vehicles, baked)
 			view.queue_free()
 			await process_frame
+
+
+## Live wheels and puffs across a rebuild of the view, and the looks of the live body.
+func _driving_feel_rebuild(view: WorldView, drive, vehicles: Dictionary, baked: bool) -> void:
+	var label := "LOD" if baked else "no LOD"
+	var truck: Node2D = vehicles[Main.RoadKind.TRUCK]
+	var id := truck.get_instance_id()
+	var state := _world.world_state
+	await view.rebuild(state)
+	view.sync(1.0 / 60.0)
+	_check(view.puffs == null, "A rebuild drops the puffs with their material (%s)" % label)
+	var model: Node3D = view.models[id]
+	var body: MeshInstance3D = model.get_child(0)
+	var paint := StandardMaterial3D.new()
+	if baked: model.set_meta("lod_level", 0)
+	else: body.material_override = paint
+	_world.request_free_drive_start(id)
+	truck.position = Vector2(400, 620)
+	truck.rotation = 0.0
+	drive.gas_held = true
+	var honest := true
+	var waited := false
+	for i in 120:
+		drive.step(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+		if view.puffs == null: continue
+		var alive := Array(view._puff_age).any(func(age): return age < 1.0)
+		honest = honest and view.puffs.visible == alive
+		waited = waited or not alive
+	_check(honest and waited and view.puffs.visible, "The puffs are drawn only from the first one on (%s)" % label)
+	for level in ([0, 1] if baked else [0]):
+		model.set_meta("lod_level", level)
+		view.model_lod._refresh_live_parts(model)
+		var template: Dictionary = view.model_lod.steer_body_mesh(truck.kind, truck.color, level, baked)
+		_check(body.mesh == template.mesh and body.material_override == template.material, "The live body wears its own material at LOD %d (%s)" % [level, label])
+	model.set_meta("lod_level", 0)
+	view.season = "winter"
+	view.model_lod._refresh_live_parts(model)
+	_check(body.mesh == view.model_lod.steer_body_mesh(truck.kind, truck.color, 0, baked).mesh, "Winter reaches a body that is live already (%s)" % label)
+	view.season = "summer"
+	view.model_lod._refresh_live_parts(model)
+	# A turned and unevenly scaled body must not skew its wheels.
+	var straight := body.transform
+	body.transform = Transform3D(Basis(Vector3.UP, 0.5) * Basis.from_scale(Vector3(1.0, 1.0, 1.6)), Vector3.ZERO)
+	view.model_lod.set_steering(model, truck.color, 0.4)
+	var square := true
+	for wheel in model.get_meta("steer_wheels"):
+		var axes: Basis = wheel.transform.basis
+		square = square and absf(axes.x.normalized().dot(axes.z.normalized())) < 0.001 and absf(axes.x.normalized().dot(Basis(Vector3.UP, 0.1).x)) > 0.999
+	_check(square, "The wheels turn with the body and keep their shape (%s)" % label)
+	body.transform = straight
+	var old := view.puffs
+	await view.rebuild(state)
+	view.sync(1.0 / 60.0)
+	await process_frame
+	model = view.models[id]
+	_check(not is_instance_valid(old) and view.puffs != old and view._driven_id == id and model.has_meta("steer_wheels"), "A rebuild on the way renews the puffs and keeps the wheels live (%s)" % label)
+	# The drive ends while the view cannot sync.
+	_world.request_free_drive_stop()
+	await view.rebuild(state)
+	view.sync(1.0 / 60.0)
+	model = view.models[id]
+	body = model.get_child(0)
+	_check(not model.has_meta("steer_wheels") and not model.get_meta("steer_on", false) and view._driven_id == 0 and view.puffs == null, "A drive ended during a rebuild leaves no live wheels behind (%s)" % label)
+	if not baked: _check(body.material_override == paint, "The plain body gets its own material back (%s)" % label)
 
 
 func _driving_feel_vehicle(view: WorldView, drive, vehicles: Dictionary, kind: String, label: String, season: String, baked: bool) -> void:
