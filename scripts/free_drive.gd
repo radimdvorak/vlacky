@@ -1,5 +1,6 @@
 extends RefCounted
 const RoadKind := preload("res://scripts/road_kind.gd")
+const RoadCar := preload("res://scripts/road_car.gd")
 ## Free Drive: the child drives a road vehicle directly
 ## with calm bicycle kinematics, on and off the road. Owned by Main
 ## (`Main._free_drive`); the real RoadCar node keeps its id, color, seats and
@@ -40,6 +41,12 @@ const RETURN_RADIUS := 400.0
 const STOPPED_EPSILON := 0.5
 ## A rejoin lane this far above or below the car is another level.
 const LEVEL_REACH := 0.3
+## Toy scale of the speedometer: 32 map units are about 4 m.
+const METERS_PER_MAP_UNIT := 4.0 / 32.0
+const KMH_PER_MAP_UNIT := METERS_PER_MAP_UNIT * 3.6
+## Speed only approaches a surface target asymptotically, so a full-speed car
+## back from the meadow stays a hair below 49.5 and must still read 50.
+const KMH_ROUNDING_SLACK := 0.01
 
 var world: Node
 var car: Node2D
@@ -633,6 +640,37 @@ static func curved_steer(value: float) -> float:
 	var s := clampf(value, -1.0, 1.0)
 	if absf(s) <= STEER_DEAD_ZONE: return 0.0
 	return signf(s) * pow(absf(s), STEER_CURVE)
+
+
+static func speed_to_kmh(map_units_per_sec: float) -> float:
+	return absf(map_units_per_sec) * KMH_PER_MAP_UNIT
+
+
+## Whole km/h for the readout; standing still (and garbage) reads zero.
+static func display_kmh(map_units_per_sec: float) -> int:
+	if not is_finite(map_units_per_sec) or absf(map_units_per_sec) <= STOPPED_EPSILON: return 0
+	return roundi(speed_to_kmh(map_units_per_sec) + KMH_ROUNDING_SLACK)
+
+
+## Top forward speed of a vehicle kind on asphalt (see `_step_speed`).
+static func max_forward_speed_for(kind: String) -> float:
+	if kind == RoadKind.TRUCK: return MAX_FORWARD_SPEED * (RoadKind.TRUCK_SPEED / RoadCar.MAX_SPEED)
+	return MAX_FORWARD_SPEED
+
+
+func max_forward_speed() -> float:
+	return max_forward_speed_for(car.kind if is_instance_valid(car) else "car")
+
+
+## The actual speed (never the pedal) as a share of the vehicle's own top
+## speed; the meadow does not rescale it.
+func speedometer_ratio() -> float:
+	if not is_finite(drive_speed): return 0.0
+	return clampf(absf(drive_speed) / maxf(max_forward_speed(), 1.0), 0.0, 1.0)
+
+
+func is_reversing() -> bool:
+	return drive_speed < -STOPPED_EPSILON
 
 
 ## The soft play bounds, refreshed on start: the built scene grown generously,

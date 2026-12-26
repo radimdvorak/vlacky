@@ -112,6 +112,16 @@ successful seat or platform transfer requests an autosave even if the driver
 stays parked with the doors open. Doors are session state;
 `FreeDrive` mirrors them to the transient `RoadCar.manual_doors_open` for the views.
 
+**Speedometer.** The bottom HUD slot holds a non-interactive digital
+speedometer (whole km/h, horizontal bar, reverse arrow). `FreeDrive` owns the
+toy scale (`METERS_PER_MAP_UNIT`, 32 units ≈ 4 m), `display_kmh`, the per-kind
+`max_forward_speed_for` and `speedometer_ratio`, all read from the actual
+`drive_speed`, never the pedal; the meadow factor does not rescale them.
+`DrivingHUD` places it once per layout, clear of every control in all modes
+(falling back above the pedals on narrow screens). Its plate, fixed gradient
+bar and arrow paint only on layout/theme changes; a new speed resizes the bar's
+clip and rewrites the number only when the whole km/h changes.
+
 **Steering modes (Free Drive II, Stage B).** `DrivingHUD` has three equal,
 live-switchable modes: `wheel` (default), `arrows` (two tactile pads with a
 progressive ramp, single-pointer slide across the groove, and a round Horn

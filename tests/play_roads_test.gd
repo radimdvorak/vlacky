@@ -5212,6 +5212,27 @@ func _free_drive_throttle_and_inertia() -> void:
 		and is_equal_approx(throttle_script.throttle_share(0.5), lerpf(0.22, 1.0, pow(0.5, 1.35)))
 		and is_equal_approx(throttle_script.throttle_share(-1.0), 0.22) and is_equal_approx(throttle_script.throttle_share(2.0), 1.0),
 		"Throttle share: bottom crawls at 0.22, top reaches 1, middle follows the progressive curve")
+	_check(throttle_script.MAX_FORWARD_SPEED == 110.0 and throttle_script.MAX_REVERSE_SPEED == 26.0 and throttle_script.MEADOW_SPEED_FACTOR == 0.80
+		and throttle_script.ACCEL == 72.0 and throttle_script.COAST_DECEL == 17.0 and throttle_script.BRAKE_DECEL == 165.0,
+		"The speedometer leaves the Free Drive speeds and inertia alone")
+	_check(is_equal_approx(throttle_script.speed_to_kmh(110.0), 49.5) and is_equal_approx(throttle_script.speed_to_kmh(-82.5), 37.125)
+		and throttle_script.display_kmh(0.6) == 0 and throttle_script.display_kmh(1.2) == 1 and throttle_script.display_kmh(110.0) == 50
+		and throttle_script.display_kmh(82.5) == 37 and throttle_script.display_kmh(-26.0) == 12
+		and throttle_script.display_kmh(NAN) == 0 and throttle_script.display_kmh(INF) == 0,
+		"Map speeds convert to whole km/h on the toy scale")
+	_check(throttle_script.max_forward_speed_for("car") == 110.0 and throttle_script.max_forward_speed_for("bus") == 110.0
+		and is_equal_approx(throttle_script.max_forward_speed_for("truck"), 82.5),
+		"Each vehicle kind has its own speedometer top speed")
+	drive.drive_speed = 82.5
+	var car_share := drive.speedometer_ratio()
+	car.kind = "bus"
+	var bus_share := drive.speedometer_ratio()
+	car.kind = "truck"
+	var truck_share := drive.speedometer_ratio()
+	car.kind = "car"
+	drive.drive_speed = 0.0
+	_check(is_equal_approx(car_share, 0.75) and is_equal_approx(bus_share, 0.75) and is_equal_approx(truck_share, 1.0),
+		"The speedometer ratio follows the driven vehicle's own top speed")
 
 	drive.gas_held = true
 	drive.gas_throttle = 0.0
@@ -5238,6 +5259,8 @@ func _free_drive_throttle_and_inertia() -> void:
 	drive.gas_throttle = 1.0
 	_fd_steps(drive, 90)
 	_check(absf(drive.drive_speed - 88.0) < 0.01, "Top of Gas settles at 88 on meadow")
+	_check(throttle_script.display_kmh(drive.drive_speed) == 40 and absf(drive.speedometer_ratio() - 0.8) < 0.001,
+		"Flat out on the meadow reads 40 km/h without rescaling the speedometer")
 
 	car.position.y = 0.0
 	_fd_steps(drive, 240)

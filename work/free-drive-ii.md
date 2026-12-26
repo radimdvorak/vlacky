@@ -27,7 +27,7 @@ Adding steering modes, an assistant toggle, and truck warehouse actions must **n
 - **Top-left:** Mode pill (`Bird` / `Cab` + fleet picker) + `Chase/Cab` toggle (+ `Look reset` only inside cab).
 - **Top-right:** `Environment` button (+ `Sky Explorer` entry star underneath when sky allows).
 - **Bottom-left:** Steering wheel (`wheel_rect`, Ø 148–212 × scale) with integrated Horn hub + `Exit` button (`exit_rect`, `[wheel ×]`).
-- **Bottom-center:** Four non-interactive speed pips (`pips_rect`).
+- **Bottom-center:** Four non-interactive speed pips (`pips_rect`); Stage B replaces them with the digital speedometer (§2.2).
 - **Bottom-right:** `Brake/Reverse` pedal (`brake_rect`), `Gas` pedal (`gas_rect`), and above `Brake`: `Door` button (`door_rect`, bus only).
 
 ### 2.2 Target Free Drive II HUD architecture
@@ -47,13 +47,14 @@ Split controls into **two spatially separated layers** so the child's driving th
 │  ┌──────────────┐                                         ┌─────┐  ┌──────┐  │     vehicle button
 │  │  Steering    │  [Exit]                                 │Brake│  │ Gas  │  │
 │  │ (Wheel/Horn  │                                         │ / ⬇ │  │  ▲   │  │
-│  │  OR ◀ ▶+Horn │                • • • •                  │     │  │  ▲   │  │
-│  │  OR Tilt+Horn)                                         └─────┘  └──────┘  │
+│  │  OR ◀ ▶+Horn │              [ 24 km/h ]                │     │  │  ▲   │  │
+│  │  OR Tilt+Horn)              [▰▰▰▱▱▱]                   └─────┘  └──────┘  │
 └──────────────────────────────────────────────────────────────────────────────┘
-       Left thumb zone           Speed pips                  Right thumb zone
+       Left thumb zone           Speedometer                 Right thumb zone
 ```
 
 HUD budget rules:
+- **Speedometer (display only):** one compact plate (about 136×42 × scale) replaces the speed pips: whole km/h over a horizontal speed bar, with a reverse arrow. It takes no touches, sits at the bottom centre and, where that would collide (narrow phones), moves to the free bottom gap or above the pedals/Door. Its spot is the same in all steering modes and for cars and buses, at least 8 × scale from every touch zone.
 1. **Bottom-left (Steering thumb zone):** Shows **only** the active steering mode (`Wheel` with center Horn hub, **or** `◀ / ▶` dual pad + compact Horn button above/beside it, **or** compact Tilt level bar + Horn button). Never shows multiple steering schemes at once.
 2. **Bottom-right (Pedal thumb zone):** `Brake/Reverse` + `Gas` + **at most one contextual vehicle action button** sharing the existing `door_rect` slot above `Brake`:
    - **Bus:** Doors button (gold highlight when inside a stop/terminal zone).
@@ -163,6 +164,8 @@ Introduce three equal, live-switchable steering modes inside Free Drive:
 2. **`arrows`**: Left (`◀`) and Right (`▶`) touch pads with smooth progressive steering ramp-in and slide-across support.
 3. **`tilt`**: device tilt steering using accelerometer/gravity sensors with calibration, dead zone, sensitivity curve, low-pass filtering, orientation compensation, and automatic fallback to touch controls.
 
+Stage B also replaces the four speed pips with a **compact digital speedometer** (whole km/h and a horizontal speed bar). Vehicle physics, top speeds and inertia do not change.
+
 ### 5.2 Technical approach
 
 1. **Device preference persistence (`scripts/view3d/graphics_settings.gd`):**
@@ -211,6 +214,14 @@ Introduce three equal, live-switchable steering modes inside Free Drive:
      - Tapping the tilt level bar re-calibrates neutral zero immediately with a gentle scale pop on the center puck.
      - Keyboard `A`/`D`/`Left`/`Right` continue to override steering cleanly on PC in all three modes.
 
+6. **Digital speedometer (`scripts/free_drive.gd`, `scripts/view3d/driving_hud.gd`):**
+   - **Scale:** 32 map units ≈ 4 m (`METERS_PER_MAP_UNIT = 0.125`, 1 u/s = 0.45 km/h). Car/bus top speed reads 50 km/h, truck 37 km/h; standing (≤ `STOPPED_EPSILON`) reads 0. A 0.01 km/h rounding slack keeps a top speed that is only approached asymptotically (back from the meadow) at 50.
+   - **Source:** always the actual `drive_speed`, never the requested throttle, so coasting, braking, obstacle stops and a later Stage D speed cap show up by themselves.
+   - **Per-vehicle normalization:** the bar is `|drive_speed| / max_forward_speed_for(kind)` (truck 82.5 u/s). The meadow factor does not rescale it: a car flat out on grass reads 40 km/h at 0.80.
+   - **Fixed gradient:** green (0.00) → yellow (0.42) → orange (0.72, held to 0.80) → muted red (0.86–1.00); the speed only reveals more of this static bar, so red appears only near top speed.
+   - **Reverse:** a small drawn arrow (no font glyph) beside a non-negative number.
+   - **Cost:** plate, bar and arrow paint on layout/theme only; a speed change resizes the bar's clip and rewrites the text only for a new whole km/h. Zero per-frame HUD redraw.
+
 ### 5.3 Dependencies
 
 - Builds on Stage A's HUD spacing and pointer ownership cleanup.
@@ -230,14 +241,16 @@ Introduce three equal, live-switchable steering modes inside Free Drive:
 - Arrows mode ramps smoothly from gentle nudge to full lock, supports single-finger slide from Left to Right, and provides a working Horn button.
 - Tilt mode obeys dead zone (±4.5°), smooth filtering, neutral calibration, reverse-landscape parity, and automatically falls back cleanly to `"wheel"` when sensors are unavailable.
 - Zero per-frame `_draw()` calls in `DrivingHUD` across all three modes.
+- The speedometer reads the actual speed (0 / 25 / 50 km/h at 0 / 55 / 110 u/s, truck 37 at 82.5), normalizes per vehicle without rescaling on the meadow, reveals a fixed green→yellow→orange→muted-red bar, shows the reverse arrow, stays clear of every control and top-bar button on 360×640 to 2400×1080 in all modes and themes (bus Door included), and causes no HUD redraw while the speed changes.
 
 ### 5.6 Verification
 
 - **Automated tests:**
   - `tests/view_ui_test.gd`: mode switcher popover routing/closing, live switch while holding Gas/Brake, Arrows ramp-in + slide-across + Horn, `TiltSteering` deterministic math checks (dead zone, clamping, EMA filtering, calibration clamping, landscape & reverse-landscape axis sign, NaN/zero sensor fallback to `"wheel"`), `GraphicsSettings` `[free_drive]` round-trip & corruption fallback (in temp dir).
   - `tests/play_roads_test.gd`: verify `FreeDrive` speed/reverse state stability across live mode switches.
+  - Speedometer: conversion, per-vehicle normalization, meadow invariance, fixed gradient, reverse display, layout and zero-redraw checks in `tests/view_ui_test.gd`; scale/top-speed/ratio checks against real physics in `tests/play_roads_test.gd`.
   - Run `tests/run.ps1 -Suite view_ui,play_roads,world_store`.
-- **Practical device check (Tab A7 & Moto G73):** Test all three modes in real play on both devices, including both landscape orientations (normal + flipped 180°), lap vs upright holding posture, tap-to-recalibrate, and live switching while driving.
+- **Practical device check (Tab A7 & Moto G73):** Check that the speedometer is readable at arm's length and does not distract. Test all three modes in real play on both devices, including both landscape orientations (normal + flipped 180°), lap vs upright holding posture, tap-to-recalibrate, and live switching while driving.
 
 ---
 

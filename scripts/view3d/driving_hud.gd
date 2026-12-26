@@ -1,7 +1,8 @@
 extends Control
 ## Free Drive HUD: a lightweight 2D Control tree for the toy car,
 ## built for the Galaxy Tab A7. Nothing redraws per frame: the halo, horn hub,
-## pedals, exit button and pips paint once (layout/theme/state changes only),
+## pedals, exit button and speedometer paint once (layout/theme changes and
+## discrete state flips only),
 ## and steering is a plain Control rotation of the rim layer. Pointers are
 ## tracked independently per control, so the wheel can be dragged with one
 ## finger while another holds Gas; a further finger on empty sky is
@@ -65,6 +66,9 @@ var _door_button: DoorButton
 var _last_parked := Vector2.INF
 var gas_rect := Rect2()
 var brake_rect := Rect2()
+var speedometer_rect := Rect2()
+## The speedometer took the former speed pips' slot; kept equal to
+## `speedometer_rect` for existing layout checks.
 var pips_rect := Rect2()
 
 var _scale := 1.0
@@ -103,7 +107,7 @@ var _rotator: Control
 var _rim: WheelRim
 var _layout_valid := false
 var _hub
-var _pips
+var _speedometer: Speedometer
 var _gas_pedal
 ## The rising fill and the two chevrons above it: cached shapes, only moved,
 ## scaled and tinted.
@@ -148,7 +152,7 @@ func _ensure_controls() -> void:
 	_rotator.add_child(_rim)
 	_rim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_hub = HornHub.new()
-	_pips = Pips.new()
+	_speedometer = Speedometer.new()
 	_gas_pedal = Pedal.new()
 	_gas_pedal.set("is_gas", true)
 	# Shapes are built at layout; a Node2D keeps them cached while it moves.
@@ -177,7 +181,7 @@ func _ensure_controls() -> void:
 	_tilt_puck_gold.add_child(puck_dot)
 	_tilt_bar.add_child(_tilt_puck)
 	if tilt == null: tilt = TiltSteering.new()
-	for control in [_halo, _rotator, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		control.visibility_layer = 2
 		add_child(control)
@@ -293,9 +297,6 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 		exit_rect = Rect2(Vector2(wheel_rect.end.x + exit_gap, center.y + diameter * 0.16 - exit_size.y * 0.5), exit_size)
 	else:
 		exit_rect = Rect2(Vector2(margin, wheel_rect.position.y - exit_gap - exit_size.y), exit_size)
-	pips_rect = Rect2(viewport_size.x * 0.5 - 48.0 * _scale, bottom - 14.0 * _scale, 96.0 * _scale, 20.0 * _scale)
-	if pips_rect.intersects(wheel_rect) or pips_rect.intersects(exit_rect) or pips_rect.intersects(brake_rect) or pips_rect.intersects(gas_rect):
-		pips_rect.position = Vector2(gas_rect.end.x - pips_rect.size.x, gas_rect.position.y - gap - pips_rect.size.y)
 	_place(_halo, wheel_rect)
 	_place(_rotator, wheel_rect)
 	_rotator.pivot_offset = wheel_rect.size * 0.5
@@ -303,9 +304,6 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	_place(_hub, Rect2(center - Vector2.ONE * hub_size * 0.5, Vector2.ONE * hub_size))
 	_hub.pivot_offset = Vector2.ONE * hub_size * 0.5
 	door_rect = Rect2(brake_rect.position.x, brake_rect.position.y - gap - exit_size.y, brake_w, exit_size.y)
-	if pips_rect.intersects(door_rect):
-		pips_rect.position.y = door_rect.position.y - gap - pips_rect.size.y
-	_place(_pips, pips_rect)
 	_place(_gas_pedal, gas_rect)
 	_build_gas_indicator()
 	_update_gas_indicator()
@@ -330,12 +328,16 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	var tilt_h := 48.0 * _scale
 	tilt_rect = Rect2(margin, bottom - tilt_h, tilt_w, tilt_h)
 	horn_rect = _horn_rect_for_mode()
+	speedometer_rect = _speedometer_slot(bottom, margin)
+	pips_rect = speedometer_rect
+	_place(_speedometer, speedometer_rect)
+	_speedometer.restyle(dark, _scale)
 	_place(_arrow_left_pad, arrow_left_rect)
 	_place(_arrow_right_pad, arrow_right_rect)
 	_place(_horn_button, horn_rect)
 	_place(_tilt_bar, tilt_rect)
 	_update_tilt_puck()
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -364,12 +366,55 @@ func _place_hint(label: Label, rect: Rect2) -> void:
 ## Where the shared round Horn button sits for the current mode
 ## (above the left arrow pad, or above the tilt bar).
 func _horn_rect_for_mode() -> Rect2:
+	return _horn_rect_for(steering_mode)
+
+
+func _horn_rect_for(mode: String) -> Rect2:
 	var horn_size := 48.0 * _scale
-	if steering_mode == "tilt" and tilt_rect.size.x > 0.0:
+	if mode == "tilt" and tilt_rect.size.x > 0.0:
 		return Rect2(tilt_rect.get_center().x - horn_size * 0.5, tilt_rect.position.y - 12.0 * _scale - horn_size, horn_size, horn_size)
 	if arrows_rect.size.x > 0.0:
 		return Rect2(arrows_rect.position.x + arrow_left_rect.size.x * 0.5 - horn_size * 0.5, arrows_rect.position.y - 12.0 * _scale - horn_size, horn_size, horn_size)
 	return Rect2(16.0 * _scale, 16.0 * _scale, horn_size, horn_size)
+
+
+## One speedometer spot for all steering modes and for cars and buses alike
+## (the Door slot always counts), so it never jumps. Preference: bottom centre,
+## the bottom gap between steering and Brake, above the pedals and Door, and
+## last centred above everything low.
+func _speedometer_slot(bottom: float, margin: float) -> Rect2:
+	var slot := Vector2(136.0, 42.0) * _scale
+	var clearance := 8.0 * _scale
+	var left: Array[Rect2] = [wheel_rect, arrows_rect, tilt_rect, _horn_rect_for("arrows"), _horn_rect_for("tilt"), exit_rect]
+	var zones: Array[Rect2] = left.duplicate()
+	zones.append_array([brake_rect, gas_rect, door_rect])
+	var centred := Vector2((size.x - slot.x) * 0.5, bottom - slot.y)
+	if _slot_clear(Rect2(centred, slot), zones, clearance): return Rect2(centred, slot)
+	# Only controls reaching down into the bottom strip bound the gap.
+	var gap_left := margin
+	for zone in left:
+		if zone.end.y + clearance > centred.y: gap_left = maxf(gap_left, zone.end.x + clearance)
+	var gap_right := brake_rect.position.x - clearance
+	if gap_right - gap_left >= slot.x:
+		var between := Rect2(Vector2((gap_left + gap_right - slot.x) * 0.5, centred.y), slot)
+		if _slot_clear(between, zones, clearance): return between
+	var above_pedals := Rect2(Vector2(gas_rect.end.x - slot.x, door_rect.position.y - clearance - slot.y), slot)
+	if _slot_clear(above_pedals, zones, clearance): return above_pedals
+	var raised := Rect2(centred, slot)
+	# Each pass lifts the slot above one more blocking control.
+	for i in zones.size():
+		for zone in zones:
+			if raised.intersects(zone.grow(clearance - 0.01)):
+				raised.position.y = zone.position.y - clearance - slot.y
+	raised.position.y = maxf(0.0, raised.position.y)
+	return raised
+
+
+func _slot_clear(slot: Rect2, zones: Array[Rect2], clearance: float) -> bool:
+	if not Rect2(Vector2.ZERO, size).encloses(slot): return false
+	for zone in zones:
+		if slot.intersects(zone.grow(clearance - 0.01)): return false
+	return true
 
 
 func _apply_mode_visibility() -> void:
@@ -428,6 +473,7 @@ func set_steering_mode(mode: String) -> void:
 	_update_tilt_puck()
 	for control in [_arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar, _tilt_puck]:
 		if control != null: control.queue_redraw()
+	_update_speedometer()
 
 
 func set_tilt_sensitivity(value: float) -> void:
@@ -466,6 +512,7 @@ func set_suspended(value: bool) -> void:
 		# its last inputs and coast on turning; clear them at entry.
 		# clear_inputs leaves drive_speed and _reverse_armed intact.
 		if drive != null: drive.clear_inputs()
+	_update_speedometer()
 	if tilt == null: return
 	if value:
 		tilt.suspend()
@@ -521,6 +568,8 @@ func set_active(value: bool, for_drive = null) -> void:
 	driving_active = value
 	if for_drive != null: drive = for_drive
 	visible = value
+	_ensure_controls()
+	_update_speedometer()
 	if not value:
 		cancel_all()
 	else:
@@ -625,7 +674,8 @@ func show_key_hints() -> void:
 func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
-	for control in [_halo, _rim, _hub, _pips, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	if _speedometer != null: _speedometer.restyle(dark, _scale)
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
@@ -717,7 +767,33 @@ func snapshot() -> Dictionary:
 		"gas_rect": gas_rect,
 		"brake_rect": brake_rect,
 		"exit_rect": exit_rect,
+		"speed_kmh": displayed_kmh(),
+		"speed_ratio": speedometer_ratio(),
+		"speed_reversing": speedometer_reversing(),
 	}
+
+
+## What the speedometer shows right now.
+func displayed_kmh() -> int:
+	return _speedometer.displayed_kmh() if _speedometer != null else 0
+
+
+func speedometer_ratio() -> float:
+	return _speedometer.speedometer_ratio() if _speedometer != null else 0.0
+
+
+func speedometer_reversing() -> bool:
+	return _speedometer != null and _speedometer.speedometer_reversing()
+
+
+## Reads the session's actual speed (never the pedal), also while suspended.
+## Costs nothing while the shown values stay the same.
+func _update_speedometer() -> void:
+	if _speedometer == null: return
+	if driving_active and drive != null and is_instance_valid(drive):
+		_speedometer.show_speed(FreeDrive.display_kmh(drive.drive_speed), drive.speedometer_ratio(), drive.is_reversing())
+	else:
+		_speedometer.show_speed(0, 0.0, false)
 
 
 ## Keyboard state, written by ViewMode while Free Drive is active. Space is
@@ -791,14 +867,18 @@ func _apply_wheel_rotation() -> void:
 
 
 ## The per-frame half: keyboard steering ramps, a released wheel springs
-## back over roughly 0.3 s, inputs mirror into the session, pips refresh.
+## back over roughly 0.3 s, inputs mirror into the session, the speedometer
+## refreshes.
 ## Steering itself is only a Control rotation here — never a `_draw`.
 func _process(delta: float) -> void:
 	step(delta)
 
 
 func step(delta: float) -> void:
-	if not driving_active or delta <= 0.0 or _input_suspended: return
+	if not driving_active or delta <= 0.0: return
+	if _input_suspended:
+		_update_speedometer()
+		return
 	var key_target := 0.0
 	if _key_left and not _key_right: key_target = -1.0
 	elif _key_right and not _key_left: key_target = 1.0
@@ -849,9 +929,7 @@ func step(delta: float) -> void:
 		_sync_doors()
 		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
 		_sync_inputs()
-		var speed := absf(float(drive.drive_speed))
-		var lit := 0 if speed < 1.0 else clampi(roundi(speed / FreeDrive.MAX_FORWARD_SPEED * 4.0), 0, 4)
-		if _pips != null: _pips.set_state(lit, drive.drive_speed < -0.5)
+	_update_speedometer()
 
 
 func _sync_doors() -> void:
@@ -1136,30 +1214,183 @@ class HornHub extends Control:
 		draw_line(c + Vector2(-14.0, 0.0) * u, c + Vector2(-9.0, 0.0) * u, cream, 4.0 * u, true)
 
 
-## Four quiet speed pips; repainted only when the lit count or the reverse
-## state changes (the caller compares, `set_state` guards again).
-class Pips extends Control:
+## The painterly digital speedometer: whole km/h over a horizontal speed bar,
+## with a small arrow while reversing. The plate, track, gradient bar and arrow
+## paint on layout and theme changes only. A new speed just resizes the clip
+## over the static bar and swaps the label text when the whole number changes.
+class Speedometer extends Control:
+	const BAR_STEP_PX := 0.25
+	const GREEN := Color("579e4e")
+	const YELLOW := Color("e5c149")
+	const ORANGE := Color("e0853a")
+	const RED := Color("c45448")
+	const DEEP_RED := Color("b4423a")
+
 	var dark := false
 	var ui_scale := 1.0
-	var _lit := -1
-	var _reverse := false
+	## Fixed along the whole bar; the clip only reveals more of it. Orange
+	## holds up to 0.80 (a car's full meadow speed), red begins above that.
+	var gradient := Gradient.new()
+	var _displayed_kmh := 0
+	var _ratio := 0.0
+	var _reversing := false
+	var _track := Rect2()
+	var _kmh_label: Label
+	var _unit_label: Label
+	var _reverse_arrow: ReverseArrow
+	var _bar_clip: Control
+	var _bar: SpeedBar
 
-	func set_state(lit: int, reverse: bool) -> void:
-		if lit == _lit and reverse == _reverse: return
-		_lit = lit
-		_reverse = reverse
+	func _init() -> void:
+		gradient.offsets = PackedFloat32Array([0.0, 0.42, 0.72, 0.80, 0.86, 1.0])
+		gradient.colors = PackedColorArray([GREEN, YELLOW, ORANGE, ORANGE, RED, DEEP_RED])
+		_kmh_label = _make_label("0", HORIZONTAL_ALIGNMENT_RIGHT)
+		_unit_label = _make_label("km/h", HORIZONTAL_ALIGNMENT_LEFT)
+		_reverse_arrow = ReverseArrow.new()
+		_reverse_arrow.hide()
+		_bar_clip = Control.new()
+		_bar_clip.clip_contents = true
+		_bar = SpeedBar.new()
+		_bar.gradient = gradient
+		_bar_clip.add_child(_bar)
+		for control in [_reverse_arrow, _bar_clip, _bar]:
+			control.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			control.visibility_layer = 2
+		add_child(_reverse_arrow)
+		add_child(_bar_clip)
+
+	func _make_label(text: String, alignment: HorizontalAlignment) -> Label:
+		var label := Label.new()
+		label.text = text
+		label.horizontal_alignment = alignment
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.visibility_layer = 2
+		add_child(label)
+		return label
+
+	## Places the parts for the current size and repaints the static layers.
+	func restyle(for_dark: bool, for_scale: float) -> void:
+		dark = for_dark
+		ui_scale = for_scale
+		var s := ui_scale
+		var ink := Color("fff2d6") if dark else Color("2f3b2c")
+		var digits := maxi(8, roundi(22.0 * s))
+		var unit := maxi(6, roundi(12.0 * s))
+		var middle := size.x * 0.5
+		for label in [_kmh_label, _unit_label]:
+			label.add_theme_color_override("font_color", ink)
+		_kmh_label.add_theme_font_size_override("font_size", digits)
+		_unit_label.add_theme_font_size_override("font_size", unit)
+		# Digits and the small unit stand on one shared baseline.
+		var font := _kmh_label.get_theme_font("font")
+		var baseline := 23.0 * s
+		_kmh_label.position = Vector2(middle - 34.0 * s, baseline - font.get_ascent(digits))
+		_kmh_label.size = Vector2(40.0 * s, font.get_height(digits))
+		_unit_label.position = Vector2(middle + 10.0 * s, baseline - font.get_ascent(unit))
+		_unit_label.size = Vector2(44.0 * s, font.get_height(unit))
+		_reverse_arrow.position = Vector2(middle - 44.0 * s, 9.0 * s)
+		_reverse_arrow.size = Vector2(17.0 * s, 14.0 * s)
+		_reverse_arrow.ui_scale = s
+		_track = Rect2(12.0 * s, 29.0 * s, size.x - 24.0 * s, 8.5 * s)
+		_bar_clip.position = _track.position
+		_bar_clip.size = Vector2(_track.size.x * _ratio, _track.size.y)
+		_bar.size = _track.size
 		queue_redraw()
+		_bar.queue_redraw()
+		_reverse_arrow.queue_redraw()
+
+	func show_speed(kmh: int, ratio: float, reversing: bool) -> void:
+		if kmh != _displayed_kmh:
+			_displayed_kmh = kmh
+			_kmh_label.text = str(kmh)
+		if reversing != _reversing:
+			_reversing = reversing
+			_reverse_arrow.visible = reversing
+		_ratio = ratio
+		var width := _track.size.x * ratio
+		var change := absf(width - _bar_clip.size.x)
+		# Both ends land exactly; in between skip sub-pixel changes.
+		if change >= BAR_STEP_PX or (change > 0.0 and (ratio <= 0.0 or ratio >= 1.0)):
+			_bar_clip.size.x = width
+
+	func displayed_kmh() -> int:
+		return _displayed_kmh
+
+	func speedometer_ratio() -> float:
+		return _ratio
+
+	func speedometer_reversing() -> bool:
+		return _reversing
+
+	func gradient_color_at(ratio: float) -> Color:
+		return gradient.sample(clampf(ratio, 0.0, 1.0))
 
 	func _draw() -> void:
 		var s := ui_scale
-		var ink := Color("dce5d2") if dark else Color("4d6343")
-		var on := Color("d85a44") if _reverse else (Color("a4c58a") if dark else Color("6da34e"))
-		var step := 24.0 * s
-		var r := 5.5 * s
-		var start_x := size.x * 0.5 - step * 1.5
-		for i in 4:
-			var c := Vector2(start_x + step * float(i), size.y * 0.5)
-			draw_circle(c, r, Color(on, 0.92) if i < _lit else Color(ink, 0.28))
+		var plate := StyleBoxFlat.new()
+		plate.bg_color = Color("23282c", 0.84) if dark else Color("fff6df", 0.92)
+		plate.border_color = Color("dce5d2", 0.35) if dark else Color("9c7350", 0.80)
+		plate.set_border_width_all(maxi(1, roundi(2.0 * s)))
+		plate.set_corner_radius_all(roundi(size.y * 0.42))
+		draw_style_box(plate, Rect2(Vector2.ZERO, size))
+		var slot := StyleBoxFlat.new()
+		slot.bg_color = Color(0.0, 0.0, 0.0, 0.45) if dark else Color("4d6343", 0.24)
+		var rim := 1.5 * s
+		slot.set_corner_radius_all(roundi(_track.size.y * 0.5 + rim))
+		draw_style_box(slot, _track.grow(rim))
+
+
+## The full-width gradient capsule inside the track, painted once; the clip
+## above it decides how much shows.
+class SpeedBar extends Control:
+	var gradient: Gradient
+
+	func _draw() -> void:
+		var radius := size.y * 0.5
+		if radius <= 0.0 or size.x <= size.y: return
+		# Samples follow both round ends and hit every gradient stop exactly.
+		var xs: Array[float] = []
+		for i in 7:
+			var bend := radius * (1.0 - cos(PI * 0.5 * i / 6.0))
+			xs.append(bend)
+			xs.append(size.x - bend)
+		for offset in gradient.offsets:
+			if offset * size.x > radius and offset * size.x < size.x - radius: xs.append(offset * size.x)
+		xs.sort()
+		for i in xs.size() - 1:
+			var a := xs[i]
+			var b := xs[i + 1]
+			if b - a < 0.01: continue
+			var ha := _half_height(a, radius)
+			var hb := _half_height(b, radius)
+			var ca := gradient.sample(a / size.x)
+			var cb := gradient.sample(b / size.x)
+			var points := PackedVector2Array([Vector2(a, radius - ha), Vector2(b, radius - hb)])
+			var colors := PackedColorArray([ca, cb])
+			if hb > 0.01:
+				points.append(Vector2(b, radius + hb))
+				colors.append(cb)
+			if ha > 0.01:
+				points.append(Vector2(a, radius + ha))
+				colors.append(ca)
+			draw_polygon(points, colors)
+
+	func _half_height(x: float, radius: float) -> float:
+		var from_end := minf(x, size.x - x)
+		if from_end >= radius: return radius
+		return sqrt(maxf(0.0, radius * radius - (radius - from_end) * (radius - from_end)))
+
+
+## A small drawn "backwards" arrow (no font glyph), shown only while reversing.
+class ReverseArrow extends Control:
+	var ui_scale := 1.0
+
+	func _draw() -> void:
+		var cy := size.y * 0.5
+		var color := Color("d85a44")
+		draw_line(Vector2(size.x * 0.40, cy), Vector2(size.x, cy), color, maxf(2.0, 4.0 * ui_scale), true)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(0.0, cy), Vector2(size.x * 0.52, 0.0), Vector2(size.x * 0.52, size.y)]), color)
 
 
 ## One tall pedal. The gas plate carries the fill and chevrons as child shapes;
