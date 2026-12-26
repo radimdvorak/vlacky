@@ -7,6 +7,10 @@ const HAIRPIN_BODY_FLOOR := 16.0
 ## Longest a bus and a car may stay inside each other while one of them passes in
 ## the tight bend (longest measured: 7.2 s, the bus crawling round the loop).
 const HAIRPIN_PASS_SECONDS := 8.0
+## On that bend the two keep meeting; each meeting costs one patience. Limits for one stall and
+## for all standing within 25 s (measured before and after lanes were smoothed: 4.6 and 13.8 s).
+const HAIRPIN_STALL_SECONDS := 5.0
+const HAIRPIN_STILL_SECONDS := 14.0
 ## Doprava: auta, autobusy, parkování, lodě, zastávky a nádraží a vozidla v provozu podél tratí a silnic.
 
 func _run() -> void:
@@ -547,6 +551,12 @@ func _traffic_with_overtaking() -> void:
 	var moving := 0
 	for car in cars: if car.speed > 5.0: moving += 1
 	_check(smallest > 0.5, "No two bodies overlap in busy traffic with overtaking (smallest gap %.1f)" % smallest)
+	# Vehicles queued on a straight road, their axes in one line but for a rounding error.
+	var phantom := 0
+	for i in 2000:
+		var gap: float = _world._traffic.capsule_gap(Vector2(137, 200 + i * 0.13), PI * 0.5 + (i % 7 - 3) * 1e-7, Vector2(137, 258 + i * 0.13), PI * 0.5 + (i % 5 - 2) * 1e-7, 14.0, 22.0)
+		if absf(gap - 22.0) > 0.01: phantom += 1
+	_check(phantom == 0 and _world._traffic.capsule_gap(Vector2.ZERO, 0.0, Vector2(5, 5), PI * 0.5, 14.0, 22.0) == 0.0, "Vehicles in one line are as far apart as they look, crossing ones touch (%d wrong)" % phantom)
 	_check(moving >= 4, "Traffic keeps moving (%d of 12 vehicles moving, %d overtakes)" % [moving, passes])
 	_check(cars.all(func(car): return car.lane_mix == 1.0 or car.pass_phase > 0), "Every vehicle is in its own lane or visibly overtaking")
 
@@ -687,12 +697,18 @@ func _hairpin_bus_car_mutual_block() -> void:
 		var drive := _drive_pair(bus, car, first_pass, overlap)
 		_check(drive.still_at_end < 2.0 and drive.moved[0] > 80.0, "Bus (hairpin offset %.0f) and car (offset %.0f) clear the first pass inside %.0f s (moved %.0f and %.0f px, both still %.1f s)" % [race[0], race[1], first_pass, drive.moved[0], drive.moved[1], drive.still_at_end])
 		var after := _drive_pair(bus, car, 8.0, overlap)
-		# A second pass on the hairpin may still be under way; its corners are taken slowly.
+		# They may just be meeting once more, which takes one patience and one pass.
+		var driven: float = first_pass + 8.0
 		for half in 20:
 			if overlap.current == 0.0 and not bus.impatient and not car.impatient: break
 			_drive_pair(bus, car, 0.5, overlap)
+			driven += 0.5
+		var apart: bool = overlap.current == 0.0 and not bus.impatient and not car.impatient
+		var passed := [drive.moved[0] + after.moved[0], drive.moved[1] + after.moved[1]]
+		_drive_pair(bus, car, 25.0 - driven, overlap)
+		_check(overlap.stall <= HAIRPIN_STALL_SECONDS and maxf(overlap.stood[0], overlap.stood[1]) <= HAIRPIN_STILL_SECONDS, "Bus (hairpin offset %.0f) and car (offset %.0f) never stand longer than one patience, nor most of the time (longest %.1f s, %.1f and %.1f of 25 s)" % [race[0], race[1], overlap.stall, overlap.stood[0], overlap.stood[1]])
 		_check(overlap.unexplained == 0 and overlap.longest <= HAIRPIN_PASS_SECONDS, "Bus (hairpin offset %.0f) and car (offset %.0f) overlap only while one passes, and not for long (longest %.1f s, %d frames without impatience)" % [race[0], race[1], overlap.longest, overlap.unexplained])
-		_check(overlap.current == 0.0 and not bus.impatient and not car.impatient and drive.moved[0] + after.moved[0] > 100.0 and drive.moved[1] + after.moved[1] > 100.0, "Bus (hairpin offset %.0f) and car (offset %.0f) both move on and are apart again within 10 s more (moved %.0f and %.0f px)" % [race[0], race[1], drive.moved[0] + after.moved[0], drive.moved[1] + after.moved[1]])
+		_check(apart and passed[0] > 100.0 and passed[1] > 100.0, "Bus (hairpin offset %.0f) and car (offset %.0f) both move on and are apart again within 10 s more (%.1f s, moved %.0f and %.0f px)" % [race[0], race[1], driven, passed[0], passed[1]])
 	await _fresh()
 	_world._traffic.set_process(false)
 	Main.WorldStore.restore(_world, lanes)
@@ -2739,6 +2755,12 @@ func _drive_pair(first: Node2D, second: Node2D, seconds: float, overlap := {}) -
 			moved[i] += step
 			largest_step = maxf(largest_step, step)
 			still[i] = still[i] + 1.0 / 60.0 if step < 0.001 else 0.0
+			# Standing over all the drives that share `overlap`.
+			var standing: Array = overlap.get_or_add("standing", [0.0, 0.0])
+			var stood: Array = overlap.get_or_add("stood", [0.0, 0.0])
+			standing[i] = standing[i] + 1.0 / 60.0 if step < 0.001 else 0.0
+			if step < 0.001: stood[i] += 1.0 / 60.0
+			overlap.stall = maxf(overlap.get("stall", 0.0), standing[i])
 		var gap: float = traffic._car_gap(first.position, first.rotation, second, first)
 		smallest_gap = minf(smallest_gap, gap)
 		if gap < HAIRPIN_BODY_FLOOR:

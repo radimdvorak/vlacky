@@ -49,6 +49,12 @@ var lane_mix := 1.0
 ## Extra heading while the car changes lane, so it does not slide sideways.
 var lane_yaw := 0.0
 var turn_curve: Curve2D
+## Speed limits RoadTraffic worked out for the turn on `turn_paces_of` and for the plan with
+## `plan_pace_of` as its points. Beside `plan`, not in it: plans are compared. Never saved.
+var turn_paces := PackedFloat32Array()
+var turn_paces_of: Curve2D
+var plan_pace := INF
+var plan_pace_of := PackedVector2Array()
 var plan: Dictionary = {}
 var waiting := false
 var wait_seconds := 0.0

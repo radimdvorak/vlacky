@@ -121,10 +121,11 @@ const CROSSING_REVERSE_SPEED := 22.0
 const LATERAL_ACCEL := 40.0
 const MIN_CORNER_SPEED := 24.0
 ## The sharpest place of a junction turn is short, so more is accepted there, but it may
-## be taken slower. It is looked for in steps of TURN_LOOK and braked for in advance.
+## be taken slower. It is measured over TURN_LOOK at every TURN_STEP and braked for in advance.
 const PEAK_LATERAL := 72.0
 const MIN_PEAK_SPEED := 20.0
 const TURN_LOOK := 8.0
+const TURN_STEP := 4.0
 const TURN_BRAKE := Car.ACCEL * 0.6
 ## A junction turn that would bend more tightly than this anywhere (into a short stub,
 ## or back beside its own road) gets rounder handles (see _round_handles).
@@ -557,7 +558,7 @@ func _advance(car: Node2D, delta: float) -> void:
 					car.progress = stop
 					car.pose()
 					car.turn = car.plan.duplicate(true)
-					for key in ["angle", "node", "exit", "start_progress", "pace"]: car.turn.erase(key)
+					for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
 					car.turn["distance"] = 0.0
 					car.turn_node = node
 					car.turn_curve = Car.curve_from(car.turn.points)
@@ -664,23 +665,41 @@ func _bend_speed(car: Node2D) -> float:
 
 
 ## The turn the car is driving through, by its sharpness as a whole and by the
-## sharpest place still ahead.
+## sharpest place still ahead. Its limits are worked out once, for the whole curve.
 func _turn_speed(car: Node2D) -> float:
 	if car.turn_curve == null: return INF
-	var curve: Curve2D = car.turn_curve
-	var length: float = curve.get_baked_length()
-	var start: float = curve.sample_baked_with_rotation(0.0).get_rotation()
-	var end: float = curve.sample_baked_with_rotation(length).get_rotation()
-	var result := _corner_speed(absf(angle_difference(start, end)), length)
-	var at: float = car.turn.distance
-	var heading: float = curve.sample_baked_with_rotation(at).get_rotation()
-	for i in 4:
-		var next := minf(length, at + TURN_LOOK)
-		if next - at < 1.0: break
-		var turned: float = curve.sample_baked_with_rotation(next).get_rotation()
-		result = minf(result, _peak_speed(absf(angle_difference(heading, turned)), next - at, TURN_LOOK * i))
-		at = next
-		heading = turned
+	if car.turn_paces_of != car.turn_curve:
+		car.turn_paces_of = car.turn_curve
+		car.turn_paces = _turn_paces(car.turn_curve)
+	var paces: PackedFloat32Array = car.turn_paces
+	var at := maxf(0.0, car.turn.distance)
+	var piece := mini(int(at / TURN_STEP), paces.size() - 1)
+	if piece == paces.size() - 1: return paces[piece]
+	var next := paces[piece + 1]
+	return minf(paces[piece], sqrt(next * next + 2.0 * TURN_BRAKE * maxf(0.0, (piece + 1) * TURN_STEP - at)))
+
+
+## The speed limit on each TURN_STEP of a turn: low enough for the bend over the next
+## TURN_LOOK and to brake in time for every sharper place further on.
+func _turn_paces(curve: Curve2D) -> PackedFloat32Array:
+	var length := curve.get_baked_length()
+	var pieces := maxi(1, ceili(length / TURN_STEP))
+	var headings := PackedFloat32Array()
+	for i in pieces + 1: headings.append(curve.sample_baked_with_rotation(minf(length, i * TURN_STEP)).get_rotation())
+	var whole := _corner_speed(absf(angle_difference(headings[0], headings[pieces])), length)
+	var window := int(TURN_LOOK / TURN_STEP)
+	var result := PackedFloat32Array()
+	result.resize(pieces)
+	var after := INF
+	for i in range(pieces - 1, -1, -1):
+		var to := mini(pieces, i + window)
+		var span := minf(length, to * TURN_STEP) - i * TURN_STEP
+		var pace := whole
+		# A last scrap of the curve is too short to tell its bend from.
+		if span >= 1.0: pace = minf(pace, _peak_speed(absf(angle_difference(headings[i], headings[to])), span, 0.0))
+		if after < INF: pace = minf(pace, sqrt(after * after + 2.0 * TURN_BRAKE * TURN_STEP))
+		result[i] = pace
+		after = pace
 	return result
 
 
@@ -694,9 +713,10 @@ static func _peak_speed(angle: float, length: float, distance: float) -> float:
 ## Slows down before a planned junction turn so the car enters it at turning speed.
 func _plan_speed(car: Node2D) -> float:
 	if not car.plan.has("points") or car.plan.points.size() != 4: return INF
-	# Worked out once per plan; like the plan itself it is never saved.
-	if not car.plan.has("pace"): car.plan["pace"] = _plan_pace(car.plan.points)
-	var turn: float = car.plan.pace
+	if car.plan_pace_of != car.plan.points:
+		car.plan_pace_of = car.plan.points
+		car.plan_pace = _plan_pace(car.plan.points)
+	var turn: float = car.plan_pace
 	if turn == INF: return INF
 	var network = world._roads.network
 	var edge: Dictionary = network.edges[car.edge]
@@ -725,31 +745,51 @@ func _plan_pace(points: PackedVector2Array) -> float:
 	return result
 
 
-## The smallest radius of a cubic turn from `a` to `d`.
-static func _least_radius(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> float:
+## The smallest radius of a cubic turn from `a` to `d`, or 0 once it is known to be below
+## `at_least`. The ends, where a turn is mostly the sharpest, are looked at first.
+static func _least_radius(a: Vector2, b: Vector2, c: Vector2, d: Vector2, at_least := 0.0) -> float:
+	var from := (b - a) * 3.0
+	var middle := (c - b) * 3.0
+	var to := (d - c) * 3.0
 	var sharpest := 0.0
+	var allowed := 1.0 / at_least if at_least > 0.0 else INF
 	for i in 21:
-		var t := i / 20.0
-		var first := a.bezier_derivative(b, c, d, t)
-		var second := (c - 2.0 * b + a).lerp(d - 2.0 * c + b, t) * 6.0
-		sharpest = maxf(sharpest, absf(first.cross(second)) / maxf(pow(first.length_squared(), 1.5), 0.001))
+		var t := (i / 2 if i % 2 == 0 else 20 - i / 2) / 20.0
+		var u := 1.0 - t
+		var first := from * (u * u) + middle * (2.0 * u * t) + to * (t * t)
+		var second := ((middle - from) * u + (to - middle) * t) * 2.0
+		var square := first.length_squared()
+		sharpest = maxf(sharpest, absf(first.cross(second)) / maxf(square * sqrt(square), 0.001))
+		if sharpest > allowed: return 0.0
 	return 1.0 / maxf(sharpest, 0.0001)
 
 
-## Handle lengths (x at the start, y at the end) that leave the widest smallest radius,
-## for a turn whose usual ones, `handles`, would bend it almost into a corner.
+## Handle lengths (x at the start, y at the end) that leave a wide smallest radius, for a
+## turn whose usual ones, `handles`, would bend it almost into a corner: first nine
+## lengths far apart, then those around the best of them.
 static func _round_handles(from: Vector2, heading: Vector2, to: Vector2, leaving: Vector2, handles: Vector2) -> Vector2:
-	var result := handles
 	var best := _least_radius(from, from + heading * handles.x, to - leaving * handles.y, to)
-	if best >= ROUND_ENOUGH: return result
-	var chord := from.distance_to(to)
-	for i in range(1, 7):
-		for k in range(1, 7):
-			var tried := Vector2(i, k) * chord * 0.15
-			var radius := _least_radius(from, from + heading * tried.x, to - leaving * tried.y, to)
-			if radius > best:
-				best = radius
-				result = tried
+	if best >= ROUND_ENOUGH: return handles
+	var result := handles
+	var unit := from.distance_to(to) * 0.15
+	var middle := Vector2i.ZERO
+	for i in [4, 2, 6]:
+		for k in [4, 2, 6]:
+			var tried := Vector2(i, k) * unit
+			var radius := _least_radius(from, from + heading * tried.x, to - leaving * tried.y, to, best)
+			if radius <= best: continue
+			best = radius
+			result = tried
+			middle = Vector2i(i, k)
+	if middle == Vector2i.ZERO: return result
+	for i in range(middle.x - 1, middle.x + 2):
+		for k in range(middle.y - 1, middle.y + 2):
+			if (i == middle.x and k == middle.y) or i > 6 or k > 6: continue
+			var tried := Vector2(i, k) * unit
+			var radius := _least_radius(from, from + heading * tried.x, to - leaving * tried.y, to, best)
+			if radius <= best: continue
+			best = radius
+			result = tried
 	return result
 
 
@@ -1213,9 +1253,16 @@ func capsule_gap(point: Vector2, angle: float, other_point: Vector2, other_angle
 	var along := Vector2.from_angle(other_angle) * other_half
 	var c := other_point - along
 	var d := other_point + along
-	if Geometry2D.segment_intersects_segment(a, b, c, d) != null: return 0.0
+	if _axes_cross(a, b, c, d): return 0.0
 	var gap := minf(Geometry2D.get_closest_point_to_segment(a, c, d).distance_to(a), Geometry2D.get_closest_point_to_segment(b, c, d).distance_to(b))
 	return minf(gap, minf(Geometry2D.get_closest_point_to_segment(c, a, b).distance_to(c), Geometry2D.get_closest_point_to_segment(d, a, b).distance_to(d)))
+
+
+## Whether two body axes cross. For two axes almost in one line, like those of vehicles
+## queued on a straight road, the engine may name a point far from the second one.
+static func _axes_cross(a: Vector2, b: Vector2, c: Vector2, d: Vector2) -> bool:
+	var hit = Geometry2D.segment_intersects_segment(a, b, c, d)
+	return hit != null and Geometry2D.get_closest_point_to_segment(hit, c, d).distance_squared_to(hit) < 0.01
 
 
 ## Compatibility alias for tests/tools.
@@ -3187,7 +3234,7 @@ func _train_gap(point: Vector2, angle: float, train: Node2D, car: Node2D) -> flo
 		var center: Vector2 = vehicle.global_position
 		if center.distance_squared_to(point) > 80 * 80: continue
 		var along := Vector2.from_angle(vehicle.global_rotation) * 18
-		if Geometry2D.segment_intersects_segment(point - axis, point + axis, center - along, center + along) != null: return 0.0
+		if _axes_cross(point - axis, point + axis, center - along, center + along): return 0.0
 		for end in [point - axis, point + axis]: gap = minf(gap, Geometry2D.get_closest_point_to_segment(end, center - along, center + along).distance_to(end))
 		for end in [center - along, center + along]: gap = minf(gap, Geometry2D.get_closest_point_to_segment(end, point - axis, point + axis).distance_to(end))
 	return gap

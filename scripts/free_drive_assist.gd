@@ -46,6 +46,10 @@ const CHOICE_STEER := 0.06
 const CHOICE_ANGLE := 0.2
 const CHOICE_SLEW := 6.0
 const CHOICE_GRACE := 0.5
+## How much better another way must be than the one picked, and while a hand that has
+## just let go still counts.
+const PICK_STICKY := 0.12
+const PICK_KEPT := 2.0
 const SEEK_SECONDS := 0.15
 ## How often the slower questions (gates, walkers, bays) are asked again.
 const LOOK_SECONDS := 0.1
@@ -259,7 +263,7 @@ func update(drive, delta: float) -> void:
 		_plan_route(drive, network)
 		_lay_guide(drive, network)
 	else: _clear_route()
-	_choice = CHOICE_GRACE if engaged and forward and _picks_way(own) else maxf(0.0, _choice - delta) if engaged else 0.0
+	_choice = _choice_left(own, delta) if engaged and forward else 0.0
 	_look -= delta
 	if _look <= 0.0:
 		_look = LOOK_SECONDS
@@ -368,6 +372,18 @@ func _let_go() -> void:
 ## Whether the assistant steers here, not the child's own hand `own`.
 func leads(own: float) -> bool:
 	return engaged and (_choice > 0.0 or absf(own) <= OVERRIDE_ANY)
+
+
+## How long the way the child has picked still counts. A hand that has let go leaves the
+## assistant a moment to finish; any other steering is the child's own again at once.
+func _choice_left(own: float, delta: float) -> float:
+	if _picks_way(own): return CHOICE_GRACE
+	return maxf(0.0, _choice - delta) if absf(own) < CHOICE_STEER else 0.0
+
+
+## The side to signal: that of the turn being taken, unless the child steers out of it.
+func signalled_side(own: float) -> int:
+	return 0 if own * turn_side <= -AGAINST_FULL else turn_side
 
 
 ## Whether the child leans to the side the road picked ahead turns to, or into the turn
@@ -581,7 +597,7 @@ func _exit(network, edge: int, direction: int, node: int, turned: float, steer: 
 		if absf(side) > 0.3 and side * steer > 0.0: score += lean
 		# Two equal ways: right, which crosses nobody, and no change of mind.
 		if side > 0.0: score += 0.04
-		if _key(port) == first: score += 0.12
+		if _key(port) == first: score += PICK_KEPT if _choice > 0.0 and steer == 0.0 else PICK_STICKY
 		if score > best:
 			best = score
 			result = port

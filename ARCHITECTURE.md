@@ -174,7 +174,8 @@ prefers gravity over the accelerometer, rejects NaN/Inf and zero vectors,
 EMA-filters a lap-and-upright `asin` roll angle (τ = 0.055 s), applies a
 ±3° dead zone remapped over `FreeDrive`'s own 0.05 floor with full lock at 19.5°
 (sensitivity 1.0), undoes `FreeDrive.STEER_CURVE` so that the car's steering grows
-evenly with the tilt (10° ≈ 0.45, 15° ≈ 0.74), auto-calibrates
+evenly with the tilt from zero at 3° (10° ≈ 0.45, 15° ≈ 0.74; `curved_steer` itself sets in
+from zero just outside its dead zone, and so does the puck), auto-calibrates
 (±25° clamp) on entry and on a bar tap, damps 180° orientation flips for
 0.25 s, and reports unavailable after 0.6 s without samples so the HUD
 falls back to `wheel`. Godot 4.7.2 already rotates Android sensor vectors
@@ -200,12 +201,14 @@ step only while `assist_enabled`; off, driving is exactly the manual one. It ret
 `_step_speed`, never throttle, never touching the brake or reverse) and a discrete
 `cue_state` (`IDLE`/`LANE`/`YIELD`). It only reads the road network, obstacle
 grid, gates, signals, walkers and cars; AI traffic keeps ignoring the driven vehicle.
-The child always wins: the nudge is at most 0.85 of full steering and slew limited
-only on its way in. Steering against it fades it out between 0.04 and 0.32 of the child's own
+The child always wins: following the road the nudge is at most 0.85 of full steering and
+slew limited only on its way in. Steering against it fades it out between 0.04 and 0.32 of the child's own
 steering; in the same direction both add up monotonically to `nudge + own * (1 - nudge)`
 (`nudge_share`). Leaning, however firmly, towards a road that turns off within the known
-route picks that exit: the assistant then steers the turn itself, up to 0.5 s after it is done
-(`_picks_way`, `_choice`). Anywhere else firm steering away from the lane for 0.25 s, or any firm steering
+route picks that exit: while the child leans that way, the nudge makes the sum of both what
+the turn needs, up to full steering, so there it may exceed 0.85 or take back a part of a wheel
+held too far (`_picks_way`, `_choice`). A hand that lets go keeps the picked exit for 0.5 s, with the nudge
+within 0.85 again; steering the other way ends it, and its blinker, in the same step. Anywhere else firm steering away from the lane for 0.25 s, or any firm steering
 for 0.8 s while held at a light or zebra, lets go of the road until it was really
 left or the vehicle runs along it again. The road is taken up within 0.55 of its
 width and 40°, and let go beyond 0.85 and 55° (wider while turning at a junction).

@@ -1967,6 +1967,16 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	var tilt_curved := func(deg: float) -> float: return _world._free_drive.curved_steer(tilt._output_for(deg_to_rad(deg)))
 	_check(tilt.output() > 0.45 and tilt.output() < 0.60 and absf(_world._free_drive.curved_steer(tilt.output()) - tilt_curved.call(10.0)) < 0.01, "Tilt: 10 degrees right already steers clearly right (%.3f)" % tilt.output())
 	_check(tilt_curved.call(3.0) == 0.0 and tilt_curved.call(-3.0) == 0.0 and tilt_curved.call(10.0) >= 0.40 and tilt_curved.call(10.0) <= 0.48 and tilt_curved.call(15.0) >= 0.70 and tilt_curved.call(15.0) <= 0.80 and tilt_curved.call(19.0) < 1.0 and is_equal_approx(tilt_curved.call(19.6), 1.0) and is_equal_approx(tilt_curved.call(-19.6), -1.0), "Tilt: what steers the car grows evenly from 3 degrees to full lock at 19.5 (10: %.2f, 15: %.2f)" % [tilt_curved.call(10.0), tilt_curved.call(15.0)])
+	# Just outside the dead zone steering sets in from nothing, whatever the sensitivity.
+	for sens in [0.6, 1.0, 1.6]:
+		tilt.sensitivity = sens
+		var tilt_before := 0.0
+		var tilt_hop := 0.0
+		for i in 101:
+			var now: float = tilt_curved.call(3.0 + i * 0.02)
+			tilt_hop = maxf(tilt_hop, absf(now - tilt_before) if now >= tilt_before else 1.0)
+			tilt_before = now
+		_check(tilt_hop < 0.012 and tilt_curved.call(3.02) < 0.005 and tilt_curved.call(3.2) > 0.0 and tilt_curved.call(3.2) < 0.05 and tilt_curved.call(3.5) > tilt_curved.call(3.2) and tilt_curved.call(3.5) < 0.09 and is_equal_approx(tilt_curved.call(-3.5), -tilt_curved.call(3.5)), "Tilt: no hop at the edge of the dead zone, sensitivity %.1f (3.2: %.3f, 3.5: %.3f, largest step %.4f)" % [sens, tilt_curved.call(3.2), tilt_curved.call(3.5), tilt_hop])
 	tilt.sensitivity = 0.6
 	var tilt_dull: float = tilt_curved.call(10.0)
 	tilt.sensitivity = 1.6
@@ -2214,6 +2224,17 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	for i in 40: hud.step(1.0 / 60.0)
 	var puck_center_x: float = hud._tilt_puck.position.x
 	_check(hud.steer_value > 0.3 and puck_center_x > hud._tilt_bar.size.x * 0.5, "Tilting right steers right and the puck rides right (steer %.2f)" % hud.steer_value)
+	var puck_steer: float = hud.steer_value
+	var puck_width: float = hud._tilt_bar.size.x
+	hud.steer_value = hud.tilt._output_for(deg_to_rad(3.02))
+	hud._update_tilt_puck()
+	var puck_edge: float = hud._tilt_puck.position.x - puck_width * 0.5
+	hud.steer_value = 1.0
+	hud._update_tilt_puck()
+	var puck_full: float = hud._tilt_puck.position.x - puck_width * 0.5
+	_check(puck_edge > 0.0 and puck_edge < puck_full * 0.01, "The puck leaves the middle without a hop and still reaches the end (%.2f of %.1f)" % [puck_edge, puck_full])
+	hud.steer_value = puck_steer
+	hud._update_tilt_puck()
 	_free_key_event(KEY_A, true)
 	for i in 30: hud.step(1.0 / 60.0)
 	var tilt_key_steer: float = hud.steer_value

@@ -1096,11 +1096,13 @@ static func throttle_share(value: float) -> float:
 	return lerpf(MIN_THROTTLE_SHARE, 1.0, pow(clampf(value, 0.0, 1.0), THROTTLE_CURVE))
 
 
-## Central dead-zone plus the progressive curve: full lock still reaches 1.
+## Central dead-zone plus the progressive curve: full lock still reaches 1. Just outside
+## the dead zone the curve sets in from zero, within as much again.
 static func curved_steer(value: float) -> float:
 	var s := clampf(value, -1.0, 1.0)
-	if absf(s) <= STEER_DEAD_ZONE: return 0.0
-	return signf(s) * pow(absf(s), STEER_CURVE)
+	var beyond := absf(s) - STEER_DEAD_ZONE
+	if beyond <= 0.0: return 0.0
+	return signf(s) * pow(absf(s), STEER_CURVE) * minf(1.0, beyond / STEER_DEAD_ZONE)
 
 
 static func speed_to_kmh(map_units_per_sec: float) -> float:

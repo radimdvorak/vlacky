@@ -110,9 +110,11 @@ func _quiet() -> void:
 
 
 func _wish(drive) -> int:
-	if drive.assist_enabled and drive.assist.turn_side != 0:
+	var own: float = drive.curved_steer(drive.steer_input)
+	var turning: int = drive.assist.signalled_side(own) if drive.assist_enabled else 0
+	if turning != 0:
 		_cause = &"junction"
-		return drive.assist.turn_side
+		return turning
 	var turn: float = drive.car.steer_visual
 	var way := 1 if turn > 0.0 else -1
 	var steered := absf(turn)
@@ -120,7 +122,7 @@ func _wish(drive) -> int:
 	if steered >= CURB_STEER or _cause == &"curb": _find_road(drive)
 	if steered >= PLACE_OFF: _look_around(drive)
 	# An assistant on the road knows its turns: what it steers besides them is no signal.
-	if not drive.assist_enabled or not drive.assist.leads(drive.curved_steer(drive.steer_input)):
+	if not drive.assist_enabled or not drive.assist.leads(own):
 		if _at_junction(drive, way, steered):
 			_cause = &"junction"
 			return way

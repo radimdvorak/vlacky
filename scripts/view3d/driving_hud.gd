@@ -566,7 +566,9 @@ func _update_tilt_puck() -> void:
 	if _tilt_bar == null or _tilt_puck == null: return
 	var puck_r := 15.0 * _scale
 	var travel := maxf(0.0, _tilt_bar.size.x * 0.5 - puck_r - 6.0 * _scale)
-	var cx := _tilt_bar.size.x * 0.5 + steer_value * travel
+	# Steering starts past the dead zone; the puck leaves the middle from there, without a hop.
+	var beyond := maxf(0.0, absf(steer_value) - FreeDrive.STEER_DEAD_ZONE) / (1.0 - FreeDrive.STEER_DEAD_ZONE)
+	var cx := _tilt_bar.size.x * 0.5 + signf(steer_value) * beyond * travel
 	_tilt_puck.position = Vector2(cx, _tilt_bar.size.y * 0.5)
 	_tilt_puck.scale = Vector2.ONE * puck_r * (1.0 + 0.30 * _puck_pop)
 
