@@ -383,7 +383,7 @@ func _horn_rect_for(mode: String) -> Rect2:
 ## the bottom gap between steering and Brake, above the pedals and Door, and
 ## last centred above everything low.
 func _speedometer_slot(viewport_size: Vector2, bottom: float, margin: float) -> Rect2:
-	var slot := Vector2(136.0, 42.0) * _scale
+	var slot := Vector2(158.0, 49.0) * _scale
 	var clearance := 8.0 * _scale
 	var left: Array[Rect2] = [wheel_rect, arrows_rect, tilt_rect, _horn_rect_for("arrows"), _horn_rect_for("tilt"), exit_rect]
 	var zones: Array[Rect2] = left.duplicate()
@@ -1275,8 +1275,8 @@ class Speedometer extends Control:
 		ui_scale = for_scale
 		var s := ui_scale
 		var ink := Color("fff2d6") if dark else Color("2f3b2c")
-		var digits := maxi(8, roundi(22.0 * s))
-		var unit := maxi(6, roundi(12.0 * s))
+		var digits := maxi(8, roundi(26.0 * s))
+		var unit := maxi(6, roundi(14.0 * s))
 		var middle := size.x * 0.5
 		for label in [_kmh_label, _unit_label]:
 			label.add_theme_color_override("font_color", ink)
@@ -1284,17 +1284,17 @@ class Speedometer extends Control:
 		_unit_label.add_theme_font_size_override("font_size", unit)
 		# Digits and the small unit stand on one shared baseline.
 		var font := _kmh_label.get_theme_font("font")
-		var baseline := 23.0 * s
-		_kmh_label.position = Vector2(middle - 34.0 * s, baseline - font.get_ascent(digits))
-		_kmh_label.size = Vector2(40.0 * s, font.get_height(digits))
-		_unit_label.position = Vector2(middle + 10.0 * s, baseline - font.get_ascent(unit))
-		_unit_label.size = Vector2(44.0 * s, font.get_height(unit))
-		_reverse_arrow.position = Vector2(middle - 44.0 * s, 9.0 * s)
-		_reverse_arrow.size = Vector2(17.0 * s, 14.0 * s)
+		var baseline := 27.0 * s
+		_kmh_label.position = Vector2(middle - 39.0 * s, baseline - font.get_ascent(digits))
+		_kmh_label.size = Vector2(46.0 * s, font.get_height(digits))
+		_unit_label.position = Vector2(middle + 11.0 * s, baseline - font.get_ascent(unit))
+		_unit_label.size = Vector2(50.0 * s, font.get_height(unit))
+		_reverse_arrow.position = Vector2(middle - 51.0 * s, 10.5 * s)
+		_reverse_arrow.size = Vector2(19.0 * s, 16.0 * s)
 		_reverse_arrow.ui_scale = s
 		# `set_dark` may restyle before the first layout, while size is zero.
-		var track_w := maxf(0.0, size.x - 24.0 * s)
-		_track = Rect2(12.0 * s, 29.0 * s, track_w, 8.5 * s)
+		var track_w := maxf(0.0, size.x - 28.0 * s)
+		_track = Rect2(14.0 * s, 33.5 * s, track_w, 10.0 * s)
 		_bar_clip.position = _track.position
 		_bar_clip.size = Vector2(_track.size.x * _ratio, _track.size.y)
 		_bar.size = _track.size

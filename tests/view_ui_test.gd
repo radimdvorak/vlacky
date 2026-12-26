@@ -2170,7 +2170,7 @@ func _free_drive_speedometer_checks(view: ViewMode, hud) -> void:
 		hud.step(tick)
 
 	_check(meter.mouse_filter == Control.MOUSE_FILTER_IGNORE and not hud.hit_test(hud.speedometer_rect.get_center())
-		and hud.pips_rect == hud.speedometer_rect and hud.speedometer_rect.size.is_equal_approx(Vector2(136, 42) * hud._scale),
+		and hud.pips_rect == hud.speedometer_rect and hud.speedometer_rect.size.is_equal_approx(Vector2(158, 49) * hud._scale),
 		"The speedometer is a compact non-touch plate in the former pips slot")
 	var readings := []
 	for speed in [0.0, 0.5, 0.6, 1.2, 55.0, 110.0]:
