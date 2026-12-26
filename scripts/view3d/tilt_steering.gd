@@ -18,6 +18,9 @@ const NEUTRAL_LIMIT_RAD := 25.0 * PI / 180.0
 const FLIP_GUARD_SECONDS := 0.25
 const UNAVAILABLE_AFTER_SECONDS := 0.6
 const MIN_VECTOR_SQUARED := 0.01
+## A one-frame vector jump past this angle (or a direction dot below
+## -0.25) is a physical 180-degree flip, not a hand tilt.
+const FLIP_JUMP_RAD := 55.0 * PI / 180.0
 ## Post-dead-zone output starts here so FreeDrive.curved_steer (which
 ## itself dead-zones at 0.05) responds right outside our dead zone.
 const STEER_FLOOR := 0.05
@@ -26,11 +29,14 @@ var sensor_source: Callable
 var platform_supported: Callable
 var sensitivity := 1.0:
 	set(value):
-		sensitivity = clampf(value, 0.6, 1.6)
+		sensitivity = clampf(value, 0.6, 1.6) if is_finite(value) else 1.0
 
 var _active := false
 var _unavailable := false
-var _pending_calibration := true
+var _runtime_failed := false
+var _suspended := false
+var _pending_recalibrate := true
+var _has_filter := false
 var _filtered_rad := 0.0
 var _neutral_rad := 0.0
 var _output := 0.0
@@ -38,6 +44,9 @@ var _valid_samples := 0
 var _zero_elapsed := 0.0
 var _flip_guard := 0.0
 var _last_orientation := -1
+var _prev_gravity_dir := Vector3.ZERO
+var _prev_raw_rad := 0.0
+var _has_prev_sample := false
 
 
 ## The screen-right component of a Godot sensor vector. Godot 4.7.2
@@ -62,12 +71,29 @@ func is_supported() -> bool:
 	return OS.has_feature("mobile") or OS.has_feature("android") or OS.has_feature("ios")
 
 
+## False once sensors have died at runtime (persistent zero/invalid
+## samples) until the next activation or an explicit reset, so the
+## mode picker can stop offering a tilt that keeps falling back.
+func is_tilt_selectable() -> bool:
+	return is_supported() and not _runtime_failed
+
+
+func reset_runtime_availability() -> void:
+	_runtime_failed = false
+	_unavailable = false
+	_zero_elapsed = 0.0
+
+
 func is_available() -> bool:
 	return _active and not _unavailable and is_supported()
 
 
 func is_unavailable() -> bool:
 	return _unavailable
+
+
+func is_suspended() -> bool:
+	return _suspended
 
 
 func output() -> float:
@@ -92,30 +118,51 @@ func zero_elapsed() -> float:
 
 ## Enters (or re-enters) tilt mode: calibrates neutral from the current
 ## sample when one is already valid, otherwise arms calibration until
-## the first valid sample arrives.
+## the first valid sample arrives. Retries sensors cleanly, including
+## clearing a previous runtime failure.
 func activate() -> void:
 	_active = true
+	_suspended = false
 	_unavailable = false
+	_runtime_failed = false
 	_zero_elapsed = 0.0
 	_valid_samples = 0
 	_flip_guard = 0.0
 	_output = 0.0
 	_last_orientation = -1
+	_has_prev_sample = false
+	_has_filter = false
 	if not is_supported():
 		_unavailable = true
-		_pending_calibration = true
+		_pending_recalibrate = true
 		return
 	var sample := _read_sample()
-	_last_orientation = int(sample.orientation)
 	if bool(sample.valid):
 		_valid_samples += 1
+		_remember_valid(sample)
 		_capture_from(raw_angle_rad(sample.vector, _last_orientation))
 	else:
-		_pending_calibration = true
+		_pending_recalibrate = true
 
 
 func deactivate() -> void:
 	_active = false
+	_output = 0.0
+
+
+## Pause/backgrounding: stop sampling entirely and zero the output.
+## `resume()` re-arms recalibration so the posture held after the
+## pause becomes the fresh neutral instead of steering on stale zero.
+func suspend() -> void:
+	_suspended = true
+	_output = 0.0
+
+
+func resume() -> void:
+	if not _suspended:
+		return
+	_suspended = false
+	_pending_recalibrate = true
 	_output = 0.0
 
 
@@ -125,75 +172,123 @@ func calibrate_now() -> void:
 	if not _active:
 		_active = true
 	var sample := _read_sample()
-	_last_orientation = int(sample.orientation)
 	if bool(sample.valid):
 		_valid_samples += 1
 		_zero_elapsed = 0.0
+		_remember_valid(sample)
 		_capture_from(raw_angle_rad(sample.vector, _last_orientation))
 		_output = 0.0
 	else:
-		_pending_calibration = true
+		_pending_recalibrate = true
 
 
 func step(delta: float) -> float:
-	if not _active:
-		return _output
+	if not _active or _suspended:
+		return _output if is_finite(_output) else 0.0
 	if _unavailable:
 		return 0.0
 	if not is_supported():
 		_unavailable = true
 		_output = 0.0
 		return 0.0
+	if delta <= 0.0:
+		# No time passes: never overwrite an initialized filter with a
+		# raw sample or advance any timer. Only first-initialize once.
+		if not _has_filter:
+			var init_sample := _read_sample()
+			if bool(init_sample.valid):
+				_remember_valid(init_sample)
+				_capture_from(raw_angle_rad(init_sample.vector, _last_orientation))
+				_output = _output_for(_filtered_rad - _neutral_rad)
+		return _output if is_finite(_output) else 0.0
 	var sample := _read_sample()
+	var valid := bool(sample.valid)
 	var orientation := int(sample.orientation)
+	var raw := 0.0
 	var flipped := false
-	if _last_orientation != -1 and orientation != -1 and orientation != _last_orientation:
-		flipped = true
+	if valid:
+		raw = raw_angle_rad(sample.vector, orientation)
+		# Orientation changes count only between valid samples, so a
+		# zero sample in between cannot hide the flip. On Android
+		# SENSOR_LANDSCAPE the reported orientation may also stay
+		# constant across a physical flip (Godot #114840), so a sudden
+		# one-frame vector reversal triggers the same guard.
+		if _has_prev_sample and _last_orientation != -1 and orientation != -1 and orientation != _last_orientation:
+			flipped = true
+		if _has_prev_sample and delta <= FLIP_GUARD_SECONDS:
+			var dir: Vector3 = sample.vector.normalized()
+			if dir.dot(_prev_gravity_dir) < -0.25 or absf(raw - _prev_raw_rad) > FLIP_JUMP_RAD:
+				flipped = true
+	if flipped:
 		_flip_guard = FLIP_GUARD_SECONDS
-	if orientation != -1:
-		_last_orientation = orientation
-	if _flip_guard > 0.0 and delta > 0.0:
-		_flip_guard = maxf(0.0, _flip_guard - delta)
-	if bool(sample.valid):
+		_pending_recalibrate = true
+	var guard_active := _flip_guard > 0.0
+	var damp_delta := 0.0
+	if guard_active:
+		# Split the step at guard expiry and damp the old output
+		# smoothly toward zero instead of snapping it in one frame.
+		damp_delta = minf(delta, _flip_guard)
+		_flip_guard -= damp_delta
+		_output *= exp(-10.0 * damp_delta)
+		if absf(_output) < 0.01:
+			_output = 0.0
+	var rest_delta := delta - damp_delta
+	if valid:
 		_valid_samples += 1
 		_zero_elapsed = 0.0
-		var raw := raw_angle_rad(sample.vector, orientation)
-		if _pending_calibration or flipped:
-			# First sample or a 180-degree orientation flip: baseline
-			# neutral cleanly so steering never snaps sideways.
+		_remember_valid(sample)
+		if _pending_recalibrate:
+			# First valid sample after a flip or resume: drop stale
+			# EMA history and baseline neutral on it cleanly. Zero
+			# samples never reach here, so they cannot clear this.
 			_capture_from(raw)
-		elif delta > 0.0:
+		elif _has_filter:
 			var alpha := 1.0 - exp(-delta / TAU_SEC)
 			_filtered_rad += (raw - _filtered_rad) * alpha
 		else:
-			_filtered_rad = raw
-		_output = _output_for(_filtered_rad - _neutral_rad)
-		if _flip_guard > 0.0:
-			_output *= 1.0 - 0.75 * (_flip_guard / FLIP_GUARD_SECONDS)
+			_capture_from(raw)
+		if not guard_active:
+			_output = _output_for(_filtered_rad - _neutral_rad)
 	else:
-		if delta > 0.0:
-			_zero_elapsed += delta
-			_output *= exp(-8.0 * delta)
+		_zero_elapsed += delta
+		var decay_delta := rest_delta if guard_active else delta
+		if decay_delta > 0.0:
+			_output *= exp(-8.0 * decay_delta)
 			if absf(_output) < 0.001:
 				_output = 0.0
 		if _zero_elapsed >= UNAVAILABLE_AFTER_SECONDS:
 			_unavailable = true
+			_runtime_failed = true
 			_output = 0.0
+	if not is_finite(_output):
+		_output = 0.0
 	return _output
+
+
+func _remember_valid(sample: Dictionary) -> void:
+	var orientation := int(sample.orientation)
+	if orientation != -1:
+		_last_orientation = orientation
+	_prev_gravity_dir = (sample.vector as Vector3).normalized()
+	_prev_raw_rad = raw_angle_rad(sample.vector, orientation)
+	_has_prev_sample = true
 
 
 func _capture_from(raw: float) -> void:
 	_neutral_rad = clampf(raw, -NEUTRAL_LIMIT_RAD, NEUTRAL_LIMIT_RAD)
 	_filtered_rad = raw
-	_pending_calibration = false
+	_has_filter = true
+	_pending_recalibrate = false
 
 
 func _output_for(relative: float) -> float:
 	if absf(relative) <= DEAD_ZONE_RAD:
 		return 0.0
-	var full := FULL_LOCK_RAD / clampf(sensitivity, 0.6, 1.6)
+	var sens := clampf(sensitivity, 0.6, 1.6) if is_finite(sensitivity) else 1.0
+	var full := FULL_LOCK_RAD / sens
 	var mag := clampf((absf(relative) - DEAD_ZONE_RAD) / full, 0.0, 1.0)
-	return signf(relative) * lerpf(STEER_FLOOR, 1.0, mag)
+	var value := signf(relative) * lerpf(STEER_FLOOR, 1.0, mag)
+	return value if is_finite(value) else 0.0
 
 
 static func _finite(vec: Vector3) -> bool:

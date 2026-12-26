@@ -93,6 +93,9 @@ var _horn_start := Vector2.ZERO
 var _horn_press_msec := 0
 var _prev_vec := Vector2.ZERO
 var _suspended := false
+## Set by ViewMode while the game is paused or a modal owns input:
+## `step` then neither samples tilt nor writes steering at all.
+var _input_suspended := false
 var _brake_shows_reverse := false
 
 var _halo
@@ -385,6 +388,13 @@ func _apply_mode_visibility() -> void:
 ## the session's speed and reverse state are never touched, so a
 ## live mode switch mid-cruise cannot brake, reverse or stick.
 func _release_steering_pointers() -> void:
+	# A finger still down on the old steering control keeps its whole
+	# drag/release cycle swallowed, so the switch can never leak it
+	# into the new mode, the camera or Main.
+	if driving_active:
+		for released_pointer in [_wheel_pointer, _arrow_pointer, _horn_pointer, _tilt_pointer]:
+			if released_pointer != -2:
+				_swallowed_pointers[released_pointer] = true
 	_wheel_pointer = -2
 	_arrow_pointer = -2
 	_arrow_side = 0
@@ -433,6 +443,26 @@ func set_tilt_sensor_source(source: Callable) -> void:
 func is_tilt_supported() -> bool:
 	_ensure_controls()
 	return tilt != null and tilt.is_supported()
+
+
+## Platform support plus runtime sensor health: false after a tilt
+## fallback in this session, true again on Free Drive re-entry.
+func is_tilt_selectable() -> bool:
+	_ensure_controls()
+	return tilt != null and tilt.is_tilt_selectable()
+
+
+## Pause/modal suspension: tilt stops sampling at once and `step`
+## writes nothing; resuming re-arms tilt recalibration so the
+## holding posture after the pause becomes the fresh neutral.
+func set_suspended(value: bool) -> void:
+	_input_suspended = value
+	_ensure_controls()
+	if tilt == null: return
+	if value:
+		tilt.suspend()
+	else:
+		tilt.resume()
 
 
 ## Tilt sensors died mid-drive: fall back to the wheel (the saved
@@ -487,6 +517,7 @@ func set_active(value: bool, for_drive = null) -> void:
 		cancel_all()
 	else:
 		_ensure_controls()
+		if tilt != null: tilt.reset_runtime_availability()
 		if steering_mode == "tilt" and tilt != null and not tilt.is_available() and not tilt.is_unavailable():
 			tilt.activate()
 		_apply_mode_visibility()
@@ -501,6 +532,7 @@ func set_active(value: bool, for_drive = null) -> void:
 ## Drops every held pointer and key state (focus loss, pause, modal, exit).
 ## The wheel itself springs back in `step`; inputs read as released at once.
 func cancel_all() -> void:
+	if tilt != null: tilt.suspend()
 	_wheel_pointer = -2
 	_arrow_pointer = -2
 	_arrow_side = 0
@@ -654,6 +686,7 @@ func snapshot() -> Dictionary:
 		"horn_pointer": _horn_pointer,
 		"tilt_pointer": _tilt_pointer,
 		"tilt_supported": is_tilt_supported(),
+		"tilt_selectable": is_tilt_selectable(),
 		"tilt_unavailable": tilt != null and tilt.is_unavailable(),
 		"gas_pointer": _gas_pointer,
 		"brake_pointer": _brake_pointer,
@@ -754,7 +787,7 @@ func _process(delta: float) -> void:
 
 
 func step(delta: float) -> void:
-	if not driving_active or delta <= 0.0: return
+	if not driving_active or delta <= 0.0 or _input_suspended: return
 	var key_target := 0.0
 	if _key_left and not _key_right: key_target = -1.0
 	elif _key_right and not _key_left: key_target = 1.0

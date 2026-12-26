@@ -1080,6 +1080,9 @@ func set_simulation_paused(value: bool) -> void:
 	if _toolbar != null: _toolbar.set_simulation_paused(value)
 	if _soundscape != null: _soundscape.set_paused(value)
 	_sync_screen_awake()
+	# Suspends the driving HUD's tilt sampling in the same call stack,
+	# before its next frame can step stale steering (Stage B review).
+	if view_mode != null and is_instance_valid(view_mode): view_mode._sync_free_drive_hud()
 
 
 func _sync_screen_awake() -> void:

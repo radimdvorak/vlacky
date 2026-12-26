@@ -1540,6 +1540,8 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	for conn in hud.horn_requested.get_connections():
 		parked_horn_connections.append(conn.callable)
 		hud.horn_requested.disconnect(conn.callable)
+	# Synthetic step loops below must not race real frame deltas.
+	hud.set_process(false)
 	_check(hud.steering_mode == "wheel" and _world.free_drive_steering_mode == "wheel", "Steering fixture starts in the default wheel mode")
 	_check(view._steer_button.visible and view._steer_button.icon_name == "steering_wheel", "The steering-mode button shows the wheel pictogram in Free Drive")
 	# --- Layout budget on device sizes -------------------------------------
@@ -1678,6 +1680,52 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_touch(21, false, hud.gas_rect.get_center())
 	await process_frame
 	_check(hud._gas_pointer == -2 and not hud.gas_held and not drive.gas_held, "Releasing Gas ends the live-switch sequence with no stuck pedal")
+	# Routed two fingers: Gas/Brake held while the popover opens, a
+	# mode is picked in it and it is dismissed from outside; nothing
+	# leaks to the camera or Main, and pedals never drop.
+	_touch(31, true, hud.gas_rect.get_center())
+	await process_frame
+	await process_frame
+	_touch_tap(32, view._steer_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(view._steer_open and hud._gas_pointer == 31 and hud.gas_held, "Opening the popover with a second finger keeps Gas held")
+	_touch_tap(33, view._steer_buttons["wheel"].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(hud.steering_mode == "wheel" and not view._steer_open and hud._gas_pointer == 31 and drive.gas_held, "Picking a mode in the popover under held Gas keeps the pedal")
+	_world.request_free_drive_steering_mode("arrows")
+	_touch(39, true, hud.arrow_left_rect.get_center())
+	await process_frame
+	_check(hud._arrow_pointer == 39, "Pad finger held for the switch-swallow check")
+	_world.request_free_drive_steering_mode("wheel")
+	_check(hud._arrow_pointer == -2 and hud._swallowed_pointers.has(39) and hud._gas_pointer == 31, "Switching modes swallows the still-down pad finger")
+	_drag(39, hud.arrow_right_rect.get_center(), Vector2(120, 0))
+	await process_frame
+	_check(hud._arrow_side == 0 and hud._gas_pointer == 31, "The swallowed finger's drag steers nothing and keeps Gas held")
+	_touch(39, false, hud.arrow_right_rect.get_center())
+	await process_frame
+	_check(not hud._swallowed_pointers.has(39), "The swallowed finger's release ends its cycle cleanly")
+	_touch(40, true, hud.brake_rect.get_center())
+	await process_frame
+	await process_frame
+	_check(hud._brake_pointer == 40 and hud.brake_held and drive.brake_held, "Brake finger held beside Gas for the dismiss check")
+	_touch_tap(32, view._steer_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_touch(41, true, Vector2(640, 180))
+	await process_frame
+	_check(not view._steer_open and view._steer_dismiss_pointer == 41 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "Outside dismissal closes the popover and swallows only that finger")
+	_drag(41, Vector2(760, 220), Vector2(120, 40))
+	await process_frame
+	_check(not view._touches.has(41) and view._look_yaw == 0.0 and view._look_pitch == 0.0 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "The dismissing finger's drag reaches neither camera nor pedals")
+	_touch(41, false, Vector2(760, 220))
+	await process_frame
+	_check(view._steer_dismiss_pointer == -2 and hud._gas_pointer == 31 and hud._brake_pointer == 40, "The dismissing finger lifts clean with pedals still held")
+	_touch(31, false, hud.gas_rect.get_center())
+	_touch(40, false, hud.brake_rect.get_center())
+	await process_frame
+	_check(hud._gas_pointer == -2 and hud._brake_pointer == -2 and not drive.gas_held and not drive.brake_held, "Both pedals release clean after the routed popover sequence")
 	# --- TiltSteering pure math (injected sensors) ----------------------------
 	var sample := [{"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}]
 	var tilt = TiltSteering.new()
@@ -1748,11 +1796,68 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	var pre_flip: float = tilt.output()
 	sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
 	tilt.step(1.0 / 60.0)
-	_check(pre_flip > 0.25 and absf(tilt.output()) < 0.15, "Tilt: a 180-degree orientation flip re-baselines without snapping (%.3f -> %.3f)" % [pre_flip, tilt.output()])
+	_check(pre_flip > 0.25 and tilt.output() > 0.2 and tilt.output() < pre_flip, "Tilt: a 180-degree orientation flip damps steering smoothly instead of snapping (%.3f -> %.3f)" % [pre_flip, tilt.output()])
 	sample[0] = {"gravity": _tilt_gravity(28.0), "accel": Vector3.ZERO, "orientation": 2}
 	for i in 60: tilt.step(1.0 / 60.0)
 	_check(tilt.output() > 0.2, "Tilt: steering works again right after the flip guard (%.3f)" % tilt.output())
 	_check(TiltSteering.screen_right_component(Vector3(3, -9, 0), 1) == 3.0 and TiltSteering.screen_right_component(Vector3(3, -9, 0), 2) == 3.0, "Tilt: screen-right is vec.x in both landscape orientations (Godot already rotates)")
+	# Findings 1+2: vector flip with constant orientation, zero-gap flip,
+	# coarse-delta decay, delta<=0 and finite sensitivity.
+	var flip_sample := [{"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}]
+	var flip_tilt = TiltSteering.new()
+	flip_tilt.sensor_source = func(): return flip_sample[0]
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	var flip_before: float = flip_tilt.output()
+	var flipped_vec: Vector3 = _tilt_gravity(15.0)
+	flipped_vec = Vector3(-flipped_vec.x, -flipped_vec.y, flipped_vec.z)
+	flip_sample[0] = {"gravity": flipped_vec, "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.step(1.0 / 60.0)
+	_check(flip_before > 0.25 and flip_tilt.output() > 0.2 and flip_tilt.output() < flip_before, "Tilt: a sudden 180-degree vector flip fires the guard even with constant orientation (%.3f -> %.3f)" % [flip_before, flip_tilt.output()])
+	for i in 60: flip_tilt.step(1.0 / 60.0)
+	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(-15.0)) and flip_tilt.output() == 0.0, "Tilt: after a vector flip the neutral re-baselines to the flipped angle")
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	var coarse_before: float = flip_tilt.output()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
+	flip_tilt.step(0.10)
+	_check(coarse_before > 0.25 and flip_tilt.output() > 0.05 and flip_tilt.output() < coarse_before * 0.6, "Tilt: a coarse 0.10 s flip step damps smoothly, never snaps (%.3f -> %.3f)" % [coarse_before, flip_tilt.output()])
+	flip_tilt.step(0.10)
+	var coarse_mid: float = flip_tilt.output()
+	flip_tilt.step(0.10)
+	_check(coarse_mid < coarse_before and absf(flip_tilt.output()) < coarse_mid, "Tilt: the flip guard keeps decaying across coarse steps (%0.3f -> %0.3f)" % [coarse_mid, flip_tilt.output()])
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	flip_sample[0] = {"gravity": Vector3.ZERO, "accel": Vector3.ZERO, "orientation": 2}
+	for i in 3: flip_tilt.step(0.05)
+	_check(is_equal_approx(flip_tilt.neutral_rad(), 0.0), "Tilt: zero samples after a flip do not clear the pending recalibration")
+	flip_sample[0] = {"gravity": _tilt_gravity(15.0), "accel": Vector3.ZERO, "orientation": 2}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	_check(is_equal_approx(flip_tilt.neutral_rad(), deg_to_rad(15.0)) and flip_tilt.output() == 0.0, "Tilt: old-valid -> zero -> new-valid still re-baselines neutral at the new angle")
+	flip_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.activate()
+	flip_sample[0] = {"gravity": _tilt_gravity(20.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 40: flip_tilt.step(1.0 / 60.0)
+	var settled_out: float = flip_tilt.output()
+	var settled_filtered: float = flip_tilt.filtered_rad()
+	flip_sample[0] = {"gravity": _tilt_gravity(-20.0), "accel": Vector3.ZERO, "orientation": 1}
+	flip_tilt.step(0.0)
+	_check(flip_tilt.output() == settled_out and is_equal_approx(flip_tilt.filtered_rad(), settled_filtered), "Tilt: delta 0 returns the existing output and leaves the filter untouched")
+	flip_tilt.step(-0.05)
+	_check(flip_tilt.output() == settled_out and is_equal_approx(flip_tilt.filtered_rad(), settled_filtered), "Tilt: a negative delta also leaves output and filter untouched")
+	flip_tilt.step(1.0 / 60.0)
+	_check(flip_tilt.filtered_rad() < settled_filtered, "Tilt: positive steps resume filtering after zero deltas")
+	flip_tilt.sensitivity = NAN
+	_check(is_equal_approx(flip_tilt.sensitivity, 1.0), "Tilt: NaN sensitivity falls back to 1.0")
+	flip_tilt.sensitivity = INF
+	_check(is_equal_approx(flip_tilt.sensitivity, 1.0), "Tilt: infinite sensitivity falls back to 1.0")
+	for i in 20: flip_tilt.step(1.0 / 60.0)
+	_check(is_finite(flip_tilt.output()), "Tilt: output stays finite after NaN/inf sensitivity attempts")
 	# --- Tilt HUD integration --------------------------------------------------
 	var hud_sample := [{"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}]
 	hud.set_tilt_sensor_source(func(): return hud_sample[0])
@@ -1760,6 +1865,17 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(hud.steering_mode == "tilt" and hud.is_tilt_supported() and view._steer_button.icon_name == "steer_tilt", "Switching to Tilt with an injected sensor shows the tilt pictogram")
 	for i in 10: hud.step(1.0 / 60.0)
 	_check(hud.steer_value == 0.0, "Tilt HUD starts centred at the calibrated upright")
+	_world.set_simulation_paused(true)
+	await process_frame
+	hud_sample[0] = {"gravity": _tilt_gravity(20.0), "accel": Vector3.ZERO, "orientation": 1}
+	for i in 30: hud.step(1.0 / 60.0)
+	_check(hud.steer_value == 0.0 and hud.tilt.is_suspended(), "Paused: tilt sampling suspends and steering stays zero while the device moves")
+	_world.set_simulation_paused(false)
+	for i in 10: hud.step(1.0 / 60.0)
+	_check(hud.steer_value == 0.0 and is_equal_approx(hud.tilt.neutral_rad(), deg_to_rad(20.0)), "Resuming re-calibrates neutral to the new holding angle instead of steering on stale zero")
+	hud_sample[0] = {"gravity": Vector3(0, -9.81, 0), "accel": Vector3.ZERO, "orientation": 1}
+	hud.tilt.calibrate_now()
+	for i in 10: hud.step(1.0 / 60.0)
 	hud_sample[0] = {"gravity": _tilt_gravity(18.0), "accel": Vector3.ZERO, "orientation": 1}
 	for i in 40: hud.step(1.0 / 60.0)
 	var puck_center_x: float = hud._tilt_puck.position.x
@@ -1795,6 +1911,22 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	_check(hud.steering_mode == "wheel" and _world.free_drive_steering_mode == "tilt", "Dead sensors fall back to the wheel without overwriting the saved tilt preference")
 	for i in 60: hud.step(1.0 / 60.0)
 	_check(absf(hud.steer_value) < 0.05, "After the tilt fallback steering decays calmly to zero")
+	_check(not hud.is_tilt_selectable(), "After the runtime sensor failure tilt is no longer selectable this session")
+	view._toggle_steering_popover()
+	await process_frame
+	_check(view._steer_open and view._steer_buttons["tilt"].modulate.a < 0.5, "After the runtime failure the Tilt tile dims in the popover")
+	_tap(view._steer_buttons["tilt"].get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	_check(hud.steering_mode == "wheel", "The runtime-failed Tilt tile cannot be picked again this session")
+	view._toggle_steering_popover()
+	_world.request_free_drive_stop(false)
+	await process_frame
+	await process_frame
+	view._wheel_button.pressed.emit()
+	await process_frame
+	await process_frame
+	_check(_world.is_free_drive_active() and hud.tilt.is_tilt_selectable() and _world.free_drive_steering_mode == "tilt", "Free Drive re-entry retries tilt sensors while the saved preference stays untouched")
 	hud.tilt.sensor_source = Callable()
 	_world.request_free_drive_steering_mode("wheel")
 	view._toggle_steering_popover()
@@ -1808,6 +1940,7 @@ func _free_drive_steering_checks(view: ViewMode, hud) -> void:
 	hud.horn_requested.disconnect(horn_probe)
 	for horn_callable in parked_horn_connections:
 		hud.horn_requested.connect(horn_callable)
+	hud.set_process(true)
 	_check_input_clean(view, "steering modes")
 
 

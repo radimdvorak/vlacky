@@ -130,6 +130,9 @@ var _steer_panel: PanelContainer
 var _steer_plate: StyleBoxFlat
 var _steer_open := false
 var _steer_buttons: Dictionary = {}
+## Pointer that dismissed the steering popover from outside: its
+## drags and release stay swallowed here until it lifts.
+var _steer_dismiss_pointer := -2
 var _steer_sig := ""
 var _env_button: Button
 var _env_panel: PanelContainer
@@ -1081,7 +1084,7 @@ func _close_steering_popover() -> void:
 
 
 func _select_steering_mode(mode: String) -> void:
-	if mode == "tilt" and _driving_hud != null and not _driving_hud.is_tilt_supported():
+	if mode == "tilt" and _driving_hud != null and not _driving_hud.is_tilt_selectable():
 		return
 	if world != null and world.has_method("request_free_drive_steering_mode"):
 		world.request_free_drive_steering_mode(mode)
@@ -1097,7 +1100,7 @@ func _sync_steering_button() -> void:
 	if _steer_button == null or _driving_hud == null: return
 	var dark_theme: bool = world._appearance.dark if world != null else false
 	var mode := str(_driving_hud.steering_mode)
-	var tilt_ok: bool = _driving_hud.is_tilt_supported()
+	var tilt_ok: bool = _driving_hud.is_tilt_selectable()
 	var sig := "%s|%s|%s|%s" % [mode, _steer_open, dark_theme, tilt_ok]
 	if sig == _steer_sig: return
 	_steer_sig = sig
@@ -1157,6 +1160,7 @@ func _clear_local_input() -> void:
 	_tap_snapshot.clear()
 	_hud_pointer = -2
 	_hud_button = null
+	_steer_dismiss_pointer = -2
 	_free_keys.clear()
 	if _driving_hud != null: _driving_hud.cancel_all()
 	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
@@ -1458,6 +1462,11 @@ func _sync_free_drive_hud() -> void:
 			_driving_hud.set_active(false)
 		_driving_hud.visible = active_now and not _explorer_on()
 		_driving_hud.set_dark(bool(world._appearance.dark))
+		if _driving_hud.driving_active and world != null:
+			# Paused or behind a modal the HUD must not sample tilt or
+			# write steering; resuming re-arms tilt recalibration.
+			var modal_now: bool = world.has_method("has_modal_open") and world.has_modal_open()
+			_driving_hud.set_suspended(bool(world.simulation_paused) or modal_now)
 	_sync_steering_button()
 	_free_drive_shown = active_now
 
@@ -1853,6 +1862,32 @@ func _input(event: InputEvent) -> void:
 		if _hud_pointer == fresh_pointer:
 			_hud_pointer = -2
 			_hud_button = null
+		if _steer_dismiss_pointer == fresh_pointer:
+			_steer_dismiss_pointer = -2
+	# The finger that dismissed the steering popover from outside
+	# stays swallowed here until it lifts: its press already closed
+	# the popover, so its drags and release must never leak onward.
+	if _steer_dismiss_pointer != -2:
+		var dismiss_pointer := -2
+		var dismiss_released := false
+		var dismiss_drag := false
+		if event is InputEventScreenTouch:
+			dismiss_pointer = event.index
+			dismiss_released = not event.pressed
+		elif event is InputEventScreenDrag:
+			dismiss_pointer = event.index
+			dismiss_drag = true
+		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			dismiss_pointer = -1
+			dismiss_released = not event.pressed
+		elif event is InputEventMouseMotion:
+			dismiss_pointer = -1
+			dismiss_drag = true
+		if dismiss_pointer == _steer_dismiss_pointer and (dismiss_released or dismiss_drag):
+			if dismiss_released:
+				_steer_dismiss_pointer = -2
+			get_viewport().set_input_as_handled()
+			return
 	# Sky Explorer active (IV-C): it owns every gesture in the mode -
 	# the toolbar is hidden then, so nothing else may claim the sky.
 	# Behind the modal/pause locks above. The inactive entry star is
@@ -1913,6 +1948,7 @@ func _input(event: InputEvent) -> void:
 		var steer_point: Vector2 = event.position
 		if not _steer_panel.get_global_rect().has_point(steer_point) and not (_steer_button.visible and _steer_button.get_global_rect().has_point(steer_point)):
 			_close_steering_popover()
+			_steer_dismiss_pointer = event.index if event is InputEventScreenTouch else -1
 			if not world._toolbar.contains(steer_point):
 				get_viewport().set_input_as_handled()
 				return

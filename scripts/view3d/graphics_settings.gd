@@ -183,7 +183,9 @@ static func sanitize_free_drive(values: Dictionary) -> Dictionary:
 	if mode is String and mode in ["wheel", "arrows", "tilt"]:
 		out.steering_mode = mode
 	var sensitivity = values.get("tilt_sensitivity", 1.0)
-	if sensitivity is float or sensitivity is int:
+	# ConfigFile parses `nan`/`inf` as floats too, and clampf passes
+	# them through, so finiteness must be checked explicitly.
+	if (sensitivity is float or sensitivity is int) and is_finite(float(sensitivity)):
 		out.tilt_sensitivity = clampf(float(sensitivity), 0.6, 1.6)
 	return out
 
