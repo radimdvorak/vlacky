@@ -251,7 +251,8 @@ vehicle only (`driven`).
   station or depot, and slowly pulling over to the edge. Steering is compared with what the bend
   of the road itself needs, so following a curve never blinks. Once begun, a junction signal may cross
   the 12 units of grass inside the corner. Nearby junctions and buildings are cached
-  at 4 Hz and forgotten with the obstacle grid or a new `RoadNetwork.serial`. A bus terminal
+  at 4 Hz and forgotten with the obstacle grid, a new `RoadNetwork.serial` or on the way up or
+  down a bridge; roads on another level are ignored. A bus terminal
   has no side of the road and gives no signal.
 - *Sound:* `free_drive_audio.gd` (owned by `Main`) has three players on the SFX bus: engine,
   ground, one-shots. Loops are synthesised once per vehicle kind on a worker thread and

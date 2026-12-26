@@ -7,17 +7,15 @@ const RoadArt := preload("res://scripts/road_art.gd")
 const RoadCar := preload("res://scripts/road_car.gd")
 
 ## The nearby junctions and buildings are looked up this often, and at once on a
-## changed road network or a rebuilt obstacle grid.
+## changed road network, a rebuilt obstacle grid, or on the way up or down a bridge.
 const LOOK_SECONDS := 0.25
 const LOOK_AHEAD := 40.0
 ## A turn at a junction: how near it is, and how far the front wheels turn (rad).
 const JUNCTION_REACH := 95.0
 const STEER_ON := 0.28
 const STEER_OFF := 0.20
-## The junction may start a signal until the vehicle is this far past its middle ...
+## The junction may start a signal until the vehicle is this far past its middle.
 const JUNCTION_PAST := 15.0
-## ... and this near, any hard steering is a turn. Farther away it may be a bend.
-const JUNCTION_CORE := 45.0
 ## A corner may be cut this far beside the road.
 const CORNER_CUT := 12.0
 const ARM_FROM := deg_to_rad(20.0)
@@ -44,6 +42,8 @@ const CURB_STEER := 0.05
 const BEYOND_BEND := 0.12
 ## Where the bend is measured: 25 units of road ending this far ahead.
 const BEND_LOOKS := [-25.0, 5.0, 35.0]
+## How much a radian away from the vehicle's heading counts against a road (units).
+const ALONG_WEIGHT := 20.0
 ## A finished manoeuvre blinks on this long, so that nothing flickers.
 const HOLD_SECONDS := 0.35
 
@@ -52,6 +52,7 @@ var _cause: StringName = &""
 var _hold := 0.0
 var _look := 0.0
 var _serial := -1
+var _supported := false
 ## [position, directions of its roads] and positions, near the vehicle.
 var _junctions: Array = []
 var _places := PackedVector2Array()
@@ -139,10 +140,12 @@ func _cuts_corner(drive) -> bool:
 
 func _look_around(drive) -> void:
 	var network = drive.world._roads.network
-	if _look > 0.0 and _serial == network.serial: return
+	var supported: bool = drive.support != null
+	if _look > 0.0 and _serial == network.serial and _supported == supported: return
 	forget_places()
 	_look = LOOK_SECONDS
 	_serial = network.serial
+	_supported = supported
 	var at: Vector2 = drive.car.position
 	for node in network.nodes:
 		if node.ports.size() < 3 or at.distance_to(node.position) > JUNCTION_REACH + LOOK_AHEAD: continue
@@ -161,13 +164,15 @@ func _look_around(drive) -> void:
 func _at_junction(drive, way: int, steered: float) -> bool:
 	var kept := _cause == &"junction" and side == way
 	if steered < (STEER_OFF if kept else STEER_ON): return false
+	# The road itself may bend right at the junction, past the side road.
+	var bends_off := kept or _beyond_bend(drive, way) >= BEYOND_BEND
 	var car: Node2D = drive.car
 	for junction in _junctions:
 		var at: Vector2 = (junction[0] - car.position).rotated(-car.rotation)
 		var distance := at.length()
 		if distance > JUNCTION_REACH: continue
 		if kept: return true
-		if at.x < -JUNCTION_PAST or (distance > JUNCTION_CORE and _beyond_bend(drive, way) < BEYOND_BEND): continue
+		if at.x < -JUNCTION_PAST or not bends_off: continue
 		for arm in junction[1]:
 			var angle: float = angle_difference(car.rotation, arm.angle()) * way
 			if angle >= ARM_FROM and angle <= ARM_TO: return true
@@ -190,6 +195,7 @@ func _bay_side(drive) -> int:
 
 
 func _at_place(drive, way: int, steered: float) -> bool:
+	if drive.support != null: return false # The buildings stand on the ground.
 	var kept := _cause == &"place" and side == way
 	if steered < (PLACE_OFF if kept else PLACE_ON): return false
 	if not kept and _beyond_bend(drive, way) < BEYOND_BEND: return false
@@ -213,28 +219,33 @@ func _curb_side(drive, way: int, steered: float) -> int:
 	return way if _beyond_bend(drive, way) >= BEYOND_BEND else 0
 
 
-## The nearest road under the vehicle, in the direction it drives.
+## The road the vehicle follows, on its own level and in the direction it drives.
 func _find_road(drive) -> void:
 	var network = drive.world._roads.network
 	var at: Vector2 = drive.car.position
-	var bucket = network.buckets.get(Vector2i((at / network.CELL).floor()))
-	if bucket == null: return
-	var nearest := RoadArt.WIDTH
+	var reach := Vector2.ONE * RoadArt.WIDTH
+	var ahead := Vector2.from_angle(drive.car.rotation)
+	var best := INF
 	var found: Dictionary = {}
 	var middle := Vector2.ZERO
-	for id in bucket:
+	for id in network.candidates(at - reach, at + reach):
 		var segment: Dictionary = network.segments[id]
 		var closest := Geometry2D.get_closest_point_to_segment(at, segment.a, segment.b)
 		var distance := at.distance_to(closest)
-		if distance >= nearest: continue
-		nearest = distance
+		if distance >= RoadArt.WIDTH: continue
+		# At the mouth of a side road the vehicle still follows the one it runs along.
+		var fit := distance + asin(minf(1.0, absf(ahead.cross(segment.b - segment.a)) / maxf(segment.span, 0.001))) * ALONG_WEIGHT
+		if fit >= best: continue
+		# The road on a bridge overhead, or below this one, is not the vehicle's.
+		if not drive.assist._same_level(drive, segment.road, segment.start + segment.a.distance_to(closest)): continue
+		best = fit
 		found = segment
 		middle = closest
 	if found.is_empty(): return
 	_road = found.road
 	_road_offset = found.start + found.a.distance_to(middle)
 	var along: Vector2 = network.curves[_road].sample_baked_with_rotation(_road_offset).x
-	_road_direction = 1 if along.dot(Vector2.from_angle(drive.car.rotation)) >= 0.0 else -1
+	_road_direction = 1 if along.dot(ahead) >= 0.0 else -1
 	along *= _road_direction
 	_road_angle = angle_difference(along.angle(), drive.car.rotation)
 	_road_lateral = along.cross(at - middle)
@@ -243,7 +254,7 @@ func _find_road(drive) -> void:
 ## How much more the vehicle steers to `way` than its road bends, here or just
 ## ahead: a driver turns in a little before a bend and out a little after it.
 func _beyond_bend(drive, way: int) -> float:
-	if _road < 0: return INF
+	if _road < 0: return -INF # Without a road of its own there is nothing to leave.
 	var curve: Curve2D = drive.world._roads.network.curves[_road]
 	var steer: float = drive.car.steer_visual / RoadCar.MAX_STEER_VISUAL
 	var result := INF
@@ -252,5 +263,7 @@ func _beyond_bend(drive, way: int) -> float:
 		var to := clampf(_road_offset + reach * _road_direction, 0.0, curve.get_baked_length())
 		if absf(to - from) < 5.0: continue
 		var bend := angle_difference(curve.sample_baked_with_rotation(from).get_rotation(), curve.sample_baked_with_rotation(to).get_rotation())
-		result = minf(result, (steer - bend / absf(to - from) * drive.turn_radius()) * way)
+		var middle := bend / absf(to - from)
+		# The inner lane bends more tightly than the middle of the road.
+		result = minf(result, (steer - middle / maxf(0.3, 1.0 - middle * _road_lateral) * drive.turn_radius()) * way)
 	return result if is_finite(result) else steer * way

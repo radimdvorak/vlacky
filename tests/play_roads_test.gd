@@ -8637,6 +8637,8 @@ func _driving_feel_signals() -> void:
 	await _signals_at_bays()
 	await _signals_at_places()
 	await _signals_at_curb()
+	await _signals_past_a_side_road()
+	await _signals_on_their_level()
 
 
 func _signals_off_road() -> void:
@@ -8808,12 +8810,82 @@ func _signals_at_curb() -> void:
 			var seen: Array = _signals_while(drive, 240, func(i): return 0.0 if not pull or i > 24 else 0.5 * way, func(): return drive.drive_speed == 0.0)
 			drive.brake_held = false
 			_check(seen == ([way] if pull else []) and car.blinker_lit() == 0 and absf(car.position.y - 400.0) < 28.0, "Braking blinks only when pulling over, until the car stands (%d, %s: %s, %v)" % [way, pull, seen, car.position])
+	# At a border of the road grid, whichever side of it the lane is on.
+	_world._roads.replace([PackedVector2Array([Vector2(0, 384), Vector2(2000, 384)])])
+	_world._traffic.adopt_network()
+	for way in [1, -1]:
+		_place_driven(drive, Vector2(490, 384 + 13 * way), 0.0)
+		drive.drive_speed = 100.0
+		drive.brake_held = true
+		var seen: Array = _signals_while(drive, 240, func(i): return 0.5 * way if i < 24 else 0.0, func(): return drive.drive_speed == 0.0)
+		drive.brake_held = false
+		_check(seen == [way] and absf(car.position.y - 384.0) < 28.0, "Pulling over blinks across the borders of the road grid (%d: %s, %v)" % [way, seen, car.position])
+	_world._roads.replace([PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])])
+	_world._traffic.adopt_network()
 	# At full speed the same little swerve is no stop.
 	_place_driven(drive, Vector2(400, 407), 0.0)
 	drive.gas_held = true
 	_fd_steps(drive, 120)
 	var swerve: Array = _signals_while(drive, 30, func(i): return 0.3 if i < 10 else -0.3)
 	_check(swerve.is_empty(), "A swerve at speed does not blink: %s" % [swerve])
+	_world.request_free_drive_stop()
+
+
+## A tight bend with a side road leaving it outwards: staying on the bend is no turn.
+func _signals_past_a_side_road() -> void:
+	for way in [1.0, -1.0]:
+		var bend := PackedVector2Array([Vector2(0, 0)])
+		bend.append_array(_assist_arc(Vector2(400, 70), 70.0, -PI * 0.5, 0.0))
+		bend.append(Vector2(470, 500))
+		var side := PackedVector2Array([Vector2(449.5, 20.5), Vector2(800, -330)])
+		var place := Transform2D(Vector2.RIGHT, Vector2(0, way), Vector2(0, 600))
+		var car := await _assist_world([place * bend, place * side])
+		var drive = _world._free_drive
+		_check(_world._roads.network.nodes.any(func(node): return node.ports.size() == 3), "Fixture: the side road joins the bend")
+		for assisted in [false, true]:
+			_world.request_free_drive_assist(assisted)
+			for throttle in [0.25, 0.6, 1.0]:
+				_place_driven(drive, Vector2(150, 613), 0.0)
+				drive.assist.reset()
+				drive.gas_held = true
+				drive.gas_throttle = throttle
+				var most := [0.0]
+				var seen: Array = _signals_while(drive, 2000, func(_i):
+					most[0] = maxf(most[0], absf(car.steer_visual))
+					return _lane_steer(drive), func(): return absf(car.position.y - 600.0) > 300.0)
+				_check(seen.is_empty() and absf(car.position.y - 600.0) > 300.0 and most[0] > 0.28, "Passing a side road in a bend does not blink (%.0f, %.2f, assistant %s: %s, wheels to %.2f, %v)" % [way, throttle, assisted, seen, most[0], car.position])
+		_world.request_free_drive_stop()
+
+
+## Neither the road overhead nor the car park below the bridge concerns the vehicle.
+func _signals_on_their_level() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	_world._streams.replace([PackedVector2Array([Vector2(300, 360), Vector2(700, 360)])])
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)])])
+	var car := _assist_vehicle("car", 60.0)
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	_place_driven(drive, Vector2(420, 413), 0.0)
+	drive.drive_speed = 100.0
+	drive.brake_held = true
+	var seen: Array = _signals_while(drive, 40, func(_i): return 0.5)
+	_check(drive.support == null and seen.is_empty(), "Under a bridge there is no kerb to pull over to: %s" % [seen])
+	drive.brake_held = false
+	_place_driven(drive, Vector2(420, 413), 0.0)
+	_fd_steps(drive, 1)
+	car.steer_visual = 0.4
+	drive.signals._look_around(drive)
+	drive.signals._places = PackedVector2Array([car.position + Vector2(40, 40)])
+	drive.signals._find_road(drive)
+	_check(drive.signals._road < 0 and not drive.signals._at_place(drive, 1, 0.4), "The road overhead leads to no car park down here")
+	var deck = drive.obstacles.bridges.support_at(car.position)
+	drive.support = deck
+	drive._carry(car, deck)
+	drive.signals._find_road(drive)
+	_check(deck != null and drive.signals._road == 0 and not drive.signals._at_place(drive, 1, 0.4), "Up on the deck the road is found, but no car park below it")
+	drive.signals._look_around(drive)
+	_check(drive.signals._places.is_empty(), "Going up looks around again at once")
 	_world.request_free_drive_stop()
 
 
