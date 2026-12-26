@@ -8,7 +8,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Do autobusu, který řídíš, nastoupí i postavičky, které jen tak stojí u zastávky, třeba když je ve světě jediná. Vystoupí zase u jiné zastávky. Dveře jdou otevřít i při pomalém dojíždění a po přidání plynu se samy zavřou, jakmile všichni dojdou.
 - S náklaďákem si teď u skladu naložíš i vyložíš bedýnky sám: stačí u rampy chvilku stát, nebo ťuknout na nové tlačítko s bedýnkou nad brzdou. Dalším ťuknutím jedou bedýnky opačným směrem. Když odjedeš dřív, rozjetá bedýnka se vrátí na své místo.
 - Při řízení si můžeš nahoře zapnout Asistenta řízení. Jemně pomáhá držet pruh a projet zatáčku, zpomalí před překážkou, závorami, červenou, přechodem i autem vpředu a přibrzdí u zastávky nebo skladu. Plyn držíš pořád ty a stačí víc zatočit, aby tě nechal jet, kam chceš.
-- Řízení je teď živější: přední kola se natáčejí podle volantu, vozidlo se v zatáčce jemně nakloní a při odbočování samo bliká. Tiše vrní motor, jinak zní silnice, tráva, sníh i prkna mostu a mimo asfalt se za koly dělají obláčky prachu nebo sněhu. Autobus a náklaďák mají vlastní houkačku a náklaďák při couvání tiše cinká.
+- Řízení je teď živější: přední kola se natáčejí podle volantu, vozidlo se v zatáčce jemně nakloní a na silnici samo bliká, když odbočuje na křižovatce, jede k zastávce nebo skladu, zahýbá na parkoviště či k čerpací stanici nebo zastavuje u krajnice. Tiše vrní motor, jinak zní silnice, tráva, sníh i prkna mostu a mimo asfalt se za koly dělají obláčky prachu nebo sněhu. Autobus a náklaďák mají vlastní houkačku a náklaďák při couvání tiše cinká.
 
 ## [0.51.0] – 2026-12-26
 

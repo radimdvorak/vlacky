@@ -8608,30 +8608,110 @@ func _driving_feel_grounds() -> void:
 	_world.request_free_drive_stop()
 
 
-## The blinker follows the wheels only when rolling forward, and at a junction the
-## assistant's choice.
+## Every step's blinker while `steer` (step -> steering) drives, as the sides seen in
+## turn without repeats; 0 is left out only at the start and the end.
+func _signals_while(drive, steps: int, steer: Callable, done := Callable()) -> Array:
+	var seen: Array = []
+	for i in steps:
+		drive.steer_input = steer.call(i)
+		drive.step(1.0 / 60.0)
+		var lit: int = drive.car.blinker_lit()
+		if (seen.is_empty() and lit != 0) or (not seen.is_empty() and seen[-1] != lit): seen.append(lit)
+		if done.is_valid() and done.call(): break
+	if not seen.is_empty() and seen[-1] == 0: seen.pop_back()
+	return seen
+
+
+## A driver who keeps to the lane of road 0, `right` of its middle.
+func _lane_steer(drive, right := 13.0) -> float:
+	var curve: Curve2D = _world._roads.network.curves[0]
+	var at := curve.sample_baked_with_rotation(minf(curve.get_closest_offset(drive.car.position) + 34.0, curve.get_baked_length()))
+	return clampf(angle_difference(drive.car.rotation, (at.origin + at.y * signf(at.x.cross(at.y)) * right - drive.car.position).angle()) * 2.2, -1.0, 1.0)
+
+
+## The blinker belongs to the road and its manoeuvres (free_drive_signals.gd).
 func _driving_feel_signals() -> void:
+	await _signals_off_road()
+	await _signals_in_bends()
+	await _signals_at_junctions()
+	await _signals_at_bays()
+	await _signals_at_places()
+	await _signals_at_curb()
+
+
+func _signals_off_road() -> void:
+	var track := PackedVector2Array([Vector2(100, 700), Vector2(1500, 700)])
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 100), Vector2(1500, 100)]), track])
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	_world._roads.set_forest([track])
+	for x in range(2, 10): _world._landscape.cells[Vector2i((Vector2(x * 100, 500) / _world._landscape.CELL).floor())] = "field"
+	for spot in [Vector2(300, 300), Vector2(300, 500), Vector2(300, 700)]:
+		for way in [1.0, -1.0]:
+			_place_driven(drive, spot, 0.0)
+			drive.gas_held = true
+			var grounds := {}
+			var seen: Array = _signals_while(drive, 60, func(i):
+				if i > 1: grounds[car.surface_kind] = true
+				return way if i > 20 else 0.0)
+			_check(seen.is_empty() and car.steer_visual * way > 0.4 and not grounds.has(&"asphalt"), "Off the road hard steering does not blink (%v, %s: %s)" % [spot, grounds.keys(), seen])
+	_world.request_free_drive_stop()
+
+
+func _signals_in_bends() -> void:
+	for radius in [70.0, 130.0]:
+		# A bend to the right and one to the left, with straights between them.
+		var bend := PackedVector2Array([Vector2(0, 300)])
+		bend.append_array(_assist_arc(Vector2(400, 300 + radius), radius, -PI * 0.5, 0.0))
+		bend.append_array(_assist_arc(Vector2(400 + radius * 2.0, 420 + radius), radius, PI, PI * 0.5))
+		bend.append(Vector2(1300, 420 + radius * 2.0))
+		for kind in ["car", "bus"]:
+			var car := await _assist_world([bend], kind)
+			var drive = _world._free_drive
+			for assisted in [false, true]:
+				_world.request_free_drive_assist(assisted)
+				for throttle in [0.25, 0.6]:
+					_place_driven(drive, Vector2(120, 313), 0.0)
+					drive.assist.reset()
+					drive.gas_held = true
+					drive.gas_throttle = throttle
+					var most := [0.0]
+					var seen: Array = _signals_while(drive, 3000, func(_i):
+						most[0] = maxf(most[0], absf(car.steer_visual))
+						return _lane_steer(drive), func(): return car.position.x > 1000.0)
+					_check(seen.is_empty() and car.position.x > 1000.0 and most[0] > 0.1, "Following a bend does not blink (%s, radius %.0f, %.2f, assistant %s: %s, wheels to %.2f, %v)" % [kind, radius, throttle, assisted, seen, most[0], car.position])
+			_world.request_free_drive_stop()
+
+
+func _signals_at_junctions() -> void:
 	var cross := [PackedVector2Array([Vector2(0, 600), Vector2(1200, 600)]), PackedVector2Array([Vector2(600, 0), Vector2(600, 1200)])]
 	var car := await _assist_world(cross)
 	var drive = _world._free_drive
 	_world.request_free_drive_assist(false)
-	for side in [1, -1]:
-		_place_driven(drive, Vector2(200, 900), 0.0)
+	for way in [0, 1, -1]:
+		_place_driven(drive, Vector2(300, 613), 0.0)
 		drive.gas_held = true
-		drive.steer_input = 0.3 * side
-		_fd_steps(drive, 40)
-		_check(car.blinker_lit() == 0, "A gentle curve does not blink (%d)" % side)
-		drive.steer_input = side
-		_fd_steps(drive, 40)
-		_check(car.blinker_lit() == side, "Full lock blinks to its side (%d)" % side)
-		drive.steer_input = 0.0
-		_fd_steps(drive, 40)
-		_check(car.blinker_lit() == 0, "Straight again, the blinker goes out (%d)" % side)
+		drive.gas_throttle = 0.4
+		var turn_at := 545.0 if way > 0 else 570.0
+		var seen: Array = _signals_while(drive, 700, func(_i):
+			if way == 0 or car.position.x < turn_at: return 0.0
+			return clampf((way * PI * 0.5 - car.rotation) * 2.0, -1.0, 1.0), func(): return car.position.distance_to(Vector2(600, 600)) > 330.0 and car.position.x > 300.0 and (way == 0) == (car.position.x > 900.0))
+		_check(seen == ([] if way == 0 else [way]), "Turning by hand at a junction blinks to that side only, once (%d: %s, %v)" % [way, seen, car.position])
+	# Turning off the road onto the grass beside a junction ends the signal at once.
+	_place_driven(drive, Vector2(480, 613), 0.0)
+	drive.gas_held = true
+	var on_grass := [0]
+	_signals_while(drive, 120, func(i):
+		if car.position.y > 640.0 and car.blinker_lit() != 0: on_grass[0] += 1
+		return 1.0 if i > 5 else 0.0)
+	_check(car.position.y > 650.0 and on_grass[0] == 0, "On the grass beside a junction it stops (%d, %v)" % [on_grass[0], car.position])
 	drive.gas_held = false
 	drive.brake_held = true
+	_fd_steps(drive, 200)
+	_place_driven(drive, Vector2(560, 613), 0.0)
 	drive.steer_input = 1.0
-	_fd_steps(drive, 300)
-	_check(drive.drive_speed <= 0.0 and car.blinker_lit() == 0, "Standing or backing does not blink")
+	_fd_steps(drive, 30)
+	_check(car.steer_visual > 0.4 and car.blinker_lit() == 0, "Standing at a junction does not blink")
 	drive.brake_held = false
 	drive.steer_input = 0.0
 	_fd_steps(drive, 60)
@@ -8641,16 +8721,99 @@ func _driving_feel_signals() -> void:
 		drive.assist.reset()
 		drive.gas_held = true
 		drive.gas_throttle = 0.6
-		var sides := {}
-		var late := 0
-		for i in 700:
-			drive.steer_input = lean if car.position.x > 510 and absf(car.rotation) < 1.2 else 0.0
-			drive.step(1.0 / 60.0)
-			if car.blinker_lit() != 0: sides[car.blinker_lit()] = true
-			if car.position.distance_to(Vector2(600, 600)) > 330 and i > 100:
-				late = car.blinker_lit()
-				break
-		_check(sides.keys() == ([] if lean == 0.0 else [int(signf(lean))]) and late == 0, "The assistant blinks only for a turn at the junction, and stops behind it (%.1f: %s, %d)" % [lean, sides.keys(), late])
+		var seen: Array = _signals_while(drive, 700, func(_i): return lean if car.position.x > 510 and absf(car.rotation) < 1.2 else 0.0, func(): return car.position.distance_to(Vector2(600, 600)) > 330.0 and car.position.x > 310.0)
+		_check(seen == ([] if lean == 0.0 else [int(signf(lean))]) and car.blinker_lit() == 0, "The assistant blinks once for its turn at the junction, and stops behind it (%.1f: %s)" % [lean, seen])
+	# The remembered junctions follow the roads.
+	_world.request_free_drive_assist(false)
+	_place_driven(drive, Vector2(560, 613), 0.0)
+	drive.steer_input = 1.0
+	drive.gas_held = true
+	_fd_steps(drive, 20)
+	_check(not drive.signals._junctions.is_empty(), "Fixture: a junction is remembered")
+	drive.obstacles.ready = false
+	drive.ensure_obstacles(true)
+	_check(drive.signals._junctions.is_empty(), "A rebuilt grid forgets it")
+	_world.request_free_drive_stop()
+
+
+func _signals_at_bays() -> void:
+	var road := [PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])]
+	for kind in ["bus", Main.RoadKind.TRUCK]:
+		var car := await _assist_world(road, kind, 100.0)
+		_world.request_free_drive_assist(false)
+		var drive = _world._free_drive
+		if kind == "bus": _placed_stop(Vector2(800, 450))
+		else: _stocked_ramp(Vector2(800, 450))
+		drive.invalidate_obstacles()
+		for way in ([1] if kind == "bus" else [1, -1]):
+			_place_driven(drive, Vector2(800 - 400 * way, 400 + 13 * way), 0.0 if way > 0 else PI)
+			drive.gas_held = true
+			drive.gas_throttle = 0.6
+			var stopped := [false]
+			var from := [0.0]
+			var seen: Array = _signals_while(drive, 900, func(_i):
+				if from[0] == 0.0 and car.blinker_lit() != 0: from[0] = (800.0 - car.position.x) * way
+				if (car.position.x - 800.0) * way > -30.0:
+					drive.gas_held = false
+					drive.brake_held = true
+				if drive.drive_speed == 0.0 and drive.brake_held: stopped[0] = true
+				return 0.0, func(): return stopped[0])
+			_check(seen == [way] and from[0] > 80.0 and car.blinker_lit() == 0 and drive.active_bay_ready, "A %s signals towards its bay until it stands there (%d: %s from %.0f at %v)" % [kind, way, seen, from[0], car.position])
+			drive.brake_held = false
+			drive.gas_held = true
+			seen = _signals_while(drive, 200, func(_i): return 0.0)
+			_check(seen.is_empty(), "Leaving the bay it does not signal an arrival (%s, %s)" % [kind, seen])
+		# Passing without a stop.
+		_place_driven(drive, Vector2(500, 413), 0.0)
+		var last := [0.0]
+		var passed: Array = _signals_while(drive, 600, func(_i):
+			if car.blinker_lit() != 0: last[0] = car.position.x
+			return 0.0, func(): return car.position.x > 1100.0)
+		_check(passed == [1] and last[0] < 860.0, "Past the bay the blinker goes out (%s, %.0f)" % [kind, last[0]])
+		_world.request_free_drive_stop()
+
+
+func _signals_at_places() -> void:
+	for lot in [Main.ParkingLot, Main.FuelStation]:
+		var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])])
+		_world.request_free_drive_assist(false)
+		var drive = _world._free_drive
+		var place: Node2D = lot.new()
+		place.world = _world
+		_world.add_child(place)
+		_check(place.place_near(Vector2(800, 450)), "Fixture places a %s" % place.kind)
+		_world._features.append(place)
+		drive.invalidate_obstacles()
+		for way in [1, 0, -1]:
+			_place_driven(drive, Vector2(500, 413), 0.0)
+			drive.gas_held = true
+			drive.gas_throttle = 0.8
+			var seen: Array = _signals_while(drive, 400, func(_i): return 0.5 * way if car.position.x > 720.0 else 0.0, func(): return car.position.x > 1000.0 or absf(car.position.y - 400.0) > 30.0)
+			_check(seen == ([1] if way == 1 else []), "Only turning in to a %s blinks (%d: %s, %v)" % [place.kind, way, seen, car.position])
+		_world.request_free_drive_stop()
+
+
+func _signals_at_curb() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(0, 400), Vector2(2000, 400)])])
+	_world.request_free_drive_assist(false)
+	var drive = _world._free_drive
+	for way in [1, -1]:
+		for pull in [true, false]:
+			_place_driven(drive, Vector2(400, 400 + 13 * way), 0.0)
+			drive.gas_held = true
+			drive.gas_throttle = 1.0
+			_fd_steps(drive, 60)
+			drive.gas_held = false
+			drive.brake_held = true
+			var seen: Array = _signals_while(drive, 240, func(i): return 0.0 if not pull or i > 24 else 0.5 * way, func(): return drive.drive_speed == 0.0)
+			drive.brake_held = false
+			_check(seen == ([way] if pull else []) and car.blinker_lit() == 0 and absf(car.position.y - 400.0) < 28.0, "Braking blinks only when pulling over, until the car stands (%d, %s: %s, %v)" % [way, pull, seen, car.position])
+	# At full speed the same little swerve is no stop.
+	_place_driven(drive, Vector2(400, 407), 0.0)
+	drive.gas_held = true
+	_fd_steps(drive, 120)
+	var swerve: Array = _signals_while(drive, 30, func(i): return 0.3 if i < 10 else -0.3)
+	_check(swerve.is_empty(), "A swerve at speed does not blink: %s" % [swerve])
 	_world.request_free_drive_stop()
 
 

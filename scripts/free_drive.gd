@@ -14,6 +14,7 @@ const Obstacles := preload("res://scripts/free_drive_obstacles.gd")
 const Bridges := preload("res://scripts/free_drive_bridges.gd")
 const Crossings := preload("res://scripts/free_drive_crossings.gd")
 const Assist := preload("res://scripts/free_drive_assist.gd")
+const Signals := preload("res://scripts/free_drive_signals.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const Landscape := preload("res://scripts/landscape.gd")
@@ -65,11 +66,8 @@ const CARGO_LEAVE_DISTANCE := 80.0
 const TERMINAL_BAY := Vector2(210.0, 0.0)
 ## A rejoin lane this far above or below the car is another level.
 const LEVEL_REACH := 0.3
-## Driving feel (Stage E). The front wheels follow the steering at this rate (1/s);
-## from SIGNAL_ON radians the blinker joins in, until they are nearly straight again.
+## Driving feel (Stage E). The front wheels follow the steering at this rate (1/s).
 const STEER_FOLLOW := 11.0
-const SIGNAL_ON := 0.28
-const SIGNAL_OFF := 0.20
 ## The body on its springs: how far it squats, dives and leans, and how the springs answer.
 const SQUAT := deg_to_rad(2.2)
 const DIVE := deg_to_rad(3.2)
@@ -85,6 +83,7 @@ const BOB := 0.009
 const HOP_KICK := 0.22
 const BOUNCE_LOW := -0.005
 const BOUNCE_HIGH := 0.02
+const ROADS := [&"asphalt", &"bridge", &"crossing"]
 const WAVY := [&"meadow", &"field"]
 const SNOWED_UNDER := [&"meadow", &"field", &"forest"]
 ## Rails this near are the ones to look at until the next look around.
@@ -161,6 +160,7 @@ var _rails_near: Array = []
 var _rails_left := 0.0
 var _shown_step := 0
 var _shown_blinker := 0
+var signals := Signals.new()
 ## The optional Driving Assistant (a device preference, set by Main). While it is
 ## off, `assist` is never asked and driving is exactly the manual one.
 var assist := Assist.new()
@@ -446,6 +446,7 @@ func _reset_feel() -> void:
 	_rails_left = 0.0
 	_shown_step = 0
 	_shown_blinker = 0
+	signals.reset()
 	if is_instance_valid(car): car.clear_feel()
 
 
@@ -481,22 +482,17 @@ func _step_feel(delta: float, moved: float) -> void:
 	if share == 0.0 and _bob < 0.001: _bob = 0.0
 	var wave := 0.5 + 0.32 * sin(_travelled * 0.13) + 0.18 * sin(_travelled * 0.31 + 1.3)
 	car.susp_bounce = clampf(_hop + _bob * wave * BOB, BOUNCE_LOW, BOUNCE_HIGH)
-	_step_signal()
+	car.signal_side = signals.update(self, delta)
 	if car.steer_step() != _shown_step or car.blinker_lit() != _shown_blinker:
 		_shown_step = car.steer_step()
 		_shown_blinker = car.blinker_lit()
 		car.refresh_visual()
 
 
-## Rolling forward the blinker shows where the front wheels, or the assistant at a
-## junction, are turning to.
-func _step_signal() -> void:
-	if drive_speed <= STOPPED_EPSILON:
-		car.signal_side = 0
-		return
-	var side := 1 if car.steer_visual > 0.0 else -1
-	if absf(car.steer_visual) >= (SIGNAL_OFF if car.signal_side == side else SIGNAL_ON): car.signal_side = side
-	else: car.signal_side = assist.turn_side if assist_enabled else 0
+## Whether the vehicle rolls on a road: asphalt, a bridge or a level crossing, but no
+## forest track.
+func on_road() -> bool:
+	return _ground in ROADS and (_on_asphalt or support != null)
 
 
 ## A damped spring towards `target` in short steps, stable for the longest frame.
@@ -714,6 +710,7 @@ func ensure_obstacles(confirmed := false) -> void:
 	# The rails kept from the last look around belong to the old grid.
 	_rails_near.clear()
 	_rails_left = 0.0
+	signals.forget_places()
 	if not active or car == null or not is_instance_valid(car) or support == null: return
 	# The bridge may have changed or gone under the car.
 	var deck := obstacles.bridges.support_at(car.position, support.height)

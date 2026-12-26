@@ -351,7 +351,7 @@ func doors_open() -> bool:
 
 ## Side whose blinker is lit at this moment (-1 left, 1 right, 0 none). Blinks
 ## only while the car is held at a junction and will turn there; in Free Drive
-## while it turns (see `FreeDrive._step_signal`).
+## where a driver would signal (see `free_drive_signals.gd`).
 func blinker_lit() -> int:
 	if signal_side == 0: return 0
 	if not free_drive and (not junction_held or parked_lot != null or stopped): return 0

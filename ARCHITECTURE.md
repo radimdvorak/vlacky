@@ -244,8 +244,15 @@ vehicle only (`driven`).
   `pose_frame`, which knows nothing of it, so the horizon stays still in Chase and Cab.
 - *Puffs:* one pooled `MultiMesh` of at most eight opaque shapes without a shadow, hidden
   whenever none is in the air; not raised on asphalt, a deck or rails, when slow, or at LOD 2.
-- *Blinkers:* the wheels past 0.28 rad when rolling forward, or `FreeDriveAssist.turn_side`
-  at a junction, through the ordinary `RoadCar.blinker_lit`.
+- *Blinkers:* `free_drive_signals.gd` (`FreeDrive.signals`) decides `signal_side`, shown by the
+  ordinary `RoadCar.blinker_lit`. Only rolling forward on asphalt, a bridge or a crossing counts:
+  a turn at a junction with a road on that side (or `FreeDriveAssist.turn_side`), a stop or ramp
+  ahead beside the road (until the vehicle has stood there), turning in to a car park, fuel
+  station or depot, and slowly pulling over to the edge. Steering is compared with what the bend
+  of the road itself needs, so following a curve never blinks. Once begun, a junction signal may cross
+  the 12 units of grass inside the corner. Nearby junctions and buildings are cached
+  at 4 Hz and forgotten with the obstacle grid or a new `RoadNetwork.serial`. A bus terminal
+  has no side of the road and gives no signal.
 - *Sound:* `free_drive_audio.gd` (owned by `Main`) has three players on the SFX bus: engine,
   ground, one-shots. Loops are synthesised once per vehicle kind on a worker thread and
   shared. Pause, background, muted effects and the end of the drive are silence.
