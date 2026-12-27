@@ -115,7 +115,7 @@ var _driving_hud
 ## "Choose the Way" exit arrows for the followed road vehicle (cab and
 ## chase), polled at most 10x/s while eligible. The offer/request
 ## providers are injectable for tests and captures; by default both go
-## through the one Main facade guard in `_query_vehicle_way`.
+## through Main's facade in `_query_vehicle_way`.
 var _way_arrows
 var _way_clock := 0.0
 var way_offer_provider: Callable
@@ -1623,26 +1623,19 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 
 
 ## The one place that talks to Main's way facade: an injected provider
-## (tests, captures) wins, otherwise `vehicle_way` /
-## `request_vehicle_way` behind `has_method` until stage 1 lands; the
-## guard is removed at integration. Empty/false for anything but a
-## live AI road vehicle is the facade's own contract.
+## (tests, captures) wins. Empty/false for anything but a live AI road
+## vehicle is the facade's own contract.
 func _query_vehicle_way(vehicle_id: int) -> Dictionary:
 	if way_offer_provider.is_valid():
 		var offered = way_offer_provider.call(vehicle_id)
 		return offered if offered is Dictionary else {}
-	if world != null and world.has_method("vehicle_way"):
-		var offered: Dictionary = world.vehicle_way(vehicle_id)
-		return offered
-	return {}
+	return world.vehicle_way(vehicle_id)
 
 
 func _request_vehicle_way(vehicle_id: int, node: int, exit_key: int) -> bool:
 	if way_request_provider.is_valid():
 		return bool(way_request_provider.call(vehicle_id, node, exit_key))
-	if world != null and world.has_method("request_vehicle_way"):
-		return bool(world.request_vehicle_way(vehicle_id, node, exit_key))
-	return false
+	return world.request_vehicle_way(vehicle_id, node, exit_key)
 
 
 ## Arrows show only in the cab/chase view on a followed road vehicle:
