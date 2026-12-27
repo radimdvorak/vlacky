@@ -1241,6 +1241,8 @@ static func level(camera: Camera3D, logical_height: float, center: Vector3, exte
 ## walk-animation slot selection) run once per pass, not per figure.
 func update(logical_height: float, force := false) -> void:
 	_update_pass(logical_height, force)
+	if view != null and view.get("field_crops") != null:
+		view.field_crops.update_lod(view.camera.global_position, force)
 	if view != null and view.has_method("on_character_lod_pass_finished"):
 		view.on_character_lod_pass_finished()
 

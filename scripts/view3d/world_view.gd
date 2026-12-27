@@ -106,6 +106,9 @@ var _payload_owners: Dictionary = {}
 var _cab_subject := 0
 const Scenery := preload("res://scripts/view3d/scenery.gd")
 var scenery := Scenery.new()
+const FieldCrops := preload("res://scripts/view3d/field_crops.gd")
+## Crops of the fields; a driven vehicle presses them down. Live state outside `signature()`.
+var field_crops := FieldCrops.new()
 const GroundShadows := preload("res://scripts/view3d/ground_shadows.gd")
 var ground_shadows := GroundShadows.new()
 var painted_shadows := false
@@ -637,6 +640,7 @@ func wobble_snowman(node: Node3D) -> void:
 ## Occupied house chimneys come from Christmas mode (`all_seasons` for benchmarks);
 ## locomotives puff year-round when a styled smoke variant is active.
 func update_live(delta: float, paused: bool) -> void:
+	field_crops.step(0.0 if paused else delta)
 	_smoke_chimneys.clear()
 	_smoke_locomotives.clear()
 	if source != null:
@@ -750,6 +754,7 @@ func rebuild(state: State, cold := false) -> void:
 	for child in static_root.get_children():
 		static_root.remove_child(child)
 		child.queue_free()
+	field_crops.begin(self)
 	_switches.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
