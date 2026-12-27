@@ -1,7 +1,7 @@
 # Choose the Way I – picking the exit of a vehicle that drives itself
 
 Status: implemented and reviewed on `feature/choose-the-way`; the fan layout was chosen by the user on 2026-12-27; measured on Galaxy Tab A7 and Moto G73; open: trying it with the child. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
-The breathing intention, the later appearance and the gap between junctions (approved by the user) were added on top of `bd854b18`; they are not yet reviewed, tried with the child or measured on devices (section 8).
+The breathing intention, the later appearance and the gap between junctions (approved by the user) were added on top of `bd854b18`; they are reviewed, but not yet tried with the child or measured on devices (section 8).
 Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
 
 ## 1. What and why
@@ -48,7 +48,12 @@ lights and every gate are then judged again for the new turn. The time it has al
 plan made for this node, else the wish, else the seeded draw); at a junction behind nodes with a single way on, the wish,
 else the draw `_plan` will make there. `car.choice` moves on at the start of every turn, single-exit nodes included, so the
 forecast advances it once per node still to be passed (`_next_choice`) and draws over `_exit_ports` in its own order
-(`_drawn_port`, shared with `_plan` and `_exit_arm`). Reading it changes no traffic state.
+(`_drawn_port`, shared with `_plan` and `_exit_arm`). Reading the offer changes one thing only: `way_ahead` drops a wish
+whose exit is no longer on offer at its junction.
+
+A waiting vehicle may already be committed (by `_free_exit`) into a stub that is not on offer, at a node with a single
+way on before the junction. `way_ahead` then answers `{}`; the wish is kept, since `_way_still_ahead` still sees that
+junction as the next one.
 
 **When the wish ends:** the turn at its node finished (or a crossing forced another exit); the network was adopted again
 (edge and node ids are renumbered); the vehicle turned round, was picked up, parked, restored by Undo or taken over by
@@ -93,8 +98,9 @@ A new self-contained `scripts/view3d/way_arrows.gd` (`Control`), owned and laid 
   is locked with nothing chosen it stays steady (0.65) and that plate does not step back.
 - After the arrows of a junction, those of the next one wait until nothing has shown for about 0.8 s (after the 0.3 s
   fade-out), so that they read as a new offer. The wait ends once the junction is `seconds` <= 2.5 away. No wait when
-  following starts, after a change of vehicle or view, a pause, a picker or `hide_now`, or when the same junction and
-  approach returns. Nothing is hittable during it.
+  following starts, after a change of vehicle or view, a pause, a picker or `hide_now`, a successful U-turn by hand, or
+  when the same junction and approach returns. A cab/chase switch keeps arrows on offer and ends a pending gap. Nothing
+  is hittable during it.
 - The timing and glow constants are together at the top of `way_arrows.gd`.
 - Press on an arrow is claimed by its pointer, so the camera never turns under it; outside the arrows nothing is claimed.
 - Redraw only when the offer, choice or theme changes. Breathing changes only the opacity and scale of a `Node2D` halo
@@ -155,5 +161,7 @@ wish); nine or more exits on a very low window may overlap.
   and truck); it fails when the choice state is not advanced for the joints.
 - Cost on the PC (headless, mean per call): `way_ahead` 6-16 us before, 22-32 us after (10 queries a second);
   `way_arrows._process` 0.3-0.4 us idle before, 2.4-3.0 us while an arrow breathes.
-- Not done: independent review, Android devices, trying it with the child.
+- Independent review: approve with fixes (committed stub plan, theme after an empty poll, the gap across a cab/chase
+  switch and a U-turn, wording); all fixed with tests.
+- Not done: Android devices, trying it with the child.
 - A road edit renumbers the junctions, so the first arrows after it may wait out the gap once.

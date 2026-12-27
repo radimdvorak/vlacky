@@ -1465,6 +1465,8 @@ func apply_chase() -> void:
 	view.set_cab_subject(subject_id if _cab_from_inside() else 0)
 	reset_look()
 	_snap = true
+	# Arrows on offer stay through the switch; a pending gap or a passed junction does not.
+	if _way_arrows != null and _way_arrows.offer.is_empty(): _way_arrows.hide_now()
 	_refresh_cab_picker()
 	_resize()
 
@@ -1596,7 +1598,10 @@ func _change_speed(direction: int) -> void:
 
 func _turn_vehicle() -> void:
 	if mode != CAB or preparing or _subject_is_figure(): return
-	world.request_vehicle_turn(subject_id)
+	# Turned round, what lies ahead is no follow-up to the junction shown before: no gap.
+	if world.request_vehicle_turn(subject_id) and _way_arrows != null:
+		_way_arrows.hide_now()
+		refresh_way_arrows()
 	_refresh_cab_picker()
 
 

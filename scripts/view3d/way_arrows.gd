@@ -75,6 +75,8 @@ var _hud_bottom_top := 0.0
 var _blocked: Array = []
 var _plate_size := TARGET_SIZE
 var _centres: Array = []
+## Theme the plates are drawn in: set only when an offer is applied to them, so an empty or
+## held poll in another theme cannot leave them in the old colours.
 var dark := false
 ## Node, incoming lane and exit key remembered at press time: a
 ## press survives distance/chosen changes at its junction, but is
@@ -110,7 +112,6 @@ func _process(delta: float) -> void:
 ## (GAP_SECONDS), unless its `seconds` leave no time for that.
 func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 	if new_offer.is_empty() or not new_offer.has("exits"):
-		dark = dark_theme
 		_clear_offer()
 		return
 	var exits: Array = []
@@ -118,7 +119,6 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		if entry is Dictionary and entry.has("exit") and entry.has("angle"):
 			exits.append(entry)
 	if exits.size() < 2:
-		dark = dark_theme
 		_clear_offer()
 		return
 	exits = exits.duplicate()

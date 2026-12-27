@@ -850,6 +850,55 @@ func _way_gap_checks(view: ViewMode, car_id: int, bus_id: int) -> void:
 		if not (remembered and arrows.visible and int(arrows.offer.get("node", -1)) == 41): forgot.append(how)
 	_check(forgot.is_empty(), "No gap follows hide_now, a pause, the picker, another vehicle or another view (failed: %s)" % str(forgot))
 	view.set_mode(ViewMode.CAB, car_id)
+	var chase: bool = _world.chase_camera
+	# A cab/chase switch keeps the arrows on offer as they are...
+	arrows.hide_now()
+	_way_show(view, _way_next(50, 22, 4.0))
+	_way_run(view, 0.4)
+	view.toggle_chase()
+	_check(_world.chase_camera != chase and arrows.visible and arrows.appear == 1.0 and int(arrows.offer.get("node", -1)) == 50, "A cab/chase switch keeps the way arrows on offer")
+	# ...but neither a pending gap nor a passed junction survives it.
+	var next_after_switch := _way_next(51, 22, 4.0)
+	_way_show(view, next_after_switch)
+	var pending: bool = arrows.offer.is_empty() and arrows.visible
+	view.toggle_chase()
+	_way_show(view, next_after_switch)
+	_check(pending and arrows.visible and int(arrows.offer.get("node", -1)) == 51, "A cab/chase switch ends a pending gap between way arrows")
+	_way_run(view, 0.4)
+	_way_show(view, {})
+	_way_run(view, 0.4)
+	view.toggle_chase()
+	_way_show(view, _way_next(52, 22, 4.0))
+	_check(arrows.visible and int(arrows.offer.get("node", -1)) == 52, "A cab/chase switch forgets the junction passed")
+	if _world.chase_camera != chase: view.toggle_chase()
+	# A U-turn made by hand forgets the junction and reads the new offer at once; a refused
+	# one changes nothing.
+	_way_run(view, 0.4)
+	var car = _world._cars.filter(func(other): return other.get_instance_id() == car_id)[0]
+	var heading: int = car.direction
+	_way_state["offer"] = _way_next(53, 22, 4.0)
+	view._turn_button.pressed.emit()
+	_check(car.direction == -heading and arrows.visible and int(arrows.offer.get("node", -1)) == 53, "A U-turn by hand shows the way arrows of the road ahead with no gap")
+	_way_run(view, 0.4)
+	_way_state["offer"] = _way_next(54, 22, 4.0)
+	view.refresh_way_arrows()
+	car.turn = {"distance": 0.0}
+	view._turn_button.pressed.emit()
+	car.turn = {}
+	view.refresh_way_arrows()
+	_check(car.direction == -heading and arrows.offer.is_empty(), "A refused U-turn leaves the gap between way arrows running")
+	# A theme change while nothing is applied (an empty or a held poll) still repaints the
+	# plates and their glow when the same offer returns.
+	for between in ["empty", "gap"]:
+		arrows.hide_now()
+		var same := _way_next(60, 22, 4.0)
+		arrows.set_offer(same, false)
+		_way_run(view, 0.4)
+		arrows.set_offer({} if between == "empty" else _way_next(61, 22, 4.0), true)
+		var held_back: bool = arrows.offer.is_empty()
+		arrows.set_offer(same, true)
+		var painted: bool = arrows._plates.slice(0, 3).all(func(plate): return plate.dark and plate.halo.dark)
+		_check(held_back and painted, "Way arrows returning after a theme change in an %s poll take the new colours" % between)
 	arrows.hide_now()
 	arrows.set_process(true)
 
