@@ -1853,10 +1853,12 @@ func _wrapped_tracks() -> void:
 	var looks := 0
 	for i in 15000:
 		tracks.drive(Vector2(i % 5000 * 6.0, 100.0 + i / 5000 * 100.0), Vector2.RIGHT, tracks.MEADOW, false)
-		if i % 7 != 0: continue
+		# For a while nothing is looked at, longer than one chunk; the first look must be right.
+		var back := i % 5000 == 4200
+		if i % 5000 >= 3000 and i % 5000 < 4200 or i % 7 != 0 and not back: continue
 		map.sync("summer")
 		ribbon.sync(tracks, "summer")
-		if tracks.next < tracks.CAPACITY - 40 or i % 91 != 0: continue
+		if tracks.next < tracks.CAPACITY - 40 or i % 91 != 0 and not back: continue
 		looks += 1
 		var joined := 0
 		for serial in range(tracks.first, tracks.next):
@@ -1872,6 +1874,23 @@ func _wrapped_tracks() -> void:
 	_check(tracks.first > tracks.CAPACITY and looks > 60 and wrong == [0, 0], "Past the cap map and 3D draw the living samples and no others (%d looks: %s)" % [looks, wrong])
 	map.queue_free()
 	ribbon.queue_free()
+	# Two drives in one part of the map; the older one goes while nobody looks.
+	tracks = preload("res://scripts/drive_tracks.gd").new()
+	map = MapProbe.new()
+	map.tracks = tracks
+	root.add_child(map)
+	var counts: Array = []
+	for y in [100.0, 200.0]:
+		for i in 40: tracks.drive(Vector2(i * 6.0, y), Vector2.RIGHT, tracks.MEADOW, false)
+		tracks.lift()
+		map.sync("summer")
+		counts.append(map.drawn[0][0].size() / 8)
+		tracks.step(110.0, "", -1)
+	tracks.step(20.0, "", -1)
+	map.sync("summer")
+	var alive := range(tracks.first, tracks.next).filter(func(serial): return tracks.joined(serial)).size()
+	_check(tracks.next < map.PART and alive > 10 and counts[1] == counts[0] + alive and map.drawn[0][0].size() / 8 == alive, "A trail that expired unseen is gone from the map beside a living one (%s, %d)" % [counts, alive])
+	map.queue_free()
 
 
 ## A season changed during the first build in slices: the 3D view still ends up whole.

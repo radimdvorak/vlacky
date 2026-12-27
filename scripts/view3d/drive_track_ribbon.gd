@@ -18,8 +18,6 @@ const CORNERS := 8
 const QUAD := [0, 2, 1, 1, 2, 3]
 ## Above the highest wash of the meadow (-0.003), below the lowest bank (-0.001).
 const HEIGHT := -0.002
-## At most this many samples are taken over in one frame.
-const BATCH := 256
 const FADE_STEP := 0.5
 ## While nothing fades the number still follows, for what faded away unseen on the map.
 const IDLE_STEP := 30.0
@@ -63,12 +61,12 @@ func sync(tracks: Tracks, season: String) -> void:
 		_faded_at = -INF
 	_shown = true
 	_written_to = maxi(_written_to, tracks.first)
-	var end := mini(_written_to + BATCH, tracks.next)
-	if _written_to < end:
-		while _written_to < end: _written_to = _write(tracks, _written_to, mini(end, (_written_to / CHUNK + 1) * CHUNK))
+	if _written_to < tracks.next:
+		# All at once, also after a long drive on the map, so that no old piece is left between.
+		while _written_to < tracks.next: _written_to = _write(tracks, _written_to, mini(tracks.next, (_written_to / CHUNK + 1) * CHUNK))
 		# The next place in the ring is not driven yet: this wipes the oldest piece there,
 		# whose beginning has just been written over.
-		_write(tracks, end, end + 1)
+		_write(tracks, tracks.next, tracks.next + 1)
 	var aged := tracks.clock - tracks.born[tracks.first % Tracks.CAPACITY] > Tracks.HOLD_SECONDS
 	if tracks.clock - _faded_at >= (FADE_STEP if aged else IDLE_STEP):
 		_faded_at = tracks.clock

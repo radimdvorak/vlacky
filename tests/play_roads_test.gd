@@ -9839,8 +9839,23 @@ func _driving_tracks() -> void:
 	_world.invalidate_free_drive_obstacles()
 	settle.call()
 	_check(_track_pieces(tracks).all(func(piece): return (piece[2].x < 864.0 or piece[2].x > 912.0) and (piece[2].x < 1152.0 or piece[2].x > 1200.0)), "So does other ground painted over it")
+	# A pool widens a stream over a track that lay clear of it.
 	_world._streams.lakes.clear()
-	_world._streams.replace(_world._streams.paths)
+	_world._roads.replace([road, rough])
+	_world._streams.replace([PackedVector2Array([Vector2(200, 745), Vector2(1400, 745)])])
+	tracks.clear()
+	for i in 80: tracks.drive(Vector2(540 + i * 6.0, 700), Vector2.RIGHT, tracks.MEADOW, false)
+	tracks.lift()
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	all = _track_pieces(tracks).size()
+	_world._streams.pools = [Vector2(780, 745)]
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	left = _track_pieces(tracks)
+	_check(all == tracks.next - tracks.first - 1 and _world._streams.pond_banks().size() == 1 and left.size() < all and left.all(func(piece): return absf(piece[2].x - 780.0) > 15.0) and left.any(func(piece): return piece[2].x < 700.0), "So does a pool of a stream beside it (%d of %d left)" % [left.size(), all])
+	_world._streams.pools = []
+	_world._streams.replace([])
 
 
 ## Tracks age only in play, fade, keep to their cap and go with their season and world.
@@ -9936,7 +9951,6 @@ func _field_sounds() -> void:
 	var grass: float = sound.surface.volume_db
 	_check(grass <= sound.SURFACE_DB[&"grass"] + 0.01 and sound._voice == &"grass", "Without the rustle a field sounds like the meadow (%.1f dB)" % grass)
 	sound.silence()
-	sound._field = 0.0
 	var levels: Array = []
 	_place_driven(drive, Vector2(200, 800), 0.0)
 	for i in 180:
@@ -10004,8 +10018,14 @@ func _field_sounds() -> void:
 	# The switches of the panel act at once, while driving.
 	run.call(120, true, true)
 	_world._open_audio_settings()
+	var before: float = power.call()
 	_world._audio_panel.press("ambient_sounds_toggle")
 	_check(not sound.rustle.playing and sound.engine.playing and not _world._audio.values.ambient_sounds_enabled and _world._audio.values.drive_sounds_enabled, "Zvuky okolí off ends the rustle at once and leaves the engine")
+	least[0] = INF
+	for i in 60:
+		_world._process(1.0 / 60.0)
+		least[0] = minf(least[0], power.call())
+	_check(sound.surface.playing and before > 0.0 and least[0] >= before * 0.8, "The grass takes its place without a dip (%.2f)" % (least[0] / before))
 	_world._audio_panel.press("ambient_sounds_toggle")
 	for i in 60: _world._process(1.0 / 60.0)
 	_world._audio_panel.press("drive_sounds_toggle")
