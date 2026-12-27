@@ -707,6 +707,7 @@ func _run() -> void:
 	await _road_sign_save()
 	await _traffic_light_save()
 	await _bridge_post_save()
+	await _road_count_restore()
 	await _audio_config_checks()
 	await _audio_recovery_checks()
 	await _building_aids_config_checks()
@@ -912,6 +913,65 @@ func _bridge_post_save() -> void:
 	_check(_same(_world._roads.signs, signs) and _same(_world._roads.traffic_lights, lights), "Loading keeps the sign and signal records beside water")
 	# Network indices of the loaded roads are the same, so every mark is too.
 	_check(_same(_world.world_state.road_sign_marks, sign_marks) and _same(_world.world_state.traffic_light_marks, light_marks), "Loading derives the same bridge-aware post places")
+
+
+## Undo, redo and loading may bring back more roads than the current network
+## holds, beside a road bridge it still remembers. Footpath crossings must wait
+## for the restored network: a premature rebuild indexes past its curves.
+func _road_count_restore() -> void:
+	var path := _directory.path_join("road-restore.json")
+	var river := PackedVector2Array([Vector2(400, 100), Vector2(400, 660)])
+	var bridged := PackedVector2Array([Vector2(250, 200), Vector2(560, 200)])
+	var crossroads: Array = [bridged, PackedVector2Array([Vector2(650, 450), Vector2(1150, 450)]),
+		PackedVector2Array([Vector2(850, 300), Vector2(850, 620)])]
+	var walk := PackedVector2Array([Vector2(1000, 390), Vector2(1000, 510)])
+	var walkways
+	var dense_data := {}
+	for walks in [[], [walk]]:
+		var zebras: int = walks.size()
+		var kind := "with a footpath" if zebras > 0 else "without footpaths"
+		await _fresh_world(path)
+		_world.record_object_history = true
+		_world._streams.replace([river])
+		_world._roads.replace([bridged])
+		var sparse := Main.HistoryState.capture(_world)
+		_world._roads.replace(crossroads)
+		_world._walkways.replace(walks.duplicate())
+		var dense := Main.HistoryState.capture(_world)
+		dense_data = Store.capture(_world)
+		walkways = _world._walkways
+		_check(_world._roads.bridges.size() == 1 and _world._roads.network.junctions.size() == 1 and walkways.pedestrian_crossings.roads.size() == zebras,
+			"A road bridge, a crossroads and its zebra are built " + kind)
+		Main.HistoryState.apply(_world, sparse)
+		_world._history.clear()
+		_world._redo_stack.clear()
+		_world._push_history({"kind": "state", "before": sparse, "after": dense})
+		_world._undo_last_track()
+		var version: int = walkways.graph_version
+		_world._redo_last_action()
+		_check(_world._roads.paths == dense.roads and _world._roads.bridges.size() == 1 and walkways.paths == walks
+			and walkways.pedestrian_crossings.roads.size() == zebras and walkways.graph_version == version + 1,
+			"Redo restores more roads and rebuilds the footpaths once " + kind)
+		_world._history.clear()
+		_world._redo_stack.clear()
+		Main.HistoryState.apply(_world, sparse)
+		_world._push_history({"kind": "state", "before": dense, "after": sparse})
+		version = walkways.graph_version
+		_world._undo_last_track()
+		_check(_world._roads.paths == dense.roads and walkways.pedestrian_crossings.roads.size() == zebras and walkways.graph_version == version + 1,
+			"Undo restores more roads and rebuilds the footpaths once " + kind)
+	_check(Store.validate(dense_data) and dense_data.roads.size() == 3 and dense_data.walkways.size() == 1, "The crossroads world is a valid save")
+	# The game loads into a new world only; a world that already has its own road
+	# bridge elsewhere pins the order inside the restore itself.
+	await _fresh_world(path)
+	_world._streams.replace([PackedVector2Array([Vector2(150, 520), Vector2(150, 700)])])
+	_world._roads.replace([PackedVector2Array([Vector2(60, 620), Vector2(260, 620)])])
+	walkways = _world._walkways
+	var loaded_version: int = walkways.graph_version
+	_check(_world._roads.bridges.size() == 1 and _world._roads.network.curves.size() == 1, "The world to load over has one road on a bridge")
+	Store.restore(_world, dense_data)
+	_check(_world._roads.paths.size() == 4 and _world._roads.bridges.size() == 2 and walkways.pedestrian_crossings.roads.size() == 1
+		and walkways.graph_version == loaded_version + 1, "Loading more roads rebuilds the footpaths once, after the road network")
 
 
 ## Traffic lights survive saving and loading by junction place; worlds

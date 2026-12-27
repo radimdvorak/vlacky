@@ -89,7 +89,9 @@ static func apply(world, state: Dictionary, restore_sky := false, obstacle_geome
 	world._roads.signs = state.get("road_signs", []).duplicate(true)
 	world._roads.traffic_lights = state.get("traffic_lights", []).duplicate(true)
 	world._roads.set_forest(state.get("forest_roads", []))
-	world._walkways.replace(state.get("walkways", []).duplicate())
+	# Assign only: a rebuild here would read the new roads against the old network
+	# and bridges. The refresh below runs once everything is back.
+	world._walkways.paths = state.get("walkways", []).duplicate()
 	var previous_trains: Array = world._trains.duplicate()
 	var old_curves: Dictionary = {}
 	for track in world._tracks:
