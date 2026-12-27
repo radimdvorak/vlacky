@@ -3429,6 +3429,11 @@ func way_ahead(car: Node2D) -> Dictionary:
 	if found.is_empty(): return {}
 	var turns: int = found.turns
 	found.erase("turns")
+	# A vehicle already committed into a stub that is not on offer, at a node with a single
+	# way on, never gets to the junction behind it. Judged here only: for `_way_still_ahead`
+	# that junction stays the next one, so a wish for it is not dropped.
+	if turns > 0 and car.turn.is_empty() and car.plan.get("node", -1) == _lane_end(lane) and car.plan.exit != _offered_exits(car, lane)[0].exit:
+		return {}
 	var chosen := -1
 	if not car.way.is_empty() and car.way.node == found.node and car.way.from == found.from:
 		if found.exits.any(func(entry): return entry.exit == car.way.exit): chosen = car.way.exit

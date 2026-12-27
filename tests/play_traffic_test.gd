@@ -25,7 +25,7 @@ func _run() -> void:
 		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase,
-		_way_offers, _way_intended, _way_pass_through, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
+		_way_offers, _way_intended, _way_pass_through, _way_committed_stub, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
 	]
 	if "--way-only" in OS.get_cmdline_user_args(): scenarios = scenarios.slice(scenarios.find(_way_offers))
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
@@ -5810,6 +5810,32 @@ func _way_pass_through() -> void:
 	car = _way_car("car", WAY_CENTER + Vector2(120, 0), Vector2.DOWN)
 	car.speed_scale = 2.0
 	_check(car.edge >= 0 and _world._traffic.way_ahead(car).is_empty(), "A loop road without a junction offers nothing")
+
+
+## The patience rule may commit a waiting vehicle into a dead-end stub that is not on offer,
+## at a node with a single way on. The junction behind that node is then not ahead of it.
+func _way_committed_stub() -> void:
+	await _way_roads([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)]), PackedVector2Array([Vector2(500, 400), Vector2(500, 445)]),
+		PackedVector2Array([Vector2(900, 400), Vector2(900, 100)]), PackedVector2Array([Vector2(900, 400), Vector2(900, 800)])])
+	var near := _way_node(Vector2(500, 400))
+	var node := _way_node(Vector2(900, 400))
+	var car := _way_car("truck", Vector2(420, 400), Vector2.RIGHT)
+	car.speed_scale = 2.0
+	var offer: Dictionary = _world._traffic.way_ahead(car)
+	var wished: bool = offer.get("node", -1) == node and _way_choose(car, node, _way_exit(offer, node, Vector2.UP))
+	var way: Dictionary = car.way.duplicate()
+	var network = _world._roads.network
+	var trim: float = _world._traffic._trim(car.edge, near)
+	var plans := {}
+	for port in network.nodes[near].ports:
+		if port.edge != car.edge: plans[network.edges[port.edge].road] = _world._traffic._plan(car, near, trim, -1, 1.0, port)
+	# The way on is road 0, the stub road 1.
+	car.plan = plans.get(0, {})
+	var onward: bool = not car.plan.is_empty() and _world._traffic.way_ahead(car).get("node", -1) == node
+	car.plan = plans.get(1, {})
+	var committed: bool = not car.plan.is_empty() and _world._traffic.way_ahead(car).is_empty()
+	_check(wished and onward and committed, "A vehicle committed into a stub that is not on offer is promised no junction behind it")
+	_check(car.way == way and _world._traffic._way_still_ahead(car), "Its wish for that junction is kept")
 
 
 func _way_change_of_mind() -> void:
