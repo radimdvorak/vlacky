@@ -1727,6 +1727,32 @@ func _free_drive_assist_button_checks(view: ViewMode, hud) -> void:
 	for i in 5: await process_frame
 	_check(draws[0] == 2 and not button.easing, "The rim goes out with one more repaint (%d draws)" % draws[0])
 	button.draw.disconnect(probe)
+	# The wheel shows what the assistant steers, without feeding it back as the child's input.
+	hud.set_process(false)
+	hud.set_suspended(false)
+	hud.steer_value = 0.0
+	var rolling: float = drive.drive_speed
+	drive.drive_speed = 40.0
+	for side in [1.0, -1.0]:
+		drive.assist.steer_nudge = 0.0
+		for i in 60: hud.step(1.0 / 60.0)
+		drive.assist.steer_nudge = 0.5 * side
+		hud.step(1.0 / 60.0)
+		var first: float = hud._rotator.rotation * side
+		for i in 60: hud.step(1.0 / 60.0)
+		_check(first > 0.0 and first < deg_to_rad(20.0) and is_equal_approx(hud._rotator.rotation, deg_to_rad(42.5 * side)), "The wheel turns smoothly with the assistant to the %s" % ("right" if side > 0.0 else "left"))
+		_check(hud.steer_value == 0.0 and drive.steer_input == 0.0, "The assistant's turn is never read back as the child's steering")
+	drive.drive_speed = 0.0
+	for i in 60: hud.step(1.0 / 60.0)
+	_check(hud._rotator.rotation == 0.0, "The wheel comes back once the vehicle stands")
+	drive.drive_speed = 40.0
+	for i in 60: hud.step(1.0 / 60.0)
+	drive.assist_enabled = false
+	for i in 60: hud.step(1.0 / 60.0)
+	_check(hud._rotator.rotation == 0.0, "Without the assistant the wheel shows the child's steering alone")
+	drive.assist_enabled = true
+	drive.drive_speed = rolling
+	hud.set_process(true)
 	_world.simulation_paused = was_paused
 	_world.request_free_drive_assist(false)
 	_check(not button.chosen and not button.easing, "Switched off from elsewhere, the button follows at once")

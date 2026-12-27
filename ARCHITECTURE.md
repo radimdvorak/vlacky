@@ -232,7 +232,8 @@ width and 40°, and let go beyond 0.85 and 55° (wider while turning at a juncti
 The preference is `[free_drive] assist_enabled` in `user://graphics.cfg` (default off),
 applied live via `Main.request_free_drive_assist`; live state is reset by `start`, `stop`
 and the toggle and is never saved. `ViewMode._assist_button` repaints only when on/off,
-easing or the theme changes. On narrow phones it and the steering-mode button take a
+easing or the theme changes. The HUD wheel shows the child's steering plus
+`FreeDrive.assist_steer()`, eased; that share never enters `steer_value` or `steer_input`. On narrow phones it and the steering-mode button take a
 second row under the view pill.
 
 **Driving feel (Free Drive II, Stage E).** `FreeDrive._step_feel` runs after the vehicle

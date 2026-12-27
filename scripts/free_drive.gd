@@ -373,7 +373,7 @@ func _drive(delta: float) -> void:
 	if assist_enabled: assist.update(self, delta)
 	_step_speed(delta)
 	var steer := curved_steer(steer_input)
-	if assist_enabled and drive_speed > 0.0: steer = clampf(steer + assist.steer_nudge, -1.0, 1.0)
+	steer = clampf(steer + assist_steer(), -1.0, 1.0)
 	if drive_speed != 0.0:
 		var radius := turn_radius()
 		var travel := drive_speed * delta
@@ -390,6 +390,12 @@ func _drive(delta: float) -> void:
 		car.free_braking = braking
 		car.refresh_visual()
 	car.align_seats()
+
+
+## What the assistant adds to the child's own steering right now; the HUD wheel
+## turns with it.
+func assist_steer() -> float:
+	return assist.steer_nudge if assist_enabled and drive_speed > 0.0 else 0.0
 
 
 ## The turning radius at full steering: tighter when slow, wider for a long body.
@@ -457,7 +463,7 @@ func _reset_feel() -> void:
 func _step_feel(delta: float, moved: float) -> void:
 	if delta <= 0.0001: return # Nothing moves, and nothing may be divided by it.
 	var steer := curved_steer(steer_input)
-	if assist_enabled and drive_speed > 0.0: steer = clampf(steer + assist.steer_nudge, -1.0, 1.0)
+	steer = clampf(steer + assist_steer(), -1.0, 1.0)
 	var angle: float = steer * RoadCar.MAX_STEER_VISUAL
 	car.steer_visual = lerpf(car.steer_visual, angle, 1.0 - exp(-STEER_FOLLOW * delta))
 	if absf(car.steer_visual - angle) < 0.0005: car.steer_visual = angle
