@@ -118,6 +118,15 @@ var _driving_hud
 ## through Main's facade in `_query_vehicle_way`.
 var _way_arrows
 var _way_clock := 0.0
+## Last size/scale handed to the way arrows by `_resize`, and the
+## Environment/entry rects they were blocked by: `_sync_way_blocked`
+## re-lays the arrows out only when one of those rects changes (the
+## sky entry star can appear after the last resize, see there).
+var _way_layout_size := Vector2.ZERO
+var _way_layout_scale := 1.0
+var _way_blocked_env_rect := Rect2()
+var _way_blocked_entry_rect := Rect2()
+var _way_blocked_seen := false
 var way_offer_provider: Callable
 var way_request_provider: Callable
 var _free_drive_shown := false
@@ -1632,10 +1641,10 @@ func _query_vehicle_way(vehicle_id: int) -> Dictionary:
 	return world.vehicle_way(vehicle_id)
 
 
-func _request_vehicle_way(vehicle_id: int, node: int, exit_key: int) -> bool:
+func _request_vehicle_way(vehicle_id: int, node: int, from_key: int, exit_key: int) -> bool:
 	if way_request_provider.is_valid():
-		return bool(way_request_provider.call(vehicle_id, node, exit_key))
-	return world.request_vehicle_way(vehicle_id, node, exit_key)
+		return bool(way_request_provider.call(vehicle_id, node, from_key, exit_key))
+	return world.request_vehicle_way(vehicle_id, node, from_key, exit_key)
 
 
 ## Arrows show only in the cab/chase view on a followed road vehicle:
@@ -1694,8 +1703,8 @@ func refresh_way_arrows() -> void:
 	_refresh_way_offer()
 
 
-func _on_way_chosen(node: int, exit_key: int) -> void:
-	if _request_vehicle_way(subject_id, node, exit_key):
+func _on_way_chosen(node: int, from_key: int, exit_key: int) -> void:
+	if _request_vehicle_way(subject_id, node, from_key, exit_key):
 		_refresh_way_offer()
 
 
@@ -1708,13 +1717,47 @@ func _way_blocked_rects(size: Vector2) -> Array:
 		var home: Rect2 = world._toolbar.home_rect()
 		if home.size.x > 0.0:
 			blocked.append(Rect2(0.0, 0.0, size.x, home.end.y))
-	if _env_button != null and _env_button.visible:
-		blocked.append(_env_button.get_global_rect())
-	if _explorer != null and _explorer._entry_visible:
-		var entry: Rect2 = _explorer.entry_rect()
-		if entry.size.x > 0.0:
-			blocked.append(entry)
+	var env_rect := _way_env_rect()
+	if env_rect.size.x > 0.0:
+		blocked.append(env_rect)
+	var entry := _way_entry_rect()
+	if entry.size.x > 0.0:
+		blocked.append(entry)
 	return blocked
+
+
+## The Environment button rect while it shows, else empty. Read
+## every frame by `_sync_way_blocked` (a value copy, no allocation).
+func _way_env_rect() -> Rect2:
+	if _env_button != null and _env_button.visible:
+		return _env_button.get_global_rect()
+	return Rect2()
+
+
+## The sky entry star rect while it shows, else empty.
+func _way_entry_rect() -> Rect2:
+	if _explorer != null and _explorer._entry_visible:
+		return _explorer.entry_rect()
+	return Rect2()
+
+
+## The entry star appears and moves without any resize (its
+## `refresh_entry` flips `_entry_visible` per frame in `_process`),
+## and the Environment button can move with it: when either rect
+## differs from the one the arrows were last laid out with, hand
+## the arrows the fresh blocked rects. Only on change: an unchanged
+## frame builds no array and touches no plate.
+func _sync_way_blocked() -> void:
+	if _way_arrows == null or _way_layout_size.x <= 0.0:
+		return
+	var env_rect := _way_env_rect()
+	var entry_rect := _way_entry_rect()
+	if _way_blocked_seen and env_rect == _way_blocked_env_rect and entry_rect == _way_blocked_entry_rect:
+		return
+	_way_blocked_env_rect = env_rect
+	_way_blocked_entry_rect = entry_rect
+	_way_blocked_seen = true
+	_way_arrows.layout(_way_layout_size, _way_layout_scale, _hud_bottom_top, _way_blocked_rects(_way_layout_size))
 
 
 func _process(delta: float) -> void:
@@ -1733,6 +1776,7 @@ func _process(delta: float) -> void:
 		_sync_env_preview()
 	if _explorer != null: _explorer.refresh_entry()
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.refresh_entry()
+	_sync_way_blocked()
 	_sync_way_arrows(delta)
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
@@ -2865,6 +2909,11 @@ func _resize() -> void:
 	if _driving_hud != null:
 		_driving_hud.layout(size, scale * k, _safe_bottom_margin(size, scale))
 	if _way_arrows != null:
+		_way_layout_size = size
+		_way_layout_scale = scale
+		_way_blocked_env_rect = _way_env_rect()
+		_way_blocked_entry_rect = _way_entry_rect()
+		_way_blocked_seen = true
 		_way_arrows.layout(size, scale, _hud_bottom_top, _way_blocked_rects(size))
 
 
