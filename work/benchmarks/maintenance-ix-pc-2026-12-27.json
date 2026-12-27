@@ -1,0 +1,222 @@
+{
+  "task": "Maintenance IX PC benchmark worker (stock baseline + cold/warm switch diag)",
+  "commit": "705101de4702f10dd589e55d7d411f37cc1b6310",
+  "tree_clean_before_after": true,
+  "godot": "4.7.2.stable.official.ed1daf0bf",
+  "renderer": "gl_compatibility / OpenGL ES 3.3.0 NVIDIA 617.14 (RTX 4060 Laptop GPU, driver 32.0.16.1714)",
+  "cpu": "Intel i7-13700H, Inspiron 16 Plus 7630, Windows, PowerShell 5.1",
+  "invocation_note": "GUI exe run directly (visible window) with wrapper-Benchmark-equivalent args; tools/experiment-3d.ps1 -Benchmark forces WindowStyle=Hidden, so no wrapper provenance.json was produced. benchmark.gd rejects headless (comparison.gd:420). No --headless, no FixedStep, no capture, no Uncapped.",
+  "baseline_args": "--fixture=regular --gameplay --people-views=map,near,cab,driver --frame-guard=on (measure_seconds default 8.0, render_scale 1.0, vsync 1, fps_cap 0, warmup 60 frames/2 s paused, game_ui=true, character_variant D)",
+  "diag_args": "--fixture=regular --gameplay --people-views=map --switch-diag --post3d-diag --script-diag --frame-guard=on",
+  "fixture": "regular (seed 37511, world 2496x1728, landscape_cells 744, roads 4, tracks 9 incl. depot spur, trains 3, cars 10 = 8 cars + 2 buses, houses 12, trees 699) + gameplay fixture (parking_lots 2, parked_cars 2, depots 1, car_passengers 16); snapshot_sha256 dce3f4c8a0b67edb6b9fbba3c668603b55c9fa7a7ce8977a567914bde1c72109 both runs; people 28 per case; summer/clear/day; LOD on (gameplay profile), shadows on mode 2 dist 100, msaa field=1, viewport 1280x720",
+  "conditions": "A7 android run (PID 35228, other thread) observed running 14:41:40+01:00, gone by 14:42:03 check (host CPU 15-22%); headless import 29.2 s exit 0 before timing (fresh .godot cache); no Godot process before baseline (14:43:02-14:43:57, 54.5 s, exit 0) nor diag (14:44:04-14:44:44, 40.4 s, exit 0); no overlapping import/export/suite/PC timing in measured windows",
+  "pacing_caveat": "vsync on at 120 Hz: frame interval floor 8.33 ms, mean~p50~8.33 in all views. P95 is pacing-bound, not a headroom measure (report method string states intervals include pacing, not GPU time). CPU work shown by main_update means.",
+  "baseline": {
+    "map": {
+      "frames": 958,
+      "mean": 8.359,
+      "p50": 8.334,
+      "p95": 8.482,
+      "p99": 8.665,
+      "max": 49.836,
+      "over33": 1,
+      "over40": 1,
+      "over50": 0,
+      "car_dist": 3941.2,
+      "train_dist": 1549.8,
+      "main_mean": 3.35,
+      "render_mean": 4.89,
+      "spawn_ms": 830.9,
+      "enter_ms": 2.2,
+      "build_ms": 515.5,
+      "warmup_max_ms": 231.3,
+      "drawcalls": 284.8,
+      "prims": 97417,
+      "lod": [
+        0,
+        0,
+        367
+      ],
+      "guard": [
+        0,
+        0
+      ]
+    },
+    "near": {
+      "frames": 961,
+      "mean": 8.333,
+      "p50": 8.327,
+      "p95": 8.508,
+      "p99": 9.814,
+      "max": 16.423,
+      "over33": 0,
+      "car_dist": 3937.1,
+      "train_dist": 1549.8,
+      "main_mean": 4.16,
+      "render_mean": 4.06,
+      "spawn_ms": 942.5,
+      "enter_ms": 7.0,
+      "build_ms": 584.6,
+      "warmup_max_ms": 372.7,
+      "drawcalls": 593.8,
+      "prims": 437743,
+      "lod": [
+        0,
+        0,
+        491
+      ],
+      "guard": [
+        0,
+        0
+      ]
+    },
+    "cab": {
+      "frames": 961,
+      "mean": 8.333,
+      "p50": 8.331,
+      "p95": 8.497,
+      "p99": 9.692,
+      "max": 18.134,
+      "over33": 0,
+      "car_dist": 3925.3,
+      "train_dist": 1549.8,
+      "main_mean": 4.5,
+      "render_mean": 3.72,
+      "spawn_ms": 901.0,
+      "enter_ms": 11.6,
+      "build_ms": 555.8,
+      "warmup_max_ms": 329.8,
+      "drawcalls": 238.1,
+      "prims": 236142,
+      "lod": [
+        0,
+        8,
+        482
+      ],
+      "guard": [
+        0,
+        0
+      ]
+    },
+    "driver": {
+      "frames": 961,
+      "mean": 8.333,
+      "p50": 8.326,
+      "p95": 8.507,
+      "p99": 9.985,
+      "max": 13.028,
+      "over33": 0,
+      "car_dist": 3925.4,
+      "train_dist": 1549.8,
+      "main_mean": 4.5,
+      "render_mean": 3.72,
+      "spawn_ms": 898.8,
+      "enter_ms": 10.7,
+      "build_ms": 572.2,
+      "warmup_max_ms": 327.9,
+      "drawcalls": 437.3,
+      "prims": 375795,
+      "lod": [
+        0,
+        68,
+        422
+      ],
+      "guard": [
+        0,
+        0
+      ]
+    }
+  },
+  "reproducible_map_spike": "Baseline map frame 365 at measured t=1.283089 s: 49.836 ms, main_update 47.42 ms (sim sub-steps ~0.01). Diag map (script-diag, separate process) frame 364 at t=1.283883 s: 50.645 ms, main_update 48.15 ms. Neighbour frames normal/short. Cause not identified in this pass; flagged for lead. Near/driver worst frames smaller at t~1.12 s (16.4/13.0 ms).",
+  "switch_diag": {
+    "warm_2d_to_3d_first_frame_ms": [
+      134.42,
+      19.37,
+      25.18
+    ],
+    "warm_2d_to_3d_set_mode_ms": [
+      5.67,
+      5.9,
+      5.28
+    ],
+    "warm_3d_to_2d_first_frame_ms": [
+      31.3,
+      16.68,
+      17.0
+    ],
+    "warm_3d_to_2d_set_mode_ms": [
+      14.36,
+      2.3,
+      2.46
+    ],
+    "cold_2d_to_3d": {
+      "set_mode_ms": 331.42,
+      "first_frame_ms": 351.13,
+      "build_ms": 326.39
+    },
+    "cold_definition": "Same process after clearing scenery chunk cache, ground-shadow cache and built signature (geometry_dirty=true), then set_mode(1). Disk/GPU shader caches NOT cleared."
+  },
+  "post3d_diag": {
+    "transition_2d_to_3d": {
+      "set_mode_ms": 5.36,
+      "first_frame_ms": 107.19,
+      "build_ms_field": 541.33,
+      "note": "build_ms is last_build_ms from the spawn-time build (tree already built at spawn), not this set_mode call"
+    },
+    "transition_3d_to_2d": {
+      "set_mode_ms": 12.72,
+      "first_frame_ms": 30.23
+    },
+    "map_after_3d_8s": {
+      "frames": 962,
+      "mean_ms": 8.32,
+      "p95_ms": 8.55,
+      "main_update_ms": 3.38,
+      "render_phase_ms": 4.93,
+      "viewport_cpu_ms": 0.98,
+      "viewport_gpu_ms": 1.35
+    },
+    "evening_tail_2d": {
+      "pending_on_exit": false,
+      "frames_until_done": 0,
+      "wall_ms": 2.69,
+      "max_frame_ms": 0.0
+    },
+    "video_mem_mb": {
+      "before_3d": 95.82,
+      "after_3d": 126.05,
+      "after_return_2d": 126.21,
+      "after_reset_in_2d": 127.0
+    },
+    "census": {
+      "tracks": 9,
+      "trains": 3,
+      "cars": 8,
+      "buses": 2,
+      "people": 28,
+      "animals_cargo": 8,
+      "houses": 12,
+      "parking": 2,
+      "depots": 1,
+      "crossings": 12,
+      "tunnels": 4,
+      "bus_stops": 4
+    }
+  },
+  "cold_warm_honesty": "Disk shader cache pre-existed warm: dev user dir shader_cache 42 files / 36255173 bytes (plus Godot shader_cache 5 files). GPU/OS driver cache uncontrolled. 'Cold' measured = in-process first build / cleared in-process caches only; true disk-cold shader compile NOT measured (user:// not touched). Dev world.json absent before/after; release world.json mtime 2026-12-25 unchanged; persistence=false in both runs.",
+  "attribution_validity": "Baseline: main_update vs render_phase split per sample (render_phase includes pacing wait, not pure GPU). Viewport CPU/GPU times exist only with script-diag/hitch/post3d paths; diag 2D-map samples report 0.0 (3D viewport idle) = invalid as GPU cost; post3d map_after viewport_cpu/gpu means (0.98/1.35 ms) refer to the mostly-idle 3D viewport during 2D. No per-script CPU breakdown for the 3D baseline views (kept clean; script-diag map probes: traffic.process mean 2.97 ms baseline-map-equivalent run, train.process 0.67 ms).",
+  "artifacts": {
+    "baseline_dir": "%TEMP%/vlacky-nine-pc-base-07183d4178e648759313746540a7d410",
+    "baseline_json": "%TEMP%/vlacky-nine-pc-base-07183d4178e648759313746540a7d410\\pc-frame-comparison.json",
+    "diag_dir": "%TEMP%/vlacky-nine-pc-diag-00f2e336d21a46dfaefae19d3e8acb8f",
+    "diag_json": "%TEMP%/vlacky-nine-pc-diag-00f2e336d21a46dfaefae19d3e8acb8f\\pc-frame-comparison.json",
+    "import_dir": "%TEMP%/vlacky-nine-pc-import-6ef36b9ba5ce4102bfb6b4faa6b931c5",
+    "analyze_script": "%TEMP%/vlacky-nine-pc-analyze.py"
+  },
+  "open": [
+    "Reproducible ~50 ms map-case main-thread spike at measured t~1.283 s (both processes) unexplained; sub-step breakdown ~0.",
+    "Pacing-bound P95 on 120 Hz vsync: uncapped CPU/GPU headroom not measured (by design stock); if lead needs headroom, an -Uncapped run is a separate diagnostic.",
+    "True disk-cold shader compile not measured (warm disk cache by design/non-interference).",
+    "Full/Story/Simulation NOT started; thread available once lead supplies exact integration commit."
+  ]
+}

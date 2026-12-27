@@ -46,6 +46,8 @@ Files that are read during work and are maintained.
 
 Measured numbers and profiles. Numbers are not adjusted by estimate; new measurements belong in `benchmarks/`.
 
+- [Maintenance IX](maintenance-ix.md) records the current A7 and PC evidence, traffic liveness, pause behavior and integration checks.
+
 - [3D normals, embankments and steep ramps on Galaxy Tab A7](benchmarks/3d-normals-and-roads-a7-2026-12-27.json) – paired before/after (`bb34181c` vs `f6a9efe8` / `acb3b813` / `cdfe5a2f`) on Galaxy Tab A7 (`SM-T500`, `regular` gameplay + `large-3d.world.json` + `surface_flicker`, provenance verified; Moto G73 unmeasured)
 - [Smoother 3D bus and flatbed truck on PC and Moto G73](benchmarks/road-vehicles-3d-2026-12-25.json) – paired before/after (`b0613e72` vs `9f4617c5`) on shared `regular` and `stress` worlds with 2 moving buses and 2 moving loaded trucks (PC ABBA `gameplay`, Moto G73 `large_world`; Galaxy Tab A7 unmeasured)
 - [Free Drive on Moto G73](benchmarks/free-drive-moto-g73-2026-12-24.json) – regular gameplay and 25 s cab A/B/B/A with AI traffic, plus a separate PC diagnostic of active driving and forest obstacle grid rebuilds
