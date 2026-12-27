@@ -1175,16 +1175,24 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 	var reach := default_foot
 	var limit := crown_height - 0.02
 	var checks := 0
+	# A piece whose box stays outside this one cannot come within reach.
+	var near := Rect2(from, Vector2.ZERO).expand(to).grow(EMBANKMENT_ROAD_CLEAR + 1.0)
 	# Index buckets already carry a one-cell margin, so the cell in the middle
 	# holds every road within reach of this short cross-section.
-	for index in _road_buckets.get(Vector2i(((from + to) * 0.5 / Network.CELL).floor()), []):
+	var bucket: Array = _road_buckets.get(Vector2i(((from + to) * 0.5 / Network.CELL).floor()), [])
+	# Only a bucket this full can spend the budget, which counts far pieces too.
+	var counted := bucket.size() > MAX_PIER_CHECKS
+	for index in bucket:
 		var segment: Dictionary = _road_segments[index]
+		var reaches := near.intersects(Rect2(segment.a, Vector2.ZERO).expand(segment.b))
+		if not reaches and not counted: continue
 		var road := int(segment.road)
 		if road == exclude_road and _segment_local(segment.offset, segment.length, exclude_road_offset,
 				road_curves[road].get_baked_length(), _road_closed(road)):
 			continue
 		checks += 1
 		if checks > MAX_PIER_CHECKS: return wall
+		if not reaches: continue
 		var hit := _first_within(from, to, segment.a, segment.b, EMBANKMENT_ROAD_CLEAR)
 		if hit < 0.0: continue
 		var distance := lerpf(top_width, default_foot, hit)
@@ -1369,6 +1377,15 @@ func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array
 	return result
 
 
+## rail_height() at every step boundary; the renderer usually seeded it already.
+func _rail_step_heights(id: int, length: float, steps: int) -> PackedFloat32Array:
+	var seeded: Dictionary = _profiles.get([true, id], {})
+	if not seeded.is_empty() and seeded.steps == steps and seeded.length == length: return seeded.heights
+	var heights := PackedFloat32Array()
+	for i in steps + 1: heights.append(rail_height(id, length * i / steps))
+	return heights
+
+
 func _embankments() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1376,8 +1393,7 @@ func _embankments() -> void:
 	for track in tracks.values():
 		var steps := rail_steps(track.length())
 		# Each boundary height is shared by two neighbouring steps.
-		var heights := PackedFloat32Array()
-		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
+		var heights := _rail_step_heights(track.id, track.length(), steps)
 		var frames: Array[Transform2D] = []
 		for i in steps + 1: frames.append(sample(track.id, track.length() * i / steps))
 		var frame := func(i: int) -> Transform2D: return frames[i]
@@ -1432,6 +1448,7 @@ func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFlo
 		raised = box if raised.size == Vector2.ZERO else raised.merge(box)
 	var cover := _cover(frames, closed, bed, raised)
 	var grid := _cover_grid(cover)
+	var ranges: Dictionary = {}
 	# The wedges first: what lies in their sector also shortens the feet that the
 	# two steps beside them share with them.
 	var wedges: Dictionary = {}
@@ -1471,7 +1488,9 @@ func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFlo
 		var along := (to - from).normalized()
 		var others: Array = []
 		if drawn[i]:
-			others = _cover_near(cover, grid, Rect2(from, Vector2.ZERO).expand(to).grow(60.0), i, [i, (i + 1) % count if closed else i + 1])
+			# As far as the feet of this step reach, and no further.
+			var reach := maxf(maxf(left[i], left[i + 1]), maxf(right[i], right[i + 1])) + 1.0
+			others = _cover_near(cover, grid, ranges, Rect2(from, Vector2.ZERO).expand(to).grow(reach), i, [i, (i + 1) % count if closed else i + 1])
 		for side in [-1.0, 1.0]:
 			if drawn[i]:
 				var feet := left if side < 0 else right
@@ -1482,7 +1501,9 @@ func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFlo
 			if wedge.is_empty(): continue
 			var rays: Array[Vector2] = wedge[0]
 			var reach: PackedFloat32Array = wedge[1]
-			var around := _cover_near(cover, grid, Rect2(from, Vector2.ZERO).grow(60.0), -1, [i])
+			var farthest := width
+			for value in reach: farthest = maxf(farthest, value)
+			var around := _cover_near(cover, grid, ranges, Rect2(from, Vector2.ZERO).grow(farthest + 1.0), -1, [i])
 			for k in rays.size() - 1:
 				_bank(surface, around, -1, bed, [from, from], [rays[k], rays[k + 1]], [heights[i], heights[i]],
 					[reach[k], reach[k + 1]], width, side)
@@ -1490,7 +1511,7 @@ func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFlo
 	return built
 
 ## The plans of a way's decks and round joins that may reach into `area`:
-## [box, plan, step or -1, joint or -1].
+## [box, plan, step or -1, joint or -1, inward edges].
 func _cover(frames: Array[Transform2D], closed: bool, bed: float, area: Rect2) -> Array:
 	var count := frames.size() - 1
 	var result: Array = []
@@ -1508,33 +1529,36 @@ func _cover(frames: Array[Transform2D], closed: bool, bed: float, area: Rect2) -
 static func _covered(plan: PackedVector2Array, step: int, joint: int) -> Array:
 	var box := Rect2(plan[0], Vector2.ZERO)
 	for p in plan: box = box.expand(p)
-	return [box, plan, step, joint]
+	return [box, plan, step, joint, RoadSurface.edges_of(plan)]
 
 static func _cover_grid(cover: Array) -> Dictionary:
 	var grid: Dictionary = {}
 	for index in cover.size():
-		for cell in _cover_cells(cover[index][0]):
-			if not grid.has(cell): grid[cell] = []
-			grid[cell].append(index)
+		var cells := _cover_cells(cover[index][0])
+		for x in range(cells.position.x, cells.end.x + 1):
+			for y in range(cells.position.y, cells.end.y + 1):
+				if not grid.has(Vector2i(x, y)): grid[Vector2i(x, y)] = []
+				grid[Vector2i(x, y)].append(index)
 	return grid
 
-static func _cover_cells(box: Rect2) -> Array[Vector2i]:
+static func _cover_cells(box: Rect2) -> Rect2i:
 	var first := Vector2i((box.position / EMBANKMENT_COVER_CELL).floor())
-	var last := Vector2i((box.end / EMBANKMENT_COVER_CELL).floor())
-	var cells: Array[Vector2i] = []
-	for x in range(first.x, last.x + 1):
-		for y in range(first.y, last.y + 1): cells.append(Vector2i(x, y))
-	return cells
+	return Rect2i(first, Vector2i((box.end / EMBANKMENT_COVER_CELL).floor()) - first)
 
 ## The plans within `box`, without the deck of `step` and the joins of `joints`.
-static func _cover_near(cover: Array, grid: Dictionary, box: Rect2, step: int, joints: Array) -> Array:
-	var found: Dictionary = {}
-	for cell in _cover_cells(box):
-		for index in grid.get(cell, []): found[index] = true
-	var order := found.keys()
-	order.sort()
+## `ranges` keeps the ordered plan indices of every block of cells asked for.
+static func _cover_near(cover: Array, grid: Dictionary, ranges: Dictionary, box: Rect2, step: int, joints: Array) -> Array:
+	var cells := _cover_cells(box)
+	if not ranges.has(cells):
+		var found: Dictionary = {}
+		for x in range(cells.position.x, cells.end.x + 1):
+			for y in range(cells.position.y, cells.end.y + 1):
+				for index in grid.get(Vector2i(x, y), []): found[index] = true
+		var order := found.keys()
+		order.sort()
+		ranges[cells] = order
 	var result: Array = []
-	for index: int in order:
+	for index: int in ranges[cells]:
 		var entry: Array = cover[index]
 		if box.intersects(entry[0]) and (entry[2] < 0 or entry[2] != step) and (entry[3] < 0 or not joints.has(entry[3])):
 			result.append(entry)
@@ -1554,37 +1578,72 @@ func _bank(surface: SurfaceTool, others: Array, own: int, bed: float, origins: A
 		middle.append(Vector3(origin.x, origin.y, crowns[end] - 0.01))
 		top.append(Vector3(shoulder.x, shoulder.y, crowns[end] - 0.01))
 		bottom.append(Vector3(foot.x, foot.y, -0.02))
-	var quads := [[top[0], top[1], middle[1], middle[0]], [top[0], bottom[0], bottom[1], top[1]]] if side < 0 \
-		else [[middle[0], middle[1], top[1], top[0]], [top[0], top[1], bottom[1], bottom[0]]]
-	# The deck above the step itself: earth inside it stays as it is.
-	var deck := RoadSurface.deck_plan(origins[0], origins[1], bed) if own >= 0 else PackedVector2Array()
-	for quad in quads:
-		_lay(surface, [quad[0], quad[1], quad[2]], deck, others)
-		_lay(surface, [quad[0], quad[2], quad[3]], deck, others)
+	# The deck above the step itself covers its top out to `bed`: earth under it
+	# stays as it is, and only what reaches beyond may be cut.
+	var covered := minf(bed, width) if own >= 0 else 0.0
+	var edge := middle
+	if covered > 0.0:
+		edge = []
+		for end in 2:
+			var at: Vector2 = origins[end] + asides[end] * covered
+			edge.append(Vector3(at.x, at.y, crowns[end] - 0.01))
+		_earth(surface, _strip(middle, edge, side), [])
+	if covered < width: _earth(surface, _strip(edge, top, side), others)
+	_earth(surface, [top[0], bottom[0], bottom[1], top[1]] if side < 0 else [top[0], top[1], bottom[1], bottom[0]], others)
 
-## Adds a triangle of (map x, map y, height) but for what `others` cover outside `deck`.
-func _lay(surface: SurfaceTool, triangle: Array, deck: PackedVector2Array, others: Array) -> void:
-	var a: Vector3 = triangle[0]
+## The quad between two lines along a way, wound to face up on its `side`.
+static func _strip(inner: Array[Vector3], outer: Array[Vector3], side: float) -> Array:
+	return [outer[0], outer[1], inner[1], inner[0]] if side < 0 else [inner[0], inner[1], outer[1], outer[0]]
+
+## Adds a quad of (map x, map y, height) but for what `others` cover.
+func _earth(surface: SurfaceTool, quad: Array, others: Array) -> void:
+	var near: Array = [] if others.is_empty() else _reaching(others, _plan_of(quad))
+	if near.is_empty():
+		_emit(surface, quad[0], quad[1], quad[2])
+		_emit(surface, quad[0], quad[2], quad[3])
+	else:
+		_lay(surface, [quad[0], quad[1], quad[2]], near)
+		_lay(surface, [quad[0], quad[2], quad[3]], near)
+
+static func _plan_of(corners: Array) -> PackedVector2Array:
 	var flat := PackedVector2Array()
-	for v: Vector3 in triangle: flat.append(Vector2(v.x, v.y))
+	for v: Vector3 in corners: flat.append(Vector2(v.x, v.y))
+	return flat
+
+## The plans of `others` that may cut something within the hull of `flat`.
+static func _reaching(others: Array, flat: PackedVector2Array) -> Array:
+	var box := Rect2(flat[0], Vector2.ZERO)
+	for p in flat: box = box.expand(p)
+	var result: Array = []
+	for entry in others:
+		if box.intersects(entry[0]) and not RoadSurface.misses(flat, entry[4]): result.append(entry)
+	return result
+
+## Adds a whole triangle of (map x, map y, height), unless it has no plan area.
+func _emit(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	if absf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 0.000001: return
+	for v in [a, b, c]: surface.add_vertex(view.point(Vector2(v.x, v.y), v.z))
+
+## Adds a triangle of (map x, map y, height) but for what `others` cover.
+func _lay(surface: SurfaceTool, triangle: Array, others: Array) -> void:
+	var a: Vector3 = triangle[0]
+	var flat := _plan_of(triangle)
 	var one := flat[1] - flat[0]
 	var two := flat[2] - flat[0]
 	var area := one.cross(two)
 	if absf(area) < 0.000001: return
-	var kept: Array = []
+	var cutting := _reaching(others, flat)
+	if cutting.is_empty():
+		_emit(surface, triangle[0], triangle[1], triangle[2])
+		return
 	var pieces: Array = [flat]
-	if not deck.is_empty():
-		var parts := RoadSurface.split(flat, deck)
-		if not parts[0].is_empty():
-			kept.append(parts[0])
-			pieces = parts[1]
-	for entry in others:
+	for entry in cutting:
+		if pieces.is_empty(): break
 		var next: Array = []
 		for piece: PackedVector2Array in pieces:
-			next.append_array(RoadSurface.split(piece, entry[1])[1])
+			next.append_array(RoadSurface.split_edges(piece, entry[4])[1])
 		pieces = next
-	kept.append_array(pieces)
-	for piece: PackedVector2Array in kept:
+	for piece: PackedVector2Array in pieces:
 		var vertices := PackedVector3Array()
 		for p in piece:
 			var u := (p - flat[0]).cross(two) / area

@@ -2376,6 +2376,15 @@ func _road_visibility_checks() -> void:
 	for h in deck_heights: lowest = minf(lowest, h)
 	_check(not view.build_running and lowest >= 0.04 and _shoulder_vertices(view, deck_path, deck_heights).is_empty(),
 		"A world whose only road is wholly raised rebuilds with no shoulder (lowest %.2f)" % lowest)
+	# The join of a nearly straight way is a needle: cutting by it must leave the
+	# earth beside it alone.
+	var kit = preload("res://scripts/view3d/road_surface.gd")
+	var bend := Vector2(704.9581, 390)
+	var needle: PackedVector2Array = kit.join_plan(bend, Vector2(10, 0), Vector2(714.9581, 390.00003) - bend, 28.0)
+	var beside := PackedVector2Array([bend + Vector2(10, -40), bend + Vector2(20, -40), bend + Vector2(20, -23)])
+	var parts: Array = kit.split(beside, needle)
+	_check(needle.size() > 2 and parts[0].is_empty() and parts[1] == [beside],
+		"The needle join of a nearly straight way claims nothing beside it")
 	root.free()
 
 

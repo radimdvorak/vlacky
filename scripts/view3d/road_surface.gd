@@ -141,20 +141,51 @@ static func clip(piece: PackedVector2Array, on: Vector2, normal: Vector2) -> Pac
 	return result
 
 
+## The inward half-planes of a convex polygon, as [point, normal] pairs; work
+## them out once for a polygon that cuts many others.
+static func edges_of(plan: PackedVector2Array) -> PackedVector2Array:
+	# The inward side follows from the winding, measured from a corner: the join
+	# of a nearly straight way is thinner than 32-bit floats can place a centre in.
+	var winding := 0.0
+	for i in range(1, plan.size() - 1): winding += (plan[i] - plan[0]).cross(plan[i + 1] - plan[0])
+	var result := PackedVector2Array()
+	for i in plan.size():
+		var a := plan[i]
+		var along := plan[(i + 1) % plan.size()] - a
+		if along == Vector2.ZERO: continue
+		var inward := along.orthogonal().normalized()
+		result.append(a)
+		result.append(-inward if winding > 0.0 else inward)
+	return result
+
+
+## Whether all `points` lie beyond one edge, so that `split_edges` would leave
+## anything within their hull whole.
+static func misses(points: PackedVector2Array, edges: PackedVector2Array) -> bool:
+	for i in range(0, edges.size(), 2):
+		var on := edges[i]
+		var inward := edges[i + 1]
+		var reaches := false
+		for p in points:
+			if (p - on).dot(inward) > 0.01:
+				reaches = true
+				break
+		if not reaches: return true
+	return false
+
+
 ## A convex polygon cut by another: [the part inside `plan` (empty if they miss),
 ## the convex parts outside it]. One that misses comes back whole.
 static func split(piece: PackedVector2Array, plan: PackedVector2Array) -> Array:
-	var middle := Vector2.ZERO
-	for p in plan: middle += p
-	middle /= plan.size()
+	return split_edges(piece, edges_of(plan))
+
+
+static func split_edges(piece: PackedVector2Array, edges: PackedVector2Array) -> Array:
 	var inside := piece
 	var outside: Array = []
-	for i in plan.size():
-		var a := plan[i]
-		var inward := (plan[(i + 1) % plan.size()] - a).orthogonal().normalized()
-		if inward.dot(middle - a) < 0.0: inward = -inward
-		var rest := clip(inside, a, -inward)
+	for i in range(0, edges.size(), 2):
+		var rest := clip(inside, edges[i], -edges[i + 1])
 		if not rest.is_empty(): outside.append(rest)
-		inside = clip(inside, a, inward)
+		inside = clip(inside, edges[i], edges[i + 1])
 		if inside.is_empty(): return [inside, [piece]]
 	return [inside, outside]
