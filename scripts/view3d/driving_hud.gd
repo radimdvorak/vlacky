@@ -47,6 +47,9 @@ var steering_mode := "wheel"
 var tilt
 ## Effective driving inputs (pointer or keyboard), mirrored into `drive`.
 var steer_value := 0.0
+## The assistant's share of the shown wheel angle, eased. Display only: it never
+## enters `steer_value`, or the session would count it twice.
+var _assist_shown := 0.0
 var gas_held := false
 var gas_throttle := 1.0
 var brake_held := false
@@ -513,6 +516,7 @@ func set_suspended(value: bool) -> void:
 	_ensure_controls()
 	if value:
 		steer_value = 0.0
+		_assist_shown = 0.0
 		_apply_wheel_rotation()
 		_update_tilt_puck()
 		# Step is skipped while suspended, so the session would keep
@@ -633,6 +637,7 @@ func cancel_all() -> void:
 		# leaving Free Drive ends their cycle for good.
 		_swallowed_pointers.clear()
 		steer_value = 0.0
+		_assist_shown = 0.0
 		_apply_wheel_rotation()
 
 
@@ -875,7 +880,16 @@ func _set_pointer_throttle(y: float) -> void:
 
 func _apply_wheel_rotation() -> void:
 	if _rotator != null:
-		_rotator.rotation = deg_to_rad(steer_value * 85.0)
+		_rotator.rotation = deg_to_rad(clampf(steer_value + _assist_shown, -1.0, 1.0) * 85.0)
+
+
+## Turns the wheel with the assistant, at the pace of the vehicle's front wheels.
+func _follow_assist(delta: float) -> void:
+	var target: float = drive.assist_steer()
+	if _assist_shown == target: return
+	_assist_shown = lerpf(_assist_shown, target, 1.0 - exp(-FreeDrive.STEER_FOLLOW * delta))
+	if absf(_assist_shown - target) < 0.001: _assist_shown = target
+	_apply_wheel_rotation()
 
 
 ## The per-frame half: keyboard steering ramps, a released wheel springs
@@ -938,6 +952,7 @@ func step(delta: float) -> void:
 				_apply_wheel_rotation()
 	if drive != null and is_instance_valid(drive):
 		drive.steer_input = steer_value
+		_follow_assist(delta)
 		_sync_doors()
 		_brake_shows_reverse = drive.drive_speed < -0.5 or (absf(drive.drive_speed) <= 0.5 and not gas_held and not brake_held)
 		_sync_inputs()

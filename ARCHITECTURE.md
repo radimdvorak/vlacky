@@ -49,7 +49,13 @@ boundary within the same road before and after, using a forward probe for
 the longer bus), when taken over on a bridge or
 on a ramp foot, or when recovery finds a parked car standing on one. While
 carried it ignores what lies below the deck and is held between the side rails;
-otherwise a ramp is a bank. Underpasses require room for the roof and the
+at a junction of decks at about the same height the guard also leaves the
+inner corner open where the renderer leaves the rails out (a straight chamfer
+between the two strips, only at steep junctions where it cannot reach the
+first real railing post), and an
+open end of one road is a wall only when no other deck at that height carries
+the point.
+Otherwise a ramp is a bank. Underpasses require room for the roof and the
 beam (0.42 road deck height for a car, 1.13 for a bus). The car stays unbound (`road = -1`);
 `RoadCar.support_road/support_offset` (kept by history snapshots and stored
 as an optional `deck` hint in world JSON for detached vehicles only) reach the view as `VehiclePose.support_road/
@@ -232,7 +238,8 @@ width and 40°, and let go beyond 0.85 and 55° (wider while turning at a juncti
 The preference is `[free_drive] assist_enabled` in `user://graphics.cfg` (default off),
 applied live via `Main.request_free_drive_assist`; live state is reset by `start`, `stop`
 and the toggle and is never saved. `ViewMode._assist_button` repaints only when on/off,
-easing or the theme changes. On narrow phones it and the steering-mode button take a
+easing or the theme changes. The HUD wheel shows the child's steering plus
+`FreeDrive.assist_steer()`, eased; that share never enters `steer_value` or `steer_input`. On narrow phones it and the steering-mode button take a
 second row under the view pill.
 
 **Driving feel (Free Drive II, Stage E).** `FreeDrive._step_feel` runs after the vehicle

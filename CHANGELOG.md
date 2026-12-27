@@ -4,6 +4,9 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Na křižovatkách silničních mostů se ručně řízené auto, autobus ani náklaďák už nezasekne o neviditelné zábradlí a v zatáčce po něm plynule sklouzne.
+- Když asistent řízení sám zatáčí, otáčí se podle něj i volant na obrazovce.
+
 ## [0.52.1] – 2026-12-27
 
 Čitelnější silnice ve 3D u mostů a ramp, vypínání zvuků jízdy, obratnější řízení a semafory na mostech.
