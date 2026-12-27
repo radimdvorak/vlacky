@@ -25,7 +25,7 @@ func _run() -> void:
 		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase,
-		_way_offers, _way_pass_through, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
+		_way_offers, _way_intended, _way_pass_through, _way_committed_stub, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
 	]
 	if "--way-only" in OS.get_cmdline_user_args(): scenarios = scenarios.slice(scenarios.find(_way_offers))
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
@@ -5665,7 +5665,7 @@ func _way_offers() -> void:
 		var listed := true
 		var left_by := true
 		for arm in range(1, angles.size()):
-			var car := _way_car(kinds[run % 3], WAY_CENTER + from * 320.0, -from, 1 + run)
+			var car := _way_car(kinds[run % 3], WAY_CENTER + from * 250.0, -from, 1 + run)
 			run += 1
 			var offer: Dictionary = _world._traffic.way_ahead(car)
 			listed = listed and not offer.is_empty() and offer.node == node and offer.from == _way_lane(car) and offer.chosen == -1 and not offer.locked and offer.exits.size() == expected.size()
@@ -5679,22 +5679,118 @@ func _way_offers() -> void:
 		_check(left_by, "Cars, buses and trucks leave a junction with arms at %s by the wished exit" % str(angles))
 
 
+## Drives until the vehicle starts its turn at `node`, reading the offer every frame on the
+## way. `honest` says that every `intended` read for that junction, and the settled offer in
+## the first half of the turn, named the exit then taken; `far` and `joint` that it was also
+## read before the last node on the way and while turning at one.
+func _way_forecasts(car: Node2D, node: int) -> Dictionary:
+	var told: Array = []
+	var seen := {"far": false, "joint": false}
+	var turning := _way_until(30.0, func():
+		if car.turn_node == node and not car.turn.is_empty(): return true
+		var offer: Dictionary = _world._traffic.way_ahead(car)
+		if offer.get("node", -1) == node:
+			told.append(offer.intended)
+			if not car.turn.is_empty(): seen.joint = true
+			elif offer.from != _way_lane(car): seen.far = true
+		return false)
+	var taken: int = car.plan.get("exit", -2)
+	var settled: Dictionary = _world._traffic.way_ahead(car)
+	var honest: bool = turning and not told.is_empty() and told.all(func(key): return key == taken) \
+		and settled.get("locked", false) and settled.get("intended", -1) == taken and settled.get("seconds", -1.0) == 0.0
+	return {"honest": honest, "taken": taken, "far": seen.far, "joint": seen.joint, "told": told}
+
+
+## Everything `way_ahead` must leave alone.
+func _way_state(car: Node2D) -> Array:
+	return [car.choice, car.plan.duplicate(true), car.way.duplicate(true), _world._traffic._owners.duplicate(),
+		car.won_since, car.priority_since, car.edge, car.progress, car.speed, car.turn.duplicate(true)]
+
+
+func _way_reads_nothing(car: Node2D) -> bool:
+	var before := _way_state(car)
+	for i in 5: _world._traffic.way_ahead(car)
+	return _way_state(car) == before
+
+
+## Two joints, then a junction: every node on the way moves the vehicle's choice state on.
+func _way_behind_joints(angles: Array) -> int:
+	var fork := Vector2(590, 460)
+	var roads: Array = [PackedVector2Array([Vector2(100, 400), Vector2(440, 400)]),
+		PackedVector2Array([Vector2(440, 400), Vector2(500, 460)]), PackedVector2Array([Vector2(500, 460), fork])]
+	roads.append_array(angles.map(func(angle): return PackedVector2Array([fork, fork + _way_dir(angle) * 500.0])))
+	await _way_roads(roads)
+	return _way_node(fork)
+
+
+## The exit `intended` names is the one the vehicle really leaves by, with or without a wish:
+## at the junction ahead and behind nodes with a single way on, for every kind and many draws.
+func _way_intended() -> void:
+	var kinds := ["car", "bus", "truck"]
+	for behind in [false, true]:
+		for arms in [2, 3]:
+			var node := 0
+			if behind: node = await _way_behind_joints([0, 90] if arms == 2 else [0, 90, 270])
+			else: node = await _way_junction([180, 0, 90] if arms == 2 else [180, 0, 90, 270])
+			var start := Vector2(380, 400) if behind else WAY_CENTER + Vector2(-200, 0)
+			var honest := true
+			var read_ahead := true
+			var exits := {}
+			var wrong: Array = []
+			for run in 24:
+				var car := _way_car(kinds[run % 3], start, Vector2.RIGHT, 1 + run * 7)
+				var told := _way_forecasts(car, node)
+				honest = honest and told.honest
+				if not told.honest: wrong.append([car.kind, 1 + run * 7, told.taken, told.told.slice(0, 1)])
+				read_ahead = read_ahead and (not behind or (told.far and told.joint))
+				exits[told.taken] = true
+				_way_remove(car)
+			var place := "behind two joints" if behind else "ahead"
+			_check(honest and exits.size() == arms, "Without a wish the intended exit of a junction %s with %d ways on is the one taken (%d of them, wrong %s)" % [place, arms, exits.size(), str(wrong)])
+			_check(read_ahead, "The junction %s with %d ways on is read before the vehicle reaches it" % [place, arms])
+			# With a wish it is the wished exit, whatever the draw would have been.
+			var wished := true
+			var offered: Array = []
+			var first := _way_car("car", start, Vector2.RIGHT)
+			offered = _world._traffic.way_ahead(first).get("exits", []).map(func(entry): return entry.exit)
+			_way_remove(first)
+			for i in offered.size():
+				var car := _way_car(kinds[i % 3], start, Vector2.RIGHT, 1 + i)
+				wished = wished and _way_choose(car, node, offered[i]) and _world._traffic.way_ahead(car).intended == offered[i]
+				var told := _way_forecasts(car, node)
+				wished = wished and told.honest and told.taken == offered[i]
+				_way_remove(car)
+			_check(wished and offered.size() == arms, "With a wish the intended exit of a junction %s with %d ways on is the wished one" % [place, arms])
+			# Reading the offer changes nothing: from afar, planned at the line and while turning.
+			var reader := _way_car("car", start, Vector2.RIGHT, 5)
+			var quiet := _way_reads_nothing(reader)
+			var planned := _way_until(30.0, func(): return reader.plan.get("node", -1) == node and _world._traffic._owners.get(node) == reader)
+			quiet = quiet and planned and _way_reads_nothing(reader)
+			var turned := _way_until(30.0, func(): return reader.turn_node == node and not reader.turn.is_empty())
+			quiet = quiet and turned and _way_reads_nothing(reader)
+			_check(quiet, "Reading the offer of a junction %s with %d ways on changes no traffic state" % [place, arms])
+
+
 func _way_pass_through() -> void:
 	# A bent joint of two roads, then a junction with two ways on.
 	var joint := Vector2(500, 400)
-	var fork := Vector2(800, 700)
+	var fork := Vector2(700, 600)
 	await _way_roads([PackedVector2Array([Vector2(100, 400), joint]), PackedVector2Array([joint, fork]),
-		PackedVector2Array([fork, Vector2(800, 1100)]), PackedVector2Array([fork, Vector2(1300, 700)])])
+		PackedVector2Array([fork, Vector2(700, 1100)]), PackedVector2Array([fork, Vector2(1200, 600)])])
 	var node := _way_node(fork)
-	var car := _way_car("car", Vector2(150, 400), Vector2.RIGHT)
+	var car := _way_car("car", Vector2(250, 400), Vector2.RIGHT)
 	var far: Dictionary = _world._traffic.way_ahead(car)
 	car.speed_scale = 2.0
 	var early: Dictionary = _world._traffic.way_ahead(car)
 	car.speed_scale = 1.0
-	_check(far.is_empty() and early.get("node", -1) == node and _world._roads.network.nodes[_way_node(joint)].ports.size() == 2, "A junction is offered about six seconds ahead, so a faster vehicle is asked earlier")
+	_check(far.is_empty() and early.get("node", -1) == node and _world._roads.network.nodes[_way_node(joint)].ports.size() == 2, "A junction is offered about four seconds ahead, so a faster vehicle is asked earlier")
 	var shown := _way_until(10.0, func(): return not _world._traffic.way_ahead(car).is_empty())
 	var offer: Dictionary = _world._traffic.way_ahead(car)
-	_check(shown and offer.node == node and offer.from != _way_lane(car) and offer.distance > 400.0 and offer.distance <= 480.0, "The offer looks through a joint with one way on (distance %.0f)" % offer.get("distance", -1.0))
+	_check(shown and offer.node == node and offer.from != _way_lane(car) and offer.distance > 260.0 and offer.distance <= 320.0, "The offer looks through a joint with one way on (distance %.0f)" % offer.get("distance", -1.0))
+	car.speed_scale = 1.5
+	var faster: Dictionary = _world._traffic.way_ahead(car)
+	car.speed_scale = 1.0
+	_check(is_equal_approx(offer.get("seconds", -1.0), offer.distance / 80.0) and is_equal_approx(faster.get("seconds", -1.0), faster.distance / 120.0), "The offer tells the seconds left at the vehicle's own pace")
 	var exit := _way_exit(offer, node, Vector2.DOWN)
 	car.choice = 1
 	_way_choose(car, node, exit)
@@ -5714,6 +5810,32 @@ func _way_pass_through() -> void:
 	car = _way_car("car", WAY_CENTER + Vector2(120, 0), Vector2.DOWN)
 	car.speed_scale = 2.0
 	_check(car.edge >= 0 and _world._traffic.way_ahead(car).is_empty(), "A loop road without a junction offers nothing")
+
+
+## The patience rule may commit a waiting vehicle into a dead-end stub that is not on offer,
+## at a node with a single way on. The junction behind that node is then not ahead of it.
+func _way_committed_stub() -> void:
+	await _way_roads([PackedVector2Array([Vector2(100, 400), Vector2(900, 400)]), PackedVector2Array([Vector2(500, 400), Vector2(500, 445)]),
+		PackedVector2Array([Vector2(900, 400), Vector2(900, 100)]), PackedVector2Array([Vector2(900, 400), Vector2(900, 800)])])
+	var near := _way_node(Vector2(500, 400))
+	var node := _way_node(Vector2(900, 400))
+	var car := _way_car("truck", Vector2(420, 400), Vector2.RIGHT)
+	car.speed_scale = 2.0
+	var offer: Dictionary = _world._traffic.way_ahead(car)
+	var wished: bool = offer.get("node", -1) == node and _way_choose(car, node, _way_exit(offer, node, Vector2.UP))
+	var way: Dictionary = car.way.duplicate()
+	var network = _world._roads.network
+	var trim: float = _world._traffic._trim(car.edge, near)
+	var plans := {}
+	for port in network.nodes[near].ports:
+		if port.edge != car.edge: plans[network.edges[port.edge].road] = _world._traffic._plan(car, near, trim, -1, 1.0, port)
+	# The way on is road 0, the stub road 1.
+	car.plan = plans.get(0, {})
+	var onward: bool = not car.plan.is_empty() and _world._traffic.way_ahead(car).get("node", -1) == node
+	car.plan = plans.get(1, {})
+	var committed: bool = not car.plan.is_empty() and _world._traffic.way_ahead(car).is_empty()
+	_check(wished and onward and committed, "A vehicle committed into a stub that is not on offer is promised no junction behind it")
+	_check(car.way == way and _world._traffic._way_still_ahead(car), "Its wish for that junction is kept")
 
 
 func _way_change_of_mind() -> void:
@@ -5861,7 +5983,15 @@ func _way_blocked_exit() -> void:
 		car.choice = _way_seed(car, node, exit, not wished)
 		if wished: _way_choose(car, node, exit)
 		if not wished:
-			results.append(_way_until(25.0, func(): return car.position.y < WAY_CENTER.y - 100.0 or car.position.x > WAY_CENTER.x + 100.0))
+			# The intention is the blocked exit at first, then the one the vehicle frees itself by.
+			var intentions: Array = [_world._traffic.way_ahead(car).intended]
+			var freed := [-2]
+			results.append(_way_until(25.0, func():
+				var offer: Dictionary = _world._traffic.way_ahead(car)
+				if car.turn.is_empty() and offer.get("node", -1) == node and offer.intended != intentions[-1]: intentions.append(offer.intended)
+				elif not car.turn.is_empty() and car.turn_node == node: freed[0] = car.plan.exit
+				return car.position.y < WAY_CENTER.y - 100.0 or car.position.x > WAY_CENTER.x + 100.0))
+			_check(intentions.size() == 2 and intentions[0] == exit and intentions[1] == freed[0] and freed[0] != exit, "A blocked exit moves the intention to the one the vehicle frees itself by (%s, left by %d)" % [str(intentions), freed[0]])
 			continue
 		for frame in 25 * 60: _world._traffic.step(1.0 / 60)
 		results.append(car.turn.is_empty() and car.position.x < WAY_CENTER.x - 20.0 and car.wait_seconds > 10.0 and car.way.get("exit", -1) == exit)
