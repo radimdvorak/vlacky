@@ -6,8 +6,16 @@ extends RefCounted
 static var skip_culled_draws := true
 static var skipped_draws := 0
 static var drawn := 0
+## Recorded static-prefix triangles per [season, christmas, lit]: the ground,
+## trees and fixed toys are rebuilt and triangulated only once per visual
+## state, then replayed under the draw's transform. The swing and carousel
+## seat stay live. At most 4 seasons x 2 x 2 keys can exist; the cache clears
+## if it ever grows past the limit.
+static var _static_prefixes := {}
+const STATIC_PREFIX_LIMIT := 16
 const LandscapeArt := preload("res://scripts/landscape_art.gd")
 const ChristmasArt := preload("res://scripts/christmas_art.gd")
+const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const FOOTPRINT := Rect2(-170, -100, 360, 225)
 const BOUNDS := Rect2(-178, -132, 376, 262)
 ## The perimeter figures must enter by: the footprint's sides and back, with the
@@ -130,10 +138,35 @@ static func draw_carousel(canvas, angle: float) -> void:
 	draw_box(canvas, seat - Vector3(0, 0, 6), CAROUSEL_SEAT, CAROUSEL_SEAT_COLOR)
 
 static func draw(canvas, season: String, angle: float, carousel := 0.0, christmas := false, lit := false) -> void:
-	var shapes := parts(season)
+	if canvas is BatchCanvas:
+		var key := [season, christmas, lit]
+		var prefix: Array = _static_prefixes.get(key, [])
+		if prefix.is_empty():
+			if _static_prefixes.size() >= STATIC_PREFIX_LIMIT: _static_prefixes.clear()
+			# The prefix uses only recorded calls (polygons, lines, circles):
+			# a forwarded call would paint once here and then be missing from
+			# the replay, so keep it that way (tests draw into a null target).
+			var recorder := BatchCanvas.new(canvas.target)
+			draw_static_prefix(recorder, season, christmas, lit)
+			prefix = recorder.recorded()
+			_static_prefixes[key] = prefix
+		canvas.append_recorded(prefix)
+	else:
+		draw_static_prefix(canvas, season, christmas, lit)
+	var seat := swing(angle)
+	for x in SWING_ROPES: canvas.draw_line(project(SWING_PIVOT + Vector3(x, 0, 0)), project(seat + Vector3(x, 0, 0)), Color("e6d8af"), 2, true)
+	draw_box(canvas, seat, SWING_SEAT, Color("bd7053"))
+	draw_carousel(canvas, carousel)
+
+
+## Everything fixed for one visual state: ground, trees and the fixed toys in
+## their sorted order. The swing seat and carousel seat are drawn by `draw`.
+static func draw_static_prefix(canvas, season: String, christmas := false, lit := false) -> void:
+	var all_parts := parts(season)
+	var shapes := all_parts.duplicate()
 	shapes.sort_custom(func(a, b): return a.get("at", a.get("a", Vector3.ZERO)).y < b.get("at", b.get("a", Vector3.ZERO)).y)
 	# Ground before upright toys.
-	for part in parts(season).slice(0, 3): draw_box(canvas, part.at, part.size, part.color)
+	for part in all_parts.slice(0, 3): draw_box(canvas, part.at, part.size, part.color)
 	for i in TREE_SITES.size():
 		var p: Vector2 = TREE_SITES[i]
 		if christmas:
@@ -159,10 +192,6 @@ static func draw(canvas, season: String, angle: float, carousel := 0.0, christma
 		elif part.get("disc", false):
 			draw_disc(canvas, part.at, part.size.x * 0.5, part.color)
 		else: draw_box(canvas, part.at, part.size, part.color)
-	var seat := swing(angle)
-	for x in SWING_ROPES: canvas.draw_line(project(SWING_PIVOT + Vector3(x, 0, 0)), project(seat + Vector3(x, 0, 0)), Color("e6d8af"), 2, true)
-	draw_box(canvas, seat, SWING_SEAT, Color("bd7053"))
-	draw_carousel(canvas, carousel)
 
 static func draw_icon(canvas) -> void:
 	draw_box(canvas, Vector3(0, 3, 25), Vector3(36, 32, 5), WOOD)

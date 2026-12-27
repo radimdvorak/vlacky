@@ -369,3 +369,29 @@ static func run(t) -> void:
 	held_park.attach(held_person, held_park.Art.CAROUSEL_SLOT)
 	t._check(held_person.play_slot == held_park.Art.CAROUSEL_SLOT and held_park.carousel_speed == 0.0, "Seating under the holding hand does not start the carousel")
 	held_park.cancel_play()
+	# The static prefix (ground, trees, fixed toys) is replayed from recorded
+	# triangles: every season and Christmas/lit combination must keep the exact
+	# triangles direct drawing produces, while swing and carousel stay live.
+	var BatchCanvas := preload("res://scripts/batch_canvas.gd")
+	var prefix_exact := true
+	var dynamic_live := true
+	for season in ["winter", "spring", "summer", "autumn"]:
+		for christmas in [false, true]:
+			for lit in [false, true]:
+				var direct_canvas := BatchCanvas.new(null)
+				held_park.Art.draw(direct_canvas, season, 0.37, 1.1, christmas, lit)
+				var direct: Array = direct_canvas.recorded()
+				var prefix_canvas := BatchCanvas.new(null)
+				held_park.Art.draw_static_prefix(prefix_canvas, season, christmas, lit)
+				var prefix: Array = prefix_canvas.recorded()
+				var again_canvas := BatchCanvas.new(null)
+				held_park.Art.draw(again_canvas, season, -0.5, 2.9, christmas, lit)
+				var again: Array = again_canvas.recorded()
+				var count: int = prefix[0].size()
+				prefix_exact = prefix_exact and direct[0].slice(0, count) == prefix[0] and again[0].slice(0, count) == prefix[0] \
+					and direct[1].slice(0, count) == prefix[1] and again[1].slice(0, count) == prefix[1] \
+					and direct[2].slice(0, prefix[2].size()) == prefix[2] and again[2].slice(0, prefix[2].size()) == prefix[2]
+				dynamic_live = dynamic_live and direct != again
+	t._check(prefix_exact, "Playground static prefix replays exact triangles in every season and Christmas state")
+	t._check(dynamic_live, "Playground swing and carousel stay live under the recorded prefix")
+	t._check(held_park.Art._static_prefixes.size() <= 16, "Playground static-prefix cache stays bounded by season and Christmas state")
