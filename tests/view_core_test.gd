@@ -2260,6 +2260,43 @@ func _foot_range(verts: PackedVector3Array, from: float, to: float) -> Vector2:
 	return result
 
 
+## A lower road in the diagonal of a right-angle bend, clear of both
+## cross-sections at the corner: the slope of the wedge stops before it.
+func _wedge_sector_checks(root: Node3D) -> void:
+	for turn in [-1.0, 1.0]:
+		var bend := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, turn * 40)])
+		var diagonal := Vector2(1, -turn).normalized()
+		var middle := Vector2(40, 0) + diagonal * 60.0
+		var lower := PackedVector2Array([middle - diagonal.orthogonal() * 2.0, middle + diagonal.orthogonal() * 2.0])
+		var nearest := []
+		for paths in [[bend], [bend, lower]]:
+			var view = WorldView.new()
+			root.add_child(view)
+			var infra = _BesideInfra.new()
+			infra.view = view
+			infra.geometry = _StubGeom.new()
+			infra.low_road = 1
+			for path in paths:
+				var curve := Curve2D.new()
+				for p in path: curve.add_point(p)
+				infra.road_curves.append(curve)
+			var found := Infrastructure.RoadLift.index(paths)
+			infra._road_segments.assign(found.segments)
+			infra._road_buckets = found.buckets
+			infra._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var closest := INF
+			for t in range(0, earth.size(), 3):
+				for i in 7:
+					for j in 7 - i:
+						var p := earth[t] + (earth[t + 1] - earth[t]) * (i / 6.0) + (earth[t + 2] - earth[t]) * (j / 6.0)
+						var at := Vector2(p.x, p.z) / WorldView.SCALE
+						closest = minf(closest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, lower[0], lower[1])))
+			nearest.append([closest, _down_faces(earth)])
+		_check(nearest[0][0] < 20.0 and nearest[1][0] >= 28.0 and nearest[1][1] == 0,
+			"The wedge of a bend stops before a lower road in its diagonal (%.1f open, %.1f beside)" % [nearest[0][0], nearest[1][0]])
+
+
 ## Earth slopes stop before a lower road, and bridge decks hide no shoulder.
 func _road_visibility_checks() -> void:
 	var root := Node3D.new()
@@ -2292,6 +2329,7 @@ func _road_visibility_checks() -> void:
 		for built in [beside, across, falling]:
 			_check(_wind_axis_ok(built[0], Vector3.UP) and _wind_norm_axis_ok(built[0], built[1], Vector3.UP) and _wind_dot_ok(built[0], built[1]), "%s embankment narrowed beside a road still faces up and out" % label)
 	_descending_road_checks()
+	_wedge_sector_checks(root)
 	var view = WorldView.new()
 	root.add_child(view)
 	view.options.road_style = 1

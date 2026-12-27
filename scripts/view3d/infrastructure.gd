@@ -47,6 +47,8 @@ const DEPOT_LENGTH := BridgeProfile.SHED_LENGTH
 const EMBANKMENT_ROAD_CLEAR := 29.0
 ## A road piece this short that cannot be proven high counts as low.
 const EMBANKMENT_LOW_PIECE := 0.05
+## Grid cell of the plans that cut embankments, in map units.
+const EMBANKMENT_COVER_CELL := 128.0
 var view
 var geometry
 var tracks: Dictionary = {}
@@ -1384,7 +1386,9 @@ func _embankments() -> void:
 			decks.append(_under_deck(rail_spans.get(track.id, []), track.length() * (i + 0.5) / steps, track.length(), track.closed))
 		var left := _embankment_feet(frame, heights, decks, track.closed, -1, 22.0, 55.0)
 		var right := _embankment_feet(frame, heights, decks, track.closed, 1, 22.0, 55.0)
-		count += _banks(surface, frames, heights, decks, track.closed, 22.0, 19.0, left, right)
+		var radial := func(i: int, toward: Vector2) -> float:
+			return 55.0 if heights[i] <= 0.02 else _embankment_foot(frames[i].origin, toward, 22.0, 55.0, heights[i])
+		count += _banks(surface, frames, heights, decks, track.closed, 22.0, 19.0, left, right, radial)
 	for id in road_curves.size():
 		var curve := road_curves[id]
 		var closed := _road_closed(id)
@@ -1400,7 +1404,9 @@ func _embankments() -> void:
 			decks.append(_under_deck(road_spans.get(id, []), (offsets[i] + offsets[i + 1]) * 0.5, length, closed))
 		var left := _embankment_feet(frame, heights, decks, closed, -1, 28.0, 45.0, id, offsets)
 		var right := _embankment_feet(frame, heights, decks, closed, 1, 28.0, 45.0, id, offsets)
-		count += _banks(surface, frames, heights, decks, closed, 28.0, 28.0, left, right)
+		var radial := func(i: int, toward: Vector2) -> float:
+			return 45.0 if heights[i] <= 0.02 else _embankment_foot(frames[i].origin, toward, 28.0, 45.0, heights[i], id, offsets[i])
+		count += _banks(surface, frames, heights, decks, closed, 28.0, 28.0, left, right, radial)
 	if count > 0:
 		surface.generate_normals()
 		# A little darker and greener than the meadow, so slopes stand out from it.
@@ -1410,9 +1416,10 @@ func _embankments() -> void:
 ## deck that rises above the ground has the cross-section of its own deck, so it
 ## cannot fold however sharp the bend; wedges round the outside of the bends. What
 ## would lie under or over the ballast or asphalt (`bed` to each side) of another
-## step is cut away: that step has its own earth. Returns how many steps it built.
+## step is cut away: that step has its own earth. `radial` gives the foot reach
+## from a sample in any direction. Returns how many steps it built.
 func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFloat32Array, decks: Array[bool],
-		closed: bool, width: float, bed: float, left: PackedFloat32Array, right: PackedFloat32Array) -> int:
+		closed: bool, width: float, bed: float, left: PackedFloat32Array, right: PackedFloat32Array, radial: Callable) -> int:
 	var count := decks.size()
 	var drawn: Array[bool] = []
 	for i in count: drawn.append(not decks[i] and maxf(heights[i], heights[i + 1]) >= 0.02)
@@ -1424,30 +1431,61 @@ func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFlo
 		var box := Rect2(frames[i].origin, Vector2.ZERO).expand(frames[i + 1].origin).grow(60.0)
 		raised = box if raised.size == Vector2.ZERO else raised.merge(box)
 	var cover := _cover(frames, closed, bed, raised)
+	var grid := _cover_grid(cover)
+	# The wedges first: what lies in their sector also shortens the feet that the
+	# two steps beside them share with them.
+	var wedges: Dictionary = {}
+	for i in count:
+		var before := i - 1 if i > 0 else (count - 1 if closed else -1)
+		if before < 0 or not drawn[i] or not drawn[before]: continue
+		var from := frames[i].origin
+		var along := (frames[i + 1].origin - from).normalized()
+		var into := (from - frames[before].origin).normalized()
+		for side in [-1.0, 1.0]:
+			var last: Vector2 = Vector2(-into.y, into.x) * side
+			# Only the outside of a bend leaves a gap between the two steps.
+			if along.dot(last) >= -0.0001: continue
+			var turn: float = last.angle_to(Vector2(-along.y, along.x) * side)
+			var parts := maxi(1, ceili(absf(turn) / RoadSurface.JOIN_STEP))
+			var feet := left if side < 0 else right
+			var rays: Array[Vector2] = []
+			var found := PackedFloat32Array()
+			for k in parts + 1:
+				rays.append(last.rotated(turn * k / parts))
+				found.append(feet[i] if k == 0 or k == parts else radial.call(i, rays[k]))
+			# Each triangle of the wedge takes the limit of both its rays.
+			var reach := found.duplicate()
+			for k in parts + 1: reach[k] = minf(found[k], minf(found[maxi(k - 1, 0)], found[mini(k + 1, parts)]))
+			var ends := minf(reach[0], reach[parts])
+			reach[0] = ends
+			reach[parts] = ends
+			feet[i] = ends
+			if i == 0 and closed: feet[count] = ends
+			if side < 0: left = feet
+			else: right = feet
+			wedges[Vector2i(i, int(side))] = [rays, reach]
 	var built := 0
 	for i in count:
 		var from := frames[i].origin
 		var to := frames[i + 1].origin
 		var along := (to - from).normalized()
-		var before := i - 1 if i > 0 else (count - 1 if closed else -1)
-		var into := (from - frames[before].origin).normalized() if before >= 0 else Vector2.ZERO
+		var others: Array = []
+		if drawn[i]:
+			others = _cover_near(cover, grid, Rect2(from, Vector2.ZERO).expand(to).grow(60.0), i, [i, (i + 1) % count if closed else i + 1])
 		for side in [-1.0, 1.0]:
-			var feet := left if side < 0 else right
-			var aside: Vector2 = Vector2(-along.y, along.x) * side
 			if drawn[i]:
-				var others := _cover_near(cover, Rect2(from, Vector2.ZERO).expand(to).grow(60.0), i, [i, (i + 1) % count if closed else i + 1])
+				var feet := left if side < 0 else right
+				var aside: Vector2 = Vector2(-along.y, along.x) * side
 				_bank(surface, others, i, bed, [from, to], [aside, aside], [heights[i], heights[i + 1]],
 					[feet[i], feet[i + 1]], width, side)
-			if before < 0 or not drawn[i] or not drawn[before]: continue
-			var last: Vector2 = Vector2(-into.y, into.x) * side
-			# Only the outside of a bend leaves a gap between the two steps.
-			if along.dot(last) >= -0.0001: continue
-			var turn: float = last.angle_to(aside)
-			var parts := maxi(1, ceili(absf(turn) / RoadSurface.JOIN_STEP))
-			var others := _cover_near(cover, Rect2(from, Vector2.ZERO).grow(60.0), -1, [i])
-			for k in parts:
-				_bank(surface, others, -1, bed, [from, from], [last.rotated(turn * k / parts), last.rotated(turn * (k + 1) / parts)],
-					[heights[i], heights[i]], [feet[i], feet[i]], width, side)
+			var wedge: Array = wedges.get(Vector2i(i, int(side)), [])
+			if wedge.is_empty(): continue
+			var rays: Array[Vector2] = wedge[0]
+			var reach: PackedFloat32Array = wedge[1]
+			var around := _cover_near(cover, grid, Rect2(from, Vector2.ZERO).grow(60.0), -1, [i])
+			for k in rays.size() - 1:
+				_bank(surface, around, -1, bed, [from, from], [rays[k], rays[k + 1]], [heights[i], heights[i]],
+					[reach[k], reach[k + 1]], width, side)
 		if drawn[i]: built += 1
 	return built
 
@@ -1472,10 +1510,35 @@ static func _covered(plan: PackedVector2Array, step: int, joint: int) -> Array:
 	for p in plan: box = box.expand(p)
 	return [box, plan, step, joint]
 
+static func _cover_grid(cover: Array) -> Dictionary:
+	var grid: Dictionary = {}
+	for index in cover.size():
+		for cell in _cover_cells(cover[index][0]):
+			if not grid.has(cell): grid[cell] = []
+			grid[cell].append(index)
+	return grid
+
+static func _cover_cells(box: Rect2) -> Array[Vector2i]:
+	var first := Vector2i((box.position / EMBANKMENT_COVER_CELL).floor())
+	var last := Vector2i((box.end / EMBANKMENT_COVER_CELL).floor())
+	var cells: Array[Vector2i] = []
+	for x in range(first.x, last.x + 1):
+		for y in range(first.y, last.y + 1): cells.append(Vector2i(x, y))
+	return cells
+
 ## The plans within `box`, without the deck of `step` and the joins of `joints`.
-static func _cover_near(cover: Array, box: Rect2, step: int, joints: Array) -> Array:
-	return cover.filter(func(entry: Array) -> bool:
-		return box.intersects(entry[0]) and (entry[2] < 0 or entry[2] != step) and (entry[3] < 0 or not joints.has(entry[3])))
+static func _cover_near(cover: Array, grid: Dictionary, box: Rect2, step: int, joints: Array) -> Array:
+	var found: Dictionary = {}
+	for cell in _cover_cells(box):
+		for index in grid.get(cell, []): found[index] = true
+	var order := found.keys()
+	order.sort()
+	var result: Array = []
+	for index: int in order:
+		var entry: Array = cover[index]
+		if box.intersects(entry[0]) and (entry[2] < 0 or entry[2] != step) and (entry[3] < 0 or not joints.has(entry[3])):
+			result.append(entry)
+	return result
 
 ## One side of an embankment between two cross-sections: its flat top from the
 ## middle of the way to the shoulder, and the slope from there to the feet.
