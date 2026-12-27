@@ -1,6 +1,6 @@
 # Choose the Way I – picking the exit of a vehicle that drives itself
 
-Status: in progress on `feature/choose-the-way`. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
+Status: implemented and reviewed on `feature/choose-the-way`; open: the user picks the arrow layout, measurement on devices. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
 Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
 
 ## 1. What and why
@@ -98,3 +98,16 @@ Layout variants for the user to judge are rendered in the real game; one stays i
 - Road edit, removed vehicle, Undo, turn round, Free Drive takeover and handback.
 - No wish: identical traces of a dense seeded world on the base revision and on the branch.
 - View: visibility matrix, input claims, switching cab and chase, no arrow over other controls on the supported screens.
+
+## 7. Results (2026-12-27, PC)
+
+- `Full` on `eed0e527`: 21,941 checks in 18 suites, 0 failures.
+- No wish: identical trace hash on `d9d61856` and on the branch (24 vehicles, 6 simulated minutes, 1,321 turns).
+- Dense grid with random wishes: 366 wishes, all honoured, no overlap, longest standstill 11.9 s (10.0 s without wishes).
+- Frame cost: about 0.1-0.2 ms in the cab, less than the drift of the PC itself; a query costs about 7 us
+  ([data](benchmarks/choose-the-way-pc-2026-12-27.json)). Galaxy Tab A7 and Moto G73 are not measured yet.
+- Review found one serious mistake in this design: a changed exit kept the junction reservation granted for the old one
+  (section 2, "Changing the mind"). Fixed with tests.
+
+Accepted limits: a turn already planned into a short stub is still driven when its bus terminal is deleted (as without a
+wish); nine or more exits on a very low window may overlap.
