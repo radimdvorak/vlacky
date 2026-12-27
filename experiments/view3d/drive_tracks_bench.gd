@@ -93,7 +93,8 @@ func _run_inner() -> Dictionary:
 		for i in order.size(): results.append(await _case("field", camera, order[i], START_SECONDS, measure_seconds, 1 + i / 3))
 	if fixture != "stress":
 		if only in ["", "cap"]: for variant in ["on", "off"]: results.append(await _case("fieldcap", "chase", variant, 0.0, measure_seconds))
-		if only in ["", "cap"]: for i in 4: results.append(await _switch(["on", "off", "off", "on"][i], 1 + i / 2))
+		if only in ["", "cap"]: for kind in ["same", "edited", "late"]:
+			for i in 4: results.append(await _return(kind, ["on", "off", "off", "on"][i], 1 + i / 2))
 		await _scene("snow")
 		for camera in ["chase", "cab"]:
 			var order := ["on", "off", "off", "on"]
@@ -288,34 +289,65 @@ func _report(scene: String, camera: String, variant: String, repeat: int, times:
 	return result
 
 
-## From the map to 3D with a full buffer the view has not seen yet.
-func _switch(variant: String, repeat: int) -> Dictionary:
-	_experiment.controller.set_mode(0)  # Hands the car back.
-	_circling = true
+## Back from the map to 3D as the game does it, with its preparation under the notice.
+##   same    a full ring driven on the map, the world unchanged: no preparation
+##   edited  the same, and something was painted meanwhile
+##   late    driven in 3D, then 250 s on the map: all lying crops stand up at once
+func _return(kind: String, variant: String, repeat: int) -> Dictionary:
+	var controller = _experiment.controller
+	var id := _car.get_instance_id()
+	controller.set_mode(2 if kind == "late" else 0, id)
+	_circling = kind != "late"
 	await _wipe()
+	var lying := 0
+	if kind == "late": _world.request_free_drive_start(id)
+	else: _drive.start(_car)
 	_place()
-	_drive.start(_car)
-	await _ahead(0.0)
-	_drive.stop()
 	_choose(variant)
-	for i in 30: await get_tree().process_frame
+	if variant == "on":
+		await _ahead(215.0 if kind == "late" else 0.0)
+		for i in 60: await get_tree().process_frame
+		lying = _view.field_crops.pressed_count()
+	if kind == "late":
+		_world.request_free_drive_stop()
+		controller.set_mode(0)
+	else: _drive.stop()
+	for i in 20: await get_tree().process_frame
 	var count := _tracks.next - _tracks.first
-	var longest := {"ribbon": 0.0, "crops": 0.0}
+	if kind == "late": _tracks.step(250.0, _world._season, _world.world_state.generation)
+	if kind == "edited":
+		var cell := Vector2i(FIELD.end.x + 2, FIELD.position.y)
+		if _world._landscape.cells.has(cell): _world._landscape.cells.erase(cell)
+		else: _world._landscape.cells[cell] = "field"
+		_world._landscape.invalidate_clearance()
+		_world.world_state.notify_edited()
+	for i in 20: await get_tree().process_frame
 	var times: Array[float] = []
-	var replayed := -1
+	var covered: Array[float] = []
+	var shown: Array[float] = []
+	var longest := {"ribbon": [0.0, 0.0, false], "crops": [0.0, 0.0, false]}  # Its time, that of its frame, notice.
+	var taken := -1
+	var after := 0
+	controller.synchronous_preparation = false
+	for part in Parts.spent: Parts.spent[part] = 0
 	var previous := Time.get_ticks_usec()
-	_experiment.controller.set_mode(2, _car.get_instance_id())
-	var entered := (Time.get_ticks_usec() - previous) / 1000.0
-	while times.size() < 150:
-		for part in Parts.spent: Parts.spent[part] = 0
+	controller.set_mode(2, id)
+	while after < 120:
 		await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
-		times.append((now - previous) / 1000.0)
+		var ms := (now - previous) / 1000.0
 		previous = now
-		for part in longest: longest[part] = maxf(longest[part], Parts.spent[part] / 1000.0)
-		if replayed < 0 and variant == "on" and _view._drive_crops.done() and _view.drive_ribbon._written_to == _tracks.next: replayed = times.size()
-	var later := times.slice(1)
-	var replay := times.slice(1, maxi(replayed, 90))
-	var line := {"mode": "switch_chase_%s_%d" % [variant, repeat], "samples_to": count, "enter_call_ms": snappedf(entered, 0.1), "first_frame_ms": snappedf(times[0], 0.1), "longest_later_ms": snappedf(later.max(), 0.1), "longest_replay_ms": snappedf(replay.max(), 0.1), "replay_frames": replayed, "ribbon_max_ms": snappedf(longest.ribbon, 0.01), "crops_max_ms": snappedf(longest.crops, 0.01), "pressed": _view.field_crops.pressed_count(), "rising": _view.field_crops.rising_count(), "first_ten_ms": times.slice(0, 10).map(func(ms): return snappedf(ms, 0.1))}
-	return _report("switch", "chase", variant, repeat, later, line, {"draw_calls_mean": 0, "primitives_mean": 0})
+		var notice: bool = controller.preparing or controller._notice.visible
+		times.append(ms)
+		if notice: covered.append(ms)
+		else: shown.append(ms)
+		if not controller.preparing: after += 1
+		for part in longest:
+			var spent: float = Parts.spent[part] / 1000.0
+			if spent > longest[part][0]: longest[part] = [snappedf(spent, 0.01), snappedf(ms, 0.1), notice]
+			Parts.spent[part] = 0
+		if taken < 0 and variant == "on" and controller.mode == 2 and _view._drive_crops.done(): taken = times.size()
+	controller.synchronous_preparation = true
+	var line := {"mode": "return_%s_%s_%d" % [kind, variant, repeat], "samples_to": count, "lying_before": lying, "pressed": _view.field_crops.pressed_count(), "first_ms": snappedf(times[0], 0.1), "covered_frames": covered.size(), "covered_max_ms": snappedf(covered.max(), 0.1) if not covered.is_empty() else 0.0, "shown_max_ms": snappedf(shown.max(), 0.1), "shown_first_ten_ms": shown.slice(0, 10).map(func(ms): return snappedf(ms, 0.1)), "later_max_ms": snappedf(shown.slice(1).max(), 0.1), "crops_done_frame": taken, "ribbon": longest.ribbon, "crops": longest.crops}
+	return _report("return_" + kind, "chase", variant, repeat, times, line, {"draw_calls_mean": 0, "primitives_mean": 0})
