@@ -7,6 +7,10 @@ const AnimalModel := preload("res://scripts/view3d/animal_model.gd")
 const Train := preload("res://scripts/train.gd")
 const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
 
+## Injectable Choose-the-Way provider state (reads, last subject,
+## accepted requests and the current fake offer) for `_way_arrows_checks`.
+var _way_state: Dictionary = {"reads": 0, "last_id": 0, "requests": [], "offer": {}}
+
 
 func _run() -> void:
 	_start_suite("View UI")
@@ -212,6 +216,9 @@ func _run() -> void:
 	_group_begin("_input_stress_checks")
 	await _input_stress_checks(_world.view_mode)
 	_group_end()
+	_group_begin("_way_arrows_checks")
+	await _way_arrows_checks()
+	_group_end()
 	_group_begin("_truck_cab")
 	await _truck_cab()
 	_group_end()
@@ -222,6 +229,381 @@ func _run() -> void:
 	await _free_drive_bridge_camera_checks()
 	_group_end()
 	await _finish()
+
+
+func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:
+	var keys := [11, 22, 33, 44, 55]
+	var exits: Array = []
+	for i in angles.size():
+		exits.append({"exit": keys[i], "angle": float(angles[i])})
+	return {"node": 7, "from": 3, "distance": 150.0, "locked": locked, "chosen": chosen, "exits": exits}
+
+
+func _way_read(vehicle_id: int) -> Dictionary:
+	_way_state["reads"] = int(_way_state["reads"]) + 1
+	_way_state["last_id"] = vehicle_id
+	return (_way_state["offer"] as Dictionary).duplicate(true)
+
+
+## Fake traffic side of the contract: refuses a locked or off-offer
+## exit, otherwise records the wish and reports it back as chosen.
+func _way_request(vehicle_id: int, node: int, exit_key: int) -> bool:
+	(_way_state["requests"] as Array).append([vehicle_id, node, exit_key])
+	var current: Dictionary = _way_state["offer"]
+	if current.is_empty() or bool(current.get("locked", false)) or int(current.get("node", -1)) != node:
+		return false
+	for entry in current.get("exits", []):
+		if int(entry["exit"]) == exit_key:
+			current["chosen"] = exit_key
+			return true
+	return false
+
+
+## Choose the Way arrows: visibility matrix, pointer claims (touch and
+## mouse, second finger, cancel, locked, stale reuse), choice changes,
+## redraw only on change, and no overlap with the other HUD rects for
+## 2-5 exits in every layout variant on tablet, phone and narrow
+## screens. The offer comes from the injectable provider, so the real
+## Stage 1 facade is not needed yet.
+func _way_arrows_checks() -> void:
+	_way_state = {"reads": 0, "last_id": 0, "requests": [], "offer": {}}
+	var old_size := root.size
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)]), PackedVector2Array([Vector2(700, 100), Vector2(700, 700)])])
+	_world._roads.prepare_network()
+	_world._select_tool(Main.Toolbar.Action.CAR)
+	_world._place_car(Vector2(550, 413))
+	var car = _world._cars[0]
+	car.stopped = true
+	var car_id: int = car.get_instance_id()
+	_world._select_tool(Main.Toolbar.Action.BUS)
+	_world._place_car(Vector2(450, 387))
+	var bus = _world._cars[1]
+	bus.stopped = true
+	var bus_id: int = bus.get_instance_id()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	var arrows = view._way_arrows
+	view.set_mode(ViewMode.CAB, car_id)
+	await process_frame
+	view.way_offer_provider = Callable(self, "_way_read")
+	view.way_request_provider = Callable(self, "_way_request")
+	_check(arrows.layout_style == "fan", "Way arrows default to the fan layout")
+	_check(not arrows.visible, "Way arrows stay hidden with no offer on a road vehicle")
+	view.refresh_way_arrows()
+	_check(not arrows.visible and int(_way_state["last_id"]) == car_id, "Way arrows poll only the followed vehicle")
+	var angles3 := [-1.5708, 0.0, 1.5708]
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	_check(arrows.visible and arrows.plate_rects().size() == 3, "Way arrows show one plate per exit")
+	var rects0: Array = arrows.plate_rects()
+	_check(rects0[0].get_center().x < rects0[1].get_center().x and rects0[1].get_center().x < rects0[2].get_center().x, "Way arrows run left to right")
+	_check(rects0[0].size.x >= 111.9 and rects0[0].size.y >= 111.9, "Way arrow targets reach 112 logical units on the tablet screen")
+	arrows._animate(0.35)
+	_check(is_equal_approx(arrows.appear, 1.0), "Way arrows fade and scale fully in within 0.3 s")
+	# Poll throttle: the offer is read at most 10x/s, not every frame.
+	var reads0 := int(_way_state["reads"])
+	view._way_clock = 0.1
+	view._sync_way_arrows(0.02)
+	_check(int(_way_state["reads"]) == reads0, "Way arrow poll waits out its 0.1 s throttle")
+	view._sync_way_arrows(0.09)
+	_check(int(_way_state["reads"]) == reads0 + 1, "Way arrow poll reads again after 0.1 s")
+	# Redraw only on change: same offer + theme repaints nothing, a
+	# theme or choice change repaints once.
+	var redraws0: int = arrows.redraw_requests
+	for i in 3:
+		arrows.set_offer(_way_state["offer"], false)
+		view.refresh_way_arrows()
+	_check(int(arrows.redraw_requests) == redraws0, "An unchanged way offer and theme repaint no arrow")
+	arrows.set_offer(_way_state["offer"], true)
+	var redraws_theme: int = arrows.redraw_requests
+	arrows.set_offer(_way_state["offer"], true)
+	_check(redraws_theme > redraws0 and int(arrows.redraw_requests) == redraws_theme, "A theme change repaints way arrows exactly once")
+	arrows.set_offer(_way_state["offer"], false)
+	_check(int(arrows.redraw_requests) > redraws_theme, "Returning to the light theme repaints way arrows")
+	# Nearly equal angles are spread apart just enough to tell apart.
+	_way_state["offer"] = _way_offer(-1, false, [-0.02, 0.0, 0.03])
+	view.refresh_way_arrows()
+	var shown: Array = arrows.display_angles()
+	_check(shown.size() == 3 and float(shown[1]) - float(shown[0]) >= 0.23 and float(shown[2]) - float(shown[1]) >= 0.23, "Nearly equal way angles are spread to a readable separation")
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	var left_c: Vector2 = arrows.plate_rect(0).get_center()
+	var right_c: Vector2 = arrows.plate_rect(2).get_center()
+	# A press on an arrow claims its pointer: the camera never turns
+	# under it, and a release outside the arrow chooses nothing.
+	view.reset_look()
+	_touch(3, true, left_c)
+	_check(int(arrows.pointer) == 3 and view._touches.is_empty(), "Touch on a way arrow claims the pointer away from the camera")
+	_drag(3, left_c + Vector2(70, 0), Vector2(70, 0))
+	_check(is_equal_approx(view._look_yaw, 0.0), "Dragging a claimed way-arrow finger never turns the camera")
+	_touch(3, false, left_c + Vector2(0, 160))
+	_check(int(arrows.pointer) == -2 and (_way_state["requests"] as Array).is_empty(), "Releasing a way arrow outside it chooses nothing and frees the pointer")
+	# A second finger still looks around while the first holds an arrow.
+	_touch(3, true, left_c)
+	_touch(4, true, Vector2(640, 400))
+	_check(view._touches.has(4), "Second finger reaches the camera while the first holds a way arrow")
+	_drag(4, Vector2(700, 400), Vector2(60, 0))
+	_check(view._look_yaw > 0.05, "Second finger still turns the camera beside a held way arrow")
+	_touch(4, false, Vector2(700, 400))
+	_touch(3, false, Vector2(640, 400))
+	view.reset_look()
+	_touch_tap(3, left_c)
+	await process_frame
+	_check((_way_state["requests"] as Array).size() == 1 and (_way_state["requests"][0] as Array) == [car_id, 7, 11], "Touch tap on the left way arrow requests its exit")
+	_check(bool(arrows._plates[0].chosen), "The tapped way arrow is marked chosen")
+	_tap(left_c)
+	await process_frame
+	_check(int(_way_state["offer"]["chosen"]) == 11, "Tapping the chosen way arrow keeps the choice")
+	_touch_tap(3, right_c)
+	await process_frame
+	_check(int(_way_state["offer"]["chosen"]) == 33 and (_way_state["requests"] as Array).size() == 3, "A later tap changes the way choice to the right exit")
+	# Mouse: press claims, release outside does nothing.
+	var mouse_reqs := (_way_state["requests"] as Array).size()
+	_mouse(MOUSE_BUTTON_LEFT, true, left_c)
+	_check(int(arrows.pointer) == -1, "Mouse press on a way arrow claims the mouse pointer")
+	_mouse(MOUSE_BUTTON_LEFT, false, left_c + Vector2(0, 160))
+	_check((_way_state["requests"] as Array).size() == mouse_reqs and int(arrows.pointer) == -2, "Mouse release outside a way arrow chooses nothing")
+	# Canceled touch and a fresh press reusing the lost index leave
+	# no stuck claim behind.
+	_touch(5, true, left_c)
+	_touch(5, false, left_c, true)
+	_check(int(arrows.pointer) == -2 and (_way_state["requests"] as Array).size() == mouse_reqs, "Canceled touch releases a way arrow without choosing")
+	_touch(5, true, left_c)
+	_touch(5, true, Vector2(640, 400))
+	_check(int(arrows.pointer) == -2 and view._touches.has(5), "A fresh press reusing a lost way-arrow index clears the stale claim")
+	_touch(5, false, Vector2(640, 400))
+	# Locked: taps are still claimed but choose nothing, calmly.
+	_way_state["offer"] = _way_offer(33, true, angles3)
+	view.refresh_way_arrows()
+	_touch_tap(6, left_c)
+	await process_frame
+	_check((_way_state["requests"] as Array).size() == mouse_reqs and int(arrows.pointer) == -2, "A locked way offer claims taps but chooses nothing")
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	# Stale press across junctions: a finger held while the offer
+	# moves to the next junction is dropped (but still swallows its
+	# pointer until it lifts); distance/chosen changes at the same
+	# junction keep the press.
+	view.reset_look()
+	var stale_reqs := (_way_state["requests"] as Array).size()
+	_touch(7, true, left_c)
+	var next_offer := _way_offer(-1, false, angles3)
+	next_offer["node"] = 8
+	_way_state["offer"] = next_offer
+	view.refresh_way_arrows()
+	_check(int(arrows.pointer) == 7 and arrows.pressed_index == -1, "A junction change drops the held way press but keeps its pointer claimed")
+	_drag(7, left_c + Vector2(60, 0), Vector2(60, 0))
+	_check(is_equal_approx(view._look_yaw, 0.0), "A dropped way press still swallows its drag from the camera")
+	_touch(7, false, left_c)
+	_check((_way_state["requests"] as Array).size() == stale_reqs and int(arrows.pointer) == -2, "Releasing a press dropped by the junction change chooses nothing")
+	_way_state["offer"] = _way_offer(22, false, angles3)
+	_way_state["offer"]["distance"] = 90.0
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	_touch(7, true, left_c)
+	_way_state["offer"] = _way_offer(33, false, angles3)
+	_way_state["offer"]["distance"] = 60.0
+	view.refresh_way_arrows()
+	_touch(7, false, left_c)
+	await process_frame
+	_check((_way_state["requests"] as Array).size() == stale_reqs + 1 and (_way_state["requests"][-1] as Array) == [car_id, 7, 11], "A press survives distance and chosen changes at the same junction")
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	# Visibility matrix: landscape hides, chase (still CAB mode) shows,
+	# pause and preparing hide and clear any held pointer, a popover
+	# opening and Free Drive hide at once, and non-road subjects never
+	# reach the provider.
+	view.set_mode(ViewMode.LANDSCAPE)
+	view._sync_way_arrows(0.2)
+	_check(not arrows.visible, "Way arrows hide in the landscape view")
+	view.set_mode(ViewMode.CAB, car_id)
+	view.refresh_way_arrows()
+	_check(arrows.visible, "Way arrows return in the cab")
+	var chase_before: bool = _world.chase_camera
+	view.toggle_chase()
+	await process_frame
+	view.refresh_way_arrows()
+	_check(arrows.visible and _world.chase_camera != chase_before, "Way arrows stay visible in the chase camera")
+	view.toggle_chase()
+	await process_frame
+	view.refresh_way_arrows()
+	_touch(3, true, left_c)
+	_world.set_simulation_paused(true)
+	view._sync_way_arrows(0.2)
+	_check(not arrows.visible and int(arrows.pointer) == -2, "Pausing hides way arrows and drops the held pointer")
+	_touch(3, false, left_c)
+	_world.set_simulation_paused(false)
+	view.refresh_way_arrows()
+	_check(arrows.visible, "Way arrows return after the pause")
+	view.preparing = true
+	view._sync_way_arrows(0.2)
+	var preparing_hidden: bool = not arrows.visible
+	view.preparing = false
+	view.refresh_way_arrows()
+	_check(preparing_hidden and arrows.visible, "Way arrows hide while preparing and return after")
+	_touch(3, true, left_c)
+	view._toggle_env_panel()
+	var env_hidden: bool = not arrows.visible and int(arrows.pointer) == -2
+	view._toggle_env_panel()
+	_touch(3, false, left_c)
+	view.refresh_way_arrows()
+	_check(env_hidden and arrows.visible, "Opening the Environment popover hides way arrows and drops the pointer")
+	view._toggle_cab_picker()
+	await process_frame
+	var picker_hidden: bool = not arrows.visible
+	if is_instance_valid(view._cab_picker):
+		view._cab_picker.close()
+	await process_frame
+	view.refresh_way_arrows()
+	_check(picker_hidden and arrows.visible, "Opening the cab picker hides way arrows")
+	for kind in ["locomotive", "boat", "person", ""]:
+		var reads_before := int(_way_state["reads"])
+		view._subject_kind = kind
+		view._sync_way_arrows(0.2)
+		_check(not arrows.visible and int(_way_state["reads"]) == reads_before, "Way arrows never poll a %s subject" % (kind if kind != "" else "kindless"))
+	view._subject_kind = "car"
+	view.refresh_way_arrows()
+	_touch(3, true, left_c)
+	view._wheel_button.pressed.emit()
+	await process_frame
+	var free_hidden: bool = not arrows.visible and int(arrows.pointer) == -2 and view._free_drive_active()
+	_touch(3, false, left_c)
+	_world.request_free_drive_stop(false)
+	await process_frame
+	await process_frame
+	_world.set_chase_camera(chase_before)
+	view.refresh_way_arrows()
+	_check(free_hidden and arrows.visible, "Free Drive hides way arrows and drops the pointer; handback shows them again")
+	# Switching the followed vehicle mid-press drops the claim and the
+	# next poll asks for the new subject only.
+	_touch(3, true, left_c)
+	view.set_mode(ViewMode.CAB, bus_id)
+	_check(int(arrows.pointer) == -2 and not arrows.visible, "Switching the followed vehicle drops the way-arrow pointer")
+	_touch(3, false, left_c)
+	view.refresh_way_arrows()
+	_check(arrows.visible and int(_way_state["last_id"]) == bus_id, "Way arrows poll the newly followed bus")
+	view.set_mode(ViewMode.CAB, car_id)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	# Fade-out when the offer ends: the last plates stay drawn (but
+	# are not hittable) until the fade completes about 0.3 s later,
+	# and the next offer fades back in from zero.
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	_check(arrows.visible and arrows._plates[0].visible and arrows.plate_rects().size() == 3 and arrows.hit_index(left_c) == -1, "Fading-out way arrows stay drawn but are not hittable")
+	arrows._animate(0.15)
+	var fading: bool = arrows.visible and arrows.appear > 0.05 and arrows.appear < 0.95
+	arrows._animate(0.2)
+	_check(fading and not arrows.visible, "Way arrows fade out over about 0.3 s when the offer ends")
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	_check(arrows.visible and arrows.appear < 0.05, "Way arrows fade back in from zero on the next offer")
+	arrows._animate(0.35)
+	_check(not arrows._anim_pending, "Settled way arrows no longer touch their plates in _animate")
+	# A new junction never morphs the old plates: arriving during a
+	# fade-out or replacing the offer directly both restart at zero,
+	# while the same junction re-offered mid-fade resumes.
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	arrows._animate(0.1)
+	var mid_appear: float = arrows.appear
+	var node9 := _way_offer(-1, false, angles3)
+	node9["node"] = 9
+	_way_state["offer"] = node9
+	view.refresh_way_arrows()
+	_check(mid_appear > 0.3 and arrows.appear < 0.05, "A new junction during fade-out starts a fresh fade-in")
+	arrows._animate(0.35)
+	var node10 := _way_offer(-1, false, angles3)
+	node10["node"] = 10
+	_way_state["offer"] = node10
+	view.refresh_way_arrows()
+	_check(arrows.appear < 0.05, "Direct junction replacement restarts the fade-in instead of morphing")
+	arrows._animate(0.35)
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	arrows._animate(0.1)
+	_way_state["offer"] = node10.duplicate(true)
+	view.refresh_way_arrows()
+	_check(arrows.appear > 0.3, "The same junction re-offered mid fade-out resumes its fade")
+	arrows._animate(0.35)
+	# Overlap matrix: every variant, 2-5 exits, tablet/phone/narrow.
+	# Targets stay at least 88 logical units where the screen allows
+	# and never below 64, inside the screen, clear of each other, of
+	# the toolbar band, the Environment button, the sky entry star
+	# and the bottom HUD row.
+	var angle_sets := [
+		[-1.5708, 1.5708],
+		[-1.5708, 0.0, 1.5708],
+		[-2.0, -0.7, 0.2, 1.4],
+		[-2.2, -1.2, -0.2, 0.5, 1.8],
+	]
+	for screen in [Vector2i(1280, 768), Vector2i(1200, 540), Vector2i(430, 900)]:
+		for style in ["fan", "row", "sides"]:
+			for angles in angle_sets:
+				root.size = screen
+				await process_frame
+				await process_frame
+				arrows.layout_style = style
+				view._resize()
+				_way_state["offer"] = _way_offer(-1, false, angles)
+				view.refresh_way_arrows()
+				arrows._animate(0.35)
+				var prects: Array = arrows.plate_rects()
+				# The game stretches canvas items with aspect expand, so
+				# rects live in logical units: the visible rect is the
+				# logical size and sizes scale by logical/window width.
+				var logical: Vector2 = root.get_visible_rect().size
+				var ui_scale: float = logical.x / float(screen.x)
+				var min_target: float = (88.0 if screen.x >= 1200 else 64.0) * ui_scale - 0.5
+				var viewport_rect := Rect2(Vector2.ZERO, logical)
+				var ok: bool = prects.size() == angles.size()
+				var blocked: Array = []
+				if show_toolbar_blocked(view):
+					blocked.append(Rect2(0, 0, logical.x, _world._toolbar.home_rect().end.y))
+				if view._env_button.visible:
+					blocked.append(view._env_button.get_global_rect())
+				if view._explorer != null and view._explorer._entry_visible and view._explorer.entry_rect().size.x > 0.0:
+					blocked.append(view._explorer.entry_rect())
+				if view._hud_bottom_top > 0.0 and view._hud_bottom_top < logical.y:
+					blocked.append(Rect2(0, view._hud_bottom_top, logical.x, logical.y - view._hud_bottom_top))
+				for r in prects:
+					ok = ok and r.size.x >= min_target and r.size.y >= min_target
+					if style == "fan" and screen.y == 540:
+						# Short phone: the fan is capped to a share of
+						# the height so it cannot eat the road view.
+						ok = ok and r.size.y <= 0.17 * logical.y + 0.5
+					elif style == "sides" and screen.y == 540:
+						# Short phone: the right stack shrinks to fit
+						# between the entry column and the bottom row.
+						ok = ok and r.size.x >= 87.5 * ui_scale and r.size.y >= 87.5 * ui_scale
+					elif screen.x >= 1200:
+						ok = ok and r.size.x >= 111.5 * ui_scale and r.size.y >= 111.5 * ui_scale
+					ok = ok and viewport_rect.encloses(r)
+					for b in blocked:
+						ok = ok and not r.intersects(b)
+				for a in prects.size():
+					for b in range(a + 1, prects.size()):
+						ok = ok and not prects[a].intersects(prects[b])
+				_check(ok, "Way arrows %s with %d exits clear tablet/phone/narrow HUD at %s (rects %s, blocked %s)" % [style, angles.size(), str(screen), str(prects), str(blocked)])
+	root.size = old_size
+	await process_frame
+	arrows.layout_style = "fan"
+	view._resize()
+	view.way_offer_provider = Callable()
+	view.way_request_provider = Callable()
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	_check_input_clean(view, "way arrows")
+
+
+func show_toolbar_blocked(view) -> bool:
+	return view.show_game_toolbar and _world._toolbar != null and _world._toolbar.visible
 
 
 func _truck_cab() -> void:
