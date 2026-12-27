@@ -1093,6 +1093,7 @@ func set_simulation_paused(value: bool) -> void:
 	# source (the `real` source included) — SkyTime resolves the frozen
 	# JD and `_refresh_day_light` does not sample while paused.
 	sky_state.time.clock_paused = value
+	for item in _cargo: item.sync_pause()
 	if _toolbar != null: _toolbar.set_simulation_paused(value)
 	if _soundscape != null: _soundscape.set_paused(value)
 	_sync_screen_awake()

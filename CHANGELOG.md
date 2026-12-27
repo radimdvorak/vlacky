@@ -4,6 +4,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Pauza teď zastaví i postavičky a zvířátka, která už někam jdou, nastupují, poskakují nebo mávají, a sjíždějící bedýnky. Po spuštění pokračují ze stejného místa a neztratí cíl své cesty.
+
 ## [0.52.2] – 2026-12-27
 
 Plynulé řízení na křižovatkách mostů a volant, který se otáčí spolu s asistentem řízení.

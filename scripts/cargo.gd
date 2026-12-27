@@ -26,6 +26,9 @@ const CHARACTER_KINDS := CharacterArt.KINDS
 const WISH_WALK_ALPHA := 0.65
 
 var _settle: Tween
+## The walk or slide started last; unlike the settle after `place()`, which
+## answers the child's own action, the pause button holds it.
+var _travel: Tween
 var _lifted := false
 var _settle_target := Vector2.ZERO
 var reaction := 0.0
@@ -231,7 +234,18 @@ func wave() -> bool:
 	return true
 
 
+## Called when the pause button is pressed or released, and for every new walk or
+## slide. A zero speed keeps the tween "running", so is_moving(), saved_position()
+## and the helpers' waiting lists still see the figure on its way; Tween.pause()
+## would not.
+func sync_pause() -> void:
+	var speed := 0.0 if _simulation_paused() else 1.0
+	for tween in [_travel, _walk_stop_tween]:
+		if tween != null and tween.is_valid(): tween.set_speed_scale(speed)
+
+
 func _process(delta: float) -> void:
+	if _simulation_paused(): return
 	if hop_left > 0.0: hop_left = maxf(0.0, hop_left - delta)
 	if wave_left > 0.0:
 		wave_left = maxf(0.0, wave_left - delta)
@@ -385,6 +399,8 @@ func slide_to(target: Vector2, duration: float, done := Callable(), height_from 
 			z_index = _slide_prev_z
 			_slide_prev_z = -1
 		if done.is_valid(): done.call())
+	_travel = _settle
+	sync_pause()
 
 
 ## A short, even walk to a point in the parent's frame; saving mid-walk stores
@@ -441,6 +457,8 @@ func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
 		_route_walk = false
 		_walk_heading = NAN
 		_start_stop_bob(stopped_bob))
+	_travel = _settle
+	sync_pause()
 
 
 func _walk_at(t: float, from: Vector2, target: Vector2) -> void:
@@ -467,6 +485,7 @@ func _start_stop_bob(value: float) -> void:
 	if _walk_stop_tween != null: _walk_stop_tween.kill()
 	_walk_stop_tween = create_tween()
 	_walk_stop_tween.tween_method(_set_stop_bob, value, 0.0, WALK_STOP_FADE)
+	sync_pause()
 
 
 func _set_stop_bob(value: float) -> void:
@@ -632,13 +651,22 @@ func _christmas_shown() -> bool:
 	return node != null and node.christmas_active()
 
 
-## The world's current season, from the nearest ancestor holding the world state.
-func _season_shown() -> String:
+## The state of the world this figure lives in (from the nearest ancestor holding
+## it), or null outside a world.
+func _world_state():
 	var node: Node = get_parent()
 	while node != null and not ("world_state" in node): node = node.get_parent()
-	if node == null or node.world_state == null:
-		return "summer"
-	return String(node.world_state.season)
+	return null if node == null else node.world_state
+
+
+func _season_shown() -> String:
+	var state = _world_state()
+	return "summer" if state == null else String(state.season)
+
+
+func _simulation_paused() -> bool:
+	var state = _world_state()
+	return state != null and state.paused
 
 
 ## An apple lying on the crate, so the harvest is readable at a glance.

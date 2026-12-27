@@ -1568,9 +1568,9 @@ func _spot_of(item, goal: Dictionary) -> Dictionary:
 ## water, roads, rails, buildings). When every spot is taken the figure
 ## steps to the least crowded walkable one instead of waiting in a state;
 ## its next wish then carries it on. No pause or carried-figure guard here:
-## a walk already running may finish and fire this step even while paused
-## (pre-existing tween behaviour), and lifting this figure cancels its walk
-## before any arrival fires. Returns whether the figure set off.
+## a step begun while paused is held by `Cargo.sync_pause()` until play, and
+## lifting this figure cancels its walk before any arrival fires. Returns
+## whether the figure set off.
 func step_aside(item) -> bool:
 	if not is_instance_valid(item) or item.get_parent() == null: return false
 	var parent = item.get_parent()

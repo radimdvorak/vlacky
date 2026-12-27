@@ -5191,9 +5191,9 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 			break
 	check.call(settle_not_walking and placed_plain,
 		"During a nonzero place() settle the DTO already says not walking, then the limbs settle plain")
-	# Natural stop: exact zero swing, plain material, state erased. The sim
-	# is paused so its wander AI cannot start a new walk during the settle.
-	world.set_simulation_paused(true)
+	# Natural stop: exact zero swing, plain material, state erased. The wander
+	# AI is off so it cannot start a new walk during the settle.
+	world._walks.set_process(false)
 	# Zero-length walk_to (the rail-wait hold) never reads as walking, also
 	# while its hold tween is running.
 	person.walk_to(person.position, 0.6)
@@ -5242,7 +5242,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		stop_off = view.payloads[pid].global_position.y - stop_pose.height
 	check.call(stop_pose != null and absf(stop_pose.hop) <= 0.001 and absf(stop_off - 0.04) <= 0.0025,
 		"Stopping with an unchanged pose restores the exact standing height")
-	world.set_simulation_paused(false)
+	world._walks.set_process(true)
 	# Simultaneous cap: 40 extra walkers, nearest win, farthest stay plain.
 	var extras: Array = []
 	var centre: Vector2 = person.position
@@ -5276,9 +5276,9 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	check.call(far_lod_holders == 0 and immediate_holders <= PersonWalk.MAX_ANIMATED_LIMIT,
 		"The animation cap holds immediately after LOD changes, before any sync")
 	# Exact accounting for the count below: stand the main figure down and
-	# pause the sim, so the extras are the only candidates.
+	# stop the wander AI, so the extras are the only candidates.
 	person.place(world._cargo_layer, person.position, false)
-	world.set_simulation_paused(true)
+	world._walks.set_process(false)
 	for i in 8:
 		await tree.process_frame
 		view.sync()
@@ -5309,7 +5309,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		and nearest_part.material_override == view.person_walk_material()
 		and farthest_part.material_override == view.vertex_material(),
 		"The simultaneous animation cap animates exactly the nearest walkers up to the maximum")
-	world.set_simulation_paused(false)
+	world._walks.set_process(true)
 	# Removing an animated figure releases its payload and its walk slot.
 	var slots_before: int = helper.slot_count()
 	var removed_id: int = nearest_extra.get_instance_id()
@@ -5464,10 +5464,10 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 	# 33rd slot). Extras are appended nearest-first so the winner flags
 	# are [1 x32, 0, 0]: removing the nearest holder shifts every index,
 	# and a surviving flag byte would land on a far non-holder while the
-	# fill seats the fresh (nearest) walker at the end. Sim paused and
+	# fill seats the fresh (nearest) walker at the end. Wander AI off and
 	# main figure standing: only these extras are candidates.
 	person.place(world._cargo_layer, person.position, false)
-	world.set_simulation_paused(true)
+	world._walks.set_process(false)
 	for i in 10:
 		await tree.process_frame
 		view.sync()
@@ -5720,7 +5720,7 @@ static func _walk_integration_checks(view, world, people, tree, check: Callable)
 		world._cargo.erase(extra2)
 		extra2.queue_free()
 	batch_extras.clear()
-	world.set_simulation_paused(false)
+	world._walks.set_process(true)
 	for i in 4:
 		await tree.process_frame
 		view.sync()

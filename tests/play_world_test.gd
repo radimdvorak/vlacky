@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -24,6 +24,7 @@ func _run() -> void:
 	if "--house-doors-only" in OS.get_cmdline_user_args(): scenarios = [_house_doors]
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
+	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures]
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -3037,6 +3038,157 @@ func _walk_saved() -> void:
 	Main.WorldStore.restore(_world, data)
 	_check(_world._cargo[0].walk_goal.is_empty() and not _world._cargo[0].is_moving(), "An older save without a goal loads as before")
 	_check(state.cargo.size() == 1, "The history state of a walking figure is recorded")
+
+
+## The pause button holds figures already on their way; see Cargo.sync_pause().
+func _pause_holds_figures() -> void:
+	await _fresh()
+	_tool(Action.PLAYGROUND)
+	_stroke([Vector2(900, 400)])
+	var park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	var person := _loose_figure(Vector2(300, 470))
+	_world._refresh_wishes()
+	var walks = _world._walks
+	walks.set_process(false)
+	var gate: Vector2 = park.to_global(Vector2(0, 115.0))
+	_world._walkways.paths.append(PackedVector2Array([Vector2(280, 470), Vector2(500, 470), gate + Vector2(-260, 140), gate]))
+	_world._walkways.refresh()
+	_check(walks.start(person), "A figure sets off towards the playground")
+	Support.advance_animations(self, 1.0)
+	# An edit made mid-walk, to be undone while paused.
+	_tool(Action.TRACK)
+	_stroke([Vector2(200, 150), Vector2(700, 150)])
+	var bystander := _loose_figure(Vector2(600, 620))
+	bystander.hop()
+	bystander._process(0.1)
+	var hop_left: float = bystander.hop_left
+	var waver := _loose_figure(Vector2(700, 620))
+	waver.wave()
+	waver._process(0.1)
+	var wave_left: float = waver.wave_left
+	var crate := _loose_figure(Vector2(800, 620), "")
+	var landed := [false]
+	crate.slide_to(Vector2(900, 620), 1.0, func() -> void: landed[0] = true, 0.63, 0.32)
+	Support.advance_animations(self, 0.4)
+	Support.tap_button(self, _world, Action.PAUSE)
+	_check(_world.simulation_paused, "The pause button pauses")
+	var held_at: Vector2 = person.position
+	var held_hop: float = person.hop_height()
+	var goal: Dictionary = person.walk_goal.duplicate()
+	var crate_at: Vector2 = crate.position
+	var crate_height: float = crate.slide_height_now()
+	for i in 60:
+		Support.advance_animations(self, 0.5)
+		bystander._process(0.5)
+		waver._process(0.5)
+	for i in 5: await process_frame
+	_check(person.position == held_at and person.hop_height() == held_hop and person.walk_goal == goal and person.play_slot.is_empty(), "A walking figure stands where pause found it and keeps its destination")
+	_check(person.is_moving() and person.is_walking_route(), "A held figure still counts as being on its way")
+	_check(crate.position == crate_at and crate.slide_height_now() == crate_height and not landed[0], "A sliding crate is held in mid-air of its ramp")
+	_check(bystander.hop_left == hop_left and waver.wave_left == wave_left, "A hop and a wave already under way are held")
+	# Putting something down still settles: that is the child's own action, not the simulation.
+	bystander.place(_world._cargo_layer, Vector2(620, 600))
+	Support.advance_animations(self, 0.3)
+	_check(bystander.position == Vector2(620, 600), "A placed figure still settles during pause")
+	# The 3D view reads the same held pose.
+	_world.set_view_mode(1)
+	var view = _world.view_mode.view
+	var id: int = person.get_instance_id()
+	# Entering 3D builds the scenery over a varying number of frames.
+	for i in 600:
+		await process_frame
+		if not _world.view_mode.preparing and view.payloads.has(id): break
+	view.sync()
+	_check(view.payloads.has(id), "The 3D view shows the walking figure")
+	if not view.payloads.has(id): return
+	var model_at: Vector3 = view.payloads[id].global_position
+	for i in 6:
+		Support.advance_animations(self, 0.5)
+		await process_frame
+		view.sync()
+	_check(_world.simulation_paused and view.payloads[id].global_position.is_equal_approx(model_at), "The 3D model of a walking figure stands still during pause")
+	Support.tap_button(self, _world, Action.PAUSE)
+	Support.advance_animations(self, 0.3)
+	view.sync()
+	_check(not _world.simulation_paused and person.position != held_at and not view.payloads[id].global_position.is_equal_approx(model_at), "Play lets the figure walk on in 3D")
+	_world.set_view_mode(0)
+	bystander._process(0.1)
+	waver._process(0.1)
+	Support.advance_animations(self, 1.0)
+	_check(landed[0] and crate.position == Vector2(900, 620), "Play lets the crate finish its slide")
+	_check(waver.wave_left < wave_left, "Play lets a wave finish")
+	# Undo while paused replaces the walk; the new one must wait for play too.
+	Support.tap_button(self, _world, Action.PAUSE)
+	_world._undo_last_track()
+	var again = _world._cargo.filter(func(item): return not item.walk_goal.is_empty())
+	_check(_world.simulation_paused and again.size() == 1 and again[0].is_moving(), "Undo during pause keeps the figure on its way")
+	if again.size() != 1: return
+	person = again[0]
+	held_at = person.position
+	for i in 20: Support.advance_animations(self, 0.5)
+	_check(person.position == held_at and person.play_slot.is_empty(), "A walk begun during pause waits for play")
+	Support.tap_button(self, _world, Action.PAUSE)
+	park = _world._features.filter(func(feature): return feature.kind == "playground")[0]
+	for i in 80:
+		Support.advance_animations(self, 0.5)
+		if not person.play_slot.is_empty(): break
+	_check(person.get_parent() == park and not person.play_slot.is_empty(), "After play the figure reaches the playground")
+	await _pause_holds_boarding()
+
+
+func _pause_holds_boarding() -> void:
+	await _fresh()
+	_stroke([Vector2(200, 430), Vector2(1150, 430)])
+	_tool(Action.STATION)
+	_stroke([Vector2(400, 320)])
+	_tool(Action.TRAIN)
+	_stroke([Vector2(300, 430)])
+	var station = _world._stations[0]
+	var train = _world._trains[0]
+	train.set_process(false)
+	_world._walks.set_process(false)
+	_world._helpers.set_process(false)
+	for child in station.get_children().duplicate():
+		if "character_kind" in child:
+			_world._cargo.erase(child)
+			child.free()
+	var passenger := Main.Cargo.new()
+	passenger.character_kind = "person"
+	station.add_child(passenger)
+	passenger.place(station, station.helper_spots()[0], false)
+	_world._cargo.append(passenger)
+	station.helpers = true
+	station.automatic_departure = true
+	train.restore_parked(station.stop_offset_for(train), 1.0, 1.0, train._car_spacing)
+	train.stopped = true
+	train._waiting_station = station
+	_world._helpers.arrive(train, station)
+	for i in 400:
+		_world._helpers._process(1.0 / 60.0)
+		if passenger.is_moving(): break
+	_check(passenger.is_moving(), "A passenger walks to a wagon")
+	Support.advance_animations(self, 0.2)
+	Support.tap_button(self, _world, Action.PAUSE)
+	var held_at: Vector2 = passenger.position
+	for i in 20:
+		Support.advance_animations(self, 0.5)
+		_world._helpers._process(0.5)
+	_check(passenger.get_parent() == station and passenger.position == held_at, "Nobody boards during pause")
+	Support.tap_button(self, _world, Action.PAUSE)
+	for i in 400:
+		Support.advance_animations(self, 0.1)
+		_world._helpers._process(1.0 / 60.0)
+		if passenger.get_parent() != station: break
+	_check(passenger.get_parent() in train.cars, "After play the passenger boards")
+
+
+func _loose_figure(at: Vector2, figure_kind := "person") -> Node2D:
+	var figure := Main.Cargo.new()
+	figure.character_kind = figure_kind
+	_world._cargo_layer.add_child(figure)
+	figure.place(_world._cargo_layer, _world._cargo_layer.to_local(at), false)
+	_world._cargo.append(figure)
+	return figure
 
 
 func _walk_clock(walks, seconds: float) -> void:
