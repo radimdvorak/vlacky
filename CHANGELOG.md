@@ -4,7 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
-- Když ve 3D sleduješ auto, autobus nebo náklaďák, které jede samo, objeví se před křižovatkou velké šipky. Ťuknutím vybereš, kam má odbočit; řídí, brzdí a dává přednost pořád samo. Bez ťuknutí jede jako dřív.
+- Když ve 3D sleduješ auto, autobus nebo náklaďák, které jede samo, objeví se před křižovatkou velké šipky. Šipka tam, kam se vozidlo samo chystá, jemně svítí a dýchá. Ťuknutím vybereš, kam má odbočit; řídí, brzdí a dává přednost pořád samo. Bez ťuknutí jede jako dřív. Po křižovatce je chvilka bez šipek, aby bylo poznat, že další nabídka je nová.
 - 2D mapa se při hře na více hřištích vykresluje plynuleji.
 - Pauza teď zastaví i postavičky a zvířátka, která už někam jdou, nastupují, poskakují nebo mávají, a sjíždějící bedýnky. Po spuštění pokračují ze stejného místa a neztratí cíl své cesty.
 

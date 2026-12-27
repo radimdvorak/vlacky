@@ -1,13 +1,15 @@
 # Choose the Way I – picking the exit of a vehicle that drives itself
 
 Status: implemented and reviewed on `feature/choose-the-way`; the fan layout was chosen by the user on 2026-12-27; measured on Galaxy Tab A7 and Moto G73; open: trying it with the child. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
+The breathing intention, the later appearance and the gap between junctions (approved by the user) were added on top of `bd854b18`; they are not yet reviewed, tried with the child or measured on devices (section 8).
 Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
 
 ## 1. What and why
 
 While the child follows an AI car, bus or truck in 3D (cab or chase), large arrows appear before a junction.
-A tap picks the exit; the vehicle still steers, brakes and gives way by itself. Without a tap it drives exactly as
-today. No points, no timer, no countdown, no "wrong" answer, no new mode and no new setting.
+The arrow of the exit the vehicle means to take gently breathes. A tap picks the exit; the vehicle still steers, brakes
+and gives way by itself. Without a tap it drives exactly as before. No points, no timer, no countdown, no "wrong"
+answer, no new mode and no new setting.
 
 Not in scope: route planning, more than one junction ahead, trains, boats, the 2D map, saving the choice.
 
@@ -32,8 +34,8 @@ Everything else is untouched: lights, signs, STOP, right of way, reservations, g
 `car.choice` still advances at every turn, so the draw sequence of a vehicle without a wish is bit-identical.
 
 **Which junction.** The next node offering at least two exits by `_exit_ports` (so no dead-end stubs too short for the
-body). Nodes with a single exit are passed through, up to the look-ahead. Look-ahead is about 6 s at the vehicle's own
-cruising speed, so a fast vehicle is asked earlier. During a turn the finished junction stays reported as locked for the
+body). Nodes with a single exit are passed through, up to the look-ahead. Look-ahead is about 4 s (`WAY_SECONDS`) at
+the vehicle's own cruising speed, so a fast vehicle is asked earlier. During a turn the finished junction stays reported as locked for the
 first half, then the next one may appear, so short links between junctions still give notice.
 
 **Changing the mind.** Allowed until the turn starts or the vehicle can no longer stop before the line
@@ -41,6 +43,12 @@ first half, then the next one may appear, so short links between junctions still
 right ahead really changes, the vehicle gives back what was granted for the old one: its plan, the junction reservation
 if it holds it itself (never another vehicle's), a side-road winner's protection and a patience trial. Right of way,
 lights and every gate are then judged again for the new turn. The time it has already given way or stood at a STOP stays.
+
+**Intention.** The exit the vehicle leaves by as things stand: at the junction right ahead what `_exit_arm` answers (the
+plan made for this node, else the wish, else the seeded draw); at a junction behind nodes with a single way on, the wish,
+else the draw `_plan` will make there. `car.choice` moves on at the start of every turn, single-exit nodes included, so the
+forecast advances it once per node still to be passed (`_next_choice`) and draws over `_exit_ports` in its own order
+(`_drawn_port`, shared with `_plan` and `_exit_arm`). Reading it changes no traffic state.
 
 **When the wish ends:** the turn at its node finished (or a crossing forced another exit); the network was adopted again
 (edge and node ids are renumbered); the vehicle turned round, was picked up, parked, restored by Undo or taken over by
@@ -54,8 +62,11 @@ vehicle only, and its geometry is memoised by lane and `network.serial` (and for
 `RoadTraffic`:
 
 - `way_ahead(car) -> Dictionary`: `{}` when there is nothing to offer, otherwise
-  `{"node": int, "from": int, "distance": float, "locked": bool, "chosen": int, "exits": [{"exit": int, "angle": float}, …]}`.
-  `chosen` is an exit key or -1. `angle` is radians from the direction of travel, negative left, positive right, 0 straight
+  `{"node": int, "from": int, "distance": float, "seconds": float, "locked": bool, "chosen": int, "intended": int,
+  "exits": [{"exit": int, "angle": float}, …]}`.
+  `seconds` is `distance` at the vehicle's own cruising pace. `chosen` is an exit key or -1. `intended` is the offered exit
+  the vehicle will leave by (section 2), or -1 if it cannot be told (for example a plan into a short stub that is not
+  offered). `angle` is radians from the direction of travel, negative left, positive right, 0 straight
   on. `exits` run from left to right and always have two or more entries.
 - `choose_way(car, node, from, exit) -> bool`: false (and no change) unless the node, the approach `from` and the exit
   are on offer and not locked. `from` keeps an arrow of one approach from choosing on another approach of the same node.
@@ -76,8 +87,19 @@ A new self-contained `scripts/view3d/way_arrows.gd` (`Control`), owned and laid 
   apart just enough to tell them. Touch targets at least 88 logical units on a tablet.
 - Gentle fade and scale in and out (about 0.3 s). The chosen arrow warms to gold and grows slightly, the others step
   back but stay tappable until locked. A tap on the chosen arrow keeps it.
+- While nothing is chosen and the offer is open, the intended arrow breathes: a warm orange glow around its plate swells
+  and fades along a cosine, period 1.6 s (two blinker periods), between 0.2 and 0.8 opacity. It is a ring around the
+  plate, unlike the gold fill of a choice. A tap ends it. A changed intention crossfades it (about 0.3 s). Once the offer
+  is locked with nothing chosen it stays steady (0.65) and that plate does not step back.
+- After the arrows of a junction, those of the next one wait until nothing has shown for about 0.8 s (after the 0.3 s
+  fade-out), so that they read as a new offer. The wait ends once the junction is `seconds` <= 2.5 away. No wait when
+  following starts, after a change of vehicle or view, a pause, a picker or `hide_now`, or when the same junction and
+  approach returns. Nothing is hittable during it.
+- The timing and glow constants are together at the top of `way_arrows.gd`.
 - Press on an arrow is claimed by its pointer, so the camera never turns under it; outside the arrows nothing is claimed.
-- Redraw only when the offer, choice or theme changes; animation uses transform and modulate, no `_draw()` per frame.
+- Redraw only when the offer, choice or theme changes. Breathing changes only the opacity and scale of a `Node2D` halo
+  behind the plate, so nothing is drawn again (setting `scale` on a `Control` queues a redraw, as the 0.3 s fade of the
+  plates does).
 
 The fan layout (one gentle arc under the toolbar) was chosen by the user on 2026-12-27; it is the only layout in the code.
 
@@ -124,3 +146,14 @@ The fan layout (one gentle arc under the toolbar) was chosen by the user on 2026
 
 Accepted limits: a turn already planned into a short stub is still driven when its bus terminal is deleted (as without a
 wish); nine or more exits on a very low window may overlap.
+
+## 8. Results of the intention, look-ahead and gap change (2026-12-27, PC only)
+
+- No wish: identical trace hash on `bd854b18` and on the change, with and without `way_ahead` polled for a followed
+  vehicle (24 vehicles, 5 simulated minutes, 1,151 turns).
+- The forecast matches the exit taken in all runs (3- and 4-arm junctions, right ahead and behind two joints, car, bus
+  and truck); it fails when the choice state is not advanced for the joints.
+- Cost on the PC (headless, mean per call): `way_ahead` 6-16 us before, 22-32 us after (10 queries a second);
+  `way_arrows._process` 0.3-0.4 us idle before, 2.4-3.0 us while an arrow breathes.
+- Not done: independent review, Android devices, trying it with the child.
+- A road edit renumbers the junctions, so the first arrows after it may wait out the gap once.
