@@ -4241,7 +4241,7 @@ func _pick_up_cargo(item: Cargo, world_pos: Vector2) -> void:
 	item.reparent(_cargo_layer, true)
 	item.lift()
 	# The figure answers the touch before the child carries it away.
-	item.react()
+	item.react(true)
 	_update_door_hints()
 
 
@@ -4354,7 +4354,7 @@ func _drop_cargo(dragged := true) -> void:
 		_cancel_interaction()
 		return
 	if home != null:
-		home.enter(_dragged_cargo)
+		home.enter(_dragged_cargo, true)
 	elif wagon != null:
 		wagon.load_item = _dragged_cargo
 		_dragged_cargo.place(wagon, Vector2.ZERO)
@@ -4391,7 +4391,7 @@ func _drop_cargo(dragged := true) -> void:
 	if _drag_source_train != null:
 		_drag_source_train.release_loading()
 	if _drag_source_bus != null: _drag_source_bus.loading_holds = maxi(0, _drag_source_bus.loading_holds - 1)
-	_dragged_cargo.react_to_horn(_dragged_cargo.global_position)
+	_dragged_cargo.react_to_horn(_dragged_cargo.global_position, true)
 	_dragged_cargo = null
 	_drag_parent = null
 	_drag_source_train = null
@@ -4433,7 +4433,7 @@ func _honk_train(train: Train, direction := 0.0) -> void:
 	train.honk(direction)
 	_request_save()
 	for feature in _features: feature.react_to_horn(train.cars[0].global_position)
-	for item in _cargo: item.react_to_horn(train.cars[0].global_position)
+	for item in _cargo: item.react_to_horn(train.cars[0].global_position, true)
 
 
 func _toggle_evening() -> void:
@@ -8587,7 +8587,7 @@ func request_play_tap(kind: String, id: int, extra := 0) -> bool:
 		if item.get_instance_id() != id: continue
 		var parent = item.get_parent()
 		if item.play_slot == "swing" and "kind" in parent and parent.kind == "playground": return _push_swing(parent)
-		return item.hop()
+		return item.hop(true)
 	return false
 
 
@@ -8632,8 +8632,9 @@ func step_figure_aside(item) -> bool:
 
 
 ## A figure picked in the 3D view goes to a free swing, slide, bench, bed or pier
-## deck; it starts exactly as when carried there in the map.
-func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
+## deck; it starts exactly as when carried there in the map. A walk arriving by
+## itself takes its place the same way, but not `by_child`.
+func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child := false) -> bool:
 	if _active_index != -1 or simulation_paused or _dragged_cargo != null: return false
 	var item = null
 	for candidate in _cargo:
@@ -8655,7 +8656,7 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
 			item.journey_wish = ""
 			item.set_wish("")
 			item.place(park, park.to_local(waiting), true)
-			item.hop()
+			item.hop(by_child)
 			_clack.play()
 			_commit_object_action()
 			_action_before = {}
@@ -8667,12 +8668,12 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String) -> bool:
 				_action_before = {}
 				return false
 			item.journey_wish = ""
-			park.enter(item)
+			park.enter(item, by_child)
 		else:
 			if not spot.free: continue
 			item.journey_wish = ""
 			park.attach(item, slot)
-		item.hop()
+		item.hop(by_child)
 		_clack.play()
 		_commit_object_action()
 		_action_before = {}

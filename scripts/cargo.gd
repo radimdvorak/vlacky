@@ -26,9 +26,16 @@ const CHARACTER_KINDS := CharacterArt.KINDS
 const WISH_WALK_ALPHA := 0.65
 
 var _settle: Tween
-## The walk or slide started last; unlike the settle after `place()`, which
-## answers the child's own action, the pause button holds it.
+## The walk or slide started last. Pause holds it, unless `_travel_by_child`.
+## The settle after `place()` is never held.
 var _travel: Tween
+var _travel_by_child := false
+## Pause contract: a walk or a reaction belongs to the world and waits for play,
+## unless the call that starts it says `by_child` - then it is the answer to what
+## the child has just done and finishes even during pause.
+var _hop_by_child := false
+var _react_by_child := false
+var _reaction_by_child := false
 var _lifted := false
 var _settle_target := Vector2.ZERO
 var reaction := 0.0
@@ -210,12 +217,14 @@ func walk_heading() -> float:
 	return _walk_heading + parent.global_rotation if parent != null else _walk_heading
 
 
-## A tap in 3D: the figure hops (a rabbit also squeaks as in the map).
-func hop() -> bool:
+## A tap in 3D or a happy arrival: the figure hops (a rabbit also squeaks as in
+## the map).
+func hop(by_child := false) -> bool:
 	if not is_visible_in_tree() or _lifted or inside(): return false
 	hop_left = HOP_TIME
+	_hop_by_child = by_child
 	set_process(true)
-	if character_kind == "rabbit": react_to_horn(global_position)
+	if character_kind == "rabbit": react_to_horn(global_position, by_child)
 	return true
 
 
@@ -239,32 +248,33 @@ func wave() -> bool:
 ## and the helpers' waiting lists still see the figure on its way; Tween.pause()
 ## would not.
 func sync_pause() -> void:
-	var speed := 0.0 if _simulation_paused() else 1.0
+	var speed := 0.0 if _simulation_paused() and not _travel_by_child else 1.0
 	for tween in [_travel, _walk_stop_tween]:
 		if tween != null and tween.is_valid(): tween.set_speed_scale(speed)
 
 
 func _process(delta: float) -> void:
-	if _simulation_paused(): return
-	if hop_left > 0.0: hop_left = maxf(0.0, hop_left - delta)
-	if wave_left > 0.0:
+	var held := _simulation_paused()
+	if hop_left > 0.0 and (_hop_by_child or not held): hop_left = maxf(0.0, hop_left - delta)
+	if wave_left > 0.0 and not held:
 		wave_left = maxf(0.0, wave_left - delta)
 		queue_redraw()
-	if react_time > 0.0:
+	if react_time > 0.0 and (_react_by_child or not held):
 		react_time = maxf(0.0, react_time - delta)
 		if react_time <= 0.0: react_kind = ""
 		queue_redraw()
-	if reaction > 0.0:
+	if reaction > 0.0 and (_reaction_by_child or not held):
 		reaction = maxf(0, reaction - delta)
 		queue_redraw()
 	# Nothing more to animate: the figure sleeps again.
 	if hop_left <= 0.0 and wave_left <= 0.0 and react_time <= 0.0 and reaction <= 0.0 and character_kind != "rabbit": set_process(false)
 
 
-func react_to_horn(point: Vector2) -> void:
+func react_to_horn(point: Vector2, by_child := false) -> void:
 	if character_kind != "rabbit" or not is_visible_in_tree() or _lifted: return
 	if "load_item" in get_parent() or get_parent() is Boat or global_position.distance_to(point) >= 350: return
 	reaction = 1.4
+	_reaction_by_child = by_child
 	if _rabbit_sound == null:
 		_rabbit_sound = AudioSettings.sfx_player()
 		_rabbit_sound.stream = preload("res://sounds/pop.wav")
@@ -277,13 +287,14 @@ func react_to_horn(point: Vector2) -> void:
 
 ## The figure answers the touch with a small movement and a quiet sound. The
 ## same reaction never follows itself.
-func react() -> void:
+func react(by_child := false) -> void:
 	if not is_visible_in_tree() or character_kind.is_empty(): return
 	var variant := react_variant
 	while variant == react_variant: variant = randi() % REACTIONS.size()
 	react_variant = variant
 	react_kind = REACTIONS[variant]
 	react_time = REACT_TIME
+	_react_by_child = by_child
 	if _react_sound == null:
 		_react_sound = AudioSettings.sfx_player()
 		_react_sound.stream = preload("res://sounds/pop.wav")
@@ -374,6 +385,7 @@ func slide_height_now() -> float:
 ## Reuses `_settle` so dragging/placing cancels it.
 func slide_to(target: Vector2, duration: float, done := Callable(), height_from := NAN, height_to := NAN) -> void:
 	_route_walk = false
+	_travel_by_child = false
 	if _settle != null: _settle.kill()
 	_walk_generation += 1
 	var generation := _walk_generation
@@ -405,8 +417,9 @@ func slide_to(target: Vector2, duration: float, done := Callable(), height_from 
 
 ## A short, even walk to a point in the parent's frame; saving mid-walk stores
 ## the goal. The position moves smoothly; the step bounce is only in hop_height()
-## and in _draw(). `done` runs on arrival.
-func walk_to(target: Vector2, duration: float, done := Callable()) -> void:
+## and in _draw(). `done` runs on arrival; `by_child` follows the pause contract.
+func walk_to(target: Vector2, duration: float, done := Callable(), by_child := false) -> void:
+	_travel_by_child = by_child
 	# Only a segment with real travel counts as walking for the view: a
 	# zero-length wait (e.g. pausing before a crossing) must not read as a
 	# stride. Read-only flag; the route itself is unchanged.

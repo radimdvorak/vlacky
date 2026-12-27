@@ -252,19 +252,21 @@ func exit_global() -> Vector2: return to_global(EXIT)
 
 
 ## The carried character walks the last steps to the door and disappears inside.
-func enter(item) -> void:
+## `by_child`: see the pause contract in Cargo.
+func enter(item, by_child := false) -> void:
 	item.place(self, to_local(item.global_position), false)
 	item.play_slot = "home"
 	item.home = self
 	item.walk_to(door_local(), 0.45, func() -> void:
 		if is_instance_valid(item) and item.inside():
 			item.hide()
-			if world != null: world.world_state.notify_edited())
+			if world != null: world.world_state.notify_edited(), by_child)
 	set_door_hint(0)
 	queue_redraw()
 
 
-## The resident steps out of the door and stops in front of the house.
+## The resident steps out of the door and stops in front of the house; only the
+## child lets one out, so the steps finish even during pause.
 func release_resident(walk := true) -> bool:
 	var item = resident()
 	if item == null: return false
@@ -272,7 +274,7 @@ func release_resident(walk := true) -> bool:
 	item.play_slot = ""
 	item.show()
 	item.place(layer, layer.to_local(door_global()), false)
-	if walk: item.walk_to(layer.to_local(exit_global()), 0.9)
+	if walk: item.walk_to(layer.to_local(exit_global()), 0.9, Callable(), true)
 	else: item.position = layer.to_local(exit_global())
 	queue_redraw()
 	return true

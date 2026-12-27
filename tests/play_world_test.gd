@@ -13,7 +13,7 @@ func _run() -> void:
 		_roads_and_junctions, _road_crossings, _road_protection, _gardens, _playgrounds, _house_doors, _walkways, _walkway_anchors, _walkway_geometry,
 		_walkway_graph_regressions, _walkway_goal_preference, _walkway_limits, _walkway_cell_walks, _walkway_erase_laziness, _walkway_clearance, _walkway_road_crossings, _walkway_rail_crossings,
 		_walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority, _walking_presentation, _walking_trips,
-		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _produce_takers,
+		_transit_journeys, _transit_interchange, _full_transfer_preserves_journey, _walking_figures, _symmetric_reach_and_step_off, _play_waits_for_footpath_home, _walk_retry_backoff, _bus_fingerprint_stability, _fingerprint_availability, _session_isolation, _yard_entrance_walks, _walking_arrival_safety, _undo_home_link, _wish_open_places_parity, _walk_saved, _pause_holds_figures, _pause_keeps_child_actions, _produce_takers,
 		_platform_to_garden, _crossing_road_connections, _road_corridor_regressions, _road_single_layer, _road_contact_regressions,
 		_crossing_cache_regressions, _building_under_vehicles, _environment_and_appearance, _season_auto_ui, _season_auto_boat, _structures_and_houses, _rotating_houses, _rock_clusters,
 		_tunnel_resize_input, _crate_wishes_checks
@@ -24,7 +24,7 @@ func _run() -> void:
 	if "--house-doors-only" in OS.get_cmdline_user_args(): scenarios = [_house_doors]
 	if "--transit-only" in OS.get_cmdline_user_args(): scenarios = [_transit_journeys]
 	if "--walkway-crossings-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_road_crossings, _walkway_rail_crossings, _walkway_footbridges, _walkway_lake_guard, _walkway_crossing_budgets, _walkway_zebra_priority]
-	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures]
+	if "--pause-only" in OS.get_cmdline_user_args(): scenarios = [_pause_holds_figures, _pause_keeps_child_actions]
 	if "--limits-only" in OS.get_cmdline_user_args(): scenarios = [_walkway_limits, _walkway_crossing_budgets]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -3180,6 +3180,77 @@ func _pause_holds_boarding() -> void:
 		_world._helpers._process(1.0 / 60.0)
 		if passenger.get_parent() != station: break
 	_check(passenger.get_parent() in train.cars, "After play the passenger boards")
+
+
+## Pause holds the world, never the answer to what the child has just done.
+func _pause_keeps_child_actions() -> void:
+	await _fresh()
+	_tool(Action.COTTAGE)
+	_stroke([Vector2(600, 300)])
+	var house = _world._features.filter(func(feature): return feature.is_house())[0]
+	_tool(Action.HAND)
+	var outside: Vector2 = house.exit_global()
+	var inside_at: Vector2 = house.door_local()
+	var person := _loose_figure(Vector2(350, 500))
+	# Put the tool menu away, or it takes the first press.
+	_world._toolbar.close_menus()
+	# Carried to the house and dropped there; pause pressed right after. (A pause
+	# pressed while the finger is still down swallows its release, so no walk can
+	# start during pause.)
+	_mouse(true, _screen(person.global_position))
+	var motion := InputEventMouseMotion.new()
+	motion.position = _screen(house.global_position)
+	root.push_input(motion, true)
+	_mouse(false, _screen(house.global_position))
+	Support.tap_button(self, _world, Action.PAUSE)
+	_check(_world.simulation_paused and person.get_parent() == house and person.visible, "A figure is dropped at a house and pause follows at once")
+	Support.advance_animations(self, 1.0)
+	_check(person.inside() and not person.visible and person.position == inside_at, "A dropped figure walks in although paused")
+	Support.tap_button(self, _world, Action.PAUSE)
+	# A tap lets it out again.
+	_tap_world(house.global_position)
+	Support.tap_button(self, _world, Action.PAUSE)
+	_check(_world.simulation_paused and person.visible and not person.inside() and person.is_moving(), "A tap lets the resident out and pause follows at once")
+	Support.advance_animations(self, 1.2)
+	Support.advance_animations(self, 0.3)
+	_check(person.global_position.distance_to(outside) < 0.5 and not person.is_moving() and person.hop_height() == 0.0, "A released figure reaches the doorstep although paused")
+	Support.tap_button(self, _world, Action.PAUSE)
+	# The 3D ring sends a figure through the door: the child's action too.
+	_check(_world.request_figure_move(person.get_instance_id(), house.get_instance_id(), "door", true), "The 3D ring sends a figure to the door")
+	Support.tap_button(self, _world, Action.PAUSE)
+	Support.advance_animations(self, 1.0)
+	_check(person.inside() and not person.visible, "A figure sent in from 3D walks in although paused")
+	Support.tap_button(self, _world, Action.PAUSE)
+	house.release_resident(false)
+	# A figure that walked home by itself is part of the world: it waits.
+	_world._walks.set_process(false)
+	person.place(_world._cargo_layer, _world._cargo_layer.to_local(outside), false)
+	_world._walks._arrive(person, {"feature": house.get_instance_id(), "slot": "door"})
+	Support.advance_animations(self, 0.2)
+	Support.tap_button(self, _world, Action.PAUSE)
+	var held_at: Vector2 = person.position
+	Support.advance_animations(self, 1.0)
+	_check(person.visible and person.is_moving() and person.position == held_at, "A figure coming home by itself waits at the door during pause")
+	Support.tap_button(self, _world, Action.PAUSE)
+	Support.advance_animations(self, 1.0)
+	_check(person.inside() and not person.visible, "Play lets it go in")
+	# The little answer to a touch finishes; a reaction of the world waits.
+	var touched := _loose_figure(Vector2(250, 560))
+	var rabbit := _loose_figure(Vector2(400, 560), "rabbit")
+	var tapped_3d := _loose_figure(Vector2(550, 560))
+	var cheering := _loose_figure(Vector2(700, 560))
+	_tap_world(touched.global_position)
+	_tap_world(rabbit.global_position)
+	_check(_world.request_play_tap("cargo", tapped_3d.get_instance_id()), "A 3D tap starts a hop")
+	cheering.react()
+	_check(touched.react_time > 0.0 and rabbit.react_time > 0.0 and rabbit.reaction > 0.0 and tapped_3d.hop_left > 0.0, "The touches are answered")
+	Support.tap_button(self, _world, Action.PAUSE)
+	var cheer_left: float = cheering.react_time
+	for figure in [touched, rabbit, tapped_3d, cheering]:
+		figure._process(2.0)
+	_check(touched.react_time == 0.0 and rabbit.react_time == 0.0 and rabbit.reaction == 0.0, "The answer to picking up a figure finishes during pause")
+	_check(tapped_3d.hop_left == 0.0, "The hop after a 3D tap finishes during pause")
+	_check(cheering.react_time == cheer_left, "A reaction the child did not touch off waits for play")
 
 
 func _loose_figure(at: Vector2, figure_kind := "person") -> Node2D:

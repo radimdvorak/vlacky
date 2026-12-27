@@ -94,7 +94,7 @@ func send_to(screen: Vector2) -> bool:
 	if best.is_empty(): return false
 	var id := selected
 	clear()
-	return mode.world.request_figure_move(id, best.feature, best.slot)
+	return mode.world.request_figure_move(id, best.feature, best.slot, true)
 
 
 func _process(_delta: float) -> void:
