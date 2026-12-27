@@ -67,7 +67,8 @@ func _exit_tree() -> void:
 	_collect(true)
 
 
-## One frame. `audible` is false while the game is paused or in the background.
+## One frame. `audible` is false while the game is paused, in the background or
+## while Zvuk has the driving sounds turned off.
 func update(drive, delta: float, audible: bool) -> void:
 	_collect() # Also in silence: finished sounds wait for the next drive.
 	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():

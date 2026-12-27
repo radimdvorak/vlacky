@@ -4,14 +4,20 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Na křižovatkách silničních mostů se ručně řízené auto, autobus ani náklaďák už nezasekne o neviditelné zábradlí a v zatáčce po něm plynule sklouzne.
+- Když asistent řízení sám zatáčí, otáčí se podle něj i volant na obrazovce.
+
+## [0.52.1] – 2026-12-27
+
+Čitelnější silnice ve 3D u mostů a ramp, vypínání zvuků jízdy, obratnější řízení a semafory na mostech.
+
+- V okně Zvuk přibyl přepínač Zvuky jízdy: ztiší motor a další zvuky řízeného vozidla, klaksony, houkání vlaků a ostatní zvuky zůstanou.
 - Semafory a značky na silničních mostech a jejich nájezdech teď stojí ve výšce silnice: netopí se ve vodě ani se neztrácejí v náspu a na mostě je drží konzola vedle zábradlí. U vody a železničního mostu si sloupek popojede na lepší místo; kde na mostě žádné není, hra to napíše.
 - Na zvednuté silnici u mostu už nevznikne přechod pro chodce, který by ve 3D nebyl vidět.
 - Ruční řízení je obratnější: auta, autobusy i náklaďáky se vejdou do ostřejších zatáček a naklánění mobilu nebo tabletu reaguje dřív a výrazněji.
 - Asistent řízení projede i ostrou zatáčku a křižovatku ve svém pruhu, také s autobusem. Když se před křižovatkou natočíš k boční silnici, odbočí na ni, i když volant držíš naplno.
-- Když asistent řízení sám zatáčí, otáčí se podle něj i volant na obrazovce.
 - Blinkr už při ručním řízení nebliká na rovné silnici, když jen srovnáváš auto v pruhu.
 - Auta a autobusy, které jezdí samy, projíždějí ostré zatáčky a křižovatky plynule, bez cukání a poskakování.
-- Na křižovatkách silničních mostů se ručně řízené auto, autobus ani náklaďák už nezasekne o neviditelné zábradlí a v zatáčce po něm plynule sklouzne.
 - Okna Aktualizace, Zvuk a Hlášení chyb se teď správně zobrazí i po otevření z 3D pohledu (dřív zůstala neviditelná a nešlo hru ovládat).
 - Silnice ve 3D jsou lépe vidět u mostů a ramp: náspy se před nižší silnicí stáhnou, na strmých nájezdech už násep neprořezává asfalt ani čáry a z rubu otočené plochy na stromech, značkách a doplňcích mají správné nasvícení.
 
