@@ -296,7 +296,6 @@ func _way_arrows_checks() -> void:
 	view.way_request_provider = Callable(self, "_way_request")
 	view.set_mode(ViewMode.CAB, car_id)
 	await process_frame
-	_check(arrows.layout_style == "fan", "Way arrows default to the fan layout")
 	_check(not arrows.visible, "Way arrows stay hidden with no offer on a road vehicle")
 	view.refresh_way_arrows()
 	_check(not arrows.visible and int(_way_state["last_id"]) == car_id, "Way arrows poll only the followed vehicle")
@@ -554,109 +553,67 @@ func _way_arrows_checks() -> void:
 	view.refresh_way_arrows()
 	_check(arrows.appear > 0.3, "The same junction re-offered mid fade-out resumes its fade")
 	arrows._animate(0.35)
-	# Overlap matrix: every variant, 2-5 exits, tablet/phone/narrow.
-	# Targets stay at least 88 logical units where the screen allows
-	# and never below 64, inside the screen, clear of each other, of
-	# the toolbar band, the Environment button, the sky entry star
-	# and the bottom HUD row.
+	# Overlap matrix: the fan, 2-7 exits (never dropped: the layout
+	# shrinks or wraps), tablet/phone/narrow. Targets stay at least
+	# 88 logical units where the screen allows and never below 64,
+	# inside the screen, clear of each other, of the toolbar band,
+	# the Environment button, the sky entry star and the bottom HUD row.
 	var angle_sets := [
 		[-1.5708, 1.5708],
 		[-1.5708, 0.0, 1.5708],
 		[-2.0, -0.7, 0.2, 1.4],
 		[-2.2, -1.2, -0.2, 0.5, 1.8],
+		[-2.2, -1.2, -0.2, 0.5, 1.2, 1.9],
+		[-2.2, -1.5, -0.8, -0.1, 0.6, 1.3, 2.0],
 	]
 	for screen in [Vector2i(1280, 768), Vector2i(1200, 540), Vector2i(430, 900)]:
-		for style in ["fan", "row", "sides"]:
-			for angles in angle_sets:
-				root.size = screen
-				await process_frame
-				await process_frame
-				arrows.layout_style = style
-				view._resize()
-				_way_state["offer"] = _way_offer(-1, false, angles)
-				view.refresh_way_arrows()
-				arrows._animate(0.35)
-				var prects: Array = arrows.plate_rects()
-				# The game stretches canvas items with aspect expand, so
-				# rects live in logical units: the visible rect is the
-				# logical size and sizes scale by logical/window width.
-				var logical: Vector2 = root.get_visible_rect().size
-				var ui_scale: float = logical.x / float(screen.x)
-				var min_target: float = (88.0 if screen.x >= 1200 else 64.0) * ui_scale - 0.5
-				var viewport_rect := Rect2(Vector2.ZERO, logical)
-				var ok: bool = prects.size() == angles.size()
-				var blocked: Array = []
-				if show_toolbar_blocked(view):
-					blocked.append(Rect2(0, 0, logical.x, _world._toolbar.home_rect().end.y))
-				if view._env_button.visible:
-					blocked.append(view._env_button.get_global_rect())
-				if view._explorer != null and view._explorer._entry_visible and view._explorer.entry_rect().size.x > 0.0:
-					blocked.append(view._explorer.entry_rect())
-				if view._hud_bottom_top > 0.0 and view._hud_bottom_top < logical.y:
-					blocked.append(Rect2(0, view._hud_bottom_top, logical.x, logical.y - view._hud_bottom_top))
-				for r in prects:
-					ok = ok and r.size.x >= min_target and r.size.y >= min_target
-					if style == "fan" and screen.y == 540:
-						# Short phone: the fan is capped to a share of
-						# the height so it cannot eat the road view.
-						ok = ok and r.size.y <= 0.17 * logical.y + 0.5
-					elif style == "sides" and screen.y == 540:
-						# Short phone: the right stack shrinks to fit
-						# between the entry column and the bottom row.
-						ok = ok and r.size.x >= 87.5 * ui_scale and r.size.y >= 87.5 * ui_scale
-					elif screen.x >= 1200:
-						ok = ok and r.size.x >= 111.5 * ui_scale and r.size.y >= 111.5 * ui_scale
-					ok = ok and viewport_rect.encloses(r)
-					for b in blocked:
-						ok = ok and not r.intersects(b)
-				for a in prects.size():
-					for b in range(a + 1, prects.size()):
-						ok = ok and not prects[a].intersects(prects[b])
-				_check(ok, "Way arrows %s with %d exits clear tablet/phone/narrow HUD at %s (rects %s, blocked %s)" % [style, angles.size(), str(screen), str(prects), str(blocked)])
-	# More than five exits are never dropped: every one gets a plate
-	# and the layout shrinks or wraps (second row/arc on narrow).
-	for screen in [Vector2i(1280, 768), Vector2i(430, 900)]:
-		for style in ["fan", "row", "sides"]:
-			for angles in [[-2.2, -1.2, -0.2, 0.5, 1.2, 1.9], [-2.2, -1.5, -0.8, -0.1, 0.6, 1.3, 2.0]]:
-				root.size = screen
-				await process_frame
-				await process_frame
-				arrows.layout_style = style
-				view._resize()
-				_way_state["offer"] = _way_offer(-1, false, angles)
-				view.refresh_way_arrows()
-				arrows._animate(0.35)
-				var many_rects: Array = arrows.plate_rects()
-				var logical_many: Vector2 = root.get_visible_rect().size
-				var ui_scale_many: float = logical_many.x / float(screen.x)
-				var min_target_many: float = (88.0 if screen.x >= 1200 else 64.0) * ui_scale_many - 0.5
-				var viewport_many := Rect2(Vector2.ZERO, logical_many)
-				var blocked_many: Array = []
-				if show_toolbar_blocked(view):
-					blocked_many.append(Rect2(0, 0, logical_many.x, _world._toolbar.home_rect().end.y))
-				if view._env_button.visible:
-					blocked_many.append(view._env_button.get_global_rect())
-				if view._explorer != null and view._explorer._entry_visible and view._explorer.entry_rect().size.x > 0.0:
-					blocked_many.append(view._explorer.entry_rect())
-				if view._hud_bottom_top > 0.0 and view._hud_bottom_top < logical_many.y:
-					blocked_many.append(Rect2(0, view._hud_bottom_top, logical_many.x, logical_many.y - view._hud_bottom_top))
-				var ok_many: bool = many_rects.size() == angles.size()
-				for r in many_rects:
-					ok_many = ok_many and r.size.x >= min_target_many and r.size.y >= min_target_many
-					ok_many = ok_many and viewport_many.encloses(r)
-					for b in blocked_many:
-						ok_many = ok_many and not r.intersects(b)
-				for a in many_rects.size():
-					for b in range(a + 1, many_rects.size()):
-						ok_many = ok_many and not many_rects[a].intersects(many_rects[b])
-				_check(ok_many, "Way arrows %s show all %d exits clear of HUD at %s (rects %s, blocked %s)" % [style, angles.size(), str(screen), str(many_rects), str(blocked_many)])
+		for angles in angle_sets:
+			root.size = screen
+			await process_frame
+			await process_frame
+			view._resize()
+			_way_state["offer"] = _way_offer(-1, false, angles)
+			view.refresh_way_arrows()
+			arrows._animate(0.35)
+			var prects: Array = arrows.plate_rects()
+			# The game stretches canvas items with aspect expand, so
+			# rects live in logical units: the visible rect is the
+			# logical size and sizes scale by logical/window width.
+			var logical: Vector2 = root.get_visible_rect().size
+			var ui_scale: float = logical.x / float(screen.x)
+			var min_target: float = (88.0 if screen.x >= 1200 else 64.0) * ui_scale - 0.5
+			var viewport_rect := Rect2(Vector2.ZERO, logical)
+			var ok: bool = prects.size() == angles.size()
+			var blocked: Array = []
+			if show_toolbar_blocked(view):
+				blocked.append(Rect2(0, 0, logical.x, _world._toolbar.home_rect().end.y))
+			if view._env_button.visible:
+				blocked.append(view._env_button.get_global_rect())
+			if view._explorer != null and view._explorer._entry_visible and view._explorer.entry_rect().size.x > 0.0:
+				blocked.append(view._explorer.entry_rect())
+			if view._hud_bottom_top > 0.0 and view._hud_bottom_top < logical.y:
+				blocked.append(Rect2(0, view._hud_bottom_top, logical.x, logical.y - view._hud_bottom_top))
+			for r in prects:
+				ok = ok and r.size.x >= min_target and r.size.y >= min_target
+				if screen.y == 540:
+					# Short phone: the fan is capped to a share of
+					# the height so it cannot eat the road view.
+					ok = ok and r.size.y <= 0.17 * logical.y + 0.5
+				elif screen.x >= 1200:
+					ok = ok and r.size.x >= 111.5 * ui_scale and r.size.y >= 111.5 * ui_scale
+				ok = ok and viewport_rect.encloses(r)
+				for b in blocked:
+					ok = ok and not r.intersects(b)
+			for a in prects.size():
+				for b in range(a + 1, prects.size()):
+					ok = ok and not prects[a].intersects(prects[b])
+			_check(ok, "Way arrows with %d exits clear tablet/phone/narrow HUD at %s (rects %s, blocked %s)" % [angles.size(), str(screen), str(prects), str(blocked)])
 	# The sky entry star can appear after the last layout (its
 	# refresh runs per frame, with no resize): the arrows must move
 	# clear of it on the narrow screen without any resize.
 	root.size = Vector2i(430, 900)
 	await process_frame
 	await process_frame
-	arrows.layout_style = "fan"
 	view._resize()
 	_way_state["offer"] = _way_offer(-1, false, angles3)
 	view.refresh_way_arrows()
@@ -681,7 +638,6 @@ func _way_arrows_checks() -> void:
 	view._sync_way_blocked()
 	root.size = old_size
 	await process_frame
-	arrows.layout_style = "fan"
 	view._resize()
 	view.way_offer_provider = Callable()
 	view.way_request_provider = Callable()

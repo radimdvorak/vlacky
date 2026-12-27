@@ -1,9 +1,9 @@
 extends SceneTree
-## Real-window capture of the Choose the Way arrows in the complete 3D
-## view (cab and chase): every layout variant ("fan", "row", "sides")
-## at a real T junction and a real four-way junction (nothing chosen,
-## left chosen through the real facade) on the tablet screen, plus
-## fan extras on phone and narrow screens, in the dark theme at
+## Real-window capture of the Choose the Way arrows (fan layout) in
+## the complete 3D view (cab and chase) at a real T junction and a
+## real four-way junction (nothing chosen, left chosen through the
+## real facade) on the tablet screen, plus extras on phone and
+## narrow screens, in the dark theme at
 ## night, in real winter (snow-covered ground and snowfall), at a
 ## real skewed five-arm junction and following a real bus. Every
 ## offer is the traffic's own `vehicle_way` answer for the followed
@@ -112,26 +112,24 @@ func _run() -> void:
 	# No provider is injected: the arrows poll the real facade, and
 	# the car (west of the junction, heading east) really is offered
 	# the exits of the junction built above in every shot.
-	for style in ["fan", "row", "sides"]:
-		for chase in [false, true]:
-			await _shot("%s_cross_none_%s" % [style, "chase" if chase else "cab"], style, chase, "tablet", false)
-			await _shot("%s_cross_left_%s" % [style, "chase" if chase else "cab"], style, chase, "tablet", true)
-	# T junction (left and straight only) in every variant.
+	for chase in [false, true]:
+		await _shot("fan_cross_none_%s" % ("chase" if chase else "cab"), chase, "tablet", false)
+		await _shot("fan_cross_left_%s" % ("chase" if chase else "cab"), chase, "tablet", true)
+	# T junction (left and straight only).
 	await _rebuild_roads(_roads_tee())
-	for style in ["fan", "row", "sides"]:
-		for chase in [false, true]:
-			await _shot("%s_tee_%s" % [style, "chase" if chase else "cab"], style, chase, "tablet", false)
-	# Fan extras: phone, narrow, dark night, winter snow.
+	for chase in [false, true]:
+		await _shot("fan_tee_%s" % ("chase" if chase else "cab"), chase, "tablet", false)
+	# Extras: phone, narrow, dark night, winter snow.
 	await _rebuild_roads(_roads_cross())
-	await _shot("fan_cross_none_cab_phone", "fan", false, "phone", false)
-	await _shot("fan_cross_none_cab_narrow", "fan", false, "narrow", false)
+	await _shot("fan_cross_none_cab_phone", false, "phone", false)
+	await _shot("fan_cross_none_cab_narrow", false, "narrow", false)
 	root.size = SCREENS["tablet"]
 	await _frames(3)
 	_view._resize()
 	_world._set_appearance("dark")
 	_world._set_day_phase("night")
 	await _frames(4)
-	await _shot("fan_cross_none_cab_dark_night", "fan", false, "tablet", false)
+	await _shot("fan_cross_none_cab_dark_night", false, "tablet", false)
 	_world._set_appearance("light")
 	_world._set_day_phase("day")
 	for cell in [Vector2i(12, 10), Vector2i(13, 10), Vector2i(26, 10), Vector2i(27, 10), Vector2i(12, 15), Vector2i(13, 15), Vector2i(26, 15), Vector2i(27, 15)]:
@@ -145,7 +143,7 @@ func _run() -> void:
 	_world._set_weather("snow")
 	await _settled_season("winter")
 	await _frames(10)
-	await _shot("fan_cross_none_cab_snow", "fan", false, "tablet", false)
+	await _shot("fan_cross_none_cab_snow", false, "tablet", false)
 	_world._set_season("summer")
 	_world.world_state.notify_edited()
 	_world._set_weather("clear")
@@ -153,8 +151,8 @@ func _run() -> void:
 	# Skewed five-arm junction, then a bus as the subject (westbound
 	# on the four-way, approaching the junction it is offered).
 	await _rebuild_roads(_roads_five())
-	await _shot("fan_five_cab", "fan", false, "tablet", false)
-	await _shot("fan_five_chase", "fan", true, "tablet", false)
+	await _shot("fan_five_cab", false, "tablet", false)
+	await _shot("fan_five_chase", true, "tablet", false)
 	await _rebuild_roads(_roads_cross())
 	_bus = RoadCar.new()
 	_bus.kind = "bus"
@@ -168,26 +166,25 @@ func _run() -> void:
 	_world._traffic.adopt_network()
 	_view.set_mode(ViewMode.CAB, _bus.get_instance_id())
 	await _settled(_view)
-	await _shot("fan_bus_cab", "fan", false, "tablet", false)
+	await _shot("fan_bus_cab", false, "tablet", false)
 	_make_contact_sheets()
 	await Support.dispose_world(self, _world)
 	print("WAY_ARROWS_CAPTURE_DONE ", _out)
 	quit(0)
 
 
-## Contact sheets for judging the variants: one 2x2 per layout (cab
-## nothing chosen, cab left chosen, chase nothing chosen, chase left
-## chosen; four-way on the tablet) and a two-column grid sheet with
-## the remaining fan scenes scaled to the same width.
+## Contact sheets: one 2x2 fan sheet (cab nothing chosen, cab left
+## chosen, chase nothing chosen, chase left chosen; four-way on the
+## tablet) and a two-column grid sheet with the remaining scenes
+## scaled to the same width.
 func _make_contact_sheets() -> void:
-	for style in ["fan", "row", "sides"]:
-		var sheet := Image.create(2560, 1536, false, Image.FORMAT_RGBA8)
-		var names := ["%s_cross_none_cab" % style, "%s_cross_left_cab" % style, "%s_cross_none_chase" % style, "%s_cross_left_chase" % style]
-		for idx in names.size():
-			var img := _load_png(names[idx])
-			if img != null:
-				sheet.blit_rect(img, Rect2i(0, 0, 1280, 768), Vector2i((idx % 2) * 1280, (idx / 2) * 768))
-		sheet.save_png(_out.path_join("sheet_%s.png" % style))
+	var sheet := Image.create(2560, 1536, false, Image.FORMAT_RGBA8)
+	var names := ["fan_cross_none_cab", "fan_cross_left_cab", "fan_cross_none_chase", "fan_cross_left_chase"]
+	for idx in names.size():
+		var img := _load_png(names[idx])
+		if img != null:
+			sheet.blit_rect(img, Rect2i(0, 0, 1280, 768), Vector2i((idx % 2) * 1280, (idx / 2) * 768))
+	sheet.save_png(_out.path_join("sheet_fan.png"))
 	var more_names := ["fan_cross_none_cab_phone", "fan_cross_none_cab_narrow", "fan_cross_none_cab_dark_night", "fan_cross_none_cab_snow", "fan_five_cab", "fan_bus_cab", "fan_tee_cab"]
 	var parts: Array = []
 	for name in more_names:
@@ -241,8 +238,7 @@ func _place_subjects() -> void:
 		_bus.rotation = PI
 
 
-func _shot(name: String, style: String, chase: bool, screen: String, wish_left: bool) -> void:
-	_view._way_arrows.layout_style = style
+func _shot(name: String, chase: bool, screen: String, wish_left: bool) -> void:
 	root.size = SCREENS[screen]
 	await _frames(3)
 	_view._resize()
@@ -259,7 +255,7 @@ func _shot(name: String, style: String, chase: bool, screen: String, wish_left: 
 	_view._snap = true
 	await _frames(3)
 	var rects: Array = _view._way_arrows.plate_rects()
-	print("%s: style %s chase %s screen %s lod %s offer %s rects %s" % [name, style, chase, screen, _view.view.model_lod_enabled, str(offer), str(rects)])
+	print("%s: chase %s screen %s lod %s offer %s rects %s" % [name, chase, screen, _view.view.model_lod_enabled, str(offer), str(rects)])
 	root.get_texture().get_image().save_png(_out.path_join("way_%s.png" % name))
 
 

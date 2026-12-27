@@ -10,19 +10,10 @@ extends Control
 ## offer, choice, theme or plate size change, and the fade/scale
 ## animation moves transform and modulate only.
 signal chosen(node: int, from_key: int, exit_key: int)
-## Layout variant for the user to judge; positions only, one drawing.
-## (All exits are always shown, however many a junction offers:
-## plates are created as needed and the layout shrinks or wraps.)
-## "fan" (gentle arc under the toolbar), "row" (centred row above the
-## bottom HUD row) or "sides" (left/right edges at thumb height,
-## straight on at the top middle). Losers are deleted after the verdict.
-var layout_style := "fan":
-	set(value):
-		layout_style = value
-		if _viewport_size.x > 0.0 and not _exits.is_empty():
-			_fit_plate_size()
-			_reposition()
-			_sync_plates()
+## The fan layout (chosen by the user on 2026-12-27): one gentle arc
+## under the toolbar. All exits are always shown, however many a
+## junction offers: plates are created as needed and the layout
+## shrinks or wraps to a second arc.
 ## The last accepted offer ({} while nothing is on offer).
 var offer: Dictionary = {}
 ## Pointer claiming an arrow press (touch index, -1 for the mouse,
@@ -45,8 +36,6 @@ const MIN_SIZE := 64.0
 ## skewed pair of exits with nearly equal angles still reads apart.
 const MIN_ANGLE_SEPARATION := 0.24
 const MAX_DISPLAY_ANGLE := 2.4
-## |angle| at or below this counts as "straight on" in the sides layout.
-const STRAIGHT_ANGLE := 0.30
 var _plates: Array = []
 var _exits: Array = []
 var _display_angles: Array = []
@@ -422,29 +411,6 @@ func _row_capacity() -> int:
 	return maxi(1, floori((available + gap) / (MIN_SIZE * _ui_scale + gap)))
 
 
-## Plates that fit one side-stack column at the minimum size.
-func _side_per_column(available_h: float) -> int:
-	if available_h <= 0.0:
-		return 1
-	var gap := 10.0 * _ui_scale
-	return maxi(1, floori((available_h + gap) / (MIN_SIZE * _ui_scale + gap)))
-
-
-## Top line of each side group (left, middle, right): the right
-## stack must also clear the Environment/entry column at the right
-## edge, not just the toolbar line.
-func _side_tops() -> Array:
-	var gap := 10.0 * _ui_scale
-	var right_top := _top_limit()
-	for blocked in _blocked:
-		var b: Rect2 = blocked
-		if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
-			continue
-		if b.end.x >= _viewport_size.x - 24.0 * _ui_scale:
-			right_top = maxf(right_top, b.end.y + gap)
-	return [_top_limit(), _top_limit(), right_top]
-
-
 func _fit_plate_size() -> void:
 	var n := maxi(_exits.size(), 1)
 	var scale := _ui_scale
@@ -452,50 +418,19 @@ func _fit_plate_size() -> void:
 	var minimum := MIN_SIZE * scale
 	var gap := 10.0 * scale
 	var fitted := desired
-	if layout_style == "sides":
-		var groups := _side_groups()
-		var tops := _side_tops()
-		var bottom := _bottom_limit()
-		for gi in groups.size():
-			var group: Array = groups[gi]
-			if group.size() > 1:
-				var avail_h := bottom - float(tops[gi])
-				# One column shows `shown` plates; a group too tall
-				# for one column at the minimum size wraps into a
-				# second column at the same minimum size.
-				var shown := mini(group.size(), _side_per_column(avail_h))
-				var available := avail_h - float(shown - 1) * gap
-				if available > 0.0:
-					fitted = minf(fitted, available / float(shown))
-	else:
-		var available_w := _viewport_size.x - 24.0 * scale
-		if available_w > 0.0 and n > 0:
-			# Shrink to one row while every plate stays above the
-			# minimum; beyond the row capacity at the minimum size
-			# the layout wraps instead of dropping an exit.
-			var per_row := mini(n, _row_capacity())
-			fitted = minf(desired, (available_w - float(per_row - 1) * gap) / float(per_row))
-		if layout_style == "fan" and _viewport_size.y > 0.0:
-			# The fan hangs over the road ahead: on a short landscape
-			# phone cap it to a share of the height so it cannot eat
-			# the road view (the 64 minimum still wins below that).
-			fitted = minf(fitted, 0.17 * _viewport_size.y)
+	var available_w := _viewport_size.x - 24.0 * scale
+	if available_w > 0.0 and n > 0:
+		# Shrink to one arc while every plate stays above the
+		# minimum; beyond the row capacity at the minimum size
+		# the layout wraps instead of dropping an exit.
+		var per_row := mini(n, _row_capacity())
+		fitted = minf(desired, (available_w - float(per_row - 1) * gap) / float(per_row))
+	if _viewport_size.y > 0.0:
+		# The fan hangs over the road ahead: on a short landscape
+		# phone cap it to a share of the height so it cannot eat
+		# the road view (the 64 minimum still wins below that).
+		fitted = minf(fitted, 0.17 * _viewport_size.y)
 	_plate_size = clampf(fitted, minimum, desired) if _viewport_size.x > 0.0 else desired
-
-
-func _side_groups() -> Array:
-	var left: Array = []
-	var middle: Array = []
-	var right: Array = []
-	for i in _display_angles.size():
-		var angle := float(_display_angles[i])
-		if angle < -STRAIGHT_ANGLE:
-			left.append(i)
-		elif angle > STRAIGHT_ANGLE:
-			right.append(i)
-		else:
-			middle.append(i)
-	return [left, middle, right]
 
 
 func _toolbar_bottom() -> float:
@@ -526,87 +461,33 @@ func _reposition() -> void:
 	var gap := 10.0 * scale
 	var d := _plate_size
 	var half := d * 0.5
-	match layout_style:
-		"row":
-			# One centred row, wrapping to a second row above it
-			# when the minimum size would not fit them all.
-			var cap := maxi(_row_capacity(), 1)
-			var rows := (n + cap - 1) / cap
-			for i in n:
-				var r := i / cap
-				var count_r := mini(cap, n - r * cap)
-				var total_r := float(count_r) * d + float(count_r - 1) * gap
-				var x0_r := (_viewport_size.x - total_r) * 0.5
-				var cy_r := _bottom_limit() - half - float(rows - 1 - r) * (d + gap)
-				_centres.append(Vector2(x0_r + half + float(i % cap) * (d + gap), cy_r))
-		"sides":
-			_centres.resize(n)
-			var groups := _side_groups()
-			var tops := _side_tops()
-			var thumb_cy := _bottom_limit() - half - 120.0 * scale
-			thumb_cy = clampf(thumb_cy, _top_limit() + half, _bottom_limit() - half)
-			var stacks := [groups[0], groups[2]]
-			for g in stacks.size():
-				var group: Array = stacks[g]
-				if group.is_empty():
-					continue
-				var top_line := float(tops[g * 2])
-				var avail_h := _bottom_limit() - top_line
-				var per_col := _side_per_column(avail_h)
-				var cols := (group.size() + per_col - 1) / per_col
-				for j in group.size():
-					var col := j / per_col
-					var col_count := mini(per_col, group.size() - col * per_col)
-					var col_h := float(col_count) * d + float(col_count - 1) * gap
-					var col_top: float
-					if cols == 1:
-						col_top = clampf(thumb_cy - col_h * 0.5, _top_limit(), _bottom_limit() - col_h)
-					else:
-						# A wrapped stack centres in its whole
-						# band; further columns step inwards.
-						var mid := top_line + avail_h * 0.5
-						col_top = clampf(mid - col_h * 0.5, top_line, maxf(top_line, _bottom_limit() - col_h))
-					var x := 12.0 * scale + half + float(col) * (d + gap) if g == 0 else _viewport_size.x - 12.0 * scale - half - float(col) * (d + gap)
-					_centres[group[j]] = Vector2(x, col_top + half + float(j % per_col) * (d + gap))
-			var middle: Array = groups[1]
-			if not middle.is_empty():
-				var cap_m := maxi(_row_capacity(), 1)
-				for j in middle.size():
-					var r_m := j / cap_m
-					var count_m := mini(cap_m, middle.size() - r_m * cap_m)
-					var total_m := float(count_m) * d + float(count_m - 1) * gap
-					var x0_m := (_viewport_size.x - total_m) * 0.5
-					_centres[middle[j]] = Vector2(x0_m + half + float(j % cap_m) * (d + gap), _top_limit() + half + float(r_m) * (d + gap))
-			while _centres.size() < n:
-				_centres.append(Vector2(_viewport_size.x * 0.5, _top_limit() + half))
-		_: # fan
-			# One arc, wrapping to a second arc below it when the
-			# minimum size would not fit them all in one row.
-			var cap_f := maxi(_row_capacity(), 1)
-			var arc_drop := 44.0 * scale
-			var widest := mini(n, cap_f)
-			var total_widest := float(widest) * d + float(widest - 1) * gap
-			var x0_widest := (_viewport_size.x - total_widest) * 0.5
-			var top_cy := _top_limit() + half
-			# On a narrow screen the fan's right end reaches the
-			# Environment/entry column: drop the whole arc below that
-			# column instead of pushing only its right plates down.
-			for blocked in _blocked:
-				var b: Rect2 = blocked
-				if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
-					continue
-				if x0_widest + total_widest > b.position.x - gap and x0_widest < b.end.x + gap:
-					top_cy = maxf(top_cy, b.end.y + gap + half)
-			for i in n:
-				var r_f := i / cap_f
-				var count_f := mini(cap_f, n - r_f * cap_f)
-				var total_f := float(count_f) * d + float(count_f - 1) * gap
-				var x0_f := (_viewport_size.x - total_f) * 0.5
-				var share := clampf(absf(float(_display_angles[i])) / (PI * 0.5), 0.0, 1.0)
-				# The row pitch includes the arc drop, so the arc
-				# variance inside one row cannot reach the next row.
-				var cy_f := top_cy + float(r_f) * (d + gap + arc_drop) + share * arc_drop
-				_centres.append(Vector2(x0_f + half + float(i % cap_f) * (d + gap), cy_f))
+	# One arc, wrapping to a second arc below it when the minimum
+	# size would not fit them all in one row.
+	var cap_f := maxi(_row_capacity(), 1)
+	var arc_drop := 44.0 * scale
+	var widest := mini(n, cap_f)
+	var total_widest := float(widest) * d + float(widest - 1) * gap
+	var x0_widest := (_viewport_size.x - total_widest) * 0.5
+	var top_cy := _top_limit() + half
+	# On a narrow screen the fan's right end reaches the
+	# Environment/entry column: drop the whole arc below that
+	# column instead of pushing only its right plates down.
+	for blocked in _blocked:
+		var b: Rect2 = blocked
+		if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
+			continue
+		if x0_widest + total_widest > b.position.x - gap and x0_widest < b.end.x + gap:
+			top_cy = maxf(top_cy, b.end.y + gap + half)
+	for i in n:
+		var r_f := i / cap_f
+		var count_f := mini(cap_f, n - r_f * cap_f)
+		var total_f := float(count_f) * d + float(count_f - 1) * gap
+		var x0_f := (_viewport_size.x - total_f) * 0.5
+		var share := clampf(absf(float(_display_angles[i])) / (PI * 0.5), 0.0, 1.0)
+		# The row pitch includes the arc drop, so the arc
+		# variance inside one row cannot reach the next row.
+		var cy_f := top_cy + float(r_f) * (d + gap + arc_drop) + share * arc_drop
+		_centres.append(Vector2(x0_f + half + float(i % cap_f) * (d + gap), cy_f))
 	_avoid_blocked()
 
 

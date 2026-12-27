@@ -1,6 +1,6 @@
 # Choose the Way I – picking the exit of a vehicle that drives itself
 
-Status: implemented and reviewed on `feature/choose-the-way`; open: the user picks the arrow layout, measurement on devices. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
+Status: implemented and reviewed on `feature/choose-the-way`; the fan layout was chosen by the user on 2026-12-27; open: measurement on devices. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
 Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
 
 ## 1. What and why
@@ -79,7 +79,7 @@ A new self-contained `scripts/view3d/way_arrows.gd` (`Control`), owned and laid 
 - Press on an arrow is claimed by its pointer, so the camera never turns under it; outside the arrows nothing is claimed.
 - Redraw only when the offer, choice or theme changes; animation uses transform and modulate, no `_draw()` per frame.
 
-Layout variants for the user to judge are rendered in the real game; one stays in the code.
+The fan layout (one gentle arc under the toolbar) was chosen by the user on 2026-12-27; it is the only layout in the code.
 
 ## 5. Stages
 
