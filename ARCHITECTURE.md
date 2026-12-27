@@ -51,10 +51,10 @@ on a ramp foot, or when recovery finds a parked car standing on one. While
 carried it ignores what lies below the deck and is held between the side rails;
 at a junction of decks at about the same height the guard also leaves the
 inner corner open where the renderer leaves the rails out (a straight chamfer
-between the two strips, never reaching the first real railing post), and an
+between the two strips, only at steep junctions where it cannot reach the
+first real railing post), and an
 open end of one road is a wall only when no other deck at that height carries
-the point; the carried height blends between the two roads while both are
-near, so changing roads at the junction does not jump.
+the point.
 Otherwise a ramp is a bank. Underpasses require room for the roof and the
 beam (0.42 road deck height for a car, 1.13 for a bus). The car stays unbound (`road = -1`);
 `RoadCar.support_road/support_offset` (kept by history snapshots and stored
