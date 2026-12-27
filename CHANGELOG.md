@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.52.2] – 2026-12-27
+
+Plynulé řízení na křižovatkách mostů a volant, který se otáčí spolu s asistentem řízení.
+
 - Na křižovatkách silničních mostů se ručně řízené auto, autobus ani náklaďák už nezasekne o neviditelné zábradlí a v zatáčce po něm plynule sklouzne.
 - Když asistent řízení sám zatáčí, otáčí se podle něj i volant na obrazovce.
 
