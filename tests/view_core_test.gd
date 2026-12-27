@@ -65,7 +65,7 @@ class _RailBridgeState extends "res://scripts/world_state.gd":
 		bridge.track_id = tracks[0].get_instance_id()
 		bridge.offset = 350.47
 		bridge.half_length = 50.47
-		bridge.transform = Transform2D(0.0, Vector2(350.47, 300))
+		bridge.transform = tracks[0].global_transform * tracks[0].curve.sample_baked_with_rotation(350.47)
 		result.features.append(bridge)
 		return result
 
@@ -2410,9 +2410,10 @@ func _two_crossing_dip_checks() -> void:
 	_check(absf(sliver - 31.0) < 0.01, "An embankment tucks before a low sliver between two cuts (%.2f)" % sliver)
 
 
-## The triangles of one colour in the built scene.
+## The triangles of one colour in the built scene's shared surface mesh (scenery
+## of a like colour is left out).
 func _built_triangles(node: Node, color: Color, result := PackedVector3Array()) -> PackedVector3Array:
-	if node is MeshInstance3D and node.mesh != null:
+	if node is MeshInstance3D and node.mesh != null and node.has_meta("merged"):
 		for s in node.mesh.get_surface_count():
 			var arrays: Array = node.mesh.surface_get_arrays(s)
 			if arrays[Mesh.ARRAY_COLOR] == null: continue
@@ -2463,53 +2464,122 @@ func _layer_gap(layer: PackedVector3Array, under: PackedVector3Array, floor: flo
 	return gap
 
 
-## Layers on a 29-unit ramp follow the chords of the surface under them.
-func _ramp_layer_checks() -> void:
-	var root := Node3D.new()
-	get_root().add_child(root)
+## A 430-unit way from (0, `y`), straight or bent on an 80-unit radius from 360.
+func _ramp_path(y: float, bent: bool) -> PackedVector2Array:
+	if not bent: return PackedVector2Array([Vector2(0, y), Vector2(430, y)])
+	var path := PackedVector2Array([Vector2(0, y)])
+	for i in 36:
+		var angle := i * 2.0 / 80.0
+		path.append(Vector2(360.0 + 80.0 * sin(angle), y + 80.0 - 80.0 * cos(angle)))
+	return path
+
+
+## A road and a rail dropping from a lake deck within 29 units, rebuilt into a
+## view, with forest dirt along `forest`. Returns the built layers.
+func _ramp_scene(root: Node3D, bent: bool, forest: PackedVector2Array) -> Dictionary:
 	var track = preload("res://scripts/track.gd").new()
 	var curve := Curve2D.new()
-	curve.add_point(Vector2(0, 300))
-	curve.add_point(Vector2(430, 300))
+	for p in _ramp_path(300, bent): curve.add_point(p)
 	track.use_curve(curve, false)
 	root.add_child(track)
 	var state := _RailBridgeState.new()
 	state.tracks.append(track)
-	state.road_paths = [PackedVector2Array([Vector2(0, 0), Vector2(430, 0)])]
+	state.road_paths = [_ramp_path(0, bent)]
 	state.road_bridges = [{"road": 0, "interval": Vector2(300, 400.94)}]
-	state.road_forest_active = [PackedVector2Array([Vector2(352, 0), Vector2(430, 0)])]
+	state.road_forest_active = [forest]
 	for y in [0.0, 300.0]:
 		state.lakes.append(PackedVector2Array([Vector2(320, y - 40), Vector2(380, y - 40), Vector2(380, y + 40), Vector2(320, y + 40)]))
 	var view = WorldView.new()
 	root.add_child(view)
 	view.textured_details = false
 	await view.rebuild(state)
-	var asphalt := _built_triangles(view.static_root, Color("858c88"))
-	var marks := _built_triangles(view.static_root, Color("e5e3ce"))
-	var forest := _built_triangles(view.static_root, Color("9b8461"))
-	var bed := _built_triangles(view.static_root, Color("c5bba0"))
-	var earth := _built_triangles(view.static_root, WorldView.Palette.ground("summer").lerp(WorldView.Palette.forest("summer"), 0.4))
-	_check(view.infrastructure.road_height(0, 400.94) > 1.1 and view.infrastructure.rail_height(track.get_instance_id(), 400.94) > 1.1
-		and view.infrastructure.road_height(0, 430.0) < 0.01, "The test road and rail drop from a lake deck within 29 units")
-	for layer in [["road", asphalt, 0.0, 0.009], ["rail", bed, 300.0, 0.015]]:
-		var clear := INF
-		var seen := 0
-		for i in 141:
-			for side in [-15.0, 0.0, 15.0]:
-				var at := Vector2(360.0 + i * 0.5, layer[2] + side)
-				var slope_top := _top_at(earth, at)
-				if slope_top == -INF: continue
-				seen += 1
-				clear = minf(clear, _top_at(layer[1], at) - slope_top)
-		_check(seen > 100 and clear > layer[3], "The %s embankment stays under its surface on a steep ramp (%.4f)" % [layer[0], clear])
-	var dashes := _layer_gap(marks, asphalt, -INF)
-	var ramp_dash := false
-	for v in marks: ramp_dash = ramp_dash or v.x / WorldView.SCALE > 405.0
-	_check(ramp_dash and dashes.x > 0.003 and dashes.x < 0.005 and dashes.y > 0.003 and dashes.y < 0.005, "The centre line lies on the asphalt along the ramp (%.4f..%.4f)" % [dashes.x, dashes.y])
-	# Lower down the bumps of the dirt road fade in.
-	var dirt := _layer_gap(forest, asphalt, 0.06)
-	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt along the ramp (%.4f..%.4f)" % [dirt.x, dirt.y])
+	var result := {"view": view, "track": track.get_instance_id()}
+	for layer in [["asphalt", Color("858c88")], ["marks", Color("e5e3ce")], ["forest", Color("9b8461")], ["bed", Color("c5bba0")],
+			["earth", WorldView.Palette.ground("summer").lerp(WorldView.Palette.forest("summer"), 0.4)]]:
+		result[layer[0]] = _built_triangles(view.static_root, layer[1])
+	return result
+
+
+## Embankment faces never look down, and none looks across its way towards the
+## middle (a steep ramp also tilts them along it).
+func _faces_out(earth: PackedVector3Array, paths: Array) -> bool:
+	var curves: Array[Curve2D] = []
+	for path in paths:
+		var curve := Curve2D.new()
+		for p in path: curve.add_point(p)
+		curves.append(curve)
+	for t in range(0, earth.size(), 3):
+		var normal := _wind_geo(earth[t], earth[t + 1], earth[t + 2])
+		if normal.length() < 1e-7: continue
+		normal = normal.normalized()
+		if normal.y < -0.001: return false
+		if normal.y > 0.9: continue
+		var centre := (earth[t] + earth[t + 1] + earth[t + 2]) / 3.0
+		var at := Vector2(centre.x, centre.z) / WorldView.SCALE
+		var away := Vector2(INF, INF)
+		for curve in curves:
+			var offset := at - curve.sample_baked(curve.get_closest_offset(at))
+			if offset.length() < away.length(): away = offset
+		if Vector2(normal.x, normal.z).dot(away.normalized()) < -0.25: return false
+	return true
+
+
+## Layers on a 29-unit ramp follow the planes of the surface under them, on a
+## straight way and on a bend.
+func _ramp_layer_checks() -> void:
+	for bent in [false, true]:
+		var label := "curved" if bent else "straight"
+		var root := Node3D.new()
+		get_root().add_child(root)
+		var forest := PackedVector2Array()
+		for p in _ramp_path(0, bent):
+			if p.x >= 352.0: forest.append(p)
+		if not bent: forest = PackedVector2Array([Vector2(352, 0), Vector2(430, 0)])
+		else: forest.insert(0, Vector2(352, 0))
+		var scene := await _ramp_scene(root, bent, forest)
+		var infra = scene.view.infrastructure
+		_check(infra.road_height(0, 400.94) > 1.1 and infra.rail_height(scene.track, 400.94) > 1.1
+			and infra.road_height(0, 430.0) < 0.01, "The %s test road and rail drop from a lake deck within 29 units" % label)
+		for layer in [["road", scene.asphalt, -0.009], ["rail", scene.bed, -0.015]]:
+			var buried := _layer_gap(scene.earth, layer[1], -INF)
+			_check(buried.x < INF and buried.y < layer[2], "The %s embankment stays under its surface on a %s ramp (%.4f)" % [layer[0], label, buried.y])
+		_check(not scene.earth.is_empty() and _faces_out(scene.earth, [_ramp_path(0, bent), _ramp_path(300, bent)]), "Embankment faces on a %s ramp look up and out" % label)
+		# Lower down the bumps of the dirt road fade in.
+		var dirt := _layer_gap(scene.forest, scene.asphalt, 0.06)
+		_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and (bent or dirt.y < 0.007), "A forest road lies on the asphalt along a %s ramp (%.4f..%.4f)" % [label, dirt.x, dirt.y])
+		if not bent:
+			var dashes := _layer_gap(scene.marks, scene.asphalt, -INF)
+			var ramp_dash := false
+			for v in scene.marks: ramp_dash = ramp_dash or v.x / WorldView.SCALE > 405.0
+			_check(ramp_dash and dashes.x > 0.003 and dashes.x < 0.005 and dashes.y > 0.003 and dashes.y < 0.005, "The centre line lies on the asphalt along the ramp (%.4f..%.4f)" % [dashes.x, dashes.y])
+		root.free()
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var oblique := await _ramp_scene(root, false, PackedVector2Array([Vector2(360, -18), Vector2(430, 18)]))
+	var crossing := _layer_gap(oblique.forest, oblique.asphalt, 0.06)
+	_check(crossing.x > 0.005 and crossing.x < 0.007 and crossing.y > 0.005 and crossing.y < 0.009, "An oblique forest road lies on the asphalt across its whole width (%.4f..%.4f)" % [crossing.x, crossing.y])
 	root.free()
+	_long_road_checks()
+
+
+## Far along a long road, offsets one 32-bit float apart neither repeat nor
+## divide by zero.
+func _long_road_checks() -> void:
+	var infra := Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2.ZERO)
+	curve.add_point(Vector2(40000, 0))
+	infra.road_curves.append(curve)
+	infra.road_spans = {0: [{"center": 39989.9985, "half": 0.0}]}
+	var offsets := infra.road_offsets(0, 10.0)
+	var rising := offsets.size() > 4000
+	for i in offsets.size() - 1: rising = rising and offsets[i + 1] > offsets[i]
+	_check(rising, "Offsets along a long road strictly rise")
+	var line := {"offsets": PackedFloat32Array([0, 10, 10, 20, 20]), "points": PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 0), Vector2(20, 0), Vector2(20, 0)]),
+		"heights": PackedFloat32Array([0, 1, 1, 2, 2])}
+	var finite := true
+	for at in [-1.0, 0.0, 10.0, 20.0, 21.0]: finite = finite and WorldView._on_polyline(line, at).is_finite()
+	_check(finite, "A repeated offset is read without dividing by zero")
 
 
 func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:

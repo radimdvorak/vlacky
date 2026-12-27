@@ -69,6 +69,7 @@ var _gate_meshes: Array = []
 # smooth ramps span tens of units, so interpolation matches them closely.
 const PROFILE_STEP := 2.0
 var _profiles: Dictionary = {}
+var _polylines: Dictionary = {}
 # Roads with a level crossing are evaluated exactly; a uniform cached profile
 # cannot represent the tight step at a deck edge.
 var _road_exact: Dictionary = {}
@@ -136,6 +137,7 @@ func clear_cache() -> void:
 	_configure_signature.clear()
 
 func configure(renderer, data, active_crossings: Array) -> void:
+	_polylines.clear()
 	var sig := _configure_key(data, active_crossings)
 	if not _configure_signature.is_empty() and sig == _configure_signature:
 		# Rail, road and water structures are unchanged; only the landscape or
@@ -781,15 +783,21 @@ func road_offsets(id: int, step: float) -> PackedFloat32Array:
 			result.append(at)
 			at += step
 	result.append(length)
-	return result
+	# Far along a long road, two offsets may become one 32-bit float.
+	var distinct := PackedFloat32Array()
+	for value in result:
+		if distinct.is_empty() or value > distinct[-1]: distinct.append(value)
+	return distinct
 
 
 ## How many equal steps a rail of `length` is sampled in.
 static func rail_steps(length: float) -> int:
 	return maxi(1, ceili(length / SURFACE_STEP))
 
-## A road as its asphalt is built: {"offsets", "points", "heights"}.
+## A road as its asphalt is built: {"offsets", "points", "heights"}. Built once
+## per rebuild.
 func road_polyline(id: int) -> Dictionary:
+	if _polylines.has(id): return _polylines[id]
 	var curve := road_curves[id]
 	var offsets := road_offsets(id, SURFACE_STEP)
 	var points := PackedVector2Array()
@@ -797,7 +805,8 @@ func road_polyline(id: int) -> Dictionary:
 	for at in offsets:
 		points.append(curve.sample_baked(at))
 		heights.append(road_height(id, at))
-	return {"offsets": offsets, "points": points, "heights": heights}
+	_polylines[id] = {"offsets": offsets, "points": points, "heights": heights}
+	return _polylines[id]
 
 func sample(id: int, offset: float) -> Transform2D:
 	var track = tracks[id]
@@ -1350,6 +1359,33 @@ func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array
 	return result
 
 
+## One shoulder line of an embankment, `reach` map units beside the samples:
+## (map x, map y, height) for each. The steps on both sides share the point, so
+## there are no cracks. Beside a bend it lies further back or ahead along a deck
+## than its sample, where a ramp has another height: it stays under both decks.
+func _bank_top(frames: Array[Transform2D], heights: PackedFloat32Array, closed: bool, reach: float) -> PackedVector3Array:
+	var count := heights.size()
+	var result := PackedVector3Array()
+	if count < 2: return result
+	for i in count:
+		var at := frames[i]
+		var aside := Vector2(-at.x.y, at.x.x).normalized() * reach
+		var drop := 0.0
+		var lowest := heights[i]
+		var around: Array[int] = []
+		if i > 0 or closed: around.append(i - 1 if i > 0 else count - 2)
+		if i < count - 1 or closed: around.append(i + 1 if i < count - 1 else 1)
+		for j in around:
+			var step := frames[j].origin - at.origin
+			var length := step.length_squared()
+			if length < 0.000001: continue
+			# The deck plane towards that neighbour, read where the point lies.
+			drop = minf(drop, (heights[j] - heights[i]) * aside.dot(step) / length)
+			lowest = minf(lowest, heights[j])
+		var p := at.origin + aside
+		result.append(Vector3(p.x, p.y, maxf(lowest, heights[i] + drop) - 0.01))
+	return result
+
 func _embankments() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -1359,34 +1395,20 @@ func _embankments() -> void:
 		# Each boundary height is shared by two neighbouring steps.
 		var heights := PackedFloat32Array()
 		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
-		var frame := func(i: int) -> Transform2D: return sample(track.id, track.length() * i / steps)
+		var frames: Array[Transform2D] = []
+		for i in steps + 1: frames.append(sample(track.id, track.length() * i / steps))
+		var frame := func(i: int) -> Transform2D: return frames[i]
 		var decks: Array[bool] = []
 		for i in steps:
 			decks.append(_under_deck(rail_spans.get(track.id, []), track.length() * (i + 0.5) / steps, track.length(), track.closed))
 		var left := _embankment_feet(frame, heights, decks, track.closed, -1, 22.0, 55.0)
 		var right := _embankment_feet(frame, heights, decks, track.closed, 1, 22.0, 55.0)
+		var left_top := _bank_top(frames, heights, track.closed, -22.0)
+		var right_top := _bank_top(frames, heights, track.closed, 22.0)
 		for i in steps:
-			var a: float = track.length() * i / steps
-			var b: float = track.length() * (i + 1) / steps
-			var ha: float = heights[i]
-			var hb: float = heights[i + 1]
-			if decks[i] or maxf(ha, hb) < 0.02: continue
-			var va: Transform2D = sample(track.id, a)
-			var vb: Transform2D = sample(track.id, b)
-			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 22 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))
-			for side in [-1, 1]:
-				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
-				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				var top_a: Vector3 = view.point(va.origin + aa * 22, ha - 0.01)
-				var top_b: Vector3 = view.point(vb.origin + ab * 22, hb - 0.01)
-				var feet := left if side < 0 else right
-				var bot_b: Vector3 = view.point(vb.origin + ab * feet[i + 1], -0.02)
-				var bot_a: Vector3 = view.point(va.origin + aa * feet[i], -0.02)
-				if side < 0:
-					_quad(surface, top_a, bot_a, bot_b, top_b)
-				else:
-					_quad(surface, top_a, top_b, bot_b, bot_a)
-				count += 1
+			if decks[i] or maxf(heights[i], heights[i + 1]) < 0.02: continue
+			_bank(surface, frames, i, left_top, right_top, left, right)
+			count += 2
 	for id in road_curves.size():
 		var curve := road_curves[id]
 		var closed := _road_closed(id)
@@ -1394,38 +1416,43 @@ func _embankments() -> void:
 		var line := road_polyline(id)
 		var offsets: PackedFloat32Array = line.offsets
 		var heights: PackedFloat32Array = line.heights
-		var frame := func(i: int) -> Transform2D: return curve.sample_baked_with_rotation(offsets[i])
+		var frames: Array[Transform2D] = []
+		for at in offsets: frames.append(curve.sample_baked_with_rotation(at))
+		var frame := func(i: int) -> Transform2D: return frames[i]
 		var decks: Array[bool] = []
 		for i in offsets.size() - 1:
 			decks.append(_under_deck(road_spans.get(id, []), (offsets[i] + offsets[i + 1]) * 0.5, length, closed))
 		var left := _embankment_feet(frame, heights, decks, closed, -1, 28.0, 45.0, id, offsets)
 		var right := _embankment_feet(frame, heights, decks, closed, 1, 28.0, 45.0, id, offsets)
+		var left_top := _bank_top(frames, heights, closed, -28.0)
+		var right_top := _bank_top(frames, heights, closed, 28.0)
 		for i in offsets.size() - 1:
-			var a: float = offsets[i]
-			var b: float = offsets[i + 1]
-			var ha: float = heights[i]
-			var hb: float = heights[i + 1]
-			if decks[i] or maxf(ha, hb) < 0.02: continue
-			var va := curve.sample_baked_with_rotation(a)
-			var vb := curve.sample_baked_with_rotation(b)
-			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 28 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))
-			for side in [-1, 1]:
-				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
-				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				var top_a: Vector3 = view.point(va.origin + aa * 28, ha - 0.01)
-				var top_b: Vector3 = view.point(vb.origin + ab * 28, hb - 0.01)
-				var feet := left if side < 0 else right
-				var bot_b: Vector3 = view.point(vb.origin + ab * feet[i + 1], -0.02)
-				var bot_a: Vector3 = view.point(va.origin + aa * feet[i], -0.02)
-				if side < 0:
-					_quad(surface, top_a, bot_a, bot_b, top_b)
-				else:
-					_quad(surface, top_a, top_b, bot_b, bot_a)
-				count += 1
+			if decks[i] or maxf(heights[i], heights[i + 1]) < 0.02: continue
+			_bank(surface, frames, i, left_top, right_top, left, right)
+			count += 2
 	if count > 0:
 		surface.generate_normals()
 		# A little darker and greener than the meadow, so slopes stand out from it.
 		view._surface(surface, view.Palette.ground(geometry.season).lerp(view.Palette.forest(geometry.season), 0.4))
+
+## One step of an embankment: its flat top and both slopes down to the feet.
+func _bank(surface: SurfaceTool, frames: Array[Transform2D], i: int, left_top: PackedVector3Array,
+		right_top: PackedVector3Array, left: PackedFloat32Array, right: PackedFloat32Array) -> void:
+	var tops: Array[Vector3] = []
+	for line in [left_top, right_top]:
+		for k in [i, i + 1]: tops.append(view.point(Vector2(line[k].x, line[k].y), line[k].z))
+	_quad(surface, tops[0], tops[1], tops[3], tops[2])
+	for side in [-1, 1]:
+		var feet := left if side < 0 else right
+		var bottom: Array[Vector3] = []
+		for k in [i, i + 1]:
+			var at := frames[k]
+			var aside: Vector2 = Vector2(-at.x.y, at.x.x).normalized() * side
+			bottom.append(view.point(at.origin + aside * feet[k], -0.02))
+		if side < 0:
+			_quad(surface, tops[0], bottom[0], bottom[1], tops[1])
+		else:
+			_quad(surface, tops[2], tops[3], bottom[1], bottom[0])
 
 func _quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	for vertex in [a, b, c, a, c, d]: surface.add_vertex(vertex)
