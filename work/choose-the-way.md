@@ -37,15 +37,17 @@ cruising speed, so a fast vehicle is asked earlier. During a turn the finished j
 first half, then the next one may appear, so short links between junctions still give notice.
 
 **Changing the mind.** Allowed until the turn starts or the vehicle can no longer stop before the line
-(`speed² / (2 · ACCEL) > distance`). A change discards a plan with another exit; the next substep plans again and passes
-all the usual gates.
+(`speed² / (2 · ACCEL) > distance`; a vehicle standing in place can always still change). When the exit of the junction
+right ahead really changes, the vehicle gives back what was granted for the old one: its plan, the junction reservation
+if it holds it itself (never another vehicle's), a side-road winner's protection and a patience trial. Right of way,
+lights and every gate are then judged again for the new turn. The time it has already given way or stood at a STOP stays.
 
 **When the wish ends:** the turn at its node finished (or a crossing forced another exit); the network was adopted again
 (edge and node ids are renumbered); the vehicle turned round, was picked up, parked, restored by Undo or taken over by
 Free Drive. `bind_car` drops any wish whose junction is no longer the one ahead.
 
 **Cost.** Vehicles without a wish pay one `is_empty()` test where an exit is drawn. `way_ahead` runs for the followed
-vehicle only, and its geometry is memoised by lane and `network.serial`.
+vehicle only, and its geometry is memoised by lane and `network.serial` (and forgotten when a bus terminal is removed).
 
 ## 3. Contract between traffic and view
 
@@ -55,9 +57,11 @@ vehicle only, and its geometry is memoised by lane and `network.serial`.
   `{"node": int, "from": int, "distance": float, "locked": bool, "chosen": int, "exits": [{"exit": int, "angle": float}, …]}`.
   `chosen` is an exit key or -1. `angle` is radians from the direction of travel, negative left, positive right, 0 straight
   on. `exits` run from left to right and always have two or more entries.
-- `choose_way(car, node, exit) -> bool`: false (and no change) unless the pair is on offer and not locked.
+- `choose_way(car, node, from, exit) -> bool`: false (and no change) unless the node, the approach `from` and the exit
+  are on offer and not locked. `from` keeps an arrow of one approach from choosing on another approach of the same node.
 
-`Main` facade for views: `vehicle_way(vehicle_id) -> Dictionary` and `request_vehicle_way(vehicle_id, node, exit) -> bool`.
+`Main` facade for views: `vehicle_way(vehicle_id) -> Dictionary` and
+`request_vehicle_way(vehicle_id, node, from, exit) -> bool`.
 Both answer empty/false for anything but a live AI road vehicle (not in Free Drive, not parked, on a road).
 
 ## 4. View

@@ -25,7 +25,7 @@ func _run() -> void:
 		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase,
-		_way_offers, _way_pass_through, _way_change_of_mind, _way_short_link, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_right_of_way, _way_lifecycle, _way_dense_grid
+		_way_offers, _way_pass_through, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
 	]
 	if "--way-only" in OS.get_cmdline_user_args(): scenarios = scenarios.slice(scenarios.find(_way_offers))
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
@@ -5631,6 +5631,16 @@ func _way_seed(car: Node2D, node: int, exit: int, same: bool) -> int:
 	return -1
 
 
+## Chooses `exit` of `node` on the approach the vehicle is being offered now.
+func _way_choose(car: Node2D, node: int, exit: int) -> bool:
+	return _world._traffic.choose_way(car, node, _world._traffic.way_ahead(car).get("from", -1), exit)
+
+
+## The same through the facade of Main.
+func _way_request(id: int, node: int, exit: int) -> bool:
+	return _world.request_vehicle_way(id, node, _world.vehicle_way(id).get("from", -1), exit)
+
+
 ## Steps the traffic until `done` answers true; false when it never does.
 func _way_until(seconds: float, done: Callable) -> bool:
 	for frame in roundi(seconds * 60):
@@ -5662,7 +5672,7 @@ func _way_offers() -> void:
 			if listed:
 				for i in expected.size(): listed = listed and absf(offer.exits[i].angle - expected[i]) < 0.06
 			var exit := _way_exit(offer, node, _way_dir(angles[arm]))
-			left_by = left_by and _world._traffic.choose_way(car, node, exit) and _world._traffic.way_ahead(car).chosen == exit
+			left_by = left_by and _way_choose(car, node, exit) and _world._traffic.way_ahead(car).chosen == exit
 			left_by = left_by and _way_until(20.0, func(): return _way_gone(car, WAY_CENTER, _way_dir(angles[arm]))) and car.way.is_empty()
 			_way_remove(car)
 		_check(listed, "Exits of a junction with arms at %s are offered from left to right at their real angles" % str(angles))
@@ -5687,7 +5697,7 @@ func _way_pass_through() -> void:
 	_check(shown and offer.node == node and offer.from != _way_lane(car) and offer.distance > 400.0 and offer.distance <= 480.0, "The offer looks through a joint with one way on (distance %.0f)" % offer.get("distance", -1.0))
 	var exit := _way_exit(offer, node, Vector2.DOWN)
 	car.choice = 1
-	_world._traffic.choose_way(car, node, exit)
+	_way_choose(car, node, exit)
 	var held := _way_until(20.0, func(): return car.turn.is_empty() and _way_lane(car) == offer.from)
 	_check(held and car.way.get("exit", -1) == exit and _way_until(20.0, func(): return _way_gone(car, fork, Vector2.DOWN)), "A wish survives the turn at the joint and decides the junction behind it")
 	# A dead-end stub too short for a truck offers it no way on, though a car may turn into it.
@@ -5715,26 +5725,54 @@ func _way_change_of_mind() -> void:
 	var left := _way_exit(offer, node, Vector2.UP)
 	var right := _way_exit(offer, node, Vector2.DOWN)
 	var id := car.get_instance_id()
-	var refused: bool = not _world._traffic.choose_way(car, node + 50, right) and not _world._traffic.choose_way(car, node, 987654) and car.way.is_empty()
-	refused = refused and not _world.request_vehicle_way(id + 1, node, right) and _world.vehicle_way(id + 1).is_empty()
+	var refused: bool = not _way_choose(car, node + 50, right) and not _way_choose(car, node, 987654) and car.way.is_empty()
+	refused = refused and not _world.request_vehicle_way(id + 1, node, offer.from, right) and _world.vehicle_way(id + 1).is_empty()
 	_check(refused, "A junction, exit or vehicle that is not on offer is refused without a change")
-	_check(_world.vehicle_way(id) == offer and _world.request_vehicle_way(id, node, right) and car.way == {"node": node, "from": _way_lane(car), "exit": right}, "The main facade offers the same choice and takes the wish")
+	_check(_world.vehicle_way(id) == offer and _way_request(id, node, right) and car.way == {"node": node, "from": _way_lane(car), "exit": right}, "The main facade offers the same choice and takes the wish")
 	offer.exits.clear()
 	_check(_world._traffic.way_ahead(car).exits.size() == 3, "A view may keep and change the returned offer")
-	var planned := _way_until(10.0, func(): return car.plan.get("node", -1) == node)
-	var owner = _world._traffic._owners.get(node)
+	var planned := _way_until(10.0, func(): return car.plan.get("node", -1) == node and _world._traffic._owners.get(node) == car)
 	planned = planned and car.plan.exit == right
-	var changed: bool = _world._traffic.choose_way(car, node, left) and car.plan.is_empty() and _world._traffic._owners.get(node) == owner
+	car.won_since = 1.0
+	car.priority_since = 2.0
+	var repeated: bool = _way_choose(car, node, right) and car.plan.get("exit", -1) == right and _world._traffic._owners.get(node) == car and car.won_since == 1.0
+	_check(planned and repeated, "Choosing the exit already planned keeps the plan and the reservation")
+	car.impatient = true
+	var changed: bool = _way_choose(car, node, left) and car.plan.is_empty() and not _world._traffic._owners.has(node)
+	_check(changed and car.won_since < 0.0 and car.priority_since == 2.0 and not car.impatient, "Changing the wish gives back what was granted for the old turn, but not the time spent giving way")
+	car.priority_since = -1.0
 	_world._traffic.step(1.0 / 60)
-	_check(planned and changed and car.plan.get("exit", -1) == left, "Changing the wish before the line drops the plan, keeps the reservation and plans the new exit")
+	_check(car.plan.get("exit", -1) == left, "The next substep plans the new exit")
 	var settled := _way_until(10.0, func(): return _world._traffic.way_ahead(car).get("locked", false))
 	var line_open: bool = car.turn.is_empty()
-	var kept: bool = not _world._traffic.choose_way(car, node, right) and car.way.exit == left
+	var kept: bool = not _way_choose(car, node, right) and car.way.exit == left
 	_check(settled and line_open and kept, "Once the vehicle can no longer stop before the line the choice is settled")
 	_way_until(10.0, func(): return not car.turn.is_empty())
 	offer = _world._traffic.way_ahead(car)
-	_check(offer.get("locked", false) and offer.chosen == left and offer.distance == 0.0 and not _world._traffic.choose_way(car, node, right) and car.turn.road >= 0, "During the first half of the turn the finished junction stays reported, settled")
+	_check(offer.get("locked", false) and offer.chosen == left and offer.distance == 0.0 and not _way_choose(car, node, right) and car.turn.road >= 0, "During the first half of the turn the finished junction stays reported, settled")
 	_check(_way_until(20.0, func(): return _way_gone(car, WAY_CENTER, Vector2.UP)) and car.way.is_empty(), "The vehicle leaves by the last wish and the wish ends with the turn")
+
+
+## An arrow shown on one approach must not choose once the vehicle reaches the same node by
+## another arm, as after a short loop.
+func _way_other_approach() -> void:
+	var node := await _way_junction([180, 270, 0, 90])
+	var car := _way_car("car", WAY_CENTER + Vector2(-200, 0), Vector2.RIGHT)
+	var id := car.get_instance_id()
+	var old: Dictionary = _world.vehicle_way(id)
+	car.rotation = Vector2.UP.angle()
+	var at: Dictionary = _world._traffic.nearest(WAY_CENTER + Vector2(0, 200), 30.0, car)
+	car.road = at.road
+	car.offset = at.offset
+	car.direction = at.direction
+	_world._traffic.bind_car(car)
+	car.pose()
+	var offer: Dictionary = _world.vehicle_way(id)
+	# North is on offer from both approaches, so only the approach can refuse it.
+	var north := _way_exit(offer, node, Vector2.UP)
+	var same: bool = offer.get("node", -1) == node and offer.from != old.from and north == _way_exit(old, node, Vector2.UP) and north >= 0
+	_check(same and not _world.request_vehicle_way(id, node, old.from, north) and car.way.is_empty(), "A choice made for another approach of the same junction is refused")
+	_check(_world.request_vehicle_way(id, node, offer.from, north) and car.way.from == offer.from, "The choice for the live approach is taken")
 
 
 func _way_short_link() -> void:
@@ -5745,14 +5783,39 @@ func _way_short_link() -> void:
 	var first := _way_node(WAY_CENTER)
 	var next := _way_node(second)
 	var car := _way_car("car", WAY_CENTER + Vector2(-300, 0), Vector2.RIGHT)
-	_world._traffic.choose_way(car, first, _way_exit(_world._traffic.way_ahead(car), first, Vector2.RIGHT))
+	_way_choose(car, first, _way_exit(_world._traffic.way_ahead(car), first, Vector2.RIGHT))
 	var offered := _way_until(15.0, func(): return not car.turn.is_empty() and _world._traffic.way_ahead(car).get("node", -1) == next)
 	var offer: Dictionary = _world._traffic.way_ahead(car)
 	var exit := _way_exit(offer, next, Vector2.DOWN)
 	car.choice = _way_seed(car, next, exit, false) if offered else car.choice
-	var taken: bool = offered and _world._traffic.choose_way(car, next, exit)
+	var taken: bool = offered and _way_choose(car, next, exit)
 	_check(taken and not car.turn.is_empty(), "The next junction is offered in the second half of a turn")
 	_check(_way_until(20.0, func(): return car.turn.is_empty()) and car.way.get("node", -1) == next and _way_until(20.0, func(): return _way_gone(car, second, Vector2.DOWN)), "A wish made during a turn survives its end and decides the next junction")
+
+
+## A bus terminal keeps a stub too short for a truck on offer; removing it leaves the roads
+## as they are, so the offer must be forgotten without them changing.
+func _way_terminal_removed() -> void:
+	var road := PackedVector2Array([Vector2(40, 400), Vector2(700, 400)])
+	await _way_roads([road])
+	_tool(Action.BUS_TERMINAL)
+	_stroke([Vector2(700, 400)])
+	var terminal = _world._features[0] if _world._features.size() == 1 else null
+	# A road drawn so near the end that only the terminal makes the stub a way to go.
+	_world._roads.replace([road, PackedVector2Array([Vector2(640, 100), Vector2(640, 700)])])
+	_world._traffic.adopt_network()
+	var node := _way_node(Vector2(640, 400))
+	var car := _way_car("truck", Vector2(400, 400), Vector2.RIGHT)
+	var offer: Dictionary = _world._traffic.way_ahead(car)
+	var stub := _way_exit(offer, node, Vector2.RIGHT)
+	var before: bool = terminal != null and offer.get("exits", []).size() == 3 and stub >= 0 and _way_choose(car, node, stub)
+	var serial: int = _world._roads.network.serial
+	if terminal != null:
+		_world._begin_feature(terminal.position, terminal)
+		_world._remove_carried()
+	offer = _world._traffic.way_ahead(car)
+	_check(before and terminal not in _world._features and _world._roads.network.serial == serial, "A terminal is removed without a new road network")
+	_check(offer.get("exits", []).size() == 2 and offer.chosen == -1 and car.way.is_empty(), "The stub it kept on offer is gone with it, and so is the wish for it")
 
 
 func _way_red_light() -> void:
@@ -5776,13 +5839,14 @@ func _way_red_light() -> void:
 	var direction := from.rotated(PI * 0.5)
 	var exit := _way_exit(offer, node, direction)
 	car.choice = _way_seed(car, node, exit, false)
-	var accepted: bool = not offer.get("locked", true) and _world._traffic.choose_way(car, node, exit)
+	var accepted: bool = not offer.get("locked", true) and _way_choose(car, node, exit)
 	_check(placed and waits and red and accepted and car.turn.is_empty(), "A vehicle standing at a red light still takes a wish")
-	var green := [false]
+	# The aspect in the step the turn starts: a standing vehicle may not start on yellow.
+	var aspect := [-1]
 	var left := _way_until(40.0, func():
-		if not car.turn.is_empty() and car.turn_node == node and car.turn.distance < 2.0: green[0] = green[0] or _world._traffic.signal_aspect(node, arm) != TrafficLights.ASPECT_RED
+		if aspect[0] < 0 and not car.turn.is_empty(): aspect[0] = _world._traffic.signal_aspect(node, arm)
 		return _way_gone(car, WAY_CENTER, direction))
-	_check(left and green[0], "It waits for its light and then leaves by the wished exit")
+	_check(left and aspect[0] == TrafficLights.ASPECT_GREEN, "It starts its turn on green and leaves by the wished exit (aspect %d)" % aspect[0])
 
 
 func _way_blocked_exit() -> void:
@@ -5795,7 +5859,7 @@ func _way_blocked_exit() -> void:
 		var exit := _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
 		# Without a wish the vehicle draws the blocked exit; with one it draws another.
 		car.choice = _way_seed(car, node, exit, not wished)
-		if wished: _world._traffic.choose_way(car, node, exit)
+		if wished: _way_choose(car, node, exit)
 		if not wished:
 			results.append(_way_until(25.0, func(): return car.position.y < WAY_CENTER.y - 100.0 or car.position.x > WAY_CENTER.x + 100.0))
 			continue
@@ -5809,42 +5873,40 @@ func _way_blocked_exit() -> void:
 
 
 func _way_level_crossing() -> void:
-	# Standing on the rails just before the junction, any clear exit will do.
-	var planned: Array = []
-	for rails in [false, true]:
-		await _fresh()
-		_world._traffic.set_process(false)
-		if rails:
-			var track := Main.Track.new()
-			track.add_point(WAY_CENTER + Vector2(-52, -300))
-			track.add_point(WAY_CENTER + Vector2(-52, 300))
-			track.finalize()
-			_world._track_layer.add_child(track)
-			_world._tracks.append(track)
-			_world._network.refresh()
-		_world._roads.replace([180, 270, 0, 90].map(func(angle): return PackedVector2Array([WAY_CENTER, WAY_CENTER + _way_dir(angle) * 600.0])))
-		_world._traffic.adopt_network()
-		var node := _way_node(WAY_CENTER)
-		var blocker := _way_car("car", WAY_CENTER + Vector2(0, 52), Vector2.DOWN)
-		blocker.stopped = true
-		var car := _way_car("car", WAY_CENTER + Vector2(-200, 0), Vector2.RIGHT)
-		var exit := _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
-		_world._traffic.choose_way(car, node, exit)
-		var line: float = _world._roads.network.edges[car.edge].length - _world._traffic._trim(car.edge, node)
-		car.progress = line - 8.0
-		car.pose()
-		car.waiting = true
-		car.wait_seconds = 5.0
-		_world._traffic._owners[node] = car
-		var on_rails: bool = _world._traffic.on_crossing(car)
-		_world._traffic._free_exit(car)
-		planned.append([on_rails, car.plan.get("exit", -1), exit])
-		if rails:
-			var left := _way_until(20.0, func(): return car.turn.is_empty() and car.position.distance_to(WAY_CENTER) > 120.0 and car.position.x > WAY_CENTER.x - 30.0)
-			_check(left and car.way.is_empty(), "The exit forced by the rails ends the wish")
-	_check(not planned[0][0] and planned[0][1] == -1, "Off the rails a retry tries only the wished exit")
-	_check(planned[1][0] and planned[1][1] >= 0 and planned[1][1] != planned[1][2], "A vehicle standing on a level crossing may leave by another exit than the wished one")
-	# A closed crossing just behind the junction holds the wished exit like any other.
+	# Standing on the rails just before the junction with the wished exit blocked, a vehicle
+	# holding a train leaves by any clear exit instead.
+	await _fresh()
+	_world._traffic.set_process(false)
+	var train := _crossing_test_train(WAY_CENTER + Vector2(-52, -300), WAY_CENTER + Vector2(-52, 300))
+	train.park_at(20.0)
+	_world._roads.replace([180, 270, 0, 90].map(func(angle): return PackedVector2Array([WAY_CENTER, WAY_CENTER + _way_dir(angle) * 600.0])))
+	_world._traffic.adopt_network()
+	var gate = _world._roads.crossings[0].feature
+	gate.set_process(false)
+	var node := _way_node(WAY_CENTER)
+	var blocker := _way_car("car", WAY_CENTER + Vector2(0, 52), Vector2.DOWN)
+	blocker.stopped = true
+	var car := _way_car("car", WAY_CENTER + Vector2(-200, 0), Vector2.RIGHT)
+	var exit := _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
+	var accepted := _way_choose(car, node, exit)
+	car.progress = _world._roads.network.edges[car.edge].length - _world._traffic._trim(car.edge, node) - 8.0
+	car.pose()
+	train.park_at(180.0)
+	train.set_stopped(false)
+	var held: bool = accepted and _world._traffic.on_crossing(car) and _world._traffic.train_crossing_limit(train) == 0
+	var safe := true
+	var aside := false
+	for frame in 20 * 60:
+		train._process(1.0 / 60)
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+		safe = safe and _world._traffic._crossing_body_clear(car.position, car.rotation, train, car)
+		# Out by the north or the east arm, never past the vehicle standing in the south one.
+		aside = aside or (car.turn.is_empty() and (car.position.y < WAY_CENTER.y - 100.0 or car.position.x > WAY_CENTER.x + 100.0))
+	_check(held and aside and car.way.is_empty(), "A vehicle holding a train on a level crossing leaves by another exit than the blocked wished one, which ends the wish")
+	_check(safe and train.cars[0].position.y > WAY_CENTER.y + 60.0, "The held train then passes without touching it")
+## A closed crossing just behind the junction holds the wished exit like any other.
+func _way_closed_crossing() -> void:
 	await _fresh()
 	_world._traffic.set_process(false)
 	var train := _crossing_test_train(WAY_CENTER + Vector2(-300, 78), WAY_CENTER + Vector2(300, 78))
@@ -5859,7 +5921,7 @@ func _way_level_crossing() -> void:
 	var car := _way_car("car", WAY_CENTER + Vector2(-200, 0), Vector2.RIGHT)
 	var exit := _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
 	car.choice = _way_seed(car, node, exit, false)
-	_world._traffic.choose_way(car, node, exit)
+	_way_choose(car, node, exit)
 	for frame in 12 * 60: _world._traffic.step(1.0 / 60)
 	var waits: bool = car.turn.is_empty() and car.position.x < WAY_CENTER.x - 20.0 and car.way.get("exit", -1) == exit
 	train.park_at(60.0)
@@ -5867,6 +5929,49 @@ func _way_level_crossing() -> void:
 		gate._process(1.0 / 60)
 		return car.turn.is_empty() and car.position.y > WAY_CENTER.y + 200.0)
 	_check(waits and left, "A closed crossing right behind the wished exit is waited for (%s, %s)" % [str(waits), str(left)])
+
+
+## A turn already started toward the wished exit holds a train and is backed out of: the
+## wish stays, can be changed again, and decides the second attempt.
+func _way_crossing_retreat() -> void:
+	await _fresh()
+	_world._traffic.set_process(false)
+	var train := _crossing_test_train(Vector2(640, 100), Vector2(640, 660))
+	train.park_at(60.0)
+	_world._roads.replace([PackedVector2Array([Vector2(340, 400), Vector2(920, 400)]), PackedVector2Array([Vector2(630, 400), Vector2(630, 170)])])
+	_world._traffic.adopt_network()
+	var gate = _world._roads.crossings[0].feature
+	gate.set_process(false)
+	var node := _way_node(Vector2(630, 400))
+	var bus := _way_car("bus", Vector2(460, 400), Vector2.RIGHT)
+	var north := _way_exit(_world._traffic.way_ahead(bus), node, Vector2.UP)
+	bus.choice = _way_seed(bus, node, north, false)
+	var accepted := _way_choose(bus, node, north)
+	for frame in 10 * 60:
+		if not bus.turn.is_empty() and bus.turn.distance >= 10.0: break
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+	var started: bool = accepted and not bus.turn.is_empty() and _world._traffic.on_crossing(bus)
+	train.park_at(275.0)
+	train.set_stopped(false)
+	var held: bool = _world._traffic.train_crossing_limit(train) == 0
+	var retreated := false
+	var unwound := {}
+	var safe := true
+	var gone := false
+	for frame in 20 * 60:
+		var previous := bus.position
+		train._process(1.0 / 60)
+		gate._process(1.0 / 60)
+		_world._traffic.step(1.0 / 60)
+		safe = safe and _world._traffic._crossing_body_clear(bus.position, bus.rotation, train, bus) and previous.distance_to(bus.position) < 2.0
+		retreated = retreated or bus.crossing_retreat
+		if retreated and unwound.is_empty() and bus.turn.is_empty():
+			unwound = _world._traffic.way_ahead(bus)
+		gone = bus.turn.is_empty() and bus.position.y < 340.0
+		if gone: break
+	_check(started and held and retreated and unwound.get("chosen", -1) == north and not unwound.get("locked", true), "Backing out of a started turn keeps the wish, open to change again (%s, %s, %s, %s)" % [started, held, retreated, unwound.get("chosen", -1)])
+	_check(safe and gone and bus.way.is_empty() and train.cars[0].position.y > 470.0, "After the train the vehicle takes the wished exit, which ends the wish")
 
 
 func _way_right_of_way() -> void:
@@ -5877,10 +5982,10 @@ func _way_right_of_way() -> void:
 	var left := _way_exit(offer, node, Vector2.UP)
 	var straight := _way_exit(offer, node, Vector2.RIGHT)
 	car.choice = _way_seed(car, node, straight, true)
-	_world._traffic.choose_way(oncoming, node, _way_exit(_world._traffic.way_ahead(oncoming), node, Vector2.LEFT))
+	_way_choose(oncoming, node, _way_exit(_world._traffic.way_ahead(oncoming), node, Vector2.LEFT))
 	var arms: Dictionary = _world._traffic._arms(node)
 	var drawn: Array = [_world._traffic._turn_side(car, node, arms), _world._traffic._right_of_way(car, node)]
-	_world._traffic.choose_way(car, node, left)
+	_way_choose(car, node, left)
 	var wished: Array = [_world._traffic._turn_side(car, node, arms), _world._traffic._right_of_way(car, node)]
 	_check(drawn == [0, 0] and wished == [-1, 1], "Right of way and the blinker see the wished turn before any plan exists (%s, %s)" % [str(drawn), str(wished)])
 	var started: Array = []
@@ -5893,12 +5998,50 @@ func _way_right_of_way() -> void:
 	_check(started == [oncoming, car] and blinked[0], "A vehicle wished to turn left gives way to the oncoming one and signals left")
 
 
+## A vehicle holding the junction to go straight is turned left while an oncoming one waits:
+## the old reservation must not carry it across the oncoming vehicle's path.
+func _way_oncoming(lights: bool) -> void:
+	var node := await _way_junction([180, 270, 0, 90])
+	var from := Vector2.LEFT
+	if lights:
+		_world._roads.apply_traffic_light(node)
+		_world._traffic.step(1.0 / 60)
+		var info: Dictionary = _world._roads.signal_nodes[node]
+		for direction in [Vector2.LEFT, Vector2.UP]:
+			var probe := _way_car("car", WAY_CENTER + direction * 90.0, -direction)
+			if _world._traffic.signal_aspect(node, info.lane_to_arm[_way_lane(probe)]) == TrafficLights.ASPECT_GREEN: from = direction
+			_way_remove(probe)
+	var car := _way_car("car", WAY_CENTER + from * 60.0, -from)
+	var oncoming := _way_car("car", WAY_CENTER - from * 100.0, from)
+	car.speed_scale = 0.5
+	oncoming.speed_scale = 0.5
+	var offer: Dictionary = _world._traffic.way_ahead(car)
+	var left := _way_exit(offer, node, (-from).rotated(-PI * 0.5))
+	var straight := _way_exit(offer, node, -from)
+	car.choice = _way_seed(car, node, straight, true)
+	_way_choose(oncoming, node, _way_exit(_world._traffic.way_ahead(oncoming), node, from))
+	var held := _way_until(5.0, func(): return _world._traffic._owners.get(node) == car and car.plan.get("node", -1) == node and oncoming.junction_held and not _world._traffic.way_ahead(car).get("locked", true))
+	var released: bool = held and _way_choose(car, node, left) and _world._traffic._owners.get(node) != car
+	# The oncoming vehicle's own reservation is never touched.
+	var taken := _way_until(2.0, func(): return _world._traffic._owners.get(node) == oncoming)
+	var untouched: bool = taken and _way_choose(car, node, straight) and _way_choose(car, node, left) and _world._traffic._owners.get(node) == oncoming
+	var started: Array = []
+	_way_until(30.0, func():
+		for vehicle in [car, oncoming]:
+			if not vehicle.turn.is_empty() and vehicle not in started: started.append(vehicle)
+		return started.size() == 2)
+	var order: Array = started.map(func(vehicle): return "car" if vehicle == car else "oncoming")
+	var where := "on green" if lights else "without lights"
+	_check(released and untouched, "A changed exit gives back the vehicle's own reservation and no other %s (%s, %s, %s)" % [where, held, released, untouched])
+	_check(order == ["oncoming", "car"], "A vehicle turned left at the line waits for the oncoming one %s (%s)" % [where, str(order)])
+
+
 func _way_lifecycle() -> void:
 	var node := await _way_junction([180, 270, 0, 90])
 	var car := _way_car("car", WAY_CENTER + Vector2(-300, 0), Vector2.RIGHT)
 	var id := car.get_instance_id()
 	var exit := _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
-	var wish := func() -> bool: return _world.request_vehicle_way(id, node, exit)
+	var wish := func() -> bool: return _way_request(id, node, exit)
 	var accepted: bool = wish.call()
 	var motion: Dictionary = car.capture_motion()
 	_check(accepted and not motion.has("way") and not JSON.stringify(Main.WorldStore.capture(_world)).contains("\"way\""), "A wish is neither part of the vehicle's state nor saved")
@@ -5950,12 +6093,12 @@ func _way_lifecycle() -> void:
 	car.stopped = false
 	node = _way_node(WAY_CENTER)
 	exit = _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
-	accepted = _world.request_vehicle_way(id, node, exit)
+	accepted = _way_request(id, node, exit)
 	_world._traffic.remap_geometry(_world._roads.paths.duplicate())
 	_check(accepted and car.way.is_empty(), "Remapped roads drop the wish")
 	node = _way_node(WAY_CENTER)
 	exit = _way_exit(_world._traffic.way_ahead(car), node, Vector2.DOWN)
-	accepted = _world.request_vehicle_way(id, node, exit)
+	accepted = _way_request(id, node, exit)
 	car.parked_lot = _world
 	var parked: bool = _world.vehicle_way(id).is_empty()
 	car.parked_lot = null
@@ -5990,7 +6133,7 @@ func _way_dense_grid() -> void:
 				for car in _world._cars:
 					var offer: Dictionary = _world._traffic.way_ahead(car)
 					if offer.is_empty() or offer.locked or (offer.chosen >= 0 and dice.randf() > 0.05): continue
-					_world._traffic.choose_way(car, offer.node, offer.exits[dice.randi_range(0, offer.exits.size() - 1)].exit)
+					_way_choose(car, offer.node, offer.exits[dice.randi_range(0, offer.exits.size() - 1)].exit)
 			_world._traffic.step(1.0 / 60)
 			for car in _world._cars:
 				if car.turn.is_empty(): turning.erase(car)

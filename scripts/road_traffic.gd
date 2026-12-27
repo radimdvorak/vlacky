@@ -3428,17 +3428,37 @@ func way_ahead(car: Node2D) -> Dictionary:
 
 
 ## Notes the child's wish for an exit on offer (see way_ahead); false, changing nothing,
-## for any other junction or exit, or once it is settled.
-func choose_way(car: Node2D, node: int, exit: int) -> bool:
+## for any other junction, approach or exit, or once it is settled. `from` tells apart two
+## approaches to one node.
+func choose_way(car: Node2D, node: int, from: int, exit: int) -> bool:
 	var offer := way_ahead(car)
-	if offer.is_empty() or offer.locked or offer.node != node: return false
+	if offer.is_empty() or offer.locked or offer.node != node or offer.from != from: return false
 	if not offer.exits.any(func(entry): return entry.exit == exit): return false
-	car.way = {"node": node, "from": offer.from, "exit": exit}
-	# A plan with another exit is dropped: the next substep plans again and passes every
-	# gate. The junction reservation stays with whoever holds it.
-	if car.turn.is_empty() and offer.from == car.edge * 2 + (1 if car.direction > 0 else 0) and car.plan.get("node", -1) == node and car.plan.exit != exit:
-		car.plan = {}
+	# Whether the vehicle was about to take another exit of the junction right ahead.
+	var changed := false
+	if car.turn.is_empty() and from == car.edge * 2 + (1 if car.direction > 0 else 0):
+		var arm := _exit_arm(car, node)
+		changed = arm < 0 or _arms(node).keys[arm] != exit
+	car.way = {"node": node, "from": from, "exit": exit}
+	if changed: _revoke_turn(car, node)
 	return true
+
+
+## Takes back what was granted for the exit the vehicle no longer takes: its plan, the
+## reservation of the junction if this vehicle holds it (another's is left alone), a side
+## road winner's protection and a patience trial, which passes claims and right of way. The
+## next substep judges the new turn afresh. How long it has given way or stood at a STOP
+## is about waiting, not about the exit, and stays.
+func _revoke_turn(car: Node2D, node: int) -> void:
+	car.plan = {}
+	if _owners.get(node) == car: _owners.erase(node)
+	car.won_since = -1.0
+	if car.trying or car.impatient: _end_patience(car)
+
+
+## Forgets the offered exits: removing a bus terminal changes them without a new network.
+func forget_offers() -> void:
+	_way_cache.clear()
 
 
 ## The port among `exits` of `node` that the wish names for the vehicle's lane, or {} when

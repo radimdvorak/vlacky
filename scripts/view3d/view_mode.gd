@@ -1635,7 +1635,7 @@ func _query_vehicle_way(vehicle_id: int) -> Dictionary:
 func _request_vehicle_way(vehicle_id: int, node: int, exit_key: int) -> bool:
 	if way_request_provider.is_valid():
 		return bool(way_request_provider.call(vehicle_id, node, exit_key))
-	return world.request_vehicle_way(vehicle_id, node, exit_key)
+	return world.request_vehicle_way(vehicle_id, node, int(_way_arrows.offer.get("from", -1)), exit_key)
 
 
 ## Arrows show only in the cab/chase view on a followed road vehicle:
