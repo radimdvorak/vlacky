@@ -3,12 +3,12 @@ extends Control
 ## toy-like arrow per exit of the junction ahead of the followed road
 ## vehicle, shown in the 3D cab/chase view. The view owns polling and
 ## layout inputs; this control only consumes one offer dictionary
-## (`node/from/distance/locked/chosen/exits[{exit,angle}]`), draws the
-## plates and claims its own pointer exactly like the manual HUD
+## (`node/from/distance/seconds/locked/chosen/intended/exits[{exit,angle}]`),
+## draws the plates and claims its own pointer exactly like the manual HUD
 ## buttons (touch-to-mouse emulation is off, so a GUI Button would never
 ## fire on touch). Nothing redraws per frame: plates repaint only when
-## offer, choice, theme or plate size change, and the fade/scale
-## animation moves transform and modulate only.
+## offer, choice, theme or plate size change, and the fade, scale and
+## breathing animations move transform and modulate only.
 signal chosen(node: int, from_key: int, exit_key: int)
 ## The fan layout (chosen by the user on 2026-12-27): one gentle arc
 ## under the toolbar. All exits are always shown, however many a
@@ -26,7 +26,20 @@ var appear := 0.0
 ## Plate repaints requested by this control (tests/diagnostics: an
 ## unchanged offer must not repaint).
 var redraw_requests := 0
+## Timing, together here for tuning (seconds).
 const FADE_SECONDS := 0.3
+## One breath of the arrow the vehicle means to take: two blinker periods.
+const BREATH_SECONDS := 1.6
+## Between a passed junction and the next one nothing shows this long...
+const GAP_SECONDS := 0.8
+## ...unless the vehicle is already this near to the next one.
+const GAP_CUT_SECONDS := 2.5
+## The warm glow around that arrow (its opacity): the two ends of a breath, the steady
+## glow once the offer is locked, and how fast it comes, goes and follows the breath (per second).
+const GLOW_LOW := 0.2
+const GLOW_HIGH := 0.8
+const GLOW_STEADY := 0.65
+const GLOW_RATE := 3.0
 ## Touch target size in logical units before fitting: 112 on a
 ## tablet (the sky above the road is empty room), shrinking on a
 ## narrow phone but never below 64.
@@ -46,6 +59,15 @@ var _node := 0
 var _from := 0
 var _locked := false
 var _chosen_exit := -1
+## Exit key the vehicle will take as things stand, or -1.
+var _intended := -1
+## Plate that glows (the intended one while nothing is chosen), or -1.
+var _glow_index := -1
+## True while a glow breathes or is still coming or going; else `_breathe` does nothing.
+var _glow_pending := false
+var _breath := 0.0
+## How long nothing has shown since the last arrows faded out (up to GAP_SECONDS).
+var _blank := 0.0
 var _target_appear := 0.0
 var _viewport_size := Vector2.ZERO
 var _ui_scale := 1.0
@@ -53,6 +75,8 @@ var _hud_bottom_top := 0.0
 var _blocked: Array = []
 var _plate_size := TARGET_SIZE
 var _centres: Array = []
+## Theme the plates are drawn in: set only when an offer is applied to them, so an empty or
+## held poll in another theme cannot leave them in the old colours.
 var dark := false
 ## Node, incoming lane and exit key remembered at press time: a
 ## press survives distance/chosen changes at its junction, but is
@@ -75,6 +99,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_animate(delta)
+	_breathe(delta)
 
 
 ## Feeds one offer and the theme. An identical offer (same node, exits,
@@ -82,10 +107,11 @@ func _process(delta: float) -> void:
 ## fades the last plates out (not hittable, emitting nothing) and
 ## drops any pressed pointer. A new junction identity (other node or
 ## other exit keys) never morphs the old plates: it starts from a
-## fresh fade-in even when it replaces the old offer directly.
+## fresh fade-in even when it replaces the old offer directly. After
+## another junction's arrows, the next one first waits out a quiet gap
+## (GAP_SECONDS), unless its `seconds` leave no time for that.
 func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 	if new_offer.is_empty() or not new_offer.has("exits"):
-		dark = dark_theme
 		_clear_offer()
 		return
 	var exits: Array = []
@@ -93,7 +119,6 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		if entry is Dictionary and entry.has("exit") and entry.has("angle"):
 			exits.append(entry)
 	if exits.size() < 2:
-		dark = dark_theme
 		_clear_offer()
 		return
 	exits = exits.duplicate()
@@ -104,15 +129,27 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 	var locked := bool(new_offer.get("locked", false))
 	var node := int(new_offer.get("node", 0))
 	var from_key := int(new_offer.get("from", 0))
+	var intended := int(new_offer.get("intended", -1))
+	# The arrows of the junction passed fade out and nothing shows for a moment, so the
+	# next one reads as a new offer. `_exits` is empty when following starts and after
+	# `hide_now`, and the same junction resumes: neither waits.
+	if not _exits.is_empty() and (node != _node or from_key != _from) and _blank < GAP_SECONDS and float(new_offer.get("seconds", 0.0)) > GAP_CUT_SECONDS:
+		if _target_appear > 0.0:
+			_clear_offer()
+		return
 	var raw_angles: Array = []
 	for entry in exits:
 		raw_angles.append(float(entry["angle"]))
 	var angles := spread_angles(raw_angles)
-	if _same_offer(node, from_key, locked, chosen, exits, angles, dark_theme):
+	if _same_offer(node, from_key, locked, chosen, intended, exits, angles, dark_theme):
 		if _target_appear < 1.0:
 			_anim_pending = true
 		_target_appear = 1.0
+		_blank = 0.0
 		visible = true
+		# Back after a fade-out or a gap: the offer is on again.
+		if offer.is_empty():
+			offer = new_offer.duplicate(true)
 		return
 	var identity_changed := _exits.is_empty() or node != _node or from_key != _from or not _same_exit_keys(exits)
 	dark = dark_theme
@@ -121,8 +158,14 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 	_from = from_key
 	_locked = locked
 	_chosen_exit = chosen
+	_intended = intended
 	_exits = exits
 	_display_angles = angles
+	_glow_index = -1
+	for i in exits.size():
+		if chosen == -1 and int(exits[i]["exit"]) == intended:
+			_glow_index = i
+	_glow_pending = true
 	# A press held across an offer change survives only the same
 	# junction (node and incoming lane) and exit (distance/chosen
 	# may move); otherwise it is dropped but its pointer stays
@@ -132,7 +175,9 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		pressed_index = -1
 	if identity_changed:
 		appear = 0.0
+		_reset_glow()
 	_target_appear = 1.0
+	_blank = 0.0
 	visible = true
 	_anim_pending = true
 	_fit_plate_size()
@@ -164,13 +209,24 @@ func hide_now() -> void:
 	_exits = []
 	_display_angles = []
 	_chosen_exit = -1
+	_intended = -1
+	_glow_index = -1
+	_glow_pending = false
 	_locked = false
 	_target_appear = 0.0
 	appear = 0.0
+	_blank = 0.0
 	_anim_pending = false
+	_reset_glow()
 	for plate in _plates:
 		plate.visible = false
 	hide()
+
+
+## Whether a junction's arrows were shown and not dropped by `hide_now` (they may have
+## faded out since): the next junction then waits out the gap.
+func remembers_junction() -> bool:
+	return not _exits.is_empty()
 
 
 func cancel_pointer() -> void:
@@ -334,8 +390,8 @@ func layout(size: Vector2, ui_scale: float, hud_bottom_top: float, blocked: Arra
 		_sync_plates()
 
 
-func _same_offer(node: int, from_key: int, locked: bool, chosen: int, exits: Array, angles: Array, dark_theme: bool) -> bool:
-	if _exits.is_empty() or node != _node or from_key != _from or locked != _locked or chosen != _chosen_exit or exits.size() != _exits.size() or dark_theme != dark:
+func _same_offer(node: int, from_key: int, locked: bool, chosen: int, intended: int, exits: Array, angles: Array, dark_theme: bool) -> bool:
+	if _exits.is_empty() or node != _node or from_key != _from or locked != _locked or chosen != _chosen_exit or intended != _intended or exits.size() != _exits.size() or dark_theme != dark:
 		return false
 	for i in exits.size():
 		if int(exits[i]["exit"]) != int(_exits[i]["exit"]) or not is_equal_approx(float(exits[i]["angle"]), float(_exits[i]["angle"])):
@@ -365,6 +421,12 @@ func _ensure_plates(count: int) -> void:
 		# would otherwise keep the default layer 1 and vanish.
 		plate.visibility_layer = 2
 		add_child(plate)
+		var halo := Halo.new()
+		halo.visibility_layer = 2
+		halo.show_behind_parent = true
+		halo.modulate.a = 0.0
+		plate.halo = halo
+		plate.add_child(halo)
 		_plates.append(plate)
 
 
@@ -381,7 +443,8 @@ func _sync_plates() -> void:
 		# transparency: translucent plates let the stem, head and
 		# shadow primitives show through each other (a dark dot at
 		# the arrow foot where the round cap overlapped the stem).
-		var stepped_back := not is_chosen_plate and (_locked or _chosen_exit != -1)
+		# A locked offer with nothing chosen keeps the arrow the vehicle takes forward.
+		var stepped_back := not is_chosen_plate and i != _glow_index and (_locked or _chosen_exit != -1)
 		var sig := "%d|%s|%s|%s|%.4f|%.1f|%s" % [int(_exits[i]["exit"]), str(is_chosen_plate), str(_locked), str(dark), float(_display_angles[i]), _plate_size, str(stepped_back)]
 		if plate.state_sig != sig:
 			plate.state_sig = sig
@@ -396,6 +459,12 @@ func _sync_plates() -> void:
 			plate.position = _centres[i] - Vector2.ONE * _plate_size * 0.5
 			plate.size = Vector2.ONE * _plate_size
 			plate.pivot_offset = Vector2.ONE * _plate_size * 0.5
+			var halo = plate.halo
+			halo.position = plate.pivot_offset
+			if halo.drawn_size != _plate_size or halo.dark != dark:
+				halo.drawn_size = _plate_size
+				halo.dark = dark
+				halo.queue_redraw()
 
 
 ## Plates that fit one row at the minimum size (the layout wraps
@@ -523,6 +592,35 @@ func _avoid_blocked() -> void:
 			_centres[i].y = clampf(_centres[i].y, minf(min_y, max_y), max_y) if max_y >= min_y else max_y
 
 
+func _reset_glow() -> void:
+	_breath = 0.0
+	for plate in _plates:
+		plate.halo.level = 0.0
+		plate.halo.modulate.a = 0.0
+
+
+## The glow of the arrow the vehicle means to take: it breathes while the choice is open
+## and stays steady once locked. Opacity and scale of the halo only, and nothing at all
+## unless a glow breathes or is still coming or going on visible arrows.
+func _breathe(delta: float) -> void:
+	if not _glow_pending or _target_appear <= 0.0 or not visible:
+		return
+	var breathing := _glow_index >= 0 and not _locked
+	var goal := GLOW_STEADY
+	if breathing:
+		_breath = fmod(_breath + delta, BREATH_SECONDS)
+		goal = lerpf(GLOW_LOW, GLOW_HIGH, 0.5 - 0.5 * cos(TAU * _breath / BREATH_SECONDS))
+	var busy := breathing
+	for i in _plates.size():
+		var halo = _plates[i].halo
+		var target := goal if i == _glow_index else 0.0
+		halo.level = move_toward(halo.level, target, GLOW_RATE * delta)
+		busy = busy or halo.level != target
+		halo.modulate.a = halo.level
+		halo.scale = Vector2.ONE * (0.97 + 0.05 * halo.level)
+	_glow_pending = busy
+
+
 ## Fade and scale only: per-plate transform and modulate, no redraw.
 ## Once the fade finished and every plate reached its target scale
 ## and alpha, `_anim_pending` clears and later calls return without
@@ -532,6 +630,8 @@ func _animate(delta: float) -> void:
 		appear = minf(1.0, appear + delta / FADE_SECONDS)
 	elif _target_appear < appear:
 		appear = maxf(0.0, appear - delta / FADE_SECONDS)
+	elif appear <= 0.0:
+		_blank = minf(GAP_SECONDS, _blank + delta)
 	if not _anim_pending:
 		return
 	if _target_appear <= 0.0 and appear <= 0.0:
@@ -568,7 +668,28 @@ func _animate(delta: float) -> void:
 		_anim_pending = false
 
 
+## The warm glow behind a plate: drawn once per size and theme, then only faded and scaled.
+## A Node2D, because scaling a Control would draw it again every frame.
+class Halo extends Node2D:
+	var dark := false
+	var drawn_size := 0.0
+	var level := 0.0
+
+	func _draw() -> void:
+		if drawn_size <= 0.0:
+			return
+		var unit := drawn_size / TARGET_SIZE
+		var rim := 4.0 * unit
+		var glow := StyleBoxFlat.new()
+		glow.bg_color = Color("f49a34") if not dark else Color("ffa844")
+		glow.set_corner_radius_all(roundi(drawn_size * 0.38 + rim))
+		glow.shadow_color = Color(1.0, 0.62, 0.18, 0.75) if not dark else Color(1.0, 0.66, 0.25, 0.55)
+		glow.shadow_size = maxi(1, roundi(11.0 * unit))
+		draw_style_box(glow, Rect2(Vector2.ONE * drawn_size * -0.5, Vector2.ONE * drawn_size).grow(rim))
+
+
 class ArrowPlate extends Control:
+	var halo: Halo
 	var angle := 0.0
 	var chosen := false
 	var locked := false
