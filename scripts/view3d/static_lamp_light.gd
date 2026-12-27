@@ -12,8 +12,9 @@ const REACH_SQUARED := LAMP_RANGE * LAMP_RANGE
 const COS_OUTER := 0.6691306063588582
 const COS_INNER := 0.788010753606722
 const ShadowCompatibility := preload("res://scripts/view3d/shadow_compatibility.gd")
-## Flat ground layers that cover the base plate and would otherwise cut the pool.
-const GROUND_KINDS := ["groundtile", "fieldtile", "wash", "flatdisc"]
+## Flat ground layers that cover the base plate and would otherwise cut the pool, and the
+## field crops, whose normals all point up like those of the ground.
+const GROUND_KINDS := ["groundtile", "fieldtile", "wash", "flatdisc", "crop"]
 ## One held baked field, reused while the lamps and the ground plate stay the same.
 ## A rebuild that only edits scenery must not rasterize the field or make a texture.
 static var _field_cache: Dictionary = {}

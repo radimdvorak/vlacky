@@ -276,7 +276,7 @@ func _terrain() -> void:
 						else:
 							_crop_part(chunk, cell, row, part, at, row_color, crop, winter)
 		for block in crop_cells:
-			_sink_crops.append(FieldCrops.layout(crop_cells[block], geometry.season, _opts.field_style, clear_at))
+			_sink_crops.append(FieldCrops.layout(crop_cells[block], geometry.season, clear_at))
 			await view.yield_if_due()
 		_store_capture(key)
 	chunk_count = groups.size()

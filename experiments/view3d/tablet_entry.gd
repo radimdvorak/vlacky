@@ -184,6 +184,14 @@ func _ready() -> void:
 	column.move_child(fieldroad_cost_button, 10)
 	buttons["fieldroad_cost"] = fieldroad_cost_button
 	fieldroad_cost_button.pressed.connect(start.bind("fieldroad_cost"))
+	for entry in [["field_cost", "Plodiny polí (A/B)"], ["field_heavy_cost", "Plodiny: samá pole (A/B)"], ["field_winter_cost", "Plodiny v zimě (A/B)"], ["field_press_cost", "Pokládání plodin (A/B)"]]:
+		var field_button := Button.new()
+		field_button.text = entry[1]
+		field_button.custom_minimum_size = Vector2(390, 44)
+		column.add_child(field_button)
+		column.move_child(field_button, 11)
+		buttons[entry[0]] = field_button
+		field_button.pressed.connect(start.bind(entry[0]))
 	var shore_button := Button.new()
 	shore_button.text = "Porovnat břehy jezer (A/B)"
 	shore_button.custom_minimum_size = Vector2(390, 44)
@@ -838,7 +846,7 @@ func start(action: String) -> void:
 		comparison.cpu_cost_cases = true
 		comparison.cpu_ab_kind = {"cpu_step": "step", "cpu_index": "index"}.get(action, "")
 		comparison.game_ui = true
-	if action in ["render_cost", "render_cost_trees", "compat_cost", "gpu_cost", "fog_cost", "lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]:
+	if action in ["render_cost", "render_cost_trees", "compat_cost", "gpu_cost", "fog_cost", "lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "field_cost", "field_heavy_cost", "field_winter_cost", "field_press_cost", "shore_cost"]:
 		comparison.profile = "tablet"
 		comparison.profile_label = action
 		comparison.camera_cases = true
@@ -848,10 +856,14 @@ func start(action: String) -> void:
 		comparison.gpu_cost_cases = action in ["gpu_cost", "fog_cost"]
 		comparison.fog_cost_cases = action == "fog_cost"
 		comparison.lod_cost_cases = action == "lod_cost"
-		comparison.trunk_cost_cases = action in ["trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]
+		comparison.trunk_cost_cases = action in ["trunk_cost", "meadow_cost", "fieldroad_cost", "field_cost", "field_heavy_cost", "field_winter_cost", "field_press_cost", "shore_cost"]
 		comparison.scenery_cost_kind = action.trim_suffix("_cost")
 		comparison.scenery_cost_styles = [0, 1, 2, 3] if action == "meadow_cost" else [0, 1, 2]
-		if action in ["lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "shore_cost"]: comparison.profile = ""  # The shared game rendering, with the model LOD.
+		# The earlier boxes against the crops, or without and with pressing.
+		if action in ["field_cost", "field_heavy_cost"]: comparison.scenery_cost_styles = [2, 3]
+		if action == "field_winter_cost": comparison.scenery_cost_styles = [2, 3]
+		if action == "field_press_cost": comparison.scenery_cost_styles = [0, 1]
+		if action in ["lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "field_cost", "field_heavy_cost", "field_winter_cost", "field_press_cost", "shore_cost"]: comparison.profile = ""  # The shared game rendering, with the model LOD.
 		comparison.game_ui = true
 	if action.ends_with("_long"): comparison.measure_seconds = 30
 	if action in ["painted", "painted_final", "painted_tune", "models_guard", "models_fog"]:

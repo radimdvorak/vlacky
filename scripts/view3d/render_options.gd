@@ -39,8 +39,8 @@ const DEFAULT_HLOD_DROP := 0.7
 const DEFAULT_HLOD_NEIGHBORS := 4
 const DEFAULT_WATER_LAYER_HEIGHTS := [-0.001, 0.009, 0.019]
 const DEFAULT_MEADOW_STYLE := 2
-## 0 to 2 are the earlier loose boxes; 3 and up are the clumps of `field_crops.gd`.
-const DEFAULT_FIELD_STYLE := 4
+## 0 to 2 are the earlier loose boxes; 3 is the clumps of `field_crops.gd`.
+const DEFAULT_FIELD_STYLE := 3
 const DEFAULT_LAKE_STYLE := preload("res://scripts/tree_layout.gd").DEFAULT_LAKE_STYLE
 const DEFAULT_GRAVEL_STYLE := 1
 const DEFAULT_ROAD_STYLE := 1

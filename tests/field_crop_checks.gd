@@ -44,7 +44,7 @@ static func _mesh_checks(view, check: Callable) -> void:
 	for season in FieldCrops.LOOKS:
 		var look: Dictionary = FieldCrops.LOOKS[season]
 		for near in [true, false]:
-			var mesh := FieldCrops.build_clump(season, 5, near)
+			var mesh := FieldCrops.build_clump(season, near)
 			var arrays := mesh.surface_get_arrays(0)
 			var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 			var order: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -65,8 +65,8 @@ static func _mesh_checks(view, check: Callable) -> void:
 
 
 static func _season_checks(view, season: String, check: Callable) -> void:
-	var style: int = view.options.field_style
-	var budget: int = FieldCrops.ROWS * FieldCrops.DENSITIES[style][season][0]
+	var look: Dictionary = FieldCrops.LOOKS[season]
+	var budget: int = FieldCrops.ROWS * look.per_row
 	var most := 0
 	var total := 0
 	for x in SIDE:
@@ -74,7 +74,7 @@ static func _season_checks(view, season: String, check: Callable) -> void:
 			var count: int = view.field_crops.clumps_at(FROM + Vector2i(x, y)).size()
 			most = maxi(most, count)
 			total += count
-	var triangles: int = budget * FieldCrops.DENSITIES[style][season][1] * 6
+	var triangles: int = budget * look.near * 6
 	var nodes := _nodes(view)
 	var placed := 0
 	for node in nodes: placed += node.multimesh.instance_count
@@ -98,8 +98,8 @@ static func _clearance_checks(view, check: Callable) -> void:
 	check.call(count > 0 and clear and inside, "Crops keep to their field and off roads, rails, water and buildings (%d clumps)" % count)
 	# The same cell under a road: nothing grows within its clearance.
 	var row := func(at: Vector2) -> bool: return absf(at.y - 24.0) > 20.0
-	var open := FieldCrops.layout([[Vector2i.ZERO, true]], "summer", view.options.field_style, row)
-	var cut := FieldCrops.layout([[Vector2i.ZERO, false]], "summer", view.options.field_style, row)
+	var open := FieldCrops.layout([[Vector2i.ZERO, true]], "summer", row)
+	var cut := FieldCrops.layout([[Vector2i.ZERO, false]], "summer", row)
 	var outside := true
 	for i in range(0, cut.buffer.size(), FieldCrops.STRIDE): outside = outside and row.call(Vector2(cut.buffer[i + 3], cut.buffer[i + 11]) / FieldCrops.SCALE)
 	check.call(outside and cut.buffer.size() > 0 and cut.buffer.size() < open.buffer.size() / 2, "A cell crossed by an obstacle keeps only its clear clumps")

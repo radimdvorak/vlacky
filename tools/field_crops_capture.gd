@@ -3,8 +3,10 @@ extends SceneTree
 ## crops of `field_crops.gd`, behind a car in a field, from a near and from a far bird
 ## view, with a pressed trail; `view.model_lod_enabled = true`.
 ##   godot --path . --script res://tools/field_crops_capture.gd -- --seasons=summer --out=%TEMP%/vlacky-field-crops
-## `--styles=2,4` picks the styles, `--shots=chase,near,far,trail,shift` the pictures.
-## `shift` saves two camera places 4 cm apart and prints how many pixels jump.
+## `--styles=2,3` picks the styles, `--shots=chase,near,far,trail,shift` the pictures.
+## `--phase=evening --lamp=yes` checks the light of a lamp on the crops.
+## `shift` saves two camera places 1 cm apart and prints the change in the distant part of
+## the field, where nothing moves by more than about a pixel: what is left is shimmer.
 const Support := preload("res://tests/test_support.gd")
 const View := preload("res://scripts/view3d/world_view.gd")
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
@@ -55,6 +57,10 @@ func _run() -> void:
 	_world.add_child(car)
 	_world._cars.append(car)
 	_world._traffic.adopt_network()
+	if _argument("--lamp") == "yes":
+		_world._select_tool(_world.Toolbar.Action.LAMP)
+		_world._begin_feature(Vector2(760, 745))
+		_world._finish_feature()
 	for x in range(FIELD.position.x, FIELD.end.x):
 		for y in range(FIELD.position.y, FIELD.end.y): _world._landscape.cells[Vector2i(x, y)] = "field"
 	_world._landscape.invalidate_clearance()
@@ -100,7 +106,7 @@ func _shoot(car: Node2D, label: String, shots: PackedStringArray) -> void:
 	if "shift" in shots:
 		_chase(car)
 		var first := await _save(label + "_shift1")
-		_view.camera.position += _view.camera.basis.x * 0.04
+		_view.camera.position += _view.camera.basis.x * 0.01
 		_view.model_lod.update(SIZE.y, true)
 		var second := await _save(label + "_shift2")
 		_print_change(label, first, second)
@@ -118,15 +124,19 @@ func _shoot(car: Node2D, label: String, shots: PackedStringArray) -> void:
 		_view.field_crops.clear()
 
 
-## Pixels whose brightness jumps by more than a quarter between two near camera places.
+## Mean change of brightness and share of clearly changed pixels in the band of the
+## picture that shows the field from about 6 m on.
 func _print_change(label: String, first: Image, second: Image) -> void:
 	var jumps := 0
 	var total := 0
-	for y in range(200, SIZE.y, 3):
-		for x in range(0, SIZE.x, 3):
+	var sum := 0.0
+	for y in range(212, 330):
+		for x in range(640, SIZE.x, 2):
+			var change := absf(first.get_pixel(x, y).get_luminance() - second.get_pixel(x, y).get_luminance())
 			total += 1
-			if absf(first.get_pixel(x, y).get_luminance() - second.get_pixel(x, y).get_luminance()) > 0.12: jumps += 1
-	print(label, " pixels that jump: %.2f %%" % (100.0 * jumps / total))
+			sum += change
+			if change > 0.12: jumps += 1
+	print(label, " distant field: mean change %.4f, clearly changed %.2f %%" % [sum / total, 100.0 * jumps / total])
 
 
 ## The chase camera of the game (`ViewMode._update_camera`).
