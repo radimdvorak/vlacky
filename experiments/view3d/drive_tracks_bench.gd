@@ -9,6 +9,9 @@ extends "res://experiments/view3d/comparison.gd"
 ##   off       the view gets no tracks either, so nothing is pressed
 ## The parts are timed by subclasses put in the place of the production objects; they add
 ## two clock reads to a call, in every variant alike.
+##   kept      (returns from the map only) as `on`, but the hidden 3D view follows the
+##             tracks on the map as well: a proposal, tried without production code
+## The profile `drive_tracks_return` measures only `on` against `kept`.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
@@ -50,6 +53,9 @@ class TimedCrops extends DriveCrops:
 
 ## Names of the parts to run, for trying the benchmark on a PC; empty means all.
 var only := ""
+## The hidden view follows on the map; the longest its two parts took there in a frame.
+var _keeping := false
+var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
 var _experiment
 var _world
 var _view
@@ -86,6 +92,7 @@ func _run_inner() -> Dictionary:
 			break
 	var results: Array = []
 	await _scene("field")
+	if profile_label == "drive_tracks_return": only = "return"
 	await _case("discarded", "chase", "on", START_SECONDS, 5.0)
 	for camera in ["chase", "cab"]:
 		if only not in ["", "field"]: break
@@ -95,11 +102,19 @@ func _run_inner() -> Dictionary:
 		if only in ["", "cap"]: for variant in ["on", "off"]: results.append(await _case("fieldcap", "chase", variant, 0.0, measure_seconds))
 		if only in ["", "cap"]: for kind in ["same", "edited", "late"]:
 			for i in 4: results.append(await _return(kind, ["on", "off", "off", "on"][i], 1 + i / 2))
+		if only == "return":
+			for kind in ["same", "late"]:
+				for i in 4: results.append(await _return(kind, ["on", "kept", "kept", "on"][i], 1 + i / 2))
+			return await _finish(results)
 		await _scene("snow")
 		for camera in ["chase", "cab"]:
 			var order := ["on", "off", "off", "on"]
 			for i in order.size(): results.append(await _case("snow", camera, order[i], START_SECONDS, measure_seconds, 1 + i / 2))
 		for variant in ["on", "off"]: results.append(await _case("snowcap", "chase", variant, 0.0, measure_seconds))
+	return await _finish(results)
+
+
+func _finish(results: Array) -> Dictionary:
 	var stats := {"world_size": [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
 	await dispose(_experiment)
 	if results.any(func(result): return result.is_empty()): return {}
@@ -189,7 +204,16 @@ func _ahead(seconds: float) -> void:
 			_tracks.step(STEP, _world._season, _world.world_state.generation)
 		left -= 30
 		_steer()
-		await get_tree().process_frame
+		await _map_frame()
+
+
+## A frame, in which the hidden view follows the tracks if that is tried.
+func _map_frame() -> void:
+	await get_tree().process_frame
+	if not _keeping or _experiment.controller.mode != 0: return
+	for part in _kept_longest: Parts.spent[part] = 0
+	_view._sync_drive_tracks(null)
+	for part in _kept_longest: _kept_longest[part] = maxf(_kept_longest[part], Parts.spent[part] / 1000.0)
 
 
 func _wipe() -> void:
@@ -201,7 +225,7 @@ func _wipe() -> void:
 
 
 func _choose(variant: String) -> void:
-	if variant != "on": _drive.tracks = null
+	if variant not in ["on", "kept"]: _drive.tracks = null
 	if variant == "off": _world.world_state.drive_tracks = null
 
 
@@ -305,9 +329,11 @@ func _return(kind: String, variant: String, repeat: int) -> Dictionary:
 	else: _drive.start(_car)
 	_place()
 	_choose(variant)
-	if variant == "on":
+	_keeping = variant == "kept"
+	_kept_longest = {"ribbon": 0.0, "crops": 0.0}
+	if variant in ["on", "kept"]:
 		await _ahead(215.0 if kind == "late" else 0.0)
-		for i in 60: await get_tree().process_frame
+		for i in 60: await _map_frame()
 		lying = _view.field_crops.pressed_count()
 	if kind == "late":
 		_world.request_free_drive_stop()
@@ -315,14 +341,18 @@ func _return(kind: String, variant: String, repeat: int) -> Dictionary:
 	else: _drive.stop()
 	for i in 20: await get_tree().process_frame
 	var count := _tracks.next - _tracks.first
-	if kind == "late": _tracks.step(250.0, _world._season, _world.world_state.generation)
+	if kind == "late":
+		for i in 100:
+			_tracks.step(2.5, _world._season, _world.world_state.generation)
+			await _map_frame()
 	if kind == "edited":
 		var cell := Vector2i(FIELD.end.x + 2, FIELD.position.y)
 		if _world._landscape.cells.has(cell): _world._landscape.cells.erase(cell)
 		else: _world._landscape.cells[cell] = "field"
 		_world._landscape.invalidate_clearance()
 		_world.world_state.notify_edited()
-	for i in 20: await get_tree().process_frame
+	for i in 20: await _map_frame()
+	_keeping = false
 	var times: Array[float] = []
 	var covered: Array[float] = []
 	var shown: Array[float] = []
@@ -348,7 +378,7 @@ func _return(kind: String, variant: String, repeat: int) -> Dictionary:
 			var spent: float = Parts.spent[part] / 1000.0
 			if spent > longest[part][0]: longest[part] = [snappedf(spent, 0.01), snappedf(ms, 0.1), notice]
 			Parts.spent[part] = 0
-		if taken < 0 and variant == "on" and controller.mode == 2 and _view._drive_crops.done(): taken = times.size()
+		if taken < 0 and variant in ["on", "kept"] and controller.mode == 2 and _view._drive_crops.done(): taken = times.size()
 	controller.synchronous_preparation = true
-	var line := {"mode": "return_%s_%s_%d" % [kind, variant, repeat], "samples_to": count, "lying_before": lying, "pressed": _view.field_crops.pressed_count(), "first_ms": snappedf(times[0], 0.1), "covered_frames": covered.size(), "covered_max_ms": snappedf(covered.max(), 0.1) if not covered.is_empty() else 0.0, "shown_max_ms": snappedf(shown.max(), 0.1), "shown_first_ten_ms": shown.slice(0, 10).map(func(ms): return snappedf(ms, 0.1)), "later_max_ms": snappedf(shown.slice(1).max(), 0.1), "crops_done_frame": taken, "ribbon": longest.ribbon, "crops": longest.crops}
+	var line := {"mode": "return_%s_%s_%d" % [kind, variant, repeat], "samples_to": count, "lying_before": lying, "pressed": _view.field_crops.pressed_count(), "first_ms": snappedf(times[0], 0.1), "covered_frames": covered.size(), "covered_max_ms": snappedf(covered.max(), 0.1) if not covered.is_empty() else 0.0, "shown_max_ms": snappedf(shown.max(), 0.1), "shown_first_ten_ms": shown.slice(0, 10).map(func(ms): return snappedf(ms, 0.1)), "later_max_ms": snappedf(shown.slice(1).max(), 0.1), "crops_done_frame": taken, "map_max_ms": [snappedf(_kept_longest.ribbon, 0.01), snappedf(_kept_longest.crops, 0.01)], "ribbon": longest.ribbon, "crops": longest.crops}
 	return _report("return_" + kind, "chase", variant, repeat, times, line, {"draw_calls_mean": 0, "primitives_mean": 0})
