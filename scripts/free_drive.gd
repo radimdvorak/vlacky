@@ -546,12 +546,32 @@ func _move_substep(distance: float, turn: float) -> bool:
 	var fraction := _clear_fraction(start, motion, angle)
 	_move_to(start + motion * fraction, angle)
 	var remaining := motion * (1.0 - fraction)
+	# While carried, slide along the deck surface met at the clear fraction,
+	# not the one the overshooting target pose names: where two deck edges
+	# meet within one substep (the corner of two joined decks), the target
+	# already belongs to the second edge while the car still slides along
+	# the first. Off a deck the target normal stands as before.
+	var probe := _contact(car.position + remaining * 0.03125, angle) if support != null else Vector2.ZERO
+	if probe != Vector2.ZERO: normal = probe
 	var slide := remaining - normal * minf(0.0, remaining.dot(normal))
-	if slide.length_squared() < 0.000001: return absf(motion.dot(normal)) < absf(distance) * 0.98
-	var next: Vector2 = car.position + slide
-	if _contact(next, angle) == Vector2.ZERO:
-		_move_to(next, angle)
-		return true
+	# The projected remainder can meet a second surface where two decks (or a
+	# deck and another obstacle) form a corner: slide along that surface too,
+	# a few times at most, instead of stopping at the corner. Without this a
+	# car whose nose already grazes one side stalls at the corner forever,
+	# because every rebuilt step meets the same second surface.
+	for attempt in 3:
+		if slide.length_squared() < 0.000001:
+			# A slide killed by a second surface is a pocket corner, not a
+			# graze: the car stops there instead of creeping along the
+			# bisector on rebuilt steps.
+			if attempt > 0: return false
+			return absf(motion.dot(normal)) < absf(distance) * 0.98
+		var next: Vector2 = car.position + slide
+		var hit := _contact(next, angle)
+		if hit == Vector2.ZERO:
+			_move_to(next, angle)
+			return true
+		slide -= hit * minf(0.0, slide.dot(hit))
 	# The projected remainder met a second obstacle. Keep the last clear
 	# fraction and stop, without alternating between the two surfaces.
 	_move_to(car.position + slide * _clear_fraction(car.position, slide, angle), angle)

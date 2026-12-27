@@ -38,6 +38,21 @@ const SAME_DECK := 0.25
 ## A carried car keeps following its own road this far along, whatever the
 ## height does, so a very short ramp cannot shake it off.
 const FOLLOW := 24.0
+## Width of the smooth minimum between the distances to two roads at a raised
+## junction (map units), used to blend the carried height between them.
+const JUNCTION_BLEND := 24.0
+## How far the joined decks at a raised junction reach past the corner of
+## the two narrowed strips, measured in the sum of the distances to both
+## roads. Where the rails are really open (`_open` bit 4) the inner corner
+## is cut by a straight chamfer (`d1 + d2 <= 2 * limit + JUNCTION_CHAMFER`):
+## a body point may pass half this far past each strip on the diagonal, and
+## the straight cut is one the slide in `FreeDrive._move_substep` can follow
+## exactly, unlike a curve. It never reaches the first real railing post,
+## which stands where the opening ends.
+const JUNCTION_CHAMFER := 12.0
+## The smallest angle between two roads whose junction the renderer opens
+## (the same threshold as `Infrastructure._connect_roads`).
+const JUNCTION_MIN_SIN := 0.15
 const STEP := 8.0
 const CELL := 48.0
 const REACH := 40.0
@@ -66,6 +81,18 @@ var _cells: Dictionary = {}
 ## Marks the segments one camera ray has already tested.
 var _seen := PackedInt32Array()
 var _stamp := 0
+## Scratch for `_best_roads`: the best segment per road near one point, sized
+## at build time so driving queries allocate nothing.
+var _cand_count := 0
+var _cand_index := PackedInt32Array([0, 0, 0, 0])
+var _cand_road := PackedInt32Array([0, 0, 0, 0])
+var _cand_d := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _cand_height := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _cand_past := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _cand_along := PackedFloat32Array([0.0, 0.0, 0.0, 0.0])
+var _cand_open := PackedByteArray([0, 0, 0, 0])
+var _cand_normal := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
+var _cand_axis := PackedVector2Array([Vector2.ZERO, Vector2.ZERO, Vector2.ZERO, Vector2.ZERO])
 
 ## Result of the last `_project`: position along the segment (map units past `a`,
 ## unclamped), distance to the clamped closest point, and the height there.
@@ -89,6 +116,7 @@ func clear() -> void:
 	_open.clear()
 	_cells.clear()
 	_seen.clear()
+	_cand_count = 0
 
 
 func is_empty() -> bool:
@@ -123,6 +151,26 @@ func build(infrastructure: Infrastructure) -> void:
 			if not (infrastructure.road_guard_clear(id, from) and infrastructure.road_guard_clear(id, to)): open |= 4
 			_add(id, from, to, curve.sample_baked(from), curve.sample_baked(to), low, high,
 				infrastructure._under_deck(spans, (from + to) * 0.5, length, closed), open)
+	_fit_candidates()
+
+
+## Sizes the `_best_roads` scratch to the largest bucket (an upper bound for
+## the distinct roads in one cell), so a driving query never grows it.
+func _fit_candidates() -> void:
+	var need := 4
+	for key in _cells.keys():
+		var bucket: PackedInt32Array = _cells[key]
+		need = maxi(need, bucket.size())
+	if _cand_road.size() >= need: return
+	_cand_index.resize(need)
+	_cand_road.resize(need)
+	_cand_d.resize(need)
+	_cand_height.resize(need)
+	_cand_past.resize(need)
+	_cand_along.resize(need)
+	_cand_open.resize(need)
+	_cand_normal.resize(need)
+	_cand_axis.resize(need)
 
 
 func _add(road: int, from: float, to: float, a: Vector2, b: Vector2, low: float, high: float, deck: bool, open: int) -> void:
@@ -182,6 +230,70 @@ func _nearest(point: Vector2, near_height: float, near_road := -1, near_offset :
 	return best
 
 
+## The best segment of every road near `point` (the same height filter as
+## `_nearest`), in the `_cand_*` scratch: `_cand_count` entries with the
+## segment index, its clamped distance, the height there, how far past an
+## open end the point lies (0 when inside), the segment's `_open` bits, the
+## way back to its closest point and its axis. False when no segment passes
+## the filter. The per-road best is what decides whether a road carries the
+## point: an interior segment past the road's end must not count, only the
+## road's nearest segment settles that.
+func _best_roads(point: Vector2, near_height: float, near_road := -1, near_offset := 0.0) -> bool:
+	_cand_count = 0
+	var bucket = _cells.get(Vector2i((point / CELL).floor()))
+	if bucket == null: return false
+	for index: int in bucket:
+		_project(index, point)
+		if near_height >= 0.0 and absf(_height - near_height) > SAME_DECK \
+			and (_road[index] != near_road or absf(_from[index] - near_offset) > FOLLOW): continue
+		var slot := -1
+		for i in _cand_count:
+			if _cand_road[i] == _road[index]:
+				slot = i
+				break
+		if slot >= 0:
+			if _distance >= _cand_d[slot]: continue
+		elif _cand_count < _cand_road.size():
+			slot = _cand_count
+			_cand_count += 1
+		else:
+			# The scratch is sized to the largest bucket at build time, so this
+			# is only a guard: keep the nearest roads and drop the farthest.
+			slot = 0
+			for i in _cand_count:
+				if _cand_d[i] > _cand_d[slot]: slot = i
+			if _distance >= _cand_d[slot]: continue
+		var length := _a[index].distance_to(_b[index])
+		var past := 0.0
+		if _open[index] & 1 and _along < 0.0: past = -_along
+		elif _open[index] & 2 and _along > length: past = _along - length
+		var span := _b[index] - _a[index]
+		_cand_index[slot] = index
+		_cand_road[slot] = _road[index]
+		_cand_d[slot] = _distance
+		_cand_height[slot] = _height
+		_cand_past[slot] = past
+		_cand_along[slot] = _along
+		_cand_open[slot] = _open[index]
+		_cand_normal[slot] = (_closest - point) / _distance if _distance > 0.001 else Vector2.ZERO
+		_cand_axis[slot] = span / maxf(length, 0.001)
+	return _cand_count > 0
+
+
+## The scratch slot of the nearest candidate carrying the point (inside its
+## ends, above the ground), or -1. With `open_only` only segments where the
+## renderer leaves the rails out count.
+func _carrying_slot(near_height: float, open_only: bool, skip := -1) -> int:
+	var best := -1
+	for i in _cand_count:
+		if i == skip: continue
+		if _cand_past[i] > 0.0 or _cand_height[i] <= GROUND: continue
+		if open_only and not (_cand_open[i] & 4): continue
+		if open_only and absf(_cand_height[i] - near_height) > SAME_DECK: continue
+		if best < 0 or _cand_d[i] < _cand_d[best]: best = i
+	return best
+
+
 ## The raised deck a car standing at `point` is on, or null. `near_height`
 ## picks between decks crossing above one another; `height` is what the caller
 ## already knows from the road the car stood on.
@@ -200,11 +312,30 @@ func _take(support: Support, index: int) -> void:
 	support.height = _height
 
 
-## Follows the carried car's centre along the deck.
+## Follows the carried car's centre along the deck. At a raised junction the
+## height blends between the two roads by their distances while both are
+## near and at deck height, so changing roads there does not jump; the road
+## and offset still come from the nearest segment.
 func update(support: Support, center: Vector2) -> void:
-	var index := _nearest(center, support.height, support.road, support.offset)
-	if index >= 0 and _distance <= DECK_HALF + 4.0: _take(support, index)
-	else: support.height = 0.0
+	if not _best_roads(center, support.height, support.road, support.offset):
+		support.height = 0.0
+		return
+	var slot := 0
+	for i in _cand_count:
+		if _cand_d[i] < _cand_d[slot]: slot = i
+	if _cand_d[slot] > DECK_HALF + 4.0:
+		support.height = 0.0
+		return
+	var index := _cand_index[slot]
+	_project(index, center)
+	_take(support, index)
+	if not (_cand_open[slot] & 4): return
+	var other := _carrying_slot(support.height, true, slot)
+	if other < 0: return
+	if absf(_cand_height[other] - support.height) > SAME_DECK: return
+	if absf(_cand_axis[slot].cross(_cand_axis[other])) < JUNCTION_MIN_SIN: return
+	var h := clampf(0.5 + 0.5 * (_cand_d[other] - _cand_d[slot]) / JUNCTION_BLEND, 0.0, 1.0)
+	if h < 1.0: support.height = lerpf(_cand_height[other], _cand_height[slot], h)
 
 
 ## Picking up a ramp: the middle of the car crosses the low boundary uphill,
@@ -298,32 +429,60 @@ func _low(point: Vector2, support: Support) -> bool:
 
 
 ## How far one end or the middle of a carried car reaches past the deck's side
-## rail or open end. `normal` points back onto the deck.
+## rail or open end. `normal` points back onto the deck. A point is on the
+## deck when any road at this height carries it within the limit: an open
+## end is a wall only when no other deck near that height carries the point.
+## Where two roads join at this height and the renderer leaves both rails
+## out, the inner corner between their strips is cut by a straight chamfer
+## (see `JUNCTION_CHAMFER`): the joined decks are one area whose corner a
+## turning car slides along instead of meeting first one road's rail and
+## then the other's head-on.
 func guard(a: Vector2, center: Vector2, b: Vector2, support: Support, radius: float) -> float:
 	var deepest := 0.0
+	var limit := DECK_HALF - radius
 	for i in 3:
 		var point := a if i == 0 else (center if i == 1 else b)
-		var index := _nearest(point, support.height, support.road, support.offset)
-		if index < 0:
+		if not _best_roads(point, support.height, support.road, support.offset):
 			# Far from every deck at this height: allowed only off the foot.
 			if support.height <= SAME_DECK * 0.5: continue
 			normal = (center - point).normalized() if point != center else Vector2.UP
 			return DECK_HALF
-		var length := _a[index].distance_to(_b[index])
-		var past := 0.0
-		if _open[index] & 1 and _along < 0.0: past = -_along
-		elif _open[index] & 2 and _along > length: past = _along - length
-		if past > 0.0:
-			if past > deepest:
-				deepest = past
-				var axis := (_b[index] - _a[index]).normalized()
-				normal = axis if _along < 0.0 else -axis
+		var nearest := 0
+		for slot in _cand_count:
+			if _cand_d[slot] < _cand_d[nearest]: nearest = slot
+		# Any road carrying the point within the limit frees it, even when
+		# the nearest segment overall is past another road's open end.
+		var carried := false
+		for slot in _cand_count:
+			if _cand_past[slot] <= 0.0 and _cand_height[slot] > GROUND and _cand_d[slot] <= limit:
+				carried = true
+				break
+		if carried: continue
+		# The foot of a ramp, as before: the nearest road is at ground level.
+		if _cand_past[nearest] <= 0.0 and _cand_height[nearest] <= GROUND: continue
+		var first := _carrying_slot(support.height, true)
+		var second := _carrying_slot(support.height, true, first) if first >= 0 else -1
+		if second >= 0 and absf(_cand_axis[first].cross(_cand_axis[second])) >= JUNCTION_MIN_SIN:
+			var strip_over := minf(_cand_d[first], _cand_d[second]) - limit
+			var chamfer_over := (_cand_d[first] + _cand_d[second]) * 0.5 - limit - JUNCTION_CHAMFER * 0.5
+			var over := minf(strip_over, chamfer_over)
+			if over > deepest:
+				deepest = over
+				if chamfer_over < strip_over:
+					var chamfer_normal := _cand_normal[first] + _cand_normal[second]
+					normal = chamfer_normal.normalized() if chamfer_normal.length_squared() > 0.000001 else _cand_normal[first]
+				else:
+					normal = _cand_normal[first]
 			continue
-		if _height <= GROUND: continue
-		var over := _distance - (DECK_HALF - radius)
-		if over <= deepest or _distance <= 0.001: continue
+		if _cand_past[nearest] > 0.0:
+			if _cand_past[nearest] > deepest:
+				deepest = _cand_past[nearest]
+				normal = _cand_axis[nearest] if _cand_along[nearest] < 0.0 else -_cand_axis[nearest]
+			continue
+		var over := _cand_d[nearest] - limit
+		if over <= deepest or _cand_d[nearest] <= 0.001: continue
 		deepest = over
-		normal = (_closest - point) / _distance
+		normal = _cand_normal[nearest]
 	return deepest
 
 
