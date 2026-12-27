@@ -1,0 +1,94 @@
+# Choose the Way I – picking the exit of a vehicle that drives itself
+
+Status: in progress on `feature/choose-the-way`. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
+Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
+
+## 1. What and why
+
+While the child follows an AI car, bus or truck in 3D (cab or chase), large arrows appear before a junction.
+A tap picks the exit; the vehicle still steers, brakes and gives way by itself. Without a tap it drives exactly as
+today. No points, no timer, no countdown, no "wrong" answer, no new mode and no new setting.
+
+Not in scope: route planning, more than one junction ahead, trains, boats, the 2D map, saving the choice.
+
+## 2. Traffic rules
+
+One transient wish per vehicle, `RoadCar.way`: `{}` or `{"node", "from", "exit"}`.
+
+- `from` is the incoming lane key at that junction (`edge * 2 + (1 if direction > 0 else 0)`).
+- `exit` is the key `_plan` already stores in `plan.exit` (`port.edge * 2 + (1 if port.direction < 0 else 0)`).
+- Never saved, not in Undo, not in the 3D rebuild signature. `WorldStore.VERSION` stays 45.
+
+Three places decide or predict an exit today and must agree on the wish, through one shared helper:
+
+| Place | Today | With a wish for this node and lane |
+|---|---|---|
+| `_plan` without `exit_index`/`forced_port` | seeded draw from `car.choice` | the wished port |
+| `_exit_arm` before a plan exists (priority, left turns, blinker) | the same draw | the wished port |
+| `_free_exit` (retries every second of standing) | first clear exit | only the wished port, **except** when the vehicle stands on a level crossing: then any exit, as today |
+
+Everything else is untouched: lights, signs, STOP, right of way, reservations, gates, `_turn_blocked`,
+`_maneuver_clear` and the patience rule all run on the resulting plan. A blocked wished exit therefore means waiting.
+`car.choice` still advances at every turn, so the draw sequence of a vehicle without a wish is bit-identical.
+
+**Which junction.** The next node offering at least two exits by `_exit_ports` (so no dead-end stubs too short for the
+body). Nodes with a single exit are passed through, up to the look-ahead. Look-ahead is about 6 s at the vehicle's own
+cruising speed, so a fast vehicle is asked earlier. During a turn the finished junction stays reported as locked for the
+first half, then the next one may appear, so short links between junctions still give notice.
+
+**Changing the mind.** Allowed until the turn starts or the vehicle can no longer stop before the line
+(`speed² / (2 · ACCEL) > distance`). A change discards a plan with another exit; the next substep plans again and passes
+all the usual gates.
+
+**When the wish ends:** the turn at its node finished (or a crossing forced another exit); the network was adopted again
+(edge and node ids are renumbered); the vehicle turned round, was picked up, parked, restored by Undo or taken over by
+Free Drive. `bind_car` drops any wish whose junction is no longer the one ahead.
+
+**Cost.** Vehicles without a wish pay one `is_empty()` test where an exit is drawn. `way_ahead` runs for the followed
+vehicle only, and its geometry is memoised by lane and `network.serial`.
+
+## 3. Contract between traffic and view
+
+`RoadTraffic`:
+
+- `way_ahead(car) -> Dictionary`: `{}` when there is nothing to offer, otherwise
+  `{"node": int, "from": int, "distance": float, "locked": bool, "chosen": int, "exits": [{"exit": int, "angle": float}, …]}`.
+  `chosen` is an exit key or -1. `angle` is radians from the direction of travel, negative left, positive right, 0 straight
+  on. `exits` run from left to right and always have two or more entries.
+- `choose_way(car, node, exit) -> bool`: false (and no change) unless the pair is on offer and not locked.
+
+`Main` facade for views: `vehicle_way(vehicle_id) -> Dictionary` and `request_vehicle_way(vehicle_id, node, exit) -> bool`.
+Both answer empty/false for anything but a live AI road vehicle (not in Free Drive, not parked, on a road).
+
+## 4. View
+
+A new self-contained `scripts/view3d/way_arrows.gd` (`Control`), owned and laid out by `view_mode.gd`.
+
+- Shown only in `ViewMode.CAB` on a road vehicle, not in Free Drive (with or without the assistant), Planetarium,
+  preparation, pause, or under an open picker/popover.
+- One arrow per exit, its head pointing at the real angle, ordered left to right; nearly equal angles are spread
+  apart just enough to tell them. Touch targets at least 88 logical units on a tablet.
+- Gentle fade and scale in and out (about 0.3 s). The chosen arrow warms to gold and grows slightly, the others step
+  back but stay tappable until locked. A tap on the chosen arrow keeps it.
+- Press on an arrow is claimed by its pointer, so the camera never turns under it; outside the arrows nothing is claimed.
+- Redraw only when the offer, choice or theme changes; animation uses transform and modulate, no `_draw()` per frame.
+
+Layout variants for the user to judge are rendered in the real game; one stays in the code.
+
+## 5. Stages
+
+1. Traffic wish, contract, facade, regression tests (Claude Sonnet High).
+2. Arrows, layout, input, view tests, captures (Muse Ember Max).
+3. Independent review (Codex Sol Medium), fixes.
+4. Docs, `Full`, PC measurement, Galaxy Tab A7 and Moto G73 as available.
+
+## 6. Verification
+
+- T, four-way, skewed and five-arm junctions; bus and truck; pass-through joints; short links.
+- Change of mind before the line, refusal after it, stale node or exit refused.
+- Red light with a wish; a wished exit blocked by a vehicle and then released; the vehicle never takes another exit.
+- Level crossing before and behind the junction; escape from the rails overrides the wish.
+- Dense junction grid with wishes: no overlap, no lasting standstill beyond the no-wish baseline.
+- Road edit, removed vehicle, Undo, turn round, Free Drive takeover and handback.
+- No wish: identical traces of a dense seeded world on the base revision and on the branch.
+- View: visibility matrix, input claims, switching cab and chase, no arrow over other controls on the supported screens.
