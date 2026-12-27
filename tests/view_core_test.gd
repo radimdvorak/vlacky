@@ -232,6 +232,7 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_drive_crop_view_checks")
 	await _drive_crop_view_checks()
+	await _season_during_first_build()
 	_group_end()
 	_group_begin("_crate_wish_view_checks")
 	await _crate_wish_view_checks()
@@ -1688,11 +1689,11 @@ func _drive_track_view_checks() -> void:
 		view.sync(1.0 / 60.0)
 		view.sync(1.0 / 60.0)
 		var ribbon = view.drive_ribbon
-		_check(ribbon.writes == 0 and ribbon.chunks.all(func(chunk): return not chunk.visible), "Without tracks nothing is drawn or written (%s)" % season)
+		_check(ribbon != null and ribbon.writes == 0 and ribbon.chunks.all(func(chunk): return not chunk.visible), "Without tracks nothing is drawn or written (%s)" % season)
 		draw.call(Vector2(200, 200), 60, tracks.MEADOW)
 		view.sync(1.0 / 60.0)
 		var chunk: MeshInstance3D = ribbon.chunks[0]
-		_check(chunk.visible and chunk.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ribbon.chunks.size() == 1 and ribbon.writes == tracks.next - tracks.first, "Tracks appear in one mesh without a shadow (%s)" % season)
+		_check(chunk.visible and chunk.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ribbon.chunks.size() == 1 and ribbon.writes == tracks.next - tracks.first + 1, "Tracks appear in one mesh without a shadow (%s)" % season)
 		_check(chunk.custom_aabb.position.y > -0.1 and absf(chunk.custom_aabb.get_center().z - 200.0 * WorldView.SCALE) < 0.1 and ribbon.HEIGHT < WorldView.WALKWAY_HEIGHT and ribbon.HEIGHT < WorldView.ROAD_SHOULDER_HEIGHT and ribbon.HEIGHT < view.options.water_layer_heights[0],
 			"They lie below footpaths, roads and water (%s)" % season)
 		var writes: int = ribbon.writes
@@ -1701,7 +1702,7 @@ func _drive_track_view_checks() -> void:
 		draw.call(Vector2(980, 600), 40, tracks.FIELD)
 		var kept: float = chunk.custom_aabb.size.x
 		view.sync(1.0 / 60.0)
-		_check(chunk.custom_aabb.size.x > kept + 1.0 and (chunk.custom_aabb.end.y > 0.015) == (season != "winter"), "In a field the way is a bed over the lying crops, under snow two tyres (%s)" % season)
+		_check(chunk.custom_aabb.size.x > kept + 1.0 and chunk.custom_aabb.end.y < WorldView.WALKWAY_HEIGHT + 0.0101, "In a field the way lies below everything built too (%s)" % season)
 		_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before, "Tracks rebuild nothing (%s)" % season)
 		await view.rebuild(state)
 		view.sync(1.0 / 60.0)
@@ -1725,7 +1726,9 @@ func _drive_track_view_checks() -> void:
 		tracks.clear()
 		view.sync(1.0 / 60.0)
 		_check(ribbon.chunks.all(func(item): return not item.visible), "Cleared tracks leave the view (%s)" % season)
-		if season == "summer": _ribbon_geometry(ribbon, tracks.get_script())
+		if season == "summer":
+			_ribbon_geometry(ribbon, tracks.get_script())
+			_wrapped_tracks()
 		draw.call(Vector2(200, 700), 5, tracks.MEADOW)
 		view.sync(1.0 / 60.0)
 		_check(ribbon.chunks.filter(func(item): return item.visible).size() == 1, "A new track starts clean (%s)" % season)
@@ -1789,8 +1792,21 @@ func _drive_crop_view_checks() -> void:
 	for i in 30: view.sync(1.0 / 60.0)
 	var again: Array = flat.call(505.0, here - 8.0)
 	_check(view.geometry_builds == builds + 1 and again[1] > 20 and again[0] >= again[1] - 1, "After a rebuild the path is laid again (%s)" % [again])
-	# Driven on the map for a while: in 3D the path is as old as on the map.
+	# So they do up to the nose of a vehicle that stands there after its drive.
 	_world.request_free_drive_stop()
+	await view.rebuild(state)
+	for i in 30: view.sync(1.0 / 60.0)
+	var nose: Array = flat.call(here - 8.0, here + 14.0)
+	_check(car.position.x == here and nose[1] > 2 and nose[0] == nose[1], "Crops below a vehicle left in the field stay down after a rebuild (%s)" % [nose])
+	# One clock: the crops grow older with the tracks, and by nothing else.
+	var time: float = crops._clock
+	view.update_live(50.0, false)
+	view.sync(50.0)
+	_check(crops._clock == time, "Frames alone do not age the crops")
+	tracks.step(0.1, _world._season, state.generation)
+	view.sync(5.0)
+	_check(is_equal_approx(crops._clock, time + 0.1), "The clock of the tracks does")
+	# On the map for a while: in 3D the path is as old as there.
 	tracks.step(tracks.HOLD_SECONDS + tracks.RISE_SECONDS * 0.5, _world._season, state.generation)
 	for i in 40:
 		view.sync(1.0 / 60.0)
@@ -1807,8 +1823,79 @@ func _drive_crop_view_checks() -> void:
 	await process_frame
 
 
+## The tracks as they are drawn, on the map and in 3D, when the ring of samples has come round.
+class MapProbe extends "res://scripts/drive_tracks_2d.gd":
+	var drawn := {}
+	func _repaint(part: int) -> void:
+		super(part)
+		drawn[part] = _shape(part, false)
+	func _drop(part: int) -> void:
+		super(part)
+		drawn.erase(part)
+
+
+class RibbonProbe extends "res://scripts/view3d/drive_track_ribbon.gd":
+	var corners := PackedVector3Array()
+	func _upload(chunk: int, at: int, points: PackedVector3Array, places: PackedVector2Array) -> void:
+		super(chunk, at, points, places)
+		if corners.is_empty(): corners.resize(CHUNK * CHUNKS * CORNERS)
+		for i in points.size(): corners[chunk * CHUNK * CORNERS + at + i] = points[i]
+
+
+func _wrapped_tracks() -> void:
+	var tracks = preload("res://scripts/drive_tracks.gd").new()
+	var map := MapProbe.new()
+	map.tracks = tracks
+	var ribbon := RibbonProbe.new()
+	root.add_child(map)
+	root.add_child(ribbon)
+	var wrong := [0, 0]
+	var looks := 0
+	for i in 15000:
+		tracks.drive(Vector2(i % 5000 * 6.0, 100.0 + i / 5000 * 100.0), Vector2.RIGHT, tracks.MEADOW, false)
+		if i % 7 != 0: continue
+		map.sync("summer")
+		ribbon.sync(tracks, "summer")
+		if tracks.next < tracks.CAPACITY - 40 or i % 91 != 0: continue
+		looks += 1
+		var joined := 0
+		for serial in range(tracks.first, tracks.next):
+			joined += int(tracks.joined(serial))
+			var at: int = serial % tracks.CAPACITY * ribbon.CORNERS
+			var shown: bool = ribbon.corners[at] != ribbon.corners[at + 2]
+			var right: bool = shown == tracks.joined(serial)
+			if shown: right = right and is_equal_approx(ribbon.corners[at + 2].x, tracks.at[serial % tracks.CAPACITY].x * WorldView.SCALE)
+			wrong[1] += int(not right)
+		var quads := 0
+		for part in map.drawn: quads += map.drawn[part][0].size() / 4
+		wrong[0] += int(quads != joined * 2)
+	_check(tracks.first > tracks.CAPACITY and looks > 60 and wrong == [0, 0], "Past the cap map and 3D draw the living samples and no others (%d looks: %s)" % [looks, wrong])
+	map.queue_free()
+	ribbon.queue_free()
+
+
+## A season changed during the first build in slices: the 3D view still ends up whole.
+func _season_during_first_build() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	_world._set_season("summer")
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	view.incremental_build = true
+	root.add_child(view)
+	view.rebuild(_world.world_state)
+	_world._set_season("winter")
+	for i in 2000:
+		await process_frame
+		if not view.build_running: break
+	view.sync()
+	_check(not view.build_running and view.drive_ribbon != null and view.drive_ribbon.is_inside_tree(), "A season change during the first build leaves the tracks their ribbon")
+	view.queue_free()
+	await process_frame
+
+
 ## Every piece of a ribbon faces up and is as wide as a tyre, forwards and backwards alike;
-## in a field its two halves make one bed above the lying crops and below the standing ones.
+## in a field its two halves make one bed on the ground, below footpaths, roads and water.
 func _ribbon_geometry(ribbon, script: Script) -> void:
 	for case in [[1.0, 0], [-1.0, 0], [1.0, 1], [-1.0, 1]]:
 		var way: float = case[0]
@@ -1832,7 +1919,7 @@ func _ribbon_geometry(ribbon, script: Script) -> void:
 				if (points[i + ribbon.QUAD[corner + 2]] - a).cross(points[i + ribbon.QUAD[corner + 1]] - a).y > 0.0: upward += 1
 				else: others += 1
 			others += int(absf(points[i].distance_to(points[i + 1]) - width * WorldView.SCALE) > 0.001)
-			others += int(not is_equal_approx(points[i].y, ribbon.BED_HEIGHT["summer"] if field else ribbon.HEIGHT))
+			others += int(not is_equal_approx(points[i].y, ribbon.HEIGHT))
 			if field and i % ribbon.CORNERS == 0: others += int(not points[i + 1].is_equal_approx(points[i + 4]))
 		_check(upward > 40 and others == 0, "Every ribbon faces up and has its width and height (%s: %d, %d)" % [case, upward, others])
 

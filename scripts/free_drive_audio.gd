@@ -25,10 +25,9 @@ const SURFACE_VOICES := {&"asphalt": &"asphalt", &"bridge": &"asphalt", &"crossi
 	&"meadow": &"grass", &"field": &"grass", &"forest": &"dirt", &"snow": &"snow"}
 ## Slower than this the ground is silent.
 const ROLLING := 4.0
-## The rustle of a field at full speed, how fast it swells and how fast it ebbs (1/s).
+## The rustle of a field at full speed, and how long it and the grass take to change places.
 const RUSTLE_DB := -29.0
-const RUSTLE_SWELL := 1.6
-const RUSTLE_EBB := 3.5
+const CROSSFADE_SECONDS := 0.8
 const RUSTLE_SECONDS := 1.4
 ## A deck edge or a rail sounds at most this often.
 const KNOCK_SECONDS := 0.5
@@ -58,6 +57,8 @@ var _pitch := PITCH_IDLE
 var _engine_db := SILENT_DB
 var _surface_db := SILENT_DB
 var _rustle_db := SILENT_DB
+## From the ground sound (0) over to the rustle (1).
+var _field := 0.0
 var _voice: StringName = &""
 var _ground: StringName = &""
 var _parked := 0.0
@@ -86,8 +87,7 @@ func update(drive, delta: float, audible: bool, vehicle := true, ambient := true
 	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():
 		silence()
 		return
-	var in_field: bool = ambient and drive.car.surface_kind == &"field"
-	_step_rustle(drive, delta, in_field)
+	_step_rustle(drive, delta, ambient)
 	if not vehicle:
 		silence_vehicle()
 		return
@@ -104,7 +104,7 @@ func update(drive, delta: float, audible: bool, vehicle := true, ambient := true
 		_unprepared = ""
 	_knock_wait = maxf(0.0, _knock_wait - delta)
 	_step_engine(drive, kind, delta)
-	_step_surface(drive, delta, in_field)
+	_step_surface(drive, delta)
 	_step_shots(drive, kind, delta)
 
 
@@ -151,7 +151,7 @@ func _step_engine(drive, kind: String, delta: float) -> void:
 	engine.pitch_scale = maxf(0.1, _pitch)
 
 
-func _step_surface(drive, delta: float, rustling := false) -> void:
+func _step_surface(drive, delta: float) -> void:
 	var speed := absf(drive.drive_speed)
 	var wish: StringName = SURFACE_VOICES.get(drive.car.surface_kind, &"asphalt")
 	# One player: the old ground fades out before the new one fades in.
@@ -160,25 +160,28 @@ func _step_surface(drive, delta: float, rustling := false) -> void:
 		_surface_db = SILENT_DB
 		_voice = wish
 	var wanted := SILENT_DB
-	if wish == _voice and speed >= ROLLING and not rustling:
+	if wish == _voice and speed >= ROLLING:
 		var share := clampf(speed / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
 		wanted = SURFACE_DB.get(_voice, -25.0) - 16.0 * (1.0 - sqrt(share))
 		surface.pitch_scale = 0.85 + 0.3 * share
-	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0)
+	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0, cos(_field * PI * 0.5))
 
 
-## The stalks of a field: a soft bed that swells slowly with the speed. It has no slider
-## of its own yet, so it follows Herní zvuky.
-func _step_rustle(drive, delta: float, in_field: bool) -> void:
-	if not in_field and not rustle.playing: return
-	if in_field and not _streams.has(&"rustle") and _task < 0: _start_making([&"rustle"])
+## The stalks of a field: a soft bed that swells with the speed and changes places with
+## the ground sound, evenly loud, once it is made. It has no slider of its own yet, so it
+## follows Herní zvuky.
+func _step_rustle(drive, delta: float, ambient: bool) -> void:
+	var in_field: bool = ambient and drive.car.surface_kind == &"field"
+	var made := _streams.has(&"rustle")
+	if in_field and not made and _task < 0: _start_making([&"rustle"])
+	_field = move_toward(_field, 1.0 if in_field and made else 0.0, delta / CROSSFADE_SECONDS)
 	var wanted := SILENT_DB
 	var speed := absf(drive.drive_speed)
-	if in_field and speed >= ROLLING:
+	if speed >= ROLLING:
 		var share := clampf(speed / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
 		wanted = RUSTLE_DB - 18.0 * (1.0 - sqrt(share)) + _effects_db()
 		rustle.pitch_scale = 0.9 + 0.2 * share
-	_rustle_db = _voice_level(rustle, &"rustle", _rustle_db, wanted, delta, RUSTLE_SWELL if wanted > _rustle_db else RUSTLE_EBB)
+	_rustle_db = _voice_level(rustle, &"rustle", _rustle_db, wanted, delta, 5.0, sin(_field * PI * 0.5) if ambient else 0.0)
 
 
 static func _effects_db() -> float:
@@ -186,15 +189,19 @@ static func _effects_db() -> float:
 	return minf(0.0, AudioServer.get_bus_volume_db(bus)) if bus >= 0 else 0.0
 
 
-## Moves one looping voice towards its level; it plays only while it can be heard.
-func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0) -> float:
+## Moves one looping voice towards its level, heard by the share `gain`; it plays only
+## while it can be heard.
+func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0, gain := 1.0) -> float:
 	level = lerpf(level, wanted, 1.0 - exp(-rate * delta))
 	if wanted <= SILENT_DB and (not player.playing or level < SILENT_DB + 3.0):
 		if player.playing: player.stop()
 		return SILENT_DB
 	if not _streams.has(sound): return SILENT_DB # Still being made; it will fade in.
+	if gain < 0.01:
+		if player.playing: player.stop()
+		return level
 	if player.stream != _streams[sound]: player.stream = _streams[sound]
-	player.volume_db = level
+	player.volume_db = level + linear_to_db(gain)
 	if not player.playing: player.play()
 	return level
 

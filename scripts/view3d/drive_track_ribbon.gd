@@ -6,8 +6,8 @@ extends Node3D
 ## shadows and the evening are the ground's own, and it fades by moving its texture:
 ## while nothing new is driven, nothing is written but that one number.
 ## In a field without snow the crops lie down (drive_crops.gd) and the ribbon is one soft
-## bed as wide as their path, just above the lying stalks: low spring crops and stubble
-## would hardly show the way by themselves.
+## bed on the ground as wide as their path: low spring crops and stubble would hardly show
+## the way by themselves.
 const Tracks := preload("res://scripts/drive_tracks.gd")
 const Art := preload("res://scripts/drive_track_art.gd")
 const Scale := preload("res://scripts/world_scale.gd")
@@ -18,8 +18,6 @@ const CORNERS := 8
 const QUAD := [0, 2, 1, 1, 2, 3]
 ## Above the highest wash of the meadow (-0.003), below the lowest bank (-0.001).
 const HEIGHT := -0.002
-## Above the tips of the lying crops, below those that stand.
-const BED_HEIGHT := {"spring": 0.022, "summer": 0.05, "autumn": 0.016}
 ## At most this many samples are taken over in one frame.
 const BATCH := 256
 const FADE_STEP := 0.5
@@ -66,7 +64,11 @@ func sync(tracks: Tracks, season: String) -> void:
 	_shown = true
 	_written_to = maxi(_written_to, tracks.first)
 	var end := mini(_written_to + BATCH, tracks.next)
-	while _written_to < end: _written_to = _write(tracks, _written_to, mini(end, (_written_to / CHUNK + 1) * CHUNK))
+	if _written_to < end:
+		while _written_to < end: _written_to = _write(tracks, _written_to, mini(end, (_written_to / CHUNK + 1) * CHUNK))
+		# The next place in the ring is not driven yet: this wipes the oldest piece there,
+		# whose beginning has just been written over.
+		_write(tracks, end, end + 1)
 	var aged := tracks.clock - tracks.born[tracks.first % Tracks.CAPACITY] > Tracks.HOLD_SECONDS
 	if tracks.clock - _faded_at >= (FADE_STEP if aged else IDLE_STEP):
 		_faded_at = tracks.clock
@@ -143,16 +145,20 @@ func _write(tracks: Tracks, from: int, to: int) -> int:
 	# A chunk coming round again holds the oldest tracks behind the new ones.
 	var box := _fill(tracks, from, to, points, places, _boxes[index] if _ends[index] >= 0 else AABB())
 	var at := (from % CHUNK) * CORNERS
-	var mesh: ArrayMesh = chunks[index].mesh
-	mesh.surface_update_vertex_region(0, at * 12, points.to_byte_array())
-	mesh.surface_update_attribute_region(0, at * 8, places.to_byte_array())
-	writes += to - from
+	_upload(index, at, points, places)
 	if not box.has_surface(): return to # Nothing to see in it yet.
 	_boxes[index] = box
 	_ends[index] = to - 1
 	chunks[index].custom_aabb = box.grow(0.01)
 	chunks[index].visible = true
 	return to
+
+
+func _upload(chunk: int, at: int, points: PackedVector3Array, places: PackedVector2Array) -> void:
+	var mesh: ArrayMesh = chunks[chunk].mesh
+	mesh.surface_update_vertex_region(0, at * 12, points.to_byte_array())
+	mesh.surface_update_attribute_region(0, at * 8, places.to_byte_array())
+	writes += points.size() / CORNERS
 
 
 ## The corners of these samples and where they are in the texture; returns `box` grown by
@@ -164,17 +170,16 @@ func _fill(tracks: Tracks, from: int, to: int, points: PackedVector3Array, place
 			corner += CORNERS
 			continue
 		# Two tyres, or the two halves of one bed.
-		var bed := tracks.ground(serial) == Tracks.FIELD and BED_HEIGHT.has(_season)
+		var bed := tracks.ground(serial) == Tracks.FIELD and _season != "winter"
 		var half: float = Tracks.PATH_HALF[tracks.size(serial)] * 0.5 if bed else Tracks.TYRE_HALF
 		var reach: float = half if bed else Tracks.TYRE_REACH[tracks.size(serial)]
-		var height: float = BED_HEIGHT[_season] if bed else HEIGHT
 		for side in 2:
 			for end in [serial - 1, serial]:
 				var slot: int = end % Tracks.CAPACITY
 				var u := tracks.born[slot] / Tracks.LIFE
 				for edge in 2:
 					var place: Vector2 = tracks.at[slot] + tracks.across[slot] * (reach * (side * 2 - 1) + half * (edge * 2 - 1))
-					var point := Vector3(place.x * Scale.SCALE, height, place.y * Scale.SCALE)
+					var point := Vector3(place.x * Scale.SCALE, HEIGHT, place.y * Scale.SCALE)
 					points[corner] = point
 					places[corner] = Vector2(u, 0.5 + (side + edge) * 0.25 if bed else edge * 0.5)
 					box = box.expand(point) if box.has_surface() else AABB(point, Vector3.ONE * 0.001)

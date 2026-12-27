@@ -494,7 +494,7 @@ var _puff_gap := 0.0
 var _puff_from := Vector3.ZERO
 var _synced_service_bay_revision := -1
 ## Tyre tracks of the driven vehicle; kept over rebuilds, like their samples.
-var drive_ribbon: DriveTrackRibbon
+var drive_ribbon := DriveTrackRibbon.new()
 var _drive_crops := DriveCrops.new()
 
 
@@ -508,6 +508,7 @@ func _ready() -> void:
 	add_child(payload_root)
 	add_child(boat_root)
 	add_child(_crate_wish_root)
+	add_child(drive_ribbon)
 	_horizon_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_horizon_ring)
 	astronomical_sky = AstronomicalSky.new()
@@ -642,7 +643,6 @@ func wobble_snowman(node: Node3D) -> void:
 ## Occupied house chimneys come from Christmas mode (`all_seasons` for benchmarks);
 ## locomotives puff year-round when a styled smoke variant is active.
 func update_live(delta: float, paused: bool) -> void:
-	field_crops.step(0.0 if paused else delta)
 	_smoke_chimneys.clear()
 	_smoke_locomotives.clear()
 	if source != null:
@@ -2444,9 +2444,6 @@ func _sync_service_bay() -> void:
 func _sync_drive_tracks(driven: State.VehiclePose) -> void:
 	var tracks := source.drive_tracks
 	if tracks == null: return
-	if drive_ribbon == null:
-		drive_ribbon = DriveTrackRibbon.new()
-		add_child(drive_ribbon)
 	drive_ribbon.sync(tracks, season)
 	_drive_crops.sync(field_crops, tracks, driven)
 

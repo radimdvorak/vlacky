@@ -606,7 +606,6 @@ func _ready() -> void:
 	add_child(_landscape)
 	_drive_tracks.world = self
 	world_state.drive_tracks = _drive_tracks
-	world_state.edited.connect(func(_revision): _drive_tracks.recheck())
 	_drive_tracks_2d = DriveTracks2D.new()
 	_drive_tracks_2d.tracks = _drive_tracks
 	_drive_tracks_2d.z_index = -5

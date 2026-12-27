@@ -9751,6 +9751,7 @@ func _driving_tracks() -> void:
 		for y in range(14, 20): _world._landscape.cells[Vector2i(x, y)] = "field"
 	var drive = _world._free_drive
 	var tracks = _world._drive_tracks
+	var steps: int = _world._history.size()
 	var written := str(preload("res://scripts/world_store.gd").capture(_world)).length()
 	_fd_steps(drive, 60)
 	_check(tracks.is_empty(), "A standing vehicle leaves nothing")
@@ -9797,7 +9798,6 @@ func _driving_tracks() -> void:
 	_world.request_free_drive_start(car.get_instance_id())
 	_check(tracks.first == 0 and tracks.next >= kept, "And when the next one begins")
 	# Never saved, never a step of the history.
-	var steps: int = _world._history.size()
 	var saved := str(preload("res://scripts/world_store.gd").capture(_world)) + str(preload("res://scripts/history_state.gd").capture(_world))
 	_check(not saved.contains("track_marks") and not saved.contains("drive_tracks") and absi(str(preload("res://scripts/world_store.gd").capture(_world)).length() - written) < 400 and _world._history.size() == steps, "Tracks are neither saved nor undone")
 	# Built over, or on other ground: those parts go, the rest stays.
@@ -9814,21 +9814,29 @@ func _driving_tracks() -> void:
 	settle.call()
 	var all: int = _track_pieces(tracks).size()
 	_world.world_state.notify_edited()
+	_check(tracks._check == -1, "An edit that builds nothing looks at no track")
+	_world.invalidate_free_drive_obstacles()
 	settle.call()
 	_check(all > 60 and _track_pieces(tracks).size() == all and tracks.cuts == 0, "An edit elsewhere takes no track away (%d)" % all)
 	_world._roads.replace([road, rough, PackedVector2Array([Vector2(500, 420), Vector2(500, 1280)])])
-	_world.world_state.notify_edited()
+	_world.invalidate_free_drive_obstacles()
 	settle.call()
 	var left := _track_pieces(tracks)
 	_check(left.size() < all and tracks.cuts == 1 and left.all(func(piece): return absf(piece[1].x - 500.0) > 9.0 and absf(piece[2].x - 500.0) > 9.0) and left.any(func(piece): return piece[1].x < 480.0) and left.any(func(piece): return piece[1].x > 520.0), "A road built over a track takes that part of it")
+	# A footpath beside the track covers a side of it: the track stays, below the path.
+	_world._walkways.replace([PackedVector2Array([Vector2(860, 700 + _world._walkways.WIDTH * 0.5 + 4.0), Vector2(1060, 700 + _world._walkways.WIDTH * 0.5 + 4.0)])])
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	_check(_world._walkways.near_walkway(Vector2(960, 700), tracks.PATH_HALF[0]) and _track_pieces(tracks) == left and _world._drive_tracks_2d.z_index + 1 < _world._walkways.z_index and _world._drive_tracks_2d.z_index + 1 < _world._streams.z_index and _world._drive_tracks_2d.z_index + 1 < _world._roads.z_index, "A footpath that covers one side of a track lies above it")
+	_world._walkways.replace([])
 	_world._streams.lakes.append(PackedVector2Array([Vector2(640, 640), Vector2(740, 640), Vector2(740, 760), Vector2(640, 760)]))
 	_world._streams.replace(_world._streams.paths)
-	_world.world_state.notify_edited()
+	_world.invalidate_free_drive_obstacles()
 	settle.call()
 	_check(tracks.cuts == 2 and _track_pieces(tracks).all(func(piece): return piece[1].x < 640.0 or piece[1].x > 740.0), "So does water")
 	_world._landscape.cells.erase(Vector2i(18, 14))
 	_world._landscape.cells[Vector2i(24, 14)] = "forest"
-	_world.world_state.notify_edited()
+	_world.invalidate_free_drive_obstacles()
 	settle.call()
 	_check(_track_pieces(tracks).all(func(piece): return (piece[2].x < 864.0 or piece[2].x > 912.0) and (piece[2].x < 1152.0 or piece[2].x > 1200.0)), "So does other ground painted over it")
 	_world._streams.lakes.clear()
@@ -9843,16 +9851,17 @@ func _driving_tracks_lifetime() -> void:
 	var draw := func(count: int):
 		for i in count: tracks.drive(Vector2(4000 + (i % 4000) * 6.0, 4000 + (i / 4000) * 400.0), Vector2.RIGHT, tracks.MEADOW, false)
 	tracks.step(5.0, "summer", generation)
-	_check(tracks.is_empty() and tracks.clock == 0.0 and tracks.at.is_empty(), "Without a track nothing ages and nothing is allocated")
+	_check(tracks.is_empty() and tracks.at.is_empty(), "Without a track nothing is allocated")
 	draw.call(100)
 	tracks.lift()
 	var count: int = tracks.next
+	var begun: float = tracks.clock
 	tracks.step(tracks.HOLD_SECONDS, "summer", generation)
 	var texture = preload("res://scripts/drive_track_art.gd")
 	var column := func(): return roundi(tracks.freshness(tracks.first) * (texture.AGES - 1))
 	_check(tracks.first == 0 and count > 40 and texture.strength(column.call()) > 0.95, "A track stays as it is for three minutes")
 	for i in 100: tracks.step(0.0, "summer", generation)
-	_check(tracks.clock == tracks.HOLD_SECONDS, "A pause stops its ageing")
+	_check(tracks.clock == begun + tracks.HOLD_SECONDS, "A pause stops its ageing")
 	var last := 1.1
 	var gentle := true
 	for i in 38:
@@ -9927,6 +9936,7 @@ func _field_sounds() -> void:
 	var grass: float = sound.surface.volume_db
 	_check(grass <= sound.SURFACE_DB[&"grass"] + 0.01 and sound._voice == &"grass", "Without the rustle a field sounds like the meadow (%.1f dB)" % grass)
 	sound.silence()
+	sound._field = 0.0
 	var levels: Array = []
 	_place_driven(drive, Vector2(200, 800), 0.0)
 	for i in 180:
@@ -9934,8 +9944,43 @@ func _field_sounds() -> void:
 		sound.update(drive, 1.0 / 60.0, true)
 		levels.append(sound.rustle.volume_db if sound.rustle.playing else sound.SILENT_DB)
 	var steepest := 0.0
-	for i in range(1, levels.size()): steepest = maxf(steepest, levels[i] - levels[i - 1])
-	_check(steepest < 1.0 and levels.max() <= sound.RUSTLE_DB and levels.max() < grass and levels[30] < levels[90], "The rustle swells slowly and stays below the grass (%.2f dB a step, %.1f dB)" % [steepest, levels.max()])
+	for i in range(1, levels.size()): steepest = maxf(steepest, db_to_linear(levels[i]) - db_to_linear(levels[i - 1]))
+	_check(steepest < db_to_linear(sound.RUSTLE_DB) * 0.1 and levels.max() <= sound.RUSTLE_DB and levels.max() < grass and levels[30] < levels[90], "The rustle swells slowly and stays below the grass (%.4f a step, %.1f dB)" % [steepest, levels.max()])
+	# From the meadow into the field at full speed and back: they change places evenly loud.
+	var power := func() -> float:
+		var sum := 0.0
+		for player in [sound.surface, sound.rustle]:
+			if player.playing: sum += pow(db_to_linear(player.volume_db), 2.0)
+		return sum
+	run.call(180, true, true)
+	var inside: float = power.call()
+	for x in range(0, 60):
+		for y in range(12, 24): _world._landscape.cells.erase(Vector2i(x, y))
+	var least := [INF]
+	var cross := func(steps: int):
+		for i in steps:
+			car.position = Vector2(400, 800)
+			drive.step(1.0 / 60.0)
+			sound.update(drive, 1.0 / 60.0, true)
+			least[0] = minf(least[0], power.call())
+	cross.call(120)
+	_check(car.surface_kind == &"meadow" and sound.surface.playing and not sound.rustle.playing, "Out of the field the grass is back")
+	for x in range(0, 60):
+		for y in range(12, 24): _world._landscape.cells[Vector2i(x, y)] = "field"
+	# Until the rustle is made, the grass goes on.
+	var made: AudioStream = sound._streams[&"rustle"]
+	sound._streams.erase(&"rustle")
+	sound._task = 0
+	for i in 60:
+		drive.step(1.0 / 60.0)
+		sound._step_rustle(drive, 1.0 / 60.0, true)
+		sound._step_surface(drive, 1.0 / 60.0)
+	_check(car.surface_kind == &"field" and sound.surface.playing and sound._field == 0.0, "Without a finished rustle the grass sounds on")
+	sound._task = -1
+	sound._streams[&"rustle"] = made
+	cross.call(120)
+	_check(sound.rustle.playing and not sound.surface.playing and sound._field == 1.0, "Then the rustle takes over")
+	_check(inside > 0.0 and least[0] >= inside * 0.8, "On the way in and out the ground is never quieter than in the field (%.2f)" % (least[0] / inside))
 	drive.gas_held = false
 	drive.brake_held = true
 	for i in 180:

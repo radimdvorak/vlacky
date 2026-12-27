@@ -8,13 +8,13 @@ const PROFILE := 8
 const PATH_PROFILE := 32
 ## Tyres darken the ground (they multiply it), so they fit any light and any meadow.
 const TYRES := {"spring": Color("c3d3a4"), "summer": Color("c8d1a0"), "autumn": Color("d0c19c"), "winter": Color("c2d2e2")}
-## What the lying crops of the 3D view and the ground between them are multiplied by.
+## What the ground between the lying crops of the 3D view is multiplied by.
 const BEDS := {"spring": Color("cddab0"), "summer": Color("e0cfa8"), "autumn": Color("dfcbab"), "winter": Color.WHITE}
 ## Pressed stalks: the bed, and light and dark streaks along the way.
 const PATHS := {
 	"spring": [Color("9fba70"), Color("c8dc9c"), Color("82a056")],
 	"summer": [Color("cdb36a"), Color("e8d48f"), Color("ae8f48")],
-	"autumn": [Color("cfae74"), Color("e3c78f"), Color("a88550")],
+	"autumn": [Color("a5804f"), Color("b8935f"), Color("8a6839")],
 }
 
 static var _textures: Dictionary = {}

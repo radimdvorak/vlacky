@@ -280,21 +280,22 @@ vehicle only (`driven`).
   on asphalt, forest tracks, decks and crossings, when standing or across a jump. They hold
   180 s and fade for 40 s of play (the constants of `field_crops.gd`); a pause stops their
   clock. Transient: not in `world.json`, `HistoryState` or `WorldView.signature()`; dropped with
-  another world or season, kept across 2D/3D, a new drive and a 3D rebuild. After an edit,
-  samples on changed or built-over ground go (64 a step). Drawn by `drive_tracks_2d.gd` (parts
+  another world or season, kept across 2D/3D, a new drive and a 3D rebuild. After an edit of
+  the obstacle geometry (`invalidate_free_drive_obstacles`), samples on changed or built-over
+  ground go (64 a step); what only covers a side of a track is drawn above it in 2D and 3D. Drawn by `drive_tracks_2d.gd` (parts
   redrawn on growth or a fade step) and `view3d/drive_track_ribbon.gd` (chunk meshes; a new
   sample writes only its corners, fading only moves the texture, multiplied with the ground).
-- *Pressed crops:* `view3d/drive_crops.gd` calls `field_crops.press` under the vehicle and lays
-  living field samples down again, a few a frame, after a rebuild (`builds`) or a stay on the
-  map. `WorldView.update_live` steps the crops; nobody else may. In a field without snow the
-  ribbon is one bed just above the lying stalks, so the way shows from above too.
+- *Pressed crops:* `view3d/drive_crops.gd` calls `field_crops.press` under the vehicle and along
+  the field samples the crops do not know yet: new ones, those driven on the map, and after a
+  rebuild (`builds`) all living ones, a few a frame. It alone steps the crops, by the clock of
+  the tracks. In a field without snow the ribbon is one bed on the ground below the stalks.
   `tools/drive_tracks_capture.gd` renders tracks, crops and the Zvuk panel.
 - *Sound:* `free_drive_audio.gd` (owned by `Main`) has three players on the SFX bus (engine,
   ground, one-shots) and the rustle of a field on the `Ambient` bus. Loops are synthesised once
   per vehicle kind on a worker thread and shared. Pause, background, muted effects and the end
   of the drive are silence. Two independent device switches: **Zvuky jízdy** is the vehicle
   (all three SFX players), **Zvuky okolí** the rustle. The rustle replaces the ground sound in
-  a field without snow; with Zvuky okolí off the ordinary grass sound of Zvuky jízdy is back.
+  a field without snow once it is made, in an equal-power crossfade; with Zvuky okolí off the ordinary grass sound of Zvuky jízdy is back.
   Without a slider of its own the rustle also follows the volume and mute of game sounds.
 
 `tools/driving_feel_capture.gd` renders all of it in four seasons;

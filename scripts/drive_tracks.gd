@@ -39,7 +39,7 @@ const _CHECKS_PER_STEP := 64
 var world: Node
 var first := 0
 var next := 0
-## Seconds of play; stands still in a pause and while there is no track.
+## Seconds of play; stands still in a pause. The pressed crops of the 3D view live by it too.
 var clock := 0.0
 ## Grows when everything has gone at once, and when the middle of some track has.
 var epoch := 0
@@ -97,8 +97,8 @@ func step(delta: float, season: String, generation: int, editing := false) -> vo
 		_season = season
 		_generation = generation
 		clear()
-	if first == next: return
 	clock += delta
+	if first == next: return
 	while first < next and clock - born[first % CAPACITY] >= LIFE: first += 1
 	if _check >= 0 and not editing: _compare()
 
@@ -111,7 +111,7 @@ func clear() -> void:
 	_check = -1
 
 
-## The world was edited: what lies under something new, or on ground that has changed, goes.
+## The ground was built on or painted: what lies under something new, or on ground that has changed, goes.
 func recheck() -> void:
 	if first < next: _check = first
 

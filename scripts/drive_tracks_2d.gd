@@ -39,6 +39,7 @@ func sync(for_season: String) -> void:
 		_drawn_to = tracks.first
 	if _drawn_to != tracks.next:
 		for part in range(maxi(_drawn_to / PART, low), (tracks.next - 1) / PART + 1): _repaint(part)
+		if tracks.next - tracks.first == Tracks.CAPACITY: _repaint(low) # The oldest made room.
 		_drawn_to = tracks.next
 		return
 	for part in _parts:
@@ -78,8 +79,16 @@ func _repaint(part: int) -> void:
 	for item in _parts[part]: item.queue_redraw()
 
 
-## In winter the field lies under snow and takes tyre tracks too.
 func _draw_part(item: Node2D, part: int, above: bool) -> void:
+	var shape := _shape(part, above)
+	if shape[0].is_empty(): return
+	var texture := Art.path(season) if above and season != "winter" else Art.tyres(season)
+	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(), shape[2], shape[0], PackedColorArray(), shape[1], PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
+
+
+## Points, places in the texture and indices of one part. In winter the field lies under
+## snow and takes tyre tracks too.
+func _shape(part: int, above: bool) -> Array:
 	var points := PackedVector2Array()
 	var places := PackedVector2Array()
 	var indices := PackedInt32Array()
@@ -92,9 +101,7 @@ func _draw_part(item: Node2D, part: int, above: bool) -> void:
 		else:
 			_piece(points, places, indices, serial, -Tracks.TYRE_REACH[size], Tracks.TYRE_HALF)
 			_piece(points, places, indices, serial, Tracks.TYRE_REACH[size], Tracks.TYRE_HALF)
-	if points.is_empty(): return
-	var texture := Art.path(season) if path else Art.tyres(season)
-	RenderingServer.canvas_item_add_triangle_array(item.get_canvas_item(), indices, points, PackedColorArray(), places, PackedInt32Array(), PackedFloat32Array(), texture.get_rid())
+	return [points, places, indices]
 
 
 func _piece(points: PackedVector2Array, places: PackedVector2Array, indices: PackedInt32Array, serial: int, middle: float, half: float) -> void:
