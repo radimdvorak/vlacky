@@ -267,7 +267,8 @@ static func restore(world, data: Dictionary) -> void:
 		var points := PackedVector2Array()
 		for point in record: points.append(_point(point))
 		walkways.append(points)
-	world._walkways.replace(walkways)
+	# Assign only: crossings need the road network and rails built further below.
+	world._walkways.paths = walkways
 	for record in data.tracks:
 		var track := Track.new()
 		world._track_layer.add_child(track)
