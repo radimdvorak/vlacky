@@ -273,6 +273,8 @@ func _way_arrows_checks() -> void:
 	var old_size := root.size
 	_world = await TestSupport.fresh_world(self, _world)
 	_world._traffic.set_process(false)
+	# The checks below compare light and dark offers: not the device's theme or the clock's.
+	_world._set_appearance("light")
 	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)]), PackedVector2Array([Vector2(700, 100), Vector2(700, 700)])])
 	_world._roads.prepare_network()
 	_world._select_tool(Main.Toolbar.Action.CAR)
@@ -639,11 +641,217 @@ func _way_arrows_checks() -> void:
 	root.size = old_size
 	await process_frame
 	view._resize()
+	await _way_breathing_checks(view, car_id)
+	await _way_gap_checks(view, car_id, bus_id)
 	view.way_offer_provider = Callable()
 	view.way_request_provider = Callable()
 	_way_state["offer"] = {}
 	view.refresh_way_arrows()
 	_check_input_clean(view, "way arrows")
+
+
+## An offer of junction `node` with the intended exit and the seconds left to it.
+func _way_next(node: int, intended: int, seconds: float, angles := [-1.5708, 0.0, 1.5708], locked := false, chosen := -1) -> Dictionary:
+	var offer := _way_offer(chosen, locked, angles)
+	offer["node"] = node
+	offer["intended"] = intended
+	offer["seconds"] = seconds
+	return offer
+
+
+func _way_show(view: ViewMode, offer: Dictionary) -> void:
+	_way_state["offer"] = offer
+	view.refresh_way_arrows()
+
+
+## Runs the arrows' own frames by hand, `seconds` of them in small steps.
+func _way_run(view: ViewMode, seconds: float) -> void:
+	var left := seconds
+	while left > 0.0001:
+		view._way_arrows._process(minf(0.05, left))
+		left -= 0.05
+
+
+func _way_glows(view: ViewMode) -> Array:
+	return view._way_arrows._plates.slice(0, view._way_arrows._exits.size()).map(func(plate): return plate.halo.modulate.a)
+
+
+## The arrow of the vehicle's own intention breathes while the choice is open, and only it.
+func _way_breathing_checks(view: ViewMode, car_id: int) -> void:
+	var arrows = view._way_arrows
+	arrows.set_process(false)
+	view.set_mode(ViewMode.CAB, car_id)
+	arrows.hide_now()
+	_way_show(view, _way_next(20, 22, 4.0))
+	var rects: Array = arrows.plate_rects()
+	_way_run(view, 0.35)
+	var lows := [9.0, 9.0, 9.0]
+	var highs := [-9.0, -9.0, -9.0]
+	var samples: Array = []
+	for step in 32:
+		arrows._process(0.1)
+		var glows := _way_glows(view)
+		samples.append(glows[1])
+		for i in 3:
+			lows[i] = minf(lows[i], glows[i])
+			highs[i] = maxf(highs[i], glows[i])
+	_check(lows[0] == 0.0 and highs[0] == 0.0 and lows[2] == 0.0 and highs[2] == 0.0 and lows[1] > 0.1 and lows[1] < 0.4 and highs[1] > 0.9, "Only the intended way arrow breathes, between a faint and a full warm glow (lows %s, highs %s)" % [str(lows), str(highs)])
+	var periodic := true
+	var steps_small := true
+	for i in 16: periodic = periodic and absf(samples[i] - samples[i + 16]) < 0.02
+	for i in 31: steps_small = steps_small and absf(samples[i + 1] - samples[i]) < 0.2
+	_check(periodic and steps_small, "A breath of the way arrow takes 1.6 s and never flashes (%s)" % str(samples.slice(0, 17)))
+	var opaque: bool = arrows._plates.slice(0, 3).all(func(plate): return plate.modulate.a == 1.0 and not plate.dimmed and not plate.chosen)
+	_check(opaque and arrows.plate_rects() == rects and arrows._plates[1].scale == Vector2.ONE, "Breathing leaves the plates opaque and their touch targets as they were")
+	# Transform and modulate only: no plate and no glow is drawn again while it breathes.
+	await process_frame
+	await process_frame
+	var draws := [0]
+	var count := func(): draws[0] += 1
+	for plate in arrows._plates:
+		plate.draw.connect(count)
+		plate.halo.draw.connect(count)
+	for step in 40: arrows._process(0.05)
+	await process_frame
+	await process_frame
+	var quiet: int = draws[0]
+	arrows.set_offer(_way_state["offer"], true)
+	await process_frame
+	await process_frame
+	var themed: int = draws[0]
+	arrows.set_offer(_way_state["offer"], false)
+	for plate in arrows._plates:
+		plate.draw.disconnect(count)
+		plate.halo.draw.disconnect(count)
+	_check(quiet == 0 and themed >= 6, "A breathing way arrow is never redrawn, while a theme change redraws (%d, then %d)" % [quiet, themed])
+	# A changed intention moves the glow softly to the other arrow, with no repaint.
+	var requests: int = arrows.redraw_requests
+	_way_show(view, _way_next(20, 33, 3.6))
+	arrows._process(0.05)
+	var between := _way_glows(view)
+	_way_run(view, 0.5)
+	var after := _way_glows(view)
+	_check(between[1] > 0.0 and between[2] > 0.0 and between[2] < 0.3 and after[1] == 0.0 and after[2] > 0.1 and arrows.redraw_requests == requests, "A changed intention moves the glow softly to the other way arrow (%s, then %s)" % [str(between), str(after)])
+	# A tap on the breathing arrow ends the breathing and turns it gold.
+	var requests_before := (_way_state["requests"] as Array).size()
+	_touch_tap(3, arrows.plate_rect(2).get_center())
+	_way_run(view, 0.5)
+	_check((_way_state["requests"] as Array).size() == requests_before + 1 and arrows._plates[2].chosen and _way_glows(view) == [0.0, 0.0, 0.0] and not arrows._glow_pending, "Tapping the breathing way arrow turns it gold and ends the breathing (%s)" % str(_way_glows(view)))
+	# Another arrow chosen: the intended one does not glow either.
+	_way_show(view, _way_next(21, 22, 4.0, [-1.5708, 0.0, 1.5708], false, 11))
+	_way_run(view, 1.0)
+	_check(_way_glows(view) == [0.0, 0.0, 0.0] and arrows._plates[1].dimmed, "With another way arrow chosen nothing breathes")
+	# Locked with nothing chosen: the intended arrow keeps a steady glow, the others step back.
+	_way_show(view, _way_next(22, 22, 4.0))
+	_way_run(view, 0.4)
+	_way_show(view, _way_next(22, 22, 1.0, [-1.5708, 0.0, 1.5708], true))
+	_way_run(view, 0.6)
+	var steady := _way_glows(view)
+	_way_run(view, 0.7)
+	_check(steady == _way_glows(view) and steady[1] > 0.6 and steady[0] == 0.0 and steady[2] == 0.0 and not arrows._glow_pending, "A locked way offer with nothing chosen keeps a steady glow on the intended arrow (%s)" % str(steady))
+	_check(not arrows._plates[1].dimmed and arrows._plates[0].dimmed and arrows._plates[2].dimmed, "Only the other way arrows step back from a locked intention")
+	_way_show(view, _way_next(23, -1, 1.0, [-1.5708, 0.0, 1.5708], true))
+	_way_run(view, 0.6)
+	_check(_way_glows(view) == [0.0, 0.0, 0.0] and arrows._plates.slice(0, 3).all(func(plate): return plate.dimmed), "A locked way offer with an unknown intention glows nowhere")
+	arrows.hide_now()
+	arrows.set_process(true)
+
+
+## The quiet gap between the arrows of a passed junction and those of the next one.
+func _way_gap_checks(view: ViewMode, car_id: int, bus_id: int) -> void:
+	var arrows = view._way_arrows
+	arrows.set_process(false)
+	view.set_mode(ViewMode.CAB, car_id)
+	arrows.hide_now()
+	var wide := [-1.5708, 0.0, 1.5708]
+	var two := [-0.8, 0.8]
+	_way_show(view, _way_next(30, 22, 4.0))
+	_check(arrows.visible and int(arrows.offer.get("node", -1)) == 30, "Following starts with no gap before the first way arrows")
+	_way_run(view, 0.4)
+	var point: Vector2 = arrows.plate_rect(0).get_center()
+	var next := _way_next(31, 11, 4.0, two)
+	var requests := (_way_state["requests"] as Array).size()
+	_touch(7, true, point)
+	_way_show(view, next)
+	_check(arrows.offer.is_empty() and arrows.hit_index(point) == -1 and int(arrows.pointer) == -2 and arrows.plate_rects().size() == 3 and arrows._plates[0].angle == -1.5708, "The passed junction's arrows fade out as they were, not turned into the next one")
+	_touch(7, false, point)
+	_way_run(view, 0.35)
+	var gone: bool = not arrows.visible
+	_way_show(view, next)
+	_touch(8, true, point)
+	var unclaimed: bool = int(arrows.pointer) == -2 and view._touches.has(8)
+	_touch(8, false, point)
+	view.reset_look()
+	_check(gone and unclaimed and (_way_state["requests"] as Array).size() == requests, "Nothing is hittable or claims a finger in the gap")
+	_way_run(view, 0.65)
+	_way_show(view, next)
+	var still: bool = not arrows.visible
+	_way_run(view, 0.2)
+	_way_show(view, next)
+	_check(still and arrows.visible and int(arrows.offer.get("node", -1)) == 31 and arrows.appear < 0.05 and arrows.plate_rects().size() == 2, "The next junction's arrows appear after a gap of about 0.8 s")
+	# Short of time, the gap ends.
+	_way_run(view, 0.4)
+	_way_show(view, _way_next(32, 22, 2.8))
+	_way_run(view, 0.4)
+	_way_show(view, _way_next(32, 22, 2.6))
+	var held: bool = not arrows.visible
+	_way_show(view, _way_next(32, 22, 2.5))
+	_check(held and arrows.visible and int(arrows.offer.get("node", -1)) == 32, "The gap is cut short when the next junction is 2.5 s away")
+	_way_run(view, 0.4)
+	_way_show(view, _way_next(33, 22, 1.5, two))
+	_check(arrows.visible and int(arrows.offer.get("node", -1)) == 33 and arrows.appear < 0.05, "A junction close behind replaces the arrows at once, fading in afresh")
+	# Nothing on offer in between counts into the gap.
+	_way_run(view, 0.4)
+	_way_show(view, {})
+	_way_run(view, 1.2)
+	_way_show(view, _way_next(34, 22, 4.0))
+	_check(arrows.visible and int(arrows.offer.get("node", -1)) == 34, "Arrows gone for a while already need no more gap")
+	# The same junction and approach returning waits for nothing.
+	_way_run(view, 0.4)
+	_way_show(view, _way_next(35, 22, 4.0))
+	_way_run(view, 0.5)
+	_way_show(view, _way_next(34, 22, 3.5))
+	_check(arrows.visible and int(arrows.offer.get("node", -1)) == 34, "The same junction coming back during the gap shows at once")
+	_way_run(view, 0.4)
+	_way_show(view, {})
+	_way_run(view, 0.1)
+	_way_show(view, _way_next(34, 22, 3.5))
+	_check(arrows.visible and arrows.appear > 0.3, "The same junction coming back mid fade-out resumes with no gap")
+	# hide_now, a pause, the picker, another vehicle and another view all forget the junction.
+	var forgot: Array = []
+	for how in ["hide_now", "pause", "picker", "vehicle", "view"]:
+		view.set_mode(ViewMode.CAB, car_id)
+		arrows.hide_now()
+		_way_show(view, _way_next(40, 22, 4.0))
+		_way_run(view, 0.4)
+		# Faded out already, so that only the memory of the junction is left to drop.
+		_way_show(view, {})
+		_way_run(view, 0.4)
+		var remembered: bool = arrows.remembers_junction() and not arrows.visible
+		match how:
+			"hide_now":
+				arrows.hide_now()
+			"pause":
+				_world.set_simulation_paused(true)
+				view._sync_way_arrows(0.2)
+				_world.set_simulation_paused(false)
+			"picker":
+				view._toggle_cab_picker()
+				await process_frame
+				view._sync_way_arrows(0.2)
+				if is_instance_valid(view._cab_picker): view._cab_picker.close()
+				await process_frame
+			"vehicle":
+				view.set_mode(ViewMode.CAB, bus_id)
+			"view":
+				view.set_mode(ViewMode.LANDSCAPE)
+				view.set_mode(ViewMode.CAB, car_id)
+		_way_show(view, _way_next(41, 22, 4.0))
+		if not (remembered and arrows.visible and int(arrows.offer.get("node", -1)) == 41): forgot.append(how)
+	_check(forgot.is_empty(), "No gap follows hide_now, a pause, the picker, another vehicle or another view (failed: %s)" % str(forgot))
+	view.set_mode(ViewMode.CAB, car_id)
+	arrows.hide_now()
+	arrows.set_process(true)
 
 
 ## End to end through the real facade (no injected provider): a

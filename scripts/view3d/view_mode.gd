@@ -1679,7 +1679,8 @@ func _sync_way_arrows(delta: float) -> void:
 		return
 	if not _way_arrows_eligible():
 		_way_clock = 0.0
-		if _way_arrows.visible or _way_arrows.pointer != -2 or not _way_arrows.offer.is_empty():
+		# Faded-out arrows are forgotten too, so no gap follows a pause or a picker.
+		if _way_arrows.visible or _way_arrows.pointer != -2 or not _way_arrows.offer.is_empty() or _way_arrows.remembers_junction():
 			_way_arrows.hide_now()
 		return
 	_way_clock -= delta
