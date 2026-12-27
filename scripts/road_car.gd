@@ -56,6 +56,10 @@ var turn_paces_of: Curve2D
 var plan_pace := INF
 var plan_pace_of := PackedVector2Array()
 var plan: Dictionary = {}
+## The exit the child wishes for at the next junction with a choice: {} or {"node", "from",
+## "exit"} (see RoadTraffic.way_ahead), plus "taken" once a turn there has begun. Never
+## saved, not in Undo, not in the 3D rebuild signature.
+var way: Dictionary = {}
 var waiting := false
 var wait_seconds := 0.0
 ## Patience rule (never saved): whether the car drives through other vehicles and
@@ -238,6 +242,7 @@ func restore_motion(state: Dictionary) -> void:
 	turn_node = -1
 	turn_curve = curve_from(turn.points) if not turn.is_empty() else null
 	plan = {}
+	way = {}
 	pass_phase = 0
 	pass_leader = null
 	lane_mix = 1.0

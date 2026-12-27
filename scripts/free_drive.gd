@@ -210,6 +210,7 @@ func start(for_car: Node2D) -> bool:
 	for_car.turn_node = -1
 	for_car.turn_curve = null
 	for_car.plan = {}
+	for_car.way = {}
 	for_car.waiting = false
 	for_car.wait_seconds = 0.0
 	for_car.junction_held = false
