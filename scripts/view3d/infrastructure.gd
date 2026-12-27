@@ -1175,8 +1175,13 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 	var reach := default_foot
 	var limit := crown_height - 0.02
 	var checks := 0
-	# A piece whose box stays outside this one cannot come within reach.
-	var near := Rect2(from, Vector2.ZERO).expand(to).grow(EMBANKMENT_ROAD_CLEAR + 1.0)
+	# A piece farther than this along either axis cannot come within reach. Plain
+	# 64-bit floats: a Rect2 would round these edges far from the origin.
+	var pad := EMBANKMENT_ROAD_CLEAR + 1.0
+	var min_x := minf(from.x, to.x) - pad
+	var max_x := maxf(from.x, to.x) + pad
+	var min_y := minf(from.y, to.y) - pad
+	var max_y := maxf(from.y, to.y) + pad
 	# Index buckets already carry a one-cell margin, so the cell in the middle
 	# holds every road within reach of this short cross-section.
 	var bucket: Array = _road_buckets.get(Vector2i(((from + to) * 0.5 / Network.CELL).floor()), [])
@@ -1184,7 +1189,10 @@ func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, defa
 	var counted := bucket.size() > MAX_PIER_CHECKS
 	for index in bucket:
 		var segment: Dictionary = _road_segments[index]
-		var reaches := near.intersects(Rect2(segment.a, Vector2.ZERO).expand(segment.b))
+		var a: Vector2 = segment.a
+		var b: Vector2 = segment.b
+		var reaches := maxf(a.x, b.x) >= min_x and minf(a.x, b.x) <= max_x \
+				and maxf(a.y, b.y) >= min_y and minf(a.y, b.y) <= max_y
 		if not reaches and not counted: continue
 		var road := int(segment.road)
 		if road == exclude_road and _segment_local(segment.offset, segment.length, exclude_road_offset,

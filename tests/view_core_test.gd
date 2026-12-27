@@ -2329,6 +2329,7 @@ func _road_visibility_checks() -> void:
 		for built in [beside, across, falling]:
 			_check(_wind_axis_ok(built[0], Vector3.UP) and _wind_norm_axis_ok(built[0], built[1], Vector3.UP) and _wind_dot_ok(built[0], built[1]), "%s embankment narrowed beside a road still faces up and out" % label)
 	_descending_road_checks()
+	_far_road_check()
 	_wedge_sector_checks(root)
 	var view = WorldView.new()
 	root.add_child(view)
@@ -2386,6 +2387,22 @@ func _road_visibility_checks() -> void:
 	_check(needle.size() > 2 and parts[0].is_empty() and parts[1] == [beside],
 		"The needle join of a nearly straight way claims nothing beside it")
 	root.free()
+
+
+## Far from the origin 32-bit floats lie 8 units apart; a lower road 24 units
+## beside a ramp must still narrow it.
+func _far_road_check() -> void:
+	var infra = Infrastructure.new()
+	infra.road_curves.append(Curve2D.new())
+	infra._road_segments.assign([{"road": 0, "offset": 0.0, "length": 400.0,
+		"a": Vector2(80000032, -200), "b": Vector2(80000032, 200)}])
+	var origin := Vector2(80000008, 0)
+	infra._road_buckets = {Vector2i(((origin + Vector2(0, 38.5)) / Infrastructure.Network.CELL).floor()): [0]}
+	infra._road_lengths = PackedFloat32Array([400.0])
+	infra._road_closed_flags.assign([false])
+	infra._road_calc_ready = true
+	var foot: float = infra._embankment_foot(origin, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(foot, 24.0), "An embankment tucks beside a lower road far from the origin (%.2f)" % foot)
 
 
 ## A real road_height() profile that dips below the crown only between the
