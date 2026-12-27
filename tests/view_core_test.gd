@@ -56,6 +56,20 @@ class _BesideInfra extends _StraightInfra:
 		return 0.0 if id == low_road and offset >= drop_at else 0.5
 
 
+## A world with one rail bridge over track 0, deck from 300 to 400.94 units.
+class _RailBridgeState extends "res://scripts/world_state.gd":
+	func read_geometry() -> Geometry:
+		var result := super()
+		var bridge := FeatureData.new()
+		bridge.kind = "bridge"
+		bridge.track_id = tracks[0].get_instance_id()
+		bridge.offset = 350.47
+		bridge.half_length = 50.47
+		bridge.transform = Transform2D(0.0, Vector2(350.47, 300))
+		result.features.append(bridge)
+		return result
+
+
 ## Curved track (arc of radius 600 map units) for the tunnel lining diagonal check.
 class _CurvedInfra extends Infrastructure:
 	func sample(id: int, offset: float) -> Transform2D:
@@ -197,6 +211,7 @@ func _run() -> void:
 	await _warehouse_view_checks()
 	_winding_checks()
 	await _road_visibility_checks()
+	await _ramp_layer_checks()
 	_group_end()
 	_group_begin("_service_bay_view_checks")
 	await _service_bay_view_checks()
@@ -2393,6 +2408,108 @@ func _two_crossing_dip_checks() -> void:
 		"A level crossing leaves a low sliver between two high sides")
 	var sliver: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
 	_check(absf(sliver - 31.0) < 0.01, "An embankment tucks before a low sliver between two cuts (%.2f)" % sliver)
+
+
+## The triangles of one colour in the built scene.
+func _built_triangles(node: Node, color: Color, result := PackedVector3Array()) -> PackedVector3Array:
+	if node is MeshInstance3D and node.mesh != null:
+		for s in node.mesh.get_surface_count():
+			var arrays: Array = node.mesh.surface_get_arrays(s)
+			if arrays[Mesh.ARRAY_COLOR] == null: continue
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+			var order = arrays[Mesh.ARRAY_INDEX]
+			var count: int = vertices.size() if order == null else order.size()
+			for t in range(0, count, 3):
+				var first: int = t if order == null else order[t]
+				var found := colors[first]
+				if absf(found.r - color.r) > 0.006 or absf(found.g - color.g) > 0.006 or absf(found.b - color.b) > 0.006: continue
+				for k in 3: result.append(node.transform * vertices[t + k if order == null else order[t + k]])
+	for child in node.get_children(): result = _built_triangles(child, color, result)
+	return result
+
+
+## The top of the triangles above a map point, -INF where there are none.
+func _top_at(triangles: PackedVector3Array, at: Vector2) -> float:
+	var p := at * WorldView.SCALE
+	var best := -INF
+	for t in range(0, triangles.size(), 3):
+		var a := triangles[t]
+		var ab := Vector2(triangles[t + 1].x - a.x, triangles[t + 1].z - a.z)
+		var ac := Vector2(triangles[t + 2].x - a.x, triangles[t + 2].z - a.z)
+		var d := ab.cross(ac)
+		if absf(d) < 1e-12: continue
+		var ap := p - Vector2(a.x, a.z)
+		var u := ap.cross(ac) / d
+		var v := ab.cross(ap) / d
+		if u < -0.0001 or v < -0.0001 or u + v > 1.0001: continue
+		best = maxf(best, a.y + u * (triangles[t + 1].y - a.y) + v * (triangles[t + 2].y - a.y))
+	return best
+
+
+## The smallest and largest height of a layer above the surface under it, read
+## densely inside each of its triangles wherever that surface is above `floor`.
+func _layer_gap(layer: PackedVector3Array, under: PackedVector3Array, floor: float) -> Vector2:
+	var gap := Vector2(INF, -INF)
+	for t in range(0, layer.size(), 3):
+		var centre := (layer[t] + layer[t + 1] + layer[t + 2]) / 3.0
+		for i in 7:
+			for j in 7 - i:
+				var p := layer[t] + (layer[t + 1] - layer[t]) * (i / 6.0) + (layer[t + 2] - layer[t]) * (j / 6.0)
+				p = centre.lerp(p, 0.998)
+				var below := _top_at(under, Vector2(p.x, p.z) / WorldView.SCALE)
+				if below <= floor: continue
+				gap = Vector2(minf(gap.x, p.y - below), maxf(gap.y, p.y - below))
+	return gap
+
+
+## Layers on a 29-unit ramp follow the chords of the surface under them.
+func _ramp_layer_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var track = preload("res://scripts/track.gd").new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(0, 300))
+	curve.add_point(Vector2(430, 300))
+	track.use_curve(curve, false)
+	root.add_child(track)
+	var state := _RailBridgeState.new()
+	state.tracks.append(track)
+	state.road_paths = [PackedVector2Array([Vector2(0, 0), Vector2(430, 0)])]
+	state.road_bridges = [{"road": 0, "interval": Vector2(300, 400.94)}]
+	state.road_forest_active = [PackedVector2Array([Vector2(352, 0), Vector2(430, 0)])]
+	for y in [0.0, 300.0]:
+		state.lakes.append(PackedVector2Array([Vector2(320, y - 40), Vector2(380, y - 40), Vector2(380, y + 40), Vector2(320, y + 40)]))
+	var view = WorldView.new()
+	root.add_child(view)
+	view.textured_details = false
+	await view.rebuild(state)
+	var asphalt := _built_triangles(view.static_root, Color("858c88"))
+	var marks := _built_triangles(view.static_root, Color("e5e3ce"))
+	var forest := _built_triangles(view.static_root, Color("9b8461"))
+	var bed := _built_triangles(view.static_root, Color("c5bba0"))
+	var earth := _built_triangles(view.static_root, WorldView.Palette.ground("summer").lerp(WorldView.Palette.forest("summer"), 0.4))
+	_check(view.infrastructure.road_height(0, 400.94) > 1.1 and view.infrastructure.rail_height(track.get_instance_id(), 400.94) > 1.1
+		and view.infrastructure.road_height(0, 430.0) < 0.01, "The test road and rail drop from a lake deck within 29 units")
+	for layer in [["road", asphalt, 0.0, 0.009], ["rail", bed, 300.0, 0.015]]:
+		var clear := INF
+		var seen := 0
+		for i in 141:
+			for side in [-15.0, 0.0, 15.0]:
+				var at := Vector2(360.0 + i * 0.5, layer[2] + side)
+				var slope_top := _top_at(earth, at)
+				if slope_top == -INF: continue
+				seen += 1
+				clear = minf(clear, _top_at(layer[1], at) - slope_top)
+		_check(seen > 100 and clear > layer[3], "The %s embankment stays under its surface on a steep ramp (%.4f)" % [layer[0], clear])
+	var dashes := _layer_gap(marks, asphalt, -INF)
+	var ramp_dash := false
+	for v in marks: ramp_dash = ramp_dash or v.x / WorldView.SCALE > 405.0
+	_check(ramp_dash and dashes.x > 0.003 and dashes.x < 0.005 and dashes.y > 0.003 and dashes.y < 0.005, "The centre line lies on the asphalt along the ramp (%.4f..%.4f)" % [dashes.x, dashes.y])
+	# Lower down the bumps of the dirt road fade in.
+	var dirt := _layer_gap(forest, asphalt, 0.06)
+	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt along the ramp (%.4f..%.4f)" % [dirt.x, dirt.y])
+	root.free()
 
 
 func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:

@@ -23,6 +23,10 @@ const PIER_LOCAL_CLEAR := 68.0
 ## contacts and the surfaces under a bridge; one long road chord cannot hide
 ## a distant part of itself under a pier.
 const RAIL_INDEX_STEP := 24.0
+## Spacing of the height samples along a road or rail. The asphalt, the ballast
+## bed, the embankments under them and what lies on the asphalt share it: another
+## spacing gives other chords, which cross at the foot and crest of a steep ramp.
+const SURFACE_STEP := 10.0
 const ROAD_INDEX_STEP := RoadLift.INDEX_STEP
 ## Path indexes stay bounded on huge saved worlds. When an index is truncated,
 ## no pier is placed and an uncertain bridge keeps the conservative height.
@@ -780,6 +784,21 @@ func road_offsets(id: int, step: float) -> PackedFloat32Array:
 	return result
 
 
+## How many equal steps a rail of `length` is sampled in.
+static func rail_steps(length: float) -> int:
+	return maxi(1, ceili(length / SURFACE_STEP))
+
+## A road as its asphalt is built: {"offsets", "points", "heights"}.
+func road_polyline(id: int) -> Dictionary:
+	var curve := road_curves[id]
+	var offsets := road_offsets(id, SURFACE_STEP)
+	var points := PackedVector2Array()
+	var heights := PackedFloat32Array()
+	for at in offsets:
+		points.append(curve.sample_baked(at))
+		heights.append(road_height(id, at))
+	return {"offsets": offsets, "points": points, "heights": heights}
+
 func sample(id: int, offset: float) -> Transform2D:
 	var track = tracks[id]
 	var length: float = track.length()
@@ -1336,7 +1355,7 @@ func _embankments() -> void:
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 0
 	for track in tracks.values():
-		var steps := maxi(1, ceili(track.length() / 12))
+		var steps := rail_steps(track.length())
 		# Each boundary height is shared by two neighbouring steps.
 		var heights := PackedFloat32Array()
 		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
@@ -1372,9 +1391,9 @@ func _embankments() -> void:
 		var curve := road_curves[id]
 		var closed := _road_closed(id)
 		var length := curve.get_baked_length()
-		var offsets := road_offsets(id, 12.0)
-		var heights := PackedFloat32Array()
-		for at in offsets: heights.append(road_height(id, at))
+		var line := road_polyline(id)
+		var offsets: PackedFloat32Array = line.offsets
+		var heights: PackedFloat32Array = line.heights
 		var frame := func(i: int) -> Transform2D: return curve.sample_baked_with_rotation(offsets[i])
 		var decks: Array[bool] = []
 		for i in offsets.size() - 1:
