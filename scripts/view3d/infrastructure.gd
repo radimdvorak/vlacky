@@ -4,6 +4,7 @@ const RoadKind := preload("res://scripts/road_kind.gd")
 const CrossingGeometry := preload("res://scripts/crossing_geometry.gd")
 const BridgeProfile := preload("res://scripts/bridge_profile.gd")
 const RoadLift := preload("res://scripts/road_lift.gd")
+const RoadSurface := preload("res://scripts/view3d/road_surface.gd")
 const Network := preload("res://scripts/road_network.gd")
 const PondArt := preload("res://scripts/pond_art.gd")
 const RAIL_HEIGHT := 2.1
@@ -23,6 +24,10 @@ const PIER_LOCAL_CLEAR := 68.0
 ## contacts and the surfaces under a bridge; one long road chord cannot hide
 ## a distant part of itself under a pier.
 const RAIL_INDEX_STEP := 24.0
+## Spacing of the height samples along a road or rail. The asphalt, the ballast
+## bed, the embankments under them and what lies on the asphalt share it: another
+## spacing gives other chords, which cross at the foot and crest of a steep ramp.
+const SURFACE_STEP := 10.0
 const ROAD_INDEX_STEP := RoadLift.INDEX_STEP
 ## Path indexes stay bounded on huge saved worlds. When an index is truncated,
 ## no pier is placed and an uncertain bridge keeps the conservative height.
@@ -38,6 +43,12 @@ const MAX_BRIDGE_BASE := 4.5
 const RAIL_AXLE_HALF := {"wagon": 18.0, "locomotive": 16.5}
 const ROAD_AXLE_HALF := {"car": 11.5, "bus": 18.56, RoadKind.TRUCK: 18.56}
 const DEPOT_LENGTH := BridgeProfile.SHED_LENGTH
+## Asphalt half width of a road plus a margin an earth slope keeps clear.
+const EMBANKMENT_ROAD_CLEAR := 29.0
+## A road piece this short that cannot be proven high counts as low.
+const EMBANKMENT_LOW_PIECE := 0.05
+## Grid cell of the plans that cut embankments, in map units.
+const EMBANKMENT_COVER_CELL := 128.0
 var view
 var geometry
 var tracks: Dictionary = {}
@@ -61,6 +72,7 @@ var _gate_meshes: Array = []
 # smooth ramps span tens of units, so interpolation matches them closely.
 const PROFILE_STEP := 2.0
 var _profiles: Dictionary = {}
+var _polylines: Dictionary = {}
 # Roads with a level crossing are evaluated exactly; a uniform cached profile
 # cannot represent the tight step at a deck edge.
 var _road_exact: Dictionary = {}
@@ -128,6 +140,7 @@ func clear_cache() -> void:
 	_configure_signature.clear()
 
 func configure(renderer, data, active_crossings: Array) -> void:
+	_polylines.clear()
 	var sig := _configure_key(data, active_crossings)
 	if not _configure_signature.is_empty() and sig == _configure_signature:
 		# Rail, road and water structures are unchanged; only the landscape or
@@ -773,8 +786,30 @@ func road_offsets(id: int, step: float) -> PackedFloat32Array:
 			result.append(at)
 			at += step
 	result.append(length)
-	return result
+	# Far along a long road, two offsets may become one 32-bit float.
+	var distinct := PackedFloat32Array()
+	for value in result:
+		if distinct.is_empty() or value > distinct[-1]: distinct.append(value)
+	return distinct
 
+
+## How many equal steps a rail of `length` is sampled in.
+static func rail_steps(length: float) -> int:
+	return maxi(1, ceili(length / SURFACE_STEP))
+
+## A road as its asphalt is built: {"offsets", "points", "heights"}. Built once
+## per rebuild.
+func road_polyline(id: int) -> Dictionary:
+	if _polylines.has(id): return _polylines[id]
+	var curve := road_curves[id]
+	var offsets := road_offsets(id, SURFACE_STEP)
+	var points := PackedVector2Array()
+	var heights := PackedFloat32Array()
+	for at in offsets:
+		points.append(curve.sample_baked(at))
+		heights.append(road_height(id, at))
+	_polylines[id] = {"offsets": offsets, "points": points, "heights": heights}
+	return _polylines[id]
 
 func sample(id: int, offset: float) -> Transform2D:
 	var track = tracks[id]
@@ -1125,54 +1160,506 @@ func _under_deck(spans: Array, offset: float, length: float, closed: bool) -> bo
 		elif offset >= deck.x and offset <= deck.y: return true
 	return false
 
+## How far the earth slope beside a ramp may reach sideways: `default_foot` in
+## open terrain, less where it would spill over a lower road. It stops at the
+## first point of the cross-section within EMBANKMENT_ROAD_CLEAR of that road,
+## but never closer than a nearly vertical wall just outside the top. A road
+## about as high as the crown (a joined one on the same ramp) does not count.
+## An incomplete index or a spent budget keeps the wall: never silently clear.
+func _embankment_foot(origin: Vector2, side_dir: Vector2, top_width: float, default_foot: float,
+		crown_height: float, exclude_road := -1, exclude_road_offset := -1.0) -> float:
+	var wall := top_width + 2.0
+	if not _road_index_complete: return wall
+	var from := origin + side_dir * top_width
+	var to := origin + side_dir * default_foot
+	var reach := default_foot
+	var limit := crown_height - 0.02
+	var checks := 0
+	# A piece farther than this along either axis cannot come within reach. Plain
+	# 64-bit floats: a Rect2 would round these edges far from the origin.
+	var pad := EMBANKMENT_ROAD_CLEAR + 1.0
+	var min_x := minf(from.x, to.x) - pad
+	var max_x := maxf(from.x, to.x) + pad
+	var min_y := minf(from.y, to.y) - pad
+	var max_y := maxf(from.y, to.y) + pad
+	# Index buckets already carry a one-cell margin, so the cell in the middle
+	# holds every road within reach of this short cross-section.
+	var bucket: Array = _road_buckets.get(Vector2i(((from + to) * 0.5 / Network.CELL).floor()), [])
+	# Only a bucket this full can spend the budget, which counts far pieces too.
+	var counted := bucket.size() > MAX_PIER_CHECKS
+	for index in bucket:
+		var segment: Dictionary = _road_segments[index]
+		var a: Vector2 = segment.a
+		var b: Vector2 = segment.b
+		var reaches := maxf(a.x, b.x) >= min_x and minf(a.x, b.x) <= max_x \
+				and maxf(a.y, b.y) >= min_y and minf(a.y, b.y) <= max_y
+		if not reaches and not counted: continue
+		var road := int(segment.road)
+		if road == exclude_road and _segment_local(segment.offset, segment.length, exclude_road_offset,
+				road_curves[road].get_baked_length(), _road_closed(road)):
+			continue
+		checks += 1
+		if checks > MAX_PIER_CHECKS: return wall
+		if not reaches: continue
+		var hit := _first_within(from, to, segment.a, segment.b, EMBANKMENT_ROAD_CLEAR)
+		if hit < 0.0: continue
+		var distance := lerpf(top_width, default_foot, hit)
+		if distance >= reach: continue
+		var closest := Geometry2D.get_closest_point_to_segment(origin + side_dir * distance, segment.a, segment.b)
+		if road_height(road, float(segment.offset) + segment.a.distance_to(closest)) < limit:
+			reach = distance
+			continue
+		# The nearest point is high, but the piece may drop further along.
+		var cuts := _profile_cuts(road, float(segment.offset), float(segment.offset) + float(segment.length))
+		var best := inverse_lerp(top_width, default_foot, reach)
+		for i in cuts.size() - 1:
+			# Read just inside the piece: the profile may step at a cut. A sliver
+			# too thin for that is read in its middle, and counts as low when no
+			# middle lies strictly between its ends.
+			var h0 := -INF
+			var h1 := -INF
+			if cuts[i + 1] - cuts[i] > EMBANKMENT_LOW_PIECE:
+				h0 = road_height(road, cuts[i] + 0.001)
+				h1 = road_height(road, cuts[i + 1] - 0.001)
+			else:
+				var middle: float = (cuts[i] + cuts[i + 1]) * 0.5
+				if middle > cuts[i] and middle < cuts[i + 1]:
+					h0 = road_height(road, middle)
+					h1 = h0
+			best = _low_part_hit(segment, cuts[i], cuts[i + 1], h0, h1, limit, from, to, best)
+		reach = lerpf(top_width, default_foot, best)
+	return maxf(reach, wall)
+
+
+## The offsets from `start` to `end` with every point between where the road
+## profile may step: where a level crossing with no room left for easing drops
+## the deck or the junction lift to zero, and opposite each deck of a loop,
+## where the deck's two ramps meet and may differ.
+func _profile_cuts(id: int, start: float, end: float) -> Array[float]:
+	var closed := _road_closed(id)
+	var length := road_curves[id].get_baked_length()
+	var points: Array[float] = []
+	for crossing in _road_calc.get(id, []):
+		if crossing.covered: continue
+		var steps: Array[float] = []
+		if crossing.support_radius <= 0.0: steps.append(float(crossing.nearest))
+		if is_finite(crossing.deck_edge) and crossing.deck_edge <= crossing.half: steps.append(float(crossing.deck_edge))
+		for reach in steps:
+			for at in [crossing.offset - reach, crossing.offset + reach]:
+				points.append(fposmod(at, length) if closed else at)
+	if closed:
+		for span in road_spans.get(id, []): points.append(fposmod(float(span.center) + length * 0.5, length))
+	var cuts: Array[float] = [start, end]
+	for at in points:
+		# Two steps often share a point; a piece of no width would count as low.
+		if at > start and at < end and not cuts.has(at): cuts.append(at)
+	cuts.sort()
+	return cuts
+
+
+## A bound on how fast road_height() changes between two neighbouring cuts. The
+## height is the larger of the eased deck and the eased junction lift, so the
+## steeper of the two bounds it. Each is a ramp S, at most `peak` high and
+## sloping at most 1.5 x height / ramp length, times crossing easings E within
+## 0..1, each sloping at most 1.5 / its radius, and
+## |(S E1 E2)'| <= |S'| + peak (|E1'| + |E2'|).
+## Only the ramps and easings that reach into the stretch count.
+func _road_slope(id: int, start: float, end: float) -> float:
+	# Without the built crossing records nothing about their easing is known.
+	if not _road_calc_ready and not road_levels.get(id, []).is_empty(): return INF
+	var closed := _road_closed(id)
+	var length := road_curves[id].get_baked_length()
+	var middle := (start + end) * 0.5
+	var spread := (end - start) * 0.5
+	var lift := 0.0
+	var lift_peak := 0.0
+	for support in road_supports.get(id, []):
+		var ramp := float(support.get("ramp", ROAD_RAMP))
+		lift_peak = maxf(lift_peak, float(support.height))
+		if _distance(middle, support.offset, length, closed) - spread < ramp:
+			lift = maxf(lift, 1.5 * float(support.height) / ramp)
+	var deck := 0.0
+	var deck_peak := 0.0
+	for span in road_spans.get(id, []):
+		var half := float(span.half)
+		var delta := middle - float(span.center)
+		if closed: delta = wrapf(delta, -length * 0.5, length * 0.5)
+		deck_peak = maxf(deck_peak, float(span.height))
+		for before in [true, false]:
+			# How far the stretch reaches from the deck centre toward this side.
+			var toward := -delta if before else delta
+			var ramp := BridgeProfile.side_ramp(span, before)
+			if not closed:
+				if BridgeProfile.flat_end(span, before, length, closed): continue
+				ramp = maxf(1.0, minf(ramp, BridgeProfile.end_room(span, before, length, closed)))
+			if toward + spread > half and toward - spread < half + ramp:
+				deck = maxf(deck, 1.5 * float(span.height) / ramp)
+	for crossing in _road_calc.get(id, []):
+		if crossing.covered: continue
+		var half: float = crossing.half
+		var distance := _distance(middle, crossing.offset, length, closed)
+		var radius: float = crossing.support_radius
+		if radius > 0.0 and distance + spread > half and distance - spread < half + radius:
+			lift += lift_peak * 1.5 / radius
+		# No room for easing is a step, which _profile_cuts() cuts at.
+		if not is_finite(crossing.deck_edge) or crossing.deck_edge <= half: continue
+		radius = minf(ROAD_RAMP, float(crossing.deck_edge) - half)
+		if distance + spread > half and distance - spread < half + radius:
+			deck += deck_peak * 1.5 / radius
+	return maxf(lift, deck)
+
+
+## `best` (a fraction of from..to) lowered to where the part of a road piece
+## below `limit` comes within reach. `start`..`end` are road offsets on
+## `segment` with no profile cut between, `h0` and `h1` the heights there.
+## A piece is left out only when it cannot come closer than `best`, or when
+## falling at its steepest slope over its whole length from the lower end stays
+## at or above `limit`. Otherwise it is halved; a short rest counts as low.
+func _low_part_hit(segment: Dictionary, start: float, end: float, h0: float, h1: float,
+		limit: float, from: Vector2, to: Vector2, best: float) -> float:
+	var a: Vector2 = segment.a.lerp(segment.b, (start - segment.offset) / segment.length)
+	var b: Vector2 = segment.a.lerp(segment.b, (end - segment.offset) / segment.length)
+	var hit := _first_within(from, to, a, b, EMBANKMENT_ROAD_CLEAR)
+	if hit < 0.0 or hit >= best: return best
+	var lowest := minf(h0, h1)
+	if lowest >= limit and lowest - _road_slope(int(segment.road), start, end) * (end - start) >= limit: return best
+	if end - start <= EMBANKMENT_LOW_PIECE: return hit
+	var middle := (start + end) * 0.5
+	var height := road_height(int(segment.road), middle)
+	best = _low_part_hit(segment, start, middle, h0, height, limit, from, to, best)
+	return _low_part_hit(segment, middle, end, height, h1, limit, from, to, best)
+
+
+## The fraction of from..to where it first comes within `radius` of a..b, or -1.
+static func _first_within(from: Vector2, to: Vector2, a: Vector2, b: Vector2, radius: float) -> float:
+	if Geometry2D.get_closest_point_to_segment(from, a, b).distance_to(from) < radius: return 0.0
+	if from.is_equal_approx(to): return -1.0
+	var best := INF
+	for end in [a, b]:
+		var at := Geometry2D.segment_intersects_circle(from, to, end, radius)
+		if at >= 0.0: best = minf(best, at)
+	# A point-like piece is the circle alone.
+	if not a.is_equal_approx(b):
+		var edge := (b - a).orthogonal().normalized() * radius
+		for shift in [edge, -edge]:
+			var hit = Geometry2D.segment_intersects_segment(from, to, a + shift, b + shift)
+			if hit != null: best = minf(best, from.distance_to(hit) / from.distance_to(to))
+	return best if is_finite(best) else -1.0
+
+
+## Foot reach at every sample along one side of a ramp. Neighbouring quads share
+## a sample, so the slope has no cracks; each sample also takes its neighbours'
+## limits, so both ends of a quad that would reach over a road are pulled in.
+## `frame` returns the Transform2D of sample i; `road` and `offsets` name the
+## embankment's own road, whose local piece does not count. `decks` marks the
+## steps under a bridge deck, which have no slope.
+func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array[bool], closed: bool, side: int,
+		top_width: float, default_foot: float, road := -1, offsets := PackedFloat32Array()) -> PackedFloat32Array:
+	var count := heights.size()
+	var raw := PackedFloat32Array()
+	raw.resize(count)
+	raw.fill(default_foot)
+	# A road shorter than the offset tolerance has one sample and no step.
+	if count < 2 or decks.is_empty(): return raw
+	for i in count:
+		# No road lies meaningfully below a crown this low.
+		if heights[i] <= 0.02: continue
+		var before := i - 1 if i > 0 else (count - 2 if closed else 0)
+		var after := i if i < count - 1 else (0 if closed else count - 2)
+		if decks[before] and decks[after]: continue
+		var origin: Vector2 = frame.call(i).origin
+		var across := Vector2.ZERO
+		# Along the cross-section of the step on either side, as the banks run.
+		for step in [before, after]:
+			var along: Vector2 = frame.call(step + 1).origin - frame.call(step).origin
+			var next := Vector2(-along.y, along.x).normalized() * side
+			if next == Vector2.ZERO or next.dot(across) > 0.9999: continue
+			across = next
+			raw[i] = minf(raw[i], _embankment_foot(origin, across, top_width,
+				default_foot, heights[i], road, offsets[i] if road >= 0 else -1.0))
+	var result := raw.duplicate()
+	for i in count:
+		var before := i - 1 if i > 0 else (count - 2 if closed else 0)
+		var after := i + 1 if i < count - 1 else (1 if closed else i)
+		result[i] = minf(raw[i], minf(raw[before], raw[after]))
+	return result
+
+
+## rail_height() at every step boundary; the renderer usually seeded it already.
+func _rail_step_heights(id: int, length: float, steps: int) -> PackedFloat32Array:
+	var seeded: Dictionary = _profiles.get([true, id], {})
+	if not seeded.is_empty() and seeded.steps == steps and seeded.length == length: return seeded.heights
+	var heights := PackedFloat32Array()
+	for i in steps + 1: heights.append(rail_height(id, length * i / steps))
+	return heights
+
+
 func _embankments() -> void:
 	var surface := SurfaceTool.new()
 	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var count := 0
 	for track in tracks.values():
-		var steps := maxi(1, ceili(track.length() / 12))
+		var steps := rail_steps(track.length())
 		# Each boundary height is shared by two neighbouring steps.
-		var heights := PackedFloat32Array()
-		for i in steps + 1: heights.append(rail_height(track.id, track.length() * i / steps))
+		var heights := _rail_step_heights(track.id, track.length(), steps)
+		var frames: Array[Transform2D] = []
+		for i in steps + 1: frames.append(sample(track.id, track.length() * i / steps))
+		var frame := func(i: int) -> Transform2D: return frames[i]
+		var decks: Array[bool] = []
 		for i in steps:
-			var a: float = track.length() * i / steps
-			var b: float = track.length() * (i + 1) / steps
-			var deck := _under_deck(rail_spans.get(track.id, []), (a + b) * 0.5, track.length(), track.closed)
-			var ha: float = heights[i]
-			var hb: float = heights[i + 1]
-			if deck or maxf(ha, hb) < 0.02: continue
-			var va: Transform2D = sample(track.id, a)
-			var vb: Transform2D = sample(track.id, b)
-			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 22 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))
-			for side in [-1, 1]:
-				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
-				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				_quad(surface, view.point(va.origin + aa * 22, ha - 0.01), view.point(vb.origin + ab * 22, hb - 0.01), view.point(vb.origin + ab * 55, -0.02), view.point(va.origin + aa * 55, -0.02))
-				count += 1
+			decks.append(_under_deck(rail_spans.get(track.id, []), track.length() * (i + 0.5) / steps, track.length(), track.closed))
+		var left := _embankment_feet(frame, heights, decks, track.closed, -1, 22.0, 55.0)
+		var right := _embankment_feet(frame, heights, decks, track.closed, 1, 22.0, 55.0)
+		var radial := func(i: int, toward: Vector2) -> float:
+			return 55.0 if heights[i] <= 0.02 else _embankment_foot(frames[i].origin, toward, 22.0, 55.0, heights[i])
+		count += _banks(surface, frames, heights, decks, track.closed, 22.0, 19.0, left, right, radial)
 	for id in road_curves.size():
 		var curve := road_curves[id]
 		var closed := _road_closed(id)
 		var length := curve.get_baked_length()
-		var offsets := road_offsets(id, 12.0)
+		var line := road_polyline(id)
+		var offsets: PackedFloat32Array = line.offsets
+		var heights: PackedFloat32Array = line.heights
+		var frames: Array[Transform2D] = []
+		for at in offsets: frames.append(curve.sample_baked_with_rotation(at))
+		var frame := func(i: int) -> Transform2D: return frames[i]
+		var decks: Array[bool] = []
 		for i in offsets.size() - 1:
-			var a: float = offsets[i]
-			var b: float = offsets[i + 1]
-			var deck := _under_deck(road_spans.get(id, []), (a + b) * 0.5, length, closed)
-			var ha := road_height(id, a)
-			var hb := road_height(id, b)
-			if deck or maxf(ha, hb) < 0.02: continue
-			var va := curve.sample_baked_with_rotation(a)
-			var vb := curve.sample_baked_with_rotation(b)
-			view._strip(surface, PackedVector2Array([va.origin, vb.origin]), 28 * view.SCALE, -0.01, 0, PackedFloat32Array([ha, hb]))
-			for side in [-1, 1]:
-				var aa: Vector2 = Vector2(-va.x.y, va.x.x).normalized() * side
-				var ab: Vector2 = Vector2(-vb.x.y, vb.x.x).normalized() * side
-				_quad(surface, view.point(va.origin + aa * 28, ha - 0.01), view.point(vb.origin + ab * 28, hb - 0.01), view.point(vb.origin + ab * 45, -0.02), view.point(va.origin + aa * 45, -0.02))
-				count += 1
+			decks.append(_under_deck(road_spans.get(id, []), (offsets[i] + offsets[i + 1]) * 0.5, length, closed))
+		var left := _embankment_feet(frame, heights, decks, closed, -1, 28.0, 45.0, id, offsets)
+		var right := _embankment_feet(frame, heights, decks, closed, 1, 28.0, 45.0, id, offsets)
+		var radial := func(i: int, toward: Vector2) -> float:
+			return 45.0 if heights[i] <= 0.02 else _embankment_foot(frames[i].origin, toward, 28.0, 45.0, heights[i], id, offsets[i])
+		count += _banks(surface, frames, heights, decks, closed, 28.0, 28.0, left, right, radial)
 	if count > 0:
 		surface.generate_normals()
 		# A little darker and greener than the meadow, so slopes stand out from it.
 		view._surface(surface, view.Palette.ground(geometry.season).lerp(view.Palette.forest(geometry.season), 0.4))
+
+## The earth under one rail or road, `width` to each side on top. Every step off a
+## deck that rises above the ground has the cross-section of its own deck, so it
+## cannot fold however sharp the bend; wedges round the outside of the bends. What
+## would lie under or over the ballast or asphalt (`bed` to each side) of another
+## step is cut away: that step has its own earth. `radial` gives the foot reach
+## from a sample in any direction. Returns how many steps it built.
+func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFloat32Array, decks: Array[bool],
+		closed: bool, width: float, bed: float, left: PackedFloat32Array, right: PackedFloat32Array, radial: Callable) -> int:
+	var count := decks.size()
+	var drawn: Array[bool] = []
+	for i in count: drawn.append(not decks[i] and maxf(heights[i], heights[i + 1]) >= 0.02)
+	if not drawn.has(true): return 0
+	# Only what lies near a step with earth can cut it.
+	var raised := Rect2()
+	for i in count:
+		if not drawn[i]: continue
+		var box := Rect2(frames[i].origin, Vector2.ZERO).expand(frames[i + 1].origin).grow(60.0)
+		raised = box if raised.size == Vector2.ZERO else raised.merge(box)
+	var cover := _cover(frames, closed, bed, raised)
+	var grid := _cover_grid(cover)
+	var ranges: Dictionary = {}
+	# The wedges first: what lies in their sector also shortens the feet that the
+	# two steps beside them share with them.
+	var wedges: Dictionary = {}
+	for i in count:
+		var before := i - 1 if i > 0 else (count - 1 if closed else -1)
+		if before < 0 or not drawn[i] or not drawn[before]: continue
+		var from := frames[i].origin
+		var along := (frames[i + 1].origin - from).normalized()
+		var into := (from - frames[before].origin).normalized()
+		for side in [-1.0, 1.0]:
+			var last: Vector2 = Vector2(-into.y, into.x) * side
+			# Only the outside of a bend leaves a gap between the two steps.
+			if along.dot(last) >= -0.0001: continue
+			var turn: float = last.angle_to(Vector2(-along.y, along.x) * side)
+			var parts := maxi(1, ceili(absf(turn) / RoadSurface.JOIN_STEP))
+			var feet := left if side < 0 else right
+			var rays: Array[Vector2] = []
+			var found := PackedFloat32Array()
+			for k in parts + 1:
+				rays.append(last.rotated(turn * k / parts))
+				found.append(feet[i] if k == 0 or k == parts else radial.call(i, rays[k]))
+			# Each triangle of the wedge takes the limit of both its rays.
+			var reach := found.duplicate()
+			for k in parts + 1: reach[k] = minf(found[k], minf(found[maxi(k - 1, 0)], found[mini(k + 1, parts)]))
+			var ends := minf(reach[0], reach[parts])
+			reach[0] = ends
+			reach[parts] = ends
+			feet[i] = ends
+			if i == 0 and closed: feet[count] = ends
+			if side < 0: left = feet
+			else: right = feet
+			wedges[Vector2i(i, int(side))] = [rays, reach]
+	var built := 0
+	for i in count:
+		var from := frames[i].origin
+		var to := frames[i + 1].origin
+		var along := (to - from).normalized()
+		var others: Array = []
+		if drawn[i]:
+			# As far as the feet of this step reach, and no further.
+			var reach := maxf(maxf(left[i], left[i + 1]), maxf(right[i], right[i + 1])) + 1.0
+			others = _cover_near(cover, grid, ranges, Rect2(from, Vector2.ZERO).expand(to).grow(reach), i, [i, (i + 1) % count if closed else i + 1])
+		for side in [-1.0, 1.0]:
+			if drawn[i]:
+				var feet := left if side < 0 else right
+				var aside: Vector2 = Vector2(-along.y, along.x) * side
+				_bank(surface, others, i, bed, [from, to], [aside, aside], [heights[i], heights[i + 1]],
+					[feet[i], feet[i + 1]], width, side)
+			var wedge: Array = wedges.get(Vector2i(i, int(side)), [])
+			if wedge.is_empty(): continue
+			var rays: Array[Vector2] = wedge[0]
+			var reach: PackedFloat32Array = wedge[1]
+			var farthest := width
+			for value in reach: farthest = maxf(farthest, value)
+			var around := _cover_near(cover, grid, ranges, Rect2(from, Vector2.ZERO).grow(farthest + 1.0), -1, [i])
+			for k in rays.size() - 1:
+				_bank(surface, around, -1, bed, [from, from], [rays[k], rays[k + 1]], [heights[i], heights[i]],
+					[reach[k], reach[k + 1]], width, side)
+		if drawn[i]: built += 1
+	return built
+
+## The plans of a way's decks and round joins that may reach into `area`:
+## [box, plan, step or -1, joint or -1, inward edges].
+func _cover(frames: Array[Transform2D], closed: bool, bed: float, area: Rect2) -> Array:
+	var count := frames.size() - 1
+	var result: Array = []
+	for i in count:
+		var from := frames[i].origin
+		var to := frames[i + 1].origin
+		if from.distance_squared_to(to) <= 0.000001 or not area.intersects(Rect2(from, Vector2.ZERO).expand(to).grow(bed)): continue
+		result.append(_covered(RoadSurface.deck_plan(from, to, bed), i, -1))
+		var before := i - 1 if i > 0 else (count - 1 if closed else -1)
+		if before < 0: continue
+		var join := RoadSurface.join_plan(from, from - frames[before].origin, to - from, bed)
+		if not join.is_empty(): result.append(_covered(join, -1, i))
+	return result
+
+static func _covered(plan: PackedVector2Array, step: int, joint: int) -> Array:
+	var box := Rect2(plan[0], Vector2.ZERO)
+	for p in plan: box = box.expand(p)
+	return [box, plan, step, joint, RoadSurface.edges_of(plan)]
+
+static func _cover_grid(cover: Array) -> Dictionary:
+	var grid: Dictionary = {}
+	for index in cover.size():
+		var cells := _cover_cells(cover[index][0])
+		for x in range(cells.position.x, cells.end.x + 1):
+			for y in range(cells.position.y, cells.end.y + 1):
+				if not grid.has(Vector2i(x, y)): grid[Vector2i(x, y)] = []
+				grid[Vector2i(x, y)].append(index)
+	return grid
+
+static func _cover_cells(box: Rect2) -> Rect2i:
+	var first := Vector2i((box.position / EMBANKMENT_COVER_CELL).floor())
+	return Rect2i(first, Vector2i((box.end / EMBANKMENT_COVER_CELL).floor()) - first)
+
+## The plans within `box`, without the deck of `step` and the joins of `joints`.
+## `ranges` keeps the ordered plan indices of every block of cells asked for.
+static func _cover_near(cover: Array, grid: Dictionary, ranges: Dictionary, box: Rect2, step: int, joints: Array) -> Array:
+	var cells := _cover_cells(box)
+	if not ranges.has(cells):
+		var found: Dictionary = {}
+		for x in range(cells.position.x, cells.end.x + 1):
+			for y in range(cells.position.y, cells.end.y + 1):
+				for index in grid.get(Vector2i(x, y), []): found[index] = true
+		var order := found.keys()
+		order.sort()
+		ranges[cells] = order
+	var result: Array = []
+	for index: int in ranges[cells]:
+		var entry: Array = cover[index]
+		if box.intersects(entry[0]) and (entry[2] < 0 or entry[2] != step) and (entry[3] < 0 or not joints.has(entry[3])):
+			result.append(entry)
+	return result
+
+## One side of an embankment between two cross-sections: its flat top from the
+## middle of the way to the shoulder, and the slope from there to the feet.
+func _bank(surface: SurfaceTool, others: Array, own: int, bed: float, origins: Array, asides: Array,
+		crowns: Array, feet: Array, width: float, side: float) -> void:
+	var middle: Array[Vector3] = []
+	var top: Array[Vector3] = []
+	var bottom: Array[Vector3] = []
+	for end in 2:
+		var origin: Vector2 = origins[end]
+		var shoulder: Vector2 = origin + asides[end] * width
+		var foot: Vector2 = origin + asides[end] * feet[end]
+		middle.append(Vector3(origin.x, origin.y, crowns[end] - 0.01))
+		top.append(Vector3(shoulder.x, shoulder.y, crowns[end] - 0.01))
+		bottom.append(Vector3(foot.x, foot.y, -0.02))
+	# The deck above the step itself covers its top out to `bed`: earth under it
+	# stays as it is, and only what reaches beyond may be cut.
+	var covered := minf(bed, width) if own >= 0 else 0.0
+	var edge := middle
+	if covered > 0.0:
+		edge = []
+		for end in 2:
+			var at: Vector2 = origins[end] + asides[end] * covered
+			edge.append(Vector3(at.x, at.y, crowns[end] - 0.01))
+		_earth(surface, _strip(middle, edge, side), [])
+	if covered < width: _earth(surface, _strip(edge, top, side), others)
+	_earth(surface, [top[0], bottom[0], bottom[1], top[1]] if side < 0 else [top[0], top[1], bottom[1], bottom[0]], others)
+
+## The quad between two lines along a way, wound to face up on its `side`.
+static func _strip(inner: Array[Vector3], outer: Array[Vector3], side: float) -> Array:
+	return [outer[0], outer[1], inner[1], inner[0]] if side < 0 else [inner[0], inner[1], outer[1], outer[0]]
+
+## Adds a quad of (map x, map y, height) but for what `others` cover.
+func _earth(surface: SurfaceTool, quad: Array, others: Array) -> void:
+	var near: Array = [] if others.is_empty() else _reaching(others, _plan_of(quad))
+	if near.is_empty():
+		_emit(surface, quad[0], quad[1], quad[2])
+		_emit(surface, quad[0], quad[2], quad[3])
+	else:
+		_lay(surface, [quad[0], quad[1], quad[2]], near)
+		_lay(surface, [quad[0], quad[2], quad[3]], near)
+
+static func _plan_of(corners: Array) -> PackedVector2Array:
+	var flat := PackedVector2Array()
+	for v: Vector3 in corners: flat.append(Vector2(v.x, v.y))
+	return flat
+
+## The plans of `others` that may cut something within the hull of `flat`.
+static func _reaching(others: Array, flat: PackedVector2Array) -> Array:
+	var box := Rect2(flat[0], Vector2.ZERO)
+	for p in flat: box = box.expand(p)
+	var result: Array = []
+	for entry in others:
+		if box.intersects(entry[0]) and not RoadSurface.misses(flat, entry[4]): result.append(entry)
+	return result
+
+## Adds a whole triangle of (map x, map y, height), unless it has no plan area.
+func _emit(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	if absf((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) < 0.000001: return
+	for v in [a, b, c]: surface.add_vertex(view.point(Vector2(v.x, v.y), v.z))
+
+## Adds a triangle of (map x, map y, height) but for what `others` cover.
+func _lay(surface: SurfaceTool, triangle: Array, others: Array) -> void:
+	var a: Vector3 = triangle[0]
+	var flat := _plan_of(triangle)
+	var one := flat[1] - flat[0]
+	var two := flat[2] - flat[0]
+	var area := one.cross(two)
+	if absf(area) < 0.000001: return
+	var cutting := _reaching(others, flat)
+	if cutting.is_empty():
+		_emit(surface, triangle[0], triangle[1], triangle[2])
+		return
+	var pieces: Array = [flat]
+	for entry in cutting:
+		if pieces.is_empty(): break
+		var next: Array = []
+		for piece: PackedVector2Array in pieces:
+			next.append_array(RoadSurface.split_edges(piece, entry[4])[1])
+		pieces = next
+	for piece: PackedVector2Array in pieces:
+		var vertices := PackedVector3Array()
+		for p in piece:
+			var u := (p - flat[0]).cross(two) / area
+			var v := one.cross(p - flat[0]) / area
+			vertices.append(view.point(p, a.z + u * (triangle[1].z - a.z) + v * (triangle[2].z - a.z)))
+		for k in range(1, vertices.size() - 1):
+			if (piece[k] - piece[0]).cross(piece[k + 1] - piece[0]) == 0.0: continue
+			for vertex in [vertices[0], vertices[k], vertices[k + 1]]: surface.add_vertex(vertex)
 
 func _quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	for vertex in [a, b, c, a, c, d]: surface.add_vertex(vertex)
@@ -1197,17 +1684,21 @@ func _tunnel(feature) -> void:
 		var a: Array = profiles[i]
 		var b: Array = profiles[i + 1]
 		for ring in 12:
-			_quad(outer, a[0][ring], b[0][ring], b[0][ring + 1], a[0][ring + 1])
-			_quad(inner, a[1][ring + 1], b[1][ring + 1], b[1][ring], a[1][ring])
+			_quad(outer, a[0][ring], a[0][ring + 1], b[0][ring + 1], b[0][ring])
+			_quad(inner, a[1][ring + 1], a[1][ring], b[1][ring], b[1][ring + 1])
 	outer.generate_normals()
 	inner.generate_normals()
 	_tunnel_shell(outer, Color("e0e8e4") if geometry.season == "winter" else Color("8fa676"), track.id, start, end, steps)
 	view._surface(inner, Color("9a907e"))
 	var portal := SurfaceTool.new()
 	portal.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for profile in [profiles[0], profiles[-1]]:
+	for end_i in 2:
+		var profile: Array = profiles[0] if end_i == 0 else profiles[-1]
 		for ring in 12:
-			_quad(portal, profile[1][ring], profile[1][ring + 1], profile[0][ring + 1], profile[0][ring])
+			if end_i == 0:
+				_quad(portal, profile[1][ring], profile[1][ring + 1], profile[0][ring + 1], profile[0][ring])
+			else:
+				_quad(portal, profile[1][ring], profile[0][ring], profile[0][ring + 1], profile[1][ring + 1])
 	portal.generate_normals()
 	view._surface(portal, Color("c5bda9"))
 
@@ -1237,7 +1728,7 @@ func _tunnel_shell(outer: SurfaceTool, color: Color, id: int, start: float, end:
 		for k in 13: ring.append(_arch_point(at, height, k * PI / 12, false, TUNNEL_SHADOW_INSET))
 		rings.append(ring)
 	for i in steps:
-		for k in 12: _quad(caster, rings[i][k], rings[i + 1][k], rings[i + 1][k + 1], rings[i][k + 1])
+		for k in 12: _quad(caster, rings[i][k], rings[i][k + 1], rings[i + 1][k + 1], rings[i + 1][k])
 	caster.generate_normals()
 	var shadow := MeshInstance3D.new()
 	shadow.mesh = caster.commit()

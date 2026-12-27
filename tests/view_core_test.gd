@@ -8,6 +8,87 @@ const Infrastructure := preload("res://scripts/view3d/infrastructure.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
 const Probe := preload("res://scripts/cpu_probe.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
+const DetailModels := preload("res://scripts/view3d/detail_models.gd")
+const CharacterModels := preload("res://scripts/view3d/character_models.gd")
+const SignModels := preload("res://scripts/view3d/sign_models.gd")
+const TrafficLightModels := preload("res://scripts/view3d/traffic_light_models.gd")
+const ChristmasModels := preload("res://scripts/view3d/christmas_models.gd")
+const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
+
+
+class _StubGeom extends RefCounted:
+	var season := "summer"
+
+
+class _FakeTrack extends RefCounted:
+	var id := 7
+	var closed := false
+
+	func length() -> float:
+		return 240.0
+
+
+class _FakeTunnelFeature extends RefCounted:
+	var track_id := 7
+	var offset := 120.0
+	var half_length := 50.0
+
+
+## Straight elevated track for the winding checks: sample along +X at a constant height.
+class _StraightInfra extends Infrastructure:
+	func sample(id: int, offset: float) -> Transform2D:
+		return Transform2D(0.0, Vector2(offset, 0.0))
+
+	func rail_height(id: int, offset: float) -> float:
+		return 0.5
+
+	func road_height(id: int, offset: float) -> float:
+		return 0.5
+
+
+## The straight ramp beside a ground road: road `low_road` lies at height 0,
+## after keeping the ramp's height for its first `drop_at` units.
+class _BesideInfra extends _StraightInfra:
+	var low_road := 0
+	var drop_at := 0.0
+
+	func road_height(id: int, offset: float) -> float:
+		return 0.0 if id == low_road and offset >= drop_at else 0.5
+
+
+## Roads whose heights come from `profile` of the offset, with no bridges.
+class _ProfileInfra extends Infrastructure:
+	var profile: Callable
+
+	func road_height(_id: int, offset: float) -> float:
+		return profile.call(offset)
+
+
+## A world with one rail bridge over track 0, deck from 300 to 400.94 units.
+class _RailBridgeState extends "res://scripts/world_state.gd":
+	func read_geometry() -> Geometry:
+		var result := super()
+		var bridge := FeatureData.new()
+		bridge.kind = "bridge"
+		bridge.track_id = tracks[0].get_instance_id()
+		bridge.offset = 350.47
+		bridge.half_length = 50.47
+		bridge.transform = tracks[0].global_transform * tracks[0].curve.sample_baked_with_rotation(350.47)
+		result.features.append(bridge)
+		return result
+
+
+## Curved track (arc of radius 600 map units) for the tunnel lining diagonal check.
+class _CurvedInfra extends Infrastructure:
+	func sample(id: int, offset: float) -> Transform2D:
+		var angle := offset / 600.0
+		return Transform2D(angle, Vector2(sin(angle) * 600.0, (1.0 - cos(angle)) * 600.0))
+
+	func rail_height(id: int, offset: float) -> float:
+		return 0.5
+
+	func road_height(id: int, offset: float) -> float:
+		return 0.5
 
 
 func _run() -> void:
@@ -136,6 +217,9 @@ func _run() -> void:
 	_group_end()
 	_group_begin("_warehouse_view_checks")
 	await _warehouse_view_checks()
+	_winding_checks()
+	await _road_visibility_checks()
+	await _ramp_layer_checks()
 	_group_end()
 	_group_begin("_service_bay_view_checks")
 	await _service_bay_view_checks()
@@ -1900,3 +1984,1149 @@ func _crate_wish_view_checks() -> void:
 	_check(view._crate_wish_nodes.is_empty() and view._crate_wish_root.get_child_count() == 0, "Clearing crate wish after rebuild removes all nodes")
 	view.queue_free()
 	await process_frame
+
+
+## Geometric front-face normal for Godot clockwise winding.
+func _wind_geo(a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	return (c - a).cross(b - a)
+
+
+## All surfaces of a mesh as [vertices, normals]; missing normals become zeros.
+func _wind_concat(mesh: Mesh) -> Array:
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	for s in mesh.get_surface_count():
+		var arrays: Array = mesh.surface_get_arrays(s)
+		var v: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		verts.append_array(v)
+		if arrays[Mesh.ARRAY_NORMAL] != null and (arrays[Mesh.ARRAY_NORMAL] as PackedVector3Array).size() == v.size():
+			norms.append_array(arrays[Mesh.ARRAY_NORMAL])
+		else:
+			var z := PackedVector3Array()
+			z.resize(v.size())
+			norms.append_array(z)
+	return [verts, norms]
+
+
+func _wind_st(st: SurfaceTool) -> Array:
+	st.generate_normals()
+	var arrays: Array = st.commit_to_arrays()
+	return [arrays[Mesh.ARRAY_VERTEX], arrays[Mesh.ARRAY_NORMAL]]
+
+
+func _wind_centre_of(verts: PackedVector3Array) -> Vector3:
+	var lo := Vector3.INF
+	var hi := -Vector3.INF
+	for v in verts:
+		lo = lo.min(v)
+		hi = hi.max(v)
+	return (lo + hi) * 0.5
+
+
+func _wind_dot_ok(verts: PackedVector3Array, norms: PackedVector3Array) -> bool:
+	if verts.is_empty() or norms.size() != verts.size():
+		return false
+	for i in verts.size() / 3:
+		var g := _wind_geo(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2])
+		if g.length_squared() <= 1e-18:
+			continue
+		var avg: Vector3 = (norms[i * 3] + norms[i * 3 + 1] + norms[i * 3 + 2]) / 3.0
+		if g.dot(avg) <= 0.0:
+			return false
+	return true
+
+
+func _wind_outward_ok(verts: PackedVector3Array, centre: Vector3) -> bool:
+	var checked := 0
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		var g := _wind_geo(a, b, c)
+		if g.length_squared() <= 1e-18:
+			continue
+		checked += 1
+		if g.dot((a + b + c) / 3.0 - centre) <= 0.0:
+			return false
+	return checked > 0
+
+
+func _wind_axis_ok(verts: PackedVector3Array, axis: Vector3) -> bool:
+	var checked := 0
+	for i in verts.size() / 3:
+		var g := _wind_geo(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2])
+		if g.length_squared() <= 1e-18:
+			continue
+		checked += 1
+		if g.dot(axis) <= 0.0:
+			return false
+	return checked > 0
+
+
+func _wind_norm_axis_ok(verts: PackedVector3Array, norms: PackedVector3Array, axis: Vector3) -> bool:
+	if verts.is_empty() or norms.size() != verts.size():
+		return false
+	for i in verts.size() / 3:
+		var g := _wind_geo(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2])
+		if g.length_squared() <= 1e-18:
+			continue
+		var avg: Vector3 = (norms[i * 3] + norms[i * 3 + 1] + norms[i * 3 + 2]) / 3.0
+		if avg.dot(axis) <= 0.0:
+			return false
+	return true
+
+
+## Signed volume with the clockwise convention: outward faces give a positive value.
+func _wind_volume(verts: PackedVector3Array) -> float:
+	var volume := 0.0
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		volume += a.dot(c.cross(b)) / 6.0
+	return volume
+
+
+## Tunnel arch check on the straight test track: radial is measured from the axis y=0.5.
+func _wind_radial_ok(verts: PackedVector3Array, sign: float) -> bool:
+	var checked := 0
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		var g := _wind_geo(a, b, c)
+		if g.length_squared() <= 1e-18:
+			continue
+		checked += 1
+		var cen := (a + b + c) / 3.0
+		if g.dot(cen - Vector3(cen.x, 0.5, 0.0)) * sign <= 0.0:
+			return false
+	return checked > 0
+
+
+## Curved-track version of _wind_radial_ok for the radius-600 test arc.
+func _wind_radial_curved_ok(verts: PackedVector3Array, sign: float) -> bool:
+	var checked := 0
+	var radius := 600.0
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		var g := _wind_geo(a, b, c)
+		if g.length_squared() <= 1e-18:
+			continue
+		checked += 1
+		var cen := (a + b + c) / 3.0
+		var map_x := cen.x / WorldView.SCALE
+		var map_y := cen.z / WorldView.SCALE
+		var angle := atan2(map_x, radius - map_y)
+		var axis_point := Vector3(sin(angle) * radius * WorldView.SCALE, 0.5, (1.0 - cos(angle)) * radius * WorldView.SCALE)
+		if g.dot(cen - axis_point) * sign <= 0.0:
+			return false
+	return checked > 0
+
+
+func _wind_vkey(v: Vector3) -> Vector3i:
+	return Vector3i(int(round(v.x * 10000.0)), int(round(v.y * 10000.0)), int(round(v.z * 10000.0)))
+
+
+func _wind_dsu_find(parent: Dictionary, x: int) -> int:
+	if parent[x] == x:
+		return x
+	parent[x] = _wind_dsu_find(parent, parent[x])
+	return parent[x]
+
+
+## Connected triangle components (shared quantized vertices) with signed volume and
+## whether every edge is shared by two triangles (a closed manifold part).
+func _wind_components(verts: PackedVector3Array) -> Array:
+	var tris: Array = []
+	var parent := {}
+	var by_key := {}
+	for i in verts.size() / 3:
+		var a: Vector3 = verts[i * 3]
+		var b: Vector3 = verts[i * 3 + 1]
+		var c: Vector3 = verts[i * 3 + 2]
+		if _wind_geo(a, b, c).length_squared() <= 1e-18:
+			continue
+		var ord := tris.size()
+		tris.append(i)
+		parent[ord] = ord
+		for v in [a, b, c]:
+			var k := _wind_vkey(v)
+			if not by_key.has(k):
+				by_key[k] = []
+			by_key[k].append(ord)
+	for k in by_key.keys():
+		var list: Array = by_key[k]
+		for j in range(1, list.size()):
+			var ra: int = _wind_dsu_find(parent, list[0])
+			var rb: int = _wind_dsu_find(parent, list[j])
+			if ra != rb:
+				parent[rb] = ra
+	var groups := {}
+	for ord in tris.size():
+		var r: int = _wind_dsu_find(parent, ord)
+		if not groups.has(r):
+			groups[r] = []
+		groups[r].append(tris[ord])
+	var comps: Array = []
+	for r in groups.keys():
+		var list: Array = groups[r]
+		var vol := 0.0
+		var edges := {}
+		for ti in list:
+			var a: Vector3 = verts[ti * 3]
+			var b: Vector3 = verts[ti * 3 + 1]
+			var c: Vector3 = verts[ti * 3 + 2]
+			vol += a.dot(c.cross(b)) / 6.0
+			for pair in [[a, b], [b, c], [c, a]]:
+				var k1 := _wind_vkey(pair[0])
+				var k2 := _wind_vkey(pair[1])
+				if k1 == k2:
+					continue
+				var ek := (str(k1) + ":" + str(k2)) if str(k1) < str(k2) else (str(k2) + ":" + str(k1))
+				edges[ek] = int(edges.get(ek, 0)) + 1
+		var closed := true
+		for ek in edges.keys():
+			if int(edges[ek]) != 2:
+				closed = false
+				break
+		comps.append({"tris": list, "vol": vol, "closed": closed})
+	return comps
+
+
+func _wind_closed_ok(verts: PackedVector3Array) -> bool:
+	var any := false
+	for comp in _wind_components(verts):
+		if comp.closed:
+			any = true
+			if comp.vol <= 0.0:
+				return false
+	return any
+
+
+func _wind_open_hint_ok(verts: PackedVector3Array, hint: Vector3) -> bool:
+	var any := false
+	for comp in _wind_components(verts):
+		if comp.closed:
+			continue
+		for ti in comp.tris:
+			var a: Vector3 = verts[ti * 3]
+			var b: Vector3 = verts[ti * 3 + 1]
+			var c: Vector3 = verts[ti * 3 + 2]
+			var g := _wind_geo(a, b, c)
+			if g.length_squared() <= 1e-18:
+				continue
+			any = true
+			if g.dot((a + b + c) / 3.0 - hint) <= 0.0:
+				return false
+	return any
+
+
+## Embankment triangles beside the straight ramp along +X: the rail on track 7,
+## or road 0, with `lower` ground roads indexed around it.
+func _embankment_beside(root: Node3D, rail: bool, lower: Array, drop_at := 0.0) -> Array:
+	var view = WorldView.new()
+	root.add_child(view)
+	var infra = _BesideInfra.new()
+	infra.view = view
+	infra.geometry = _StubGeom.new()
+	infra.drop_at = drop_at
+	var paths: Array = []
+	if rail: infra.tracks = {7: _FakeTrack.new()}
+	else: paths.append(PackedVector2Array([Vector2(0, 0), Vector2(240, 0)]))
+	infra.low_road = paths.size()
+	paths.append_array(lower)
+	for path in paths:
+		var curve := Curve2D.new()
+		for p in path: curve.add_point(p)
+		infra.road_curves.append(curve)
+	var found := Infrastructure.RoadLift.index(paths)
+	infra._road_segments.assign(found.segments)
+	infra._road_buckets = found.buckets
+	infra._embankments()
+	return [view._surface_vertices.duplicate(), view._surface_normals.duplicate()]
+
+
+## Extents across the ramp, in map units, of the slope feet (the lowest vertices)
+## whose x lies in [from, to].
+func _foot_range(verts: PackedVector3Array, from: float, to: float) -> Vector2:
+	var result := Vector2(INF, -INF)
+	for v in verts:
+		if v.y > -0.015 or v.x / WorldView.SCALE < from - 0.01 or v.x / WorldView.SCALE > to + 0.01: continue
+		result.x = minf(result.x, v.z / WorldView.SCALE)
+		result.y = maxf(result.y, v.z / WorldView.SCALE)
+	return result
+
+
+## A lower road in the diagonal of a right-angle bend, clear of both
+## cross-sections at the corner: the slope of the wedge stops before it.
+func _wedge_sector_checks(root: Node3D) -> void:
+	for turn in [-1.0, 1.0]:
+		var bend := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, turn * 40)])
+		var diagonal := Vector2(1, -turn).normalized()
+		var middle := Vector2(40, 0) + diagonal * 60.0
+		var lower := PackedVector2Array([middle - diagonal.orthogonal() * 2.0, middle + diagonal.orthogonal() * 2.0])
+		var nearest := []
+		for paths in [[bend], [bend, lower]]:
+			var view = WorldView.new()
+			root.add_child(view)
+			var infra = _BesideInfra.new()
+			infra.view = view
+			infra.geometry = _StubGeom.new()
+			infra.low_road = 1
+			for path in paths:
+				var curve := Curve2D.new()
+				for p in path: curve.add_point(p)
+				infra.road_curves.append(curve)
+			var found := Infrastructure.RoadLift.index(paths)
+			infra._road_segments.assign(found.segments)
+			infra._road_buckets = found.buckets
+			infra._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var closest := INF
+			for t in range(0, earth.size(), 3):
+				for i in 7:
+					for j in 7 - i:
+						var p := earth[t] + (earth[t + 1] - earth[t]) * (i / 6.0) + (earth[t + 2] - earth[t]) * (j / 6.0)
+						var at := Vector2(p.x, p.z) / WorldView.SCALE
+						closest = minf(closest, at.distance_to(Geometry2D.get_closest_point_to_segment(at, lower[0], lower[1])))
+			nearest.append([closest, _down_faces(earth)])
+		_check(nearest[0][0] < 20.0 and nearest[1][0] >= 28.0 and nearest[1][1] == 0,
+			"The wedge of a bend stops before a lower road in its diagonal (%.1f open, %.1f beside)" % [nearest[0][0], nearest[1][0]])
+
+
+## Earth slopes stop before a lower road, and bridge decks hide no shoulder.
+func _road_visibility_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for rail in [true, false]:
+		var label := "Rail" if rail else "Road"
+		var top := 22.0 if rail else 28.0
+		var foot := 55.0 if rail else 45.0
+		var open: Array = _embankment_beside(root, rail, [])
+		var open_feet := _foot_range(open[0], 0, 240)
+		_check(absf(open_feet.x + foot) < 0.01 and absf(open_feet.y - foot) < 0.01, "%s embankment keeps its full foot in open terrain" % label)
+		var road_at := top + 38.0
+		var beside: Array = _embankment_beside(root, rail, [PackedVector2Array([Vector2(-150, road_at), Vector2(390, road_at)])])
+		var reach := -INF
+		for v in beside[0]: reach = maxf(reach, v.z / WorldView.SCALE)
+		var feet := _foot_range(beside[0], 0, 240)
+		_check(absf(feet.x + foot) < 0.01 and absf(feet.y - (road_at - 29.0)) < 0.01 and reach <= road_at - 28.0,
+			"%s embankment tucks beside a parallel lower road on that side only (%s)" % [label, feet])
+		var across: Array = _embankment_beside(root, rail, [PackedVector2Array([Vector2(120, -200), Vector2(120, 200)])])
+		var under := _foot_range(across[0], 92, 148)
+		var away := _foot_range(across[0], 0, 48)
+		_check(absf(under.x + top + 2.0) < 0.01 and absf(under.y - top - 2.0) < 0.01 and absf(away.y - foot) < 0.01,
+			"%s embankment turns into a wall over a road passing underneath (%s)" % [label, under])
+		# The piece starts as high as the crown and drops 12 units further on: the
+		# slope tucks before the low part, not before the high one.
+		var falling: Array = _embankment_beside(root, rail, [PackedVector2Array([Vector2(120, 50), Vector2(120, 74)])], 12.0)
+		var tucked := _foot_range(falling[0], 120, 120)
+		_check(absf(tucked.x + foot) < 0.01 and absf(tucked.y - 33.0) < 0.4,
+			"%s embankment tucks before the low part of a descending road (%s)" % [label, tucked])
+		for built in [beside, across, falling]:
+			_check(_wind_axis_ok(built[0], Vector3.UP) and _wind_norm_axis_ok(built[0], built[1], Vector3.UP) and _wind_dot_ok(built[0], built[1]), "%s embankment narrowed beside a road still faces up and out" % label)
+	_descending_road_checks()
+	_far_road_check()
+	_wedge_sector_checks(root)
+	var view = WorldView.new()
+	root.add_child(view)
+	view.options.road_style = 1
+	var path := PackedVector2Array()
+	for i in 11: path.append(Vector2(i * 10, 0))
+	var shoulder := _shoulder_vertices(view, path, PackedFloat32Array([0, 0, 0, 0.2, 0.35, 0.35, 0.35, 0.2, 0, 0, 0]))
+	var hidden := 0
+	var grounded := {}
+	for v in shoulder:
+		var x: float = v.x / WorldView.SCALE
+		if x > 30.01 and x < 69.99: hidden += 1
+		if v.y < 0.01: grounded[roundi(x)] = true
+	_check(hidden == 0 and grounded.has_all([0, 10, 20, 80, 90, 100]), "A raised bridge span has no shoulder under its deck while the ground keeps it")
+	var loop := PackedVector2Array([Vector2(0, 0), Vector2(200, 0), Vector2(200, 200), Vector2(100, 200), Vector2(0, 200), Vector2(0, 0)])
+	var corner := Vector2(-20, -25) * WorldView.SCALE
+	for style in [1, 2]:
+		view.options.road_style = style
+		for heights in [[0, 0, 0, 0, 0, 0], [0, 0, 0.35, 0.35, 0, 0]]:
+			var built := _shoulder_vertices(view, loop, PackedFloat32Array(heights))
+			var covered := false
+			for t in range(0, built.size(), 3):
+				covered = covered or Geometry2D.point_is_inside_triangle(corner, Vector2(built[t].x, built[t].z), Vector2(built[t + 1].x, built[t + 1].z), Vector2(built[t + 2].x, built[t + 2].z))
+			# Both roads meeting at the closing point are the same width there.
+			var widths := Vector2(INF, -INF)
+			for v in built:
+				var at := Vector2(v.x, v.z) / WorldView.SCALE
+				for pair in [[at.x, at.y], [at.y, at.x]]:
+					if absf(pair[1]) > 0.01 or absf(pair[0]) < 1.0 or absf(pair[0]) > 60.0: continue
+					widths = Vector2(minf(widths.x, absf(pair[0])), maxf(widths.y, absf(pair[0])))
+			_check(covered and absf(widths.x - 37.0) < 0.01 and absf(widths.y - 37.0) < 0.01,
+				"A closed road keeps one shoulder width and the join at its closing point, style %d (%s)" % [style, widths])
+	# A road wholly on a bridge leaves the shoulder surface empty.
+	view.options.road_style = 1
+	var state = WorldView.State.new()
+	state.road_paths = [PackedVector2Array([Vector2(0, 0), Vector2(100, 0)])]
+	state.road_bridges = [{"road": 0, "interval": Vector2(0, 100)}]
+	await view.rebuild(state)
+	var deck_path := PackedVector2Array()
+	var deck_heights := PackedFloat32Array()
+	for at in view.infrastructure.road_offsets(0, 10.0):
+		deck_path.append(view.infrastructure.road_curves[0].sample_baked(at))
+		deck_heights.append(view.infrastructure.road_height(0, at))
+	var lowest := INF
+	for h in deck_heights: lowest = minf(lowest, h)
+	_check(not view.build_running and lowest >= 0.04 and _shoulder_vertices(view, deck_path, deck_heights).is_empty(),
+		"A world whose only road is wholly raised rebuilds with no shoulder (lowest %.2f)" % lowest)
+	# The join of a nearly straight way is a needle: cutting by it must leave the
+	# earth beside it alone.
+	var kit = preload("res://scripts/view3d/road_surface.gd")
+	var bend := Vector2(704.9581, 390)
+	var needle: PackedVector2Array = kit.join_plan(bend, Vector2(10, 0), Vector2(714.9581, 390.00003) - bend, 28.0)
+	var beside := PackedVector2Array([bend + Vector2(10, -40), bend + Vector2(20, -40), bend + Vector2(20, -23)])
+	var parts: Array = kit.split(beside, needle)
+	_check(needle.size() > 2 and parts[0].is_empty() and parts[1] == [beside],
+		"The needle join of a nearly straight way claims nothing beside it")
+	root.free()
+
+
+## Far from the origin 32-bit floats lie 8 units apart; a lower road 24 units
+## beside a ramp must still narrow it.
+func _far_road_check() -> void:
+	var infra = Infrastructure.new()
+	infra.road_curves.append(Curve2D.new())
+	infra._road_segments.assign([{"road": 0, "offset": 0.0, "length": 400.0,
+		"a": Vector2(80000032, -200), "b": Vector2(80000032, 200)}])
+	var origin := Vector2(80000008, 0)
+	infra._road_buckets = {Vector2i(((origin + Vector2(0, 38.5)) / Infrastructure.Network.CELL).floor()): [0]}
+	infra._road_lengths = PackedFloat32Array([400.0])
+	infra._road_closed_flags.assign([false])
+	infra._road_calc_ready = true
+	var foot: float = infra._embankment_foot(origin, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(foot, 24.0), "An embankment tucks beside a lower road far from the origin (%.2f)" % foot)
+
+
+## A real road_height() profile that dips below the crown only between the
+## ends and middle of one indexed piece.
+func _descending_road_checks() -> void:
+	var infra = Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(0, 50))
+	curve.add_point(Vector2(0, 74))
+	infra.road_curves.append(curve)
+	var found := Infrastructure.RoadLift.index([PackedVector2Array([Vector2(0, 50), Vector2(0, 74)])])
+	infra._road_segments.assign(found.segments)
+	infra._road_buckets = found.buckets
+	infra.road_supports[0] = [{"offset": 0.0, "height": 0.5, "ramp": 70.0}, {"offset": 18.0, "height": 0.5, "ramp": 70.0}]
+	var limit := 0.48
+	_check(found.segments.size() == 1 and infra.road_height(0, 0.0) >= limit and infra.road_height(0, 12.0) >= limit
+		and infra.road_height(0, 24.0) >= limit and infra.road_height(0, 9.0) < limit,
+		"The two-support road dips only between the ends and middle of its piece")
+	# The low part starts 8.4 units along, at 58.4 across the ramp.
+	var dipped: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(dipped <= 29.5 and dipped > 27.5, "An embankment tucks before a dip between two road supports (%.2f)" % dipped)
+	infra.road_supports[0].append({"offset": 12.0, "height": 0.5, "ramp": 70.0})
+	infra.road_supports[0].append({"offset": 24.0, "height": 0.5, "ramp": 70.0})
+	infra.road_supports[0].append({"offset": 6.0, "height": 0.5, "ramp": 70.0})
+	var held: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(held, 55.0), "A road held at the crown height leaves the foot full (%.2f)" % held)
+	_two_crossing_dip_checks()
+	var no_steps: Array[bool] = []
+	var single: PackedFloat32Array = infra._embankment_feet(Callable(), PackedFloat32Array([0.5]), no_steps, false, 1, 28.0, 45.0)
+	_check(single.size() == 1 and is_equal_approx(single[0], 45.0), "A road with a single height sample has no slope to narrow")
+
+
+## Crossings on opposite sides of a piece: one eases the junction lift, falling
+## along it, the other the deck, rising. The road is high at both ends and dips
+## where the two meet. Also pieces too short to read at both ends.
+func _two_crossing_dip_checks() -> void:
+	var infra = Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(0, 0))
+	curve.add_point(Vector2(400, 0))
+	infra.road_curves.append(curve)
+	# The indexed piece runs across the ramp, road offsets 100..124 at 50..74.
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 24.0, "a": Vector2(0, 50), "b": Vector2(0, 74)}])
+	infra._road_buckets = {Vector2i(0, 0): [0]}
+	infra.road_spans[0] = [{"center": 112.0, "half": 40.0, "height": 0.5, "ramp": 70.0}]
+	infra.road_supports[0] = [{"offset": 112.0, "height": 0.5, "ramp": 100000.0}]
+	infra.road_levels[0] = [{"offset": 50.0, "half": 34.0}, {"offset": 170.0, "half": 34.0}]
+	infra._road_lengths = PackedFloat32Array([400.0])
+	infra._road_closed_flags.assign([false])
+	infra._road_calc[0] = [
+		{"offset": 50.0, "half": 34.0, "nearest": 0.0, "deck_edge": 104.0, "covered": false, "support_radius": 0.0},
+		{"offset": 170.0, "half": 34.0, "nearest": INF, "deck_edge": INF, "covered": false, "support_radius": 70.0}]
+	infra._road_calc_ready = true
+	var lowest := INF
+	for i in 241: lowest = minf(lowest, infra.road_height(0, 100.0 + i * 0.1))
+	_check(infra.road_height(0, 100.0) > 0.25 and infra.road_height(0, 124.0) > 0.25 and lowest < 0.17,
+		"The two crossings leave a dip between the ends of the piece (lowest %.3f)" % lowest)
+	# Below 0.2 from 5.7 units along, at 55.7 across the ramp.
+	var dipped: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.22)
+	_check(dipped <= 26.75 and dipped > 26.2, "An embankment tucks before a dip between two level crossings (%.2f)" % dipped)
+	# A short indexed piece of a raised road is high in its middle too.
+	infra.road_levels.clear()
+	infra._road_calc.clear()
+	infra.road_supports.clear()
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 0.04, "a": Vector2(0, 60), "b": Vector2(0, 60.04)}])
+	var short: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(is_equal_approx(short, 55.0), "A short raised road piece leaves the foot full (%.2f)" % short)
+	# A crossing with no room drops the deck on 0.001 units, 10 units along.
+	infra._road_segments.assign([{"road": 0, "offset": 100.0, "length": 24.0, "a": Vector2(0, 50), "b": Vector2(0, 74)}])
+	infra.road_levels[0] = [{"offset": 110.0, "half": 34.0}]
+	infra._road_calc[0] = [{"offset": 110.0, "half": 34.0, "nearest": INF, "deck_edge": 0.0005, "covered": false, "support_radius": 70.0}]
+	var cuts: Array[float] = infra._profile_cuts(0, 100.0, 124.0)
+	_check(cuts.size() == 4 and cuts[2] - cuts[1] <= 0.001 + 0.000001 and infra.road_height(0, 110.0) < 0.48
+		and infra.road_height(0, cuts[1] - 0.001) > 0.48 and infra.road_height(0, cuts[2] + 0.001) > 0.48,
+		"A level crossing leaves a low sliver between two high sides")
+	var sliver: float = infra._embankment_foot(Vector2.ZERO, Vector2(0, 1), 22.0, 55.0, 0.5)
+	_check(absf(sliver - 31.0) < 0.01, "An embankment tucks before a low sliver between two cuts (%.2f)" % sliver)
+
+
+## The triangles of one colour in the built scene's shared surface mesh (scenery
+## of a like colour is left out).
+func _built_triangles(node: Node, color: Color, result := PackedVector3Array()) -> PackedVector3Array:
+	if node is MeshInstance3D and node.mesh != null and node.has_meta("merged"):
+		for s in node.mesh.get_surface_count():
+			var arrays: Array = node.mesh.surface_get_arrays(s)
+			if arrays[Mesh.ARRAY_COLOR] == null: continue
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+			var order = arrays[Mesh.ARRAY_INDEX]
+			var count: int = vertices.size() if order == null else order.size()
+			for t in range(0, count, 3):
+				var first: int = t if order == null else order[t]
+				var found := colors[first]
+				if absf(found.r - color.r) > 0.006 or absf(found.g - color.g) > 0.006 or absf(found.b - color.b) > 0.006: continue
+				for k in 3: result.append(node.transform * vertices[t + k if order == null else order[t + k]])
+	for child in node.get_children(): result = _built_triangles(child, color, result)
+	return result
+
+
+## The top of the triangles above a map point, -INF where there are none. A point
+## up to `slack` of a triangle's size outside it still counts.
+func _top_at(triangles: PackedVector3Array, at: Vector2, slack := 0.0001) -> float:
+	var p := at * WorldView.SCALE
+	var best := -INF
+	for t in range(0, triangles.size(), 3):
+		var a := triangles[t]
+		var ab := Vector2(triangles[t + 1].x - a.x, triangles[t + 1].z - a.z)
+		var ac := Vector2(triangles[t + 2].x - a.x, triangles[t + 2].z - a.z)
+		var d := ab.cross(ac)
+		if absf(d) < 1e-12: continue
+		var ap := p - Vector2(a.x, a.z)
+		var u := ap.cross(ac) / d
+		var v := ab.cross(ap) / d
+		if u < -slack or v < -slack or u + v > 1.0 + slack: continue
+		best = maxf(best, a.y + u * (triangles[t + 1].y - a.y) + v * (triangles[t + 2].y - a.y))
+	return best
+
+
+## The smallest and largest height of a layer above the surface under it, read
+## densely inside each of its triangles wherever that surface is above `floor`.
+## `slack` 0 keeps a step of that surface from reaching past its own edge, and
+## leaves out slivers thinner than 1 mm, which lie wholly on such an edge.
+func _layer_gap(layer: PackedVector3Array, under: PackedVector3Array, floor: float, slack := 0.0001) -> Vector2:
+	var gap := Vector2(INF, -INF)
+	for t in range(0, layer.size(), 3):
+		var one := Vector2(layer[t + 1].x - layer[t].x, layer[t + 1].z - layer[t].z)
+		var two := Vector2(layer[t + 2].x - layer[t].x, layer[t + 2].z - layer[t].z)
+		if slack == 0.0 and absf(one.cross(two)) < 0.05 * WorldView.SCALE * maxf(one.length(), maxf(two.length(), (two - one).length())): continue
+		var centre := (layer[t] + layer[t + 1] + layer[t + 2]) / 3.0
+		for i in 7:
+			for j in 7 - i:
+				var p := layer[t] + (layer[t + 1] - layer[t]) * (i / 6.0) + (layer[t + 2] - layer[t]) * (j / 6.0)
+				p = centre.lerp(p, 0.998)
+				var below := _top_at(under, Vector2(p.x, p.z) / WorldView.SCALE, slack)
+				if below <= floor: continue
+				gap = Vector2(minf(gap.x, p.y - below), maxf(gap.y, p.y - below))
+	return gap
+
+
+## A 430-unit way from (0, `y`), straight or bent on an 80-unit radius from 360.
+func _ramp_path(y: float, bent: bool) -> PackedVector2Array:
+	if not bent: return PackedVector2Array([Vector2(0, y), Vector2(430, y)])
+	var path := PackedVector2Array([Vector2(0, y)])
+	for i in 36:
+		var angle := i * 2.0 / 80.0
+		path.append(Vector2(360.0 + 80.0 * sin(angle), y + 80.0 - 80.0 * cos(angle)))
+	return path
+
+
+## A road and a rail dropping from a lake deck within 29 units, rebuilt into a
+## view, with forest dirt along `forest`. Returns the built layers.
+func _ramp_scene(root: Node3D, bent: bool, forest: PackedVector2Array) -> Dictionary:
+	var track = preload("res://scripts/track.gd").new()
+	var curve := Curve2D.new()
+	for p in _ramp_path(300, bent): curve.add_point(p)
+	track.use_curve(curve, false)
+	root.add_child(track)
+	var state := _RailBridgeState.new()
+	state.tracks.append(track)
+	state.road_paths = [_ramp_path(0, bent)]
+	state.road_bridges = [{"road": 0, "interval": Vector2(300, 400.94)}]
+	state.road_forest_active = [forest]
+	for y in [0.0, 300.0]:
+		state.lakes.append(PackedVector2Array([Vector2(320, y - 40), Vector2(380, y - 40), Vector2(380, y + 40), Vector2(320, y + 40)]))
+	var view = WorldView.new()
+	root.add_child(view)
+	view.textured_details = false
+	await view.rebuild(state)
+	var result := {"view": view, "track": track.get_instance_id()}
+	for layer in [["asphalt", Color("858c88")], ["marks", Color("e5e3ce")], ["forest", Color("9b8461")], ["bed", Color("c5bba0")],
+			["earth", WorldView.Palette.ground("summer").lerp(WorldView.Palette.forest("summer"), 0.4)]]:
+		result[layer[0]] = _built_triangles(view.static_root, layer[1])
+	return result
+
+
+## Embankment faces never look down, and none looks across its way towards the
+## middle (a steep ramp also tilts them along it).
+func _faces_out(earth: PackedVector3Array, paths: Array) -> bool:
+	var curves: Array[Curve2D] = []
+	for path in paths:
+		var curve := Curve2D.new()
+		for p in path: curve.add_point(p)
+		curves.append(curve)
+	for t in range(0, earth.size(), 3):
+		var normal := _wind_geo(earth[t], earth[t + 1], earth[t + 2])
+		if normal.length() < 1e-7: continue
+		normal = normal.normalized()
+		if normal.y < -0.001: return false
+		if normal.y > 0.9: continue
+		var centre := (earth[t] + earth[t + 1] + earth[t + 2]) / 3.0
+		var at := Vector2(centre.x, centre.z) / WorldView.SCALE
+		var away := Vector2(INF, INF)
+		for curve in curves:
+			var offset := at - curve.sample_baked(curve.get_closest_offset(at))
+			if offset.length() < away.length(): away = offset
+		if Vector2(normal.x, normal.z).dot(away.normalized()) < -0.25: return false
+	return true
+
+
+## Layers on a 29-unit ramp follow the planes of the surface under them, on a
+## straight way and on a bend.
+func _ramp_layer_checks() -> void:
+	for bent in [false, true]:
+		var label := "curved" if bent else "straight"
+		var root := Node3D.new()
+		get_root().add_child(root)
+		var forest := PackedVector2Array()
+		for p in _ramp_path(0, bent):
+			if p.x >= 352.0: forest.append(p)
+		if not bent: forest = PackedVector2Array([Vector2(352, 0), Vector2(430, 0)])
+		else: forest.insert(0, Vector2(352, 0))
+		var scene := await _ramp_scene(root, bent, forest)
+		var infra = scene.view.infrastructure
+		_check(infra.road_height(0, 400.94) > 1.1 and infra.rail_height(scene.track, 400.94) > 1.1
+			and infra.road_height(0, 430.0) < 0.01, "The %s test road and rail drop from a lake deck within 29 units" % label)
+		for layer in [["road", scene.asphalt, -0.009], ["rail", scene.bed, -0.015]]:
+			var buried := _layer_gap(scene.earth, layer[1], -INF, 0.0)
+			_check(buried.x < INF and buried.y < layer[2], "The %s embankment stays under its surface on a %s ramp (%.4f)" % [layer[0], label, buried.y])
+		_check(not scene.earth.is_empty() and _faces_out(scene.earth, [_ramp_path(0, bent), _ramp_path(300, bent)]), "Embankment faces on a %s ramp look up and out" % label)
+		# Lower down the bumps of the dirt road fade in.
+		var dirt := _layer_gap(scene.forest, scene.asphalt, 0.06, 0.0)
+		_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt along a %s ramp (%.4f..%.4f)" % [label, dirt.x, dirt.y])
+		if not bent:
+			var dashes := _layer_gap(scene.marks, scene.asphalt, -INF)
+			var ramp_dash := false
+			for v in scene.marks: ramp_dash = ramp_dash or v.x / WorldView.SCALE > 405.0
+			_check(ramp_dash and dashes.x > 0.003 and dashes.x < 0.005 and dashes.y > 0.003 and dashes.y < 0.005, "The centre line lies on the asphalt along the ramp (%.4f..%.4f)" % [dashes.x, dashes.y])
+		root.free()
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var oblique := await _ramp_scene(root, false, PackedVector2Array([Vector2(360, -18), Vector2(430, 18)]))
+	var crossing := _layer_gap(oblique.forest, oblique.asphalt, 0.06, 0.0)
+	_check(crossing.x > 0.005 and crossing.x < 0.007 and crossing.y > 0.005 and crossing.y < 0.009, "An oblique forest road lies on the asphalt across its whole width (%.4f..%.4f)" % [crossing.x, crossing.y])
+	root.free()
+	_long_road_checks()
+	_ramp_start_checks()
+	_tight_bend_checks()
+	_loop_seam_checks()
+	_round_join_checks()
+
+
+## A view whose one road runs along `path` with heights from `profile`.
+func _profile_view(root: Node3D, path: PackedVector2Array, profile: Callable):
+	var view = WorldView.new()
+	root.add_child(view)
+	var infra := _ProfileInfra.new()
+	infra.profile = profile
+	infra.view = view
+	infra.geometry = _StubGeom.new()
+	var curve := Curve2D.new()
+	for p in path: curve.add_point(p)
+	infra.road_curves.append(curve)
+	view.infrastructure = infra
+	return view
+
+
+## The asphalt of that road.
+func _profile_asphalt(view) -> PackedVector3Array:
+	var line: Dictionary = view.infrastructure.road_polyline(0)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	view._road_strip(surface, line.points, 28 * WorldView.SCALE, WorldView.ROAD_ASPHALT_HEIGHT, line.heights)
+	return surface.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+
+
+## Where a bent road leaves the flat and climbs, and where it comes down to it,
+## the shoulders stay under the asphalt on either way of the bend.
+func _ramp_start_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for turn in [-1.0, 1.0]:
+		var path := PackedVector2Array()
+		for i in 81: path.append(Vector2(50.0 * sin(i / 50.0), turn * 50.0 * (1.0 - cos(i / 50.0))))
+		for rising in [true, false]:
+			var view = _profile_view(root, path, func(at: float) -> float: return clampf((at - 30.0 if rising else 50.0 - at) * 0.05, 0.0, 1.0))
+			view.infrastructure._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var gap := _layer_gap(earth, _profile_asphalt(view), -INF, 0.0)
+			_check(gap.x < INF and gap.y < -0.009 and _down_faces(earth) == 0, "A bent ramp %s the flat keeps its shoulders under the asphalt (%.4f)" % ["climbing from" if rising else "coming down to", gap.y])
+	root.free()
+
+
+## How many faces turn downward.
+func _down_faces(triangles: PackedVector3Array) -> int:
+	var down := 0
+	for t in range(0, triangles.size(), 3):
+		var normal := _wind_geo(triangles[t], triangles[t + 1], triangles[t + 2])
+		if normal.length() >= 1e-7 and normal.normalized().y < -0.001: down += 1
+	return down
+
+
+## A road turning a right angle between two steps, sharper than it is wide: no
+## earth face turns downward and none rises through the asphalt.
+func _tight_bend_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for turn in [-1.0, 1.0]:
+		var path := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, turn * 40)])
+		for rising in [true, false]:
+			var view = _profile_view(root, path, func(at: float) -> float: return clampf((at - 20.0 if rising else 60.0 - at) * 0.05, 0.0, 1.0))
+			view.infrastructure._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var down := _down_faces(earth)
+			var gap := _layer_gap(earth, _profile_asphalt(view), -INF, 0.0)
+			_check(down == 0 and gap.x < INF and gap.y < -0.009, "A right-angle bend %s keeps its earth face up and under the asphalt (%d down, %.4f)" % ["climbing" if rising else "falling", down, gap.y])
+	root.free()
+
+
+## Dirt crossing the round join of a raised bend, with a lower stretch of the same
+## road running underneath, stays on the join.
+func _round_join_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var path := PackedVector2Array([Vector2(-10, 0), Vector2(0, 0), Vector2(0, 10), Vector2(10, 10), Vector2(10, -30)])
+	var view = _profile_view(root, path, func(at: float) -> float: return clampf(1.0 - (at - 20.0) * 0.03, 0.2, 1.0))
+	var geometry := WorldView.State.Geometry.new()
+	geometry.road_forest = [PackedVector2Array([Vector2(-6, -14), Vector2(14, 6)])]
+	view._forest_roads(geometry)
+	var dirt := _layer_gap(view._surface_vertices, _profile_asphalt(view), 0.06, 0.0)
+	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the round join above a lower stretch (%.4f..%.4f)" % [dirt.x, dirt.y])
+	root.free()
+
+
+## Forest dirt finds the decks on both sides of a raised loop's closing point.
+func _loop_seam_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var small := PackedVector2Array([Vector2(0, 0), Vector2(80, 0), Vector2(80, 20), Vector2(0, 20), Vector2(0, 0)])
+	var loop = _profile_view(root, small, func(_at: float) -> float: return 0.5)
+	var found: Array[int] = loop._raised_steps(0, Vector2(2, 0))
+	found.sort()
+	_check(loop.infrastructure.road_polyline(0).offsets.size() == 21 and found == [0, 1, 2, 3, 4, 15, 16, 17, 18, 19],
+		"A lookup beside a loop's closing point takes the steps from both its ends (%s)" % [found])
+	var path := PackedVector2Array()
+	for i in 201: path.append(Vector2(200.0 * sin(i * TAU / 200.0), 200.0 - 200.0 * cos(i * TAU / 200.0)))
+	path[200] = path[0]
+	var length := TAU * 200.0
+	var view = _profile_view(root, path, func(at: float) -> float: return clampf(0.6 + wrapf(at, -length * 0.5, length * 0.5) * 0.012, 0.0, 1.14))
+	var geometry := WorldView.State.Geometry.new()
+	geometry.road_forest = [PackedVector2Array([Vector2(-30, -14), Vector2(30, 20)])]
+	view._forest_roads(geometry)
+	var dirt := _layer_gap(view._surface_vertices, _profile_asphalt(view), 0.06, 0.0)
+	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt across a raised loop's closing point (%.4f..%.4f)" % [dirt.x, dirt.y])
+	root.free()
+
+
+## Far along a long road, offsets one 32-bit float apart neither repeat nor
+## divide by zero.
+func _long_road_checks() -> void:
+	var infra := Infrastructure.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2.ZERO)
+	curve.add_point(Vector2(40000, 0))
+	infra.road_curves.append(curve)
+	infra.road_spans = {0: [{"center": 39989.9985, "half": 0.0}]}
+	var offsets := infra.road_offsets(0, 10.0)
+	var rising := offsets.size() > 4000
+	for i in offsets.size() - 1: rising = rising and offsets[i + 1] > offsets[i]
+	_check(rising, "Offsets along a long road strictly rise")
+	var line := {"offsets": PackedFloat32Array([0, 10, 10, 20, 20]), "points": PackedVector2Array([Vector2(0, 0), Vector2(10, 0), Vector2(10, 0), Vector2(20, 0), Vector2(20, 0)]),
+		"heights": PackedFloat32Array([0, 1, 1, 2, 2])}
+	var finite := true
+	for at in [-1.0, 0.0, 10.0, 20.0, 21.0]: finite = finite and WorldView._on_polyline(line, at).is_finite()
+	_check(finite, "A repeated offset is read without dividing by zero")
+
+
+func _shoulder_vertices(view, path: PackedVector2Array, heights: PackedFloat32Array) -> PackedVector3Array:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	view._shoulder_strip(surface, path, heights, 0)
+	var vertices = surface.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+	return PackedVector3Array() if vertices == null else vertices
+
+
+## Regression checks for the Stage 1 winding audit: every generator must emit
+## clockwise front faces whose geometric normal (v2-v0).cross(v1-v0) points
+## outward and aligns with the vertex normals.
+func _winding_checks() -> void:
+	# One root in the tree owns every helper node below: entering the tree runs
+	# WorldView._ready, which parents the view's own nodes, so freeing the root
+	# at the end releases all rendering resources instead of leaking orphans.
+	var root := Node3D.new()
+	get_root().add_child(root)
+	# Rail and road embankments on a straight elevated track (both slopes).
+	var rail_view = WorldView.new()
+	root.add_child(rail_view)
+	var rail_infra = _StraightInfra.new()
+	rail_infra.view = rail_view
+	rail_infra.geometry = _StubGeom.new()
+	rail_infra.tracks = {7: _FakeTrack.new()}
+	var rail_before: int = rail_view._surface_vertices.size()
+	rail_infra._embankments()
+	var rail_verts := PackedVector3Array()
+	rail_verts.append_array(rail_view._surface_vertices.slice(rail_before))
+	var rail_norms := PackedVector3Array()
+	rail_norms.append_array(rail_view._surface_normals.slice(rail_before))
+	_check(_wind_axis_ok(rail_verts, Vector3.UP) and _wind_norm_axis_ok(rail_verts, rail_norms, Vector3.UP) and _wind_dot_ok(rail_verts, rail_norms), "Rail embankment faces up on both sides with aligned normals")
+	var road_view = WorldView.new()
+	root.add_child(road_view)
+	var road_infra = _StraightInfra.new()
+	road_infra.view = road_view
+	road_infra.geometry = _StubGeom.new()
+	var curve := Curve2D.new()
+	curve.add_point(Vector2(-120, 0))
+	curve.add_point(Vector2(120, 0))
+	road_infra.road_curves.assign([curve])
+	var road_before: int = road_view._surface_vertices.size()
+	road_infra._embankments()
+	var road_verts := PackedVector3Array()
+	road_verts.append_array(road_view._surface_vertices.slice(road_before))
+	var road_norms := PackedVector3Array()
+	road_norms.append_array(road_view._surface_normals.slice(road_before))
+	_check(_wind_axis_ok(road_verts, Vector3.UP) and _wind_norm_axis_ok(road_verts, road_norms, Vector3.UP) and _wind_dot_ok(road_verts, road_norms), "Road embankment faces up on both sides with aligned normals")
+	# Tunnel outer shell, shadow caster, inner lining and both portals.
+	var tunnel_view = WorldView.new()
+	root.add_child(tunnel_view)
+	var tunnel_infra = _StraightInfra.new()
+	tunnel_infra.view = tunnel_view
+	tunnel_infra.geometry = _StubGeom.new()
+	tunnel_infra.tracks = {7: _FakeTrack.new()}
+	tunnel_infra._tunnel(_FakeTunnelFeature.new())
+	var shell_verts := PackedVector3Array()
+	var caster_verts := PackedVector3Array()
+	for kid in tunnel_view.static_root.get_children():
+		if kid is MeshInstance3D and kid.has_meta("tunnel_shell"):
+			var shell_cat: Array = _wind_concat(kid.mesh)
+			shell_verts = shell_cat[0]
+		elif kid is MeshInstance3D and kid.has_meta("tunnel_shadow"):
+			var caster_cat: Array = _wind_concat(kid.mesh)
+			caster_verts = caster_cat[0]
+	_check(_wind_radial_ok(shell_verts, 1.0), "Tunnel outer shell faces outward")
+	_check(_wind_radial_ok(caster_verts, 1.0), "Tunnel shadow caster faces outward")
+	var merged_verts: PackedVector3Array = tunnel_view._surface_vertices
+	var portal_start_at: int = merged_verts.size() - 144
+	var inner_verts := PackedVector3Array()
+	inner_verts.append_array(merged_verts.slice(0, portal_start_at))
+	var portal_first := PackedVector3Array()
+	portal_first.append_array(merged_verts.slice(portal_start_at, portal_start_at + 72))
+	var portal_second := PackedVector3Array()
+	portal_second.append_array(merged_verts.slice(portal_start_at + 72, merged_verts.size()))
+	_check(_wind_radial_ok(inner_verts, -1.0), "Tunnel lining faces into the cavity")
+	_check(_wind_axis_ok(portal_first, Vector3(-1, 0, 0)), "Tunnel start portal faces along -tangent")
+	_check(_wind_axis_ok(portal_second, Vector3(1, 0, 0)), "Tunnel end portal faces along +tangent")
+	# Curved-track tunnel lining: inward winding with the original diagonal kept.
+	var curved_view = WorldView.new()
+	root.add_child(curved_view)
+	var curved_infra = _CurvedInfra.new()
+	curved_infra.view = curved_view
+	curved_infra.geometry = _StubGeom.new()
+	curved_infra.tracks = {7: _FakeTrack.new()}
+	var curved_feature = _FakeTunnelFeature.new()
+	curved_infra._tunnel(curved_feature)
+	var curved_merged: PackedVector3Array = curved_view._surface_vertices
+	var curved_inner := PackedVector3Array()
+	curved_inner.append_array(curved_merged.slice(0, maxi(0, curved_merged.size() - 144)))
+	_check(_wind_radial_curved_ok(curved_inner, -1.0), "Curved tunnel lining faces into the cavity")
+	var curved_lo: float = maxf(0.0, curved_feature.offset - curved_feature.half_length)
+	var curved_hi: float = minf(240.0, curved_feature.offset + curved_feature.half_length)
+	var curved_steps: int = maxi(2, ceili((curved_hi - curved_lo) / 10.0))
+	var curved_profiles: Array = []
+	for ci in curved_steps + 1:
+		curved_profiles.append(curved_infra._arch_profile(7, lerpf(curved_lo, curved_hi, float(ci) / curved_steps)))
+	var diagonal_ok: bool = curved_inner.size() == curved_steps * 72
+	if diagonal_ok:
+		for step_i in curved_steps:
+			for ring_i in 12:
+				var quad_base := (step_i * 12 + ring_i) * 6
+				if curved_inner[quad_base] != curved_profiles[step_i][1][ring_i + 1] or curved_inner[quad_base + 2] != curved_profiles[step_i + 1][1][ring_i]:
+					diagonal_ok = false
+	_check(diagonal_ok, "Curved tunnel lining retains the original a[ring+1] to b[ring] diagonal")
+	# House roof and booth gable shells.
+	var scenery = Scenery.new()
+	scenery.view = WorldView.new()
+	root.add_child(scenery.view)
+	scenery.geometry = _StubGeom.new()
+	var roof_parent := Node3D.new()
+	root.add_child(roof_parent)
+	scenery._roof(roof_parent, 2.0, 3.0, 1.0, Color.RED)
+	var roof_cat: Array = _wind_concat(roof_parent.get_child(0).mesh)
+	var roof_verts: PackedVector3Array = roof_cat[0]
+	var roof_norms: PackedVector3Array = roof_cat[1]
+	_check(_wind_outward_ok(roof_verts, _wind_centre_of(roof_verts)) and _wind_dot_ok(roof_verts, roof_norms), "House roof faces outward on both slopes and gables")
+	var gable_parent := Node3D.new()
+	root.add_child(gable_parent)
+	scenery._gable(gable_parent, Vector3(1.0, 0.5, 2.0), Vector3(2.0, 0.5, 3.0), Color.RED)
+	var gable_cat: Array = _wind_concat(gable_parent.get_child(0).mesh)
+	var gable_verts: PackedVector3Array = gable_cat[0]
+	var gable_norms: PackedVector3Array = gable_cat[1]
+	_check(_wind_outward_ok(gable_verts, _wind_centre_of(gable_verts)) and _wind_dot_ok(gable_verts, gable_norms), "Booth gable roof faces outward on both slopes and ends")
+	# (roof and gable parents are owned by root and freed with it below)
+	# Car cabin glass prism from a clockwise and a counter-clockwise profile.
+	var glass_cat: Array = _wind_concat(DetailModels.glass_mesh())
+	var glass_verts: PackedVector3Array = glass_cat[0]
+	var glass_norms: PackedVector3Array = glass_cat[1]
+	_check(_wind_outward_ok(glass_verts, _wind_centre_of(glass_verts)) and _wind_volume(glass_verts) > 0.0 and _wind_dot_ok(glass_verts, glass_norms), "Car cabin glass faces outward with positive volume")
+	var detail = DetailModels.new(root)
+	var ccw_profile := PackedVector2Array(DetailModels.CABIN)
+	ccw_profile.reverse()
+	for profile_case in [PackedVector2Array(DetailModels.CABIN), ccw_profile]:
+		var prism_parent := Node3D.new()
+		root.add_child(prism_parent)
+		detail._prism(prism_parent, profile_case, 0.65, "799eaa")
+		var prism_cat: Array = _wind_concat(prism_parent.get_child(0).mesh)
+		var prism_verts: PackedVector3Array = prism_cat[0]
+		var prism_norms: PackedVector3Array = prism_cat[1]
+		_check(_wind_outward_ok(prism_verts, _wind_centre_of(prism_verts)) and _wind_volume(prism_verts) > 0.0 and _wind_dot_ok(prism_verts, prism_norms), "Detail prism faces outward for either profile orientation")
+	# Christmas cap (dress 1): frustum segments and the assembled cap.
+	var characters = CharacterModels.new()
+	characters._segments = 12
+	var band_st := SurfaceTool.new()
+	band_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	characters._frustum(band_st, Vector3.ZERO, Vector2(0.122, 0.118), Vector3(0, 0.045, 0), Vector2(0.122, 0.118))
+	var band_cat: Array = _wind_st(band_st)
+	var band_verts: PackedVector3Array = band_cat[0]
+	var band_norms: PackedVector3Array = band_cat[1]
+	_check(_wind_outward_ok(band_verts, Vector3(0, 0.0225, 0)) and _wind_dot_ok(band_verts, band_norms), "Christmas cap band frustum faces outward")
+	var cone_st := SurfaceTool.new()
+	cone_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	characters._frustum(cone_st, Vector3(0, 0.04, 0), Vector2(0.122, 0.118), Vector3(-0.018, 0.085, 0), Vector2(0.1, 0.097))
+	var cone_cat: Array = _wind_st(cone_st)
+	var cone_verts: PackedVector3Array = cone_cat[0]
+	var cone_norms: PackedVector3Array = cone_cat[1]
+	_check(_wind_outward_ok(cone_verts, Vector3(-0.009, 0.0625, 0)) and _wind_dot_ok(cone_verts, cone_norms), "Christmas cap cone frustum faces outward")
+	characters.view = WorldView.new()
+	root.add_child(characters.view)
+	var cap_model := Node3D.new()
+	root.add_child(cap_model)
+	characters._cap(cap_model, Vector3(0, 0.5, 0), Vector2(0.127, 0.123))
+	for ci in mini(2, cap_model.get_child_count()):
+		var cap_cat: Array = _wind_concat(cap_model.get_child(ci).mesh)
+		var cap_verts: PackedVector3Array = cap_cat[0]
+		var cap_norms: PackedVector3Array = cap_cat[1]
+		_check(_wind_outward_ok(cap_verts, Vector3(0, 0.5, 0)) and _wind_dot_ok(cap_verts, cap_norms), "Assembled Christmas-dress cap part %d faces outward" % ci)
+	# (cap model and its view are owned by root below)
+	# Junction sign post box, front stroke and plate, then every full sign mesh.
+	var sign_box_st := SurfaceTool.new()
+	sign_box_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	SignModels._box(sign_box_st, Vector3(0.3, 0.4, 0.1), Vector3(0.014, 0.4, 0.014), Color.WHITE)
+	var sign_box_cat: Array = _wind_st(sign_box_st)
+	var sign_box_verts: PackedVector3Array = sign_box_cat[0]
+	var sign_box_norms: PackedVector3Array = sign_box_cat[1]
+	_check(_wind_outward_ok(sign_box_verts, Vector3(0.3, 0.4, 0.1)) and _wind_dot_ok(sign_box_verts, sign_box_norms), "Sign post box faces outward on all five faces")
+	var stroke_st := SurfaceTool.new()
+	stroke_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	SignModels._stroke(stroke_st, Vector3.ZERO, Vector2(0, 0), Vector2(1, 0.3), 0.05, Color.WHITE)
+	var stroke_cat: Array = _wind_st(stroke_st)
+	var stroke_verts: PackedVector3Array = stroke_cat[0]
+	var stroke_norms: PackedVector3Array = stroke_cat[1]
+	_check(_wind_axis_ok(stroke_verts, Vector3(0, 0, 1)) and _wind_dot_ok(stroke_verts, stroke_norms), "Sign front stroke faces +Z with the plate")
+	var plate_st := SurfaceTool.new()
+	plate_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var plate_outline := SignModels._shape(0.085, 8, PI / 8.0)
+	SignModels._plate(plate_st, Vector3.ZERO, plate_outline, [[plate_outline, Color.WHITE]])
+	var plate_cat: Array = _wind_st(plate_st)
+	var plate_verts: PackedVector3Array = plate_cat[0]
+	var plate_norms: PackedVector3Array = plate_cat[1]
+	_check(_wind_outward_ok(plate_verts, Vector3.ZERO) and _wind_volume(plate_verts) > 0.0 and _wind_dot_ok(plate_verts, plate_norms), "Sign plate front, back and rim face outward")
+	for kind in ["main", "yield", "stop"]:
+		for winter in [false, true]:
+			var sign_cat: Array = _wind_concat(SignModels.mesh(kind, winter))
+			var sign_verts: PackedVector3Array = sign_cat[0]
+			var sign_norms: PackedVector3Array = sign_cat[1]
+			_check(_wind_dot_ok(sign_verts, sign_norms) and _wind_closed_ok(sign_verts), "Sign mesh %s in %s has aligned normals and an outward plate" % [kind, "winter" if winter else "summer"])
+	# Traffic-light housings (rotated boxes), discs and limbs, then full meshes.
+	var rbox_st := SurfaceTool.new()
+	rbox_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	TrafficLightModels._rbox(rbox_st, Vector3(0.1, 0.55, 0.05), Vector3(0.115, 0.34, 0.095), Basis.IDENTITY, Color.WHITE)
+	var rbox_cat: Array = _wind_st(rbox_st)
+	var rbox_verts: PackedVector3Array = rbox_cat[0]
+	var rbox_norms: PackedVector3Array = rbox_cat[1]
+	_check(_wind_outward_ok(rbox_verts, Vector3(0.1, 0.55, 0.05)) and _wind_dot_ok(rbox_verts, rbox_norms), "Traffic-light housing box faces outward on all faces")
+	var visor_st := SurfaceTool.new()
+	visor_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	TrafficLightModels._rbox(visor_st, Vector3(0, 0.55, 0.05), Vector3(0.092, 0.007, 0.08), Basis(Vector3.RIGHT, 0.35), Color.WHITE)
+	var visor_cat: Array = _wind_st(visor_st)
+	var visor_verts: PackedVector3Array = visor_cat[0]
+	var visor_norms: PackedVector3Array = visor_cat[1]
+	_check(_wind_outward_ok(visor_verts, Vector3(0, 0.55, 0.05)) and _wind_dot_ok(visor_verts, visor_norms), "Tilted visor box faces outward on all faces")
+	var disc_st := SurfaceTool.new()
+	disc_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	TrafficLightModels._disc(disc_st, Vector3(0, 0, 0.002), 0.036, Color.WHITE)
+	var disc_cat: Array = _wind_st(disc_st)
+	var disc_verts: PackedVector3Array = disc_cat[0]
+	var disc_norms: PackedVector3Array = disc_cat[1]
+	_check(_wind_axis_ok(disc_verts, Vector3(0, 0, 1)) and _wind_dot_ok(disc_verts, disc_norms), "Traffic-light disc faces +Z")
+	var limb_st := SurfaceTool.new()
+	limb_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	TrafficLightModels._limb(limb_st, Vector2(0, 0.007), Vector2(0.012, -0.008), 0.006)
+	var limb_cat: Array = _wind_st(limb_st)
+	var limb_verts: PackedVector3Array = limb_cat[0]
+	var limb_norms: PackedVector3Array = limb_cat[1]
+	_check(_wind_axis_ok(limb_verts, Vector3(0, 0, 1)) and _wind_dot_ok(limb_verts, limb_norms), "Pedestrian limb quad faces +Z")
+	var lens_cat: Array = _wind_concat(TrafficLightModels.lens_mesh())
+	var lens_verts: PackedVector3Array = lens_cat[0]
+	var lens_norms: PackedVector3Array = lens_cat[1]
+	_check(_wind_outward_ok(lens_verts, _wind_centre_of(lens_verts)) and _wind_dot_ok(lens_verts, lens_norms), "Lit lens dome faces outward")
+	for walking in [false, true]:
+		var ped_cat: Array = _wind_concat(TrafficLightModels.ped_lens_mesh(walking, Color.RED))
+		var ped_verts: PackedVector3Array = ped_cat[0]
+		var ped_norms: PackedVector3Array = ped_cat[1]
+		_check(_wind_axis_ok(ped_verts, Vector3(0, 0, 1)) and _wind_dot_ok(ped_verts, ped_norms), "Pedestrian lens (%s figure) faces +Z with aligned normals" % ("walking" if walking else "standing"))
+	for lod_case in [[0, false], [1, true]]:
+		var vehicle_cat: Array = _wind_concat(TrafficLightModels.mesh(lod_case[0], lod_case[1]))
+		var vehicle_verts: PackedVector3Array = vehicle_cat[0]
+		var vehicle_norms: PackedVector3Array = vehicle_cat[1]
+		_check(_wind_dot_ok(vehicle_verts, vehicle_norms), "Vehicle traffic-light mesh LOD %d has aligned normals" % lod_case[0])
+		var ped_mesh_cat: Array = _wind_concat(TrafficLightModels.pedestrian_mesh(lod_case[0], lod_case[1]))
+		var ped_mesh_verts: PackedVector3Array = ped_mesh_cat[0]
+		var ped_mesh_norms: PackedVector3Array = ped_mesh_cat[1]
+		_check(_wind_dot_ok(ped_mesh_verts, ped_mesh_norms), "Pedestrian traffic-light mesh LOD %d has aligned normals" % lod_case[0])
+	# Christmas decorations: standalone helpers, then the assembled meshes.
+	var octa_st := SurfaceTool.new()
+	octa_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._octa(octa_st, Vector3(0.3, -0.2, 0.1), 0.05)
+	var octa_cat: Array = _wind_st(octa_st)
+	var octa_verts: PackedVector3Array = octa_cat[0]
+	var octa_norms: PackedVector3Array = octa_cat[1]
+	_check(_wind_outward_ok(octa_verts, Vector3(0.3, -0.2, 0.1)) and _wind_volume(octa_verts) > 0.0 and _wind_dot_ok(octa_verts, octa_norms), "Christmas octahedron faces outward")
+	var xcone_st := SurfaceTool.new()
+	xcone_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._cone(xcone_st, Vector3.ZERO, 0.36, 0.3)
+	var xcone_cat: Array = _wind_st(xcone_st)
+	var xcone_verts: PackedVector3Array = xcone_cat[0]
+	var xcone_norms: PackedVector3Array = xcone_cat[1]
+	_check(_wind_outward_ok(xcone_verts, Vector3(0, 0.075, 0)) and _wind_dot_ok(xcone_verts, xcone_norms), "Christmas tree cone faces outward")
+	var tube_st := SurfaceTool.new()
+	tube_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._tube(tube_st, Vector3.ZERO, Vector3(0, 0.14, 0), 0.035)
+	var tube_cat: Array = _wind_st(tube_st)
+	var tube_verts: PackedVector3Array = tube_cat[0]
+	var tube_norms: PackedVector3Array = tube_cat[1]
+	_check(_wind_outward_ok(tube_verts, Vector3(0, 0.07, 0)) and _wind_dot_ok(tube_verts, tube_norms), "Christmas tube faces outward")
+	var tube_down_st := SurfaceTool.new()
+	tube_down_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._tube(tube_down_st, Vector3(0, 0.14, 0), Vector3.ZERO, 0.035)
+	var tube_down_cat: Array = _wind_st(tube_down_st)
+	var tube_down_verts: PackedVector3Array = tube_down_cat[0]
+	var tube_down_norms: PackedVector3Array = tube_down_cat[1]
+	_check(_wind_outward_ok(tube_down_verts, Vector3(0, 0.07, 0)) and _wind_dot_ok(tube_down_verts, tube_down_norms), "Downward Christmas tube faces outward")
+	var ball_st := SurfaceTool.new()
+	ball_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._ball(ball_st, Vector3(0.1, 0.2, 0.3), 0.2, Color.WHITE)
+	var ball_cat: Array = _wind_st(ball_st)
+	var ball_verts: PackedVector3Array = ball_cat[0]
+	var ball_norms: PackedVector3Array = ball_cat[1]
+	_check(_wind_outward_ok(ball_verts, Vector3(0.1, 0.2, 0.3)) and _wind_dot_ok(ball_verts, ball_norms), "Christmas ball faces outward")
+	var prism_up_st := SurfaceTool.new()
+	prism_up_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._prism(prism_up_st, Vector3.ZERO, Vector3(0, 0.1, 0), 0.15, Color.WHITE)
+	var prism_up_cat: Array = _wind_st(prism_up_st)
+	var prism_up_verts: PackedVector3Array = prism_up_cat[0]
+	var prism_up_norms: PackedVector3Array = prism_up_cat[1]
+	_check(_wind_outward_ok(prism_up_verts, Vector3(0, 0.05, 0)) and _wind_volume(prism_up_verts) > 0.0 and _wind_dot_ok(prism_up_verts, prism_up_norms), "Upward Christmas prism faces outward")
+	var prism_down_st := SurfaceTool.new()
+	prism_down_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._prism(prism_down_st, Vector3(0.082, 0.459, 0.049), Vector3(0.082, 0.41, 0.082), 0.023, Color.WHITE)
+	var prism_down_cat: Array = _wind_st(prism_down_st)
+	var prism_down_verts: PackedVector3Array = prism_down_cat[0]
+	var prism_down_norms: PackedVector3Array = prism_down_cat[1]
+	_check(_wind_outward_ok(prism_down_verts, Vector3(0.082, 0.4345, 0.0655)) and _wind_volume(prism_down_verts) > 0.0 and _wind_dot_ok(prism_down_verts, prism_down_norms), "Slanted downward Christmas prism (snowman bell) faces outward")
+	var spike_st := SurfaceTool.new()
+	spike_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._spike(spike_st, Vector3(0, 0.73, 0.105), Vector3(0, 0.725, 0.19), 0.02, Color.ORANGE)
+	var spike_cat: Array = _wind_st(spike_st)
+	var spike_verts: PackedVector3Array = spike_cat[0]
+	var spike_norms: PackedVector3Array = spike_cat[1]
+	_check(_wind_volume(spike_verts) > 0.0 and _wind_dot_ok(spike_verts, spike_norms), "Christmas spike keeps the outward cone winding")
+	var star_st := SurfaceTool.new()
+	star_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	ChristmasModels._star(star_st, Vector3(0, 1, 0), 0.06, 0.026)
+	var star_cat: Array = _wind_st(star_st)
+	var star_verts: PackedVector3Array = star_cat[0]
+	var star_norms: PackedVector3Array = star_cat[1]
+	_check(_wind_axis_ok(star_verts, Vector3(0, 0, 1)) and _wind_dot_ok(star_verts, star_norms), "Christmas star faces +Z")
+	var spruce_cat: Array = _wind_concat(ChristmasModels.spruce(1.5, 31, false))
+	var spruce_verts: PackedVector3Array = spruce_cat[0]
+	var spruce_norms: PackedVector3Array = spruce_cat[1]
+	_check(_wind_dot_ok(spruce_verts, spruce_norms) and _wind_closed_ok(spruce_verts), "Spruce baubles face outward with aligned normals")
+	var wreath_cat: Array = _wind_concat(ChristmasModels.wreath(Vector3.ZERO, 0.3))
+	var wreath_verts: PackedVector3Array = wreath_cat[0]
+	var wreath_norms: PackedVector3Array = wreath_cat[1]
+	_check(_wind_dot_ok(wreath_verts, wreath_norms) and _wind_closed_ok(wreath_verts), "Wreath ring and berries face outward")
+	var garland_cat: Array = _wind_concat(ChristmasModels.garland(Vector3(-1, 1, 0), Vector3(1, 1, 0), 0.05, 12, null, false))
+	var garland_verts: PackedVector3Array = garland_cat[0]
+	var garland_norms: PackedVector3Array = garland_cat[1]
+	_check(_wind_dot_ok(garland_verts, garland_norms) and _wind_closed_ok(garland_verts), "Garland bulbs face outward")
+	var gift_cat: Array = _wind_concat(ChristmasModels.gift())
+	var gift_verts: PackedVector3Array = gift_cat[0]
+	var gift_norms: PackedVector3Array = gift_cat[1]
+	_check(_wind_dot_ok(gift_verts, gift_norms) and _wind_closed_ok(gift_verts) and _wind_open_hint_ok(gift_verts, Vector3(0, 0.21, 0)), "Gift top and side ribbon bands and bow face outward")
+	var xmas_snowman_cat: Array = _wind_concat(ChristmasModels.snowman())
+	var xmas_snowman_verts: PackedVector3Array = xmas_snowman_cat[0]
+	var xmas_snowman_norms: PackedVector3Array = xmas_snowman_cat[1]
+	_check(_wind_dot_ok(xmas_snowman_verts, xmas_snowman_norms) and _wind_closed_ok(xmas_snowman_verts), "Christmas snowman parts face outward with aligned normals")
+	# Buildable snowman: carrot cone, hat tube and fans, then melt and remains.
+	var carrot_base := Vector3(-0.08, 0.018, 0.14)
+	var carrot_tip := carrot_base + Vector3(-0.16, 0.0, 0.03)
+	var carrot_st := SurfaceTool.new()
+	carrot_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	SnowmanModels._cone(carrot_st, carrot_base, carrot_tip, 0.032, Color.ORANGE)
+	var carrot_cat: Array = _wind_st(carrot_st)
+	var carrot_verts: PackedVector3Array = carrot_cat[0]
+	var carrot_norms: PackedVector3Array = carrot_cat[1]
+	_check(_wind_outward_ok(carrot_verts, (carrot_base + carrot_tip) * 0.5) and _wind_volume(carrot_verts) > 0.0 and _wind_dot_ok(carrot_verts, carrot_norms), "Snowman carrot cone faces outward")
+	var hat_st := SurfaceTool.new()
+	hat_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	SnowmanModels._tube(hat_st, Vector3(0.02, 0.07, 0.04), Vector3(0.11, 0.07, 0.04), 0.035, Color.BLACK)
+	var hat_cat: Array = _wind_st(hat_st)
+	var hat_verts: PackedVector3Array = hat_cat[0]
+	var hat_norms: PackedVector3Array = hat_cat[1]
+	_check(_wind_outward_ok(hat_verts, Vector3(0.065, 0.07, 0.04)) and _wind_volume(hat_verts) > 0.0 and _wind_dot_ok(hat_verts, hat_norms), "Snowman hat tube faces outward")
+	var fan_st := SurfaceTool.new()
+	fan_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	SnowmanModels._fan(fan_st, Vector3(0, 0.002, 0), Vector3.RIGHT, Vector3.BACK, Vector2(0.26, 0.2), SnowmanModels.WATER)
+	var fan_cat: Array = _wind_st(fan_st)
+	var fan_verts: PackedVector3Array = fan_cat[0]
+	var fan_norms: PackedVector3Array = fan_cat[1]
+	_check(_wind_axis_ok(fan_verts, Vector3.UP) and _wind_dot_ok(fan_verts, fan_norms), "Snowman puddle fan faces up")
+	var melt_cat: Array = _wind_concat(SnowmanModels.melt())
+	var melt_verts: PackedVector3Array = melt_cat[0]
+	var melt_norms: PackedVector3Array = melt_cat[1]
+	_check(_wind_dot_ok(melt_verts, melt_norms) and _wind_closed_ok(melt_verts), "Melted snowman cones face outward with aligned normals")
+	var remains_cat: Array = _wind_concat(SnowmanModels.remains())
+	var remains_verts: PackedVector3Array = remains_cat[0]
+	var remains_norms: PackedVector3Array = remains_cat[1]
+	_check(_wind_dot_ok(remains_verts, remains_norms) and _wind_closed_ok(remains_verts), "Snowman remains cones face outward with aligned normals")
+	root.free()

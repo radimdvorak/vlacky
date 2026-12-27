@@ -111,7 +111,7 @@ func _frustum(surface: SurfaceTool, bottom: Vector3, bottom_radius: Vector2, top
 ## One triangle, wound so that its front faces away from the middle of the tube.
 func _outward(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, middle: Vector3) -> void:
 	var centre := (a + b + c) / 3.0
-	if (b - a).cross(c - a).dot(centre - middle) < 0.0:
+	if (c - a).cross(b - a).dot(centre - middle) < 0.0:
 		var swap := b
 		b = c
 		c = swap

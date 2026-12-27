@@ -771,7 +771,7 @@ func rebuild(state: State, cold := false) -> void:
 	for track in geometry.tracks:
 		var points := PackedVector2Array()
 		var heights := PackedFloat32Array()
-		var steps := maxi(1, ceili(track.length() / 10.0))
+		var steps := Infrastructure.rail_steps(track.length())
 		for i in steps + 1:
 			var p: Vector2 = track.sample(track.length() * i / steps).origin
 			points.append(p)
@@ -849,13 +849,9 @@ func rebuild(state: State, cold := false) -> void:
 			var seed_heights := PackedFloat32Array()
 			for i in steps + 1: seed_heights.append(infrastructure.road_height(id, length * i / steps))
 			infrastructure.seed_profile(false, id, seed_heights, length, closed)
-			var points := PackedVector2Array()
-			var heights := PackedFloat32Array()
-			for at in infrastructure.road_offsets(id, 10.0):
-				points.append(curve.sample_baked(at))
-				heights.append(infrastructure.road_height(id, at))
-			_road_strip(roads, points, 28 * SCALE, ROAD_ASPHALT_HEIGHT, heights)
-			if options.road_style > 0: _shoulder_strip(shoulders, points, heights, id)
+			var line := infrastructure.road_polyline(id)
+			_road_strip(roads, line.points, 28 * SCALE, ROAD_ASPHALT_HEIGHT, line.heights)
+			if options.road_style > 0: _shoulder_strip(shoulders, line.points, line.heights, id)
 		_surface(roads, Color("858c88"))
 		if options.road_style > 0:
 			var winter := geometry.season == "winter"
@@ -1072,6 +1068,7 @@ func _walkway_crossing_surfaces(geometry: State.Geometry) -> void:
 ## build can be checked and the layer stays one draw call.
 func _crossing_surface(surface: SurfaceTool, color: Color, kind: String) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	if arrays[Mesh.ARRAY_NORMAL] == null:
@@ -1484,7 +1481,7 @@ func _forest_roads(geometry: State.Geometry) -> void:
 	for curve in infrastructure.road_curves:
 		var box := Rect2(curve.get_point_position(0), Vector2.ZERO)
 		for point in curve.get_baked_points(): box = box.expand(point)
-		bounds_of.append(box.grow(40.0))
+		bounds_of.append(box.grow(64.0))
 	for stroke in geometry.road_forest:
 		var points: PackedVector2Array = stroke
 		if points.size() < 2: continue
@@ -1500,55 +1497,235 @@ func _forest_roads(geometry: State.Geometry) -> void:
 			var at := carried
 			while at < length:
 				var center := a + direction * at
-				rows.append([center, side, _road_lift(center, bounds_of)])
+				rows.append([center, side, _road_under(center, side * half, bounds_of)])
 				at += 8.0
 			carried = at - length
 		var last: Vector2 = points[-1]
 		var tail: Vector2 = (last - points[-2]).normalized().orthogonal()
-		rows.append([last, tail, _road_lift(last, bounds_of)])
+		rows.append([last, tail, _road_under(last, tail * half, bounds_of)])
 		for i in range(1, rows.size()):
+			# The whole step rides one road; on flat ones there is nothing to follow.
+			var road: int = rows[i][2] if rows[i][2] >= 0 else rows[i - 1][2]
+			var steps: Array[int] = []
+			if road >= 0: steps = _raised_steps(road, (rows[i - 1][0] + rows[i][0]) * 0.5)
+			var facets: Array = [] if steps.is_empty() else _facets(road, steps)
 			for column in 2:
 				var offsets := [-half, 0.0, half]
-				var left_offset: float = offsets[column]
-				var right_offset: float = offsets[column + 1]
-				var corners := []
+				var corners: Array[Vector2] = []
 				for row in [rows[i - 1], rows[i]]:
-					var lift: float = row[2]
-					for offset in [left_offset, right_offset]:
-						var p: Vector2 = row[0] + row[1] * offset
-						# Bumps fade out where the road is raised on a bridge.
-						corners.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
-				for corner_set in [[0, 1, 2], [1, 3, 2]]:
-					var triangle: Array = corner_set
-					# Godot's front faces run clockwise seen from above, where this cross product points down.
-					var normal: Vector3 = (corners[triangle[1]] - corners[triangle[0]]).cross(corners[triangle[2]] - corners[triangle[0]]).normalized()
-					if normal.y > 0.0: triangle = [triangle[0], triangle[2], triangle[1]]
-					else: normal = -normal
-					for index in triangle:
-						surface.set_normal(normal)
-						surface.add_vertex(corners[index])
+					for offset in [offsets[column], offsets[column + 1]]: corners.append(row[0] + row[1] * offset)
+				for triangle in [[0, 1, 2], [1, 3, 2]]:
+					var flat := PackedVector2Array([corners[triangle[0]], corners[triangle[1]], corners[triangle[2]]])
+					var pieces: Array = [[flat, [], -1]] if steps.is_empty() else _on_decks(flat, road, steps, facets)
+					for entry in pieces:
+						var vertices := PackedVector3Array()
+						for p: Vector2 in entry[0]:
+							var lift := 0.0
+							if not entry[1].is_empty(): lift = _plane_height(entry[1], p)
+							elif entry[2] >= 0: lift = _deck_height(road, entry[2], p)
+							# Bumps fade out where the road is raised on a bridge.
+							vertices.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
+						for k in range(1, vertices.size() - 1):
+							var face := [vertices[0], vertices[k], vertices[k + 1]]
+							# Godot's front faces run clockwise seen from above, where this cross product points down.
+							var normal: Vector3 = (face[1] - face[0]).cross(face[2] - face[0])
+							if normal.length_squared() < 1e-14: continue
+							normal = normal.normalized()
+							if normal.y > 0.0: face = [face[0], face[2], face[1]]
+							else: normal = -normal
+							for vertex in face:
+								surface.set_normal(normal)
+								surface.add_vertex(vertex)
 	_surface(surface, Color("e3dfd3") if geometry.season == "winter" else Color("9b8461"))
 
 
-## Height of the nearest road at a map point (0 on the ground), as the road mesh has it.
-func _road_lift(at: Vector2, bounds_of: Array[Rect2]) -> float:
-	var best := 34.0
-	var lift := 0.0
+## Map position (x, y) and height (z) at a road offset, on the asphalt's chord there.
+static func _on_polyline(line: Dictionary, offset: float) -> Vector3:
+	var offsets: PackedFloat32Array = line.offsets
+	var points: PackedVector2Array = line.points
+	var heights: PackedFloat32Array = line.heights
+	var end := offsets.size() - 1
+	if offset <= offsets[0]: return Vector3(points[0].x, points[0].y, heights[0])
+	if offset >= offsets[end]: return Vector3(points[end].x, points[end].y, heights[end])
+	var i := clampi(offsets.bsearch(offset, false) - 1, 0, end - 1)
+	var t := 0.0
+	if offsets[i + 1] > offsets[i]: t = clampf(inverse_lerp(offsets[i], offsets[i + 1], offset), 0.0, 1.0)
+	var at := points[i].lerp(points[i + 1], t)
+	return Vector3(at.x, at.y, lerpf(heights[i], heights[i + 1], t))
+
+
+## The road a row of forest dirt lies on, -1 on open ground: among those its
+## middle or an edge `aside` of it is on, the one nearest to the middle.
+func _road_under(center: Vector2, aside: Vector2, bounds_of: Array[Rect2]) -> int:
+	var found := -1
+	var best := INF
 	for id in infrastructure.road_curves.size():
-		if not bounds_of[id].has_point(at): continue
+		if not bounds_of[id].has_point(center): continue
 		var curve: Curve2D = infrastructure.road_curves[id]
-		var offset := curve.get_closest_offset(at)
-		var distance := curve.sample_baked(offset).distance_to(at)
+		var distance := curve.sample_baked(curve.get_closest_offset(center)).distance_to(center)
 		if distance >= best: continue
+		var on := distance < 34.0
+		for p in [center - aside, center + aside]:
+			if not on: on = curve.sample_baked(curve.get_closest_offset(p)).distance_to(p) < 34.0
+		if not on: continue
 		best = distance
-		lift = infrastructure.road_height(id, offset)
-	return lift
+		found = id
+	return found
+
+
+## The steps of a road's polyline that may lie under a forest step around a map
+## point; none when the road is flat there, so nothing needs following.
+func _raised_steps(road: int, at: Vector2) -> Array[int]:
+	var line := infrastructure.road_polyline(road)
+	var offsets: PackedFloat32Array = line.offsets
+	var points: PackedVector2Array = line.points
+	var count := offsets.size() - 1
+	if count < 1: return []
+	var closed := points[0].is_equal_approx(points[count])
+	var near: float = infrastructure.road_curves[road].get_closest_offset(at)
+	var heights: PackedFloat32Array = line.heights
+	var length := offsets[count]
+	var windows: Array[Vector2] = [Vector2(near - 45.0, near + 45.0)]
+	# A loop's window goes on at the other end of its offsets.
+	if closed:
+		if length <= 90.0: windows = [Vector2(0.0, length)]
+		elif near < 45.0: windows.append(Vector2(length + near - 45.0, length))
+		elif near > length - 45.0: windows.append(Vector2(0.0, near + 45.0 - length))
+	var result: Array[int] = []
+	var raised := false
+	for window in windows:
+		for step in range(maxi(offsets.bsearch(window.x) - 1, 0), mini(offsets.bsearch(window.y), count)):
+			if result.has(step): continue
+			result.append(step)
+			raised = raised or maxf(heights[step], heights[step + 1]) > 0.0001
+	if not raised: result.clear()
+	return result
+
+
+## Height of one deck of a road's asphalt at a map point, held beyond its ends.
+func _deck_height(road: int, step: int, at: Vector2) -> float:
+	var line := infrastructure.road_polyline(road)
+	var a: Vector2 = line.points[step]
+	var along: Vector2 = line.points[step + 1] - a
+	var t := clampf((at - a).dot(along) / maxf(along.length_squared(), 0.000001), 0.0, 1.0)
+	return lerpf(line.heights[step], line.heights[step + 1], t)
+
+
+## The asphalt of the steps of a road as `RoadSurface` builds it: their decks and
+## the round joins between them, each [plan, point, grade, height at that point,
+## box of the plan].
+func _facets(road: int, steps: Array[int]) -> Array:
+	var line := infrastructure.road_polyline(road)
+	var points: PackedVector2Array = line.points
+	var heights: PackedFloat32Array = line.heights
+	var count := points.size() - 1
+	var closed := points[0].is_equal_approx(points[count])
+	var result: Array = []
+	var joints: Dictionary = {}
+	for k in steps:
+		var along := points[k + 1] - points[k]
+		if along.length_squared() <= 0.000001: continue
+		result.append([RoadSurface.deck_plan(points[k], points[k + 1], 28.0), points[k],
+			along * (heights[k + 1] - heights[k]) / along.length_squared(), heights[k]])
+		for joint in [k, k + 1]:
+			if closed: joints[joint % count] = true
+			elif joint > 0 and joint < count: joints[joint] = true
+	for joint: int in joints:
+		var before := joint - 1 if joint > 0 else count - 1
+		var plan := RoadSurface.join_plan(points[joint], points[joint] - points[before], points[joint + 1] - points[joint], 28.0)
+		if not plan.is_empty(): result.append([plan, points[joint], Vector2.ZERO, heights[joint]])
+	for facet in result:
+		var box := Rect2(facet[0][0], Vector2.ZERO)
+		for p in facet[0]: box = box.expand(p)
+		facet.append(box)
+	return result
+
+
+static func _plane_height(facet: Array, at: Vector2) -> float:
+	return facet[3] + facet[2].dot(at - facet[1])
+
+
+## A map triangle in convex pieces, each [polygon, the facet it lies on, or else
+## [] and the nearest step], so that what is laid on it follows the asphalt
+## however obliquely it crosses: cut along the edges of the decks and joins, and
+## where two of them overlap on a bend, along the line where their planes change
+## places.
+func _on_decks(triangle: PackedVector2Array, road: int, steps: Array[int], facets: Array) -> Array:
+	var line := infrastructure.road_polyline(road)
+	var points: PackedVector2Array = line.points
+	var pieces: Array = [triangle]
+	var box := Rect2(triangle[0], Vector2.ZERO).expand(triangle[1]).expand(triangle[2])
+	var near := facets.filter(func(facet: Array) -> bool: return box.intersects(facet[4]))
+	for facet in near:
+		var next: Array = []
+		for piece: PackedVector2Array in pieces:
+			var parts := RoadSurface.split(piece, facet[0])
+			if parts[0].is_empty(): next.append(piece)
+			else:
+				next.append(parts[0])
+				next.append_array(parts[1])
+		pieces = next
+	var result: Array = []
+	for piece: PackedVector2Array in pieces:
+		var centre := _middle(piece)
+		var covering := near.filter(func(facet: Array) -> bool: return Geometry2D.is_point_in_polygon(centre, facet[0]))
+		var parts: Array = [piece]
+		for i in covering.size():
+			for j in range(i + 1, covering.size()):
+				parts = _cut_by_crossover(parts, covering[i], covering[j])
+		for part: PackedVector2Array in parts:
+			var middle := _middle(part)
+			var best: Array = []
+			var top := -INF
+			for facet in covering:
+				var height := _plane_height(facet, middle)
+				if height > top:
+					top = height
+					best = facet
+			var step := -1
+			if best.is_empty():
+				# Off the asphalt: beside the nearest step.
+				var nearest := INF
+				for k in steps:
+					var distance := middle.distance_to(Geometry2D.get_closest_point_to_segment(middle, points[k], points[k + 1]))
+					if distance < nearest:
+						nearest = distance
+						step = k
+			result.append([part, best, step])
+	return result
+
+
+static func _middle(piece: PackedVector2Array) -> Vector2:
+	var sum := Vector2.ZERO
+	for p in piece: sum += p
+	return sum / piece.size()
+
+
+## The pieces cut along the line where the planes of two facets are level.
+static func _cut_by_crossover(pieces: Array, first: Array, second: Array) -> Array:
+	var slope: Vector2 = first[2] - second[2]
+	if slope.length() < 0.000001: return pieces
+	var above: float = first[3] - _plane_height(second, first[1])
+	var on: Vector2 = first[1] - slope * (above / slope.length_squared())
+	var normal := slope.normalized()
+	var result: Array = []
+	for piece: PackedVector2Array in pieces:
+		var high := RoadSurface.clip(piece, on, normal)
+		var low := RoadSurface.clip(piece, on, -normal)
+		if high.is_empty() or low.is_empty():
+			result.append(piece)
+		else:
+			result.append(high)
+			result.append(low)
+	return result
 
 
 ## A shoulder under the asphalt, nine map units wider on each side. It lies below the road
 ## (so crossings and junctions hide it where roads meet), shrinks to nothing where the road
 ## is lifted onto a bridge or a ramp, and in style 2 breathes in width along the road. The
 ## width follows the position on the road, so it is the same after every rebuild.
+## A stretch raised along its whole length gets no shoulder: it would only lie
+## hidden just under the deck and flicker through it at a distance.
 func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: PackedFloat32Array, id: int) -> void:
 	var points := PackedVector3Array()
 	var widths := PackedFloat32Array()
@@ -1561,8 +1738,26 @@ func _shoulder_strip(surface: SurfaceTool, path: PackedVector2Array, heights: Pa
 			width += (sin(at * 0.045 + id * 1.7) * 3.0 + sin(at * 0.11 + id * 0.9) * 1.8) * SCALE * taper
 		points.append(point(path[i], ROAD_SHOULDER_HEIGHT + h))
 		widths.append(width)
-	# The same joins as the asphalt, so no wedge is left open on the outside of a bend.
-	RoadSurface.append_tapered(surface, points, widths)
+	var closed := path.size() > 2 and path[0].is_equal_approx(path[-1])
+	# The breathing width has another phase at the far end of a loop: no step there.
+	if closed: widths[-1] = widths[0]
+	var runs: Array[Vector2i] = []
+	for i in range(1, path.size()):
+		if heights[i - 1] >= 0.04 and heights[i] >= 0.04: continue
+		if not runs.is_empty() and runs[-1].y == i - 1: runs[-1].y = i
+		else: runs.append(Vector2i(i - 1, i))
+	# A closed road cut elsewhere keeps its seam: the last run continues into the
+	# first, so the join at the closing point is still made.
+	var wrap := closed and runs.size() > 1 and runs[0].x == 0 and runs[-1].y == path.size() - 1
+	for k in runs.size():
+		if wrap and k == 0: continue
+		var run := points.slice(runs[k].x, runs[k].y + 1)
+		var run_widths := widths.slice(runs[k].x, runs[k].y + 1)
+		if wrap and k == runs.size() - 1:
+			run.append_array(points.slice(1, runs[0].y + 1))
+			run_widths.append_array(widths.slice(1, runs[0].y + 1))
+		# The same joins as the asphalt, so no wedge is left open on the outside of a bend.
+		RoadSurface.append_tapered(surface, run, run_widths)
 
 
 static func _road_strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height: float, heights := PackedFloat32Array()) -> void:
@@ -1651,6 +1846,7 @@ func _strip(surface: SurfaceTool, path: PackedVector2Array, width: float, height
 ## the static merge would walk vertex by vertex again.
 func _surface(surface: SurfaceTool, color: Color) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	if arrays[Mesh.ARRAY_INDEX] != null:
@@ -1690,6 +1886,7 @@ func water_material(color: Color) -> StandardMaterial3D:
 ## Flat water triangles with the glossy material; never merged, no shadow.
 func _surface_water(surface: SurfaceTool, color: Color) -> void:
 	var arrays := surface.commit_to_arrays()
+	if arrays.is_empty() or arrays[Mesh.ARRAY_VERTEX] == null: return
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	if vertices.is_empty(): return
 	var up := PackedVector3Array()
@@ -3788,6 +3985,8 @@ func _road_markings(geometry: State.Geometry) -> void:
 	var count := 0
 	for id in infrastructure.road_curves.size():
 		var curve: Curve2D = infrastructure.road_curves[id]
+		var line := infrastructure.road_polyline(id)
+		var offsets: PackedFloat32Array = line.offsets
 		var at := 10.0
 		while at + 16 < curve.get_baked_length():
 			var center := curve.sample_baked(at + 8)
@@ -3807,8 +4006,20 @@ func _road_markings(geometry: State.Geometry) -> void:
 					on_zebra = true
 					break
 			if not junction and not on_zebra:
-				var points := PackedVector2Array([curve.sample_baked(at), curve.sample_baked(at + 8), curve.sample_baked(at + 16)])
-				var heights := PackedFloat32Array([infrastructure.road_height(id, at), infrastructure.road_height(id, at + 8), infrastructure.road_height(id, at + 16)])
+				# The dash lies on the asphalt's chords: sampled by itself it would
+				# sink into them at the foot of a ramp and float over its crest.
+				var stops: Array[float] = [at]
+				var k := offsets.bsearch(at, false)
+				while k < offsets.size() and offsets[k] < at + 16:
+					stops.append(offsets[k])
+					k += 1
+				stops.append(at + 16)
+				var points := PackedVector2Array()
+				var heights := PackedFloat32Array()
+				for stop in stops:
+					var on := _on_polyline(line, stop)
+					points.append(Vector2(on.x, on.y))
+					heights.append(on.z)
 				_road_strip(marks, points, 1.1 * SCALE, ROAD_MARK_HEIGHT, heights)
 				count += 1
 			at += 40

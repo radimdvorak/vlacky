@@ -68,13 +68,18 @@ static func _cone(st: SurfaceTool, base: Vector3, radius: float, height: float) 
 
 
 static func _tube(st: SurfaceTool, bottom: Vector3, top: Vector3, radius: float) -> void:
+	var flip := top.y < bottom.y
 	for i in 4:
 		var a0 := bottom + Vector3(cos(TAU * i / 4.0), 0, sin(TAU * i / 4.0)) * radius
 		var a1 := bottom + Vector3(cos(TAU * (i + 1) / 4.0), 0, sin(TAU * (i + 1) / 4.0)) * radius
 		var b0 := a0 + top - bottom
 		var b1 := a1 + top - bottom
-		_tri(st, a0, a1, b1)
-		_tri(st, a0, b1, b0)
+		if flip:
+			_tri(st, a0, b1, a1)
+			_tri(st, a0, b0, b1)
+		else:
+			_tri(st, a0, a1, b1)
+			_tri(st, a0, b1, b0)
 
 
 ## A small octahedron: a bauble or a bulb.
@@ -85,7 +90,7 @@ static func _octa(st: SurfaceTool, centre: Vector3, radius: float) -> void:
 	var ny := centre - Vector3.UP * radius
 	var pz := centre + Vector3.BACK * radius
 	var nz := centre - Vector3.BACK * radius
-	for face in [[px, py, pz], [px, pz, ny], [px, ny, nz], [px, nz, py], [nx, pz, py], [nx, ny, pz], [nx, nz, ny], [nx, py, nz]]:
+	for face in [[px, pz, py], [px, ny, pz], [px, nz, ny], [px, py, nz], [nx, py, pz], [nx, pz, ny], [nx, ny, nz], [nx, nz, py]]:
 		_tri(st, face[0], face[1], face[2])
 
 
@@ -96,7 +101,7 @@ static func _star(st: SurfaceTool, centre: Vector3, outer: float, inner: float) 
 		var radius := outer if i % 2 == 0 else inner
 		var angle := -PI * 0.5 + i * TAU / 10.0
 		points.append(centre + Vector3(cos(angle) * radius, sin(angle) * radius, 0))
-	for i in 10: _tri(st, centre, points[i], points[(i + 1) % 10])
+	for i in 10: _tri(st, centre, points[(i + 1) % 10], points[i])
 
 
 ## A decorated spruce on `base` (local origin), `height` metres tall. Its baubles are spread
@@ -205,8 +210,12 @@ static func gift() -> ArrayMesh:
 	_quad(band, Vector3(-0.02, 0.414, -0.203), Vector3(0.02, 0.414, -0.203), Vector3(0.02, 0.414, 0.203), Vector3(-0.02, 0.414, 0.203))
 	# Vertical strips down the four sides, just outside the box, so the gift reads from every side.
 	for side in [-1.0, 1.0]:
-		_quad(band, Vector3(side * 0.217, 0.01, -0.02), Vector3(side * 0.217, 0.01, 0.02), Vector3(side * 0.217, 0.414, 0.02), Vector3(side * 0.217, 0.414, -0.02))
-		_quad(band, Vector3(-0.02, 0.01, side * 0.203), Vector3(0.02, 0.01, side * 0.203), Vector3(0.02, 0.414, side * 0.203), Vector3(-0.02, 0.414, side * 0.203))
+		if side > 0.0:
+			_quad(band, Vector3(side * 0.217, 0.01, -0.02), Vector3(side * 0.217, 0.01, 0.02), Vector3(side * 0.217, 0.414, 0.02), Vector3(side * 0.217, 0.414, -0.02))
+			_quad(band, Vector3(-0.02, 0.414, side * 0.203), Vector3(0.02, 0.414, side * 0.203), Vector3(0.02, 0.01, side * 0.203), Vector3(-0.02, 0.01, side * 0.203))
+		else:
+			_quad(band, Vector3(side * 0.217, 0.01, -0.02), Vector3(side * 0.217, 0.414, -0.02), Vector3(side * 0.217, 0.414, 0.02), Vector3(side * 0.217, 0.01, 0.02))
+			_quad(band, Vector3(-0.02, 0.01, side * 0.203), Vector3(0.02, 0.01, side * 0.203), Vector3(0.02, 0.414, side * 0.203), Vector3(-0.02, 0.414, side * 0.203))
 	_octa(band, Vector3(0, 0.43, 0), 0.05)
 	for side in [-1.0, 1.0]: _octa(band, Vector3(side * 0.07, 0.47, 0.0), 0.045)
 	band.generate_normals()
@@ -318,13 +327,26 @@ static func _on_sphere(radius: float, theta: float, phi: float) -> Vector3:
 
 
 ## A short closed prism (a ring of SIDES sides with a flat top and bottom) in one colour.
+## Wound outward for an upward prism; a downward or slanted axis (the snowman bell)
+## flips every face, so reverse all triangles when the signed volume is negative.
 static func _prism(st: SurfaceTool, bottom: Vector3, top: Vector3, radius: float, color: Color) -> void:
+	var tris: Array = []
 	for i in SIDES:
 		var a0 := bottom + Vector3(cos(TAU * i / SIDES), 0, sin(TAU * i / SIDES)) * radius
 		var a1 := bottom + Vector3(cos(TAU * (i + 1) / SIDES), 0, sin(TAU * (i + 1) / SIDES)) * radius
 		var b0 := a0 + top - bottom
 		var b1 := a1 + top - bottom
-		for v in [a0, a1, b1, a0, b1, b0, bottom, a1, a0, top, b0, b1]:
+		tris.append([a0, a1, b1])
+		tris.append([a0, b1, b0])
+		tris.append([bottom, a1, a0])
+		tris.append([top, b0, b1])
+	var volume := 0.0
+	for tri in tris:
+		volume += tri[0].dot(tri[2].cross(tri[1]))
+	var flip := volume < 0.0
+	for tri in tris:
+		var order: Array = [tri[0], tri[2], tri[1]] if flip else tri
+		for v in order:
 			st.set_color(color)
 			st.add_vertex(v)
 
