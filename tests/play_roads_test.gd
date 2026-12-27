@@ -18,10 +18,10 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
@@ -6044,6 +6044,224 @@ func _connected_bridges() -> void:
 	_world.request_free_drive_stop()
 	_check(car.road == 0 and car.position.distance_to(on_deck) < 48 and car.support_road == -1,
 		"A car stopped on a clear bridge lane rejoins it there")
+
+
+## A raised junction fixture (roads as point arrays, bridges as
+## [{"road", "interval"}]) as a bare obstacle grid for guard queries.
+func _junction_grid(roads: Array, bridges: Array):
+	var state := Main.WorldState.Geometry.new()
+	for road in roads: state.roads.append(PackedVector2Array(road))
+	for bridge in bridges: state.road_bridges.append(bridge)
+	var grid := Obstacles.new()
+	grid.build(state, [], 1, 2)
+	return grid
+
+
+## The pursuit path of a turn: straight from `from`, an arc of `radius`
+## round `corner`, then straight to `to`.
+func _junction_turn_path(from: Vector2, corner: Vector2, to: Vector2, radius: float) -> Curve2D:
+	var u := (from - corner).normalized()
+	var v := (to - corner).normalized()
+	var half := absf(u.angle_to(v)) * 0.5
+	var t := radius / tan(half)
+	var curve := Curve2D.new()
+	curve.add_point(from)
+	if half <= 1.56:
+		var p := corner + u * t
+		var q := corner + v * t
+		var arc := Curve2D.new()
+		var k := 4.0 / 3.0 * tan((PI - 2.0 * half) * 0.25) * radius
+		arc.add_point(p, Vector2.ZERO, -u * k)
+		arc.add_point(q, -v * k, Vector2.ZERO)
+		for point in arc.get_baked_points(): curve.add_point(point)
+	curve.add_point(to)
+	return curve
+
+
+## Drives the driven vehicle of `drive` along the turn path and reports
+## {done, stalls, saw_support, max_height_jump} (per-step support height
+## change while carried, so a road change at the junction must not jump).
+func _drive_junction_turn(drive, from: Vector2, corner: Vector2, to: Vector2, radius: float, speed: float, lookahead: float) -> Dictionary:
+	var car = drive.car
+	car.position = from
+	car.rotation = (corner - from).angle()
+	drive.support = drive.obstacles.bridges.support_at(from)
+	drive.drive_speed = 0.0
+	drive.clear_inputs()
+	var curve := _junction_turn_path(from, corner, to, radius)
+	var result := {"done": false, "stalls": 0, "saw_support": drive.support != null, "max_height_jump": 0.0}
+	var previous_height := -1.0
+	for i in 1200:
+		if car.position.distance_to(to) < 25.0:
+			result.done = true
+			break
+		var offset := curve.get_closest_offset(car.position)
+		var aim: Vector2 = curve.sample_baked(minf(offset + lookahead, curve.get_baked_length()))
+		drive.steer_input = clampf(angle_difference(car.rotation, (aim - car.position).angle()) * 3.0, -1.0, 1.0)
+		drive.gas_held = drive.drive_speed < speed
+		drive.step(1.0 / 60.0)
+		if drive.drive_speed == 0.0 and i > 1: result.stalls += 1
+		if drive.support != null:
+			result.saw_support = true
+			if previous_height >= 0.0:
+				result.max_height_jump = maxf(result.max_height_jump, absf(drive.support.height - previous_height))
+			previous_height = drive.support.height
+		else:
+			previous_height = -1.0
+	return result
+
+
+## A driven vehicle over a raised junction fixture, after `_synthetic_drive`.
+func _junction_drive(roads: Array, bridges: Array, kind: String):
+	await _fresh()
+	_world._traffic.set_process(false)
+	var car := _junction_car(-1, 0, 1, kind)
+	car.stopped = true
+	car.position = Vector2(100, 300)
+	var drive := _world._free_drive
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Raised junction fixture: a drive over prepared geometry")
+	var state := Main.WorldState.Geometry.new()
+	for road in roads: state.roads.append(PackedVector2Array(road))
+	for bridge in bridges: state.road_bridges.append(bridge)
+	drive.obstacles.build(state, [], drive._obstacle_styles.x, drive._obstacle_styles.y)
+	drive._bounds = Rect2(-3000, -3000, 6000, 6000)
+	return drive
+
+
+## Turning on a raised deck: the joined strips are one area with a cut
+## inner corner, an open end behind a junction is no wall when another deck
+## at this height carries the point, and the outer edges, the closed side
+## of a T and a bare open bridge end stay walls.
+func _free_drive_raised_junctions() -> void:
+	var through := PackedVector2Array([Vector2(0, 0), Vector2(800, 0)])
+	var side := PackedVector2Array([Vector2(400, 0), Vector2(400, 700)])
+	var grid = _junction_grid([through, side], [{"road": 0, "interval": Vector2(250, 550)}])
+	var support = grid.bridges.support_at(Vector2(330, 0))
+	_check(support != null and support.height > 0.3, "Raised T fixture: the through road is a deck at the junction")
+	# The inner corner: a point past both narrowed strips but inside the
+	# cut corner is on the joined deck (the renderer leaves the rails out).
+	var at := Vector2(378, 22)
+	var corner_over := float(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS))
+	_check(corner_over <= 0.001,
+		"A car body point cuts the raised T inner corner without meeting an invisible rail (over %.3f)" % corner_over)
+	at = Vector2(381, 19)
+	_check(grid.bridges.guard(at, at, at, support, Obstacles.BUS_RADIUS) <= 0.001,
+		"A bus body point cuts the raised T inner corner without meeting an invisible rail")
+	# Past the cut corner the wall stands diagonally between the two roads.
+	at = Vector2(372, 26)
+	var over := float(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS))
+	_check(over > 1.0 and grid.bridges.normal.x > 0.5 and grid.bridges.normal.y < -0.5,
+		"Past the cut corner the T rail runs diagonally between both roads (over %.2f, normal %v)" % [over, grid.bridges.normal])
+	# The outer edges are unchanged: the south edge west of the opening and
+	# the closed north side of the T still hold the car.
+	at = Vector2(330, 20)
+	_check(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) > 0.5,
+		"The outer edge of the through deck still holds west of the junction opening")
+	at = Vector2(360, -20)
+	over = grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS)
+	_check(over > 0.5 and grid.bridges.normal.y > 0.9,
+		"The closed side of the raised T still holds the car on the deck (over %.2f)" % over)
+
+	# No wall behind the side road's end, whichever road is listed first and
+	# even when the side road overshoots the through centreline a little:
+	# the through deck at the same height carries those points.
+	grid = _junction_grid([side, through], [{"road": 1, "interval": Vector2(250, 550)}])
+	support = grid.bridges.support_at(Vector2(330, 0))
+	at = Vector2(400, -8)
+	_check(support != null and grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) <= 0.001,
+		"No wall stands on the through deck behind the side road end (side road first)")
+	var overshoot := PackedVector2Array([Vector2(400, -6), Vector2(400, 700)])
+	grid = _junction_grid([through, overshoot], [{"road": 0, "interval": Vector2(250, 550)}])
+	support = grid.bridges.support_at(Vector2(330, 0))
+	at = Vector2(400, -12)
+	_check(support != null and grid.bridges.guard(at, at, at, support, Obstacles.BUS_RADIUS) <= 0.001,
+		"No wall stands on the through deck behind an overshooting side road end (bus)")
+	at = Vector2(396, -16)
+	_check(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) <= 0.001,
+		"No wedge of wall stands behind an overshooting side road end (car)")
+
+	# A bare open bridge end with no other deck near is still a wall, and a
+	# deck crossing below at ground level carries nothing up here.
+	grid = _junction_grid([[Vector2(400, 0), Vector2(400, 700)]], [{"road": 0, "interval": Vector2(0, 300)}])
+	support = grid.bridges.support_at(Vector2(400, 0))
+	at = Vector2(400, -10)
+	_check(support != null and grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) > 0.5,
+		"The open end of a bare bridge deck still stops the car")
+	grid = _junction_grid([through, PackedVector2Array([Vector2(400, -700), Vector2(400, 700)])], [{"road": 0, "interval": Vector2(250, 550)}])
+	support = grid.bridges.support_at(Vector2(330, 0))
+	at = Vector2(400, 100)
+	_check(support != null and grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) > 0.5,
+		"A ground road under the deck does not carry a carried car off the deck")
+	at = Vector2(400, 0)
+	_check(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) <= 0.001,
+		"The deck over the crossing road still carries the car at the crossing")
+
+	# Driving through: a raised T right turn with car and bus, and a raised
+	# X right turn (bus) and left turn (car), at the speeds and lanes where
+	# the corners used to stall the vehicle.
+	var cross := PackedVector2Array([Vector2(400, -700), Vector2(400, 700)])
+	for spec in [
+		{"kind": "car", "roads": [through, side], "lane": 14.0, "left": false, "label": "car right at a raised T"},
+		{"kind": "bus", "roads": [through, side], "lane": 8.0, "left": false, "label": "bus right at a raised T"},
+		{"kind": "bus", "roads": [through, cross], "lane": 8.0, "left": false, "label": "bus right at a raised X"},
+		{"kind": "car", "roads": [through, cross], "lane": 14.0, "left": true, "label": "car left at a raised X"},
+	]:
+		var lane := float(spec.lane)
+		var drive = await _junction_drive(spec.roads, [{"road": 0, "interval": Vector2(250, 550)}], spec.kind)
+		var from := Vector2(260, lane)
+		var to := Vector2(400 + lane, 140) if not spec.left else Vector2(400 - lane, -140)
+		var corner := Vector2(400 + lane, lane) if not spec.left else Vector2(400 - lane, lane)
+		var bus: bool = spec.kind == "bus"
+		var driven := _drive_junction_turn(drive, from, corner, to, 40.0 if bus else 28.0, 35.0, 34.0 if bus else 22.0)
+		_check(driven.done and driven.stalls == 0 and driven.saw_support,
+			"The %s turns through without stalling (done %s, stalls %d)" % [spec.label, driven.done, driven.stalls])
+		_check(driven.max_height_jump < 0.02,
+			"The %s changes roads at the junction without a height jump (%.3f)" % [spec.label, driven.max_height_jump])
+
+	# A bus sliding along the railing of a bent raised road at speed keeps
+	# rolling: on the bend the slide used to end a hair past the rail and
+	# zero the speed, although the substep had mostly got somewhere.
+	var bend_center := Vector2(200, 150)
+	var bend_points := PackedVector2Array([Vector2(-200, 400), Vector2(0, 400), Vector2(200, 400)])
+	for a_deg in range(80, 9, -10):
+		var a := deg_to_rad(float(a_deg))
+		bend_points.append(bend_center + Vector2(cos(a), sin(a)) * 250.0)
+	var bend_last: Vector2 = bend_points[bend_points.size() - 1]
+	var bend_heading := (bend_last - bend_center).normalized().orthogonal()
+	if bend_heading.y > 0: bend_heading = -bend_heading
+	bend_points.append(bend_last + bend_heading * 220.0)
+	bend_points.append(bend_last + bend_heading * 420.0)
+	var bend_curve := Curve2D.new()
+	for point in bend_points: bend_curve.add_point(point)
+	var bend_length := bend_curve.get_baked_length()
+	var bend_drive = await _junction_drive([bend_points], [{"road": 0, "interval": Vector2(bend_length * 0.15, bend_length * 0.9)}], "bus")
+	var bend_path := Curve2D.new()
+	var bend_road: Curve2D = bend_drive.obstacles.infrastructure.road_curves[0]
+	for k in range(250, int(bend_length) - 250, 6):
+		var bend_at := bend_road.sample_baked_with_rotation(float(k))
+		bend_path.add_point(bend_at.origin + bend_at.y * 14.0)
+	var bend_car = bend_drive.car
+	bend_car.position = bend_path.sample_baked(0)
+	bend_car.rotation = (bend_path.sample_baked(5) - bend_car.position).angle()
+	bend_drive.support = bend_drive.obstacles.bridges.support_at(bend_car.position)
+	bend_drive.drive_speed = 0.0
+	bend_drive.clear_inputs()
+	var bend_stalls := 0
+	var bend_lost := 0
+	var bend_done := false
+	for i in 1500:
+		var bend_offset := bend_path.get_closest_offset(bend_car.position)
+		if bend_offset > bend_path.get_baked_length() - 15.0:
+			bend_done = true
+			break
+		var bend_aim: Vector2 = bend_path.sample_baked(minf(bend_offset + 24.0, bend_path.get_baked_length()))
+		bend_drive.steer_input = clampf(angle_difference(bend_car.rotation, (bend_aim - bend_car.position).angle()) * 3.0, -1.0, 1.0)
+		bend_drive.gas_held = bend_drive.drive_speed < 70.0
+		bend_drive.step(1.0 / 60.0)
+		if bend_drive.drive_speed == 0.0 and i > 1: bend_stalls += 1
+		if bend_drive.support == null: bend_lost += 1
+	_check(bend_done and bend_stalls == 0 and bend_lost == 0,
+		"A bus sliding along the bent deck railing at speed keeps rolling and stays on the deck (done %s, stalls %d, lost %d)" % [bend_done, bend_stalls, bend_lost])
 
 
 func _connected_bridge_elevation() -> void:

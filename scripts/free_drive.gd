@@ -30,6 +30,8 @@ const MAX_SUBSTEP := 1.5
 ## A longer frame moves the car only this much time.
 const MAX_STEP := 0.12
 const CONTACT_BISECTIONS := 5
+## A step along an obstacle that covers less than this share of its way is a stop.
+const MIN_SLIDE_SHARE := 0.2
 const ACCEL := 72.0
 const COAST_DECEL := 17.0
 const THROTTLE_DECEL := COAST_DECEL * 1.4
@@ -552,16 +554,37 @@ func _move_substep(distance: float, turn: float) -> bool:
 	var fraction := _clear_fraction(start, motion, angle)
 	_move_to(start + motion * fraction, angle)
 	var remaining := motion * (1.0 - fraction)
+	# While carried, slide along the deck surface met at the clear fraction,
+	# not the one the overshooting target pose names: where two deck edges
+	# meet within one substep (the corner of two joined decks), the target
+	# already belongs to the second edge while the car still slides along
+	# the first. Off a deck the target normal stands as before.
+	var probe := _contact(car.position + remaining * 0.03125, angle) if support != null else Vector2.ZERO
+	if probe != Vector2.ZERO: normal = probe
 	var slide := remaining - normal * minf(0.0, remaining.dot(normal))
-	if slide.length_squared() < 0.000001: return absf(motion.dot(normal)) < absf(distance) * 0.98
-	var next: Vector2 = car.position + slide
-	if _contact(next, angle) == Vector2.ZERO:
-		_move_to(next, angle)
-		return true
-	# The projected remainder met a second obstacle. Keep the last clear
-	# fraction and stop, without alternating between the two surfaces.
+	# The projected remainder can meet a second surface where two surfaces
+	# (deck edges or obstacles, on or off a deck) form a corner: slide along
+	# that surface too, a few times at most, instead of stopping at the
+	# corner. Without this a car whose nose already grazes one side stalls
+	# at the corner forever, because every rebuilt step meets the same
+	# second surface.
+	for attempt in 3:
+		if slide.length_squared() < 0.000001:
+			# A slide killed by a second surface is a pocket corner, not a
+			# graze: the car stops there instead of creeping along the
+			# bisector on rebuilt steps.
+			if attempt > 0: return false
+			return absf(motion.dot(normal)) < absf(distance) * 0.98
+		var next: Vector2 = car.position + slide
+		var hit := _contact(next, angle)
+		if hit == Vector2.ZERO:
+			_move_to(next, angle)
+			return true
+		slide -= hit * minf(0.0, slide.dot(hit))
+	# The remainder still touches something, on a bent railing by a hair. Keep the
+	# last clear fraction; only a vehicle that hardly got anywhere is stopped.
 	_move_to(car.position + slide * _clear_fraction(car.position, slide, angle), angle)
-	return false
+	return car.position.distance_to(start) > absf(distance) * MIN_SLIDE_SHARE
 
 
 func _contact(position: Vector2, angle: float) -> Vector2:

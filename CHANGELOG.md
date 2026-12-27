@@ -11,6 +11,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Když asistent řízení sám zatáčí, otáčí se podle něj i volant na obrazovce.
 - Blinkr už při ručním řízení nebliká na rovné silnici, když jen srovnáváš auto v pruhu.
 - Auta a autobusy, které jezdí samy, projíždějí ostré zatáčky a křižovatky plynule, bez cukání a poskakování.
+- Při ručním řízení už auto ani autobus nezasekne neviditelné zábradlí v zatáčce na mostě: vnitřní roh křižovatky na zvednuté silnici teď drží jako jeden celek a zábradlí chrání jen tam, kde opravdu stojí.
 - Okna Aktualizace, Zvuk a Hlášení chyb se teď správně zobrazí i po otevření z 3D pohledu (dřív zůstala neviditelná a nešlo hru ovládat).
 - Silnice ve 3D jsou lépe vidět u mostů a ramp: náspy se před nižší silnicí stáhnou, na strmých nájezdech už násep neprořezává asfalt ani čáry a z rubu otočené plochy na stromech, značkách a doplňcích mají správné nasvícení.
 
