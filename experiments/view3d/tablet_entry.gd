@@ -859,9 +859,9 @@ func start(action: String) -> void:
 		comparison.trunk_cost_cases = action in ["trunk_cost", "meadow_cost", "fieldroad_cost", "field_cost", "field_heavy_cost", "field_winter_cost", "field_press_cost", "shore_cost"]
 		comparison.scenery_cost_kind = action.trim_suffix("_cost")
 		comparison.scenery_cost_styles = [0, 1, 2, 3] if action == "meadow_cost" else [0, 1, 2]
-		# The earlier boxes against the densities of the crops, or without and with pressing.
-		if action in ["field_cost", "field_heavy_cost"]: comparison.scenery_cost_styles = [2, 3, 4, 5]
-		if action == "field_winter_cost": comparison.scenery_cost_styles = [2, preload("res://scripts/view3d/render_options.gd").DEFAULT_FIELD_STYLE]
+		# The earlier boxes against the crops, or without and with pressing.
+		if action in ["field_cost", "field_heavy_cost"]: comparison.scenery_cost_styles = [2, 3]
+		if action == "field_winter_cost": comparison.scenery_cost_styles = [2, 3]
 		if action == "field_press_cost": comparison.scenery_cost_styles = [0, 1]
 		if action in ["lod_cost", "trunk_cost", "meadow_cost", "fieldroad_cost", "field_cost", "field_heavy_cost", "field_winter_cost", "field_press_cost", "shore_cost"]: comparison.profile = ""  # The shared game rendering, with the model LOD.
 		comparison.game_ui = true

@@ -27,9 +27,9 @@ const STRIDE := 16
 const HOLD_SECONDS := 180.0
 const RISE_SECONDS := 40.0
 ## A lying clump: its height against the standing one, and its length along the drive.
-const FLAT_HEIGHT := 0.2
+const FLAT_HEIGHT := 0.17
 const FLAT_LENGTH := 2.3
-const FLAT_SHADE := 0.93
+const FLAT_SHADE := 0.8
 ## A flat clump pressed again within this time (the same wheels) is not written again.
 const REPRESS_SECONDS := 1.0
 ## Every rising clump is written at least this often, in simulation seconds.
@@ -51,19 +51,16 @@ const TIERS := 8
 ## `per_row` is the number of clumps along a cell. Heights and radii are in metres.
 ## `near` and `far` count the stalks of the two detail levels.
 const LOOKS := {
-	"spring": {"height": 0.085, "lean": 0.35, "spread": 0.068, "radius": 0.013, "ring": 0.45, "jitter": 2.0, "turn": true,
+	"spring": {"per_row": 6, "near": 6, "far": 3, "height": 0.085, "lean": 0.35, "spread": 0.068, "radius": 0.013, "ring": 0.45, "jitter": 2.0, "turn": true,
 		"foot": "83ad50", "side": "98c65f", "tip": "b9de80", "ground": "b7d07a", "wave": 0.10},
-	"summer": {"height": 0.215, "lean": 0.22, "spread": 0.066, "radius": 0.017, "ring": 0.62, "jitter": 2.0, "turn": true,
+	"summer": {"per_row": 6, "near": 6, "far": 3, "height": 0.215, "lean": 0.22, "spread": 0.066, "radius": 0.017, "ring": 0.62, "jitter": 2.0, "turn": true,
 		"foot": "b5933f", "side": "e2b952", "tip": "f3d67c", "ground": "cfa84f", "wave": 0.10},
-	"autumn": {"height": 0.060, "lean": 0.18, "spread": 0.072, "radius": 0.012, "ring": 0.70, "jitter": 0.5, "turn": false,
+	"autumn": {"per_row": 6, "near": 5, "far": 2, "height": 0.060, "lean": 0.18, "spread": 0.072, "radius": 0.012, "ring": 0.70, "jitter": 0.5, "turn": false,
 		"foot": "bd9450", "side": "d9b46c", "tip": "e8cc8c", "ground": "c4a15c", "wave": 0.05},
-	"winter": {"height": 0.042, "lean": 0.20, "spread": 0.050, "radius": 0.008, "ring": 0.60, "jitter": 1.0, "turn": false,
+	"winter": {"per_row": 3, "near": 3, "far": 2, "height": 0.042, "lean": 0.20, "spread": 0.050, "radius": 0.008, "ring": 0.60, "jitter": 1.0, "turn": false,
 		"foot": "d3c9ae", "side": "d8c69c", "tip": "e6dab8", "ground": "dfe6de", "wave": 0.03}}
-## Clumps per row and stalks per clump of `RenderOptions.field_style` 3, 4 and 5.
-const DENSITIES := {
-	3: {"spring": [5, 5, 3], "summer": [5, 5, 3], "autumn": [5, 5, 2], "winter": [3, 3, 2]},
-	4: {"spring": [6, 6, 3], "summer": [6, 6, 3], "autumn": [6, 5, 2], "winter": [3, 3, 2]},
-	5: {"spring": [8, 7, 3], "summer": [8, 7, 3], "autumn": [8, 5, 3], "winter": [4, 3, 2]}}
+## `RenderOptions.field_style` from which these crops replace the earlier boxes.
+const STYLE := 3
 
 
 ## One MultiMesh of the current build. `buffer` and `cells` belong to the scenery cache
@@ -134,15 +131,15 @@ static func ground(season: String, tile: Color, field: Color) -> Color:
 
 
 static func supports(style: int) -> bool:
-	return DENSITIES.has(style)
+	return style >= STYLE
 
 
 ## The instances of one block, ready for the MultiMesh. `cells` holds [cell, open] pairs,
 ## open meaning that nothing in the cell needs `clear_at`. The result depends only on the
 ## arguments, so the scenery keeps it in its chunk cache.
-static func layout(cells: Array, season: String, style: int, clear_at: Callable) -> Dictionary:
+static func layout(cells: Array, season: String, clear_at: Callable) -> Dictionary:
 	var look: Dictionary = LOOKS[season]
-	var per_row: int = DENSITIES[style][season][0]
+	var per_row: int = look.per_row
 	var step := CELL / per_row
 	var jitter: float = look.jitter
 	var turn: bool = look.turn
@@ -200,7 +197,7 @@ static func layout(cells: Array, season: String, style: int, clear_at: Callable)
 	for number in cells.size():
 		area = area.merge(Rect2(Vector2(cells[number][0]) * CELL, Vector2.ONE * CELL))
 		if not by_cell[number].is_empty(): instances[cells[number][0]] = by_cell[number]
-	return {"buffer": buffer, "tiers": tiers, "cells": instances, "area": area, "season": season, "style": style}
+	return {"buffer": buffer, "tiers": tiers, "cells": instances, "area": area, "season": season}
 
 
 ## Adds one block of layout() to the current build and returns its node, or null when
@@ -214,7 +211,7 @@ func add_block(made: Dictionary) -> MultiMeshInstance3D:
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.use_colors = true
-	multi.mesh = clump_mesh(made.season, made.style, true)
+	multi.mesh = clump_mesh(made.season, true)
 	multi.instance_count = count
 	multi.buffer = made.buffer
 	# A fixed box: the engine must not walk all instances again after each press.
@@ -229,7 +226,7 @@ func add_block(made: Dictionary) -> MultiMeshInstance3D:
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.set_meta("scenery_kind", "crop")
 	node.set_meta("crop_season", made.season)
-	node.set_meta("crop_style", made.style)
+	node.set_meta("ground_aabb", multi.custom_aabb)
 	block.node = node
 	for cell in made.cells: _cells[cell] = [_blocks.size(), made.cells[cell]]
 	_blocks.append(block)
@@ -399,7 +396,7 @@ func update_lod(camera_at: Vector3, force := false) -> void:
 		var near := distance < (NEAR + 0.6 if block.near else NEAR)
 		if near != block.near:
 			block.near = near
-			block.multi.mesh = clump_mesh(block.node.get_meta("crop_season"), block.node.get_meta("crop_style"), near)
+			block.multi.mesh = clump_mesh(block.node.get_meta("crop_season"), near)
 		var last := WINTER_RANGE if block.node.get_meta("crop_season") == "winter" else RANGE
 		var share := lerpf(1.0, THIN_LEAST, clampf((distance - THIN_FROM) / (last - THIN_FROM), 0.0, 1.0))
 		var tier := ceili(share * TIERS)
@@ -409,11 +406,10 @@ func update_lod(camera_at: Vector3, force := false) -> void:
 
 
 ## The shared clump of a season and detail level, with the shared tinted material.
-func clump_mesh(season: String, style: int, near: bool) -> ArrayMesh:
-	var key := [season, style, near]
+func clump_mesh(season: String, near: bool) -> ArrayMesh:
+	var key := [season, near]
 	if not _meshes.has(key):
-		var mesh := build_clump(season, DENSITIES[style][season][1 if near else 2], near)
-		_meshes[key] = mesh
+		_meshes[key] = build_clump(season, near)
 	var made: ArrayMesh = _meshes[key]
 	var material = view.material(Color.WHITE, true, true)
 	if made.surface_get_material(0) != material: made.surface_set_material(0, material)
@@ -422,8 +418,9 @@ func clump_mesh(season: String, style: int, near: bool) -> ArrayMesh:
 
 ## Stalks around the middle of a clump, leaning towards +X. Each is a slim three-sided
 ## spindle of five vertices: foot, three around the thickest part, tip.
-static func build_clump(season: String, stalks: int, near: bool) -> ArrayMesh:
+static func build_clump(season: String, near: bool) -> ArrayMesh:
 	var look: Dictionary = LOOKS[season]
+	var stalks: int = look.near if near else look.far
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var indices := PackedInt32Array()
