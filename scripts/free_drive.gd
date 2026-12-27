@@ -15,6 +15,7 @@ const Bridges := preload("res://scripts/free_drive_bridges.gd")
 const Crossings := preload("res://scripts/free_drive_crossings.gd")
 const Assist := preload("res://scripts/free_drive_assist.gd")
 const Signals := preload("res://scripts/free_drive_signals.gd")
+const DriveTracks := preload("res://scripts/drive_tracks.gd")
 const RoadArt := preload("res://scripts/road_art.gd")
 const WorldState := preload("res://scripts/world_state.gd")
 const Landscape := preload("res://scripts/landscape.gd")
@@ -90,6 +91,8 @@ const BOUNCE_HIGH := 0.02
 const ROADS := [&"asphalt", &"bridge", &"crossing"]
 const WAVY := [&"meadow", &"field"]
 const SNOWED_UNDER := [&"meadow", &"field", &"forest"]
+## Grounds soft enough for the wheels to leave a mark, the same under snow.
+const TRACKED := {&"meadow": DriveTracks.MEADOW, &"field": DriveTracks.FIELD}
 ## Rails this near are the ones to look at until the next look around.
 const RAIL_WATCH := 80.0
 const RAIL_LOOK_SECONDS := 0.25
@@ -165,6 +168,8 @@ var _rails_left := 0.0
 var _shown_step := 0
 var _shown_blinker := 0
 var signals := Signals.new()
+## Tyre tracks and pressed paths, given by Main; null leaves none.
+var tracks: DriveTracks
 ## The optional Driving Assistant (a device preference, set by Main). While it is
 ## off, `assist` is never asked and driving is exactly the manual one.
 var assist := Assist.new()
@@ -269,6 +274,7 @@ func stop(return_to_road := false) -> bool:
 	if not active: return false
 	var driven := car
 	active = false
+	if tracks != null: tracks.lift()
 	clear_inputs()
 	drive_speed = 0.0
 	_reverse_armed = false
@@ -356,6 +362,7 @@ func step(delta: float) -> void:
 	var from := car.position
 	_drive(delta)
 	_step_feel(delta, car.position.distance_to(from))
+	if tracks != null: tracks.drive(car.position, Vector2.from_angle(car.rotation), TRACKED.get(_ground, DriveTracks.NOWHERE), long_body)
 	refresh_service()
 	if car.kind == RoadKind.TRUCK: _step_cargo(delta, car.position != from)
 
@@ -761,6 +768,7 @@ func car_overlaps(for_car: Node2D) -> bool:
 func recover_car(for_car: Node2D, allow_bind := true) -> void:
 	if not car_overlaps(for_car): return
 	var driven := active and for_car == car
+	if driven and tracks != null: tracks.lift()
 	var deck := _deck_of(for_car)
 	# A car standing on a bridge (after loading, say) belongs on its deck, not in
 	# the water below. The driven car only gets there by a ramp.

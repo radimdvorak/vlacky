@@ -130,6 +130,7 @@ var _animal_eyes: Dictionary = {}
 const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
+const DriveTrackRibbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -488,6 +489,8 @@ var _puff_side := 1.0
 var _puff_gap := 0.0
 var _puff_from := Vector3.ZERO
 var _synced_service_bay_revision := -1
+## Tyre tracks of the driven vehicle; kept over rebuilds, like their samples.
+var drive_ribbon: DriveTrackRibbon
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -944,6 +947,7 @@ func rebuild(state: State, cold := false) -> void:
 		ground_shadows_deferred = false
 		ground_shadows.build_later(self)
 	sync()
+	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
 	var worked := 0.0
@@ -2221,6 +2225,7 @@ func sync(delta := 0.0) -> void:
 		if pose.driven: models[pose.id].transform = sprung(models[pose.id].transform, pose)
 	_driven_id = driven.id if driven != null else 0
 	_sync_puffs(driven, delta)
+	_sync_drive_tracks()
 	for id in models.keys():
 		if not live.has(id):
 			models[id].queue_free()
@@ -2426,6 +2431,16 @@ func _sync_service_bay() -> void:
 	pose.road_offset = bay.road_offset
 	service_bay_pad.transform = infrastructure.pose_frame(pose).translated_local(Vector3(0, SERVICE_BAY_HEIGHT, 0))
 	service_bay_pad.show()
+
+
+## The tracks of the driven vehicle: live samples, never a reason to rebuild.
+func _sync_drive_tracks() -> void:
+	var tracks := source.drive_tracks
+	if tracks == null: return
+	if drive_ribbon == null:
+		drive_ribbon = DriveTrackRibbon.new()
+		add_child(drive_ribbon)
+	drive_ribbon.sync(tracks, season)
 
 
 func _clear_crate_wishes() -> void:

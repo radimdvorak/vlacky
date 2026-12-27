@@ -7,15 +7,16 @@ const CREDITS := 1
 ## Panel units: the sections start below the title and scroll; the close button keeps a strip at the bottom.
 const BODY_TOP := 66.0
 const BODY_FOOT := 76.0
-const MAIN_HEIGHT := 502.0
+const MAIN_HEIGHT := 540.0
 ## The tallest panel; on a 720 px high screen every section still fits without scrolling.
-const PANEL_HEIGHT := 660.0
+const PANEL_HEIGHT := 686.0
 const TAP_DISTANCE := 16.0
 signal enabled_requested(value: bool)
 signal music_volume_requested(value: float)
 signal sfx_volume_requested(value: float)
 signal playlist_requested(id: String)
 signal drive_sounds_requested(value: bool)
+signal ambient_sounds_requested(value: bool)
 ## Konec gesta (posuvník, přepnutí): nastavení se teprve tehdy uloží.
 signal gesture_ended
 signal closed
@@ -26,6 +27,7 @@ var _view := MAIN
 var _model: Node
 var _sfx := 1.0
 var _drive_sounds := true
+var _ambient_sounds := true
 var _scale := 1.0
 var _dark := false
 var _surface: Control
@@ -57,10 +59,11 @@ func _ready() -> void:
 	set_dark(false)
 
 
-func open(model: Node, sfx_volume: float, ui_scale := 1.0, drive_sounds_enabled := true) -> void:
+func open(model: Node, sfx_volume: float, ui_scale := 1.0, drive_sounds_enabled := true, ambient_sounds_enabled := true) -> void:
 	_model = model
 	_sfx = sfx_volume
 	_drive_sounds = drive_sounds_enabled
+	_ambient_sounds = ambient_sounds_enabled
 	_scale = ui_scale
 	_view = MAIN
 	_scroll = 0.0
@@ -231,6 +234,10 @@ func _activate(name: String) -> void:
 		_drive_sounds = not _drive_sounds
 		drive_sounds_requested.emit(_drive_sounds)
 		gesture_ended.emit()
+	elif name == "ambient_sounds_toggle":
+		_ambient_sounds = not _ambient_sounds
+		ambient_sounds_requested.emit(_ambient_sounds)
+		gesture_ended.emit()
 	elif name.begins_with("playlist_"):
 		playlist_requested.emit(name.trim_prefix("playlist_"))
 		gesture_ended.emit()
@@ -280,14 +287,15 @@ func _relayout() -> void:
 		_targets["music_slider"] = _row(0, 94, bw, 46)
 		_targets["sfx_slider"] = _row(0, 182, bw, 46)
 		_targets["drive_sounds_toggle"] = _row(bw - toggle_w, 240, toggle_w, 44)
+		_targets["ambient_sounds_toggle"] = _row(bw - toggle_w, 292, toggle_w, 44)
 		var ids: Array = MusicCatalog.playlist_ids()
 		var columns := 4.0
 		var cell := (bw - 10 * (columns - 1)) / columns
 		for index in ids.size():
 			var row := index / 4
 			var column := index % 4
-			_targets["playlist_%s" % ids[index]] = _row(column * (cell + 10), 334 + row * 54, cell, 44)
-		_targets["credits"] = _row(0, 446, bw, 48)
+			_targets["playlist_%s" % ids[index]] = _row(column * (cell + 10), 376 + row * 54, cell, 44)
+		_targets["credits"] = _row(0, 484, bw, 48)
 		_targets["close"] = _at(width / s - 204, height / s - 64, 180, 48)
 	_surface.queue_redraw()
 
@@ -331,7 +339,9 @@ func _paint() -> void:
 	_rail_in_body("sfx_slider", ink, _sfx)
 	_text_in_body("Zvuky jízdy", _switch_label_rect("drive_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
 	_button_in_body("drive_sounds_toggle", button, ink, "Zapnuto" if _drive_sounds else "Vypnuto", 18)
-	_text_in_body("Seznam skladeb", _row(0, 300, 400, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body("Zvuky okolí", _switch_label_rect("ambient_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_button_in_body("ambient_sounds_toggle", button, ink, "Zapnuto" if _ambient_sounds else "Vypnuto", 18)
+	_text_in_body("Seznam skladeb", _row(0, 342, bw, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	for id in MusicCatalog.playlist_ids():
 		var chosen: bool = id == selected
 		_button_in_body("playlist_%s" % id, ink if chosen else button, surface_color if chosen else ink, MusicCatalog.playlist_title(id), 16)

@@ -117,6 +117,8 @@ const FreeDriveAudio := preload("res://scripts/free_drive_audio.gd")
 enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
+const DriveTracks := preload("res://scripts/drive_tracks.gd")
+const DriveTracks2D := preload("res://scripts/drive_tracks_2d.gd")
 const FigureWalks := preload("res://scripts/figure_walks.gd")
 const CarParking := preload("res://scripts/car_parking.gd")
 const ProduceTakers := preload("res://scripts/produce_takers.gd")
@@ -127,6 +129,9 @@ var _traffic: Node
 ## child; see `scripts/free_drive.gd`. Transient, never saved.
 var _free_drive: FreeDrive
 var _free_drive_audio: FreeDriveAudio
+## Tyre tracks and pressed paths of the driven vehicle, and their picture on the map.
+var _drive_tracks := DriveTracks.new()
+var _drive_tracks_2d: DriveTracks2D
 var _free_chase_before := false
 var _helpers: Node
 var _invitations: Node
@@ -599,6 +604,13 @@ func _ready() -> void:
 	_landscape.model = world_state
 	_landscape.z_index = -5
 	add_child(_landscape)
+	_drive_tracks.world = self
+	world_state.drive_tracks = _drive_tracks
+	world_state.edited.connect(func(_revision): _drive_tracks.recheck())
+	_drive_tracks_2d = DriveTracks2D.new()
+	_drive_tracks_2d.tracks = _drive_tracks
+	_drive_tracks_2d.z_index = -5
+	add_child(_drive_tracks_2d)
 	_streams = Streams.new()
 	_streams.world = self
 	_streams.model = world_state
@@ -624,6 +636,7 @@ func _ready() -> void:
 	add_child(_traffic)
 	_free_drive = FreeDrive.new()
 	_free_drive.world = self
+	_free_drive.tracks = _drive_tracks
 	_free_drive_audio = FreeDriveAudio.new()
 	add_child(_free_drive_audio)
 	_helpers = StationHelpers.new()
@@ -773,6 +786,7 @@ func _ready() -> void:
 	_audio_panel.sfx_volume_requested.connect(_set_sfx_volume)
 	_audio_panel.playlist_requested.connect(_set_audio_playlist)
 	_audio_panel.drive_sounds_requested.connect(_set_drive_sounds)
+	_audio_panel.ambient_sounds_requested.connect(_set_ambient_sounds)
 	_audio_panel.gesture_ended.connect(_flush_audio)
 	_audio_panel.closed.connect(_flush_audio)
 	_sky_panel = SkySettingsPanel.new()
@@ -1148,12 +1162,14 @@ func _process(delta: float) -> void:
 		if _placement_refresh >= 0.1:
 			if _dragged_train != null: _update_train_drag(_placement_point)
 			else: _update_placement_preview(_placement_point)
+	_drive_tracks.step(0.0 if simulation_paused else minf(delta, 0.1), _season, world_state.generation, is_editing())
 	# The toy car drives beside the AI traffic (which skips it while detached);
 	# a held finger is a busy pointer, so this never waits for traffic's loop.
 	if _free_drive != null and _free_drive.active:
 		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
 		else: _free_drive.refresh_service() # Building goes on while paused.
-	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background and bool(_audio.values.drive_sounds_enabled))
+	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background, bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
+	if not in_3d(): _drive_tracks_2d.sync(_season)
 	if _bay_glow_revision != world_state.service_bay_revision:
 		_bay_glow_revision = world_state.service_bay_revision
 		_bay_glow.queue_redraw()
@@ -5853,7 +5869,13 @@ func _set_sfx_volume(value: float) -> void:
 ## Only the sounds of the driven vehicle; horns and train whistles stay.
 func _set_drive_sounds(value: bool) -> void:
 	_audio.set_value("drive_sounds_enabled", value)
-	if not value and _free_drive_audio != null: _free_drive_audio.silence()
+	if not value and _free_drive_audio != null: _free_drive_audio.silence_vehicle()
+
+
+## Only the sounds of the landscape (so far the rustle of a field), not the vehicle's.
+func _set_ambient_sounds(value: bool) -> void:
+	_audio.set_value("ambient_sounds_enabled", value)
+	if not value and _free_drive_audio != null: _free_drive_audio.silence_ambient()
 
 
 func _set_audio_playlist(id: String) -> void:
@@ -5863,7 +5885,7 @@ func _set_audio_playlist(id: String) -> void:
 
 
 func _open_audio_settings() -> void:
-	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale(), bool(_audio.values.drive_sounds_enabled))
+	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale(), bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
 
 
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
@@ -6678,6 +6700,7 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 	var after: Dictionary = frame.get("after", {})
 	var merged: Dictionary = target.duplicate()
 	var full := bool(frame.get("full_environment", false))
+	if full: _drive_tracks.clear() # Another world.
 	if not full:
 		var defaults := {"season": "summer", "season_auto": false, "season_auto_minutes": Appearance.SEASON_AUTO_DEFAULT_MINUTES,
 			"day_phase": "day", "day_auto": false, "day_auto_minutes": WorldState.DAY_AUTO_DEFAULT_MINUTES,
@@ -8487,6 +8510,7 @@ func _feature_obstacle_edit(kind: String, creates_water: bool) -> ObstacleEdit:
 
 func invalidate_free_drive_obstacles() -> void:
 	if _free_drive != null: _free_drive.invalidate_obstacles()
+	_drive_tracks.recheck()
 
 
 func _apply_free_drive_edit(change: ObstacleEdit, previous = null) -> void:

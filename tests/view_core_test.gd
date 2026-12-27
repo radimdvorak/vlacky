@@ -227,6 +227,9 @@ func _run() -> void:
 	_group_begin("_driving_feel_view_checks")
 	await _driving_feel_view_checks()
 	_group_end()
+	_group_begin("_drive_track_view_checks")
+	await _drive_track_view_checks()
+	_group_end()
 	_group_begin("_crate_wish_view_checks")
 	await _crate_wish_view_checks()
 	_group_end()
@@ -1655,6 +1658,100 @@ func _driving_feel_view_checks() -> void:
 			if season == "summer": await _driving_feel_rebuild(view, drive, vehicles, baked)
 			view.queue_free()
 			await process_frame
+
+
+## The tyre tracks of the driven vehicle: live samples that rebuild nothing and outlive a
+## rebuild, a change between the map and 3D, and the drive.
+func _drive_track_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	var state := _world.world_state
+	var tracks = _world._drive_tracks
+	var map = _world._drive_tracks_2d
+	for x in range(20, 30): _world._landscape.cells[Vector2i(x, 12)] = "field"
+	var draw := func(from: Vector2, count: int, ground: int):
+		tracks.lift()
+		for i in count: tracks.drive(from + Vector2(i * 6.0, 0), Vector2.RIGHT, ground, false)
+		tracks.lift()
+	for season in ["summer", "winter"]:
+		_world._set_season(season)
+		tracks.step(0.0, season, state.generation)
+		var view := WorldView.new()
+		view.model_lod_enabled = true
+		root.add_child(view)
+		await view.rebuild(state)
+		var builds := view.geometry_builds
+		var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+		view.sync(1.0 / 60.0)
+		view.sync(1.0 / 60.0)
+		var ribbon = view.drive_ribbon
+		_check(ribbon.writes == 0 and ribbon.chunks.all(func(chunk): return not chunk.visible), "Without tracks nothing is drawn or written (%s)" % season)
+		draw.call(Vector2(200, 200), 60, tracks.MEADOW)
+		view.sync(1.0 / 60.0)
+		var chunk: MeshInstance3D = ribbon.chunks[0]
+		_check(chunk.visible and chunk.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and ribbon.chunks.size() == 1 and ribbon.writes == tracks.next - tracks.first, "Tracks appear in one mesh without a shadow (%s)" % season)
+		_check(chunk.custom_aabb.position.y > -0.1 and absf(chunk.custom_aabb.get_center().z - 200.0 * WorldView.SCALE) < 0.1 and ribbon.HEIGHT < WorldView.WALKWAY_HEIGHT and ribbon.HEIGHT < WorldView.ROAD_SHOULDER_HEIGHT and ribbon.HEIGHT < view.options.water_layer_heights[0],
+			"They lie below footpaths, roads and water (%s)" % season)
+		var writes: int = ribbon.writes
+		for i in 30: view.sync(1.0 / 60.0)
+		_check(ribbon.writes == writes, "Unchanged tracks write nothing (%s)" % season)
+		draw.call(Vector2(980, 600), 40, tracks.FIELD)
+		var kept: float = chunk.custom_aabb.size.x
+		view.sync(1.0 / 60.0)
+		_check((chunk.custom_aabb.size.x > kept + 1.0) == (season == "winter"), "Tyre tracks cross a field only under snow (%s)" % season)
+		_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before, "Tracks rebuild nothing (%s)" % season)
+		await view.rebuild(state)
+		view.sync(1.0 / 60.0)
+		_check(view.drive_ribbon == ribbon and chunk.visible, "A rebuild keeps them (%s)" % season)
+		# Seen on the map, driven on there, and back in 3D.
+		map.sync(season)
+		_check(map._parts.size() == (tracks.next - 1) / map.PART + 1 - tracks.first / map.PART and not tracks.is_empty(), "The map shows the same tracks (%s)" % season)
+		tracks.step(100.0, season, state.generation)
+		draw.call(Vector2(200, 300), 300, tracks.MEADOW)
+		for i in 4: view.sync(1.0 / 60.0)
+		_check(ribbon._written_to == tracks.next and chunk.visible, "3D catches up with what was driven on the map (%s)" % season)
+		var other := WorldView.new()
+		root.add_child(other)
+		await other.rebuild(state)
+		for i in 4: other.sync(1.0 / 60.0)
+		_check(other.drive_ribbon._written_to == tracks.next, "A new 3D view takes over living tracks (%s)" % season)
+		other.queue_free()
+		tracks.step(100.0, season, state.generation)
+		view.sync(1.0 / 60.0)
+		_check(is_equal_approx(ribbon._material.uv1_offset.x, 1.0 - tracks.clock / tracks.LIFE), "Fading moves only the texture (%s)" % season)
+		tracks.clear()
+		view.sync(1.0 / 60.0)
+		_check(ribbon.chunks.all(func(item): return not item.visible), "Cleared tracks leave the view (%s)" % season)
+		if season == "summer": _ribbon_geometry(ribbon, tracks.get_script())
+		draw.call(Vector2(200, 700), 5, tracks.MEADOW)
+		view.sync(1.0 / 60.0)
+		_check(ribbon.chunks.filter(func(item): return item.visible).size() == 1, "A new track starts clean (%s)" % season)
+		view.queue_free()
+		await process_frame
+
+
+## Every piece of a ribbon faces up and is as wide as a tyre, forwards and backwards alike.
+func _ribbon_geometry(ribbon, script: Script) -> void:
+	for way in [1.0, -1.0]:
+		var tracks = script.new()
+		for i in 60: tracks.drive(Vector2(600 + i * 5.0 * way, 200), Vector2.RIGHT.rotated(i * 0.01), tracks.MEADOW, false)
+		tracks.lift()
+		var count: int = tracks.next - tracks.first
+		var points := PackedVector3Array()
+		points.resize(count * ribbon.CORNERS)
+		var places := PackedVector2Array()
+		places.resize(points.size())
+		ribbon._fill(tracks, tracks.first, tracks.next, points, places, AABB())
+		var upward := 0
+		var others := 0
+		for i in range(ribbon.CORNERS, points.size(), 4):
+			for corner in [0, 3]:
+				var a := points[i + ribbon.QUAD[corner]]
+				# Godot's front faces are clockwise.
+				if (points[i + ribbon.QUAD[corner + 2]] - a).cross(points[i + ribbon.QUAD[corner + 1]] - a).y > 0.0: upward += 1
+				else: others += 1
+			others += int(absf(points[i].distance_to(points[i + 1]) - tracks.TYRE_HALF * 2.0 * WorldView.SCALE) > 0.001)
+		_check(upward > 40 and others == 0, "Every ribbon faces up and is a tyre wide (%.0f: %d, %d)" % [way, upward, others])
 
 
 ## Live wheels and puffs across a rebuild of the view, and the looks of the live body.
