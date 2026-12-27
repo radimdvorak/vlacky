@@ -230,6 +230,9 @@ func _run() -> void:
 	_group_begin("_drive_track_view_checks")
 	await _drive_track_view_checks()
 	_group_end()
+	_group_begin("_drive_crop_view_checks")
+	await _drive_crop_view_checks()
+	_group_end()
 	_group_begin("_crate_wish_view_checks")
 	await _crate_wish_view_checks()
 	_group_end()
@@ -1698,7 +1701,7 @@ func _drive_track_view_checks() -> void:
 		draw.call(Vector2(980, 600), 40, tracks.FIELD)
 		var kept: float = chunk.custom_aabb.size.x
 		view.sync(1.0 / 60.0)
-		_check((chunk.custom_aabb.size.x > kept + 1.0) == (season == "winter"), "Tyre tracks cross a field only under snow (%s)" % season)
+		_check(chunk.custom_aabb.size.x > kept + 1.0 and (chunk.custom_aabb.end.y > 0.015) == (season != "winter"), "In a field the way is a bed over the lying crops, under snow two tyres (%s)" % season)
 		_check(view.geometry_builds == builds and not view.needs_build(state) and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before, "Tracks rebuild nothing (%s)" % season)
 		await view.rebuild(state)
 		view.sync(1.0 / 60.0)
@@ -1730,11 +1733,89 @@ func _drive_track_view_checks() -> void:
 		await process_frame
 
 
-## Every piece of a ribbon faces up and is as wide as a tyre, forwards and backwards alike.
+## The crops of a 3D field lie along the living path, also after a rebuild and a stay on
+## the map, and from the nose of the driven vehicle on.
+func _drive_crop_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	_world._roads.prepare_network()
+	for x in range(8, 30):
+		for y in range(12, 16): _world._landscape.cells[Vector2i(x, y)] = "field"
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 100.0
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	var state := _world.world_state
+	var tracks = _world._drive_tracks
+	var drive = _world._free_drive
+	tracks.step(0.0, _world._season, state.generation)
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	root.add_child(view)
+	await view.rebuild(state)
+	var crops = view.field_crops
+	var flat := func(from: float, to: float) -> Array: # [lying, all] on the middle of the way.
+		var count := [0, 0]
+		for x in range(8, 30):
+			for clump in crops.clumps_at(Vector2i(x, 14)):
+				if clump[0].x < from or clump[0].x > to or absf(clump[0].y - 700.0) > 7.0: continue
+				count[1] += 1
+				count[0] += int(clump[1] < 0.5)
+		return count
+	_world.request_free_drive_start(car.get_instance_id())
+	car.position = Vector2(500, 700)
+	car.rotation = 0.0
+	drive.gas_held = true
+	var tick := func(count: int):
+		for i in count:
+			drive.step(1.0 / 60.0)
+			tracks.step(1.0 / 60.0, _world._season, state.generation)
+			view.sync(1.0 / 60.0)
+			view.update_live(1.0 / 60.0, false)
+	tick.call(240)
+	var here := car.position.x
+	var under: Array = flat.call(500.0, here + 14.0)
+	var ahead: Array = flat.call(here + 40.0, here + 200.0)
+	_check(here > 650.0 and under[1] > 20 and under[0] == under[1] and ahead[0] == 0 and ahead[1] > 20, "Crops lie from the nose of the vehicle on, and stand before it (%s, %s)" % [under, ahead])
+	var builds := view.geometry_builds
+	_check(not view.needs_build(state), "Pressing rebuilds nothing")
+	# A rebuild stands them up; the living tracks lay them down again.
+	await view.rebuild(state)
+	for i in 30: view.sync(1.0 / 60.0)
+	var again: Array = flat.call(505.0, here - 8.0)
+	_check(view.geometry_builds == builds + 1 and again[1] > 20 and again[0] >= again[1] - 1, "After a rebuild the path is laid again (%s)" % [again])
+	# Driven on the map for a while: in 3D the path is as old as on the map.
+	_world.request_free_drive_stop()
+	tracks.step(tracks.HOLD_SECONDS + tracks.RISE_SECONDS * 0.5, _world._season, state.generation)
+	for i in 40:
+		view.sync(1.0 / 60.0)
+		view.update_live(1.0 / 60.0, false)
+	var rising: Array = []
+	for x in range(11, 13):
+		for clump in crops.clumps_at(Vector2i(x, 14)):
+			if clump[0].x > 530.0 and absf(clump[0].y - 700.0) < 7.0: rising.append(clump[1])
+	_check(not tracks.is_empty() and rising.size() > 4 and rising.all(func(height): return height > 0.3 and height < 0.98), "The path rises in 3D after as long as it fades on the map")
+	tracks.clear()
+	view.sync(1.0 / 60.0)
+	_check(crops.pressed_count() == 0, "Without tracks the field stands")
+	view.queue_free()
+	await process_frame
+
+
+## Every piece of a ribbon faces up and is as wide as a tyre, forwards and backwards alike;
+## in a field its two halves make one bed above the lying crops and below the standing ones.
 func _ribbon_geometry(ribbon, script: Script) -> void:
-	for way in [1.0, -1.0]:
+	for case in [[1.0, 0], [-1.0, 0], [1.0, 1], [-1.0, 1]]:
+		var way: float = case[0]
 		var tracks = script.new()
-		for i in 60: tracks.drive(Vector2(600 + i * 5.0 * way, 200), Vector2.RIGHT.rotated(i * 0.01), tracks.MEADOW, false)
+		var field: bool = case[1] == 1
+		var width: float = tracks.PATH_HALF[0] if field else tracks.TYRE_HALF * 2.0
+		for i in 60: tracks.drive(Vector2(600 + i * 5.0 * way, 200), Vector2.RIGHT.rotated(i * 0.01), tracks.FIELD if field else tracks.MEADOW, false)
 		tracks.lift()
 		var count: int = tracks.next - tracks.first
 		var points := PackedVector3Array()
@@ -1750,8 +1831,10 @@ func _ribbon_geometry(ribbon, script: Script) -> void:
 				# Godot's front faces are clockwise.
 				if (points[i + ribbon.QUAD[corner + 2]] - a).cross(points[i + ribbon.QUAD[corner + 1]] - a).y > 0.0: upward += 1
 				else: others += 1
-			others += int(absf(points[i].distance_to(points[i + 1]) - tracks.TYRE_HALF * 2.0 * WorldView.SCALE) > 0.001)
-		_check(upward > 40 and others == 0, "Every ribbon faces up and is a tyre wide (%.0f: %d, %d)" % [way, upward, others])
+			others += int(absf(points[i].distance_to(points[i + 1]) - width * WorldView.SCALE) > 0.001)
+			others += int(not is_equal_approx(points[i].y, ribbon.BED_HEIGHT["summer"] if field else ribbon.HEIGHT))
+			if field and i % ribbon.CORNERS == 0: others += int(not points[i + 1].is_equal_approx(points[i + 4]))
+		_check(upward > 40 and others == 0, "Every ribbon faces up and has its width and height (%s: %d, %d)" % [case, upward, others])
 
 
 ## Live wheels and puffs across a rebuild of the view, and the looks of the live body.

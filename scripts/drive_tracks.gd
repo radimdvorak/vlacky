@@ -8,9 +8,11 @@ extends RefCounted
 ## Samples are numbered by an ever growing serial, `first` to `next - 1`; the slot is
 ## the serial modulo CAPACITY. A sample that is `joined` is the end of a piece of the
 ## track that began at the sample before it. Without any sample nothing is done.
-## A track stays this long, then fades (or the crops rise) this long, in seconds of play.
-const HOLD_SECONDS := 180.0
-const RISE_SECONDS := 40.0
+const FieldCrops := preload("res://scripts/view3d/field_crops.gd")
+## A track stays this long, then fades this long, in seconds of play: as long as the
+## crops of a 3D field lie and rise.
+const HOLD_SECONDS := FieldCrops.HOLD_SECONDS
+const RISE_SECONDS := FieldCrops.RISE_SECONDS
 const LIFE := HOLD_SECONDS + RISE_SECONDS
 ## Enough for a whole life at full speed off the road; beyond it the oldest go first.
 const CAPACITY := 2048

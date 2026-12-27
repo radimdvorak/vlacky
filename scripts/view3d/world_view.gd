@@ -134,6 +134,7 @@ const State := preload("res://scripts/world_state.gd")
 const WorldScale := preload("res://scripts/world_scale.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
 const DriveTrackRibbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
+const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const Walkways := preload("res://scripts/walkways.gd")
 const Streams := preload("res://scripts/streams.gd")
 const Weather := preload("res://scripts/weather.gd")
@@ -494,6 +495,7 @@ var _puff_from := Vector3.ZERO
 var _synced_service_bay_revision := -1
 ## Tyre tracks of the driven vehicle; kept over rebuilds, like their samples.
 var drive_ribbon: DriveTrackRibbon
+var _drive_crops := DriveCrops.new()
 
 
 static func point(p: Vector2, height := 0.0) -> Vector3:
@@ -2230,7 +2232,7 @@ func sync(delta := 0.0) -> void:
 		if pose.driven: models[pose.id].transform = sprung(models[pose.id].transform, pose)
 	_driven_id = driven.id if driven != null else 0
 	_sync_puffs(driven, delta)
-	_sync_drive_tracks()
+	_sync_drive_tracks(driven)
 	for id in models.keys():
 		if not live.has(id):
 			models[id].queue_free()
@@ -2439,13 +2441,14 @@ func _sync_service_bay() -> void:
 
 
 ## The tracks of the driven vehicle: live samples, never a reason to rebuild.
-func _sync_drive_tracks() -> void:
+func _sync_drive_tracks(driven: State.VehiclePose) -> void:
 	var tracks := source.drive_tracks
 	if tracks == null: return
 	if drive_ribbon == null:
 		drive_ribbon = DriveTrackRibbon.new()
 		add_child(drive_ribbon)
 	drive_ribbon.sync(tracks, season)
+	_drive_crops.sync(field_crops, tracks, driven)
 
 
 func _clear_crate_wishes() -> void:

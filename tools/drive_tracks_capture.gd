@@ -131,13 +131,16 @@ func _follow_line(car: Node2D, line: PackedVector2Array) -> void:
 		drive.steer_input = clampf(angle_difference(car.rotation, (line[goal] - car.position).angle()) * 2.5, -1.0, 1.0)
 		drive.step(1.0 / 60.0)
 		_world._drive_tracks.step(1.0 / 60.0, _world._season, _world.world_state.generation)
+		_view.sync(1.0 / 60.0)
+		_view.update_live(1.0 / 60.0, false)
 	drive.clear_inputs()
 	for i in 12: _view.sync(1.0 / 60.0)
 
 
 func _age(seconds: float) -> void:
 	_world._drive_tracks.step(seconds, _world._season, _world.world_state.generation)
-	for i in 12: _view.sync(1.0 / 60.0)
+	for i in 40: _view.sync(1.0 / 60.0)
+	_view.model_lod.update(SIZE.y, true)
 
 
 func _shoot_top(center: Vector2, name: String) -> Image:

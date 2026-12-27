@@ -8,6 +8,8 @@ const PROFILE := 8
 const PATH_PROFILE := 32
 ## Tyres darken the ground (they multiply it), so they fit any light and any meadow.
 const TYRES := {"spring": Color("c3d3a4"), "summer": Color("c8d1a0"), "autumn": Color("d0c19c"), "winter": Color("c2d2e2")}
+## What the lying crops of the 3D view and the ground between them are multiplied by.
+const BEDS := {"spring": Color("cddab0"), "summer": Color("e0cfa8"), "autumn": Color("dfcbab"), "winter": Color.WHITE}
 ## Pressed stalks: the bed, and light and dark streaks along the way.
 const PATHS := {
 	"spring": [Color("9fba70"), Color("c8dc9c"), Color("82a056")],
@@ -26,6 +28,19 @@ static func tyres(season: String) -> ImageTexture:
 		var middle := 1.0 - absf((y + 0.5) / PROFILE * 2.0 - 1.0)
 		for x in AGES: image.set_pixel(x, y, Color.WHITE.lerp(TYRES[season], strength(x) * smoothstep(0.0, 0.55, middle)))
 	return _keep(season, image)
+
+
+## For the ribbon of the 3D view: V 0 to 0.5 is a tyre, 0.5 to 1 the whole width of a bed.
+static func ribbon(season: String) -> ImageTexture:
+	var key := season + "_ribbon"
+	if _textures.has(key): return _textures[key]
+	var image := Image.create(AGES, PROFILE * 4, false, Image.FORMAT_RGB8)
+	for y in PROFILE * 4:
+		var bed := y >= PROFILE * 2
+		var middle := 1.0 - absf((y % (PROFILE * 2) + 0.5) / PROFILE - 1.0)
+		var color: Color = BEDS[season] if bed else TYRES[season]
+		for x in AGES: image.set_pixel(x, y, Color.WHITE.lerp(color, strength(x) * smoothstep(0.0, 0.4 if bed else 0.55, middle)))
+	return _keep(key, image)
 
 
 ## The path to be laid over the standing ears of the map.

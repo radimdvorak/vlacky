@@ -5,7 +5,9 @@ extends Node3D
 ## rewrites only its own corners. The material multiplies the ground, therefore light,
 ## shadows and the evening are the ground's own, and it fades by moving its texture:
 ## while nothing new is driven, nothing is written but that one number.
-## A field is no matter of the ribbon but of the crops, except under snow.
+## In a field without snow the crops lie down (drive_crops.gd) and the ribbon is one soft
+## bed as wide as their path, just above the lying stalks: low spring crops and stubble
+## would hardly show the way by themselves.
 const Tracks := preload("res://scripts/drive_tracks.gd")
 const Art := preload("res://scripts/drive_track_art.gd")
 const Scale := preload("res://scripts/world_scale.gd")
@@ -16,6 +18,8 @@ const CORNERS := 8
 const QUAD := [0, 2, 1, 1, 2, 3]
 ## Above the highest wash of the meadow (-0.003), below the lowest bank (-0.001).
 const HEIGHT := -0.002
+## Above the tips of the lying crops, below those that stand.
+const BED_HEIGHT := {"spring": 0.022, "summer": 0.05, "autumn": 0.016}
 ## At most this many samples are taken over in one frame.
 const BATCH := 256
 const FADE_STEP := 0.5
@@ -93,7 +97,7 @@ func _dress(season: String) -> void:
 		_material.disable_receive_shadows = true
 		_material.texture_repeat = false
 		_material.render_priority = -1  # Below the painted shadows and the glowing bay.
-	_material.albedo_texture = Art.tyres(season)
+	_material.albedo_texture = Art.ribbon(season)
 
 
 func _hide(chunk: int) -> void:
@@ -152,23 +156,27 @@ func _write(tracks: Tracks, from: int, to: int) -> int:
 
 
 ## The corners of these samples and where they are in the texture; returns `box` grown by
-## them. A piece that is not joined, or belongs to the crops, stays without a surface.
+## them. A piece that is not joined stays without a surface.
 func _fill(tracks: Tracks, from: int, to: int, points: PackedVector3Array, places: PackedVector2Array, box: AABB) -> AABB:
 	var corner := 0
 	for serial in range(from, to):
-		if not tracks.joined(serial) or (tracks.ground(serial) == Tracks.FIELD and _season != "winter"):
+		if not tracks.joined(serial):
 			corner += CORNERS
 			continue
-		var reach: float = Tracks.TYRE_REACH[tracks.size(serial)]
-		for side in [-reach, reach]:
+		# Two tyres, or the two halves of one bed.
+		var bed := tracks.ground(serial) == Tracks.FIELD and BED_HEIGHT.has(_season)
+		var half: float = Tracks.PATH_HALF[tracks.size(serial)] * 0.5 if bed else Tracks.TYRE_HALF
+		var reach: float = half if bed else Tracks.TYRE_REACH[tracks.size(serial)]
+		var height: float = BED_HEIGHT[_season] if bed else HEIGHT
+		for side in 2:
 			for end in [serial - 1, serial]:
 				var slot: int = end % Tracks.CAPACITY
 				var u := tracks.born[slot] / Tracks.LIFE
 				for edge in 2:
-					var place: Vector2 = tracks.at[slot] + tracks.across[slot] * (side + Tracks.TYRE_HALF * (edge * 2 - 1))
-					var point := Vector3(place.x * Scale.SCALE, HEIGHT, place.y * Scale.SCALE)
+					var place: Vector2 = tracks.at[slot] + tracks.across[slot] * (reach * (side * 2 - 1) + half * (edge * 2 - 1))
+					var point := Vector3(place.x * Scale.SCALE, height, place.y * Scale.SCALE)
 					points[corner] = point
-					places[corner] = Vector2(u, edge)
+					places[corner] = Vector2(u, 0.5 + (side + edge) * 0.25 if bed else edge * 0.5)
 					box = box.expand(point) if box.has_surface() else AABB(point, Vector3.ONE * 0.001)
 					corner += 1
 	return box
