@@ -2088,6 +2088,15 @@ func _audio_panel_narrow() -> void:
 	_check(not body.encloses(panel.target_rect("credits")), "Hudba a licence starts below the visible part until the sections scroll")
 	panel._scroll_to(panel.target_rect("drive_sounds_toggle").position.y - body.position.y)
 	_check(panel._body_rect.encloses(panel.target_rect("drive_sounds_toggle")), "On a short window the sections scroll to the Zvuky jízdy switch")
+	var label: Rect2 = panel._switch_label_rect("drive_sounds_toggle")
+	var switch: Rect2 = panel.target_rect("drive_sounds_toggle")
+	_check(label.size.x > 0 and not label.intersects(switch) and panel._body_rect.encloses(label) and panel._body_rect.encloses(switch),
+		"On a narrow window the Zvuky jízdy label and switch sit side by side inside the sections")
+	panel._scroll_to(0)
+	label = panel._switch_label_rect("music_toggle")
+	switch = panel.target_rect("music_toggle")
+	_check(label.size.x > 0 and not label.intersects(switch) and panel._body_rect.encloses(label) and panel._body_rect.encloses(switch),
+		"On a narrow window the Hudba label and switch sit side by side inside the sections")
 	panel._scroll_to(0)
 	var start := Vector2(body.get_center().x, body.end.y - 20)
 	_panel_touch(0, true, start)

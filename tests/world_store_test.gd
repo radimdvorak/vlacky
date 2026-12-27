@@ -748,6 +748,16 @@ func _audio_config_checks() -> void:
 	await _fresh_world(damaged, true, damaged_audio)
 	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.5) and _world._audio.values.music_enabled == true and _world._soundscape.playlist_id == "auto", "A damaged audio.cfg falls back to the defaults and ignores the old world.json fields")
 	_check(FileAccess.get_file_as_string(damaged_audio) == garbage, "A damaged audio.cfg is left as found until the player changes a setting")
+	# The switch ends its own gesture: the file is written while Zvuk is still open.
+	var driving_audio := _directory.path_join("driving-sounds.cfg")
+	_write_text(driving_audio, "[audio]\ndrive_sounds_enabled=true\n")
+	await _fresh_world(damaged, true, driving_audio)
+	_world._open_audio_settings()
+	_world._audio_panel.press("drive_sounds_toggle")
+	var written := ConfigFile.new()
+	_check(_world._audio_panel.opened and written.load(driving_audio) == OK and written.get_value("audio", "drive_sounds_enabled", true) == false,
+		"Turning Zvuky jízdy off is saved to audio.cfg before the panel closes")
+	_world._audio_panel.close()
 
 
 ## The settings file survives an interrupted or failed write: the last valid copy stays on disk or comes back.

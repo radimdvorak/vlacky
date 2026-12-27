@@ -274,10 +274,12 @@ func _relayout() -> void:
 		_body_rect = _at(24, BODY_TOP, width / s - 48, height / s - BODY_TOP - BODY_FOOT)
 		_scroll = clampf(_scroll, 0.0, _scroll_limit())
 		var bw := width / s - 48
-		_targets["music_toggle"] = _row(bw - 190, 0, 190, 44)
+		# On a narrow panel the switches give up width so that their labels stay beside them.
+		var toggle_w := minf(190.0, bw * 0.45)
+		_targets["music_toggle"] = _row(bw - toggle_w, 0, toggle_w, 44)
 		_targets["music_slider"] = _row(0, 94, bw, 46)
 		_targets["sfx_slider"] = _row(0, 182, bw, 46)
-		_targets["drive_sounds_toggle"] = _row(bw - 190, 240, 190, 44)
+		_targets["drive_sounds_toggle"] = _row(bw - toggle_w, 240, toggle_w, 44)
 		var ids: Array = MusicCatalog.playlist_ids()
 		var columns := 4.0
 		var cell := (bw - 10 * (columns - 1)) / columns
@@ -319,7 +321,7 @@ func _paint() -> void:
 	var bw := _body_rect.size.x / _scale
 	var music_level: float = _model.volume if _model != null else 0.0
 	var selected: String = _model.playlist_id if _model != null else "auto"
-	_text_in_body("Hudba", _row(0, 0, 240, 44), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body("Hudba", _switch_label_rect("music_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
 	_button_in_body("music_toggle", button, ink, "Zapnuto" if _music_on() else "Vypnuto", 18)
 	_text_in_body("Hlasitost hudby", _row(0, 60, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	_text_in_body("%d %%" % roundi(music_level * 100), _row(bw - 120, 60, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -327,7 +329,7 @@ func _paint() -> void:
 	_text_in_body("Herní zvuky", _row(0, 148, 300, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	_text_in_body("%d %%" % roundi(_sfx * 100), _row(bw - 120, 148, 120, 30), ink, 18, HORIZONTAL_ALIGNMENT_RIGHT)
 	_rail_in_body("sfx_slider", ink, _sfx)
-	_text_in_body("Zvuky jízdy", _row(0, 240, 240, 44), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
+	_text_in_body("Zvuky jízdy", _switch_label_rect("drive_sounds_toggle"), ink, 20, HORIZONTAL_ALIGNMENT_LEFT)
 	_button_in_body("drive_sounds_toggle", button, ink, "Zapnuto" if _drive_sounds else "Vypnuto", 18)
 	_text_in_body("Seznam skladeb", _row(0, 300, 400, 30), ink, 18, HORIZONTAL_ALIGNMENT_LEFT)
 	for id in MusicCatalog.playlist_ids():
@@ -336,6 +338,13 @@ func _paint() -> void:
 	_button_in_body("credits", button, ink, "Hudba a licence", 18)
 	# The close button is in the footer, always on screen.
 	_button(_targets["close"], button, ink, "Zavřít", 18)
+
+
+## The label of a switch row takes what its button leaves free.
+func _switch_label_rect(target: String) -> Rect2:
+	var button: Rect2 = _targets[target]
+	var left := _body_rect.position.x
+	return Rect2(left, button.position.y, button.position.x - left - 12 * _scale, button.size.y)
 
 
 func _text_in_body(label: String, rect: Rect2, color: Color, pixels: int, alignment: HorizontalAlignment) -> void:
