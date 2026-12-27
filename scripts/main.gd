@@ -7104,7 +7104,7 @@ func _choose_cinema_target() -> void:
 		_follow = movers.pick_random()
 		return
 	_follow = null
-	var area := _scene_bounds()
+	var area := _scene_bounds(true, true)
 	_cinema_point = area.position + area.size * Vector2(randf(), randf())
 
 
@@ -7131,7 +7131,7 @@ func _return_to_railway() -> void:
 	_cancel_interaction()
 	_follow = null
 	var previous_zoom := _camera.zoom.x
-	var bounds := _scene_bounds(not _landscape.generated)
+	var bounds := _scene_bounds(not _landscape.generated, true)
 	var view := _toolbar.safe_view_rect()
 	if bounds.size.x > 0.0 and bounds.size.y > 0.0:
 		# Fit the whole drawn scene into the part of the screen no control covers.
@@ -7150,11 +7150,15 @@ func _return_to_railway() -> void:
 
 
 ## World-space box around everything the child has built, with room for its width.
-func _scene_bounds(include_nature := true) -> Rect2:
+## Home and idle Cinema frame the layout. A detached car can be arbitrarily
+## far away, but remains a useful target when there is nothing else to show.
+func _scene_bounds(include_nature := true, frame_layout := false) -> Rect2:
 	var bounds := Rect2()
 	var found := false
 	var boxes: Array[Rect2] = []
-	for car in _cars: boxes.append(Rect2(car.position, Vector2.ZERO).grow(24))
+	for car in _cars:
+		if frame_layout and car.road < 0 and car.parked_lot == null: continue
+		boxes.append(Rect2(car.position, Vector2.ZERO).grow(24))
 	for points in _roads.paths:
 		for point in points: boxes.append(Rect2(point, Vector2.ZERO).grow(Roads.Art.SHOULDER * 0.5))
 	if include_nature:
@@ -7203,6 +7207,8 @@ func _scene_bounds(include_nature := true) -> Rect2:
 			low = low.min(Vector2(cell) * Landscape.CELL)
 			high = high.max((Vector2(cell) + Vector2.ONE) * Landscape.CELL)
 		boxes.append(Rect2(low, high - low).grow(16))
+	if frame_layout and boxes.is_empty():
+		for car in _cars: boxes.append(Rect2(car.position, Vector2.ZERO).grow(24))
 	for box in boxes:
 		bounds = box if not found else bounds.merge(box)
 		found = true
@@ -8869,6 +8875,8 @@ func request_road_vehicle_action(id: int, action: String) -> bool:
 			_action_before = _capture_history_state() if record_object_history else {}
 			var returned: bool = return_car_to_road(id)
 			if returned: _commit_object_action()
+			elif _roads.network.edges.is_empty(): _toolbar.show_play_notice("Nakresli na mapě silnici a zkus to znovu.")
+			else: _toolbar.show_play_notice("Návrat se nepovedl. Zkus to později nebo se vrať za volant.")
 			_action_before = {}
 			return returned
 		var departing: bool = car.dwell_remaining > 0

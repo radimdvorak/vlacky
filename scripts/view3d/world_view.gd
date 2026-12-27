@@ -216,6 +216,7 @@ const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
 const HORIZON_FADE := [0.0, 0.03, 0.1, 0.25, 0.5, 0.78, 1.0]
 const GROUND_MARGIN := 8.0 # Room for the Chase arm, inside the plate's 10 m border.
 var _flat_ground := Rect2() # In metres. Only the horizon mesh follows the subject.
+var _ground_target := Rect2() # Last requested footprint, independent of the plate.
 var _horizon_ring := MeshInstance3D.new()
 ## The 0.38.0 lit StandardMaterial ring on both renderer paths, with
 ## the gradient in a material texture (review P1): no custom horizon
@@ -698,6 +699,7 @@ func rebuild(state: State, cold := false) -> void:
 		source.edited.connect(_on_edited)
 	_built_generation = state.generation
 	if world_changed:
+		_ground_target = Rect2()
 		model_lod.release_world_cache()
 		if _person_walk != null:
 			_release_held_walk_instances()
@@ -2886,8 +2888,9 @@ func _build_horizon_standard() -> void:
 	# Three nested rectangles. The first strip fills any gap from the
 	# scenery to the subject with the gradient's ground colour (v = 0).
 	# The second spans the whole gradient, whose stops are in the texture.
-	_flat_ground = Rect2(_ground_plate.position * SCALE, _ground_plate.size * SCALE)
-	var points := _rect_corners(_flat_ground)
+	var plate_rect := ground_plate_metres()
+	_flat_ground = plate_rect.merge(_ground_target) if _ground_target.has_area() else plate_rect
+	var points := _rect_corners(plate_rect)
 	points.append_array(_horizon_vertices())
 	var normals := PackedVector3Array()
 	var uvs := PackedVector2Array()
@@ -2912,15 +2915,20 @@ func _build_horizon_standard() -> void:
 	_horizon_ring.material_override = _horizon_std_material
 
 
+func ground_plate_metres() -> Rect2:
+	return Rect2(_ground_plate.position * SCALE, _ground_plate.size * SCALE)
+
+
 ## Keep the static plate, its meadow cells and lamp atlas independent of travel.
 ## Only the last eight positions move, even for a far detached car after loading.
-func follow_ground(subject: Vector3) -> void:
-	if not subject.is_finite() or not _ground_plate.has_area(): return
-	var plate := Rect2(_ground_plate.position * SCALE, _ground_plate.size * SCALE)
-	var flat := plate.merge(Rect2(Vector2(subject.x, subject.z), Vector2.ZERO).grow(GROUND_MARGIN))
+func follow_ground(subject: Vector3, margin := GROUND_MARGIN) -> void:
+	if not subject.is_finite() or not is_finite(margin) or not _ground_plate.has_area(): return
+	var mesh := _horizon_ring.mesh as ArrayMesh
+	if mesh == null: return
+	_ground_target = Rect2(Vector2(subject.x, subject.z), Vector2.ZERO).grow(maxf(GROUND_MARGIN, margin))
+	var flat := ground_plate_metres().merge(_ground_target)
 	if flat == _flat_ground: return
 	_flat_ground = flat
-	var mesh: ArrayMesh = _horizon_ring.mesh
 	mesh.surface_update_vertex_region(0, 4 * 12, _horizon_vertices().to_byte_array())
 
 

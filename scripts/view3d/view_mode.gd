@@ -1929,10 +1929,32 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		if Input.is_physical_key_pressed(KEY_D): axes.x += 1
 		_focus += (Vector3(cos(_yaw), 0, -sin(_yaw)) * axes.x + Vector3(sin(_yaw), 0, cos(_yaw)) * axes.y) * delta * _distance * 0.5
 		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), landscape_lift, cos(_yaw)) * _distance
-		_place_camera(desired_position, _focus, Vector3.UP, LANDSCAPE_NEAR, maxf(250.0, _distance * 3.0))
-		view.follow_ground(_focus)
+		_place_overview(desired_position)
 		view.set_detail_zoom(_distance)
 	_finish_camera(delta)
+
+
+## Outside the layout the top corners see the most distant ground. Cover
+## them at any yaw and aspect, including when the old far plane would clip
+## the ground first. Ease across the plate's empty border so the full
+## margin is available as soon as the focus crosses its edge.
+func _place_overview(eye: Vector3) -> void:
+	var far := maxf(250.0, _distance * 3.0)
+	var margin := View.GROUND_MARGIN
+	var center := Vector2(_focus.x, _focus.z)
+	var interior := view.ground_plate_metres().grow(-View.GROUND_MARGIN)
+	var outside := center.distance_to(center.clamp(interior.position, interior.end))
+	if outside > 0.0:
+		var blend := smoothstep(0.0, View.GROUND_MARGIN, outside)
+		var local_ray := view.camera.project_local_ray_normal(Vector2.ZERO)
+		var ray := Basis.looking_at(_focus - eye, Vector3.UP) * local_ray
+		# A low-angle sky capture may look above the horizon.
+		var reach := (eye.y + 0.02) / -ray.y if ray.y < -0.01 else far / -local_ray.z
+		var radius := (eye + ray * reach).distance_to(_focus)
+		far = lerpf(far, maxf(far, -local_ray.z * reach + 1.0), blend)
+		margin = lerpf(margin, maxf(_distance, radius - View.HORIZON_OFFSETS[-1] + 1.0), blend)
+	_place_camera(eye, _focus, Vector3.UP, LANDSCAPE_NEAR, far)
+	view.follow_ground(_focus, margin)
 
 
 ## Shared tail of every camera step: LOD follows the written pose
@@ -2022,7 +2044,7 @@ func focus_railway() -> void:
 	_cab_picker.close()
 	reset_look()
 	world._follow = null
-	var bounds: Rect2 = world._scene_bounds(not world._landscape.generated)
+	var bounds: Rect2 = world._scene_bounds(not world._landscape.generated, true)
 	if not bounds.has_area(): bounds = Rect2(-240, -160, 480, 320)
 	_focus = View.point(bounds.get_center(), 2.25)
 	_distance = 6.0

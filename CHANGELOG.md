@@ -6,6 +6,8 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 Při volné jízdě můžeš vyrazit přes louku i daleko od silnic a staveb. Už tě nezastaví neviditelná hranice.
 
+- Tlačítkem ▶ pošleš zaparkované auto zpátky na volnou silnici i z velké dálky. Návrat ke kolejišti tě zavede zpátky ke stavbám.
+
 ## [0.53.0] – 2026-12-27
 
 Kresli autem ve sněhu, na louce i v obilí, projeď se novými poli ve 3D a vyber autům cestu na křižovatce.

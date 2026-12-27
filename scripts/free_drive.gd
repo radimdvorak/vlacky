@@ -43,9 +43,11 @@ const STEER_CURVE := 1.25
 const MIN_TURN_RADIUS := 25.0
 const MAX_TURN_RADIUS := 56.0
 const LONG_TURN := 1.35
-## Handback searches this far for a free lane; an explicit return asks wider.
+## Automatic handback and obstacle recovery stay local. Only an explicit
+## return command may take the vehicle all the way back across the layout.
 const REJOIN_RADIUS := 120.0
-const RETURN_RADIUS := 400.0
+const RECOVERY_RADIUS := 400.0
+const RETURN_STEP := 80.0 # Clear a junction centre or a parked long vehicle.
 ## Speed at (or below) which a released brake arms the deliberate reverse.
 const STOPPED_EPSILON := 0.5
 ## Service bays (bus stop, terminal, warehouse ramp): how near one starts to
@@ -267,7 +269,7 @@ func start(for_car: Node2D) -> bool:
 	return true
 
 
-## Ends the session: tries to rejoin a nearby free lane (a wider search when
+## Ends the session: tries to rejoin a nearby free lane (any distance when
 ## `return_to_road`), otherwise leaves the car safely parked in the meadow.
 func stop(return_to_road := false) -> bool:
 	if not active: return false
@@ -289,7 +291,7 @@ func stop(return_to_road := false) -> bool:
 	if bus: _close_doors()
 	elif driven.kind == RoadKind.TRUCK: _leave_ramp()
 	_reset_service()
-	var spot := find_rejoin_pose(driven.position, RETURN_RADIUS if return_to_road else REJOIN_RADIUS, driven)
+	var spot := find_rejoin_pose(driven.position, INF if return_to_road else REJOIN_RADIUS, driven)
 	driven.free_drive = false
 	driven.free_braking = false
 	driven.speed = 0.0
@@ -303,14 +305,14 @@ func stop(return_to_road := false) -> bool:
 	return true
 
 
-## Puts a meadow-parked vehicle back on the nearest free lane within
-## `RETURN_RADIUS` and lets it drive on by itself. False when there is none.
+## Play on a meadow-parked vehicle asks for the nearest safe lane, even
+## after reloading far from the layout. False when there is none.
 func try_return_to_road(for_car: Node2D) -> bool:
 	if for_car == null or not is_instance_valid(for_car) or for_car.kind not in RoadKind.ALL: return false
 	if active and car == for_car:
 		stop(true)
 		return is_instance_valid(for_car) and for_car.road >= 0
-	var spot := find_rejoin_pose(for_car.position, RETURN_RADIUS, for_car)
+	var spot := find_rejoin_pose(for_car.position, INF, for_car)
 	if spot.is_empty(): return false
 	_bind_spot(for_car, spot)
 	for_car.refresh_visual()
@@ -794,7 +796,7 @@ func recover_car(for_car: Node2D, allow_bind := true) -> void:
 	_carry(for_car, null)
 	var clear := _nearby_clear(origin, for_car, 8, 160, 8)
 	if not clear.is_finite():
-		var road := find_rejoin_pose(origin, RETURN_RADIUS, for_car)
+		var road := find_rejoin_pose(origin, RECOVERY_RADIUS, for_car)
 		if not road.is_empty():
 			if allow_bind: _bind_spot(for_car, road)
 			else:
@@ -1188,14 +1190,21 @@ func find_rejoin_pose(point: Vector2, radius: float, for_car: Node2D) -> Diction
 	for edge_id in network.edges.size():
 		var section: Dictionary = network.edges[edge_id]
 		var curve: Curve2D = network.curves[section.road]
-		var offset := clampf(curve.get_closest_offset(point), float(section.start), float(section.end))
-		for direction in [-1, 1]:
-			var progress: float = offset - float(section.start) if direction > 0 else float(section.end) - offset
-			var at: Dictionary = network.sample_lane(edge_id, direction, progress)
-			if at.is_empty(): continue
-			var gap: float = point.distance_to(at.position)
-			if gap <= radius:
-				candidates.append({"gap": gap, "road": int(section.road), "offset": offset, "direction": direction, "position": at.position, "rotation": float(at.direction.angle())})
+		var nearest := clampf(curve.get_closest_offset(point), float(section.start), float(section.end))
+		var offsets: Array[float] = [nearest]
+		# Only on explicit Play, try either side of an occupied projection.
+		# Keep the work per edge independent of its length and the trip out.
+		if radius == INF:
+			if nearest > section.start: offsets.append(maxf(section.start, nearest - RETURN_STEP))
+			if nearest < section.end: offsets.append(minf(section.end, nearest + RETURN_STEP))
+		for offset in offsets:
+			for direction in [-1, 1]:
+				var progress: float = offset - float(section.start) if direction > 0 else float(section.end) - offset
+				var at: Dictionary = network.sample_lane(edge_id, direction, progress)
+				if at.is_empty(): continue
+				var gap: float = point.distance_to(at.position)
+				if gap <= radius:
+					candidates.append({"gap": gap, "road": int(section.road), "offset": offset, "direction": direction, "position": at.position, "rotation": float(at.direction.angle())})
 	candidates.sort_custom(func(a, b): return float(a.gap) < float(b.gap))
 	var from_deck := _deck_of(for_car)
 	var from_height := from_deck.height if from_deck != null else 0.0

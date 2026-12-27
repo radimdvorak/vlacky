@@ -1344,6 +1344,33 @@ func _free_drive_bridge_camera_checks() -> void:
 	_check(far.x > 400 and far.z < -400 and flat.has_point(Vector2(far.x, far.z))
 		and ring.custom_aabb.has_point(Vector3(far.x + 250, -0.02, far.z - 250)),
 		"The horizon covers both axes beyond a far parked car in Cab")
+	view.view.follow_ground(Vector3(NAN, 0, 0))
+	_check(view.view._flat_ground == flat, "A non-finite target leaves the horizon intact")
+	# Headless dummy storage returns the original array even after a live upload.
+	if DisplayServer.get_name() != "headless":
+		var arrays := mesh.surface_get_arrays(0)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var expected := view.view._rect_corners(Rect2(plate.position * scale, plate.size * scale))
+		expected.append_array(view.view._rect_corners(flat))
+		expected.append_array(view.view._rect_corners(flat.grow(view.view.HORIZON_OFFSETS[-1])))
+		var intact := points.size() == 12 and normals.size() == 12
+		for i in mini(points.size(), 12):
+			intact = intact and points[i].is_equal_approx(expected[i]) and normals[i].distance_to(Vector3.UP) < 0.0001
+		_check(intact, "Streaming the horizon preserves the plate corners and all twelve normals")
+	view.set_mode(ViewMode.LANDSCAPE)
+	view._focus = view.view.point(car.position)
+	view._distance = 150
+	view._yaw = 0.6
+	view._update_camera(0)
+	_check(view.view._flat_ground.encloses(Rect2(Vector2(far.x, far.z), Vector2.ZERO).grow(149))
+		and ring.custom_aabb.has_point(Vector3(far.x + 450, -0.02, far.z - 450)),
+		"Zoomed-out landscape keeps ground and horizon around the distant focus")
+	_world._return_to_railway()
+	_check(view._focus.distance_to(Vector3(10, 2.25, 8)) < 0.1 and view._distance < 150
+		and view.view._flat_ground.is_equal_approx(Rect2(plate.position * scale, plate.size * scale)),
+		"3D Home frames the built road and stream without stretching ordinary terrain")
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
 	_check(_world.request_free_drive_start(car.get_instance_id()), "Resume Free Drive far from the layout")
 	await _settle()
 	_check(_world.chase_camera and view.view.camera.position.distance_to(far) < 10 and view.view._flat_ground == flat,

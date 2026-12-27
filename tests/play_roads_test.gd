@@ -5478,6 +5478,10 @@ func _free_drive_stage1() -> void:
 	var old_edge: float = _world._scene_bounds(false).end.y + 380.0
 	meadow = _world._cars[0]
 	drive = _world._free_drive
+	var invalid := Main.RoadCar.new()
+	invalid.position = Vector2(NAN, 0)
+	_check(not drive.start(invalid) and not drive.active, "A non-finite starting pose cannot begin a drive")
+	invalid.free()
 	_check(_world.request_free_drive_start(meadow.get_instance_id()), "Take over the restored car")
 	meadow.rotation = PI * 0.5
 	drive.gas_held = true
@@ -5491,6 +5495,18 @@ func _free_drive_stage1() -> void:
 	_fd_steps(drive, 900)
 	_check(meadow.position.y > old_edge + 500 and drive.drive_speed > 50,
 		"Full gas carries the car beyond the former meadow boundary (y %.1f, edge %.1f)" % [meadow.position.y, old_edge])
+	var moving := meadow.transform
+	var moving_speed: float = drive.drive_speed
+	drive.steer_input = NAN
+	drive.step(0.05)
+	drive.steer_input = 0.0
+	drive.gas_throttle = NAN
+	drive.step(0.05)
+	drive.gas_throttle = 1.0
+	drive.drive_speed = NAN
+	drive.step(0.05)
+	drive.drive_speed = moving_speed
+	_check(meadow.transform == moving, "Invalid steering, throttle and speed cannot corrupt a moving pose")
 	var far := meadow.position
 	_check(_world.request_free_drive_stop() and meadow.road == -1 and meadow.position == far,
 		"No automatic return to a distant road")
@@ -5499,6 +5515,18 @@ func _free_drive_stage1() -> void:
 	Main.WorldStore.restore(_world, data)
 	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and _world._cars[0].position.distance_to(far) < 0.1,
 		"A detached car beyond the old boundary stays there after reload")
+	meadow = _world._cars[0]
+	meadow.position = Vector2(22000, -23000)
+	_world._return_to_railway()
+	var center := _world._camera.position + _world._toolbar.safe_view_rect().get_center() / _world._camera.zoom
+	_check(center.distance_to(Vector2(0, 400)) < 1 and _world._scene_bounds().has_point(meadow.position),
+		"Home centres the road while full scene bounds still include the distant car")
+	_world._choose_cinema_target()
+	_check(absf(_world._cinema_point.y - 400) < 32 and absf(_world._cinema_point.x) < 1540,
+		"Idle Cinema chooses a point in the layout")
+	var id := meadow.get_instance_id()
+	_check(_world.vehicle_drive_action(id) == "depart" and _world.request_vehicle_drive(id, "depart")
+		and meadow.road == 0 and not meadow.stopped, "Play explicitly returns a distant car to the available road")
 
 
 func _free_drive_throttle_and_inertia() -> void:
@@ -5722,6 +5750,12 @@ func _protected_drive_motion() -> void:
 	for i in 350: drive.step(0.1)
 	_check(car.position.x < -750 and car.position.x > -782 and grid.pose_clear(car.position, car.rotation),
 		"Reversing far from the starting place stops at the actual wall (%s)" % car.position)
+	_world.request_free_drive_stop()
+	_world._return_to_railway()
+	var center := _world._camera.position + _world._toolbar.safe_view_rect().get_center() / _world._camera.zoom
+	_check(center.distance_to(car.position) < 1, "With no layout, Home still finds the detached car")
+	_check(not _world.request_vehicle_drive(car.get_instance_id(), "depart") and car.road == -1
+		and _world._toolbar._play_notice.visible, "Play with no road keeps the car parked and explains how to return it")
 
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -5764,6 +5798,11 @@ func _protected_drive_motion() -> void:
 	drive.obstacles._box(Transform2D.IDENTITY, Rect2(lane - Vector2(30, 25), Vector2(60, 50)), Vector2(0, 1.4))
 	_check(drive.find_rejoin_pose(lane, 65.0, car).is_empty(), "Handback refuses the nearest lanes when their capsules are obstructed")
 	_check(not drive.find_rejoin_pose(Vector2(590, 0), 65.0, car).is_empty(), "Handback still offers an unobstructed nearby lane")
+	car.position = Vector2(lane.x, 17000)
+	_world.request_free_drive_stop()
+	_check(car.road == -1 and _world.request_vehicle_drive(car.get_instance_id(), "depart")
+		and car.road == 0 and drive.obstacles.pose_clear(car.position, car.rotation),
+		"Explicit Play can use clear road beside a blocked projection without binding inside the obstacle")
 
 
 func _protected_drive_geometry() -> void:
