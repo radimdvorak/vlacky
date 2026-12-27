@@ -695,7 +695,7 @@ func _way_breathing_checks(view: ViewMode, car_id: int) -> void:
 		for i in 3:
 			lows[i] = minf(lows[i], glows[i])
 			highs[i] = maxf(highs[i], glows[i])
-	_check(lows[0] == 0.0 and highs[0] == 0.0 and lows[2] == 0.0 and highs[2] == 0.0 and lows[1] > 0.1 and lows[1] < 0.4 and highs[1] > 0.9, "Only the intended way arrow breathes, between a faint and a full warm glow (lows %s, highs %s)" % [str(lows), str(highs)])
+	_check(lows[0] == 0.0 and highs[0] == 0.0 and lows[2] == 0.0 and highs[2] == 0.0 and absf(lows[1] - arrows.GLOW_LOW) < 0.05 and absf(highs[1] - arrows.GLOW_HIGH) < 0.05, "Only the intended way arrow breathes, between a faint and a full warm glow (lows %s, highs %s)" % [str(lows), str(highs)])
 	var periodic := true
 	var steps_small := true
 	for i in 16: periodic = periodic and absf(samples[i] - samples[i + 16]) < 0.02
@@ -748,7 +748,7 @@ func _way_breathing_checks(view: ViewMode, car_id: int) -> void:
 	_way_run(view, 0.6)
 	var steady := _way_glows(view)
 	_way_run(view, 0.7)
-	_check(steady == _way_glows(view) and steady[1] > 0.6 and steady[0] == 0.0 and steady[2] == 0.0 and not arrows._glow_pending, "A locked way offer with nothing chosen keeps a steady glow on the intended arrow (%s)" % str(steady))
+	_check(steady == _way_glows(view) and is_equal_approx(steady[1], arrows.GLOW_STEADY) and steady[0] == 0.0 and steady[2] == 0.0 and not arrows._glow_pending, "A locked way offer with nothing chosen keeps a steady glow on the intended arrow (%s)" % str(steady))
 	_check(not arrows._plates[1].dimmed and arrows._plates[0].dimmed and arrows._plates[2].dimmed, "Only the other way arrows step back from a locked intention")
 	_way_show(view, _way_next(23, -1, 1.0, [-1.5708, 0.0, 1.5708], true))
 	_way_run(view, 0.6)

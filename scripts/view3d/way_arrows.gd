@@ -36,9 +36,9 @@ const GAP_SECONDS := 0.8
 const GAP_CUT_SECONDS := 2.5
 ## The warm glow around that arrow (its opacity): the two ends of a breath, the steady
 ## glow once the offer is locked, and how fast it comes, goes and follows the breath (per second).
-const GLOW_LOW := 0.25
-const GLOW_HIGH := 1.0
-const GLOW_STEADY := 0.85
+const GLOW_LOW := 0.2
+const GLOW_HIGH := 0.8
+const GLOW_STEADY := 0.65
 const GLOW_RATE := 3.0
 ## Touch target size in logical units before fitting: 112 on a
 ## tablet (the sky above the road is empty room), shrinking on a
@@ -679,11 +679,11 @@ class Halo extends Node2D:
 		if drawn_size <= 0.0:
 			return
 		var unit := drawn_size / TARGET_SIZE
-		var rim := 5.0 * unit
+		var rim := 4.0 * unit
 		var glow := StyleBoxFlat.new()
-		glow.bg_color = Color("f08a24") if not dark else Color("ffa040")
+		glow.bg_color = Color("f49a34") if not dark else Color("ffa844")
 		glow.set_corner_radius_all(roundi(drawn_size * 0.38 + rim))
-		glow.shadow_color = Color(1.0, 0.58, 0.12, 0.8) if not dark else Color(1.0, 0.62, 0.2, 0.6)
+		glow.shadow_color = Color(1.0, 0.62, 0.18, 0.75) if not dark else Color(1.0, 0.66, 0.25, 0.55)
 		glow.shadow_size = maxi(1, roundi(11.0 * unit))
 		draw_style_box(glow, Rect2(Vector2.ONE * drawn_size * -0.5, Vector2.ONE * drawn_size).grow(rim))
 
