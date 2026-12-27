@@ -772,6 +772,7 @@ func _ready() -> void:
 	_audio_panel.music_volume_requested.connect(_set_music_volume)
 	_audio_panel.sfx_volume_requested.connect(_set_sfx_volume)
 	_audio_panel.playlist_requested.connect(_set_audio_playlist)
+	_audio_panel.drive_sounds_requested.connect(_set_drive_sounds)
 	_audio_panel.gesture_ended.connect(_flush_audio)
 	_audio_panel.closed.connect(_flush_audio)
 	_sky_panel = SkySettingsPanel.new()
@@ -1151,7 +1152,7 @@ func _process(delta: float) -> void:
 	if _free_drive != null and _free_drive.active:
 		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
 		else: _free_drive.refresh_service() # Building goes on while paused.
-	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background)
+	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background and bool(_audio.values.drive_sounds_enabled))
 	if _bay_glow_revision != world_state.service_bay_revision:
 		_bay_glow_revision = world_state.service_bay_revision
 		_bay_glow.queue_redraw()
@@ -5847,6 +5848,12 @@ func _set_sfx_volume(value: float) -> void:
 	_audio.apply_buses()
 
 
+## Only the sounds of the driven vehicle; horns and train whistles stay.
+func _set_drive_sounds(value: bool) -> void:
+	_audio.set_value("drive_sounds_enabled", value)
+	if not value and _free_drive_audio != null: _free_drive_audio.silence()
+
+
 func _set_audio_playlist(id: String) -> void:
 	_soundscape.set_playlist(id)
 	_store_music()
@@ -5854,7 +5861,7 @@ func _set_audio_playlist(id: String) -> void:
 
 
 func _open_audio_settings() -> void:
-	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale())
+	_audio_panel.open(_soundscape, float(_audio.values.sfx_volume), _toolbar.ui_scale(), bool(_audio.values.drive_sounds_enabled))
 
 
 ## Jednorázová migrace: bez audio.cfg se hudební pole převezmou z dřívějšího world.json (včetně false a 0).
