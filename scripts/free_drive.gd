@@ -141,7 +141,6 @@ var drive_speed := 0.0
 ## Road pose before detaching: {road, offset, direction, position, rotation}.
 var saved_state: Dictionary = {}
 var _reverse_armed := false
-var _bounds := Rect2()
 var obstacles := Obstacles.new()
 var crossings := Crossings.new()
 ## The raised road deck carrying the driven car, or null. Never saved; the car
@@ -187,6 +186,7 @@ var cue_state: int:
 ## previous session, the chase-camera switch and saving.
 func start(for_car: Node2D) -> bool:
 	if active or for_car == null or not is_instance_valid(for_car): return false
+	if not for_car.transform.is_finite(): return false
 	if for_car.kind not in RoadKind.ALL: return false
 	car = for_car
 	_show_doors(false)
@@ -245,7 +245,6 @@ func start(for_car: Node2D) -> bool:
 	clear_inputs()
 	_reverse_armed = false
 	assist.reset()
-	_refresh_bounds()
 	ensure_obstacles(true)
 	crossings.reset()
 	# A car taken over on a bridge stays up on its deck.
@@ -349,7 +348,7 @@ func clear_inputs() -> void:
 ## right decreases it (the rear swings right); at a standstill the car never
 ## spins in place.
 func step(delta: float) -> void:
-	if not active or delta <= 0.0: return
+	if not active or not is_finite(delta) or delta <= 0.0: return
 	if car == null or not is_instance_valid(car):
 		active = false
 		_show_doors(false)
@@ -358,6 +357,8 @@ func step(delta: float) -> void:
 		car = null
 		_reset_feel()
 		return
+	if not car.transform.is_finite() or not is_finite(drive_speed): return
+	if not is_finite(steer_input) or not is_finite(gas_throttle): return
 	delta = minf(delta, MAX_STEP)
 	var from := car.position
 	_drive(delta)
@@ -393,7 +394,6 @@ func _drive(delta: float) -> void:
 			if not _move_substep(travel / steps, turn):
 				drive_speed = 0.0
 				break
-		_clamp_to_bounds(delta)
 	car.speed = absf(drive_speed)
 	var braking := brake_held or reverse_held
 	if braking != car.free_braking:
@@ -1172,27 +1172,6 @@ func speedometer_ratio() -> float:
 
 func is_reversing() -> bool:
 	return is_finite(drive_speed) and drive_speed < -STOPPED_EPSILON
-
-
-## The soft play bounds, refreshed on start: the built scene grown generously,
-## so the child can roam past the content but never off to infinity.
-func _refresh_bounds() -> void:
-	_bounds = Rect2()
-	if world != null and world.has_method("_scene_bounds"):
-		var scene: Rect2 = world._scene_bounds(false)
-		if scene.size.x > 0.0 and scene.size.y > 0.0: _bounds = scene.grow(300.0)
-	if _bounds.size.x <= 0.0:
-		_bounds = Rect2(Vector2(-3000.0, -3000.0), Vector2(6000.0, 6000.0))
-
-
-func _clamp_to_bounds(delta: float) -> void:
-	if _bounds.size.x <= 0.0: return
-	var soft := _bounds.grow(80.0)
-	var clamped := Vector2(clampf(car.position.x, soft.position.x, soft.end.x), clampf(car.position.y, soft.position.y, soft.end.y))
-	if clamped != car.position:
-		if _contact(clamped, car.rotation) == Vector2.ZERO: _move_to(clamped, car.rotation)
-		drive_speed *= exp(-3.0 * delta)
-		if absf(drive_speed) < STOPPED_EPSILON: drive_speed = 0.0
 
 
 ## The nearest lane pose within `radius` that this car may take back: the

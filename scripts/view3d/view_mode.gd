@@ -1822,6 +1822,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 	# (model LOD, spatial snow) still runs around its pose.
 	if _explorer_on():
 		_explorer.update_camera(delta)
+		view.follow_ground(view.camera.position)
 		_finish_camera(delta)
 		return
 	if mode == CAB:
@@ -1833,6 +1834,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		# The still frame of the chassis. The driven body squats and leans only in its
 		# model (`WorldView.sprung`), so neither Chase nor Cab ever rocks the horizon.
 		var frame: Transform3D = view.pose_frame(vehicle)
+		view.follow_ground(frame.origin)
 		var figure := _is_figure_pose(vehicle)
 		var pitch := asin(clampf(frame.basis.x.y, -1, 1))
 		# A figure's frame is already its facing; a vehicle keeps its 2D rotation and
@@ -1928,6 +1930,7 @@ func _update_camera(delta: float, vehicle = null) -> void:
 		_focus += (Vector3(cos(_yaw), 0, -sin(_yaw)) * axes.x + Vector3(sin(_yaw), 0, cos(_yaw)) * axes.y) * delta * _distance * 0.5
 		var desired_position: Vector3 = _focus + Vector3(sin(_yaw), landscape_lift, cos(_yaw)) * _distance
 		_place_camera(desired_position, _focus, Vector3.UP, LANDSCAPE_NEAR, maxf(250.0, _distance * 3.0))
+		view.follow_ground(_focus)
 		view.set_detail_zoom(_distance)
 	_finish_camera(delta)
 

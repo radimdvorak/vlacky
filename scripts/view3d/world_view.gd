@@ -211,10 +211,11 @@ var _sky_material := ProceduralSkyMaterial.new()
 ## the star sphere node built from it; null state gets a default in the sky.
 var sky_state = null
 var astronomical_sky = null
-# The ground fades into the horizon colour beyond the scenery with vertex
-# colours only: screen-space fog cost several ms on the phone GPU.
+# The gradient lives in a texture: screen-space fog cost several ms on the phone GPU.
 const HORIZON_OFFSETS := [0.0, 8.0, 20.0, 45.0, 90.0, 160.0, 280.0]
 const HORIZON_FADE := [0.0, 0.03, 0.1, 0.25, 0.5, 0.78, 1.0]
+const GROUND_MARGIN := 8.0 # Room for the Chase arm, inside the plate's 10 m border.
+var _flat_ground := Rect2() # In metres. Only the horizon mesh follows the subject.
 var _horizon_ring := MeshInstance3D.new()
 ## The 0.38.0 lit StandardMaterial ring on both renderer paths, with
 ## the gradient in a material texture (review P1): no custom horizon
@@ -2882,27 +2883,53 @@ func _build_horizon_standard() -> void:
 		return
 	horizon_builds += 1
 	_horizon_built_rect = _ground_plate
-	var low := _ground_plate.position * SCALE
-	var high := _ground_plate.end * SCALE
-	var ring_width: float = HORIZON_OFFSETS[HORIZON_OFFSETS.size() - 1]
-	var surface := SurfaceTool.new()
-	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for i in HORIZON_OFFSETS.size() - 1:
-		var inner_offset: float = HORIZON_OFFSETS[i]
-		var outer_offset: float = HORIZON_OFFSETS[i + 1]
-		var inner_uv := Vector2(0.5, inner_offset / ring_width)
-		var outer_uv := Vector2(0.5, outer_offset / ring_width)
-		var inner := _rect_corners(low, high, inner_offset)
-		var outer := _rect_corners(low, high, outer_offset)
+	# Three nested rectangles. The first strip fills any gap from the
+	# scenery to the subject with the gradient's ground colour (v = 0).
+	# The second spans the whole gradient, whose stops are in the texture.
+	_flat_ground = Rect2(_ground_plate.position * SCALE, _ground_plate.size * SCALE)
+	var points := _rect_corners(_flat_ground)
+	points.append_array(_horizon_vertices())
+	var normals := PackedVector3Array()
+	var uvs := PackedVector2Array()
+	var indices := PackedInt32Array()
+	for i in points.size():
+		normals.append(Vector3.UP)
+		uvs.append(Vector2(0.5, 0.0 if i < 8 else 1.0))
+	for base in [0, 4]:
 		for k in 4:
-			var n := (k + 1) % 4
-			# Wound so the face looks up (0.38.0 order).
-			for vertex in [[inner[k], inner_uv], [outer[n], outer_uv], [inner[n], inner_uv], [inner[k], inner_uv], [outer[k], outer_uv], [outer[n], outer_uv]]:
-				surface.set_uv(vertex[1])
-				surface.set_normal(Vector3.UP)
-				surface.add_vertex(vertex[0])
-	_horizon_ring.mesh = surface.commit()
+			var a: int = base + k
+			var b: int = base + (k + 1) % 4
+			indices.append_array(PackedInt32Array([a, b + 4, b, a, a + 4, b + 4]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = points
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, Mesh.ARRAY_FLAG_USE_DYNAMIC_UPDATE)
+	_horizon_ring.mesh = mesh
 	_horizon_ring.material_override = _horizon_std_material
+
+
+## Keep the static plate, its meadow cells and lamp atlas independent of travel.
+## Only the last eight positions move, even for a far detached car after loading.
+func follow_ground(subject: Vector3) -> void:
+	if not subject.is_finite() or not _ground_plate.has_area(): return
+	var plate := Rect2(_ground_plate.position * SCALE, _ground_plate.size * SCALE)
+	var flat := plate.merge(Rect2(Vector2(subject.x, subject.z), Vector2.ZERO).grow(GROUND_MARGIN))
+	if flat == _flat_ground: return
+	_flat_ground = flat
+	var mesh: ArrayMesh = _horizon_ring.mesh
+	mesh.surface_update_vertex_region(0, 4 * 12, _horizon_vertices().to_byte_array())
+
+
+func _horizon_vertices() -> PackedVector3Array:
+	var outer := _flat_ground.grow(HORIZON_OFFSETS[-1])
+	_horizon_ring.custom_aabb = AABB(Vector3(outer.position.x, -0.03, outer.position.y), Vector3(outer.size.x, 0.02, outer.size.y))
+	var points := _rect_corners(_flat_ground)
+	points.append_array(_rect_corners(outer))
+	return points
 
 
 ## Rewrites the ring's gradient texture through the material when the
@@ -2975,8 +3002,11 @@ func _ring_albedo(wanted: Color, light: Color) -> Color:
 	return _ring_albedo_linear(wanted, light).linear_to_srgb()
 
 
-static func _rect_corners(low: Vector2, high: Vector2, offset: float) -> Array[Vector3]:
-	return [Vector3(low.x - offset, -0.02, low.y - offset), Vector3(high.x + offset, -0.02, low.y - offset), Vector3(high.x + offset, -0.02, high.y + offset), Vector3(low.x - offset, -0.02, high.y + offset)]
+static func _rect_corners(rect: Rect2) -> PackedVector3Array:
+	var low := rect.position
+	var high := rect.end
+	return PackedVector3Array([Vector3(low.x, -0.02, low.y), Vector3(high.x, -0.02, low.y),
+		Vector3(high.x, -0.02, high.y), Vector3(low.x, -0.02, high.y)])
 
 
 ## The thought cloud above a figure: the same 2D cloud as on the map, rendered

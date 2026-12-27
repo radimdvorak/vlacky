@@ -1329,8 +1329,31 @@ func _free_drive_bridge_camera_checks() -> void:
 		_check(model.transform.basis.y.angle_to(Vector3.UP) > deg_to_rad(2.0) and view.view.camera.global_position.distance_to(still.origin) < 0.001 and view.view.camera.global_basis.is_equal_approx(still.basis),
 			"A leaning body leaves the %s camera still (%.4f, %.4f)" % ["Chase" if chase else "Cab", view.view.camera.global_position.distance_to(still.origin), model.transform.basis.y.angle_to(Vector3.UP)])
 		car.clear_feel()
-	_world.set_process(true)
 	_world.request_free_drive_stop()
+	# A detached car can be loaded beyond even the old outer horizon.
+	var ring := view.view._horizon_ring
+	var mesh := ring.mesh
+	var plate := view.view._ground_plate
+	car.road = -1
+	car.stopped = true
+	car.position = Vector2(22000, -23000)
+	_world.chase_camera = false
+	await _settle()
+	var far := view.view.camera.position
+	var flat := view.view._flat_ground
+	_check(far.x > 400 and far.z < -400 and flat.has_point(Vector2(far.x, far.z))
+		and ring.custom_aabb.has_point(Vector3(far.x + 250, -0.02, far.z - 250)),
+		"The horizon covers both axes beyond a far parked car in Cab")
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Resume Free Drive far from the layout")
+	await _settle()
+	_check(_world.chase_camera and view.view.camera.position.distance_to(far) < 10 and view.view._flat_ground == flat,
+		"Chase retains the ground around the detached car")
+	car.position = Vector2(150, 413)
+	_world.request_free_drive_stop()
+	await _settle()
+	_check(car.road == 0 and view.view._ground_plate == plate and ring.mesh == mesh and ring.custom_aabb.end.x < far.x,
+		"The horizon contracts at home without rebuilding the mesh or extending the scenery plate")
+	_world.set_process(true)
 
 
 func _palette_layer_checks() -> void:

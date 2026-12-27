@@ -5256,14 +5256,6 @@ func _free_drive_stage1() -> void:
 	_fd_steps(drive, 60)
 	_check(is_equal_approx(drive.drive_speed, 0.0), "Space alone never reverses after arming (two-step is the pedal only)")
 	drive.brake_held = false
-	# Soft world boundary: practise bounds clamp the toy inside.
-	drive._bounds = Rect2(Vector2(-100, -100), Vector2(200, 200))
-	driven.position = Vector2.ZERO
-	driven.rotation = 0.0
-	drive.gas_held = true
-	_fd_steps(drive, 600)
-	_check(driven.position.x <= 180.01 and driven.position.y >= -100.0 and driven.position.y <= 180.01, "The soft world boundary keeps the toy car inside (%s)" % str(driven.position))
-	drive.gas_held = false
 	# Handback near a road rejoins a lane and resumes AI driving.
 	driven.position = Vector2(100, 412)
 	driven.rotation = 0.0
@@ -5483,6 +5475,30 @@ func _free_drive_stage1() -> void:
 	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and not _world._cars[0].free_drive and _world._cars[0].position.distance_to(parked_again) < 2.0, "Save/load restores the meadow-parked toy car at its place with no transient session")
 	_check(_world._cars[0].last_road_state.is_empty() and _world.vehicle_drive_action(_world._cars[0].get_instance_id()) == "depart", "A restored off-road car offers Play after reload without any transient state")
 	_check(_world.request_vehicle_drive(_world._cars[0].get_instance_id(), "depart") and _world._cars[0].road >= 0, "Play rejoins the lane after reload")
+	var old_edge: float = _world._scene_bounds(false).end.y + 380.0
+	meadow = _world._cars[0]
+	drive = _world._free_drive
+	_check(_world.request_free_drive_start(meadow.get_instance_id()), "Take over the restored car")
+	meadow.rotation = PI * 0.5
+	drive.gas_held = true
+	var stationary := meadow.transform
+	drive.step(INF)
+	drive.steer_input = NAN
+	drive.step(0.05)
+	drive.steer_input = 0.0
+	_check(meadow.transform == stationary and drive.drive_speed == 0.0,
+		"Non-finite time or steering leaves the detached car still")
+	_fd_steps(drive, 900)
+	_check(meadow.position.y > old_edge + 500 and drive.drive_speed > 50,
+		"Full gas carries the car beyond the former meadow boundary (y %.1f, edge %.1f)" % [meadow.position.y, old_edge])
+	var far := meadow.position
+	_check(_world.request_free_drive_stop() and meadow.road == -1 and meadow.position == far,
+		"No automatic return to a distant road")
+	data = Main.WorldStore.capture(_world)
+	_world = await Support.fresh_world(self, _world, true, true)
+	Main.WorldStore.restore(_world, data)
+	_check(_world._cars.size() == 1 and _world._cars[0].road == -1 and _world._cars[0].position.distance_to(far) < 0.1,
+		"A detached car beyond the old boundary stays there after reload")
 
 
 func _free_drive_throttle_and_inertia() -> void:
@@ -5701,11 +5717,11 @@ func _protected_drive_motion() -> void:
 	_fd_steps(drive, 95)
 	_check(car.position.x < 64.0 and grid.pose_clear(car.position, car.rotation), "A car forced partway through a wall can still reverse out")
 
-	car.position = Vector2(125, 320)
-	var before_clamp := car.position
-	drive._bounds = Rect2(-80, -80, 80, 160)
-	drive._clamp_to_bounds(0.05)
-	_check(car.position == before_clamp and grid.pose_clear(car.position, car.rotation), "The soft world bounds do not clamp a clear pose into a wall")
+	# Static obstacles still stop the car beyond the scene it started in.
+	grid._box(Transform2D.IDENTITY, Rect2(-800, -100, 18, 200), Vector2(0, 1.4))
+	for i in 350: drive.step(0.1)
+	_check(car.position.x < -750 and car.position.x > -782 and grid.pose_clear(car.position, car.rotation),
+		"Reversing far from the starting place stops at the actual wall (%s)" % car.position)
 
 	await _fresh()
 	_world._traffic.set_process(false)
@@ -6131,7 +6147,6 @@ func _junction_drive(roads: Array, bridges: Array, kind: String):
 	for road in roads: state.roads.append(PackedVector2Array(road))
 	for bridge in bridges: state.road_bridges.append(bridge)
 	drive.obstacles.build(state, [], drive._obstacle_styles.x, drive._obstacle_styles.y)
-	drive._bounds = Rect2(-3000, -3000, 6000, 6000)
 	return drive
 
 
@@ -6362,7 +6377,6 @@ func _synthetic_drive(state):
 	var drive := _world._free_drive
 	_check(_world.request_free_drive_start(car.get_instance_id()), "Stage 3 fixture: a drive over prepared geometry")
 	drive.obstacles.build(state, [], drive._obstacle_styles.x, drive._obstacle_styles.y)
-	drive._bounds = Rect2(-3000, -3000, 6000, 6000)
 	return drive
 
 
