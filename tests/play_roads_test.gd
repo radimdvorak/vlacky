@@ -5846,6 +5846,7 @@ func _protected_tree_parity() -> void:
 	renderer.model_lod_enabled = true
 	root.add_child(renderer)
 	renderer.model_lod.configure(renderer)
+	renderer.field_crops.begin(renderer)
 	await renderer.scenery.build(renderer, state)
 	var baseline := {"trunk": [91, 856505459], "cone": [108, 3451213267], "crown": [55, 3777349680], "shrub": [10, 1522788436]}
 	var grid := Obstacles.new()

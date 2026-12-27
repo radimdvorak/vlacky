@@ -71,7 +71,7 @@ func _repaint(part: int) -> void:
 			if not above or season == "winter":
 				item.material = CanvasItemMaterial.new()
 				item.material.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
-			item.draw.connect(_paint.bind(item, part, above))
+			item.draw.connect(_draw_part.bind(item, part, above))
 			add_child(item)
 			pair.append(item)
 		_parts[part] = pair
@@ -79,7 +79,7 @@ func _repaint(part: int) -> void:
 
 
 ## In winter the field lies under snow and takes tyre tracks too.
-func _paint(item: Node2D, part: int, above: bool) -> void:
+func _draw_part(item: Node2D, part: int, above: bool) -> void:
 	var points := PackedVector2Array()
 	var places := PackedVector2Array()
 	var indices := PackedInt32Array()
