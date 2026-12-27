@@ -1515,11 +1515,11 @@ func _forest_roads(geometry: State.Geometry) -> void:
 					for offset in [offsets[column], offsets[column + 1]]: corners.append(row[0] + row[1] * offset)
 				for triangle in [[0, 1, 2], [1, 3, 2]]:
 					var flat := PackedVector2Array([corners[triangle[0]], corners[triangle[1]], corners[triangle[2]]])
-					var pieces: Array = [flat] if steps.is_empty() else _split_at_bends(flat, road, steps)
-					for piece: PackedVector2Array in pieces:
+					var pieces: Array = [[flat, -1]] if steps.is_empty() else _on_decks(flat, road, steps)
+					for entry in pieces:
 						var vertices := PackedVector3Array()
-						for p in piece:
-							var lift := 0.0 if steps.is_empty() else _asphalt_height(road, p, steps)
+						for p: Vector2 in entry[0]:
+							var lift := 0.0 if entry[1] < 0 else _deck_height(road, entry[1], p)
 							# Bumps fade out where the road is raised on a bridge.
 							vertices.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
 						for k in range(1, vertices.size() - 1):
@@ -1581,87 +1581,151 @@ func _raised_steps(road: int, at: Vector2) -> Array[int]:
 	var closed := points[0].is_equal_approx(points[count])
 	var near: float = infrastructure.road_curves[road].get_closest_offset(at)
 	var heights: PackedFloat32Array = line.heights
+	var length := offsets[count]
+	var windows: Array[Vector2] = [Vector2(near - 45.0, near + 45.0)]
+	# A loop's window goes on at the other end of its offsets.
+	if closed:
+		if length <= 90.0: windows = [Vector2(0.0, length)]
+		elif near < 45.0: windows.append(Vector2(length + near - 45.0, length))
+		elif near > length - 45.0: windows.append(Vector2(0.0, near + 45.0 - length))
 	var result: Array[int] = []
 	var raised := false
-	for k in range(offsets.bsearch(near - 45.0) - 1, offsets.bsearch(near + 45.0) + 1):
-		if not closed and (k < 0 or k >= count): continue
-		var step := posmod(k, count)
-		result.append(step)
-		raised = raised or maxf(heights[step], heights[step + 1]) > 0.0001
+	for window in windows:
+		for step in range(maxi(offsets.bsearch(window.x) - 1, 0), mini(offsets.bsearch(window.y), count)):
+			if result.has(step): continue
+			result.append(step)
+			raised = raised or maxf(heights[step], heights[step + 1]) > 0.0001
 	if not raised: result.clear()
 	return result
 
 
-## Height of a road's asphalt at a map point near it: of the highest deck there,
-## else of the nearest point of the centre line (the round join of a bend).
-func _asphalt_height(road: int, at: Vector2, steps: Array[int]) -> float:
+## Height of one deck of a road's asphalt at a map point, held beyond its ends.
+func _deck_height(road: int, step: int, at: Vector2) -> float:
 	var line := infrastructure.road_polyline(road)
-	var points: PackedVector2Array = line.points
-	var heights: PackedFloat32Array = line.heights
-	var covered := -INF
-	var nearest := INF
-	var height := 0.0
-	for k in steps:
-		var a := points[k]
-		var step := points[k + 1] - a
-		var length := step.length_squared()
-		if length < 0.000001: continue
-		var along := (at - a).dot(step) / length
-		var t := clampf(along, 0.0, 1.0)
-		var distance := at.distance_to(a + step * t)
-		var here := lerpf(heights[k], heights[k + 1], t)
-		if distance < nearest:
-			nearest = distance
-			height = here
-		if along >= -0.001 and along <= 1.001 and distance <= 30.0: covered = maxf(covered, here)
-	return covered if covered > -INF else height
+	var a: Vector2 = line.points[step]
+	var along: Vector2 = line.points[step + 1] - a
+	var t := clampf((at - a).dot(along) / maxf(along.length_squared(), 0.000001), 0.0, 1.0)
+	return lerpf(line.heights[step], line.heights[step + 1], t)
 
 
-## A map triangle cut along the ends of the raised decks under it, so that what
-## lies on it follows each plane of the asphalt however obliquely it crosses, and
-## the steps where decks overlap on the inside of a bend.
-func _split_at_bends(triangle: PackedVector2Array, road: int, steps: Array[int]) -> Array:
+## A map triangle in convex pieces, each with the step of the road whose deck
+## plane it lies on, so that what is laid on it follows the asphalt however
+## obliquely it crosses: cut along the edges of the decks, and where two decks
+## overlap on the inside of a bend, along the line where their planes change
+## places. A piece off every deck takes the nearest one.
+func _on_decks(triangle: PackedVector2Array, road: int, steps: Array[int]) -> Array:
 	var line := infrastructure.road_polyline(road)
 	var points: PackedVector2Array = line.points
 	var heights: PackedFloat32Array = line.heights
 	var pieces: Array = [triangle]
 	for k in steps:
-		if maxf(heights[k], heights[k + 1]) < 0.0001: continue
-		var direction := (points[k + 1] - points[k]).normalized()
-		for end in [points[k], points[k + 1]]:
-			var next: Array = []
-			for piece in pieces: _cut(piece, end, direction, next)
-			pieces = next
-	return pieces
+		if points[k].distance_squared_to(points[k + 1]) > 0.000001: pieces = _cut_by_deck(pieces, points[k], points[k + 1])
+	var result: Array = []
+	for piece: PackedVector2Array in pieces:
+		var covering: Array[int] = []
+		var centre := _middle(piece)
+		for k in steps:
+			var along := points[k + 1] - points[k]
+			var length := along.length_squared()
+			if length <= 0.000001: continue
+			var t := (centre - points[k]).dot(along) / length
+			if t >= 0.0 and t <= 1.0 and absf((centre - points[k]).cross(along)) <= 28.0 * sqrt(length): covering.append(k)
+		var parts: Array = [piece]
+		for i in covering.size():
+			for j in range(i + 1, covering.size()):
+				parts = _cut_by_crossover(parts, points, heights, covering[i], covering[j])
+		for part: PackedVector2Array in parts:
+			var middle := _middle(part)
+			var best := -1
+			var top := -INF
+			for k in covering:
+				var height := _deck_height(road, k, middle)
+				if height > top:
+					top = height
+					best = k
+			if best < 0:
+				var nearest := INF
+				for k in steps:
+					var distance := middle.distance_to(Geometry2D.get_closest_point_to_segment(middle, points[k], points[k + 1]))
+					if distance < nearest:
+						nearest = distance
+						best = k
+			result.append([part, best])
+	return result
 
 
-## Appends to `result` the convex `piece`, cut in two where the line through `on`
-## square to `normal` crosses it.
-static func _cut(piece: PackedVector2Array, on: Vector2, normal: Vector2, result: Array) -> void:
-	var before := false
-	var after := false
+static func _middle(piece: PackedVector2Array) -> Vector2:
+	var sum := Vector2.ZERO
+	for p in piece: sum += p
+	return sum / piece.size()
+
+
+## The pieces cut so that each lies wholly inside or outside the deck from a to b.
+static func _cut_by_deck(pieces: Array, a: Vector2, b: Vector2) -> Array:
+	var along := (b - a).normalized()
+	var across := along.orthogonal()
+	# A point of each edge and the way from it into the deck.
+	var edges := [[a, along], [b, -along], [a + across * 28.0, -across], [a - across * 28.0, across]]
+	var result: Array = []
+	for piece: PackedVector2Array in pieces:
+		var inside := piece
+		var outside: Array = []
+		for edge in edges:
+			var rest := _half(inside, edge[0], -edge[1])
+			if not rest.is_empty(): outside.append(rest)
+			inside = _half(inside, edge[0], edge[1])
+			if inside.is_empty(): break
+		# A piece that misses the deck stays whole.
+		if inside.is_empty():
+			result.append(piece)
+		else:
+			result.append(inside)
+			result.append_array(outside)
+	return result
+
+
+## The pieces cut along the line where the planes of decks `i` and `j` are level.
+static func _cut_by_crossover(pieces: Array, points: PackedVector2Array, heights: PackedFloat32Array, i: int, j: int) -> Array:
+	var first := points[i + 1] - points[i]
+	var second := points[j + 1] - points[j]
+	var rise := second * (heights[j + 1] - heights[j]) / second.length_squared()
+	var slope := first * (heights[i + 1] - heights[i]) / first.length_squared() - rise
+	if slope.length() < 0.000001: return pieces
+	var above := heights[i] - heights[j] - rise.dot(points[i] - points[j])
+	var on := points[i] - slope * (above / slope.length_squared())
+	var normal := slope.normalized()
+	var result: Array = []
+	for piece: PackedVector2Array in pieces:
+		var high := _half(piece, on, normal)
+		var low := _half(piece, on, -normal)
+		if high.is_empty() or low.is_empty():
+			result.append(piece)
+		else:
+			result.append(high)
+			result.append(low)
+	return result
+
+
+## The part of a convex polygon on the side of the line through `on` that
+## `normal` points to; empty when nothing of it lies there.
+static func _half(piece: PackedVector2Array, on: Vector2, normal: Vector2) -> PackedVector2Array:
+	var inside := false
+	var outside := false
 	for p in piece:
 		var side := (p - on).dot(normal)
-		before = before or side < -0.01
-		after = after or side > 0.01
-	if not (before and after):
-		result.append(piece)
-		return
-	var low := PackedVector2Array()
-	var high := PackedVector2Array()
+		inside = inside or side > 0.01
+		outside = outside or side < -0.01
+	if not inside: return PackedVector2Array()
+	if not outside: return piece
+	var result := PackedVector2Array()
 	for i in piece.size():
 		var a := piece[i]
 		var b := piece[(i + 1) % piece.size()]
 		var from := (a - on).dot(normal)
 		var to := (b - on).dot(normal)
-		if from <= 0.0: low.append(a)
-		if from >= 0.0: high.append(a)
-		if from * to < 0.0:
-			var middle := a.lerp(b, from / (from - to))
-			low.append(middle)
-			high.append(middle)
-	result.append(low)
-	result.append(high)
+		if from >= 0.0: result.append(a)
+		if from * to < 0.0: result.append(a.lerp(b, from / (from - to)))
+	return result
 
 
 ## A shoulder under the asphalt, nine map units wider on each side. It lies below the road

@@ -1359,32 +1359,46 @@ func _embankment_feet(frame: Callable, heights: PackedFloat32Array, decks: Array
 	return result
 
 
-## One shoulder line of an embankment, `reach` map units beside the samples:
-## (map x, map y, height) for each. The steps on both sides share the point, so
-## there are no cracks. Beside a bend it lies further back or ahead along a deck
-## than its sample, where a ramp has another height: it stays under both decks.
-func _bank_top(frames: Array[Transform2D], heights: PackedFloat32Array, closed: bool, reach: float) -> PackedVector3Array:
+## One shoulder line of an embankment, `reach` map units to a side of the samples
+## (negative: the other side): for each sample the point where the step before it
+## ends and the point where the step after it starts, as (map x, map y, height).
+## On the outside of a bend each step keeps its deck's own cross-section, and a
+## wedge joins them as the asphalt's round join does. On the inside they share a
+## point on both decks, no higher than either deck's plane.
+func _shoulder_line(frames: Array[Transform2D], heights: PackedFloat32Array, closed: bool, reach: float) -> Array[PackedVector3Array]:
 	var count := heights.size()
-	var result := PackedVector3Array()
-	if count < 2: return result
+	var ends := PackedVector3Array()
+	var starts := PackedVector3Array()
+	ends.resize(count)
+	starts.resize(count)
 	for i in count:
 		var at := frames[i]
-		var aside := Vector2(-at.x.y, at.x.x).normalized() * reach
+		var before := i - 1 if i > 0 else (count - 2 if closed else -1)
+		var after := i + 1 if i < count - 1 else (1 if closed and count > 1 else -1)
+		var into := at.origin - frames[before].origin if before >= 0 else Vector2.ZERO
+		var out := frames[after].origin - at.origin if after >= 0 else Vector2.ZERO
+		var tangent := at.x
+		# An open end has one deck: its own cross-section.
+		if into.is_zero_approx() and not out.is_zero_approx(): tangent = out
+		elif out.is_zero_approx() and not into.is_zero_approx(): tangent = into
+		var aside := Vector2(-into.y, into.x).normalized() * reach
+		if not into.is_zero_approx() and not out.is_zero_approx() and out.normalized().dot(aside.normalized()) < -0.0001:
+			var last := at.origin + aside
+			var next := at.origin + Vector2(-out.y, out.x).normalized() * reach
+			ends[i] = Vector3(last.x, last.y, heights[i] - 0.01)
+			starts[i] = Vector3(next.x, next.y, heights[i] - 0.01)
+			continue
+		aside = Vector2(-tangent.y, tangent.x).normalized() * reach
 		var drop := 0.0
-		var lowest := heights[i]
-		var around: Array[int] = []
-		if i > 0 or closed: around.append(i - 1 if i > 0 else count - 2)
-		if i < count - 1 or closed: around.append(i + 1 if i < count - 1 else 1)
-		for j in around:
-			var step := frames[j].origin - at.origin
-			var length := step.length_squared()
-			if length < 0.000001: continue
-			# The deck plane towards that neighbour, read where the point lies.
-			drop = minf(drop, (heights[j] - heights[i]) * aside.dot(step) / length)
-			lowest = minf(lowest, heights[j])
+		if not into.is_zero_approx():
+			# The plane of the deck before, read where the point lies.
+			drop = minf(drop, (heights[i] - heights[before]) * aside.dot(into) / into.length_squared())
+		if not out.is_zero_approx():
+			drop = minf(drop, (heights[after] - heights[i]) * aside.dot(out) / out.length_squared())
 		var p := at.origin + aside
-		result.append(Vector3(p.x, p.y, maxf(lowest, heights[i] + drop) - 0.01))
-	return result
+		ends[i] = Vector3(p.x, p.y, maxf(-0.02, heights[i] + drop - 0.01))
+		starts[i] = ends[i]
+	return [ends, starts]
 
 func _embankments() -> void:
 	var surface := SurfaceTool.new()
@@ -1403,12 +1417,7 @@ func _embankments() -> void:
 			decks.append(_under_deck(rail_spans.get(track.id, []), track.length() * (i + 0.5) / steps, track.length(), track.closed))
 		var left := _embankment_feet(frame, heights, decks, track.closed, -1, 22.0, 55.0)
 		var right := _embankment_feet(frame, heights, decks, track.closed, 1, 22.0, 55.0)
-		var left_top := _bank_top(frames, heights, track.closed, -22.0)
-		var right_top := _bank_top(frames, heights, track.closed, 22.0)
-		for i in steps:
-			if decks[i] or maxf(heights[i], heights[i + 1]) < 0.02: continue
-			_bank(surface, frames, i, left_top, right_top, left, right)
-			count += 2
+		count += _banks(surface, frames, heights, decks, track.closed, 22.0, left, right)
 	for id in road_curves.size():
 		var curve := road_curves[id]
 		var closed := _road_closed(id)
@@ -1424,35 +1433,52 @@ func _embankments() -> void:
 			decks.append(_under_deck(road_spans.get(id, []), (offsets[i] + offsets[i + 1]) * 0.5, length, closed))
 		var left := _embankment_feet(frame, heights, decks, closed, -1, 28.0, 45.0, id, offsets)
 		var right := _embankment_feet(frame, heights, decks, closed, 1, 28.0, 45.0, id, offsets)
-		var left_top := _bank_top(frames, heights, closed, -28.0)
-		var right_top := _bank_top(frames, heights, closed, 28.0)
-		for i in offsets.size() - 1:
-			if decks[i] or maxf(heights[i], heights[i + 1]) < 0.02: continue
-			_bank(surface, frames, i, left_top, right_top, left, right)
-			count += 2
+		count += _banks(surface, frames, heights, decks, closed, 28.0, left, right)
 	if count > 0:
 		surface.generate_normals()
 		# A little darker and greener than the meadow, so slopes stand out from it.
 		view._surface(surface, view.Palette.ground(geometry.season).lerp(view.Palette.forest(geometry.season), 0.4))
 
-## One step of an embankment: its flat top and both slopes down to the feet.
-func _bank(surface: SurfaceTool, frames: Array[Transform2D], i: int, left_top: PackedVector3Array,
-		right_top: PackedVector3Array, left: PackedFloat32Array, right: PackedFloat32Array) -> void:
-	var tops: Array[Vector3] = []
-	for line in [left_top, right_top]:
-		for k in [i, i + 1]: tops.append(view.point(Vector2(line[k].x, line[k].y), line[k].z))
-	_quad(surface, tops[0], tops[1], tops[3], tops[2])
-	for side in [-1, 1]:
+## The earth under one rail or road, `width` to each side on top: every step off
+## a deck that rises above the ground, and the wedges between steps on the
+## outside of bends. Returns how many steps it built.
+func _banks(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFloat32Array, decks: Array[bool],
+		closed: bool, width: float, left: PackedFloat32Array, right: PackedFloat32Array) -> int:
+	var drawn: Array[bool] = []
+	for i in decks.size(): drawn.append(not decks[i] and maxf(heights[i], heights[i + 1]) >= 0.02)
+	var built := 0
+	for side in [-1.0, 1.0]:
+		var line := _shoulder_line(frames, heights, closed, width * side)
 		var feet := left if side < 0 else right
-		var bottom: Array[Vector3] = []
-		for k in [i, i + 1]:
-			var at := frames[k]
-			var aside: Vector2 = Vector2(-at.x.y, at.x.x).normalized() * side
-			bottom.append(view.point(at.origin + aside * feet[k], -0.02))
-		if side < 0:
-			_quad(surface, tops[0], bottom[0], bottom[1], tops[1])
-		else:
-			_quad(surface, tops[2], tops[3], bottom[1], bottom[0])
+		for i in drawn.size():
+			if drawn[i]:
+				_bank(surface, frames, heights, i, i + 1, line[1][i], line[0][i + 1], feet, side)
+				built += 1
+			var before := i - 1 if i > 0 else (drawn.size() - 1 if closed else -1)
+			if before >= 0 and drawn[i] and drawn[before] and line[0][i] != line[1][i]:
+				_bank(surface, frames, heights, i, i, line[0][i], line[1][i], feet, side)
+	return built
+
+## One side of an embankment between samples `i` and `j` (the same one for a
+## wedge): its flat top from the middle to the shoulder, and the slope to the feet.
+func _bank(surface: SurfaceTool, frames: Array[Transform2D], heights: PackedFloat32Array, i: int, j: int,
+		from: Vector3, to: Vector3, feet: PackedFloat32Array, side: float) -> void:
+	var middle: Array[Vector3] = []
+	var top: Array[Vector3] = []
+	var bottom: Array[Vector3] = []
+	for end in [[i, from], [j, to]]:
+		var k: int = end[0]
+		var shoulder := Vector2(end[1].x, end[1].y)
+		var origin := frames[k].origin
+		middle.append(view.point(origin, heights[k] - 0.01))
+		top.append(view.point(shoulder, end[1].z))
+		bottom.append(view.point(origin + (shoulder - origin).normalized() * feet[k], -0.02))
+	if side < 0:
+		_quad(surface, top[0], top[1], middle[1], middle[0])
+		_quad(surface, top[0], bottom[0], bottom[1], top[1])
+	else:
+		_quad(surface, middle[0], middle[1], top[1], top[0])
+		_quad(surface, top[0], top[1], bottom[1], bottom[0])
 
 func _quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
 	for vertex in [a, b, c, a, c, d]: surface.add_vertex(vertex)

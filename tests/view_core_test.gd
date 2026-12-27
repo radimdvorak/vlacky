@@ -56,6 +56,14 @@ class _BesideInfra extends _StraightInfra:
 		return 0.0 if id == low_road and offset >= drop_at else 0.5
 
 
+## Roads whose heights come from `profile` of the offset, with no bridges.
+class _ProfileInfra extends Infrastructure:
+	var profile: Callable
+
+	func road_height(_id: int, offset: float) -> float:
+		return profile.call(offset)
+
+
 ## A world with one rail bridge over track 0, deck from 300 to 400.94 units.
 class _RailBridgeState extends "res://scripts/world_state.gd":
 	func read_geometry() -> Geometry:
@@ -2430,8 +2438,9 @@ func _built_triangles(node: Node, color: Color, result := PackedVector3Array()) 
 	return result
 
 
-## The top of the triangles above a map point, -INF where there are none.
-func _top_at(triangles: PackedVector3Array, at: Vector2) -> float:
+## The top of the triangles above a map point, -INF where there are none. A point
+## up to `slack` of a triangle's size outside it still counts.
+func _top_at(triangles: PackedVector3Array, at: Vector2, slack := 0.0001) -> float:
 	var p := at * WorldView.SCALE
 	var best := -INF
 	for t in range(0, triangles.size(), 3):
@@ -2443,22 +2452,27 @@ func _top_at(triangles: PackedVector3Array, at: Vector2) -> float:
 		var ap := p - Vector2(a.x, a.z)
 		var u := ap.cross(ac) / d
 		var v := ab.cross(ap) / d
-		if u < -0.0001 or v < -0.0001 or u + v > 1.0001: continue
+		if u < -slack or v < -slack or u + v > 1.0 + slack: continue
 		best = maxf(best, a.y + u * (triangles[t + 1].y - a.y) + v * (triangles[t + 2].y - a.y))
 	return best
 
 
 ## The smallest and largest height of a layer above the surface under it, read
 ## densely inside each of its triangles wherever that surface is above `floor`.
-func _layer_gap(layer: PackedVector3Array, under: PackedVector3Array, floor: float) -> Vector2:
+## `slack` 0 keeps a step of that surface from reaching past its own edge, and
+## leaves out slivers thinner than 1 mm, which lie wholly on such an edge.
+func _layer_gap(layer: PackedVector3Array, under: PackedVector3Array, floor: float, slack := 0.0001) -> Vector2:
 	var gap := Vector2(INF, -INF)
 	for t in range(0, layer.size(), 3):
+		var one := Vector2(layer[t + 1].x - layer[t].x, layer[t + 1].z - layer[t].z)
+		var two := Vector2(layer[t + 2].x - layer[t].x, layer[t + 2].z - layer[t].z)
+		if slack == 0.0 and absf(one.cross(two)) < 0.05 * WorldView.SCALE * maxf(one.length(), maxf(two.length(), (two - one).length())): continue
 		var centre := (layer[t] + layer[t + 1] + layer[t + 2]) / 3.0
 		for i in 7:
 			for j in 7 - i:
 				var p := layer[t] + (layer[t + 1] - layer[t]) * (i / 6.0) + (layer[t + 2] - layer[t]) * (j / 6.0)
 				p = centre.lerp(p, 0.998)
-				var below := _top_at(under, Vector2(p.x, p.z) / WorldView.SCALE)
+				var below := _top_at(under, Vector2(p.x, p.z) / WorldView.SCALE, slack)
 				if below <= floor: continue
 				gap = Vector2(minf(gap.x, p.y - below), maxf(gap.y, p.y - below))
 	return gap
@@ -2545,8 +2559,8 @@ func _ramp_layer_checks() -> void:
 			_check(buried.x < INF and buried.y < layer[2], "The %s embankment stays under its surface on a %s ramp (%.4f)" % [layer[0], label, buried.y])
 		_check(not scene.earth.is_empty() and _faces_out(scene.earth, [_ramp_path(0, bent), _ramp_path(300, bent)]), "Embankment faces on a %s ramp look up and out" % label)
 		# Lower down the bumps of the dirt road fade in.
-		var dirt := _layer_gap(scene.forest, scene.asphalt, 0.06)
-		_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and (bent or dirt.y < 0.007), "A forest road lies on the asphalt along a %s ramp (%.4f..%.4f)" % [label, dirt.x, dirt.y])
+		var dirt := _layer_gap(scene.forest, scene.asphalt, 0.06, 0.0)
+		_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt along a %s ramp (%.4f..%.4f)" % [label, dirt.x, dirt.y])
 		if not bent:
 			var dashes := _layer_gap(scene.marks, scene.asphalt, -INF)
 			var ramp_dash := false
@@ -2556,10 +2570,76 @@ func _ramp_layer_checks() -> void:
 	var root := Node3D.new()
 	get_root().add_child(root)
 	var oblique := await _ramp_scene(root, false, PackedVector2Array([Vector2(360, -18), Vector2(430, 18)]))
-	var crossing := _layer_gap(oblique.forest, oblique.asphalt, 0.06)
+	var crossing := _layer_gap(oblique.forest, oblique.asphalt, 0.06, 0.0)
 	_check(crossing.x > 0.005 and crossing.x < 0.007 and crossing.y > 0.005 and crossing.y < 0.009, "An oblique forest road lies on the asphalt across its whole width (%.4f..%.4f)" % [crossing.x, crossing.y])
 	root.free()
 	_long_road_checks()
+	_ramp_start_checks()
+	_loop_seam_checks()
+
+
+## A view whose one road runs along `path` with heights from `profile`.
+func _profile_view(root: Node3D, path: PackedVector2Array, profile: Callable):
+	var view = WorldView.new()
+	root.add_child(view)
+	var infra := _ProfileInfra.new()
+	infra.profile = profile
+	infra.view = view
+	infra.geometry = _StubGeom.new()
+	var curve := Curve2D.new()
+	for p in path: curve.add_point(p)
+	infra.road_curves.append(curve)
+	view.infrastructure = infra
+	return view
+
+
+## The asphalt of that road.
+func _profile_asphalt(view) -> PackedVector3Array:
+	var line: Dictionary = view.infrastructure.road_polyline(0)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	view._road_strip(surface, line.points, 28 * WorldView.SCALE, WorldView.ROAD_ASPHALT_HEIGHT, line.heights)
+	return surface.commit_to_arrays()[Mesh.ARRAY_VERTEX]
+
+
+## Where a bent road leaves the flat and climbs, and where it comes down to it,
+## the shoulders stay under the asphalt on either way of the bend.
+func _ramp_start_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for turn in [-1.0, 1.0]:
+		var path := PackedVector2Array()
+		for i in 81: path.append(Vector2(50.0 * sin(i / 50.0), turn * 50.0 * (1.0 - cos(i / 50.0))))
+		for rising in [true, false]:
+			var view = _profile_view(root, path, func(at: float) -> float: return clampf((at - 30.0 if rising else 50.0 - at) * 0.05, 0.0, 1.0))
+			view.infrastructure._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var gap := _layer_gap(earth, _profile_asphalt(view), -INF)
+			_check(gap.x < INF and gap.y < -0.009 and _faces_out(earth, [path]), "A bent ramp %s the flat keeps its shoulders under the asphalt (%.4f)" % ["climbing from" if rising else "coming down to", gap.y])
+	root.free()
+
+
+## Forest dirt finds the decks on both sides of a raised loop's closing point.
+func _loop_seam_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var small := PackedVector2Array([Vector2(0, 0), Vector2(80, 0), Vector2(80, 20), Vector2(0, 20), Vector2(0, 0)])
+	var loop = _profile_view(root, small, func(_at: float) -> float: return 0.5)
+	var found: Array[int] = loop._raised_steps(0, Vector2(2, 0))
+	found.sort()
+	_check(loop.infrastructure.road_polyline(0).offsets.size() == 21 and found == [0, 1, 2, 3, 4, 15, 16, 17, 18, 19],
+		"A lookup beside a loop's closing point takes the steps from both its ends (%s)" % [found])
+	var path := PackedVector2Array()
+	for i in 201: path.append(Vector2(200.0 * sin(i * TAU / 200.0), 200.0 - 200.0 * cos(i * TAU / 200.0)))
+	path[200] = path[0]
+	var length := TAU * 200.0
+	var view = _profile_view(root, path, func(at: float) -> float: return clampf(0.6 + wrapf(at, -length * 0.5, length * 0.5) * 0.012, 0.0, 1.14))
+	var geometry := WorldView.State.Geometry.new()
+	geometry.road_forest = [PackedVector2Array([Vector2(-30, -14), Vector2(30, 20)])]
+	view._forest_roads(geometry)
+	var dirt := _layer_gap(view._surface_vertices, _profile_asphalt(view), 0.06, 0.0)
+	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the asphalt across a raised loop's closing point (%.4f..%.4f)" % [dirt.x, dirt.y])
+	root.free()
 
 
 ## Far along a long road, offsets one 32-bit float apart neither repeat nor
