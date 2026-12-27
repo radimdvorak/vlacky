@@ -3,6 +3,10 @@ extends Node
 ## of the engine, the rustle of the ground under the wheels, and small one-shots
 ## (a bridge deck, rails, a reversing truck). Owned by Main, which calls `update`
 ## every frame; anything but a running drive in the foreground is silence.
+## Stalks rustling in a field are the landscape's own sound, on the Ambient bus. Two
+## switches of the Zvuk panel share the work: Zvuky jízdy is the vehicle (engine, ground,
+## one-shots), Zvuky okolí the rustle. In a field the rustle takes the place of the
+## grass; without it the vehicle keeps its grass, no louder than on a meadow.
 ## Every loop is synthesised once, off the main thread, when a kind of vehicle is
 ## first driven, and shared from then on. Nothing is computed per sample while driving.
 const AudioSettings := preload("res://scripts/audio_settings.gd")
@@ -21,6 +25,10 @@ const SURFACE_VOICES := {&"asphalt": &"asphalt", &"bridge": &"asphalt", &"crossi
 	&"meadow": &"grass", &"field": &"grass", &"forest": &"dirt", &"snow": &"snow"}
 ## Slower than this the ground is silent.
 const ROLLING := 4.0
+## The rustle of a field at full speed, and how long it and the grass take to change places.
+const RUSTLE_DB := -29.0
+const CROSSFADE_SECONDS := 0.8
+const RUSTLE_SECONDS := 1.4
 ## A deck edge or a rail sounds at most this often.
 const KNOCK_SECONDS := 0.5
 const CHIME_SECONDS := 0.7
@@ -39,6 +47,7 @@ static var _streams: Dictionary = {}
 var engine := AudioSettings.sfx_player()
 var surface := AudioSettings.sfx_player()
 var one_shot := AudioSettings.sfx_player()
+var rustle := AudioStreamPlayer.new()
 ## The last discrete sound and how many there were (the checks read them).
 var last_shot: StringName = &""
 var shots := 0
@@ -47,6 +56,9 @@ var _vehicle := 0
 var _pitch := PITCH_IDLE
 var _engine_db := SILENT_DB
 var _surface_db := SILENT_DB
+var _rustle_db := SILENT_DB
+## From the ground sound (0) over to the rustle (1).
+var _field := 0.0
 var _voice: StringName = &""
 var _ground: StringName = &""
 var _parked := 0.0
@@ -59,7 +71,8 @@ var _made: Dictionary = {}
 
 
 func _ready() -> void:
-	for player in [engine, surface, one_shot]: add_child(player)
+	rustle.bus = &"Ambient"
+	for player in [engine, surface, one_shot, rustle]: add_child(player)
 
 
 func _exit_tree() -> void:
@@ -67,16 +80,20 @@ func _exit_tree() -> void:
 	_collect(true)
 
 
-## One frame. `audible` is false while the game is paused, in the background or
-## while Zvuk has the driving sounds turned off.
-func update(drive, delta: float, audible: bool) -> void:
+## One frame. `audible` is false while the game is paused or in the background;
+## `vehicle` and `ambient` are the switches Zvuky jízdy and Zvuky okolí.
+func update(drive, delta: float, audible: bool, vehicle := true, ambient := true) -> void:
 	_collect() # Also in silence: finished sounds wait for the next drive.
 	if drive == null or not drive.active or not audible or not is_instance_valid(drive.car) or _muted():
 		silence()
 		return
+	_step_rustle(drive, delta, ambient)
+	if not vehicle:
+		silence_vehicle()
+		return
 	var kind: String = drive.car.kind
 	if not _running or _vehicle != drive.car.get_instance_id():
-		silence()
+		silence_vehicle()
 		_running = true
 		_vehicle = drive.car.get_instance_id()
 		_ground = drive.car.surface_kind
@@ -93,6 +110,17 @@ func update(drive, delta: float, audible: bool) -> void:
 
 ## Everything quiet at once; the next `update` fades in again from silence.
 func silence() -> void:
+	silence_ambient()
+	silence_vehicle()
+
+
+func silence_ambient() -> void:
+	if rustle.playing: rustle.stop()
+	_rustle_db = SILENT_DB
+	_field = 0.0
+
+
+func silence_vehicle() -> void:
 	if not _running: return
 	_running = false
 	for player in [engine, surface, one_shot]: player.stop()
@@ -103,6 +131,7 @@ func silence() -> void:
 	_parked = 0.0
 
 
+## Whether the vehicle itself is heard; the rustle has its own player.
 func is_running() -> bool:
 	return _running
 
@@ -136,18 +165,44 @@ func _step_surface(drive, delta: float) -> void:
 		var share := clampf(speed / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
 		wanted = SURFACE_DB.get(_voice, -25.0) - 16.0 * (1.0 - sqrt(share))
 		surface.pitch_scale = 0.85 + 0.3 * share
-	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0)
+	_surface_db = _voice_level(surface, _voice, _surface_db, wanted, delta, 14.0, cos(_field * PI * 0.5))
 
 
-## Moves one looping voice towards its level; it plays only while it can be heard.
-func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0) -> float:
+## The stalks of a field: a soft bed that swells with the speed and changes places with
+## the ground sound, evenly loud, once it is made. It has no slider of its own yet, so it
+## follows Herní zvuky.
+func _step_rustle(drive, delta: float, ambient: bool) -> void:
+	var in_field: bool = ambient and drive.car.surface_kind == &"field"
+	var made := _streams.has(&"rustle")
+	if in_field and not made and _task < 0: _start_making([&"rustle"])
+	_field = move_toward(_field, 1.0 if in_field and made else 0.0, delta / CROSSFADE_SECONDS)
+	var wanted := SILENT_DB
+	var speed := absf(drive.drive_speed)
+	if speed >= ROLLING:
+		var share := clampf(speed / maxf(drive.max_forward_speed(), 0.001), 0.0, 1.0)
+		wanted = RUSTLE_DB - 18.0 * (1.0 - sqrt(share)) + _effects_db()
+		rustle.pitch_scale = 0.9 + 0.2 * share
+	_rustle_db = _voice_level(rustle, &"rustle", _rustle_db, wanted, delta, 5.0, sin(_field * PI * 0.5) if ambient else 0.0)
+
+
+static func _effects_db() -> float:
+	var bus := AudioServer.get_bus_index(&"SFX")
+	return minf(0.0, AudioServer.get_bus_volume_db(bus)) if bus >= 0 else 0.0
+
+
+## Moves one looping voice towards its level, heard by the share `gain`; it plays only
+## while it can be heard.
+func _voice_level(player: AudioStreamPlayer, sound: StringName, level: float, wanted: float, delta: float, rate := 5.0, gain := 1.0) -> float:
 	level = lerpf(level, wanted, 1.0 - exp(-rate * delta))
 	if wanted <= SILENT_DB and (not player.playing or level < SILENT_DB + 3.0):
 		if player.playing: player.stop()
 		return SILENT_DB
 	if not _streams.has(sound): return SILENT_DB # Still being made; it will fade in.
+	if gain < 0.01:
+		if player.playing: player.stop()
+		return level
 	if player.stream != _streams[sound]: player.stream = _streams[sound]
-	player.volume_db = level
+	player.volume_db = level + linear_to_db(gain)
 	if not player.playing: player.play()
 	return level
 
@@ -183,12 +238,15 @@ func _shoot(sound: StringName, volume: float) -> void:
 ## Starts making what driving this kind needs and is not there yet.
 func _prepare(kind: String) -> void:
 	var missing: Array[StringName] = []
-	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails"]
+	var wanted: Array[StringName] = [StringName("engine_" + kind), &"asphalt", &"grass", &"dirt", &"snow", &"plank", &"rails", &"rustle"]
 	if kind in RoadKind.LONG: wanted.append(StringName("horn_" + kind))
 	if kind == RoadKind.TRUCK: wanted.append(&"chime")
 	for sound in wanted:
 		if not _streams.has(sound): missing.append(sound)
-	if missing.is_empty(): return
+	if not missing.is_empty(): _start_making(missing)
+
+
+func _start_making(missing: Array[StringName]) -> void:
 	_made = {}
 	_task = WorkerThreadPool.add_task(_synthesise.bind(missing, _made), false, "Free Drive sounds")
 
@@ -225,6 +283,7 @@ static func make(sound: StringName) -> AudioStreamWAV:
 		&"grass": return _noise(2, 2600.0, 700.0, 0.35, 0)
 		&"dirt": return _noise(3, 1300.0, 180.0, 0.2, 46)
 		&"snow": return _noise(4, 1900.0, 420.0, 0.3, 24)
+		&"rustle": return _noise(5, 3000.0, 900.0, 0.45, 30, RUSTLE_SECONDS)
 		# A wooden knock, the double knock of a rail, a small bell.
 		&"plank": return _strikes(0.34, [[0.0, 128.0, 17.0, 1.0], [0.0, 207.0, 26.0, 0.5], [0.0, 391.0, 48.0, 0.22]])
 		&"rails": return _strikes(0.42, [[0.0, 168.0, 24.0, 0.8], [0.0, 412.0, 42.0, 0.3], [0.15, 146.0, 19.0, 1.0], [0.15, 372.0, 38.0, 0.34]])
@@ -252,8 +311,8 @@ static func _engine(note: Dictionary) -> AudioStreamWAV:
 ## A loop of filtered noise between two corner frequencies, breathing slowly by
 ## `swell`, with `grains` soft crunches. The filters run round the loop twice, so
 ## its end meets its start.
-static func _noise(random_seed: int, low_pass: float, high_pass: float, swell: float, grains: int) -> AudioStreamWAV:
-	var count := int(LOOP_SECONDS * RATE)
+static func _noise(random_seed: int, low_pass: float, high_pass: float, swell: float, grains: int, seconds := LOOP_SECONDS) -> AudioStreamWAV:
+	var count := int(seconds * RATE)
 	var random := RandomNumberGenerator.new()
 	random.seed = random_seed
 	var samples := PackedFloat32Array()

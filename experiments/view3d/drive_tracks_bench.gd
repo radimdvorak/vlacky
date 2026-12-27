@@ -1,0 +1,384 @@
+extends "res://experiments/view3d/comparison.gd"
+## Cost of the tyre tracks and pressed crops of Free Drive on a device: one live world, a
+## car really driven by `FreeDrive.step` along a winding line, on a summer field and on a
+## snowy meadow beside the fixture, from the chase camera and from the cab.
+## Variants of a case, everything else being the same drive:
+##   on        the game as it is
+##   nosample  `free_drive.tracks = null`: no samples, so no ribbon; the vehicle itself
+##             still lays the crops below it down (view3d/drive_crops.gd)
+##   off       the view gets no tracks either, so nothing is pressed
+## The parts are timed by subclasses put in the place of the production objects; they add
+## two clock reads to a call, in every variant alike.
+##   kept      (returns from the map only) as `on`, but the hidden 3D view follows the
+##             tracks on the map as well: a proposal, tried without production code
+## The profile `drive_tracks_return` measures only `on` against `kept`.
+## `stress` measures the field only; `regular` also the full buffer and the way from the
+## map to 3D with it. A discarded case comes first.
+const Tracks := preload("res://scripts/drive_tracks.gd")
+const Ribbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
+const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
+const CENTER := Vector2(1248, 1840)
+const FIELD := Rect2i(17, 35, 19, 8)
+const START_SECONDS := 25.0  # Driven at once before a case, for a few hundred samples.
+const SETTLE_SECONDS := 3.0
+const STEP := 1.0 / 30.0
+
+## Microseconds of the parts in the running frame.
+class Parts:
+	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0}
+
+class TimedTracks extends Tracks:
+	func step(delta: float, season: String, generation: int, editing := false) -> void:
+		var from := Time.get_ticks_usec()
+		super(delta, season, generation, editing)
+		Parts.spent.step += Time.get_ticks_usec() - from
+	func drive(position: Vector2, heading: Vector2, kind: int, long_body: bool) -> void:
+		var from := Time.get_ticks_usec()
+		super(position, heading, kind, long_body)
+		Parts.spent.drive += Time.get_ticks_usec() - from
+
+class TimedRibbon extends Ribbon:
+	func sync(tracks: Tracks, season: String) -> void:
+		var from := Time.get_ticks_usec()
+		super(tracks, season)
+		Parts.spent.ribbon += Time.get_ticks_usec() - from
+
+class TimedCrops extends DriveCrops:
+	func sync(crops, tracks: Tracks, driven: State.VehiclePose) -> void:
+		var from := Time.get_ticks_usec()
+		super(crops, tracks, driven)
+		Parts.spent.crops += Time.get_ticks_usec() - from
+	func done() -> bool:
+		return _cursor <= maxi(_done, _tracks.first) and _done == _tracks.next
+
+## Names of the parts to run, for trying the benchmark on a PC; empty means all.
+var only := ""
+## The hidden view follows on the map; the longest its two parts took there in a frame.
+var _keeping := false
+var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
+var _experiment
+var _world
+var _view
+var _drive
+var _car: Node2D
+var _tracks: TimedTracks
+var _line := PackedVector2Array()
+var _goal := 0
+## Full lock all the time: only that fills the buffer before its beginning fades.
+var _circling := false
+var _side := 1.0
+var _circled := 0.0
+var _heading := 0.0
+
+
+func _run_inner() -> Dictionary:
+	if DisplayServer.get_name() == "headless":
+		push_error("Real rendering is required for the drive track benchmark.")
+		return {}
+	profile = ""
+	game_ui = true
+	clock = "realtime"
+	_experiment = await spawn({})
+	if _experiment == null: return {}
+	_world = _experiment.world
+	_view = _experiment.view
+	_drive = _world._free_drive
+	_experiment.controller.frame_guard_enabled = false  # One picture size for all.
+	_install()
+	_line = _winding()
+	for car in _world._cars:
+		if car.kind == "car":
+			_car = car
+			break
+	var results: Array = []
+	await _scene("field")
+	if profile_label == "drive_tracks_return": only = "return"
+	await _case("discarded", "chase", "on", START_SECONDS, 5.0)
+	for camera in ["chase", "cab"]:
+		if only not in ["", "field"]: break
+		var order := ["on", "nosample", "off", "off", "nosample", "on"]
+		for i in order.size(): results.append(await _case("field", camera, order[i], START_SECONDS, measure_seconds, 1 + i / 3))
+	if fixture != "stress":
+		if only in ["", "cap"]: for variant in ["on", "off"]: results.append(await _case("fieldcap", "chase", variant, 0.0, measure_seconds))
+		if only in ["", "cap"]: for kind in ["same", "edited", "late"]:
+			for i in 4: results.append(await _return(kind, ["on", "off", "off", "on"][i], 1 + i / 2))
+		if only == "return":
+			for kind in ["same", "late"]:
+				for i in 4: results.append(await _return(kind, ["on", "kept", "kept", "on"][i], 1 + i / 2))
+			return await _finish(results)
+		await _scene("snow")
+		for camera in ["chase", "cab"]:
+			var order := ["on", "off", "off", "on"]
+			for i in order.size(): results.append(await _case("snow", camera, order[i], START_SECONDS, measure_seconds, 1 + i / 2))
+		for variant in ["on", "off"]: results.append(await _case("snowcap", "chase", variant, 0.0, measure_seconds))
+	return await _finish(results)
+
+
+func _finish(results: Array) -> Dictionary:
+	var stats := {"world_size": [2496, 1728], "field_cells": FIELD.get_area(), "trains": _world._trains.size(), "cars": _world._cars.size()}
+	await dispose(_experiment)
+	if results.any(func(result): return result.is_empty()): return {}
+	return {"device": RenderingServer.get_video_adapter_name(), "os": OS.get_name(), "model": OS.get_model_name(), "renderer": renderer_description(), "profile": profile_label, "clock": clock, "measure_seconds": measure_seconds, "fixture": fixture, "fixture_stats": stats, "cases": results.size(), "frame_guard": "off", "method_revision": "drive-tracks-v1", "method": "One live world; FreeDrive steps along a fixed line, some of them in advance, then real frames; variants in A/B/B/A order", "results": results}
+
+
+func _install() -> void:
+	_tracks = TimedTracks.new()
+	_tracks.world = _world
+	_world._drive_tracks = _tracks
+	_world._drive_tracks_2d.tracks = _tracks
+	_world.world_state.drive_tracks = _tracks
+	_drive.tracks = _tracks
+	_view.drive_ribbon.queue_free()
+	_view.drive_ribbon = TimedRibbon.new()
+	_view.add_child(_view.drive_ribbon)
+	_view._drive_crops = TimedCrops.new()
+
+
+## Loops that wander over the whole place.
+static func _winding() -> PackedVector2Array:
+	const radius := 60.0
+	const pace := 8.0
+	var line := PackedVector2Array()
+	for i in 6000:
+		var t := i * 0.1 / pace
+		line.append(CENTER + Vector2(290.0 * sin(t), 75.0 * sin(1.37 * t + 0.4)) + radius * Vector2.from_angle(pace * t))
+	return line
+
+
+## The same place as a field in summer or as a meadow under snow.
+func _scene(kind: String) -> void:
+	_world.request_free_drive_stop()
+	for x in range(FIELD.position.x, FIELD.end.x):
+		for y in range(FIELD.position.y, FIELD.end.y):
+			if kind == "field": _world._landscape.cells[Vector2i(x, y)] = "field"
+			else: _world._landscape.cells.erase(Vector2i(x, y))
+	_world._landscape.invalidate_clearance()
+	_world._set_season("summer" if kind == "field" else "winter")
+	_world.world_state.notify_edited()
+	_world.set_simulation_paused(false)
+	if _experiment.controller.mode == 0: _experiment.controller.set_mode(1)
+	await _view.rebuild(_world.world_state)
+	for i in 10: await get_tree().process_frame
+
+
+func _place() -> void:
+	_drive.clear_inputs()
+	_drive.drive_speed = 0.0
+	_car.position = _line[0]
+	_car.rotation = (_line[3] - _line[0]).angle()
+	_goal = 0
+	_circled = 0.0
+
+
+func _steer() -> void:
+	_drive.gas_held = true
+	_drive.gas_throttle = 1.0
+	if _circling:
+		# After each whole circle the other side is taken when it leads to the next place.
+		_circled += absf(angle_difference(_heading, _car.rotation))
+		_heading = _car.rotation
+		if _circled > TAU:
+			_goal += 1
+			_circled = 0.0
+			var place := CENTER + Vector2(290.0 * sin(_goal * 0.25), 75.0 * sin(_goal * 0.34 + 0.4))
+			var right := Vector2.from_angle(_car.rotation).orthogonal() * -50.0
+			_side = 1.0 if place.distance_to(_car.position + right) < place.distance_to(_car.position - right) else -1.0
+		_drive.steer_input = _side
+		return
+	# The nearest place of the line not far ahead, never back; a goal inside the turning
+	# circle would be circled for ever.
+	var nearest := _goal
+	for i in range(_goal, mini(_goal + 30, _line.size())):
+		if _line[i].distance_squared_to(_car.position) < _line[nearest].distance_squared_to(_car.position): nearest = i
+	_goal = nearest
+	_drive.steer_input = clampf(angle_difference(_car.rotation, (_line[mini(_goal + 5, _line.size() - 1)] - _car.position).angle()) * 2.5, -1.0, 1.0)
+
+
+## Drives `seconds`, or until the buffer is full, a second of play in a frame.
+func _ahead(seconds: float) -> void:
+	var left := roundi((seconds if seconds > 0.0 else 260.0) / STEP)
+	while left > 0 and (seconds > 0.0 or _drive.tracks == null or _tracks.next - _tracks.first < Tracks.CAPACITY):
+		for i in mini(left, 30):
+			_steer()
+			_drive.step(STEP)
+			_tracks.step(STEP, _world._season, _world.world_state.generation)
+		left -= 30
+		_steer()
+		await _map_frame()
+
+
+## A frame, in which the hidden view follows the tracks if that is tried.
+func _map_frame() -> void:
+	await get_tree().process_frame
+	if not _keeping or _experiment.controller.mode != 0: return
+	for part in _kept_longest: Parts.spent[part] = 0
+	_view._sync_drive_tracks(null)
+	for part in _kept_longest: _kept_longest[part] = maxf(_kept_longest[part], Parts.spent[part] / 1000.0)
+
+
+func _wipe() -> void:
+	_drive.tracks = _tracks
+	_world.world_state.drive_tracks = _tracks
+	_tracks.clear()
+	for i in 3: await get_tree().process_frame  # The view takes the old picture away.
+	_view.field_crops.clear()
+
+
+func _choose(variant: String) -> void:
+	if variant not in ["on", "kept"]: _drive.tracks = null
+	if variant == "off": _world.world_state.drive_tracks = null
+
+
+func _case(scene: String, camera: String, variant: String, ahead: float, seconds: float, repeat := 1) -> Dictionary:
+	_experiment.controller.set_mode(2, _car.get_instance_id())
+	if not _world.request_free_drive_start(_car.get_instance_id()):
+		push_error("Free Drive did not start")
+		return {}
+	_drive.assist_enabled = false
+	_world.set_chase_camera(camera == "chase")
+	_circling = ahead == 0.0
+	_place()
+	await _wipe()
+	_choose(variant)
+	await _ahead(ahead)
+	var parts := {"step": [], "drive": [], "ribbon": [], "crops": []}
+	var times: Array[float] = []
+	var sync := 0.0
+	var draws := 0.0
+	var primitives := 0.0
+	var driven := 0.0
+	var traffic := 0.0
+	var trains := 0.0
+	var off_ground := 0
+	var box := Rect2(_car.position, Vector2.ZERO)
+	var first_count := 0
+	var first_serial := 0
+	var writes := 0
+	var from := 0
+	var previous := Time.get_ticks_usec()
+	var started := previous
+	while from == 0 or Time.get_ticks_usec() - from < seconds * 1000000.0:
+		await get_tree().process_frame
+		_steer()
+		for part in Parts.spent: Parts.spent[part] = 0
+		var at := _car.position
+		var cars: Array = _world._cars.map(func(car): return car.position)
+		var heads: Array = _world._trains.map(func(train): return train.cars[0].global_position)
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		if from > 0:
+			times.append((now - previous) / 1000.0)
+			for part in Parts.spent: parts[part].append(Parts.spent[part] / 1000.0)
+			sync += _experiment.controller.last_sync_ms
+			draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+			primitives += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+			driven += at.distance_to(_car.position)
+			box = box.expand(_car.position)
+			if _drive._ground != (&"field" if scene.begins_with("field") or scene == "discarded" else &"meadow"): off_ground += 1
+			for i in cars.size():
+				if _world._cars[i] != _car: traffic += cars[i].distance_to(_world._cars[i].position)
+			for i in heads.size(): trains += heads[i].distance_to(_world._trains[i].cars[0].global_position)
+		elif now - started >= SETTLE_SECONDS * 1000000.0:
+			from = now
+			box = Rect2(_car.position, Vector2.ZERO)
+			first_count = _tracks.next - _tracks.first
+			first_serial = _tracks.next
+			writes = _view.drive_ribbon.writes
+		previous = now
+	var line := {"mode": "%s_%s_%s_%d" % [scene, camera, variant, repeat], "samples_from": first_count, "samples_to": _tracks.next - _tracks.first, "samples_new": _tracks.next - first_serial, "ribbon_writes": _view.drive_ribbon.writes - writes, "chunks": _view.drive_ribbon.chunks.filter(func(chunk): return chunk.visible).size(), "pressed": _view.field_crops.pressed_count(), "rising": _view.field_crops.rising_count(), "off_ground": off_ground, "line_at": _goal, "box": [roundi(box.size.x), roundi(box.size.y)], "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	for part in parts:
+		parts[part].sort()
+		line[part + "_ms"] = _spread(parts[part])
+	return _report(scene, camera, variant, repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
+
+
+## Mean, 95th percentile and the longest of sorted values.
+func _spread(values: Array) -> Array:
+	var total := 0.0
+	for value in values: total += value
+	return [snappedf(total / values.size(), 0.0001), snappedf(values[ceili(values.size() * 0.95) - 1], 0.001), snappedf(values[-1], 0.001)]
+
+
+func _report(scene: String, camera: String, variant: String, repeat: int, times: Array[float], line: Dictionary, more: Dictionary) -> Dictionary:
+	var sorted := times.duplicate()
+	sorted.sort()
+	var total := 0.0
+	for ms in sorted: total += ms
+	line.over = {}
+	for limit in [33.34, 40.0, 50.0, 100.0]: line.over["over_%d" % int(limit)] = sorted.filter(func(ms): return ms > limit).size()
+	var result := {"mode": line.mode, "profile": profile_label, "fixture": fixture, "scene": scene, "camera": camera, "variant": variant, "repeat": repeat, "frames": sorted.size(), "measured_seconds": snappedf(total / 1000.0, 0.01), "mean_ms": snappedf(total / sorted.size(), 0.01), "p50_ms": snappedf(sorted[sorted.size() / 2], 0.01), "p95_ms": snappedf(sorted[ceili(sorted.size() * 0.95) - 1], 0.01), "p99_ms": snappedf(sorted[ceili(sorted.size() * 0.99) - 1], 0.01), "max_ms": snappedf(sorted[-1], 0.01), "viewport_3d": [_experiment.viewport_3d.size.x, _experiment.viewport_3d.size.y]}
+	result.merge(more)
+	if scene == "discarded": return result  # The launcher counts the printed cases.
+	print("BENCH_FIELD ", JSON.stringify(line))
+	print("BENCH_3D ", JSON.stringify(result))
+	return result
+
+
+## Back from the map to 3D as the game does it, with its preparation under the notice.
+##   same    a full ring driven on the map, the world unchanged: no preparation
+##   edited  the same, and something was painted meanwhile
+##   late    driven in 3D, then 250 s on the map: all lying crops stand up at once
+func _return(kind: String, variant: String, repeat: int) -> Dictionary:
+	var controller = _experiment.controller
+	var id := _car.get_instance_id()
+	controller.set_mode(2 if kind == "late" else 0, id)
+	_circling = kind != "late"
+	await _wipe()
+	var lying := 0
+	if kind == "late": _world.request_free_drive_start(id)
+	else: _drive.start(_car)
+	_place()
+	_choose(variant)
+	_keeping = variant == "kept"
+	_kept_longest = {"ribbon": 0.0, "crops": 0.0}
+	if variant in ["on", "kept"]:
+		await _ahead(215.0 if kind == "late" else 0.0)
+		for i in 60: await _map_frame()
+		lying = _view.field_crops.pressed_count()
+	if kind == "late":
+		_world.request_free_drive_stop()
+		controller.set_mode(0)
+	else: _drive.stop()
+	for i in 20: await get_tree().process_frame
+	var count := _tracks.next - _tracks.first
+	if kind == "late":
+		for i in 100:
+			_tracks.step(2.5, _world._season, _world.world_state.generation)
+			await _map_frame()
+	if kind == "edited":
+		var cell := Vector2i(FIELD.end.x + 2, FIELD.position.y)
+		if _world._landscape.cells.has(cell): _world._landscape.cells.erase(cell)
+		else: _world._landscape.cells[cell] = "field"
+		_world._landscape.invalidate_clearance()
+		_world.world_state.notify_edited()
+	for i in 20: await _map_frame()
+	_keeping = false
+	var times: Array[float] = []
+	var covered: Array[float] = []
+	var shown: Array[float] = []
+	var longest := {"ribbon": [0.0, 0.0, false], "crops": [0.0, 0.0, false]}  # Its time, that of its frame, notice.
+	var taken := -1
+	var after := 0
+	controller.synchronous_preparation = false
+	for part in Parts.spent: Parts.spent[part] = 0
+	var previous := Time.get_ticks_usec()
+	controller.set_mode(2, id)
+	while after < 120:
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now - previous) / 1000.0
+		previous = now
+		var notice: bool = controller.preparing or controller._notice.visible
+		times.append(ms)
+		if notice: covered.append(ms)
+		else: shown.append(ms)
+		if not controller.preparing: after += 1
+		for part in longest:
+			var spent: float = Parts.spent[part] / 1000.0
+			if spent > longest[part][0]: longest[part] = [snappedf(spent, 0.01), snappedf(ms, 0.1), notice]
+			Parts.spent[part] = 0
+		if taken < 0 and variant in ["on", "kept"] and controller.mode == 2 and _view._drive_crops.done(): taken = times.size()
+	controller.synchronous_preparation = true
+	var line := {"mode": "return_%s_%s_%d" % [kind, variant, repeat], "samples_to": count, "lying_before": lying, "pressed": _view.field_crops.pressed_count(), "first_ms": snappedf(times[0], 0.1), "covered_frames": covered.size(), "covered_max_ms": snappedf(covered.max(), 0.1) if not covered.is_empty() else 0.0, "shown_max_ms": snappedf(shown.max(), 0.1), "shown_first_ten_ms": shown.slice(0, 10).map(func(ms): return snappedf(ms, 0.1)), "later_max_ms": snappedf(shown.slice(1).max(), 0.1), "crops_done_frame": taken, "map_max_ms": [snappedf(_kept_longest.ribbon, 0.01), snappedf(_kept_longest.crops, 0.01)], "ribbon": longest.ribbon, "crops": longest.crops}
+	return _report("return_" + kind, "chase", variant, repeat, times, line, {"draw_calls_mean": 0, "primitives_mean": 0})

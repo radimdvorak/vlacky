@@ -527,6 +527,9 @@ func _run_inner() -> Dictionary:
 				if repeat == 1: trunk_order.reverse()
 				var views := [["near", 1, "train", "near"], ["wide", 1, "train", "static"], ["cab", 2, "train", ""], ["driver", 2, "car", ""]]
 				if scenery_cost_kind == "shore": views = [["lake", 1, "train", ""], ["cab", 2, "train", ""]]
+				if scenery_cost_kind.begins_with("field_") or scenery_cost_kind == "field":
+					views = [["near", 1, "train", "near"], ["cab", 2, "train", ""], ["driver", 2, "car", ""]]
+				if scenery_cost_kind == "field_press": views = [["driver", 2, "car", ""]]
 				for entry in views:
 					for variant in trunk_order:
 						var trunk_settings := {"variant": variant, "repeat": repeat + 1, "diagnostic": true, "shadows": true}
@@ -534,6 +537,7 @@ func _run_inner() -> Dictionary:
 							trunk_settings.focus = Vector2(640, 680)
 							trunk_settings.distance = 13.0
 						if entry[3] != "": trunk_settings.motion = entry[3]
+						if scenery_cost_kind == "field_winter": trunk_settings.season = "winter"
 						cases.append(["rc_%s_%s_%d" % [entry[0], variant, repeat + 1], entry[1], entry[2], "", trunk_settings])
 			variants = []
 		if lod_cost_cases:
@@ -1315,6 +1319,7 @@ func _run_inner() -> Dictionary:
 			# Real engine render times for the recorder rows; a renderer that
 			# cannot measure GPU time reports -1, which is recorded as-is.
 			RenderingServer.viewport_set_measure_render_time(experiment.viewport_3d.get_viewport_rid(), true)
+		var press_crops := false
 		var hidden_nodes := 0
 		if railside_cases or railside_zoom_cases:
 			Railside.style = {"s0": 0, "sB": 2, "sBL": 3}[config.variant]
@@ -1383,12 +1388,21 @@ func _run_inner() -> Dictionary:
 			experiment.controller.render_factor = Experiment.ViewMode.android_factor(adapter) if OS.get_name() == "Android" else 1.0
 			experiment.controller._refresh_factor()
 			if trunk_cost_cases:
-				var style_number := int(config.variant.get_slice("_", 1))
+				# `field_heavy` and its relatives end with the style number as well.
+				var style_number := int(config.variant.get_slice("_", config.variant.get_slice_count("_") - 1))
 				var previous_shore_style: int = experiment.view.options.lake_style
 				match scenery_cost_kind:
 					"trunk": experiment.view.options.trunk_style = style_number
 					"meadow": experiment.view.options.meadow_style = style_number
 					"shore": experiment.view.options.lake_style = style_number
+					"field": experiment.view.options.field_style = style_number
+					"field_heavy", "field_winter":
+						experiment.view.options.field_style = style_number
+						_only_fields(world)
+					"field_press":
+						# Here the number says whether crops are pressed, not their style.
+						_only_fields(world)
+						press_crops = style_number == 1
 					"fieldroad":
 						experiment.view.options.field_style = style_number
 						experiment.view.options.road_style = style_number
@@ -1471,6 +1485,12 @@ func _run_inner() -> Dictionary:
 		if stream_boat_cases:
 			stream_boat_distances.resize(world._boats.size())
 			stream_boat_distances.fill(0.0)
+		var press_from := Vector2.INF
+		var press_ms := 0.0
+		var press_longest := 0.0
+		if press_crops:
+			# A long track laid 150 to 215 s ago, so that part of it rises all the time.
+			for k in 260: experiment.view.field_crops.press(Vector2(200 + k * 6, 500), Vector2(206 + k * 6, 500), 9.5, 150.0 + k * 0.25)
 		var i := 0
 		while (i < warmup + frames if clock == "fixed" else measured_from == 0 or Time.get_ticks_usec() - measured_from < case_seconds * 1000000):
 			var boat_before: Vector2 = live_boat.position if live_boat != null else Vector2.ZERO
@@ -1478,6 +1498,18 @@ func _run_inner() -> Dictionary:
 			await get_tree().process_frame
 			var elapsed := (Time.get_ticks_usec() - started) / 1000000.0
 			if model_runtime != null: model_runtime.update()
+			if press_crops:
+				# A wheel track beside the followed car, as fast as the car drives.
+				var driven = experiment.controller.current_vehicle()
+				if driven != null:
+					var press_to: Vector2 = driven.transform * Vector2(40.0, 70.0)
+					var press_started := Time.get_ticks_usec()
+					if press_from != Vector2.INF: experiment.view.field_crops.press(press_from, press_to, 9.5)
+					var one := (Time.get_ticks_usec() - press_started) / 1000.0
+					if measured_from > 0:
+						press_ms += one
+						press_longest = maxf(press_longest, one)
+					press_from = press_to
 			var measuring: bool = i >= warmup if clock == "fixed" else measured_from > 0
 			if measuring and config.get("freeze_lod", false) and not lod_frozen:
 				experiment.view.model_lod.next_update = Time.get_ticks_msec() + 60000
@@ -1858,6 +1890,10 @@ func _run_inner() -> Dictionary:
 			var lod = experiment.view.model_lod
 			print("BENCH_3D_PREP ", JSON.stringify({"mode": case[0], "spawn_ms": snappedf(spawn_ms, 0.1), "spawn_worst_ms": snappedf(_spawn_worst_ms, 0.1), "build_ms": snappedf(experiment.view.last_build_ms, 0.1), "warmup_max_ms": snappedf(warmup_max_ms, 0.1), "shapes": lod.shapes_built, "variants": lod.variants_built, "shape_ms": snappedf(lod.shape_ms, 0.1), "variant_ms": snappedf(lod.variant_ms, 0.1), "static_mem": OS.get_static_memory_usage(), "video_mem": Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)}))
 		if not cpu_report.is_empty(): result["cpu"] = cpu_report
+		if scenery_cost_kind.begins_with("field"):
+			var line := {"mode": case[0], "over": hitch_stats, "max_ms": snappedf(times[-1], 0.1), "p50_ms": snappedf(times[times.size() / 2], 0.01), "build_ms": snappedf(experiment.view.last_build_ms, 0.1), "terrain_ms": snappedf(experiment.view.build_phases.get("scenery_terrain", 0.0), 0.1)}
+			if press_crops: line.merge({"press_mean_ms": snappedf(press_ms / times.size(), 0.001), "press_max_ms": snappedf(press_longest, 0.01), "pressed": experiment.view.field_crops.pressed_count(), "rising": experiment.view.field_crops.rising_count()})
+			print("BENCH_FIELD ", JSON.stringify(line))
 		if painted_cases:
 			result.mask_tiles = experiment.view.ground_shadows.nodes.size() if experiment.view.painted_shadows else 0
 			result.lod_levels = experiment.view.model_lod.levels if experiment.view.model_lod_enabled else []
@@ -4430,3 +4466,12 @@ static func _occupy_all_houses(world) -> Dictionary:
 	world.world_state.notify_edited()
 	return {"houses": world._features.filter(func(feature): return feature.is_house()).size(),
 		"occupied_houses": world._features.filter(func(feature): return feature.is_house() and feature.resident() != null).size()}
+
+
+## Everything but forest becomes a field: roads and rails then run through crops.
+static func _only_fields(world) -> void:
+	for x in 52:
+		for y in 36:
+			var cell := Vector2i(x, y)
+			if world.world_state.landscape_cells.get(cell, "") != "forest": world.world_state.landscape_cells[cell] = "field"
+	world._landscape.invalidate_clearance()

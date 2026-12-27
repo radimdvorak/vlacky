@@ -18,15 +18,15 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
 		_assist_only = arg.trim_prefix("--assist-only").trim_prefix("=")
-	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_sounds]
+	if "--feel-only" in OS.get_cmdline_user_args(): scenarios = [_driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _driving_sounds, _field_sounds]
 	if "--junctions-only" in OS.get_cmdline_user_args(): scenarios = [_short_junction_gridlock, _junction_yield_recovery, _junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights, _traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes]
 	if "--fastpath-only" in OS.get_cmdline_user_args(): scenarios = [_free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup]
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
@@ -5846,6 +5846,7 @@ func _protected_tree_parity() -> void:
 	renderer.model_lod_enabled = true
 	root.add_child(renderer)
 	renderer.model_lod.configure(renderer)
+	renderer.field_crops.begin(renderer)
 	await renderer.scenery.build(renderer, state)
 	var baseline := {"trunk": [91, 856505459], "cone": [108, 3451213267], "crown": [55, 3777349680], "shrub": [10, 1522788436]}
 	var grid := Obstacles.new()
@@ -9727,6 +9728,320 @@ func _signals_on_their_level() -> void:
 	drive.signals._look_around(drive)
 	_check(drive.signals._places.is_empty(), "Going up looks around again at once")
 	_world.request_free_drive_stop()
+
+
+## The joined pieces of the track, by ground, and the places they pass.
+func _track_pieces(tracks) -> Array:
+	var pieces: Array = []
+	for serial in range(tracks.first, tracks.next):
+		if tracks.joined(serial): pieces.append([tracks.ground(serial), tracks.at[(serial - 1) % tracks.CAPACITY], tracks.at[serial % tracks.CAPACITY]])
+	return pieces
+
+
+## What a driven vehicle leaves on the ground: where it starts, ends and breaks, and what
+## later goes with the world around it.
+func _driving_tracks() -> void:
+	var road := PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])
+	var rough := PackedVector2Array([Vector2(100, 1300), Vector2(1900, 1300)])
+	var car := await _assist_world([road, rough])
+	_world.request_free_drive_assist(false)
+	_world._roads.set_forest([rough])
+	var field := Rect2(816, 672, 288, 288)
+	for x in range(17, 23):
+		for y in range(14, 20): _world._landscape.cells[Vector2i(x, y)] = "field"
+	var drive = _world._free_drive
+	var tracks = _world._drive_tracks
+	var steps: int = _world._history.size()
+	var written := str(preload("res://scripts/world_store.gd").capture(_world)).length()
+	_fd_steps(drive, 60)
+	_check(tracks.is_empty(), "A standing vehicle leaves nothing")
+	# From the meadow over the asphalt and through the field onto the forest road.
+	_place_driven(drive, Vector2(960, 200), PI * 0.5)
+	drive.gas_held = true
+	for i in 1500:
+		drive.step(1.0 / 60.0)
+		if car.position.y > 1300.0: break
+	var pieces := _track_pieces(tracks)
+	var asphalt := pieces.filter(func(piece): return absf(piece[2].y - 400.0) < 11.0 or absf(piece[1].y - 400.0) < 11.0)
+	var forest := pieces.filter(func(piece): return piece[2].y > 1291.0)
+	var pressed := pieces.filter(func(piece): return piece[0] == tracks.FIELD)
+	_check(car.position.y > 1290.0 and asphalt.is_empty() and forest.is_empty(), "No tracks on asphalt or on a forest road (%d, %d, to %v)" % [asphalt.size(), forest.size(), car.position])
+	_check(pressed.all(func(piece): return field.grow(3.0).has_point(piece[1]) and field.grow(3.0).has_point(piece[2])) and absf(pressed[0][1].y - field.position.y) < 3.0 and absf(pressed[-1][2].y - field.end.y) < 3.0,
+		"A path is pressed across the whole field and nowhere else (%v to %v)" % [pressed[0][1], pressed[-1][2]])
+	var gaps := 0
+	for i in range(1, pieces.size()): gaps += int(pieces[i][1] != pieces[i - 1][2])
+	_check(gaps == 1 and pieces.all(func(piece): return piece[1].distance_to(piece[2]) <= tracks.SPACING + 3.0), "The line breaks only at the road, in short pieces (%d)" % gaps)
+	# A jump, backing up and the end of the drive end a line.
+	var before: int = pieces.size()
+	_place_driven(drive, Vector2(300, 700), 0.0)
+	_fd_steps(drive, 60)
+	drive.recover_car(car)
+	var jumped := _track_pieces(tracks).slice(before)
+	_check(not jumped.is_empty() and jumped.all(func(piece): return piece[1].x >= 300.0 and piece[1].distance_to(piece[2]) < 15.0), "A vehicle put elsewhere draws no line there")
+	drive.gas_held = false
+	drive.brake_held = true
+	_fd_steps(drive, 60)
+	drive.brake_held = false
+	_fd_steps(drive, 5)
+	drive.reverse_held = true
+	before = tracks.next
+	_fd_steps(drive, 300)
+	var straight := true
+	for serial in range(before + 1, tracks.next):
+		var slot: int = serial % tracks.CAPACITY
+		if tracks.joined(serial): straight = straight and (tracks.at[slot] - tracks.at[slot - 1]).rotated(PI * 0.5).dot(tracks.across[slot]) > 0.0
+	_check(drive.drive_speed < 0.0 and tracks.next > before + 2 and straight, "Backing up draws on, with its sides the right way round (%.1f, %d, %s)" % [drive.drive_speed, tracks.next - before, straight])
+	drive.reverse_held = false
+	var kept: int = tracks.next
+	_world.request_free_drive_stop()
+	_check(tracks.first == 0 and tracks.next >= kept and not tracks._down, "The tracks stay when the drive ends")
+	_world.request_free_drive_start(car.get_instance_id())
+	_check(tracks.first == 0 and tracks.next >= kept, "And when the next one begins")
+	# Never saved, never a step of the history.
+	var saved := str(preload("res://scripts/world_store.gd").capture(_world)) + str(preload("res://scripts/history_state.gd").capture(_world))
+	_check(not saved.contains("track_marks") and not saved.contains("drive_tracks") and absi(str(preload("res://scripts/world_store.gd").capture(_world)).length() - written) < 400 and _world._history.size() == steps, "Tracks are neither saved nor undone")
+	# Built over, or on other ground: those parts go, the rest stays.
+	tracks.clear()
+	_world.request_free_drive_start(car.get_instance_id())
+	_place_driven(drive, Vector2(300, 700), 0.0)
+	drive.gas_held = true
+	for i in 900:
+		drive.step(1.0 / 60.0)
+		if car.position.x > 1300.0: break
+	_world.request_free_drive_stop()
+	var settle := func():
+		for i in 40: tracks.step(0.0, _world._season, _world.world_state.generation)
+	settle.call()
+	var all: int = _track_pieces(tracks).size()
+	_world.world_state.notify_edited()
+	_check(tracks._check == -1, "An edit that builds nothing looks at no track")
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	_check(all > 60 and _track_pieces(tracks).size() == all and tracks.cuts == 0, "An edit elsewhere takes no track away (%d)" % all)
+	_world._roads.replace([road, rough, PackedVector2Array([Vector2(500, 420), Vector2(500, 1280)])])
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	var left := _track_pieces(tracks)
+	_check(left.size() < all and tracks.cuts == 1 and left.all(func(piece): return absf(piece[1].x - 500.0) > 9.0 and absf(piece[2].x - 500.0) > 9.0) and left.any(func(piece): return piece[1].x < 480.0) and left.any(func(piece): return piece[1].x > 520.0), "A road built over a track takes that part of it")
+	# A footpath beside the track covers a side of it: the track stays, below the path.
+	_world._walkways.replace([PackedVector2Array([Vector2(860, 700 + _world._walkways.WIDTH * 0.5 + 4.0), Vector2(1060, 700 + _world._walkways.WIDTH * 0.5 + 4.0)])])
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	_check(_world._walkways.near_walkway(Vector2(960, 700), tracks.PATH_HALF[0]) and _track_pieces(tracks) == left and _world._drive_tracks_2d.z_index + 1 < _world._walkways.z_index and _world._drive_tracks_2d.z_index + 1 < _world._streams.z_index and _world._drive_tracks_2d.z_index + 1 < _world._roads.z_index, "A footpath that covers one side of a track lies above it")
+	_world._walkways.replace([])
+	_world._streams.lakes.append(PackedVector2Array([Vector2(640, 640), Vector2(740, 640), Vector2(740, 760), Vector2(640, 760)]))
+	_world._streams.replace(_world._streams.paths)
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	_check(tracks.cuts == 2 and _track_pieces(tracks).all(func(piece): return piece[1].x < 640.0 or piece[1].x > 740.0), "So does water")
+	_world._landscape.cells.erase(Vector2i(18, 14))
+	_world._landscape.cells[Vector2i(24, 14)] = "forest"
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	_check(_track_pieces(tracks).all(func(piece): return (piece[2].x < 864.0 or piece[2].x > 912.0) and (piece[2].x < 1152.0 or piece[2].x > 1200.0)), "So does other ground painted over it")
+	# A pool widens a stream over a track that lay clear of it.
+	_world._streams.lakes.clear()
+	_world._roads.replace([road, rough])
+	_world._streams.replace([PackedVector2Array([Vector2(200, 745), Vector2(1400, 745)])])
+	tracks.clear()
+	for i in 80: tracks.drive(Vector2(540 + i * 6.0, 700), Vector2.RIGHT, tracks.MEADOW, false)
+	tracks.lift()
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	all = _track_pieces(tracks).size()
+	_world._streams.pools = [Vector2(780, 745)]
+	_world.invalidate_free_drive_obstacles()
+	settle.call()
+	left = _track_pieces(tracks)
+	_check(all == tracks.next - tracks.first - 1 and _world._streams.pond_banks().size() == 1 and left.size() < all and left.all(func(piece): return absf(piece[2].x - 780.0) > 15.0) and left.any(func(piece): return piece[2].x < 700.0), "So does a pool of a stream beside it (%d of %d left)" % [left.size(), all])
+	_world._streams.pools = []
+	_world._streams.replace([])
+
+
+## Tracks age only in play, fade, keep to their cap and go with their season and world.
+func _driving_tracks_lifetime() -> void:
+	await _fresh()
+	var tracks = _world._drive_tracks
+	var generation: int = _world.world_state.generation
+	var draw := func(count: int):
+		for i in count: tracks.drive(Vector2(4000 + (i % 4000) * 6.0, 4000 + (i / 4000) * 400.0), Vector2.RIGHT, tracks.MEADOW, false)
+	tracks.step(5.0, "summer", generation)
+	_check(tracks.is_empty() and tracks.at.is_empty(), "Without a track nothing is allocated")
+	draw.call(100)
+	tracks.lift()
+	var count: int = tracks.next
+	var begun: float = tracks.clock
+	tracks.step(tracks.HOLD_SECONDS, "summer", generation)
+	var texture = preload("res://scripts/drive_track_art.gd")
+	var column := func(): return roundi(tracks.freshness(tracks.first) * (texture.AGES - 1))
+	_check(tracks.first == 0 and count > 40 and texture.strength(column.call()) > 0.95, "A track stays as it is for three minutes")
+	for i in 100: tracks.step(0.0, "summer", generation)
+	_check(tracks.clock == begun + tracks.HOLD_SECONDS, "A pause stops its ageing")
+	var last := 1.1
+	var gentle := true
+	for i in 38:
+		tracks.step(1.0, "summer", generation)
+		var now: float = texture.strength(column.call())
+		gentle = gentle and now <= last and (i == 0 or last - now < 0.08)
+		last = now
+	_check(gentle and last < 0.05 and not tracks.is_empty(), "Then it fades in small steps (%.2f)" % last)
+	tracks.step(3.0, "summer", generation)
+	_check(tracks.is_empty(), "And it is gone")
+	draw.call(6000)
+	_check(tracks.next - tracks.first == tracks.CAPACITY and tracks.at.size() == tracks.CAPACITY and not tracks.joined(tracks.first) and tracks.joined(tracks.first + 1), "At the cap the oldest go first")
+	tracks.step(0.1, "winter", generation)
+	_check(tracks.is_empty(), "Another season takes the tracks away")
+	tracks.lift()
+	draw.call(50)
+	tracks.step(0.1, "winter", generation + 1)
+	_check(tracks.is_empty(), "So does another world")
+	# The same through the game: its pause, its season and a new world.
+	_world._process(0.0)
+	tracks.lift()
+	draw.call(50)
+	_world.set_simulation_paused(true)
+	_world._process(0.1)
+	var held: float = tracks.clock
+	_world.set_simulation_paused(false)
+	_world._process(0.05)
+	_check(not tracks.is_empty() and tracks.clock > held and _world._drive_tracks_2d.paints > 0 and not _world._drive_tracks_2d._parts.is_empty(), "The game ages and draws them, but not in a pause")
+	var paints: int = _world._drive_tracks_2d.paints
+	for i in 20: _world._process(0.01)
+	_check(_world._drive_tracks_2d.paints == paints, "Unchanged tracks are not painted again on the map")
+	_world._set_season("autumn" if _world._season != "autumn" else "spring")
+	_world._process(0.01)
+	_check(tracks.is_empty() and _world._drive_tracks_2d._parts.is_empty(), "A season change clears the map")
+	tracks.lift()
+	draw.call(50)
+	_world._reset_world()
+	_world._process(0.01)
+	_check(tracks.is_empty(), "A new world begins without tracks")
+	tracks.lift()
+	draw.call(50)
+	_world._undo_last_track()
+	_check(tracks.is_empty(), "And so does the old one brought back by Undo")
+
+
+## Zvuky jízdy and Zvuky okolí in a field: the rustle takes the place of the grass, and
+## without it the field is no louder than before.
+func _field_sounds() -> void:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(1900, 400)])])
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	var drive = _world._free_drive
+	var sound = _world._free_drive_audio
+	for x in range(0, 60):
+		for y in range(12, 24): _world._landscape.cells[Vector2i(x, y)] = "field"
+	sound.update(drive, 1.0 / 60.0, true)
+	sound._collect(true)
+	_check(sound._streams.has(&"rustle") and sound.rustle.bus == &"Ambient", "The rustle is made with the other sounds, for the Ambient bus")
+	var run := func(steps: int, vehicle: bool, ambient: bool) -> Array:
+		_place_driven(drive, Vector2(200, 800), 0.0)
+		drive.gas_held = true
+		for i in steps:
+			drive.step(1.0 / 60.0)
+			sound.update(drive, 1.0 / 60.0, true, vehicle, ambient)
+		return [sound.engine.playing, sound.surface.playing, sound.rustle.playing]
+	for combination in [[true, true, [true, false, true]], [true, false, [true, true, false]], [false, true, [false, false, true]], [false, false, [false, false, false]]]:
+		sound.silence()
+		var heard: Array = run.call(180, combination[0], combination[1])
+		_check(car.surface_kind == &"field" and heard == combination[2], "In a field with Zvuky jízdy %s and Zvuky okolí %s: engine, grass, rustle %s" % [combination[0], combination[1], heard])
+	sound.silence()
+	run.call(180, true, false)
+	var grass: float = sound.surface.volume_db
+	_check(grass <= sound.SURFACE_DB[&"grass"] + 0.01 and sound._voice == &"grass", "Without the rustle a field sounds like the meadow (%.1f dB)" % grass)
+	sound.silence()
+	var levels: Array = []
+	_place_driven(drive, Vector2(200, 800), 0.0)
+	for i in 180:
+		drive.step(1.0 / 60.0)
+		sound.update(drive, 1.0 / 60.0, true)
+		levels.append(sound.rustle.volume_db if sound.rustle.playing else sound.SILENT_DB)
+	var steepest := 0.0
+	for i in range(1, levels.size()): steepest = maxf(steepest, db_to_linear(levels[i]) - db_to_linear(levels[i - 1]))
+	_check(steepest < db_to_linear(sound.RUSTLE_DB) * 0.1 and levels.max() <= sound.RUSTLE_DB and levels.max() < grass and levels[30] < levels[90], "The rustle swells slowly and stays below the grass (%.4f a step, %.1f dB)" % [steepest, levels.max()])
+	# From the meadow into the field at full speed and back: they change places evenly loud.
+	var power := func() -> float:
+		var sum := 0.0
+		for player in [sound.surface, sound.rustle]:
+			if player.playing: sum += pow(db_to_linear(player.volume_db), 2.0)
+		return sum
+	run.call(180, true, true)
+	var inside: float = power.call()
+	for x in range(0, 60):
+		for y in range(12, 24): _world._landscape.cells.erase(Vector2i(x, y))
+	var least := [INF]
+	var cross := func(steps: int):
+		for i in steps:
+			car.position = Vector2(400, 800)
+			drive.step(1.0 / 60.0)
+			sound.update(drive, 1.0 / 60.0, true)
+			least[0] = minf(least[0], power.call())
+	cross.call(120)
+	_check(car.surface_kind == &"meadow" and sound.surface.playing and not sound.rustle.playing, "Out of the field the grass is back")
+	for x in range(0, 60):
+		for y in range(12, 24): _world._landscape.cells[Vector2i(x, y)] = "field"
+	# Until the rustle is made, the grass goes on.
+	var made: AudioStream = sound._streams[&"rustle"]
+	sound._streams.erase(&"rustle")
+	sound._task = 0
+	for i in 60:
+		drive.step(1.0 / 60.0)
+		sound._step_rustle(drive, 1.0 / 60.0, true)
+		sound._step_surface(drive, 1.0 / 60.0)
+	_check(car.surface_kind == &"field" and sound.surface.playing and sound._field == 0.0, "Without a finished rustle the grass sounds on")
+	sound._task = -1
+	sound._streams[&"rustle"] = made
+	cross.call(120)
+	_check(sound.rustle.playing and not sound.surface.playing and sound._field == 1.0, "Then the rustle takes over")
+	_check(inside > 0.0 and least[0] >= inside * 0.8, "On the way in and out the ground is never quieter than in the field (%.2f)" % (least[0] / inside))
+	drive.gas_held = false
+	drive.brake_held = true
+	for i in 180:
+		drive.step(1.0 / 60.0)
+		sound.update(drive, 1.0 / 60.0, true)
+	drive.brake_held = false
+	_check(drive.drive_speed == 0.0 and not sound.rustle.playing, "A standing vehicle rustles no more")
+	run.call(120, true, true)
+	sound.update(drive, 1.0 / 60.0, false)
+	_check(not sound.rustle.playing and not sound.engine.playing, "A pause silences the field at once")
+	run.call(120, true, true)
+	var bus := AudioServer.get_bus_index(&"SFX")
+	var level := AudioServer.get_bus_volume_db(bus)
+	AudioServer.set_bus_volume_db(bus, -80.0)
+	sound.update(drive, 1.0 / 60.0, true)
+	_check(not sound.rustle.playing, "Herní zvuky at nothing silence the rustle too")
+	AudioServer.set_bus_volume_db(bus, level - 6.0)
+	run.call(400, true, true)
+	_check(sound.rustle.playing and sound.rustle.volume_db <= sound.RUSTLE_DB - 5.0, "A lower Herní zvuky lowers it")
+	AudioServer.set_bus_volume_db(bus, level)
+	# The switches of the panel act at once, while driving.
+	run.call(120, true, true)
+	_world._open_audio_settings()
+	var before: float = power.call()
+	_world._audio_panel.press("ambient_sounds_toggle")
+	_check(not sound.rustle.playing and sound.engine.playing and not _world._audio.values.ambient_sounds_enabled and _world._audio.values.drive_sounds_enabled, "Zvuky okolí off ends the rustle at once and leaves the engine")
+	least[0] = INF
+	for i in 60:
+		_world._process(1.0 / 60.0)
+		least[0] = minf(least[0], power.call())
+	_check(sound.surface.playing and before > 0.0 and least[0] >= before * 0.8, "The grass takes its place without a dip (%.2f)" % (least[0] / before))
+	_world._audio_panel.press("ambient_sounds_toggle")
+	for i in 60: _world._process(1.0 / 60.0)
+	_world._audio_panel.press("drive_sounds_toggle")
+	_check(sound.rustle.playing and not sound.engine.playing and not sound.surface.playing, "Zvuky jízdy off leaves the rustle alone")
+	_world._audio_panel.press("drive_sounds_toggle")
+	_world._audio_panel.close()
+	# Snow muffles a field.
+	_world._set_season("winter")
+	_world.request_free_drive_start(car.get_instance_id())
+	var winter: Array = run.call(180, true, true)
+	_check(car.surface_kind == &"snow" and winter == [true, true, false] and sound._voice == &"snow", "A field in winter sounds of snow")
+	var stream: AudioStreamWAV = sound.make(&"rustle")
+	_check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.data.size() < 65536, "The rustle loop is short")
+	_world.request_free_drive_stop()
+	_check(not sound.rustle.playing, "Leaving the vehicle ends the rustle")
+	_world.set_process(true)
 
 
 func _driving_sounds() -> void:

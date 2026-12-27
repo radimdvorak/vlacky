@@ -14,6 +14,7 @@ const SnowmanModels := preload("res://scripts/view3d/snowman_models.gd")
 const Railside := preload("res://scripts/railside.gd")
 const RailsideBuilder := preload("res://scripts/railside_builder.gd")
 const RenderOptions := preload("res://scripts/view3d/render_options.gd")
+const FieldCrops := preload("res://scripts/view3d/field_crops.gd")
 ## Procedural scenery from detached WorldState data; no simulation access.
 const TreeLayout := preload("res://scripts/tree_layout.gd")
 const CELL := TreeLayout.CELL
@@ -67,6 +68,9 @@ var railside_cache_clears := 0
 var _sink: Dictionary = {}
 var _capturing := false
 var _capture_counts: Array = []
+## Crop blocks (`FieldCrops.layout`) of the region being captured and of the whole build.
+var _sink_crops: Array = []
+var _crop_blocks: Array = []
 ## Regions of the last build that were taken from / had to be built for the cache.
 var cache_hits := 0
 var cache_misses := 0
@@ -137,6 +141,7 @@ func build(renderer, data) -> void:
 	water_count = 0
 	hlod_far_parts_ms = 0.0
 	_batches.clear()
+	_crop_blocks.clear()
 	_meshes.clear()
 	_depot_doors.clear()
 	_playground_swings.clear()
@@ -212,6 +217,8 @@ func _terrain() -> void:
 			await view.yield_if_due()
 			continue
 		_begin_capture()
+		# The new crops of this chunk, by block: [cell, open].
+		var crop_cells: Dictionary = {}
 		var visited := 0
 		for cell in groups[chunk]:
 			visited += 1
@@ -223,7 +230,11 @@ func _terrain() -> void:
 			var look := TreeLayout.cell_look(cell)
 			var tile_color := _vary(forest if kind == "forest" else field, look, 0.012, 0.04, 0.05)
 			var opts: RenderOptions = _opts
-			if kind == "field" and opts.field_style > 0:
+			if kind == "field" and FieldCrops.supports(opts.field_style):
+				# Its top (-0.005) lies above the four levels of the meadow washes, which would
+				# show through the crops, and under the shadow blobs and contact patches.
+				_add("fieldtile", chunk, Transform3D(tile, view.point(center, -0.009)), FieldCrops.ground(geometry.season, tile_color, field))
+			elif kind == "field" and opts.field_style > 0:
 				# The furrow shades only darken the tile; this brings the average back.
 				_add("fieldtile", chunk, Transform3D(tile, view.point(center, -0.014)), Color(minf(tile_color.r * 1.05, 1.0), minf(tile_color.g * 1.05, 1.0), minf(tile_color.b * 1.05, 1.0)))
 			else:
@@ -250,6 +261,11 @@ func _terrain() -> void:
 					tree_count += 1
 			else:
 				_field_border(chunk, cell, look)
+				if FieldCrops.supports(opts.field_style):
+					var block := Vector2i(floori(cell.x / float(FieldCrops.BLOCK_CELLS)), floori(cell.y / float(FieldCrops.BLOCK_CELLS)))
+					if not crop_cells.has(block): crop_cells[block] = []
+					crop_cells[block].append([cell, open])
+					continue
 				for row in 6:
 					var row_color := _vary(crop_color, look, 0.01, 0.05, 0.06)
 					for part in 3:
@@ -259,6 +275,9 @@ func _terrain() -> void:
 							_add("crop", chunk, Transform3D(crop, view.point(at, 0.025)), row_color)
 						else:
 							_crop_part(chunk, cell, row, part, at, row_color, crop, winter)
+		for block in crop_cells:
+			_sink_crops.append(FieldCrops.layout(crop_cells[block], geometry.season, clear_at))
+			await view.yield_if_due()
 		_store_capture(key)
 	chunk_count = groups.size()
 
@@ -319,11 +338,12 @@ static func _ground_tile_mesh() -> ArrayMesh:
 ## replaces): the top is cut into six furrow stripes that follow the crop rows, lighter in the
 ## middle of a row and darker between rows, with colours that multiply the tile's own colour.
 ## Soil stripes from vertex colours; no texture and no extra pass.
-static func _field_tile_mesh() -> ArrayMesh:
+## `row` is the distance of the crop rows and `first` the place of the first one, in map units.
+static func _field_tile_mesh(row := 7.0, first := -18.0) -> ArrayMesh:
 	var xs: Array = [-0.5]
 	for k in 6:
-		var centre := (-18.0 + 7.0 * k) / 48.0
-		xs.append(centre - 3.5 / 48.0)
+		var centre := (first + row * k) / 48.0
+		xs.append(centre - row * 0.5 / 48.0)
 		xs.append(centre)
 	xs.append(0.5)
 	var vertices := PackedVector3Array()
@@ -341,7 +361,7 @@ static func _field_tile_mesh() -> ArrayMesh:
 	for i in xs.size() - 1:
 		var b := i * 2
 		# Godot front faces run clockwise seen from above, where this cross product points down.
-		indices.append_array([b, b + 2, b + 1, b + 1, b + 2, b + 3])
+		if xs[i + 1] - xs[i] > 0.0001: indices.append_array([b, b + 2, b + 1, b + 1, b + 2, b + 3])
 	# Sides, in one colour.
 	var corners := [Vector3(-0.5, 0.5, -0.5), Vector3(0.5, 0.5, -0.5), Vector3(0.5, 0.5, 0.5), Vector3(-0.5, 0.5, 0.5)]
 	for k in 4:
@@ -800,13 +820,14 @@ func _bloom(block: Vector2i, at: Vector2, color: Color, rng: RandomNumberGenerat
 	_add("tuft", block, Transform3D(Basis.IDENTITY.scaled(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
 	_add("bloom", block, Transform3D(Basis.IDENTITY.scaled(Vector3(size, size * 0.6, size)), base + Vector3(0, stem, 0)), color)
 
-## Key of everything a region's output depends on: season and view flags, the
+## Key of everything a region's output depends on: its own place (poses are absolute,
+## so two alike regions must not share an entry), season and view flags, the
 ## given extra data (its landscape cells), and every obstacle (rail, road, stream,
 ## station or house area, lake) within reach of it.
 func _region_key(tag: String, rect: Rect2, extra) -> int:
 	var reach := rect.grow(CELL)
 	var opts: RenderOptions = _opts
-	var parts: Array = [tag, geometry.season, view.fake_shadows, view.painted_shadows, view.distance_details, opts.trunk_style, opts.meadow_style, opts.field_style, opts.grove_chunk_cells, opts.far_thin, opts.inner_neighbors, _hlod_trees(), opts.hlod_drop, opts.hlod_neighbors, extra]
+	var parts: Array = [tag, rect, geometry.season, view.fake_shadows, view.painted_shadows, view.distance_details, opts.trunk_style, opts.meadow_style, opts.field_style, opts.grove_chunk_cells, opts.far_thin, opts.inner_neighbors, _hlod_trees(), opts.hlod_drop, opts.hlod_neighbors, extra]
 	_tree_layout.append_clearance_signature(parts, reach)
 	return hash(parts)
 
@@ -843,6 +864,7 @@ func _use_cached(key: int) -> bool:
 
 func _begin_capture() -> void:
 	_sink = {}
+	_sink_crops = []
 	_capture_counts = _counts()
 	_capturing = true
 
@@ -852,12 +874,13 @@ func _store_capture(key: int) -> void:
 	var after := _counts()
 	var delta: Array = []
 	for i in after.size(): delta.append(after[i] - _capture_counts[i])
-	var entry := {"batches": _sink, "counts": delta}
+	var entry := {"batches": _sink, "crops": _sink_crops, "counts": delta}
 	_chunk_cache[key] = entry
 	_sink = {}
 	_merge_entry(entry, false)
 
 func _merge_entry(entry: Dictionary, add_counts: bool) -> void:
+	_crop_blocks.append_array(entry.get("crops", []))
 	for kind in entry.batches:
 		if not _batches.has(kind): _batches[kind] = {}
 		for chunk in entry.batches[kind]:
@@ -915,6 +938,12 @@ func _flush() -> void:
 	var far_nodes := {}
 	var crown_groves := {}
 	var far_canopy: bool = view.model_lod_enabled and _opts.hlod_distance > 0.0
+	for block in _crop_blocks:
+		var crops: MultiMeshInstance3D = view.field_crops.add_block(block)
+		if crops == null: continue
+		if view.distance_details: _limit_crops(crops)
+		view.static_root.add_child(crops)
+		await view.yield_if_due()
 	for kind in _batches:
 		for chunk in _batches[kind]:
 			_batches[kind][chunk]["chunk"] = chunk
@@ -985,7 +1014,8 @@ func _mesh(kind: String) -> Mesh:
 		return _meshes["groundtile"]
 	if kind == "fieldtile":
 		if not _meshes.has("fieldtile"):
-			var field_mesh := _field_tile_mesh()
+			# The rows of the new crops fill the cell, so furrows run on across cells.
+			var field_mesh := _field_tile_mesh(FieldCrops.ROW_WIDTH, (FieldCrops.ROW_WIDTH - CELL) * 0.5) if FieldCrops.supports(_opts.field_style) else _field_tile_mesh()
 			field_mesh.surface_set_material(0, view.material(Color.WHITE, true, true))
 			_meshes["fieldtile"] = field_mesh
 		return _meshes["fieldtile"]
@@ -1240,17 +1270,7 @@ func _flush_batch(kind: String, batch: Dictionary) -> Variant:
 		node.visibility_range_end_margin = 3.0
 		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 		node.set_meta("distance_detail", true)
-	if view.distance_details and kind == "crop":
-		# Field crop strips are visible detail only near the camera; the
-		# field tile and its fence (slab) always draw. Winter crops are pale
-		# and low, so they cut earlier. The crop_detail marker keeps
-		# `set_detail_zoom` from collapsing this fixed range to the zoom's
-		# detail range.
-		node.visibility_range_end = 28.0 if geometry.season == "winter" else 42.0
-		node.visibility_range_end_margin = 4.0
-		node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
-		node.set_meta("distance_detail", true)
-		node.set_meta("crop_detail", true)
+	if view.distance_details and kind == "crop": _limit_crops(node)
 	# Flat ground tiles, low crops and contact patches cast no visible shadow.
 	# Weak GPUs: crowns shade the ground, so trunks and bushes need no shadow pass.
 	if view.painted_shadows and kind in ["crown", "cone", "trunk", "shrub", "ball"]:
@@ -1262,6 +1282,18 @@ func _flush_batch(kind: String, batch: Dictionary) -> Variant:
 	if kind in NO_SHADOW or (view.lite_casters and kind in LITE_NO_SHADOW): node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	view.static_root.add_child(node)
 	return node
+
+## Field crops are visible detail only near the camera; the field tile and its fence
+## (slab) always draw. Winter crops are pale and low, so they cut earlier. The
+## crop_detail marker keeps `set_detail_zoom` from collapsing this fixed range to the
+## zoom's detail range.
+func _limit_crops(node: MultiMeshInstance3D) -> void:
+	node.visibility_range_end = FieldCrops.WINTER_RANGE if geometry.season == "winter" else FieldCrops.RANGE
+	node.visibility_range_end_margin = 4.0
+	node.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
+	node.set_meta("distance_detail", true)
+	node.set_meta("crop_detail", true)
+
 
 func _water() -> void:
 	var streams: Array = geometry.streams.duplicate()
@@ -1390,7 +1422,7 @@ func _house(feature) -> void:
 	view.box(house, Vector3(width + 0.16, 0.03, 0.74), Vector3(0, 0.0, 0.26), view.Palette.ground(geometry.season).darkened(0.25))
 	if view.fake_shadows and not view.painted_shadows:
 		var origin: Vector2 = feature.transform.origin
-		_blob(Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0)), origin, width * 1.1, height, -0.0065, view.Palette.ground(geometry.season).darkened(0.32))
+		_blob(Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0)), origin, width * 1.1, height, -0.004, view.Palette.ground(geometry.season).darkened(0.32))
 	view.paint_walls(view.box(house, Vector3(width, height, 0.6), Vector3(0, height * 0.5, 0.26), wall))
 	var door: MeshInstance3D = view.box(house, Vector3(0.25, 0.55, 0.04), Vector3(0, 0.275, 0.58), Color("80644f"))
 	door.set_meta("detail_style", "wood")
@@ -1722,8 +1754,8 @@ func _fuel(feature) -> void:
 	var own_chunk := Vector2i(floori(origin.x / CELL / 16.0), floori(origin.y / CELL / 16.0))
 	if view.fake_shadows and not view.painted_shadows:
 		var dark: Color = view.Palette.ground(geometry.season).darkened(0.32)
-		_blob(own_chunk, feature.transform * (booth.position + booth.size * 0.5), booth.size.x * k * 1.1, 0.5, -0.0065, dark)
-		_blob(own_chunk, feature.transform * (canopy.position + canopy.size * 0.5), canopy.size.x * k, 0.55, -0.0065, dark)
+		_blob(own_chunk, feature.transform * (booth.position + booth.size * 0.5), booth.size.x * k * 1.1, 0.5, -0.004, dark)
+		_blob(own_chunk, feature.transform * (canopy.position + canopy.size * 0.5), canopy.size.x * k, 0.55, -0.004, dark)
 	if view.painted_shadows:
 		var points := PackedVector3Array()
 		for part in shell.get_children():

@@ -1,0 +1,4720 @@
+{
+ "device": "Galaxy Tab A7 (SM-T500)",
+ "date": "2026-12-27",
+ "product_code": "37488de1",
+ "variants": {
+  "on": "the game",
+  "nosample": "free_drive.tracks = null",
+  "off": "the view gets no tracks either",
+  "kept": "as on, the hidden 3D view follows on the map"
+ },
+ "parts": "[mean, P95, longest] ms per frame",
+ "runs": [
+  {
+   "folder": "%TEMP%/vlacky-tablet-3d-0ce0acd9eb87476d91a11d389a6bc267",
+   "commit": "b26e05531ed61a2d62ced4d09567a9579ed0abf0",
+   "profile": "drive_tracks regular",
+   "provenance": null,
+   "note": "Complete in the log (VIEW3D_DONE). The launcher refused to write results.json, because the discarded case was printed as well (37 lines for 36 cases); fixed in 957b2e96.",
+   "cases": [
+    {
+     "camera": "chase",
+     "car_distance_world": 2876.7,
+     "draw_calls_mean": 252.8,
+     "driven": 441.6,
+     "fixture": "regular",
+     "frames": 162,
+     "max_ms": 45.55,
+     "mean_ms": 31.07,
+     "measured_seconds": 5.03,
+     "mode": "discarded_chase_on_1",
+     "p50_ms": 30.72,
+     "p95_ms": 40.34,
+     "p99_ms": 43.95,
+     "primitives_mean": 263431,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "discarded",
+     "train_distance_world": 60.4,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       245,
+       119
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1923,
+       0.457,
+       0.797
+      ],
+      "drive_ms": [
+       0.0665,
+       0.233,
+       0.283
+      ],
+      "line_at": 366,
+      "mode": "discarded_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 49,
+       "over_40": 10,
+       "over_50": 0
+      },
+      "pressed": 873,
+      "ribbon_ms": [
+       0.1221,
+       0.55,
+       1.618
+      ],
+      "ribbon_writes": 74,
+      "rising": 0,
+      "samples_from": 220,
+      "samples_new": 37,
+      "samples_to": 257,
+      "step_ms": [
+       0.0136,
+       0.017,
+       0.02
+      ],
+      "view_sync_ms": 7.577
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10769.5,
+     "draw_calls_mean": 262.9,
+     "driven": 1760.1,
+     "fixture": "regular",
+     "frames": 640,
+     "max_ms": 73.69,
+     "mean_ms": 31.25,
+     "measured_seconds": 20.0,
+     "mode": "field_chase_on_1",
+     "p50_ms": 30.57,
+     "p95_ms": 41.0,
+     "p99_ms": 47.47,
+     "primitives_mean": 282902,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 5883.1,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       246
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1817,
+       0.446,
+       0.84
+      ],
+      "drive_ms": [
+       0.0652,
+       0.227,
+       0.41
+      ],
+      "line_at": 528,
+      "mode": "field_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 221,
+       "over_40": 42,
+       "over_50": 3
+      },
+      "pressed": 1187,
+      "ribbon_ms": [
+       0.1026,
+       0.484,
+       1.155
+      ],
+      "ribbon_writes": 306,
+      "rising": 0,
+      "samples_from": 218,
+      "samples_new": 153,
+      "samples_to": 371,
+      "step_ms": [
+       0.0136,
+       0.017,
+       0.09
+      ],
+      "view_sync_ms": 7.383
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 11135.7,
+     "draw_calls_mean": 260.6,
+     "driven": 1761.7,
+     "fixture": "regular",
+     "frames": 647,
+     "max_ms": 47.77,
+     "mean_ms": 30.94,
+     "measured_seconds": 20.02,
+     "mode": "field_chase_nosample_1",
+     "p50_ms": 30.17,
+     "p95_ms": 40.8,
+     "p99_ms": 44.83,
+     "primitives_mean": 281151,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 5781.7,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       249
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1315,
+       0.32,
+       0.607
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_chase_nosample_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 209,
+       "over_40": 42,
+       "over_50": 0
+      },
+      "pressed": 888,
+      "ribbon_ms": [
+       0.0167,
+       0.021,
+       0.064
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0108,
+       0.014,
+       0.153
+      ],
+      "view_sync_ms": 7.296
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 12025.9,
+     "draw_calls_mean": 261.5,
+     "driven": 1763.2,
+     "fixture": "regular",
+     "frames": 646,
+     "max_ms": 49.59,
+     "mean_ms": 31.0,
+     "measured_seconds": 20.03,
+     "mode": "field_chase_off_1",
+     "p50_ms": 30.19,
+     "p95_ms": 41.84,
+     "p99_ms": 46.71,
+     "primitives_mean": 281452,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 5686.4,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       248
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_chase_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 212,
+       "over_40": 54,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0104,
+       0.013,
+       0.027
+      ],
+      "view_sync_ms": 7.344
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 9493.6,
+     "draw_calls_mean": 261.4,
+     "driven": 1763.1,
+     "fixture": "regular",
+     "frames": 648,
+     "max_ms": 57.37,
+     "mean_ms": 30.91,
+     "measured_seconds": 20.03,
+     "mode": "field_chase_off_2",
+     "p50_ms": 29.49,
+     "p95_ms": 42.36,
+     "p99_ms": 47.09,
+     "primitives_mean": 280913,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 5376.7,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       249
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_chase_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 207,
+       "over_40": 59,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0105,
+       0.014,
+       0.026
+      ],
+      "view_sync_ms": 7.315
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10541.1,
+     "draw_calls_mean": 262.0,
+     "driven": 1763.3,
+     "fixture": "regular",
+     "frames": 650,
+     "max_ms": 56.0,
+     "mean_ms": 30.81,
+     "measured_seconds": 20.03,
+     "mode": "field_chase_nosample_2",
+     "p50_ms": 29.67,
+     "p95_ms": 41.18,
+     "p99_ms": 45.15,
+     "primitives_mean": 281487,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 5121.9,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       245
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1296,
+       0.312,
+       0.458
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_chase_nosample_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 215,
+       "over_40": 47,
+       "over_50": 2
+      },
+      "pressed": 886,
+      "ribbon_ms": [
+       0.017,
+       0.022,
+       0.069
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0107,
+       0.014,
+       0.152
+      ],
+      "view_sync_ms": 7.299
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10396.6,
+     "draw_calls_mean": 262.3,
+     "driven": 1763.3,
+     "fixture": "regular",
+     "frames": 645,
+     "max_ms": 47.74,
+     "mean_ms": 31.04,
+     "measured_seconds": 20.02,
+     "mode": "field_chase_on_2",
+     "p50_ms": 30.07,
+     "p95_ms": 41.18,
+     "p99_ms": 46.04,
+     "primitives_mean": 282658,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 4674.2,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       244
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1825,
+       0.48,
+       0.963
+      ],
+      "drive_ms": [
+       0.0656,
+       0.228,
+       0.355
+      ],
+      "line_at": 528,
+      "mode": "field_chase_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 223,
+       "over_40": 43,
+       "over_50": 0
+      },
+      "pressed": 1185,
+      "ribbon_ms": [
+       0.1117,
+       0.579,
+       0.796
+      ],
+      "ribbon_writes": 308,
+      "rising": 0,
+      "samples_from": 218,
+      "samples_new": 154,
+      "samples_to": 372,
+      "step_ms": [
+       0.0134,
+       0.017,
+       0.053
+      ],
+      "view_sync_ms": 7.505
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11374.7,
+     "draw_calls_mean": 256.0,
+     "driven": 1759.1,
+     "fixture": "regular",
+     "frames": 767,
+     "max_ms": 59.36,
+     "mean_ms": 26.09,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_on_1",
+     "p50_ms": 25.56,
+     "p95_ms": 31.67,
+     "p99_ms": 37.41,
+     "primitives_mean": 241326,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 4754.7,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       239
+      ],
+      "chunks": 3,
+      "crops_ms": [
+       0.1517,
+       0.4,
+       0.609
+      ],
+      "drive_ms": [
+       0.0556,
+       0.2,
+       0.395
+      ],
+      "line_at": 528,
+      "mode": "field_cab_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 21,
+       "over_40": 4,
+       "over_50": 2
+      },
+      "pressed": 1189,
+      "ribbon_ms": [
+       0.0676,
+       0.227,
+       1.825
+      ],
+      "ribbon_writes": 314,
+      "rising": 0,
+      "samples_from": 220,
+      "samples_new": 157,
+      "samples_to": 377,
+      "step_ms": [
+       0.0127,
+       0.016,
+       0.273
+      ],
+      "view_sync_ms": 6.435
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 10656.5,
+     "draw_calls_mean": 254.4,
+     "driven": 1759.9,
+     "fixture": "regular",
+     "frames": 792,
+     "max_ms": 55.39,
+     "mean_ms": 25.27,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_nosample_1",
+     "p50_ms": 25.13,
+     "p95_ms": 29.88,
+     "p99_ms": 32.71,
+     "primitives_mean": 239917,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 4346.4,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       250
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1127,
+       0.266,
+       0.467
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_cab_nosample_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 7,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 889,
+      "ribbon_ms": [
+       0.0156,
+       0.019,
+       0.125
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0098,
+       0.012,
+       0.116
+      ],
+      "view_sync_ms": 6.163
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11579.0,
+     "draw_calls_mean": 254.5,
+     "driven": 1759.9,
+     "fixture": "regular",
+     "frames": 791,
+     "max_ms": 34.98,
+     "mean_ms": 25.3,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_off_1",
+     "p50_ms": 25.12,
+     "p95_ms": 29.6,
+     "p99_ms": 32.51,
+     "primitives_mean": 239998,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 4166.5,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       248
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_cab_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0095,
+       0.012,
+       0.079
+      ],
+      "view_sync_ms": 6.055
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 10979.8,
+     "draw_calls_mean": 254.1,
+     "driven": 1761.5,
+     "fixture": "regular",
+     "frames": 808,
+     "max_ms": 45.19,
+     "mean_ms": 24.78,
+     "measured_seconds": 20.02,
+     "mode": "field_cab_off_2",
+     "p50_ms": 24.28,
+     "p95_ms": 30.2,
+     "p99_ms": 33.41,
+     "primitives_mean": 238406,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 3718.2,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       248
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_cab_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 9,
+       "over_40": 1,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0099,
+       0.012,
+       0.156
+      ],
+      "view_sync_ms": 6.058
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11318.2,
+     "draw_calls_mean": 253.9,
+     "driven": 1760.9,
+     "fixture": "regular",
+     "frames": 803,
+     "max_ms": 34.3,
+     "mean_ms": 24.93,
+     "measured_seconds": 20.02,
+     "mode": "field_cab_nosample_2",
+     "p50_ms": 24.38,
+     "p95_ms": 29.85,
+     "p99_ms": 31.85,
+     "primitives_mean": 238960,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 3883.0,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       247
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1125,
+       0.264,
+       0.385
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_cab_nosample_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 5,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 891,
+      "ribbon_ms": [
+       0.0156,
+       0.019,
+       0.117
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0095,
+       0.011,
+       0.121
+      ],
+      "view_sync_ms": 6.171
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11431.7,
+     "draw_calls_mean": 257.2,
+     "driven": 1760.9,
+     "fixture": "regular",
+     "frames": 779,
+     "max_ms": 38.21,
+     "mean_ms": 25.69,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_on_2",
+     "p50_ms": 25.23,
+     "p95_ms": 30.61,
+     "p99_ms": 33.89,
+     "primitives_mean": 241547,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 3615.8,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       238
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1486,
+       0.391,
+       0.58
+      ],
+      "drive_ms": [
+       0.0529,
+       0.197,
+       0.341
+      ],
+      "line_at": 529,
+      "mode": "field_cab_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 11,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 1191,
+      "ribbon_ms": [
+       0.0848,
+       0.322,
+       0.922
+      ],
+      "ribbon_writes": 312,
+      "rising": 0,
+      "samples_from": 220,
+      "samples_new": 156,
+      "samples_to": 376,
+      "step_ms": [
+       0.0123,
+       0.014,
+       0.102
+      ],
+      "view_sync_ms": 6.31
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10561.5,
+     "draw_calls_mean": 274.0,
+     "driven": 1759.1,
+     "fixture": "regular",
+     "frames": 584,
+     "max_ms": 52.63,
+     "mean_ms": 34.27,
+     "measured_seconds": 20.01,
+     "mode": "fieldcap_chase_on_1",
+     "p50_ms": 34.31,
+     "p95_ms": 44.33,
+     "p99_ms": 48.64,
+     "primitives_mean": 298915,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "fieldcap",
+     "train_distance_world": 4970.2,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       100,
+       100
+      ],
+      "chunks": 8,
+      "crops_ms": [
+       0.3388,
+       0.634,
+       0.965
+      ],
+      "drive_ms": [
+       0.0852,
+       0.243,
+       0.446
+      ],
+      "line_at": 64,
+      "mode": "fieldcap_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 336,
+       "over_40": 91,
+       "over_50": 3
+      },
+      "pressed": 521,
+      "ribbon_ms": [
+       0.113,
+       0.329,
+       0.703
+      ],
+      "ribbon_writes": 370,
+      "rising": 71,
+      "samples_from": 2048,
+      "samples_new": 185,
+      "samples_to": 2048,
+      "step_ms": [
+       0.0142,
+       0.017,
+       0.183
+      ],
+      "view_sync_ms": 8.204
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 11721.0,
+     "draw_calls_mean": 280.6,
+     "driven": 1762.1,
+     "fixture": "regular",
+     "frames": 605,
+     "max_ms": 50.29,
+     "mean_ms": 33.09,
+     "measured_seconds": 20.02,
+     "mode": "fieldcap_chase_off_1",
+     "p50_ms": 32.88,
+     "p95_ms": 42.62,
+     "p99_ms": 45.66,
+     "primitives_mean": 304054,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "fieldcap",
+     "train_distance_world": 5679.3,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       100,
+       100
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 81,
+      "mode": "fieldcap_chase_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 278,
+       "over_40": 75,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0104,
+       0.014,
+       0.05
+      ],
+      "view_sync_ms": 7.664
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 133.0,
+     "mean_ms": 26.52,
+     "measured_seconds": 3.18,
+     "mode": "return_same_on_1",
+     "p50_ms": 24.56,
+     "p95_ms": 27.9,
+     "p99_ms": 61.22,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.26,
+       133.0,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 133.0,
+      "later_max_ms": 61.2,
+      "lying_before": 0,
+      "mode": "return_same_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 4,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 402,
+      "ribbon": [
+       33.77,
+       133.0,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       133.0,
+       61.2,
+       36.8,
+       30.9,
+       27.5,
+       23.6,
+       26.7,
+       23.6,
+       27.6,
+       23.8
+      ],
+      "shown_max_ms": 133.0
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 92.61,
+     "mean_ms": 25.74,
+     "measured_seconds": 3.09,
+     "mode": "return_same_off_1",
+     "p50_ms": 25.34,
+     "p95_ms": 27.42,
+     "p99_ms": 35.67,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 92.6,
+      "later_max_ms": 35.7,
+      "lying_before": 0,
+      "mode": "return_same_off_1",
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       92.6,
+       23.5,
+       35.7,
+       22.4,
+       27.1,
+       25.8,
+       22.3,
+       23.9,
+       25.0,
+       24.3
+      ],
+      "shown_max_ms": 92.6
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 93.2,
+     "mean_ms": 25.41,
+     "measured_seconds": 3.05,
+     "mode": "return_same_off_2",
+     "p50_ms": 24.74,
+     "p95_ms": 26.88,
+     "p99_ms": 33.44,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 93.2,
+      "later_max_ms": 33.4,
+      "lying_before": 0,
+      "mode": "return_same_off_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       93.2,
+       21.8,
+       33.4,
+       25.6,
+       27.5,
+       24.4,
+       24.1,
+       26.7,
+       21.6,
+       24.2
+      ],
+      "shown_max_ms": 93.2
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 128.22,
+     "mean_ms": 25.02,
+     "measured_seconds": 3.0,
+     "mode": "return_same_on_2",
+     "p50_ms": 23.39,
+     "p95_ms": 26.03,
+     "p99_ms": 72.46,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.06,
+       128.2,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 128.2,
+      "later_max_ms": 72.5,
+      "lying_before": 0,
+      "mode": "return_same_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 466,
+      "ribbon": [
+       33.9,
+       128.2,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       128.2,
+       72.5,
+       56.1,
+       28.0,
+       22.6,
+       22.2,
+       24.7,
+       22.6,
+       24.8,
+       22.3
+      ],
+      "shown_max_ms": 128.2
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 143,
+     "max_ms": 224.43,
+     "mean_ms": 32.03,
+     "measured_seconds": 4.58,
+     "mode": "return_edited_on_1",
+     "p50_ms": 25.39,
+     "p95_ms": 73.68,
+     "p99_ms": 134.72,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_edited",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 26,
+      "covered_max_ms": 224.4,
+      "crops": [
+       4.28,
+       55.1,
+       false
+      ],
+      "crops_done_frame": 109,
+      "first_ms": 61.9,
+      "later_max_ms": 38.8,
+      "lying_before": 0,
+      "mode": "return_edited_on_1",
+      "over": {
+       "over_100": 2,
+       "over_33": 27,
+       "over_40": 19,
+       "over_50": 13
+      },
+      "pressed": 408,
+      "ribbon": [
+       34.41,
+       78.2,
+       true
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       55.1,
+       38.8,
+       25.4,
+       23.0,
+       25.8,
+       23.7,
+       26.3,
+       24.2,
+       25.7,
+       22.9
+      ],
+      "shown_max_ms": 55.1
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 142,
+     "max_ms": 226.96,
+     "mean_ms": 29.92,
+     "measured_seconds": 4.25,
+     "mode": "return_edited_off_1",
+     "p50_ms": 22.66,
+     "p95_ms": 75.13,
+     "p99_ms": 134.89,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_edited",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 25,
+      "covered_max_ms": 227.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 55.1,
+      "later_max_ms": 52.9,
+      "lying_before": 0,
+      "mode": "return_edited_off_1",
+      "over": {
+       "over_100": 2,
+       "over_33": 26,
+       "over_40": 18,
+       "over_50": 13
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       48.9,
+       52.9,
+       21.5,
+       25.0,
+       21.5,
+       24.1,
+       22.7,
+       22.4,
+       23.1,
+       23.8
+      ],
+      "shown_max_ms": 52.9
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 142,
+     "max_ms": 222.05,
+     "mean_ms": 29.6,
+     "measured_seconds": 4.2,
+     "mode": "return_edited_off_2",
+     "p50_ms": 22.78,
+     "p95_ms": 70.89,
+     "p99_ms": 129.47,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_edited",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 25,
+      "covered_max_ms": 222.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 53.3,
+      "later_max_ms": 51.8,
+      "lying_before": 0,
+      "mode": "return_edited_off_2",
+      "over": {
+       "over_100": 2,
+       "over_33": 23,
+       "over_40": 18,
+       "over_50": 12
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       47.9,
+       51.8,
+       27.0,
+       23.2,
+       22.4,
+       22.4,
+       26.0,
+       22.3,
+       22.7,
+       22.8
+      ],
+      "shown_max_ms": 51.8
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 143,
+     "max_ms": 223.48,
+     "mean_ms": 31.29,
+     "measured_seconds": 4.47,
+     "mode": "return_edited_on_2",
+     "p50_ms": 24.86,
+     "p95_ms": 66.45,
+     "p99_ms": 130.19,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_edited",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 26,
+      "covered_max_ms": 223.5,
+      "crops": [
+       4.36,
+       64.0,
+       false
+      ],
+      "crops_done_frame": 109,
+      "first_ms": 54.9,
+      "later_max_ms": 32.8,
+      "lying_before": 0,
+      "mode": "return_edited_on_2",
+      "over": {
+       "over_100": 2,
+       "over_33": 22,
+       "over_40": 17,
+       "over_50": 12
+      },
+      "pressed": 404,
+      "ribbon": [
+       34.32,
+       66.5,
+       true
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       64.0,
+       32.8,
+       23.6,
+       26.5,
+       23.4,
+       24.5,
+       26.2,
+       22.9,
+       24.6,
+       24.3
+      ],
+      "shown_max_ms": 64.0
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 127.35,
+     "mean_ms": 24.33,
+     "measured_seconds": 2.92,
+     "mode": "return_late_on_1",
+     "p50_ms": 23.04,
+     "p95_ms": 25.0,
+     "p99_ms": 73.87,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.47,
+       127.4,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 127.4,
+      "later_max_ms": 73.9,
+      "lying_before": 2722,
+      "mode": "return_late_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 2
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.07,
+       127.4,
+       false
+      ],
+      "samples_to": 1652,
+      "shown_first_ten_ms": [
+       127.4,
+       73.9,
+       44.0,
+       27.0,
+       27.1,
+       20.9,
+       24.4,
+       25.0,
+       23.3,
+       24.1
+      ],
+      "shown_max_ms": 127.4
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 81.47,
+     "mean_ms": 22.96,
+     "measured_seconds": 2.76,
+     "mode": "return_late_off_1",
+     "p50_ms": 22.37,
+     "p95_ms": 24.56,
+     "p99_ms": 31.79,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 81.5,
+      "later_max_ms": 31.8,
+      "lying_before": 0,
+      "mode": "return_late_off_1",
+      "over": {
+       "over_100": 0,
+       "over_33": 1,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       81.5,
+       19.3,
+       22.0,
+       25.8,
+       31.8,
+       23.0,
+       19.3,
+       19.3,
+       19.8,
+       19.3
+      ],
+      "shown_max_ms": 81.5
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 82.06,
+     "mean_ms": 23.02,
+     "measured_seconds": 2.76,
+     "mode": "return_late_off_2",
+     "p50_ms": 22.47,
+     "p95_ms": 23.87,
+     "p99_ms": 28.06,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.0,
+       0.0,
+       false
+      ],
+      "crops_done_frame": -1,
+      "first_ms": 82.1,
+      "later_max_ms": 28.1,
+      "lying_before": 0,
+      "mode": "return_late_off_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 1,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.0,
+       0.0,
+       false
+      ],
+      "samples_to": 0,
+      "shown_first_ten_ms": [
+       82.1,
+       23.4,
+       19.4,
+       28.1,
+       22.7,
+       23.3,
+       22.3,
+       23.0,
+       22.1,
+       22.8
+      ],
+      "shown_max_ms": 82.1
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 128.39,
+     "mean_ms": 24.6,
+     "measured_seconds": 2.95,
+     "mode": "return_late_on_2",
+     "p50_ms": 22.93,
+     "p95_ms": 25.77,
+     "p99_ms": 66.28,
+     "primitives_mean": 0,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.66,
+       128.4,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 128.4,
+      "later_max_ms": 66.3,
+      "lying_before": 2709,
+      "mode": "return_late_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       128.4,
+       false
+      ],
+      "samples_to": 1653,
+      "shown_first_ten_ms": [
+       128.4,
+       66.3,
+       57.3,
+       32.4,
+       24.2,
+       22.6,
+       24.3,
+       26.1,
+       24.9,
+       22.2
+      ],
+      "shown_max_ms": 128.4
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10814.5,
+     "draw_calls_mean": 260.7,
+     "driven": 1760.8,
+     "fixture": "regular",
+     "frames": 788,
+     "max_ms": 60.64,
+     "mean_ms": 25.39,
+     "measured_seconds": 20.01,
+     "mode": "snow_chase_on_1",
+     "p50_ms": 25.14,
+     "p95_ms": 29.95,
+     "p99_ms": 34.51,
+     "primitives_mean": 126531,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snow",
+     "train_distance_world": 5422.9,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       237
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.0342,
+       0.047,
+       0.162
+      ],
+      "drive_ms": [
+       0.0525,
+       0.195,
+       0.3
+      ],
+      "line_at": 529,
+      "mode": "snow_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 10,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0645,
+       0.235,
+       0.682
+      ],
+      "ribbon_writes": 312,
+      "rising": 0,
+      "samples_from": 220,
+      "samples_new": 156,
+      "samples_to": 376,
+      "step_ms": [
+       0.0124,
+       0.015,
+       0.061
+      ],
+      "view_sync_ms": 6.281
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10687.8,
+     "draw_calls_mean": 256.1,
+     "driven": 1761.5,
+     "fixture": "regular",
+     "frames": 809,
+     "max_ms": 36.64,
+     "mean_ms": 24.75,
+     "measured_seconds": 20.03,
+     "mode": "snow_chase_off_1",
+     "p50_ms": 24.54,
+     "p95_ms": 29.73,
+     "p99_ms": 34.2,
+     "primitives_mean": 123344,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snow",
+     "train_distance_world": 5277.4,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       251
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "snow_chase_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 11,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0097,
+       0.012,
+       0.08
+      ],
+      "view_sync_ms": 6.132
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 12056.6,
+     "draw_calls_mean": 257.2,
+     "driven": 1760.5,
+     "fixture": "regular",
+     "frames": 797,
+     "max_ms": 36.53,
+     "mean_ms": 25.1,
+     "measured_seconds": 20.0,
+     "mode": "snow_chase_off_2",
+     "p50_ms": 24.72,
+     "p95_ms": 29.63,
+     "p99_ms": 33.97,
+     "primitives_mean": 124022,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "snow",
+     "train_distance_world": 5097.3,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       253
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 527,
+      "mode": "snow_chase_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 10,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0096,
+       0.012,
+       0.079
+      ],
+      "view_sync_ms": 6.227
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 9476.3,
+     "draw_calls_mean": 260.5,
+     "driven": 1761.9,
+     "fixture": "regular",
+     "frames": 798,
+     "max_ms": 37.02,
+     "mean_ms": 25.09,
+     "measured_seconds": 20.02,
+     "mode": "snow_chase_on_2",
+     "p50_ms": 24.79,
+     "p95_ms": 29.6,
+     "p99_ms": 33.38,
+     "primitives_mean": 125657,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "snow",
+     "train_distance_world": 4938.5,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       250
+      ],
+      "chunks": 3,
+      "crops_ms": [
+       0.0345,
+       0.048,
+       0.119
+      ],
+      "drive_ms": [
+       0.0534,
+       0.195,
+       0.361
+      ],
+      "line_at": 528,
+      "mode": "snow_chase_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 8,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0756,
+       0.245,
+       1.052
+      ],
+      "ribbon_writes": 316,
+      "rising": 0,
+      "samples_from": 217,
+      "samples_new": 158,
+      "samples_to": 375,
+      "step_ms": [
+       0.0124,
+       0.015,
+       0.078
+      ],
+      "view_sync_ms": 6.21
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11263.9,
+     "draw_calls_mean": 253.6,
+     "driven": 1760.5,
+     "fixture": "regular",
+     "frames": 813,
+     "max_ms": 32.78,
+     "mean_ms": 24.62,
+     "measured_seconds": 20.02,
+     "mode": "snow_cab_on_1",
+     "p50_ms": 24.56,
+     "p95_ms": 28.32,
+     "p99_ms": 30.23,
+     "primitives_mean": 109031,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snow",
+     "train_distance_world": 4786.3,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       252
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.0345,
+       0.048,
+       0.192
+      ],
+      "drive_ms": [
+       0.053,
+       0.195,
+       0.378
+      ],
+      "line_at": 527,
+      "mode": "snow_cab_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 0,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0581,
+       0.184,
+       0.952
+      ],
+      "ribbon_writes": 320,
+      "rising": 0,
+      "samples_from": 217,
+      "samples_new": 160,
+      "samples_to": 377,
+      "step_ms": [
+       0.0124,
+       0.015,
+       0.064
+      ],
+      "view_sync_ms": 6.205
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 10453.8,
+     "draw_calls_mean": 251.7,
+     "driven": 1761.0,
+     "fixture": "regular",
+     "frames": 809,
+     "max_ms": 33.7,
+     "mean_ms": 24.75,
+     "measured_seconds": 20.02,
+     "mode": "snow_cab_off_1",
+     "p50_ms": 24.67,
+     "p95_ms": 28.05,
+     "p99_ms": 30.12,
+     "primitives_mean": 107286,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snow",
+     "train_distance_world": 4423.2,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       252
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "snow_cab_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 1,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0096,
+       0.012,
+       0.062
+      ],
+      "view_sync_ms": 5.969
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 11662.5,
+     "draw_calls_mean": 251.1,
+     "driven": 1758.7,
+     "fixture": "regular",
+     "frames": 813,
+     "max_ms": 30.59,
+     "mean_ms": 24.61,
+     "measured_seconds": 20.01,
+     "mode": "snow_cab_off_2",
+     "p50_ms": 24.4,
+     "p95_ms": 28.06,
+     "p99_ms": 29.75,
+     "primitives_mean": 107280,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "snow",
+     "train_distance_world": 4305.0,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       251
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 527,
+      "mode": "snow_cab_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 0,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0095,
+       0.012,
+       0.028
+      ],
+      "view_sync_ms": 6.071
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 12421.7,
+     "draw_calls_mean": 254.9,
+     "driven": 1761.2,
+     "fixture": "regular",
+     "frames": 815,
+     "max_ms": 31.79,
+     "mean_ms": 24.56,
+     "measured_seconds": 20.02,
+     "mode": "snow_cab_on_2",
+     "p50_ms": 24.42,
+     "p95_ms": 27.55,
+     "p99_ms": 29.32,
+     "primitives_mean": 109985,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "snow",
+     "train_distance_world": 4203.8,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       246
+      ],
+      "chunks": 3,
+      "crops_ms": [
+       0.035,
+       0.049,
+       0.185
+      ],
+      "drive_ms": [
+       0.0518,
+       0.194,
+       0.323
+      ],
+      "line_at": 528,
+      "mode": "snow_cab_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 0,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0581,
+       0.184,
+       0.814
+      ],
+      "ribbon_writes": 316,
+      "rising": 0,
+      "samples_from": 219,
+      "samples_new": 158,
+      "samples_to": 377,
+      "step_ms": [
+       0.0124,
+       0.015,
+       0.08
+      ],
+      "view_sync_ms": 6.184
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10804.4,
+     "draw_calls_mean": 277.0,
+     "driven": 1759.8,
+     "fixture": "regular",
+     "frames": 750,
+     "max_ms": 47.06,
+     "mean_ms": 26.67,
+     "measured_seconds": 20.0,
+     "mode": "snowcap_chase_on_1",
+     "p50_ms": 25.74,
+     "p95_ms": 33.95,
+     "p99_ms": 39.84,
+     "primitives_mean": 138261,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snowcap",
+     "train_distance_world": 5186.5,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       197,
+       120
+      ],
+      "chunks": 8,
+      "crops_ms": [
+       0.035,
+       0.049,
+       0.156
+      ],
+      "drive_ms": [
+       0.0615,
+       0.202,
+       0.293
+      ],
+      "line_at": 65,
+      "mode": "snowcap_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 45,
+       "over_40": 6,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0811,
+       0.257,
+       0.946
+      ],
+      "ribbon_writes": 362,
+      "rising": 0,
+      "samples_from": 2048,
+      "samples_new": 181,
+      "samples_to": 2048,
+      "step_ms": [
+       0.0128,
+       0.015,
+       0.106
+      ],
+      "view_sync_ms": 6.378
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 10855.4,
+     "draw_calls_mean": 268.7,
+     "driven": 1761.4,
+     "fixture": "regular",
+     "frames": 780,
+     "max_ms": 38.51,
+     "mean_ms": 25.65,
+     "measured_seconds": 20.01,
+     "mode": "snowcap_chase_off_1",
+     "p50_ms": 25.08,
+     "p95_ms": 31.32,
+     "p99_ms": 33.8,
+     "primitives_mean": 135494,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "snowcap",
+     "train_distance_world": 5607.8,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       184,
+       154
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 81,
+      "mode": "snowcap_chase_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 10,
+       "over_40": 0,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0099,
+       0.012,
+       0.079
+      ],
+      "view_sync_ms": 6.217
+     }
+    }
+   ]
+  },
+  {
+   "folder": "%TEMP%/vlacky-tablet-3d-0eaaef79361b44538cb7c9a69582cd1e",
+   "commit": "957b2e96",
+   "profile": "drive_tracks stress",
+   "provenance": {
+    "Format": "vlacky-benchmark-provenance/1",
+    "Status": "verified",
+    "Reason": null,
+    "Kind": "android-3d",
+    "Commit": "957b2e96bbbc6e02eab4af701a6735bea1641a11",
+    "Dirty": false,
+    "DiffHash": null,
+    "StartedAt": "2026-12-27T21:30:10.687Z",
+    "FinishedAt": "2026-12-27T21:40:34.683Z",
+    "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+    "Launcher": {
+     "Status": "verified",
+     "Reason": null,
+     "Commit": "957b2e96bbbc6e02eab4af701a6735bea1641a11",
+     "Dirty": false,
+     "DiffHash": null,
+     "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+    },
+    "Configuration": {
+     "Script": "tools/experiment-3d-android.ps1",
+     "Fixture": "stress",
+     "Profiles": [
+      "drive_tracks"
+     ],
+     "Scenario": "",
+     "FrameGuard": "on",
+     "RenderingMethod": "",
+     "PictureFactor": 0,
+     "RenderScale": 1,
+     "CharacterVariant": "",
+     "PerfFixes": "",
+     "ReferencePeople": false,
+     "PeopleOnly": false,
+     "PeopleViews": [],
+     "IncludeCrowd": false,
+     "AnimalCrowd": false,
+     "ScriptDiag": false,
+     "SwitchDiag": false,
+     "FixedStep": false,
+     "LongRun": false,
+     "ReuseInstalled": false,
+     "NoScreenshots": true,
+     "TimeoutSeconds": 300,
+     "MeasureSeconds": 0,
+     "SteadyFromSeconds": 0,
+     "HitchThreshold": 0,
+     "HitchMinorThreshold": 0,
+     "HitchViews": "both",
+     "HitchNoProbes": false,
+     "HitchShadows": "",
+     "HitchWalkLimit": "",
+     "HitchWalkShader": false,
+     "HitchTrafficOff": false,
+     "HitchViewportScale": 1,
+     "SkyBenchPhase": "",
+     "SkyBenchMode": "",
+     "SkyBenchRenderer": "",
+     "SkyBenchDatetime": "",
+     "SkyBenchWeather": "",
+     "SkyBenchMilkyWay": "",
+     "SkyBenchPlanets": "",
+     "SkyBenchVoice": "",
+     "SkyExplorerScenario": "",
+     "DayAuto": "",
+     "DayAutoMinutes": 0,
+     "DayProgress": -1,
+     "SeasonAutoSeconds": 0,
+     "VcSeason": "",
+     "VcChristmas": "",
+     "WorldFileSupplied": false
+    },
+    "Device": {
+     "Status": "verified",
+     "Reason": null,
+     "Manufacturer": "samsung",
+     "Model": "SM-T500",
+     "Device": "gta4lwifi",
+     "AndroidRelease": "12",
+     "AndroidSdk": "31",
+     "Abi": "arm64-v8a",
+     "Hardware": "qcom",
+     "GlesVendor": "Qualcomm",
+     "Gpu": "Adreno (TM) 610",
+     "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+     "Renderer": "gl_compatibility/OpenGL ES",
+     "GodotOs": "Android",
+     "GodotModel": "SM-T500"
+    },
+    "Apk": {
+     "Status": "verified",
+     "Reason": null,
+     "Sha256": "5c35fd02c0990af5dc9412891b70ffb89c10f52a10d9f0a120f8380171d6622c",
+     "Package": "cz.vlacky.hra.benchmark",
+     "VersionCode": "22001",
+     "VersionName": "0.22.1",
+     "SizeBytes": 139070816,
+     "Build": {
+      "Format": "vlacky-apk-build-record/1",
+      "Status": "verified",
+      "Reason": null,
+      "ApkSha256": "5c35fd02c0990af5dc9412891b70ffb89c10f52a10d9f0a120f8380171d6622c",
+      "SourceCommit": "957b2e96bbbc6e02eab4af701a6735bea1641a11",
+      "SourceDirty": false,
+      "SourceDiffHash": null,
+      "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+      "BuiltAt": "2026-12-27T21:34:41.302Z"
+     },
+     "Reuse": {
+      "Requested": false,
+      "Decision": "not-requested",
+      "Action": "installed",
+      "HashSource": null,
+      "InstalledSha256Before": null,
+      "InstalledSha256AfterInstall": null,
+      "InstalledVersionCodeBefore": null,
+      "VerifiedAfterInstall": null
+     }
+    }
+   },
+   "cases": [
+    {
+     "camera": "chase",
+     "car_distance_world": 31588.8,
+     "draw_calls_mean": 290.4,
+     "driven": 1761.3,
+     "fixture": "stress",
+     "frames": 505,
+     "max_ms": 56.96,
+     "mean_ms": 39.67,
+     "measured_seconds": 20.03,
+     "mode": "field_chase_on_1",
+     "p50_ms": 39.71,
+     "p95_ms": 45.28,
+     "p99_ms": 47.83,
+     "primitives_mean": 292418,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 9765.3,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       216
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1795,
+       0.389,
+       0.636
+      ],
+      "drive_ms": [
+       0.0687,
+       0.2,
+       0.295
+      ],
+      "line_at": 531,
+      "mode": "field_chase_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 464,
+       "over_40": 234,
+       "over_50": 1
+      },
+      "pressed": 1198,
+      "ribbon_ms": [
+       0.0747,
+       0.191,
+       1.577
+      ],
+      "ribbon_writes": 284,
+      "rising": 0,
+      "samples_from": 222,
+      "samples_new": 142,
+      "samples_to": 364,
+      "step_ms": [
+       0.0133,
+       0.015,
+       0.059
+      ],
+      "view_sync_ms": 9.616
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 30940.8,
+     "draw_calls_mean": 286.2,
+     "driven": 1760.8,
+     "fixture": "stress",
+     "frames": 496,
+     "max_ms": 53.67,
+     "mean_ms": 40.37,
+     "measured_seconds": 20.02,
+     "mode": "field_chase_nosample_1",
+     "p50_ms": 40.69,
+     "p95_ms": 46.09,
+     "p99_ms": 48.1,
+     "primitives_mean": 289839,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 9733.5,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       224
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1272,
+       0.279,
+       0.397
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 529,
+      "mode": "field_chase_nosample_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 458,
+       "over_40": 291,
+       "over_50": 1
+      },
+      "pressed": 876,
+      "ribbon_ms": [
+       0.0174,
+       0.021,
+       0.118
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0107,
+       0.013,
+       0.162
+      ],
+      "view_sync_ms": 9.425
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 27265.2,
+     "draw_calls_mean": 282.6,
+     "driven": 1709.4,
+     "fixture": "stress",
+     "frames": 480,
+     "max_ms": 62.99,
+     "mean_ms": 41.75,
+     "measured_seconds": 20.04,
+     "mode": "field_chase_off_1",
+     "p50_ms": 39.98,
+     "p95_ms": 57.81,
+     "p99_ms": 61.16,
+     "primitives_mean": 285814,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 9639.8,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       223
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 526,
+      "mode": "field_chase_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 411,
+       "over_40": 239,
+       "over_50": 98
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0102,
+       0.013,
+       0.03
+      ],
+      "view_sync_ms": 9.001
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 25061.3,
+     "draw_calls_mean": 289.7,
+     "driven": 1760.7,
+     "fixture": "stress",
+     "frames": 515,
+     "max_ms": 49.77,
+     "mean_ms": 38.86,
+     "measured_seconds": 20.01,
+     "mode": "field_chase_off_2",
+     "p50_ms": 39.76,
+     "p95_ms": 45.09,
+     "p99_ms": 47.32,
+     "primitives_mean": 290064,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 9257.1,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       216
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 530,
+      "mode": "field_chase_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 435,
+       "over_40": 240,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0103,
+       0.013,
+       0.055
+      ],
+      "view_sync_ms": 8.976
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 29773.1,
+     "draw_calls_mean": 286.5,
+     "driven": 1737.4,
+     "fixture": "stress",
+     "frames": 491,
+     "max_ms": 66.93,
+     "mean_ms": 40.77,
+     "measured_seconds": 20.02,
+     "mode": "field_chase_nosample_2",
+     "p50_ms": 39.76,
+     "p95_ms": 53.82,
+     "p99_ms": 60.0,
+     "primitives_mean": 289175,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 8103.6,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       220
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1341,
+       0.28,
+       0.428
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 528,
+      "mode": "field_chase_nosample_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 482,
+       "over_40": 234,
+       "over_50": 50
+      },
+      "pressed": 882,
+      "ribbon_ms": [
+       0.0175,
+       0.022,
+       0.062
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0102,
+       0.013,
+       0.029
+      ],
+      "view_sync_ms": 9.364
+     }
+    },
+    {
+     "camera": "chase",
+     "car_distance_world": 23770.5,
+     "draw_calls_mean": 290.0,
+     "driven": 1754.2,
+     "fixture": "stress",
+     "frames": 516,
+     "max_ms": 60.52,
+     "mean_ms": 38.78,
+     "measured_seconds": 20.01,
+     "mode": "field_chase_on_2",
+     "p50_ms": 38.76,
+     "p95_ms": 45.45,
+     "p99_ms": 53.75,
+     "primitives_mean": 292092,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 7962.2,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       215
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1747,
+       0.415,
+       0.483
+      ],
+      "drive_ms": [
+       0.0692,
+       0.198,
+       0.327
+      ],
+      "line_at": 530,
+      "mode": "field_chase_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 468,
+       "over_40": 163,
+       "over_50": 15
+      },
+      "pressed": 1189,
+      "ribbon_ms": [
+       0.0731,
+       0.198,
+       0.731
+      ],
+      "ribbon_writes": 292,
+      "rising": 0,
+      "samples_from": 221,
+      "samples_new": 146,
+      "samples_to": 367,
+      "step_ms": [
+       0.0132,
+       0.016,
+       0.058
+      ],
+      "view_sync_ms": 9.02
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 23593.8,
+     "draw_calls_mean": 280.1,
+     "driven": 1759.7,
+     "fixture": "stress",
+     "frames": 519,
+     "max_ms": 55.85,
+     "mean_ms": 38.57,
+     "measured_seconds": 20.02,
+     "mode": "field_cab_on_1",
+     "p50_ms": 38.61,
+     "p95_ms": 45.5,
+     "p99_ms": 49.63,
+     "primitives_mean": 246016,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 7579.8,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       215
+      ],
+      "chunks": 3,
+      "crops_ms": [
+       0.1727,
+       0.419,
+       0.525
+      ],
+      "drive_ms": [
+       0.0676,
+       0.199,
+       0.262
+      ],
+      "line_at": 530,
+      "mode": "field_cab_on_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 447,
+       "over_40": 202,
+       "over_50": 5
+      },
+      "pressed": 1192,
+      "ribbon_ms": [
+       0.0696,
+       0.189,
+       1.571
+      ],
+      "ribbon_writes": 286,
+      "rising": 0,
+      "samples_from": 221,
+      "samples_new": 143,
+      "samples_to": 364,
+      "step_ms": [
+       0.0131,
+       0.016,
+       0.025
+      ],
+      "view_sync_ms": 8.781
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 24582.4,
+     "draw_calls_mean": 277.4,
+     "driven": 1761.7,
+     "fixture": "stress",
+     "frames": 513,
+     "max_ms": 47.5,
+     "mean_ms": 39.06,
+     "measured_seconds": 20.04,
+     "mode": "field_cab_nosample_1",
+     "p50_ms": 38.97,
+     "p95_ms": 43.61,
+     "p99_ms": 45.71,
+     "primitives_mean": 245566,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 7578.5,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       217
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1264,
+       0.286,
+       0.433
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 530,
+      "mode": "field_cab_nosample_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 500,
+       "over_40": 175,
+       "over_50": 0
+      },
+      "pressed": 887,
+      "ribbon_ms": [
+       0.0162,
+       0.02,
+       0.072
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0103,
+       0.013,
+       0.066
+      ],
+      "view_sync_ms": 8.847
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 25593.6,
+     "draw_calls_mean": 276.1,
+     "driven": 1748.5,
+     "fixture": "stress",
+     "frames": 510,
+     "max_ms": 66.68,
+     "mean_ms": 39.24,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_off_1",
+     "p50_ms": 38.25,
+     "p95_ms": 45.43,
+     "p99_ms": 60.5,
+     "primitives_mean": 244559,
+     "profile": "drive_tracks",
+     "repeat": 1,
+     "scene": "field",
+     "train_distance_world": 7093.3,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       216
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 529,
+      "mode": "field_cab_off_1",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 508,
+       "over_40": 147,
+       "over_50": 20
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0103,
+       0.013,
+       0.052
+      ],
+      "view_sync_ms": 8.77
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 30664.0,
+     "draw_calls_mean": 276.8,
+     "driven": 1762.1,
+     "fixture": "stress",
+     "frames": 530,
+     "max_ms": 48.01,
+     "mean_ms": 37.8,
+     "measured_seconds": 20.03,
+     "mode": "field_cab_off_2",
+     "p50_ms": 37.75,
+     "p95_ms": 42.63,
+     "p99_ms": 45.06,
+     "primitives_mean": 246193,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 7477.8,
+     "variant": "off",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       216
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 531,
+      "mode": "field_cab_off_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 497,
+       "over_40": 125,
+       "over_50": 0
+      },
+      "pressed": 0,
+      "ribbon_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0102,
+       0.012,
+       0.055
+      ],
+      "view_sync_ms": 9.132
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 35105.6,
+     "draw_calls_mean": 274.5,
+     "driven": 1762.3,
+     "fixture": "stress",
+     "frames": 512,
+     "max_ms": 46.97,
+     "mean_ms": 39.11,
+     "measured_seconds": 20.02,
+     "mode": "field_cab_nosample_2",
+     "p50_ms": 39.2,
+     "p95_ms": 43.49,
+     "p99_ms": 45.92,
+     "primitives_mean": 245521,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 6978.2,
+     "variant": "nosample",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       218
+      ],
+      "chunks": 0,
+      "crops_ms": [
+       0.1263,
+       0.286,
+       0.351
+      ],
+      "drive_ms": [
+       0.0,
+       0.0,
+       0.0
+      ],
+      "line_at": 530,
+      "mode": "field_cab_nosample_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 509,
+       "over_40": 194,
+       "over_50": 0
+      },
+      "pressed": 881,
+      "ribbon_ms": [
+       0.0164,
+       0.02,
+       0.063
+      ],
+      "ribbon_writes": 0,
+      "rising": 0,
+      "samples_from": 0,
+      "samples_new": 0,
+      "samples_to": 0,
+      "step_ms": [
+       0.0103,
+       0.012,
+       0.076
+      ],
+      "view_sync_ms": 9.422
+     }
+    },
+    {
+     "camera": "cab",
+     "car_distance_world": 31131.7,
+     "draw_calls_mean": 278.1,
+     "driven": 1759.3,
+     "fixture": "stress",
+     "frames": 512,
+     "max_ms": 46.93,
+     "mean_ms": 39.08,
+     "measured_seconds": 20.01,
+     "mode": "field_cab_on_2",
+     "p50_ms": 38.95,
+     "p95_ms": 43.13,
+     "p99_ms": 44.8,
+     "primitives_mean": 248897,
+     "profile": "drive_tracks",
+     "repeat": 2,
+     "scene": "field",
+     "train_distance_world": 7158.5,
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "box": [
+       417,
+       224
+      ],
+      "chunks": 2,
+      "crops_ms": [
+       0.1754,
+       0.407,
+       0.513
+      ],
+      "drive_ms": [
+       0.0688,
+       0.196,
+       0.269
+      ],
+      "line_at": 529,
+      "mode": "field_cab_on_2",
+      "off_ground": 0,
+      "over": {
+       "over_100": 0,
+       "over_33": 510,
+       "over_40": 173,
+       "over_50": 0
+      },
+      "pressed": 1188,
+      "ribbon_ms": [
+       0.0691,
+       0.186,
+       0.283
+      ],
+      "ribbon_writes": 292,
+      "rising": 0,
+      "samples_from": 221,
+      "samples_new": 146,
+      "samples_to": 367,
+      "step_ms": [
+       0.0138,
+       0.016,
+       0.118
+      ],
+      "view_sync_ms": 9.299
+     }
+    }
+   ]
+  },
+  {
+   "folder": "%TEMP%/vlacky-tablet-3d-b8e971d1033f4cb7a302219e7ff99e3b",
+   "commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+   "profile": "drive_tracks_return regular",
+   "provenance": {
+    "Format": "vlacky-benchmark-provenance/1",
+    "Status": "verified",
+    "Reason": null,
+    "Kind": "android-3d",
+    "Commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+    "Dirty": false,
+    "DiffHash": null,
+    "StartedAt": "2026-12-27T21:42:18.388Z",
+    "FinishedAt": "2026-12-27T21:51:36.483Z",
+    "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+    "Launcher": {
+     "Status": "verified",
+     "Reason": null,
+     "Commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+     "Dirty": false,
+     "DiffHash": null,
+     "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+    },
+    "Configuration": {
+     "Script": "tools/experiment-3d-android.ps1",
+     "Fixture": "regular",
+     "Profiles": [
+      "drive_tracks_return"
+     ],
+     "Scenario": "",
+     "FrameGuard": "on",
+     "RenderingMethod": "",
+     "PictureFactor": 0,
+     "RenderScale": 1,
+     "CharacterVariant": "",
+     "PerfFixes": "",
+     "ReferencePeople": false,
+     "PeopleOnly": false,
+     "PeopleViews": [],
+     "IncludeCrowd": false,
+     "AnimalCrowd": false,
+     "ScriptDiag": false,
+     "SwitchDiag": false,
+     "FixedStep": false,
+     "LongRun": false,
+     "ReuseInstalled": false,
+     "NoScreenshots": true,
+     "TimeoutSeconds": 540,
+     "MeasureSeconds": 0,
+     "SteadyFromSeconds": 0,
+     "HitchThreshold": 0,
+     "HitchMinorThreshold": 0,
+     "HitchViews": "both",
+     "HitchNoProbes": false,
+     "HitchShadows": "",
+     "HitchWalkLimit": "",
+     "HitchWalkShader": false,
+     "HitchTrafficOff": false,
+     "HitchViewportScale": 1,
+     "SkyBenchPhase": "",
+     "SkyBenchMode": "",
+     "SkyBenchRenderer": "",
+     "SkyBenchDatetime": "",
+     "SkyBenchWeather": "",
+     "SkyBenchMilkyWay": "",
+     "SkyBenchPlanets": "",
+     "SkyBenchVoice": "",
+     "SkyExplorerScenario": "",
+     "DayAuto": "",
+     "DayAutoMinutes": 0,
+     "DayProgress": -1,
+     "SeasonAutoSeconds": 0,
+     "VcSeason": "",
+     "VcChristmas": "",
+     "WorldFileSupplied": false
+    },
+    "Device": {
+     "Status": "verified",
+     "Reason": null,
+     "Manufacturer": "samsung",
+     "Model": "SM-T500",
+     "Device": "gta4lwifi",
+     "AndroidRelease": "12",
+     "AndroidSdk": "31",
+     "Abi": "arm64-v8a",
+     "Hardware": "qcom",
+     "GlesVendor": "Qualcomm",
+     "Gpu": "Adreno (TM) 610",
+     "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+     "Renderer": "gl_compatibility/OpenGL ES",
+     "GodotOs": "Android",
+     "GodotModel": "SM-T500"
+    },
+    "Apk": {
+     "Status": "verified",
+     "Reason": null,
+     "Sha256": "478c997d4ab64fd3b3c81cfc4bf75101b410e0bd036b631bbc2fd8fce3c927f5",
+     "Package": "cz.vlacky.hra.benchmark",
+     "VersionCode": "22001",
+     "VersionName": "0.22.1",
+     "SizeBytes": 139071776,
+     "Build": {
+      "Format": "vlacky-apk-build-record/1",
+      "Status": "verified",
+      "Reason": null,
+      "ApkSha256": "478c997d4ab64fd3b3c81cfc4bf75101b410e0bd036b631bbc2fd8fce3c927f5",
+      "SourceCommit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+      "SourceDirty": false,
+      "SourceDiffHash": null,
+      "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+      "BuiltAt": "2026-12-27T21:48:57.363Z"
+     },
+     "Reuse": {
+      "Requested": false,
+      "Decision": "not-requested",
+      "Action": "installed",
+      "HashSource": null,
+      "InstalledSha256Before": null,
+      "InstalledSha256AfterInstall": null,
+      "InstalledVersionCodeBefore": null,
+      "VerifiedAfterInstall": null
+     }
+    }
+   },
+   "cases": [
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 128.54,
+     "mean_ms": 26.26,
+     "measured_seconds": 3.15,
+     "mode": "return_same_on_1",
+     "p50_ms": 25.02,
+     "p95_ms": 27.59,
+     "p99_ms": 54.63,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.6,
+       128.5,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 128.5,
+      "later_max_ms": 54.6,
+      "lying_before": 0,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_same_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 5,
+       "over_40": 4,
+       "over_50": 2
+      },
+      "pressed": 494,
+      "ribbon": [
+       40.38,
+       128.5,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       128.5,
+       54.6,
+       49.1,
+       26.6,
+       27.5,
+       21.6,
+       23.1,
+       22.6,
+       23.1,
+       23.7
+      ],
+      "shown_max_ms": 128.5
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 173.2,
+     "mean_ms": 26.99,
+     "measured_seconds": 3.24,
+     "mode": "return_same_kept_1",
+     "p50_ms": 25.15,
+     "p95_ms": 27.06,
+     "p99_ms": 63.01,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.33,
+       173.2,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 173.2,
+      "later_max_ms": 63.0,
+      "lying_before": 567,
+      "map_max_ms": [
+       0.45,
+       1.97
+      ],
+      "mode": "return_same_kept_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 4,
+       "over_40": 4,
+       "over_50": 3
+      },
+      "pressed": 569,
+      "ribbon": [
+       0.19,
+       25.7,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       173.2,
+       63.0,
+       56.8,
+       26.6,
+       26.0,
+       22.2,
+       25.7,
+       26.2,
+       25.5,
+       25.7
+      ],
+      "shown_max_ms": 173.2
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 81.4,
+     "mean_ms": 21.59,
+     "measured_seconds": 2.59,
+     "mode": "return_same_kept_2",
+     "p50_ms": 20.95,
+     "p95_ms": 22.3,
+     "p99_ms": 25.13,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.13,
+       81.4,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 81.4,
+      "later_max_ms": 25.1,
+      "lying_before": 469,
+      "map_max_ms": [
+       0.65,
+       2.61
+      ],
+      "mode": "return_same_kept_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 1,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 472,
+      "ribbon": [
+       0.06,
+       21.8,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       81.4,
+       21.3,
+       20.5,
+       25.0,
+       25.1,
+       22.0,
+       21.8,
+       22.3,
+       21.9,
+       21.0
+      ],
+      "shown_max_ms": 81.4
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 134.75,
+     "mean_ms": 26.65,
+     "measured_seconds": 3.2,
+     "mode": "return_same_on_2",
+     "p50_ms": 25.08,
+     "p95_ms": 28.5,
+     "p99_ms": 48.37,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.11,
+       134.8,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 134.8,
+      "later_max_ms": 48.4,
+      "lying_before": 0,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_same_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 1
+      },
+      "pressed": 405,
+      "ribbon": [
+       33.94,
+       134.8,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       134.8,
+       48.4,
+       47.2,
+       31.3,
+       26.9,
+       25.1,
+       24.2,
+       27.0,
+       24.9,
+       28.5
+      ],
+      "shown_max_ms": 134.8
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 117.01,
+     "mean_ms": 23.73,
+     "measured_seconds": 2.85,
+     "mode": "return_late_on_1",
+     "p50_ms": 22.24,
+     "p95_ms": 24.97,
+     "p99_ms": 68.04,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.07,
+       117.0,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 117.0,
+      "later_max_ms": 68.0,
+      "lying_before": 2710,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_late_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       117.0,
+       false
+      ],
+      "samples_to": 1653,
+      "shown_first_ten_ms": [
+       117.0,
+       68.0,
+       57.3,
+       27.8,
+       25.0,
+       20.4,
+       22.0,
+       21.8,
+       21.2,
+       21.3
+      ],
+      "shown_max_ms": 117.0
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 91.83,
+     "mean_ms": 23.8,
+     "measured_seconds": 2.86,
+     "mode": "return_late_kept_1",
+     "p50_ms": 22.89,
+     "p95_ms": 25.18,
+     "p99_ms": 38.48,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.07,
+       23.2,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 91.8,
+      "later_max_ms": 38.5,
+      "lying_before": 2717,
+      "map_max_ms": [
+       0.21,
+       8.01
+      ],
+      "mode": "return_late_kept_1",
+      "over": {
+       "over_100": 0,
+       "over_33": 3,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.03,
+       91.8,
+       false
+      ],
+      "samples_to": 1654,
+      "shown_first_ten_ms": [
+       91.8,
+       25.1,
+       33.4,
+       38.5,
+       25.1,
+       22.7,
+       24.2,
+       24.1,
+       23.8,
+       24.1
+      ],
+      "shown_max_ms": 91.8
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 94.06,
+     "mean_ms": 24.48,
+     "measured_seconds": 2.94,
+     "mode": "return_late_kept_2",
+     "p50_ms": 23.68,
+     "p95_ms": 25.32,
+     "p99_ms": 35.73,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.04,
+       94.1,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 94.1,
+      "later_max_ms": 35.7,
+      "lying_before": 2719,
+      "map_max_ms": [
+       0.21,
+       7.95
+      ],
+      "mode": "return_late_kept_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.03,
+       94.1,
+       false
+      ],
+      "samples_to": 1648,
+      "shown_first_ten_ms": [
+       94.1,
+       22.4,
+       35.7,
+       26.4,
+       26.7,
+       22.3,
+       24.3,
+       23.9,
+       23.9,
+       24.5
+      ],
+      "shown_max_ms": 94.1
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 117.92,
+     "mean_ms": 23.33,
+     "measured_seconds": 2.8,
+     "mode": "return_late_on_2",
+     "p50_ms": 21.75,
+     "p95_ms": 24.03,
+     "p99_ms": 71.74,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.42,
+       117.9,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 117.9,
+      "later_max_ms": 71.7,
+      "lying_before": 2720,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_late_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       117.9,
+       false
+      ],
+      "samples_to": 1653,
+      "shown_first_ten_ms": [
+       117.9,
+       71.7,
+       50.3,
+       29.7,
+       26.4,
+       19.1,
+       21.0,
+       20.8,
+       21.1,
+       21.1
+      ],
+      "shown_max_ms": 117.9
+     }
+    }
+   ]
+  },
+  {
+   "folder": "%TEMP%/vlacky-tablet-3d-b8cccad457ff4ebe87b95cdc1ccc0fb6",
+   "commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+   "profile": "drive_tracks_return regular, same APK again",
+   "provenance": {
+    "Format": "vlacky-benchmark-provenance/1",
+    "Status": "verified",
+    "Reason": null,
+    "Kind": "android-3d",
+    "Commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+    "Dirty": false,
+    "DiffHash": null,
+    "StartedAt": "2026-12-27T21:51:53.361Z",
+    "FinishedAt": "2026-12-27T21:54:25.832Z",
+    "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+    "Launcher": {
+     "Status": "verified",
+     "Reason": null,
+     "Commit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+     "Dirty": false,
+     "DiffHash": null,
+     "GodotVersion": "4.7.2.stable.official.ed1daf0bf"
+    },
+    "Configuration": {
+     "Script": "tools/experiment-3d-android.ps1",
+     "Fixture": "regular",
+     "Profiles": [
+      "drive_tracks_return"
+     ],
+     "Scenario": "",
+     "FrameGuard": "on",
+     "RenderingMethod": "",
+     "PictureFactor": 0,
+     "RenderScale": 1,
+     "CharacterVariant": "",
+     "PerfFixes": "",
+     "ReferencePeople": false,
+     "PeopleOnly": false,
+     "PeopleViews": [],
+     "IncludeCrowd": false,
+     "AnimalCrowd": false,
+     "ScriptDiag": false,
+     "SwitchDiag": false,
+     "FixedStep": false,
+     "LongRun": false,
+     "ReuseInstalled": false,
+     "NoScreenshots": true,
+     "TimeoutSeconds": 540,
+     "MeasureSeconds": 0,
+     "SteadyFromSeconds": 0,
+     "HitchThreshold": 0,
+     "HitchMinorThreshold": 0,
+     "HitchViews": "both",
+     "HitchNoProbes": false,
+     "HitchShadows": "",
+     "HitchWalkLimit": "",
+     "HitchWalkShader": false,
+     "HitchTrafficOff": false,
+     "HitchViewportScale": 1,
+     "SkyBenchPhase": "",
+     "SkyBenchMode": "",
+     "SkyBenchRenderer": "",
+     "SkyBenchDatetime": "",
+     "SkyBenchWeather": "",
+     "SkyBenchMilkyWay": "",
+     "SkyBenchPlanets": "",
+     "SkyBenchVoice": "",
+     "SkyExplorerScenario": "",
+     "DayAuto": "",
+     "DayAutoMinutes": 0,
+     "DayProgress": -1,
+     "SeasonAutoSeconds": 0,
+     "VcSeason": "",
+     "VcChristmas": "",
+     "WorldFileSupplied": false
+    },
+    "Device": {
+     "Status": "verified",
+     "Reason": null,
+     "Manufacturer": "samsung",
+     "Model": "SM-T500",
+     "Device": "gta4lwifi",
+     "AndroidRelease": "12",
+     "AndroidSdk": "31",
+     "Abi": "arm64-v8a",
+     "Hardware": "qcom",
+     "GlesVendor": "Qualcomm",
+     "Gpu": "Adreno (TM) 610",
+     "GlesApi": "OpenGL ES 3.2 V@0502.0 (GIT@5eaa426211, I07ee46fc66, 1633700387) (Date:10/08/21)",
+     "Renderer": "gl_compatibility/OpenGL ES",
+     "GodotOs": "Android",
+     "GodotModel": "SM-T500"
+    },
+    "Apk": {
+     "Status": "verified",
+     "Reason": null,
+     "Sha256": "478c997d4ab64fd3b3c81cfc4bf75101b410e0bd036b631bbc2fd8fce3c927f5",
+     "Package": "cz.vlacky.hra.benchmark",
+     "VersionCode": "22001",
+     "VersionName": "0.22.1",
+     "SizeBytes": 139071776,
+     "Build": {
+      "Format": "vlacky-apk-build-record/1",
+      "Status": "verified",
+      "Reason": null,
+      "ApkSha256": "478c997d4ab64fd3b3c81cfc4bf75101b410e0bd036b631bbc2fd8fce3c927f5",
+      "SourceCommit": "b1c2b462b06ab95aee4861d9ac0b0306a62de95d",
+      "SourceDirty": false,
+      "SourceDiffHash": null,
+      "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+      "BuiltAt": "2026-12-27T21:48:57.363Z"
+     },
+     "Reuse": {
+      "Requested": false,
+      "Decision": "not-requested",
+      "Action": "installed",
+      "HashSource": null,
+      "InstalledSha256Before": null,
+      "InstalledSha256AfterInstall": null,
+      "InstalledVersionCodeBefore": null,
+      "VerifiedAfterInstall": null
+     }
+    }
+   },
+   "cases": [
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 126.87,
+     "mean_ms": 26.19,
+     "measured_seconds": 3.14,
+     "mode": "return_same_on_1",
+     "p50_ms": 24.85,
+     "p95_ms": 27.27,
+     "p99_ms": 64.23,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.46,
+       126.9,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 126.9,
+      "later_max_ms": 64.2,
+      "lying_before": 0,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_same_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 5,
+       "over_40": 3,
+       "over_50": 2
+      },
+      "pressed": 511,
+      "ribbon": [
+       40.32,
+       126.9,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       126.9,
+       64.2,
+       33.5,
+       26.0,
+       25.2,
+       21.8,
+       27.0,
+       22.9,
+       26.1,
+       23.4
+      ],
+      "shown_max_ms": 126.9
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 116.02,
+     "mean_ms": 25.81,
+     "measured_seconds": 3.1,
+     "mode": "return_same_kept_1",
+     "p50_ms": 24.98,
+     "p95_ms": 27.56,
+     "p99_ms": 39.44,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_same",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.31,
+       116.0,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 116.0,
+      "later_max_ms": 39.4,
+      "lying_before": 563,
+      "map_max_ms": [
+       0.45,
+       1.95
+      ],
+      "mode": "return_same_kept_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 563,
+      "ribbon": [
+       0.08,
+       116.0,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       116.0,
+       21.9,
+       22.5,
+       33.6,
+       23.7,
+       21.6,
+       24.3,
+       25.6,
+       25.1,
+       25.3
+      ],
+      "shown_max_ms": 116.0
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 77.27,
+     "mean_ms": 21.13,
+     "measured_seconds": 2.54,
+     "mode": "return_same_kept_2",
+     "p50_ms": 20.6,
+     "p95_ms": 21.76,
+     "p99_ms": 22.63,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.16,
+       20.5,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 77.3,
+      "later_max_ms": 22.6,
+      "lying_before": 479,
+      "map_max_ms": [
+       0.48,
+       1.7
+      ],
+      "mode": "return_same_kept_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 1,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 482,
+      "ribbon": [
+       0.06,
+       20.6,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       77.3,
+       20.0,
+       19.3,
+       20.2,
+       20.6,
+       19.6,
+       20.1,
+       20.1,
+       19.6,
+       20.2
+      ],
+      "shown_max_ms": 77.3
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 134.23,
+     "mean_ms": 26.67,
+     "measured_seconds": 3.2,
+     "mode": "return_same_on_2",
+     "p50_ms": 24.87,
+     "p95_ms": 28.55,
+     "p99_ms": 57.93,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_same",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       6.7,
+       134.2,
+       false
+      ],
+      "crops_done_frame": 86,
+      "first_ms": 134.2,
+      "later_max_ms": 57.9,
+      "lying_before": 0,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_same_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 3,
+       "over_40": 2,
+       "over_50": 2
+      },
+      "pressed": 405,
+      "ribbon": [
+       33.91,
+       134.2,
+       false
+      ],
+      "samples_to": 2048,
+      "shown_first_ten_ms": [
+       134.2,
+       57.9,
+       37.0,
+       28.0,
+       28.9,
+       26.4,
+       24.4,
+       27.9,
+       24.1,
+       28.4
+      ],
+      "shown_max_ms": 134.2
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 120.57,
+     "mean_ms": 23.51,
+     "measured_seconds": 2.82,
+     "mode": "return_late_on_1",
+     "p50_ms": 21.86,
+     "p95_ms": 24.71,
+     "p99_ms": 64.71,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.5,
+       120.6,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 120.6,
+      "later_max_ms": 64.7,
+      "lying_before": 2707,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_late_on_1",
+      "over": {
+       "over_100": 1,
+       "over_33": 4,
+       "over_40": 3,
+       "over_50": 3
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       120.6,
+       false
+      ],
+      "samples_to": 1653,
+      "shown_first_ten_ms": [
+       120.6,
+       64.7,
+       58.4,
+       27.8,
+       23.3,
+       20.9,
+       20.5,
+       20.5,
+       22.0,
+       21.2
+      ],
+      "shown_max_ms": 120.6
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 93.42,
+     "mean_ms": 24.09,
+     "measured_seconds": 2.89,
+     "mode": "return_late_kept_1",
+     "p50_ms": 23.44,
+     "p95_ms": 25.16,
+     "p99_ms": 42.46,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 1,
+     "scene": "return_late",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.14,
+       22.0,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 93.4,
+      "later_max_ms": 42.5,
+      "lying_before": 2716,
+      "map_max_ms": [
+       0.14,
+       8.35
+      ],
+      "mode": "return_late_kept_1",
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 2,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       24.5,
+       false
+      ],
+      "samples_to": 1652,
+      "shown_first_ten_ms": [
+       93.4,
+       23.4,
+       42.5,
+       25.5,
+       22.8,
+       26.2,
+       22.1,
+       24.6,
+       24.1,
+       23.9
+      ],
+      "shown_max_ms": 93.4
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 92.78,
+     "mean_ms": 24.61,
+     "measured_seconds": 2.95,
+     "mode": "return_late_kept_2",
+     "p50_ms": 23.82,
+     "p95_ms": 25.74,
+     "p99_ms": 36.22,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "kept",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       0.04,
+       92.8,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 92.8,
+      "later_max_ms": 36.2,
+      "lying_before": 2717,
+      "map_max_ms": [
+       0.2,
+       8.03
+      ],
+      "mode": "return_late_kept_2",
+      "over": {
+       "over_100": 0,
+       "over_33": 2,
+       "over_40": 1,
+       "over_50": 1
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.03,
+       92.8,
+       false
+      ],
+      "samples_to": 1647,
+      "shown_first_ten_ms": [
+       92.8,
+       21.6,
+       36.2,
+       25.8,
+       24.1,
+       24.2,
+       23.4,
+       23.6,
+       24.1,
+       23.4
+      ],
+      "shown_max_ms": 92.8
+     }
+    },
+    {
+     "camera": "chase",
+     "draw_calls_mean": 0,
+     "fixture": "regular",
+     "frames": 120,
+     "max_ms": 118.29,
+     "mean_ms": 22.9,
+     "measured_seconds": 2.75,
+     "mode": "return_late_on_2",
+     "p50_ms": 21.62,
+     "p95_ms": 22.96,
+     "p99_ms": 66.7,
+     "primitives_mean": 0,
+     "profile": "drive_tracks_return",
+     "repeat": 2,
+     "scene": "return_late",
+     "variant": "on",
+     "viewport_3d": [
+      1280,
+      768
+     ],
+     "parts": {
+      "covered_frames": 0,
+      "covered_max_ms": 0.0,
+      "crops": [
+       34.87,
+       118.3,
+       false
+      ],
+      "crops_done_frame": 1,
+      "first_ms": 118.3,
+      "later_max_ms": 66.7,
+      "lying_before": 2719,
+      "map_max_ms": [
+       0.0,
+       0.0
+      ],
+      "mode": "return_late_on_2",
+      "over": {
+       "over_100": 1,
+       "over_33": 2,
+       "over_40": 2,
+       "over_50": 2
+      },
+      "pressed": 0,
+      "ribbon": [
+       0.06,
+       21.6,
+       false
+      ],
+      "samples_to": 1654,
+      "shown_first_ten_ms": [
+       118.3,
+       66.7,
+       29.2,
+       25.4,
+       21.9,
+       22.1,
+       21.4,
+       21.4,
+       21.3,
+       22.2
+      ],
+      "shown_max_ms": 118.3
+     }
+    }
+   ]
+  }
+ ]
+}
