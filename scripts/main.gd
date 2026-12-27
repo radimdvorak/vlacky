@@ -2242,6 +2242,7 @@ func _remove_carried() -> void:
 		_feature_original.modulate = Color.WHITE
 		_feature_original.hide()
 		_features.erase(_feature_original)
+		if target.kind == "bus_terminal": _traffic.forget_offers()
 		# Figures walking to the removed object stop where they stand.
 		if _walks != null: _walks.reroute_feature(_feature_original)
 		# A removed bridge, tunnel or level crossing changes what a footpath may
@@ -6343,6 +6344,7 @@ func _finish_feature_placement() -> void:
 		_feature_original.modulate = Color.WHITE
 		_feature_original.hide()
 		_features.erase(_feature_original)
+		if _feature_original.kind == "bus_terminal": _traffic.forget_offers()
 		_feature_original = null
 	if _feature_original == null:
 		_feature_original = _feature_preview
@@ -8783,6 +8785,22 @@ func request_vehicle_turn(vehicle_id: int) -> bool:
 		_action_before = {}
 		if not turned: car.honk()
 		return turned
+	return false
+
+
+## The exits offered to a road vehicle driving by itself at the junction ahead (see
+## RoadTraffic.way_ahead), or {}.
+func vehicle_way(vehicle_id: int) -> Dictionary:
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: return _traffic.way_ahead(car)
+	return {}
+
+
+## Wishes for one of the exits `vehicle_way` offers on the approach `from`; false once it
+## is no longer on offer.
+func request_vehicle_way(vehicle_id: int, node: int, from: int, exit: int) -> bool:
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: return _traffic.choose_way(car, node, from, exit)
 	return false
 
 

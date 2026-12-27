@@ -15,6 +15,7 @@ const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
 const DrivingHUD := preload("res://scripts/view3d/driving_hud.gd")
+const WayArrows := preload("res://scripts/view3d/way_arrows.gd")
 const MAP := 0
 const LANDSCAPE := 1
 const CAB := 2
@@ -111,6 +112,23 @@ var _auto_button: Button
 var _wheel_button: Button
 ## Toy-car driving HUD while a Free Drive session is active.
 var _driving_hud
+## "Choose the Way" exit arrows for the followed road vehicle (cab and
+## chase), polled at most 10x/s while eligible. The offer/request
+## providers are injectable for tests and captures; by default both go
+## through Main's facade in `_query_vehicle_way`.
+var _way_arrows
+var _way_clock := 0.0
+## Last size/scale handed to the way arrows by `_resize`, and the
+## Environment/entry rects they were blocked by: `_sync_way_blocked`
+## re-lays the arrows out only when one of those rects changes (the
+## sky entry star can appear after the last resize, see there).
+var _way_layout_size := Vector2.ZERO
+var _way_layout_scale := 1.0
+var _way_blocked_env_rect := Rect2()
+var _way_blocked_entry_rect := Rect2()
+var _way_blocked_seen := false
+var way_offer_provider: Callable
+var way_request_provider: Callable
 var _free_drive_shown := false
 var _free_chase_arm := INF
 var _free_keys: Dictionary = {}
@@ -297,6 +315,11 @@ func _ready() -> void:
 	# button (drawn only, routed through `_blocked`).
 	_pill_backdrop = PillBackdrop.new()
 	_controls.add_child(_pill_backdrop)
+	# Way arrows sit under every HUD button (their layout never covers
+	# one) and route by hand in `_input`, like the HUD buttons.
+	_way_arrows = WayArrows.new()
+	_way_arrows.chosen.connect(_on_way_chosen)
+	_controls.add_child(_way_arrows)
 	_look_reset = CabPicker.ToyButton.new()
 	_look_reset.icon_name = Icons.VIEW_FORWARD
 	_look_reset.tooltip_text = "Vrátit pohled dopředu"
@@ -428,6 +451,8 @@ func input_state_snapshot() -> Dictionary:
 		"cab_picker_open": _cab_picker.opened if is_instance_valid(_cab_picker) else false,
 		"cab_pointer": _cab_picker._pointer if is_instance_valid(_cab_picker) else -2,
 		"hud_pointer": _hud_pointer,
+		"way_pointer": _way_arrows.pointer if _way_arrows != null else -2,
+		"way_visible": _way_arrows.visible if _way_arrows != null else false,
 		"sky_explorer": _explorer.snapshot() if _explorer != null else {},
 		"sky_date_bar_open": bool(bar_snap.get("opened", false)),
 		"sky_date_bar_pointer": int(bar_snap.get("pointer", -2)),
@@ -1007,6 +1032,7 @@ func _toggle_env_panel() -> void:
 		_close_steering_popover()
 		_close_sky_date_bar()
 		_cab_picker.close()
+		if _way_arrows != null: _way_arrows.hide_now()
 		_env_clock = 1.0
 		_update_env_panel(0.0)
 		if _env_now_button != null:
@@ -1198,6 +1224,7 @@ func _clear_local_input() -> void:
 		_steer_dismiss_pointers.clear()
 	_free_keys.clear()
 	if _driving_hud != null: _driving_hud.cancel_all()
+	if _way_arrows != null: _way_arrows.hide_now()
 	if is_instance_valid(_cab_picker): _cab_picker.cancel_pointer()
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.cancel_pointer()
 
@@ -1463,6 +1490,7 @@ func _free_drive_chase_locked() -> bool:
 ## Main calls this after a Free Drive start/stop from any surface: the
 ## driving HUD, the pill row and the normal cab buttons re-layout at once.
 func notify_free_drive_changed() -> void:
+	if _way_arrows != null: _way_arrows.hide_now()
 	_free_chase_arm = INF
 	_swallowed_touches.clear()
 	_swallowed_mouse = MOUSE_BUTTON_NONE
@@ -1603,6 +1631,135 @@ func _drive_vehicle(vehicle_id: int, action: String) -> void:
 	_refresh_cab_picker()
 
 
+## The one place that talks to Main's way facade: an injected provider
+## (tests, captures) wins. Empty/false for anything but a live AI road
+## vehicle is the facade's own contract.
+func _query_vehicle_way(vehicle_id: int) -> Dictionary:
+	if way_offer_provider.is_valid():
+		var offered = way_offer_provider.call(vehicle_id)
+		return offered if offered is Dictionary else {}
+	return world.vehicle_way(vehicle_id)
+
+
+func _request_vehicle_way(vehicle_id: int, node: int, from_key: int, exit_key: int) -> bool:
+	if way_request_provider.is_valid():
+		return bool(way_request_provider.call(vehicle_id, node, from_key, exit_key))
+	return world.request_vehicle_way(vehicle_id, node, from_key, exit_key)
+
+
+## Arrows show only in the cab/chase view on a followed road vehicle:
+## never in the landscape or map, while preparing or paused, in
+## Free Drive, under the Planetarium/camera override, a modal, or any
+## open picker/popover (the bottom row and toolbar have their own
+## claims). Trains, boats and figures never reach the provider.
+func _way_arrows_eligible() -> bool:
+	if mode != CAB or preparing or _explorer_on():
+		return false
+	if _subject_kind not in RoadKind.ALL:
+		return false
+	if _free_drive_active():
+		return false
+	if world != null and world.simulation_paused:
+		return false
+	if world != null and world.has_method("has_modal_open") and world.has_modal_open():
+		return false
+	if has_open_popover() or _sky_date_bar_open() or _atlas_open():
+		return false
+	if is_instance_valid(_cab_picker) and _cab_picker.opened:
+		return false
+	return true
+
+
+## Polls the followed road vehicle at most 10x/s (never every frame,
+## never for another vehicle) and hides the arrows at once when they
+## stop being eligible. Zero cost while nothing is offered beyond the
+## throttled empty answer: the component stays hidden and unrevealed.
+func _sync_way_arrows(delta: float) -> void:
+	if _way_arrows == null:
+		return
+	if not _way_arrows_eligible():
+		_way_clock = 0.0
+		if _way_arrows.visible or _way_arrows.pointer != -2 or not _way_arrows.offer.is_empty():
+			_way_arrows.hide_now()
+		return
+	_way_clock -= delta
+	if _way_clock > 0.0:
+		return
+	_way_clock = 0.1
+	_refresh_way_offer()
+
+
+## Reads the offer for the current subject now and hands it (with the
+## theme) to the arrows; also the capture/test entry point.
+func _refresh_way_offer() -> void:
+	if _way_arrows == null or not _way_arrows_eligible():
+		return
+	_way_clock = 0.1
+	_way_arrows.set_offer(_query_vehicle_way(subject_id), bool(world._appearance.dark) if world != null else false)
+
+
+func refresh_way_arrows() -> void:
+	_way_clock = 0.0
+	_refresh_way_offer()
+
+
+func _on_way_chosen(node: int, from_key: int, exit_key: int) -> void:
+	if _request_vehicle_way(subject_id, node, from_key, exit_key):
+		_refresh_way_offer()
+
+
+## Rects the arrows must never cover: the toolbar band, the always
+## visible Environment button and the sky entry star under it. The
+## bottom HUD row is handed over separately as `_hud_bottom_top`.
+func _way_blocked_rects(size: Vector2) -> Array:
+	var blocked: Array = []
+	if show_game_toolbar and world != null and world._toolbar != null and world._toolbar.visible:
+		var home: Rect2 = world._toolbar.home_rect()
+		if home.size.x > 0.0:
+			blocked.append(Rect2(0.0, 0.0, size.x, home.end.y))
+	var env_rect := _way_env_rect()
+	if env_rect.size.x > 0.0:
+		blocked.append(env_rect)
+	var entry := _way_entry_rect()
+	if entry.size.x > 0.0:
+		blocked.append(entry)
+	return blocked
+
+
+## The Environment button rect while it shows, else empty. Read
+## every frame by `_sync_way_blocked` (a value copy, no allocation).
+func _way_env_rect() -> Rect2:
+	if _env_button != null and _env_button.visible:
+		return _env_button.get_global_rect()
+	return Rect2()
+
+
+## The sky entry star rect while it shows, else empty.
+func _way_entry_rect() -> Rect2:
+	if _explorer != null and _explorer._entry_visible:
+		return _explorer.entry_rect()
+	return Rect2()
+
+
+## The entry star appears and moves without any resize (its
+## `refresh_entry` flips `_entry_visible` per frame in `_process`),
+## and the Environment button can move with it: when either rect
+## differs from the one the arrows were last laid out with, hand
+## the arrows the fresh blocked rects. Only on change: an unchanged
+## frame builds no array and touches no plate.
+func _sync_way_blocked() -> void:
+	if _way_arrows == null or _way_layout_size.x <= 0.0:
+		return
+	var env_rect := _way_env_rect()
+	var entry_rect := _way_entry_rect()
+	if _way_blocked_seen and env_rect == _way_blocked_env_rect and entry_rect == _way_blocked_entry_rect:
+		return
+	_way_blocked_env_rect = env_rect
+	_way_blocked_entry_rect = entry_rect
+	_way_blocked_seen = true
+	_way_arrows.layout(_way_layout_size, _way_layout_scale, _hud_bottom_top, _way_blocked_rects(_way_layout_size))
+
+
 func _process(delta: float) -> void:
 	# Every frame, not only on drive toggles: the unified suspension
 	# condition (pause/modal/focus) must reach the HUD the frame a
@@ -1619,6 +1776,8 @@ func _process(delta: float) -> void:
 		_sync_env_preview()
 	if _explorer != null: _explorer.refresh_entry()
 	if is_instance_valid(_sky_date_bar): _sky_date_bar.refresh_entry()
+	_sync_way_blocked()
+	_sync_way_arrows(delta)
 	if mode == MAP or preparing: return
 	# Season changes can also need new masks. Keep the old picture under the
 	# preparation notice while that work is spread over frames.
@@ -1911,6 +2070,7 @@ func _input(event: InputEvent) -> void:
 			_hud_pointer = -2
 			_hud_button = null
 		_steer_dismiss_pointers.erase(fresh_pointer)
+		if _way_arrows != null: _way_arrows.clear_pointer(fresh_pointer)
 	# The finger that dismissed the steering popover from outside
 	# stays swallowed here until it lifts: its press already closed
 	# the popover, so its drags and release must never leak onward.
@@ -2036,6 +2196,13 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		if world._toolbar.picker_open(): return  # Main closes the menu instead.
 		set_mode(MAP)
+		get_viewport().set_input_as_handled()
+		return
+	# Way arrows claim their own pointer behind every popover and the
+	# sky entry star, before the HUD buttons and the camera gesture:
+	# a press on an arrow never turns the camera, a second finger
+	# elsewhere still falls through to the gesture below.
+	if _way_arrows != null and _way_arrows.handle(event):
 		get_viewport().set_input_as_handled()
 		return
 	if _handle_hud_button(event):
@@ -2315,6 +2482,7 @@ func _blocked(position: Vector2) -> bool:
 	if _steer_button != null and _steer_button.visible and _steer_button.get_global_rect().has_point(position): return true
 	if _steer_panel != null and _steer_panel.visible and _steer_panel.get_global_rect().has_point(position): return true
 	if _driving_hud != null and _driving_hud.hit_test(position): return true
+	if _way_arrows != null and _way_arrows.hit_test(position): return true
 	return world._toolbar.contains(position) or world._toolbar.picker_open() or _cab_picker.hit_test(position) or [_look_reset, _chase_button, _turn_button, _slower_button, _faster_button, _auto_button, _wheel_button, _bird_button, _cab_button, _env_button, _steer_button, _assist_button].any(func(button): return button != null and button.visible and button.get_global_rect().has_point(position))
 
 
@@ -2740,6 +2908,13 @@ func _resize() -> void:
 		_atlas_panel.layout(size, scale)
 	if _driving_hud != null:
 		_driving_hud.layout(size, scale * k, _safe_bottom_margin(size, scale))
+	if _way_arrows != null:
+		_way_layout_size = size
+		_way_layout_scale = scale
+		_way_blocked_env_rect = _way_env_rect()
+		_way_blocked_entry_rect = _way_entry_rect()
+		_way_blocked_seen = true
+		_way_arrows.layout(size, scale, _hud_bottom_top, _way_blocked_rects(size))
 
 
 ## Bottom safe-area inset in logical pixels (Android gesture bar), with a

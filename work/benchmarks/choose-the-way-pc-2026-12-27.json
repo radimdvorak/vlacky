@@ -1,0 +1,903 @@
+{
+ "stage": "Choose the Way I - Stage 2b, PC frame cost of the way arrows",
+ "date": "2026-12-27",
+ "target_p95_ms": 33.3,
+ "provenance": {
+  "format": "vlacky-benchmark-provenance/1 (assembled locally, see notes)",
+  "status": "recorded from run files; commits below",
+  "BaselineCommit": "d9d61856991f851542cf3f6bf172e40a6273c094",
+  "FeatureBaseCommit": "76b55e97297b578360a44839b0a6d4125639e53e",
+  "FeatureNote": "Measured tree is FeatureBaseCommit plus the Stage 2b changes (scripts/view3d/way_arrows.gd, scripts/view3d/view_mode.gd, tests/view_ui_test.gd, tools/way_arrows_capture.gd), committed on the worker branch directly before the commit that adds this file; plus, locally only during the runs, an uncommitted main.gd shim giving request_vehicle_way the new (vehicle,node,from,exit) order over the old traffic choose_way. The shim is not committed; the lead re-runs the suite after merging the traffic facade.",
+  "GodotVersion": "4.7.2.stable.official.ed1daf0bf",
+  "FirstRunAt": "2026-12-27T15:49:39.8986777Z",
+  "LastRunAt": "2026-12-27T16:03:18.3317421Z",
+  "RunnerNote": "Throwaway measurer script kept outside the repo (%TEMP%\\vlacky-way-measurer\\measure.gd), loaded by absolute --script path into both worktrees; baseline ran in a detached worktree under %TEMP% (removed afterwards, clean)."
+ },
+ "device": {
+  "cpu": "13th Gen Intel(R) Core(TM) i7-13700H",
+  "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+  "renderer": "gl_compatibility",
+  "os": "Microsoft Windows NT 10.0.26300.0",
+  "window": [
+   1280,
+   720
+  ]
+ },
+ "scene": {
+  "description": "Dense 3x3 junction grid (3 horizontal + 3 vertical roads, 9 junctions), 24 AI vehicles (car/bus/truck mix, seeded choice), summer day clear, model LOD on, soundscape off.",
+  "subject": "One AI car mid-block on the middle horizontal road heading east, followed in cab (inside) or chase; junctions every ~340 world units, so a real way offer is on screen most of the time in the feature build (see arrows_visible_frames).",
+  "protocol": "Real window, vsync off, real-time traffic (no fixed step). 5 s warmup excluded, then a 60 s measured window per run. Frame time = interval between successive SceneTree process_frame signals. Order per view: A(base) B(feature) B(feature) A(base), no other Godot run in parallel (checked before every run).",
+  "variants": "Feature = integrated branch with way arrows polling the followed vehicle at 10 Hz (no wish tapped during frame runs: the cost measured is showing/polling the offers). Base = d9d61856 without the feature."
+ },
+ "views": {
+  "cab": {
+   "base_d9d61856": {
+    "runs": [
+     {
+      "label": "cab-base-1",
+      "started_at": "2026-12-27T15:49:39.8986777Z",
+      "finished_at": "2026-12-27T15:50:53.3393027Z",
+      "mean_ms": 4.94183404710919,
+      "p50_ms": 4.952,
+      "p95_ms": 5.817,
+      "p99_ms": 6.232,
+      "max_ms": 12.822,
+      "frames_over_33_3_ms": 0,
+      "frames": 12142,
+      "distance_driven": 2983.33040261827,
+      "arrows_visible_frames": -1,
+      "vehicles": 24,
+      "offer_at_start": {},
+      "offer_at_end": {}
+     },
+     {
+      "label": "cab-base-2",
+      "started_at": "2026-12-27T15:56:16.8423899Z",
+      "finished_at": "2026-12-27T15:57:30.4553624Z",
+      "mean_ms": 5.02702999329759,
+      "p50_ms": 5.012,
+      "p95_ms": 5.882,
+      "p99_ms": 6.31,
+      "max_ms": 13.643,
+      "frames_over_33_3_ms": 0,
+      "frames": 11936,
+      "distance_driven": 2980.74436301179,
+      "arrows_visible_frames": -1,
+      "vehicles": 24,
+      "offer_at_start": {},
+      "offer_at_end": {}
+     }
+    ],
+    "mean_ms": 4.98443202020339,
+    "p95_ms": 5.8495,
+    "frames_over_33_3_ms": 0,
+    "frames": 24078,
+    "distance_driven_median": 2982.03738281503
+   },
+   "feature_76b55e97_plus_stage2b": {
+    "runs": [
+     {
+      "label": "cab-feature-1",
+      "started_at": "2026-12-27T15:51:39.7108550Z",
+      "finished_at": "2026-12-27T15:52:53.5784531Z",
+      "mean_ms": 5.54499205249051,
+      "p50_ms": 5.428,
+      "p95_ms": 7.117,
+      "p99_ms": 7.835,
+      "max_ms": 16.733,
+      "frames_over_33_3_ms": 0,
+      "frames": 10821,
+      "distance_driven": 2980.74763589166,
+      "arrows_visible_frames": 9281,
+      "vehicles": 24,
+      "offer_at_start": {
+       "chosen": -1,
+       "distance": 196.470214112251,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 35
+        },
+        {
+         "angle": 0.0,
+         "exit": 12
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 36
+        }
+       ],
+       "from": 11,
+       "locked": false,
+       "node": 16
+      },
+      "offer_at_end": {
+       "chosen": -1,
+       "distance": 170.621797180176,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 19
+        },
+        {
+         "angle": 0.0,
+         "exit": 37
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 20
+        }
+       ],
+       "from": 38,
+       "locked": false,
+       "node": 19
+      }
+     },
+     {
+      "label": "cab-feature-2",
+      "started_at": "2026-12-27T15:53:49.2346521Z",
+      "finished_at": "2026-12-27T15:55:04.1731885Z",
+      "mean_ms": 6.21459471776283,
+      "p50_ms": 6.231,
+      "p95_ms": 7.427,
+      "p99_ms": 7.95,
+      "max_ms": 17.747,
+      "frames_over_33_3_ms": 0,
+      "frames": 9655,
+      "distance_driven": 2972.06785534322,
+      "arrows_visible_frames": 8212,
+      "vehicles": 24,
+      "offer_at_start": {
+       "chosen": -1,
+       "distance": 191.750898873224,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 35
+        },
+        {
+         "angle": 0.0,
+         "exit": 12
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 36
+        }
+       ],
+       "from": 11,
+       "locked": false,
+       "node": 16
+      },
+      "offer_at_end": {
+       "chosen": -1,
+       "distance": 172.173151587115,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 19
+        },
+        {
+         "angle": 0.0,
+         "exit": 37
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 20
+        }
+       ],
+       "from": 38,
+       "locked": false,
+       "node": 19
+      }
+     }
+    ],
+    "mean_ms": 5.8797933851266695,
+    "p95_ms": 7.272,
+    "frames_over_33_3_ms": 0,
+    "frames": 20476,
+    "distance_driven_median": 2976.40774561744
+   }
+  },
+  "chase": {
+   "base_d9d61856": {
+    "runs": [
+     {
+      "label": "chase-base-1",
+      "started_at": "2026-12-27T15:57:58.4116026Z",
+      "finished_at": "2026-12-27T15:59:14.1490191Z",
+      "mean_ms": 6.25075705802687,
+      "p50_ms": 6.174,
+      "p95_ms": 7.175,
+      "p99_ms": 7.682,
+      "max_ms": 20.297,
+      "frames_over_33_3_ms": 0,
+      "frames": 9599,
+      "distance_driven": 2969.31545684114,
+      "arrows_visible_frames": -1,
+      "vehicles": 24,
+      "offer_at_start": {},
+      "offer_at_end": {}
+     },
+     {
+      "label": "chase-base-2",
+      "started_at": "2026-12-27T16:02:03.1261300Z",
+      "finished_at": "2026-12-27T16:03:18.3317421Z",
+      "mean_ms": 6.06517507328415,
+      "p50_ms": 5.988,
+      "p95_ms": 7.006,
+      "p99_ms": 7.51,
+      "max_ms": 18.928,
+      "frames_over_33_3_ms": 0,
+      "frames": 9893,
+      "distance_driven": 2969.16893814877,
+      "arrows_visible_frames": -1,
+      "vehicles": 24,
+      "offer_at_start": {},
+      "offer_at_end": {}
+     }
+    ],
+    "mean_ms": 6.1579660656555095,
+    "p95_ms": 7.0905000000000005,
+    "frames_over_33_3_ms": 0,
+    "frames": 19492,
+    "distance_driven_median": 2969.242197494955
+   },
+   "feature_76b55e97_plus_stage2b": {
+    "runs": [
+     {
+      "label": "chase-feature-1",
+      "started_at": "2026-12-27T15:59:21.4534204Z",
+      "finished_at": "2026-12-27T16:00:36.2582066Z",
+      "mean_ms": 6.38307734042553,
+      "p50_ms": 6.297,
+      "p95_ms": 7.555,
+      "p99_ms": 8.148,
+      "max_ms": 19.457,
+      "frames_over_33_3_ms": 0,
+      "frames": 9400,
+      "distance_driven": 2971.21719947294,
+      "arrows_visible_frames": 7933,
+      "vehicles": 24,
+      "offer_at_start": {
+       "chosen": -1,
+       "distance": 188.299925189732,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 35
+        },
+        {
+         "angle": 0.0,
+         "exit": 12
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 36
+        }
+       ],
+       "from": 11,
+       "locked": false,
+       "node": 16
+      },
+      "offer_at_end": {
+       "chosen": -1,
+       "distance": 166.130725942081,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 19
+        },
+        {
+         "angle": 0.0,
+         "exit": 37
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 20
+        }
+       ],
+       "from": 38,
+       "locked": false,
+       "node": 19
+      }
+     },
+     {
+      "label": "chase-feature-2",
+      "started_at": "2026-12-27T16:00:41.6234708Z",
+      "finished_at": "2026-12-27T16:01:56.6290695Z",
+      "mean_ms": 6.52495324053938,
+      "p50_ms": 6.488,
+      "p95_ms": 7.555,
+      "p99_ms": 8.042,
+      "max_ms": 18.881,
+      "frames_over_33_3_ms": 0,
+      "frames": 9196,
+      "distance_driven": 2965.17633681465,
+      "arrows_visible_frames": 7839,
+      "vehicles": 24,
+      "offer_at_start": {
+       "chosen": -1,
+       "distance": 186.795456273394,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 35
+        },
+        {
+         "angle": 0.0,
+         "exit": 12
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 36
+        }
+       ],
+       "from": 11,
+       "locked": false,
+       "node": 16
+      },
+      "offer_at_end": {
+       "chosen": -1,
+       "distance": 169.731390516568,
+       "exits": [
+        {
+         "angle": -1.57079637050629,
+         "exit": 19
+        },
+        {
+         "angle": 0.0,
+         "exit": 37
+        },
+        {
+         "angle": 1.57079637050629,
+         "exit": 20
+        }
+       ],
+       "from": 38,
+       "locked": false,
+       "node": 19
+      }
+     }
+    ],
+    "mean_ms": 6.454015290482455,
+    "p95_ms": 7.555,
+    "frames_over_33_3_ms": 0,
+    "frames": 18596,
+    "distance_driven_median": 2968.196768143795
+   }
+  }
+ },
+ "microbenchmarks": {
+  "note": "Feature build, headless, traffic process off, same 24-vehicle grid. vehicle_way cached = 20000 calls on one unchanged car; cold = first call after each of 300 adopt_network calls (offer cache cleared). Traffic step = 600 steps of 1/60 after restoring captured motions, with 0 wishes, then with exactly 1 wish on the subject.",
+  "vehicle_way_cached_us_per_call": 7.25565,
+  "vehicle_way_cold_after_network_change_us": {
+   "calls": 300,
+   "mean_us": 42.6466666666667,
+   "p50_us": 39.0,
+   "p95_us": 66.0,
+   "max_us": 207.0
+  },
+  "traffic_step_us_per_step": {
+   "steps": 600,
+   "zero_wishes": 1902.89666666667,
+   "one_wish": 1971.64,
+   "one_wish_set": true
+  },
+  "offer": {
+   "chosen": -1,
+   "distance": 209.6,
+   "exits": [
+    {
+     "angle": -1.57079637050629,
+     "exit": 35
+    },
+    {
+     "angle": 0.0,
+     "exit": 12
+    },
+    {
+     "angle": 1.57079637050629,
+     "exit": 36
+    }
+   ],
+   "from": 11,
+   "locked": false,
+   "node": 16
+  },
+  "vehicles": 24
+ },
+ "notes": [
+  "Numbers are unadjusted medians over the two runs per build/view; per-run values are in views.",
+  "PC only: no Android device was connected for this stage, so no tablet/phone numbers exist here.",
+  "The baseline has no vehicle_way, so microbenchmarks exist for the feature build only."
+ ],
+ "ablation_2026_12_27": {
+  "protocol": "Within one process on the integrated tip fc2467e5. Frozen scene: same 24-vehicle grid, traffic process off, subject held stopped before a junction with a constant real offer (node 16, distance 209.6), cab/chase camera fixed. Blocks of 2 s (first 0.3 s dropped) cycling a/b/c/d/e in alternating forward/reverse order, 8 reps per type (40 blocks, ~80 s), vsync off, 1280x720. Moving variant: traffic on, subject driving, blocks N/P/P/N of 15 s (first 1 s dropped). viewport_get_measured_render_time_cpu/gpu returned 0.0 for both the 3D SubViewport and the root viewport in this Compatibility setup (recorded as recorded); Godot exposes no canvas-items monitor here, so draw calls/primitives/objects carry the canvas evidence.",
+  "frozen": {
+   "cab": {
+    "offer": {
+     "chosen": -1,
+     "distance": 209.6,
+     "exits": [
+      {
+       "angle": -1.57079637050629,
+       "exit": 35
+      },
+      {
+       "angle": 0.0,
+       "exit": 12
+      },
+      {
+       "angle": 1.57079637050629,
+       "exit": 36
+      }
+     ],
+     "from": 11,
+     "locked": false,
+     "node": 16
+    },
+    "types": {
+     "a_shown_polled": {
+      "block_mean_ms_median": 2.30447503768001,
+      "block_mean_ms_min": 2.07290864799025,
+      "block_mean_ms_max": 2.49489296187683,
+      "pooled_mean_ms": 2.27453875709991,
+      "pooled_p95_ms": 2.736,
+      "pooled_frames": 5986,
+      "process_ms_median_of_blocks": 3.21553222235012,
+      "draw_calls_median_of_blocks": 188.0,
+      "primitives_median_of_blocks": 65567.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "b_polled_hidden": {
+      "block_mean_ms_median": 2.25179268618834,
+      "block_mean_ms_min": 2.1524399494311,
+      "block_mean_ms_max": 2.47553779069767,
+      "pooled_mean_ms": 2.2625596345515,
+      "pooled_p95_ms": 2.747,
+      "pooled_frames": 6020,
+      "process_ms_median_of_blocks": 3.27117644445112,
+      "draw_calls_median_of_blocks": 179.0,
+      "primitives_median_of_blocks": 64181.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "c_neither": {
+      "block_mean_ms_median": 2.27327159536542,
+      "block_mean_ms_min": 2.15142045454546,
+      "block_mean_ms_max": 2.38789901823282,
+      "pooled_mean_ms": 2.27400333834084,
+      "pooled_p95_ms": 2.729,
+      "pooled_frames": 5991,
+      "process_ms_median_of_blocks": 3.16963454921986,
+      "draw_calls_median_of_blocks": 179.0,
+      "primitives_median_of_blocks": 64181.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "d_shown_frozen": {
+      "block_mean_ms_median": 2.29043277721925,
+      "block_mean_ms_min": 2.16654267515924,
+      "block_mean_ms_max": 2.39499718706048,
+      "pooled_mean_ms": 2.29099915867407,
+      "pooled_p95_ms": 2.734,
+      "pooled_frames": 5943,
+      "process_ms_median_of_blocks": 3.32994920188761,
+      "draw_calls_median_of_blocks": 188.0,
+      "primitives_median_of_blocks": 65567.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "e_shown_plain_no_shadow_aa": {
+      "block_mean_ms_median": 2.31096804615248,
+      "block_mean_ms_min": 2.13519298245614,
+      "block_mean_ms_max": 2.37586750348675,
+      "pooled_mean_ms": 2.28498406307667,
+      "pooled_p95_ms": 2.733,
+      "pooled_frames": 5961,
+      "process_ms_median_of_blocks": 3.26828693647698,
+      "draw_calls_median_of_blocks": 185.0,
+      "primitives_median_of_blocks": 64601.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     }
+    }
+   },
+   "chase": {
+    "offer": {
+     "chosen": -1,
+     "distance": 209.6,
+     "exits": [
+      {
+       "angle": -1.57079637050629,
+       "exit": 35
+      },
+      {
+       "angle": 0.0,
+       "exit": 12
+      },
+      {
+       "angle": 1.57079637050629,
+       "exit": 36
+      }
+     ],
+     "from": 11,
+     "locked": false,
+     "node": 16
+    },
+    "types": {
+     "a_shown_polled": {
+      "block_mean_ms_median": 3.01345776214225,
+      "block_mean_ms_min": 2.65241744548286,
+      "block_mean_ms_max": 3.52842946058091,
+      "pooled_mean_ms": 3.03098775873582,
+      "pooled_p95_ms": 3.655,
+      "pooled_frames": 4493,
+      "process_ms_median_of_blocks": 4.08670117228387,
+      "draw_calls_median_of_blocks": 214.0,
+      "primitives_median_of_blocks": 89340.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "b_polled_hidden": {
+      "block_mean_ms_median": 3.08856159460792,
+      "block_mean_ms_min": 2.87047217537943,
+      "block_mean_ms_max": 3.18811235955056,
+      "pooled_mean_ms": 3.05617003140423,
+      "pooled_p95_ms": 3.6,
+      "pooled_frames": 4458,
+      "process_ms_median_of_blocks": 4.05027188474985,
+      "draw_calls_median_of_blocks": 205.0,
+      "primitives_median_of_blocks": 87954.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "c_neither": {
+      "block_mean_ms_median": 3.13191368479388,
+      "block_mean_ms_min": 2.90130153321976,
+      "block_mean_ms_max": 3.26433524904215,
+      "pooled_mean_ms": 3.11230630424851,
+      "pooled_p95_ms": 3.636,
+      "pooled_frames": 4378,
+      "process_ms_median_of_blocks": 4.14842814599063,
+      "draw_calls_median_of_blocks": 205.0,
+      "primitives_median_of_blocks": 87954.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "d_shown_frozen": {
+      "block_mean_ms_median": 3.01862238198947,
+      "block_mean_ms_min": 2.92420790378007,
+      "block_mean_ms_max": 3.22393560606061,
+      "pooled_mean_ms": 3.02514990006663,
+      "pooled_p95_ms": 3.485,
+      "pooled_frames": 4503,
+      "process_ms_median_of_blocks": 4.17765619371808,
+      "draw_calls_median_of_blocks": 214.0,
+      "primitives_median_of_blocks": 89340.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     },
+     "e_shown_plain_no_shadow_aa": {
+      "block_mean_ms_median": 2.96934737762238,
+      "block_mean_ms_min": 2.836965,
+      "block_mean_ms_max": 3.31650194552529,
+      "pooled_mean_ms": 2.9946214018897,
+      "pooled_p95_ms": 3.519,
+      "pooled_frames": 4551,
+      "process_ms_median_of_blocks": 3.99370463905697,
+      "draw_calls_median_of_blocks": 211.0,
+      "primitives_median_of_blocks": 88374.0,
+      "viewport_cpu_ms_median_of_blocks": 0.0,
+      "viewport_gpu_ms_median_of_blocks": 0.0
+     }
+    }
+   }
+  },
+  "moving": {
+   "cab": {
+    "order": [
+     "N",
+     "P",
+     "P",
+     "N"
+    ],
+    "blocks": [
+     {
+      "distance_driven": 783.338242024183,
+      "draw_calls_mean": 164.621115368242,
+      "frames": 2349,
+      "max_ms": 17.527,
+      "mean_ms": 5.962447850149,
+      "p95_ms": 6.8,
+      "position": 0,
+      "process_ms_mean": 8.98374755214986,
+      "type": "N"
+     },
+     {
+      "distance_driven": 754.121140835807,
+      "draw_calls_mean": 187.354401805869,
+      "frames": 2215,
+      "max_ms": 10.75,
+      "mean_ms": 6.32333860045147,
+      "p95_ms": 7.512,
+      "position": 1,
+      "process_ms_mean": 7.8329494356659,
+      "type": "P"
+     },
+     {
+      "distance_driven": 751.602620043326,
+      "draw_calls_mean": 155.715483017203,
+      "frames": 2267,
+      "max_ms": 8.455,
+      "mean_ms": 6.17993647992942,
+      "p95_ms": 7.052,
+      "position": 2,
+      "process_ms_mean": 7.58407454786057,
+      "type": "P"
+     },
+     {
+      "distance_driven": 518.294226891361,
+      "draw_calls_mean": 198.750741839763,
+      "frames": 2359,
+      "max_ms": 8.625,
+      "mean_ms": 5.93830860534127,
+      "p95_ms": 7.021,
+      "position": 3,
+      "process_ms_mean": 7.2582814752014,
+      "type": "N"
+     }
+    ],
+    "normal_mean_ms_median": 5.962447850149,
+    "parked_mean_ms_median": 6.32333860045147
+   },
+   "chase": {
+    "order": [
+     "N",
+     "P",
+     "P",
+     "N"
+    ],
+    "blocks": [
+     {
+      "distance_driven": 783.986025864258,
+      "draw_calls_mean": 176.598566308244,
+      "frames": 2232,
+      "max_ms": 19.56,
+      "mean_ms": 6.27616039426524,
+      "p95_ms": 7.263,
+      "position": 0,
+      "process_ms_mean": 9.12806496415769,
+      "type": "N"
+     },
+     {
+      "distance_driven": 752.152251485735,
+      "draw_calls_mean": 191.94074710176,
+      "frames": 2329,
+      "max_ms": 8.747,
+      "mean_ms": 6.0144212108201,
+      "p95_ms": 6.797,
+      "position": 1,
+      "process_ms_mean": 7.34570588235293,
+      "type": "P"
+     },
+     {
+      "distance_driven": 754.113318063319,
+      "draw_calls_mean": 160.605251036389,
+      "frames": 2171,
+      "max_ms": 71.923,
+      "mean_ms": 6.45105849838785,
+      "p95_ms": 8.204,
+      "position": 2,
+      "process_ms_mean": 8.35032565637948,
+      "type": "P"
+     },
+     {
+      "distance_driven": 513.973615873605,
+      "draw_calls_mean": 234.09951563188,
+      "frames": 2271,
+      "max_ms": 8.856,
+      "mean_ms": 6.16816028181419,
+      "p95_ms": 7.03,
+      "position": 3,
+      "process_ms_mean": 7.24996036988115,
+      "type": "N"
+     }
+    ],
+    "normal_mean_ms_median": 6.27616039426524,
+    "parked_mean_ms_median": 6.45105849838785
+   }
+  },
+  "traffic_step_probe": {
+   "note": "Same grid, traffic process off, motions restored between trials, 600 steps of 1/60, 0 wishes. Feature includes the integrated traffic facade changes; base is d9d61856.",
+   "feature_us_per_step_trials": [
+    2604.71166666667,
+    2507.24666666667
+   ],
+   "base_us_per_step_trials": [
+    2536.14833333333,
+    2523.83666666667
+   ]
+  },
+  "sync_micro": {
+   "note": "Per-call cost of the per-frame way sync entry points on the feature build (headless, 60000 calls each).",
+   "sync_way_blocked_us_per_call": 1.28541666666667,
+   "sync_way_arrows_parked_us_per_call": 10.1643833333333,
+   "way_arrows_eligible_us_per_call": 9.72883333333333,
+   "vehicle_way_cached_us_per_call": 8.78443333333333
+  },
+  "route_check_original_runs": {
+   "cab-base-1": {
+    "distance_driven": 2983.33040261827,
+    "subject_end": [
+     628.024536132813,
+     969.668884277344
+    ]
+   },
+   "cab-feature-1": {
+    "distance_driven": 2980.74763589166,
+    "subject_end": [
+     627.880676269531,
+     969.300231933594
+    ]
+   },
+   "cab-feature-2": {
+    "distance_driven": 2972.06785534322,
+    "subject_end": [
+     627.43505859375,
+     967.815124511719
+    ]
+   },
+   "cab-base-2": {
+    "distance_driven": 2980.74436301179,
+    "subject_end": [
+     628.080993652344,
+     969.813415527344
+    ]
+   },
+   "chase-base-1": {
+    "distance_driven": 2969.31545684114,
+    "subject_end": [
+     630.874816894531,
+     973.942443847656
+    ]
+   },
+   "chase-feature-1": {
+    "distance_driven": 2971.21719947294,
+    "subject_end": [
+     630.130004882813,
+     973.158630371094
+    ]
+   },
+   "chase-feature-2": {
+    "distance_driven": 2965.17633681465,
+    "subject_end": [
+     628.216186523438,
+     970.124755859375
+    ]
+   },
+   "chase-base-2": {
+    "distance_driven": 2969.16893814877,
+    "subject_end": [
+     631.212524414063,
+     974.256408691406
+    ]
+   }
+  },
+  "conclusion": "No arrow cost above ~0.03 ms on this PC in any block comparison: frozen cab median-of-block-means a-c = +0.031 ms (pooled +0.001 ms), frozen chase a-c = -0.119 ms (shown is faster), moving cab N-P = -0.30 ms and moving chase N-P = -0.01 ms (parked is not faster; moving blocks also differ in scenery position). Within-type block spread (cab ranges 0.24-0.42 ms, chase 0.32-0.88 ms) dwarfs every between-type difference. Shown arrows add exactly 9 draw calls (3 plates x shadow+plate+glyph) and ~1386 primitives (cab) over hidden; removing shadow/AA (e) changes nothing measurable. Traffic step cost is identical feature vs base (trials overlap). The original cab A/B delta (+0.9 ms mean) is explained by the repeated comparison in cab_repeat_alternating: machine drift, not the feature."
+ },
+ "cab_repeat_alternating": {
+  "why": "The first cab comparison (+0.9 ms) had only two one-minute runs per build. Repeated by the lead with eight short alternating runs over the same 12 s of the same seeded route.",
+  "feature_commit": "5e6c2e62",
+  "base_commit": "d9d61856",
+  "protocol": "Same measurer, scene, window and vsync off; 3 s warmup + 12 s measured, order F B B F B F F B, nothing else running in Godot.",
+  "runs": [
+   {
+    "order": 1,
+    "build": "feature",
+    "mean_ms": 4.74344466403161,
+    "p50_ms": 4.691,
+    "p95_ms": 5.469,
+    "p99_ms": 6.014,
+    "max_ms": 14.605,
+    "over_33_3": 0,
+    "frames": 2530,
+    "distance_driven": 684.218856470659,
+    "arrows_visible_frames": 2317
+   },
+   {
+    "order": 2,
+    "build": "base",
+    "mean_ms": 4.61464167627835,
+    "p50_ms": 4.522,
+    "p95_ms": 5.431,
+    "p99_ms": 5.801,
+    "max_ms": 16.165,
+    "over_33_3": 0,
+    "frames": 2601,
+    "distance_driven": 684.63432434015,
+    "arrows_visible_frames": -1
+   },
+   {
+    "order": 3,
+    "build": "base",
+    "mean_ms": 4.71065737833595,
+    "p50_ms": 4.686,
+    "p95_ms": 5.479,
+    "p99_ms": 5.799,
+    "max_ms": 18.067,
+    "over_33_3": 0,
+    "frames": 2548,
+    "distance_driven": 684.659981602803,
+    "arrows_visible_frames": -1
+   },
+   {
+    "order": 4,
+    "build": "feature",
+    "mean_ms": 4.78042692154519,
+    "p50_ms": 4.755,
+    "p95_ms": 5.618,
+    "p99_ms": 6.033,
+    "max_ms": 15.697,
+    "over_33_3": 0,
+    "frames": 2511,
+    "distance_driven": 685.993773691356,
+    "arrows_visible_frames": 2280
+   },
+   {
+    "order": 5,
+    "build": "base",
+    "mean_ms": 4.72642300118157,
+    "p50_ms": 4.691,
+    "p95_ms": 5.64,
+    "p99_ms": 6.179,
+    "max_ms": 14.959,
+    "over_33_3": 0,
+    "frames": 2539,
+    "distance_driven": 685.263776341453,
+    "arrows_visible_frames": -1
+   },
+   {
+    "order": 6,
+    "build": "feature",
+    "mean_ms": 5.15486517818806,
+    "p50_ms": 4.969,
+    "p95_ms": 7.193,
+    "p99_ms": 8.088,
+    "max_ms": 16.07,
+    "over_33_3": 0,
+    "frames": 2329,
+    "distance_driven": 684.418862748891,
+    "arrows_visible_frames": 2187
+   },
+   {
+    "order": 7,
+    "build": "feature",
+    "mean_ms": 6.06568165740273,
+    "p50_ms": 5.922,
+    "p95_ms": 6.958,
+    "p99_ms": 7.498,
+    "max_ms": 19.86,
+    "over_33_3": 0,
+    "frames": 1979,
+    "distance_driven": 685.520042479038,
+    "arrows_visible_frames": 1800
+   },
+   {
+    "order": 8,
+    "build": "base",
+    "mean_ms": 5.9179285009862,
+    "p50_ms": 5.835,
+    "p95_ms": 6.651,
+    "p99_ms": 7.082,
+    "max_ms": 18.309,
+    "over_33_3": 0,
+    "frames": 2028,
+    "distance_driven": 684.791417561471,
+    "arrows_visible_frames": -1
+   }
+  ],
+  "conclusion": "The base build itself slowed from 4.6 to 5.9 ms mean during the series, so the drift of this laptop (about 1.2 ms) is larger than the first difference. Neighbouring pairs differ by +0.13, +0.07, +0.43 (at the onset of the slowdown) and +0.15 ms mean. Cost of the feature on this PC: about 0.1-0.2 ms, no frame above 33.3 ms. Not transferable to Galaxy Tab A7, where the cab has no headroom: measure there."
+ }
+}
