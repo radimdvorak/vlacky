@@ -7,7 +7,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 - Auto, autobus a náklaďák, které řídíš, nechávají na sněhu a na louce stopy pneumatik. Můžeš jimi kreslit třeba srdce nebo kolečko, vidět jsou ve 3D i na mapě a po pár minutách samy zmizí.
 - Když vjedeš do pole, obilí si pod koly lehne, tiše zašustí a za chvíli se zase zvedne.
 - V okně Zvuk přibyl přepínač Zvuky okolí, který šustění pole vypne. Na úzkém telefonu je v okně zase vidět nadpis Seznam skladeb.
-- Když ve 3D sleduješ auto, autobus nebo náklaďák, které jede samo, objeví se před křižovatkou velké šipky. Ťuknutím vybereš, kam má odbočit; řídí, brzdí a dává přednost pořád samo. Bez ťuknutí jede jako dřív.
+- Když ve 3D sleduješ auto, autobus nebo náklaďák, které jede samo, objeví se před křižovatkou velké šipky. Šipka tam, kam se vozidlo samo chystá, jemně svítí a dýchá. Ťuknutím vybereš, kam má odbočit; řídí, brzdí a dává přednost pořád samo. Bez ťuknutí jede jako dřív. Po křižovatce je chvilka bez šipek, aby bylo poznat, že další nabídka je nová.
 - Pole ve 3D vypadají jako pole: na jaře zelené osení, v létě husté zlaté obilí, na podzim řádky strniště a v zimě stébla vykukující ze sněhu.
 - Na prázdné louce ve 3D už nechybějí trsy trávy a květiny.
 - 2D mapa se při hře na více hřištích vykresluje plynuleji.

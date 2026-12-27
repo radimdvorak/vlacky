@@ -13,7 +13,7 @@ var season := "summer"
 var _parts: Dictionary = {}  # Part number -> [below the ears, above the ears].
 var _painted: Dictionary = {}  # Part number -> the clock it was painted at.
 var _drawn_to := 0
-var _lowest := 0
+var _first := 0
 var _epoch := 0
 var _cuts := 0
 ## Parts painted so far (the checks read it).
@@ -30,16 +30,16 @@ func sync(for_season: String) -> void:
 		_epoch = tracks.epoch
 		_forget(tracks.first)
 	var low := tracks.first / PART
-	if low != _lowest:
-		_lowest = low
+	if tracks.first != _first: # The oldest faded away, or made room.
+		_first = tracks.first
 		for part in _parts.keys():
 			if part < low: _drop(part)
+		if _parts.has(low): _repaint(low)
 	if tracks.cuts != _cuts:
 		_cuts = tracks.cuts
 		_drawn_to = tracks.first
 	if _drawn_to != tracks.next:
 		for part in range(maxi(_drawn_to / PART, low), (tracks.next - 1) / PART + 1): _repaint(part)
-		if tracks.next - tracks.first == Tracks.CAPACITY: _repaint(low) # The oldest made room.
 		_drawn_to = tracks.next
 		return
 	for part in _parts:

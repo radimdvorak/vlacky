@@ -117,6 +117,7 @@ func silence() -> void:
 func silence_ambient() -> void:
 	if rustle.playing: rustle.stop()
 	_rustle_db = SILENT_DB
+	_field = 0.0
 
 
 func silence_vehicle() -> void:

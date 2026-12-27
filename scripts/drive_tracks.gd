@@ -211,4 +211,5 @@ func _terrain_at(point: Vector2) -> int:
 
 ## Clear of water, roads, footpaths, rails, buildings and paved yards.
 func _free(point: Vector2) -> bool:
-	return world == null or world._landscape.decoration_clear(point, _BUILT_OVER)
+	if world == null: return true
+	return world._landscape.decoration_clear(point, _BUILT_OVER) and not world._streams.pond_banks().any(func(pool): return Geometry2D.is_point_in_polygon(point, pool.bank))
