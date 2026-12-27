@@ -9518,6 +9518,38 @@ func _driving_sounds() -> void:
 	tick.call(1)
 	_check(not sound.is_running(), "Muted sound effects do not even play")
 	AudioServer.set_bus_mute(bus, muted)
+	# Zvuky jízdy in Zvuk: off silences the driven vehicle at once, horns stay.
+	tick.call(60)
+	var was_on: bool = _world._audio.values.drive_sounds_enabled
+	_world._open_audio_settings()
+	_world._audio_panel.press("drive_sounds_toggle")
+	_check(not sound.is_running() and [sound.engine, sound.surface, sound.one_shot].all(func(player): return not player.playing), "Turning Zvuky jízdy off mid-drive is silence at once")
+	_world._audio_panel.close()
+	drive.gas_held = true
+	for i in 30: _world._process(1.0 / 60.0)
+	_check(drive.active and drive.drive_speed > 0.0 and not sound.is_running() and not sound.engine.playing and not sound.surface.playing, "Driving on stays silent while Zvuky jízdy are off")
+	car._horn.stop()
+	car.honk()
+	var rails := Main.Track.new()
+	rails.add_point(Vector2(100, 800))
+	rails.add_point(Vector2(700, 800))
+	rails.finalize()
+	_world._track_layer.add_child(rails)
+	var train = Main.Train.new()
+	train.network = _world._network
+	train.setup(rails, Color.RED, 0)
+	_world._train_layer.add_child(train)
+	train.set_process(false)
+	train.honk()
+	_check(car._horn.playing and train._horn.playing and car._horn.bus == &"SFX" and train._horn.bus == &"SFX" and not AudioServer.is_bus_mute(bus), "Car horns and train whistles still sound with Zvuky jízdy off")
+	car._horn.stop()
+	train.free()
+	rails.free()
+	_world._open_audio_settings()
+	_world._audio_panel.press("drive_sounds_toggle")
+	_world._audio_panel.close()
+	_world._process(1.0 / 60.0)
+	_check(was_on and sound.is_running(), "Turning Zvuky jízdy on again lets the drive be heard")
 	_place_driven(drive, Vector2(700, 900), 0.0)
 	drive.gas_held = false
 	drive.brake_held = true

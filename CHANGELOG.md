@@ -4,6 +4,7 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- V okně Zvuk přibyl přepínač Zvuky jízdy: ztiší motor a další zvuky řízeného vozidla, klaksony, houkání vlaků a ostatní zvuky zůstanou.
 - Semafory a značky na silničních mostech a jejich nájezdech teď stojí ve výšce silnice: netopí se ve vodě ani se neztrácejí v náspu a na mostě je drží konzola vedle zábradlí. U vody a železničního mostu si sloupek popojede na lepší místo; kde na mostě žádné není, hra to napíše.
 - Na zvednuté silnici u mostu už nevznikne přechod pro chodce, který by ve 3D nebyl vidět.
 - Ruční řízení je obratnější: auta, autobusy i náklaďáky se vejdou do ostřejších zatáček a naklánění mobilu nebo tabletu reaguje dřív a výrazněji.

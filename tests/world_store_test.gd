@@ -749,6 +749,16 @@ func _audio_config_checks() -> void:
 	await _fresh_world(damaged, true, damaged_audio)
 	_check(_world._soundscape.enabled and is_equal_approx(_world._soundscape.volume, 0.5) and _world._audio.values.music_enabled == true and _world._soundscape.playlist_id == "auto", "A damaged audio.cfg falls back to the defaults and ignores the old world.json fields")
 	_check(FileAccess.get_file_as_string(damaged_audio) == garbage, "A damaged audio.cfg is left as found until the player changes a setting")
+	# The switch ends its own gesture: the file is written while Zvuk is still open.
+	var driving_audio := _directory.path_join("driving-sounds.cfg")
+	_write_text(driving_audio, "[audio]\ndrive_sounds_enabled=true\n")
+	await _fresh_world(damaged, true, driving_audio)
+	_world._open_audio_settings()
+	_world._audio_panel.press("drive_sounds_toggle")
+	var written := ConfigFile.new()
+	_check(_world._audio_panel.opened and written.load(driving_audio) == OK and written.get_value("audio", "drive_sounds_enabled", true) == false,
+		"Turning Zvuky jízdy off is saved to audio.cfg before the panel closes")
+	_world._audio_panel.close()
 
 
 ## The settings file survives an interrupted or failed write: the last valid copy stays on disk or comes back.
@@ -783,6 +793,19 @@ func _audio_recovery_checks() -> void:
 	var error := blocked.flush()
 	DirAccess.remove_absolute(temporary)
 	_check(error != OK and blocked.dirty and is_equal_approx(_audio_float(base, "music_volume"), 0.5), "A failed write reports its error and leaves the last valid file in place")
+	# Driving sounds: on unless the file says otherwise with a real boolean.
+	_write_text(base, "[audio]\nmusic_volume=0.5\n")
+	var driving := AudioSettings.new()
+	driving.load_file(base)
+	_check(driving.values.drive_sounds_enabled == true, "Driving sounds are on when audio.cfg does not mention them")
+	for stored in [false, true]:
+		driving.set_value("drive_sounds_enabled", stored)
+		var reread := AudioSettings.new()
+		_check(driving.flush() == OK and reread.load_file(base) and reread.values.drive_sounds_enabled == stored, "Driving sounds %s survive a save and a load" % ("on" if stored else "off"))
+	for broken in ["0", "\"false\"", "[]"]:
+		_write_text(base, "[audio]\ndrive_sounds_enabled=%s\n" % broken)
+		var sanitized := AudioSettings.new()
+		_check(sanitized.load_file(base) and sanitized.values.drive_sounds_enabled == true, "An invalid driving sounds value %s falls back to on" % broken)
 
 
 ## A world imported from elsewhere never supplies this device's audio settings: they are settled before the import runs.

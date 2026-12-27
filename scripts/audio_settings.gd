@@ -13,6 +13,7 @@ const DEFAULTS := {
 	"playlist_id": "auto",
 	"sfx_volume": 1.0,
 	"ambient_volume": 1.0,
+	"drive_sounds_enabled": true,
 }
 ## Hudební pole se přenesou ze starého `world.json` jen jednou, když `audio.cfg` ještě neexistuje.
 const LEGACY_KEYS := ["music_enabled", "music_volume"]

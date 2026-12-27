@@ -2086,6 +2086,18 @@ func _audio_panel_narrow() -> void:
 	var close: Rect2 = panel.target_rect("close")
 	_check(panel.opened and screen.encloses(close) and not body.intersects(close), "On a 320 by 360 window Zavřít stays on screen below the scrolling sections")
 	_check(not body.encloses(panel.target_rect("credits")), "Hudba a licence starts below the visible part until the sections scroll")
+	panel._scroll_to(panel.target_rect("drive_sounds_toggle").position.y - body.position.y)
+	_check(panel._body_rect.encloses(panel.target_rect("drive_sounds_toggle")), "On a short window the sections scroll to the Zvuky jízdy switch")
+	var label: Rect2 = panel._switch_label_rect("drive_sounds_toggle")
+	var switch: Rect2 = panel.target_rect("drive_sounds_toggle")
+	_check(label.size.x > 0 and not label.intersects(switch) and panel._body_rect.encloses(label) and panel._body_rect.encloses(switch),
+		"On a narrow window the Zvuky jízdy label and switch sit side by side inside the sections")
+	panel._scroll_to(0)
+	label = panel._switch_label_rect("music_toggle")
+	switch = panel.target_rect("music_toggle")
+	_check(label.size.x > 0 and not label.intersects(switch) and panel._body_rect.encloses(label) and panel._body_rect.encloses(switch),
+		"On a narrow window the Hudba label and switch sit side by side inside the sections")
+	panel._scroll_to(0)
 	var start := Vector2(body.get_center().x, body.end.y - 20)
 	_panel_touch(0, true, start)
 	# The window is 320 px wide, so the design is drawn at 4x: the sections need a long finger drag to reach the credits.
@@ -2277,6 +2289,29 @@ func _audio_settings_panel() -> void:
 	_check(is_equal_approx(float(_world._audio.values.sfx_volume), 0.5) and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), linear_to_db(0.5)) and is_equal_approx(sound.volume, 0.8), "The Herní zvuky slider changes only the SFX bus")
 	panel.press("playlist_winter")
 	_check(sound.playlist_id == "winter" and sound.resolved_playlist_id() == "winter" and _world._audio.values.playlist_id == "winter", "A chosen playlist applies at once and is kept for the next start")
+	# Zvuky jízdy: its own row between the game sounds and the playlists.
+	var rows: Array = panel.target_names().map(func(name): return panel.target_rect(name))
+	var apart := true
+	for i in rows.size():
+		for j in range(i + 1, rows.size()): apart = apart and not rows[i].intersects(rows[j])
+	var drive_row: Rect2 = panel.target_rect("drive_sounds_toggle")
+	_check(apart and drive_row.position.y > panel.target_rect("sfx_slider").end.y and drive_row.end.y < panel.target_rect("playlist_auto").position.y
+		and drive_row.size == panel.target_rect("music_toggle").size and panel._body_rect.encloses(panel.target_rect("credits")),
+		"Zvuky jízdy sits below Herní zvuky, sized like the Hudba switch, without overlap or scrolling on a large window")
+	var requested: Array = []
+	var record := func(value): requested.append(value)
+	panel.drive_sounds_requested.connect(record)
+	var sfx_before := AudioServer.get_bus_volume_db(sfx_bus)
+	_panel_touch(0, true, drive_row.get_center())
+	_panel_touch(0, false, drive_row.get_center())
+	_check(requested == [false] and not _world._audio.values.drive_sounds_enabled and sound.enabled and is_equal_approx(AudioServer.get_bus_volume_db(sfx_bus), sfx_before),
+		"A tap turns only the driving sounds off, leaving music and the SFX bus alone")
+	panel.press("close")
+	_world._open_audio_settings()
+	_check(not panel._drive_sounds, "The reopened panel still shows the driving sounds off")
+	panel.press("drive_sounds_toggle")
+	_check(requested == [false, true] and _world._audio.values.drive_sounds_enabled, "The next press turns the driving sounds back on")
+	panel.drive_sounds_requested.disconnect(record)
 	panel.press("credits")
 	_check(panel.showing_credits(), "Hudba a licence opens the credits view")
 	var flat: String = panel.credit_text().replace("\n", " ")
