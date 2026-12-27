@@ -6079,8 +6079,11 @@ func _junction_turn_path(from: Vector2, corner: Vector2, to: Vector2, radius: fl
 
 
 ## Drives the driven vehicle of `drive` along the turn path and reports
-## {done, stalls, saw_support, max_height_jump} (per-step support height
-## change while carried, so a road change at the junction must not jump).
+## {done, stalls, saw_support, lost, max_height_jump}: `lost` counts steps
+## without support while the car is still over the raised plateau, and
+## `max_height_jump` is the largest per-step support height change while
+## carried (a road change at the junction must not jump by more than the
+## same-deck tolerance).
 func _drive_junction_turn(drive, from: Vector2, corner: Vector2, to: Vector2, radius: float, speed: float, lookahead: float) -> Dictionary:
 	var car = drive.car
 	car.position = from
@@ -6089,7 +6092,7 @@ func _drive_junction_turn(drive, from: Vector2, corner: Vector2, to: Vector2, ra
 	drive.drive_speed = 0.0
 	drive.clear_inputs()
 	var curve := _junction_turn_path(from, corner, to, radius)
-	var result := {"done": false, "stalls": 0, "saw_support": drive.support != null, "max_height_jump": 0.0}
+	var result := {"done": false, "stalls": 0, "saw_support": drive.support != null, "lost": 0, "max_height_jump": 0.0}
 	var previous_height := -1.0
 	for i in 1200:
 		if car.position.distance_to(to) < 25.0:
@@ -6108,6 +6111,9 @@ func _drive_junction_turn(drive, from: Vector2, corner: Vector2, to: Vector2, ra
 			previous_height = drive.support.height
 		else:
 			previous_height = -1.0
+			if result.saw_support:
+				var under = drive.obstacles.bridges.support_at(car.position)
+				if under != null and under.height >= 0.3: result.lost += 1
 	return result
 
 
@@ -6196,6 +6202,21 @@ func _free_drive_raised_junctions() -> void:
 	_check(grid.bridges.guard(at, at, at, support, Obstacles.BODY_RADIUS) <= 0.001,
 		"The deck over the crossing road still carries the car at the crossing")
 
+	# A shallow crossing of two level decks: no chamfer below a steep angle,
+	# so a bus end point between the arms near where the first rail starts
+	# stays walled off by the plain strips.
+	var shallow_dir := Vector2.from_angle(deg_to_rad(9.0))
+	grid = _junction_grid([
+		PackedVector2Array([Vector2(-400, 0), Vector2(1200, 0)]),
+		PackedVector2Array([Vector2(400, 0) - shallow_dir * 800.0, Vector2(400, 0) + shallow_dir * 800.0])],
+		[{"road": 0, "interval": Vector2(500, 1150)}, {"road": 1, "interval": Vector2(500, 1150)}])
+	support = grid.bridges.support_at(Vector2(300, 0))
+	at = Vector2(628.5, 19.5)
+	var shallow_over := 0.0
+	if support != null: shallow_over = float(grid.bridges.guard(at, at, at, support, Obstacles.BUS_RADIUS))
+	_check(support != null and support.height > 0.3 and shallow_over > 0.5,
+		"At a shallow deck crossing a bus end point between the arms is not carried by a chamfer (over %.2f)" % shallow_over)
+
 	# Driving through: a raised T right turn with car and bus, and a raised
 	# X right turn (bus) and left turn (car), at the speeds and lanes where
 	# the corners used to stall the vehicle.
@@ -6213,10 +6234,10 @@ func _free_drive_raised_junctions() -> void:
 		var corner := Vector2(400 + lane, lane) if not spec.left else Vector2(400 - lane, lane)
 		var bus: bool = spec.kind == "bus"
 		var driven := _drive_junction_turn(drive, from, corner, to, 40.0 if bus else 28.0, 35.0, 34.0 if bus else 22.0)
-		_check(driven.done and driven.stalls == 0 and driven.saw_support,
-			"The %s turns through without stalling (done %s, stalls %d)" % [spec.label, driven.done, driven.stalls])
-		_check(driven.max_height_jump < 0.02,
-			"The %s changes roads at the junction without a height jump (%.3f)" % [spec.label, driven.max_height_jump])
+		_check(driven.done and driven.stalls == 0 and driven.saw_support and driven.lost == 0,
+			"The %s turns through without stalling or losing the deck (done %s, stalls %d, lost %d)" % [spec.label, driven.done, driven.stalls, driven.lost])
+		_check(driven.max_height_jump < 0.25,
+			"The %s changes roads at the junction without a height jump above the same-deck tolerance (%.3f)" % [spec.label, driven.max_height_jump])
 
 	# A bus sliding along the railing of a bent raised road at speed keeps
 	# rolling: on the bend the slide used to end a hair past the rail and
