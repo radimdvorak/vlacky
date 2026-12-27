@@ -9,8 +9,10 @@ extends Control
 ## fire on touch). Nothing redraws per frame: plates repaint only when
 ## offer, choice, theme or plate size change, and the fade/scale
 ## animation moves transform and modulate only.
-signal chosen(node: int, exit_key: int)
+signal chosen(node: int, from_key: int, exit_key: int)
 ## Layout variant for the user to judge; positions only, one drawing.
+## (All exits are always shown, however many a junction offers:
+## plates are created as needed and the layout shrinks or wraps.)
 ## "fan" (gentle arc under the toolbar), "row" (centred row above the
 ## bottom HUD row) or "sides" (left/right edges at thumb height,
 ## straight on at the top middle). Losers are deleted after the verdict.
@@ -33,7 +35,6 @@ var appear := 0.0
 ## Plate repaints requested by this control (tests/diagnostics: an
 ## unchanged offer must not repaint).
 var redraw_requests := 0
-const MAX_EXITS := 5
 const FADE_SECONDS := 0.3
 ## Touch target size in logical units before fitting: 112 on a
 ## tablet (the sky above the road is empty room), shrinking on a
@@ -50,6 +51,10 @@ var _plates: Array = []
 var _exits: Array = []
 var _display_angles: Array = []
 var _node := 0
+## Incoming lane key at the junction (`from` of the offer). Part of
+## the junction identity: a short loop can return to the same node
+## by another arm, which is a different choice situation.
+var _from := 0
 var _locked := false
 var _chosen_exit := -1
 var _target_appear := 0.0
@@ -60,11 +65,13 @@ var _blocked: Array = []
 var _plate_size := TARGET_SIZE
 var _centres: Array = []
 var dark := false
-## Node and exit key remembered at press time: a press survives
-## distance/chosen changes at its junction, but is dropped (still
-## swallowing its pointer until it lifts) when the offer moves to
-## another junction or that exit vanishes.
+## Node, incoming lane and exit key remembered at press time: a
+## press survives distance/chosen changes at its junction, but is
+## dropped (still swallowing its pointer until it lifts) when the
+## offer moves to another junction (other node or other incoming
+## lane) or that exit vanishes.
 var _pressed_node := 0
+var _pressed_from := 0
 var _pressed_exit := -1
 ## True while a fade or a plate scale/alpha still has to be applied;
 ## once settled, `_animate` returns without touching any plate.
@@ -102,34 +109,37 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		return
 	exits = exits.duplicate()
 	exits.sort_custom(func(a, b): return float(a["angle"]) < float(b["angle"]))
-	if exits.size() > MAX_EXITS:
-		exits.resize(MAX_EXITS)
+	# Never drop an exit: however many arms the junction has, every
+	# one gets a plate (the layout shrinks or wraps to fit them).
 	var chosen := int(new_offer.get("chosen", -1))
 	var locked := bool(new_offer.get("locked", false))
 	var node := int(new_offer.get("node", 0))
+	var from_key := int(new_offer.get("from", 0))
 	var raw_angles: Array = []
 	for entry in exits:
 		raw_angles.append(float(entry["angle"]))
 	var angles := spread_angles(raw_angles)
-	if _same_offer(node, locked, chosen, exits, angles, dark_theme):
+	if _same_offer(node, from_key, locked, chosen, exits, angles, dark_theme):
 		if _target_appear < 1.0:
 			_anim_pending = true
 		_target_appear = 1.0
 		visible = true
 		return
-	var identity_changed := _exits.is_empty() or node != _node or not _same_exit_keys(exits)
+	var identity_changed := _exits.is_empty() or node != _node or from_key != _from or not _same_exit_keys(exits)
 	dark = dark_theme
 	offer = new_offer.duplicate(true)
 	_node = node
+	_from = from_key
 	_locked = locked
 	_chosen_exit = chosen
 	_exits = exits
 	_display_angles = angles
 	# A press held across an offer change survives only the same
-	# junction and exit (distance/chosen may move); otherwise it is
-	# dropped but its pointer stays claimed until it lifts, so the
-	# release can neither choose nor turn the camera.
-	if pressed_index >= 0 and (node != _pressed_node or pressed_index >= exits.size() or int(exits[pressed_index]["exit"]) != _pressed_exit):
+	# junction (node and incoming lane) and exit (distance/chosen
+	# may move); otherwise it is dropped but its pointer stays
+	# claimed until it lifts, so the release can neither choose
+	# nor turn the camera.
+	if pressed_index >= 0 and (node != _pressed_node or from_key != _pressed_from or pressed_index >= exits.size() or int(exits[pressed_index]["exit"]) != _pressed_exit):
 		pressed_index = -1
 	if identity_changed:
 		appear = 0.0
@@ -161,6 +171,7 @@ func _clear_offer() -> void:
 func hide_now() -> void:
 	_cancel_pointer()
 	offer = {}
+	_from = 0
 	_exits = []
 	_display_angles = []
 	_chosen_exit = -1
@@ -190,6 +201,7 @@ func _cancel_pointer() -> void:
 	pointer = -2
 	pressed_index = -1
 	_pressed_node = 0
+	_pressed_from = 0
 	_pressed_exit = -1
 
 
@@ -242,6 +254,7 @@ func handle(event: InputEvent) -> bool:
 		pointer = which
 		pressed_index = hit
 		_pressed_node = _node
+		_pressed_from = _from
 		_pressed_exit = int(_exits[hit]["exit"])
 		_anim_pending = true
 		return true
@@ -252,7 +265,7 @@ func handle(event: InputEvent) -> bool:
 	if canceled or _locked or was < 0:
 		return true
 	if hit_index(point) == was:
-		chosen.emit(_node, int(_exits[was]["exit"]))
+		chosen.emit(_node, _from, int(_exits[was]["exit"]))
 	return true
 
 
@@ -332,8 +345,8 @@ func layout(size: Vector2, ui_scale: float, hud_bottom_top: float, blocked: Arra
 		_sync_plates()
 
 
-func _same_offer(node: int, locked: bool, chosen: int, exits: Array, angles: Array, dark_theme: bool) -> bool:
-	if _exits.is_empty() or node != _node or locked != _locked or chosen != _chosen_exit or exits.size() != _exits.size() or dark_theme != dark:
+func _same_offer(node: int, from_key: int, locked: bool, chosen: int, exits: Array, angles: Array, dark_theme: bool) -> bool:
+	if _exits.is_empty() or node != _node or from_key != _from or locked != _locked or chosen != _chosen_exit or exits.size() != _exits.size() or dark_theme != dark:
 		return false
 	for i in exits.size():
 		if int(exits[i]["exit"]) != int(_exits[i]["exit"]) or not is_equal_approx(float(exits[i]["angle"]), float(_exits[i]["angle"])):
@@ -352,10 +365,11 @@ func _same_exit_keys(exits: Array) -> bool:
 	return true
 
 
-func _ensure_plates() -> void:
-	if not _plates.is_empty():
-		return
-	for i in MAX_EXITS:
+## Creates plates on demand: however many exits the junction
+## offers, every one gets a plate (plates beyond the offer stay
+## hidden and are reused by the next junction).
+func _ensure_plates(count: int) -> void:
+	while _plates.size() < count:
 		var plate := ArrowPlate.new()
 		plate.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		# The 3D canvas cull shows only OVERLAY_BIT items; a plate
@@ -366,19 +380,26 @@ func _ensure_plates() -> void:
 
 
 func _sync_plates() -> void:
-	_ensure_plates()
+	_ensure_plates(_exits.size())
 	for i in _plates.size():
 		var plate = _plates[i]
 		if i >= _exits.size():
 			plate.visible = false
 			continue
 		plate.visible = visible
-		var sig := "%d|%s|%s|%s|%.4f|%.1f" % [int(_exits[i]["exit"]), str(int(_exits[i]["exit"]) == _chosen_exit), str(_locked), str(dark), float(_display_angles[i]), _plate_size]
+		var is_chosen_plate := int(_exits[i]["exit"]) == _chosen_exit
+		# Stepping back is a muted opaque colour, not permanent
+		# transparency: translucent plates let the stem, head and
+		# shadow primitives show through each other (a dark dot at
+		# the arrow foot where the round cap overlapped the stem).
+		var stepped_back := not is_chosen_plate and (_locked or _chosen_exit != -1)
+		var sig := "%d|%s|%s|%s|%.4f|%.1f|%s" % [int(_exits[i]["exit"]), str(is_chosen_plate), str(_locked), str(dark), float(_display_angles[i]), _plate_size, str(stepped_back)]
 		if plate.state_sig != sig:
 			plate.state_sig = sig
 			plate.angle = float(_display_angles[i])
-			plate.chosen = int(_exits[i]["exit"]) == _chosen_exit
+			plate.chosen = is_chosen_plate
 			plate.locked = _locked
+			plate.dimmed = stepped_back
 			plate.dark = dark
 			redraw_requests += 1
 			plate.queue_redraw()
@@ -386,6 +407,42 @@ func _sync_plates() -> void:
 			plate.position = _centres[i] - Vector2.ONE * _plate_size * 0.5
 			plate.size = Vector2.ONE * _plate_size
 			plate.pivot_offset = Vector2.ONE * _plate_size * 0.5
+
+
+## Plates that fit one row at the minimum size (the layout wraps
+## to a second row/arc beyond this instead of shrinking below the
+## minimum or dropping an exit).
+func _row_capacity() -> int:
+	if _viewport_size.x <= 0.0:
+		return maxi(_exits.size(), 1)
+	var gap := 10.0 * _ui_scale
+	var available := _viewport_size.x - 24.0 * _ui_scale
+	if available <= 0.0:
+		return 1
+	return maxi(1, floori((available + gap) / (MIN_SIZE * _ui_scale + gap)))
+
+
+## Plates that fit one side-stack column at the minimum size.
+func _side_per_column(available_h: float) -> int:
+	if available_h <= 0.0:
+		return 1
+	var gap := 10.0 * _ui_scale
+	return maxi(1, floori((available_h + gap) / (MIN_SIZE * _ui_scale + gap)))
+
+
+## Top line of each side group (left, middle, right): the right
+## stack must also clear the Environment/entry column at the right
+## edge, not just the toolbar line.
+func _side_tops() -> Array:
+	var gap := 10.0 * _ui_scale
+	var right_top := _top_limit()
+	for blocked in _blocked:
+		var b: Rect2 = blocked
+		if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
+			continue
+		if b.end.x >= _viewport_size.x - 24.0 * _ui_scale:
+			right_top = maxf(right_top, b.end.y + gap)
+	return [_top_limit(), _top_limit(), right_top]
 
 
 func _fit_plate_size() -> void:
@@ -397,27 +454,27 @@ func _fit_plate_size() -> void:
 	var fitted := desired
 	if layout_style == "sides":
 		var groups := _side_groups()
-		# The right stack must also clear the Environment/entry
-		# column at the right edge, not just the toolbar line.
-		var right_top := _top_limit()
-		for blocked in _blocked:
-			var b: Rect2 = blocked
-			if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
-				continue
-			if b.end.x >= _viewport_size.x - 24.0 * scale:
-				right_top = maxf(right_top, b.end.y + gap)
-		var tops := [_top_limit(), _top_limit(), right_top]
+		var tops := _side_tops()
 		var bottom := _bottom_limit()
 		for gi in groups.size():
 			var group: Array = groups[gi]
 			if group.size() > 1:
-				var available := bottom - float(tops[gi]) - float(group.size() - 1) * gap
+				var avail_h := bottom - float(tops[gi])
+				# One column shows `shown` plates; a group too tall
+				# for one column at the minimum size wraps into a
+				# second column at the same minimum size.
+				var shown := mini(group.size(), _side_per_column(avail_h))
+				var available := avail_h - float(shown - 1) * gap
 				if available > 0.0:
-					fitted = minf(fitted, available / float(group.size()))
+					fitted = minf(fitted, available / float(shown))
 	else:
 		var available_w := _viewport_size.x - 24.0 * scale
 		if available_w > 0.0 and n > 0:
-			fitted = minf(desired, (available_w - float(n - 1) * gap) / float(n))
+			# Shrink to one row while every plate stays above the
+			# minimum; beyond the row capacity at the minimum size
+			# the layout wraps instead of dropping an exit.
+			var per_row := mini(n, _row_capacity())
+			fitted = minf(desired, (available_w - float(per_row - 1) * gap) / float(per_row))
 		if layout_style == "fan" and _viewport_size.y > 0.0:
 			# The fan hangs over the road ahead: on a short landscape
 			# phone cap it to a share of the height so it cannot eat
@@ -471,38 +528,65 @@ func _reposition() -> void:
 	var half := d * 0.5
 	match layout_style:
 		"row":
-			var total := float(n) * d + float(n - 1) * gap
-			var x0 := (_viewport_size.x - total) * 0.5
-			var cy := _bottom_limit() - half
+			# One centred row, wrapping to a second row above it
+			# when the minimum size would not fit them all.
+			var cap := maxi(_row_capacity(), 1)
+			var rows := (n + cap - 1) / cap
 			for i in n:
-				_centres.append(Vector2(x0 + half + float(i) * (d + gap), cy))
+				var r := i / cap
+				var count_r := mini(cap, n - r * cap)
+				var total_r := float(count_r) * d + float(count_r - 1) * gap
+				var x0_r := (_viewport_size.x - total_r) * 0.5
+				var cy_r := _bottom_limit() - half - float(rows - 1 - r) * (d + gap)
+				_centres.append(Vector2(x0_r + half + float(i % cap) * (d + gap), cy_r))
 		"sides":
 			_centres.resize(n)
 			var groups := _side_groups()
+			var tops := _side_tops()
 			var thumb_cy := _bottom_limit() - half - 120.0 * scale
 			thumb_cy = clampf(thumb_cy, _top_limit() + half, _bottom_limit() - half)
 			var stacks := [groups[0], groups[2]]
-			var xs := [12.0 * scale + half, _viewport_size.x - 12.0 * scale - half]
 			for g in stacks.size():
 				var group: Array = stacks[g]
 				if group.is_empty():
 					continue
-				var total_h := float(group.size()) * d + float(group.size() - 1) * gap
-				var top := clampf(thumb_cy - total_h * 0.5, _top_limit(), _bottom_limit() - total_h)
+				var top_line := float(tops[g * 2])
+				var avail_h := _bottom_limit() - top_line
+				var per_col := _side_per_column(avail_h)
+				var cols := (group.size() + per_col - 1) / per_col
 				for j in group.size():
-					_centres[group[j]] = Vector2(xs[g], top + half + float(j) * (d + gap))
+					var col := j / per_col
+					var col_count := mini(per_col, group.size() - col * per_col)
+					var col_h := float(col_count) * d + float(col_count - 1) * gap
+					var col_top: float
+					if cols == 1:
+						col_top = clampf(thumb_cy - col_h * 0.5, _top_limit(), _bottom_limit() - col_h)
+					else:
+						# A wrapped stack centres in its whole
+						# band; further columns step inwards.
+						var mid := top_line + avail_h * 0.5
+						col_top = clampf(mid - col_h * 0.5, top_line, maxf(top_line, _bottom_limit() - col_h))
+					var x := 12.0 * scale + half + float(col) * (d + gap) if g == 0 else _viewport_size.x - 12.0 * scale - half - float(col) * (d + gap)
+					_centres[group[j]] = Vector2(x, col_top + half + float(j % per_col) * (d + gap))
 			var middle: Array = groups[1]
 			if not middle.is_empty():
-				var total_w := float(middle.size()) * d + float(middle.size() - 1) * gap
-				var x0 := (_viewport_size.x - total_w) * 0.5
-				var cy := _top_limit() + half
+				var cap_m := maxi(_row_capacity(), 1)
 				for j in middle.size():
-					_centres[middle[j]] = Vector2(x0 + half + float(j) * (d + gap), cy)
+					var r_m := j / cap_m
+					var count_m := mini(cap_m, middle.size() - r_m * cap_m)
+					var total_m := float(count_m) * d + float(count_m - 1) * gap
+					var x0_m := (_viewport_size.x - total_m) * 0.5
+					_centres[middle[j]] = Vector2(x0_m + half + float(j % cap_m) * (d + gap), _top_limit() + half + float(r_m) * (d + gap))
 			while _centres.size() < n:
 				_centres.append(Vector2(_viewport_size.x * 0.5, _top_limit() + half))
 		_: # fan
-			var total := float(n) * d + float(n - 1) * gap
-			var x0 := (_viewport_size.x - total) * 0.5
+			# One arc, wrapping to a second arc below it when the
+			# minimum size would not fit them all in one row.
+			var cap_f := maxi(_row_capacity(), 1)
+			var arc_drop := 44.0 * scale
+			var widest := mini(n, cap_f)
+			var total_widest := float(widest) * d + float(widest - 1) * gap
+			var x0_widest := (_viewport_size.x - total_widest) * 0.5
 			var top_cy := _top_limit() + half
 			# On a narrow screen the fan's right end reaches the
 			# Environment/entry column: drop the whole arc below that
@@ -511,12 +595,18 @@ func _reposition() -> void:
 				var b: Rect2 = blocked
 				if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
 					continue
-				if x0 + total > b.position.x - gap and x0 < b.end.x + gap:
+				if x0_widest + total_widest > b.position.x - gap and x0_widest < b.end.x + gap:
 					top_cy = maxf(top_cy, b.end.y + gap + half)
-			var arc_drop := 44.0 * scale
 			for i in n:
+				var r_f := i / cap_f
+				var count_f := mini(cap_f, n - r_f * cap_f)
+				var total_f := float(count_f) * d + float(count_f - 1) * gap
+				var x0_f := (_viewport_size.x - total_f) * 0.5
 				var share := clampf(absf(float(_display_angles[i])) / (PI * 0.5), 0.0, 1.0)
-				_centres.append(Vector2(x0 + half + float(i) * (d + gap), top_cy + share * arc_drop))
+				# The row pitch includes the arc drop, so the arc
+				# variance inside one row cannot reach the next row.
+				var cy_f := top_cy + float(r_f) * (d + gap + arc_drop) + share * arc_drop
+				_centres.append(Vector2(x0_f + half + float(i % cap_f) * (d + gap), cy_f))
 	_avoid_blocked()
 
 
@@ -583,13 +673,10 @@ func _animate(delta: float) -> void:
 		if i == pressed_index:
 			target_scale *= 0.94
 		plate.scale_now = move_toward(plate.scale_now, target_scale, maxf(delta, 0.001) * 5.0) if delta > 0.0 else target_scale
+		# Alpha is only the fade in/out (the `ease` factor below):
+		# dimmed plates step back through their muted opaque colours
+		# (see `_sync_plates`), never through permanent transparency.
 		var target_alpha := 1.0
-		if is_chosen:
-			target_alpha = 1.0
-		elif _locked:
-			target_alpha = 0.55
-		elif _chosen_exit != -1:
-			target_alpha = 0.82
 		plate.alpha_now = move_toward(plate.alpha_now, target_alpha, maxf(delta, 0.001) * 5.0) if delta > 0.0 else target_alpha
 		if not is_equal_approx(plate.scale_now, target_scale) or not is_equal_approx(plate.alpha_now, target_alpha):
 			settled = false
@@ -604,6 +691,9 @@ class ArrowPlate extends Control:
 	var angle := 0.0
 	var chosen := false
 	var locked := false
+	## Stepped back because another exit is chosen or the offer is
+	## locked: drawn with muted opaque colours, never with alpha.
+	var dimmed := false
 	var dark := false
 	var state_sig := ""
 	var scale_now := 1.0
@@ -611,6 +701,10 @@ class ArrowPlate extends Control:
 
 	## One round toy plate with a bending stem and a clear head: the
 	## head points along `angle` (0 up, negative left, positive right).
+	## The arrow glyph is a single opaque outline (stem, head and the
+	## round foot in one polygon), so no two primitives of the glyph
+	## can blend over each other and darken a joint; every colour is
+	## opaque and only the plate fade animates alpha.
 	func _draw() -> void:
 		if size.x <= 0.0:
 			return
@@ -618,24 +712,24 @@ class ArrowPlate extends Control:
 		var unit := d / TARGET_SIZE
 		var centre := size * 0.5
 		var shadow := StyleBoxFlat.new()
-		shadow.bg_color = Color(0.04, 0.07, 0.06, 0.24)
+		shadow.bg_color = Color(0.04, 0.07, 0.06, 0.16 if dimmed else 0.24)
 		shadow.set_corner_radius_all(roundi(d * 0.38))
 		draw_style_box(shadow, Rect2(Vector2(0, 3.0 * unit), size))
 		var plate := StyleBoxFlat.new()
 		if chosen:
 			plate.bg_color = Color("f4c95d") if not dark else Color("e8b64c")
 			plate.border_color = Color("a8731c") if not dark else Color("c99a34")
+		elif dimmed:
+			plate.bg_color = Color("454f4c") if dark else Color("d9d6c3")
+			plate.border_color = Color("5d6a64") if dark else Color("a3ad94")
 		else:
 			plate.bg_color = Color("3b4b49") if dark else Color("fff6df")
 			plate.border_color = Color("60736a") if dark else Color("8fa07c")
 		plate.set_corner_radius_all(roundi(d * 0.38))
 		plate.set_border_width_all(maxi(2, roundi(3.0 * unit)))
 		draw_style_box(plate, Rect2(Vector2.ZERO, size))
-		var ink := Color("5a3d12") if chosen else (Color("dce5d2") if dark else Color("4d6343"))
-		if locked and not chosen:
-			ink.a = 0.75
+		var ink := Color("5a3d12") if chosen else (Color("a7b39c") if dimmed and dark else Color("87977a") if dimmed else Color("dce5d2") if dark else Color("4d6343"))
 		var dir := Vector2(sin(angle), -cos(angle))
-		var side := dir.orthogonal()
 		# The stem starts shifted away from the turn, so even a strong
 		# turn (past 100 degrees) crosses the plate's width instead of
 		# hooking cramped in its corner; straight on stays centred.
@@ -649,23 +743,42 @@ class ArrowPlate extends Control:
 		var control1 := start + Vector2(0, -d * 0.22)
 		var control2 := head_centre - dir * d * 0.14
 		var width := d * 0.135
-		var ribbon := PackedVector2Array()
 		var samples: Array = []
 		for step in 13:
 			var t := float(step) / 12.0
 			var u := 1.0 - t
 			samples.append(u * u * u * start + 3.0 * u * u * t * control1 + 3.0 * u * t * t * control2 + t * t * t * head_centre)
+		# One outline for the whole glyph: up the left side of the
+		# stem, out around the head (barb, tip, barb), back down the
+		# right side and around the round foot. No separate cap
+		# circle or head triangle overlaps the stem.
+		var left_side := PackedVector2Array()
+		var right_side := PackedVector2Array()
 		for i in samples.size():
 			var tangent: Vector2 = (samples[min(i + 1, samples.size() - 1)] - samples[max(i - 1, 0)]).normalized()
 			if tangent == Vector2.ZERO:
 				tangent = dir
-			ribbon.append(samples[i] + tangent.orthogonal() * width * 0.5)
-		for i in range(samples.size() - 1, -1, -1):
-			var tangent: Vector2 = (samples[min(i + 1, samples.size() - 1)] - samples[max(i - 1, 0)]).normalized()
-			if tangent == Vector2.ZERO:
-				tangent = dir
-			ribbon.append(samples[i] - tangent.orthogonal() * width * 0.5)
-		draw_colored_polygon(ribbon, ink)
-		draw_circle(start, width * 0.5, ink)
+			left_side.append(samples[i] + tangent.orthogonal() * width * 0.5)
+			right_side.append(samples[i] - tangent.orthogonal() * width * 0.5)
+		var head_tangent: Vector2 = (samples[samples.size() - 1] - samples[samples.size() - 2]).normalized()
+		if head_tangent == Vector2.ZERO:
+			head_tangent = dir
+		var head_side := head_tangent.orthogonal()
 		var barb := d * 0.205
-		draw_colored_polygon(PackedVector2Array([tip, head_centre - side * barb, head_centre + side * barb]), ink)
+		var outline := PackedVector2Array()
+		outline.append_array(left_side)
+		outline.append(head_centre + head_side * barb)
+		outline.append(tip)
+		outline.append(head_centre - head_side * barb)
+		for i in range(right_side.size() - 1, -1, -1):
+			outline.append(right_side[i])
+		# Round foot: the semicircle behind `start` joining the right
+		# side back to the left side (both endpoints already drawn).
+		var foot_tangent: Vector2 = (samples[1] - samples[0]).normalized()
+		if foot_tangent == Vector2.ZERO:
+			foot_tangent = dir
+		var foot_side := foot_tangent.orthogonal()
+		for step in range(1, 8):
+			var phi := PI * float(step) / 8.0
+			outline.append(start + (-foot_side * cos(phi) - foot_tangent * sin(phi)) * width * 0.5)
+		draw_colored_polygon(outline, ink)

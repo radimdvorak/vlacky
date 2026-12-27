@@ -219,6 +219,9 @@ func _run() -> void:
 	_group_begin("_way_arrows_checks")
 	await _way_arrows_checks()
 	_group_end()
+	_group_begin("_way_arrows_e2e_checks")
+	await _way_arrows_e2e_checks()
+	_group_end()
 	_group_begin("_truck_cab")
 	await _truck_cab()
 	_group_end()
@@ -232,10 +235,9 @@ func _run() -> void:
 
 
 func _way_offer(chosen: int, locked: bool, angles: Array) -> Dictionary:
-	var keys := [11, 22, 33, 44, 55]
 	var exits: Array = []
 	for i in angles.size():
-		exits.append({"exit": keys[i], "angle": float(angles[i])})
+		exits.append({"exit": 11 * (i + 1), "angle": float(angles[i])})
 	return {"node": 7, "from": 3, "distance": 150.0, "locked": locked, "chosen": chosen, "exits": exits}
 
 
@@ -246,11 +248,12 @@ func _way_read(vehicle_id: int) -> Dictionary:
 
 
 ## Fake traffic side of the contract: refuses a locked or off-offer
-## exit, otherwise records the wish and reports it back as chosen.
-func _way_request(vehicle_id: int, node: int, exit_key: int) -> bool:
-	(_way_state["requests"] as Array).append([vehicle_id, node, exit_key])
+## exit (wrong node or wrong incoming lane included), otherwise
+## records the wish and reports it back as chosen.
+func _way_request(vehicle_id: int, node: int, from_key: int, exit_key: int) -> bool:
+	(_way_state["requests"] as Array).append([vehicle_id, node, from_key, exit_key])
 	var current: Dictionary = _way_state["offer"]
-	if current.is_empty() or bool(current.get("locked", false)) or int(current.get("node", -1)) != node:
+	if current.is_empty() or bool(current.get("locked", false)) or int(current.get("node", -1)) != node or int(current.get("from", -1)) != from_key:
 		return false
 	for entry in current.get("exits", []):
 		if int(entry["exit"]) == exit_key:
@@ -286,10 +289,13 @@ func _way_arrows_checks() -> void:
 	await _settle()
 	var view: ViewMode = _world.view_mode
 	var arrows = view._way_arrows
-	view.set_mode(ViewMode.CAB, car_id)
-	await process_frame
+	# The providers must be in before the cab frame: the real facade
+	# offers this very crossroads, so one frame through it would show
+	# the real arrows and the fade-out would still be visible here.
 	view.way_offer_provider = Callable(self, "_way_read")
 	view.way_request_provider = Callable(self, "_way_request")
+	view.set_mode(ViewMode.CAB, car_id)
+	await process_frame
 	_check(arrows.layout_style == "fan", "Way arrows default to the fan layout")
 	_check(not arrows.visible, "Way arrows stay hidden with no offer on a road vehicle")
 	view.refresh_way_arrows()
@@ -353,8 +359,10 @@ func _way_arrows_checks() -> void:
 	view.reset_look()
 	_touch_tap(3, left_c)
 	await process_frame
-	_check((_way_state["requests"] as Array).size() == 1 and (_way_state["requests"][0] as Array) == [car_id, 7, 11], "Touch tap on the left way arrow requests its exit")
+	_check((_way_state["requests"] as Array).size() == 1 and (_way_state["requests"][0] as Array) == [car_id, 7, 3, 11], "Touch tap on the left way arrow requests its exit with node and incoming lane")
 	_check(bool(arrows._plates[0].chosen), "The tapped way arrow is marked chosen")
+	arrows._animate(0.35)
+	_check(bool(arrows._plates[1].dimmed) and not bool(arrows._plates[0].dimmed) and is_equal_approx(float(arrows._plates[1].alpha_now), 1.0) and is_equal_approx(float(arrows._plates[1].modulate.a), 1.0), "Unchosen way arrows step back with muted colours, not permanent alpha")
 	_tap(left_c)
 	await process_frame
 	_check(int(_way_state["offer"]["chosen"]) == 11, "Tapping the chosen way arrow keeps the choice")
@@ -411,7 +419,21 @@ func _way_arrows_checks() -> void:
 	view.refresh_way_arrows()
 	_touch(7, false, left_c)
 	await process_frame
-	_check((_way_state["requests"] as Array).size() == stale_reqs + 1 and (_way_state["requests"][-1] as Array) == [car_id, 7, 11], "A press survives distance and chosen changes at the same junction")
+	_check((_way_state["requests"] as Array).size() == stale_reqs + 1 and (_way_state["requests"][-1] as Array) == [car_id, 7, 3, 11], "A press survives distance and chosen changes at the same junction")
+	# The same node reached by another incoming lane (a short loop
+	# back to the junction) is a different junction identity: the
+	# held press drops, and the new offer restarts its fade-in.
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	_touch(7, true, left_c)
+	var other_from := _way_offer(-1, false, angles3)
+	other_from["from"] = 4
+	_way_state["offer"] = other_from
+	view.refresh_way_arrows()
+	_check(int(arrows.pointer) == 7 and arrows.pressed_index == -1 and arrows.appear < 0.05, "Same node by another incoming lane drops the held way press")
+	_touch(7, false, left_c)
+	_check((_way_state["requests"] as Array).size() == stale_reqs + 1 and int(arrows.pointer) == -2, "Releasing a press dropped by the incoming-lane change chooses nothing")
 	_way_state["offer"] = _way_offer(-1, false, angles3)
 	view.refresh_way_arrows()
 	arrows._animate(0.35)
@@ -591,6 +613,72 @@ func _way_arrows_checks() -> void:
 					for b in range(a + 1, prects.size()):
 						ok = ok and not prects[a].intersects(prects[b])
 				_check(ok, "Way arrows %s with %d exits clear tablet/phone/narrow HUD at %s (rects %s, blocked %s)" % [style, angles.size(), str(screen), str(prects), str(blocked)])
+	# More than five exits are never dropped: every one gets a plate
+	# and the layout shrinks or wraps (second row/arc on narrow).
+	for screen in [Vector2i(1280, 768), Vector2i(430, 900)]:
+		for style in ["fan", "row", "sides"]:
+			for angles in [[-2.2, -1.2, -0.2, 0.5, 1.2, 1.9], [-2.2, -1.5, -0.8, -0.1, 0.6, 1.3, 2.0]]:
+				root.size = screen
+				await process_frame
+				await process_frame
+				arrows.layout_style = style
+				view._resize()
+				_way_state["offer"] = _way_offer(-1, false, angles)
+				view.refresh_way_arrows()
+				arrows._animate(0.35)
+				var many_rects: Array = arrows.plate_rects()
+				var logical_many: Vector2 = root.get_visible_rect().size
+				var ui_scale_many: float = logical_many.x / float(screen.x)
+				var min_target_many: float = (88.0 if screen.x >= 1200 else 64.0) * ui_scale_many - 0.5
+				var viewport_many := Rect2(Vector2.ZERO, logical_many)
+				var blocked_many: Array = []
+				if show_toolbar_blocked(view):
+					blocked_many.append(Rect2(0, 0, logical_many.x, _world._toolbar.home_rect().end.y))
+				if view._env_button.visible:
+					blocked_many.append(view._env_button.get_global_rect())
+				if view._explorer != null and view._explorer._entry_visible and view._explorer.entry_rect().size.x > 0.0:
+					blocked_many.append(view._explorer.entry_rect())
+				if view._hud_bottom_top > 0.0 and view._hud_bottom_top < logical_many.y:
+					blocked_many.append(Rect2(0, view._hud_bottom_top, logical_many.x, logical_many.y - view._hud_bottom_top))
+				var ok_many: bool = many_rects.size() == angles.size()
+				for r in many_rects:
+					ok_many = ok_many and r.size.x >= min_target_many and r.size.y >= min_target_many
+					ok_many = ok_many and viewport_many.encloses(r)
+					for b in blocked_many:
+						ok_many = ok_many and not r.intersects(b)
+				for a in many_rects.size():
+					for b in range(a + 1, many_rects.size()):
+						ok_many = ok_many and not many_rects[a].intersects(many_rects[b])
+				_check(ok_many, "Way arrows %s show all %d exits clear of HUD at %s (rects %s, blocked %s)" % [style, angles.size(), str(screen), str(many_rects), str(blocked_many)])
+	# The sky entry star can appear after the last layout (its
+	# refresh runs per frame, with no resize): the arrows must move
+	# clear of it on the narrow screen without any resize.
+	root.size = Vector2i(430, 900)
+	await process_frame
+	await process_frame
+	arrows.layout_style = "fan"
+	view._resize()
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	var before_star: Array = arrows.plate_rects()
+	# Put the star rect over the rightmost plate (where it lands on
+	# a real narrow screen) and let it appear: the blocked-rect sync
+	# must re-lay the fan clear of it with no resize. The explorer's
+	# own rect is restored right after.
+	var saved_entry: Rect2 = view._explorer.entry_rect()
+	var star_rect := Rect2(before_star[before_star.size() - 1].position + Vector2(20, 20), Vector2(60, 60))
+	view._explorer._rects["entry"] = star_rect
+	view._explorer._entry_visible = true
+	view._sync_way_blocked()
+	var after_star: Array = arrows.plate_rects()
+	var hits_star := false
+	for r in after_star:
+		hits_star = hits_star or r.intersects(star_rect)
+	_check(not hits_star and before_star != after_star, "Sky entry star appearing after layout re-lays way arrows clear of it (before %s, after %s, star %s)" % [str(before_star), str(after_star), str(star_rect)])
+	view._explorer._rects["entry"] = saved_entry
+	view._explorer._entry_visible = false
+	view._sync_way_blocked()
 	root.size = old_size
 	await process_frame
 	arrows.layout_style = "fan"
@@ -600,6 +688,102 @@ func _way_arrows_checks() -> void:
 	_way_state["offer"] = {}
 	view.refresh_way_arrows()
 	_check_input_clean(view, "way arrows")
+
+
+## End to end through the real facade (no injected provider): a
+## real AI car in the cab, the real offer of the crossroads ahead,
+## a press and release on the right-hand arrow through `_input`
+## sets `car.way`; switching to Free Drive in between hides the
+## arrows and clears the wish, handback brings both back; the car
+## then steps through the junction, leaves by the wished road and
+## the arrows fade out behind it.
+func _way_arrows_e2e_checks() -> void:
+	var old_size := root.size
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)]), PackedVector2Array([Vector2(700, 100), Vector2(700, 700)])])
+	_world._roads.prepare_network()
+	_world._select_tool(Main.Toolbar.Action.CAR)
+	_world._place_car(Vector2(350, 413))
+	var car = _world._cars[0]
+	car.stopped = true
+	var car_id: int = car.get_instance_id()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	var arrows = view._way_arrows
+	view.set_mode(ViewMode.CAB, car_id)
+	await process_frame
+	for i in 60:
+		view._sync_way_arrows(0.11)
+		if arrows.visible:
+			break
+		await process_frame
+	var offer: Dictionary = _world.vehicle_way(car_id)
+	_check(arrows.visible and not offer.is_empty() and int(arrows.offer.get("node", -1)) == int(offer.get("node", -1)) and (arrows.offer.get("exits", []) as Array).size() == 3, "Real facade offer shows way arrows in the cab (offer %s)" % str(offer))
+	arrows._animate(0.35)
+	# The wished exit is the right-hand arm (south, angle about
+	# +PI/2 heading east); its plate is the one sorted last.
+	var right_exit := -1
+	for entry in offer.get("exits", []):
+		if absf(float(entry["angle"]) - PI * 0.5) < 0.2:
+			right_exit = int(entry["exit"])
+	var right_index := -1
+	for i in (arrows.offer.get("exits", []) as Array).size():
+		if int(arrows.offer["exits"][i]["exit"]) == right_exit:
+			right_index = i
+	_check(right_exit >= 0 and right_index >= 0, "Real offer lists the right-hand exit (offer %s)" % str(offer))
+	var right_centre: Vector2 = arrows.plate_rect(right_index).get_center()
+	_touch_tap(3, right_centre)
+	await process_frame
+	_check(not car.way.is_empty() and int(car.way.get("exit", -1)) == right_exit and int(car.way.get("node", -1)) == int(offer.get("node", -1)), "Press and release on the real way arrow sets car.way (way %s)" % str(car.way))
+	_check(int(_world.vehicle_way(car_id).get("chosen", -1)) == right_exit, "Real facade reports the wished exit as chosen")
+	# Free Drive in the middle: arrows gone at once, wish cleared.
+	_tap(view._wheel_button.get_global_rect().get_center())
+	await process_frame
+	await process_frame
+	view._sync_way_arrows(0.2)
+	_check(not arrows.visible and bool(car.free_drive) and car.way.is_empty(), "Switching to Free Drive hides way arrows and clears the wish (free_drive %s, way %s)" % [str(car.free_drive), str(car.way)])
+	_world.request_free_drive_stop(false)
+	await process_frame
+	await process_frame
+	for i in 60:
+		view._sync_way_arrows(0.11)
+		if arrows.visible:
+			break
+		await process_frame
+	_check(not car.free_drive and car.way.is_empty() and arrows.visible, "Handback ends Free Drive and the way arrows return (way %s)" % str(car.way))
+	arrows._animate(0.35)
+	right_centre = arrows.plate_rect(right_index).get_center()
+	_touch_tap(3, right_centre)
+	await process_frame
+	_check(int(car.way.get("exit", -1)) == right_exit, "After handback a tap on the way arrow sets the wish again (way %s)" % str(car.way))
+	# Step the real AI car through the junction by the wished road.
+	car.stopped = false
+	var wish_kept := false
+	var left_by := false
+	for step_i in 30 * 60:
+		_world._traffic.step(1.0 / 60)
+		if step_i % 6 == 5:
+			view._sync_way_arrows(1.0 / 60)
+			arrows._animate(1.0 / 60)
+		if int(car.way.get("exit", -1)) == right_exit:
+			wish_kept = true
+		if car.turn.is_empty() and car.position.y > 580.0 and absf(car.position.x - 700.0) < 80.0:
+			left_by = true
+			break
+	_check(left_by and wish_kept, "Vehicle steps through the junction and leaves by the wished road (at %s, way %s)" % [str(car.position), str(car.way)])
+	_check(car.way.is_empty(), "The wish ends once the vehicle has taken its exit (way %s)" % str(car.way))
+	for i in 30:
+		view._sync_way_arrows(0.11)
+		arrows._animate(0.05)
+		await process_frame
+		if not arrows.visible:
+			break
+	_check(not arrows.visible, "Way arrows fade out after the vehicle leaves by the wished road")
+	root.size = old_size
+	await process_frame
+	_check_input_clean(view, "way arrows e2e")
 
 
 func show_toolbar_blocked(view) -> bool:
