@@ -5,7 +5,7 @@ param(
     [string]$Apk,
     [string]$WorldFile,
     [ValidateSet("demo","regular","stress")][string]$Fixture = "demo",
-    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','hitch_gameplay','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','field_cost','field_heavy_cost','field_winter_cost','field_press_cost','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
+    [ValidateSet('lamps','original','no_msaa','no_shadows','balanced','tablet','breakdown','environment','fog_guard','fog_recovery','camera','prepare','render_cost','compat_cost','grove_diag','forest_hlod','forest_hlod_play','forest_hlod_play_b','forest_hlod_zoom','forest_hlod_prepare','painted_prepare','large_world_hlod','large_world_plain','close_tune','hitch_world','hitch_world_b','hitch_world_short','hitch_gameplay','large_world','cpu_cost','gpu_cost','fog_cost','lod_cost','trunk_cost','meadow_cost','fieldroad_cost','field_cost','field_heavy_cost','field_winter_cost','field_press_cost','drive_tracks','drive_tracks_return','shore_cost','surface_flicker','details','cost','guard','near','models','model_lod','model_lod_tune','painted','painted_tune','painted_final','models_guard','models_fog','gameplay','gameplay_hitch','gameplay_rocks','gameplay_playground','gameplay_garden','gameplay_forest','gameplay_boats','gameplay_boat_live','gameplay_boat_view','gameplay_boat_streams','gameplay_piers','gameplay_christmas','gameplay_smoke')][string[]]$Profile = @('tablet'),
     [switch]$KeepInstalled,
     [switch]$Play,
     [switch]$PlayOnly,
@@ -208,6 +208,7 @@ function Get-ProfileTimeout([string]$Name) {
         'gameplay_boat_view' { return 500 }
         'gameplay_boat_streams' { return 500 }
         'close_tune' { return 420 }
+        'drive_tracks' { return 1500 }
         { $_ -like 'gameplay_s*' } { return 600 }
         default { return 300 }
     }
