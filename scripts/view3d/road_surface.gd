@@ -78,17 +78,83 @@ static func _join(surface: SurfaceTool, center: Vector3, incoming: Vector3, outg
 		normal := Vector3.UP) -> void:
 	var a := Vector2(incoming.x, incoming.z)
 	var b := Vector2(outgoing.x, outgoing.z)
-	var turn := atan2(a.cross(b), a.dot(b))
-	if absf(turn) < 0.000001: return
-	# The inner rectangles already overlap. Only the outer wedge needs filling.
-	var outside := Vector2(-a.y, a.x) * -signf(turn) * width
-	var steps := maxi(1, ceili(absf(turn) / JOIN_STEP))
-	for i in steps:
-		var left := outside.rotated(turn * i / steps)
-		var right := outside.rotated(turn * (i + 1) / steps)
-		var first := center + Vector3(left.x, 0, left.y)
-		var second := center + Vector3(right.x, 0, right.y)
+	var turn := a.angle_to(b)
+	var rim := _rim(a, b, width)
+	for i in rim.size() - 1:
+		var first := center + Vector3(rim[i].x, 0, rim[i].y)
+		var second := center + Vector3(rim[i + 1].x, 0, rim[i + 1].y)
 		# Godot's upward-facing winding, also when the road turns right.
 		for v in [center, first if turn > 0 else second, second if turn > 0 else first]:
 			surface.set_normal(normal)
 			surface.add_vertex(v)
+
+
+## The outer edge of the round join between two directions, from the middle of
+## the stroke; empty where the decks need none.
+static func _rim(incoming: Vector2, outgoing: Vector2, width: float) -> PackedVector2Array:
+	var result := PackedVector2Array()
+	var turn := incoming.angle_to(outgoing)
+	if absf(turn) < 0.000001: return result
+	# The inner rectangles already overlap. Only the outer wedge needs filling.
+	var outside := Vector2(-incoming.y, incoming.x).normalized() * -signf(turn) * width
+	var steps := maxi(1, ceili(absf(turn) / JOIN_STEP))
+	for i in steps + 1: result.append(outside.rotated(turn * i / steps))
+	return result
+
+
+## The plan of the deck `append` makes from `a` to `b`, for what is laid on it or
+## kept off it.
+static func deck_plan(a: Vector2, b: Vector2, half_width: float) -> PackedVector2Array:
+	var side := (b - a).orthogonal().normalized() * half_width
+	return PackedVector2Array([a - side, b - side, b + side, a + side])
+
+
+## The plan of the round join `append` makes at `center` between the decks running
+## along `incoming` and `outgoing`; empty where it makes none.
+static func join_plan(center: Vector2, incoming: Vector2, outgoing: Vector2, half_width: float) -> PackedVector2Array:
+	var rim := _rim(incoming, outgoing, half_width)
+	if rim.is_empty(): return rim
+	var result := PackedVector2Array([center])
+	for p in rim: result.append(center + p)
+	return result
+
+
+## The part of a convex polygon on the side of the line through `on` that
+## `normal` points to; empty when nothing of it lies there.
+static func clip(piece: PackedVector2Array, on: Vector2, normal: Vector2) -> PackedVector2Array:
+	var inside := false
+	var outside := false
+	for p in piece:
+		var side := (p - on).dot(normal)
+		inside = inside or side > 0.01
+		outside = outside or side < -0.01
+	if not inside: return PackedVector2Array()
+	if not outside: return piece
+	var result := PackedVector2Array()
+	for i in piece.size():
+		var a := piece[i]
+		var b := piece[(i + 1) % piece.size()]
+		var from := (a - on).dot(normal)
+		var to := (b - on).dot(normal)
+		if from >= 0.0: result.append(a)
+		if from * to < 0.0: result.append(a.lerp(b, from / (from - to)))
+	return result
+
+
+## A convex polygon cut by another: [the part inside `plan` (empty if they miss),
+## the convex parts outside it]. One that misses comes back whole.
+static func split(piece: PackedVector2Array, plan: PackedVector2Array) -> Array:
+	var middle := Vector2.ZERO
+	for p in plan: middle += p
+	middle /= plan.size()
+	var inside := piece
+	var outside: Array = []
+	for i in plan.size():
+		var a := plan[i]
+		var inward := (plan[(i + 1) % plan.size()] - a).orthogonal().normalized()
+		if inward.dot(middle - a) < 0.0: inward = -inward
+		var rest := clip(inside, a, -inward)
+		if not rest.is_empty(): outside.append(rest)
+		inside = clip(inside, a, inward)
+		if inside.is_empty(): return [inside, [piece]]
+	return [inside, outside]

@@ -1508,6 +1508,7 @@ func _forest_roads(geometry: State.Geometry) -> void:
 			var road: int = rows[i][2] if rows[i][2] >= 0 else rows[i - 1][2]
 			var steps: Array[int] = []
 			if road >= 0: steps = _raised_steps(road, (rows[i - 1][0] + rows[i][0]) * 0.5)
+			var facets: Array = [] if steps.is_empty() else _facets(road, steps)
 			for column in 2:
 				var offsets := [-half, 0.0, half]
 				var corners: Array[Vector2] = []
@@ -1515,11 +1516,13 @@ func _forest_roads(geometry: State.Geometry) -> void:
 					for offset in [offsets[column], offsets[column + 1]]: corners.append(row[0] + row[1] * offset)
 				for triangle in [[0, 1, 2], [1, 3, 2]]:
 					var flat := PackedVector2Array([corners[triangle[0]], corners[triangle[1]], corners[triangle[2]]])
-					var pieces: Array = [[flat, -1]] if steps.is_empty() else _on_decks(flat, road, steps)
+					var pieces: Array = [[flat, [], -1]] if steps.is_empty() else _on_decks(flat, road, steps, facets)
 					for entry in pieces:
 						var vertices := PackedVector3Array()
 						for p: Vector2 in entry[0]:
-							var lift := 0.0 if entry[1] < 0 else _deck_height(road, entry[1], p)
+							var lift := 0.0
+							if not entry[1].is_empty(): lift = _plane_height(entry[1], p)
+							elif entry[2] >= 0: lift = _deck_height(road, entry[2], p)
 							# Bumps fade out where the road is raised on a bridge.
 							vertices.append(point(p, FOREST_ROAD_HEIGHT + lift + forest_index.bump(p) * (1.0 - smoothstep(0.0, 0.05, lift))))
 						for k in range(1, vertices.size() - 1):
@@ -1608,49 +1611,87 @@ func _deck_height(road: int, step: int, at: Vector2) -> float:
 	return lerpf(line.heights[step], line.heights[step + 1], t)
 
 
-## A map triangle in convex pieces, each with the step of the road whose deck
-## plane it lies on, so that what is laid on it follows the asphalt however
-## obliquely it crosses: cut along the edges of the decks, and where two decks
-## overlap on the inside of a bend, along the line where their planes change
-## places. A piece off every deck takes the nearest one.
-func _on_decks(triangle: PackedVector2Array, road: int, steps: Array[int]) -> Array:
+## The asphalt of the steps of a road as `RoadSurface` builds it: their decks and
+## the round joins between them, each [plan, point, grade, height at that point,
+## box of the plan].
+func _facets(road: int, steps: Array[int]) -> Array:
 	var line := infrastructure.road_polyline(road)
 	var points: PackedVector2Array = line.points
 	var heights: PackedFloat32Array = line.heights
-	var pieces: Array = [triangle]
+	var count := points.size() - 1
+	var closed := points[0].is_equal_approx(points[count])
+	var result: Array = []
+	var joints: Dictionary = {}
 	for k in steps:
-		if points[k].distance_squared_to(points[k + 1]) > 0.000001: pieces = _cut_by_deck(pieces, points[k], points[k + 1])
+		var along := points[k + 1] - points[k]
+		if along.length_squared() <= 0.000001: continue
+		result.append([RoadSurface.deck_plan(points[k], points[k + 1], 28.0), points[k],
+			along * (heights[k + 1] - heights[k]) / along.length_squared(), heights[k]])
+		for joint in [k, k + 1]:
+			if closed: joints[joint % count] = true
+			elif joint > 0 and joint < count: joints[joint] = true
+	for joint: int in joints:
+		var before := joint - 1 if joint > 0 else count - 1
+		var plan := RoadSurface.join_plan(points[joint], points[joint] - points[before], points[joint + 1] - points[joint], 28.0)
+		if not plan.is_empty(): result.append([plan, points[joint], Vector2.ZERO, heights[joint]])
+	for facet in result:
+		var box := Rect2(facet[0][0], Vector2.ZERO)
+		for p in facet[0]: box = box.expand(p)
+		facet.append(box)
+	return result
+
+
+static func _plane_height(facet: Array, at: Vector2) -> float:
+	return facet[3] + facet[2].dot(at - facet[1])
+
+
+## A map triangle in convex pieces, each [polygon, the facet it lies on, or else
+## [] and the nearest step], so that what is laid on it follows the asphalt
+## however obliquely it crosses: cut along the edges of the decks and joins, and
+## where two of them overlap on a bend, along the line where their planes change
+## places.
+func _on_decks(triangle: PackedVector2Array, road: int, steps: Array[int], facets: Array) -> Array:
+	var line := infrastructure.road_polyline(road)
+	var points: PackedVector2Array = line.points
+	var pieces: Array = [triangle]
+	var box := Rect2(triangle[0], Vector2.ZERO).expand(triangle[1]).expand(triangle[2])
+	var near := facets.filter(func(facet: Array) -> bool: return box.intersects(facet[4]))
+	for facet in near:
+		var next: Array = []
+		for piece: PackedVector2Array in pieces:
+			var parts := RoadSurface.split(piece, facet[0])
+			if parts[0].is_empty(): next.append(piece)
+			else:
+				next.append(parts[0])
+				next.append_array(parts[1])
+		pieces = next
 	var result: Array = []
 	for piece: PackedVector2Array in pieces:
-		var covering: Array[int] = []
 		var centre := _middle(piece)
-		for k in steps:
-			var along := points[k + 1] - points[k]
-			var length := along.length_squared()
-			if length <= 0.000001: continue
-			var t := (centre - points[k]).dot(along) / length
-			if t >= 0.0 and t <= 1.0 and absf((centre - points[k]).cross(along)) <= 28.0 * sqrt(length): covering.append(k)
+		var covering := near.filter(func(facet: Array) -> bool: return Geometry2D.is_point_in_polygon(centre, facet[0]))
 		var parts: Array = [piece]
 		for i in covering.size():
 			for j in range(i + 1, covering.size()):
-				parts = _cut_by_crossover(parts, points, heights, covering[i], covering[j])
+				parts = _cut_by_crossover(parts, covering[i], covering[j])
 		for part: PackedVector2Array in parts:
 			var middle := _middle(part)
-			var best := -1
+			var best: Array = []
 			var top := -INF
-			for k in covering:
-				var height := _deck_height(road, k, middle)
+			for facet in covering:
+				var height := _plane_height(facet, middle)
 				if height > top:
 					top = height
-					best = k
-			if best < 0:
+					best = facet
+			var step := -1
+			if best.is_empty():
+				# Off the asphalt: beside the nearest step.
 				var nearest := INF
 				for k in steps:
 					var distance := middle.distance_to(Geometry2D.get_closest_point_to_segment(middle, points[k], points[k + 1]))
 					if distance < nearest:
 						nearest = distance
-						best = k
-			result.append([part, best])
+						step = k
+			result.append([part, best, step])
 	return result
 
 
@@ -1660,71 +1701,22 @@ static func _middle(piece: PackedVector2Array) -> Vector2:
 	return sum / piece.size()
 
 
-## The pieces cut so that each lies wholly inside or outside the deck from a to b.
-static func _cut_by_deck(pieces: Array, a: Vector2, b: Vector2) -> Array:
-	var along := (b - a).normalized()
-	var across := along.orthogonal()
-	# A point of each edge and the way from it into the deck.
-	var edges := [[a, along], [b, -along], [a + across * 28.0, -across], [a - across * 28.0, across]]
-	var result: Array = []
-	for piece: PackedVector2Array in pieces:
-		var inside := piece
-		var outside: Array = []
-		for edge in edges:
-			var rest := _half(inside, edge[0], -edge[1])
-			if not rest.is_empty(): outside.append(rest)
-			inside = _half(inside, edge[0], edge[1])
-			if inside.is_empty(): break
-		# A piece that misses the deck stays whole.
-		if inside.is_empty():
-			result.append(piece)
-		else:
-			result.append(inside)
-			result.append_array(outside)
-	return result
-
-
-## The pieces cut along the line where the planes of decks `i` and `j` are level.
-static func _cut_by_crossover(pieces: Array, points: PackedVector2Array, heights: PackedFloat32Array, i: int, j: int) -> Array:
-	var first := points[i + 1] - points[i]
-	var second := points[j + 1] - points[j]
-	var rise := second * (heights[j + 1] - heights[j]) / second.length_squared()
-	var slope := first * (heights[i + 1] - heights[i]) / first.length_squared() - rise
+## The pieces cut along the line where the planes of two facets are level.
+static func _cut_by_crossover(pieces: Array, first: Array, second: Array) -> Array:
+	var slope: Vector2 = first[2] - second[2]
 	if slope.length() < 0.000001: return pieces
-	var above := heights[i] - heights[j] - rise.dot(points[i] - points[j])
-	var on := points[i] - slope * (above / slope.length_squared())
+	var above: float = first[3] - _plane_height(second, first[1])
+	var on: Vector2 = first[1] - slope * (above / slope.length_squared())
 	var normal := slope.normalized()
 	var result: Array = []
 	for piece: PackedVector2Array in pieces:
-		var high := _half(piece, on, normal)
-		var low := _half(piece, on, -normal)
+		var high := RoadSurface.clip(piece, on, normal)
+		var low := RoadSurface.clip(piece, on, -normal)
 		if high.is_empty() or low.is_empty():
 			result.append(piece)
 		else:
 			result.append(high)
 			result.append(low)
-	return result
-
-
-## The part of a convex polygon on the side of the line through `on` that
-## `normal` points to; empty when nothing of it lies there.
-static func _half(piece: PackedVector2Array, on: Vector2, normal: Vector2) -> PackedVector2Array:
-	var inside := false
-	var outside := false
-	for p in piece:
-		var side := (p - on).dot(normal)
-		inside = inside or side > 0.01
-		outside = outside or side < -0.01
-	if not inside: return PackedVector2Array()
-	if not outside: return piece
-	var result := PackedVector2Array()
-	for i in piece.size():
-		var a := piece[i]
-		var b := piece[(i + 1) % piece.size()]
-		var from := (a - on).dot(normal)
-		var to := (b - on).dot(normal)
-		if from >= 0.0: result.append(a)
-		if from * to < 0.0: result.append(a.lerp(b, from / (from - to)))
 	return result
 
 

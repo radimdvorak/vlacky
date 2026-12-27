@@ -2555,7 +2555,7 @@ func _ramp_layer_checks() -> void:
 		_check(infra.road_height(0, 400.94) > 1.1 and infra.rail_height(scene.track, 400.94) > 1.1
 			and infra.road_height(0, 430.0) < 0.01, "The %s test road and rail drop from a lake deck within 29 units" % label)
 		for layer in [["road", scene.asphalt, -0.009], ["rail", scene.bed, -0.015]]:
-			var buried := _layer_gap(scene.earth, layer[1], -INF)
+			var buried := _layer_gap(scene.earth, layer[1], -INF, 0.0)
 			_check(buried.x < INF and buried.y < layer[2], "The %s embankment stays under its surface on a %s ramp (%.4f)" % [layer[0], label, buried.y])
 		_check(not scene.earth.is_empty() and _faces_out(scene.earth, [_ramp_path(0, bent), _ramp_path(300, bent)]), "Embankment faces on a %s ramp look up and out" % label)
 		# Lower down the bumps of the dirt road fade in.
@@ -2575,7 +2575,9 @@ func _ramp_layer_checks() -> void:
 	root.free()
 	_long_road_checks()
 	_ramp_start_checks()
+	_tight_bend_checks()
 	_loop_seam_checks()
+	_round_join_checks()
 
 
 ## A view whose one road runs along `path` with heights from `profile`.
@@ -2614,8 +2616,49 @@ func _ramp_start_checks() -> void:
 			var view = _profile_view(root, path, func(at: float) -> float: return clampf((at - 30.0 if rising else 50.0 - at) * 0.05, 0.0, 1.0))
 			view.infrastructure._embankments()
 			var earth: PackedVector3Array = view._surface_vertices
-			var gap := _layer_gap(earth, _profile_asphalt(view), -INF)
-			_check(gap.x < INF and gap.y < -0.009 and _faces_out(earth, [path]), "A bent ramp %s the flat keeps its shoulders under the asphalt (%.4f)" % ["climbing from" if rising else "coming down to", gap.y])
+			var gap := _layer_gap(earth, _profile_asphalt(view), -INF, 0.0)
+			_check(gap.x < INF and gap.y < -0.009 and _down_faces(earth) == 0, "A bent ramp %s the flat keeps its shoulders under the asphalt (%.4f)" % ["climbing from" if rising else "coming down to", gap.y])
+	root.free()
+
+
+## How many faces turn downward.
+func _down_faces(triangles: PackedVector3Array) -> int:
+	var down := 0
+	for t in range(0, triangles.size(), 3):
+		var normal := _wind_geo(triangles[t], triangles[t + 1], triangles[t + 2])
+		if normal.length() >= 1e-7 and normal.normalized().y < -0.001: down += 1
+	return down
+
+
+## A road turning a right angle between two steps, sharper than it is wide: no
+## earth face turns downward and none rises through the asphalt.
+func _tight_bend_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	for turn in [-1.0, 1.0]:
+		var path := PackedVector2Array([Vector2(0, 0), Vector2(40, 0), Vector2(40, turn * 40)])
+		for rising in [true, false]:
+			var view = _profile_view(root, path, func(at: float) -> float: return clampf((at - 20.0 if rising else 60.0 - at) * 0.05, 0.0, 1.0))
+			view.infrastructure._embankments()
+			var earth: PackedVector3Array = view._surface_vertices
+			var down := _down_faces(earth)
+			var gap := _layer_gap(earth, _profile_asphalt(view), -INF, 0.0)
+			_check(down == 0 and gap.x < INF and gap.y < -0.009, "A right-angle bend %s keeps its earth face up and under the asphalt (%d down, %.4f)" % ["climbing" if rising else "falling", down, gap.y])
+	root.free()
+
+
+## Dirt crossing the round join of a raised bend, with a lower stretch of the same
+## road running underneath, stays on the join.
+func _round_join_checks() -> void:
+	var root := Node3D.new()
+	get_root().add_child(root)
+	var path := PackedVector2Array([Vector2(-10, 0), Vector2(0, 0), Vector2(0, 10), Vector2(10, 10), Vector2(10, -30)])
+	var view = _profile_view(root, path, func(at: float) -> float: return clampf(1.0 - (at - 20.0) * 0.03, 0.2, 1.0))
+	var geometry := WorldView.State.Geometry.new()
+	geometry.road_forest = [PackedVector2Array([Vector2(-6, -14), Vector2(14, 6)])]
+	view._forest_roads(geometry)
+	var dirt := _layer_gap(view._surface_vertices, _profile_asphalt(view), 0.06, 0.0)
+	_check(dirt.x > 0.005 and dirt.x < 0.007 and dirt.y > 0.005 and dirt.y < 0.007, "A forest road lies on the round join above a lower stretch (%.4f..%.4f)" % [dirt.x, dirt.y])
 	root.free()
 
 
