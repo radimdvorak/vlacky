@@ -147,6 +147,7 @@ func _chase(car: Node2D) -> void:
 	var lift := deg_to_rad(18)
 	_view.camera.position = frame * Vector3(-back * cos(lift), height * 0.45 + back * sin(lift) + height, 0.0)
 	_view.camera.look_at(frame * Vector3(back * 0.5, height * 0.45, 0), Vector3.UP)
+	_view.camera.near = ViewMode.CAB_NEAR
 	_view.model_lod.update(SIZE.y, true)
 
 
@@ -155,6 +156,7 @@ func _look(at: Vector2, distance: float) -> void:
 	var focus: Vector3 = _view.point(at)
 	_view.camera.position = focus + Vector3(0, 0.85 * distance, distance)
 	_view.camera.look_at(focus, Vector3.UP)
+	_view.camera.near = ViewMode.LANDSCAPE_NEAR
 	_view.set_detail_zoom(distance)
 	_view.model_lod.update(SIZE.y, true)
 

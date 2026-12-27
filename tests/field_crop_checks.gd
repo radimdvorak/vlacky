@@ -27,6 +27,8 @@ static func run(world, check: Callable) -> void:
 	_clearance_checks(view, check)
 	_lod_checks(view, check)
 	await _press_checks(world, view, check)
+	await _place_checks(world, view, check)
+	await _pass_checks(view, check)
 	view.free()
 	world.world_state.season = season
 	cells.clear()
@@ -176,6 +178,48 @@ static func _press_checks(world, view, check: Callable) -> void:
 	crops.press(from, to, 9.0)
 	crops.clear()
 	check.call(crops.pressed_count() == 0 and _lowest(crops, cell) == 1.0, "Clearing the tracks raises the crops at once")
+
+
+## Two single field cells at the same place of two otherwise empty 16-cell chunks look
+## alike to the region cache, yet each must keep crops, tile and meadow of its own.
+static func _place_checks(world, view, check: Callable) -> void:
+	var cells: Dictionary = world.world_state.landscape_cells
+	var kept: Dictionary = cells.duplicate()
+	cells.clear()
+	var pair := [Vector2i(72, 72), Vector2i(88, 72)]
+	for cell in pair: cells[cell] = "field"
+	view.scenery._chunk_cache.clear()
+	for warm in [false, true]:
+		await view.rebuild(world.world_state)
+		var own := true
+		for cell in pair:
+			var at := (Vector2(cell) + Vector2.ONE * 0.5) * 48.0
+			view.field_crops.press(at - Vector2(20, 0), at + Vector2(20, 0), 9.0)
+			own = own and _lowest(view.field_crops, cell) == FieldCrops.FLAT_HEIGHT
+			own = own and view.scenery._batches.get("fieldtile", {}).get(Vector2i(cell.x / 16, cell.y / 16), {}).get("poses", []).size() == 1
+		var hits: int = view.scenery.cache_hits
+		check.call(own and (view.scenery.cache_misses == 0 if warm else hits == 0), "Alike single fields of two chunks keep their own crops in a %s build (%d regions reused)" % ["warm" if warm else "cold", hits])
+	cells.clear()
+	cells.merge(kept)
+	await view.rebuild(world.world_state)
+
+
+## The crops change their detail with the throttled LOD pass, not in every frame.
+static func _pass_checks(view, check: Callable) -> void:
+	var lod = view.model_lod
+	var middle: Vector3 = view.point((Vector2(FROM) + Vector2.ONE * SIDE * 0.5) * 48.0)
+	view.camera.global_position = middle + Vector3.UP * 2.0
+	while lod._cursor != 0: lod.update(720.0)
+	lod.update(720.0, true)
+	while lod._cursor != 0: lod.update(720.0)
+	var near_at: Vector3 = view.field_crops._lod_at
+	view.camera.global_position = middle + Vector3(30.0, 12.0, 0.0)
+	lod.next_update = Time.get_ticks_msec() + 60000
+	lod.update(720.0)
+	var waited: bool = view.field_crops._lod_at == near_at
+	lod.next_update = 0
+	lod.update(720.0)
+	check.call(waited and view.field_crops._lod_at == view.camera.global_position, "Crops change their detail only when a LOD pass is due")
 
 
 static func _lowest(crops, cell: Vector2i) -> float:

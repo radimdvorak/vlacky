@@ -1241,8 +1241,6 @@ static func level(camera: Camera3D, logical_height: float, center: Vector3, exte
 ## walk-animation slot selection) run once per pass, not per figure.
 func update(logical_height: float, force := false) -> void:
 	_update_pass(logical_height, force)
-	if view != null and view.get("field_crops") != null:
-		view.field_crops.update_lod(view.camera.global_position, force)
 	if view != null and view.has_method("on_character_lod_pass_finished"):
 		view.on_character_lod_pass_finished()
 
@@ -1282,6 +1280,10 @@ func _update_pass(logical_height: float, force := false) -> void:
 		# may finish, but it must not be remembered; the next update repairs every grove.
 		_pass_dirty = true
 	var started := Time.get_ticks_usec()
+	# Once per pass, inside the budget of its first slice; a camera that has barely moved
+	# costs one comparison there.
+	if _cursor == 0 and view.get("field_crops") != null:
+		view.field_crops.update_lod(camera.global_position, _forced)
 	while _cursor < groves.size():
 		_update_grove(groves[_cursor], logical_height, _forced, pixel_scale)
 		_cursor += 1
