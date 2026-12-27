@@ -30,6 +30,8 @@ const MAX_SUBSTEP := 1.5
 ## A longer frame moves the car only this much time.
 const MAX_STEP := 0.12
 const CONTACT_BISECTIONS := 5
+## A step along an obstacle that covers less than this share of its way is a stop.
+const MIN_SLIDE_SHARE := 0.2
 const ACCEL := 72.0
 const COAST_DECEL := 17.0
 const THROTTLE_DECEL := COAST_DECEL * 1.4
@@ -554,11 +556,12 @@ func _move_substep(distance: float, turn: float) -> bool:
 	var probe := _contact(car.position + remaining * 0.03125, angle) if support != null else Vector2.ZERO
 	if probe != Vector2.ZERO: normal = probe
 	var slide := remaining - normal * minf(0.0, remaining.dot(normal))
-	# The projected remainder can meet a second surface where two decks (or a
-	# deck and another obstacle) form a corner: slide along that surface too,
-	# a few times at most, instead of stopping at the corner. Without this a
-	# car whose nose already grazes one side stalls at the corner forever,
-	# because every rebuilt step meets the same second surface.
+	# The projected remainder can meet a second surface where two surfaces
+	# (deck edges or obstacles, on or off a deck) form a corner: slide along
+	# that surface too, a few times at most, instead of stopping at the
+	# corner. Without this a car whose nose already grazes one side stalls
+	# at the corner forever, because every rebuilt step meets the same
+	# second surface.
 	for attempt in 3:
 		if slide.length_squared() < 0.000001:
 			# A slide killed by a second surface is a pocket corner, not a
@@ -572,10 +575,10 @@ func _move_substep(distance: float, turn: float) -> bool:
 			_move_to(next, angle)
 			return true
 		slide -= hit * minf(0.0, slide.dot(hit))
-	# The projected remainder met a second obstacle. Keep the last clear
-	# fraction and stop, without alternating between the two surfaces.
+	# The remainder still touches something, on a bent railing by a hair. Keep the
+	# last clear fraction; only a vehicle that hardly got anywhere is stopped.
 	_move_to(car.position + slide * _clear_fraction(car.position, slide, angle), angle)
-	return false
+	return car.position.distance_to(start) > absf(distance) * MIN_SLIDE_SHARE
 
 
 func _contact(position: Vector2, angle: float) -> Vector2:

@@ -6218,6 +6218,51 @@ func _free_drive_raised_junctions() -> void:
 		_check(driven.max_height_jump < 0.02,
 			"The %s changes roads at the junction without a height jump (%.3f)" % [spec.label, driven.max_height_jump])
 
+	# A bus sliding along the railing of a bent raised road at speed keeps
+	# rolling: on the bend the slide used to end a hair past the rail and
+	# zero the speed, although the substep had mostly got somewhere.
+	var bend_center := Vector2(200, 150)
+	var bend_points := PackedVector2Array([Vector2(-200, 400), Vector2(0, 400), Vector2(200, 400)])
+	for a_deg in range(80, 9, -10):
+		var a := deg_to_rad(float(a_deg))
+		bend_points.append(bend_center + Vector2(cos(a), sin(a)) * 250.0)
+	var bend_last: Vector2 = bend_points[bend_points.size() - 1]
+	var bend_heading := (bend_last - bend_center).normalized().orthogonal()
+	if bend_heading.y > 0: bend_heading = -bend_heading
+	bend_points.append(bend_last + bend_heading * 220.0)
+	bend_points.append(bend_last + bend_heading * 420.0)
+	var bend_curve := Curve2D.new()
+	for point in bend_points: bend_curve.add_point(point)
+	var bend_length := bend_curve.get_baked_length()
+	var bend_drive = await _junction_drive([bend_points], [{"road": 0, "interval": Vector2(bend_length * 0.15, bend_length * 0.9)}], "bus")
+	var bend_path := Curve2D.new()
+	var bend_road: Curve2D = bend_drive.obstacles.infrastructure.road_curves[0]
+	for k in range(250, int(bend_length) - 250, 6):
+		var bend_at := bend_road.sample_baked_with_rotation(float(k))
+		bend_path.add_point(bend_at.origin + bend_at.y * 14.0)
+	var bend_car = bend_drive.car
+	bend_car.position = bend_path.sample_baked(0)
+	bend_car.rotation = (bend_path.sample_baked(5) - bend_car.position).angle()
+	bend_drive.support = bend_drive.obstacles.bridges.support_at(bend_car.position)
+	bend_drive.drive_speed = 0.0
+	bend_drive.clear_inputs()
+	var bend_stalls := 0
+	var bend_lost := 0
+	var bend_done := false
+	for i in 1500:
+		var bend_offset := bend_path.get_closest_offset(bend_car.position)
+		if bend_offset > bend_path.get_baked_length() - 15.0:
+			bend_done = true
+			break
+		var bend_aim: Vector2 = bend_path.sample_baked(minf(bend_offset + 24.0, bend_path.get_baked_length()))
+		bend_drive.steer_input = clampf(angle_difference(bend_car.rotation, (bend_aim - bend_car.position).angle()) * 3.0, -1.0, 1.0)
+		bend_drive.gas_held = bend_drive.drive_speed < 70.0
+		bend_drive.step(1.0 / 60.0)
+		if bend_drive.drive_speed == 0.0 and i > 1: bend_stalls += 1
+		if bend_drive.support == null: bend_lost += 1
+	_check(bend_done and bend_stalls == 0 and bend_lost == 0,
+		"A bus sliding along the bent deck railing at speed keeps rolling and stays on the deck (done %s, stalls %d, lost %d)" % [bend_done, bend_stalls, bend_lost])
+
 
 func _connected_bridge_elevation() -> void:
 	await _stream_bridge_world()
