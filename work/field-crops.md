@@ -108,6 +108,94 @@ time does show that its own CPU cost is small. The time of `step` was not measur
 Building the all-fields world takes about 2.6 s instead of 2.2 s in summer and 2.0 s instead of 2.2 s in winter
 (cold). A warm rebuild takes the layout from the region cache.
 
+## Tracks of a really driven car (Free Drive)
+
+2026-12-27, branch `bench/drive-tracks-a7`, product code of `37488de1` (feat/drive-tracks).
+Data: [benchmarks/drive-tracks-a7-2026-12-27.json](benchmarks/drive-tracks-a7-2026-12-27.json);
+benchmark: `experiments/view3d/drive_tracks_bench.gd`, profiles `drive_tracks` and `drive_tracks_return`.
+
+One live world, a car driven by `FreeDrive.step` at its full 88 units/s along loops over a
+field of 19 x 8 cells, or a snowy meadow at the same place. 25 s are driven in advance and 3 s
+discarded, then 20 s measured; the car covers about 1 760 units in every case and never leaves
+its ground (a slowest `stress` pass 1 709). Three variants, in mirrored order (A/B/C/C/B/A in the field):
+
+- **on**: the game.
+- **nosample**: `free_drive.tracks = null`. The car itself still lays crops down
+  (`drive_crops.gd`), so this alone would hide a part of the cost.
+- **off**: the 3D view gets no tracks either; nothing is pressed.
+
+The last column is the direct CPU time of all parts of the tracks. Differences are to `off`,
+mean / P95. The frame guard is off, the picture 1280 x 768 in every case.
+
+| Case | tracks | mean ms | P95 ms | difference | max ms | frames > 40 ms | draws | triangles | samples | CPU ms |
+|---|---|---|---|---|---|---|---|---|---|---|
+| regular, summer field, chase | on | 31.2 / 31.0 | 41.0 / 41.2 | +0.2 / -1.0 | 74 / 48 | 42 of 640 / 43 of 645 | 263 | 282780 | 372 | 0.37 |
+| regular, summer field, chase | nosample | 30.9 / 30.8 | 40.8 / 41.2 | -0.1 / -1.1 | 48 / 56 | 42 of 647 / 47 of 650 | 261 | 281319 | 0 | 0.16 |
+| regular, summer field, chase | off | 31.0 / 30.9 | 41.8 / 42.4 |  | 50 / 57 | 54 of 646 / 59 of 648 | 261 | 281182 | 0 | 0.01 |
+| regular, summer field, cab | on | 26.1 / 25.7 | 31.7 / 30.6 | +0.9 / +1.2 | 59 / 38 | 4 of 767 / 0 of 779 | 257 | 241436 | 377 | 0.29 |
+| regular, summer field, cab | nosample | 25.3 / 24.9 | 29.9 / 29.9 | +0.1 / -0.0 | 55 / 34 | 1 of 792 / 0 of 803 | 254 | 239438 | 0 | 0.14 |
+| regular, summer field, cab | off | 25.3 / 24.8 | 29.6 / 30.2 |  | 35 / 45 | 0 of 791 / 1 of 808 | 254 | 239202 | 0 | 0.01 |
+| regular, field, full ring, chase | on | 34.3 | 44.3 | +1.2 / +1.7 | 53 | 91 of 584 | 274 | 298915 | 2048 | 0.55 |
+| regular, field, full ring, chase | off | 33.1 | 42.6 |  | 50 | 75 of 605 | 281 | 304054 | 0 | 0.01 |
+| regular, snowy meadow, chase | on | 25.4 / 25.1 | 29.9 / 29.6 | +0.3 / +0.1 | 61 / 37 | 1 of 788 / 0 of 798 | 261 | 126094 | 376 | 0.17 |
+| regular, snowy meadow, chase | off | 24.8 / 25.1 | 29.7 / 29.6 |  | 37 / 37 | 0 of 809 / 0 of 797 | 257 | 123683 | 0 | 0.01 |
+| regular, snowy meadow, cab | on | 24.6 / 24.6 | 28.3 / 27.6 | -0.1 / -0.1 | 33 / 32 | 0 of 813 / 0 of 815 | 254 | 109508 | 377 | 0.16 |
+| regular, snowy meadow, cab | off | 24.8 / 24.6 | 28.1 / 28.1 |  | 34 / 31 | 0 of 809 / 0 of 813 | 251 | 107283 | 0 | 0.01 |
+| regular, snow, full ring, chase | on | 26.7 | 34.0 | +1.0 / +2.6 | 47 | 6 of 750 | 277 | 138261 | 2048 | 0.19 |
+| regular, snow, full ring, chase | off | 25.6 | 31.3 |  | 39 | 0 of 780 | 269 | 135494 | 0 | 0.01 |
+| stress, summer field, chase | on | 39.7 / 38.8 | 45.3 / 45.5 | -1.1 / -6.1 | 57 / 61 | 234 of 505 / 163 of 516 | 290 | 292255 | 367 | 0.33 |
+| stress, summer field, chase | nosample | 40.4 / 40.8 | 46.1 / 53.8 | +0.3 / -1.5 | 54 / 67 | 291 of 496 / 234 of 491 | 286 | 289507 | 0 | 0.16 |
+| stress, summer field, chase | off | 41.8 / 38.9 | 57.8 / 45.1 |  | 63 / 50 | 239 of 480 / 240 of 515 | 286 | 287939 | 0 | 0.01 |
+| stress, summer field, cab | on | 38.6 / 39.1 | 45.5 / 43.1 | +0.3 / +0.3 | 56 / 47 | 202 of 519 / 173 of 512 | 279 | 247456 | 367 | 0.33 |
+| stress, summer field, cab | nosample | 39.1 / 39.1 | 43.6 / 43.5 | +0.6 / -0.5 | 48 / 47 | 175 of 513 / 194 of 512 | 276 | 245544 | 0 | 0.15 |
+| stress, summer field, cab | off | 39.2 / 37.8 | 45.4 / 42.6 |  | 67 / 48 | 147 of 510 / 125 of 530 | 276 | 245376 | 0 | 0.01 |
+
+**Verdict.** In ordinary driving the tracks cost less than 1 ms of the mean: -0.1 to +0.9 ms in
+`regular`, -1.1 to +0.3 ms in `stress`. Passes of the same variant differ by up to 0.5 ms (mean)
+in `regular` and 2.9 ms (mean) and 12.7 ms (P95) in `stress`, so only the +0.9 ms of the field from
+the cab stands out of the noise. Direct CPU time is 0.3 to 0.4 ms in a field and 0.2 ms on snow:
+in the field about half is laying the crops, the rest the ribbon with its bed and the samples.
+P95 is under 40 ms from the cab and on snow; in the field from the chase camera it is 41 ms with
+the tracks and 42 ms without them, and in `stress` 43 to 58 ms in all variants.
+
+A full ring (2 048 samples) adds +1.2 / +1.7 ms in the field and +1.0 / +2.6 ms on snow, one pass
+each. Of that 0.55 and 0.19 ms is measured CPU (crops 0.34 ms in the field); the rest is drawing
+or noise and was not separated. It is an artificial state: at full speed ordinary loops give 7 to 8 samples
+per second, about 1 700 in the 220 s of their life. Only full lock all the time fills the ring.
+
+### Back from the map to 3D
+
+The game's own way with its preparation. `off` and the edited world have two passes, `kept` four, the other `on` rows six.
+"First" is the time from the tap to the first 3D picture.
+
+| Return | tracks | first ms | next frame ms | ribbon, longest ms | crops, longest ms | longest under the notice ms |
+|---|---|---|---|---|---|---|
+| full ring, world unchanged | on | 133 / 128 / 128 / 135 / 127 / 134 | 61 / 72 / 55 / 48 / 64 / 58 | 40.4 | 6.7 | no notice |
+| full ring, world unchanged | off | 93 / 93 | 24 / 22 | 0.0 | 0.0 | no notice |
+| full ring, world unchanged | kept | 173 / 81 / 116 / 77 | 63 / 21 / 22 / 20 | 0.2 | 0.3 | no notice |
+| full ring, world edited | on | 55 / 64 | 39 / 33 | 34.4 | 4.4 | 224 |
+| full ring, world edited | off | 49 / 48 | 53 / 52 | 0.0 | 0.0 | 227 |
+| 250 s on the map | on | 127 / 128 / 117 / 118 / 121 / 118 | 74 / 66 / 68 / 72 / 65 / 67 | 0.1 | 34.9 | no notice |
+| 250 s on the map | off | 82 / 82 | 19 / 23 | 0.0 | 0.0 | no notice |
+| 250 s on the map | kept | 92 / 94 / 93 / 93 | 25 / 22 / 23 / 22 | 0.1 | 0.1 | no notice |
+
+- **World unchanged:** there is no preparation and no notice, so the work is visible. The ribbon
+  takes 34 to 40 ms at once, and the first picture comes after about 130 ms instead of 93 ms; the
+  next frame takes 48 to 72 ms instead of about 23 ms. Nothing moves before the first picture, so
+  this is a slower answer to the tap rather than a jerk, but it is above 100 ms.
+- **World edited:** the ribbon is written under the notice. The longest frame there (about 225 ms) is
+  the rebuild and is the same without tracks. The crops follow in small steps of at most 4.4 ms.
+- **After more than four minutes on the map** all crops (about 2 700) stand up in one frame:
+  34 to 35 ms, first picture after 117 to 128 ms instead of 82 ms, again without a notice.
+
+**Proposal, not in production:** let the hidden 3D view follow on the map, in `Main._process`
+next to `_drive_tracks_2d.sync()`: `_sync_drive_tracks(null)` of an already built view. Nothing
+then waits for the return (row `kept`). After a long stay the first picture came after 92 to 94 ms and the next
+frame took 22 to 25 ms, in all four passes. With a full ring two passes gave 77 and 81 ms, but
+the other two 116 and 173 ms, for a reason not found (the parts themselves took 0.3 ms), so there the gain is not
+proven. On the map it took at most 0.7 ms (ribbon) and 8.4 ms (crops) in a frame, with time running
+30 to 60 times faster than in play. It would be worth it only for the smoother answer; the present state is no blocker.
+
 ## Shimmer
 
 Two pictures from places 1 cm apart, distant part of the field (`tools/field_crops_capture.gd
@@ -130,4 +218,4 @@ change rises except in winter, because the detail is finer.
 ## Not verified
 
 - Moto G73, and how the change of detail looks in motion on the tablet screen.
-- Pressing by real vehicles: the benchmark presses a made-up track, the drive itself connects it.
+- Tracks of Free Drive on Moto G73, and the look of the return from the map on the tablet screen.
