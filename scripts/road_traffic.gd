@@ -139,6 +139,8 @@ const PASS_LANE_TIME := 0.7
 const PASS_CLEAR := 10.0
 ## A car that pulls out gives up if an oncoming vehicle comes this close.
 const PASS_ABORT_REACH := 240.0
+## How long before a junction, at the vehicle's own pace, its exits are on offer.
+const WAY_SECONDS := 6.0
 ## While overtaking the oncoming lane belongs to the passer, per edge.
 var _components: Dictionary = {}
 var _passers: Dictionary = {}
@@ -243,6 +245,9 @@ var _trim_cache_unraised: Dictionary = {}
 ## Handle lengths of the turns _round_handles was asked for, per network.
 var _round_cache: Dictionary = {}
 var _round_serial := -1
+## Exits on offer at the end of an incoming lane, by lane and body length (see _offered_exits).
+var _way_cache: Dictionary = {}
+var _way_serial := -1
 var _trim_serial := -1
 ## Road time driven so far (never saved). A vehicle giving way remembers when it
 ## started, so all drivers compare the same waits within a step.
@@ -515,6 +520,7 @@ func _advance(car: Node2D, delta: float) -> void:
 			car.direction = car.turn.direction
 			car.turn = {}
 			car.turn_node = -1
+			if not car.way.is_empty() and car.way.has("taken"): car.way = {}
 			bind_car(car)
 			car.plan = {}
 			car.pose()
@@ -561,6 +567,9 @@ func _advance(car: Node2D, delta: float) -> void:
 					for key in ["angle", "node", "exit", "start_progress"]: car.turn.erase(key)
 					car.turn["distance"] = 0.0
 					car.turn_node = node
+					# The turn uses up the wish for this lane, whichever exit it takes; marked rather
+					# than dropped, so backing off a crossing keeps it.
+					if not car.way.is_empty() and car.way.node == node and car.way.from == car.step_lane: car.way["taken"] = true
 					car.turn_curve = Car.curve_from(car.turn.points)
 					# Mix the saved choice state: incrementing at every turn traps
 					# cars in the same two exits after a dead-end round trip.
@@ -632,7 +641,7 @@ func _advance(car: Node2D, delta: float) -> void:
 ## Speed the vehicle may keep now: its own pace, slower on a rough track, in a bend
 ## and behind a slower vehicle in front.
 func _cruise_speed(car: Node2D, lead: Dictionary) -> float:
-	var maximum: float = (RoadKind.TRUCK_SPEED if car.kind == RoadKind.TRUCK else 65.0 if car.kind == "bus" else Car.MAX_SPEED) * car.speed_scale
+	var maximum := _own_pace(car)
 	if car.pass_phase >= 1 and car.pass_phase <= 3: maximum *= PASS_BOOST
 	if world._roads.rough_at(car.position): maximum *= ForestRoad.PACE
 	if not car.turn.is_empty():
@@ -643,6 +652,11 @@ func _cruise_speed(car: Node2D, lead: Dictionary) -> float:
 		if not car.plan.is_empty(): maximum = minf(maximum, _plan_speed(car))
 	if not lead.is_empty(): maximum = minf(maximum, _follow_speed(car, lead))
 	return maximum
+
+
+## The speed of this kind of vehicle at the pace chosen for it.
+func _own_pace(car: Node2D) -> float:
+	return (RoadKind.TRUCK_SPEED if car.kind == RoadKind.TRUCK else 65.0 if car.kind == "bus" else Car.MAX_SPEED) * car.speed_scale
 
 
 ## Speed at which a bend of this angle over this length feels comfortable.
@@ -1118,10 +1132,14 @@ func _release_distance(car: Node2D, node: int) -> float:
 ## where it turns round. A bus parked there with its tail in the junction swings
 ## that tail into the car waiting at the next arm while the car waits for the
 ## tail to clear: neither can move. Stubs ending in a bus terminal stay open, and
-## when every exit is such a stub the vehicle keeps them all.
-func _exit_ports(car: Node2D, node: int) -> Array:
+## when every exit is such a stub the vehicle keeps them all. The way back is that of
+## the vehicle's own lane unless another incoming lane is named.
+func _exit_ports(car: Node2D, node: int, edge_id := -1, direction := 0) -> Array:
+	if edge_id < 0:
+		edge_id = car.edge
+		direction = car.direction
 	var network = world._roads.network
-	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != car.edge or port.direction != -car.direction)
+	var ports: Array = network.nodes[node].ports.filter(func(port): return port.edge != edge_id or port.direction != -direction)
 	var roomy: Array = ports.filter(func(port): return _stub_holds(car, port, node))
 	return roomy if not roomy.is_empty() else ports
 
@@ -1154,7 +1172,9 @@ func _plan(car: Node2D, node: int, trim: float, exit_index := -1, bend_scale := 
 	# seed keeps undo/reload reproducible; each new car starts independently.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = car.choice
-	var port: Dictionary = forced_port if not forced_port.is_empty() else ports[rng.randi_range(0, ports.size() - 1) if exit_index < 0 else exit_index]
+	var named := forced_port
+	if named.is_empty() and exit_index < 0 and not car.way.is_empty(): named = _wished_port(car, node, ports)
+	var port: Dictionary = named if not named.is_empty() else ports[rng.randi_range(0, ports.size() - 1) if exit_index < 0 else exit_index]
 	var target: Dictionary = network.edges[port.edge]
 	var outgoing := _trim(port.edge, node)
 	var start: Dictionary = network.sample_lane(car.edge, car.direction, network.edges[car.edge].length - trim)
@@ -1451,6 +1471,7 @@ func forget_car(car: Node2D) -> void:
 	if car == null: return
 	_end_pass(car)
 	_end_patience(car)
+	car.way = {}
 	for node in _owners.keys():
 		if _owners[node] == car: _owners.erase(node)
 
@@ -1726,6 +1747,13 @@ func _free_exit(car: Node2D) -> void:
 				car.plan = plan
 				return 1
 		return result
+	# A wished exit is the only one tried, so a blocked one means waiting. On the rails
+	# any exit will do.
+	if not car.way.is_empty():
+		var wished := _wished_port(car, node, _exit_ports(car, node))
+		if not wished.is_empty() and not on_crossing(car):
+			try_ports.call([wished], false)
+			return
 	var roomy_result: int = try_ports.call(_exit_ports(car, node), true)
 	if roomy_result == 1: return
 	# No roomy exit clears, and the car's own drawn exit is the blocked one (its
@@ -2152,6 +2180,9 @@ func _exit_arm(car: Node2D, node: int) -> int:
 		return -1
 	var exits := _exit_ports(car, node)
 	if exits.is_empty(): return -1
+	if not car.way.is_empty():
+		var wished := _wished_port(car, node, exits)
+		if not wished.is_empty(): return ports.find(wished)
 	_exit_draw.seed = car.choice
 	return ports.find(exits[_exit_draw.randi_range(0, exits.size() - 1)])
 
@@ -3321,6 +3352,7 @@ func bind_car(car: Node2D) -> void:
 		car.turn_node = -1
 	car.plan = {}
 	car.crossing_retreat = false
+	if not car.way.is_empty() and not _way_still_ahead(car): car.way = {}
 
 
 ## Compatibility alias for tests/tools.
@@ -3333,20 +3365,150 @@ func _bind(car: Node2D) -> void:
 func turn_around(car: Node2D) -> bool:
 	if car.road < 0 or not car.turn.is_empty() or on_crossing(car): return false
 	var before := {"direction": car.direction, "position": car.position, "rotation": car.rotation, "edge": car.edge, "progress": car.progress}
+	var way: Dictionary = car.way
 	car.direction = -car.direction
 	bind_car(car)
 	car.pose()
 	if car.edge < 0 or not clear_pose(car, car.position, car.rotation, before.position, before.rotation):
 		car.direction = before.direction
 		bind_car(car)
+		car.way = way
 		car.pose()
 		return false
+	car.way = {}
 	car.speed = 0.0
 	car.waiting_stop = null
 	car.dwell_remaining = 0
 	_end_patience(car)
 	car.refresh_visual()
 	return true
+
+
+# --- The child's choice of exit ------------------------------------------------
+# A wish (RoadCar.way) only names the exit at the next junction with a choice; every
+# rule, gate and reservation runs on the plan made from it.
+
+## The exits offered to a vehicle driving by itself at the junction ahead: {} when there
+## are none, otherwise {"node", "from", "distance", "locked", "chosen", "exits"}. `from`
+## is the incoming lane key there, `distance` what is left to its line, `chosen` an exit key
+## or -1, `locked` whether it is too late to change, and `exits` two or more {"exit",
+## "angle"} from left to right (radians from the way of travel, positive to the right).
+func way_ahead(car: Node2D) -> Dictionary:
+	if dirty or car.free_drive or car.road < 0 or car.parked_lot != null: return {}
+	var network = world._roads.network
+	if car.edge < 0 or car.edge >= network.edges.size(): return {}
+	var lane: int = car.edge * 2 + (1 if car.direction > 0 else 0)
+	var progress: float = car.progress
+	if not car.turn.is_empty():
+		var target: Dictionary = network.locate(car.turn.road, car.turn.offset, car.turn.direction)
+		if target.is_empty(): return {}
+		var length: float = car.turn_curve.get_baked_length()
+		# The junction being turned through stays on offer, settled, for the first half.
+		if car.turn_node == _lane_end(lane) and not car.turn.get("terminal", false) and car.turn.distance < length * 0.5:
+			var here := _offered_exits(car, lane)
+			if here.size() >= 2:
+				var taken: int = target.edge * 2 + (1 if car.turn.direction < 0 else 0)
+				var shown: bool = car.way.has("taken") and here.any(func(entry): return entry.exit == taken)
+				return {"node": car.turn_node, "from": lane, "distance": 0.0, "locked": true, "chosen": taken if shown else -1, "exits": here.duplicate(true)}
+		lane = target.edge * 2 + (1 if car.turn.direction > 0 else 0)
+		# What is left of the turn counts into the distance.
+		progress = target.progress - (length - car.turn.distance)
+	var found := _choice_ahead(car, lane, progress, _own_pace(car) * WAY_SECONDS)
+	if found.is_empty(): return {}
+	var chosen := -1
+	if not car.way.is_empty() and car.way.node == found.node and car.way.from == found.from:
+		if found.exits.any(func(entry): return entry.exit == car.way.exit): chosen = car.way.exit
+		else: car.way = {}
+	found["chosen"] = chosen
+	# Too near the line to stop before it: the exit is settled. A vehicle held in place
+	# may keep a speed it does not drive at.
+	found["locked"] = not car.waiting and car.speed * car.speed / (2.0 * Car.ACCEL) > found.distance
+	found.exits = found.exits.duplicate(true)
+	return found
+
+
+## Notes the child's wish for an exit on offer (see way_ahead); false, changing nothing,
+## for any other junction or exit, or once it is settled.
+func choose_way(car: Node2D, node: int, exit: int) -> bool:
+	var offer := way_ahead(car)
+	if offer.is_empty() or offer.locked or offer.node != node: return false
+	if not offer.exits.any(func(entry): return entry.exit == exit): return false
+	car.way = {"node": node, "from": offer.from, "exit": exit}
+	# A plan with another exit is dropped: the next substep plans again and passes every
+	# gate. The junction reservation stays with whoever holds it.
+	if car.turn.is_empty() and offer.from == car.edge * 2 + (1 if car.direction > 0 else 0) and car.plan.get("node", -1) == node and car.plan.exit != exit:
+		car.plan = {}
+	return true
+
+
+## The port among `exits` of `node` that the wish names for the vehicle's lane, or {} when
+## the wish is for elsewhere. A wish whose exit is no longer on offer is dropped.
+func _wished_port(car: Node2D, node: int, exits: Array) -> Dictionary:
+	var way: Dictionary = car.way
+	if way.node != node or way.from != car.edge * 2 + (1 if car.direction > 0 else 0): return {}
+	for port in exits:
+		if port.edge * 2 + (1 if port.direction < 0 else 0) == way.exit: return port
+	car.way = {}
+	return {}
+
+
+## Whether the wished junction, on the wished lane, is still the next one with a choice.
+func _way_still_ahead(car: Node2D) -> bool:
+	if car.edge < 0: return false
+	var found := _choice_ahead(car, car.edge * 2 + (1 if car.direction > 0 else 0), 0.0, INF)
+	return not found.is_empty() and found.node == car.way.node and found.from == car.way.from
+
+
+## The next junction with a choice from `progress` along incoming lane `lane`, passing nodes
+## with a single way on: {"node", "from", "distance", "exits"}, `distance` being what is left
+## to its line. {} beyond `reach`, at a dead end or once the road loops round.
+func _choice_ahead(car: Node2D, lane: int, progress: float, reach: float) -> Dictionary:
+	var edges: Array = world._roads.network.edges
+	var travelled := -progress
+	var passed := {}
+	while not passed.has(lane):
+		passed[lane] = true
+		var edge: Dictionary = edges[lane >> 1]
+		var node := _lane_end(lane)
+		var line: float = travelled + edge.length - _trim(lane >> 1, node)
+		if line > reach: break
+		var exits := _offered_exits(car, lane)
+		if exits.size() >= 2: return {"node": node, "from": lane, "distance": maxf(0.0, line), "exits": exits}
+		if exits.is_empty(): break
+		travelled += edge.length
+		# The lane leaving by an exit is the other one of its arm.
+		lane = exits[0].exit ^ 1
+	return {}
+
+
+## The node incoming lane `lane` runs to.
+func _lane_end(lane: int) -> int:
+	var edge: Dictionary = world._roads.network.edges[lane >> 1]
+	return edge.to if lane & 1 else edge.from
+
+
+## The exits offered at the end of incoming lane `lane`, from left to right, with the angle of
+## each arm (see _arms; an exit key is the key of the arm it leaves by). Shared, not to be changed.
+func _offered_exits(car: Node2D, lane: int) -> Array:
+	var serial: int = world._roads.network.serial
+	if serial != _way_serial:
+		_way_serial = serial
+		_way_cache.clear()
+	var key := Vector2i(lane, int(car.body_half_length()))
+	var known = _way_cache.get(key)
+	if known != null: return known
+	var node := _lane_end(lane)
+	var arms := _arms(node)
+	var result: Array = []
+	var own: int = arms.keys.find(lane)
+	if own >= 0:
+		var heading: Vector2 = -arms.axes[own]
+		for port in _exit_ports(car, node, lane >> 1, 1 if lane & 1 else -1):
+			var exit: int = port.edge * 2 + (1 if port.direction < 0 else 0)
+			result.append({"exit": exit, "angle": heading.angle_to(arms.axes[arms.keys.find(exit)])})
+	result.sort_custom(func(a, b): return a.angle < b.angle if a.angle != b.angle else a.exit < b.exit)
+	_way_cache[key] = result
+	return result
 
 
 ## Whether a bus can drive from one stop to the other: the roads are connected and a bus
@@ -3404,7 +3566,10 @@ func adopt_network() -> void:
 	_active_nodes.clear()
 	_turn_over_block.clear()
 	_last_give_up.clear()
+	# Terminals change which exits are offered; junction ids may change with the network.
+	_way_cache.clear()
 	for car in world._cars:
+		car.way = {}
 		car.wait_seconds = 0
 		_end_patience(car)
 		_forget_right_of_way(car)
@@ -3451,6 +3616,7 @@ func reconcile() -> void:
 func remap_geometry(previous: Array) -> void:
 	var paths: Array = world._roads.paths
 	for car in world._cars:
+		car.way = {}
 		if car.road < 0: continue
 		var survived: bool = car.road < _paths.size() and previous.has(_paths[car.road])
 		if not car.turn.is_empty():

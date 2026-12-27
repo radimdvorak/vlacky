@@ -8786,6 +8786,21 @@ func request_vehicle_turn(vehicle_id: int) -> bool:
 	return false
 
 
+## The exits offered to a road vehicle driving by itself at the junction ahead (see
+## RoadTraffic.way_ahead), or {}.
+func vehicle_way(vehicle_id: int) -> Dictionary:
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: return _traffic.way_ahead(car)
+	return {}
+
+
+## Wishes for one of the exits `vehicle_way` offers; false once it is no longer on offer.
+func request_vehicle_way(vehicle_id: int, node: int, exit: int) -> bool:
+	for car in world_state.road_cars:
+		if car.get_instance_id() == vehicle_id: return _traffic.choose_way(car, node, exit)
+	return false
+
+
 func request_train_action(id: int, action: String) -> bool:
 	if _active_index != -1: return false
 	for train in world_state.trains:
