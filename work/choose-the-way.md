@@ -1,6 +1,6 @@
 # Choose the Way I – picking the exit of a vehicle that drives itself
 
-Status: implemented and reviewed on `feature/choose-the-way`; the fan layout was chosen by the user on 2026-12-27; open: measurement on devices. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
+Status: implemented and reviewed on `feature/choose-the-way`; the fan layout was chosen by the user on 2026-12-27; measured on Galaxy Tab A7 and Moto G73; open: trying it with the child. Base: `origin/main` `d9d61856` (Maintenance IX already merged).
 Related: [PLAN.md](../PLAN.md#driving-road-vehicles), [ARCHITECTURE.md](../ARCHITECTURE.md), [Free Drive II](free-drive-ii.md).
 
 ## 1. What and why
@@ -99,13 +99,26 @@ The fan layout (one gentle arc under the toolbar) was chosen by the user on 2026
 - No wish: identical traces of a dense seeded world on the base revision and on the branch.
 - View: visibility matrix, input claims, switching cab and chase, no arrow over other controls on the supported screens.
 
-## 7. Results (2026-12-27, PC)
+## 7. Results (2026-12-27)
 
 - `Full` on `eed0e527`: 21,941 checks in 18 suites, 0 failures.
 - No wish: identical trace hash on `d9d61856` and on the branch (24 vehicles, 6 simulated minutes, 1,321 turns).
 - Dense grid with random wishes: 366 wishes, all honoured, no overlap, longest standstill 11.9 s (10.0 s without wishes).
 - Frame cost: about 0.1-0.2 ms in the cab, less than the drift of the PC itself; a query costs about 7 us
-  ([data](benchmarks/choose-the-way-pc-2026-12-27.json)). Galaxy Tab A7 and Moto G73 are not measured yet.
+  ([data](benchmarks/choose-the-way-pc-2026-12-27.json)).
+- Devices, arrows on vs off inside one run (12 vehicles, 5 s blocks, two runs each, all blocks pooled):
+
+  | Device, view | Mean on / off | Worst block P95 on / off | Limit |
+  |---|---|---|---|
+  | Moto G73, cab | 17.07 / 17.11 ms | 21.23 / 22.64 ms | 33.3 ms |
+  | Moto G73, chase | 17.24 / 17.15 ms | 20.27 / 19.76 ms | 33.3 ms |
+  | Galaxy Tab A7, cab | 17.17 / 17.05 ms | 19.47 / 18.66 ms | 40 ms |
+  | Galaxy Tab A7, chase | 19.31 / 19.30 ms | 22.13 / 21.98 ms | 40 ms |
+
+  The sign of the difference changes between runs (at most 0.4 ms either way). Arrows were shown for a part of some "on"
+  blocks only (between junctions). Rare single frames over 40 ms appear in the cab with and without arrows. The frame guard
+  never stepped in, and no A/B against `d9d61856` was made on the devices. Data: [G73](benchmarks/choose-the-way-g73-2026-12-27.json),
+  [Tab A7](benchmarks/choose-the-way-a7-2026-12-27.json).
 - Review found one serious mistake in this design: a changed exit kept the junction reservation granted for the old one
   (section 2, "Changing the mind"). Fixed with tests.
 
