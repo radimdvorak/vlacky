@@ -820,13 +820,14 @@ func _bloom(block: Vector2i, at: Vector2, color: Color, rng: RandomNumberGenerat
 	_add("tuft", block, Transform3D(Basis.IDENTITY.scaled(Vector3(0.025, stem, 0.025)), base + Vector3(0, stem * 0.5, 0)), Color("5f9a55"))
 	_add("bloom", block, Transform3D(Basis.IDENTITY.scaled(Vector3(size, size * 0.6, size)), base + Vector3(0, stem, 0)), color)
 
-## Key of everything a region's output depends on: season and view flags, the
+## Key of everything a region's output depends on: its own place (poses are absolute,
+## so two alike regions must not share an entry), season and view flags, the
 ## given extra data (its landscape cells), and every obstacle (rail, road, stream,
 ## station or house area, lake) within reach of it.
 func _region_key(tag: String, rect: Rect2, extra) -> int:
 	var reach := rect.grow(CELL)
 	var opts: RenderOptions = _opts
-	var parts: Array = [tag, geometry.season, view.fake_shadows, view.painted_shadows, view.distance_details, opts.trunk_style, opts.meadow_style, opts.field_style, opts.grove_chunk_cells, opts.far_thin, opts.inner_neighbors, _hlod_trees(), opts.hlod_drop, opts.hlod_neighbors, extra]
+	var parts: Array = [tag, rect, geometry.season, view.fake_shadows, view.painted_shadows, view.distance_details, opts.trunk_style, opts.meadow_style, opts.field_style, opts.grove_chunk_cells, opts.far_thin, opts.inner_neighbors, _hlod_trees(), opts.hlod_drop, opts.hlod_neighbors, extra]
 	_tree_layout.append_clearance_signature(parts, reach)
 	return hash(parts)
 
