@@ -5896,15 +5896,25 @@ func _way_level_crossing() -> void:
 	var held: bool = accepted and _world._traffic.on_crossing(car) and _world._traffic.train_crossing_limit(train) == 0
 	var safe := true
 	var aside := false
+	var repeated := []
 	for frame in 20 * 60:
 		train._process(1.0 / 60)
 		gate._process(1.0 / 60)
 		_world._traffic.step(1.0 / 60)
+		# The highlighted arrow tapped again once another way off the rails is planned.
+		if repeated.is_empty() and car.turn.is_empty() and car.plan.get("exit", exit) != exit:
+			var plan: Dictionary = car.plan.duplicate()
+			var shown: bool = _world.vehicle_way(car.get_instance_id()).get("chosen", -1) == exit
+			var answer := _way_request(car.get_instance_id(), node, exit)
+			repeated = [shown, answer, car.plan == plan, _world._traffic._owners.get(node) == car]
 		safe = safe and _world._traffic._crossing_body_clear(car.position, car.rotation, train, car)
 		# Out by the north or the east arm, never past the vehicle standing in the south one.
 		aside = aside or (car.turn.is_empty() and (car.position.y < WAY_CENTER.y - 100.0 or car.position.x > WAY_CENTER.x + 100.0))
 	_check(held and aside and car.way.is_empty(), "A vehicle holding a train on a level crossing leaves by another exit than the blocked wished one, which ends the wish")
 	_check(safe and train.cars[0].position.y > WAY_CENTER.y + 60.0, "The held train then passes without touching it")
+	_check(repeated == [true, true, true, true], "Repeating the wish leaves the way off the rails planned and reserved (%s)" % str(repeated))
+
+
 ## A closed crossing just behind the junction holds the wished exit like any other.
 func _way_closed_crossing() -> void:
 	await _fresh()

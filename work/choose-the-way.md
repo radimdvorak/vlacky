@@ -59,6 +59,8 @@ vehicle only, and its geometry is memoised by lane and `network.serial` (and for
   on. `exits` run from left to right and always have two or more entries.
 - `choose_way(car, node, from, exit) -> bool`: false (and no change) unless the node, the approach `from` and the exit
   are on offer and not locked. `from` keeps an arrow of one approach from choosing on another approach of the same node.
+  Repeating the wish the vehicle holds, before its turn, answers true and changes nothing: an exit it has meanwhile
+  planned to get off the rails stays planned.
 
 `Main` facade for views: `vehicle_way(vehicle_id) -> Dictionary` and
 `request_vehicle_way(vehicle_id, node, from, exit) -> bool`.

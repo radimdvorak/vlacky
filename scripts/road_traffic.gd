@@ -3432,8 +3432,12 @@ func way_ahead(car: Node2D) -> Dictionary:
 ## approaches to one node.
 func choose_way(car: Node2D, node: int, from: int, exit: int) -> bool:
 	var offer := way_ahead(car)
-	if offer.is_empty() or offer.locked or offer.node != node or offer.from != from: return false
+	if offer.is_empty() or offer.node != node or offer.from != from: return false
 	if not offer.exits.any(func(entry): return entry.exit == exit): return false
+	# The wish it already holds (a taken one has a key more): nothing changes, so a plan
+	# made since, such as another way off the rails, stands.
+	if car.way == {"node": node, "from": from, "exit": exit}: return true
+	if offer.locked: return false
 	# Whether the vehicle was about to take another exit of the junction right ahead.
 	var changed := false
 	if car.turn.is_empty() and from == car.edge * 2 + (1 if car.direction > 0 else 0):
