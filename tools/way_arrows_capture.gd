@@ -156,9 +156,53 @@ func _run() -> void:
 	_view.set_mode(ViewMode.CAB, _bus.get_instance_id())
 	await _settled(_view)
 	await _shot("fan_bus_cab", "fan", cross_none, false, "tablet")
+	_make_contact_sheets()
 	await Support.dispose_world(self, _world)
 	print("WAY_ARROWS_CAPTURE_DONE ", _out, " requests ", _requests)
 	quit(0)
+
+
+## Contact sheets for judging the variants: one 2x2 per layout (cab
+## nothing chosen, cab left chosen, chase nothing chosen, chase left
+## chosen; four-way on the tablet) and one vertical sheet with the
+## remaining fan scenes scaled to the same width.
+func _make_contact_sheets() -> void:
+	for style in ["fan", "row", "sides"]:
+		var sheet := Image.create(2560, 1536, false, Image.FORMAT_RGBA8)
+		var names := ["%s_cross_none_cab" % style, "%s_cross_left_cab" % style, "%s_cross_none_chase" % style, "%s_cross_left_chase" % style]
+		for idx in names.size():
+			var img := _load_png(names[idx])
+			if img != null:
+				sheet.blit_rect(img, Rect2i(0, 0, 1280, 768), Vector2i((idx % 2) * 1280, (idx / 2) * 768))
+		sheet.save_png(_out.path_join("sheet_%s.png" % style))
+	var more_names := ["fan_cross_none_cab_phone", "fan_cross_none_cab_narrow", "fan_cross_none_cab_dark_night", "fan_cross_none_cab_snow", "fan_five_cab", "fan_bus_cab", "fan_tee_cab"]
+	var parts: Array = []
+	var total_h := 0
+	for name in more_names:
+		var img := _load_png(name)
+		if img == null:
+			continue
+		img.resize(1280, maxi(1, roundi(1280.0 * float(img.get_height()) / float(img.get_width()))), Image.INTERPOLATE_BILINEAR)
+		parts.append(img)
+		total_h += img.get_height()
+	if not parts.is_empty():
+		var sheet := Image.create(1280, total_h, false, Image.FORMAT_RGBA8)
+		var y := 0
+		for img in parts:
+			sheet.blit_rect(img, Rect2i(0, 0, img.get_width(), img.get_height()), Vector2i(0, y))
+			y += img.get_height()
+		sheet.save_png(_out.path_join("sheet_fan_more.png"))
+	print("contact sheets written to ", _out)
+
+
+func _load_png(name: String) -> Image:
+	var img := Image.load_from_file(_out.path_join("way_%s.png" % name))
+	if img == null:
+		push_warning("missing capture way_%s.png" % name)
+		return null
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
 
 
 func _rebuild_roads(roads: Array) -> void:

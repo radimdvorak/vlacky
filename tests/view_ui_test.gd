@@ -300,7 +300,7 @@ func _way_arrows_checks() -> void:
 	_check(arrows.visible and arrows.plate_rects().size() == 3, "Way arrows show one plate per exit")
 	var rects0: Array = arrows.plate_rects()
 	_check(rects0[0].get_center().x < rects0[1].get_center().x and rects0[1].get_center().x < rects0[2].get_center().x, "Way arrows run left to right")
-	_check(rects0[0].size.x >= 87.9 and rects0[0].size.y >= 87.9, "Way arrow targets reach 88 logical units on the tablet screen")
+	_check(rects0[0].size.x >= 111.9 and rects0[0].size.y >= 111.9, "Way arrow targets reach 112 logical units on the tablet screen")
 	arrows._animate(0.35)
 	_check(is_equal_approx(arrows.appear, 1.0), "Way arrows fade and scale fully in within 0.3 s")
 	# Poll throttle: the offer is read at most 10x/s, not every frame.
@@ -385,6 +385,36 @@ func _way_arrows_checks() -> void:
 	_way_state["offer"] = _way_offer(-1, false, angles3)
 	view.refresh_way_arrows()
 	arrows._animate(0.35)
+	# Stale press across junctions: a finger held while the offer
+	# moves to the next junction is dropped (but still swallows its
+	# pointer until it lifts); distance/chosen changes at the same
+	# junction keep the press.
+	view.reset_look()
+	var stale_reqs := (_way_state["requests"] as Array).size()
+	_touch(7, true, left_c)
+	var next_offer := _way_offer(-1, false, angles3)
+	next_offer["node"] = 8
+	_way_state["offer"] = next_offer
+	view.refresh_way_arrows()
+	_check(int(arrows.pointer) == 7 and arrows.pressed_index == -1, "A junction change drops the held way press but keeps its pointer claimed")
+	_drag(7, left_c + Vector2(60, 0), Vector2(60, 0))
+	_check(is_equal_approx(view._look_yaw, 0.0), "A dropped way press still swallows its drag from the camera")
+	_touch(7, false, left_c)
+	_check((_way_state["requests"] as Array).size() == stale_reqs and int(arrows.pointer) == -2, "Releasing a press dropped by the junction change chooses nothing")
+	_way_state["offer"] = _way_offer(22, false, angles3)
+	_way_state["offer"]["distance"] = 90.0
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
+	_touch(7, true, left_c)
+	_way_state["offer"] = _way_offer(33, false, angles3)
+	_way_state["offer"]["distance"] = 60.0
+	view.refresh_way_arrows()
+	_touch(7, false, left_c)
+	await process_frame
+	_check((_way_state["requests"] as Array).size() == stale_reqs + 1 and (_way_state["requests"][-1] as Array) == [car_id, 7, 11], "A press survives distance and chosen changes at the same junction")
+	_way_state["offer"] = _way_offer(-1, false, angles3)
+	view.refresh_way_arrows()
+	arrows._animate(0.35)
 	# Visibility matrix: landscape hides, chase (still CAB mode) shows,
 	# pause and preparing hide and clear any held pointer, a popover
 	# opening and Free Drive hide at once, and non-road subjects never
@@ -461,10 +491,12 @@ func _way_arrows_checks() -> void:
 	view.set_mode(ViewMode.CAB, car_id)
 	view.refresh_way_arrows()
 	arrows._animate(0.35)
-	# Fade-out when the offer ends: still drawn mid-fade, gone after
-	# about 0.3 s, and back in again on the next offer.
+	# Fade-out when the offer ends: the last plates stay drawn (but
+	# are not hittable) until the fade completes about 0.3 s later,
+	# and the next offer fades back in from zero.
 	_way_state["offer"] = {}
 	view.refresh_way_arrows()
+	_check(arrows.visible and arrows._plates[0].visible and arrows.plate_rects().size() == 3 and arrows.hit_index(left_c) == -1, "Fading-out way arrows stay drawn but are not hittable")
 	arrows._animate(0.15)
 	var fading: bool = arrows.visible and arrows.appear > 0.05 and arrows.appear < 0.95
 	arrows._animate(0.2)
@@ -472,6 +504,33 @@ func _way_arrows_checks() -> void:
 	_way_state["offer"] = _way_offer(-1, false, angles3)
 	view.refresh_way_arrows()
 	_check(arrows.visible and arrows.appear < 0.05, "Way arrows fade back in from zero on the next offer")
+	arrows._animate(0.35)
+	_check(not arrows._anim_pending, "Settled way arrows no longer touch their plates in _animate")
+	# A new junction never morphs the old plates: arriving during a
+	# fade-out or replacing the offer directly both restart at zero,
+	# while the same junction re-offered mid-fade resumes.
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	arrows._animate(0.1)
+	var mid_appear: float = arrows.appear
+	var node9 := _way_offer(-1, false, angles3)
+	node9["node"] = 9
+	_way_state["offer"] = node9
+	view.refresh_way_arrows()
+	_check(mid_appear > 0.3 and arrows.appear < 0.05, "A new junction during fade-out starts a fresh fade-in")
+	arrows._animate(0.35)
+	var node10 := _way_offer(-1, false, angles3)
+	node10["node"] = 10
+	_way_state["offer"] = node10
+	view.refresh_way_arrows()
+	_check(arrows.appear < 0.05, "Direct junction replacement restarts the fade-in instead of morphing")
+	arrows._animate(0.35)
+	_way_state["offer"] = {}
+	view.refresh_way_arrows()
+	arrows._animate(0.1)
+	_way_state["offer"] = node10.duplicate(true)
+	view.refresh_way_arrows()
+	_check(arrows.appear > 0.3, "The same junction re-offered mid fade-out resumes its fade")
 	arrows._animate(0.35)
 	# Overlap matrix: every variant, 2-5 exits, tablet/phone/narrow.
 	# Targets stay at least 88 logical units where the screen allows
@@ -515,6 +574,16 @@ func _way_arrows_checks() -> void:
 					blocked.append(Rect2(0, view._hud_bottom_top, logical.x, logical.y - view._hud_bottom_top))
 				for r in prects:
 					ok = ok and r.size.x >= min_target and r.size.y >= min_target
+					if style == "fan" and screen.y == 540:
+						# Short phone: the fan is capped to a share of
+						# the height so it cannot eat the road view.
+						ok = ok and r.size.y <= 0.17 * logical.y + 0.5
+					elif style == "sides" and screen.y == 540:
+						# Short phone: the right stack shrinks to fit
+						# between the entry column and the bottom row.
+						ok = ok and r.size.x >= 87.5 * ui_scale and r.size.y >= 87.5 * ui_scale
+					elif screen.x >= 1200:
+						ok = ok and r.size.x >= 111.5 * ui_scale and r.size.y >= 111.5 * ui_scale
 					ok = ok and viewport_rect.encloses(r)
 					for b in blocked:
 						ok = ok and not r.intersects(b)

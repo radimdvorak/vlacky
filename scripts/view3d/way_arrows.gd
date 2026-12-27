@@ -21,7 +21,6 @@ var layout_style := "fan":
 			_fit_plate_size()
 			_reposition()
 			_sync_plates()
-var dark := false
 ## The last accepted offer ({} while nothing is on offer).
 var offer: Dictionary = {}
 ## Pointer claiming an arrow press (touch index, -1 for the mouse,
@@ -36,9 +35,10 @@ var appear := 0.0
 var redraw_requests := 0
 const MAX_EXITS := 5
 const FADE_SECONDS := 0.3
-## Touch target size in logical units before fitting: at least 88
-## on a tablet, shrinking on a narrow phone but never below 64.
-const TARGET_SIZE := 88.0
+## Touch target size in logical units before fitting: 112 on a
+## tablet (the sky above the road is empty room), shrinking on a
+## narrow phone but never below 64.
+const TARGET_SIZE := 112.0
 const MIN_SIZE := 64.0
 ## Minimum display separation between neighbouring arrow angles, so a
 ## skewed pair of exits with nearly equal angles still reads apart.
@@ -59,7 +59,16 @@ var _hud_bottom_top := 0.0
 var _blocked: Array = []
 var _plate_size := TARGET_SIZE
 var _centres: Array = []
-var _offer_dark := false
+var dark := false
+## Node and exit key remembered at press time: a press survives
+## distance/chosen changes at its junction, but is dropped (still
+## swallowing its pointer until it lifts) when the offer moves to
+## another junction or that exit vanishes.
+var _pressed_node := 0
+var _pressed_exit := -1
+## True while a fade or a plate scale/alpha still has to be applied;
+## once settled, `_animate` returns without touching any plate.
+var _anim_pending := false
 
 
 func _ready() -> void:
@@ -74,11 +83,13 @@ func _process(delta: float) -> void:
 
 ## Feeds one offer and the theme. An identical offer (same node, exits,
 ## angles, choice, lock and theme) repaints nothing; an empty offer
-## fades out and drops any pressed pointer.
+## fades the last plates out (not hittable, emitting nothing) and
+## drops any pressed pointer. A new junction identity (other node or
+## other exit keys) never morphs the old plates: it starts from a
+## fresh fade-in even when it replaces the old offer directly.
 func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 	if new_offer.is_empty() or not new_offer.has("exits"):
 		dark = dark_theme
-		_offer_dark = dark_theme
 		_clear_offer()
 		return
 	var exits: Array = []
@@ -86,6 +97,7 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		if entry is Dictionary and entry.has("exit") and entry.has("angle"):
 			exits.append(entry)
 	if exits.size() < 2:
+		dark = dark_theme
 		_clear_offer()
 		return
 	exits = exits.duplicate()
@@ -100,50 +112,64 @@ func set_offer(new_offer: Dictionary, dark_theme: bool) -> void:
 		raw_angles.append(float(entry["angle"]))
 	var angles := spread_angles(raw_angles)
 	if _same_offer(node, locked, chosen, exits, angles, dark_theme):
+		if _target_appear < 1.0:
+			_anim_pending = true
 		_target_appear = 1.0
 		visible = true
 		return
+	var identity_changed := _exits.is_empty() or node != _node or not _same_exit_keys(exits)
 	dark = dark_theme
-	_offer_dark = dark_theme
 	offer = new_offer.duplicate(true)
 	_node = node
 	_locked = locked
 	_chosen_exit = chosen
 	_exits = exits
 	_display_angles = angles
-	if pressed_index >= exits.size() or (pressed_index >= 0 and int(exits[pressed_index]["exit"]) != _pressed_exit_key()):
+	# A press held across an offer change survives only the same
+	# junction and exit (distance/chosen may move); otherwise it is
+	# dropped but its pointer stays claimed until it lifts, so the
+	# release can neither choose nor turn the camera.
+	if pressed_index >= 0 and (node != _pressed_node or pressed_index >= exits.size() or int(exits[pressed_index]["exit"]) != _pressed_exit):
 		pressed_index = -1
-		pointer = -2
+	if identity_changed:
+		appear = 0.0
 	_target_appear = 1.0
 	visible = true
+	_anim_pending = true
 	_fit_plate_size()
 	_reposition()
 	_sync_plates()
 	_animate(0.0)
 
 
+## Empty offer: the last plates stay drawn for the 0.3 s fade-out
+## (not hittable while `_target_appear` is 0, emitting nothing); the
+## drawn set is kept so the same junction can resume mid-fade and a
+## different junction is recognised as a fresh identity.
 func _clear_offer() -> void:
 	_cancel_pointer()
 	if offer.is_empty() and _exits.is_empty():
 		_target_appear = 0.0
 		return
 	offer = {}
+	_target_appear = 0.0
+	_anim_pending = true
+
+
+## Hides at once (pause, mode or vehicle change, camera override, a
+## popover opening): no fade, no drawn set and no pointer survive.
+func hide_now() -> void:
+	_cancel_pointer()
+	offer = {}
 	_exits = []
 	_display_angles = []
 	_chosen_exit = -1
 	_locked = false
-	_cancel_pointer()
 	_target_appear = 0.0
+	appear = 0.0
+	_anim_pending = false
 	for plate in _plates:
 		plate.visible = false
-
-
-## Hides at once (pause, mode or vehicle change, camera override, a
-## popover opening): no fade and no pointer may survive.
-func hide_now() -> void:
-	_cancel_pointer()
-	_clear_offer()
-	appear = 0.0
 	hide()
 
 
@@ -159,8 +185,12 @@ func clear_pointer(which: int) -> void:
 
 
 func _cancel_pointer() -> void:
+	if pointer != -2 or pressed_index >= 0:
+		_anim_pending = true
 	pointer = -2
 	pressed_index = -1
+	_pressed_node = 0
+	_pressed_exit = -1
 
 
 ## Routes one touch/mouse event like the HUD buttons: a press inside an
@@ -171,15 +201,17 @@ func _cancel_pointer() -> void:
 func handle(event: InputEvent) -> bool:
 	if event.device == InputEvent.DEVICE_ID_EMULATION:
 		return false
+	# A claimed pointer stays swallowed through its drag even when
+	# its press was dropped by an offer change (pressed_index -1).
 	if event is InputEventScreenDrag:
-		return pointer == event.index and pressed_index >= 0
+		return pointer == event.index
 	if event is InputEventMouseMotion:
 		if pointer != -1:
 			return false
 		if not event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 			_cancel_pointer()
 			return false
-		return pressed_index >= 0
+		return true
 	var which := -2
 	var pressed := false
 	var canceled := false
@@ -209,6 +241,9 @@ func handle(event: InputEvent) -> bool:
 			return false
 		pointer = which
 		pressed_index = hit
+		_pressed_node = _node
+		_pressed_exit = int(_exits[hit]["exit"])
+		_anim_pending = true
 		return true
 	if pointer != which:
 		return false
@@ -298,7 +333,7 @@ func layout(size: Vector2, ui_scale: float, hud_bottom_top: float, blocked: Arra
 
 
 func _same_offer(node: int, locked: bool, chosen: int, exits: Array, angles: Array, dark_theme: bool) -> bool:
-	if _exits.is_empty() or node != _node or locked != _locked or chosen != _chosen_exit or exits.size() != _exits.size() or dark_theme != _offer_dark:
+	if _exits.is_empty() or node != _node or locked != _locked or chosen != _chosen_exit or exits.size() != _exits.size() or dark_theme != dark:
 		return false
 	for i in exits.size():
 		if int(exits[i]["exit"]) != int(_exits[i]["exit"]) or not is_equal_approx(float(exits[i]["angle"]), float(_exits[i]["angle"])):
@@ -306,8 +341,15 @@ func _same_offer(node: int, locked: bool, chosen: int, exits: Array, angles: Arr
 	return true
 
 
-func _pressed_exit_key() -> int:
-	return -1 if pressed_index < 0 or pressed_index >= _exits.size() else int(_exits[pressed_index]["exit"])
+## Same exit keys in the same sorted order as the drawn set (the
+## junction identity together with the node).
+func _same_exit_keys(exits: Array) -> bool:
+	if exits.size() != _exits.size():
+		return false
+	for i in exits.size():
+		if int(exits[i]["exit"]) != int(_exits[i]["exit"]):
+			return false
+	return true
 
 
 func _ensure_plates() -> void:
@@ -355,19 +397,32 @@ func _fit_plate_size() -> void:
 	var fitted := desired
 	if layout_style == "sides":
 		var groups := _side_groups()
-		var tallest := 1
-		for group in groups:
-			tallest = maxi(tallest, group.size())
-		if tallest > 1:
-			var top := _top_limit()
-			var bottom := _bottom_limit()
-			var available := bottom - top - float(tallest - 1) * gap
-			if available > 0.0:
-				fitted = minf(desired, available / float(tallest))
+		# The right stack must also clear the Environment/entry
+		# column at the right edge, not just the toolbar line.
+		var right_top := _top_limit()
+		for blocked in _blocked:
+			var b: Rect2 = blocked
+			if b.position.x <= 0.5 and b.size.x >= _viewport_size.x * 0.9:
+				continue
+			if b.end.x >= _viewport_size.x - 24.0 * scale:
+				right_top = maxf(right_top, b.end.y + gap)
+		var tops := [_top_limit(), _top_limit(), right_top]
+		var bottom := _bottom_limit()
+		for gi in groups.size():
+			var group: Array = groups[gi]
+			if group.size() > 1:
+				var available := bottom - float(tops[gi]) - float(group.size() - 1) * gap
+				if available > 0.0:
+					fitted = minf(fitted, available / float(group.size()))
 	else:
 		var available_w := _viewport_size.x - 24.0 * scale
 		if available_w > 0.0 and n > 0:
 			fitted = minf(desired, (available_w - float(n - 1) * gap) / float(n))
+		if layout_style == "fan" and _viewport_size.y > 0.0:
+			# The fan hangs over the road ahead: on a short landscape
+			# phone cap it to a share of the height so it cannot eat
+			# the road view (the 64 minimum still wins below that).
+			fitted = minf(fitted, 0.17 * _viewport_size.y)
 	_plate_size = clampf(fitted, minimum, desired) if _viewport_size.x > 0.0 else desired
 
 
@@ -498,18 +553,25 @@ func _avoid_blocked() -> void:
 
 
 ## Fade and scale only: per-plate transform and modulate, no redraw.
+## Once the fade finished and every plate reached its target scale
+## and alpha, `_anim_pending` clears and later calls return without
+## touching any plate (zero cost while an offer simply stays shown).
 func _animate(delta: float) -> void:
 	if _target_appear > appear:
 		appear = minf(1.0, appear + delta / FADE_SECONDS)
 	elif _target_appear < appear:
 		appear = maxf(0.0, appear - delta / FADE_SECONDS)
+	if not _anim_pending:
+		return
 	if _target_appear <= 0.0 and appear <= 0.0:
 		if visible:
 			visible = false
+		_anim_pending = false
 		return
 	if not visible:
 		visible = true
 	var ease := appear * appear * (3.0 - 2.0 * appear)
+	var settled := is_equal_approx(appear, _target_appear)
 	for i in _plates.size():
 		var plate = _plates[i]
 		if i >= _exits.size():
@@ -529,9 +591,13 @@ func _animate(delta: float) -> void:
 		elif _chosen_exit != -1:
 			target_alpha = 0.82
 		plate.alpha_now = move_toward(plate.alpha_now, target_alpha, maxf(delta, 0.001) * 5.0) if delta > 0.0 else target_alpha
+		if not is_equal_approx(plate.scale_now, target_scale) or not is_equal_approx(plate.alpha_now, target_alpha):
+			settled = false
 		plate.scale = Vector2.ONE * (0.82 + 0.18 * ease) * plate.scale_now
 		var shade := 0.92 if i == pressed_index else 1.0
 		plate.modulate = Color(shade, shade, shade, ease * plate.alpha_now)
+	if settled:
+		_anim_pending = false
 
 
 class ArrowPlate extends Control:
@@ -544,7 +610,7 @@ class ArrowPlate extends Control:
 	var alpha_now := 1.0
 
 	## One round toy plate with a bending stem and a clear head: the
-## head points along `angle` (0 up, negative left, positive right).
+	## head points along `angle` (0 up, negative left, positive right).
 	func _draw() -> void:
 		if size.x <= 0.0:
 			return
@@ -570,7 +636,10 @@ class ArrowPlate extends Control:
 			ink.a = 0.75
 		var dir := Vector2(sin(angle), -cos(angle))
 		var side := dir.orthogonal()
-		var start := centre + Vector2(0, d * 0.30)
+		# The stem starts shifted away from the turn, so even a strong
+		# turn (past 100 degrees) crosses the plate's width instead of
+		# hooking cramped in its corner; straight on stays centred.
+		var start := centre + Vector2(-dir.x * d * 0.18, d * 0.28)
 		var head_centre := centre + dir * d * 0.16
 		var tip := centre + dir * d * 0.33
 		# Cubic stem: rise straight up from the bottom, then bend so
