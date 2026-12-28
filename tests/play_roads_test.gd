@@ -11026,6 +11026,10 @@ func _lift_ways_round() -> void:
 		var along: Vector2 = network.curves[0].sample_baked_with_rotation(at).x * (1.0 if forwards else -1.0)
 		var shown: Vector2 = look.call([loop], goal, at, along)
 		_check(shown.dot(along) > 5.0 and absf(way.distance_at(0, at) - 200.0) < 1.0, "Over the seam of a loop the shorter way is found (forwards %s, %.0f)" % [forwards, way.distance_at(0, at)])
+		# Just before the seam the arrow already looks past it.
+		at = length - 31.0 if forwards else 31.0
+		along = network.curves[0].sample_baked_with_rotation(at).x * (1.0 if forwards else -1.0)
+		_check(look.call([loop], goal, at, along).dot(along) > 10.0, "The way goes on past the seam (forwards %s)" % forwards)
 
 
 ## Somebody else takes the last place at the goal while the figure waits for the car.
