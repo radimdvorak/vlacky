@@ -290,13 +290,24 @@ vehicle only (`driven`).
   rebuild (`builds`) all living ones, a few a frame. It alone steps the crops, by the clock of
   the tracks. In a field without snow the ribbon is one bed on the ground below the stalks.
   `tools/drive_tracks_capture.gd` renders tracks, crops and the Zvuk panel.
+- *Piles:* `drive_piles.gd` (owned by `Main`, `WorldState.drive_piles`) keeps at most five piles
+  and scattered rests (leaves in autumn, snow in winter, hay in summer, none in spring). While
+  the child drives, it tries one random spot every 0.25 s: open meadow only (`open_meadow`), out of
+  the picture (`Main.out_of_sight`) or far away in 3D, where the pile grows in. `drive()` finds
+  a hit and returns its force; `FreeDrive` only adds a little rock to the bounce, never touching
+  path or speed. Transient like the tracks; an edit of obstacles rechecks the ground
+  (`recheck()`), a full world change clears all, pause stops its clock. The look and the flight
+  of a piece are a closed-form function of its age in `drive_pile_art.gd`, shared by
+  `drive_piles_2d.gd` and `view3d/drive_pile_batch.gd` (three MultiMeshes of fixed capacity, the
+  shared vertex material, warmed up at the end of a rebuild).
+  `tools/drive_piles_capture.gd` renders it, [measurements](work/drive-piles.md).
 - *Sound:* `free_drive_audio.gd` (owned by `Main`) has three players on the SFX bus (engine,
-  ground, one-shots) and the rustle of a field on the `Ambient` bus. Loops are synthesised once
+  ground, one-shots) and, on the `Ambient` bus, the rustle of a field and one voice for piles. Loops are synthesised once
   per vehicle kind on a worker thread and shared. Pause, background, muted effects and the end
   of the drive are silence. Two independent device switches: **Zvuky jízdy** is the vehicle
-  (all three SFX players), **Zvuky okolí** the rustle. The rustle replaces the ground sound in
+  (all three SFX players), **Zvuky okolí** the rustle and the piles. The rustle replaces the ground sound in
   a field without snow once it is made, in an equal-power crossfade; with Zvuky okolí off the ordinary grass sound of Zvuky jízdy is back.
-  Without a slider of its own the rustle also follows the volume and mute of game sounds.
+  Without a slider of their own both also follow the volume and mute of game sounds.
 
 `tools/driving_feel_capture.gd` renders all of it in four seasons;
 `play_roads_test.gd -- --feel-only` runs just its checks.

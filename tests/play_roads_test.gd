@@ -10022,7 +10022,12 @@ func _piles_places() -> void:
 	var good := true
 	var most := 0
 	var first := -1.0
+	var in_reach := true
 	for round in 1600:
+		# The map looks at the car, so a good part of the reach is in the picture.
+		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+		_world._camera.force_update_scroll()
+		in_reach = in_reach and _world._visible_world_rect().grow(-piles.NEAREST).has_point(car.position)
 		_pile_steps(car, 0.25)
 		most = maxi(most, piles.count)
 		for pile in _whole_piles():
@@ -10030,14 +10035,14 @@ func _piles_places() -> void:
 			if first < 0.0: first = piles.clock
 			seen[pile.at] = true
 			var away: float = pile.at.distance_to(car.position)
-			good = good and piles.open_meadow(pile.at) and absf(pile.at.y - 400.0) > 26.0 + pile.radius and (absf(pile.at.x - 1000.0) > 19.0 + pile.radius or pile.at.y > 1900.0) \
+			good = good and piles.open_meadow(pile.at) and (absf(pile.at.y - 400.0) > 26.0 + pile.radius or pile.at.x < 100.0 or pile.at.x > 3900.0) and (absf(pile.at.x - 1000.0) > 19.0 + pile.radius or pile.at.y < 100.0 or pile.at.y > 1900.0) \
 				and not _world._visible_world_rect().has_point(pile.at) and away >= piles.NEAREST and away <= piles.FARTHEST and pile.radius >= piles.RADIUS.x and pile.radius <= piles.RADIUS.y \
 				and _whole_piles().all(func(other): return other == pile or other.at.distance_to(pile.at) >= piles.APART)
 		# Another place to look from, so that many of them are tried.
 		if piles.count == piles.MOST:
 			piles.clear()
 			car.position = Vector2(400 + (round * 97) % 2600, 600 + (round * 61) % 1200)
-	_check(seen.size() > 60 and good, "Every pile that appears lies free on the meadow and out of sight (%d)" % seen.size())
+	_check(in_reach and seen.size() > 60 and good, "Every pile that appears lies free on the meadow and out of sight (%d)" % seen.size())
 	_check(most == piles.MOST and most <= 5 and first >= piles.FIRST_SECONDS, "There are never more than %d, the first one after a moment (%.1f s)" % [most, first])
 	piles.clear()
 	_pile_steps(car, 60.0, "spring")
@@ -10252,8 +10257,10 @@ func _piles_sounds() -> void:
 	_check(sound.pile.playing and sound.pile.volume_db < loud - 6.0, "A creep only whispers (%.1f dB)" % sound.pile.volume_db)
 	tick.call(1, true, false)
 	_check(not sound.pile.playing, "Zvuky okolí off ends it at once")
+	tick.call(40, true, false)
 	hit.call(80.0)
 	tick.call(1, true, false)
+	_check(not sound.pile.playing, "A hit while they are off is silent")
 	tick.call(40)
 	_check(not sound.pile.playing, "A hit while they were off is not heard later")
 	hit.call(80.0)
@@ -10261,6 +10268,7 @@ func _piles_sounds() -> void:
 	_check(sound.pile.playing and not sound.engine.playing, "Zvuky jízdy off leaves it alone")
 	tick.call(1, true, true, false)
 	_check(not sound.pile.playing, "A pause ends it")
+	tick.call(40, true, true, false)
 	hit.call(80.0)
 	tick.call(1, true, true, false)
 	tick.call(40)
