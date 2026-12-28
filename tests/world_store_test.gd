@@ -564,16 +564,16 @@ func _run() -> void:
 	await _fresh_world(auto_path)
 	_check(not _world._toolbar._save_notice.visible, "Normal fresh world has no save warning")
 	_line(Vector2(200, 350), Vector2(800, 350))
-	var first_data: Dictionary = await _await_saved_snapshot(auto_path, func(data): return data.get("tracks", []).size() == 1)
-	_check(not first_data.is_empty(), "Completed input automatically saves without explicit save call")
+	var first_saved: bool = await _await_saved_snapshot(auto_path, func(data): return data.get("tracks", []).size() == 1)
+	_check(first_saved, "Completed input automatically saves without explicit save call")
 	_world._pan_world(Vector2(130, -40))
 	_world._zoom_at(Vector2(600, 300), 1.3)
 	var expected_camera: Dictionary = Store.capture(_world).camera
 	_world._checkpoint_timer.wait_time = 0.1
 	_world._checkpoint_timer.start()
-	var camera_data: Dictionary = await _await_saved_snapshot(auto_path, func(data): return _same(data.get("camera"), expected_camera))
+	var camera_saved: bool = await _await_saved_snapshot(auto_path, func(data): return _same(data.get("camera"), expected_camera))
 	_world._checkpoint_timer.stop()
-	_check(not camera_data.is_empty() and _same(camera_data.get("camera"), expected_camera), "Camera-only changes use the periodic checkpoint")
+	_check(camera_saved, "Camera-only changes use the periodic checkpoint")
 	saved_text = FileAccess.get_file_as_string(auto_path)
 	_mouse(true, _screen(Vector2(300, 200)))
 	_motion(_screen(Vector2(750, 200)))
@@ -591,15 +591,30 @@ func _run() -> void:
 	_world.notification(Node.NOTIFICATION_APPLICATION_RESUMED)
 	_world.set_simulation_paused(false)
 	await _place_train(Vector2(500, 350))
-	_world._trains[0].honk()
-	_world._trains[0]._process(0.5)
-	var expected_head := float(_world._trains[0]._head) if not _world._trains.is_empty() else 0.0
-	_world._checkpoint_timer.wait_time = 0.1
-	_world._checkpoint_timer.start()
-	var train_data: Dictionary = await _await_saved_snapshot(auto_path, func(data): return data.get("trains", []).size() == 1 and absf(float(data.trains[0].get("head", 0.0)) - expected_head) < 0.001)
-	_world._checkpoint_timer.stop()
-	var saved_trains: Array = train_data.get("trains", [])
-	_check(not saved_trains.is_empty() and absf(float(saved_trains[0].get("head", 0.0)) - expected_head) < 0.001, "Periodic checkpoint captures train progress even without input")
+	var live_train = _world._trains[0] if not _world._trains.is_empty() else null
+	var train_created: bool = live_train != null
+	var train_baseline_saved := false
+	var placed_head := 0.0
+	if train_created:
+		# Let the placement edit's own debounce save land first, so the
+		# only writer that can persist the manual motion below is the
+		# periodic checkpoint.
+		train_baseline_saved = await _await_saved_snapshot(auto_path, func(data): return data.get("trains", []).size() == 1)
+		placed_head = float(live_train._head)
+	var train_moved := false
+	var expected_head := placed_head
+	if train_created and train_baseline_saved:
+		live_train.honk()
+		live_train._process(0.5)
+		expected_head = float(live_train._head)
+		train_moved = absf(expected_head - placed_head) > 0.001
+	var train_checkpoint_saved := false
+	if train_moved:
+		_world._checkpoint_timer.wait_time = 0.1
+		_world._checkpoint_timer.start()
+		train_checkpoint_saved = await _await_saved_snapshot(auto_path, func(data): return data.get("trains", []).size() == 1 and absf(float(data.trains[0].get("head", 0.0)) - expected_head) < 0.001)
+		_world._checkpoint_timer.stop()
+	_check(train_created and train_baseline_saved and train_moved and train_checkpoint_saved, "Periodic checkpoint captures train progress even without input")
 	await _click_tool(Action.TRACK)
 	_world._undo_last_track()
 	_check(_world._save_world() == OK and Store.load_world(auto_path).data.tracks.is_empty(), "Deleting last railway saves a valid empty world")
@@ -1619,9 +1634,9 @@ func _autosave_frequency() -> void:
 	_check(_world._last_autosave_msec == last_start and _world._save_timer.is_stopped(), "Camera motion alone does not start the edit debounce")
 	var checkpoint_camera: Dictionary = Store.capture(_world).camera
 	_world._checkpoint_timer.start()
-	var checkpoint_data: Dictionary = await _await_saved_snapshot(path, func(data): return _same(data.get("camera"), checkpoint_camera))
+	var checkpoint_saved: bool = await _await_saved_snapshot(path, func(data): return _same(data.get("camera"), checkpoint_camera))
 	_world._checkpoint_timer.stop()
-	_check(not checkpoint_data.is_empty() and _same(checkpoint_data.get("camera"), checkpoint_camera), "Periodic checkpoint eventually saves the new view")
+	_check(checkpoint_saved, "Periodic checkpoint eventually saves the new view")
 	await _place_train(Vector2(600, 350))
 	_world._save_world()
 	var train = _world._trains[0]
@@ -1632,10 +1647,9 @@ func _autosave_frequency() -> void:
 	_check(_world._motion_dirty, "Simulation remembers a moving train even after it has stopped")
 	var motion_head := float(train._head)
 	_world._checkpoint_timer.start()
-	var motion_data: Dictionary = await _await_saved_snapshot(path, func(data): return data.get("trains", []).size() == 1 and absf(float(data.trains[0].get("head", 0.0)) - motion_head) < 0.001)
+	var motion_saved: bool = await _await_saved_snapshot(path, func(data): return data.get("trains", []).size() == 1 and absf(float(data.trains[0].get("head", 0.0)) - motion_head) < 0.001)
 	_world._checkpoint_timer.stop()
-	var motion_trains: Array = motion_data.get("trains", [])
-	_check(not motion_trains.is_empty() and absf(float(motion_trains[0].get("head", 0.0)) - motion_head) < 0.001, "Motion checkpoint saves the final stopped pose without new input")
+	_check(motion_saved, "Motion checkpoint saves the final stopped pose without new input")
 	_world._set_season("winter")
 	_world.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
 	_check(Store.load_world(path).data.season == "winter" and _world._save_timer.is_stopped(), "Pause bypasses both debounce and minimum interval and clears queued timers")
@@ -2789,19 +2803,17 @@ func _same(a, b) -> bool:
 ## autosave worker writes asynchronously, so a fixed sleep can read the
 ## previous snapshot (or none) on a loaded machine; polling the loaded
 ## file succeeds only once the intended bytes are actually there.
-## Returns the matching snapshot data, or an empty dictionary on timeout
-## so the caller's _check fails cleanly instead of aborting the suite.
-func _await_saved_snapshot(path: String, matches: Callable, timeout_msec := 10000) -> Dictionary:
+## Returns true on a match, or false on timeout so the caller's _check
+## fails cleanly instead of aborting the suite.
+func _await_saved_snapshot(path: String, matches: Callable, timeout_msec := 10000) -> bool:
 	var deadline := Time.get_ticks_msec() + timeout_msec
 	while Time.get_ticks_msec() < deadline:
 		var loaded := Store.load_world(path)
 		if loaded.status == "loaded" and matches.call(loaded.get("data", {})):
-			return loaded.data
+			return true
 		await process_frame
 	var loaded := Store.load_world(path)
-	if loaded.status == "loaded" and matches.call(loaded.get("data", {})):
-		return loaded.data
-	return {}
+	return loaded.status == "loaded" and matches.call(loaded.get("data", {}))
 
 
 func _check(condition: bool, label: String) -> bool:
