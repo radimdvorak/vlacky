@@ -62,8 +62,10 @@ func stop_offset_for(train: Node2D) -> float:
 		return -1.0
 	var head: float = closest + train.car_span() * 0.5 * train.facing
 	if train.track.closed:
-		return fposmod(head, train.track.length())
-	return clampf(head, train._min_head, train._max_head)
+		head = fposmod(head, train.track.length())
+	else:
+		head = clampf(head, train._min_head, train._max_head)
+	return train.network.stop_clear_of_points(train, head) if train.network != null else head
 
 
 ## The small badge by the clock that switches the helpers on and off; it is there

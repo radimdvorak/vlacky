@@ -431,11 +431,13 @@ func _run_process(delta: float) -> void:
 	if station_distance >= 0.0:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * station_distance) + 8.0)
 	if station_distance >= 0.0 and _speed * delta >= station_distance:
-		if network != null: network.enter_switches(self, station_distance)
-		_head = station_offset
-		_last_station = station_offset
-		_station_armed = false
-		_arrive_at_station()
+		var stop := station_offset
+		if network == null or network.reach_stop(self, stop, station_distance):
+			_head = stop
+			station_offset = stop
+			_last_station = stop
+			_station_armed = false
+			_arrive_at_station()
 	elif network != null and not network.world._switches.is_empty():
 		network.move_head(self, _dir * _speed * delta)
 	elif track.closed:

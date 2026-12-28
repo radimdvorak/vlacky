@@ -8,6 +8,8 @@ static var revision := 0
 ## look-ahead (see _route_crossing_near); further out the flip is
 ## always early enough for the gates behind the switch.
 const AUTO_FLIP_MIN_DISTANCE := 280.0
+## How far a station stop keeps from the points; well above their contact.
+const STOP_CLEARANCE := 0.02
 var world
 
 
@@ -126,6 +128,34 @@ func enter_switches(train, distance: float) -> void:
 		track = out.track
 		direction = out.direction
 		offset = out.offset + direction * 0.002
+
+
+## A station stop never lies on the points themselves, where it is open which
+## side of the switch the locomotive stands on: it moves a hair towards the
+## wagons, or the other way where the rail ends.
+func stop_clear_of_points(train, stop: float) -> float:
+	for junction in world._switches:
+		if not junction.active: continue
+		for port in junction.ports:
+			if port.track != train.track or absf(port.offset - stop) >= STOP_CLEARANCE: continue
+			var clear: float = port.offset - train.facing * STOP_CLEARANCE
+			if not train.track.closed and (clear < train._min_head or clear > train._max_head):
+				clear = port.offset + train.facing * STOP_CLEARANCE
+			return clear
+	return stop
+
+
+## The last bit to a station stop `distance` ahead on this rail. True when the
+## caller can set the head there; false when a switch before the stop led the
+## train onto another rail, so it drives on.
+func reach_stop(train, stop: float, distance: float) -> bool:
+	var next := _next(train.track, train._head, train._dir, train.cars.size() < 2 or train._dir == train.facing)
+	if next.is_empty() or (next.offset - train._head) * train._dir >= distance:
+		enter_switches(train, distance)
+		return true
+	var rail = train.track
+	move_head(train, distance)
+	return train.track == rail and not train.stopped and absf(train._head - stop) < STOP_CLEARANCE
 
 
 func _record_passage(junction, exit_port: int) -> void:
