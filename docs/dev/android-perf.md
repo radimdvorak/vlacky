@@ -39,6 +39,20 @@ tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
 
 Single-factor switches: `-FrameGuard off` (fixed size), `-HitchViewportScale 0.25–1.0` (physical size of the 3D viewport via the render factor, a multiple of the original resolution without the game's overview share; 1 = game setting, on A7 in overview at 80%; `-RenderScale` is disabled for hitch, `scaling_3d_scale` does not physically change the viewport in Compatibility), `-HitchShadows off|on` (in the overview view on weak GPUs the sun stays off under the landscape rule; verify in cab), `-HitchTrafficOff` (traffic stands still, the harness then does not require a distance driven), `-HitchWalkLimit 0|8|16|32` (shared limit of people and animal animation; 0 = no walking animation; the production default is “off”). Results and `hitch-*.json` end up in `%TEMP%\vlacky-tablet-3d-*`; the benchmark package stays installed.
 
+### A lift in Free Drive: `drive_lift` (regular)
+
+The same drive of about 35 s over two junctions among the live traffic, eight times: with the lift and without it in the order A/B/B/A/A/B/B/A, with the same stops. Together with the installation and the preparation about 6 to 8 minutes.
+
+```powershell
+tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_lift -Device <id> -KeepInstalled -NoScreenshots
+```
+
+`BENCH_3D` has the P95 of the whole frame and the distances driven, `BENCH_FIELD` (in the results as `field`) the parts and the single moments:
+
+- `parts` (`cruise`, `invited`, `pickup`, `ride`, `goal`, `after`): frames, P95, the longest frame, frames of 50 ms and more, the longest step of `lift_wishes.gd` in ms.
+- `moments` (`search`, `invitation`, `boarding`, `seated`, `junction_1`, `junction_2`, `out`, `home`): the longest of the 10 frames after it, the median and the longest of the 20 frames before and 20 after those, the longest step of the lift. Without the lift they are the same places and times.
+- `slow`: the frames of 50 ms and more with their part (at most 24).
+
 ## Family Link and the package
 
 - Keep the benchmark `cz.vlacky.hra.benchmark` installed and update it over the existing installation. Repeated fresh installs may trigger Family Link notifications.

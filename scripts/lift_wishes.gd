@@ -197,6 +197,7 @@ func _ask(item, circle: Circle, place: Node2D) -> void:
 	_spec = "car>" + _icon_of(place)
 	_home = item.position
 	_patience = INVITE_SECONDS
+	_goal_clock = 1.0
 	_wave = 0.0
 	item.face(circle.position)
 	# Its own bubble only: the pass over everybody runs in Main by itself soon after.
@@ -237,6 +238,13 @@ func _invite(drive, delta: float) -> void:
 			or (not boarding and item.saved_position().distance_to(_home) > 1.0):
 		_release()
 		return
+	_goal_clock -= delta
+	if _goal_clock <= 0.0 or (there and not item.is_moving()):
+		_goal_clock = 1.0
+		# Somebody else took the last place there: the wish is over.
+		if _spot_of(item, _wanted[item.get_instance_id()]).is_empty():
+			_release()
+			return
 	if boarding:
 		# The car drove off meanwhile: back to its place, and it goes on waiting.
 		if drive.car.speed > FreeDrive.STOPPED_EPSILON or not item.is_moving(): _walk_back(item)
@@ -266,6 +274,9 @@ func _board(car: Node2D, item: Cargo) -> void:
 
 
 func _sit(item: Cargo) -> void:
+	if _spot_of(item, _wanted[item.get_instance_id()]).is_empty():
+		_release()  # Taken in these few steps; it goes back.
+		return
 	boarding = false
 	var drive = world._free_drive
 	var seat = _free_seat(drive.car) if drive != null and drive.active and is_instance_valid(drive.car) else null
@@ -515,11 +526,13 @@ func circle_near(item, point: Vector2, reach: float, destination: Node2D = null)
 			from += SPOT_STEP
 	found.sort_custom(func(a, b): return a[0] < b[0])
 	world._free_drive.ensure_obstacles()
+	var junctions: Array = network.junctions.filter(func(at): return at.distance_to(point) < reach + JUNCTION_CLEAR)
 	var walks = world._walks
 	walks._begin_session_for(item.get_instance_id())
 	var result: Circle = null
 	for entry in found:
 		var at: Vector2 = entry[1]
+		if junctions.any(func(junction): return junction.distance_to(at) < JUNCTION_CLEAR): continue
 		var side: Vector2 = entry[4].orthogonal()
 		var kerb := at + side * (KERB if side.dot(point - at) >= 0.0 else -KERB)
 		if world._roads.near_road(kerb) or not _circle_fits(at, entry[4]): continue
@@ -535,9 +548,6 @@ func circle_near(item, point: Vector2, reach: float, destination: Node2D = null)
 
 
 func _circle_fits(at: Vector2, way: Vector2) -> bool:
-	var network = world._roads.network
-	for junction: Vector2 in network.junctions:
-		if junction.distance_to(at) < JUNCTION_CLEAR: return false
 	if world._landscape.near_rail(at, RAIL_CLEAR) or world._streams.near_water(at, WATER_CLEAR): return false
 	var bridges = world._free_drive.obstacles.bridges
 	if not bridges.is_empty():

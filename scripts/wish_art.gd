@@ -2,7 +2,7 @@ extends RefCounted
 ## Shared 2D drawing of thought-cloud bubbles above figures (used both on the 2D
 ## map and baked into the 3D billboard atlas). Supports single wishes ("garden",
 ## "house", "playground", "boat", "car", "crate", "crate_gift"), transit rides with destination pennant
-## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden") and compact
+## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden", "car>bus1") and compact
 ## crowd variants ("...|c") that stack paired icons vertically.
 const StationFlags := preload("res://scripts/station_flags.gd")
 
@@ -24,6 +24,7 @@ static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := tru
 	var main_wish: String = parts[0]
 	var goal: String = parts[1] if parts.size() > 1 else ""
 	var flag := pennant_flag(main_wish)
+	var goal_flag := pennant_flag(goal)
 	var paired := not goal.is_empty()
 	var center: Vector2
 	var radii: Vector2
@@ -62,7 +63,14 @@ static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := tru
 		_icon(canvas, main_wish, center + Vector2(-4.2, -16.0), 0.78, fade)
 		if flag >= 0: _compact_pennant(canvas, center + Vector2(6.5, -11.0), flag, fade)
 		_arrow(canvas, center + Vector2(0, 0.5), Vector2.DOWN, fade, 4.6)
-		_icon(canvas, goal, center + Vector2(0, 19.5), 0.90, fade)
+		_icon(canvas, goal, center + Vector2(0 if goal_flag < 0 else -4.2, 19.5), 0.90 if goal_flag < 0 else 0.78, fade)
+		if goal_flag >= 0: _compact_pennant(canvas, center + Vector2(6.5, 24.5), goal_flag, fade)
+	elif paired and goal_flag >= 0:
+		# A lift to a stop or a station ("car>bus1"): the pennant belongs to the goal.
+		_icon(canvas, main_wish, center + Vector2(-27.0, 1.0), 0.94, fade)
+		_arrow(canvas, center + Vector2(-5.8, 0.4), Vector2(1.0, -0.46).normalized(), fade, 5.0)
+		_icon(canvas, goal, center + Vector2(12.5, -1.0), 0.94, fade)
+		_pennant(canvas, center + Vector2(28.0, 7.0), goal_flag, fade)
 	elif paired:
 		_icon(canvas, main_wish, center + Vector2(-22.5, 2.0), 1.0, fade)
 		if flag >= 0: _pennant(canvas, center + Vector2(-9.0, -1.0), flag, fade)

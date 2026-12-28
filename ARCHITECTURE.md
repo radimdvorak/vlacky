@@ -330,11 +330,13 @@ one put there by hand or loaded with the world gets a goal as well.
   quiet of a minute or more. `FigureWalks._can_start` and `Main._wish_for` leave `waiting`
   alone; every other change of it is noticed by the next `step` and releases it. Edits, Undo,
   load and reset end the drive first and `request_free_drive_stop` calls `stop()`. A figure on
-  its way to the car is saved at its own place (`resting_place`).
+  its way to the car is saved at its own place (`resting_place`). The goal is looked at once a
+  second and again before boarding; once somebody else has the last place, the invitation ends.
 - *Circles* (`circle_near`) lie on level road away from junctions, rails, water, zebras and the
   bays of buses and trucks, with open ground between the kerb and the figure or the entrance.
 - *Way:* `road_way.gd` runs one shortest-path search from the goal; the arrow then only reads
-  its table of distances (10× a second), also after leaving the way. A new search needs a new
+  its table of distances (10× a second), also after leaving the way. The table is kept by edge
+  and direction, so no way turns round on the road, except where the car is. A new search needs a new
   goal or a changed network (`RoadNetwork.serial`).
 - *Getting out:* in the goal's circle through `FigureWalks._set_off`, so the walk and the rest
   follow the existing rules; on a tap (`Main.request_passenger_out`) at `FigureWalks.spot_beside`.

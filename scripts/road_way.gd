@@ -17,6 +17,8 @@ var searches := 0
 
 var _edge := -1
 var _offset := 0.0
+## How far it is from entering an edge in a direction (see `_state`), without ever turning
+## round on the road; INF leads nowhere, like a dead end.
 var _distances := PackedFloat32Array()
 var _road_edges: Array[PackedInt32Array] = []
 var _edges_serial := -1
@@ -28,31 +30,35 @@ func search(over, road: int, offset: float) -> void:
 	searches += 1
 	_edge = _edge_at(road, offset)
 	_offset = offset
-	_distances.resize(network.nodes.size())
+	_distances.resize(network.edges.size() * 2)
 	_distances.fill(INF)
 	if _edge < 0: return
-	var edge: Dictionary = network.edges[_edge]
-	# Entries are (-distance, node), sorted, so the nearest one is taken from the end.
+	var goal: Dictionary = network.edges[_edge]
+	_distances[_state(_edge, 1)] = offset - goal.start
+	_distances[_state(_edge, -1)] = goal.end - offset
+	# Entries are (-distance, state), sorted, so the nearest one is taken from the end.
 	var open: Array[Vector2] = []
-	for start in [[edge.from, offset - edge.start], [edge.to, edge.end - offset]]:
-		_distances[start[0]] = minf(_distances[start[0]], start[1])
-		open.append(Vector2(-start[1], start[0]))
+	for direction in [1, -1]: open.append(Vector2(-_distances[_state(_edge, direction)], _state(_edge, direction)))
 	open.sort()
 	while not open.is_empty():
 		var next: Vector2 = open.pop_back()
-		var node := int(next.y)
-		if -next.x > _distances[node] + 0.01: continue
-		for port in network.nodes[node].ports:
-			var along: Dictionary = network.edges[port.edge]
-			var other: int = along.to if port.direction > 0 else along.from
-			var distance: float = _distances[node] + along.length
-			if distance >= _distances[other]: continue
-			_distances[other] = distance
-			var entry := Vector2(-distance, other)
+		var state := int(next.y)
+		if -next.x > _distances[state] + 0.01: continue
+		var edge: Dictionary = network.edges[state >> 1]
+		# Whoever arrives at the node where this edge begins may go on along it, except by
+		# the edge itself turned round.
+		for port in network.nodes[edge.from if state & 1 else edge.to].ports:
+			var leaving := _state(port.edge, port.direction)
+			if leaving == state: continue
+			var arriving := leaving ^ 1
+			var distance: float = -next.x + network.edges[port.edge].length
+			if distance >= _distances[arriving]: continue
+			_distances[arriving] = distance
+			var entry := Vector2(-distance, arriving)
 			open.insert(open.bsearch(entry), entry)
 
 
-## How far it is along the roads from `offset` of `road`, or INF.
+## How far it is from a place on a road, or INF without a way.
 func distance_at(road: int, offset: float) -> float:
 	var id := _edge_at(road, offset)
 	return INF if id < 0 else minf(_onwards(id, 1, offset), _onwards(id, -1, offset))
@@ -84,14 +90,7 @@ func ahead(road: int, offset: float, heading: Vector2, reach: float) -> Vector2:
 		travelled += span
 		var node: int = edge.to if way > 0 else edge.from
 		if network.nodes[node].ports.size() > 2: reach = minf(reach, travelled + PAST_JUNCTION)
-		var best := INF
-		var next := {}
-		for port in network.outgoing(node, id):
-			var exit: Dictionary = network.edges[port.edge]
-			var cost := _onwards(port.edge, port.direction, exit.start if port.direction > 0 else exit.end)
-			if cost >= best: continue
-			best = cost
-			next = port
+		var next := _exit(id, way)
 		if next.is_empty(): return network.nodes[node].position - from
 		id = next.edge
 		way = next.direction
@@ -103,7 +102,28 @@ func ahead(road: int, offset: float, heading: Vector2, reach: float) -> Vector2:
 func _onwards(id: int, direction: int, offset: float) -> float:
 	if id == _edge and (_offset - offset) * direction >= 0.0: return absf(_offset - offset)
 	var edge: Dictionary = network.edges[id]
-	return edge.end - offset + _distances[edge.to] if direction > 0 else offset - edge.start + _distances[edge.from]
+	var exit := _exit(id, direction)
+	if exit.is_empty(): return INF
+	return (edge.end - offset if direction > 0 else offset - edge.start) + _distances[_state(exit.edge, exit.direction)]
+
+
+## The best way on for a car that comes to the end of an edge, or {}. Going back along the
+## same edge is none, but the other end of a loop is.
+func _exit(id: int, direction: int) -> Dictionary:
+	var edge: Dictionary = network.edges[id]
+	var best := INF
+	var result := {}
+	for port in network.nodes[edge.to if direction > 0 else edge.from].ports:
+		if port.edge == id and port.direction == -direction: continue
+		var distance := _distances[_state(port.edge, port.direction)]
+		if distance >= best: continue
+		best = distance
+		result = port
+	return result
+
+
+static func _state(edge: int, direction: int) -> int:
+	return edge * 2 + (1 if direction > 0 else 0)
 
 
 ## The edge of `road` at `offset`, or -1. The edges of a road follow one another.

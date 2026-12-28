@@ -184,6 +184,16 @@ func _wish_cloud_checks() -> void:
 	await process_frame
 	_check(first == 0 and second == 1 and view._wish_sheet.get_child_count() == 2 and drawn == [1],
 		"Adding a cloud to the sheet draws that cloud only (%s)" % str(drawn))
+	# A full sheet: whoever wishes for something new simply has no cloud.
+	view._wish_slot("car>bus1|c")
+	for i in WorldView.WISH_ATLAS_COLS * WorldView.WISH_ATLAS_ROWS: view._wish_slot("trip%d" % i)
+	var full: int = WorldView.WISH_ATLAS_COLS * WorldView.WISH_ATLAS_ROWS
+	var figure := Node3D.new()
+	view._add_wish_bubble(figure, "car>trip2")
+	_check(view._wish_slots.size() == full and view._wish_sheet.get_child_count() == full and figure.get_child_count() == 0, "A full sheet gives no cloud and takes no slot")
+	view._add_wish_bubble(figure, "car>bus1|c")
+	_check(figure.get_child_count() > 0 and view._wish_slots.size() == full, "Clouds already on it are still shown")
+	figure.free()
 	await _leave_to_map(_world._toolbar)
 	# Back to the map at once: no sync is left to count the advance cloud down.
 	_world = await TestSupport.fresh_world(self, _world)

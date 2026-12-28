@@ -3516,6 +3516,26 @@ func _lift_portrait_checks() -> void:
 	_check(rider.get_parent() == car.seats[1] and hud._passenger_pointer == -2, "A finger that slides away does nothing")
 	car.position = Vector2(400, 413)
 	_world._free_drive.drive_speed = 0.0
+	# A touch the system takes away is no tap.
+	_touch(4, true, middle)
+	_check(hud._passenger_pointer == 4, "The portrait holds the finger")
+	_touch(4, false, middle, true)
+	_check(rider.get_parent() == car.seats[1] and hud._passenger_pointer == -2, "A cancelled touch lets nobody out")
+	# Together with a pedal: each finger keeps its own control.
+	_touch(5, true, hud.brake_rect.get_center())
+	_touch(4, true, middle)
+	_check(hud._brake_pointer == 5 and hud._passenger_pointer == 4 and rider.get_parent() == car.seats[1], "A finger on the portrait does not take the pedal away")
+	_touch(4, false, middle, true)
+	_check(hud._brake_pointer == 5 and hud._passenger_pointer == -2 and rider.get_parent() == car.seats[1], "Nor does a cancelled one, and the pedal is held on")
+	_touch(5, false, hud.brake_rect.get_center())
+	_touch(5, true, hud.gas_rect.get_center())
+	_world._free_drive.drive_speed = 60.0
+	_touch_tap(4, middle)
+	_check(hud._gas_pointer == 5 and _world._free_drive.gas_held and rider.get_parent() == car.seats[1], "A tap with the other pedal held in a driving car lets nobody out")
+	_touch(5, false, hud.gas_rect.get_center())
+	_check(hud._gas_pointer == -2 and not _world._free_drive.gas_held, "Then the pedal is free again")
+	car.position = Vector2(400, 413)
+	_world._free_drive.drive_speed = 0.0
 	_touch_tap(3, middle)
 	_check(rider.get_parent() == _world._cargo_layer and car.seats[1].load_item == null, "By the road a tap lets it out")
 	for i in 3: await process_frame

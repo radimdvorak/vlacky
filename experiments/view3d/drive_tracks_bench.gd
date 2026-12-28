@@ -22,6 +22,12 @@ extends "res://experiments/view3d/comparison.gd"
 ## `drive_sheets` draws the whole sheet of vehicle pictures again every second, as a new look
 ## does, while driving and with everything standing still: how long it takes, picture by picture.
 ## Its files start with the SETTLE_SECONDS that the other profiles leave out.
+## The profile `drive_lift` measures giving a figure a lift: the same drive over the roads of
+## the `regular` world with its live traffic, once with the lift (`lift`) and once without
+## (`nolift`), with the same stops. Every frame belongs to a part of the drive; besides, the
+## longest frame right after each single moment (looking for somebody, the invitation, the
+## figure getting in, a junction, getting out ...) is given next to the frames around it.
+## The first `lift` case is also the first one of the world.
 ## `stress` measures the field only; `regular` also the full buffer and the way from the
 ## map to 3D with it. A discarded case comes first.
 const Tracks := preload("res://scripts/drive_tracks.gd")
@@ -29,6 +35,8 @@ const Ribbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const Piles := preload("res://scripts/drive_piles.gd")
 const VehicleAtlas := preload("res://scripts/vehicle_atlas.gd")
+const FreeDrive := preload("res://scripts/free_drive.gd")
+const LiftWishes := preload("res://scripts/lift_wishes.gd")
 const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const HITCH_PROFILES := ["drive_hitches", "drive_sheets"]
 const PILE_PROFILES := ["drive_piles", "drive_hitches", "drive_sheets"]
@@ -42,13 +50,27 @@ const START_SECONDS := 25.0  # Driven at once before a case, for a few hundred s
 const SETTLE_SECONDS := 3.0
 const STEP := 1.0 / 30.0
 const PILE_SECONDS := 2.5
+## The drive of `drive_lift`: corners of the lane, the place of the figure, where the look
+## around begins, and the time spent standing at the pick-up and at the goal.
+const LIFT_ROUTE := [Vector2(700, 403), Vector2(1885, 403), Vector2(1885, 1267), Vector2(2560, 1267)]
+const LIFT_LOOK := Vector2(1100, 403)
+const LIFT_FIGURE := Vector2(1580, 445)
+const LIFT_HOUSE := Vector2(2028, 1304)
+const LIFT_STAND_SECONDS := 4.0
+const LIFT_AFTER_SECONDS := 4.0
+const LIFT_LIMIT_SECONDS := 80.0
+## The parts of the drive, one after the other.
+const LIFT_PARTS := ["cruise", "invited", "pickup", "ride", "goal", "after"]
+## A moment is judged by this many frames after it, against the ones around them.
+const MOMENT_FRAMES := 10
+const MOMENT_AROUND := 20
 ## A burst is judged by its first frames against as many as these around them.
 const BURST_FRAMES := 4
 const AROUND_FRAMES := 12
 
 ## Microseconds of the parts in the running frame.
 class Parts:
-	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0, "piles": 0, "batch": 0}
+	static var spent := {"step": 0, "drive": 0, "ribbon": 0, "crops": 0, "piles": 0, "batch": 0, "lift": 0}
 
 class TimedTracks extends Tracks:
 	func step(delta: float, season: String, generation: int, editing := false) -> void:
@@ -94,6 +116,19 @@ class TimedBatch extends PileBatch:
 		var from := Time.get_ticks_usec()
 		super(piles, season)
 		Parts.spent.batch += Time.get_ticks_usec() - from
+
+## One figure and one house, so that every drive is the same; `off` asks nobody.
+class BenchLifts extends LiftWishes:
+	var off := false
+	var target: Node2D
+	func step(delta: float) -> void:
+		if off: return
+		var from := Time.get_ticks_usec()
+		super(delta)
+		Parts.spent.lift += Time.get_ticks_usec() - from
+	func _places(item, from: Vector2) -> Array:
+		super(item, from)
+		return [target]
 
 ## Where the time of a frame's update goes, and what was made for the first time in it.
 class Phases:
@@ -155,6 +190,10 @@ var _standing := false
 ## The hidden view follows on the map; the longest its two parts took there in a frame.
 var _keeping := false
 var _kept_longest := {"ribbon": 0.0, "crops": 0.0}
+## The cases of `drive_lift`; a PC tries two of them.
+var lift_order := ["lift", "nolift", "nolift", "lift", "lift", "nolift", "nolift", "lift"]
+var _lifts: BenchLifts
+var _figure: Node2D
 var _experiment
 var _world
 var _view
@@ -193,6 +232,7 @@ func _run_inner() -> Dictionary:
 			_car = car
 			break
 	var results: Array = []
+	if profile_label == "drive_lift": return await _run_lift(results)
 	if profile_label == "drive_piles": return await _run_piles(results)
 	if profile_label == "drive_hitches": return await _run_hitches(results)
 	if profile_label == "drive_sheets": return await _run_sheets(results)
@@ -227,6 +267,212 @@ func _run_piles(results: Array) -> Dictionary:
 		var order := ["piles", "nopiles", "nopiles", "piles"]
 		for i in order.size(): results.append(await _case(scene, "chase", order[i], START_SECONDS, measure_seconds, 1 + i / 2))
 	return await _finish(results)
+
+
+func _run_lift(results: Array) -> Dictionary:
+	_line = _rounded(LIFT_ROUTE, 56.0)
+	_lifts = BenchLifts.new()
+	_lifts.world = _world
+	_world._lifts = _lifts
+	for feature in _world._features:
+		if feature.is_house() and feature.position.distance_to(LIFT_HOUSE) < 1.0: _lifts.target = feature
+	_figure = preload("res://scripts/cargo.gd").new()
+	_figure.character_kind = "person"
+	_figure.look = 3
+	_world._cargo_layer.add_child(_figure)
+	_world._cargo.append(_figure)
+	_world.world_state.notify_edited()
+	_lift_reset()
+	await _scene("summer")
+	_drive.start(_car)
+	var pickup = _lifts.circle_near(_figure, _figure.global_position, LiftWishes.PICKUP_REACH)
+	var goal = _lifts.goal_circle_of(_figure, _lifts.target) if _lifts.target != null else null
+	_drive.stop()
+	if pickup == null or goal == null:
+		push_error("The world has no place for the lift")
+		return {}
+	var stops := [_nearest_on_line(pickup.position), _nearest_on_line(goal.position)]
+	var repeats := {"lift": 0, "nolift": 0}
+	for variant in lift_order:
+		repeats[variant] += 1
+		var result := await _lift_case(variant, stops, repeats[variant])
+		if result.is_empty():
+			await _finish(results)
+			return {}
+		results.append(result)
+	return await _finish(results)
+
+
+## The figure stands by the road again, as before the first ride.
+func _lift_reset() -> void:
+	_figure.place(_world._cargo_layer, _world._cargo_layer.to_local(LIFT_FIGURE), false)
+	_figure.home = null
+	_figure.show()
+	_world._refresh_wishes()
+
+
+func _nearest_on_line(point: Vector2) -> int:
+	var best := 0
+	for i in _line.size():
+		if _line[i].distance_squared_to(point) < _line[best].distance_squared_to(point): best = i
+	return best
+
+
+## A way along `corners` with rounded turns, in steps of about 6 units as in `_winding`.
+static func _rounded(corners: Array, radius: float) -> PackedVector2Array:
+	var curve := Curve2D.new()
+	for i in corners.size():
+		if i == 0 or i == corners.size() - 1:
+			curve.add_point(corners[i])
+			continue
+		var before: Vector2 = (corners[i - 1] - corners[i]).normalized()
+		var after: Vector2 = (corners[i + 1] - corners[i]).normalized()
+		curve.add_point(corners[i] + before * radius, Vector2.ZERO, before * -radius * 0.55)
+		curve.add_point(corners[i] + after * radius, after * -radius * 0.55, Vector2.ZERO)
+	var line := PackedVector2Array()
+	for i in int(curve.get_baked_length() / 6.0): line.append(curve.sample_baked(i * 6.0))
+	return line
+
+
+## One drive along the route with its two stops. The parts and the moments without a lift
+## are those of the same places and times.
+func _lift_case(variant: String, stops: Array, repeat: int) -> Dictionary:
+	var with_lift := variant == "lift"
+	_experiment.controller.set_mode(2, _car.get_instance_id())
+	_lift_reset()
+	_lifts.off = not with_lift
+	_lifts.rng.seed = 7
+	if not _world.request_free_drive_start(_car.get_instance_id()):
+		push_error("Free Drive did not start")
+		return {}
+	_drive.assist_enabled = false
+	_world.set_chase_camera(true)
+	_place()
+	_car.support_road = -1  # The last drive ended on the ramp of a bridge.
+	_drive.support = null
+	await _wipe()
+	_lifts._quiet = INF
+	var look_at := _nearest_on_line(LIFT_LOOK)
+	var junctions: Array = _world._roads.network.junctions
+	var times: Array[float] = []
+	var parts: Array[int] = []
+	var lift_us: Array[int] = []
+	var moments := {}  # Name: index of its first frame.
+	var part := 0
+	var stood := 0.0
+	var part_seconds := 0.0
+	var near_junction := false
+	var builds: int = _view.geometry_builds
+	var measured := 0.0
+	var sync := 0.0
+	var draws := 0.0
+	var primitives := 0.0
+	var driven := 0.0
+	var traffic := 0.0
+	var trains := 0.0
+	var started := Time.get_ticks_usec()
+	var previous := started
+	while part < LIFT_PARTS.size():
+		await get_tree().process_frame
+		_steer()
+		if part in [0, 1, 3]:
+			# Brakes calmly to stand in the next circle.
+			var left: float = (stops[0 if part < 3 else 1] - _goal) * 6.0
+			if _drive.drive_speed * _drive.drive_speed >= 2.0 * FreeDrive.BRAKE_DECEL * 0.45 * maxf(left, 0.0):
+				_drive.gas_held = false
+				_drive.brake_held = _drive.drive_speed > 6.0
+			else: _drive.brake_held = false
+		elif part in [2, 4]:
+			_drive.clear_inputs()
+			_drive.brake_held = _drive.drive_speed > 6.0
+		for name in Parts.spent: Parts.spent[name] = 0
+		var at := _car.position
+		var cars: Array = _world._cars.map(func(car): return car.position)
+		var heads: Array = _world._trains.map(func(train): return train.cars[0].global_position)
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		var ms := (now - previous) / 1000.0
+		previous = now
+		var index := times.size()
+		if (now - started) / 1000000.0 > LIFT_LIMIT_SECONDS:
+			push_error("The drive got stuck in the part %s at %s" % [LIFT_PARTS[part], str(_car.position)])
+			return {}
+		if (now - started) / 1000000.0 < SETTLE_SECONDS: continue
+		times.append(ms)
+		parts.append(part)
+		lift_us.append(Parts.spent.lift)
+		measured += ms / 1000.0
+		part_seconds += ms / 1000.0
+		sync += _experiment.controller.last_sync_ms
+		draws += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
+		primitives += Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)
+		driven += at.distance_to(_car.position)
+		for i in cars.size():
+			if _world._cars[i] != _car: traffic += cars[i].distance_to(_world._cars[i].position)
+		for i in heads.size(): trains += heads[i].distance_to(_world._trains[i].cars[0].global_position)
+		# What has just been drawn for the first time.
+		if with_lift:
+			if part == 1 and _lifts.waiting != null and not moments.has("invitation"): moments.invitation = index
+			if part == 2 and _lifts.boarding and not moments.has("boarding"): moments.boarding = index
+			if part == 2 and _lifts.passenger != null and not moments.has("seated"): moments.seated = index
+			if part == 4 and _lifts.passenger == null and not moments.has("out"): moments.out = index
+			if part >= 4 and not _figure.visible and not moments.has("home"): moments.home = index
+		var close := junctions.any(func(junction): return junction.distance_to(_car.position) < 130.0)
+		if part == 3 and close and not near_junction: moments["junction_%d" % (2 if moments.has("junction_1") else 1)] = index
+		near_junction = close
+		# On to the next part.
+		if part in [2, 4]: stood = stood + ms / 1000.0 if absf(_drive.drive_speed) < 0.5 else 0.0
+		var done := false
+		match part:
+			0: done = _goal >= look_at
+			1: done = _goal >= stops[0] - 6 and _drive.drive_speed < 8.0
+			3: done = _goal >= stops[1] - 6 and _drive.drive_speed < 8.0
+			2, 4: done = stood >= LIFT_STAND_SECONDS
+			5: done = part_seconds >= LIFT_AFTER_SECONDS
+		if not with_lift:
+			# The same moments by the clock.
+			if part == 2:
+				if stood >= 0.35 and not moments.has("boarding"): moments.boarding = index
+				if stood >= 0.95 and not moments.has("seated"): moments.seated = index
+			if part == 4:
+				if stood >= 0.35 and not moments.has("out"): moments.out = index
+				if stood >= 3.0 and not moments.has("home"): moments.home = index
+		if not done: continue
+		if part == 0:
+			_lifts._quiet = 0.0
+			moments.search = index + 1
+			if not with_lift: moments.invitation = index + 4
+		if with_lift and ((part == 2 and _lifts.passenger != _figure) or (part == 4 and _lifts.passenger != null)):
+			push_error("The figure did not %s" % ("get in" if part == 2 else "get out"))
+			return {}
+		part += 1
+		part_seconds = 0.0
+		stood = 0.0
+	_world.request_free_drive_stop(false)
+	var line := {"mode": "roads_chase_%s_%d" % [variant, repeat], "parts": {}, "moments": {}, "slow": [], "builds": _view.geometry_builds - builds, "view_sync_ms": snappedf(sync / times.size(), 0.001)}
+	for i in LIFT_PARTS.size():
+		var own: Array = range(times.size()).filter(func(at): return parts[at] == i).map(func(at): return times[at])
+		var spread := _spread(_sorted(own))
+		var longest := 0
+		for at in times.size(): if parts[at] == i: longest = maxi(longest, lift_us[at])
+		# Frames, P95, the longest, frames of 50 ms and more, the longest step of the lift.
+		line.parts[LIFT_PARTS[i]] = [own.size(), snappedf(spread[1], 0.1), snappedf(spread[2], 0.1), own.filter(func(ms): return ms >= HITCH_MS).size(), snappedf(longest / 1000.0, 0.01)]
+	for name in moments:
+		var from: int = moments[name]
+		var around: Array = _sorted(times.slice(maxi(0, from - MOMENT_AROUND), from) + times.slice(from + MOMENT_FRAMES, from + MOMENT_FRAMES + MOMENT_AROUND))
+		var first := times.slice(from, from + MOMENT_FRAMES)
+		if first.is_empty() or around.is_empty(): continue
+		# The longest of its first frames, the median and the longest of those around, its step.
+		line.moments[name] = [snappedf(first.max(), 0.1), snappedf(around[around.size() / 2], 0.1), snappedf(around[-1], 0.1), snappedf(lift_us.slice(from, from + MOMENT_FRAMES).max() / 1000.0, 0.01)]
+	for i in times.size():
+		if times[i] >= HITCH_MS and line.slow.size() < 24: line.slow.append([LIFT_PARTS[parts[i]], i, snappedf(times[i], 0.1), snappedf(lift_us[i] / 1000.0, 0.01)])
+	return _report("roads", "chase", variant, repeat, times, line, {"driven": snappedf(driven, 0.1), "car_distance_world": snappedf(traffic, 0.1), "train_distance_world": snappedf(trains, 0.1), "draw_calls_mean": snappedf(draws / times.size(), 0.1), "primitives_mean": roundi(primitives / times.size())})
+
+
+static func _sorted(values: Array) -> Array:
+	var result := values.duplicate()
+	result.sort()
+	return result
 
 
 func _measure_frames() -> void:
