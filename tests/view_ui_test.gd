@@ -225,6 +225,9 @@ func _run() -> void:
 	_group_begin("_truck_cab")
 	await _truck_cab()
 	_group_end()
+	_group_begin("_lift_portrait_checks")
+	await _lift_portrait_checks()
+	_group_end()
 	_group_begin("_free_drive_bus_controls")
 	await _free_drive_bus_controls()
 	_group_end()
@@ -3426,6 +3429,7 @@ func _speedometer_layout_checks(view: ViewMode, hud, label: String) -> void:
 				hud.set_steering_mode(mode)
 				_speedometer_clashes(hud, "%s %s" % [mode, dark], problems)
 				if hud.speedometer_rect != placed or not hud._speedometer.visible: problems.append("moved or hidden in %s" % mode)
+				if label == "car": _portrait_clashes(hud, "%s %s" % [mode, dark], problems)
 				for button in [view._bird_button, view._cab_button, view._chase_button, view._steer_button, view._assist_button, view._env_button]:
 					if button.visible and _rects_overlap(hud.speedometer_rect, button.get_global_rect()): problems.append("covers a top button")
 		_check(problems.is_empty(), "Speedometer %s %dx%d: clear of every control (%s at %s)" % [label, dims.x, dims.y, str(problems), str(placed)])
@@ -3435,6 +3439,7 @@ func _speedometer_layout_checks(view: ViewMode, hud, label: String) -> void:
 		hud.layout(row[0], row[1], 12.0)
 		var problems: Array[String] = []
 		_speedometer_clashes(hud, str(row), problems)
+		if label == "car": _portrait_clashes(hud, str(row), problems)
 		_check(problems.is_empty(), "Speedometer %s %s at scale %.3f: clear of every control (%s at %s)" % [label, str(row[0]), row[1], str(problems), str(hud.speedometer_rect)])
 	root.size = old_size
 	await process_frame
@@ -3457,6 +3462,85 @@ func _speedometer_clashes(hud, label: String, problems: Array[String]) -> void:
 		"exit": hud.exit_rect, "brake": hud.brake_rect, "gas": hud.gas_rect, "door": hud.door_rect}
 	for zone_name in zones:
 		if _rect_gap_px(meter, zones[zone_name]) < 8.0 * s - 0.5: problems.append("%s: %s" % [label, zone_name])
+
+
+## The passenger's picture: on the screen and apart from every control of a car.
+func _portrait_clashes(hud, label: String, problems: Array[String]) -> void:
+	var picture: Rect2 = hud.passenger_rect
+	if not Rect2(Vector2.ZERO, Vector2(hud.size.x, hud.size.y - hud._safe_bottom)).encloses(picture): problems.append("%s: portrait off screen" % label)
+	if picture.size.x < 44.0 * hud._scale: problems.append("%s: portrait too small" % label)
+	for zone in [hud.wheel_rect, hud.arrows_rect, hud.tilt_rect, hud.horn_rect, hud.exit_rect, hud.brake_rect, hud.gas_rect, hud.speedometer_rect]:
+		if _rect_gap_px(picture, zone) < 4.0 * hud._scale: problems.append("%s: portrait at %s covers %s" % [label, str(picture), str(zone)])
+
+
+## The portrait of a passenger in the driving HUD: shown only with one, and a tap on it
+## lets the passenger out, or shakes its head where that is not safe.
+func _lift_portrait_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(1300, 400)]), PackedVector2Array([Vector2(700, 400), Vector2(700, 900)])])
+	_world._roads.prepare_network()
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 200.0
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	await _settle()
+	var view: ViewMode = _world.view_mode
+	view.set_mode(ViewMode.CAB, car.get_instance_id())
+	await _settle()
+	_tap(view._wheel_button.get_global_rect().get_center())
+	await _settle()
+	var hud = view._driving_hud
+	var middle: Vector2 = hud.passenger_rect.get_center()
+	_check(_world.is_free_drive_active() and not hud._portrait.visible and not hud.hit_test(middle), "Without a passenger there is no portrait and its place is free")
+	var rider := Main.Cargo.new()
+	rider.character_kind = "rabbit"
+	car.seats[1].add_child(rider)
+	rider.place(car.seats[1], Vector2.ZERO, false)
+	car.seats[1].load_item = rider
+	_world._cargo.append(rider)
+	for i in 4: await process_frame
+	_check(hud._portrait.visible and hud._portrait.shown.kind == "rabbit" and hud.hit_test(middle), "Whoever rides along is in the portrait")
+	var paints: int = hud._portrait.paints
+	for i in 6: await process_frame
+	_check(hud._portrait.paints == paints, "The portrait is painted once, not every frame (%d, %d)" % [paints, hud._portrait.paints])
+	car.position = Vector2(700, 413)
+	_touch_tap(3, middle)
+	_check(rider.get_parent() == car.seats[1] and hud._portrait._tween != null and hud._portrait._tween.is_running(), "On a junction a tap only makes it shake its head")
+	_touch(4, true, middle)
+	_touch(4, false, Vector2(640, 200))
+	_check(rider.get_parent() == car.seats[1] and hud._passenger_pointer == -2, "A finger that slides away does nothing")
+	car.position = Vector2(400, 413)
+	_world._free_drive.drive_speed = 0.0
+	# A touch the system takes away is no tap.
+	_touch(4, true, middle)
+	_check(hud._passenger_pointer == 4, "The portrait holds the finger")
+	_touch(4, false, middle, true)
+	_check(rider.get_parent() == car.seats[1] and hud._passenger_pointer == -2, "A cancelled touch lets nobody out")
+	# Together with a pedal: each finger keeps its own control.
+	_touch(5, true, hud.brake_rect.get_center())
+	_touch(4, true, middle)
+	_check(hud._brake_pointer == 5 and hud._passenger_pointer == 4 and rider.get_parent() == car.seats[1], "A finger on the portrait does not take the pedal away")
+	_touch(4, false, middle, true)
+	_check(hud._brake_pointer == 5 and hud._passenger_pointer == -2 and rider.get_parent() == car.seats[1], "Nor does a cancelled one, and the pedal is held on")
+	_touch(5, false, hud.brake_rect.get_center())
+	_touch(5, true, hud.gas_rect.get_center())
+	_world._free_drive.drive_speed = 60.0
+	_touch_tap(4, middle)
+	_check(hud._gas_pointer == 5 and _world._free_drive.gas_held and rider.get_parent() == car.seats[1], "A tap with the other pedal held in a driving car lets nobody out")
+	_touch(5, false, hud.gas_rect.get_center())
+	_check(hud._gas_pointer == -2 and not _world._free_drive.gas_held, "Then the pedal is free again")
+	car.position = Vector2(400, 413)
+	_world._free_drive.drive_speed = 0.0
+	_touch_tap(3, middle)
+	_check(rider.get_parent() == _world._cargo_layer and car.seats[1].load_item == null, "By the road a tap lets it out")
+	for i in 3: await process_frame
+	_check(not hud._portrait.visible and _world.is_free_drive_active(), "The portrait goes away and the drive goes on")
+	_world.request_free_drive_stop()
 
 
 func _free_drive_protection_checks(view: ViewMode, hud) -> void:

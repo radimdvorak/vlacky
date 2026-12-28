@@ -117,6 +117,8 @@ const FreeDriveAudio := preload("res://scripts/free_drive_audio.gd")
 enum ObstacleEdit { NONE, CLEARANCE, GEOMETRY }
 const StationHelpers := preload("res://scripts/station_helpers.gd")
 const ServiceBayArt := preload("res://scripts/service_bay_art.gd")
+const LiftWishes := preload("res://scripts/lift_wishes.gd")
+const LiftArt := preload("res://scripts/lift_art.gd")
 const DriveTracks := preload("res://scripts/drive_tracks.gd")
 const DriveTracks2D := preload("res://scripts/drive_tracks_2d.gd")
 const DrivePiles := preload("res://scripts/drive_piles.gd")
@@ -131,6 +133,7 @@ var _traffic: Node
 ## Free Drive session (Stage 1): one ordinary car driven directly by the
 ## child; see `scripts/free_drive.gd`. Transient, never saved.
 var _free_drive: FreeDrive
+var _lifts: LiftWishes
 var _free_drive_audio: FreeDriveAudio
 ## Tyre tracks and pressed paths of the driven vehicle, and their picture on the map.
 var _drive_tracks := DriveTracks.new()
@@ -648,6 +651,9 @@ func _ready() -> void:
 	_free_drive.world = self
 	_free_drive.tracks = _drive_tracks
 	_free_drive.piles = _drive_piles
+	_lifts = LiftWishes.new()
+	_lifts.world = self
+	_lifts.rng.randomize()
 	_free_drive_audio = FreeDriveAudio.new()
 	add_child(_free_drive_audio)
 	_helpers = StationHelpers.new()
@@ -1178,14 +1184,16 @@ func _process(delta: float) -> void:
 	# The toy car drives beside the AI traffic (which skips it while detached);
 	# a held finger is a busy pointer, so this never waits for traffic's loop.
 	if _free_drive != null and _free_drive.active:
-		if not simulation_paused: _free_drive.step(minf(delta, 0.05))
+		if not simulation_paused:
+			_free_drive.step(minf(delta, 0.05))
+			_lifts.step(minf(delta, 0.1))
 		else: _free_drive.refresh_service() # Building goes on while paused.
 	if _free_drive_audio != null: _free_drive_audio.update(_free_drive, minf(delta, 0.1), not simulation_paused and not _in_background, bool(_audio.values.drive_sounds_enabled), bool(_audio.values.ambient_sounds_enabled))
 	if not in_3d():
 		_drive_tracks_2d.sync(_season)
 		_drive_piles_2d.sync()
-	if _bay_glow_revision != world_state.service_bay_revision:
-		_bay_glow_revision = world_state.service_bay_revision
+	if _bay_glow_revision != world_state.service_bay_revision + world_state.lift_circle_revision:
+		_bay_glow_revision = world_state.service_bay_revision + world_state.lift_circle_revision
 		_bay_glow.queue_redraw()
 	# Remember motion through its final stopped pose. Once dirty, avoid
 	# scanning vehicles again until a snapshot has actually been started.
@@ -3916,6 +3924,7 @@ func _nearest_free_house(item: Cargo) -> RailFeature:
 ## read live, exactly as before).
 func _wish_for(item: Cargo, places: Array[String], piers: Array, ctx = null) -> String:
 	if item.character_kind.is_empty() or item == _dragged_cargo or item.inside() or not item.visible: return ""
+	if item == _lifts.waiting: return _lifts.wish()
 	# A passenger on a pier wishes for a boat to the other pier; one already
 	# aboard keeps its destination quietly.
 	if item.get_parent() is Boat: return ""
@@ -8481,6 +8490,7 @@ func request_free_drive_toggle(vehicle_id: int) -> bool:
 func request_free_drive_stop(return_to_road := false) -> bool:
 	if _free_drive == null or not _free_drive.active: return false
 	var driven = _free_drive.car
+	_lifts.stop()
 	var ok := _free_drive.stop(return_to_road)
 	if _free_drive_audio != null: _free_drive_audio.silence()
 	set_chase_camera(_free_chase_before)
@@ -8492,6 +8502,8 @@ func request_free_drive_stop(return_to_road := false) -> bool:
 func _draw_bay_glow() -> void:
 	var bay := world_state.read_service_bay()
 	if bay != null: ServiceBayArt.draw(_bay_glow, bay.transform, bay.ready)
+	var circle := world_state.lift_circle
+	if circle != null: LiftArt.draw(_bay_glow, circle.position, circle.goal)
 
 
 func request_bus_doors() -> bool:
@@ -8505,6 +8517,15 @@ func request_truck_cargo() -> bool:
 	if simulation_paused or _active_index != -1 or not is_free_drive_active() or not _free_drive.trigger_truck_cargo(): return false
 	_request_save()
 	return true
+
+
+## A tap on the passenger's portrait: it gets out at the nearest safe place, or stays
+## seated and answers softly when there is none.
+func request_passenger_out() -> bool:
+	if simulation_paused or _active_index != -1: return false
+	if _lifts.let_out(): return true
+	if is_instance_valid(_lifts.passenger): _lifts.passenger.react(true)
+	return false
 
 
 ## Puts a meadow-parked vehicle back on the nearest free road lane.
@@ -8721,7 +8742,10 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			_commit_object_action()
 			_action_before = {}
 			return true
-		_action_before = _capture_history_state() if record_object_history else {}
+		# A figure arriving by itself does not take the wheel from the child: like the
+		# platform helpers it then leaves no undo step, which would end Free Drive.
+		var driving := not by_child and is_free_drive_active()
+		_action_before = _capture_history_state() if record_object_history and not driving else {}
 		if slot == "door":
 			# A free house: the figure walks in through the door and stays inside.
 			if park.resident() != null:
@@ -8735,7 +8759,10 @@ func request_figure_move(figure_id: int, feature_id: int, slot: String, by_child
 			park.attach(item, slot)
 		item.hop(by_child)
 		_clack.play()
-		_commit_object_action()
+		if driving:
+			_refresh_wishes()
+			_request_save()
+		else: _commit_object_action()
 		_action_before = {}
 		return true
 	return false

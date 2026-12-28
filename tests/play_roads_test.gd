@@ -18,10 +18,10 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
-	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
+	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
 	for arg in OS.get_cmdline_user_args():
 		if not arg.begins_with("--assist-only"): continue
 		scenarios = [_free_drive_assist_checks]
@@ -32,6 +32,7 @@ func _run() -> void:
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--piles-only" in OS.get_cmdline_user_args(): scenarios = [_piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _field_sounds]
+	if "--lift-only" in OS.get_cmdline_user_args(): scenarios = [_lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
 	await _run_scenarios(scenarios)
 	await _finish()
@@ -10653,3 +10654,526 @@ func _driving_sounds() -> void:
 		var stream: AudioStreamWAV = sound.make(name)
 		_check(stream.loop_mode == AudioStreamWAV.LOOP_FORWARD and stream.data.size() < 65536 and stream.mix_rate == 22050, "The %s loop is short" % name)
 	_world.set_process(true)
+
+
+## A crossroads-like world for a lift: a road from left to right with a side road down from
+## its middle, a playground by the side road, a figure standing by the first half and the
+## driven car at the left end.
+func _lift_world(kind := "car", with_place := true) -> Dictionary:
+	var car := await _assist_world([PackedVector2Array([Vector2(100, 400), Vector2(2100, 400)]), PackedVector2Array([Vector2(1100, 400), Vector2(1100, 1500)])], kind)
+	_world.request_free_drive_assist(false)
+	_world.set_process(false)
+	_world._lifts.rng.seed = 7
+	var place: Node2D = null
+	if with_place: place = _lift_place(Main.Playground.new(), Vector2(1300, 1000))
+	var figure := _standing_person(_world._cargo_layer, Vector2(700, 460))
+	return {"car": car, "place": place, "figure": figure}
+
+
+func _lift_place(place: Node2D, at: Vector2) -> Node2D:
+	place.world = _world
+	place.position = at
+	_world.add_child(place)
+	_world._features.append(place)
+	return place
+
+
+## Frames of driving as Main runs them, with the walks of the figures.
+func _lift_steps(seconds: float) -> void:
+	for i in roundi(seconds * 30.0):
+		if _world.is_free_drive_active(): _world._free_drive.step(1.0 / 30.0)
+		_world._lifts.step(1.0 / 30.0)
+		Support.advance_animations(self, 1.0 / 30.0)
+
+
+## Loads into a new world, as the game does.
+func _lift_load(saved: Dictionary) -> void:
+	await _fresh()
+	for node in [_world, _world._traffic, _world._helpers]: node.set_process(false)
+	preload("res://scripts/world_store.gd").restore(_world, saved)
+
+
+## Lets the next invitation come now.
+func _lift_invite() -> void:
+	_world._lifts.step(0.001)
+	_world._lifts._quiet = 0.0
+	_lift_steps(1.0)
+
+
+func _lift_stop_in_circle() -> void:
+	_place_driven(_world._free_drive, _world.world_state.lift_circle.position + Vector2(10, 12), 0.0)
+
+
+## Boards the figure of `_lift_world`, so that the ride can be checked.
+func _lift_board() -> void:
+	_lift_invite()
+	_lift_stop_in_circle()
+	_lift_steps(3.0)
+	_check(_world._lifts.passenger != null, "Lift fixture: the figure rides along")
+
+
+func _lift_invitation() -> void:
+	var scene := await _lift_world()
+	var lifts = _world._lifts
+	var state = _world.world_state
+	var figure = scene.figure
+	_lift_steps(lifts.FIRST_SECONDS - 1.0)
+	_check(lifts.waiting == null and state.lift_circle == null and lifts._way.searches == 0, "Nobody asks for a lift right after the start, and nothing is searched")
+	_lift_steps(3.0)
+	_check(lifts.waiting == figure and figure.wish == "car>playground", "Then the figure by the road wishes to go by car to the playground (%s)" % figure.wish)
+	var circle = state.lift_circle
+	_check(circle != null and not circle.goal and absf(circle.position.y - 400.0) < 0.1 and circle.position.distance_to(Vector2(700, 400)) < 30.0, "The amber circle lies on the road beside it")
+	_check(figure.wave_left > 0.0 and state.lift_way == null and state.lift_passenger == null, "It waves; there is no arrow and no portrait yet")
+	_world._refresh_wishes()
+	_check(figure.wish == "car>playground" and not _world._walks._can_start(figure), "It keeps the wish and does not walk away")
+	_check(lifts._way.searches == 1, "One search of the roads was enough (%d)" % lifts._way.searches)
+	# Driving slowly through the circle, or standing beside it, takes nobody.
+	_place_driven(_world._free_drive, circle.position + Vector2(-30, 12), 0.0)
+	_world._free_drive.drive_speed = 40.0
+	_world._free_drive.gas_held = true
+	_lift_steps(0.8)
+	_world._free_drive.gas_held = false
+	_check(lifts.waiting == figure and not lifts.boarding, "A car driving through does not take it")
+	_place_driven(_world._free_drive, circle.position + Vector2(130, 12), 0.0)
+	_lift_steps(1.5)
+	_check(lifts.waiting == figure and not lifts.boarding and figure.position.distance_to(Vector2(700, 460)) < 0.1, "Nor one standing outside the circle")
+	# The car leaves while the figure comes to it.
+	_lift_stop_in_circle()
+	_lift_steps(0.25)
+	_check(lifts.boarding and figure.is_moving(), "In the circle the figure comes to the standing car")
+	var store := preload("res://scripts/world_store.gd")
+	_check(Vector2(store.capture(_world).cargo[0].position[0], store.capture(_world).cargo[0].position[1]).distance_to(Vector2(700, 460)) < 0.1, "A save made meanwhile leaves it by the road")
+	_world._free_drive.gas_held = true
+	_lift_steps(1.5)
+	_world._free_drive.gas_held = false
+	_check(lifts.waiting == figure and figure.get_parent() == _world._cargo_layer and figure.position.distance_to(Vector2(700, 460)) < 1.0, "When the car drives off it goes back and waits on")
+	# Nobody takes it: quiet again, without any sign of a loss.
+	_place_driven(_world._free_drive, Vector2(1500, 413), 0.0)
+	_lift_steps(lifts.INVITE_SECONDS + 1.0)
+	_check(lifts.waiting == null and state.lift_circle == null and lifts._quiet > 30.0 and not figure.wish.begins_with("car"), "An invitation nobody took ends and a longer quiet follows")
+	_world._refresh_wishes()
+	_check(figure.wish == "playground" and _world._walks._can_start(figure), "The figure lives on as before (%s)" % figure.wish)
+	# Who never asks.
+	for kind in ["bus", Main.RoadKind.TRUCK]:
+		await _lift_world(kind)
+		_lift_invite()
+		_lift_steps(8.0)
+		_check(_world._lifts.waiting == null and _world._lifts._way.searches == 0, "Nobody asks a %s for a lift" % kind)
+	await _lift_world("car", false)
+	_lift_place(Main.Playground.new(), Vector2(1300, 2600))
+	_world._roads.replace(_world._roads.paths + [PackedVector2Array([Vector2(1100, 2300), Vector2(1100, 3200)])])
+	_world._roads.prepare_network()
+	_lift_invite()
+	_lift_steps(8.0)
+	_check(_world._lifts.waiting == null and _world._lifts._way.searches >= 1, "Without a goal the roads lead to nobody asks")
+	scene = await _lift_world("car", false)
+	_lift_place(Main.Playground.new(), Vector2(700, 160))
+	_lift_invite()
+	_lift_steps(8.0)
+	_check(_world._lifts.waiting == null, "Nor for a goal just across the road")
+	scene = await _lift_world()
+	for seat in scene.car.seats:
+		var rider := _standing_person(seat, Vector2.ZERO)
+		seat.load_item = rider
+	_lift_invite()
+	_check(_world._lifts.waiting == null and _world._lifts.passenger != null, "A full car is not asked; who sits in it already rides along")
+
+
+func _lift_ride() -> void:
+	var scene := await _lift_world()
+	var lifts = _world._lifts
+	var state = _world.world_state
+	var figure = scene.figure
+	var car: Node2D = scene.car
+	var steps: int = _world._history.size()
+	_lift_board()
+	_check(figure.get_parent() in car.seats and figure.get_parent().load_item == figure and lifts.passenger == figure, "The figure sits in a free seat")
+	_check(state.lift_passenger != null and state.lift_passenger.kind == "person" and state.lift_passenger.goal == "playground", "The portrait shows it and its goal")
+	_check(state.lift_circle != null and state.lift_circle.goal and absf(state.lift_circle.position.x - 1100.0) < 0.1, "A green circle lies by the playground (%s)" % str(state.lift_circle.position))
+	_check(state.lift_way != null and _world.is_free_drive_active() and _world._history.size() == steps, "The arrow shows the way; the drive goes on without an undo step")
+	# A stop anywhere else, like before a red light.
+	_place_driven(_world._free_drive, Vector2(1040, 413), 0.0)
+	_lift_steps(6.0)
+	_check(lifts.passenger == figure, "It never gets out at just any stop")
+	_place_driven(_world._free_drive, state.lift_circle.position + Vector2(-12, -45), PI * 0.5)
+	_world._free_drive.drive_speed = 60.0
+	_world._free_drive.gas_held = true
+	_lift_steps(0.5)
+	_world._free_drive.gas_held = false
+	_check(lifts.passenger == figure, "Nor while the car drives through the circle")
+	_lift_stop_in_circle()
+	_lift_steps(0.6)
+	_check(lifts.passenger == null and figure.get_parent() == _world._cargo_layer and car.seats.all(func(seat): return seat.load_item == null), "Standing in the green circle lets it out")
+	_check(state.lift_way == null and state.lift_circle == null and state.lift_passenger == null, "The arrow, the circle and the portrait are gone")
+	_lift_steps(8.0)
+	_check(figure.get_parent() == scene.place and not figure.play_slot.is_empty(), "And it goes in through the gate to play (%s)" % figure.play_slot)
+	_check(_world.is_free_drive_active() and _world._history.size() == steps, "Its arrival does not end the drive")
+	_check(lifts._quiet > 30.0, "A longer quiet follows")
+	# Every kind of goal lets the figure go on by the rules of that place.
+	for kind in ["garden", "cottage", "bus_stop", "station"]:
+		scene = await _lift_world("car", false)
+		figure = scene.figure
+		var place: Node2D
+		if kind == "bus_stop":
+			_world._roads.replace(_world._roads.paths + [PackedVector2Array([Vector2(1100, 1500), Vector2(1100, 2500)])])
+			_world._roads.prepare_network()
+			place = _placed_stop(Vector2(1140, 1300))
+			_placed_stop(Vector2(1140, 2200))
+			_junction_car(1, 700.0, 1, "bus")
+			_world._assign_flags()
+		elif kind == "station":
+			# A train that calls at two stations; the nearer platform is by the side road.
+			_world.request_free_drive_stop(false)
+			_tool(Action.TRACK)
+			_stroke([Vector2(1160, 1150), Vector2(2250, 1150)])
+			for x in [1300, 2050]:
+				_tool(Action.STATION)
+				_stroke([Vector2(x, 1250)])
+			_tool(Action.TRAIN)
+			_tap_world(Vector2(1700, 1150))
+			_tool(Action.HAND)
+			_world._assign_flags()
+			place = _world._all_stations()[0]
+			_check(_world.riding_stations().size() == 2, "Lift fixture: a train calls at two stations (%d)" % _world.riding_stations().size())
+			_check(_world.request_free_drive_start(scene.car.get_instance_id()), "Lift fixture: the drive goes on")
+		elif kind == "garden": place = _lift_place(Main.Garden.new(), Vector2(1300, 1000))
+		else:
+			place = Main.RailFeature.new()
+			place.kind = kind
+			_lift_place(place, Vector2(1240, 1000))
+		_current_scenario = "_lift_ride " + kind
+		_lift_board()
+		lifts = _world._lifts
+		if lifts.passenger == null: continue
+		var goal: Node2D = lifts.goal
+		_lift_stop_in_circle()
+		_lift_steps(9.0)
+		_check(figure.get_parent() == goal and (kind in ["bus_stop", "station"] or goal == place) and _world.is_free_drive_active(), "The lift to the %s ends there (%s)" % [kind, str(figure.get_parent())])
+		_check(figure.inside() == (kind == "cottage"), "Who went home is inside, nobody else")
+		if kind == "station":
+			_check(goal.platform_hit_test(figure.global_position), "It waits on the platform")
+
+
+func _lift_out() -> void:
+	var scene := await _lift_world()
+	var figure = scene.figure
+	var drive := _world._free_drive
+	_lift_board()
+	drive.drive_speed = 60.0
+	_check(not _world.request_passenger_out() and _world._lifts.passenger == figure, "A tap on the portrait of a driving car: it stays seated")
+	_place_driven(drive, Vector2(1100, 413), 0.0)
+	_check(not _world.request_passenger_out() and figure.react_time > 0.0, "Nor on a junction, only a friendly answer")
+	_place_driven(drive, Vector2(1700, 413), 0.0)
+	_world.set_simulation_paused(true)
+	_check(not _world.request_passenger_out() and _world._lifts.passenger == figure, "Nor during a pause")
+	_world.set_simulation_paused(false)
+	_check(_world.request_passenger_out() and _world._lifts.passenger == null, "By a safe roadside it gets out")
+	_lift_steps(3.0)
+	_check(figure.get_parent() == _world._cargo_layer and not _world._roads.near_road(figure.global_position) and figure.global_position.distance_to(Vector2(1700, 413)) < 130.0, "Beside the road (%s)" % str(figure.global_position))
+	_check(_world.is_free_drive_active() and _world.world_state.lift_way == null, "The drive goes on without an arrow")
+	_world._refresh_wishes()
+	_check(figure.wish == "playground", "And it wishes as before")
+	# In the meadow too; never into water.
+	scene = await _lift_world()
+	_lift_board()
+	drive = _world._free_drive
+	_place_driven(drive, Vector2(1700, 700), 0.0)
+	_check(_world.request_passenger_out(), "In the meadow it gets out as well")
+	scene = await _lift_world()
+	_lift_board()
+	drive = _world._free_drive
+	_world._streams.replace([PackedVector2Array([Vector2(1700, 150), Vector2(1700, 650)])])
+	drive.invalidate_obstacles()
+	drive.ensure_obstacles(true)
+	_place_driven(drive, Vector2(1700, 413), 0.0)
+	drive.support = drive.obstacles.bridges.support_at(Vector2(1700, 413))
+	_check(drive.support != null and not _world.request_passenger_out() and _world._lifts.passenger == scene.figure and scene.figure.get_parent() in scene.car.seats, "On a bridge there is no safe place: it stays seated")
+
+
+func _lift_release() -> void:
+	var releases := {
+		"the end of the drive": func(scene): _world.request_free_drive_stop(false),
+		"another vehicle": func(scene):
+			var other := _junction_car(0, 1500.0, 1)
+			_world.request_free_drive_start(other.get_instance_id()),
+		"an edit": func(scene): _world._capture_history_state(),
+		"a reset": func(scene): _world._reset_world(),
+		"the finger": func(scene):
+			_world._capture_history_state()
+			scene.figure.lift()
+			_world._dragged_cargo = scene.figure,
+		"its removal": func(scene):
+			_world._cargo.erase(scene.figure)
+			scene.figure.queue_free(),
+		"a new road network": func(scene):
+			_world._roads.replace([_world._roads.paths[0]])
+			_world._roads.prepare_network(),
+	}
+	for label in releases:
+		for boarding in [false, true]:
+			var scene := await _lift_world()
+			_lift_invite()
+			_check(_world._lifts.waiting == scene.figure, "Release fixture: the figure waits")
+			if boarding:
+				_lift_stop_in_circle()
+				_lift_steps(0.25)
+				_check(_world._lifts.boarding, "Release fixture: it is on its way to the car")
+			releases[label].call(scene)
+			_world._lifts.step(1.0 / 30.0)
+			_check(_world._lifts.waiting == null and _world.world_state.lift_circle == null and not _world._lifts.boarding, "%s releases the waiting figure (boarding %s)" % [label.capitalize(), boarding])
+			_world._dragged_cargo = null
+			if label in ["the end of the drive", "another vehicle", "an edit"]:
+				_lift_steps(3.0)
+				_check(scene.figure.position.distance_to(Vector2(700, 460)) < 1.0 and not scene.figure.wish.begins_with("car"), "It stands where it stood")
+	# Picking a season is an edit, and that ends the drive; one that comes by itself does not.
+	var scene := await _lift_world()
+	_lift_invite()
+	_world._set_season("winter")
+	_check(not _world.is_free_drive_active() and _world._lifts.waiting == null and _world.world_state.lift_circle == null, "A season picked by the child ends the drive and the invitation with it")
+	scene = await _lift_world()
+	_world._set_season_auto(true)
+	_check(_world.request_free_drive_start(scene.car.get_instance_id()), "The drive starts again after the season switch")
+	_lift_invite()
+	var season: String = _world._season
+	_world.advance_season_cycle(_world.season_auto_interval_seconds())
+	_lift_steps(0.5)
+	_check(_world._season != season and _world.is_free_drive_active() and _world._lifts.waiting == scene.figure and _world.world_state.lift_circle != null, "A season that changes by itself lets the drive and the invitation go on")
+	# The pause: the walk to the car is held, and the circle stays.
+	scene = await _lift_world()
+	_lift_invite()
+	_lift_stop_in_circle()
+	_lift_steps(0.25)
+	_world.set_simulation_paused(true)
+	var at: Vector2 = scene.figure.position
+	Support.advance_animations(self, 1.0)
+	_check(scene.figure.position == at and _world._lifts.boarding and _world.world_state.lift_circle != null, "A pause holds the figure on its way to the car")
+	_world.set_simulation_paused(false)
+	_lift_steps(3.0)
+	_check(_world._lifts.passenger == scene.figure, "And play lets it finish")
+	# The goal goes away under way.
+	_world._features.erase(scene.place)
+	scene.place.queue_free()
+	_lift_steps(1.5)
+	_check(_world._lifts.passenger == scene.figure and _world._lifts.goal == null and _world.world_state.lift_way == null and _world.world_state.lift_passenger.goal == "", "Without its goal the passenger just rides along")
+	var garden := _lift_place(Main.Garden.new(), Vector2(1300, 1000))
+	_place_driven(_world._free_drive, Vector2(400, 413), 0.0)
+	_lift_steps(8.0)
+	_check(_world._lifts.goal == garden and _world.world_state.lift_passenger.goal == "garden", "Until there is another one")
+
+
+func _lift_way() -> void:
+	var scene := await _lift_world()
+	_lift_board()
+	var lifts = _world._lifts
+	var drive := _world._free_drive
+	var state = _world.world_state
+	var searches: int = lifts._way.searches
+	var heading := func(at: Vector2, angle: float) -> float:
+		_place_driven(drive, at, angle)
+		_lift_steps(0.2)
+		return state.lift_way.heading
+	_check(absf(heading.call(Vector2(750, 413), 0.0)) < 0.02, "Far from the junction the arrow points along the road")
+	_check(heading.call(Vector2(980, 413), 0.0) > 0.45, "It turns towards the side road in good time (%.2f at 120 units)" % heading.call(Vector2(980, 413), 0.0))
+	_check(heading.call(Vector2(1040, 413), 0.0) > 1.0, "And more so near the junction (%.2f)" % heading.call(Vector2(1040, 413), 0.0))
+	_check(absf(heading.call(Vector2(1087, 600), PI * 0.5) - PI * 0.5) < 0.02, "Down the side road it points along it again")
+	_check(absf(absf(heading.call(Vector2(1500, 413), 0.0)) - PI) < 0.02, "After driving past, it calmly shows the way back")
+	_check(absf(absf(heading.call(Vector2(1500, 387), PI)) - PI) < 0.02, "And keeps to it once the car has turned round")
+	var goal: Vector2 = state.lift_circle.position
+	var meadow := Vector2(1700, 800)
+	_check(absf(angle_difference(heading.call(meadow, 2.0), (goal - meadow).angle())) < 0.02, "In the meadow it points straight at the goal")
+	_check(state.lift_way.distance > 500.0 and lifts._way.searches == searches, "All that without another search (%d)" % (lifts._way.searches - searches))
+	heading.call(goal + Vector2(-13, -80), PI * 0.5)
+	_check(state.lift_way.distance < 90.0 and lifts.passenger != null, "Near the circle it knows how near it is")
+	# A longer way round is taken only when there is no other: the shorter of two ways.
+	_world._roads.replace(_world._roads.paths + [PackedVector2Array([Vector2(300, 400), Vector2(300, 1450), Vector2(1100, 1450)])])
+	_world._roads.prepare_network()
+	_place_driven(drive, Vector2(420, 413), 0.0)
+	_lift_steps(1.5)
+	_check(lifts._way.searches == searches + 1 and absf(state.lift_way.heading) < 0.02, "A changed network is searched once, and the shorter way is shown")
+
+
+## Ways that have to be driven round: turning on the road is possible only where the car is.
+func _lift_ways_round() -> void:
+	var ring := func(middle: Vector2, radius: float, from: float) -> PackedVector2Array:
+		var points := PackedVector2Array()
+		for i in 25: points.append(middle + Vector2.from_angle(from + TAU * (i % 24) / 24.0) * radius)
+		return points
+	var straight := PackedVector2Array([Vector2(100, 400), Vector2(1100, 400)])
+	var way = preload("res://scripts/road_way.gd").new()
+	var look := func(paths: Array, goal: float, at: float, heading: Vector2) -> Vector2:
+		_world._roads.replace(paths)
+		_world._roads.prepare_network()
+		way.search(_world._roads.network, 0, goal)
+		return way.ahead(0, at, heading, 50.0)
+	await _fresh()
+	_world._traffic.set_process(false)
+	_check(look.call([straight], 100.0, 900.0, Vector2.RIGHT).x < -5.0 and is_equal_approx(way.distance_at(0, 900.0), 800.0), "Before the end of a road with the goal behind, the arrow points back")
+	_check(look.call([straight], 900.0, 100.0, Vector2.LEFT).x > 5.0, "So it does at the other end")
+	var spur := PackedVector2Array([Vector2(1100, 400), Vector2(1100, 440)])
+	_check(look.call([straight, spur], 100.0, 940.0, Vector2.RIGHT).x < -5.0, "And with another dead end behind the bend")
+	# Round the loop: 60 + 176 + 900 is less than turning (300) and 840 back.
+	_check(look.call([straight, ring.call(Vector2(1128, 400), 28.0, PI)], 100.0, 940.0, Vector2.RIGHT).x > 5.0, "Round a small loop at the end of the road going on is right")
+	_check(look.call([straight, ring.call(Vector2(1300, 400), 200.0, PI)], 100.0, 940.0, Vector2.RIGHT).x < -5.0, "Round a big one it is not")
+	# A road that is one closed loop: over its seam in both directions.
+	var loop: PackedVector2Array = ring.call(Vector2(900, 700), 300.0, 0.0)
+	look.call([loop], 100.0, 500.0, Vector2.RIGHT)
+	var network = _world._roads.network
+	var length: float = network.curves[0].get_baked_length()
+	_check(network.edges.size() == 1 and network.edges[0].from == network.edges[0].to, "Loop fixture: one edge that begins where it ends")
+	for forwards in [true, false]:
+		var at := length - 100.0 if forwards else 100.0
+		var goal := 100.0 if forwards else length - 100.0
+		var along: Vector2 = network.curves[0].sample_baked_with_rotation(at).x * (1.0 if forwards else -1.0)
+		var shown: Vector2 = look.call([loop], goal, at, along)
+		_check(shown.dot(along) > 5.0 and absf(way.distance_at(0, at) - 200.0) < 1.0, "Over the seam of a loop the shorter way is found (forwards %s, %.0f)" % [forwards, way.distance_at(0, at)])
+		# Just before the seam the arrow already looks past it.
+		at = length - 31.0 if forwards else 31.0
+		along = network.curves[0].sample_baked_with_rotation(at).x * (1.0 if forwards else -1.0)
+		_check(look.call([loop], goal, at, along).dot(along) > 10.0, "The way goes on past the seam (forwards %s)" % forwards)
+
+
+## Somebody else takes the last place at the goal while the figure waits for the car.
+func _lift_taken_goal() -> void:
+	for moment in ["waiting", "at the car's stop", "on its way to the car"]:
+		var scene := await _lift_world("car", false)
+		var place := Main.RailFeature.new()
+		place.kind = "cottage"
+		_lift_place(place, Vector2(1240, 1000))
+		_lift_invite()
+		var lifts = _world._lifts
+		_check(lifts.waiting == scene.figure and scene.figure.wish == "car>house", "Lift fixture: the figure wishes for the house (%s)" % scene.figure.wish)
+		if moment != "waiting":
+			lifts._goal_clock = 10.0  # Not the look of every second.
+			_lift_stop_in_circle()
+			lifts._stood = 0.0
+			_lift_steps(0.25 if moment == "at the car's stop" else 0.5)
+			lifts._goal_clock = 10.0
+			_check(lifts.boarding == (moment == "on its way to the car") and lifts.waiting == scene.figure, "Lift fixture: the car stands in the circle, the figure is %s" % moment)
+		var other := _standing_person(_world._cargo_layer, Vector2(1700, 900))
+		place.enter(other, false)
+		_check(place.resident() == other, "Lift fixture: somebody lives there now")
+		var searches: int = lifts._way.searches
+		_lift_steps(1.2 if moment == "waiting" else 0.2 if moment == "at the car's stop" else 3.0)
+		_check(lifts.waiting == null and lifts.passenger == null and not lifts.boarding and _world.world_state.lift_circle == null, "The invitation ends when its goal is taken (%s)" % moment)
+		_check(lifts._quiet > 30.0 and lifts._way.searches == searches and _world.is_free_drive_active(), "Quietly, without looking for another goal")
+		_lift_steps(3.0)
+		_check(scene.figure.get_parent() == _world._cargo_layer and scene.figure.position.distance_to(Vector2(700, 460)) < 1.0 and not scene.figure.wish.begins_with("car"), "The figure lives on where it stood")
+
+
+## Undo and Redo put whole worlds back; an arrival during a drive makes no step of its own,
+## but nobody may be lost, doubled or hold two places after them.
+func _lift_undo() -> void:
+	for kind in ["playground", "cottage"]:
+		var scene := await _lift_world("car", kind == "playground")
+		var place: Node2D = scene.place
+		if place == null:
+			place = Main.RailFeature.new()
+			place.kind = kind
+			_lift_place(place, Vector2(1240, 1000))
+		var figure = scene.figure
+		_world.record_object_history = true
+		_world._action_before = _world._capture_history_state()
+		var lamp := Main.Lamp.new()
+		_lift_place(lamp, Vector2(300, 700))
+		_world._commit_object_action()
+		_world._action_before = {}
+		var steps: int = _world._history.size()
+		_check(steps == 1 and _world.request_free_drive_start(scene.car.get_instance_id()), "Undo fixture: a lamp is placed and the car driven")
+		var whole := func(label: String) -> void:
+			var here := _world.find_children("*", "Node2D", true, false).filter(func(node): return "character_kind" in node and not node.character_kind.is_empty() and not node.is_queued_for_deletion())
+			_check(_world._cargo == [figure] and here == [figure], "%s: exactly one figure (%s)" % [label, kind])
+			var parent = figure.get_parent()
+			_check(parent == _world._cargo_layer or parent in _world._features or parent in scene.car.seats, "%s: it is somewhere real" % label)
+			_check(figure.play_slot.is_empty() == (parent != place) and (figure.play_slot == Main.Cargo.HOME) == (parent == place and kind == "cottage"), "%s: its place to play belongs to where it is" % label)
+			_check(figure.visible != figure.inside(), "%s: only who is at home is hidden" % label)
+			for seat in scene.car.seats: _check((seat.load_item == figure) == (parent == seat) and (seat.load_item == null or parent == seat), "%s: no ghost in a seat" % label)
+			var other := _standing_person(_world._cargo_layer, Vector2(1900, 900))
+			var taken := _world.play_spots(other, []).filter(func(spot): return not spot.free).map(func(spot): return spot.slot)
+			_check(taken == ([figure.play_slot] if parent == place and kind == "playground" else []), "%s: no place is held by a ghost (%s)" % [label, str(taken)])
+			if kind == "cottage": _check(place.resident() == (figure if parent == place else null), "%s: the house knows who is at home" % label)
+			_world._cargo.erase(other)
+			other.free()
+		_lift_board()
+		_lift_stop_in_circle()
+		_lift_steps(9.0)
+		_check(figure.get_parent() == place and _world.is_free_drive_active() and _world._history.size() == steps, "Undo fixture: it arrived by itself during the drive")
+		whole.call("After the arrival")
+		for repeat in 2:
+			_world._undo_last_track()
+			_check(lamp not in _world._features and not _world.is_free_drive_active(), "Undo takes the lamp back")
+			whole.call("After Undo")
+			_world._redo_last_action()
+			_check(lamp in _world._features, "Redo returns it")
+			whole.call("After Redo")
+		# The same in the middle of a ride.
+		_check(_world.request_free_drive_start(scene.car.get_instance_id()), "The car can be driven again")
+		_lift_invite()
+		if _world._lifts.waiting == figure:
+			_lift_stop_in_circle()
+			_lift_steps(3.0)
+			_check(_world._lifts.passenger == figure, "Undo fixture: it rides again")
+			whole.call("During a ride")
+			_world._undo_last_track()
+			whole.call("After Undo during a ride")
+			_world._redo_last_action()
+			whole.call("After Redo during a ride")
+		else: _check(false, "Undo fixture: it asks for a lift again")
+		_world.record_object_history = false
+
+
+## A save made in the moment the figure gets out of the car.
+func _lift_saving_out() -> void:
+	var store := preload("res://scripts/world_store.gd")
+	for at_goal in [true, false]:
+		var scene := await _lift_world()
+		_lift_board()
+		if at_goal:
+			_lift_stop_in_circle()
+			for i in 60:
+				_lift_steps(1.0 / 30.0)
+				if _world._lifts.passenger == null: break
+		else:
+			_place_driven(_world._free_drive, Vector2(1700, 413), 0.0)
+			_check(_world.request_passenger_out(), "A tap lets it out")
+		_lift_steps(0.1)
+		var label := "At the goal" if at_goal else "By a tap"
+		_check(_world._lifts.passenger == null and scene.figure.is_moving(), "%s: it is just getting out" % label)
+		var saved: Dictionary = JSON.parse_string(JSON.stringify(store.capture(_world)))
+		_check(int(saved.version) == store.VERSION and saved.cargo.size() == 1 and not str(saved).contains("lift"), "%s: saved once, without a new field" % label)
+		_world.request_free_drive_stop(false)
+		await _lift_load(saved)
+		_check(_world._cargo.size() == 1 and _world._cars.size() == 1 and _world._cars[0].seats.all(func(seat): return seat.load_item == null), "%s: loaded once, outside the car" % label)
+		var figure = _world._cargo[0]
+		_check(figure.get_parent() == _world._cargo_layer and figure.visible, "%s: it stands on the ground" % label)
+		Support.advance_animations(self, 12.0)
+		if at_goal: _check(figure.get_parent() == _world._features[0] and not figure.play_slot.is_empty(), "%s: the loaded figure goes on to play (%s)" % [label, str(figure.global_position)])
+		else: _check(not _world._roads.near_road(figure.global_position) and figure.global_position.distance_to(Vector2(1700, 413)) < 130.0, "%s: the loaded figure stands beside the road (%s)" % [label, str(figure.global_position)])
+
+
+func _lift_saving() -> void:
+	var scene := await _lift_world()
+	var store := preload("res://scripts/world_store.gd")
+	_lift_invite()
+	var waiting := str(store.capture(_world))
+	_check(not waiting.contains("lift") and not waiting.contains("car>"), "An invitation is not saved")
+	_lift_stop_in_circle()
+	_lift_steps(3.0)
+	# The end of the drive: the passenger stays seated, without a circle and an arrow.
+	var goal: Node2D = _world._lifts.goal
+	_place_driven(_world._free_drive, Vector2(800, 413), 0.0)
+	_world.request_free_drive_stop(false)
+	_check(scene.figure.get_parent() in scene.car.seats and _world.world_state.lift_circle == null and _world.world_state.lift_way == null and _world.world_state.lift_passenger == null, "After the drive the passenger stays in its seat")
+	_check(_world.request_free_drive_start(scene.car.get_instance_id()), "The child drives the car again")
+	_lift_steps(0.3)
+	_check(_world._lifts.passenger == scene.figure and _world._lifts.goal == goal and _world.world_state.lift_way != null, "And the ride goes on to the same goal")
+	var saved: Dictionary = JSON.parse_string(JSON.stringify(store.capture(_world)))
+	_check(int(saved.version) == store.VERSION and not str(saved).contains("lift"), "A ride needs no saved field")
+	_world.request_free_drive_stop(false)
+	await _lift_load(saved)
+	_check(_world._lifts.passenger == null and not _world.is_free_drive_active(), "Nobody drives a loaded world")
+	var car: Node2D = _world._cars[0]
+	_check(car.seats.any(func(seat): return seat.load_item != null), "The passenger sits in the loaded car")
+	_check(_world.request_free_drive_start(car.get_instance_id()), "The loaded car can be driven")
+	_place_driven(_world._free_drive, Vector2(500, 413), 0.0)
+	_lift_steps(3.0)
+	_check(_world._lifts.passenger != null and _world._lifts.goal != null and _world.world_state.lift_way != null, "It has a goal again")

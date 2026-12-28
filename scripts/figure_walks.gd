@@ -197,6 +197,7 @@ func _is_trip(item) -> bool:
 
 
 func _can_start(item) -> bool:
+	if item == world._lifts.waiting: return false # It waits for the driven car (see lift_wishes.gd).
 	if not is_instance_valid(item) or item.character_kind.is_empty() or not item.visible or item.inside(): return false
 	var wishes_place: bool = item.wish in WISHES or item.wish in ["trip", "bus"]
 	var wishes_trip: bool = _is_trip(item) and is_instance_valid(item.trip_to)
@@ -1600,17 +1601,41 @@ func _step_aside(item) -> bool:
 	return step_aside(item)
 
 
+## Whether a figure can walk straight from `from` to `to` (world coordinates) without
+## stepping onto a road, a rail, into water, through a fence or a building other than
+## `destination`.
+func open_ground(from: Vector2, to: Vector2, item, destination = null) -> bool:
+	return _approach_clear(from, to, item, destination, true)
+
+
+## The nearest clear place beside a car standing at `from`, off the road, for a figure
+## getting out of it, or INF. The first steps may cross the road the car stands on.
+func spot_beside(item, from: Vector2, heading: float) -> Vector2:
+	var layer: Node2D = world._cargo_layer
+	for distance in [40.0, 56.0, 72.0, 90.0, 110.0]:
+		for turn in [PI * 0.5, -PI * 0.5, PI * 0.7, -PI * 0.7, PI * 0.3, -PI * 0.3]:
+			var at: Vector2 = from + Vector2.from_angle(heading + turn) * distance
+			if world._roads.near_road(at, 4.0) : continue
+			var edge := from
+			while world._roads.near_road(edge): edge = edge.move_toward(at, 4.0)
+			if _segment_wet(from, edge) or world._landscape.near_rail(from.lerp(edge, 0.5), world.Track.BED_HALF + from.distance_to(edge) * 0.5): continue
+			if _aside_spot_clear(item, layer, layer.to_local(at), true, edge): return at
+	return Vector2.INF
+
+
 ## Whether `candidate` (in the parent's frame) is usable for a step-aside of
 ## `item`: nobody stands or is heading there (world coordinates, both the
 ## current place and the walk target of every other figure), the spot is not
 ## inside a footprint, a station or the water, and the step itself stays
 ## clear under a full approach check. With `check_figures` false the figure
-## proximity is skipped (the least crowded fallback).
-func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true) -> bool:
+## proximity is skipped (the least crowded fallback). The step starts where the figure
+## stands, or at `from` (world coordinates).
+func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true, from = null) -> bool:
 	var at: Vector2 = parent.to_global(candidate)
 	if check_figures and _aside_min_distance(item, at) < 18.0: return false
 	if world._streams != null and world._streams.near_water(at): return false
-	var start_yard = _yard_at(item.global_position)
+	if from == null: from = item.global_position
+	var start_yard = _yard_at(from)
 	var candidate_yard = _yard_at(at)
 	for feature in world._features:
 		if feature == parent or feature == start_yard or feature == candidate_yard or not is_instance_valid(feature): continue
@@ -1623,7 +1648,7 @@ func _aside_spot_clear(item, parent, candidate: Vector2, check_figures := true) 
 		if station == parent: continue
 		if station.bounds_rect().has_point(station.to_local(at)): return false
 	var destination = parent if parent is Node2D and "kind" in parent else null
-	return _approach_clear(item.global_position, at, item, destination, true)
+	return _approach_clear(from, at, item, destination, true)
 
 
 ## The distance from `at` (world coordinates) to the nearest other visible

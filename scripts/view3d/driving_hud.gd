@@ -13,11 +13,13 @@ signal horn_requested
 signal exit_requested
 signal doors_requested
 signal cargo_requested
+signal passenger_requested
 
 const Icons := preload("res://scripts/ui/icons.gd")
 
 const FreeDrive := preload("res://scripts/free_drive.gd")
 const RoadKind := preload("res://scripts/road_kind.gd")
+const PassengerPortrait := preload("res://scripts/view3d/passenger_portrait.gd")
 const TiltSteering := preload("res://scripts/view3d/tilt_steering.gd")
 const GAS_END_PADDING := 0.12
 ## The fill never shrinks below this share: a held pedal always shows it.
@@ -70,6 +72,10 @@ var _door_pointer := -2
 var _door_button: DoorButton
 ## Truck only, in the same place as the bus doors (`door_rect`).
 var _cargo_button: CargoButton
+## The round picture of the passenger beside the speedometer, only while there is one.
+var passenger_rect := Rect2()
+var _passenger_pointer := -2
+var _portrait: PassengerPortrait
 var gas_rect := Rect2()
 var brake_rect := Rect2()
 var speedometer_rect := Rect2()
@@ -176,6 +182,8 @@ func _ensure_controls() -> void:
 	_door_button.hide()
 	_cargo_button = CargoButton.new()
 	_cargo_button.hide()
+	_portrait = PassengerPortrait.new()
+	_portrait.hide()
 	_arrow_left_pad = ArrowPad.new()
 	_arrow_left_pad.set("pad_side", -1)
 	_arrow_right_pad = ArrowPad.new()
@@ -189,7 +197,7 @@ func _ensure_controls() -> void:
 	_tilt_puck_gold.add_child(puck_dot)
 	_tilt_bar.add_child(_tilt_puck)
 	if tilt == null: tilt = TiltSteering.new()
-	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rotator, _hub, _speedometer, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _portrait, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		control.visibility_layer = 2
 		add_child(control)
@@ -341,12 +349,15 @@ func layout(viewport_size: Vector2, ui_scale: float, safe_bottom: float) -> void
 	pips_rect = speedometer_rect
 	_place(_speedometer, speedometer_rect)
 	_speedometer.restyle(dark, _scale)
+	passenger_rect = _passenger_slot(viewport_size, margin)
+	_place(_portrait, passenger_rect)
+	_portrait.pivot_offset = passenger_rect.size * 0.5
 	_place(_arrow_left_pad, arrow_left_rect)
 	_place(_arrow_right_pad, arrow_right_rect)
 	_place(_horn_button, horn_rect)
 	_place(_tilt_bar, tilt_rect)
 	_update_tilt_puck()
-	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _portrait, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		control.set("dark", dark)
 		control.set("ui_scale", _scale)
 		control.queue_redraw()
@@ -418,6 +429,27 @@ func _speedometer_slot(viewport_size: Vector2, bottom: float, margin: float) -> 
 				raised.position.y = zone.position.y - clearance - slot.y
 	raised.position.y = maxf(margin, raised.position.y)
 	return raised
+
+
+## The passenger's picture with its cloud: left of the speedometer, right of it, or above
+## it, whichever is clear of every control first; at last above Brake, where a car has no
+## button of its own.
+func _passenger_slot(viewport_size: Vector2, margin: float) -> Rect2:
+	var clearance := 8.0 * _scale
+	var room := PassengerPortrait.CLOUD_ROOM * _scale
+	var picture := Vector2.ONE * PassengerPortrait.RADIUS * 2.0 * _scale
+	var zones: Array[Rect2] = [wheel_rect, arrows_rect, tilt_rect, _horn_rect_for("arrows"), _horn_rect_for("tilt"), exit_rect, brake_rect, gas_rect, speedometer_rect]
+	var meter := speedometer_rect
+	var bottom := minf(meter.end.y, viewport_size.y - margin - _safe_bottom)
+	var places: Array[Vector2] = [
+		Vector2(meter.position.x - clearance - picture.x, bottom - picture.y),
+		Vector2(meter.end.x + clearance + room.x, bottom - picture.y),
+		Vector2(meter.get_center().x - picture.x * 0.5, meter.position.y - clearance - picture.y),
+		Vector2(meter.end.x - picture.x, meter.position.y - clearance - picture.y),
+	]
+	for place in places:
+		if _slot_clear(viewport_size, Rect2(place - room, picture + room), zones, clearance): return Rect2(place, picture)
+	return Rect2(Vector2(brake_rect.get_center().x - picture.x * 0.5, brake_rect.position.y - clearance - picture.y), picture)
 
 
 func _slot_clear(viewport_size: Vector2, slot: Rect2, zones: Array[Rect2], clearance: float) -> bool:
@@ -587,6 +619,7 @@ func set_active(value: bool, for_drive = null) -> void:
 		cancel_all()
 		_door_button.hide()
 		_cargo_button.hide()
+		show_passenger(null)
 	else:
 		_ensure_controls()
 		if tilt != null: tilt.reset_runtime_availability()
@@ -621,6 +654,7 @@ func cancel_all() -> void:
 	_brake_pointer = -2
 	_exit_pointer = -2
 	_door_pointer = -2
+	_passenger_pointer = -2
 	_key_gas = false
 	_key_brake = false
 	_key_space = false
@@ -663,6 +697,9 @@ func clear_pointer(pointer: int) -> void:
 	if _door_pointer == pointer:
 		_door_pointer = -2
 		had = true
+	if _passenger_pointer == pointer:
+		_passenger_pointer = -2
+		had = true
 	if _exit_pointer == pointer:
 		_exit_pointer = -2
 		had = true
@@ -692,7 +729,7 @@ func set_dark(value: bool) -> void:
 	if dark == value: return
 	dark = value
 	if _speedometer != null: _speedometer.restyle(dark, _scale)
-	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
+	for control in [_halo, _rim, _hub, _gas_pedal, _brake_pedal, _exit_button, _door_button, _cargo_button, _portrait, _arrow_left_pad, _arrow_right_pad, _horn_button, _tilt_bar]:
 		if control != null:
 			control.set("dark", dark)
 			control.queue_redraw()
@@ -733,6 +770,7 @@ func _wheel_hit(point: Vector2) -> bool:
 	if gas_rect.size.x > 0.0 and _gas_hit_rect().grow(pad).has_point(point): return false
 	if brake_rect.size.x > 0.0 and _brake_hit_rect().grow(pad).has_point(point): return false
 	if _vehicle_button_shown() and door_rect.size.x > 0.0 and door_rect.grow(pad).has_point(point): return false
+	if _portrait_shown() and passenger_rect.grow(pad).has_point(point): return false
 	if point.distance_to(wheel_center()) <= wheel_radius() * 1.35: return true
 	if point.x > wheel_rect.end.x + 12.0 * _scale or point.y < wheel_rect.position.y - 12.0 * _scale: return false
 	return true
@@ -741,6 +779,7 @@ func _wheel_hit(point: Vector2) -> bool:
 func hit_test(point: Vector2) -> bool:
 	if not driving_active or not visible: return false
 	if _vehicle_button_shown() and door_rect.has_point(point): return true
+	if _portrait_shown() and passenger_rect.has_point(point): return true
 	if exit_rect.size.x > 0.0 and exit_rect.has_point(point): return true
 	if gas_rect.size.x > 0.0 and _gas_hit_rect().has_point(point): return true
 	if brake_rect.size.x > 0.0 and _brake_hit_rect().has_point(point): return true
@@ -965,6 +1004,22 @@ func _vehicle_button_shown() -> bool:
 	return _door_button != null and _cargo_button != null and (_door_button.visible or _cargo_button.visible)
 
 
+## Who rides along (or null), in the clothes of the season.
+func show_passenger(passenger, dress := 0, christmas := false) -> void:
+	_ensure_controls()
+	_portrait.show_passenger(passenger, dress, christmas)
+	if passenger == null: _passenger_pointer = -2
+
+
+## The passenger cannot get out here.
+func answer_passenger() -> void:
+	if _portrait != null: _portrait.answer()
+
+
+func _portrait_shown() -> bool:
+	return _portrait != null and _portrait.visible and passenger_rect.has_area()
+
+
 func _sync_doors() -> void:
 	if not _vehicle_button_shown() or drive == null or not is_instance_valid(drive.car): return
 	var slow: bool = drive.can_serve(true)
@@ -1007,6 +1062,10 @@ func handle(event: InputEvent) -> bool:
 		if _vehicle_button_shown() and door_rect.has_point(point):
 			if _door_pointer == -2: _door_pointer = pointer
 			elif _door_pointer != pointer: _swallowed_pointers[pointer] = true
+			return true
+		if _portrait_shown() and passenger_rect.has_point(point):
+			if _passenger_pointer == -2: _passenger_pointer = pointer
+			elif _passenger_pointer != pointer: _swallowed_pointers[pointer] = true
 			return true
 		if exit_rect.size.x > 0.0 and exit_rect.has_point(point):
 			if _exit_pointer == -2: _exit_pointer = pointer
@@ -1090,6 +1149,10 @@ func handle(event: InputEvent) -> bool:
 			if not canceled and door_rect.has_point(point):
 				if _cargo_button.visible: cargo_requested.emit()
 				elif _door_button.visible: doors_requested.emit()
+		elif pointer == _passenger_pointer:
+			_passenger_pointer = -2
+			claimed = true
+			if not canceled and passenger_rect.has_point(point): passenger_requested.emit()
 		elif pointer == _exit_pointer:
 			_exit_pointer = -2
 			claimed = true
@@ -1126,7 +1189,7 @@ func handle(event: InputEvent) -> bool:
 	if pointer == _gas_pointer:
 		_set_pointer_throttle(point.y)
 		return true
-	if pointer == _brake_pointer or pointer == _exit_pointer or pointer == _door_pointer: return true
+	if pointer == _brake_pointer or pointer == _exit_pointer or pointer == _door_pointer or pointer == _passenger_pointer: return true
 	if pointer == _arrow_pointer:
 		# Sliding across the groove switches direction in place.
 		_update_arrow_side(point)

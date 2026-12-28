@@ -1,8 +1,8 @@
 extends RefCounted
 ## Shared 2D drawing of thought-cloud bubbles above figures (used both on the 2D
 ## map and baked into the 3D billboard atlas). Supports single wishes ("garden",
-## "house", "playground", "boat", "crate", "crate_gift"), transit rides with destination pennant
-## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden") and compact
+## "house", "playground", "boat", "car", "crate", "crate_gift"), transit rides with destination pennant
+## ("bus1", "trip2", "boat0"), paired journeys ("bus1>garden", "car>bus1") and compact
 ## crowd variants ("...|c") that stack paired icons vertically.
 const StationFlags := preload("res://scripts/station_flags.gd")
 
@@ -24,6 +24,7 @@ static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := tru
 	var main_wish: String = parts[0]
 	var goal: String = parts[1] if parts.size() > 1 else ""
 	var flag := pennant_flag(main_wish)
+	var goal_flag := pennant_flag(goal)
 	var paired := not goal.is_empty()
 	var center: Vector2
 	var radii: Vector2
@@ -62,7 +63,14 @@ static func draw_bubble(canvas, wish_spec: String, fade := 1.0, with_dots := tru
 		_icon(canvas, main_wish, center + Vector2(-4.2, -16.0), 0.78, fade)
 		if flag >= 0: _compact_pennant(canvas, center + Vector2(6.5, -11.0), flag, fade)
 		_arrow(canvas, center + Vector2(0, 0.5), Vector2.DOWN, fade, 4.6)
-		_icon(canvas, goal, center + Vector2(0, 19.5), 0.90, fade)
+		_icon(canvas, goal, center + Vector2(0 if goal_flag < 0 else -4.2, 19.5), 0.90 if goal_flag < 0 else 0.78, fade)
+		if goal_flag >= 0: _compact_pennant(canvas, center + Vector2(6.5, 24.5), goal_flag, fade)
+	elif paired and goal_flag >= 0:
+		# A lift to a stop or a station ("car>bus1"): the pennant belongs to the goal.
+		_icon(canvas, main_wish, center + Vector2(-27.0, 1.0), 0.94, fade)
+		_arrow(canvas, center + Vector2(-5.8, 0.4), Vector2(1.0, -0.46).normalized(), fade, 5.0)
+		_icon(canvas, goal, center + Vector2(12.5, -1.0), 0.94, fade)
+		_pennant(canvas, center + Vector2(28.0, 7.0), goal_flag, fade)
 	elif paired:
 		_icon(canvas, main_wish, center + Vector2(-22.5, 2.0), 1.0, fade)
 		if flag >= 0: _pennant(canvas, center + Vector2(-9.0, -1.0), flag, fade)
@@ -165,6 +173,8 @@ static func _icon(canvas, kind: String, at: Vector2, s: float, fade: float) -> v
 		_crate(canvas, at, s, fade)
 	elif kind == "crate_gift":
 		_crate_gift(canvas, at, s, fade)
+	elif kind == "car":
+		_car(canvas, at, s, fade)
 	else:
 		_vehicle(canvas, at, s, kind, fade)
 
@@ -253,6 +263,16 @@ static func _vehicle(canvas, at: Vector2, s: float, kind: String, fade: float) -
 		_stroke(canvas, at + Vector2(-2, 4.8) * s, at + Vector2(-2, -9.5) * s, _c(INK, fade), 1.4 * s)
 		_shape(canvas, at, s, [Vector2(-0.7, -9), Vector2(8.4, 2.3), Vector2(-0.7, 2.3)], _c(Color("d39c69"), fade))
 		_shape(canvas, at, s, [Vector2(-3.5, -4.9), Vector2(-3.5, 2.3), Vector2(-9.5, 2.3)], _c(Color("e9c387"), fade))
+
+
+static func _car(canvas, at: Vector2, s: float, fade: float) -> void:
+	var paint := _c(Color("d66b4e"), fade)
+	_shape(canvas, at, s, [Vector2(-7.5, -1.5), Vector2(-4.2, -9), Vector2(4, -9), Vector2(8.2, -1.5)], paint)
+	_icon_tile(canvas, at, s, Rect2(-12, -2, 24, 8), paint, 3)
+	_shape(canvas, at, s, [Vector2(-5, -2), Vector2(-3, -7), Vector2(-0.6, -7), Vector2(-0.6, -2)], _c(Color("fff0d4"), fade))
+	_shape(canvas, at, s, [Vector2(0.8, -2), Vector2(0.8, -7), Vector2(3, -7), Vector2(5.8, -2)], _c(Color("fff0d4"), fade))
+	_wheel(canvas, at + Vector2(-6.5, 6) * s, 3.2 * s, fade)
+	_wheel(canvas, at + Vector2(6.5, 6) * s, 3.2 * s, fade)
 
 
 static func _wheel(canvas, at: Vector2, radius: float, fade: float) -> void:

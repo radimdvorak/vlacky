@@ -39,6 +39,23 @@ tools/hitch-summary.ps1 -Path <hitch-near.json> -Out <summary.json>
 
 Single-factor switches: `-FrameGuard off` (fixed size), `-HitchViewportScale 0.25–1.0` (physical size of the 3D viewport via the render factor, a multiple of the original resolution without the game's overview share; 1 = game setting, on A7 in overview at 80%; `-RenderScale` is disabled for hitch, `scaling_3d_scale` does not physically change the viewport in Compatibility), `-HitchShadows off|on` (in the overview view on weak GPUs the sun stays off under the landscape rule; verify in cab), `-HitchTrafficOff` (traffic stands still, the harness then does not require a distance driven), `-HitchWalkLimit 0|8|16|32` (shared limit of people and animal animation; 0 = no walking animation; the production default is “off”). Results and `hitch-*.json` end up in `%TEMP%\vlacky-tablet-3d-*`; the benchmark package stays installed.
 
+### A lift in Free Drive: `drive_lift` (regular)
+
+The same drive of about 35 s over two junctions among the live traffic, nine times. The first ride (`cold`) has the lift with everything used for the first time; it is a case of its own and does not belong to the averages. Then come four rides with the lift and four without it, with the same stops, in the order A/B/B/A/A/B/B/A. Together with the installation and the preparation about 7 to 9 minutes.
+
+This is a comparison under live traffic, not the exact cost of the lift alone: the other vehicles and the figures are not in the same places in every ride. For the lift itself read its own step (`lift_us`, `parts_us.lift`).
+
+```powershell
+tools/experiment-3d-android.ps1 -Fixture regular -Profile drive_lift -Device <id> -KeepInstalled -NoScreenshots
+```
+
+`BENCH_3D` has the P95 of the whole frame and the distances driven, `BENCH_FIELD` (in the results as `field`) only a few short numbers, because one entry of the Android log ends at 1,024 bytes. The details of every ride are in its file `drive_lift-hitch-NN_<case>.json` in the result folder (`hitch_files` in the results); the wrapper fails when one is missing:
+
+- `parts` (`cruise`, `invited`, `pickup`, `ride`, `goal`, `after`): frames, P95, the longest frame, frames of 50 ms and more, the longest step of `lift_wishes.gd` in ms.
+- `moments` (`search`, `invitation`, `boarding`, `seated`, `junction_1`, `junction_2`, `out`, `home`): the longest of the 10 frames after it, the median and the longest of the 20 frames before and 20 after those, the longest step of the lift. Without the lift they are the same places and times.
+- `slow`: the frames of 50 ms and more (at most 200) with their part, the last moment before them (`after`) and what ran in them: `before_ms` (from the end of the last drawing to the first node: system, input), `update_ms` (the nodes; `split` and `parts_us` divide it), `draw_ms` (drawing, including the wait for the driver and the screen), new pictures, nodes and builds.
+- `frames`, `frame_parts`, `lift_us`: every frame of the ride.
+
 ## Family Link and the package
 
 - Keep the benchmark `cz.vlacky.hra.benchmark` installed and update it over the existing installation. Repeated fresh installs may trigger Family Link notifications.
