@@ -6,3 +6,4 @@ date,task,type,model,effort,rounds,active_min,tablet_min,lines_changed,output_to
 2026-12-28,Diagnosis of long frames on the tablet,diagnosis + measurement,claude-opus-5-6,high,1,64.2,28,318,?,?,?,?,0,37,0,4,lead session,,,,0,accepted,the rise of the limits includes the lead session
 2026-12-28,Fix of first-draw long frames,performance fix 2D+3D,claude-sonnet-5-6,high,?,?,?,?,?,?,?,?,37,?,4,?,lead session,?,?,?,?,in progress,
 2026-12-28,Four reviews: tracks and fields (2) and piles (2),review,gpt-6.2-sol,medium,4,10.4,0,0,23529,694130,0,7520066,?,?,?,?,?,,,,,useful findings in every round,rounds of 3.9 / 2.6 / 2.5 / 1.4 min
+2026-12-28,Lead session: piles accepted and 0.54.0 released and hitch fix started,lead,claude-opus-5-6,,,21.3,0,,87841,217,789170,21767991,?,?,?,?,workers,,,,,running,only until the hitch fix was handed over to the lead; 95 requests
