@@ -403,9 +403,6 @@ func _run_process(delta: float) -> void:
 				set_stopped(false)
 		return
 	_speed = move_toward(_speed, MAX_SPEED * speed_scale, ACCEL * delta)
-	# Restore the route-choice invariant before anything this frame
-	# reads a route (the flip query, the crossing limit, the step).
-	if network != null: network.settle_route_choices(self)
 	# Before the crossing limit, so this frame's movement and limit
 	# already follow the route the flip chose.
 	_maybe_flip_switch(delta)
@@ -424,6 +421,7 @@ func _run_process(delta: float) -> void:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * gate.distance) + 8.0)
 		if _speed * delta >= gate.distance:
 			# A closed shed door, or wagons that cannot go in, hold the train here.
+			network.enter_switches(self, gate.distance)
 			_head = gate.offset
 			_speed = 0.0
 			set_stopped(true)
@@ -433,6 +431,7 @@ func _run_process(delta: float) -> void:
 	if station_distance >= 0.0:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * station_distance) + 8.0)
 	if station_distance >= 0.0 and _speed * delta >= station_distance:
+		if network != null: network.enter_switches(self, station_distance)
 		_head = station_offset
 		_last_station = station_offset
 		_station_armed = false
@@ -450,10 +449,6 @@ func _run_process(delta: float) -> void:
 		if (_dir > 0.0 and _head >= end) or (_dir < 0.0 and _head <= end):
 			_head = end
 			arrive_at_end()
-	# The head has moved (end-of-track arrivals already settled inside
-	# move_head, before their reversal); settle again before placing,
-	# so every query this frame sees the switches under the formation.
-	if network != null: network.settle_route_choices(self)
 	_place_cars()
 
 	# pára z komína, víc když jede rychle (u variant A/B/C ji kreslí sdílený pool ve smoke.gd i 3D)
