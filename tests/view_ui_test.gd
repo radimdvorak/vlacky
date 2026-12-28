@@ -1375,6 +1375,26 @@ func _free_drive_bridge_camera_checks() -> void:
 	await _settle()
 	_check(_world.chase_camera and view.view.camera.position.distance_to(far) < 10 and view.view._flat_ground == flat,
 		"Chase retains the ground around the detached car")
+	# The piles to drive through appear out here too, never before the eyes of the child.
+	var piles = _world._drive_piles
+	var eye := view.view.camera
+	var hidden := true
+	var ahead := 0
+	piles.rng.seed = 3
+	for i in 3000:
+		var count: int = piles.count
+		piles.step(0.05, "autumn", _world.world_state.generation, car)
+		if piles.count == count: continue
+		for pile in piles.piles:
+			if pile.state == piles.NONE or pile.born != piles.clock: continue
+			var at := Vector3(pile.at.x, 0, pile.at.y) * scale
+			if not eye.is_position_in_frustum(at): continue
+			ahead += 1
+			hidden = hidden and at.distance_to(eye.global_position) > piles.UNSEEN * scale and piles.share(pile) == 0.0
+		if piles.count == piles.MOST: piles.clear()
+	_check(hidden and ahead > 5, "In 3D a pile appears outside the picture, or far away and growing (%d ahead)" % ahead)
+	_check(not _world.out_of_sight(car.position + Vector2.from_angle(car.rotation) * 400.0, 20.0, piles.UNSEEN) and _world.out_of_sight(car.position - Vector2.from_angle(car.rotation) * 400.0, 20.0, piles.UNSEEN), "Close ahead is in sight, behind the vehicle is not")
+	piles.clear()
 	car.position = Vector2(150, 413)
 	_world.request_free_drive_stop()
 	await _settle()
