@@ -4005,6 +4005,136 @@ func _train_switch_stations() -> void:
 		on = _drive_events(train, 700, 1.0 / 60.0, func(): return train.track == stem and train._head < float(junction.ports[0].offset) - 10.0)
 		_check(_steady(run) and arrived and _steady(on) and on.events[junction] == 0, "%s: wagons first towards the points stops and drives on (arrived %s, %s, %s)" % [shape, arrived, run, on])
 
+	# Closed loop: a switch at the seam with the station stop on the points.
+	# Both directions keep the stop wrapped and non-negative, and stop there.
+	await _fresh()
+	_world.multiple_stations_enabled = true
+	var circle := PackedVector2Array()
+	for i in 37: circle.append(Vector2(700, 420) + Vector2.from_angle(TAU * i / 36.0) * 220.0)
+	var loop = _add_rail(circle, true)
+	var loop_len: float = loop.length()
+	var seam_at: Vector2 = loop.curve.sample_baked(0.0)
+	var seam_tan: Vector2 = loop.curve.sample_baked_with_rotation(0.0).x
+	var seam_out := Vector2(seam_tan.y, -seam_tan.x)
+	var seam_branch = _add_rail(PackedVector2Array([seam_at, seam_at + seam_tan * 150.0 + seam_out * 40.0, seam_at + seam_tan * 350.0 + seam_out * 180.0]))
+	var seam_switch = _add_switch(seam_at, [[loop, -1.0], [loop, 1.0], [seam_branch, 1.0]])
+	_world._network.refresh()
+	var seam_points: float = seam_switch.ports[0].offset
+	var seam_train = _add_train(loop, 3)
+	var seam_station := Main.Station.new()
+	_world.add_child(seam_station)
+	_world._stations.append(seam_station)
+	for facing in [1.0, -1.0]:
+		var dock: float = fposmod(seam_points - seam_train.car_span() * 0.5 * facing, loop_len)
+		seam_station.snap_to(loop, dock, false)
+		var start: float = fposmod(seam_points - facing * 120.0, loop_len)
+		seam_train.rebind_track(loop, start, facing > 0.0)
+		seam_train.restore_parked(start, facing, facing, SPACING)
+		seam_train._route_choices.clear()
+		var stop: float = seam_station.stop_offset_for(seam_train)
+		var gap := absf(stop - seam_points)
+		gap = minf(gap, loop_len - gap)
+		var shift := fposmod((seam_points - stop) * facing, loop_len)
+		_check(stop >= 0.0 and stop < loop_len and gap >= 0.01 and gap <= 0.05 and shift > 0.0 and shift <= 0.05, "closed loop switch at seam (facing %.0f): stop wraps clear of points (stop %.4f, points %.4f, len %.2f)" % [facing, stop, seam_points, loop_len])
+		var near_stop: float = _world._network.stop_clear_of_points(seam_train, fposmod(seam_points - 0.005, loop_len))
+		var near_gap := absf(near_stop - seam_points)
+		_check(near_stop >= 0.0 and near_stop < loop_len and minf(near_gap, loop_len - near_gap) >= 0.01, "closed loop switch at seam (facing %.0f): stop just across seam shifts clear of points (%.4f)" % [facing, near_stop])
+		_world._refresh_train_stations(seam_train)
+		seam_train.honk()
+		var run := _drive_events(seam_train, 600, 1.0 / 60.0, func(): return seam_train.stopped)
+		var stop_gap := absf(seam_train._head - stop)
+		stop_gap = minf(stop_gap, loop_len - stop_gap)
+		var arrived: bool = seam_train._waiting_station == seam_station and stop_gap < 0.001 and is_equal_approx(seam_train._last_station, stop)
+		_check(_steady(run) and arrived, "closed loop switch at seam (facing %.0f): train stops at platform (arrived %s, head %.4f, stop %.4f, %s)" % [facing, arrived, seam_train._head, stop, run])
+
+	# Closed loop: a switch just after the seam and the stop just behind it,
+	# reached across the seam in one long step (straight stops, branch diverts).
+	await _fresh()
+	_world.multiple_stations_enabled = true
+	var after_loop = _add_rail(circle, true)
+	var after_len: float = after_loop.length()
+	var sw_offset := 1.0
+	var after_stop_target := 1.5
+	var after_at: Vector2 = after_loop.curve.sample_baked(sw_offset)
+	var after_tan: Vector2 = after_loop.curve.sample_baked_with_rotation(sw_offset).x
+	var after_out := Vector2(after_tan.y, -after_tan.x)
+	var after_branch = _add_rail(PackedVector2Array([after_at, after_at + after_tan * 150.0 + after_out * 40.0, after_at + after_tan * 350.0 + after_out * 180.0]))
+	var after_switch = _add_switch(after_at, [[after_loop, -1.0], [after_loop, 1.0], [after_branch, 1.0]])
+	_world._network.refresh()
+	var after_train = _add_train(after_loop, 3)
+	var after_station := Main.Station.new()
+	_world.add_child(after_station)
+	after_station.snap_to(after_loop, fposmod(after_stop_target - after_train.car_span() * 0.5, after_len), false)
+	_world._stations.append(after_station)
+	for route in [1, 2]:
+		after_switch.selected = route
+		after_train.rebind_track(after_loop, after_len - 0.5, true)
+		after_train.restore_parked(after_len - 0.5, 1.0, 1.0, SPACING)
+		after_train._route_choices.clear()
+		_world._refresh_train_stations(after_train)
+		var expected_stop: float = after_station.stop_offset_for(after_train)
+		after_train.honk()
+		after_train._station_armed = true
+		after_train._speed = 100.0
+		var run := _drive_events(after_train, 1, 0.1, func(): return false)
+		if route == 1:
+			var arrived: bool = after_train.stopped and after_train.track == after_loop and after_train._waiting_station == after_station and absf(after_train._head - expected_stop) < 0.001
+			_check(run.teleports == 0 and run.spacing == 0 and arrived, "closed loop switch just after seam, straight: one long step stops on platform (arrived %s, head %.4f, stop %.4f, %s)" % [arrived, after_train._head, expected_stop, run])
+		else:
+			var diverted: bool = after_train.track == after_branch and not after_train.stopped and after_train._waiting_station == null
+			_check(run.teleports == 0 and run.spacing == 0 and diverted, "closed loop switch just after seam, branch: one long step follows branch without jump (diverted %s, track %s, head %.4f, stopped %s, %s)" % [diverted, after_train.track == after_branch, after_train._head, after_train.stopped, run])
+
+	# Closed loop: a plain station just past the seam with no junction near it.
+	# Both directions stop on the platform and restart the wait only once.
+	await _fresh()
+	_world.multiple_stations_enabled = true
+	var plain_loop = _add_rail(circle, true)
+	var plain_len: float = plain_loop.length()
+	var plain_train = _add_train(plain_loop, 3)
+	var plain_station := Main.Station.new()
+	_world.add_child(plain_station)
+	plain_station.automatic_departure = true
+	_world._stations.append(plain_station)
+	for facing in [1.0, -1.0]:
+		var target: float = 0.5 if facing > 0.0 else plain_len - 0.5
+		plain_station.snap_to(plain_loop, fposmod(target - plain_train.car_span() * 0.5 * facing, plain_len), false)
+		var start: float = fposmod(target - facing * 120.0, plain_len)
+		plain_train.rebind_track(plain_loop, start, facing > 0.0)
+		plain_train.restore_parked(start, facing, facing, SPACING)
+		plain_train._clear_station_wait()
+		plain_train._route_choices.clear()
+		var stop: float = plain_station.stop_offset_for(plain_train)
+		_world._refresh_train_stations(plain_train)
+		plain_train.honk()
+		var run := _drive_events(plain_train, 600, 1.0 / 60.0, func(): return plain_train.stopped)
+		var stop_gap := absf(plain_train._head - stop)
+		stop_gap = minf(stop_gap, plain_len - stop_gap)
+		var arrived: bool = plain_train._waiting_station == plain_station and stop_gap < 0.001 and plain_train._departure_remaining > 0.0
+		# Let the automatic wait finish and run past the seam: wait must not restart.
+		var restarts := 0
+		var was_stopped: bool = plain_train.stopped
+		for i in 800:
+			plain_train._process(1.0 / 60.0)
+			if plain_train.stopped and not was_stopped: restarts += 1
+			was_stopped = plain_train.stopped
+		var left_clean: bool = not plain_train.stopped and restarts == 0
+		_check(_steady(run) and arrived and left_clean, "closed loop plain station just past seam (facing %.0f): stops and restarts wait only once (arrived %s, restarts %d, head %.4f, stop %.4f, %s)" % [facing, arrived, restarts, plain_train._head, stop, run])
+		# Also verify reaching the stop across the seam in one long step.
+		var step_start: float = fposmod(-facing * 0.5, plain_len)
+		plain_train.rebind_track(plain_loop, step_start, facing > 0.0)
+		plain_train.restore_parked(step_start, facing, facing, SPACING)
+		plain_train._clear_station_wait()
+		plain_train._route_choices.clear()
+		_world._refresh_train_stations(plain_train)
+		plain_train.honk()
+		plain_train._station_armed = true
+		plain_train._speed = 100.0
+		var step_run := _drive_events(plain_train, 1, 0.1, func(): return false)
+		var step_gap := absf(plain_train._head - stop)
+		step_gap = minf(step_gap, plain_len - step_gap)
+		var step_arrived: bool = plain_train.stopped and plain_train._waiting_station == plain_station and step_gap < 0.001
+		_check(step_run.teleports == 0 and step_run.spacing == 0 and step_arrived, "closed loop plain station just past seam (facing %.0f): long step stops at platform (arrived %s, head %.4f, stop %.4f, %s)" % [facing, step_arrived, plain_train._head, stop, step_run])
+
 
 ## Stem with an inner switch 114 px from one end: the long side is the stem
 ## port, the short piece beyond the fork is the straight route, and the

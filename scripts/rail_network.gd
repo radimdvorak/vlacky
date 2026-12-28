@@ -137,9 +137,13 @@ func stop_clear_of_points(train, stop: float) -> float:
 	for junction in world._switches:
 		if not junction.active: continue
 		for port in junction.ports:
-			if port.track != train.track or absf(port.offset - stop) >= STOP_CLEARANCE: continue
+			if port.track != train.track: continue
+			var gap: float = absf(port.offset - stop)
+			if train.track.closed: gap = minf(gap, train.track.length() - gap)
+			if gap >= STOP_CLEARANCE: continue
 			var clear: float = port.offset - train.facing * STOP_CLEARANCE
-			if not train.track.closed and (clear < train._min_head or clear > train._max_head):
+			if train.track.closed: return fposmod(clear, train.track.length())
+			if clear < train._min_head or clear > train._max_head:
 				clear = port.offset + train.facing * STOP_CLEARANCE
 			return clear
 	return stop
@@ -150,12 +154,16 @@ func stop_clear_of_points(train, stop: float) -> float:
 ## train onto another rail, so it drives on.
 func reach_stop(train, stop: float, distance: float) -> bool:
 	var next := _next(train.track, train._head, train._dir, train.cars.size() < 2 or train._dir == train.facing)
-	if next.is_empty() or (next.offset - train._head) * train._dir >= distance:
+	var rest: float = (train._length - train._head) if train._dir > 0 else train._head
+	var wraps: bool = train.track.closed and distance > rest
+	if not wraps and (next.is_empty() or (next.offset - train._head) * train._dir >= distance):
 		enter_switches(train, distance)
 		return true
 	var rail = train.track
 	move_head(train, distance)
-	return train.track == rail and not train.stopped and absf(train._head - stop) < STOP_CLEARANCE
+	var gap: float = absf(train._head - stop)
+	if train.track == rail and train.track.closed: gap = minf(gap, train._length - gap)
+	return train.track == rail and not train.stopped and gap < STOP_CLEARANCE
 
 
 func _record_passage(junction, exit_port: int) -> void:
