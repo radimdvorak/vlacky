@@ -48,6 +48,8 @@ Uncovered by `tests/story_simulation_test.gd` (profile `Story`) and the nightly 
 1. **P3 (proposal) — Undo after figure steps:** a figure that picks up a crate (`scripts/produce_takers.gd:85–91`) writes a step into the Undo history. If the player makes a stroke and a figure then follows it, Undo returns the crate, not the player's stroke. To decide: whether figure steps belong in Undo. The same phenomenon prevents, in `aids_midwalk_infra_move`, restoring a deleted sidewalk via Undo after a walk, so there the child lays the sidewalk again with a stroke.
 2. **Night live-play detector — uncovered situations (record only):** chain waiting behind a car stopped by the child (`tests/simulation/play_watch.gd`, `_held_set`) has the rules for the level crossing, the stop line and the junction owner verified only by hand-built tests in `play_traffic` (`_stopped_car_*`); these situations have not yet appeared in random simulations. Two deliberate limits are in [docs/dev/testing.md](docs/dev/testing.md): a car at a junction with another free exit via `_free_exit` has its waiting excused until it finds it, and a car at the stop line before a level crossing closed only by held cars is reported. First compare a finding in these situations with these limits. The detector continues to watch for real deadlock from saved worlds ≤ 0.28.
 3. **Detector, rail-held excuse (P3 from review):** the child-stopped train flag relies on `train.stopped`, which the game also sets for depot and garage stops. The station and end-of-line exclusions have no dedicated test.
+4. **Undo of an edit and a train that moved tracks (known, older limitation; recorded only, out of scope for train-ways):** Undo/Redo of any edit puts a train that has meanwhile moved to another track back where it was at the time of the edit (`HistoryState.apply`: `same` is false when `train.track` changed, so the captured motion is restored instead of the live one). Do not change it here.
+5. **Leaving a shed with a switch right outside (known, older limitation; recorded only):** a train leaving a shed moves along the shed's own track until its last vehicle is clear (`Train._drive_garage`), so with a switch closer to the door than the train is long, its vehicles can change rails when it gets clear. Older behaviour, unchanged.
 
 ## Performance and measurement
 
@@ -173,6 +175,11 @@ An optional festive layer tied to the season and calendar, without changing game
 - **Nature sounds:** the first one, the rustle of a field under a driven vehicle, plays on the `Ambient` bus and has the **Zvuky okolí** switch in the Zvuk (Sound) panel; its volume follows the game sounds. Further ambient sounds belong under the same switch; add a separate `Ambient` slider only when there are enough of them to need it.
 - **Android diagnostics:** verify a Sentry message, offline queue, native crash and symbols; if needed, add classification of termination due to memory using `ApplicationExitInfo`. Do not take the absence of a crash report as proof of OOM. [Procedure](work/crash-reporting.md).
 - **Invitations to play:** gentle connected reactions of the surroundings (the gardener waves to a passing train, the bunny reacts to a little crate, a child on the slide waves); possibly rocking of a wagon also in 3D. Must not trigger further tasks or several concurrent distracting animations. Later an alternating switch with priority of a manual tap and an observation mode “Nech to běžet” (Let it run). Verify that automation does not take the game away from the child.
+- **Trains later (ideas, each with its own short plan and approval):**
+  - **Request stop:** the train stops at a station only when someone waits and waves or a passenger wants to get off; otherwise it toots and passes.
+  - **Line signal:** red when the section ahead is occupied; the child can switch it by a tap.
+  - **Night in the shed:** the train drives into the shed in the evening and out again in the morning.
+  - **Trains taking notice of each other:** keeping distance, waiting at an occupied switch, and a head-on meeting where both stop, toot, and one backs away. Must never jam; hard rules stay hard.
 
 ## Building aids
 

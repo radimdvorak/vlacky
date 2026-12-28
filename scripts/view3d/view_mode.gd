@@ -113,8 +113,8 @@ var _auto_button: Button
 var _wheel_button: Button
 ## Toy-car driving HUD while a Free Drive session is active.
 var _driving_hud
-## "Choose the Way" exit arrows for the followed road vehicle (cab and
-## chase), polled at most 10x/s while eligible. The offer/request
+## "Choose the Way" exit arrows for the followed road vehicle or train
+## (cab and chase), polled at most 10x/s while eligible. The offer/request
 ## providers are injectable for tests and captures; by default both go
 ## through Main's facade in `_query_vehicle_way`.
 var _way_arrows
@@ -1660,15 +1660,15 @@ func _request_vehicle_way(vehicle_id: int, node: int, from_key: int, exit_key: i
 	return world.request_vehicle_way(vehicle_id, node, from_key, exit_key)
 
 
-## Arrows show only in the cab/chase view on a followed road vehicle:
-## never in the landscape or map, while preparing or paused, in
-## Free Drive, under the Planetarium/camera override, a modal, or any
-## open picker/popover (the bottom row and toolbar have their own
-## claims). Trains, boats and figures never reach the provider.
+## Arrows show only in the cab/chase view on a followed road vehicle
+## or train: never in the landscape or map, while preparing or paused,
+## in Free Drive, under the Planetarium/camera override, a modal, or
+## any open picker/popover (the bottom row and toolbar have their own
+## claims). Boats and figures never reach the provider.
 func _way_arrows_eligible() -> bool:
 	if mode != CAB or preparing or _explorer_on():
 		return false
-	if _subject_kind not in RoadKind.ALL:
+	if _subject_kind not in RoadKind.ALL and _subject_kind != "locomotive":
 		return false
 	if _free_drive_active():
 		return false

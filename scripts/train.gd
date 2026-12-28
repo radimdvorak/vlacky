@@ -49,6 +49,9 @@ var auto_drive := false
 ## Waiting at the end of the track for the automatic restart.
 var _end_waiting := false
 var _puff_timer := 0.0
+## Throttle of the automatic switch query (the network query itself is
+## the shared one the 3D arrows use; this train asks about 10x/s).
+var _switch_clock := 0.0
 var _length := 0.0
 var _min_head := 0.0
 var _max_head := 0.0
@@ -393,12 +396,16 @@ func _run_process(delta: float) -> void:
 	if stopped:
 		if is_instance_valid(_waiting_station): _sync_station_mode()
 		if _departure_remaining >= 0.0 and (is_instance_valid(_waiting_station) or _end_waiting):
+			_maybe_flip_switch(delta)
 			_departure_remaining = maxf(0.0, _departure_remaining - delta)
 			_wait_indicator.queue_redraw()
 			if _departure_remaining <= 0.0:
 				set_stopped(false)
 		return
 	_speed = move_toward(_speed, MAX_SPEED * speed_scale, ACCEL * delta)
+	# Before the crossing limit, so this frame's movement and limit
+	# already follow the route the flip chose.
+	_maybe_flip_switch(delta)
 	if network != null and network.world._traffic != null:
 		var limit: float = network.world._traffic.train_crossing_limit(self, _held_before_road_crossings)
 		if limit >= 0: _speed = minf(_speed, limit / maxf(delta, 0.0001))
@@ -414,6 +421,7 @@ func _run_process(delta: float) -> void:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * gate.distance) + 8.0)
 		if _speed * delta >= gate.distance:
 			# A closed shed door, or wagons that cannot go in, hold the train here.
+			network.enter_switches(self, gate.distance)
 			_head = gate.offset
 			_speed = 0.0
 			set_stopped(true)
@@ -423,10 +431,13 @@ func _run_process(delta: float) -> void:
 	if station_distance >= 0.0:
 		_speed = minf(_speed, sqrt(2.0 * ACCEL * station_distance) + 8.0)
 	if station_distance >= 0.0 and _speed * delta >= station_distance:
-		_head = station_offset
-		_last_station = station_offset
-		_station_armed = false
-		_arrive_at_station()
+		var stop := station_offset
+		if network == null or network.reach_stop(self, stop, station_distance):
+			_head = stop
+			station_offset = stop
+			_last_station = stop
+			_station_armed = false
+			_arrive_at_station()
 	elif network != null and not network.world._switches.is_empty():
 		network.move_head(self, _dir * _speed * delta)
 	elif track.closed:
@@ -510,6 +521,17 @@ func _drive_garage(delta: float) -> void:
 	if remaining < INF: _speed = minf(_speed, sqrt(2.0 * ACCEL * maxf(remaining, 0.0)) + 8.0)
 	_head += _dir * minf(_speed * delta, maxf(remaining, 0.0) if remaining < INF else INF)
 	_place_cars()
+
+
+## Throttled automatic switch flip (see RailNetwork.auto_flip_for):
+## only a self-driving train, running or in its automatic timed wait,
+## asks the network about 10x/s instead of scanning every frame.
+func _maybe_flip_switch(delta: float) -> void:
+	_switch_clock -= delta
+	if _switch_clock > 0.0: return
+	_switch_clock = 0.1
+	if network != null and auto_drive:
+		network.auto_flip_for(self)
 
 
 func _gate_ahead() -> Dictionary:

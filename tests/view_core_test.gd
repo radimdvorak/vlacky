@@ -1,5 +1,5 @@
 extends "res://tests/view_suite_base.gd"
-## Základní 3D, synchronizace, přejezdy a scene pohledy.
+## ZĂˇkladnĂ­ 3D, synchronizace, pĹ™ejezdy a scene pohledy.
 
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
@@ -792,7 +792,7 @@ func _traffic_light_view_checks() -> void:
 
 
 ## Stage D: 3D pedestrian signals at a linked zebra of a signalized
-## crossroads — static LOD 0/1 batches, the two shared figure lens
+## crossroads â€” static LOD 0/1 batches, the two shared figure lens
 ## batches (allocated only while pedestrian marks exist), the winter
 ## snow cap, and 2D/3D consistency: the published ped_green drives the
 ## lit figures in lockstep with the vehicle aspects through the cycle.
@@ -1048,6 +1048,7 @@ func _bridge_post_view_checks() -> void:
 	await _bridge_near_contact_zebra_checks()
 	await _bridge_deck_extent_checks()
 	await _bridge_curved_switch_checks()
+	await _switch_route_overlay_checks()
 	await _bridge_level_branch_checks()
 	await _bridge_curve_mount_checks()
 	_world = await TestSupport.fresh_world(self, _world)
@@ -1185,6 +1186,78 @@ func _bridge_deck_extent_checks() -> void:
 ## A branch starting 1.5 px off a tight curve, between the corners of the 24 px
 ## pieces the 3D build cuts it into, is a switch for the 3D deck and for the
 ## posts alike.
+## The gold route rails of a switch in 3D: built with the world, moved
+## by the junction's blade position in sync() without any rebuild, and
+## gone with an inactive or erased switch.
+func _switch_route_overlay_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world._traffic.set_process(false)
+	var state = _world.world_state
+	var stem := Main.Track.new()
+	_world._track_layer.add_child(stem)
+	stem.points = PackedVector2Array([Vector2(200, 430), Vector2(1150, 430)])
+	stem.finalize(false)
+	var branch := Main.Track.new()
+	_world._track_layer.add_child(branch)
+	branch.points = PackedVector2Array([Vector2(800, 430), Vector2(950, 300), Vector2(1150, 200)])
+	branch.finalize(false)
+	_world._tracks.assign([stem, branch])
+	var junction = preload("res://scripts/rail_junction.gd").new()
+	junction.position = Vector2(800, 430)
+	junction.ports = [
+		{"track": stem, "offset": 600.0, "direction": -1.0, "tangent": Vector2.LEFT, "origin": stem},
+		{"track": stem, "offset": 600.0, "direction": 1.0, "tangent": Vector2.RIGHT, "origin": stem},
+		{"track": branch, "offset": 0.0, "direction": 1.0, "tangent": Vector2(150, -130).normalized(), "origin": branch}]
+	_world.add_child(junction)
+	_world._switches.append(junction)
+	_world._network.refresh()
+	# A stream under the junction lifts the stem onto a bridge deck, so
+	# the gold rails must ride the ramp, not the ground.
+	_world._streams.replace([PackedVector2Array([Vector2(790, 300), Vector2(810, 560)])])
+	_world._streams.refresh()
+	var view := WorldView.new()
+	_world.add_child(view)
+
+	await view.rebuild(state)
+	view.sync(1.0 / 60.0)
+	var routes: Dictionary = view._switch_routes.get(junction.get_instance_id(), {})
+	_check(not routes.is_empty() and routes.stem.visible and routes.straight.visible and not routes.branch.visible, "Gold rails show the stem and the straight route at start")
+	var gold_arrays: Array = routes.stem.mesh.surface_get_arrays(0)
+	var gold_vertices: PackedVector3Array = gold_arrays[Mesh.ARRAY_VERTEX]
+	var gold_top := -INF
+	for vertex in gold_vertices: gold_top = maxf(gold_top, vertex.y)
+	var ramp_top := 0.0
+	var stem_id: int = stem.get_instance_id()
+	for step in int(WorldView.SWITCH_ROUTE_REACH * 0.5 / 6.0) + 1:
+		ramp_top = maxf(ramp_top, view.infrastructure.rail_height(stem_id, 600.0 - WorldView.SWITCH_ROUTE_REACH * 0.5 * float(step) / maxf(1.0, WorldView.SWITCH_ROUTE_REACH * 0.5 / 6.0)))
+	_check(gold_top > 0.3 and absf(gold_top - (ramp_top + WorldView.RAIL_HEAD_HEIGHT + 0.012)) < 0.02, "Gold rails follow the bridge ramp height (top %.3f vs rail %.3f)" % [gold_top, ramp_top])
+	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	var builds: int = view.geometry_builds
+	junction.selected = 2
+	junction._process(1.0)
+	view.sync(1.0 / 60.0)
+	var branch_material: StandardMaterial3D = routes.branch.material_override as StandardMaterial3D
+	_check(view.geometry_builds == builds and WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == signature_before and routes.branch.visible and not routes.straight.visible and is_equal_approx(branch_material.albedo_color.a, 1.0), "Flipping the switch moves the gold to the branch without a rebuild")
+	junction.selected = 1
+	junction._process(0.1)
+	view.sync(1.0 / 60.0)
+	var straight_material: StandardMaterial3D = routes.straight.material_override as StandardMaterial3D
+	_check(routes.straight.visible and routes.branch.visible and absf(straight_material.albedo_color.a - 0.5) < 0.06 and absf(branch_material.albedo_color.a - 0.5) < 0.06, "Mid-flip both routes crossfade (%.2f / %.2f)" % [straight_material.albedo_color.a, branch_material.albedo_color.a])
+	junction._process(1.0)
+	view.sync(1.0 / 60.0)
+	junction.active = false
+	view.sync(1.0 / 60.0)
+	_check(not routes.root.visible, "An inactive switch hides its gold rails")
+	junction.active = true
+	view.sync(1.0 / 60.0)
+	_check(routes.root.visible and routes.straight.visible and not routes.branch.visible, "A reactivated switch shows its gold rails again")
+	_world._switches.erase(junction)
+	await view.rebuild(state)
+	_check(not view._switch_routes.has(junction.get_instance_id()), "An erased switch loses its gold rails on rebuild")
+	view.queue_free()
+	await process_frame
+
+
 func _bridge_curved_switch_checks() -> void:
 	const Posts := preload("res://scripts/control_posts.gd")
 	_world = await TestSupport.fresh_world(self, _world)
