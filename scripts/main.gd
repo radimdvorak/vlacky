@@ -408,9 +408,9 @@ var _placement_refresh := 0.0
 var _redo_stack: Array[Dictionary] = []
 var _action_before: Dictionary = {}
 ## Stamped on the frame `_commit_object_action` pushes next: only an
-## explicit manual toggle of a switch carries its route change into
-## Undo/Redo (see `_apply_history_state`).
-var _action_switch_toggle := false
+## explicit manual toggle of this one switch carries its route change
+## into Undo/Redo (see `_apply_history_state`).
+var _action_toggle_switch = null
 var _repair_start: Dictionary = {}
 
 @export var persistence_enabled := true
@@ -2004,7 +2004,7 @@ func _end_interaction(index: int, screen_pos: Vector2, canceled := false) -> voi
 			# The before-state is taken directly before the toggle, so
 			# any automatic flip since the press is not this tap's.
 			_action_before = _capture_history_state() if record_object_history else {}
-			_action_switch_toggle = true
+			_action_toggle_switch = _pending_switch
 			_pending_switch.toggle()
 			_commit_object_action()
 	elif _dragged_boat != null:
@@ -6693,8 +6693,8 @@ func _commit_object_action(obstacle_edit := ObstacleEdit.NONE) -> void:
 	world_state.notify_edited()
 	_refresh_wishes()
 	_request_save()
-	var switch_toggle := _action_switch_toggle
-	_action_switch_toggle = false
+	var toggle_switch = _action_toggle_switch
+	_action_toggle_switch = null
 	if not _action_before.is_empty():
 		var after := _capture_history_state()
 		# The history-only day-clock keys advance with time alone;
@@ -6709,19 +6709,19 @@ func _commit_object_action(obstacle_edit := ObstacleEdit.NONE) -> void:
 		after_cmp.erase("sky_manual_elapsed")
 		after_cmp.erase("sky_cycle_floor")
 		after_cmp.erase("sky_day_date_offset")
-		if not switch_toggle:
-			# An automatic flip that landed during the gesture is not
-			# part of it: it must not turn a no-op into an Undo step
-			# (and Undo later keeps its live route anyway).
-			var before_selected := {}
-			for record in _action_before.get("switches", []):
-				before_selected[record.get("node")] = int(record.get("selected", 1))
-			after_cmp["switches"] = (after.get("switches", []) as Array).duplicate(true)
-			for record in after_cmp["switches"]:
-				if before_selected.has(record.get("node")):
-					record["selected"] = before_selected[record.get("node")]
+		# An automatic flip that landed during the gesture is not part
+		# of it (the toggled switch's own change excepted): it must not
+		# turn a no-op into an Undo step, and Undo later keeps every
+		# other switch's live route anyway.
+		var before_selected := {}
+		for record in _action_before.get("switches", []):
+			before_selected[record.get("node")] = int(record.get("selected", 1))
+		after_cmp["switches"] = (after.get("switches", []) as Array).duplicate(true)
+		for record in after_cmp["switches"]:
+			if record.get("node") != toggle_switch and before_selected.has(record.get("node")):
+				record["selected"] = before_selected[record.get("node")]
 		if before_cmp != after_cmp:
-			_push_history({"kind": "state", "before": _action_before, "after": after, "obstacle_edit": obstacle_edit, "switch_toggle": switch_toggle})
+			_push_history({"kind": "state", "before": _action_before, "after": after, "obstacle_edit": obstacle_edit, "toggle_switch": toggle_switch})
 
 
 func _update_history_buttons() -> void:
@@ -6766,20 +6766,22 @@ func _apply_history_state(frame: Dictionary, target: Dictionary, restore_sky_clo
 				continue
 			if before.get(field, defaults[field]) == after.get(field, defaults[field]):
 				merged[field] = live[field]
-	# Switch routes follow the same rule, one step stricter: only an
-	# explicit manual toggle frame carries a route change, and even it
-	# must not turn a switch that is locked right now (a train stands
-	# on it). Every other frame keeps the live route of each switch
-	# that still exists, so an automatic flip survives undo/redo of an
-	# unrelated edit. Erased or restored switches keep the target
-	# record, and a full restore keeps everything.
-	var toggle_frame := bool(frame.get("switch_toggle", false))
+	# Switch routes follow the same rule, one step stricter: only the
+	# one switch an explicit manual toggle frame names may take its
+	# recorded route, and even it must not turn while locked right now
+	# (a train stands on it). Every other switch in every frame keeps
+	# its live route, so an automatic flip survives undo/redo of an
+	# unrelated edit and of another switch's toggle. Erased or
+	# restored switches keep the target record, and a full restore
+	# keeps everything.
+	var toggle_switch = frame.get("toggle_switch")
+	var toggle_frame: bool = toggle_switch != null
 	if not full:
 		var merged_switches: Array = (target.get("switches", []) as Array).duplicate(true)
 		for record in merged_switches:
 			var switch_node = record.get("node")
 			if switch_node == null or not (switch_node in _switches): continue
-			if toggle_frame and not _network.locked(switch_node): continue
+			if switch_node == toggle_switch and not _network.locked(switch_node): continue
 			record["selected"] = switch_node.selected
 		merged["switches"] = merged_switches
 	var was_season := _season
@@ -8934,7 +8936,9 @@ func request_vehicle_way(vehicle_id: int, node: int, from: int, exit: int) -> bo
 		_action_before = _capture_history_state() if record_object_history else {}
 		var result: int = _network.choose_train_way(train, node, from, exit)
 		if result == 1:
-			_action_switch_toggle = true
+			for junction in world_state.switches:
+				if junction.get_instance_id() == node:
+					_action_toggle_switch = junction
 			_commit_object_action()
 		_action_before = {}
 		return result >= 0
@@ -8960,7 +8964,7 @@ func request_switch_toggle(id: int) -> bool:
 		if junction.get_instance_id() != id: continue
 		if not junction.active or _network.locked(junction): return false
 		_action_before = _capture_history_state() if record_object_history else {}
-		_action_switch_toggle = true
+		_action_toggle_switch = junction
 		junction.toggle()
 		_commit_object_action()
 		_action_before = {}

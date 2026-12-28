@@ -88,26 +88,102 @@ func _exit(junction, entry: int, choices: Dictionary, remember: bool) -> int:
 	return exit_port
 
 
-## The one decision event of a wagons-first passage: the leading vehicle
-## entering a switch from the stem takes the present `selected` as this
-## train's choice for the switch, replacing any stale remembered choice
-## (the junction is locked while the formation straddles it, so nothing
-## may contradict it afterwards). With `record`, the passage is also the
-## alternation passage: `last_taken` becomes this route and `by_hand`
-## expires. The locomotive and every wagon follow the stored choice.
-func _decide_switch(junction, choices: Dictionary, record: bool) -> int:
-	var exit_port: int = junction.selected
-	if not choices.has(junction): choices[junction] = {}
-	choices[junction].erase(2 if exit_port == 1 else 1)
-	choices[junction][0] = exit_port
-	choices[junction][exit_port] = 0
-	if record:
-		junction.last_taken = exit_port
-		junction.by_hand = false
-	return exit_port
+## Restores the route-choice invariant after real movement. The
+## invariant: a train's `_route_choices` holds exactly the switches
+## currently under its formation (between locomotive and last vehicle),
+## each with both directions of the traversed pair, and nothing else.
+## Every placement/query then stays read-only: a switch under the
+## formation answers with its stored choice, a switch ahead of it with
+## the live `selected`. Called from movement only — once before the
+## step (so stale choices from old saves or a restore are gone) and
+## once after the head moved, before any end-of-track reversal. A
+## switch that newly appears under a wagons-first formation, entered
+## from the stem, is the passage event: it records `last_taken` and
+## clears `by_hand`, exactly once. Loco-first passages are recorded by
+## `move_head` instead, when the locomotive itself crosses.
+func settle_route_choices(train) -> void:
+	if train == null or train.garage != null: return
+	if world._switches.is_empty():
+		train._route_choices.clear()
+		return
+	var under := {}
+	var track = train.track
+	var offset: float = train._head
+	var direction: float = -train.facing
+	var remaining: float = train.car_span()
+	for iteration in 128:
+		if remaining <= 0.001: break
+		var next := _next(track, offset, direction)
+		var boundary: float = track.length() if direction > 0 else 0.0
+		if not next.is_empty(): boundary = next.offset
+		var available: float = absf(boundary - offset)
+		# A junction point on this very track can lie within the span
+		# without being an entry for this walk direction (walking east
+		# along a branch track, the points are behind the locomotive
+		# after a long frame crossed them). The position scan still
+		# finds it between locomotive and tail.
+		var point := _junction_point_ahead(track, offset, direction, remaining)
+		if not point.is_empty() and (next.is_empty() or float(point.ahead) < available - 0.001):
+			if under.has(point.node): break
+			remaining -= maxf(float(point.ahead), 0.0)
+			under[point.node] = [int(point.entry), int(point.exit_port)]
+			offset = float(point.offset) + direction * 0.002
+			continue
+		if next.is_empty() and track.closed and remaining > available + 0.001:
+			remaining -= available
+			offset = 0.002 if direction > 0 else track.length() - 0.002
+			continue
+		if remaining <= available + 0.001 or next.is_empty(): break
+		remaining -= available
+		var exit_port := _exit(next.node, next.entry, train._route_choices, false)
+		if not under.has(next.node):
+			under[next.node] = [next.entry, exit_port]
+		var out: Dictionary = next.node.ports[exit_port]
+		if out.track == null: break
+		track = out.track
+		direction = out.direction
+		offset = out.offset + direction * 0.002
+	var wagons_lead: bool = train.cars.size() > 1 and train._dir == -train.facing
+	if wagons_lead:
+		for junction in under:
+			if int(under[junction][0]) == 0 and junction.is_switch() and not train._route_choices.has(junction):
+				junction.last_taken = int(under[junction][1])
+				junction.by_hand = false
+	var fresh := {}
+	for junction in under:
+		var entry: int = int(under[junction][0])
+		var exit_port: int = int(under[junction][1])
+		fresh[junction] = {entry: exit_port, exit_port: entry}
+	train._route_choices = fresh
 
 
-func walk(track, offset: float, distance: float, choices: Dictionary, follow_selection := false, decide_ahead := false, record_passage := false) -> Dictionary:
+## The nearest junction point on `track` within `remaining` units in
+## `direction` (including at the spot itself), as {node, offset, ahead,
+## entry, exit_port}, or {} — for the settle walk, whose span can cross
+## a junction point that `_next` cannot enter in this direction (east
+## along a branch track). `exit_port` is the port pointing along the
+## walk; `entry` is its pair partner (the stem for ports 1/2).
+func _junction_point_ahead(track, offset: float, direction: float, remaining: float) -> Dictionary:
+	var best := {}
+	for node in world._switches:
+		for port_index in node.ports.size():
+			var port: Dictionary = node.ports[port_index]
+			if port.track != track: continue
+			var ahead: float = (float(port.offset) - offset) * direction
+			if ahead < -0.002 or ahead > remaining + 0.001: continue
+			if not best.is_empty() and ahead >= float(best.ahead) - 0.001 and best.node == node: continue
+			if best.is_empty() or ahead < float(best.ahead):
+				best = {"node": node, "offset": float(port.offset), "ahead": ahead, "exit_port": port_index}
+	if best.is_empty(): return {}
+	if int(best.exit_port) == 0:
+		var node = best.node
+		best.entry = int(node.selected)
+	else:
+		best.entry = 0
+	return best
+
+
+func walk(track, offset: float, distance: float, choices: Dictionary, follow_selection := false) -> Dictionary:
 	Stats.rail_walks += 1
 	var direction := 1.0 if distance >= 0 else -1.0
 	var remaining := absf(distance)
@@ -124,8 +200,7 @@ func walk(track, offset: float, distance: float, choices: Dictionary, follow_sel
 			offset = clampf(offset + direction * remaining, 0, track.length())
 			return {"track": track, "offset": offset, "direction": direction, "position": track.curve.sample_baked(offset), "overflow": maxf(0, remaining - available) if next.is_empty() else 0.0}
 		remaining -= available
-		var exit_port := _decide_switch(next.node, choices, record_passage) if decide_ahead and next.entry == 0 and next.node.is_switch() else _exit(next.node, next.entry, choices, follow_selection)
-		var out: Dictionary = next.node.ports[exit_port]
+		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, choices, follow_selection)]
 		track = out.track
 		direction = out.direction
 		offset = out.offset + direction * 0.002
@@ -160,8 +235,7 @@ func _tail_slack(train, cap: float) -> float:
 				return maxf(0.0, total - span)
 			offset = 0.002 if direction > 0 else track.length() - 0.002
 			continue
-		var tail_exit := _decide_switch(next.node, train._route_choices, false) if next.entry == 0 and next.node.is_switch() else _exit(next.node, next.entry, train._route_choices, false)
-		var out: Dictionary = next.node.ports[tail_exit]
+		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, train._route_choices, false)]
 		if out.track == null:
 			return maxf(0.0, total - span)
 		track = out.track
@@ -191,25 +265,37 @@ func move_head(train, distance: float) -> void:
 		if tail_slack <= forward + 0.001:
 			# The trailing end reached the end of its route (possibly exactly
 			# at the switch): the whole formation can go no further this way.
+			# Settle first, with the pre-reversal direction still in force.
+			settle_route_choices(train)
 			train.arrive_at_end()
 			break
 		if next.is_empty():
 			if train.track.closed:
 				train._head = 0.002 if train._dir > 0 else train._length - 0.002
 				continue
+			settle_route_choices(train)
 			train.arrive_at_end()
 			break
-		# Wagons first: the leading vehicles already decided this passage
-		# when they entered from the stem (see _decide_switch); the
-		# locomotive follows that stored choice. Loco first: this
-		# crossing is the decision event and takes the present setting.
-		var decided := -1
-		if next.entry == 0 and next.node.is_switch() and train._dir == -train.facing and train._route_choices.has(next.node) and train._route_choices[next.node].has(next.entry):
-			decided = int(train._route_choices[next.node][next.entry])
-		var exit_port := decided if decided >= 0 else _exit(next.node, next.entry, train._route_choices, true)
-		if next.entry == 0 and next.node.is_switch():
-			# A passage from the stem by any train: the alternation memory
-			# takes this route and the child's setting expires.
+		# The locomotive leads (loco-first, or a bare locomotive in
+		# either direction): its crossing is the passage event and
+		# takes the present setting, as on the base. Wagons lead: the
+		# leading vehicles already entered and settled the choice for
+		# this switch; the locomotive follows the stored choice and
+		# records nothing — unless there is none. A wagons-first
+		# locomotive crossing from the stem with no stored choice
+		# means the whole formation cleared the switch within this
+		# one step (a long frame over a short exit): no settle before
+		# or after the step can still see the junction under the
+		# formation, so this crossing is the passage event. It cannot
+		# fire for a formation merely placed across the points: the
+		# settle before the step stores a choice for any switch under
+		# the formation first.
+		var loco_leads: bool = train.cars.size() <= 1 or train._dir == train.facing
+		var stored := -1
+		if not loco_leads and train._route_choices.has(next.node) and train._route_choices[next.node].has(next.entry):
+			stored = int(train._route_choices[next.node][next.entry])
+		var exit_port := stored if stored >= 0 else _exit(next.node, next.entry, train._route_choices, loco_leads)
+		if next.entry == 0 and next.node.is_switch() and (loco_leads or stored < 0):
 			next.node.last_taken = exit_port
 			next.node.by_hand = false
 		var out: Dictionary = next.node.ports[exit_port]
@@ -328,7 +414,7 @@ static func alternation_target(junction) -> int:
 ## not close gates, so no time-based exception can cover that).
 func _may_flip(train, junction, found: Dictionary, target: int) -> bool:
 	if not junction.active or locked(junction): return false
-	if float(found.distance) < AUTO_FLIP_MIN_DISTANCE and _route_crossing_near(train, junction, target, float(found.distance)): return false
+	if float(found.distance) < AUTO_FLIP_MIN_DISTANCE and _route_crossing_near(junction, target, float(found.distance)): return false
 	return not nearer_to_switch(train, junction, float(found.distance))
 
 
@@ -339,17 +425,20 @@ const CROSSING_GUARD_DISTANCE := 270.0
 
 
 ## Whether the route through `target_exit` at this switch meets a road
-## crossing (branch crossings included) at or after the switch and
-## within CROSSING_GUARD_DISTANCE of the leading vehicle.
-func _route_crossing_near(train, junction, target_exit: int, switch_distance: float) -> bool:
-	var locations: Array = train.car_locations()
-	var front: Dictionary = locations[0 if train._dir == train.facing else train.cars.size() - 1]
+## crossing (branch crossings included) within CROSSING_GUARD_DISTANCE
+## of the leading vehicle. Starts from the arrival `switch_ahead`
+## already found and follows only the proposed exit, so a switch that
+## is itself beyond the guard answers at once.
+func _route_crossing_near(junction, target_exit: int, switch_distance: float) -> bool:
+	if switch_distance > CROSSING_GUARD_DISTANCE: return false
 	var targets := _crossing_targets()
 	if targets.is_empty(): return false
-	var track = front.track
-	var offset: float = front.offset
-	var direction: float = front.direction
-	var traveled := 0.0
+	var port: Dictionary = junction.ports[target_exit]
+	var track = port.track
+	if track == null: return false
+	var offset: float = float(port.offset)
+	var direction: float = float(port.direction)
+	var traveled := switch_distance
 	for iteration in 128:
 		var next := _next(track, offset, direction)
 		var end: float = next.offset if not next.is_empty() else (track.length() if direction > 0 else 0.0)
@@ -358,16 +447,14 @@ func _route_crossing_near(train, junction, target_exit: int, switch_distance: fl
 			if target.track != track: continue
 			var ahead: float = (float(target.offset) - offset) * direction
 			if ahead < -0.001 or ahead > available + 0.001: continue
-			var distance := traveled + maxf(ahead, 0.0)
-			if distance >= switch_distance - 0.001 and distance <= CROSSING_GUARD_DISTANCE: return true
+			if traveled + maxf(ahead, 0.0) <= CROSSING_GUARD_DISTANCE: return true
 		if traveled + available > CROSSING_GUARD_DISTANCE: return false
 		traveled += available
 		if next.is_empty():
 			if not track.closed: return false
 			offset = 0.002 if direction > 0 else track.length() - 0.002
 			continue
-		var exit_port := target_exit if next.node == junction and next.entry == 0 else _exit(next.node, next.entry, {}, false)
-		var out: Dictionary = next.node.ports[exit_port]
+		var out: Dictionary = next.node.ports[_exit(next.node, next.entry, {}, false)]
 		if out.track == null: return false
 		track = out.track
 		direction = out.direction
