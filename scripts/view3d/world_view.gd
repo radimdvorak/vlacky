@@ -481,7 +481,6 @@ var _walk_refresh_needed := false
 var walk_refreshes := 0
 ## Static meshes merge per square region of this many 3D units (~600 world units).
 const MERGE_REGION := 12.0
-var _switches: Dictionary = {}
 ## Live gold route highlight per switch id (stem/straight/branch meshes
 ## outside the static merge), driven by the junction's blade position.
 ## Built on a rebuild; a changed route only reweights these meshes in
@@ -786,7 +785,6 @@ func rebuild(state: State, cold := false) -> void:
 		static_root.remove_child(child)
 		child.queue_free()
 	field_crops.begin(self)
-	_switches.clear()
 	_switch_routes.clear()
 	_traffic_light_rig = {}
 	_synced_traffic_light_revision = -1
@@ -936,16 +934,6 @@ func rebuild(state: State, cold := false) -> void:
 	_sync_crate_wishes(true)
 	await _phase("markings")
 	for junction in geometry.switches:
-		var marker := Node3D.new()
-		static_root.add_child(marker)
-		# A switch on a bridge ramp sits on its own raised rail and follows its pitch.
-		var rail := infrastructure.switch_rail(junction.track_id, junction.offset)
-		marker.position = point(junction.position, 0.18 + rail.x)
-		marker.set_meta("rail_slope", rail.y / SCALE)
-		marker.set_meta("rail_tangent", junction.tangent)
-		box(marker, Vector3(0.7, 0.07, 0.11), Vector3(0.2, 0, 0), Color("e0ad2f"))
-		marker.set_meta("animated", true)
-		_switches[junction.id] = marker
 		_build_switch_route(junction)
 	_flush_surfaces()
 	_merge_static()
@@ -2183,10 +2171,10 @@ static func signature(geometry: State.Geometry, crossings: Array, render_options
 		out.append([feature.id, feature.kind, feature.transform, feature.track_id, feature.offset, feature.half_length, feature.small, feature.creates_water, feature.automatic, feature.road_direction, feature.road_origin])
 		if feature.kind == "rocks": out.append([feature.variant, feature.stones])
 		if feature.kind == "pier": out.append(feature.flag)
-	# The stem tangent and the port geometry are static; the selected
-	# route (and its tangent) and the blade position are live and stay
-	# out, so flipping a switch never rebuilds the world.
-	for junction in geometry.switches: out.append([junction.id, junction.position, junction.tangent, junction.active, junction.ports])
+	# The position and the port geometry are static; the selected
+	# route and the blade position are live and stay out, so flipping
+	# a switch never rebuilds the world.
+	for junction in geometry.switches: out.append([junction.id, junction.position, junction.active, junction.ports])
 	if render_options != null:
 		out.append([
 			render_options.road_style, render_options.gravel_style, render_options.lake_style,
@@ -2300,14 +2288,6 @@ func sync(delta := 0.0) -> void:
 	Probe.end()
 	Probe.begin("view.switches")
 	for junction in source.read_switches():
-		if not _switches.has(junction.id): continue
-		var node: Node3D = _switches[junction.id]
-		var angle := -junction.direction.angle()
-		if node.rotation.y != angle: node.rotation.y = angle
-		# Pitch along the shown direction: the rail slope, signed by the way it points.
-		var along: float = float(node.get_meta("rail_slope", 0.0)) * junction.direction.normalized().dot(node.get_meta("rail_tangent", Vector2.RIGHT))
-		var pitch := atan(along)
-		if node.rotation.z != pitch: node.rotation.z = pitch
 		_sync_switch_route(junction)
 	Probe.end()
 	if not _traffic_light_rig.is_empty():
@@ -2533,7 +2513,7 @@ func _switch_route_material(opaque := false) -> StandardMaterial3D:
 ## always, the exits by the blade position crossfading into each
 ## other. At rest this is one float compare per switch; the meshes
 ## and materials are touched only while the blades actually move.
-## An inactive switch hides its routes with the marker.
+## An inactive switch hides its routes.
 func _sync_switch_route(record) -> void:
 	var routes = _switch_routes.get(record.id)
 	if routes == null: return
@@ -4884,7 +4864,7 @@ func _apply_walk_height_correction(id: int) -> void:
 
 
 ## After a rebuild: merge every rigid static mesh into a few meshes per
-## region. Moving barrier arms and switch markers are left untouched.
+## region. Moving barrier arms are left untouched.
 func _merge_static() -> void:
 	var regions: Dictionary = {}
 	var textured_regions: Dictionary = {}

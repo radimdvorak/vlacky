@@ -1,5 +1,5 @@
 extends "res://tests/view_suite_base.gd"
-## Základní 3D, synchronizace, přejezdy a scene pohledy.
+## ZĂˇkladnĂ­ 3D, synchronizace, pĹ™ejezdy a scene pohledy.
 
 const ViewMode := preload("res://scripts/view3d/view_mode.gd")
 const WorldView := preload("res://scripts/view3d/world_view.gd")
@@ -792,7 +792,7 @@ func _traffic_light_view_checks() -> void:
 
 
 ## Stage D: 3D pedestrian signals at a linked zebra of a signalized
-## crossroads — static LOD 0/1 batches, the two shared figure lens
+## crossroads â€” static LOD 0/1 batches, the two shared figure lens
 ## batches (allocated only while pedestrian marks exist), the winter
 ## snow cap, and 2D/3D consistency: the published ped_green drives the
 ## lit figures in lockstep with the vehicle aspects through the cycle.
@@ -1211,12 +1211,26 @@ func _switch_route_overlay_checks() -> void:
 	_world.add_child(junction)
 	_world._switches.append(junction)
 	_world._network.refresh()
+	# A stream under the junction lifts the stem onto a bridge deck, so
+	# the gold rails must ride the ramp, not the ground.
+	_world._streams.replace([PackedVector2Array([Vector2(790, 300), Vector2(810, 560)])])
+	_world._streams.refresh()
 	var view := WorldView.new()
 	_world.add_child(view)
+
 	await view.rebuild(state)
 	view.sync(1.0 / 60.0)
 	var routes: Dictionary = view._switch_routes.get(junction.get_instance_id(), {})
 	_check(not routes.is_empty() and routes.stem.visible and routes.straight.visible and not routes.branch.visible, "Gold rails show the stem and the straight route at start")
+	var gold_arrays: Array = routes.stem.mesh.surface_get_arrays(0)
+	var gold_vertices: PackedVector3Array = gold_arrays[Mesh.ARRAY_VERTEX]
+	var gold_top := -INF
+	for vertex in gold_vertices: gold_top = maxf(gold_top, vertex.y)
+	var ramp_top := 0.0
+	var stem_id: int = stem.get_instance_id()
+	for step in int(WorldView.SWITCH_ROUTE_REACH * 0.5 / 6.0) + 1:
+		ramp_top = maxf(ramp_top, view.infrastructure.rail_height(stem_id, 600.0 - WorldView.SWITCH_ROUTE_REACH * 0.5 * float(step) / maxf(1.0, WorldView.SWITCH_ROUTE_REACH * 0.5 / 6.0)))
+	_check(gold_top > 0.3 and absf(gold_top - (ramp_top + WorldView.RAIL_HEAD_HEIGHT + 0.012)) < 0.02, "Gold rails follow the bridge ramp height (top %.3f vs rail %.3f)" % [gold_top, ramp_top])
 	var signature_before: Array = WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
 	var builds: int = view.geometry_builds
 	junction.selected = 2

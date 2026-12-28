@@ -296,9 +296,8 @@ static func _stream_rail_ramps(t) -> void:
 	t._check(branch_span.stream and junction_view.rail_height(1007, 0.0) < 0.001 and junction_view.rail_height(1001, 800.0) < 0.001 and
 		Infrastructure.deck_range(branch_span, 300.0, false).x > 1.0,
 		"A branch crossing a stream near its switch ramps down to the switch instead of a deck over the main line")
-	t._check(absf(junction_view.switch_rail(1007, 100.0).x - junction_view.rail_height(1007, 100.0)) < 0.001 and
-		junction_view.switch_rail(1007, 100.0).x > 0.4 and junction_view.switch_rail(1001, 800.0).x < 0.001,
-		"A switch marker takes the height of its own track, on a deck or on the ground")
+	t._check(junction_view.rail_height(1007, 100.0) > 0.4 and junction_view.rail_height(1001, 800.0) < 0.001,
+		"The gold rails take the height of their own track, on a deck or on the ground")
 	# Real instance ids are 64-bit: neighbouring ids must keep their own switch ends.
 	var ids := _geometry(2400.0)
 	var main_id: int = (1 << 35) + 3

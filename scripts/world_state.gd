@@ -341,13 +341,10 @@ class FeatureData extends RefCounted:
 
 class SwitchData extends RefCounted:
 	var id: int
+	## Where the switch stands: railside scenery keeps clear of it and
+	## the rebuild signature watches it move.
 	var position := Vector2.ZERO
-	## The track and offset the switch lies on, and that track's direction there.
-	var track_id := 0
-	var offset := 0.0
-	var tangent := Vector2.RIGHT
 	var selected := 1
-	var direction := Vector2.RIGHT
 	var active := true
 	## Static port geometry for the 3D route highlight, one
 	## {"track_id", "offset", "direction"} per junction port. The live
@@ -606,13 +603,6 @@ func read_switches_run(with_ports := false) -> Array[SwitchData]:
 			for port in junction.ports:
 				var port_track = port.get("track")
 				record.ports.append({"track_id": port_track.get_instance_id() if is_instance_valid(port_track) else 0, "offset": float(port.get("offset", 0.0)), "direction": float(port.get("direction", 1.0))})
-		if junction.selected >= 0 and junction.selected < junction.ports.size():
-			record.direction = junction.ports[junction.selected].tangent
-		if not junction.ports.is_empty() and is_instance_valid(junction.ports[0].track):
-			var port: Dictionary = junction.ports[0]
-			record.track_id = port.track.get_instance_id()
-			record.offset = port.offset
-			record.tangent = port.track.global_transform.basis_xform(port.track.curve.sample_baked_with_rotation(port.offset).x).normalized()
 		result[index] = record
 	return result
 

@@ -714,21 +714,6 @@ func road_height(id: int, offset: float) -> float:
 	return RoadLift.height(offset, road_spans.get(id, []), road_supports.get(id, []), road_levels.get(id, []), length, closed)
 
 
-## Height and slope (3D units per map unit along the track) of the rail a
-## switch lies on, from its own track and offset: a bridge passing above or a
-## ground line below never moves the switch marker.
-func switch_rail(track_id: int, offset: float) -> Vector2:
-	if not tracks.has(track_id): return Vector2.ZERO
-	var track = tracks[track_id]
-	var a: float = offset - 4.0
-	var b: float = offset + 4.0
-	if not track.closed:
-		a = clampf(a, 0.0, track.length())
-		b = clampf(b, 0.0, track.length())
-	var slope := 0.0 if b - a < 0.5 else (rail_height(track_id, b) - rail_height(track_id, a)) / (b - a)
-	return Vector2(rail_height(track_id, offset), slope)
-
-
 ## Sample offsets along a rail with explicit breaks at every deck edge, so a
 ## sampled deck never cuts a corner off its own span.
 func rail_offsets(id: int, step: float) -> PackedFloat32Array:
