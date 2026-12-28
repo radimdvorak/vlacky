@@ -12,7 +12,7 @@
   "apk_sha256": "4ba08871fff828314383fad8574bdd60a91f8102a9b2ee60f704f201aeadad6e",
   "note": "new HEAD after the review fixes; the earlier B = 2a8a7ee5 was never measured on the A7 (superseded before any run)"
  },
- "device": "Galaxy Tab A7 R9TR30LB53J, SDK adb, -KeepInstalled -Device, lock free during the whole series (no WAIT line), contiguous start times 63 s apart (no foreign run in between)",
+ "device": "Galaxy Tab A7, SDK adb, -KeepInstalled -Device, lock free during the whole series (no WAIT line), contiguous start times 63 s apart (no foreign run in between)",
  "protocol": "1: fixed 1280x768, guard off, fresh fixture per window, 30 s, probes off; scenario stress_with_signals (24 cars, 6 lit junctions) and regular_with_signals; order A,A,B,B,B,B,A,A by view pairs (A/B/B/A per view), then regular overview A,B",
  "full_suite": {
   "commit": "eb29a332",
@@ -26,7 +26,7 @@
   "play_traffic": 1137,
   "play_roads": 692
  },
- "moto_g73": "not measured: only R9TR30LB53J was listed by the SDK adb devices (no adb connect run)",
+ "moto_g73": "not measured: only the Galaxy Tab A7 was listed by the SDK adb devices (no adb connect run)",
  "verdict_vs_40ms": {
   "stress cab": "P95 A 40.62 -> B 39.11 (both B windows under 40: 39.34, 38.88): limit met by 0.9 ms",
   "stress overview": "P95 A 38.87 -> B 37.26: met, margin 2.7 ms",

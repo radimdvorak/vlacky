@@ -522,7 +522,7 @@ class AgentMetricsTests(unittest.TestCase):
         claude_file = self._claude_fixture()
         quota = self.root / "quota.json"
         quota.write_text(json.dumps({
-            "used": 10, "limit": 100, "note": "a@b.cz", "token": "secret", "path": "C:\\Users\\drad",
+            "used": 10, "limit": 100, "note": "a@b.cz", "token": "secret", "path": "C:\\Users\\someone",
             "PRIVATE_KEY_NAME": 1, "remaining": "PRIVATE_STRING", "window": "PRIVATE_WINDOW",
             "resets_at": "2026-12-20T00:00:00Z", "captured_at": "PRIVATE_TIME",
             "windows": [{"window": "weekly", "used_percent": 12.5, "client": "codex", "PRIVATE_NESTED": "x"},

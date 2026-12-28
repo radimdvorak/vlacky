@@ -5,7 +5,7 @@
     "branch": "feature/planetarium-balloon @ 315695b4 (measurement APK built from this commit; content commit under test 118c9689)",
     "main": "aa2d4c5193d1982a60ff4ea0126fa6981f7d1372 (origin/main at brief time; origin/main has since moved to ebd32991)"
   },
-  "devices": ["Galaxy Tab A7 (SM-T500, serial R9TR30LB53J), Adreno 610, Compatibility renderer (shader path in app logic; device profile)"],
+  "devices": ["Galaxy Tab A7 (SM-T500), Adreno 610, Compatibility renderer (shader path in app logic; device profile)"],
   "method": "harness hitch_gameplay, fixture stress, realtime clock, 60 s measured per run, frame guard on (settled level 2 in every run), recorder threshold 40 ms. B scenes and the night baseline run WITH probes (probe overhead included, same for baseline); A runs use -HitchNoProbes (production frame cost). Benchmark installed with -KeepInstalled, never uninstalled, no pm clear. Pins: night 2026-01-15T21:00:00 phase night; day Sun 2026-06-21T10:00:00 phase day; eclipse run starts 2026-08-12T15:00:00 and jumps through the real atlas eclipse button; A regression pin 2026-06-21T16:30:00 (Sun alt about 17 deg, phase day) clear weather, vehicles moving (train distance identical 18442 units in all four cab runs). Six new harness scenarios added under experiments/view3d (commits eb02d85a, 315695b4), tuned on PC first. Stats below are whole 60 s windows (mean/p95/p99/max in ms, frames >= 40 ms).",
   "harness_switches_added": ["SkyExplorer scenarios balloon_night, balloon_flight, sun_day, solar_filter, solar_eclipse, balloon_return (experiments/view3d/comparison.gd, benchmark.gd, tablet_entry.gd, both experiment scripts)"],
   "tab_a7_new_scenes_branch": {
@@ -74,7 +74,7 @@
     "apk_sha256": "8a5cc29d9e32b68dcf199f4328fcb735f58d281f7c463e739c96c040f063655e",
     "provenance": "verified",
     "note": "One run per scenario, same APK. All 12 telescope JPG/PNG entries match the source files byte for byte. The benchmark remains installed. The launcher verified the installed APK hash before reusing it for the eclipse.",
-    "method": "Galaxy Tab A7 (SM-T500, R9TR30LB53J), Compatibility with shader sky, hitch_gameplay near, stress fixture, 60 s per run in real time, probes on, clear weather, shadows off, guard level 2 (896?538). Day pins: 2026-06-21T10:00:00 and 2026-08-12T15:00:00. Both windows include the Sun-selection frame and the first drawn HMI frame. The eclipse button and its clock/phase jump are now inside that window; round 4 ran the eclipse tap before measurement.",
+    "method": "Galaxy Tab A7 (SM-T500), Compatibility with shader sky, hitch_gameplay near, stress fixture, 60 s per run in real time, probes on, clear weather, shadows off, guard level 2 (896?538). Day pins: 2026-06-21T10:00:00 and 2026-08-12T15:00:00. Both windows include the Sun-selection frame and the first drawn HMI frame. The eclipse button and its clock/phase jump are now inside that window; round 4 ran the eclipse tap before measurement.",
     "apk_bytes": 142405148,
     "godot": "4.7.2.stable.official.ed1daf0bf",
     "solar_filter": {

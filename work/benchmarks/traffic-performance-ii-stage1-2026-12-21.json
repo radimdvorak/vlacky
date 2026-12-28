@@ -2,7 +2,7 @@
  "title": "Traffic performance II, stage 1: attribution of road traffic cost",
  "date": "2026-12-21",
  "revision": "perf/traffic-ii on ebd32991; instrument experiments/view3d/traffic_instrument.gd (subclass swapped in by the benchmark, scripts/ untouched)",
- "a7_run": "one run, Galaxy Tab A7 R9TR30LB53J, tl-style stress_with_signals cab, 1280x768, guard off, shadows on, LOD on, segments off,count,timed,off x 30 s, APK C.apk (instrument version before the per-class scope split; class scope split measured on PC only)",
+ "a7_run": "one run, Galaxy Tab A7, tl-style stress_with_signals cab, 1280x768, guard off, shadows on, LOD on, segments off,count,timed,off x 30 s, APK C.apk (instrument version before the per-class scope split; class scope split measured on PC only)",
  "pc_run": "RTX 4060 Laptop, 2000x1200 window and 3D viewport, stress_with_signals cab and overview, segments off,count,timed,timed,count,off x 30 s",
  "a7": {
   "label": "a7-cab",

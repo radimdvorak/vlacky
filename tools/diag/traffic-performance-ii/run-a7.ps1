@@ -11,7 +11,7 @@ Plan: JSON array of items
 Layout under -Root: <side>\tools\*.ps1 (the checkout of that side), apk\<side>.apk (walk probe, kind tl),
 apk\<side>-view3d.apk (kind hitch). Raw output stays under -Root (a %TEMP%\vlacky-traffic-ii-* directory).
 #>
-param([Parameter(Mandatory)][string]$Plan, [Parameter(Mandatory)][string]$Root, [string]$Device = 'R9TR30LB53J', [int]$WaitMinutes = 240)
+param([Parameter(Mandatory)][string]$Plan, [Parameter(Mandatory)][string]$Root, [Parameter(Mandatory)][string]$Device, [int]$WaitMinutes = 240)
 $ErrorActionPreference = 'Stop'
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $pkg = 'cz.vlacky.hra.benchmark'; $files = "/sdcard/Android/data/$pkg/files"
@@ -79,7 +79,7 @@ foreach ($item in $items) {
     $res = Get-Content "$dir\result.json" -Raw | ConvertFrom-Json
     $summary = ($res.segments | ForEach-Object { '{0}{1} mean {2:n1} p95 {3:n1} max {4:n0} d{5:n0}' -f $_.view, $(if ($_.probes) {'*'} else {''}), $_.mean_ms, $_.p95_ms, $_.max_ms, $_.vehicle_distance }) -join ' | '
   }
-  [IO.File]::WriteAllText("$dir\identity.json", (@{run=$run;side=$side;apk=$apk;installed_apk_sha256=$inst;expected_apk_sha256=$exp;match=($inst -eq $exp);started=$t.ToString('s');finished=(Get-Date).ToString('s')} | ConvertTo-Json))
+  [IO.File]::WriteAllText("$dir\identity.json", (@{run=$run;side=$side;apk=(Split-Path -Leaf $apk);installed_apk_sha256=$inst;expected_apk_sha256=$exp;match=($inst -eq $exp);started=$t.ToString('s');finished=(Get-Date).ToString('s')} | ConvertTo-Json))
   [IO.File]::WriteAllText("$dir\done.json", '{}')
   Write-Output "RUN OK $run apk=$($inst -eq $exp) $([int]((Get-Date)-$t).TotalSeconds)s $summary"
 }

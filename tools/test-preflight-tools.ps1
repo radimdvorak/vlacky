@@ -427,6 +427,15 @@ try {
     $conflictError = ''
     try { $null = & $preserve -Source $sourceDir -Destination $destination -RepositoryRoot $repoFixture } catch { $conflictError = $_.Exception.Message }
     Assert-E5 ($conflictError -match 'different results\.json') 'Preserving changed results over an existing work/ copy must refuse a silent overwrite.'
+    $privateDir = Join-Path $tempRoot 'run-private'
+    New-Item -ItemType Directory -Path $privateDir -Force | Out-Null
+    $privateText = '{"serial":  "ABC123","device":"ABC123","apk":"C:\\Users\\someone\\AppData\\A.apk","log":"D:/Users/some one/x.log","note":"Users"}'
+    [IO.File]::WriteAllText((Join-Path $privateDir 'identity.json'), $privateText, [Text.UTF8Encoding]::new($false))
+    $privateDestination = Join-Path $repoFixture 'work\e5-private'
+    foreach ($pass in 1..2) { $null = & $preserve -Source $privateDir -Destination $privateDestination -RepositoryRoot $repoFixture }
+    $preserved = [IO.File]::ReadAllText((Join-Path $privateDestination 'identity.json'))
+    Assert-E5 ($preserved -ceq '{"serial":  "redacted","device":"redacted","apk":"%USERPROFILE%\\AppData\\A.apk","log":"%USERPROFILE%/x.log","note":"Users"}') "Preserved JSON must not contain user paths or device serials: $preserved"
+    Assert-E5 ([IO.File]::ReadAllText((Join-Path $privateDir 'identity.json')) -ceq $privateText) 'Preserve helper must not change the source.'
     $outsideError = ''
     try { $null = & $preserve -Source $sourceDir -Destination (Join-Path $tempRoot 'outside') -RepositoryRoot $repoFixture } catch { $outsideError = $_.Exception.Message }
     Assert-E5 ($outsideError -match 'versioned folder under') 'Preserve helper must refuse a destination outside work/.'

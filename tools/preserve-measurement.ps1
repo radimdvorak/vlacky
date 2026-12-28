@@ -1,5 +1,7 @@
 ﻿# Preserve measurement result JSON/provenance into versioned work/ evidence, or mark a temp
 # run folder explicitly disposable. This helper never deletes anything.
+# The repository is public: paths into a user profile and device serials ("serial" fields) are
+# replaced in the copy, a file without them is copied byte by byte. The source is never changed.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Source,
@@ -9,6 +11,18 @@ param(
     [string]$Note = ''
 )
 $ErrorActionPreference = 'Stop'
+
+# The text without private values, or $null when there is nothing to replace.
+function Get-RedactedText([string]$Path) {
+    $text = [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8)
+    $clean = $text -replace '(?i)[a-z]:(\\{1,2}|/)Users(\\{1,2}|/)[^\\/"]+', '%USERPROFILE%'
+    foreach ($match in [regex]::Matches($text, '(?i)"serial"\s*:\s*"([^"]+)"')) {
+        $clean = $clean.Replace('"' + $match.Groups[1].Value + '"', '"redacted"')
+    }
+    if ($clean -cne $text) { return $clean }
+    return $null
+}
+
 if (-not (Test-Path -LiteralPath $Source -PathType Container)) { throw "Source directory not found: $Source" }
 $sourceFull = (Resolve-Path -LiteralPath $Source).Path.TrimEnd('\', '/')
 if (-not $Destination -and -not $MarkDisposable) {
@@ -29,14 +43,16 @@ if ($Destination) {
     $identical = 0
     foreach ($file in $files) {
         $target = Join-Path $destinationFull $file.Name
+        $clean = Get-RedactedText $file.FullName
         if (Test-Path -LiteralPath $target -PathType Leaf) {
-            $sourceHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
-            $targetHash = (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash
-            if ($sourceHash -ne $targetHash) { throw "Destination already has a different $($file.Name): $target" }
+            $same = if ($null -ne $clean) { [IO.File]::ReadAllText($target, [Text.Encoding]::UTF8) -ceq $clean }
+                else { (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash }
+            if (-not $same) { throw "Destination already has a different $($file.Name): $target" }
             $identical++
             continue
         }
-        Copy-Item -LiteralPath $file.FullName -Destination $target
+        if ($null -ne $clean) { [IO.File]::WriteAllText($target, $clean, [Text.UTF8Encoding]::new($false)) }
+        else { Copy-Item -LiteralPath $file.FullName -Destination $target }
         $copied++
     }
     Write-Output ("Preserved {0} JSON file(s) ({1} already identical) from {2} to {3}" -f $copied, $identical, $sourceFull, $destinationFull)

@@ -3,7 +3,7 @@
     "date":  "2026-12-27",
     "limit_ms":  40,
     "device":  {
-                   "serial":  "R9TR30LB53J",
+                   "serial":  "redacted",
                    "label":  "Galaxy Tab A7 (SM-T500)"
                },
     "provenance":  {
@@ -26,7 +26,7 @@
     "battery":  [
                     {
                         "label":  "a7-before-run1",
-                        "device":  "R9TR30LB53J",
+                        "device":  "redacted",
                         "at":  "2026-12-27T17:17:20.6799325Z",
                         "level_percent":  21,
                         "status_code":  2,
@@ -38,7 +38,7 @@
                     },
                     {
                         "label":  "a7-after-run1",
-                        "device":  "R9TR30LB53J",
+                        "device":  "redacted",
                         "at":  "2026-12-27T17:21:10.2932776Z",
                         "level_percent":  21,
                         "status_code":  2,
@@ -50,7 +50,7 @@
                     },
                     {
                         "label":  "a7-before-run2",
-                        "device":  "R9TR30LB53J",
+                        "device":  "redacted",
                         "at":  "2026-12-27T17:21:10.7090438Z",
                         "level_percent":  21,
                         "status_code":  2,
@@ -62,7 +62,7 @@
                     },
                     {
                         "label":  "a7-after-run2",
-                        "device":  "R9TR30LB53J",
+                        "device":  "redacted",
                         "at":  "2026-12-27T17:25:29.7781760Z",
                         "level_percent":  20,
                         "status_code":  2,

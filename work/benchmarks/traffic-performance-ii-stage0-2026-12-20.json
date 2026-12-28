@@ -1,7 +1,7 @@
 {
  "title": "Traffic performance II, stage 0: A (474de118) vs B (ebd32991) on Galaxy Tab A7",
  "date": "2026-12-20/21",
- "device": "Galaxy Tab A7 SM-T500 R9TR30LB53J, Adreno 610, USB powered, battery 26.5-28.0 C during the series",
+ "device": "Galaxy Tab A7 SM-T500, Adreno 610, USB powered, battery 26.5-28.0 C during the series",
  "arms": {
   "A": {
    "commit": "474de118",
@@ -16,7 +16,7 @@
    "view3d_apk_sha256": "ade35c583a2b12a87a1e6eb2954d9300a91bcf881310076a390805188be369f1"
   }
  },
- "harness": "tools/diag/traffic-lights-a7 @ 788d9262 (cand-harness.patch) for protocol 1; applies cleanly to both arms, no adaptation (it only adds experiments/view3d/tl_*.gd and repoints walk_benchmark.tscn). Built from a local commit on top of each arm (SourceCommit above). Each arm launched with its own tools/performance_android.ps1 / experiment-3d-android.ps1 (-KeepInstalled -Device R9TR30LB53J -Apk). Protocol 2 uses the current hitch_gameplay path (stress fixture) of each arm.",
+ "harness": "tools/diag/traffic-lights-a7 @ 788d9262 (cand-harness.patch) for protocol 1; applies cleanly to both arms, no adaptation (it only adds experiments/view3d/tl_*.gd and repoints walk_benchmark.tscn). Built from a local commit on top of each arm (SourceCommit above). Each arm launched with its own tools/performance_android.ps1 / experiment-3d-android.ps1 (-KeepInstalled -Device <id> -Apk). Protocol 2 uses the current hitch_gameplay path (stress fixture) of each arm.",
  "protocol1": "tl_a7_bench stress_with_signals (24 cars, 6 lit junctions, zebras, 12 walkers, 5 trains), 1280x768 3D viewport, frame guard off, shadows on, model LOD on, probes off, fresh process/fixture per 30 s window, order A,B,B,A pairs (cab+overview per side).",
  "protocol2": "experiment-3d-android hitch_gameplay stress cab (32 cars, 5 trains, NO traffic lights, 12 walkers), -HitchNoProbes, frame guard ON (settles at level 2, 1120x672), -SkyBenchDatetime 2026-06-21T16:30:00 -SkyBenchWeather clear, 60 s whole window (includes the guard transient), order A,B,B,A.",
  "runs": [
