@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+- Auto, autobus i náklaďák se při volné jízdě mimo silnici pomalu zašpiní od bláta, v zimě od rozbředlého sněhu. Bláto se ukládá s vozidlem.
+- Zastav se špinavým vozidlem pod střechou čerpací stanice: zahalí ho pěna s bublinkami a za chvilku se leskne čistotou. Ve 3D se na mytí podíváš rovnou z kabiny.
+- Čerpací stanice má ve 3D vyšší střechu, takže pod ni zajede i autobus a náklaďák, a sloupky už autům nestojí v cestě.
+
 ## [0.55.0] – 2026-12-28
 
 Svez autem postavičku, která na tebe u silnice zamává. Cestu k cíli ti ve 3D ukáže velká žlutá šipka.

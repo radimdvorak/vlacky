@@ -1407,11 +1407,6 @@ func _free_drive_bridge_camera_checks() -> void:
 	await process_frame
 	_check(screen.visible and screen.size.is_equal_approx(root.get_visible_rect().size) and screen.mouse_filter == Control.MOUSE_FILTER_IGNORE, "In the cab foam covers the windscreen and no touch")
 	_check(screen.get_parent() == view._layer and view._layer.layer < view._controls.layer, "Below the driving controls")
-	view.set_mode(ViewMode.MAP)
-	await process_frame
-	_check(not screen.visible, "The map has no windscreen")
-	view.set_mode(ViewMode.CAB, car.get_instance_id())
-	await _settle()
 	car.foam = 0.0
 	await process_frame
 	_check(not screen.visible, "And it goes with the foam")
@@ -1423,6 +1418,16 @@ func _free_drive_bridge_camera_checks() -> void:
 	await _settle()
 	_check(car.road == 0 and view.view._ground_plate == plate and ring.mesh == mesh and ring.custom_aabb.end.x < far.x,
 		"The horizon contracts at home without rebuilding the mesh or extending the scenery plate")
+	# Last, because leaving 3D ends the drive and builds the view anew.
+	_check(_world.request_free_drive_start(car.get_instance_id()), "Windscreen fixture: driving again")
+	_world.set_chase_camera(false)
+	car.foam = 1.0
+	await process_frame
+	_check(screen.visible, "Foam on the windscreen before the map")
+	view.set_mode(ViewMode.MAP)
+	await process_frame
+	_check(not screen.visible, "The map has no windscreen")
+	car.foam = 0.0
 	_world.set_process(true)
 
 

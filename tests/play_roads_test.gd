@@ -18,7 +18,7 @@ func _run() -> void:
 		_junction_right_of_way, _junction_signs, _junction_queue_regressions, _junction_left_turns, _junction_snapshot_races, _junction_round3,
 		_junction_final, _junction_sign_editing, _junction_sign_review, _near_endpoint_gridlock, _traffic_lights,
 		_traffic_light_editing, _traffic_light_lifecycle, _traffic_light_overlay, _traffic_light_pedestrians, _traffic_light_review_fixes, _bridge_post_rail, _bridge_post_water_edits, _bridge_post_clearance, _bridge_post_room, _bridge_post_deck_signals, _bridge_post_pedestrian_frames, _free_fast_path_equivalence, _fast_path_stores_at_reach, _signal_aspect_lookup, _free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation,
-		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_sound, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
+		_connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _warehouse_play, _transship_play, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_passenger, _wash_sound, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates
 	]
 	if "--service-bays-only" in OS.get_cmdline_user_args(): scenarios = [_drive_bus_doors, _manual_bus_rides, _drive_truck, _manual_truck_cargo, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _manual_truck_guards]
 	if "--free-drive-only" in OS.get_cmdline_user_args(): scenarios = [_free_drive_stage1, _free_drive_throttle_and_inertia, _protected_drive_motion, _protected_drive_geometry, _protected_drive_history, _protected_drive_invalidation, _connected_bridges, _free_drive_raised_junctions, _connected_bridge_elevation, _connected_bridge_edits, _connected_underpass, _connected_crossings, _connected_rail_clearance, _connected_obstacle_details, _connected_gate_restart, _connected_parallel_track, _connected_shallow_crossing, _connected_adjacent_gates, _connected_ramp_entry, _connected_bridge_history, _connected_restore_strip, _drive_deck_reload, _drive_crossing_clearance, _drive_switch_opening, _flatbed, _drive_truck, _manual_truck_cargo, _drive_bus_motion, _drive_bus_doors, _manual_bus_rides, _manual_bus_destinations, _service_bay_edits, _free_drive_assist_checks, _driving_feel, _driving_feel_grounds, _driving_feel_signals, _driving_tracks, _driving_tracks_lifetime, _piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out, _driving_sounds, _field_sounds, _manual_truck_guards, _connected_rail_headroom, _connected_shallow_gate, _connected_merged_crossing, _connected_loop_gates]
@@ -32,7 +32,7 @@ func _run() -> void:
 	if "--signs-only" in OS.get_cmdline_user_args(): scenarios = [_junction_signs, _junction_sign_editing, _junction_sign_review]
 	if "--left-turns-only" in OS.get_cmdline_user_args(): scenarios = [_junction_left_turns, _junction_snapshot_races, _junction_round3, _junction_final]
 	if "--piles-only" in OS.get_cmdline_user_args(): scenarios = [_piles_places, _piles_hits, _piles_lifetime, _piles_sounds, _field_sounds]
-	if "--wash-only" in OS.get_cmdline_user_args(): scenarios = [_wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_sound]
+	if "--wash-only" in OS.get_cmdline_user_args(): scenarios = [_wash_dirt, _wash_foam, _wash_edits, _wash_camera, _wash_room, _wash_passenger, _wash_sound]
 	if "--lift-only" in OS.get_cmdline_user_args(): scenarios = [_lift_invitation, _lift_ride, _lift_out, _lift_release, _lift_way, _lift_ways_round, _lift_taken_goal, _lift_undo, _lift_saving, _lift_saving_out]
 	if "--tangent-only" in OS.get_cmdline_user_args(): scenarios = [_tangent_loop_junction_traffic]
 	await _run_scenarios(scenarios)
@@ -11491,6 +11491,39 @@ func _wash_room() -> void:
 			if here.x > 170.0: break
 		_check(hits == 0 and stood >= 8.0 and scene.station.to_local(scene.car.position).x > 150.0, "A driven %s gets in, stands and gets out (%d touches, stood %.1f s, ended at %v)" % [kind, hits, stood, scene.station.to_local(scene.car.position)])
 		_check(scene.car.mud < 0.02, "And leaves clean (%.2f)" % scene.car.mud)
+
+
+## A figure given a lift stays seated through a wash, and its way goes on; a switch to
+## another vehicle keeps the mud of both.
+func _wash_passenger() -> void:
+	var scene := await _lift_world()
+	var car = scene.car
+	var station := Main.FuelStation.new()
+	station.world = _world
+	_world.add_child(station)
+	_check(station.place_near(Vector2(400, 440)), "Wash fixture: a station by the road of the lift")
+	_world._features.append(station)
+	_world.invalidate_free_drive_obstacles()
+	_lift_board()
+	var lifts = _world._lifts
+	var figure = lifts.passenger
+	var goal = lifts.goal
+	car.mud = 1.0
+	_place_driven(_world._free_drive, station.to_global(Vector2(22, 0)), station.rotation)
+	for i in 100:
+		_lift_steps(0.1)
+		_wash_steps(0.1, car)
+	_check(car.mud == 0.0 and lifts.passenger == figure and lifts.goal == goal and figure.get_parent() != _world._cargo_layer, "The passenger sits through the wash and keeps its goal")
+	_place_driven(_world._free_drive, Vector2(900, 413), 0.0)
+	_lift_steps(0.5)
+	_check(_world.world_state.lift_way != null and lifts.passenger == figure, "And the arrow shows the way on")
+	var other := _spawn_road_car("bus", 1500.0, 1)
+	car.mud = 0.7
+	other.mud = 0.2
+	_world.request_free_drive_stop(false)
+	_check(_world.request_free_drive_start(other.get_instance_id()), "Wash fixture: another vehicle is driven")
+	_wash_steps(0.5, other)
+	_check(is_equal_approx(car.mud, 0.7) and is_equal_approx(other.mud, 0.2), "Parking and switching keep the mud of both")
 
 
 ## Quiet bubbles while the driven vehicle has foam on it, under Zvuky okolí.
