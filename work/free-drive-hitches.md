@@ -74,7 +74,7 @@ Run 3 has three more (50.0, 50.4, 54.8): sheets drawn on purpose.
 - The first braking also adds the 3D brake lamps of that vehicle (10 nodes, about 2 to 4 ms).
 - The code is old (the sheet is from 0.27.0) and applies to every 3D view, not only to Free Drive. Lights in the evening and snowy flatbeds are further pictures, so more of them come with the first evening and winter.
 
-## What would fix it (as proposed; 1 to 3 are now done, see below)
+## What would fix it (as proposed; 2 and 3 are done, 1 was tried and dropped, see below)
 
 | | Change | Expected effect on A7 | Risk | Worth it |
 |---|---|---|---|---|
@@ -84,15 +84,14 @@ Run 3 has three more (50.0, 50.4, 54.8): sheets drawn on purpose.
 | 4 | Prepare the open bus doors in advance, or one model per frame | About 35 ms less, once per bus colour, LOD and winter/other | Low; a little more memory | Optional |
 | 5 | Android's own work | none | – | No |
 
-With 1 to 3 the rest should stay mostly under 50 ms; a frame caused by Android will still come now and then.
+With 2 and 3 the rest should stay mostly under 50 ms (not measured on the tablet); a frame caused by Android will still come now and then.
 
-## Done: fixes 1 to 3 (branch `fix/first-draw-hitches`)
+## Done: fixes 2 and 3; fix 1 tried and dropped (branch `fix/first-draw-hitches`)
 
 | | What was done | Differs from the proposal |
 |---|---|---|
-| 1 | `road_car.gd` and `Car` in `train.gd` return from `_draw` while the map is hidden and are drawn by `redraw_after_cull` on return (`RoadCarArt.skip_culled_draws`, group `vehicle_culled_draws`) | – |
 | 2 | Each picture of a sheet is its own canvas item, on the vehicle sheet and on the cloud sheet, so adding one runs the drawing of that one only. The viewport still renders the whole page | The sheet is still cleared, so nothing depends on the old content of the texture |
-| 3 | `WorldView._warm_wish_cloud` draws one cloud with its dots under the preparation notice, too small to be seen, for a few frames; it takes no slot | – |
+| 3 | `WorldView._warm_wish_cloud` draws one cloud with its dots under the preparation notice, too small to be seen; it takes no slot, is drawn once per view and ends with the preparation, on the return to the map and with a replaced world | – |
 
 PC only (RTX 4060, Compatibility renderer, medians):
 
@@ -105,9 +104,9 @@ PC only (RTX 4060, Compatibility renderer, medians):
 
 - Pictures: 58 vehicle pictures (day, braking, lights, winter; two pages) and 48 clouds rendered with the old and the new sheets differ by **0/255**.
 - The first cloud, starting with an empty shader cache: without the advance cloud the first real one creates one new file, `shader_cache/SceneShaderGLES3/<hash>/<hash>.cache` (the 3D shader of the cloud sprite), and its frame takes 22.4 ms; with it, no new file and 8.4 ms. That this file is what the tablet reads is an inference.
-- The return from 3D to the map in the `stress` world (32 cars, 5 trains, 52 vehicle canvas items), first frame, old → new behaviour: plain 16.7 → 17.0 ms; evening began in 3D with the lit pictures already made 27.5 → 28.5 ms; **the same with the lit pictures not made yet 28.6 → 41.4 ms**, because about 30 new looks are drawn in the frame of the return instead of in 3D. That happens once per look.
-- `drive_sheets` switches the skip off, or the hidden map would ask for no picture.
 - Not measured on a device. Fix 4 (bus doors) was not done.
+
+**Fix 1, vehicles skipping their 2D drawing in 3D, was built (`83d4d2c8`) and removed again.** With fix 2 a new picture is already cheap, and the skip moved work into the frame that returns to the map. First frame of the return on the PC, `stress` world (32 cars, 5 trains), without → with the skip: plain 16.7 → 17.0 ms; evening began in 3D, lit pictures already made 27.5 → 28.5 ms; **the same, lit pictures not made yet 28.6 → 41.4 ms**. It also added a state to every vehicle. So the hidden map still draws vehicles in 3D and asks the sheet for new pictures.
 
 ## Not verified
 
