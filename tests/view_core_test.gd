@@ -224,6 +224,9 @@ func _run() -> void:
 	_group_begin("_service_bay_view_checks")
 	await _service_bay_view_checks()
 	_group_end()
+	_group_begin("_lift_view_checks")
+	await _lift_view_checks()
+	_group_end()
 	_group_begin("_driving_feel_view_checks")
 	await _driving_feel_view_checks()
 	_group_end()
@@ -2187,6 +2190,91 @@ func _driving_feel_vehicle(view: WorldView, drive, vehicles: Dictionary, kind: S
 	_check(not view.puffs.visible and meshes.call() == children + (2 if kind == "bus" else 0) and parts.call().size() == 1 and body.mesh == plain and body.transform == plain_transform,
 		"After the drive the plain vehicle is back and the puffs are gone (%s, %d of %d)" % [label, meshes.call(), children])
 	_check(model.transform.basis.y.is_equal_approx(Vector3.UP), "And it stands level (%s)" % label)
+
+
+## A lift in Free Drive: the circle and the arrow are live, prepared ahead, and never a
+## reason to build the scene again.
+func _lift_view_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	_world.set_process(false)
+	_world._traffic.set_process(false)
+	_world._helpers.set_process(false)
+	_world._roads.replace([PackedVector2Array([Vector2(100, 400), Vector2(2100, 400)])])
+	_world._roads.prepare_network()
+	var car := Main.RoadCar.new()
+	car.world = _world
+	car.road = 0
+	car.offset = 200.0
+	_world.add_child(car)
+	_world._cars.append(car)
+	_world._traffic.adopt_network()
+	var state := _world.world_state
+	var view := WorldView.new()
+	view.model_lod_enabled = true
+	root.add_child(view)
+	await view.rebuild(state)
+	var guide = view.lift_guide
+	_check(guide.circle.mesh != null and guide.arrow.mesh != null and guide.circle.visible and guide.arrow.visible and guide.arrow.scale.x < 0.001, "The arrow and the circle are drawn unseen during the preparation")
+	for i in 5: view.sync(0.02)
+	_check(not guide.circle.visible and not guide.arrow.visible, "And nothing is shown without a lift")
+	var builds := view.geometry_builds
+	var before := WorldView.signature(state.read_geometry(), state.read_crossings(), view.options)
+	_world.request_free_drive_start(car.get_instance_id())
+	for at_goal in [false, true]:
+		var circle := Main.WorldState.LiftCircle.new()
+		circle.position = Vector2(900, 400)
+		circle.road = 0
+		circle.road_offset = 800.0
+		circle.goal = at_goal
+		state.publish_lift_circle(circle)
+		view.sync(0.02)
+		_check(guide.circle.visible and guide.circle.mesh == Main.LiftArt.mesh(at_goal, WorldView.SCALE) and guide.circle.position.is_equal_approx(WorldView.point(Vector2(900, 400), guide.CIRCLE_HEIGHT)), "The circle lies on its road (goal %s)" % at_goal)
+	_check(not guide.arrow.visible, "A circle alone has no arrow")
+	var way := Main.WorldState.LiftWay.new()
+	way.distance = 600.0
+	state.lift_way = way
+	for i in 100: view.sync(0.02)
+	var nose := func() -> Vector3: return guide.arrow.transform.basis.x.normalized()
+	var place: Vector3 = guide.arrow.position - view.pose_frame(view.pose_for(car.get_instance_id())).origin
+	_check(guide.arrow.visible and nose.call().x > 0.85 and absf(nose.call().z) < 0.01 and place.x > 0.4 and place.y > 0.9, "The arrow floats ahead of the car and points along the road (%s at %s)" % [nose.call(), place])
+	way.heading = PI * 0.5
+	view.sync(0.02)
+	var little: Vector3 = nose.call()
+	for i in 100: view.sync(0.02)
+	_check(little.z > 0.0 and little.z < 0.3 and nose.call().z > 0.85, "It turns smoothly to a new way (%.2f, %.2f)" % [little.z, nose.call().z])
+	way.distance = 20.0
+	for i in 100: view.sync(0.02)
+	_check(nose.call().y < -0.8, "Near the goal it tips towards the circle (%.2f)" % nose.call().y)
+	way.distance = 600.0
+	view.set_cab_subject(car.get_instance_id())
+	for i in 100: view.sync(0.02)
+	var cab: Vector3 = guide.arrow.position - view.pose_frame(view.pose_for(car.get_instance_id())).origin
+	_check(cab.x > place.x + 1.0 and cab.y < place.y - 0.3 and guide.arrow.layers & view.camera.cull_mask != 0, "In the cab it floats lower and farther ahead (%s)" % cab)
+	view.set_cab_subject(0)
+	_world.simulation_paused = true
+	view.sync(0.02)
+	var held: Transform3D = guide.arrow.transform
+	for i in 10: view.sync(0.02)
+	_check(guide.arrow.transform == held, "The pause holds it")
+	_world.simulation_paused = false
+	for node in [guide.circle, guide.arrow]:
+		_check(node.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and node.mesh.get_surface_count() == 1 and node.mesh.surface_get_material(0).shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED, "One unlit surface without a shadow")
+	_check(WorldView.signature(state.read_geometry(), state.read_crossings(), view.options) == before and not view.needs_build(state) and view.geometry_builds == builds, "A lift stays out of the rebuild signature")
+	await view.rebuild(state)
+	for i in 30: view.sync(0.02)
+	_check(guide.circle.visible and guide.arrow.visible, "A rebuild for another reason keeps both")
+	state.lift_way = null
+	state.publish_lift_circle(null)
+	for i in 30: view.sync(0.02)
+	_check(not guide.circle.visible and not guide.arrow.visible, "Both go away after the ride")
+	state.lift_way = way
+	view.sync(0.02)
+	_world.request_free_drive_stop()
+	state.lift_way = null
+	view.sync(0.02)
+	_check(not guide.arrow.visible, "And at once with the end of the drive")
+	view.queue_free()
+	await process_frame
 
 
 func _service_bay_view_checks() -> void:

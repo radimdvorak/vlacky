@@ -78,8 +78,8 @@ static func mesh(goal: bool, scale: float) -> ArrayMesh:
 	return result
 
 
-## The chunky arrow. It carries its own light in its colours (a pale top, darker sides, a
-## dark foot), so it reads the same by day, at night and against snow, and casts nothing.
+## The chunky arrow. It carries its own light in its colours (pale faces, darker
+## sides), so it reads the same by day, at night and against snow, and casts nothing.
 static func arrow() -> ArrayMesh:
 	if _arrow != null: return _arrow
 	var outline: PackedVector2Array = Geometry2D.offset_polygon(Geometry2D.offset_polygon(PackedVector2Array(ARROW), -ARROW_ROUND, Geometry2D.JOIN_ROUND)[0], ARROW_ROUND, Geometry2D.JOIN_ROUND)[0]
@@ -87,18 +87,20 @@ static func arrow() -> ArrayMesh:
 	var half := ARROW_THICK * 0.5
 	var points := PackedVector3Array()
 	var colors := PackedColorArray()
-	for layer in [[outline, -half, ARROW_RIM], [outline, half, ARROW_EDGE], [top, half + ARROW_BEVEL, ARROW_TOP]]:
-		for index in Geometry2D.triangulate_polygon(layer[0]):
-			points.append(Vector3(layer[0][index].x, layer[1], layer[0][index].y))
-			colors.append(layer[2])
-	for wall in [[outline, -half, half, ARROW_RIM, ARROW_SIDE], [top, half, half + ARROW_BEVEL, ARROW_EDGE, ARROW_EDGE.lerp(ARROW_TOP, 0.5)]]:
-		var line: PackedVector2Array = wall[0]
-		for i in line.size():
-			var a := line[i]
-			var b := line[(i + 1) % line.size()]
-			for corner in [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]:
-				points.append(Vector3(corner[0].x, wall[1 + corner[1]], corner[0].y))
-				colors.append(wall[3 + corner[1]])
+	# The same above and below: tipped down to the circle it shows its lower side.
+	for side in [1.0, -1.0]:
+		for layer in [[outline, half, ARROW_EDGE], [top, half + ARROW_BEVEL, ARROW_TOP]]:
+			for index in Geometry2D.triangulate_polygon(layer[0]):
+				points.append(Vector3(layer[0][index].x, layer[1] * side, layer[0][index].y))
+				colors.append(layer[2])
+		for wall in [[outline, 0.0, half, ARROW_SIDE if side > 0.0 else ARROW_RIM, ARROW_SIDE], [top, half, half + ARROW_BEVEL, ARROW_EDGE, ARROW_EDGE.lerp(ARROW_TOP, 0.5)]]:
+			var line: PackedVector2Array = wall[0]
+			for i in line.size():
+				var a := line[i]
+				var b := line[(i + 1) % line.size()]
+				for corner in [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]:
+					points.append(Vector3(corner[0].x, wall[1 + corner[1]] * side, corner[0].y))
+					colors.append(wall[3 + corner[1]])
 	_arrow = _surface(points, colors)
 	var material := _material()
 	material.cull_mode = BaseMaterial3D.CULL_DISABLED

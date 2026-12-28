@@ -199,7 +199,8 @@ func _ask(item, circle: Circle, place: Node2D) -> void:
 	_patience = INVITE_SECONDS
 	_wave = 0.0
 	item.face(circle.position)
-	world._refresh_wishes()
+	# Its own bubble only: the pass over everybody runs in Main by itself soon after.
+	item.set_wish(_spec, maxf(1.0, 1.0 / world._wish_zoom))
 	_publish_circle(circle, false)
 
 
