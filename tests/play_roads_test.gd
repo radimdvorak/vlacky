@@ -9985,7 +9985,38 @@ func _whole_piles() -> Array:
 	return _world._drive_piles.piles.filter(func(pile): return pile.state == _world._drive_piles.WHOLE)
 
 
-## Where piles appear: only on open meadow, out of the picture, a few at a time.
+## Drives the pile search for `seconds` with the camera following the car, as on the map,
+## and reports how many distinct whole piles appeared and whether every one lies beside a
+## cell of `kind`, by the production `nearest_kind`.
+func _piles_beside(car: Node2D, season: String, kind: String, seconds: float) -> Dictionary:
+	var piles = _world._drive_piles
+	piles.step(0.0, season, _world.world_state.generation, car)
+	piles.clear()
+	piles.rng.seed = 7
+	var seen := {}
+	var beside := true
+	var checked := 0
+	for i in roundi(seconds * 4.0):
+		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+		_world._camera.force_update_scroll()
+		_pile_steps(car, 0.25, season)
+		var found := false
+		for pile in _whole_piles():
+			if seen.has(pile.at): continue
+			seen[pile.at] = true
+			checked += 1
+			found = true
+			var near: float = piles.nearest_kind(pile.at, kind)
+			beside = beside and near >= piles.NEAR_MIN and near <= piles.NEAR_MAX
+		# Clear each found pile away, so the spacing around one wood or field does not
+		# stop the search from being sampled again and again.
+		if found: piles.clear()
+	return {"count": seen.size(), "checked": checked, "beside": beside}
+
+
+## Where piles appear: only on open meadow, out of the picture, a few at a time. The general
+## rules are checked in winter, when snow needs neither wood nor field; leaves and hay get
+## their own beside-a-wood / beside-a-field checks below.
 func _piles_places() -> void:
 	var road := PackedVector2Array([Vector2(100, 400), Vector2(3900, 400)])
 	var car := await _assist_world([road])
@@ -10002,9 +10033,9 @@ func _piles_places() -> void:
 	_world._walkways.replace([PackedVector2Array([Vector2(1300, 900), Vector2(1900, 900)])])
 	_world._streams.lakes.append(PackedVector2Array([Vector2(1300, 1200), Vector2(1700, 1200), Vector2(1700, 1500), Vector2(1300, 1500)]))
 	_world._streams.replace([PackedVector2Array([Vector2(2000, 800), Vector2(2000, 1800)])])
-	for x in range(5, 12):
-		for y in range(30, 36): _world._landscape.cells[Vector2i(x, y)] = "field"
-		for y in range(15, 20): _world._landscape.cells[Vector2i(x, y)] = "forest"
+	for x in range(2, 15):
+		for y in range(27, 40): _world._landscape.cells[Vector2i(x, y)] = "field"
+		for y in range(12, 25): _world._landscape.cells[Vector2i(x, y)] = "forest"
 	var house: Node2D = preload("res://scripts/rail_feature.gd").new()
 	house.world = _world
 	house.kind = "farm"
@@ -10013,7 +10044,7 @@ func _piles_places() -> void:
 	_world._features.append(house)
 	_world._landscape.invalidate_clearance()
 	for spot in [["a road", Vector2(700, 400)], ["the edge of a road", Vector2(700, 450)], ["a level crossing", Vector2(1000, 400)], ["rails", Vector2(1000, 900)], ["beside rails", Vector2(1045, 900)],
-			["a footpath", Vector2(1500, 900)], ["a lake", Vector2(1500, 1350)], ["a shore", Vector2(1300, 1350)], ["a stream", Vector2(2000, 1200)], ["a field", Vector2(400, 1580)], ["the edge of a field", Vector2(215, 1580)], ["a forest", Vector2(400, 840)], ["a building", Vector2(2500, 900)]]:
+			["a footpath", Vector2(1500, 900)], ["a lake", Vector2(1500, 1350)], ["a shore", Vector2(1300, 1350)], ["a stream", Vector2(2000, 1200)], ["a field", Vector2(400, 1580)], ["the edge of a field", Vector2(60, 1608)], ["a forest", Vector2(400, 840)], ["a building", Vector2(2500, 900)]]:
 		_check(not piles.open_meadow(spot[1]), "No pile on %s" % spot[0])
 	_check(piles.open_meadow(Vector2(1500, 700)) and piles.open_meadow(Vector2(50000, -40000)), "Open meadow takes one, also far beyond the layout")
 	# A single cell of a field, reached only between the corners and the middle of the pile.
@@ -10039,7 +10070,7 @@ func _piles_places() -> void:
 		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
 		_world._camera.force_update_scroll()
 		in_reach = in_reach and _world._visible_world_rect().grow(-piles.NEAREST).has_point(car.position)
-		_pile_steps(car, 0.25)
+		_pile_steps(car, 0.25, "winter")
 		var there: int = piles.count
 		piles.recheck()
 		piles.step(0.0, piles.season, _world.world_state.generation, car)
@@ -10065,9 +10096,40 @@ func _piles_places() -> void:
 	var spring: float = piles.clock
 	_pile_steps(car, 1.0, "spring")
 	_check(piles.is_empty() and piles.clock == spring, "Nothing appears in spring, and nothing is counted")
-	for season in ["summer", "winter"]:
-		_pile_steps(car, 60.0, season)
-		_check(piles.count > 0, "Piles appear in %s" % season)
+	_pile_steps(car, 60.0, "winter")
+	_check(piles.count > 0, "Piles appear in winter")
+	# Leaves only beside the wood (x 96..720, y 576..1200), hay only beside the field
+	# (x 96..720, y 1296..1920): the car stands west of each, facing it, so it is in reach ahead.
+	_place_driven(_world._free_drive, Vector2(-350, 888), 0.0)
+	var leaves: Dictionary = _piles_beside(car, "autumn", "forest", 60.0)
+	_check(leaves.checked >= 8 and leaves.beside, "Every leaf pile lies beside a forest (%d checked)" % leaves.checked)
+	_place_driven(_world._free_drive, Vector2(-350, 1608), 0.0)
+	var hay: Dictionary = _piles_beside(car, "summer", "field", 60.0)
+	_check(hay.checked >= 8 and hay.beside, "Every hay pile lies beside a field (%d checked)" % hay.checked)
+	# Without that kind in the landscape none appears, even with the other kind in reach;
+	# winter needs neither. The erased cells are put back afterwards.
+	for erased in [["forest", "autumn", Vector2(-350, 1608)], ["field", "summer", Vector2(-350, 888)]]:
+		var kind: String = erased[0]
+		var taken: Array = []
+		for cell in _world._landscape.cells.keys():
+			if _world._landscape.cells[cell] == kind:
+				taken.append(cell)
+				_world._landscape.cells.erase(cell)
+		_world._landscape.invalidate_clearance()
+		_place_driven(_world._free_drive, erased[2], 0.0)
+		_pile_steps(car, 20.0, erased[1])
+		_check(piles.is_empty(), "No piles in %s without a %s in reach (%d erased)" % [erased[1], kind, taken.size()])
+		for cell in taken: _world._landscape.cells[cell] = kind
+		_world._landscape.invalidate_clearance()
+	for cell in _world._landscape.cells.keys():
+		if _world._landscape.cells[cell] in ["forest", "field"]: _world._landscape.cells.erase(cell)
+	_world._landscape.invalidate_clearance()
+	piles.clear()
+	_place_driven(_world._free_drive, Vector2(1500, 700), 0.0)
+	_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
+	_world._camera.force_update_scroll()
+	_pile_steps(car, 20.0, "winter")
+	_check(piles.count > 0, "Winter piles appear with no wood or field anywhere")
 	# On an endless meadow a pile left behind finds a new place within reach.
 	car.position = Vector2(60000, -50000)
 	_pile_steps(car, 60.0, "winter")

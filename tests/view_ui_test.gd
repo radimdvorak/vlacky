@@ -1376,6 +1376,8 @@ func _free_drive_bridge_camera_checks() -> void:
 	_check(_world.chase_camera and view.view.camera.position.distance_to(far) < 10 and view.view._flat_ground == flat,
 		"Chase retains the ground around the detached car")
 	# The piles to drive through appear out here too, never before the eyes of the child.
+	# Snow needs no wood out here, so this visibility check runs in winter; leaves beside
+	# a wood are checked in play_roads.
 	var piles = _world._drive_piles
 	var eye := view.view.camera
 	var hidden := true
@@ -1383,7 +1385,7 @@ func _free_drive_bridge_camera_checks() -> void:
 	piles.rng.seed = 3
 	for i in 3000:
 		var count: int = piles.count
-		piles.step(0.05, "autumn", _world.world_state.generation, car)
+		piles.step(0.05, "winter", _world.world_state.generation, car)
 		if piles.count == count: continue
 		for pile in piles.piles:
 			if pile.state == piles.NONE or pile.born != piles.clock: continue

@@ -7,6 +7,7 @@ extends "res://tools/driving_feel_capture.gd"
 ## the frames of one burst at 30 a second instead of the pictures.
 const PLACE := Vector2(800, 940)
 const FRAME := 1.0 / 60.0
+var _painted: Array = []
 
 
 func _run() -> void:
@@ -61,6 +62,7 @@ func _run() -> void:
 	var phase := _argument("--phase", "day")
 	for season in _argument("--seasons", "autumn,winter,summer").split(","):
 		_world._set_season(season)
+		_paint_beside(season)
 		_world._set_day_phase(phase)
 		await _view.rebuild(_world.world_state)
 		var label := "%s_%s_%s_" % [season, phase, kind]
@@ -71,6 +73,26 @@ func _run() -> void:
 	await Support.dispose_world(self, _world)
 	print("DRIVE_PILES_CAPTURE_DONE ", _out)
 	quit(0)
+
+
+## A real wood north of the first pile in autumn and a real field south of it in summer,
+## so the colours can be compared beside them in 3D and on the map; erased in winter.
+func _paint_beside(season: String) -> void:
+	# Assign a new cells dictionary, so the landscape redraws its chunks on the map too,
+	# not only the 3D rebuild that follows.
+	var cells: Dictionary = _world._landscape.cells.duplicate()
+	for cell in _painted: cells.erase(cell)
+	_painted.clear()
+	var kind := "forest" if season == "autumn" else "field" if season == "summer" else ""
+	if kind != "":
+		var rows := [15, 18] if kind == "forest" else [21, 26]
+		var last_x := 18 if kind == "forest" else 22
+		for cx in range(10, last_x + 1):
+			for cy in range(rows[0], rows[1] + 1):
+				var cell := Vector2i(cx, cy)
+				cells[cell] = kind
+				_painted.append(cell)
+	_world._landscape.cells = cells
 
 
 ## The same three piles each time, the first one straight ahead of the vehicle.

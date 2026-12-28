@@ -8,12 +8,16 @@ const PIECES := 84
 ## along the drive it goes (map units), `spread` how far to the sides.
 ## `size` is half the length of a piece, in map units.
 const LOOKS := {
+	# Autumn leaves as fallen from TreeLayout.foliage (c58d4d, d4a843, 8c8b45): golden and
+	# ochre on a darker brown heap, so they read against the autumn ground (c4b872).
 	"autumn": {"fall": 3.0, "lift": 58.0, "along": 125.0, "spread": 46.0, "size": Vector2(2.3, 3.5), "height": 0.64,
-		"body": Color("c8672a"), "foot": Color("a9521f"), "shade": Color(0.80, 0.70, 0.60),
-		"colors": [Color("dd7a2e"), Color("eda53a"), Color("cd4a2f"), Color("f3c650"), Color("bb6630"), Color("e39237")]},
+		"body": Color("9a7238"), "foot": Color("7c5a2a"), "shade": Color(0.80, 0.70, 0.60),
+		"colors": [Color("c58d4d"), Color("d4a843"), Color("e6c06a"), Color("b07f3e"), Color("8c8b45"), Color("d9b45f")]},
+	# Summer hay in the colours of the summer field ears: FieldCrops.LOOKS.summer
+	# (foot b5933f, side e2b952, tip f3d67c) and the 2D wheat (_palette b18c48 / f4dfa0).
 	"summer": {"fall": 2.6, "lift": 50.0, "along": 115.0, "spread": 42.0, "size": Vector2(3.6, 5.6), "height": 0.66,
-		"body": Color("e0bb58"), "foot": Color("c49a40"), "shade": Color(0.74, 0.80, 0.62),
-		"colors": [Color("ecca69"), Color("f6df92"), Color("dcb651"), Color("f0d47c")]},
+		"body": Color("e2b952"), "foot": Color("b5933f"), "shade": Color(0.74, 0.80, 0.62),
+		"colors": [Color("f3d67c"), Color("e2b952"), Color("f4dfa0"), Color("ecca69"), Color("b5933f")]},
 	"winter": {"fall": 1.9, "lift": 44.0, "along": 100.0, "spread": 44.0, "size": Vector2(1.5, 3.9), "height": 0.62,
 		"body": Color("ffffff"), "foot": Color("b9cfe8"), "shade": Color(0.76, 0.84, 0.94),
 		"colors": [Color("ffffff"), Color("f3f8fe"), Color("e4eef9")]},

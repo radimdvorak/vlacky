@@ -291,8 +291,13 @@ vehicle only (`driven`).
   the tracks. In a field without snow the ribbon is one bed on the ground below the stalks.
   `tools/drive_tracks_capture.gd` renders tracks, crops and the Zvuk panel.
 - *Piles:* `drive_piles.gd` (owned by `Main`, `WorldState.drive_piles`) keeps at most five piles
-  and scattered rests (leaves in autumn, snow in winter, hay in summer, none in spring). While
-  the child drives, it tries one random spot every 0.25 s: open meadow only (`open_meadow`), out of
+  and scattered rests (leaves in autumn beside a forest, snow in winter anywhere on open
+  meadow, hay in summer beside a field, none in spring). While the child drives, it tries every
+  0.25 s: in winter one random spot in reach, in autumn/summer up to 20 random points in reach
+  until one lands on a forest/field cell, then a walk cell by cell in a random cardinal direction
+  to the first meadow cell and a pile a little beyond its edge (`nearest_kind` keeps it 40–150
+  from the nearest such cell middle; no such cell in reach means no pile). Then the same checks
+  as before: open meadow only (`open_meadow`, at most once per try), out of
   the picture (`Main.out_of_sight`) or far away in 3D, where the pile grows in. `drive()` finds
   a hit and returns its force; `FreeDrive` only adds a little rock to the bounce, never touching
   path or speed. Transient like the tracks; an edit of obstacles rechecks the ground

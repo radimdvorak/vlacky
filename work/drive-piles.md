@@ -52,3 +52,41 @@ without piles: 67.5 and 124.5 ms without, 121.9 ms in the 8 s of the first autum
 the hit. Their cause was not looked for.
 
 Not measured: Moto G73, the cab, a bus or a truck, a dense (`stress`) world, summer.
+
+## Beside a wood or a field, in the colours of trees and crops (second round)
+
+- Leaves appear only within 40–150 map units of the middle of the nearest forest cell and
+  hay only likewise beside a field cell; snow in winter needs neither. A pile already lying
+  stays if its wood or field is erased later (`recheck()` still only asks `open_meadow`).
+- The search keeps one try per 0.25 s. In autumn/summer a try draws up to 20 random points
+  in reach with the old ahead-biased distribution until one falls on a cell of the wanted
+  kind, walks from it in a random cardinal direction cell by cell (at most 12 cells) to the
+  first meadow cell and sets the pile 24–44 beyond that cell's middle (plus up to 18 to the
+  side). Cheap checks come first (distance in reach, spacing, `nearest_kind` over only the
+  ~7×7 cells around the point, out of sight); `open_meadow` runs at most once per try. No
+  scan or copy of `cells`, no cache, no new state.
+- Autumn colours now follow `TreeLayout.foliage`: body `9a7238`, foot `7c5a2a`, leaves
+  `c58d4d`, `d4a843`, `e6c06a`, `b07f3e`, `8c8b45`, `d9b45f` (no saturated red or orange;
+  the dark heap reads against the autumn ground `c4b872`). Summer hay follows the field
+  ears: body `e2b952`, foot `b5933f`, straws `f3d67c`, `e2b952`, `f4dfa0`, `ecca69`,
+  `b5933f` (`FieldCrops.LOOKS.summer` and the 2D wheat palette, as plain constants).
+
+Search measured headless on generated worlds (seeds 731, 2026, 42; landscape, streams and
+lakes applied to a fresh world; a stationary car facing east with the camera centred on it
+as on the map, pile RNG seed 12345, 240 tries of 0.25 s = 60 s per run). Places per seed: a
+meadow cell 48 from a forest cell and one 48 from a field cell (closest to the origin), the
+meadow cell furthest from both kinds (387–432 from a forest cell, 410–953 from a field cell,
+still in reach), the centre clearing, and a point beyond the generated patch. One try is one
+`step(0.25)`; its time includes the pile loop of that step.
+
+| Season | First pile at the four in-patch places (12 runs) | After 60 s | One try, mean | One try, worst |
+|---|---|---|---|---|
+| autumn | 1.00–2.75 s | 5 of 5 in every run | 5.7 µs | 373 µs |
+| summer | 1.00–3.50 s | 5, except seed 2026 far place: 2 | 7.1 µs (15.3 µs there) | 241 µs |
+| winter | 1.25–4.00 s | 5 of 5 in every run | 3.7 µs | 95 µs |
+
+Beyond the patch, with no forest or field in reach: autumn and summer placed none in 60 s
+in any seed (14.4 µs mean per try, all 20 samples missing), winter placed 5 with a first
+pile at 1.25 s each time. Where a wood or a field is within reach a first pile lands well
+within about 10 s; the one slow run is a far place whose nearest field is 953 away, near the
+edge of the 1500 reach, and it still placed 2 piles in 60 s.
