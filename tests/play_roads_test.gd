@@ -9985,33 +9985,64 @@ func _whole_piles() -> Array:
 	return _world._drive_piles.piles.filter(func(pile): return pile.state == _world._drive_piles.WHOLE)
 
 
-## Drives the pile search for `seconds` with the camera following the car, as on the map,
-## and reports how many distinct whole piles appeared and whether every one lies beside a
-## cell of `kind`, by the production `nearest_kind`.
-func _piles_beside(car: Node2D, season: String, kind: String, seconds: float) -> Dictionary:
+## Distance from `point` to the middle of the nearest landscape cell of `kind`, measured
+## here in the test; INF when none lies within 100.
+func _nearest_kind_dist(point: Vector2, kind: String) -> float:
+	var cell_size: float = _world._landscape.CELL
+	var low := Vector2i(((point - Vector2.ONE * 100.0) / cell_size).floor())
+	var high := Vector2i(((point + Vector2.ONE * 100.0) / cell_size).floor())
+	var nearest := INF
+	for x in range(low.x, high.x + 1):
+		for y in range(low.y, high.y + 1):
+			var cell := Vector2i(x, y)
+			if _world._landscape.cells.get(cell) != kind: continue
+			var centre := (Vector2(cell) + Vector2.ONE * 0.5) * cell_size
+			nearest = minf(nearest, centre.distance_to(point))
+	return nearest
+
+
+## The shared placement rules for every season: free on open meadow (also clear of the
+## road and rails of this fixture), out of the picture, in reach, spaced from the other
+## piles alive now, and — with a `kind` — within 100 of that kind's nearest cell middle.
+func _pile_ok(pile, car: Node2D, kind := "") -> bool:
+	var piles = _world._drive_piles
+	var away: float = pile.at.distance_to(car.position)
+	var ok: bool = piles.open_meadow(pile.at) and (absf(pile.at.y - 400.0) > 26.0 + pile.radius or pile.at.x < 100.0 or pile.at.x > 3900.0) and (absf(pile.at.x - 1000.0) > 19.0 + pile.radius or pile.at.y < 100.0 or pile.at.y > 1900.0) \
+		and not _world._visible_world_rect().has_point(pile.at) and away >= piles.NEAREST and away <= piles.FARTHEST and pile.radius >= piles.RADIUS.x and pile.radius <= piles.RADIUS.y \
+		and _whole_piles().all(func(other): return other == pile or other.at.distance_to(pile.at) >= piles.APART)
+	if kind != "": ok = ok and _nearest_kind_dist(pile.at, kind) <= 100.0
+	return ok
+
+
+## Drives the pile search for `seconds` with the camera following the car, as on the map.
+## Piles stay alive together as they come (cleared only when full, as in the main loop);
+## reports how many distinct whole piles appeared, the most alive at once, their places,
+## and whether every one satisfied `_pile_ok` for `kind`.
+func _piles_beside(car: Node2D, season: String, kind: String, seconds: float, spots: Array = []) -> Dictionary:
 	var piles = _world._drive_piles
 	piles.step(0.0, season, _world.world_state.generation, car)
 	piles.clear()
 	piles.rng.seed = 7
 	var seen := {}
-	var beside := true
-	var checked := 0
+	var good := true
+	var most := 0
+	var spot := 0
 	for i in roundi(seconds * 4.0):
+		# With several spots around a wood or field, look from the next side every 15 s;
+		# piles already lying stay and keep their spacing rules.
+		if not spots.is_empty() and i > 0 and i % 60 == 0:
+			spot = (spot + 1) % spots.size()
+			_place_driven(_world._free_drive, spots[spot][0], spots[spot][1])
 		_world._camera.position = car.position - _world.get_viewport_rect().size * 0.5 / _world._camera.zoom
 		_world._camera.force_update_scroll()
 		_pile_steps(car, 0.25, season)
-		var found := false
+		most = maxi(most, piles.count)
 		for pile in _whole_piles():
 			if seen.has(pile.at): continue
 			seen[pile.at] = true
-			checked += 1
-			found = true
-			var near: float = piles.nearest_kind(pile.at, kind)
-			beside = beside and near >= piles.NEAR_MIN and near <= piles.NEAR_MAX
-		# Clear each found pile away, so the spacing around one wood or field does not
-		# stop the search from being sampled again and again.
-		if found: piles.clear()
-	return {"count": seen.size(), "checked": checked, "beside": beside}
+			good = good and _pile_ok(pile, car, kind)
+		if piles.count == piles.MOST: piles.clear()
+	return {"checked": seen.size(), "most": most, "good": good, "spots": seen.keys()}
 
 
 ## Where piles appear: only on open meadow, out of the picture, a few at a time. The general
@@ -10080,10 +10111,7 @@ func _piles_places() -> void:
 			if seen.has(pile.at): continue
 			if first < 0.0: first = piles.clock
 			seen[pile.at] = true
-			var away: float = pile.at.distance_to(car.position)
-			good = good and piles.open_meadow(pile.at) and (absf(pile.at.y - 400.0) > 26.0 + pile.radius or pile.at.x < 100.0 or pile.at.x > 3900.0) and (absf(pile.at.x - 1000.0) > 19.0 + pile.radius or pile.at.y < 100.0 or pile.at.y > 1900.0) \
-				and not _world._visible_world_rect().has_point(pile.at) and away >= piles.NEAREST and away <= piles.FARTHEST and pile.radius >= piles.RADIUS.x and pile.radius <= piles.RADIUS.y \
-				and _whole_piles().all(func(other): return other == pile or other.at.distance_to(pile.at) >= piles.APART)
+			good = good and _pile_ok(pile, car)
 		# Another place to look from, so that many of them are tried.
 		if piles.count == piles.MOST:
 			piles.clear()
@@ -10101,11 +10129,11 @@ func _piles_places() -> void:
 	# Leaves only beside the wood (x 96..720, y 576..1200), hay only beside the field
 	# (x 96..720, y 1296..1920): the car stands west of each, facing it, so it is in reach ahead.
 	_place_driven(_world._free_drive, Vector2(-350, 888), 0.0)
-	var leaves: Dictionary = _piles_beside(car, "autumn", "forest", 60.0)
-	_check(leaves.checked >= 8 and leaves.beside, "Every leaf pile lies beside a forest (%d checked)" % leaves.checked)
+	var leaves: Dictionary = _piles_beside(car, "autumn", "forest", 60.0, [[Vector2(-350, 888), 0.0], [Vector2(408, 120), PI * 0.5], [Vector2(1150, 888), PI], [Vector2(408, 1650), -PI * 0.5]])
+	_check(leaves.checked >= 8 and leaves.good and leaves.most >= 3 and leaves.most <= piles.MOST, "Every leaf pile lies beside a forest, by the shared rules (%d checked, %d at once)" % [leaves.checked, leaves.most])
 	_place_driven(_world._free_drive, Vector2(-350, 1608), 0.0)
-	var hay: Dictionary = _piles_beside(car, "summer", "field", 60.0)
-	_check(hay.checked >= 8 and hay.beside, "Every hay pile lies beside a field (%d checked)" % hay.checked)
+	var hay: Dictionary = _piles_beside(car, "summer", "field", 60.0, [[Vector2(-350, 1608), 0.0], [Vector2(408, 850), PI * 0.5], [Vector2(1150, 1608), PI], [Vector2(408, 2370), -PI * 0.5]])
+	_check(hay.checked >= 8 and hay.good and hay.most >= 3 and hay.most <= piles.MOST, "Every hay pile lies beside a field, by the shared rules (%d checked, %d at once)" % [hay.checked, hay.most])
 	# Without that kind in the landscape none appears, even with the other kind in reach;
 	# winter needs neither. The erased cells are put back afterwards.
 	for erased in [["forest", "autumn", Vector2(-350, 1608)], ["field", "summer", Vector2(-350, 888)]]:
@@ -10130,6 +10158,24 @@ func _piles_places() -> void:
 	_world._camera.force_update_scroll()
 	_pile_steps(car, 20.0, "winter")
 	_check(piles.count > 0, "Winter piles appear with no wood or field anywhere")
+	# A wood with a field cell at its east end (x 4944..4992), the car south of it facing
+	# north: an eastward walk must end at the field, not lay leaves on its far side. On
+	# the old walk they landed there, 120-140 from the wood's nearest cell.
+	for cx in range(100, 103): _world._landscape.cells[Vector2i(cx, 100)] = "forest"
+	_world._landscape.cells[Vector2i(103, 100)] = "field"
+	_world._landscape.invalidate_clearance()
+	_place_driven(_world._free_drive, Vector2(4872, 5600), -PI * 0.5)
+	var strip: Dictionary = _piles_beside(car, "autumn", "forest", 90.0)
+	_check(strip.checked >= 1 and strip.good and strip.spots.all(func(at): return absf(at.y - 4824.0) >= 24.0 or at.x <= 4992.0), "No leaves beyond the field cell at the wood's east end (%d checked)" % strip.checked)
+	# A single forest cell 245 ahead of the car: nearer than a pile may be (320), yet a
+	# pile appears north of it, seen with the camera zoomed in so that place is out of sight.
+	_world._landscape.cells[Vector2i(90, 170)] = "forest"
+	_world._landscape.invalidate_clearance()
+	_place_driven(_world._free_drive, Vector2(4344, 8453), -PI * 0.5)
+	_world._camera.zoom = Vector2.ONE * 2.0
+	var single: Dictionary = _piles_beside(car, "autumn", "forest", 120.0)
+	_world._camera.zoom = Vector2.ONE
+	_check(single.checked >= 1 and single.good, "A pile appears beside a lone forest cell 245 ahead (%d checked)" % single.checked)
 	# On an endless meadow a pile left behind finds a new place within reach.
 	car.position = Vector2(60000, -50000)
 	_pile_steps(car, 60.0, "winter")

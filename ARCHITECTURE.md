@@ -293,10 +293,13 @@ vehicle only (`driven`).
 - *Piles:* `drive_piles.gd` (owned by `Main`, `WorldState.drive_piles`) keeps at most five piles
   and scattered rests (leaves in autumn beside a forest, snow in winter anywhere on open
   meadow, hay in summer beside a field, none in spring). While the child drives, it tries every
-  0.25 s: in winter one random spot in reach, in autumn/summer up to 20 random points in reach
-  until one lands on a forest/field cell, then a walk cell by cell in a random cardinal direction
-  to the first meadow cell and a pile a little beyond its edge (`nearest_kind` keeps it 40–150
-  from the nearest such cell middle; no such cell in reach means no pile). Then the same checks
+  0.25 s: in winter one random spot in reach, in autumn/summer up to 20 random points (sampled
+  from 220, so a source cell nearer than the 320 minimum pile distance can still be found) until
+  one lands on a forest/field cell, then a walk in a random cardinal direction through cells of
+  that kind only to a meadow cell directly beside them and a pile a little beyond it — at most
+  about 94 from that cell's middle by construction, with `open_meadow` keeping it clear of the
+  wood or field itself; any other kind along the walk ends the sample, and no such cell in reach
+  means no pile. Then the same checks
   as before: open meadow only (`open_meadow`, at most once per try), out of
   the picture (`Main.out_of_sight`) or far away in 3D, where the pile grows in. `drive()` finds
   a hit and returns its force; `FreeDrive` only adds a little rock to the bounce, never touching

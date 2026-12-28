@@ -25,11 +25,10 @@ const GROW_SECONDS := 3.0
 ## the edge of the meadow.
 const APART := 260.0
 const CLEARANCE := 40.0
-## Leaves lie this far from the middle of the nearest forest cell, hay from a field cell.
-const NEAR_MIN := 40.0
-const NEAR_MAX := 150.0
-## Random points drawn in one try to find a wood or a field, cells walked to its edge
-## and how far beyond the edge cell's middle the pile is set.
+## Random points drawn in one try to find a wood or a field, cells of that kind walked
+## through to a meadow cell beside them, and how far beyond that cell's middle the pile
+## is set. Leaves and hay sample from NEAREST - 100, so a source cell nearer than the
+## pile may be can still be found; the finished pile keeps NEAREST..FARTHEST.
 const SAMPLES := 20
 const WALK := 12
 const BEYOND := Vector2(24.0, 44.0)
@@ -197,23 +196,6 @@ func open_meadow(point: Vector2, clearance := CLEARANCE) -> bool:
 	return world._landscape.decoration_clear(point, clearance)
 
 
-## Distance from `point` to the middle of the nearest landscape cell of `kind` (INF
-## when none lies within NEAR_MAX), looking only at the cells around it.
-func nearest_kind(point: Vector2, kind: String) -> float:
-	if world == null: return INF
-	var cell_size: float = world._landscape.CELL
-	var low := Vector2i(((point - Vector2.ONE * NEAR_MAX) / cell_size).floor())
-	var high := Vector2i(((point + Vector2.ONE * NEAR_MAX) / cell_size).floor())
-	var nearest := INF
-	for x in range(low.x, high.x + 1):
-		for y in range(low.y, high.y + 1):
-			var cell := Vector2i(x, y)
-			if world._landscape.cells.get(cell) != kind: continue
-			var centre := (Vector2(cell) + Vector2.ONE * 0.5) * cell_size
-			nearest = minf(nearest, centre.distance_to(point))
-	return nearest
-
-
 ## The landscape kind leaves and hay belong to this season, or none.
 func _wanted() -> String:
 	return "forest" if season == "autumn" else "field" if season == "summer" else ""
@@ -253,40 +235,37 @@ func _fill(vehicle: Node2D) -> void:
 		var away: float = point.distance_to(vehicle.position)
 		if away < NEAREST or away > FARTHEST: return
 		if piles.any(func(other): return other.state != NONE and other.at.distance_to(point) < APART): return
-		var kind := _wanted()
-		if kind != "":
-			var near: float = nearest_kind(point, kind)
-			if near < NEAR_MIN or near > NEAR_MAX: return
 		if world != null and not world.out_of_sight(point, RADIUS.y, UNSEEN): return
 		if open_meadow(point): place(point, rng.randf_range(RADIUS.x, RADIUS.y))
 		return # One try a time.
 
 
 ## One place to try. In winter a random point in reach, as before. Leaves and hay draw
-## random points in reach until one falls on a wood or a field, then walk from it in a
-## random cardinal direction to the first meadow cell and set the pile a little beyond
-## its edge; with no wood or field in reach no point is found.
+## random points until one falls on a wood or a field, walk from it in a random cardinal
+## direction through cells of that kind only, and set the pile a little beyond the first
+## meadow cell directly beside them: at most about 94 from that cell's middle, and
+## `open_meadow` keeps it clear of the wood or field itself. Any other kind along the
+## walk ends the sample; with no wood or field in reach no point is found.
 func _spot(vehicle: Node2D) -> Vector2:
 	var kind := _wanted()
 	var tries := SAMPLES if kind != "" and world != null else 1
+	var nearest := NEAREST - 100.0 if kind != "" else NEAREST
 	for try in tries:
 		var way: float = vehicle.rotation + (rng.randf_range(-AHEAD, AHEAD) if rng.randf() < AHEAD_SHARE else rng.randf() * TAU)
-		var point: Vector2 = vehicle.position + Vector2.from_angle(way) * rng.randf_range(NEAREST, FARTHEST)
+		var point: Vector2 = vehicle.position + Vector2.from_angle(way) * rng.randf_range(nearest, FARTHEST)
 		if kind == "" or world == null: return point
 		var cell_size: float = world._landscape.CELL
 		var cell := Vector2i((point / cell_size).floor())
 		if world._landscape.cells.get(cell) != kind: continue
 		var step: Vector2i = [Vector2i.RIGHT, Vector2i.LEFT, Vector2i.DOWN, Vector2i.UP][rng.randi() % 4]
 		var edge := cell
-		var found := false
 		for walk in WALK:
 			edge += step
-			if world._landscape.cells.get(edge, "meadow") == "meadow":
-				found = true
-				break
-		if not found: continue
-		var side := Vector2(step).orthogonal()
-		return (Vector2(edge) + Vector2.ONE * 0.5) * cell_size + Vector2(step) * rng.randf_range(BEYOND.x, BEYOND.y) + side * rng.randf_range(-18.0, 18.0)
+			var there: String = world._landscape.cells.get(edge, "meadow")
+			if there == "meadow":
+				var side := Vector2(step).orthogonal()
+				return (Vector2(edge) + Vector2.ONE * 0.5) * cell_size + Vector2(step) * rng.randf_range(BEYOND.x, BEYOND.y) + side * rng.randf_range(-18.0, 18.0)
+			if there != kind: break
 	return Vector2(INF, INF)
 
 

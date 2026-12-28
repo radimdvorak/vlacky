@@ -55,16 +55,21 @@ Not measured: Moto G73, the cab, a bus or a truck, a dense (`stress`) world, sum
 
 ## Beside a wood or a field, in the colours of trees and crops (second round)
 
-- Leaves appear only within 40–150 map units of the middle of the nearest forest cell and
-  hay only likewise beside a field cell; snow in winter needs neither. A pile already lying
-  stays if its wood or field is erased later (`recheck()` still only asks `open_meadow`).
+- Leaves lie directly beside a wood and hay directly beside a field: the pile is set a
+  little beyond a meadow cell next to a cell of that kind, at most about 94 map units from
+  that cell's middle by construction, and `open_meadow` (clearance 40) keeps it clear of
+  the wood or field itself. Snow in winter needs neither. A pile already lying stays if
+  its wood or field is erased later (`recheck()` still only asks `open_meadow`).
 - The search keeps one try per 0.25 s. In autumn/summer a try draws up to 20 random points
-  in reach with the old ahead-biased distribution until one falls on a cell of the wanted
-  kind, walks from it in a random cardinal direction cell by cell (at most 12 cells) to the
-  first meadow cell and sets the pile 24–44 beyond that cell's middle (plus up to 18 to the
-  side). Cheap checks come first (distance in reach, spacing, `nearest_kind` over only the
-  ~7×7 cells around the point, out of sight); `open_meadow` runs at most once per try. No
-  scan or copy of `cells`, no cache, no new state.
+  with the old ahead-biased distribution, sampled from 220 instead of 320 (a wood or field
+  cell nearer than the nearest allowed pile can still be found; the finished pile keeps
+  320–1500, checked in `_fill`), until one falls on a cell of the wanted kind. It then walks
+  from it in a random cardinal direction through cells of that kind only (at most 12 cells)
+  to a meadow cell directly beside them and sets the pile 24–44 beyond that cell's middle
+  (plus up to 18 to the side); any other kind along the walk ends the sample, so no pile
+  lands on the far side of a foreign strip. Cheap checks come first (distance in reach,
+  spacing, out of sight); `open_meadow` runs at most once per try. No scan or copy of
+  `cells`, no cache, no new state, and no nearest-cell distance check any more.
 - Autumn colours now follow `TreeLayout.foliage`: body `9a7238`, foot `7c5a2a`, leaves
   `c58d4d`, `d4a843`, `e6c06a`, `b07f3e`, `8c8b45`, `d9b45f` (no saturated red or orange;
   the dark heap reads against the autumn ground `c4b872`). Summer hay follows the field
@@ -81,12 +86,13 @@ still in reach), the centre clearing, and a point beyond the generated patch. On
 
 | Season | First pile at the four in-patch places (12 runs) | After 60 s | One try, mean | One try, worst |
 |---|---|---|---|---|
-| autumn | 1.00–2.75 s | 5 of 5 in every run | 5.7 µs | 373 µs |
-| summer | 1.00–3.50 s | 5, except seed 2026 far place: 2 | 7.1 µs (15.3 µs there) | 241 µs |
-| winter | 1.25–4.00 s | 5 of 5 in every run | 3.7 µs | 95 µs |
+| autumn | 1.00–2.75 s | 5 of 5 in every run | 5.3 µs | 355 µs |
+| summer | 1.25–11.00 s | 5, except seed 2026 far place: 2 | 6.1 µs (17.2 µs there) | 67 µs |
+| winter | 1.25–4.00 s | 5 of 5 in every run | 4.2 µs | 258 µs |
 
 Beyond the patch, with no forest or field in reach: autumn and summer placed none in 60 s
-in any seed (14.4 µs mean per try, all 20 samples missing), winter placed 5 with a first
-pile at 1.25 s each time. Where a wood or a field is within reach a first pile lands well
-within about 10 s; the one slow run is a far place whose nearest field is 953 away, near the
-edge of the 1500 reach, and it still placed 2 piles in 60 s.
+in any seed (about 15 µs mean per try, all 20 samples missing), winter placed 5 with a first
+pile at 1.25 s each time. Where a wood or a field is within reach a first pile usually lands
+within about 10 s; the slow runs are one summer run at a near-field place (11.00 s, still 5
+by 60 s) and a far place whose nearest field is 953 away, near the edge of the 1500 reach,
+which placed 2 piles in 60 s.
