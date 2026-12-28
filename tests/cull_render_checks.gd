@@ -18,6 +18,8 @@ const TrainScript := preload("res://scripts/train.gd")
 const TrainArt := preload("res://scripts/train_art.gd")
 const TrafficLights := preload("res://scripts/traffic_lights.gd")
 const TrafficLightArt := preload("res://scripts/traffic_light_art.gd")
+const RoadCarArt := preload("res://scripts/road_car_art.gd")
+const RoadKind := preload("res://scripts/road_kind.gd")
 const PerfFixes := preload("res://experiments/view3d/perf_fixes.gd")
 const Action := Main.Toolbar.Action
 
@@ -73,6 +75,8 @@ static func run(t, output := "") -> void:
 	await _boat(t)
 	await _crossing(t)
 	await _wait_indicator(t)
+	await _vehicle_sheet(t)
+	await _vehicles(t)
 	await _traffic_lights(t)
 	await _deterministic_replay(t)
 	await cleanup(t)
@@ -627,6 +631,153 @@ static func _wait_indicator(t) -> void:
 	t._world = await Support.fresh_world(t, world)
 	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
 	t._check(tree.get_nodes_in_group(TrainScript.CULLED_INDICATORS).is_empty(), "Replacing the world leaves no stale indicator in the cull group")
+
+
+## A new picture on the shared vehicle sheet runs the drawing of that one only, and
+## may be used only after it was drawn. Headless renders no frame, so the atlas is
+## told about it by hand.
+static func _vehicle_sheet(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var atlas: Node = world.get_meta("vehicle_atlas")
+	var canvas := Node2D.new()
+	world.add_child(canvas)
+	var color := Color("2e86ab")
+	# Pictures are asked for while drawing, as vehicles do.
+	var wanted: Array = [["car", false], ["bus", false], ["loco", false]]
+	var painted: Array = []
+	var drawn: Array = []
+	var before: Array = []
+	canvas.draw.connect(func():
+		painted.clear()
+		for key in wanted:
+			painted.append(atlas.paint(canvas, key[0], color, key[1]))
+		if atlas._pages.is_empty(): return
+		var art: Node2D = atlas._pages[0].art
+		# A picture added just now has not been drawn yet.
+		before.assign([art.rendered, atlas._pages[0].ready])
+		if art.get_child_count() > 3 and art.get_child(3).draw.get_connections().is_empty():
+			art.get_child(3).draw.connect(func(): drawn.append(3)))
+	canvas.queue_redraw()
+	await t.process_frame
+	atlas._finish_pages()
+	await t.process_frame
+	var page: Dictionary = atlas._pages[0]
+	var art: Node2D = page.art
+	t._check(art.get_child_count() == 3 and page.ready == 3 and painted == [true, true, true],
+		"Each vehicle picture is a canvas item of its own, usable once drawn")
+	art.draw.connect(func(): drawn.append(-1))
+	for i in art.get_child_count():
+		art.get_child(i).draw.connect(func(): drawn.append(i))
+	var slots: Dictionary = atlas._slots.duplicate(true)
+	wanted.append(["car", true])
+	canvas.queue_redraw()
+	await t.process_frame
+	t._check(drawn == [3] and art.rendered == 4, "Adding a picture to the vehicle sheet draws that picture only (%s)" % str(drawn))
+	t._check(before == [3, 3] and painted == [true, true, true, false] and page.ready == 3,
+		"A new vehicle picture is not used before the frame that drew it")
+	atlas._finish_pages()
+	await t.process_frame
+	t._check(page.ready == 4 and painted == [true, true, true, true]
+		and slots.keys().all(func(key): return atlas._slots[key] == slots[key]),
+		"The new picture is used after it was drawn and the earlier ones keep their places")
+	canvas.queue_free()
+
+
+## Road vehicles and train cars keep living in 3D without any 2D drawing and without
+## asking the sheet for a picture; the map shows their current state at once.
+static func _vehicles(t) -> void:
+	t._world = await Support.fresh_world(t, t._world)
+	t.root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var world = t._world
+	var track := Main.Track.new()
+	track.add_point(Vector2(200, 430))
+	track.add_point(Vector2(1150, 430))
+	track.finalize()
+	world._track_layer.add_child(track)
+	world._tracks.append(track)
+	world._network.refresh()
+	world._roads.replace([PackedVector2Array([Vector2(150, 600), Vector2(1150, 600)])])
+	world._traffic.set_process(false)
+	world._set_season("summer")
+	world._set_evening(false)
+	var cars: Array = []
+	for i in 3: cars.append(_add_car(world, ["car", "bus", RoadKind.TRUCK][i], 100.0 + 150.0 * i, Color("2e86ab")))
+	world._traffic.adopt_network()
+	world._select_tool(Action.TRAIN)
+	world._place_train(Vector2(500, 430))
+	var train = world._trains[0]
+	train.set_process(false)
+	var vehicles: Array = cars + train.cars
+	var atlas: Node = world.get_meta("vehicle_atlas")
+	for i in 2:
+		await t.process_frame
+		atlas._finish_pages()
+	await t.process_frame
+	t._check(atlas._slots.size() >= 5 and RoadCarArt.drawn >= vehicles.size(), "The map draws the vehicles and asks the sheet for their pictures")
+
+	await t._enter_prepared_3d(world._toolbar)
+	train.set_process(false)
+	var drawn: int = RoadCarArt.drawn
+	var skipped: int = RoadCarArt.skipped_draws
+	var pictures: int = atlas._slots.size()
+	atlas._waiting.clear()
+	world._set_season("winter")
+	world._set_evening(true)
+	cars[0].stopped = true
+	cars[0].color = Color("c2433d")
+	cars[2].free_drive = true
+	cars[2].free_braking = true
+	cars[2].steer_visual = 0.3
+	cars[1].signal_side = 1
+	cars[1].junction_held = true
+	train.cars[1].color = Color("8a5fb0")
+	cars.append(_add_car(world, "car", 700.0, Color("e0a030")))
+	vehicles.append(cars[3])
+	for vehicle in vehicles: vehicle.queue_redraw()
+	for car in cars: car.refresh_visual()
+	for i in 3: await t.process_frame
+	t._check(RoadCarArt.drawn == drawn and RoadCarArt.skipped_draws >= skipped + vehicles.size()
+		and atlas._slots.size() == pictures and atlas._waiting.is_empty(),
+		"In 3D a braking, lit or changed vehicle draws nothing on the map and asks for no picture")
+	t._check(vehicles.all(func(vehicle): return vehicle.is_in_group(RoadCarArt.CULLED_DRAWS)), "Skipped vehicles wait for the map, the one added in 3D too")
+
+	await t._leave_to_map(world._toolbar)
+	for i in 2: await t.process_frame
+	t._check(t.get_nodes_in_group(RoadCarArt.CULLED_DRAWS).is_empty() and RoadCarArt.drawn >= drawn + vehicles.size(),
+		"The map draws every skipped vehicle again")
+	var wanted: Array = [["car", cars[0].color, true, true], ["bus", cars[1].color, cars[1].braking(), true],
+		["car", cars[3].color, cars[3].braking(), true], ["wagon", train.cars[1].color, false, false]]
+	t._check(wanted.all(func(key): return atlas._slots.has(key)) and not atlas._slots.keys().any(func(key): return key[0] == RoadKind.TRUCK and key[2]),
+		"The returned vehicles show their current colour, brakes and lights, the steered one drawn directly")
+
+	await t._enter_prepared_3d(world._toolbar)
+	RoadCarArt.skip_culled_draws = false
+	drawn = RoadCarArt.drawn
+	for vehicle in vehicles: vehicle.queue_redraw()
+	for i in 3: await t.process_frame
+	t._check(RoadCarArt.drawn >= drawn + vehicles.size(), "With the switch off vehicles draw even while culled")
+	RoadCarArt.skip_culled_draws = true
+	await t._leave_to_map(world._toolbar)
+	world.simulation_paused = false
+	world._set_evening(false)
+	world._set_season("summer")
+
+
+static func _add_car(world, kind: String, offset: float, color: Color):
+	var car := Main.RoadCar.new()
+	car.kind = kind
+	car.world = world
+	car.road = 0
+	car.offset = offset
+	car.direction = 1
+	car.color = color
+	world.add_child(car)
+	world._cars.append(car)
+	car.stopped = false
+	car.set_process(false)
+	return car
 
 
 ## Signals keep cycling in 3D without painting their 2D overlay; every return to

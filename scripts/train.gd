@@ -739,6 +739,8 @@ func _draw_wait_indicator() -> void:
 class Car extends Node2D:
 	const Art := preload("res://scripts/train_art.gd")
 	const Atlas := preload("res://scripts/vehicle_atlas.gd")
+	## Holds the culling of the 2D drawing, shared with the road vehicles.
+	const Cull := preload("res://scripts/road_car_art.gd")
 	var is_loco := false
 	var color := Color.RED
 	var load_item: Node2D = null
@@ -764,7 +766,16 @@ class Car extends Node2D:
 		queue_redraw()
 		if sway_left <= 0.0: set_process(false)
 
+	func redraw_after_cull() -> void:
+		remove_from_group(Cull.CULLED_DRAWS)
+		queue_redraw()
+
 	func _draw() -> void:
+		if Cull.skip_culled_draws and get_viewport().canvas_cull_mask & visibility_layer == 0:
+			Cull.skipped_draws += 1
+			add_to_group(Cull.CULLED_DRAWS)
+			return
+		Cull.drawn += 1
 		if sway_left > 0.0: draw_set_transform(Vector2.ZERO, 0.05 * sin(sway_left * TAU * 1.1) * minf(1.0, sway_left))
 		var atlas := Atlas.find(self)
 		var cached: bool = atlas != null and atlas.paint(self, "loco" if is_loco else "wagon", color)

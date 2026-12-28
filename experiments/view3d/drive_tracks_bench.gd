@@ -29,6 +29,7 @@ const Ribbon := preload("res://scripts/view3d/drive_track_ribbon.gd")
 const DriveCrops := preload("res://scripts/view3d/drive_crops.gd")
 const Piles := preload("res://scripts/drive_piles.gd")
 const VehicleAtlas := preload("res://scripts/vehicle_atlas.gd")
+const RoadCarArt := preload("res://scripts/road_car_art.gd")
 const PileBatch := preload("res://scripts/view3d/drive_pile_batch.gd")
 const HITCH_PROFILES := ["drive_hitches", "drive_sheets"]
 const PILE_PROFILES := ["drive_piles", "drive_hitches", "drive_sheets"]
@@ -119,24 +120,17 @@ class PhaseMark extends Node:
 	func _process(_delta: float) -> void:
 		Phases.at.append([String(name), Time.get_ticks_usec()])
 
-class TimedSheet extends VehicleAtlas.Sheet:
+class TimedPicture extends VehicleAtlas.Picture:
 	func _draw() -> void:
-		# The same drawing as `super()`, with a clock read after each picture.
 		var from := Time.get_ticks_usec()
-		var last := from
-		for i in items.size():
-			var entry: Array = items[i]
-			draw_set_transform(Vector2(i % VehicleAtlas.COLUMNS, i / VehicleAtlas.COLUMNS) * VehicleAtlas.CELL + VehicleAtlas.CELL * 0.5)
-			if entry[0] == "car": VehicleAtlas.RoadArt.draw_car(self, entry[1], entry[2], entry[3], false)
-			elif entry[0] == "bus": VehicleAtlas.BusArt.draw_bus(self, entry[1], entry[2], entry[3])
-			elif entry[0] == VehicleAtlas.RoadKind.TRUCK: VehicleAtlas.RoadArt.draw_truck(self, entry[1], entry[4], entry[2], entry[3])
-			elif entry[0] == "loco": VehicleAtlas.TrainArt.locomotive(self, entry[1])
-			else: VehicleAtlas.TrainArt.wagon(self, entry[1])
-			var now := Time.get_ticks_usec()
-			Phases.pictures.append(now - last)
-			last = now
-		rendered = items.size()
-		Phases.sheet_us += last - from
+		super()
+		var spent := Time.get_ticks_usec() - from
+		Phases.pictures.append(spent)
+		Phases.sheet_us += spent
+
+class TimedSheet extends VehicleAtlas.Sheet:
+	func picture() -> VehicleAtlas.Picture:
+		return TimedPicture.new()
 
 class TimedAtlas extends VehicleAtlas:
 	func paint(canvas: CanvasItem, kind: String, color: Color, braking := false, lights := false, winter := false) -> bool:
@@ -244,6 +238,7 @@ func _measure_frames() -> void:
 
 
 func _run_sheets(results: Array) -> Dictionary:
+	RoadCarArt.skip_culled_draws = false  # Or the hidden map would ask for no picture at all.
 	_measure_frames()
 	await _scene("autumn")
 	await _case("discarded", "chase", "nopiles", START_SECONDS, 5.0)
@@ -530,7 +525,7 @@ func _case(scene: String, camera: String, variant: String, ahead: float, seconds
 		if update_from >= next_sheet:
 			next_sheet += _sheet_every * 1000000.0
 			var page: Dictionary = _world.get_meta("vehicle_atlas")._pages[0]
-			page.art.queue_redraw()
+			for picture in page.art.get_children(): picture.queue_redraw()
 			page.viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 		for part in Parts.spent: Parts.spent[part] = 0
 		var at := _car.position

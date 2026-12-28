@@ -135,7 +135,64 @@ func _run() -> void:
 	_group_begin("cull_render_checks.cleanup")
 	await cull_checks.cleanup(self)
 	_group_end()
+	_group_begin("_wish_cloud_checks")
+	await _wish_cloud_checks()
+	_group_end()
 	await _finish()
+
+
+## The first thought cloud of a view is drawn in advance under the preparation notice,
+## and a new cloud runs the drawing of that one only.
+func _wish_cloud_checks() -> void:
+	_world = await TestSupport.fresh_world(self, _world)
+	root.canvas_cull_mask = ViewMode.ALL_LAYERS
+	var warm: Array = []
+	_world._toolbar.activate(Main.Toolbar.Action.VIEW_3D)
+	for i in 600:
+		var controller = _world.view_mode
+		if controller != null and controller.view != null:
+			var holder = controller.view._wish_warm
+			if holder != null and warm.is_empty():
+				for sprite: Sprite3D in holder.get_children():
+					warm.append({"texture": sprite.texture, "region": sprite.region_enabled, "rect": sprite.region_rect,
+						"billboard": sprite.billboard, "filter": sprite.texture_filter, "size": sprite.pixel_size,
+						"range": sprite.visibility_range_end, "aabb": sprite.custom_aabb.size.x, "dots": sprite.get_meta("wish_dots", false)})
+			elif holder == null and _world.in_3d() and not controller.preparing: break
+		await process_frame
+	await _settle()
+	var view: WorldView = _world.view_mode.view
+	var drawn_in_advance: bool = warm.size() == 2 and warm.filter(func(entry): return entry.dots).size() == 1 \
+		and warm.all(func(entry): return entry.billboard == BaseMaterial3D.BILLBOARD_ENABLED and entry.filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS \
+			and entry.size < 0.00001 and entry.range == 0.0 and entry.aabb >= 1000.0) \
+		and view._wish_viewport != null and warm[0].texture == view._wish_viewport.get_texture() and warm[0].region \
+		and warm[1].texture == view._wish_dots_viewport.get_texture()
+	_check(drawn_in_advance, "Preparing 3D draws one cloud with its dots in advance, too small to be seen")
+	var bubbles := func(): return view.find_children("*", "Sprite3D", true, false).filter(func(node): return node.get_meta("wish_bubble", false))
+	_check(view._wish_warm == null and bubbles.call().is_empty() and view._wish_slots.is_empty()
+		and view._wish_sheet != null and view._wish_sheet.items.is_empty() and view._wish_sheet.get_child_count() == 0,
+		"The advance cloud leaves no sprite, no picture and no used slot behind")
+	_check(not view.needs_build(_world.world_state), "The advance cloud is not part of the 3D rebuild signature")
+	var first: int = view._wish_slot("house")
+	await process_frame
+	var drawn := []
+	for i in view._wish_sheet.get_child_count():
+		view._wish_sheet.get_child(i).draw.connect(func(): drawn.append(i))
+	var second: int = view._wish_slot("garden")
+	if view._wish_sheet.get_child_count() > 1: view._wish_sheet.get_child(1).draw.connect(func(): drawn.append(1))
+	await process_frame
+	_check(first == 0 and second == 1 and view._wish_sheet.get_child_count() == 2 and drawn == [1],
+		"Adding a cloud to the sheet draws that cloud only (%s)" % str(drawn))
+	await _leave_to_map(_world._toolbar)
+	# A real cloud that arrives before the advance one is gone takes its place.
+	var fresh := WorldView.new()
+	root.add_child(fresh)
+	fresh.rebuild(_world.world_state)
+	var waiting: bool = fresh._wish_warm != null
+	var slot: int = fresh._wish_slot("boat0")
+	_check(waiting and slot == 0 and fresh._wish_warm == null and fresh._wish_sheet.items == ["boat0"] and fresh._wish_sheet.get_child_count() == 1,
+		"A real cloud replaces the advance one that is still there")
+	fresh.queue_free()
+	await process_frame
 
 
 func _sync_cache_checks(view: ViewMode) -> void:

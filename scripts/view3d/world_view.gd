@@ -420,10 +420,14 @@ const WISH_ATLAS_H := 200
 const WISH_ATLAS_COLS := 8
 const WISH_ATLAS_ROWS := 6
 const WISH_ATLAS_SCALE := 2.0
+## Pictures under the notice of a new view that already draw a cloud, unseen.
+const WISH_WARM_FRAMES := 3
 var _wish_viewport: SubViewport
 var _wish_dots_viewport: SubViewport
 var _wish_sheet: WishSheet
 var _wish_slots: Dictionary = {}
+var _wish_warm: Node3D
+var _wish_warm_left := 0
 ## The bubble fades to this transparency while its figure walks (0.65 opacity).
 const WISH_WALK_TRANSPARENCY := 0.35
 var bounds := Rect2(Vector2.ZERO, Vector2(1280, 720))
@@ -963,6 +967,7 @@ func rebuild(state: State, cold := false) -> void:
 	sync()
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
+	_warm_wish_cloud()
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
 	var worked := 0.0
@@ -2242,6 +2247,7 @@ func sync(delta := 0.0) -> void:
 	_sync_puffs(driven, delta)
 	_sync_drive_tracks(driven)
 	if source.drive_piles != null: drive_piles.sync(source.drive_piles, season)
+	_step_wish_warm()
 	for id in models.keys():
 		if not live.has(id):
 			models[id].queue_free()
@@ -3027,7 +3033,10 @@ static func _rect_corners(rect: Rect2) -> PackedVector3Array:
 ## once into a shared atlas and anchored directly over the head crown in screen space.
 func _add_wish_bubble(model: Node3D, wish: String) -> void:
 	var slot := _wish_slot(wish)
-	if slot < 0: return
+	if slot >= 0: _add_wish_sprites(model, wish, slot)
+
+
+func _add_wish_sprites(model: Node3D, wish: String, slot: int) -> void:
 	var sprite := Sprite3D.new()
 	sprite.texture = _wish_viewport.get_texture()
 	sprite.region_enabled = true
@@ -3097,6 +3106,14 @@ func _wish_slot(wish: String) -> int:
 		wish = wish.left(wish.length() - 2) + "|n"
 	if _wish_slots.has(wish): return _wish_slots[wish]
 	if _wish_slots.size() >= WISH_ATLAS_COLS * WISH_ATLAS_ROWS: return -1
+	_end_wish_warm()  # Its picture lies where the next cloud goes.
+	var slot := _wish_slots.size()
+	_wish_slots[wish] = slot
+	_draw_wish_picture(wish)
+	return slot
+
+
+func _draw_wish_picture(wish: String) -> void:
 	if _wish_viewport == null:
 		_wish_viewport = SubViewport.new()
 		_wish_viewport.size = Vector2i(WISH_ATLAS_COLS * WISH_ATLAS_W, WISH_ATLAS_ROWS * WISH_ATLAS_H)
@@ -3107,28 +3124,64 @@ func _wish_slot(wish: String) -> int:
 		add_child(_wish_viewport)
 		_wish_sheet = WishSheet.new()
 		_wish_viewport.add_child(_wish_sheet)
-	var slot := _wish_slots.size()
-	_wish_slots[wish] = slot
-	_wish_sheet.items.append(wish)
-	_wish_sheet.queue_redraw()
+	_wish_sheet.add(wish)
 	_wish_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	return slot
 
 
+## The first cloud of a view used to wait for storage in the middle of the drive. One is
+## drawn under the preparation notice instead, too small to be seen and never culled, and
+## thrown away a few frames later. It takes no slot: a real cloud draws over its picture.
+func _warm_wish_cloud() -> void:
+	if _wish_warm != null or not _wish_slots.is_empty(): return
+	_draw_wish_picture("house|n")
+	_wish_warm = Node3D.new()
+	add_child(_wish_warm)
+	_add_wish_sprites(_wish_warm, "house|l", 0)  # Leaning: with the separate dots.
+	for sprite: Sprite3D in _wish_warm.get_children():
+		sprite.pixel_size = 0.000001
+		sprite.visibility_range_end = 0.0
+		sprite.custom_aabb = AABB(Vector3.ONE * -1000.0, Vector3.ONE * 2000.0)
+	_wish_warm_left = WISH_WARM_FRAMES
+
+
+func _step_wish_warm() -> void:
+	if _wish_warm == null: return
+	if _wish_warm_left > 0: _wish_warm_left -= 1
+	else: _end_wish_warm()
+
+
+func _end_wish_warm() -> void:
+	if _wish_warm == null: return
+	_wish_warm.free()
+	_wish_warm = null
+	_wish_sheet.remove_last()
+
+
+## One canvas item for each cloud, as on the vehicle sheet (see vehicle_atlas.gd).
 class WishSheet extends Node2D:
 	var items: Array[String] = []
 
+	func add(wish: String) -> void:
+		items.append(wish)
+		add_child(WishPicture.new())
+
+	func remove_last() -> void:
+		items.pop_back()
+		get_child(-1).free()
+
+
+class WishPicture extends Node2D:
 	func _draw() -> void:
-		for i in items.size():
-			var col := i % WISH_ATLAS_COLS
-			var row := i / WISH_ATLAS_COLS
-			# Anchor the bottom thought dot near the lower centre of the tile.
-			var origin := Vector2(col * WISH_ATLAS_W + WISH_ATLAS_W * 0.5, row * WISH_ATLAS_H + WISH_ATLAS_H - 12.0)
-			draw_set_transform(origin, 0.0, Vector2.ONE * WISH_ATLAS_SCALE)
-			var no_dots := items[i].ends_with("|n")
-			var spec: String = items[i].trim_suffix("|n") if no_dots else items[i]
-			WishArt.draw_bubble(self, spec, 1.0, not no_dots)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		var i := get_index()
+		var wish: String = (get_parent() as WishSheet).items[i]
+		var col := i % WISH_ATLAS_COLS
+		var row := i / WISH_ATLAS_COLS
+		# Anchor the bottom thought dot near the lower centre of the tile.
+		var origin := Vector2(col * WISH_ATLAS_W + WISH_ATLAS_W * 0.5, row * WISH_ATLAS_H + WISH_ATLAS_H - 12.0)
+		draw_set_transform(origin, 0.0, Vector2.ONE * WISH_ATLAS_SCALE)
+		var no_dots := wish.ends_with("|n")
+		var spec: String = wish.trim_suffix("|n") if no_dots else wish
+		WishArt.draw_bubble(self, spec, 1.0, not no_dots)
 
 
 class WishDots extends Node2D:
