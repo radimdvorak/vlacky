@@ -8,7 +8,7 @@ extends "res://tools/driving_assist_capture.gd"
 ## `--shadows=painted` or `fake` and `--shots=low,full` choose the pictures.
 const Fuel := preload("res://scripts/fuel_station.gd")
 const RailFeature := preload("res://scripts/rail_feature.gd")
-const SHOTS := "low,full,lod1,lod2,station,behind,wash,wash_long,shine,cab,chase,map"
+const SHOTS := "low,full,lod1,lod2,station,behind,wash,wash_long,shine,cab,glint_cab,glint,chase,map"
 const COLORS := {"car": Color("d66b4e"), "bus": Color("4f86c6"), "truck": Color("6f9e5b")}
 
 var _cars := {}
@@ -135,6 +135,18 @@ func _shoot_all(label: String, shots: PackedStringArray) -> void:
 		_view._snap = true
 		for i in 60: await process_frame
 		_view._snap = true
+		await _frames(3)
+		_save(label + shot + "_" + driven)
+	# The end of a wash: the glint on the windscreen, and behind the vehicle once it has left.
+	for shot in ["glint_cab", "glint"]:
+		if shot not in shots: continue
+		_world.set_chase_camera(shot == "glint")
+		_put(driven, _station.to_global(Vector2(22, -2) if shot == "glint_cab" else Vector2(150, -35)), _station.rotation, 0.0)
+		_world._free_drive.drive_speed = 0.0
+		_view._snap = true
+		await _frames(20)
+		_view._snap = true
+		_cars[driven].shine = 0.62
 		await _frames(3)
 		_save(label + shot + "_" + driven)
 	_world.request_free_drive_stop(false)

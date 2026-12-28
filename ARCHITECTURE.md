@@ -358,8 +358,8 @@ is the only writer of `RoadCar.mud` (0..1), `foam`, `shine` and `wash_clock`.
   `mud` is saved in the vehicle's record in the world and in history (no key when clean, so
   `WorldStore.VERSION` did not grow; an older game loads such a world and shows clean vehicles).
   Foam and glint are not saved. None of it makes an undo step.
-- *Wash:* any dirty vehicle standing under the roof (`FuelStation.covers`), also one that drove
-  there by itself. Moving on, dragging it or losing the station lets the foam fade; edits that end
+- *Wash:* any dirty vehicle with its middle under the roof (`FuelStation.roof_above`), also one that
+  drove there by itself; `CarParking` keeps that one at the pump until `washing()` ends. Moving on, dragging it, carrying or losing the station lets the foam fade; edits that end
   the drive, Undo and load call `clear()`.
 - *Station:* `fuel_station.gd` holds the roof, its two back posts and the heights for the 2D and
   3D picture and for `free_drive_obstacles.gd`. No post may stand in the way of the cars. The 2D
@@ -372,8 +372,9 @@ is the only writer of `RoadCar.mud` (0..1), `foam`, `shine` and `wash_clock`.
   colours and the 2D picture (mud is painted over the cached picture of the vehicle),
   `car_wash_2d.gd` the foam on the map. In 3D `view3d/vehicle_mud.gd` puts one shared overlay
   material per kind, step and season on the vehicle (LOD 0 and 1), `view3d/wash_foam.gd` draws foam,
-  bubbles and the glint for the two nearest washes in MultiMeshes warmed up at the end of a rebuild,
-  and `view3d/wash_windscreen.gd` the foam on the glass of the cab, under the HUD.
+  bubbles and the glint for two washes, the driven vehicle always among them, in MultiMeshes warmed up at the end of a rebuild,
+  and `view3d/wash_windscreen.gd` the foam and a small glint on the glass of the cab, under the HUD.
+  A glint seen only there comes once more over the vehicle when the view returns behind it.
 - *Sound:* a bubbling loop of `free_drive_audio.gd` on the `Ambient` bus, only for the driven vehicle.
 
 `tools/wash_capture.gd` renders all of it in the complete game;

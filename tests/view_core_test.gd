@@ -1895,9 +1895,15 @@ func _car_wash_view_checks() -> void:
 		view.vehicle_mud.sync(model, state.read_vehicles().filter(func(pose): return pose.id == bus.get_instance_id())[0], true)
 		_check(model.get_child(0).material_overlay != worn, "Winter turns mud into slush")
 		_world._set_season("summer")
-		# Three washes, two slots; the third simply has no foam.
+		# Three washes, two slots; the third simply has no foam, unless the child drives it.
 		for car in _world._cars: car.foam = 0.8
 		view.sync(1.0 / 60.0)
+		var third = _world._cars[2]
+		_check(foam.suds.all(func(one): return one.id != third.get_instance_id()), "The third wash waits outside")
+		third.free_drive = true
+		view.sync(1.0 / 60.0)
+		_check(foam.suds.filter(func(one): return one.id == third.get_instance_id() and one.kind == third.kind and one.clumps.visible).size() == 1, "The driven vehicle always gets its foam")
+		third.free_drive = false
 		_check(foam.suds.filter(func(one): return one.id != 0 and one.clumps.visible and one.bubbles.visible).size() == 2, "Two vehicles foam at once (LOD %s)" % baked)
 		_check(not foam.suds[0].stars.visible, "The glint waits")
 		var washed: int = foam.suds[0].id

@@ -1,12 +1,15 @@
 extends Control
 ## Foam on the windscreen while the vehicle is washed and seen from its cab: thick at the
-## edges, clear in the middle, a few bubbles. Lies over the 3D picture and under every
+## edges, clear in the middle, a few bubbles; at the end a small glint. Lies over the 3D picture and under every
 ## control; hidden, and free, at any other time.
 const Art := preload("res://scripts/wash_art.gd")
 const CLUMPS := 96
 const BUBBLES := 9
+## The stars of the glint, as shares of the screen: away from the controls.
+const STARS := [Vector2(0.30, 0.34), Vector2(0.72, 0.42), Vector2(0.44, 0.60)]
 
 var _foam := 0.0
+var _shine := 0.0
 var _clock := 0.0
 
 
@@ -19,19 +22,24 @@ func _init() -> void:
 ## `pose` is the vehicle whose cab is looked from, or null; `phase` the part of the day.
 func sync(pose, phase := "day") -> void:
 	var foam: float = pose.foam if pose != null else 0.0
-	if foam <= 0.0:
+	var shine: float = pose.shine if pose != null else 0.0
+	if foam <= 0.0 and shine <= 0.0:
 		if visible: hide()
 		return
 	show()
 	self_modulate = Art.LIGHT.get(phase, Color.WHITE)
-	if foam == _foam and pose.wash_clock == _clock: return
+	if foam == _foam and shine == _shine and pose.wash_clock == _clock: return
 	_foam = foam
+	_shine = shine
 	_clock = pose.wash_clock
 	queue_redraw()
 
 
 func _draw() -> void:
 	var unit := minf(size.x, size.y)
+	if _shine > 0.0:
+		for i in STARS.size(): _stamp(Art.STAR, STARS[i] * size, unit * 0.06 * Art.star_size(i, _shine), Color.WHITE)
+	if _foam <= 0.0: return
 	for i in CLUMPS:
 		# Running down slowly, each at its own pace, and back in at the top.
 		var along := Art.spread(i, 2)

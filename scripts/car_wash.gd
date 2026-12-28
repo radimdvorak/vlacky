@@ -39,6 +39,9 @@ var world
 var washes: Array[Wash] = []
 var _driven: Node2D
 var _driven_at := Vector2.ZERO
+## The driven vehicle whose glint was only seen on its windscreen: it comes once more when
+## the view returns behind it.
+var _unseen: Node2D
 var _look := 0.0
 ## Where the dirty vehicles were at the last look.
 var _seen: Dictionary = {}
@@ -48,6 +51,11 @@ var _seen: Dictionary = {}
 func step(delta: float, driven: Node2D) -> void:
 	if delta <= 0.0: return
 	_soil(driven)
+	if _unseen != null:
+		if _unseen != driven or driven.mud_step() > 0: _unseen = null
+		elif world.chase_camera and world.in_3d():
+			driven.shine = 1.0
+			_unseen = null
 	var rain: bool = world._weather == "rain"
 	for car in world._cars:
 		if rain and car.mud > RAIN_LEAVES: _set_mud(car, maxf(RAIN_LEAVES, car.mud - delta / RAIN_SECONDS))
@@ -67,8 +75,18 @@ func step(delta: float, driven: Node2D) -> void:
 func station_over(car: Node2D, margin := 0.0) -> Node2D:
 	if car.support_road >= 0: return null
 	for feature in world._features:
-		if feature.kind == "fuel" and feature != world._feature_original and feature.covers(car.position, margin): return feature
+		if _roof_over(feature, car, margin): return feature
 	return null
+
+
+## A station that is being carried is nowhere until it is put down.
+func _roof_over(feature: Node2D, car: Node2D, margin := 0.0) -> bool:
+	return feature.kind == "fuel" and feature != world._feature_original and feature.roof_above(car.position, margin)
+
+
+## A vehicle that drives by itself waits for this before it leaves the pump. A wash always
+## ends within some ten seconds, or at once when it cannot go on.
+func washing(car: Node2D) -> bool: return _wash_of(car) != null
 
 
 func _soil(driven: Node2D) -> void:
@@ -122,7 +140,7 @@ func _step_wash(wash: Wash, delta: float) -> bool:
 		return false
 	var car := wash.car
 	car.wash_clock += delta
-	if wash.on and (car.position != wash.at or car == world._dragged_car or not is_instance_valid(wash.station) or wash.station not in world._features or not wash.station.covers(car.position)):
+	if wash.on and (car.position != wash.at or car == world._dragged_car or not is_instance_valid(wash.station) or wash.station not in world._features or not _roof_over(wash.station, car)):
 		wash.on = false
 		world._request_save()
 	if wash.on:
@@ -135,7 +153,9 @@ func _step_wash(wash: Wash, delta: float) -> bool:
 			world._request_save()
 	else: car.foam = maxf(0.0, car.foam - delta / FOAM_DOWN_SECONDS)
 	if wash.on or car.foam > 0.0: return true
-	if wash.clean: car.shine = 1.0
+	if wash.clean:
+		car.shine = 1.0
+		if car == _driven and world.in_3d() and not world.chase_camera: _unseen = car
 	return false
 
 
@@ -146,3 +166,4 @@ func clear() -> void:
 	washes.clear()
 	_seen.clear()
 	_driven = null
+	_unseen = null

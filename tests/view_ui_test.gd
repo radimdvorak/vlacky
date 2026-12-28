@@ -1418,6 +1418,7 @@ func _free_drive_bridge_camera_checks() -> void:
 	await _settle()
 	_check(car.road == 0 and view.view._ground_plate == plate and ring.mesh == mesh and ring.custom_aabb.end.x < far.x,
 		"The horizon contracts at home without rebuilding the mesh or extending the scenery plate")
+	await _wash_glint_checks(view, car)
 	# Last, because leaving 3D ends the drive and builds the view anew.
 	_check(_world.request_free_drive_start(car.get_instance_id()), "Windscreen fixture: driving again")
 	_world.set_chase_camera(false)
@@ -1429,6 +1430,84 @@ func _free_drive_bridge_camera_checks() -> void:
 	_check(not screen.visible, "The map has no windscreen")
 	car.foam = 0.0
 	_world.set_process(true)
+
+
+## The glint is small on the windscreen at the end of a wash and comes once more, over the
+## vehicle, when the view returns behind it.
+func _wash_glint_checks(view, car) -> void:
+	var station := Main.FuelStation.new()
+	station.world = _world
+	_world.add_child(station)
+	_check(station.place_near(Vector2(700, 440)), "Glint fixture: a station by the road")
+	_world._features.append(station)
+	await _settle()
+	var wash = _world._car_wash
+	var screen = view._windscreen
+	var step := func(count: int):
+		for i in count: wash.step(0.05, _world.free_drive_car())
+	var stars := func() -> int: return view.view.wash_foam.suds.filter(func(one): return one.id == car.get_instance_id() and one.stars.visible).size()
+	var begin := func(chosen_behind := false):
+		if not _world.is_free_drive_active(): _world.request_free_drive_start(car.get_instance_id())
+		_world.set_chase_camera(true)
+		car.mud = 0.3
+		car.position = station.to_global(Vector2(22, 0))
+		car.rotation = station.rotation
+		_world._sync_wash_camera()
+		if chosen_behind: _world.set_chase_camera(true)
+		var steps := 0
+		while car.shine == 0.0 and steps < 300:
+			step.call(1)
+			steps += 1
+	var leave := func():
+		car.position = station.to_global(Vector2(160, -35))
+		_world._sync_wash_camera()
+		step.call(1)
+	begin.call()
+	for i in 2: await process_frame
+	_check(car.shine > 0.0 and car.foam == 0.0 and not _world.chase_camera and screen.visible and stars.call() == 0, "Standing in the cab, the glint is on the windscreen")
+	step.call(40)
+	for i in 2: await process_frame
+	_check(car.shine == 0.0 and not screen.visible, "And ends there")
+	leave.call()
+	for i in 2: await process_frame
+	_check(_world.chase_camera and car.shine > 0.8 and stars.call() == 1 and not screen.visible, "Behind the vehicle again, it glints over it")
+	step.call(80)
+	_check(car.shine == 0.0 and wash._unseen == null, "Once")
+	begin.call(true)
+	for i in 2: await process_frame
+	_check(_world.chase_camera and stars.call() == 1, "Watched from behind, it glints at once")
+	step.call(40)
+	leave.call()
+	_check(car.shine == 0.0, "And not again after leaving")
+	begin.call()
+	step.call(40)
+	car.mud = 0.3
+	leave.call()
+	_check(car.shine == 0.0 and wash._unseen == null, "A vehicle dirty again has nothing to glint with")
+	begin.call()
+	step.call(40)
+	_world.request_free_drive_stop(false)
+	step.call(1)
+	_check(wash._unseen == null, "The end of the drive forgets the glint")
+	# Away while the foam still fades: one glint, behind the vehicle.
+	begin.call()
+	step.call(40)
+	leave.call()
+	step.call(40)
+	car.mud = 0.3
+	car.position = station.to_global(Vector2(22, 0))
+	_world._sync_wash_camera()
+	while car.mud > 0.0: step.call(1)
+	leave.call()
+	_check(car.foam > 0.0 and car.shine == 0.0, "Leaving under the last foam does not glint yet")
+	step.call(37)
+	_check(car.shine > 0.0 and wash._unseen == null, "It glints once the foam is gone, seen from behind")
+	step.call(40)
+	car.mud = 0.0
+	_world.request_free_drive_stop(false)
+	_world._features.erase(station)
+	station.queue_free()
+	await _settle()
 
 
 func _palette_layer_checks() -> void:

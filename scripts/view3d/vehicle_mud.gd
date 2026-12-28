@@ -5,6 +5,7 @@ extends RefCounted
 const Art := preload("res://scripts/wash_art.gd")
 const RoadKind := preload("res://scripts/road_kind.gd")
 const SHADER := preload("res://scripts/view3d/mud.gdshader")
+## Made for the game, see assets/textures/README.md.
 const BLOTS := preload("res://assets/textures/mud.png")
 const STEPS := preload("res://scripts/road_car.gd").MUD_STEPS
 ## Middle of a front wheel that turns; it is a mesh of its own around it.

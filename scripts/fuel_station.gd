@@ -23,8 +23,6 @@ const POSTS := [Vector2(-66, 22), Vector2(42, 22)]
 ## Its underside and the side of a post, in 3D units.
 const ROOF_3D := 1.28
 const POST_3D := 0.07
-## A vehicle is under the roof with its middle here; a long one reaches out of it anyway.
-const UNDER_ROOF := Rect2(-78, -21, 132, 47)
 ## The map draws a smaller slab, so that the bays stay readable.
 const MAP_CANOPY := Rect2(-70, -6, 116, 32)
 const BOOTH := Rect2(82, 18, 46, 28)
@@ -89,9 +87,10 @@ func occupied() -> bool:
 	return false
 
 
-## Whether something standing at `point` has the roof above it; `margin` widens the place.
-func covers(point: Vector2, margin := 0.0) -> bool:
-	return UNDER_ROOF.grow(margin).has_point(to_local(point))
+## Whether a vehicle with its middle at `point` stands under the roof; `margin` widens the
+## place. Not `covers`: that one hides lights and steam, as a tunnel does.
+func roof_above(point: Vector2, margin := 0.0) -> bool:
+	return CANOPY.grow(margin).has_point(to_local(point))
 
 
 ## The lane in front: where cars turn in and where they join the road again.

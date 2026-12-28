@@ -11279,13 +11279,13 @@ func _wash_foam() -> void:
 	var scene := await _wash_world()
 	var car = scene.car
 	var wash = scene.wash
-	for at in [Vector2(-70, -18), Vector2(48, 5), Vector2(-10, 10)]:
+	for at in [Vector2(-70, -18), Vector2(44, 5), Vector2(-10, 10)]:
 		car.mud = 0.5
 		_wash_park(scene, at)
 		_wash_steps(2.0, car)
 		_check(car.foam > 0.9 and car.mud < 0.5, "Anywhere under the roof will do (%s)" % at)
 		wash.clear()
-	for at in [Vector2(22, -35), Vector2(100, 0), Vector2(22, 60)]:
+	for at in [Vector2(22, -35), Vector2(50, 0), Vector2(-74, 0), Vector2(100, 0), Vector2(22, 60)]:
 		car.mud = 0.5
 		_wash_park(scene, at)
 		_wash_steps(2.0, car)
@@ -11352,6 +11352,11 @@ func _wash_edits() -> void:
 	_world._features.erase(scene.station)
 	ended.call("An erased station")
 	_world._features.append(scene.station)
+	begin.call("Station carried")
+	_world._feature_original = scene.station
+	ended.call("A station carried away in the preview")
+	_world._feature_original = null
+	_check(not scene.station.covers(scene.station.to_global(Vector2(22, 0))), "The roof hides no lights and no steam, as a tunnel does")
 	begin.call("Season")
 	_world._set_season("winter")
 	ended.call("A new season")
@@ -11435,7 +11440,7 @@ func _wash_camera() -> void:
 	_check(not _world.chase_camera, "The cab chosen under the roof stays after leaving")
 	_world.set_chase_camera(true)
 	under.call()
-	_wash_park(scene, Vector2(58, -2))
+	_wash_park(scene, Vector2(50, -2))
 	_world._sync_wash_camera()
 	_check(not _world.chase_camera, "The edge of the roof does not flicker")
 	_check(Main.GraphicsSettings.load_chase(path) == false, "The preference on disk is untouched")

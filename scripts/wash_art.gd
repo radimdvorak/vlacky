@@ -1,6 +1,6 @@
 extends RefCounted
 ## Mud, foam and bubbles of the road vehicles, shared by the 2D map and the 3D views: one
-## small picture (made for the game: a clump of foam, a soap bubble and a star) and where things sit on a vehicle. Nothing here is random at run time.
+## small picture (a clump of foam, a soap bubble and a star; origin in assets/textures/README.md) and where things sit on a vehicle. Nothing here is random at run time.
 const RoadKind := preload("res://scripts/road_kind.gd")
 const BatchCanvas := preload("res://scripts/batch_canvas.gd")
 const SHEET := preload("res://assets/textures/wash.png")

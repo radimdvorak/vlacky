@@ -20,13 +20,14 @@ func _run() -> void:
 	var scenarios := [
 		_personal_cars, _buses_and_stops, _bus_terminals, _boats, _parking_lots, _engine_depot, _car_passengers, _vehicle_turning, _forest_roads,
 		_forest_junctions_and_bridges, _auto_trains, _station_helpers, _station_trips, _bus_trips, _terminal_trips, _auto_parking, _parking_backout_yields,
-		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _waiting_wave,
+		_pulled_out_close_ahead, _detached_cars_are_not_obstacles, _turn_separating_then_closing, _turn_safe_clearance, _fuel_station, _fuel_wash_stay, _waiting_wave,
 		_following_bends_and_passing, _traffic_with_overtaking, _corner_dead_end_traffic, _short_stub_bus_deadlock, _hairpin_bus_car_mutual_block, _patience_recovery_checks, _fold_follower_mutual_block, _stop_early_rescue_checks, _crossing_open_mutual_block, _patience_outcome_checks, _stopped_car_at_dead_end, _stopped_car_in_turn, _stopped_car_queue, _stopped_car_overtaken, _stopped_car_at_crossing, _car_held_by_automatic_crossing, _automatic_crossing_attribution, _train_hold_shallow_crossing, _stopped_car_owns_node, _stopped_car_chain, _real_deadlock_near_stop, _bus_traffic, _car_traffic, _slow_frame_traffic,
 		_multi_vehicle_junction_stall, _turn_beside_crossing_queue, _crossing_pair_closure, _train_hold_between_crossings, _train_hold_shallow_upstream, _parked_train_shallow_crossing, _flat_loop_gate, _departing_train_turn, _car_touching_held_train, _standing_train_crossing_clears, _standing_train_crossing_guards, _stopped_train_body_excuse, _stop_held_short_by_a_vehicle, _patience_rule_checks,
 		_traffic_index_equivalence, _leader_reach_boundary, _presence_cache_external_changes, _crossing_query_shortcuts, _static_geometry_memo, _lane_frame_equivalence, _parallel_road_traffic,
 		_car_route_choices, _car_editing, _traffic_broadphase,
 		_way_offers, _way_intended, _way_pass_through, _way_committed_stub, _way_change_of_mind, _way_other_approach, _way_short_link, _way_terminal_removed, _way_red_light, _way_blocked_exit, _way_level_crossing, _way_closed_crossing, _way_crossing_retreat, _way_right_of_way, _way_oncoming.bind(false), _way_oncoming.bind(true), _way_lifecycle, _way_dense_grid
 	]
+	if "--fuel-only" in OS.get_cmdline_user_args(): scenarios = [_fuel_station, _fuel_wash_stay]
 	if "--way-only" in OS.get_cmdline_user_args(): scenarios = scenarios.slice(scenarios.find(_way_offers))
 	if "--presence-only" in OS.get_cmdline_user_args(): scenarios = [_presence_cache_external_changes]
 	if "--crossing-only" in OS.get_cmdline_user_args(): scenarios = [_crossing_query_shortcuts]
@@ -4149,6 +4150,46 @@ func _fuel_station() -> void:
 	_tool(Action.FUEL)
 	_stroke([Vector2(875, 218)])
 	_check(_world._features.any(func(feature): return feature.kind == "fuel"), "The opposite roadside is available once the station clears the crossing")
+
+
+## A dirty car that drove to the pump by itself leaves it clean, also after the shortest
+## stop and with a free road; a wash that cannot go on does not hold it.
+func _fuel_wash_stay() -> void:
+	for case in ["clean", "dirty", "rain", "carried"]:
+		await _fresh()
+		_world._traffic.set_process(false)
+		_world._parking.set_process(false)
+		_world._weather = "clear"
+		_tool(Action.ROAD)
+		_stroke([Vector2(150, 250), Vector2(1100, 250)])
+		_tool(Action.FUEL)
+		_stroke([Vector2(600, 285)])
+		_tool(Action.CAR)
+		_stroke([Vector2(420, 263)])
+		var car = _world._cars[0]
+		var station = _world._features[-1]
+		var park = _world._parking
+		car.mud = 0.0 if case == "clean" else 1.0
+		if case == "rain": _world._weather = "rain"
+		park._start_in(car, station, 0)
+		var stood := 0.0
+		var there := false
+		while stood < 30.0:
+			park._process(1.0 / 60.0)
+			_world._car_wash.step(1.0 / 60.0, null)
+			if park._stays.has(car):
+				if not there: park._stays[car] = park.FUEL_STAY_MIN
+				there = true
+				stood += 1.0 / 60.0
+				# The child lifts the station in the middle of the wash.
+				if case == "carried" and stood > 4.0: _world._feature_original = station
+			elif there: break
+		_check(there and not park._drives.is_empty() and park._drives[0].get("leave", false), "A %s car leaves the pump (stood %.1f s)" % [case, stood])
+		if case == "clean": _check(stood < 6.6, "A clean car stays no longer than before (%.1f s)" % stood)
+		elif case == "carried": _check(car.mud > 0.0 and stood < 6.6, "A wash that ended does not hold the car (%.1f s)" % stood)
+		else: _check(car.mud == 0.0 and car.foam == 0.0 and stood < 12.0, "After the shortest stop it is clean (%s, %.2f, %.1f s)" % [case, car.mud, stood])
+		_world._feature_original = null
+	_world._weather = "clear"
 
 
 func _speed_levels() -> void:

@@ -98,6 +98,8 @@ func sync(view, washed: Array) -> void:
 		if mine == null:
 			for one in suds:
 				if one.id == 0: mine = one
+			# The vehicle the child drives always gets foam, another one gives its place up.
+			if mine == null and pose.driven: mine = suds[0]
 			if mine == null: continue
 			mine.id = pose.id
 			mine.kind = pose.kind
