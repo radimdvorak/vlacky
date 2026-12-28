@@ -1,8 +1,9 @@
 shader_type spatial;
 // Mud over a road vehicle: laid on its own mesh as `material_overlay`, so it needs no
-// other geometry and a clean vehicle has none. Blended and without a depth pass on
-// purpose: the PowerVR driver of some phones fails on custom shaders with one.
-render_mode blend_mix, depth_draw_never, cull_back, specular_disabled;
+// other geometry and a clean vehicle has none. Blended, unshaded and without a depth
+// pass on purpose: the PowerVR driver of some phones crashes compiling a lit custom
+// shader. The day light is baked into `tone`; `shade` keeps a hint of form.
+render_mode unshaded, blend_mix, depth_draw_never, cull_back;
 
 uniform sampler2D blots : repeat_enable, filter_linear_mipmap;  // R soft blots, G fine specks.
 uniform float mud = 0.5;
@@ -15,10 +16,13 @@ uniform float tall = 0.5;
 varying vec3 at;
 varying vec3 side;
 varying float bare;
+varying float shade;
 
 float is_near(vec3 a, vec3 b) { return step(distance(a, b), 0.025); }
 
 void vertex() {
+	// A whisper of hemisphere light, so the top of the mud stays lighter than its sides.
+	shade = 0.76 + 0.24 * clamp(NORMAL.y, 0.0, 1.0);
 	at = VERTEX * size + vec3(0.0, lift, 0.0);
 	side = abs(NORMAL);
 	side /= side.x + side.y + side.z;
@@ -35,6 +39,5 @@ void fragment() {
 	float body = smoothstep(0.08, 0.16, cover);
 	float specks = smoothstep(0.86, 0.92, grain.g + mud * (0.06 + 0.12 * low));
 	ALPHA = max(body, specks) * 0.95 * (1.0 - bare);
-	ALBEDO = tone * mix(1.12, 0.86, smoothstep(0.1, 0.55, cover));
-	ROUGHNESS = 1.0;
+	ALBEDO = tone * mix(1.12, 0.86, smoothstep(0.1, 0.55, cover)) * shade;
 }

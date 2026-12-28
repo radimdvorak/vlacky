@@ -980,7 +980,7 @@ func rebuild(state: State, cold := false) -> void:
 	if source.drive_tracks != null: drive_ribbon.warm_up(season)
 	if source.drive_piles != null: drive_piles.warm_up(season, vertex_material())
 	lift_guide.warm_up()
-	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4))
+	wash_foam.warm_up(self, vehicle_mud.material(1, false, season == "winter", 0.4, false, source.day_phase if source != null else "day"))
 	_warm_wish_cloud()
 	await _phase("sync")
 	# Waiting for frames is not build time; a build in slices reports its own work.
@@ -2237,7 +2237,7 @@ func sync(delta := 0.0) -> void:
 			model_lod.set_steering(models[pose.id], pose.color, pose.steer_visual)
 		elif pose.id == _driven_id: model_lod.release_steering(models[pose.id])
 		if pose.kind in RoadKind.ALL:
-			vehicle_mud.sync(models[pose.id], pose, season == "winter")
+			vehicle_mud.sync(models[pose.id], pose, season == "winter", source.day_phase if source != null else "day")
 			if pose.foam > 0.0 or pose.shine > 0.0: _washed.append(pose)
 		var key: PoseKey = _pose_keys.get(pose.id)
 		if key != null and key.transform == pose.transform and key.track_id == pose.track_id and key.track_offset == pose.track_offset and key.road == pose.road and key.road_offset == pose.road_offset \
