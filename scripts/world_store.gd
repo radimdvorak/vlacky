@@ -74,7 +74,7 @@ static func capture(world, include_landscape := true) -> Dictionary:
 	var cargo: Array = []
 	for item in world._cargo:
 		var tint: Color = item.person_color
-		var record := {"parent": "ground", "position": _v(item.saved_position()), "person": item.is_person,
+		var record := {"parent": "ground", "position": _v(world._lifts.resting_place(item)), "person": item.is_person,
 			"color": [tint.r, tint.g, tint.b, tint.a]}
 		record.merge(EntityState.capture_cargo(item, world._features, station_nodes))
 		if item.get_parent() is RoadCar.Seat:

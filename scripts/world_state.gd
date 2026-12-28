@@ -58,6 +58,12 @@ var crate_wish_revision := 0
 ## FreeDrive on a change only; never saved and never in the 3D rebuild signature.
 var service_bay: ServiceBay
 var service_bay_revision := 0
+## A lift in Free Drive (see lift_wishes.gd): the circle on the road to stop in, the way to
+## the goal for the arrow, and who rides along. Live, outside the 3D rebuild signature.
+var lift_circle: LiftCircle
+var lift_circle_revision := 0
+var lift_way: LiftWay
+var lift_passenger: LiftPassenger
 ## What the driven vehicle leaves on the ground (drive_tracks.gd), owned by Main.
 ## Live like the bay: never saved and never in the 3D rebuild signature.
 var drive_tracks: DriveTracks
@@ -240,6 +246,30 @@ class ServiceBay extends RefCounted:
 	var road_offset := 0.0
 	## The vehicle already is inside the stopping box.
 	var ready := false
+
+
+class LiftCircle extends RefCounted:
+	var position := Vector2.ZERO
+	## The host road, for the height in 3D.
+	var road := -1
+	var road_offset := 0.0
+	## The green one where the passenger gets out, not the amber one where it gets in.
+	var goal := false
+
+
+class LiftWay extends RefCounted:
+	## Where to drive now, in map radians, and how far the goal's circle is.
+	var heading := 0.0
+	var distance := INF
+
+
+class LiftPassenger extends RefCounted:
+	var id := 0
+	var kind := ""
+	var color := Color.WHITE
+	var look := 0
+	## The goal as a wish picture ("garden", "trip2"), or "" while there is none.
+	var goal := ""
 
 
 class BoatPose extends RefCounted:
@@ -698,6 +728,11 @@ func publish_service_bay(bay: ServiceBay) -> void:
 	if bay == null and service_bay == null: return
 	service_bay = bay
 	service_bay_revision += 1
+
+
+func publish_lift_circle(circle: LiftCircle) -> void:
+	lift_circle = circle
+	lift_circle_revision += 1
 
 
 func read_payloads() -> Array[PayloadPose]:

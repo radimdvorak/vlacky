@@ -15,6 +15,7 @@ const ToolbarScript := preload("res://scripts/toolbar.gd")
 const Train := preload("res://scripts/train.gd")
 const FigureMove := preload("res://scripts/view3d/figure_move.gd")
 const DrivingHUD := preload("res://scripts/view3d/driving_hud.gd")
+const PersonOutfits := preload("res://scripts/person_outfits.gd")
 const WayArrows := preload("res://scripts/view3d/way_arrows.gd")
 const MAP := 0
 const LANDSCAPE := 1
@@ -353,6 +354,8 @@ func _ready() -> void:
 	_driving_hud.horn_requested.connect(_free_drive_horn)
 	_driving_hud.doors_requested.connect(func(): world.request_bus_doors())
 	_driving_hud.cargo_requested.connect(func(): world.request_truck_cargo())
+	_driving_hud.passenger_requested.connect(func():
+		if not world.request_passenger_out(): _driving_hud.answer_passenger())
 	_driving_hud.exit_requested.connect(func(): world.request_free_drive_stop(false))
 	_controls.add_child(_driving_hud)
 	_driving_hud.visible = false
@@ -1541,6 +1544,8 @@ func _sync_free_drive_hud() -> void:
 			if world.has_method("free_drive_input_suspended"):
 				suspended_now = bool(world.call("free_drive_input_suspended"))
 			_driving_hud.set_suspended(suspended_now)
+			var state = world.world_state
+			_driving_hud.show_passenger(state.lift_passenger, PersonOutfits.dress_for(state.season, world.christmas_active()), world.christmas_active())
 	_sync_steering_button()
 	_sync_assist_button()
 	_free_drive_shown = active_now

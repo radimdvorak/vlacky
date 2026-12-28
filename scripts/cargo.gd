@@ -243,6 +243,11 @@ func wave() -> bool:
 	return true
 
 
+## A standing figure turns to a point (world coordinates) until its next walk; only 3D shows it.
+func face(point: Vector2) -> void:
+	if not is_moving() and not _lifted: _walk_heading = (get_parent().to_local(point) - position).angle()
+
+
 ## Called when the pause button is pressed or released, and for every new walk or
 ## slide. A zero speed keeps the tween "running", so is_moving(), saved_position()
 ## and the helpers' waiting lists still see the figure on its way; Tween.pause()
