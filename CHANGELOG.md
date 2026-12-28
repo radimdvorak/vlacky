@@ -4,6 +4,10 @@ Přehled změn podle vydaných verzí pro Android a Windows. Nové položky při
 
 ## [Nevydáno]
 
+## [0.55.0] – 2026-12-28
+
+Svez autem postavičku, která na tebe u silnice zamává. Cestu k cíli ti ve 3D ukáže velká žlutá šipka.
+
 - Svez postavičku: když řídíš osobní auto, občas ti někdo u silnice zamává a v obláčku ukáže, kam by chtěl jet. Zastav v oranžovém kolečku a nastoupí si. Cestu ti ve 3D ukazuje velká žlutá šipka před autem a v zeleném kolečku u cíle postavička sama vystoupí a jde si hrát, domů nebo na zastávku.
 - Kdo se s tebou veze, uvidíš na kulatém obrázku u tachometru. Ťuknutím ho vysadíš i cestou, když je kolem bezpečno.
 - Když postavička během tvé jízdy sama dojde na hřiště, na zahrádku nebo domů, jízda už se tím neukončí.
